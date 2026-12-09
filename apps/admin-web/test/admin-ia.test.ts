@@ -41,6 +41,7 @@ describe('old links', () => {
       '/jobs': '/operations/jobs',
       '/indices': '/operations/indices',
       '/costs/databases': '/operations/d1',
+      '/costs/settings': '/costs/alerts',
     };
     for (const [from, to] of Object.entries(expected)) assert.equal(move(from), to, from);
     assert.deepEqual(LEGACY_ROUTES.map((r) => r.from).sort(), Object.keys(expected).sort(), 'every rule is tested');
@@ -62,6 +63,19 @@ describe('old links', () => {
     assert.equal(move('/delivery', 'status=failed'), '/media/processing?job=failed');
     assert.equal(move('/delivery/jobs', 'status=queued&x=1'), '/media/processing?x=1&job=queued');
     assert.equal(move('/delivery/jobs'), '/media/processing?job=all');
+  });
+
+  it('the old Costs "Alerts and connections" tab: Alerts, or Connections for a link to a section that moved there', () => {
+    // Split into Alerts and Connections (owner, 2026-12-09). A hash stays with the browser; the Alerts tab forwards
+    // #connections and #rates (costs/HashRedirect.tsx, test/page-tabs.test.ts)
+    assert.equal(move('/costs/settings'), '/costs/alerts');
+    assert.equal(move('/costs/settings/'), '/costs/alerts');
+    assert.equal(move('/costs/settings', 'focus=thresholds'), '/costs/alerts?focus=thresholds');
+    assert.equal(move('/costs/settings', 'focus=connections'), '/costs/connections?focus=connections');
+    assert.equal(move('/costs/settings', 'focus=connection-cloudflare_old'), '/costs/connections?focus=connection-cloudflare_old');
+    assert.equal(move('/costs/settings', 'focus=rates'), '/costs/connections?focus=rates');
+    assert.equal(move('/costs/settings', 'focus=ratesx'), '/costs/alerts?focus=ratesx');
+    for (const path of ['/costs/alerts', '/costs/connections']) assert.equal(move(path), null, path);
   });
 
   it('a job page and a trailing slash move too; nothing else does', () => {

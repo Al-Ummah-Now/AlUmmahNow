@@ -17,7 +17,7 @@ const AREAS = [
   { area: '/media', nav: 'media-tabs', tab: 'media-tab-', tabs: ['/media', '/media/processing', '/media/processing?job=all', '/media/troubleshooting', '/media/delivery', '/media/providers', '/media/thumbnails', '/media/hdr', '/media/formats', '/media/stale-uploads', '/media/backfill'] },
   { area: '/analytics', nav: 'analytics-tabs', tab: 'analytics-tab-', tabs: ['/analytics', '/analytics/web-vitals', '/analytics/playback'] },
   { area: '/operations', nav: 'ops-tabs', tab: 'ops-tab-', tabs: ['/operations', '/operations/worker', '/operations/d1', '/operations/r2', '/operations/queue', '/operations/kv', '/operations/do', '/operations/abuse', '/operations/jobs', '/operations/agents', '/operations/indices'] },
-  { area: '/costs', nav: 'costs-tabs', tab: 'costs-tab-', tabs: ['/costs', '/costs/cloudflare', '/costs/trend', '/costs/fixed', '/costs/settings'] },
+  { area: '/costs', nav: 'costs-tabs', tab: 'costs-tab-', tabs: ['/costs', '/costs/cloudflare', '/costs/trend', '/costs/fixed', '/costs/alerts', '/costs/connections'] },
   { area: '/newsletter', nav: 'newsletter-tabs', tab: 'newsletter-tab-', tabs: ['/newsletter', '/newsletter/subscribers'] },
   { area: '/users', nav: 'users-tabs', tab: 'users-tab-', tabs: ['/users', '/users/invites'] },
 ] as const;

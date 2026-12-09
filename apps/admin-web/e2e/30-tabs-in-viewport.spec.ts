@@ -22,7 +22,7 @@ const STRIPS = [
   // The areas split into sub-pages (2026-11-30): one shared tab bar (components/PageTabs.tsx), real routes
   { path: '/media', nav: 'media-tabs', prefix: 'media-tab-', ids: ['overview', 'processing', 'troubleshooting', 'delivery', 'providers', 'thumbnails', 'hdr', 'formats', 'stale-uploads', 'backfill'] },
   { path: '/analytics', nav: 'analytics-tabs', prefix: 'analytics-tab-', ids: ['visits', 'web-vitals', 'playback'] },
-  { path: '/costs', nav: 'costs-tabs', prefix: 'costs-tab-', ids: ['overview', 'cloudflare', 'trend', 'fixed', 'settings'] },
+  { path: '/costs', nav: 'costs-tabs', prefix: 'costs-tab-', ids: ['overview', 'cloudflare', 'trend', 'fixed', 'alerts', 'connections'] },
   { path: '/newsletter', nav: 'newsletter-tabs', prefix: 'newsletter-tab-', ids: ['issues', 'subscribers'] },
   { path: '/users', nav: 'users-tabs', prefix: 'users-tab-', ids: ['users', 'invites'] },
   { path: '/tier-requests', nav: 'tier-requests-tabs', prefix: 'tier-requests-tab-', ids: ['pending', 'approved', 'declined', 'all'] },

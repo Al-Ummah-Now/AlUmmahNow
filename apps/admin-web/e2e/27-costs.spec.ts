@@ -118,10 +118,10 @@ test.describe('costs (super admin)', () => {
       await expect(banner).toHaveAttribute('data-kind', 'missing');
       await expect(banner).toContainText('Set a Cloudflare token to start collecting costs');
       await page.getByTestId('costs-token-action').click();
-      // The connections are on the Alerts and connections tab (Costs is split into tabs since 2026-11-30)
-      await expect(page).toHaveURL(/\/costs\/settings#connections$/);
+      // The connections are on their own tab (Costs is split into tabs since 2026-11-30; Connections since 2026-12-09)
+      await expect(page).toHaveURL(/\/costs\/connections#connections$/);
     } else {
-      await page.goto('/costs/settings');
+      await page.goto('/costs/connections');
     }
     await expect(page.getByTestId('costs-connections')).toBeVisible();
     for (const c of d.connections) {
@@ -147,7 +147,7 @@ test.describe('costs (super admin)', () => {
     await skipUnlessReady();
     // The old one-page anchor opens the tab that now holds the connections
     await page.goto('/costs#connections');
-    await page.waitForURL(/\/costs\/settings#connections$/);
+    await page.waitForURL(/\/costs\/connections#connections$/);
     // Watch for the typed keys themselves, in any request's URL or body. Not for "a POST to /costs":
     // every server action on the page posts there, and the layout's live Contact badge re-reads its
     // count that way whenever a contact message changes (28-contact-inbox runs beside this spec)
@@ -169,9 +169,57 @@ test.describe('costs (super admin)', () => {
     expect(after.result!.connections.find((c) => c.provider === 'resend')?.set).toBe(original!.connections.find((c) => c.provider === 'resend')?.set);
   });
 
+  test('COSTS-11 the old "Alerts and connections" tab: /costs/settings opens Alerts, or Connections for its sections', async ({ page }) => {
+    await skipUnlessReady();
+    // Split into Alerts and Connections (owner, 2026-12-09). The tab strip, in order; Connections last
+    const strip = page.getByTestId('costs-tabs');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/costs/alerts');
+    await expect(strip).not.toHaveAttribute('data-measuring', /.*/);
+    await expect(strip.locator('[data-testid^="costs-tab-"]')).toHaveText(['Overview', 'Cloudflare', 'Trend and drivers', 'Fixed costs', 'Alerts', 'Connections']);
+    await expect(page.getByTestId('costs-tab-alerts')).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByTestId('costs-my-alerts')).toBeVisible();
+    await expect(page.getByTestId('costs-thresholds')).toBeVisible();
+    await expect(page.getByTestId('costs-connections')).toHaveCount(0);
+    await expect(page.getByTestId('costs-rates')).toHaveCount(0);
+    await page.getByTestId('costs-tab-connections').click();
+    await page.waitForURL(/\/costs\/connections$/);
+    await expect(page.getByTestId('costs-connections')).toBeVisible();
+    // Keys first, then the rates every estimate uses
+    const keys = await page.getByTestId('costs-connections').boundingBox();
+    const rates = await page.getByTestId('costs-rates').boundingBox();
+    expect(rates!.y).toBeGreaterThan(keys!.y + keys!.height - 1);
+    await expect(page.getByTestId('costs-thresholds')).toHaveCount(0);
+    await expect(page.getByTestId('costs-my-alerts')).toHaveCount(0);
+
+    // The server's one hop (middleware.ts) is IA-01 in 33-admin-ia; here the browser, which keeps the hash:
+    // bookmarks, the Errors page and e-mails
+    await page.goto('/costs/settings');
+    await page.waitForURL(/\/costs\/alerts$/);
+    await expect(page.getByTestId('costs-tab-alerts')).toHaveAttribute('aria-current', 'page');
+    await page.goto('/costs/settings#thresholds');
+    await page.waitForURL(/\/costs\/alerts#thresholds$/);
+    await expect(page.getByTestId('costs-thresholds')).toBeVisible();
+    await page.goto('/costs/settings#connections');
+    await page.waitForURL(/\/costs\/connections#connections$/);
+    await expect(page.getByTestId('costs-tab-connections')).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByTestId('costs-connections')).toBeVisible();
+    await page.goto('/costs/settings#rates');
+    await page.waitForURL(/\/costs\/connections#rates$/);
+    await expect(page.getByTestId('costs-rates')).toBeVisible();
+    await page.goto('/costs/settings?focus=connection-cloudflare#connection-cloudflare');
+    await page.waitForURL(/\/costs\/connections\?focus=connection-cloudflare#connection-cloudflare$/);
+    await expect(page.getByTestId('costs-connection-cloudflare')).toBeVisible();
+    // The old one-page anchors too
+    await page.goto('/costs#thresholds');
+    await page.waitForURL(/\/costs\/alerts#thresholds$/);
+    await page.goto('/costs#rates');
+    await page.waitForURL(/\/costs\/connections#rates$/);
+  });
+
   test('COSTS-04 opt into the weekly digest and back out, kept after a reload', async ({ page }) => {
     await skipUnlessReady();
-    await page.goto('/costs/settings');
+    await page.goto('/costs/alerts');
     const digest = page.getByTestId('costs-kind-digest');
     if (await digest.isChecked()) {
       await digest.uncheck();
@@ -199,7 +247,7 @@ test.describe('costs (super admin)', () => {
     const before = d.settings.budgetUsd;
     const beforeInput = before === null ? '' : String(before);
     const changed = before === 637 ? 638 : 637;
-    await page.goto('/costs/settings');
+    await page.goto('/costs/alerts');
     const budget = page.getByTestId('costs-threshold-budgetUsd');
     await expect(budget).toHaveValue(beforeInput);
 
@@ -218,7 +266,7 @@ test.describe('costs (super admin)', () => {
     await page.waitForURL(/\/costs$/);
     await expect(page.getByTestId('costs-budget-cap')).toContainText(usd(changed));
     await page.goBack();
-    await page.waitForURL(/\/costs\/settings$/);
+    await page.waitForURL(/\/costs\/alerts$/);
     expect((await dashboard()).result!.settings.budgetUsd).toBe(changed);
 
     await page.getByTestId('costs-threshold-budgetUsd').fill(beforeInput);
@@ -348,13 +396,18 @@ test.describe('costs (super admin)', () => {
     await expectDirection(page, 'ar');
     await expect(page.getByRole('heading', { level: 1, name: 'التكاليف' })).toBeVisible();
     // Every tab fits the phone and reads right to left
-    for (const tab of ['', '/cloudflare', '/trend', '/fixed', '/databases', '/settings']) {
+    for (const tab of ['', '/cloudflare', '/trend', '/fixed', '/databases', '/alerts', '/connections']) {
       if (tab) await page.goto(`/costs${tab}`);
       await expectDirection(page, 'ar');
       expect(await horizontalOverflow(page), `/costs${tab} (ar)`).toBeLessThanOrEqual(0);
     }
     await expect(page.getByTestId('costs-connections').getByRole('heading', { level: 2 })).toHaveText('الاتصالات');
-    await expectNoAxeViolations(page, '/costs/settings (ar)');
+    await expect(page.getByTestId('costs-rates')).toBeVisible();
+    await expectNoAxeViolations(page, '/costs/connections (ar)');
+    await page.goto('/costs/alerts');
+    await expect(page.getByTestId('costs-tab-alerts')).toHaveText('التنبيهات');
+    await expect(page.getByTestId('costs-thresholds')).toBeVisible();
+    await expectNoAxeViolations(page, '/costs/alerts (ar)');
     await setPreferences(page, { locale: 'en' });
     await page.goto('/costs');
     await expectDirection(page, 'en');
@@ -459,11 +512,26 @@ test.describe('costs (admin without ops:manage)', () => {
     await page.goto('/costs');
     await expect(page.getByRole('heading', { level: 1, name: 'Costs' })).toBeVisible();
     await expect(page.getByTestId('costs-budget')).toBeVisible();
-    await page.goto('/costs/settings');
+    // Alerts: their own alert emails only; no Connections tab at all (keys and rates are for super admins)
+    await expect(page.getByTestId('costs-tab-alerts')).toHaveAttribute('href', '/costs/alerts');
+    await expect(page.getByTestId('costs-tab-connections')).toHaveCount(0);
+    await page.goto('/costs/alerts');
     await expect(page.getByTestId('costs-my-alerts')).toBeVisible();
     await expect(page.getByTestId('costs-connections')).toHaveCount(0);
+    await expect(page.getByTestId('costs-rates')).toHaveCount(0);
     await expect(page.getByTestId('costs-thresholds')).toHaveCount(0);
-    await expectNoAxeViolations(page, '/costs/settings (admin)');
+    await expectNoAxeViolations(page, '/costs/alerts (admin)');
+    // A link to Connections lands on their first Costs tab, never a hollow page; the old tab's #connections stays on
+    // Alerts (their own alert emails), with no bounce between tabs
+    await page.goto('/costs/connections');
+    await page.waitForURL(/\/costs$/);
+    await expect(page.getByTestId('costs-tab-overview')).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByTestId('costs-connections')).toHaveCount(0);
+    await page.goto('/costs/settings#connections');
+    await page.waitForURL(/\/costs\/alerts#connections$/);
+    await expect(page.getByTestId('costs-my-alerts')).toBeVisible();
+    await page.waitForTimeout(1_000); // observation window: nothing else happens
+    expect(new URL(page.url()).pathname).toBe('/costs/alerts');
     // Fixed costs: read only, and the API refuses a change
     await page.goto('/costs/fixed');
     await expect(page.getByTestId('costs-fixed')).toBeVisible();

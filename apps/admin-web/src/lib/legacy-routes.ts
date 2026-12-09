@@ -28,13 +28,17 @@ export const LEGACY_ROUTES: readonly Rule[] = [
   { from: '/jobs', to: '/operations/jobs', prefix: true },
   { from: '/indices', to: '/operations/indices' },
   { from: '/costs/databases', to: '/operations/d1' },
+  // Costs › "Alerts and connections" was split into Alerts and Connections (owner, 2026-12-09)
+  { from: '/costs/settings', to: '/costs/alerts' },
 ];
 
 /**
  * The new place of an old admin URL (path and query; a fragment never reaches the server and the browser keeps it),
  * or null when the path is not an old one. Every query parameter is kept, except the old one-page Delivery's, which
  * pick a tab: `/delivery?video=` is Troubleshooting, `/delivery?status=` and `/delivery/jobs?status=` are the
- * Processing list's R2 transcode filter (`job=`).
+ * Processing list's R2 transcode filter (`job=`). `/costs/settings?focus=connection…` or `?focus=rates` (a settings
+ * link to a section that moved to Connections) goes to `/costs/connections`; with only a hash (`#connections`), the
+ * Alerts tab forwards it in the browser (costs/HashRedirect.tsx).
  */
 export function legacyRoute(pathname: string, search: URLSearchParams): string | null {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
@@ -48,6 +52,8 @@ export function legacyRoute(pathname: string, search: URLSearchParams): string |
     to = '/media/processing';
     query.set('job', query.get('status') ?? '');
     query.delete('status');
+  } else if (path === '/costs/settings' && /^(connection|rates$)/.test(query.get('focus') ?? '')) {
+    to = '/costs/connections';
   } else if (path === '/delivery/jobs') {
     // The old Transcodes tab with no filter: every recent transcode
     query.set('job', 'all');

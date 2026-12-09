@@ -143,8 +143,8 @@ describe('settings-relations registry integrity', () => {
     assert.equal(settingHref('costs-bunny'), '/costs?vendor=bunny');
     assert.equal(settingHref('costs-deepl'), '/costs?vendor=deepl');
     assert.equal(settingHref('costs-resend'), '/costs?vendor=resend');
-    assert.equal(settingHref('costs-connections'), '/costs/settings?focus=connections#connections');
-    assert.equal(settingHref('costs-thresholds'), '/costs/settings?focus=thresholds#thresholds');
+    assert.equal(settingHref('costs-connections'), '/costs/connections?focus=connections#connections');
+    assert.equal(settingHref('costs-thresholds'), '/costs/alerts?focus=thresholds#thresholds');
     assert.equal(settingHref('costs-fixed'), '/costs/fixed?focus=fixed-costs#fixed-costs');
   });
 });

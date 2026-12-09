@@ -39,6 +39,12 @@ const MOVED: [from: string, to: string][] = [
   ['/jobs/some-job', '/operations/jobs'],
   ['/indices', '/operations/indices'],
   ['/costs/databases', '/operations/d1'],
+  // Costs › "Alerts and connections" split into Alerts and Connections (2026-12-09); the hash is the browser's
+  ['/costs/settings', '/costs/alerts'],
+  ['/costs/settings?focus=thresholds', '/costs/alerts?focus=thresholds'],
+  ['/costs/settings?focus=connections', '/costs/connections?focus=connections'],
+  ['/costs/settings?focus=connection-cloudflare_old', '/costs/connections?focus=connection-cloudflare_old'],
+  ['/costs/settings?focus=rates', '/costs/connections?focus=rates'],
 ];
 
 async function hop(request: APIRequestContext, from: string) {

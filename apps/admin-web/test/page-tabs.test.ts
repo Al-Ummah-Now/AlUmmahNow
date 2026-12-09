@@ -12,8 +12,9 @@ import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { breadcrumbs, currentSubPage, NAV_ITEMS, pageEntries, SUB_PAGES, visibleItems, visibleSubPages, type NavAccess } from '../src/components/shell/nav-model';
 import { matchPages } from '../src/components/shell/palette-model';
-import { COSTS_HASH_TABS } from '../src/app/(protected)/costs/HashRedirect';
+import { ALERTS_HASH_TABS, COSTS_HASH_TABS, costsHashTarget } from '../src/app/(protected)/costs/HashRedirect';
 import { PAGE_TAB_CLASSES } from '../src/components/PageTabs';
+import { navAccessFor } from '../src/lib/nav-access-for';
 import { PriorityTabs } from '../src/components/PriorityTabs';
 import { I18nProvider } from '../src/i18n/I18nProvider';
 import en from '../src/i18n/messages/en';
@@ -71,6 +72,20 @@ describe('the tab registry', () => {
     assert.deepEqual(visibleSubPages('/nowhere', admin), []);
   });
 
+  it('Costs: Alerts for every admin who reads costs; Connections (keys and rates, ops:manage) for super admins only', () => {
+    assert.deepEqual(visibleSubPages('/costs', admin).map((p) => p.id), ['overview', 'cloudflare', 'trend', 'fixed', 'alerts']);
+    assert.deepEqual(visibleSubPages('/costs', { ...admin, superAdmin: true }).map((p) => p.id), ['overview', 'cloudflare', 'trend', 'fixed', 'alerts', 'connections']);
+    assert.deepEqual(visibleSubPages('/costs', navAccessFor('admin')).map((p) => p.id), ['overview', 'cloudflare', 'trend', 'fixed', 'alerts']);
+    assert.deepEqual(visibleSubPages('/costs', navAccessFor('super_admin')).map((p) => p.id), ['overview', 'cloudflare', 'trend', 'fixed', 'alerts', 'connections']);
+    // The page checks the same tab, so an admin's link to Connections lands on their first Costs tab, not a hollow page
+    assert.match(read('/costs/connections/page.tsx'), /requireTab\('\/costs', 'connections'\)/);
+    assert.match(read('/costs/connections/page.tsx'), /d\?\.canManage &&/);
+    // Keys first, then the rates
+    const page = read('/costs/connections/page.tsx');
+    assert.ok(page.indexOf('<CostConnections') < page.indexOf('<CostRatesForm'), 'connections before rates');
+    assert.ok(!existsSync(new URL('../src/app/(protected)/costs/settings', import.meta.url)), 'no /costs/settings page: middleware moves it');
+  });
+
   it('finds the tab of a path: the most specific one, the area page only on its own path', () => {
     assert.equal(currentSubPage('/media', '/media')?.id, 'overview');
     assert.equal(currentSubPage('/media', '/media/processing')?.id, 'processing');
@@ -78,7 +93,9 @@ describe('the tab registry', () => {
     assert.equal(currentSubPage('/analytics', '/analytics/web-vitals')?.id, 'web-vitals');
     assert.equal(currentSubPage('/operations', '/operations/jobs')?.id, 'jobs');
     assert.equal(currentSubPage('/operations', '/operations/d1')?.id, 'd1');
-    assert.equal(currentSubPage('/costs', '/costs/settings')?.id, 'settings');
+    assert.equal(currentSubPage('/costs', '/costs/alerts')?.id, 'alerts');
+    assert.equal(currentSubPage('/costs', '/costs/connections')?.id, 'connections');
+    assert.equal(currentSubPage('/costs', '/costs/settings'), undefined, 'the old tab is gone (middleware moves it)');
     assert.equal(currentSubPage('/newsletter', '/newsletter/subscribers')?.id, 'subscribers');
     assert.equal(currentSubPage('/users', '/users')?.id, 'users');
     assert.equal(currentSubPage('/users', '/users/invites')?.id, 'invites');
@@ -136,7 +153,34 @@ describe('old links', () => {
       assert.ok(tabs.includes(path), `#${hash} → ${path} is a Costs or Operations tab`);
       if (anchor) assert.equal(anchor, hash);
     }
-    for (const id of ['connections', 'thresholds']) assert.match(read(`/costs/${id === 'connections' ? 'CostConnections' : 'CostAlertForms'}.tsx`), new RegExp(`id="${id}"`));
+    for (const [id, file] of [['connections', 'CostConnections'], ['thresholds', 'CostAlertForms'], ['rates', 'CostRatesForm']]) assert.match(read(`/costs/${file}.tsx`), new RegExp(`id="${id}"`));
+  });
+
+  it('the old "Alerts and connections" tab: on Alerts, a hash of a section now on Connections opens Connections', () => {
+    // middleware.ts sends /costs/settings to /costs/alerts and the browser keeps the hash
+    assert.equal(costsHashTarget(ALERTS_HASH_TABS, '#connections'), '/costs/connections#connections');
+    assert.equal(costsHashTarget(ALERTS_HASH_TABS, '#rates'), '/costs/connections#rates');
+    assert.equal(costsHashTarget(ALERTS_HASH_TABS, '#connection-cloudflare_old'), '/costs/connections#connection-cloudflare_old');
+    // #thresholds and #my-alerts are on Alerts itself: no hop
+    assert.equal(costsHashTarget(ALERTS_HASH_TABS, '#thresholds'), null);
+    assert.equal(costsHashTarget(ALERTS_HASH_TABS, '#my-alerts'), null);
+    assert.equal(costsHashTarget(ALERTS_HASH_TABS, ''), null);
+    // From the one long page (/costs#…)
+    assert.equal(costsHashTarget(COSTS_HASH_TABS, '#connections'), '/costs/connections#connections');
+    assert.equal(costsHashTarget(COSTS_HASH_TABS, '#thresholds'), '/costs/alerts#thresholds');
+    assert.equal(costsHashTarget(COSTS_HASH_TABS, '#my-alerts'), '/costs/alerts');
+    assert.equal(costsHashTarget(COSTS_HASH_TABS, '#connection-bunny'), '/costs/connections#connection-bunny');
+    assert.equal(costsHashTarget(COSTS_HASH_TABS, '#nope'), null);
+    // An admin who may not open Connections stays put (no loop through Connections' redirect to Overview)
+    const plain = navAccessFor('admin');
+    assert.equal(costsHashTarget(COSTS_HASH_TABS, '#connections', plain), null);
+    assert.equal(costsHashTarget(ALERTS_HASH_TABS, '#connections', plain), null);
+    assert.equal(costsHashTarget(COSTS_HASH_TABS, '#connection-cloudflare', plain), null);
+    assert.equal(costsHashTarget(COSTS_HASH_TABS, '#thresholds', plain), '/costs/alerts#thresholds');
+    assert.equal(costsHashTarget(COSTS_HASH_TABS, '#databases', plain), '/operations/d1');
+    assert.equal(costsHashTarget(COSTS_HASH_TABS, '#connections', navAccessFor('super_admin')), '/costs/connections#connections');
+    assert.match(read('/costs/alerts/page.tsx'), /<CostsHashRedirect tab="alerts" \/>/);
+    assert.match(read('/costs/CostConnections.tsx'), /id=\{`connection-\$\{/);
   });
 
   it('Operations ?tab= and Newsletter ?tab=subscribers redirect to their tabs', () => {
