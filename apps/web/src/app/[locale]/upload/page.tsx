@@ -985,7 +985,7 @@ const UploadPage: React.FC = () => {
               </li>
               {uploadLimits.maxDurationSeconds !== null && (
                 <li className="flex items-start">
-                  <span className="inline-block w-2 h-2 bg-blue-500 rounded-full mt-2 me-3 flex-shrink-0"></span>
+                  <span className="inline-block w-2 h-2 bg-primary rounded-full mt-2 me-3 flex-shrink-0"></span>
                   <span data-testid="upload-guideline-length">{fillTemplate(lang, t.upload.guidelineLengthLimit, { duration: formatLengthLimit(t, uploadLimits.maxDurationSeconds, lang) })}</span>
                 </li>
               )}
