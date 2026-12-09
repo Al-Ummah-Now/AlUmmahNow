@@ -87,11 +87,19 @@ const CRON_SLACK_MS = 5 * 60_000;
 export const INDEX_REV = 4;
 /**
  * At most this many GitHub tags are read a run (a rebuild after INDEX_REV, or a long outage); the rest wait for
- * the 10-minute catch-up. A tag is up to five subrequests (manifest and signature, each through GitHub's redirect
- * to its file host, and the prerelease flag), so a run stays near 100 for tags plus 4 a repo for the feed and key
- * list: well inside the hourly invocation's subrequest limit, which other hourly jobs share.
+ * the next 10-minute tick. The index runs in the 10-minute invocation (index.ts), which other sweeps share, so it
+ * keeps to about 64 subrequests: a tag is up to 5 (manifest and signature, each through GitHub's redirect to its
+ * file host, and the prerelease flag), 8 tags make 40, and each of the 4 repos adds its feed, the
+ * `releases/latest` redirect when the feed fails, and its key list (2 files, each redirected): up to 6, so 24.
  */
-export const TAG_READS_PER_RUN = 20;
+export const TAG_READS_PER_RUN = 8;
+/**
+ * The running marker outlives the slowest run: every request has a 10 s timeout and a run makes at most about 80,
+ * and a scheduled invocation is stopped after 15 minutes anyway. Only the run that set it removes it.
+ */
+const RUNNING_TTL_S = 900;
+/** Quarantine reasons a newer accepted key list can change: those tags are read again (a rotation) */
+const KEY_REASONS: ReadonlySet<string> = new Set(['unknown_key', 'revoked', 'revoked_key']);
 /** Repos whose staff-only admin builds are published to the private bucket */
 export const ADMIN_RELEASE_REPOS: readonly AppReleaseRepo[] = ['AlUmmahNowDesktop', 'AlUmmahNowApple'];
 
@@ -161,6 +169,8 @@ export interface QuarantinedRelease {
 	tag: string;
 	reason: string;
 	at: string;
+	/** The channel the (unverified) manifest names, when it could be read: only to tell a beta from a stable for staleness */
+	channel?: AppUpdateChannel;
 }
 
 export interface ReleasesDocument {
@@ -189,8 +199,8 @@ export interface ReleasesDocument {
 	githubLimitedSince?: string;
 }
 
-/** One GitHub repo's last reads (ReleasesHealth.sources, keyed by repo) */
-export interface SourceHealth {
+/** One channel's last reads of a GitHub repo */
+export interface ChannelHealth {
 	/** The last run that read its tags and every tag due, with nothing left for later and no newer release missing */
 	okAt?: string;
 	/**
@@ -205,12 +215,21 @@ export interface SourceHealth {
 	detail?: string;
 	/** The first failed run since the last good one (cleared by a good run) */
 	failingSince?: string;
-	/** Where the last good run found its tags: the Atom feed, or the `releases/latest` redirect */
+}
+
+/**
+ * One GitHub repo's last reads (ReleasesHealth.sources, keyed by repo). The record itself is the stable channel and
+ * anything that stops the whole repo; `beta` is there only while the beta channel alone is behind (a beta release
+ * quarantined or waiting, or the feed read only through `releases/latest`, which never names a prerelease).
+ */
+export interface SourceHealth extends ChannelHealth {
+	/** Where the last good run found its tags: the Atom feed, or the `releases/latest` redirect (feed failing: `reason`) */
 	via?: 'feed' | 'latest';
+	beta?: ChannelHealth;
 }
 
 export interface ReleasesHealth {
-	/** The last run that finished */
+	/** When the last run started */
 	runAt: string;
 	sources: Partial<Record<AppReleaseRepo, SourceHealth>>;
 	/** Set while the stale item is open on the admin Errors page, so it is resolved once */
@@ -219,8 +238,11 @@ export interface ReleasesHealth {
 
 export interface Staleness {
 	stale: boolean;
-	/** Repos not read in full for STALE_AFTER_MS, oldest first */
-	repos: { repo: AppReleaseRepo; since: string | null; reason: string | null; detail: string | null }[];
+	/**
+	 * Repos not read in full for STALE_AFTER_MS, oldest first. `channel`: `beta` when only the beta channel is behind
+	 * (null: every channel)
+	 */
+	repos: { repo: AppReleaseRepo; channel: AppUpdateChannel | null; since: string | null; reason: string | null; detail: string | null }[];
 	/** The oldest full read among the stale repos (null: never read in full) */
 	lastOkAt: string | null;
 }
@@ -251,10 +273,21 @@ export interface IndexResult {
 	rateLimited: string[];
 	/** The health record this run wrote */
 	health?: ReleasesHealth;
+	/**
+	 * The stale item on the admin Errors page: `stale` (open it, or refresh it), `resolved` (the first run after it
+	 * that has everything) or null. The record already says so; run.ts only tells the Errors page.
+	 */
+	staleItem?: 'stale' | 'resolved' | null;
 	skipped?: 'running' | 'no_kv';
 }
 
 export const entryKey = (app: string, platform: string, channel: string) => `${app}/${platform}/${channel}`;
+
+/** Tags by version, newest first (ties keep their order) */
+function newestFirst(tags: readonly string[]): string[] {
+	const v = (t: string) => parseAppReleaseTag(t)?.version ?? '0.0.0';
+	return [...tags].sort((a, b) => compareAppVersions(v(b), v(a)));
+}
 
 export function emptyReleases(): ReleasesDocument {
 	return { updatedAt: new Date(0).toISOString(), entries: {}, appStore: {}, seen: {}, keys: {}, rooted: [], quarantined: [] };
@@ -304,13 +337,28 @@ export function noKeyRepos(doc: Pick<ReleasesDocument, 'keys' | 'rooted'>, raw: 
 	);
 }
 
-/** Tags in a GitHub releases Atom feed, newest first. The fixed `update-keys` release is not a tag of an app. */
+/** A tag a public GitHub source releases: an app tag, and not an `admin-` one (staff builds come from the private bucket) */
+function publicTag(tag: string): boolean {
+	const t = parseAppReleaseTag(tag);
+	return t !== null && !t.adminOnly;
+}
+
+/**
+ * Tags in a GitHub releases Atom feed, newest first. The fixed `update-keys` release is not a tag of an app, and an
+ * `admin-` tag isn't one of this source: the feed lists git tags too, and staff-only builds never get a public
+ * release (wiki §3.6).
+ */
 export function tagsFromAtom(xml: string, repo: AppReleaseRepo): string[] {
 	const out: string[] = [];
 	const re = new RegExp(`https://github\\.com/Al-Ummah-Now/${repo}/releases/tag/([^"<>\\s]+)`, 'g');
 	for (const m of xml.matchAll(re)) {
-		const tag = decodeURIComponent(m[1]);
-		if (parseAppReleaseTag(tag) && !out.includes(tag)) out.push(tag);
+		let tag: string;
+		try {
+			tag = decodeURIComponent(m[1]);
+		} catch {
+			continue;
+		}
+		if (publicTag(tag) && !out.includes(tag)) out.push(tag);
 		if (out.length >= FEED_ENTRIES) break;
 	}
 	return out;
@@ -345,7 +393,7 @@ export function tagFromLatestRedirect(location: string | null, repo: AppReleaseR
 	let path: string;
 	try {
 		const url = new URL(location, 'https://github.com/');
-		if (url.hostname !== 'github.com') return null;
+		if (url.origin !== 'https://github.com') return null;
 		path = url.pathname;
 	} catch {
 		return null;
@@ -358,7 +406,7 @@ export function tagFromLatestRedirect(location: string | null, repo: AppReleaseR
 	} catch {
 		return null;
 	}
-	return parseAppReleaseTag(tag) ? tag : null;
+	return publicTag(tag) ? tag : null;
 }
 
 /** Reads at most `max` bytes: a bigger file is never held in memory. */
@@ -477,7 +525,17 @@ function bucketSource(bucket: R2Bucket, repo: AppReleaseRepo): Source {
 
 const decode = (b: Uint8Array) => new TextDecoder().decode(b);
 
-type ManifestOutcome = { kind: 'missing' } | { kind: 'ok'; manifest: AppReleaseManifest; signed: boolean } | { kind: 'quarantined'; reason: string; detail?: string };
+type ManifestOutcome = { kind: 'missing' } | { kind: 'ok'; manifest: AppReleaseManifest; signed: boolean } | { kind: 'quarantined'; reason: string; detail?: string; channel?: AppUpdateChannel };
+
+/** The channel a manifest names, trusted for nothing but telling a quarantined beta from a stable */
+function channelHint(bytes: Uint8Array): AppUpdateChannel | undefined {
+	try {
+		const c = (JSON.parse(decode(bytes)) as { channel?: unknown }).channel;
+		return c === 'beta' || c === 'stable' ? c : undefined;
+	} catch {
+		return undefined;
+	}
+}
 
 /** Fetch and check one tag's manifest under the repo's state (keys set up or not). */
 export async function loadManifest(source: Source, tag: string, keys: RepoKeys | undefined): Promise<ManifestOutcome> {
@@ -486,14 +544,15 @@ export async function loadManifest(source: Source, tag: string, keys: RepoKeys |
 	if (bytes === 'too_large') return { kind: 'quarantined', reason: 'too_large' };
 	const sig = await source.file(tag, 'app-release.json.sig', SIG_MAX_BYTES);
 	if (keys) {
-		if (sig === null) return { kind: 'quarantined', reason: 'missing_signature' };
-		if (sig === 'too_large') return { kind: 'quarantined', reason: 'bad_signature_file' };
+		const channel = channelHint(bytes);
+		if (sig === null) return { kind: 'quarantined', reason: 'missing_signature', channel };
+		if (sig === 'too_large') return { kind: 'quarantined', reason: 'bad_signature_file', channel };
 		const list = JSON.parse(keys.list) as Parameters<typeof appReleaseTrustFrom>[0];
 		const trust = appReleaseTrustFrom(list, { revoked: keys.revoked, yanked: keys.yanked });
 		const verified = await verifyAppReleaseManifest(bytes, decode(sig), trust, { repo: source.repo, tag });
 		if (verified.ok === true) return { kind: 'ok', manifest: verified.manifest, signed: true };
 		const failure = verified as Extract<typeof verified, { ok: false }>;
-		return { kind: 'quarantined', reason: failure.reason, detail: failure.detail };
+		return { kind: 'quarantined', reason: failure.reason, detail: failure.detail, channel };
 	}
 	// No keys yet: the schema alone, for the admin page only (never offered to downloaded builds)
 	let json: unknown;
@@ -645,94 +704,175 @@ export async function readReleasesHealth(kv: KVNamespace | undefined, cacheTtl?:
 	}
 }
 
-/** Folds one run's outcomes into the health record and saves it. Never throws (the index is already saved). */
-async function writeHealth(kv: KVNamespace, outcomes: Map<AppReleaseRepo, Outcome>, now: Date): Promise<ReleasesHealth | undefined> {
+/** One GitHub repo's outcome in a run: read in full, or why not (`reason`: every channel; `beta`: the beta channel only) */
+type Outcome = { reason?: string; detail?: string; via?: SourceHealth['via']; feedReason?: string; beta?: { reason: string; detail?: string } };
+
+/** A channel's record after a run: read in full (`okAt`), or the failure, keeping the last full read and when it started */
+function foldChannel(before: ChannelHealth, at: string, reason?: string, detail?: string): ChannelHealth {
+	if (!reason) return { okAt: at };
+	return { ...(before.okAt ? { okAt: before.okAt } : {}), failedAt: at, reason, ...(detail ? { detail } : {}), failingSince: before.failingSince ?? at };
+}
+
+/** A repo's record after a run. Exported for tests. */
+export function foldHealth(before: SourceHealth, o: Outcome, at: string): SourceHealth {
+	if (o.reason) {
+		// The whole repo: every channel waits with it (the beta record is the same failure, so not kept apart)
+		return { ...foldChannel(before, at, o.reason, o.detail), ...(before.via ? { via: before.via } : {}) };
+	}
+	// Read through `releases/latest` only: the stable channel is read; the feed's failure stays on the record
+	const top: SourceHealth = o.feedReason
+		? { okAt: at, via: 'latest', failedAt: at, reason: o.feedReason, failingSince: before.reason && before.failingSince ? before.failingSince : at }
+		: { okAt: at, ...(o.via ? { via: o.via } : {}) };
+	if (o.beta) {
+		// Beta alone is behind: its last full read is its own, or (none kept apart yet) the repo's
+		const prior: ChannelHealth = before.beta ?? { ...(before.okAt ? { okAt: before.okAt } : {}), ...(before.reason && before.failingSince ? { failingSince: before.failingSince } : {}) };
+		top.beta = foldChannel(prior, at, o.beta.reason, o.beta.detail);
+	}
+	return top;
+}
+
+/** What a run leaves for the Errors page's stale item: open it while stale (refreshed each run), resolve it once after. */
+function staleItemAfter(health: ReleasesHealth, at: Date): IndexResult['staleItem'] {
+	// The scheduled run starts a little after the hour: 6 h after a read is this run, not the next one
+	const stale = indexStaleness(health, new Date(at.getTime() + CRON_SLACK_MS)).stale;
+	if (stale) {
+		health.staleReportedAt ??= at.toISOString();
+		return 'stale';
+	}
+	if (health.staleReportedAt) {
+		delete health.staleReportedAt;
+		return 'resolved';
+	}
+	return null;
+}
+
+/**
+ * Folds one run's outcomes into the health record and saves it, while the run still holds the running marker. Never
+ * throws (the index is already saved).
+ */
+async function writeHealth(kv: KVNamespace, outcomes: Map<AppReleaseRepo, Outcome>, startedAt: Date): Promise<{ health?: ReleasesHealth; staleItem: IndexResult['staleItem'] }> {
 	try {
-		const health = (await readReleasesHealth(kv)) ?? { runAt: now.toISOString(), sources: {} };
-		const at = now.toISOString();
+		const at = startedAt.toISOString();
+		const health = (await readReleasesHealth(kv)) ?? { runAt: at, sources: {} };
 		health.runAt = at;
-		for (const [repo, o] of outcomes) {
-			const before = health.sources[repo] ?? {};
-			if (o.reason) {
-				const { detail: _old, ...rest } = before;
-				health.sources[repo] = { ...rest, failedAt: at, reason: o.reason, ...(o.detail ? { detail: o.detail } : {}), failingSince: before.failingSince ?? at };
-			} else {
-				health.sources[repo] = { okAt: at, ...(o.via ? { via: o.via } : {}) };
-			}
-		}
+		for (const [repo, o] of outcomes) health.sources[repo] = foldHealth(health.sources[repo] ?? {}, o, at);
+		const staleItem = staleItemAfter(health, startedAt);
 		await kv.put(HEALTH_KEY, JSON.stringify(health));
-		return health;
+		return { health, staleItem };
 	} catch (error) {
 		logger.warn('[AppUpdates] Release index health not saved', { error: error instanceof Error ? error.message : String(error) });
-		return undefined;
+		return { staleItem: null };
 	}
 }
 
-/** Remembers (or forgets) that the stale item is open on the Errors page, so it is resolved once. */
-export async function markStaleReported(kv: KVNamespace, health: ReleasesHealth, at: string | null): Promise<void> {
-	const next: ReleasesHealth = { ...health };
-	if (at) next.staleReportedAt = at;
-	else delete next.staleReportedAt;
-	await kv.put(HEALTH_KEY, JSON.stringify(next));
+/** Whether a channel's record is STALE_AFTER_MS past its last full read (never read in full: its first failure) */
+function channelStale(s: ChannelHealth, now: Date): boolean {
+	// An hourly cron that stops running makes the index stale too, with no failure recorded
+	const from = Date.parse(s.okAt ?? s.failingSince ?? '');
+	return Number.isFinite(from) && now.getTime() - from >= STALE_AFTER_MS;
 }
 
 /**
  * Which GitHub repos the index hasn't read in full for STALE_AFTER_MS. No health record yet (a new
  * environment, or the first run after this shipped) is not stale: nothing is known to be missing.
- * `only`: just these repos (the repo an update check is about).
+ * `only`: just these repos (the repo an update check is about). `channel`: an update check's channel (`stable` is
+ * not held up by a beta that is behind); none: every channel (the admin page).
  */
-export function indexStaleness(health: ReleasesHealth | null, now: Date, only?: readonly AppReleaseRepo[]): Staleness {
+export function indexStaleness(health: ReleasesHealth | null, now: Date, only?: readonly AppReleaseRepo[], channel?: AppUpdateChannel): Staleness {
 	if (!health) return { stale: false, repos: [], lastOkAt: null };
 	const repos: Staleness['repos'] = [];
 	for (const repo of only ?? APP_RELEASE_REPOS) {
 		const s = health.sources[repo];
 		// A repo the runs never looked at (no record) isn't one they failed to read
 		if (!s) continue;
-		// The last good read, or (never read in full) the first failure: stale once it is that old. An hourly
-		// cron that stops running makes the index stale too, with no failure recorded.
-		const from = Date.parse(s.okAt ?? s.failingSince ?? '');
-		if (!Number.isFinite(from) || now.getTime() - from < STALE_AFTER_MS) continue;
-		const notRun = Boolean(s.okAt && !s.failedAt);
-		repos.push({ repo, since: s.okAt ?? null, reason: notRun ? 'not_run' : (s.reason ?? null), detail: notRun ? null : (s.detail ?? null) });
+		if (channelStale(s, now)) {
+			// No failure since the last full read: the index simply hasn't run
+			const idle = !s.failedAt || (s.okAt !== undefined && s.failedAt < s.okAt);
+			repos.push({ repo, channel: null, since: s.okAt ?? null, reason: idle ? 'not_run' : (s.reason ?? null), detail: idle ? null : (s.detail ?? null) });
+		} else if (channel !== 'stable' && s.beta && channelStale(s.beta, now)) {
+			repos.push({ repo, channel: 'beta', since: s.beta.okAt ?? null, reason: s.beta.reason ?? 'not_run', detail: s.beta.detail ?? null });
+		}
 	}
 	repos.sort((a, b) => (a.since ?? '').localeCompare(b.since ?? ''));
 	return { stale: repos.length > 0, repos, lastOkAt: repos.length ? repos[0].since : null };
 }
 
-/** One GitHub repo's outcome in a run (health record): read in full, or why not */
-type Outcome = { reason?: string; detail?: string; via?: SourceHealth['via'] };
+type Track = AppUpdateChannel;
+type Behind = { reason: 'quarantined' | 'waiting'; detail: string };
 
 /**
- * Why a source's newest release isn't in the index although the run read it: a tag newer than every tag the
- * source has read cleanly was quarantined, or is waiting for its release files. Older tags don't count: a git
- * tag that never got a release stays in the feed for good, and a quarantined release that a newer good one
- * replaced is no longer missing. Either keeps the repo's last full read where it was, so it is stale
- * STALE_AFTER_MS after the last run that had nothing missing (a release still being published clears first).
+ * How a source's tags stand against what it has read cleanly, per channel. A tag's channel is the one the index
+ * recorded for it, else the one its quarantined (unverified) manifest names, else beta for a prerelease version
+ * (`0.1.0-preview.3`), stable otherwise. `feedTags`: the feed this run read (a quarantined tag no longer in it, a
+ * deleted mistag, doesn't count); none when the run read only `releases/latest`.
  */
-export function behindReason(doc: Pick<ReleasesDocument, 'seen' | 'quarantined' | 'unpublished'>, sourceId: string): { reason: 'quarantined' | 'waiting'; detail: string } | null {
-	const quarantined = doc.quarantined.filter((q) => q.source === sourceId);
-	let clean: string | null = null;
-	for (const tag of doc.seen[sourceId] ?? []) {
-		if (quarantined.some((q) => q.tag === tag)) continue;
-		const v = parseAppReleaseTag(tag)?.version;
-		if (v && (clean === null || compareAppVersions(v, clean) > 0)) clean = v;
-	}
-	const newer = (tag: string) => {
-		const v = parseAppReleaseTag(tag)?.version;
-		return Boolean(v) && (clean === null || compareAppVersions(v as string, clean) > 0);
+function sourceView(doc: Pick<ReleasesDocument, 'seen' | 'quarantined' | 'entries'>, sourceId: string, feedTags?: readonly string[]) {
+	const isPublic = sourceId.startsWith('github:');
+	const repo = sourceId.slice(sourceId.indexOf(':') + 1);
+	const usable = (tag: string): string | null => {
+		const t = parseAppReleaseTag(tag);
+		return t && !(isPublic && t.adminOnly) ? t.version : null;
 	};
-	// Newest first: the newest quarantined tag names the reason
-	const q = quarantined.find((x) => newer(x.tag));
-	if (q) return { reason: 'quarantined', detail: `${q.tag}: ${q.reason}` };
-	const waiting = Object.entries(doc.unpublished?.[sourceId] ?? {})
-		.filter(([tag]) => newer(tag))
-		.sort(([a], [b]) => compareAppVersions(parseAppReleaseTag(b)!.version, parseAppReleaseTag(a)!.version));
-	if (waiting.length) return { reason: 'waiting', detail: `${waiting[0][0]} since ${waiting[0][1].since}` };
-	return null;
+	const known = new Map<string, Track>();
+	for (const e of Object.values(doc.entries)) {
+		if (e.repo !== repo || e.private === isPublic) continue;
+		for (const h of [{ tag: e.tag }, ...e.history]) known.set(h.tag, e.channel === 'beta' ? 'beta' : 'stable');
+	}
+	const quarantinedAll = doc.quarantined.filter((q) => q.source === sourceId);
+	const track = (tag: string, hint?: AppUpdateChannel): Track => known.get(tag) ?? hint ?? ((usable(tag) ?? '').includes('-') ? 'beta' : 'stable');
+	const clean: Record<Track, string | null> = { stable: null, beta: null };
+	for (const tag of doc.seen[sourceId] ?? []) {
+		const v = usable(tag);
+		if (!v || quarantinedAll.some((q) => q.tag === tag)) continue;
+		const t = track(tag);
+		if (clean[t] === null || compareAppVersions(v, clean[t] as string) > 0) clean[t] = v;
+	}
+	/** Newer than what its channel has read cleanly (a beta channel also gets the stable releases) */
+	const newer = (tag: string, t: Track): boolean => {
+		const v = usable(tag);
+		if (!v) return false;
+		const bases = (t === 'beta' ? [clean.beta, clean.stable] : [clean.stable]).filter((x): x is string => x !== null);
+		return bases.every((b) => compareAppVersions(v, b) > 0);
+	};
+	const quarantined = quarantinedAll.filter((q) => usable(q.tag) && (!feedTags || feedTags.includes(q.tag)));
+	return { usable, track, newer, quarantined };
+}
+
+/** Whether a tag waiting for its release files is newer than anything its channel read cleanly (looked at hourly) */
+export function waitingIsNew(doc: Pick<ReleasesDocument, 'seen' | 'quarantined' | 'entries'>, sourceId: string, tag: string): boolean {
+	const v = sourceView(doc, sourceId);
+	return v.newer(tag, v.track(tag));
+}
+
+/**
+ * Why a source's newest release isn't in the index although the run read it, per channel: a tag newer than every
+ * tag its channel has read cleanly was quarantined, or is waiting for its release files. Older tags don't count: a
+ * git tag that never got a release stays in the feed for good, and a quarantined release that a newer good one
+ * replaced is no longer missing; nor do `admin-` tags in a public feed. Either keeps that channel's last full read
+ * where it was, so it is stale STALE_AFTER_MS after the last run that had nothing missing.
+ */
+export function behindReason(doc: Pick<ReleasesDocument, 'seen' | 'quarantined' | 'unpublished' | 'entries'>, sourceId: string, feedTags?: readonly string[]): Partial<Record<Track, Behind>> {
+	const v = sourceView(doc, sourceId, feedTags);
+	const out: Partial<Record<Track, Behind>> = {};
+	for (const t of ['stable', 'beta'] as const) {
+		// Newest first: the newest quarantined tag names the reason
+		const q = v.quarantined.find((x) => v.track(x.tag, x.channel) === t && v.newer(x.tag, t));
+		if (q) {
+			out[t] = { reason: 'quarantined', detail: `${q.tag}: ${q.reason}` };
+			continue;
+		}
+		const waiting = Object.entries(doc.unpublished?.[sourceId] ?? {})
+			.filter(([tag]) => v.track(tag) === t && v.newer(tag, t))
+			.sort(([a], [b]) => compareAppVersions(v.usable(b) as string, v.usable(a) as string));
+		if (waiting.length) out[t] = { reason: 'waiting', detail: `${waiting[0][0]} since ${waiting[0][1].since}` };
+	}
+	return out;
 }
 
 /** The repo whose releases an app build on a platform installs. */
 export function releaseRepoFor(app: AppConfigApp, platform: AppConfigPlatform): AppReleaseRepo | null {
+	// Admin builds come from the private bucket, not GitHub: GitHub's state says nothing about them
+	if (app === 'admin') return null;
 	if (app === 'tools') return 'AlUmmahNowTools';
 	if (platform === 'android' || platform === 'androidtv' || platform === 'firetv') return 'AlUmmahNowAndroid';
 	if (platform === 'ios' || platform === 'ipados' || platform === 'tvos' || platform === 'macos') return 'AlUmmahNowApple';
@@ -765,7 +905,10 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 	const fetchImpl = opts.fetchImpl ?? fetch;
 	const now = opts.now ?? (() => new Date());
 	if (!opts.force && (await kv.get(RUNNING_KEY))) return { ...result, skipped: 'running' };
-	await kv.put(RUNNING_KEY, now().toISOString(), { expirationTtl: 120 });
+	// The run's own marker: a run that outlives it never removes the next one's
+	const startedAt = now();
+	const token = `${startedAt.toISOString()}/${crypto.randomUUID()}`;
+	await kv.put(RUNNING_KEY, token, { expirationTtl: RUNNING_TTL_S });
 	try {
 		const roots = rootKeys(env.UPDATE_ROOT_KEYS);
 		const doc = await readReleases(kv);
@@ -809,6 +952,17 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 		const failed = (source: Source, reason: string, detail?: string) => {
 			if (!source.private && !outcomes.get(source.repo)?.reason) outcomes.set(source.repo, { reason, ...(detail ? { detail } : {}) });
 		};
+		/**
+		 * Tags quarantined for a key the repo's trust didn't have are read again: after a newer key list is accepted (a
+		 * rotation: signed by the new key before the list arrived) and on Refresh now. Still bad: kept, not reported again.
+		 */
+		const requeue = (source: Source) => {
+			const again = new Set(doc.quarantined.filter((q) => q.source === source.id && KEY_REASONS.has(q.reason)).map((q) => q.tag));
+			const seen = doc.seen[source.id] ?? [];
+			if (!again.size || !seen.some((t) => again.has(t))) return;
+			doc.seen[source.id] = seen.filter((t) => !again.has(t));
+			changed = true;
+		};
 		for (const source of sources) {
 			const repo = source.repo;
 			// GitHub said "too many": every other GitHub source waits for the next run too
@@ -824,19 +978,25 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 					doc.keys[repo] = k.accepted;
 					result.keyLists.push({ repo, serial: k.accepted.serial });
 					changed = true;
+					requeue(source);
 				} else if (k.problem) {
 					problem({ source: source.id, repo, tag: 'update-keys', reason: `key_list_${k.problem}` });
-					// The repo's trust isn't current: a rotation or revocation in the refused list doesn't apply
+					// The repo's trust isn't known to be current (a rotation or revocation may be in the refused list):
+					// nothing of it is read until a list is accepted, so no tag is indexed or marked seen under old keys
 					failed(source, `key_list_${k.problem}`);
+					continue;
 				}
 			} catch (error) {
 				if (limited(source, error)) {
 					failed(source, 'rate_limited');
 					continue;
 				}
+				// Same: the list may revoke a key or yank a version. The catch-up reads it again in 10 minutes.
 				logger.warn('[AppUpdates] Key list unreadable; retried next run', { source: source.id, error: error instanceof Error ? error.message : String(error) });
 				failed(source, 'key_list_unreadable');
+				continue;
 			}
+			if (opts.recheckUnpublished && doc.keys[repo]) requeue(source);
 			// Fail closed: once a root key is configured for a repo, nothing of it is indexed (and no tag is marked
 			// seen) until a key list signed by that root key has been accepted. Unsigned indexing is only for repos
 			// with no root key at all.
@@ -847,6 +1007,7 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 			}
 			let tags: string[];
 			let via: SourceHealth['via'] = 'feed';
+			let feedReason: string | undefined;
 			try {
 				tags = await source.tags();
 			} catch (feedError) {
@@ -874,9 +1035,12 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 				logger.warn('[AppUpdates] Release feed unreadable; the newest release was found through releases/latest', { source: source.id, status: feedStatus, tag: latest });
 				tags = [latest];
 				via = 'latest';
+				// It never names a prerelease: the beta channel stays unread until the feed is back
+				feedReason = feedError instanceof GithubRateLimitedError ? 'rate_limited' : `feed_${typeof feedStatus === 'number' ? `http_${feedStatus}` : 'unreadable'}`;
 			}
 			if (!source.private) githubRead = true;
-			const seen = doc.seen[source.id] ?? [];
+			// Kept on the document as it grows: what this run reads cleanly counts at once (waitingIsNew)
+			const seen = (doc.seen[source.id] ??= []);
 			const waiting = unpublished[source.id] ?? {};
 			// A tag gone from the feed is not waited for any more (the latest redirect names one tag only: no verdict)
 			for (const tag of Object.keys(waiting)) {
@@ -885,8 +1049,9 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 					changed = true;
 				}
 			}
-			// Oldest first, so a pair's newest release is applied last
-			for (const tag of tags.filter((t) => !seen.includes(t)).reverse()) {
+			// Newest first (the feed's order): when a run can't read them all, the latest release and the versions its
+			// manifest yanks are in before older ones
+			for (const tag of tags.filter((t) => !seen.includes(t))) {
 				const wait = waiting[tag];
 				if (wait && !opts.recheckUnpublished && Date.parse(wait.next) > now().getTime()) continue;
 				// Enough for one run: the rest stay unseen for the 10-minute catch-up
@@ -915,20 +1080,23 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 					// A Refresh now before the tag's own time leaves its schedule as it was
 					if (wait && Date.parse(wait.next) > now().getTime()) continue;
 					const checks = (wait?.checks ?? 0) + 1;
-					const delay = Math.min(UNPUBLISHED_MAX_WAIT_MS, UNPUBLISHED_FIRST_WAIT_MS * 2 ** (checks - 1)) - CRON_SLACK_MS;
+					// A tag newer than anything its channel read cleanly is a release on its way: looked at hourly. An
+					// older one (a git tag that never got a release) less and less often.
+					const cap = !source.private && waitingIsNew(doc, source.id, tag) ? UNPUBLISHED_FIRST_WAIT_MS : UNPUBLISHED_MAX_WAIT_MS;
+					const delay = Math.min(cap, UNPUBLISHED_FIRST_WAIT_MS * 2 ** (checks - 1)) - CRON_SLACK_MS;
 					waiting[tag] = { since: wait?.since ?? now().toISOString(), next: new Date(now().getTime() + delay).toISOString(), checks };
 					changed = true;
 					continue;
 				}
 				if (wait) delete waiting[tag];
-				seen.unshift(tag);
+				seen.push(tag);
 				changed = true;
 				if (outcome.kind === 'missing') continue;
 				if (outcome.kind === 'quarantined') {
 					const reason = outcome.reason;
 					// Already quarantined for the same reason (a rebuild reads it again): kept, not reported again
 					const known = doc.quarantined.some((q) => q.source === source.id && q.tag === tag && q.reason === reason);
-					doc.quarantined = [{ source: source.id, repo, tag, reason, at: now().toISOString() }, ...doc.quarantined.filter((q) => q.source !== source.id || q.tag !== tag || q.reason !== reason)].slice(0, QUARANTINE_KEPT);
+					doc.quarantined = [{ source: source.id, repo, tag, reason, at: now().toISOString(), ...(outcome.channel ? { channel: outcome.channel } : {}) }, ...doc.quarantined.filter((q) => q.source !== source.id || q.tag !== tag || q.reason !== reason)].slice(0, QUARANTINE_KEPT);
 					if (!known) problem({ source: source.id, repo, tag, reason: outcome.reason, detail: outcome.detail });
 					continue;
 				}
@@ -942,13 +1110,18 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 				applyManifest(doc, outcome.manifest, outcome.signed, source.private, githubPrerelease);
 				result.added.push({ source: source.id, repo, tag, signed: outcome.signed });
 			}
-			doc.seen[source.id] = seen.slice(0, SEEN_PER_SOURCE);
+			// Newest first, whatever order they were read in
+			doc.seen[source.id] = newestFirst(seen).slice(0, SEEN_PER_SOURCE);
 			if (Object.keys(waiting).length) unpublished[source.id] = waiting;
 			else delete unpublished[source.id];
 			if (!source.private && !outcomes.has(repo)) {
 				// Read in full, yet a newer release may still be missing: quarantined, or waiting for its files
-				const behind = behindReason(doc, source.id);
-				outcomes.set(repo, behind ? behind : { via });
+				const behind = behindReason(doc, source.id, via === 'feed' ? tags : undefined);
+				if (behind.stable) outcomes.set(repo, behind.stable);
+				else {
+					const beta = behind.beta ?? (feedReason ? { reason: feedReason } : undefined);
+					outcomes.set(repo, { via, ...(feedReason ? { feedReason } : {}), ...(beta ? { beta } : {}) });
+				}
 			}
 		}
 		if (!Object.keys(unpublished).length) delete doc.unpublished;
@@ -992,11 +1165,14 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 			doc.updatedAt = now().toISOString();
 			await kv.put(RELEASES_KEY, JSON.stringify(doc));
 		}
-		// One small write a run, apart from the index: when each GitHub repo was last read in full, and why not
-		result.health = await writeHealth(kv, outcomes, now());
+		// One small write a run, apart from the index, under the running marker: when each GitHub repo was last read
+		// in full, and why not
+		const written = await writeHealth(kv, outcomes, startedAt);
+		result.health = written.health;
+		result.staleItem = written.staleItem;
 		return result;
 	} finally {
-		await kv.delete(RUNNING_KEY);
+		if ((await kv.get(RUNNING_KEY)) === token) await kv.delete(RUNNING_KEY);
 	}
 }
 

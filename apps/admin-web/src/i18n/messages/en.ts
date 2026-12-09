@@ -7227,6 +7227,7 @@ const en = {
       stale: 'The newest releases of these apps haven’t reached the index for more than {hours} hours. They aren’t offered, and an update check that would hear “nothing newer” is told the server can’t confirm the latest version. The index tries again every {#10} minutes; Refresh now tries at once.',
       staleRow: '{repo}: last read {date} ({reason})',
       staleRowNever: '{repo}: never read in full ({reason})',
+      staleBeta: 'beta channel',
       staleReasons: {
         rate_limited: 'GitHub rate limit',
         feed: 'the release feed couldn’t be read',

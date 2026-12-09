@@ -14,7 +14,7 @@ import { withReleaseCheck } from '@al-ummah/shared-types/release-check';
 import { runWithSteps, timedBindings } from '@al-ummah/shared-types/request-steps';
 import { SUBSCRIPTION_IMPORT_CRON, importPendingSubscriptions } from './lib/subscription-import';
 import { forgetFeatureCaches } from './lib/features';
-import { runReleaseIndex, runReleaseIndexIfBehind } from './lib/app-updates/run';
+import { runReleaseIndexIfDue } from './lib/app-updates/run';
 import { handleProcessingCheckBatch, sweepProcessingVideos } from './lib/processing/loop';
 import { handleReaperBatch, isReaperMessage, sweepStaleUploads } from './lib/uploads/reaper';
 import { handleBunnyDeleteBatch, isBunnyDeleteMessage } from './lib/uploads/bunnyDelete';
@@ -766,17 +766,20 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 		return;
 	}
 	if (controller?.cron === PROCESSING_SWEEP_CRON) {
-		// Every 10 minutes: the app release index runs again when the last run left a GitHub repo unread for a reason
-		// that passes (a rate limit, a failed feed or download), not an hour later (lib/app-updates/run.ts). One KV read otherwise.
+		// The app release index (wiki AUN-APP-UPDATES §3.2): hourly, and 10 minutes after a run that left a GitHub repo
+		// unread for a reason that passes (lib/app-updates/run.ts). Here, not in the hourly invocation: the subscription
+		// import there may spend 900 of its 1000 subrequests. One KV read when not due.
 		ctx.waitUntil(
-			runReleaseIndexIfBehind(rawEnv as never, ctx)
+			runReleaseIndexIfDue(rawEnv as never, ctx)
 				.then((r) => {
 					if (!r) return;
 					forgetFeatureCaches();
-					if (r.added.length) logger.info('[AppUpdates] Release index caught up', { added: r.added });
+					// A feed that can't be read (and no releases/latest either) means no new release gets through: kept at warn
+					if (r.feedErrors.length) logger.warn('[AppUpdates] Release feed unreadable; retried in 10 minutes', { feedErrors: r.feedErrors });
+					if (r.added.length || r.problems.length) logger.info('[AppUpdates] Release index', { added: r.added, problems: r.problems.length });
 				})
 				.catch((error) => {
-					logger.error('[AppUpdates] Release index catch-up failed', { error: error instanceof Error ? error.message : String(error) });
+					logger.error('[AppUpdates] Release index failed', { error: error instanceof Error ? error.message : String(error) });
 					reportJobFailure(rawEnv, ctx, 'app-release-index', error);
 				}),
 		);
@@ -919,21 +922,8 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 					reportJobFailure(rawEnv, ctx, 'support-cron', error);
 				}),
 		);
-		// Hourly: the app release index (wiki AUN-APP-UPDATES §3.2): new signed release manifests and
-		// App Store versions into APP_CONFIG `releases`. A few small HTTPS reads; skipped while one runs.
-		ctx.waitUntil(
-			runReleaseIndex(rawEnv as never, ctx)
-				.then((r) => {
-					forgetFeatureCaches();
-					// A feed that can't be read (and no releases/latest either) means no new release gets through: kept at warn
-					if (r.feedErrors.length) logger.warn('[AppUpdates] Release feed unreadable; retried in 10 minutes', { feedErrors: r.feedErrors });
-					if (r.added.length || r.problems.length) logger.info('[AppUpdates] Release index', { added: r.added, problems: r.problems.length });
-				})
-				.catch((error) => {
-					logger.error('[AppUpdates] Release index failed', { error: error instanceof Error ? error.message : String(error) });
-					reportJobFailure(rawEnv, ctx, 'app-release-index', error);
-				}),
-		);
+		// The app release index runs in the 10-minute tick (above): this invocation's subscription import may spend
+		// 900 of its 1000 subrequests.
 		// Hourly: move legacy channel subscriptions into D1 (SCALABILITY-AUDIT AV-4)
 		ctx.waitUntil(
 			// Hourly: subscriptions whose renewal never arrived are checked with their provider (lib/billing/service.ts)

@@ -8,14 +8,16 @@
 import { reportNeedsAction, resolveNeedsAction, type ErrorReporterEnv } from '@al-ummah/shared-types';
 import { loadMobileAppsSettings, type AttestationEnv } from '../attestation/service';
 import { logger } from '../logger';
-import { STALE_AFTER_MS, indexReleases, indexStaleness, markStaleReported, readReleasesHealth, type IndexResult, type ReleasesEnv, type ReleasesHealth } from './releases';
+import { STALE_AFTER_MS, indexReleases, indexStaleness, readReleasesHealth, type ChannelHealth, type IndexResult, type ReleasesEnv, type ReleasesHealth } from './releases';
 
 export const STALE_ITEM_KEY = 'app-release-index:stale';
 
 /** Failures the next run may clear on its own: worth a catch-up run before the hourly one */
 const TRANSIENT = /^(rate_limited|deferred$|feed_|manifest_unreadable|key_list_unreadable$)/;
-/** A catch-up run waits this long after the last run */
+/** A catch-up run waits this long after the last run started (the ticks are 10 minutes apart) */
 const CATCH_UP_AFTER_MS = 9 * 60_000;
+/** The hourly run: the first 10-minute tick this long after the last run started */
+const HOURLY_AFTER_MS = 55 * 60_000;
 
 type RunEnv = ReleasesEnv & ErrorReporterEnv & AttestationEnv;
 
@@ -36,48 +38,59 @@ export async function runReleaseIndex(env: RunEnv, ctx: ExecutionContext | undef
 				extra: { source: p.source, repo: p.repo, tag: p.tag, reason: p.reason },
 			}),
 	});
-	if (result.health && env.APP_CONFIG) await reportStaleness(env, ctx, result.health, (opts.now ?? (() => new Date()))());
+	if (result.staleItem && result.health) reportStaleness(env, ctx, result);
 	return result;
 }
 
-/** Opens (or refreshes) the stale item while the index is stale; resolves it once, when it no longer is. */
-async function reportStaleness(env: RunEnv, ctx: ExecutionContext | undefined, health: ReleasesHealth, now: Date): Promise<void> {
-	const s = indexStaleness(health, now);
+/**
+ * Tells the Errors page what the run already recorded (releases.ts `staleItem`): the stale item, refreshed while
+ * stale, or resolved once after. No KV write here: the run's own marker is gone by now.
+ */
+function reportStaleness(env: RunEnv, ctx: ExecutionContext | undefined, result: IndexResult): void {
 	try {
-		if (s.stale) {
-			const hours = Math.floor(STALE_AFTER_MS / 3600_000);
-			const list = s.repos.map((r) => `${r.repo} (${r.since ? `last read in full ${r.since}` : 'never read in full'}${r.reason ? `; ${r.reason}` : ''}${r.detail ? `: ${r.detail}` : ''})`).join(', ');
-			logger.warn('[AppUpdates] Release index is stale', { repos: s.repos });
-			reportNeedsAction('api-videos', env, ctx, {
-				key: STALE_ITEM_KEY,
-				source: 'ops',
-				title: 'App release index is stale',
-				message: `The newest releases of these GitHub repos haven't reached the app release index for over ${hours} hours: ${list}. They are not offered, and update checks that would hear "nothing newer" are told the server can't confirm the latest version. A rate limit or a failed download is retried every 10 minutes; a refused key list, a quarantined release or a tag with no release files needs someone to look (App config → Releases).`,
-				itemType: 'app-release-index',
-				itemId: 'stale',
-				extra: { repos: s.repos.map((r) => r.repo).join(','), reasons: s.repos.map((r) => r.reason ?? '').join(','), details: s.repos.map((r) => r.detail ?? '').join(','), lastOkAt: s.lastOkAt ?? '' },
-			});
-			if (!health.staleReportedAt && env.APP_CONFIG) await markStaleReported(env.APP_CONFIG, health, now.toISOString());
-		} else if (health.staleReportedAt && env.APP_CONFIG) {
+		if (result.staleItem === 'resolved') {
 			resolveNeedsAction(env, ctx, STALE_ITEM_KEY);
-			await markStaleReported(env.APP_CONFIG, health, null);
+			return;
 		}
+		const health = result.health as ReleasesHealth;
+		const s = indexStaleness(health, new Date(Date.parse(health.runAt) + 5 * 60_000));
+		if (!s.stale) return;
+		const hours = Math.floor(STALE_AFTER_MS / 3600_000);
+		const list = s.repos
+			.map((r) => `${r.repo}${r.channel ? ` (${r.channel} channel)` : ''} (${r.since ? `last read in full ${r.since}` : 'never read in full'}${r.reason ? `; ${r.reason}` : ''}${r.detail ? `: ${r.detail}` : ''})`)
+			.join(', ');
+		logger.warn('[AppUpdates] Release index is stale', { repos: s.repos });
+		reportNeedsAction('api-videos', env, ctx, {
+			key: STALE_ITEM_KEY,
+			source: 'ops',
+			title: 'App release index is stale',
+			message: `The newest releases of these GitHub repos haven't reached the app release index for over ${hours} hours: ${list}. They are not offered, and update checks that would hear "nothing newer" are told the server can't confirm the latest version. A rate limit or a failed download is retried every 10 minutes; a refused key list, a quarantined release or a tag with no release files needs someone to look (App config → Releases).`,
+			itemType: 'app-release-index',
+			itemId: 'stale',
+			extra: { repos: s.repos.map((r) => `${r.repo}${r.channel ? `:${r.channel}` : ''}`).join(','), reasons: s.repos.map((r) => r.reason ?? '').join(','), details: s.repos.map((r) => r.detail ?? '').join(','), lastOkAt: s.lastOkAt ?? '' },
+		});
 	} catch (error) {
 		logger.warn('[AppUpdates] Stale index not reported', { error: error instanceof Error ? error.message : String(error) });
 	}
 }
 
+/** A channel record whose last failure came after its last full read, for a reason another run may clear */
+const passing = (s: ChannelHealth | undefined): boolean => Boolean(s?.reason && s.failedAt && (!s.okAt || s.failedAt >= s.okAt) && TRANSIENT.test(s.reason));
+
 /**
- * The 10-minute cron: when the last run left a GitHub repo unread for a reason the next run may clear (a rate
- * limit, a feed, release file or key list download that failed, more tags than one run reads), run again now rather than at the next hour. A
- * refused key list, a quarantined release or a waiting tag don't qualify: another run doesn't change them. One
- * small KV read otherwise.
+ * The 10-minute tick (index.ts). The release index runs here, not in the hourly invocation, whose subscription
+ * import may spend 900 of its 1000 subrequests: hourly (the first tick 55 minutes after the last run started, or
+ * the first one ever), and sooner when the last run left a GitHub repo unread for a reason the next run may clear (a
+ * rate limit, a feed, release file or key list download that failed, more tags than one run reads, the feed read
+ * only through `releases/latest`), 9 minutes after it. A refused key list, a quarantined release or a waiting tag
+ * don't hurry it: another run doesn't change them. One small KV read otherwise. A run still going is skipped
+ * (indexReleases' running marker).
  */
-export async function runReleaseIndexIfBehind(env: RunEnv, ctx: ExecutionContext | undefined, opts: { fetchImpl?: typeof fetch; now?: () => Date } = {}): Promise<IndexResult | null> {
+export async function runReleaseIndexIfDue(env: RunEnv, ctx: ExecutionContext | undefined, opts: { fetchImpl?: typeof fetch; now?: () => Date } = {}): Promise<IndexResult | null> {
 	const now = (opts.now ?? (() => new Date()))();
 	const health = await readReleasesHealth(env.APP_CONFIG);
-	if (!health || now.getTime() - Date.parse(health.runAt) < CATCH_UP_AFTER_MS) return null;
-	const behind = Object.values(health.sources).some((s) => s && s.reason && s.failedAt && (!s.okAt || s.failedAt > s.okAt) && TRANSIENT.test(s.reason));
-	if (!behind) return null;
+	const since = health ? now.getTime() - Date.parse(health.runAt) : Infinity;
+	const behind = Boolean(health && Object.values(health.sources).some((s) => passing(s) || passing(s?.beta)));
+	if (!(since >= HOURLY_AFTER_MS || (behind && since >= CATCH_UP_AFTER_MS))) return null;
 	return runReleaseIndex(env, ctx, opts);
 }

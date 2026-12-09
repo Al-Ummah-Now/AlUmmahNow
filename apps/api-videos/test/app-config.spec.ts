@@ -125,6 +125,53 @@ describe('GET /api/app-config', () => {
 		forgetFeatureSwitches();
 	});
 
+	it('stale index: only the build’s own repo and channel; expected, not an error; the web, admin apps, App Store and a build below its minimum are answered', async () => {
+		const now = Date.now();
+		const iso = (hoursAgo: number) => new Date(now - hoursAgo * 3600_000).toISOString();
+		const tag = 'v2026.11.30.4';
+		const url = `https://github.com/Al-Ummah-Now/AlUmmahNowTools/releases/tag/${tag}`;
+		const entry = {
+			app: 'tools', platform: 'windows', channel: 'stable', repo: 'AlUmmahNowTools', version: '2026.11.30.4', tag, publishedAt: '2026-11-30T15:29:30Z',
+			notes: { en: 'Notes.', ar: 'ملاحظات.' }, signed: true, private: false, url, manifestUrl: `${url}/app-release.json`,
+			artifacts: [{ app: 'tools', platform: 'windows', arch: 'x64', kind: 'velopack-full', url: `${url}/x.nupkg`, sha256: 'a'.repeat(64), size: 1 }], stores: [], history: [],
+		};
+		const releases = { entries: { 'tools/windows/stable': entry }, keys: { AlUmmahNowTools: { serial: 1, list: '{}', sig: '{}', revoked: [], yanked: [], acceptedAt: iso(300) } }, seen: {}, rooted: ['AlUmmahNowTools'] };
+		const failing = { okAt: iso(7), failedAt: iso(0), reason: 'rate_limited', failingSince: iso(6.5) };
+		const allStale = { runAt: iso(0), sources: Object.fromEntries(['AlUmmahNowDesktop', 'AlUmmahNowTools', 'AlUmmahNowApple', 'AlUmmahNowAndroid'].map((r) => [r, failing])) };
+		const SEARCH_DB = await switchedOn();
+		const UPDATE_ROOT_KEYS = JSON.stringify({ AlUmmahNowTools: ['WDF0ms+fkqEYaNE9+4ouJJUzdja9NV+sZkoitP8P2kg='] });
+		const ask = (query: string, health: unknown, extra: Record<string, unknown> = {}) => call(query, { APP_CONFIG: new MemoryKV({ releases, 'releases:health': health, ...extra }), SEARCH_DB, UPDATE_ROOT_KEYS });
+		const tools = (version: string, more = '') => `app=tools&platform=windows&version=${version}&source=direct&arch=x64${more}`;
+
+		// Expected: the logging middleware and error reporting leave it alone (the stale index has its one Errors item)
+		const refused = await ask(tools('2026.11.30.4', '&channel=stable'), allStale);
+		assert.equal(refused.status, 503);
+		assert.equal(refused.headers.get('X-Error-Expected'), 'release_index_stale');
+		// No GitHub repo behind the answer: never stale
+		const web: any = await (await ask('app=viewer&platform=web&version=1.0.0', allStale)).json();
+		assert.equal(web.update.stale, false);
+		// The admin apps come from the private bucket: a GitHub limit says nothing about them
+		const admin = await ask('app=admin&platform=windows&version=0.1.0&source=direct', allStale);
+		assert.equal(admin.status, 200);
+		assert.equal(((await admin.json()) as any).update.stale, false);
+		// A store build is answered as before, marked stale
+		const store: any = await (await ask('app=viewer&platform=ios&version=1.0.0&source=appstore', allStale)).json();
+		assert.deepEqual([store.update.status, store.update.stale], ['ok', true]);
+		// Below the minimum: the answer still goes out (required), marked stale
+		const below = await ask(tools('2026.11.30.4'), allStale, { versions: { 'tools/windows': { minimumVersion: '2026.12.01' } } });
+		assert.equal(below.status, 200);
+		const b: any = await below.json();
+		assert.deepEqual([b.update.status, b.update.stale], ['required', true]);
+		// Only the beta channel behind: beta builds can't be told "up to date"; stable ones can
+		const betaOnly = { runAt: iso(0), sources: { AlUmmahNowTools: { okAt: iso(0), via: 'latest', failedAt: iso(0), reason: 'feed_http_503', failingSince: iso(7), beta: { okAt: iso(7), failedAt: iso(0), reason: 'feed_http_503', failingSince: iso(6.9) } } } };
+		assert.equal((await ask(tools('2026.11.30.4', '&channel=beta'), betaOnly)).status, 503);
+		const stable = await ask(tools('2026.11.30.4', '&channel=stable'), betaOnly);
+		assert.equal(stable.status, 200);
+		assert.equal(((await stable.json()) as any).update.stale, false);
+		assert.equal((await ask(tools('2026.11.30.4'), betaOnly)).status, 200, 'no channel: stable');
+		forgetFeatureSwitches();
+	});
+
 	it('never blocks without configuration, and shows nothing while the switch is off', async () => {
 		const res = await call('platform=android&app=viewer&version=0.1.0');
 		assert.equal(res.status, 200);
