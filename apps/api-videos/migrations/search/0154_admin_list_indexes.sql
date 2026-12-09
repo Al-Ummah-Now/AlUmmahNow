@@ -161,10 +161,14 @@ BEGIN
   ON CONFLICT(user_id) DO UPDATE SET channels = channels + excluded.channels, videos = videos + excluded.videos;
 END;
 
+-- A soft-deleted profile keeps no name, user name or email keys (as the admin lists job recomputes it)
 CREATE TRIGGER IF NOT EXISTS creator_totals_profile_added AFTER INSERT ON content_ownership WHEN NEW.kind = 'profile'
 BEGIN
   INSERT INTO creator_totals (user_id, is_profile, sort_name, name_key, handle_key, email_key)
-  VALUES (NEW.id, NEW.is_deleted = 0, lower(COALESCE(NEW.admin_title, NEW.handle, NEW.id)), lower(NEW.admin_title), lower(NEW.handle), lower(NEW.email))
+  VALUES (NEW.id, NEW.is_deleted = 0,
+    CASE WHEN NEW.is_deleted = 0 THEN lower(COALESCE(NEW.admin_title, NEW.handle, NEW.id)) ELSE lower(NEW.id) END,
+    CASE WHEN NEW.is_deleted = 0 THEN lower(NEW.admin_title) END, CASE WHEN NEW.is_deleted = 0 THEN lower(NEW.handle) END,
+    CASE WHEN NEW.is_deleted = 0 THEN lower(NEW.email) END)
   ON CONFLICT(user_id) DO UPDATE SET is_profile = excluded.is_profile, sort_name = excluded.sort_name,
     name_key = excluded.name_key, handle_key = excluded.handle_key, email_key = excluded.email_key
   WHERE creator_totals.is_profile IS NOT excluded.is_profile OR creator_totals.sort_name IS NOT excluded.sort_name
@@ -177,7 +181,10 @@ WHEN NEW.kind = 'profile' AND (OLD.is_deleted IS NOT NEW.is_deleted OR OLD.admin
   OR OLD.handle IS NOT NEW.handle OR OLD.email IS NOT NEW.email)
 BEGIN
   INSERT INTO creator_totals (user_id, is_profile, sort_name, name_key, handle_key, email_key)
-  VALUES (NEW.id, NEW.is_deleted = 0, lower(COALESCE(NEW.admin_title, NEW.handle, NEW.id)), lower(NEW.admin_title), lower(NEW.handle), lower(NEW.email))
+  VALUES (NEW.id, NEW.is_deleted = 0,
+    CASE WHEN NEW.is_deleted = 0 THEN lower(COALESCE(NEW.admin_title, NEW.handle, NEW.id)) ELSE lower(NEW.id) END,
+    CASE WHEN NEW.is_deleted = 0 THEN lower(NEW.admin_title) END, CASE WHEN NEW.is_deleted = 0 THEN lower(NEW.handle) END,
+    CASE WHEN NEW.is_deleted = 0 THEN lower(NEW.email) END)
   ON CONFLICT(user_id) DO UPDATE SET is_profile = excluded.is_profile, sort_name = excluded.sort_name,
     name_key = excluded.name_key, handle_key = excluded.handle_key, email_key = excluded.email_key
   WHERE creator_totals.is_profile IS NOT excluded.is_profile OR creator_totals.sort_name IS NOT excluded.sort_name
@@ -214,6 +221,15 @@ BEGIN
   INSERT INTO creator_totals (user_id, last_hit_at, sort_name) VALUES (NEW.user_id, NEW.hit_at, lower(NEW.user_id))
   ON CONFLICT(user_id) DO UPDATE SET last_hit_at = excluded.last_hit_at
   WHERE creator_totals.last_hit_at IS NULL OR excluded.last_hit_at > creator_totals.last_hit_at;
+END;
+
+-- A pruned or erased hit that was the latest: the next latest by key (idx_upload_limit_hits_user), or
+-- NULL, which lets the prune trigger drop a row with nothing else left
+CREATE TRIGGER IF NOT EXISTS creator_totals_limit_hit_removed AFTER DELETE ON upload_limit_hits
+BEGIN
+  UPDATE creator_totals SET last_hit_at = (SELECT MAX(hit_at) FROM upload_limit_hits WHERE user_id = OLD.user_id)
+  WHERE user_id = OLD.user_id AND last_hit_at = OLD.hit_at
+    AND last_hit_at IS NOT (SELECT MAX(hit_at) FROM upload_limit_hits WHERE user_id = OLD.user_id);
 END;
 
 -- ---------------------------------------------------------------------------------------------

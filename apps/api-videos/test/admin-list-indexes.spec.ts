@@ -10,6 +10,7 @@ import { assignTier } from '../src/lib/creatorTiers';
 import { limitHitsSince, listCreators, tierCounts } from '../src/lib/admin/creators';
 import { adminPostsPage, decodePostCursor } from '../src/lib/admin/postIndex';
 import { listPosts } from '../src/lib/admin/service';
+import { repairObject } from '../src/lib/search/repairs';
 import {
 	ADMIN_LISTS_JOB,
 	adminIndexCompleteKey,
@@ -17,6 +18,7 @@ import {
 	COUNT_BATCH,
 	isAdminIndexComplete,
 	readCounter,
+	recomputeCreatorsStatement,
 	startAdminListsRebuild,
 	VISIBLE_VIDEOS_COUNTER,
 } from '../src/lib/admin/adminListIndexes';
@@ -599,5 +601,92 @@ describe('admin posts: deletes and search', () => {
 			}
 			db.trace = null;
 		}
+	});
+});
+
+describe('review round 3', () => {
+	const env = (db: SqliteD1) => ({ SEARCH_DB: db as unknown as D1Database, profiles });
+
+	it('a filter with a tier reads the filter\'s own index (no tier walk, no sort), and redundant pairs get their maintained total', async () => {
+		const db = new SqliteD1();
+		await seedCreators(db, 60);
+		await markComplete(db);
+		for (const query of [
+			{ filter: 'limited' as const, tierId: 'creator' },
+			{ filter: 'limited' as const, tierId: 'none' },
+		]) {
+			const first = await listCreators(env(db), { ...query, pageSize: 1 }, NOW);
+			for (const cursor of [undefined, first.cursor || undefined]) {
+				db.trace = [];
+				await listCreators(env(db), { ...query, pageSize: 1, cursor }, NOW);
+				const reads = db.trace.filter((t) => /FROM creator_totals/.test(t.sql) && /is_creator/.test(t.sql));
+				assert.ok(reads.length >= 2, 'the page and its count');
+				for (const q of reads) {
+					const plan = db.plan(q).join(' | ');
+					assert.match(plan, /idx_creator_totals_hits\b/, `${JSON.stringify(query)}\n${q.sql}\n${plan}`);
+					assert.doesNotMatch(plan, /TEMP B-TREE|idx_creator_totals_tier\b|SCAN creator_totals\b/, `${JSON.stringify(query)}\n${q.sql}\n${plan}`);
+				}
+				db.trace = null;
+			}
+			const whole = await listCreators(env(db), { ...query, pageSize: 200 }, NOW);
+			assert.equal(whole.total, whole.items.length, JSON.stringify(query));
+		}
+		// needs_tier is the untiered list already; assigned with a tier is that tier's list
+		const needsAll = await listCreators(env(db), { filter: 'needs_tier', pageSize: 200 }, NOW);
+		db.trace = [];
+		const needsNone = await listCreators(env(db), { filter: 'needs_tier', tierId: 'none', pageSize: 200 }, NOW);
+		for (const q of db.trace.filter((t) => /FROM creator_totals/.test(t.sql) && /is_creator/.test(t.sql))) {
+			const plan = db.plan(q).join(' | ');
+			assert.doesNotMatch(plan, /TEMP B-TREE|idx_creator_totals_tier\b|SCAN creator_totals\b/, `${q.sql}\n${plan}`);
+		}
+		db.trace = null;
+		assert.deepEqual(needsNone.items.map((r) => r.userId), needsAll.items.map((r) => r.userId));
+		assert.equal(needsNone.total, needsAll.total);
+		assert.notEqual(needsNone.total, -1);
+		const assigned = await listCreators(env(db), { filter: 'assigned', tierId: 'creator', pageSize: 200 }, NOW);
+		assert.equal(assigned.total, counters(db)['creators:tier:creator']);
+		assert.equal(assigned.total, assigned.items.length);
+	});
+
+	it('a pruned or erased latest limit hit moves the row to the next latest hit, or drops a row with nothing else', () => {
+		const db = new SqliteD1();
+		const hit = db.db.prepare("INSERT INTO upload_limit_hits (id, user_id, period, tier_id, hit_at) VALUES (?, ?, 'hour', 'creator', ?)");
+		hit.run('h1', 'usr_hits', 100);
+		hit.run('h2', 'usr_hits', 200);
+		hit.run('h3', 'usr_maker', 300);
+		db.db.exec("INSERT INTO content_ownership (kind, id, owner_id) VALUES ('video', 'v1', 'usr_maker')");
+		let t = totalChanges(db);
+		db.db.exec("DELETE FROM upload_limit_hits WHERE id = 'h1'");
+		assert.equal(totalChanges(db) - t, 1, 'an older hit: the row is not rewritten');
+		db.db.exec("DELETE FROM upload_limit_hits WHERE id = 'h2'");
+		assert.equal(rowOf(db, 'usr_hits'), undefined, 'no hits left and nothing else: the row is gone');
+		db.db.exec('DELETE FROM upload_limit_hits WHERE hit_at < 1000');
+		assert.equal((rowOf(db, 'usr_maker') as { last_hit_at: number | null }).last_hit_at, null, 'a creator keeps the row, without the hit');
+		const plan = db.db.prepare("EXPLAIN QUERY PLAN SELECT MAX(hit_at) FROM upload_limit_hits WHERE user_id = 'x'").all().map((r) => String((r as { detail: string }).detail)).join(' | ');
+		assert.match(plan, /idx_upload_limit_hits_user/);
+	});
+
+	it('a soft-deleted profile keeps no search keys, in the triggers and in the job', async () => {
+		const db = new SqliteD1();
+		db.db.exec("INSERT INTO content_ownership (kind, id, owner_id, admin_title, handle, email) VALUES ('profile', 'usr_s', 'usr_s', 'Sara', 'sara', 'sara@example.com')");
+		db.db.exec("INSERT INTO content_ownership (kind, id, owner_id) VALUES ('video', 'v1', 'usr_s')");
+		db.db.exec("UPDATE content_ownership SET is_deleted = 1 WHERE kind = 'profile' AND id = 'usr_s'");
+		const keys = () => db.db.prepare("SELECT is_profile, sort_name, name_key, handle_key, email_key FROM creator_totals WHERE user_id = 'usr_s'").get();
+		const byTrigger = keys();
+		assert.deepEqual({ ...byTrigger }, { is_profile: 0, sort_name: 'usr_s', name_key: null, handle_key: null, email_key: null });
+		db.db.exec("UPDATE creator_totals SET name_key = 'stale' WHERE user_id = 'usr_s'");
+		await recomputeCreatorsStatement(db as never, ['usr_s']).run();
+		assert.deepEqual({ ...keys() }, { ...byTrigger });
+	});
+
+	it('repair brings back a draft post that an admin-post tombstone newer than its R2 time blocks', async () => {
+		const db = new SqliteD1();
+		const community_posts = new MemoryBucket();
+		const post = { id: 'pd', channelId: 'ch-1', content: 'draft text', status: 'draft', createdAt: '2026-12-01T00:00:00.000Z' };
+		await community_posts.put('posts/ch-1/pd.json', JSON.stringify(post));
+		db.db.prepare("INSERT INTO search_tombstones (entity, id, version) VALUES ('admin:post', 'pd', ?)").run(Date.now() + 60_000);
+		await repairObject({ SEARCH_DB: db, community_posts, videos: new MemoryBucket(), channels: new MemoryBucket(), playlists: new MemoryBucket(), profiles: new MemoryBucket() } as never, { entity: 'post', id: 'pd', key: 'posts/ch-1/pd.json' });
+		const row = db.db.prepare("SELECT status, channel_id FROM admin_posts WHERE id = 'pd'").get() as { status: string; channel_id: string } | undefined;
+		assert.deepEqual({ ...row }, { status: 'draft', channel_id: 'ch-1' });
 	});
 });

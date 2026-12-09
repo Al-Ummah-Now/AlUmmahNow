@@ -111,7 +111,7 @@ export function recomputeCreatorsStatement(db: SearchDb, userIds: string[]): Sea
 			        (SELECT MAX(h.hit_at) FROM upload_limit_hits h WHERE h.user_id = u.value),
 			        lower(COALESCE(p.admin_title, p.handle, u.value)), lower(p.admin_title), lower(p.handle), lower(p.email)
 			 FROM json_each(?) u
-			 LEFT JOIN content_ownership p ON p.kind = 'profile' AND p.id = u.value
+			 LEFT JOIN content_ownership p ON p.kind = 'profile' AND p.id = u.value AND p.is_deleted = 0
 			 WHERE u.value IS NOT NULL AND u.value <> ''
 			 ON CONFLICT(user_id) DO UPDATE SET
 			   is_profile = excluded.is_profile, channels = excluded.channels, videos = excluded.videos, tier_id = excluded.tier_id,
@@ -191,7 +191,8 @@ async function indexPostsPage(env: AdminListsEnv, db: SearchDb, cursor: string |
 		if (!stored) continue;
 		const record = await stored.json().catch(() => null);
 		if (record === null) continue;
-		const version = r2Version(stored) ?? Date.now();
+		// No R2 time: the oldest version, so a newer write is never overwritten
+		const version = r2Version(stored) ?? 0;
 		statements.push(...adminPostStatements(db, match[2], record, version, match[1]));
 	}
 	if (statements.length) await db.batch(statements);

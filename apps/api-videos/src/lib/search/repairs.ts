@@ -21,16 +21,19 @@
  * that object's problem, never the kind's.
  */
 import {
+	ADMIN_POSTS_TOMBSTONE,
 	INDEX_REPAIRS_TABLE,
 	REPAIR_MAX_ATTEMPTS,
 	SEARCH_TABLES,
 	ownershipKindFor,
 	ownershipTombstone,
 	postChannelIdFromKey,
+	projectAdminPost,
 	projectOwnership,
 	projectSearchDocument,
 	r2Version,
 	repairBackoffMs,
+	syncAdminPost,
 	syncLiveMetadata,
 	syncOwnership,
 	syncSearchDocument,
@@ -172,9 +175,20 @@ async function repairOwnership(db: SearchDb, kind: OwnershipKind, id: string, va
 	if (!after) throw new Error(`ownership row of ${kind} ${id} is still refused`);
 }
 
+async function repairAdminPost(db: SearchDb, id: string, value: Record<string, unknown>, channelIdFromKey: string | null | undefined): Promise<void> {
+	const row = await db.prepare('SELECT 1 AS x FROM admin_posts WHERE id = ?').bind(id).first<{ x: number }>();
+	if (row) return;
+	const tomb = await tombstoneVersion(db, ADMIN_POSTS_TOMBSTONE, id);
+	if (tomb === null) throw new Error(`admin post row of ${id} was not written`);
+	await syncAdminPost(db, id, value, tomb + 1, channelIdFromKey);
+}
+
 async function repairSearch(db: SearchDb, entity: SearchEntityType, id: string, value: Record<string, unknown> | null, version: number, now: number, key?: string): Promise<void> {
 	const channelIdFromKey = entity === 'post' ? postChannelIdFromKey(key) : undefined;
 	const result = await syncSearchDocument(db, entity, id, value, { version, force: true, now, channelIdFromKey });
+	// The admin posts row (drafts and scheduled posts too) has its own tombstone: one newer than the
+	// object (clock skew after a delete and restore) is stepped over the same way
+	if (entity === 'post' && value && projectAdminPost(id, value, channelIdFromKey)) await repairAdminPost(db, id, value, channelIdFromKey);
 	if (result !== 'stale' || !value || !projectSearchDocument(entity, value)) return;
 	// Stale: a newer row is indexed (fine), or a tombstone newer than the object blocks it
 	const row = await db.prepare(`SELECT 1 AS x FROM ${SEARCH_TABLES[entity].base} WHERE id = ?`).bind(id).first<{ x: number }>();
