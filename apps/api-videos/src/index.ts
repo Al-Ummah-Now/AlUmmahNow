@@ -1,10 +1,8 @@
 import { writeFreezeResponse } from './lib/write-freeze';
 import scholarCardsInternalRouter from './routers/scholar-cards-internal.router';
 import { retryCardPublish } from './endpoints/community/cards';
-import { CARD_JOB, flagCardPublishFailed, resolveCardPublishAlert, runCardPublish } from './lib/cards/publish';
-import { onImportAttachFailed } from './lib/admin/importAttach';
-import { onSourceSyncFailed, queueDueSources, SOURCE_SYNC_JOB_KIND } from './lib/importSources/job';
-import { onTakeoutFailed, TAKEOUT_JOB_KIND } from './lib/importSources/takeout';
+import { CARD_JOB, resolveCardPublishAlert, runCardPublish } from './lib/cards/publish';
+import { queueDueSources } from './lib/importSources/job';
 import { edgeRateLimit, humanCheckStatus, requireHuman, scriptedClientBlock } from './middleware/bot-protection';
 import attestationRouter from './routers/attestation.router';
 import { batchJob, constantTimeEqual, envelopeResponse, loadRetention, reportServerError, withErrorReporting, type ErrorReporterEnv, type RetentionBucket } from '@al-ummah/shared-types';
@@ -98,24 +96,24 @@ import { handleSupportPayee, handleSupportPayeeOnboard, handleSupportPayeeRefres
 import { handleTestRailOnboardPage, handleTestRailOnboardSubmit } from "./endpoints/support/supportTestRail";
 import { handleTestCheckoutPage, handleTestCheckoutSubmit } from "./endpoints/support/supportTestCheckout";
 import { handleMySupport, handleMySupportCheckout, handleStopMyPledge, handleSupportCheckout, handleSupportQuote, handleSupportSettingsSave, handleSupportSheet } from "./endpoints/support/supportCheckout";
-import { onSupportJobFailed, queueSupportCron } from "./lib/support/jobs";
-import { onBillingJobFailed, queueReconciles } from "./lib/billing/service";
-import { DISCOVERY_RANK_JOB, flagDiscoveryRankFailed, startDiscoveryRank } from "./lib/ranking/job";
-import { LAKE_REBUILD_JOB, flagLakeRebuildFailed, startLakeRebuild } from "./lib/analytics/lake-rebuild";
+import { queueSupportCron } from "./lib/support/jobs";
+import { queueReconciles } from "./lib/billing/service";
+import { startDiscoveryRank } from "./lib/ranking/job";
+import { startLakeRebuild } from "./lib/analytics/lake-rebuild";
 import { createDiscoveryInternalRouter } from "./endpoints/discovery/discoveryInternal";
 import { createHelpInternalRouter } from "./endpoints/help/helpInternal";
-import { HELP_SYNC_JOB, checkHelpWiki, helpCheckDue, onHelpSyncFailed } from "./lib/help/sync";
+import { checkHelpWiki, helpCheckDue } from "./lib/help/sync";
 import { checkFeaturedPins } from "./lib/ranking/featured";
 import { sweepEntitlements } from "./lib/billing/store";
 import { logger } from './lib/logger';
 import { registerAllRouters } from './routers';
 import type { AppBindings } from './base';
-import { ERASE_MEDIA_JOB, onEraseMediaFailed } from './lib/privacy/erase-media';
 import { sweepProfileEmailPointers, sweepProfileEmailReports } from './lib/admin/profile-email-reports';
 import { enforceRetention } from './lib/privacy/retention';
 import { DEFAULT_OPERATION_BUDGET, OperationBudget } from './lib/privacy/scan';
 import { withSearchSync } from './lib/search/sync';
-import { flagAdminJobFailed, handleAdminJobBatch, type JobMessage } from './lib/admin/jobs';
+import { handleAdminJobBatch, sweepStalledJobs, type JobMessage } from './lib/admin/jobs';
+import { adminJobFailed } from './lib/admin/jobFailed';
 import { ADMIN_JOB_HANDLERS, reverifyRecentTransfers, runDeletionSafetyNet } from './lib/admin/service';
 import { startIndexReconcile } from './lib/search/reconcileJobs';
 import { kickRepairJobIfPending } from './lib/search/repairs';
@@ -896,6 +894,20 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 		// QA / stage only: erase the videos data (profile, channels, videos and their Bunny media) of
 		// E2E run accounts the auth server has deleted (lib/e2e/runUserSweep.ts)
 		ctx.waitUntil(sweepRunUsers(withSearchSync(rawEnv, ctx) as never).then(() => undefined));
+		// Admin jobs whose row stopped moving (a lost delivery, a consumer killed mid-step): sent again once, then stopped
+		// as failed with the Errors page item of their kind (lib/admin/jobs.ts sweepStalledJobs, #2458 review S3)
+		if (rawEnv.SEARCH_DB) {
+			const jobEnv = withSearchSync(rawEnv, ctx) as never;
+			ctx.waitUntil(
+				sweepStalledJobs(jobEnv, { onFailed: adminJobFailed(jobEnv) }).then(
+					(r) => (r.resent || r.stopped ? logger.info('[AdminJobs] Watchdog', r) : undefined),
+					(error) => {
+						logger.error('[AdminJobs] Watchdog failed', { error: error instanceof Error ? error.message : String(error) });
+						reportJobFailure(rawEnv, ctx, 'admin-jobs-watchdog', error);
+					},
+				),
+			);
+		}
 		// Safety net for per-object index repairs (lib/search/repairs.ts): a lost job message
 		ctx.waitUntil(
 			kickRepairJobIfPending(rawEnv as never).catch((error) =>
@@ -1240,30 +1252,7 @@ async function handleQueueBatch(batch: MessageBatch<unknown>, env: AppBindings, 
 				const result = await runCardPublish(jobEnv, job, ctx);
 				await resolveCardPublishAlert(jobEnv, ctx, job);
 				return result;
-			} }, (job, error) =>
-				job.kind === CARD_JOB
-					? Promise.resolve(flagCardPublishFailed(jobEnv, job, error))
-					: job.kind.startsWith('billing.')
-					? onBillingJobFailed(jobEnv, job, error)
-					: job.kind.startsWith('support.')
-						? onSupportJobFailed(jobEnv, job, error)
-						: job.kind === ERASE_MEDIA_JOB
-						? onEraseMediaFailed(jobEnv, job, error)
-						: job.kind === DISCOVERY_RANK_JOB
-						? Promise.resolve(flagDiscoveryRankFailed(jobEnv, job, error))
-						: job.kind === HELP_SYNC_JOB
-						? onHelpSyncFailed(jobEnv as never, job, error)
-						: job.kind === LAKE_REBUILD_JOB
-						? flagLakeRebuildFailed(jobEnv, job, error).then(() => undefined)
-						: job.kind === 'import.attach'
-							? onImportAttachFailed(jobEnv, job, error)
-							: job.kind === SOURCE_SYNC_JOB_KIND
-								? onSourceSyncFailed(jobEnv, job, error)
-								: job.kind === TAKEOUT_JOB_KIND
-									? onTakeoutFailed(jobEnv, job, error)
-									// Every other kind: the generic Errors page item with Retry (or none when the kind flags itself)
-									: Promise.resolve(void flagAdminJobFailed(jobEnv, job, error)),
-			);
+			} }, adminJobFailed(jobEnv));
 			return;
 		}
 		// Move from YouTube jobs (lib/youtube-import/jobs.ts), one per invocation

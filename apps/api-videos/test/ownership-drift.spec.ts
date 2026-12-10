@@ -19,17 +19,19 @@ import {
 	legacyOwnershipCompleteKey,
 	ownershipCompleteKey,
 	ownershipDriftKey,
+	searchDriftKey,
 	syncOwnership,
 	tombstoneStatement,
 	ownershipTombstone,
 	type AdminJob,
 } from '@al-ummah/shared-types';
-import { isOwnershipComplete, readOwnershipDrift, reconcileOwnershipIndex, runOwnershipPass, scheduleOwnershipHeal } from '../src/lib/search/ownership';
+import { OWNERSHIP_DRIFT_SQL, isOwnershipComplete, readOwnershipDrift, reconcileOwnershipIndex, runOwnershipPass, scheduleOwnershipHeal } from '../src/lib/search/ownership';
 import { OWNERSHIP_REBUILD_JOB, OWNERSHIP_REBUILD_TARGET, runOwnershipRebuildStep, startOwnershipRebuild } from '../src/lib/search/ownershipRebuild';
 import { handleAdminJobBatch, getJob, retryJob } from '../src/lib/admin/jobs';
 import { ADMIN_JOB_HANDLERS } from '../src/lib/admin/service';
 import { kickRepairJob } from '../src/lib/search/repairs';
 import { createProcessingInternalRouter } from '../src/endpoints/video/processingInternal';
+import { SEARCH_DRIFT_SQL, readSearchDrift } from '../src/lib/search/backfill';
 import { MemoryBucket } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 
@@ -448,6 +450,34 @@ describe('Errors page › Index rebuilds: every index with its latest run, flagg
 		const done = (await read()).find((i) => i.kind === 'playlist');
 		assert.equal(done?.job?.status, 'succeeded');
 		assert.equal(done?.flagged, false);
+	});
+
+	it('reads the drift flags as a range on search_meta\'s key, never a scan (read on every Errors page load and poll)', async () => {
+		const db = new SqliteD1();
+		for (const sql of [OWNERSHIP_DRIFT_SQL, SEARCH_DRIFT_SQL]) {
+			const plan = (db.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as Array<{ detail: string }>).map((r) => r.detail).join(' | ');
+			assert.match(plan, /SEARCH search_meta USING INDEX sqlite_autoindex_search_meta_1 \(key>\? AND key<\?\)/, plan);
+			assert.doesNotMatch(plan, /SCAN search_meta/, plan);
+		}
+		// The range holds exactly the drift keys: not the bare prefix, not a neighbour that only starts the same
+		const put = (key: string, value: unknown) => db.db.prepare('INSERT INTO search_meta (key, value, updated_at) VALUES (?, ?, ?)').run(key, JSON.stringify(value), Date.now());
+		const drift = { stored: 2, indexed: 1, skipped: 0, failed: 0, sampleIds: [], at: new Date().toISOString() };
+		put(ownershipDriftKey('playlist'), { kind: 'playlist', ...drift });
+		put('ownership:drift', { kind: 'bare' });
+		put('ownership:driftless', { kind: 'neighbour' });
+		put('ownership:drift;', { kind: 'after' });
+		put(searchDriftKey('post'), { entity: 'post', expected: 3, indexed: 2, failed: 0, sampleIds: ['p1'], at: new Date().toISOString() });
+		put('search:drifts', { entity: 'neighbour' });
+		assert.deepEqual((await readOwnershipDrift(db as never)).map((d) => d.kind), ['playlist']);
+		assert.deepEqual((await readSearchDrift(db as never)).map((d) => d.entity), ['post']);
+	});
+
+	it('a search reconcile drift flags its search:* row and no other', async () => {
+		const db = new SqliteD1();
+		const env = { SEARCH_DB: db, videos: new MemoryBucket(), channels: new MemoryBucket(), profiles: new MemoryBucket(), playlists: new MemoryBucket(), ADMIN_JOBS_QUEUE: new JobsQueue(), NOTIFICATIONS_DB: undefined };
+		db.db.prepare('INSERT INTO search_meta (key, value, updated_at) VALUES (?, ?, ?)').run(searchDriftKey('channel'), JSON.stringify({ entity: 'channel', expected: 5, indexed: 4, failed: 0, sampleIds: ['c9'], at: new Date().toISOString() }), Date.now());
+		const items = ((await (await createProcessingInternalRouter().request('/index-rebuilds', {}, env as never)).json()) as any).result.items as Array<{ kind: string; flagged: boolean }>;
+		assert.deepEqual(items.filter((i) => i.flagged).map((i) => i.kind), ['search:channel']);
 	});
 
 	it('answers 503 when the search database is missing, so the page says so instead of showing nothing', async () => {

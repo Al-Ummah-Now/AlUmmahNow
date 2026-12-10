@@ -19,8 +19,9 @@
  * Every step is idempotent (recomputes are absolute, the count advance is guarded by `upto`).
  */
 import { adminPostStatements, COMMUNITY_POST_KEY, r2Version, type AdminJob, type SearchDb, type SearchStatement } from '@al-ummah/shared-types';
-import { createJob, listJobs, type JobEnv, type JobOutcome } from './jobs';
+import { createExclusiveJob, listJobs, type JobEnv, type JobOutcome } from './jobs';
 import { logger } from '../logger';
+import { ADMIN_LISTS_LEASE_KEY, withPassLease } from '../search/passLease';
 
 export const ADMIN_LISTS_JOB = 'search.rebuild-admin-lists' as const;
 export const ADMIN_LISTS_TARGET = 'admin-list-indexes';
@@ -219,17 +220,23 @@ export function adminListsJobs(env: JobEnv, limit = 5): Promise<AdminJob[]> {
 
 /** Queue the job, or return the one already queued or running. Only an admin starts it. */
 export async function startAdminListsRebuild(env: AdminListsEnv, actorId: string): Promise<{ job: AdminJob; existing: boolean }> {
-	const active = (await adminListsJobs(env)).find((job) => job.kind === ADMIN_LISTS_JOB && (job.status === 'queued' || job.status === 'running' || job.status === 'retrying'));
-	if (active) return { job: active, existing: true };
-	const job = await createJob(env, { kind: ADMIN_LISTS_JOB, targetKind: 'user', targetId: ADMIN_LISTS_TARGET, params: { phase: 'videos-count' }, actorId });
-	logger.info('[AdminListIndexes] Queued', { jobId: job.id, status: job.status });
-	return { job, existing: false };
+	const active = async () => (await adminListsJobs(env)).find((job) => job.kind === ADMIN_LISTS_JOB && (job.status === 'queued' || job.status === 'running' || job.status === 'retrying'));
+	const { job, existing } = await createExclusiveJob(env, { kind: ADMIN_LISTS_JOB, targetKind: 'user', targetId: ADMIN_LISTS_TARGET, params: { phase: 'videos-count' }, actorId }, active);
+	if (!existing) logger.info('[AdminListIndexes] Queued', { jobId: job.id, status: job.status });
+	return { job, existing };
 }
 
 /** One step: up to STATEMENTS_PER_STEP bounded statements (or one page of posts), then the next step is queued. */
 export async function runAdminListsStep(env: AdminListsEnv, job: AdminJob): Promise<JobOutcome> {
 	const db = env.SEARCH_DB;
 	if (!db) throw new Error('SEARCH_DB is not bound');
+	// One step at a time: a redelivered step overlapping the running one would write the counts twice
+	const outcome = await withPassLease(db, ADMIN_LISTS_LEASE_KEY, () => adminListsStep(env, db, job));
+	if (!outcome) throw new Error('Another admin list counts step is running; retrying');
+	return outcome;
+}
+
+async function adminListsStep(env: AdminListsEnv, db: SearchDb, job: AdminJob): Promise<JobOutcome> {
 	let phase = (PHASES.includes(job.params.phase as AdminListsPhase) ? job.params.phase : 'videos-count') as AdminListsPhase;
 	let after = typeof job.params.after === 'string' ? job.params.after : '';
 	let cursor = typeof job.params.cursor === 'string' ? job.params.cursor : undefined;

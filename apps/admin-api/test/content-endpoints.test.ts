@@ -504,6 +504,33 @@ describe('content endpoints: admin jobs', () => {
     assert.equal(log.length, 0);
   });
 
+  it('the stalled-job check: super admins read its last run and run it now (audited); a refusal leaves no row', async () => {
+    const { db, log } = fakeDb();
+    const last = { at: '2026-12-10T12:00:00.000Z', by: 'admin-1', checked: 3, resent: 2, stopped: 1, more: false };
+    let refuse = false;
+    const { fetcher, calls } = fakeVideos({
+      'GET /jobs/watchdog': () => ({ body: { success: true, result: { last: null } } }),
+      'POST /jobs/watchdog': () => (refuse ? { status: 503, body: { success: false, code: 'internal_error', error: 'down' } } : { body: { success: true, result: { last } } }),
+    });
+    const call = appFor({ REPORTS_DB: db, VIDEOS: fetcher });
+    for (const roles of ['admin', 'moderator']) {
+      for (const method of ['GET', 'POST']) {
+        const res = await call('/api/content/jobs/watchdog', { method, roles });
+        assert.equal(res.status, 403, `${method} as ${roles}`);
+        assert.equal(((await res.json()) as { code: string }).code, 'forbidden');
+      }
+    }
+    assert.equal(calls.length, 0, 'nothing reaches api-videos for anyone else');
+    assert.deepEqual(((await (await call('/api/content/jobs/watchdog', { roles: 'super_admin' })).json()) as { result: unknown }).result, { last: null });
+    const res = await call('/api/content/jobs/watchdog', { method: 'POST', roles: 'super_admin' });
+    assert.equal(res.status, 200);
+    assert.deepEqual(((await res.json()) as { result: unknown }).result, { last });
+    assert.deepEqual(log.map((r) => [r.key, JSON.parse(r.new_value).action]), [['content:video:stalled-jobs', 'job-watchdog-run']]);
+    refuse = true;
+    assert.equal((await call('/api/content/jobs/watchdog', { method: 'POST', roles: 'super_admin' })).status, 503);
+    assert.equal(log.length, 1);
+  });
+
   describe('retry all failed (Jobs page, Failed view)', () => {
     const bulkJob = (actorId: string) => ({ id: 'retry-failed_req-0000001', kind: 'jobs.retry-failed', targetKind: 'video', targetId: 'failed-jobs', status: 'queued', actorId });
     function setup() {

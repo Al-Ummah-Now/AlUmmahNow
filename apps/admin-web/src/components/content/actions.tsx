@@ -110,6 +110,8 @@ interface ConfirmDialogContent {
   /** Label of the type-to-confirm field (default: "Type {value} to confirm"). */
   typeToConfirmLabel?: string;
   danger?: boolean;
+  /** The confirm is a main action (not a destructive one): filled with the accent, like the page's primary buttons */
+  filledConfirm?: boolean;
   testId: string;
 }
 
@@ -143,7 +145,7 @@ function confirmValuesOf(required: string | readonly string[] | undefined): stri
  * change by accident); the reason and type-to-confirm fields are one Tab away.
  * Never use window.confirm/alert/prompt instead.
  */
-export function ConfirmDialog({ open, onCancel, onConfirm, title, body, bullets, confirmLabel, cancelLabel, withReason, reasonHint, reasonMaxLength, reasonMinLength, typeToConfirm, typeToConfirmLabel, danger, testId }: ConfirmDialogProps) {
+export function ConfirmDialog({ open, onCancel, onConfirm, title, body, bullets, confirmLabel, cancelLabel, withReason, reasonHint, reasonMaxLength, reasonMinLength, typeToConfirm, typeToConfirmLabel, danger, filledConfirm, testId }: ConfirmDialogProps) {
   const { t } = useLanguage();
   const ref = useRef<HTMLDialogElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -237,7 +239,7 @@ export function ConfirmDialog({ open, onCancel, onConfirm, title, body, bullets,
           <button ref={cancelRef} type="button" className={smallButtonClass} onClick={cancel} data-testid={`${testId}-cancel`}>
             {cancelLabel ?? t('content.cancel')}
           </button>
-          <button type="submit" className={danger ? dangerButtonClass : smallButtonClass} disabled={!ready} data-testid={`${testId}-confirm`}>
+          <button type="submit" className={danger ? dangerButtonClass : filledConfirm ? primarySmallButtonClass : smallButtonClass} disabled={!ready} data-testid={`${testId}-confirm`}>
             {confirmLabel}
           </button>
         </div>

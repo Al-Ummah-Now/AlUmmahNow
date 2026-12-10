@@ -34,6 +34,12 @@ export function IndexRebuildButton({ kind, active }: { kind: IndexRebuildKind; a
       result = { ok: false, status: 0, error: 'request failed' };
     }
     setBusy(false);
+    if (!result.ok && result.code === 'not_flagged') {
+      // The check cleared the flag after this page loaded: nothing to rebuild here, so the page catches up
+      setMessage({ text: t('errorsPage.rebuildNotFlagged'), error: false });
+      router.refresh();
+      return;
+    }
     if (!result.ok) {
       logger.warn('[errors] Index rebuild refused', { kind, status: result.status });
       setMessage({ text: result.status === 401 ? t('errors.notAuthenticated') : t('errorsPage.rebuildFailed'), error: true });

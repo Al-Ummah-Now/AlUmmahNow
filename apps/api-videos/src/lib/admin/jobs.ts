@@ -346,6 +346,35 @@ export async function createJob(env: JobEnv, input: { id?: string; kind: AdminJo
 	return enqueue(env, job, runId, input.delaySeconds);
 }
 
+/** A write refused by a unique index (D1 and SQLite both say so in the message). */
+export function isUniqueViolation(error: unknown): boolean {
+	return /UNIQUE constraint failed/i.test(error instanceof Error ? error.message : String(error));
+}
+
+/**
+ * Create a job unless one is already active on its target, and say which happened. The active check reads
+ * first (the common case, no failed write). Two creators racing past it both insert: the kinds with one
+ * active run per target (search migration 0156: the index rebuilds) refuse the second insert, and its
+ * creator gets the run that won.
+ */
+export async function createExclusiveJob(
+	env: JobEnv,
+	input: Parameters<typeof createJob>[1],
+	active: () => Promise<AdminJob | undefined>,
+): Promise<{ job: AdminJob; existing: boolean }> {
+	const running = await active();
+	if (running) return { job: running, existing: true };
+	try {
+		return { job: await createJob(env, input), existing: false };
+	} catch (error) {
+		if (!isUniqueViolation(error)) throw error;
+		const winner = await active();
+		if (!winner) throw error;
+		logger.debug('[AdminJobs] Another run started first; returning it', { kind: input.kind, targetId: input.targetId, jobId: winner.id });
+		return { job: winner, existing: true };
+	}
+}
+
 /**
  * The accounts a job names: its actor, its target when that is a user, and user ids in its params.
  * Accounts only (usr_…): system actors ('cleanup', the daily checks) and fixed targets are no one.
@@ -374,7 +403,15 @@ export async function retryJob(env: JobEnv, id: string, opts: { allowCancelled?:
 	if (!job || !(job.status === 'failed' || (opts.allowCancelled && job.status === 'cancelled'))) return job;
 	// A new run: deliveries still queued from the old one are dropped when they arrive
 	const runId = crypto.randomUUID();
-	const changed = await setStatus(env, job, { status: 'queued', attempts: 0, last_error: null, finished_at: null, next_run_at: null, run_id: runId }, { ifStatus: job.status });
+	let changed: boolean;
+	try {
+		changed = await setStatus(env, job, { status: 'queued', attempts: 0, last_error: null, finished_at: null, next_run_at: null, run_id: runId }, { ifStatus: job.status });
+	} catch (error) {
+		// Another run of the same index is active (one per index, search migration 0156): this one stays failed
+		if (!isUniqueViolation(error)) throw error;
+		logger.debug('[AdminJobs] Retry refused: another run of this target is active', { jobId: job.id, kind: job.kind, targetId: job.targetId });
+		return job;
+	}
 	if (!changed) return getJob(env, id);
 	await log(env, job.id, { event: 'queued', retried: true });
 	return enqueue(env, { ...job, status: 'queued', attempts: 0, lastError: null, finishedAt: null, nextRunAt: null }, runId);
@@ -649,4 +686,98 @@ async function failAttempt(
 	}
 	// With backoff; after max_retries the queue moves the message to the DLQ
 	msg.retry({ delaySeconds: delay });
+}
+
+// ---------------------------------------------------------------------------
+// Watchdog (#2458 review S3): unfinished jobs that stopped moving
+// ---------------------------------------------------------------------------
+
+/**
+ * How long an unfinished job may go without its row moving before the watchdog looks at it. A step runs for
+ * minutes at most (a queue consumer's limit), a put-off delivery ('later') waits at most 10, a retry at most 5,
+ * and a delayed next step has its next_run_at, which counts instead.
+ */
+export const STALLED_AFTER_MS = 30 * 60 * 1000;
+/** After the watchdog sent a stalled job again, how long it may still not move before it is stopped as failed. */
+export const STOP_AFTER_RESEND_MS = 3 * 60 * 60 * 1000;
+/** Jobs looked at per status per run (oldest first): the next run takes the rest. */
+export const WATCHDOG_BATCH = 50;
+export const WATCHDOG_LAST_RUN_KEY = 'admin-jobs:watchdog:last';
+export const STALLED_STOP_REASON = 'Stopped: no progress for hours, even after the watchdog sent it again';
+
+export interface WatchdogRun {
+	at: string;
+	/** 'cron', or the admin who ran it from Operations › Jobs */
+	by: string;
+	checked: number;
+	resent: number;
+	stopped: number;
+	/** Some stalled jobs were left for the next run (more than one batch) */
+	more: boolean;
+}
+
+/**
+ * Re-delivers or stops unfinished admin jobs whose row has not moved for STALLED_AFTER_MS (a delivery lost by the
+ * queue, a consumer killed mid-step). The first time, the job gets one more delivery that runs only while the row is
+ * still as it was (`ifUnmovedSince`), so a delivery that was merely late does not run a step twice; the log says so.
+ * If the row still has not moved STOP_AFTER_RESEND_MS after that, the job is marked failed with the reason and the
+ * admin flagged with Retry (`onFailed`), which also frees its index for a new rebuild (search migration 0156).
+ *
+ * Reads only idx_admin_jobs_status ranges (status, updated_at) and each candidate's newest log line.
+ */
+export async function sweepStalledJobs(
+	env: JobEnv,
+	opts: { now?: number; by?: string; onFailed?: (job: AdminJob, error: string) => Promise<void> } = {},
+): Promise<WatchdogRun> {
+	const nowMs = opts.now ?? Date.now();
+	const store = db(env);
+	const cutoff = new Date(nowMs - STALLED_AFTER_MS).toISOString();
+	const run: WatchdogRun = { at: new Date(nowMs).toISOString(), by: opts.by ?? 'cron', checked: 0, resent: 0, stopped: 0, more: false };
+	for (const status of ['queued', 'running', 'retrying'] as const) {
+		const { results } = await store
+			.prepare(`SELECT ${COLUMNS} FROM admin_jobs WHERE status = ? AND updated_at < ? AND (next_run_at IS NULL OR next_run_at < ?) ORDER BY updated_at LIMIT ?`)
+			.bind(status, cutoff, cutoff, WATCHDOG_BATCH + 1)
+			.all<JobRow>();
+		if (results.length > WATCHDOG_BATCH) run.more = true;
+		for (const row of results.slice(0, WATCHDOG_BATCH)) {
+			run.checked++;
+			const job = toJob(row);
+			const last = await store.prepare('SELECT event, at FROM admin_job_log WHERE job_id = ? ORDER BY id DESC LIMIT 1').bind(job.id).first<{ event: string; at: string }>();
+			try {
+				if (last?.event === 'stalled' && last.at > job.updatedAt) {
+					// Sent again already and still not moved: stop it, unless it moved or was cancelled meanwhile
+					if (Date.parse(last.at) > nowMs - STOP_AFTER_RESEND_MS) continue;
+					const stopped = await setStatus(env, job, { status: 'failed', last_error: STALLED_STOP_REASON, finished_at: new Date(nowMs).toISOString(), next_run_at: null }, { unlessCancelled: true, ifUpdatedAt: job.updatedAt });
+					if (!stopped) continue;
+					run.stopped++;
+					await log(env, job.id, { event: 'failed', error: STALLED_STOP_REASON });
+					logger.error('[AdminJobs] Stalled job stopped', { alert: 'admin_job_failed', jobId: job.id, kind: job.kind, target: job.targetId, since: job.updatedAt });
+					if (opts.onFailed) await opts.onFailed(job, STALLED_STOP_REASON).catch(() => undefined);
+					else flagAdminJobFailed(env, job, STALLED_STOP_REASON);
+					continue;
+				}
+				const queue = jobQueueFor(env, job.kind);
+				if (!queue) throw new Error('ADMIN_JOBS_QUEUE is not bound');
+				await queue.send(message(job.id, row.run_id ?? null, job.updatedAt));
+				run.resent++;
+				// delaySeconds: how long it had not moved, for the log line
+				await log(env, job.id, { event: 'stalled', delaySeconds: Math.round((nowMs - Date.parse(job.updatedAt)) / 1000) });
+				logger.warn('[AdminJobs] Stalled job sent again', { jobId: job.id, kind: job.kind, status: job.status, since: job.updatedAt });
+			} catch (error) {
+				logger.error('[AdminJobs] Watchdog could not handle a stalled job', { jobId: job.id, kind: job.kind, error: errorMessage(error) });
+			}
+		}
+	}
+	await store
+		.prepare("INSERT INTO search_meta (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
+		.bind(WATCHDOG_LAST_RUN_KEY, JSON.stringify(run), nowMs)
+		.run();
+	return run;
+}
+
+/** The watchdog's last run (Operations › Jobs), or null before its first. */
+export async function lastWatchdogRun(env: JobEnv): Promise<WatchdogRun | null> {
+	const row = await db(env).prepare('SELECT value FROM search_meta WHERE key = ?').bind(WATCHDOG_LAST_RUN_KEY).first<{ value: string }>();
+	const parsed = parse(row?.value ?? null);
+	return parsed ? (parsed as unknown as WatchdogRun) : null;
 }

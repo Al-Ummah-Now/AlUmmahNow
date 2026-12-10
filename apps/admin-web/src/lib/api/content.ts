@@ -26,6 +26,7 @@ import type {
   AdminJob,
   CursorPage,
   JobCounts,
+  WatchdogRun,
   JobResult,
   ListParams,
   UserDetailView,
@@ -296,6 +297,16 @@ export async function getJob(id: string): Promise<AdminJob> {
 
 export async function getJobCounts(): Promise<JobCounts> {
   return fetchAdmin(`${BASE}/jobs/counts`);
+}
+
+/** The stalled-job watchdog's last run (super admins), null before its first. */
+export async function getJobsWatchdog(): Promise<{ last: WatchdogRun | null }> {
+  return fetchAdmin(`${BASE}/jobs/watchdog`);
+}
+
+/** Runs the stalled-job watchdog now (super admins; audited): its result. */
+export async function runJobsWatchdog(): Promise<ActionResult<{ last: WatchdogRun }>> {
+  return toResult(() => fetchAdmin<{ last: WatchdogRun }>(`${BASE}/jobs/watchdog`, json('POST')));
 }
 
 export async function retryJob(id: string): Promise<ActionResult<AdminJob>> {

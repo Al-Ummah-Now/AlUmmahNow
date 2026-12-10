@@ -107,6 +107,7 @@
 --   apps/api-videos/migrations/search/0153_short_suggestions.sql
 --   apps/api-videos/migrations/search/0154_admin_list_indexes.sql
 --   apps/api-videos/migrations/search/0155_tier_upload_limits.sql
+--   apps/api-videos/migrations/search/0156_admin_jobs_one_active_rebuild.sql
 
 CREATE TABLE account_event_status (id INTEGER PRIMARY KEY CHECK (id = 1), last_valid_at INTEGER NOT NULL);
 CREATE TABLE account_event_users (user_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, jti TEXT NOT NULL, type TEXT NOT NULL, purged INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, lease TEXT, lease_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL) WITHOUT ROWID;
@@ -329,6 +330,7 @@ CREATE INDEX idx_admin_jobs_finished ON admin_jobs (finished_at);
 CREATE INDEX idx_admin_jobs_status ON admin_jobs (status, updated_at);
 CREATE INDEX idx_admin_jobs_target ON admin_jobs (target_kind, target_id, created_at);
 CREATE INDEX idx_admin_jobs_target_id ON admin_jobs (target_kind, target_id, created_at, id);
+CREATE UNIQUE INDEX ux_admin_jobs_one_active_rebuild ON admin_jobs (kind, target_kind, target_id) WHERE status IN ('queued', 'running', 'retrying') AND kind IN ('search.rebuild-ownership', 'search.rebuild-admin-lists', 'search.reconcile');
 CREATE INDEX idx_admin_posts_channel ON admin_posts (channel_id, created_ms DESC, id);
 CREATE INDEX idx_admin_posts_created ON admin_posts (created_ms DESC, id);
 CREATE INDEX idx_admin_posts_owner ON admin_posts (owner_id, created_ms DESC, id);
