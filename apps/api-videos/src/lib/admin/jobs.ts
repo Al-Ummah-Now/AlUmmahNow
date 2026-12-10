@@ -396,6 +396,11 @@ export async function cancelJob(env: JobEnv, id: string, by?: AdminJobLogEntry['
 	if (Number((out as { meta?: { changes?: number } } | undefined)?.meta?.changes ?? 0) === 0) return getJob(env, id);
 	await publishAdminLiveFor(env, 'jobs', isSuperAdminOnlyJob(job.kind), jobLiveEvent(job, 'cancelled', job.attempts));
 	await log(env, job.id, { event: 'cancelled', ...(by ? { by } : {}) });
+	// The admin guide's sync holds a lease while it runs (one run at a time): a cancelled run frees it
+	if (job.kind === 'help.sync') {
+		const { releaseHelpSyncLease } = await import('../help/sync');
+		await releaseHelpSyncLease(env, job.id);
+	}
 	return { ...job, status: 'cancelled', finishedAt: at, nextRunAt: null };
 }
 

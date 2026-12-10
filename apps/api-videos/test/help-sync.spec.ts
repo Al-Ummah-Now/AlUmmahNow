@@ -11,8 +11,8 @@ import { createHash } from 'node:crypto';
 import { afterEach, describe, it } from 'node:test';
 import { ADMIN_HELP_USED_IDS, adminHelpKeys, type AdminJob, type AdminHelpCheckStatus, type AdminHelpPointer, type AdminHelpSyncProgress } from '@al-ummah/shared-types';
 import { getJob, handleAdminJobBatch, type JobMessage } from '../src/lib/admin/jobs';
-import { createJob } from '../src/lib/admin/jobs';
-import { HELP_SYNC_FAILED_PAUSE_MS, HELP_SYNC_JOB, HELP_SYNC_LEASE_KEY, HELP_SYNC_TARGET, checkHelpWiki, flagHelpSyncFailed, helpCheckDue, runHelpSyncJob, startHelpSync } from '../src/lib/help/sync';
+import { cancelJob, createJob, retryJob } from '../src/lib/admin/jobs';
+import { HELP_SYNC_FAILED_PAUSE_MS, HELP_SYNC_JOB, HELP_SYNC_LEASE_KEY, HELP_SYNC_TARGET, checkHelpWiki, helpCheckDue, onHelpSyncFailed, runHelpSyncJob, startHelpSync } from '../src/lib/help/sync';
 import { SqliteD1 } from './search-sqlite-d1';
 
 const DIST = 'https://help-dist.test/dist';
@@ -83,7 +83,7 @@ const sha = (b: Uint8Array | string) => createHash('sha256').update(b).digest('h
 /** A tiny file with WebP's RIFF … WEBP header */
 const webp = (text: string) => new Uint8Array([...new TextEncoder().encode('RIFF'), 0, 0, 0, 0, ...new TextEncoder().encode('WEBP'), ...new TextEncoder().encode(text)]);
 
-function build(commit: string, opts: { pictures?: number; dropId?: string; arExtraPage?: boolean; notWebp?: boolean } = {}) {
+function build(commit: string, opts: { pictures?: number; dropId?: string; arExtraPage?: boolean; notWebp?: boolean; badPages?: number } = {}) {
 	const used = ADMIN_HELP_USED_IDS['videos-admin'] ?? [];
 	const page = (locale: string, id = 'platform.settings') => ({
 		id,
@@ -118,7 +118,12 @@ function build(commit: string, opts: { pictures?: number; dropId?: string; arExt
 		areas: [{ id: 'site', order: 7, icon: 'settings', title: 'Site', summary: 'Site', routes: ['/platform-settings'] }],
 		providers: {},
 		roles: { admin: 'Admins', super_admin: 'Super admins' },
-		pages: locale === 'ar' && opts.arExtraPage ? [page(locale), page(locale, 'costs.overview')] : [page(locale)],
+		pages: [
+			page(locale),
+			...(locale === 'ar' && opts.arExtraPage ? [page(locale, 'costs.overview')] : []),
+			// Pages with long ids and an unknown kind: a check failure whose problems add up to a long message
+			...Array.from({ length: opts.badPages ?? 0 }, (_, i) => ({ ...page(locale, `${'x'.repeat(190)}.${i}`), kind: 'tour' })),
+		],
 	});
 	const files = new Map<string, Uint8Array>();
 	const bundles: Record<string, { file: string; sha256: string; bytes: number }> = {};
@@ -197,7 +202,7 @@ async function drain(env: object, queue: { body: unknown; delaySeconds?: number 
 			const msg: JobMessage = { body, attempts, ack() {}, retry() { retried = true; } };
 			// onFailed as index.ts wires it: the help sync flags its own Errors item
 			await handleAdminJobBatch({ messages: [msg] }, env as never, { 'help.sync': (e, j) => runHelpSyncJob(e as never, j) }, async (job, error) => {
-				if (job.kind === HELP_SYNC_JOB) flagHelpSyncFailed(env as never, job, error);
+				if (job.kind === HELP_SYNC_JOB) await onHelpSyncFailed(env as never, job, error);
 			});
 			if (!retried || attempts > 5) break;
 			attempts++;
@@ -205,6 +210,11 @@ async function drain(env: object, queue: { body: unknown; delaySeconds?: number 
 	}
 	return delays;
 }
+
+/** The lease row as the test database has it */
+const leaseOf = (sql: { db: { prepare(q: string): { get(...a: unknown[]): unknown } } }) => sql.db.prepare('SELECT value, updated_at FROM search_meta WHERE key = ?').get(HELP_SYNC_LEASE_KEY) as { value: string; updated_at: number } | undefined;
+const setLease = (sql: { db: { prepare(q: string): { run(...a: unknown[]): unknown } } }, value: string, at = Date.now()) =>
+	sql.db.prepare('INSERT INTO search_meta (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at').run(HELP_SYNC_LEASE_KEY, value, at);
 
 const only = async (env: object): Promise<AdminJob> => {
 	const { job } = await startHelpSync(env as never, 'admin-1');
@@ -588,14 +598,17 @@ describe('help sync', () => {
 		const winner = x.existing ? y : x;
 		const rows = sql.db.prepare('SELECT COUNT(*) AS n FROM admin_jobs WHERE target_id = ?').get(HELP_SYNC_TARGET.id) as { n: number };
 		assert.equal(rows.n, 1);
-		// A run made some other way while the first holds the lease ends without changes
+		// A run made some other way (a Retry on Jobs) while the first holds the lease waits for it, then runs
 		const other = await createJob(env as never, { kind: HELP_SYNC_JOB, targetKind: HELP_SYNC_TARGET.kind, targetId: HELP_SYNC_TARGET.id, params: { step: 'manifest', force: true }, actorId: 'admin-3' });
 		queue.splice(0, queue.length, ...queue.filter((m) => (m.body as { payload: { jobId: string } }).payload.jobId === other.id), ...queue.filter((m) => (m.body as { payload: { jobId: string } }).payload.jobId !== other.id));
-		await drain(env, queue);
+		const delays = await drain(env, queue, 60);
+		assert.ok(delays.includes(60), 'the second run waited');
+		assert.equal((await getJob(env as never, winner.job!.id))!.status, 'succeeded');
 		const side = (await getJob(env as never, other.id))!;
-		assert.equal(side.status, 'succeeded');
-		assert.ok((side.result as unknown as AdminHelpSyncProgress).log.some((l) => /Another sync run .* is at work/.test(l.text)));
-		assert.equal((bucket.json(keys.current) as AdminHelpPointer).jobId, winner.job!.id);
+		assert.equal(side.status, 'succeeded', 'never marked done without syncing');
+		assert.ok(Date.parse(side.updatedAt) >= Date.parse((await getJob(env as never, winner.job!.id))!.finishedAt!));
+		assert.equal((bucket.json(keys.current) as AdminHelpPointer).jobId, other.id, 'it ran after the first');
+		assert.equal(leaseOf(sql)?.value, '');
 		// Once it ended, the next start queues a run
 		assert.equal((await startHelpSync(env as never, 'admin-1')).existing, false);
 	});
@@ -724,6 +737,195 @@ describe('help sync', () => {
 		assert.equal(s.result, 'error');
 		assert.match(String(s.error), /names no wiki commit/);
 		assert.equal((bucket.json(keys.status) as AdminHelpCheckStatus).commit, null);
+	});
+
+	it('a start leaves alone a lease whose run is still being created, and takes over one that never was', async () => {
+		const { env, sql } = setup();
+		serve(() => build('a'.repeat(40)).files);
+		setLease(sql, 'starting-now');
+		const busy = await startHelpSync(env as never, 'admin-1');
+		assert.deepEqual(busy, { job: null, existing: true });
+		assert.equal((sql.db.prepare('SELECT COUNT(*) AS n FROM admin_jobs').get() as { n: number }).n, 0);
+		setLease(sql, 'never-created', Date.now() - 61_000);
+		const fresh = await startHelpSync(env as never, 'admin-1');
+		assert.equal(fresh.existing, false);
+		assert.equal(leaseOf(sql)?.value, fresh.job!.id);
+	});
+
+	it('a Retry on Jobs runs even when an ended run still holds the lease', async () => {
+		const { queue, bucket, env, sql } = setup();
+		const used = ADMIN_HELP_USED_IDS['videos-admin'] ?? [];
+		let live = build('b'.repeat(40), { dropId: used[0] }).files;
+		serve(() => live);
+		const j1 = await only(env);
+		await drain(env, queue);
+		assert.equal((await getJob(env as never, j1.id))!.status, 'failed');
+		// J2 ended (cancelled) without freeing the lease
+		const j2 = await only(env);
+		queue.length = 0;
+		sql.db.prepare("UPDATE admin_jobs SET status = 'cancelled' WHERE id = ?").run(j2.id);
+		setLease(sql, j2.id);
+		live = build('c'.repeat(40)).files;
+		await retryJob(env as never, j1.id);
+		await drain(env, queue);
+		assert.equal((await getJob(env as never, j1.id))!.status, 'succeeded');
+		assert.equal((bucket.json(keys.current) as AdminHelpPointer).jobId, j1.id);
+	});
+
+	it('frees the lease when the queue refuses the run, when it is cancelled, and when the queue gives up on it', async () => {
+		const { queue, env, sql } = setup();
+		serve(() => build('a'.repeat(40)).files);
+		const q = env.ADMIN_JOBS_QUEUE as { send: unknown };
+		const send = q.send;
+		q.send = async () => {
+			throw new Error('queue unavailable');
+		};
+		const refused = await startHelpSync(env as never, 'admin-1');
+		assert.equal(refused.job!.status, 'failed');
+		assert.equal(leaseOf(sql)?.value, '');
+		q.send = send;
+
+		const cancelled = await only(env);
+		assert.equal(leaseOf(sql)?.value, cancelled.id);
+		await cancelJob(env as never, cancelled.id);
+		assert.equal(leaseOf(sql)?.value, '');
+		queue.length = 0;
+
+		const dropped = await only(env);
+		await onHelpSyncFailed(env as never, dropped, 'Could not start the job: D1 down');
+		await settle();
+		assert.equal(leaseOf(sql)?.value, '');
+		assert.equal(opened()[0]?.action?.title, 'The admin guide could not be synced from the wiki');
+	});
+
+	it('a run cancelled mid-way and retried reads the wiki again from the manifest', async () => {
+		const { queue, env } = setup();
+		serve(() => build('a'.repeat(40), { pictures: 2 }).files);
+		const job = await only(env);
+		await drain(env, queue, 3);
+		assert.equal((await getJob(env as never, job.id))!.params.step, 'pictures');
+		await cancelJob(env as never, job.id);
+		queue.length = 0;
+		await retryJob(env as never, job.id, { allowCancelled: true });
+		await drain(env, queue, 1);
+		const again = (await getJob(env as never, job.id))!;
+		assert.equal(again.params.step, 'download', 'the retried run read the manifest first');
+		assert.ok((again.result as unknown as AdminHelpSyncProgress).log.some((l) => /starts again from the manifest \(it was at pictures\)/.test(l.text)));
+		await drain(env, queue);
+		assert.equal((await getJob(env as never, job.id))!.status, 'succeeded');
+	});
+
+	it('a run that lost its lease never switches, and one that loses it after switching leaves the clean-up and the Errors item alone', async () => {
+		const { queue, bucket, env, sql } = setup();
+		const builds = ['a', 'b', 'c'].map((ch) => build(ch.repeat(40), { pictures: 1 }));
+		let live = builds[0]!.files;
+		serve(() => live);
+		await only(env);
+		await drain(env, queue);
+		live = builds[1]!.files;
+		await only(env);
+		await drain(env, queue);
+		// c: up to the switch, then another (active) run takes the lapsed lease
+		live = builds[2]!.files;
+		const job = await only(env);
+		await drain(env, queue, 4);
+		const other = await createJob(env as never, { kind: HELP_SYNC_JOB, targetKind: HELP_SYNC_TARGET.kind, targetId: HELP_SYNC_TARGET.id, params: { step: 'manifest' }, actorId: 'admin-2' });
+		const others = queue.filter((m) => (m.body as { payload: { jobId: string } }).payload.jobId === other.id);
+		queue.splice(0, queue.length, ...queue.filter((m) => !others.includes(m)));
+		// Taken once this delivery is under way (the switch reads the bundles' metadata first)
+		const head = bucket.head.bind(bucket);
+		bucket.head = (async (key: string) => {
+			setLease(sql, other.id);
+			return head(key);
+		}) as typeof bucket.head;
+		const waits: { body: unknown; delaySeconds?: number }[] = [];
+		const send = (env.ADMIN_JOBS_QUEUE as { send: unknown }).send;
+		(env.ADMIN_JOBS_QUEUE as { send: unknown }).send = async (body: unknown, o?: { delaySeconds?: number }) => void waits.push({ body, delaySeconds: o?.delaySeconds });
+		await drain(env, queue, 1);
+		bucket.head = head;
+		assert.equal((bucket.json(keys.current) as AdminHelpPointer).commit, 'b'.repeat(40), 'no switch without the lease');
+		assert.ok(((await getJob(env as never, job.id))!.result as unknown as AdminHelpSyncProgress).log.some((l) => /lost its turn/.test(l.text)));
+		(env.ADMIN_JOBS_QUEUE as { send: unknown }).send = send;
+
+		// Lost between the switch and the clean-up: a's copy stays, and the Errors item is not closed by this run
+		setLease(sql, job.id);
+		sql.db.prepare("UPDATE admin_jobs SET status = 'cancelled' WHERE id = ?").run(other.id);
+		await drain(env, waits);
+		while (queue.length && (await getJob(env as never, job.id))!.params.step !== 'switch') await drain(env, queue, 1);
+		const put = bucket.put.bind(bucket);
+		bucket.put = (async (key: string, value: string | ArrayBuffer, opts?: never) => {
+			const out = await put(key, value, opts);
+			if (key === keys.current && out) setLease(sql, 'someone-else');
+			return out;
+		}) as typeof bucket.put;
+		ingest = [];
+		await drain(env, queue);
+		await settle();
+		assert.equal((bucket.json(keys.current) as AdminHelpPointer).commit, 'c'.repeat(40));
+		assert.ok([...bucket.objects.keys()].some((k) => k.startsWith(`${keys.copyPrefix}${'a'.repeat(40)}/`)), 'the old copy is left to the run holding the lease');
+		assert.equal(closed().length, 0);
+	});
+
+	it('the scheduled check closes the Errors item under the cron ctx, also after a failed Sync now of the commit shown', async () => {
+		const { queue, bucket, env } = setup();
+		const a = build('a'.repeat(40));
+		let down = false;
+		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = String(input);
+			if (await recordIngest(url, init)) return new Response(null, { status: 202 });
+			const file = fileUnder(url, `${DIST}/videos-admin/`) ?? '';
+			if (down && file === 'manifest.json') return new Response('down', { status: 503 });
+			return new Response(a.files.get(file) ?? null, { status: a.files.has(file) ? 200 : 404 });
+		}) as typeof fetch;
+		await only(env);
+		await drain(env, queue);
+		assert.equal((await checkHelpWiki(env as never))!.result, 'unchanged');
+		// Sync now of the same commit fails on GitHub errors
+		down = true;
+		const failed = await only(env);
+		await drain(env, queue);
+		assert.equal((await getJob(env as never, failed.id))!.status, 'failed');
+		down = false;
+		ingest = [];
+		const kept: Promise<unknown>[] = [];
+		const ctx = { waitUntil: (p: Promise<unknown>) => void kept.push(p) };
+		assert.equal((bucket.json(keys.status) as AdminHelpCheckStatus).result, 'unchanged');
+		assert.equal((await checkHelpWiki(env as never, Date.now(), ctx as never))!.result, 'unchanged');
+		assert.ok(kept.length >= 1, 'the post is kept alive with the cron ctx');
+		await Promise.all(kept);
+		assert.equal(closed().length, 1);
+	});
+
+	it('starts again from the manifest when a picture does not match it', async () => {
+		const { queue, env } = setup();
+		const a = build('a'.repeat(40), { pictures: 1 });
+		const name = Object.keys(a.manifest.pictures)[0]!;
+		let wrong = true;
+		serve(() => (wrong ? new Map([...a.files, [`pictures/${name}`, webp('another build')]]) : a.files));
+		const job = await only(env);
+		const waits: { body: unknown; delaySeconds?: number }[] = [];
+		(env.ADMIN_JOBS_QUEUE as { send: unknown }).send = async (body: unknown, o?: { delaySeconds?: number }) => void waits.push({ body, delaySeconds: o?.delaySeconds });
+		queue.length = 0;
+		await drain(env, [{ body: { payload: { jobId: job.id } } }, ...waits], 1);
+		await drain(env, waits, 3);
+		const restarted = (await getJob(env as never, job.id))!;
+		assert.equal(restarted.params.step, 'manifest');
+		assert.equal(restarted.params.tries, 1);
+		assert.ok((restarted.result as unknown as AdminHelpSyncProgress).log.some((l) => new RegExp(`the picture ${name.replace(/\./g, '\\.')} does not match the manifest`).test(l.text)));
+		wrong = false;
+		await drain(env, waits);
+		assert.equal((await getJob(env as never, job.id))!.status, 'succeeded');
+	});
+
+	it('keeps a failed check’s message short enough for the job record', async () => {
+		const { queue, env } = setup();
+		serve(() => build('a'.repeat(40), { badPages: 30 }).files);
+		const job = await only(env);
+		await drain(env, queue);
+		const failed = (await getJob(env as never, job.id))!;
+		assert.equal(failed.status, 'failed');
+		assert.match(String(failed.lastError), /unknown kind tour/);
+		assert.ok(String(failed.lastError).length <= 2001, String(String(failed.lastError).length));
 	});
 
 	it('runs on every 5-minute tick, and every fifth minute of the 1-minute cron', () => {

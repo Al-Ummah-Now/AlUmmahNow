@@ -255,13 +255,26 @@ export const ADMIN_HELP_MAX_PICTURES = 2000;
 /** Blocks and text nest at most this deep; deeper is refused rather than walked. */
 export const ADMIN_HELP_MAX_DEPTH = 32;
 const MAX_PROBLEMS = 20;
+const PICTURE_FILE = new RegExp(`^pictures/${PICTURE_NAME.source.slice(1)}`);
+/** A value from the wiki, shown in a problem: never calls its toString (an object can make that throw). */
+const show = (v: unknown, max = 40): string => (typeof v === 'string' ? v.slice(0, max) : typeof v === 'number' || typeof v === 'boolean' || v === null || v === undefined ? String(v) : Array.isArray(v) ? 'a list' : typeof v === 'object' ? 'an object' : `a ${typeof v}`);
+/** Whether `v` is one of a fixed list of strings (an array like ["page"] is not). */
+const isOneOf = (v: unknown, list: readonly string[]): v is string => isStr(v) && list.includes(v);
 
 /** Problems with a downloaded manifest (an empty list when it can be used). Never throws. */
 export function checkHelpManifest(raw: unknown, app: AdminHelpApp): string[] {
+  try {
+    return manifestProblems(raw, app);
+  } catch {
+    return ['the manifest could not be read'];
+  }
+}
+
+function manifestProblems(raw: unknown, app: AdminHelpApp): string[] {
   if (!isObj(raw)) return ['the manifest is not a JSON object'];
   const out: string[] = [];
-  if (raw.schema !== ADMIN_HELP_SCHEMA) out.push(`the manifest's format is ${String(raw.schema).slice(0, 20)}; this admin reads ${ADMIN_HELP_SCHEMA}`);
-  if (raw.app !== app) out.push(`the manifest is for ${String(raw.app).slice(0, 40)}, not ${app}`);
+  if (raw.schema !== ADMIN_HELP_SCHEMA) out.push(`the manifest's format is ${show(raw.schema, 20)}; this admin reads ${ADMIN_HELP_SCHEMA}`);
+  if (raw.app !== app) out.push(`the manifest is for ${show(raw.app)}, not ${app}`);
   if (!isStr(raw.commit) || !SHA40.test(raw.commit)) out.push('the manifest names no wiki commit');
   if (!isStr(raw.commitDate) || raw.commitDate.length > 40 || Number.isNaN(Date.parse(raw.commitDate))) out.push('the manifest has no commit date');
   if (raw.repo !== ADMIN_HELP_REPO) out.push('the manifest is from another repository');
@@ -304,12 +317,13 @@ const BLOCK_TYPES = new Set(['h', 'p', 'ul', 'ol', 'quote', 'callout', 'table', 
 
 /** Problems with inline text: only known nodes, safe links, at most ADMIN_HELP_MAX_DEPTH deep. */
 function checkInline(nodes: unknown, depth: number, out: string[], at: string): void {
+  if (out.length >= MAX_PROBLEMS) return;
   if (!Array.isArray(nodes)) return void out.push(`${at}: text is not a list`);
   if (depth > ADMIN_HELP_MAX_DEPTH) return void out.push(`${at}: text is nested more than ${ADMIN_HELP_MAX_DEPTH} deep`);
   for (const n of nodes) {
-    if (out.length > MAX_PROBLEMS) return;
+    if (out.length >= MAX_PROBLEMS) return;
     if (typeof n === 'string') continue;
-    if (!isObj(n) || !INLINE_TYPES.has(n.t as string)) return void out.push(`${at}: unknown text node ${isObj(n) ? String(n.t).slice(0, 20) : typeof n}`);
+    if (!isObj(n) || !INLINE_TYPES.has(n.t as string)) return void out.push(`${at}: unknown text node ${isObj(n) ? show(n.t, 20) : show(n, 20)}`);
     if (n.t === 'code') {
       if (!isStr(n.v)) out.push(`${at}: code without text`);
       continue;
@@ -318,10 +332,10 @@ function checkInline(nodes: unknown, depth: number, out: string[], at: string): 
       if (!isStr(n.id) || !(n.n === null || isCount(n.n))) out.push(`${at}: a citation is malformed`);
       continue;
     }
-    if (n.t === 'badge' && !(ADMIN_HELP_BADGE_TONES as readonly string[]).includes(String(n.tone))) out.push(`${at}: a badge has an unknown tone`);
+    if (n.t === 'badge' && !isOneOf(n.tone, ADMIN_HELP_BADGE_TONES)) out.push(`${at}: a badge has an unknown tone`);
     if (n.t === 'link') {
       const ok = n.to === 'page' || n.to === 'term' ? isStr(n.id) && (n.anchor === null || n.anchor === undefined || (isStr(n.anchor) && ANCHOR.test(n.anchor))) : n.to === 'admin' ? isSafeAdminPath(n.path) : n.to === 'external' ? isSafeHelpUrl(n.url) : false;
-      if (!ok) out.push(`${at}: a link this admin will not open (${String(n.url ?? n.path ?? n.to).slice(0, 80)})`);
+      if (!ok) out.push(`${at}: a link this admin will not open (${show(n.url ?? n.path ?? n.to, 80)})`);
     }
     checkInline(n.c, depth + 1, out, at);
   }
@@ -329,11 +343,12 @@ function checkInline(nodes: unknown, depth: number, out: string[], at: string): 
 
 /** Problems with a block tree: only known blocks, at most ADMIN_HELP_MAX_DEPTH deep. */
 function checkBlocks(blocks: unknown, depth: number, out: string[], at: string): void {
+  if (out.length >= MAX_PROBLEMS) return;
   if (!Array.isArray(blocks)) return void out.push(`${at}: the body is not a list`);
   if (depth > ADMIN_HELP_MAX_DEPTH) return void out.push(`${at}: blocks are nested more than ${ADMIN_HELP_MAX_DEPTH} deep`);
   for (const b of blocks) {
-    if (out.length > MAX_PROBLEMS) return;
-    if (!isObj(b) || !BLOCK_TYPES.has(b.t as string)) return void out.push(`${at}: unknown block ${isObj(b) ? String(b.t).slice(0, 20) : typeof b}`);
+    if (out.length >= MAX_PROBLEMS) return;
+    if (!isObj(b) || !BLOCK_TYPES.has(b.t as string)) return void out.push(`${at}: unknown block ${isObj(b) ? show(b.t, 20) : show(b, 20)}`);
     switch (b.t) {
       case 'h':
         if ((b.level !== 2 && b.level !== 3) || !isStr(b.id) || !ANCHOR.test(b.id)) out.push(`${at}: a heading is malformed`);
@@ -362,7 +377,7 @@ function checkBlocks(blocks: unknown, depth: number, out: string[], at: string):
         break;
       case 'quote':
       case 'callout':
-        if (b.t === 'callout' && !(ADMIN_HELP_CALLOUTS as readonly string[]).includes(String(b.kind))) out.push(`${at}: a callout has an unknown kind`);
+        if (b.t === 'callout' && !isOneOf(b.kind, ADMIN_HELP_CALLOUTS)) out.push(`${at}: a callout has an unknown kind`);
         checkBlocks(b.c, depth + 1, out, at);
         break;
       case 'table':
@@ -388,31 +403,37 @@ function checkBlocks(blocks: unknown, depth: number, out: string[], at: string):
 
 /** Every unsafe link in a page's text and references (empty when all are safe). */
 export function unsafeHelpLinks(page: { body?: unknown; references?: unknown }): string[] {
-  const out: string[] = [];
-  checkBlocks(page.body, 0, out, 'text');
-  const links = out.filter((x) => x.includes('a link this admin will not open')).map((x) => x.replace(/^.*will not open \((.*)\)$/, '$1'));
-  if (Array.isArray(page.references)) for (const r of page.references) if (!isObj(r) || !isSafeHelpUrl(r.url)) links.push(`reference ${isObj(r) ? String(r.id) : '?'}`);
-  return links;
+  try {
+    const out: string[] = [];
+    checkBlocks(page.body, 0, out, 'text');
+    const links = out.filter((x) => x.includes('a link this admin will not open')).map((x) => x.replace(/^.*will not open \((.*)\)$/, '$1'));
+    if (Array.isArray(page.references)) for (const r of page.references) if (!isObj(r) || !isSafeHelpUrl(r.url)) links.push(`reference ${isObj(r) ? show(r.id) : '?'}`);
+    return links;
+  } catch {
+    return ['the page could not be read'];
+  }
 }
 
 /** Problems with one page of a bundle: its fields, its routes and paths, its tree. */
 function checkPage(p: unknown, app: string, locale: string, at: string, out: string[]): void {
+  if (out.length >= MAX_PROBLEMS) return;
   if (!isObj(p) || !isStr(p.id) || p.id.length > 200 || !isStr(p.title) || !isStr(p.summary)) return void out.push(`${at} is missing its id, title or summary`);
   const where = `${at} (${p.id})`;
-  if (!(ADMIN_HELP_KINDS as readonly string[]).includes(String(p.kind))) out.push(`${where} has an unknown kind ${String(p.kind).slice(0, 20)}`);
+  if (!isOneOf(p.kind, ADMIN_HELP_KINDS)) out.push(`${where} has an unknown kind ${show(p.kind, 20)}`);
+  if (!isStr(p.area) || p.area.length > 100) out.push(`${where} has no area`);
   if (!isStr(p.path) || !new RegExp(`^help/${app}/${locale}/([a-z0-9-]+/)*[a-z0-9-]+\\.md$`).test(p.path)) out.push(`${where}: its wiki path is not a help page of ${app} in ${locale}`);
   if (!(p.route === null || p.route === undefined || isSafeAdminPath(p.route))) out.push(`${where}: its route is not a path on this admin`);
   if (!isStrList(p.roles, 10) || !isStrList(p.aliases ?? []) || !isStrList(p.badges ?? []) || !isStrList(p.see_also ?? []) || !isStrList(p.backlinks ?? [], 5000)) out.push(`${where}: roles, aliases, badges, see_also and backlinks must be lists of ids`);
   const u = p.updated;
   if (!isObj(u) || !(u.sha === null || (isStr(u.sha) && SHA40.test(u.sha))) || !(u.pr === null || (isCount(u.pr) && u.pr > 0)) || !(u.date === null || (isStr(u.date) && !Number.isNaN(Date.parse(u.date))))) out.push(`${where}: its last update is malformed`);
   if (!Array.isArray(p.headings) || p.headings.some((h) => !isObj(h) || !isStr(h.id) || !ANCHOR.test(h.id) || !isStr(h.text))) out.push(`${where}: its headings are malformed`);
-  if (!isObj(p.tips) || Object.entries(p.tips).some(([k, t]) => k.length > 200 || !isObj(t) || !isStr(t.text) || !isStr(t.anchor) || !(ADMIN_HELP_TIP_KINDS as readonly string[]).includes(String(t.kind)))) out.push(`${where}: its tips are malformed`);
+  if (!isObj(p.tips) || Object.entries(p.tips).some(([k, t]) => k.length > 200 || !isObj(t) || !isStr(t.text) || !isStr(t.anchor) || !isOneOf(t.kind, ADMIN_HELP_TIP_KINDS))) out.push(`${where}: its tips are malformed`);
   if (!Array.isArray(p.references) || p.references.some((r) => !isObj(r) || !isStr(r.id) || !isCount(r.n) || !isStr(r.title) || !isSafeHelpUrl(r.url))) out.push(`${where}: its references are malformed or link where this admin will not open`);
   if (!Array.isArray(p.screenshots)) out.push(`${where}: its pictures are malformed`);
   else
     for (const x of p.screenshots as unknown[]) {
       const files = isObj(x) ? x.files : null;
-      if (!isObj(x) || !isStr(x.id) || !isSafeAdminPath(x.route) || !isObj(files) || Object.entries(files).some(([v, f]) => !(ADMIN_HELP_PICTURE_VARIANTS as readonly string[]).includes(v) || !isObj(f) || !isStr(f.file) || !/^pictures\/[a-z0-9.-]+\.webp$/.test(f.file) || !isStr(f.hash) || !HASH16.test(f.hash))) {
+      if (!isObj(x) || !isStr(x.id) || !isSafeAdminPath(x.route) || !isObj(files) || Object.entries(files).some(([v, f]) => !(ADMIN_HELP_PICTURE_VARIANTS as readonly string[]).includes(v) || !isObj(f) || !isStr(f.file) || !PICTURE_FILE.test(f.file) || !isStr(f.hash) || !HASH16.test(f.hash))) {
         out.push(`${where}: a picture is malformed or its route is not a path on this admin`);
         break;
       }
@@ -448,9 +469,10 @@ export function checkHelpBundles(bundles: Record<AdminHelpLocale, unknown>, mani
         out.push(`the ${l} bundle is not a JSON object`);
         continue;
       }
-      if (b.schema !== ADMIN_HELP_SCHEMA) out.push(`the ${l} bundle's format is ${String(b.schema).slice(0, 20)}`);
-      if (b.locale !== l) out.push(`the ${l} bundle says it is ${String(b.locale).slice(0, 20)}`);
+      if (b.schema !== ADMIN_HELP_SCHEMA) out.push(`the ${l} bundle's format is ${show(b.schema, 20)}`);
+      if (b.locale !== l) out.push(`the ${l} bundle says it is ${show(b.locale, 20)}`);
       if (b.app !== manifest.app || b.commit !== manifest.commit) out.push(`the ${l} bundle is from another build than the manifest`);
+      if (!isObj(b.providers) || !isObj(b.roles)) out.push(`the ${l} bundle's providers or roles are malformed`);
       if (!Array.isArray(b.areas) || !b.areas.length) out.push(`the ${l} bundle has no areas`);
       else if (b.areas.some((a) => !isObj(a) || !isStr(a.id) || !isStr(a.title) || !Array.isArray(a.routes) || !a.routes.every(isSafeAdminPath))) out.push(`the ${l} bundle's areas are malformed or name routes that are not paths on this admin`);
       if (!Array.isArray(b.pages) || !b.pages.length) {
@@ -465,7 +487,7 @@ export function checkHelpBundles(bundles: Record<AdminHelpLocale, unknown>, mani
           if (seen.has(p.id)) out.push(`${l} page ${i}: ${p.id} is there twice`);
           seen.add(p.id);
         }
-        if (out.length > MAX_PROBLEMS) return out;
+        if (out.length >= MAX_PROBLEMS) return out;
       }
       // Only pages that passed have ids worth comparing
       if (out.length === before) ids[l] = helpBundleIds(b as unknown as AdminHelpBundle);

@@ -40,6 +40,7 @@ import {
 	type AdminHelpApp,
 	type AdminJob,
 	type ErrorReporterEnv,
+	type ExecutionContextLike,
 	type AdminHelpCheckStatus,
 	type AdminHelpManifest,
 	type AdminHelpPointer,
@@ -89,6 +90,13 @@ const LOG_LINES = 40;
  */
 export const HELP_SYNC_LEASE_KEY = 'help-sync:lease';
 const LEASE_MS = 15 * 60_000;
+const ACTIVE = new Set(['queued', 'running', 'retrying']);
+/** A lease whose run is not in admin_jobs yet is a start still creating it: left alone this long. */
+const LEASE_STARTING_MS = 60_000;
+/** A run that finds another at work waits this long and asks again (the lease lapses after 15 minutes at most). */
+const LEASE_WAIT_SECONDS = 60;
+/** At most this much of an error reaches the job's record and the Errors page. */
+const MAX_ERROR_CHARS = 2000;
 
 interface SyncParams {
 	step: AdminHelpSyncStep;
@@ -106,7 +114,11 @@ interface SyncParams {
 }
 
 /** A copy that cannot be used: the run stops without retries. */
-class HelpCheckFailed extends Error {}
+class HelpCheckFailed extends Error {
+	constructor(message: string) {
+		super(message.length > MAX_ERROR_CHARS ? `${message.slice(0, MAX_ERROR_CHARS)}…` : message);
+	}
+}
 /** Files from two builds, or storage changed under the run: start again from the manifest shortly. */
 class HelpRestart extends Error {}
 
@@ -211,17 +223,24 @@ function leaseDb(env: HelpSyncEnv) {
 	return env.SEARCH_DB;
 }
 
-/** Takes or renews the lease for `holder`: when it is free, expired, already its own, or held by `stale` (a run that ended). Atomic. */
-async function takeLease(env: HelpSyncEnv, holder: string, now = Date.now(), stale = ''): Promise<boolean> {
-	const res = (await leaseDb(env)
+const changes = (res: unknown) => Number((res as { meta?: { changes?: number } } | null)?.meta?.changes ?? 0);
+
+/** Takes the lease for `holder` when it is free, lapsed, or held by `stale` (a run that ended). Atomic. */
+async function takeLease(env: HelpSyncEnv, holder: string, now: number, stale: string): Promise<boolean> {
+	const res = await leaseDb(env)
 		.prepare(
 			`INSERT INTO search_meta (key, value, updated_at) VALUES (?, ?, ?)
 			 ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
 			 WHERE search_meta.value IN (excluded.value, '', ?) OR search_meta.updated_at < ?`,
 		)
 		.bind(HELP_SYNC_LEASE_KEY, holder, now, stale, now - LEASE_MS)
-		.run()) as { meta?: { changes?: number } };
-	return Number(res?.meta?.changes ?? 0) > 0;
+		.run();
+	return changes(res) > 0;
+}
+
+/** Renews the lease while `holder` still has it; false when it was lost (lapsed and taken by another run). */
+async function renewLease(env: HelpSyncEnv, holder: string, now = Date.now()): Promise<boolean> {
+	return changes(await leaseDb(env).prepare('UPDATE search_meta SET updated_at = ? WHERE key = ? AND value = ?').bind(now, HELP_SYNC_LEASE_KEY, holder).run()) > 0;
 }
 
 async function releaseLease(env: HelpSyncEnv, holder: string): Promise<void> {
@@ -232,10 +251,35 @@ async function releaseLease(env: HelpSyncEnv, holder: string): Promise<void> {
 		.catch((error: unknown) => logger.warn('[HelpSync] Could not free the lease (it lapses in 15 minutes)', { holder, error: error instanceof Error ? error.message : String(error) }));
 }
 
-/** The run holding the lease, while it has not lapsed. */
-async function leaseHolder(env: HelpSyncEnv, now = Date.now()): Promise<string | null> {
+/** Frees the lease a help.sync run holds: when it is cancelled or failed by the queue (lib/admin/jobs.ts, index.ts). */
+export const releaseHelpSyncLease = (env: HelpSyncEnv, jobId: string) => releaseLease(env, jobId);
+
+interface LeaseRow {
+	holder: string;
+	at: number;
+	/** The holder's job, or null while a start is still creating it (or it never was) */
+	job: AdminJob | null;
+}
+
+/** Who holds the lease (null when it is free or lapsed), with their job. */
+async function leaseHolder(env: HelpSyncEnv, now = Date.now()): Promise<LeaseRow | null> {
 	const row = await leaseDb(env).prepare('SELECT value, updated_at FROM search_meta WHERE key = ?').bind(HELP_SYNC_LEASE_KEY).first<{ value: string; updated_at: number }>();
-	return row?.value && Number(row.updated_at) >= now - LEASE_MS ? row.value : null;
+	if (!row?.value || Number(row.updated_at) < now - LEASE_MS) return null;
+	return { holder: row.value, at: Number(row.updated_at), job: await getJob(env, row.value) };
+}
+
+/** Whether a holder is at work: its job is active, or it is a start that has not created its job yet. */
+const atWork = (h: LeaseRow, now: number) => (h.job ? ACTIVE.has(h.job.status) : now - h.at < LEASE_STARTING_MS);
+
+/**
+ * The one way a run or a start gets the lease: renewed when `holder` has it; taken when it is free, lapsed, or
+ * held by a run that ended (or a start that never created its job); 'busy' while another run is at work.
+ */
+async function claimLease(env: HelpSyncEnv, holder: string, now = Date.now()): Promise<'renewed' | 'taken' | 'busy'> {
+	if (await renewLease(env, holder, now)) return 'renewed';
+	const current = await leaseHolder(env, now);
+	if (current && current.holder !== holder && atWork(current, now)) return 'busy';
+	return (await takeLease(env, holder, now, current?.holder ?? '')) ? 'taken' : 'busy';
 }
 
 // ── Progress (the job's result, shown on Help status and the runbook) ───────────────────────────
@@ -257,6 +301,9 @@ function mark(p: AdminHelpSyncProgress, id: AdminHelpSyncStep, state: AdminHelpS
 /** A run (re)starting at the manifest: every step is to do again. The log is kept. */
 function restart(p: AdminHelpSyncProgress): void {
 	for (const s of p.steps) Object.assign(s, { state: 'pending', detail: null, at: null });
+	// Not known until the manifest is read again (a failure before then is not a failure of the last commit)
+	p.commit = null;
+	p.pages = null;
 	p.pictures = null;
 	p.unchanged = false;
 }
@@ -280,15 +327,17 @@ const FRESH: Record<string, unknown> = { step: 'manifest', force: true };
 
 export async function runHelpSyncJob(env: HelpSyncEnv & ErrorReporterEnv, job: AdminJob): Promise<JobOutcome> {
 	const bucket = bucketOf(env);
-	const params = { step: 'manifest', ...(job.params as Partial<SyncParams>) } as SyncParams;
+	let params = { step: 'manifest', ...(job.params as Partial<SyncParams>) } as SyncParams;
+	const claim = await claimLease(env, job.id);
+	// Another run is at work (a Retry on Jobs beside a check's run): this one waits for it, then runs
+	if (claim === 'busy') return { later: LEASE_WAIT_SECONDS };
 	const pointer = await readJson<AdminHelpPointer>(bucket, keys.current);
 	const progress = progressOf(job, pointer?.commit ?? null);
-	if (!(await takeLease(env, job.id))) {
-		// Another run is at work (two Sync nows at once, or a check's run beside one): this one ends without changes
-		const holder = await leaseHolder(env);
-		for (const s of progress.steps) if (s.state === 'pending' || s.state === 'running') s.state = 'skipped';
-		note(progress, `Another sync run${holder ? ` (${holder})` : ''} is at work; this one ends without changes`);
-		return { done: true, result: asResult(progress) };
+	// A run mid-way holds its own lease; one that had to take it was cancelled and retried, or lost it while it
+	// waited: what it read may be stale, so it reads the wiki again
+	if (claim === 'taken' && params.step !== 'manifest') {
+		note(progress, `This run starts again from the manifest (it was at ${params.step})`);
+		params = { step: 'manifest', force: params.force };
 	}
 	if (params.step === 'manifest') restart(progress);
 	mark(progress, params.step, 'running');
@@ -297,7 +346,7 @@ export async function runHelpSyncJob(env: HelpSyncEnv & ErrorReporterEnv, job: A
 		if ('dependencyFailed' in outcome || !('params' in outcome)) await releaseLease(env, job.id);
 		return outcome;
 	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
+		const message = (error instanceof Error ? error.message : String(error)).slice(0, MAX_ERROR_CHARS);
 		if (error instanceof HelpRestart) {
 			const tries = (params.tries ?? 0) + 1;
 			if (tries <= CACHE_WAIT_TRIES) {
@@ -469,9 +518,17 @@ async function stepSwitch(env: HelpSyncEnv & ErrorReporterEnv, bucket: R2Bucket,
 		// A forced run of the same commit keeps the copy before it as the previous one
 		previous: pointer && pointer.commit !== manifest.commit ? { commit: pointer.commit, syncedAt: pointer.syncedAt } : (pointer?.previous ?? null),
 	};
+	// Still this run's turn: a run that lost its lease (it lapsed in a slow step) never switches
+	if ((await claimLease(env, job.id)) === 'busy') throw new HelpRestart('this run lost its turn to another sync run');
 	// Written only over the pointer just read (or where there is none yet): one that changed in between starts the run again
 	const put = await bucket.put(keys.current, JSON.stringify(nextPointer), { httpMetadata: { contentType: 'application/json' }, onlyIf: live ? { etagMatches: live.etag } : { etagDoesNotMatch: '*' } });
 	if (!put) throw new HelpRestart('the copy shown changed while this run switched');
+	// The clean-up and the Errors item belong to whichever run holds the lease now
+	if (!(await renewLease(env, job.id))) {
+		mark(progress, 'switch', 'done', `now showing ${short(manifest.commit)}`);
+		note(progress, `This admin now shows ${short(manifest.commit)}; another sync run took over, so it cleans up`);
+		return { done: true, result: asResult(progress) };
+	}
 	const removed = await removeOldCopies(bucket, nextPointer, pointer);
 	mark(progress, 'switch', 'done', `now showing ${short(manifest.commit)}`);
 	note(progress, `This admin now shows ${short(manifest.commit)}${removed ? `; removed ${removed} old files` : ''}`);
@@ -517,8 +574,6 @@ export function helpSyncJobs(env: HelpSyncEnv, limit = 10): Promise<AdminJob[]> 
 	return listJobs(env, { targetKind: HELP_SYNC_TARGET.kind, targetId: HELP_SYNC_TARGET.id, limit });
 }
 
-const ACTIVE = new Set(['queued', 'running', 'retrying']);
-
 /**
  * Queue a run unless one is at work (the lease names it). A scheduled run is also not queued within 30 minutes
  * of one that failed on the same wiki commit (its Errors page item has "Sync now"); a new commit is tried at
@@ -527,32 +582,29 @@ const ACTIVE = new Set(['queued', 'running', 'retrying']);
 export async function startHelpSync(env: HelpSyncEnv, actorId: string, options: { scheduled?: boolean; now?: number; commit?: string | null } = {}): Promise<{ job: AdminJob | null; existing: boolean; held?: boolean }> {
 	const now = options.now ?? Date.now();
 	const holder = await leaseHolder(env, now);
-	let stale = '';
-	if (holder) {
-		const running = await getJob(env, holder);
-		if (running && ACTIVE.has(running.status)) return { job: running, existing: true };
-		// Ended without freeing the lease (cancelled, or failed by the queue): it can be taken over
-		stale = holder;
-	}
+	// A run at work, or a start creating one this moment: that run is the one
+	if (holder && atWork(holder, now)) return { job: holder.job, existing: true };
 	if (options.scheduled) {
 		const [last] = await helpSyncJobs(env, 1);
 		const lastCommit = (last?.result as { commit?: string | null } | null)?.commit ?? null;
 		if (last?.status === 'failed' && last.finishedAt && now - Date.parse(last.finishedAt) < HELP_SYNC_FAILED_PAUSE_MS && lastCommit === (options.commit ?? null)) return { job: last, existing: true, held: true };
 	}
 	const id = crypto.randomUUID();
-	if (!(await takeLease(env, id, now, stale))) {
+	if ((await claimLease(env, id, now)) === 'busy') {
 		// Another start won the lease a moment ago: that run is the one
-		const other = await leaseHolder(env, now);
-		return { job: other ? await getJob(env, other) : null, existing: true };
+		return { job: (await leaseHolder(env, now))?.job ?? null, existing: true };
 	}
 	const params: SyncParams = { step: 'manifest', ...(options.scheduled ? {} : { force: true }) };
+	let job: AdminJob;
 	try {
-		const job = await createJob(env, { id, kind: HELP_SYNC_JOB, targetKind: HELP_SYNC_TARGET.kind, targetId: HELP_SYNC_TARGET.id, params: params as unknown as Record<string, unknown>, actorId });
-		return { job, existing: false };
+		job = await createJob(env, { id, kind: HELP_SYNC_JOB, targetKind: HELP_SYNC_TARGET.kind, targetId: HELP_SYNC_TARGET.id, params: params as unknown as Record<string, unknown>, actorId });
 	} catch (error) {
 		await releaseLease(env, id);
 		throw error;
 	}
+	// Not queued (the queue refused it): nothing will run, so nothing holds the lease
+	if (!ACTIVE.has(job.status)) await releaseLease(env, id);
+	return { job, existing: false };
 }
 
 /**
@@ -561,7 +613,7 @@ export async function startHelpSync(env: HelpSyncEnv, actorId: string, options: 
  * one this admin shows, or after 3 checks in a row could not read the wiki (the run then retries and is
  * flagged on the Errors page). Writes status.json for Help status. Never throws.
  */
-export async function checkHelpWiki(env: HelpSyncEnv & ErrorReporterEnv, now = Date.now()): Promise<AdminHelpCheckStatus | null> {
+export async function checkHelpWiki(env: HelpSyncEnv & ErrorReporterEnv, now = Date.now(), ctx?: ExecutionContextLike): Promise<AdminHelpCheckStatus | null> {
 	if (!env.global_settings || !env.SEARCH_DB) return null;
 	const bucket = env.global_settings;
 	const [prev, pointer] = await Promise.all([readJson<AdminHelpCheckStatus>(bucket, keys.status), readJson<AdminHelpPointer>(bucket, keys.current)]);
@@ -598,8 +650,10 @@ export async function checkHelpWiki(env: HelpSyncEnv & ErrorReporterEnv, now = D
 		const base = { checkedAt: at, head: pin?.head ?? null, headEtag: pin?.etag ?? null, etag, commit };
 		if (commit === pointer?.commit) {
 			status = { ...base, result: 'unchanged', error: null, failures: 0 };
-			// The wiki can be read again and this admin shows it: an Errors page item of earlier failures is settled
-			if (prev?.result !== 'unchanged') resolveNeedsAction(env, undefined, HELP_SYNC_NEEDS_ACTION_KEY);
+			// The wiki can be read and this admin shows it: an Errors page item of earlier failed checks, or of a run
+			// that failed (a Sync now of this same commit), is settled. Sent with the cron's ctx, so it is not cut off.
+			const [last] = prev?.result === 'unchanged' ? await helpSyncJobs(env, 1) : [];
+			if (prev?.result !== 'unchanged' || last?.status === 'failed') resolveNeedsAction(env, ctx, HELP_SYNC_NEEDS_ACTION_KEY);
 		} else {
 			const { job, held } = await startHelpSync(env, 'system', { scheduled: true, now, commit });
 			status = { ...base, result: held ? 'error' : 'queued', error: held ? `the last sync of ${short(commit)} failed: ${(job?.lastError ?? '').slice(0, 240)}` : null, failures: 0 };
@@ -619,6 +673,12 @@ export async function checkHelpWiki(env: HelpSyncEnv & ErrorReporterEnv, now = D
 export function helpCheckDue(cron: string, scheduledTime: number): boolean {
 	if (cron !== '* * * * *') return true;
 	return new Date(scheduledTime).getUTCMinutes() % 5 === 0;
+}
+
+/** index.ts onFailed: a run the queue gave up on (its claim could not be recorded): flag it and free its lease. */
+export async function onHelpSyncFailed(env: HelpSyncEnv & ErrorReporterEnv, job: Pick<AdminJob, 'id'>, error: string): Promise<void> {
+	flagHelpSyncFailed(env, job, error);
+	await releaseLease(env, job.id);
 }
 
 /** A run gave up after its retries, or its copy failed the check: flag the admin with "Sync now". */

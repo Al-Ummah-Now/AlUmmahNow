@@ -21,6 +21,7 @@ const manifest = () => ({
 const page = (locale: string, extra: Record<string, unknown> = {}) => ({
   id: 'costs.overview',
   kind: 'page',
+  area: 'operations',
   title: locale === 'en' ? 'Costs' : 'التكاليف',
   summary: 'x',
   path: `help/videos-admin/${locale}/costs/overview.md`,
@@ -109,6 +110,36 @@ describe('admin help copy', () => {
     }
     for (const b of [null, 1, 'x', [], { pages: 'x' }, { pages: [1, 2] }]) assert.ok(checkHelpBundles({ en: b, ar: b } as never, m, []).length > 0);
     assert.match(checkHelpBundles({ en: bundle('en', [page('en', { body: deepBlocks })]), ar: bundle('ar') }, m, []).join(), /nested more than 32 deep/);
+  });
+
+  it('never throws on values whose toString throws, and takes no list for a word', () => {
+    const evil = { toString: null, valueOf: null };
+    assert.doesNotThrow(() => checkHelpManifest({ ...manifest(), schema: evil, app: evil }, 'videos-admin'));
+    assert.match(checkHelpManifest({ ...manifest(), schema: evil }, 'videos-admin').join(), /format is an object/);
+    assert.doesNotThrow(() => unsafeHelpLinks({ body: [{ t: evil }, { t: 'p', c: [{ t: 'link', to: 'external', url: evil, c: [] }] }], references: [{ id: evil, url: 'x' }] }));
+    assert.deepEqual(unsafeHelpLinks({ body: [{ t: 'p', c: [{ t: 'link', to: 'external', url: evil, c: [] }] }] }), ['an object']);
+    const m = manifest();
+    const bad = (extra: Record<string, unknown>) => checkHelpBundles({ en: bundle('en', [page('en', extra)]), ar: bundle('ar') }, m, []).join();
+    assert.doesNotThrow(() => bad({ kind: evil, body: [{ t: evil }, { t: 'p', c: [{ t: evil }] }] }));
+    assert.match(bad({ kind: ['page'] }), /unknown kind a list/);
+    assert.match(bad({ tips: { 'costs.overview.budget': { anchor: 'budget', kind: ['card'], text: 't' } } }), /tips are malformed/);
+    assert.match(bad({ body: [{ t: 'callout', kind: ['note'], c: [] }] }), /callout has an unknown kind/);
+    assert.match(bad({ body: [{ t: 'p', c: [{ t: 'badge', tone: ['info'], c: [] }] }] }), /badge has an unknown tone/);
+  });
+
+  it('checks providers, roles, the area and picture file names, and keeps the problem list short', () => {
+    const m = manifest();
+    const bad = (extra: Record<string, unknown>) => checkHelpBundles({ en: bundle('en', [page('en', extra)]), ar: bundle('ar') }, m, []).join();
+    assert.match(checkHelpBundles({ en: { ...bundle('en'), providers: 'x' }, ar: bundle('ar') }, m, []).join(), /providers or roles are malformed/);
+    assert.match(checkHelpBundles({ en: { ...bundle('en'), roles: null }, ar: bundle('ar') }, m, []).join(), /providers or roles are malformed/);
+    assert.match(bad({ area: 7 }), /has no area/);
+    assert.match(bad({ screenshots: [{ id: 'x', route: '/costs', files: { 'desktop.dark': { file: 'pictures/..webp', hash: '0123456789abcdef' } } }] }), /picture is malformed/);
+    assert.match(bad({ screenshots: [{ id: 'x', route: '/costs', files: { 'desktop.dark': { file: 'pictures/x.webp', hash: '0123456789abcdef' } } }] }), /picture is malformed/);
+    const noisy = Array.from({ length: 500 }, () => ({ t: 'p', c: [{ t: 'link', to: 'external', url: 'http://x.example', c: [] }] }));
+    const out = checkHelpBundles({ en: bundle('en', [page('en', { body: noisy })]), ar: bundle('ar') }, m, []);
+    assert.ok(out.length <= 21, String(out.length));
+    const many = Array.from({ length: 300 }, (_, i) => page('en', { id: `p${i}`, kind: 'nope' }));
+    assert.ok(checkHelpBundles({ en: bundle('en', many), ar: bundle('ar') }, m, []).length <= 21);
   });
 
   it('refuses a manifest with too many pictures, a wrong bundle file or bad scalars', () => {
