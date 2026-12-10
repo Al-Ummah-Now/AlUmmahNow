@@ -72,10 +72,12 @@ export const SERVICE_RETRIES: Record<string, { binding: keyof AdminBindings; pat
   // tried again (api-videos lib/admin/importAttach.ts, wiki TOOLS-ADMIN TA-6).
   // A social import sync that gave up runs again (api-videos lib/importSources/job.ts, wiki TOOLS-ADMIN
   // TA-9); its Retry also needs import_sources:manage (retrySitePermissions).
+  // The admin guide's sync from the wiki that gave up, or whose copy failed its check, runs now ("Sync now";
+  // api-videos lib/help/sync.ts, wiki AUN-ADMIN-HELP AH-22); it also needs help:sync (retrySitePermissions).
   // Any other admin job that failed for good runs again (api-videos lib/admin/jobs.ts flagAdminJobFailed); the
   // Retry needs the permissions of the job's kind (retryPermissions) and api-videos refuses super-admin-only kinds.
   // Never a CSAM path: those retry from the case page, super admins only (docs/specs/CSAM-RESPONSE.md)
-  'api-videos': { binding: 'VIDEOS', paths: ['/internal/playlist-adds/retry', '/internal/captions/jobs/retry', '/internal/captions/auto', '/internal/media/health/check', '/internal/media/retry', '/internal/channel-comments/retry', '/internal/youtube-import/retry', '/internal/account-events/retry', '/internal/media/backfill/items/retry', '/internal/media/backfill/removals/retry', '/internal/social/deliveries/retry', '/internal/media/troubleshoot/retry-now', '/internal/media/troubleshoot/jobs/retry', '/internal/audio-tracks/retry', '/internal/billing/jobs/retry', '/internal/support/jobs/retry', '/internal/discovery/rank', '/internal/community/cards/retry', '/internal/admin/import/attach/retry', '/internal/admin/import/sources/retry', '/internal/admin/jobs/retry'] },
+  'api-videos': { binding: 'VIDEOS', paths: ['/internal/playlist-adds/retry', '/internal/captions/jobs/retry', '/internal/captions/auto', '/internal/media/health/check', '/internal/media/retry', '/internal/channel-comments/retry', '/internal/youtube-import/retry', '/internal/account-events/retry', '/internal/media/backfill/items/retry', '/internal/media/backfill/removals/retry', '/internal/social/deliveries/retry', '/internal/media/troubleshoot/retry-now', '/internal/media/troubleshoot/jobs/retry', '/internal/audio-tracks/retry', '/internal/billing/jobs/retry', '/internal/support/jobs/retry', '/internal/discovery/rank', '/internal/community/cards/retry', '/internal/admin/import/attach/retry', '/internal/admin/import/sources/retry', '/internal/admin/jobs/retry', '/internal/help/sync'] },
 };
 
 /**
@@ -84,10 +86,14 @@ export const SERVICE_RETRIES: Record<string, { binding: keyof AdminBindings; pat
  * unknown kind needs every billing permission (deny by default); api-videos also refuses a
  * retry whose kind is not the job's own.
  */
-/** Site permissions a Retry needs on top of errors:manage: a social import sync only for whoever manages sources (super admins). */
+/**
+ * Site permissions a Retry needs on top of errors:manage: a social import sync only for whoever manages sources
+ * (super admins); the admin guide's "Sync now" for whoever may sync it (help:sync, as on Help status).
+ */
 export function retrySitePermissions(spec: NeedsActionRetry | null): Permission[] {
   if (spec?.kind !== 'service' || spec.service !== 'api-videos') return [];
   if (spec.path === '/internal/media/retry') return ['media:manage'];
+  if (spec.path === '/internal/help/sync') return ['help:sync'];
   return spec.path === '/internal/admin/import/sources/retry' ? ['import_sources:manage'] : [];
 }
 

@@ -27,6 +27,13 @@ type C = Context<Env>;
 const keys = adminHelpKeys('videos-admin');
 const HASH = /^[0-9a-f]{16}$/;
 
+/** If-None-Match against an ETag: weak comparison, a list of tags, `*` (as api-videos endpoints/creator/features.ts). */
+export function etagMatches(header: string | undefined, etag: string): boolean {
+  if (!header) return false;
+  const bare = (tag: string) => tag.trim().replace(/^W\//, '');
+  return header.split(',').some((tag) => tag.trim() === '*' || bare(tag) === bare(etag));
+}
+
 class HttpError extends Error {
   constructor(readonly status: number, readonly code: string, message?: string) {
     super(message ?? code);
@@ -59,10 +66,14 @@ async function pointer(c: C): Promise<AdminHelpPointer | null> {
 /** What admin-web shows as "Synced … from <sha>" and Help status's summary. */
 export function copyView(p: AdminHelpPointer | null) {
   if (!p) return null;
-  return { commit: p.commit, commitDate: p.commitDate, builtAt: p.builtAt, syncedAt: p.syncedAt, pages: p.pages, jobId: p.jobId, previous: p.previous, bundles: { en: { sha256: p.bundles.en.sha256, bytes: p.bundles.en.bytes }, ar: { sha256: p.bundles.ar.sha256, bytes: p.bundles.ar.bytes } } };
+  return { commit: p.commit, commitDate: p.commitDate, syncedAt: p.syncedAt, pages: p.pages, jobId: p.jobId, previous: p.previous, bundles: { en: { sha256: p.bundles.en.sha256, bytes: p.bundles.en.bytes }, ar: { sha256: p.bundles.ar.sha256, bytes: p.bundles.ar.bytes } } };
 }
 
-app.get('/copy', async (c) => c.json({ success: true, result: copyView(await pointer(c)) }));
+app.get('/copy', async (c) => {
+  // Changes when a sync switches: always asked again
+  c.header('cache-control', 'private, no-cache');
+  return c.json({ success: true, result: copyView(await pointer(c)) });
+});
 
 app.get('/bundle/:locale', async (c) => {
   const locale = c.req.param('locale') as AdminHelpLocale;
@@ -71,7 +82,7 @@ app.get('/bundle/:locale', async (c) => {
   if (!p) throw new HttpError(404, 'not_synced', 'The admin guide has not been synced from the wiki yet');
   const etag = `"${p.bundles[locale].sha256}"`;
   const headers = { etag, 'cache-control': 'private, no-cache', 'content-type': 'application/json; charset=utf-8', 'x-help-commit': p.commit };
-  if (c.req.header('if-none-match') === etag) return c.body(null, 304, headers);
+  if (etagMatches(c.req.header('if-none-match'), etag)) return c.body(null, 304, headers);
   const obj = await c.env.global_settings.get(p.bundles[locale].key);
   if (!obj) {
     logger.error('[Help] The current copy names a bundle that is missing', { key: p.bundles[locale].key });
@@ -85,10 +96,13 @@ app.get('/pictures/:hash', async (c) => {
   if (!HASH.test(hash)) throw new HttpError(400, 'invalid_picture', 'Unknown picture');
   const obj = await c.env.global_settings.get(keys.picture(hash));
   if (!obj) throw new HttpError(404, 'not_found', 'No such picture');
-  return c.body(obj.body, 200, { 'content-type': 'image/webp', 'cache-control': 'private, max-age=31536000, immutable', etag: `"${hash}"` });
+  // Only WebP is stored (the sync checks each file's bytes); nosniff keeps a browser from reading it as anything else
+  return c.body(obj.body, 200, { 'content-type': 'image/webp', 'x-content-type-options': 'nosniff', 'cache-control': 'private, max-age=31536000, immutable', etag: `"${hash}"` });
 });
 
 app.get('/sync', async (c) => {
+  // Live progress: never kept by a cache
+  c.header('cache-control', 'private, no-store');
   const status = await callVideos<{ current: AdminHelpPointer | null; check: AdminHelpCheckStatus | null; jobs: AdminJob[]; needsActionKey: string }>(c.env, '/status', { base: '/internal/help' });
   return c.json({ success: true, result: { copy: copyView(status.current), check: status.check, jobs: status.jobs, needsActionKey: status.needsActionKey, canSync: hasPermission(c.get('auth')?.roles, 'help:sync') } });
 });
@@ -98,6 +112,7 @@ app.post('/sync', async (c) => {
     logger.warn('[Help] Permission denied', { userId: actorOf(c), path: c.req.path });
     throw new HttpError(403, 'forbidden', 'The help:sync permission is required');
   }
+  c.header('cache-control', 'private, no-store');
   const auditId = await writeAudit(c.env.REPORTS_DB, { kind: 'help', id: 'sync', action: 'sync-now', actorId: actorOf(c) });
   try {
     const result = await callVideos<{ job: AdminJob | null; existing: boolean }>(c.env, '/sync', { method: 'POST', base: '/internal/help', json: { actorId: actorOf(c) }, actorId: actorOf(c) });
