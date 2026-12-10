@@ -185,7 +185,7 @@
 .aun-help-card > .aun-card-help + * { padding-inline-end: 30px; }
 /* A <dt>/<dd> group in a <dl> holds only <dt> and <dd>: its "!" is in a trailing <dd>, same corner */
 .aun-help-card-dl > :first-child { padding-inline-end: 30px; }
-.aun-card-help-dd { margin: 0; }
+.aun-card-help-dd, .aun-tip-dd { margin: 0; }
 .aun-card-help-btn { font-size: 14px; }
 /* The "!" as generated content: the card's text (and a test reading it) never gains a stray "!" */
 .aun-card-help-btn::after { content: '!'; }
@@ -207,6 +207,9 @@
 }
 .aun-tip-pop[data-open],
 .aun-tip-pop:popover-open { display: block; }
+/* A closed bubble paints nothing, its glow included: a page's own checks read its computed shadow
+   (the Costs header's street-plate check reads every span in it) */
+.aun-tip-pop:not([data-open]):not(:popover-open) { box-shadow: none; }
 .aun-tip-pop .aun-help-title,
 .aun-tip-pop .aun-help-text { display: block; }
 .aun-tip-pop .aun-help-more { display: flex; inline-size: fit-content; }

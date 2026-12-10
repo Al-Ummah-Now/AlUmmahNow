@@ -254,7 +254,10 @@ type TipTag = 'span' | 'p' | 'div' | 'li' | 'dt' | 'dd';
  * live figures ("$12.40 of $50.00, 25%"); `text` alone is for a figure with no guide entry.
  * The bubble is the trigger's next sibling, never inside it, so the tag's own text stays its text
  * (tests and assistive tech read "Queued", not "Queued" plus the tooltip); Tab from the trigger
- * reaches its "Learn more" while it is open.
+ * reaches its "Learn more" while it is open. Where a sibling <span> is not allowed: a <dt> or <dd>
+ * gets its bubble in a <dd> of its own after it (a <dl> group holds only <dt> and <dd>), and an <li>
+ * holds its bubble as its last child (a list holds only <li>; the closed popover is not rendered, so
+ * the item's visible and spoken text stays its own).
  */
 export function Tip({
   help,
@@ -290,6 +293,18 @@ export function Tip({
       if (e.key === 'Escape') onKeys(send, () => hostRef.current)(e);
     },
   };
+  const bubble = (
+    <Bubble
+      id={uid}
+      popRef={popRef}
+      title={help ? t(helpText(help, 'label')) : undefined}
+      text={help ? t(helpText(help, 'tip')) : text}
+      detail={help && text ? [text, ...lines] : lines}
+      href={help ? helpHref(help) : undefined}
+      testId="tip-pop"
+      handlers={bubbleHandlers}
+    />
+  );
   return (
     <>
     <Tag
@@ -309,8 +324,8 @@ export function Tip({
         if (e.target === hostRef.current) send('focus');
       }}
       onClick={(e: React.MouseEvent) => {
-        // A link or button inside the tag does its own thing
-        if ((e.target as Element).closest('a,button') && e.target !== hostRef.current) return;
+        // A link or button inside the tag does its own thing, and so does a press inside an <li>'s own bubble
+        if (((e.target as Element).closest('a,button') || (e.target as Element).closest('.aun-help-pop')) && e.target !== hostRef.current) return;
         send('press');
       }}
       onKeyDown={(e: React.KeyboardEvent) => {
@@ -322,17 +337,9 @@ export function Tip({
       }}
     >
       {children}
+      {as === 'li' && bubble}
     </Tag>
-    <Bubble
-      id={uid}
-      popRef={popRef}
-      title={help ? t(helpText(help, 'label')) : undefined}
-      text={help ? t(helpText(help, 'tip')) : text}
-      detail={help && text ? [text, ...lines] : lines}
-      href={help ? helpHref(help) : undefined}
-      testId="tip-pop"
-      handlers={bubbleHandlers}
-    />
+    {as === 'dt' || as === 'dd' ? <dd className="aun-tip-dd">{bubble}</dd> : as === 'li' ? null : bubble}
     </>
   );
 }

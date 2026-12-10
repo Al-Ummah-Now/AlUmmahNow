@@ -24,7 +24,7 @@ test.describe('video indices', () => {
     await expect(page.getByTestId('ops-tab-indices')).toHaveAttribute('aria-current', 'page');
     await expect(page.getByTestId('indices-error')).toHaveCount(0);
     // Live QA data: other suites upload videos concurrently
-    const shown = Number(await page.getByTestId('indices-total-videos').locator('dd').getAttribute('data-value'));
+    const shown = Number(await page.getByTestId('indices-total-videos').locator('dd:not(.aun-card-help-dd)').getAttribute('data-value'));
     expect(Math.abs(shown - stats.totalVideos)).toBeLessThanOrEqual(5);
 
     if (stats.indices.length === 0) {
