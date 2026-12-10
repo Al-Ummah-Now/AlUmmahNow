@@ -4,11 +4,13 @@
  * the rank list. A hidden tier has no "Set as default"; the default tier's switch is off and disabled. Admins
  * still list a hidden tier and can give it (invite picker, user page).
  *
- * Its own throwaway tier only (deleted and purged afterwards), in one project: nothing site-wide changes.
+ * Its own throwaway tier only (deleted and purged afterwards, the purge checked), in one project: nothing
+ * site-wide changes.
  */
 import { test, expect } from './support/fixtures';
 import { adminApi } from './support/api';
-import { RUN_TAG, storageStatePath } from './support/env';
+import { LOCAL_STACK, RUN_TAG, storageStatePath } from './support/env';
+import { runFullRestorablePurge, stackSql } from './support/local-stack';
 import { selectOption } from './support/ui';
 
 interface Choices { items: { id: string; hidden?: boolean }[]; defaultTierId?: string }
@@ -31,10 +33,18 @@ test.describe('hidden tiers', () => {
     expect(tierId).toBeTruthy();
   });
 
+  // Deletes its tier and purges it now: "Delete permanently" only marks it for the next restorable purge pass,
+  // so the spec runs one whole pass itself and checks the row is gone (a pass already open when it asked has
+  // run its tier step before)
   test.afterAll(async () => {
     if (!tierId) return;
-    await adminApi(`/api/content/creator-tiers/${tierId}`, { method: 'DELETE', body: JSON.stringify({ reason: 'e2e cleanup' }) });
-    await adminApi(`/api/trash/creator-tier/${tierId}/purge`, { method: 'POST' });
+    const deleted = await adminApi(`/api/content/creator-tiers/${tierId}`, { method: 'DELETE', body: JSON.stringify({ reason: 'e2e cleanup' }) });
+    expect(deleted.status, 'tier deleted').toBeLessThan(300);
+    const purge = await adminApi(`/api/trash/creator-tier/${tierId}/purge`, { method: 'POST' });
+    expect(purge.status, 'tier purge requested').toBeLessThan(300);
+    if (!LOCAL_STACK) return;
+    await runFullRestorablePurge();
+    expect(await stackSql('al-ummah-now-search', `SELECT id FROM creator_tiers WHERE id = '${tierId.replace(/[^A-Za-z0-9_-]/g, '')}'`), 'tier purged').toEqual([]);
   });
 
   test('TH-01 the Hidden switch acts at once with Undo, is audited, and marks the tier', async ({ page }) => {

@@ -126,7 +126,11 @@ on its own port:
     Bunny video or image that still holds the run id or a run user's id;
   - `POST /__stack/scheduled/<app>?cron=<expr>[&time=<ISO>]`, which runs that worker's scheduled handler now,
     with that scheduled time (default now; hourly-tick work needs the top of an hour). Teardowns
-    use it for purges that the APIs only queue for the hourly cron.
+    use it for purges that the APIs only queue for the hourly cron. admin-api's hourly tick runs the
+    restorable purge run (steps, then a videos job); a tick that finds a run still open only finishes that
+    run, whose steps ran before, so a purge asked for since waits for the next pass. A spec or teardown
+    that needs it done calls `runFullRestorablePurge()` (`apps/admin-web/e2e/support/local-stack.ts`),
+    which ticks until a run that started after the call has finished.
   - `POST /__stack/queue/<app>/<binding>` with a JSON message, which sends it through that worker's
     queue producer (the teardown re-runs the erasure's last step with it).
 - **Teardown.** The admin suite tears down in its global teardown (`apps/admin-web/e2e/support/cleanup.ts`);
