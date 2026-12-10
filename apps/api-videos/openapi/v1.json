@@ -23486,7 +23486,7 @@
           "Discovery"
         ],
         "summary": "The featured video for Home or Explore",
-        "description": "The big video at the top of Home or Explore (wiki AUN-FEED-RANKING §3). An admin's pin for this viewer's audience and interface language wins (highest priority first; a pin the signed-in viewer finished is skipped); otherwise the automatic pick: a recent landscape video from the site ranking, rotated among the top 5 every 6 hours for guests, unwatched and with fresh uploads from subscriptions for signed-in viewers.",
+        "description": "The big video at the top of Home or Explore (wiki AUN-FEED-RANKING §3). An admin's pin for this viewer's audience and interface language wins (highest priority first; a pin shows whether or not the viewer already watched it); otherwise the automatic pick: a recent landscape video from the site ranking, rotated among the top 5 every 6 hours for guests, unwatched and with fresh uploads from subscriptions for signed-in viewers.",
         "operationId": "get_DiscoveryFeatured",
         "parameters": [
           {
@@ -23655,7 +23655,7 @@
                             "automatic",
                             "manual"
                           ],
-                          "description": "The surface's mode (F1: Automatic until an admin pins a video)"
+                          "description": "The surface's stored mode; a live pin shows whatever it is (owner, 2026-12-10)"
                         },
                         "source": {
                           "type": "string",
@@ -23668,7 +23668,7 @@
                         },
                         "fallback": {
                           "type": "boolean",
-                          "description": "Manual mode, but no pin applies to this viewer: the automatic pick is showing"
+                          "description": "The surface has live pins, but none applies to this viewer: the automatic pick is showing"
                         }
                       },
                       "required": [

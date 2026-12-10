@@ -239,39 +239,58 @@ const headingOf = (r: { key: HomeRailKey; category?: string; page: { meta: RailM
  * rail stays in that rail's slot and is left out of the others, earlier ones included (before, a
  * pinned recent video was shown once in an earlier rail at its ranked place, and the rail it was
  * pinned to dropped it as a repeat).
+ *
+ * Which rail holds a pinned video is decided over the rails that are actually shown: a pin is
+ * reserved for the first shown rail that pins it within its first `limit` slots, the rails are
+ * deduplicated, and when that changes which rails show (a thin rail drops out and frees a heading,
+ * or a later category moves up into the first MAX_CATEGORY_RAILS) the reservation is made again over
+ * the rails now shown, at most once per rail.
  */
 export function dedupeHome<T extends { key: HomeRailKey; category?: string; page: { meta: RailMeta; entries: Array<{ video: { id?: unknown }; reason?: string; position?: number }> } }>(
 	rails: T[],
 	limit: number,
 ): Array<T & { videos: T['page']['entries'] }> {
-	// Which shown rail each pinned video belongs to: the first rail (by heading, with enough videos) that pins it in its first `limit` slots
-	const pinnedTo = new Map<string, T>();
-	const headings = new Set<string>();
-	let categories = 0;
-	for (const r of rails) {
-		const heading = headingOf(r);
-		if (headings.has(heading) || r.page.entries.length < MIN_HOME_ITEMS) continue;
-		headings.add(heading);
-		// Only the first category rails are shown (materializeHomeResponse)
-		if (r.key === 'categories' && ++categories > MAX_CATEGORY_RAILS) continue;
-		for (const e of r.page.entries.slice(0, limit)) {
-			if (e.reason === 'pinned' && typeof e.video.id === 'string' && !pinnedTo.has(e.video.id)) pinnedTo.set(e.video.id, r);
+	const reserve = (shown: ReadonlySet<T>) => {
+		const pinnedTo = new Map<string, T>();
+		for (const r of rails) {
+			if (!shown.has(r)) continue;
+			r.page.entries.forEach((e, i) => {
+				// Only a pin its rail can show: in the first `limit` slots
+				if (e.reason === 'pinned' && typeof e.video.id === 'string' && (e.position ?? i + 1) <= limit && !pinnedTo.has(e.video.id)) pinnedTo.set(e.video.id, r);
+			});
 		}
+		return pinnedTo;
+	};
+	const pass = (pinnedTo: ReadonlyMap<string, T>) => {
+		const seenVideos = new Set<string>();
+		const seenLabels = new Set<string>();
+		const out: Array<{ rail: T; row: T & { videos: T['page']['entries'] } }> = [];
+		for (const r of rails) {
+			const heading = headingOf(r);
+			if (seenLabels.has(heading)) continue;
+			const kept = r.page.entries.filter((e) => typeof e.video.id === 'string' && !seenVideos.has(e.video.id) && (pinnedTo.get(e.video.id) ?? r) === r);
+			const videos = keepPinnedSlots(kept, limit);
+			if (videos.length < MIN_HOME_ITEMS) continue;
+			seenLabels.add(heading);
+			for (const v of videos) seenVideos.add(v.video.id as string);
+			out.push({ rail: r, row: { ...r, videos } });
+		}
+		return out;
+	};
+	// The rails a viewer sees: only the first category rails show (materializeHomeResponse)
+	const shownOf = (out: ReturnType<typeof pass>) => {
+		let categories = 0;
+		return new Set(out.filter((o) => o.rail.key !== 'categories' || ++categories <= MAX_CATEGORY_RAILS).map((o) => o.rail));
+	};
+	let shown = new Set(rails);
+	let out = pass(reserve(shown));
+	for (let i = 0; i < rails.length; i++) {
+		const next = shownOf(out);
+		if (next.size === shown.size && [...next].every((r) => shown.has(r))) break;
+		shown = next;
+		out = pass(reserve(shown));
 	}
-	const seenVideos = new Set<string>();
-	const seenLabels = new Set<string>();
-	const out: Array<T & { videos: T['page']['entries'] }> = [];
-	for (const r of rails) {
-		const heading = headingOf(r);
-		if (seenLabels.has(heading)) continue;
-		const kept = r.page.entries.filter((e) => typeof e.video.id === 'string' && !seenVideos.has(e.video.id) && (pinnedTo.get(e.video.id) ?? r) === r);
-		const videos = keepPinnedSlots(kept, limit);
-		if (videos.length < MIN_HOME_ITEMS) continue;
-		seenLabels.add(heading);
-		for (const v of videos) seenVideos.add(v.video.id as string);
-		out.push({ ...r, videos });
-	}
-	return out;
+	return out.map((o) => o.row);
 }
 
 /** Pure: materialize a language + limit view from a precomputed HomeSnapshot without hitting D1 or R2. */

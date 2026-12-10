@@ -506,7 +506,7 @@ const en = {
         manual: 'Manual',
       },
       modeHelp: {
-        automatic: 'The site picks a recent landscape video from the ranking and changes it every {#6} hours. Pins are kept but not shown.',
+        automatic: 'Live pins always show to the viewers they are for. For everyone else the site picks a recent landscape video from the ranking and changes it every {#6} hours.',
         manual: 'Your pins show first. When no pin applies to a viewer, the automatic pick shows instead, never an empty frame.',
       },
       modeSaved: '{surface}: {mode}',
