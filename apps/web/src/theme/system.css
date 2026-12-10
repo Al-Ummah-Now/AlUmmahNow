@@ -430,7 +430,7 @@ main li h2[class*="group-hover"]{color:var(--fanous-color-text-primary)!importan
 @media(hover:hover){main li:has(h2[class*="group-hover"]):hover{background:var(--m-hover)!important}}
 /* Upload: one frame */
 .upload-mode-panel [class*="border-dashed"]{border-radius:var(--r-lg)}
-.upload-mode-panel :has(>*>[class*="border-dashed"]),.upload-mode-panel :has(>[class*="border-dashed"]){background:transparent!important;box-shadow:none!important;padding:0!important;border-color:transparent!important}
+#upload-mode-panel-single :has(>*>[class*="border-dashed"]),.upload-mode-panel :has(>*>[class*="border-dashed"]),.upload-mode-panel :has(>[class*="border-dashed"]){background:transparent!important;box-shadow:none!important;padding:0!important;border-color:transparent!important}
 /* Channel cards: slim identity band, quiet actions */
 main [class*="h-32"]:is([class^="bg-gradient-to-br"],[class*=" bg-gradient-to-br"]){height:72px!important;background:linear-gradient(135deg,color-mix(in srgb,var(--fanous-color-primary) 28%,var(--fanous-color-surface-raised)),var(--fanous-color-surface-raised))!important}
 main [class*="h-32"]:is([class^="bg-gradient-to-br"],[class*=" bg-gradient-to-br"])>:not(img){width:44px!important;height:44px!important;font-size:18px!important}

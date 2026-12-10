@@ -17,7 +17,7 @@ describe('upload theme rule scoping', () => {
   it('scopes upload-only rules to .upload-mode-panel rather than any main with a file input', () => {
     expect(systemCss).not.toMatch(/main:has\(input\[type=file\]\)/);
     expect(fawaneesCss).not.toMatch(/main:has\(input\[type=file\]\)/);
-    expect(systemCss).toMatch(/\.upload-mode-panel\s+:has\(>\*>\[class\*="border-dashed"\]\)/);
+    expect(systemCss).toMatch(/#upload-mode-panel-single\s+:has\(>\*>\[class\*="border-dashed"\]\)/);
     expect(fawaneesCss).toMatch(/\.upload-mode-panel\s+button\[aria-pressed=false\]/);
   });
 });
