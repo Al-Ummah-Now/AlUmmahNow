@@ -102,7 +102,7 @@ import { DISCOVERY_RANK_JOB, flagDiscoveryRankFailed, startDiscoveryRank } from 
 import { LAKE_REBUILD_JOB, flagLakeRebuildFailed, startLakeRebuild } from "./lib/analytics/lake-rebuild";
 import { createDiscoveryInternalRouter } from "./endpoints/discovery/discoveryInternal";
 import { createHelpInternalRouter } from "./endpoints/help/helpInternal";
-import { HELP_SYNC_JOB, checkHelpWiki, flagHelpSyncFailed, helpCheckDue } from "./lib/help/sync";
+import { HELP_SYNC_JOB, checkHelpWiki, helpCheckDue, onHelpSyncFailed } from "./lib/help/sync";
 import { checkFeaturedPins } from "./lib/ranking/featured";
 import { sweepEntitlements } from "./lib/billing/store";
 import { logger } from './lib/logger';
@@ -768,10 +768,11 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 		// Never throws; the next minute is the retry, and a provider turning unhealthy is an Errors page item.
 		ctx.waitUntil(runHealthCheck(rawEnv as never, ctx).then(() => undefined));
 		// Every 5 minutes: has the wiki's admin guide changed? One conditional GET; a change queues a help.sync
-		// run (lib/help/sync.ts, wiki AUN-ADMIN-HELP AH-22). Never throws.
+		// run (lib/help/sync.ts, wiki AUN-ADMIN-HELP AH-22). Never throws. With ctx: an Errors item it closes is
+		// posted under waitUntil, not cut off when the cron ends.
 		if (helpCheckDue(controller.cron, controller.scheduledTime)) {
 			ctx.waitUntil(
-				checkHelpWiki(rawEnv as never, controller.scheduledTime)
+				checkHelpWiki(rawEnv as never, controller.scheduledTime, ctx)
 					.then((r) => (r && r.result !== 'unchanged' ? logger.info('[HelpSync] Check', { result: r.result, commit: r.commit, error: r.error }) : undefined))
 					.catch((error) => logger.warn('[HelpSync] Check failed', { error: error instanceof Error ? error.message : String(error) })),
 			);
@@ -1228,7 +1229,7 @@ async function handleQueueBatch(batch: MessageBatch<unknown>, env: AppBindings, 
 						: job.kind === DISCOVERY_RANK_JOB
 						? Promise.resolve(flagDiscoveryRankFailed(jobEnv, job, error))
 						: job.kind === HELP_SYNC_JOB
-						? Promise.resolve(flagHelpSyncFailed(jobEnv, job, error))
+						? onHelpSyncFailed(jobEnv as never, job, error)
 						: job.kind === LAKE_REBUILD_JOB
 						? flagLakeRebuildFailed(jobEnv, job, error).then(() => undefined)
 						: job.kind === 'import.attach'
