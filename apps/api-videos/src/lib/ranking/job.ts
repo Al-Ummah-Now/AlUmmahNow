@@ -192,7 +192,12 @@ export function toRankVideo(row: VideoRow, seeds: ReadonlySet<string> = new Set(
 	};
 }
 
-/** The admin's exclusions now: videos and channels kept off every rail (a small admin table). */
+/**
+ * The admin's exclusions now: videos and channels kept off every rail. Read whole on purpose: the
+ * run needs every row (it is the set), and the table only holds what admins excluded by hand (one
+ * row per video or channel, tens of rows), so no index would make the read smaller. It is read only
+ * when the curation revision changed while a run ranked.
+ */
 export async function loadExclusions(database: Db): Promise<{ videos: Set<string>; channels: Set<string> }> {
 	const { results = [] } = await database.prepare('SELECT kind, target_id FROM discovery_exclusions').all<{ kind: string; target_id: string }>();
 	return {
@@ -284,10 +289,13 @@ export interface PinRow {
 	position: number;
 }
 
-/** Active pins (inside their start/end window). */
+/**
+ * Active pins (inside their start/end window). Two pins on one slot of one place: the newest change
+ * takes the slot and the other moves down one (owner, 2026-12-10: the newest wins).
+ */
 export async function loadPins(database: Db, now: number): Promise<PinRow[]> {
 	const { results = [] } = await database
-		.prepare('SELECT id, rail, kind, target_id, position FROM discovery_pins WHERE (starts_at IS NULL OR starts_at <= ?) AND (ends_at IS NULL OR ends_at > ?) ORDER BY rail, position, created_at')
+		.prepare('SELECT id, rail, kind, target_id, position FROM discovery_pins WHERE (starts_at IS NULL OR starts_at <= ?) AND (ends_at IS NULL OR ends_at > ?) ORDER BY rail, position, updated_at DESC, created_at DESC')
 		.bind(now, now)
 		.all<PinRow>();
 	return results;
@@ -331,21 +339,23 @@ export function summarizePinSkips(rails: readonly BuiltRail[]): PinSkipSummary[]
 	return [...byKey.values()];
 }
 
+/** search_meta key admin-api bumps with every pin or exclusion write (in the same batch) */
+export const CURATION_REVISION_KEY = 'discovery:curation-rev';
+
 /**
- * What the curation tables look like now (row counts and newest change), so a run can tell that a
- * pin or exclusion changed while it ran: the admin's "rank soon" finds that run active and queues
+ * The curation revision: admin-api writes a new value to search_meta with every pin or exclusion
+ * change, in the same batch as the change. A run compares it before and after ranking to tell that
+ * a pin or exclusion changed while it ran: the admin's "rank soon" found that run active and queued
  * nothing, so the run itself builds again once (the pin shows within minutes, not after the next
- * hourly run). Both tables are small (admin rows).
+ * hourly run). One primary-key read, no scan of the curation tables.
  */
-export async function curationFingerprint(database: Db): Promise<string> {
+export async function curationRevision(database: Db): Promise<string> {
 	const row = await database
-		.prepare(
-			`SELECT (SELECT COUNT(*) || ':' || coalesce(MAX(updated_at), 0) || ':' || coalesce(SUM(position), 0) FROM discovery_pins) || '|' ||
-			        (SELECT COUNT(*) || ':' || coalesce(MAX(created_at), 0) FROM discovery_exclusions) AS f`,
-		)
-		.first<{ f: string }>()
+		.prepare('SELECT value FROM search_meta WHERE key = ?')
+		.bind(CURATION_REVISION_KEY)
+		.first<{ value: string }>()
 		.catch(() => null);
-	return row?.f ?? '';
+	return row?.value ?? '';
 }
 
 export interface BuiltRail {
@@ -434,6 +444,9 @@ export interface WriteResult {
 	written: number;
 	unchanged: number;
 	removed: number;
+	/** The rails (`<rail>\u0000<scope>`) this write rewrote and removed, so a run that writes twice counts each once */
+	writtenKeys?: string[];
+	removedKeys?: string[];
 }
 
 /** Rewrite only rails whose content changed; drop rails no longer built (a category emptied). */
@@ -443,6 +456,7 @@ export async function writeRails(database: Db, rails: readonly BuiltRail[], now:
 	const seen = new Set<string>();
 	let written = 0;
 	let unchanged = 0;
+	const writtenKeys: string[] = [];
 	for (const { rail, scope, result } of rails) {
 		const key = `${rail}\u0000${scope}`;
 		seen.add(key);
@@ -475,17 +489,20 @@ export async function writeRails(database: Db, rails: readonly BuiltRail[], now:
 		);
 		await database.batch(statements);
 		written += 1;
+		writtenKeys.push(key);
 	}
 	let removed = 0;
+	const removedKeys: string[] = [];
 	for (const r of existing) {
 		if (seen.has(`${r.rail}\u0000${r.scope}`)) continue;
+		removedKeys.push(`${r.rail}\u0000${r.scope}`);
 		await database.batch([
 			database.prepare('DELETE FROM discovery_rail_items WHERE rail = ? AND scope = ?').bind(r.rail, r.scope),
 			database.prepare('DELETE FROM discovery_rails WHERE rail = ? AND scope = ?').bind(r.rail, r.scope),
 		]);
 		removed += 1;
 	}
-	return { written, unchanged, removed };
+	return { written, unchanged, removed, writtenKeys, removedKeys };
 }
 
 export interface RunSummary {
@@ -522,7 +539,7 @@ export async function runDiscoveryRank(env: DiscoveryEnv, now = Date.now()): Pro
 				return null;
 			})
 		: null;
-	const curation = await curationFingerprint(database);
+	const curation = await curationRevision(database);
 	const [loaded, engagement, firstPins] = await Promise.all([loadRankVideos(database, seedOwners(env)), loadEngagement(env, now), loadPins(database, now)]);
 	let videos = loaded;
 	const rank = async (pins: PinRow[]) => {
@@ -536,13 +553,18 @@ export async function runDiscoveryRank(env: DiscoveryEnv, now = Date.now()): Pro
 	// A pin or exclusion saved while this run ranked: its "rank soon" found this run and queued none,
 	// so the run reads both again and ranks once more (the rows written count both passes)
 	let rebuilt = false;
-	if ((await curationFingerprint(database)) !== curation) {
-		const [pins, exclusions] = await Promise.all([loadPins(database, now), loadExclusions(database)]);
+	if ((await curationRevision(database)) !== curation) {
+		// Pins whose start time came while the run ranked count too
+		const [pins, exclusions] = await Promise.all([loadPins(database, now + (Date.now() - started)), loadExclusions(database)]);
 		videos = applyExclusions(videos, exclusions);
 		lastPins = pins;
 		const first = result;
 		({ rails, result } = await rank(pins));
-		result = { written: first.written + result.written, unchanged: result.unchanged, removed: first.removed + result.removed };
+		// Each rail counted once: written in either pass, removed in either pass
+		const writtenKeys = [...new Set([...(first.writtenKeys ?? []), ...(result.writtenKeys ?? [])])];
+		const removedKeys = [...new Set([...(first.removedKeys ?? []), ...(result.removedKeys ?? [])])];
+		const built = new Set(rails.map((r) => `${r.rail}\u0000${r.scope}`));
+		result = { written: writtenKeys.length, unchanged: rails.length - writtenKeys.filter((k) => built.has(k)).length, removed: removedKeys.length };
 		rebuilt = true;
 	}
 	const pinSkips = summarizePinSkips([...rails, ...emptyCategoryPinSkips({ videos }, lastPins, rails)]);
@@ -574,7 +596,9 @@ export async function runDiscoveryRank(env: DiscoveryEnv, now = Date.now()): Pro
 		excluded: videos.filter((v) => v.excluded).length,
 		engaged: engagement.size,
 		rails: rails.length,
-		...result,
+		written: result.written,
+		unchanged: result.unchanged,
+		removed: result.removed,
 		modes,
 		...(rollup ? { viewerRollup: rollup } : {}),
 		...(pinSkips.length > 0 ? { pinSkips } : {}),

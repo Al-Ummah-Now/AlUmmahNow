@@ -208,12 +208,15 @@ function parseRailOrderRows(results: Array<{ rail: string; enabled: number }>): 
 
 /**
  * Pure: the first `limit` entries with each pinned one in its slot (its rail position): repeats
- * left out of a rail move the ranked videos up, never a pin out of its place.
+ * left out of a rail move the ranked videos up, never a pin out of its place. Only a pin whose slot
+ * is within the row is held there; one past the row's end keeps its place in position order, so it
+ * shows here when repeats moved it up, or on the next page (the cursor is the last position shown).
  */
 export function keepPinnedSlots<E extends { reason?: string; position?: number }>(entries: readonly E[], limit: number): E[] {
-	const pinned = entries.filter((e) => e.reason === 'pinned');
+	const held = (e: E) => e.reason === 'pinned' && e.position !== undefined && e.position <= limit;
+	const pinned = entries.filter(held);
 	if (pinned.length === 0) return entries.slice(0, limit);
-	const others = entries.filter((e) => e.reason !== 'pinned');
+	const others = entries.filter((e) => !held(e));
 	const out: E[] = [];
 	let p = 0;
 	let o = 0;
@@ -282,13 +285,30 @@ export function dedupeHome<T extends { key: HomeRailKey; category?: string; page
 		let categories = 0;
 		return new Set(out.filter((o) => o.rail.key !== 'categories' || ++categories <= MAX_CATEGORY_RAILS).map((o) => o.rail));
 	};
-	let shown = new Set(rails);
-	let out = pass(reserve(shown));
-	for (let i = 0; i < rails.length; i++) {
+	const keyOf = (set: ReadonlySet<T>) => rails.map((r) => (set.has(r) ? '1' : '0')).join('');
+	// Rails that held a reservation in a pass and still did not show: they lose their claim
+	const failed = new Set<T>();
+	const run = (shown: ReadonlySet<T>) => {
+		const pinnedTo = reserve(shown);
+		const out = pass(pinnedTo);
 		const next = shownOf(out);
-		if (next.size === shown.size && [...next].every((r) => shown.has(r))) break;
+		for (const r of new Set(pinnedTo.values())) if (!next.has(r)) failed.add(r);
+		return { out, next };
+	};
+	let shown: ReadonlySet<T> = new Set(rails);
+	const seen = new Set<string>([keyOf(shown)]);
+	let { out, next } = run(shown);
+	for (let i = 0; i < rails.length; i++) {
+		const key = keyOf(next);
+		if (key === keyOf(shown)) return out.map((o) => o.row);
+		if (seen.has(key)) {
+			// Two states taking turns (a reservation makes its rail show, which hides the rail that
+			// freed it, and back): settle by leaving out the rails that failed while holding a pin
+			return pass(reserve(new Set(rails.filter((r) => !failed.has(r))))).map((o) => o.row);
+		}
+		seen.add(key);
 		shown = next;
-		out = pass(reserve(shown));
+		({ out, next } = run(shown));
 	}
 	return out.map((o) => o.row);
 }

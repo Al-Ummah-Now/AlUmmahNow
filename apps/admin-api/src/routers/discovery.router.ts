@@ -296,6 +296,17 @@ async function rankSoon(c: C): Promise<boolean> {
   }
 }
 
+/**
+ * The curation revision (api-videos job.ts CURATION_REVISION_KEY): a new value with every pin or
+ * exclusion write, in the same batch, so a ranking run that is ranking right now sees the change
+ * and ranks again (one key read, no scan of the curation tables).
+ */
+const CURATION_REVISION_KEY = 'discovery:curation-rev';
+const bumpCuration = (d: SearchDb, now: number) =>
+  d
+    .prepare('INSERT INTO search_meta (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at')
+    .bind(CURATION_REVISION_KEY, crypto.randomUUID(), now);
+
 async function audited<T>(c: C, entry: Parameters<typeof writeAudit>[1], change: () => Promise<T>): Promise<T> {
   const auditId = await writeAudit(c.env.REPORTS_DB, entry);
   try {
@@ -367,10 +378,12 @@ app.post('/pins', async (c) => {
   const actor = actorOf(c);
   const details = { rail: body.rail, position, startsAt: iso(startsAt), endsAt: iso(endsAt), note };
   await audited(c, { kind: 'discovery', id: `${kind}:${targetId}`, action: 'discovery.pin', actorId: actor, details }, () =>
-    d
-      .prepare('INSERT INTO discovery_pins (id, rail, kind, target_id, position, starts_at, ends_at, note, created_by, created_at, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(id, body.rail, kind, targetId, position, startsAt, endsAt, note, actor, now, actor, now)
-      .run(),
+    d.batch([
+      d
+        .prepare('INSERT INTO discovery_pins (id, rail, kind, target_id, position, starts_at, ends_at, note, created_by, created_at, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(id, body.rail, kind, targetId, position, startsAt, endsAt, note, actor, now, actor, now),
+      bumpCuration(d, now),
+    ]),
   );
   const ranking = await rankSoon(c);
   const row = (await readPin(d, id))!;
@@ -411,10 +424,12 @@ app.patch('/pins/:id', async (c) => {
         previous: { position: Number(row.position), startsAt: iso(row.starts_at), endsAt: iso(row.ends_at), note: row.note },
       },
       () =>
-        d
-          .prepare('UPDATE discovery_pins SET position = ?, starts_at = ?, ends_at = ?, note = ?, updated_by = ?, updated_at = ? WHERE id = ?')
-          .bind(next.position, next.starts_at, next.ends_at, next.note, actor, now, row.id)
-          .run(),
+        d.batch([
+          d
+            .prepare('UPDATE discovery_pins SET position = ?, starts_at = ?, ends_at = ?, note = ?, updated_by = ?, updated_at = ? WHERE id = ?')
+            .bind(next.position, next.starts_at, next.ends_at, next.note, actor, now, row.id),
+          bumpCuration(d, now),
+        ]),
     );
     await rankSoon(c);
   }
@@ -432,7 +447,7 @@ app.delete('/pins/:id', async (c) => {
   await audited(
     c,
     { kind: 'discovery', id: `${row.kind}:${row.target_id}`, action: 'discovery.unpin', actorId: actorOf(c), previous: { rail: row.rail, position: Number(row.position), startsAt: iso(row.starts_at), endsAt: iso(row.ends_at), note: row.note } },
-    () => d.prepare('DELETE FROM discovery_pins WHERE id = ?').bind(row.id).run(),
+    () => d.batch([d.prepare('DELETE FROM discovery_pins WHERE id = ?').bind(row.id), bumpCuration(d, now)]),
   );
   await rankSoon(c);
   return c.json({ success: true, result: { pin: view } });
@@ -451,7 +466,7 @@ app.post('/exclusions', async (c) => {
   const now = Date.now();
   const actor = actorOf(c);
   await audited(c, { kind: 'discovery', id: `${kind}:${targetId}`, action: 'discovery.exclude', actorId: actor, details: { reason } }, () =>
-    d.prepare('INSERT INTO discovery_exclusions (kind, target_id, reason, created_by, created_at) VALUES (?, ?, ?, ?, ?)').bind(kind, targetId, reason, actor, now).run(),
+    d.batch([d.prepare('INSERT INTO discovery_exclusions (kind, target_id, reason, created_by, created_at) VALUES (?, ?, ?, ?, ?)').bind(kind, targetId, reason, actor, now), bumpCuration(d, now)]),
   );
   const ranking = await rankSoon(c);
   const named = (await namesOf(d, [{ kind, id: targetId }])).get(`${kind}:${targetId}`);
@@ -471,7 +486,7 @@ app.delete('/exclusions/:kind/:id', async (c) => {
     .first<{ reason: string | null }>();
   if (!row) throw new HttpError(404, 'not_found', 'Not kept off the lists');
   await audited(c, { kind: 'discovery', id: `${kind}:${targetId}`, action: 'discovery.include', actorId: actorOf(c), previous: { reason: row.reason } }, () =>
-    d.prepare('DELETE FROM discovery_exclusions WHERE kind = ? AND target_id = ?').bind(kind, targetId).run(),
+    d.batch([d.prepare('DELETE FROM discovery_exclusions WHERE kind = ? AND target_id = ?').bind(kind, targetId), bumpCuration(d, Date.now())]),
   );
   await rankSoon(c);
   return c.json({ success: true, result: { kind, targetId, reason: row.reason } });

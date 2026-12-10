@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
 import { parseJsonc } from '../../../scripts/release/jsonc';
 import { APPS } from '../../../scripts/release/apps';
 import { SEED_ACCOUNTS } from '../../web/e2e/seed/seed-config';
-import { runDiscoveryRank, readLastRun, isTestOwnerEmail, seedOwners } from '../src/lib/ranking/job';
+import { MAX_PIN_SKIPS, runDiscoveryRank, readLastRun, isTestOwnerEmail, seedOwners, summarizePinSkips } from '../src/lib/ranking/job';
 import { railPage } from '../src/lib/ranking/serve';
 import { dedupeHome, DiscoveryHome, MIN_HOME_ITEMS } from '../src/endpoints/discovery/home';
 import {
@@ -20,6 +20,7 @@ import {
 	HOME_SNAPSHOT_MAX_AGE_MS,
 	HOME_SNAPSHOT_TTL_MS,
 	MAX_HOME_LIMIT,
+	keepPinnedSlots,
 	resetHomeCacheForTests,
 } from '../src/lib/ranking/homeCache';
 import { TrendingVideosSection } from '../src/endpoints/sections/trending';
@@ -66,6 +67,40 @@ async function library(n: number, overrides: (i: number) => Record<string, unkno
 	const bucket = new MemoryBucket(videos);
 	const env = { SEARCH_DB: search, NOTIFICATIONS_DB: notifications, videos: bucket } as any;
 	return { search, notifications, env, videos: Object.values(videos) as any[] };
+}
+
+/** What admin-api does with every pin or exclusion write: a new curation revision */
+let revisions = 0;
+const bumpCuration = (search: SqliteD1) =>
+	search.db
+		.prepare("INSERT INTO search_meta (key, value, updated_at) VALUES ('discovery:curation-rev', ?, 0) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
+		.run(`rev-${++revisions}`);
+
+/** Runs `change` (an admin's write) each time the run reads the pins, the first `times` times. */
+function duringRun(search: SqliteD1, change: (call: number) => void, times = 1) {
+	const prepare = search.prepare.bind(search);
+	let calls = 0;
+	(search as any).prepare = (sql: string) => {
+		const stmt = prepare(sql);
+		if (!sql.includes('FROM discovery_pins WHERE (starts_at')) return stmt;
+		const bind = stmt.bind.bind(stmt);
+		(stmt as any).bind = (...values: unknown[]) => {
+			const bound = bind(...values);
+			const all = bound.all.bind(bound);
+			(bound as any).all = async () => {
+				const result = await all();
+				calls += 1;
+				if (calls <= times) {
+					change(calls);
+					bumpCuration(search);
+				}
+				return result;
+			};
+			return bound;
+		};
+		return stmt;
+	};
+	return { calls: () => calls };
 }
 
 const rails = (search: SqliteD1) =>
@@ -629,6 +664,7 @@ describe('home rails', () => {
 					search.db
 						.prepare('INSERT INTO discovery_pins (id, rail, kind, target_id, position, created_by, created_at, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
 						.run('p-late', 'new', 'video', 'v029', 1, 'admin', NOW, 'admin', NOW);
+					bumpCuration(search);
 					return result;
 				};
 				return bound;
@@ -676,6 +712,7 @@ describe('home rails', () => {
 					// The admin keeps the video off every rail right after this run read the videos
 					saved = true;
 					search.db.prepare('INSERT INTO discovery_exclusions (kind, target_id, reason, created_by, created_at) VALUES (?, ?, ?, ?, ?)').run('video', top, null, 'admin', NOW);
+					bumpCuration(search);
 					return result;
 				};
 				return bound;
@@ -687,8 +724,9 @@ describe('home rails', () => {
 		const listed = search.db.prepare('SELECT COUNT(*) AS n FROM discovery_rail_items WHERE video_id = ?').get(top) as any;
 		assert.equal(listed.n, 0, 'the excluded video is on no rail');
 		assert.equal(summary.excluded, 1);
-		// First pass rewrote every rail (stale hashes); the second rewrote the ones the exclusion changed
-		assert.ok(summary.written > summary.rails, `written ${summary.written} counts both passes (rails ${summary.rails})`);
+		// First pass rewrote every rail (stale hashes), the second some of them again: each rail counts once
+		assert.equal(summary.written, summary.rails, `written ${summary.written} counts each rail once (rails ${summary.rails})`);
+		assert.equal(summary.unchanged, 0);
 	});
 
 	it('dedupeHome keeps a pinned video in the rail and slot it is pinned to', () => {
@@ -771,6 +809,112 @@ describe('home rails', () => {
 			12,
 		);
 		assert.deepEqual(out[0].videos.map((e) => e.video.id), ['x', 'a', 'b', 'c']);
+	});
+
+	it('the mid-run reload happens once: a change during the second pass waits for the next run', async () => {
+		const { search, env } = await library(30);
+		const insert = search.db.prepare('INSERT INTO discovery_pins (id, rail, kind, target_id, position, created_by, created_at, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+		const hook = duringRun(search, (call) => insert.run(`p-mid-${call}`, 'new', 'video', `v02${call}`, call, 'admin', NOW, 'admin', NOW), 5);
+		const summary = await runDiscoveryRank(env, NOW);
+		assert.equal(summary.rebuilt, true);
+		assert.equal(hook.calls(), 2, 'pins read twice: the first pass and one rebuild');
+		const pinned = search.db.prepare("SELECT video_id FROM discovery_rail_items WHERE rail = 'new' AND scope = '' AND reason = 'pinned' ORDER BY position").all() as any[];
+		assert.deepEqual(pinned.map((r) => r.video_id), ['v021'], 'the pin saved during the rebuild waits for the next run');
+	});
+
+	it('an exclusion removed mid-run brings the video back; a test account\'s videos stay out', async () => {
+		const { search, env } = await library(30);
+		// v000 belongs to a test account; v005 an admin excluded
+		search.db.prepare("INSERT OR REPLACE INTO content_ownership (kind, id, owner_id) VALUES ('video', 'v000', 'tester')").run();
+		search.db.prepare("INSERT INTO content_ownership (kind, id, email) VALUES ('profile', 'tester', 'e2e+1-1-t@e2e.alummahnow.net') ON CONFLICT (kind, id) DO UPDATE SET email = excluded.email").run();
+		search.db.prepare('INSERT INTO discovery_exclusions (kind, target_id, reason, created_by, created_at) VALUES (?, ?, ?, ?, ?)').run('video', 'v005', null, 'admin', NOW);
+		duringRun(search, () => search.db.prepare("DELETE FROM discovery_exclusions WHERE kind = 'video' AND target_id = 'v005'").run());
+		const summary = await runDiscoveryRank(env, NOW);
+		assert.equal(summary.rebuilt, true);
+		const on = (id: string) => (search.db.prepare('SELECT COUNT(*) AS n FROM discovery_rail_items WHERE video_id = ?').get(id) as any).n;
+		assert.ok(on('v005') > 0, 'allowed again: back on the rails');
+		assert.equal(on('v000'), 0, 'the test account\'s video stays off');
+		assert.equal(summary.excluded, 1);
+	});
+
+	it('a pin whose start time comes while the run ranks is placed by the reload', async () => {
+		const { search, env } = await library(30);
+		// Starts a moment after the run began (now + elapsed reaches it by the reload)
+		search.db
+			.prepare('INSERT INTO discovery_pins (id, rail, kind, target_id, position, starts_at, created_by, created_at, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+			.run('p-soon', 'new', 'video', 'v027', 1, NOW + 1, 'admin', NOW, 'admin', NOW);
+		duringRun(search, () => {
+			const until = Date.now() + 5;
+			while (Date.now() < until) {
+				// let the run's clock pass the start time
+			}
+		});
+		await runDiscoveryRank(env, NOW);
+		const first = search.db.prepare("SELECT video_id, reason FROM discovery_rail_items WHERE rail = 'new' AND scope = '' AND position = 1").get() as any;
+		assert.deepEqual([first.video_id, first.reason], ['v027', 'pinned']);
+	});
+
+	it('two pins on one slot: the newest change takes it, the other moves down one', async () => {
+		const { search, env } = await library(30);
+		const insert = search.db.prepare('INSERT INTO discovery_pins (id, rail, kind, target_id, position, created_by, created_at, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+		insert.run('p-old', 'new', 'video', 'v021', 1, 'admin', NOW - 2 * DAY, 'admin', NOW - 2 * DAY);
+		insert.run('p-new', 'new', 'video', 'v022', 1, 'admin', NOW - 3 * DAY, 'admin', NOW - DAY);
+		await runDiscoveryRank(env, NOW);
+		const rows = search.db.prepare("SELECT video_id, position FROM discovery_rail_items WHERE rail = 'new' AND scope = '' AND reason = 'pinned' ORDER BY position").all() as any[];
+		assert.deepEqual(rows.map((r) => [r.video_id, r.position]), [['v022', 1], ['v021', 2]]);
+	});
+
+	it('a pin in a home row that is switched off: the video still shows where an enabled row ranks it', async () => {
+		const { search, env } = await library(40);
+		search.db.exec("INSERT INTO discovery_home_rails (rail, position, enabled, updated_at) VALUES ('featured', 1, 1, 0), ('new', 2, 1, 0), ('trending', 3, 0, 0), ('popular', 4, 0, 0), ('categories', 5, 0, 0)");
+		await runDiscoveryRank(env, NOW - 60_000);
+		const app = buildApp((r: any) => r.get('/api/discovery/home', DiscoveryHome));
+		const home = async () => ((await (await app.request('/api/discovery/home?limit=12&language=en', {}, env)).json()) as any).data.rails as any[];
+		resetHomeCacheForTests();
+		const ranked = (await home()).find((r) => r.key === 'featured').data[2].id as string;
+		search.db
+			.prepare('INSERT INTO discovery_pins (id, rail, kind, target_id, position, created_by, created_at, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+			.run('p-off', 'popular', 'video', ranked, 1, 'admin', NOW, 'admin', NOW);
+		await runDiscoveryRank(env, NOW);
+		resetHomeCacheForTests();
+		const rows = await home();
+		assert.ok(!rows.some((r) => r.key === 'popular'), 'Popular is off');
+		assert.ok(rows.find((r) => r.key === 'featured').data.some((v: any) => v.id === ranked), 'the video stays in the enabled row');
+	});
+
+	it('the run summary lists at most MAX_PIN_SKIPS skipped pins', () => {
+		const built = Array.from({ length: MAX_PIN_SKIPS + 50 }, (_, i) => ({
+			rail: 'new' as const,
+			scope: '',
+			result: { mode: 'new', label: 'latest', signalItems: 0, items: [], skippedPins: [{ id: `p${i}`, kind: 'video' as const, targetId: `x${i}`, position: 1, reason: 'not_published' as const }] } as any,
+		}));
+		assert.equal(summarizePinSkips(built).length, MAX_PIN_SKIPS);
+	});
+
+	it('keepPinnedSlots holds only pins within the row; one past the end keeps its place in order', () => {
+		const e = (id: string, position: number, reason = 'fresh') => ({ id, position, reason });
+		// Slot 1 left out as a repeat: 2..12 move up, the pin at 13 comes right after them (then the cursor is 13)
+		const entries = [...Array.from({ length: 11 }, (_, i) => e(`n${i + 2}`, i + 2)), e('PIN13', 13, 'pinned'), e('n14', 14)];
+		assert.deepEqual(keepPinnedSlots(entries, 12).map((x) => x.id), [...Array.from({ length: 11 }, (_, i) => `n${i + 2}`), 'PIN13']);
+		// Two pins on slot 12 (the second moved to 13 by the ranking): 12 is held, 13 follows in order on the next page
+		const two = [...Array.from({ length: 11 }, (_, i) => e(`n${i + 1}`, i + 1)), e('PIN12', 12, 'pinned'), e('PIN12b', 13, 'pinned'), e('n14', 14)];
+		const row = keepPinnedSlots(two, 12);
+		assert.deepEqual(row.map((x) => x.id), [...Array.from({ length: 11 }, (_, i) => `n${i + 1}`), 'PIN12']);
+		assert.equal(Math.max(...row.map((x) => x.position)), 12, 'the cursor stops at 12: PIN12b opens the next page');
+	});
+
+	it('dedupeHome settles when two states take turns (odd or even number of rails)', () => {
+		const entry = (id: string, reason = 'fresh', position = 1) => ({ video: { id } as any, position, reason, score: 1 });
+		const meta = (label: string) => ({ rail: 'new' as const, scope: '', mode: 'new' as const, label: label as any, items: 6, signalItems: 0, computedAt: '' });
+		const featured = { key: 'featured' as const, rail: 'featured' as const, page: { meta: meta('featured'), entries: ['x', 'y1', 'y2', 'y3'].map((id) => entry(id)) } };
+		const popular = { key: 'popular' as const, rail: 'popular' as const, page: { meta: meta('popular'), entries: ['y1', 'y2', 'y3', 'b1', 'b2', 'b3'].map((id) => entry(id)) } };
+		const fresh = { key: 'new' as const, rail: 'new' as const, page: { meta: meta('new_this_week'), entries: [entry('x', 'pinned', 1), ...['b1', 'b2', 'b3', 'z'].map((id, i) => entry(id, 'fresh', i + 2))] } };
+		const out = dedupeHome([featured, popular, fresh] as any[], 12);
+		assert.deepEqual(out.map((r) => [r.key, r.videos.map((e: any) => e.video.id)]), [['featured', ['x', 'y1', 'y2', 'y3']], ['new', ['b1', 'b2', 'b3', 'z']]]);
+		// One more rail (an even count) gives the same answer
+		const extra = { key: 'trending' as const, rail: 'trending:week' as const, page: { meta: meta('trending_this_week'), entries: ['t1', 't2', 't3', 't4'].map((id) => entry(id)) } };
+		const four = dedupeHome([featured, popular, fresh, extra] as any[], 12);
+		assert.deepEqual(four.map((r) => [r.key, r.videos.map((e: any) => e.video.id)]), [['featured', ['x', 'y1', 'y2', 'y3']], ['new', ['b1', 'b2', 'b3', 'z']], ['trending', ['t1', 't2', 't3', 't4']]]);
 	});
 
 	it('dedupeHome drops a rail that would show fewer than the minimum', () => {

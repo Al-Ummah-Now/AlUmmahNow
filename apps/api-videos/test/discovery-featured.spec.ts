@@ -234,6 +234,21 @@ describe('resolveFeatured', () => {
 		assert.deepEqual([home.source, home.fallback], ['automatic', false]);
 	});
 
+	it('expired and removed pins are gone (no fallback flag); a live pin whose video was deleted is skipped (fallback)', async () => {
+		const { search, env } = await site();
+		pin(search, { video: 'v003', endsAt: NOW - 60_000 });
+		pin(search, { video: 'v004', deletedAt: NOW - 60_000 });
+		resetFeaturedCacheForTests();
+		const none = await resolveFeatured(env, 'home', { userId: null, language: 'en' }, { now: NOW });
+		assert.deepEqual([none.source, none.fallback], ['automatic', false], 'an expired or removed pin is not a live pin');
+		const gone = pin(search, { video: 'v006' });
+		env.videos.store.delete('v006');
+		resetFeaturedCacheForTests();
+		const skipped = await resolveFeatured(env, 'home', { userId: null, language: 'en' }, { now: NOW });
+		assert.notEqual(skipped.pinId, gone);
+		assert.deepEqual([skipped.source, skipped.fallback], ['automatic', true], 'a live pin applies but its video is gone: the automatic pick stands in');
+	});
+
 	it('live pins none of which is for this viewer: the automatic pick, flagged as standing in', async () => {
 		const { search, env } = await site();
 		pin(search, { surface: 'explore', video: 'v003', audience: 'guests' });
@@ -304,13 +319,22 @@ describe('pin check (every 10 minutes)', () => {
 });
 
 describe('GET /api/discovery/featured', () => {
+	it('a request with an invalid or expired Authorization header is never stored', async () => {
+		const { env } = await site();
+		const app = buildApp((r: any) => r.get('/api/discovery/featured', DiscoveryFeatured));
+		const res = await app.request('/api/discovery/featured?surface=home&language=en', { headers: { Authorization: 'Bearer expired-or-invalid' } }, env);
+		assert.equal(res.status, 200, await res.clone().text());
+		assert.equal(res.headers.get('cache-control'), 'private, no-store');
+		assert.equal(res.headers.get('vary'), 'Authorization');
+	});
+
 	it('answers guests with a cacheable featured video and its source', async () => {
 		const { env } = await site();
 		const app = buildApp((r: any) => r.get('/api/discovery/featured', DiscoveryFeatured));
 		const res = await app.request('/api/discovery/featured?surface=explore&language=ar', {}, env);
 		assert.equal(res.status, 200, await res.clone().text());
-		assert.match(res.headers.get('cache-control') ?? '', /public/);
-		assert.equal(res.headers.get('vary'), 'Authorization', 'a shared cache keeps guests and signed-in viewers apart');
+		assert.equal(res.headers.get('cache-control'), 'private, max-age=60', 'a browser may keep a guest answer a minute; no shared cache');
+		assert.equal(res.headers.get('vary'), 'Authorization');
 		const body = (await res.json()) as any;
 		assert.equal(body.metadata.surface, 'explore');
 		assert.equal(body.metadata.source, 'automatic');
