@@ -25,6 +25,7 @@ import { REVIEW_ONLY_HOME } from '@/lib/roles';
 import { HeaderBrand, HeaderEnvBadge, HeaderMenuButton } from './HeaderParts';
 import { NavAccessContext } from './nav-access';
 import { SettingAnchorFocus } from '@/components/settings/SettingAnchorFocus';
+import { HelpHeaderButton, HelpPanel, toggleHelpForPage } from '@/components/help/HelpPanel';
 
 interface AdminShellProps {
   userEmail?: string;
@@ -225,6 +226,16 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
           </button>
         </div>
         <div className="aun-header-tools">
+          {/* Help for this page (wiki AUN-ADMIN-HELP): between search and the bell; F1 or ⌘/ */}
+          <Suspense
+            fallback={
+              <button type="button" onClick={toggleHelpForPage} aria-expanded={false} aria-label={t('adminHelp.panel.open')} title={t('adminHelp.panel.open')} data-testid="help-open" className="aun-icon-btn max-md:hidden">
+                <Icon name="help" />
+              </button>
+            }
+          >
+            <HelpHeaderButton label={t('adminHelp.panel.open')} />
+          </Suspense>
           {!access.reviewOnly && <AdminNotifications />}
           <PreferencesControls />
           {/* The account button and menu (docs/design/NAV.md): avatar + name; sign-out lives in the menu */}
@@ -270,6 +281,21 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
 
         {/* The list scrolls above the foot, never under it: no fade over the last items (AUDIT-2 2026-11-22: a dimmed item read as disabled) */}
         <div className="flex-1 overflow-y-auto px-2.5 pb-3 md:pt-3">
+          {/* Phones: the header has no room for the help button, so Help for this page leads the Menu */}
+          <div className="border-b border-drawer-divider pb-2 md:hidden">
+            <button
+              type="button"
+              onClick={() => {
+                setDrawerOpen(false);
+                toggleHelpForPage();
+              }}
+              data-testid="help-open-menu"
+              className={`flex min-h-10 w-full items-center gap-3 rounded-lg px-3 py-2 text-start text-sm text-drawer-text hover:bg-surface-hover ${focusRing}`}
+            >
+              <Icon name="help" className="size-[18px] text-drawer-icon" />
+              <span className="min-w-0 flex-1 truncate">{t('adminHelp.panel.open')}</span>
+            </button>
+          </div>
           {groups.map((group) => (
             <div key={group.id} className="border-t border-drawer-divider py-2 first:border-t-0">
               <h2 className={`px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wider text-fg-subtle rtl:text-xs rtl:normal-case rtl:tracking-normal ${railHide}`}>
@@ -296,7 +322,7 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
         </div>
       </nav>
 
-      <div className="flex min-w-0 flex-col">
+      <div className="admin-help-push flex min-w-0 flex-col">
 
         <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-7xl px-4 pb-24 pt-6 focus:outline-none sm:px-6 md:pb-10 lg:px-8">
           <NavAccessContext.Provider value={access}>
@@ -338,6 +364,9 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
         </button>
       </nav>
 
+      <Suspense fallback={null}>
+        <HelpPanel />
+      </Suspense>
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} items={items} access={access} />
     </div>
   );

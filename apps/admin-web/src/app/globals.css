@@ -671,3 +671,22 @@ html.fanous-street #main-content :is(h1, h1 ~ p, h1 ~ span, :is(a, p, span, nav)
     transition: none;
   }
 }
+
+/* The admin guide's help panel (components/help/HelpPanel.tsx, wiki AUN-ADMIN-HELP "Help beside the page"):
+   on wide screens the page moves over by the panel's width and stays usable; a phone gets a sheet instead */
+:root {
+  --help-panel-w: 440px;
+}
+@media (min-width: 768px) {
+  html[data-help-panel='open'] .admin-help-push {
+    padding-inline-end: min(var(--help-panel-w), 50vw);
+  }
+  .help-panel:not([role='dialog']) {
+    width: min(var(--help-panel-w), 50vw);
+  }
+}
+/* A guide picture in light and in dark (components/help/HelpContent.tsx): the one for the admin's mode shows */
+html.dark .help-pic-light,
+html:not(.dark) .help-pic-dark {
+  display: none;
+}

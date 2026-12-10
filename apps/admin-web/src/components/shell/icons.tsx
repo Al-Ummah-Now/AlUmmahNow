@@ -51,6 +51,11 @@ const PATHS = {
 
 export type IconName = keyof typeof PATHS;
 
+/** For names that come from data (the admin guide's area icons). */
+export function isIconName(name: string): name is IconName {
+  return Object.hasOwn(PATHS, name);
+}
+
 export function Icon({ name, className = 'size-[18px]' }: { name: IconName; className?: string }) {
   return (
     <svg
