@@ -185,8 +185,8 @@ export class AnalyticsSummaryGet extends AuthenticatedRoute {
       const counters = new Map<string, number>();
       let unassignedViews = 0;
       for (const video of scope.videos) {
-        // Old videos can lack a channel id. Attribute them only when the scope is unambiguous.
-        const id = video.channelId || (channelIds.length === 1 ? channelIds[0] : undefined);
+        // Channel-less views have no channel rollup. Keep them separate in the owner-wide summary.
+        const id = video.channelId || query.channelId;
         if (id) counters.set(id, (counters.get(id) ?? 0) + (video.views || 0));
         else unassignedViews += video.views || 0;
       }

@@ -219,6 +219,20 @@ describe('lifetime views consistency (#788)', () => {
 		assert.equal(((await res.json()) as { totalViews: number }).totalViews, 300);
 	});
 
+	it('keeps channel-less views separate from the sole owned channel’s rollups', async () => {
+		const db = createSqliteD1();
+		db.raw.prepare("INSERT INTO analytics_daily (entity_type, entity_id, day, metric, dim, value) VALUES ('channel', 'c1', '2026-08-01', 'views', '', 200)").run();
+		const env = {
+			NOTIFICATIONS_DB: db,
+			videos: new MemoryBucket({ v1: videoFixture({ channelId: null, views: 100 }) }),
+			channels: new MemoryBucket({ c1: { id: 'c1', userId: 'owner' } }),
+		};
+		const app = buildApp((r: any) => r.get('/api/analytics/summary', AnalyticsSummaryGet), { userId: 'owner' });
+		const res = await app.request('/api/analytics/summary', {}, env);
+		assert.equal(res.status, 200, await res.clone().text());
+		assert.equal(((await res.json()) as { totalViews: number }).totalViews, 300);
+	});
+
 	it('reconciles AnalyticsSummaryGet with unimported legacy R2 rollups and the range floor', async () => {
 		const db = createSqliteD1();
 		const bucket = new MemoryBucket({
