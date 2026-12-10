@@ -72,6 +72,8 @@ export interface FeaturedPinRow {
 	starts_at: number | null;
 	ends_at: number | null;
 	created_at: number;
+	/** Last change (the admin's live status: "Updating Home…" until the caches catch up) */
+	updated_at?: number;
 }
 
 export interface FeaturedConfig {
@@ -134,7 +136,7 @@ export async function loadFeaturedConfig(env: { SEARCH_DB?: unknown }, now = Dat
 			db.prepare('SELECT surface, mode FROM featured_settings').all<{ surface: FeaturedSurface; mode: FeaturedMode }>(),
 			db
 				.prepare(
-					'SELECT id, surface, video_id, audience, language, priority, starts_at, ends_at, created_at FROM featured_pins WHERE deleted_at IS NULL AND (ends_at IS NULL OR ends_at > ?) ORDER BY surface, priority DESC, created_at DESC',
+					'SELECT id, surface, video_id, audience, language, priority, starts_at, ends_at, created_at, updated_at FROM featured_pins WHERE deleted_at IS NULL AND (ends_at IS NULL OR ends_at > ?) ORDER BY surface, priority DESC, created_at DESC',
 				)
 				.bind(now)
 				.all<FeaturedPinRow>(),
@@ -144,7 +146,7 @@ export async function loadFeaturedConfig(env: { SEARCH_DB?: unknown }, now = Dat
 		for (const m of modes.results ?? []) {
 			if ((FEATURED_SURFACES as readonly string[]).includes(m.surface) && (m.mode === 'manual' || m.mode === 'automatic')) config.modes[m.surface] = m.mode;
 		}
-		config.pins = (pins.results ?? []).map((p) => ({ ...p, priority: Number(p.priority), starts_at: p.starts_at === null ? null : Number(p.starts_at), ends_at: p.ends_at === null ? null : Number(p.ends_at), created_at: Number(p.created_at) }));
+		config.pins = (pins.results ?? []).map((p) => ({ ...p, priority: Number(p.priority), starts_at: p.starts_at === null ? null : Number(p.starts_at), ends_at: p.ends_at === null ? null : Number(p.ends_at), created_at: Number(p.created_at), updated_at: p.updated_at === undefined || p.updated_at === null ? Number(p.created_at) : Number(p.updated_at) }));
 		config.never = new Set((never.results ?? []).map((r) => r.video_id));
 		if (!fresh) cached = { at: now, config };
 		return config;
@@ -184,6 +186,45 @@ export function pinMatches(
 /** Pure: pins in the order they win (F11: highest priority, then the newest). */
 export function orderPins<T extends Pick<FeaturedPinRow, 'priority' | 'created_at' | 'id'>>(pins: readonly T[]): T[] {
 	return [...pins].sort((a, b) => b.priority - a.priority || b.created_at - a.created_at || a.id.localeCompare(b.id));
+}
+
+/** A viewer as the pin pick sees them: signed in or not, their interface language, and their subscriptions. */
+export interface PinPickViewer {
+	signedIn: boolean;
+	language: 'en' | 'ar';
+	isSubscribed: (channelId: string) => boolean | Promise<boolean>;
+}
+
+/** Pure: the surface's pins that are live now (scheduled ones not yet), in the order they win. */
+export function livePins<T extends FeaturedPinRow>(pins: readonly T[], surface: FeaturedSurface, now: number): T[] {
+	return orderPins(pins.filter((p) => p.surface === surface && pinActive(p, now)));
+}
+
+/**
+ * The pin one viewer sees on a surface (§3.2): the first live pin, in winning order, whose video is
+ * public and that targets the viewer. Watched or not, a pin is the featured video for the viewers it
+ * targets, and the surface's Manual/Automatic mode never hides it (owner, 2026-12-10).
+ *
+ * The site (resolveFeatured) and the admin's per-pin live status (pinStatus.ts) both call this, so
+ * what the admin page says is what viewers get.
+ */
+export async function pickFeaturedPin<T extends FeaturedPinRow>(
+	pins: readonly T[],
+	surface: FeaturedSurface,
+	viewer: PinPickViewer,
+	readVideo: (id: string) => Promise<VideoObject | null>,
+	now: number,
+): Promise<{ pin: T; video: VideoObject } | null> {
+	for (const pin of livePins(pins, surface, now)) {
+		if (pin.language !== 'any' && pin.language !== viewer.language) continue;
+		const video = await readVideo(pin.video_id);
+		if (!video) continue; // unavailable: skipped at once (§3.3)
+		const needsSubs = pin.audience === 'subscribers' || pin.audience === 'not_subscribed';
+		const subscribed = needsSubs && viewer.signedIn && video.channelId ? await viewer.isSubscribed(video.channelId) : false;
+		if (!pinMatches(pin, { signedIn: viewer.signedIn, language: viewer.language, subscribed })) continue;
+		return { pin, video };
+	}
+	return null;
 }
 
 /** When the video reached the platform or was released, whichever is later (an import keeps its old original date). */
@@ -293,7 +334,7 @@ async function newestIndexed(env: FeaturedEnv, language: 'en' | 'ar', never: Rea
 	return named ?? picked;
 }
 
-async function readPublicVideo(env: FeaturedEnv, id: string): Promise<VideoObject | null> {
+export async function readPublicVideo(env: FeaturedEnv, id: string): Promise<VideoObject | null> {
 	try {
 		const object = await env.videos.get(id);
 		if (!object) return null;
@@ -377,22 +418,18 @@ export async function resolveFeatured(
 	const signedIn = viewer.userId !== null || options.anonymousSignedIn === true;
 	const state = options.anonymousSignedIn ? { historyOn: false, subscribed: async () => new Set<string>() } : await viewerState(env, viewer.userId);
 
-	// Every live pin counts, whatever the mode (owner, 2026-12-10)
-	const candidates = orderPins(config.pins.filter((p) => p.surface === surface && pinActive(p, now)));
-	for (const pin of candidates) {
-		const needsSubs = pin.audience === 'subscribers' || pin.audience === 'not_subscribed';
-		const languageOk = pin.language === 'any' || pin.language === viewer.language;
-		if (!languageOk) continue;
-		const video = await readPublicVideo(env, pin.video_id);
-		if (!video) continue; // unavailable: skipped at once (§3.3)
-		const subscribed = needsSubs && signedIn && video.channelId ? (await state.subscribed()).has(video.channelId) : false;
-		if (!pinMatches(pin, { signedIn, language: viewer.language, subscribed })) continue;
-		// Watched or not, a pin is the featured video for the viewers it targets (owner, 2026-12-10)
-		return { surface, mode, source: 'pin', fallback: false, pinId: pin.id, video };
-	}
+	// Every live pin counts, whatever the mode, watched or not (owner, 2026-12-10)
+	const picked = await pickFeaturedPin(
+		config.pins,
+		surface,
+		{ signedIn, language: viewer.language, isSubscribed: async (channelId) => (await state.subscribed()).has(channelId) },
+		(id) => readPublicVideo(env, id),
+		now,
+	);
+	if (picked) return { surface, mode, source: 'pin', fallback: false, pinId: picked.pin.id, video: picked.video };
 
 	// Live pins, none for this viewer: the automatic pick stands in
-	const fallback = candidates.length > 0;
+	const fallback = livePins(config.pins, surface, now).length > 0;
 	const auto = await automaticPick(env, config, surface, viewer, state, now, options.fresh);
 	if (auto) return { surface, mode, source: 'automatic', fallback, pinId: null, video: auto };
 	const newest = await newestFallback(env, viewer.language, config.never);

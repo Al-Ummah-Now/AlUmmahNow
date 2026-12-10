@@ -291,7 +291,8 @@ export interface PinRow {
 
 /**
  * Active pins (inside their start/end window). Two pins on one slot of one place: the newest change
- * takes the slot and the other moves down one (owner, 2026-12-10: the newest wins).
+ * takes the slot and the other moves down one ("Make this one win" saves the pin again; owner,
+ * 2026-12-10: the newest wins).
  */
 export async function loadPins(database: Db, now: number): Promise<PinRow[]> {
 	const { results = [] } = await database

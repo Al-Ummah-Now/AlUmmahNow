@@ -8,6 +8,8 @@
  *   GET  /internal/discovery/preview?rail=&scope=&limit=   a rail's first items with why they are there
  *   GET  /internal/discovery/featured/preview?surface=     what the featured video is now for guests and
  *                                                          signed-in viewers, in English and Arabic (fresh, no cache)
+ *   GET  /internal/discovery/pins/status       every live or scheduled pin's status, computed with the
+ *                                              code the site serves from (lib/ranking/pinStatus.ts)
  */
 import { z } from 'zod';
 import { RecordId } from '../../validation/identifiers';
@@ -18,6 +20,7 @@ import { apiError } from '../../lib/api-error';
 import { DISCOVERY_NEEDS_ACTION_KEY, RAIL_IDS, discoveryJobs, readLastRun, startDiscoveryRank, type DiscoveryEnv } from '../../lib/ranking/job';
 import { railPage } from '../../lib/ranking/serve';
 import { resolveFeatured } from '../../lib/ranking/featured';
+import { pinStatusReport } from '../../lib/ranking/pinStatus';
 import { withChannelNames } from '../../lib/channelNames';
 import { FEATURED_PREVIEW_VIEWERS, FEATURED_SURFACES, type FeaturedPreviewCell } from '@al-ummah/shared-types';
 
@@ -116,6 +119,10 @@ export function createDiscoveryInternalRouter() {
 			}
 		}
 		return c.json({ success: true, result: { surface, cells } });
+	});
+
+	app.get('/pins/status', async (c) => {
+		return c.json({ success: true, result: await pinStatusReport(c.env as never) });
 	});
 
 	return app;
