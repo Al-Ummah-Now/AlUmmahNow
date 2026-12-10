@@ -8,6 +8,8 @@
       "platform.notifications.menuOpen",
       "platform.qaf.apiKey",
       "platform.qaf.limits",
+      "platform.retention.errorDays",
+      "platform.retention.restoreDays",
       "platform.youtubeImport.clientId",
       "platform.youtubeImport.clientSecret"
     ]

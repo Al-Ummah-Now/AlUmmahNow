@@ -10,6 +10,8 @@ export const ADMIN_HELP_USED_IDS: Record<string, readonly string[]> = {
     'platform.notifications.menuOpen',
     'platform.qaf.apiKey',
     'platform.qaf.limits',
+    'platform.retention.errorDays',
+    'platform.retention.restoreDays',
     'platform.youtubeImport.clientId',
     'platform.youtubeImport.clientSecret'
   ]
