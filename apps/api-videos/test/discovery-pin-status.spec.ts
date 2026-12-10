@@ -308,3 +308,31 @@ describe('public placement regressions', () => {
 		}
 	});
 });
+
+it('dates a newly exposed featured pin from the priority edit and cache propagation', async () => {
+	const { search, env } = await site();
+	const older = featuredPin(search, { video: 'v004', priority: 50 });
+	const higher = featuredPin(search, { video: 'v005', priority: 51 });
+	const status = async (at: number) => (await featuredPinStatuses(env, at)).find(pin => pin.pinId === older)!;
+	assert.equal((await status(NOW)).kind, 'not_showing');
+	search.db.prepare('UPDATE featured_pins SET priority = 49, updated_at = ? WHERE id = ?').run(NOW, higher);
+	const propagating = await status(NOW + 1000);
+	const visibleSince = new Date(NOW + FEATURED_PROPAGATION_MS).toISOString();
+	assert.equal(propagating.kind, 'updating');
+	assert.equal(propagating.updatingUntil, visibleSince);
+	assert.equal(propagating.liveSince, null);
+	assert.equal((await status(LATER)).liveSince, visibleSince);
+});
+
+it('attributes a duplicate Explore pin to the Trending pin that claimed the same video', async () => {
+	const { search, env } = await site();
+	const explore = slotPin(search, { rail: 'explore', video: 'v004', position: 1 });
+	const trending = slotPin(search, { rail: 'trending', video: 'v004', position: 1 });
+	await runDiscoveryRank(env, NOW);
+	const statuses = await slotPinStatuses(env, LATER, { active: false, finished: [] });
+	const lost = statuses.find(pin => pin.pinId === explore)!;
+	assert.equal(lost.kind, 'not_showing');
+	assert.equal(lost.reason, 'duplicate');
+	assert.deepEqual([...new Set(lost.beatenBy.map(b => b.pinId))], [trending]);
+	assert.deepEqual(lost.exploreSlots, { all: null, en: null, ar: null });
+});
