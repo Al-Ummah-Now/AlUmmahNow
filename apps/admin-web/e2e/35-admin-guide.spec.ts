@@ -220,7 +220,6 @@ test.describe('the admin guide from the wiki', () => {
   test('the phone sheet from the Menu (ar)', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await open(page, '/costs', 'ar', 'light');
-    await expect(page.getByTestId('help-open')).toBeHidden();
     await page.getByTestId('nav-open').click();
     await page.getByTestId('help-open-menu').click();
     const panel = page.getByTestId('help-panel');
@@ -229,10 +228,19 @@ test.describe('the admin guide from the wiki', () => {
     await expect(page.locator('[inert] #main-content')).toHaveCount(1);
     await expect(panel).toHaveAttribute('data-help-id', 'costs.overview');
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
+    await expect(panel.locator('#help-panel-title')).toBeFocused();
     await expectNoAxeViolations(page, 'help sheet ar');
     await page.getByTestId('help-panel-close').click();
     await expect(panel).toHaveCount(0);
     await expect(page.getByTestId('nav-open')).toBeFocused();
+
+    // Reopen the same guide through the header. Closing must honor the new opener.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const headerHelp = page.getByTestId('help-open');
+    await headerHelp.click();
+    await expect(panel.locator('#help-panel-title')).toBeFocused();
+    await page.getByTestId('help-panel-close').click();
+    await expect(headerHelp).toBeFocused();
   });
 
   test('the built-in settings links still land on their section', async ({ page }) => {

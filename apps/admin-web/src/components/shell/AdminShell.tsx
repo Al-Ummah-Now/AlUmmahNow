@@ -231,7 +231,7 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
           {/* Help for this page (wiki AUN-ADMIN-HELP): between search and the bell; F1 or ⌘/ */}
           <Suspense
             fallback={
-              <button type="button" onClick={toggleHelpForPage} aria-expanded={false} aria-label={t('adminHelp.panel.open')} title={t('adminHelp.panel.open')} data-testid="help-open" className="aun-icon-btn max-md:hidden">
+              <button type="button" onClick={(event) => toggleHelpForPage(event.currentTarget)} aria-expanded={false} aria-label={t('adminHelp.panel.open')} title={t('adminHelp.panel.open')} data-testid="help-open" className="aun-icon-btn max-md:hidden">
                 <Icon name="help" />
               </button>
             }
@@ -289,7 +289,7 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
               type="button"
               onClick={() => {
                 setDrawerOpen(false);
-                toggleHelpForPage();
+                toggleHelpForPage(menuButtonRef.current);
               }}
               data-testid="help-open-menu"
               className={`flex min-h-10 w-full items-center gap-3 rounded-lg px-3 py-2 text-start text-sm text-drawer-text hover:bg-surface-hover ${focusRing}`}

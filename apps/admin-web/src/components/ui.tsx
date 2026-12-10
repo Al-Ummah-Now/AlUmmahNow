@@ -9,7 +9,7 @@ export function ErrorAlert({ children, testId }: { children: React.ReactNode; te
     <div
       role="alert"
       data-testid={testId ?? 'error-alert'}
-      className="bg-danger-bg border border-danger-border text-danger-fg px-4 py-3 rounded mb-6"
+      className="bg-danger-bg border border-[var(--fanous-color-error-text)] text-danger-fg px-4 py-3 rounded mb-6"
     >
       {children}
     </div>

@@ -30,7 +30,7 @@ export default async function AdminHelpSlugPage({ params }: { params: Promise<{ 
     return (
       <section>
         <SectionLoadError testId="help-article-unavailable" message={t('adminHelp.panel.failed')} retry={t('common.retry')} />
-        <Link href="/help" className="text-accent underline">{t('adminHelp.panel.home')}</Link>
+        <Link href="/help" className="text-[var(--fanous-color-link)] underline">{t('adminHelp.panel.home')}</Link>
       </section>
     );
   }
