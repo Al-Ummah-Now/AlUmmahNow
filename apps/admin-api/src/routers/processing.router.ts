@@ -10,7 +10,8 @@
  * "Retry all" queues that for a whole filter as an admin job; "Mark failed" flags the video for re-upload and tells the uploader;
  * "Check thumbnails" queues the thumbnail aspect repair job (dry run first);
  * "Rebuild index" (Errors page, "Index out of sync") queues the ownership
- * index rebuild job or a search table's reconcile job; "Retry" on an index
+ * index rebuild job or a search table's reconcile job; "Index rebuilds" (Errors page, super admins
+ * only) lists every index's latest rebuild and queues the same job for any index, flagged or not; "Retry" on an index
  * repair puts failed per-object repairs back in the repair job's queue.
  *
  * Every change writes its audit row (site_settings_log, key
@@ -25,7 +26,7 @@ import { logger } from '../lib/logger';
 import { apiError } from '../lib/api-error';
 import type { AdminBindings, AuthContext } from '../base/types';
 import { auditOriginJson } from '../lib/request-origin';
-import { PROCESSING_RETRY_DONE, type ProcessingRetryResult } from '@al-ummah/shared-types';
+import { isSuperAdmin, PROCESSING_RETRY_DONE, type ProcessingRetryResult } from '@al-ummah/shared-types';
 
 type Env = { Bindings: AdminBindings & ProcessingClientEnv; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -278,7 +279,7 @@ const REPAIR_ENTITIES = ['video', 'channel', 'playlist', 'post', 'profile', 'str
  * Queues the admin job, or returns the one already running. Audited under
  * the fixed key processing:video:ownership-index.
  */
-app.post('/index-rebuild', async (c) => {
+async function queueIndexRebuild(c: C) {
   const input = await body(c);
   if (typeof input.kind !== 'string' || !INDEX_KINDS.includes(input.kind)) {
     return c.json({ success: false, code: 'bad_request', error: 'kind must be video, channel, profile, playlist, stream, admin-lists or search:<video|channel|playlist|post>' }, 400);
@@ -288,7 +289,30 @@ app.post('/index-rebuild', async (c) => {
     callProcessing(c.env, '/index-rebuild', { method: 'POST', json }),
   );
   return c.json({ success: true, result }, 202);
+}
+
+app.post('/index-rebuild', queueIndexRebuild);
+
+/** Errors page › Index rebuilds: every index, flagged or not, can be rebuilt by hand. Super admins only. */
+const superAdminsOnly = (c: C) => {
+  if (isSuperAdmin(normalizeRoles(c.get('auth')?.roles))) return null;
+  logger.warn('[Processing] Index rebuilds: super admins only', { userId: actorOf(c) });
+  return c.json({ success: false, code: 'forbidden', error: 'Super admins only' }, 403);
+};
+
+/** Each index's latest rebuild (status, progress, result) and whether a check flagged it. */
+app.get('/index-rebuilds', async (c) => {
+  const refused = superAdminsOnly(c);
+  if (refused) return refused;
+  const result = await callProcessing<{ items: unknown[] }>(c.env, '/index-rebuilds');
+  return c.json({ success: true, result });
 });
+
+/**
+ * Rebuild any index from the Index rebuilds section, flagged or not: the same audit row and job as the
+ * flagged Rebuild above (a rebuild already queued or running is returned instead of a second one).
+ */
+app.post('/index-rebuilds', async (c) => superAdminsOnly(c) ?? queueIndexRebuild(c));
 
 /**
  * Retry failed per-object index repairs (Errors page): one ({ entity, id }) or

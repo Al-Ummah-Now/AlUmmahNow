@@ -27,6 +27,7 @@ import type {
   ContactStaffItem,
   ProcessingErrorsResponse,
   IndexRebuildKind,
+  IndexRebuildState,
   ProcessingVideosResponse,
   ProcessingCounts,
   ProcessingRetryResult,
@@ -779,6 +780,22 @@ export async function startThumbnailRepair(dryRun: boolean, ids?: string[]): Pro
 
 export async function retryThumbnailRun(id: string): Promise<ActionResult<{ job: ThumbnailRun }>> {
   return mutate(`/api/processing/thumbnails/${encodeURIComponent(id)}/retry`, 'POST', {});
+}
+
+/** Every index's latest rebuild (Errors page › Index rebuilds, super admins). */
+export async function getIndexRebuilds(): Promise<ActionResult<{ items: IndexRebuildState[] }>> {
+  try {
+    return { ok: true, data: await fetchAdmin<{ items: IndexRebuildState[] }>('/api/processing/index-rebuilds') };
+  } catch (error) {
+    await navigateForPasskey(error);
+    if (error instanceof AdminApiError) return { ok: false, status: error.status, error: error.message };
+    return { ok: false, status: 500, error: error instanceof Error ? error.message : 'Unknown error' };
+  }
+}
+
+/** Rebuild any index, flagged or not (Errors page › Index rebuilds, super admins): the same job as the flagged Rebuild; returns the running one if any. */
+export async function startAnyIndexRebuild(kind: IndexRebuildKind): Promise<ActionResult<{ job: AdminJob; existing: boolean }>> {
+  return mutate('/api/processing/index-rebuilds', 'POST', { kind });
 }
 
 /** Queues a rebuild of one index (Errors page, "Index out of sync"): an ownership kind or a search table; returns the running one if any. */

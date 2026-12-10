@@ -413,3 +413,46 @@ describe('admin rebuild of the ownership index (Errors page flag + Retry)', () =
 		assert.equal(db.db.prepare('SELECT 1 FROM search_meta WHERE key = ?').get(ownershipDriftKey('video')), undefined);
 	});
 });
+
+describe('Errors page › Index rebuilds: every index with its latest run, flagged or not', () => {
+	it('lists admin-lists, every ownership kind and every search table; a Rebuild press shows as the latest run', async () => {
+		const db = new SqliteD1();
+		const queue = new JobsQueue();
+		const env = { SEARCH_DB: db, videos: new MemoryBucket(), channels: new MemoryBucket(), profiles: new MemoryBucket(), playlists: new MemoryBucket(), ADMIN_JOBS_QUEUE: queue, NOTIFICATIONS_DB: undefined };
+		const app = createProcessingInternalRouter();
+		const read = async () => ((await (await app.request('/index-rebuilds', {}, env as never)).json()) as any).result.items as Array<{ kind: string; job: AdminJob | null; flagged: boolean }>;
+
+		const before = await read();
+		assert.deepEqual(before.map((i) => i.kind), ['admin-lists', 'video', 'channel', 'profile', 'playlist', 'stream', 'search:video', 'search:channel', 'search:playlist', 'search:post']);
+		assert.ok(before.every((i) => i.job === null), 'nothing ran yet');
+		assert.ok(before.every((i) => !i.flagged), 'an empty index is filled at migration 0154 and in sync: every row is still listed');
+		// The admin list counts lose their filled marker (a database migrated with rows): that row is flagged
+		db.db.exec(`DELETE FROM search_meta WHERE key = 'admin-index:complete:creators'`);
+		assert.equal((await read()).find((i) => i.kind === 'admin-lists')?.flagged, true);
+
+		// A check flags the playlist index: the row says so
+		db.db.prepare('INSERT INTO search_meta (key, value, updated_at) VALUES (?, ?, ?)').run(ownershipDriftKey('playlist'), JSON.stringify({ kind: 'playlist', stored: 2, indexed: 1, skipped: 0, failed: 0, sampleIds: [], at: new Date().toISOString() }), Date.now());
+		assert.equal((await read()).find((i) => i.kind === 'playlist')?.flagged, true);
+
+		// Rebuild on the playlist row: the same endpoint as the flagged Rebuild; it becomes the row's latest run
+		const res = await app.request('/index-rebuild', { method: 'POST', body: JSON.stringify({ kind: 'playlist', actorId: 'admin-1' }), headers: { 'content-type': 'application/json' } }, env as never);
+		assert.equal(res.status, 202);
+		const { job } = ((await res.json()) as any).result as { job: AdminJob };
+		const running = (await read()).find((i) => i.kind === 'playlist');
+		assert.equal(running?.job?.id, job.id);
+		assert.equal(running?.job?.kind, OWNERSHIP_REBUILD_JOB);
+		assert.equal((await read()).find((i) => i.kind === 'video')?.job, null, 'other kinds keep their own runs');
+
+		// It runs to the end: succeeded with its counts, the flag cleared
+		await drain(env);
+		const done = (await read()).find((i) => i.kind === 'playlist');
+		assert.equal(done?.job?.status, 'succeeded');
+		assert.equal(done?.flagged, false);
+	});
+
+	it('answers 503 when the search database is missing, so the page says so instead of showing nothing', async () => {
+		const app = createProcessingInternalRouter();
+		const res = await app.request('/index-rebuilds', {}, { videos: new MemoryBucket() } as never);
+		assert.equal(res.status, 503);
+	});
+});

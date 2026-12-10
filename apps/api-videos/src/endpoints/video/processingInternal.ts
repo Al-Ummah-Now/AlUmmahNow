@@ -13,6 +13,7 @@
  *   POST /internal/processing/index-rebuild  { kind, actorId } → queued index rebuild (Errors page drift flag; kind
  *     'admin-lists' fills the admin list counts and indexes of migration 0154):
  *                                          kind video|channel|profile (ownership) or search:<entity> (search table)
+ *   GET  /internal/processing/index-rebuilds  every rebuildable index (admin-lists, ownership kinds, search tables): latest run, flagged
  *   POST /internal/processing/index-repairs/retry  { entity?, id? } → failed per-object repairs back to pending (all when omitted)
  *   POST /internal/processing/sync         { ids: string[], dryRun?: boolean } (apply = queue the check now)
  *   POST /internal/processing/retry        { ids: string[] } → one outcome per video (lib/processing/retry.ts): the R2
@@ -554,6 +555,42 @@ async function indexMaintenance(env: OwnershipRebuildEnv & SearchReconcileEnv): 
 	}
 }
 
+/** One index an admin can rebuild (Errors page › Index rebuilds): its latest run and whether a check flagged it. */
+export interface IndexRebuildState {
+	/** The rebuild kind POST /index-rebuild takes: 'admin-lists', an ownership kind, or `search:<entity>` */
+	kind: string;
+	/** The latest run, manual or the weekly maintenance's; null when it never ran */
+	job: AdminJob | null;
+	/** A check flagged it (out of sync, or the admin list counts not filled yet) */
+	flagged: boolean;
+}
+
+/**
+ * Every index an admin can rebuild, whether or not a check flagged it, with its latest run: the admin
+ * list counts (migration 0154), the ownership kinds and the search tables. One indexed job read per kind
+ * (admin_jobs by target), plus the flags the Errors page already reads. Null when SEARCH_DB is missing or
+ * unreadable (the page says so instead of showing nothing).
+ */
+export async function indexRebuilds(env: OwnershipRebuildEnv & SearchReconcileEnv & AdminListsEnv): Promise<IndexRebuildState[] | null> {
+	if (!env.SEARCH_DB) return null;
+	try {
+		const [ownershipFlags, searchFlags, adminLists] = await Promise.all([readOwnershipDrift(env.SEARCH_DB), readSearchDrift(env.SEARCH_DB), adminListsPending(env)]);
+		const [lists, ownership, search] = await Promise.all([
+			adminListsJobs(env, 1),
+			Promise.all(ALL_OWNERSHIP_KINDS.map(async (kind) => (await ownershipRebuildJobs(env, kind, 1))[0] ?? null)),
+			Promise.all(SEARCH_ENTITY_TYPES.map(async (entity) => (await searchReconcileJobs(env, entity, 1))[0] ?? null)),
+		]);
+		return [
+			{ kind: 'admin-lists', job: lists[0] ?? null, flagged: !!adminLists },
+			...ALL_OWNERSHIP_KINDS.map((kind, i) => ({ kind: kind as string, job: ownership[i], flagged: ownershipFlags.some((f) => f.kind === kind) })),
+			...SEARCH_ENTITY_TYPES.map((entity, i) => ({ kind: `search:${entity}`, job: search[i], flagged: searchFlags.some((f) => f.entity === entity) })),
+		];
+	} catch (error) {
+		logger.warn('[ProcessingAdmin] Index rebuilds unavailable', { error: error instanceof Error ? error.message : String(error) });
+		return null;
+	}
+}
+
 export function createProcessingInternalRouter() {
 	const app = new Hono<{ Bindings: ProcessingEnv }>();
 
@@ -767,6 +804,13 @@ export function createProcessingInternalRouter() {
 			? await startSearchReconcile(env, searchEntity, actorId, { fresh: true })
 			: await startOwnershipRebuild(env, body.kind as never, actorId);
 		return c.json({ success: true, result: { job, existing } }, existing ? 200 : 202);
+	});
+
+	// Every index's latest rebuild (Errors page › Index rebuilds, super admins): Rebuild is there for each, flagged or not
+	app.get('/index-rebuilds', async (c) => {
+		const items = await indexRebuilds(c.env as never);
+		if (!items) return apiError(c, 503, 'service_unavailable', { error: 'The index rebuilds could not be read' });
+		return c.json({ success: true, result: { items } });
 	});
 
 	// Per-object index repairs that failed after their retries (Errors page): back to pending, job started

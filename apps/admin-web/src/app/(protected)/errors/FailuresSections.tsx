@@ -1,9 +1,9 @@
 import Link from '@/components/AppLink';
 import { fillNodes } from '@/components/audit/fill';
 import { LocalTime } from '@/components/LocalTime';
-import { getProcessingErrors, listContactMessages, listFlaggedVideoFormats } from '@/lib/api/admin';
-import type { ContactListResponse, FlaggedVideoList, ProcessingErrorsResponse } from '@/lib/api/types';
-import { canUseContactInbox, canUseProcessing } from '@/lib/roles';
+import { getIndexRebuilds, getProcessingErrors, listContactMessages, listFlaggedVideoFormats } from '@/lib/api/admin';
+import type { ContactListResponse, FlaggedVideoList, IndexRebuildState, ProcessingErrorsResponse } from '@/lib/api/types';
+import { canUseContactInbox, canUseProcessing, isSuperAdmin } from '@/lib/roles';
 import type { getI18n } from '@/i18n/server';
 import { formatNumber, translateDynamic } from '@/i18n/translate';
 import { cardClass, linkClass } from '@/components/ui';
@@ -21,6 +21,7 @@ import { SectionLoadError } from '@/components/SectionLoadError';
 import { loadErrorsSection } from './load-section';
 import { IndexRebuildButton } from './IndexRebuildButton';
 import { IndexRepairRetryButton } from './IndexRepairRetryButton';
+import { IndexRebuilds } from './IndexRebuilds';
 import { JOB_STATUS_LABEL, isJobActive } from '@/lib/admin-jobs';
 import type { MessageKey } from '@/i18n/translate';
 
@@ -88,6 +89,8 @@ export interface Failures {
   /** Admin jobs (channel/video/user deletes, cascades, transfers, moves) that failed after retries; null when they could not load */
   failedJobs: AdminJob[] | null;
   jobPermissions: AdminContentPermission[];
+  /** Index rebuilds (super admins): every index's latest rebuild; null when it could not load, undefined for other roles */
+  indexRebuilds?: IndexRebuildState[] | null;
 }
 
 /** Loads what the role may see. Never throws: a failed load shows its own notice. */
@@ -95,15 +98,23 @@ export async function loadFailures(role: string | undefined, deadLetterPage: num
   const canProcess = canUseProcessing(role);
   const canReadContact = canUseContactInbox(role);
   const offset = (deadLetterPage - 1) * DEAD_LETTERS_PAGE_SIZE;
-  const [data, contactFailed, formatFlagged, jobs] = await Promise.all([
+  const canRebuild = isSuperAdmin(role);
+  const [data, contactFailed, formatFlagged, jobs, rebuilds] = await Promise.all([
     canProcess ? loadErrorsSection('processing failures', () => getProcessingErrors(DEAD_LETTERS_PAGE_SIZE, offset)) : null,
     canReadContact ? loadErrorsSection('contact mail failures', () => listContactMessages({ status: 'send_failed', limit: 20 })) : null,
     canProcess ? loadErrorsSection('unclassified videos', () => listFlaggedVideoFormats(20, 0)) : null,
     canProcess ? loadErrorsSection('failed admin jobs', () => Promise.all([listJobs({ status: 'failed', limit: 20 }), getContentPermissions()])) : null,
+    canRebuild
+      ? loadErrorsSection('index rebuilds', async () => {
+          const result = await getIndexRebuilds();
+          if (!result.ok) throw new Error(`index rebuilds: ${result.status}`);
+          return result.data.items;
+        })
+      : undefined,
   ]);
   const ids = failureIds((data?.videos ?? []).map((v) => ({ id: v.id, failed: true })));
   const videoFailures = ids.length ? await tryVideoFailures(ids) : {};
-  return { canProcess, canReadContact, data, videoFailures, contactFailed, formatFlagged, failedJobs: jobs?.[0] ?? null, jobPermissions: jobs?.[1] ?? [] };
+  return { canProcess, canReadContact, data, videoFailures, contactFailed, formatFlagged, failedJobs: jobs?.[0] ?? null, jobPermissions: jobs?.[1] ?? [], ...(canRebuild ? { indexRebuilds: rebuilds ?? null } : {}) };
 }
 
 /** True when any section has something for an admin to do. */
@@ -140,7 +151,7 @@ export function hasFailures(f: Failures): boolean {
  * (heavy content actions) that failed after their retries, with Retry.
  */
 export function FailuresSections({ failures, filters, t, locale }: { failures: Failures; filters: ErrorListFilters; t: Awaited<ReturnType<typeof getI18n>>['t']; locale: Awaited<ReturnType<typeof getI18n>>['locale'] }) {
-  const { canProcess, canReadContact, data, videoFailures, contactFailed, formatFlagged, failedJobs, jobPermissions } = failures;
+  const { canProcess, canReadContact, data, videoFailures, contactFailed, formatFlagged, failedJobs, jobPermissions, indexRebuilds } = failures;
   return (
     <>
       {canProcess && !data && <SectionLoadError testId="errors-processing-error" message={t('errorsPage.processingLoadFailed')} retry={t('common.retry')} />}
@@ -703,6 +714,8 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
           )}
         </section>
       )}
+      {indexRebuilds === null && <SectionLoadError testId="errors-index-rebuilds-error" message={t('errorsPage.rebuildsUnavailable')} retry={t('common.retry')} />}
+      {!!indexRebuilds?.length && <IndexRebuilds initial={indexRebuilds} />}
     </>
   );
 }
