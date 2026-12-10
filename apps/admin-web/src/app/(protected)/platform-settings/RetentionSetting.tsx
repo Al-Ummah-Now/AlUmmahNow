@@ -7,7 +7,7 @@ import type { ActionResult } from '@/lib/api/errors';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { formatDate, formatNumber } from '@/i18n/translate';
 import { ConfirmDialog } from '@/components/content/actions';
-import { ErrorAlert, cardClass, fieldClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
+import { ErrorAlert, cardClass, fieldClass, fieldInvalidClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
 import { logger } from '@/lib/logger-client';
 import { UserName } from '@/components/audit/UserName';
 import { fillNodes } from '@/components/audit/fill';
@@ -181,7 +181,7 @@ export function RetentionSetting({
               }}
               aria-describedby={describedBy('restore', 'softDeleteDays')}
               aria-invalid={showInvalid('softDeleteDays') || undefined}
-              className={`${fieldClass} rtl:text-right`}
+              className={`${fieldClass} rtl:text-right${showInvalid('softDeleteDays') ? ` ${fieldInvalidClass}` : ''}`}
               dir="ltr"
               data-testid="retention-restore-days"
             />
@@ -211,7 +211,7 @@ export function RetentionSetting({
               }}
               aria-describedby={describedBy('errors', 'errorDays')}
               aria-invalid={showInvalid('errorDays') || undefined}
-              className={`${fieldClass} rtl:text-right`}
+              className={`${fieldClass} rtl:text-right${showInvalid('errorDays') ? ` ${fieldInvalidClass}` : ''}`}
               dir="ltr"
               data-testid="retention-errors-days"
             />
@@ -308,6 +308,8 @@ export function RetentionSetting({
           )}
           confirmLabel={t('platformSettings.retentionConfirmAction')}
           testId="retention-shorten"
+          // Shortening deletes sooner: the confirming action is the danger one, Cancel stays secondary
+          danger
           onCancel={() => setConfirming(null)}
           onConfirm={() => {
             const value = check.value;

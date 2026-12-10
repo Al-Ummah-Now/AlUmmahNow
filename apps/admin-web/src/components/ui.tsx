@@ -60,9 +60,12 @@ export function ContactStatusChip({ status, label, large = false }: { status: st
 export const cardClass = 'bg-surface border border-border rounded-lg p-6';
 export const linkClass =
   'text-link hover:text-link-hover underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded';
+// Disabled reads as disabled: muted, no hover change, a not-allowed cursor (a Save that can't be pressed must not look pressable)
 export const primaryButtonClass =
-  'inline-block bg-accent hover:bg-accent-hover text-on-accent font-medium py-3 px-6 rounded transition-colors text-center focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-focus';
+  'inline-block bg-accent hover:bg-accent-hover text-on-accent font-medium py-3 px-6 rounded transition-colors text-center focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-focus disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-accent';
 export const secondaryButtonClass =
   'inline-block bg-surface-2 hover:bg-surface-hover text-fg border border-border font-medium py-3 px-6 rounded transition-colors text-center focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-focus';
 export const fieldClass =
   'bg-surface-2 text-fg border border-border rounded px-3 py-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
+/** Added to fieldClass on a field whose value is refused: the danger border, with its message tied by aria-describedby */
+export const fieldInvalidClass = 'border-danger-border ring-1 ring-danger-border';
