@@ -467,6 +467,8 @@ export const HELP_REGISTRY = {
     details: card,
     'payment-status': badge,
     'event-status': badge,
+    comp: card,
+    refund: card,
     cancel: card,
     tax: card,
     'user-billing': card,

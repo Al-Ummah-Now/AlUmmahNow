@@ -7,6 +7,7 @@
  * (step-up). Used on the Subscriptions list and on the user page (the user id
  * filled in).
  */
+import { HelpCard } from '@/components/help/HelpCard';
 import { useId, useState } from 'react';
 import { useUndoableAction } from '@/components/undo/UndoToast';
 import { BILLING_COMP_REASON_MAX } from '@al-ummah/shared-types';
@@ -85,7 +86,7 @@ export function CompForm({ tiers, userId: fixedUser, onDone }: { tiers: TierOpti
           {t('payments.comp.open')}
         </button>
       ) : (
-        <form
+        <HelpCard as="form" help="payments.comp"
           className="rounded border border-border p-4 space-y-3"
           aria-labelledby={`${ids}-title`}
           onSubmit={(e) => {
@@ -165,7 +166,7 @@ export function CompForm({ tiers, userId: fixedUser, onDone }: { tiers: TierOpti
               {t('payments.comp.close')}
             </button>
           </div>
-        </form>
+        </HelpCard>
       )}
     </div>
   );
