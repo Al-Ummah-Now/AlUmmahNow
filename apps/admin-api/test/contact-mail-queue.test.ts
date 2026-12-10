@@ -62,17 +62,15 @@ describe('contact mail queue', () => {
     assert.equal(row?.notify_status, 'sent');
   });
 
-  it('logs one summary per batch with each job\'s outcome (#1128)', async () => {
+  it('logs one summary per batch with each job\'s outcome (#1128)', async (t) => {
     const { env } = await setup('x@e2e.alummahnow.net', 'qa');
     const lines: Record<string, unknown>[] = [];
-    const keep = { info: console.info, warn: console.warn, debug: console.debug };
     const capture = (entry: unknown) => { if (entry && typeof entry === 'object') lines.push(entry as Record<string, unknown>); };
-    console.info = capture; console.warn = capture; console.debug = capture;
+    for (const level of ['info', 'warn', 'debug'] as const) t.mock.method(console, level, capture);
     const before = configureLogging({ LOG_LEVEL: 'info' });
     try {
       await contactMailConsumer({ messages: [msg({ v: 1, kind: 'ack', messageId: 'm1' }), msg({ v: 1, kind: 'notify', messageId: 'gone' })] }, env);
     } finally {
-      Object.assign(console, keep);
       configureLogging({ LOG_LEVEL: before });
     }
     const batches = lines.filter((l) => l.job === 'contact-mail-batch');

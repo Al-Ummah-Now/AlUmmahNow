@@ -14,7 +14,8 @@ import { UserName } from '@/components/audit/UserName';
 import { fillNodes } from '@/components/audit/fill';
 import { LocalTime } from '@/components/LocalTime';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
-import { HelpTip } from '@/components/help/HelpTip';
+import { HelpCard } from '@/components/help/HelpCard';
+import { SettingLabel } from '@/components/help/HelpTip';
 
 interface HistoryEntry {
   id: string;
@@ -112,10 +113,9 @@ export function AlertRecipientsSetting({
   }
 
   return (
-    <section id={settingAnchorId('platform-alert-recipients')} className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`} aria-labelledby={`${ids}-title`} data-testid="alert-recipients-setting">
-      <h2 id={`${ids}-title`} className="text-lg font-semibold text-fg mb-1 inline-flex items-center">
+    <HelpCard help="platform-settings.recipient-lists" id={settingAnchorId('platform-alert-recipients')} className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`} aria-labelledby={`${ids}-title`} data-testid="alert-recipients-setting">
+      <h2 id={`${ids}-title`} className="text-lg font-semibold text-fg mb-1">
         {t('alertRecipients.title')}
-        <HelpTip id="platform.alertRecipients.lists" />
       </h2>
       <p className="text-sm text-fg-muted mb-4">{t('alertRecipients.subtitle')}</p>
 
@@ -127,9 +127,10 @@ export function AlertRecipientsSetting({
             const outside = STAFF_ONLY.includes(kind) ? listed.filter((a) => view.recipients[kind].includes(a) && !staff.has(a)) : [];
             const invalid = Boolean(error && !validation.ok && validation.error.kind === kind);
             const defaults = view.defaults[kind];
+            const title = t(`alertRecipients.kinds.${kind}.title` as MessageKey);
             return (
               <div key={kind} className="flex min-w-0 flex-col gap-1 text-sm text-fg-muted">
-                <label htmlFor={`${ids}-${kind}`} className="font-medium text-fg">{t(`alertRecipients.kinds.${kind}.title` as MessageKey)}</label>
+                <SettingLabel htmlFor={`${ids}-${kind}`} helpId="platform.alertRecipients.lists" context={title}>{title}</SettingLabel>
                 <span id={`${ids}-${kind}-what`} className="text-xs">{t(`alertRecipients.kinds.${kind}.help` as MessageKey)}</span>
                 <textarea
                   id={`${ids}-${kind}`}
@@ -198,6 +199,6 @@ export function AlertRecipientsSetting({
         </ul>
       )}
       <RelatedSettings settingId="platform-alert-recipients" />
-    </section>
+    </HelpCard>
   );
 }

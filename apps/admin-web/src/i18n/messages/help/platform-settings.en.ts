@@ -21,6 +21,11 @@ const platformSettings = {
       tip: 'Track the scheduled or manually started cleanup for this retention period.',
       body: 'The status and progress show whether cleanup is still running. Super admins can start a run here.',
     },
+    'recipient-lists': {
+      label: 'Alert recipient lists',
+      tip: 'Review who receives error reports, outage alerts, cost alerts and contact messages.',
+      body: 'Super admins can edit each list by entering one email address per line. The history shows who changed the lists and when.',
+    },
     retention: {
       label: 'Data retention',
       tip: 'How long deleted items can be restored and how long the Errors page keeps records.',
