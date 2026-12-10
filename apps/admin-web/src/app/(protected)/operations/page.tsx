@@ -14,6 +14,8 @@ import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
 import { opsFormats, parseEnv, parseRange } from './model';
 import { ENV_ORDER, EnvNav, Tiles, loadError } from './parts';
+import { HelpCard } from '@/components/help/HelpCard';
+import { Tip } from '@/components/help/Tip';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,9 +56,9 @@ export default async function OperationsOverviewPage({ searchParams }: PageProps
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           {overview?.dataAsOf && (
-            <p className={`text-sm ${overview.stale ? 'text-warning-fg' : 'text-fg-muted'}`} data-testid="ops-data-age" data-stale={overview.stale ? 'true' : 'false'}>
+            <Tip as="p" help="operations.data-age" className={`text-sm ${overview.stale ? 'text-warning-fg' : 'text-fg-muted'}`} data-testid="ops-data-age" data-stale={overview.stale ? 'true' : 'false'}>
               {overview.stale ? t('operations.stale') : fillNodes(t('operations.dataAsOf'), { time: <LocalTime value={overview.dataAsOf} withTime /> })}
-            </p>
+            </Tip>
           )}
         </div>
         <EnvNav envs={envs} env={env} href={href} t={t} />
@@ -76,7 +78,7 @@ export default async function OperationsOverviewPage({ searchParams }: PageProps
             </p>
           )}
           <Tiles o={overview} t={t} f={f} />
-          <section className={`${cardClass} mb-6`} aria-labelledby="ops-alerts-title" data-testid="ops-alerts">
+          <HelpCard help="operations.alerts" className={`${cardClass} mb-6`} aria-labelledby="ops-alerts-title" data-testid="ops-alerts">
             <h2 id="ops-alerts-title" className="text-lg font-semibold text-fg mb-2">{t('operations.alerts.title')}</h2>
             {overview.alerts.length === 0 ? (
               <p className="text-fg-muted" data-testid="ops-alerts-empty">{t('operations.alerts.empty')}</p>
@@ -98,7 +100,7 @@ export default async function OperationsOverviewPage({ searchParams }: PageProps
                 <Link href="/errors" className={linkClass}>{t('operations.alerts.errorsLink')}</Link>
               </>
             )}
-          </section>
+          </HelpCard>
         </>
       )}
 

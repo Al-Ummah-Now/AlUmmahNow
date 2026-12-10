@@ -10,7 +10,7 @@ export function JobStatusChip({ job }: { job: Pick<AdminJob, 'status'> }) {
   const { t } = useLanguage();
   const label = job.status === 'failed' ? t('jobs.failedRetry') : t(`jobs.statuses.${job.status}` as MessageKey);
   return (
-    <Chip tone={jobTone(job.status)} testId="job-status">
+    <Chip tone={jobTone(job.status)} testId="job-status" help="operations.job-status">
       {isActiveJob(job) && <span aria-hidden="true" className="me-1 inline-block h-2 w-2 rounded-full bg-current animate-pulse" />}
       {label}
     </Chip>

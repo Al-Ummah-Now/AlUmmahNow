@@ -10,6 +10,7 @@ import { stackTable } from '@/components/stack-table';
 import type { CostsDashboard } from '@/lib/api/costs-types';
 import type { OpsFormats } from '../operations/model';
 import { sectionNote, sectionTitle } from './sections';
+import { HelpCard } from '@/components/help/HelpCard';
 
 export function AiSpendPanel({ d, t, f, locale }: { d: CostsDashboard; t: Translator; f: OpsFormats; locale: string }) {
   const rows = d.aiByFeature ?? [];
@@ -21,7 +22,7 @@ export function AiSpendPanel({ d, t, f, locale }: { d: CostsDashboard; t: Transl
   const th = 'px-3 py-2 text-start text-xs font-medium text-fg-muted';
   const td = 'px-3 py-2 text-sm tabular-nums text-fg';
   return (
-    <section className="cost-panel min-w-0 p-5 sm:p-6" aria-labelledby="costs-ai-spend-title" data-testid="costs-ai-spend">
+    <HelpCard help="costs.ai-spend" className="cost-panel min-w-0 p-5 sm:p-6" aria-labelledby="costs-ai-spend-title" data-testid="costs-ai-spend">
       <h2 id="costs-ai-spend-title" className={sectionTitle}>{t('costs.aiSpend.title')}</h2>
       <p className={`${sectionNote} mb-4`}>{t('costs.aiSpend.note')}</p>
       <div className="relative overflow-x-auto rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-focus" tabIndex={0} role="region" aria-labelledby="costs-ai-spend-title">
@@ -49,6 +50,6 @@ export function AiSpendPanel({ d, t, f, locale }: { d: CostsDashboard; t: Transl
           </tbody>
         </table>
       </div>
-    </section>
+    </HelpCard>
   );
 }

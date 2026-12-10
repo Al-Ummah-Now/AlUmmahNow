@@ -10,6 +10,7 @@ import { stackTable } from '@/components/stack-table';
 import { LocalTime } from '@/components/LocalTime';
 import { useAgentBlock, type SetAgentBlock } from './useAgentBlock';
 import { appLabel } from './app-label';
+import { HelpCard } from '@/components/help/HelpCard';
 
 const TH = 'text-start px-3 sm:px-4 py-3 text-fg-muted font-medium whitespace-nowrap text-sm';
 const TD = 'px-3 sm:px-4 py-3 align-top text-sm';
@@ -22,7 +23,7 @@ export function AgentUsageTable({ usage, blockedClients, canManage, setBlock }: 
   const { change, busy, error } = useAgentBlock(setBlock);
   const n = (value: number) => formatNumber(value, locale);
   return (
-    <section className={cardClass} aria-labelledby={`${ids}-title`} data-testid="agent-usage">
+    <HelpCard help="operations.agent-usage" className={cardClass} aria-labelledby={`${ids}-title`} data-testid="agent-usage">
       <h2 id={`${ids}-title`} className="text-lg font-semibold text-fg mb-1">{t('agents.usageTitle')}</h2>
       <p className="text-sm text-fg-muted mb-4 max-w-prose">{t('agents.usageHint', { days: usage?.days ?? 7 })}</p>
       {error && <ErrorAlert testId="agent-usage-error">{error}</ErrorAlert>}
@@ -52,7 +53,7 @@ export function AgentUsageTable({ usage, blockedClients, canManage, setBlock }: 
                     <th {...stackTable.rowheader} scope="row" className={`${TD} text-start font-normal`}>
                       <span className="block font-medium text-fg break-all" dir="ltr">{label.name}</span>
                       {label.detail && <span className="block text-xs font-mono text-fg-muted break-all" dir="ltr">{label.detail}</span>}
-                      {blocked && <Chip tone="bad">{t('agents.blocked')}</Chip>}
+                      {blocked && <Chip tone="bad" help="operations.agent-status">{t('agents.blocked')}</Chip>}
                     </th>
                     <td {...stackTable.cell(t('agents.colRequests'))} className={`${TD} text-end tabular-nums`}>{n(c.requests)}</td>
                     <td {...stackTable.cell(t('agents.colPeople'))} className={`${TD} text-end tabular-nums`}>{n(c.users)}</td>
@@ -74,6 +75,6 @@ export function AgentUsageTable({ usage, blockedClients, canManage, setBlock }: 
           </table>
         </div>
       )}
-    </section>
+    </HelpCard>
   );
 }

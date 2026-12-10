@@ -11,6 +11,8 @@ import { cardClass, linkClass } from '@/components/ui';
 import { LocalTime } from '@/components/LocalTime';
 import { Sep } from '@/components/Sep';
 import { metaMark } from '@al-ummah/shared-types';
+import { Tip } from '@/components/help/Tip';
+import type { HelpId } from '@/lib/help/ids';
 export type ChipTone = 'neutral' | 'good' | 'info' | 'warn' | 'bad';
 
 const toneClasses: Record<ChipTone, string> = {
@@ -21,9 +23,21 @@ const toneClasses: Record<ChipTone, string> = {
   bad: 'bg-danger-bg text-danger-fg border border-danger-border',
 };
 
-export function Chip({ tone, children, testId, large = false }: { tone: ChipTone; children: React.ReactNode; testId?: string; large?: boolean }) {
+/**
+ * A status tag. With `help` (a help id) it explains itself: hover, focus or tap shows what the tag
+ * and its colour mean, with a link to the admin help (owner rule 2026-12-09: every tag has a tooltip).
+ */
+export function Chip({ tone, children, testId, large = false, help, detail }: { tone: ChipTone; children: React.ReactNode; testId?: string; large?: boolean; help?: HelpId; detail?: string }) {
+  const className = `inline-flex items-center rounded font-medium whitespace-nowrap ${large ? 'px-3 py-1' : 'px-2 py-0.5 text-xs'} ${toneClasses[tone]}`;
+  if (help) {
+    return (
+      <Tip help={help} detail={detail} data-testid={testId} data-tone={tone} className={className}>
+        {children}
+      </Tip>
+    );
+  }
   return (
-    <span data-testid={testId} className={`inline-flex items-center rounded font-medium whitespace-nowrap ${large ? 'px-3 py-1' : 'px-2 py-0.5 text-xs'} ${toneClasses[tone]}`}>
+    <span data-testid={testId} className={className}>
       {children}
     </span>
   );

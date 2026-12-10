@@ -9,6 +9,8 @@ import type { Translator } from '@/i18n/translate';
 import type { CostDatabase, CostDatabases } from '@/lib/api/costs-types';
 import type { OpsFormats } from './model';
 import { sectionNote, sectionTitle } from '../costs/sections';
+import { HelpCard } from '@/components/help/HelpCard';
+import { Tip } from '@/components/help/Tip';
 
 const th = 'px-3 py-2 font-medium';
 const td = 'px-3 py-2 align-top';
@@ -24,9 +26,9 @@ const FILL = { ok: 'var(--accent)', warn: 'var(--warning-fg)', danger: 'var(--da
 export function ShareBar({ share, label }: { share: number | null; label: string }) {
   const pct = Math.min(100, Math.max(0, (share ?? 0) * 100));
   return (
-    <span className="cost-bar-track mt-1 block h-1.5 w-full min-w-16 overflow-hidden" role="img" aria-label={label}>
-      <span className="block h-full" style={{ width: `${pct > 0 ? Math.max(pct, 2) : 0}%`, background: FILL[shareTone(share)] }} />
-    </span>
+    <Tip help="operations.database-size" icon detail={label} className="cost-bar-track mt-1 block h-1.5 w-full min-w-16 overflow-hidden">
+      <span aria-hidden="true" className="block h-full" style={{ width: `${pct > 0 ? Math.max(pct, 2) : 0}%`, background: FILL[shareTone(share)] }} />
+    </Tip>
   );
 }
 
@@ -57,11 +59,11 @@ function daysText(t: Translator, f: OpsFormats, d: CostDatabase): string {
 export function DatabasesSection({ data, t, f, settings }: { data: CostDatabases; t: Translator; f: OpsFormats; settings?: ReactNode }) {
   const { limits, databases, account } = data;
   return (
-    <section id="databases" className="cost-panel min-w-0 scroll-mt-24 p-5 sm:p-6" aria-labelledby="costs-databases-title" data-testid="costs-databases">
+    <HelpCard help="operations.databases" id="databases" className="cost-panel min-w-0 scroll-mt-24 p-5 sm:p-6" aria-labelledby="costs-databases-title" data-testid="costs-databases">
       <h2 id="costs-databases-title" className={sectionTitle}>{t('costs.databases.title')}</h2>
       <p className={`${sectionNote} mb-4`}>{t('costs.databases.note', { perDb: f.bytes(limits.maxDbBytes), account: f.bytes(limits.accountBytes), pct: f.percent(0.7), days: f.count(60) })}</p>
 
-      <div className="cost-tile mb-4 p-4" data-testid="costs-databases-account">
+      <HelpCard as="div" help="operations.databases-account" className="cost-tile mb-4 p-4" data-testid="costs-databases-account">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <span className="font-medium text-fg">{t('costs.databases.account')}</span>
           {account && <span className="font-semibold text-fg tabular-nums">{f.percent(account.share)}</span>}
@@ -75,7 +77,7 @@ export function DatabasesSection({ data, t, f, settings }: { data: CostDatabases
         ) : (
           <p className="mt-1 text-sm text-fg-muted">{t('costs.databases.accountUnknown')}</p>
         )}
-      </div>
+      </HelpCard>
 
       {databases.length === 0 ? (
         <p className="text-fg-muted" data-testid="costs-databases-empty">{t('costs.databases.empty')}</p>
@@ -141,6 +143,6 @@ export function DatabasesSection({ data, t, f, settings }: { data: CostDatabases
         </>
       )}
       {settings}
-    </section>
+    </HelpCard>
   );
 }

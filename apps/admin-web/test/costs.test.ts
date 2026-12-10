@@ -12,6 +12,7 @@ import { COST_ALERT_DEFAULTS, mergeCostAlertSettings, validateCostCredential, ty
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
 import { createTranslator } from '../src/i18n/translate';
+import { withI18n } from './support/render';
 import { visibleItems, type NavAccess } from '../src/components/shell/nav-model';
 import {
   credentialState,
@@ -290,7 +291,7 @@ function freshDashboard(overrides: Partial<CostsDashboard> = {}): CostsDashboard
 }
 
 describe('costs sections render', () => {
-  const render = (el: React.ReactElement) => renderToStaticMarkup(el as never);
+  const render = (el: React.ReactElement) => renderToStaticMarkup(withI18n(el as never));
   for (const locale of ['en', 'ar'] as const) {
     it(`renders a fresh environment (${locale}) with the token and unset-budget banners and no error`, () => {
       const t = createTranslator(locale);
@@ -322,7 +323,7 @@ describe('costs sections render', () => {
       assert.match(html, /data-testid="costs-budget-unset"/);
       assert.ok(!html.includes('data-testid="costs-budget-meter"'));
       assert.ok(html.includes(locale === 'ar' ? 'غير محددة' : 'Not set'));
-      const spentCard = html.match(/<div class="cost-tile p-4">[^]*?data-testid="costs-spent"[^]*?<\/div>/)?.[0] ?? '';
+      const spentCard = html.match(/<div class="aun-help-card cost-tile p-4"[^>]*>[^]*?data-testid="costs-spent"[^]*?<\/div>/)?.[0] ?? '';
       assert.ok(spentCard.includes(locale === 'ar' ? 'منذ بداية الشهر' : 'Month to date'), `spent card sub-label: ${spentCard}`);
       assert.ok(!spentCard.includes(locale === 'ar' ? 'غير محددة' : 'Not set'), `spent card should not say Not set: ${spentCard}`);
       assert.match(html, /data-stale="true"/);
@@ -435,7 +436,7 @@ describe('costs sections render', () => {
 });
 
 describe('costs audit fixes (AUDIT-2 2026-11-21)', () => {
-  const render = (el: React.ReactElement) => renderToStaticMarkup(el as never);
+  const render = (el: React.ReactElement) => renderToStaticMarkup(withI18n(el as never));
   const h = (c: unknown, props: object) => React.createElement(c as React.FC, props as never);
   const days = Array.from({ length: 30 }, (_, i) => `2026-11-${String(i + 1).padStart(2, '0')}`);
 
@@ -490,7 +491,7 @@ describe('costs audit fixes (AUDIT-2 2026-11-21)', () => {
 });
 
 describe('costs audit fixes, round 3 (AUDIT-2 2026-11-21)', () => {
-  const render = (el: React.ReactElement) => renderToStaticMarkup(el as never);
+  const render = (el: React.ReactElement) => renderToStaticMarkup(withI18n(el as never));
   const h = (c: unknown, props: object) => React.createElement(c as React.FC, props as never);
   const doLine = { key: 'do_requests' as const, used: 1_116_900, included: 1_000_000, billable: 116_900, cost: 0.15, listCost: 0.17, projectedCost: 0.15, source: 'measured' as const, billed: true };
 
@@ -579,7 +580,7 @@ describe('costs audit fixes, round 4 (AUDIT-2 2026-11-21)', () => {
   it('the Images allowance is one form in the row and its note', () => {
     const line = { key: 'images_transformations' as const, used: 0, included: 5000, billable: 0, cost: 0, listCost: 0, projectedCost: 0, source: 'none' as const, billed: true };
     for (const [locale, form] of [['ar', '٥ آلاف'], ['en', '5K']] as const) {
-      const html = renderToStaticMarkup(React.createElement(details.CloudflarePanel as React.FC, { d: freshDashboard({ cloudflare: { billedMtd: 0, billedProjected: 0, listMtd: 0, lines: [line] } }), t: createTranslator(locale), f: opsFormats(locale) } as never) as never);
+      const html = renderToStaticMarkup(withI18n(React.createElement(details.CloudflarePanel as React.FC, { d: freshDashboard({ cloudflare: { billedMtd: 0, billedProjected: 0, listMtd: 0, lines: [line] } }), t: createTranslator(locale), f: opsFormats(locale) } as never) as never));
       const note = html.replace(/\u00a0/g, ' ');
       assert.ok(note.includes(`${form} ${locale === 'ar' ? 'تحويل' : 'a month'}`), `${locale} note uses ${form}`);
     }
@@ -608,7 +609,7 @@ describe('costs audit fixes, round 5 (AUDIT-2 2026-11-21)', () => {
 
   it('Top movers show the monthly impact as an amount under its "Monthly impact" heading', () => {
     const mover = { id: 'd1:qa', label: 'al-ummah-now-reports-qa', product: 'd1' as const, env: 'qa', last7: 1, prev7: 20.79, change: -19.79, monthlyImpact: -84.81 };
-    const html = renderToStaticMarkup(React.createElement(sections.MoversSection as React.FC, { d: freshDashboard({ movers: { up: [], down: [mover] } }), t: createTranslator('ar'), locale: 'ar' } as never) as never);
+    const html = renderToStaticMarkup(withI18n(React.createElement(sections.MoversSection as React.FC, { d: freshDashboard({ movers: { up: [], down: [mover] } }), t: createTranslator('ar'), locale: 'ar' } as never) as never));
     // A name never breaks at its hyphens, on any width (round 6: Arabic phone); a longer one than the tile ends in
     // an ellipsis with the full name on hover or tap, never pushing the table wider than its box (2026-11-30, 390px)
     assert.match(html, /<span dir="ltr" title="al-ummah-now-reports-qa" class="block rtl:text-right truncate">al-ummah-now-reports-qa<\/span>/);
@@ -692,15 +693,16 @@ describe('daily chart on the viewer\'s calendar (as #1665 does for Studio)', () 
   it('each segment\'s title names the UTC days its bar holds', () => {
     const t = createTranslator('en');
     const days = utcDays('2026-11-22');
-    const html = renderToStaticMarkup(
+    const html = renderToStaticMarkup(withI18n(
       React.createElement(TrendChartModule.TrendChart, {
         days, series: sourceOf(days).map((s) => ({ ...s, label: s.key, color: 'red' })), now: Date.parse('2026-11-22T00:30:00Z'), locale: 'en', title: 'Daily spend',
         labels: { chart: 'c', table: 't', day: 'd', total: 'x', empty: 'e' }, testId: 'costs-trend',
         text: { note: t('costs.breakdown.trendNote'), noteToday: t('costs.breakdown.trendNoteToday'), utcLabel: t('costs.breakdown.utcDays'), utcOne: t('costs.breakdown.utcDayOne', { days: '{days}' }), utcTwo: t('costs.breakdown.utcDayTwo', { days: '{days}' }), utcMany: t('costs.breakdown.utcDayMany', { days: '{days}' }), utcSep: t('costs.breakdown.utcDaySep'), detail: t('costs.breakdown.trendDetail', { day: '{day}', total: '{total}', utc: '{utc}' }) },
       }),
-    );
-    // Server render: UTC days, each bar its own UTC day, in the hover titles and the table
-    assert.match(html, /Nov 22 • production: \$22\.00 \(UTC day: Nov 22\)/);
+    ));
+    // Server render: UTC days, each bar its own UTC day, in its tooltip (data-tip lines, read by ChartTips) and the table
+    assert.match(html, /data-day="2026-11-22"[^>]*data-tip="Nov.22\nproduction: \$22\.00\n[^"]*\nUTC day: Nov.22"/);
+    assert.doesNotMatch(html, /<title>/, 'no browser title tooltips on the bars');
     assert.match(html, /<th scope="col"[^>]*>UTC days<\/th>/);
     // A phone has no hover: the chosen bar (today's until one is tapped) is written out under the chart
     assert.match(html, /data-testid="costs-trend-detail" data-day="2026-11-22">Nov 22: \$22\.17 \(UTC day: Nov 22\)</);
@@ -714,13 +716,13 @@ describe('daily chart on the viewer\'s calendar (as #1665 does for Studio)', () 
   it('the table shows plain amounts under one currency caption, unwrapped, so its columns fit in Arabic', () => {
     const t = createTranslator('ar');
     const days = utcDays('2026-11-22');
-    const html = renderToStaticMarkup(
+    const html = renderToStaticMarkup(withI18n(
       React.createElement(TrendChartModule.TrendChart, {
         days, series: sourceOf(days).map((s) => ({ ...s, label: s.key, color: 'red' })), now: Date.parse('2026-11-22T00:30:00Z'), locale: 'ar', title: 'x',
         labels: { chart: 'c', table: 't', day: 'd', total: 'x', empty: 'e', tableUnit: t('costs.breakdown.tableUnit') }, testId: 'costs-trend',
         text: { note: '', noteToday: '', utcLabel: t('costs.breakdown.utcDays'), utcOne: t('costs.breakdown.utcDayOne', { days: '{days}' }), utcTwo: t('costs.breakdown.utcDayTwo', { days: '{days}' }), utcMany: t('costs.breakdown.utcDayMany', { days: '{days}' }), utcSep: t('costs.breakdown.utcDaySep'), detail: t('costs.breakdown.trendDetail', { day: '{day}', total: '{total}', utc: '{utc}' }) },
       }),
-    );
+    ));
     const table = html.slice(html.indexOf('<table'), html.indexOf('</table>'));
     assert.match(table, /<table class="[^"]*whitespace-nowrap/);
     assert.ok(table.includes('المبالغ بالدولار الأمريكي.'));
@@ -777,7 +779,7 @@ describe('AUDIT-2 round 14: line breaks', () => {
       spikes: [{ key: 'ops-cost:spike:production:w1', env: 'production', resourceId: 'w1', name: 'al-ummah-now-videos', day: '2026-11-21', cost: 3, baseline: 0.4 }],
     });
     for (const locale of ['en', 'ar'] as const) {
-      const html = renderToStaticMarkup(React.createElement(sections.AlertLine, { d, alertKey: d.alerts[0].key, t: createTranslator(locale), f: opsFormats(locale) } as never));
+      const html = renderToStaticMarkup(withI18n(React.createElement(sections.AlertLine, { d, alertKey: d.alerts[0].key, t: createTranslator(locale), f: opsFormats(locale) } as never)));
       assert.match(html, /<span dir="ltr" class="whitespace-nowrap" data-testid="costs-alert-name">al-ummah-now-videos<\/span>/, locale);
       assert.ok(html.includes(locale === 'ar' ? 'الإنتاج' : 'Production'), locale);
     }
@@ -797,7 +799,7 @@ describe('AUDIT-2 round 14: line breaks', () => {
 describe('AUDIT-2 round 15: resource names stay whole', () => {
   it('a resource name is one LTR line with its full name as the title, never split at its hyphens', async () => {
     const { TruncatedName } = await import('../src/components/TruncatedName');
-    const html = renderToStaticMarkup(React.createElement(TruncatedName, { name: 'al-ummah-api-videos-stage', testId: 'ops-resource-name' }));
+    const html = renderToStaticMarkup(withI18n(React.createElement(TruncatedName, { name: 'al-ummah-api-videos-stage', testId: 'ops-resource-name' })));
     assert.match(html, /^<span dir="ltr" title="al-ummah-api-videos-stage" class="block rtl:text-right truncate" data-testid="ops-resource-name">al-ummah-api-videos-stage<\/span>$/);
     assert.ok(!html.includes('<wbr') && !html.includes('break-all'));
   });
@@ -806,7 +808,7 @@ describe('AUDIT-2 round 15: resource names stay whole', () => {
 describe('AUDIT-2 round 18: no street plates inside the Costs header card', () => {
   it('the Costs header is an opaque card that opts out of the plates, and the plate rule honours it', async () => {
     const { readFileSync } = await import('node:fs');
-    const html = renderToStaticMarkup(React.createElement(sections.CostsHeader as React.FC, { d: freshDashboard(), t: createTranslator('ar'), f: opsFormats('ar'), now: NOW } as never));
+    const html = renderToStaticMarkup(withI18n(React.createElement(sections.CostsHeader as React.FC, { d: freshDashboard(), t: createTranslator('ar'), f: opsFormats('ar'), now: NOW } as never)));
     assert.match(html, /^<header class="cost-hero[^"]*" data-testid="costs-header" data-solid-surface="">/);
     const css = readFileSync(new URL('../src/app/globals.css', import.meta.url), 'utf8');
     const rule = css.match(/html\.fanous-street #main-content :is\(h1[^{]*/)?.[0] ?? '';
@@ -833,7 +835,7 @@ describe('AUDIT-2 round 18: no street plates inside the Costs header card', () =
 });
 
 describe('every bill line, the whole account and the transcoder (AUN cost-containers)', () => {
-  const render = (el: React.ReactElement) => renderToStaticMarkup(el as never);
+  const render = (el: React.ReactElement) => renderToStaticMarkup(withI18n(el as never));
   const h = (c: unknown, props: object) => React.createElement(c as React.FC, props as never);
   const line = (key: string, used: number, included: number, extra: object = {}) => ({ key, used, included, billable: Math.max(0, used - included), cost: 0, listCost: 0, projectedCost: 0, source: 'measured', billed: true, account: null, ...extra });
   const lines = [
@@ -962,7 +964,7 @@ describe('Trend and drivers: environment filter and views (owner, 2026-12-06, "s
     v = await import('../src/app/(protected)/costs/trendViews');
     toolbar = await import('../src/app/(protected)/costs/TrendToolbar');
   });
-  const render = (el: React.ReactElement) => renderToStaticMarkup(el as never);
+  const render = (el: React.ReactElement) => renderToStaticMarkup(withI18n(el as never));
   const h = (c: unknown, props: object) => React.createElement(c as React.FC, props as never);
   const spark = Array.from({ length: 14 }, (_, i) => `2026-11-${String(i + 7).padStart(2, '0')}`);
   const drv = (id: string, env: 'production' | 'stage' | 'qa', kind: CostsDashboard['drivers'][number]['kind'], mtdUsd: number, idle: number, perDay: number, spike = false): CostsDashboard['drivers'][number] => ({
@@ -1127,7 +1129,7 @@ describe('Trend and drivers: environment filter and views (owner, 2026-12-06, "s
     assert.equal(qaTyped.budget, false);
     const stageTyped = sections.trendSeries(nd, t, 'stage', 'type');
     assert.deepEqual(stageTyped.series.map((s) => s.key), ['total'], 'nothing spent: an empty chart, not a crash');
-    const html = renderToStaticMarkup(React.createElement(sections.TrendPanel as React.FC, { d: { ...nd, settings: { ...nd.settings, budgetUsd: 300 } }, t, f: opsFormats('en'), locale: 'en', env: 'qa', view: 'type' } as never));
+    const html = renderToStaticMarkup(withI18n(React.createElement(sections.TrendPanel as React.FC, { d: { ...nd, settings: { ...nd.settings, budgetUsd: 300 } }, t, f: opsFormats('en'), locale: 'en', env: 'qa', view: 'type' } as never)));
     assert.match(html, /data-by-type="true"/);
     assert.match(html, /data-testid="costs-trend-scope-note"/);
     assert.ok(!html.includes('Daily budget'), 'no account-wide budget line over one env');

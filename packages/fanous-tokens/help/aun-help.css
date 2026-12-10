@@ -29,7 +29,8 @@
 }
 
 /* 22px visible, 44px to touch (the ::before grows the hit area without moving the layout) */
-.aun-help-btn {
+.aun-help-btn,
+.aun-card-help-btn {
   position: relative;
   display: inline-grid;
   place-items: center;
@@ -47,20 +48,24 @@
   cursor: pointer;
   transition: background-color 120ms linear;
 }
-.aun-help-btn::before {
+.aun-help-btn::before,
+.aun-card-help-btn::before {
   content: '';
   position: absolute;
   inset: -11px;
 }
 @media (hover: hover) {
-  .aun-help-btn:hover { background: color-mix(in srgb, var(--fanous-color-primary, #e8b477) 30%, transparent); }
+  .aun-help-btn:hover,
+  .aun-card-help-btn:hover { background: color-mix(in srgb, var(--fanous-color-primary, #e8b477) 30%, transparent); }
 }
-.aun-help-btn[aria-expanded="true"] {
+.aun-help-btn[aria-expanded="true"],
+.aun-card-help-btn[aria-expanded="true"] {
   background: var(--aun-btn-filled-bg);
   color: var(--aun-btn-filled-fg);
   border-color: transparent;
 }
-.aun-help-btn:focus-visible {
+.aun-help-btn:focus-visible,
+.aun-card-help-btn:focus-visible {
   outline: 2px solid var(--fanous-color-focus-ring, currentColor);
   outline-offset: 2px;
 }
@@ -150,4 +155,68 @@
 @keyframes aun-help-in {
   from { opacity: 0; transform: translateY(-4px); }
   to { opacity: 1; transform: none; }
+}
+
+/*
+ * Card help and tooltips (owner rule 2026-12-09: every card has a "!" in a circle, every tag, icon,
+ * colour, bar and chart has a tooltip). The React CardHelp, Tip and ChartTips write:
+ *
+ *   <section class="aun-help-card" data-help-card="costs.budget">       (any card element)
+ *     <span class="aun-card-help">
+ *       <span class="aun-card-help-btn" role="button" tabindex="0" aria-label aria-expanded></span>  ("!" from ::after)
+ *       <span class="aun-help-pop aun-tip-pop" popover="manual">…</span>
+ *     </span>
+ *     …the card…
+ *   </section>
+ *   <span class="aun-tip" tabindex="0" aria-describedby>tag text</span><span class="aun-help-pop aun-tip-pop" popover="manual">…</span>
+ *
+ * The "!" sits at the card's top end corner (right, left in Arabic), the same place on every card;
+ * the card's first line keeps clear of it however long the title is. The bubble is the help popover's
+ * solid surface, placed by the script in the top layer (position: fixed), so nothing clips it.
+ */
+.aun-help-card { position: relative; }
+.aun-card-help {
+  position: absolute;
+  inset-block-start: 10px;
+  inset-inline-end: 10px;
+  z-index: 1;
+  display: inline-flex;
+}
+.aun-help-card > .aun-card-help + * { padding-inline-end: 30px; }
+.aun-card-help-btn { font-size: 14px; }
+/* The "!" as generated content: the card's text (and a test reading it) never gains a stray "!" */
+.aun-card-help-btn::after { content: '!'; }
+
+.aun-tip { cursor: help; }
+.aun-tip:focus { outline: none; }
+.aun-tip:focus-visible {
+  outline: 2px solid var(--fanous-color-focus-ring, currentColor);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.aun-tip-pop {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  z-index: 80;
+  display: none;
+}
+.aun-tip-pop[data-open],
+.aun-tip-pop:popover-open { display: block; }
+.aun-tip-pop .aun-help-title,
+.aun-tip-pop .aun-help-text { display: block; }
+.aun-tip-pop .aun-help-more { display: flex; inline-size: fit-content; }
+.aun-tip-detail {
+  display: block;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.aun-tip-detail:first-child { font-weight: 600; }
+.aun-help-text > .block + .aun-tip-detail { margin-block-start: 4px; font-weight: 400; }
+
+.aun-chart-tips [data-tip] { cursor: help; outline: none; }
+.aun-chart-tips [data-tip]:focus-visible > :is(rect, circle) {
+  stroke: var(--fanous-color-focus-ring, currentColor) !important;
+  stroke-width: 2px;
 }

@@ -11,6 +11,7 @@ import { Chip, EmptyState, type ChipTone } from '@/components/content/parts';
 import { stackTable } from '@/components/stack-table';
 import { LocalTime } from '@/components/LocalTime';
 import { UserName } from '@/components/audit/UserName';
+import { HelpCard } from '@/components/help/HelpCard';
 
 const TH = 'text-start px-3 sm:px-4 py-3 text-fg-muted font-medium whitespace-nowrap text-sm';
 const TD = 'px-3 sm:px-4 py-3 align-top text-sm';
@@ -55,7 +56,7 @@ export function AgentPullsTable({ pulls, status }: { pulls: PullJobRow[] | null;
   const ids = useId();
   const n = (value: number) => formatNumber(value, locale);
   return (
-    <section className={cardClass} aria-labelledby={`${ids}-title`} data-testid="agent-pulls">
+    <HelpCard help="operations.agent-pulls" className={cardClass} aria-labelledby={`${ids}-title`} data-testid="agent-pulls">
       <h2 id={`${ids}-title`} className="text-lg font-semibold text-fg mb-1">{t('agents.pullsTitle')}</h2>
       <p className="text-sm text-fg-muted mb-4 max-w-prose">{t('agents.pullsHint', { retries: n(AGENT_PULL_MAX_RETRIES) })}</p>
       <nav aria-label={t('agents.pullsFilter')} className="mb-4 flex flex-wrap gap-2" data-testid="agent-pulls-filters">
@@ -103,7 +104,7 @@ export function AgentPullsTable({ pulls, status }: { pulls: PullJobRow[] | null;
                       <span className="block text-xs text-fg-muted"><UserName id={p.userId} showEmail={false} /></span>
                     </th>
                     <td {...stackTable.cell(t('agents.colStatus'))} className={TD}>
-                      <Chip tone={shown.tone}>{t(shown.label)}</Chip>
+                      <Chip tone={shown.tone} help="operations.agent-status">{t(shown.label)}</Chip>
                       {p.status === 'pulling' && <span className="ms-2 tabular-nums text-fg-muted">{formatPercent(locale, progress)}</span>}
                       {p.attempts > 0 && p.status !== 'done' && <span className="block text-xs text-fg-muted">{t('agents.pullAttempts', { count: n(p.attempts) })}</span>}
                     </td>
@@ -120,6 +121,6 @@ export function AgentPullsTable({ pulls, status }: { pulls: PullJobRow[] | null;
           </table>
         </div>
       )}
-    </section>
+    </HelpCard>
   );
 }

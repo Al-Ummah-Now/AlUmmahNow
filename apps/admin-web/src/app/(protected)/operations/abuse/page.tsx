@@ -13,6 +13,8 @@ import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
 import { stackTable } from '@/components/stack-table';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { HelpCard } from '@/components/help/HelpCard';
+import { TruncatedName } from '@/components/TruncatedName';
 export const dynamic = 'force-dynamic';
 
 interface PageProps {
@@ -98,17 +100,17 @@ export default async function AbusePage({ searchParams }: PageProps) {
       )}
       {summary && (
         <>
-          <section id={settingAnchorId('operations-abuse')} className={`mb-6 ${SETTING_SECTION_CLASS}`} aria-labelledby="abuse-totals-title" data-testid="abuse-totals">
+          <HelpCard help="operations.abuse-totals" id={settingAnchorId('operations-abuse')} className={`mb-6 ${SETTING_SECTION_CLASS}`} aria-labelledby="abuse-totals-title" data-testid="abuse-totals">
             <h2 id="abuse-totals-title" className="text-xl font-semibold text-fg mb-3">{t('abusePage.totals')}</h2>
             <dl className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
               {ABUSE_KINDS.map((kind) => (
-                <div key={kind} className={`${cardClass} !p-4`} data-testid={`abuse-total-${kind}`}>
+                <HelpCard as="div" help="operations.abuse-total" key={kind} className={`${cardClass} !p-4`} data-testid={`abuse-total-${kind}`}>
                   <dt className="text-sm text-fg-muted">{kindLabel(kind)}</dt>
                   <dd className="text-2xl font-semibold text-fg tabular-nums">{number(summary!.totals[kind] ?? 0)}</dd>
-                </div>
+                </HelpCard>
               ))}
             </dl>
-          </section>
+          </HelpCard>
 
           <section aria-labelledby="abuse-endpoints-title" data-testid="abuse-endpoints">
             <h2 id="abuse-endpoints-title" className="text-xl font-semibold text-fg mb-3">{t('abusePage.byEndpoint')}</h2>
@@ -128,7 +130,7 @@ export default async function AbusePage({ searchParams }: PageProps) {
                   <tbody {...stackTable.rowgroup}>
                     {summary.rows.map((r) => (
                       <tr {...stackTable.row} key={`${r.app}|${r.endpoint}|${r.kind}`} className="border-b border-border" data-testid="abuse-row">
-                        <td {...stackTable.cell(t('abusePage.endpoint'))} className="py-2 pe-4 font-mono"><span dir="ltr" className="inline-block max-w-full truncate align-bottom" title={r.endpoint}>{r.endpoint}</span></td>
+                        <td {...stackTable.cell(t('abusePage.endpoint'))} className="py-2 pe-4 font-mono"><TruncatedName name={r.endpoint} /></td>
                         <td {...stackTable.cell(t('abusePage.app'))} className="py-2 pe-4">{r.app}</td>
                         <td {...stackTable.cell(t('abusePage.kind'))} className="py-2 pe-4">{kindLabel(r.kind)}</td>
                         <td {...stackTable.cell(t('abusePage.count'))} className="py-2 text-end tabular-nums">{number(r.count)}</td>

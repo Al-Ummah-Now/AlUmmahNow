@@ -17,6 +17,7 @@ import { Select } from '@/components/select/Select';
 import { fieldClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
 import { FeedbackLine, useCostAction } from './useCostAction';
 import { rateNameKey, ratesByGroup, ratesFormOf, ratesInputOf, rateUnit, type RatesForm, type RatesProblem, type ScheduledRow } from './rates-form';
+import { HelpCard } from '@/components/help/HelpCard';
 
 const EMPTY_ROW = (key: CostRateKey = 'r2_storage_gb'): ScheduledRow => ({ effectiveDate: '', key, value: '', note: '' });
 
@@ -68,7 +69,7 @@ export function CostRatesForm({ view }: { view: CostRatesView }) {
   const updated = view.setting.updatedAt ? t('costs.rates.updatedBy', { name: view.setting.updatedByName ?? view.setting.updatedBy ?? '—', date: day(view.setting.updatedAt.slice(0, 10)) }) : null;
 
   return (
-    <section id="rates" className="cost-panel min-w-0 scroll-mt-24 p-5 sm:p-6" aria-labelledby="costs-rates-title" data-testid="costs-rates">
+    <HelpCard help="costs.rates" id="rates" className="cost-panel min-w-0 scroll-mt-24 p-5 sm:p-6" aria-labelledby="costs-rates-title" data-testid="costs-rates">
       <h2 id="costs-rates-title" className="text-lg font-semibold text-fg">{t('costs.rates.title')}</h2>
       <p className="mt-1 text-sm text-fg-muted">{t('costs.rates.note')}</p>
       {updated && <p className="mt-1 text-xs text-fg-muted" data-testid="costs-rates-updated">{updated}</p>}
@@ -204,6 +205,6 @@ export function CostRatesForm({ view }: { view: CostRatesView }) {
         </button>
         <FeedbackLine feedback={feedback} testId="costs-rates-feedback" />
       </form>
-    </section>
+    </HelpCard>
   );
 }

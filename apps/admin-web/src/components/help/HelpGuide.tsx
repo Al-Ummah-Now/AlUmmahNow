@@ -6,6 +6,8 @@
 import Link from '@/components/AppLink';
 import { getI18n } from '@/i18n/server';
 import type { LocalizedEntry } from '@/lib/help/content';
+import type { HelpItemArea } from '@/lib/help/ids';
+import { HELP_ITEM_ROUTES, type HelpItemSection } from '@/lib/help/items';
 import { RichText } from './RichText';
 
 const term = 'text-sm font-semibold text-fg';
@@ -16,6 +18,7 @@ export async function HelpEntryCard({ entry, settingHref }: { entry: LocalizedEn
   return (
     <section
       id={entry.anchor}
+      data-help-exempt="a section of the admin help itself"
       aria-labelledby={titleId}
       className="aun-card-pad bg-surface border border-border scroll-mt-24 rounded-[var(--aun-radius-card)] target:outline target:outline-2 target:outline-offset-4 target:outline-[var(--fanous-color-primary)]"
       data-testid="help-entry"
@@ -44,7 +47,7 @@ export async function HelpEntryCard({ entry, settingHref }: { entry: LocalizedEn
                   <li key={o.value} className="text-sm text-fg">
                     <span className="font-medium">{o.label}</span>
                     {o.default && (
-                      <span className="ms-2 rounded-full border border-border px-2 py-0.5 text-xs text-fg-muted" data-testid="help-entry-default">
+                      <span className="ms-2 rounded-full border border-border px-2 py-0.5 text-xs text-fg-muted" data-testid="help-entry-default" data-help-exempt="a tag inside the admin help, which its section explains">
                         {t('adminHelp.defaultTag')}
                       </span>
                     )}
@@ -106,6 +109,47 @@ export async function HelpEntryCard({ entry, settingHref }: { entry: LocalizedEn
       <div className="aun-actions">
         <Link href={settingHref} className="aun-btn aun-btn-filled" data-testid="help-entry-go">
           {t('adminHelp.goToSetting')}
+        </Link>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * The cards and signs of an area's pages (owner rule 2026-12-09): one solid section per help id at the
+ * anchor its "!" or tooltip links to (`/help/<area>#<name>`), with the tooltip's short text and the
+ * whole explanation.
+ */
+export async function HelpItemSections({ area, sections }: { area: HelpItemArea; sections: HelpItemSection[] }) {
+  const { t } = await getI18n();
+  return (
+    <section className="mt-10" aria-labelledby="help-items-title" data-testid="help-items">
+      <h2 id="help-items-title" className="text-2xl font-semibold text-fg">{t('help.ui.cardsTitle')}</h2>
+      <p className="mt-1 max-w-3xl text-fg-muted">{t('help.ui.cardsIntro')}</p>
+      <div className="mt-4 space-y-4">
+        {sections.map((s) => (
+          <section
+            key={s.id}
+            id={s.anchor}
+            aria-labelledby={`${s.anchor}-title`}
+            className="aun-card-pad bg-surface border border-border scroll-mt-24 rounded-[var(--aun-radius-card)] target:outline target:outline-2 target:outline-offset-4 target:outline-[var(--fanous-color-primary)]"
+            data-testid="help-item"
+            data-help-id={s.id}
+            data-kind={s.kind}
+            data-help-exempt="a section of the guide: the card the ! links to"
+          >
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <h3 id={`${s.anchor}-title`} className="text-lg font-semibold text-fg">{s.label}</h3>
+              <span className="rounded-full border border-border px-2 py-0.5 text-xs text-fg-muted" data-help-exempt="names the kind of the section it heads">{t(`help.ui.kinds.${s.kind}`)}</span>
+            </div>
+            <p className="mt-1 font-medium text-fg">{s.tip}</p>
+            <p className="mt-2 text-sm text-fg">{s.body}</p>
+          </section>
+        ))}
+      </div>
+      <div className="aun-actions">
+        <Link href={HELP_ITEM_ROUTES[area]} className="aun-btn aun-btn-filled" data-testid="help-items-go">
+          {t('help.ui.openPage')}
         </Link>
       </div>
     </section>

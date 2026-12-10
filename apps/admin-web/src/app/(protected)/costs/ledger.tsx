@@ -25,6 +25,9 @@ import type { Locale } from '@/i18n/config';
 import type { CostsDashboard } from '@/lib/api/costs-types';
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
+import { HelpCard } from '@/components/help/HelpCard';
+import { ChartTips, Tip } from '@/components/help/Tip';
+import type { HelpId } from '@/lib/help/ids';
 import { settingHref } from '@/components/settings/anchor';
 import type { SettingId } from '@/lib/settings-relations';
 import type { OpsFormats } from '../operations/model';
@@ -84,9 +87,9 @@ const td = 'px-3 py-2 align-top';
 
 export function ProvenanceBadge({ p, t, testId }: { p: CostProvenance; t: Translator; testId?: string }) {
   return (
-    <span className="cost-pill whitespace-nowrap" data-tone={PROV_TONE[p]} data-provenance={p} data-testid={testId}>
+    <Tip help="costs.provenance" className="cost-pill whitespace-nowrap" data-tone={PROV_TONE[p]} data-provenance={p} data-testid={testId}>
       {t(`costs.ledger.prov.${p}`)}
-    </span>
+    </Tip>
   );
 }
 
@@ -115,6 +118,7 @@ function FilterLink({ href, active, children, testId }: { href: string; active: 
       aria-current={active ? 'page' : undefined}
       className={`cost-pill whitespace-nowrap no-underline ${active ? 'ring-2 ring-accent text-fg font-semibold' : 'text-fg-muted hover:text-fg'}`}
       data-testid={testId}
+      data-help-exempt="a filter link: its text says what it shows"
     >
       {children}
     </Link>
@@ -290,36 +294,40 @@ function UnreadDetails({ l, t, access, jobs, testId }: { l: CostLedgerLine; t: T
 // Totals, days, lines, meters
 // ---------------------------------------------------------------------------------------------
 
-function Tile({ label, value, note, badge, testId }: { label: string; value: string; note?: React.ReactNode; badge: React.ReactNode; testId: string }) {
+function Tile({ help, label, value, note, badge, testId }: { help: HelpId; label: string; value: string; note?: React.ReactNode; badge: React.ReactNode; testId: string }) {
   return (
-    <div className="cost-tile min-w-0 p-4" data-testid={testId}>
+    <HelpCard as="div" help={help} className="cost-tile min-w-0 p-4" data-testid={testId}>
       {/* The label, then the badge on a row of its own: the same place on every tile */}
       <p className="text-sm text-fg-muted">{label}</p>
       <div className="mt-1 min-w-0" data-testid={`${testId}-badge`}>{badge}</div>
       <p className="mt-1 text-2xl font-bold tabular-nums text-fg [overflow-wrap:anywhere]" data-testid={`${testId}-value`}>{value.replace(/ /g, ' ')}</p>
       {note && <p className="mt-1 text-xs text-fg-muted">{note}</p>}
-    </div>
+    </HelpCard>
   );
 }
 
 function DailyBars({ days, t, f }: Omit<Common, 'locale'> & { days: ReturnType<typeof sumLedgerLines>['days'] }) {
   const max = Math.max(0, ...days.map((d) => d.usd));
   return (
-    <div className="flex h-28 items-end gap-0.5 sm:gap-1" role="img" aria-label={t('costs.ledger.daily.chartLabel', { count: days.length })} data-testid="costs-ledger-bars">
-      {days.map((d) => {
+    <ChartTips help="costs.ledger-daily" className="flex h-28 items-end gap-0.5 sm:gap-1" role="group" aria-label={t('costs.ledger.daily.chartLabel', { count: days.length })} testId="costs-ledger-bars">
+      {days.map((d, i) => {
         const h = max > 0 && d.usd > 0 ? Math.max(6, (d.usd / max) * 100) : 3;
         const color = PROV_COLOR[d.provenance];
+        const lines = [`${f.day(d.day)}: ${f.usd(d.usd)}`, t(`costs.ledger.prov.${d.provenance}`), ...(d.complete ? [] : [t('costs.ledger.daily.soFar')])];
         return (
           <span
             key={d.day}
-            title={`${f.day(d.day)}: ${f.usd(d.usd)} · ${t(`costs.ledger.prov.${d.provenance}`)}${d.complete ? '' : ` · ${t('costs.ledger.daily.soFar')}`}`}
+            role="img"
+            aria-label={lines.join(t('common.sep'))}
+            data-tip={lines.join('\n')}
+            tabIndex={i === days.length - 1 ? 0 : -1}
             className="min-w-0 flex-1 rounded-t-sm"
             style={{ height: `${h}%`, background: color, opacity: d.complete ? 1 : 0.55 }}
             data-day={d.day}
           />
         );
       })}
-    </div>
+    </ChartTips>
   );
 }
 
@@ -448,9 +456,15 @@ function QuotaList({ rows, t, f, locale, testId, access, jobs }: Common & { rows
             <p className="min-w-0 font-medium text-fg [overflow-wrap:anywhere]"><bdi>{meterName(m, t)}</bdi></p>
             <div className="mt-1 min-w-0" data-testid={`costs-quota-${m.key}-badge`}>{prov.badge}</div>
             {share !== null && (
-              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-2" aria-hidden="true">
-                <span className="block h-full rounded-full" style={{ width: `${Math.max(2, share * 100)}%`, background: over ? 'var(--danger-fg)' : share >= 0.8 ? 'var(--warning-fg)' : 'var(--accent)' }} />
-              </div>
+              <Tip
+                as="div"
+                help="costs.quota-bar"
+                icon
+                detail={`${amount(m, m.today ? m.today.used : m.used, t, f, locale)} / ${allowanceText(m, t, f, locale)}`}
+                className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-2"
+              >
+                <span aria-hidden="true" className="block h-full rounded-full" style={{ width: `${Math.max(2, share * 100)}%`, background: over ? 'var(--danger-fg)' : share >= 0.8 ? 'var(--warning-fg)' : 'var(--accent)' }} />
+              </Tip>
             )}
             <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
               <dt className="text-fg-muted">{t(m.unit === 'gb' && m.key.endsWith('_storage_gb') ? 'costs.ledger.quota.size' : 'costs.ledger.quota.usedMonth')}</dt>
@@ -501,23 +515,23 @@ function PlansCard({ ledger, t, f, form }: Omit<Common, 'locale'> & { ledger: Co
     return { on, why };
   };
   return (
-    <section id="costs-plans" className="cost-panel min-w-0 scroll-mt-24 p-5 sm:p-6" aria-labelledby="costs-plans-title" data-testid="costs-plans">
+    <HelpCard help="costs.plans" id="costs-plans" className="cost-panel min-w-0 scroll-mt-24 p-5 sm:p-6" aria-labelledby="costs-plans-title" data-testid="costs-plans">
       <h2 id="costs-plans-title" className={sectionTitle}>{t('costs.ledger.plans.title')}</h2>
       <p className={sectionNote}>{t('costs.ledger.plans.note', { fee: f.usd(5) })}</p>
       <dl className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
         {(['workers_paid', 'r2_paid'] as const).map((k) => {
           const s = state(k);
           return (
-            <div key={k} className="cost-tile min-w-0 p-3" data-testid={`costs-plan-${k}`} data-on={String(p[k].on)} data-source={p[k].source}>
+            <HelpCard as="div" help="costs.plan-state" key={k} className="cost-tile min-w-0 p-3" data-testid={`costs-plan-${k}`} data-on={String(p[k].on)} data-source={p[k].source}>
               <dt className="text-sm text-fg-muted">{t(`costs.ledger.plans.keys.${k}`)}</dt>
               <dd className="mt-1 font-semibold text-fg">{s.on}</dd>
               <dd className="mt-1 text-xs text-fg-muted">{s.why}</dd>
-            </div>
+            </HelpCard>
           );
         })}
       </dl>
       {form ?? <p className="mt-3 text-sm text-fg-muted">{t('costs.ledger.plans.superAdmin')}</p>}
-    </section>
+    </HelpCard>
   );
 }
 
@@ -596,7 +610,7 @@ export function LedgerSection({ d, t, f, locale, filter, access, plansForm, rela
   const showPlans = !filter.vendor || (filter.vendor === 'cloudflare' && (!filter.product || filter.product === 'plan'));
   return (
     <>
-      <section id="costs-ledger" className="cost-panel min-w-0 scroll-mt-24 space-y-5 p-5 sm:p-6" aria-labelledby="costs-ledger-title" data-testid="costs-ledger" data-vendor={filter.vendor ?? 'all'} data-product={filter.product ?? ''}>
+      <HelpCard help="costs.ledger" id="costs-ledger" className="cost-panel min-w-0 scroll-mt-24 space-y-5 p-5 sm:p-6" aria-labelledby="costs-ledger-title" data-testid="costs-ledger" data-vendor={filter.vendor ?? 'all'} data-product={filter.product ?? ''}>
         <div>
           <h2 id="costs-ledger-title" className={sectionTitle}>{t('costs.ledger.title', { scope })}</h2>
           <p className={sectionNote}>{t('costs.ledger.note')}</p>
@@ -604,20 +618,20 @@ export function LedgerSection({ d, t, f, locale, filter, access, plansForm, rela
         <CostFilterBar filter={filter} t={t} />
         <AccessNotices lines={lines} t={t} f={f} locale={locale} access={access} jobs={d.jobs ?? []} />
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <Tile label={t('costs.ledger.mtd')} value={f.usd(total.mtd)} badge={totalBadge(total.provenance, 'costs-ledger-mtd-provenance')} testId="costs-ledger-mtd"
+          <Tile help="costs.ledger-mtd" label={t('costs.ledger.mtd')} value={f.usd(total.mtd)} badge={totalBadge(total.provenance, 'costs-ledger-mtd-provenance')} testId="costs-ledger-mtd"
             note={estimated.length ? estimated.map((l) => t('costs.ledger.estimateWasLine', { line: lineName(l, t), estimate: f.usd(l.estimateMtd!), actual: f.usd(l.mtd) })).join(t('costs.ledger.listSep')) : undefined} />
-          <Tile label={t('costs.ledger.todaySoFar')} value={f.usd(total.today)} badge={<ProvenanceBadge p={total.todayProvenance} t={t} />} testId="costs-ledger-today" />
-          <Tile label={t('costs.ledger.projected')} value={f.usd(total.projected)} badge={totalBadge(total.provenance === 'final' ? 'measured' : total.provenance, 'costs-ledger-projected-provenance')} testId="costs-ledger-projected" note={<>{t('costs.ledger.projectedNote')}<BurstNotes bursts={ledger.bursts ?? []} lines={lines} t={t} f={f} locale={locale} /></>} />
+          <Tile help="costs.ledger-today" label={t('costs.ledger.todaySoFar')} value={f.usd(total.today)} badge={<ProvenanceBadge p={total.todayProvenance} t={t} />} testId="costs-ledger-today" />
+          <Tile help="costs.ledger-projected" label={t('costs.ledger.projected')} value={f.usd(total.projected)} badge={totalBadge(total.provenance === 'final' ? 'measured' : total.provenance, 'costs-ledger-projected-provenance')} testId="costs-ledger-projected" note={<>{t('costs.ledger.projectedNote')}<BurstNotes bursts={ledger.bursts ?? []} lines={lines} t={t} f={f} locale={locale} /></>} />
         </div>
         <div>
           <h3 className="mb-2 text-sm font-semibold text-fg">{t('costs.ledger.daily.title')}</h3>
           <DailyBars days={total.days} t={t} f={f} />
           <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted" data-testid="costs-ledger-legend">
             {(['final', 'measured', 'estimate', 'no_access'] as const).map((p) => (
-              <span key={p} className="inline-flex items-center gap-1">
+              <Tip key={p} help="costs.provenance" className="inline-flex items-center gap-1">
                 <span aria-hidden="true" className="inline-block h-2 w-2 rounded-sm" style={{ background: PROV_COLOR[p] }} />
                 {t(`costs.ledger.prov.${p}`)}
-              </span>
+              </Tip>
             ))}
             <span>{t('costs.ledger.daily.fadedSoFar')}</span>
           </p>
@@ -633,7 +647,7 @@ export function LedgerSection({ d, t, f, locale, filter, access, plansForm, rela
           <QuotaRows lines={lines} t={t} f={f} locale={locale} access={access} jobs={d.jobs ?? []} />
         </div>
         {related}
-      </section>
+      </HelpCard>
       {showPlans && <PlansCard ledger={ledger} t={t} f={f} form={access.manage ? plansForm : null} />}
     </>
   );

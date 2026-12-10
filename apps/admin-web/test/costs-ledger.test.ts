@@ -7,7 +7,7 @@ import Module from 'node:module';
 import { before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import * as React from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { renderStatic } from './support/render';
 import type { CostJobProgress, CostLedger, CostLedgerLine } from '@al-ummah/shared-types';
 import { createTranslator } from '../src/i18n/translate';
 import { opsFormats } from '../src/app/(protected)/operations/model';
@@ -109,7 +109,7 @@ function visibleText(html: string): string {
   return out;
 }
 
-const render = (el: React.ReactElement) => renderToStaticMarkup(el as never);
+const render = (el: React.ReactElement) => renderStatic(el as never);
 const page = (locale: 'en' | 'ar', filter: { vendor: null | 'cloudflare' | 'deepl' | 'containers'; product: null | 'workers_ai' | 'containers' }, manage = false, d: Partial<CostsDashboard> = {}) =>
   render(
     React.createElement(

@@ -2,10 +2,13 @@
  * Several series per day as stacked bars, server-rendered SVG in the style of TimeSeriesChart
  * (shared rules, docs: analytics-charts): a 0-based value axis on round ticks (shared niceScale)
  * on the reading side (right in Arabic) with time running from it, a hairline of the surface
- * between segments so neighbouring colours stay apart, a legend with each series' total, hover
- * titles per segment, and a <details> table as the text alternative. No hooks.
+ * between segments so neighbouring colours stay apart, a legend with each series' total, a tooltip
+ * per day (ChartTips: hover, focus with the arrow keys, or tap: the day, each series, the total) and
+ * a <details> table as the text alternative. No hooks of its own.
  */
 import { labelIndices, metaSeparator, niceScale, numberFormat } from '@al-ummah/shared-types';
+import { ChartTips, Tip } from '@/components/help/Tip';
+import type { HelpId } from '@/lib/help/ids';
 
 export interface StackedSeries {
   key: string;
@@ -17,6 +20,8 @@ export interface StackedSeries {
 }
 
 export interface StackedBarChartProps {
+  /** The chart's help id: the day tooltips and the legend link to its guide section. */
+  help?: HelpId;
   title: string;
   days: readonly string[];
   series: readonly StackedSeries[];
@@ -32,15 +37,15 @@ export interface StackedBarChartProps {
    * name on every tick crowds and clips the axis in Arabic.
    */
   axisUnit?: string;
-  /** Appended to each segment's hover title for that day as "(dayNoteLabel: note)" (e.g. which UTC days the bar holds). */
+  /** Added to the day's tooltip as "dayNoteLabel: note" (e.g. which UTC days the bar holds). */
   dayNote?: (index: number) => string | undefined;
   /** The table column for `dayNote`, so the note is in the text alternative too. */
   dayNoteLabel?: string;
-  /** The hover title's note for a day, already labelled (e.g. "UTC days: Nov 21, Nov 22"); replaces "dayNoteLabel: dayNote". */
+  /** The tooltip's note for a day, already labelled (e.g. "UTC days: Nov 21, Nov 22"); replaces "dayNoteLabel: dayNote". */
   dayNoteTitle?: (index: number) => string | undefined;
   /** The table's amounts, when they differ from the chart's (e.g. plain numbers under one currency caption, `labels.tableUnit`). */
   tableFormat?: (v: number) => string;
-  /** A bar chosen by tap or click (hover titles don't exist on touch screens); drawn outlined. */
+  /** A bar chosen by tap or click; drawn outlined. */
   selected?: number;
   onSelect?: (index: number) => void;
   testId: string;
@@ -65,7 +70,7 @@ const TOP = 12;
 const UNIT_TOP = 32;
 const BOTTOM = 26;
 
-export function StackedBarChart({ title, days, series, locale, format, dayLabel, labels, reference, axisUnit, dayNote, dayNoteLabel, dayNoteTitle, tableFormat, selected, onSelect, testId }: StackedBarChartProps) {
+export function StackedBarChart({ help, title, days, series, locale, format, dayLabel, labels, reference, axisUnit, dayNote, dayNoteLabel, dayNoteTitle, tableFormat, selected, onSelect, testId }: StackedBarChartProps) {
   const rtl = /^ar\b/.test(locale);
   const totals = days.map((_, i) => series.reduce((s, x) => s + (x.values[i] ?? 0), 0));
   const top = Math.max(0, ...totals, reference?.value ?? 0);
@@ -94,7 +99,7 @@ export function StackedBarChart({ title, days, series, locale, format, dayLabel,
         className={`h-auto w-full text-fg-muted ${g.className}`}
         // Day labels are centred on their bars, so the end ones may reach into the panel's padding
         style={{ direction: 'ltr', overflow: 'visible' }}
-        role="img"
+        role="group"
         aria-label={labels.chart}
         data-geometry={main ? 'desktop' : 'phone'}
       >
@@ -115,18 +120,29 @@ export function StackedBarChart({ title, days, series, locale, format, dayLabel,
           days.map((day, i) => {
             let base = 0;
             const note = dayNoteTitle ? dayNoteTitle(i) : dayNote?.(i) && (dayNoteLabel ? `${dayNoteLabel}: ${dayNote(i)}` : dayNote(i));
+            // The day's tooltip: the day, each series it has, the total, then its note
+            const tip = [
+              dayLabel(day),
+              ...series.filter((s) => (s.values[i] ?? 0) > 0).map((s) => `${s.label}: ${format(s.values[i] ?? 0)}`),
+              `${labels.total}: ${format(totals[i])}`,
+              note,
+            ].filter(Boolean) as string[];
             return (
               <g
                 key={day}
                 data-testid={tid(`${testId}-bar`)}
                 data-day={main ? day : undefined}
                 data-total={main ? totals[i].toFixed(2) : undefined}
+                role="img"
+                aria-label={tip.join(metaSeparator(locale))}
+                data-tip={tip.join('\n')}
+                tabIndex={i === n - 1 ? 0 : -1}
                 data-selected={main && selected === i ? 'true' : undefined}
                 onClick={onSelect ? () => onSelect(i) : undefined}
                 style={onSelect ? { cursor: 'pointer' } : undefined}
               >
-                {/* The whole column is the tap target, not just the (maybe tiny) bar */}
-                {onSelect && <rect x={x(i) - (slot - barW) / 2} y={top0} width={slot} height={g.h - top0 - BOTTOM} fill="transparent" />}
+                {/* The whole column is the hover and tap target, not just the (maybe tiny) bar */}
+                <rect x={x(i) - (slot - barW) / 2} y={top0} width={slot} height={g.h - top0 - BOTTOM} fill="transparent" />
                 {series.map((s) => {
                   const v = s.values[i] ?? 0;
                   if (v <= 0) return null;
@@ -134,9 +150,7 @@ export function StackedBarChart({ title, days, series, locale, format, dayLabel,
                   base += v;
                   const y1 = y(base);
                   return (
-                    <rect key={s.key} x={x(i)} y={y1} width={barW} height={Math.max(0.5, y0 - y1)} style={{ fill: s.color, stroke: 'var(--surface)' }} strokeWidth="0.75">
-                      <title>{`${dayLabel(day)}${metaSeparator(locale)}${s.label}: ${format(v)}${note ? ` (${note})` : ''}`}</title>
-                    </rect>
+                    <rect key={s.key} x={x(i)} y={y1} width={barW} height={Math.max(0.5, y0 - y1)} style={{ fill: s.color, stroke: 'var(--surface)' }} strokeWidth="0.75" />
                   );
                 })}
                 {selected === i && totals[i] > 0 && (
@@ -147,9 +161,7 @@ export function StackedBarChart({ title, days, series, locale, format, dayLabel,
           })}
         {reference && reference.value > 0 && !empty && (
           <g data-testid={tid(`${testId}-reference`)}>
-            <line x1={plotStart} x2={plotEnd} y1={y(reference.value)} y2={y(reference.value)} style={{ stroke: 'var(--danger-fg)' }} strokeDasharray="6 4" strokeWidth="1.5">
-              <title>{reference.label}</title>
-            </line>
+            <line x1={plotStart} x2={plotEnd} y1={y(reference.value)} y2={y(reference.value)} style={{ stroke: 'var(--danger-fg)' }} strokeDasharray="6 4" strokeWidth="1.5" pointerEvents="none" />
           </g>
         )}
         {ticksAt.map((i) => (
@@ -174,20 +186,20 @@ export function StackedBarChart({ title, days, series, locale, format, dayLabel,
       <figcaption className="mb-2 font-medium text-fg">{title}</figcaption>
       <ul className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-sm" data-testid={`${testId}-legend`}>
         {series.map((s) => (
-          <li key={s.key} className="inline-flex items-center gap-1.5 text-fg-muted">
+          <Tip as="li" key={s.key} help={help} text={help ? undefined : s.label} detail={`${s.label}: ${format(seriesTotal(s))}`} className="inline-flex items-center gap-1.5 text-fg-muted">
             <span aria-hidden="true" className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: s.color }} />
             <span className="text-fg">{s.label}</span>
             <span className="tabular-nums">{format(seriesTotal(s))}</span>
-          </li>
+          </Tip>
         ))}
         {reference && reference.value > 0 && (
-          <li className="inline-flex items-center gap-1.5 text-fg-muted" data-testid={`${testId}-reference-key`}>
+          <Tip as="li" help={help} text={help ? undefined : reference.label} detail={`${reference.label}: ${format(reference.value)}`} className="inline-flex items-center gap-1.5 text-fg-muted" data-testid={`${testId}-reference-key`}>
             <span aria-hidden="true" className="inline-block w-4 border-t-2 border-dashed" style={{ borderColor: 'var(--danger-fg)' }} />
             <span className="text-fg">{reference.label}</span>
-          </li>
+          </Tip>
         )}
       </ul>
-      <div className="relative">
+      <ChartTips help={help} className="relative" testId={`${testId}-plot`}>
         {plot(DESKTOP, true)}
         {plot(PHONE, false)}
         {empty && (
@@ -195,7 +207,7 @@ export function StackedBarChart({ title, days, series, locale, format, dayLabel,
             {labels.empty}
           </p>
         )}
-      </div>
+      </ChartTips>
       <details className="mt-2 text-sm">
         <summary className="cursor-pointer text-fg-muted underline">{labels.table}</summary>
         <div className="relative overflow-x-auto">

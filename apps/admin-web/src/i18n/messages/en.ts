@@ -2,6 +2,8 @@
  * English UI strings for the admin panel.
  * `ar.ts` must provide exactly the same keys (enforced by the Messages type).
  */
+import help from './help.en';
+
 const en = {
   notifications: {
     title: 'Notifications',
@@ -7526,6 +7528,8 @@ const en = {
     clear: 'Remove key',
     save: 'Save settings',
   },
+  /** Card and sign help: the "!" on every card and every tooltip (help.en.ts) */
+  help,
   adminHelp: {
     buttonLabel: 'Help: {label}',
     buttonLabelFor: 'Help: {label}, {context}',

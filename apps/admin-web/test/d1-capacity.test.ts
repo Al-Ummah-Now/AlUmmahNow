@@ -7,7 +7,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import * as React from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { renderStatic } from './support/render';
 import { createTranslator } from '../src/i18n/translate';
 import { opsFormats } from '../src/app/(protected)/operations/model';
 import { DatabasesSection, shareTone } from '../src/app/(protected)/operations/DatabasesSection';
@@ -29,7 +29,7 @@ const DATA: CostDatabases = {
   rules: [],
   canManage: false,
 };
-const render = (el: React.ReactElement) => renderToStaticMarkup(el as never);
+const render = (el: React.ReactElement) => renderStatic(el as never);
 
 describe('Databases section', () => {
   for (const locale of ['en', 'ar'] as const) {

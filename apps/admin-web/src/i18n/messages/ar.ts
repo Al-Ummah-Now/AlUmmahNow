@@ -1,4 +1,5 @@
 import type { Messages } from './en';
+import help from './help.ar';
 
 /** Arabic UI strings for the admin panel. */
 const ar: Messages = {
@@ -7517,6 +7518,8 @@ const ar: Messages = {
     clear: 'إزالة المفتاح',
     save: 'حفظ الإعدادات',
   },
+  /** Card and sign help: the "!" on every card and every tooltip (help.ar.ts) */
+  help,
   adminHelp: {
     buttonLabel: 'مساعدة: {label}',
     buttonLabelFor: 'مساعدة: {label}، {context}',

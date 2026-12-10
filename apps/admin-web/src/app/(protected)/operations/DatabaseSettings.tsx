@@ -14,6 +14,7 @@ import { saveCapacityRule, saveD1Limits } from '@/lib/api/costs';
 import type { CapacityRule, CostDatabases } from '@/lib/api/costs-types';
 import { FeedbackLine, useCostAction } from '../costs/useCostAction';
 import { RULE_RANGE, ruleInputOf, ruleValueFromInput } from '../costs/model';
+import { HelpCard } from '@/components/help/HelpCard';
 
 const labelClass = 'block text-sm font-medium text-fg';
 const helpClass = 'mt-1 block text-xs text-fg-muted';
@@ -62,12 +63,12 @@ export function DatabaseSettings({ data }: { data: CostDatabases }) {
         <FeedbackLine feedback={limits.feedback} testId="costs-d1-limits-feedback" />
       </form>
 
-      <div className="cost-tile space-y-3 p-4" data-testid="costs-capacity-rules">
+      <HelpCard as="div" help="operations.capacity-rules" className="cost-tile space-y-3 p-4" data-testid="costs-capacity-rules">
         <p className="text-sm font-semibold text-fg">{t('costs.databases.rules.title')}</p>
         <ul className="space-y-3">
           {[...data.rules].sort((a, b) => RULE_ORDER.indexOf(a.metric) - RULE_ORDER.indexOf(b.metric) || a.value - b.value).map((r) => <RuleRow key={r.id} rule={r} />)}
         </ul>
-      </div>
+      </HelpCard>
     </div>
   );
 }
