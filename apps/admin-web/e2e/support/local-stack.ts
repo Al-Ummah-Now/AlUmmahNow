@@ -48,8 +48,9 @@ export async function grantRole(email: string, roleId: 'role_admin' | 'role_mode
 
 /**
  * Runs a worker's scheduled handler now (POST /__stack/scheduled), for the purges the admin only
- * queues for the cron: api-videos' hourly deletion cleanup ('47 * * * *') and admin-api's trash
- * cleanup, which runs on the 5-minute tick in the first minutes of an hour.
+ * queues for the cron: admin-api's hourly tick (the 5-minute cron at the top of an hour) runs the trash
+ * cleanup and the restorable purge run, whose videos job is the deletion cleanup (runRestorablePurge).
+ * api-videos' '47 * * * *' is only a safety net now (it purges when no pass ran for 3 hours).
  */
 export async function runCron(app: 'api-videos' | 'admin-api', cron: string, time = new Date()): Promise<void> {
   const res = await fetch(`${control()}/__stack/scheduled/${app}?cron=${encodeURIComponent(cron)}&time=${encodeURIComponent(time.toISOString())}`, { method: 'POST' });
@@ -72,6 +73,16 @@ export async function queueErasureStep(userId: string): Promise<void> {
   const message = { id: crypto.randomUUID(), type: USER_DATA_ERASED, payload: { userId, timestamp: new Date().toISOString(), source: 'e2e-teardown' }, timestamp: Date.now() };
   const res = await fetch(`${control()}/__stack/queue/api-videos/queue`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(message) });
   if (!res.ok) throw new Error(`erasure step for ${userId} -> ${res.status} ${await res.text()}`);
+}
+
+/**
+ * One hourly tick of admin-api (the restorable purge run: admin-api's own steps, then the videos side's
+ * 'retention.purge-deleted' job, which purges what is due on api-videos; lib/retention-purge.ts). A run may
+ * take a few ticks (one that was open finishes first, a purge job a row started is recorded by the next
+ * pass), so specs run it on every poll until what they wait for is gone.
+ */
+export async function runRestorablePurge(): Promise<void> {
+  await runCron('admin-api', '*/5 * * * *', topOfHour());
 }
 
 /** The top of the current UTC hour (admin-api's hourly tick). */

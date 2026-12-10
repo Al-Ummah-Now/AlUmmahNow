@@ -449,25 +449,31 @@ export async function advancePurgeRun(
  */
 export async function runScheduledPurge(env: RetentionPurgeEnv, purge: RetentionPurge, now = new Date()): Promise<RetentionPurgeRun | null> {
   const db = env.REPORTS_DB as unknown as D1Database;
-  const { run } = await startPurgeRun(db, purge, 'schedule', null, now);
-  if (!claimable(run, now.getTime())) return run;
-  return advancePurgeRun(env, run.id, { clock: clockFrom(now) });
+  const clock = clockFrom(now);
+  const { run } = await startPurgeRun(db, purge, 'schedule', null, clock());
+  if (!claimable(run, clock().getTime())) return run;
+  return advancePurgeRun(env, run.id, { clock });
 }
 
-/** One clock for a cron's work: it starts at the `now` the cron was given and moves on with real time. */
-function clockFrom(now: Date): () => Date {
+/**
+ * One clock for a cron's work: it starts at the `now` the cron was given and moves on with real time, but never
+ * runs behind the Worker's clock. A tick delivered late (or run by hand for its hour, scheduledTime at the top of
+ * the hour) would otherwise judge runs that moved since as busy and never claim or resume them, and date a new
+ * run before the ones it follows.
+ */
+export function clockFrom(now: Date): () => Date {
   const origin = Date.now();
-  return () => new Date(now.getTime() + (Date.now() - origin));
+  return () => new Date(Math.max(now.getTime() + (Date.now() - origin), Date.now()));
 }
 
 /** The 5-minute cron: advance every open run that has not moved for STALE_MS (idx_retention_purge_runs_stale). */
 export async function resumeStalePurgeRuns(env: RetentionPurgeEnv, now = new Date()): Promise<number> {
   const db = env.REPORTS_DB as unknown as D1Database;
+  const clock = clockFrom(now);
   const { results } = await db
     .prepare("SELECT id FROM retention_purge_runs WHERE status IN ('queued', 'running') AND updated_at < ? LIMIT 10")
-    .bind(new Date(now.getTime() - STALE_MS).toISOString())
+    .bind(new Date(clock().getTime() - STALE_MS).toISOString())
     .all<{ id: string }>();
-  const clock = clockFrom(now);
   for (const { id } of results ?? []) await advancePurgeRun(env, id, { clock });
   return (results ?? []).length;
 }

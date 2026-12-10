@@ -45,7 +45,8 @@ migration 0065; `lib/retention-purge.ts`):
   waiting run marks the read (`steps.content.checking`) until the next save, so a slow read is only taken
   over after 2 quiet minutes (by the card's polling or the cron). Every later save is fenced on the `updated_at` it wrote last; an advancer
   whose run was taken over stops at its next save. The schedule and Purge now leave a run that is being
-  worked on to its advancer, and the crons judge and advance on the time they were given.
+  worked on to its advancer, and the crons judge and advance on the time they were given, never behind the
+  Worker's clock (a late tick, or one run by hand for its hour, still claims and resumes runs).
 - **The videos job.** Its id comes from the run id, so a start repeated for one run is one job. A transient
   error reading it (5xx, 429, network) counts as still waiting. A job that has not moved, or could not be
   read, for 45 minutes fails the step (`job_stuck`). A job read as stuck is cancelled (best effort) only

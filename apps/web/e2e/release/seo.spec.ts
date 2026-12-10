@@ -321,13 +321,16 @@ test.describe.serial('SEO: what crawlers see', () => {
     }
 
     // Deleted for good: 410 so crawlers drop it. The purge job starts at once, but the tombstone the 410
-    // reads (purged_at) is written by api-videos' hourly deletion cleanup once that job succeeded; the
-    // local stack runs no crons, so each poll runs that hourly tick first (as run-teardown does).
+    // reads (purged_at) is written by the next deletion cleanup pass once that job succeeded: the videos job
+    // of admin-api's hourly restorable purge run (admin-api lib/retention-purge.ts). The local stack runs no
+    // crons, so each poll runs admin-api's hourly tick first (as run-teardown does).
     const purge = await apiFetch(creator.user, `/api/videos/${doomed.id}/permanent`, { method: 'DELETE', headers: { channelId } });
     expect(purge.status, 'permanent delete').toBeLessThan(300);
     const hourlyTick = async () => {
-      const res = await fetch(`${LOCAL_CONTROL}/__stack/scheduled/api-videos?cron=${encodeURIComponent('47 * * * *')}`, { method: 'POST' });
-      expect(res.status, 'api-videos hourly cron').toBeLessThan(300);
+      const top = new Date();
+      top.setUTCMinutes(0, 0, 0);
+      const res = await fetch(`${LOCAL_CONTROL}/__stack/scheduled/admin-api?cron=${encodeURIComponent('*/5 * * * *')}&time=${encodeURIComponent(top.toISOString())}`, { method: 'POST' });
+      expect(res.status, 'admin-api hourly tick').toBeLessThan(300);
     };
     await expect
       .poll(async () => (await hourlyTick(), (await crawl(`${web}/en/video/${doomed.id}`)).status), { message: 'purged video (en)', timeout: 60000, intervals: [1000, 2000, 5000] })

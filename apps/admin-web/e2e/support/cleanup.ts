@@ -258,7 +258,9 @@ export async function teardownRun(log: (line: string) => void = () => undefined)
         problems.push(`${user.email}: ${(error as Error).message}`);
       }
     }
-    // The purges the specs requested (channels, creator tiers, invites) run on the crons: run them now
+    // The purges the specs requested (channels, creator tiers, invites) run on the crons: run them now. admin-api's
+    // hourly tick runs the restorable purge run, whose videos job is the deletion cleanup; api-videos' '47 * * * *'
+    // is its 3-hour safety net (run-teardown's rounds then wait for the job)
     for (const [app, cron, time] of [['api-videos', '47 * * * *', new Date()], ['admin-api', '*/5 * * * *', topOfHour()]] as const) {
       await runCron(app, cron, time).catch((error) => problems.push((error as Error).message));
     }

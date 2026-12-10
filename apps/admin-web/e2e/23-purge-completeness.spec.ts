@@ -5,14 +5,16 @@
  *
  * Set-up the spec is not about goes through the stack's control API: the video and post records
  * (R2), the stored images (fake Bunny Storage), a viewer's notification row, and the purge request
- * (instead of "Delete permanently now", which needs a fresh step-up sign-in). The hourly cleanup
- * is then run as its cron would. Everything carries the run id, so the teardown finds what is left.
+ * (instead of "Delete permanently now", which needs a fresh step-up sign-in). The purge then runs as
+ * its cron would: admin-api's hourly tick starts the restorable purge run, whose videos job is the
+ * deletion cleanup (each poll ticks again until the item is gone). Everything carries the run id, so
+ * the teardown finds what is left.
  */
 import crypto from 'node:crypto';
 import { test, expect } from './support/fixtures';
 import { adminApi } from './support/api';
 import { E2E_ENTITY_PREFIX, LOCAL_STACK, STACK_CONTROL_URL } from './support/env';
-import { eraseRowsMentioning, runCron, stackR2, stackSql } from './support/local-stack';
+import { eraseRowsMentioning, runRestorablePurge, stackR2, stackSql } from './support/local-stack';
 
 const NOTIFICATIONS = 'al-ummah-now-notifications';
 const SEARCH = 'al-ummah-now-search';
@@ -28,11 +30,13 @@ const IMG = 'https://images.alummahnow.net';
 const image = (path: string, method: 'GET' | 'PUT' = 'GET') =>
   fetch(`${STACK_CONTROL_URL}/__fake/images/${path}`, { method, ...(method === 'PUT' ? { body: 'image', headers: { 'content-type': 'image/jpeg' } } : {}) });
 const hiddenAt = async () => (await stackSql<{ hidden_at: number | null }>(NOTIFICATIONS, `SELECT hidden_at FROM notifications WHERE id = '${hex}'`))[0];
-/** Queues the purge as "Delete permanently now" does, then runs the hourly cleanup. */
+/** Queues the purge as "Delete permanently now" does, then runs the hourly purge. */
 async function purge(kind: 'video' | 'post', id: string) {
   await stackSql(SEARCH, `UPDATE admin_deletions SET purge_requested_at = '${new Date().toISOString()}', purge_requested_by = 'e2e' WHERE kind = '${kind}' AND target_id = '${id}'`);
-  await runCron('api-videos', '47 * * * *');
+  await runRestorablePurge();
 }
+/** Polls `status` after the next hourly tick: the purge may take a few (lib/retention-purge.ts). */
+const afterTick = (status: () => Promise<number>) => async () => (await runRestorablePurge(), status());
 
 test.describe.configure({ mode: 'serial' });
 
@@ -72,7 +76,7 @@ test.describe('purge completeness', () => {
     expect((await adminApi(`/api/content/videos/${videoId}`, { method: 'DELETE', body: JSON.stringify({ reason: 'e2e purge' }) })).status).toBe(200);
     await purge('video', videoId);
     // The purge is an admin job on the queue
-    await expect.poll(async () => (await stackR2('GET', 'videos', videoId)).status, { timeout: 30_000 }).toBe(404);
+    await expect.poll(afterTick(async () => (await stackR2('GET', 'videos', videoId)).status), { timeout: 30_000 }).toBe(404);
     for (const path of thumbnails) await expect.poll(async () => (await image(path)).status, { timeout: 30_000 }).toBe(404);
     await expect.poll(async () => (await stackSql(NOTIFICATIONS, `SELECT id FROM notifications WHERE id = '${hex}'`)).length, { timeout: 30_000 }).toBe(0);
   });
@@ -80,7 +84,7 @@ test.describe('purge completeness', () => {
   test('PURGE-03 the purge of a deleted post erases its images', async () => {
     expect((await adminApi(`/api/content/posts/${channelId}/${postId}`, { method: 'DELETE', body: JSON.stringify({ reason: 'e2e purge' }) })).status).toBe(200);
     await purge('post', postId);
-    await expect.poll(async () => (await stackR2('GET', 'community-posts', `posts/${channelId}/${postId}.json`)).status, { timeout: 30_000 }).toBe(404);
+    await expect.poll(afterTick(async () => (await stackR2('GET', 'community-posts', `posts/${channelId}/${postId}.json`)).status), { timeout: 30_000 }).toBe(404);
     expect((await image(postImage)).status).toBe(404);
   });
 });
