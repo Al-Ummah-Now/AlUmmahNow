@@ -35,8 +35,9 @@ import {
   type SearchDrift,
 } from '@al-ummah/shared-types';
 import { logger } from '../logger';
-import { createJob, listJobs, type JobEnv, type JobOutcome } from '../admin/jobs';
+import { createExclusiveJob, listJobs, type JobEnv, type JobOutcome } from '../admin/jobs';
 import { SEARCH_BUCKETS, searchIdForKey } from './sync';
+import { searchPassLeaseKey, withPassLease } from './passLease';
 
 const BUCKET_FOR_TYPE: Record<SearchEntityType, string> = Object.fromEntries(
   Object.entries(SEARCH_BUCKETS).map(([binding, type]) => [type, binding]),
@@ -288,8 +289,11 @@ async function recordSearchDrift(db: SearchDb, entity: SearchEntityType, state: 
 }
 
 /** Search drift flags of every entity (admin Errors page). */
+/** The drift rows, as a range on the primary key (';' sorts right after ':'); a LIKE here is a full table scan. */
+export const SEARCH_DRIFT_SQL = `SELECT value FROM search_meta WHERE key >= 'search:drift:' AND key < 'search:drift;' ORDER BY key`;
+
 export async function readSearchDrift(db: SearchDb): Promise<SearchDrift[]> {
-  const { results } = await db.prepare(`SELECT value FROM search_meta WHERE key LIKE 'search:drift:%' ORDER BY key`).all<{ value: string }>();
+  const { results } = await db.prepare(SEARCH_DRIFT_SQL).all<{ value: string }>();
   const out: SearchDrift[] = [];
   for (const row of results ?? []) {
     try {
@@ -312,12 +316,15 @@ export async function reconcileSearchIndex(
   const summary = {} as Record<SearchEntityType, { scanned: number; pruned: boolean }>;
   if (!env.SEARCH_DB) return summary;
   for (const entity of SEARCH_ENTITY_TYPES) {
-    const pass = await runSearchPass(env, entity, {
-      maxPages: options.pagesPerEntity ?? 3,
-      pageSize: options.pageSize,
-      ...(options.now !== undefined ? { now: () => options.now! } : {}),
-    });
-    summary[entity] = { scanned: pass.scanned, pruned: pass.done };
+    // Skipped while a reconcile job walks this entity: two passes on one cursor reset and prune each other
+    const pass = await withPassLease(env.SEARCH_DB, searchPassLeaseKey(entity), () =>
+      runSearchPass(env, entity, {
+        maxPages: options.pagesPerEntity ?? 3,
+        pageSize: options.pageSize,
+        ...(options.now !== undefined ? { now: () => options.now! } : {}),
+      }),
+    );
+    summary[entity] = { scanned: pass?.scanned ?? 0, pruned: pass?.done ?? false };
   }
   logger.info('[SearchReconcile] Sweep finished', summary);
   return summary;
@@ -349,17 +356,16 @@ export function searchReconcileJobs(env: SearchReconcileEnv, entity: SearchEntit
  * the pass in progress resumes.
  */
 export async function startSearchReconcile(env: SearchReconcileEnv, entity: SearchEntityType, actorId: string, options: { fresh?: boolean } = {}): Promise<{ job: AdminJob; existing: boolean }> {
-  const active = (await searchReconcileJobs(env, entity)).find(job => job.status === 'queued' || job.status === 'running' || job.status === 'retrying');
-  if (active) return { job: active, existing: true };
-  const job = await createJob(env, {
+  const active = async () => (await searchReconcileJobs(env, entity)).find(job => job.status === 'queued' || job.status === 'running' || job.status === 'retrying');
+  const { job, existing } = await createExclusiveJob(env, {
     kind: SEARCH_RECONCILE_JOB,
     targetKind: 'video',
     targetId: searchReconcileTarget(entity),
     params: { entity, fresh: options.fresh === true },
     actorId,
-  });
-  logger.info('[SearchReconcile] Queued', { jobId: job.id, entity, status: job.status });
-  return { job, existing: false };
+  }, active);
+  if (!existing) logger.info('[SearchReconcile] Queued', { jobId: job.id, entity, status: job.status });
+  return { job, existing };
 }
 
 /** One step of the job: RECONCILE_PAGES_PER_STEP pages, then the next step is queued until the pass is done. */
@@ -367,8 +373,14 @@ export async function runSearchReconcileStep(env: SearchReconcileEnv, job: Admin
   const entity = job.params.entity;
   if (!isSearchEntity(entity)) throw new Error(`Unknown search entity: ${String(entity)}`);
   if (!env.SEARCH_DB) throw new Error('SEARCH_DB is not bound');
-  if (job.params.fresh === true) await resetSearchPass(env.SEARCH_DB, entity);
-  const step = await runSearchPass(env, entity, { maxPages: RECONCILE_PAGES_PER_STEP, pageSize: BACKFILL_MAX_PAGE });
+  const db = env.SEARCH_DB;
+  // One walker per entity: a second one would reset this pass's cursor, or prune rows it just wrote
+  const step = await withPassLease(db, searchPassLeaseKey(entity), async () => {
+    if (job.params.fresh === true) await resetSearchPass(db, entity);
+    return runSearchPass(env, entity, { maxPages: RECONCILE_PAGES_PER_STEP, pageSize: BACKFILL_MAX_PAGE });
+  });
+  // Retried with backoff (the queue redelivers); a fresh step stays fresh until it has run
+  if (!step) throw new Error(`Another ${entity} search pass is running; retrying`);
   const progress = {
     entity,
     pages: (Number(job.params.pages) || 0) + step.pages,

@@ -1377,6 +1377,15 @@ app.get('/jobs', async (c) => {
 });
 app.get('/jobs/counts', async (c) => ok(c, await videos(c, '/jobs/counts', { query: { shown: jobsShown(c) } })));
 
+// The watchdog for stalled jobs (#2458 review S3; api-videos lib/admin/jobs.ts sweepStalledJobs): every 10 minutes it
+// sends an unfinished job whose row stopped moving once more, and stops it as failed if it still does not move. Super
+// admins see its last run on Operations › Jobs and can run it now (it acts on jobs of every kind).
+app.get('/jobs/watchdog', async (c) => superOnly(c) ?? ok(c, await videos(c, '/jobs/watchdog')));
+app.post('/jobs/watchdog', async (c) =>
+  superOnly(c) ??
+  ok(c, await audited(c, { kind: 'video', id: 'stalled-jobs', action: 'job-watchdog-run', details: {} }, () => videos(c, '/jobs/watchdog', { method: 'POST' }))),
+);
+
 // "Retry all failed" (owner, 2026-12-01): the Jobs page's Failed view retries every failed job its filters show, in
 // one queued admin job in api-videos (no loop in this request). Only the kinds this admin's own Retry may rerun.
 app.get('/jobs/retry-failed/count', async (c) => {

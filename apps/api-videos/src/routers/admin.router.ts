@@ -42,7 +42,8 @@ import { videoThumbnailFolder } from '../lib/admin/purgeCopies';
 import * as admin from '../lib/admin/service';
 import { ChannelDesignAdminError, designPanel, resetDesign } from '../lib/channel-design/admin';
 import { checkImage, checkThumbnailShapeFor, storeImage } from '../lib/admin/images';
-import { canCancel, canRetry, cancelJob, cancellableKind, countJobs, getJob, getJobWithLog, listJobs, retryJob } from '../lib/admin/jobs';
+import { canCancel, canRetry, cancelJob, cancellableKind, countJobs, getJob, getJobWithLog, lastWatchdogRun, listJobs, retryJob, sweepStalledJobs } from '../lib/admin/jobs';
+import { adminJobFailed } from '../lib/admin/jobFailed';
 import { countRetryableFailed, retryFailedProgress, startRetryFailed } from '../lib/admin/retryFailed';
 import { listProfileEmailJobs, profileEmailsReport, startProfileEmails } from '../lib/admin/profile-emails';
 import { LegacyRestoreError } from '../lib/admin/legacy-restore';
@@ -1212,6 +1213,12 @@ app.get('/jobs/retry-failed/:id', async (c) => {
 	const progress = await retryFailedProgress(c.env, c.req.param('id'));
 	if (!progress) throw new admin.AdminError(404, 'job_not_found');
 	return ok(c, progress);
+});
+// The watchdog for stalled jobs (lib/admin/jobs.ts sweepStalledJobs): its last run, and Run now (it also runs every 10 minutes)
+app.get('/jobs/watchdog', async (c) => ok(c, { last: await lastWatchdogRun(c.env) }));
+app.post('/jobs/watchdog', async (c) => {
+	const env = c.env as never;
+	return ok(c, { last: await sweepStalledJobs(env, { by: actor(c), onFailed: adminJobFailed(env) }) });
 });
 // The job with its log (what happened, oldest first)
 app.get('/jobs/:id', async (c) => {

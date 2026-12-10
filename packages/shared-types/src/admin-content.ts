@@ -853,7 +853,8 @@ export interface AdminJob {
  *   succeeded    done
  *   cancelled    an admin stopped it
  */
-export const ADMIN_JOB_LOG_EVENTS = ['queued', 'started', 'waiting', 'failed_attempt', 'failed', 'succeeded', 'cancelled'] as const;
+/** 'stalled': the watchdog sent an unfinished job again after its row stopped moving (api-videos sweepStalledJobs). */
+export const ADMIN_JOB_LOG_EVENTS = ['queued', 'started', 'waiting', 'failed_attempt', 'failed', 'succeeded', 'cancelled', 'stalled'] as const;
 export type AdminJobLogEvent = (typeof ADMIN_JOB_LOG_EVENTS)[number];
 export interface AdminJobLogEntry {
   at: string;

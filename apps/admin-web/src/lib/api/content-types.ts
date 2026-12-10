@@ -67,6 +67,18 @@ export interface JobCounts {
   retrying: number;
 }
 
+/** A run of the stalled-job watchdog (api-videos lib/admin/jobs.ts sweepStalledJobs): every 10 minutes, or Check now. */
+export interface WatchdogRun {
+  at: string;
+  /** 'cron', or the admin who ran it */
+  by: string;
+  checked: number;
+  resent: number;
+  stopped: number;
+  /** More stalled jobs were waiting than one run takes: the next run takes the rest */
+  more: boolean;
+}
+
 export type ChannelDetailView = AdminChannelDetail & WithHistory & { openReports: number };
 export type VideoDetailView = AdminVideoDetail & WithHistory & { openReports: number };
 export type UserDetailView = AdminUserDetail & WithHistory;

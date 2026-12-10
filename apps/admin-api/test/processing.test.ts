@@ -165,27 +165,57 @@ describe('/api/processing', () => {
     assert.equal((await mod.req('/api/processing/thumbnails', post({}))).status, 403);
   });
 
-  it('index rebuild is audited and goes through to api-videos; bad kinds and moderators are refused', async () => {
-    const { req, calls, audit } = setup(['admin']);
+  /** api-videos as the rebuild routes see it: which kinds a check flagged, and whether a run was already going. */
+  const rebuildAnswer = (flagged: string[], existing = false) => (path: string, body: any) =>
+    path.endsWith('/index-rebuilds')
+      ? { status: 200, json: { success: true, result: { items: ['video', 'playlist', 'search:playlist'].map((kind) => ({ kind, job: null, flagged: flagged.includes(kind) })) } } }
+      : { status: existing ? 200 : 202, json: { success: true, result: { job: { id: 'job-1', kind: 'search.rebuild-ownership' }, existing, kind: body?.kind } } };
+
+  it('index rebuild (a flagged index) is audited and goes through to api-videos; bad kinds and moderators are refused', async () => {
+    const { req, calls, audit } = setup(['admin'], rebuildAnswer(['video']));
     const res = await req('/api/processing/index-rebuild', post({ kind: 'video' }));
     assert.equal(res.status, 202);
-    assert.equal(calls[0].path, '/internal/processing/index-rebuild');
-    assert.deepEqual(calls[0].body, { kind: 'video', actorId: 'admin-1' });
+    assert.equal(calls[0].path, '/internal/processing/index-rebuilds', 'an admin: the flag is checked first');
+    assert.equal(calls[1].path, '/internal/processing/index-rebuild');
+    assert.deepEqual(calls[1].body, { kind: 'video', actorId: 'admin-1' });
     const rows = await audit();
     assert.equal(rows.length, 1);
     assert.equal(rows[0].key, `${PROCESSING_AUDIT_PREFIX}ownership-index`);
     assert.equal(JSON.parse(rows[0].new_value).action, 'rebuild_ownership_index');
     assert.equal((await req('/api/processing/index-rebuild', post({ kind: 'posts' }))).status, 400);
-    assert.equal(calls.length, 1);
+    assert.equal(calls.length, 2);
     const mod = setup(['moderator']);
     assert.equal((await mod.req('/api/processing/index-rebuild', post({ kind: 'video' }))).status, 403);
   });
 
   it('a search table rebuild goes through with its search:<entity> kind', async () => {
-    const { req, calls } = setup(['admin']);
+    const { req, calls } = setup(['admin'], rebuildAnswer(['search:playlist']));
     assert.equal((await req('/api/processing/index-rebuild', post({ kind: 'search:playlist' }))).status, 202);
-    assert.deepEqual(calls[0].body, { kind: 'search:playlist', actorId: 'admin-1' });
+    assert.deepEqual(calls[1].body, { kind: 'search:playlist', actorId: 'admin-1' });
     assert.equal((await req('/api/processing/index-rebuild', post({ kind: 'search:profile' }))).status, 400);
+  });
+
+  it('an admin cannot rebuild an index no check flagged through the flagged Rebuild (409, nothing started or audited)', async () => {
+    const { req, calls, audit } = setup(['admin'], rebuildAnswer([]));
+    const res = await req('/api/processing/index-rebuild', post({ kind: 'playlist' }));
+    assert.equal(res.status, 409);
+    assert.equal(((await res.json()) as any).code, 'not_flagged');
+    assert.deepEqual(calls.map((c) => c.path), ['/internal/processing/index-rebuilds']);
+    assert.equal((await audit()).length, 0);
+    // A super admin may: the same route rebuilds any index
+    const sup = setup(['super_admin'], rebuildAnswer([]));
+    assert.equal((await sup.req('/api/processing/index-rebuild', post({ kind: 'playlist' }))).status, 202);
+    assert.deepEqual(sup.calls.map((c) => c.path), ['/internal/processing/index-rebuild'], 'no flag read for a super admin');
+  });
+
+  it('a press while a run is going gets that run: 200, and no audit row (nothing was started)', async () => {
+    for (const [roles, path] of [[['admin'], '/api/processing/index-rebuild'], [['super_admin'], '/api/processing/index-rebuilds']] as const) {
+      const { req, audit } = setup([...roles], rebuildAnswer(['playlist'], true));
+      const res = await req(path, post({ kind: 'playlist' }));
+      assert.equal(res.status, 200, path);
+      assert.equal(((await res.json()) as any).result.existing, true);
+      assert.equal((await audit()).length, 0, path);
+    }
   });
 
   it('Index rebuilds (Errors page): super admins read every index and rebuild any of them, audited as the flagged Rebuild', async () => {
@@ -221,11 +251,13 @@ describe('/api/processing', () => {
     for (const roles of [['admin'], ['moderator']]) {
       const { req, calls, audit } = setup(roles);
       assert.equal((await req('/api/processing/index-rebuilds')).status, 403, roles[0]);
-      assert.equal((await req('/api/processing/index-rebuilds', post({ kind: 'playlist' }))).status, 403, roles[0]);
+      const refused = await req('/api/processing/index-rebuilds', post({ kind: 'playlist' }));
+      assert.equal(refused.status, 403, roles[0]);
+      assert.equal(((await refused.json()) as any).code, 'forbidden');
       assert.equal(calls.length, 0);
       assert.equal((await audit()).length, 0);
     }
-    const admin = setup(['admin']);
+    const admin = setup(['admin'], rebuildAnswer(['video']));
     assert.equal((await admin.req('/api/processing/index-rebuild', post({ kind: 'video' }))).status, 202, 'the flagged Rebuild still works for admins');
   });
 

@@ -2,8 +2,11 @@ import { shownViews } from '@/lib/list/shown-views';
 import { PriorityTabs } from '@/components/PriorityTabs';
 import { formatNumber } from '@/i18n/translate';
 import { ADMIN_JOB_KINDS, ADMIN_JOB_STATUSES, isSuperAdminOnlyJob } from '@al-ummah/shared-types';
-import { getContentPermissions, getJobCounts, listJobs } from '@/lib/api/content';
-import type { AdminContentPermission, AdminJob, JobCounts } from '@/lib/api/content-types';
+import { getContentPermissions, getJobCounts, getJobsWatchdog, listJobs } from '@/lib/api/content';
+import type { AdminContentPermission, AdminJob, JobCounts, WatchdogRun } from '@/lib/api/content-types';
+import { JobsWatchdog } from '@/components/content/JobsWatchdog';
+import { getAdminSession } from '@/lib/auth';
+import { isSuperAdmin } from '@/lib/roles';
 import { getI18n } from '@/i18n/server';
 import { requireTab } from '@/lib/area-access';
 import { ErrorAlert } from '@/components/ui';
@@ -61,6 +64,15 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
     [jobs, counts, permissions] = await Promise.all([listJobs({ status, ...filter, limit: 100 }), getJobCounts(), getContentPermissions()]);
   } catch (e) {
     logger.error('[jobs] Failed to load', { error: e instanceof Error ? e.message : String(e) });
+  }
+  // The stalled-job check acts on jobs of every kind: super admins only. undefined: not shown; null: could not load
+  const superAdmin = isSuperAdmin((await getAdminSession())?.user.role);
+  let watchdog: { last: WatchdogRun | null } | null | undefined;
+  if (superAdmin) {
+    watchdog = await getJobsWatchdog().catch((e: unknown) => {
+      logger.error('[jobs] Stalled-job check failed to load', { error: e instanceof Error ? e.message : String(e) });
+      return null;
+    });
   }
 
   return (
@@ -126,6 +138,8 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
       {!jobs && <ErrorAlert testId="jobs-error">{t('content.loadFailed')}</ErrorAlert>}
       {jobs && jobs.length === 0 && <EmptyState>{status === 'failed' ? t('jobs.emptyFailed') : t('jobs.empty')}</EmptyState>}
       {jobs && jobs.length > 0 && <JobsTable jobs={jobs} permissions={permissions} />}
+      {watchdog === null && <ErrorAlert testId="jobs-watchdog-error">{t('jobs.watchdogLoadFailed')}</ErrorAlert>}
+      {watchdog && <JobsWatchdog initial={watchdog.last} />}
     </div>
   );
 }

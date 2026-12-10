@@ -15,7 +15,7 @@
  * page with Retry.
  */
 import { ALL_OWNERSHIP_KINDS, type AdminJob, type AdminJobTarget, type OwnershipKind } from '@al-ummah/shared-types';
-import { createJob, listJobs, type JobEnv, type JobOutcome } from '../admin/jobs';
+import { createExclusiveJob, listJobs, type JobEnv, type JobOutcome } from '../admin/jobs';
 import { logger } from '../logger';
 import { activeOwnershipRebuild, healDirtyOwnership, ownershipRebuildKey, resetOwnershipPass, runOwnershipPass, withOwnershipLease, type OwnershipEnv } from './ownership';
 
@@ -49,17 +49,16 @@ export function ownershipRebuildJobs(env: OwnershipRebuildEnv, kind: OwnershipKi
  * from the first key; `fresh: false` (cron, heals) resumes the pass in progress.
  */
 export async function startOwnershipRebuild(env: OwnershipRebuildEnv, kind: OwnershipKind, actorId: string, options: { fresh?: boolean } = {}): Promise<{ job: AdminJob; existing: boolean }> {
-  const active = (await ownershipRebuildJobs(env, kind)).find(job => job.status === 'queued' || job.status === 'running' || job.status === 'retrying');
-  if (active) return { job: active, existing: true };
-  const job = await createJob(env, {
+  const active = async () => (await ownershipRebuildJobs(env, kind)).find(job => job.status === 'queued' || job.status === 'running' || job.status === 'retrying');
+  const { job, existing } = await createExclusiveJob(env, {
     kind: OWNERSHIP_REBUILD_JOB,
     targetKind: TARGET_KIND[kind],
     targetId: rebuildTargetId(kind),
     params: { kind, fresh: options.fresh !== false },
     actorId,
-  });
-  logger.info('[OwnershipRebuild] Queued', { jobId: job.id, kind, status: job.status });
-  return { job, existing: false };
+  }, active);
+  if (!existing) logger.info('[OwnershipRebuild] Queued', { jobId: job.id, kind, status: job.status });
+  return { job, existing };
 }
 
 /** One step of the job (admin-jobs queue consumer). */

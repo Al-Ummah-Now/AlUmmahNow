@@ -1032,8 +1032,11 @@ export async function resetOwnershipPass(db: SearchDb, kind: OwnershipKind): Pro
 }
 
 /** Drift flags of every kind (admin Errors page), oldest kind order. */
+/** The drift rows, as a range on the primary key (';' sorts right after ':'); a LIKE here is a full table scan. */
+export const OWNERSHIP_DRIFT_SQL = `SELECT value FROM search_meta WHERE key >= 'ownership:drift:' AND key < 'ownership:drift;' ORDER BY key`;
+
 export async function readOwnershipDrift(db: SearchDb): Promise<OwnershipDrift[]> {
-  const { results } = await db.prepare(`SELECT value FROM search_meta WHERE key LIKE 'ownership:drift:%' ORDER BY key`).all<{ value: string }>();
+  const { results } = await db.prepare(OWNERSHIP_DRIFT_SQL).all<{ value: string }>();
   const out: OwnershipDrift[] = [];
   for (const row of results ?? []) {
     try {
