@@ -67,7 +67,7 @@ export default async function AdminHelpPage({ searchParams }: { searchParams: Pr
                 <Link href={m.href} className={`font-medium text-link underline-offset-2 hover:underline rounded ${focusRing}`}>
                   {m.label}
                 </Link>
-                {m.area && <span className="text-sm text-fg-muted"> · {m.area}</span>}
+                {m.area && <span className="text-sm text-fg-muted">{t('common.sep')}{m.area}</span>}
                 <p className="text-sm text-fg-muted">{m.summary}</p>
               </li>
             ))}
@@ -135,7 +135,7 @@ export default async function AdminHelpPage({ searchParams }: { searchParams: Pr
           <p className="mt-1 text-sm text-fg-muted">
             {t('adminHelp.status.commit', { commit: '' })}
             <code dir="ltr" className="rounded bg-surface-2 px-1 font-mono text-xs text-fg">{copy.commit.slice(0, 7)}</code>
-            {' · '}
+            {t('common.sep')}
             {t('adminHelp.status.pages', { count: copy.pages })}
           </p>
         </li>

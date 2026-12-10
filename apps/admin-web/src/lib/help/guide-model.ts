@@ -157,7 +157,9 @@ export function findHelp(guide: HelpGuide, id: string): { page: AdminHelpPage; a
 /** Hash and query dropped, trailing slash dropped: the path a route is compared on. */
 function routePath(route: string): string {
   const path = route.split(/[?#]/)[0] ?? '';
-  return path.length > 1 ? path.replace(/\/+$/, '') : path;
+  let end = path.length;
+  while (end > 1 && path[end - 1] === '/') end--;
+  return path.slice(0, end);
 }
 
 const underRoute = (pathname: string, route: string) => pathname === route || pathname.startsWith(`${route}/`);

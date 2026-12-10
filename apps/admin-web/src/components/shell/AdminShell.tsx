@@ -57,6 +57,7 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
   const [rail, setRail] = useState(initialRail);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const background = useRef<HTMLDivElement>(null);
   const drawerRef = useRef<HTMLElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -76,6 +77,7 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
   // ⌘K / Ctrl+K anywhere
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (background.current?.inert) return;
       if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setPaletteOpen((open) => !open);
@@ -149,8 +151,8 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
     );
   };
 
-  return (
-    <div className="min-h-screen" data-rail={rail}>
+  const shell = (
+    <div ref={background} className="min-h-screen" data-rail={rail}>
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:start-2 focus:z-[70] rounded bg-accent px-4 py-2 text-on-accent"
@@ -364,10 +366,16 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
         </button>
       </nav>
 
-      <Suspense fallback={null}>
-        <HelpPanel />
-      </Suspense>
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} items={items} access={access} />
     </div>
+  );
+
+  return (
+    <>
+      {shell}
+      <Suspense fallback={null}>
+        <HelpPanel background={background} />
+      </Suspense>
+    </>
   );
 }

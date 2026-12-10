@@ -11,13 +11,14 @@
  * opens it at the card's section. Links to other help pages open in the panel; Open the full article
  * goes to /help/<slug>. No feedback buttons and no tours (owner decisions AH-D7, AH-D6).
  */
+import { readPanelResult } from '@/lib/help/panel-cache';
 import Link from '@/components/AppLink';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject, type MouseEvent as ReactMouseEvent } from 'react';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { Icon } from '@/components/shell/icons';
 import { helpPanelPage, type HelpPanelResult } from '@/lib/api/help';
-import { HELP_PARAM, closeHelp, helpDepth, helpParamValue, openHelp, parseHelpParam, replaceHelp, withHelpParam } from '@/lib/help/panel-url';
+import { HELP_PARAM, closeHelp, helpDepth, helpParamValue, openHelp, parseHelpParam, replaceHelp, toggleHelp } from '@/lib/help/panel-url';
 import { HelpContent, HelpKindChip, HelpLinkList, HelpReferences, HelpRoles } from './HelpContent';
 import { HelpCrumbs } from './HelpCrumbs';
 import { helpContentLabels, helpKindLabels } from './labels';
@@ -28,7 +29,7 @@ const PHONE = '(max-width: 767px)';
 
 function usePhone(): boolean {
   const [phone, setPhone] = useState(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const q = window.matchMedia(PHONE);
     const on = () => setPhone(q.matches);
     on();
@@ -45,11 +46,7 @@ export function useHelpOpen(): boolean {
 
 /** Help for this page: the header button, the phone menu item, F1 and ⌘/. Toggles when already open. */
 export function toggleHelpForPage() {
-  if (new URL(window.location.href).searchParams.has(HELP_PARAM)) closeHelp();
-  else {
-    rememberOpener();
-    openHelp('');
-  }
+  toggleHelp(rememberOpener);
 }
 
 let opener: HTMLElement | null = null;
@@ -78,7 +75,7 @@ export function HelpHeaderButton({ label }: { label: string }) {
   );
 }
 
-export function HelpPanel() {
+export function HelpPanel({ background }: { background: RefObject<HTMLDivElement | null> }) {
   const { t, locale } = useLanguage();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -92,7 +89,6 @@ export function HelpPanel() {
   const cache = useRef(new Map<string, HelpPanelResult>());
   const [result, setResult] = useState<{ key: string; value: HelpPanelResult } | null>(null);
   const [depth, setDepth] = useState(0);
-  const strip = useRef(false);
   const panelRef = useRef<HTMLElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -102,26 +98,15 @@ export function HelpPanel() {
   useEffect(() => setHash(window.location.hash), [raw]);
   useEffect(() => setDepth(open ? helpDepth() : 0), [open, raw]);
 
-  // Closing went back to an entry that still has ?help= (the page was opened from a shared link): remove it
   useEffect(() => {
-    if (strip.current && raw !== null) {
-      strip.current = false;
-      window.history.replaceState(null, '', withHelpParam(window.location.href, null));
-    } else if (raw === null) strip.current = false;
-  }, [raw]);
-
-  useEffect(() => {
-    if (!key || target.mode === 'closed') return;
-    const hit = cache.current.get(key);
-    if (hit) {
-      setResult({ key, value: hit });
+    if (!key || target.mode === 'closed') {
+      setResult(null);
       return;
     }
     let live = true;
     const input = target.mode === 'id' ? { id: target.id, anchor: target.anchor } : { route: pathname };
-    helpPanelPage(input)
+    readPanelResult(cache.current, key, () => helpPanelPage(input))
       .then((value) => {
-        cache.current.set(key, value);
         if (value.state === 'page' && target.mode === 'route') cache.current.set(`${locale}|id|${value.page.id}|`, value);
         if (live) setResult({ key, value });
       })
@@ -152,6 +137,15 @@ export function HelpPanel() {
     };
   }, [open, phone]);
 
+  useLayoutEffect(() => {
+    if (!open || !phone || !background.current) return;
+    if (!opener) rememberOpener();
+    const shell = background.current;
+    panelRef.current?.focus({ preventScroll: true });
+    shell.inert = true;
+    return () => { shell.inert = false; };
+  }, [open, phone, background]);
+
   // Focus: to the title when a page shows, at its section when one is named; back to the opener on close
   useLayoutEffect(() => {
     if (!current) return;
@@ -175,23 +169,18 @@ export function HelpPanel() {
     if (!wasOpen.current) return;
     wasOpen.current = false;
     // The opener, if still on screen; else the header's button, or on a phone (where that is hidden) the Menu button
-    const shown = (el: HTMLElement | null) => (el && el.isConnected && el.getClientRects().length > 0 ? el : null);
+    const shown = (el: HTMLElement | null) => (el && el.isConnected && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden' ? el : null);
     const back = shown(opener) ?? shown(document.querySelector<HTMLElement>('[data-testid="help-open"]')) ?? shown(document.querySelector<HTMLElement>('[data-testid="nav-open"]'));
     opener = null;
     back?.focus({ preventScroll: true });
   }, [open]);
-
-  const close = useCallback(() => {
-    strip.current = closeHelp();
-  }, []);
 
   // F1 and ⌘/ (Ctrl /) anywhere; Esc closes while focus is in the panel or nowhere in particular
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'F1' || ((e.metaKey || e.ctrlKey) && !e.altKey && e.key === '/')) {
         e.preventDefault();
-        if (new URL(window.location.href).searchParams.has(HELP_PARAM)) strip.current = closeHelp();
-        else toggleHelpForPage();
+        toggleHelpForPage();
         return;
       }
       if (e.key !== 'Escape' || !new URL(window.location.href).searchParams.has(HELP_PARAM)) return;
@@ -199,7 +188,7 @@ export function HelpPanel() {
       const inPanel = !!panelRef.current && !!active && panelRef.current.contains(active);
       if (inPanel || !active || active === document.body) {
         e.preventDefault();
-        strip.current = closeHelp();
+        closeHelp();
       }
     };
     window.addEventListener('keydown', onKey);
@@ -213,7 +202,7 @@ export function HelpPanel() {
     if (!items.length) return;
     const first = items[0];
     const last = items[items.length - 1];
-    if (e.shiftKey && document.activeElement === first) {
+    if (e.shiftKey && (document.activeElement === first || document.activeElement === panelRef.current)) {
       e.preventDefault();
       last.focus();
     } else if (!e.shiftKey && document.activeElement === last) {
@@ -247,7 +236,7 @@ export function HelpPanel() {
 
   return (
     <>
-      {phone && <button type="button" tabIndex={-1} aria-label={t('adminHelp.panel.close')} onClick={close} className="fixed inset-0 z-[55] bg-[var(--aun-scrim)]" />}
+      {phone && <button type="button" tabIndex={-1} aria-label={t('adminHelp.panel.close')} onClick={closeHelp} className="fixed inset-0 z-[55] bg-[var(--aun-scrim)]" />}
       <aside
         ref={panelRef}
         id="admin-help-panel"
@@ -278,7 +267,7 @@ export function HelpPanel() {
               </svg>
             </Link>
           )}
-          <button type="button" onClick={close} aria-label={t('adminHelp.panel.close')} title={t('adminHelp.panel.close')} className={iconBtn} data-testid="help-panel-close">
+          <button type="button" onClick={closeHelp} aria-label={t('adminHelp.panel.close')} title={t('adminHelp.panel.close')} className={iconBtn} data-testid="help-panel-close">
             <Icon name="close" className="size-5" />
           </button>
         </div>

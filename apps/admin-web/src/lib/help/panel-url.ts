@@ -68,17 +68,21 @@ export function helpDepth(): number {
   return depthNow();
 }
 
-/**
- * Closes the panel: back past the entries it pushed; when the page was opened with ?help= already (a shared
- * link), the parameter is removed in place. Returns true when it went back (the caller strips any ?help=
- * left on the entry it lands on).
- */
-export function closeHelp(): boolean {
+/** Go back past panel entries, then remove help from a shared link at the landing entry. */
+export function closeHelp() {
+  const stripHelp = () => {
+    if (new URL(window.location.href).searchParams.has(HELP_PARAM)) {
+      window.history.replaceState(null, '', withHelpParam(window.location.href, null));
+    }
+  };
   const depth = depthNow();
-  if (depth > 0) {
-    window.history.go(-depth);
-    return true;
-  }
-  window.history.replaceState(null, '', withHelpParam(window.location.href, null));
-  return false;
+  if (!depth) return stripHelp();
+  window.addEventListener('popstate', stripHelp, { once: true });
+  window.history.go(-depth);
+}
+
+export function toggleHelp(rememberOpener: () => void) {
+  if (new URL(window.location.href).searchParams.has(HELP_PARAM)) return closeHelp();
+  rememberOpener();
+  openHelp('');
 }

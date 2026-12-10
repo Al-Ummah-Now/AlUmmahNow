@@ -1,9 +1,11 @@
+import Link from '@/components/AppLink';
+import { SectionLoadError } from '@/components/SectionLoadError';
 import { notFound } from 'next/navigation';
 import { getI18n } from '@/i18n/server';
 import { helpAreaSlugs } from '@/lib/help/content';
 import { loadGuide } from '@/lib/help/guide';
 import { areaViews, listingPages, pageView, routeHelpSlug } from '@/lib/help/guide-model';
-import { BuiltInHelpArea } from '@/components/help/BuiltInHelp';
+import { BuiltInHelpArea, BuiltInHelpHome } from '@/components/help/BuiltInHelp';
 import { HelpArticle } from '@/components/help/HelpArticle';
 import { HelpPageList } from '@/components/help/HelpPageList';
 
@@ -17,15 +19,21 @@ const SLUG_PART = /^[A-Za-z0-9._-]{1,120}$/;
  */
 export default async function AdminHelpSlugPage({ params }: { params: Promise<{ slug: string[] }> }) {
   const parts = (await params).slug;
-  if (!parts.length || parts.length > 6 || !parts.every((p) => SLUG_PART.test(p))) notFound();
   const slug = parts.join('/');
   const { t, locale } = await getI18n();
   const loaded = await loadGuide(locale);
 
   if (loaded.state !== 'ready') {
     if (helpAreaSlugs().includes(slug)) return <BuiltInHelpArea slug={slug} state={loaded.state} />;
-    notFound();
+    if (loaded.state === 'none') return <BuiltInHelpHome q="" state="none" />;
+    return (
+      <section>
+        <SectionLoadError testId="help-article-unavailable" message={t('adminHelp.panel.failed')} retry={t('common.retry')} />
+        <Link href="/help" className="text-accent underline">{t('adminHelp.panel.home')}</Link>
+      </section>
+    );
   }
+  if (!parts.length || parts.length > 6 || !parts.every((p) => SLUG_PART.test(p))) notFound();
   const { guide, copy } = loaded;
   const found = routeHelpSlug(guide, slug);
   if (!found) notFound();
