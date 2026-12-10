@@ -57,7 +57,7 @@ export default async function AuthRequestsPage({ searchParams }: { searchParams:
       )}
       {list && list.requests.length === 0 && <p className="text-fg-muted" data-testid="auth-requests-empty">{t('authRequests.empty')}</p>}
       {list && list.requests.length > 0 && (
-        <div className={`${cardClass} overflow-x-auto p-0`}>
+        <div className={`relative ${cardClass} overflow-x-auto p-0`}>
           <table className="w-full text-sm" data-testid="auth-requests-table">
             <thead className="text-start text-fg-muted">
               <tr>

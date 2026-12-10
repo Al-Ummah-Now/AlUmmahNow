@@ -300,7 +300,7 @@ export function SocialPostingView({ view, history, canEdit, features = {} }: { v
           {view.deliveries7d.length === 0 ? (
             <p className="text-sm text-fg-muted">{t('socialPosting.activityNone', { days: 7 })}</p>
           ) : (
-            <div className="overflow-x-auto rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-focus" tabIndex={0} role="region" aria-labelledby={`${ids}-activity`}>
+            <div className="relative overflow-x-auto rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-focus" tabIndex={0} role="region" aria-labelledby={`${ids}-activity`}>
               <table className="w-full text-sm" data-testid="social-activity">
                 <thead><tr><th className={th}>{t('socialPosting.colNetwork')}</th><th className={th}>{t('socialPosting.colStatus')}</th><th className={th}>{t('socialPosting.colCount')}</th></tr></thead>
                 <tbody>
@@ -322,7 +322,7 @@ export function SocialPostingView({ view, history, canEdit, features = {} }: { v
           {view.accounts.length === 0 ? (
             <p className="text-sm text-fg-muted">{t('socialPosting.accountsNone')}</p>
           ) : (
-            <div className="overflow-x-auto rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-focus" tabIndex={0} role="region" aria-labelledby={`${ids}-accounts`}>
+            <div className="relative overflow-x-auto rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-focus" tabIndex={0} role="region" aria-labelledby={`${ids}-accounts`}>
               <table className="w-full text-sm" data-testid="social-accounts">
                 <thead><tr><th className={th}>{t('socialPosting.colNetwork')}</th><th className={th}>{t('socialPosting.colStatus')}</th><th className={th}>{t('socialPosting.colCount')}</th></tr></thead>
                 <tbody>
@@ -363,7 +363,7 @@ export function SocialPostingView({ view, history, canEdit, features = {} }: { v
                 </li>
               ))}
             </ul>
-            <div className="hidden overflow-x-auto rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-focus md:block" tabIndex={0} role="region" aria-labelledby={`${ids}-failures`}>
+            <div className="relative hidden overflow-x-auto rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-focus md:block" tabIndex={0} role="region" aria-labelledby={`${ids}-failures`}>
               <table className="w-full text-sm" data-testid="social-failures">
                 <thead>
                   <tr><th className={th}>{t('socialPosting.colNetwork')}</th><th className={th}>{t('socialPosting.colItem')}</th><th className={th}>{t('socialPosting.colChannel')}</th><th className={th}>{t('socialPosting.colError')}</th><th className={th}>{t('socialPosting.colWhen')}</th></tr>

@@ -198,7 +198,7 @@ export function StackedBarChart({ title, days, series, locale, format, dayLabel,
       </div>
       <details className="mt-2 text-sm">
         <summary className="cursor-pointer text-fg-muted underline">{labels.table}</summary>
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className="mt-2 w-full whitespace-nowrap">
             {labels.tableUnit && <caption className="mt-1 text-start text-xs text-fg-muted">{labels.tableUnit}</caption>}
             <thead>

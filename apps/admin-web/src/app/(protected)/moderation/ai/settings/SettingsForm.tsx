@@ -97,7 +97,7 @@ export function SettingsForm({ initial }: { initial: AiConfigView }) {
         <RelatedSettings settingId="ai-moderation-caps" />
       </section>
 
-      <section id={settingAnchorId('ai-moderation-policies')} className={`${cardClass} ${SETTING_SECTION_CLASS}`}>
+      <section id={settingAnchorId('ai-moderation-policies')} className={`relative ${cardClass} ${SETTING_SECTION_CLASS}`}>
         <h2 className="font-semibold text-fg mb-1">{t('ai.policiesTitle')}</h2>
         <p className="text-sm text-fg-muted mb-4">{t('ai.enforceWarning')}</p>
         {/* A table from xl; below it each category is its own block, so no control is cut or scrolled away.

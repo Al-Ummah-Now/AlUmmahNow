@@ -56,7 +56,7 @@ interface Row {
 /** A breakdown as a table: name, a bar of its share of the period's visits, the count and the share. */
 function Breakdown({ id, title, rows, total, empty, t, f, testId }: { id: string; title: string; rows: Row[]; total: number; empty: string; t: Translator; f: VisitFormats; testId: string }) {
   return (
-    <section className={cardClass} aria-labelledby={id} data-testid={testId}>
+    <section className={`relative ${cardClass}`} aria-labelledby={id} data-testid={testId}>
       <h2 id={id} className="mb-3 text-lg font-semibold text-fg">{title}</h2>
       {rows.length === 0 ? (
         <p className="text-fg-muted" data-testid={`${testId}-empty`}>{empty}</p>

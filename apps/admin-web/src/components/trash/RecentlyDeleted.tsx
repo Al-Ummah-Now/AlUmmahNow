@@ -37,7 +37,7 @@ export function RecentlyDeleted({ kind, items }: { kind: TrashKind; items: Trash
   return (
     <div>
       <ActionFeedback error={error} message={message} />
-      <div className="overflow-x-auto bg-surface border border-border rounded-lg">
+      <div className="relative overflow-x-auto bg-surface border border-border rounded-lg">
         <table className="w-full text-sm" data-testid={`trash-table-${kind}`}>
           <thead className="bg-surface-2">
             <tr>

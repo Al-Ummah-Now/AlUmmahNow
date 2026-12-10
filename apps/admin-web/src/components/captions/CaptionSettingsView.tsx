@@ -388,7 +388,7 @@ export function CaptionSettingsView({ view, canManage, features = {} }: { view: 
 
       <section className={`${cardClass} min-w-0`} aria-labelledby={`${ids}-usage`}>
         <h2 id={`${ids}-usage`} className="text-lg font-semibold text-fg mb-4">{t('captionSettings.usageTitle')}</h2>
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className="w-full text-sm" data-testid="translation-usage">
             <thead>
               <tr className="text-start text-fg-muted">

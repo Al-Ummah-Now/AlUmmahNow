@@ -364,7 +364,7 @@ function Timings({ timings }: { timings: ReviewTimingDayView[] | null }) {
       ) : timings.length === 0 ? (
         <p className="text-sm text-fg-muted">{t('reviewAlerts.timingsEmpty')}</p>
       ) : (
-        <div className="overflow-x-auto rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-focus" tabIndex={0} role="region" aria-labelledby={`${ids}-title`}>
+        <div className="relative overflow-x-auto rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-focus" tabIndex={0} role="region" aria-labelledby={`${ids}-title`}>
           <table className="min-w-full whitespace-nowrap text-sm">
             <thead>
               <tr className="text-start text-fg-muted">
@@ -479,7 +479,7 @@ function StaffDevices() {
         </ul>
       )}
       {devices && devices.length > 0 && (
-        <div className="mt-3 hidden overflow-x-auto sm:block">
+        <div className="relative mt-3 hidden overflow-x-auto sm:block">
           <table className="min-w-full text-sm" data-testid="review-alerts-device-list">
             <thead>
               <tr className="text-fg-muted">

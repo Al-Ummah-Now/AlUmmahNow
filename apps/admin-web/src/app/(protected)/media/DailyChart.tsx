@@ -163,7 +163,7 @@ export function DailyChart({ title, days, bunny, r2, unit, xKind = 'day', locale
           </p>
         )}
       </div>
-      <details className="mt-2 text-sm">
+      <details className="relative mt-2 text-sm">
         <summary className="cursor-pointer text-fg-muted underline">{labels.table}</summary>
         <table {...stackTable.table} className={`mt-2 w-full ${stackTable.className}`}>
           <thead {...stackTable.rowgroup}>
