@@ -26,7 +26,7 @@ import { REVIEW_ONLY_HOME } from '@/lib/roles';
 import { HeaderBrand, HeaderEnvBadge, HeaderMenuButton } from './HeaderParts';
 import { NavAccessContext } from './nav-access';
 import { SettingAnchorFocus } from '@/components/settings/SettingAnchorFocus';
-import { HelpHeaderButton, HelpPanel, toggleHelpForPage } from '@/components/help/HelpPanel';
+import { HelpButton, HelpHeaderButton, HelpPanel, toggleHelpForPage } from '@/components/help/HelpPanel';
 
 interface AdminShellProps {
   userEmail?: string;
@@ -241,9 +241,7 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
           {/* Help for this page (wiki AUN-ADMIN-HELP): between search and the bell; F1 or ⌘/ */}
           <Suspense
             fallback={
-              <button type="button" onClick={(event) => toggleHelpForPage(event.currentTarget)} aria-expanded={false} aria-label={t('adminHelp.panel.open')} title={t('adminHelp.panel.open')} data-testid="help-open" className="aun-icon-btn admin-help-btn max-md:hidden">
-                <Icon name="help" />
-              </button>
+              <HelpButton label={t('adminHelp.panel.open')} open={false} />
             }
           >
             <HelpHeaderButton label={t('adminHelp.panel.open')} />

@@ -9,7 +9,9 @@
  * a removed pin stays restorable for 30 days. Read-only without discovery:manage.
  */
 import { useCallback, useEffect, useId, useState } from 'react';
-import { CardBang, Tip } from '@/components/discovery/PinTips';
+import { HelpCard } from '@/components/help/HelpCard';
+import { Tip } from '@/components/help/Tip';
+import { CardBang } from '@/components/discovery/PinTips';
 import { useRouter } from 'next/navigation';
 import {
   DISCOVERY_NOTE_MAX,
@@ -75,8 +77,7 @@ export function FeaturedSection({ initial, canManage, onError, onNotice }: Props
   const surfaceName = (s: FeaturedSurface) => t(`discovery.featured.surface.${s}` as MessageKey);
 
   return (
-    <section className={`relative ${cardClass}`} aria-labelledby={`${id}-title`} data-testid="featured">
-      <CardBang data-help="discovery.featured" title={t('discovery.featured.title')} text={t('discovery.featured.hint')} />
+    <HelpCard help="discovery.featured" data-help="discovery.featured" className={`relative ${cardClass}`} aria-labelledby={`${id}-title`} data-testid="featured">
       <h2 id={`${id}-title`} className="text-xl font-semibold text-fg">{t('discovery.featured.title')}</h2>
       <p className="text-sm text-fg-muted mt-1">{t('discovery.featured.hint')}</p>
 
@@ -122,7 +123,7 @@ export function FeaturedSection({ initial, canManage, onError, onNotice }: Props
       </div>
 
       <NeverList never={never} setNever={setNever} canManage={canManage} onChanged={refreshPreview} onError={onError} onNotice={onNotice} />
-    </section>
+    </HelpCard>
   );
 }
 
@@ -267,10 +268,9 @@ function ShowingNow({ surface, onRefresh }: { surface: FeaturedSurface; onRefres
                   ) : (
                     <p className="text-sm text-fg-muted">{t('discovery.featured.now.none')}</p>
                   )}
-                  <Tip data-help="discovery.featured.source" label={t(`discovery.featured.now.sources.${cell.source}` as MessageKey)} text={t('discovery.featured.now.hint', { surface: surfaceName })}>
-                  <span className={`${chip} ${cell.source === 'pin' ? 'bg-accent text-on-accent' : 'bg-surface-hover text-fg-muted'}`}>
+                  <Tip help="discovery.featured-source" data-help="discovery.featured.source" className={`${chip} ${cell.source === 'pin' ? 'bg-accent text-on-accent' : 'bg-surface-hover text-fg-muted'}`}>
                     {t(`discovery.featured.now.sources.${cell.source}` as MessageKey)}
-                  </span></Tip>
+                  </Tip>
                   {cell.fallback && (
                     <p className="text-xs text-warning-fg" data-testid="featured-now-fallback">{t('discovery.featured.now.fallback', { viewer, language })}</p>
                   )}
@@ -532,7 +532,7 @@ function NeverList({
         </ul>
       )}
       {canManage && (
-        <form onSubmit={add} noValidate className="mt-4 rounded-lg border border-border bg-surface-2 p-4 grid gap-4 md:grid-cols-2" data-testid="featured-never-add" aria-labelledby={`${id}-add`}>
+        <HelpCard as="form" help="discovery.featured-never-add" onSubmit={add} noValidate className="mt-4 rounded-lg border border-border bg-surface-2 p-4 grid gap-4 md:grid-cols-2" data-testid="featured-never-add" aria-labelledby={`${id}-add`}>
           <h4 id={`${id}-add`} className="md:col-span-2 text-base font-semibold text-fg">{t('discovery.featured.never.addTitle')}</h4>
           <div className="md:col-span-2 flex flex-col gap-1">
             <Autocomplete
@@ -555,7 +555,7 @@ function NeverList({
           <div className="md:col-span-2">
             <button type="submit" className={primaryButtonClass} disabled={!!busy} data-testid="featured-never-add-submit">{t('discovery.featured.never.add')}</button>
           </div>
-        </form>
+        </HelpCard>
       )}
     </div>
   );

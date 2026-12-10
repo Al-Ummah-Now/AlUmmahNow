@@ -154,7 +154,7 @@ function Blocks({ blocks, props, nested = false }: { blocks: HelpBlock[]; props:
                       <span key={tip.id} className="inline-flex items-center gap-1.5">
                         <span aria-hidden="true" className="grid size-[1.15rem] place-items-center rounded-full border border-current text-[0.7rem] font-bold">!</span>
                         {props.labels.tipOnPage[tip.kind]}
-                        <code dir="ltr" className="rounded bg-surface-2 px-1.5 font-mono text-xs text-fg">{tip.id}</code>
+                        <code data-help-exempt="literal setting ID in the help directory" dir="ltr" className="rounded bg-surface-2 px-1.5 font-mono text-xs text-fg">{tip.id}</code>
                       </span>
                     ))}
                   </span>

@@ -115,7 +115,7 @@ export default async function AdminHelpPage({ searchParams }: { searchParams: Pr
                 <Icon name={isIconName(a.icon) ? a.icon : 'file'} className="size-5 text-fg-muted" />
                 {a.title}
               </Link>
-              <span className="shrink-0 rounded-full border border-border px-2 py-0.5 text-xs font-semibold text-fg-muted">{t('adminHelp.articles', { count: a.pages.filter((p) => p.kind !== 'glossary').length })}</span>
+              <span data-help-exempt="the count includes its article label" className="shrink-0 rounded-full border border-border px-2 py-0.5 text-xs font-semibold text-fg-muted">{t('adminHelp.articles', { count: a.pages.filter((p) => p.kind !== 'glossary').length })}</span>
             </div>
             <p className="mt-2 text-sm text-fg">{a.summary}</p>
           </li>
@@ -135,7 +135,7 @@ export default async function AdminHelpPage({ searchParams }: { searchParams: Pr
           <p className="mt-2 text-sm text-fg">{t('adminHelp.status.synced', { time: '' })}<LocalTime value={copy.syncedAt} withTime /></p>
           <p className="mt-1 text-sm text-fg-muted">
             {t('adminHelp.status.commit', { commit: '' })}
-            <code dir="ltr" className="rounded bg-surface-2 px-1 font-mono text-xs text-fg">{copy.commit.slice(0, 7)}</code>
+            <code data-help-exempt="the preceding label identifies the source commit" dir="ltr" className="rounded bg-surface-2 px-1 font-mono text-xs text-fg">{copy.commit.slice(0, 7)}</code>
             {t('common.sep')}
             {t('adminHelp.status.pages', { count: copy.pages })}
           </p>

@@ -427,6 +427,7 @@ export const HELP_REGISTRY = {
   'platform-settings': {
     'rate-limits': card,
     'community-uploads': card,
+    purge: card,
     retention: card,
     notifications: card,
     'download-limit': card,
@@ -536,8 +537,6 @@ export const HELP_REGISTRY = {
     reason: badge,
     featured: card,
     'featured-source': badge,
-    'featured-pin-state': badge,
-    'featured-pin-add': card,
     'featured-never-add': card,
     history: card,
   },

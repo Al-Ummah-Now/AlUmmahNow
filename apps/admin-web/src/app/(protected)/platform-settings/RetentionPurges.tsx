@@ -8,6 +8,7 @@ import Link from '@/components/AppLink';
 import { Chip } from '@/components/content/parts';
 import { ConfirmDialog } from '@/components/content/actions';
 import { secondaryButtonClass } from '@/components/ui';
+import { HelpCard } from '@/components/help/HelpCard';
 import { HelpTip } from '@/components/help/HelpTip';
 import { LocalTime } from '@/components/LocalTime';
 import { UserName } from '@/components/audit/UserName';
@@ -214,7 +215,8 @@ function PurgeRow({
   const step = (s: keyof typeof STEP_LABEL) => t(STEP_LABEL[s]);
 
   return (
-    <section
+    <HelpCard
+      help="platform-settings.purge"
       className="rounded border border-border p-4 flex flex-col gap-2"
       aria-labelledby={`${ids}-title`}
       data-testid={`retention-purge-${purge}`}
@@ -231,7 +233,7 @@ function PurgeRow({
       {run ? (
         <>
           <div className="flex flex-wrap items-center gap-2 text-sm text-fg-muted">
-            <Chip tone={STATUS_TONE[run.status]} testId={`retention-purge-${purge}-status`}>
+            <Chip data-help-exempt="the adjacent purge status HelpTip explains these states" tone={STATUS_TONE[run.status]} testId={`retention-purge-${purge}-status`}>
               {t(STATUS_LABEL[run.status])}
             </Chip>
             <HelpTip id="platform.retention.purgeStatus" />
@@ -245,6 +247,7 @@ function PurgeRow({
           {progress && (
             <div className="flex items-center gap-2">
               <div
+                data-help-exempt="the adjacent purge progress HelpTip explains the bar"
                 role="progressbar"
                 aria-label={t('platformSettings.retentionPurge.progressLabel', { purge: t(PURGE_TITLE[purge]) })}
                 aria-valuemin={0}
@@ -254,7 +257,7 @@ function PurgeRow({
                 className="h-2 flex-1 overflow-hidden rounded bg-surface-2 border border-border"
                 data-testid={`retention-purge-${purge}-progress`}
               >
-                <div className={`h-full ${run.status === 'failed' ? 'bg-danger-border' : 'bg-accent'}`} style={{ width: `${progress.max ? Math.round((progress.value / progress.max) * 100) : 0}%` }} />
+                <div data-help-exempt="visual fill of the labelled progress bar" className={`h-full ${run.status === 'failed' ? 'bg-danger-border' : 'bg-accent'}`} style={{ width: `${progress.max ? Math.round((progress.value / progress.max) * 100) : 0}%` }} />
               </div>
               <HelpTip id="platform.retention.purgeProgress" />
             </div>
@@ -333,6 +336,6 @@ function PurgeRow({
           {notice.text}
         </p>
       )}
-    </section>
+    </HelpCard>
   );
 }
