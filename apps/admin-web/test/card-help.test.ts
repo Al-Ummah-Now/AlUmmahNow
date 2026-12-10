@@ -282,6 +282,26 @@ describe('tooltips in a DOM: hover, focus, tap, Escape, one at a time', () => {
     await r.done();
   });
 
+  it('Escape dismisses a hover tooltip while focus stays elsewhere', async () => {
+    Object.defineProperty(dom.window, 'matchMedia', { configurable: true, value: () => ({ matches: true }) });
+    const r = await mount(React.createElement(Tip, { text: 'Details' }, 'Hover me'));
+    try {
+      const trigger = r.q('.aun-tip');
+      await r.act(() => r.outside.focus());
+      await React.act(async () => {
+        trigger.dispatchEvent(new dom.window.MouseEvent('mouseover', { bubbles: true }));
+        await new Promise((resolve) => setTimeout(resolve, 350));
+      });
+      assert.equal(trigger.dataset.state, 'hover');
+      await r.key(r.outside, 'Escape');
+      assert.equal(trigger.dataset.state, 'closed');
+      assert.equal(document.activeElement, r.outside);
+    } finally {
+      Reflect.deleteProperty(dom.window, 'matchMedia');
+      await r.done();
+    }
+  });
+
   it('one tooltip at a time: opening another closes the first', async () => {
     const r = await mount(
       React.createElement('div', null, React.createElement(Tip, { help: 'costs.provenance', 'data-testid': 'a' }, 'A'), React.createElement(Tip, { help: 'costs.jump', 'data-testid': 'b' }, 'B')),
@@ -308,13 +328,16 @@ describe('tooltips in a DOM: hover, focus, tap, Escape, one at a time', () => {
       // jsdom has no layout: give each mark a box, left to right in drawing order
       r.container.querySelectorAll<HTMLElement>('[data-tip]').forEach((el, i) => {
         el.getClientRects = () => [{}] as unknown as DOMRectList;
-        el.getBoundingClientRect = () => ({ left: i * 10, right: i * 10 + 8, top: 0, bottom: 20, width: 8, height: 20, x: i * 10, y: 0, toJSON() {} }) as DOMRect;
+        el.getBoundingClientRect = () => ({ left: i * 10, right: i * 10 + 8, top: i, bottom: 20 + i, width: 8, height: 20, x: i * 10, y: 0, toJSON() {} }) as DOMRect;
       });
       const mark = (i: number) => r.q(`[data-i="${i}"]`);
       const lines = () => [...r.q('[data-testid="chart-tip-pop"]').querySelectorAll('[data-testid="tip-detail"]')].map((x) => x.textContent);
       await r.act(() => mark(0).focus());
       assert.deepEqual(lines(), ['Dec 1: $1.00']);
+      const pop = r.q('[data-testid="chart-tip-pop"]');
+      assert.equal(pop.style.top, '28px');
       await r.key(mark(0), 'ArrowRight');
+      assert.equal(pop.style.top, '29px');
       assert.equal(document.activeElement, mark(1));
       assert.deepEqual(lines(), ['Dec 2: $2.00', 'Alerts: 1']);
       assert.deepEqual([0, 1, 2].map((i) => mark(i).tabIndex), [-1, 0, -1], 'one tab stop, on the focused mark');
@@ -338,6 +361,9 @@ describe('coverage: every card, tag, icon, colour, bar and chart on the covered 
     assert.deepEqual(scan('<section className="cost-panel p-5"><h2>New</h2></section>'), ['card']);
     assert.deepEqual(scan('<div className="rounded border border-border bg-surface-2 p-4">x</div>'), ['card']);
     assert.deepEqual(scan('<HelpCard help="costs.budget" className="cost-panel p-5"><h2>New</h2></HelpCard>'), []);
+    assert.deepEqual(scan('<progress max={100} value={50} />'), ['sign']);
+    assert.deepEqual(scan('<div role="progressbar" />'), ['sign']);
+    assert.deepEqual(scan('<section className="rounded-lg border p-4"><div><h3>Library</h3></div><dl><dt>Verified</dt><dd>1</dd></dl></section>'), ['card']);
     assert.deepEqual(scan('<span className="cost-pill">Final</span>'), ['sign']);
     assert.deepEqual(scan('<Tip help="costs.provenance" className="cost-pill">Final</Tip>'), []);
     assert.deepEqual(scan('<span aria-hidden="true" className="inline-block h-2 w-2 rounded-full" style={{ background: c }} />'), ['sign']);

@@ -161,7 +161,7 @@ export function tagsNamed(src: string, name: string): RegExpExecArray[] {
 }
 
 /** The names of the elements written directly inside the element whose opening tag starts at `start`. */
-export function directChildren(src: string, start: number): string[] {
+function childTags(src: string, start: number, nested = false): string[] {
   const open = openingTag(src, start);
   if (/\/>$/.test(open)) return [];
   const out: string[] = [];
@@ -175,10 +175,20 @@ export function directChildren(src: string, start: number): string[] {
       depth--;
       continue;
     }
-    if (depth === 0) out.push(m[2]!);
+    if (nested || depth === 0) out.push(m[2]!);
     if (!/\/>$/.test(openingTag(src, m.index))) depth++;
   }
   return out;
+}
+
+export function directChildren(src: string, start: number): string[] {
+  return childTags(src, start);
+}
+
+function isBorderedPanel(cls: string, src: string, start: number): boolean {
+  if (!has(cls, 'border')) return false;
+  const tags = childTags(src, start, true);
+  return tags.some((tag) => /^h[1-6]$/.test(tag)) && tags.some((tag) => ['dl', 'table', 'button', 'Button'].includes(tag));
 }
 
 export function scanSource(file: string, src: string): Finding[] {
@@ -225,8 +235,7 @@ export function scanSource(file: string, src: string): Finding[] {
       out.push({ file, line, rule: 'title', message: `title= on <${name}> is a browser-only tooltip: use <Tip>` });
     }
     const cls = classText(tag);
-    if (!cls) continue;
-    if (!NOT_CARDS.has(name) && isCardClass(cls)) {
+    if (!NOT_CARDS.has(name) && (isCardClass(cls) || isBorderedPanel(cls, src, m.index))) {
       out.push({ file, line, rule: 'card', message: `<${name}> is a card without a "!": make it <HelpCard as="${/^[a-z]/.test(name) ? name : 'div'}" help="<area>.<name>">, or say why it is not a card with data-help-exempt="<reason>"` });
       continue;
     }
