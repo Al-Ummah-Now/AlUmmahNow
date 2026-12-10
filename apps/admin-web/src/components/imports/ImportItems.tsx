@@ -21,6 +21,7 @@ import { JobStatusChip } from '@/components/content/job-status-chip';
 import { useRefreshWhile } from '@/components/content/jobs';
 import { JobActionButtons, JobErrorText, JobTiming, useJobCancel } from '@/components/content/job-parts';
 import { isActiveJob } from '@/components/content/job-helpers';
+import { Tip } from '@/components/help/Tip';
 
 const STATE_TONE: Record<AdminImportItem['state'], ChipTone> = { initiated: 'warn', uploaded: 'good', failed: 'bad' };
 const VIDEO_TONE: Record<string, ChipTone> = { completed: 'good', failed: 'bad', archived: 'neutral' };
@@ -48,7 +49,7 @@ function Sidecars({ status, permissions, action, onCancelAsk }: { status: AdminI
           const state = done.has(part) ? 'done' : stopped ? 'stopped' : 'waiting';
           return (
             <li key={part} data-part={part} data-state={state}>
-              <Chip tone={state === 'done' ? 'good' : state === 'stopped' ? 'bad' : 'warn'}>
+              <Chip tone={state === 'done' ? 'good' : state === 'stopped' ? 'bad' : 'warn'} help="imports.part">
                 {t(`imports.parts.${part}` as MessageKey)}
                 <span className="font-normal">
                   {' '}({t(state === 'done' ? 'imports.partDone' : state === 'stopped' ? 'imports.partStopped' : 'imports.partWaiting')})
@@ -107,7 +108,7 @@ function Captions({ captions }: { captions: ImportCaptionStatus[] }) {
       {captions.map((c) => (
         <li key={c.language} data-language={c.language} data-state={c.state} className="text-sm">
           <span className="font-medium text-fg me-2">{languageName(c.language, locale)}</span>
-          <Chip tone={CAPTION_TONE[c.state]}>{t(`imports.captionStates.${c.state}` as MessageKey)}</Chip>
+          <Chip tone={CAPTION_TONE[c.state]} help="imports.caption-state">{t(`imports.captionStates.${c.state}` as MessageKey)}</Chip>
           {(c.origin || c.job) && (
             <span className="block text-xs text-fg-muted">
               {c.origin ? t(`imports.captionOrigins.${c.origin}` as MessageKey) : t(`imports.captionJobs.${c.job}` as MessageKey)}
@@ -159,15 +160,15 @@ export function ImportItems({ items, statuses, permissions }: { items: AdminImpo
                 <tr key={item.id} id={`item-${item.id}`} className={`${cardTable.row} scroll-mt-24 ${marked === item.id ? 'bg-surface-hover outline-2 outline-solid -outline-offset-2 outline-focus' : ''}`} data-testid="import-item" data-item-id={item.id} data-state={item.state} data-marked={marked === item.id ? 'true' : undefined}>
                   <td className={`${cardTable.cell} md:min-w-56`}>
                     {/* A file name stays whole: one line, an ellipsis when the column is narrow, the full name on hover */}
-                    <span className="block max-w-full md:max-w-72 font-medium text-fg truncate" dir="auto" style={{ textAlign: start }} title={item.fileName}>
+                    <Tip text={item.fileName} className="block max-w-full md:max-w-72 font-medium text-fg truncate" dir="auto" style={{ textAlign: start }} data-testid="import-file-name">
                       {item.fileName}
-                    </span>
+                    </Tip>
                     <span className="block text-xs text-fg-muted mt-0.5">
                       {/* File sizes stay exact; Arabic is never grouped and joins with «،» (number rule O38) */}
                       {fillNodes(t('imports.fileMeta'), { size: formatBytes(locale, item.fileSize), date: <LocalTime value={item.createdAt} withTime /> })}
                     </span>
                     <span className="block mt-1.5">
-                      <Chip tone={STATE_TONE[item.state]} testId="import-item-state">
+                      <Chip tone={STATE_TONE[item.state]} testId="import-item-state" help="imports.item-state">
                         {t(`imports.states.${item.state}` as MessageKey)}
                       </Chip>
                     </span>
@@ -197,7 +198,7 @@ export function ImportItems({ items, statuses, permissions }: { items: AdminImpo
                         </Link>
                         {status.video.processingStatus && (
                           <span className="block mt-1">
-                            <Chip tone={VIDEO_TONE[status.video.processingStatus] ?? 'warn'} testId="import-video-status">
+                            <Chip tone={VIDEO_TONE[status.video.processingStatus] ?? 'warn'} testId="import-video-status" help="imports.video-status">
                               {t(`imports.video.${status.video.processingStatus}` as MessageKey)}
                             </Chip>
                           </span>

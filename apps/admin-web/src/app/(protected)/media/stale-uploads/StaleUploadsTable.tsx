@@ -18,6 +18,7 @@ import { formatUnit } from '@al-ummah/shared-types';
 
 import { LocalTime } from '@/components/LocalTime';
 import { stackTable } from '@/components/stack-table';
+import { Tip } from '@/components/help/Tip';
 const thClass = 'text-start px-3 py-3 text-fg-muted font-medium whitespace-nowrap';
 const tdClass = 'px-3 py-3 align-top text-sm';
 
@@ -91,7 +92,7 @@ export function StaleUploadsTable({ items, locale, now }: { items: StaleUploadIt
   };
 
   if (items.length === 0) {
-    return <div className={`${cardClass} text-center text-fg-muted`} data-testid="stale-empty">{t('staleUploads.empty')}</div>;
+    return <div data-help-exempt="an empty state: its text says there is nothing to show" className={`${cardClass} text-center text-fg-muted`} data-testid="stale-empty">{t('staleUploads.empty')}</div>;
   }
 
   return (
@@ -153,15 +154,15 @@ export function StaleUploadsTable({ items, locale, now }: { items: StaleUploadIt
                   <td {...stackTable.cell(t('staleUploads.colVideo'))} className={tdClass}>
                     {/* The title in its own direction, on the page's start side like the id under it */}
                     <div className="font-medium text-fg"><bdi>{title}</bdi></div>
-                    <div className="text-fg-subtle text-xs truncate" dir="ltr" title={item.videoId}>{item.videoId}</div>
+                    <Tip as="div" text={item.videoId} className="text-fg-subtle text-xs truncate" dir="ltr">{item.videoId}</Tip>
                   </td>
                   <td {...stackTable.cell(t('staleUploads.colType'))} className={tdClass}>{t(TYPE_LABEL[item.target])}</td>
                   <td {...stackTable.cell(t('staleUploads.colBunny'))} className={tdClass}>
                     <div>{bunnyLabel(t, item.bunny)}</div>
                     {typeof item.offset?.value === 'number' && <div className="text-fg-subtle text-xs tabular-nums">{formatUnit(locale, item.offset.value, 'byte', { maximumFractionDigits: 0 })}</div>}
                   </td>
-                  <td {...stackTable.cell(t('staleUploads.colAge'))} className={`${tdClass} tabular-nums`} title={createdAt(item) ? formatDate(createdAt(item)!, locale, true) : undefined}>
-                    {formatAge(t, createdAt(item), now)}
+                  <td {...stackTable.cell(t('staleUploads.colAge'))} className={`${tdClass} tabular-nums`}>
+                    {createdAt(item) ? <Tip text={formatDate(createdAt(item)!, locale, true)}>{formatAge(t, createdAt(item), now)}</Tip> : formatAge(t, createdAt(item), now)}
                   </td>
                   <td {...stackTable.cell(t('staleUploads.colActivity'))} className={tdClass}>{activity ? <LocalTime value={activity} withTime /> : t('staleUploads.unknown')}</td>
                   <td {...stackTable.cell(t('staleUploads.colState'))} className={tdClass}>

@@ -38,6 +38,7 @@ import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/compo
 import { SettingSource } from './SettingSource';
 import { TargetLanguages, languageName } from './TargetLanguages';
 
+import { HelpCard } from '@/components/help/HelpCard';
 const checkbox = 'mt-1 h-4 w-4 shrink-0 accent-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
 const LANG = /^[a-z]{2,3}$/;
 const label = 'block text-sm font-medium text-fg';
@@ -131,7 +132,7 @@ export function CaptionSettingsView({ view, canManage, features = {} }: { view: 
       <form onSubmit={save} className="space-y-6" noValidate>
         <fieldset disabled={!canManage || busy} className="min-w-0 space-y-6">
           {/* Budget */}
-          <section id={settingAnchorId('caption-budget')} className={`${cardClass} ${SETTING_SECTION_CLASS} min-w-0`} aria-labelledby={`${ids}-budget`}>
+          <HelpCard help="captions.budget" id={settingAnchorId('caption-budget')} className={`${cardClass} ${SETTING_SECTION_CLASS} min-w-0`} aria-labelledby={`${ids}-budget`}>
             <h2 id={`${ids}-budget`} className="text-lg font-semibold text-fg mb-1">{t('captionSettings.budgetTitle')}</h2>
             <p className="text-base font-medium text-fg" data-testid="caption-budget-headline">{budgetHeadline}</p>
             <p className="text-sm text-fg-muted mb-4">{t('captionSettings.budgetHint')}</p>
@@ -199,10 +200,10 @@ export function CaptionSettingsView({ view, canManage, features = {} }: { view: 
               </p>
             )}
             <RelatedSettings settingId="caption-budget" className="mt-5 border-t border-border pt-4" />
-          </section>
+          </HelpCard>
 
           {/* Transcription */}
-          <section id={settingAnchorId('caption-transcription')} className={`${cardClass} ${SETTING_SECTION_CLASS} min-w-0`} aria-labelledby={`${ids}-transcription`}>
+          <HelpCard help="captions.transcription" id={settingAnchorId('caption-transcription')} className={`${cardClass} ${SETTING_SECTION_CLASS} min-w-0`} aria-labelledby={`${ids}-transcription`}>
             <h2 id={`${ids}-transcription`} className="text-lg font-semibold text-fg mb-1">{t('captionSettings.transcriptionTitle')}</h2>
             <p className="text-sm text-fg-muted mb-4">{t('captionSettings.transcriptionHint')}</p>
             <FeatureStatusLine featureKey="captionsTranscribe" item={features.captionsTranscribe} className="mb-4" />
@@ -273,10 +274,10 @@ export function CaptionSettingsView({ view, canManage, features = {} }: { view: 
               </div>
             </dl>
             <RelatedSettings settingId="caption-transcription" className="mt-5 border-t border-border pt-4" />
-          </section>
+          </HelpCard>
 
           {/* Translation */}
-          <section id={settingAnchorId('caption-translation')} className={`${cardClass} ${SETTING_SECTION_CLASS} min-w-0`} aria-labelledby={`${ids}-translation`}>
+          <HelpCard help="captions.translation" id={settingAnchorId('caption-translation')} className={`${cardClass} ${SETTING_SECTION_CLASS} min-w-0`} aria-labelledby={`${ids}-translation`}>
             <h2 id={`${ids}-translation`} className="text-lg font-semibold text-fg mb-1">{t('captionSettings.translationTitle')}</h2>
             <p className="text-sm text-fg-muted mb-4">{t('captionSettings.translationHint')}</p>
             <FeatureStatusLine featureKey="captionsTranslate" item={features.captionsTranslate} className="mb-4" />
@@ -337,10 +338,10 @@ export function CaptionSettingsView({ view, canManage, features = {} }: { view: 
               <RelatedSettings settingId="caption-deepl" compact className="mt-3" />
             </div>
             <RelatedSettings settingId="caption-translation" className="mt-5 border-t border-border pt-4" />
-          </section>
+          </HelpCard>
 
           {/* Inline */}
-          <section id={settingAnchorId('caption-inline')} className={`${cardClass} ${SETTING_SECTION_CLASS} min-w-0`} aria-labelledby={`${ids}-inline`}>
+          <HelpCard help="captions.inline" id={settingAnchorId('caption-inline')} className={`${cardClass} ${SETTING_SECTION_CLASS} min-w-0`} aria-labelledby={`${ids}-inline`}>
             <h2 id={`${ids}-inline`} className="text-lg font-semibold text-fg mb-1">{t('captionSettings.inlineTitle')}</h2>
             <p className="text-sm text-fg-muted mb-4">{t('captionSettings.inlineHint')}</p>
             <FeatureStatusLine featureKey="inlineTranslate" item={features.inlineTranslate} className="mb-4" />
@@ -370,7 +371,7 @@ export function CaptionSettingsView({ view, canManage, features = {} }: { view: 
               <FeatureStatusLine featureKey="viewerCaptionDownload" item={features.viewerCaptionDownload} />
             </div>
             <RelatedSettings settingId="caption-inline" className="mt-5 border-t border-border pt-4" />
-          </section>
+          </HelpCard>
         </fieldset>
 
         {canManage ? (
@@ -386,7 +387,7 @@ export function CaptionSettingsView({ view, canManage, features = {} }: { view: 
 
       <QuranEditions editions={view.editions} canManage={canManage} />
 
-      <section className={`${cardClass} min-w-0`} aria-labelledby={`${ids}-usage`}>
+      <HelpCard help="captions.usage" className={`${cardClass} min-w-0`} aria-labelledby={`${ids}-usage`}>
         <h2 id={`${ids}-usage`} className="text-lg font-semibold text-fg mb-4">{t('captionSettings.usageTitle')}</h2>
         <div className="relative overflow-x-auto">
           <table className="w-full text-sm" data-testid="translation-usage">
@@ -413,9 +414,9 @@ export function CaptionSettingsView({ view, canManage, features = {} }: { view: 
             </tbody>
           </table>
         </div>
-      </section>
+      </HelpCard>
 
-      <section className={`${cardClass} min-w-0`} aria-labelledby={`${ids}-history`}>
+      <HelpCard help="captions.history" className={`${cardClass} min-w-0`} aria-labelledby={`${ids}-history`}>
         <h2 id={`${ids}-history`} className="text-lg font-semibold text-fg mb-2">{t('captionSettings.historyTitle')}</h2>
         {view.audit.length === 0 ? (
           <p className="text-sm text-fg-muted">{t('captionSettings.historyEmpty')}</p>
@@ -436,7 +437,7 @@ export function CaptionSettingsView({ view, canManage, features = {} }: { view: 
             })}
           </ul>
         )}
-      </section>
+      </HelpCard>
     </div>
   );
 }
@@ -498,7 +499,7 @@ function QuranEditions({ editions, canManage }: { editions: View['editions']; ca
   }
 
   return (
-    <section id="quran" className={`${cardClass} min-w-0`} aria-labelledby={`${ids}-quran`} data-testid="quran-editions">
+    <HelpCard help="captions.quran" id="quran" className={`${cardClass} min-w-0`} aria-labelledby={`${ids}-quran`} data-testid="quran-editions">
       <h2 id={`${ids}-quran`} className="text-lg font-semibold text-fg mb-1">{t('captionSettings.quranTitle')}</h2>
       <p className="text-sm text-fg-muted mb-4">{t('captionSettings.quranHint')}</p>
       <ul className="divide-y divide-border mb-4">
@@ -543,6 +544,6 @@ function QuranEditions({ editions, canManage }: { editions: View['editions']; ca
       )}
       {error && <div className="mt-3"><ErrorAlert testId="quran-error">{error}</ErrorAlert></div>}
       <p role="status" className="text-sm text-fg mt-2">{notice}</p>
-    </section>
+    </HelpCard>
   );
 }

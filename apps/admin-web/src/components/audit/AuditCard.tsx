@@ -23,7 +23,7 @@ export async function AuditCard({ entries, t, locale }: { entries: ContentAuditE
     }
   }
   return (
-    <SectionCard title={t('content.audit')} testId="content-audit" id="content-audit-title">
+    <SectionCard title={t('content.audit')} testId="content-audit" id="content-audit-title" help="content.audit">
       {entries.length === 0 ? <p className="text-fg-muted text-sm">{t('content.auditEmpty')}</p> : <AuditEntryList entries={entries} names={names} t={t} locale={locale} tiers={tiers} />}
     </SectionCard>
   );

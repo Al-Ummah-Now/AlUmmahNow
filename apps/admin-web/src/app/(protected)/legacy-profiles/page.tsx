@@ -63,7 +63,7 @@ export default async function LegacyProfilesPage() {
             {plan.unmatched.length > 0 && <p className="text-fg-muted text-sm">{t('legacyProfiles.unmatched', { count: plan.unmatched.length })}</p>}
             {plan.ambiguousCount > 0 && <p className="text-fg-muted text-sm">{t('legacyProfiles.ambiguous', { count: plan.ambiguousCount })}</p>}
             {plan.items.length === 0 ? (
-              <div className={`${cardClass} text-center text-fg-muted`} data-testid="legacy-plan-empty">{t('legacyProfiles.nothing')}</div>
+              <div data-help-exempt="empty state, not a card" className={`${cardClass} text-center text-fg-muted`} data-testid="legacy-plan-empty">{t('legacyProfiles.nothing')}</div>
             ) : (
               <>
                 <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
@@ -110,7 +110,7 @@ export default async function LegacyProfilesPage() {
       <section aria-labelledby="legacy-runs" className="space-y-3">
         <h2 id="legacy-runs" className="text-xl font-semibold text-fg">{t('legacyProfiles.jobsTitle')}</h2>
         {!jobs && <ErrorAlert testId="legacy-jobs-error">{t('legacyProfiles.loadFailed')}</ErrorAlert>}
-        {jobs && jobs.length === 0 && <div className={`${cardClass} text-center text-fg-muted`} data-testid="legacy-jobs-empty">{t('legacyProfiles.jobsEmpty')}</div>}
+        {jobs && jobs.length === 0 && <div data-help-exempt="empty state, not a card" className={`${cardClass} text-center text-fg-muted`} data-testid="legacy-jobs-empty">{t('legacyProfiles.jobsEmpty')}</div>}
         {jobs && jobs.length > 0 && (
           <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
             <table className="w-full" data-testid="legacy-jobs">

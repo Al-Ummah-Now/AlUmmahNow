@@ -16,6 +16,7 @@ import { OriginalsRetentionForm } from './OriginalsRetentionForm';
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
 import { RelatedSettings } from '@/components/settings';
+import { HelpCard } from '@/components/help/HelpCard';
 const ERROR_KEY: Record<Exclude<RangeInputError, 'unchanged'>, MessageKey> = {
   min_range: 'mediaDelivery.limitErrorMin',
   max_range: 'mediaDelivery.limitErrorMax',
@@ -51,12 +52,12 @@ export function R2Settings({ initial, retention = null }: { initial: TranscodeLi
 
   if (!view) {
     return (
-      <section id={R2_SETTINGS_ID} className={`${cardClass} mb-6 scroll-mt-24`} aria-labelledby={`${R2_SETTINGS_ID}-title`} data-testid="r2-settings">
+      <HelpCard help="media.r2-limit" id={R2_SETTINGS_ID} className={`${cardClass} mb-6 scroll-mt-24`} aria-labelledby={`${R2_SETTINGS_ID}-title`} data-testid="r2-settings">
         {heading}
         <ErrorAlert testId="delivery-limit-unavailable">{t('mediaDelivery.limitUnavailable')}</ErrorAlert>
         <OriginalsRetentionForm initial={retention} />
         <RelatedSettings settingId="media-r2-transcode" />
-      </section>
+      </HelpCard>
     );
   }
 
@@ -135,7 +136,7 @@ export function R2Settings({ initial, retention = null }: { initial: TranscodeLi
   });
 
   return (
-    <section id={R2_SETTINGS_ID} className={`${cardClass} mb-6 scroll-mt-24`} aria-labelledby={`${R2_SETTINGS_ID}-title`} data-testid="r2-settings">
+    <HelpCard help="media.r2-limit" id={R2_SETTINGS_ID} className={`${cardClass} mb-6 scroll-mt-24`} aria-labelledby={`${R2_SETTINGS_ID}-title`} data-testid="r2-settings">
       {heading}
       <div data-testid="delivery-limit">
         <p className="text-fg-muted text-sm mb-2">{t('mediaDelivery.limitIntro')}</p>
@@ -163,6 +164,6 @@ export function R2Settings({ initial, retention = null }: { initial: TranscodeLi
       </div>
       <OriginalsRetentionForm initial={retention} />
       <RelatedSettings settingId="media-r2-transcode" />
-    </section>
+    </HelpCard>
   );
 }

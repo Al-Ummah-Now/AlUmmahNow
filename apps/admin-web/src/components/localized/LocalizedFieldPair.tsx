@@ -21,6 +21,7 @@ import type { ActionResult } from '@/lib/api/errors';
 import { reportError } from '@/lib/errors/reporter';
 import { otherLang, suggestionOf, translateErrorCode, type FieldLang, type LocalizedPair } from '@/lib/localized';
 
+import { Tip } from '@/components/help/Tip';
 /** The words for a refused Translate (the daily cap resets at UTC midnight). */
 export function translateErrorMessage(t: Translator, code: ReturnType<typeof translateErrorCode>, locale: string, now = new Date()): string {
   const reset = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
@@ -232,9 +233,9 @@ export function MissingLanguageBadge({ pairs }: { pairs: Array<Partial<Localized
   return (
     <span className="inline-flex flex-wrap gap-1">
       {[...missing].map((l) => (
-        <span key={l} className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-chip-pending-bg text-chip-pending-fg" data-testid={`missing-${l}`}>
+        <Tip key={l} help="content.missing-language" className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-chip-pending-bg text-chip-pending-fg" data-testid={`missing-${l}`}>
           {t(l === 'ar' ? 'localized.missingAr' : 'localized.missingEn')}
-        </span>
+        </Tip>
       ))}
     </span>
   );

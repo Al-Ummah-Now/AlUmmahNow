@@ -15,6 +15,7 @@ import { UserName } from '@/components/audit/UserName';
 
 import { LocalTime } from '@/components/LocalTime';
 import { stackTable } from '@/components/stack-table';
+import { Tip } from '@/components/help/Tip';
 export const dynamic = 'force-dynamic';
 
 interface PageProps {
@@ -85,7 +86,7 @@ export default async function StaleUploadsPage({ searchParams }: PageProps) {
         <section aria-labelledby="stale-deletes">
           <h2 id="stale-deletes" className="text-xl font-semibold text-fg mb-3">{t('staleUploads.deletesTitle')}</h2>
           {data.audit.length === 0 ? (
-            <div className={`${cardClass} text-center text-fg-muted`} data-testid="stale-deletes-empty">{t('staleUploads.deletesEmpty')}</div>
+            <div data-help-exempt="an empty state: its text says there is nothing to show" className={`${cardClass} text-center text-fg-muted`} data-testid="stale-deletes-empty">{t('staleUploads.deletesEmpty')}</div>
           ) : (
             <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
               <table {...stackTable.table} className={`w-full ${stackTable.className}`} data-testid="stale-deletes">
@@ -104,7 +105,7 @@ export default async function StaleUploadsPage({ searchParams }: PageProps) {
                   {data.audit.map((row) => (
                     <tr {...stackTable.row} key={row.key} className="border-b border-border last:border-0">
                       <td {...stackTable.cell(t('staleUploads.colWhen'))} className={tdClass}><LocalTime value={row.at} withTime /></td>
-                      <td {...stackTable.cell(t('staleUploads.colVideo'))} className={tdClass}><span dir="ltr" className="inline-block max-w-full truncate align-bottom" title={row.videoId}>{row.videoId}</span></td>
+                      <td {...stackTable.cell(t('staleUploads.colVideo'))} className={tdClass}><Tip text={row.videoId} dir="ltr" className="inline-block max-w-full truncate align-bottom">{row.videoId}</Tip></td>
                       <td {...stackTable.cell(t('staleUploads.colType'))} className={tdClass}>{t(TYPE_LABEL[row.target])}</td>
                       <td {...stackTable.cell(t('staleUploads.colBy'))} className={tdClass}>{row.actor ? <UserName id={row.actor} showEmail={false} /> : '—'}</td>
                       <td {...stackTable.cell(t('staleUploads.colMode'))} className={tdClass}>{row.force ? t('staleUploads.deleteNow') : row.mode === 'live' ? t('staleUploads.modeLive') : t('staleUploads.modeDryRun')}</td>
@@ -124,7 +125,7 @@ export default async function StaleUploadsPage({ searchParams }: PageProps) {
         <section aria-labelledby="stale-dead">
           <h2 id="stale-dead" className="text-xl font-semibold text-fg mb-3">{t('staleUploads.deadTitle')}</h2>
           {data.deadLetters.length === 0 ? (
-            <div className={`${cardClass} text-center text-fg-muted`} data-testid="stale-dead-empty">{t('staleUploads.deadEmpty')}</div>
+            <div data-help-exempt="an empty state: its text says there is nothing to show" className={`${cardClass} text-center text-fg-muted`} data-testid="stale-dead-empty">{t('staleUploads.deadEmpty')}</div>
           ) : (
             <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
               <table {...stackTable.table} className={`w-full ${stackTable.className}`} data-testid="stale-dead">
@@ -141,7 +142,7 @@ export default async function StaleUploadsPage({ searchParams }: PageProps) {
                   {data.deadLetters.map((d) => (
                     <tr {...stackTable.row} key={d.id} className="border-b border-border last:border-0">
                       <td {...stackTable.cell(t('staleUploads.colWhen'))} className={tdClass}><LocalTime value={d.receivedAt} withTime /></td>
-                      <td {...stackTable.cell(t('staleUploads.colVideo'))} className={tdClass}><span dir="ltr" className="inline-block max-w-full truncate align-bottom" title={d.videoId}>{d.videoId ?? '—'}</span></td>
+                      <td {...stackTable.cell(t('staleUploads.colVideo'))} className={tdClass}>{d.videoId ? <Tip text={d.videoId} dir="ltr" className="inline-block max-w-full truncate align-bottom">{d.videoId}</Tip> : '—'}</td>
                       <td {...stackTable.cell(t('staleUploads.colReason'))} className={tdClass}>{d.failureReason || '—'}</td>
                       <td {...stackTable.cell(t('staleUploads.colAttempts'))} className={tdClass}>{formatNumber(d.attempts, locale)}</td>
                     </tr>

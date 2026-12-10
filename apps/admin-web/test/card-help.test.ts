@@ -184,7 +184,7 @@ describe('the card "!" and tooltips as rendered', () => {
 
   it('a tag keeps its own text: the tooltip is its next sibling, it is focusable and described by it', () => {
     const html = renderStatic(React.createElement(Tip, { help: 'costs.provenance', className: 'cost-pill', 'data-testid': 'p' }, 'Final'), 'en');
-    const m = html.match(/^<span class="aun-tip cost-pill" data-testid="p" tabindex="0" aria-describedby="([^"]+)-text" data-tip-help="costs.provenance" data-state="closed">Final<\/span><span id="\1-pop" popover="manual"/);
+    const m = html.match(/^<span class="aun-tip cost-pill" data-testid="p" tabindex="0" aria-describedby="([^"]+)-text" data-tip-help="costs.provenance" data-tip-state="closed">Final<\/span><span id="\1-pop" popover="manual"/);
     assert.ok(m, html);
     assert.ok(html.includes(`id="${m[1]}-text"`));
     assert.ok(html.includes(itemsOf(en).costs!.provenance!.tip));
@@ -201,7 +201,7 @@ describe('the card "!" and tooltips as rendered', () => {
       React.createElement(ChartTips, { help: 'costs.spark', as: 'span' }, React.createElement('span', { 'data-tip': 'Dec 1: $1.00', tabIndex: 0, role: 'img', 'aria-label': 'Dec 1: $1.00' })),
       'en',
     );
-    assert.match(html, /^<span class="aun-chart-tips[^"]*" data-state="closed"><span data-tip="Dec 1: \$1.00" tabindex="0"/);
+    assert.match(html, /^<span class="aun-chart-tips[^"]*" data-tip-state="closed"><span data-tip="Dec 1: \$1.00" tabindex="0"/);
     assert.match(html, /href="\/help\/costs#spark"/);
     assert.doesNotMatch(html, /<title>/);
   });
@@ -248,15 +248,15 @@ describe('tooltips in a DOM: hover, focus, tap, Escape, one at a time', () => {
     assert.ok(!pop.hasAttribute('data-open'));
     assert.equal(document.activeElement, btn, 'focus stays on the "!"');
     await r.click(btn);
-    assert.equal(r.q('[data-testid="card-help"]').dataset.state, 'pinned');
+    assert.equal(r.q('[data-testid="card-help"]').dataset.tipState, 'pinned');
     await r.click(btn);
-    assert.equal(r.q('[data-testid="card-help"]').dataset.state, 'closed');
+    assert.equal(r.q('[data-testid="card-help"]').dataset.tipState, 'closed');
     // Enter and Space work as on a button
     await r.key(btn, 'Enter');
-    assert.equal(r.q('[data-testid="card-help"]').dataset.state, 'pinned');
+    assert.equal(r.q('[data-testid="card-help"]').dataset.tipState, 'pinned');
     // A press outside closes it
     await r.act(() => void document.body.dispatchEvent(new dom.window.Event('pointerdown', { bubbles: true })));
-    assert.equal(r.q('[data-testid="card-help"]').dataset.state, 'closed');
+    assert.equal(r.q('[data-testid="card-help"]').dataset.tipState, 'closed');
     await r.done();
   });
 
@@ -268,17 +268,17 @@ describe('tooltips in a DOM: hover, focus, tap, Escape, one at a time', () => {
     assert.equal(pop.getAttribute('popover'), 'manual');
     assert.equal(chip.getAttribute('aria-describedby'), pop.querySelector('.aun-help-text')!.id);
     await r.act(() => chip.focus());
-    assert.equal(chip.dataset.state, 'focus');
+    assert.equal(chip.dataset.tipState, 'focus');
     const more = pop.querySelector<HTMLAnchorElement>('[data-testid="tip-more"]')!;
     assert.equal(more.getAttribute('href'), '/help/operations#job-status');
     await r.act(() => more.focus());
-    assert.equal(chip.dataset.state, 'focus', 'still open with focus on Learn more');
+    assert.equal(chip.dataset.tipState, 'focus', 'still open with focus on Learn more');
     await r.key(more, 'Escape');
-    assert.equal(chip.dataset.state, 'closed');
+    assert.equal(chip.dataset.tipState, 'closed');
     assert.equal(document.activeElement, chip, 'Escape from the bubble returns focus to the tag');
     await r.act(() => chip.focus());
     await r.act(() => r.outside.focus());
-    assert.equal(chip.dataset.state, 'closed', 'focus left for the page');
+    assert.equal(chip.dataset.tipState, 'closed', 'focus left for the page');
     await r.done();
   });
 
@@ -315,10 +315,10 @@ describe('tooltips in a DOM: hover, focus, tap, Escape, one at a time', () => {
       React.createElement('div', null, React.createElement(Tip, { help: 'costs.provenance', 'data-testid': 'a' }, 'A'), React.createElement(Tip, { help: 'costs.jump', 'data-testid': 'b' }, 'B')),
     );
     await r.click(r.q('[data-testid="a"]'));
-    assert.equal(r.q('[data-testid="a"]').dataset.state, 'pinned');
+    assert.equal(r.q('[data-testid="a"]').dataset.tipState, 'pinned');
     await r.click(r.q('[data-testid="b"]'));
-    assert.equal(r.q('[data-testid="b"]').dataset.state, 'pinned');
-    assert.equal(r.q('[data-testid="a"]').dataset.state, 'closed');
+    assert.equal(r.q('[data-testid="b"]').dataset.tipState, 'pinned');
+    assert.equal(r.q('[data-testid="a"]').dataset.tipState, 'closed');
     await r.done();
   });
 
@@ -352,7 +352,7 @@ describe('tooltips in a DOM: hover, focus, tap, Escape, one at a time', () => {
       await r.key(mark(1), 'Home');
       assert.equal(document.activeElement, mark(locale === 'ar' ? 2 : 0));
       await r.key(document.activeElement!, 'Escape');
-      assert.equal(r.q('[data-testid="chart"]').dataset.state, 'closed');
+      assert.equal(r.q('[data-testid="chart"]').dataset.tipState, 'closed');
       await r.done();
     });
   }

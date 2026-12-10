@@ -24,9 +24,6 @@ export const COVERED = [
   'components/agents/AgentUsageTable.tsx',
   'components/agents/AgentPullsTable.tsx',
   'components/agents/AgentBlocksView.tsx',
-  'components/content/jobs.tsx',
-  'components/content/job-status-chip.tsx',
-  'components/content/caption-jobs.tsx',
   'components/help',
   'components/ui.tsx',
   'app/(protected)/moderation',
@@ -41,6 +38,27 @@ export const COVERED = [
   'app/(protected)/category-suggestions',
   'components/auth-requests',
   'components/CategorySuggestionsReview.tsx',
+  'app/(protected)/videos',
+  'app/(protected)/channels',
+  'app/(protected)/playlists',
+  'app/(protected)/imports',
+  'app/(protected)/deleted',
+  'app/(protected)/recently-deleted',
+  'app/(protected)/legacy-profiles',
+  'components/content',
+  'components/audit/AuditCard.tsx',
+  'components/imports',
+  'components/trash',
+  'app/(protected)/media',
+  'app/(protected)/captions-settings',
+  'app/(protected)/categories',
+  'app/(protected)/live-streaming',
+  'app/(protected)/translations',
+  'components/captions',
+  'components/live',
+  'components/localized',
+  'components/settings/RelatedSettings.tsx',
+  'components/media',
 ];
 
 export interface Finding {
@@ -164,7 +182,9 @@ export function signKind(tagName: string, cls: string, tag: string): string | nu
 /** Controls: never tags or signs. */
 const CONTROLS = new Set(['button', 'a', 'Link', 'input', 'select', 'textarea', 'label', 'option']);
 
-const CHARTS = ['StackedBarChart', 'TimeSeriesChart', 'TrendChart'];
+const CHARTS = ['StackedBarChart', 'TimeSeriesChart', 'TrendChart', 'DailyChart', 'ProviderLineChart'];
+/** Card components: they render the HelpCard themselves when given its help id. */
+const CARD_COMPONENTS = ['SectionCard'];
 const CHIPS = ['Chip', 'StatusChip', 'ContactStatusChip', 'AuthRequestStatusChip', 'DeliveryChip'];
 
 /** Where <Tip>…</Tip> and <ChartTips>…</ChartTips> enclose the source: a sign or icon inside one has its tooltip. */
@@ -250,6 +270,10 @@ export function scanSource(file: string, src: string): Finding[] {
     if (/^[A-Z]/.test(name) && attr(tag, 'help') !== null && !CHARTS.includes(name)) continue;
     if (CHARTS.includes(name)) {
       if (attr(tag, 'help') === null) out.push({ file, line, rule: 'chart', message: `<${name}> has no help: pass help="<area>.<name>" so its marks' tooltips link to the guide` });
+      continue;
+    }
+    if (CARD_COMPONENTS.includes(name)) {
+      if (attr(tag, 'help') === null) out.push({ file, line, rule: 'card', message: `<${name}> has no help: pass help="<area>.<name>" for its "!"` });
       continue;
     }
     if (CHIPS.includes(name)) {

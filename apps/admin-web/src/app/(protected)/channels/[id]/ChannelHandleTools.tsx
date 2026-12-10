@@ -31,7 +31,7 @@ export function ChannelHandleTools({ channel }: { channel: { id: string; handle:
   const at = (handle: string) => bidiIsolate(`@${handle}`);
 
   return (
-    <SectionCard title={t('channels.handleTools.title')} id={`${ids}-handles`} testId="channel-handle-tools">
+    <SectionCard help="channels.handles" title={t('channels.handleTools.title')} id={`${ids}-handles`} testId="channel-handle-tools">
       <p className="text-sm text-fg-muted mb-3">{t('channels.handleTools.hint')}</p>
       <ActionFeedback error={error} message={message} testId="channel-handle-tools-feedback" />
       <p className="text-sm mb-4">

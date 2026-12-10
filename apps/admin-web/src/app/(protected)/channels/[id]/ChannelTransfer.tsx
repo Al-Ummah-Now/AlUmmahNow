@@ -142,7 +142,7 @@ export function ChannelTransfer({ channel, actions }: Props) {
   const confirmValues = target ? transferConfirmValues(channel.handle, target.id) : [];
 
   return (
-    <SectionCard title={t('channels.transferTitle')} id={`${ids}-transfer`} testId="channel-transfer">
+    <SectionCard help="channels.transfer" title={t('channels.transferTitle')} id={`${ids}-transfer`} testId="channel-transfer">
       <p className="text-sm text-fg-muted mb-3">{t('channels.transferHint')}</p>
       <ActionFeedback error={error} message={message} testId="channel-transfer-feedback" />
       {followed && <TransferStatus followed={followed} />}

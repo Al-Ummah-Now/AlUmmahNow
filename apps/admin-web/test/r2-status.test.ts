@@ -6,7 +6,7 @@
 import { before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import * as React from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { dropBubbles, renderStatic } from './support/render';
 import { createTranslator } from '../src/i18n/translate';
 import type { AdminVideoR2, TranscodeFailure } from '../src/lib/api/content-types';
 import type { MediaLive } from '../src/lib/api/types';
@@ -27,7 +27,7 @@ before(async () => {
 const en = createTranslator('en');
 const ar = createTranslator('ar');
 const ARABIC = /[؀-ۿ]/;
-const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+const text = (html: string) => dropBubbles(html).replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 
 const failure: TranscodeFailure = {
   stage: 'encode',
@@ -46,7 +46,7 @@ const base: AdminVideoR2 = { status: 'ready', jobId: 'j', rev: 'r', access: 'pub
 
 describe('R2 badge', () => {
   it('names every state in words, with progress while transcoding', () => {
-    const badge = (r2: Parameters<R2['R2Badge']>[0]['r2'], t = en, prefix = true) => text(renderToStaticMarkup(h(r2m.R2Badge, { r2, t, prefix })));
+    const badge = (r2: Parameters<R2['R2Badge']>[0]['r2'], t = en, prefix = true) => text(renderStatic(h(r2m.R2Badge, { r2, t, prefix }), t === ar ? 'ar' : 'en'));
     assert.equal(badge({ status: 'queued' }), 'R2: Queued');
     assert.equal(badge({ status: 'transcoding', progress: 0.42 }), 'R2: Transcoding 42%');
     assert.equal(badge({ status: 'transcoding' }), 'R2: Transcoding');
@@ -55,12 +55,12 @@ describe('R2 badge', () => {
     assert.equal(badge(null), 'R2: Not transcoded');
     assert.equal(badge({ status: 'ready' }, en, false), 'Ready', 'no prefix under the list column');
     assert.match(badge({ status: 'failed' }, ar), ARABIC);
-    assert.match(renderToStaticMarkup(h(r2m.R2Badge, { r2: { status: 'failed' }, t: en })), /data-r2-status="failed"/);
+    assert.match(renderStatic(h(r2m.R2Badge, { r2: { status: 'failed' }, t: en })), /data-r2-status="failed"/);
   });
 });
 
 describe('R2 status on the video page', () => {
-  const render = (r2: AdminVideoR2 | null, t = en, locale = 'en') => renderToStaticMarkup(h(r2m.R2Status, { r2, t, locale }));
+  const render = (r2: AdminVideoR2 | null, t = en, locale = 'en') => renderStatic(h(r2m.R2Status, { r2, t, locale }));
 
   it('a video never transcoded says Bunny plays it', () => {
     const html = render(null);
@@ -110,7 +110,7 @@ describe('R2 status on the video page', () => {
   it('a provider copy\'s error reads in words, raw text behind Details, en and ar', () => {
     const raw = 'stalled: no word from the transcoder for 192 min while queued, after 2 automatic re-queues';
     for (const [t, want] of [[en, 'Processing made no progress for hours and was stopped.'], [ar, 'لم تتقدّم المعالجة لساعات، فأُوقِفت.']] as const) {
-      const html = renderToStaticMarkup(h(r2m.ProviderCopyError, { provider: 'r2', error: raw, t }));
+      const html = renderStatic(h(r2m.ProviderCopyError, { provider: 'r2', error: raw, t }));
       const line = text(html.match(/<p[^>]*data-testid="video-providers-error-r2"[^>]*>(.*?)<\/p>/)![1]!);
       assert.equal(line, want);
       assert.ok(text(html.match(/<details[^>]*>([\s\S]*?)<\/details>/)![1]!).includes(raw));
@@ -144,7 +144,7 @@ describe('R2 status on the video page', () => {
 describe('live transcoder figures', () => {
   const live: MediaLive = { transcoding: 1, queued: 3, rangeMin: 2, rangeMax: 4, ceiling: 10, oldestQueuedAt: '2026-11-11T11:45:00Z', oldestQueuedSeconds: 900, at: '2026-11-11T12:00:00Z' };
   const render = (l: MediaLive | null, extra: { stale?: boolean; t?: typeof en; locale?: string } = {}) =>
-    renderToStaticMarkup(h(livem.LiveFigures, { live: l, t: extra.t ?? en, locale: extra.locale ?? 'en', stale: extra.stale, retryAction: async () => {} }));
+    renderStatic(h(livem.LiveFigures, { live: l, t: extra.t ?? en, locale: extra.locale ?? 'en', stale: extra.stale, retryAction: async () => {} }));
   const figure = (html: string, id: string) => text(new RegExp(`data-testid="${id}">([^<]*)<`).exec(html)?.[1] ?? '');
 
   it('shows "N running • M waiting • range min–max", the range and ceiling, the queue and the oldest wait', () => {

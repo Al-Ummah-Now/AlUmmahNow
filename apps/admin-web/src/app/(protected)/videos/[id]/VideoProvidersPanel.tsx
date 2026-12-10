@@ -95,7 +95,7 @@ export function VideoProvidersPanel({ videoId, media, canManage }: { videoId: st
             <li key={c.provider} className="rounded border border-border p-3" data-testid={`video-providers-copy-${c.provider}`} data-status={c.status}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-medium text-fg">{name(c.provider)}</span>
-                <Chip tone={STATUS_TONE[c.status]}>{t(STATUS_LABEL[c.status])}</Chip>
+                <Chip help="videos.copy-status" tone={STATUS_TONE[c.status]}>{t(STATUS_LABEL[c.status])}</Chip>
               </div>
               <div className="mt-1 space-y-0.5 text-sm text-fg-muted">
                 {c.renditions.length > 0 && <p dir="ltr" className="text-start">{c.renditions.join(' • ')}</p>}
@@ -148,7 +148,7 @@ export function VideoProvidersPanel({ videoId, media, canManage }: { videoId: st
       )}
 
       {canManage && editing && (
-        <div className="rounded-lg border border-accent bg-surface-2 p-4" data-testid="video-providers-editor">
+        <div data-help-exempt="the editor opened inside its card" className="rounded-lg border border-accent bg-surface-2 p-4" data-testid="video-providers-editor">
           <OverrideEditor
             idPrefix={`${ids}-v`}
             draft={draft}

@@ -28,3 +28,22 @@ export function withI18n(el: React.ReactElement, locale?: Locale): Parameters<ty
 export function renderStatic(el: React.ReactElement, locale?: Locale): string {
   return renderToStaticMarkup(withI18n(el, locale));
 }
+
+/** The tooltip bubbles (popover="manual") are the help, not the element's own text: the markup without them. */
+export function dropBubbles(html: string): string {
+  let out = html;
+  for (let i = out.indexOf(' popover="manual"'); i >= 0; i = out.indexOf(' popover="manual"')) {
+    const start = out.lastIndexOf('<span', i);
+    let depth = 0;
+    let j = start;
+    for (const m of out.slice(start).matchAll(/<(\/?)span\b[^>]*>/g)) {
+      depth += m[1] ? -1 : 1;
+      if (depth === 0) {
+        j = start + m.index! + m[0].length;
+        break;
+      }
+    }
+    out = out.slice(0, start) + out.slice(j);
+  }
+  return out;
+}

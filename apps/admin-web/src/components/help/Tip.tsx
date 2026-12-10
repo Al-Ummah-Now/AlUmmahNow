@@ -217,7 +217,7 @@ export function CardHelp({ id }: { id: HelpId }) {
       className="aun-card-help"
       data-testid="card-help"
       data-help-id={id}
-      data-state={mode}
+      data-tip-state={mode}
       {...wrapHandlers}
       onKeyDown={onKeys(mode, send, () => btnRef.current)}
     >
@@ -322,7 +322,7 @@ export function Tip({
       tabIndex={0}
       aria-describedby={`${uid}-text`}
       data-tip-help={help}
-      data-state={mode}
+      data-tip-state={mode}
       {...(icon ? { role: 'img', 'aria-label': rest['aria-label'] ?? [help ? t(helpText(help, 'label')) : text, lines.join(t('common.sep'))].filter(Boolean).join(': ') } : {})}
       {...wrapHandlers}
       onFocus={(e: React.FocusEvent) => {
@@ -390,7 +390,7 @@ export function ChartTips({
       ref={wrapRef as React.RefObject<HTMLDivElement>}
       className={`aun-chart-tips ${className ?? ''}`}
       data-testid={testId}
-      data-state={mode}
+      data-tip-state={mode}
       onPointerOver={(e) => {
         if (e.pointerType !== 'mouse' || !canHover()) return;
         const m = markOf(e.target);

@@ -16,6 +16,7 @@ import { VideoActionsSlot } from '../extensions';
 import { ThumbnailCropDialog, loadImageFile } from '@/components/content/ThumbnailCropDialog';
 import { shapesMatch, type ThumbnailCropSize } from '@al-ummah/shared-types';
 import { FileButton } from '@/components/FileButton';
+import { Tip } from '@/components/help/Tip';
 
 interface Props {
   video: {
@@ -81,7 +82,7 @@ export function VideoActions({ video, permissions, failure = null }: Props) {
       <ActionFeedback error={error} message={message} />
 
       {canManage && (
-        <SectionCard title={t('videos.editTitle')} id={`${ids}-edit`} testId="video-edit">
+        <SectionCard help="videos.edit" title={t('videos.editTitle')} id={`${ids}-edit`} testId="video-edit">
           <form
             className="space-y-4"
             noValidate
@@ -210,7 +211,7 @@ export function VideoActions({ video, permissions, failure = null }: Props) {
       )}
 
       {canManage && (
-        <SectionCard title={t('videos.publishTitle')} id={`${ids}-publish`}>
+        <SectionCard help="videos.publish" title={t('videos.publishTitle')} id={`${ids}-publish`}>
           {video.unpublished && <p className="text-sm text-fg-muted mb-3">{t('videos.unpublishedNotice')}</p>}
           <div className="flex flex-wrap gap-2">
             {video.unpublished ? (
@@ -229,9 +230,10 @@ export function VideoActions({ video, permissions, failure = null }: Props) {
                 onConfirm={() => run('unpublish', () => videoAction(video.id, 'unpublish'), { success: t('content.done') })}
               />
             )}
-            <button type="button" className={smallButtonClass} disabled={!!busy} onClick={() => run('reprocess', () => videoAction(video.id, 'reprocess'), { success: t('content.done') })} data-testid="video-reprocess" title={t('videos.reprocessHint')}>
+            <button type="button" className={smallButtonClass} disabled={!!busy} onClick={() => run('reprocess', () => videoAction(video.id, 'reprocess'), { success: t('content.done') })} data-testid="video-reprocess">
               {busy === 'reprocess' ? t('content.working') : t('videos.reprocess')}
             </button>
+            <Tip help="videos.reprocess" icon className="aun-card-help-btn self-center" data-testid="video-reprocess-help" />
           </div>
           <div className="mt-4" data-slot="video-actions-extensions">
             <VideoActionsSlot videoId={video.id} failure={failure} status={video.status} processing={video.processing} permissions={permissions} onDone={() => router.refresh()} />
@@ -240,7 +242,7 @@ export function VideoActions({ video, permissions, failure = null }: Props) {
       )}
 
       {canManage && (
-        <SectionCard title={t('videos.moveTitle')} id={`${ids}-move`} testId="video-move">
+        <SectionCard help="videos.move" title={t('videos.moveTitle')} id={`${ids}-move`} testId="video-move">
           <div className="flex flex-col sm:flex-row sm:items-end gap-2">
             <Autocomplete
               key={moveRound}
@@ -271,7 +273,7 @@ export function VideoActions({ video, permissions, failure = null }: Props) {
       )}
 
       {can('content:delete') && (
-        <SectionCard title={t('channels.dangerTitle')} id={`${ids}-delete`}>
+        <SectionCard help="videos.delete" title={t('channels.dangerTitle')} id={`${ids}-delete`}>
           <p className="text-sm text-fg-muted mb-3">{t('videos.deleteBody')}</p>
           <ConfirmButton
             label={t('videos.delete')}

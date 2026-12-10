@@ -18,6 +18,7 @@ import { adminUserName } from '@/lib/user-name';
 
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
+import { HelpCard } from '@/components/help/HelpCard';
 export const dynamic = 'force-dynamic';
 
 export default async function ChannelPage({ params }: { params: Promise<{ id: string }> }) {
@@ -93,11 +94,11 @@ export default async function ChannelPage({ params }: { params: Promise<{ id: st
             </p>
           </div>
           <div className="flex flex-wrap gap-1">
-            {ch.isSuspended && <Chip tone="bad" large>{t('channels.suspended')}</Chip>}
-            {ch.isVerified && <Chip tone="good" large>{t('channels.verified')}</Chip>}
-            {ch.isMain && <Chip tone="info" large>{t('channels.main')}</Chip>}
-            {ch.isPrivate && <Chip tone="neutral" large>{t('channels.private')}</Chip>}
-            {ch.isDeleted && <Chip tone="neutral" large>{t('channels.deleted')}</Chip>}
+            {ch.isSuspended && <Chip help="channels.suspended" tone="bad" large>{t('channels.suspended')}</Chip>}
+            {ch.isVerified && <Chip help="channels.verified" tone="good" large>{t('channels.verified')}</Chip>}
+            {ch.isMain && <Chip help="channels.main" tone="info" large>{t('channels.main')}</Chip>}
+            {ch.isPrivate && <Chip help="channels.private" tone="neutral" large>{t('channels.private')}</Chip>}
+            {ch.isDeleted && <Chip help="content.deleted" tone="neutral" large>{t('channels.deleted')}</Chip>}
           </div>
         </div>
       </div>
@@ -117,7 +118,7 @@ export default async function ChannelPage({ params }: { params: Promise<{ id: st
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
-          <section className={cardClass} aria-label={t('channels.statVideos')}>
+          <HelpCard help="channels.stats" className={cardClass} aria-label={t('channels.statVideos')}>
             <StatGrid
               stats={[
                 { label: t('channels.statVideos'), value: formatStat(ch.stats.videos, locale), testId: 'stat-videos', href: videosHref, linkTestId: 'stat-videos-link' },
@@ -160,7 +161,7 @@ export default async function ChannelPage({ params }: { params: Promise<{ id: st
                 {t('channels.viewReports')}
               </Link>
             </nav>
-          </section>
+          </HelpCard>
 
           <ChannelActions
             channel={{

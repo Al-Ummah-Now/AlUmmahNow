@@ -15,6 +15,17 @@ import approvals from './help/approvals.en';
 import audit from './help/audit.en';
 import authRequests from './help/auth-requests.en';
 import categorySuggestions from './help/category-suggestions.en';
+import contentHelp from './help/content.en';
+import videosHelp from './help/videos.en';
+import channelsHelp from './help/channels.en';
+import playlistsHelp from './help/playlists.en';
+import importsHelp from './help/imports.en';
+import deletedHelp from './help/deleted.en';
+import mediaHelp from './help/media.en';
+import liveStreamingHelp from './help/live-streaming.en';
+import captionsHelp from './help/captions.en';
+import categoriesHelp from './help/categories.en';
+import translationsHelp from './help/translations.en';
 
 const help = {
   ui: {
@@ -47,6 +58,17 @@ const help = {
     audit: audit.area,
     'auth-requests': authRequests.area,
     'category-suggestions': categorySuggestions.area,
+    content: contentHelp.area,
+    videos: videosHelp.area,
+    channels: channelsHelp.area,
+    playlists: playlistsHelp.area,
+    imports: importsHelp.area,
+    deleted: deletedHelp.area,
+    media: mediaHelp.area,
+    'live-streaming': liveStreamingHelp.area,
+    captions: captionsHelp.area,
+    categories: categoriesHelp.area,
+    translations: translationsHelp.area,
   },
   items: {
     costs: {
@@ -528,6 +550,17 @@ const help = {
     audit: audit.items,
     'auth-requests': authRequests.items,
     'category-suggestions': categorySuggestions.items,
+    content: contentHelp.items,
+    videos: videosHelp.items,
+    channels: channelsHelp.items,
+    playlists: playlistsHelp.items,
+    imports: importsHelp.items,
+    deleted: deletedHelp.items,
+    media: mediaHelp.items,
+    'live-streaming': liveStreamingHelp.items,
+    captions: captionsHelp.items,
+    categories: categoriesHelp.items,
+    translations: translationsHelp.items,
   },
 };
 
