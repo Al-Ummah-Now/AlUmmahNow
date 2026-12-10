@@ -64,18 +64,21 @@ export const GQL_REFUSED = /not authori[sz]ed|does not have (access|permission)|
 
 /**
  * A GraphQL 200's accounts (Containers and Workers AI ask the same way), or why there are none:
- * - any error message that refuses (GQL_REFUSED; Cloudflare may put it in any of them, with
- *   `{data:{viewer:null}}`) is a refusal;
- * - no accounts array (errors, or an answer without data) throws, so the day is tried again and is
- *   never read as $0;
+ * - any error message that refuses (GQL_REFUSED; Cloudflare may put it in any of them) is a refusal
+ *   (not retried; the day is recorded as no access);
+ * - any other error, with or without data (`{viewer:null}`, or an account whose field is null), and
+ *   an answer without an accounts array throw retryable: a passing failure, tried again, never read
+ *   as $0;
  * - an empty accounts list is a refusal: the token cannot see the account (a token of another one).
+ * The caller still checks that its field (`c`, `ai`) is an array before reading rows.
  */
 export function gqlAccounts<A>(body: { data?: { viewer?: { accounts?: A[] | null } | null } | null; errors?: { message?: string }[] | null }): A[] {
   const messages = (body.errors ?? []).map((e) => String(e?.message ?? '').slice(0, 160)).filter(Boolean);
   const refused = messages.find((m) => GQL_REFUSED.test(m));
   if (refused) throw new ProductFetchError(`Cloudflare GraphQL: ${refused}`, false, undefined, true);
+  if (body.errors?.length) throw new ProductFetchError(`Cloudflare GraphQL: ${messages[0] ?? 'error'}`, true);
   const accounts = body.data?.viewer?.accounts;
-  if (!Array.isArray(accounts)) throw new ProductFetchError(`Cloudflare GraphQL: ${messages[0] ?? (body.errors?.length ? 'error' : 'no accounts in the answer')}`, false);
+  if (!Array.isArray(accounts)) throw new ProductFetchError('Cloudflare GraphQL: no accounts in the answer', true);
   if (!accounts.length) throw new ProductFetchError('Cloudflare GraphQL returned empty accounts (wrong account for this token)', false, undefined, true);
   return accounts;
 }
@@ -207,10 +210,12 @@ export async function fetchContainers(token: string, accountId: string, day: str
   });
   if (res.status === 401 || res.status === 403) throw new ProductFetchError(`Cloudflare GraphQL answered HTTP ${res.status}`, false, res.status);
   if (!res.ok) throw httpError('Cloudflare GraphQL', res.status);
-  const body = (await res.json().catch(() => ({}))) as { data?: { viewer?: { accounts?: { c?: ContainerUsage[] }[] } } | null; errors?: { message?: string }[] | null };
+  const body = (await res.json().catch(() => ({}))) as { data?: { viewer?: { accounts?: { c?: ContainerUsage[] | null }[] } } | null; errors?: { message?: string }[] | null };
   // As fetchAiUsage: a GraphQL 200 that refuses (no Account Analytics Read), or no account at all, is a refusal
-  const accounts = gqlAccounts(body);
-  const appDays = containerAppDays(day, accounts[0]?.c ?? [], apps, rates);
+  const usage = gqlAccounts(body)[0]?.c;
+  // As fetchAnalyticsBill: a field that is not a list is not an empty day
+  if (!Array.isArray(usage)) throw new ProductFetchError('Cloudflare GraphQL: no Containers usage in the answer', true);
+  const appDays = containerAppDays(day, usage, apps, rates);
   return { apps: appDays, rows: priceContainers(day, appDays, rates) };
 }
 
