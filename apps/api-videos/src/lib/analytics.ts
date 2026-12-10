@@ -75,6 +75,8 @@ export interface MonthlyRollup {
   totalsUpdatedAt?: string;
 }
 
+type EntityRollup = MonthlyRollup & { entityId: string };
+
 export interface DailyMetric {
   date: string;
   views: number;
@@ -449,7 +451,7 @@ export function totalsUpdatedAt(rollups: MonthlyRollup[]): string | null {
  */
 async function applyLakeTotals(
   db: D1Database,
-  out: MonthlyRollup[],
+  out: EntityRollup[],
   entityType: 'video' | 'channel',
   entityIds: string[],
   fromDay: string,
@@ -468,22 +470,24 @@ async function applyLakeTotals(
     }
     if (covered.size === 0) return;
     const days = [...covered].sort();
-    const lake: MonthlyRollup = { days: {}, totalsUpdatedAt: updatedAt };
+    const lake = new Map<string, EntityRollup>();
     for (let i = 0; i < entityIds.length; i += 50) {
       const ids = entityIds.slice(i, i + 50);
       const result = await db
         .prepare(
           // Each day's active generation only (lake_days.gen): one statement, so a day switching
           // meanwhile is read whole from one generation or the other, never a mix
-          `SELECT t.day, t.metric, t.value FROM lake_totals AS t
+          `SELECT t.entity_id, t.day, t.metric, t.value FROM lake_totals AS t
            JOIN lake_days AS d ON d.day = t.day AND d.gen = t.gen
            WHERE t.entity_type = ? AND t.entity_id IN (${ids.map(() => '?').join(', ')}) AND t.day >= ? AND t.day <= ? AND t.metric IN ('views', 'watch_time')`
         )
         .bind(entityType, ...ids, days[0], days[days.length - 1])
-        .all<{ day: string; metric: string; value: number }>();
+        .all<CounterRow>();
       for (const row of result.results ?? []) {
         if (!covered.has(row.day)) continue;
-        const entry = (lake.days[row.day] ??= { views: 0, watchTime: 0 });
+        const doc = lake.get(row.entity_id) ?? { entityId: row.entity_id, days: {}, totalsUpdatedAt: updatedAt };
+        lake.set(row.entity_id, doc);
+        const entry = (doc.days[row.day] ??= { views: 0, watchTime: 0 });
         if (row.metric === 'views') entry.views += row.value;
         else entry.watchTime += row.value;
       }
@@ -495,7 +499,9 @@ async function applyLakeTotals(
         entry.watchTime = 0;
       }
     }
-    out.push(lake);
+    // A covered day with zero events is still a refreshed total.
+    if (!lake.size) out.push({ entityId: entityIds[0], days: {}, totalsUpdatedAt: updatedAt });
+    out.push(...lake.values());
   } catch (error) {
     logger.warn('[analytics] lake totals unavailable, using the counters', { entityType, error: String(error) });
   }
@@ -523,17 +529,17 @@ export async function loadRollups(
   entityType: 'video' | 'channel',
   entityIds: string[],
   range: DateRange
-): Promise<MonthlyRollup[]> {
+): Promise<EntityRollup[]> {
   if (entityIds.length === 0) return [];
   const days = daysInRange(range);
   const fromDay = days[0];
   const toDay = days[days.length - 1];
-  const out: MonthlyRollup[] = [];
+  const out: EntityRollup[] = [];
   const db = sources.NOTIFICATIONS_DB;
 
   let imported = new Set<string>();
   if (db) {
-    const byEntityMonth = new Map<string, MonthlyRollup>();
+    const byEntityMonth = new Map<string, EntityRollup>();
     for (let i = 0; i < entityIds.length; i += 50) {
       const ids = entityIds.slice(i, i + 50);
       const result = await db
@@ -545,7 +551,7 @@ export async function loadRollups(
         .all<CounterRow>();
       for (const row of result.results ?? []) {
         const key = `${row.entity_id}/${row.day.slice(0, 7)}`;
-        const doc = byEntityMonth.get(key) ?? { days: {} };
+        const doc = byEntityMonth.get(key) ?? { entityId: row.entity_id, days: {} };
         byEntityMonth.set(key, doc);
         const entry = (doc.days[row.day] ??= { views: 0, watchTime: 0 });
         const dim = row.dim || 'unknown';
@@ -565,9 +571,10 @@ export async function loadRollups(
   const bucket = sources.analytics_rollups;
   if (bucket) {
     const months = monthsInRange(range);
-    const keys = entityIds.flatMap(id => months.map(month => `analytics/rollups/${entityType}/${id}/${month}.json`));
+    const files = entityIds.flatMap(id => months.map(month => ({ id, key: `analytics/rollups/${entityType}/${id}/${month}.json` })));
     if (db) {
       try {
+        const keys = files.map(file => file.key);
         for (let i = 0; i < keys.length; i += 50) {
           const chunk = keys.slice(i, i + 50);
           const result = await db
@@ -582,8 +589,11 @@ export async function loadRollups(
         imported = new Set();
       }
     }
-    const docs = await Promise.all(keys.filter(key => !imported.has(key)).map(key => readJson<MonthlyRollup>(bucket, key)));
-    out.push(...docs.filter((doc): doc is MonthlyRollup => !!doc));
+    const docs = await Promise.all(files.filter(file => !imported.has(file.key)).map(async ({ id, key }) => {
+      const doc = await readJson<MonthlyRollup>(bucket, key);
+      return doc && { ...doc, entityId: id };
+    }));
+    out.push(...docs.filter((doc): doc is EntityRollup => !!doc));
   }
   if (db && sources.ANALYTICS_SOURCE === 'lake') await applyLakeTotals(db, out, entityType, entityIds, fromDay, toDay);
   return out;
@@ -603,14 +613,15 @@ export function reconcileLifetimeViews(counterTotal: number, rollupLifetime: num
  * (and idx_lake_totals_entity) and aggregates with SUM in SQL so dimension breakdown rows
  * and per-day rows are never streamed (issue #788).
  */
-export async function loadLifetimeRollupViews(
+export async function lifetimeViewsByEntity(
   sources: RollupSources,
   entityType: 'video' | 'channel',
   entityIds: string[],
   now: Date = new Date(),
-): Promise<number> {
+): Promise<Map<string, number>> {
+  const totals = new Map<string, number>();
   const db = sources.NOTIFICATIONS_DB;
-  if (!db || entityIds.length === 0) return 0;
+  if (!db || entityIds.length === 0) return totals;
 
   let minCovered = '';
   let maxCovered = '';
@@ -632,23 +643,25 @@ export async function loadLifetimeRollupViews(
     }
   }
 
-  let total = 0;
+  type EntityTotal = { entity_id: string; total: number };
+  function add(rows: EntityTotal[]) {
+    for (const row of rows) totals.set(row.entity_id, (totals.get(row.entity_id) ?? 0) + row.total);
+  }
   for (let i = 0; i < entityIds.length; i += 50) {
     const ids = entityIds.slice(i, i + 50);
     const placeholders = ids.map(() => '?').join(', ');
     if (minCovered && maxCovered) {
-      let lakeSum = 0;
       let lakeOk = true;
       try {
-        const lakeRow = await db
+        const lakeRows = await db
           .prepare(
-            `SELECT COALESCE(SUM(t.value), 0) AS total FROM lake_totals AS t
+            `SELECT t.entity_id, COALESCE(SUM(t.value), 0) AS total FROM lake_totals AS t
              JOIN lake_days AS d ON d.day = t.day AND d.gen = t.gen
-             WHERE t.entity_type = ? AND t.entity_id IN (${placeholders}) AND t.day >= ? AND t.day <= ? AND t.metric = 'views'`,
+             WHERE t.entity_type = ? AND t.entity_id IN (${placeholders}) AND t.day >= ? AND t.day <= ? AND t.metric = 'views' GROUP BY t.entity_id`,
           )
           .bind(entityType, ...ids, minCovered, maxCovered)
-          .first<{ total: number }>();
-        lakeSum = lakeRow?.total || 0;
+          .all<EntityTotal>();
+        add(lakeRows.results);
       } catch (error) {
         lakeOk = false;
         logger.warn('[analytics] lake lifetime views unavailable, using counters', { entityType, error: String(error) });
@@ -656,29 +669,39 @@ export async function loadLifetimeRollupViews(
       if (lakeOk) {
         const counterRow = await db
           .prepare(
-            `SELECT COALESCE(SUM(value), 0) AS total FROM analytics_daily
+            `SELECT entity_id, COALESCE(SUM(value), 0) AS total FROM analytics_daily
              WHERE entity_type = ? AND entity_id IN (${placeholders}) AND dim = '' AND metric = 'views'
                AND NOT EXISTS (
                  SELECT 1 FROM lake_days AS d
                  WHERE d.day = analytics_daily.day AND d.day >= ? AND d.day <= ?
-               )`,
+               ) GROUP BY entity_id`,
           )
           .bind(entityType, ...ids, minCovered, maxCovered)
-          .first<{ total: number }>();
-        total += (counterRow?.total || 0) + lakeSum;
+          .all<EntityTotal>();
+        add(counterRow.results);
         continue;
       }
     }
     const row = await db
       .prepare(
-        `SELECT COALESCE(SUM(value), 0) AS total FROM analytics_daily
-         WHERE entity_type = ? AND entity_id IN (${placeholders}) AND dim = '' AND metric = 'views'`,
+        `SELECT entity_id, COALESCE(SUM(value), 0) AS total FROM analytics_daily
+         WHERE entity_type = ? AND entity_id IN (${placeholders}) AND dim = '' AND metric = 'views' GROUP BY entity_id`,
       )
       .bind(entityType, ...ids)
-      .first<{ total: number }>();
-    total += row?.total || 0;
+      .all<EntityTotal>();
+    add(row.results);
   }
-  return Math.round(total);
+  return totals;
+}
+
+export async function loadLifetimeRollupViews(
+  sources: RollupSources,
+  entityType: 'video' | 'channel',
+  entityIds: string[],
+  now?: Date,
+): Promise<number> {
+  const totals = await lifetimeViewsByEntity(sources, entityType, entityIds, now);
+  return Math.round([...totals.values()].reduce((sum, views) => sum + views, 0));
 }
 
 /** Below this many starts a curve would be noise, and could point at individual viewers. */

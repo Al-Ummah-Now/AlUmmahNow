@@ -345,6 +345,18 @@ body:lang(ar) {
   backdrop-filter: var(--m-blur, none);
 }
 
+/* At narrow desktop widths the breadcrumb and the header tools share the same row. */
+@media (min-width: 64rem) and (max-width: 71.999rem) {
+  .shell-header .aun-search-slot { display: none; }
+  .shell-header .aun-search-open { display: inline-flex; margin-inline-start: auto; }
+}
+
+.shell-header .aun-search-launch .aun-search-input {
+  display: block;
+  align-self: center;
+  height: auto;
+}
+
 .shell-rail {
   background: var(--m-rail, var(--fanous-c-drawer-bg));
   box-shadow: var(--m-rail-edge, none);

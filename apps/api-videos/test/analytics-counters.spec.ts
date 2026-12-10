@@ -122,8 +122,8 @@ describe('lifetime views consistency (#788)', () => {
 		const plan = (
 			db.raw
 				.prepare(
-					`EXPLAIN QUERY PLAN SELECT COALESCE(SUM(value), 0) AS total FROM analytics_daily
-					 WHERE entity_type = ? AND entity_id IN (?, ?) AND dim = '' AND metric = 'views'`,
+					`EXPLAIN QUERY PLAN SELECT entity_id, COALESCE(SUM(value), 0) AS total FROM analytics_daily
+					 WHERE entity_type = ? AND entity_id IN (?, ?) AND dim = '' AND metric = 'views' GROUP BY entity_id`,
 				)
 				.all('channel', 'c1', 'c2') as Array<{ detail: string }>
 		).map((p) => p.detail);
@@ -195,14 +195,28 @@ describe('lifetime views consistency (#788)', () => {
 		const counterPlan = (
 			db.raw
 				.prepare(
-					`EXPLAIN QUERY PLAN SELECT COALESCE(SUM(value), 0) AS total FROM analytics_daily
+					`EXPLAIN QUERY PLAN SELECT entity_id, COALESCE(SUM(value), 0) AS total FROM analytics_daily
 					 WHERE entity_type = ? AND entity_id IN (?, ?) AND dim = '' AND metric = 'views'
-					   AND NOT EXISTS (SELECT 1 FROM lake_days AS d WHERE d.day = analytics_daily.day AND d.day >= ? AND d.day <= ?)`,
+					   AND NOT EXISTS (SELECT 1 FROM lake_days AS d WHERE d.day = analytics_daily.day AND d.day >= ? AND d.day <= ?) GROUP BY entity_id`,
 				)
 				.all('channel', 'c1', 'c2', '2026-09-28', '2026-11-02') as Array<{ detail: string }>
 		).map((p) => p.detail);
 		assert.ok(counterPlan.some((d) => /SEARCH analytics_daily USING COVERING INDEX idx_analytics_daily_entity_views/.test(d)), counterPlan.join('\n'));
 		assert.ok(!counterPlan.some((d) => /^SCAN /.test(d)), counterPlan.join('\n'));
+	});
+
+	it('adds each channel’s reconciled views in the owner summary', async () => {
+		const db = createSqliteD1();
+		db.raw.prepare("INSERT INTO analytics_daily (entity_type, entity_id, day, metric, dim, value) VALUES ('channel', 'c2', '2026-08-01', 'views', '', 200)").run();
+		const env = {
+			NOTIFICATIONS_DB: db,
+			videos: new MemoryBucket({ v1: videoFixture({ id: 'v1', userId: 'owner', channelId: 'c1', views: 100 }) }),
+			channels: new MemoryBucket({ c1: { id: 'c1', userId: 'owner' }, c2: { id: 'c2', userId: 'owner' } }),
+		};
+		const app = buildApp((r: any) => r.get('/api/analytics/summary', AnalyticsSummaryGet), { userId: 'owner' });
+		const res = await app.request('/api/analytics/summary?dateFrom=2026-11-01&dateTo=2026-11-02', {}, env);
+		assert.equal(res.status, 200, await res.clone().text());
+		assert.equal(((await res.json()) as { totalViews: number }).totalViews, 300);
 	});
 
 	it('reconciles AnalyticsSummaryGet with unimported legacy R2 rollups and the range floor', async () => {

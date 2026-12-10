@@ -3,6 +3,10 @@
  * words for every state, reason and Cloudflare problem in en and ar, the logs filter check, the
  * no-token note and the new admin job kinds.
  */
+import { stubModule } from './support/next-navigation-stub';
+import { JSDOM } from 'jsdom';
+import * as React from 'react';
+import { withI18n } from './support/render';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -39,6 +43,59 @@ describe('job actions', () => {
 });
 
 describe('logs filter', () => {
+  it('loads all logs when empty, blocks drafts, and submits only a chosen video', async (test) => {
+    const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://admin.test/' });
+    test.after(() => dom.window.close());
+    for (const key of ['window', 'document', 'HTMLElement', 'Node', 'HTMLInputElement', 'getComputedStyle'] as const) {
+      Object.defineProperty(globalThis, key, { configurable: true, value: key === 'window' ? dom.window : dom.window[key] });
+    }
+    Object.assign(globalThis, { React, IS_REACT_ACT_ENVIRONMENT: true });
+    const queries: (string | undefined)[] = [];
+    stubModule('../../src/lib/api/admin', {
+      getTranscodeLogs: async ({ q }: { q?: string }) => {
+        queries.push(q);
+        return { ok: true, data: { lines: [], sources: { worker: 'ok', container: 'ok' } } };
+      },
+    });
+    const video = { kind: 'video', id: 'video-123', label: 'Baghdad', secondary: null, imageUrl: null };
+    test.mock.method(globalThis, 'fetch', async () => Response.json({ result: { items: [video] } }));
+    const { TranscodeTroubleshooting } = await import('../src/app/(protected)/media/TranscodeTroubleshooting');
+    const { createRoot } = await import('react-dom/client');
+    const root = createRoot(document.body.appendChild(document.createElement('div')));
+    test.after(() => React.act(async () => root.unmount()));
+    await React.act(async () => root.render(withI18n(React.createElement(TranscodeTroubleshooting, {
+      initial: { status: status(), jobs: null, token: { set: true, last4: null, updatedAt: null, updatedBy: null, test: null } },
+      focusVideo: null, failures: {}, canSetToken: false,
+    }))));
+    const control = (suffix: string) => document.querySelector<HTMLElement>(`[data-testid="troubleshoot-logs-filter-${suffix}"]`)!;
+    const load = document.querySelector<HTMLButtonElement>('[data-testid="troubleshoot-logs-load"]')!;
+    const type = (text: string) => React.act(async () => {
+      const input = control('input');
+      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(input, text);
+      input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    });
+    const submit = () => React.act(async () => { load.form!.requestSubmit(); });
+
+    assert.equal(load.disabled, false);
+    await submit();
+    await type('Baghdad');
+    assert.equal(load.disabled, true);
+    await submit();
+    assert.deepEqual(queries, [undefined]);
+    await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 350)); });
+    await React.act(async () => control('option').click());
+    assert.equal(load.disabled, false);
+    await submit();
+    await React.act(async () => control('change').click());
+    await type('Another title');
+    assert.equal(load.disabled, true);
+    await submit();
+    await type('');
+    assert.equal(load.disabled, false);
+    await submit();
+    assert.deepEqual(queries, [undefined, video.id, undefined]);
+  });
+
   it('accepts empty, video ids and job ids only', () => {
     assert.equal(filterProblem(''), false);
     assert.equal(filterProblem('912859ed-e618-4d04-8438-874a74a251dd'), false);
