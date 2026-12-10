@@ -119,7 +119,7 @@ function ThresholdField({ field, label, help, placeholder, value, error, onChang
           onChange={(e) => onChange(e.target.value)}
           aria-invalid={error ? true : undefined}
           aria-describedby={describedBy}
-          className={`${fieldClass} mt-1 w-full tabular-nums ${error ? 'border-danger-border' : ''}`}
+          className={`${fieldClass} mt-1 w-full tabular-nums ${error ? 'border-invalid-border' : ''}`}
           data-testid={`costs-threshold-${field}`}
         />
         {help && <span id={`${id}-help`} className={helpClass}>{help}</span>}
@@ -142,7 +142,7 @@ function ThresholdField({ field, label, help, placeholder, value, error, onChang
         aria-describedby={describedBy}
         data-step={step}
         // Digits keep their order (dir=ltr) but sit at the start of an Arabic form, as the levels list does
-        className={`${fieldClass} mt-1 w-full tabular-nums rtl:text-right ${error ? 'border-danger-border' : ''}`}
+        className={`${fieldClass} mt-1 w-full tabular-nums rtl:text-right ${error ? 'border-invalid-border' : ''}`}
         data-testid={`costs-threshold-${field}`}
       />
       {help && <span id={`${id}-help`} className={helpClass}>{help}</span>}

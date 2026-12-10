@@ -159,7 +159,7 @@ function ConnectionCard({ view, releaseInUse = false, jobs = [] }: { view: CostC
             }}
             aria-invalid={problem ? true : undefined}
             aria-describedby={`${ids}-help${problem ? ` ${ids}-error` : ''}`}
-            className={`${fieldClass} mt-1 w-full font-mono ${problem ? 'border-danger-border' : ''}`}
+            className={`${fieldClass} mt-1 w-full font-mono ${problem ? 'border-invalid-border' : ''}`}
             data-testid={`costs-connection-${p}-input`}
           />
           <span id={`${ids}-help`} className="mt-1 block text-xs text-fg-muted">{t('costs.connections.keyHelp')}</span>

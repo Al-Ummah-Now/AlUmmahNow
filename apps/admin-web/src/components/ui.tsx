@@ -81,5 +81,9 @@ export const secondaryButtonClass =
   'inline-block bg-surface-2 hover:bg-surface-hover text-fg border border-border font-medium py-3 px-6 rounded transition-colors text-center focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-focus aun-disabled-secondary';
 export const fieldClass =
   'bg-surface-2 text-fg border border-border rounded px-3 py-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus aun-disabled-field';
-/** Added to fieldClass on a field whose value is refused: the danger border, with its message tied by aria-describedby */
+/**
+ * Added to fieldClass on a field whose value is refused: the invalid border (lighter in dark mode), with
+ * its message tied by aria-describedby. A field with aria-invalid="true" gets the same look from
+ * globals.css, focus included.
+ */
 export const fieldInvalidClass = 'border-invalid-border ring-1 ring-invalid-border';

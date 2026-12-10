@@ -159,7 +159,7 @@ export function LocalizedFieldPair({ label, field, value, onChange, errors, mult
       'aria-invalid': error ? true : undefined,
       'aria-describedby': describedBy,
       'aria-label': t('localized.fieldIn', { field: label, lang: langName(lang) }),
-      className: `${fieldClass} w-full ${lang === 'ar' ? 'text-right' : 'text-left'} ${error ? 'border-danger-border' : ''}`,
+      className: `${fieldClass} w-full ${lang === 'ar' ? 'text-right' : 'text-left'} ${error ? 'border-invalid-border' : ''}`,
       'data-testid': inputTestIds?.[lang] ?? `${tid}-${lang}`,
     } as const;
     const onInput = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {

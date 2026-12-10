@@ -48,14 +48,14 @@ describe('social posting admin page', () => {
     assert.deepEqual(xCapFieldState('300', 400, 250), { valid: true, invalid: true, shownMax: 250 });
   });
 
-  it('shows the invalid state: danger border, a message tied by aria-describedby, and focus back after a refusal', () => {
+  it('shows the invalid state: invalid border, a message tied by aria-describedby, and focus back after a refusal', () => {
     const src = readFileSync(new URL('../src/app/(protected)/social/SocialPostingView.tsx', import.meta.url), 'utf8');
     assert.match(src, /aria-invalid=\{capInvalid \|\| undefined\}/);
     assert.match(src, /\$\{capInvalid \? ` \$\{fieldInvalidClass\}` : ''\}/);
     assert.match(src, /aria-describedby=\{capInvalid \? `\$\{ids\}-cap-error \$\{ids\}-cap-hint`/);
     assert.match(src, /id=\{`\$\{ids\}-cap-error`\}[^>]*data-testid="social-x-cap-error"/);
     assert.match(src, /setCapRefusedMax\(result\.maxUsd \?\? capMax\);\s*\/\/[^\n]*\n\s*document\.getElementById\(`\$\{ids\}-cap`\)\?\.focus\(\)/);
-    assert.match(fieldInvalidClass, /border-danger-border/);
+    assert.match(fieldInvalidClass, /border-invalid-border/);
   });
 
   it('a disabled primary button looks disabled (Save with nothing to save, or a refused value)', () => {
