@@ -53,7 +53,7 @@ import { createJob, getJob, retryJob, type JobEnv } from '../../lib/admin/jobs';
 import { activeThumbnailChoicesJob, applyThumbnailChoicesReport, queueThumbnailChoices, readThumbnailChoicesStatus, startThumbnailChoicesScan } from '../../lib/media/thumbnail-choices-backfill';
 import { readHdrCheck, startHdrCheck } from '../../lib/media/hdr-check';
 import { readStartTimes, type StartTimeStats } from '../../lib/media/start-times';
-import { transcodeCeilingOf } from '@al-ummah/shared-types';
+import { STORAGE_BUSY_RETRY_AFTER_S, TransientStorageError, transcodeCeilingOf } from '@al-ummah/shared-types';
 import { effectiveTranscodes, readTranscodeLimitView, saveTranscodeLimit, TranscodeLimitError } from '../../lib/media/transcode-limit';
 import { OriginalsRetentionError, readOriginalsRetentionView, saveOriginalsRetention } from '../../lib/media/originals-retention';
 import { applyJobEvent, applyMp4Event, enqueueTranscode, readDeliverySettings, sourceCandidates, writeDeliverySettings, type MediaEnv } from '../../lib/media/r2-delivery';
@@ -238,9 +238,14 @@ export function createMediaInternalRouter() {
 		const parsed = Event.safeParse(await c.req.json().catch(() => null));
 		if (!parsed.success) return c.json({ success: false, error: 'bad event' }, 400);
 		const body = parsed.data;
-		const result = await applyJobEvent(c.env as never, c.executionCtx as never, body);
-		// A stale or duplicate event is not an error for the sender (it stops resending)
-		return c.json({ success: true, result });
+		try {
+			const result = await applyJobEvent(c.env as never, c.executionCtx as never, body);
+			// A stale or duplicate event is not an error for the sender (it stops resending)
+			return c.json({ success: true, result });
+		} catch (error) {
+			if (!(error instanceof TransientStorageError)) throw error;
+			return apiError(c, 503, 'busy', undefined, { 'Retry-After': String(STORAGE_BUSY_RETRY_AFTER_S), 'X-Error-Expected': 'busy' });
+		}
 	});
 
 	app.post('/mp4', async (c) => {

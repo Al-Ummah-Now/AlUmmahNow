@@ -28,6 +28,8 @@ interface R2Like {
   get?(key: string): Promise<{ text(): Promise<string>; httpMetadata?: Record<string, unknown>; customMetadata?: Record<string, string> } | null>;
 }
 
+export class ArchivePutError extends Error {}
+
 /**
  * Scrubs and stores one archive entry, then indexes its titles under their owners. `extra` is added
  * to the record (typeName, timestampISO...), `customMetadata` to the object.
@@ -41,10 +43,14 @@ export async function writeArchiveEntry(
   now = Date.now()
 ): Promise<{ titleRefs: number }> {
   const { record, titleSubjects } = await archiveEntry(message, env, extra);
-  await (env.MESSAGES_BUCKET as unknown as R2Like).put(key, JSON.stringify(record, null, 2), {
-    httpMetadata: { contentType: 'application/json' },
-    customMetadata,
-  });
+  try {
+    await (env.MESSAGES_BUCKET as unknown as R2Like).put(key, JSON.stringify(record, null, 2), {
+      httpMetadata: { contentType: 'application/json' },
+      customMetadata,
+    });
+  } catch (cause) {
+    throw new ArchivePutError(`R2 save failed: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+  }
   const db = env.NOTIFICATIONS_DB;
   if (!db || titleSubjects.length === 0) return { titleRefs: 0 };
   await db.batch(
