@@ -16,6 +16,7 @@ import type { PendingRequest } from '@/lib/workflows';
 import { logger } from '@/lib/logger-client';
 import { reportError } from '@/lib/errors/reporter';
 
+import { HelpCard } from '@/components/help/HelpCard';
 type Reorder = (ids: string[], opts?: { undo?: boolean }) => Promise<GovernedResult<{ previous: string[]; order: string[] }>>;
 
 class ReorderFailure extends Error {
@@ -104,7 +105,7 @@ export function TierRankList({ tiers, defaultTierId, canManage, reorder, pending
   };
 
   return (
-    <section className={`${cardClass} mb-6`} aria-labelledby="tiers-rank-title" data-testid="tiers-rank">
+    <HelpCard help="tiers.rank" className={`${cardClass} mb-6`} aria-labelledby="tiers-rank-title" data-testid="tiers-rank">
       <h2 id="tiers-rank-title" className="text-lg font-semibold text-fg mb-1">{t('creators.rankTitle')}</h2>
       <p className="text-sm text-fg-muted mb-3 max-w-3xl">{t('creators.rankBody')}{editable ? ` ${t('creators.rankHow')}` : ''}</p>
       {sent ? <SentForApproval requestId={sent} testId="tiers-rank-sent" className="mb-3" /> : canManage && pendingRequest ? <WaitingForApproval requestId={pendingRequest} testId="tiers-rank-waiting" className="mb-3" /> : null}
@@ -132,9 +133,9 @@ export function TierRankList({ tiers, defaultTierId, canManage, reorder, pending
               {/* Name and chips wrap among themselves; the move buttons keep their place on the row */}
               <span className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                 <span className="font-medium text-fg">{tierLabel(tier, locale)}</span>
-                {id === defaultTierId && <Chip tone="info">{t('creators.tierDefaultChip')}</Chip>}
-                {tier.hidden && <Chip tone="neutral" testId={`tiers-rank-${id}-hidden`}>{t('creators.hiddenChip')}</Chip>}
-                {arabicMissing(tier) && <Chip tone="warn" testId={`tiers-rank-${id}-arabic-missing`}>{t('creators.arabicMissing')}</Chip>}
+                {id === defaultTierId && <Chip help="tiers.default-chip" tone="info">{t('creators.tierDefaultChip')}</Chip>}
+                {tier.hidden && <Chip help="tiers.hidden" tone="neutral" testId={`tiers-rank-${id}-hidden`}>{t('creators.hiddenChip')}</Chip>}
+                {arabicMissing(tier) && <Chip help="tiers.arabic-missing" tone="warn" testId={`tiers-rank-${id}-arabic-missing`}>{t('creators.arabicMissing')}</Chip>}
               </span>
               {editable && (
                 <span className="ms-auto flex shrink-0 gap-1">
@@ -152,6 +153,6 @@ export function TierRankList({ tiers, defaultTierId, canManage, reorder, pending
       </ol>
       <p role="status" aria-live="polite" className="sr-only">{announce}</p>
       {error && <p role="alert" className="mt-2 text-sm text-danger-fg" data-testid="tiers-rank-error">{error}</p>}
-    </section>
+    </HelpCard>
   );
 }

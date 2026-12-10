@@ -13,6 +13,9 @@ import { ThemeApiError, duplicate, exportUrl, importZip, removeTheme } from './a
 import { Sep } from '@/components/Sep';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 
+import { HelpCard } from '@/components/help/HelpCard';
+import { Tip } from '@/components/help/Tip';
+
 const action = 'text-sm font-medium underline text-fg aun-disabled-ghost';
 
 export function ThemeLibrary({ themes, canEdit, author }: { themes: ThemeListItem[]; canEdit: boolean; author: string }) {
@@ -53,7 +56,7 @@ export function ThemeLibrary({ themes, canEdit, author }: { themes: ThemeListIte
   };
 
   return (
-    <section id={settingAnchorId('site-theme-library')} className={`${cardClass} ${SETTING_SECTION_CLASS} mt-8`} aria-labelledby="theme-builder-title" data-testid="theme-library">
+    <HelpCard help="site-theme.library" id={settingAnchorId('site-theme-library')} className={`${cardClass} ${SETTING_SECTION_CLASS} mt-8`} aria-labelledby="theme-builder-title" data-testid="theme-library">
       <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
         <div>
           <h2 id="theme-builder-title" className="text-lg font-semibold text-fg">{t('themeBuilder.title')}</h2>
@@ -85,7 +88,7 @@ export function ThemeLibrary({ themes, canEdit, author }: { themes: ThemeListIte
               {!theme.builtIn && <Link className={action} href={`/site-theme/themes/${theme.id}`} data-testid={`theme-edit-${theme.id}`}>{t('themeBuilder.edit')}</Link>}
               {!theme.builtIn && <a className={action} href={exportUrl(theme.id, theme.latestVersion ?? 'draft')} data-testid={`theme-export-${theme.id}`}>{t('themeBuilder.export')}</a>}
               {canEdit && !theme.builtIn && (theme.active
-                ? <button type="button" className={action} disabled title={t('themeBuilder.deleteActive')} data-testid={`theme-delete-${theme.id}`}>{t('themeBuilder.delete')}</button>
+                ? <Tip text={t('themeBuilder.deleteActive')}><button type="button" className={action} disabled data-testid={`theme-delete-${theme.id}`}>{t('themeBuilder.delete')}</button></Tip>
                 : <ConfirmButton label={t('themeBuilder.delete')} title={t('confirmDialog.themeDeleteTitle')} body={t('themeBuilder.confirmDelete', { name: theme.name[locale] })} confirmLabel={t('themeBuilder.delete')} withReason typeToConfirm={theme.id} danger disabled={pending} testId={`theme-delete-${theme.id}`} dialogTestId="theme-delete-confirm" onConfirm={(reason) => onDelete(theme, reason)} />)}
             </div>
           </li>
@@ -93,7 +96,7 @@ export function ThemeLibrary({ themes, canEdit, author }: { themes: ThemeListIte
       </ul>
       {source && (
         <div role="dialog" aria-modal="true" aria-labelledby="dup-title" className="fixed inset-0 z-50 grid place-items-center bg-[var(--aun-scrim)] p-4" data-testid="theme-duplicate-dialog">
-          <form className={`${cardClass} w-full max-w-lg space-y-3`} onSubmit={(e) => { e.preventDefault(); createCopy(); }}>
+          <HelpCard as="form" help="site-theme.duplicate" className={`${cardClass} w-full max-w-lg space-y-3`} onSubmit={(e) => { e.preventDefault(); createCopy(); }}>
             <h3 id="dup-title" className="text-lg font-semibold text-fg">{t('themeBuilder.duplicateTitle', { name: source.name[locale] })}</h3>
             <LocalizedFieldPair
               label={t('themeBuilder.name')}
@@ -110,10 +113,10 @@ export function ThemeLibrary({ themes, canEdit, author }: { themes: ThemeListIte
               <button type="button" className={secondaryButtonClass} onClick={() => setSource(null)}>{t('themeBuilder.cancel')}</button>
               <button type="submit" className={primaryButtonClass} disabled={pending || !form.en.trim() || !form.ar.trim()} data-testid="theme-duplicate-create">{pending ? t('themeBuilder.working') : t('themeBuilder.create')}</button>
             </div>
-          </form>
+          </HelpCard>
         </div>
       )}
       <RelatedSettings settingId="site-theme-library" />
-    </section>
+    </HelpCard>
   );
 }

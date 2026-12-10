@@ -16,6 +16,7 @@ import { NumberField } from '@/components/forms/NumberField';
 
 import { LocalTime } from '@/components/LocalTime';
 import { Sep } from '@/components/Sep';
+import { HelpCard } from '@/components/help/HelpCard';
 export interface CaptionGrantControlsProps {
   userId: string;
   usage: CaptionMinutesUsage;
@@ -97,7 +98,7 @@ export function CaptionGrantControls({ userId, usage, grants, ledger = [], canMa
             <p className="text-fg">{t('captionMinutes.tierLine', { minutes: n(usage.tierMinutes) })}</p>
             <p className="text-fg" data-testid="caption-minutes-month-line">
               {fillNodes(t('captionMinutes.monthLine', { used: n(usage.monthUsed), limit: n(usage.monthLimit ?? 0) }), { date: <LocalTime value={usage.resetsAt} utc testId="caption-minutes-resets" /> })}{' '}
-              {usage.warning && <Chip tone="warn">{formatPercent(locale, CAPTION_MINUTES_WARNING_RATIO)}</Chip>}
+              {usage.warning && <Chip help="tiers.caption-warning" tone="warn">{formatPercent(locale, CAPTION_MINUTES_WARNING_RATIO)}</Chip>}
             </p>
             {usage.packsRemaining > 0 && <p className="text-fg">{t('captionMinutes.packsLine', { count: n(usage.packsRemaining) })}</p>}
             {usage.held > 0 && <p className="text-fg-muted">{t('captionMinutes.heldLine', { count: n(usage.held) })}</p>}
@@ -228,7 +229,7 @@ export function CaptionGrantControls({ userId, usage, grants, ledger = [], canMa
                   </div>
                 )}
                 {revoking === g.id && (
-                  <div role="group" aria-labelledby={`${ids}-revoke-${g.id}`} className="flex flex-col gap-2 rounded border border-border border-s-4 border-s-accent bg-surface-2 p-3" data-testid="caption-grant-revoke-confirm">
+                  <HelpCard as="div" help="tiers.grant" role="group" aria-labelledby={`${ids}-revoke-${g.id}`} className="flex flex-col gap-2 rounded border border-border border-s-4 border-s-accent bg-surface-2 p-3" data-testid="caption-grant-revoke-confirm">
                     <p id={`${ids}-revoke-${g.id}`} className="font-medium text-fg">{t('captionMinutes.revokeTitle')}</p>
                     <p className="text-fg-muted">{t('captionMinutes.revokeBody')}</p>
                     <label className="flex flex-col gap-1 text-fg-muted">
@@ -241,7 +242,7 @@ export function CaptionGrantControls({ userId, usage, grants, ledger = [], canMa
                         {t('captionMinutes.revoke')}
                       </button>
                     </div>
-                  </div>
+                  </HelpCard>
                 )}
               </li>
             ))}

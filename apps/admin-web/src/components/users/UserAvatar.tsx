@@ -41,7 +41,7 @@ export function UserAvatar({ src, name, initialsName, label, size = 'md', mobile
   const arabic = isArabicInitial(initials);
   const boxDisplay = mobileHidden ? 'hidden sm:flex' : 'flex';
   return (
-    <span
+    <span data-help-exempt="avatar initials, named by the person's name"
       role="img"
       aria-label={label}
       dir="auto"

@@ -19,6 +19,7 @@ import { tierLabel } from '@/lib/creator-tiers';
 
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
+import { Tip } from '@/components/help/Tip';
 export const dynamic = 'force-dynamic';
 
 /** Status rail colour on each card: waiting, given, refused, taken back. */
@@ -98,7 +99,7 @@ export default async function TierRequestsPage({ searchParams }: { searchParams:
           href: tierRequestsHref(f),
           current: f === filter,
           extra: f === 'pending' && !!page?.pending ? (
-            <span className="ms-2 text-xs rounded bg-chip-pending-bg text-chip-pending-fg px-1.5 py-0.5" data-testid="tier-requests-pending-count">
+            <span data-help-exempt="count inside the Pending tab link, which names it" className="ms-2 text-xs rounded bg-chip-pending-bg text-chip-pending-fg px-1.5 py-0.5" data-testid="tier-requests-pending-count">
               {formatNumber(page.pending, locale)}
             </span>
           ) : undefined,
@@ -166,9 +167,9 @@ function RequestCard({ row, t, locale, canDecide, pendingRequest }: { pendingReq
           </div>
         </div>
         <div className="flex shrink-0 flex-col gap-1 text-sm text-fg-muted sm:items-end">
-          <span className={`self-start sm:self-end rounded px-2 py-0.5 font-medium ${STATUS_CHIP[row.status]}`} data-testid="tier-request-status">
+          <Tip help="tier-requests.status" className={`self-start sm:self-end rounded px-2 py-0.5 font-medium ${STATUS_CHIP[row.status]}`} data-testid="tier-request-status">
             {translateDynamic(t, 'tierRequests.status', row.status)}
-          </span>
+          </Tip>
           <span>{fillNodes(t('tierRequests.requested'), { date: <LocalTime value={row.createdAt} withTime /> })}</span>
           {row.decidedAt && (
             <time dateTime={row.decidedAt}>
@@ -201,9 +202,9 @@ function RequestCard({ row, t, locale, canDecide, pendingRequest }: { pendingReq
       {(tone || (row.status === 'pending' && canDecide)) && (
         <div className="mt-4 flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
           {tone ? (
-            <span className={`self-start rounded border px-2 py-0.5 text-xs ${EMAIL_CHIP[tone]}`} data-testid="tier-request-email">
+            <Tip help="tier-requests.email" className={`self-start rounded border px-2 py-0.5 text-xs ${EMAIL_CHIP[tone]}`} data-testid="tier-request-email">
               {translateDynamic(t, 'tierRequests.email', row.emailStatus ?? '')}
-            </span>
+            </Tip>
           ) : (
             <span />
           )}

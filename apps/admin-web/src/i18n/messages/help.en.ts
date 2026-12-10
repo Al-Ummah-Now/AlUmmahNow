@@ -26,6 +26,19 @@ import liveStreamingHelp from './help/live-streaming.en';
 import captionsHelp from './help/captions.en';
 import categoriesHelp from './help/categories.en';
 import translationsHelp from './help/translations.en';
+import usersHelp from './help/users.en';
+import invitesHelp from './help/invites.en';
+import tiersHelp from './help/tiers.en';
+import tierRequestsHelp from './help/tier-requests.en';
+import emailsHelp from './help/emails.en';
+import platformSettingsHelp from './help/platform-settings.en';
+import siteThemeHelp from './help/site-theme.en';
+import appConfigHelp from './help/app-config.en';
+import featuresHelp from './help/features.en';
+import paymentsHelp from './help/payments.en';
+import ageRulesHelp from './help/age-rules.en';
+import notificationsHelp from './help/notifications.en';
+import profileEmailsHelp from './help/profile-emails.en';
 
 const help = {
   ui: {
@@ -69,6 +82,19 @@ const help = {
     captions: captionsHelp.area,
     categories: categoriesHelp.area,
     translations: translationsHelp.area,
+    users: usersHelp.area,
+    invites: invitesHelp.area,
+    tiers: tiersHelp.area,
+    'tier-requests': tierRequestsHelp.area,
+    emails: emailsHelp.area,
+    'platform-settings': platformSettingsHelp.area,
+    'site-theme': siteThemeHelp.area,
+    'app-config': appConfigHelp.area,
+    features: featuresHelp.area,
+    payments: paymentsHelp.area,
+    'age-rules': ageRulesHelp.area,
+    notifications: notificationsHelp.area,
+    'profile-emails': profileEmailsHelp.area,
   },
   items: {
     costs: {
@@ -561,6 +587,19 @@ const help = {
     captions: captionsHelp.items,
     categories: categoriesHelp.items,
     translations: translationsHelp.items,
+    users: usersHelp.items,
+    invites: invitesHelp.items,
+    tiers: tiersHelp.items,
+    'tier-requests': tierRequestsHelp.items,
+    emails: emailsHelp.items,
+    'platform-settings': platformSettingsHelp.items,
+    'site-theme': siteThemeHelp.items,
+    'app-config': appConfigHelp.items,
+    features: featuresHelp.items,
+    payments: paymentsHelp.items,
+    'age-rules': ageRulesHelp.items,
+    notifications: notificationsHelp.items,
+    'profile-emails': profileEmailsHelp.items,
   },
 };
 

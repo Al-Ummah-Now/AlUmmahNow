@@ -21,6 +21,7 @@ import type { TierOption } from './PricesPanel';
 
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
+import { HelpCard } from '@/components/help/HelpCard';
 const PAGE_SIZE = 25;
 
 export function SubscriptionsPanel({ initial, initialFilter, tiers, canManage }: { initial: AdminBillingSubscriptionsPage | null; initialFilter: AdminBillingFilter; tiers: TierOption[]; canManage: boolean }) {
@@ -88,7 +89,8 @@ export function SubscriptionsPanel({ initial, initialFilter, tiers, canManage }:
       )}
 
       {items.length > 0 && (
-        <ul className={`${cardClass} !p-0 divide-y divide-border`} data-testid="payments-subs-list" aria-busy={busy === 'load'}>
+        <HelpCard as="div" help="payments.subscriptions" className={`${cardClass} !p-0`}>
+        <ul className="divide-y divide-border" data-testid="payments-subs-list" aria-busy={busy === 'load'}>
           {items.map((s) => {
             // A person by name, never an @handle (handles are channels)
             const name = s.displayName || t('payments.subs.unknownUser');
@@ -128,7 +130,7 @@ export function SubscriptionsPanel({ initial, initialFilter, tiers, canManage }:
                   <div>
                     <dt className="sr-only">{t('payments.subs.status')}</dt>
                     <dd className="flex flex-wrap items-center gap-1">
-                      <ToneChip tone={SUBSCRIPTION_TONE[s.status]} testId="payments-sub-status">
+                      <ToneChip help="payments.subscription-status" tone={SUBSCRIPTION_TONE[s.status]} testId="payments-sub-status">
                         {t(`payments.status.${s.status}`)}
                       </ToneChip>
                       {s.cancelAtPeriodEnd && s.status === 'active' && <span className="text-xs text-fg-muted">{t('payments.subs.cancelsAtEnd')}</span>}
@@ -150,6 +152,7 @@ export function SubscriptionsPanel({ initial, initialFilter, tiers, canManage }:
             );
           })}
         </ul>
+        </HelpCard>
       )}
 
       {next && (

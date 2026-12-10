@@ -22,6 +22,7 @@ import { NumberField } from '@/components/forms/NumberField';
 
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
+import { HelpCard } from '@/components/help/HelpCard';
 export function CancelSubscription({ subscription: s }: { subscription: AdminBillingSubscriptionRow }) {
   const { t } = useLanguage();
   const ids = useId();
@@ -36,7 +37,7 @@ export function CancelSubscription({ subscription: s }: { subscription: AdminBil
   if (!open && !notice && !error) return null;
 
   return (
-    <section className={cardClass} aria-labelledby={`${ids}-title`} data-testid="payments-cancel">
+    <HelpCard help="payments.cancel" className={cardClass} aria-labelledby={`${ids}-title`} data-testid="payments-cancel">
       <h2 id={`${ids}-title`} className="text-lg font-semibold text-fg mb-4">
         {t('payments.cancel.button')}
       </h2>
@@ -86,7 +87,7 @@ export function CancelSubscription({ subscription: s }: { subscription: AdminBil
         </button>
       </form>
       )}
-    </section>
+    </HelpCard>
   );
 }
 

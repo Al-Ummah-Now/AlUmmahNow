@@ -16,6 +16,7 @@ import { Icon } from '@/components/shell/icons';
 import { logger } from '@/lib/logger-client';
 import { reportError } from '@/lib/errors/reporter';
 
+import { Tip } from '@/components/help/Tip';
 function StateChip({ value }: { value: boolean | null }) {
   const { t } = useLanguage();
   const label = value === null ? t('features.sheet.from') : t(value ? 'features.state.on' : 'features.state.off');
@@ -113,7 +114,7 @@ export function FeatureHistorySheet({ featureKey, load: fetchPage, onClose }: { 
                     <StateChip value={e.oldEnabled} />
                     <Icon name="chevron" className="size-4 text-fg-muted rtl:rotate-180" />
                     <StateChip value={e.newEnabled} />
-                    {e.source === 'undo' && <span className="rounded border border-border px-2 py-0.5 text-xs text-fg-muted">{t('features.sheet.sourceUndo')}</span>}
+                    {e.source === 'undo' && <Tip help="features.undo" className="rounded border border-border px-2 py-0.5 text-xs text-fg-muted">{t('features.sheet.sourceUndo')}</Tip>}
                   </p>
                   <p className="mt-1.5 text-sm text-fg">
                     <span dir="auto">{t('features.sheet.by', { name: e.actor.name || t('features.someAdmin') })}</span>

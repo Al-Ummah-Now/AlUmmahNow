@@ -15,6 +15,7 @@ import { fillNodes } from '@/components/audit/fill';
 import { LocalTime } from '@/components/LocalTime';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { HelpTip } from '@/components/help/HelpTip';
+import { HelpCard } from '@/components/help/HelpCard';
 const MODES: { value: NotificationMenuOpenMode; label: MessageKey; hint: MessageKey }[] = [
   { value: 'seen', label: 'platformSettings.menuOpenSeen', hint: 'platformSettings.menuOpenSeenHint' },
   { value: 'read', label: 'platformSettings.menuOpenRead', hint: 'platformSettings.menuOpenReadHint' },
@@ -68,7 +69,7 @@ export function NotificationMenuSetting({ settings, history, canEdit }: { settin
   const radio = 'mt-1 h-4 w-4 shrink-0 accent-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
 
   return (
-    <section id={settingAnchorId('platform-notification-menu')} className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`} aria-labelledby={`${ids}-title`} data-testid="notification-menu-setting" data-mode={settings.menuOpen}>
+    <HelpCard help="platform-settings.notifications" id={settingAnchorId('platform-notification-menu')} className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`} aria-labelledby={`${ids}-title`} data-testid="notification-menu-setting" data-mode={settings.menuOpen}>
       <h2 id={`${ids}-title`} className="text-lg font-semibold text-fg mb-4">{t('platformSettings.notificationsTitle')}</h2>
       <form onSubmit={save} className="space-y-4" noValidate>
         <fieldset disabled={!canEdit || busy}>
@@ -133,6 +134,6 @@ export function NotificationMenuSetting({ settings, history, canEdit }: { settin
         </ul>
       )}
       <RelatedSettings settingId="platform-notification-menu" />
-    </section>
+    </HelpCard>
   );
 }

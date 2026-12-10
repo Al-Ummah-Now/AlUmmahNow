@@ -141,10 +141,10 @@ export function CreatorTierControl({ userId, userName, current: serverCurrent, t
   return (
     <div className="flex flex-col gap-2 min-w-48" data-testid={testId} data-user-id={userId} data-tier={current?.tierId ?? ''} data-origin={current?.origin ?? ''}>
       <div className="flex flex-wrap items-center gap-2">
-        <Chip tone={!current ? (needsTier ? 'warn' : 'neutral') : currentTier?.unlimited ? 'info' : 'good'} testId={`${testId}-chip`}>
+        <Chip help="tiers.tier-chip" tone={!current ? (needsTier ? 'warn' : 'neutral') : currentTier?.unlimited ? 'info' : 'good'} testId={`${testId}-chip`}>
           {currentName}
         </Chip>
-        {needsTier && !current && <Chip tone="warn" testId="creator-needs-tier">{t('creators.needsTier')}</Chip>}
+        {needsTier && !current && <Chip help="tiers.needs-tier" tone="warn" testId="creator-needs-tier">{t('creators.needsTier')}</Chip>}
       </div>
       {current && (
         <p className="text-xs text-fg-muted" data-testid={`${testId}-origin`}>

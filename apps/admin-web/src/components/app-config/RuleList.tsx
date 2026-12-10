@@ -233,9 +233,9 @@ function RuleCard({
                   {d.key.trim()}
                 </bdi>
               )}
-              {!d.enabled && <span className="rounded-full border border-border bg-surface-2 px-2 text-xs text-fg-muted">{t('appConfig.ruleOff')}</span>}
-              {locked && <span className="rounded-full border border-border bg-surface-2 px-2 text-xs text-fg-muted" data-testid="app-config-rule-locked">{t('appConfig.typedKeys.lockedNote')}</span>}
-              {problems.length > 0 && <span className="rounded-full border border-danger-border bg-danger-bg px-2 text-xs text-danger-fg">{formatNumber(problems.length, locale)}</span>}
+              {!d.enabled && <span data-help-exempt="inside the rule's open button, which it names" className="rounded-full border border-border bg-surface-2 px-2 text-xs text-fg-muted">{t('appConfig.ruleOff')}</span>}
+              {locked && <span data-help-exempt="lock status is included in the rule button’s accessible name" className="rounded-full border border-border bg-surface-2 px-2 text-xs text-fg-muted" data-testid="app-config-rule-locked">{t('appConfig.typedKeys.lockedNote')}</span>}
+              {problems.length > 0 && <span data-help-exempt="inside the rule's open button; the open rule lists each problem" className="rounded-full border border-danger-border bg-danger-bg px-2 text-xs text-danger-fg">{formatNumber(problems.length, locale)}</span>}
             </span>
             <span className="text-xs text-fg-muted [overflow-wrap:anywhere]">{facts.length ? facts.join(t('common.sep')) : t('appConfig.everywhere')}</span>
           </span>

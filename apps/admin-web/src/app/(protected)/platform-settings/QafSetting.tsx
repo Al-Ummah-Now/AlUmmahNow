@@ -10,6 +10,8 @@ import { useLanguage } from '@/i18n/I18nProvider';
 import { formatNumber } from '@/i18n/translate';
 import type { ActionResult } from '@/lib/api/errors';
 
+import { HelpCard } from '@/components/help/HelpCard';
+import { Tip } from '@/components/help/Tip';
 const fields = ['userMinute', 'globalMinute', 'userWeek', 'globalWeek'] as const;
 type Patch = Partial<QafLimits> & { key?: string | null };
 
@@ -61,17 +63,17 @@ export function QafSetting({ initial, save }: { initial: QafSettings; save: (inp
   }
 
   return (
-    <section id={settingAnchorId('platform-qaf')} className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`} aria-labelledby={id} data-testid="qaf-settings">
+    <HelpCard help="platform-settings.qaf" id={settingAnchorId('platform-qaf')} className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`} aria-labelledby={id} data-testid="qaf-settings">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id={id} className="text-lg font-semibold text-fg">{t('qafSettings.title')}</h2>
           <p className="mt-1 text-sm text-fg-muted">{t('qafSettings.subtitle')}</p>
         </div>
-        <span className={`rounded px-2 py-1 text-sm font-medium ${settings.connected ? 'bg-chip-resolved-bg text-chip-resolved-fg' : 'bg-surface-2 text-fg-muted'}`}>
+        <Tip help="platform-settings.qaf-status" className={`rounded px-2 py-1 text-sm font-medium ${settings.connected ? 'bg-chip-resolved-bg text-chip-resolved-fg' : 'bg-surface-2 text-fg-muted'}`}>
           {t(settings.connected ? 'qafSettings.connected' : 'qafSettings.notSet')}
-        </span>
+        </Tip>
       </div>
-      {settings.connected && <dl className="mb-4 rounded border border-border bg-surface-2 p-3">
+      {settings.connected && <dl data-help-exempt="the weekly figure inside this card" className="mb-4 rounded border border-border bg-surface-2 p-3">
         <dt className="text-sm text-fg-muted">{t('qafSettings.weeklyRemaining')}</dt>
         <dd className="text-xl font-semibold text-fg">{formatNumber(settings.weeklyRemaining, locale)}</dd>
         <dd className="mt-1 text-xs text-fg-muted">{t('qafSettings.weeklyHint')}</dd>
@@ -105,6 +107,6 @@ export function QafSetting({ initial, save }: { initial: QafSettings; save: (inp
         </div>
       </form>
       <RelatedSettings settingId="platform-qaf" />
-    </section>
+    </HelpCard>
   );
 }

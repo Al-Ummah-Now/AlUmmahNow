@@ -21,6 +21,7 @@ import { SentForApproval, WaitingForApproval } from '@/components/workflows/Sent
 import { useUndoableAction } from '@/components/undo/UndoToast';
 import { NumberField } from '@/components/forms/NumberField';
 
+import { HelpCard } from '@/components/help/HelpCard';
 type Message = { kind: 'ok' | 'error'; text: string } | null;
 
 /** Server actions (lib/api/creators saveCreatorTier / deleteCreatorTier), passed down from the page. */
@@ -239,7 +240,7 @@ function TierCard({ tier, users, invites = 0, canManage: mayManage, actions, cre
   const valid = Object.keys(errors).length === 0;
 
   return (
-    <form
+    <HelpCard as="form" help="tiers.editor"
       noValidate
       className={`${cardClass} flex flex-col gap-4`}
       data-testid={`tier-card-${key}`}
@@ -604,7 +605,7 @@ function TierCard({ tier, users, invites = 0, canManage: mayManage, actions, cre
           }
         />
       )}
-    </form>
+    </HelpCard>
   );
 }
 
@@ -616,17 +617,17 @@ export function TierEditor({ tiers, counts, invites = {}, defaultTierId, canMana
         <section key={tier.id} id={`tier-${tier.id}`} aria-labelledby={`tier-${tier.id}-title`} className="scroll-mt-6">
           <div className="mb-2 flex flex-wrap items-center gap-2">
             <h2 id={`tier-${tier.id}-title`} className="text-lg font-semibold text-fg">{tierLabel(tier, locale)}</h2>
-            {tier.hidden && <Chip tone="neutral" testId={`tier-${tier.id}-hidden-chip`}>{t('creators.hiddenChip')}</Chip>}
+            {tier.hidden && <Chip help="tiers.hidden" tone="neutral" testId={`tier-${tier.id}-hidden-chip`}>{t('creators.hiddenChip')}</Chip>}
             {arabicMissing(tier) && (
-              <Chip tone="warn" testId={`tier-${tier.id}-arabic-missing`}>
-                <span title={t('creators.arabicMissingHelp')}>{t('creators.arabicMissing')}</span>
+              <Chip help="tiers.arabic-missing" tone="warn" testId={`tier-${tier.id}-arabic-missing`}>
+                {t('creators.arabicMissing')}
               </Chip>
             )}
-            <Chip tone={tier.unlimited ? 'info' : 'good'} testId={`tier-${tier.id}-users`}>
+            <Chip help="tiers.users" tone={tier.unlimited ? 'info' : 'good'} testId={`tier-${tier.id}-users`}>
               {formatCount(counts[tier.id] ?? 0, 'user', locale)}
             </Chip>
             {tier.id === defaultTierId ? (
-              <Chip tone="info" testId={`tier-${tier.id}-default`}>{t('creators.tierDefaultChip')}</Chip>
+              <Chip help="tiers.default-chip" tone="info" testId={`tier-${tier.id}-default`}>{t('creators.tierDefaultChip')}</Chip>
             ) : (
               // A hidden tier cannot be the default (every new account gets the default): show it first
               canManage && actions.setDefault && !tier.hidden && (

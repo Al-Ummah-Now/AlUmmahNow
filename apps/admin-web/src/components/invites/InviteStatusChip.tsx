@@ -14,7 +14,7 @@ const TONE: Record<InviteListStatus, ChipTone> = {
 /** An invite's status: invited, signed in (active), link expired, revoked, or the account still being made / failed. */
 export function InviteStatusChip({ status, t, large }: { status: InviteListStatus; t: Translator; large?: boolean }) {
   return (
-    <Chip tone={TONE[status]} large={large} testId={`invite-status-${status}`}>
+    <Chip help="invites.status" tone={TONE[status]} large={large} testId={`invite-status-${status}`}>
       {t(`invites.status.${status}`)}
     </Chip>
   );

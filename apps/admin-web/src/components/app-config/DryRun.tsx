@@ -14,6 +14,7 @@ import { cardClass, fieldClass, secondaryButtonClass } from '@/components/ui';
 import { logger } from '@/lib/logger-client';
 import { Select } from '@/components/select/Select';
 
+import { HelpCard } from '@/components/help/HelpCard';
 interface Props {
   /** The drafts as documents; null for one that still has problems */
   documents: () => Partial<Record<AppConfigDocumentKey, unknown>> | null;
@@ -83,7 +84,7 @@ export function DryRun({ documents }: Props) {
   );
 
   return (
-    <section className={`${cardClass} !p-4 space-y-3`} aria-labelledby={`${ids}-title`} data-testid="app-config-dry-run">
+    <HelpCard help="app-config.dry-run" className={`${cardClass} !p-4 space-y-3`} aria-labelledby={`${ids}-title`} data-testid="app-config-dry-run">
       <h2 id={`${ids}-title`} className="text-lg font-semibold text-fg">
         {t('appConfig.dryRunTitle')}
       </h2>
@@ -126,7 +127,7 @@ export function DryRun({ documents }: Props) {
         )}
         {result && <DryRunResult result={result} />}
       </div>
-    </section>
+    </HelpCard>
   );
 }
 

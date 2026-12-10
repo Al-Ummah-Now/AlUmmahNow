@@ -65,7 +65,7 @@ export function FeatureConfirmDialog({ content, onCancel, onConfirm }: { content
           <h2 id={`${ids}-title`} className="text-xl font-semibold [text-wrap:balance]">
             {t(content.next ? 'features.confirm.titleOn' : 'features.confirm.titleOff', { name })}
           </h2>
-          <div className="rounded-lg border border-border bg-surface-2 p-4">
+          <div data-help-exempt="box inside the confirm dialog" className="rounded-lg border border-border bg-surface-2 p-4">
             <p className="text-xs font-semibold uppercase tracking-wide text-fg-muted">{t('features.confirm.loses')}</p>
             <p id={`${ids}-help`} className="mt-1 text-sm text-fg [text-wrap:pretty]" data-testid="feature-confirm-help">
               {def.help[locale]}

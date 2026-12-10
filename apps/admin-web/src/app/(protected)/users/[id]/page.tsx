@@ -81,7 +81,7 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
-          <SectionCard title={t('users.countsTitle')} id="user-counts">
+          <SectionCard help="users.counts" title={t('users.countsTitle')} id="user-counts">
             <StatGrid
               stats={[
                 { label: t('users.countChannels'), value: formatNumber(u.channels.length, locale), href: channelsHref, linkTestId: 'user-stat-channels-link' },
@@ -110,7 +110,7 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
             </nav>
           </SectionCard>
 
-          <SectionCard title={t('users.channelsTitle')} id="user-channels" testId="user-channels">
+          <SectionCard help="users.channels" title={t('users.channelsTitle')} id="user-channels" testId="user-channels">
             {u.channels.length === 0 ? (
               <p className="text-sm text-fg-muted">{t('users.channelsEmpty')}</p>
             ) : (
@@ -119,8 +119,8 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
                   <li key={ch.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
                     <Link href={`/channels/${encodeURIComponent(ch.id)}`} className={`${linkClass} break-words`} dir="auto">{ch.name || ch.id}</Link>
                     <span className="flex flex-wrap gap-1">
-                      {ch.isSuspended && <Chip tone="bad">{t('channels.suspended')}</Chip>}
-                      {ch.isVerified && <Chip tone="good">{t('channels.verified')}</Chip>}
+                      {ch.isSuspended && <Chip help="channels.suspended" tone="bad">{t('channels.suspended')}</Chip>}
+                      {ch.isVerified && <Chip help="channels.verified" tone="good">{t('channels.verified')}</Chip>}
                     </span>
                   </li>
                 ))}

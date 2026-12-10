@@ -30,8 +30,8 @@ export function UserDetailHeader({ user: u, t }: { user: UserDetailView; t: Tran
         </p>
       </div>
       <div className="flex flex-wrap gap-1">
-        {u.isBanned && <Chip tone="bad" large testId="user-banned">{t('users.banned')}</Chip>}
-        {u.profileDeleted && <Chip tone="neutral" large>{t('users.profileDeleted')}</Chip>}
+        {u.isBanned && <Chip help="users.banned" tone="bad" large testId="user-banned">{t('users.banned')}</Chip>}
+        {u.profileDeleted && <Chip help="users.profile-deleted" tone="neutral" large>{t('users.profileDeleted')}</Chip>}
         {u.invite && u.invite.status !== 'active' && <InviteStatusChip status={u.invite.status} t={t} large />}
       </div>
     </div>

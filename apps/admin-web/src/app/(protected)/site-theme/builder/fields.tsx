@@ -140,7 +140,7 @@ function GradientBuilder({ onApply, onAddLayer }: { onApply: (v: string) => void
   const [stops, setStops] = useState([{ c: { ref: '{color.surfaceRaised}', alpha: 100 }, at: 0 }, { c: { ref: '{color.surface}', alpha: 100 }, at: 100 }]);
   const css = `${kind === 'linear' ? `linear-gradient(${angle}deg,` : 'radial-gradient(80% 60% at 50% 0%,'}${stops.map((s) => `${colorCss(s.c)} ${s.at}%`).join(',')})`;
   return (
-    <div className="mt-2 p-3 rounded border border-border bg-surface-2 space-y-2" data-testid="gradient-builder">
+    <div data-help-exempt="field group inside the theme editor" className="mt-2 p-3 rounded border border-border bg-surface-2 space-y-2" data-testid="gradient-builder">
       <div className="flex gap-3 items-center text-xs">
         <label className="flex items-center gap-1"><input type="radio" checked={kind === 'linear'} onChange={() => setKind('linear')} />{t('themeBuilder.linear')}</label>
         <label className="flex items-center gap-1"><input type="radio" checked={kind === 'radial'} onChange={() => setKind('radial')} />{t('themeBuilder.radial')}</label>
@@ -175,7 +175,7 @@ function ShadowBuilder({ onApply }: { onApply: (v: string) => void }) {
     <label className="flex items-center gap-1 text-xs">{label}<input type="range" min={min} max={max} value={layers[i][key]} onChange={(e) => set(i, { [key]: Number(e.target.value) })} className="w-20" />{layers[i][key]}</label>
   );
   return (
-    <div className="mt-2 p-3 rounded border border-border bg-surface-2 space-y-2" data-testid="shadow-builder">
+    <div data-help-exempt="field group inside the theme editor" className="mt-2 p-3 rounded border border-border bg-surface-2 space-y-2" data-testid="shadow-builder">
       {layers.map((l, i) => (
         <div key={i} className="flex flex-wrap items-center gap-2 border-b border-border pb-2">
           <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={l.inset} onChange={(e) => set(i, { inset: e.target.checked })} />{t('themeBuilder.inset')}</label>
