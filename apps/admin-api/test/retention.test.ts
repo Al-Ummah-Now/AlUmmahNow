@@ -121,6 +121,20 @@ describe('/api/retention (#1432)', () => {
     assert.equal(history.result.entries[0].newValue, '{"softDeleteDays":60,"errorDays":14}');
   });
 
+  it('the latest save leads the history at once, with the same time as "Last changed" (#2437 frames)', async () => {
+    const { req, ready } = setup(['super_admin']);
+    await ready;
+    await req('/api/retention', put({ softDeleteDays: 60, errorDays: 30 }));
+    await req('/api/retention', put({ softDeleteDays: 45, errorDays: 21 }));
+    const view = ((await (await req('/api/retention')).json()) as any).result;
+    const entries = ((await (await req('/api/retention/history')).json()) as any).result.entries;
+    assert.equal(entries.length, 2);
+    assert.equal(entries[0].newValue, '{"softDeleteDays":45,"errorDays":21}');
+    assert.equal(entries[0].oldValue, '{"softDeleteDays":60,"errorDays":30}');
+    assert.equal(entries[0].createdAt, view.updatedAt);
+    assert.equal(entries[0].actorId, view.updatedBy);
+  });
+
   it('the setting reaches the code that used fixed 30 days: error retention and stale versions; invites stay at 30', async () => {
     const { req, settings } = setup(['super_admin']);
     // Stored without a transition (as if set long ago): the windows apply as they are

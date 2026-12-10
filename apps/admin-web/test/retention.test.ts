@@ -4,6 +4,9 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fieldInvalidClass, primaryButtonClass } from '../src/components/ui';
+import { dangerButtonClass, smallButtonClass } from '../src/components/content/parts';
 import { createTranslator, TRANSLATOR_DEFAULTS } from '../src/i18n/translate';
 import { checkRetentionInput, parseHistoryValue, retentionFieldProblems, retentionShortenings } from '../src/app/(protected)/platform-settings/retention-form';
 import en from '../src/i18n/messages/en';
@@ -109,5 +112,45 @@ describe('restore and error windows in the copy', () => {
       assert.doesNotMatch(msgs.invites.revokeBody, /restoreDays/);
       assert.ok(msgs.trash.subtitleInvite);
     }
+  });
+});
+
+// The card's markup, read as text: rendering it would load the API client and the auth client (#2437 CI)
+const CARD_SOURCE = readFileSync(new URL('../src/app/(protected)/platform-settings/RetentionSetting.tsx', import.meta.url), 'utf8');
+const ACTIONS_SOURCE = readFileSync(new URL('../src/components/content/actions.tsx', import.meta.url), 'utf8');
+
+describe('retention card states (#2437 review frames)', () => {
+  it('an out-of-range field is marked on the input itself: danger border, aria-invalid, its message tied by aria-describedby', () => {
+    assert.match(fieldInvalidClass, /border-danger-border/);
+    for (const [field, key] of [['restore', 'softDeleteDays'], ['errors', 'errorDays']] as const) {
+      assert.ok(CARD_SOURCE.includes(`aria-invalid={showInvalid('${key}') || undefined}`), `${field}: aria-invalid`);
+      assert.ok(CARD_SOURCE.includes(`className={\`\${fieldClass} rtl:text-right\${showInvalid('${key}') ? \` \${fieldInvalidClass}\` : ''}\`}`), `${field}: danger border`);
+      assert.ok(CARD_SOURCE.includes(`describedBy('${field}', '${key}')`), `${field}: aria-describedby`);
+      assert.ok(CARD_SOURCE.includes(`id={\`\${ids}-${field}-error\`}`), `${field}: the message the field points at`);
+    }
+    // describedBy adds the error id only while the field is invalid
+    assert.match(CARD_SOURCE, /showInvalid\(key\) \? `\$\{ids\}-\$\{field\}-error` : ''/);
+  });
+
+  it('the shorten dialog confirms with the danger action; Cancel stays the secondary button', () => {
+    const dialog = CARD_SOURCE.slice(CARD_SOURCE.indexOf('<ConfirmDialog'), CARD_SOURCE.indexOf('/>', CARD_SOURCE.indexOf('onConfirm={() => {')));
+    assert.match(dialog, /\n\s+danger\n/);
+    assert.match(ACTIONS_SOURCE, /className=\{danger \? dangerButtonClass : smallButtonClass\}[^>]*data-testid=\{`\$\{testId\}-confirm`\}/);
+    assert.match(ACTIONS_SOURCE, /ref=\{cancelRef\} type="button" className=\{smallButtonClass\}/);
+    assert.notEqual(dangerButtonClass, smallButtonClass);
+    assert.match(dangerButtonClass, /bg-danger-bg/);
+  });
+
+  it('a save shows at once in Recent changes: the list is the server props, refreshed after the save', () => {
+    // No local copy of the history that a refresh would leave stale
+    assert.doesNotMatch(CARD_SOURCE, /useState<HistoryEntry/);
+    assert.match(CARD_SOURCE, /history\.map\(/);
+    const save = CARD_SOURCE.slice(CARD_SOURCE.indexOf('async function save('), CARD_SOURCE.indexOf('// Items deleted before a shortening'));
+    assert.match(save, /router\.refresh\(\);/);
+  });
+
+  it('a disabled Save looks disabled', () => {
+    assert.match(primaryButtonClass, /disabled:opacity-50/);
+    assert.match(primaryButtonClass, /disabled:cursor-not-allowed/);
   });
 });
