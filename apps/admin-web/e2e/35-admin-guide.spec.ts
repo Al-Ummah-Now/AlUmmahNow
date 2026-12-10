@@ -155,7 +155,7 @@ test.describe('the admin guide from the wiki', () => {
       await expectNoAxeViolations(page, `help article ${locale}`);
 
       // A glossary link goes to its article
-      await article.getByRole('link', { name: t.costs.term }).click();
+      await article.getByRole('link', { name: t.costs.term }).first().click();
       await expect(page).toHaveURL(/\/help\/glossary\/estimate$/);
       await expect(page.getByTestId('help-links-links-here')).toContainText(t.costs.title);
     });
@@ -181,7 +181,7 @@ test.describe('the admin guide from the wiki', () => {
       await expectNoAxeViolations(page, `help panel ${locale}`);
 
       // A help link opens in the panel; Back returns to the article, then closes the panel
-      await panel.getByRole('link', { name: t.costs.term }).click();
+      await panel.getByRole('link', { name: t.costs.term }).first().click();
       await expect(panel).toHaveAttribute('data-help-id', 'term.estimate');
       await expect(page).toHaveURL(/\/costs\?help=term\.estimate/);
       await page.getByTestId('help-panel-back').click();

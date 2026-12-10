@@ -201,7 +201,7 @@ function Blocks({ blocks, props, nested = false }: { blocks: HelpBlock[]; props:
           case 'table':
             return (
               // Wide tables scroll inside their own box, which the keyboard can reach
-              <div key={i} className="mt-4 overflow-x-auto rounded-lg border border-border" tabIndex={0}>
+              <div key={i} className="relative mt-4 overflow-x-auto rounded-lg border border-border" tabIndex={0}>
                 <table className="w-full border-collapse text-sm">
                   <thead className="bg-surface-2">
                     <tr>
