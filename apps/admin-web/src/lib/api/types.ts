@@ -302,6 +302,18 @@ export type SearchIndexDrift = SearchDrift & { rebuild: AdminJob | null };
 export interface IndexRepairs { pending: number; failedTotal: number; failed: IndexRepair[]; job: AdminJob | null }
 /** Index the Rebuild button targets: an ownership kind or a search table. */
 export type IndexRebuildKind = 'video' | 'channel' | 'profile' | 'playlist' | 'stream' | 'admin-lists' | `search:${'video' | 'channel' | 'playlist' | 'post'}`;
+
+/** Every rebuildable index, in the order the Errors page's Index rebuilds lists them. */
+export const INDEX_REBUILD_KINDS: readonly IndexRebuildKind[] = ['admin-lists', 'video', 'channel', 'profile', 'playlist', 'stream', 'search:video', 'search:channel', 'search:playlist', 'search:post'];
+
+/** One index on the Errors page's Index rebuilds (super admins): its latest run, and whether a check flagged it. */
+export interface IndexRebuildState {
+  kind: IndexRebuildKind;
+  /** The latest run, by an admin or the weekly maintenance ('system'); null when it never ran */
+  job: AdminJob | null;
+  /** Out of sync, or (admin-lists) the counts not filled yet */
+  flagged: boolean;
+}
 /** Wrong-shape thumbnails an admin replaces by hand (imported or custom: never auto-replaced). */
 export interface ThumbnailFlagged {
   runId: string;
