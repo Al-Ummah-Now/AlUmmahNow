@@ -507,6 +507,8 @@ describe('Segmented bars and admin charts wire the categorical palette tokens', 
         emptyText: 'Empty',
         testId: 'live-chart',
         rtl: false,
+        help: 'live-streaming.compare-chart',
+        legendHelp: 'live-streaming.providers-colours',
       }),
     );
     assert.ok(liveHtml.includes('stroke-chart-1') && liveHtml.includes('stroke-chart-2'));

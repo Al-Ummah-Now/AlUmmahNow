@@ -93,7 +93,7 @@ export function ChannelActions({ channel, permissions, labelHistory = [], moveOf
       <ActionFeedback error={error} message={message} />
 
       {canManage && (
-        <SectionCard title={t('channels.editTitle')} id={`${ids}-edit`} testId="channel-edit">
+        <SectionCard help="channels.edit" title={t('channels.editTitle')} id={`${ids}-edit`} testId="channel-edit">
           <form
             className="space-y-4"
             noValidate
@@ -177,7 +177,7 @@ export function ChannelActions({ channel, permissions, labelHistory = [], moveOf
       )}
 
       {canManage && (
-        <SectionCard title={t('channels.imagesTitle')} id={`${ids}-images`}>
+        <SectionCard help="channels.images" title={t('channels.imagesTitle')} id={`${ids}-images`}>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {(['avatar', 'cover'] as const).map((kind) => (
               <div key={kind} className="flex flex-col gap-1">
@@ -193,7 +193,7 @@ export function ChannelActions({ channel, permissions, labelHistory = [], moveOf
       )}
 
       {canManage && (
-        <SectionCard title={t('channels.moderationTitle')} id={`${ids}-mod`}>
+        <SectionCard help="channels.moderation" title={t('channels.moderationTitle')} id={`${ids}-mod`}>
           <div className="flex flex-wrap gap-2">
             {channel.isVerified && channel.verificationKind && (
               <span className="self-center text-sm text-fg-muted" data-testid="channel-label-kind">
@@ -281,7 +281,7 @@ export function ChannelActions({ channel, permissions, labelHistory = [], moveOf
       {can('channels:transfer') && <ChannelHandleTools channel={{ id: channel.id, handle: channel.handle }} />}
 
       {can('content:delete') && (
-        <SectionCard title={t('channels.dangerTitle')} id={`${ids}-delete`}>
+        <SectionCard help="channels.delete" title={t('channels.dangerTitle')} id={`${ids}-delete`}>
           <p className="text-sm text-fg-muted mb-3">{t('channels.deleteBody')}</p>
           <ConfirmButton
             label={t('channels.delete')}

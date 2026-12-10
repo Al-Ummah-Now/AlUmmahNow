@@ -28,6 +28,7 @@ import {
 import { settingHref } from './anchor';
 import { focusSettingAnchor } from './SettingAnchorFocus';
 
+import { Tip } from '@/components/help/Tip';
 const KIND_LABEL: Record<SettingRelationKind, MessageKey> = {
   depends_on: 'relatedSettings.kinds.dependsOn',
   affects: 'relatedSettings.kinds.affects',
@@ -67,6 +68,7 @@ function DirectionArrow({ rtl }: { rtl: boolean }) {
       data-rtl={rtl ? 'true' : 'false'}
     >
       <svg
+        data-help-exempt="the arrow of a labelled link"
         viewBox="0 0 16 16"
         className="size-3.5"
         fill="none"
@@ -123,9 +125,9 @@ export function RelatedSettings({
           if (!allowed) {
             return (
               <li key={target.id} className="max-w-full">
-                <span
+                <Tip
+                  text={t('relatedSettings.noAccessHint')}
                   className="inline-flex max-w-full flex-wrap items-center gap-x-1 rounded-md border border-border bg-surface-2 px-2.5 py-1 text-xs text-fg-muted"
-                  title={t('relatedSettings.noAccessHint')}
                   data-testid="related-setting-locked"
                   data-target={target.id}
                   data-kind={kind}
@@ -134,7 +136,7 @@ export function RelatedSettings({
                   <Sep />
                   <span className="text-fg-subtle">{kindLabel}</span>
                   <span className="sr-only"> ({t('relatedSettings.noAccessHint')})</span>
-                </span>
+                </Tip>
               </li>
             );
           }

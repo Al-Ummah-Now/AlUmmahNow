@@ -13,6 +13,7 @@ import { transcodeErrorText } from '@/lib/media/transcode-reason';
 
 import { formatDate } from '@/i18n/translate';
 import type { Locale } from '@/i18n/config';
+import { Tip } from '@/components/help/Tip';
 export type R2BadgeState = AdminVideoR2Badge['status'] | 'none';
 
 const STATUS_LABEL: Record<AdminVideoR2Badge['status'], MessageKey> = {
@@ -45,7 +46,7 @@ export function R2Badge({ r2, t, large = false, prefix = true, testId = 'r2-badg
   const text = r2StatusText(r2, t);
   return (
     <span data-r2-status={state} className="inline-flex">
-      <Chip tone={TONE[state]} large={large} testId={testId}>
+      <Chip tone={TONE[state]} large={large} testId={testId} help="content.r2-status">
         {prefix ? t('mediaDelivery.r2Badge', { status: text }) : text}
       </Chip>
     </span>
@@ -166,7 +167,10 @@ export function R2Status({ r2, t, locale }: { r2: AdminVideoR2 | null | undefine
     <div data-testid="r2-status" data-r2-status={r2.status}>
       <R2Badge r2={r2} t={t} large />
       {progress !== null && (
-        <div
+        <Tip
+          as="div"
+          help="content.encode-progress"
+          detail={t('mediaDelivery.r2Progress', { progress })}
           role="progressbar"
           aria-label={t('mediaDelivery.statusTranscoding')}
           aria-valuemin={0}
@@ -176,7 +180,7 @@ export function R2Status({ r2, t, locale }: { r2: AdminVideoR2 | null | undefine
           data-testid="r2-progress"
         >
           <div className="h-full bg-accent" style={{ width: `${progress}%` }} />
-        </div>
+        </Tip>
       )}
       {r2.status === 'failed' && r2.error && (
         <p className="mt-2 text-sm text-danger-fg break-words" data-testid="r2-error">

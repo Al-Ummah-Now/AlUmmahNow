@@ -61,6 +61,8 @@ import { Select } from '@/components/select/Select';
 
 import { LocalTime } from '@/components/LocalTime';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { HelpCard } from '@/components/help/HelpCard';
+import { Tip } from '@/components/help/Tip';
 interface Initial {
   view: LiveSettingsView | null;
   active: LiveSessionItem[];
@@ -199,7 +201,7 @@ export function LiveStreamingView({ initial, loadFailed, range, canManage }: { i
 
   if (!view) {
     return (
-      <div className={cardClass} data-testid="live-load-failed">
+      <div data-help-exempt="an error state: its text says what failed" className={cardClass} data-testid="live-load-failed">
         <p role="alert" className="text-danger-fg">{t('live.loadFailed')}</p>
         <button type="button" className={`${smallButton} mt-3`} onClick={() => window.location.reload()}>{t('live.reload')}</button>
       </div>
@@ -231,7 +233,7 @@ export function LiveStreamingView({ initial, loadFailed, range, canManage }: { i
         ))}
       </div>
 
-      <section className={cardClass} aria-labelledby="live-failover-heading">
+      <HelpCard help="live-streaming.failover" className={cardClass} aria-labelledby="live-failover-heading">
         <h2 id="live-failover-heading" className={sectionTitle}>{t('live.failover.heading')}</h2>
         <div className="mt-3">
           <Switch
@@ -243,7 +245,7 @@ export function LiveStreamingView({ initial, loadFailed, range, canManage }: { i
             onChange={(on) => change('fallback', { fallback: on }, t(on ? 'live.failover.changedOn' : 'live.failover.changedOff'))}
           />
         </div>
-      </section>
+      </HelpCard>
 
       <SelfHostedSection settings={settings} canManage={canManage} busy={busy} onChange={change} onInvalid={setError} />
 
@@ -328,7 +330,7 @@ function ModeSection({ settings, canManage, busy, onChange }: { settings: LiveRo
   };
   const splitDirty = clampSplit(split) !== settings.bunnyPercent;
   return (
-    <section id={settingAnchorId('live-streaming-routing')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${id}-heading`} data-testid="live-mode">
+    <HelpCard help="live-streaming.routing" id={settingAnchorId('live-streaming-routing')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${id}-heading`} data-testid="live-mode">
       <h2 id={`${id}-heading`} className={sectionTitle}>{t('live.mode.heading')}</h2>
       <fieldset className="mt-3" disabled={!canManage || busy !== null}>
         <legend className="text-sm text-fg-muted">{t('live.mode.legend')}</legend>
@@ -374,7 +376,7 @@ function ModeSection({ settings, canManage, busy, onChange }: { settings: LiveRo
         )}
       </fieldset>
       <RelatedSettings settingId="live-streaming-routing" />
-    </section>
+    </HelpCard>
   );
 }
 
@@ -442,16 +444,17 @@ function ProviderCard({
   const state = !controls.enabled ? t('live.provider.disabledState') : controls.draining ? t('live.provider.draining') : t('live.provider.enabled');
 
   return (
-    <section className={cardClass} aria-labelledby={`${id}-heading`} data-testid={`live-provider-${provider}`} data-enabled={String(controls.enabled)} data-draining={String(controls.draining)}>
+    <HelpCard help="live-streaming.provider" className={cardClass} aria-labelledby={`${id}-heading`} data-testid={`live-provider-${provider}`} data-enabled={String(controls.enabled)} data-draining={String(controls.draining)}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <h2 id={`${id}-heading`} className={sectionTitle}>{name}</h2>
-        <span
+        <Tip
+          help="live-streaming.available"
           className={`rounded-full border px-2 py-0.5 text-xs ${usage.available ? 'border-border text-success-fg' : 'border-border bg-surface-2 text-warning-fg'}`}
           data-testid={`live-available-${provider}`}
           data-available={String(usage.available)}
         >
           {usage.available ? t('live.provider.available') : t(provider === 'bunny' ? 'live.provider.unavailableBunny' : 'live.provider.unavailable')}
-        </span>
+        </Tip>
       </div>
       <p className="mt-1 text-sm text-fg-muted" data-testid={`live-state-${provider}`}>{state}</p>
       <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">
@@ -511,7 +514,7 @@ function ProviderCard({
           </fieldset>
         </form>
       </details>
-    </section>
+    </HelpCard>
   );
 }
 
@@ -531,7 +534,7 @@ function SelfHostedSection({ settings, canManage, busy, onChange, onInvalid }: {
     void onChange('selfhosted', { selfhosted: { idleTimeoutSec: Math.round(idleSec) }, qoeSampleRate: rate }, t('live.selfhosted.saved'));
   };
   return (
-    <section className={cardClass} aria-labelledby={`${id}-heading`} data-testid="live-selfhosted">
+    <HelpCard help="live-streaming.selfhosted" className={cardClass} aria-labelledby={`${id}-heading`} data-testid="live-selfhosted">
       <h2 id={`${id}-heading`} className={sectionTitle}>{t('live.selfhosted.heading')}</h2>
       <div className="mt-3 space-y-3">
         <Switch label={t('live.selfhosted.lowLatency')} help={t('live.selfhosted.lowLatencyHelp')} checked={settings.selfhosted.lowLatency} disabled={locked} testId="live-low-latency" onChange={(on) => void onChange('lowLatency', { selfhosted: { lowLatency: on } }, t('live.selfhosted.saved'))} />
@@ -554,7 +557,7 @@ function SelfHostedSection({ settings, canManage, busy, onChange, onInvalid }: {
           </div>
         </fieldset>
       </form>
-    </section>
+    </HelpCard>
   );
 }
 
@@ -629,7 +632,7 @@ function OverridesSection({
     );
 
   return (
-    <section className={cardClass} aria-labelledby={`${id}-heading`} data-testid="live-overrides">
+    <HelpCard help="live-streaming.overrides" className={cardClass} aria-labelledby={`${id}-heading`} data-testid="live-overrides">
       <h2 id={`${id}-heading`} className={sectionTitle}>{t('live.overrides.heading')}</h2>
       <p className="mt-1 text-sm text-fg-muted">{t('live.overrides.help')}</p>
       {canManage && (
@@ -692,7 +695,7 @@ function OverridesSection({
           </table>
         </div>
       )}
-    </section>
+    </HelpCard>
   );
 }
 
@@ -760,7 +763,7 @@ function SessionsSection({
   const time = (v: number | null | undefined) => (v ? <LocalTime value={v} withTime /> : '—');
 
   return (
-    <section className={cardClass} aria-labelledby={`${id}-heading`} data-testid="live-sessions">
+    <HelpCard help="live-streaming.sessions" className={cardClass} aria-labelledby={`${id}-heading`} data-testid="live-sessions">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id={`${id}-heading`} className={sectionTitle}>{t('live.sessions.heading')}</h2>
         <div className="flex items-center gap-2">
@@ -798,7 +801,7 @@ function SessionsSection({
                     <td className="p-2">{providerName(s.provider)}</td>
                     <td className="p-2" dir="auto">
                       {s.channel_id ? <a href={`/channels/${encodeURIComponent(s.channel_id)}`} className={linkClass}>{s.channel_name || s.channel_id}</a> : t('live.sessions.unknownChannel')}
-                      {s.is_test ? <span className="ms-2 rounded-full border border-border px-2 text-xs text-fg-muted">{t('live.sessions.test')}</span> : null}
+                      {s.is_test ? <Tip help="live-streaming.test" className="ms-2 rounded-full border border-border px-2 text-xs text-fg-muted">{t('live.sessions.test')}</Tip> : null}
                     </td>
                     <td className="p-2">
                       {t(`live.sessions.statuses.${s.status}` as MessageKey)}
@@ -828,7 +831,7 @@ function SessionsSection({
           </table>
         </div>
       )}
-    </section>
+    </HelpCard>
   );
 }
 
@@ -876,7 +879,7 @@ function ComparisonSection({ initial, range, providerName }: { initial: LiveComp
   const dayLabel = (day: string) => dateTimeFormat(locale, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${day}T00:00:00Z`));
 
   return (
-    <section className={cardClass} aria-labelledby={`${id}-heading`} data-testid="live-compare" aria-busy={loading}>
+    <HelpCard help="live-streaming.compare" className={cardClass} aria-labelledby={`${id}-heading`} data-testid="live-compare" aria-busy={loading}>
       <h2 id={`${id}-heading`} className={sectionTitle}>{t('live.compare.heading')}</h2>
       <p className="mt-1 text-sm text-fg-muted">{t('live.compare.help')}</p>
       <form
@@ -963,11 +966,13 @@ function ComparisonSection({ initial, range, providerName }: { initial: LiveComp
               emptyText={t('live.compare.noData')}
               testId={`live-chart-${c.metric}`}
               rtl={isRTL}
+              help="live-streaming.compare-chart"
+              legendHelp="live-streaming.providers-colours"
             />
           );
         })}
       </div>
-    </section>
+    </HelpCard>
   );
 }
 
@@ -981,7 +986,7 @@ function HistorySection({ audit }: { audit: LiveAuditEntry[]; locale: string }) 
     return text === key ? a : text;
   };
   return (
-    <section className={cardClass} aria-labelledby={`${id}-heading`} data-testid="live-history">
+    <HelpCard help="live-streaming.history" className={cardClass} aria-labelledby={`${id}-heading`} data-testid="live-history">
       <h2 id={`${id}-heading`} className={sectionTitle}>{t('live.history.heading')}</h2>
       {audit.length === 0 ? (
         <p className="mt-3 text-sm text-fg-muted">{t('live.history.empty')}</p>
@@ -1010,6 +1015,6 @@ function HistorySection({ audit }: { audit: LiveAuditEntry[]; locale: string }) 
           })}
         </ol>
       )}
-    </section>
+    </HelpCard>
   );
 }

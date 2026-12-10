@@ -20,6 +20,17 @@ export const HELP_ITEM_ROUTES: Record<HelpItemArea, string> = {
   audit: '/audit',
   'auth-requests': '/auth-requests',
   'category-suggestions': '/category-suggestions',
+  content: '/videos',
+  videos: '/videos',
+  channels: '/channels',
+  playlists: '/playlists',
+  imports: '/imports',
+  deleted: '/deleted',
+  media: '/media',
+  'live-streaming': '/live-streaming',
+  captions: '/captions-settings',
+  categories: '/categories',
+  translations: '/translations',
 };
 
 export interface HelpItemSection {

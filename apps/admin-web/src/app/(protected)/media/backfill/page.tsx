@@ -15,6 +15,7 @@ import { RUN_STATUS_LABEL, RUN_TONE, scopeChannelRefs, scopeText } from './label
 import { getNames } from '@/lib/api/audit';
 
 import { LocalTime } from '@/components/LocalTime';
+import { HelpCard } from '@/components/help/HelpCard';
 export const dynamic = 'force-dynamic';
 
 interface PageProps {
@@ -79,7 +80,7 @@ export default async function BackfillPage({ searchParams }: PageProps) {
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <NewRun />
-        <section className={cardClass} aria-labelledby="backfill-runs-title" data-testid="backfill-runs">
+        <HelpCard help="media.backfill-runs" className={cardClass} aria-labelledby="backfill-runs-title" data-testid="backfill-runs">
           <h2 id="backfill-runs-title" className="text-xl font-semibold text-fg mb-3">{t('mediaBackfill.runsTitle')}</h2>
           {!runs && <ErrorAlert testId="backfill-runs-error">{t('mediaBackfill.runsFailed')}</ErrorAlert>}
           {runs && runs.length === 0 && <p className="text-fg-muted text-sm">{t('mediaBackfill.runsEmpty')}</p>}
@@ -94,7 +95,7 @@ export default async function BackfillPage({ searchParams }: PageProps) {
                   >
                     <span className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-sm text-fg">{scopeText(r, t, names)}</span>
-                      <Chip tone={RUN_TONE[r.status]}>{t(RUN_STATUS_LABEL[r.status])}</Chip>
+                      <Chip help="media.run-status" tone={RUN_TONE[r.status]}>{t(RUN_STATUS_LABEL[r.status])}</Chip>
                     </span>
                     <span className="block text-xs text-fg-muted mt-1"><LocalTime value={r.createdAt} withTime /></span>
                   </Link>
@@ -102,7 +103,7 @@ export default async function BackfillPage({ searchParams }: PageProps) {
               ))}
             </ul>
           )}
-        </section>
+        </HelpCard>
       </div>
 
       {current && <RunPanel initial={current} />}

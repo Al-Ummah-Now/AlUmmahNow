@@ -120,7 +120,7 @@ export function TranslationEditor({ availableLocales }: TranslationEditorProps) 
 
   if (isLoading) {
     return (
-      <div className="bg-surface border border-border rounded-lg p-6" role="status" aria-live="polite">
+      <div data-help-exempt="a loading state: its text says what is loading" className="bg-surface border border-border rounded-lg p-6" role="status" aria-live="polite">
         <div className="flex items-center justify-center py-12">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-accent" aria-hidden="true"></div>
           <span className="ms-3 text-fg-muted">{t('translations.loading')}</span>
@@ -131,7 +131,7 @@ export function TranslationEditor({ availableLocales }: TranslationEditorProps) 
 
   if (isError) {
     return (
-      <div className="bg-surface border border-border rounded-lg p-6">
+      <div data-help-exempt="an error state: its text says what failed" className="bg-surface border border-border rounded-lg p-6">
         <ErrorAlert testId="translations-error">
           <p className="font-medium">{t('translations.loadFailed')}</p>
           <button
@@ -243,7 +243,7 @@ export function TranslationEditor({ availableLocales }: TranslationEditorProps) 
               sectionEntries.map((entry) => (
                 <tr key={entry.key} className="hover:bg-surface-hover" data-testid="translation-row" data-key={entry.key}>
                   <td className="px-4 py-3">
-                    <code className="text-link text-sm bg-surface-2 px-2 py-1 rounded break-all" dir="ltr">
+                    <code data-help-exempt="a translation key, shown as code" className="text-link text-sm bg-surface-2 px-2 py-1 rounded break-all" dir="ltr">
                       {entry.key}
                     </code>
                   </td>

@@ -12,6 +12,8 @@ import { RunBackfill, SetFormatButtons } from './VideoFormatActions';
 import { LocalTime } from '@/components/LocalTime';
 import { Sep } from '@/components/Sep';
 import { stackTable } from '@/components/stack-table';
+import { Tip } from '@/components/help/Tip';
+import { HelpCard } from '@/components/help/HelpCard';
 export const dynamic = 'force-dynamic';
 
 const PAGE = 25;
@@ -53,7 +55,7 @@ export default async function VideoFormatsPage({ searchParams }: { searchParams:
       </div>
       {failed && <ErrorAlert testId="video-formats-error">{t('errors.loadVideoFormats')}</ErrorAlert>}
 
-      <section className={`${cardClass} mb-8`} aria-labelledby="vf-run" data-testid="video-formats-run">
+      <HelpCard help="media.formats" className={`${cardClass} mb-8`} aria-labelledby="vf-run" data-testid="video-formats-run">
         <h2 id="vf-run" className="text-lg font-semibold text-fg mb-2">{t('videoFormats.runTitle')}</h2>
         <p className="text-fg-muted text-sm mb-4">{t('videoFormats.runHelp')}</p>
         <RunBackfill />
@@ -81,13 +83,13 @@ export default async function VideoFormatsPage({ searchParams }: { searchParams:
         ) : (
           !failed && <p className="mt-6 text-fg-muted text-sm" data-testid="video-formats-no-run">{t('videoFormats.noRun')}</p>
         )}
-      </section>
+      </HelpCard>
 
       <section aria-labelledby="vf-flagged" data-testid="video-formats-flagged">
         <h2 id="vf-flagged" className="text-lg font-semibold text-fg mb-1">{t('videoFormats.flaggedTitle')}</h2>
         <p className="text-fg-muted text-sm mb-4">{t('videoFormats.flaggedHelp')}</p>
         {flagged && flagged.total === 0 && (
-          <div className={`${cardClass} text-center text-fg-muted`} data-testid="video-formats-flagged-none">{t('videoFormats.flaggedNone')}</div>
+          <div data-help-exempt="an empty state: its text says there is nothing to show" className={`${cardClass} text-center text-fg-muted`} data-testid="video-formats-flagged-none">{t('videoFormats.flaggedNone')}</div>
         )}
         {flagged && flagged.total > 0 && (
           <>
@@ -113,7 +115,7 @@ export default async function VideoFormatsPage({ searchParams }: { searchParams:
                     <tr {...stackTable.row} key={v.id} data-testid="video-formats-flagged-row" data-video-id={v.id}>
                       <td {...stackTable.cell(t('videoFormats.colVideo'))} className="px-4 py-3 text-fg">
                         <div className="font-medium">{v.title || v.id}</div>
-                        <div className="text-xs text-fg-muted font-mono truncate" dir="ltr" title={v.id}>{v.id}</div>
+                        <Tip as="div" text={v.id} className="text-xs text-fg-muted font-mono truncate" dir="ltr">{v.id}</Tip>
                       </td>
                       <td {...stackTable.cell(t('videoFormats.colLength'))} className="px-4 py-3 text-fg whitespace-nowrap"><span dir="ltr">{v.duration ? `${formatNumber(Math.round(v.duration), locale)} s` : t('videoFormats.unknown')}</span></td>
                       <td {...stackTable.cell(t('videoFormats.colSize'))} className="px-4 py-3 text-fg whitespace-nowrap"><span dir="ltr">{v.width && v.height ? `${v.width}×${v.height}` : t('videoFormats.unknown')}</span></td>

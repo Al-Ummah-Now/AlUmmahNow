@@ -30,6 +30,8 @@ import { Select } from '@/components/select/Select';
 import { LocalTime } from '@/components/LocalTime';
 import { Sep } from '@/components/Sep';
 import { stackTable } from '@/components/stack-table';
+import { Tip } from '@/components/help/Tip';
+import { HelpCard } from '@/components/help/HelpCard';
 const POLL_MS = 5000;
 
 export function RunPanel({ initial }: { initial: BackfillRun }) {
@@ -173,7 +175,7 @@ export function RunPanel({ initial }: { initial: BackfillRun }) {
   return (
     <section aria-labelledby="backfill-run-title" data-testid="backfill-run" data-run={run.id} data-status={run.status} className="space-y-6">
       {dialog}
-      <div className={cardClass}>
+      <HelpCard as="div" help="media.backfill-run" className={cardClass}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 id="backfill-run-title" className="text-xl font-semibold text-fg">
@@ -183,7 +185,7 @@ export function RunPanel({ initial }: { initial: BackfillRun }) {
               {t('mediaBackfill.scopeLine', { scope: scopeText(run, t, names) })}<Sep /><LocalTime value={run.createdAt} withTime />
             </p>
           </div>
-          <Chip tone={RUN_TONE[run.status]} large testId="backfill-run-status">{t(RUN_STATUS_LABEL[run.status])}</Chip>
+          <Chip help="media.run-status" tone={RUN_TONE[run.status]} large testId="backfill-run-status">{t(RUN_STATUS_LABEL[run.status])}</Chip>
         </div>
         {run.stopReason && <p className="mt-3 text-sm text-fg" data-testid="backfill-stop-reason">{t('mediaBackfill.stopReason', { reason: run.stopReason })}</p>}
 
@@ -222,26 +224,26 @@ export function RunPanel({ initial }: { initial: BackfillRun }) {
               <span>{t('mediaBackfill.progress', { done: f.integer(finished), total: f.integer(run.counts.total) })}</span>
               <span>{t('mediaBackfill.spent', { spent: f.usd(run.spent.totalUsd), cap: f.usd(run.settings.budgetUsd) })}</span>
             </div>
-            <div className="mt-2 h-2 rounded bg-surface-2 overflow-hidden" role="progressbar" aria-label={t('mediaBackfill.progressLabel')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={donePct}>
+            <Tip as="div" help="media.run-progress" detail={t('mediaBackfill.progress', { done: f.integer(finished), total: f.integer(run.counts.total) })} className="mt-2 h-2 rounded bg-surface-2 overflow-hidden" role="progressbar" aria-label={t('mediaBackfill.progressLabel')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={donePct}>
               <div className="h-full bg-accent" style={{ width: `${donePct}%` }} />
-            </div>
-            <div className="mt-2 h-2 rounded bg-surface-2 overflow-hidden" role="progressbar" aria-label={t('mediaBackfill.budgetLabel')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(spentPct)}>
+            </Tip>
+            <Tip as="div" help="media.run-budget" detail={t('mediaBackfill.spent', { spent: f.usd(run.spent.totalUsd), cap: f.usd(run.settings.budgetUsd) })} className="mt-2 h-2 rounded bg-surface-2 overflow-hidden" role="progressbar" aria-label={t('mediaBackfill.budgetLabel')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(spentPct)}>
               <div className={`h-full ${spentPct >= 90 ? 'bg-danger-fg' : 'bg-fg-muted'}`} style={{ width: `${spentPct}%` }} />
-            </div>
+            </Tip>
             <ul className="mt-3 flex flex-wrap gap-2 text-sm" aria-label={t('mediaBackfill.countsLabel')}>
               {ITEM_STATES.filter((s) => run.counts[s] > 0).map((s) => (
-                <li key={s}><Chip tone={ITEM_TONE[s]}>{t(ITEM_STATE_LABEL[s])}: {f.integer(run.counts[s])}</Chip></li>
+                <li key={s}><Chip help="media.item-state" tone={ITEM_TONE[s]}>{t(ITEM_STATE_LABEL[s])}: {f.integer(run.counts[s])}</Chip></li>
               ))}
             </ul>
           </div>
         )}
-      </div>
+      </HelpCard>
 
       {error && <ErrorAlert testId="backfill-error">{error}</ErrorAlert>}
       {notice && <p role="status" className="text-sm text-fg" data-testid="backfill-notice">{notice}</p>}
 
       {editable && (
-        <form onSubmit={saveSettings} className={cardClass} data-testid="backfill-settings" aria-labelledby="backfill-settings-title">
+        <HelpCard as="form" help="media.backfill-settings" onSubmit={saveSettings} className={cardClass} data-testid="backfill-settings" aria-labelledby="backfill-settings-title">
           <h3 id="backfill-settings-title" className="font-semibold text-fg mb-3">{t('mediaBackfill.settingsTitle')}</h3>
           <div className="grid gap-4 sm:grid-cols-3">
             <Field id={ids.concurrency} label={t('mediaBackfill.concurrency')} hint={t('mediaBackfill.concurrencyHint')}>
@@ -255,7 +257,7 @@ export function RunPanel({ initial }: { initial: BackfillRun }) {
             </Field>
           </div>
           <button type="submit" disabled={busy} className={`${secondaryButtonClass} mt-4`}>{t('mediaBackfill.saveSettings')}</button>
-        </form>
+        </HelpCard>
       )}
 
       <div className="flex flex-wrap gap-3" data-testid="backfill-actions">
@@ -290,7 +292,7 @@ export function RunPanel({ initial }: { initial: BackfillRun }) {
           </div>
         </div>
         {items.length === 0 ? (
-          <div className={`${cardClass} text-center text-fg-muted`} data-testid="backfill-items-empty">{t('mediaBackfill.itemsEmpty')}</div>
+          <div data-help-exempt="an empty state: its text says there is nothing to show" className={`${cardClass} text-center text-fg-muted`} data-testid="backfill-items-empty">{t('mediaBackfill.itemsEmpty')}</div>
         ) : (
           <div className={tableWrapClass}>
             <table {...stackTable.table} className={`w-full text-sm ${stackTable.className}`}>
@@ -330,12 +332,12 @@ function ItemRow({ item, f, selected, onSelect, onRetry }: { item: BackfillItem;
         )}
       </td>
       <td {...stackTable.cell(t('mediaBackfill.colVideo'))} className={tdClass}>
-        <div className="font-medium text-fg break-words" title={item.videoId}>{label}</div>
-        {!item.title && <div className="font-mono text-xs text-fg-muted truncate max-w-[8rem] md:max-w-none" dir="ltr" title={item.videoId}>{item.videoId}</div>}
+        <Tip as="div" text={item.videoId} className="font-medium text-fg break-words">{label}</Tip>
+        {!item.title && <Tip as="div" text={item.videoId} className="font-mono text-xs text-fg-muted truncate max-w-[8rem] md:max-w-none" dir="ltr">{item.videoId}</Tip>}
         <div className="md:hidden text-xs text-fg-muted mt-1">{item.sourceBytes ? f.gb(item.sourceBytes / 1e9) : ''} {item.spentUsd > 0 ? <><Sep />{f.usd(item.spentUsd)}</> : null}</div>
       </td>
       <td {...stackTable.cell(t('mediaBackfill.colStateDetail'))} className={`${tdClass} min-w-[9rem]`}>
-        <Chip tone={ITEM_TONE[item.state]}>{t(ITEM_STATE_LABEL[item.state])}</Chip>
+        <Chip help="media.item-state" tone={ITEM_TONE[item.state]}>{t(ITEM_STATE_LABEL[item.state])}</Chip>
         {item.skipReason && <div className="text-xs text-fg-muted mt-1">{t(SKIP_LABEL[item.skipReason])}</div>}
         <div className="mt-1 text-sm">
         {item.error && (

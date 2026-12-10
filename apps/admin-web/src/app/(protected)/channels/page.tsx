@@ -143,12 +143,12 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Pro
                     </td>
                     <td role="cell" className={cardTable.cell}>
                       <div className="flex flex-wrap gap-1">
-                        {ch.isSuspended && <Chip tone="bad" testId="chip-suspended">{t('channels.suspended')}</Chip>}
-                        {ch.isVerified && <Chip tone="good" testId="chip-verified">{t('channels.verified')}</Chip>}
-                        {ch.isPrivate && <Chip tone="neutral">{t('channels.private')}</Chip>}
-                        {ch.isDeleted && <Chip tone="neutral">{t('channels.deleted')}</Chip>}
+                        {ch.isSuspended && <Chip help="channels.suspended" tone="bad" testId="chip-suspended">{t('channels.suspended')}</Chip>}
+                        {ch.isVerified && <Chip help="channels.verified" tone="good" testId="chip-verified">{t('channels.verified')}</Chip>}
+                        {ch.isPrivate && <Chip help="channels.private" tone="neutral">{t('channels.private')}</Chip>}
+                        {ch.isDeleted && <Chip help="content.deleted" tone="neutral">{t('channels.deleted')}</Chip>}
                         {!!ch.openReports && (
-                          <Chip tone="warn" testId="chip-reports">
+                          <Chip help="content.open-reports" tone="warn" testId="chip-reports">
                             {t('content.openReports', { count: ch.openReports })}
                           </Chip>
                         )}

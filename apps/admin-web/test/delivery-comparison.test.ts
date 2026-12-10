@@ -7,6 +7,7 @@ import { before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { withI18n } from './support/render';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
 import {
@@ -221,19 +222,20 @@ describe('DailyChart', () => {
   const days = ['2026-11-09', '2026-11-10', '2026-11-11'];
   const labels = { chart: 'Startup per day', table: 'Show as table', day: 'Day', bunny: 'Bunny', r2: 'R2', legendBunny: 'Bunny (solid line, circles)', legendR2: 'R2 (dashed line, squares)', empty: 'No plays', noValue: 'No data' };
   function render(props: Partial<Parameters<Chart>[0]> = {}) {
-    return renderToStaticMarkup(
-      React.createElement(DailyChart as unknown as React.FC<Parameters<Chart>[0]>, {
-        title: 'Startup per day',
-        days,
-        bunny: [1, 2, 3.2],
-        r2: [0.5, null, 1],
-        unit: 'seconds',
-        locale: 'en',
-        labels,
-        testId: 'c',
-        ...props,
-      }),
-    );
+    const el = React.createElement(DailyChart as unknown as React.FC<Parameters<Chart>[0]>, {
+      title: 'Startup per day',
+      days,
+      bunny: [1, 2, 3.2],
+      r2: [0.5, null, 1],
+      unit: 'seconds',
+      locale: 'en',
+      labels,
+      testId: 'c',
+      help: 'media.startup-chart',
+      legendHelp: 'media.sources',
+      ...props,
+    });
+    return renderToStaticMarkup(withI18n(el, props.locale === 'ar' ? 'ar' : 'en'));
   }
   const ticks = (html: string) => [...html.matchAll(/data-testid="c-y-tick" data-value="([^"]*)"/g)].map((m) => m[1]);
 
@@ -245,6 +247,23 @@ describe('DailyChart', () => {
     assert.match(html, /<details/);
     assert.match(html, /No data/, 'the missing R2 day reads "No data" in the table');
     assert.equal((html.match(/data-series="bunny"/g) ?? []).length, 3 + 1, 'three points plus the legend swatch');
+  });
+
+  it('every point is a chart mark: its source, day and value with the unit, one of them in the tab order', () => {
+    const html = render();
+    const tips = [...html.matchAll(/<(?:circle|rect)[^>]*data-tip="([^"]*)"/g)].map((m) => m[1]);
+    assert.equal(tips.length, 5, 'three Bunny points and two R2 points; the legend swatches are not marks');
+    assert.ok(tips.some((tip) => /^Bunny.*Nov.*: 3\.2\s?s/.test(tip)), `a Bunny point names its day and seconds: ${tips.join(' | ')}`);
+    assert.equal((html.match(/tabindex="0"/g) ?? []).length >= 1, true);
+    assert.doesNotMatch(html, /<title>/, 'no browser-only tooltips');
+    assert.match(html, /data-tip-help="media.startup-chart"|media\/?#startup-chart|startup-chart/);
+  });
+
+  it('in Arabic a point reads its value in Arabic-Indic digits', () => {
+    const html = render({ locale: 'ar' });
+    const tip = html.match(/<circle[^>]*data-tip="([^"]*)"/)?.[1] ?? '';
+    assert.match(tip, /[٠-٩]/);
+    assert.doesNotMatch(tip, /[0-9]/);
   });
 
   it('a missing day is a gap: no line joins across it', () => {

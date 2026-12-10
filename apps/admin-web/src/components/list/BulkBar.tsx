@@ -12,7 +12,7 @@ import { linkClass } from '@/components/ui';
 export function BulkBar({ count, label, selectedText, onClear, children, extra, testId, countTestId }: { count: number; label: string; selectedText: string; onClear: () => void; children: React.ReactNode; extra?: React.ReactNode; testId: string; countTestId?: string }) {
   const { t } = useLanguage();
   return (
-    <div
+    <div data-help-exempt="the selection's action bar, not a card"
       role="region"
       aria-label={label}
       hidden={count === 0}

@@ -3308,7 +3308,6 @@ const ar: Messages = {
     republish: 'إعادة النشر',
     unpublishedNotice: 'ألغى أحد المشرفين نشره: مخفي عن الجميع عدا مالكه.',
     reprocess: 'إعادة المعالجة في Bunny',
-    reprocessHint: 'يعيد ترميز الملف الأصلي المرفوع.',
     delete: 'حذف المرئي',
     deleteTitle: 'حذف هذا المرئي؟',
     deleteBody: 'يُخفى فورًا. يمكن استعادته من المحذوفات مؤخرًا خلال {restoreDays, plural, few {# أيام} many {# يومًا} other {# يوم}}، ثم يُحذف نهائيًا من Bunny والتخزين والبحث والإشعارات.',

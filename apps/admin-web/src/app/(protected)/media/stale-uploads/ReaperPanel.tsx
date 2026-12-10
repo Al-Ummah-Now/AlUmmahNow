@@ -14,6 +14,8 @@ import { fillNodes } from '@/components/audit/fill';
 
 import { LocalTime } from '@/components/LocalTime';
 import { Sep } from '@/components/Sep';
+import { HelpCard } from '@/components/help/HelpCard';
+import { Tip } from '@/components/help/Tip';
 /**
  * The reaper's mode (dry run until an admin turns deletion on), its last
  * scan, and Scan now. Changes go through admin-api (audited).
@@ -80,17 +82,18 @@ export function ReaperPanel({
   }
 
   return (
-    <section aria-labelledby="reaper-title" className={`${cardClass} grid gap-6 lg:grid-cols-[1fr_auto]`} data-testid="reaper-panel" data-mode={config.mode}>
+    <HelpCard help="media.reaper" aria-labelledby="reaper-title" className={`${cardClass} grid gap-6 lg:grid-cols-[1fr_auto]`} data-testid="reaper-panel" data-mode={config.mode}>
       {confirmDialog}
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-3">
           <h2 id="reaper-title" className="text-xl font-semibold text-fg">{t('staleUploads.reaperTitle')}</h2>
-          <span
+          <Tip
+            help="media.reaper-mode"
             data-testid="reaper-mode"
             className={`px-2 py-1 text-sm rounded font-medium ${live ? 'bg-danger-bg text-danger-fg' : 'bg-chip-reviewing-bg text-chip-reviewing-fg'}`}
           >
             {live ? t('staleUploads.modeLive') : t('staleUploads.modeDryRun')}
-          </span>
+          </Tip>
         </div>
         <p className="text-fg-muted max-w-2xl">{live ? t('staleUploads.modeLiveHelp') : t('staleUploads.modeDryRunHelp')}</p>
         {config.updatedAt && config.updatedBy && (
@@ -129,6 +132,6 @@ export function ReaperPanel({
           {live ? t('staleUploads.goDryRun') : t('staleUploads.goLive')}
         </button>
       </div>
-    </section>
+    </HelpCard>
   );
 }

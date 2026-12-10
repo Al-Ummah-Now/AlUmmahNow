@@ -14,6 +14,7 @@ import { numberFormat } from '@al-ummah/shared-types';
 
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
+import { HelpCard } from '@/components/help/HelpCard';
 export interface LiveFiguresProps {
   live: MediaLive | null;
   t: Translator;
@@ -27,7 +28,7 @@ export interface LiveFiguresProps {
 
 function Figure({ label, value, testId, note, link }: { label: string; value: string; testId: string; note?: { text: string; testId: string }; link?: { href: string; text: string } }) {
   return (
-    <div className="rounded border border-border bg-surface-2 p-4">
+    <div data-help-exempt="a figure inside its card: the card's ! explains them" className="rounded border border-border bg-surface-2 p-4">
       <dt className="text-sm text-fg-muted">{label}</dt>
       <dd className="mt-1 text-2xl font-semibold text-fg tabular-nums" data-testid={testId}>{value}</dd>
       {note && <dd className="mt-1 text-xs text-fg-muted" data-testid={note.testId}>{note.text}</dd>}
@@ -62,7 +63,7 @@ export function LiveFigures({ live, t, locale, stale = false, settingsHref, retr
   const f = deliveryFormats(locale);
   const updated = live ? new Date(live.at) : null;
   return (
-    <section className={`${cardClass} mb-6`} aria-labelledby="delivery-live-title" data-testid="delivery-live">
+    <HelpCard help="media.transcoder-now" className={`${cardClass} mb-6`} aria-labelledby="delivery-live-title" data-testid="delivery-live">
       <h2 id="delivery-live-title" className="text-lg font-semibold text-fg mb-1">{t('mediaDelivery.liveTitle')}</h2>
       <p className="text-fg-muted text-sm mb-4">{t('mediaDelivery.liveIntro')}</p>
       {live ? (
@@ -107,6 +108,6 @@ export function LiveFigures({ live, t, locale, stale = false, settingsHref, retr
       ) : (
         <SectionLoadError testId="delivery-live-unavailable" message={t('mediaDelivery.liveUnavailable')} retry={t('common.retry')} retryAction={retryAction} />
       )}
-    </section>
+    </HelpCard>
   );
 }

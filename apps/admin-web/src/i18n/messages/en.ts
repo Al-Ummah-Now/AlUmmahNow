@@ -3316,7 +3316,6 @@ const en = {
     republish: 'Republish',
     unpublishedNotice: 'Unpublished by an admin: hidden from everyone but its owner.',
     reprocess: 'Reprocess in Bunny',
-    reprocessHint: 'Re-encodes the original upload.',
     delete: 'Delete video',
     deleteTitle: 'Delete this video?',
     deleteBody: 'Hides it at once. It can be restored from Recently deleted for {restoreDays} days; then it is deleted permanently from Bunny, storage, search and notifications.',

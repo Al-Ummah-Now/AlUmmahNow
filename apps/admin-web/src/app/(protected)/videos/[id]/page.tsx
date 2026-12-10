@@ -24,6 +24,7 @@ import type { Locale } from '@/i18n/config';
 import { categoryLabel } from '@/lib/category-label';
 
 import { LocalTime } from '@/components/LocalTime';
+import { HelpCard } from '@/components/help/HelpCard';
 export const dynamic = 'force-dynamic';
 
 const HOLD_LABEL: Record<string, MessageKey> = { channel: 'videos.holdChannel', user: 'videos.holdUser', admin: 'videos.holdUnpublished' };
@@ -109,10 +110,10 @@ export default async function VideoPage({ params, searchParams }: { params: Prom
         <h1 className="text-2xl sm:text-3xl font-bold text-fg break-words" dir="auto" data-testid="video-title">{v.title || v.id}</h1>
         <div className="flex flex-wrap items-center gap-2 text-sm text-fg-muted">
           <MonoId value={v.id} max={40} />
-          <Chip tone={statusTone(v.status)} large testId="video-status">{statusLabel}</Chip>
-          <Chip tone="neutral">{v.isPublic ? t('videos.public') : t('videos.private')}</Chip>
-          {v.isHidden && <Chip tone="bad" testId="video-hidden">{t('videos.hiddenYes')}</Chip>}
-          {v.isDeleted && <Chip tone="neutral">{t('channels.deleted')}</Chip>}
+          <Chip help="videos.status" tone={statusTone(v.status)} large testId="video-status">{statusLabel}</Chip>
+          <Chip help="videos.visibility" tone="neutral">{v.isPublic ? t('videos.public') : t('videos.private')}</Chip>
+          {v.isHidden && <Chip help="videos.hidden" tone="bad" testId="video-hidden">{t('videos.hiddenYes')}</Chip>}
+          {v.isDeleted && <Chip help="content.deleted" tone="neutral">{t('channels.deleted')}</Chip>}
         </div>
       </div>
 
@@ -130,15 +131,15 @@ export default async function VideoPage({ params, searchParams }: { params: Prom
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
-          <section className={cardClass} aria-label={t('videos.previewTitle')}>
+          <HelpCard help="videos.preview" className={cardClass} aria-label={t('videos.previewTitle')}>
             <VideoPlayer playUrl={v.playUrl} videoUrl={v.videoUrl} poster={v.thumbnailUrl} title={v.title} />
-          </section>
+          </HelpCard>
 
           {/* Processing is shown up front: stuck and failed uploads are what admins come here for. Bunny and R2 side by side */}
-          <SectionCard title={t('videos.processingTitle')} id="video-processing" testId="video-processing">
+          <SectionCard help="videos.processing" title={t('videos.processingTitle')} id="video-processing" testId="video-processing">
             <p className="mb-4 flex flex-wrap items-center gap-2 text-sm">
               <span className="text-fg-muted">{t('videos.status')}:</span>
-              <Chip tone={statusTone(v.status)}>{statusLabel}</Chip>
+              <Chip help="videos.status" tone={statusTone(v.status)}>{statusLabel}</Chip>
             </p>
             {failure && (
               <div className="mb-4 rounded border border-danger-border bg-danger-bg/40 p-3" data-testid="video-failure">
@@ -160,12 +161,12 @@ export default async function VideoPage({ params, searchParams }: { params: Prom
           </SectionCard>
 
           {v.media !== undefined && (
-            <SectionCard title={t('mediaProviders.video.title')} id="video-providers" testId="video-providers-section">
+            <SectionCard help="videos.providers" title={t('mediaProviders.video.title')} id="video-providers" testId="video-providers-section">
               <VideoProvidersPanel videoId={v.id} media={v.media} canManage={canManageMedia(session?.user.role)} />
             </SectionCard>
           )}
 
-          <SectionCard title={t('videos.detailsTitle')} id="video-details">
+          <SectionCard help="videos.details" title={t('videos.detailsTitle')} id="video-details">
             <StatGrid
               stats={[
                 { label: t('videos.views'), value: formatStat(v.views, locale) },
@@ -201,7 +202,7 @@ export default async function VideoPage({ params, searchParams }: { params: Prom
             {v.tags.length > 0 && (
               <div className="mt-4">
                 <p className="text-sm text-fg-muted mb-1">{t('videos.tags')}</p>
-                <div className="flex flex-wrap gap-1">{v.tags.map((tag) => <Chip key={tag} tone="neutral">{tag}</Chip>)}</div>
+                <div className="flex flex-wrap gap-1">{v.tags.map((tag) => <Chip help="videos.tag" key={tag} tone="neutral">{tag}</Chip>)}</div>
               </div>
             )}
             {v.description && <p className="mt-4 text-sm text-fg whitespace-pre-wrap break-words" dir="auto">{v.description}</p>}

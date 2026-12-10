@@ -24,6 +24,7 @@ import { missingItems } from '@/lib/localized';
 import { LocalTime } from '@/components/LocalTime';
 import { Sep } from '@/components/Sep';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { HelpCard } from '@/components/help/HelpCard';
 type Fields = Partial<Record<'value' | 'labelEn' | 'labelAr' | 'hint', string>>;
 type Result = { ok: true } | { ok: false; status: number; error: string; code?: string; fields?: Record<string, string> };
 
@@ -138,7 +139,7 @@ export function CategoriesAdmin({ initial, history }: { initial: VideoCategoryAd
 
       {canManage && <AddCategory limits={initial.limits} existing={categories.map((c) => c.value)} onAdded={(c) => setCategories((list) => [...list, c])} />}
 
-      <section id={settingAnchorId('categories-list')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby="categories-list-title">
+      <HelpCard help="categories.list" id={settingAnchorId('categories-list')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby="categories-list-title">
         <h2 id="categories-list-title" className="text-xl font-semibold text-fg">{t('videoCategories.listTitle')}</h2>
         <p className="text-sm text-fg-muted mt-1">{t('videoCategories.listHint')}</p>
         {canManage && missing.length > 0 && (
@@ -215,7 +216,7 @@ export function CategoriesAdmin({ initial, history }: { initial: VideoCategoryAd
           ))}
         </ol>
         <RelatedSettings settingId="categories-list" />
-      </section>
+      </HelpCard>
 
       <History entries={history} categories={categories} />
     </div>
@@ -281,7 +282,7 @@ function AddCategory({ limits, existing, onAdded }: { limits: VideoCategoryAdmin
   const described = (name: keyof Fields, help?: string) => [fields[name] ? `${id}-${name}-error` : '', help ?? ''].filter(Boolean).join(' ') || undefined;
 
   return (
-    <section className={cardClass} aria-labelledby={`${id}-title`}>
+    <HelpCard help="categories.add" className={cardClass} aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`} className="text-xl font-semibold text-fg">{t('videoCategories.addTitle')}</h2>
       <form onSubmit={submit} noValidate className="mt-4 grid gap-4 md:grid-cols-2" data-testid="category-add-form">
         <div className="md:col-span-2">
@@ -334,7 +335,7 @@ function AddCategory({ limits, existing, onAdded }: { limits: VideoCategoryAdmin
         </div>
         {error && <div className="md:col-span-2"><ErrorAlert testId="category-add-error">{error}</ErrorAlert></div>}
       </form>
-    </section>
+    </HelpCard>
   );
 }
 
@@ -420,7 +421,7 @@ function History({ entries, categories }: { entries: VideoCategoryHistoryEntry[]
   const { t, locale } = useLanguage();
   const names = useMemo(() => new Map(categories.map((c) => [c.value, locale === 'ar' ? c.label.ar : c.label.en])), [categories, locale]);
   return (
-    <section className={cardClass} aria-labelledby="categories-history-title">
+    <HelpCard help="categories.history" className={cardClass} aria-labelledby="categories-history-title">
       <h2 id="categories-history-title" className="text-xl font-semibold text-fg">{t('videoCategories.historyTitle')}</h2>
       {entries.length === 0 ? (
         <p className="text-fg-muted mt-2" data-testid="categories-history-empty">{t('videoCategories.historyEmpty')}</p>
@@ -435,6 +436,6 @@ function History({ entries, categories }: { entries: VideoCategoryHistoryEntry[]
           ))}
         </ul>
       )}
-    </section>
+    </HelpCard>
   );
 }

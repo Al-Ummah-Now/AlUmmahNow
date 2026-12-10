@@ -10,12 +10,12 @@
  * reader (aria-describedby on a focusable chip, plus title for the mouse).
  */
 import { numberFormat, sanitizeRungs, sortByResolution, type AdminLiveEvent, type R2RungState, metaSeparator } from '@al-ummah/shared-types';
-import { fitToViewport } from '../../../../../packages/fanous-tokens/nav/menu-fit.js';
 import type { AdminVideoR2 } from '@/lib/api/content-types';
 import type { Translator } from '@/i18n/translate';
 import { deliveryFormats } from '@/app/(protected)/media/format';
 import { ISSUE_LABEL } from '@/app/(protected)/media/processing/labels';
 import { Sep } from '@/components/Sep';
+import { Tip } from '@/components/help/Tip';
 
 export { sortByResolution };
 
@@ -238,32 +238,21 @@ export function ResolutionChip({ chip, t, locale, idPrefix }: { chip: Resolution
   if (chip.state === 'failed') {
     const id = `${idPrefix}-${chip.name.replace(/[^A-Za-z0-9_-]/g, '')}-reason`;
     const reason = chip.reason ? t('mediaDelivery.rungFailedReason', { reason: chip.reason }) : t('mediaDelivery.rungFailedUnknown');
+    // The shared tooltip: hover, focus or tap shows why it failed, inside the screen
     return (
-      <li
-        className="relative group inline-flex"
-        // The tooltip shows on hover/focus (CSS); keep it inside the screen (docs/design/NAV.md)
-        onMouseEnter={(e) => fitToViewport(e.currentTarget.querySelector<HTMLElement>('[role="tooltip"]'))}
-        onFocus={(e) => fitToViewport(e.currentTarget.querySelector<HTMLElement>('[role="tooltip"]'))}
-      >
-        <button type="button" className={`${CHIP_BASE} ${CHIP_LOOK.failed} cursor-help focus:outline-none focus-visible:ring-2 focus-visible:ring-focus`} aria-describedby={id} title={reason} {...data}>
+      <li className="inline-flex">
+        <Tip help="content.resolution" detail={reason} className={`${CHIP_BASE} ${CHIP_LOOK.failed}`} data-reason-id={id} {...data}>
           {inner}
-        </button>
-        <span
-          role="tooltip"
-          id={id}
-          className="pointer-events-none absolute start-0 top-full z-10 mt-1 hidden w-64 max-w-[80vw] rounded border border-border bg-surface p-2 text-xs text-fg shadow group-hover:block group-focus-within:block whitespace-normal break-words"
-        >
-          {reason}
-        </span>
+        </Tip>
       </li>
     );
   }
   const live = chip.state === 'encoding' || chip.state === 'uploading';
   return (
     <li className="inline-flex">
-      <span className={`${CHIP_BASE} ${CHIP_LOOK[chip.state]}`} {...data} {...(live ? { 'data-progress': String(pct(chip.progress)) } : {})}>
+      <Tip help="content.resolution" detail={state} className={`${CHIP_BASE} ${CHIP_LOOK[chip.state]}`} {...data} {...(live ? { 'data-progress': String(pct(chip.progress)) } : {})}>
         {inner}
-      </span>
+      </Tip>
     </li>
   );
 }
@@ -300,7 +289,10 @@ export function BunnySource({ processing, issue, fallbackResolutions, copy, t, l
         <p className="text-sm text-fg-muted">{t('videos.bunnyUnavailable')}</p>
       )}
       {progress !== null && (
-        <div
+        <Tip
+          as="div"
+          help="content.encode-progress"
+          detail={t('videos.bunnyOverall', { progress })}
           role="progressbar"
           aria-label={t('videos.bunnyEncoding')}
           aria-valuemin={0}
@@ -310,7 +302,7 @@ export function BunnySource({ processing, issue, fallbackResolutions, copy, t, l
           data-testid="bunny-progress"
         >
           <div className="h-full bg-accent" style={{ width: `${progress}%` }} />
-        </div>
+        </Tip>
       )}
       <div className="mt-3">
         <p className="text-sm text-fg-muted mb-1">{t('videos.resolutions')}</p>
