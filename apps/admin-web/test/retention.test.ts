@@ -150,7 +150,6 @@ describe('retention card states (#2437 review frames)', () => {
   });
 
   it('a disabled Save looks disabled', () => {
-    assert.match(primaryButtonClass, /disabled:opacity-50/);
-    assert.match(primaryButtonClass, /disabled:cursor-not-allowed/);
+    assert.match(primaryButtonClass, /aun-disabled-primary/);
   });
 });
