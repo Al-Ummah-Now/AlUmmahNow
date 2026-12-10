@@ -339,6 +339,7 @@ export const HELP_REGISTRY = {
     'item-state': badge,
     'backfill-settings': card,
     'backfill-flip': card,
+    'backfill-library': card,
     'backfill-retire': card,
     library: badge,
     'removal-status': badge,
