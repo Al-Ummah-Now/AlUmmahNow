@@ -36,18 +36,20 @@ function isBundle(value: unknown, locale: AdminHelpLocale): value is AdminHelpBu
 
 export async function readGuide(
   locale: AdminHelpLocale,
-  readCopy: () => Promise<HelpCopy | null>,
-  readBundle: () => Promise<unknown>,
+  readCopy: (signal?: AbortSignal) => Promise<HelpCopy | null>,
+  readBundle: (signal?: AbortSignal) => Promise<unknown>,
 ): Promise<GuideState> {
   try {
     // The sync can switch the active pointer between these two requests.
     for (let attempt = 0; attempt < 2; attempt++) {
-      const copy = await readCopy();
+      // Next memoizes GETs during a render. A fresh signal makes the retry read the active copy again.
+      const signal = attempt === 0 ? undefined : new AbortController().signal;
+      const copy = await readCopy(signal);
       if (!copy) return { state: 'none' };
       const key = `${locale}:${copy.bundles[locale]?.sha256 ?? copy.commit}`;
       const hit = kept.get(key);
       if (hit?.commit === copy.commit) return { state: 'ready', copy, guide: hit };
-      const bundle = await readBundle();
+      const bundle = await readBundle(signal);
       if (!isBundle(bundle, locale)) throw new Error('Invalid guide bundle');
       if (bundle.commit !== copy.commit) continue;
       const guide = indexGuide(bundle);

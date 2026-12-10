@@ -17,8 +17,8 @@ export type { GuideState, HelpCopy } from './guide-cache';
 /** The guide in the admin's language, once per request. */
 export const loadGuide = cache((locale: AdminHelpLocale) => readGuide(
   locale,
-  () => fetchAdmin<HelpCopy | null>('/api/help/copy'),
-  () => requestAdmin(`/api/help/bundle/${locale}`),
+  (signal) => fetchAdmin<HelpCopy | null>('/api/help/copy', { signal }),
+  (signal) => requestAdmin(`/api/help/bundle/${locale}`, { signal }),
 ));
 
 /** The last scheduled check of the wiki (Help status), for the guide home's "Needs attention"; null when unknown. */

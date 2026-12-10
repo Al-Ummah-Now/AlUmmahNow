@@ -21,7 +21,7 @@ export const testRouter = {
 
 const require = Module.createRequire(__filename);
 
-function stubModule(name: string, exports: unknown) {
+export function stubModule(name: string, exports: unknown) {
   const id = require.resolve(name);
   const stub = new Module(id);
   stub.filename = id;
@@ -31,6 +31,7 @@ function stubModule(name: string, exports: unknown) {
 }
 
 stubModule('next/navigation', {
+  notFound: require('next/navigation').notFound,
   useRouter: () => testRouter,
   usePathname: () => '/',
   useSearchParams: () => new URLSearchParams(),
