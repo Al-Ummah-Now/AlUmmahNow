@@ -31,7 +31,46 @@ The videos admin's help is written in only one place: the wiki's `help/videos-ad
 | pictures | Copies the pictures this environment doesn't have yet, 20 per delivery. |
 | switch | Checks that both bundles are in storage as the manifest says. Then it writes `current.json`, only over the pointer it just read (an R2 conditional put). It never replaces a copy another run switched to after this run read the manifest. Keeps this copy and the previous one, and deletes older copies and their pictures. |
 
-4. **admin-api serves the copy** at `/api/help` (`apps/admin-api/src/routers/help.router.ts`). admin-web reads it and falls back to the help built into `packages/admin-help` until the first sync.
+4. **admin-api serves the copy** at `/api/help` (`apps/admin-api/src/routers/help.router.ts`). admin-web shows it ([In the admin](#in-the-admin-ah-23)) and falls back to the help built into `packages/admin-help` until the first sync.
+
+## In the admin (AH-23)
+
+admin-web reads the copy on the server (`apps/admin-web/src/lib/help/guide.ts`). Each page view asks admin-api for `/api/help/copy`. A server instance keeps the bundles it has already read, indexed by SHA-256, so it downloads a bundle again only after a sync switches the copy. `lib/help/guide-model.ts` indexes a bundle by:
+
+- page id and alias;
+- tip and badge id;
+- `/help` slug;
+- admin route.
+
+It also checks every link again before turning it into an href (only https, or a path on this admin). A link to a page the copy doesn't have becomes plain text.
+
+| Address | What it shows |
+|---------|---------------|
+| `/help` | The home: search over the articles, quick links (What's new, Glossary, Troubleshooting, How do I…, Keyboard shortcuts), Needs attention after two failed wiki checks in a row, the areas in menu order, and the Help status card |
+| `/help/<wiki path>` | An article, at its wiki path without the language folder (`help/videos-admin/en/costs/overview.md` → `/help/costs/overview`). It has the breadcrumb, the kind, "Updated … in wiki #N", "Synced … from <commit>", Edit on GitHub, the text with "Card on the page" beside each section a card's "!" opens, References (opening in a new tab), See also and What links here. The right column has On this page (folded into a button on a phone) and Page info (area, who it is for, help id, wiki file, Open the page) |
+| `/help/<area>` | Every article about one area as in the menu, by kind |
+| `/help/glossary`, `/help/runbooks`, `/help/tasks`, `/help/whats-new` | The listings |
+
+A wiki page whose slug matches an area or a listing wins. Before the first sync, or while admin-api can't serve the copy, `/help` and `/help/platform-settings` show the help built into `packages/admin-help`, with a note saying so. Every "Learn more" link works either way.
+
+**Help beside the page** (`components/help/HelpPanel.tsx`):
+
+- The header's help button (between search and the bell), F1, or ⌘/ (Ctrl /) opens the article for the page underneath. On a phone, use Help for this page, the first item of the Menu.
+- The article is found by the longest route that matches; a page article wins over a task guide.
+- The panel is a side region beside the page (`role="complementary"`, not modal). The page moves over by the panel's width and stays usable. In Arabic it opens from the left.
+- On a phone it is a bottom sheet: a modal dialog that keeps Tab inside.
+- Focus moves to the article's title when it opens, and back to what opened it when it closes. Esc closes it.
+- Its state is the URL (`lib/help/panel-url.ts`):
+  - `?help=` is help for this page. Once the article is found, it is replaced by the article's id, so the address can be shared.
+  - `?help=<id>` opens a page id, an alias, or a card's or badge's tip id, which opens the section that explains it.
+  - `?help=<id>%23<anchor>` opens a section. `?help=<id>#<anchor>` written by hand works too.
+- Links to other help pages open in the panel, each as its own history entry, so Back goes to the one before and then closes the panel. Close goes back past every entry the panel opened.
+- When the page has no article, the panel lists the articles of its area. Open the full article goes to `/help/<slug>`.
+- The panel reads the article through the server action `helpPanelPage` (`lib/api/help.ts`).
+
+Every admin role sees every page. The roles a page is for are shown as a tag, and buttons inside help still follow permissions (AH-D5). There are no tours and no "Was this helpful?" (AH-D6, AH-D7).
+
+**Pictures** are placed after the heading they belong to, or after the introduction, in light and dark (the one for the admin's mode shows) and desktop and phone (a `<picture>` source under 768 px). They come from the screenshots pipeline (AH-27). Until a version exists, nothing shows. `/api/help/pictures/<hash>` streams them from admin-api with the session's token.
 
 ## When something goes wrong
 
@@ -94,3 +133,5 @@ After adding a tip, run `pnpm check:admin-help --write` and commit both files. A
   - `apps/api-videos/test/help-sync.spec.ts`: the job through the real admin-jobs consumer, with GitHub mocked.
   - `apps/admin-api/test/help.test.ts`: the router.
   - `packages/shared-types/test/admin-help.test.ts`: the checks.
+  - `apps/admin-web/test/admin-help-guide.test.ts`: the index, link checks, routes, pictures, the panel's URL and the renderer.
+  - `apps/admin-web/e2e/35-admin-guide.spec.ts` (local stack, shared-state project): the home, an article and the panel in English and Arabic, the phone sheet, with axe on each. It puts its own copy in the stack's `global-settings` bucket and puts back what was there.

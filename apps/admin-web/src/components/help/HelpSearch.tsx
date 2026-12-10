@@ -10,7 +10,8 @@ import { Autocomplete, type AutocompleteSource } from '@/components/search/Autoc
 import { useLanguage } from '@/i18n/I18nProvider';
 import { matchHelp, type HelpSearchItem } from '@/lib/help/search';
 
-export function HelpSearch({ items, defaultValue }: { items: HelpSearchItem[]; defaultValue?: string }) {
+/** `guide`: the wiki guide's articles (titles, areas, summaries); otherwise the built-in settings. */
+export function HelpSearch({ items, defaultValue, guide = false }: { items: HelpSearchItem[]; defaultValue?: string; guide?: boolean }) {
   const { t } = useLanguage();
   const source = useCallback<AutocompleteSource>(
     async (query) => ({
@@ -33,14 +34,14 @@ export function HelpSearch({ items, defaultValue }: { items: HelpSearchItem[]; d
         mode="search"
         name="q"
         label={t('adminHelp.searchLabel')}
-        placeholder={t('adminHelp.searchPlaceholder')}
+        placeholder={guide ? t('adminHelp.guideSearchPlaceholder') : t('adminHelp.searchPlaceholder')}
         defaultValue={defaultValue}
         source={source}
         showIds={false}
         testId="help-search"
         messages={{
-          count: (count) => t('adminHelp.matches', { count }),
-          noMatches: (query) => t('adminHelp.noMatches', { query }),
+          count: (count) => (guide ? t('adminHelp.articleMatches', { count }) : t('adminHelp.matches', { count })),
+          noMatches: (query) => (guide ? t('adminHelp.noArticleMatches', { query }) : t('adminHelp.noMatches', { query })),
         }}
       />
     </form>

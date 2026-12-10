@@ -1,0 +1,48 @@
+import { notFound } from 'next/navigation';
+import { getI18n } from '@/i18n/server';
+import { helpAreaSlugs } from '@/lib/help/content';
+import { loadGuide } from '@/lib/help/guide';
+import { areaViews, listingPages, pageView, routeHelpSlug } from '@/lib/help/guide-model';
+import { BuiltInHelpArea } from '@/components/help/BuiltInHelp';
+import { HelpArticle } from '@/components/help/HelpArticle';
+import { HelpPageList } from '@/components/help/HelpPageList';
+
+const SLUG_PART = /^[A-Za-z0-9._-]{1,120}$/;
+
+/**
+ * /help/<slug>: one page of the admin guide (wiki AUN-ADMIN-HELP). A wiki article at its wiki path
+ * (/help/costs/overview), an area as in the menu (/help/operations), or a listing (/help/glossary,
+ * /help/runbooks, /help/tasks, /help/whats-new). Until the guide is synced, the built-in Platform settings
+ * help keeps its address (/help/platform-settings), so every "Learn more" link works either way.
+ */
+export default async function AdminHelpSlugPage({ params }: { params: Promise<{ slug: string[] }> }) {
+  const parts = (await params).slug;
+  if (!parts.length || parts.length > 6 || !parts.every((p) => SLUG_PART.test(p))) notFound();
+  const slug = parts.join('/');
+  const { t, locale } = await getI18n();
+  const loaded = await loadGuide(locale);
+
+  if (loaded.state !== 'ready') {
+    if (helpAreaSlugs().includes(slug)) return <BuiltInHelpArea slug={slug} state={loaded.state} />;
+    notFound();
+  }
+  const { guide, copy } = loaded;
+  const found = routeHelpSlug(guide, slug);
+  if (!found) notFound();
+
+  if (found.kind === 'page') return <HelpArticle page={pageView(guide, found.page)} copy={copy} />;
+  if (found.kind === 'area') {
+    const area = areaViews(guide).find((a) => a.id === found.area.id)!;
+    return <HelpPageList testId="help-area" title={area.title} intro={area.summary} pages={area.pages} empty={t('adminHelp.area.empty', { area: area.title })} groupByKind />;
+  }
+  const listing = found.listing;
+  return (
+    <HelpPageList
+      testId="help-listing"
+      title={t(`adminHelp.listings.${listing}.title`)}
+      intro={t(`adminHelp.listings.${listing}.intro`)}
+      pages={listingPages(guide, listing)}
+      empty={t('adminHelp.listings.empty')}
+    />
+  );
+}
