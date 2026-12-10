@@ -26,6 +26,8 @@ import { fillNodes } from '@/components/audit/fill';
 import { Sep } from '@/components/Sep';
 import { numberFormat } from '@al-ummah/shared-types';
 
+import { Tip } from '@/components/help/Tip';
+import { HelpCard } from '@/components/help/HelpCard';
 const thClass = 'text-start px-3 sm:px-4 py-3 text-fg-muted font-medium whitespace-nowrap text-sm';
 
 const CHIP_TONE: Record<ProcessingTone, ChipTone> = { progress: 'info', waiting: 'neutral', warning: 'warn', danger: 'bad', ok: 'good' };
@@ -218,7 +220,7 @@ export function ProcessingTable({ rows, jobs, failures, filter, filterCount, ret
       )}
 
       {outcomes.length > 0 && (
-        <section className={`${cardClass} !p-4`} aria-labelledby={`${ids}-outcomes`} data-testid="processing-outcomes">
+        <HelpCard help="media.retry-results" className={`${cardClass} !p-4`} aria-labelledby={`${ids}-outcomes`} data-testid="processing-outcomes">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
             <h3 id={`${ids}-outcomes`} className="text-base font-semibold text-fg">{t('processing.retryResultsTitle')}</h3>
             <button type="button" className={`${linkClass} text-sm`} onClick={() => setOutcomes([])} data-testid="processing-outcomes-dismiss">{t('processing.dismiss')}</button>
@@ -235,7 +237,7 @@ export function ProcessingTable({ rows, jobs, failures, filter, filterCount, ret
               ))}
             </ul>
           </div>
-        </section>
+        </HelpCard>
       )}
 
       {retryAllAllowed && (filterCount ?? rows.length) > 0 && (
@@ -247,7 +249,7 @@ export function ProcessingTable({ rows, jobs, failures, filter, filterCount, ret
       )}
 
       {preview && (
-        <section className={cardClass} aria-labelledby={`${ids}-preview`} data-testid="processing-preview">
+        <HelpCard help="media.sync-preview" className={cardClass} aria-labelledby={`${ids}-preview`} data-testid="processing-preview">
           <h3 id={`${ids}-preview`} className="text-lg font-semibold text-fg mb-2">{t('processing.previewTitle')}</h3>
           <p className="text-fg-muted text-sm mb-3">{t('processing.previewIntro')}</p>
           <ul className="space-y-1 mb-4">
@@ -269,7 +271,7 @@ export function ProcessingTable({ rows, jobs, failures, filter, filterCount, ret
               {t('processing.previewCancel')}
             </button>
           </div>
-        </section>
+        </HelpCard>
       )}
 
       <div className={cardTable.wrap}>
@@ -308,10 +310,10 @@ export function ProcessingTable({ rows, jobs, failures, filter, filterCount, ret
                       {/* Chevron is a square SVG so rotating it open keeps the same gap; only the
                           label underlines on hover, never the chevron. */}
                       <summary className="group/summary text-link hover:text-link-hover text-sm cursor-pointer inline-flex items-center gap-1.5 min-h-11 md:min-h-0 list-none [&::-webkit-details-marker]:hidden rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-focus">
-                        <svg aria-hidden="true" viewBox="0 0 16 16" className="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-90 rtl:group-not-open:rotate-180" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 3.5l4.5 4.5L6 12.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                        <svg data-help-exempt="the arrow of a labelled disclosure" aria-hidden="true" viewBox="0 0 16 16" className="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-90 rtl:group-not-open:rotate-180" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 3.5l4.5 4.5L6 12.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
                         <span className="underline-offset-2 group-hover/summary:underline">{t('processing.details')}</span>
                       </summary>
-                      <dl className="mt-2 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm rounded border border-border bg-surface-2 p-3">
+                      <dl data-help-exempt="a video's details, opened inside its row" className="mt-2 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm rounded border border-border bg-surface-2 p-3">
                         <dt className="text-fg-muted">{t('processing.detailsUploadState')}</dt>
                         <dd className="text-fg">{ourStatusLabel(t, row.uploadStatus)}{row.availableResolutions.length > 0 && <><Sep />{resolutionsLabel(row.availableResolutions, t, locale)}</>}</dd>
                         <dt className="text-fg-muted">{t('processing.colR2')}</dt>
@@ -346,17 +348,17 @@ export function ProcessingTable({ rows, jobs, failures, filter, filterCount, ret
                     </details>
                   </td>
                   <td className={`${cardTable.cell} pt-1 md:pt-3 md:min-w-[14rem]`} data-testid="processing-state">
-                    <Chip tone={CHIP_TONE[state.tone]} large>
+                    <Chip help="media.processing-state" tone={CHIP_TONE[state.tone]} large>
                       <span className="whitespace-normal">{stateLabel(state)}</span>
                     </Chip>
                     {state.kind === 'transcoding' && typeof r2?.progress === 'number' && (
-                      <div className="mt-2 h-1.5 w-40 max-w-full rounded-full bg-surface-2 overflow-hidden" role="progressbar" aria-label={state.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(r2.progress * 100)}>
+                      <Tip as="div" help="content.encode-progress" detail={t('mediaDelivery.r2Progress', { progress: Math.round(r2.progress * 100) })} className="mt-2 h-1.5 w-40 max-w-full rounded-full bg-surface-2 overflow-hidden" role="progressbar" aria-label={state.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(r2.progress * 100)}>
                         <div className="h-full bg-accent" style={{ inlineSize: `${Math.round(r2.progress * 100)}%` }} />
-                      </div>
+                      </Tip>
                     )}
                     {state.why && <p className="mt-2 text-sm text-fg max-w-prose">{state.why}</p>}
                     {outcome && (
-                      <p className={`mt-2 rounded bg-surface-2 px-2 py-1.5 text-sm ${OUTCOME_CLASS[retryOutcomeTone(outcome.outcome)]}`} data-testid="processing-outcome" data-outcome={outcome.outcome}>
+                      <p data-help-exempt="a message: its words say what the retry did" className={`mt-2 rounded bg-surface-2 px-2 py-1.5 text-sm ${OUTCOME_CLASS[retryOutcomeTone(outcome.outcome)]}`} data-testid="processing-outcome" data-outcome={outcome.outcome}>
                         {retryOutcomeText(t, outcome)}
                       </p>
                     )}

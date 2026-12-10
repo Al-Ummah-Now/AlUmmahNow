@@ -16,6 +16,8 @@ import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
 import { Sep } from '@/components/Sep';
 import { stackTable } from '@/components/stack-table';
+import { Tip } from '@/components/help/Tip';
+import { HelpCard } from '@/components/help/HelpCard';
 const thClass = 'text-start px-3 py-2 text-fg-muted font-medium whitespace-nowrap';
 const tdClass = 'px-3 py-2 align-top text-sm';
 
@@ -72,7 +74,7 @@ export function ThumbnailRepairPanel({ runs, locale }: { runs: ThumbnailRun[] | 
   const items = result?.items ?? [];
 
   return (
-    <section className={`${cardClass} mb-6`} data-testid="thumbnail-repair" aria-labelledby="thumbs-title">
+    <HelpCard help="media.thumbnail-shapes" className={`${cardClass} mb-6`} data-testid="thumbnail-repair" aria-labelledby="thumbs-title">
       {confirmDialog}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-w-2xl">
@@ -140,7 +142,7 @@ export function ThumbnailRepairPanel({ runs, locale }: { runs: ThumbnailRun[] | 
                 <tbody {...stackTable.rowgroup}>
                   {items.map((item) => (
                     <tr {...stackTable.row} key={item.videoId} className="border-b border-border last:border-0" data-video-id={item.videoId} data-outcome={item.outcome}>
-                      <td {...stackTable.cell(t('processing.thumbsColVideo'))} className={tdClass}><span dir="ltr" className="inline-block max-w-full truncate align-bottom" title={item.videoId}>{item.videoId}</span></td>
+                      <td {...stackTable.cell(t('processing.thumbsColVideo'))} className={tdClass}><Tip text={item.videoId} dir="ltr" className="inline-block max-w-full truncate align-bottom">{item.videoId}</Tip></td>
                       <td {...stackTable.cell(t('processing.thumbsColOutcome'))} className={tdClass}>{t(THUMB_OUTCOME_LABEL[item.outcome])}</td>
                       <td {...stackTable.cell(t('processing.thumbsColReason'))} className={`${tdClass} text-fg-muted`}>{item.reason ?? ''}</td>
                     </tr>
@@ -151,6 +153,6 @@ export function ThumbnailRepairPanel({ runs, locale }: { runs: ThumbnailRun[] | 
           )}
         </div>
       )}
-    </section>
+    </HelpCard>
   );
 }

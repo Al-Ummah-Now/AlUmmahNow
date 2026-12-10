@@ -44,7 +44,7 @@ export function ChannelMoveOffers({ channelId, offers, stop }: Props) {
   }
 
   return (
-    <SectionCard title={t('channels.moveOffer.title')} id={`${ids}-move-offer`} testId="channel-move-offers">
+    <SectionCard help="channels.move-offers" title={t('channels.moveOffer.title')} id={`${ids}-move-offer`} testId="channel-move-offers">
       <ActionFeedback error={error} message={message} testId="channel-move-offers-feedback" />
       {offers === null && <ErrorAlert testId="channel-move-offers-failed">{t('channels.moveOffer.loadFailed')}</ErrorAlert>}
       {offers && offers.length > 0 && (

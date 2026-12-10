@@ -309,10 +309,10 @@ export function VideosList() {
       header: t('videos.colStatus'),
       cell: (v) => (
         <div className="flex flex-wrap items-center gap-1">
-          <Chip tone={statusTone(v.status)} testId="chip-status">{statusLabel(v.status)}</Chip>
-          <Chip tone="neutral">{v.isPublic ? t('videos.public') : t('videos.private')}</Chip>
-          {v.isHidden && <Chip tone="bad" testId="chip-hidden">{t('videos.hiddenYes')}</Chip>}
-          {!!v.openReports && <Chip tone="warn" testId="chip-reports">{t('content.openReports', { count: v.openReports })}</Chip>}
+          <Chip help="videos.status" tone={statusTone(v.status)} testId="chip-status">{statusLabel(v.status)}</Chip>
+          <Chip help="videos.visibility" tone="neutral">{v.isPublic ? t('videos.public') : t('videos.private')}</Chip>
+          {v.isHidden && <Chip help="videos.hidden" tone="bad" testId="chip-hidden">{t('videos.hiddenYes')}</Chip>}
+          {!!v.openReports && <Chip help="content.open-reports" tone="warn" testId="chip-reports">{t('content.openReports', { count: v.openReports })}</Chip>}
           {v.createdAt && (
             <span className="@4xl:hidden text-xs text-fg-muted">
               <RelativeTime value={v.createdAt} />

@@ -107,7 +107,7 @@ export default async function DeletedPage({ searchParams }: { searchParams: Prom
                 return (
                   <tr key={`${d.kind}:${d.id}`} className="border-b border-border last:border-0" data-testid="deleted-row" data-kind={d.kind} data-id={d.id} data-status={d.status}>
                     <td className={tdClass}>
-                      <Chip tone="neutral">{t(KIND_LABEL[d.kind])}</Chip>
+                      <Chip help="deleted.kind" tone="neutral">{t(KIND_LABEL[d.kind])}</Chip>
                       <span className="block font-medium text-fg break-words mt-1" dir="auto">
                         {href ? <Link href={href} className={linkClass}>{d.title || t('content.untitled')}</Link> : d.title || t('content.untitled')}
                       </span>
@@ -123,9 +123,9 @@ export default async function DeletedPage({ searchParams }: { searchParams: Prom
                       <LocalTime value={d.deletedAt} withTime />
                     </td>
                     <td className={`${tdClass} text-sm`}>
-                      {d.status === 'deleted' && <Chip tone="info" testId="deleted-days-left">{t('deleted.daysLeft', { count: daysLeft })}</Chip>}
-                      {d.status === 'queued' && <Chip tone="warn" testId="deleted-queued">{t('deleted.queued')}</Chip>}
-                      {d.status === 'purging' && <Chip tone="bad" testId="deleted-purging">{t('deleted.purging')}</Chip>}
+                      {d.status === 'deleted' && <Chip help="deleted.status" tone="info" testId="deleted-days-left">{t('deleted.daysLeft', { count: daysLeft })}</Chip>}
+                      {d.status === 'queued' && <Chip help="deleted.status" tone="warn" testId="deleted-queued">{t('deleted.queued')}</Chip>}
+                      {d.status === 'purging' && <Chip help="deleted.status" tone="bad" testId="deleted-purging">{t('deleted.purging')}</Chip>}
                       {d.lastError && d.attempts > 0 && <span className="block text-xs text-danger-fg mt-1">{t('deleted.retrying', { count: d.attempts })}</span>}
                     </td>
                     <td className={tdClass}>

@@ -12,6 +12,7 @@ import { useFormats } from './useFormats';
 import { Sep } from '@/components/Sep';
 import { stackTable } from '@/components/stack-table';
 
+import { HelpCard } from '@/components/help/HelpCard';
 export function Overview({ overview, environment }: { overview: BackfillOverview; environment: string }) {
   const { t } = useLanguage();
   const f = useFormats();
@@ -20,7 +21,7 @@ export function Overview({ overview, environment }: { overview: BackfillOverview
     { key: 'ceiling', label: t('mediaBackfill.overviewCeiling'), cost: overview.ceiling },
   ];
   return (
-    <section className={cardClass} aria-labelledby="backfill-overview-title" data-testid="backfill-overview">
+    <HelpCard help="media.backfill-overview" className={cardClass} aria-labelledby="backfill-overview-title" data-testid="backfill-overview">
       <h2 id="backfill-overview-title" className="text-xl font-semibold text-fg">{t('mediaBackfill.overviewTitle', { env: environment })}</h2>
       <p className="text-sm text-fg-muted mt-1" data-testid="backfill-overview-counts">
         {t('mediaBackfill.overviewCounts', { videos: f.integer(overview.videos), time: f.duration(overview.videoSeconds) })}
@@ -59,6 +60,6 @@ export function Overview({ overview, environment }: { overview: BackfillOverview
         {' '}{t('mediaBackfill.overviewCeilingHint')}
       </p>
       <p className="mt-1 text-sm text-fg">{t('mediaBackfill.overviewBatches')}</p>
-    </section>
+    </HelpCard>
   );
 }

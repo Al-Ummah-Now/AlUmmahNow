@@ -27,6 +27,8 @@ import {
   type Provider,
 } from './metrics';
 
+import { Tip } from '@/components/help/Tip';
+import { HelpCard } from '@/components/help/HelpCard';
 /** When the plan's list prices (the unit-cost fallback) were taken. */
 const PLAN_PRICES_AS_OF = '2026-11-01T00:00:00Z';
 
@@ -38,7 +40,7 @@ interface SectionProps {
 
 function Stat({ label, value, testId }: { label: string; value: string; testId: string }) {
   return (
-    <div className="rounded border border-border bg-surface-2 p-4">
+    <div className="rounded border border-border bg-surface-2 p-4" data-help-exempt="a figure inside its card: the card's ! explains them">
       <dt className="text-sm text-fg-muted">{label}</dt>
       <dd className="mt-1 text-2xl font-semibold text-fg tabular-nums" data-testid={testId}>{value}</dd>
     </div>
@@ -51,7 +53,7 @@ export function SpeedSection({ summary, t, locale }: SectionProps) {
   const time = (v: number | null | undefined) => (v === null || v === undefined ? t('mediaDelivery.noValue') : f.duration(v));
   const count = (v: number | null | undefined) => f.integer(v ?? 0);
   return (
-    <section className={`${cardClass} mb-6`} aria-labelledby="delivery-speed-title" data-testid="delivery-speed">
+    <HelpCard help="media.speed" className={`${cardClass} mb-6`} aria-labelledby="delivery-speed-title" data-testid="delivery-speed">
       <h2 id="delivery-speed-title" className="text-lg font-semibold text-fg mb-1">{t('mediaDelivery.speedTitle')}</h2>
       <p className="text-fg-muted text-sm mb-4">{t('mediaDelivery.speedIntro')}</p>
       <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -62,7 +64,7 @@ export function SpeedSection({ summary, t, locale }: SectionProps) {
         <Stat label={t('mediaDelivery.jobsFailed')} value={count(j?.failed)} testId="delivery-jobs-failed" />
         <Stat label={t('mediaDelivery.jobsRunning')} value={count(j?.running)} testId="delivery-jobs-running" />
       </dl>
-    </section>
+    </HelpCard>
   );
 }
 
@@ -97,7 +99,7 @@ export function PlaybackSection({ summary, t, locale }: SectionProps) {
   });
   const empty = totals.bunny.sessions === 0 && totals.r2.sessions === 0;
   return (
-    <section className={`${cardClass} mb-6`} aria-labelledby="delivery-playback-title" data-testid="delivery-playback">
+    <HelpCard help="media.playback" className={`${cardClass} mb-6`} aria-labelledby="delivery-playback-title" data-testid="delivery-playback">
       <h2 id="delivery-playback-title" className="text-lg font-semibold text-fg mb-1">{t('mediaDelivery.playbackTitle')}</h2>
       <p className="text-fg-muted text-sm mb-4">{t('mediaDelivery.playbackIntro')}</p>
       {empty && <p className="mb-4 text-fg-muted" data-testid="delivery-playback-empty">{t('mediaDelivery.playbackEmpty')}</p>}
@@ -109,10 +111,10 @@ export function PlaybackSection({ summary, t, locale }: SectionProps) {
               <th scope="col" className="px-3 py-2 text-start font-medium text-fg-muted">{t('mediaDelivery.colMeasure')}</th>
               {PROVIDERS.map((p) => (
                 <th key={p} scope="col" className="px-3 py-2 text-end font-medium text-fg-muted">
-                  <span className="inline-flex items-center gap-2">
+                  <Tip help="media.sources" className="inline-flex items-center gap-2">
                     <SeriesSwatch kind={p} />
                     {t(p === 'bunny' ? 'mediaDelivery.colBunny' : 'mediaDelivery.colR2')}
-                  </span>
+                  </Tip>
                 </th>
               ))}
             </tr>
@@ -139,6 +141,8 @@ export function PlaybackSection({ summary, t, locale }: SectionProps) {
           locale={locale}
           labels={labels(t('mediaDelivery.chartStartupTitle'))}
           testId="delivery-startup-chart"
+          help="media.startup-chart"
+          legendHelp="media.sources"
         />
         <DailyChart
           title={t('mediaDelivery.chartRebufferTitle')}
@@ -149,18 +153,20 @@ export function PlaybackSection({ summary, t, locale }: SectionProps) {
           locale={locale}
           labels={labels(t('mediaDelivery.chartRebufferTitle'))}
           testId="delivery-rebuffer-chart"
+          help="media.rebuffer-chart"
+          legendHelp="media.sources"
         />
       </div>
-    </section>
+    </HelpCard>
   );
 }
 
 function CapBadge({ fits, t }: { fits: boolean; t: Translator }) {
   // Text, not colour alone: the word says whether it fits
   return (
-    <span className={`ms-1 whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-medium ${fits ? 'bg-chip-resolved-bg text-chip-resolved-fg' : 'bg-danger-bg text-danger-fg'}`} data-fits={fits}>
+    <Tip help="media.fits" className={`ms-1 whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-medium ${fits ? 'bg-chip-resolved-bg text-chip-resolved-fg' : 'bg-danger-bg text-danger-fg'}`} data-fits={fits}>
       {fits ? t('mediaDelivery.fits') : t('mediaDelivery.over')}
-    </span>
+    </Tip>
   );
 }
 
@@ -195,7 +201,7 @@ export function CostSection({ summary, t, locale, budgetUsd, prices, pricesAsOf 
     { key: 'delivery', label: t('mediaDelivery.unitDelivery'), value: f.decimal(unit.gbPerViewerHour) },
   ];
   return (
-    <section id={settingAnchorId('media-delivery')} className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`} aria-labelledby="delivery-cost-title" data-testid="delivery-cost">
+    <HelpCard help="media.cost" id={settingAnchorId('media-delivery')} className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`} aria-labelledby="delivery-cost-title" data-testid="delivery-cost">
       <h2 id="delivery-cost-title" className="text-lg font-semibold text-fg mb-1">{t('mediaDelivery.costTitle')}</h2>
       <p className="text-fg-muted text-sm mb-4">{t('mediaDelivery.costIntro')}</p>
       <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 mb-6">
@@ -255,6 +261,6 @@ export function CostSection({ summary, t, locale, budgetUsd, prices, pricesAsOf 
         </ul>
       </details>
       <RelatedSettings settingId="media-delivery" />
-    </section>
+    </HelpCard>
   );
 }

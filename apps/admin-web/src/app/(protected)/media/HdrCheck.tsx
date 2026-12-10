@@ -15,6 +15,8 @@ import { logger } from '@/lib/logger-client';
 import { deliveryFormats } from './format';
 import { HDR_KIND_LABEL, HDR_NOW_LABEL, HDR_REENCODE_MAX, hdrSelectable, notQueued } from './hdr-check-view';
 
+import { Tip } from '@/components/help/Tip';
+import { HelpCard } from '@/components/help/HelpCard';
 const REFRESH_MS = 10_000;
 const checkClass = 'size-5 shrink-0 accent-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60';
 
@@ -95,7 +97,7 @@ export function HdrCheck({ initial, failed }: { initial: HdrCheckRun | null; fai
   const allPicked = selectable.length > 0 && selectable.slice(0, HDR_REENCODE_MAX).every((id) => picked.has(id));
 
   return (
-    <section className={`${cardClass} mb-6 space-y-4`} aria-labelledby="hdr-check-title" data-testid="hdr-check">
+    <HelpCard help="media.hdr-check" className={`${cardClass} mb-6 space-y-4`} aria-labelledby="hdr-check-title" data-testid="hdr-check">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-w-3xl">
           <h2 id="hdr-check-title" className="text-lg font-semibold text-fg">{t('hdrCheck.title')}</h2>
@@ -151,7 +153,7 @@ export function HdrCheck({ initial, failed }: { initial: HdrCheckRun | null; fai
           )}
         </>
       )}
-    </section>
+    </HelpCard>
   );
 }
 
@@ -162,7 +164,7 @@ function Row({ item, t, picked, selectable, onToggle }: { item: HdrCheckItem; t:
       <input type="checkbox" className={checkClass} checked={picked && selectable} disabled={!selectable} onChange={onToggle} aria-label={t('hdrCheck.select', { video: name })} />
       <Link href={`/videos/${encodeURIComponent(item.id)}`} className={`${linkClass} min-w-0 flex-1 break-words text-sm`} dir="auto">{name}</Link>
       <span className="text-sm text-fg-muted">{t(HDR_KIND_LABEL[item.kind])}</span>
-      {item.now && item.now !== 'same' && <span className="rounded bg-chip-reviewing-bg px-2 py-1 text-sm font-medium text-chip-reviewing-fg">{t(HDR_NOW_LABEL[item.now])}</span>}
+      {item.now && item.now !== 'same' && <Tip help="media.hdr-now" className="rounded bg-chip-reviewing-bg px-2 py-1 text-sm font-medium text-chip-reviewing-fg">{t(HDR_NOW_LABEL[item.now])}</Tip>}
     </li>
   );
 }

@@ -17,6 +17,7 @@ import { deliveryFormats } from './format';
 import { JOB_STATUS_LABEL, jobSeconds } from './metrics';
 import { stackTable } from '@/components/stack-table';
 
+import { Tip } from '@/components/help/Tip';
 const thClass = 'text-start px-3 py-3 text-fg-muted font-medium whitespace-nowrap';
 const tdClass = 'px-3 py-3 align-top text-sm';
 
@@ -33,9 +34,9 @@ type T = ReturnType<typeof useLanguage>['t'];
 /** A transcode's state as a chip (Media › Processing rows and the transcodes list). */
 export function JobStatusChip({ status, t }: { status: string; t: T }) {
   return (
-    <span className={`px-2 py-1 text-sm rounded font-medium whitespace-nowrap ${statusChip[status] ?? 'bg-chip-dismissed-bg text-chip-dismissed-fg'}`}>
+    <Tip help="media.transcode-status" className={`px-2 py-1 text-sm rounded font-medium whitespace-nowrap ${statusChip[status] ?? 'bg-chip-dismissed-bg text-chip-dismissed-fg'}`}>
       {JOB_STATUS_LABEL[status] ? t(JOB_STATUS_LABEL[status]) : status}
-    </span>
+    </Tip>
   );
 }
 

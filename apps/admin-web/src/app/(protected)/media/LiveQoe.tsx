@@ -23,6 +23,7 @@ import { applyQoeEvent, fiveMinuteBuckets, qoeMetric, windowTotals, type QoeMetr
 
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
+import { HelpCard } from '@/components/help/HelpCard';
 export const QOE_POLL_MS = 30_000;
 
 const CHARTS: { metric: QoeMetric; title: MessageKey; unit: ChartUnit }[] = [
@@ -36,7 +37,7 @@ const CHARTS: { metric: QoeMetric; title: MessageKey; unit: ChartUnit }[] = [
 
 function Figure({ label, value, testId }: { label: string; value: string; testId: string }) {
   return (
-    <div className="rounded border border-border bg-surface-2 p-4">
+    <div data-help-exempt="a figure inside its card: the card's ! explains them" className="rounded border border-border bg-surface-2 p-4">
       <dt className="text-sm text-fg-muted">{label}</dt>
       <dd className="mt-1 text-2xl font-semibold text-fg tabular-nums" data-testid={testId}>{value}</dd>
     </div>
@@ -96,7 +97,7 @@ export function LiveQoe({ initial }: { initial: QoeLiveData | null }) {
   });
 
   return (
-    <section className={`${cardClass} mb-6`} aria-labelledby="delivery-qoe-live-title" data-testid="delivery-qoe-live">
+    <HelpCard help="media.qoe-live" className={`${cardClass} mb-6`} aria-labelledby="delivery-qoe-live-title" data-testid="delivery-qoe-live">
       <h2 id="delivery-qoe-live-title" className="text-lg font-semibold text-fg mb-1">{t('mediaDelivery.qoeLiveTitle')}</h2>
       <p className="text-fg-muted text-sm mb-4">{t('mediaDelivery.qoeLiveIntro')}</p>
       {data && totals ? (
@@ -120,6 +121,8 @@ export function LiveQoe({ initial }: { initial: QoeLiveData | null }) {
                 locale={locale}
                 labels={labels(t(title))}
                 testId={`delivery-qoe-${metric}`}
+                help="media.qoe-chart"
+                legendHelp="media.sources"
               />
             ))}
           </div>
@@ -131,6 +134,6 @@ export function LiveQoe({ initial }: { initial: QoeLiveData | null }) {
       ) : (
         <SectionLoadError testId="delivery-qoe-unavailable" message={t('mediaDelivery.qoeUnavailable')} retry={t('common.retry')} retryAction={refresh} />
       )}
-    </section>
+    </HelpCard>
   );
 }

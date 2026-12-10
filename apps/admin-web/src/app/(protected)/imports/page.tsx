@@ -64,7 +64,7 @@ export default async function ImportsPage({ searchParams }: { searchParams: Prom
       )}
       {channel && (
         <div className="mb-4 flex flex-wrap items-center gap-2" data-testid="imports-channel-filter">
-          <Chip tone="info">
+          <Chip help="imports.channel-filter" tone="info">
             <bdi>{channelName ?? t('imports.channelGone')}</bdi>
           </Chip>
           <Link href="/imports" className={`${linkClass} text-sm`}>
@@ -113,7 +113,7 @@ export default async function ImportsPage({ searchParams }: { searchParams: Prom
                     <ul className="flex flex-wrap gap-1.5">
                       {STATE_ORDER.filter((s) => (b.counts?.[s] ?? 0) > 0).map((s) => (
                         <li key={s} data-state={s}>
-                          <Chip tone={STATE_TONE[s]}>{t(`imports.counts.${s}` as MessageKey, { count: formatNumber(b.counts?.[s] ?? 0, locale) })}</Chip>
+                          <Chip help="imports.item-state" tone={STATE_TONE[s]}>{t(`imports.counts.${s}` as MessageKey, { count: formatNumber(b.counts?.[s] ?? 0, locale) })}</Chip>
                         </li>
                       ))}
                     </ul>

@@ -18,6 +18,7 @@ import { useFormats } from './useFormats';
 import { logger } from '@/lib/logger-client';
 
 
+import { HelpCard } from '@/components/help/HelpCard';
 export function FlipSection({ globalOrder }: { globalOrder: MediaProviderId[] | null }) {
   const { t } = useLanguage();
   const f = useFormats();
@@ -85,7 +86,7 @@ export function FlipSection({ globalOrder }: { globalOrder: MediaProviderId[] | 
   };
 
   return (
-    <section className={cardClass} aria-labelledby="backfill-flip-title" data-testid="backfill-flip">
+    <HelpCard help="media.backfill-flip" className={cardClass} aria-labelledby="backfill-flip-title" data-testid="backfill-flip">
       {dialog}
       <h2 id="backfill-flip-title" className="text-xl font-semibold text-fg">{t('mediaBackfill.flipTitle')}</h2>
       <p className="text-sm text-fg-muted mt-1 mb-4">{t('mediaBackfill.flipHint')}</p>
@@ -121,6 +122,6 @@ export function FlipSection({ globalOrder }: { globalOrder: MediaProviderId[] | 
           </div>
         </div>
       </div>
-    </section>
+    </HelpCard>
   );
 }

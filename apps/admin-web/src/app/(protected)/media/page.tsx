@@ -12,6 +12,7 @@ import { LiveTranscodes } from './LiveTranscodes';
 import { FILTER_LABEL, type ProcessingFilter } from './processing/labels';
 import { R2_SETTINGS_ID } from './providers/limit-form';
 
+import { HelpCard } from '@/components/help/HelpCard';
 export const dynamic = 'force-dynamic';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -50,7 +51,7 @@ export default async function MediaOverviewPage() {
       <LiveTranscodes initial={live} settingsHref={access.media ? `/media/providers#${R2_SETTINGS_ID}` : undefined} />
 
       {access.processing && (
-        <section className={`${cardClass} mt-6`} data-testid="media-attention" aria-labelledby="media-attention-title">
+        <HelpCard help="media.background-check" className={`${cardClass} mt-6`} data-testid="media-attention" aria-labelledby="media-attention-title">
           <h2 id="media-attention-title" className="text-lg font-semibold text-fg mb-1">{t('processing.reconcilerTitle')}</h2>
           {check === undefined ? (
             <SectionLoadError testId="media-attention-error" message={t('processing.loadFailed')} retry={t('common.retry')} />
@@ -80,7 +81,7 @@ export default async function MediaOverviewPage() {
               )}
             </>
           )}
-        </section>
+        </HelpCard>
       )}
     </div>
   );
