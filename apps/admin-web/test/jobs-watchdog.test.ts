@@ -3,6 +3,7 @@
  * did, and Check now (busy while it runs, the result in the polite region with focus there, a failure in the alert
  * region). Also the copy in both languages and the page wiring (super admins only, a read failure says so).
  */
+import { textWithoutPopovers } from './support/visible-text';
 import { routerCalls } from './support/next-navigation-stub';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -68,7 +69,7 @@ describe('Stalled-job check', () => {
     assert.equal(r.q('[data-testid="jobs-watchdog-never"]')!.textContent, en.jobs.watchdogNever);
     await r.unmount();
     r = await mount(run({ more: true }));
-    const text = r.q('[data-testid="jobs-watchdog-last"]')!.textContent!;
+    const text = textWithoutPopovers(r.q('[data-testid="jobs-watchdog-last"]')!);
     assert.ok(text.includes('Run by the 10-minute schedule.'));
     assert.ok(text.includes('3 stalled, 2 sent again, 1 stopped.'));
     assert.ok(text.includes(en.jobs.watchdogMore));
@@ -92,7 +93,7 @@ describe('Stalled-job check', () => {
     const status = r.q('[data-testid="jobs-watchdog-status"]')!;
     assert.equal(status.getAttribute('role'), 'status');
     assert.equal(document.activeElement, status);
-    const text = r.q('[data-testid="jobs-watchdog-last"]')!.textContent!;
+    const text = textWithoutPopovers(r.q('[data-testid="jobs-watchdog-last"]')!);
     assert.ok(text.includes('Run by Yusuf Rahman.'), text);
     assert.ok(!text.includes('@'), 'no email');
     assert.ok(text.includes('1200 stalled') || text.includes('1,200 stalled'));
@@ -114,7 +115,7 @@ describe('Stalled-job check', () => {
 
   it('Arabic: Arabic-Indic digits, never grouped', async () => {
     const r = await mount(run({ checked: 1200 }), 'ar');
-    const text = r.q('[data-testid="jobs-watchdog-last"]')!.textContent!;
+    const text = textWithoutPopovers(r.q('[data-testid="jobs-watchdog-last"]')!);
     assert.match(text, /١٢٠٠/);
     assert.doesNotMatch(text, /[0-9]/);
     assert.ok(text.includes('شغّله الجدول الدوري كل ١٠ دقائق.'));

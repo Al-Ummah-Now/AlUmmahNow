@@ -93,6 +93,16 @@ const errors = {
       tip: 'Change the status, assign it to yourself and leave notes for the others.',
       body: 'Acknowledge it when you start, resolve it when it is fixed, ignore it when it is not worth fixing, or reopen it. Assigning tells the others it is yours. Notes are kept in Activity. A test group can be deleted here.',
     },
+    'index-rebuilds': {
+      label: 'Index rebuilds',
+      tip: 'See when each index last ran and follow its progress during a rebuild.',
+      body: 'Choose Rebuild and confirm to start a run. If a rebuild is already running, its progress appears here. Open the job to see the run on the Jobs page.',
+    },
+    'index-rebuild-flag': {
+      label: 'Index needs attention',
+      tip: 'A check found that this index is out of sync or has yet to be filled.',
+      body: 'Read the flag to see which condition was found. Rebuild the index and follow its progress in this row.',
+    },
     'admin-lists': {
       label: 'Admin list counts not filled yet',
       tip: 'Admin lists and counts that still take a slower path, because the job that fills their indexes has not finished. Rebuild starts it.',

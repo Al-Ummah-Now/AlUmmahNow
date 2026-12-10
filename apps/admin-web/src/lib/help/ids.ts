@@ -116,6 +116,7 @@ export const HELP_REGISTRY = {
     'index-state': badge,
     'abuse-totals': card,
     'abuse-total': card,
+    'stalled-job-check': card,
     'job-status': badge,
     'caption-spend': card,
     'caption-cap': card,
@@ -192,6 +193,8 @@ export const HELP_REGISTRY = {
     origins: card,
     'origin-share': bar,
     manage: card,
+    'index-rebuilds': card,
+    'index-rebuild-flag': badge,
     'admin-lists': card,
   },
   'review-alerts': {
