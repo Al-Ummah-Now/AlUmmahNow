@@ -39,7 +39,7 @@ export async function PaymentsHeader({ overview, tab }: { overview: BillingOverv
               ['failedEvents', counts.failedEvents],
             ] as const
           ).map(([key, value]) => (
-            <HelpCard as="div" key={key} help={COUNT_HELP[key]} className="rounded-lg border border-border bg-surface p-4">
+            <HelpCard as="div" dl key={key} help={COUNT_HELP[key]} className="rounded-lg border border-border bg-surface p-4">
               <dt className="text-sm text-fg-muted">{t(`payments.counts.${key}`)}</dt>
               <dd className={`mt-1 text-2xl font-semibold ${key === 'failedEvents' && value > 0 ? 'text-danger-fg' : 'text-fg'}`}>{formatNumber(value, locale)}</dd>
             </HelpCard>
