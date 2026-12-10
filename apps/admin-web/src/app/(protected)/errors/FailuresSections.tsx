@@ -220,7 +220,8 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
               {!data.adminLists.creators && <li data-admin-list="creators">{t('errorsPage.adminListsCreators')}</li>}
               {!data.adminLists.posts && <li data-admin-list="posts">{t('errorsPage.adminListsPosts')}</li>}
             </ul>
-            <div>
+            {/* On a wide screen this column is at the card's top end: keep it clear of the "!" */}
+            <div className="sm:pe-6">
               <IndexRebuildButton kind="admin-lists" active={!!data.adminLists.rebuild && isJobActive(data.adminLists.rebuild.status)} />
               {data.adminLists.rebuild && (
                 <div className="mt-1 text-fg-muted text-xs" data-testid="index-rebuild-status-admin-lists">
