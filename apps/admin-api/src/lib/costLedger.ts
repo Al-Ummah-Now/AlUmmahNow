@@ -53,6 +53,8 @@ import {
   type CostVendor,
   type FixedCost,
   type ResendPlan,
+  type CostAccessCredential,
+  REREAD_SOURCES,
 } from '@al-ummah/shared-types';
 import { aiNeuronsOf, STORAGE_METERS, type AiNeuronDays, type CloudflareBilled, type MeterUsage } from './cfBilling';
 import { logger } from './logger';
@@ -185,6 +187,11 @@ export interface LedgerInput {
   productDays: { day: string; product: string; quantity: number | null; cost: number }[];
   fixedItems: Pick<FixedCost, 'amountUsd' | 'period' | 'startDate' | 'endDate'>[];
   sourceDays: CostSourceDayRow[];
+  /**
+   * When each credential was last set or passed a test (loadCredentialsOk): a no-access notice tried
+   * before that is being read again (`readingAgainSince`), not "none is set" any more.
+   */
+  credentialsOk?: Partial<Record<CostAccessCredential, string>>;
   plans: PlansLoaded;
   resendPlan: ResendPlan;
   /** Videos bulk imported per day (loadImportsByDay), the reason a burst gives. */
@@ -236,8 +243,14 @@ function provOfState(state: CostSourceDayRow['state'] | null, fallback: CostProv
   return fallback;
 }
 
-/** The access notices of some sources this month: one per credential, reason and permission, with its days. */
-function accessOf(sourceDays: CostSourceDayRow[], sources: CostSource[], month: string, read: (day: string) => boolean = () => false): CostAccess[] {
+/**
+ * The access notices of some sources this month: one per credential, reason and permission, with its
+ * days. A notice whose credential was set or passed a test after its days were last tried says so
+ * (`readingAgainSince`) for the sources the collector reads again (REREAD_SOURCES: the closed-day
+ * pass admin-api queues, else the hourly pass), so the page stops saying "none is set" for a key
+ * that is set. cost-monitor accuracy.ts daysToRetry picks the same days.
+ */
+function accessOf(sourceDays: CostSourceDayRow[], sources: CostSource[], month: string, read: (day: string) => boolean = () => false, credentialsOk: Partial<Record<CostAccessCredential, string>> = {}): CostAccess[] {
   const groups = new Map<string, CostAccess>();
   for (const r of sourceDays) {
     // A day whose figures were collected before the refusal (copied with the account move, or an earlier run) is not missing
@@ -248,7 +261,13 @@ function accessOf(sourceDays: CostSourceDayRow[], sources: CostSource[], month: 
     if (!g.at || r.updated_at > g.at) g.at = r.updated_at;
     groups.set(key, g);
   }
-  return [...groups.values()].map((g) => ({ ...g, days: g.days.sort() })).sort((a, b) => (a.days[0]! < b.days[0]! ? -1 : 1));
+  const rereads = sources.every((s) => REREAD_SOURCES.includes(s));
+  return [...groups.values()]
+    .map((g) => {
+      const since = rereads && g.credential ? credentialsOk[g.credential] : undefined;
+      return { ...g, days: g.days.sort(), ...(since && g.at && since > g.at ? { readingAgainSince: since } : {}) };
+    })
+    .sort((a, b) => (a.days[0]! < b.days[0]! ? -1 : 1));
 }
 
 /** Days as whole cents without drift (centsByDay), each with its provenance. */
@@ -379,7 +398,7 @@ export function buildLedger(input: LedgerInput): CostLedger {
     const mprov = weakestProvenance(ds.map((d) => d.provenance));
     const anyMeasured = isAi && days.some((d) => ai.measured.has(d));
     lines.push(
-      line(p, 'cloudflare', ds, planCost(billed.projected, keys, plans.workersPaid), cfQuotas(keys, input, mprov, isAi && anyMeasured), accessOf(sourceDays, [source], month, collected), isAi ? (anyMeasured ? 'cf_ai_graphql' : 'ai_usage_estimate') : p === 'containers' ? 'cf_containers_graphql' : 'cf_graphql', {
+      line(p, 'cloudflare', ds, planCost(billed.projected, keys, plans.workersPaid), cfQuotas(keys, input, mprov, isAi && anyMeasured), accessOf(sourceDays, [source], month, collected, input.credentialsOk), isAi ? (anyMeasured ? 'cf_ai_graphql' : 'ai_usage_estimate') : p === 'containers' ? 'cf_containers_graphql' : 'cf_graphql', {
         ...(anyMeasured && plans.workersPaid ? { estimateMtd: r2(bills[bills.length - 1]!.aiEstimate) } : {}),
         ...(p === 'containers' && input.transcodes ? { perUse: perUseOf(ds, input.transcodes) } : {}),
       }),
@@ -519,6 +538,15 @@ export async function loadImportsByDay(db: D1Database | undefined, since: string
 /** The ledger's overall total (every line), for the budget comparison and tests. */
 export const ledgerTotal = (l: CostLedger) => sumLedgerLines(l.lines, monthDaysOf(l));
 const monthDaysOf = (l: CostLedger) => l.lines[0]?.days.map((d) => d.day) ?? [];
+
+/** When each credential was last set or passed a test, for the credentials whose last test passed. */
+export async function loadCredentialsOk(db: D1Database | undefined): Promise<Partial<Record<CostAccessCredential, string>>> {
+  const out: Partial<Record<CostAccessCredential, string>> = {};
+  for (const r of await rows<{ provider: CostAccessCredential; updated_at: string; test_ok: number | null; test_at: string | null }>(db, 'SELECT provider, updated_at, test_ok, test_at FROM cost_credentials WHERE test_ok = 1')) {
+    out[r.provider] = r.test_at && r.test_at > r.updated_at ? r.test_at : r.updated_at;
+  }
+  return out;
+}
 
 export async function loadSourceDays(db: D1Database | undefined, month: string): Promise<CostSourceDayRow[]> {
   return rows<CostSourceDayRow>(db, 'SELECT source, account_id, day, state, credential, reason, permission, detail, updated_at FROM cost_source_days WHERE day >= ?', `${month}-01`);

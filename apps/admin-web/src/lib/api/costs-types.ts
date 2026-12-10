@@ -3,9 +3,9 @@
  * src/lib/costs.ts). The credential and settings shapes come from @al-ummah/shared-types
  * (cost-credentials.ts), the same module admin-api validates with.
  */
-import type { CfAccountBill, CfMeterKey, CostLedger, CostRatesView, CostPlanKey, CostPlanState, CostAlertKind, CostAlertSettings, CostCredentialView, CostProduct, CostProvider, FixedCost, FixedCostInput, FixedCostPeriod } from '@al-ummah/shared-types';
+import type { CfAccountBill, CfMeterKey, CostJobProgress, CostLedger, CostRatesView, CostPlanKey, CostPlanState, CostAlertKind, CostAlertSettings, CostCredentialView, CostProduct, CostProvider, FixedCost, FixedCostInput, FixedCostPeriod } from '@al-ummah/shared-types';
 
-export type { CfMeterKey, CostLedger, CostPlanKey, CostPlanState, CostAlertKind, CostAlertSettings, CostCredentialView, CostProduct, CostProvider, FixedCost, FixedCostInput, FixedCostPeriod };
+export type { CfMeterKey, CostJobProgress, CostLedger, CostPlanKey, CostPlanState, CostAlertKind, CostAlertSettings, CostCredentialView, CostProduct, CostProvider, FixedCost, FixedCostInput, FixedCostPeriod };
 
 export type CostBudgetLevel = 'ok' | 'warn50' | 'warn80' | 'over';
 /** `ai`: Workers AI and DeepL (DeepL is its own vendor in the ledger). */
@@ -219,6 +219,8 @@ export interface CostsDashboard {
   canManage: boolean;
   connections: CostCredentialView[];
   me: CostSubscription;
+  /** The collector runs asked for in the last day, with their progress. Missing from an older admin-api. */
+  jobs?: CostJobProgress[];
 }
 
 /** What admin-api returns after a save or a test (lib/costs.ts TestResult). */
@@ -232,6 +234,8 @@ export interface CostTestResult {
 export interface CostCredentialResult {
   view: CostCredentialView;
   test: CostTestResult;
+  /** The re-read a key that passed its test queued (the Cloudflare tokens). Missing from an older admin-api. */
+  rereads?: CostJobProgress[];
 }
 
 /** One D1 database on the Costs page's Databases section (admin-api GET /api/costs/databases). */

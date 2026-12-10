@@ -216,3 +216,29 @@ export async function daysToFinalize(db: D1Database, source: CostSource, day: st
   }
   return out;
 }
+
+/**
+ * The month's no-access days before `day` whose credential was set, or passed a test, after they
+ * were last tried (cost_credentials updated_at / test_at with test_ok = 1): the hourly pass reads
+ * these again. A day tried since (read, or refused again) drops out, so a key that still cannot
+ * read is not asked every hour. The release token has no row, so its days wait for the daily pass.
+ */
+export async function daysToRetry(db: D1Database, source: CostSource, day: string): Promise<string[]> {
+  const first = `${day.slice(0, 7)}-01`;
+  try {
+    const rows = (await db
+      .prepare(
+        `SELECT DISTINCT d.day AS day FROM cost_source_days d JOIN cost_credentials c ON c.provider = d.credential
+         WHERE d.source = ? AND d.state = 'no_access' AND d.day >= ? AND d.day < ? AND c.test_ok = 1
+           AND MAX(c.updated_at, COALESCE(c.test_at, c.updated_at)) > d.updated_at
+         ORDER BY d.day`,
+      )
+      .bind(source, first, day)
+      .all<{ day: string }>()).results ?? [];
+    return rows.map((r) => r.day);
+  } catch (error) {
+    // cost_credentials not migrated yet (a fresh local database): nothing to retry
+    if (/no such table/i.test(String((error as Error)?.message))) return [];
+    throw error;
+  }
+}

@@ -19,7 +19,7 @@ import { consumeJobs, planJobs, runProductJob, type JobOutcome, type JobRunner, 
 export const DAILY_CRON = '30 3 * * *';
 
 /** Runs any job: collection and rollup (collect.ts) or a product pull (jobs.ts). */
-export const runJob: JobRunner = async (job, env, ctx, fetchImpl): Promise<JobOutcome> => {
+export const runJob: JobRunner = async (job, env, ctx, fetchImpl, progress): Promise<JobOutcome> => {
   const at = new Date(job.at);
   const e = env as CollectorEnv;
   if (job.job === 'hourly') {
@@ -39,7 +39,7 @@ export const runJob: JobRunner = async (job, env, ctx, fetchImpl): Promise<JobOu
     }
     return o.status === 'failed' ? { status: 'failed', detail: 'daily rollup failed' } : { status: 'ok', rows: o.rolled };
   }
-  return runProductJob(job, env, fetchImpl);
+  return runProductJob(job, env, fetchImpl, new Date(), progress);
 };
 
 /** Cloudflare's answers to a token without the permission (or for another account). */

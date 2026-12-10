@@ -8,6 +8,7 @@
 --   apps/cost-monitor/migrations/0006_billing_meters_fixed_costs.sql
 --   apps/cost-monitor/migrations/0007_containers_account_usage.sql
 --   apps/cost-monitor/migrations/0008_costs_accuracy.sql
+--   apps/cost-monitor/migrations/0009_cost_job_progress.sql
 
 CREATE TABLE cf_account_usage_daily (day TEXT NOT NULL, metric_id TEXT NOT NULL, metric_name TEXT NOT NULL, meter TEXT, quantity REAL NOT NULL, unit TEXT, updated_at TEXT NOT NULL, PRIMARY KEY (day, metric_id));
 CREATE TABLE cf_ai_usage_daily (day TEXT NOT NULL, account_id TEXT NOT NULL, model TEXT NOT NULL, neurons REAL NOT NULL DEFAULT 0, requests REAL NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, PRIMARY KEY (day, account_id, model));
@@ -17,6 +18,7 @@ CREATE TABLE cost_alert_deliveries (fingerprint TEXT NOT NULL, user_id TEXT NOT 
 CREATE TABLE "cost_alert_subscriptions" (user_id TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('budget', 'spike', 'digest', 'capacity')), email TEXT NOT NULL, locale TEXT NOT NULL DEFAULT 'en' CHECK (locale IN ('en', 'ar')), created_at TEXT NOT NULL, PRIMARY KEY (user_id, kind));
 CREATE TABLE "cost_credentials" (provider TEXT PRIMARY KEY CHECK (provider IN ('cloudflare', 'cloudflare_old', 'bunny', 'resend')), ciphertext TEXT NOT NULL, iv TEXT NOT NULL, key_id TEXT NOT NULL, last4 TEXT NOT NULL, updated_by TEXT NOT NULL, updated_by_name TEXT, updated_at TEXT NOT NULL, test_ok INTEGER, test_message TEXT, test_at TEXT, test_detail TEXT);
 CREATE TABLE cost_fixed_items (id TEXT PRIMARY KEY, name TEXT NOT NULL, amount_usd REAL NOT NULL CHECK (amount_usd > 0), period TEXT NOT NULL CHECK (period IN ('monthly', 'yearly')), start_date TEXT NOT NULL, end_date TEXT, note TEXT, created_by TEXT, created_at TEXT NOT NULL, updated_by TEXT, updated_at TEXT NOT NULL);
+CREATE TABLE cost_job_progress (id TEXT PRIMARY KEY, job TEXT NOT NULL, day TEXT, job_key TEXT NOT NULL, credential TEXT, origin TEXT NOT NULL, requested_by TEXT, status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'retrying', 'ok', 'skipped', 'failed')), step TEXT, done INTEGER NOT NULL DEFAULT 0, total INTEGER NOT NULL DEFAULT 0, range_from TEXT, range_to TEXT, attempts INTEGER NOT NULL DEFAULT 0, detail TEXT, queued_at TEXT NOT NULL, started_at TEXT, finished_at TEXT, updated_at TEXT NOT NULL);
 CREATE TABLE cost_job_runs (id TEXT PRIMARY KEY, job TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT, status TEXT NOT NULL CHECK (status IN ('running', 'ok', 'skipped', 'failed')), attempts INTEGER NOT NULL DEFAULT 1, detail TEXT);
 CREATE TABLE cost_product_daily (day TEXT NOT NULL, env TEXT NOT NULL CHECK (env IN ('production', 'stage', 'qa', 'account')), product TEXT NOT NULL, quantity REAL, unit TEXT, cost_usd REAL NOT NULL, source TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (day, env, product));
 CREATE TABLE cost_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT, updated_at TEXT NOT NULL);
@@ -32,6 +34,8 @@ CREATE INDEX idx_cf_account_usage_daily_meter_day ON cf_account_usage_daily (met
 CREATE INDEX idx_collector_runs_started ON collector_runs (started_at);
 CREATE INDEX idx_container_usage_daily_env_day ON container_usage_daily (env, day);
 CREATE INDEX idx_cost_alert_subscriptions_kind ON cost_alert_subscriptions (kind);
+CREATE INDEX idx_cost_job_progress_key ON cost_job_progress (job_key, status);
+CREATE INDEX idx_cost_job_progress_queued ON cost_job_progress (queued_at);
 CREATE INDEX idx_cost_job_runs_started ON cost_job_runs (started_at);
 CREATE INDEX idx_cost_product_daily_product_day ON cost_product_daily (product, day);
 CREATE INDEX idx_cost_source_days_day ON cost_source_days (day);

@@ -8,7 +8,7 @@
  * and the last test, translated by its code.
  */
 import { useId, useState } from 'react';
-import { CF_ACCOUNTS, shortAccountId, type CostCredentialView, type CostProvider } from '@al-ummah/shared-types';
+import { CF_ACCOUNTS, REREAD_CREDENTIALS, shortAccountId, type CostCredentialView, type CostJobProgress, type CostProvider } from '@al-ummah/shared-types';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { ConfirmButton } from '@/components/content/actions';
 import { smallButtonClass } from '@/components/content/parts';
@@ -17,6 +17,7 @@ import { removeCostCredential, saveCostCredential, testCostCredential } from '@/
 import type { CostTestResult } from '@/lib/api/costs-types';
 import { connectionActions, connectionStatus, credentialState, keyProblem, missingListings, testCodeOf, type CredentialState, type KeyProblem } from './model';
 import { FeedbackLine, useCostAction } from './useCostAction';
+import { addRuns, ReadAgain } from './CostJobs';
 import { UserName } from '@/components/audit/UserName';
 import { fillNodes } from '@/components/audit/fill';
 import { LocalTime } from '@/components/LocalTime';
@@ -43,7 +44,7 @@ function ProviderMark({ provider }: { provider: CostProvider }) {
   );
 }
 
-function ConnectionCard({ view, releaseInUse = false }: { view: CostCredentialView; releaseInUse?: boolean }) {
+function ConnectionCard({ view, releaseInUse = false, jobs = [] }: { view: CostCredentialView; releaseInUse?: boolean; jobs?: readonly CostJobProgress[] }) {
   const { t, locale } = useLanguage();
   const ids = useId();
   const p = view.provider;
@@ -71,12 +72,17 @@ function ConnectionCard({ view, releaseInUse = false }: { view: CostCredentialVi
     if (out) {
       setValue('');
       setFresh(out.test);
+      // A key that passed reads the days it was missing for again: their progress shows on this card
+      if (out.rereads?.length) addRuns(out.rereads);
     }
   }
 
   async function retest() {
     const out = await run('test', () => testCostCredential(p), () => t('costs.connections.tested'));
-    if (out) setFresh(out.test);
+    if (out) {
+      setFresh(out.test);
+      if (out.rereads?.length) addRuns(out.rereads);
+    }
   }
 
   const status = connectionStatus(p, state, view.last4, releaseInUse);
@@ -194,12 +200,14 @@ function ConnectionCard({ view, releaseInUse = false }: { view: CostCredentialVi
           )}
         </div>
         <FeedbackLine feedback={feedback} testId={`costs-connection-${p}-feedback`} />
+        {/* The days this token gates, read again after a save or a test that passed, or by hand */}
+        {(REREAD_CREDENTIALS as readonly string[]).includes(p) && state === 'set' && <ReadAgain credential={p} initial={jobs} canManage testId={`costs-connection-${p}-reread`} />}
       </div>
     </article>
   );
 }
 
-export function CostConnections({ connections, releaseInUse = false }: { connections: CostCredentialView[]; releaseInUse?: boolean }) {
+export function CostConnections({ connections, releaseInUse = false, jobs = [] }: { connections: CostCredentialView[]; releaseInUse?: boolean; jobs?: readonly CostJobProgress[] }) {
   const { t } = useLanguage();
   const views = PROVIDERS.map((p) => connections.find((c) => c.provider === p) ?? { provider: p, set: false, last4: null, updatedBy: null, updatedByName: null, updatedAt: null, test: null });
   return (
@@ -207,7 +215,7 @@ export function CostConnections({ connections, releaseInUse = false }: { connect
       <h2 id="costs-connections-title" className="text-lg font-semibold text-fg">{t('costs.connections.title')}</h2>
       <p className="mb-4 mt-1 max-w-3xl text-sm text-fg-muted">{t('costs.connections.note')}</p>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 min-[1800px]:grid-cols-4">
-        {views.map((v) => <ConnectionCard key={v.provider} view={v} releaseInUse={releaseInUse} />)}
+        {views.map((v) => <ConnectionCard key={v.provider} view={v} releaseInUse={releaseInUse} jobs={jobs} />)}
       </div>
     </section>
   );

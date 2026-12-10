@@ -12,6 +12,10 @@ import { logger } from '@/lib/logger';
 import { opsFormats, type OpsFormats } from '../operations/model';
 import { BudgetNotice, CostsHeader, TokenNotice } from './sections';
 import { CheckCollector } from './CheckCollector';
+import { CostJobsSync } from './CostJobs';
+import { HelpTips } from '@/components/help/HelpTips';
+import { tipsFor } from '@/lib/help/content';
+import type { Locale } from '@/i18n/config';
 
 function loadError(error: unknown, t: Translator): string {
   if (error instanceof AdminApiError && error.status === 503) return error.code === 'not_ready' ? t('costs.notReady') : t('costs.notConfigured');
@@ -55,8 +59,10 @@ export async function loadCosts(): Promise<CostsContext & { noAccess: boolean }>
  * needs it (CostsLoadError), not by Databases, which reads its own endpoint.
  */
 export function CostsFrame({ ctx, children }: { ctx: CostsContext; children: React.ReactNode }) {
-  const { d, t, f, now } = ctx;
+  const { d, t, f, now, locale } = ctx;
   return (
+    // The "?" popovers of the collector's triggers and progress (wiki AUN-ADMIN-HELP, area costs-collection)
+    <HelpTips tips={tipsFor(locale as Locale, 'costs-collection')}>
     <div className="space-y-6" data-testid="costs-page">
       <div>
         <CostsHeader d={d} t={t} f={f} now={now} />
@@ -66,12 +72,15 @@ export function CostsFrame({ ctx, children }: { ctx: CostsContext; children: Rea
       </div>
       {d && (
         <>
+          {/* The runs started from this page: seeded here, polled while one is under way */}
+          <CostJobsSync jobs={d.jobs ?? []} />
           <TokenNotice d={d} t={t} check={<CheckCollector />} />
           <BudgetNotice d={d} t={t} />
         </>
       )}
       {children}
     </div>
+    </HelpTips>
   );
 }
 

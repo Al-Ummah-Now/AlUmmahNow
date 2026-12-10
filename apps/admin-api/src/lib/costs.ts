@@ -10,6 +10,16 @@
 import {
   CF_ACCOUNTS,
   COST_ALERT_KINDS,
+  COST_JOB_VERSION,
+  costJobKey,
+  costJobProgressOf,
+  rereadJobsFor,
+  runNowDay,
+  type CostAccessCredential,
+  type CostJob,
+  type CostJobKind,
+  type CostJobOrigin,
+  type CostJobProgress,
   COST_PROVIDERS,
   mergeCostAlertSettings,
   openCostCredential,
@@ -49,7 +59,7 @@ import {
 import { apportionCents } from './opsCost';
 export { apportionCents };
 import { accountAllowanceLines, hasAiUsage, hasContainerUsage, idleBilledCloudflare, loadAccountUsage, loadAiNeuronDays, loadContainerApps, OWN_PART_METERS, STORAGE_METERS, type MeterUsage } from './cfBilling';
-import { buildLedger, loadDeeplDays, loadImportsByDay, loadPlans, loadTranscodes, loadSourceDays, mergePlansSetting, planCost, planFee } from './costLedger';
+import { buildLedger, loadCredentialsOk, loadDeeplDays, loadImportsByDay, loadPlans, loadTranscodes, loadSourceDays, mergePlansSetting, planCost, planFee } from './costLedger';
 import { billLine, centsByDay, CF_METERS, CF_PRODUCT_METERS, COST_RATES_R2_KEY, COST_RATES_SETTING_KEY, costRatesView, fixedCostsDay, validateCostRatesInput, type CfMeter, type CfMeterKey, type CostLineId, type CostRatesSetting, type CostRatesView } from '@al-ummah/shared-types';
 import type { D1Database } from './types';
 import { loadD1Limits, parseD1LimitsInput } from './d1Capacity';
@@ -65,6 +75,7 @@ export const D1_LIMITS_AUDIT_KEY = 'costs:d1-limits';
 export const PLANS_AUDIT_KEY = 'costs:plans';
 export const RATES_AUDIT_KEY = 'costs:rates';
 export const SUBSCRIPTION_AUDIT_PREFIX = 'costs:subscription:';
+export const JOB_AUDIT_PREFIX = 'costs:job:';
 
 type SecretBinding = string | { get(): Promise<string> } | undefined;
 
@@ -255,7 +266,7 @@ async function storeTest(env: CostsEnv, provider: CostProvider, result: TestResu
 }
 
 /** Seals and stores a key (replacing any), tests it, audits who and when (last4 only). */
-export async function saveCredential(env: CostsEnv, provider: CostProvider, value: string, actor: Actor, fetchImpl: typeof fetch = fetch, now = new Date()): Promise<{ view: CostCredentialView; test: TestResult }> {
+export async function saveCredential(env: CostsEnv, provider: CostProvider, value: string, actor: Actor, fetchImpl: typeof fetch = fetch, now = new Date()): Promise<{ view: CostCredentialView; test: TestResult; rereads: CostJobProgress[] }> {
   const before = await credentialRow(env, provider);
   const sealed = await sealCostCredential(provider, value, await keySource(env));
   await audit(env, `${CREDENTIAL_AUDIT_PREFIX}${provider}`, before ? { set: true, last4: before.last4 } : { set: false }, { set: true, last4: sealed.last4, action: before ? 'replaced' : 'set' }, actor, now);
@@ -269,19 +280,23 @@ export async function saveCredential(env: CostsEnv, provider: CostProvider, valu
     .run();
   const test = await testValue(env, provider, value, fetchImpl);
   await storeTest(env, provider, test, now);
-  logger.info('[Costs] Credential set', { provider, actorId: actor.id, test: test.code });
-  return { view: viewOf(provider, (await credentialRow(env, provider))!), test };
+  // A key that works reads the days it was missing for again now, not at the next daily pass
+  const rereads = test.ok ? await queueRereads(env, provider, 'credential_saved', actor, now) : [];
+  logger.info('[Costs] Credential set', { provider, actorId: actor.id, test: test.code, rereads: rereads.length });
+  return { view: viewOf(provider, (await credentialRow(env, provider))!), test, rereads };
 }
 
 /** Tests the stored key again. null when none is set. */
-export async function retestCredential(env: CostsEnv, provider: CostProvider, actor: Actor, fetchImpl: typeof fetch = fetch, now = new Date()): Promise<{ view: CostCredentialView; test: TestResult } | null> {
+export async function retestCredential(env: CostsEnv, provider: CostProvider, actor: Actor, fetchImpl: typeof fetch = fetch, now = new Date()): Promise<{ view: CostCredentialView; test: TestResult; rereads: CostJobProgress[] } | null> {
   const row = await credentialRow(env, provider);
   if (!row) return null;
   const value = await openCostCredential(row, await keySource(env));
   const test = value === null ? { ok: false, code: 'unreadable', message: 'The stored key can no longer be read; set it again' } : await testValue(env, provider, value, fetchImpl);
   await storeTest(env, provider, test, now);
   await audit(env, `${CREDENTIAL_AUDIT_PREFIX}${provider}`, null, { action: 'tested', ok: test.ok, code: test.code, last4: row.last4 }, actor, now);
-  return { view: viewOf(provider, (await credentialRow(env, provider))!, value === null), test };
+  // Passed (a permission added to the token, say): its no-access days are read again now
+  const rereads = test.ok ? await queueRereads(env, provider, 'credential_tested', actor, now) : [];
+  return { view: viewOf(provider, (await credentialRow(env, provider))!, value === null), test, rereads };
 }
 
 export async function removeCredential(env: CostsEnv, provider: CostProvider, actor: Actor, now = new Date()): Promise<boolean> {
@@ -291,6 +306,119 @@ export async function removeCredential(env: CostsEnv, provider: CostProvider, ac
   await env.COSTS_DB!.prepare('DELETE FROM cost_credentials WHERE provider = ?').bind(provider).run();
   logger.info('[Costs] Credential removed', { provider, actorId: actor.id });
   return true;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Cost jobs: manual runs, re-reads and their progress (owner 2026-12-09: "there should always be
+// manual triggers", "and progress tracking"). cost-monitor runs the jobs and moves each run's
+// cost_job_progress row on (apps/cost-monitor/src/progress.ts); the Costs page polls GET /jobs.
+// ---------------------------------------------------------------------------------------------
+
+/** A run still queued or running after this long is taken as lost: a new one may start. */
+export const RUN_STALE_MS = 30 * 60_000;
+/** How far back GET /jobs looks. */
+export const PROGRESS_WINDOW_MS = 24 * 3_600_000;
+
+export class CostJobError extends Error {
+  constructor(public code: 'not_configured', message: string) {
+    super(message);
+  }
+}
+
+/** The active run of a job key (jobKey: one run per job and day at a time), or null. */
+async function activeRun(env: CostsEnv, key: string, now: Date): Promise<CostJobProgress | null> {
+  const row = await env.COSTS_DB!.prepare("SELECT * FROM cost_job_progress WHERE job_key = ? AND status IN ('queued', 'running', 'retrying') AND updated_at >= ? ORDER BY queued_at DESC LIMIT 1")
+    .bind(key, new Date(now.getTime() - RUN_STALE_MS).toISOString())
+    .first<Record<string, unknown>>();
+  return row ? costJobProgressOf(row) : null;
+}
+
+/**
+ * Queues one job with a progress row, or hands back the run of the same job and day already under
+ * way (idempotent by jobKey). Throws CostJobError when there is no queue here; a send that fails
+ * marks the row failed and throws, so the caller decides whether that fails its request.
+ */
+export async function queueCostJob(env: CostsEnv, spec: { job: CostJobKind; day?: string; credential?: CostAccessCredential | null; origin: CostJobOrigin }, actor: Actor, now = new Date()): Promise<{ progress: CostJobProgress; reused: boolean }> {
+  if (!env.COST_JOBS_QUEUE) throw new CostJobError('not_configured', 'The cost jobs queue is not bound here');
+  const body: CostJob = { v: COST_JOB_VERSION, job: spec.job, at: now.toISOString(), ...(spec.day ? { day: spec.day } : {}), run: crypto.randomUUID() };
+  const key = costJobKey(body);
+  const active = await activeRun(env, key, now);
+  if (active) return { progress: active, reused: true };
+  const at = now.toISOString();
+  await env.COSTS_DB!.prepare(
+    `INSERT INTO cost_job_progress (id, job, day, job_key, credential, origin, requested_by, status, step, done, total, queued_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', NULL, 0, 0, ?, ?)`,
+  )
+    .bind(body.run, spec.job, spec.day ?? null, key, spec.credential ?? null, spec.origin, actor.id, at, at)
+    .run();
+  try {
+    await env.COST_JOBS_QUEUE.send(body, { contentType: 'json' });
+  } catch (error) {
+    const detail = 'Could not queue the job';
+    await env.COSTS_DB!.prepare("UPDATE cost_job_progress SET status = 'failed', detail = ?, finished_at = ?, updated_at = ? WHERE id = ?").bind(detail, at, at, body.run).run();
+    logger.warn('[Costs] Could not queue a cost job', { job: spec.job, day: spec.day, origin: spec.origin, error: error instanceof Error ? error.message.slice(0, 200) : String(error) });
+    throw error;
+  }
+  const row = await env.COSTS_DB!.prepare('SELECT * FROM cost_job_progress WHERE id = ?').bind(body.run).first<Record<string, unknown>>();
+  return { progress: costJobProgressOf(row ?? { id: body.run, job: spec.job, day: spec.day, origin: spec.origin, status: 'queued', queued_at: at, updated_at: at }), reused: false };
+}
+
+/**
+ * After a credential is saved or tested and passed: queue the jobs that read its no-access days again
+ * (rereadJobsFor: Containers and Workers AI for yesterday, for the Cloudflare tokens). Never fails
+ * the save: no queue, or a send that fails, is a warning and an empty list.
+ */
+async function queueRereads(env: CostsEnv, provider: CostProvider, origin: CostJobOrigin, actor: Actor, now: Date): Promise<CostJobProgress[]> {
+  const jobs = rereadJobsFor(provider, now);
+  if (!jobs.length || !env.COST_JOBS_QUEUE) return [];
+  const out: CostJobProgress[] = [];
+  for (const j of jobs) {
+    try {
+      out.push((await queueCostJob(env, { ...j, credential: provider, origin }, actor, now)).progress);
+    } catch (error) {
+      logger.warn('[Costs] Re-read after the credential change not queued; the hourly pass reads the days', { provider, job: j.job, error: error instanceof Error ? error.message.slice(0, 200) : String(error) });
+    }
+  }
+  return out;
+}
+
+/** "Run now" on the Costs page (ops:manage): one job as its cron runs it (runNowDay), audited. */
+export async function runCostJobNow(env: CostsEnv, job: CostJobKind, actor: Actor, now = new Date()): Promise<{ progress: CostJobProgress; reused: boolean }> {
+  const day = runNowDay(job, now);
+  const out = await queueCostJob(env, { job, day, origin: 'run_now' }, actor, now);
+  if (!out.reused) await audit(env, `${JOB_AUDIT_PREFIX}${job}`, null, { action: 'run_now', job, ...(day ? { day } : {}), run: out.progress.id }, actor, now);
+  logger.info('[Costs] Job run requested', { job, day, actorId: actor.id, reused: out.reused });
+  return out;
+}
+
+/**
+ * "Read again now" on a No access notice (ops:manage): the jobs that read the credential's no-access
+ * days again (an empty list for a credential nothing re-reads), audited like the credential actions.
+ */
+export async function readDaysAgain(env: CostsEnv, credential: CostAccessCredential, actor: Actor, now = new Date()): Promise<{ runs: CostJobProgress[]; reused: boolean }> {
+  const jobs = rereadJobsFor(credential, now);
+  const runs: CostJobProgress[] = [];
+  let reused = true;
+  for (const j of jobs) {
+    const out = await queueCostJob(env, { ...j, credential, origin: 'read_again' }, actor, now);
+    runs.push(out.progress);
+    reused &&= out.reused;
+  }
+  if (runs.length && !reused) await audit(env, `${CREDENTIAL_AUDIT_PREFIX}${credential}`, null, { action: 'read_again', jobs: jobs.map((j) => `${j.job}:${j.day}`), runs: runs.map((r) => r.id) }, actor, now);
+  logger.info('[Costs] Read again requested', { credential, actorId: actor.id, runs: runs.length, reused });
+  return { runs, reused: runs.length > 0 && reused };
+}
+
+/** The runs asked for in the last day, newest first (the page's progress lines). Empty before migration 0009. */
+export async function costJobProgress(env: CostsEnv, now = new Date()): Promise<CostJobProgress[]> {
+  const rows = await env.COSTS_DB!.prepare('SELECT * FROM cost_job_progress WHERE queued_at >= ? ORDER BY queued_at DESC LIMIT 40')
+    .bind(new Date(now.getTime() - PROGRESS_WINDOW_MS).toISOString())
+    .all<Record<string, unknown>>()
+    .catch((error: unknown) => {
+      if (/no such table/i.test(String((error as Error)?.message))) return { results: [] as Record<string, unknown>[] };
+      throw error;
+    });
+  return (rows.results ?? []).map(costJobProgressOf);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -910,15 +1038,16 @@ export async function costsDashboard(env: CostsEnv, now = new Date()) {
     chartEnvDays.set('production', m);
   }
   // COSTS-ACCURACY: every vendor and product with its days, provenance, quotas and access
-  const [aiDays, deeplDays, sourceDays, importsByDay, transcodes, aiByFeature] = await Promise.all([
+  const [aiDays, deeplDays, sourceDays, importsByDay, transcodes, aiByFeature, credentialsOk] = await Promise.all([
     loadAiNeuronDays(env.COSTS_DB, env.REPORTS_DB, `${month}-01`),
     loadDeeplDays(env.REPORTS_DB, `${month}-01`),
     loadSourceDays(env.COSTS_DB, month),
     loadImportsByDay(env.REPORTS_DB, `${month}-01`),
     loadTranscodes(env.SEARCH_DB, month),
     loadAiByFeature(env.REPORTS_DB, now),
+    loadCredentialsOk(env.COSTS_DB),
   ]);
-  const ledger = buildLedger({ now, coveredUntil, meterDays, billed, ai: aiDays, deepl: deeplDays, productDays, fixedItems: fixed.items, sourceDays, plans, resendPlan: settings.resendPlan, importsByDay, transcodes, meters, planUsd });
+  const ledger = buildLedger({ now, coveredUntil, meterDays, billed, ai: aiDays, deepl: deeplDays, productDays, fixedItems: fixed.items, sourceDays, credentialsOk, plans, resendPlan: settings.resendPlan, importsByDay, transcodes, meters, planUsd });
   // The chart's Containers and Workers AI this month as billed (the ledger: included egress, Neurons and
   // vCPU applied), not container_usage_daily's list price; earlier months keep their own figures
   const billedDays = (id: CostLineId, list: DayCost[]) => {

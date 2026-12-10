@@ -4,5 +4,6 @@
  */
 import type { HelpArea } from '../../src/types.ts';
 import platformSettings from './platform-settings.json' with { type: 'json' };
+import costsCollection from './costs-collection.json' with { type: 'json' };
 
-export const VIDEOS_ADMIN_HELP: readonly HelpArea[] = [platformSettings as HelpArea];
+export const VIDEOS_ADMIN_HELP: readonly HelpArea[] = [platformSettings as HelpArea, costsCollection as HelpArea];

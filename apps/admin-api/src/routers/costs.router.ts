@@ -21,9 +21,12 @@
  *   DELETE /fixed/:id                (ops:manage)
  *   GET    /rates                    the vendor and Cloudflare rates: setting, effective today, built-in (ops:read or media:manage)
  *   PUT    /rates                    { overrides, scheduled } the admin-managed rates, mirrored to global_settings (ops:manage)
+ *   GET    /jobs                     the runs asked for in the last day, with their progress (the page polls it)
+ *   POST   /jobs/:job/run            "Run now": queue one collector job, or hand back the run already under way (ops:manage)
+ *   POST   /access/:credential/read-again   "Read again now": queue the jobs that read the credential's no-access days (ops:manage)
  */
 import { Hono, type Context } from 'hono';
-import { isCostProvider, parseFixedCostInput, validateCostCredential } from '@al-ummah/shared-types';
+import { COST_ACCESS_CREDENTIALS, isCostJobKind, isCostProvider, parseFixedCostInput, rereadJobsFor, validateCostCredential, type CostAccessCredential } from '@al-ummah/shared-types';
 import { createFixedCost, deleteFixedCost, listFixedCosts, updateFixedCost } from '../lib/fixedCosts';
 import { apiError } from '../lib/api-error';
 import { hasPermission, normalizeRoles } from '../lib/roles';
@@ -38,7 +41,11 @@ import {
   removeCredential,
   retestCredential,
   checkCollectorAgain,
+  costJobProgress,
+  CostJobError,
   costRates,
+  readDaysAgain,
+  runCostJobNow,
   saveCostRates,
   saveCredential,
   saveD1Limits,
@@ -120,6 +127,8 @@ app.get('/', async (c) => {
       // Admins who cannot manage see only whether each connection is set (no who/last4)
       connections: (await listCredentials(c.env as never)).map((v) => (manage ? v : { provider: v.provider, set: v.set, last4: null, updatedBy: null, updatedByName: null, updatedAt: null, test: v.test ? { ...v.test, message: '' } : null })),
       me: await mySubscription(c.env as never, c.get('auth')?.userId ?? ''),
+      // The runs asked for in the last day (Run now, Read again now, the re-read after a credential change)
+      jobs: await costJobProgress(c.env as never),
     },
   });
 });
@@ -155,6 +164,37 @@ app.post('/collector/check', async (c) => {
   const out = await checkCollectorAgain(c.env as never, actorOf(c.get('auth')));
   if (!out.queued && !out.tested) return apiError(c, 503, 'unavailable', { error: 'Nothing to run: no job queue here and no token set' });
   return c.json({ success: true, result: out });
+});
+
+// The runs someone asked for, newest first, with their progress (polled while one is under way)
+app.get('/jobs', async (c) => c.json({ success: true, result: await costJobProgress(c.env as never) }));
+
+const notConfigured = (c: C, error: unknown) =>
+  error instanceof CostJobError ? apiError(c, 503, 'not_configured', { error: error.message }) : apiError(c, 503, 'unavailable', { error: 'Could not queue the job; try again' });
+
+// "Run now": one collector job as its cron runs it; a second press while it runs hands back that run
+app.post('/jobs/:job/run', async (c) => {
+  if (!canManage(c)) return forbidden(c);
+  const job = c.req.param('job');
+  if (!isCostJobKind(job)) return bad(c, 'job must be hourly, daily, containers, bunny, resend, account, ai or plans');
+  try {
+    return c.json({ success: true, result: await runCostJobNow(c.env as never, job, actorOf(c.get('auth'))) });
+  } catch (error) {
+    return notConfigured(c, error);
+  }
+});
+
+// "Read again now" on a No access notice: the jobs that read that credential's no-access days again
+app.post('/access/:credential/read-again', async (c) => {
+  if (!canManage(c)) return forbidden(c);
+  const credential = c.req.param('credential');
+  if (!(COST_ACCESS_CREDENTIALS as readonly string[]).includes(credential)) return bad(c, 'credential must be cloudflare, cloudflare_old, bunny, resend or deepl');
+  if (!rereadJobsFor(credential as CostAccessCredential, new Date()).length) return bad(c, 'Nothing reads these days again: their figure comes with the next reading', 'not_rereadable');
+  try {
+    return c.json({ success: true, result: await readDaysAgain(c.env as never, credential as CostAccessCredential, actorOf(c.get('auth'))) });
+  } catch (error) {
+    return notConfigured(c, error);
+  }
 });
 
 app.delete('/credentials/:provider', async (c) => {

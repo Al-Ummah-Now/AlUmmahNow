@@ -13,27 +13,19 @@
  * never double counts. With no queue bound (local dev, tests) a cron runs its jobs inline.
  * A job with no credential to use is skipped, never failed: the Costs page asks for the key.
  */
-import { parseCostAlertSettings, reportNeedsAction, resolveNeedsAction, type ErrorReporterEnv, type ExecutionContextLike } from '@al-ummah/shared-types';
+import { COST_JOB_KINDS, COST_JOB_VERSION, costJobKey, parseCostAlertSettings, reportNeedsAction, resolveNeedsAction, type CostJob, type CostJobKind, type ErrorReporterEnv, type ExecutionContextLike } from '@al-ummah/shared-types';
 import { cloudflareToken, recordCollectorState, storedCredential, type CredentialEnv } from './credentials';
 import { parseEnvs } from './manifest';
 import { bunnyDayRow, countResendEmails, fetchAccountUsage, fetchAnalyticsBill, fetchBunnyMonthCharges, fetchContainers, monthBefore, ProductFetchError, resendDayRow, upsertAccountUsage, upsertContainerDays, upsertProductRows } from './products';
 import { logger } from './logger';
 import { loadRatesSetting } from './pricing';
-import { type DayToken, daysToFinalize, movedFrom, fetchAiUsage, fetchPlans, recordPlansDetected, recordSourceDay, refusalOf, tokenForDay, upsertAiUsage } from './accuracy';
+import { type DayToken, daysToFinalize, daysToRetry, movedFrom, fetchAiUsage, fetchPlans, recordPlansDetected, recordSourceDay, refusalOf, tokenForDay, upsertAiUsage } from './accuracy';
+import { NO_PROGRESS, rangeOf, runProgress, type JobProgress } from './progress';
 import type { CostSource } from '@al-ummah/shared-types';
 
-export const COST_JOB_VERSION = 1;
-export const COST_JOB_KINDS = ['hourly', 'daily', 'containers', 'bunny', 'resend', 'account', 'ai', 'plans'] as const;
-export type CostJobKind = (typeof COST_JOB_KINDS)[number];
-
-export interface CostJob {
-  v: typeof COST_JOB_VERSION;
-  job: CostJobKind;
-  /** The cron time the job was planned for (ISO); hourly/daily windows are relative to it. */
-  at: string;
-  /** Product jobs: the UTC day to pull. */
-  day?: string;
-}
+// The job's shape is shared with admin-api, which queues manual runs (shared-types cost-jobs.ts)
+export { COST_JOB_KINDS, COST_JOB_VERSION };
+export type { CostJob, CostJobKind };
 
 /** Keep equal to max_retries + 1 of the cost-jobs consumer in wrangler*.jsonc. */
 export const MAX_ATTEMPTS = 6;
@@ -48,6 +40,8 @@ export function isCostJob(body: unknown): body is CostJob {
   if (b.v !== COST_JOB_VERSION || typeof b.job !== 'string' || !(COST_JOB_KINDS as readonly string[]).includes(b.job)
     || typeof b.at !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(b.at)
     || !Number.isFinite(Date.parse(b.at))) return false;
+  // A manual run's progress row id (admin-api: crypto.randomUUID())
+  if (b.run !== undefined && (typeof b.run !== 'string' || !/^[A-Za-z0-9-]{8,64}$/.test(b.run))) return false;
   if (b.day === undefined) return true;
   if (typeof b.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(b.day)) return false;
   const day = new Date(b.day);
@@ -60,7 +54,7 @@ export function isCostJob(body: unknown): body is CostJob {
  * updates it and counts up; the next good hour resolves it), not one item per hour: production
  * had 66 open "Cost collection failed" items for one cause (2026-11-18). Day jobs keep one per day.
  */
-export const jobKey = (j: Pick<CostJob, 'job' | 'day' | 'at'>) => (j.job === 'hourly' ? 'cost-job:hourly' : `cost-job:${j.job}:${j.day ?? j.at.slice(0, 13)}`);
+export const jobKey = costJobKey;
 
 /**
  * A provider refused the credential (HTTP 401/403): a configuration problem, not a passing one.
@@ -112,11 +106,12 @@ export interface JobOutcome {
   permanent?: boolean;
 }
 
-export type JobRunner = (job: CostJob, env: JobsEnv, ctx: ExecutionContextLike | undefined, fetchImpl: typeof fetch) => Promise<JobOutcome>;
+export type JobRunner = (job: CostJob, env: JobsEnv, ctx: ExecutionContextLike | undefined, fetchImpl: typeof fetch, progress?: JobProgress) => Promise<JobOutcome>;
 
 /** Product jobs. hourly/daily are wired in by index.ts (collect.ts), so this module has no cycle. */
-export async function runProductJob(job: CostJob, env: JobsEnv, fetchImpl: typeof fetch, now = new Date()): Promise<JobOutcome> {
+export async function runProductJob(job: CostJob, env: JobsEnv, fetchImpl: typeof fetch, now = new Date(), progress: JobProgress = NO_PROGRESS): Promise<JobOutcome> {
   const day = job.day ?? dayOf(now);
+  const today = dayOf(now);
   try {
     if (job.job === 'containers') {
       if (!env.CLOUDFLARE_ACCOUNT_ID) return { status: 'skipped', detail: 'no Cloudflare account configured' };
@@ -128,6 +123,15 @@ export async function runProductJob(job: CostJob, env: JobsEnv, fetchImpl: typeo
         await recordSourceDay(env.COSTS_DB, { source: 'containers', accountId: t.accountId, day, state: 'no_access', credential: t.credential, reason: 'no_token' }, now);
         return { status: 'skipped', detail: t.credential === 'cloudflare_old' ? 'no token for the account before the move' : 'no Cloudflare token' };
       }
+      // What this run reads: its day, then (a closed day) the month's days collected before per-app
+      // rows existed and the month's days not final yet; (today) the no-access days whose credential
+      // was set or passed a test since they were tried (daysToRetry: the rest of a re-read the daily
+      // pass's MAX_FINALIZE left, or one whose queued run never came)
+      const backfill = day === today ? [] : await containerDaysToBackfill(env.COSTS_DB, day);
+      const earlierDays = (await earlierToRead(env, 'containers', day, today)).filter((d) => !backfill.includes(d));
+      const total = 1 + backfill.length + earlierDays.length;
+      let done = 0;
+      await progress.update({ step: 'day', done, total, ...rangeOf([day, ...backfill, ...earlierDays]) });
       let rows;
       try {
         rows = await fetchContainers(t.token, t.accountId, day, parseEnvs(env.COLLECT_ENVS), fetchImpl, rates);
@@ -137,32 +141,43 @@ export async function runProductJob(job: CostJob, env: JobsEnv, fetchImpl: typeo
         // Today's running total is refreshed every hour and yesterday's final pass runs daily: a
         // rate-limited hour is skipped, not retried into the same limit and flagged (prod
         // 2026-11-18: 23 flags for one day). The daily pass still retries and flags.
-        if (error instanceof ProductFetchError && error.status === 429 && day === dayOf(now)) return { status: 'skipped', detail: 'Containers API rate-limited; next hour' };
+        if (error instanceof ProductFetchError && error.status === 429 && day === today) return { status: 'skipped', detail: 'Containers API rate-limited; next hour' };
         throw error;
       }
       await upsertContainerDays(env.COSTS_DB, rows.apps, now);
       await upsertProductRows(env.COSTS_DB, rows.rows, now);
-      await recordSourceDay(env.COSTS_DB, { source: 'containers', accountId: t.accountId, day, state: day < dayOf(now) ? 'final' : 'measured', credential: t.credential }, now);
+      await recordSourceDay(env.COSTS_DB, { source: 'containers', accountId: t.accountId, day, state: day < today ? 'final' : 'measured', credential: t.credential }, now);
+      await progress.update({ step: backfill.length + earlierDays.length ? 'earlier' : 'day', done: ++done });
       // Days of the month collected before per-app rows existed: fetched once, so the month's
       // Containers lines (and their allowances) count the whole month, not just the days since
       let backfilled = 0;
       // (the daily pass only: a day Cloudflare no longer has is asked for at most once a day)
-      for (const earlier of day === dayOf(now) ? [] : await containerDaysToBackfill(env.COSTS_DB, day)) {
+      for (const earlier of backfill) {
         const et = await tokenForDay(env, earlier);
-        if (!et.token) continue;
-        const more = await fetchContainers(et.token, et.accountId, earlier, parseEnvs(env.COLLECT_ENVS), fetchImpl, rates);
-        await upsertContainerDays(env.COSTS_DB, more.apps, now);
-        await upsertProductRows(env.COSTS_DB, more.rows, now);
-        await recordSourceDay(env.COSTS_DB, { source: 'containers', accountId: et.accountId, day: earlier, state: 'final', credential: et.credential }, now);
-        backfilled++;
+        if (et.token) {
+          const more = await fetchContainers(et.token, et.accountId, earlier, parseEnvs(env.COLLECT_ENVS), fetchImpl, rates);
+          await upsertContainerDays(env.COSTS_DB, more.apps, now);
+          await upsertProductRows(env.COSTS_DB, more.rows, now);
+          await recordSourceDay(env.COSTS_DB, { source: 'containers', accountId: et.accountId, day: earlier, state: 'final', credential: et.credential }, now);
+          backfilled++;
+        }
+        await progress.update({ done: ++done });
       }
       // The month's closed days not read as final yet (the old account's before the move, once its token is set)
-      if (day !== dayOf(now)) backfilled += await finalizeEarlier(env, 'containers', day, now, async (et, earlier) => {
-        const more = await fetchContainers(et.token, et.accountId, earlier, parseEnvs(env.COLLECT_ENVS), fetchImpl, rates);
-        await upsertContainerDays(env.COSTS_DB, more.apps, now);
-        await upsertProductRows(env.COSTS_DB, more.rows, now);
-      });
-      return { status: 'ok', rows: rows.apps.length + rows.rows.length, detail: `token ${source}${backfilled ? `; backfilled ${backfilled} day(s)` : ''}` };
+      const finalized = await finalizeEarlier(
+        env,
+        'containers',
+        earlierDays,
+        now,
+        async (et, earlier) => {
+          const more = await fetchContainers(et.token, et.accountId, earlier, parseEnvs(env.COLLECT_ENVS), fetchImpl, rates);
+          await upsertContainerDays(env.COSTS_DB, more.apps, now);
+          await upsertProductRows(env.COSTS_DB, more.rows, now);
+        },
+        () => progress.update({ done: ++done }),
+      );
+      backfilled += finalized.read;
+      return { status: 'ok', rows: rows.apps.length + rows.rows.length, detail: `token ${source}${backfilled ? `; backfilled ${backfilled} day(s)` : ''}${finalized.unread ? `; ${finalized.unread} day(s) still not readable` : ''}` };
     }
     if (job.job === 'account') {
       // The whole account's billable usage, month to date (other projects on the account included)
@@ -198,7 +213,7 @@ export async function runProductJob(job: CostJob, env: JobsEnv, fetchImpl: typeo
         throw error;
       }
       // A day before this month's start (the daily pass of the 1st for the 31st) cannot be split from one figure
-      if (day.slice(0, 7) !== dayOf(now).slice(0, 7)) return { status: 'skipped', detail: 'previous month is closed' };
+      if (day.slice(0, 7) !== today.slice(0, 7)) return { status: 'skipped', detail: 'previous month is closed' };
       const earlier = await monthBefore(env.COSTS_DB, 'bunny', day, 'cost_usd');
       await upsertProductRows(env.COSTS_DB, [bunnyDayRow(day, charges, earlier)], now);
       // Bunny's figure is the month so far: a day is final only once the month is closed
@@ -222,13 +237,17 @@ export async function runProductJob(job: CostJob, env: JobsEnv, fetchImpl: typeo
       const settings = parseCostAlertSettings((await env.COSTS_DB.prepare("SELECT value FROM cost_settings WHERE key = 'alerts'").first<{ value: string }>())?.value);
       const earlier = await monthBefore(env.COSTS_DB, 'resend', day, 'quantity');
       await upsertProductRows(env.COSTS_DB, [resendDayRow(day, count, earlier, settings.resendPlan)], now);
-      await recordSourceDay(env.COSTS_DB, { source: 'resend', accountId: '', day, state: complete && day < dayOf(now) ? 'final' : 'measured', credential: 'resend' }, now);
+      await recordSourceDay(env.COSTS_DB, { source: 'resend', accountId: '', day, state: complete && day < today ? 'final' : 'measured', credential: 'resend' }, now);
       return { status: 'ok', rows: 1, detail: complete ? undefined : 'count capped at the page limit' };
     }
     if (job.job === 'ai') {
       if (!env.CLOUDFLARE_ACCOUNT_ID) return { status: 'skipped', detail: 'no Cloudflare account configured' };
       const read = async (t: DayToken, d: string) => upsertAiUsage(env.COSTS_DB, t.accountId, d, await fetchAiUsage(t.token, t.accountId, d, fetchImpl), now);
       const t = await tokenForDay(env, day);
+      // Yesterday's final pass reads the month's days not final yet; today's hourly pass, the no-access days whose credential was set since
+      const earlierDays = await earlierToRead(env, 'workers_ai', day, today);
+      let done = 0;
+      await progress.update({ step: 'day', done, total: 1 + earlierDays.length, ...rangeOf([day, ...earlierDays]) });
       let rows = 0;
       if (!t.token) {
         await recordSourceDay(env.COSTS_DB, { source: 'workers_ai', accountId: t.accountId, day, state: 'no_access', credential: t.credential, reason: 'no_token' }, now);
@@ -240,10 +259,12 @@ export async function runProductJob(job: CostJob, env: JobsEnv, fetchImpl: typeo
           if (refused) await recordSourceDay(env.COSTS_DB, { source: 'workers_ai', accountId: t.accountId, day, state: 'no_access', credential: t.credential, ...refused }, now);
           throw error;
         }
-        await recordSourceDay(env.COSTS_DB, { source: 'workers_ai', accountId: t.accountId, day, state: day < dayOf(now) ? 'final' : 'measured', credential: t.credential }, now);
+        await recordSourceDay(env.COSTS_DB, { source: 'workers_ai', accountId: t.accountId, day, state: day < today ? 'final' : 'measured', credential: t.credential }, now);
       }
-      const more = day === dayOf(now) ? 0 : await finalizeEarlier(env, 'workers_ai', day, now, async (et, d) => void (await read(et, d)));
-      return { status: t.token ? 'ok' : 'skipped', rows, detail: t.token ? (more ? `finalized ${more} earlier day(s)` : undefined) : 'no token for the account that ran this day' };
+      await progress.update({ step: earlierDays.length ? 'earlier' : 'day', done: ++done });
+      const more = await finalizeEarlier(env, 'workers_ai', earlierDays, now, async (et, d) => void (await read(et, d)), () => progress.update({ done: ++done }));
+      const said = [more.read ? `finalized ${more.read} earlier day(s)` : '', more.unread ? `${more.unread} day(s) still not readable` : ''].filter(Boolean).join('; ');
+      return { status: t.token ? 'ok' : 'skipped', rows, detail: t.token ? said || undefined : ['no token for the account that ran this day', said].filter(Boolean).join('; ') };
     }
     if (job.job === 'plans') {
       const { token } = await cloudflareToken(env);
@@ -286,19 +307,34 @@ export async function containerDaysToBackfill(db: D1Database, day: string): Prom
 }
 
 /**
- * Reads the month's closed days of a source that are not final yet (at most MAX_FINALIZE per run,
- * oldest first), each with the token of the account that ran it. A day without that account's
- * token is recorded as no access (the page says so) and skipped; a refused one too. Returns the
- * days read.
+ * The month's earlier days a pass of `day` reads again. The closed-day pass (yesterday, daily or
+ * queued by admin-api after a credential was set): every day not final yet, oldest first, at most
+ * MAX_FINALIZE. The hourly pass (today): only no-access days whose credential was set or passed a
+ * test since they were tried (daysToRetry), so a refused key is not asked again every hour while
+ * a re-read the closed-day pass cut short, or one whose queued run never came, finishes within the
+ * hour.
  */
 export const MAX_FINALIZE = 10;
 
-async function finalizeEarlier(env: JobsEnv, source: CostSource, day: string, now: Date, read: (t: DayToken, earlier: string) => Promise<void>): Promise<number> {
+async function earlierToRead(env: JobsEnv, source: CostSource, day: string, today: string): Promise<string[]> {
+  const days = day === today ? await daysToRetry(env.COSTS_DB, source, day) : await daysToFinalize(env.COSTS_DB, source, day, movedFrom(env)?.day ?? null);
+  return days.slice(0, MAX_FINALIZE);
+}
+
+/**
+ * Reads earlier days of a source, each with the token of the account that ran it. A day without
+ * that account's token is recorded as no access (the page says so) and skipped; a refused one too.
+ * Returns the days read and the days still not readable.
+ */
+async function finalizeEarlier(env: JobsEnv, source: CostSource, days: string[], now: Date, read: (t: DayToken, earlier: string) => Promise<void>, onDay: () => Promise<void> = async () => undefined): Promise<{ read: number; unread: number }> {
   let read_ = 0;
-  for (const earlier of (await daysToFinalize(env.COSTS_DB, source, day, movedFrom(env)?.day ?? null)).slice(0, MAX_FINALIZE)) {
+  let unread = 0;
+  for (const earlier of days) {
     const t = await tokenForDay(env, earlier);
     if (!t.token) {
       await recordSourceDay(env.COSTS_DB, { source, accountId: t.accountId, day: earlier, state: 'no_access', credential: t.credential, reason: 'no_token' }, now);
+      unread++;
+      await onDay();
       continue;
     }
     try {
@@ -307,12 +343,15 @@ async function finalizeEarlier(env: JobsEnv, source: CostSource, day: string, no
       const refused = refusalOf(error, source === 'containers' ? 'containers' : 'analytics');
       if (!refused) throw error;
       await recordSourceDay(env.COSTS_DB, { source, accountId: t.accountId, day: earlier, state: 'no_access', credential: t.credential, ...refused }, now);
+      unread++;
+      await onDay();
       continue;
     }
     await recordSourceDay(env.COSTS_DB, { source, accountId: t.accountId, day: earlier, state: 'final', credential: t.credential }, now);
     read_++;
+    await onDay();
   }
-  return read_;
+  return { read: read_, unread };
 }
 
 /** Why the account totals are missing, as the job run and the Costs page say it. */
@@ -373,9 +412,12 @@ export async function handleJob(
   fetchImpl: typeof fetch = fetch,
 ): Promise<'ack' | 'retry'> {
   const started = new Date();
+  // A run someone asked for reports its progress (cost_job_progress); a scheduled one has no row
+  const progress = runProgress(env.COSTS_DB, job);
+  await progress?.start(attempts, started);
   let outcome: JobOutcome;
   try {
-    outcome = await run(job, env, ctx, fetchImpl);
+    outcome = await run(job, env, ctx, fetchImpl, progress ?? NO_PROGRESS);
   } catch (error) {
     outcome = { status: 'failed', detail: error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300) };
   }
@@ -385,6 +427,7 @@ export async function handleJob(
       const { source } = await cloudflareToken(env).catch(() => ({ source: 'none' as const }));
       await recordCollectorState(env.COSTS_DB, { tokenSource: source, job: job.job, status: outcome.status }, new Date());
     }
+    await progress?.finish(outcome.status, outcome.detail);
     // The standing hourly item is closed by the next good hour, whatever attempt it took
     if (attempts > 1 || job.job === 'hourly') resolveNeedsAction(env, ctx, jobKey(job), fetchImpl);
     // A refused credential's standing item is closed by the next good run of that kind (a fixed key)
@@ -393,9 +436,11 @@ export async function handleJob(
   }
   if (!outcome.permanent && !isCredentialRefusal(outcome.detail) && attempts < MAX_ATTEMPTS) {
     logger.warn('[ops] Cost job failed; will retry', { job: job.job, day: job.day, attempts, error: outcome.detail });
+    await progress?.retrying(attempts, outcome.detail);
     return 'retry';
   }
   logger.error('[ops] Cost job failed for good', { alert: 'cost_job_failed', job: job.job, day: job.day, attempts, error: outcome.detail });
+  await progress?.finish('failed', outcome.detail ?? 'failed');
   flagJobFailure(env, ctx, job, outcome.detail ?? 'failed', fetchImpl);
   return 'ack';
 }
@@ -439,6 +484,7 @@ export async function consumeJobs(
     }
     if (isDlq) {
       flagJobFailure(env, ctx, msg.body, 'the job was dead-lettered', fetchImpl);
+      await runProgress(env.COSTS_DB, msg.body)?.finish('failed', 'the job was dead-lettered');
       msg.ack();
       continue;
     }
