@@ -139,14 +139,25 @@ function build(commit: string, opts: { pictures?: number; dropId?: string; arExt
 	return { files, manifest };
 }
 
+/**
+ * The file a request asks for under `base` (a URL ending in /), or null: the URL is parsed and its origin
+ * and path compared exactly, never as a substring.
+ */
+function fileUnder(url: string, base: string): string | null {
+	const u = new URL(url);
+	const b = new URL(base);
+	if (u.protocol !== b.protocol || u.hostname !== b.hostname || u.port !== b.port || !u.pathname.startsWith(b.pathname) || u.search || u.hash) return null;
+	return u.pathname.slice(b.pathname.length) || null;
+}
+
 /** GitHub's raw host serving one build (or, per file, another), with ETags. */
 function serve(current: () => Map<string, Uint8Array>, calls: string[] = []) {
 	globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 		const url = String(input);
 		if (await recordIngest(url, init)) return new Response(null, { status: 202 });
 		calls.push(url);
-		if (!url.startsWith(`${DIST}/videos-admin/`)) return new Response(null, { status: 404 });
-		const file = url.slice(`${DIST}/videos-admin/`.length);
+		const file = fileUnder(url, `${DIST}/videos-admin/`);
+		if (!file) return new Response(null, { status: 404 });
 		const body = current().get(file);
 		if (!body) return new Response('not found', { status: 404 });
 		const etag = `"${sha(body).slice(0, 12)}"`;
@@ -434,7 +445,7 @@ describe('help sync', () => {
 		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 			const url = String(input);
 			if (await recordIngest(url, init)) return new Response(null, { status: 202 });
-			const file = url.slice(`${DIST}/videos-admin/`.length);
+			const file = fileUnder(url, `${DIST}/videos-admin/`) ?? '';
 			if (file === 'bundle.ar.json' && failures-- > 0) return new Response('busy', { status: 503 });
 			return new Response(a.files.get(file) ?? null, { status: a.files.has(file) ? 200 : 404 });
 		}) as typeof fetch;
@@ -453,7 +464,7 @@ describe('help sync', () => {
 		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 			const url = String(input);
 			if (await recordIngest(url, init)) return new Response(null, { status: 202 });
-			const file = url.slice(`${DIST}/videos-admin/`.length);
+			const file = fileUnder(url, `${DIST}/videos-admin/`) ?? '';
 			if (file === 'bundle.en.json') return new Response('down', { status: 503 });
 			return new Response(a.files.get(file) ?? null, { status: a.files.has(file) ? 200 : 404 });
 		}) as typeof fetch;
@@ -671,21 +682,22 @@ describe('help sync', () => {
 			const url = String(input);
 			if (await recordIngest(url, init)) return new Response(null, { status: 202 });
 			seen.push({ url, init });
-			if (url === 'https://api.github.com/repos/Al-Ummah-Now/AlUmmahNowWiki/commits/help-dist') {
+			const u = new URL(url);
+			if (u.hostname === 'api.github.com' && u.pathname === '/repos/Al-Ummah-Now/AlUmmahNowWiki/commits/help-dist') {
 				if (apiDown) return new Response('rate limited', { status: 403 });
 				if (new Headers(init?.headers).get('if-none-match') === '"h1"') return new Response(null, { status: 304 });
 				return new Response(head, { status: 200, headers: { etag: '"h1"' } });
 			}
-			const file = url.startsWith(raw) ? url.slice(raw.length) : url.startsWith(branch) ? url.slice(branch.length) : null;
+			const file = fileUnder(url, raw) ?? fileUnder(url, branch);
 			return file && a.files.has(file) ? new Response(a.files.get(file)!, { status: 200, headers: { etag: '"m1"' } }) : new Response('not found', { status: 404 });
 		}) as typeof fetch;
 		const t = Date.now();
 		assert.equal((await checkHelpWiki(env as never, t))!.result, 'queued');
 		await drain(env, queue);
 		assert.equal((bucket.json(keys.current) as AdminHelpPointer).commit, a.manifest.commit);
-		const files = seen.filter((x) => x.url.includes('raw.githubusercontent.com'));
+		const files = seen.filter((x) => new URL(x.url).hostname === 'raw.githubusercontent.com');
 		assert.ok(files.length >= 4);
-		for (const f of files) assert.ok(f.url.startsWith(raw), f.url);
+		for (const f of files) assert.ok(fileUnder(f.url, raw), f.url);
 		for (const f of seen) {
 			assert.equal(f.init?.cache, 'no-store');
 			assert.ok(f.init?.signal instanceof AbortSignal);
@@ -702,7 +714,7 @@ describe('help sync', () => {
 		apiDown = true;
 		seen.length = 0;
 		assert.equal((await checkHelpWiki(env as never, t + 600_000))!.result, 'unchanged');
-		assert.ok(seen.some((x) => x.url === `${branch}manifest.json`));
+		assert.ok(seen.some((x) => fileUnder(x.url, branch) === 'manifest.json'));
 	});
 
 	it('writes only a full commit SHA to status.json', async () => {
