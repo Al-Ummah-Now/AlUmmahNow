@@ -13,6 +13,7 @@ import { startAdminListsRebuild, runAdminListsStep } from '../src/lib/admin/admi
 import { OWNERSHIP_REBUILD_JOB, startOwnershipRebuild } from '../src/lib/search/ownershipRebuild';
 import { SEARCH_RECONCILE_JOB, runSearchReconcileStep, startSearchReconcile } from '../src/lib/search/backfill';
 import { ADMIN_LISTS_LEASE_KEY, PASS_LEASE_MS, searchPassLeaseKey, withPassLease } from '../src/lib/search/passLease';
+import { createProcessingInternalRouter } from '../src/endpoints/video/processingInternal';
 import { JobsQueue } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 
@@ -73,14 +74,25 @@ describe('starting a rebuild that lost a race', () => {
 	it('createExclusiveJob returns the run that got in first, not an error and not a second job', async () => {
 		const { db, env } = jobEnv();
 		const input = { kind: SEARCH_RECONCILE_JOB, targetKind: 'video' as const, targetId: 'search-index:post', params: { entity: 'post' }, actorId: 'usr_b' };
-		// The other press inserted between this one's read and its insert: the first read saw nothing
-		const winner = await createJob(env as never, { ...input, actorId: 'usr_a' });
-		let reads = 0;
-		const read = async () => (reads++ === 0 ? undefined : winner);
-		const { job, existing } = await createExclusiveJob(env as never, input as never, read);
+		const winner = await createJob(env as never, input);
+		db.db.prepare("UPDATE admin_jobs SET status = 'failed', created_at = '2000-01-01' WHERE id = ?").run(winner.id);
+		for (let i = 0; i < 6; i++) {
+			const newer = await createJob(env as never, input);
+			db.db.prepare("UPDATE admin_jobs SET status = 'succeeded' WHERE id = ?").run(newer.id);
+		}
+		// SQLite has read the empty active set. Retry the oldest job before the waiting creator inserts.
+		const starting = createExclusiveJob(env as never, input);
+		db.db.prepare("UPDATE admin_jobs SET status = 'retrying' WHERE id = ?").run(winner.id);
+		const { job, existing } = await starting;
 		assert.equal(existing, true);
 		assert.equal(job.id, winner.id);
 		assert.equal(active(db, SEARCH_RECONCILE_JOB).length, 1);
+		const response = await createProcessingInternalRouter().request('/index-rebuilds', {}, env as never);
+		assert.equal(response.status, 200);
+		const { result } = await response.json() as { result: { items: { kind: string; job: typeof job | null }[] } };
+		const shown = result.items.find((item) => item.kind === 'search:post')?.job;
+		assert.equal(shown?.id, winner.id);
+		assert.equal(shown?.status, 'retrying');
 	});
 
 	it('each start function returns the active run the second time, with real targets', async () => {

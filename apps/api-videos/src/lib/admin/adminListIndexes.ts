@@ -19,7 +19,7 @@
  * Every step is idempotent (recomputes are absolute, the count advance is guarded by `upto`).
  */
 import { adminPostStatements, COMMUNITY_POST_KEY, r2Version, type AdminJob, type SearchDb, type SearchStatement } from '@al-ummah/shared-types';
-import { createExclusiveJob, listJobs, type JobEnv, type JobOutcome } from './jobs';
+import { createExclusiveJob, currentJob, type JobEnv, type JobOutcome } from './jobs';
 import { logger } from '../logger';
 import { ADMIN_LISTS_LEASE_KEY, withPassLease } from '../search/passLease';
 
@@ -214,14 +214,13 @@ async function setMeta(db: SearchDb, key: string): Promise<void> {
 		.run();
 }
 
-export function adminListsJobs(env: JobEnv, limit = 5): Promise<AdminJob[]> {
-	return listJobs(env, { targetKind: 'user', targetId: ADMIN_LISTS_TARGET, limit });
+export function adminListsJob(env: JobEnv): Promise<AdminJob | null> {
+	return currentJob(env, { kind: ADMIN_LISTS_JOB, targetKind: 'user', targetId: ADMIN_LISTS_TARGET });
 }
 
 /** Queue the job, or return the one already queued or running. Only an admin starts it. */
 export async function startAdminListsRebuild(env: AdminListsEnv, actorId: string): Promise<{ job: AdminJob; existing: boolean }> {
-	const active = async () => (await adminListsJobs(env)).find((job) => job.kind === ADMIN_LISTS_JOB && (job.status === 'queued' || job.status === 'running' || job.status === 'retrying'));
-	const { job, existing } = await createExclusiveJob(env, { kind: ADMIN_LISTS_JOB, targetKind: 'user', targetId: ADMIN_LISTS_TARGET, params: { phase: 'videos-count' }, actorId }, active);
+	const { job, existing } = await createExclusiveJob(env, { kind: ADMIN_LISTS_JOB, targetKind: 'user', targetId: ADMIN_LISTS_TARGET, params: { phase: 'videos-count' }, actorId });
 	if (!existing) logger.info('[AdminListIndexes] Queued', { jobId: job.id, status: job.status });
 	return { job, existing };
 }

@@ -43,17 +43,17 @@ const actorOf = (c: C) => c.get('auth')?.userId ?? 'unknown';
 app.use('*', async (c, next) => {
   if (!hasPermission(normalizeRoles(c.get('auth')?.roles), 'videos:processing')) {
     logger.warn('[Processing] Permission denied', { userId: actorOf(c), path: c.req.path });
-    return c.json({ success: false, code: 'forbidden', error: 'The videos:processing permission is required' }, 403);
+    return apiError(c, 403, 'forbidden', { error: 'The videos:processing permission is required' });
   }
   return next();
 });
 
 app.onError((error, c) => {
   if (error instanceof ProcessingApiError) {
-    return c.json({ success: false, code: 'videos_error', error: error.message }, error.status as 400);
+    return apiError(c, error.status as 400, 'videos_error', { error: error.message });
   }
   logger.error('[Processing] Request failed', { path: c.req.path, error: error instanceof Error ? error.message : String(error) });
-  return c.json({ success: false, code: 'internal_error', error: 'Internal error' }, 500);
+  return apiError(c, 500, 'internal_error', { error: 'Internal error' });
 });
 
 function parseIds(body: Record<string, unknown>): string[] | null {
@@ -99,7 +99,7 @@ async function audited<T>(c: C, ids: string[], action: string, details: Record<s
 }
 
 const body = async (c: C) => (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
-const badIds = (c: C) => c.json({ success: false, code: 'bad_request', error: `ids must be 1-${MAX_IDS} video ids` }, 400);
+const badIds = (c: C) => apiError(c, 400, 'bad_request', { error: `ids must be 1-${MAX_IDS} video ids` });
 
 /** Stuck videos with stored Bunny check state (or live Bunny when `?bunny=1`), and the reconciler's last run. */
 app.get('/videos', async (c) => {
@@ -263,7 +263,7 @@ app.post('/thumbnails', async (c) => {
 /** Retry a failed thumbnail run: it resumes where it stopped. */
 app.post('/thumbnails/:jobId/retry', async (c) => {
   const jobId = c.req.param('jobId');
-  if (!/^[0-9a-f-]{36}$/.test(jobId)) return c.json({ success: false, code: 'bad_request', error: 'Unknown run' }, 400);
+  if (!/^[0-9a-f-]{36}$/.test(jobId)) return apiError(c, 400, 'bad_request', { error: 'Unknown run' });
   const result = await audited(c, ['thumbnail-repair'], 'retry_thumbnail_repair', { jobId }, () =>
     callProcessing(c.env, `/thumbnails/${jobId}/retry`, { method: 'POST' }),
   );
@@ -286,7 +286,7 @@ const REPAIR_ENTITIES = ['video', 'channel', 'playlist', 'post', 'profile', 'str
 async function queueIndexRebuild(c: C, anyIndex: boolean) {
   const input = await body(c);
   if (typeof input.kind !== 'string' || !INDEX_KINDS.includes(input.kind)) {
-    return c.json({ success: false, code: 'bad_request', error: 'kind must be video, channel, profile, playlist, stream, admin-lists or search:<video|channel|playlist|post>' }, 400);
+    return apiError(c, 400, 'bad_request', { error: 'kind must be video, channel, profile, playlist, stream, admin-lists or search:<video|channel|playlist|post>' });
   }
   if (!anyIndex) {
     const state = await callProcessing<{ items?: { kind: string; flagged: boolean }[] }>(c.env, '/index-rebuilds');
@@ -347,7 +347,7 @@ app.post('/index-repairs/retry', async (c) => {
   const input = await body(c);
   const one = input.entity !== undefined || input.id !== undefined;
   if (one && (typeof input.entity !== 'string' || !REPAIR_ENTITIES.includes(input.entity) || typeof input.id !== 'string' || !/^[A-Za-z0-9_.:/-]{1,200}$/.test(input.id))) {
-    return c.json({ success: false, code: 'bad_request', error: 'entity and id name one repair (omit both to retry every failed one)' }, 400);
+    return apiError(c, 400, 'bad_request', { error: 'entity and id name one repair (omit both to retry every failed one)' });
   }
   const json = one ? { entity: input.entity, id: input.id } : {};
   const result = await audited(c, ['index-repairs'], 'retry_index_repairs', json, () =>

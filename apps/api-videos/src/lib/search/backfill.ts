@@ -35,7 +35,7 @@ import {
   type SearchDrift,
 } from '@al-ummah/shared-types';
 import { logger } from '../logger';
-import { createExclusiveJob, listJobs, type JobEnv, type JobOutcome } from '../admin/jobs';
+import { createExclusiveJob, currentJob, type JobEnv, type JobOutcome } from '../admin/jobs';
 import { SEARCH_BUCKETS, searchIdForKey } from './sync';
 import { searchPassLeaseKey, withPassLease } from './passLease';
 
@@ -345,9 +345,9 @@ export function isSearchEntity(value: unknown): value is SearchEntityType {
 
 export type SearchReconcileEnv = JobEnv & BackfillEnv;
 
-/** The entity's latest reconcile jobs, newest first. */
-export function searchReconcileJobs(env: SearchReconcileEnv, entity: SearchEntityType, limit = 5): Promise<AdminJob[]> {
-  return listJobs(env, { targetKind: 'video', targetId: searchReconcileTarget(entity), limit });
+/** The entity's active or latest reconcile job. */
+export function searchReconcileJob(env: SearchReconcileEnv, entity: SearchEntityType): Promise<AdminJob | null> {
+  return currentJob(env, { kind: SEARCH_RECONCILE_JOB, targetKind: 'video', targetId: searchReconcileTarget(entity) });
 }
 
 /**
@@ -356,14 +356,13 @@ export function searchReconcileJobs(env: SearchReconcileEnv, entity: SearchEntit
  * the pass in progress resumes.
  */
 export async function startSearchReconcile(env: SearchReconcileEnv, entity: SearchEntityType, actorId: string, options: { fresh?: boolean } = {}): Promise<{ job: AdminJob; existing: boolean }> {
-  const active = async () => (await searchReconcileJobs(env, entity)).find(job => job.status === 'queued' || job.status === 'running' || job.status === 'retrying');
   const { job, existing } = await createExclusiveJob(env, {
     kind: SEARCH_RECONCILE_JOB,
     targetKind: 'video',
     targetId: searchReconcileTarget(entity),
     params: { entity, fresh: options.fresh === true },
     actorId,
-  }, active);
+  });
   if (!existing) logger.info('[SearchReconcile] Queued', { jobId: job.id, entity, status: job.status });
   return { job, existing };
 }
