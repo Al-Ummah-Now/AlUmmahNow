@@ -184,7 +184,9 @@ const pending = (hits: Hit[]) => hits.filter((h) => !keptOnPurpose(h) && !isHist
 async function settle(deadline: number, crons: boolean): Promise<Hit[]> {
   let left: Hit[] = [];
   for (let round = 0; ; round++) {
-    // Each round runs the crons again: a sweep or purge job may have been mid-way the round before
+    // Each round runs the crons again: a sweep or purge job may have been mid-way the round before. The deletion
+    // cleanup is the videos job of admin-api's hourly restorable purge run (its tick below); api-videos' '47' is its
+    // safety net, kept for the other hourly sweeps it runs
     if (crons) {
       await cron('api-videos', '47 * * * *');
       await cron('api-videos', '*/10 * * * *');

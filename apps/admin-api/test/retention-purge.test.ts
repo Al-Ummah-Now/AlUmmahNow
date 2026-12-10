@@ -634,10 +634,30 @@ describe('purge runs: schedule and resume', () => {
 
   it('the 5-minute cron advances open runs that have not moved for two minutes', async () => {
     const { env, db } = setup();
-    const { run } = await startPurgeRun(db as never, 'errors', 'manual', 'a', new Date('2026-12-09T10:00:00.000Z'));
-    assert.equal(await resumeStalePurgeRuns(env, new Date(Date.parse('2026-12-09T10:00:00.000Z') + STALE_MS - 1000)), 0);
-    assert.equal(await resumeStalePurgeRuns(env, new Date(Date.parse('2026-12-09T10:00:00.000Z') + STALE_MS + 1000)), 1);
+    // A run started a moment from now (the cron's clock never runs behind the Worker's, so the times are ahead)
+    const start = Date.now() + 60_000;
+    const { run } = await startPurgeRun(db as never, 'errors', 'manual', 'a', new Date(start));
+    assert.equal(await resumeStalePurgeRuns(env, new Date(start + STALE_MS - 1000)), 0);
+    assert.equal(await resumeStalePurgeRuns(env, new Date(start + STALE_MS + 1000)), 1);
     assert.equal((await getPurgeRun(db as never, run.id))?.status, 'succeeded');
+  });
+
+  it('a tick run by hand for its hour (scheduledTime at the top of the hour, in the past) still claims and resumes', async () => {
+    const { env, db, start } = setup();
+    const topOfHour = new Date(Date.now() - 40 * 60_000);
+    // A run that moved a moment ago (after the tick's time): judged on the Worker's clock, not 40 minutes back
+    const { run } = await start('errors');
+    const scheduled = await runScheduledPurge(env, 'errors', topOfHour);
+    assert.equal(scheduled?.id, run.id);
+    assert.equal(scheduled?.status, 'succeeded', 'the queued run was claimed and run');
+    // A new run is never dated before the run it follows
+    const next = await runScheduledPurge(env, 'errors', topOfHour);
+    assert.ok(Date.parse(next!.createdAt) >= Date.parse(scheduled!.createdAt));
+    assert.equal((await latestPurgeRuns(db as never)).errors?.id, next?.id);
+    // A run left mid-way two minutes ago is resumed by a tick dated 40 minutes back
+    const { run: mid } = await startPurgeRun(db as never, 'restorable', 'manual', 'a', new Date());
+    await db.prepare("UPDATE retention_purge_runs SET status = 'running', updated_at = ? WHERE id = ?").bind(new Date(Date.now() - STALE_MS - 1000).toISOString(), mid.id).run();
+    assert.equal(await resumeStalePurgeRuns(env, topOfHour), 1);
   });
 
   it("the schedule and the cron judge and advance on the time they were given, not the Worker's clock", async () => {
