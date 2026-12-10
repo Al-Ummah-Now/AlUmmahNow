@@ -205,6 +205,8 @@ describe('AudioTracksPanel', () => {
     render(<AudioTracksPanel videoId="v1" spokenLanguage="ar" />);
     fireEvent.click(await screen.findByTestId('audio-track-add'));
     const dialog = await screen.findByTestId('audio-track-dialog');
+    expect(dialog).toHaveClass('overflow-y-auto');
+    expect(within(dialog).getByTestId('audio-track-fields')).not.toHaveClass('overflow-y-auto');
     fireEvent.change(within(dialog).getByTestId('audio-track-file'), { target: { files: [new File([new Uint8Array(5)], 'english.mp3', { type: 'audio/mpeg' })] } });
     fireEvent.change(within(dialog).getByTestId('audio-track-language'), { target: { value: 'en' } });
     expect(within(dialog).getByTestId('audio-track-label')).toHaveValue('English');

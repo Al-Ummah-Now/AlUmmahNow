@@ -146,11 +146,11 @@ export default function AudioTrackDialog({ videoId, track, view, t, lang, spoken
 
   return (
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
-      <DialogContent data-testid="audio-track-dialog" className="flex max-h-[90dvh] w-[calc(100vw-2rem)] max-w-lg flex-col">
+      <DialogContent data-testid="audio-track-dialog" className="flex max-h-[90dvh] w-[calc(100vw-2rem)] max-w-lg flex-col overflow-y-auto overscroll-contain">
         <DialogTitle className="shrink-0 pe-8 text-lg font-semibold text-foreground">{editing ? t.form.editTitle : t.form.addTitle}</DialogTitle>
 
-        {/* The fields scroll on a short screen; the title, what went wrong and the buttons stay */}
-        <div className="-mx-2 min-h-0 flex-1 space-y-4 overflow-y-auto px-2 pb-1" data-testid="audio-track-fields">
+        {/* The fields and actions scroll together on short screens. */}
+        <div className="shrink-0 space-y-4" data-testid="audio-track-fields">
           <DialogDescription className="text-sm text-muted-foreground">{t.hint}</DialogDescription>
           {!editing && (
             <fieldset className="space-y-2">
@@ -197,7 +197,7 @@ export default function AudioTrackDialog({ videoId, track, view, t, lang, spoken
                   aria-describedby={`${ids}-file-hint`}
                   disabled={busy}
                   onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex h-9 shrink-0 cursor-pointer items-center rounded-md border border-border bg-muted px-3 text-sm font-medium text-foreground hover:bg-muted/80 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex h-9 shrink-0 cursor-pointer items-center rounded-md border border-border bg-muted px-3 text-sm font-medium text-foreground hover:bg-muted/80 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed aun-disabled-secondary"
                 >
                   {t.form.chooseFile}
                 </button>

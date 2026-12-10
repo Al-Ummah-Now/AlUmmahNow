@@ -209,7 +209,7 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
           )}
           {/* The shared header search (aun-nav.css "header search"): here a launcher for the ⌘K palette, the same
               pill as the videos search box; below 1024px the same icon button as every app */}
-          <div className="aun-search-slot">
+          <div className="aun-search-slot lg:flex-[1_1_9rem]">
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}

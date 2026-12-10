@@ -136,8 +136,8 @@ export function NewRun() {
                 {videos.map((v) => (
                   <li key={v.id} className="flex w-full min-w-0 items-center gap-2 overflow-hidden rounded-lg border border-border bg-surface-2 py-1 ps-1 pe-1" data-id={v.id}>
                     {v.imageUrl ? <img src={v.imageUrl} alt="" className="h-8 w-14 shrink-0 rounded object-cover" /> : null}
-                    <Tip text={v.label} className="min-w-0 flex-1 truncate text-sm text-fg">
-                      <bdi>{v.label}</bdi>
+                    <Tip text={v.label} dir="auto" className="min-w-0 flex-1 truncate text-sm text-fg">
+                      {v.label}
                     </Tip>
                     <button
                       type="button"
