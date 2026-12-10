@@ -20,7 +20,7 @@ function searchD1() {
   const exec = (sql: string, args: unknown[]) => {
     const stmt = raw.prepare(sql);
     const params = args.map((a) => (a === undefined ? null : typeof a === 'boolean' ? (a ? 1 : 0) : a)) as never[];
-    if (/^\s*(SELECT|WITH)/i.test(sql)) return { results: stmt.all(...params).map((r) => ({ ...r })), success: true };
+    if (/^\s*(SELECT|WITH)/i.test(sql) || /\bRETURNING\b/i.test(sql)) return { results: stmt.all(...params).map((r) => ({ ...r })), success: true };
     stmt.run(...params);
     return { results: [], success: true };
   };
@@ -360,4 +360,27 @@ describe('/api/discovery/featured (AUN-FEED-RANKING phase 1)', () => {
       ['discovery.featured-mode', 'discovery.featured-never', 'discovery.featured-allow'],
     );
   });
+});
+
+it('undo restores the deleted slot row and ordering, and rejects a conflicting replacement', async () => {
+  const { req, send, search } = setup(['admin']);
+  const path = '/api/discovery/pins';
+  const add = async (target: string) => ((await (await req(path, send('POST', { rail: 'new', position: 1, kind: 'video', target }))).json()) as any).result.pin;
+  const older = await add('vid-1');
+  const newer = await add('vid-2');
+  search.raw.prepare('UPDATE discovery_pins SET updated_at = ?, note = ? WHERE id = ?').run(1, 'latest edit before removal', older.id);
+  const remove = async () => ((await (await req(path + '/' + older.id, send('DELETE'))).json()) as any).result;
+  const undo = (receipt: string) => req(path + '/' + older.id + '/restore', send('POST', { receipt }));
+  const deletion = await remove();
+  const restored = await undo(deletion.receipt);
+  assert.equal(restored.status, 200);
+  assert.deepEqual(((await restored.json()) as any).result.pin, deletion.pin);
+  assert.equal(search.raw.prepare('SELECT id FROM discovery_pins ORDER BY updated_at DESC LIMIT 1').get()?.id, newer.id);
+  const second = await remove();
+  assert.equal((await undo(deletion.receipt)).status, 409);
+  const replacement = await add('vid-1');
+  assert.equal((await undo(second.receipt)).status, 409);
+  assert.equal(search.raw.prepare('SELECT id FROM discovery_pins WHERE target_id = ?').get('vid-1')?.id, replacement.id);
+  assert.equal((await req(path + '/' + replacement.id, send('DELETE'))).status, 200);
+  assert.equal((await undo(second.receipt)).status, 409);
 });

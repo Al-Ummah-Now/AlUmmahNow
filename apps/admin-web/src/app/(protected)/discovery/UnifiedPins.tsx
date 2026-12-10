@@ -13,7 +13,7 @@ import { CardBang, Tip } from '@/components/discovery/PinTips';
 import { PinForm } from '@/components/discovery/PinForm';
 import { competition, pageOf, statusView, unifyPins, type UnifiedPin } from '@/components/discovery/pin-model';
 import { smallButton, useFail, useItemName, usePlaceName } from '@/components/discovery/pin-ui';
-import { addDiscoveryPin, getPinStatus, removeDiscoveryPin, removeFeaturedPin, restoreFeaturedPin, winDiscoveryPin, winFeaturedPin } from '@/lib/api/discovery';
+import { restoreDiscoveryPin, getPinStatus, removeDiscoveryPin, removeFeaturedPin, restoreFeaturedPin, winDiscoveryPin, winFeaturedPin } from '@/lib/api/discovery';
 import { EditFeaturedPin } from './FeaturedSection';
 import { EditPin } from './EditPin';
 
@@ -40,11 +40,12 @@ function LiveStatus({ row, status, at }: { row: UnifiedPin; status?: PinLiveStat
   const time = status?.updatingUntil || status?.liveSince;
   const slot = (n: number | null) => n === null ? '—' : formatNumber(n, locale);
   return <div className="space-y-1 text-sm">
-    <Tip help={`discovery.status.${view.tone}`} label={label} text={t(`discovery.unified.status.toneHelp.${view.tone}`)}>
+    <Tip data-help="discovery.pin.status" label={label} text={t(`discovery.unified.status.toneHelp.${view.tone}`)}>
       <span className={`rounded-full px-2 py-1 ${toneClass[view.tone]}`}>{detail()}</span>
     </Tip>
     {status?.kind === 'partial' && status.reason && <p>{t(`discovery.unified.reasons.${status.reason}`)}</p>}
     {time && <p className="text-fg-muted">{t(status?.updatingUntil ? 'discovery.unified.status.liveBy' : 'discovery.unified.status.liveSince', { time: formatDate(time, locale, true) })}</p>}
+    {status?.exploreSlots && <p>{t('discovery.unified.status.exploreSlots', { all: slot(status.exploreSlots.all), en: slot(status.exploreSlots.en), ar: slot(status.exploreSlots.ar) })}</p>}
     {status?.slots && (status.slots.en || status.slots.ar) && <p>{t('discovery.unified.status.slots', { en: slot(status.slots.en), ar: slot(status.slots.ar) })}</p>}
   </div>;
 }
@@ -101,13 +102,17 @@ export function UnifiedPins({ initial, onError, onNotice }: { initial: Discovery
       } else {
         await undoable.run({
           action: async () => {
-            const r = row.source === 'featured' ? await removeFeaturedPin(row.id) : await removeDiscoveryPin(row.id);
+            if (row.source === 'featured') {
+              const r = await removeFeaturedPin(row.id);
+              if (!r.ok) throw new Error(fail(r));
+              return null;
+            }
+            const r = await removeDiscoveryPin(row.id);
             if (!r.ok) throw new Error(fail(r));
+            return r.data.receipt;
           },
-          undo: async () => {
-            const r = row.source === 'featured' ? await restoreFeaturedPin(row.id) : await addDiscoveryPin({
-              rail: row.pin.rail, position: row.position, kind: 'video', target: row.videoId, startsAt: row.pin.startsAt, endsAt: row.pin.endsAt, note: row.pin.note,
-            });
+          undo: async receipt => {
+            const r = receipt === null ? await restoreFeaturedPin(row.id) : await restoreDiscoveryPin(row.id, receipt);
             if (!r.ok) throw new Error(fail(r));
             refresh();
           },
@@ -120,7 +125,7 @@ export function UnifiedPins({ initial, onError, onNotice }: { initial: Discovery
   }
   const done = (saved: unknown) => { setEditing(null); if (saved) { onNotice(t('discovery.unified.saved')); refresh(); } };
   return <section className={`relative space-y-4 text-start ${cardClass}`} aria-labelledby="unified-pins-title">
-    <CardBang help="discovery.pins" title={t('discovery.unified.title')} text={t('discovery.unified.hint')} />
+    <CardBang data-help="discovery.pins" title={t('discovery.unified.title')} text={t('discovery.unified.hint')} />
     <h2 id="unified-pins-title" className="text-xl font-semibold">{t('discovery.unified.title')}</h2>
     {initial.canManage && <PinForm categories={initial.categories} onPinned={(_, where) => { onNotice(t('discovery.unified.added', { place: where })); refresh(); }} onError={onError} />}
     {!initial.featured && <p role="alert">{t('discovery.loadError')}</p>}
@@ -129,7 +134,7 @@ export function UnifiedPins({ initial, onError, onNotice }: { initial: Discovery
       const opponents = competition(row, statuses);
       const fix = statusView(row, statuses.get(row.id)).fix;
       return <li key={row.id} className="relative rounded border border-border p-3 space-y-2">
-        <CardBang help="discovery.pin" title={name(row.pin)} text={t('discovery.unified.newestWins')} />
+        <CardBang data-help="discovery.pin" title={name(row.pin)} text={t('discovery.unified.newestWins')} />
         <p className="pe-8 font-semibold">{name(row.pin)}</p>
         <p>{place(row.place, row.source === 'slot' ? row.position : undefined)}</p>
         <LiveStatus row={row} status={statuses.get(row.id)} at={report?.at} />

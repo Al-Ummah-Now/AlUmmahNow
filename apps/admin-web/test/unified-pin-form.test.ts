@@ -5,6 +5,7 @@ import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { I18nProvider } from '../src/i18n/I18nProvider';
 import Module from 'node:module';
+import type { DiscoveryAdminState } from '@al-ummah/shared-types';
 import { JSDOM } from 'jsdom';
 import { parsePlace, placeGroups, placeValue, type PinPlace } from '../src/components/discovery/pin-model';
 
@@ -65,6 +66,17 @@ it('submits top and slot pins through their respective actions', async () => {
   const root = createRoot(document.body.appendChild(document.createElement('div')));
   const saved: string[] = [];
   try {
+    const empty = React.createElement(PinForm, { categories, onError: () => undefined, onPinned: () => undefined });
+    await React.act(async () => root.render(React.createElement(Provider, { locale: 'en', theme: null }, empty)));
+    await React.act(async () => {
+      document.querySelector('form')!.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+    });
+    const picker = document.querySelector('[data-testid="pin-form-video-input"]')!;
+    const alert = document.querySelector('[role="alert"][data-testid="pin-form-video-error"]')!;
+    assert.equal(document.activeElement, picker);
+    assert.equal(alert.getAttribute('role'), 'alert');
+    assert.equal(picker.getAttribute('aria-invalid'), 'true');
+    assert.ok(picker.getAttribute('aria-describedby')?.split(' ').includes(alert.id));
     const destinations: PinPlace[] = [{ kind: 'top', surface: 'home' }, { kind: 'slot', rail: 'new' }];
     for (const place of destinations) {
       const form = React.createElement(PinForm, {
@@ -86,4 +98,21 @@ it('submits top and slot pins through their respective actions', async () => {
     await React.act(async () => root.unmount());
     dom.window.close();
   }
+});
+
+it('offers Make this one win when the losing pin is beyond the visible row', () => {
+  const { UnifiedPins } = requireFromTest('../src/app/(protected)/discovery/UnifiedPins') as typeof import('../src/app/(protected)/discovery/UnifiedPins');
+  const at = '2026-12-10T12:00:00Z';
+  const initial: DiscoveryAdminState = {
+    categories, canManage: true, exclusions: [], homeRails: [], status: null,
+    featured: { modes: { home: 'automatic', explore: 'automatic' }, pins: [], never: [] },
+    pins: ['winner', 'loser'].map(id => ({ id, rail: 'new', kind: 'video', targetId: id, title: id, position: 12, state: 'active',
+      note: null, startsAt: null, endsAt: null, createdBy: 'admin', updatedBy: null, createdAt: at, updatedAt: at })),
+    pinStatus: { at, ranking: false, pins: [{ pinId: 'loser', source: 'slot', kind: 'not_showing', reason: 'past_rail_end',
+      slots: { en: null, ar: null }, showingTo: [], liveSince: null, updatingUntil: null,
+      beatenBy: [{ pinId: 'winner', why: 'newest', viewer: 'guests', language: 'en' }] }] },
+  };
+  const list = React.createElement(UnifiedPins, { initial, onError: () => undefined, onNotice: () => undefined });
+  const html = renderToStaticMarkup(React.createElement(Provider, { locale: 'en', theme: null }, list));
+  assert.match(html, /Make this one win/);
 });

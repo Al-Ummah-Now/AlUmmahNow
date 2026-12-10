@@ -139,7 +139,10 @@ export interface RailItem {
 	reason: ItemReason;
 }
 
+export interface PinPlacement { pinId: string; videoId: string; position: number }
+
 export interface Rail {
+	placements?: PinPlacement[];
 	mode: RailMode;
 	label: RailLabel;
 	/** Videos in the list that have qualified signal for this rail */
@@ -351,6 +354,7 @@ export function applyPins(
 	limit: number,
 	fit: (videoId: string) => PinSkipReason | null = (id) => (pool.has(id) ? null : 'not_published'),
 	skipped: PinSkip[] = [],
+	placements: PinPlacement[] = [],
 ): RailItem[] {
 	if (pins.length === 0) return items.slice(0, limit);
 	const pinnedIds: string[] = [];
@@ -389,6 +393,7 @@ export function applyPins(
 			skip(pin, 'duplicate');
 			continue;
 		}
+		if (pin.id) placements.push({ pinId: pin.id, videoId: id, position: pin.position });
 		pinnedIds.push(id);
 		slots.push({ position: Math.max(1, Math.trunc(pin.position)), id });
 	}
@@ -448,7 +453,7 @@ function libraryById(videos: readonly RankVideo[]): ReadonlyMap<string, RankVide
 	return map;
 }
 
-function finish(scored: Scored[], options: BuildOptions, pool: RankVideo[], inputs: RankInputs): { items: RailItem[]; skippedPins?: PinSkip[] } {
+function finish(scored: Scored[], options: BuildOptions, pool: RankVideo[], inputs: RankInputs): Pick<Rail, 'items' | 'skippedPins' | 'placements'> {
 	const ranked = diversify(scored, options.limit);
 	const items = ranked.map((s) => ({ id: s.v.id, score: round(s.score), reason: s.reason }));
 	const pins = options.pins ?? [];
@@ -456,8 +461,9 @@ function finish(scored: Scored[], options: BuildOptions, pool: RankVideo[], inpu
 	// A pinned video is looked up in the whole listed library, not only the rail's ranked pool
 	const library = libraryById(inputs.videos);
 	const skipped: PinSkip[] = [];
-	const placed = applyPins(items, pins, new Map(pool.map((v) => [v.id, v])), ranked, options.limit, (id) => pinFit(library.get(id), options), skipped);
-	return skipped.length ? { items: placed, skippedPins: skipped } : { items: placed };
+	const placements: PinPlacement[] = [];
+	const placed = applyPins(items, pins, new Map(pool.map((v) => [v.id, v])), ranked, options.limit, (id) => pinFit(library.get(id), options), skipped, placements);
+	return { items: placed, ...(placements.length ? { placements } : {}), ...(skipped.length ? { skippedPins: skipped } : {}) };
 }
 
 const NEW_LABELS: ReadonlyArray<{ days: number; label: RailLabel }> = [

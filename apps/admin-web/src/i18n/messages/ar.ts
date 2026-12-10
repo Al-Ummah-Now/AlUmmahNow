@@ -593,7 +593,7 @@ const ar: Messages = {
         new: 'الرئيسية › الجديد',
         popular: 'الرئيسية › الأكثر مشاهدة',
         explore: 'قائمة الاستكشاف',
-        category: 'التصنيف: {name}',
+        category: 'الرئيسية › {name}',
       },
       placeSlot: '{place} › الموضع {slot}',
       slot: 'الموضع',
@@ -602,7 +602,7 @@ const ar: Messages = {
       videoHelp: 'ابحث بالعنوان أو اسم القناة أو @الاسم. لا يوضع في أعلى الصفحة إلا مرئي منشور.',
       videoPlaceholder: 'عنوان المرئي',
       advanced: 'خيارات أخرى',
-      advancedNow: 'يظهر لـ: {audience} · {language}',
+      advancedNow: 'يظهر لـ: {audience}، {language}',
       audience: 'يظهر لـ',
       audiences: {
         everyone: 'الجميع',
@@ -634,6 +634,9 @@ const ar: Messages = {
         unknown: 'تعذّرت قراءة حالته. حدّث الصفحة لتحاول مجددًا.',
         liveSince: 'ظاهر منذ {time}',
         liveBy: 'يظهر في كل مكان بحلول {time}',
+        partialSubscribers: 'يظهر لبعض المشاهدين بحسب اشتراكات القنوات',
+        filteredExplore: 'يظهر عند اختيار بعض لغات المحتوى',
+        exploreSlots: 'مواضع الاستكشاف، كل اللغات {all}، الإنجليزية {en}، العربية {ar}',
         slots: 'الموضع {en} في الموقع الإنجليزي، و{ar} في الموقع العربي',
         slot: 'في الموضع {slot}',
         tones: {
@@ -725,6 +728,7 @@ const ar: Messages = {
       empty: 'لا تغييرات بعد.',
       hint: 'أحدث التغييرات على التثبيتات والقوائم وإعدادات الترتيب.',
       actions: {
+        pin_restore: 'استعاد تثبيت الموضع',
         pin_win: 'اختير التثبيت الفائز بالموضع',
         featured_pin_win: 'اختير التثبيت الفائز بأعلى الصفحة',
         pin: 'ثبّت',

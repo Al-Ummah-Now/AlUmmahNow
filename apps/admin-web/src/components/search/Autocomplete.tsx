@@ -81,6 +81,8 @@ export interface AutocompleteProps {
   submitOnChange?: boolean;
   placeholder?: string;
   hint?: string;
+  errorId?: string;
+  fieldId?: string;
   testId?: string;
   className?: string;
   disabled?: boolean;
@@ -158,6 +160,8 @@ export function Autocomplete({
   submitOnChange = false,
   placeholder,
   hint,
+  errorId,
+  fieldId,
   testId,
   className = '',
   disabled = false,
@@ -176,7 +180,7 @@ export function Autocomplete({
   const changeRef = useRef<HTMLButtonElement>(null);
   const { t } = useLanguage();
   const ids = useId();
-  const inputId = `${ids}-input`;
+  const inputId = fieldId ?? `${ids}-input`;
   const listId = `${ids}-list`;
   const hintId = `${ids}-hint`;
   const optionId = (i: number) => `${ids}-opt-${i}`;
@@ -429,7 +433,8 @@ export function Autocomplete({
             aria-controls={listId}
             aria-autocomplete="list"
             aria-activedescendant={activeId}
-            aria-describedby={hint ? hintId : undefined}
+            aria-invalid={errorId ? true : undefined}
+            aria-describedby={[hint && hintId, errorId].filter(Boolean).join(' ') || undefined}
             autoComplete="off"
             spellCheck={false}
             // Empty, the box follows the page (an Arabic placeholder starts at the right); typed text sets its own

@@ -51,10 +51,9 @@ export function placeGroups(categories: ReadonlyArray<{ value: string }>): Array
 }
 
 /** Which page a pin shows on (the "Updating Home…" words). */
-export function pageOf(place: PinPlace): 'home' | 'explore' | 'category' {
+export function pageOf(place: PinPlace): 'home' | 'explore' {
   if (place.kind === 'top') return place.surface;
   if (place.rail === 'explore') return 'explore';
-  if (place.rail.startsWith('category:')) return 'category';
   return 'home';
 }
 
@@ -93,6 +92,8 @@ export interface StatusView {
     | 'language'
     | 'viewer'
     | 'viewerLanguage'
+    | 'partialSubscribers'
+    | 'filteredExplore'
     | 'some'
     | 'updating'
     | 'updatingRanking'
@@ -148,7 +149,10 @@ export function statusView(row: UnifiedPin, status: PinLiveStatus | undefined, a
       return { tone: 'off', key: 'notShowing', reason: status.reason, ...(status.reason && FIX[status.reason] ? { fix: FIX[status.reason] } : {}) };
     case 'partial':
     case 'showing': {
-      const who = audienceOf(status.showingTo);
+      const mixedSubscriptions = row.source === 'featured' && status.showingTo.some(s => status.beatenBy.some(b => b.language === s.language && b.viewer === s.viewer));
+      const who = mixedSubscriptions ? { key: 'partialSubscribers' as const }
+        : status.exploreSlots && status.kind === 'partial' ? { key: 'filteredExplore' as const }
+        : audienceOf(status.showingTo);
       const beaten = status.beatenBy.length > 0;
       return { tone: status.kind === 'showing' ? 'live' : 'partial', ...who, ...(beaten && row.source === 'featured' ? { fix: 'win' as const } : {}) };
     }

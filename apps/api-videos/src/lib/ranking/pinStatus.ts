@@ -2,24 +2,17 @@
  * Each pin's live status for the admin (videos admin › Discovery › Pins; wiki AUN-FEED-RANKING §4):
  * who sees it now, who sees another pin instead and why, or why nobody does. No silent states.
  *
- * It is computed with the code the site serves from, not a copy of its rules:
- *   - featured pins (the top video of Home and Explore): pickFeaturedPin, the function
- *     resolveFeatured calls for every viewer, run for each kind of viewer (guests, signed-in
- *     viewers, subscribers of the pinned video's channel) in English and Arabic. Since the owner's
- *     decision of 2026-12-10 a pin ignores watch history, so these model real viewers exactly;
- *   - slot pins on Home: the home snapshot the site serves (R2), shaped by materializeHomeResponse
- *     with the site's row length, so a pin a row does not show (row switched off, too few videos,
- *     past the row's end) says so;
- *   - slot pins on Explore's list and on category pages: the stored rail pages (railPage);
- *   - and the last ranking run's skipped pins (pinSkips) for why a ranking left one out.
+ * Featured status uses the public resolver's priority, schedule, visibility and audience predicates.
+ * Slot status compares the ranker's accepted placements with visibility-checked Home rows or
+ * Explore's weekly trending list (unfiltered and with each content-language filter).
  *
  * Caches: the site keeps the featured settings 60 s per worker and a guest's page 60 s, and the home
  * rows 60 s in memory and 60 s at the edge, so a change is "updating" for at most that long after it
  * is in place (`updatingUntil`).
  */
-import { FEATURED_SURFACES, type DiscoveryPinSkip, type PinLiveStatus, type PinNotShowingReason, type PinSegment, type PinStatusReport, type PinStatusViewer, type PinWinReason, type VideoObject } from '@al-ummah/shared-types';
-import { FEATURED_CACHE_MS, livePins, loadFeaturedConfig, pickFeaturedPin, pinMatches, readPublicVideo, type FeaturedEnv, type FeaturedPinRow } from './featured';
-import { HOME_MEMORY_TTL_MS, HOME_RAIL_ID, HOME_SNAPSHOT_KEY, HOME_TTL, materializeHomeResponse, type HomeRailKey, type HomeSnapshot } from './homeCache';
+import { FEATURED_SURFACES, type SearchDb, type DiscoveryPinSkip, type PinLiveStatus, type PinNotShowingReason, type PinSegment, type PinStatusReport, type PinStatusViewer, type PinWinReason, type VideoObject } from '@al-ummah/shared-types';
+import { FEATURED_CACHE_MS, livePins, loadFeaturedConfig, orderPins, pinMatches, readPublicVideo, type FeaturedEnv, type FeaturedPinRow } from './featured';
+import { HOME_MEMORY_TTL_MS, HOME_RAIL_ID, HOME_SNAPSHOT_KEY, HOME_TTL, revalidateSnapshotForRequest, type HomeApiResponse, type HomeRailKey, type HomeSnapshot } from './homeCache';
 import { discoveryJobs, readLastRun, type DiscoveryEnv, type RailId } from './job';
 import { railPage } from './serve';
 import { logger } from '../logger';
@@ -35,8 +28,8 @@ export const FEATURED_PROPAGATION_MS = FEATURED_CACHE_MS + FEATURED_PUBLIC_CACHE
 export const HOME_PROPAGATION_MS = HOME_MEMORY_TTL_MS + HOME_TTL * 1000;
 /** How many videos a home row shows (apps/web lib/discovery/home-rails.ts HOME_RAIL_LIMIT) */
 export const SITE_HOME_LIMIT = 12;
-/** How far down Explore's list and a category page a pin is looked for (DISCOVERY_MAX_PIN_POSITION) */
-const LIST_DEPTH = 24;
+/** Videos in the public Explore weekly trending request */
+const LIST_DEPTH = 12;
 
 export interface SlotPinRow {
 	id: string;
@@ -80,12 +73,20 @@ export async function featuredPinStatuses(env: Env, now: number): Promise<PinLiv
 		if (!hit) videos.set(id, (hit = readPublicVideo(env, id)));
 		return hit;
 	};
+	const database = env.SEARCH_DB as SearchDb;
+	const earliest = Math.min(now, ...config.pins.map(p => p.updated_at ?? p.created_at));
+	const history = config.pins.length ? (await database.prepare(`
+		SELECT *, MIN(COALESCE(ends_at, deleted_at), COALESCE(deleted_at, ends_at)) AS stopped
+		FROM featured_pins WHERE (deleted_at IS NOT NULL OR ends_at <= ?)
+		AND MIN(COALESCE(ends_at, deleted_at), COALESCE(deleted_at, ends_at)) BETWEEN ? AND ?
+	`).bind(now, earliest, now).all<FeaturedPinRow & { stopped: number }>()).results ?? [] : [];
 	const out: PinLiveStatus[] = [];
 	for (const surface of FEATURED_SURFACES) {
 		const pins = config.pins.filter((p) => p.surface === surface);
-		const live = new Set(livePins(pins, surface, now).map((p) => p.id));
+		const ordered = livePins(pins, surface, now);
+		const live = new Set(ordered.map(p => p.id));
 		for (const pin of pins) {
-			const changedAt = Math.max(pin.updated_at ?? pin.created_at, pin.starts_at ?? 0);
+			let changedAt = Math.max(pin.updated_at ?? pin.created_at, pin.starts_at ?? 0);
 			const base = { pinId: pin.id, source: 'featured' as const, showingTo: [] as PinSegment[], beatenBy: [] as PinLiveStatus['beatenBy'], reason: null as PinNotShowingReason | null, updatingUntil: null as string | null, liveSince: null as string | null };
 			if (!live.has(pin.id)) {
 				out.push({ ...base, kind: 'scheduled' });
@@ -102,16 +103,35 @@ export async function featuredPinStatuses(env: Env, now: number): Promise<PinLiv
 				continue;
 			}
 			for (const segment of targets) {
-				// The site's own pick, for a viewer of this kind (a subscriber: of this pin's channel only)
-				const winner = await pickFeaturedPin(
-					config.pins,
-					surface,
-					{ signedIn: segment.viewer !== 'guests', language: segment.language, isSubscribed: (channelId) => segment.viewer === 'subscribers' && channelId === video.channelId },
-					readVideo,
-					now,
-				);
-				if (winner?.pin.id === pin.id) base.showingTo.push(segment);
-				else if (winner) base.beatenBy.push({ ...segment, pinId: winner.pin.id, why: winReason(winner.pin, pin) });
+				// Each audience predicate constrains at most one channel. To reach a later
+				// candidate, retain the subscription value that makes every earlier one miss.
+				const signedIn = segment.viewer !== 'guests';
+				const fixed = new Map<string, boolean>();
+				if (video.channelId) fixed.set(video.channelId, segment.viewer === 'subscribers');
+				const matches = (candidate: FeaturedPinRow, subscribed: boolean) =>
+					pinMatches(candidate, { signedIn, subscribed, language: segment.language });
+				for (const candidate of ordered) {
+					const target = await readVideo(candidate.video_id);
+					if (!target) continue;
+					const channel = target.channelId;
+					const known = !signedIn || !channel ? false : fixed.get(channel);
+					const possibilities = known === undefined ? [false, true] : [known];
+					const wins = possibilities.filter(value => matches(candidate, value));
+					if (!wins.length) continue;
+					if (candidate.id === pin.id) {
+						base.showingTo.push(segment);
+						for (const previous of history) {
+							if (previous.surface !== surface || previous.stopped <= changedAt || previous.stopped <= (previous.starts_at ?? previous.created_at)) continue;
+							if (orderPins([pin, previous])[0].id !== previous.id) continue;
+							const priorVideo = await readVideo(previous.video_id);
+							if (!priorVideo) continue;
+							const value = !signedIn || !priorVideo.channelId ? false : fixed.get(priorVideo.channelId);
+							if (value === undefined ? matches(previous, true) || matches(previous, false) : matches(previous, value)) changedAt = previous.stopped;
+						}
+					} else base.beatenBy.push({ ...segment, pinId: candidate.id, why: winReason(candidate, pin) });
+					if (wins.length === possibilities.length) break;
+					if (channel) fixed.set(channel, !wins[0]);
+				}
 			}
 			const updating = now < changedAt + FEATURED_PROPAGATION_MS;
 			const kind: PinLiveStatus['kind'] = base.showingTo.length === 0 ? 'not_showing' : updating ? 'updating' : base.beatenBy.length > 0 ? 'partial' : 'showing';
@@ -147,7 +167,7 @@ export function pinnedVideoIn(entries: ReadonlyArray<{ video: Record<string, unk
 }
 
 /** Pure: where a slot pin shows in one language's home rows (the site's own shaping of the snapshot). */
-export function findOnHome(snapshot: HomeSnapshot, pin: Pick<SlotPinRow, 'rail' | 'kind' | 'target_id' | 'position'>, language: Language): SlotFind {
+export function findOnHome(snapshot: HomeSnapshot, pin: Pick<SlotPinRow, 'rail' | 'kind' | 'target_id' | 'position'>, language: Language, body: HomeApiResponse, placedVideo?: string): SlotFind {
 	const category = pin.rail.startsWith('category:') ? pin.rail.slice('category:'.length) : null;
 	const key: HomeRailKey | null = category ? 'categories' : homeRowOf(pin.rail);
 	if (!key || !snapshot.order.includes(key)) return { slot: null, reason: 'rail_off_home' };
@@ -155,14 +175,15 @@ export function findOnHome(snapshot: HomeSnapshot, pin: Pick<SlotPinRow, 'rail' 
 	const stored = snapshot.rails.filter((r) => r.key === key && (!category || r.category === category));
 	const row = stored.find((r) => r.scope === `lang:${language}`) ?? stored.find((r) => r.scope === '') ?? stored[0];
 	if (!row) return { slot: null, reason: category ? 'rail_off_home' : 'rail_hidden' };
-	const videoId = pinnedVideoIn(row.entries, pin);
+	const videoId = placedVideo ?? pinnedVideoIn(row.entries, pin);
 	if (!videoId) return { slot: null, reason: pin.position > SITE_HOME_LIMIT ? 'past_rail_end' : 'not_ranked' };
-	const shown = materializeHomeResponse(snapshot, language, SITE_HOME_LIMIT).data.rails.find((r) => r.key === key && (!category || r.category === category));
-	// Category rows: only the first few categories show on Home (not hidden: the category page has it)
+	const shown = body.data.rails.find((r) => r.key === key && (!category || r.category === category));
+	// Only the first few visible categories have a Home row.
 	if (!shown) return { slot: null, reason: category ? 'rail_off_home' : 'rail_hidden' };
 	const index = shown.data.findIndex((item) => item.id === videoId);
 	if (index >= 0) return { slot: index + 1, reason: null };
-	return { slot: null, reason: pin.position > SITE_HOME_LIMIT ? 'past_rail_end' : 'rail_hidden' };
+	const ranked = row.entries.find(entry => entry.video.id === videoId);
+	return { slot: null, reason: (ranked?.position ?? pin.position) > SITE_HOME_LIMIT ? 'past_rail_end' : 'rail_hidden' };
 }
 
 async function readSnapshot(env: Env): Promise<HomeSnapshot | null> {
@@ -179,7 +200,7 @@ async function readSnapshot(env: Env): Promise<HomeSnapshot | null> {
 
 /** Slot pins (live and scheduled): where each shows now, per language. */
 export async function slotPinStatuses(env: Env, now: number, ranking: { active: boolean; finished: number[] }): Promise<PinLiveStatus[]> {
-	const database = env.SEARCH_DB as { prepare(sql: string): { bind(...v: unknown[]): { all<T>(): Promise<{ results?: T[] }> } } } | undefined;
+	const database = env.SEARCH_DB as SearchDb | undefined;
 	if (!database) return [];
 	const { results: rows = [] } = await database
 		.prepare('SELECT id, rail, kind, target_id, position, starts_at, ends_at, created_at, updated_at FROM discovery_pins WHERE ends_at IS NULL OR ends_at > ? ORDER BY rail, position, updated_at DESC')
@@ -201,19 +222,12 @@ export async function slotPinStatuses(env: Env, now: number, ranking: { active: 
 		}
 		return hit;
 	};
-	const inList = async (rail: RailId, scope: string, row: SlotPinRow): Promise<SlotFind> => {
-		const list = await listOf(rail, scope);
-		const id = pinnedVideoIn(list, row);
-		const hit = id ? list.find((e) => e.video.id === id) : undefined;
-		return hit ? { slot: hit.position, reason: null } : { slot: null, reason: row.position > LIST_DEPTH ? 'past_rail_end' : 'not_ranked' };
-	};
-	// Pins that compete for one slot of one place: the newest change wins it, the others move down (loadPins order)
-	const active = rows.filter((r) => r.starts_at === null || Number(r.starts_at) <= now);
-	const slotWinner = new Map<string, SlotPinRow>();
-	for (const r of active) {
-		const key = `${r.rail}\u0000${Number(r.position)}`;
-		const held = slotWinner.get(key);
-		if (!held || Number(r.updated_at) > Number(held.updated_at)) slotWinner.set(key, r);
+	const home = new Map<Language, HomeApiResponse>();
+	if (snapshot && rows.some(row => row.rail !== 'explore')) {
+		await Promise.all(LANGUAGES.map(async language => {
+			const { body } = await revalidateSnapshotForRequest(env, snapshot, language, SITE_HOME_LIMIT, null, null);
+			home.set(language, body);
+		}));
 	}
 
 	const out: PinLiveStatus[] = [];
@@ -230,36 +244,58 @@ export async function slotPinStatuses(env: Env, now: number, ranking: { active: 
 			out.push({ ...base, kind: 'updating' });
 			continue;
 		}
-		const winner = slotWinner.get(`${row.rail}\u0000${Number(row.position)}`);
 		const slots: { en: number | null; ar: number | null } = { en: null, ar: null };
 		let reason: PinNotShowingReason | null = null;
-		for (const language of LANGUAGES) {
-			let found: SlotFind;
-			if (row.rail === 'explore') found = await inList('top', `lang:${language}`, row);
-			else {
-				found = snapshot ? findOnHome(snapshot, row, language) : { slot: null, reason: 'not_ranked' };
-				// A category pin shows on its category page too, whether or not Home shows the category
-				if (found.slot === null && row.rail.startsWith('category:')) found = await inList('top', `cat:${row.rail.slice('category:'.length)}`, row);
-			}
-			slots[language] = found.slot;
-			if (found.slot !== null) {
-				for (const viewer of ['guests', 'signed_in', 'subscribers'] as PinStatusViewer[]) {
-					base.showingTo.push({ viewer, language });
-					if (winner && winner.id !== row.id) base.beatenBy.push({ viewer, language, pinId: winner.id, why: 'newest' });
+		const explore = row.rail === 'explore';
+		const exploreSlots: { all: number | null; en: number | null; ar: number | null } = { all: null, en: null, ar: null };
+		for (const language of (explore ? ['all', ...LANGUAGES] as const : LANGUAGES)) {
+			const category = row.rail.startsWith('category:') ? row.rail.slice(9) : null;
+			const rail = explore ? 'trending:week' : category ? 'top' : HOME_RAIL_ID[homeRowOf(row.rail)!];
+			const scope = explore ? (language === 'all' ? '' : `only:${language}`) : category ? `cat:${category}` : `lang:${language}`;
+			const placements = lastRun?.placements?.[`${rail}@${scope}`];
+			const placed = placements?.find(p => p.pinId === row.id);
+			const winner = placed && placements?.find(p => p.position === placed.position);
+			let winnerVisible = false;
+			let found: SlotFind = { slot: null, reason: 'not_ranked' };
+			if (explore) {
+				const list = await listOf(rail, scope);
+				const id = lastRun?.placements ? placed?.videoId : pinnedVideoIn(list, row);
+				winnerVisible = list.some(e => e.reason === 'pinned' && e.video.id === winner?.videoId);
+				const index = list.findIndex(entry => entry.video.id === id && entry.reason === 'pinned');
+				found = { slot: index < 0 ? null : index + 1, reason: placed && index < 0 ? 'past_rail_end' : null };
+				exploreSlots[language] = found.slot;
+			} else if (language !== 'all' && snapshot && home.has(language)) {
+				found = findOnHome(snapshot, row, language, home.get(language)!, placed?.videoId);
+				if (lastRun?.placements && !placed && found.slot !== null) found = { slot: null, reason: 'not_ranked' };
+				const winnerRow = winner && rows.find(r => r.id === winner.pinId);
+				if (winnerRow && winnerRow.id !== row.id && winner) {
+					winnerVisible = findOnHome(snapshot, winnerRow, language, home.get(language)!, winner.videoId).slot !== null;
 				}
-			} else reason ??= found.reason;
+				slots[language] = found.slot;
+			}
+			const languages = explore || language === 'all' ? LANGUAGES : [language];
+			for (const lang of languages) {
+				for (const viewer of ['guests', 'signed_in', 'subscribers'] as PinStatusViewer[]) {
+					if (found.slot !== null && !base.showingTo.some(s => s.viewer === viewer && s.language === lang)) base.showingTo.push({ viewer, language: lang });
+					if (winnerVisible && winner && winner.pinId !== row.id && !base.beatenBy.some(b => b.pinId === winner.pinId && b.viewer === viewer && b.language === lang)) {
+						base.beatenBy.push({ viewer, language: lang, pinId: winner.pinId, why: 'newest' });
+					}
+				}
+			}
+			if (found.slot === null) reason ??= found.reason ?? 'not_ranked';
 		}
 		// The ranking run's own reason beats one read from the rows
 		const skip = skips.get(row.id);
 		if (skip && base.showingTo.length < 6) reason = skip.reason;
 		const showing = base.showingTo.length > 0;
+		if (!showing && row.kind === 'video' && !pending && !skip && !(await readPublicVideo(env, row.target_id))) reason = 'video_not_public';
 		const placedBy = ranking.finished.filter((t) => t >= changedAt).sort((a, b) => a - b)[0];
 		const liveAt = placedBy === undefined ? null : placedBy + HOME_PROPAGATION_MS;
 		const updating = showing && liveAt !== null && now < liveAt;
 		out.push({
 			...base,
-			slots,
-			kind: !showing ? 'not_showing' : updating ? 'updating' : base.showingTo.length < 6 ? 'partial' : 'showing',
+			...(explore ? { exploreSlots } : { slots }),
+			kind: !showing ? 'not_showing' : updating ? 'updating' : base.showingTo.length < 6 || (explore && Object.values(exploreSlots).includes(null)) ? 'partial' : 'showing',
 			reason: showing && base.showingTo.length === 6 ? null : !showing && pending ? 'not_ranked' : reason,
 			updatingUntil: updating ? iso(liveAt!) : null,
 			liveSince: showing && !updating ? iso(liveAt ?? changedAt) : null,

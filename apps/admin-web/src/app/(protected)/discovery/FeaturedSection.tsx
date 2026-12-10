@@ -76,7 +76,7 @@ export function FeaturedSection({ initial, canManage, onError, onNotice }: Props
 
   return (
     <section className={`relative ${cardClass}`} aria-labelledby={`${id}-title`} data-testid="featured">
-      <CardBang help="discovery.featured" title={t('discovery.featured.title')} text={t('discovery.featured.hint')} />
+      <CardBang data-help="discovery.featured" title={t('discovery.featured.title')} text={t('discovery.featured.hint')} />
       <h2 id={`${id}-title`} className="text-xl font-semibold text-fg">{t('discovery.featured.title')}</h2>
       <p className="text-sm text-fg-muted mt-1">{t('discovery.featured.hint')}</p>
 
@@ -250,7 +250,7 @@ function ShowingNow({ surface, onRefresh }: { surface: FeaturedSurface; onRefres
                 data-source={cell.source}
                 data-fallback={cell.fallback ? 'true' : 'false'}
               >
-                <CardBang help="discovery.featured.preview" title={t('discovery.featured.now.cell', { viewer, language })} text={t('discovery.featured.now.hint', { surface: surfaceName })} />
+                <CardBang data-help="discovery.featured.preview" title={t('discovery.featured.now.cell', { viewer, language })} text={t('discovery.featured.now.hint', { surface: surfaceName })} />
                 <div className="relative aspect-video bg-surface-hover">
                   {cell.video?.thumbnailUrl && (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -267,7 +267,7 @@ function ShowingNow({ surface, onRefresh }: { surface: FeaturedSurface; onRefres
                   ) : (
                     <p className="text-sm text-fg-muted">{t('discovery.featured.now.none')}</p>
                   )}
-                  <Tip help="discovery.featured.source" label={t(`discovery.featured.now.sources.${cell.source}` as MessageKey)} text={t('discovery.featured.now.hint', { surface: surfaceName })}>
+                  <Tip data-help="discovery.featured.source" label={t(`discovery.featured.now.sources.${cell.source}` as MessageKey)} text={t('discovery.featured.now.hint', { surface: surfaceName })}>
                   <span className={`${chip} ${cell.source === 'pin' ? 'bg-accent text-on-accent' : 'bg-surface-hover text-fg-muted'}`}>
                     {t(`discovery.featured.now.sources.${cell.source}` as MessageKey)}
                   </span></Tip>
