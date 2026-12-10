@@ -450,3 +450,61 @@ export function ChartTips({
     </Tag>
   );
 }
+
+/**
+ * The name of a control that shows only an icon (a header button, a collapsed nav link) as its
+ * tooltip. The control is its own trigger, so the tooltip adds no tab stop and nothing nests in it:
+ * a resting mouse or keyboard focus (not a click's focus) shows the name, and leaving, Escape or
+ * pressing the control closes it. The control's aria-label already names it, so the bubble is not
+ * read again. `on: false` leaves the control alone (its text is on screen).
+ *
+ *   const tip = useControlTip(label);
+ *   <button aria-label={label} {...tip.props}>…</button>{tip.bubble}
+ */
+export function useControlTip(label: string, on = true) {
+  const ctlRef = useRef<HTMLElement | null>(null);
+  const anchor = useCallback(() => ctlRef.current, []);
+  const { uid, mode, send, wrapRef, popRef, wrapHandlers } = useTip(anchor);
+  if (!on) return { props: {}, bubble: null };
+  const props = {
+    ref: (el: HTMLElement | null) => {
+      ctlRef.current = el;
+      wrapRef.current = el;
+    },
+    'data-tip-state': mode,
+    onMouseEnter: wrapHandlers.onMouseEnter,
+    onMouseLeave: wrapHandlers.onMouseLeave,
+    onBlur: wrapHandlers.onBlur,
+    onFocus: (e: React.FocusEvent<HTMLElement>) => {
+      let visible = true;
+      try {
+        visible = e.currentTarget.matches(':focus-visible');
+      } catch {
+        // A browser without :focus-visible shows it on every focus
+      }
+      if (visible) send('focus');
+    },
+    onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => {
+      if (e.key === 'Escape' && mode !== 'closed') {
+        e.stopPropagation();
+        send('escape');
+      }
+    },
+    onClickCapture: () => {
+      if (mode !== 'closed') send('escape');
+    },
+  };
+  const bubble = <Bubble id={uid} popRef={popRef} text={label} testId="control-tip-pop" handlers={{ onMouseEnter: wrapHandlers.onMouseEnter, onMouseLeave: wrapHandlers.onMouseLeave }} />;
+  return { props, bubble };
+}
+
+/** useControlTip for a control rendered in a list or a map: `children` gets the props to spread on it. */
+export function ControlTip({ label, on = true, children }: { label: string; on?: boolean; children: (props: ReturnType<typeof useControlTip>['props']) => React.ReactNode }) {
+  const tip = useControlTip(label, on);
+  return (
+    <>
+      {children(tip.props)}
+      {tip.bubble}
+    </>
+  );
+}

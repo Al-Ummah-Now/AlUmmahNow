@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { fitToViewport } from '../../../../packages/fanous-tokens/nav/menu-fit.js';
 import { useLanguage } from '@/i18n/I18nProvider';
+import { ControlTip } from '@/components/help/Tip';
 import { Icon } from '@/components/shell/icons';
 import { useConfirm } from '@/components/content/actions';
 import {
@@ -161,21 +162,27 @@ export function AccountMenu({ issuer, currentEmail, currentName, roles }: Accoun
   return (
     <div ref={rootRef} className="relative">
       {confirmDialog}
-      <button
-        type="button"
-        data-testid="account-menu-trigger"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={menuId}
-        onClick={() => setOpen((v) => !v)}
-        className="aun-acct-btn"
-      >
-        {/* No aria-label: the visible name is the button's name (axe label-content-name-mismatch) */}
-        <span className="aun-avatar" aria-hidden="true">{initial}</span>
-        <span className="sr-only">{t('accounts.menu')}: </span>
-        <span className="aun-acct-name" dir="auto">{name}</span>
-        <Icon name="chevron" className="aun-caret rotate-90" />
-      </button>
+      {/* The signed-in address is the trigger's tooltip: the menu shows it shortened when it is long */}
+      <ControlTip label={active?.email ?? name} on={!open && !!active?.email}>
+        {(tip) => (
+          <button
+            {...tip}
+            type="button"
+            data-testid="account-menu-trigger"
+            aria-haspopup="menu"
+            aria-expanded={open}
+            aria-controls={menuId}
+            onClick={() => setOpen((v) => !v)}
+            className="aun-acct-btn"
+          >
+            {/* No aria-label: the visible name is the button's name (axe label-content-name-mismatch) */}
+            <span className="aun-avatar" aria-hidden="true">{initial}</span>
+            <span className="sr-only">{t('accounts.menu')}: </span>
+            <span className="aun-acct-name" dir="auto">{name}</span>
+            <Icon name="chevron" className="aun-caret rotate-90" />
+          </button>
+        )}
+      </ControlTip>
       {open && (
         <div ref={menuRef} id={menuId} role="menu" data-testid="account-menu" aria-busy={busy} className="aun-menu">
           {/* The current account, only here (the Google pattern); the others follow under "More accounts" */}
@@ -201,7 +208,10 @@ export function AccountMenu({ issuer, currentEmail, currentName, roles }: Accoun
                       data-email={account.email}
                       className="aun-acct-row"
                     >
+                      <ControlTip label={account.email}>
+                      {(tip) => (
                       <button
+                        {...tip}
                         type="button"
                         role="menuitem"
                         data-testid="account-switch"
@@ -216,19 +226,25 @@ export function AccountMenu({ issuer, currentEmail, currentName, roles }: Accoun
                           {account.name && <EmailText email={account.email} className="aun-acct-email" />}
                         </span>
                       </button>
+                      )}
+                      </ControlTip>
                       {account.userId && (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          data-testid="account-sign-out"
-                          disabled={busy}
-                          onClick={() => onSignOut(account.userId)}
-                          className="aun-acct-signout"
-                          aria-label={t('accounts.signOutOf', { name: label })}
-                          title={t('accounts.signOutOf', { name: label })}
-                        >
-                          <Icon name="logout" className="aun-flip" />
-                        </button>
+                        <ControlTip label={t('accounts.signOutOf', { name: label })}>
+                          {(tip) => (
+                            <button
+                              {...tip}
+                              type="button"
+                              role="menuitem"
+                              data-testid="account-sign-out"
+                              disabled={busy}
+                              onClick={() => onSignOut(account.userId)}
+                              className="aun-acct-signout"
+                              aria-label={t('accounts.signOutOf', { name: label })}
+                            >
+                              <Icon name="logout" className="aun-flip" />
+                            </button>
+                          )}
+                        </ControlTip>
                       )}
                     </li>
                   );
@@ -319,13 +335,14 @@ export function AccountMenu({ issuer, currentEmail, currentName, roles }: Accoun
 
 /**
  * An email that keeps its domain when it does not fit (AlUmmahNow docs/design/NAV.md): the local
- * part shrinks with an ellipsis, "@domain" stays whole, and the full address is the tooltip.
+ * part shrinks with an ellipsis and "@domain" stays whole. The full address is the tooltip of the
+ * control around it (the menu button, an account's switch button), never a title.
  */
 function EmailText({ email, className }: { email: string; className: string }) {
   const at = email.lastIndexOf('@');
-  if (at <= 0) return <span className={className} dir="ltr" title={email}>{email}</span>;
+  if (at <= 0) return <span className={className} dir="ltr">{email}</span>;
   return (
-    <span className={`${className} aun-email`} dir="ltr" title={email}>
+    <span className={`${className} aun-email`} dir="ltr">
       <span className="aun-email-local">{email.slice(0, at)}</span>
       <span className="aun-email-domain">{email.slice(at)}</span>
     </span>

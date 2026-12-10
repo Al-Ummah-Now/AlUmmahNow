@@ -8,6 +8,7 @@ import { PreferencesControls } from '@/components/PreferencesControls';
 import { AccountMenu } from '@/components/AccountMenu';
 import { AdminNotifications } from './AdminNotifications';
 import { Icon } from './icons';
+import { ControlTip } from '@/components/help/Tip';
 import { CommandPalette } from './CommandPalette';
 import { useLiveContactBadge } from './useLiveContactBadge';
 import {
@@ -120,10 +121,12 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
     const text = badgeText(count, locale);
     return (
       <li key={item.href}>
+        <ControlTip label={t(item.label)} on={rail}>
+        {(tip) => (
         <Link
+          {...tip}
           href={item.to ?? item.href}
           aria-current={active ? 'page' : undefined}
-          title={t(item.label)}
           className={`relative flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-sm ${focusRing} ${
             active ? 'shell-item-active font-semibold text-drawer-active-text' : 'text-drawer-text hover:bg-surface-hover'
           } ${rail ? 'md:justify-center md:px-0' : ''}`}
@@ -132,6 +135,7 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
           <span className={`min-w-0 flex-1 truncate ${railHide}`}>{t(item.label)}</span>
           {text && item.badgeTestId && (
             <span
+              data-help-exempt="a count inside the nav link it counts; its label says what it counts"
               data-testid={item.badgeTestId}
               data-count={count ?? 0}
               className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1.5 text-xs font-semibold text-on-accent ${railGone}`}
@@ -147,6 +151,8 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
             />
           )}
         </Link>
+        )}
+        </ControlTip>
       </li>
     );
   };
@@ -216,16 +222,20 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
               <span className="aun-search-submit" aria-hidden="true"><Icon name="search" /></span>
             </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setPaletteOpen(true)}
-            data-testid="command-open-icon"
-            aria-label={t('palette.placeholder')}
-            title={t('palette.placeholder')}
-            className="aun-icon-btn aun-search-open"
-          >
-            <Icon name="search" />
-          </button>
+          <ControlTip label={t('palette.placeholder')}>
+            {(tip) => (
+              <button
+                {...tip}
+                type="button"
+                onClick={() => setPaletteOpen(true)}
+                data-testid="command-open-icon"
+                aria-label={t('palette.placeholder')}
+                className="aun-icon-btn aun-search-open"
+              >
+                <Icon name="search" />
+              </button>
+            )}
+          </ControlTip>
         </div>
         <div className="aun-header-tools">
           {/* Help for this page (wiki AUN-ADMIN-HELP): between search and the bell; F1 or ⌘/ */}
@@ -310,17 +320,21 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
 
         {/* Language and light/dark are in the header (docs/design/NAV.md); the foot keeps the rail toggle */}
         <div className="hidden border-t border-drawer-divider px-3 py-3 md:flex md:flex-col md:gap-2">
-          <button
-            type="button"
-            onClick={toggleRail}
-            aria-pressed={rail}
-            aria-label={rail ? t('nav.expand') : t('nav.collapse')}
-            title={rail ? t('nav.expand') : t('nav.collapse')}
-            data-testid="nav-collapse"
-            className={`hidden size-9 place-items-center rounded-lg text-drawer-icon hover:bg-surface-hover md:grid ${focusRing} ${rail ? 'md:mx-auto' : ''}`}
-          >
-            <Icon name="sidebar" className="size-[18px] rtl:-scale-x-100" />
-          </button>
+          <ControlTip label={rail ? t('nav.expand') : t('nav.collapse')}>
+            {(tip) => (
+              <button
+                {...tip}
+                type="button"
+                onClick={toggleRail}
+                aria-pressed={rail}
+                aria-label={rail ? t('nav.expand') : t('nav.collapse')}
+                data-testid="nav-collapse"
+                className={`hidden size-9 place-items-center rounded-lg text-drawer-icon hover:bg-surface-hover md:grid ${focusRing} ${rail ? 'md:mx-auto' : ''}`}
+              >
+                <Icon name="sidebar" className="size-[18px] rtl:-scale-x-100" />
+              </button>
+            )}
+          </ControlTip>
         </div>
       </nav>
 
