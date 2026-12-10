@@ -45,13 +45,13 @@ export function useHelpOpen(): boolean {
 }
 
 /** Help for this page: the header button, the phone menu item, F1 and ⌘/. Toggles when already open. */
-export function toggleHelpForPage() {
-  toggleHelp(rememberOpener);
+export function toggleHelpForPage(returnFocusTo?: HTMLElement | null) {
+  toggleHelp(() => rememberOpener(returnFocusTo));
 }
 
 let opener: HTMLElement | null = null;
-function rememberOpener() {
-  const el = document.activeElement;
+function rememberOpener(returnFocusTo?: HTMLElement | null) {
+  const el = returnFocusTo ?? document.activeElement;
   opener = el instanceof HTMLElement && el !== document.body ? el : null;
 }
 
@@ -61,7 +61,7 @@ export function HelpHeaderButton({ label }: { label: string }) {
   return (
     <button
       type="button"
-      onClick={toggleHelpForPage}
+      onClick={(event) => toggleHelpForPage(event.currentTarget)}
       aria-expanded={open}
       aria-controls={open ? 'admin-help-panel' : undefined}
       aria-keyshortcuts="F1 Meta+/ Control+/"
