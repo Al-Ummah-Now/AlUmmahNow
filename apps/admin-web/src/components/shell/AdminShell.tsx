@@ -208,7 +208,7 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
             </nav>
           )}
           {/* The shared header search (aun-nav.css "header search"): here a launcher for the ⌘K palette, the same
-              pill as the videos search box; below 1024px the same icon button as every app */}
+              pill as the videos search box; the icon launcher leaves room for breadcrumbs on narrow desktops */}
           <div className="aun-search-slot lg:flex-[1_1_9rem]">
             <button
               type="button"
@@ -229,6 +229,7 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
                 type="button"
                 onClick={() => setPaletteOpen(true)}
                 data-testid="command-open-icon"
+                aria-keyshortcuts="Meta+K Control+K"
                 aria-label={t('palette.placeholder')}
                 className="aun-icon-btn aun-search-open"
               >

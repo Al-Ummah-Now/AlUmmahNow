@@ -83,6 +83,8 @@ export interface AutocompleteProps {
   defaultItem?: AdminSuggestion | null;
   /** pick: called with the chosen id ('' when cleared) and its suggestion */
   onChange?: (id: string, item: AdminSuggestion | null) => void;
+  /** Track an uncommitted replacement. Changing a pick clears the prior selection; choosing or clearing ends the draft. */
+  onTextChange?: (text: string) => void;
   /** pick: submit the surrounding form when a value is chosen or cleared (GET filter forms) */
   submitOnChange?: boolean;
   placeholder?: string;
@@ -164,6 +166,7 @@ export function Autocomplete({
   defaultValue = '',
   defaultItem,
   onChange,
+  onTextChange,
   submitOnChange = false,
   placeholder,
   hint,
@@ -321,12 +324,13 @@ export function Autocomplete({
         setState(initialState());
       });
       if (initialRef.current) setState((s) => showInitial(s, initialRef.current));
+      onTextChange?.('');
       onChange?.(id, item);
       if (submitOnChange) submitForm();
       // The box is replaced by the card: its button takes the focus, so the keyboard stays in place
       if (id && chosen === 'card') changeRef.current?.focus();
     },
-    [onChange, submitOnChange, submitForm, chosen],
+    [onChange, onTextChange, submitOnChange, submitForm, chosen],
   );
 
   const choose = useCallback(
@@ -367,8 +371,20 @@ export function Autocomplete({
     const result = keyDown(state, mode, e.key, e.altKey, rules);
     if (result.preventDefault) e.preventDefault();
     setState(result.state);
+    if (result.effect.type === 'clear') onTextChange?.('');
     if (result.effect.type === 'choose') choose(result.effect.option);
   };
+
+  function editSelection() {
+    flushSync(() => {
+      if (onTextChange) {
+        setPicked(null);
+        onChange?.('', null);
+      }
+      setEditing(true);
+    });
+    inputRef.current?.focus();
+  }
 
   const showChip = mode === 'pick' && picked && !editing;
   const expanded = state.open && !showChip && (state.options.length > 0 || state.status !== 'idle');
@@ -413,20 +429,14 @@ export function Autocomplete({
       {mode === 'pick' && name !== undefined && <input ref={hiddenRef} type="hidden" name={name} value={picked?.id ?? ''} />}
 
       {showChip && chosen === 'card' ? (
-        <PickedCard picked={picked} kind={kind} showIds={showIds} label={changeLabel ?? t('autocomplete.change')} buttonRef={changeRef} disabled={disabled} onChange={() => {
-            flushSync(() => setEditing(true));
-            inputRef.current?.focus();
-          }} testId={testId} />
+        <PickedCard picked={picked} kind={kind} showIds={showIds} label={changeLabel ?? t('autocomplete.change')} buttonRef={changeRef} disabled={disabled} onChange={editSelection} testId={testId} />
       ) : showChip ? (
         <PickedChip
           picked={picked}
           kindLabel={t(KIND_LABEL[kind])}
           inputId={inputId}
           disabled={disabled}
-          onChange={() => {
-            flushSync(() => setEditing(true));
-            inputRef.current?.focus();
-          }}
+          onChange={editSelection}
           onClear={() => setValue('', null)}
           testId={testId}
           showIds={showIds}
@@ -462,7 +472,11 @@ export function Autocomplete({
             disabled={disabled}
             value={state.query}
             placeholder={placeholder ?? t(mode === 'search' ? 'autocomplete.searchPlaceholder' : 'autocomplete.pickPlaceholder')}
-            onChange={(e) => setState((s) => (initialOn ? typed(s, e.target.value, initialRef.current) : typed(s, e.target.value)))}
+            onChange={(e) => {
+              const text = e.target.value;
+              onTextChange?.(text);
+              setState((s) => (initialOn ? typed(s, text, initialRef.current) : typed(s, text)));
+            }}
             onKeyDown={onKeyDown}
             // Back from Retry (Shift+Tab) is not asking for it
             onFocus={(e) => (initialOn ? openInitial(!popupRef.current?.contains(e.relatedTarget)) : setState((s) => (s.options.length > 0 && s.query.trim().length >= MIN_QUERY ? { ...s, open: true } : s)))}

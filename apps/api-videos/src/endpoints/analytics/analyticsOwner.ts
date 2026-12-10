@@ -9,6 +9,8 @@ import { waitUntilOf } from "../../lib/search/ownership";
 import {
   attachSubscriberStats,
   type DateRange,
+  daysInRange,
+  lifetimeViewsByEntity,
   AnalyticsChannel,
   AnalyticsVideo,
   buildDailySeries,
@@ -178,10 +180,28 @@ export class AnalyticsSummaryGet extends AuthenticatedRoute {
       const channelIds = scope.channels.map(ch => ch.id);
       const [rollups, rollupLifetime] = await Promise.all([
         loadRollups(c.env, "channel", channelIds, range),
-        loadLifetimeRollupViews(c.env, "channel", channelIds),
+        lifetimeViewsByEntity(c.env, "channel", channelIds),
       ]);
-      const rangeViews = sumSeries(buildDailySeries(range, scope.videos, scope.channels, rollups)).views;
-      const totalViews = reconcileLifetimeViews(summary.totalViews, rollupLifetime, rangeViews);
+      const counters = new Map<string, number>();
+      let unassignedViews = 0;
+      for (const video of scope.videos) {
+        // Old videos can lack a channel id. Attribute them only when the scope is unambiguous.
+        const id = video.channelId || (channelIds.length === 1 ? channelIds[0] : undefined);
+        if (id) counters.set(id, (counters.get(id) ?? 0) + (video.views || 0));
+        else unassignedViews += video.views || 0;
+      }
+      const days = new Set(daysInRange(range));
+      const rangeViews = new Map<string, number>();
+      for (const rollup of rollups) {
+        let views = rangeViews.get(rollup.entityId) ?? 0;
+        for (const [day, entry] of Object.entries(rollup.days || {})) {
+          if (days.has(day)) views += entry.views || 0;
+        }
+        rangeViews.set(rollup.entityId, views);
+      }
+      const totalViews = channelIds.reduce((sum, id) => sum + reconcileLifetimeViews(
+        counters.get(id) ?? 0, rollupLifetime.get(id) ?? 0, rangeViews.get(id) ?? 0,
+      ), unassignedViews);
       const reconciled = {
         ...summary,
         totalViews,

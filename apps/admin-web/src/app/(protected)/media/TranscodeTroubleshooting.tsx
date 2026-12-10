@@ -63,6 +63,7 @@ export function TranscodeTroubleshooting({ initial, canSetToken, focusVideo, fai
     const title = match?.title ?? loadedFailures?.[focusVideo]?.title;
     return title ? { kind: 'video', id: focusVideo, label: title, secondary: null, imageUrl: null } : null;
   });
+  const [logsDraft, setLogsDraft] = useState('');
   const [logsPickerKey, setLogsPickerKey] = useState(0);
   const logsRef = useRef<HTMLFormElement>(null) as React.RefObject<HTMLFormElement>;
   const inFlight = useRef(false);
@@ -133,6 +134,7 @@ export function TranscodeTroubleshooting({ initial, canSetToken, focusVideo, fai
             locale={locale}
             onChanged={refresh}
             onShowLogs={(videoId, title) => {
+              setLogsDraft('');
               setLogsFilter(videoId);
               setLogsItem(title ? { kind: 'video', id: videoId, label: title, secondary: null, imageUrl: null } : null);
               setLogsPickerKey((k) => k + 1);
@@ -143,6 +145,8 @@ export function TranscodeTroubleshooting({ initial, canSetToken, focusVideo, fai
           />
           <LogsViewer
             formRef={logsRef}
+            draft={logsDraft}
+            setDraft={setLogsDraft}
             filter={logsFilter}
             filterItem={logsItem}
             pickerKey={logsPickerKey}
@@ -404,6 +408,8 @@ type Source = 'all' | 'worker' | 'container';
 
 function LogsViewer({
   formRef,
+  draft,
+  setDraft,
   filter,
   filterItem,
   pickerKey,
@@ -412,6 +418,8 @@ function LogsViewer({
   t,
 }: {
   formRef: React.RefObject<HTMLFormElement>;
+  draft: string;
+  setDraft: (text: string) => void;
   filter: string;
   filterItem: AdminSuggestion | null;
   pickerKey: number;
@@ -427,10 +435,11 @@ function LogsViewer({
   const [error, setError] = useState<string | null>(null);
   const invalid = filterProblem(filter);
   const noToken = tokenState !== 'ok';
+  const loadDisabled = loading || invalid || noToken || Boolean(draft.trim());
 
   async function load(e: React.FormEvent) {
     e.preventDefault();
-    if (invalid || noToken) return;
+    if (loadDisabled) return;
     setLoading(true);
     setError(null);
     try {
@@ -477,7 +486,8 @@ function LogsViewer({
             defaultValue={filter}
             defaultItem={filterItem}
             allowIds
-            onChange={(id, item) => setFilter(id, item)}
+            onChange={setFilter}
+            onTextChange={setDraft}
             testId="troubleshoot-logs-filter"
           />
           {invalid && <p role="alert" className="mt-1 text-xs text-danger-fg">{t('transcodeTroubleshoot.logsFilterInvalid')}</p>}
@@ -497,7 +507,7 @@ function LogsViewer({
           </Select>
         </label>
         <div className="flex flex-col gap-1 sm:pt-6">
-          <button type="submit" className={smallButtonClass} disabled={loading || invalid || noToken} data-testid="troubleshoot-logs-load">
+          <button type="submit" className={smallButtonClass} disabled={loadDisabled} data-testid="troubleshoot-logs-load">
             {loading ? t('transcodeTroubleshoot.logsLoading') : t('transcodeTroubleshoot.logsLoad')}
           </button>
         </div>

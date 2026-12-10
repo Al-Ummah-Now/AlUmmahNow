@@ -5456,7 +5456,7 @@ const en = {
     logsTitle: 'Log lines',
     logsIntro: 'Warnings and errors of the media Worker, and every line of the transcoder container. Loaded when you ask.',
     logsFilter: 'Video',
-    logsFilterHint: 'Optional. Search for a video by its title.',
+    logsFilterHint: 'Choose a video from the suggestions, or leave the field empty to load all logs.',
     logsFilterInvalid: 'Enter a video id or a job id ({#8} to {#64} letters, digits or dashes).',
     logsHours: 'Period',
     logsHoursOption: 'Last {n} h',
