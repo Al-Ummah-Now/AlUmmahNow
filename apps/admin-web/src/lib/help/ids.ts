@@ -32,6 +32,9 @@ const chart = 'chart' as const;
 /** Every id, by area, in the order the guide lists them. */
 export const HELP_REGISTRY = {
   costs: {
+    'collector-jobs': card,
+    'collector-progress': bar,
+    'unread-days': badge,
     'data-age': badge,
     'banner-icon': icon,
     budget: card,

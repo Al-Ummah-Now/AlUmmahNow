@@ -256,9 +256,9 @@ function unreadBadge(days: readonly { day: string; provenance: string }[], p: Co
   return {
     badge: (
       <span className="inline-flex max-w-full items-center gap-1">
-        <span className="cost-pill cost-pill-wrap" data-tone="warn" data-provenance="no_access" data-not-read={unread.length} data-testid={testId}>
+        <Tip help="costs.unread-days" className="cost-pill cost-pill-wrap" data-tone="warn" data-provenance="no_access" data-not-read={unread.length} data-testid={testId}>
           {t('costs.ledger.notRead', { count: unread.length, range })}
-        </span>
+        </Tip>
         <HelpTip id="costs.collection.daysNotRead" className="shrink-0" context={context} />
       </span>
     ),

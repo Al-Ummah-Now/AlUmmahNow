@@ -19,6 +19,8 @@ import { getCostJobs, readCostDaysAgain, runCostJob } from '@/lib/api/costs';
 import { logger } from '@/lib/logger-client';
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
+import { HelpCard } from '@/components/help/HelpCard';
+import { Tip } from '@/components/help/Tip';
 import { HelpTip } from '@/components/help/HelpTip';
 import { smallButtonClass } from '@/components/content/parts';
 import { opsFormats } from '../operations/model';
@@ -130,17 +132,17 @@ export function RunProgressLine({ run, testId, help = true }: { run: CostJobProg
         {help && <HelpTip id="costs.collection.progress" className="shrink-0" context={t(`costs.jobs.names.${run.job}`)} />}
       </p>
       {share !== null && (
-        <div
-          className="mt-1 h-1.5 overflow-hidden rounded-full bg-surface-2"
+        <Tip as="div" help="costs.collector-progress"
+          className="block mt-1 h-1.5 overflow-hidden rounded-full bg-surface-2"
           role="progressbar"
           aria-valuemin={0}
           aria-valuemax={run.total}
           aria-valuenow={run.done}
           aria-label={t(`costs.jobs.names.${run.job}`)}
-          title={`${f.count(run.done)} / ${f.count(run.total)}`}
+          detail={`${f.count(run.done)} / ${f.count(run.total)}`}
         >
           <span className="block h-full rounded-full bg-accent transition-[width]" style={{ width: `${Math.max(4, share * 100)}%` }} />
-        </div>
+        </Tip>
       )}
     </div>
   );
@@ -234,7 +236,7 @@ function RunNowRow({ job, initial, canManage }: { job: CostJobKind; initial: rea
 export function CollectorJobs({ initial, canManage }: { initial: readonly CostJobProgress[]; canManage: boolean }) {
   const { t } = useLanguage();
   return (
-    <section id="collector-jobs" className="cost-panel min-w-0 scroll-mt-24 p-5 sm:p-6" aria-labelledby="costs-jobs-title" data-testid="costs-jobs">
+    <HelpCard as="section" help="costs.collector-jobs" id="collector-jobs" className="cost-panel min-w-0 scroll-mt-24 p-5 sm:p-6" aria-labelledby="costs-jobs-title" data-testid="costs-jobs">
       <h2 id="costs-jobs-title" className="text-lg font-semibold text-fg">{t('costs.jobs.title')}</h2>
       <p className="mb-4 mt-1 max-w-3xl text-sm text-fg-muted">{t('costs.jobs.note')}</p>
       {!canManage && <p className="mb-3 text-sm text-fg-muted">{t('costs.jobs.superAdmin')}</p>}
@@ -243,6 +245,6 @@ export function CollectorJobs({ initial, canManage }: { initial: readonly CostJo
           <RunNowRow key={job} job={job} initial={initial} canManage={canManage} />
         ))}
       </ul>
-    </section>
+    </HelpCard>
   );
 }
