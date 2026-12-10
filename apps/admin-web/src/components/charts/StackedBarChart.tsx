@@ -136,6 +136,7 @@ export function StackedBarChart({ help, title, days, series, locale, format, day
                 data-total={main ? totals[i].toFixed(2) : undefined}
                 role="img"
                 aria-label={tip.join(metaSeparator(locale))}
+                data-help-exempt="plot mark rendered inside ChartTips"
                 data-tip={tip.join('\n')}
                 tabIndex={i === n - 1 ? 0 : -1}
                 data-selected={main && selected === i ? 'true' : undefined}

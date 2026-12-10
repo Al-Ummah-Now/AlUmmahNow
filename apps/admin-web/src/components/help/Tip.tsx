@@ -108,9 +108,14 @@ function useTip(anchorOf: () => Element | null) {
     const onPointer = (e: PointerEvent) => {
       if (!inside(e.target as Node)) send('outside');
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') send('escape');
+    };
+    document.addEventListener('keydown', onKeyDown);
     document.addEventListener(OPEN_EVENT, onOther);
     document.addEventListener('pointerdown', onPointer);
     return () => {
+      document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener(OPEN_EVENT, onOther);
       document.removeEventListener('pointerdown', onPointer);
     };
@@ -368,8 +373,7 @@ export function ChartTips({
 }) {
   const { t, isRTL } = useLanguage();
   const [mark, setMark] = useState<Element | null>(null);
-  const markRef = useRef<Element | null>(null);
-  const anchor = useCallback(() => markRef.current, []);
+  const anchor = useCallback(() => mark, [mark]);
   const { uid, mode, send, wrapRef, popRef } = useTip(anchor);
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -377,10 +381,6 @@ export function ChartTips({
     Array.from(wrapRef.current?.querySelectorAll<SVGElement | HTMLElement>('[data-tip]') ?? [])
       .filter((m) => m.getClientRects().length > 0)
       .sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
-  const pick = (el: Element | null) => {
-    markRef.current = el;
-    setMark(el);
-  };
   const markOf = (target: EventTarget | null) => (target instanceof Element ? target.closest('[data-tip]') : null);
 
   const lines = (mark?.getAttribute('data-tip') ?? '').split('\n').filter(Boolean);
@@ -397,7 +397,7 @@ export function ChartTips({
         if (!m) return;
         if (hoverTimer.current) clearTimeout(hoverTimer.current);
         hoverTimer.current = setTimeout(() => {
-          pick(m);
+          setMark(m);
           send('enter');
         }, mode === 'closed' ? HOVER_OPEN_MS : 0);
       }}
@@ -408,7 +408,7 @@ export function ChartTips({
       onFocus={(e) => {
         const m = markOf(e.target);
         if (m) {
-          pick(m);
+          setMark(m);
           send('focus');
         }
       }}
@@ -420,8 +420,8 @@ export function ChartTips({
         if (!m) return;
         // A tap on a mark shows its figures: it never also toggles a disclosure the chart sits in
         e.preventDefault();
-        if (m !== markRef.current) {
-          pick(m);
+        if (m !== mark) {
+          setMark(m);
           if (mode === 'pinned') return;
         }
         send('press');
@@ -429,7 +429,7 @@ export function ChartTips({
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.stopPropagation();
-          (markRef.current as HTMLElement | null)?.focus?.();
+          (mark as HTMLElement | null)?.focus?.();
           send('escape');
           return;
         }

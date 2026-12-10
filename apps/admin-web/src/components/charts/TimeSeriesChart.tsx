@@ -142,7 +142,7 @@ export function TimeSeriesChart({ help, title, points, locale, format, timeLabel
                 const tip = `${timeLabel(p.t)}: ${valueText(p.value)}`;
                 // A wider transparent circle is the hover and tap target; the point stays small
                 return (
-                  <g key={p.t} role="img" aria-label={tip} data-tip={tip} tabIndex={i === lastPoint ? 0 : -1}>
+                  <g key={p.t} role="img" aria-label={tip} data-help-exempt="plot mark rendered inside ChartTips" data-tip={tip} tabIndex={i === lastPoint ? 0 : -1}>
                     <circle cx={x(i)} cy={y(p.value)} r={Math.max(3, Math.min(10, step / 2))} fill="transparent" />
                     <circle cx={x(i)} cy={y(p.value)} r={n > 60 ? 1.5 : 3} style={{ fill: COLOR }} />
                   </g>
