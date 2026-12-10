@@ -11,7 +11,7 @@ html[data-theme='fawanees']:not(.dark) .watch-desc { background: var(--fanous-co
 html[data-theme='fawanees'].dark .watch-desc { background: var(--fanous-color-surface-raised); }
 html[data-theme='fawanees']:not(.dark) .tsf-trigger { background: var(--fanous-color-background) !important; box-shadow: 0 0 0 1px var(--fanous-color-divider), 0 1px 2px color-mix(in srgb, var(--fanous-color-text-primary) 10%, transparent); }
 html[data-theme='fawanees'].dark .tsf-trigger { background: var(--fanous-color-surface-raised) !important; }
-html[data-theme='fawanees'] main:has(input[type=file]) button[aria-pressed=false] { background: var(--fanous-color-surface-raised) !important; }
+html[data-theme='fawanees'] .upload-mode-panel button[aria-pressed=false] { background: var(--fanous-color-surface-raised) !important; }
 
 /* Text blocks that sat on the page become cards: the watch block (player, title, channel,
    actions, details), the comments and the related videos */
