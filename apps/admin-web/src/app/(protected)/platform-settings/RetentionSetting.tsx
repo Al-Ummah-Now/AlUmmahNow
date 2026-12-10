@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useState, type ComponentProps } from 'react';
 import { useRouter } from 'next/navigation';
 import { localizeDigits, parseDigits, type RetentionSettings, type RetentionView } from '@al-ummah/shared-types';
 import type { ActionResult } from '@/lib/api/errors';
@@ -14,6 +14,7 @@ import { fillNodes } from '@/components/audit/fill';
 import { LocalTime } from '@/components/LocalTime';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { SettingLabel } from '@/components/help/HelpTip';
+import { RetentionPurges } from './RetentionPurges';
 import { checkRetentionInput, parseHistoryValue, retentionFieldProblems, retentionShortenings, type Shortening } from './retention-form';
 
 interface HistoryEntry {
@@ -35,10 +36,13 @@ export function RetentionSetting({
   view,
   history,
   save: saveSettings,
+  purges,
 }: {
   view: RetentionView;
   history: HistoryEntry[];
   save: (input: { softDeleteDays: number; errorDays: number }) => Promise<ActionResult<RetentionView>>;
+  /** Purge now and the latest run of each purge (RetentionPurges.tsx); left out when they could not be read. */
+  purges?: ComponentProps<typeof RetentionPurges>;
 }) {
   const { t, locale } = useLanguage();
   const router = useRouter();
@@ -318,6 +322,7 @@ export function RetentionSetting({
           }}
         />
       )}
+      {purges && <RetentionPurges {...purges} />}
       <RelatedSettings settingId="platform-retention" />
     </section>
   );

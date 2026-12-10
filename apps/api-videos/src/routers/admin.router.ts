@@ -782,6 +782,12 @@ app.get('/deletions', async (c) => {
 });
 app.post('/deletions/:kind/:id/restore', async (c) => ok(c, await admin.restoreDeletion(c.env, deletionKind(c), c.req.param('id'), actor(c))));
 app.post('/deletions/:kind/:id/purge', async (c) => ok(c, { deletion: await admin.requestDeletionPurge(c.env, deletionKind(c), c.req.param('id'), actor(c)) }));
+// The restorable purge's videos side (Platform settings → Retention): admin-api's run starts it and waits for the job.
+// A second start while one is queued or running returns that one (existing: true).
+app.post('/retention/purge', async (c) => {
+	const { job, existing } = await admin.startRetentionPurge(c.env as never, actor(c));
+	return c.json({ success: true, result: { job, existing } }, 202);
+});
 
 // Profile emails (lib/admin/profile-emails.ts): a check or repair job, and its private report
 app.get('/profile-emails/jobs', async (c) => ok(c, { items: await listProfileEmailJobs(c.env as never) }));

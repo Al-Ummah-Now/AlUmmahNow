@@ -74,7 +74,9 @@ import supportRouter from './routers/support.router';
 import workflowsRouter, { workflowCtx } from './routers/workflows.router';
 import { runDueWorkflows } from './lib/workflows/engine';
 import { handleCloudflareWebhook, isCsamRetentionTick, runCsamRetention } from './lib/csam';
-import { isHourlyTick, runTrashCleanup } from './lib/trash';
+import { isHourlyTick } from './lib/trash';
+import { resumeStalePurgeRuns, runScheduledPurge } from './lib/retention-purge';
+import { retireCaptionReviewActions } from './lib/errors-store';
 import type { AdminBindings } from './base/types';
 import { contactSubmit } from './endpoints/contact/ContactSubmit';
 import { guestReportSubmit } from './endpoints/moderation/GuestReportSubmit';
@@ -85,7 +87,6 @@ import { contactMailConsumer, type ContactMailJob, type QueueMessageLike } from 
 import { handleAuthRequestBatch, scheduleSyncs, type AuthRequestMessage } from './lib/authModerationQueue';
 import { consumeErrorQueue, errorsIngest, reportAdminApiError } from './endpoints/errors/ErrorsIngest';
 import { statusNotifyConsumer } from './lib/status-notify';
-import { runErrorRetention } from './lib/errors-retention';
 import { sweepNeedsAction } from './lib/errors-sweep';
 import { purgeWorkflowHistory } from './lib/workflows/retention';
 import { purgeE2eReports } from './lib/report-stats';
@@ -407,8 +408,9 @@ app.get('/health', (c) => {
  * Cron (wrangler triggers.crons):
  *   - every 5 minutes: queue status reads of open requests to auth (lib/authModerationQueue.ts)
  *     and of open invites (lib/invites.ts); fill the name copies of new reports (lib/moderation/reportMeta.ts)
- *   - 03:17 UTC daily: retention of error data, old source maps and workflow history
- *   - hourly (the 5-minute tick at the top of each UTC hour): the needs-action sweep (lib/errors-sweep.ts), soft-delete cleanup, the only hard
+ *   - every 5 minutes: purge runs left open move on (lib/retention-purge.ts resumeStalePurgeRuns)
+ *   - 03:17 UTC daily: the errors purge run (error data, bundles, old source maps; lib/retention-purge.ts), workflow history
+ *   - hourly (the 5-minute tick at the top of each UTC hour): the needs-action sweep (lib/errors-sweep.ts), the restorable purge run (lib/retention-purge.ts), the only hard
  *     delete of contact messages, themes and creator tiers (lib/trash.ts); on QA/stage also the
  *     admin E2E suite's old reports (lib/report-stats.ts purgeE2eReports); spend alerts: the configured monthly budget
  *     at 50/80/100% and a projected overrun (production), daily spend jumps per env and driver (lib/opsCost.ts)
@@ -418,7 +420,17 @@ async function scheduled(controller: ScheduledController, env: AdminBindings, ct
   await loadRetention(env.global_settings as RetentionBucket, Date.now(), true);
   if (controller.cron === '17 3 * * *') {
     ctx.waitUntil(purgeAdminNotifications(env, controller.scheduledTime).catch((error) => logger.error('[AdminNotifications] Retention failed', { error: String(error) })));
-    ctx.waitUntil(runErrorRetention(env as never));
+    // Errors page data past the error window, as a purge run admins watch (Platform settings → Retention, lib/retention-purge.ts)
+    ctx.waitUntil(
+      runScheduledPurge(env as never, 'errors', new Date(controller.scheduledTime))
+        .then(() => undefined)
+        .catch((error) => logger.error('[RetentionPurge] Scheduled errors purge failed', { error: String(error) })),
+    );
+    ctx.waitUntil(
+      retireCaptionReviewActions(env.REPORTS_DB as never, new Date(controller.scheduledTime))
+        .then(() => undefined)
+        .catch((error) => logger.error('[Errors] Caption review actions not retired', { error: String(error) })),
+    );
     if (env.SEARCH_DB) {
       ctx.waitUntil(
         purgeWorkflowHistory(env.SEARCH_DB)
@@ -445,9 +457,17 @@ async function scheduled(controller: ScheduledController, env: AdminBindings, ct
         .catch((error) => logger.error('[Workflows] Due requests failed', { error: String(error) })),
     );
   }
+  // Purge runs left open (a stopped Worker, or waiting on the videos job) move on (lib/retention-purge.ts)
+  ctx.waitUntil(resumeStalePurgeRuns(env as never, new Date(controller.scheduledTime)).then(() => undefined).catch((error) => logger.error('[RetentionPurge] Resume failed', { error: String(error) })));
   if (isHourlyTick(controller.scheduledTime)) {
     ctx.waitUntil(sendHourlyAdminNotifications(env, controller.scheduledTime).catch((error) => logger.error('[AdminNotifications] Hourly email failed', { error: String(error) })));
-    ctx.waitUntil(runTrashCleanup(env as never).then(() => undefined));
+    // Soft deletes past the restore window, as a purge run admins watch (contact messages, themes, creator tiers,
+    // invites, status incidents and webhooks, then the videos side's job; lib/retention-purge.ts)
+    ctx.waitUntil(
+      runScheduledPurge(env as never, 'restorable', new Date(controller.scheduledTime))
+        .then(() => undefined)
+        .catch((error) => logger.error('[RetentionPurge] Scheduled restorable purge failed', { error: String(error) })),
+    );
     // Needs-action items whose work is done or superseded close themselves; quiet groups resolve (#2198)
     ctx.waitUntil(sweepNeedsAction(env as never, new Date(controller.scheduledTime)).then(() => undefined).catch((error) => logger.error('[Errors] Needs-action sweep failed', { error: String(error) })));
     ctx.waitUntil(

@@ -31,9 +31,10 @@ async function runCron(cron: string, scheduledTime = HALF_PAST) {
 }
 
 describe('cron dispatch', () => {
-  it('03:17 UTC runs error data retention only', async () => {
+  it('03:17 UTC starts the errors purge run (error data retention) only', async () => {
     const sql = await runCron('17 3 * * *');
-    assert.match(sql, /error_/);
+    // The steps themselves run in the run (lib/retention-purge.ts, tested in retention-purge.test.ts)
+    assert.match(sql, /INSERT INTO retention_purge_runs/);
     assert.doesNotMatch(sql, /auth_moderation_requests/);
   });
 
@@ -41,11 +42,16 @@ describe('cron dispatch', () => {
     const sql = await runCron('*/5 * * * *');
     assert.match(sql, /auth_moderation_requests/);
     assert.doesNotMatch(sql, /error_/);
+    // Open purge runs that went quiet move on; no new run starts off the hour
+    assert.match(sql, /FROM retention_purge_runs WHERE status IN \('queued', 'running'\) AND updated_at < \?/);
+    assert.doesNotMatch(sql, /INSERT INTO retention_purge_runs/);
   });
 
   it('the 5-minute tick at the top of the hour also runs the needs-action sweep', async () => {
     const sql = await runCron('*/5 * * * *', TOP_OF_HOUR);
     assert.match(sql, /auth_moderation_requests/);
     assert.match(sql, /error_actions/);
+    // The hourly restorable purge run
+    assert.match(sql, /INSERT INTO retention_purge_runs/);
   });
 });

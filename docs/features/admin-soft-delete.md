@@ -11,10 +11,34 @@ cleanup run. The cleanup is the one path that hard-deletes admin content.
 | Restore | Admin only (`content:delete`, plus `users:manage` for user data), in-app confirm dialog, audited. The flag and hold are lifted and the row is removed. Refused (409 `purge_in_progress`) once the cleanup has started the purge. | `POST /api/content/deletions/:kind/:id/restore` |
 | Recently deleted | `/deleted` in admin-web, per area (`?kind=`), showing who, when, the reason, the days left or "Queued for permanent deletion", and the last cleanup run. | admin-web `app/(protected)/deleted` |
 | Delete permanently now | `content:purge` (admin, super admin). In-app dialog: type the item id to confirm. Audited as `purge-request`. Sets `purge_requested_at/by`; still restorable until the next cleanup run. | `POST /api/content/deletions/:kind/:id/purge` |
-| Cleanup | api-videos hourly cron `47 * * * *`. Picks rows that are 30 days old, queued, or purging (at most 50 per run). Comments, playlists and posts are erased inline. Videos, channels and users go through their admin job (`video.purge`, `channel.purge`, `user.delete-data`: R2, Bunny Stream, search and ownership indexes, notifications, handle). The row is marked purged when the job succeeds. A failed job is retried on the next run (`attempts`, `last_error`). It logs `[DeletionCleanup] Run finished` with `metric: admin_deletions_cleanup` and stores the run summary in `search_meta`. | api-videos `lib/admin/deletions.ts` |
+| Cleanup | The `retention.purge-deleted` admin job (api-videos `runRetentionPurgeJob`), started by admin-api's restorable purge run: hourly, or at once with a super admin's **Purge now** (Platform settings → Retention, live progress; see [Retention purges](#retention-purges)). Picks rows that are 30 days old, queued, or purging (at most 50 per run). Comments, playlists and posts are erased inline. Videos, channels and users go through their admin job (`video.purge`, `channel.purge`, `user.delete-data`: R2, Bunny Stream, search and ownership indexes, notifications, handle). The row is marked purged when the job succeeds. A failed job is retried on the next run (`attempts`, `last_error`). It logs `[DeletionCleanup] Run finished` with `metric: admin_deletions_cleanup` and stores the run summary in `search_meta`. | api-videos `lib/admin/deletions.ts` |
 
 Every purge step is idempotent: an item that is already gone counts as done, and a restored
 item is skipped. The purge jobs check that the item is still deleted before they erase it.
 
 Admin-api-owned items (contact messages, theme packages, creator tiers) follow the same rule
 and are covered separately.
+
+## Retention purges
+
+Every scheduled purge of data past its window has a record, a manual trigger and live progress
+(Platform settings → Retention → Purge now, #1432). admin-api owns the run (`retention_purge_runs`,
+migration 0065; `lib/retention-purge.ts`):
+
+| Purge | Schedule | Steps, in order |
+|---|---|---|
+| `restorable` | admin-api hourly tick | contact messages, themes, creator tiers, revoked invites (admin-api `runTrashCleanup`), status incidents and webhooks (`STATUS_DB`, the same SQL as the status Worker's daily prune), then the videos side: the `retention.purge-deleted` admin job (admin and creator deletes, Islamic seasons) on the Jobs page, which the run waits for |
+| `errors` | admin-api daily cron `17 3 * * *` | diagnostic bundles, error events/samples/references/hourly counts, source maps |
+
+- **One run per purge.** The schedule and **Purge now** make the same run; a unique index on open runs
+  means a second start (either way) returns the run already queued or running. Each step deletes only
+  what is due now, so running one again is safe.
+- **Progress.** The run saves after each step: status (queued, running, done, failed), step N of M, the
+  step at work and each step's count. The card polls every 2 s while a run is open.
+- **Failures.** A step that throws is recorded with its reason and the later steps still run; the run ends
+  failed with every reason. Items a step could not delete count as a failure.
+- **Resume.** A manual run advances after the response (`waitUntil`, 20 s budget). The 5-minute cron
+  advances any open run that has not moved for 2 minutes, and the card's polling moves on a run waiting on
+  the videos job.
+- **Who.** Every admin sees the runs; only super admins (`ops:manage`) get **Purge now**. Each manual start
+  is audited (`platform:retention-purge` in the settings audit log). Finished runs are kept 30 days.

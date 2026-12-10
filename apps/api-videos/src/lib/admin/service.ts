@@ -1,7 +1,7 @@
 import { runRetryFailedStep } from './retryFailed';
 import { runChannelDesignPublish, type DesignEnv } from '../channel-design/service';
 import { CAPTION_TITLE_JOB, runBulkCaptionTitles, type BulkCaptionTitleEnv } from '../translate/bulk-caption-titles';
-import { hasOnlyPlaceholderTitles, placeholderTitleSnapshot } from '@al-ummah/shared-types';
+import { hasOnlyPlaceholderTitles, placeholderTitleSnapshot, RETENTION_PURGE_JOB, RETENTION_PURGE_JOB_TARGET } from '@al-ummah/shared-types';
 import { isAdminIndexComplete } from './adminListIndexes';
 /**
  * Admin actions on platform content, called by admin-api through
@@ -79,9 +79,10 @@ import { notifyTeam, recordTeamActivity } from '../channelTeam';
 import { channelParams } from '../channelName';
 import { channelOwnerTier, countChannelSlots, readAssignment, removeTierOfErasedAccount } from '../creatorTiers';
 import { bansFor, deleteBan, readBan, writeBan } from './bans';
-import { createJob, type JobHandler, type JobOutcome, type JobQueue } from './jobs';
+import { createJob, listJobs, type JobHandler, type JobOutcome, type JobQueue } from './jobs';
 import { reindexPostComments } from '../channelComments/jobs';
-import { pendingDeletion, purgeDeletionNow, recordDeletion, removeDeletion, requestPurge, type PurgeOutcome } from './deletions';
+import { pendingDeletion, purgeDeletionNow, recordDeletion, removeDeletion, requestPurge, runDeletionCleanup, type PurgeOutcome } from './deletions';
+import { purgeSeasons } from '../islamic-seasons';
 import { forgetPendingUserDeletion } from './pendingUserDeletion';
 import { approvedFromPlan, planLegacyRestore, runLegacyRestore, type ApprovedRestore, type AuthUsersDb } from './legacy-restore';
 import { runProfileEmails, type ProfileEmailsEnv } from './profile-emails';
@@ -2832,6 +2833,28 @@ export async function startLegacyRestore(env: AdminServiceEnv, requested: Approv
 }
 
 /** The admin-jobs queue consumer's handlers, one per job kind (lib/admin/jobs.ts). */
+/**
+ * The restorable purge's videos side (Platform settings → Retention): admin and creator soft deletes past the
+ * restore window (lib/admin/deletions.ts runDeletionCleanup: a purge inline or a purge job per row, at most
+ * CLEANUP_BATCH a run) and Islamic seasons past theirs. admin-api's purge run starts it (hourly, or a super
+ * admin's "Purge now") and shows its counts. Idempotent: each row is purged once, failures are retried next run.
+ */
+export async function runRetentionPurgeJob(env: AdminServiceEnv, _job: AdminJob): Promise<JobOutcome> {
+	const run = await runDeletionCleanup(env as never, (deletion) => purgeDeletion(env, deletion));
+	const seasons = env.SEARCH_DB ? (await purgeSeasons(env.SEARCH_DB as never)).length : 0;
+	if (seasons) logger.info('[Seasons] Purged', { count: seasons });
+	return { done: true, result: { ...run, seasons } };
+}
+
+/** Starts the videos side of the restorable purge, or returns the one already queued or running. */
+export async function startRetentionPurge(env: AdminServiceEnv, actorId: string): Promise<{ job: AdminJob; existing: boolean }> {
+	const jobs = await listJobs(env as never, { targetKind: RETENTION_PURGE_JOB_TARGET.kind, targetId: RETENTION_PURGE_JOB_TARGET.id, limit: 5 });
+	const active = jobs.find((j) => j.status === 'queued' || j.status === 'running' || j.status === 'retrying');
+	if (active) return { job: active, existing: true };
+	const job = await createJob(env as never, { kind: RETENTION_PURGE_JOB, targetKind: RETENTION_PURGE_JOB_TARGET.kind, targetId: RETENTION_PURGE_JOB_TARGET.id, actorId });
+	return { job, existing: false };
+}
+
 export const ADMIN_JOB_HANDLERS: Record<Exclude<AdminJobKind, 'card.publish'>, JobHandler> = {
 	// Channel design publish (wiki AUN-CHANNEL-DESIGN §14): failures get the generic Errors item with Retry
 	'channel.design-publish': (env, job) => runChannelDesignPublish(env as DesignEnv, job),
@@ -2906,6 +2929,8 @@ export const ADMIN_JOB_HANDLERS: Record<Exclude<AdminJobKind, 'card.publish'>, J
 	'discovery.rank': (env, job) => runDiscoveryRankJob(env as DiscoveryEnv, job),
 	// The admin guide copied from the wiki (lib/help/sync.ts, wiki AUN-ADMIN-HELP AH-22): every 5 minutes when it changed, or "Sync now"
 	'help.sync': (env, job) => runHelpSyncJob(env as never, job),
+	// Retention purge, videos side: started by admin-api's restorable purge run (hourly, or "Purge now")
+	[RETENTION_PURGE_JOB]: (env, job) => runRetentionPurgeJob(env as AdminServiceEnv, job),
 	// Analytics lake (lib/analytics/lake-rebuild.ts): hourly exact totals rebuilt from the raw events
 	'analytics.lake-rebuild': (env, job) => runLakeRebuildJob(env as LakeRebuildEnv, job),
 	// Objects whose index write failed, rewritten one by one from R2 (lib/search/repairs.ts)

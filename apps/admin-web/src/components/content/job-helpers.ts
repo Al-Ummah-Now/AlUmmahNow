@@ -5,6 +5,7 @@
 import { ADMIN_JOB_PERMISSIONS, ADMIN_JOB_UNCANCELLABLE_KINDS, type AdminContentPermission, type AdminJob, type AdminJobLogEntry } from '@al-ummah/shared-types';
 import type { MessageKey } from '@/i18n/translate';
 import type { ChipTone } from './parts';
+import { settingHref } from '@/components/settings/anchor';
 
 const ACTIVE = new Set(['queued', 'running', 'retrying']);
 
@@ -74,6 +75,8 @@ export function jobTargetHref(job: Pick<AdminJob, 'targetKind' | 'targetId'> & P
   if (job.kind === 'discovery.rank') return '/discovery';
   // The help sync copies the whole admin guide: its page is the guide
   if (job.kind === 'help.sync') return '/help';
+  // The retention purge covers the whole site: its progress shows under Platform settings › Retention
+  if (job.kind === 'retention.purge-deleted') return settingHref('platform-retention');
   // The lake rebuild and the live purge cover the whole site: they stay on the jobs list
   // So does "Retry all failed": it covers the failed jobs listed there
   if (job.kind === 'analytics.lake-rebuild' || job.kind === 'live.purge-streams' || job.kind === 'media.sweep-originals' || job.kind === 'jobs.retry-failed') return '/operations/jobs';

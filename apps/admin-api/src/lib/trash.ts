@@ -183,13 +183,24 @@ export interface CleanupCounts {
 }
 export type CleanupResult = Record<TrashKind, CleanupCounts>;
 
+export interface CleanupOptions {
+  /** Only this kind (a step of the restorable purge run, lib/retention-purge.ts) */
+  only?: TrashKind;
+  /** Filled with why a kind failed (its first error), for the purge run's record */
+  errors?: Partial<Record<TrashKind, string>>;
+}
+
 /**
  * The scheduled cleanup, the only hard delete of these items. Each kind runs on its own, so one
  * failing kind never stops the others; every purge is audited and the run logs one summary line
  * with the purged and failed counts per kind. Safe to run twice: purged rows are gone, and every
  * purge re-checks its row is still deleted, so a restore that lands first wins.
  */
-export async function runTrashCleanup(env: TrashEnv, now = new Date(), limit = CLEANUP_LIMIT, inviteDeps: InviteEraseDeps = {}): Promise<CleanupResult> {
+export async function runTrashCleanup(env: TrashEnv, now = new Date(), limit = CLEANUP_LIMIT, inviteDeps: InviteEraseDeps = {}, opts: CleanupOptions = {}): Promise<CleanupResult> {
+  const runs = (kind: TrashKind) => !opts.only || opts.only === kind;
+  const failedWith = (kind: TrashKind, error: unknown) => {
+    if (opts.errors && !opts.errors[kind]) opts.errors[kind] = (error instanceof Error ? error.message : String(error)).slice(0, 300);
+  };
   // Each item past the window it was deleted under (Platform settings → Retention)
   const due = trashDueRanges(now);
   const cutoff = safeCutoff(due);
@@ -207,53 +218,68 @@ export async function runTrashCleanup(env: TrashEnv, now = new Date(), limit = C
     }
   };
 
-  try {
-    const ids = await purgeContactMessages(env.REPORTS_DB, due, limit);
-    result['contact-message'].purged = ids.length;
-    await audit('contact-message', ids);
-  } catch (error) {
-    result['contact-message'].failed += 1;
-    logger.error('[Trash] Contact message purge failed', { error: error instanceof Error ? error.message : String(error) });
+  if (runs('contact-message')) {
+    try {
+      const ids = await purgeContactMessages(env.REPORTS_DB, due, limit);
+      result['contact-message'].purged = ids.length;
+      await audit('contact-message', ids);
+    } catch (error) {
+      failedWith('contact-message', error);
+      result['contact-message'].failed += 1;
+      logger.error('[Trash] Contact message purge failed', { error: error instanceof Error ? error.message : String(error) });
+    }
   }
 
-  try {
-    const { purged, failed } = await themes(env).purge(due, CLEANUP_ACTOR, now.toISOString(), limit);
-    result.theme = { purged: purged.length, failed: failed.length };
-    await audit('theme', purged);
-    for (const f of failed) logger.error('[Trash] Theme purge failed', { id: f.id, error: f.error });
-  } catch (error) {
-    result.theme.failed += 1;
-    logger.error('[Trash] Theme purge failed', { error: error instanceof Error ? error.message : String(error) });
+  if (runs('theme')) {
+    try {
+      const { purged, failed } = await themes(env).purge(due, CLEANUP_ACTOR, now.toISOString(), limit);
+      result.theme = { purged: purged.length, failed: failed.length };
+      await audit('theme', purged);
+      for (const f of failed) logger.error('[Trash] Theme purge failed', { id: f.id, error: f.error });
+      if (failed.length) failedWith('theme', failed[0].error);
+    } catch (error) {
+      failedWith('theme', error);
+      result.theme.failed += 1;
+      logger.error('[Trash] Theme purge failed', { error: error instanceof Error ? error.message : String(error) });
+    }
   }
 
-  try {
-    // Checked again at purge time: api-videos refuses tiers users are on and the default; these are the
-    // ones pending invites still carry (owner rule 2026-11-15)
-    const keep = Object.keys(await pendingInvitesByTier(env.REPORTS_DB));
-    const { purged, failed } = await callVideos<{ purged: string[]; failed: { id: string; error: string }[] }>(env, '/creator-tiers/purge', {
-      method: 'POST',
-      json: { cutoff, ranges: due, limit, keep },
-      actorId: CLEANUP_ACTOR,
-    });
-    result['creator-tier'] = { purged: purged.length, failed: failed.length };
-    await audit('creator-tier', purged);
-    for (const f of failed) logger.error('[Trash] Creator tier purge failed', { id: f.id, error: f.error });
-  } catch (error) {
-    result['creator-tier'].failed += 1;
-    logger.error('[Trash] Creator tier purge failed', { error: error instanceof Error ? error.message : String(error) });
+  if (runs('creator-tier')) {
+    try {
+      // Checked again at purge time: api-videos refuses tiers users are on and the default; these are the
+      // ones pending invites still carry (owner rule 2026-11-15)
+      const keep = Object.keys(await pendingInvitesByTier(env.REPORTS_DB));
+      const { purged, failed } = await callVideos<{ purged: string[]; failed: { id: string; error: string }[] }>(env, '/creator-tiers/purge', {
+        method: 'POST',
+        json: { cutoff, ranges: due, limit, keep },
+        actorId: CLEANUP_ACTOR,
+      });
+      result['creator-tier'] = { purged: purged.length, failed: failed.length };
+      await audit('creator-tier', purged);
+      for (const f of failed) logger.error('[Trash] Creator tier purge failed', { id: f.id, error: f.error });
+      if (failed.length) failedWith('creator-tier', failed[0].error);
+    } catch (error) {
+      failedWith('creator-tier', error);
+      result['creator-tier'].failed += 1;
+      logger.error('[Trash] Creator tier purge failed', { error: error instanceof Error ? error.message : String(error) });
+    }
   }
 
-  try {
-    // Never-accepted invites first erase what they left on the videos side (#716, lib/invite-erase.ts)
-    // Revoked invites keep Auth's fixed 30 days, not the Retention setting (Auth deletes them then)
-    const inviteCutoff = purgeCutoff(now, INVITE_RETENTION_DAYS);
-    const settled = await settleRevokedInvites(env as never, await dueRevokedInvites(env.REPORTS_DB, inviteCutoff, limit), { now: now.getTime(), ...inviteDeps });
-    result.invite = { purged: settled.purged.length, failed: settled.failed.length };
-    await audit('invite', settled.purged);
-    if (settled.erased.length || settled.waiting.length) logger.info('[Trash] Revoked invites settled', { erased: settled.erased.length, waitingForAuth: settled.waiting.length });
-  } catch (error) {
-    result.invite.failed += 1;
-    logger.error('[Trash] Invite purge failed', { error: error instanceof Error ? error.message : String(error) });
+  if (runs('invite')) {
+    try {
+      // Never-accepted invites first erase what they left on the videos side (#716, lib/invite-erase.ts)
+      // Revoked invites keep Auth's fixed 30 days, not the Retention setting (Auth deletes them then)
+      const inviteCutoff = purgeCutoff(now, INVITE_RETENTION_DAYS);
+      const settled = await settleRevokedInvites(env as never, await dueRevokedInvites(env.REPORTS_DB, inviteCutoff, limit), { now: now.getTime(), ...inviteDeps });
+      result.invite = { purged: settled.purged.length, failed: settled.failed.length };
+      if (settled.failed.length) failedWith('invite', settled.failed[0].error);
+      await audit('invite', settled.purged);
+      if (settled.erased.length || settled.waiting.length) logger.info('[Trash] Revoked invites settled', { erased: settled.erased.length, waitingForAuth: settled.waiting.length });
+    } catch (error) {
+      failedWith('invite', error);
+      result.invite.failed += 1;
+      logger.error('[Trash] Invite purge failed', { error: error instanceof Error ? error.message : String(error) });
+    }
   }
 
   const total = Object.values(result).reduce((n, r) => n + r.purged + r.failed, 0);

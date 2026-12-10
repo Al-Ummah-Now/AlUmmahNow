@@ -11,7 +11,7 @@ import { Hono } from 'hono';
 import { fromHono } from 'chanfana';
 import { API_ERROR_CATALOGUE, applySuspensionHold, deletionDaysLeft, deletionStatusOf, isPurgeDue, liftSuspensionHold, MessageType, purgeAfterOf, VIDEOS_ACCOUNT_PENDING_DELETION_CODE, VIDEOS_ACCOUNT_PENDING_DELETION_MESSAGE, VIDEOS_BANNED_CODE } from '@al-ummah/shared-types';
 import { canViewPlaylist } from '../src/lib/playlists';
-import { ownershipCompleteKey } from '@al-ummah/shared-types';
+import { ownershipCompleteKey, RETENTION_PURGE_JOB } from '@al-ummah/shared-types';
 import { CHANNEL_HANDLE_PREFIX_SQL, LIVE_PROFILE_IDS_SQL, PROFILE_BY_EMAIL_SQL, PROFILE_BY_HANDLE_SQL, PROFILE_BY_ID_SQL } from '../src/lib/admin/userSearch';
 import adminRouter from '../src/routers/admin.router';
 import { withSearchSync } from '../src/lib/search/sync';
@@ -42,7 +42,7 @@ import { LiveStreamUpdate } from '../src/endpoints/live/liveStreamUpdate';
 import { MemoryBucket, MemoryQueue, buildApp, commentFixture, videoFixture } from './helpers';
 import { LiveStreamStart } from '../src/endpoints/live/liveSession';
 import { backoffSeconds, handleAdminJobBatch, retryJob, type JobMessage } from '../src/lib/admin/jobs';
-import { ADMIN_JOB_HANDLERS, openTransferJob, purgeDeletion, REVERIFY_SQL, reverifyRecentTransfers, STARTED_JOB_SQL, TRANSFER_LOCK_SQL } from '../src/lib/admin/service';
+import { ADMIN_JOB_HANDLERS, openTransferJob, purgeDeletion, startRetentionPurge, REVERIFY_SQL, reverifyRecentTransfers, STARTED_JOB_SQL, TRANSFER_LOCK_SQL } from '../src/lib/admin/service';
 import { createJob, getJob } from '../src/lib/admin/jobs';
 import { windowStart } from '../src/middleware/rate-limit';
 import { UPLOAD_SESSION_OPERATION } from '../src/middleware/upload-limits';
@@ -3973,6 +3973,31 @@ describe('soft deletes (Recently deleted, restore, cleanup)', () => {
 		raw.playlists.delete = remove as any;
 		assert.equal((await cleanup()).first.purged, 1);
 		assert.equal(raw.playlists.store.has('pl1'), false);
+	});
+
+	it('Purge now (admin-api retention run): one job at a time runs the cleanup and reports its counts', async () => {
+		const { raw, call, env } = await setup({ playlists: { pl1: { id: 'pl1', title: 'Lessons', userId: OWNER, channelId: 'ch1', videos: [] } } });
+		await call('DELETE', '/playlists/pl1');
+		await call('POST', '/deletions/playlist/pl1/purge');
+		// call() delivers the queued jobs before it returns: the job has run by then
+		const started = await call('POST', '/retention/purge');
+		assert.equal(started.status, 202, JSON.stringify(started.body));
+		assert.equal(started.body.result.existing, false);
+		const job = started.body.result.job;
+		assert.deepEqual([job.kind, job.targetKind, job.targetId], [RETENTION_PURGE_JOB, 'video', 'retention-purge']);
+		const done = (await call('GET', `/jobs/${job.id}`)).body.result;
+		assert.equal(done.status, 'succeeded');
+		assert.equal(done.result.purged, 1);
+		assert.equal(done.result.failed, 0);
+		assert.equal(done.result.seasons, 0);
+		assert.equal(raw.playlists.store.has('pl1'), false);
+
+		// While a job is queued (or running, or retrying), a second start is that job; once it ends, a new one
+		const first = await startRetentionPurge(env as never, 'usr_admin');
+		assert.equal(first.existing, false);
+		assert.notEqual(first.job.id, job.id, 'the finished job is not reused');
+		const second = await startRetentionPurge(env as never, 'retention-purge-schedule');
+		assert.deepEqual([second.existing, second.job.id], [true, first.job.id]);
 	});
 
 	it('comments: hidden at once, restorable, removed by the purge', async () => {

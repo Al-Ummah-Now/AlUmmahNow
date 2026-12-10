@@ -74,8 +74,36 @@ export async function pruneDiagnosticBlobs(db: D1Database, bucket: DeletableBuck
   return deleted;
 }
 
+export interface ErrorRetentionEnv {
+  REPORTS_DB: D1Database;
+  SOURCEMAPS?: ListableBucket;
+  DIAGNOSTICS?: DeletableBucket;
+  global_settings?: RetentionBucket;
+}
+
+/** Step 1 of the errors purge: diagnostic bundles older than the error window (only when it is shorter than their 30-day expiry). */
+export async function purgeErrorBundles(env: ErrorRetentionEnv, now: Date): Promise<number> {
+  const errorDays = effectiveErrorDays(now.getTime());
+  return errorDays < DIAGNOSTIC_RETENTION_DAYS ? pruneDiagnosticBlobs(env.REPORTS_DB, env.DIAGNOSTICS, new Date(now.getTime() - errorDays * 86400_000).toISOString()) : 0;
+}
+
+/** Step 2: events, samples, references and hourly counts older than the error window (the longer old one during a transition). */
+export async function purgeErrorEvents(env: ErrorRetentionEnv, now: Date): Promise<{ events: number; groups: number }> {
+  return pruneErrorData(env.REPORTS_DB, now, effectiveErrorDays(now.getTime()));
+}
+
+/** Step 3: private source maps older than their fixed 90 days. */
+export function purgeOldSourceMaps(env: ErrorRetentionEnv, now: Date): Promise<number> {
+  return pruneSourceMaps(env.SOURCEMAPS, now);
+}
+
+/**
+ * The whole errors purge in one go (the steps above, plus retiring caption-review actions). The daily cron
+ * runs the steps through a purge run instead (lib/retention-purge.ts), so admins see it; this stays for callers
+ * that want it at once.
+ */
 export async function runErrorRetention(
-  env: { REPORTS_DB: D1Database; SOURCEMAPS?: ListableBucket; DIAGNOSTICS?: DeletableBucket; global_settings?: RetentionBucket },
+  env: ErrorRetentionEnv,
   now = new Date(),
 ): Promise<void> {
   try {
@@ -83,12 +111,9 @@ export async function runErrorRetention(
     // The window in force: the longer old one while a shortening is in transition
     const errorDays = effectiveErrorDays(now.getTime());
     const retiredCaptionReviews = await retireCaptionReviewActions(env.REPORTS_DB, now);
-    const diagnostics =
-      errorDays < DIAGNOSTIC_RETENTION_DAYS
-        ? await pruneDiagnosticBlobs(env.REPORTS_DB, env.DIAGNOSTICS, new Date(now.getTime() - errorDays * 86400_000).toISOString())
-        : 0;
-    const d1 = await pruneErrorData(env.REPORTS_DB, now, errorDays);
-    const maps = await pruneSourceMaps(env.SOURCEMAPS, now);
+    const diagnostics = await purgeErrorBundles(env, now);
+    const d1 = await purgeErrorEvents(env, now);
+    const maps = await purgeOldSourceMaps(env, now);
     logger.info('[Errors] Retention done', { ...d1, errorDays, diagnostics, sourceMaps: maps, retiredCaptionReviews });
   } catch (error) {
     logger.error('[Errors] Retention failed', { error: error instanceof Error ? error.message : String(error) });

@@ -21,6 +21,8 @@ import {
   getCommunityUploadLimits,
   saveCommunityUploadLimits,
   getPlatformLimitsHistory,
+  readRetentionPurges,
+  startRetentionPurge,
 } from '@/lib/api/admin';
 import { getAdminSession } from '@/lib/auth';
 import { canManageMedia, canManagePlatformSettings, isSuperAdmin } from '@/lib/roles';
@@ -52,7 +54,7 @@ export default async function PlatformSettingsPage() {
   const canEditPlatform = canManagePlatformSettings(session?.user.role);
   const showQaf = isSuperAdmin(session?.user.role);
   const showCredentials = showQaf;
-  const [[settingsResult, historyResult, downloadRateLimitResult, downloadRateLimitHistoryResult, youtubeResult, qafResult, credentialsResult], [rateLimitsResult, rateLimitsHistoryResult, communityResult, communityHistoryResult], features, [retentionResult, retentionHistoryResult]] = await Promise.all([
+  const [[settingsResult, historyResult, downloadRateLimitResult, downloadRateLimitHistoryResult, youtubeResult, qafResult, credentialsResult], [rateLimitsResult, rateLimitsHistoryResult, communityResult, communityHistoryResult], features, [retentionResult, retentionHistoryResult, purgesResult]] = await Promise.all([
     Promise.allSettled([
       getNotificationPlatformSettings(),
       getNotificationSettingsHistory(),
@@ -69,13 +71,20 @@ export default async function PlatformSettingsPage() {
       getPlatformLimitsHistory('community-uploads'),
     ]),
     showYoutube ? featureStates() : Promise.resolve({} as FeatureStates),
-    Promise.allSettled([getRetentionSettings(), getRetentionHistory()]),
+    Promise.allSettled([getRetentionSettings(), getRetentionHistory(), readRetentionPurges()]),
   ]);
   if (retentionResult.status === 'rejected') {
     logger.error('[platform-settings] Could not load the retention settings', { error: String(retentionResult.reason) });
   }
   const retention = retentionResult.status === 'fulfilled' ? retentionResult.value : null;
   const retentionHistory = retentionHistoryResult.status === 'fulfilled' ? retentionHistoryResult.value.entries : [];
+  // Purge now: the card still shows (and keeps reading) when the first read failed
+  const purges = purgesResult.status === 'fulfilled' && purgesResult.value.ok ? purgesResult.value.data : null;
+  if (purgesResult.status === 'rejected' || !purgesResult.value.ok) {
+    logger.warn('[platform-settings] Could not load the purge runs', {
+      status: purgesResult.status === 'fulfilled' && !purgesResult.value.ok ? purgesResult.value.status : undefined,
+    });
+  }
   if (credentialsResult.status === 'rejected') {
     logger.error('[platform-settings] Could not load the credentials', { error: String(credentialsResult.reason) });
   }
@@ -131,7 +140,12 @@ export default async function PlatformSettingsPage() {
         <ErrorAlert testId="download-rate-limit-error">{t('platformSettings.downloadRateLimitLoadFailed')}</ErrorAlert>
       )}
       {retention ? (
-        <RetentionSetting view={retention} history={retentionHistory} save={saveRetentionSettings} />
+        <RetentionSetting
+          view={retention}
+          history={retentionHistory}
+          save={saveRetentionSettings}
+          purges={{ initial: purges, read: readRetentionPurges, start: startRetentionPurge }}
+        />
       ) : (
         <ErrorAlert testId="retention-load-error">{t('platformSettings.retentionLoadFailed')}</ErrorAlert>
       )}

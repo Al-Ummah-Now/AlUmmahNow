@@ -173,8 +173,8 @@ invite the cleanup is due to purge; it never erases ahead of the 30-day window.
 Revoked invites are an admin soft delete in the shared framework: the trash
 kind `invite` (packages/shared-types `TRASH_KINDS`). They are listed on
 **Recently deleted → Invites** with Restore and "Delete permanently now",
-alongside contact messages, themes and creator tiers. The hourly trash cleanup
-(`runTrashCleanup`) settles an invite 30 days after the revoke, or once auth has
+alongside contact messages, themes and creator tiers. The hourly restorable purge
+(`runTrashCleanup`, a step of the run in `lib/retention-purge.ts`) settles an invite 30 days after the revoke, or once auth has
 received a "Delete permanently now" request, as described above. Auth's own cleanup
 removes the account itself; on the auth side the account is an
 `admin_deletions` row, so it also appears in the Auth admin's Recently deleted.

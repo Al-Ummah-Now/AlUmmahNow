@@ -735,6 +735,13 @@ export const ADMIN_JOB_KINDS = [
   'channel.design-publish',
   'discovery.rank',
   /**
+   * Retention purge, videos side (Platform settings → Retention, "Purge now"; api-videos lib/admin/service.ts
+   * runRetentionPurgeJob): admin and creator soft deletes past the restore window (lib/admin/deletions.ts) and
+   * deleted Islamic seasons. Started by admin-api's restorable purge run (hourly or by a super admin), which
+   * waits for it. Target 'video' / 'retention-purge'.
+   */
+  'retention.purge-deleted',
+  /**
    * Analytics lake rebuild (wiki AUN-ANALYTICS-LAKE; api-videos lib/analytics/lake-rebuild.ts):
    * compact the closed hours' raw event files, then rebuild the exact day totals and viewer counts
    * of the last five days and compare them with the counters. Queued hourly by the cron.
@@ -901,6 +908,7 @@ export const ADMIN_JOB_PERMISSIONS: Readonly<Record<AdminJobKind, readonly Admin
   'card.publish': ['videos:manage'],
   'channel.design-publish': ['channels:manage'],
   'discovery.rank': ['videos:manage'],
+  'retention.purge-deleted': ['content:delete'],
   'analytics.lake-rebuild': ['videos:manage'],
   'search.repair-objects': ['videos:manage'],
   'search.reconcile': ['videos:manage'],
