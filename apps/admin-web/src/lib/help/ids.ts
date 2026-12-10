@@ -428,6 +428,7 @@ export const HELP_REGISTRY = {
     'rate-limits': card,
     'community-uploads': card,
     purge: card,
+    'recipient-lists': card,
     retention: card,
     notifications: card,
     'download-limit': card,
