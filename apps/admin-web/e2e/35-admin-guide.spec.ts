@@ -83,7 +83,8 @@ function bundle(locale: Lang) {
   };
 }
 
-let before: unknown = null;
+let before: unknown;
+let replaced = false;
 
 async function put(key: string, body: unknown) {
   const res = await stackR2('PUT', BUCKET, key, body);
@@ -103,7 +104,8 @@ test.describe('the admin guide from the wiki', () => {
 
   test.beforeAll(async () => {
     const res = await stackR2('GET', BUCKET, CURRENT);
-    before = res.ok ? await res.json() : null;
+    if (res.status !== 404 && !res.ok) throw new Error(`R2 GET ${CURRENT} returned ${res.status}`);
+    before = res.status === 404 ? undefined : await res.json();
     const pointer: Record<string, unknown> = { schema: 1, app: 'videos-admin', commit: COMMIT, commitDate: '2026-12-09T22:20:01-05:00', syncedAt: new Date().toISOString(), jobId: null, pages: 3, pictures: {}, previous: null, bundles: {} };
     for (const locale of ['en', 'ar'] as const) {
       const b = bundle(locale);
@@ -112,10 +114,12 @@ test.describe('the admin guide from the wiki', () => {
       (pointer.bundles as Record<string, unknown>)[locale] = { key: bundleKey(locale), sha256: createHash('sha256').update(text).digest('hex'), bytes: text.length };
     }
     await put(CURRENT, pointer);
+    replaced = true;
   });
 
   test.afterAll(async () => {
-    if (before) await put(CURRENT, before);
+    if (!replaced) return;
+    if (before !== undefined) await put(CURRENT, before);
     else expect((await stackR2('DELETE', BUCKET, CURRENT)).ok).toBe(true);
     for (const locale of ['en', 'ar'] as const) expect((await stackR2('DELETE', BUCKET, bundleKey(locale))).ok).toBe(true);
   });
@@ -222,11 +226,13 @@ test.describe('the admin guide from the wiki', () => {
     const panel = page.getByTestId('help-panel');
     await expect(panel).toHaveAttribute('role', 'dialog');
     await expect(panel).toHaveAttribute('aria-modal', 'true');
+    await expect(page.locator('[inert] #main-content')).toHaveCount(1);
     await expect(panel).toHaveAttribute('data-help-id', 'costs.overview');
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
     await expectNoAxeViolations(page, 'help sheet ar');
     await page.getByTestId('help-panel-close').click();
     await expect(panel).toHaveCount(0);
+    await expect(page.getByTestId('nav-open')).toBeFocused();
   });
 
   test('the built-in settings links still land on their section', async ({ page }) => {

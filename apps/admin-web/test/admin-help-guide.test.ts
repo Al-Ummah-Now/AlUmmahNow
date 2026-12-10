@@ -12,7 +12,9 @@ import * as React from 'react';
 (globalThis as unknown as { React: unknown }).React = React;
 import type { AdminHelpBundle, AdminHelpPage } from '@al-ummah/shared-types';
 import { areaForRoute, findHelp, indexGuide, listingPages, pageForRoute, pageView, routeHelpSlug, type HelpBlock } from '../src/lib/help/guide-model';
-import { closeHelp, helpDepth, helpParamValue, openHelp, parseHelpParam, replaceHelp, withHelpParam } from '../src/lib/help/panel-url';
+import { readPanelResult } from '../src/lib/help/panel-cache';
+import { readGuide, type HelpCopy } from '../src/lib/help/guide-cache';
+import { closeHelp, helpDepth, helpParamValue, openHelp, parseHelpParam, replaceHelp, toggleHelp, withHelpParam } from '../src/lib/help/panel-url';
 import { HelpContent, HelpReferences } from '../src/components/help/HelpContent';
 import { helpContentLabels } from '../src/components/help/labels';
 import { createTranslator } from '../src/i18n/translate';
@@ -203,7 +205,7 @@ describe('the help panel URL', () => {
     const history = { get state() { return state; }, pushState: write('push'), replaceState: write('replace'), go: (n: number) => calls.push({ kind: `go ${n}`, data: null, url: '' }) };
     const g = globalThis as unknown as { window?: unknown };
     const before = g.window;
-    g.window = { history, get location() { return { href }; } };
+    g.window = { history, addEventListener() {}, get location() { return { href }; } };
     try {
       openHelp('');
       replaceHelp('platform.settings');
@@ -215,11 +217,80 @@ describe('the help panel URL', () => {
         ['replace', '/platform-settings?tab=a&help=platform.settings', { aunHelpDepth: 1 }],
         ['push', '/platform-settings?tab=a&help=term.estimate', { aunHelpDepth: 2 }],
       ]);
-      assert.equal(closeHelp(), true);
+      closeHelp();
       assert.equal(calls.at(-1)?.kind, 'go -2');
     } finally {
       g.window = before;
     }
+  });
+});
+
+describe('closing help opened from a shared link', () => {
+  it('the header toggle unwinds related articles and removes help from the landing URL', () => {
+    const linked = 'https://admin.example/costs?tab=a&help=costs.overview';
+    const location = new URL(linked);
+    const events = new EventTarget();
+    const history = {
+      state: {},
+      pushState(data: object, _: string, url: string) {
+        this.state = data;
+        location.href = new URL(url, location).href;
+      },
+      replaceState(data: object, _: string, url: string) {
+        this.state = data;
+        location.href = new URL(url, location).href;
+      },
+      go(delta: number) {
+        assert.equal(delta, -1);
+        location.href = linked;
+        this.state = {};
+        events.dispatchEvent(new Event('popstate'));
+      },
+    };
+    const g = globalThis as unknown as { window?: unknown };
+    const before = g.window;
+    g.window = { history, location, addEventListener: events.addEventListener.bind(events) };
+    try {
+      openHelp('term.estimate');
+      assert.equal(location.searchParams.get('help'), 'term.estimate');
+      toggleHelp(() => assert.fail('expected to close help'));
+      assert.equal(location.href, 'https://admin.example/costs?tab=a');
+    } finally {
+      g.window = before;
+    }
+  });
+});
+
+describe('guide caches', () => {
+  it('retries an unavailable panel result on reopen and reuses the recovered result', async () => {
+    const cache = new Map();
+    const key = 'en|route|/costs';
+    assert.deepEqual(await readPanelResult(cache, key, async () => ({ state: 'unavailable' })), { state: 'unavailable' });
+    const value = { state: 'page' as const, page: pageView(guide, overview), anchor: null, commit: guide.commit };
+    assert.equal(await readPanelResult(cache, key, async () => value), value);
+    assert.equal(await readPanelResult(cache, key, async () => assert.fail('expected a cache hit')), value);
+  });
+
+  it('rereads the pointer and bundle once after a sync switch, leaving the old cache key untouched', async () => {
+    const pointer = (commit: string): HelpCopy => ({
+      commit, commitDate: '', syncedAt: '', pages: 1, jobId: null, previous: null,
+      bundles: { en: { sha256: commit, bytes: 1 }, ar: { sha256: commit, bytes: 1 } },
+    });
+    let reads = 0;
+    let bundles = 0;
+    const result = await readGuide('en', async () => pointer(++reads === 1 ? 'old' : 'new'), async () => {
+      bundles++;
+      return { ...bundle, commit: 'new' };
+    });
+    assert.equal(result.state === 'ready' && result.guide.commit, 'new');
+    assert.deepEqual([reads, bundles], [2, 2]);
+    let retries = 0;
+    const mismatch = await readGuide('en', async () => pointer('old'), async () => {
+      retries++;
+      return { ...bundle, commit: 'new' };
+    });
+    assert.equal(mismatch.state, 'error');
+    assert.equal(retries, 2);
   });
 });
 

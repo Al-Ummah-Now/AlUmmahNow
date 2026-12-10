@@ -50,7 +50,7 @@ export async function BuiltInHelpHome({ q, state }: { q: string; state: 'none' |
                 <Link href={m.href} className="font-medium text-link underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded">
                   {m.label}
                 </Link>
-                <span className="text-sm text-fg-muted"> · {m.area}</span>
+                <span className="text-sm text-fg-muted">{t('common.sep')}{m.area}</span>
                 <p className="text-sm text-fg-muted">{m.summary.replace(/`/g, '')}</p>
               </li>
             ))}
