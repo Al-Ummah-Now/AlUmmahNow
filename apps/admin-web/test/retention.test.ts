@@ -53,7 +53,7 @@ describe('retention card input', () => {
 
   it('has the dialog, transition and failure copy in both languages', () => {
     for (const msgs of [en, ar]) {
-      const p = msgs.platformSettings as Record<string, string>;
+      const p = msgs.platformSettings as unknown as Record<string, string>;
       for (const key of ['retentionConfirmTitle', 'retentionConfirmAction', 'retentionUnavailable', 'retentionStatusCopyFailed', 'retentionStatusCopyRetry']) assert.ok(p[key], key);
       // One body per case: deletions only, error samples only (they are pruned by age, all alike), or both
       for (const key of ['retentionConfirmBody', 'retentionConfirmBodyErrors', 'retentionConfirmBodyBoth']) assert.match(p[key], /\{date\}/, key);
