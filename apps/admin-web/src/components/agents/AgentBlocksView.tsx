@@ -97,7 +97,7 @@ export function AgentBlocksView({ blocks, canManage, setBlock }: { blocks: Agent
         </div>
       )}
       {canManage && (
-        <form onSubmit={submit} noValidate className="mt-6 flex flex-col gap-3 rounded border border-border p-4" aria-labelledby={`${ids}-form`} data-testid="agent-block-form">
+        <HelpCard as="form" help="operations.agent-blocks" onSubmit={submit} noValidate className="mt-6 flex flex-col gap-3 rounded border border-border p-4" aria-labelledby={`${ids}-form`} data-testid="agent-block-form">
           <h3 id={`${ids}-form`} className="text-base font-semibold text-fg">{t('agents.blockTitle')}</h3>
           <fieldset className="flex flex-wrap gap-4">
             <legend className="sr-only">{t('agents.blockKind')}</legend>
@@ -142,7 +142,7 @@ export function AgentBlocksView({ blocks, canManage, setBlock }: { blocks: Agent
               {t('agents.block')}
             </button>
           </div>
-        </form>
+        </HelpCard>
       )}
       <RelatedSettings settingId="operations-agents" />
     </HelpCard>
