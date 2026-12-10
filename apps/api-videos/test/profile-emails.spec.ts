@@ -10,7 +10,7 @@ import adminRouter from '../src/routers/admin.router';
 import { logger } from '../src/lib/logger';
 import { withSearchSync } from '../src/lib/search/sync';
 import { runOwnershipPass } from '../src/lib/search/ownership';
-import { handleAdminJobBatch, type JobMessage } from '../src/lib/admin/jobs';
+import { type JobMessage } from '../src/lib/admin/jobs';
 import { ADMIN_JOB_HANDLERS } from '../src/lib/admin/service';
 import { PROFILE_EMAILS_PAGE } from '../src/lib/admin/profile-emails';
 import { REPORT_PREFIX, SWEEP_CURSOR_KEY, eraseProfileEmailReports, parseReportKey, sweepProfileEmailPointers, sweepProfileEmailReports } from '../src/lib/admin/profile-email-reports';
@@ -18,7 +18,7 @@ import { eraseRunUserData } from '../src/lib/privacy/run-user-erase';
 import { OperationBudget } from '../src/lib/privacy/scan';
 import { eraseUserData } from '../src/lib/privacy/user-data';
 import { AuthDb } from './auth-db';
-import { MemoryBucket, MemoryQueue } from './helpers';
+import { deliverScheduledJobs, MemoryBucket, MemoryQueue } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 
 const profile = (id: string, email: string | undefined, channels: string[] = []) => ({ id, ...(email === undefined ? {} : { email }), displayName: `Name ${id}`, channels, dateCreated: '2026-01-01T00:00:00.000Z', dateModified: '2026-01-01T00:00:00.000Z' });
@@ -55,7 +55,7 @@ class JobsQueue {
 			const delivery = this.pending.shift()!;
 			let retried = false;
 			const msg: JobMessage = { body: delivery.body, attempts: delivery.attempts, ack: () => {}, retry: () => { retried = true; } };
-			await handleAdminJobBatch({ messages: [msg] }, env as never, ADMIN_JOB_HANDLERS);
+			await deliverScheduledJobs({ messages: [msg] }, env as never, ADMIN_JOB_HANDLERS);
 			if (retried && delivery.attempts <= 5) this.pending.push({ ...delivery, attempts: delivery.attempts + 1 });
 		}
 	}

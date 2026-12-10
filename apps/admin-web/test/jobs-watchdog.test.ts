@@ -69,7 +69,7 @@ describe('Stalled-job check', () => {
     await r.unmount();
     r = await mount(run({ more: true }));
     const text = r.q('[data-testid="jobs-watchdog-last"]')!.textContent!;
-    assert.ok(text.includes(en.jobs.watchdogByCron));
+    assert.ok(text.includes('Run by the 10-minute schedule.'));
     assert.ok(text.includes('3 stalled, 2 sent again, 1 stopped.'));
     assert.ok(text.includes(en.jobs.watchdogMore));
     await r.unmount();
@@ -117,7 +117,7 @@ describe('Stalled-job check', () => {
     const text = r.q('[data-testid="jobs-watchdog-last"]')!.textContent!;
     assert.match(text, /١٢٠٠/);
     assert.doesNotMatch(text, /[0-9]/);
-    assert.ok(text.includes(ar.jobs.watchdogByCron));
+    assert.ok(text.includes('شغّله الجدول الدوري كل ١٠ دقائق.'));
     await r.unmount();
   });
 

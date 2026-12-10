@@ -5,10 +5,11 @@
  * an open decision flagged instead of guessed, rail payout events, the three-way reconciliation,
  * and no vendor at all in production. Real SQL on the search migrations; no network, no money.
  */
+import { deliverScheduledJobs } from './helpers';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { money } from '@al-ummah/shared-types';
-import { ADMIN_JOB_MAX_ATTEMPTS, handleAdminJobBatch, type JobMessage } from '../src/lib/admin/jobs';
+import { ADMIN_JOB_MAX_ATTEMPTS, type JobMessage } from '../src/lib/admin/jobs';
 import { ADMIN_JOB_HANDLERS } from '../src/lib/admin/service';
 import { writeSupportPolicy } from '../src/lib/support/config';
 import { releaseDueGifts } from '../src/lib/support/events';
@@ -33,7 +34,7 @@ class JobsQueue {
 			const d = this.pending.shift()!;
 			let retried = false;
 			const msg: JobMessage = { body: d.body, attempts: d.attempts, ack: () => undefined, retry: () => { retried = true; } };
-			await handleAdminJobBatch({ messages: [msg] }, env as never, ADMIN_JOB_HANDLERS, (job, error) => onSupportJobFailed(env as SupportJobEnv, job, error));
+			await deliverScheduledJobs({ messages: [msg] }, env as never, ADMIN_JOB_HANDLERS, (job, error) => onSupportJobFailed(env as SupportJobEnv, job, error));
 			if (retried && d.attempts < ADMIN_JOB_MAX_ATTEMPTS) this.pending.push({ ...d, attempts: d.attempts + 1 });
 		}
 	}

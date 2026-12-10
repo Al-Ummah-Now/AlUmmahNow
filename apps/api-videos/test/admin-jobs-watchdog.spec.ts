@@ -65,6 +65,34 @@ describe('stalled-job watchdog', () => {
 		assert.equal((await getJob(env as never, job.id))!.status, 'succeeded');
 	});
 
+	it('a late original cannot claim the delayed step scheduled by the watchdog delivery', async () => {
+		const { env } = setup();
+		const job = await createJob(env as never, { kind: KIND, targetKind: 'video', targetId: 'discovery', actorId: 'system' });
+		const original = env.ADMIN_JOBS_QUEUE.sent.shift()!.body;
+		await sweepStalledJobs(env as never, { now: Date.now() + STALLED_AFTER_MS + 1000 });
+		const resend = env.ADMIN_JOBS_QUEUE.sent.shift()!.body;
+		let runs = 0;
+		const deliver = (body: unknown, retry: () => void = () => assert.fail('unexpected retry'), clock = Date.now) =>
+			handleAdminJobBatch({ messages: [{ body, attempts: 1, ack() {}, retry }] }, env as never, {
+				[KIND]: async () => ++runs === 1 ? { done: false, params: { step: 2 }, delaySeconds: 3600 } : { done: true },
+			}, undefined, clock);
+		await deliver(resend);
+		await deliver(original);
+		assert.equal(runs, 1);
+		assert.deepEqual(env.ADMIN_JOBS_QUEUE.sent.map((m) => m.delaySeconds), [3600]);
+		const next = env.ADMIN_JOBS_QUEUE.sent.shift()!.body;
+		let early = false;
+		await deliver(next, () => { early = true; });
+		assert.ok(early);
+		assert.equal(runs, 1);
+		const due = Date.parse((await getJob(env as never, job.id))!.nextRunAt!);
+		await deliver(original, undefined, () => due);
+		assert.equal(runs, 1, 'the stale original still cannot claim the next step when it becomes due');
+		await deliver(next, undefined, () => due);
+		assert.equal(runs, 2);
+		assert.equal((await getJob(env as never, job.id))?.status, 'succeeded');
+	});
+
 	it('stops a job that still has not moved after it was sent again: failed, with why, and the Errors page item', async () => {
 		const { db, env } = setup();
 		const job = await stalledJob(env, STALLED_AFTER_MS + 60_000, 'queued');

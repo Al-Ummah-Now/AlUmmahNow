@@ -200,13 +200,23 @@ export class JobsQueue {
 	}
 }
 
+/** Deliver at the stored due time without sleeping or changing the job row. */
+export async function deliverScheduledJobs(...[batch, env, handlers, onFailed]: Parameters<typeof import('../src/lib/admin/jobs').handleAdminJobBatch>) {
+	const { getJob, handleAdminJobBatch } = await import('../src/lib/admin/jobs');
+	for (const msg of batch.messages) {
+		const { jobId } = (msg.body as { payload: { jobId: string } }).payload;
+		const due = (await getJob(env, jobId))?.nextRunAt;
+		const receivedAt = due ? Math.max(Date.now(), Date.parse(due)) : Date.now();
+		await handleAdminJobBatch({ messages: [msg] }, env, handlers, onFailed, () => receivedAt);
+	}
+}
+
 /**
  * Deliver queued admin-job messages like the queue does (a retry is redelivered
  * with attempts + 1; after max_retries the message dead-letters). Delays are
  * not waited for.
  */
 export async function drainJobs(env: { ADMIN_JOBS_QUEUE: JobsQueue }, maxDeliveries = 200): Promise<number> {
-	const { handleAdminJobBatch } = await import('../src/lib/admin/jobs');
 	const { ADMIN_JOB_HANDLERS } = await import('../src/lib/admin/service');
 	const attempts = new Map<unknown, number>();
 	let delivered = 0;
@@ -215,7 +225,7 @@ export async function drainJobs(env: { ADMIN_JOBS_QUEUE: JobsQueue }, maxDeliver
 		const n = (attempts.get(body) ?? 0) + 1;
 		attempts.set(body, n);
 		let retried = false;
-		await handleAdminJobBatch({ messages: [{ body, attempts: n, ack() {}, retry() { retried = true; } }] }, env as never, ADMIN_JOB_HANDLERS);
+		await deliverScheduledJobs({ messages: [{ body, attempts: n, ack() {}, retry() { retried = true; } }] }, env as never, ADMIN_JOB_HANDLERS);
 		if (retried && n <= 5) env.ADMIN_JOBS_QUEUE.sent.push({ body });
 	}
 	return delivered;

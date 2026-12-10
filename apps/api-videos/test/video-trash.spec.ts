@@ -11,7 +11,7 @@ import { fromHono } from 'chanfana';
 import { errorHandler } from '../src/middleware/error-handler';
 import { withSearchSync } from '../src/lib/search/sync';
 import { runOwnershipPass } from '../src/lib/search/ownership';
-import { handleAdminJobBatch, type JobMessage } from '../src/lib/admin/jobs';
+import { type JobMessage } from '../src/lib/admin/jobs';
 import { ADMIN_JOB_HANDLERS, purgeDeletion } from '../src/lib/admin/service';
 import { runDeletionCleanup } from '../src/lib/admin/deletions';
 import { memberMayActAs } from '../src/lib/channelAccess';
@@ -23,7 +23,7 @@ import { VideoPermanentDelete } from '../src/endpoints/video/videoPermanentDelet
 import { VideoFetch } from '../src/endpoints/video/videoFetch';
 import { ChannelDeletedVideosList } from '../src/endpoints/channel/channelDeletedVideosList';
 import adminRouter from '../src/routers/admin.router';
-import { MemoryBucket, MemoryQueue, videoFixture } from './helpers';
+import { deliverScheduledJobs, MemoryBucket, MemoryQueue, videoFixture } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 
 const OWNER = 'usr_owner';
@@ -57,7 +57,7 @@ class JobsQueue {
 		for (let guard = 0; this.pending.length && guard < 50; guard++) {
 			const body = this.pending.shift();
 			const msg: JobMessage = { body, attempts: 1, ack: () => undefined, retry: () => undefined } as never;
-			await handleAdminJobBatch({ messages: [msg] }, env as never, ADMIN_JOB_HANDLERS);
+			await deliverScheduledJobs({ messages: [msg] }, env as never, ADMIN_JOB_HANDLERS);
 		}
 	}
 }

@@ -27,7 +27,7 @@ import {
 	validCsamRetentionDays,
 } from '@al-ummah/shared-types';
 import csamRouter from '../src/routers/csam.router';
-import { handleAdminJobBatch, type JobMessage } from '../src/lib/admin/jobs';
+import { type JobMessage } from '../src/lib/admin/jobs';
 import { purgeDeletion, purgeVideoForCsam, ADMIN_JOB_HANDLERS } from '../src/lib/admin/service';
 import { runOwnershipPass } from '../src/lib/search/ownership';
 import { CHUNK_BYTES, EvidenceKeyError, openChunk, parseEvidenceKeys, sealChunk } from '../src/lib/csam/crypto';
@@ -45,7 +45,7 @@ import { createJob } from '../src/lib/admin/jobs';
 import { ERASE_MEDIA_JOB, eraseMediaHooks } from '../src/lib/privacy/erase-media';
 import { eraseUserData } from '../src/lib/privacy/user-data';
 import { OperationBudget } from '../src/lib/privacy/scan';
-import { MemoryBucket, MemoryQueue, videoFixture } from './helpers';
+import { deliverScheduledJobs, MemoryBucket, MemoryQueue, videoFixture } from './helpers';
 import { AuthDb } from './auth-db';
 import { SqliteD1 } from './search-sqlite-d1';
 
@@ -155,7 +155,7 @@ class JobsQueue {
 			const d = this.pending.shift()!;
 			let retried = false;
 			const msg: JobMessage = { body: d.body, attempts: d.attempts, ack: () => undefined, retry: () => { retried = true; } };
-			await handleAdminJobBatch({ messages: [msg] }, env as never, ADMIN_JOB_HANDLERS);
+			await deliverScheduledJobs({ messages: [msg] }, env as never, ADMIN_JOB_HANDLERS);
 			if (!retried) continue;
 			if (d.attempts > 5) this.dlq.push(d.body);
 			else this.pending.push({ ...d, attempts: d.attempts + 1 });

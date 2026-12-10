@@ -8,10 +8,10 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AdminJob } from '@al-ummah/shared-types';
 import { ATTACH_MAX_WAITS, ATTACH_WAIT_SECONDS, resumeImportAttachments, runImportAttach, stageImportSidecars, validateSidecars } from '../src/lib/admin/importAttach';
-import { getJob, handleAdminJobBatch } from '../src/lib/admin/jobs';
+import { getJob } from '../src/lib/admin/jobs';
 import { SqliteD1 } from './search-sqlite-d1';
 import { clearMediaSettingsCache } from '../src/lib/media/settings';
-import { buildApp, MemoryBucket, MemoryQueue } from './helpers';
+import { buildApp, deliverScheduledJobs, MemoryBucket, MemoryQueue } from './helpers';
 import { attachExistingSidecar } from '../src/lib/admin/importExistingSidecar';
 import { Hono } from 'hono';
 import adminInternalRouter from '../src/routers/admin.router';
@@ -250,7 +250,7 @@ it('acks an import blocked by video failure, then resumes it once without a seco
 	const { jobId } = await stageImportSidecars(env as never, 'vid-1', { chapters: '0:00 Intro' }, ADMIN);
 	let acks = 0;
 	let alerts = 0;
-	const deliver = async (body: unknown) => handleAdminJobBatch({ messages: [{
+	const deliver = async (body: unknown) => deliverScheduledJobs({ messages: [{
 		body, attempts: 1, ack: () => { acks++; }, retry: () => assert.fail('dependency failure must not retry or dead-letter'),
 	}] }, env as never, { 'import.attach': (e, job) => runImportAttach(e as never, job) }, async () => { alerts++; });
 	await deliver(queue.messages[0]);

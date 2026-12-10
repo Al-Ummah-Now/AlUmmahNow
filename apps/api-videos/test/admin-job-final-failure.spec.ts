@@ -4,11 +4,12 @@
  * sent to the DLQ, whose Replay cannot run an admin job. The flag is posted under the queue invocation's
  * ctx (the error trail), so it is not cancelled when the invocation ends.
  */
+import { deliverScheduledJobs } from './helpers';
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { runWithErrorTrail } from '@al-ummah/shared-types/error-trail';
 import { SUPER_ADMIN_ACTION_JOB_KINDS } from '@al-ummah/shared-types';
-import { ADMIN_JOB_MAX_ATTEMPTS, adminJobFailedKey, createJob, ERRORS_RETRY_SUPER_ADMIN_KINDS, flagAdminJobFailed, getJob, handleAdminJobBatch } from '../src/lib/admin/jobs';
+import { ADMIN_JOB_MAX_ATTEMPTS, adminJobFailedKey, createJob, ERRORS_RETRY_SUPER_ADMIN_KINDS, flagAdminJobFailed, getJob } from '../src/lib/admin/jobs';
 import { SqliteD1 } from './search-sqlite-d1';
 
 const realFetch = globalThis.fetch;
@@ -44,7 +45,7 @@ async function runAllAttempts(env: object, body: unknown, handler: () => Promise
 		let outcome: 'ack' | 'retry' | null = null;
 		const ctx = { waitUntil: (p: Promise<unknown>) => void pending.push(p) };
 		await runWithErrorTrail({ ctx }, () =>
-			handleAdminJobBatch(
+			deliverScheduledJobs(
 				{ messages: [{ body, attempts, ack: () => { outcome = 'ack'; }, retry: () => { outcome = 'retry'; } }] },
 				env as never,
 				{ 'video.purge': handler },
