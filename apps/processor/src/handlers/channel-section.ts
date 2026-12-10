@@ -1,6 +1,6 @@
 import { AlUmmahMessage, MessageType, QueueEnvironment } from '../types';
 import { Logger } from '@al-ummah/logger';
-import { writeArchiveEntry } from '../erasure/archive-titles';
+import { warnArchivePutFailure, writeArchiveEntry } from '../erasure/archive-titles';
 import { ARCHIVE_PRIVACY_VERSION, ARCHIVE_TITLES_VERSION } from '@al-ummah/shared-types';
 
 // Interface for channel section payloads
@@ -124,8 +124,7 @@ async function saveChannelSectionAnalytics(
 
     logger.debug(`Channel section analytics saved to R2 with key: ${key}`);
   } catch (error) {
-    logger.error(`Failed to save channel section analytics for message ${message.id}`, error);
-    throw new Error(`R2 save failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    warnArchivePutFailure(error, message.type, logger);
   }
 }
 

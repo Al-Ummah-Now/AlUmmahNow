@@ -392,7 +392,7 @@ describe('exact analytics counts (#1921)', () => {
   it('a partial batch failure (per-message, mixed-batch flush, or refused increment) counts each valid message exactly once', async () => {
     const db = createSqliteD1();
 
-    // Case 1: One message in a batch fails before counter recording (R2 archive error),
+    // Case 1: A client telemetry message fails before counter recording (required R2 archive write),
     // while the other messages succeed and flush. Then the failed message is redelivered
     // alongside duplicates of already-counted messages and a brand-new message.
     const r2Put = jest.fn(async (key: string) => {
@@ -403,7 +403,7 @@ describe('exact analytics counts (#1921)', () => {
       MESSAGES_BUCKET: { put: r2Put, get: jest.fn().mockResolvedValue(null), list: jest.fn() },
     });
 
-    const batch1 = [qMsg(viewMsg('p-ok-1')), qMsg(viewMsg('p-fail')), qMsg(watchTimeMsg('p-wt-1', 25)), qMsg(retentionMsg('p-ret-1', [0, 2]))];
+    const batch1 = [qMsg(viewMsg('p-ok-1')), qMsg(visitMsg('p-fail')), qMsg(watchTimeMsg('p-wt-1', 25)), qMsg(retentionMsg('p-ret-1', [0, 2]))];
     await worker.queue({ queue: 'al-ummah-now-videos', messages: batch1 } as never, env);
 
     expect(batch1[0].ack).toHaveBeenCalledTimes(1);
@@ -415,10 +415,11 @@ describe('exact analytics counts (#1921)', () => {
     expect(metricValue(db, 'video', 'v1', 'watch_time')).toBe(30); // 5 + 25
     expect(metricValue(db, 'video', 'v1', 'retention_start')).toBe(1);
 
-    // R2 recovers; redelivery mixes p-fail (new), p-ok-1 (duplicate), p-wt-1 (duplicate), and p-ok-2 (new)
+    // Redeliver the visit alongside duplicates and new views after R2 recovers.
     r2Put.mockResolvedValue(undefined);
     const batch2 = [
-      qMsg(viewMsg('p-fail'), { attempts: 2 }),
+      qMsg(visitMsg('p-fail'), { attempts: 2 }),
+      qMsg(viewMsg('p-new')),
       qMsg(viewMsg('p-ok-1'), { attempts: 2 }),
       qMsg(watchTimeMsg('p-wt-1', 25), { attempts: 2 }),
       qMsg(viewMsg('p-ok-2')),
@@ -429,7 +430,8 @@ describe('exact analytics counts (#1921)', () => {
       expect(m.ack).toHaveBeenCalledTimes(1);
       expect(m.retry).not.toHaveBeenCalled();
     }
-    expect(metricValue(db, 'video', 'v1', 'views')).toBe(3); // p-ok-1, p-fail, p-ok-2
+    expect(metricValue(db, 'site', 'videos', 'visits')).toBe(1);
+    expect(metricValue(db, 'video', 'v1', 'views')).toBe(3); // p-ok-1, p-new, p-ok-2
     expect(metricValue(db, 'channel', 'c1', 'views')).toBe(3);
     expect(metricValue(db, 'video', 'v1', 'watch_time')).toBe(40); // 3*5 + 25
     expect(metricValue(db, 'video', 'v1', 'retention_start')).toBe(1);
