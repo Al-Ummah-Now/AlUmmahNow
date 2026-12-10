@@ -26,6 +26,7 @@ import { Select } from '@/components/select/Select';
 
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
+import { HelpCard } from '@/components/help/HelpCard';
 /** While a request is being sent or is open in auth, refresh this often (admin-api queues the status reads). */
 const POLL_MS = 10_000;
 
@@ -73,7 +74,7 @@ export function UserAuthRequestsPanel({
   }, [hasOpen, reload]);
 
   return (
-    <section className={cardClass} aria-labelledby="auth-requests-title" data-testid="auth-requests-panel" data-user-id={subjectUserId}>
+    <HelpCard help="auth-requests.user-requests" className={cardClass} aria-labelledby="auth-requests-title" data-testid="auth-requests-panel" data-user-id={subjectUserId}>
       <div className="flex flex-wrap items-start justify-between gap-4 mb-4">
         <div>
           <h2 id="auth-requests-title" className="text-lg font-semibold text-fg">{t('authRequests.userTitle')}</h2>
@@ -121,9 +122,9 @@ export function UserAuthRequestsPanel({
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium text-fg">{translateDynamic(t, 'authRequests.actions', r.action)}</span>
                 {r.delivery.status === 'sent' && r.status ? (
-                  <AuthRequestStatusChip status={r.status} label={translateDynamic(t, 'authRequests.status', r.status)} />
+                  <AuthRequestStatusChip status={r.status} help="auth-requests.status" label={translateDynamic(t, 'authRequests.status', r.status)} />
                 ) : (
-                  <DeliveryChip status={r.delivery.status} label={translateDynamic(t, 'authRequests.delivery', r.delivery.status)} />
+                  <DeliveryChip status={r.delivery.status} help="auth-requests.delivery" label={translateDynamic(t, 'authRequests.delivery', r.delivery.status)} />
                 )}
                 <span className="text-sm text-fg-muted">{translateDynamic(t, 'authRequests.reasons', r.reasonCategory)}</span>
               </div>
@@ -149,7 +150,7 @@ export function UserAuthRequestsPanel({
           ))}
         </ul>
       )}
-    </section>
+    </HelpCard>
   );
 }
 

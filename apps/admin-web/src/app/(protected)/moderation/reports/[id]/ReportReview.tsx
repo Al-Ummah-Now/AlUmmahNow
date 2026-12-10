@@ -11,6 +11,7 @@ import { cardClass, primaryButtonClass } from '@/components/ui';
 import { smallButtonClass } from '@/components/content/parts';
 import { useLanguage } from '@/i18n/I18nProvider';
 
+import { HelpCard } from '@/components/help/HelpCard';
 interface Props {
   reportId: string;
   entityType: ReportableEntityType;
@@ -25,7 +26,7 @@ export function ReportReview({ reportId, entityType, status, setReview }: Props)
   const reviewing = status === 'reviewing';
   const change = () => run('review', () => setReview(reportId, !reviewing), { success: t(reviewing ? 'reportReview.stopped' : 'reportReview.started') });
   return (
-    <section className={`${cardClass} mb-6`} aria-labelledby="report-review-title" data-testid="report-review" data-reviewing={reviewing}>
+    <HelpCard help="moderation.report-review" className={`${cardClass} mb-6`} aria-labelledby="report-review-title" data-testid="report-review" data-reviewing={reviewing}>
       <h2 id="report-review-title" className="mb-2 text-lg font-semibold text-fg">{t(reviewing ? 'reportReview.titleOn' : 'reportReview.title')}</h2>
       <p className="mb-4 text-sm text-fg-muted">
         {t(entityType === 'channel' ? (reviewing ? 'reportReview.channelOn' : 'reportReview.channel') : reviewing ? 'reportReview.on' : 'reportReview.body')}
@@ -34,6 +35,6 @@ export function ReportReview({ reportId, entityType, status, setReview }: Props)
       <button type="button" className={reviewing ? smallButtonClass : primaryButtonClass} disabled={!!busy} aria-busy={!!busy} onClick={() => void change()} data-testid="report-review-toggle">
         {t(reviewing ? 'reportReview.stop' : 'reportReview.start')}
       </button>
-    </section>
+    </HelpCard>
   );
 }

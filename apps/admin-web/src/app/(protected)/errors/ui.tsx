@@ -5,6 +5,9 @@
 import { QAF_ERROR_MESSAGES, compactNumber, localizeDigits, niceScale, numberFormat } from '@al-ummah/shared-types';
 import { translateDynamic, type Translator } from '@/i18n/translate';
 
+import { Tip } from '@/components/help/Tip';
+import type { HelpId } from '@/lib/help/ids';
+import { HourBars } from './HourBars';
 /** Localize Qaf's fixed reports while preserving the stored diagnostics. */
 export function localizedQafError(t: Translator, text: string): string {
   switch (text) {
@@ -62,20 +65,21 @@ const statusChipClasses: Record<string, string> = {
 };
 
 /** Error group status (new, acknowledged, resolved, ignored) or item status (open, retrying, resolved, dismissed). */
-export function ErrorStatusChip({ status, label, testId = 'error-status-chip' }: { status: string; label: string; testId?: string }) {
+/** A group's or an item's status in words, with a tooltip saying what each status means. */
+export function ErrorStatusChip({ status, label, testId = 'error-status-chip', help }: { status: string; label: string; testId?: string; help: HelpId }) {
   return (
-    <span data-testid={testId} data-status={status} className={`px-2 py-1 text-sm rounded font-medium whitespace-nowrap ${statusChipClasses[status] ?? statusChipClasses.ignored}`}>
+    <Tip help={help} className={`px-2 py-1 text-sm rounded font-medium whitespace-nowrap ${statusChipClasses[status] ?? statusChipClasses.ignored}`} data-testid={testId} data-status={status}>
       {label}
-    </span>
+    </Tip>
   );
 }
 
 /** Marks a release E2E test group. */
 export function TestChip({ label }: { label: string }) {
   return (
-    <span data-testid="error-test-chip" className="px-2 py-0.5 text-xs rounded font-medium bg-chip-pending-bg text-chip-pending-fg whitespace-nowrap">
+    <Tip help="errors.test" className="px-2 py-0.5 text-xs rounded font-medium bg-chip-pending-bg text-chip-pending-fg whitespace-nowrap" data-testid="error-test-chip">
       {label}
-    </span>
+    </Tip>
   );
 }
 
@@ -90,10 +94,12 @@ export function Sparkline({ values, label, width = 112, height = 28, rtl = false
   const step = values.length > 1 ? width / (values.length - 1) : width;
   const points = values.map((v, i) => `${(rtl ? width - i * step : i * step).toFixed(1)},${(height - 2 - (v / max) * (height - 4)).toFixed(1)}`).join(' ');
   return (
-    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label} className="text-chart-1 overflow-visible" style={{ direction: 'ltr' }} data-testid="error-sparkline">
-      <line x1="0" y1={height - 1} x2={width} y2={height - 1} className="stroke-border" strokeWidth="1" />
-      {values.length > 0 && <polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />}
-    </svg>
+    <Tip help="errors.sparkline" icon aria-label={label} text={label} className="inline-block align-middle">
+      <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true" className="text-chart-1 overflow-visible" style={{ direction: 'ltr' }} data-testid="error-sparkline">
+        <line x1="0" y1={height - 1} x2={width} y2={height - 1} className="stroke-border" strokeWidth="1" />
+        {values.length > 0 && <polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />}
+      </svg>
+    </Tip>
   );
 }
 
@@ -118,7 +124,6 @@ export function hourTicks(length: number): number[] {
 export function HourlyChart({
   hours,
   label,
-  barTitle,
   locale,
   hourLabel,
   tableLabel,
@@ -129,7 +134,6 @@ export function HourlyChart({
 }: {
   hours: { hour: string; occurrences: number }[];
   label: string;
-  barTitle: (h: { hour: string; occurrences: number }) => React.ReactNode;
   locale: string;
   /** Short label for an hour on the time axis */
   hourLabel: (hour: string) => React.ReactNode;
@@ -158,23 +162,11 @@ export function HourlyChart({
           ))}
         </div>
         <div className="min-w-0 flex-1">
-          <div className="relative h-24" role="img" aria-label={label}>
+          <div className="relative h-24">
             {scale.ticks.map((v) => (
               <div key={v} className={`absolute inset-x-0 border-t ${v === 0 ? 'border-fg-muted' : 'border-dashed border-border'}`} style={{ top: `${y(v)}%` }} aria-hidden="true" />
             ))}
-            <div className="absolute inset-0 flex items-end gap-px">
-              {hours.map((h) => (
-                <div key={h.hour} className="group relative flex h-full flex-1 items-end">
-                  <div className="w-full rounded-t-sm bg-chart-1 group-hover:opacity-80" style={{ height: h.occurrences ? `max(2px, ${(h.occurrences / scale.top) * 100}%)` : 0 }} />
-                  <span
-                    className="pointer-events-none absolute bottom-full start-1/2 z-10 mb-1 hidden -translate-x-1/2 whitespace-nowrap rounded border border-border bg-surface px-2 py-1 text-xs text-fg shadow group-hover:block rtl:translate-x-1/2"
-                    aria-hidden="true"
-                  >
-                    {barTitle(h)}
-                  </span>
-                </div>
-              ))}
-            </div>
+            <HourBars hours={hours} top={scale.top} label={label} />
             {empty && <p className="absolute inset-0 flex items-center justify-center text-sm text-fg-muted" data-testid="error-hourly-empty">{emptyText}</p>}
           </div>
           <div className="relative mt-1 h-4 text-xs text-fg-muted" aria-hidden="true">

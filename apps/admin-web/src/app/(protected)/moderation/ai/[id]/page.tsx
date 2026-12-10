@@ -12,6 +12,7 @@ import { UserName } from '@/components/audit/UserName';
 import { formatFixed } from '@al-ummah/shared-types';
 
 import { LocalTime } from '@/components/LocalTime';
+import { HelpCard } from '@/components/help/HelpCard';
 export const dynamic = 'force-dynamic';
 
 interface PageProps {
@@ -48,7 +49,7 @@ export default async function AiSignalPage({ params }: PageProps) {
       {s && detail && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2 space-y-6">
-            <section className={cardClass} data-testid="ai-signal">
+            <HelpCard help="moderation.ai-signal" className={cardClass} data-testid="ai-signal">
               <div className="flex flex-wrap justify-between gap-3 mb-4">
                 <h1 className="text-2xl font-bold text-fg">{t('ai.detailTitle')}</h1>
                 <span className="text-fg-muted" data-testid="ai-signal-decision" data-decision={s.decision}>
@@ -111,9 +112,9 @@ export default async function AiSignalPage({ params }: PageProps) {
                 <dt className="text-fg-muted">{t('ai.colReview')}</dt>
                 <dd className="text-fg" data-testid="ai-review-status">{translateDynamic(t, 'aiReview', s.review_status)}</dd>
               </dl>
-            </section>
+            </HelpCard>
 
-            <section className={cardClass} data-testid="ai-audit">
+            <HelpCard help="moderation.ai-audit" className={cardClass} data-testid="ai-audit">
               <h2 className="font-semibold text-fg mb-3">{t('ai.auditTrail')}</h2>
               {detail.actions.length === 0 ? (
                 <p className="text-fg-muted">{t('ai.noAudit')}</p>
@@ -132,7 +133,7 @@ export default async function AiSignalPage({ params }: PageProps) {
                   ))}
                 </ol>
               )}
-            </section>
+            </HelpCard>
           </div>
 
           <SignalActions

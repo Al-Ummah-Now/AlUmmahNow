@@ -12,6 +12,7 @@ import { ItemName, PersonName } from './Named';
 
 import { LocalTime } from '@/components/LocalTime';
 import { Sep } from '@/components/Sep';
+import { Tip } from '@/components/help/Tip';
 export interface AuditEntryLike {
   id: string;
   action: string;
@@ -91,7 +92,7 @@ export function AuditWhat({ entry, names, t, showTarget, locale, tiers }: { entr
               typeof part === 'string' ? <span key={i}>{part}</span> : <PersonName key={i} person={personView(pay.user ?? '', names, t)} showEmail={false} testId="audit-target" />,
             )}
           </span>
-          {pay.undone && <span className="ms-2 rounded bg-surface-2 px-1.5 py-0.5 text-xs text-fg-muted" data-testid="audit-undone">{t('auditLog.payments.undone')}</span>}
+          {pay.undone && <Tip help="audit.undone" className="ms-2 rounded bg-surface-2 px-1.5 py-0.5 text-xs text-fg-muted" data-testid="audit-undone">{t('auditLog.payments.undone')}</Tip>}
         </p>
       ) : (
       <>

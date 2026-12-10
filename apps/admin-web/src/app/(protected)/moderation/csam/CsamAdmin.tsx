@@ -17,6 +17,7 @@ import { generateCsamWebhookSecret, setCsamRetentionDays, submitCsamIntake, type
 import { NumberField } from '@/components/forms/NumberField';
 import { Sep } from '@/components/Sep';
 
+import { HelpCard } from '@/components/help/HelpCard';
 const labelClass = 'block text-sm font-medium text-fg mb-1';
 
 /** Copies a value; when the clipboard is refused the field is focused for a manual copy. */
@@ -66,7 +67,7 @@ export function IntakeForm({ initialText = '' }: { initialText?: string }) {
   }
 
   return (
-    <section className={`${cardClass} mb-6 border-danger-border`} aria-labelledby={`${id}-title`} data-testid="csam-intake">
+    <HelpCard help="moderation.csam-intake" className={`${cardClass} mb-6 border-danger-border`} aria-labelledby={`${id}-title`} data-testid="csam-intake">
       <h2 id={`${id}-title`} className="text-lg font-semibold text-fg mb-1">{t('csamPage.intake.title')}</h2>
       <p className="text-sm text-fg-muted mb-2">{t('csamPage.intake.note')}</p>
       <p className="text-sm text-fg-muted mb-3" data-testid="csam-intake-shapes">{t('csamPage.intake.shapes')}</p>
@@ -112,7 +113,7 @@ export function IntakeForm({ initialText = '' }: { initialText?: string }) {
           )}
         </div>
       )}
-    </section>
+    </HelpCard>
   );
 }
 
@@ -132,7 +133,7 @@ export function SettingsCard({ settings }: { settings: CsamSettings }) {
   const webhookUrl = secret?.webhookUrl ?? settings.webhookUrl;
 
   return (
-    <section className={cardClass} aria-labelledby={`${id}-title`} data-testid="csam-settings">
+    <HelpCard help="moderation.csam-settings" className={cardClass} aria-labelledby={`${id}-title`} data-testid="csam-settings">
       <h2 id={`${id}-title`} className="text-lg font-semibold text-fg mb-3">{t('csamPage.settings.title')}</h2>
 
       <form onSubmit={saveRetention} className="mb-6 max-w-xl">
@@ -198,6 +199,6 @@ export function SettingsCard({ settings }: { settings: CsamSettings }) {
         />
         <ActionFeedback error={webhook.error} message={null} testId="csam-webhook-feedback" />
       </div>
-    </section>
+    </HelpCard>
   );
 }

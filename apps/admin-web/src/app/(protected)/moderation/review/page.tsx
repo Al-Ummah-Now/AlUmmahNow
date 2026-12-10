@@ -9,6 +9,8 @@ import { AlertsToggle } from './AlertsToggle';
 import { formatMoney } from '@al-ummah/shared-types';
 
 import { LocalTime } from '@/components/LocalTime';
+import { HelpCard } from '@/components/help/HelpCard';
+import { Tip } from '@/components/help/Tip';
 export const dynamic = 'force-dynamic';
 
 const TABS: ReviewTab[] = ['action_needed', 'checking', 'history', 'shadow'];
@@ -78,7 +80,7 @@ export default async function VideoReviewQueuePage({ searchParams }: PageProps) 
 
       {failed && <ErrorAlert testId="review-error">{t('review.failed')}</ErrorAlert>}
 
-      <section className={`relative ${cardClass} p-0 overflow-x-auto`}>
+      <HelpCard help="moderation.review-queue" className={`relative ${cardClass} p-0 overflow-x-auto`}>
         {items.length === 0 ? (
           <p className="p-6 text-fg-muted" data-testid="review-empty">{t('review.empty')}</p>
         ) : (
@@ -97,10 +99,10 @@ export default async function VideoReviewQueuePage({ searchParams }: PageProps) 
                   <td className="px-4 py-3">
                     <Link href={`/moderation/review/${encodeURIComponent(row.id)}`} className={linkClass}>{row.subject_id}</Link>
                     <span className="ms-2 inline-flex gap-1">
-                      {row.escalate ? <span className="rounded bg-danger-bg px-1 text-xs text-danger-fg">{t('review.escalated')}</span> : null}
-                      {row.appeal_of ? <span className="rounded bg-surface-2 px-1 text-xs text-fg">{t('review.appeal')}</span> : null}
-                      {row.nsfw ? <span className="rounded bg-danger-bg px-1 text-xs text-danger-fg">{t('review.nsfw')}</span> : null}
-                      {row.partial ? <span className="rounded bg-surface-2 px-1 text-xs text-fg">{t('review.partial')}</span> : null}
+                      {row.escalate ? <Tip help="moderation.review-escalated" className="rounded bg-danger-bg px-1 text-xs text-danger-fg">{t('review.escalated')}</Tip> : null}
+                      {row.appeal_of ? <Tip help="moderation.review-appeal" className="rounded bg-surface-2 px-1 text-xs text-fg">{t('review.appeal')}</Tip> : null}
+                      {row.nsfw ? <Tip help="moderation.review-nsfw" className="rounded bg-danger-bg px-1 text-xs text-danger-fg">{t('review.nsfw')}</Tip> : null}
+                      {row.partial ? <Tip help="moderation.review-partial" className="rounded bg-surface-2 px-1 text-xs text-fg">{t('review.partial')}</Tip> : null}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-fg">{row.hold_cause ? translateDynamic(t, 'review.holdCause', row.hold_cause) : (row.top_category ?? '—')}</td>
@@ -111,7 +113,7 @@ export default async function VideoReviewQueuePage({ searchParams }: PageProps) 
             </tbody>
           </table>
         )}
-      </section>
+      </HelpCard>
       {nextCursor && (
         <Link href={`/moderation/review?tab=${tab}&cursor=${encodeURIComponent(nextCursor)}`} className={linkClass} data-testid="review-more">{t('review.loadMore')}</Link>
       )}

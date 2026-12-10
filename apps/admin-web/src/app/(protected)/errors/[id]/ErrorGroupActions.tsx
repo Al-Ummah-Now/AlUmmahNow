@@ -12,6 +12,7 @@ import { ErrorAlert, cardClass, fieldClass, primaryButtonClass } from '@/compone
 import { logger } from '@/lib/logger-client';
 import type { GroupAction } from '../permissions';
 
+import { HelpCard } from '@/components/help/HelpCard';
 const smallButton =
   'px-3 py-2 rounded border border-border bg-surface-2 hover:bg-surface-hover text-fg text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-focus aun-disabled-secondary';
 
@@ -53,7 +54,7 @@ export function ErrorGroupActions({ id, actions, testRef = null }: { id: string;
   }
 
   return (
-    <section className={cardClass} aria-labelledby={`${ids}-manage`} data-testid="error-group-actions">
+    <HelpCard help="errors.manage" className={cardClass} aria-labelledby={`${ids}-manage`} data-testid="error-group-actions">
       {confirmDialog}
       <h2 id={`${ids}-manage`} className="text-lg font-semibold text-fg mb-4">
         {t('errorsPage.manage')}
@@ -149,6 +150,6 @@ export function ErrorGroupActions({ id, actions, testRef = null }: { id: string;
           </div>
         </form>
       )}
-    </section>
+    </HelpCard>
   );
 }

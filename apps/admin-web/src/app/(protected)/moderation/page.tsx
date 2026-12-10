@@ -10,6 +10,8 @@ import { PAGE_SIZE, moderationHref, parseModerationFilters } from './filters';
 import { LiveRefresh } from '@/components/LiveRefresh';
 
 import { LocalTime } from '@/components/LocalTime';
+import { HelpCard } from '@/components/help/HelpCard';
+import { Tip } from '@/components/help/Tip';
 export const dynamic = 'force-dynamic';
 
 interface PageProps {
@@ -64,18 +66,18 @@ export default async function ModerationPage({ searchParams }: PageProps) {
       {failed && <ErrorAlert testId="reports-error">{t('errors.loadReports')}</ErrorAlert>}
 
       {data && !!data.openChildSafety && filters.reason !== 'child_safety' && (
-        <div className="bg-danger-bg border border-danger-border text-danger-fg rounded-lg p-4 mb-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-2" role="status" data-testid="child-safety-banner" data-count={data.openChildSafety}>
+        <HelpCard as="div" help="moderation.child-safety-banner" className="bg-danger-bg border border-danger-border text-danger-fg rounded-lg p-4 mb-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-2" role="status" data-testid="child-safety-banner" data-count={data.openChildSafety}>
           <p>
             <span className="font-semibold">{t('moderation.childSafetyOpen', { count: data.openChildSafety })}</span> {t('moderation.childSafetyFirst')}
           </p>
           <Link href={moderationHref({ reason: 'child_safety' })} className="underline font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded">
             {t('moderation.childSafetyShow')}
           </Link>
-        </div>
+        </HelpCard>
       )}
 
       {data && data.reports.length === 0 && (
-        <div className="bg-surface border border-border rounded-lg p-8 text-center text-fg-muted" data-testid="reports-empty">
+        <div data-help-exempt="an empty state: its text says there is nothing to show" className="bg-surface border border-border rounded-lg p-8 text-center text-fg-muted" data-testid="reports-empty">
           {t('moderation.noReports')}
         </div>
       )}
@@ -105,9 +107,9 @@ export default async function ModerationPage({ searchParams }: PageProps) {
                     </td>
                     <td className="px-4 sm:px-6 py-4">
                       {report.reason === 'child_safety' ? (
-                        <span className={`inline-block whitespace-nowrap rounded border px-2 py-0.5 text-sm font-medium ${isOpenReport(report.status) ? 'bg-danger-bg border-danger-border text-danger-fg' : 'border-border text-fg-muted'}`} data-testid="child-safety-badge">
+                        <Tip help="moderation.child-safety-badge" className={`inline-block whitespace-nowrap rounded border px-2 py-0.5 text-sm font-medium ${isOpenReport(report.status) ? 'bg-danger-bg border-danger-border text-danger-fg' : 'border-border text-fg-muted'}`} data-testid="child-safety-badge">
                           {translateDynamic(t, 'reason', report.reason)}
-                        </span>
+                        </Tip>
                       ) : (
                         <span className="text-fg-muted">{translateDynamic(t, 'reason', report.reason)}</span>
                       )}
@@ -121,7 +123,7 @@ export default async function ModerationPage({ searchParams }: PageProps) {
                       )}
                     </td>
                     <td className="px-4 sm:px-6 py-4">
-                      <StatusChip status={report.status} label={translateDynamic(t, 'status', report.status)} />
+                      <StatusChip status={report.status} label={translateDynamic(t, 'status', report.status)} help="moderation.report-status" />
                     </td>
                     <td className="px-4 sm:px-6 py-4 text-fg-muted text-sm whitespace-nowrap">
                       <LocalTime value={report.created_at} />

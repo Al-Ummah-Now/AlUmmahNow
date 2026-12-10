@@ -5,10 +5,12 @@ import { getI18n } from '@/i18n/server';
 import { formatNumber, translateDynamic } from '@/i18n/translate';
 import { ErrorAlert, cardClass, fieldClass, linkClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
 import { logger } from '@/lib/logger';
-import { MODERATION_SURFACES, formatFixed, formatMoney } from '@al-ummah/shared-types';
+import { MODERATION_SURFACES, formatFixed, formatMoney, formatPercent } from '@al-ummah/shared-types';
 import { Select } from '@/components/select/Select';
 
 import { LocalTime } from '@/components/LocalTime';
+import { HelpCard } from '@/components/help/HelpCard';
+import { Tip } from '@/components/help/Tip';
 export const dynamic = 'force-dynamic';
 
 const PAGE_SIZE = 25;
@@ -97,7 +99,7 @@ export default async function AiModerationPage({ searchParams }: PageProps) {
       {failed && <ErrorAlert testId="ai-error">{t('errors.loadReports')}</ErrorAlert>}
 
       {usage && config && (
-        <section className={`${cardClass} mb-6`} aria-label={t('ai.usageTitle')} data-testid="ai-usage">
+        <HelpCard help="moderation.ai-usage" className={`${cardClass} mb-6`} aria-label={t('ai.usageTitle')} data-testid="ai-usage">
           <div className="flex flex-wrap justify-between gap-2">
             <h2 className="font-semibold text-fg">{t('ai.usageTitle')}</h2>
             <span className={config.enabled ? 'text-fg' : 'text-fg-muted'} data-testid="ai-enabled" data-enabled={String(config.enabled)}>
@@ -112,11 +114,21 @@ export default async function AiModerationPage({ searchParams }: PageProps) {
             })}
           </p>
           {usage.dailyNeuronCap ? (
-            <div className="mt-2 h-2 bg-surface-2 rounded" role="presentation">
+            <Tip
+              as="div"
+              help="moderation.ai-neurons"
+              className="mt-2 h-2 bg-surface-2 rounded"
+              role="meter"
+              aria-valuemin={0}
+              aria-valuemax={usage.dailyNeuronCap}
+              aria-valuenow={Math.min(usage.dailyNeuronCap, Math.round(usage.today.neurons))}
+              detail={formatPercent(locale, Math.min(1, usage.today.neurons / usage.dailyNeuronCap))}
+              data-testid="ai-neurons-meter"
+            >
               <div className="h-2 bg-accent rounded" style={{ width: `${Math.min(100, (usage.today.neurons / usage.dailyNeuronCap) * 100)}%` }} />
-            </div>
+            </Tip>
           ) : null}
-        </section>
+        </HelpCard>
       )}
 
       <form method="GET" action="/moderation/ai" aria-label={t('ai.filtersLabel')} className="flex flex-wrap items-end gap-3 mb-6">
@@ -131,7 +143,7 @@ export default async function AiModerationPage({ searchParams }: PageProps) {
       <p className="text-sm text-fg-subtle mb-3">{t('ai.shadowHint')}</p>
 
       {data && data.signals.length === 0 && (
-        <div className="bg-surface border border-border rounded-lg p-8 text-center text-fg-muted" data-testid="ai-empty">
+        <div data-help-exempt="an empty state: its text says there is nothing to show" className="bg-surface border border-border rounded-lg p-8 text-center text-fg-muted" data-testid="ai-empty">
           {t('ai.noSignals')}
         </div>
       )}

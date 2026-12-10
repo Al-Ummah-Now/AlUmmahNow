@@ -23,6 +23,7 @@ import { Select } from '@/components/select/Select';
 
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
+import { HelpCard } from '@/components/help/HelpCard';
 const labelClass = 'block text-sm font-medium text-fg mb-1';
 const STEPS = ['open', 'type', 'fields', 'files', 'submit', 'record'] as const;
 
@@ -31,7 +32,7 @@ export function ReportChecklist({ caseId, rows, reported, canDownload, files }: 
   const id = useId();
   const label = (fact: CsamFactId) => t(`csamPage.facts.${fact}` as MessageKey);
   return (
-    <section className={`${cardClass} ${reported ? '' : 'border-danger-border'}`} aria-labelledby={`${id}-title`} data-testid="csam-checklist" data-reported={reported ? 'true' : 'false'}>
+    <HelpCard help="moderation.csam-checklist" className={`${cardClass} ${reported ? '' : 'border-danger-border'}`} aria-labelledby={`${id}-title`} data-testid="csam-checklist" data-reported={reported ? 'true' : 'false'}>
       <h2 id={`${id}-title`} className="text-lg font-semibold text-fg mb-1">{t('csamPage.checklist.title')}</h2>
       <p className="text-sm text-fg-muted mb-3">{t(reported ? 'csamPage.checklist.introReported' : 'csamPage.checklist.intro')}</p>
       <ol className="list-decimal ms-5 space-y-1 text-sm text-fg mb-4">
@@ -85,7 +86,7 @@ export function ReportChecklist({ caseId, rows, reported, canDownload, files }: 
           </ul>
         </div>
       )}
-    </section>
+    </HelpCard>
   );
 }
 
@@ -111,7 +112,7 @@ export function ReportedForm({ caseId, reportId, reportedAt, timeFixed }: { case
   }
 
   return (
-    <section className={cardClass} aria-labelledby={`${id}-title`} data-testid="csam-reported-form">
+    <HelpCard help="moderation.csam-reported" className={cardClass} aria-labelledby={`${id}-title`} data-testid="csam-reported-form">
       <h2 id={`${id}-title`} className="text-lg font-semibold text-fg mb-1">{t('csamPage.reported.title')}</h2>
       <p className="text-sm text-fg-muted mb-3">{t(timeFixed ? 'csamPage.reported.fixedNote' : 'csamPage.reported.note')}</p>
       {reportedAt && reportId && (
@@ -151,7 +152,7 @@ export function ReportedForm({ caseId, reportId, reportedAt, timeFixed }: { case
           </button>
         </div>
       </form>
-    </section>
+    </HelpCard>
   );
 }
 
@@ -160,7 +161,7 @@ export function HoldForm({ caseId, on, reason }: { caseId: string; on: boolean; 
   const id = useId();
   const { run, busy, error, message } = useContentAction();
   return (
-    <section className={cardClass} aria-labelledby={`${id}-title`} data-testid="csam-hold" data-on={on ? 'true' : 'false'}>
+    <HelpCard help="moderation.csam-legal-hold" className={cardClass} aria-labelledby={`${id}-title`} data-testid="csam-hold" data-on={on ? 'true' : 'false'}>
       <h2 id={`${id}-title`} className="text-lg font-semibold text-fg mb-1">{t('csamPage.hold.title')}</h2>
       <p className="text-sm text-fg-muted mb-3">{t('csamPage.hold.note')}</p>
       {on && reason && <p className="text-sm text-fg mb-3" data-testid="csam-hold-reason">{t('csamPage.hold.current', { reason })}</p>}
@@ -179,7 +180,7 @@ export function HoldForm({ caseId, on, reason }: { caseId: string; on: boolean; 
           await run('hold', () => setCsamLegalHold(caseId, { on: !on, reason: (r ?? '').trim() }), { success: t(on ? 'csamPage.hold.lifted' : 'csamPage.hold.setDone') });
         }}
       />
-    </section>
+    </HelpCard>
   );
 }
 
@@ -240,7 +241,7 @@ export function MapForm({ caseId }: { caseId: string }) {
   );
 
   return (
-    <section className={`${cardClass} border-danger-border`} aria-labelledby={`${id}-title`} data-testid="csam-map">
+    <HelpCard help="moderation.csam-map" className={`${cardClass} border-danger-border`} aria-labelledby={`${id}-title`} data-testid="csam-map">
       <h2 id={`${id}-title`} className="text-lg font-semibold text-fg mb-1">{t('csamPage.map.title')}</h2>
       <p className="text-sm text-fg-muted mb-3">{t('csamPage.map.note')}</p>
       <form
@@ -307,7 +308,7 @@ export function MapForm({ caseId }: { caseId: string }) {
         </button>
       </form>
       {dialog}
-    </section>
+    </HelpCard>
   );
 }
 

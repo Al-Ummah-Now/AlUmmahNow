@@ -4,6 +4,7 @@ import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { renderStatic } from './support/render';
 import { STEP_UP_REQUIRED_ERROR, type Report, type ReportedItemSummary } from '@al-ummah/shared-types';
 import { ChildSafetyCard, ReportedItem } from '../src/app/(protected)/moderation/reports/[id]/item';
 import { reportEvidenceResponse } from '../src/lib/report-evidence-proxy';
@@ -16,7 +17,7 @@ const report = { id: 'r-1', entity_type: 'video', entity_id: 'vid-synth-01', rea
 const URL_ = 'https://videos.example.org/en/video/vid-synth-01';
 
 function card(over: Record<string, unknown> = {}, locale: 'en' | 'ar' = 'en') {
-  return renderToStaticMarkup(React.createElement(ChildSafetyCard as React.FC<Record<string, unknown>>, { report, intake: { url: URL_, evidence: false }, superAdmin: true, open: true, t: createTranslator(locale), ...over }) as never);
+  return renderStatic(React.createElement(ChildSafetyCard as React.FC<Record<string, unknown>>, { report, intake: { url: URL_, evidence: false }, superAdmin: true, open: true, t: createTranslator(locale), ...over }), locale);
 }
 
 describe('the child safety card', () => {
@@ -30,7 +31,10 @@ describe('the child safety card', () => {
 
     it(`tells everyone else to tell a super admin, with no link (${locale})`, () => {
       const html = card({ superAdmin: false, intake: null }, locale);
-      assert.ok(html.includes('child-safety-tell') && !html.includes('href='), html);
+      // The only link is the "!"'s "Learn more" into the admin guide: none opens a case
+      const links = [...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
+      assert.ok(html.includes('child-safety-tell'), html);
+      assert.deepEqual(links, ['/help/moderation#child-safety']);
     });
   }
 
@@ -48,7 +52,7 @@ describe('the child safety card', () => {
   it('an item under a takedown is a row and nothing else', () => {
     const item = { type: 'video', id: 'vid-synth-01', takenDown: true, title: null, parentId: null, parentType: null, channel: null, owner: null, found: true, isHidden: true, isDeleted: false } as ReportedItemSummary;
     for (const [locale, text] of [['en', 'Under review by the child safety team'], ['ar', 'قيد المراجعة لدى فريق سلامة الأطفال']] as const) {
-      const html = renderToStaticMarkup(React.createElement(ReportedItem as React.FC<Record<string, unknown>>, { item, t: createTranslator(locale) }) as never);
+      const html = renderStatic(React.createElement(ReportedItem as React.FC<Record<string, unknown>>, { item, t: createTranslator(locale) }), locale);
       assert.ok(html.includes(text) && !html.includes('<a '), html);
     }
   });

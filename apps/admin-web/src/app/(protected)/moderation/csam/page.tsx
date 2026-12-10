@@ -12,6 +12,8 @@ import { CSAM_STATUS_TONE, CSAM_TONE_CLASS, needsReport, prefillOf, retentionLab
 import { IntakeForm, SettingsCard } from './CsamAdmin';
 
 import { LocalTime } from '@/components/LocalTime';
+import { HelpCard } from '@/components/help/HelpCard';
+import { Tip } from '@/components/help/Tip';
 export const dynamic = 'force-dynamic';
 
 /**
@@ -36,7 +38,7 @@ export default async function CsamCasesPage({ searchParams }: { searchParams: Pr
 
       <IntakeForm initialText={prefillOf((await searchParams).prefill)} />
 
-      <section className={`${cardClass} mb-6`} aria-labelledby="csam-cases-title" data-testid="csam-cases">
+      <HelpCard help="moderation.csam-cases" className={`${cardClass} mb-6`} aria-labelledby="csam-cases-title" data-testid="csam-cases">
         <h2 id="csam-cases-title" className="text-lg font-semibold text-fg mb-3">
           {t('csamPage.list.title')}
         </h2>
@@ -49,16 +51,16 @@ export default async function CsamCasesPage({ searchParams }: { searchParams: Pr
         ) : (
           <CaseTable cases={cases} locale={locale} t={t} />
         )}
-      </section>
+      </HelpCard>
 
       {settings === null ? <ErrorAlert testId="csam-settings-error">{t('csamPage.settings.loadFailed')}</ErrorAlert> : <SettingsCard settings={settings} />}
 
-      <section className={`${cardClass} mt-6`} aria-labelledby="csam-settings-log-title" data-testid="csam-settings-log">
+      <HelpCard help="moderation.csam-settings-log" className={`${cardClass} mt-6`} aria-labelledby="csam-settings-log-title" data-testid="csam-settings-log">
         <h2 id="csam-settings-log-title" className="text-lg font-semibold text-fg mb-3">
           {t('csamPage.settings.logTitle')}
         </h2>
         {settingsLog === null ? <ErrorAlert>{t('csamPage.log.loadFailed')}</ErrorAlert> : <AccessLog entries={settingsLog} t={t} locale={locale} />}
-      </section>
+      </HelpCard>
     </div>
   );
 }
@@ -73,7 +75,7 @@ function CaseTable({ cases, t }: { cases: CsamCaseSummary[]; locale: Locale; t: 
       untilReported: t('csamPage.list.retainUntilReported'),
     })[retentionLabelKey(c)];
   const status = (c: CsamCaseSummary) => (
-    <span className={`inline-block whitespace-nowrap rounded border px-2 py-0.5 text-xs font-medium ${CSAM_TONE_CLASS[CSAM_STATUS_TONE[c.status]]}`}>{t(`csamPage.statuses.${c.status}` as MessageKey)}</span>
+    <Tip help="moderation.csam-status" className={`inline-block whitespace-nowrap rounded border px-2 py-0.5 text-xs font-medium ${CSAM_TONE_CLASS[CSAM_STATUS_TONE[c.status]]}`}>{t(`csamPage.statuses.${c.status}` as MessageKey)}</Tip>
   );
   return (
     <>
@@ -83,7 +85,7 @@ function CaseTable({ cases, t }: { cases: CsamCaseSummary[]; locale: Locale; t: 
           <li key={c.id} className="py-3 space-y-2" data-testid="csam-case-card" data-status={c.status}>
             <div className="flex flex-wrap items-center gap-2">
               {status(c)}
-              {c.legalHold && <span className="text-xs text-fg-muted">{t('csamPage.list.hold')}</span>}
+              {c.legalHold && <Tip help="moderation.csam-hold" className="text-xs text-fg-muted">{t('csamPage.list.hold')}</Tip>}
             </div>
             <Link className={`${linkClass} block break-all text-sm`} href={`/moderation/csam/${encodeURIComponent(c.id)}`}>
             <bdi dir="ltr">{c.matchedUrl}</bdi>
@@ -137,7 +139,7 @@ function CaseTable({ cases, t }: { cases: CsamCaseSummary[]; locale: Locale; t: 
                 </th>
                 <td className="p-2">
                   {status(c)}
-                  {c.legalHold && <span className="block text-xs text-fg-muted mt-1">{t('csamPage.list.hold')}</span>}
+                  {c.legalHold && <Tip help="moderation.csam-hold" as="div" className="text-xs text-fg-muted mt-1">{t('csamPage.list.hold')}</Tip>}
                 </td>
                 <td className="p-2 text-fg-muted">{c.itemKind ? t(`csamPage.kinds.${c.itemKind}` as MessageKey) : '—'}</td>
                 <td className="p-2 whitespace-nowrap text-fg-muted"><LocalTime value={c.detectedAt} withTime /></td>

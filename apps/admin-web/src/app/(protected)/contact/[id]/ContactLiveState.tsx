@@ -13,6 +13,8 @@ import type { ContactStatus } from '@/lib/api/types';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { translateDynamic } from '@/i18n/translate';
 import { ContactStatusChip } from '@/components/ui';
+import { HelpCard } from '@/components/help/HelpCard';
+import type { HelpId } from '@/lib/help/ids';
 
 export interface ContactLive {
   status: ContactStatus;
@@ -45,15 +47,19 @@ export function useContactLive(): ContactLiveContext {
   return context;
 }
 
-/** The message card: carries the shown status and read state for tests and styling. */
-export function ContactMessageArticle(props: ComponentProps<'article'>) {
+/** The message card, a HelpCard with its "!": carries the shown status and read state for tests and styling. */
+export function ContactMessageArticle({ help, children, ...props }: Omit<ComponentProps<'article'>, 'ref'> & { help: HelpId } & Record<`data-${string}`, string | number | boolean | undefined>) {
   const { live } = useContactLive();
-  return <article {...props} data-status={live.status} data-read={live.read ? 'true' : 'false'} />;
+  return (
+    <HelpCard as="article" help={help} {...props} data-status={live.status} data-read={live.read ? 'true' : 'false'}>
+      {children}
+    </HelpCard>
+  );
 }
 
 /** The status chip in the message header. */
 export function ContactLiveStatusChip() {
   const { t } = useLanguage();
   const { live } = useContactLive();
-  return <ContactStatusChip status={live.status} label={translateDynamic(t, 'contactStatus', live.status)} large />;
+  return <ContactStatusChip status={live.status} label={translateDynamic(t, 'contactStatus', live.status)} large help="contact.status" />;
 }

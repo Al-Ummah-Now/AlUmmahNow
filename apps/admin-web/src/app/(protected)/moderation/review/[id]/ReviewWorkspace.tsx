@@ -19,6 +19,8 @@ import { logger } from '@/lib/logger-client';
 import { Select } from '@/components/select/Select';
 import { Sep } from '@/components/Sep';
 
+import { HelpCard } from '@/components/help/HelpCard';
+import { Tip } from '@/components/help/Tip';
 const SPEEDS = [1, 1.5, 2, 3];
 const NSFW = new Set(['sexual', 'gore', 'disturbing', 'sexual_explicit_language', 'S12', 'minor_present']);
 
@@ -124,13 +126,13 @@ export function ReviewWorkspace({ detail, media }: Props) {
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
       <div className="space-y-6 lg:col-span-2">
-        <section className={cardClass} data-testid="review-player">
+        <HelpCard help="moderation.review-player" className={cardClass} data-testid="review-player">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h1 className="text-xl font-bold text-fg" dir="auto">{subject?.title || review.subject_id}</h1>
               {review.subject_type === 'audio_track' && subject?.track && (
                 <p className="mt-1 text-sm text-fg-muted" data-testid="review-audio-track">
-                  <span className="me-2 rounded border border-border px-1.5 py-0.5 text-xs font-medium text-fg">{t('review.audioTrack')}</span>
+                  <Tip help="moderation.review-audio-track" className="me-2 rounded border border-border px-1.5 py-0.5 text-xs font-medium text-fg">{t('review.audioTrack')}</Tip>
                   <bdi dir="auto" lang={subject.track.language}>{subject.track.label}</bdi>
                   <Sep />
                   {trackLanguage && <>{trackLanguage}<Sep /></>}
@@ -139,7 +141,7 @@ export function ReviewWorkspace({ detail, media }: Props) {
               )}
               {review.subject_type === 'livestream' && (
                 <p className="mt-1 text-sm text-fg-muted" data-testid="review-live-recording">
-                  <span className="me-2 rounded border border-border px-1.5 py-0.5 text-xs font-medium text-fg">{t('review.liveRecording')}</span>
+                  <Tip help="moderation.review-live-recording" className="me-2 rounded border border-border px-1.5 py-0.5 text-xs font-medium text-fg">{t('review.liveRecording')}</Tip>
                   {t('review.liveRecordingHint')}
                 </p>
               )}
@@ -175,10 +177,10 @@ export function ReviewWorkspace({ detail, media }: Props) {
               ))}
             </p>
           )}
-        </section>
+        </HelpCard>
 
         {frames.length > 0 && (
-          <section className={cardClass} data-testid="review-frames">
+          <HelpCard help="moderation.review-frames" className={cardClass} data-testid="review-frames">
             <h2 className="mb-3 font-semibold text-fg">{t('review.frames')}</h2>
             <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {frames.slice(0, 40).map((f) => {
@@ -203,11 +205,11 @@ export function ReviewWorkspace({ detail, media }: Props) {
                 );
               })}
             </ul>
-          </section>
+          </HelpCard>
         )}
 
         {transcript.length > 0 && (
-          <section className={cardClass} data-testid="review-transcript">
+          <HelpCard help="moderation.review-transcript" className={cardClass} data-testid="review-transcript">
             <h2 className="mb-3 font-semibold text-fg">{t('review.transcript')}</h2>
             <ul className="space-y-3">
               {transcript.map((f) => (
@@ -219,10 +221,10 @@ export function ReviewWorkspace({ detail, media }: Props) {
                 </li>
               ))}
             </ul>
-          </section>
+          </HelpCard>
         )}
 
-        <section className={cardClass} data-testid="review-metadata">
+        <HelpCard help="moderation.review-metadata" className={cardClass} data-testid="review-metadata">
           <h2 className="mb-2 font-semibold text-fg">{t('review.metadata')}</h2>
           <p dir="auto" className="whitespace-pre-wrap text-fg">{subject?.description}</p>
           {metadata.length > 0 && (
@@ -230,11 +232,11 @@ export function ReviewWorkspace({ detail, media }: Props) {
               {metadata.map((f) => <li key={f.id}>{findingCategoryLabel(t, f.category)}<Sep />{formatFixed(locale, f.score, 2)} {f.rationale ? <><Sep />{f.rationale}</> : null}</li>)}
             </ul>
           )}
-        </section>
+        </HelpCard>
       </div>
 
       <aside className="space-y-6">
-        <section className={cardClass} data-testid="review-reasons">
+        <HelpCard help="moderation.review-reasons" className={cardClass} data-testid="review-reasons">
           <h2 className="mb-2 font-semibold text-fg">{t('review.reasons')}</h2>
           {findings.length === 0 ? (
             <p className="text-sm text-fg-muted">{t('review.noFindings')}</p>
@@ -251,9 +253,9 @@ export function ReviewWorkspace({ detail, media }: Props) {
               <p dir="auto" className="whitespace-pre-wrap text-sm text-fg">{review.appeal_message}</p>
             </div>
           )}
-        </section>
+        </HelpCard>
 
-        <section className={`${cardClass} space-y-3`} data-testid="review-decision">
+        <HelpCard help="moderation.review-decision" className={`${cardClass} space-y-3`} data-testid="review-decision">
           <h2 className="font-semibold text-fg">{t('review.decisionTitle')}</h2>
           {message && (message.kind === 'error' ? <ErrorAlert testId="review-decision-error">{message.text}</ErrorAlert> : <p role="status" className="text-sm text-fg">{message.text}</p>)}
           {open && (
@@ -274,7 +276,7 @@ export function ReviewWorkspace({ detail, media }: Props) {
             </>
           )}
           {canUndo && <button type="button" disabled={busy} onClick={() => void decide('undo')} className={secondaryButtonClass} data-testid="review-undo">{t('review.undo')}</button>}
-        </section>
+        </HelpCard>
       </aside>
     </div>
   );

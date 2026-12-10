@@ -1,0 +1,234 @@
+/**
+ * Card and sign help for Moderation (reports, AI moderation, videos in review, CSAM cases), English.
+ * One entry per id in lib/help/ids.ts (`moderation.*`); moderation.ar.ts has the same keys.
+ */
+const moderation = {
+  area: {
+    title: 'Moderation',
+    intro: 'Reports people send, the signals from AI moderation, the uploads held for a person to review and the child safety (CSAM) cases: what each card shows and what its tags mean.',
+  },
+  items: {
+    'child-safety-banner': {
+      label: 'Open child safety reports',
+      tip: 'Some open reports say a child is at risk. They are first in the list; handle them before anything else.',
+      body: 'This red banner sits over the queue while any child safety report is still open, and says how many. Those reports are listed first. “Show only these” filters the queue to them. The banner goes once every one of them is resolved or dismissed.',
+    },
+    'child-safety-badge': {
+      label: 'Child safety reason',
+      tip: 'The report says a child is at risk. Red while the report is open; grey once it is closed.',
+      body: 'A report whose reason is child safety carries this tag in the queue. Red: the report is still open, so it needs a person now. Grey: it has been resolved or dismissed. A super admin can open a CSAM case from the report page.',
+    },
+    'report-status': {
+      label: 'Report status',
+      tip: 'Pending: nobody has looked yet. Reviewing: a moderator is on it. Resolved: action was taken. Dismissed: no action was needed.',
+      body: 'Every report is in one of four states. Pending: new, nobody has started on it. Reviewing: a moderator pressed “Start review”, so others can see it is being looked into. Resolved: a moderator took an action (a warning, hiding, banning or deleting). Dismissed: a moderator decided no action was needed. Resolved and dismissed reports are closed.',
+    },
+    'report-details': {
+      label: 'Report details',
+      tip: 'Who reported what, when and why, and the reported item as it is now.',
+      body: 'The report’s id, the kind of item and its id, the reason and the reporter’s note, who sent it (or that they were not signed in), when, and the item itself: its owner, its channel and whether it is still there. A report keeps a copy of what it reported, so you can still read it after the item is deleted.',
+    },
+    'child-safety': {
+      label: 'Child safety',
+      tip: 'What to do with a child safety report. Do not download or copy the item; a super admin opens a case.',
+      body: 'Shown on a child safety report while it is open. If the item shows the sexual abuse of a child, a super admin opens a CSAM case from here: the item is taken down everywhere, the uploader is frozen and the evidence is kept. Other admins tell a super admin at once. When the report kept a record of the item, super admins can download it here.',
+    },
+    'report-review': {
+      label: 'Review',
+      tip: 'Start the review when you look into a report, so other moderators can see someone is on it.',
+      body: 'Starting the review moves the report to Reviewing; putting it back makes it Pending again. Closing the report ends the review. While a report about a channel is under review, the owner cannot hand the channel over to someone else.',
+    },
+    'report-actions': {
+      label: 'Take action',
+      tip: 'Choose what happens to the reported item, add a note if you like, then confirm. The report closes.',
+      body: 'Each action says what it does: a warning keeps the item visible, removing hides it, banning hides everything of the owner, deleting removes it for good, and dismissing closes the report with no action. Actions that do not fit the item, or that your role does not allow, are greyed out with the reason. The note is kept with the report.',
+    },
+    'report-closed': {
+      label: 'Report closed',
+      tip: 'This report is resolved or dismissed. Nothing more needs doing here.',
+      body: 'Shown instead of the actions once a report is closed. The details card says what was done, by whom and when.',
+    },
+    'ai-usage': {
+      label: 'Workers AI usage today',
+      tip: 'How much of today’s AI budget the checks have used, and whether AI moderation is on.',
+      body: 'AI moderation checks comments and other text with Workers AI. Its cost is counted in neurons. This card shows the neurons used today against the daily budget, their price, and whether AI moderation is on. At the budget, the rest of the day’s items are skipped and logged, never deleted.',
+    },
+    'ai-neurons': {
+      label: 'Neurons used today',
+      tip: 'The share of today’s neuron budget already used. When it is full, the remaining items today are skipped.',
+      body: 'The bar fills as the day’s checks use neurons, against the daily budget set under AI moderation settings. The budget resets every day.',
+    },
+    'ai-signal': {
+      label: 'AI signal',
+      tip: 'What the AI read and how it scored it. The AI only flags; a person decides.',
+      body: 'The original text, an English machine translation for reviewers (kept for a limited time), the score per category, the decision the AI would take, the models and prompt version, the author and the item. In shadow mode nothing was done: the decision was only recorded.',
+    },
+    'ai-audit': {
+      label: 'Audit trail',
+      tip: 'Everything done with this signal, by the AI and by people, oldest first.',
+      body: 'Each step: the AI’s check, reviews, hiding and restoring, with who did it and when.',
+    },
+    'ai-review': {
+      label: 'Your review',
+      tip: 'Say whether the AI was right, and hide or restore the comment if needed. Hiding can always be undone.',
+      body: 'Agreeing or disagreeing records your judgement on the signal, with your note, in its audit trail. Hiding keeps the comment stored, so it can be restored. Hide and restore work on video comments.',
+    },
+    'ai-caps': {
+      label: 'AI moderation switches and budget',
+      tip: 'Turn AI moderation on or off, add the platform categories, and set the daily neuron budget and live chat’s share of it.',
+      body: 'Off stops every Workers AI call at the next message; content stays as it is. The platform categories classifier adds categories such as spam and charity scams and uses more neurons. The daily budget caps neurons per day. Live chat’s share caps how much of it live chat checks may use; {#0} turns those checks off.',
+    },
+    'ai-policies': {
+      label: 'Categories',
+      tip: 'For each category: whether it is on, the score that counts as a hit, and what happens on a hit.',
+      body: 'Each category has a mode, a threshold from {#0} to {#1} and an action. Shadow only records what would have happened. Enforcing modes act on the content, so check a category in shadow mode before you enforce it.',
+    },
+    'review-queue': {
+      label: 'Review queue',
+      tip: 'Uploads the automated check held for a person, with why they were held and how long they have waited.',
+      body: 'Each row is a held upload: why it was held, its status and when it came in or was decided. The tabs split what needs action, what is still being checked, what was decided and what shadow mode would have held. The tags on a row say more about it.',
+    },
+    'review-escalated': {
+      label: 'Escalated',
+      tip: 'A reviewer passed this to a senior reviewer, or the check was sure enough to escalate it.',
+      body: 'Escalated items wait for a senior reviewer. Red so they stand out in the queue.',
+    },
+    'review-appeal': {
+      label: 'Appeal',
+      tip: 'The creator appealed an earlier rejection. Their message is on the review page.',
+      body: 'An appeal brings a rejected upload back for a second look. The creator’s message is shown under “Why it was held”.',
+    },
+    'review-nsfw': {
+      label: 'NSFW',
+      tip: 'The check found possible nudity or sexual content. The player and frames are blurred until you choose to show them.',
+      body: 'NSFW items are always held for a person. On the review page the video and its frames are blurred; “Show” reveals them for you only, and “Blur again” hides them.',
+    },
+    'review-partial': {
+      label: 'Partial check',
+      tip: 'The automated check could not run on all of the upload, so a person was asked to look.',
+      body: 'Part of the check failed or was skipped, for example when the day’s AI budget ran out. The findings shown are only from the parts that were checked.',
+    },
+    'review-not-here': {
+      label: 'Review is off here',
+      tip: 'Review never runs on QA or stage. The settings below are the ones production uses.',
+      body: 'Uploads are not held for review in this environment, so the queue stays empty. You can still read and change the settings; they apply in production.',
+    },
+    'review-settings': {
+      label: 'Review settings',
+      tip: 'How uploads are checked and held: the mode, the creators’ wait, the daily AI budget, how long media is kept and the thresholds.',
+      body: 'Mode: off, shadow (check and log only), hold NSFW only, or full review. The creator ETA is the wait shown to creators. The daily AI budget stops the check for the day when reached. Review media is deleted after the set number of days. The thresholds ({#0} to {#1}) decide what is approved automatically, what counts as NSFW and what is escalated. Only admins change them.',
+    },
+    'review-alerts': {
+      label: 'Review alerts',
+      tip: 'Get an in-app and push notice the moment a video is held for review.',
+      body: 'Alerts are yours alone: turning them on or off does not change anyone else’s. Who else is alerted, and when, is set on the Review alerts page.',
+    },
+    'review-player': {
+      label: 'Video',
+      tip: 'The held upload. Flag markers on the timeline jump to what the check found; N goes to the next flag.',
+      body: 'Plays the upload at the speed you choose. An NSFW item is blurred until you show it. For an extra audio track you get the track’s player instead. The tags under the title say when it is an audio track or a live stream recording.',
+    },
+    'review-audio-track': {
+      label: 'Audio track',
+      tip: 'An extra audio track of a video. Viewers can pick it only once it is approved; rejecting it keeps the video.',
+      body: 'Dubs, commentary and audio descriptions are reviewed on their own. Rejecting a track removes only that track; the video and its other tracks stay.',
+    },
+    'review-live-recording': {
+      label: 'Live stream recording',
+      tip: 'Checked after the stream ended. It stays public unless you reject it or the check pulled it back.',
+      body: 'Live stream recordings are checked after the stream ends, while they are already public. Rejecting one hides it.',
+    },
+    'review-frames': {
+      label: 'Flagged frames',
+      tip: 'The frames the check flagged, each with what it found and how sure it was. Click a frame’s time to jump the player there.',
+      body: 'Every frame here was flagged, so each has a red border. Under it: the category, the score ({#0} to {#1}) and its time, which moves the player there. NSFW frames are blurred until you press “Show”.',
+    },
+    'review-transcript': {
+      label: 'Transcript',
+      tip: 'The parts of the speech the check flagged, each with its time, category and score.',
+      body: 'Each flagged passage shows its time (click it to jump the player there), its category, its score and the words. A Quran recitation is named by its reference instead of its text.',
+    },
+    'review-metadata': {
+      label: 'Title and description',
+      tip: 'The title and description the creator gave, as the check read them.',
+      body: 'Titles and descriptions are checked as well as the video. Findings in them are listed under “Why it was held”.',
+    },
+    'review-reasons': {
+      label: 'Why it was held',
+      tip: 'Every finding that held the upload, with where it was found and how sure the check was.',
+      body: 'Each finding names its category, where it came from (frame, thumbnail, transcript, title and description) and its score. With no findings, the upload was held because the check could not run fully. For an appeal, the creator’s message is here too.',
+    },
+    'review-decision': {
+      label: 'Decision',
+      tip: 'Approve, or reject with a reason; the creator is told. You can undo a decision for {#10} minutes.',
+      body: 'Approving publishes the upload. Rejecting needs a reason and can carry a note to the creator. Escalating hands it to a senior reviewer. For {#10} minutes after deciding you can undo it.',
+    },
+    'csam-intake': {
+      label: 'Paste a Cloudflare CSAM alert',
+      tip: 'Paste the alert email or the matched URLs. Each URL on our sites opens a case and takes the item down.',
+      body: 'Cloudflare emails an alert when it matches child sexual abuse material on our sites. Paste it here: every URL of ours opens a case. When the URL names an item, it is taken down everywhere at once and its uploader is frozen. You are asked to sign in again first. URLs that are not ours are refused with the reason.',
+    },
+    'csam-cases': {
+      label: 'Cases',
+      tip: 'Every CSAM case, the ones that need a person first, with its status and how long its evidence is kept.',
+      body: 'Cases that need a person (not matched, takedown failed) come first, then those waiting for the CyberTipline report, then reported and closed ones; newest first within each. Each shows the matched URL, its status, the kind of item, when it was detected and until when its evidence is kept. Cases that still need the report say so in red.',
+    },
+    'csam-status': {
+      label: 'Case status',
+      tip: 'Red needs a person now, amber is in progress, green is reported, grey is closed.',
+      body: 'Not matched to an item (red): map the URL on the case page. Takedown failed (red): retry it. Taking down (amber): the takedown is running. Taken down: report it (amber): file the CyberTipline report. Reported to NCMEC (green). Closed (grey).',
+    },
+    'csam-hold': {
+      label: 'Legal hold',
+      tip: 'The evidence is kept past its retention period, for example for a law enforcement request.',
+      body: 'A legal hold never expires on its own. A super admin lifts it on the case page.',
+    },
+    'csam-settings': {
+      label: 'Settings',
+      tip: 'How long evidence is kept after the report, and the secret Cloudflare uses to send alerts by webhook.',
+      body: 'Evidence is kept for the set number of days after the CyberTipline report; federal law requires at least one year. Cloudflare can send alerts to a webhook as well as by email: generate a secret and add it to Cloudflare. A new secret is shown once, and the old one stops working at once.',
+    },
+    'csam-settings-log': {
+      label: 'Settings history',
+      tip: 'Every change to the CSAM settings, with who made it and when.',
+      body: 'Retention changes and webhook secrets generated, newest first. The secret itself is never shown here.',
+    },
+    'csam-takedown': {
+      label: 'Takedown',
+      tip: 'What was taken down, whose it was, whether they are frozen, and until when the evidence is kept.',
+      body: 'The item and its uploader, the freeze of the uploader’s account, the takedown job’s progress and errors, the CyberTipline report number once recorded and the evidence retention. A failed step can be retried; steps already done are skipped.',
+    },
+    'csam-evidence': {
+      label: 'Preserved evidence',
+      tip: 'Encrypted copies kept for the report and law enforcement. Downloads need a fresh sign-in and are logged.',
+      body: 'Files download only and never open in the browser. Evidence is deleted at the end of its retention period unless a legal hold is on.',
+    },
+    'csam-checklist': {
+      label: 'Report to the NCMEC CyberTipline',
+      tip: 'US law requires a report as soon as reasonably possible. Follow the steps; the fields are filled in from the record.',
+      body: 'The steps to file the CyberTipline report, the report fields taken from the record kept at the takedown, and the files to attach. The card has a red border until the report is recorded. After that the fields stay for follow-up questions.',
+    },
+    'csam-reported': {
+      label: 'Reported',
+      tip: 'Record the CyberTipline report number here once you submit it. The report date starts the evidence retention period.',
+      body: 'The date is fixed once recorded; only a mistyped report number can be corrected.',
+    },
+    'csam-legal-hold': {
+      label: 'Legal hold',
+      tip: 'Keep the evidence past its retention period, for example on a preservation request. It never expires on its own.',
+      body: 'A hold needs a reason, for example the preservation request number. Putting a case on hold and lifting it are both kept in the access log.',
+    },
+    'csam-map': {
+      label: 'Match this URL to an item',
+      tip: 'The URL did not name one of our items. Choose the item it shows: it is taken down at once and its uploader frozen.',
+      body: 'Your choice is kept in the access log. Choose carefully: the takedown starts as soon as you confirm.',
+    },
+    'csam-access-log': {
+      label: 'Access log',
+      tip: 'Every view, download and change of this case, kept permanently.',
+      body: 'Who opened the case, downloaded evidence or changed anything, and when. The log is never deleted.',
+    },
+  },
+};
+
+export default moderation;

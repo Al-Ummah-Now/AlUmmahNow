@@ -233,13 +233,13 @@ export function ContactInbox({ messages: serverMessages, filters, viewerId, canM
       header: t('contact.colStatus'),
       cell: (m) => (
         <span className="flex flex-wrap gap-1">
-          <ContactStatusChip status={m.status} label={statusLabel(m.status)} />
+          <ContactStatusChip status={m.status} label={statusLabel(m.status)} help="contact.status" />
           {m.status === 'spam' && m.spam_reason && m.spam_reason !== 'admin' && (
             <span className="text-xs text-fg-muted self-center" data-testid="contact-spam-reason">
               {translateDynamic(t, 'contact.spamReasons', m.spam_reason)}
             </span>
           )}
-          {m.send_failed_at && <ContactStatusChip status="send_failed" label={t('contact.sendFailed')} />}
+          {m.send_failed_at && <ContactStatusChip status="send_failed" label={t('contact.sendFailed')} help="contact.send-failed" />}
         </span>
       ),
     },

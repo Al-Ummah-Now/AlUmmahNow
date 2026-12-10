@@ -41,6 +41,7 @@ import { NumberField } from '@/components/forms/NumberField';
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { HelpCard } from '@/components/help/HelpCard';
 const check = 'mt-1 h-4 w-4 shrink-0 accent-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
 // A checkbox row tall enough to tap (44 px)
 const checkRow = 'flex min-h-11 items-start gap-2 py-1';
@@ -168,7 +169,7 @@ function RotaSettings({ view }: { view: ReviewAlertsView }) {
   };
 
   return (
-    <section id={settingAnchorId('review-alerts-rota')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-title`} data-testid="review-alerts-settings">
+    <HelpCard help="review-alerts.settings" id={settingAnchorId('review-alerts-rota')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-title`} data-testid="review-alerts-settings">
       <h2 id={`${ids}-title`} className="sr-only">{t('reviewAlerts.title')}</h2>
       <form onSubmit={save} className="space-y-6" noValidate>
         <fieldset disabled={!editable} className="min-w-0 space-y-6">
@@ -315,7 +316,7 @@ function RotaSettings({ view }: { view: ReviewAlertsView }) {
         {error && <ErrorAlert testId="review-alerts-save-error">{error}</ErrorAlert>}
       </form>
       <RelatedSettings settingId="review-alerts-rota" />
-    </section>
+    </HelpCard>
   );
 }
 
@@ -356,7 +357,7 @@ function Timings({ timings }: { timings: ReviewTimingDayView[] | null }) {
     { key: 'toDecision', label: 'reviewAlerts.toDecision' },
   ];
   return (
-    <section className={cardClass} aria-labelledby={`${ids}-title`} data-testid="review-alerts-timings">
+    <HelpCard help="review-alerts.timings" className={cardClass} aria-labelledby={`${ids}-title`} data-testid="review-alerts-timings">
       <h2 id={`${ids}-title`} className="text-lg font-semibold text-fg">{t('reviewAlerts.timingsTitle')}</h2>
       <p className="text-sm text-fg-muted mb-3">{t('reviewAlerts.timingsHint')}</p>
       {timings === null ? (
@@ -391,7 +392,7 @@ function Timings({ timings }: { timings: ReviewTimingDayView[] | null }) {
           </table>
         </div>
       )}
-    </section>
+    </HelpCard>
   );
 }
 
@@ -439,7 +440,7 @@ function StaffDevices() {
   }
 
   return (
-    <section className={cardClass} aria-labelledby={`${ids}-title`} data-testid="review-alerts-devices">
+    <HelpCard help="review-alerts.devices" className={cardClass} aria-labelledby={`${ids}-title`} data-testid="review-alerts-devices">
       <h2 id={`${ids}-title`} className="text-lg font-semibold text-fg">{t('reviewAlerts.devicesTitle')}</h2>
       <p className="text-sm text-fg-muted mb-3">{t('reviewAlerts.devicesHint')}</p>
       <Autocomplete kind="user" mode="pick" showIds={false} label={t('reviewAlerts.devicesPick')} onChange={(id) => void load(id)} testId="review-alerts-devices-user" />
@@ -515,6 +516,6 @@ function StaffDevices() {
           </table>
         </div>
       )}
-    </section>
+    </HelpCard>
   );
 }
