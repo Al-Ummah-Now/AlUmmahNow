@@ -11,79 +11,25 @@
  * Anything that is none of these on purpose says why with data-help-exempt="<reason>"; a control
  * whose label holds signs that cannot carry a tooltip (a tooltip cannot sit inside a button) says so
  * once with data-help-exempt-within="<reason>", which covers every sign and icon inside it. List rows
- * (<li>), table cells, labels, forms and links are not cards. COVERED grows with each PR of the stack
- * until it is the whole of src.
+ * (<li>), table cells, labels, forms and links are not cards. COVERED is the whole of src, apart from
+ * EXEMPT_FILES (each with its reason).
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 export const SRC = join(__dirname, '..', '..', 'src');
 
-/** Folders and files (relative to src) whose every card and sign must have help. */
-export const COVERED = [
-  'app/(protected)/costs',
-  'app/(protected)/operations',
-  'components/charts',
-  'components/capacity',
-  'components/help',
-  'components/ui.tsx',
-  'app/(protected)/moderation',
-  'app/(protected)/errors',
-  'app/(protected)/review-alerts',
-  'app/(protected)/comments',
-  'app/(protected)/community',
-  'app/(protected)/contact',
-  'app/(protected)/approvals',
-  'app/(protected)/audit',
-  'app/(protected)/auth-requests',
-  'app/(protected)/category-suggestions',
-  'components/auth-requests',
-  'components/CategorySuggestionsReview.tsx',
-  'app/(protected)/videos',
-  'app/(protected)/channels',
-  'app/(protected)/playlists',
-  'app/(protected)/imports',
-  'app/(protected)/deleted',
-  'app/(protected)/recently-deleted',
-  'app/(protected)/legacy-profiles',
-  'components/content',
-  'components/audit/AuditCard.tsx',
-  'components/imports',
-  'components/trash',
-  'app/(protected)/media',
-  'app/(protected)/captions-settings',
-  'app/(protected)/categories',
-  'app/(protected)/live-streaming',
-  'app/(protected)/translations',
-  'components/captions',
-  'components/live',
-  'components/localized',
-  'components/settings/RelatedSettings.tsx',
-  'components/media',
-  'app/(protected)/users',
-  'app/(protected)/creators',
-  'app/(protected)/tiers',
-  'app/(protected)/tier-requests',
-  'app/(protected)/settings',
-  'app/(protected)/platform-settings',
-  'app/(protected)/app-config',
-  'app/(protected)/features',
-  'app/(protected)/age-rules',
-  'app/(protected)/payments',
-  'app/(protected)/site-theme',
-  'app/(protected)/profile-emails',
-  'app/(protected)/notifications',
-  'components/creators',
-  'components/app-config',
-  'components/features',
-  'components/shell/AdminNotifications.tsx',
-  'components/users',
-  'components/payments',
-  'components/age-rules',
-  'components/agents',
-  'components/invites',
-  'components/tier-requests',
-];
+/** Every page and component: the whole of src (PR 5 of the stack finished the last pages). */
+export const COVERED = [''];
+
+/**
+ * Files left out on purpose, with why. The admin header's pieces are the shared header every app
+ * renders (packages/fanous-tokens/nav/header.js), and test/header-parts.test.ts keeps them identical
+ * to it, so their tooltips change there, for every app at once.
+ */
+export const EXEMPT_FILES: Record<string, string> = {
+  'components/shell/HeaderParts.tsx': 'the shared header every app renders; test/header-parts.test.ts keeps it identical to packages/fanous-tokens/nav/header.js',
+};
 
 export interface Finding {
   file: string;
@@ -103,7 +49,7 @@ function walk(p: string, out: string[] = []): string[] {
 }
 
 export function coveredFiles(): string[] {
-  return COVERED.flatMap((c) => walk(join(SRC, c)));
+  return COVERED.flatMap((c) => walk(join(SRC, c))).filter((f) => !(relative(SRC, f) in EXEMPT_FILES));
 }
 
 /** The text of the JSX opening tag starting at `start` (at `<`), honouring braces and quotes. */
@@ -194,6 +140,8 @@ export function signKind(tagName: string, cls: string, tag: string): string | nu
   if (has(cls, 'cost-pill')) return 'tag';
   // A status chip coloured from a lookup (WORKFLOW_STATUS_CHIP[status], chipClasses[tone])
   if (/\b([A-Z_]*CHIP[A-Z_]*|[a-zA-Z]*[cC]hipClass(es)?)\[/.test(cls)) return 'tag';
+  // A tag built from a shared chip class (`${chip} bg-…`, `${chipClass} …`)
+  if (/\$\{\s*[a-zA-Z]*[cC]hip(Class)?\s*\}/.test(cls)) return 'tag';
   if (has(cls, 'cost-dot')) return 'colour';
   if (has(cls, 'rounded-full') && has(cls, 'text-xs') && /(^|\s)px-[1-3](\.5)?(?=\s|$)/.test(cls)) return 'tag';
   // A square-cornered tag: small text, little padding, its own fill or border

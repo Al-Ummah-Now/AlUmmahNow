@@ -1,5 +1,6 @@
 import Link from '@/components/AppLink';
 import { cardClass, linkClass } from '@/components/ui';
+import { HelpCard } from '@/components/help/HelpCard';
 import { allowanceUse, usage } from '../costs/details';
 import { loadCosts } from '../costs/frame';
 import type { CostsDashboard } from '@/lib/api/costs-types';
@@ -24,7 +25,7 @@ export function CostsSummary({ d, f, t }: { d: Pick<CostsDashboard, 'budget' | '
   }).sort((a, b) => b.share - a.share).slice(0, 3);
 
   return (
-    <section aria-labelledby="dashboard-costs-heading" className={`${cardClass} mt-6 space-y-5`}>
+    <HelpCard help="dashboard.costs" aria-labelledby="dashboard-costs-heading" className={`${cardClass} mt-6 space-y-5`}>
       <h2 id="dashboard-costs-heading" className="text-xl font-semibold text-fg">
         <Link href="/costs" className={linkClass}>{t('costs.title')}</Link>
       </h2>
@@ -73,6 +74,6 @@ export function CostsSummary({ d, f, t }: { d: Pick<CostsDashboard, 'budget' | '
           </div>
         )}
       </div>
-    </section>
+    </HelpCard>
   );
 }

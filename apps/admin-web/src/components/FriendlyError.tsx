@@ -80,7 +80,7 @@ export function FriendlyError({ locale, kind, reference, onRetry, inline = false
       data-kind={kind}
       data-error-status={status}
     >
-      <section className="ep-card" aria-labelledby="ep-title">
+      <section data-help-exempt="the error page itself, not a card on an admin page" className="ep-card" aria-labelledby="ep-title">
         <div className="ep-head">
           <span className="ep-badge" aria-hidden="true">
             <Icon name={errorKindIcon(kind)} />
@@ -130,7 +130,7 @@ export function FriendlyError({ locale, kind, reference, onRetry, inline = false
 /** The card's icons: the shared lucide shapes (@al-ummah/shared-types ERROR_PAGE_ICONS). */
 function Icon({ name }: { name: ErrorPageIcon }) {
   return (
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" data-icon={name} dangerouslySetInnerHTML={{ __html: ERROR_PAGE_ICONS[name] }} />
+    <svg data-help-exempt="beside the error's heading, which says what happened" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" data-icon={name} dangerouslySetInnerHTML={{ __html: ERROR_PAGE_ICONS[name] }} />
   );
 }
 

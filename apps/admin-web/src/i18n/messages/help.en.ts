@@ -39,6 +39,15 @@ import paymentsHelp from './help/payments.en';
 import ageRulesHelp from './help/age-rules.en';
 import notificationsHelp from './help/notifications.en';
 import profileEmailsHelp from './help/profile-emails.en';
+import dashboardHelp from './help/dashboard.en';
+import webVitalsHelp from './help/web-vitals.en';
+import siteVisitsHelp from './help/site-visits.en';
+import discoveryHelp from './help/discovery.en';
+import mobileAppsHelp from './help/mobile-apps.en';
+import newsletterHelp from './help/newsletter.en';
+import socialHelp from './help/social.en';
+import statusHelp from './help/status.en';
+import sitesHelp from './help/sites.en';
 
 const help = {
   ui: {
@@ -95,6 +104,15 @@ const help = {
     'age-rules': ageRulesHelp.area,
     notifications: notificationsHelp.area,
     'profile-emails': profileEmailsHelp.area,
+    dashboard: dashboardHelp.area,
+    'web-vitals': webVitalsHelp.area,
+    'site-visits': siteVisitsHelp.area,
+    discovery: discoveryHelp.area,
+    'mobile-apps': mobileAppsHelp.area,
+    newsletter: newsletterHelp.area,
+    social: socialHelp.area,
+    status: statusHelp.area,
+    sites: sitesHelp.area,
   },
   items: {
     costs: {
@@ -600,6 +618,15 @@ const help = {
     'age-rules': ageRulesHelp.items,
     notifications: notificationsHelp.items,
     'profile-emails': profileEmailsHelp.items,
+    dashboard: dashboardHelp.items,
+    'web-vitals': webVitalsHelp.items,
+    'site-visits': siteVisitsHelp.items,
+    discovery: discoveryHelp.items,
+    'mobile-apps': mobileAppsHelp.items,
+    newsletter: newsletterHelp.items,
+    social: socialHelp.items,
+    status: statusHelp.items,
+    sites: sitesHelp.items,
   },
 };
 

@@ -48,6 +48,8 @@ import {
   type DiscoveryResult,
 } from '@/lib/api/discovery';
 
+import { HelpCard } from '@/components/help/HelpCard';
+import { Tip } from '@/components/help/Tip';
 const smallButton =
   'inline-flex items-center justify-center min-h-11 min-w-11 px-3 rounded border border-border bg-surface-2 hover:bg-surface-hover text-fg text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50 disabled:cursor-not-allowed';
 const chip = 'inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium';
@@ -90,7 +92,7 @@ export function FeaturedSection({ initial, canManage, onError, onNotice }: Props
   const surfaceName = (s: FeaturedSurface) => t(`discovery.featured.surface.${s}` as MessageKey);
 
   return (
-    <section className={cardClass} aria-labelledby={`${id}-title`} data-testid="featured">
+    <HelpCard help="discovery.featured" className={cardClass} aria-labelledby={`${id}-title`} data-testid="featured">
       <h2 id={`${id}-title`} className="text-xl font-semibold text-fg">{t('discovery.featured.title')}</h2>
       <p className="text-sm text-fg-muted mt-1">{t('discovery.featured.hint')}</p>
 
@@ -146,7 +148,7 @@ export function FeaturedSection({ initial, canManage, onError, onNotice }: Props
       </div>
 
       <NeverList never={never} setNever={setNever} canManage={canManage} onChanged={refreshPreview} onError={onError} onNotice={onNotice} />
-    </section>
+    </HelpCard>
   );
 }
 
@@ -290,9 +292,9 @@ function ShowingNow({ surface, onRefresh }: { surface: FeaturedSurface; onRefres
                   ) : (
                     <p className="text-sm text-fg-muted">{t('discovery.featured.now.none')}</p>
                   )}
-                  <span className={`${chip} ${cell.source === 'pin' ? 'bg-accent text-on-accent' : 'bg-surface-hover text-fg-muted'}`}>
+                  <Tip help="discovery.featured-source" className={`${chip} ${cell.source === 'pin' ? 'bg-accent text-on-accent' : 'bg-surface-hover text-fg-muted'}`}>
                     {t(`discovery.featured.now.sources.${cell.source}` as MessageKey)}
-                  </span>
+                  </Tip>
                   {cell.fallback && (
                     <p className="text-xs text-warning-fg" data-testid="featured-now-fallback">{t('discovery.featured.now.fallback', { viewer, language })}</p>
                   )}
@@ -397,7 +399,7 @@ function Pins({ surface, pins, setPins, canManage, onModeManual, onChanged, onEr
                   <div className="flex-1 min-w-0 basis-56">
                     <p className="font-medium text-fg break-words">{name(p)}</p>
                     <p className="text-xs text-fg-muted mt-1 flex flex-wrap gap-x-2 gap-y-1 items-center">
-                      <span className={`${chip} ${STATE_CLASS[p.state]}`}>{t(`discovery.featured.pins.states.${p.state}` as MessageKey)}</span>
+                      <Tip help="discovery.featured-pin-state" className={`${chip} ${STATE_CLASS[p.state]}`}>{t(`discovery.featured.pins.states.${p.state}` as MessageKey)}</Tip>
                       <span>{t(`discovery.featured.pins.audiences.${p.audience}` as MessageKey)}</span>
                       <span aria-hidden="true">·</span>
                       <span>{t(`discovery.featured.pins.languages.${p.language}` as MessageKey)}</span>
@@ -579,7 +581,7 @@ function AddPin({ surface, onAdded, onError }: { surface: FeaturedSurface; onAdd
   }
 
   return (
-    <form onSubmit={submit} noValidate className="mt-4 rounded-lg border border-border bg-surface-2 p-4 grid gap-4 md:grid-cols-2" data-testid="featured-pin-add" aria-labelledby={`${id}-title`}>
+    <HelpCard as="form" help="discovery.featured-pin-add" onSubmit={submit} noValidate className="mt-4 rounded-lg border border-border bg-surface-2 p-4 grid gap-4 md:grid-cols-2" data-testid="featured-pin-add" aria-labelledby={`${id}-title`}>
       <h4 id={`${id}-title`} className="md:col-span-2 text-base font-semibold text-fg">{t('discovery.featured.pins.addTitle')}</h4>
       <div className="md:col-span-2 flex flex-col gap-1">
         <Autocomplete
@@ -615,7 +617,7 @@ function AddPin({ surface, onAdded, onError }: { surface: FeaturedSurface; onAdd
       <div className="md:col-span-2">
         <button type="submit" className={primaryButtonClass} disabled={busy} data-testid="featured-pin-add-submit">{t('discovery.featured.pins.add')}</button>
       </div>
-    </form>
+    </HelpCard>
   );
 }
 
@@ -803,7 +805,7 @@ function NeverList({
         </ul>
       )}
       {canManage && (
-        <form onSubmit={add} noValidate className="mt-4 rounded-lg border border-border bg-surface-2 p-4 grid gap-4 md:grid-cols-2" data-testid="featured-never-add" aria-labelledby={`${id}-add`}>
+        <HelpCard as="form" help="discovery.featured-never-add" onSubmit={add} noValidate className="mt-4 rounded-lg border border-border bg-surface-2 p-4 grid gap-4 md:grid-cols-2" data-testid="featured-never-add" aria-labelledby={`${id}-add`}>
           <h4 id={`${id}-add`} className="md:col-span-2 text-base font-semibold text-fg">{t('discovery.featured.never.addTitle')}</h4>
           <div className="md:col-span-2 flex flex-col gap-1">
             <Autocomplete
@@ -826,7 +828,7 @@ function NeverList({
           <div className="md:col-span-2">
             <button type="submit" className={primaryButtonClass} disabled={!!busy} data-testid="featured-never-add-submit">{t('discovery.featured.never.add')}</button>
           </div>
-        </form>
+        </HelpCard>
       )}
     </div>
   );

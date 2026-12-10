@@ -3,6 +3,8 @@
 import { useId, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from '@/components/AppLink';
+import { HelpCard } from '@/components/help/HelpCard';
+import { Tip } from '@/components/help/Tip';
 import { formatDate as formatSharedDate, formatMoney, formatPercent, SOCIAL_NETWORKS, X_LINK_POST_COST_MICROS, X_MONTHLY_CAP_MAX_USD, X_POST_COST_MICROS, type SocialNetwork, type SocialPlatformSettings } from '@al-ummah/shared-types';
 import { clearSocialCredentials, saveSocialCredentials, saveSocialSettings, type SocialAdminView, type SocialHistoryEntry } from '@/lib/api/admin';
 import { useConfirm } from '@/components/content/actions';
@@ -118,9 +120,9 @@ export function SocialPostingView({ view, history, canEdit, features = {} }: { v
   }
 
   const statusPill = (configured: boolean) => (
-    <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${configured ? 'border-border text-fg' : 'border-current text-fg-muted'}`}>
+    <Tip help="social.configured" className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${configured ? 'border-border text-fg' : 'border-current text-fg-muted'}`}>
       {configured ? t('socialPosting.configured') : t('socialPosting.notConfigured')}
-    </span>
+    </Tip>
   );
   const checkbox = 'h-5 w-5 shrink-0 accent-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
   const th = 'px-3 py-2 text-start font-medium text-fg-muted';
@@ -172,24 +174,26 @@ export function SocialPostingView({ view, history, canEdit, features = {} }: { v
       {error ? <ErrorAlert testId="social-posting-save-error">{error}</ErrorAlert> : null}
       <p role="status" className="text-sm text-fg" data-testid="social-posting-saved">{notice}</p>
 
-      <section id={settingAnchorId('social-switches')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-switches`}>
+      <HelpCard help="social.switches" id={settingAnchorId('social-switches')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-switches`}>
         <h2 id={`${ids}-switches`} className="text-lg font-semibold text-fg mb-4">{t('socialPosting.switchesTitle')}</h2>
         <form onSubmit={saveSettings} className="space-y-5" noValidate>
           <fieldset disabled={!canEdit || busy === 'settings'} className="space-y-4">
             <FeatureStatusLine featureKey="socialAutopost" item={features.socialAutopost} />
             <div className="grid gap-2 sm:grid-cols-2">
               {SOCIAL_NETWORKS.map((n) => (
-                <label key={n} className="flex min-h-11 items-center gap-3 rounded border border-border px-3">
-                  <input
-                    type="checkbox"
-                    className={checkbox}
-                    checked={settings.networks[n].enabled}
-                    onChange={(e) => setSettings((s) => ({ ...s, networks: { ...s.networks, [n]: { enabled: e.target.checked } } }))}
-                    data-testid={`social-network-${n}`}
-                  />
-                  <span className="text-fg">{t('socialPosting.networkEnabled', { network: net(n) })}</span>
+                <div key={n} className="flex min-h-11 items-center gap-3 rounded border border-border px-3">
+                  <label className="flex min-h-11 flex-1 items-center gap-3">
+                    <input
+                      type="checkbox"
+                      className={checkbox}
+                      checked={settings.networks[n].enabled}
+                      onChange={(e) => setSettings((s) => ({ ...s, networks: { ...s.networks, [n]: { enabled: e.target.checked } } }))}
+                      data-testid={`social-network-${n}`}
+                    />
+                    <span className="text-fg">{t('socialPosting.networkEnabled', { network: net(n) })}</span>
+                  </label>
                   <span className="ms-auto">{statusPill(view.readiness[n as SocialNetwork].configured)}</span>
-                </label>
+                </div>
               ))}
             </div>
 
@@ -229,9 +233,9 @@ export function SocialPostingView({ view, history, canEdit, features = {} }: { v
           )}
         </form>
         <RelatedSettings settingId="social-switches" />
-      </section>
+      </HelpCard>
 
-      <section id={settingAnchorId('social-credentials')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-setup`}>
+      <HelpCard help="social.credentials" id={settingAnchorId('social-credentials')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-setup`}>
         <h2 id={`${ids}-setup`} className="text-lg font-semibold text-fg mb-4">{t('socialPosting.credentialsTitle')}</h2>
         <div className="grid gap-6 lg:grid-cols-2">
           <form onSubmit={(e) => void saveCredentials('x', e)} className="space-y-3" noValidate data-testid="social-x-app">
@@ -292,10 +296,10 @@ export function SocialPostingView({ view, history, canEdit, features = {} }: { v
           </form>
         </div>
         <RelatedSettings settingId="social-credentials" />
-      </section>
+      </HelpCard>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <section className={cardClass} aria-labelledby={`${ids}-activity`}>
+        <HelpCard help="social.activity" className={cardClass} aria-labelledby={`${ids}-activity`}>
           <h2 id={`${ids}-activity`} className="text-lg font-semibold text-fg mb-4">{t('socialPosting.activityTitle', { days: 7 })}</h2>
           {view.deliveries7d.length === 0 ? (
             <p className="text-sm text-fg-muted">{t('socialPosting.activityNone', { days: 7 })}</p>
@@ -315,9 +319,9 @@ export function SocialPostingView({ view, history, canEdit, features = {} }: { v
               </table>
             </div>
           )}
-        </section>
+        </HelpCard>
 
-        <section className={cardClass} aria-labelledby={`${ids}-accounts`}>
+        <HelpCard help="social.accounts" className={cardClass} aria-labelledby={`${ids}-accounts`}>
           <h2 id={`${ids}-accounts`} className="text-lg font-semibold text-fg mb-4">{t('socialPosting.accountsTitle')}</h2>
           {view.accounts.length === 0 ? (
             <p className="text-sm text-fg-muted">{t('socialPosting.accountsNone')}</p>
@@ -337,10 +341,10 @@ export function SocialPostingView({ view, history, canEdit, features = {} }: { v
               </table>
             </div>
           )}
-        </section>
+        </HelpCard>
       </div>
 
-      <section className={cardClass} aria-labelledby={`${ids}-failures`}>
+      <HelpCard help="social.failures" className={cardClass} aria-labelledby={`${ids}-failures`}>
         <h2 id={`${ids}-failures`} className="text-lg font-semibold text-fg mb-1">{t('socialPosting.failuresTitle')}</h2>
         <p className="text-sm text-fg-muted mb-4">
           <Link className={linkClass} href="/errors">{t('socialPosting.failuresHint')}</Link>
@@ -383,9 +387,9 @@ export function SocialPostingView({ view, history, canEdit, features = {} }: { v
             </div>
           </>
         )}
-      </section>
+      </HelpCard>
 
-      <section className={cardClass} aria-labelledby={`${ids}-history`}>
+      <HelpCard help="social.history" className={cardClass} aria-labelledby={`${ids}-history`}>
         <h2 id={`${ids}-history`} className="text-lg font-semibold text-fg mb-2">{t('socialPosting.historyTitle')}</h2>
         {history.length === 0 ? (
           <p className="text-sm text-fg-muted">{t('socialPosting.historyEmpty')}</p>
@@ -394,7 +398,7 @@ export function SocialPostingView({ view, history, canEdit, features = {} }: { v
             {history.map((h) => <li key={h.id}>{historyText(h)}</li>)}
           </ul>
         )}
-      </section>
+      </HelpCard>
     </div>
   );
 }

@@ -46,6 +46,8 @@ import {
   type DiscoveryResult,
 } from '@/lib/api/discovery';
 
+import { HelpCard } from '@/components/help/HelpCard';
+import { Tip } from '@/components/help/Tip';
 const smallButton =
   'inline-flex items-center justify-center min-h-11 min-w-11 px-3 rounded border border-border bg-surface-2 hover:bg-surface-hover text-fg text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50 disabled:cursor-not-allowed';
 const chip = 'inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium';
@@ -159,7 +161,7 @@ function RankingStatus({ status, canManage, onError, onNotice }: SectionProps & 
   }
 
   return (
-    <section className={cardClass} aria-labelledby="discovery-status-title" data-testid="discovery-status">
+    <HelpCard help="discovery.ranking" className={cardClass} aria-labelledby="discovery-status-title" data-testid="discovery-status">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <h2 id="discovery-status-title" className="text-xl font-semibold text-fg">{t('discovery.status.title')}</h2>
@@ -202,7 +204,7 @@ function RankingStatus({ status, canManage, onError, onNotice }: SectionProps & 
                     </p>
                   ) : (
                     <p className="text-sm mt-1">
-                      <span className={`${chip} bg-chip-pending-bg text-chip-pending-fg`}>{t(`discovery.labels.${r.label}` as MessageKey)}</span>
+                      <Tip help="discovery.fallback-list" className={`${chip} bg-chip-pending-bg text-chip-pending-fg`}>{t(`discovery.labels.${r.label}` as MessageKey)}</Tip>
                       <span className="block text-fg-muted mt-1">{t('discovery.status.noSignal', { label: t(`discovery.labels.${r.label}` as MessageKey) })}</span>
                     </p>
                   )}
@@ -212,7 +214,7 @@ function RankingStatus({ status, canManage, onError, onNotice }: SectionProps & 
           </ul>
         </>
       )}
-    </section>
+    </HelpCard>
   );
 }
 
@@ -265,7 +267,7 @@ function HomeRails({ initial, canManage, onError, onNotice }: SectionProps & { i
   }
 
   return (
-    <section id={settingAnchorId('discovery-home-rails')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby="discovery-home-title">
+    <HelpCard help="discovery.home-rails" id={settingAnchorId('discovery-home-rails')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby="discovery-home-title">
       <h2 id="discovery-home-title" className="text-xl font-semibold text-fg">{t('discovery.home.title')}</h2>
       <p className="text-sm text-fg-muted mt-1">{t('discovery.home.hint')}</p>
       <ol className="mt-4 space-y-2" data-testid="home-rails">
@@ -284,7 +286,7 @@ function HomeRails({ initial, canManage, onError, onNotice }: SectionProps & { i
           >
             <span className="text-fg-muted text-sm tabular-nums w-8 text-center" aria-hidden="true">{formatNumber(i + 1, locale)}</span>
             <span className="flex-1 min-w-32 font-medium text-fg">{name(r.rail)}</span>
-            <span className={`${chip} ${r.enabled ? 'bg-chip-resolved-bg text-chip-resolved-fg' : 'bg-chip-dismissed-bg text-chip-dismissed-fg'}`}>{t(r.enabled ? 'discovery.home.on' : 'discovery.home.off')}</span>
+            <Tip help="discovery.rail-state" className={`${chip} ${r.enabled ? 'bg-chip-resolved-bg text-chip-resolved-fg' : 'bg-chip-dismissed-bg text-chip-dismissed-fg'}`}>{t(r.enabled ? 'discovery.home.on' : 'discovery.home.off')}</Tip>
             {canManage && (
               <div className="flex flex-wrap gap-2">
                 <button type="button" className={smallButton} disabled={i === 0 || busy} onClick={() => move(i, -1)} aria-label={t('discovery.home.moveUp', { name: name(r.rail) })} data-testid={`home-rail-move-up-${r.rail}`}>
@@ -309,7 +311,7 @@ function HomeRails({ initial, canManage, onError, onNotice }: SectionProps & { i
         ))}
       </ol>
       <RelatedSettings settingId="discovery-home-rails" />
-    </section>
+    </HelpCard>
   );
 }
 
@@ -398,7 +400,7 @@ function Pins({
   };
 
   return (
-    <section className={cardClass} aria-labelledby="discovery-pins-title">
+    <HelpCard help="discovery.pins" className={cardClass} aria-labelledby="discovery-pins-title">
       <h2 id="discovery-pins-title" className="text-xl font-semibold text-fg">{t('discovery.pins.title')}</h2>
       <p className="text-sm text-fg-muted mt-1">{t('discovery.pins.hint')}</p>
       {canManage && <AddPin categories={categories} onAdded={(pin) => { setPins((list) => [...list, pin]); onNotice(t('discovery.pins.added')); }} onError={onError} />}
@@ -430,7 +432,7 @@ function Pins({
                               <span>{t(`discovery.pins.${p.kind}` as MessageKey)}</span>
                               <span aria-hidden="true">·</span>
                               <span>{t('discovery.pins.at', { position: formatNumber(p.position, locale) })}</span>
-                              <span className={`${chip} ${stateClass[p.state]}`}>{t(`discovery.pins.states.${p.state}` as MessageKey)}</span>
+                              <Tip help="discovery.pin-state" className={`${chip} ${stateClass[p.state]}`}>{t(`discovery.pins.states.${p.state}` as MessageKey)}</Tip>
                               {windowText(p) && <span>{windowText(p)}</span>}
                             </p>
                             {p.note && <p className="text-sm text-fg mt-1">{p.note}</p>}
@@ -454,7 +456,7 @@ function Pins({
           ))}
         </div>
       )}
-    </section>
+    </HelpCard>
   );
 }
 
@@ -513,7 +515,7 @@ function AddPin({ categories, onAdded, onError }: { categories: DiscoveryAdminSt
   const err = (name: string) => fieldError[name] && <span id={`${id}-${name}-error`} className="text-sm text-danger-fg" data-testid={`pin-add-${name}-error`}>{fieldError[name]}</span>;
 
   return (
-    <form onSubmit={submit} noValidate className="mt-4 rounded-lg border border-border bg-surface-2 p-4 grid gap-4 md:grid-cols-2" data-testid="pin-add-form" aria-labelledby={`${id}-title`}>
+    <HelpCard as="form" help="discovery.pin-add" onSubmit={submit} noValidate className="mt-4 rounded-lg border border-border bg-surface-2 p-4 grid gap-4 md:grid-cols-2" data-testid="pin-add-form" aria-labelledby={`${id}-title`}>
       <h3 id={`${id}-title`} className="md:col-span-2 text-base font-semibold text-fg">{t('discovery.pins.addTitle')}</h3>
       <div className="flex flex-col gap-1 text-sm text-fg">
         <label htmlFor={`${id}-rail`}>{t('discovery.pins.where')}</label>
@@ -570,7 +572,7 @@ function AddPin({ categories, onAdded, onError }: { categories: DiscoveryAdminSt
       <div className="md:col-span-2">
         <button type="submit" className={primaryButtonClass} disabled={busy} data-testid="pin-add-submit">{t('discovery.pins.add')}</button>
       </div>
-    </form>
+    </HelpCard>
   );
 }
 
@@ -717,11 +719,11 @@ function Exclusions({
   }
 
   return (
-    <section className={cardClass} aria-labelledby="discovery-exclusions-title">
+    <HelpCard help="discovery.exclusions" className={cardClass} aria-labelledby="discovery-exclusions-title">
       <h2 id="discovery-exclusions-title" className="text-xl font-semibold text-fg">{t('discovery.exclusions.title')}</h2>
       <p className="text-sm text-fg-muted mt-1">{t('discovery.exclusions.hint')}</p>
       {canManage && (
-        <form onSubmit={add} noValidate className="mt-4 rounded-lg border border-border bg-surface-2 p-4 grid gap-4 md:grid-cols-2" data-testid="exclusion-add-form" aria-labelledby={`${id}-title`}>
+        <HelpCard as="form" help="discovery.exclusion-add" onSubmit={add} noValidate className="mt-4 rounded-lg border border-border bg-surface-2 p-4 grid gap-4 md:grid-cols-2" data-testid="exclusion-add-form" aria-labelledby={`${id}-title`}>
           <h3 id={`${id}-title`} className="md:col-span-2 text-base font-semibold text-fg">{t('discovery.exclusions.addTitle')}</h3>
           <KindChoice value={kind} onChange={(k) => { setKind(k); setTarget(''); setPicker((n) => n + 1); }} name={`${id}-kind`} legend={t('discovery.exclusions.kind')} />
           <label className="flex flex-col gap-1 text-sm text-fg">
@@ -746,7 +748,7 @@ function Exclusions({
           <div className="md:col-span-2">
             <button type="submit" className={primaryButtonClass} disabled={!!busy} data-testid="exclusion-add-submit">{t('discovery.exclusions.add')}</button>
           </div>
-        </form>
+        </HelpCard>
       )}
       {exclusions.length === 0 ? (
         <p className="text-fg-muted mt-4" data-testid="exclusions-empty">{t('discovery.exclusions.empty')}</p>
@@ -770,7 +772,7 @@ function Exclusions({
           ))}
         </ul>
       )}
-    </section>
+    </HelpCard>
   );
 }
 
@@ -811,7 +813,7 @@ function Preview({ categories }: { categories: DiscoveryAdminState['categories']
   }
 
   return (
-    <section className={cardClass} aria-labelledby={`${id}-title`}>
+    <HelpCard help="discovery.preview" className={cardClass} aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`} className="text-xl font-semibold text-fg">{t('discovery.preview.title')}</h2>
       <p className="text-sm text-fg-muted mt-1">{t('discovery.preview.hint')}</p>
       <form onSubmit={show} className="mt-4 flex flex-wrap items-end gap-3" data-testid="preview-form">
@@ -852,14 +854,14 @@ function Preview({ categories }: { categories: DiscoveryAdminState['categories']
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={item.thumbnailUrl} alt="" className="absolute inset-0 h-full w-full object-cover" loading="lazy" />
                     )}
-                    <span className="absolute top-2 start-2 rounded border border-border bg-surface/90 px-2 py-0.5 text-xs font-semibold text-fg tabular-nums">{formatNumber(item.position, locale)}</span>
+                    <Tip help="discovery.position" className="absolute top-2 start-2 rounded border border-border bg-surface/90 px-2 py-0.5 text-xs font-semibold text-fg tabular-nums">{formatNumber(item.position, locale)}</Tip>
                   </div>
                   <div className="p-3">
                     <p className="font-medium text-fg line-clamp-2">{localized(item.title, item.titleLocalized)}</p>
                     <p className="text-xs text-fg-muted mt-1">{localized(item.channelName, item.channelNameLocalized)}</p>
-                    <span className={`${chip} mt-2 ${item.reason === 'pinned' ? 'bg-accent text-on-accent' : 'bg-surface-hover text-fg-muted'}`}>
+                    <Tip help="discovery.reason" className={`${chip} mt-2 ${item.reason === 'pinned' ? 'bg-accent text-on-accent' : 'bg-surface-hover text-fg-muted'}`}>
                       {t(`discovery.preview.reasons.${item.reason}` as MessageKey)}
-                    </span>
+                    </Tip>
                   </div>
                 </li>
               ))}
@@ -867,7 +869,7 @@ function Preview({ categories }: { categories: DiscoveryAdminState['categories']
           </>
         )
       )}
-    </section>
+    </HelpCard>
   );
 }
 
@@ -875,7 +877,7 @@ function History({ entries, categories }: { entries: DiscoveryHistoryEntry[]; ca
   const { t, locale } = useLanguage();
   const railName = useRailName();
   return (
-    <section className={cardClass} aria-labelledby="discovery-history-title">
+    <HelpCard help="discovery.history" className={cardClass} aria-labelledby="discovery-history-title">
       <h2 id="discovery-history-title" className="text-xl font-semibold text-fg">{t('discovery.history.title')}</h2>
       {entries.length === 0 ? (
         <p className="text-fg-muted mt-2" data-testid="discovery-history-empty">{t('discovery.history.empty')}</p>
@@ -896,6 +898,6 @@ function History({ entries, categories }: { entries: DiscoveryHistoryEntry[]; ca
           })}
         </ul>
       )}
-    </section>
+    </HelpCard>
   );
 }

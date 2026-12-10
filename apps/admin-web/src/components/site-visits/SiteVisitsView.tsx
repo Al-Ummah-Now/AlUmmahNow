@@ -14,6 +14,9 @@ import type { MessageKey, Translator } from '@/i18n/translate';
 import { TimeSeriesChart } from '@/components/charts/TimeSeriesChart';
 import { ListError } from '@/components/list/ListStates';
 import { cardClass } from '@/components/ui';
+import { HelpCard } from '@/components/help/HelpCard';
+import { Tip } from '@/components/help/Tip';
+import type { HelpId } from '@/lib/help/ids';
 import { stackTable } from '@/components/stack-table';
 import { contentApi } from '@/lib/list/api-client';
 import {
@@ -34,11 +37,12 @@ import {
 export const siteVisitsKey = (days: number) => ['admin-site-visits', days] as const;
 const STALE_MS = 60_000;
 
-function Bar({ share }: { share: number }) {
+/** A row's share of the period's visits as a bar; its tooltip gives the share as a number. */
+function Bar({ share, label }: { share: number; label: string }) {
   return (
-    <span className="block h-2 w-full overflow-hidden rounded bg-border" aria-hidden="true">
+    <Tip help="site-visits.share" icon detail={label} className="block h-2 w-full overflow-hidden rounded bg-border">
       <span className="block h-full rounded bg-chart-1" style={{ width: `${(share * 100).toFixed(1)}%` }} />
-    </span>
+    </Tip>
   );
 }
 
@@ -54,9 +58,9 @@ interface Row {
 }
 
 /** A breakdown as a table: name, a bar of its share of the period's visits, the count and the share. */
-function Breakdown({ id, title, rows, total, empty, t, f, testId }: { id: string; title: string; rows: Row[]; total: number; empty: string; t: Translator; f: VisitFormats; testId: string }) {
+function Breakdown({ id, title, help, rows, total, empty, t, f, testId }: { id: string; title: string; help: HelpId; rows: Row[]; total: number; empty: string; t: Translator; f: VisitFormats; testId: string }) {
   return (
-    <section className={`relative ${cardClass}`} aria-labelledby={id} data-testid={testId}>
+    <HelpCard help={help} className={`relative ${cardClass}`} aria-labelledby={id} data-testid={testId}>
       <h2 id={id} className="mb-3 text-lg font-semibold text-fg">{title}</h2>
       {rows.length === 0 ? (
         <p className="text-fg-muted" data-testid={`${testId}-empty`}>{empty}</p>
@@ -77,7 +81,7 @@ function Breakdown({ id, title, rows, total, empty, t, f, testId }: { id: string
               return (
                 <tr {...stackTable.row} key={r.key} className={r.nested ? '' : 'border-t border-border'} data-testid={r.testId} data-visits={r.visits}>
                   <th {...stackTable.rowheader} scope="row" className={`p-1 text-start break-words ${r.nested ? 'ps-5 font-normal text-fg-muted' : 'font-medium text-fg'}`}>{r.ltr ? <bdi dir="ltr">{r.label}</bdi> : r.label}</th>
-                  <td {...stackTable.cell(t('siteVisits.table.share'))} className="p-1 align-middle"><Bar share={share} /></td>
+                  <td {...stackTable.cell(t('siteVisits.table.share'))} className="p-1 align-middle"><Bar share={share} label={f.percent(share)} /></td>
                   <td {...stackTable.cell(t('siteVisits.table.visits'))} className="p-1 text-end tabular-nums text-fg">{f.count(r.visits)}</td>
                   <td {...stackTable.cell(t('siteVisits.table.share'))} className="p-1 text-end tabular-nums text-fg-muted">{f.percent(share)}</td>
                 </tr>
@@ -86,17 +90,19 @@ function Breakdown({ id, title, rows, total, empty, t, f, testId }: { id: string
           </tbody>
         </table>
       )}
-    </section>
+    </HelpCard>
   );
 }
 
-function Tile({ label, value, sub, testId }: { label: string; value: string; sub?: string; testId: string }) {
+function Tile({ label, value, sub, help, testId }: { label: string; value: string; sub?: string; help: HelpId; testId: string }) {
   return (
-    <div className="rounded border border-border bg-surface-2 p-4">
-      <dt className="text-sm text-fg-muted">{label}</dt>
-      <dd className="mt-1 text-2xl font-semibold text-fg tabular-nums" data-testid={testId}>{value}</dd>
-      {sub && <dd className="mt-1 text-xs text-fg-muted">{sub}</dd>}
-    </div>
+    <HelpCard as="div" help={help} className="rounded border border-border bg-surface-2 p-4">
+      <dl>
+        <dt className="text-sm text-fg-muted">{label}</dt>
+        <dd className="mt-1 text-2xl font-semibold text-fg tabular-nums" data-testid={testId}>{value}</dd>
+        {sub && <dd className="mt-1 text-xs text-fg-muted">{sub}</dd>}
+      </dl>
+    </HelpCard>
   );
 }
 
@@ -104,7 +110,7 @@ function Skeleton({ label }: { label: string }) {
   return (
     <div className="space-y-6" role="status" aria-label={label} data-testid="site-visits-loading">
       {[0, 1, 2].map((i) => (
-        <div key={i} className={`${cardClass} space-y-3`} aria-hidden="true">
+        <div key={i} className={`${cardClass} space-y-3`} aria-hidden="true" data-help-exempt="a loading placeholder">
           <span className="block h-5 w-1/3 rounded bg-surface-2 animate-pulse" />
           <span className="block h-24 w-full rounded bg-surface-2 animate-pulse" />
         </div>
@@ -161,10 +167,11 @@ export function SiteVisitsPanel({ report, t, locale }: { report: SiteVisitsRepor
 
   return (
     <div className="space-y-6" data-testid="site-visits-panel" data-days={report.days}>
-      <dl className={`grid grid-cols-1 gap-3 ${automated > 0 ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'}`} data-testid="site-visits-tiles">
-        <Tile label={t('siteVisits.tiles.visits')} value={f.stat(total)} sub={range} testId="site-visits-total" />
-        <Tile label={t('siteVisits.tiles.average')} value={f.stat(Math.round(average))} sub={periodLabel} testId="site-visits-average" />
+      <div className={`grid grid-cols-1 gap-3 ${automated > 0 ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'}`} data-testid="site-visits-tiles">
+        <Tile label={t('siteVisits.tiles.visits')} value={f.stat(total)} sub={range} help="site-visits.total" testId="site-visits-total" />
+        <Tile label={t('siteVisits.tiles.average')} value={f.stat(Math.round(average))} sub={periodLabel} help="site-visits.average" testId="site-visits-average" />
         <Tile
+          help="site-visits.busiest"
           label={t('siteVisits.tiles.busiest')}
           value={busiest ? f.stat(busiest.value) : t('siteVisits.none')}
           sub={busiest ? f.date(busiest.t) : periodLabel}
@@ -175,20 +182,22 @@ export function SiteVisitsPanel({ report, t, locale }: { report: SiteVisitsRepor
             label={t('siteVisits.tiles.automated')}
             value={f.stat(automated)}
             sub={t('siteVisits.tiles.automatedSub')}
+            help="site-visits.automated"
             testId="site-visits-automated"
           />
         )}
-      </dl>
+      </div>
 
       {total === 0 && (
-        <div className={`${cardClass} text-center`} data-testid="site-visits-empty">
+        <div className={`${cardClass} text-center`} data-testid="site-visits-empty" data-help-exempt="the empty state above the chart, which has its own help">
           <p className="font-medium text-fg">{t('siteVisits.empty.title')}</p>
           <p className="mt-1 text-sm text-fg-muted">{t('siteVisits.empty.body')}</p>
         </div>
       )}
 
-      <div className={cardClass}>
+      <HelpCard as="div" help="site-visits.chart" className={cardClass}>
         <TimeSeriesChart
+          help="site-visits.chart"
           title={t('siteVisits.chart.title', { period: periodLabel })}
           points={total === 0 ? points.map((p) => ({ t: p.t, value: null })) : points}
           locale={locale}
@@ -205,22 +214,22 @@ export function SiteVisitsPanel({ report, t, locale }: { report: SiteVisitsRepor
           }}
           testId="site-visits-chart"
         />
-      </div>
+      </HelpCard>
 
       {total > 0 && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <Breakdown id="site-visits-sources-title" title={t('siteVisits.sourcesTitle')} rows={sourceRows} total={total} empty={t('siteVisits.chart.empty')} t={t} f={f} testId="site-visits-sources" />
-          <Breakdown id="site-visits-landing-title" title={t('siteVisits.landingTitle')} rows={landingRows} total={total} empty={t('siteVisits.chart.empty')} t={t} f={f} testId="site-visits-landing" />
+          <Breakdown id="site-visits-sources-title" title={t('siteVisits.sourcesTitle')} help="site-visits.sources" rows={sourceRows} total={total} empty={t('siteVisits.chart.empty')} t={t} f={f} testId="site-visits-sources" />
+          <Breakdown id="site-visits-landing-title" title={t('siteVisits.landingTitle')} help="site-visits.landing" rows={landingRows} total={total} empty={t('siteVisits.chart.empty')} t={t} f={f} testId="site-visits-landing" />
           <div className="lg:col-span-2">
-            <Breakdown id="site-visits-referrers-title" title={t('siteVisits.referrersTitle')} rows={referrerRows} total={total} empty={t('siteVisits.referrersEmpty')} t={t} f={f} testId="site-visits-referrers" />
+            <Breakdown id="site-visits-referrers-title" title={t('siteVisits.referrersTitle')} help="site-visits.referrers" rows={referrerRows} total={total} empty={t('siteVisits.referrersEmpty')} t={t} f={f} testId="site-visits-referrers" />
           </div>
           {hasOrigin && (
             <>
               <p className="text-sm text-fg-muted lg:col-span-2" data-testid="site-visits-origin-note">{t('siteVisits.originNote')}</p>
-              <Breakdown id="site-visits-surfaces-title" title={t('siteVisits.surfacesTitle')} rows={surfaceRows} total={total} empty={t('siteVisits.chart.empty')} t={t} f={f} testId="site-visits-surfaces" />
-              <Breakdown id="site-visits-devices-title" title={t('siteVisits.devicesTitle')} rows={deviceRows} total={total} empty={t('siteVisits.chart.empty')} t={t} f={f} testId="site-visits-devices" />
-              <Breakdown id="site-visits-countries-title" title={t('siteVisits.countriesTitle')} rows={countryRows} total={total} empty={t('siteVisits.chart.empty')} t={t} f={f} testId="site-visits-countries" />
-              <Breakdown id="site-visits-campaigns-title" title={t('siteVisits.campaignsTitle')} rows={campaignRows} total={total} empty={t('siteVisits.campaignsEmpty')} t={t} f={f} testId="site-visits-campaigns" />
+              <Breakdown id="site-visits-surfaces-title" title={t('siteVisits.surfacesTitle')} help="site-visits.surfaces" rows={surfaceRows} total={total} empty={t('siteVisits.chart.empty')} t={t} f={f} testId="site-visits-surfaces" />
+              <Breakdown id="site-visits-devices-title" title={t('siteVisits.devicesTitle')} help="site-visits.devices" rows={deviceRows} total={total} empty={t('siteVisits.chart.empty')} t={t} f={f} testId="site-visits-devices" />
+              <Breakdown id="site-visits-countries-title" title={t('siteVisits.countriesTitle')} help="site-visits.countries" rows={countryRows} total={total} empty={t('siteVisits.chart.empty')} t={t} f={f} testId="site-visits-countries" />
+              <Breakdown id="site-visits-campaigns-title" title={t('siteVisits.campaignsTitle')} help="site-visits.campaigns" rows={campaignRows} total={total} empty={t('siteVisits.campaignsEmpty')} t={t} f={f} testId="site-visits-campaigns" />
             </>
           )}
         </div>
