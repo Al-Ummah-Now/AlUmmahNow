@@ -12,7 +12,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { Hono } from 'hono';
 import { COST_JOB_TIMED_OUT, type CostJob, type CostJobProgress, type CostLedger } from '@al-ummah/shared-types';
 import costsRouter from '../src/routers/costs.router';
-import { costsDashboard, saveCredential } from '../src/lib/costs';
+import { costsDashboard, REUSABLE, saveCredential } from '../src/lib/costs';
 import { BUILTIN_RETRIES } from '../src/lib/errors-actions';
 import { sqliteD1 } from './d1-sqlite';
 
@@ -26,7 +26,7 @@ function costsD1(): D1Database {
   const exec = (sql: string, args: unknown[]) => {
     const stmt = db.prepare(sql);
     const p = args.map((a) => (a === undefined ? null : a)) as never[];
-    if (/^\s*(SELECT|WITH)/i.test(sql)) return { results: stmt.all(...p), success: true, meta: { changes: 0 } };
+    if (/^\s*(SELECT|WITH|EXPLAIN)/i.test(sql)) return { results: stmt.all(...p), success: true, meta: { changes: 0 } };
     const r = stmt.run(...p);
     return { results: [], success: true, meta: { changes: Number(r.changes) } };
   };
@@ -334,6 +334,42 @@ describe('Read again now and Run now', () => {
     await req('/api/costs/jobs/plans/run', send('POST'));
     const byJob = (await env.COSTS_DB.prepare("SELECT job, status FROM cost_job_progress ORDER BY queued_at, rowid").all<{ job: string; status: string }>()).results;
     assert.deepEqual(byJob.map((r) => [r.job, r.status]), [['plans', 'ok'], ['containers', 'running'], ['plans', 'queued']]);
+  });
+
+  it('the stale run is closed only once the new one is sent: a failed send leaves it as it was', async () => {
+    const { req, env } = setup(['Super Admin'], queue());
+    await req('/api/costs/jobs/plans/run', send('POST'));
+    await env.COSTS_DB.prepare("UPDATE cost_job_progress SET status = 'running', updated_at = '2026-01-01T00:00:00Z'").run();
+    (env as { COST_JOBS_QUEUE: Queue }).COST_JOBS_QUEUE = queue(true);
+    await req('/api/costs/jobs/plans/run', send('POST'));
+    const rows = (await env.COSTS_DB.prepare('SELECT status, detail FROM cost_job_progress ORDER BY queued_at, rowid').all<{ status: string; detail: string | null }>()).results;
+    assert.deepEqual(rows.map((r) => [r.status, r.detail]), [['running', null], ['failed', 'Could not queue the job']]);
+  });
+
+  it('a close of the stale run that fails never stops the send: the new run is queued and sent, the old one stays', async () => {
+    const q = queue();
+    const { req, env } = setup(['Super Admin'], q);
+    await req('/api/costs/jobs/plans/run', send('POST'));
+    await env.COSTS_DB.prepare("UPDATE cost_job_progress SET status = 'running', updated_at = '2026-01-01T00:00:00Z'").run();
+    const db = env.COSTS_DB;
+    const failing = { run: async () => Promise.reject(new Error('D1 busy')) };
+    env.COSTS_DB = { ...db, prepare: (sql: string) => (sql.includes('updated_at < ? AND id != ?') ? { bind: () => failing } : db.prepare(sql)) } as unknown as D1Database;
+    const res = await req('/api/costs/jobs/plans/run', send('POST'));
+    assert.equal(res.status, 200);
+    const out = ((await res.json()) as { result: { progress: CostJobProgress; reused: boolean } }).result;
+    assert.equal(out.reused, false);
+    assert.equal(q.sent.length, 2);
+    assert.equal(out.progress.id, q.sent[1]!.run);
+    const rows = (await db.prepare('SELECT id, status FROM cost_job_progress ORDER BY queued_at, rowid').all<{ id: string; status: string }>()).results;
+    assert.deepEqual(rows.map((r) => [r.id, r.status]), [[q.sent[0]!.run, 'running'], [q.sent[1]!.run, 'queued']]);
+  });
+
+  it('the reuse lookup and the insert’s check search idx_cost_job_progress_key (job_key, status)', async () => {
+    const { env } = setup(['Super Admin']);
+    for (const sql of [`SELECT * FROM cost_job_progress WHERE ${REUSABLE} ORDER BY queued_at DESC LIMIT 1`, `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM cost_job_progress WHERE ${REUSABLE})`]) {
+      const plan = (await env.COSTS_DB.prepare(`EXPLAIN QUERY PLAN ${sql}`).bind('cost-job:plans', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z').all<{ detail: string }>()).results.map((r) => r.detail);
+      assert.ok(plan.some((d) => /SEARCH cost_job_progress USING INDEX idx_cost_job_progress_key \(job_key=\? AND status=\?\)/.test(d)), plan.join(' | '));
+    }
   });
 
   it('only super admins may run them; an unknown job is refused; no queue says so', async () => {

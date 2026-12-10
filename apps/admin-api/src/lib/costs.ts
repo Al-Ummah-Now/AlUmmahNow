@@ -352,9 +352,10 @@ const ACTIVE = "status IN ('queued', 'running', 'retrying')";
  * The run of a job key a new request is handed back instead of queuing one (binds: job_key, stale cutoff,
  * notBefore): not stale, and either still queued (it has not read anything yet, so it reads whatever key
  * is set when it starts: any number of saves share it) or running and queued at or after `notBefore` (a
- * run that started before a save read the old key, so one follows it).
+ * run that started before a save read the old key, so one follows it). ACTIVE is a top-level conjunct, so
+ * the lookup is a search of idx_cost_job_progress_key (job_key, status).
  */
-const REUSABLE = `job_key = ? AND updated_at >= ? AND (status = 'queued' OR (status IN ('running', 'retrying') AND queued_at >= ?))`;
+export const REUSABLE = `job_key = ? AND ${ACTIVE} AND updated_at >= ? AND (status = 'queued' OR queued_at >= ?)`;
 
 /** The run a request for this job key is handed back (REUSABLE), or null. */
 async function activeRun(env: CostsEnv, key: string, now: Date, notBefore: string): Promise<CostJobProgress | null> {
@@ -400,11 +401,6 @@ export async function queueCostJob(
     if (active) return { progress: active, reused: true };
     if (attempt === 1) throw new Error('The run under way could not be read');
   }
-  // A stale run of the same job and day this one replaces (the collector never moved it on) is closed, so
-  // it does not linger as "queued" or "running" on the page
-  await env.COSTS_DB!.prepare(`UPDATE cost_job_progress SET status = 'failed', detail = ?, finished_at = ?, updated_at = ? WHERE job_key = ? AND ${ACTIVE} AND updated_at < ? AND id != ?`)
-    .bind(COST_JOB_TIMED_OUT, at, at, key, stale, body.run)
-    .run();
   try {
     await env.COST_JOBS_QUEUE.send(body, { contentType: 'json' });
   } catch (error) {
@@ -412,6 +408,16 @@ export async function queueCostJob(
     await env.COSTS_DB!.prepare("UPDATE cost_job_progress SET status = 'failed', detail = ?, finished_at = ?, updated_at = ? WHERE id = ?").bind(detail, at, at, body.run).run();
     logger.warn('[Costs] Could not queue a cost job', { job: spec.job, day: spec.day, origin: spec.origin, error: error instanceof Error ? error.message.slice(0, 200) : String(error) });
     throw new CostJobQueueError(await progressOf(env, body.run, { job: spec.job, day: spec.day, origin: spec.origin, status: 'failed', detail, queued_at: at, updated_at: at }), error);
+  }
+  // Sent: a stale run of the same job and day this one replaces (the collector never moved it on) is closed, so
+  // it does not linger as "queued" or "running" on the page. Best effort, after the send: it never stops the
+  // send, and a send that failed leaves the old row as it was.
+  try {
+    await env.COSTS_DB!.prepare(`UPDATE cost_job_progress SET status = 'failed', detail = ?, finished_at = ?, updated_at = ? WHERE job_key = ? AND ${ACTIVE} AND updated_at < ? AND id != ?`)
+      .bind(COST_JOB_TIMED_OUT, at, at, key, stale, body.run)
+      .run();
+  } catch (error) {
+    logger.warn('[Costs] Stale cost job run not closed', { job: spec.job, day: spec.day, error: error instanceof Error ? error.message.slice(0, 200) : String(error) });
   }
   return { progress: await progressOf(env, body.run, { job: spec.job, day: spec.day, origin: spec.origin, status: 'queued', queued_at: at, updated_at: at }), reused: false };
 }

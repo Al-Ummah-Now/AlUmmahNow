@@ -134,7 +134,12 @@ export function startPolling(d: PollerDeps): Poller {
     }
     if (answer && !answer.ok && answer.status !== 0) d.warn?.('[costs] Job progress not read', { status: answer.status });
     failures++;
-    if (!d.hidden() && anyActive(d.getRuns(), d.now())) plan(jitter(Math.min(BACKOFF_MAX_MS, JOBS_POLL_MS * 2 ** failures), d.random()));
+    if (anyActive(d.getRuns(), d.now())) {
+      if (!d.hidden()) plan(jitter(Math.min(BACKOFF_MAX_MS, JOBS_POLL_MS * 2 ** failures), d.random()));
+    } else if (anyClaimsActive()) {
+      // Failed, and the runs that still say queued or running went stale meanwhile: draw them again so the buttons wake up
+      d.setRuns([...d.getRuns()]);
+    }
   }
 
   const offRuns = d.onRunsChange(() => {

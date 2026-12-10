@@ -138,9 +138,11 @@ export async function fetchAiUsage(token: string, accountId: string, day: string
   if (!res.ok) throw new ProductFetchError(`Cloudflare GraphQL answered HTTP ${res.status}`, res.status === 429 || res.status >= 500, res.status);
   const body = (await res.json().catch(() => ({}))) as { data?: { viewer?: { accounts?: { ai?: AiRow[] | null }[] } } | null; errors?: { message?: string }[] | null };
   // Refusals in any error, no accounts, an empty list (gqlAccounts)
-  const accounts = gqlAccounts(body);
+  const ai = gqlAccounts(body)[0]?.ai;
+  // A field that is not a list is not an empty day: it would replace the day's rows with none
+  if (!Array.isArray(ai)) throw new ProductFetchError('Cloudflare GraphQL: no Workers AI usage in the answer', true);
   const byModel = new Map<string, AiModelDay>();
-  for (const r of accounts[0]?.ai ?? []) {
+  for (const r of ai) {
     if (r.dimensions?.date !== day) continue;
     const model = String(r.dimensions.modelId ?? '').slice(0, 120) || 'unknown';
     const m = byModel.get(model) ?? { day, model, neurons: 0, requests: 0 };

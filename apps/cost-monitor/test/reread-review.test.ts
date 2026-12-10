@@ -167,10 +167,44 @@ describe('a refused account is asked once per run, and every day is still marked
     const refusedSecond = { data: { viewer: null }, errors: [{ message: 'internal error on a shard' }, { message: 'not authorized for that account' }] };
     await assert.rejects(fetchContainers('t', OLD, '2026-12-01', ['production'], answering(refusedSecond)), (error: unknown) => error instanceof ProductFetchError && error.refusal);
     await assert.rejects(fetchAiUsage('t', OLD, '2026-12-01', answering(refusedSecond)), (error: unknown) => error instanceof ProductFetchError && error.refusal);
-    for (const body of [{ data: { viewer: null }, errors: [{ message: 'internal error on a shard' }] }, { data: { viewer: null } }, {}]) {
-      await assert.rejects(fetchContainers('t', OLD, '2026-12-01', ['production'], answering(body)), (error: unknown) => error instanceof ProductFetchError && !error.refusal, JSON.stringify(body));
-      await assert.rejects(fetchAiUsage('t', OLD, '2026-12-01', answering(body)), (error: unknown) => error instanceof ProductFetchError && !error.refusal, JSON.stringify(body));
+    // Any other error, or no list where the rows go, is a passing failure: retried, never refused, never $0
+    const transient = (error: unknown) => error instanceof ProductFetchError && !error.refusal && error.retryable;
+    const shard = [{ message: 'internal error on a shard' }];
+    for (const body of [
+      { data: { viewer: null }, errors: shard },
+      { data: { viewer: null } },
+      {},
+      // Field-level partial nulls: the account is there, its usage field is not
+      { data: { viewer: { accounts: [{ c: null, ai: null }] } }, errors: shard },
+      { data: { viewer: { accounts: [{ c: [], ai: [] }] } }, errors: shard },
+      { data: { viewer: { accounts: [{ c: null, ai: null }] } } },
+      { data: { viewer: { accounts: [{}] } } },
+    ]) {
+      await assert.rejects(fetchContainers('t', OLD, '2026-12-01', ['production'], answering(body)), transient, JSON.stringify(body));
+      await assert.rejects(fetchAiUsage('t', OLD, '2026-12-01', answering(body)), transient, JSON.stringify(body));
     }
+    // An empty day is still an empty day
+    const empty = await fetchContainers('t', OLD, '2026-12-01', ['production'], answering({ data: { viewer: { accounts: [{ c: [] }] } } }));
+    assert.ok(empty.apps.every((a) => a.vcpuS === 0 && a.memoryGibS === 0), JSON.stringify(empty));
+    assert.deepEqual(await fetchAiUsage('t', OLD, '2026-12-01', answering({ data: { viewer: { accounts: [{ ai: [] }] } } })), []);
+  });
+
+  it('a transient GraphQL error keeps the day’s Workers AI rows and the queue retries the run', async () => {
+    const e = env();
+    await store(e.COSTS_DB, 'cloudflare', 'current-token', '2026-12-01T00:00:00Z');
+    await e.COSTS_DB.prepare("INSERT INTO cf_ai_usage_daily (day, account_id, model, neurons, requests, updated_at) VALUES ('2026-12-08', ?, 'm', 500, 5, '2026-12-08T23:00:00Z')").bind(CURRENT).run();
+    const shardy = (async () => Response.json({ data: { viewer: { accounts: [{ ai: null }] } }, errors: [{ message: 'internal error on a shard' }] })) as unknown as typeof fetch;
+    const out = await runProductJob(job('ai', '2026-12-08', NOW.toISOString()), e, shardy, NOW);
+    assert.equal(out.status, 'failed');
+    assert.equal(out.permanent, false);
+    const kept = await e.COSTS_DB.prepare("SELECT neurons FROM cf_ai_usage_daily WHERE day = '2026-12-08' AND account_id = ?").bind(CURRENT).first<{ neurons: number }>();
+    assert.equal(kept?.neurons, 500, 'the day’s rows are not replaced by none');
+    assert.notEqual((await states(e.COSTS_DB, 'workers_ai'))['2026-12-08'], 'final');
+    const runner: JobRunner = (j, en, _ctx, f, p) => runProductJob(j, en, f, NOW, p);
+    assert.equal(await handleJob(job('ai', '2026-12-08', NOW.toISOString(), RUN), 1, e, undefined, runner, shardy), 'retry');
+    // A refusal is not retried
+    const refusing = (async () => Response.json({ data: null, errors: [{ message: 'not authorized for that account' }] })) as unknown as typeof fetch;
+    assert.equal((await runProductJob(job('ai', '2026-12-08', NOW.toISOString()), e, refusing, NOW)).permanent, true);
   });
 
   it('ai: a GraphQL 200 that refuses the old account is asked once for its four days', async () => {

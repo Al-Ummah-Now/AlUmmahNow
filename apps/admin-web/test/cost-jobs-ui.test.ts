@@ -8,6 +8,7 @@ import { before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { JSDOM } from 'jsdom';
 import { COST_JOB_KINDS, COST_JOB_STALE_MS, COST_JOB_TIMED_OUT, type CostJobProgress } from '@al-ummah/shared-types';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
@@ -274,12 +275,13 @@ describe('a run’s line as the page renders it', () => {
     ({ RunProgressLine } = await import('../src/app/(protected)/costs/CostJobs'));
     ({ I18nProvider } = await import('../src/i18n/I18nProvider'));
   });
-  /** The rendered line's text: what the viewer reads. */
-  const shown = (locale: 'en' | 'ar', p: CostJobProgress) =>
-    renderToStaticMarkup(React.createElement(I18nProvider, { locale, theme: null } as never, React.createElement(RunProgressLine, { run: p, testId: 'line', help: false })) as never)
-      .replace(/<[^>]+>/g, '')
-      .replace(/&#x27;/g, "'")
-      .replace(/&amp;/g, '&');
+  /** The rendered line's text, what the viewer reads: the markup parsed into a DOM (jsdom) and its textContent, never a regex over HTML. */
+  const shown = (locale: 'en' | 'ar', p: CostJobProgress) => {
+    const html = renderToStaticMarkup(React.createElement(I18nProvider, { locale, theme: null } as never, React.createElement(RunProgressLine, { run: p, testId: 'line', help: false })) as never);
+    const line = JSDOM.fragment(html).querySelector('[data-testid="line"]');
+    assert.ok(line, 'the line is rendered');
+    return line.textContent ?? '';
+  };
   const range = { rangeFrom: '2026-12-01', rangeTo: '2026-12-12' };
   const runningOf = (n: number) => run({ status: 'running', step: 'earlier', done: 1, total: n, ...range });
   const okOf = (n: number) => run({ status: 'ok', done: n, total: n, ...range, finishedAt: ago(5) });
@@ -306,6 +308,13 @@ describe('a run’s line as the page renders it', () => {
         if (running) assert.ok(shown(locale, runningOf(n)).includes(running), shown(locale, runningOf(n)));
         else assert.ok(shown(locale, runningOf(n)).includes(locale === 'en' ? 'running since' : 'تعمل منذ'));
         if (read) assert.ok(shown(locale, okOf(n)).includes(read), shown(locale, okOf(n)));
+        else {
+          // A run of one day: the plain "done" line, no count
+          const one = shown(locale, okOf(n));
+          const name = createTranslator(locale)('costs.jobs.names.containers');
+          assert.ok(one.includes(`${name}: ${locale === 'en' ? 'done ' : 'اكتملت '}`), one);
+          assert.ok(!one.includes(locale === 'en' ? 'read.' : 'قُرئ'), one);
+        }
         assert.ok(shown(locale, unreadOf(n)).includes(unread), shown(locale, unreadOf(n)));
         if (locale === 'ar') for (const p of [runningOf(n), okOf(n), unreadOf(n)]) assert.ok(!/[0-9]/.test(shown('ar', p)), shown('ar', p));
       });
@@ -397,6 +406,8 @@ describe('polling the runs', () => {
       timers,
       runs: () => runs,
       addRun: (r: CostJobProgress) => deps.setRuns([r, ...runs]),
+      /** Time passing while a request is out (a slow answer), no timer fired. */
+      skew: (ms: number) => void (now += ms),
     };
   }
   const iso = (ms: number) => new Date(NOW + ms).toISOString();
@@ -539,6 +550,30 @@ describe('polling the runs', () => {
     // One more update after the last request: the tick that found it stale
     assert.ok(emits[emits.length - 1]! > lastFetch, `${emits.slice(-3)} after ${lastFetch}`);
     assert.ok(!anyActive(h.runs(), NOW + COST_JOB_STALE_MS + 30_000));
+    assert.equal(p.state(), 'idle');
+    p.stop();
+  });
+
+  it('a failed poll after the last live run went stale re-renders the page (its buttons wake up) and stops asking', async () => {
+    const r = live();
+    // The run's last move was 29 min 55 s ago: live when the poll at +3 s starts; the answer takes 5 s and fails, by when it is stale
+    const nearlyStale = { ...r, updatedAt: iso(-(COST_JOB_STALE_MS - 5000)) };
+    const answers: (() => RunsAnswer)[] = [
+      () => {
+        h.skew(5000);
+        return { ok: false, status: 502 };
+      },
+    ];
+    const h = harness([nearlyStale], answers);
+    const emits: number[] = [];
+    const p = startPolling(h.deps);
+    h.deps.onRunsChange(() => void emits.push(h.log.length));
+    await h.advance(3000);
+    assert.deepEqual(h.log, ['fetch@3000']);
+    assert.equal(emits.length, 1, 'one update after the failure');
+    assert.ok(!anyActive(h.runs(), NOW + 8000));
+    await h.advance(120_000);
+    assert.deepEqual(h.log, ['fetch@3000'], 'no backoff retry once nothing is live');
     assert.equal(p.state(), 'idle');
     p.stop();
   });
