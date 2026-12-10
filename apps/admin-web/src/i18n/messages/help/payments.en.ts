@@ -85,6 +85,16 @@ const payments = {
       tip: 'Queued, Processed, Ignored or Failed: what happened to a message from the provider.',
       body: 'Ignored means the event did not change anything here. A failed event is on the Errors page with a Retry. Event contents are not shown, because they can hold personal data.',
     },
+    comp: {
+      label: 'Complimentary subscription',
+      tip: 'Give a user access to a tier without charging them.',
+      body: 'Choose the tier, enter the reason and optionally set an end date. Access starts when you submit the form.',
+    },
+    refund: {
+      label: 'Refund a payment',
+      tip: 'Return the remaining refundable amount or enter a partial amount when available.',
+      body: 'Enter a reason and review the amount before confirming. Confirmation queues the refund for processing.',
+    },
     cancel: {
       label: 'Cancel subscription',
       tip: 'Stop the subscription at the end of the paid period, or now.',

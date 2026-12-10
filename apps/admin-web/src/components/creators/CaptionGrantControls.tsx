@@ -112,7 +112,7 @@ export function CaptionGrantControls({ userId, usage, grants, ledger = [], canMa
       </div>
 
       {canManage ? (
-        <form onSubmit={submit} noValidate className="flex flex-col gap-3 rounded border border-border p-4" aria-labelledby={`${ids}-grant`} data-testid="caption-grant-form">
+        <HelpCard as="form" help="tiers.grant" onSubmit={submit} noValidate className="flex flex-col gap-3 rounded border border-border p-4" aria-labelledby={`${ids}-grant`} data-testid="caption-grant-form">
           <h3 id={`${ids}-grant`} className="text-base font-semibold text-fg">{t('captionMinutes.grantTitle')}</h3>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="flex flex-col gap-1 text-sm text-fg-muted">
@@ -163,7 +163,7 @@ export function CaptionGrantControls({ userId, usage, grants, ledger = [], canMa
               {busy ? t('captionMinutes.granting') : t('captionMinutes.grant')}
             </button>
           </div>
-        </form>
+        </HelpCard>
       ) : (
         <p className="text-sm text-fg-muted">{t('captionMinutes.noAccess')}</p>
       )}
