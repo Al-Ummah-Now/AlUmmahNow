@@ -141,6 +141,8 @@ export interface DiscoveryAdminState {
   canManage: boolean;
   /** The featured video (AUN-FEED-RANKING phase 1); null before search migration 0145 */
   featured: FeaturedAdminState | null;
+  /** Each live or scheduled pin's status, as the site serves it; null when it could not be read */
+  pinStatus: PinStatusReport | null;
 }
 
 export interface DiscoveryPreviewItem {
@@ -267,4 +269,73 @@ export type FeaturedPreviewViewer = (typeof FEATURED_PREVIEW_VIEWERS)[number];
 export interface FeaturedPreviewCell extends FeaturedResolution {
   viewer: FeaturedPreviewViewer;
   language: 'en' | 'ar';
+}
+
+/*
+ * One list of pins (admin › Discovery › Pins): featured pins (the top video of Home or Explore,
+ * featured_pins) and slot pins (a slot of a home row, Explore's list or a category, discovery_pins)
+ * in one place. Each pin carries a live status the api-videos worker computes with the same code
+ * the site serves from (lib/ranking/pinStatus.ts): no silent states.
+ */
+
+/** The viewers the status models: guests, signed-in viewers, and subscribers of the pinned video's channel. */
+export const PIN_STATUS_VIEWERS = ['guests', 'signed_in', 'subscribers'] as const;
+export type PinStatusViewer = (typeof PIN_STATUS_VIEWERS)[number];
+
+/** One kind of viewer in one interface language. */
+export interface PinSegment {
+  viewer: PinStatusViewer;
+  language: 'en' | 'ar';
+}
+
+/**
+ * Why a pin is not showing (to some or all of the viewers it targets):
+ *   video_not_public   the video is private, in review, removed or still processing
+ *   outranked          another pin wins the same place for these viewers (see `beatenBy`)
+ *   no_viewer          its audience and language match no viewer (e.g. subscribers of a video with no channel)
+ *   rail_off_home      the home row it is pinned to is switched off
+ *   rail_hidden        the home row is not shown (too few videos, or a repeat of an earlier row)
+ *   past_rail_end      its slot is past the end of what the page shows
+ *   not_ranked         the last ranking run did not place it (run ranking again)
+ *   …and the ranking run's skip reasons (DISCOVERY_PIN_SKIP_REASONS).
+ */
+export const PIN_NOT_SHOWING_REASONS = ['video_not_public', 'outranked', 'no_viewer', 'rail_off_home', 'rail_hidden', 'past_rail_end', 'not_ranked', ...DISCOVERY_PIN_SKIP_REASONS] as const;
+export type PinNotShowingReason = (typeof PIN_NOT_SHOWING_REASONS)[number];
+
+/** Why the winning pin wins: an admin made it win ("Make this one win"), or it is the newest. */
+export type PinWinReason = 'chosen' | 'newest';
+
+/**
+ *   showing      every viewer it targets sees it now
+ *   partial      some of the viewers it targets see it; the others see another pin (`beatenBy`)
+ *   updating     just changed: the site's caches and ranking catch up (`updatingUntil`)
+ *   not_showing  nobody sees it (`reason`)
+ *   scheduled    starts later (`startsAt` on the pin)
+ */
+export type PinStatusKind = 'showing' | 'partial' | 'updating' | 'not_showing' | 'scheduled';
+
+export interface PinLiveStatus {
+  /** featured_pins.id or discovery_pins.id */
+  pinId: string;
+  source: 'featured' | 'slot';
+  kind: PinStatusKind;
+  /** Who sees it now (viewer kind × language) */
+  showingTo: PinSegment[];
+  /** Who it targets but sees another pin instead, which one, and why that one wins */
+  beatenBy: Array<PinSegment & { pinId: string; why: PinWinReason }>;
+  reason: PinNotShowingReason | null;
+  /** A slot pin on Home: the slot it shows in, per language (1-based); null where it does not show */
+  slots?: { en: number | null; ar: number | null };
+  /** While updating: when the change is live everywhere */
+  updatingUntil: string | null;
+  /** When it went live (best known: the change, or the ranking run that placed it, plus the cache time) */
+  liveSince: string | null;
+}
+
+export interface PinStatusReport {
+  at: string;
+  /** Featured pins and slot pins, live or scheduled (ended and removed pins have none) */
+  pins: PinLiveStatus[];
+  /** A ranking run is queued or running */
+  ranking: boolean;
 }
