@@ -13,7 +13,7 @@ import type { PinPlace } from './pin-model';
 export const clampPosition = (value: string) => Math.max(1, Math.min(DISCOVERY_MAX_PIN_POSITION, Math.trunc(Number(value)) || 1));
 
 export const smallButton =
-  'inline-flex items-center justify-center min-h-11 min-w-11 px-3 rounded border border-border bg-surface-2 hover:bg-surface-hover text-fg text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50 disabled:cursor-not-allowed';
+  'inline-flex items-center justify-center min-h-11 min-w-11 px-3 rounded border border-border bg-surface-2 hover:bg-surface-hover text-fg text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-focus aun-disabled-secondary';
 export const chip = 'inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium';
 
 const KNOWN_ERRORS = ['forbidden', 'invalid_target', 'target_not_found', 'already_pinned', 'invalid_position', 'invalid_window', 'invalid_note', 'not_published', 'invalid_priority'];
