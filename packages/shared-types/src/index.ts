@@ -120,6 +120,8 @@ export * from './entitlements';
 export * from './site-theme';
 export * from './site';
 export * from './admin-content';
+// The admin guide's synced copy (wiki AUN-ADMIN-HELP, AH-22)
+export * from './admin-help';
 export * from './admin-import';
 export * from './discovery';
 export * from './user-warnings';

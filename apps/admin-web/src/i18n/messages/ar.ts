@@ -1447,6 +1447,7 @@ const ar: Messages = {
       discoveryRank: 'ترتيب المرئيات للاستكشاف',
       analyticsLakeRebuild: 'إعادة بناء مجاميع الإحصاءات',
       jobsRetryFailed: 'إعادة محاولة كل المهام الفاشلة',
+      helpSync: 'مزامنة دليل الإدارة من الويكي',
       searchRepairObjects: 'إصلاح عناصر الفهرس',
       searchReconcile: 'فحص فهرس البحث',
       livePurgeStreams: 'إزالة محادثات البث المحذوف',

@@ -35,6 +35,7 @@ import { registerAdminNotificationContract } from './routers/admin-notifications
 import notificationsRouter from './routers/admin-notifications.router';
 import { collectTierNotifications, purgeAdminNotifications } from './lib/admin-notifications';
 import costsRouter from './routers/costs.router';
+import helpRouter from './routers/help.router';
 import invitesRouter from './routers/invites.router';
 import sitesRouter from './routers/sites.router';
 import { channelReportsRouter, reportOutcomesRouter } from './routers/channelReports.router';
@@ -342,6 +343,8 @@ app.route('/api/app-config', appConfigRouter);
 app.route('/api/ops', opsRouter);
 // Costs page (COST-1): connections, alert settings, opt-in alert emails, the cost dashboard
 app.route('/api/costs', costsRouter);
+// The admin guide synced from the wiki (wiki AUN-ADMIN-HELP AH-22): every admin role reads; Sync now needs help:sync
+app.route('/api/help', helpRouter);
 app.route('/api/notifications', notificationsRouter);
 // Abuse panel: Turnstile and rate-limit counters from Analytics Engine (routers/abuse.router.ts); ops:read
 app.route('/api/abuse', abuseRouter);

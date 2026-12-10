@@ -101,6 +101,8 @@ import { onBillingJobFailed, queueReconciles } from "./lib/billing/service";
 import { DISCOVERY_RANK_JOB, flagDiscoveryRankFailed, startDiscoveryRank } from "./lib/ranking/job";
 import { LAKE_REBUILD_JOB, flagLakeRebuildFailed, startLakeRebuild } from "./lib/analytics/lake-rebuild";
 import { createDiscoveryInternalRouter } from "./endpoints/discovery/discoveryInternal";
+import { createHelpInternalRouter } from "./endpoints/help/helpInternal";
+import { HELP_SYNC_JOB, checkHelpWiki, flagHelpSyncFailed, helpCheckDue } from "./lib/help/sync";
 import { checkFeaturedPins } from "./lib/ranking/featured";
 import { sweepEntitlements } from "./lib/billing/store";
 import { logger } from './lib/logger';
@@ -489,6 +491,8 @@ app.route('/api/social', socialRouter as never);
 // R2 delivery beside Bunny (epic #687): apps/media's callbacks, admin retry / jobs / settings
 app.route('/internal/media', createMediaInternalRouter() as never);
 app.route('/internal/discovery', createDiscoveryInternalRouter() as never);
+// The admin guide's copy of the wiki (wiki AUN-ADMIN-HELP AH-22): admin-api's Help status and "Sync now"
+app.route('/internal/help', createHelpInternalRouter() as never);
 // Platform notification settings (admin-api proxies with the admin role + audit)
 app.route('/internal/notifications', createNotificationsInternalRouter() as never);
 app.route('/internal/downloads', createDownloadsInternalRouter() as never);
@@ -763,6 +767,15 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 		// Every minute: probe each enabled media provider; playback moves off a failing one (lib/media/health.ts).
 		// Never throws; the next minute is the retry, and a provider turning unhealthy is an Errors page item.
 		ctx.waitUntil(runHealthCheck(rawEnv as never, ctx).then(() => undefined));
+		// Every 5 minutes: has the wiki's admin guide changed? One conditional GET; a change queues a help.sync
+		// run (lib/help/sync.ts, wiki AUN-ADMIN-HELP AH-22). Never throws.
+		if (helpCheckDue(controller.cron, controller.scheduledTime)) {
+			ctx.waitUntil(
+				checkHelpWiki(rawEnv as never, controller.scheduledTime)
+					.then((r) => (r && r.result !== 'unchanged' ? logger.info('[HelpSync] Check', { result: r.result, commit: r.commit, error: r.error }) : undefined))
+					.catch((error) => logger.warn('[HelpSync] Check failed', { error: error instanceof Error ? error.message : String(error) })),
+			);
+		}
 		return;
 	}
 	if (controller?.cron === PROCESSING_SWEEP_CRON) {
@@ -1214,6 +1227,8 @@ async function handleQueueBatch(batch: MessageBatch<unknown>, env: AppBindings, 
 						? onEraseMediaFailed(jobEnv, job, error)
 						: job.kind === DISCOVERY_RANK_JOB
 						? Promise.resolve(flagDiscoveryRankFailed(jobEnv, job, error))
+						: job.kind === HELP_SYNC_JOB
+						? Promise.resolve(flagHelpSyncFailed(jobEnv, job, error))
 						: job.kind === LAKE_REBUILD_JOB
 						? flagLakeRebuildFailed(jobEnv, job, error).then(() => undefined)
 						: job.kind === 'import.attach'

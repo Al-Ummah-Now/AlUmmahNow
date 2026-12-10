@@ -175,6 +175,18 @@ export function tipIds(src: string): string[] {
   return ids;
 }
 
+/**
+ * Every help id the admin's code names: tips, data-help on controls, and links into the guide
+ * (`helpId="…"`, `helpHref('…')`). Published as used-ids.json so the wiki's check can tell a writer
+ * when a change would remove an id the admin still shows.
+ */
+export function usedIds(src: string): string[] {
+  const ids = new Set(tipIds(src));
+  for (const m of src.matchAll(/\sdata-help=["']([^"'{}]+)["']/g)) ids.add(m[1] ?? '');
+  for (const m of src.matchAll(/\b(?:helpHref|openHelp|useHelpPage)\(\s*['"]([^'"]+)['"]/g)) ids.add(m[1] ?? '');
+  return [...ids].filter(Boolean);
+}
+
 export function checkControls(file: string, src: string, known: ReadonlySet<string>): Problem[] {
   const out: Problem[] = [];
   for (const c of findControls(src)) {

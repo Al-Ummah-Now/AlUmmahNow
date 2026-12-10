@@ -79,6 +79,7 @@ export const ADMIN_JOB_MAX_ATTEMPTS = ADMIN_JOB_MAX_RETRIES + 1;
 const FLAGS_OWN_FAILURE = (kind: string): boolean =>
 	kind === 'card.publish' ||
 	kind === 'discovery.rank' ||
+	kind === 'help.sync' ||
 	kind === 'analytics.lake-rebuild' ||
 	kind === 'user.erase-media' ||
 	kind === 'import.attach' ||

@@ -72,6 +72,8 @@ export function jobTargetHref(job: Pick<AdminJob, 'targetKind' | 'targetId'> & P
   if (job.kind === 'search.rebuild-ownership' || job.kind === 'search.rebuild-admin-lists' || job.kind === 'search.reconcile' || job.kind === 'search.repair-objects') return '/errors';
   // The discovery ranking covers the whole site: its page is Discovery
   if (job.kind === 'discovery.rank') return '/discovery';
+  // The help sync copies the whole admin guide: its page is the guide
+  if (job.kind === 'help.sync') return '/help';
   // The lake rebuild and the live purge cover the whole site: they stay on the jobs list
   // So does "Retry all failed": it covers the failed jobs listed there
   if (job.kind === 'analytics.lake-rebuild' || job.kind === 'live.purge-streams' || job.kind === 'jobs.retry-failed') return '/operations/jobs';

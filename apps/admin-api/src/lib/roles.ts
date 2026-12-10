@@ -69,6 +69,8 @@ export const PERMISSIONS = {
   'app_versions:manage': ['super_admin'],
   /** Operations page (docs/admin/LIVE_OPS.md): platform usage, latency, backlog and estimated cost. */
   'ops:read': ADMIN_ROLE_IDS,
+  /** Help status (wiki AUN-ADMIN-HELP AH-22): "Sync now" copies the admin guide from the wiki. Reading the guide needs any admin role. */
+  'help:sync': ADMIN_ROLE_IDS,
   /** Change the Operations alert thresholds. */
   'ops:manage': ['super_admin'],
   /** Platform settings → Credentials: replace and test platform credentials (the Cloudflare media token, …). Write only; audited. */
