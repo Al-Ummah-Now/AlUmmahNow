@@ -114,10 +114,16 @@ export function findTimingOverlaps(
 ): Array<{ cue1: number; cue2: number }> {
   const overlaps: Array<{ cue1: number; cue2: number }> = [];
 
+  // In chronological input every comparison before the break yields a warning.
+  // Keep the original pair order for files whose cues are out of order.
+  const chronological = cues.every((cue, i) => Number.isFinite(cue.startTime)
+    && cue.endTime > cue.startTime && (i === 0 || cues[i - 1].startTime <= cue.startTime));
   for (let i = 0; i < cues.length - 1; i++) {
     for (let j = i + 1; j < cues.length; j++) {
       const cue1 = cues[i];
       const cue2 = cues[j];
+
+      if (chronological && cue2.startTime >= cue1.endTime) break;
 
       // Check if cues overlap
       if (

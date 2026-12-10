@@ -11,10 +11,11 @@ import { ATTACH_MAX_WAITS, ATTACH_WAIT_SECONDS, resumeImportAttachments, runImpo
 import { getJob, handleAdminJobBatch } from '../src/lib/admin/jobs';
 import { SqliteD1 } from './search-sqlite-d1';
 import { clearMediaSettingsCache } from '../src/lib/media/settings';
-import { MemoryBucket, MemoryQueue } from './helpers';
+import { buildApp, MemoryBucket, MemoryQueue } from './helpers';
 import { attachExistingSidecar } from '../src/lib/admin/importExistingSidecar';
 import { Hono } from 'hono';
 import adminInternalRouter from '../src/routers/admin.router';
+import { SubtitlesUpload } from '../src/endpoints/video/subtitlesUpload';
 
 const OWNER = 'usr_' + 'b'.repeat(32);
 const ADMIN = 'usr_' + 'a'.repeat(32);
@@ -355,4 +356,20 @@ it('stores both separatorless SRT cues through queued and existing-video imports
 	await existing.init({ captions: [caption] });
 	assert.equal(await attachExistingSidecar(existing.env as never, existing.video(), { caption }, 'c'.repeat(32), ADMIN), 'added');
 	assert.equal(existing.env.subtitles.store.get('vid-1/en.vtt'), expected);
+});
+
+it('rejects a misplaced WEBVTT header on an existing video and on direct multipart upload', async () => {
+	const h = harness({ uploadStatus: 'ready' });
+	await h.init({ chapters: '0:00 Intro' });
+	const caption = { language: 'en', content: 'junk\nWEBVTT' };
+	assert.equal(await attachExistingSidecar(h.env as never, h.video(), { caption }, 'c'.repeat(32), ADMIN), 'invalid_caption');
+
+	const app = buildApp(router => router.post('/videos/:videoId/subtitles', SubtitlesUpload), { userId: OWNER });
+	const form = new FormData();
+	form.set('subtitle', new File([caption.content], 'track.vtt'));
+	form.set('language', caption.language);
+	const response = await app.request('/videos/vid-1/subtitles', { method: 'POST', body: form }, h.env);
+	assert.equal(response.status, 400);
+	assert.equal((await response.json() as { code: string }).code, 'invalid_request');
+	assert.equal(h.env.subtitles.store.size, 0);
 });

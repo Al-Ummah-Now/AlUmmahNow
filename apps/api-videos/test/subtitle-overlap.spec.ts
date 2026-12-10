@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { SubtitleService } from '../src/lib/subtitles';
 import { SubtitleConverter } from '../src/lib/subtitles/converter';
 import { SubtitleValidator } from '../src/lib/subtitles/validator';
+import { findTimingOverlaps } from '../src/lib/subtitles/parser';
 import { storeSubtitleTrack } from '../src/lib/subtitles/store';
 import { MemoryBucket, videoFixture } from './helpers';
 
@@ -120,4 +121,14 @@ describe('subtitle file errors the person can fix (wiki AUN-AGENTS §6.2)', () =
     await assert.rejects(service.processSubtitle(huge, 'en', 'u1'), (error: unknown) => error instanceof SubtitleFileError && error.code === 'captions_too_large');
     await assert.rejects(service.processSubtitle('just some words', 'en', 'u1'), (error: unknown) => error instanceof SubtitleFileError && error.code === 'invalid_request');
   });
+});
+
+it('enumerates nested and equal-start overlaps in file order and excludes touching cues', () => {
+  for (const [ranges, pairs] of [
+    [[[0, 5], [0, 2], [2, 5], [5, 6]], [[0, 1], [0, 2]]],
+    [[[5, 6], [0, 2], [2, 5], [0, 5]], [[1, 3], [2, 3]]],
+  ]) {
+    const cues = ranges.map(([startTime, endTime]) => ({ startTime, endTime, text: 'x' }));
+    assert.deepEqual(findTimingOverlaps(cues), pairs.map(([cue1, cue2]) => ({ cue1, cue2 })));
+  }
 });
