@@ -191,7 +191,7 @@ export function IndexRebuilds({ initial }: { initial: IndexRebuildState[] }) {
                 </div>
                 <button
                   type="button"
-                  className={`${secondaryButtonClass} shrink-0 self-start min-h-11 sm:min-h-0 disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:bg-surface-2`}
+                  className={`${secondaryButtonClass} shrink-0 self-start min-h-11 sm:min-h-0`}
                   disabled={active || starting !== null}
                   // While it queues, the visible "Queuing…" is the name (a fixed label would hide it)
                   aria-label={starting === item.kind ? undefined : t('errorsPage.rebuildFor', { index: label })}
