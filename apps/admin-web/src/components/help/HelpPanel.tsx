@@ -68,7 +68,7 @@ export function HelpHeaderButton({ label }: { label: string }) {
       aria-label={label}
       title={label}
       data-testid="help-open"
-      className="aun-icon-btn max-md:hidden"
+      className="aun-icon-btn admin-help-btn max-md:hidden"
     >
       <Icon name="help" />
     </button>

@@ -95,6 +95,11 @@
     display: none;
   }
 }
+@media (max-width: 767px) {
+  .aun-header .admin-help-btn {
+    display: none;
+  }
+}
 @media (max-width: 639px) {
   .aun-header .aun-brand-text {
     position: absolute;

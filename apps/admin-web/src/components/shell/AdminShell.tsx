@@ -231,7 +231,7 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
           {/* Help for this page (wiki AUN-ADMIN-HELP): between search and the bell; F1 or ⌘/ */}
           <Suspense
             fallback={
-              <button type="button" onClick={(event) => toggleHelpForPage(event.currentTarget)} aria-expanded={false} aria-label={t('adminHelp.panel.open')} title={t('adminHelp.panel.open')} data-testid="help-open" className="aun-icon-btn max-md:hidden">
+              <button type="button" onClick={(event) => toggleHelpForPage(event.currentTarget)} aria-expanded={false} aria-label={t('adminHelp.panel.open')} title={t('adminHelp.panel.open')} data-testid="help-open" className="aun-icon-btn admin-help-btn max-md:hidden">
                 <Icon name="help" />
               </button>
             }
