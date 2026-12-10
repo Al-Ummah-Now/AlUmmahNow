@@ -346,7 +346,7 @@ body:lang(ar) {
 }
 
 /* At narrow desktop widths the breadcrumb and the header tools share the same row. */
-@media (min-width: 64rem) and (max-width: 71.999rem) {
+@media (64rem <= width < 80rem) {
   .shell-header .aun-search-slot { display: none; }
   .shell-header .aun-search-open { display: inline-flex; margin-inline-start: auto; }
 }
