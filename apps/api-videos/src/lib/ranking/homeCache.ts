@@ -856,6 +856,7 @@ async function revalidateSnapshotForRequest(
 		r2Failed = true;
 	});
 	const resolved = new Map<string, boolean>();
+	const checkedCounts = new Map<HomeSnapshotRail, number>();
 	const validateRail = async (rail: HomeSnapshotRail) => {
 		const initialWindow = limit + HOME_OVERFETCH;
 		const head = rail.entries.slice(0, initialWindow);
@@ -871,7 +872,12 @@ async function revalidateSnapshotForRequest(
 				if (missingTail.length > 0) {
 					await Promise.all(missingTail.map(async (id) => resolved.set(id, isVideoPubliclyVisible(await readVideo(id)))));
 				}
+				checkedCounts.set(rail, rail.entries.length);
+			} else {
+				checkedCounts.set(rail, initialWindow);
 			}
+		} else {
+			checkedCounts.set(rail, rail.entries.length);
 		}
 	};
 
@@ -886,13 +892,17 @@ async function revalidateSnapshotForRequest(
 
 	const filteredSnapshot = (): HomeSnapshot => ({
 		...snapshot,
-		rails: snapshot.rails.flatMap((r) =>
-			validatedRails.has(r)
-				? [{ ...r, entries: r.entries.filter((e) => typeof e.video.id === 'string' && resolved.get(e.video.id) === true) }]
-				: r.key === 'categories'
-					? []
-					: [r],
-		),
+		rails: snapshot.rails.flatMap((r) => {
+			if (!validatedRails.has(r)) return r.key === 'categories' ? [] : [r];
+			const checkedCount = checkedCounts.get(r) ?? r.entries.length;
+			const checkedSlice = r.entries.slice(0, checkedCount);
+			const kept = checkedSlice.filter((e) => typeof e.video.id === 'string' && resolved.get(e.video.id) === true);
+			const hasUncheckedTail = checkedCount < r.entries.length;
+			const lastCheckedPos = checkedSlice.at(-1)?.position;
+			// Preserve continuation into the unchecked tail (e.g. a pin at position 21) instead of jumping to the snapshot's end cursor
+			const nextCursor = hasUncheckedTail && lastCheckedPos !== undefined ? encodeRailCursor(lastCheckedPos) : r.nextCursor;
+			return [{ ...r, entries: kept, nextCursor }];
+		}),
 	});
 
 	let body = materializeHomeResponse(filteredSnapshot(), language, limit);

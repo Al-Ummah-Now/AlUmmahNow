@@ -319,13 +319,15 @@ describe('pin check (every 10 minutes)', () => {
 });
 
 describe('GET /api/discovery/featured', () => {
-	it('a request with an invalid or expired Authorization header is never stored', async () => {
+	it('a request with an invalid, expired, or empty Authorization header is never stored', async () => {
 		const { env } = await site();
 		const app = buildApp((r: any) => r.get('/api/discovery/featured', DiscoveryFeatured));
-		const res = await app.request('/api/discovery/featured?surface=home&language=en', { headers: { Authorization: 'Bearer expired-or-invalid' } }, env);
-		assert.equal(res.status, 200, await res.clone().text());
-		assert.equal(res.headers.get('cache-control'), 'private, no-store');
-		assert.equal(res.headers.get('vary'), 'Authorization');
+		for (const headerValue of ['Bearer expired-or-invalid', '']) {
+			const res = await app.request('/api/discovery/featured?surface=home&language=en', { headers: { Authorization: headerValue } }, env);
+			assert.equal(res.status, 200, await res.clone().text());
+			assert.equal(res.headers.get('cache-control'), 'private, no-store');
+			assert.equal(res.headers.get('vary'), 'Authorization');
+		}
 	});
 
 	it('answers guests with a cacheable featured video and its source', async () => {

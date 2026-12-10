@@ -13,7 +13,7 @@ import { parseJsonc } from '../../../scripts/release/jsonc';
 import { APPS } from '../../../scripts/release/apps';
 import { SEED_ACCOUNTS } from '../../web/e2e/seed/seed-config';
 import { MAX_PIN_SKIPS, runDiscoveryRank, readLastRun, isTestOwnerEmail, seedOwners, summarizePinSkips } from '../src/lib/ranking/job';
-import { railPage } from '../src/lib/ranking/serve';
+import { encodeRailCursor, railPage } from '../src/lib/ranking/serve';
 import { dedupeHome, DiscoveryHome, MIN_HOME_ITEMS } from '../src/endpoints/discovery/home';
 import {
 	HOME_SNAPSHOT_KEY,
@@ -837,21 +837,98 @@ describe('home rails', () => {
 		assert.equal(summary.excluded, 1);
 	});
 
-	it('a pin whose start time comes while the run ranks is placed by the reload', async () => {
+	it('home pagination preserves continuation into an unchecked snapshot tail so page 2 still reaches a live pin at position 21', async (t) => {
+		resetHomeCacheForTests();
+		t.after(resetHomeCacheForTests);
+		const { search, env } = await library(40);
+		env.global_settings = new MemoryBucket();
+		// Pin v035 at position 21 on `new` (just past the limit=12 + HOME_OVERFETCH=8 = 20 revalidation head)
+		search.db
+			.prepare('INSERT INTO discovery_pins (id, rail, kind, target_id, position, created_by, created_at, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+			.run('p-tail-21', 'new', 'video', 'v035', 21, 'admin', NOW, 'admin', NOW);
+		await runDiscoveryRank(env, NOW);
+
+		// Build a 32-entry `new` snapshot whose first 8 videos duplicate Featured so `new` displays positions 9..20 (all checked head entries)
+		const featuredIds = Array.from({ length: 8 }, (_, i) => `v00${i}`);
+		const newIds = [...featuredIds, ...Array.from({ length: 12 }, (_, i) => `v0${String(i + 8).padStart(2, '0')}`), 'v035', ...Array.from({ length: 11 }, (_, i) => `v0${String(i + 20).padStart(2, '0')}`)];
+		const entry = (id: string, position: number, reason = 'fresh') => ({ video: { id, title: id, channelId: 'ch1', isPublic: true }, position, reason, score: 100 - position });
+		// Align D1 `discovery_rail_items` for `new` (scope '') with the snapshot so following the cursor reads the same positions
+		search.db.prepare("DELETE FROM discovery_rail_items WHERE rail = 'new' AND scope = ''").run();
+		const insertItem = search.db.prepare("INSERT INTO discovery_rail_items (rail, scope, position, video_id, score, reason) VALUES ('new', '', ?, ?, ?, ?)");
+		newIds.forEach((id, idx) => insertItem.run(idx + 1, id, 100 - (idx + 1), id === 'v035' ? 'pinned' : 'fresh'));
+		const freshNowMs = Date.now();
+		const freshNow = new Date(freshNowMs).toISOString();
+		const snapshot = {
+			v: 1 as const,
+			generatedAt: freshNowMs,
+			order: ['featured', 'new'],
+			rails: [
+				{
+					key: 'featured',
+					rail: 'featured',
+					scope: '',
+					meta: { rail: 'featured', scope: '', mode: 'top', label: 'featured', items: featuredIds.length, signalItems: featuredIds.length, computedAt: freshNow },
+					entries: featuredIds.map((id, i) => entry(id, i + 1, 'top')),
+					nextCursor: undefined,
+				},
+				{
+					key: 'new',
+					rail: 'new',
+					scope: '',
+					meta: { rail: 'new', scope: '', mode: 'new', label: 'new_this_week', items: newIds.length, signalItems: 0, computedAt: freshNow },
+					entries: newIds.map((id, i) => entry(id, i + 1, id === 'v035' ? 'pinned' : 'fresh')),
+					nextCursor: encodeRailCursor(32),
+				},
+			],
+		};
+		await env.global_settings.put(HOME_SNAPSHOT_KEY, JSON.stringify(snapshot));
+		resetHomeCacheForTests();
+
+		const app = buildApp((r: any) => {
+			r.get('/api/discovery/home', DiscoveryHome);
+		});
+		const homeRes = await app.request('/api/discovery/home?limit=12', {}, env);
+		assert.equal(homeRes.status, 200);
+		const homeBody = (await homeRes.json()) as any;
+		const newRail = homeBody.data.rails.find((r: any) => r.key === 'new');
+		assert.ok(newRail, 'new rail present');
+		assert.equal(newRail.data.length, 12);
+		assert.ok(newRail.cursor, 'new rail returns a continuation cursor');
+		assert.notEqual(newRail.cursor, encodeRailCursor(32), 'cursor must not skip unchecked tail positions 21..32');
+
+		const page2 = await railPage(env, { rail: 'new', scope: '', limit: 12, cursor: newRail.cursor });
+		assert.ok(page2, 'page 2 resolved from cursor');
+		assert.equal(page2.entries[0]?.video.id, 'v035', 'page 2 starts right at the live pin at position 21');
+		assert.equal(page2.entries[0]?.reason, 'pinned');
+	});
+
+	it('when a mid-run admin write triggers a reload, a scheduled pin whose start time elapsed during the run is also placed', async () => {
 		const { search, env } = await library(30);
-		// Starts a moment after the run began (now + elapsed reaches it by the reload)
+		// Starts a moment after the run began (now + elapsed reaches it when an admin write triggers the reload)
 		search.db
 			.prepare('INSERT INTO discovery_pins (id, rail, kind, target_id, position, starts_at, created_by, created_at, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
 			.run('p-soon', 'new', 'video', 'v027', 1, NOW + 1, 'admin', NOW, 'admin', NOW);
 		duringRun(search, () => {
 			const until = Date.now() + 5;
 			while (Date.now() < until) {
-				// let the run's clock pass the start time
+				// let the run's clock pass the start time while an admin write bumps curation revision
 			}
 		});
-		await runDiscoveryRank(env, NOW);
+		const summary = await runDiscoveryRank(env, NOW);
+		assert.equal(summary.rebuilt, true);
 		const first = search.db.prepare("SELECT video_id, reason FROM discovery_rail_items WHERE rail = 'new' AND scope = '' AND position = 1").get() as any;
 		assert.deepEqual([first.video_id, first.reason], ['v027', 'pinned']);
+	});
+
+	it('without a mid-run admin write, a scheduled pin that starts mid-run waits for the next run (no extra rebuild)', async () => {
+		const { search, env } = await library(30);
+		search.db
+			.prepare('INSERT INTO discovery_pins (id, rail, kind, target_id, position, starts_at, created_by, created_at, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+			.run('p-quiet-soon', 'new', 'video', 'v027', 1, NOW + 1, 'admin', NOW, 'admin', NOW);
+		const summary = await runDiscoveryRank(env, NOW);
+		assert.equal(summary.rebuilt, undefined);
+		const pinned = search.db.prepare("SELECT video_id FROM discovery_rail_items WHERE rail = 'new' AND scope = '' AND reason = 'pinned'").all() as any[];
+		assert.equal(pinned.length, 0);
 	});
 
 	it('two pins on one slot: the newest change takes it, the other moves down one', async () => {
