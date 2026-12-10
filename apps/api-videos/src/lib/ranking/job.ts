@@ -31,11 +31,13 @@ import {
 	buildPopular,
 	buildTop,
 	buildTrending,
+	pinFit,
 	railHash,
 	type BuildOptions,
 	type Engagement,
 	type EngagementDay,
 	type Pin,
+	type PinSkip,
 	type Rail,
 	type RankInputs,
 	type RankVideo,
@@ -186,7 +188,22 @@ export function toRankVideo(row: VideoRow, seeds: ReadonlySet<string> = new Set(
 		hasCaptions: row.captions === 1 || row.captions === (true as unknown as number),
 		channelVerified: row.verified === 1,
 		excluded: row.excluded === 1 || neverRanks(row.owner_email, seeds),
+		ownerExcluded: neverRanks(row.owner_email, seeds),
 	};
+}
+
+/** The admin's exclusions now: videos and channels kept off every rail (a small admin table). */
+export async function loadExclusions(database: Db): Promise<{ videos: Set<string>; channels: Set<string> }> {
+	const { results = [] } = await database.prepare('SELECT kind, target_id FROM discovery_exclusions').all<{ kind: string; target_id: string }>();
+	return {
+		videos: new Set(results.filter((r) => r.kind === 'video').map((r) => r.target_id)),
+		channels: new Set(results.filter((r) => r.kind === 'channel').map((r) => r.target_id)),
+	};
+}
+
+/** Pure: the loaded videos with the admin's exclusions applied again (a test account's videos stay out). */
+export function applyExclusions(videos: readonly RankVideo[], exclusions: { videos: ReadonlySet<string>; channels: ReadonlySet<string> }): RankVideo[] {
+	return videos.map((v) => ({ ...v, excluded: v.ownerExcluded === true || exclusions.videos.has(v.id) || (v.channelId !== null && exclusions.channels.has(v.channelId)) }));
 }
 
 /** Every listed video, in keyset pages (no cap). */
@@ -382,6 +399,34 @@ export function buildAllRails(inputs: RankInputs, pins: readonly PinRow[]): Buil
 	return out;
 }
 
+/**
+ * Pure: pins on a category no indexed video has (a new or emptied category): no rail of that
+ * category is built, so nothing would say why the pin is missing. Each becomes a skip of the
+ * category's lists it would go in (never a written rail): a video pin's own reason (pinFit; for a
+ * public video of another category, 'category'), a channel pin 'no_video'.
+ */
+export function emptyCategoryPinSkips(inputs: Pick<RankInputs, 'videos'>, pins: readonly PinRow[], built: readonly BuiltRail[]): BuiltRail[] {
+	const present = new Set(built.filter((r) => r.scope.startsWith('cat:')).map((r) => r.scope.slice(4)));
+	const byId = new Map(inputs.videos.map((v) => [v.id, v]));
+	const out: BuiltRail[] = [];
+	const slugs = [...new Set(pins.filter((p) => p.rail.startsWith('category:')).map((p) => p.rail.slice('category:'.length)))].filter((slug) => !present.has(slug)).sort();
+	for (const category of slugs) {
+		for (const rail of CATEGORY_RAILS) {
+			const railPins = pinsFor(pins, rail, category);
+			if (railPins.length === 0) continue;
+			const skippedPins: PinSkip[] = railPins.map((pin) => ({
+				...(pin.id ? { id: pin.id } : {}),
+				kind: pin.kind,
+				targetId: pin.targetId,
+				position: pin.position,
+				reason: pin.kind === 'video' ? (pinFit(byId.get(pin.targetId), { excludeShorts: true, category }) ?? 'category') : 'no_video',
+			}));
+			out.push({ rail, scope: `cat:${category}`, result: { items: [], skippedPins } as unknown as Rail });
+		}
+	}
+	return out;
+}
+
 /** Rows per bulk insert statement (one JSON parameter). */
 const INSERT_CHUNK = 250;
 
@@ -478,21 +523,29 @@ export async function runDiscoveryRank(env: DiscoveryEnv, now = Date.now()): Pro
 			})
 		: null;
 	const curation = await curationFingerprint(database);
-	const [videos, engagement, firstPins] = await Promise.all([loadRankVideos(database, seedOwners(env)), loadEngagement(env, now), loadPins(database, now)]);
+	const [loaded, engagement, firstPins] = await Promise.all([loadRankVideos(database, seedOwners(env)), loadEngagement(env, now), loadPins(database, now)]);
+	let videos = loaded;
 	const rank = async (pins: PinRow[]) => {
 		const featuredChannels = new Set(pins.filter((p) => p.kind === 'channel').map((p) => p.target_id));
 		const inputs: RankInputs = { videos, engagement, ctx: { now, featuredChannels } };
 		const built = buildAllRails(inputs, pins);
 		return { rails: built, result: await writeRails(database, built, now) };
 	};
+	let lastPins = firstPins;
 	let { rails, result } = await rank(firstPins);
-	// A pin or exclusion saved while this run ranked: its "rank soon" found this run and queued none
+	// A pin or exclusion saved while this run ranked: its "rank soon" found this run and queued none,
+	// so the run reads both again and ranks once more (the rows written count both passes)
 	let rebuilt = false;
 	if ((await curationFingerprint(database)) !== curation) {
-		({ rails, result } = await rank(await loadPins(database, now)));
+		const [pins, exclusions] = await Promise.all([loadPins(database, now), loadExclusions(database)]);
+		videos = applyExclusions(videos, exclusions);
+		lastPins = pins;
+		const first = result;
+		({ rails, result } = await rank(pins));
+		result = { written: first.written + result.written, unchanged: result.unchanged, removed: first.removed + result.removed };
 		rebuilt = true;
 	}
-	const pinSkips = summarizePinSkips(rails);
+	const pinSkips = summarizePinSkips([...rails, ...emptyCategoryPinSkips({ videos }, lastPins, rails)]);
 	if (pinSkips.length > 0) logger.warn('[Discovery] Pins not placed', { count: pinSkips.length, reasons: [...new Set(pinSkips.map((p) => p.reason))] });
 	if (env.global_settings && env.videos) {
 		await buildAndStoreHomeSnapshot(env, now).catch((error) => {

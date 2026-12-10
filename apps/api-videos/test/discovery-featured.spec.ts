@@ -20,6 +20,7 @@ import {
 	rotationOrder,
 } from '../src/lib/ranking/featured';
 import { DiscoveryFeatured } from '../src/endpoints/discovery/featured';
+import { createDiscoveryInternalRouter } from '../src/endpoints/discovery/discoveryInternal';
 import { MemoryBucket, buildApp, videoFixture } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 import { createSqliteD1 } from './sqlite-d1';
@@ -309,6 +310,7 @@ describe('GET /api/discovery/featured', () => {
 		const res = await app.request('/api/discovery/featured?surface=explore&language=ar', {}, env);
 		assert.equal(res.status, 200, await res.clone().text());
 		assert.match(res.headers.get('cache-control') ?? '', /public/);
+		assert.equal(res.headers.get('vary'), 'Authorization', 'a shared cache keeps guests and signed-in viewers apart');
 		const body = (await res.json()) as any;
 		assert.equal(body.metadata.surface, 'explore');
 		assert.equal(body.metadata.source, 'automatic');
@@ -338,5 +340,54 @@ describe('GET /api/discovery/featured', () => {
 		const res = await app.request('/api/discovery/featured', {}, env);
 		assert.equal(res.status, 200);
 		assert.match(res.headers.get('cache-control') ?? '', /private/);
+		assert.equal(res.headers.get('vary'), 'Authorization');
+	});
+
+	it('a failed resolution is not cached and still varies by Authorization', async () => {
+		const { env } = await site();
+		env.profiles = {
+			get() {
+				throw new Error('profiles unavailable');
+			},
+		};
+		resetFeaturedCacheForTests();
+		const app = buildApp((r: any) => r.get('/api/discovery/featured', DiscoveryFeatured), { userId: 'u1' });
+		const res = await app.request('/api/discovery/featured', {}, env);
+		assert.equal(res.status, 200);
+		assert.equal((await res.clone().json() as any).data, null);
+		assert.equal(res.headers.get('cache-control'), 'no-store');
+		assert.equal(res.headers.get('vary'), 'Authorization');
+	});
+});
+
+describe('GET /internal/discovery/featured/preview', () => {
+	const preview = async (env: any, surface: string) => {
+		resetFeaturedCacheForTests();
+		const res = await createDiscoveryInternalRouter().request(`/featured/preview?surface=${surface}`, {}, env);
+		assert.equal(res.status, 200, await res.clone().text());
+		return ((await res.json()) as any).result.cells as Array<{ viewer: string; language: string; mode: string; source: string; fallback: boolean; pinId: string | null; video: { id: string } | null }>;
+	};
+
+	it('a live pin on a surface left on Automatic is what every cell shows', async () => {
+		const { search, env } = await site();
+		const id = pin(search, { surface: 'explore', video: 'v006' });
+		const cells = await preview(env, 'explore');
+		assert.equal(cells.length, 4);
+		for (const cell of cells) {
+			assert.equal(cell.mode, 'automatic');
+			assert.deepEqual([cell.source, cell.pinId, cell.video?.id, cell.fallback], ['pin', id, 'v006', false], `${cell.viewer} ${cell.language}`);
+		}
+	});
+
+	it('fallback only in the cells the pins miss; none without pins', async () => {
+		const { search, env } = await site();
+		assert.ok((await preview(env, 'home')).every((c) => c.source !== 'pin' && c.fallback === false), 'no pins: the automatic pick, not a fallback');
+		const id = pin(search, { surface: 'home', video: 'v007', audience: 'guests', language: 'ar' });
+		const cells = await preview(env, 'home');
+		const cell = (viewer: string, language: string) => cells.find((c) => c.viewer === viewer && c.language === language)!;
+		assert.deepEqual([cell('guests', 'ar').source, cell('guests', 'ar').pinId, cell('guests', 'ar').fallback], ['pin', id, false]);
+		for (const [viewer, language] of [['guests', 'en'], ['signed_in', 'en'], ['signed_in', 'ar']]) {
+			assert.deepEqual([cell(viewer, language).source === 'pin', cell(viewer, language).fallback], [false, true], `${viewer} ${language}`);
+		}
 	});
 });

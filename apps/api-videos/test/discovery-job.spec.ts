@@ -641,6 +641,56 @@ describe('home rails', () => {
 		assert.deepEqual([first.video_id, first.reason], ['v029', 'pinned']);
 	});
 
+	it('pins on a category no video has yet are listed as skipped, and no empty rail is written for it', async () => {
+		const { search, env } = await library(30);
+		const insert = search.db.prepare('INSERT INTO discovery_pins (id, rail, kind, target_id, position, created_by, created_at, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+		insert.run('p-cat-video', 'category:brand-new', 'video', 'v001', 1, 'admin', NOW, 'admin', NOW);
+		insert.run('p-cat-channel', 'category:brand-new', 'channel', 'ch1', 2, 'admin', NOW, 'admin', NOW);
+		insert.run('p-cat-gone', 'category:brand-new', 'video', 'no-such-video', 3, 'admin', NOW, 'admin', NOW);
+		const summary = await runDiscoveryRank(env, NOW);
+		const skip = (id: string) => summary.pinSkips?.find((p) => p.pinId === id);
+		assert.deepEqual([skip('p-cat-video')?.reason, skip('p-cat-video')?.rails], ['category', ['top@cat:brand-new', 'new@cat:brand-new']]);
+		assert.equal(skip('p-cat-channel')?.reason, 'no_video');
+		assert.equal(skip('p-cat-gone')?.reason, 'not_published');
+		assert.equal((search.db.prepare("SELECT COUNT(*) AS n FROM discovery_rails WHERE scope = 'cat:brand-new'").get() as any).n, 0);
+	});
+
+	it('an exclusion saved while a run ranks: the run ranks again without the video, and counts both passes', async () => {
+		const { search, env } = await library(30);
+		// The video New lists first, from a run before
+		await runDiscoveryRank(env, NOW - 60_000);
+		const top = (search.db.prepare("SELECT video_id FROM discovery_rail_items WHERE rail = 'new' AND scope = '' AND position = 1").get() as any).video_id as string;
+		// Make the next run rewrite every rail: a new video comes first in New
+		search.db.exec("UPDATE discovery_rails SET hash = 'stale'");
+		const prepare = search.prepare.bind(search);
+		let saved = false;
+		(search as any).prepare = (sql: string) => {
+			const stmt = prepare(sql);
+			if (saved || !sql.includes('FROM discovery_pins WHERE (starts_at')) return stmt;
+			const bind = stmt.bind.bind(stmt);
+			(stmt as any).bind = (...values: unknown[]) => {
+				const bound = bind(...values);
+				const all = bound.all.bind(bound);
+				(bound as any).all = async () => {
+					const result = await all();
+					// The admin keeps the video off every rail right after this run read the videos
+					saved = true;
+					search.db.prepare('INSERT INTO discovery_exclusions (kind, target_id, reason, created_by, created_at) VALUES (?, ?, ?, ?, ?)').run('video', top, null, 'admin', NOW);
+					return result;
+				};
+				return bound;
+			};
+			return stmt;
+		};
+		const summary = await runDiscoveryRank(env, NOW);
+		assert.equal(summary.rebuilt, true);
+		const listed = search.db.prepare('SELECT COUNT(*) AS n FROM discovery_rail_items WHERE video_id = ?').get(top) as any;
+		assert.equal(listed.n, 0, 'the excluded video is on no rail');
+		assert.equal(summary.excluded, 1);
+		// First pass rewrote every rail (stale hashes); the second rewrote the ones the exclusion changed
+		assert.ok(summary.written > summary.rails, `written ${summary.written} counts both passes (rails ${summary.rails})`);
+	});
+
 	it('dedupeHome keeps a pinned video in the rail and slot it is pinned to', () => {
 		let pos = 0;
 		const entry = (id: string, reason = 'fresh') => ({ video: { id } as any, position: ++pos, reason, score: 1 });
@@ -654,6 +704,73 @@ describe('home rails', () => {
 			12,
 		);
 		assert.deepEqual(out.map((r) => r.videos.map((e) => e.video.id)), [['b', 'c', 'd', 'e'], ['f', 'a', 'g', 'h', 'i']]);
+	});
+
+	it('dedupeHome gives a pin to a rail that shows because an earlier one dropped out (heading freed, category moved up)', () => {
+		const entry = (id: string, reason = 'fresh', position?: number) => ({ video: { id } as any, position: position ?? 1, reason, score: 1 });
+		const meta = (label: string) => ({ rail: 'new' as const, scope: '', mode: 'new' as const, label: label as any, items: 6, signalItems: 0, computedAt: '' });
+		// Trending fell back to "New this week" but repeats Recommended, so it drops out; New (same heading) shows instead, with its pin
+		const out = dedupeHome(
+			[
+				{ key: 'featured', rail: 'featured', page: { meta: meta('featured'), entries: ['x', 'p', 'q', 'r', 's'].map((id) => entry(id)) } },
+				{ key: 'trending', rail: 'trending:week', page: { meta: meta('new_this_week'), entries: ['p', 'q', 'r', 's', 't'].map((id) => entry(id)) } },
+				{ key: 'new', rail: 'new', page: { meta: meta('new_this_week'), entries: [entry('x', 'pinned', 1), ...['f', 'g', 'h', 'i'].map((id, i) => entry(id, 'fresh', i + 2))] } },
+			],
+			12,
+		);
+		assert.deepEqual(out.map((r) => [r.key, r.videos.map((e) => e.video.id)]), [['featured', ['p', 'q', 'r', 's']], ['new', ['x', 'f', 'g', 'h', 'i']]]);
+
+		// A pin in a rail that drops out (thin) does not take the video from a rail that shows
+		const thin = dedupeHome(
+			[
+				{ key: 'featured', rail: 'featured', page: { meta: meta('featured'), entries: ['x', 'p', 'q', 'r', 's'].map((id) => entry(id)) } },
+				{ key: 'new', rail: 'new', page: { meta: meta('new_this_week'), entries: [entry('x', 'pinned', 1), ...['p', 'q', 'r'].map((id, i) => entry(id, 'fresh', i + 2))] } },
+			],
+			12,
+		);
+		assert.deepEqual(thin.map((r) => [r.key, r.videos.map((e) => e.video.id)]), [['featured', ['x', 'p', 'q', 'r', 's']]]);
+
+		// Five category rails: the fifth is not shown, so its pin leaves the video where it ranks
+		const cat = (n: number, ids: string[], pinned?: string) => ({
+			key: 'categories' as const,
+			rail: 'top' as const,
+			category: `c${n}`,
+			page: { meta: meta('top'), entries: [...(pinned ? [entry(pinned, 'pinned', 1)] : []), ...ids.map((id, i) => entry(id, 'fresh', i + 2))] },
+		});
+		const five = dedupeHome(
+			[cat(1, ['x', 'a1', 'a2', 'a3', 'a4']), cat(2, ['b0', 'b1', 'b2', 'b3']), cat(3, ['c0', 'c1', 'c2', 'c3']), cat(4, ['d0', 'd1', 'd2', 'd3']), cat(5, ['e1', 'e2', 'e3'], 'x')],
+			12,
+		);
+		assert.deepEqual(five[0].videos.map((e) => e.video.id), ['x', 'a1', 'a2', 'a3', 'a4']);
+		// The first category is thin once its repeats go: the fifth moves up and shows its pin
+		const moved = dedupeHome(
+			[
+				{ key: 'featured', rail: 'featured', page: { meta: meta('featured'), entries: ['a1', 'a2', 'a3', 'a4', 'x'].map((id) => entry(id)) } },
+				cat(1, ['a1', 'a2', 'a3', 'a4']),
+				cat(2, ['b0', 'b1', 'b2', 'b3']),
+				cat(3, ['c0', 'c1', 'c2', 'c3']),
+				cat(4, ['d0', 'd1', 'd2', 'd3']),
+				cat(5, ['e1', 'e2', 'e3'], 'x'),
+			],
+			12,
+		);
+		const shown = moved.filter((r) => r.key === 'categories').slice(0, 4);
+		assert.equal(shown.at(-1)!.category, 'c5');
+		assert.equal(shown.at(-1)!.videos[0].video.id, 'x', 'the moved-up category shows its pin');
+	});
+
+	it('dedupeHome does not reserve a pin past the rail\'s end: the earlier rail keeps the video', () => {
+		const entry = (id: string, reason = 'fresh', position = 1) => ({ video: { id } as any, position, reason, score: 1 });
+		const meta = (label: string) => ({ rail: 'new' as const, scope: '', mode: 'new' as const, label: label as any, items: 6, signalItems: 0, computedAt: '' });
+		const out = dedupeHome(
+			[
+				{ key: 'featured', rail: 'featured', page: { meta: meta('featured'), entries: ['x', 'a', 'b', 'c'].map((id) => entry(id)) } },
+				// The pin is 4th in the stored list (the head was trimmed) but its slot is 14, past a 12-video row
+				{ key: 'new', rail: 'new', page: { meta: meta('new_this_week'), entries: [entry('e', 'fresh', 11), entry('f', 'fresh', 12), entry('g', 'fresh', 13), entry('x', 'pinned', 14), entry('h', 'fresh', 15)] } },
+			],
+			12,
+		);
+		assert.deepEqual(out[0].videos.map((e) => e.video.id), ['x', 'a', 'b', 'c']);
 	});
 
 	it('dedupeHome drops a rail that would show fewer than the minimum', () => {

@@ -51,6 +51,8 @@ export interface RankVideo {
 	channelVerified: boolean;
 	/** Uploaded by an E2E / throwaway test account, or excluded by an admin */
 	excluded: boolean;
+	/** Uploaded by an E2E / throwaway test account (kept apart so a run can re-read the admin's exclusions) */
+	ownerExcluded?: boolean;
 }
 
 /** One day of qualified engagement; `age` 0 is today (UTC), 1 yesterday, ... */

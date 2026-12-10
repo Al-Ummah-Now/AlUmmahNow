@@ -51,6 +51,8 @@ export class DiscoveryFeatured extends OptionalAuthRoute {
 			const result = await resolveFeatured(c.env as never, surface, { userId, language });
 			const [named] = result.video ? await withChannelNames(c.env.channels, [result.video]) : [null];
 			c.header('Cache-Control', userId ? 'private, no-store' : 'public, max-age=60');
+			// A guest's answer is shared; a cache must never hand it to a signed-in viewer (or theirs to a guest)
+			c.header('Vary', 'Authorization');
 			return c.json({
 				success: true,
 				data: named ? feedItem(named as never) : null,
@@ -59,6 +61,7 @@ export class DiscoveryFeatured extends OptionalAuthRoute {
 		} catch (error) {
 			logger.error('[Featured] Resolution failed', { surface, error: error instanceof Error ? error.message : String(error) });
 			c.header('Cache-Control', 'no-store');
+			c.header('Vary', 'Authorization');
 			return c.json({ success: true, data: null, metadata: { surface, mode: 'automatic', source: 'newest', fallback: false } });
 		}
 	}
