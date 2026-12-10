@@ -20,6 +20,7 @@ import { Icon } from '@/components/shell/icons';
 import { helpPanelPage, type HelpPanelResult } from '@/lib/api/help';
 import { HELP_PARAM, closeHelp, helpDepth, helpParamValue, openHelp, parseHelpParam, replaceHelp, toggleHelp } from '@/lib/help/panel-url';
 import { HelpContent, HelpKindChip, HelpLinkList, HelpReferences, HelpRoles } from './HelpContent';
+import { ControlTip } from './Tip';
 import { HelpCrumbs } from './HelpCrumbs';
 import { helpContentLabels, helpKindLabels } from './labels';
 
@@ -58,19 +59,28 @@ function rememberOpener(returnFocusTo?: HTMLElement | null) {
 /** The header's help button (wide screens; on a phone it is the first item of the Menu). */
 export function HelpHeaderButton({ label }: { label: string }) {
   const open = useHelpOpen();
+  return <HelpButton label={label} open={open} />;
+}
+
+export function HelpButton({ label, open }: { label: string; open: boolean }) {
   return (
-    <button
-      type="button"
-      onClick={(event) => toggleHelpForPage(event.currentTarget)}
-      aria-expanded={open}
-      aria-controls={open ? 'admin-help-panel' : undefined}
-      aria-keyshortcuts="F1 Meta+/ Control+/"
-      aria-label={label}
-      data-testid="help-open"
-      className="aun-icon-btn admin-help-btn max-md:hidden"
-    >
-      <Icon name="help" />
-    </button>
+    <ControlTip label={label}>
+      {(tip) => (
+        <button
+          {...tip}
+          type="button"
+          onClick={(event) => toggleHelpForPage(event.currentTarget)}
+          aria-expanded={open}
+          aria-controls={open ? 'admin-help-panel' : undefined}
+          aria-keyshortcuts="F1 Meta+/ Control+/"
+          aria-label={label}
+          data-testid="help-open"
+          className="aun-icon-btn admin-help-btn max-md:hidden"
+        >
+          <Icon name="help" />
+        </button>
+      )}
+    </ControlTip>
   );
 }
 

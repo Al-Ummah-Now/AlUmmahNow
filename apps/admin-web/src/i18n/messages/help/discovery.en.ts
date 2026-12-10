@@ -27,8 +27,8 @@ const discovery = {
     },
     pins: {
       label: 'Pinned',
-      tip: 'Videos and channels pinned to a place in a list. A pinned channel puts its best video there and ranks the channel higher everywhere.',
-      body: 'A pin can start and end on set dates. Without pins the lists are ranked on their own.',
+      tip: 'Pin a video at the top of Home or Explore, or in a specific list position.',
+      body: 'Each entry shows who can see the video and whether another pin takes its place. If two pins compete, the newest wins unless an admin chooses the winner.',
     },
     'pin-state': {
       label: 'Pin state',
@@ -36,8 +36,8 @@ const discovery = {
       body: 'A scheduled pin joins the list on its start date and an ended one leaves it on its end date, with no one doing anything. An ended pin stays here until someone unpins it.',
     },
     'pin-add': {
-      label: 'Pin a video or channel',
-      tip: 'Choose the list, a video or channel, and its place. The first place is the top of the list.',
+      label: 'Pin a channel',
+      tip: 'Choose the list, the channel, and its place. The first place is the top of the list.',
       body: 'Start and end dates are optional. A note tells other admins why it is pinned.',
     },
     exclusions: {
@@ -74,16 +74,6 @@ const discovery = {
       label: 'Where it came from',
       tip: 'Your pin, the automatic pick, or the newest video when nothing else applies.',
       body: 'Your pin is highlighted in the accent colour. The automatic pick shows when no pin applies to a viewer, and the newest video only when there is no automatic pick either.',
-    },
-    'featured-pin-state': {
-      label: 'Featured pin state',
-      tip: 'Live: showing to its audience now. Scheduled: starts later. Expired: its end date has passed. Unavailable: the video is not public now.',
-      body: 'An unavailable pin is skipped, and comes back on its own if the video is published again.',
-    },
-    'featured-pin-add': {
-      label: 'Pin a featured video',
-      tip: 'Choose a published video, who sees it, their site language and a priority. The highest live pin for a viewer wins.',
-      body: 'Ties go to the newest pin. Pinning switches the place to Manual. A pin can have an end date; when no pin applies to a viewer, the automatic pick shows instead.',
     },
     'featured-never-add': {
       label: 'Never feature automatically',

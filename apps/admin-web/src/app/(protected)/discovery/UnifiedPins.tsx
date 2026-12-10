@@ -9,6 +9,7 @@ import Link from '@/components/AppLink';
 import { settingAnchorId } from '@/components/settings';
 import { cardClass } from '@/components/ui';
 import { useUndoableAction } from '@/components/undo/UndoToast';
+import { HelpCard } from '@/components/help/HelpCard';
 import { CardBang, Tip } from '@/components/discovery/PinTips';
 import { PinForm } from '@/components/discovery/PinForm';
 import { competition, pageOf, statusView, unifyPins, type UnifiedPin } from '@/components/discovery/pin-model';
@@ -124,8 +125,7 @@ export function UnifiedPins({ initial, onError, onNotice }: { initial: Discovery
     finally { setBusy(false); }
   }
   const done = (saved: unknown) => { setEditing(null); if (saved) { onNotice(t('discovery.unified.saved')); refresh(); } };
-  return <section className={`relative space-y-4 text-start ${cardClass}`} aria-labelledby="unified-pins-title">
-    <CardBang data-help="discovery.pins" title={t('discovery.unified.title')} text={t('discovery.unified.hint')} />
+  return <HelpCard help="discovery.pins" data-help="discovery.pins" className={`relative space-y-4 text-start ${cardClass}`} aria-labelledby="unified-pins-title">
     <h2 id="unified-pins-title" className="text-xl font-semibold">{t('discovery.unified.title')}</h2>
     {initial.canManage && <PinForm categories={initial.categories} onPinned={(_, where) => { onNotice(t('discovery.unified.added', { place: where })); refresh(); }} onError={onError} />}
     {!initial.featured && <p role="alert">{t('discovery.loadError')}</p>}
@@ -158,5 +158,5 @@ export function UnifiedPins({ initial, onError, onNotice }: { initial: Discovery
         </div>)}
       </li>;
     })}</ul>
-  </section>;
+  </HelpCard>;
 }

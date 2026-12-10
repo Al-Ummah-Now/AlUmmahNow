@@ -111,9 +111,9 @@ export async function HelpArticle({ page, copy }: { page: HelpPageView; copy: He
               </>
             )}
             <dt className="text-fg-muted">{t('adminHelp.infoId')}</dt>
-            <dd><code dir="ltr" className="break-all rounded bg-surface-2 px-1 font-mono text-xs text-fg">{page.id}</code></dd>
+            <dd><code data-help-exempt="literal metadata value named by its definition term" dir="ltr" className="break-all rounded bg-surface-2 px-1 font-mono text-xs text-fg">{page.id}</code></dd>
             <dt className="text-fg-muted">{t('adminHelp.infoFile')}</dt>
-            <dd><code dir="ltr" className="break-words rounded bg-surface-2 px-1 font-mono text-xs text-fg">
+            <dd><code data-help-exempt="literal metadata value named by its definition term" dir="ltr" className="break-words rounded bg-surface-2 px-1 font-mono text-xs text-fg">
               {page.path.split('/').map((part, i) => (
                 <span key={i}>{i > 0 && <>/<wbr /></>}{part}</span>
               ))}

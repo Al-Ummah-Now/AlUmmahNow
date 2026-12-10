@@ -16,6 +16,11 @@ const platformSettings = {
       tip: 'Set separate size limits for images and GIFs in community posts.',
       body: 'Enter the maximum size in megabytes for each file type. The post form and the API both enforce these limits.',
     },
+    purge: {
+      label: 'Purge run',
+      tip: 'Track the scheduled or manually started cleanup for this retention period.',
+      body: 'The status and progress show whether cleanup is still running. Super admins can start a run here.',
+    },
     retention: {
       label: 'Data retention',
       tip: 'How long deleted items can be restored and how long the Errors page keeps records.',
