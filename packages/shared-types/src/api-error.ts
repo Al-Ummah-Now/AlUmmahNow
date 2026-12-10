@@ -98,6 +98,7 @@ export const API_ERROR_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Obj
   authentication_required: { action: 'sign_in', en: 'Please sign in to continue.', ar: 'يُرجى تسجيل الدخول للمتابعة.' },
   token_expired: { action: 'sign_in', en: 'Your session has ended. Please sign in again.', ar: 'انتهت جلستك. يُرجى تسجيل الدخول مرة أخرى.' },
   forbidden: { action: 'none', en: 'You don’t have permission to do this.', ar: 'ليست لديك صلاحية للقيام بهذا.' },
+  not_flagged: { action: 'none', en: 'No check has flagged a problem with this index.', ar: 'لم تكشف الفحوص عن مشكلة في هذا الفهرس.' },
   not_found: { action: 'none', en: 'We couldn’t find what you were looking for.', ar: 'لم نعثر على ما تبحث عنه.' },
   video_not_found: { action: 'none', en: 'This video isn’t available.', ar: 'هذا المرئي غير متاح.' },
   // Captions & translation settings (admin) and the per-video language rules they set

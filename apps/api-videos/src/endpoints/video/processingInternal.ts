@@ -45,9 +45,9 @@ import { createJob, getJob, listJobs, retryJob, type JobEnv } from '../../lib/ad
 import { THUMBNAIL_REPAIR_JOB, THUMBNAIL_REPAIR_TARGET, isStillFlagged, latestFlagged, type FlaggedThumbnails } from '../../lib/thumbnail/repair';
 import { PROCESSING_RETRY_TARGET, planFor, retryVideo, type RetryEnv, type RetryVideo as RetryVideoRecord } from '../../lib/processing/retry';
 import { isOwnershipComplete, keysetArms, readOwnershipDrift } from '../../lib/search/ownership';
-import { adminListsJobs, isAdminIndexComplete, readCounter, startAdminListsRebuild, VISIBLE_VIDEOS_COUNTER, type AdminListsEnv } from '../../lib/admin/adminListIndexes';
-import { isOwnershipKind, ownershipRebuildJobs, startOwnershipRebuild, type OwnershipRebuildEnv } from '../../lib/search/ownershipRebuild';
-import { isSearchEntity, readSearchDrift, searchReconcileJobs, startSearchReconcile, type SearchReconcileEnv } from '../../lib/search/backfill';
+import { adminListsJob, isAdminIndexComplete, readCounter, startAdminListsRebuild, VISIBLE_VIDEOS_COUNTER, type AdminListsEnv } from '../../lib/admin/adminListIndexes';
+import { isOwnershipKind, ownershipRebuildJob, startOwnershipRebuild, type OwnershipRebuildEnv } from '../../lib/search/ownershipRebuild';
+import { isSearchEntity, readSearchDrift, searchReconcileJob, startSearchReconcile, type SearchReconcileEnv } from '../../lib/search/backfill';
 import { readIndexRepairs, repairJobs, retryIndexRepairs, type RepairJobEnv } from '../../lib/search/repairs';
 import { ALL_OWNERSHIP_KINDS, INDEX_REPAIR_ENTITIES, OWNERSHIP_TABLE, SEARCH_ENTITY_TYPES, type AdminJob, type IndexRepair, type IndexRepairEntity, type OwnershipDrift, type SearchDrift } from '@al-ummah/shared-types';
 
@@ -478,7 +478,7 @@ async function indexDrift(env: OwnershipRebuildEnv): Promise<Array<OwnershipDrif
 	if (!env.SEARCH_DB) return [];
 	try {
 		const flags = await readOwnershipDrift(env.SEARCH_DB);
-		return await Promise.all(flags.map(async (flag) => ({ ...flag, rebuild: (await ownershipRebuildJobs(env, flag.kind, 1))[0] ?? null })));
+		return await Promise.all(flags.map(async (flag) => ({ ...flag, rebuild: await ownershipRebuildJob(env, flag.kind) })));
 	} catch (error) {
 		logger.warn('[ProcessingAdmin] Index drift unavailable', { error: error instanceof Error ? error.message : String(error) });
 		return [];
@@ -496,7 +496,7 @@ async function adminListsPending(env: AdminListsEnv): Promise<{ creators: boolea
 		const [creators, posts, videos] = await Promise.all([isAdminIndexComplete(db, 'creators'), isAdminIndexComplete(db, 'posts'), readCounter(db, VISIBLE_VIDEOS_COUNTER)]);
 		const videosCounted = !!videos?.complete;
 		if (creators && posts && videosCounted) return null;
-		return { creators, posts, videosCounted, rebuild: (await adminListsJobs(env, 1))[0] ?? null };
+		return { creators, posts, videosCounted, rebuild: await adminListsJob(env) };
 	} catch (error) {
 		logger.warn('[ProcessingAdmin] Admin list index state unavailable', { error: error instanceof Error ? error.message : String(error) });
 		return null;
@@ -520,7 +520,7 @@ async function searchDrift(env: SearchReconcileEnv): Promise<Array<SearchDrift &
 	if (!env.SEARCH_DB) return [];
 	try {
 		const flags = await readSearchDrift(env.SEARCH_DB);
-		return await Promise.all(flags.map(async (flag) => ({ ...flag, rebuild: (await searchReconcileJobs(env, flag.entity, 1))[0] ?? null })));
+		return await Promise.all(flags.map(async (flag) => ({ ...flag, rebuild: await searchReconcileJob(env, flag.entity) })));
 	} catch (error) {
 		logger.warn('[ProcessingAdmin] Search drift unavailable', { error: error instanceof Error ? error.message : String(error) });
 		return [];
@@ -546,8 +546,8 @@ async function indexRepairs(env: RepairJobEnv): Promise<{ pending: number; faile
 async function indexMaintenance(env: OwnershipRebuildEnv & SearchReconcileEnv): Promise<Array<{ index: string; job: AdminJob }>> {
 	if (!env.SEARCH_DB) return [];
 	try {
-		const ownership = await Promise.all(ALL_OWNERSHIP_KINDS.map(async (kind) => ({ index: kind as string, job: (await ownershipRebuildJobs(env, kind, 1))[0] })));
-		const search = await Promise.all(SEARCH_ENTITY_TYPES.map(async (entity) => ({ index: `search:${entity}`, job: (await searchReconcileJobs(env, entity, 1))[0] })));
+		const ownership = await Promise.all(ALL_OWNERSHIP_KINDS.map(async (kind) => ({ index: kind as string, job: await ownershipRebuildJob(env, kind) })));
+		const search = await Promise.all(SEARCH_ENTITY_TYPES.map(async (entity) => ({ index: `search:${entity}`, job: await searchReconcileJob(env, entity) })));
 		return [...ownership, ...search].filter((row): row is { index: string; job: AdminJob } => !!row.job);
 	} catch (error) {
 		logger.warn('[ProcessingAdmin] Index maintenance unavailable', { error: error instanceof Error ? error.message : String(error) });
@@ -567,7 +567,7 @@ export interface IndexRebuildState {
 
 /**
  * Every index an admin can rebuild, whether or not a check flagged it, with its latest run: the admin
- * list counts (migration 0154), the ownership kinds and the search tables. One indexed job read per kind
+ * list counts (migration 0154), the ownership kinds and the search tables. Indexed job reads per kind
  * (admin_jobs by target), plus the flags the Errors page already reads. Null when SEARCH_DB is missing or
  * unreadable (the page says so instead of showing nothing).
  */
@@ -576,12 +576,12 @@ export async function indexRebuilds(env: OwnershipRebuildEnv & SearchReconcileEn
 	try {
 		const [ownershipFlags, searchFlags, adminLists] = await Promise.all([readOwnershipDrift(env.SEARCH_DB), readSearchDrift(env.SEARCH_DB), adminListsPending(env)]);
 		const [lists, ownership, search] = await Promise.all([
-			adminListsJobs(env, 1),
-			Promise.all(ALL_OWNERSHIP_KINDS.map(async (kind) => (await ownershipRebuildJobs(env, kind, 1))[0] ?? null)),
-			Promise.all(SEARCH_ENTITY_TYPES.map(async (entity) => (await searchReconcileJobs(env, entity, 1))[0] ?? null)),
+			adminListsJob(env),
+			Promise.all(ALL_OWNERSHIP_KINDS.map((kind) => ownershipRebuildJob(env, kind))),
+			Promise.all(SEARCH_ENTITY_TYPES.map((entity) => searchReconcileJob(env, entity))),
 		]);
 		return [
-			{ kind: 'admin-lists', job: lists[0] ?? null, flagged: !!adminLists },
+			{ kind: 'admin-lists', job: lists, flagged: !!adminLists },
 			...ALL_OWNERSHIP_KINDS.map((kind, i) => ({ kind: kind as string, job: ownership[i], flagged: ownershipFlags.some((f) => f.kind === kind) })),
 			...SEARCH_ENTITY_TYPES.map((entity, i) => ({ kind: `search:${entity}`, job: search[i], flagged: searchFlags.some((f) => f.entity === entity) })),
 		];

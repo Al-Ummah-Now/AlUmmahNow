@@ -249,6 +249,22 @@ export async function listJobs(env: JobEnv, query: { status?: string; kind?: str
 	return (results ?? []).map(toJob);
 }
 
+type JobTarget = Pick<AdminJob, 'kind' | 'targetKind' | 'targetId'>;
+
+async function findActiveJob(env: JobEnv, target: JobTarget): Promise<AdminJob | null> {
+	const row = await db(env)
+		.prepare(`SELECT ${COLUMNS} FROM admin_jobs WHERE kind = ? AND target_kind = ? AND target_id = ?
+			AND status IN ('queued', 'running', 'retrying') ORDER BY created_at DESC, id DESC LIMIT 1`)
+		.bind(target.kind, target.targetKind, target.targetId)
+		.first<JobRow>();
+	return row ? toJob(row) : null;
+}
+
+/** A retried job keeps its creation time, so it can predate newer finished siblings. */
+export async function currentJob(env: JobEnv, target: JobTarget): Promise<AdminJob | null> {
+	return await findActiveJob(env, target) ?? (await listJobs(env, { ...target, limit: 1 }))[0] ?? null;
+}
+
 export async function countJobs(env: JobEnv, status: AdminJobStatus, shown: 'all' | 'admins' = 'all'): Promise<number> {
 	const hide = shown === 'admins' ? ` AND kind NOT IN (${SUPER_ADMIN_ONLY_JOB_KINDS.map(() => '?').join(', ')})` : '';
 	const row = await db(env).prepare(`SELECT COUNT(*) AS n FROM admin_jobs WHERE status = ?${hide}`).bind(status, ...(hide ? SUPER_ADMIN_ONLY_JOB_KINDS : [])).first<{ n: number }>();
@@ -360,15 +376,14 @@ export function isUniqueViolation(error: unknown): boolean {
 export async function createExclusiveJob(
 	env: JobEnv,
 	input: Parameters<typeof createJob>[1],
-	active: () => Promise<AdminJob | undefined>,
 ): Promise<{ job: AdminJob; existing: boolean }> {
-	const running = await active();
+	const running = await findActiveJob(env, input);
 	if (running) return { job: running, existing: true };
 	try {
 		return { job: await createJob(env, input), existing: false };
 	} catch (error) {
 		if (!isUniqueViolation(error)) throw error;
-		const winner = await active();
+		const winner = await findActiveJob(env, input);
 		if (!winner) throw error;
 		logger.debug('[AdminJobs] Another run started first; returning it', { kind: input.kind, targetId: input.targetId, jobId: winner.id });
 		return { job: winner, existing: true };

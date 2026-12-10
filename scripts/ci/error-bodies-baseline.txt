@@ -34,7 +34,6 @@ apps/admin-api/src/routers/mediaTroubleshoot.router.ts 5
 apps/admin-api/src/routers/newsletter.router.ts 9
 apps/admin-api/src/routers/notificationSettings.router.ts 4
 apps/admin-api/src/routers/ops.router.ts 7
-apps/admin-api/src/routers/processing.router.ts 7
 apps/admin-api/src/routers/reportQueue.router.ts 5
 apps/admin-api/src/routers/review.router.ts 2
 apps/admin-api/src/routers/reviewAlerts.router.ts 9

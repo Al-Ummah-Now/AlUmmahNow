@@ -41,7 +41,9 @@ const post = (json: unknown): RequestInit => ({ method: 'POST', body: JSON.strin
 describe('/api/processing', () => {
   it('needs videos:processing (moderators are refused)', async () => {
     const { req, calls } = setup(['moderator']);
-    assert.equal((await req('/api/processing/videos')).status, 403);
+    const res = await req('/api/processing/videos');
+    assert.equal(res.status, 403);
+    assert.equal((await res.json() as { code: string }).code, 'forbidden');
     assert.equal(calls.length, 0);
   });
 
@@ -93,7 +95,15 @@ describe('/api/processing', () => {
     const { req, audit } = setup(['admin'], () => ({ status: 500, json: { success: false, error: 'boom' } }));
     const res = await req('/api/processing/retry', post({ ids: [ID] }));
     assert.equal(res.status, 500);
+    assert.equal((await res.json() as { code: string }).code, 'videos_error');
     assert.equal((await audit()).length, 0);
+  });
+
+  it('returns an internal error when the rebuild state request throws', async () => {
+    const { req } = setup(['super_admin'], () => { throw new Error('binding unavailable'); });
+    const res = await req('/api/processing/index-rebuilds');
+    assert.equal(res.status, 500);
+    assert.equal((await res.json() as { code: string }).code, 'internal_error');
   });
 
   it('mark failed records the reason; bad ids are refused', async () => {
@@ -182,7 +192,9 @@ describe('/api/processing', () => {
     assert.equal(rows.length, 1);
     assert.equal(rows[0].key, `${PROCESSING_AUDIT_PREFIX}ownership-index`);
     assert.equal(JSON.parse(rows[0].new_value).action, 'rebuild_ownership_index');
-    assert.equal((await req('/api/processing/index-rebuild', post({ kind: 'posts' }))).status, 400);
+    const invalid = await req('/api/processing/index-rebuild', post({ kind: 'posts' }));
+    assert.equal(invalid.status, 400);
+    assert.equal((await invalid.json() as { code: string }).code, 'bad_request');
     assert.equal(calls.length, 2);
     const mod = setup(['moderator']);
     assert.equal((await mod.req('/api/processing/index-rebuild', post({ kind: 'video' }))).status, 403);

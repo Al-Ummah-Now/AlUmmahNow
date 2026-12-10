@@ -15,7 +15,7 @@
  * page with Retry.
  */
 import { ALL_OWNERSHIP_KINDS, type AdminJob, type AdminJobTarget, type OwnershipKind } from '@al-ummah/shared-types';
-import { createExclusiveJob, listJobs, type JobEnv, type JobOutcome } from '../admin/jobs';
+import { createExclusiveJob, currentJob, type JobEnv, type JobOutcome } from '../admin/jobs';
 import { logger } from '../logger';
 import { activeOwnershipRebuild, healDirtyOwnership, ownershipRebuildKey, resetOwnershipPass, runOwnershipPass, withOwnershipLease, type OwnershipEnv } from './ownership';
 
@@ -38,9 +38,9 @@ export function isOwnershipKind(value: unknown): value is OwnershipKind {
 
 export type OwnershipRebuildEnv = JobEnv & OwnershipEnv;
 
-/** The kind's latest rebuild jobs, newest first. */
-export function ownershipRebuildJobs(env: OwnershipRebuildEnv, kind: OwnershipKind, limit = 5): Promise<AdminJob[]> {
-  return listJobs(env, { targetKind: TARGET_KIND[kind], targetId: rebuildTargetId(kind), limit });
+/** The kind's active or latest rebuild job. */
+export function ownershipRebuildJob(env: OwnershipRebuildEnv, kind: OwnershipKind): Promise<AdminJob | null> {
+  return currentJob(env, { kind: OWNERSHIP_REBUILD_JOB, targetKind: TARGET_KIND[kind], targetId: rebuildTargetId(kind) });
 }
 
 /**
@@ -49,14 +49,13 @@ export function ownershipRebuildJobs(env: OwnershipRebuildEnv, kind: OwnershipKi
  * from the first key; `fresh: false` (cron, heals) resumes the pass in progress.
  */
 export async function startOwnershipRebuild(env: OwnershipRebuildEnv, kind: OwnershipKind, actorId: string, options: { fresh?: boolean } = {}): Promise<{ job: AdminJob; existing: boolean }> {
-  const active = async () => (await ownershipRebuildJobs(env, kind)).find(job => job.status === 'queued' || job.status === 'running' || job.status === 'retrying');
   const { job, existing } = await createExclusiveJob(env, {
     kind: OWNERSHIP_REBUILD_JOB,
     targetKind: TARGET_KIND[kind],
     targetId: rebuildTargetId(kind),
     params: { kind, fresh: options.fresh !== false },
     actorId,
-  }, active);
+  });
   if (!existing) logger.info('[OwnershipRebuild] Queued', { jobId: job.id, kind, status: job.status });
   return { job, existing };
 }
