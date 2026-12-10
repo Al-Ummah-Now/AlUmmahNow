@@ -2840,7 +2840,7 @@ export async function startLegacyRestore(env: AdminServiceEnv, requested: Approv
  * admin's "Purge now") and shows its counts. Idempotent: each row is purged once, failures are retried next run.
  */
 export async function runRetentionPurgeJob(env: AdminServiceEnv, job: AdminJob): Promise<JobOutcome> {
-	const result = await purgeDeletedNow(env, `job:${job.id}`);
+	const result = await purgeDeletedNow(env, `job:${job.id}`, Date.now());
 	// Another pass (the safety net, or a job left over) holds the lease: this delivery again in a minute
 	return result ? { done: true, result } : { later: 60 };
 }
@@ -2850,14 +2850,19 @@ export async function runRetentionPurgeJob(env: AdminServiceEnv, job: AdminJob):
  * Islamic seasons. The window is read fresh first, so a window lengthened a moment ago is never ignored. Holds the
  * deletion lease, so the job and the safety net never purge at once; null when another pass holds it.
  */
-async function purgeDeletedNow(env: AdminServiceEnv, holder: string): Promise<Record<string, number> | null> {
-	return withDeletionLease(env as never, `${holder}:${crypto.randomUUID()}`, async () => {
-		await loadRetention((env as { global_settings?: RetentionBucket }).global_settings, Date.now(), true);
-		const run = await runDeletionCleanup(env as never, (deletion) => purgeDeletion(env, deletion));
-		const seasons = env.SEARCH_DB ? (await purgeSeasons(env.SEARCH_DB as never)).length : 0;
+async function purgeDeletedNow(env: AdminServiceEnv, holder: string, now: number): Promise<Record<string, number> | null> {
+	return withDeletionLease(
+		env as never,
+		`${holder}:${crypto.randomUUID()}`,
+		async (renew) => {
+		await loadRetention((env as { global_settings?: RetentionBucket }).global_settings, now, true);
+		const run = await runDeletionCleanup(env as never, (deletion) => purgeDeletion(env, deletion), { now, keepGoing: renew });
+		const seasons = env.SEARCH_DB ? (await purgeSeasons(env.SEARCH_DB as never, new Date(now).toISOString())).length : 0;
 		if (seasons) logger.info('[Seasons] Purged', { count: seasons });
 		return { ...run, seasons } as unknown as Record<string, number>;
-	});
+		},
+		now,
+	);
 }
 
 const ACTIVE_JOB = (j: AdminJob) => j.status === 'queued' || j.status === 'running' || j.status === 'retrying';
@@ -2876,7 +2881,8 @@ export async function startRetentionPurge(env: AdminServiceEnv, actorId: string,
 	if (active) return { job: active, existing: true };
 	for (const stuck of jobs.filter(ACTIVE_JOB)) {
 		logger.warn('[RetentionPurge] Stuck purge job cancelled', { jobId: stuck.id, status: stuck.status, updatedAt: stuck.updatedAt });
-		await cancelJob(env as never, stuck.id).catch((error: unknown) => logger.warn('[RetentionPurge] Stuck purge job not cancelled', { jobId: stuck.id, error: error instanceof Error ? error.message : String(error) }));
+		// Only as listed: a job a delivery or a Retry moved since is not cancelled
+		await cancelJob(env as never, stuck.id, undefined, { ifUpdatedAt: stuck.updatedAt }).catch((error: unknown) => logger.warn('[RetentionPurge] Stuck purge job not cancelled', { jobId: stuck.id, error: error instanceof Error ? error.message : String(error) }));
 	}
 	const id = runId ? retentionPurgeJobId(runId) : undefined;
 	if (id) {
@@ -2902,7 +2908,7 @@ export async function runDeletionSafetyNet(env: AdminServiceEnv, now = Date.now(
 	if (lastRunAt && now - Date.parse(lastRunAt) < DELETION_SAFETY_NET_MS) return { ran: false, lastRunAt };
 	const jobs = await listJobs(env as never, { kind: RETENTION_PURGE_JOB, targetKind: RETENTION_PURGE_JOB_TARGET.kind, targetId: RETENTION_PURGE_JOB_TARGET.id, limit: 5 });
 	if (jobs.some((j) => liveJob(j, now))) return { ran: false, lastRunAt };
-	return { ran: (await purgeDeletedNow(env, 'safety-net')) !== null, lastRunAt };
+	return { ran: (await purgeDeletedNow(env, 'safety-net', now)) !== null, lastRunAt };
 }
 
 export const ADMIN_JOB_HANDLERS: Record<Exclude<AdminJobKind, 'card.publish'>, JobHandler> = {

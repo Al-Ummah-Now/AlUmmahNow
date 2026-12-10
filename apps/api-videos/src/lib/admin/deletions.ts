@@ -188,8 +188,10 @@ async function update(db: SearchDb, d: AdminDeletion, fields: Partial<Record<Del
 	return Number((out as { meta?: { changes?: number } } | undefined)?.meta?.changes ?? 0) > 0;
 }
 
-/** Not purged yet: marking a row purged (or its job) happens once, whoever got there first. */
-const NOT_PURGED = { sql: ' AND purged_at IS NULL', binds: [] };
+/** A retry's start: `now`, or 1 ms after the one it replaces, so the compare-and-set always changes the row. */
+function nextStart(previous: string, now: number): string {
+	return new Date(Math.max(now, Date.parse(previous) + 1)).toISOString();
+}
 
 /** What purging one item did: finished inline, started a job, or nothing to purge (the item is gone or was restored). */
 export type PurgeOutcome = { state: 'purged' } | { state: 'started'; jobId: string } | { state: 'skipped'; reason: string };
@@ -224,6 +226,7 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
  * last_error) and retried by the next run.
  */
 async function processDeletion(env: JobEnv, db: SearchDb, d: AdminDeletion, purge: Purger, now: number, run: AdminDeletionCleanupRun): Promise<void> {
+	let startedAt: string | null = null;
 	try {
 		if (d.purgeJobId) {
 			// A purge job is running: finish the row when it succeeded, start over when it failed
@@ -239,23 +242,29 @@ async function processDeletion(env: JobEnv, db: SearchDb, d: AdminDeletion, purg
 			}
 			return;
 		}
-		// Claim the row before purging it: a first start only while nobody started it (a creator's "Delete permanently
-		// now" and a cleanup pass may meet here); a retry only while it is as read (the deletion lease keeps passes apart)
-		const startedAt = d.purgeStartedAt ?? new Date(now).toISOString();
+		// Claim the row before purging it, in one compare-and-set on purge_started_at: a first start only while nobody
+		// started it (a creator's "Delete permanently now" and a cleanup pass may meet here); a retry moves it to a
+		// strictly newer time, so of two passes that read the same row only one changes it
+		startedAt = d.purgeStartedAt ? nextStart(d.purgeStartedAt, now) : new Date(now).toISOString();
 		const claimed = d.purgeStartedAt
 			? await update(db, d, { purge_started_at: startedAt }, { sql: ' AND purged_at IS NULL AND purge_job_id IS NULL AND purge_started_at = ?', binds: [d.purgeStartedAt] })
 			: await update(db, d, { purge_started_at: startedAt }, { sql: ' AND purged_at IS NULL AND purge_job_id IS NULL AND purge_started_at IS NULL', binds: [] });
 		if (!claimed) return;
+		// Every later write is this claim's own: fenced on the start it wrote
+		const mine = { sql: ' AND purged_at IS NULL AND purge_started_at = ?', binds: [startedAt] };
 		const outcome = await purge({ ...d, purgeStartedAt: startedAt });
 		if (outcome.state === 'started') {
-			if (await update(db, d, { purge_job_id: outcome.jobId }, NOT_PURGED)) run.started++;
-		} else if (await update(db, d, { purged_at: new Date(now).toISOString(), last_error: outcome.state === 'skipped' ? outcome.reason : null }, NOT_PURGED)) {
+			if (await update(db, d, { purge_job_id: outcome.jobId }, { sql: `${mine.sql} AND purge_job_id IS NULL`, binds: mine.binds })) run.started++;
+			else logger.warn('[DeletionCleanup] Row taken over while its purge job started', { kind: d.kind, id: d.id, jobId: outcome.jobId });
+		} else if (await update(db, d, { purged_at: new Date(now).toISOString(), last_error: outcome.state === 'skipped' ? outcome.reason : null }, mine)) {
 			if (outcome.state === 'purged') run.purged++;
 			else run.skipped++;
 		}
 	} catch (error) {
 		run.failed++;
-		await update(db, d, { attempts: d.attempts + 1, last_error: errorText(error) }, NOT_PURGED).catch(() => undefined);
+		// Recorded on this claim's row only (or the row as read when the claim itself failed)
+		const fence = startedAt ? { sql: ' AND purged_at IS NULL AND purge_started_at = ?', binds: [startedAt] } : { sql: ' AND purged_at IS NULL AND purge_started_at IS ?', binds: [d.purgeStartedAt] };
+		await update(db, d, { attempts: d.attempts + 1, last_error: errorText(error) }, fence).catch(() => undefined);
 		logger.error('[DeletionCleanup] Purge failed; retried next run', { kind: d.kind, id: d.id, attempts: d.attempts + 1, error: errorText(error) });
 	}
 }
@@ -266,11 +275,14 @@ export const DELETION_LEASE_MS = 15 * 60_000;
 
 /**
  * Runs `fn` while holding the deletion cleanup lease (search_meta, one conditional upsert: taken only when free or
- * expired), and gives it back after. Null when another pass holds it.
+ * expired), and gives it back after. `fn` gets renew(): it moves the lease on (true) or finds it lost (false); a pass
+ * renews before each row. Null when another pass holds it.
  */
-export async function withDeletionLease<T>(env: { SEARCH_DB?: unknown }, holder: string, fn: () => Promise<T>, now = Date.now()): Promise<T | null> {
+export async function withDeletionLease<T>(env: { SEARCH_DB?: unknown }, holder: string, fn: (renew: () => Promise<boolean>) => Promise<T>, now = Date.now()): Promise<T | null> {
 	const db = env.SEARCH_DB as SearchDb | undefined;
-	if (!db) return fn();
+	if (!db) return fn(async () => true);
+	const origin = Date.now();
+	const at = () => now + (Date.now() - origin);
 	const taken = await db
 		.prepare(
 			`INSERT INTO search_meta (key, value, updated_at) VALUES (?, ?, ?)
@@ -279,8 +291,12 @@ export async function withDeletionLease<T>(env: { SEARCH_DB?: unknown }, holder:
 		.bind(LEASE_KEY, holder, now, now - DELETION_LEASE_MS)
 		.run();
 	if (Number((taken as { meta?: { changes?: number } } | undefined)?.meta?.changes ?? 0) !== 1) return null;
+	const renew = async (): Promise<boolean> => {
+		const out = await db.prepare('UPDATE search_meta SET updated_at = ? WHERE key = ? AND value = ?').bind(at(), LEASE_KEY, holder).run();
+		return Number((out as { meta?: { changes?: number } } | undefined)?.meta?.changes ?? 0) === 1;
+	};
 	try {
-		return await fn();
+		return await fn(renew);
 	} finally {
 		await db
 			.prepare('DELETE FROM search_meta WHERE key = ? AND value = ?')
@@ -321,7 +337,7 @@ export async function purgeDeletionNow(
 export async function runDeletionCleanup(
 	env: JobEnv & { SEARCH_DB?: SearchDb },
 	purge: Purger,
-	opts: { now?: number; limit?: number } = {},
+	opts: { now?: number; limit?: number; keepGoing?: () => Promise<boolean> } = {},
 ): Promise<AdminDeletionCleanupRun> {
 	const db = env.SEARCH_DB;
 	const now = opts.now ?? Date.now();
@@ -329,7 +345,14 @@ export async function runDeletionCleanup(
 	if (!db) return run;
 	const due = await dueDeletions(db, now, opts.limit);
 	run.due = due.length;
-	for (const d of due) await processDeletion(env, db, d, purge, now, run);
+	for (const d of due) {
+		// The lease holder renews before each row; one that lost the lease stops, so two passes never overlap
+		if (opts.keepGoing && !(await opts.keepGoing())) {
+			logger.warn('[DeletionCleanup] Lease lost; the rest waits for the next pass', { left: due.length - due.indexOf(d) });
+			break;
+		}
+		await processDeletion(env, db, d, purge, now, run);
+	}
 	await writeLastRun(db, run).catch((error) => logger.warn('[DeletionCleanup] Could not save the run summary', { error: errorText(error) }));
 	if (run.due > 0) logger.info('[DeletionCleanup] Run finished', { ...run, metric: 'admin_deletions_cleanup' });
 	return run;

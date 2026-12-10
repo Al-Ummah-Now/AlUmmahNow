@@ -43,10 +43,10 @@ import { MemoryBucket, MemoryQueue, buildApp, commentFixture, videoFixture } fro
 import { LiveStreamStart } from '../src/endpoints/live/liveSession';
 import { backoffSeconds, handleAdminJobBatch, retryJob, type JobMessage } from '../src/lib/admin/jobs';
 import { ADMIN_JOB_HANDLERS, openTransferJob, purgeDeletion, runDeletionSafetyNet, runRetentionPurgeJob, startRetentionPurge, REVERIFY_SQL, reverifyRecentTransfers, STARTED_JOB_SQL, TRANSFER_LOCK_SQL } from '../src/lib/admin/service';
-import { createJob, getJob } from '../src/lib/admin/jobs';
+import { cancelJob, createJob, getJob } from '../src/lib/admin/jobs';
 import { windowStart } from '../src/middleware/rate-limit';
 import { UPLOAD_SESSION_OPERATION } from '../src/middleware/upload-limits';
-import { runDeletionCleanup } from '../src/lib/admin/deletions';
+import { runDeletionCleanup, withDeletionLease } from '../src/lib/admin/deletions';
 import { SqliteD1 } from './search-sqlite-d1';
 import { AuthDb } from './auth-db';
 import { eraseMoveOffers, exportMoveOffers, RECEIVED_OFFERS_SQL, RUNNING_OFFERS_SQL } from '../src/lib/channelMoveData';
@@ -4127,6 +4127,95 @@ describe('soft deletes (Recently deleted, restore, cleanup)', () => {
 		db.db.prepare("INSERT INTO search_meta (key, value, updated_at) VALUES ('admin_deletions:lease', 'gone', ?)").run(Date.now() - 16 * 60_000);
 		assert.equal('done' in (await runRetentionPurgeJob(env as never, { id: 'job-after' } as never)), true);
 		raw.playlists.delete = remove as any;
+	});
+
+	it('two passes that read the same retry row (started before, no job) purge it once: the retry moves the start on', async () => {
+		const { call, env, db } = await setup({ playlists: { pl1: { id: 'pl1', title: 'Lessons', userId: OWNER, channelId: 'ch1', videos: [] } } });
+		await call('DELETE', '/playlists/pl1');
+		await call('POST', '/deletions/playlist/pl1/purge');
+		// A purge that failed earlier: purge_started_at set, no job, not purged. Its start is "now", so the retry must
+		// still move it on (1 ms later), not write the same value
+		const now = Date.now();
+		const previous = new Date(now).toISOString();
+		db.db.prepare("UPDATE admin_deletions SET purge_started_at = ?, attempts = 1, last_error = 'R2 delete failed' WHERE kind = 'playlist'").run(previous);
+		let purges = 0;
+		const purge = async () => { purges += 1; return { state: 'purged' as const }; };
+		const release = readBarrier(db, /FROM admin_deletions\s+WHERE purged_at IS NULL AND \(purge_started_at/);
+		let a, b;
+		try {
+			[a, b] = await Promise.all([runDeletionCleanup(env as never, purge, { now }), runDeletionCleanup(env as never, purge, { now })]);
+		} finally {
+			release();
+		}
+		assert.deepEqual([a.due, b.due], [1, 1], 'both passes read the row before either claimed it');
+		assert.equal(purges, 1, 'one purge');
+		assert.equal(a.purged + b.purged, 1);
+		const row = db.db.prepare("SELECT purge_started_at, purged_at FROM admin_deletions WHERE kind = 'playlist'").get() as { purge_started_at: string; purged_at: string | null };
+		assert.equal(row.purge_started_at, new Date(Date.parse(previous) + 1).toISOString(), 'strictly newer than the one it replaced');
+		assert.ok(row.purged_at);
+	});
+
+	it('a retry that started a job records it once: a row taken over meanwhile keeps the other pass job', async () => {
+		const { call, env, db } = await setup({ playlists: { pl1: { id: 'pl1', title: 'Lessons', userId: OWNER, channelId: 'ch1', videos: [] } } });
+		await call('DELETE', '/playlists/pl1');
+		await call('POST', '/deletions/playlist/pl1/purge');
+		db.db.prepare("UPDATE admin_deletions SET purge_started_at = ? WHERE kind = 'playlist'").run(new Date(Date.now() - 3600_000).toISOString());
+		// While this pass purges, another one claims the row and records its job
+		const purge = async () => {
+			db.db.prepare("UPDATE admin_deletions SET purge_started_at = ?, purge_job_id = 'job-other' WHERE kind = 'playlist'").run(new Date(Date.now() + 1000).toISOString());
+			return { state: 'started' as const, jobId: 'job-mine' };
+		};
+		const run = await runDeletionCleanup(env as never, purge);
+		assert.equal(run.started, 0);
+		assert.equal((db.db.prepare("SELECT purge_job_id FROM admin_deletions WHERE kind = 'playlist'").get() as { purge_job_id: string }).purge_job_id, 'job-other', 'never overwritten');
+	});
+
+	it('a pass renews the lease before each row and stops once it is lost', async () => {
+		const { call, env, db } = await setup({ playlists: { pl1: { id: 'pl1', title: 'A', userId: OWNER, channelId: 'ch1', videos: [] }, pl2: { id: 'pl2', title: 'B', userId: OWNER, channelId: 'ch1', videos: [] } } });
+		for (const id of ['pl1', 'pl2']) {
+			await call('DELETE', `/playlists/${id}`);
+			await call('POST', `/deletions/playlist/${id}/purge`);
+		}
+		let purges = 0;
+		const purge = async () => {
+			purges += 1;
+			// Another holder took the lease (this one expired) after the first row
+			db.db.prepare("UPDATE search_meta SET value = 'someone-else' WHERE key = 'admin_deletions:lease'").run();
+			return { state: 'purged' as const };
+		};
+		const out = await withDeletionLease(env as never, 'me', (renew) => runDeletionCleanup(env as never, purge, { keepGoing: renew }));
+		assert.equal(purges, 1, 'the second row waits for the next pass');
+		assert.equal(out?.purged, 1);
+		// While held, renew moves the lease on
+		db.db.prepare("DELETE FROM search_meta WHERE key = 'admin_deletions:lease'").run();
+		await withDeletionLease(env as never, 'me', async (renew) => {
+			db.db.prepare("UPDATE search_meta SET updated_at = 0 WHERE key = 'admin_deletions:lease'").run();
+			assert.equal(await renew(), true);
+			assert.ok((db.db.prepare("SELECT updated_at FROM search_meta WHERE key = 'admin_deletions:lease'").get() as { updated_at: number }).updated_at > 0);
+		});
+	});
+
+	it('a stuck-job cancel only cancels the job as it was read: one a delivery or a Retry moved since is left', async () => {
+		const { env, call, db } = await setup();
+		const job = await createJob(env as never, { kind: RETENTION_PURGE_JOB, targetKind: 'video', targetId: 'retention-purge', actorId: 'retention-purge-schedule' });
+		const old = new Date(Date.now() - 2 * 3600_000).toISOString();
+		db.db.prepare("UPDATE admin_jobs SET status = 'running', updated_at = ? WHERE id = ?").run(old, job.id);
+		assert.equal((await cancelJob(env as never, job.id, undefined, { ifUpdatedAt: '2020-01-01T00:00:00.000Z' }))?.status, 'running', 'moved since: left');
+		assert.equal((await cancelJob(env as never, job.id, undefined, { ifUpdatedBefore: new Date(Date.parse(old) - 1).toISOString() }))?.status, 'running');
+		// The route: admin-api passes ifUpdatedBefore; a job that moved since answers 409 job_moved
+		const moved = await call('POST', `/jobs/${job.id}/cancel`, { ifUpdatedBefore: new Date(Date.parse(old) - 1).toISOString() }, { hold: true });
+		assert.deepEqual([moved.status, moved.body.code], [409, 'job_moved']);
+		const cancelled = await call('POST', `/jobs/${job.id}/cancel`, { ifUpdatedBefore: new Date(Date.now() - 45 * 60_000).toISOString() }, { hold: true });
+		assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
+		assert.equal(cancelled.body.result.status, 'cancelled');
+	});
+
+	it('the safety net runs on the time it was given', async () => {
+		const { env, db } = await setup();
+		const at = Date.now() - 60_000;
+		assert.equal((await runDeletionSafetyNet(env as never, at)).ran, true);
+		const last = JSON.parse((db.db.prepare("SELECT value FROM search_meta WHERE key = 'admin_deletions:last_run'").get() as { value: string }).value);
+		assert.equal(last.at, new Date(at).toISOString());
 	});
 
 	it('two cleanup passes that read the same due row purge it once: the row is claimed before its purge', async () => {

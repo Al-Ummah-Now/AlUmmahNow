@@ -58,6 +58,7 @@ function fakeVideos(clock: ReturnType<typeof fakeClock>) {
     jobGate: null as Promise<void> | null,
     jobReached: null as (() => void) | null,
     cancels: 0,
+    cancelGuards: [] as (string | null)[],
   };
   const job = () => ({ id: 'job-1', kind: RETENTION_PURGE_JOB, status: state.status, result: state.result, lastError: state.lastError, updatedAt: state.updatedAt ?? clock.now().toISOString() });
   const fetcher = {
@@ -80,6 +81,10 @@ function fakeVideos(clock: ReturnType<typeof fakeClock>) {
         return ok({ purged: [], failed: [] });
       }
       if (path === '/jobs/job-1/cancel' && init.method === 'POST') {
+        // api-videos cancels only a job that has not moved since ifUpdatedBefore
+        const before = (init.body ? JSON.parse(String(init.body)) : {}).ifUpdatedBefore as string | undefined;
+        state.cancelGuards.push(before ?? null);
+        if (!before || job().updatedAt >= before) return new Response(JSON.stringify({ success: false, code: 'job_moved', error: 'moved' }), { status: 409 });
         state.cancels += 1;
         state.status = 'cancelled';
         return ok(job());
@@ -408,6 +413,9 @@ describe('purge runs: advance', () => {
     assert.equal(done?.status, 'failed');
     assert.equal(done?.steps.content?.code, 'job_stuck');
     assert.equal(videos.state.cancels, 1, 'the stuck job is cancelled, so it never runs beside the next one');
+    // Only while it has not moved for the stuck window: api-videos gets the bound
+    // (advance() moved the clock on by POLL_ADVANCE_MS + 1 s after the read)
+    assert.equal(videos.state.cancelGuards[0], new Date(clock.t - POLL_ADVANCE_MS - 1000 - RETENTION_PURGE_JOB_STUCK_MS).toISOString());
   });
 
   it('a transient error reading the job is waiting, until the job has not been seen for the stuck window', async () => {
@@ -422,6 +430,31 @@ describe('purge runs: advance', () => {
     const stuck = await advance(run.id);
     assert.equal(stuck?.status, 'failed');
     assert.equal(stuck?.steps.content?.code, 'job_stuck');
+    assert.equal(videos.calls.filter((c) => c.path === '/jobs/job-1/cancel').length, 0, 'a job that could not be read is never cancelled');
+  });
+
+  it('a stuck-job cancel leaves a job that moved since alone (api-videos refuses it)', async () => {
+    const { videos, advance, start, clock } = setup();
+    const { run } = await start('restorable');
+    await advance(run.id);
+    videos.state.updatedAt = clock.now().toISOString();
+    clock.tick(RETENTION_PURGE_JOB_STUCK_MS + 60_000);
+    // Revived just now by a Retry, though the read said otherwise: the guard refuses, the step still fails as stuck
+    const revived = videos.state.updatedAt;
+    videos.state.updatedAt = clock.now().toISOString();
+    const original = videos.fetcher.fetch.bind(videos.fetcher);
+    let first = true;
+    videos.fetcher.fetch = async (input: string, init?: RequestInit) => {
+      if (first && new URL(input).pathname.endsWith('/jobs/job-1')) {
+        first = false;
+        return new Response(JSON.stringify({ success: true, result: { id: 'job-1', kind: RETENTION_PURGE_JOB, status: 'running', result: null, lastError: null, updatedAt: revived } }), { status: 200 });
+      }
+      return original(input, init);
+    };
+    const done = await advance(run.id);
+    assert.equal(done?.steps.content?.code, 'job_stuck');
+    assert.equal(videos.state.cancels, 0, 'the job that moved was not cancelled');
+    assert.equal(videos.state.cancelGuards.length, 1);
   });
 
   it('with no sighting of the job saved, the stuck window counts from the run as read, not from this claim', async () => {
@@ -510,6 +543,22 @@ describe('purge runs: two advancers', () => {
     assert.equal(done?.status, 'succeeded');
     assert.equal(done?.steps.content?.checking, undefined, 'cleared by the save');
     assert.equal((await getPurgeRun(db as never, run.id))?.steps.content?.checking, undefined);
+  });
+
+  it('a run whose advancer stopped mid-read is taken again once stale, and finishes', async () => {
+    const { db, env, videos, start, clock, advance } = setup();
+    const { run } = await start('restorable');
+    await advance(run.id);
+    // The advancer died after its claim: checking left set
+    await db.prepare("UPDATE retention_purge_runs SET steps = json_set(steps, '$.content.checking', json('true')), updated_at = ? WHERE id = ?").bind(clock.now().toISOString(), run.id).run();
+    clock.tick(5_000);
+    assert.equal((await advancePurgeRun(env, run.id, { clock: clock.now }))?.steps.content?.checking, true, 'not yet');
+    clock.tick(STALE_MS);
+    assert.equal(waitsOnJob(await getPurgeRun(db as never, run.id), clock.t), true);
+    videos.state.status = 'succeeded';
+    const done = await advancePurgeRun(env, run.id, { clock: clock.now });
+    assert.equal(done?.status, 'succeeded');
+    assert.equal(done?.steps.content?.checking, undefined);
   });
 
   it('an advancer never takes a run another one is running mid-step', async () => {
@@ -621,6 +670,9 @@ describe('purge runs: schedule and resume', () => {
     assert.equal(waitsOnJob(checking as never, later), false, 'a read in flight is not read again');
     assert.equal(claimable(checking as never, later), false);
     assert.equal(claimable(checking as never, Date.parse('2026-12-09T10:00:00.000Z') + STALE_MS), true, 'until it is stale');
+    // A read that never came back (its advancer stopped): the card's polling takes it once stale, not only the cron
+    assert.equal(waitsOnJob(checking as never, Date.parse('2026-12-09T10:00:00.000Z') + STALE_MS - 1), false);
+    assert.equal(waitsOnJob(checking as never, Date.parse('2026-12-09T10:00:00.000Z') + STALE_MS), true);
   });
 });
 

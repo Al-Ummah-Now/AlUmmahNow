@@ -205,10 +205,14 @@ const waitingOnJob = (run: RetentionPurgeRun): boolean => run.status === 'runnin
 
 /**
  * Waiting on the videos job and free to read it: quiet for POLL_ADVANCE_MS and nobody reading it right now
- * (steps.content.checking marks a read in flight; only STALE_MS takes over a read that never came back).
+ * (steps.content.checking marks a read in flight; a read that never came back is taken after STALE_MS).
  */
 export function waitsOnJob(run: RetentionPurgeRun | null, now = Date.now()): boolean {
-  return !!run && waitingOnJob(run) && !run.steps.content?.checking && now - Date.parse(run.updatedAt) >= POLL_ADVANCE_MS;
+  if (!run || !waitingOnJob(run)) return false;
+  const idle = now - Date.parse(run.updatedAt);
+  // A read in flight is left alone; one that never came back (its advancer stopped) is taken once stale, so the
+  // open card recovers it without waiting for the 5-minute cron
+  return run.steps.content?.checking ? idle >= STALE_MS : idle >= POLL_ADVANCE_MS;
 }
 
 /**
@@ -298,9 +302,11 @@ async function runStep(env: RetentionPurgeEnv, run: RetentionPurgeRun, step: Ret
       }
       const seenAt = run.steps.content?.jobSeenAt ?? readAt;
       const stuck = (since: string) => now.getTime() - Date.parse(since) > RETENTION_PURGE_JOB_STUCK_MS;
-      // A stuck job is cancelled (best effort), so it never runs on beside the next run's job
+      // A stuck job is cancelled (best effort), so it never runs on beside the next run's job; only when it has not
+      // moved for the stuck window (api-videos checks), so a job a Retry or a late delivery revived is left alone
       const cancelStuck = async () => {
-        await callVideos(env, `/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST', actorId: run.actorId ?? SCHEDULE_ACTOR }).catch((error) =>
+        const ifUpdatedBefore = new Date(now.getTime() - RETENTION_PURGE_JOB_STUCK_MS).toISOString();
+        await callVideos(env, `/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST', actorId: run.actorId ?? SCHEDULE_ACTOR, json: { ifUpdatedBefore } }).catch((error) =>
           logger.warn('[RetentionPurge] Stuck videos job not cancelled', { runId: run.id, jobId, error: errorText(error) }),
         );
       };
@@ -313,7 +319,7 @@ async function runStep(env: RetentionPurgeEnv, run: RetentionPurgeRun, step: Ret
         // Busy or down for a moment: still waiting, unless the job has not been seen for the stuck window
         logger.warn('[RetentionPurge] Videos job not read; waiting', { runId: run.id, jobId, error: errorText(error) });
         if (stuck(seenAt)) {
-          await cancelStuck();
+          // Not cancelled: a job we could not read may well be alive (the read failed, not the job)
           return failure('job_stuck', `The videos purge job could not be read since ${seenAt}`, { jobId, jobSeenAt: seenAt });
         }
         return { purged: 0, failed: 0, jobId, jobSeenAt: seenAt, waiting: true };

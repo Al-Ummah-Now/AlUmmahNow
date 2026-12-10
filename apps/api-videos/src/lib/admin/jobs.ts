@@ -385,14 +385,16 @@ export async function retryJob(env: JobEnv, id: string, opts: { allowCancelled?:
  * delivery already running finishes its current step, and nothing after it runs. Retry starts it again
  * from the step it reached (handlers are idempotent and keep their progress in params).
  */
-export async function cancelJob(env: JobEnv, id: string, by?: AdminJobLogEntry['by']): Promise<AdminJob | null> {
+export async function cancelJob(env: JobEnv, id: string, by?: AdminJobLogEntry['by'], opts: { ifUpdatedAt?: string; ifUpdatedBefore?: string } = {}): Promise<AdminJob | null> {
 	const job = await getJob(env, id);
 	if (!job || !canCancel(job)) return job;
 	const at = now();
-	// Only while it is still unfinished: a delivery that finished it meanwhile wins, and the caller sees the job as it is
+	// Only while it is still unfinished (a delivery that finished it meanwhile wins, and the caller sees the job as it
+	// is), and, for a stuck-job cancel, only while it has not moved since: ifUpdatedAt (as read) or ifUpdatedBefore
+	const fence = (opts.ifUpdatedAt !== undefined ? ' AND updated_at = ?' : '') + (opts.ifUpdatedBefore !== undefined ? ' AND updated_at < ?' : '');
 	const out = await db(env)
-		.prepare("UPDATE admin_jobs SET status = 'cancelled', finished_at = ?, next_run_at = NULL, updated_at = ? WHERE id = ? AND status IN ('queued', 'running', 'retrying')")
-		.bind(at, at, job.id)
+		.prepare(`UPDATE admin_jobs SET status = 'cancelled', finished_at = ?, next_run_at = NULL, updated_at = ? WHERE id = ? AND status IN ('queued', 'running', 'retrying')${fence}`)
+		.bind(at, at, job.id, ...(opts.ifUpdatedAt !== undefined ? [opts.ifUpdatedAt] : []), ...(opts.ifUpdatedBefore !== undefined ? [opts.ifUpdatedBefore] : []))
 		.run();
 	if (Number((out as { meta?: { changes?: number } } | undefined)?.meta?.changes ?? 0) === 0) return getJob(env, id);
 	await publishAdminLiveFor(env, 'jobs', isSuperAdminOnlyJob(job.kind), jobLiveEvent(job, 'cancelled', job.attempts));
