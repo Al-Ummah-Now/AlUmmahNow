@@ -41,7 +41,7 @@ export default async function IndicesPage() {
       {stats && (
         <>
           <dl className="grid grid-cols-1 sm:grid-cols-3 gap-6 mb-8">
-            <HelpCard as="div" help="operations.indices-total" className={cardClass} data-testid="indices-total-videos">
+            <HelpCard as="div" dl help="operations.indices-total" className={cardClass} data-testid="indices-total-videos">
               <dt className="text-fg-muted text-sm font-medium">{t('indices.totalVideos')}</dt>
               <dd className="text-3xl font-bold text-fg mt-2" data-value={stats.totalVideos} data-counted={stats.totalVideosCounted === false ? 'false' : 'true'}>
                 {stats.totalVideosCounted === false ? (

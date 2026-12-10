@@ -104,7 +104,7 @@ export default async function AbusePage({ searchParams }: PageProps) {
             <h2 id="abuse-totals-title" className="text-xl font-semibold text-fg mb-3">{t('abusePage.totals')}</h2>
             <dl className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
               {ABUSE_KINDS.map((kind) => (
-                <HelpCard as="div" help="operations.abuse-total" key={kind} className={`${cardClass} !p-4`} data-testid={`abuse-total-${kind}`}>
+                <HelpCard as="div" dl help="operations.abuse-total" key={kind} className={`${cardClass} !p-4`} data-testid={`abuse-total-${kind}`}>
                   <dt className="text-sm text-fg-muted">{kindLabel(kind)}</dt>
                   <dd className="text-2xl font-semibold text-fg tabular-nums">{number(summary!.totals[kind] ?? 0)}</dd>
                 </HelpCard>

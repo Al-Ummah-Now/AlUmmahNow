@@ -183,6 +183,9 @@
   display: inline-flex;
 }
 .aun-help-card > .aun-card-help + * { padding-inline-end: 30px; }
+/* A <dt>/<dd> group in a <dl> holds only <dt> and <dd>: its "!" is in a trailing <dd>, same corner */
+.aun-help-card-dl > :first-child { padding-inline-end: 30px; }
+.aun-card-help-dd { margin: 0; }
 .aun-card-help-btn { font-size: 14px; }
 /* The "!" as generated content: the card's text (and a test reading it) never gains a stray "!" */
 .aun-card-help-btn::after { content: '!'; }

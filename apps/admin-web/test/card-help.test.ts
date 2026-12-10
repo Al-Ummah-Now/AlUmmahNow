@@ -28,7 +28,7 @@ import { bubblePlacement, nextMarkIndex, nextTipMode, type TipEvent, type TipMod
 import { HelpCard } from '../src/components/help/HelpCard';
 import { ChartTips, Tip } from '../src/components/help/Tip';
 import { renderStatic } from './support/render';
-import { SRC, scanCovered, scanSource } from './support/card-help-scan';
+import { SRC, attr, isCardClass, scanCovered, scanSource } from './support/card-help-scan';
 
 (globalThis as unknown as { React: unknown }).React = React;
 
@@ -172,6 +172,15 @@ describe('the card "!" and tooltips as rendered', () => {
       assert.doesNotMatch(html, /\stitle="/);
     });
   }
+
+  it('a <dl> group card holds only <dt> and <dd>: its "!" is in a trailing <dd>', () => {
+    const html = renderStatic(
+      React.createElement('dl', null, React.createElement(HelpCard, { as: 'div', dl: true, help: 'costs.budget' }, React.createElement('dt', null, 'Term'), React.createElement('dd', null, '1'))),
+      'en',
+    );
+    assert.match(html, /^<dl><div class="aun-help-card aun-help-card-dl " data-help-card="costs.budget"><dt>Term<\/dt><dd>1<\/dd><dd class="aun-card-help-dd"><span class="aun-card-help"[^>]*>/);
+    assert.match(html, /<\/span><\/dd><\/div><\/dl>$/);
+  });
 
   it('a tag keeps its own text: the tooltip is its next sibling, it is focusable and described by it', () => {
     const html = renderStatic(React.createElement(Tip, { help: 'costs.provenance', className: 'cost-pill', 'data-testid': 'p' }, 'Final'), 'en');
@@ -339,6 +348,26 @@ describe('coverage: every card, tag, icon, colour, bar and chart on the covered 
     assert.deepEqual(scan('<TimeSeriesChart help="operations.metric-chart" title="t" />'), []);
     assert.deepEqual(scan('<Chip tone="bad">Failed</Chip>'), ['chip']);
     assert.deepEqual(scan('<Chip tone="bad" help="operations.job-status">Failed</Chip>'), []);
+  });
+
+  it('a card that is a <dt>/<dd> group in a <dl> takes dl, so its "!" is not a stray child of the group', () => {
+    const tile = (props: string) => `<dl><HelpCard as="div"${props} help="operations.dlq" className="p-4"><dt>DLQ</dt><dd>{n}</dd>{sub && <dd>{sub}</dd>}</HelpCard></dl>`;
+    assert.deepEqual(scan(tile('')), ['dl']);
+    assert.deepEqual(scan(tile(' dl')), []);
+    // A <dl> deeper inside the card is the card's content, not the card
+    assert.deepEqual(scan('<HelpCard help="operations.dlq" className="p-4"><h2>Totals</h2><dl><div><dt>a</dt><dd>1</dd></div></dl></HelpCard>'), []);
+    assert.deepEqual(scan('<HelpCard help="operations.dlq" className="p-4"><Row /><p>x</p></HelpCard>'), []);
+  });
+
+  it('reads attributes and classes without building a pattern from them', () => {
+    assert.equal(attr('<x help="a.b" data-help="c">', 'help'), 'a.b');
+    assert.equal(attr("<x data-help='c'>", 'help'), null);
+    assert.equal(attr('<x help={`a.b`}>', 'help'), 'a.b');
+    assert.equal(attr('<x help={id}>', 'help'), '{expr}');
+    assert.equal(attr('<x title="a\\b(">', 'title'), 'a\\b(');
+    assert.ok(isCardClass('rounded-lg border bg-surface p-4'));
+    assert.ok(isCardClass('`${x} cost-panel`'));
+    assert.ok(!isCardClass('cost-panel-x p-4'));
   });
 
   it('browser title tooltips fail; an exemption needs its reason', () => {
