@@ -437,4 +437,12 @@ describe('coverage: every card, tag, icon, colour, bar and chart on the covered 
     // A type argument is not JSX
     assert.deepEqual(scan('const [m, setM] = useState<Mode>("x");'), []);
   });
+
+  it('a button may exempt the tags inside it once, with a reason; tags after it still need tooltips', () => {
+    const tag = '<span className="rounded-full border px-2 text-xs">Off</span>';
+    assert.deepEqual(scan(`<button>${tag}</button>`), ['sign']);
+    assert.deepEqual(scan(`<div><button data-help-exempt-within="tags name the rule it opens"><span>${tag}</span></button>${tag}</div>`), ['sign']);
+    assert.deepEqual(scan(`<button data-help-exempt-within="">${tag}</button>`), ['exempt']);
+    assert.deepEqual(scan(`<div data-help-exempt-within="the row's own label">${tag}<svg viewBox="0 0 1 1" /></div>`), []);
+  });
 });
