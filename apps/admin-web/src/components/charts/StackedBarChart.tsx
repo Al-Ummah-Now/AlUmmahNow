@@ -8,6 +8,7 @@
  */
 import { labelIndices, metaSeparator, niceScale, numberFormat } from '@al-ummah/shared-types';
 import { ChartTips, Tip } from '@/components/help/Tip';
+import { stackTable } from '@/components/stack-table';
 import type { HelpId } from '@/lib/help/ids';
 
 export interface StackedSeries {
@@ -211,27 +212,27 @@ export function StackedBarChart({ help, title, days, series, locale, format, day
       <details className="mt-2 text-sm">
         <summary className="cursor-pointer text-fg-muted underline">{labels.table}</summary>
         <div className="relative overflow-x-auto">
-          <table className="mt-2 w-full whitespace-nowrap">
+          <table {...stackTable.table} className={`mt-2 w-full md:whitespace-nowrap ${stackTable.className}`}>
             {labels.tableUnit && <caption className="mt-1 text-start text-xs text-fg-muted">{labels.tableUnit}</caption>}
-            <thead>
-              <tr className="text-fg-muted">
-                <th scope="col" className="p-1 text-start font-medium">{labels.day}</th>
+            <thead {...stackTable.rowgroup}>
+              <tr {...stackTable.row} className="text-fg-muted">
+                <th {...stackTable.columnheader} scope="col" className="p-1 text-start font-medium">{labels.day}</th>
                 {series.map((s) => (
-                  <th key={s.key} scope="col" className="p-1 text-end font-medium">{s.label}</th>
+                  <th {...stackTable.columnheader} key={s.key} scope="col" className="p-1 text-end font-medium">{s.label}</th>
                 ))}
-                <th scope="col" className="p-1 text-end font-medium">{labels.total}</th>
-                {dayNote && dayNoteLabel && <th scope="col" className="p-1 text-end font-medium">{dayNoteLabel}</th>}
+                <th {...stackTable.columnheader} scope="col" className="p-1 text-end font-medium">{labels.total}</th>
+                {dayNote && dayNoteLabel && <th {...stackTable.columnheader} scope="col" className="p-1 text-end font-medium">{dayNoteLabel}</th>}
               </tr>
             </thead>
-            <tbody>
+            <tbody {...stackTable.rowgroup}>
               {days.map((day, i) => (
-                <tr key={day} className="border-t border-border">
-                  <th scope="row" className="p-1 text-start font-normal">{dayLabel(day)}</th>
+                <tr {...stackTable.row} key={day} className="border-t border-border">
+                  <th {...stackTable.rowheader} scope="row" className="p-1 text-start font-normal">{dayLabel(day)}</th>
                   {series.map((s) => (
-                    <td key={s.key} className="p-1 text-end tabular-nums">{(tableFormat ?? format)(s.values[i] ?? 0)}</td>
+                    <td {...stackTable.cell(s.label)} key={s.key} className="p-1 text-end tabular-nums">{(tableFormat ?? format)(s.values[i] ?? 0)}</td>
                   ))}
-                  <td className="p-1 text-end tabular-nums font-medium">{(tableFormat ?? format)(totals[i])}</td>
-                  {dayNote && dayNoteLabel && <td className="p-1 text-end">{dayNote(i) ?? ''}</td>}
+                  <td {...stackTable.cell(labels.total)} className="p-1 text-end tabular-nums font-medium">{(tableFormat ?? format)(totals[i])}</td>
+                  {dayNote && dayNoteLabel && <td {...stackTable.cell(dayNoteLabel)} className="p-1 text-end">{dayNote(i) ?? ''}</td>}
                 </tr>
               ))}
             </tbody>
