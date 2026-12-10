@@ -70,7 +70,7 @@ test.describe('R2 backfill page', () => {
     await page.goto('/media/backfill');
     const libraries = page.getByTestId('backfill-library');
     await expect(libraries.first()).toBeVisible();
-    const primary = libraries.filter({ hasText: 'Current uploads' });
+    const primary = libraries.filter({ has: page.getByText('Current uploads', { exact: true }) });
     await expect(primary).toHaveCount(1);
     await expect(primary.getByTestId('backfill-retire-go')).toHaveCount(0);
   });
