@@ -39,6 +39,11 @@ export const ADMIN_HELP_USED_IDS: Record<string, readonly string[]> = {
     'platform.qaf.limits',
     'platform.rateLimits.perMinute',
     'platform.retention.errorDays',
+    'platform.retention.purgeErrors',
+    'platform.retention.purgeNow',
+    'platform.retention.purgeProgress',
+    'platform.retention.purgeRestorable',
+    'platform.retention.purgeStatus',
     'platform.retention.restoreDays',
     'platform.youtubeImport.clientId',
     'platform.youtubeImport.clientSecret'
