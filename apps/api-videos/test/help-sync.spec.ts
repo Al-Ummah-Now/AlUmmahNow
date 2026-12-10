@@ -2,38 +2,62 @@
  * Help sync (wiki AUN-ADMIN-HELP AH-22): the admin guide copied from the wiki's help-dist into
  * global_settings, through the real admin-jobs consumer (node:sqlite admin_jobs) with GitHub mocked.
  * Covers the five steps, the scheduled check, a copy that fails its check, GitHub's cache serving two
- * builds, and the clean-up of old copies.
+ * builds, the clean-up of old copies, the Errors page items (opened and closed, as posted to the ingest URL),
+ * retries and the run that gives up, the pause after a failure, size caps, one run at a time, and reading
+ * GitHub pinned to the help-dist commit.
  */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { afterEach, describe, it } from 'node:test';
 import { ADMIN_HELP_USED_IDS, adminHelpKeys, type AdminJob, type AdminHelpCheckStatus, type AdminHelpPointer, type AdminHelpSyncProgress } from '@al-ummah/shared-types';
 import { getJob, handleAdminJobBatch, type JobMessage } from '../src/lib/admin/jobs';
-import { HELP_SYNC_TARGET, checkHelpWiki, helpCheckDue, runHelpSyncJob, startHelpSync } from '../src/lib/help/sync';
+import { createJob } from '../src/lib/admin/jobs';
+import { HELP_SYNC_FAILED_PAUSE_MS, HELP_SYNC_JOB, HELP_SYNC_LEASE_KEY, HELP_SYNC_TARGET, checkHelpWiki, flagHelpSyncFailed, helpCheckDue, runHelpSyncJob, startHelpSync } from '../src/lib/help/sync';
 import { SqliteD1 } from './search-sqlite-d1';
 
 const DIST = 'https://help-dist.test/dist';
+const INGEST = 'https://admin.api.qa.example/internal/errors';
+/** What the job posted to the Errors ingest URL: needs-action items opened, keys resolved */
+let ingest: { events?: { action?: { key?: string; title?: string; retry?: { path?: string } } }[]; resolved?: { key: string }[] }[] = [];
 const keys = adminHelpKeys('videos-admin');
 const realFetch = globalThis.fetch;
 afterEach(() => {
 	globalThis.fetch = realFetch;
+	ingest = [];
 });
+/** The Errors ingest posts are sent without waiting: let them land. */
+const settle = async () => {
+	for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+};
+const opened = () => ingest.flatMap((b) => b.events ?? []).filter((e) => e.action?.key === 'help-sync');
+const closed = () => ingest.flatMap((b) => b.resolved ?? []).filter((r) => r.key === 'help-sync');
+/** Records an Errors ingest post; true when `url` was one. */
+async function recordIngest(url: string, init?: RequestInit): Promise<boolean> {
+	if (url !== INGEST) return false;
+	ingest.push(JSON.parse(String(init?.body)));
+	return true;
+}
 
 /** An R2 bucket in memory that keeps bytes, metadata and lists like R2. */
 class Bucket {
-	objects = new Map<string, { body: Uint8Array; customMetadata?: Record<string, string> }>();
+	objects = new Map<string, { body: Uint8Array; etag: string; customMetadata?: Record<string, string> }>();
+	private writes = 0;
 	async get(key: string) {
 		const o = this.objects.get(key);
 		if (!o) return null;
-		return { key, customMetadata: o.customMetadata, json: async () => JSON.parse(new TextDecoder().decode(o.body)), text: async () => new TextDecoder().decode(o.body), arrayBuffer: async () => o.body.buffer };
+		return { key, etag: o.etag, customMetadata: o.customMetadata, json: async () => JSON.parse(new TextDecoder().decode(o.body)), text: async () => new TextDecoder().decode(o.body), arrayBuffer: async () => o.body.buffer };
 	}
 	async head(key: string) {
 		const o = this.objects.get(key);
-		return o ? { key, customMetadata: o.customMetadata } : null;
+		return o ? { key, etag: o.etag, customMetadata: o.customMetadata } : null;
 	}
-	async put(key: string, value: string | ArrayBuffer, opts?: { customMetadata?: Record<string, string> }) {
+	/** R2's conditional put: null when `onlyIf` does not hold */
+	async put(key: string, value: string | ArrayBuffer, opts?: { customMetadata?: Record<string, string>; onlyIf?: { etagMatches?: string; etagDoesNotMatch?: string } }) {
+		const have = this.objects.get(key);
+		if (opts?.onlyIf?.etagMatches !== undefined && have?.etag !== opts.onlyIf.etagMatches) return null;
+		if (opts?.onlyIf?.etagDoesNotMatch === '*' && have) return null;
 		const body = typeof value === 'string' ? new TextEncoder().encode(value) : new Uint8Array(value);
-		this.objects.set(key, { body, customMetadata: opts?.customMetadata });
+		this.objects.set(key, { body, etag: `e${++this.writes}`, customMetadata: opts?.customMetadata });
 		return { key };
 	}
 	async delete(keys: string | string[]) {
@@ -56,7 +80,10 @@ class Bucket {
 const sha = (b: Uint8Array | string) => createHash('sha256').update(b).digest('hex');
 
 /** A help-dist build like the wiki's scripts/help/build.mjs makes. */
-function build(commit: string, opts: { pictures?: number; dropId?: string; arExtraPage?: boolean } = {}) {
+/** A tiny file with WebP's RIFF … WEBP header */
+const webp = (text: string) => new Uint8Array([...new TextEncoder().encode('RIFF'), 0, 0, 0, 0, ...new TextEncoder().encode('WEBP'), ...new TextEncoder().encode(text)]);
+
+function build(commit: string, opts: { pictures?: number; dropId?: string; arExtraPage?: boolean; notWebp?: boolean } = {}) {
 	const used = ADMIN_HELP_USED_IDS['videos-admin'] ?? [];
 	const page = (locale: string, id = 'platform.settings') => ({
 		id,
@@ -103,11 +130,11 @@ function build(commit: string, opts: { pictures?: number; dropId?: string; arExt
 	const pictures: Record<string, string> = {};
 	for (let i = 0; i < (opts.pictures ?? 0); i++) {
 		const name = `shot-${i}.en.desktop.dark.webp`;
-		const body = new TextEncoder().encode(`webp ${commit} ${i}`);
+		const body = opts.notWebp ? new TextEncoder().encode(`<svg onload=x> ${commit} ${i}`) : webp(`${commit} ${i}`);
 		files.set(`pictures/${name}`, body);
 		pictures[name] = sha(body).slice(0, 16);
 	}
-	const manifest = { schema: 1, app: 'videos-admin', commit, commitDate: '2026-12-09T10:00:00Z', builtAt: '2026-12-09T10:01:00Z', repo: 'Al-Ummah-Now/AlUmmahNowWiki', pages: 1, bundles, pictures, ids: ['platform.settings', ...used] };
+	const manifest = { schema: 1, app: 'videos-admin', commit, commitDate: '2026-12-09T10:00:00Z', repo: 'Al-Ummah-Now/AlUmmahNowWiki', pages: 1, bundles, pictures, ids: ['platform.settings', ...used] };
 	files.set('manifest.json', new TextEncoder().encode(JSON.stringify(manifest)));
 	return { files, manifest };
 }
@@ -116,8 +143,9 @@ function build(commit: string, opts: { pictures?: number; dropId?: string; arExt
 function serve(current: () => Map<string, Uint8Array>, calls: string[] = []) {
 	globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 		const url = String(input);
+		if (await recordIngest(url, init)) return new Response(null, { status: 202 });
 		calls.push(url);
-		if (!url.startsWith(`${DIST}/videos-admin/`)) return new Response(null, { status: 202 }); // error ingest
+		if (!url.startsWith(`${DIST}/videos-admin/`)) return new Response(null, { status: 404 });
 		const file = url.slice(`${DIST}/videos-admin/`.length);
 		const body = current().get(file);
 		if (!body) return new Response('not found', { status: 404 });
@@ -138,7 +166,7 @@ function setup() {
 		ADMIN_JOBS_QUEUE: { async send(body: unknown, o?: { delaySeconds?: number }) { queue.push({ body, delaySeconds: o?.delaySeconds }); } },
 		global_settings: bucket,
 		HELP_DIST_URL: DIST,
-		ERRORS_INGEST_URL: 'https://admin.api.qa.example/internal/errors',
+		ERRORS_INGEST_URL: INGEST,
 		INTERNAL_API_KEY: 'test-key',
 		ENVIRONMENT: 'qa',
 	};
@@ -156,7 +184,10 @@ async function drain(env: object, queue: { body: unknown; delaySeconds?: number 
 		for (;;) {
 			let retried = false;
 			const msg: JobMessage = { body, attempts, ack() {}, retry() { retried = true; } };
-			await handleAdminJobBatch({ messages: [msg] }, env as never, { 'help.sync': (e, j) => runHelpSyncJob(e as never, j) }, async () => undefined);
+			// onFailed as index.ts wires it: the help sync flags its own Errors item
+			await handleAdminJobBatch({ messages: [msg] }, env as never, { 'help.sync': (e, j) => runHelpSyncJob(e as never, j) }, async (job, error) => {
+				if (job.kind === HELP_SYNC_JOB) flagHelpSyncFailed(env as never, job, error);
+			});
 			if (!retried || attempts > 5) break;
 			attempts++;
 		}
@@ -269,7 +300,17 @@ describe('help sync', () => {
 		const waiting = (await getJob(env as never, job.id))!;
 		assert.equal(waiting.params.step, 'manifest');
 		assert.equal(waiting.params.tries, 1);
+		// Starting again: every step is to do again
+		assert.deepEqual((waiting.result as unknown as AdminHelpSyncProgress).steps.map((st) => st.state), ['pending', 'pending', 'pending', 'pending', 'pending']);
 		stale = false;
+		// The count goes with the run through every step
+		const resumed = waits.splice(0);
+		await drain(env, resumed, 1);
+		const download = (await getJob(env as never, job.id))!;
+		assert.equal(download.params.step, 'download');
+		assert.equal(download.params.tries, 1);
+		await drain(env, waits, 1);
+		assert.equal((await getJob(env as never, job.id))!.params.tries, 1, 'check');
 		await drain(env, waits);
 		assert.equal((await getJob(env as never, job.id))!.status, 'succeeded');
 		assert.equal((bucket.json(keys.current) as AdminHelpPointer).commit, next.manifest.commit);
@@ -325,7 +366,7 @@ describe('help sync', () => {
 
 	it('the scheduled check records a wiki it cannot read, and queues a run (to be flagged) after 3 failures', async () => {
 		const { queue, bucket, env } = setup();
-		globalThis.fetch = (async (input: RequestInfo | URL) => (String(input).startsWith(DIST) ? new Response('down', { status: 503 }) : new Response(null, { status: 202 }))) as typeof fetch;
+		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => ((await recordIngest(String(input), init)) ? new Response(null, { status: 202 }) : new Response('down', { status: 503 }))) as typeof fetch;
 		const t = Date.parse('2026-12-09T10:00:00Z');
 		for (let i = 1; i <= 2; i++) {
 			const s = (await checkHelpWiki(env as never, t + i * 300_000))!;
@@ -337,6 +378,340 @@ describe('help sync', () => {
 		await checkHelpWiki(env as never, t + 900_000);
 		assert.equal(queue.length, 1);
 		assert.equal((bucket.json(keys.status) as AdminHelpCheckStatus).failures, 3);
+	});
+
+	it('opens one Errors item with Sync now when the copy fails its check, and closes it when a run works again', async () => {
+		const used = ADMIN_HELP_USED_IDS['videos-admin'] ?? [];
+		const { queue, bucket, env } = setup();
+		let live = build('b'.repeat(40), { dropId: used[0] }).files;
+		serve(() => live);
+		const failed = await only(env);
+		await drain(env, queue);
+		await settle();
+		assert.equal((await getJob(env as never, failed.id))!.status, 'failed');
+		assert.equal(opened().length, 1);
+		assert.equal(opened()[0]!.action!.title, 'The admin guide from the wiki failed its check');
+		assert.equal(opened()[0]!.action!.retry!.path, '/internal/help/sync');
+		assert.deepEqual((await getJob(env as never, failed.id))!.params, { step: 'manifest', force: true }, 'Retry reads the wiki again');
+		assert.equal(closed().length, 0);
+
+		live = build('c'.repeat(40)).files;
+		await only(env);
+		await drain(env, queue);
+		await settle();
+		assert.equal((bucket.json(keys.current) as AdminHelpPointer).commit, 'c'.repeat(40));
+		assert.equal(closed().length, 1, 'the run that switched closed the item');
+	});
+
+	it('closes the Errors item when a run or a check finds the admin already shows the wiki', async () => {
+		const { queue, bucket, env } = setup();
+		const a = build('a'.repeat(40));
+		serve(() => a.files);
+		await only(env);
+		await drain(env, queue);
+		ingest = [];
+		// A scheduled run that finds nothing new: the unchanged path
+		await startHelpSync(env as never, 'system', { scheduled: true });
+		await drain(env, queue);
+		await settle();
+		assert.equal(closed().length, 1);
+		// A check that could not read the wiki, then can again
+		ingest = [];
+		await bucket.put(keys.status, JSON.stringify({ checkedAt: '2026-12-09T10:00:00Z', etag: null, result: 'error', commit: 'a'.repeat(40), error: 'GitHub answered 503', failures: 2 }));
+		assert.equal((await checkHelpWiki(env as never))!.result, 'unchanged');
+		await settle();
+		assert.equal(closed().length, 1);
+		// And no more once it is settled
+		assert.equal((await checkHelpWiki(env as never))!.result, 'unchanged');
+		await settle();
+		assert.equal(closed().length, 1);
+	});
+
+	it('retries a step GitHub answered 503 for, with the same params, and finishes', async () => {
+		const { queue, bucket, env } = setup();
+		const a = build('a'.repeat(40));
+		let failures = 2;
+		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = String(input);
+			if (await recordIngest(url, init)) return new Response(null, { status: 202 });
+			const file = url.slice(`${DIST}/videos-admin/`.length);
+			if (file === 'bundle.ar.json' && failures-- > 0) return new Response('busy', { status: 503 });
+			return new Response(a.files.get(file) ?? null, { status: a.files.has(file) ? 200 : 404 });
+		}) as typeof fetch;
+		const job = await only(env);
+		await drain(env, queue);
+		const done = (await getJob(env as never, job.id))!;
+		assert.equal(done.status, 'succeeded', String(done.lastError));
+		assert.equal((bucket.json(keys.current) as AdminHelpPointer).commit, a.manifest.commit);
+		await settle();
+		assert.equal(opened().length, 0);
+	});
+
+	it('gives up after the last attempt: failed, flagged with Sync now, the lease freed, its Retry from the manifest', async () => {
+		const { queue, env, sql } = setup();
+		const a = build('a'.repeat(40));
+		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = String(input);
+			if (await recordIngest(url, init)) return new Response(null, { status: 202 });
+			const file = url.slice(`${DIST}/videos-admin/`.length);
+			if (file === 'bundle.en.json') return new Response('down', { status: 503 });
+			return new Response(a.files.get(file) ?? null, { status: a.files.has(file) ? 200 : 404 });
+		}) as typeof fetch;
+		const job = await only(env);
+		await drain(env, queue);
+		await settle();
+		const failed = (await getJob(env as never, job.id))!;
+		assert.equal(failed.status, 'failed');
+		assert.equal(failed.attempts, 6);
+		assert.match(String(failed.lastError), /GitHub answered 503 for the en guide/);
+		assert.deepEqual(failed.params, { step: 'manifest', force: true });
+		assert.equal((failed.result as unknown as AdminHelpSyncProgress).steps.find((st) => st.id === 'download')!.state, 'failed');
+		assert.equal(opened().length, 1);
+		assert.equal(opened()[0]!.action!.title, 'The admin guide could not be synced from the wiki');
+		const lease = sql.db.prepare('SELECT value FROM search_meta WHERE key = ?').get(HELP_SYNC_LEASE_KEY) as { value: string };
+		assert.equal(lease.value, '');
+	});
+
+	it('holds a scheduled run back for 30 minutes after one failed on the same commit; a new commit or Sync now goes at once', async () => {
+		const used = ADMIN_HELP_USED_IDS['videos-admin'] ?? [];
+		const { queue, env } = setup();
+		let live = build('b'.repeat(40), { dropId: used[0] }).files;
+		serve(() => live);
+		const t = Date.now() + 60_000;
+		assert.equal((await checkHelpWiki(env as never, t))!.result, 'queued');
+		await drain(env, queue);
+		// The same broken commit, within 30 minutes: held
+		const held = (await checkHelpWiki(env as never, t + 5 * 60_000))!;
+		assert.equal(held.result, 'error');
+		assert.match(String(held.error), /the last sync of bbbbbbb failed/);
+		assert.equal(queue.length, 0);
+		// A new commit within the pause: tried at once
+		live = build('c'.repeat(40)).files;
+		const fresh = (await checkHelpWiki(env as never, t + 6 * 60_000))!;
+		assert.equal(fresh.result, 'queued');
+		assert.equal(queue.length, 1);
+		// Sync now is never held (the queued run is set aside first)
+		queue.length = 0;
+		const sql = (env.SEARCH_DB as unknown as { db: { prepare(q: string): { run(...a: unknown[]): unknown } } }).db;
+		sql.prepare("UPDATE admin_jobs SET status = 'cancelled' WHERE status = 'queued'").run();
+		live = build('b'.repeat(40), { dropId: used[0] }).files;
+		const { existing } = await startHelpSync(env as never, 'admin-1');
+		assert.equal(existing, false);
+	});
+
+	it('tries the same failed commit again once 30 minutes have passed', async () => {
+		const used = ADMIN_HELP_USED_IDS['videos-admin'] ?? [];
+		const { queue, env } = setup();
+		serve(() => build('b'.repeat(40), { dropId: used[0] }).files);
+		const t = Date.now() + 60_000;
+		assert.equal((await checkHelpWiki(env as never, t))!.result, 'queued');
+		await drain(env, queue);
+		assert.equal((await checkHelpWiki(env as never, t + HELP_SYNC_FAILED_PAUSE_MS))!.result, 'queued');
+		assert.equal(queue.length, 1);
+	});
+
+	it('gives up after 10 restarts when GitHub keeps serving two builds', async () => {
+		const { env } = setup();
+		const old = build('a'.repeat(40));
+		const next = build('b'.repeat(40));
+		serve(() => new Map([...next.files, ['bundle.en.json', old.files.get('bundle.en.json')!]]));
+		const job = await only(env);
+		const waits: { body: unknown; delaySeconds?: number }[] = [];
+		(env.ADMIN_JOBS_QUEUE as { send: unknown }).send = async (body: unknown, o?: { delaySeconds?: number }) => void waits.push({ body, delaySeconds: o?.delaySeconds });
+		const delays = await drain(env, [{ body: { payload: { jobId: job.id } } }, ...waits], 1);
+		assert.deepEqual(delays, []);
+		await drain(env, waits, 100);
+		await settle();
+		const failed = (await getJob(env as never, job.id))!;
+		assert.equal(failed.status, 'failed');
+		assert.match(String(failed.lastError), /does not match the manifest/);
+		assert.ok((failed.result as unknown as AdminHelpSyncProgress).log.some((l) => /10 of 10/.test(l.text)));
+		assert.deepEqual(failed.params, { step: 'manifest', force: true });
+		assert.equal(opened()[0]?.action?.title, 'The admin guide could not be synced from the wiki');
+	});
+
+	it('stops reading a file over its size cap, with or without a Content-Length, and refuses a picture that is not WebP', async () => {
+		const { queue, env } = setup();
+		let pulled = 0;
+		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			if (await recordIngest(String(input), init)) return new Response(null, { status: 202 });
+			// An endless manifest with no Content-Length
+			const stream = new ReadableStream<Uint8Array>({
+				pull(controller) {
+					pulled++;
+					controller.enqueue(new Uint8Array(64 * 1024).fill(32));
+				},
+			});
+			return new Response(stream, { status: 200 });
+		}) as typeof fetch;
+		const big = await only(env);
+		await drain(env, queue);
+		const failed = (await getJob(env as never, big.id))!;
+		assert.equal(failed.status, 'failed');
+		assert.equal(failed.attempts, 1, 'a size cap is not retried');
+		assert.match(String(failed.lastError), /more than the 1048576 bytes/);
+		assert.ok(pulled <= 20, `stopped reading after ${pulled} chunks`);
+
+		// A declared size over the cap is refused before reading
+		const b = build('b'.repeat(40));
+		serve(() => new Map([...b.files, ['bundle.en.json', new Uint8Array(9 * 1024 * 1024)]]));
+		const declared = await only(env);
+		await drain(env, queue);
+		assert.match(String((await getJob(env as never, declared.id))!.lastError), /the en guide is more than the 8388608 bytes/);
+
+		const c = build('c'.repeat(40), { pictures: 1, notWebp: true });
+		serve(() => c.files);
+		const svg = await only(env);
+		await drain(env, queue);
+		const refused = (await getJob(env as never, svg.id))!;
+		assert.equal(refused.status, 'failed');
+		assert.match(String(refused.lastError), /is not a WebP image/);
+	});
+
+	it('runs one sync at a time: two starts at once queue one run, and a second run never works beside it', async () => {
+		const { queue, bucket, env, sql } = setup();
+		const a = build('a'.repeat(40));
+		serve(() => a.files);
+		const [x, y] = await Promise.all([startHelpSync(env as never, 'admin-1'), startHelpSync(env as never, 'admin-2')]);
+		assert.equal([x, y].filter((r) => !r.existing).length, 1);
+		const winner = x.existing ? y : x;
+		const rows = sql.db.prepare('SELECT COUNT(*) AS n FROM admin_jobs WHERE target_id = ?').get(HELP_SYNC_TARGET.id) as { n: number };
+		assert.equal(rows.n, 1);
+		// A run made some other way while the first holds the lease ends without changes
+		const other = await createJob(env as never, { kind: HELP_SYNC_JOB, targetKind: HELP_SYNC_TARGET.kind, targetId: HELP_SYNC_TARGET.id, params: { step: 'manifest', force: true }, actorId: 'admin-3' });
+		queue.splice(0, queue.length, ...queue.filter((m) => (m.body as { payload: { jobId: string } }).payload.jobId === other.id), ...queue.filter((m) => (m.body as { payload: { jobId: string } }).payload.jobId !== other.id));
+		await drain(env, queue);
+		const side = (await getJob(env as never, other.id))!;
+		assert.equal(side.status, 'succeeded');
+		assert.ok((side.result as unknown as AdminHelpSyncProgress).log.some((l) => /Another sync run .* is at work/.test(l.text)));
+		assert.equal((bucket.json(keys.current) as AdminHelpPointer).jobId, winner.job!.id);
+		// Once it ended, the next start queues a run
+		assert.equal((await startHelpSync(env as never, 'admin-1')).existing, false);
+	});
+
+	it('takes over the lease of a run that ended without freeing it', async () => {
+		const { queue, env, sql } = setup();
+		serve(() => build('a'.repeat(40)).files);
+		const first = await only(env);
+		queue.length = 0;
+		sql.db.prepare("UPDATE admin_jobs SET status = 'cancelled' WHERE id = ?").run(first.id);
+		const { job, existing } = await startHelpSync(env as never, 'admin-1');
+		assert.equal(existing, false);
+		assert.notEqual(job!.id, first.id);
+	});
+
+	it('the switch never replaces a copy another run switched to meanwhile, nor one written while it switched', async () => {
+		const { queue, bucket, env } = setup();
+		const a = build('a'.repeat(40));
+		const b = build('b'.repeat(40));
+		let live = a.files;
+		serve(() => live);
+		await only(env);
+		await drain(env, queue);
+		live = b.files;
+		const job = await only(env);
+		// Up to the switch step
+		await drain(env, queue, 4);
+		assert.equal((await getJob(env as never, job.id))!.params.step, 'switch');
+		// Another run switched after this one read the manifest
+		const shown = bucket.json(keys.current) as AdminHelpPointer;
+		await bucket.put(keys.current, JSON.stringify({ ...shown, jobId: 'other', syncedAt: new Date(Date.now() + 60_000).toISOString() }));
+		await drain(env, queue);
+		const ended = (await getJob(env as never, job.id))!;
+		assert.equal(ended.status, 'succeeded');
+		assert.equal((ended.result as unknown as AdminHelpSyncProgress).steps.find((st) => st.id === 'switch')!.state, 'skipped');
+		assert.equal((bucket.json(keys.current) as AdminHelpPointer).jobId, 'other');
+
+		// Written between this run's read and its write: the conditional put refuses, the run starts again
+		await bucket.put(keys.current, JSON.stringify({ ...shown, syncedAt: '2026-01-01T00:00:00Z' }));
+		const again = await only(env);
+		await drain(env, queue, 4);
+		const put = bucket.put.bind(bucket);
+		let raced = false;
+		bucket.put = (async (key: string, value: string | ArrayBuffer, opts?: never) => {
+			if (key === keys.current && !raced) {
+				raced = true;
+				await put(key, JSON.stringify({ ...(bucket.json(keys.current) as AdminHelpPointer), jobId: 'racer' }));
+			}
+			return put(key, value, opts);
+		}) as typeof bucket.put;
+		const waits: { body: unknown; delaySeconds?: number }[] = [];
+		(env.ADMIN_JOBS_QUEUE as { send: unknown }).send = async (body: unknown, o?: { delaySeconds?: number }) => void waits.push({ body, delaySeconds: o?.delaySeconds });
+		await drain(env, queue, 1);
+		const restarted = (await getJob(env as never, again.id))!;
+		assert.equal(restarted.params.step, 'manifest');
+		assert.ok((restarted.result as unknown as AdminHelpSyncProgress).log.some((l) => /changed while this run switched/.test(l.text)));
+		assert.equal((bucket.json(keys.current) as AdminHelpPointer).jobId, 'racer');
+	});
+
+	it('the switch refuses a bundle that is no longer in storage as the manifest says', async () => {
+		const { queue, bucket, env } = setup();
+		const a = build('a'.repeat(40));
+		serve(() => a.files);
+		const job = await only(env);
+		await drain(env, queue, 4);
+		await bucket.delete(keys.bundle(a.manifest.commit, 'ar'));
+		const waits: { body: unknown; delaySeconds?: number }[] = [];
+		(env.ADMIN_JOBS_QUEUE as { send: unknown }).send = async (body: unknown, o?: { delaySeconds?: number }) => void waits.push({ body, delaySeconds: o?.delaySeconds });
+		await drain(env, queue, 1);
+		assert.equal(bucket.json(keys.current), null);
+		assert.equal((await getJob(env as never, job.id))!.params.step, 'manifest');
+	});
+
+	it('reads GitHub pinned to the help-dist commit, conditionally, without a cache, and falls back to the branch', async () => {
+		const { queue, bucket, env } = setup();
+		delete (env as { HELP_DIST_URL?: string }).HELP_DIST_URL;
+		const a = build('a'.repeat(40), { pictures: 1 });
+		const head = '1'.repeat(40);
+		const raw = `https://raw.githubusercontent.com/Al-Ummah-Now/AlUmmahNowWiki/${head}/videos-admin/`;
+		const branch = 'https://raw.githubusercontent.com/Al-Ummah-Now/AlUmmahNowWiki/help-dist/videos-admin/';
+		let apiDown = false;
+		const seen: { url: string; init?: RequestInit }[] = [];
+		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = String(input);
+			if (await recordIngest(url, init)) return new Response(null, { status: 202 });
+			seen.push({ url, init });
+			if (url === 'https://api.github.com/repos/Al-Ummah-Now/AlUmmahNowWiki/commits/help-dist') {
+				if (apiDown) return new Response('rate limited', { status: 403 });
+				if (new Headers(init?.headers).get('if-none-match') === '"h1"') return new Response(null, { status: 304 });
+				return new Response(head, { status: 200, headers: { etag: '"h1"' } });
+			}
+			const file = url.startsWith(raw) ? url.slice(raw.length) : url.startsWith(branch) ? url.slice(branch.length) : null;
+			return file && a.files.has(file) ? new Response(a.files.get(file)!, { status: 200, headers: { etag: '"m1"' } }) : new Response('not found', { status: 404 });
+		}) as typeof fetch;
+		const t = Date.now();
+		assert.equal((await checkHelpWiki(env as never, t))!.result, 'queued');
+		await drain(env, queue);
+		assert.equal((bucket.json(keys.current) as AdminHelpPointer).commit, a.manifest.commit);
+		const files = seen.filter((x) => x.url.includes('raw.githubusercontent.com'));
+		assert.ok(files.length >= 4);
+		for (const f of files) assert.ok(f.url.startsWith(raw), f.url);
+		for (const f of seen) {
+			assert.equal(f.init?.cache, 'no-store');
+			assert.ok(f.init?.signal instanceof AbortSignal);
+			assert.ok(new Headers(f.init?.headers).get('user-agent'));
+		}
+		const status = bucket.json(keys.status) as AdminHelpCheckStatus;
+		assert.equal(status.head, head);
+		assert.equal(status.headEtag, '"h1"');
+		// The next check: one conditional request, answered 304, nothing else
+		seen.length = 0;
+		assert.equal((await checkHelpWiki(env as never, t + 300_000))!.result, 'unchanged');
+		assert.deepEqual(seen.map((x) => x.url), ['https://api.github.com/repos/Al-Ummah-Now/AlUmmahNowWiki/commits/help-dist']);
+		// GitHub's API refuses (a rate limit): the branch is read instead
+		apiDown = true;
+		seen.length = 0;
+		assert.equal((await checkHelpWiki(env as never, t + 600_000))!.result, 'unchanged');
+		assert.ok(seen.some((x) => x.url === `${branch}manifest.json`));
+	});
+
+	it('writes only a full commit SHA to status.json', async () => {
+		const { bucket, env } = setup();
+		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => ((await recordIngest(String(input), init)) ? new Response(null, { status: 202 }) : new Response(JSON.stringify({ commit: '<img src=x>' }), { status: 200 }))) as typeof fetch;
+		const s = (await checkHelpWiki(env as never))!;
+		assert.equal(s.result, 'error');
+		assert.match(String(s.error), /names no wiki commit/);
+		assert.equal((bucket.json(keys.status) as AdminHelpCheckStatus).commit, null);
 	});
 
 	it('runs on every 5-minute tick, and every fifth minute of the 1-minute cron', () => {

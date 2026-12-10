@@ -12,7 +12,6 @@ const manifest = () => ({
   app: 'videos-admin',
   commit,
   commitDate: '2026-12-09T10:00:00Z',
-  builtAt: '2026-12-09T10:01:00Z',
   repo: 'Al-Ummah-Now/AlUmmahNowWiki',
   pages: 1,
   bundles: { en: { file: 'bundle.en.json', sha256: 'b'.repeat(64), bytes: 10 }, ar: { file: 'bundle.ar.json', sha256: 'c'.repeat(64), bytes: 10 } },
@@ -29,11 +28,15 @@ const page = (locale: string, extra: Record<string, unknown> = {}) => ({
   aliases: ['costs'],
   badges: ['badge.costs.estimate'],
   tips: { 'costs.overview.budget': { anchor: 'budget', kind: 'card', text: 't', caution: null } },
-  headings: [],
-  body: [],
+  route: '/costs',
+  updated: { sha: 'd'.repeat(40), date: '2026-12-09T10:00:00Z', pr: 12 },
+  headings: [{ id: 'budget', level: 2, text: 'Budget' }],
+  references: [{ id: 'cf-pricing', n: 1, provider: 'cloudflare', url: 'https://developers.cloudflare.com/workers/platform/pricing/', title: 'Pricing', why: null }],
+  screenshots: [{ id: 'costs-overview', route: '/costs', anchor: null, focus: null, caption: null, files: { 'desktop.dark': { file: `pictures/costs-overview.${locale}.desktop.dark.webp`, hash: '0123456789abcdef' } } }],
+  body: [{ t: 'h', level: 2, id: 'budget', c: ['Budget'] }, { t: 'p', c: ['See ', { t: 'b', c: ['this'] }, { t: 'ref', id: 'cf-pricing', n: 1 }] }],
   ...extra,
 });
-const bundle = (locale: string, pages = [page(locale)]) => ({ schema: 1, app: 'videos-admin', locale, commit, areas: [{ id: 'operations' }], providers: {}, roles: {}, pages });
+const bundle = (locale: string, pages = [page(locale)]) => ({ schema: 1, app: 'videos-admin', locale, commit, areas: [{ id: 'operations', title: 'Operations', routes: ['/costs'] }], providers: {}, roles: {}, pages });
 
 describe('admin help copy', () => {
   it('accepts a good manifest and names what is wrong with a bad one', () => {
@@ -57,7 +60,7 @@ describe('admin help copy', () => {
     assert.match(checkHelpBundles({ en: { ...bundle('en'), commit: 'f'.repeat(40) }, ar: bundle('ar') }, m, []).join(), /another build/);
     assert.match(checkHelpBundles({ en: bundle('en', [page('en'), page('en')]), ar: bundle('ar') }, m, []).join(), /there twice/);
     assert.match(checkHelpBundles({ en: bundle('en', [page('en', { kind: 'tour' })]), ar: bundle('ar') }, m, []).join(), /unknown kind tour/);
-    assert.match(checkHelpBundles({ en: bundle('en', [{ id: 'x' } as never]), ar: bundle('ar') }, m, []).join(), /missing a field/);
+    assert.match(checkHelpBundles({ en: bundle('en', [{ id: 'x' } as never]), ar: bundle('ar') }, m, []).join(), /missing its id, title or summary/);
   });
 
   it('refuses links the admin must not open: only https and paths on this admin', () => {
@@ -72,7 +75,51 @@ describe('admin help copy', () => {
     ];
     assert.deepEqual(unsafeHelpLinks({ body, references: [{ id: 'r1', url: 'http://plain.example' }] }), ['javascript:alert(1)', '//evil.example', 'reference r1']);
     const m = manifest();
-    assert.match(checkHelpBundles({ en: bundle('en', [page('en', { body })]), ar: bundle('ar') }, m, []).join(), /links this admin will not open/);
+    assert.match(checkHelpBundles({ en: bundle('en', [page('en', { body })]), ar: bundle('ar') }, m, []).join(), /a link this admin will not open/);
+  });
+
+  it('refuses routes, paths, pictures and fields that are not what the wiki build writes', () => {
+    const m = manifest();
+    const bad = (extra: Record<string, unknown>) => checkHelpBundles({ en: bundle('en', [page('en', extra)]), ar: bundle('ar') }, m, []).join();
+    assert.match(bad({ route: '//evil.example' }), /route is not a path on this admin/);
+    assert.match(bad({ path: 'help/videos-admin/en/../../x.md' }), /wiki path/);
+    assert.match(bad({ path: 'help/videos-admin/ar/costs/overview.md' }), /wiki path/);
+    assert.match(bad({ updated: { sha: 'main', date: null, pr: null } }), /last update/);
+    assert.match(bad({ updated: { sha: null, date: null, pr: -1 } }), /last update/);
+    assert.match(bad({ aliases: 'costs' }), /lists of ids/);
+    assert.match(bad({ badges: [{}] }), /lists of ids/);
+    assert.match(bad({ screenshots: [{ id: 'x', route: 'javascript:alert(1)', files: {} }] }), /picture is malformed/);
+    assert.match(bad({ screenshots: [{ id: 'x', route: '/costs', files: { 'desktop.dark': { file: 'pictures/x.webp', hash: 'zz' } } }] }), /picture is malformed/);
+    assert.match(bad({ body: [{ t: 'script', c: [] }] }), /unknown block script/);
+    assert.match(bad({ body: [{ t: 'p', c: [{ t: 'img', src: 'x' }] }] }), /unknown text node img/);
+    assert.match(checkHelpBundles({ en: { ...bundle('en'), areas: [{ id: 'a', title: 'A', routes: ['//evil.example'] }] }, ar: bundle('ar') }, m, []).join(), /areas are malformed/);
+  });
+
+  it('never throws on hostile input: deep nesting, wrong types, cycles', () => {
+    const m = manifest();
+    let deep: unknown = ['x'];
+    for (let i = 0; i < 100000; i++) deep = [{ t: 'b', c: deep }];
+    let deepBlocks: unknown = [];
+    for (let i = 0; i < 100000; i++) deepBlocks = [{ t: 'quote', c: deepBlocks }];
+    const cyc: Record<string, unknown> = { t: 'b' };
+    cyc.c = [cyc];
+    for (const body of [[{ t: 'p', c: deep }], deepBlocks, [{ t: 'p', c: [cyc] }], 'body', [null], [{ t: 'ul', items: 'x' }], [{ t: 'table', head: 1, rows: 2, align: 3 }]]) {
+      const out = checkHelpBundles({ en: bundle('en', [page('en', { body })]), ar: bundle('ar') }, m, []);
+      assert.ok(out.length > 0, JSON.stringify(out));
+    }
+    for (const b of [null, 1, 'x', [], { pages: 'x' }, { pages: [1, 2] }]) assert.ok(checkHelpBundles({ en: b, ar: b } as never, m, []).length > 0);
+    assert.match(checkHelpBundles({ en: bundle('en', [page('en', { body: deepBlocks })]), ar: bundle('ar') }, m, []).join(), /nested more than 32 deep/);
+  });
+
+  it('refuses a manifest with too many pictures, a wrong bundle file or bad scalars', () => {
+    const pictures: Record<string, string> = {};
+    for (let i = 0; i < 2001; i++) pictures[`p${i}.en.desktop.dark.webp`] = '0123456789abcdef';
+    assert.match(checkHelpManifest({ ...manifest(), pictures }, 'videos-admin').join(), /2001 pictures; at most 2000/);
+    assert.match(checkHelpManifest({ ...manifest(), bundles: { ...manifest().bundles, en: { ...manifest().bundles.en, file: '../secret.json' } } }, 'videos-admin').join(), /no en bundle/);
+    assert.match(checkHelpManifest({ ...manifest(), pictures: { 'a.en.desktop.dark.webp': 'NOTAHASH' } }, 'videos-admin').join(), /pictures wrongly/);
+    assert.match(checkHelpManifest({ ...manifest(), pages: '1' }, 'videos-admin').join(), /page count/);
+    assert.match(checkHelpManifest({ ...manifest(), commitDate: 'yesterday' }, 'videos-admin').join(), /commit date/);
+    assert.match(checkHelpManifest({ ...manifest(), ids: 'x' }, 'videos-admin').join(), /id list/);
   });
 
   it('keeps the R2 keys, the steps and the URLs stable', () => {

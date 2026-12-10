@@ -938,3 +938,20 @@ describe('Errors page Retry of a social import sync (TOOLS-ADMIN TA-9)', () => {
     assert.deepEqual(retrySitePermissions(null), []);
   });
 });
+
+describe('Errors page Sync now of the admin guide (AUN-ADMIN-HELP AH-22)', () => {
+  const spec = { kind: 'service' as const, service: 'api-videos' as const, path: '/internal/help/sync', body: {} };
+  it('is an allowed service retry that needs help:sync, which admins and super admins hold', async () => {
+    assert.ok(SERVICE_RETRIES['api-videos']!.paths.includes(spec.path));
+    assert.deepEqual(retrySitePermissions(spec as never), ['help:sync']);
+    assert.equal(hasPermission(['moderator'], 'help:sync'), false);
+    assert.equal(hasPermission(['admin'], 'help:sync'), true);
+    assert.equal(hasPermission(['super_admin'], 'help:sync'), true);
+    const calls: string[] = [];
+    const VIDEOS = { fetch: async (url: string) => (calls.push(new URL(url).pathname), Response.json({ success: true, result: { job: { id: 'job-1' }, existing: false } }, { status: 202 })) };
+    const env = (over: Record<string, unknown> = {}) => ({ REPORTS_DB: sqliteD1(), INTERNAL_API_KEY: 'k', ENVIRONMENT: 'production', ...over }) as never;
+    const result = await runRetry(env({ VIDEOS }), spec, '1');
+    assert.equal(result.status, 'resolved', JSON.stringify(result));
+    assert.deepEqual(calls, ['/internal/help/sync']);
+  });
+});

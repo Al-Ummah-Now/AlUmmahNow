@@ -6,8 +6,9 @@
  * it into this environment's global_settings bucket, where admin-api serves it to admin-web: a merged wiki
  * change shows on QA, stage and production within 15 minutes, with no release.
  *
- *   checkHelpWiki  every 5 minutes (the api-videos live-sweep cron): one conditional GET of the manifest;
- *                  queues a sync when the wiki's commit is not the one this admin shows
+ *   checkHelpWiki  every 5 minutes (the api-videos live-sweep cron): which commit help-dist is at (one
+ *                  conditional request to GitHub's API) and its manifest when that changed; queues a sync
+ *                  when the wiki's commit is not the one this admin shows
  *   help.sync      the admin job, one queue delivery per step:
  *                    manifest  read and check the manifest; stop when this admin already shows its commit
  *                    download  both language bundles, each checked against the manifest's SHA-256
@@ -15,18 +16,25 @@
  *                    pictures  copy the pictures this admin does not have yet (20 per delivery)
  *                    switch    point current.json at the new copy; keep the previous copy, delete older ones
  *
- * A failed check stops the run at once (retrying cannot fix the wiki's content) and the admin keeps showing
- * the last good copy. A wiki that cannot be read is retried by the queue, then flagged on the Errors page
- * with "Sync now". The wiki is public: nothing here sends a token.
+ * Every file is read at that help-dist commit, so one run never mixes two builds; when GitHub's API does not
+ * answer, the branch is read and a file from another build starts the run again from the manifest. One run
+ * works at a time (a lease in search_meta). A failed check stops the run at once (retrying cannot fix the
+ * wiki's content) and the admin keeps showing the last good copy. A wiki that cannot be read is retried by
+ * the queue, then flagged on the Errors page with "Sync now"; an Errors item closes itself once the admin
+ * shows what the wiki has. The wiki is public input: nothing here sends a token, and everything read from it
+ * is checked (sizes, hashes, the format, links and routes) before it is stored or shown.
  */
 import {
+	ADMIN_HELP_DIST_HEAD_URL,
 	ADMIN_HELP_DIST_URL,
 	ADMIN_HELP_LOCALES,
 	adminHelpDistUrl,
+	adminHelpDistUrlAt,
 	adminHelpKeys,
 	checkHelpBundles,
 	checkHelpManifest,
 	emptyHelpSyncProgress,
+	isHelpCommit,
 	reportNeedsAction,
 	resolveNeedsAction,
 	type AdminHelpApp,
@@ -39,12 +47,12 @@ import {
 	type AdminHelpSyncProgress,
 	type AdminHelpSyncStep,
 } from '@al-ummah/shared-types';
-import { createJob, listJobs, type JobEnv, type JobOutcome } from '../admin/jobs';
+import { ADMIN_JOB_MAX_ATTEMPTS, createJob, getJob, listJobs, type JobEnv, type JobOutcome } from '../admin/jobs';
 import { logger } from '../logger';
 
 export interface HelpSyncEnv extends JobEnv {
 	global_settings?: R2Bucket;
-	/** Where help-dist is read from; unset: the wiki's public help-dist branch. The local stack and tests set it. */
+	/** Where help-dist is read from; unset: the wiki's public help-dist branch, pinned to its newest commit. The local stack and tests set it. */
 	HELP_DIST_URL?: string;
 }
 
@@ -59,24 +67,39 @@ const MAX_MANIFEST_BYTES = 1024 * 1024;
 const MAX_BUNDLE_BYTES = 8 * 1024 * 1024;
 const MAX_PICTURE_BYTES = 2 * 1024 * 1024;
 const PICTURES_PER_STEP = 20;
+/** Each GitHub request gives up after this long (the queue retries the step). */
+const FETCH_TIMEOUT_MS = 15_000;
+/** GitHub's API refuses requests without a User-Agent. A generic name: nothing here identifies a person. */
+const USER_AGENT = 'al-ummah-admin-help-sync';
 /**
- * raw.githubusercontent.com caches each file for up to 5 minutes, so a manifest and a bundle read a moment
+ * When GitHub's API cannot say which commit help-dist is at, the files are read from the branch on
+ * raw.githubusercontent.com, which caches each file for up to 5 minutes: a manifest and a bundle read a moment
  * apart can come from two builds. The run then starts again from the manifest a minute later, up to 10 times.
  */
 const CACHE_WAIT_SECONDS = 60;
 const CACHE_WAIT_TRIES = 10;
-/** The scheduled check does not queue a run again within this long of one that failed. */
+/** The scheduled check does not queue a run again within this long of one that failed on the same wiki commit. */
 export const HELP_SYNC_FAILED_PAUSE_MS = 30 * 60_000;
 /** Scheduled checks in a row that could not read the wiki before a run is queued (so the failure is flagged). */
 const CHECK_FAILURES_BEFORE_RUN = 3;
 const LOG_LINES = 40;
+/**
+ * One run at a time: a row in search_meta (by its primary key) names the run at work. Each step renews it; a
+ * run that ends frees it; one that stopped without freeing it (a Worker evicted) loses it after 15 minutes.
+ */
+export const HELP_SYNC_LEASE_KEY = 'help-sync:lease';
+const LEASE_MS = 15 * 60_000;
 
 interface SyncParams {
 	step: AdminHelpSyncStep;
 	/** "Sync now": copy the wiki again even when this admin shows its commit */
 	force?: boolean;
 	commit?: string;
-	/** Runs restarted because GitHub's cache was mid-change */
+	/** The help-dist commit every file is read at (unset: the branch, when GitHub's API did not answer) */
+	head?: string;
+	/** When this run read the manifest: a copy switched to after that by another run is not replaced */
+	since?: string;
+	/** Runs restarted from the manifest (GitHub's cache mid-change, a copy removed meanwhile) */
 	tries?: number;
 	/** Pictures handled so far */
 	pictures?: number;
@@ -84,10 +107,8 @@ interface SyncParams {
 
 /** A copy that cannot be used: the run stops without retries. */
 class HelpCheckFailed extends Error {}
-/** GitHub's cache served files from two builds: start again from the manifest shortly. */
-class HelpCacheMismatch extends Error {}
-
-const distBase = (env: HelpSyncEnv) => env.HELP_DIST_URL || ADMIN_HELP_DIST_URL;
+/** Files from two builds, or storage changed under the run: start again from the manifest shortly. */
+class HelpRestart extends Error {}
 
 function bucketOf(env: HelpSyncEnv): R2Bucket {
 	if (!env.global_settings) throw new Error('global_settings is not bound');
@@ -107,23 +128,114 @@ async function readJson<T>(bucket: R2Bucket, key: string): Promise<T | null> {
 export const readHelpPointer = (env: HelpSyncEnv) => (env.global_settings ? readJson<AdminHelpPointer>(env.global_settings, keys.current) : Promise.resolve(null));
 export const readHelpCheckStatus = (env: HelpSyncEnv) => (env.global_settings ? readJson<AdminHelpCheckStatus>(env.global_settings, keys.status) : Promise.resolve(null));
 
-/** A help-dist file, never from Cloudflare's cache (GitHub's own cache is the 5 minutes the schedule allows for). */
-function fetchDist(env: HelpSyncEnv, file: string, headers: Record<string, string> = {}): Promise<Response> {
-	return fetch(adminHelpDistUrl(APP, file, distBase(env)), { headers, cf: { cacheTtl: -1 } } as RequestInit);
+/** A GitHub request: never from a cache, never longer than 15 seconds. */
+function fetchGithub(url: string, headers: Record<string, string> = {}): Promise<Response> {
+	return fetch(url, { headers: { 'user-agent': USER_AGENT, ...headers }, cache: 'no-store', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) } as RequestInit);
 }
 
+/** A help-dist file: at `head` when it is known (a commit's files never change), else on the branch. */
+function distUrl(env: HelpSyncEnv, file: string, head: string | null | undefined): string {
+	if (env.HELP_DIST_URL) return adminHelpDistUrl(APP, file, env.HELP_DIST_URL);
+	return head ? adminHelpDistUrlAt(head, APP, file) : adminHelpDistUrl(APP, file, ADMIN_HELP_DIST_URL);
+}
+
+/**
+ * The help-dist branch's newest commit, from GitHub's API (a conditional request answered 304 costs nothing).
+ * Null when it cannot be read (the local stack, a rate limit, an outage): the caller reads the branch instead.
+ */
+async function readDistHead(env: HelpSyncEnv, known: { head?: string | null; headEtag?: string | null } | null): Promise<{ head: string; etag: string | null; unchanged: boolean } | null> {
+	if (env.HELP_DIST_URL) return null;
+	const prev = known?.head && isHelpCommit(known.head) ? { head: known.head, etag: known.headEtag ?? null } : null;
+	try {
+		const res = await fetchGithub(ADMIN_HELP_DIST_HEAD_URL, { accept: 'application/vnd.github.sha', ...(prev?.etag ? { 'if-none-match': prev.etag } : {}) });
+		if (res.status === 304 && prev) return { head: prev.head, etag: prev.etag, unchanged: true };
+		const text = new TextDecoder().decode(await readBody(res, 200, 'the help-dist commit')).trim();
+		if (!isHelpCommit(text)) throw new Error('GitHub did not answer with a commit');
+		return { head: text, etag: res.headers.get('etag'), unchanged: prev?.head === text };
+	} catch (error) {
+		logger.warn('[HelpSync] Could not read the help-dist commit; reading the branch', { error: error instanceof Error ? error.message : String(error) });
+		return null;
+	}
+}
+
+/** The body, read as a stream and given up on as soon as it is more than `max` bytes. */
 async function readBody(res: Response, max: number, what: string): Promise<ArrayBuffer> {
-	if (!res.ok) throw new Error(`GitHub answered ${res.status} for ${what}`);
-	const declared = Number(res.headers.get('content-length') ?? 0);
-	if (declared > max) throw new HelpCheckFailed(`${what} is ${declared} bytes, more than the ${max} this admin reads`);
-	const body = await res.arrayBuffer();
-	if (body.byteLength > max) throw new HelpCheckFailed(`${what} is ${body.byteLength} bytes, more than the ${max} this admin reads`);
-	return body;
+	if (!res.ok) {
+		await res.body?.cancel().catch(() => undefined);
+		throw new Error(`GitHub answered ${res.status} for ${what}`);
+	}
+	const tooBig = () => new HelpCheckFailed(`${what} is more than the ${max} bytes this admin reads`);
+	if (Number(res.headers.get('content-length') ?? 0) > max) {
+		await res.body?.cancel().catch(() => undefined);
+		throw tooBig();
+	}
+	if (!res.body) return new ArrayBuffer(0);
+	const reader = res.body.getReader();
+	const chunks: Uint8Array[] = [];
+	let size = 0;
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		size += value.byteLength;
+		if (size > max) {
+			await reader.cancel().catch(() => undefined);
+			throw tooBig();
+		}
+		chunks.push(value);
+	}
+	const out = new Uint8Array(size);
+	let at = 0;
+	for (const c of chunks) {
+		out.set(c, at);
+		at += c.byteLength;
+	}
+	return out.buffer;
 }
 
 async function sha256Hex(data: ArrayBuffer): Promise<string> {
 	const digest = await crypto.subtle.digest('SHA-256', data);
 	return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** A WebP file starts RIFF <size> WEBP: anything else is not stored or served as a picture. */
+function isWebp(data: ArrayBuffer): boolean {
+	const b = new Uint8Array(data, 0, Math.min(12, data.byteLength));
+	const at = (i: number, s: string) => [...s].every((ch, j) => b[i + j] === ch.charCodeAt(0));
+	return b.length === 12 && at(0, 'RIFF') && at(8, 'WEBP');
+}
+
+// ── The lease: one run at a time ─────────────────────────────────────────────────────────────────
+
+function leaseDb(env: HelpSyncEnv) {
+	if (!env.SEARCH_DB) throw new Error('SEARCH_DB is not bound');
+	return env.SEARCH_DB;
+}
+
+/** Takes or renews the lease for `holder`: when it is free, expired, already its own, or held by `stale` (a run that ended). Atomic. */
+async function takeLease(env: HelpSyncEnv, holder: string, now = Date.now(), stale = ''): Promise<boolean> {
+	const res = (await leaseDb(env)
+		.prepare(
+			`INSERT INTO search_meta (key, value, updated_at) VALUES (?, ?, ?)
+			 ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+			 WHERE search_meta.value IN (excluded.value, '', ?) OR search_meta.updated_at < ?`,
+		)
+		.bind(HELP_SYNC_LEASE_KEY, holder, now, stale, now - LEASE_MS)
+		.run()) as { meta?: { changes?: number } };
+	return Number(res?.meta?.changes ?? 0) > 0;
+}
+
+async function releaseLease(env: HelpSyncEnv, holder: string): Promise<void> {
+	await leaseDb(env)
+		.prepare("UPDATE search_meta SET value = '', updated_at = ? WHERE key = ? AND value = ?")
+		.bind(Date.now(), HELP_SYNC_LEASE_KEY, holder)
+		.run()
+		.catch((error: unknown) => logger.warn('[HelpSync] Could not free the lease (it lapses in 15 minutes)', { holder, error: error instanceof Error ? error.message : String(error) }));
+}
+
+/** The run holding the lease, while it has not lapsed. */
+async function leaseHolder(env: HelpSyncEnv, now = Date.now()): Promise<string | null> {
+	const row = await leaseDb(env).prepare('SELECT value, updated_at FROM search_meta WHERE key = ?').bind(HELP_SYNC_LEASE_KEY).first<{ value: string; updated_at: number }>();
+	return row?.value && Number(row.updated_at) >= now - LEASE_MS ? row.value : null;
 }
 
 // ── Progress (the job's result, shown on Help status and the runbook) ───────────────────────────
@@ -142,6 +254,13 @@ function mark(p: AdminHelpSyncProgress, id: AdminHelpSyncStep, state: AdminHelpS
 	s.at = new Date().toISOString();
 }
 
+/** A run (re)starting at the manifest: every step is to do again. The log is kept. */
+function restart(p: AdminHelpSyncProgress): void {
+	for (const s of p.steps) Object.assign(s, { state: 'pending', detail: null, at: null });
+	p.pictures = null;
+	p.unchanged = false;
+}
+
 function note(p: AdminHelpSyncProgress, text: string): void {
 	p.log.push({ at: new Date().toISOString(), text });
 	if (p.log.length > LOG_LINES) p.log.splice(0, p.log.length - LOG_LINES);
@@ -149,6 +268,13 @@ function note(p: AdminHelpSyncProgress, text: string): void {
 
 const asResult = (p: AdminHelpSyncProgress) => p as unknown as Record<string, unknown>;
 const short = (sha: string | null | undefined) => (sha ? sha.slice(0, 7) : 'none');
+/** The next step's params: everything the run carries (force, commit, head, since, tries) and what changes. */
+const next = (params: SyncParams, step: AdminHelpSyncStep, extra: Partial<SyncParams> = {}): Record<string, unknown> => {
+	const { pictures: _pictures, ...carried } = params;
+	return { ...carried, step, ...extra };
+};
+/** A failed run's saved params: its Retry reads the wiki again from the manifest, whatever step it stopped at. */
+const FRESH: Record<string, unknown> = { step: 'manifest', force: true };
 
 // ── The job ─────────────────────────────────────────────────────────────────────────────────────
 
@@ -157,46 +283,67 @@ export async function runHelpSyncJob(env: HelpSyncEnv & ErrorReporterEnv, job: A
 	const params = { step: 'manifest', ...(job.params as Partial<SyncParams>) } as SyncParams;
 	const pointer = await readJson<AdminHelpPointer>(bucket, keys.current);
 	const progress = progressOf(job, pointer?.commit ?? null);
+	if (!(await takeLease(env, job.id))) {
+		// Another run is at work (two Sync nows at once, or a check's run beside one): this one ends without changes
+		const holder = await leaseHolder(env);
+		for (const s of progress.steps) if (s.state === 'pending' || s.state === 'running') s.state = 'skipped';
+		note(progress, `Another sync run${holder ? ` (${holder})` : ''} is at work; this one ends without changes`);
+		return { done: true, result: asResult(progress) };
+	}
+	if (params.step === 'manifest') restart(progress);
 	mark(progress, params.step, 'running');
 	try {
-		switch (params.step) {
-			case 'manifest':
-				return await stepManifest(env, bucket, params, pointer, progress);
-			case 'download':
-				return await stepDownload(env, bucket, params, progress);
-			case 'check':
-				return await stepCheck(bucket, params, progress);
-			case 'pictures':
-				return await stepPictures(env, bucket, params, progress);
-			case 'switch':
-				return await stepSwitch(env, bucket, job, params, pointer, progress);
-			default:
-				throw new HelpCheckFailed(`unknown step ${String(params.step)}`);
-		}
+		const outcome = await runStep(env, bucket, job, params, pointer, progress);
+		if ('dependencyFailed' in outcome || !('params' in outcome)) await releaseLease(env, job.id);
+		return outcome;
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
-		if (error instanceof HelpCacheMismatch) {
+		if (error instanceof HelpRestart) {
 			const tries = (params.tries ?? 0) + 1;
 			if (tries <= CACHE_WAIT_TRIES) {
-				mark(progress, params.step, 'pending', message);
-				note(progress, `${message}; GitHub's cache is still changing, so the run starts again in a minute`);
-				return { done: false, params: { step: 'manifest', force: params.force, tries }, result: asResult(progress), delaySeconds: CACHE_WAIT_SECONDS, note: 'Waiting for GitHub’s cache to show one build' };
+				restart(progress);
+				note(progress, `${message}; the run starts again from the manifest in a minute (${tries} of ${CACHE_WAIT_TRIES})`);
+				return { done: false, params: { step: 'manifest', force: params.force, tries }, result: asResult(progress), delaySeconds: CACHE_WAIT_SECONDS, note: 'Waiting for GitHub to show one build' };
 			}
 		}
 		mark(progress, params.step, 'failed', message);
 		note(progress, message);
-		if (error instanceof HelpCheckFailed || error instanceof HelpCacheMismatch) {
-			// Retrying cannot fix the wiki's content: the run ends now, the admin keeps its last good copy
-			flagHelpSyncFailed(env, job, message, 'check');
-			logger.warn('[HelpSync] The wiki copy failed its check', { jobId: job.id, commit: params.commit, error: message });
-			return { dependencyFailed: message, params: params as unknown as Record<string, unknown>, result: asResult(progress) };
+		const last = job.attempts >= ADMIN_JOB_MAX_ATTEMPTS;
+		if (error instanceof HelpCheckFailed || error instanceof HelpRestart || last) {
+			// Retrying cannot fix the wiki's content (or the retries are used up): the run ends now, the admin keeps
+			// its last good copy, and the saved params make its Retry start again from the manifest
+			const why = error instanceof HelpCheckFailed ? 'check' : 'retries';
+			flagHelpSyncFailed(env, job, message, why);
+			await releaseLease(env, job.id);
+			if (why === 'check') logger.warn('[HelpSync] The wiki copy failed its check', { jobId: job.id, commit: params.commit, error: message });
+			else logger.error('[HelpSync] Sync failed after retries', { alert: 'admin_job_failed', jobId: job.id, step: params.step, attempts: job.attempts, error: message });
+			return { dependencyFailed: message, params: FRESH, result: asResult(progress) };
 		}
+		// The queue retries this step with the same params (and the lease)
 		throw error;
 	}
 }
 
-async function stepManifest(env: HelpSyncEnv, bucket: R2Bucket, params: SyncParams, pointer: AdminHelpPointer | null, progress: AdminHelpSyncProgress): Promise<JobOutcome> {
-	const body = await readBody(await fetchDist(env, 'manifest.json'), MAX_MANIFEST_BYTES, 'the guide’s manifest');
+function runStep(env: HelpSyncEnv & ErrorReporterEnv, bucket: R2Bucket, job: AdminJob, params: SyncParams, pointer: AdminHelpPointer | null, progress: AdminHelpSyncProgress): Promise<JobOutcome> {
+	switch (params.step) {
+		case 'manifest':
+			return stepManifest(env, bucket, params, pointer, progress);
+		case 'download':
+			return stepDownload(env, bucket, params, progress);
+		case 'check':
+			return stepCheck(bucket, params, progress);
+		case 'pictures':
+			return stepPictures(env, bucket, params, progress);
+		case 'switch':
+			return stepSwitch(env, bucket, job, params, progress);
+		default:
+			throw new HelpCheckFailed(`unknown step ${String(params.step).slice(0, 40)}`);
+	}
+}
+
+async function stepManifest(env: HelpSyncEnv & ErrorReporterEnv, bucket: R2Bucket, params: SyncParams, pointer: AdminHelpPointer | null, progress: AdminHelpSyncProgress): Promise<JobOutcome> {
+	const pin = await readDistHead(env, null);
+	const body = await readBody(await fetchGithub(distUrl(env, 'manifest.json', pin?.head)), MAX_MANIFEST_BYTES, 'the guide’s manifest');
 	let raw: unknown;
 	try {
 		raw = JSON.parse(new TextDecoder().decode(body));
@@ -213,18 +360,20 @@ async function stepManifest(env: HelpSyncEnv, bucket: R2Bucket, params: SyncPara
 		mark(progress, 'manifest', 'done', `already showing ${short(manifest.commit)}`);
 		for (const s of progress.steps) if (s.id !== 'manifest') s.state = 'skipped';
 		note(progress, `The wiki is at ${short(manifest.commit)}, which this admin already shows`);
+		// Shows what the wiki has: an Errors page item of an earlier run is settled
+		resolveNeedsAction(env, undefined, HELP_SYNC_NEEDS_ACTION_KEY);
 		return { done: true, result: asResult(progress) };
 	}
 	await bucket.put(`${keys.copyPrefix}${manifest.commit}/manifest.json`, JSON.stringify(manifest), { httpMetadata: { contentType: 'application/json' } });
 	mark(progress, 'manifest', 'done', `${short(manifest.commit)}, ${manifest.pages} pages`);
-	note(progress, `The wiki is at ${short(manifest.commit)} (${manifest.commitDate}); this admin shows ${short(pointer?.commit)}`);
-	return { done: false, params: { step: 'download', force: params.force, commit: manifest.commit, tries: params.tries }, result: asResult(progress), note: null };
+	note(progress, `The wiki is at ${short(manifest.commit)} (${manifest.commitDate}${pin ? `, help-dist ${short(pin.head)}` : ''}); this admin shows ${short(pointer?.commit)}`);
+	return { done: false, params: next(params, 'download', { commit: manifest.commit, head: pin?.head, since: new Date().toISOString() }), result: asResult(progress), note: null };
 }
 
 async function manifestOf(bucket: R2Bucket, commit: string | undefined): Promise<AdminHelpManifest> {
 	const m = commit ? await readJson<AdminHelpManifest>(bucket, `${keys.copyPrefix}${commit}/manifest.json`) : null;
 	// Removed by a newer run's clean-up meanwhile: start again from the wiki's manifest
-	if (!m) throw new HelpCacheMismatch(`the manifest of ${short(commit)} is no longer in storage`);
+	if (!m) throw new HelpRestart(`the manifest of ${short(commit)} is no longer in storage`);
 	return m;
 }
 
@@ -239,15 +388,15 @@ async function stepDownload(env: HelpSyncEnv, bucket: R2Bucket, params: SyncPara
 			sizes.push(`${locale} ${Math.round(want.bytes / 1024)} KB (already here)`);
 			continue;
 		}
-		const body = await readBody(await fetchDist(env, want.file), MAX_BUNDLE_BYTES, `the ${locale} guide`);
+		const body = await readBody(await fetchGithub(distUrl(env, `bundle.${locale}.json`, params.head)), MAX_BUNDLE_BYTES, `the ${locale} guide`);
 		const sha = await sha256Hex(body);
-		if (sha !== want.sha256) throw new HelpCacheMismatch(`the ${locale} guide does not match the manifest`);
+		if (sha !== want.sha256) throw new HelpRestart(`the ${locale} guide does not match the manifest`);
 		await bucket.put(key, body, { httpMetadata: { contentType: 'application/json' }, customMetadata: { sha256: sha } });
 		sizes.push(`${locale} ${Math.round(body.byteLength / 1024)} KB`);
 	}
 	mark(progress, 'download', 'done', sizes.join(', '));
 	note(progress, `Downloaded the guide: ${sizes.join(', ')}`);
-	return { done: false, params: { step: 'check', force: params.force, commit: manifest.commit }, result: asResult(progress), note: null };
+	return { done: false, params: next(params, 'check'), result: asResult(progress), note: null };
 }
 
 async function stepCheck(bucket: R2Bucket, params: SyncParams, progress: AdminHelpSyncProgress): Promise<JobOutcome> {
@@ -259,7 +408,7 @@ async function stepCheck(bucket: R2Bucket, params: SyncParams, progress: AdminHe
 	progress.pages = pages;
 	mark(progress, 'check', 'done', `${pages} pages in English and Arabic`);
 	note(progress, `Checked ${pages} pages in each language and every help id this admin uses`);
-	return { done: false, params: { step: 'pictures', force: params.force, commit: manifest.commit, pictures: 0 }, result: asResult(progress), note: null };
+	return { done: false, params: next(params, 'pictures', { pictures: 0 }), result: asResult(progress), note: null };
 }
 
 async function stepPictures(env: HelpSyncEnv, bucket: R2Bucket, params: SyncParams, progress: AdminHelpSyncProgress): Promise<JobOutcome> {
@@ -271,8 +420,9 @@ async function stepPictures(env: HelpSyncEnv, bucket: R2Bucket, params: SyncPara
 		const hash = manifest.pictures[name]!;
 		const key = keys.picture(hash);
 		if (await bucket.head(key)) continue;
-		const body = await readBody(await fetchDist(env, `pictures/${name}`), MAX_PICTURE_BYTES, `the picture ${name}`);
-		if ((await sha256Hex(body)).slice(0, 16) !== hash) throw new HelpCacheMismatch(`the picture ${name} does not match the manifest`);
+		const body = await readBody(await fetchGithub(distUrl(env, `pictures/${name}`, params.head)), MAX_PICTURE_BYTES, `the picture ${name}`);
+		if ((await sha256Hex(body)).slice(0, 16) !== hash) throw new HelpRestart(`the picture ${name} does not match the manifest`);
+		if (!isWebp(body)) throw new HelpCheckFailed(`the picture ${name} is not a WebP image`);
 		await bucket.put(key, body, { httpMetadata: { contentType: 'image/webp', cacheControl: 'public, max-age=31536000, immutable' } });
 		copied++;
 	}
@@ -281,20 +431,33 @@ async function stepPictures(env: HelpSyncEnv, bucket: R2Bucket, params: SyncPara
 	if (copied) note(progress, `Copied ${copied} new pictures (${done} of ${names.length} looked at)`);
 	if (done < names.length) {
 		mark(progress, 'pictures', 'running', `${done} of ${names.length}`);
-		return { done: false, params: { step: 'pictures', force: params.force, commit: manifest.commit, pictures: done }, result: asResult(progress), note: null };
+		return { done: false, params: next(params, 'pictures', { pictures: done }), result: asResult(progress), note: null };
 	}
 	mark(progress, 'pictures', 'done', names.length ? `${names.length} pictures` : 'none yet');
-	return { done: false, params: { step: 'switch', force: params.force, commit: manifest.commit }, result: asResult(progress), note: null };
+	return { done: false, params: next(params, 'switch'), result: asResult(progress), note: null };
 }
 
-async function stepSwitch(env: HelpSyncEnv & ErrorReporterEnv, bucket: R2Bucket, job: AdminJob, params: SyncParams, pointer: AdminHelpPointer | null, progress: AdminHelpSyncProgress): Promise<JobOutcome> {
+async function stepSwitch(env: HelpSyncEnv & ErrorReporterEnv, bucket: R2Bucket, job: AdminJob, params: SyncParams, progress: AdminHelpSyncProgress): Promise<JobOutcome> {
 	const manifest = await manifestOf(bucket, params.commit);
-	const next: AdminHelpPointer = {
+	// current.json only ever names bundles that are in storage as the manifest says
+	for (const l of ADMIN_HELP_LOCALES) {
+		const have = await bucket.head(keys.bundle(manifest.commit, l));
+		if (have?.customMetadata?.sha256 !== manifest.bundles[l].sha256) throw new HelpRestart(`the ${l} guide of ${short(manifest.commit)} is no longer in storage`);
+	}
+	// The pointer as it is now (another run may have switched since this one read the manifest)
+	const live = await bucket.get(keys.current);
+	let pointer: AdminHelpPointer | null = null;
+	if (live) pointer = (await live.json().catch(() => null)) as AdminHelpPointer | null;
+	if (pointer && pointer.jobId !== job.id && params.since && Date.parse(pointer.syncedAt) > Date.parse(params.since)) {
+		mark(progress, 'switch', 'skipped', `${short(pointer.commit)} was switched to meanwhile`);
+		note(progress, `Another run switched to ${short(pointer.commit)} after this one read the wiki; that copy stays`);
+		return { done: true, result: asResult(progress) };
+	}
+	const nextPointer: AdminHelpPointer = {
 		schema: manifest.schema,
 		app: manifest.app,
 		commit: manifest.commit,
 		commitDate: manifest.commitDate,
-		builtAt: manifest.builtAt,
 		syncedAt: new Date().toISOString(),
 		jobId: job.id,
 		pages: manifest.pages,
@@ -306,8 +469,10 @@ async function stepSwitch(env: HelpSyncEnv & ErrorReporterEnv, bucket: R2Bucket,
 		// A forced run of the same commit keeps the copy before it as the previous one
 		previous: pointer && pointer.commit !== manifest.commit ? { commit: pointer.commit, syncedAt: pointer.syncedAt } : (pointer?.previous ?? null),
 	};
-	await bucket.put(keys.current, JSON.stringify(next), { httpMetadata: { contentType: 'application/json' } });
-	const removed = await removeOldCopies(bucket, next, pointer);
+	// Written only over the pointer just read (or where there is none yet): one that changed in between starts the run again
+	const put = await bucket.put(keys.current, JSON.stringify(nextPointer), { httpMetadata: { contentType: 'application/json' }, onlyIf: live ? { etagMatches: live.etag } : { etagDoesNotMatch: '*' } });
+	if (!put) throw new HelpRestart('the copy shown changed while this run switched');
+	const removed = await removeOldCopies(bucket, nextPointer, pointer);
 	mark(progress, 'switch', 'done', `now showing ${short(manifest.commit)}`);
 	note(progress, `This admin now shows ${short(manifest.commit)}${removed ? `; removed ${removed} old files` : ''}`);
 	// A run that works again clears the Errors page item of one that gave up
@@ -355,60 +520,94 @@ export function helpSyncJobs(env: HelpSyncEnv, limit = 10): Promise<AdminJob[]> 
 const ACTIVE = new Set(['queued', 'running', 'retrying']);
 
 /**
- * Queue a run unless one is queued or running. A scheduled run is also not queued within 30 minutes of one
- * that failed (its Errors page item has "Sync now"). "Sync now" (not scheduled) copies the wiki again even
- * when this admin shows its commit.
+ * Queue a run unless one is at work (the lease names it). A scheduled run is also not queued within 30 minutes
+ * of one that failed on the same wiki commit (its Errors page item has "Sync now"); a new commit is tried at
+ * once. "Sync now" (not scheduled) copies the wiki again even when this admin shows its commit.
  */
-export async function startHelpSync(env: HelpSyncEnv, actorId: string, options: { scheduled?: boolean; now?: number } = {}): Promise<{ job: AdminJob | null; existing: boolean }> {
-	const jobs = await helpSyncJobs(env, 5);
-	const active = jobs.find((j) => ACTIVE.has(j.status));
-	if (active) return { job: active, existing: true };
+export async function startHelpSync(env: HelpSyncEnv, actorId: string, options: { scheduled?: boolean; now?: number; commit?: string | null } = {}): Promise<{ job: AdminJob | null; existing: boolean; held?: boolean }> {
+	const now = options.now ?? Date.now();
+	const holder = await leaseHolder(env, now);
+	let stale = '';
+	if (holder) {
+		const running = await getJob(env, holder);
+		if (running && ACTIVE.has(running.status)) return { job: running, existing: true };
+		// Ended without freeing the lease (cancelled, or failed by the queue): it can be taken over
+		stale = holder;
+	}
 	if (options.scheduled) {
-		const now = options.now ?? Date.now();
-		const last = jobs[0];
-		if (last?.status === 'failed' && last.finishedAt && now - Date.parse(last.finishedAt) < HELP_SYNC_FAILED_PAUSE_MS) return { job: last, existing: true };
+		const [last] = await helpSyncJobs(env, 1);
+		const lastCommit = (last?.result as { commit?: string | null } | null)?.commit ?? null;
+		if (last?.status === 'failed' && last.finishedAt && now - Date.parse(last.finishedAt) < HELP_SYNC_FAILED_PAUSE_MS && lastCommit === (options.commit ?? null)) return { job: last, existing: true, held: true };
+	}
+	const id = crypto.randomUUID();
+	if (!(await takeLease(env, id, now, stale))) {
+		// Another start won the lease a moment ago: that run is the one
+		const other = await leaseHolder(env, now);
+		return { job: other ? await getJob(env, other) : null, existing: true };
 	}
 	const params: SyncParams = { step: 'manifest', ...(options.scheduled ? {} : { force: true }) };
-	const job = await createJob(env, { kind: HELP_SYNC_JOB, targetKind: HELP_SYNC_TARGET.kind, targetId: HELP_SYNC_TARGET.id, params: params as unknown as Record<string, unknown>, actorId });
-	return { job, existing: false };
+	try {
+		const job = await createJob(env, { id, kind: HELP_SYNC_JOB, targetKind: HELP_SYNC_TARGET.kind, targetId: HELP_SYNC_TARGET.id, params: params as unknown as Record<string, unknown>, actorId });
+		return { job, existing: false };
+	} catch (error) {
+		await releaseLease(env, id);
+		throw error;
+	}
 }
 
 /**
- * The scheduled check (every 5 minutes): one conditional GET of the manifest. Queues a run when the wiki's
- * commit is not the one this admin shows, or after 3 checks in a row could not read the wiki (the run then
- * retries and is flagged on the Errors page). Writes status.json for Help status. Never throws.
+ * The scheduled check (every 5 minutes): which commit help-dist is at (GitHub's API, conditional: a 304 costs
+ * nothing) and, when that changed, its manifest at that commit. Queues a run when the wiki's commit is not the
+ * one this admin shows, or after 3 checks in a row could not read the wiki (the run then retries and is
+ * flagged on the Errors page). Writes status.json for Help status. Never throws.
  */
-export async function checkHelpWiki(env: HelpSyncEnv, now = Date.now()): Promise<AdminHelpCheckStatus | null> {
+export async function checkHelpWiki(env: HelpSyncEnv & ErrorReporterEnv, now = Date.now()): Promise<AdminHelpCheckStatus | null> {
 	if (!env.global_settings || !env.SEARCH_DB) return null;
 	const bucket = env.global_settings;
 	const [prev, pointer] = await Promise.all([readJson<AdminHelpCheckStatus>(bucket, keys.status), readJson<AdminHelpPointer>(bucket, keys.current)]);
 	const at = new Date(now).toISOString();
 	let status: AdminHelpCheckStatus;
 	try {
-		const headers: Record<string, string> = {};
-		// Only while the copy shown is the one that ETag was for
-		if (prev?.etag && pointer && prev.commit === pointer.commit) headers['if-none-match'] = prev.etag;
-		const res = await fetchDist(env, 'manifest.json', headers);
-		if (res.status === 304) {
-			status = { checkedAt: at, etag: prev!.etag, result: 'unchanged', commit: pointer!.commit, error: null, failures: 0 };
-		} else {
-			const body = await readBody(res, MAX_MANIFEST_BYTES, 'the guide’s manifest');
-			const manifest = JSON.parse(new TextDecoder().decode(body)) as Partial<AdminHelpManifest>;
-			const commit = typeof manifest.commit === 'string' ? manifest.commit : null;
-			const etag = res.headers.get('etag');
-			if (commit && commit === pointer?.commit) {
-				status = { checkedAt: at, etag, result: 'unchanged', commit, error: null, failures: 0 };
+		// The head is only reused while the commit it was read for is known
+		const pin = await readDistHead(env, prev && isHelpCommit(prev.commit) ? prev : null);
+		let commit: string;
+		let etag: string | null = null;
+		if (pin?.unchanged && prev && isHelpCommit(prev.commit)) commit = prev.commit;
+		else {
+			const headers: Record<string, string> = {};
+			// The branch's manifest, conditional only while the copy shown is the one that ETag was for
+			if (!pin && prev?.etag && pointer && prev.commit === pointer.commit) headers['if-none-match'] = prev.etag;
+			const res = await fetchGithub(distUrl(env, 'manifest.json', pin?.head), headers);
+			if (res.status === 304 && prev && isHelpCommit(prev.commit)) {
+				commit = prev.commit;
+				etag = prev.etag;
 			} else {
-				const { job } = await startHelpSync(env, 'system', { scheduled: true, now });
-				// A run that failed within 30 minutes holds the next one back (its Errors page item has "Sync now")
-				const held = job?.status === 'failed';
-				status = { checkedAt: at, etag, result: held ? 'error' : 'queued', commit, error: held ? `the last sync failed: ${(job.lastError ?? '').slice(0, 240)}` : null, failures: 0 };
+				let manifest: unknown;
+				try {
+					manifest = JSON.parse(new TextDecoder().decode(await readBody(res, MAX_MANIFEST_BYTES, 'the guide’s manifest')));
+				} catch (error) {
+					throw error instanceof SyntaxError ? new Error('the guide’s manifest is not JSON') : error;
+				}
+				const found = manifest && typeof manifest === 'object' ? (manifest as { commit?: unknown }).commit : null;
+				// Only a full commit SHA reaches status.json and the run
+				if (!isHelpCommit(found)) throw new Error('the guide’s manifest names no wiki commit');
+				commit = found;
+				etag = pin ? null : res.headers.get('etag');
 			}
+		}
+		const base = { checkedAt: at, head: pin?.head ?? null, headEtag: pin?.etag ?? null, etag, commit };
+		if (commit === pointer?.commit) {
+			status = { ...base, result: 'unchanged', error: null, failures: 0 };
+			// The wiki can be read again and this admin shows it: an Errors page item of earlier failures is settled
+			if (prev?.result !== 'unchanged') resolveNeedsAction(env, undefined, HELP_SYNC_NEEDS_ACTION_KEY);
+		} else {
+			const { job, held } = await startHelpSync(env, 'system', { scheduled: true, now, commit });
+			status = { ...base, result: held ? 'error' : 'queued', error: held ? `the last sync of ${short(commit)} failed: ${(job?.lastError ?? '').slice(0, 240)}` : null, failures: 0 };
 		}
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
 		const failures = (prev?.failures ?? 0) + 1;
-		status = { checkedAt: at, etag: null, result: 'error', commit: pointer?.commit ?? null, error: message.slice(0, 300), failures };
+		status = { checkedAt: at, head: null, headEtag: null, etag: null, result: 'error', commit: pointer?.commit ?? null, error: message.slice(0, 300), failures };
 		logger.warn('[HelpSync] Could not check the wiki', { error: message, failures });
 		if (failures >= CHECK_FAILURES_BEFORE_RUN) await startHelpSync(env, 'system', { scheduled: true, now }).catch(() => undefined);
 	}

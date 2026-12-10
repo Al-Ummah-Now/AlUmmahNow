@@ -31,7 +31,6 @@ const pointer: AdminHelpPointer = {
   app: 'videos-admin',
   commit,
   commitDate: '2026-12-09T10:00:00Z',
-  builtAt: '2026-12-09T10:01:00Z',
   syncedAt: '2026-12-09T10:05:00Z',
   jobId: 'job-1',
   pages: 3,
@@ -87,14 +86,27 @@ describe('/api/help', () => {
     assert.equal(pic.status, 200);
     assert.equal(pic.headers.get('content-type'), 'image/webp');
     assert.match(String(pic.headers.get('cache-control')), /immutable/);
+    assert.equal(pic.headers.get('x-content-type-options'), 'nosniff');
   });
 
   it('answers 304 for a bundle the browser has, and refuses unknown languages and picture names', async () => {
     const { req } = setup(['admin']);
     assert.equal((await req('/api/help/bundle/en', { headers: { 'If-None-Match': `"${'e'.repeat(64)}"` } })).status, 304);
+    // Weak tags, lists and * match too (a proxy may weaken the ETag)
+    assert.equal((await req('/api/help/bundle/en', { headers: { 'If-None-Match': `W/"${'e'.repeat(64)}"` } })).status, 304);
+    assert.equal((await req('/api/help/bundle/en', { headers: { 'If-None-Match': `"old", W/"${'e'.repeat(64)}"` } })).status, 304);
+    assert.equal((await req('/api/help/bundle/en', { headers: { 'If-None-Match': '*' } })).status, 304);
+    assert.equal((await req('/api/help/bundle/en', { headers: { 'If-None-Match': `"${'f'.repeat(64)}"` } })).status, 200);
     assert.equal((await req('/api/help/bundle/fr')).status, 400);
     assert.equal((await req('/api/help/pictures/..%2Fcurrent.json')).status, 400);
     assert.equal((await req('/api/help/pictures/ffffffffffffffff')).status, 404);
+  });
+
+  it('the copy is always asked again, and Help status and Sync now are never cached', async () => {
+    const { req } = setup(['admin']);
+    assert.equal((await req('/api/help/copy')).headers.get('cache-control'), 'private, no-cache');
+    assert.equal((await req('/api/help/sync')).headers.get('cache-control'), 'private, no-store');
+    assert.equal((await req('/api/help/sync', { method: 'POST' })).headers.get('cache-control'), 'private, no-store');
   });
 
   it('before the first sync: no copy, and the bundles say so', async () => {
