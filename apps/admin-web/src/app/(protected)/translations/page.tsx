@@ -24,15 +24,15 @@ export default async function TranslationsPage() {
 
       {metadata && (
         <dl className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-          <HelpCard as="div" help="translations.version" className={cardClass} data-testid="metadata-version">
+          <HelpCard as="div" dl help="translations.version" className={cardClass} data-testid="metadata-version">
             <dt className="text-fg-muted text-sm font-medium">{t('translations.version')}</dt>
             <dd className="text-2xl font-bold text-fg mt-2" dir="ltr">{metadata.version}</dd>
           </HelpCard>
-          <HelpCard as="div" help="translations.languages" id={settingAnchorId('translations-languages')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} data-testid="metadata-locales">
+          <HelpCard as="div" dl help="translations.languages" id={settingAnchorId('translations-languages')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} data-testid="metadata-locales">
             <dt className="text-fg-muted text-sm font-medium">{t('translations.languages')}</dt>
             <dd className="text-2xl font-bold text-fg mt-2" dir="ltr">{metadata.locales.join(', ').toUpperCase()}</dd>
           </HelpCard>
-          <HelpCard as="div" help="translations.sections" className={cardClass} data-testid="metadata-sections">
+          <HelpCard as="div" dl help="translations.sections" className={cardClass} data-testid="metadata-sections">
             <dt className="text-fg-muted text-sm font-medium">{t('translations.sections')}</dt>
             <dd className="text-2xl font-bold text-fg mt-2">{formatNumber(metadata.sections.length, locale)}</dd>
           </HelpCard>
