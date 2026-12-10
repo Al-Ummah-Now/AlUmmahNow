@@ -45,6 +45,8 @@
   --danger-bg: color-mix(in srgb, var(--fanous-color-error-fill) 6%, var(--fanous-color-surface));
   --danger-border: var(--fanous-color-error-fill);
   --danger-fg: var(--fanous-color-error-text);
+  /* A refused field's border: the danger colour in light (>= 6.4:1 on card and field); dark mode below */
+  --invalid-border: var(--danger-border);
   --success-fg: var(--fanous-color-success-text);
   --warning-fg: var(--fanous-color-accent);
   --info-fg: var(--fanous-color-link);
@@ -124,6 +126,26 @@ html:not(.dark) .mode-sun {
 
 html.dark {
   color-scheme: dark;
+  /* The dark error fill (#b00020) is 1.05-1.96:1 on a dark field, under WCAG 1.4.11's 3:1. The light
+     error text is >= 4.69:1 on the field and >= 5.67:1 on the card in every built-in dark theme */
+  --invalid-border: var(--fanous-color-error-text);
+}
+
+/*
+  Every refused field (aria-invalid="true": inputs, text areas and the shared Select's button) shows
+  the invalid border, two pixels thick (the border plus an inset line). Unlayered, so it beats the
+  field's utility classes. When it has keyboard focus, the red stays inside and the focus ring is
+  drawn outside it, so the field still reads as refused while it is being fixed.
+*/
+:is(input, textarea, select, button)[aria-invalid='true'] {
+  border-color: var(--invalid-border);
+  box-shadow: inset 0 0 0 1px var(--invalid-border);
+}
+
+:is(input, textarea, select, button)[aria-invalid='true']:focus-visible {
+  box-shadow:
+    inset 0 0 0 1px var(--invalid-border),
+    0 0 0 2px var(--focus);
 }
 
 /*
@@ -206,6 +228,7 @@ html.dark .aun-menu {
   --color-danger-bg: var(--danger-bg);
   --color-danger-border: var(--danger-border);
   --color-danger-fg: var(--danger-fg);
+  --color-invalid-border: var(--invalid-border);
   --color-success-fg: var(--success-fg);
   --color-warning-fg: var(--warning-fg);
   --color-info-fg: var(--info-fg);

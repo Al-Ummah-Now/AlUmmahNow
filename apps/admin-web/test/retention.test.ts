@@ -121,7 +121,7 @@ const ACTIONS_SOURCE = readFileSync(new URL('../src/components/content/actions.t
 
 describe('retention card states (#2437 review frames)', () => {
   it('an out-of-range field is marked on the input itself: danger border, aria-invalid, its message tied by aria-describedby', () => {
-    assert.match(fieldInvalidClass, /border-danger-border/);
+    assert.match(fieldInvalidClass, /border-invalid-border/);
     for (const [field, key] of [['restore', 'softDeleteDays'], ['errors', 'errorDays']] as const) {
       assert.ok(CARD_SOURCE.includes(`aria-invalid={showInvalid('${key}') || undefined}`), `${field}: aria-invalid`);
       assert.ok(CARD_SOURCE.includes(`className={\`\${fieldClass} rtl:text-right\${showInvalid('${key}') ? \` \${fieldInvalidClass}\` : ''}\`}`), `${field}: danger border`);

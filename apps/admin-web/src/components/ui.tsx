@@ -68,4 +68,4 @@ export const secondaryButtonClass =
 export const fieldClass =
   'bg-surface-2 text-fg border border-border rounded px-3 py-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
 /** Added to fieldClass on a field whose value is refused: the danger border, with its message tied by aria-describedby */
-export const fieldInvalidClass = 'border-danger-border ring-1 ring-danger-border';
+export const fieldInvalidClass = 'border-invalid-border ring-1 ring-invalid-border';
