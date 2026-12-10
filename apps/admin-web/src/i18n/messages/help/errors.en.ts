@@ -93,6 +93,11 @@ const errors = {
       tip: 'Change the status, assign it to yourself and leave notes for the others.',
       body: 'Acknowledge it when you start, resolve it when it is fixed, ignore it when it is not worth fixing, or reopen it. Assigning tells the others it is yours. Notes are kept in Activity. A test group can be deleted here.',
     },
+    'admin-lists': {
+      label: 'Admin list counts not filled yet',
+      tip: 'Admin lists and counts that still take a slower path, because the job that fills their indexes has not finished. Rebuild starts it.',
+      body: 'The Creators totals and tier counts, the Community posts list and the video total on the index status page each read their own index once it is filled. Until then they keep their old, slower path. Rebuild queues an admin job that walks the existing data in small steps, and its last status shows under the button. The box goes away once everything is filled; a new database starts filled.',
+    },
   },
 };
 

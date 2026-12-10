@@ -192,6 +192,7 @@ export const HELP_REGISTRY = {
     origins: card,
     'origin-share': bar,
     manage: card,
+    'admin-lists': card,
   },
   'review-alerts': {
     settings: card,

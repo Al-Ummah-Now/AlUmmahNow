@@ -11,6 +11,7 @@ import { getContentPermissions, listJobs } from '@/lib/api/content';
 import type { AdminContentPermission, AdminJob } from '@/lib/api/content-types';
 import { JobsTable } from '@/components/content/jobs';
 import type { VideoFailure } from '@al-ummah/shared-types';
+import { HelpCard } from '@/components/help/HelpCard';
 import { tryVideoFailures } from '@/lib/api/failures';
 import { failureIds } from '@/lib/video-failure';
 import { FailureWhy } from '@/components/content/failure';
@@ -213,7 +214,7 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
             <h2 id="errors-admin-lists" className="text-xl font-semibold text-fg">{t('errorsPage.adminListsTitle')}</h2>
             <p className="mt-1 text-sm text-fg-muted">{t('errorsPage.adminListsHint')}</p>
           </div>
-          <div className="bg-surface border border-border rounded-lg p-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <HelpCard as="div" help="errors.admin-lists" className="bg-surface border border-border rounded-lg p-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <ul className="space-y-1 text-sm text-fg" data-testid="errors-admin-lists">
               {!data.adminLists.videosCounted && <li data-admin-list="videos">{t('errorsPage.adminListsVideos')}</li>}
               {!data.adminLists.creators && <li data-admin-list="creators">{t('errorsPage.adminListsCreators')}</li>}
@@ -227,7 +228,7 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
                 </div>
               )}
             </div>
-          </div>
+          </HelpCard>
         </section>
       )}
 
