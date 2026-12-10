@@ -34,7 +34,7 @@ function searchD1() {
   return { raw, prepare: (sql: string) => statement(sql), batch: async (list: any[]) => list.map((s) => s._exec()) };
 }
 
-function setup(roles: string[]) {
+function setup(roles: string[], statusAvailable = true) {
   const search = searchD1();
   search.raw.exec(`INSERT INTO search_videos (id, channel_id, payload) VALUES ('vid-1', 'ch-1', '{"title":"Tafsir of Al-Fatiha","titleLocalized":{"ar":"تفسير الفاتحة"},"thumbnailUrl":"https://img/1.jpg"}')`);
   search.raw.exec(`INSERT INTO search_channels (id, payload) VALUES ('ch-1', '{"name":"Sheikh Channel","avatarUrl":"https://img/c.jpg"}')`);
@@ -60,6 +60,8 @@ function setup(roles: string[]) {
         calls.push(`${init?.method ?? 'GET'} ${path}`);
         if (path === '/internal/discovery/status') return Response.json({ success: true, result: { lastRun: null, jobs: [], rails: [] } });
         if (path === '/internal/discovery/featured/preview') return Response.json({ success: true, result: { surface: 'home', cells: [] } });
+        if (path === '/internal/discovery/pins/status' && !statusAvailable) return new Response(null, { status: 503 });
+        if (path === '/internal/discovery/pins/status') return Response.json({ success: true, result: { at: new Date().toISOString(), pins: [], ranking: false } });
         if (path === '/internal/discovery/rank') return Response.json({ success: true, result: { job: { id: 'j1' }, existing: false } }, { status: 202 });
         return Response.json({ success: true, result: { rail: 'top', scope: '', meta: null, items: [] } });
       },
@@ -90,6 +92,8 @@ describe('/api/discovery', () => {
       ['/api/discovery/exclusions', send('POST', { kind: 'video', target: 'vid-1' })],
       ['/api/discovery/home-rails', send('PUT', { rails: [] })],
       ['/api/discovery/run', send('POST', {})],
+      ['/api/discovery/pins/p/win', send('POST', {})],
+      ['/api/discovery/featured/pins/p/win', send('POST', {})],
     ] as const) {
       assert.equal((await req(path, init)).status, 403, path);
     }
@@ -235,6 +239,44 @@ describe('/api/discovery/featured (AUN-FEED-RANKING phase 1)', () => {
     ] as const) {
       assert.equal((await req(path, init)).status, 403, path);
     }
+  });
+
+  it('"Make this one win": a featured pin outranks the surface\'s other pins; a slot pin becomes the newest on its slot', async () => {
+    const { req, send, search, audit, calls, stored } = setup(['admin']);
+    stored['vid-4'] = { id: 'vid-4', title: 'Another', isPublic: true, uploadStatus: 'ready' };
+    const add = async (video: string, priority?: number) =>
+      ((await (await req('/api/discovery/featured/pins', send('POST', { surface: 'explore', video, ...(priority ? { priority } : {}) }))).json()) as any).result.pin;
+    search.raw.exec(`INSERT INTO search_videos (id, channel_id, payload) VALUES ('vid-4', 'ch-1', '{"title":"Another"}')`);
+    const older = await add('vid-1');
+    const newer = await add('vid-4');
+    const win = ((await (await req(`/api/discovery/featured/pins/${older.id}/win`, send('POST', {}))).json()) as any).result.pin;
+    assert.equal(win.priority, 51, 'one above the other pins');
+    // At the top of the range: it takes the top and the others step down
+    await req(`/api/discovery/featured/pins/${newer.id}`, send('PATCH', { priority: 100 }));
+    const top = ((await (await req(`/api/discovery/featured/pins/${older.id}/win`, send('POST', {}))).json()) as any).result.pin;
+    assert.equal(top.priority, 100);
+    const other = search.raw.prepare('SELECT priority FROM featured_pins WHERE id = ?').get(newer.id) as any;
+    assert.equal(other.priority, 99);
+    assert.equal((await req('/api/discovery/featured/pins/nope/win', send('POST', {}))).status, 404);
+
+    const slot = ((await (await req('/api/discovery/pins', send('POST', { rail: 'new', kind: 'video', target: 'vid-1', position: 1 }))).json()) as any).result.pin;
+    search.raw.prepare('UPDATE discovery_pins SET updated_at = 1 WHERE id = ?').run(slot.id);
+    calls.length = 0;
+    const res = ((await (await req(`/api/discovery/pins/${slot.id}/win`, send('POST', {}))).json()) as any).result;
+    assert.ok(Date.parse(res.pin.updatedAt) > 1000, 'saved again: the newest on its slot');
+    assert.ok(calls.includes('POST /internal/discovery/rank'), 'ranks soon');
+    assert.ok((await audit()).some((a: any) => a.action === 'discovery.pin-win'));
+    assert.ok((await audit()).some((a: any) => a.action === 'discovery.featured-pin-win'));
+  });
+
+  it('the state carries each pin\'s status from api-videos, or null when it cannot be read', async () => {
+    const { state, calls } = setup(['moderator']);
+    const s = await state();
+    assert.ok(calls.includes('GET /internal/discovery/pins/status'));
+    assert.deepEqual(s.pinStatus.pins, []);
+    const unavailable = setup(['moderator'], false);
+    assert.equal((await unavailable.state()).pinStatus, null);
+    assert.equal((await unavailable.req('/api/discovery/pins/status')).status, 502);
   });
 
   it('the first pin switches the surface to Manual (F1); edit, unpin with restore; all audited', async () => {

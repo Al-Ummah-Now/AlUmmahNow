@@ -30,6 +30,10 @@ import { DateTimeField } from '@/components/DateField';
 import { Select } from '@/components/select/Select';
 import { NumberField } from '@/components/forms/NumberField';
 import { UserName } from '@/components/audit/UserName';
+import { clampPosition, toInstant } from '@/components/discovery/pin-ui';
+import { EditPin } from './EditPin';
+import { UnifiedPins } from './UnifiedPins';
+import { CardBang, Tip } from '@/components/discovery/PinTips';
 import { FeaturedSection } from './FeaturedSection';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { reportError } from '@/lib/errors/reporter';
@@ -41,7 +45,6 @@ import {
   removeDiscoveryPin,
   runDiscoveryRanking,
   saveDiscoveryHomeRails,
-  updateDiscoveryPin,
   type DiscoveryHistoryEntry,
   type DiscoveryResult,
 } from '@/lib/api/discovery';
@@ -57,17 +60,6 @@ type Fail = Extract<DiscoveryResult<unknown>, { ok: false }>;
 
 /** 'discovery.pin-edit' → 'pin_edit' (message keys can't hold dots). */
 const historyKey = (action: string) => action.replace(/^discovery\./, '').replace(/-/g, '_');
-
-const clampPosition = (value: string) => Math.max(1, Math.min(DISCOVERY_MAX_PIN_POSITION, Math.trunc(Number(value)) || 1));
-
-/** Local "YYYY-MM-DDTHH:mm" (DateTimeField) ↔ ISO instant. */
-const toInstant = (local: string) => (local ? new Date(local).toISOString() : null);
-const toLocal = (iso: string | null) => {
-  if (!iso) return '';
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-};
 
 function useFailMessage() {
   const { t } = useLanguage();
@@ -88,7 +80,7 @@ function useRailName() {
       const c = categories.find((x) => x.value === value);
       return t('discovery.pins.whereCategory', { name: c ? c.label[locale] : value });
     }
-    if (rail === 'explore') return t('discovery.rails.top');
+    if (rail === 'explore') return t('discovery.unified.places.explore');
     if (rail === 'trending') return t('discovery.home.names.trending');
     return t(`discovery.rails.${rail}` as MessageKey);
   };
@@ -96,7 +88,7 @@ function useRailName() {
 
 export function DiscoveryAdmin({ initial, history }: { initial: DiscoveryAdminState; history: DiscoveryHistoryEntry[] }) {
   const { t } = useLanguage();
-  const [pins, setPins] = useState(initial.pins);
+  const [pins, setPins] = useState(initial.pins.filter((p) => p.kind === 'channel'));
   const [exclusions, setExclusions] = useState(initial.exclusions);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -107,7 +99,8 @@ export function DiscoveryAdmin({ initial, history }: { initial: DiscoveryAdminSt
       <p className="sr-only" role="status" aria-live="polite" data-testid="discovery-announce">{notice}</p>
       {error && <ErrorAlert testId="discovery-error">{error}</ErrorAlert>}
       {!canManage && <p className="text-fg-muted" data-testid="discovery-read-only">{t('discovery.readOnly')}</p>}
-      {initial.featured && <FeaturedSection initial={initial.featured} canManage={canManage} onError={setError} onNotice={setNotice} />}
+      <UnifiedPins initial={initial} onError={setError} onNotice={setNotice} />
+      {initial.featured && <FeaturedSection key={JSON.stringify([initial.featured.modes, initial.featured.pins])} initial={initial.featured} canManage={canManage} onError={setError} onNotice={setNotice} />}
       <RankingStatus status={initial.status} canManage={canManage} onError={setError} onNotice={setNotice} />
       <HomeRails initial={initial.homeRails} canManage={canManage} onError={setError} onNotice={setNotice} />
       <Pins pins={pins} setPins={setPins} categories={initial.categories} canManage={canManage} onError={setError} onNotice={setNotice} />
@@ -159,7 +152,8 @@ function RankingStatus({ status, canManage, onError, onNotice }: SectionProps & 
   }
 
   return (
-    <section className={cardClass} aria-labelledby="discovery-status-title" data-testid="discovery-status">
+    <section className={`relative ${cardClass}`} aria-labelledby="discovery-status-title" data-testid="discovery-status">
+      <CardBang help="discovery.status" title={t('discovery.status.title')} text={t('discovery.status.railsTitle')} />
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <h2 id="discovery-status-title" className="text-xl font-semibold text-fg">{t('discovery.status.title')}</h2>
@@ -194,15 +188,16 @@ function RankingStatus({ status, canManage, onError, onNotice }: SectionProps & 
             {rails.map((r) => {
               const own = r.rail.startsWith('trending') ? r.label.startsWith('trending') : r.rail === 'popular' ? r.label === 'popular' : true;
               return (
-                <li key={r.rail} className="rounded-lg border border-border bg-surface-2 p-4" data-testid="discovery-rail" data-rail={r.rail} data-label={r.label}>
-                  <p className="font-medium text-fg">{t(`discovery.rails.${r.rail}` as MessageKey)}</p>
+                <li key={r.rail} className="relative rounded-lg border border-border bg-surface-2 p-4" data-testid="discovery-rail" data-rail={r.rail} data-label={r.label}>
+                  <CardBang help="discovery.rank.rail" title={t(`discovery.rails.${r.rail}` as MessageKey)} text={t('discovery.status.railsTitle')} />
+                  <p className="pe-8 font-medium text-fg">{t(`discovery.rails.${r.rail}` as MessageKey)}</p>
                   {own ? (
                     <p className="text-sm text-fg-muted mt-1">
                       {r.signalItems > 0 ? t('discovery.status.withSignal', { count: n(r.signalItems) }) : t('discovery.status.items', { count: n(r.items) })}
                     </p>
                   ) : (
                     <p className="text-sm mt-1">
-                      <span className={`${chip} bg-chip-pending-bg text-chip-pending-fg`}>{t(`discovery.labels.${r.label}` as MessageKey)}</span>
+                      <Tip help="discovery.rank.fallback" label={t(`discovery.labels.${r.label}` as MessageKey)} text={t('discovery.status.noSignal', { label: t(`discovery.labels.${r.label}` as MessageKey) })}><span className={`${chip} bg-chip-pending-bg text-chip-pending-fg`}>{t(`discovery.labels.${r.label}` as MessageKey)}</span></Tip>
                       <span className="block text-fg-muted mt-1">{t('discovery.status.noSignal', { label: t(`discovery.labels.${r.label}` as MessageKey) })}</span>
                     </p>
                   )}
@@ -265,7 +260,8 @@ function HomeRails({ initial, canManage, onError, onNotice }: SectionProps & { i
   }
 
   return (
-    <section id={settingAnchorId('discovery-home-rails')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby="discovery-home-title">
+    <section id={settingAnchorId('discovery-home-rails')} className={`relative ${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby="discovery-home-title">
+      <CardBang help="discovery.home" title={t('discovery.home.title')} text={t('discovery.home.hint')} />
       <h2 id="discovery-home-title" className="text-xl font-semibold text-fg">{t('discovery.home.title')}</h2>
       <p className="text-sm text-fg-muted mt-1">{t('discovery.home.hint')}</p>
       <ol className="mt-4 space-y-2" data-testid="home-rails">
@@ -284,14 +280,14 @@ function HomeRails({ initial, canManage, onError, onNotice }: SectionProps & { i
           >
             <span className="text-fg-muted text-sm tabular-nums w-8 text-center" aria-hidden="true">{formatNumber(i + 1, locale)}</span>
             <span className="flex-1 min-w-32 font-medium text-fg">{name(r.rail)}</span>
-            <span className={`${chip} ${r.enabled ? 'bg-chip-resolved-bg text-chip-resolved-fg' : 'bg-chip-dismissed-bg text-chip-dismissed-fg'}`}>{t(r.enabled ? 'discovery.home.on' : 'discovery.home.off')}</span>
+            <Tip help="discovery.home.visibility" label={t(r.enabled ? 'discovery.home.on' : 'discovery.home.off')} text={t('discovery.home.hint')}><span className={`${chip} ${r.enabled ? 'bg-chip-resolved-bg text-chip-resolved-fg' : 'bg-chip-dismissed-bg text-chip-dismissed-fg'}`}>{t(r.enabled ? 'discovery.home.on' : 'discovery.home.off')}</span></Tip>
             {canManage && (
               <div className="flex flex-wrap gap-2">
                 <button type="button" className={smallButton} disabled={i === 0 || busy} onClick={() => move(i, -1)} aria-label={t('discovery.home.moveUp', { name: name(r.rail) })} data-testid={`home-rail-move-up-${r.rail}`}>
-                  <span aria-hidden="true">↑</span>
+                  {t('discovery.home.moveUp', { name: name(r.rail) })}
                 </button>
                 <button type="button" className={smallButton} disabled={i === rails.length - 1 || busy} onClick={() => move(i, 1)} aria-label={t('discovery.home.moveDown', { name: name(r.rail) })} data-testid={`home-rail-move-down-${r.rail}`}>
-                  <span aria-hidden="true">↓</span>
+                  {t('discovery.home.moveDown', { name: name(r.rail) })}
                 </button>
                 <button
                   type="button"
@@ -367,7 +363,7 @@ function Pins({
           }
           return back;
         },
-        message: t('discovery.pins.removed', { name: itemName(pin) }),
+        message: t('discovery.channels.removed', { name: itemName(pin) }),
       });
       if (!r.ok) {
         onError(fail(r));
@@ -398,12 +394,13 @@ function Pins({
   };
 
   return (
-    <section className={cardClass} aria-labelledby="discovery-pins-title">
-      <h2 id="discovery-pins-title" className="text-xl font-semibold text-fg">{t('discovery.pins.title')}</h2>
-      <p className="text-sm text-fg-muted mt-1">{t('discovery.pins.hint')}</p>
-      {canManage && <AddPin categories={categories} onAdded={(pin) => { setPins((list) => [...list, pin]); onNotice(t('discovery.pins.added')); }} onError={onError} />}
+    <section className={`relative ${cardClass}`} aria-labelledby="discovery-pins-title">
+      <CardBang help="discovery.channels" title={t('discovery.channels.title')} text={t('discovery.channels.hint')} />
+      <h2 id="discovery-pins-title" className="text-xl font-semibold text-fg">{t('discovery.channels.title')}</h2>
+      <p className="text-sm text-fg-muted mt-1">{t('discovery.channels.hint')}</p>
+      {canManage && <AddPin categories={categories} onAdded={(pin) => { setPins((list) => [...list, pin]); onNotice(t('discovery.channels.added')); }} onError={onError} />}
       {pins.length === 0 ? (
-        <p className="text-fg-muted mt-4" data-testid="pins-empty">{t('discovery.pins.empty')}</p>
+        <p className="text-fg-muted mt-4" data-testid="pins-empty">{t('discovery.channels.empty')}</p>
       ) : (
         <div className="mt-4 space-y-5" data-testid="pins">
           {groups.map(([rail, list]) => (
@@ -430,7 +427,7 @@ function Pins({
                               <span>{t(`discovery.pins.${p.kind}` as MessageKey)}</span>
                               <span aria-hidden="true">·</span>
                               <span>{t('discovery.pins.at', { position: formatNumber(p.position, locale) })}</span>
-                              <span className={`${chip} ${stateClass[p.state]}`}>{t(`discovery.pins.states.${p.state}` as MessageKey)}</span>
+                              <Tip help="discovery.channel.state" label={t(`discovery.pins.states.${p.state}` as MessageKey)} text={t('discovery.channels.hint')}><span className={`${chip} ${stateClass[p.state]}`}>{t(`discovery.pins.states.${p.state}` as MessageKey)}</span></Tip>
                               {windowText(p) && <span>{windowText(p)}</span>}
                             </p>
                             {p.note && <p className="text-sm text-fg mt-1">{p.note}</p>}
@@ -440,8 +437,8 @@ function Pins({
                               <button type="button" className={smallButton} disabled={!!busy} onClick={() => setEditing(p.id)} aria-label={t('discovery.pins.editNamed', { name: itemName(p) })} data-testid={`pin-edit-${p.id}`}>
                                 {t('discovery.pins.edit')}
                               </button>
-                              <button type="button" className={smallButton} disabled={!!busy} onClick={() => remove(p)} aria-label={t('discovery.pins.removeNamed', { name: itemName(p) })} data-testid={`pin-remove-${p.id}`}>
-                                {t('discovery.pins.remove')}
+                              <button type="button" className={smallButton} disabled={!!busy} onClick={() => remove(p)} aria-label={t('discovery.channels.removeNamed', { name: itemName(p) })} data-testid={`pin-remove-${p.id}`}>
+                                {t('discovery.channels.remove')}
                               </button>
                             </div>
                           )}
@@ -465,7 +462,7 @@ function AddPin({ categories, onAdded, onError }: { categories: DiscoveryAdminSt
   const fail = useFailMessage();
   const railName = useRailName();
   const [rail, setRail] = useState<string>('featured');
-  const [kind, setKind] = useState<DiscoveryPinKind>('video');
+  const kind = 'channel';
   const [target, setTarget] = useState('');
   const [picker, setPicker] = useState(0);
   const [position, setPosition] = useState(1);
@@ -514,7 +511,7 @@ function AddPin({ categories, onAdded, onError }: { categories: DiscoveryAdminSt
 
   return (
     <form onSubmit={submit} noValidate className="mt-4 rounded-lg border border-border bg-surface-2 p-4 grid gap-4 md:grid-cols-2" data-testid="pin-add-form" aria-labelledby={`${id}-title`}>
-      <h3 id={`${id}-title`} className="md:col-span-2 text-base font-semibold text-fg">{t('discovery.pins.addTitle')}</h3>
+      <h3 id={`${id}-title`} className="md:col-span-2 text-base font-semibold text-fg">{t('discovery.channels.addTitle')}</h3>
       <div className="flex flex-col gap-1 text-sm text-fg">
         <label htmlFor={`${id}-rail`}>{t('discovery.pins.where')}</label>
         <Select id={`${id}-rail`} className={fieldClass} value={rail} onChange={(e) => setRail(e.target.value)} data-testid="pin-add-rail">
@@ -523,15 +520,14 @@ function AddPin({ categories, onAdded, onError }: { categories: DiscoveryAdminSt
           ))}
         </Select>
       </div>
-      <KindChoice value={kind} onChange={(k) => { setKind(k); setTarget(''); setPicker((n) => n + 1); }} name={`${id}-kind`} legend={t('discovery.pins.kind')} />
       <div className="md:col-span-2 flex flex-col gap-1">
         <Autocomplete
           key={`${kind}-${picker}`}
           kind={kind}
           mode="pick"
-          label={t(kind === 'video' ? 'discovery.pins.targetVideo' : 'discovery.pins.targetChannel')}
+          label={t('discovery.pins.targetChannel')}
           hint={t('discovery.pins.targetHelp')}
-          placeholder={t(kind === 'video' ? 'discovery.pins.videoPlaceholder' : 'discovery.pins.channelPlaceholder')}
+          placeholder={t('discovery.pins.channelPlaceholder')}
           showIds={false}
           initialResults
           onChange={(value) => setTarget(value)}
@@ -568,69 +564,7 @@ function AddPin({ categories, onAdded, onError }: { categories: DiscoveryAdminSt
         {err('endsAt')}
       </div>
       <div className="md:col-span-2">
-        <button type="submit" className={primaryButtonClass} disabled={busy} data-testid="pin-add-submit">{t('discovery.pins.add')}</button>
-      </div>
-    </form>
-  );
-}
-
-function EditPin({ pin, onDone, onError }: { pin: DiscoveryPinView; onDone: (next: DiscoveryPinView | null) => void; onError: (m: string) => void }) {
-  const { t } = useLanguage();
-  const router = useRouter();
-  const id = useId();
-  const fail = useFailMessage();
-  const itemName = useItemName();
-  const [position, setPosition] = useState(pin.position);
-  const [startsAt, setStartsAt] = useState(toLocal(pin.startsAt));
-  const [endsAt, setEndsAt] = useState(toLocal(pin.endsAt));
-  const [note, setNote] = useState(pin.note ?? '');
-  const [busy, setBusy] = useState(false);
-  const [fieldError, setFieldError] = useState('');
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setFieldError('');
-    try {
-      const r = await updateDiscoveryPin(pin.id, { position, startsAt: toInstant(startsAt), endsAt: toInstant(endsAt), note: note.trim() || null });
-      if (!r.ok) {
-        setFieldError(fail(r));
-        if (r.status >= 500) reportError(new Error(r.error), { shown: true, status: r.status, extra: { action: 'discovery-pin-edit' } });
-        return;
-      }
-      router.refresh();
-      onDone(r.data.pin);
-    } catch (e2) {
-      reportError(e2, { shown: true, extra: { action: 'discovery-pin-edit' } });
-      onError(t('discovery.errors.failed'));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <form onSubmit={submit} noValidate className="grid gap-3 md:grid-cols-2" data-testid="pin-edit-form" aria-label={t('discovery.pins.editNamed', { name: itemName(pin) })}>
-      <p className="md:col-span-2 font-medium text-fg">{itemName(pin)}</p>
-      <label className="flex flex-col gap-1 text-sm text-fg">
-        {t('discovery.pins.position')}
-        <NumberField min={1} max={DISCOVERY_MAX_PIN_POSITION} className={fieldClass} value={position} onChange={(e) => setPosition(clampPosition(e.target.value))} data-testid="pin-edit-position" />
-      </label>
-      <label className="flex flex-col gap-1 text-sm text-fg">
-        {t('discovery.pins.note')}
-        <input className={fieldClass} value={note} maxLength={DISCOVERY_NOTE_MAX} onChange={(e) => setNote(e.target.value)} data-testid="pin-edit-note" />
-      </label>
-      <div className="flex flex-col gap-1">
-        <label htmlFor={`${id}-start`} className="text-sm text-fg">{t('discovery.pins.startsAt')}</label>
-        <DateTimeField id={`${id}-start`} value={startsAt} onChange={(v) => setStartsAt(v ?? '')} />
-      </div>
-      <div className="flex flex-col gap-1">
-        <label htmlFor={`${id}-end`} className="text-sm text-fg">{t('discovery.pins.endsAt')}</label>
-        <DateTimeField id={`${id}-end`} value={endsAt} onChange={(v) => setEndsAt(v ?? '')} />
-      </div>
-      {fieldError && <p className="md:col-span-2 text-sm text-danger-fg" data-testid="pin-edit-error">{fieldError}</p>}
-      <div className="md:col-span-2 flex gap-2">
-        <button type="submit" className={primaryButtonClass} disabled={busy} data-testid="pin-edit-save">{t('discovery.pins.save')}</button>
-        <button type="button" className={secondaryButtonClass} onClick={() => onDone(null)} disabled={busy}>{t('discovery.pins.cancel')}</button>
+        <button type="submit" className={primaryButtonClass} disabled={busy} data-testid="pin-add-submit">{t('discovery.channels.add')}</button>
       </div>
     </form>
   );
@@ -717,7 +651,8 @@ function Exclusions({
   }
 
   return (
-    <section className={cardClass} aria-labelledby="discovery-exclusions-title">
+    <section className={`relative ${cardClass}`} aria-labelledby="discovery-exclusions-title">
+      <CardBang help="discovery.exclusions" title={t('discovery.exclusions.title')} text={t('discovery.exclusions.hint')} />
       <h2 id="discovery-exclusions-title" className="text-xl font-semibold text-fg">{t('discovery.exclusions.title')}</h2>
       <p className="text-sm text-fg-muted mt-1">{t('discovery.exclusions.hint')}</p>
       {canManage && (
@@ -811,7 +746,8 @@ function Preview({ categories }: { categories: DiscoveryAdminState['categories']
   }
 
   return (
-    <section className={cardClass} aria-labelledby={`${id}-title`}>
+    <section className={`relative ${cardClass}`} aria-labelledby={`${id}-title`}>
+      <CardBang help="discovery.preview" title={t('discovery.preview.title')} text={t('discovery.preview.hint')} />
       <h2 id={`${id}-title`} className="text-xl font-semibold text-fg">{t('discovery.preview.title')}</h2>
       <p className="text-sm text-fg-muted mt-1">{t('discovery.preview.hint')}</p>
       <form onSubmit={show} className="mt-4 flex flex-wrap items-end gap-3" data-testid="preview-form">
@@ -846,20 +782,21 @@ function Preview({ categories }: { categories: DiscoveryAdminState['categories']
             )}
             <ol className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" data-testid="preview-items">
               {result.items.map((item) => (
-                <li key={`${item.position}-${item.id}`} className="rounded-lg border border-border overflow-hidden bg-surface-2" data-testid="preview-item" data-reason={item.reason}>
+                <li key={`${item.position}-${item.id}`} className="relative rounded-lg border border-border bg-surface-2" data-testid="preview-item" data-reason={item.reason}>
+                  <CardBang help="discovery.preview.item" title={localized(item.title, item.titleLocalized)} text={t('discovery.preview.hint')} />
                   <div className="relative aspect-video bg-surface-hover">
                     {item.thumbnailUrl && (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={item.thumbnailUrl} alt="" className="absolute inset-0 h-full w-full object-cover" loading="lazy" />
                     )}
-                    <span className="absolute top-2 start-2 rounded border border-border bg-surface/90 px-2 py-0.5 text-xs font-semibold text-fg tabular-nums">{formatNumber(item.position, locale)}</span>
+                    <Tip help="discovery.preview.position" className="absolute top-2 start-2" label={t('discovery.unified.slot')} text={t('discovery.unified.slotHelp', { first: formatNumber(1, locale) })}><span className="rounded border border-border bg-surface/90 px-2 py-0.5 text-xs font-semibold text-fg tabular-nums">{formatNumber(item.position, locale)}</span></Tip>
                   </div>
                   <div className="p-3">
                     <p className="font-medium text-fg line-clamp-2">{localized(item.title, item.titleLocalized)}</p>
                     <p className="text-xs text-fg-muted mt-1">{localized(item.channelName, item.channelNameLocalized)}</p>
-                    <span className={`${chip} mt-2 ${item.reason === 'pinned' ? 'bg-accent text-on-accent' : 'bg-surface-hover text-fg-muted'}`}>
+                    <Tip help="discovery.preview.reason" label={t(`discovery.preview.reasons.${item.reason}` as MessageKey)} text={t('discovery.preview.hint')}><span className={`${chip} mt-2 ${item.reason === 'pinned' ? 'bg-accent text-on-accent' : 'bg-surface-hover text-fg-muted'}`}>
                       {t(`discovery.preview.reasons.${item.reason}` as MessageKey)}
-                    </span>
+                    </span></Tip>
                   </div>
                 </li>
               ))}
@@ -875,7 +812,8 @@ function History({ entries, categories }: { entries: DiscoveryHistoryEntry[]; ca
   const { t, locale } = useLanguage();
   const railName = useRailName();
   return (
-    <section className={cardClass} aria-labelledby="discovery-history-title">
+    <section className={`relative ${cardClass}`} aria-labelledby="discovery-history-title">
+      <CardBang help="discovery.history" title={t('discovery.history.title')} text={t('discovery.history.hint')} />
       <h2 id="discovery-history-title" className="text-xl font-semibold text-fg">{t('discovery.history.title')}</h2>
       {entries.length === 0 ? (
         <p className="text-fg-muted mt-2" data-testid="discovery-history-empty">{t('discovery.history.empty')}</p>

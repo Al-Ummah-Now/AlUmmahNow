@@ -35,7 +35,7 @@ const HEADINGS: Record<string, { en: RegExp; ar: RegExp }> = {
   new_this_week: { en: /^New this week$/, ar: /^جديد هذا الأسبوع$/ },
   new_this_month: { en: /^New this month$/, ar: /^جديد هذا الشهر$/ },
   latest: { en: /^Latest videos$/, ar: /^أحدث المرئيات$/ },
-  featured: { en: /^Featured$/, ar: /^مرئيات مختارة$/ },
+  featured: { en: /^Recommended$/, ar: /^موصى به$/ },
   top: { en: /^Top in .+$/, ar: /^الأبرز في .+$/ },
 };
 

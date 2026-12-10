@@ -9,6 +9,7 @@
  */
 import { R2Badge } from '@/components/content/r2';
 import { FailureWhy } from '@/components/content/failure';
+import { VideoPinAction } from '@/components/discovery/VideoPinAction';
 import Link from '@/components/AppLink';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -346,8 +347,9 @@ export function VideosList() {
       align: 'end',
       footer: true,
       nowrap: true,
-      cell: (v) =>
-        v.isHidden ? (
+      cell: (v) => <div className="flex flex-wrap gap-2">
+        <VideoPinAction video={{ id: v.id, name: titleOf(v) }} />
+        {v.isHidden ? (
           <button type="button" className={smallButtonClass} disabled={!!busy} onClick={() => changePublished([v.id], true, `republish:${v.id}`)} aria-label={t('videos.republishTitle', { title: titleOf(v) })} data-testid="video-row-republish">
             {t('videos.republish')}
           </button>
@@ -355,7 +357,7 @@ export function VideosList() {
           <button type="button" className={smallButtonClass} disabled={!!busy} onClick={() => changePublished([v.id], false, `unpublish:${v.id}`)} aria-label={t('videos.unpublishTitle', { title: titleOf(v) })} data-testid="video-row-unpublish">
             {t('videos.unpublish')}
           </button>
-        ),
+        )}</div>,
     });
   }
 

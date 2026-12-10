@@ -18,6 +18,7 @@ import type {
   FeaturedPinView,
   FeaturedPreviewCell,
   FeaturedSurface,
+  PinStatusReport,
 } from '@al-ummah/shared-types';
 import { AdminApiError, type ActionResult } from './errors';
 import { fetchAdmin, navigateForPasskey } from './request';
@@ -80,6 +81,16 @@ export async function removeDiscoveryPin(id: string) {
   return mutate<{ pin: DiscoveryPinView }>(`/api/discovery/pins/${encodeURIComponent(id)}`, 'DELETE');
 }
 
+/** "Make this one win": a slot pin takes its slot from another pin on the same slot (it becomes the newest). */
+export async function winDiscoveryPin(id: string) {
+  return mutate<{ pin: DiscoveryPinView; ranking: boolean }>(`/api/discovery/pins/${encodeURIComponent(id)}/win`, 'POST', {});
+}
+
+/** Every live or scheduled pin's status, as the site serves it (polled while a pin is updating). */
+export async function getPinStatus() {
+  return mutate<PinStatusReport>('/api/discovery/pins/status', 'GET');
+}
+
 export async function addDiscoveryExclusion(input: { kind: DiscoveryPinKind; target: string; reason?: string | null }) {
   return mutate<{ exclusion: DiscoveryExclusionView; ranking: boolean }>('/api/discovery/exclusions', 'POST', input);
 }
@@ -110,7 +121,8 @@ export interface FeaturedPinInput {
   video: string;
   audience: FeaturedAudience;
   language: FeaturedLanguage;
-  priority: number;
+  /** Hidden from the form (newest wins; "Make this one win" raises it); the server's default when absent */
+  priority?: number;
   startsAt?: string | null;
   endsAt?: string | null;
   note?: string | null;
@@ -134,6 +146,11 @@ export async function removeFeaturedPin(id: string) {
 
 export async function restoreFeaturedPin(id: string) {
   return mutate<{ pin: FeaturedPinView }>(`/api/discovery/featured/pins/${encodeURIComponent(id)}/restore`, 'POST', {});
+}
+
+/** "Make this one win": the featured pin outranks the surface's other pins. */
+export async function winFeaturedPin(id: string) {
+  return mutate<{ pin: FeaturedPinView }>(`/api/discovery/featured/pins/${encodeURIComponent(id)}/win`, 'POST', {});
 }
 
 export async function addFeaturedNever(input: { video: string; reason?: string | null }) {

@@ -52,7 +52,7 @@ describe('HomeRails', () => {
     render(<HomeRails rails={rails} />);
     expect(screen.getByRole('region', { name: 'جديد هذا الأسبوع' })).toBeTruthy();
     expect(screen.getByRole('region', { name: 'الأبرز في الفقه' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'عرض الكل: مرئيات مختارة' }).getAttribute('href')).toBe('/ar/sections');
+    expect(screen.getByRole('link', { name: 'عرض الكل: موصى به' }).getAttribute('href')).toBe('/ar/sections');
   });
 
   it('starts with the previous button disabled', () => {

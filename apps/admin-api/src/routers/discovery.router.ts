@@ -13,6 +13,9 @@
  *   POST   /run                   rank now (the discovery.rank admin job)
  *   GET    /preview?rail=&scope=  a rail's first items with why each is there
  *   GET    /history               the latest changes (audit log, newest first)
+ *   POST   /pins/:id/win          "Make this one win": the pin takes its slot from another pin on the same
+ *                                 slot (the newest change wins a slot; this saves the pin again)
+ *   GET    /pins/status           every live or scheduled pin's status as the site serves it (also in GET /)
  *
  * The featured video on Home and Explore (wiki AUN-FEED-RANKING §3, rollout phase 1; FR-D F1–F12):
  *   PUT    /featured/mode                 { surface, mode } Manual or Automatic
@@ -21,6 +24,7 @@
  *   PATCH  /featured/pins/:id             { audience?, language?, priority?, startsAt?, endsAt?, note? }
  *   DELETE /featured/pins/:id             soft delete, restorable for 30 days → { pin } (for Undo)
  *   POST   /featured/pins/:id/restore     Undo / restore a removed pin
+ *   POST   /featured/pins/:id/win         "Make this one win": it outranks the surface's other live pins
  *   POST   /featured/never                { video, reason? } never feature automatically (F8)
  *   DELETE /featured/never/:videoId
  *   GET    /featured/preview?surface=     what guests and signed-in viewers see now, en and ar
@@ -52,6 +56,7 @@ import {
   type FeaturedNeverView,
   type FeaturedPinView,
   type FeaturedSurface,
+  type PinStatusReport,
   DISCOVERY_HOME_RAILS,
   DISCOVERY_MAX_PIN_POSITION,
   DISCOVERY_NOTE_MAX,
@@ -320,7 +325,7 @@ async function audited<T>(c: C, entry: Parameters<typeof writeAudit>[1], change:
 app.get('/', async (c) => {
   const d = db(c);
   const now = Date.now();
-  const [pins, exclusionRows, homeRails, categoryRows, status] = await Promise.all([
+  const [pins, exclusionRows, homeRails, categoryRows, status, pinStatus] = await Promise.all([
     readPins(d),
     d
       .prepare('SELECT kind, target_id, reason, created_by, created_at FROM discovery_exclusions ORDER BY created_at DESC')
@@ -336,6 +341,7 @@ app.get('/', async (c) => {
       logger.warn('[Discovery] Ranking status unavailable', { error: error instanceof Error ? error.message : String(error) });
       return null;
     }),
+    readPinStatus(c),
   ]);
   const names = await namesOf(d, [...pins.map((p) => ({ kind: p.kind, id: p.target_id })), ...exclusionRows.map((x) => ({ kind: x.kind, id: x.target_id }))]);
   const exclusions: DiscoveryExclusionView[] = exclusionRows.map((x) => {
@@ -353,6 +359,7 @@ app.get('/', async (c) => {
     homeRails,
     categories: categoryRows.map((r) => ({ value: r.value, label: { en: r.label_en, ar: r.label_ar } })),
     status,
+    pinStatus,
     canManage: hasPermission(c.get('auth')?.roles, 'discovery:manage'),
   };
   return c.json({ success: true, result: body });
@@ -451,6 +458,37 @@ app.delete('/pins/:id', async (c) => {
   );
   await rankSoon(c);
   return c.json({ success: true, result: { pin: view } });
+});
+
+/** Each pin's status from api-videos (the site's own code); null when it could not be read (the page says so). */
+async function readPinStatus(c: C): Promise<PinStatusReport | null> {
+  return callVideos<PinStatusReport>(c.env, '/pins/status', { base: '/internal/discovery' }).catch((error) => {
+    logger.warn('[Discovery] Pin status unavailable', { error: error instanceof Error ? error.message : String(error) });
+    return null;
+  });
+}
+
+app.get('/pins/status', async (c) => {
+  const status = await readPinStatus(c);
+  if (!status) throw new HttpError(502, 'status_unavailable', 'Pin status could not be read');
+  return c.json({ success: true, result: status });
+});
+
+app.post('/pins/:id/win', async (c) => {
+  needManage(c);
+  const d = db(c);
+  const row = await readPin(d, c.req.param('id'));
+  if (!row) throw new HttpError(404, 'not_found', 'That pin is gone');
+  const now = Date.now();
+  const actor = actorOf(c);
+  // The newest change takes a slot (api-videos loadPins): saving the pin again makes it the newest
+  await audited(c, { kind: 'discovery', id: `${row.kind}:${row.target_id}`, action: 'discovery.pin-win', actorId: actor, details: { rail: row.rail, position: Number(row.position) } }, () =>
+    d.batch([d.prepare('UPDATE discovery_pins SET updated_by = ?, updated_at = MAX(?, COALESCE((SELECT MAX(updated_at) + 1 FROM discovery_pins WHERE rail = ? AND position = ? AND id <> ?), ?)) WHERE id = ?')
+      .bind(actor, now, row.rail, row.position, row.id, now, row.id), bumpCuration(d, now)]),
+  );
+  const ranking = await rankSoon(c);
+  const updated = (await readPin(d, row.id))!;
+  return c.json({ success: true, result: { pin: pinView(updated, await namesOf(d, [{ kind: row.kind, id: row.target_id }]), now), ranking } });
 });
 
 app.post('/exclusions', async (c) => {
@@ -866,6 +904,30 @@ app.post('/featured/pins/:id/restore', async (c) => {
       d.prepare('UPDATE featured_pins SET deleted_at = NULL, deleted_by = NULL, updated_at = ? WHERE id = ?').bind(now, row.id).run(),
     );
   }
+  const [pin] = await featuredPinViews(c, d, [(await readFeaturedPin(d, row.id))!], now);
+  return c.json({ success: true, result: { pin } });
+});
+
+app.post('/featured/pins/:id/win', async (c) => {
+  needManage(c);
+  const d = db(c);
+  const row = await readFeaturedPin(d, c.req.param('id'));
+  if (!row || row.deleted_at !== null) throw new HttpError(404, 'not_found', 'That pin is gone');
+  const now = Date.now();
+  const actor = actorOf(c);
+  // Compute the winning priority within the write batch so concurrent choices serialize.
+  // At the ceiling, move the other top-priority pins down one place in the same transaction.
+  const contenders = 'surface = ? AND id <> ? AND deleted_at IS NULL AND (ends_at IS NULL OR ends_at > ?)';
+  await audited(
+    c,
+    { kind: 'discovery', id: featuredAudit(row.surface), action: 'discovery.featured-pin-win', actorId: actor, details: { surface: row.surface, videoId: row.video_id }, previous: { priority: Number(row.priority) } },
+    () => d.batch([
+      d.prepare(`UPDATE featured_pins SET priority = MIN(?, MAX(priority, COALESCE((SELECT MAX(priority) + 1 FROM featured_pins WHERE ${contenders}), priority))), updated_by = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`)
+        .bind(FEATURED_PRIORITY_MAX, row.surface, row.id, now, actor, now, row.id),
+      d.prepare(`UPDATE featured_pins SET priority = ? WHERE ${contenders} AND priority = ? AND EXISTS (SELECT 1 FROM featured_pins WHERE id = ? AND priority = ? AND deleted_at IS NULL)`)
+        .bind(FEATURED_PRIORITY_MAX - 1, row.surface, row.id, now, FEATURED_PRIORITY_MAX, row.id, FEATURED_PRIORITY_MAX),
+    ]),
+  );
   const [pin] = await featuredPinViews(c, d, [(await readFeaturedPin(d, row.id))!], now);
   return c.json({ success: true, result: { pin } });
 });
