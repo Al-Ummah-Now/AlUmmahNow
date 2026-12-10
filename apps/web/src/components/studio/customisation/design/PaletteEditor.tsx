@@ -144,22 +144,27 @@ function ColourRow({ label, help, aria, hexAria, value, themeValue, onChange, re
   const [raw, setRaw] = useState(value ?? '');
   useEffect(() => { setRaw(value ?? ''); }, [value]);
   const invalid = raw !== '' && !HEX.test(raw);
-  const swatch = value ?? (themeValue && HEX.test(themeValue) ? themeValue : CHANNEL_DESIGN_HEX_EXAMPLE);
+  const themeHex = themeValue && HEX.test(themeValue) ? themeValue.toLowerCase() : null;
+  const swatch = value ?? themeHex ?? CHANNEL_DESIGN_HEX_EXAMPLE;
+  const usingTheme = value === null;
+  // Every row has the same three controls in the same place: the swatch, the hex field, then "The
+  // theme's". On the theme's colour the hex field shows that colour as a muted placeholder and the
+  // button is pressed; typing a hex or picking a colour sets the channel's own and releases it.
   return (
-    <div className="space-y-1 rounded-lg border border-border p-3" data-testid={testId}>
-      <div className="flex flex-wrap items-start justify-between gap-2">
+    <div className="space-y-1 rounded-lg border border-border p-3" data-testid={testId} data-theme-colour={usingTheme || undefined}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0 flex-1 basis-40">
           <p id={`${id}-label`} className="text-sm font-medium text-foreground">{label}</p>
           <p id={`${id}-help`} className="text-xs text-muted-foreground">{help}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <input
             type="color"
             value={swatch.toLowerCase()}
             aria-label={aria}
             aria-describedby={`${id}-help`}
             onChange={(e) => onChange(e.target.value.toLowerCase(), true)}
-            className="h-11 w-14 cursor-pointer rounded-lg border border-border bg-background p-1"
+            className="h-11 w-14 shrink-0 cursor-pointer rounded-lg border border-border bg-background p-1"
             data-testid={`${testId}-picker`}
           />
           <input
@@ -167,7 +172,7 @@ function ColourRow({ label, help, aria, hexAria, value, themeValue, onChange, re
             dir="ltr"
             value={raw}
             maxLength={7}
-            placeholder={value ? CHANNEL_DESIGN_HEX_EXAMPLE : themeText}
+            placeholder={themeHex ?? CHANNEL_DESIGN_HEX_EXAMPLE}
             aria-label={hexAria}
             aria-invalid={invalid || undefined}
             aria-describedby={invalid ? `${id}-error` : `${id}-help`}
@@ -177,12 +182,21 @@ function ColourRow({ label, help, aria, hexAria, value, themeValue, onChange, re
               if (HEX.test(next)) onChange(next.toLowerCase(), true);
               else if (next === '') onChange(null);
             }}
-            className="h-11 w-28 rounded-lg border border-border bg-background px-3 font-mono text-sm"
+            className="h-11 w-28 shrink-0 rounded-lg border border-border bg-background px-3 font-mono text-sm text-foreground placeholder:text-muted-foreground"
             data-testid={`${testId}-hex`}
           />
-          {value && (
-            <Button type="button" variant="ghost" className="min-h-11" onClick={() => onChange(null)} aria-label={resetLabel} data-testid={`${testId}-reset`}>{themeText}</Button>
-          )}
+          <Button
+            type="button"
+            variant="outline"
+            aria-pressed={usingTheme}
+            onClick={() => { if (!usingTheme) onChange(null); }}
+            aria-label={resetLabel}
+            className="min-h-11 shrink-0 gap-1.5 aria-pressed:border-[var(--fanous-color-primary)] aria-pressed:bg-muted aria-pressed:text-foreground"
+            data-testid={`${testId}-reset`}
+          >
+            {usingTheme && <Check aria-hidden="true" className="h-4 w-4" />}
+            {themeText}
+          </Button>
         </div>
       </div>
       {invalid && <p id={`${id}-error`} className="text-xs text-[var(--fanous-color-error-text)]">{invalidText}</p>}
@@ -223,12 +237,25 @@ function Readout({ derived, mode, text, locale }: { derived: DesignDerivation; m
                 : <AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--fanous-color-error-text,currentColor)]" />}
               <span className="min-w-0 flex-1 text-foreground">{row.label}</span>
               <span className={cn('shrink-0', pass ? 'text-muted-foreground' : 'text-[var(--fanous-color-error-text)]')}>
-                {fill(text.readoutRatio, { ratio: shown(row.ratio), min: shown(AA), one: formatInteger(locale, 1) })}
+                <Ratio template={text.readoutRatio} ratio={shown(row.ratio)} min={shown(AA)} one={formatInteger(locale, 1)} />
               </span>
             </li>
           );
         })}
       </ul>
     </div>
+  );
+}
+
+/** "{ratio}:{one} (needs {min}:{one})" with each ratio isolated, so in Arabic the parentheses and the
+ *  colon stay where they belong instead of being reordered by the surrounding right-to-left text. */
+function Ratio({ template, ratio, min, one }: { template: string; ratio: string; min: string; one: string }) {
+  return (
+    <>
+      {template.split(/(\{ratio\}:\{one\}|\{min\}:\{one\})/).map((part, i) =>
+        part === '{ratio}:{one}' ? <bdi key={i} dir="ltr">{`${ratio}:${one}`}</bdi>
+          : part === '{min}:{one}' ? <bdi key={i} dir="ltr">{`${min}:${one}`}</bdi>
+            : <React.Fragment key={i}>{fill(part, { ratio, min, one })}</React.Fragment>)}
+    </>
   );
 }

@@ -122,13 +122,13 @@ function ModeBackdrop({ mode, title, value, onChange, images, shown, text, local
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1">
               <label htmlFor={`${id}-fit`} className="block text-sm font-medium text-foreground">{text.backdropFit}</label>
-              <ThemedSelectField id={`${id}-fit`} value={value.fit} onChange={(e) => onChange({ ...value, fit: e.target.value as ChannelBackdropFit })} data-testid={`design-backdrop-${mode}-fit`}>
+              <ThemedSelectField className="w-full" id={`${id}-fit`} value={value.fit} onChange={(e) => onChange({ ...value, fit: e.target.value as ChannelBackdropFit })} data-testid={`design-backdrop-${mode}-fit`}>
                 {CHANNEL_BACKDROP_FITS.map((f) => <option key={f} value={f}>{text[`backdropFit${capital(f)}` as keyof Text]}</option>)}
               </ThemedSelectField>
             </div>
             <div className="space-y-1">
               <label htmlFor={`${id}-position`} className="block text-sm font-medium text-foreground">{text.backdropPosition}</label>
-              <ThemedSelectField id={`${id}-position`} value={value.position ?? 'center'} onChange={(e) => onChange({ ...value, position: e.target.value as ChannelBackdropPosition })} data-testid={`design-backdrop-${mode}-position`}>
+              <ThemedSelectField className="w-full" id={`${id}-position`} value={value.position ?? 'center'} onChange={(e) => onChange({ ...value, position: e.target.value as ChannelBackdropPosition })} data-testid={`design-backdrop-${mode}-position`}>
                 {CHANNEL_BACKDROP_POSITIONS.map((p) => <option key={p} value={p}>{text[`backdropPosition${capital(p)}` as keyof Text]}</option>)}
               </ThemedSelectField>
             </div>

@@ -278,6 +278,22 @@ describe('PaletteEditor', () => {
     expect(value()).toEqual({ light: { primary: '#1f8a70', secondary: '#c0392b' }, dark: { text: '#e9eef3' } });
   });
 
+  it('every row has the swatch, the code field and one “The theme’s” button; pressed while it uses the theme’s colour', () => {
+    render(<Palette initial={{ light: { primary: '#0b4a38' } }} />);
+    for (const key of ['background', 'surface', 'primary', 'secondary', 'text']) {
+      expect(screen.getByTestId(`design-palette-${key}-picker`)).toBeInTheDocument();
+      expect(screen.getByTestId(`design-palette-${key}-hex`)).toBeInTheDocument();
+      const button = screen.getByTestId(`design-palette-${key}-reset`);
+      expect(button).toHaveTextContent('The theme’s');
+      expect(button).toHaveAttribute('aria-pressed', key === 'primary' ? 'false' : 'true');
+    }
+    fireEvent.change(screen.getByTestId('design-palette-secondary-hex'), { target: { value: '#7a4b2a' } });
+    expect(screen.getByTestId('design-palette-secondary-reset')).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(screen.getByTestId('design-palette-primary-reset'));
+    expect(screen.getByTestId('design-palette-primary-reset')).toHaveAttribute('aria-pressed', 'true');
+    expect(value()).toEqual({ light: { secondary: '#7a4b2a' } });
+  });
+
   it('the picker and the code field have different names', () => {
     render(<Palette />);
     expect(screen.getByTestId('design-palette-surface-picker')).toHaveAccessibleName('Surface (cards) (Light)');

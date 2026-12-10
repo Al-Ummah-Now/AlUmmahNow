@@ -504,7 +504,7 @@ export function DesignTab({ channelId, channelName = '' }: { channelId: string; 
                     setHexInput(value);
                     if (HEX.test(value)) change({ accent: value.toLowerCase() });
                   }}
-                  className="h-11 w-32 rounded-lg border border-border bg-background px-3 font-mono text-sm"
+                  className="h-11 w-28 rounded-lg border border-border bg-background px-3 font-mono text-sm"
                   data-testid="design-colour-hex"
                 />
               </label>
