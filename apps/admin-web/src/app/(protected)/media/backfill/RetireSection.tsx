@@ -118,7 +118,7 @@ function Library({ lib }: { lib: BunnyLibraryView }) {
   };
 
   return (
-    <div className="rounded-lg border border-border p-4" data-testid="backfill-library" data-library={id}>
+    <HelpCard as="div" help="media.backfill-library" className="rounded-lg border border-border p-4" data-testid="backfill-library" data-library={id}>
       {dialog}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold text-fg">{t('mediaBackfill.library', { id })}</h3>
@@ -179,6 +179,6 @@ function Library({ lib }: { lib: BunnyLibraryView }) {
           </div>
         )
       )}
-    </div>
+    </HelpCard>
   );
 }

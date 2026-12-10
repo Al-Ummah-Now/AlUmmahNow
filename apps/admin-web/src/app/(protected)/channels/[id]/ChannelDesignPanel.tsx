@@ -55,7 +55,9 @@ export function ChannelDesignPanel({ channelId, view, canReset, reset: resetDesi
             <dd className="flex items-center gap-2">
               {published.accent ? (
                 <>
-                  <Tip help="channels.design-colour" icon detail={published.accent} className="inline-block size-4 rounded border border-border" style={{ background: published.accent }} />
+                  <Tip help="channels.design-colour" icon detail={published.accent} className="inline-flex size-11 shrink-0 items-center justify-center">
+                    <span aria-hidden="true" className="inline-block size-4 rounded border border-border" style={{ background: published.accent }} />
+                  </Tip>
                   <span dir="ltr" className="font-mono">{published.accent}</span>
                 </>
               ) : t('channels.design.themeColours')}
@@ -79,7 +81,9 @@ export function ChannelDesignPanel({ channelId, view, canReset, reset: resetDesi
                     <tr key={i}>
                       <td className="py-0.5">
                         <span dir="ltr" className="inline-flex items-center gap-1 font-mono">
-                          <Tip help="channels.design-colour" icon detail={`${check.fg} / ${check.bg}`} className="inline-block size-3 rounded-sm border border-border" style={{ background: check.fg }} />
+                          <Tip help="channels.design-colour" icon detail={`${check.fg} / ${check.bg}`} className="inline-flex size-11 shrink-0 items-center justify-center">
+                            <span aria-hidden="true" className="inline-block size-3 rounded-sm border border-border" style={{ background: check.fg }} />
+                          </Tip>
                           {check.fg} / {check.bg}
                         </span>
                       </td>

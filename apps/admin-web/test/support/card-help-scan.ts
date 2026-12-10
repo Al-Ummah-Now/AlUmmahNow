@@ -294,7 +294,7 @@ export function scanSource(file: string, src: string): Finding[] {
       out.push({ file, line, rule: 'title', message: `title= on <${name}> is a browser-only tooltip: use <Tip>` });
     }
     const cls = classText(tag);
-    if (!NOT_CARDS.has(name) && (isCardClass(cls) || isBorderedPanel(cls, src, m.index))) {
+    if (!NOT_CARDS.has(name) && (isCardClass(cls) || (name !== 'dialog' && isBorderedPanel(cls, src, m.index)))) {
       out.push({ file, line, rule: 'card', message: `<${name}> is a card without a "!": make it <HelpCard as="${/^[a-z]/.test(name) ? name : 'div'}" help="<area>.<name>">, or say why it is not a card with data-help-exempt="<reason>"` });
       continue;
     }
