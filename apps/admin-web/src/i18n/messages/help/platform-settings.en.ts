@@ -6,6 +6,11 @@ const platformSettings = {
     intro: 'Site-wide settings for the videos platform: notifications, download limits, outside services and their keys.',
   },
   items: {
+    retention: {
+      label: 'Data retention',
+      tip: 'How long deleted items can be restored and how long the Errors page keeps records.',
+      body: 'Super admins can adjust each period separately. When the restore period changes, previously deleted items keep their original deadline.',
+    },
     notifications: {
       label: 'Notifications',
       tip: 'What opening the notification menu does: clear the badge only, or also mark the shown notifications as read.',
