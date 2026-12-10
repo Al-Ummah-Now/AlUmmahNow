@@ -150,6 +150,7 @@ CREATE INDEX idx_content_reviews_purge ON content_reviews(media_purge_after);
 CREATE INDEX idx_content_reviews_queue ON content_reviews(status, escalate DESC, sla_due_at);
 CREATE INDEX idx_content_reviews_subject ON content_reviews(subject_type, subject_id, created_at DESC);
 CREATE INDEX idx_creator_invites_created ON creator_invites(created_at);
+CREATE INDEX idx_creator_invites_deleted ON creator_invites (deleted_at) WHERE deleted_at IS NOT NULL;
 CREATE INDEX idx_creator_invites_email ON creator_invites(email);
 CREATE INDEX idx_creator_invites_open_sync ON creator_invites (synced_at, created_at) WHERE delivery_status = 'sent' AND deleted_at IS NULL AND accepted_at IS NULL;
 CREATE INDEX idx_creator_invites_status ON creator_invites(status, created_at);

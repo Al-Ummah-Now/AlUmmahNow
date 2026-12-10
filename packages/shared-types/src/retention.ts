@@ -190,7 +190,8 @@ export function dueRangesSql(column: string, ranges: readonly DueRange[]): { sql
   const binds: string[] = [];
   for (const r of ranges) {
     if (r.from === null) {
-      parts.push(`${column} < ?`);
+      // IS NOT NULL bounds the index range: in an OR, SQLite would otherwise walk the NULL (live) rows first
+      parts.push(`(${column} IS NOT NULL AND ${column} < ?)`);
       binds.push(r.before);
     } else {
       parts.push(`(${column} >= ? AND ${column} < ?)`);

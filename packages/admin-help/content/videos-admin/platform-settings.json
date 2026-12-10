@@ -387,8 +387,8 @@
         "ar": "كل خطوة نوع واحد من البيانات. وتحت الشريط تعرض كل خطوة منتهية عدد العناصر التي حذفتها. تنتظر خطوة المرئيات مهمتها في صفحة المهام، فقد تستغرق بضع دقائق."
       },
       "changes": {
-        "en": "Read only. A run left open by a stopped server carries on by itself within five minutes.",
-        "ar": "للقراءة فقط. والتشغيل الذي يبقى مفتوحًا بسبب توقف الخادم يُكمل تلقائيًا خلال خمس دقائق."
+        "en": "Read only. A run left open by a stopped server carries on by itself within five minutes. A videos job that stops moving for 45 minutes fails its step.",
+        "ar": "للقراءة فقط. والتشغيل الذي يبقى مفتوحًا بسبب توقف الخادم يُكمل تلقائيًا خلال خمس دقائق. ومهمة المرئيات التي تتوقف عن التقدّم {#45} دقيقة تُفشل خطوتها."
       },
       "default": {
         "en": "Empty until a run starts",
@@ -417,8 +417,8 @@
         "ar": "يطلب من الخادم بدء تشغيل لهذا الحذف. فإن كان هناك تشغيل في الانتظار أو جارٍ، بدأه الجدول أو مشرف آخر، أعاد الخادم ذلك التشغيل وتابعته البطاقة."
       },
       "changes": {
-        "en": "Only super admins see it. Each run started by the button is in the audit log with who pressed it.",
-        "ar": "لا يراه إلا المشرفون العامّون. وكل تشغيل يبدأ بالزر يُسجَّل في سجل التدقيق مع من ضغطه."
+        "en": "Only super admins see it. It asks you to confirm, then to verify with your passkey. Each run started by the button is in the audit log with who pressed it.",
+        "ar": "لا يراه إلا المشرفون العامّون. يطلب منك التأكيد، ثم التحقق بمفتاح المرور. وكل تشغيل يبدأ بالزر يُسجَّل في سجل التدقيق مع من ضغطه."
       },
       "default": {
         "en": "Off while a run is going",

@@ -40,5 +40,20 @@ migration 0065; `lib/retention-purge.ts`):
 - **Resume.** A manual run advances after the response (`waitUntil`, 20 s budget). The 5-minute cron
   advances any open run that has not moved for 2 minutes, and the card's polling moves on a run waiting on
   the videos job.
-- **Who.** Every admin sees the runs; only super admins (`ops:manage`) get **Purge now**. Each manual start
-  is audited (`platform:retention-purge` in the settings audit log). Finished runs are kept 30 days.
+- **One advancer at a time.** An advancer claims a run in one statement, and only when nobody is working
+  on it: queued, quiet for 2 minutes, or waiting on the videos job. Every later save is fenced on the
+  `updated_at` it wrote last; an advancer whose run was taken over stops at its next save. The schedule and
+  Purge now leave a run that is being worked on to its advancer.
+- **The videos job.** Its id comes from the run id, so a start repeated for one run is one job. A transient
+  error reading it (5xx, 429, network) counts as still waiting. A job that has not moved, or could not be
+  read, for 45 minutes fails the step (`job_stuck`). As a safety net, the api-videos hourly cron purges
+  directly when no deletion cleanup ran for 3 hours and no purge job moved in the last hour. It then reports
+  `cron:deletion-safety-net` on the Errors page.
+- **Failure codes.** Each failed step has a code (`step_error`, `status_unavailable`, `job_failed`,
+  `job_gone`, `job_cancelled`, `job_stuck`, `not_deleted`) that the card words in en and ar, alongside the
+  counts it removed and could not remove. The raw error and the job id go only to roles with `ops:read`;
+  moderators get the codes.
+- **Who.** Every admin sees the runs; only super admins (`ops:manage`) get **Purge now**. It asks first in
+  an in-app danger dialog, then for a passkey (step-up, `POST /api/retention/purges/:purge`). Each manual
+  start is audited (`platform:retention-purge` in the settings audit log). Only super admins may retry or
+  cancel the `retention.purge-deleted` job (`SUPER_ADMIN_ACTION_JOB_KINDS`). Finished runs are kept 30 days.

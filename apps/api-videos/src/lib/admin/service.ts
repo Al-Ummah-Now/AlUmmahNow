@@ -1,7 +1,7 @@
 import { runRetryFailedStep } from './retryFailed';
 import { runChannelDesignPublish, type DesignEnv } from '../channel-design/service';
 import { CAPTION_TITLE_JOB, runBulkCaptionTitles, type BulkCaptionTitleEnv } from '../translate/bulk-caption-titles';
-import { hasOnlyPlaceholderTitles, placeholderTitleSnapshot, RETENTION_PURGE_JOB, RETENTION_PURGE_JOB_TARGET } from '@al-ummah/shared-types';
+import { hasOnlyPlaceholderTitles, loadRetention, placeholderTitleSnapshot, RETENTION_PURGE_JOB, RETENTION_PURGE_JOB_TARGET, retentionPurgeJobId, type RetentionBucket } from '@al-ummah/shared-types';
 import { isAdminIndexComplete } from './adminListIndexes';
 /**
  * Admin actions on platform content, called by admin-api through
@@ -79,9 +79,9 @@ import { notifyTeam, recordTeamActivity } from '../channelTeam';
 import { channelParams } from '../channelName';
 import { channelOwnerTier, countChannelSlots, readAssignment, removeTierOfErasedAccount } from '../creatorTiers';
 import { bansFor, deleteBan, readBan, writeBan } from './bans';
-import { createJob, listJobs, type JobHandler, type JobOutcome, type JobQueue } from './jobs';
+import { createJob, getJob, listJobs, type JobHandler, type JobOutcome, type JobQueue } from './jobs';
 import { reindexPostComments } from '../channelComments/jobs';
-import { pendingDeletion, purgeDeletionNow, recordDeletion, removeDeletion, requestPurge, runDeletionCleanup, type PurgeOutcome } from './deletions';
+import { lastDeletionCleanup, pendingDeletion, purgeDeletionNow, recordDeletion, removeDeletion, requestPurge, runDeletionCleanup, type PurgeOutcome } from './deletions';
 import { purgeSeasons } from '../islamic-seasons';
 import { forgetPendingUserDeletion } from './pendingUserDeletion';
 import { approvedFromPlan, planLegacyRestore, runLegacyRestore, type ApprovedRestore, type AuthUsersDb } from './legacy-restore';
@@ -2840,19 +2840,56 @@ export async function startLegacyRestore(env: AdminServiceEnv, requested: Approv
  * admin's "Purge now") and shows its counts. Idempotent: each row is purged once, failures are retried next run.
  */
 export async function runRetentionPurgeJob(env: AdminServiceEnv, _job: AdminJob): Promise<JobOutcome> {
+	return { done: true, result: await purgeDeletedNow(env) };
+}
+
+/**
+ * One pass of the videos side's restorable purge: admin and creator deletes past the restore window, then
+ * Islamic seasons. The window is read fresh first, so a window lengthened a moment ago is never ignored.
+ */
+async function purgeDeletedNow(env: AdminServiceEnv): Promise<Record<string, number>> {
+	await loadRetention((env as { global_settings?: RetentionBucket }).global_settings, Date.now(), true);
 	const run = await runDeletionCleanup(env as never, (deletion) => purgeDeletion(env, deletion));
 	const seasons = env.SEARCH_DB ? (await purgeSeasons(env.SEARCH_DB as never)).length : 0;
 	if (seasons) logger.info('[Seasons] Purged', { count: seasons });
-	return { done: true, result: { ...run, seasons } };
+	return { ...run, seasons } as unknown as Record<string, number>;
 }
 
-/** Starts the videos side of the restorable purge, or returns the one already queued or running. */
-export async function startRetentionPurge(env: AdminServiceEnv, actorId: string): Promise<{ job: AdminJob; existing: boolean }> {
-	const jobs = await listJobs(env as never, { targetKind: RETENTION_PURGE_JOB_TARGET.kind, targetId: RETENTION_PURGE_JOB_TARGET.id, limit: 5 });
-	const active = jobs.find((j) => j.status === 'queued' || j.status === 'running' || j.status === 'retrying');
+const ACTIVE_JOB = (j: AdminJob) => j.status === 'queued' || j.status === 'running' || j.status === 'retrying';
+
+/**
+ * Starts the videos side of the restorable purge, or returns the one already queued, running or retrying. The
+ * job's id comes from admin-api's run id, so a start repeated for the same run (a lost answer) is the same job.
+ */
+export async function startRetentionPurge(env: AdminServiceEnv, actorId: string, runId?: string): Promise<{ job: AdminJob; existing: boolean }> {
+	const jobs = await listJobs(env as never, { kind: RETENTION_PURGE_JOB, targetKind: RETENTION_PURGE_JOB_TARGET.kind, targetId: RETENTION_PURGE_JOB_TARGET.id, limit: 5 });
+	const active = jobs.find(ACTIVE_JOB);
 	if (active) return { job: active, existing: true };
-	const job = await createJob(env as never, { kind: RETENTION_PURGE_JOB, targetKind: RETENTION_PURGE_JOB_TARGET.kind, targetId: RETENTION_PURGE_JOB_TARGET.id, actorId });
+	const id = runId ? retentionPurgeJobId(runId) : undefined;
+	if (id) {
+		const known = await getJob(env as never, id);
+		if (known) return { job: known, existing: true };
+	}
+	const job = await createJob(env as never, { ...(id ? { id } : {}), kind: RETENTION_PURGE_JOB, targetKind: RETENTION_PURGE_JOB_TARGET.kind, targetId: RETENTION_PURGE_JOB_TARGET.id, actorId });
 	return { job, existing: false };
+}
+
+/** The safety net runs the purge itself when no pass ran for this long (admin-api's schedule is the usual path). */
+export const DELETION_SAFETY_NET_MS = 3 * 3600_000;
+
+/**
+ * The hourly safety net (api-videos cron): if no deletion cleanup has run for DELETION_SAFETY_NET_MS and no purge
+ * job is at work (one that moved in the last hour), admin-api's schedule is not reaching us, so the videos side
+ * purges directly, as before, and says so on the Errors page. Returns whether it ran.
+ */
+export async function runDeletionSafetyNet(env: AdminServiceEnv, now = Date.now()): Promise<{ ran: boolean; lastRunAt: string | null }> {
+	const last = await lastDeletionCleanup(env as never);
+	const lastRunAt = last?.at ?? null;
+	if (lastRunAt && now - Date.parse(lastRunAt) < DELETION_SAFETY_NET_MS) return { ran: false, lastRunAt };
+	const jobs = await listJobs(env as never, { kind: RETENTION_PURGE_JOB, targetKind: RETENTION_PURGE_JOB_TARGET.kind, targetId: RETENTION_PURGE_JOB_TARGET.id, limit: 5 });
+	if (jobs.some((j) => ACTIVE_JOB(j) && now - Date.parse(j.updatedAt) < 3600_000)) return { ran: false, lastRunAt };
+	await purgeDeletedNow(env);
+	return { ran: true, lastRunAt };
 }
 
 export const ADMIN_JOB_HANDLERS: Record<Exclude<AdminJobKind, 'card.publish'>, JobHandler> = {

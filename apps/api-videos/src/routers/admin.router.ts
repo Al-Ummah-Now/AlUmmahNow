@@ -13,7 +13,7 @@ import { TranslateHttpError, type InlineTranslateEnv } from '../lib/translate/in
 import { MoveError, stopMoveOffer } from '../lib/channelMoves';
 import { channelMoveOffers } from '../lib/admin/moveOffers';
 import { readMoveMail, recordMoveMail } from '../lib/channelMoveMail';
-import { DEFAULT_TIER_ID, isTransientStorageError, STORAGE_BUSY_RETRY_AFTER_S } from '@al-ummah/shared-types';
+import { DEFAULT_TIER_ID, isRetentionPurgeRunId, isTransientStorageError, STORAGE_BUSY_RETRY_AFTER_S } from '@al-ummah/shared-types';
 import { readTierChange, recordTierChange, recordTierChangeEmail } from '../lib/tierChanges';
 import { readRequestsAllowed, setRequestsAllowed, upgradeMode } from '../lib/upgradeMode';
 import { Hono, type Context } from 'hono';
@@ -785,7 +785,10 @@ app.post('/deletions/:kind/:id/purge', async (c) => ok(c, { deletion: await admi
 // The restorable purge's videos side (Platform settings → Retention): admin-api's run starts it and waits for the job.
 // A second start while one is queued or running returns that one (existing: true).
 app.post('/retention/purge', async (c) => {
-	const { job, existing } = await admin.startRetentionPurge(c.env as never, actor(c));
+	// The purge run's id (admin-api) names the job, so a repeated start for one run is one job
+	const body = (await c.req.json().catch(() => ({}))) as { runId?: unknown };
+	const runId = isRetentionPurgeRunId(body.runId) ? body.runId : undefined;
+	const { job, existing } = await admin.startRetentionPurge(c.env as never, actor(c), runId);
 	return c.json({ success: true, result: { job, existing } }, 202);
 });
 

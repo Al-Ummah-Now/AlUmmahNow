@@ -8,6 +8,7 @@ import {
   RETENTION_PURGE_JOB_TARGET,
   RETENTION_PURGE_STEPS,
   type RetentionPurge,
+  type RetentionPurgeFailure,
   type RetentionPurgeRun,
   type RetentionPurgeStatus,
   type RetentionPurgeStep,
@@ -55,6 +56,24 @@ export const STEP_LABEL: Record<RetentionPurgeStep, MessageKey> = {
   events: 'platformSettings.retentionPurge.steps.events',
   'source-maps': 'platformSettings.retentionPurge.steps.sourceMaps',
 };
+
+/** Why a step failed, in the reader's language (shared-types RETENTION_PURGE_FAILURES). */
+export const REASON_LABEL: Record<RetentionPurgeFailure, MessageKey> = {
+  step_error: 'platformSettings.retentionPurge.reasons.stepError',
+  status_unavailable: 'platformSettings.retentionPurge.reasons.statusUnavailable',
+  job_failed: 'platformSettings.retentionPurge.reasons.jobFailed',
+  job_gone: 'platformSettings.retentionPurge.reasons.jobGone',
+  job_cancelled: 'platformSettings.retentionPurge.reasons.jobCancelled',
+  job_stuck: 'platformSettings.retentionPurge.reasons.jobStuck',
+  not_deleted: 'platformSettings.retentionPurge.reasons.notDeleted',
+};
+
+/** A step's failure code; a step with an error but no code (an older run) is a plain step error. */
+export function failureOf(result: RetentionPurgeStepResult): RetentionPurgeFailure | null {
+  if (result.code) return result.code;
+  if (result.error) return 'step_error';
+  return result.failed > 0 ? 'not_deleted' : null;
+}
 
 export const isOpen = (run: RetentionPurgeRun | null | undefined): boolean => !!run && isOpenPurgeStatus(run.status);
 export const anyOpen = (view: RetentionPurgesView | null): boolean => !!view && Object.values(view.runs).some(isOpen);

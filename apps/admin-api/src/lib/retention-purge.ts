@@ -4,12 +4,16 @@
  * REPORTS_DB retention_purge_runs (migration 0065), which the card polls while it is open:
  *
  *   start    INSERT queued; the unique index on open runs makes a second start return the open one
- *   advance  claim the run (compare-and-set on updated_at, so two advancers never run the same step), then run
- *            its steps in order from steps_done, saving after each: step N of M with counts. A step that throws
- *            is recorded with its reason and the run goes on; the run ends failed when any step failed.
- *            Each step is idempotent (it deletes what is due now), so running one again is safe.
- *   content  the videos side runs as an api-videos admin job ('retention.purge-deleted', retried with
- *            backoff, on the Jobs page): the step starts it, then later advances read the job until it is done
+ *   advance  claim the run atomically, only when nobody else is running it: queued, gone quiet for STALE_MS,
+ *            or waiting on the videos job (claimable). Every later save is fenced on the updated_at this
+ *            advancer wrote last: a save that finds another value means the run was taken over, and this
+ *            advancer stops. Steps run in order from steps_done, saving after each: step N of M with counts. A
+ *            step that throws is recorded with its reason and the run goes on; the run ends failed when any
+ *            step failed. Each step is idempotent (it deletes what is due now), so running one again is safe.
+ *   content  the videos side runs as an api-videos admin job ('retention.purge-deleted', retried with backoff,
+ *            on the Jobs page, id from the run id): the step starts it, then later advances read the job until
+ *            it is done. A job that has not moved (or could not be read) for RETENTION_PURGE_JOB_STUCK_MS fails
+ *            the step; a transient error reading it (5xx, 429, network) is waiting, not failure
  *   resume   a run left open (a Worker stopped mid-run, or waiting on the job) is advanced again by the
  *            5-minute cron once it has not moved for STALE_MS, and by the card's polling while it waits on the job
  */
@@ -17,8 +21,10 @@ import {
   contentStepResult,
   isOpenPurgeStatus,
   loadRetention,
+  RETENTION_PURGE_JOB_STUCK_MS,
   RETENTION_PURGE_STEPS,
   RETENTION_PURGES,
+  type RetentionPurgeFailure,
   softDeleteDueRanges,
   statusRestorePurgeSql,
   type AdminJob,
@@ -32,7 +38,7 @@ import {
   type TrashKind,
 } from '@al-ummah/shared-types';
 import { callVideos, VideosError } from './content/videosClient';
-import { purgeErrorBundles, purgeErrorEvents, purgeOldSourceMaps, type ErrorRetentionEnv } from './errors-retention';
+import { purgeErrorBundles, purgeErrorEvents, purgeOldSourceMaps, PURGE_GROUPS_PER_STEP, type ErrorRetentionEnv } from './errors-retention';
 import { logger } from './logger';
 import { runTrashCleanup, type TrashEnv } from './trash';
 import type { D1Database } from './types';
@@ -148,18 +154,33 @@ export async function startPurgeRun(
   const open = await openRun(db, purge);
   if (open) return { run: open, existing: true };
   const at = now.toISOString();
-  const id = crypto.randomUUID();
-  try {
-    await db
-      .prepare(`INSERT INTO retention_purge_runs (id, purge, trigger, status, steps_done, steps_total, step, steps, error, actor_id, created_at, started_at, updated_at, finished_at)
-                VALUES (?, ?, ?, 'queued', 0, ?, NULL, '{}', NULL, ?, ?, NULL, ?, NULL)`)
-      .bind(id, purge, trigger, RETENTION_PURGE_STEPS[purge].length, actorId, at, at)
-      .run();
-  } catch (error) {
-    // Another start won the race (the unique index on open runs): that one is the run
-    const raced = await openRun(db, purge);
-    if (raced) return { run: raced, existing: true };
-    throw error;
+  let id: string | null = null;
+  let lastError: unknown = null;
+  // Two tries: a start that loses the race to another (the unique index on open runs) returns that run; one that
+  // lost to a run that already finished tries once more
+  for (let attempt = 0; attempt < 2 && !id; attempt += 1) {
+    const candidate = crypto.randomUUID();
+    try {
+      await db
+        .prepare(`INSERT INTO retention_purge_runs (id, purge, trigger, status, steps_done, steps_total, step, steps, error, actor_id, created_at, started_at, updated_at, finished_at)
+                  VALUES (?, ?, ?, 'queued', 0, ?, NULL, '{}', NULL, ?, ?, NULL, ?, NULL)`)
+        .bind(candidate, purge, trigger, RETENTION_PURGE_STEPS[purge].length, actorId, at, at)
+        .run();
+      id = candidate;
+    } catch (error) {
+      lastError = error;
+      const raced = await openRun(db, purge);
+      if (raced) return { run: raced, existing: true };
+    }
+  }
+  if (!id) {
+    // Never a 500 for a lost race: the latest run is the answer
+    const latest = (await latestPurgeRuns(db))[purge];
+    if (latest) {
+      logger.warn('[RetentionPurge] Start raced twice; returning the latest run', { purge, error: errorText(lastError) });
+      return { run: latest, existing: true };
+    }
+    throw lastError;
   }
   await db
     .prepare("DELETE FROM retention_purge_runs WHERE purge = ? AND created_at < ? AND status IN ('succeeded', 'failed')")
@@ -171,13 +192,51 @@ export async function startPurgeRun(
   return { run, existing: false };
 }
 
-async function save(db: D1Database, run: RetentionPurgeRun, expectUpdatedAt?: string): Promise<boolean> {
+/** Open runs waiting on the videos job are read again when the card polls (at most every POLL_ADVANCE_MS). */
+export const POLL_ADVANCE_MS = 3_000;
+
+/** Waiting on the videos job: nothing runs the run between two reads of the job. */
+const waitingOnJob = (run: RetentionPurgeRun): boolean => run.status === 'running' && run.step === 'content' && !!run.steps.content?.jobId;
+
+export function waitsOnJob(run: RetentionPurgeRun | null, now = Date.now()): boolean {
+  return !!run && waitingOnJob(run) && now - Date.parse(run.updatedAt) >= POLL_ADVANCE_MS;
+}
+
+/**
+ * May an advancer take this run now: queued, gone quiet for STALE_MS (its Worker stopped), or waiting on the
+ * videos job. A run another advancer is working through (running, moved recently) is left to it.
+ */
+export function claimable(run: RetentionPurgeRun | null, now = Date.now()): boolean {
+  if (!run || !isOpenPurgeStatus(run.status)) return false;
+  if (run.status === 'queued') return true;
+  return now - Date.parse(run.updatedAt) >= STALE_MS || waitsOnJob(run, now);
+}
+
+/** Saves the run when its updated_at is still `fence` (the value this advancer wrote last). False: taken over. */
+async function save(db: D1Database, run: RetentionPurgeRun, fence: string): Promise<boolean> {
   const result = await db
     .prepare(
       `UPDATE retention_purge_runs SET status = ?, steps_done = ?, step = ?, steps = ?, error = ?, started_at = ?, updated_at = ?, finished_at = ?
-       WHERE id = ?${expectUpdatedAt ? ' AND updated_at = ?' : ''}`,
+       WHERE id = ? AND updated_at = ?`,
     )
-    .bind(run.status, run.stepsDone, run.step, JSON.stringify(run.steps), run.error, run.startedAt, run.updatedAt, run.finishedAt, run.id, ...(expectUpdatedAt ? [expectUpdatedAt] : []))
+    .bind(run.status, run.stepsDone, run.step, JSON.stringify(run.steps), run.error, run.startedAt, run.updatedAt, run.finishedAt, run.id, fence)
+    .run();
+  return ((result as { meta?: { changes?: number } }).meta?.changes ?? 0) > 0;
+}
+
+/**
+ * Takes the run in one statement: only when it is still as read (updated_at) and still claimable (queued,
+ * quiet for STALE_MS, or waiting on the videos job), so an advancer never takes a run another one is running.
+ */
+async function claim(db: D1Database, read: RetentionPurgeRun, run: RetentionPurgeRun, now: number): Promise<boolean> {
+  const result = await db
+    .prepare(
+      `UPDATE retention_purge_runs SET status = 'running', step = ?, started_at = ?, updated_at = ?
+       WHERE id = ? AND updated_at = ? AND status IN ('queued', 'running')
+         AND (status = 'queued' OR updated_at <= ?
+              OR (step = 'content' AND json_extract(steps, '$.content.jobId') IS NOT NULL AND updated_at <= ?))`,
+    )
+    .bind(run.step, run.startedAt, run.updatedAt, read.id, read.updatedAt, new Date(now - STALE_MS).toISOString(), new Date(now - POLL_ADVANCE_MS).toISOString())
     .run();
   return ((result as { meta?: { changes?: number } }).meta?.changes ?? 0) > 0;
 }
@@ -190,17 +249,23 @@ function stamp(previous: string, now: Date): string {
 
 type StepOutcome = RetentionPurgeStepResult & { waiting?: boolean };
 
+const failure = (code: RetentionPurgeFailure, error: string, base: Partial<RetentionPurgeStepResult> = {}): StepOutcome => ({ purged: 0, failed: 0, ...base, code, error });
+
+/** A read of the job that may work next time: the service is busy or down for a moment. */
+const transient = (error: unknown): boolean => !(error instanceof VideosError) || error.status >= 500 || error.status === 429;
+
 async function runStep(env: RetentionPurgeEnv, run: RetentionPurgeRun, step: RetentionPurgeStep, now: Date): Promise<StepOutcome> {
   const trashKind = TRASH_STEPS[step];
   if (trashKind) {
     const errors: Partial<Record<TrashKind, string>> = {};
     const result = await runTrashCleanup(env, now, undefined, undefined, { only: trashKind, errors });
     const counts = result[trashKind];
-    return { purged: counts.purged, failed: counts.failed, ...(errors[trashKind] ? { error: errors[trashKind] } : {}) };
+    const error = errors[trashKind];
+    return { purged: counts.purged, failed: counts.failed, ...(error ? { code: 'step_error' as const, error } : {}) };
   }
   switch (step) {
     case 'status': {
-      if (!env.STATUS_DB) return { purged: 0, failed: 0, error: 'The status page database is not connected here' };
+      if (!env.STATUS_DB) return failure('status_unavailable', 'The status page database is not connected here');
       const db = env.STATUS_DB;
       const { incidents, webhooks } = statusRestorePurgeSql(softDeleteDueRanges(now.getTime()));
       const results = await db.batch([...incidents, ...webhooks].map((s) => db.prepare(s.sql).bind(...s.binds)));
@@ -211,29 +276,44 @@ async function runStep(env: RetentionPurgeEnv, run: RetentionPurgeRun, step: Ret
     case 'content': {
       const jobId = run.steps.content?.jobId;
       if (!jobId) {
-        const { job } = await callVideos<{ job: AdminJob; existing: boolean }>(env, '/retention/purge', { method: 'POST', actorId: run.actorId ?? SCHEDULE_ACTOR });
-        return { purged: 0, failed: 0, jobId: job.id, waiting: true };
+        // The job's id comes from the run's: a start repeated after a lost save finds the same job
+        const { job } = await callVideos<{ job: AdminJob; existing: boolean }>(env, '/retention/purge', {
+          method: 'POST',
+          actorId: run.actorId ?? SCHEDULE_ACTOR,
+          json: { runId: run.id },
+        });
+        return { purged: 0, failed: 0, jobId: job.id, jobSeenAt: job.updatedAt, waiting: true };
       }
+      const seenAt = run.steps.content?.jobSeenAt ?? run.updatedAt;
+      const stuck = (since: string) => now.getTime() - Date.parse(since) > RETENTION_PURGE_JOB_STUCK_MS;
       let job: AdminJob;
       try {
         job = await callVideos<AdminJob>(env, `/jobs/${encodeURIComponent(jobId)}`);
       } catch (error) {
-        if (error instanceof VideosError && error.status === 404) return { purged: 0, failed: 0, jobId, error: 'The videos purge job is gone' };
-        throw error;
+        if (error instanceof VideosError && error.status === 404) return failure('job_gone', 'The videos purge job is gone', { jobId });
+        if (!transient(error)) throw error;
+        // Busy or down for a moment: still waiting, unless the job has not been seen for the stuck window
+        logger.warn('[RetentionPurge] Videos job not read; waiting', { runId: run.id, jobId, error: errorText(error) });
+        if (stuck(seenAt)) return failure('job_stuck', `The videos purge job could not be read since ${seenAt}`, { jobId, jobSeenAt: seenAt });
+        return { purged: 0, failed: 0, jobId, jobSeenAt: seenAt, waiting: true };
       }
-      if (job.status === 'succeeded') return { ...contentStepResult(job.result), jobId };
-      if (job.status === 'failed') return { purged: 0, failed: 0, jobId, error: job.lastError ?? 'The videos purge job failed' };
-      if (job.status === 'cancelled') return { purged: 0, failed: 0, jobId, error: 'The videos purge job was cancelled' };
-      return { purged: 0, failed: 0, jobId, waiting: true };
+      if (job.status === 'succeeded') return { ...contentStepResult(job.result), jobId, jobSeenAt: job.updatedAt };
+      if (job.status === 'failed') return failure('job_failed', job.lastError ?? 'The videos purge job failed', { jobId, jobSeenAt: job.updatedAt });
+      if (job.status === 'cancelled') return failure('job_cancelled', 'The videos purge job was cancelled', { jobId, jobSeenAt: job.updatedAt });
+      if (stuck(job.updatedAt)) return failure('job_stuck', `The videos purge job has not moved since ${job.updatedAt}`, { jobId, jobSeenAt: job.updatedAt });
+      return { purged: 0, failed: 0, jobId, jobSeenAt: job.updatedAt, waiting: true };
     }
     case 'bundles':
       return { purged: await purgeErrorBundles(env, now), failed: 0 };
-    case 'events':
-      return { purged: (await purgeErrorEvents(env, now)).events, failed: 0 };
+    case 'events': {
+      // Events, samples and references, plus the stale groups (at most PURGE_GROUPS_PER_STEP; the rest next run)
+      const { events, groups } = await purgeErrorEvents(env, now, PURGE_GROUPS_PER_STEP);
+      return { purged: events + groups, failed: 0 };
+    }
     case 'source-maps':
       return { purged: await purgeOldSourceMaps(env, now), failed: 0 };
     default:
-      return { purged: 0, failed: 0, error: `Unknown step ${step}` };
+      return failure('step_error', `Unknown step ${step}`);
   }
 }
 
@@ -253,7 +333,8 @@ function failureOf(run: RetentionPurgeRun): string | null {
 
 /**
  * Runs the run's next steps until it is done, waits on the videos job, or the budget is spent. Returns the run
- * as saved. A run another advancer holds (claimed since it was read) is left to it.
+ * as saved. A run another advancer is running (not claimable) is left to it, and an advancer whose run was taken
+ * over (a fenced save found another updated_at) stops at once and returns the run as the other one left it.
  */
 export async function advancePurgeRun(
   env: RetentionPurgeEnv,
@@ -264,7 +345,7 @@ export async function advancePurgeRun(
   const budget = opts.budgetMs ?? ADVANCE_BUDGET_MS;
   const db = env.REPORTS_DB as unknown as D1Database;
   const read = await getPurgeRun(db, id);
-  if (!read || !isOpenPurgeStatus(read.status)) return read;
+  if (!read || !claimable(read, clock().getTime())) return read;
   const started = Date.now();
   // Every step uses the windows saved now, not ones this isolate read earlier
   await loadRetention(env.global_settings, clock().getTime(), true);
@@ -272,7 +353,21 @@ export async function advancePurgeRun(
   const steps = RETENTION_PURGE_STEPS[read.purge] as readonly RetentionPurgeStep[];
   const run: RetentionPurgeRun = { ...read, status: 'running', startedAt: read.startedAt ?? clock().toISOString(), step: steps[read.stepsDone] ?? null };
   run.updatedAt = stamp(read.updatedAt, clock());
-  if (!(await save(db, run, read.updatedAt))) return getPurgeRun(db, id);
+  if (!(await claim(db, read, run, clock().getTime()))) return getPurgeRun(db, id);
+  let fence = run.updatedAt;
+  /** Saves fenced on what this advancer wrote last; false when another advancer took the run over. */
+  const commit = async (): Promise<boolean> => {
+    const previous = fence;
+    run.updatedAt = stamp(previous, clock());
+    // A finished run finishes at its last save
+    if (!isOpenPurgeStatus(run.status)) run.finishedAt = run.updatedAt;
+    if (await save(db, run, previous)) {
+      fence = run.updatedAt;
+      return true;
+    }
+    logger.warn('[RetentionPurge] Run taken over by another advancer; stopping', { runId: run.id, purge: run.purge, step: run.step });
+    return false;
+  };
 
   while (run.stepsDone < steps.length) {
     const step = steps[run.stepsDone];
@@ -281,22 +376,22 @@ export async function advancePurgeRun(
       outcome = await runStep(env, run, step, clock());
     } catch (error) {
       logger.error('[RetentionPurge] Step failed', { runId: run.id, purge: run.purge, step, error: errorText(error) });
-      outcome = { purged: 0, failed: 0, ...(run.steps[step]?.jobId ? { jobId: run.steps[step]?.jobId } : {}), error: errorText(error) };
+      const jobId = run.steps[step]?.jobId;
+      outcome = failure('step_error', errorText(error), jobId ? { jobId } : {});
     }
     const { waiting, ...result } = outcome;
+    // Ran, but some items could not be deleted: a partial failure the UI words as such
+    if (!result.code && result.failed > 0) result.code = 'not_deleted';
     run.steps = { ...run.steps, [step]: result };
     if (waiting) {
       // The videos job is at work: the next advance reads it again
       run.step = step;
-      run.updatedAt = stamp(run.updatedAt, clock());
-      await save(db, run);
-      return run;
+      return (await commit()) ? run : getPurgeRun(db, id);
     }
     run.stepsDone += 1;
     run.step = steps[run.stepsDone] ?? null;
-    run.updatedAt = stamp(run.updatedAt, clock());
     if (run.stepsDone < steps.length) {
-      await save(db, run);
+      if (!(await commit())) return getPurgeRun(db, id);
       if (Date.now() - started > budget) return run;
     }
   }
@@ -304,18 +399,21 @@ export async function advancePurgeRun(
   run.error = failureOf(run);
   run.status = run.error ? 'failed' : 'succeeded';
   run.step = null;
-  run.finishedAt = run.updatedAt;
-  await save(db, run);
+  if (!(await commit())) return getPurgeRun(db, id);
   const purged = Object.values(run.steps).reduce((n, r) => n + (r?.purged ?? 0), 0);
   if (run.error) logger.error('[RetentionPurge] Run failed', { runId: run.id, purge: run.purge, trigger: run.trigger, error: run.error });
   else logger.info('[RetentionPurge] Run done', { runId: run.id, purge: run.purge, trigger: run.trigger, purged });
   return run;
 }
 
-/** The scheduled run of a purge: start it (or find the open one) and advance it. */
+/**
+ * The scheduled run of a purge: start it (or find the open one) and advance it, unless another advancer is
+ * running it right now (then it is left to that one).
+ */
 export async function runScheduledPurge(env: RetentionPurgeEnv, purge: RetentionPurge, now = new Date()): Promise<RetentionPurgeRun | null> {
   const db = env.REPORTS_DB as unknown as D1Database;
   const { run } = await startPurgeRun(db, purge, 'schedule', null, now);
+  if (!claimable(run, Date.now())) return run;
   return advancePurgeRun(env, run.id);
 }
 
@@ -329,10 +427,3 @@ export async function resumeStalePurgeRuns(env: RetentionPurgeEnv, now = new Dat
   for (const { id } of results ?? []) await advancePurgeRun(env, id);
   return (results ?? []).length;
 }
-
-/** Open runs waiting on the videos job are read again when the card polls (at most every POLL_ADVANCE_MS). */
-export const POLL_ADVANCE_MS = 3_000;
-export function waitsOnJob(run: RetentionPurgeRun | null, now = Date.now()): boolean {
-  return !!run && run.status === 'running' && run.step === 'content' && !!run.steps.content?.jobId && now - Date.parse(run.updatedAt) >= POLL_ADVANCE_MS;
-}
-

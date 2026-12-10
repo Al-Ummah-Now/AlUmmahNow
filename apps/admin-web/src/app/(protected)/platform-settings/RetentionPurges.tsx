@@ -6,6 +6,7 @@ import type { ActionResult } from '@/lib/api/errors';
 import { useLanguage } from '@/i18n/I18nProvider';
 import Link from '@/components/AppLink';
 import { Chip } from '@/components/content/parts';
+import { ConfirmDialog } from '@/components/content/actions';
 import { secondaryButtonClass } from '@/components/ui';
 import { HelpTip } from '@/components/help/HelpTip';
 import { LocalTime } from '@/components/LocalTime';
@@ -21,6 +22,8 @@ import {
   PURGE_POLL_MS,
   PURGE_SCHEDULE,
   PURGE_TITLE,
+  REASON_LABEL,
+  failureOf,
   STATUS_LABEL,
   STATUS_TONE,
   STEP_LABEL,
@@ -37,19 +40,27 @@ import {
  */
 export function RetentionPurges({
   initial,
+  canRun: mayRun,
   read,
   start,
 }: {
   initial: RetentionPurgesView | null;
+  /** Super admins (ops:manage), from the session: the button shows even when the first read failed */
+  canRun: boolean;
   read: () => Promise<ActionResult<RetentionPurgesView>>;
   start: (purge: RetentionPurge) => Promise<ActionResult<{ run: RetentionPurgeRun; existing: boolean }>>;
 }) {
   const { t } = useLanguage();
   const ids = useId();
   const [view, setView] = useState<RetentionPurgesView | null>(initial);
-  const [busy, setBusy] = useState<RetentionPurge | null>(null);
-  const [notice, setNotice] = useState<{ purge: RetentionPurge; text: string; error: boolean } | null>(null);
-  const [readFailed, setReadFailed] = useState(false);
+  // Busy per purge: starting one never blocks the other
+  const [busy, setBusy] = useState<ReadonlySet<RetentionPurge>>(new Set());
+  const [notice, setNotice] = useState<Partial<Record<RetentionPurge, { text: string; error: boolean }>>>({});
+  // No first read (the page could not load the runs): say so, read again at once, and offer Retry
+  const [readFailed, setReadFailed] = useState(initial === null);
+  // Signed out or no longer allowed: polling stops until the page is reloaded
+  const [stopped, setStopped] = useState(false);
+  const [confirming, setConfirming] = useState<RetentionPurge | null>(null);
   const reading = useRef(false);
 
   const refresh = useCallback(async () => {
@@ -63,6 +74,7 @@ export function RetentionPurges({
       } else {
         logger.warn('[platform-settings] Purge runs not read', { status: result.status });
         setReadFailed(true);
+        if (result.status === 401 || result.status === 403) setStopped(true);
       }
     } catch (e) {
       logger.warn('[platform-settings] Purge runs read failed', { error: e instanceof Error ? e.message : String(e) });
@@ -72,34 +84,52 @@ export function RetentionPurges({
     }
   }, [read]);
 
+  // The page had no runs to show: read them once on arrival
+  useEffect(() => {
+    if (initial === null) void refresh();
+  }, [initial, refresh]);
+
   // Live while a run is open: read again until every run has finished
-  const open = anyOpen(view);
+  const open = anyOpen(view) && !stopped;
   useEffect(() => {
     if (!open) return;
     const timer = window.setInterval(() => void refresh(), PURGE_POLL_MS);
     return () => window.clearInterval(timer);
   }, [open, refresh]);
 
+  const setBusyFor = (purge: RetentionPurge, on: boolean) =>
+    setBusy((current) => {
+      const next = new Set(current);
+      if (on) next.add(purge);
+      else next.delete(purge);
+      return next;
+    });
+
   async function run(purge: RetentionPurge) {
-    setBusy(purge);
-    setNotice(null);
+    setBusyFor(purge, true);
+    setNotice((current) => ({ ...current, [purge]: undefined }));
+    const say = (text: string, error: boolean) => setNotice((current) => ({ ...current, [purge]: { text, error } }));
     try {
       const result = await start(purge);
       if (!result.ok) {
         logger.warn('[platform-settings] Purge not started', { purge, status: result.status });
         if (result.status >= 500) reportError(new Error(result.error), { shown: true, status: result.status, extra: { action: 'retention-purge', purge } });
-        setNotice({ purge, text: result.status === 401 ? t('errors.notAuthenticated') : t('platformSettings.retentionPurge.startFailed'), error: true });
+        say(result.status === 401 ? t('errors.notAuthenticated') : t('platformSettings.retentionPurge.startFailed'), true);
         return;
       }
       setView((current) => withRun(current, result.data.run));
-      setNotice({ purge, text: t(result.data.existing ? 'platformSettings.retentionPurge.alreadyRunning' : 'platformSettings.retentionPurge.started'), error: false });
+      setReadFailed(false);
+      setStopped(false);
+      say(t(result.data.existing ? 'platformSettings.retentionPurge.alreadyRunning' : 'platformSettings.retentionPurge.started'), false);
     } catch (e) {
       reportError(e, { shown: true, extra: { action: 'retention-purge', purge } });
-      setNotice({ purge, text: t('platformSettings.retentionPurge.startFailed'), error: true });
+      say(t('platformSettings.retentionPurge.startFailed'), true);
     } finally {
-      setBusy(null);
+      setBusyFor(purge, false);
     }
   }
+
+  const canRun = view?.canRun === true || (view === null && mayRun);
 
   return (
     <div className="mt-6 border-t border-border pt-4" data-testid="retention-purges">
@@ -108,9 +138,12 @@ export function RetentionPurges({
       </h3>
       <p className="text-sm text-fg-muted mb-3">{t('platformSettings.retentionPurge.intro')}</p>
       {readFailed && (
-        <p role="status" className="text-sm text-danger-fg mb-2" data-testid="retention-purge-read-failed">
-          {t('platformSettings.retentionPurge.readFailed')}
-        </p>
+        <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-danger-fg mb-2" data-testid="retention-purge-read-failed">
+          <span>{t('platformSettings.retentionPurge.readFailed')}</span>
+          <button type="button" className={secondaryButtonClass} onClick={() => void refresh()} data-testid="retention-purge-read-retry">
+            {t('common.retry')}
+          </button>
+        </div>
       )}
       <div className="grid gap-4 md:grid-cols-2">
         {RETENTION_PURGES.map((purge) => (
@@ -118,13 +151,29 @@ export function RetentionPurges({
             key={purge}
             purge={purge}
             run={view?.runs[purge] ?? null}
-            canRun={view?.canRun === true}
-            busy={busy === purge}
-            notice={notice?.purge === purge ? notice : null}
-            onRun={() => void run(purge)}
+            canRun={canRun}
+            busy={busy.has(purge)}
+            notice={notice[purge] ?? null}
+            onRun={() => setConfirming(purge)}
           />
         ))}
       </div>
+      {confirming && (
+        <ConfirmDialog
+          open
+          danger
+          title={t('platformSettings.retentionPurge.confirmTitle', { purge: t(PURGE_TITLE[confirming]) })}
+          body={t(confirming === 'restorable' ? 'platformSettings.retentionPurge.confirmBodyRestorable' : 'platformSettings.retentionPurge.confirmBodyErrors')}
+          confirmLabel={t('platformSettings.retentionPurge.run')}
+          testId="retention-purge-confirm"
+          onCancel={() => setConfirming(null)}
+          onConfirm={() => {
+            const purge = confirming;
+            setConfirming(null);
+            void run(purge);
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -217,11 +266,17 @@ function PurgeRow({
               {stepResults(run)
                 .filter((r) => r.done)
                 .map(({ step: s, result }) => (
-                  <li key={s} data-step={s} className={result.error || result.failed ? 'text-danger-fg' : undefined}>
-                    {result.error
-                      ? t('platformSettings.retentionPurge.stepFailed', { step: step(s), reason: result.error })
-                      : t('platformSettings.retentionPurge.stepDone', { step: step(s), count: result.purged })}
-                    {!result.error && result.failed > 0 && ` ${t('platformSettings.retentionPurge.stepNotDeleted', { count: result.failed })}`}
+                  <li key={s} data-step={s} data-code={result.code ?? undefined} className={result.code ? 'text-danger-fg' : undefined}>
+                    {/* What it removed, what it could not, and why it failed, in the reader's language */}
+                    {t('platformSettings.retentionPurge.stepDone', { step: step(s), count: result.purged })}
+                    {result.failed > 0 && ` ${t('platformSettings.retentionPurge.stepNotDeleted', { count: result.failed })}`}
+                    {failureOf(result) && failureOf(result) !== 'not_deleted' && ` ${t(REASON_LABEL[failureOf(result)!])}`}
+                    {/* The raw error is technical detail for roles with ops:read (admin-api sends "hidden" to others) */}
+                    {result.error && result.error !== 'hidden' && (
+                      <span className="block text-xs text-fg-muted break-words" dir="ltr" data-testid={`retention-purge-${purge}-step-detail`}>
+                        {result.error}
+                      </span>
+                    )}
                   </li>
                 ))}
             </ul>

@@ -21,6 +21,7 @@ import {
   type AdminPostRow,
   ADMIN_JOB_PERMISSIONS,
   ADMIN_JOB_KINDS,
+  SUPER_ADMIN_ACTION_JOB_KINDS,
   RETRY_FAILED_TARGET_ID,
   type RetryFailedProgress,
   isSuperAdmin,
@@ -1313,11 +1314,8 @@ app.post('/creators/tier', async (c) => {
 
 /** A CSAM takedown job names the case and the matched URL: only super admins see its details. */
 const CSAM_JOB_KINDS = new Set<string>(['csam.contain']);
-/**
- * Kinds only a super admin may run again: CSAM takedowns, profile email checks and repairs, and social import syncs (their sources are
- * managed with import_sources:manage, a super admin permission; wiki TOOLS-ADMIN TA-9).
- */
-const SUPER_ADMIN_JOB_KINDS = new Set<string>([...CSAM_JOB_KINDS, 'import.source-sync', 'import.takeout-match', 'profiles.repair-emails']);
+/** Kinds only a super admin may retry or cancel (shared-types SUPER_ADMIN_ACTION_JOB_KINDS, the same list admin-web uses). */
+const SUPER_ADMIN_JOB_KINDS = new Set<string>([...CSAM_JOB_KINDS, ...SUPER_ADMIN_ACTION_JOB_KINDS]);
 /** Which jobs the reader's lists and counts hold: not those only super admins see, for anyone else. */
 const jobsShown = (c: C): 'all' | 'admins' => (isSuperAdmin(c.get('auth')?.roles) ? 'all' : 'admins');
 function redactJob(c: C, job: AdminJob): AdminJob {

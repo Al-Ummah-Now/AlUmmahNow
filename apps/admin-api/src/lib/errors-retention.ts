@@ -88,8 +88,11 @@ export async function purgeErrorBundles(env: ErrorRetentionEnv, now: Date): Prom
 }
 
 /** Step 2: events, samples, references and hourly counts older than the error window (the longer old one during a transition). */
-export async function purgeErrorEvents(env: ErrorRetentionEnv, now: Date): Promise<{ events: number; groups: number }> {
-  return pruneErrorData(env.REPORTS_DB, now, effectiveErrorDays(now.getTime()));
+/** Stale error groups the purge run deletes per events step (each is a batch of its own); the rest go next run. */
+export const PURGE_GROUPS_PER_STEP = 100;
+
+export async function purgeErrorEvents(env: ErrorRetentionEnv, now: Date, groupLimit?: number): Promise<{ events: number; groups: number }> {
+  return pruneErrorData(env.REPORTS_DB, now, effectiveErrorDays(now.getTime()), groupLimit);
 }
 
 /** Step 3: private source maps older than their fixed 90 days. */

@@ -116,7 +116,7 @@ import { enforceRetention } from './lib/privacy/retention';
 import { DEFAULT_OPERATION_BUDGET, OperationBudget } from './lib/privacy/scan';
 import { withSearchSync } from './lib/search/sync';
 import { flagAdminJobFailed, handleAdminJobBatch, type JobMessage } from './lib/admin/jobs';
-import { ADMIN_JOB_HANDLERS, reverifyRecentTransfers } from './lib/admin/service';
+import { ADMIN_JOB_HANDLERS, reverifyRecentTransfers, runDeletionSafetyNet } from './lib/admin/service';
 import { startIndexReconcile } from './lib/search/reconcileJobs';
 import { kickRepairJobIfPending } from './lib/search/repairs';
 import { API_VERSION_HEADER, deprecationHeaders, findDeprecation, resolveApiVersion, unsupportedVersionResponse } from './lib/api-version';
@@ -986,6 +986,22 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 		// 'retention.purge-deleted' admin job (lib/admin/service.ts runRetentionPurgeJob), which admin-api's
 		// restorable purge run starts hourly and a super admin's "Purge now" starts at once (Platform settings →
 		// Retention), so every run has a record with its progress.
+		// Safety net: when no pass ran for 3 hours and no purge job is at work, admin-api's schedule is not reaching
+		// us; purge directly (through the search-sync wrapper, as the job does) and say so on the Errors page.
+		ctx.waitUntil(
+			(async () => {
+				const env = withSearchSync(rawEnv, ctx) as never;
+				const net = await runDeletionSafetyNet(env);
+				// A new environment has no pass yet: that is not a gap worth an Errors page item
+				if (net.ran && net.lastRunAt) {
+					logger.error('[DeletionCleanup] Safety net ran: no retention purge job for 3 hours', { lastRunAt: net.lastRunAt });
+					reportJobFailure(rawEnv, ctx, 'deletion-safety-net', new Error(`No retention purge job ran since ${net.lastRunAt}; the videos side purged directly`));
+				} else if (net.ran) logger.info('[DeletionCleanup] Safety net ran the first pass', {});
+			})().catch((error) => {
+				logger.error('[DeletionCleanup] Safety net failed', { error: error instanceof Error ? error.message : String(error) });
+				reportJobFailure(rawEnv, ctx, 'deletion-safety-net', error);
+			}),
+		);
 		// Hourly: uploads that went quiet are completed or flagged for a
 		// re-upload, never left hanging (lib/uploads/lifecycle.ts). Through the
 		// search-sync wrapper so the ownership index sees the new status.

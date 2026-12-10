@@ -144,7 +144,7 @@ export default async function PlatformSettingsPage() {
           view={retention}
           history={retentionHistory}
           save={saveRetentionSettings}
-          purges={{ initial: purges, read: readRetentionPurges, start: startRetentionPurge }}
+          purges={{ initial: purges, canRun: isSuperAdmin(session?.user.role), read: readRetentionPurges, start: startRetentionPurge }}
         />
       ) : (
         <ErrorAlert testId="retention-load-error">{t('platformSettings.retentionLoadFailed')}</ErrorAlert>
