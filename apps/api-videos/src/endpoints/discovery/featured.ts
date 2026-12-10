@@ -3,9 +3,10 @@
  * AUN-FEED-RANKING §3, rollout phase 1): an admin's pin for this viewer, else the automatic pick,
  * else the newest ready landscape video (lib/ranking/featured.ts).
  *
- * Signed out, the answer is the same for every guest of a language within a 6-hour rotation, so it
- * is cacheable (public, 60 s). Signed in, it depends on the viewer's subscriptions and history:
- * private, never stored.
+ * Signed out, the answer is the same for every guest of a language within a 6-hour rotation, so a
+ * browser may keep it 60 s (private: no shared cache needs it, and none caches it today). Any request
+ * that carries an Authorization header (valid, expired or invalid) is never stored: its answer may
+ * depend on the viewer's subscriptions, and a token that failed must not leave a cached guest answer.
  */
 import { z } from 'zod';
 import { FEATURED_SURFACES } from '@al-ummah/shared-types';
@@ -50,7 +51,8 @@ export class DiscoveryFeatured extends OptionalAuthRoute {
 		try {
 			const result = await resolveFeatured(c.env as never, surface, { userId, language });
 			const [named] = result.video ? await withChannelNames(c.env.channels, [result.video]) : [null];
-			c.header('Cache-Control', userId ? 'private, no-store' : 'public, max-age=60');
+			const carriesAuth = userId !== null || !!c.req.header('Authorization');
+			c.header('Cache-Control', carriesAuth ? 'private, no-store' : 'private, max-age=60');
 			// A guest's answer is shared; a cache must never hand it to a signed-in viewer (or theirs to a guest)
 			c.header('Vary', 'Authorization');
 			return c.json({

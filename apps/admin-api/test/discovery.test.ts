@@ -137,6 +137,25 @@ describe('/api/discovery', () => {
     assert.deepEqual((await audit()).map((a) => a.action), ['discovery.pin', 'discovery.pin-edit', 'discovery.unpin']);
   });
 
+  it('every pin and exclusion write gives the curation a new revision (a running ranking run ranks again)', async () => {
+    const { req, send, search } = setup(['admin']);
+    const revision = () => (search.raw.prepare("SELECT value FROM search_meta WHERE key = 'discovery:curation-rev'").get() as { value?: string } | undefined)?.value ?? null;
+    const seen = new Set<string | null>([revision()]);
+    const step = async (label: string, path: string, init: RequestInit) => {
+      const res = await req(path, init);
+      assert.ok(res.status < 300, `${label}: ${res.status} ${await res.clone().text()}`);
+      const now = revision();
+      assert.ok(now && !seen.has(now), `${label} bumps the revision`);
+      seen.add(now);
+      return res;
+    };
+    const pin = ((await (await step('pin', '/api/discovery/pins', send('POST', { rail: 'new', kind: 'video', target: 'vid-1', position: 1 }))).json()) as any).result.pin;
+    await step('edit', `/api/discovery/pins/${pin.id}`, send('PATCH', { position: 2 }));
+    await step('unpin', `/api/discovery/pins/${pin.id}`, send('DELETE'));
+    await step('exclude', '/api/discovery/exclusions', send('POST', { kind: 'channel', target: 'ch-1' }));
+    await step('include', '/api/discovery/exclusions/channel/ch-1', send('DELETE'));
+  });
+
   it('keeps a channel off the lists and allows it again', async () => {
     const { req, send, state, audit, search } = setup(['admin']);
     const res = await req('/api/discovery/exclusions', send('POST', { kind: 'channel', target: 'ch-1', reason: 'Demo content' }));
