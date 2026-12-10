@@ -282,11 +282,16 @@ describe('autocomplete: markup', () => {
     assert.match(html, /placeholder="Name, @handle or email"/);
   });
 
+  it('the backfill selection ellipsizes in the direction of the video title', () => {
+    const source = readFileSync(new URL('../src/app/(protected)/media/backfill/NewRun.tsx', import.meta.url), 'utf8');
+    assert.match(source, /<Tip text=\{v\.label\} dir="auto" className="[^"]*\btruncate\b[^"]*">\s*\{v\.label\}\s*<\/Tip>/);
+  });
+
   it('a chosen id shows as a chip with its name, id in tooltip by default (showIds=false), Change and Remove (#1491)', () => {
     const item = channel('ch_1', 'Mostafa');
     const html = box({ kind: 'channel', mode: 'pick', name: 'channelId', label: 'Channel', defaultValue: 'ch_1', defaultItem: item, testId: 'f' });
     assert.match(html, /<input type="hidden" name="channelId" value="ch_1"\/>/);
-    assert.match(html, /data-testid="f-chip" data-id="ch_1" title="ch_1"/);
+    assert.match(html, /data-testid="f-chip" data-id="ch_1"/);
     assert.match(html, />Mostafa</);
     assert.doesNotMatch(html, /<bdi dir="ltr"[^>]*>ch_1<\/bdi>/, 'raw id hidden by default');
     assert.match(html, /aria-label="Change the channel \(Mostafa\)"/);
@@ -300,8 +305,9 @@ describe('autocomplete: markup', () => {
   it('an id from the URL shows a looking-up state while its name is fetched (without printing the raw id by default)', () => {
     const html = box({ kind: 'user', mode: 'pick', name: 'ownerId', label: 'Owner', defaultValue: 'usr_1' });
     assert.match(html, /Looking up…/);
-    assert.match(html, /data-id="usr_1" title="usr_1"/);
-    assert.doesNotMatch(html, />usr_1</);
+    assert.match(html, /data-id="usr_1"/);
+    assert.match(html, /data-testid="tip-pop".*?>usr_1</);
+    assert.doesNotMatch(html, /<bdi[^>]*>usr_1<\/bdi>/);
   });
 
   it('shows the raw id in bdi dir=ltr when a pasted id does not resolve, even with showIds=false', () => {

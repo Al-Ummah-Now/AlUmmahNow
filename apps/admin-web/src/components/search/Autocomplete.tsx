@@ -28,6 +28,7 @@
  * ids are always shown left-to-right.
  */
 import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import { ControlTip, Tip } from '@/components/help/Tip';
 import { flushSync } from 'react-dom';
 import { fitToViewport } from '../../../../../packages/fanous-tokens/nav/menu-fit.js';
 import type { AdminSuggestion } from '@al-ummah/shared-types';
@@ -517,7 +518,6 @@ export function Autocomplete({
                 data-option={option.type}
                 data-id={option.type === 'suggestion' ? option.suggestion.id : undefined}
                 data-user-id={option.type === 'suggestion' && option.suggestion.kind === 'user' ? option.suggestion.id : undefined}
-                title={option.type === 'suggestion' ? option.suggestion.id : undefined}
               >
                 <OptionContent option={option} kind={kind} current={picked?.id} showIds={showIds} />
               </li>
@@ -642,9 +642,9 @@ function OptionContent({ option, kind, current, showIds = false }: { option: Aut
       {kind !== 'feature' && s.kind !== 'help' && <Thumb suggestion={s} />}
       <span className="flex min-w-0 flex-col">
         <span className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-fg" dir="auto">
-            {s.label}
-          </span>
+          <ControlTip label={s.id}>
+            {(tip) => <span {...tip} className="truncate text-fg" dir="auto">{s.label}</span>}
+          </ControlTip>
           <InvitedBadge suggestion={s} />
           {current === s.id && (
             <span data-help-exempt="inside a suggestion (an option), which takes no other control" className="shrink-0 rounded-full border border-border bg-surface-2 px-2 text-xs text-fg-muted" data-testid="autocomplete-current">
@@ -698,15 +698,14 @@ export function PickedCard({
       className="flex flex-wrap items-center justify-between gap-3 rounded border border-border bg-surface-2 p-3"
       data-testid={testId ? `${testId}-selected` : undefined}
       data-id={id}
-      title={id}
     >
       <span className="flex min-w-0 items-center gap-3">
         {kind === 'feature' ? null : item ? <Thumb suggestion={item} /> : <span aria-hidden="true" className="h-9 w-1" />}
         <span className="flex min-w-0 flex-col">
           <span className="flex min-w-0 items-center gap-2">
-            <span className="truncate font-medium text-fg" dir="auto">
+            <Tip text={id} className="truncate font-medium text-fg" dir="auto">
               {item?.label ?? (missing ? t('autocomplete.notFound', { kind: kindLabel }) : t('autocomplete.lookingUp'))}
-            </span>
+            </Tip>
             {item && <InvitedBadge suggestion={item} />}
           </span>
           {item?.secondary && (
@@ -770,13 +769,13 @@ export function PickedChip({
   const { id, item, missing } = picked;
   const name = item?.label ?? (missing ? t('autocomplete.notFound', { kind: kindLabel }) : t('autocomplete.lookingUp'));
   return (
-    <div className="flex min-h-10 items-center gap-2 rounded border border-border bg-surface-2 py-1 ps-1 pe-1" data-testid={testId ? `${testId}-chip` : undefined} data-id={id} title={id}>
+    <div className="flex min-h-10 items-center gap-2 rounded border border-border bg-surface-2 py-1 ps-1 pe-1" data-testid={testId ? `${testId}-chip` : undefined} data-id={id}>
       {item ? <Thumb suggestion={item} /> : <span aria-hidden="true" className="h-9 w-1" />}
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-center gap-2">
-          <span className="line-clamp-2 text-sm text-fg [overflow-wrap:anywhere]" dir="auto">
+          <Tip text={id} className="line-clamp-2 text-sm text-fg [overflow-wrap:anywhere]" dir="auto">
             {name}
-          </span>
+          </Tip>
           {item && <InvitedBadge suggestion={item} />}
         </span>
         <span className="flex min-w-0 flex-wrap gap-x-2 text-xs text-fg-muted">
