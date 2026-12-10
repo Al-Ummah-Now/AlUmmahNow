@@ -38,6 +38,7 @@
  * none (the home endpoint reads it, cached two minutes).
  */
 import { Hono, type Context } from 'hono';
+import { mutateFeaturedWithExposure } from '../lib/featured-exposure';
 import { apiError } from '../lib/api-error';
 import {
   FEATURED_AUDIENCES,
@@ -69,6 +70,7 @@ import {
   type DiscoveryPinKind,
   type DiscoveryPinView,
   type SearchDb,
+  type SearchStatement,
 } from '@al-ummah/shared-types';
 import { hasPermission } from '../lib/roles';
 import { logger } from '../lib/logger';
@@ -715,6 +717,16 @@ async function publishedVideo(c: C, id: string): Promise<StoredVideo | null> {
   return video && isVideoPubliclyVisible(video as never) ? video : null;
 }
 
+function changeFeaturedPins(c: C, d: SearchDb, row: FeaturedPinRow, now: number, writes: SearchStatement[]) {
+  return mutateFeaturedWithExposure(d, row.surface, now, row.video_id, async id => {
+    const object = await c.env.videos.get(id);
+    if (!object) return null;
+    const video = await object.json<StoredVideo>();
+    if (!isVideoPubliclyVisible(video as never)) return null;
+    return typeof video.channelId === 'string' ? video.channelId : '';
+  }, writes);
+}
+
 /** Pure: Live · Scheduled · Expired · Unavailable (§4.1). */
 export function featuredPinState(row: Pick<FeaturedPinRow, 'starts_at' | 'ends_at'>, available: boolean, now: number): FeaturedPinView['state'] {
   if (row.ends_at !== null && Number(row.ends_at) <= now) return 'expired';
@@ -910,11 +922,10 @@ app.patch('/featured/pins/:id', async (c) => {
         details: { surface: row.surface, videoId: row.video_id, audience: next.audience, language: next.language, priority: next.priority, startsAt: iso(next.starts_at), endsAt: iso(next.ends_at), note: next.note },
         previous: { audience: row.audience, language: row.language, priority: Number(row.priority), startsAt: iso(row.starts_at), endsAt: iso(row.ends_at), note: row.note },
       },
-      () =>
-        d
-          .prepare('UPDATE featured_pins SET audience = ?, language = ?, priority = ?, starts_at = ?, ends_at = ?, note = ?, updated_by = ?, updated_at = ? WHERE id = ?')
-          .bind(next.audience, next.language, next.priority, next.starts_at, next.ends_at, next.note, actor, now, row.id)
-          .run(),
+      () => changeFeaturedPins(c, d, row, now, [
+        d.prepare('UPDATE featured_pins SET audience = ?, language = ?, priority = ?, starts_at = ?, ends_at = ?, note = ?, updated_by = ?, updated_at = ? WHERE id = ?')
+          .bind(next.audience, next.language, next.priority, next.starts_at, next.ends_at, next.note, actor, now, row.id),
+      ]),
     );
   }
   const [pin] = await featuredPinViews(c, d, [(await readFeaturedPin(d, row.id))!], now);
@@ -930,7 +941,9 @@ app.delete('/featured/pins/:id', async (c) => {
   const actor = actorOf(c);
   const [pin] = await featuredPinViews(c, d, [row], now);
   await audited(c, { kind: 'discovery', id: featuredAudit(row.surface), action: 'discovery.featured-unpin', actorId: actor, previous: { surface: row.surface, videoId: row.video_id, priority: Number(row.priority) } }, () =>
-    d.prepare('UPDATE featured_pins SET deleted_at = ?, deleted_by = ? WHERE id = ?').bind(now, actor, row.id).run(),
+    changeFeaturedPins(c, d, row, now, [
+      d.prepare('UPDATE featured_pins SET deleted_at = ?, deleted_by = ? WHERE id = ?').bind(now, actor, row.id),
+    ]),
   );
   return c.json({ success: true, result: { pin } });
 });
@@ -943,7 +956,9 @@ app.post('/featured/pins/:id/restore', async (c) => {
   const now = Date.now();
   if (row.deleted_at !== null) {
     await audited(c, { kind: 'discovery', id: featuredAudit(row.surface), action: 'discovery.featured-restore', actorId: actorOf(c), details: { surface: row.surface, videoId: row.video_id } }, () =>
-      d.prepare('UPDATE featured_pins SET deleted_at = NULL, deleted_by = NULL, updated_at = ? WHERE id = ?').bind(now, row.id).run(),
+      changeFeaturedPins(c, d, row, now, [
+        d.prepare('UPDATE featured_pins SET deleted_at = NULL, deleted_by = NULL, updated_at = ? WHERE id = ?').bind(now, row.id),
+      ]),
     );
   }
   const [pin] = await featuredPinViews(c, d, [(await readFeaturedPin(d, row.id))!], now);
@@ -963,7 +978,7 @@ app.post('/featured/pins/:id/win', async (c) => {
   await audited(
     c,
     { kind: 'discovery', id: featuredAudit(row.surface), action: 'discovery.featured-pin-win', actorId: actor, details: { surface: row.surface, videoId: row.video_id }, previous: { priority: Number(row.priority) } },
-    () => d.batch([
+    () => changeFeaturedPins(c, d, row, now, [
       d.prepare(`UPDATE featured_pins SET priority = MIN(?, MAX(priority, COALESCE((SELECT MAX(priority) + 1 FROM featured_pins WHERE ${contenders}), priority))), updated_by = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`)
         .bind(FEATURED_PRIORITY_MAX, row.surface, row.id, now, actor, now, row.id),
       d.prepare(`UPDATE featured_pins SET priority = ? WHERE ${contenders} AND priority = ? AND EXISTS (SELECT 1 FROM featured_pins WHERE id = ? AND priority = ? AND deleted_at IS NULL)`)
