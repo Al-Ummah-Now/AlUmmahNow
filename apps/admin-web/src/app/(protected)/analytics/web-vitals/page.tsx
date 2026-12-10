@@ -27,6 +27,11 @@ import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
 import { Sep } from '@/components/Sep';
 import { stackTable } from '@/components/stack-table';
+import { HelpCard } from '@/components/help/HelpCard';
+import { Tip } from '@/components/help/Tip';
+import type { HelpId } from '@/lib/help/ids';
+
+const METRIC_HELP: Record<VitalsMetric, HelpId> = { LCP: 'web-vitals.lcp', CLS: 'web-vitals.cls', INP: 'web-vitals.inp' };
 export const dynamic = 'force-dynamic';
 
 interface PageProps {
@@ -42,11 +47,12 @@ const RATING_CLASS: Record<VitalsRating, string> = {
   poor: 'bg-danger-bg text-danger-fg',
 };
 
-function RatingChip({ rating, t }: { rating: VitalsRating; t: Translator }) {
+/** A rating tag; its tooltip's detail says how many loads were sampled. */
+function RatingChip({ rating, samples, t }: { rating: VitalsRating; samples: number; t: Translator }) {
   return (
-    <span className={`px-2 py-0.5 text-xs rounded font-medium whitespace-nowrap ${RATING_CLASS[rating]}`} data-testid="vitals-rating" data-rating={rating}>
+    <Tip help="web-vitals.rating" detail={t('vitalsPage.loads', { count: samples })} className={`px-2 py-0.5 text-xs rounded font-medium whitespace-nowrap ${RATING_CLASS[rating]}`} data-testid="vitals-rating" data-rating={rating}>
       {t(`vitalsPage.ratings.${rating}` as MessageKey)}
-    </span>
+    </Tip>
   );
 }
 
@@ -54,11 +60,11 @@ function RatingChip({ rating, t }: { rating: VitalsRating; t: Translator }) {
 function Cell({ metric, value, t, locale }: { metric: VitalsMetric; value?: VitalsValue; t: Translator; locale: string }) {
   if (!value) return <span className="text-fg-muted">{t('vitalsPage.noValue')}</span>;
   return (
-    <span className="inline-flex flex-wrap items-center gap-2" title={t('vitalsPage.loads', { count: value.samples })}>
+    <span className="inline-flex flex-wrap items-center gap-2">
       <span className="tabular-nums" dir="ltr">{formatVital(metric, value.p75, locale)}</span>
-      <RatingChip rating={value.rating} t={t} />
+      <RatingChip rating={value.rating} samples={value.samples} t={t} />
       {value.few && (
-        <span className="text-fg-muted" aria-label={t('vitalsPage.few')} title={t('vitalsPage.few')} data-testid="vitals-few">*</span>
+        <Tip help="web-vitals.few" icon className="text-fg-muted" aria-label={t('vitalsPage.few')} data-testid="vitals-few">*</Tip>
       )}
     </span>
   );
@@ -172,11 +178,12 @@ export default async function WebVitalsPage({ searchParams }: PageProps) {
         <>
           <section className="mb-6" aria-labelledby="vitals-overall-title" data-testid="vitals-overall">
             <h2 id="vitals-overall-title" className="text-xl font-semibold text-fg mb-3">{t('vitalsPage.overall')}</h2>
-            <dl className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               {VITALS_METRICS.map((metric) => {
                 const v = summary!.overall[metric];
                 return (
-                  <div key={metric} className={`${cardClass} !p-4 flex flex-col gap-1`} data-testid={`vitals-overall-${metric}`}>
+                  <HelpCard as="div" key={metric} help={METRIC_HELP[metric]} className={`${cardClass} !p-4`} data-testid={`vitals-overall-${metric}`}>
+                    <dl className="flex flex-col gap-1">
                     <dt className="text-sm text-fg">
                       <span className="font-medium">{t(`vitalsPage.metrics.${metric}` as MessageKey)}</span>
                       <span className="block text-fg-muted">{t(`vitalsPage.metricHints.${metric}` as MessageKey)}</span>
@@ -185,7 +192,7 @@ export default async function WebVitalsPage({ searchParams }: PageProps) {
                       {v ? (
                         <>
                           <span className="text-2xl font-semibold text-fg tabular-nums" dir="ltr">{formatVital(metric, v.p75, locale)}</span>
-                          <RatingChip rating={v.rating} t={t} />
+                          <RatingChip rating={v.rating} samples={v.samples} t={t} />
                         </>
                       ) : (
                         <span className="text-2xl font-semibold text-fg-muted">{t('vitalsPage.noValue')}</span>
@@ -196,10 +203,11 @@ export default async function WebVitalsPage({ searchParams }: PageProps) {
                       {v && <><Sep />{t('vitalsPage.loads', { count: v.samples })}</>}
                       {v?.few && <><Sep />{t('vitalsPage.few')}</>}
                     </dd>
-                  </div>
+                    </dl>
+                  </HelpCard>
                 );
               })}
-            </dl>
+            </div>
           </section>
 
           <section aria-labelledby="vitals-pages-title" data-testid="vitals-pages">
@@ -216,7 +224,7 @@ export default async function WebVitalsPage({ searchParams }: PageProps) {
                       <th {...stackTable.columnheader} scope="col" className="py-2 pe-4 text-start">{t('vitalsPage.device')}</th>
                       {VITALS_METRICS.map((m) => (
                         <th {...stackTable.columnheader} key={m} scope="col" className="py-2 pe-4 text-start">
-                          <abbr title={t(`vitalsPage.metrics.${m}` as MessageKey)} className="no-underline">{m}</abbr>
+                          <Tip help={METRIC_HELP[m]}>{m}</Tip>
                         </th>
                       ))}
                     </tr>

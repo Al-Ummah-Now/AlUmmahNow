@@ -23,16 +23,19 @@ import { deliveryErrorKey } from './model';
 
 import { LocalTime } from '@/components/LocalTime';
 import { Sep } from '@/components/Sep';
+import { HelpCard } from '@/components/help/HelpCard';
+import { Tip } from '@/components/help/Tip';
+import type { HelpId } from '@/lib/help/ids';
 const labelClass = 'block text-sm font-medium text-fg mb-1';
 const STATE_CLASS: Record<string, string> = { sent: 'text-success-fg', sunk: 'text-success-fg', failed: 'text-danger-fg', queued: 'text-fg-muted', skipped: 'text-fg-muted' };
 
-function Stat({ label, value, testId }: { label: string; value: number; testId: string }) {
+function Stat({ label, value, testId, help }: { label: string; value: number; testId: string; help: HelpId }) {
   const { locale } = useLanguage();
   return (
-    <div className="flex-1 rounded-lg border border-border bg-surface-2 px-4 py-3 min-w-32" data-testid={testId} data-value={value}>
+    <HelpCard as="div" help={help} className="flex-1 rounded-lg border border-border bg-surface-2 px-4 py-3 min-w-32" data-testid={testId} data-value={value}>
       <p className="text-2xl font-bold tabular-nums text-fg">{formatNumber(value, locale)}</p>
       <p className="text-sm text-fg-muted">{label}</p>
-    </div>
+    </HelpCard>
   );
 }
 
@@ -40,7 +43,7 @@ function SecretBox({ secret }: { secret: string }) {
   const { t } = useLanguage();
   const [copied, setCopied] = useState(false);
   return (
-    <div className="mt-3 rounded-lg border border-border border-s-4 border-s-warning-fg bg-surface-2 p-3" role="status" data-testid="status-webhook-secret">
+    <HelpCard as="div" help="status.webhook-secret" className="mt-3 rounded-lg border border-border border-s-4 border-s-warning-fg bg-surface-2 p-3" role="status" data-testid="status-webhook-secret">
       <p className="font-semibold text-fg">{t('statusPage.subs.secretTitle')}</p>
       <p className="text-sm text-fg-muted mb-2">{t('statusPage.subs.secretNote')}</p>
       <div className="flex flex-wrap items-center gap-2">
@@ -55,7 +58,7 @@ function SecretBox({ secret }: { secret: string }) {
           {copied ? t('statusPage.subs.copied') : t('statusPage.subs.copy')}
         </button>
       </div>
-    </div>
+    </HelpCard>
   );
 }
 
@@ -122,7 +125,7 @@ function Webhooks({ items, deleted }: { items: Subs['webhooks']; deleted: NonNul
                   {t('statusPage.subs.lastDelivery')}:{' '}
                   {w.last ? (
                     <>
-                      <span className={`font-medium ${STATE_CLASS[w.last.status] ?? ''}`} data-testid="status-webhook-last">{t(`statusPage.subs.deliveryStates.${w.last.status}` as MessageKey)}</span><Sep /><LocalTime value={w.last.at} withTime />
+                      <Tip help="status.delivery-state" className={`font-medium ${STATE_CLASS[w.last.status] ?? ''}`} data-testid="status-webhook-last">{t(`statusPage.subs.deliveryStates.${w.last.status}` as MessageKey)}</Tip><Sep /><LocalTime value={w.last.at} withTime />
                       {w.last.error && w.last.status === 'failed' && <><Sep /><span data-testid="status-webhook-error">{deliveryErrorText(w.last.error)}</span></>}
                     </>
                   ) : (
@@ -276,7 +279,7 @@ function History({ items }: { items: Subs['notifications'] }) {
             <dl className="mt-2 grid grid-cols-3 gap-2">
               <div><dt className="text-fg-muted">{t('statusPage.subs.recipients')}</dt><dd className="tabular-nums text-fg">{n.fannedOutAt ? formatNumber(n.recipients ?? 0, locale) : t('statusPage.subs.sending')}</dd></div>
               <div><dt className="text-fg-muted">{t('statusPage.subs.delivered')}</dt><dd className="tabular-nums text-fg">{formatNumber(n.sent, locale)}</dd></div>
-              <div><dt className="text-fg-muted">{t('statusPage.subs.failed')}</dt><dd className={`tabular-nums ${n.failed ? 'font-semibold text-danger-fg' : 'text-fg'}`}>{formatNumber(n.failed, locale)}</dd></div>
+              <div><dt className="text-fg-muted">{t('statusPage.subs.failed')}</dt><dd className={`tabular-nums ${n.failed ? 'font-semibold text-danger-fg' : 'text-fg'}`}>{n.failed ? <Tip help="status.failed">{formatNumber(n.failed, locale)}</Tip> : formatNumber(n.failed, locale)}</dd></div>
             </dl>
             {n.queued > 0 && <p className="mt-1 text-xs text-fg-muted">{t('statusPage.subs.waiting')}: {formatNumber(n.queued, locale)}</p>}
             {(n.failed > 0 || !n.fannedOutAt) && <div className="mt-2">{retryButton(n, false)}</div>}
@@ -311,7 +314,7 @@ function History({ items }: { items: Subs['notifications'] }) {
                   {formatNumber(n.sent, locale)}
                   {n.queued > 0 && <span className="block text-xs text-fg-muted">{t('statusPage.subs.waiting')}: {formatNumber(n.queued, locale)}</span>}
                 </td>
-                <td className={`p-2 text-end tabular-nums ${n.failed ? 'font-semibold text-danger-fg' : 'text-fg-muted'}`}>{formatNumber(n.failed, locale)}</td>
+                <td className={`p-2 text-end tabular-nums ${n.failed ? 'font-semibold text-danger-fg' : 'text-fg-muted'}`}>{n.failed ? <Tip help="status.failed">{formatNumber(n.failed, locale)}</Tip> : formatNumber(n.failed, locale)}</td>
                 <td className="p-2 text-end">{retryButton(n)}</td>
               </tr>
             );
@@ -326,7 +329,7 @@ function History({ items }: { items: Subs['notifications'] }) {
 export function StatusSubscriptions({ data }: { data: Subs }) {
   const { t } = useLanguage();
   return (
-    <section className={`${cardClass} mb-6`} aria-labelledby="status-subs-title" data-testid="status-subscriptions">
+    <HelpCard help="status.subscriptions" className={`${cardClass} mb-6`} aria-labelledby="status-subs-title" data-testid="status-subscriptions">
       <h2 id="status-subs-title" className="text-lg font-semibold text-fg mb-1">{t('statusPage.subs.title')}</h2>
       <p className="text-sm text-fg-muted mb-4">{t('statusPage.subs.note')}</p>
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -334,8 +337,8 @@ export function StatusSubscriptions({ data }: { data: Subs }) {
           <h3 className="font-semibold text-fg">{t('statusPage.subs.emailTitle')}</h3>
           <p className="text-sm text-fg-muted mb-3">{t('statusPage.subs.emailNote')}</p>
           <div className="flex flex-wrap gap-3">
-            <Stat label={t('statusPage.subs.active')} value={data.email.active} testId="status-subs-active" />
-            <Stat label={t('statusPage.subs.pending')} value={data.email.pending} testId="status-subs-pending" />
+            <Stat label={t('statusPage.subs.active')} value={data.email.active} testId="status-subs-active" help="status.confirmed" />
+            <Stat label={t('statusPage.subs.pending')} value={data.email.pending} testId="status-subs-pending" help="status.pending" />
           </div>
           <RemoveEmail />
         </div>
@@ -343,6 +346,6 @@ export function StatusSubscriptions({ data }: { data: Subs }) {
       </div>
       <h3 className="font-semibold text-fg mt-6 mb-2">{t('statusPage.subs.historyTitle')}</h3>
       <History items={data.notifications} />
-    </section>
+    </HelpCard>
   );
 }

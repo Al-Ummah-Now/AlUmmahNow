@@ -17,6 +17,8 @@ import { DatabaseCapacityGauge } from '@/components/capacity/DatabaseCapacityGau
 import { opsFormats } from '../operations/model';
 
 import { LocalTime } from '@/components/LocalTime';
+import { HelpCard } from '@/components/help/HelpCard';
+import { Tip } from '@/components/help/Tip';
 export const dynamic = 'force-dynamic';
 
 const STATE_CLASS: Record<string, string> = {
@@ -80,7 +82,7 @@ export default async function StatusAdminPage() {
             {overview.open.length ? overview.open.map((i) => <IncidentCard key={i.id} incident={i} open />) : <p className="text-fg-muted" data-testid="status-open-empty">{t('statusPage.openEmpty')}</p>}
           </section>
 
-          <section className={`${cardClass} mb-6`} aria-labelledby="status-checks-title" data-testid="status-checks">
+          <HelpCard help="status.checks" className={`${cardClass} mb-6`} aria-labelledby="status-checks-title" data-testid="status-checks">
             <h2 id="status-checks-title" className="text-lg font-semibold text-fg mb-1">{t('statusPage.checks.title')}</h2>
             <p className="text-sm text-fg-muted mb-3">{t('statusPage.checks.note')}</p>
             {overview.checks.length === 0 && <p className="text-fg-muted mb-3">{t('statusPage.checks.empty')}</p>}
@@ -106,9 +108,9 @@ export default async function StatusAdminPage() {
                       return (
                         <tr key={c.id} className="border-t border-border" data-testid="status-check-row" data-component={c.id} data-public={c.public ? 'true' : 'false'} data-state={row?.state ?? 'none'}>
                           <th scope="row" className="p-2 text-start font-normal text-fg">{name(c.id)}</th>
-                          <td className={`p-2 font-medium ${row ? STATE_CLASS[row.state] : 'text-fg-muted'}`}>{row ? t(`statusPage.states.${row.state}` as MessageKey) : '—'}</td>
+                          <td className={`p-2 font-medium ${row ? STATE_CLASS[row.state] : 'text-fg-muted'}`}>{row ? <Tip help="status.state">{t(`statusPage.states.${row.state}` as MessageKey)}</Tip> : '—'}</td>
                           <td className="p-2 whitespace-nowrap text-fg-muted">{row ? <LocalTime value={row.since} withTime /> : '—'}</td>
-                          <td className="p-2 text-end tabular-nums text-fg-muted">{typeof up === 'number' ? percent(up) : '—'}</td>
+                          <td className="p-2 text-end tabular-nums text-fg-muted">{typeof up === 'number' ? <Tip help="status.uptime">{percent(up)}</Tip> : '—'}</td>
                           <td className="p-2 text-fg-muted break-words" dir="ltr">{row?.detail ?? '—'}</td>
                         </tr>
                       );
@@ -117,7 +119,7 @@ export default async function StatusAdminPage() {
                 </table>
               </div>
             ))}
-          </section>
+          </HelpCard>
 
           {subs ? <StatusSubscriptions data={subs} /> : <ErrorAlert testId="status-subs-error">{t('statusPage.loadFailed')}</ErrorAlert>}
 
@@ -126,10 +128,10 @@ export default async function StatusAdminPage() {
             {overview.recent.length ? overview.recent.map((i) => <IncidentCard key={i.id} incident={i} open={false} />) : <p className="text-fg-muted">{t('statusPage.recentEmpty')}</p>}
           </section>
 
-          <section className={cardClass} aria-labelledby="status-deleted-title" data-testid="status-deleted">
+          <HelpCard help="status.deleted" className={cardClass} aria-labelledby="status-deleted-title" data-testid="status-deleted">
             <h2 id="status-deleted-title" className="text-lg font-semibold text-fg mb-3">{t('statusPage.deletedTitle')}</h2>
             <DeletedIncidents items={overview.deleted} />
-          </section>
+          </HelpCard>
         </>
       )}
     </div>

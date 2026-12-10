@@ -224,7 +224,7 @@ export function DateField({ id, name, value, defaultValue, onChange, submitOnCha
           className="absolute inset-y-0 end-0 grid w-10 place-items-center rounded-e text-fg-muted hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
           data-testid={testId ? `${testId}-calendar` : undefined}
         >
-          <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <svg data-help-exempt="inside the labelled calendar button" aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
             <rect x="3.5" y="5" width="17" height="15.5" rx="2" />
             <path d="M3.5 9.5h17M8 3v4M16 3v4" />
           </svg>

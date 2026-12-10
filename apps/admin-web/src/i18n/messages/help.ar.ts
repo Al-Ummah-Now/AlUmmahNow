@@ -37,6 +37,15 @@ import paymentsHelp from './help/payments.ar';
 import ageRulesHelp from './help/age-rules.ar';
 import notificationsHelp from './help/notifications.ar';
 import profileEmailsHelp from './help/profile-emails.ar';
+import dashboardHelp from './help/dashboard.ar';
+import webVitalsHelp from './help/web-vitals.ar';
+import siteVisitsHelp from './help/site-visits.ar';
+import discoveryHelp from './help/discovery.ar';
+import mobileAppsHelp from './help/mobile-apps.ar';
+import newsletterHelp from './help/newsletter.ar';
+import socialHelp from './help/social.ar';
+import statusHelp from './help/status.ar';
+import sitesHelp from './help/sites.ar';
 import type { DeepStringRecord } from './help/types';
 
 const help: DeepStringRecord<typeof en> = {
@@ -94,6 +103,15 @@ const help: DeepStringRecord<typeof en> = {
     'age-rules': ageRulesHelp.area,
     notifications: notificationsHelp.area,
     'profile-emails': profileEmailsHelp.area,
+    dashboard: dashboardHelp.area,
+    'web-vitals': webVitalsHelp.area,
+    'site-visits': siteVisitsHelp.area,
+    discovery: discoveryHelp.area,
+    'mobile-apps': mobileAppsHelp.area,
+    newsletter: newsletterHelp.area,
+    social: socialHelp.area,
+    status: statusHelp.area,
+    sites: sitesHelp.area,
   },
   items: {
     costs: {
@@ -599,6 +617,15 @@ const help: DeepStringRecord<typeof en> = {
     'age-rules': ageRulesHelp.items,
     notifications: notificationsHelp.items,
     'profile-emails': profileEmailsHelp.items,
+    dashboard: dashboardHelp.items,
+    'web-vitals': webVitalsHelp.items,
+    'site-visits': siteVisitsHelp.items,
+    discovery: discoveryHelp.items,
+    'mobile-apps': mobileAppsHelp.items,
+    newsletter: newsletterHelp.items,
+    social: socialHelp.items,
+    status: statusHelp.items,
+    sites: sitesHelp.items,
   },
 };
 

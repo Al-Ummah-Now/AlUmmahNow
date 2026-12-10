@@ -11,6 +11,7 @@ import { LocalTime } from '@/components/LocalTime';
 import { EraseSubscriberButton } from '../NewsletterAdmin';
 import { NewsletterCounts, PAGE_SIZE, Pager, STATUSES, one, pageOf } from '../shared';
 import { TruncatedName } from '@/components/TruncatedName';
+import { Tip } from '@/components/help/Tip';
 
 export const dynamic = 'force-dynamic';
 
@@ -88,8 +89,8 @@ export default async function NewsletterSubscribersPage({ searchParams }: PagePr
                       </th>
                       <td role="cell" className="p-2 text-fg-muted max-md:p-0">{t(`newsletter.languages.${s.locale}`)}</td>
                       <td role="cell" className="p-2 text-fg max-md:p-0">{t(`newsletter.statuses.${s.status}`)}</td>
-                      <td role="cell" className={`p-2 max-md:p-0 ${s.confirm_status ? '' : 'max-md:hidden'} ${s.confirm_status === 'failed' ? 'text-danger-fg' : 'text-fg-muted'}`} title={s.confirm_error ?? undefined}>
-                        {s.confirm_status ? t(`newsletter.confirmStatuses.${s.confirm_status}` as MessageKey) : '—'}
+                      <td role="cell" className={`p-2 max-md:p-0 ${s.confirm_status ? '' : 'max-md:hidden'} ${s.confirm_status === 'failed' ? 'text-danger-fg' : 'text-fg-muted'}`} >
+                        {s.confirm_status ? <Tip help="newsletter.confirm-status" detail={s.confirm_error ?? undefined}>{t(`newsletter.confirmStatuses.${s.confirm_status}` as MessageKey)}</Tip> : '—'}
                       </td>
                       <td role="cell" className="p-2 whitespace-nowrap text-fg-muted max-md:p-0"><LocalTime value={s.created_at} /></td>
                       <td role="cell" className="p-2 text-end max-md:ms-auto max-md:p-0"><EraseSubscriberButton id={s.id} email={s.email} /></td>

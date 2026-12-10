@@ -46,7 +46,7 @@ export function SavedViews({ views, active, onSelect, label, testId }: { views: 
         busy: view.count === undefined,
         extraKey: String(view.count),
         extra: (
-          <span
+          <span data-help-exempt="a count inside its saved-view tab, whose name says what it counts"
             className={`min-w-6 rounded-full px-2 py-0.5 text-xs tabular-nums text-center ${view.alertWhenNonZero && !!view.count ? 'bg-danger-bg text-danger-fg' : 'bg-surface-2 text-fg-muted'}`}
             data-testid={view.countTestId}
             data-pill={view.alertWhenNonZero && !!view.count ? 'danger' : 'plain'}
