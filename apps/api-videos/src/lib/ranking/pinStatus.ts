@@ -80,20 +80,17 @@ export async function featuredPinStatuses(env: Env, now: number): Promise<PinLiv
 		FROM featured_pins WHERE (deleted_at IS NOT NULL OR ends_at <= ?)
 		AND MIN(COALESCE(ends_at, deleted_at), COALESCE(deleted_at, ends_at)) BETWEEN ? AND ?
 	`).bind(now, earliest, now).all<FeaturedPinRow & { stopped: number }>()).results ?? [] : [];
-	// A changed pin retains only its new audience, schedule and priority. The last edit
-	// on this surface is a conservative boundary for when the current winners took over.
-	const edits = config.pins.length ? (await database.prepare(`
-		SELECT surface, MAX(updated_at) AS at FROM featured_pins
-		WHERE updated_at > created_at AND updated_at BETWEEN ? AND ? GROUP BY surface
-	`).bind(earliest, now).all<{ surface: FeaturedPinRow['surface']; at: number }>()).results ?? [] : [];
-	const lastEdit = new Map(edits.map(edit => [edit.surface, edit.at]));
+	const exposures = config.pins.length ? (await database.prepare(`
+		SELECT value AS pinId, updated_at AS at FROM search_meta WHERE key GLOB 'featured:exposed:*' AND updated_at >= ?
+	`).bind(earliest).all<{ pinId: string; at: number }>()).results ?? [] : [];
+	const exposedAt = new Map(exposures.map(exposure => [exposure.pinId, exposure.at]));
 	const out: PinLiveStatus[] = [];
 	for (const surface of FEATURED_SURFACES) {
 		const pins = config.pins.filter((p) => p.surface === surface);
 		const ordered = livePins(pins, surface, now);
 		const live = new Set(ordered.map(p => p.id));
 		for (const pin of pins) {
-			let changedAt = Math.max(pin.updated_at ?? pin.created_at, pin.starts_at ?? 0, lastEdit.get(surface) ?? 0);
+			let changedAt = Math.max(pin.updated_at ?? pin.created_at, pin.starts_at ?? 0, exposedAt.get(pin.id) ?? 0);
 			const base = { pinId: pin.id, source: 'featured' as const, showingTo: [] as PinSegment[], beatenBy: [] as PinLiveStatus['beatenBy'], reason: null as PinNotShowingReason | null, updatingUntil: null as string | null, liveSince: null as string | null };
 			if (!live.has(pin.id)) {
 				out.push({ ...base, kind: 'scheduled' });
@@ -259,27 +256,29 @@ export async function slotPinStatuses(env: Env, now: number, ranking: { active: 
 		let skipReason: PinNotShowingReason | null = null;
 		const explore = row.rail === 'explore';
 		const exploreSlots: { all: number | null; en: number | null; ar: number | null } = { all: null, en: null, ar: null };
-		for (const language of (explore ? ['all', ...LANGUAGES] as const : LANGUAGES)) {
+		for (const language of (explore || row.rail === 'trending' ? ['all', ...LANGUAGES] as const : LANGUAGES)) {
 			const category = row.rail.startsWith('category:') ? row.rail.slice(9) : null;
 			const rail = explore ? 'trending:week' : category ? 'top' : HOME_RAIL_ID[homeRowOf(row.rail)!];
-			const scope = explore ? (language === 'all' ? '' : `only:${language}`) : category ? `cat:${category}` : `lang:${language}`;
+			const scope = language === 'all' ? '' : explore ? `only:${language}` : category ? `cat:${category}` : `lang:${language}`;
 			const placements = lastRun?.placements?.[`${rail}@${scope}`];
 			const placed = placements?.find(p => p.pinId === row.id);
 			const skip = skips.get(`${row.id}@${scope ? rail + '@' + scope : rail}`);
 			// The default list precedes its optional language filters.
-			skipReason ??= skip ?? null;
+			const competitionOnly = !explore && language === 'all';
+			if (!competitionOnly) skipReason ??= skip ?? null;
 			const winner = skip === 'duplicate'
 				? placements?.find(p => p.videoId === row.target_id)
 				: placed && placements?.find(p => p.position === placed.position);
+			if (competitionOnly && (!winner || !rows.some(pin => pin.id === winner.pinId && pin.rail === 'explore'))) continue;
 			let winnerVisible = false;
 			let found: SlotFind = { slot: null, reason: 'not_ranked' };
-			if (explore) {
+			if (explore || competitionOnly) {
 				const list = await listOf(rail, scope);
 				const id = lastRun?.placements ? placed?.videoId : pinnedVideoIn(list, row);
 				winnerVisible = list.some(e => e.reason === 'pinned' && e.video.id === winner?.videoId);
 				const index = list.findIndex(entry => entry.video.id === id && entry.reason === 'pinned');
 				found = { slot: index < 0 ? null : index + 1, reason: placed && index < 0 ? 'past_rail_end' : null };
-				exploreSlots[language] = found.slot;
+				if (explore) exploreSlots[language] = found.slot;
 			} else if (language !== 'all' && snapshot && home.has(language)) {
 				found = findOnHome(snapshot, row, language, home.get(language)!, placed?.videoId);
 				if (lastRun?.placements && !placed && found.slot !== null) found = { slot: null, reason: 'not_ranked' };
@@ -292,13 +291,13 @@ export async function slotPinStatuses(env: Env, now: number, ranking: { active: 
 			const languages = explore || language === 'all' ? LANGUAGES : [language];
 			for (const lang of languages) {
 				for (const viewer of ['guests', 'signed_in', 'subscribers'] as PinStatusViewer[]) {
-					if (found.slot !== null && !base.showingTo.some(s => s.viewer === viewer && s.language === lang)) base.showingTo.push({ viewer, language: lang });
+					if (!competitionOnly && found.slot !== null && !base.showingTo.some(s => s.viewer === viewer && s.language === lang)) base.showingTo.push({ viewer, language: lang });
 					if (winnerVisible && winner && winner.pinId !== row.id && !base.beatenBy.some(b => b.pinId === winner.pinId && b.viewer === viewer && b.language === lang)) {
 						base.beatenBy.push({ viewer, language: lang, pinId: winner.pinId, why: 'newest' });
 					}
 				}
 			}
-			if (found.slot === null) reason ??= found.reason ?? 'not_ranked';
+			if (!competitionOnly && found.slot === null) reason ??= found.reason ?? 'not_ranked';
 		}
 		// The ranking run's own reason beats one read from the rows
 		if (skipReason && base.showingTo.length < 6) reason = skipReason;

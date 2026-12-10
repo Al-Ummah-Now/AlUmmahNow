@@ -5,6 +5,7 @@
  * Arabic); slot pins against the home rows the real endpoint serves.
  */
 import { describe, it } from 'node:test';
+import { mutateFeaturedWithExposure } from '../../admin-api/src/lib/featured-exposure';
 import assert from 'node:assert/strict';
 import { syncSearchDocument, VideoCategory } from '@al-ummah/shared-types';
 import { runDiscoveryRank } from '../src/lib/ranking/job';
@@ -309,20 +310,31 @@ describe('public placement regressions', () => {
 	});
 });
 
-it('dates a newly exposed featured pin from the priority edit and cache propagation', async () => {
-	const { search, env } = await site();
-	const older = featuredPin(search, { video: 'v004', priority: 50 });
-	const higher = featuredPin(search, { video: 'v005', priority: 51 });
-	const status = async (at: number) => (await featuredPinStatuses(env, at)).find(pin => pin.pinId === older)!;
-	assert.equal((await status(NOW)).kind, 'not_showing');
-	search.db.prepare('UPDATE featured_pins SET priority = 49, updated_at = ? WHERE id = ?').run(NOW, higher);
-	const propagating = await status(NOW + 1000);
-	const visibleSince = new Date(NOW + FEATURED_PROPAGATION_MS).toISOString();
-	assert.equal(propagating.kind, 'updating');
-	assert.equal(propagating.updatingUntil, visibleSince);
-	assert.equal(propagating.liveSince, null);
-	assert.equal((await status(LATER)).liveSince, visibleSince);
-});
+for (const [from, to] of [[51, 49], [10, 9]]) {
+	it(`dates the priority-50 pin correctly when its competitor changes from ${from} to ${to}`, async () => {
+		const { search, env, videos } = await site();
+		const older = featuredPin(search, { video: 'v004', priority: 50 });
+		const competitor = featuredPin(search, { video: 'v005', priority: from });
+		const status = async (at: number) => (await featuredPinStatuses(env, at)).find(pin => pin.pinId === older)!;
+		const before = await status(NOW);
+		await mutateFeaturedWithExposure(search, 'home', NOW, 'v005', async id => videos[id].channelId, [
+			search.prepare('UPDATE featured_pins SET priority = ?, updated_at = ? WHERE id = ?').bind(to, NOW, competitor),
+		]);
+		const after = await status(NOW + 1000);
+		if (from === 51) {
+			assert.equal(before.kind, 'not_showing');
+			const visibleSince = new Date(NOW + FEATURED_PROPAGATION_MS).toISOString();
+			assert.equal(after.kind, 'updating');
+			assert.equal(after.updatingUntil, visibleSince);
+			assert.equal((await status(LATER)).liveSince, visibleSince);
+		} else {
+			assert.equal(before.kind, 'showing');
+			assert.ok(before.liveSince);
+			assert.equal(after.kind, 'showing');
+			assert.equal(after.liveSince, before.liveSince);
+		}
+	});
+}
 
 it('attributes a duplicate Explore pin to the Trending pin that claimed the same video', async () => {
 	const { search, env } = await site();
@@ -335,4 +347,48 @@ it('attributes a duplicate Explore pin to the Trending pin that claimed the same
 	assert.equal(lost.reason, 'duplicate');
 	assert.deepEqual([...new Set(lost.beatenBy.map(b => b.pinId))], [trending]);
 	assert.deepEqual(lost.exploreSlots, { all: null, en: null, ar: null });
+});
+
+for (const exploreVideo of ['v004', 'v005']) {
+	it(`attributes the older Trending pin on v004 to the newer Explore pin on ${exploreVideo}`, async () => {
+		const { search, env } = await site();
+		const trending = slotPin(search, { rail: 'trending', video: 'v004', position: 1 });
+		const explore = slotPin(search, { rail: 'explore', video: exploreVideo, position: 1 });
+		await runDiscoveryRank(env, NOW);
+		const statuses = await slotPinStatuses(env, LATER, { active: false, finished: [] });
+		const lost = statuses.find(pin => pin.pinId === trending)!;
+		assert.deepEqual([...new Set(lost.beatenBy.map(b => b.pinId))], [explore]);
+		assert.equal(lost.reason, 'rail_off_home');
+		assert.deepEqual(lost.slots, { en: null, ar: null });
+	});
+}
+
+it('records a newly exposed subscriber group even when the pin was already partially visible', async () => {
+	const { search, env, videos } = await site();
+	const main = featuredPin(search, { video: 'v004', priority: 50 });
+	const a = featuredPin(search, { video: 'v005', priority: 51, audience: 'subscribers' });
+	featuredPin(search, { video: 'v006', priority: 52, audience: 'subscribers' });
+	const current = async (at: number) => (await featuredPinStatuses(env, at)).find(pin => pin.pinId === main)!;
+	assert.equal((await current(NOW)).kind, 'partial');
+	await mutateFeaturedWithExposure(search, 'home', NOW, 'v005', async id => videos[id].channelId, [
+		search.prepare('UPDATE featured_pins SET priority = 49, updated_at = ? WHERE id = ?').bind(NOW, a),
+	]);
+	assert.equal((await current(LATER)).kind, 'partial');
+	assert.equal((await current(LATER)).liveSince, new Date(NOW + FEATURED_PROPAGATION_MS).toISOString());
+});
+
+it('includes a competitor added during the visibility lookup when recording exposure', async () => {
+	const { search, videos } = await site();
+	const older = featuredPin(search, { video: 'v004', priority: 50 });
+	const leader = featuredPin(search, { video: 'v005', priority: 51 });
+	let added = false;
+	await mutateFeaturedWithExposure(search, 'home', NOW, 'v005', async id => {
+		if (!added) {
+			added = true;
+			featuredPin(search, { video: 'v006', priority: 52 });
+		}
+		return videos[id].channelId;
+	}, [search.prepare('UPDATE featured_pins SET priority = 49 WHERE id = ?').bind(leader)]);
+	assert.equal(search.db.prepare('SELECT value FROM search_meta WHERE key = ?').get('featured:exposed:' + older), undefined);
+	assert.equal(search.db.prepare('SELECT priority FROM featured_pins WHERE id = ?').get(leader)?.priority, 49);
 });
