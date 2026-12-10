@@ -56,7 +56,10 @@ describe('unified pin form', () => {
   });
 });
 
-it('submits top and slot pins through their respective actions', async () => {
+it('keeps empty-video validation focused with suggestions closed, then submits top and slot pins', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ result: { items: [
+    { id: 'v1', kind: 'video', label: 'Tafsir' },
+  ] } }));
   const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/' });
   for (const k of ['window', 'document', 'HTMLElement', 'Node', 'Event', 'getComputedStyle'] as const) {
     Object.defineProperty(globalThis, k, { value: dom.window[k], configurable: true });
@@ -78,6 +81,21 @@ it('submits top and slot pins through their respective actions', async () => {
     assert.ok(alert.compareDocumentPosition(picker) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
     assert.equal(picker.getAttribute('aria-invalid'), 'true');
     assert.ok(picker.getAttribute('aria-describedby')?.split(' ').includes(alert.id));
+    const list = document.querySelector<HTMLElement>('[data-testid="pin-form-video-list"]')!;
+    assert.equal(list.hidden, true);
+    assert.equal(picker.getAttribute('aria-expanded'), 'false');
+    for (const event of [
+      new dom.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }),
+      new dom.window.MouseEvent('click', { bubbles: true }),
+    ]) {
+      await React.act(async () => { picker.dispatchEvent(event); });
+      assert.equal(list.hidden, false);
+      await React.act(async () => {
+        document.querySelector('form')!.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+      });
+      assert.equal(document.activeElement, picker);
+      assert.equal(list.hidden, true);
+    }
     const destinations: PinPlace[] = [{ kind: 'top', surface: 'home' }, { kind: 'slot', rail: 'new' }];
     for (const place of destinations) {
       const form = React.createElement(PinForm, {

@@ -8,7 +8,7 @@
  *
  * A top place saves a featured pin, a slot place a video slot pin (both tables stay underneath).
  */
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import {
   DISCOVERY_MAX_PIN_POSITION,
   DISCOVERY_NOTE_MAX,
@@ -23,7 +23,7 @@ import {
 import { useLanguage } from '@/i18n/I18nProvider';
 import { formatNumber, type MessageKey } from '@/i18n/translate';
 import { fieldClass, primaryButtonClass } from '@/components/ui';
-import { Autocomplete } from '@/components/search/Autocomplete';
+import { Autocomplete, type AutocompleteHandle } from '@/components/search/Autocomplete';
 import { DateTimeField } from '@/components/DateField';
 import { Select } from '@/components/select/Select';
 import { NumberField } from '@/components/forms/NumberField';
@@ -56,6 +56,7 @@ export function PinForm({ categories, video: fixed, initialPlace, onPinned, onEr
   const [place, setPlace] = useState<PinPlace>(initialPlace ?? { kind: 'top', surface: 'home' });
   const [slot, setSlot] = useState(1);
   const [video, setVideo] = useState(fixed?.id ?? '');
+  const videoPicker = useRef<AutocompleteHandle>(null);
   const [picker, setPicker] = useState(0);
   const [audience, setAudience] = useState<FeaturedAudience>('everyone');
   const [language, setLanguage] = useState<FeaturedLanguage>('any');
@@ -72,7 +73,7 @@ export function PinForm({ categories, video: fixed, initialPlace, onPinned, onEr
     onError('');
     if (!video) {
       setErrors({ video: t('discovery.unified.chooseVideo') });
-      document.getElementById(`${id}-video`)?.focus();
+      videoPicker.current?.focusForValidation();
       return;
     }
     setErrors({});
@@ -178,6 +179,7 @@ export function PinForm({ categories, video: fixed, initialPlace, onPinned, onEr
         ) : (
           <Autocomplete
             key={picker}
+            ref={videoPicker}
             fieldId={`${id}-video`}
             errorId={errors.video ? `${id}-video-error` : undefined}
             kind="video"
