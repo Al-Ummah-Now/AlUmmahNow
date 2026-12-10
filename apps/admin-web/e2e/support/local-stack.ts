@@ -85,6 +85,33 @@ export async function runRestorablePurge(): Promise<void> {
   await runCron('admin-api', '*/5 * * * *', topOfHour());
 }
 
+/**
+ * One whole restorable purge pass that starts after this call: admin-api's hourly tick, run until a run
+ * created now has finished. One tick is not enough when a run is already open (an earlier tick's run
+ * waiting on its videos job): that tick only finishes the open run, whose steps ran before this call, so
+ * a purge requested since then waits for the next pass. Ticks are run again while the run is open; each
+ * reads its videos job, and the first after it finished starts the fresh run.
+ */
+export async function runFullRestorablePurge(timeoutMs = 90_000): Promise<void> {
+  const since = new Date().toISOString();
+  const deadline = Date.now() + timeoutMs;
+  let last: { status: string; created_at: string } | undefined;
+  for (;;) {
+    await runRestorablePurge();
+    // idx_retention_purge_runs_latest (purge, created_at DESC)
+    [last] = await stackSql<{ status: string; created_at: string }>(
+      'al-ummah-now-reports',
+      "SELECT status, created_at FROM retention_purge_runs WHERE purge = 'restorable' ORDER BY created_at DESC LIMIT 1",
+    );
+    if (last && last.created_at >= since && last.status !== 'queued' && last.status !== 'running') {
+      if (last.status !== 'succeeded') throw new Error(`the restorable purge run ended ${last.status}`);
+      return;
+    }
+    if (Date.now() > deadline) throw new Error(`no whole restorable purge pass in ${Math.round(timeoutMs / 1000)} s (latest run: ${JSON.stringify(last ?? null)})`);
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+}
+
 /** The top of the current UTC hour (admin-api's hourly tick). */
 export function topOfHour(now = new Date()): Date {
   const t = new Date(now);

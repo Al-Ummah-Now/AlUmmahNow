@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { AUTH_DIR, E2E_ENTITY_PREFIX, LOCAL_STACK, OPENAUTH_URL, RUN_ID, VIDEOS_API_URL, runPassword, type Account } from './env';
 import { getAccessToken } from './oauth';
-import { eraseRowsMentioning, queueErasureStep, runCron, stackLeftovers, stackR2, stackR2Keys, stackSql, topOfHour } from './local-stack';
+import { eraseRowsMentioning, queueErasureStep, runCron, runFullRestorablePurge, stackLeftovers, stackR2, stackR2Keys, stackSql } from './local-stack';
 import { adminApi } from './api';
 import { ARCHIVE_BUCKETS, archiveHits, processorBatchTimeoutMs, quietPeriodState, type QuietPeriod } from './archive-hits';
 import { parseJsonc } from './jsonc';
@@ -258,12 +258,12 @@ export async function teardownRun(log: (line: string) => void = () => undefined)
         problems.push(`${user.email}: ${(error as Error).message}`);
       }
     }
-    // The purges the specs requested (channels, creator tiers, invites) run on the crons: run them now. admin-api's
-    // hourly tick runs the restorable purge run, whose videos job is the deletion cleanup; api-videos' '47 * * * *'
-    // is its 3-hour safety net (run-teardown's rounds then wait for the job)
-    for (const [app, cron, time] of [['api-videos', '47 * * * *', new Date()], ['admin-api', '*/5 * * * *', topOfHour()]] as const) {
-      await runCron(app, cron, time).catch((error) => problems.push((error as Error).message));
-    }
+    // The purges the specs requested (channels, creator tiers, invites) run on the crons: run them now. api-videos'
+    // '47 * * * *' is the deletion cleanup's 3-hour safety net; admin-api's hourly tick runs the restorable purge
+    // run, whose videos job is the deletion cleanup. One whole pass that starts now: a single tick may only finish
+    // a run an earlier spec left open, whose steps ran before the specs' last purge requests
+    await runCron('api-videos', '47 * * * *').catch((error) => problems.push((error as Error).message));
+    await runFullRestorablePurge().catch((error) => problems.push(`restorable purge: ${(error as Error).message}`));
     // Accounts that could not sign in to erase themselves (an invited creator has no password): the
     // erasure's processor step for them, which removes their invite, caption-minute and job-link
     // rows (processor erasure/user-traces.ts). Their channels are the specs' own and already purged;
