@@ -4,6 +4,10 @@
  */
 export const ADMIN_HELP_USED_IDS: Record<string, readonly string[]> = {
   'videos-admin': [
+    'costs.collection.daysNotRead',
+    'costs.collection.progress',
+    'costs.collection.readAgain',
+    'costs.collection.runNow',
     'platform.credentials.token',
     'platform.downloads.burstPerMinute',
     'platform.downloads.perDay',
