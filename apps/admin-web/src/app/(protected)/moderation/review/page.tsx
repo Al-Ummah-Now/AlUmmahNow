@@ -78,7 +78,7 @@ export default async function VideoReviewQueuePage({ searchParams }: PageProps) 
 
       {failed && <ErrorAlert testId="review-error">{t('review.failed')}</ErrorAlert>}
 
-      <section className={`${cardClass} p-0 overflow-x-auto`}>
+      <section className={`relative ${cardClass} p-0 overflow-x-auto`}>
         {items.length === 0 ? (
           <p className="p-6 text-fg-muted" data-testid="review-empty">{t('review.empty')}</p>
         ) : (

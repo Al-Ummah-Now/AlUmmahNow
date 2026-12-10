@@ -777,7 +777,7 @@ function SessionsSection({
       {rows.length === 0 ? (
         <p className="mt-4 text-sm text-fg-muted">{t('live.sessions.empty')}</p>
       ) : (
-        <div className="mt-4 overflow-x-auto">
+        <div className="relative mt-4 overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-fg-muted">

@@ -208,7 +208,7 @@ export default async function WebVitalsPage({ searchParams }: PageProps) {
             {summary.rows.length === 0 ? (
               <p className="text-fg-muted" data-testid="vitals-empty">{t('vitalsPage.empty')}</p>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="relative overflow-x-auto">
                 <table {...stackTable.table} className={`w-full text-sm ${stackTable.className}`}>
                   <thead {...stackTable.rowgroup}>
                     <tr {...stackTable.row} className="text-start text-fg-muted border-b border-border">

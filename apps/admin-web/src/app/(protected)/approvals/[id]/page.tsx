@@ -183,7 +183,7 @@ function DiffTable({ fields, t, locale, names }: { fields: WorkflowField[]; t: P
   return (
     // A phone has no room for three columns: each field's name is a line of its own, over now and after.
     // The roles keep it a table there (display: grid drops them).
-    <div className="mt-3">
+    <div className="relative mt-3">
       <table role="table" className="w-full text-sm max-sm:block" data-testid="approval-diff">
         <thead role="rowgroup" className="max-sm:block">
           <tr role="row" className="border-b border-border text-start text-fg-muted max-sm:grid max-sm:grid-cols-2">

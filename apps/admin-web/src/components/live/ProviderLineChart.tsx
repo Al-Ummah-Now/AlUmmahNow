@@ -121,7 +121,7 @@ export function ProviderLineChart({ days, series, label, format, dayLabel, provi
       </div>
       <details className="mt-2 text-sm">
         <summary className="cursor-pointer text-fg-muted underline">{tableLabel}</summary>
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className="mt-2 w-full">
             <thead>
               <tr className="text-fg-muted">

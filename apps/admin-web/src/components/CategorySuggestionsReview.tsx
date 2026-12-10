@@ -138,7 +138,7 @@ export function CategorySuggestionsReview({
       {items.length === 0 ? (
         <p className="text-fg-muted" data-testid="category-empty">{t('categorySuggestions.empty')}</p>
       ) : (
-        <div className="overflow-x-auto border border-border rounded-lg">
+        <div className="relative overflow-x-auto border border-border rounded-lg">
           <table className="w-full text-sm">
             <thead className="bg-surface-2">
               <tr>

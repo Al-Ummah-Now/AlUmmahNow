@@ -13,7 +13,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import ts from 'typescript';
 
 const SRC = join(__dirname, '..', 'src');
@@ -27,122 +27,123 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-type Classes = Map<string, string[]>;
+type Source = { file: string; text: string };
 
-const parse = (file: string, text: string) => ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+/** Resolve local names and named imports in the same module scope as the application. */
+function scan(sources: Source[]): string[] {
+  const options: ts.CompilerOptions = {
+    jsx: ts.JsxEmit.Preserve, moduleDetection: ts.ModuleDetectionKind.Force, noLib: true, types: [], noResolve: true,
+    paths: { '@/*': [join(SRC, '*')] }, moduleResolution: ts.ModuleResolutionKind.Bundler,
+  };
+  const host = ts.createCompilerHost(options, true);
+  const files = new Map(sources.map(({ file, text }) => [resolve(SRC, file), text]));
+  host.readFile = (path) => files.get(path);
+  host.fileExists = (path) => files.has(path);
+  const program = ts.createProgram([...files.keys()], options, host);
+  const checker = program.getTypeChecker();
+  return program.getSourceFiles().flatMap((sf) => unpositionedScrollBoxes(sf, checker));
+}
 
-/** Every class constant: `const x = '…'` and the string members of `const x = { key: '…' }` (as `x.key`). */
-export function collectClassConstants(sources: { file: string; text: string }[]): Classes {
-  const out: Classes = new Map();
-  const add = (name: string, value: string) => out.set(name, [...(out.get(name) ?? []), value]);
-  for (const { file, text } of sources) {
-    const visit = (node: ts.Node) => {
-      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
-        const name = node.name.text;
-        const init = unwrap(node.initializer);
-        const value = literal(init);
-        if (value !== null) add(name, value);
-        if (ts.isObjectLiteralExpression(init)) {
-          for (const prop of init.properties) {
-            if (!ts.isPropertyAssignment(prop) || !(ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name))) continue;
-            const v = literal(unwrap(prop.initializer));
-            if (v !== null) add(`${name}.${prop.name.text}`, v);
-          }
+function combinations(parts: string[][], separator: string): string[] {
+  return parts.reduce((prefixes, choices) => prefixes.flatMap((prefix) => choices.map((choice) => prefix + separator + choice)), ['']);
+}
+
+function classesOf(node: ts.Node | undefined, checker: ts.TypeChecker, seen = new Set<ts.Node>()): string[] {
+  if (!node || seen.has(node)) return [''];
+  const read = (child?: ts.Node) => classesOf(child, checker, new Set(seen).add(node));
+  if (ts.isStringLiteralLike(node)) return [node.text];
+  if (ts.isJsxExpression(node) || ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node)) return read(node.expression);
+  if (ts.isTemplateExpression(node)) return combinations([[node.head.text], ...node.templateSpans.flatMap((s) => [read(s.expression), [s.literal.text]])], '');
+  if (ts.isConditionalExpression(node)) return [...read(node.whenTrue), ...read(node.whenFalse)];
+  if (ts.isBinaryExpression(node)) {
+    if (node.operatorToken.kind === ts.SyntaxKind.PlusToken) return combinations([read(node.left), read(node.right)], '');
+    if (node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) return ['', ...read(node.right)];
+    return [...read(node.left), ...read(node.right)];
+  }
+  if (ts.isCallExpression(node)) return combinations(node.arguments.map(read), ' ');
+  if (ts.isArrayLiteralExpression(node)) return combinations(node.elements.map(read), ' ');
+  if (ts.isIdentifier(node) || ts.isPropertyAccessExpression(node)) {
+    let symbol = checker.getSymbolAtLocation(ts.isIdentifier(node) ? node : node.name);
+    if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
+    const decl = symbol?.valueDeclaration;
+    if (decl && (ts.isVariableDeclaration(decl) || ts.isPropertyAssignment(decl))) return read(decl.initializer);
+  }
+  return [''];
+}
+
+const tagOf = (el: ts.JsxElement | ts.JsxSelfClosingElement) => ts.isJsxElement(el) ? el.openingElement : el;
+const scrolls = new Set(['overflow-x-auto', 'overflow-auto', 'overflow-x-scroll', 'overflow-scroll']);
+
+function unpositionedScrollBoxes(sf: ts.SourceFile, checker: ts.TypeChecker): string[] {
+  const issues = new Set<string>();
+  function classes(el: ts.JsxElement | ts.JsxSelfClosingElement) {
+    const attr = tagOf(el).attributes.properties.find((p): p is ts.JsxAttribute => ts.isJsxAttribute(p) && p.name.getText() === 'className');
+    return classesOf(attr?.initializer, checker).map((value) => value.split(/\s+/));
+  }
+  function needsContainment(node: ts.Node): boolean {
+    if ((ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) && classes(node).some((tokens) =>
+      tokens.some((token) => ['stack-table', 'absolute', 'sr-only'].includes(token.split(':').pop()!)))) return true;
+    return !!ts.forEachChild(node, (child) => needsContainment(child) || undefined);
+  }
+  function report(node: ts.Node) {
+    issues.add(`${relative(SRC, sf.fileName)}:${sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1}`);
+  }
+  function visit(node: ts.Node) {
+    if ((ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) && tagOf(node).tagName.getText() === 'table') {
+      let contained = false;
+      for (let parent = node.parent; parent; parent = parent.parent) {
+        if (!ts.isJsxElement(parent)) continue;
+        const alternatives = classes(parent);
+        const scrolling = alternatives.filter((tokens) => tokens.some((t) => scrolls.has(t.split(':').pop()!)));
+        if (scrolling.some((tokens) => !tokens.includes('relative'))) report(tagOf(parent));
+        if (alternatives.every((tokens) => tokens.includes('relative'))) contained = true;
+        if (scrolling.length === alternatives.length) {
+          contained = true;
+          break;
         }
       }
-      ts.forEachChild(node, visit);
-    };
-    visit(parse(file, text));
-  }
-  return out;
-}
-
-/** `x as const`, `x satisfies T`, `(x)`: the value inside. */
-function unwrap(node: ts.Expression): ts.Expression {
-  while (ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isParenthesizedExpression(node)) node = node.expression;
-  return node;
-}
-
-function literal(node: ts.Expression): string | null {
-  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
-  if (ts.isTemplateExpression(node)) return [node.head.text, ...node.templateSpans.map((s) => s.literal.text)].join(' ');
-  return null;
-}
-
-/** Every class a className expression can produce (both sides of a condition, each part of a template or call). */
-function classesOf(node: ts.Node | undefined, constants: Classes): string {
-  if (!node) return '';
-  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
-  if (ts.isJsxExpression(node)) return classesOf(node.expression, constants);
-  if (ts.isTemplateExpression(node)) return [node.head.text, ...node.templateSpans.flatMap((s) => [classesOf(s.expression, constants), s.literal.text])].join(' ');
-  if (ts.isIdentifier(node) || ts.isPropertyAccessExpression(node)) return (constants.get(node.getText()) ?? []).join(' ');
-  if (ts.isConditionalExpression(node)) return `${classesOf(node.whenTrue, constants)} ${classesOf(node.whenFalse, constants)}`;
-  if (ts.isBinaryExpression(node)) return `${classesOf(node.left, constants)} ${classesOf(node.right, constants)}`;
-  if (ts.isParenthesizedExpression(node)) return classesOf(node.expression, constants);
-  if (ts.isCallExpression(node)) return node.arguments.map((a) => classesOf(a, constants)).join(' ');
-  if (ts.isArrayLiteralExpression(node)) return node.elements.map((e) => classesOf(e, constants)).join(' ');
-  return '';
-}
-
-const tagOf = (el: ts.JsxElement | ts.JsxSelfClosingElement) => (ts.isJsxElement(el) ? el.openingElement : el);
-
-function classNameOf(el: ts.JsxElement | ts.JsxSelfClosingElement, constants: Classes): string {
-  for (const attr of tagOf(el).attributes.properties) {
-    if (ts.isJsxAttribute(attr) && attr.name.getText() === 'className') return classesOf(attr.initializer, constants);
-  }
-  return '';
-}
-
-/** Tokens without their variants (`md:overflow-x-auto` → `overflow-x-auto`). */
-const bases = (classes: string) => classes.split(/\s+/).filter(Boolean).map((c) => c.split(':').pop()!);
-const tokens = (classes: string) => classes.split(/\s+/).filter(Boolean);
-const SCROLLS = new Set(['overflow-x-auto', 'overflow-auto', 'overflow-x-scroll', 'overflow-scroll']);
-
-/** Scroll boxes around a table that holds sr-only or absolute content but are not `relative` (file:line). */
-export function unpositionedScrollBoxes(file: string, text: string, constants: Classes): string[] {
-  const sf = parse(file, text);
-  const out: string[] = [];
-  const visit = (node: ts.Node) => {
-    if ((ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) && tagOf(node).tagName.getText() === 'table') {
-      // The nearest JSX element around the table that scrolls sideways
-      let box: ts.Node | undefined = node.parent;
-      while (box && !(ts.isJsxElement(box) && bases(classNameOf(box, constants)).some((c) => SCROLLS.has(c)))) box = box.parent;
-      if (box && ts.isJsxElement(box) && !tokens(classNameOf(box, constants)).includes('relative')) {
-        let positioned = false;
-        const inside = (n: ts.Node) => {
-          if (positioned) return;
-          if ((ts.isJsxElement(n) || ts.isJsxSelfClosingElement(n)) && bases(classNameOf(n, constants)).some((c) => c === 'sr-only' || c === 'absolute')) positioned = true;
-          ts.forEachChild(n, inside);
-        };
-        inside(box);
-        if (positioned) out.push(`${file}:${sf.getLineAndCharacterOfPosition(tagOf(box).getStart(sf)).line + 1}`);
-      }
+      if (!contained && needsContainment(node)) report(tagOf(node));
     }
     ts.forEachChild(node, visit);
-  };
+  }
   visit(sf);
-  return [...new Set(out)];
+  return [...issues];
 }
 
 describe('table scroll boxes clip their screen-reader-only text', () => {
-  it('every table scroll box holding sr-only or absolute content is relative', () => {
-    const sources = walk(SRC).map((p) => ({ file: relative(SRC, p), text: readFileSync(p, 'utf8') }));
-    const constants = collectClassConstants(sources);
-    assert.ok(constants.get('tableWrapClass') && constants.get('cardTable.wrap'), 'the shared wrappers are read');
-    const found = sources.filter((s) => s.file.endsWith('.tsx')).flatMap((s) => unpositionedScrollBoxes(s.file, s.text, constants));
-    assert.deepEqual(found, [], 'add `relative` to these scroll boxes');
+  it('positions table scroll boxes and contains stacked tables and absolute content', () => {
+    const sources = walk(SRC).map((file) => ({ file, text: readFileSync(file, 'utf8') }));
+    assert.deepEqual(scan(sources), []);
   });
 
   const th = '<thead><tr><th><span className="sr-only">Rebuild</span></th></tr></thead>';
-  const check = (src: string, extra = '') => {
-    const sources = [{ file: 'x.tsx', text: extra + src }];
-    return unpositionedScrollBoxes('x.tsx', extra + src, collectClassConstants(sources));
-  };
+  const check = (src: string, extra = '') => scan([{ file: 'x.tsx', text: extra + src }]);
+
+  it('requires containment for stacked tables, including bare tables', () => {
+    assert.equal(check('const A = <div className="overflow-x-auto"><table className="stack-table" /></div>').length, 1);
+    assert.equal(check('const A = <table className="stack-table" />').length, 1);
+    assert.equal(check('const A = <div className={ok ? "relative overflow-x-auto" : "overflow-x-auto"}><table /></div>').length, 1);
+  });
+
+  it('checks imported wrapper and table classes', () => {
+    assert.deepEqual(scan([
+      { file: 'classes.ts', text: 'export const wrap = "overflow-x-auto"; export const stack = { name: "stack-table" };' },
+      { file: 'consumer.tsx', text: 'import { wrap as box, stack } from "@/classes"; const A = <div className={box}><table /></div>;\nconst B = <table className={stack.name} />;' },
+    ]), ['consumer.tsx:1', 'consumer.tsx:2']);
+  });
+
+  it('resolves identically named constants in their own files', () => {
+    const component = 'const A = <div className={wrap}><table /></div>';
+    assert.deepEqual(scan([
+      { file: 'a.tsx', text: 'const wrap = "relative overflow-x-auto";' + component },
+      { file: 'b.tsx', text: 'const wrap = "overflow-x-auto";' + component },
+    ]), ['b.tsx:1']);
+  });
 
   it('flags a box that is not positioned, and passes a positioned one', () => {
     assert.equal(check(`const A = () => <div className="overflow-x-auto"><table>${th}</table></div>;`).length, 1);
     assert.deepEqual(check(`const A = () => <div className="relative overflow-x-auto"><table>${th}</table></div>;`), []);
-    assert.deepEqual(check('const A = () => <div className="overflow-x-auto"><table><tbody><tr><td>a</td></tr></tbody></table></div>;'), [], 'nothing positioned inside: fine either way');
+    assert.equal(check('const A = () => <div className="overflow-x-auto"><table /></div>;').length, 1);
   });
 
   it('reads className anywhere, over several lines, in single quotes, templates and conditions, on any element', () => {
