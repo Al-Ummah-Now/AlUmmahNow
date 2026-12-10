@@ -51,7 +51,7 @@ export class DiscoveryFeatured extends OptionalAuthRoute {
 		try {
 			const result = await resolveFeatured(c.env as never, surface, { userId, language });
 			const [named] = result.video ? await withChannelNames(c.env.channels, [result.video]) : [null];
-			const carriesAuth = userId !== null || !!c.req.header('Authorization');
+			const carriesAuth = userId !== null || c.req.raw.headers.has('Authorization');
 			c.header('Cache-Control', carriesAuth ? 'private, no-store' : 'private, max-age=60');
 			// A guest's answer is shared; a cache must never hand it to a signed-in viewer (or theirs to a guest)
 			c.header('Vary', 'Authorization');
