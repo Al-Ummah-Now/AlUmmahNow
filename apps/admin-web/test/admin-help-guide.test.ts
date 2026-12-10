@@ -276,14 +276,22 @@ describe('guide caches', () => {
       commit, commitDate: '', syncedAt: '', pages: 1, jobId: null, previous: null,
       bundles: { en: { sha256: commit, bytes: 1 }, ar: { sha256: commit, bytes: 1 } },
     });
-    let reads = 0;
-    let bundles = 0;
-    const result = await readGuide('en', async () => pointer(++reads === 1 ? 'old' : 'new'), async () => {
-      bundles++;
+    const copySignals: (AbortSignal | undefined)[] = [];
+    const bundleSignals: (AbortSignal | undefined)[] = [];
+    const result = await readGuide('en', async (signal) => {
+      copySignals.push(signal);
+      return pointer(signal ? 'new' : 'old');
+    }, async (signal) => {
+      bundleSignals.push(signal);
       return { ...bundle, commit: 'new' };
     });
     assert.equal(result.state === 'ready' && result.guide.commit, 'new');
-    assert.deepEqual([reads, bundles], [2, 2]);
+    assert.equal(copySignals.length, 2);
+    assert.equal(copySignals[0], undefined);
+    assert.ok(copySignals[1] instanceof AbortSignal);
+    assert.equal(bundleSignals.length, 2);
+    assert.equal(bundleSignals[0], undefined);
+    assert.equal(bundleSignals[1], copySignals[1]);
     let retries = 0;
     const mismatch = await readGuide('en', async () => pointer('old'), async () => {
       retries++;
