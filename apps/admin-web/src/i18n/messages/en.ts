@@ -602,6 +602,7 @@ const en = {
       slot: 'Slot',
       slotHelp: 'Slot {first} is the first video of the row.',
       video: 'Video',
+      chooseVideo: 'Choose a video from the list.',
       videoHelp: 'Search by title, channel name or @handle. Only a published video can go at the top of a page.',
       videoPlaceholder: 'Video title',
       advanced: 'More options',

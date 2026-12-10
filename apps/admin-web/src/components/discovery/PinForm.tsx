@@ -71,7 +71,7 @@ export function PinForm({ categories, video: fixed, initialPlace, onPinned, onEr
     e.preventDefault();
     onError('');
     if (!video) {
-      setErrors({ video: t('discovery.errors.invalid_target') });
+      setErrors({ video: t('discovery.unified.chooseVideo') });
       document.getElementById(`${id}-video`)?.focus();
       return;
     }
@@ -85,7 +85,7 @@ export function PinForm({ categories, video: fixed, initialPlace, onPinned, onEr
         : await addDiscoveryPin({ rail: place.rail, kind: 'video', target: video, position: slot, ...window })
             .then(r => r.ok ? { ok: true as const, source: 'slot' as const, pin: r.data.pin } : r);
       if (!added.ok) {
-        const message = fail(added);
+        const message = added.code === 'invalid_target' ? t('discovery.unified.chooseVideo') : fail(added);
         const field = Object.keys(added.fields ?? {})[0];
         if (field) setErrors({ [field === 'target' ? 'video' : field === 'position' ? 'slot' : field]: message });
         onError(message);
@@ -169,6 +169,7 @@ export function PinForm({ categories, video: fixed, initialPlace, onPinned, onEr
         </label>
       )}
       <div className="md:col-span-2 flex flex-col gap-1">
+        {err('video')}
         {fixed ? (
           <p className="text-sm text-fg">
             <span className="text-fg-muted">{t('discovery.unified.video')}: </span>
@@ -190,7 +191,6 @@ export function PinForm({ categories, video: fixed, initialPlace, onPinned, onEr
             testId={`${testId}-video`}
           />
         )}
-        {err('video')}
       </div>
       <details className="md:col-span-2 rounded border border-border bg-surface px-3 py-2 group" data-testid={`${testId}-advanced`}>
         <summary className="cursor-pointer min-h-11 flex flex-wrap items-center gap-x-2 text-sm text-fg">

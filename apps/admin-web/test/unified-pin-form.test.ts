@@ -74,7 +74,8 @@ it('submits top and slot pins through their respective actions', async () => {
     const picker = document.querySelector('[data-testid="pin-form-video-input"]')!;
     const alert = document.querySelector('[role="alert"][data-testid="pin-form-video-error"]')!;
     assert.equal(document.activeElement, picker);
-    assert.equal(alert.getAttribute('role'), 'alert');
+    assert.equal(alert.textContent, 'Choose a video from the list.');
+    assert.ok(alert.compareDocumentPosition(picker) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
     assert.equal(picker.getAttribute('aria-invalid'), 'true');
     assert.ok(picker.getAttribute('aria-describedby')?.split(' ').includes(alert.id));
     const destinations: PinPlace[] = [{ kind: 'top', surface: 'home' }, { kind: 'slot', rail: 'new' }];
