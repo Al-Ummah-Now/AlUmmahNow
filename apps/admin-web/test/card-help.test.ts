@@ -282,25 +282,33 @@ describe('tooltips in a DOM: hover, focus, tap, Escape, one at a time', () => {
     await r.done();
   });
 
-  it('Escape dismisses a hover tooltip while focus stays elsewhere', async () => {
-    Object.defineProperty(dom.window, 'matchMedia', { configurable: true, value: () => ({ matches: true }) });
-    const r = await mount(React.createElement(Tip, { text: 'Details' }, 'Hover me'));
-    try {
-      const trigger = r.q('.aun-tip');
-      await r.act(() => r.outside.focus());
-      await React.act(async () => {
-        trigger.dispatchEvent(new dom.window.MouseEvent('mouseover', { bubbles: true }));
-        await new Promise((resolve) => setTimeout(resolve, 350));
-      });
-      assert.equal(trigger.dataset.state, 'hover');
-      await r.key(r.outside, 'Escape');
-      assert.equal(trigger.dataset.state, 'closed');
-      assert.equal(document.activeElement, r.outside);
-    } finally {
-      Reflect.deleteProperty(dom.window, 'matchMedia');
-      await r.done();
-    }
-  });
+  for (const focusTarget of ['outside button', 'another tooltip trigger'] as const) {
+    it(`Escape dismisses a hover tooltip while focus stays on ${focusTarget}`, async () => {
+      Object.defineProperty(dom.window, 'matchMedia', { configurable: true, value: () => ({ matches: true }) });
+      const r = await mount(React.createElement('div', null,
+        React.createElement(Tip, { text: 'First tooltip', 'data-testid': 'first' }, 'A'),
+        React.createElement(Tip, { text: 'Second tooltip', 'data-testid': 'second' }, 'B'),
+      ));
+      try {
+        const focused = focusTarget === 'outside button' ? r.outside : r.q('[data-testid="first"]');
+        const hovered = r.q('[data-testid="second"]');
+        const bubble = hovered.nextElementSibling!;
+        await r.act(() => focused.focus());
+        await React.act(async () => {
+          hovered.dispatchEvent(new dom.window.MouseEvent('mouseover', { bubbles: true }));
+          await new Promise((resolve) => setTimeout(resolve, 350));
+        });
+        assert.ok(bubble.hasAttribute('data-open'));
+        assert.equal(document.activeElement, focused);
+        await r.key(focused, 'Escape');
+        assert.ok(!bubble.hasAttribute('data-open'));
+        assert.equal(document.activeElement, focused);
+      } finally {
+        Reflect.deleteProperty(dom.window, 'matchMedia');
+        await r.done();
+      }
+    });
+  }
 
   it('one tooltip at a time: opening another closes the first', async () => {
     const r = await mount(

@@ -195,8 +195,8 @@ function Bubble({
   );
 }
 
-const onKeys = (send: (e: TipEvent) => void, trigger: () => HTMLElement | null) => (e: React.KeyboardEvent) => {
-  if (e.key === 'Escape') {
+const onKeys = (mode: TipMode, send: (e: TipEvent) => void, trigger: () => HTMLElement | null) => (e: React.KeyboardEvent) => {
+  if (e.key === 'Escape' && mode !== 'closed') {
     e.stopPropagation();
     // Focus back on the trigger first (from "Learn more" that would reopen it), then close
     trigger()?.focus();
@@ -219,7 +219,7 @@ export function CardHelp({ id }: { id: HelpId }) {
       data-help-id={id}
       data-state={mode}
       {...wrapHandlers}
-      onKeyDown={onKeys(send, () => btnRef.current)}
+      onKeyDown={onKeys(mode, send, () => btnRef.current)}
     >
       <span
         ref={btnRef}
@@ -295,7 +295,7 @@ export function Tip({
     onMouseLeave: wrapHandlers.onMouseLeave,
     onBlur: wrapHandlers.onBlur,
     onKeyDown: (e) => {
-      if (e.key === 'Escape') onKeys(send, () => hostRef.current)(e);
+      if (e.key === 'Escape') onKeys(mode, send, () => hostRef.current)(e);
     },
   };
   const bubble = (
@@ -334,7 +334,7 @@ export function Tip({
         send('press');
       }}
       onKeyDown={(e: React.KeyboardEvent) => {
-        if (e.key === 'Escape') onKeys(send, () => hostRef.current)(e);
+        if (e.key === 'Escape') onKeys(mode, send, () => hostRef.current)(e);
         else if ((e.key === 'Enter' || e.key === ' ') && e.target === hostRef.current) {
           e.preventDefault();
           send('press');
@@ -427,7 +427,7 @@ export function ChartTips({
         send('press');
       }}
       onKeyDown={(e) => {
-        if (e.key === 'Escape') {
+        if (e.key === 'Escape' && mode !== 'closed') {
           e.stopPropagation();
           (mark as HTMLElement | null)?.focus?.();
           send('escape');
