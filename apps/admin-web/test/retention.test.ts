@@ -135,7 +135,7 @@ describe('retention card states (#2437 review frames)', () => {
   it('the shorten dialog confirms with the danger action; Cancel stays the secondary button', () => {
     const dialog = CARD_SOURCE.slice(CARD_SOURCE.indexOf('<ConfirmDialog'), CARD_SOURCE.indexOf('/>', CARD_SOURCE.indexOf('onConfirm={() => {')));
     assert.match(dialog, /\n\s+danger\n/);
-    assert.match(ACTIONS_SOURCE, /className=\{danger \? dangerButtonClass : smallButtonClass\}[^>]*data-testid=\{`\$\{testId\}-confirm`\}/);
+    assert.match(ACTIONS_SOURCE, /className=\{danger \? dangerButtonClass : (?:filledConfirm \? primarySmallButtonClass : )?smallButtonClass\}[^>]*data-testid=\{`\$\{testId\}-confirm`\}/);
     assert.match(ACTIONS_SOURCE, /ref=\{cancelRef\} type="button" className=\{smallButtonClass\}/);
     assert.notEqual(dangerButtonClass, smallButtonClass);
     assert.match(dangerButtonClass, /bg-danger-bg/);
