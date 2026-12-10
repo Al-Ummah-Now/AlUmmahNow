@@ -5,6 +5,17 @@
  * admin guide (/help/<area>#<name>). help.ar.ts has the same keys. These texts move to the wiki with
  * the new admin help; the ids stay.
  */
+import errors from './help/errors.en';
+import moderation from './help/moderation.en';
+import reviewAlerts from './help/review-alerts.en';
+import comments from './help/comments.en';
+import community from './help/community.en';
+import contact from './help/contact.en';
+import approvals from './help/approvals.en';
+import audit from './help/audit.en';
+import authRequests from './help/auth-requests.en';
+import categorySuggestions from './help/category-suggestions.en';
+
 const help = {
   ui: {
     itemCount: '{count, plural, one {# card or sign} other {# cards and signs}}',
@@ -26,6 +37,16 @@ const help = {
       title: 'Operations',
       intro: 'How the platform is running: requests, errors, CPU, database and queue health per environment, database capacity, background jobs, captions jobs, bot protection and agent access.',
     },
+    moderation: moderation.area,
+    errors: errors.area,
+    'review-alerts': reviewAlerts.area,
+    comments: comments.area,
+    community: community.area,
+    contact: contact.area,
+    approvals: approvals.area,
+    audit: audit.area,
+    'auth-requests': authRequests.area,
+    'category-suggestions': categorySuggestions.area,
   },
   items: {
     costs: {
@@ -289,6 +310,11 @@ const help = {
         tip: 'The prices every cost estimate uses. When a vendor changes a price, set it here, at once or from the day it takes effect.',
         body: 'Every estimate on Costs and Media › Delivery uses these prices. A scheduled change applies from the start of its UTC day until a later one; changes vendors announced ahead are built in, and a price of your own always wins. Only super admins change them.',
       },
+      'rate-changed': {
+        label: 'Changed price',
+        tip: 'A super admin set this price instead of the built-in one. “Reset to built-in” goes back to the built-in price.',
+        body: 'Rates marked Changed use a price a super admin entered instead of the built-in one, in every cost estimate that uses them. “Reset to built-in” removes that price.',
+      },
       connection: {
         label: 'Connection',
         tip: 'One key the collector reads costs with. It is encrypted when saved and never shown again: only its last four characters, who set it and when.',
@@ -406,6 +432,11 @@ const help = {
         tip: 'The share of Cloudflare’s limit used: amber from {#70}%, red from {#90}%.',
         body: 'The fill is the share of Cloudflare’s limit used. The colour turns amber from {#70}% and red from {#90}%, so a database close to the limit stands out.',
       },
+      'd1-limits': {
+        label: 'Limits',
+        tip: 'Cloudflare’s published D1 size limits, per database and for the account. Change them only if Cloudflare changes them.',
+        body: 'The capacity gauges and the capacity alerts measure every database, and the account, against these limits. They are Cloudflare’s published ones, so change them only when Cloudflare announces new limits.',
+      },
       'capacity-rules': {
         label: 'Capacity alerts',
         tip: 'When database capacity alerts open: at what share of the limit, and how many days ahead the forecast warns.',
@@ -487,6 +518,16 @@ const help = {
         body: 'The tags on the agent cards share one rule: green is fine, blue is in progress, grey is waiting or simply not allowed, red is blocked or failed.',
       },
     },
+    moderation: moderation.items,
+    errors: errors.items,
+    'review-alerts': reviewAlerts.items,
+    comments: comments.items,
+    community: community.items,
+    contact: contact.items,
+    approvals: approvals.items,
+    audit: audit.items,
+    'auth-requests': authRequests.items,
+    'category-suggestions': categorySuggestions.items,
   },
 };
 

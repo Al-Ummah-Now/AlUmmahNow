@@ -10,6 +10,16 @@ import type { HelpSearchItem } from './search';
 export const HELP_ITEM_ROUTES: Record<HelpItemArea, string> = {
   costs: '/costs',
   operations: '/operations',
+  moderation: '/moderation',
+  errors: '/errors',
+  'review-alerts': '/review-alerts',
+  comments: '/comments',
+  community: '/community',
+  contact: '/contact',
+  approvals: '/approvals',
+  audit: '/audit',
+  'auth-requests': '/auth-requests',
+  'category-suggestions': '/category-suggestions',
 };
 
 export interface HelpItemSection {

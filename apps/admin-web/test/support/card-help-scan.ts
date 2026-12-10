@@ -28,6 +28,19 @@ export const COVERED = [
   'components/content/job-status-chip.tsx',
   'components/content/caption-jobs.tsx',
   'components/help',
+  'components/ui.tsx',
+  'app/(protected)/moderation',
+  'app/(protected)/errors',
+  'app/(protected)/review-alerts',
+  'app/(protected)/comments',
+  'app/(protected)/community',
+  'app/(protected)/contact',
+  'app/(protected)/approvals',
+  'app/(protected)/audit',
+  'app/(protected)/auth-requests',
+  'app/(protected)/category-suggestions',
+  'components/auth-requests',
+  'components/CategorySuggestionsReview.tsx',
 ];
 
 export interface Finding {
@@ -38,7 +51,7 @@ export interface Finding {
 }
 
 /** Elements that are rows, cells, controls or links: never cards (the card around them has the "!"). */
-const NOT_CARDS = new Set(['li', 'label', 'form', 'details', 'summary', 'tr', 'td', 'th', 'button', 'a', 'Link', 'input', 'select', 'textarea', 'dd', 'dt', 'RelatedSettings']);
+const NOT_CARDS = new Set(['li', 'label', 'details', 'summary', 'tr', 'td', 'th', 'button', 'a', 'Link', 'input', 'select', 'textarea', 'dd', 'dt', 'RelatedSettings']);
 
 function walk(p: string, out: string[] = []): string[] {
   if (statSync(p).isDirectory()) {
@@ -60,6 +73,17 @@ export function openingTag(src: string, start: number): string {
     if (quote) {
       if (c === '\\') i++;
       else if (c === quote) quote = null;
+      continue;
+    }
+    // A comment between props (a line of its own, // … or /* … */): an apostrophe in it opens no string
+    if (c === '/' && src[i + 1] === '/' && /^\s*$/.test(src.slice(src.lastIndexOf('\n', i) + 1, i))) {
+      i = src.indexOf('\n', i);
+      if (i < 0) break;
+      continue;
+    }
+    if (c === '/' && src[i + 1] === '*') {
+      i = src.indexOf('*/', i + 2) + 1;
+      if (i < 1) break;
       continue;
     }
     if (depth > 0 && (c === '"' || c === "'" || c === '`')) quote = c;
@@ -109,7 +133,7 @@ const has = (cls: string, token: string) => cls.split(/[\s`'"{}]+/).includes(tok
 
 export function isCardClass(cls: string): boolean {
   if (['cost-panel', 'cost-tile', 'aun-card-pad', 'aun-glass-panel', 'ep-card'].some((c) => has(cls, c))) return true;
-  if (/\bcardClass\b|\bSETTING_SECTION_CLASS\b/.test(cls)) return true;
+  if (/\bcardClass\b/.test(cls)) return true;
   const surface = has(cls, 'bg-surface') || has(cls, 'bg-surface-2');
   const bordered = has(cls, 'border');
   const rounded = /(^|\s)rounded(-lg|-xl|-md|-\[var\(--aun-radius-card\)\])?(?=\s|$)/.test(cls);
@@ -123,16 +147,25 @@ export function signKind(tagName: string, cls: string, tag: string): string | nu
   const role = attr(tag, 'role');
   if (role === 'meter' || role === 'progressbar') return 'bar';
   if (has(cls, 'cost-bar-track')) return 'bar';
+  // A bar's fill: coloured, its width the value
+  if (/\sstyle=\{\{\s*width:/.test(tag) && /(^|[\s`'"{])bg-[\w-]+/.test(cls)) return 'bar';
   if (has(cls, 'cost-pill')) return 'tag';
+  // A status chip coloured from a lookup (WORKFLOW_STATUS_CHIP[status], chipClasses[tone])
+  if (/\b([A-Z_]*CHIP[A-Z_]*|[a-zA-Z]*[cC]hipClass(es)?)\[/.test(cls)) return 'tag';
   if (has(cls, 'cost-dot')) return 'colour';
   if (has(cls, 'rounded-full') && has(cls, 'text-xs') && /(^|\s)px-[1-3](\.5)?(?=\s|$)/.test(cls)) return 'tag';
+  // A square-cornered tag: small text, little padding, its own fill or border
+  if (has(cls, 'rounded') && /(^|[\s`'"{])text-(xs|sm)(?=$|[\s`'"}])/.test(cls) && /(^|[\s`'"{])px-[12](\.5)?(?=$|[\s`'"}])/.test(cls) && /(^|[\s`'"{])(bg-(danger|chip|surface-2|warn|success|accent)[\w-]*|border)(?=$|[\s`'"}])/.test(cls)) return 'tag';
   if (/\sstyle=\{\{\s*background:/.test(tag) && has(cls, 'inline-block')) return 'colour';
   if (role === 'img') return 'chart';
   return null;
 }
 
+/** Controls: never tags or signs. */
+const CONTROLS = new Set(['button', 'a', 'Link', 'input', 'select', 'textarea', 'label', 'option']);
+
 const CHARTS = ['StackedBarChart', 'TimeSeriesChart', 'TrendChart'];
-const CHIPS = ['Chip', 'StatusChip', 'ContactStatusChip'];
+const CHIPS = ['Chip', 'StatusChip', 'ContactStatusChip', 'AuthRequestStatusChip', 'DeliveryChip'];
 
 /** Where <Tip>…</Tip> and <ChartTips>…</ChartTips> enclose the source: a sign or icon inside one has its tooltip. */
 export function tipRanges(src: string): [number, number][] {
@@ -213,6 +246,8 @@ export function scanSource(file: string, src: string): Finding[] {
       out.push({ file, line, rule: 'dl', message: '<HelpCard> holds a <dt> or <dd>: in a <dl> such a group may hold only <dt> and <dd>, so give it dl (its "!" then goes in a <dd> of its own)' });
     }
     if (name === 'HelpCard' || name === 'Tip' || name === 'ChartTips') continue;
+    // A component that takes the help id renders the HelpCard or Tip itself (ContactMessageArticle)
+    if (/^[A-Z]/.test(name) && attr(tag, 'help') !== null && !CHARTS.includes(name)) continue;
     if (CHARTS.includes(name)) {
       if (attr(tag, 'help') === null) out.push({ file, line, rule: 'chart', message: `<${name}> has no help: pass help="<area>.<name>" so its marks' tooltips link to the guide` });
       continue;
@@ -239,6 +274,8 @@ export function scanSource(file: string, src: string): Finding[] {
       out.push({ file, line, rule: 'card', message: `<${name}> is a card without a "!": make it <HelpCard as="${/^[a-z]/.test(name) ? name : 'div'}" help="<area>.<name>">, or say why it is not a card with data-help-exempt="<reason>"` });
       continue;
     }
+    // Buttons, links and fields are controls: their label says what they do
+    if (CONTROLS.has(name)) continue;
     const sign = signKind(name, cls, tag);
     if (sign && !inTipRange(m.index)) out.push({ file, line, rule: 'sign', message: `<${name}> is a ${sign} without a tooltip: make it <Tip as="${/^[a-z]/.test(name) ? name : 'span'}" help="<area>.<name>">, or say why with data-help-exempt="<reason>"` });
   }

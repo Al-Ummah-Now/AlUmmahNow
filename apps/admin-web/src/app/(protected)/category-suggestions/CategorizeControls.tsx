@@ -15,6 +15,7 @@ import { FeatureStatusLine } from '@/components/features/FeatureStatusLine';
 import type { FeatureItem } from '@/lib/api/features';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 
+import { HelpCard } from '@/components/help/HelpCard';
 export function CategorizeSettings({ initial, feature }: { initial: CategorizeConfigView; feature?: Pick<FeatureItem, 'effective'> | null }) {
   const router = useRouter();
   const { t } = useLanguage();
@@ -52,7 +53,7 @@ export function CategorizeSettings({ initial, feature }: { initial: CategorizeCo
   }
 
   return (
-    <section id={settingAnchorId('categorize-settings')} className={`${cardClass} ${SETTING_SECTION_CLASS} space-y-4`} aria-labelledby="categorize-settings-title" data-testid="categorize-settings">
+    <HelpCard help="category-suggestions.settings" id={settingAnchorId('categorize-settings')} className={`${cardClass} ${SETTING_SECTION_CLASS} space-y-4`} aria-labelledby="categorize-settings-title" data-testid="categorize-settings">
       <h2 id="categorize-settings-title" className="font-semibold text-fg">{t('categorySuggestions.settingsTitle')}</h2>
       {error && <ErrorAlert testId="categorize-settings-error">{error}</ErrorAlert>}
       <FeatureStatusLine featureKey="aiCategorySuggest" item={feature} />
@@ -75,7 +76,7 @@ export function CategorizeSettings({ initial, feature }: { initial: CategorizeCo
         {saved && <span role="status" className="text-fg-muted text-sm">{t('categorySuggestions.saved')}</span>}
       </div>
       <RelatedSettings settingId="categorize-settings" />
-    </section>
+    </HelpCard>
   );
 }
 
@@ -111,7 +112,7 @@ export function CategoryBackfill() {
   }
 
   return (
-    <section className={`${cardClass} space-y-4`} aria-labelledby="category-backfill-title" data-testid="category-backfill">
+    <HelpCard help="category-suggestions.backfill" className={`${cardClass} space-y-4`} aria-labelledby="category-backfill-title" data-testid="category-backfill">
       <div>
         <h2 id="category-backfill-title" className="font-semibold text-fg">{t('categorySuggestions.backfillTitle')}</h2>
         <p className="text-sm text-fg-muted mt-1">{t('categorySuggestions.backfillHint')}</p>
@@ -146,6 +147,6 @@ export function CategoryBackfill() {
           {page.done && <p className="text-fg-muted">{t('categorySuggestions.backfillDone')}</p>}
         </div>
       )}
-    </section>
+    </HelpCard>
   );
 }

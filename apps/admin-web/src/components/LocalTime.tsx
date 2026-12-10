@@ -20,7 +20,7 @@ export function browserTimeZone(): string {
  * The zone to render in: the server has no viewer zone, so it renders UTC (named "UTC"), and the
  * browser switches to its own zone straight after hydration (the same text on both sides first).
  */
-function useZone(): string {
+export function useTimeZone(): string {
   const inBrowser = useSyncExternalStore(noSubscribe, () => true, () => false);
   return inBrowser ? browserTimeZone() : 'UTC';
 }
@@ -53,7 +53,7 @@ export function LocalTime({ value, withTime = false, clock = false, timeOnly = f
   testId?: string;
 }) {
   const locale = useLocale(localeProp);
-  const viewerZone = useZone();
+  const viewerZone = useTimeZone();
   const zone = utc ? 'UTC' : viewerZone;
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return <>{String(value)}</>;
@@ -75,13 +75,13 @@ export function LocalTime({ value, withTime = false, clock = false, timeOnly = f
 /** An hour on a chart axis in the admin's zone, without the zone (the chart's heading names it via LocalZoneName). */
 export function LocalHour({ value }: { value: string }) {
   const locale = useLocale();
-  const zone = useZone();
+  const zone = useTimeZone();
   return <time dateTime={value}>{formatHourTick(value, locale, zone)}</time>;
 }
 
 /** The admin's zone name now: "EST", «غرينتش-٥». */
 export function LocalZoneName() {
   const locale = useLocale();
-  const zone = useZone();
+  const zone = useTimeZone();
   return <>{zoneLabel(new Date(), zone, locale)}</>;
 }

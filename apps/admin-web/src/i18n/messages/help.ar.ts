@@ -3,8 +3,17 @@
  * written {#n} so they show ٠–٩; «مرئي/مرئيات» for video.
  */
 import type en from './help.en';
-
-type DeepStringRecord<T> = { [K in keyof T]: T[K] extends string ? string : DeepStringRecord<T[K]> };
+import errors from './help/errors.ar';
+import moderation from './help/moderation.ar';
+import reviewAlerts from './help/review-alerts.ar';
+import comments from './help/comments.ar';
+import community from './help/community.ar';
+import contact from './help/contact.ar';
+import approvals from './help/approvals.ar';
+import audit from './help/audit.ar';
+import authRequests from './help/auth-requests.ar';
+import categorySuggestions from './help/category-suggestions.ar';
+import type { DeepStringRecord } from './help/types';
 
 const help: DeepStringRecord<typeof en> = {
   ui: {
@@ -27,6 +36,16 @@ const help: DeepStringRecord<typeof en> = {
       title: 'العمليات',
       intro: 'كيف تعمل المنصة: الطلبات والأخطاء ووقت المعالج وصحة قواعد البيانات والطوابير في كل بيئة، وسعة قواعد البيانات، والمهام الخلفية، ومهام الترجمة النصية، والحماية من الروبوتات، ووصول الوكلاء.',
     },
+    moderation: moderation.area,
+    errors: errors.area,
+    'review-alerts': reviewAlerts.area,
+    comments: comments.area,
+    community: community.area,
+    contact: contact.area,
+    approvals: approvals.area,
+    audit: audit.area,
+    'auth-requests': authRequests.area,
+    'category-suggestions': categorySuggestions.area,
   },
   items: {
     costs: {
@@ -290,6 +309,11 @@ const help: DeepStringRecord<typeof en> = {
         tip: 'الأسعار التي تستعملها كل تقديرات التكلفة. حين يغيّر مزوّد سعره حدّده هنا، فورًا أو من يوم سريانه.',
         body: 'تستعمل كل التقديرات في التكاليف وفي الوسائط › التوصيل هذه الأسعار. يسري التغيير المجدول من بداية يومه بالتوقيت العالمي حتى تغيير لاحق، والتغييرات التي أعلنها المزوّدون مسبقًا مضمّنة، وسعرك الخاص يغلب دائمًا. ولا يغيّرها إلا المشرف العام.',
       },
+      'rate-changed': {
+        label: 'سعر معدَّل',
+        tip: 'أدخل مشرف أعلى هذا السعر بدل السعر المضمَّن. «إرجاع إلى المضمَّن» يعيد السعر المضمَّن.',
+        body: 'الأسعار الموسومة «معدَّل» تستخدم سعرًا أدخله مشرف أعلى بدل السعر المضمَّن، في كل تقدير تكلفة يستخدمها. و«إرجاع إلى المضمَّن» يزيل ذلك السعر.',
+      },
       connection: {
         label: 'الاتصال',
         tip: 'مفتاح يقرأ به الجامع التكاليف. يُشفَّر عند الحفظ ولا يُعرض ثانية: فقط آخر أربعة أحرف منه، ومن حدّده ومتى.',
@@ -407,6 +431,11 @@ const help: DeepStringRecord<typeof en> = {
         tip: 'النسبة المستخدمة من حد Cloudflare: كهرماني من {#70}٪ وأحمر من {#90}٪.',
         body: 'الملء هو النسبة المستخدمة من حد Cloudflare. يصير اللون كهرمانيًا من {#70}٪ وأحمر من {#90}٪، فتبرز القاعدة القريبة من الحد.',
       },
+      'd1-limits': {
+        label: 'الحدود',
+        tip: 'حدود حجم D1 التي تنشرها Cloudflare، لكل قاعدة بيانات وللحساب. لا تغيّرها إلا إذا غيّرتها Cloudflare.',
+        body: 'تقيس مؤشرات السعة وتنبيهات السعة كل قاعدة بيانات، والحساب، مقابل هذه الحدود. وهي حدود Cloudflare المنشورة، فلا تغيّرها إلا حين تعلن Cloudflare حدودًا جديدة.',
+      },
       'capacity-rules': {
         label: 'تنبيهات السعة',
         tip: 'متى تُفتح تنبيهات سعة قواعد البيانات: عند أي نسبة من الحد، وكم يومًا مسبقًا ينبّه التوقّع.',
@@ -488,6 +517,16 @@ const help: DeepStringRecord<typeof en> = {
         body: 'تتبع الوسوم في بطاقات الوكلاء قاعدة واحدة: الأخضر سليم، والأزرق قيد التنفيذ، والرمادي في الانتظار أو غير مسموح فحسب، والأحمر محظور أو فاشل.',
       },
     },
+    moderation: moderation.items,
+    errors: errors.items,
+    'review-alerts': reviewAlerts.items,
+    comments: comments.items,
+    community: community.items,
+    contact: contact.items,
+    approvals: approvals.items,
+    audit: audit.items,
+    'auth-requests': authRequests.items,
+    'category-suggestions': categorySuggestions.items,
   },
 };
 

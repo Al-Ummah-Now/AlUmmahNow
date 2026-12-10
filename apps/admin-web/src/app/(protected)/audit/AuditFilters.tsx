@@ -16,6 +16,7 @@ import { actionLabel } from '@/components/audit/audit-model';
 import { DateField } from '@/components/DateField';
 import { Select } from '@/components/select/Select';
 
+import { HelpCard } from '@/components/help/HelpCard';
 export interface AuditFilterValues {
   actorId?: string;
   itemKind?: AdminAuditItemKind;
@@ -37,7 +38,7 @@ export function AuditFilters({ values, actions, actorItem, targetItem }: { value
   const options = [...shownActions].sort((a, b) => actionLabel(a.action, t).localeCompare(actionLabel(b.action, t), locale));
 
   return (
-    <form method="get" action="/audit" aria-label={t('auditLog.filtersLabel')} className="bg-surface border border-border rounded-lg p-4 sm:p-6" data-testid="audit-filters">
+    <HelpCard as="form" help="audit.filters" method="get" action="/audit" aria-label={t('auditLog.filtersLabel')} className="bg-surface border border-border rounded-lg p-4 sm:p-6" data-testid="audit-filters">
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2 lg:grid-cols-4 [&>*]:min-w-0">
         <div className="sm:col-span-2">
           <Autocomplete
@@ -136,6 +137,6 @@ export function AuditFilters({ values, actions, actorItem, targetItem }: { value
           {t('auditLog.clear')}
         </Link>
       </div>
-    </form>
+    </HelpCard>
   );
 }

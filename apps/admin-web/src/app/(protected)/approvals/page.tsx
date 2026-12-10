@@ -11,6 +11,7 @@ import { getNames } from '@/lib/api/audit';
 import { listWorkflowRequests, type WorkflowListItem } from '@/lib/api/workflows';
 import { logger } from '@/lib/logger';
 import { WORKFLOW_STATUS_CHIP, WORKFLOW_STATUS_RAIL, WORKFLOW_VIEWS, parseWorkflowView, statusLabel, workflowsHref } from '@/lib/workflows';
+import { Tip } from '@/components/help/Tip';
 
 export const dynamic = 'force-dynamic';
 
@@ -102,9 +103,9 @@ function RequestRow({ item, t, locale, who }: { item: WorkflowListItem; t: Trans
           </p>
         </div>
         <div className="flex shrink-0 flex-col gap-1 text-sm text-fg-muted sm:items-end">
-          <span className={`self-start sm:self-end rounded px-2 py-0.5 font-medium ${WORKFLOW_STATUS_CHIP[item.status]}`} data-testid="approval-status">
+          <Tip help="approvals.status" className={`self-start sm:self-end rounded px-2 py-0.5 font-medium ${WORKFLOW_STATUS_CHIP[item.status]}`} data-testid="approval-status" data-status={item.status}>
             {statusLabel(t, item.status)}
-          </span>
+          </Tip>
           {item.approvalsNeeded > 0 && (
             <span data-testid="approval-count">{t('workflows.approvals', { count: formatNumber(item.approvalsCount, locale), needed: formatNumber(item.approvalsNeeded, locale) })}</span>
           )}

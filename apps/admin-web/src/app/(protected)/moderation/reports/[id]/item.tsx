@@ -4,6 +4,7 @@ import { CopyId } from '@/components/audit/CopyId';
 import { cardClass, linkClass, primaryButtonClass } from '@/components/ui';
 import { translateDynamic, type Translator } from '@/i18n/translate';
 
+import { HelpCard } from '@/components/help/HelpCard';
 /** What was reported, so a moderator can tell without looking it up: its text or title, whose it is and where. */
 export function ReportedItem({ item, t }: { item: ReportedItemSummary; t: Translator }) {
   const state = item.takenDown ? t('report.itemTakenDown') : !item.found ? t(item.title || item.owner || item.channel ? 'report.itemGoneKept' : 'report.itemGone') : item.isDeleted ? t('report.itemDeleted') : item.isHidden ? t('report.itemHidden') : null;
@@ -53,7 +54,7 @@ export function ReportedItem({ item, t }: { item: ReportedItemSummary; t: Transl
 export function ChildSafetyCard({ report, intake, superAdmin, open, t }: { report: Report; intake: { url: string | null; evidence: boolean } | null; superAdmin: boolean; open: boolean; t: Translator }) {
   if (!open && !intake?.evidence) return null;
   return (
-    <section className={`${cardClass} mb-6 border-danger-border`} aria-labelledby="child-safety-title" data-testid="child-safety-card">
+    <HelpCard help="moderation.child-safety" className={`${cardClass} mb-6 border-danger-border`} aria-labelledby="child-safety-title" data-testid="child-safety-card">
       <h2 id="child-safety-title" className="text-lg font-semibold text-fg mb-2">{t('report.childSafetyTitle')}</h2>
       {open && (
         <>
@@ -76,6 +77,6 @@ export function ChildSafetyCard({ report, intake, superAdmin, open, t }: { repor
           </a>
         </p>
       )}
-    </section>
+    </HelpCard>
   );
 }

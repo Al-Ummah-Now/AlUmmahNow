@@ -11,6 +11,8 @@ import { approveWorkflowRequest, commentOnWorkflowRequest, getWorkflowRequest, r
 import { logger } from '@/lib/logger';
 import { WORKFLOW_STATUS_CHIP, fieldChanges, statusLabel, workflowPeople, workflowValue } from '@/lib/workflows';
 
+import { HelpCard } from '@/components/help/HelpCard';
+import { Tip } from '@/components/help/Tip';
 export const dynamic = 'force-dynamic';
 
 /**
@@ -66,9 +68,9 @@ export default async function ApprovalPage({ params, searchParams }: { params: P
           </p>
         </div>
         <div className="flex shrink-0 flex-col gap-1 text-sm text-fg-muted sm:items-end">
-          <span className={`self-start sm:self-end rounded px-2 py-0.5 font-medium ${WORKFLOW_STATUS_CHIP[request.status]}`} data-testid="approval-status">
+          <Tip help="approvals.status" className={`self-start sm:self-end rounded px-2 py-0.5 font-medium ${WORKFLOW_STATUS_CHIP[request.status]}`} data-testid="approval-status" data-status={request.status}>
             {statusLabel(t, request.status)}
-          </span>
+          </Tip>
           {request.approvalsNeeded > 0 && (
             <span data-testid="approval-count">{t('workflows.approvals', { count: formatNumber(request.approvalsCount, locale), needed: formatNumber(request.approvalsNeeded, locale) })}</span>
           )}
@@ -76,14 +78,14 @@ export default async function ApprovalPage({ params, searchParams }: { params: P
         </div>
       </div>
 
-      <section className={`${cardClass} mb-4`} aria-labelledby="approval-reason">
+      <HelpCard help="approvals.reason" className={`${cardClass} mb-4`} aria-labelledby="approval-reason">
         <h2 id="approval-reason" className="text-sm font-semibold text-fg-muted">{t('workflows.reason')}</h2>
         <p className="mt-2 whitespace-pre-wrap break-words text-fg" dir="auto" data-testid="approval-reason">
           {request.reason}
         </p>
-      </section>
+      </HelpCard>
 
-      <section className={`${cardClass} mb-4`} aria-labelledby="approval-changes">
+      <HelpCard help="approvals.changes" className={`${cardClass} mb-4`} aria-labelledby="approval-changes">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 id="approval-changes" className="text-lg font-semibold text-fg">{t('workflows.changes')}</h2>
           {changed.length !== request.fields.length && (
@@ -93,10 +95,10 @@ export default async function ApprovalPage({ params, searchParams }: { params: P
           )}
         </div>
         <DiffTable fields={fields} t={t} locale={locale} names={names} />
-      </section>
+      </HelpCard>
 
       {(can.approve || can.reject || can.withdraw || request.status === 'failed' || request.status === 'pending') && (
-        <section className={`${cardClass} mb-4`} data-testid="approval-actions-card">
+        <HelpCard help="approvals.actions" className={`${cardClass} mb-4`} data-testid="approval-actions-card">
           {request.status === 'pending' && !can.approve && can.blocks.length > 0 && (
             <div className="mb-4" data-testid="approval-why-not">
               <h2 className="text-sm font-semibold text-fg">{t('workflows.whyNot')}</h2>
@@ -117,10 +119,10 @@ export default async function ApprovalPage({ params, searchParams }: { params: P
             canRetry={request.status === 'failed' && (request.can as { retry?: boolean } | undefined)?.retry === true}
             actions={{ approve: approveWorkflowRequest, reject: rejectWorkflowRequest, withdraw: withdrawWorkflowRequest, retry: retryWorkflowRequest, comment: commentOnWorkflowRequest }}
           />
-        </section>
+        </HelpCard>
       )}
 
-      <section className={cardClass} aria-labelledby="approval-steps">
+      <HelpCard help="approvals.steps" className={cardClass} aria-labelledby="approval-steps">
         <h2 id="approval-steps" className="text-lg font-semibold text-fg">{t('workflows.steps')}</h2>
         <ol className="mt-3 space-y-3 border-s-2 border-border ps-4" data-testid="approval-steps">
           {request.steps.map((s) => (
@@ -146,7 +148,7 @@ export default async function ApprovalPage({ params, searchParams }: { params: P
           ))}
         </ol>
         <p className="mt-4 text-xs text-fg-subtle">{WORKFLOW_ACTIONS[request.type] ? (locale === 'ar' ? WORKFLOW_ACTIONS[request.type].label.ar : WORKFLOW_ACTIONS[request.type].label.en) : request.type}</p>
-      </section>
+      </HelpCard>
     </div>
   );
 }

@@ -28,7 +28,10 @@ describe('start review', () => {
         [{ entityType: 'video' }, [texts.title, texts.body, texts.start]],
         [{ entityType: 'video', status: 'reviewing' }, [texts.titleOn, texts.on, texts.stop]],
       ] as Array<[Partial<Props>, string[]]>) {
-        const text = JSDOM.fragment(renderToStaticMarkup(element(props, locale) as never)).textContent!;
+        const frag = JSDOM.fragment(renderToStaticMarkup(element(props, locale) as never));
+        // The card's "!" and its bubble are the help, not the card's own text
+        frag.querySelectorAll('[data-testid="card-help"]').forEach((n) => n.remove());
+        const text = frag.textContent!;
         assert.equal(text, shown.join(''));
       }
       assert.ok(m.auditLog.actions.report_review_start && m.auditLog.actions.report_review_stop && m.auditLog.detailKeys.reportId && m.content.errors.already_closed);

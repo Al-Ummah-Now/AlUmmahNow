@@ -14,6 +14,7 @@ import { itemActionsFor, itemHref } from './permissions';
 import { ErrorStatusChip, TestChip, appName, environmentName } from './ui';
 import { needsActionReason, needsActionTitle, retryResultText } from './needs-action-copy';
 
+import { Tip } from '@/components/help/Tip';
 const pagerClass =
   'px-4 py-2 bg-surface border border-border text-fg rounded hover:bg-surface-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
 const chipClass = 'px-2 py-0.5 text-xs rounded bg-surface-2 border border-border text-fg-muted whitespace-nowrap';
@@ -89,7 +90,7 @@ export function NeedsActionCauses({ data, filters, role, t, locale, webOrigin }:
                   <div className="col-span-2" data-testid="cause-latest-retry">
                     <dt className="text-fg-muted">{t('errorsPage.causeLatestRetry')}</dt>
                     <dd className="text-fg break-words">
-                      <span title={cause.last_attempt_result}>{retryResultText(t, cause.last_attempt_result)}</span>
+                      <Tip help="errors.retry-result" detail={cause.last_attempt_result}>{retryResultText(t, cause.last_attempt_result)}</Tip>
                       {cause.last_attempt_at && (
                         <span className="text-fg-muted">
                           <Sep locale={locale} />
@@ -136,14 +137,14 @@ export function NeedsActionCauses({ data, filters, role, t, locale, webOrigin }:
                             {item.last_attempt_result && (
                               <>
                                 <Sep locale={locale} />
-                                <span title={item.last_attempt_result}>{retryResultText(t, item.last_attempt_result)}</span>
+                                <Tip help="errors.retry-result" detail={item.last_attempt_result}>{retryResultText(t, item.last_attempt_result)}</Tip>
                               </>
                             )}
                           </p>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
                           {/* Every listed item is open; only "retrying" says something (an "Open" chip read as a button) */}
-                          {item.status !== 'open' && <ErrorStatusChip status={item.status} label={translateDynamic(t, 'itemStatus', item.status)} testId="cause-item-status" />}
+                          {item.status !== 'open' && <ErrorStatusChip status={item.status} label={translateDynamic(t, 'itemStatus', item.status)} testId="cause-item-status" help="errors.item-status" />}
                           {buttons.length > 0 && <NeedsActionItemButtons id={item.id} actions={buttons} retryLabel={reporterLabel(item.retry_label, locale)} />}
                         </div>
                       </li>

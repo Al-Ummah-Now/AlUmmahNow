@@ -2,7 +2,7 @@
 import { before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import * as React from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { renderStatic } from './support/render';
 import { formatHour, hourDate } from '../src/i18n/translate';
 
 // tsx compiles the component's JSX to React.createElement (Next uses the automatic runtime)
@@ -17,10 +17,9 @@ before(async () => {
 const hours = (counts: number[]) => counts.map((occurrences, i) => ({ hour: `2026-11-11T${String(i).padStart(2, '0')}`, occurrences }));
 
 function render(counts: number[], locale: 'en' | 'ar' = 'en', axisNote?: string) {
-  return renderToStaticMarkup(React.createElement(HourlyChart as unknown as React.FC<Parameters<Chart>[0]>, {
+  return renderStatic(React.createElement(HourlyChart as unknown as React.FC<Parameters<Chart>[0]>, {
     hours: hours(counts),
     label: 'Occurrences',
-    barTitle: (h: { hour: string; occurrences: number }) => `${formatHour(h.hour, locale)}: ${h.occurrences}`,
     locale,
     // Pinned to UTC: these tests are about bucket labels, not zones (pages pass the viewer's zone)
     hourLabel: (hour: string) => formatHour(hour, locale, 'UTC'),
@@ -29,7 +28,7 @@ function render(counts: number[], locale: 'en' | 'ar' = 'en', axisNote?: string)
     countHeading: 'Occurrences',
     emptyText: 'No occurrences in the last 48 hours.',
     axisNote,
-  }));
+  }), locale);
 }
 
 const ticks = (html: string) => [...html.matchAll(/data-testid="error-hourly-y-tick">([^<]*)</g)].map((m) => m[1].replace(/[  ]/g, ' '));
@@ -61,6 +60,18 @@ describe('HourlyChart', () => {
     const html = render([0, 0, 0]);
     assert.deepEqual(ticks(html), ['0', '1']);
     assert.match(html, /data-testid="error-hourly-empty"/);
+  });
+
+  it('gives every bar a tooltip with its hour and count, in words and the reader’s digits', () => {
+    const tips = (html: string) => [...html.matchAll(/data-tip="([^"]*)"/g)].map((m) => m[1]);
+    const en = tips(render([1, 0, 12]));
+    assert.equal(en.length, 3);
+    assert.match(en[0], /1 occurrence$/);
+    assert.match(en[2], /12 occurrences$/);
+    assert.match(render([1, 2]), /class="aun-chart-tips[^"]*"[^>]*data-testid="error-hourly-bars"/);
+    const ar = tips(render([1, 2, 12], 'ar'));
+    assert.match(ar[0], /مرة واحدة$/);
+    assert.match(ar[2], /١٢ مرة$/);
   });
 
   it('uses Arabic digits in Arabic', () => {

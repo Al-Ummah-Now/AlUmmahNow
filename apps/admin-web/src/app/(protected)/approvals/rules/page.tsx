@@ -13,6 +13,8 @@ import { getNames } from '@/lib/api/audit';
 import { permissionLabel, ruleSummary, scopeName } from '@/lib/workflows';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 
+import { HelpCard } from '@/components/help/HelpCard';
+import { Tip } from '@/components/help/Tip';
 export const dynamic = 'force-dynamic';
 
 /**
@@ -66,7 +68,7 @@ export default async function ApprovalRulesPage({ searchParams }: { searchParams
       <div id={settingAnchorId('approvals-rules')} className={`space-y-6 ${SETTING_SECTION_CLASS}`}>
         <RelatedSettings settingId="approvals-rules" className="rounded-lg border border-border bg-surface p-4" />
         {WORKFLOW_DOMAINS.filter((d) => byDomain.has(d)).map((domain) => (
-          <section key={domain} className={cardClass} aria-labelledby={`rules-${domain}`} data-testid={`approval-rules-${domain}`}>
+          <HelpCard help="approvals.rules" key={domain} className={cardClass} aria-labelledby={`rules-${domain}`} data-testid={`approval-rules-${domain}`}>
             <h2 id={`rules-${domain}`} className="text-lg font-semibold text-fg">{translateDynamic(t, 'workflows.domain', domain)}</h2>
             <ul className="mt-3 divide-y divide-border">
               {byDomain.get(domain)!.map(({ action, rule }, i, rows) => {
@@ -83,9 +85,9 @@ export default async function ApprovalRulesPage({ searchParams }: { searchParams
                         {name}
                         {action.scoped && (
                           // inline-block: an Arabic name ending in a joining letter must not join the chip's first one
-                          <span className="ms-2 inline-block rounded border border-border px-1.5 py-0.5 text-xs text-fg-muted" dir={scopeName(action.type, rule.scope, locale)?.named === false ? 'ltr' : undefined} data-testid="approval-rule-scope">
+                          <Tip help="approvals.rule-scope" className="ms-2 inline-block rounded border border-border px-1.5 py-0.5 text-xs text-fg-muted" dir={scopeName(action.type, rule.scope, locale)?.named === false ? 'ltr' : undefined} data-testid="approval-rule-scope">
                             {scopeName(action.type, rule.scope, locale)?.text ?? t('workflows.rules.scopeDefault')}
-                          </span>
+                          </Tip>
                         )}
                       </h3>
                       <p className="mt-1 text-sm text-fg-muted" data-testid="approval-rule-summary">{ruleSummary(rule.config, t, locale, perm)}</p>
@@ -122,10 +124,10 @@ export default async function ApprovalRulesPage({ searchParams }: { searchParams
                 );
               })}
             </ul>
-          </section>
+          </HelpCard>
         ))}
         {historyType && (
-          <section id="history" className={cardClass} aria-labelledby="rules-history" data-testid="approval-rule-versions">
+          <HelpCard help="approvals.rule-history" id="history" className={cardClass} aria-labelledby="rules-history" data-testid="approval-rule-versions">
             <h2 id="rules-history" className="text-lg font-semibold text-fg">{t('workflows.rules.historyTitle')}</h2>
             {!versions && <p className="mt-2 text-sm text-fg-muted" data-testid="approval-rule-versions-error">{t('workflows.rules.loadFailed')}</p>}
             {versions && versions.length === 0 && <p className="mt-2 text-sm text-fg-muted">{t('workflows.rules.historyEmpty')}</p>}
@@ -146,7 +148,7 @@ export default async function ApprovalRulesPage({ searchParams }: { searchParams
                 ))}
               </ol>
             )}
-          </section>
+          </HelpCard>
         )}
       </div>
     </div>

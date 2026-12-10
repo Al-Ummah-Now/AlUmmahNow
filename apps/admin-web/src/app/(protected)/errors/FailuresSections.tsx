@@ -397,7 +397,7 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
             </p>
           )}
           {data.videos.length === 0 ? (
-            <div className={`${cardClass} text-center text-fg-muted`} data-testid="errors-videos-empty">{t('errorsPage.videosEmpty')}</div>
+            <div data-help-exempt="an empty state: its text says there is nothing to show" className={`${cardClass} text-center text-fg-muted`} data-testid="errors-videos-empty">{t('errorsPage.videosEmpty')}</div>
           ) : (
             <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
               <table className="w-full" data-testid="errors-videos">
@@ -442,7 +442,7 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
           {data.deadLettersUnavailable ? (
             <SectionLoadError testId="errors-dead-error" message={t('errorsPage.deadLoadFailed')} retry={t('common.retry')} />
           ) : data.deadLetters.length === 0 ? (
-            <div className={`${cardClass} text-center text-fg-muted`} data-testid="errors-dead-empty">{t('errorsPage.deadEmpty')}</div>
+            <div data-help-exempt="an empty state: its text says there is nothing to show" className={`${cardClass} text-center text-fg-muted`} data-testid="errors-dead-empty">{t('errorsPage.deadEmpty')}</div>
           ) : (
             <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
               <table className="w-full" data-testid="errors-dead">
@@ -478,7 +478,7 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
           {data.erasureDeadLettersUnavailable ? (
             <SectionLoadError testId="errors-erasure-error" message={t('errorsPage.erasureLoadFailed')} retry={t('common.retry')} />
           ) : (data.erasureDeadLetters ?? []).length === 0 ? (
-            <div className={`${cardClass} text-center text-fg-muted`} data-testid="errors-erasure-empty">{t('errorsPage.erasureEmpty')}</div>
+            <div data-help-exempt="an empty state: its text says there is nothing to show" className={`${cardClass} text-center text-fg-muted`} data-testid="errors-erasure-empty">{t('errorsPage.erasureEmpty')}</div>
           ) : (
             <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
               <table className="w-full" data-testid="errors-erasure">
@@ -538,7 +538,7 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
             <Link href="/media/thumbnails" className={linkClass}>{t('errorsPage.openThumbnails')}</Link>
           </div>
           {(data.thumbnailRuns ?? []).length === 0 ? (
-            <div className={`${cardClass} text-center text-fg-muted`} data-testid="errors-thumbs-empty">{t('errorsPage.thumbRunsEmpty')}</div>
+            <div data-help-exempt="an empty state: its text says there is nothing to show" className={`${cardClass} text-center text-fg-muted`} data-testid="errors-thumbs-empty">{t('errorsPage.thumbRunsEmpty')}</div>
           ) : (
             <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
               <table className="w-full" data-testid="errors-thumbs">
@@ -577,7 +577,7 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
             <p className="mt-1 text-sm text-fg-muted">{fillNodes(t('errorsPage.thumbFlaggedHint'), { when: <LocalTime value={data.thumbnailFlagged.checkedAt} withTime /> })}</p>
           </div>
           {data.thumbnailFlagged.items.length === 0 ? (
-            <div className={`${cardClass} text-center text-fg-muted`} data-testid="errors-thumb-flagged-empty">{t('errorsPage.thumbFlaggedEmpty')}</div>
+            <div data-help-exempt="an empty state: its text says there is nothing to show" className={`${cardClass} text-center text-fg-muted`} data-testid="errors-thumb-flagged-empty">{t('errorsPage.thumbFlaggedEmpty')}</div>
           ) : (
             <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
               <table className="w-full" data-testid="errors-thumb-flagged">
@@ -615,7 +615,7 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
             <Link href="/media/formats" className={linkClass}>{t('errorsPage.openFormats')}</Link>
           </div>
           {formatFlagged.items.length === 0 ? (
-            <div className={`${cardClass} text-center text-fg-muted`} data-testid="errors-format-empty">{t('errorsPage.formatEmpty')}</div>
+            <div data-help-exempt="an empty state: its text says there is nothing to show" className={`${cardClass} text-center text-fg-muted`} data-testid="errors-format-empty">{t('errorsPage.formatEmpty')}</div>
           ) : (
             <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
               <table className="w-full" data-testid="errors-format">
@@ -653,7 +653,7 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
             <Link href="/contact?status=send_failed" className={linkClass}>{t('errorsPage.openContact')}</Link>
           </div>
           {contactFailed.messages.length === 0 ? (
-            <div className={`${cardClass} text-center text-fg-muted`} data-testid="errors-contact-empty">{t('errorsPage.contactEmpty')}</div>
+            <div data-help-exempt="an empty state: its text says there is nothing to show" className={`${cardClass} text-center text-fg-muted`} data-testid="errors-contact-empty">{t('errorsPage.contactEmpty')}</div>
           ) : (
             <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
               <table className="w-full" data-testid="errors-contact">
@@ -695,7 +695,7 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
           {!failedJobs ? (
             <SectionLoadError testId="errors-jobs-error" message={t('jobs.panelUnknown')} retry={t('common.retry')} />
           ) : failedJobs.length === 0 ? (
-            <div className={`${cardClass} text-center text-fg-muted`} data-testid="errors-jobs-empty">{t('jobs.emptyFailed')}</div>
+            <div data-help-exempt="an empty state: its text says there is nothing to show" className={`${cardClass} text-center text-fg-muted`} data-testid="errors-jobs-empty">{t('jobs.emptyFailed')}</div>
           ) : (
             <JobsTable jobs={failedJobs} permissions={jobPermissions} testId="errors-jobs" />
           )}

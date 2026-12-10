@@ -68,7 +68,7 @@ export default async function CommunityPage({ searchParams }: { searchParams: Pr
                     <td role="cell" className={cardTable.cell}>
                       <p className="text-fg text-sm whitespace-pre-wrap break-words max-w-prose line-clamp-4">{p.text ? <bdi>{p.text}</bdi> : <span className="italic text-fg-muted">{t('content.noText')}</span>}</p>
                       <div className="mt-1 flex flex-wrap items-center gap-1">
-                        {p.type && <Chip tone="neutral">{translateDynamic(t, 'community.postTypes', p.type)}</Chip>}
+                        {p.type && <Chip tone="neutral" help="community.post-type">{translateDynamic(t, 'community.postTypes', p.type)}</Chip>}
                       </div>
                       {/* Phone: the channel, likes, comments and date (their columns are hidden) */}
                       <MetaLine locale={locale}
