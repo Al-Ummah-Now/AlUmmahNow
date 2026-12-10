@@ -23,7 +23,7 @@ export default async function LoginPage({ searchParams }: PageProps) {
 
     return (
       <PublicShell>
-        <div className="bg-surface border border-border rounded-lg p-8 max-w-md w-full">
+        <div data-help-exempt="the sign-in box, before any admin page" className="bg-surface border border-border rounded-lg p-8 max-w-md w-full">
           <div className="text-center mb-8">
             <h1 className="text-2xl font-bold text-fg">{t('common.appName')}</h1>
             <p className="text-fg-muted mt-2">{t('common.adminPanel')}</p>

@@ -448,7 +448,7 @@ export function Autocomplete({
             className={`${fieldClass} w-full text-ellipsis`}
             data-testid={testId ? `${testId}-input` : undefined}
           />
-          <div
+          <div data-help-exempt="the suggestions popup, not a card"
             ref={popupRef}
             hidden={!expanded || (none && showStatus)}
             // Scrolling, it would be a tab stop before Retry
@@ -623,7 +623,7 @@ function OptionContent({ option, kind, current, showIds = true }: { option: Auto
           </span>
           <InvitedBadge suggestion={s} />
           {current === s.id && (
-            <span className="shrink-0 rounded-full border border-border bg-surface-2 px-2 text-xs text-fg-muted" data-testid="autocomplete-current">
+            <span data-help-exempt="inside a suggestion (an option), which takes no other control" className="shrink-0 rounded-full border border-border bg-surface-2 px-2 text-xs text-fg-muted" data-testid="autocomplete-current">
               {t('autocomplete.current')}
             </span>
           )}
@@ -669,7 +669,7 @@ function PickedCard({
   const { t } = useLanguage();
   const { id, item, missing } = picked;
   return (
-    <div
+    <div data-help-exempt="the field's chosen value, inside its form"
       className="flex flex-wrap items-center justify-between gap-3 rounded border border-border bg-surface-2 p-3"
       data-testid={testId ? `${testId}-selected` : undefined}
       data-id={id}
@@ -715,7 +715,7 @@ function InvitedBadge({ suggestion }: { suggestion: Pick<AdminSuggestion, 'badge
   const { t } = useLanguage();
   if (suggestion.badge !== 'invited') return null;
   return (
-    <span className="shrink-0 rounded-full border border-border bg-surface-2 px-2 text-xs text-fg-muted" data-testid="autocomplete-badge-invited">
+    <span data-help-exempt="inside a suggestion (an option), which takes no other control" className="shrink-0 rounded-full border border-border bg-surface-2 px-2 text-xs text-fg-muted" data-testid="autocomplete-badge-invited">
       {t('autocomplete.badges.invited')}
     </span>
   );

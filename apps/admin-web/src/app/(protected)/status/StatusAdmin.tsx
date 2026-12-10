@@ -22,6 +22,7 @@ import type { LocalizedPair } from '@/lib/localized';
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
 import { Sep } from '@/components/Sep';
+import { HelpCard } from '@/components/help/HelpCard';
 type Kind = 'incident' | 'maintenance';
 const labelClass = 'block text-sm font-medium text-fg mb-1';
 
@@ -110,7 +111,7 @@ export function NewIncidentForm() {
   }
 
   return (
-    <section className={`${cardClass} mb-6`} aria-labelledby="status-new-title" data-testid="status-new">
+    <HelpCard help="status.new" className={`${cardClass} mb-6`} aria-labelledby="status-new-title" data-testid="status-new">
       <h2 id="status-new-title" className="text-lg font-semibold text-fg mb-3">{t('statusPage.new.title')}</h2>
       <form onSubmit={submit} className="space-y-4" data-testid="status-new-form">
         <fieldset>
@@ -173,7 +174,7 @@ export function NewIncidentForm() {
           {busy === 'create' ? t('content.working') : t(kind === 'incident' ? 'statusPage.new.postIncident' : 'statusPage.new.schedule')}
         </button>
       </form>
-    </section>
+    </HelpCard>
   );
 }
 
@@ -236,7 +237,7 @@ export function IncidentCard({ incident, open }: { incident: StatusIncident; ope
   const title = locale === 'ar' ? incident.titleAr : incident.titleEn;
   const names = incident.components.map((id) => STATUS_COMPONENTS.find((c) => c.id === id)?.[locale === 'ar' ? 'ar' : 'en'] ?? id);
   return (
-    <article className={`${cardClass} mb-4`} data-testid="status-incident" data-id={incident.id} data-status={incident.status}>
+    <HelpCard as="article" help="status.incident" className={`${cardClass} mb-4`} data-testid="status-incident" data-id={incident.id} data-status={incident.status}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="text-lg font-semibold text-fg" dir="auto">{title}</h3>
@@ -273,7 +274,7 @@ export function IncidentCard({ incident, open }: { incident: StatusIncident; ope
         ))}
       </ol>
       {open && <UpdateForm incident={incident} />}
-    </article>
+    </HelpCard>
   );
 }
 

@@ -6,6 +6,8 @@ import { canManageNewsletter } from '@/lib/roles';
 import { getI18n } from '@/i18n/server';
 import { type MessageKey } from '@/i18n/translate';
 import { ErrorAlert, cardClass, linkClass } from '@/components/ui';
+import { HelpCard } from '@/components/help/HelpCard';
+import { Tip } from '@/components/help/Tip';
 import { logger } from '@/lib/logger';
 import { AdminApiError } from '@/lib/api/errors';
 import { getNewsletterIssue, listNewsletterIssues } from '@/lib/api/newsletter';
@@ -93,7 +95,7 @@ export default async function NewsletterPage({ searchParams }: PageProps) {
                           <Link className={linkClass} href={`/newsletter?issue=${encodeURIComponent(i.id)}`}>{subjectOf(i)}</Link>{' '}
                           <MissingLanguageBadge pairs={[{ en: i.subject_en, ar: i.subject_ar }, { en: i.body_en, ar: i.body_ar }]} />
                         </th>
-                        <td role="cell" className={`p-2 max-md:p-0 font-medium ${ISSUE_TONE[i.status]}`}>{t(`newsletter.issueStatuses.${i.status}` as MessageKey)}</td>
+                        <td role="cell" className={`p-2 max-md:p-0 font-medium ${ISSUE_TONE[i.status]}`}><Tip help="newsletter.issue-status">{t(`newsletter.issueStatuses.${i.status}` as MessageKey)}</Tip></td>
                         <td role="cell" className={`p-2 max-md:p-0 text-end tabular-nums text-fg-muted ${i.status === 'draft' ? 'max-md:hidden' : ''}`}>{i.status === 'draft' ? '—' : <><span className="md:hidden">{t('newsletter.cols.delivered')} </span>{number(i.counts.sent + i.counts.sunk)}</>}</td>
                         <td role="cell" className="p-2 max-md:p-0 whitespace-nowrap text-fg-muted max-md:ms-auto"><LocalTime value={i.finished_at ?? i.send_started_at ?? i.updated_at} withTime /></td>
                       </tr>
@@ -114,10 +116,10 @@ export default async function NewsletterPage({ searchParams }: PageProps) {
           {issue.status === 'draft' ? (
             <IssueEditor issue={issue} confirmed={issue.subscribers.confirmed} />
           ) : (
-            <section className={`${cardClass} mb-6`} aria-labelledby="newsletter-issue-title" data-testid="newsletter-issue" data-status={issue.status}>
+            <HelpCard help="newsletter.issue" className={`${cardClass} mb-6`} aria-labelledby="newsletter-issue-title" data-testid="newsletter-issue" data-status={issue.status}>
               <h2 id="newsletter-issue-title" className="text-lg font-semibold text-fg mb-1">{subjectOf(issue)}</h2>
               <p className={`text-sm font-medium mb-4 ${ISSUE_TONE[issue.status]}`} data-testid="newsletter-issue-status">
-                {t(`newsletter.issueStatuses.${issue.status}` as MessageKey)}
+                <Tip help="newsletter.issue-status">{t(`newsletter.issueStatuses.${issue.status}` as MessageKey)}</Tip>
                 {issue.send_started_at ? <><Sep /><LocalTime value={issue.send_started_at} withTime /></> : null}
               </p>
               <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5 mb-4" data-testid="newsletter-delivery">
@@ -141,7 +143,7 @@ export default async function NewsletterPage({ searchParams }: PageProps) {
                   </article>
                 ))}
               </div>
-            </section>
+            </HelpCard>
           )}
         </>
       )}

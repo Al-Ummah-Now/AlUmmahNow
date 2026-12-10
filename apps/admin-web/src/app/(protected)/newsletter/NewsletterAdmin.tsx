@@ -10,6 +10,7 @@ import { useRouter } from 'next/navigation';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { ActionFeedback, ConfirmButton, useContentAction } from '@/components/content/actions';
 import { cardClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
+import { HelpCard } from '@/components/help/HelpCard';
 import { createNewsletterIssue, deleteNewsletterIssue, deleteNewsletterSubscriber, saveNewsletterIssue, sendNewsletterIssue } from '@/lib/api/newsletter';
 import type { NewsletterIssueContent } from '@/lib/api/newsletter-types';
 import { LocalizedFieldPair } from '@/components/localized/LocalizedFieldPair';
@@ -69,7 +70,7 @@ export function IssueEditor({ issue, confirmed }: { issue: (NewsletterIssueConte
   );
 
   return (
-    <section className={`${cardClass} mb-6`} aria-labelledby={`${id}-title`} data-testid="newsletter-editor">
+    <HelpCard help="newsletter.editor" className={`${cardClass} mb-6`} aria-labelledby={`${id}-title`} data-testid="newsletter-editor">
       <h2 id={`${id}-title`} className="text-lg font-semibold text-fg mb-1">{issue ? t('newsletter.editTitle') : t('newsletter.newTitle')}</h2>
       {/* The action row sits outside the form: ConfirmButton's dialog is a form of its own */}
       <form
@@ -120,7 +121,7 @@ export function IssueEditor({ issue, confirmed }: { issue: (NewsletterIssueConte
         {complete && confirmed === 0 && <p className="text-sm text-fg-muted" data-testid="newsletter-no-subscribers">{t('newsletter.noConfirmed')}</p>}
         <ActionFeedback error={error} message={message} testId="newsletter-feedback" />
       </div>
-    </section>
+    </HelpCard>
   );
 }
 

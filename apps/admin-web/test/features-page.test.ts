@@ -203,7 +203,7 @@ describe('Features page render', () => {
       k === 'upload' ? { enabled: false, effective: false, updatedBy: { id: 'u', name: 'Fatima Rahman' }, updatedAt: '2026-11-22T15:28:00Z' } : k === 'youtubeImport' ? { effective: false, blockedBy: ['upload'] } : {},
     );
     const html = render(items);
-    assert.match(html, /Changed by <bdi>Fatima Rahman<\/bdi>, <time/);
+    assert.match(html, /Changed by <bdi>Fatima Rahman<\/bdi>, (?:<span class="aun-tip[^>]*>)?<time/);
     assert.match(html, /Off while Uploads is off\./);
     assert.doesNotMatch(html, /data-testid="features-read-only"/);
     const ro = render(all((k) => ({ canToggle: false, ...(k === 'upload' ? {} : {}) })), 'en', false);
@@ -213,14 +213,14 @@ describe('Features page render', () => {
 
   it('a change by an account with no name (admin-api sends name: null) says "an admin", never an empty name', () => {
     const items = all((k) => (k === 'newsletter' ? { updatedBy: { id: 'u', name: null }, updatedAt: '2026-11-22T15:28:00Z' } : {}));
-    assert.match(render(items), /Changed by <bdi>an admin<\/bdi>, <time/);
-    assert.match(render(items, 'ar'), /<bdi>أحد المشرفين<\/bdi>، <time/);
+    assert.match(render(items), /Changed by <bdi>an admin<\/bdi>, (?:<span class="aun-tip[^>]*>)?<time/);
+    assert.match(render(items, 'ar'), /<bdi>أحد المشرفين<\/bdi>، (?:<span class="aun-tip[^>]*>)?<time/);
   });
 
   it('Arabic: right words, «،» in the status line, never «·»', () => {
     const html = render(all((k) => (k === 'newsletter' ? { updatedBy: { id: 'u', name: 'Yusuf Ali' }, updatedAt: '2026-11-22T15:28:00Z' } : {})), 'ar');
     assert.match(html, /الميزات/);
-    assert.match(html, /آخر تغيير بواسطة <bdi>Yusuf Ali<\/bdi>، <time/);
+    assert.match(html, /آخر تغيير بواسطة <bdi>Yusuf Ali<\/bdi>، (?:<span class="aun-tip[^>]*>)?<time/);
     assert.doesNotMatch(html, /·/);
     const line = renderToStaticMarkup(React.createElement(Provider, { locale: 'ar', theme: 'dark' }, React.createElement(FeatureStatusLine, { featureKey: 'captionsTranscribe', item: { effective: true } })) as never);
     assert.match(line, /«التفريغ النصي» مفعّلة<span[^>]*>،<\/span>/, 'the comma touches the word before it');

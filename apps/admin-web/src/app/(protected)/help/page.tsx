@@ -29,7 +29,7 @@ export default async function AdminHelpPage({ searchParams }: { searchParams: Pr
       <HelpSearch items={items} defaultValue={q} />
 
       {q && (
-        <section className="aun-card-pad bg-surface border border-border mt-6 rounded-[var(--aun-radius-card)]" aria-labelledby="help-results-title" data-testid="help-results">
+        <section data-help-exempt="the guide's own search results" className="aun-card-pad bg-surface border border-border mt-6 rounded-[var(--aun-radius-card)]" aria-labelledby="help-results-title" data-testid="help-results">
           <h2 id="help-results-title" className="text-lg font-semibold text-fg">
             {matches.length ? t('adminHelp.matches', { count: matches.length }) : t('adminHelp.noMatches', { query: q })}
           </h2>

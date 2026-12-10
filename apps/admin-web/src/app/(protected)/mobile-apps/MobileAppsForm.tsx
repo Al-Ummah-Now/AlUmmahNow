@@ -24,6 +24,8 @@ import { Select } from '@/components/select/Select';
 
 import { LocalTime } from '@/components/LocalTime';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { HelpCard } from '@/components/help/HelpCard';
+import { Tip } from '@/components/help/Tip';
 const ROLE_LABEL: Record<MobileAppRole, MessageKey> = {
   viewer: 'mobileApps.roleViewer',
   studio: 'mobileApps.roleStudio',
@@ -166,19 +168,19 @@ export function MobileAppsForm({
   const check = 'mt-1 h-4 w-4 shrink-0 accent-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
   const smallButton = 'text-sm px-3 py-1.5 rounded border border-border bg-surface-2 hover:bg-surface-hover text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50';
   const served = (on: boolean, testId: string) => (
-    <span
+    <Tip help="mobile-apps.served"
       data-testid={testId}
       data-served={on}
       className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium border ${on ? 'border-transparent bg-chip-resolved-bg text-chip-resolved-fg' : 'border-border text-fg-muted bg-surface-2'}`}
     >
       {on ? t('mobileApps.served') : t('mobileApps.notServed')}
-    </span>
+    </Tip>
   );
 
   return (
     <form onSubmit={save} noValidate className="space-y-6" data-testid="mobile-apps-form" data-default={state.isDefault}>
       {/* Apple */}
-      <section id={settingAnchorId('mobile-apps-apple')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-apple`}>
+      <HelpCard help="mobile-apps.apple" id={settingAnchorId('mobile-apps-apple')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-apple`}>
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <h2 id={`${ids}-apple`} className="text-lg font-semibold text-fg">{t('mobileApps.appleTitle')}</h2>
           {served(!!aasa, 'mobile-apps-aasa-status')}
@@ -290,10 +292,10 @@ export function MobileAppsForm({
           </div>
         </fieldset>
         <RelatedSettings settingId="mobile-apps-apple" />
-      </section>
+      </HelpCard>
 
       {/* Android */}
-      <section id={settingAnchorId('mobile-apps-android')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-android`}>
+      <HelpCard help="mobile-apps.android" id={settingAnchorId('mobile-apps-android')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-android`}>
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <h2 id={`${ids}-android`} className="text-lg font-semibold text-fg">{t('mobileApps.androidTitle')}</h2>
           {served(!!links, 'mobile-apps-assetlinks-status')}
@@ -376,10 +378,10 @@ export function MobileAppsForm({
           </div>
         </fieldset>
         <RelatedSettings settingId="mobile-apps-android" />
-      </section>
+      </HelpCard>
 
       {/* Requiring a proof */}
-      <section id={settingAnchorId('mobile-apps-enforce')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-enforce`}>
+      <HelpCard help="mobile-apps.enforce" id={settingAnchorId('mobile-apps-enforce')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-enforce`}>
         <h2 id={`${ids}-enforce`} className="text-lg font-semibold text-fg mb-2">{t('mobileApps.enforceTitle')}</h2>
         <p className="text-sm text-fg-muted mb-3">{t('mobileApps.enforceHint')}</p>
         <fieldset disabled={disabled}>
@@ -402,10 +404,10 @@ export function MobileAppsForm({
           })}
         </p>
         <RelatedSettings settingId="mobile-apps-enforce" />
-      </section>
+      </HelpCard>
 
       {/* What the site serves */}
-      <section className={cardClass} aria-labelledby={`${ids}-files`}>
+      <HelpCard help="mobile-apps.files" className={cardClass} aria-labelledby={`${ids}-files`}>
         <h2 id={`${ids}-files`} className="text-lg font-semibold text-fg mb-2">{t('mobileApps.filesTitle')}</h2>
         <p className="text-sm text-fg-muted mb-4">{t('mobileApps.filesHint')}</p>
         <div className="grid gap-4 lg:grid-cols-2">
@@ -424,7 +426,7 @@ export function MobileAppsForm({
                 )}
               </p>
               {file.doc ? (
-                <pre className="max-h-72 overflow-auto rounded border border-border bg-surface-2 p-3 text-xs text-fg" dir="ltr" tabIndex={0} data-testid={file.testId}>
+                <pre data-help-exempt="a file's contents, inside its card" className="max-h-72 overflow-auto rounded border border-border bg-surface-2 p-3 text-xs text-fg" dir="ltr" tabIndex={0} data-testid={file.testId}>
                   {JSON.stringify(file.doc, null, 2)}
                 </pre>
               ) : (
@@ -433,10 +435,10 @@ export function MobileAppsForm({
             </div>
           ))}
         </div>
-      </section>
+      </HelpCard>
 
       {/* What the short-link domain serves (alummahnow.link) */}
-      <section className={cardClass} aria-labelledby={`${ids}-short-files`} data-testid="mobile-apps-short-links-files">
+      <HelpCard help="mobile-apps.short-links" className={cardClass} aria-labelledby={`${ids}-short-files`} data-testid="mobile-apps-short-links-files">
         <h2 id={`${ids}-short-files`} className="text-lg font-semibold text-fg mb-2">{t('mobileApps.shortLinksFilesTitle')}</h2>
         <p className="text-sm text-fg-muted mb-4">{t('mobileApps.shortLinksFilesHint')}</p>
         <div className="grid gap-4 lg:grid-cols-2">
@@ -458,7 +460,7 @@ export function MobileAppsForm({
                 {served(!!file.doc, file.statusTestId)}
               </div>
               {file.doc ? (
-                <pre className="max-h-72 overflow-auto rounded border border-border bg-surface-2 p-3 text-xs text-fg" dir="ltr" tabIndex={0} data-testid={file.testId}>
+                <pre data-help-exempt="a file's contents, inside its card" className="max-h-72 overflow-auto rounded border border-border bg-surface-2 p-3 text-xs text-fg" dir="ltr" tabIndex={0} data-testid={file.testId}>
                   {JSON.stringify(file.doc, null, 2)}
                 </pre>
               ) : (
@@ -467,7 +469,7 @@ export function MobileAppsForm({
             </div>
           ))}
         </div>
-      </section>
+      </HelpCard>
 
       <div className="space-y-3">
         <p className="text-sm text-fg-muted" data-testid="mobile-apps-last-changed">
@@ -500,7 +502,7 @@ export function MobileAppsForm({
         <p role="status" className="text-sm text-fg" data-testid="mobile-apps-saved">{notice}</p>
       </div>
 
-      <section className={cardClass} aria-labelledby={`${ids}-history`}>
+      <HelpCard help="mobile-apps.history" className={cardClass} aria-labelledby={`${ids}-history`}>
         <h2 id={`${ids}-history`} className="text-lg font-semibold text-fg mb-2">{t('mobileApps.historyTitle')}</h2>
         {history.length === 0 ? (
           <p className="text-sm text-fg-muted">{t('mobileApps.historyEmpty')}</p>
@@ -511,7 +513,7 @@ export function MobileAppsForm({
             ))}
           </ul>
         )}
-      </section>
+      </HelpCard>
     </form>
   );
 }

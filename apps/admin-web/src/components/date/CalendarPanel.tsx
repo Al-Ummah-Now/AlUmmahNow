@@ -43,7 +43,7 @@ export interface CalendarPanelProps {
 
 /** A chevron toward the start (previous) or the end (next) of the line, mirrored right to left. */
 const chevron = (to: 'start' | 'end') => (
-  <svg aria-hidden="true" viewBox="0 0 24 24" className={`size-5 ${to === 'start' ? 'rtl:rotate-180' : 'rotate-180 rtl:rotate-0'}`} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <svg data-help-exempt="inside a labelled previous or next button" aria-hidden="true" viewBox="0 0 24 24" className={`size-5 ${to === 'start' ? 'rtl:rotate-180' : 'rotate-180 rtl:rotate-0'}`} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <path d="m15 18-6-6 6-6" />
   </svg>
 );
@@ -271,7 +271,7 @@ function Spin({ label, value, max, format, onChange, testId, more, less }: { lab
   return (
     <div className="flex flex-col items-center">
       <button type="button" tabIndex={-1} className={step} aria-label={`${more}: ${label}`} onClick={() => onChange(wrap(value + 1))}>
-        <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2"><path d="m6 15 6-6 6 6" /></svg>
+        <svg data-help-exempt="inside a labelled step button" aria-hidden="true" viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2"><path d="m6 15 6-6 6 6" /></svg>
       </button>
       <div
         role="spinbutton"
@@ -289,7 +289,7 @@ function Spin({ label, value, max, format, onChange, testId, more, less }: { lab
         {format.format(value)}
       </div>
       <button type="button" tabIndex={-1} className={step} aria-label={`${less}: ${label}`} onClick={() => onChange(wrap(value - 1))}>
-        <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2"><path d="m6 9 6 6 6-6" /></svg>
+        <svg data-help-exempt="inside a labelled step button" aria-hidden="true" viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2"><path d="m6 9 6 6 6-6" /></svg>
       </button>
     </div>
   );

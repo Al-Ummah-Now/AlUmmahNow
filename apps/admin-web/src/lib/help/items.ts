@@ -44,6 +44,15 @@ export const HELP_ITEM_ROUTES: Record<HelpItemArea, string> = {
   'age-rules': '/age-rules',
   notifications: '/notifications',
   'profile-emails': '/profile-emails',
+  dashboard: '/dashboard',
+  'web-vitals': '/analytics/web-vitals',
+  'site-visits': '/analytics',
+  discovery: '/discovery',
+  'mobile-apps': '/mobile-apps',
+  newsletter: '/newsletter',
+  social: '/social',
+  status: '/status',
+  sites: '/sites',
 };
 
 export interface HelpItemSection {

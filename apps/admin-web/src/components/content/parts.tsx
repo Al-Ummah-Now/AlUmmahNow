@@ -188,26 +188,15 @@ export function MonoId({ value, max = 14, inControl = false }: { value: string; 
   );
 }
 
-/** A titled card. With `help` (a help id) it carries its "!" (owner rule 2026-12-09); the card coverage test requires it on covered pages. */
-export function SectionCard({ title, children, testId, id, help }: { title: string; children: React.ReactNode; testId?: string; id?: string; help?: HelpId }) {
-  const heading = (
-    <h2 id={id} className="text-lg font-semibold text-fg mb-4">
-      {title}
-    </h2>
-  );
-  if (help) {
-    return (
-      <HelpCard help={help} className={cardClass} aria-labelledby={id} data-testid={testId}>
-        {heading}
-        {children}
-      </HelpCard>
-    );
-  }
+/** A titled card with its "!" (owner rule 2026-12-09): every SectionCard names its help id. */
+export function SectionCard({ title, children, testId, id, help }: { title: string; children: React.ReactNode; testId?: string; id?: string; help: HelpId }) {
   return (
-    <section className={cardClass} aria-labelledby={id} data-testid={testId} data-help-exempt="a SectionCard with no help id: the coverage test requires one on covered pages">
-      {heading}
+    <HelpCard help={help} className={cardClass} aria-labelledby={id} data-testid={testId}>
+      <h2 id={id} className="text-lg font-semibold text-fg mb-4">
+        {title}
+      </h2>
       {children}
-    </section>
+    </HelpCard>
   );
 }
 

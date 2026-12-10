@@ -390,7 +390,7 @@ function PeopleChips({ ids, nameOf, onRemove, testId }: { ids: readonly string[]
   return (
     <ul className="mt-2 flex flex-wrap gap-2" data-testid={testId}>
       {ids.map((uid) => (
-        <li key={uid} className="flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-xs">
+        <li data-help-exempt="a person picked for the rule, with its own remove button; the field's label says what the list is" key={uid} className="flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-xs">
           <span dir="auto">{nameOf(uid)}</span>
           <button type="button" className="min-h-6 min-w-6 rounded-full text-fg-muted hover:text-fg" aria-label={t('workflows.rules.peopleRemove', { name: nameOf(uid) })} onClick={() => onRemove(uid)}>
             ×
