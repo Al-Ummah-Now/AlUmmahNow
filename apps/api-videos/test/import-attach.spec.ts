@@ -341,3 +341,18 @@ describe('overlapping caption cues', () => {
 		assert.deepEqual(h.video().subtitleLanguages, ['en']);
 	});
 });
+
+it('stores both separatorless SRT cues through queued and existing-video imports', async () => {
+	const text = 'word '.repeat(1200).trim();
+	const caption = { language: 'en', content: `\uFEFF1\r0:00:01.5 --> 0:00:03\r${text}\r2\r0:00:03 --> 0:00:05\r${text}` };
+	const expected = `WEBVTT\n\n1\n00:00:01.500 --> 00:00:03.000\n${text}\n\n2\n00:00:03.000 --> 00:00:05.000\n${text}\n`;
+	const queued = harness({ uploadStatus: 'ready' });
+	await queued.init({ captions: [caption] });
+	assert.equal((await runImportAttach(queued.env as never, queued.job())).done, true);
+	assert.equal(queued.env.subtitles.store.get('vid-1/en.vtt'), expected);
+
+	const existing = harness({ uploadStatus: 'ready' });
+	await existing.init({ captions: [caption] });
+	assert.equal(await attachExistingSidecar(existing.env as never, existing.video(), { caption }, 'c'.repeat(32), ADMIN), 'added');
+	assert.equal(existing.env.subtitles.store.get('vid-1/en.vtt'), expected);
+});
