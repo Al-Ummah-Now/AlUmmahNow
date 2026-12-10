@@ -316,7 +316,8 @@ const INLINE_TYPES = new Set(['b', 'i', 'code', 'ref', 'badge', 'link']);
 const BLOCK_TYPES = new Set(['h', 'p', 'ul', 'ol', 'quote', 'callout', 'table', 'codeblock']);
 
 /** Problems with inline text: only known nodes, safe links, at most ADMIN_HELP_MAX_DEPTH deep. */
-function checkInline(nodes: unknown, depth: number, out: string[], at: string): void {
+/** `links`: where each link this admin will not open is also collected (unsafeHelpLinks) */
+function checkInline(nodes: unknown, depth: number, out: string[], at: string, links: string[] | null = null): void {
   if (out.length >= MAX_PROBLEMS) return;
   if (!Array.isArray(nodes)) return void out.push(`${at}: text is not a list`);
   if (depth > ADMIN_HELP_MAX_DEPTH) return void out.push(`${at}: text is nested more than ${ADMIN_HELP_MAX_DEPTH} deep`);
@@ -335,14 +336,18 @@ function checkInline(nodes: unknown, depth: number, out: string[], at: string): 
     if (n.t === 'badge' && !isOneOf(n.tone, ADMIN_HELP_BADGE_TONES)) out.push(`${at}: a badge has an unknown tone`);
     if (n.t === 'link') {
       const ok = n.to === 'page' || n.to === 'term' ? isStr(n.id) && (n.anchor === null || n.anchor === undefined || (isStr(n.anchor) && ANCHOR.test(n.anchor))) : n.to === 'admin' ? isSafeAdminPath(n.path) : n.to === 'external' ? isSafeHelpUrl(n.url) : false;
-      if (!ok) out.push(`${at}: a link this admin will not open (${show(n.url ?? n.path ?? n.to, 80)})`);
+      if (!ok) {
+        const target = show(n.url ?? n.path ?? n.to, 80);
+        out.push(`${at}: a link this admin will not open (${target})`);
+        links?.push(target);
+      }
     }
-    checkInline(n.c, depth + 1, out, at);
+    checkInline(n.c, depth + 1, out, at, links);
   }
 }
 
 /** Problems with a block tree: only known blocks, at most ADMIN_HELP_MAX_DEPTH deep. */
-function checkBlocks(blocks: unknown, depth: number, out: string[], at: string): void {
+function checkBlocks(blocks: unknown, depth: number, out: string[], at: string, links: string[] | null = null): void {
   if (out.length >= MAX_PROBLEMS) return;
   if (!Array.isArray(blocks)) return void out.push(`${at}: the body is not a list`);
   if (depth > ADMIN_HELP_MAX_DEPTH) return void out.push(`${at}: blocks are nested more than ${ADMIN_HELP_MAX_DEPTH} deep`);
@@ -352,10 +357,10 @@ function checkBlocks(blocks: unknown, depth: number, out: string[], at: string):
     switch (b.t) {
       case 'h':
         if ((b.level !== 2 && b.level !== 3) || !isStr(b.id) || !ANCHOR.test(b.id)) out.push(`${at}: a heading is malformed`);
-        checkInline(b.c, depth + 1, out, at);
+        checkInline(b.c, depth + 1, out, at, links);
         break;
       case 'p':
-        checkInline(b.c, depth + 1, out, at);
+        checkInline(b.c, depth + 1, out, at, links);
         break;
       case 'ul':
       case 'ol':
@@ -368,30 +373,30 @@ function checkBlocks(blocks: unknown, depth: number, out: string[], at: string):
             out.push(`${at}: a list item is malformed`);
             break;
           }
-          checkInline(it.c, depth + 1, out, at);
+          checkInline(it.c, depth + 1, out, at, links);
           if (it.sub !== undefined) {
             if (!isObj(it.sub) || (it.sub.t !== 'ul' && it.sub.t !== 'ol')) out.push(`${at}: a nested list is malformed`);
-            else checkBlocks([it.sub], depth + 1, out, at);
+            else checkBlocks([it.sub], depth + 1, out, at, links);
           }
         }
         break;
       case 'quote':
       case 'callout':
         if (b.t === 'callout' && !isOneOf(b.kind, ADMIN_HELP_CALLOUTS)) out.push(`${at}: a callout has an unknown kind`);
-        checkBlocks(b.c, depth + 1, out, at);
+        checkBlocks(b.c, depth + 1, out, at, links);
         break;
       case 'table':
         if (!Array.isArray(b.head) || !Array.isArray(b.rows) || !Array.isArray(b.align)) {
           out.push(`${at}: a table is malformed`);
           break;
         }
-        for (const cell of b.head as unknown[]) checkInline(cell, depth + 1, out, at);
+        for (const cell of b.head as unknown[]) checkInline(cell, depth + 1, out, at, links);
         for (const row of b.rows as unknown[]) {
           if (!Array.isArray(row)) {
             out.push(`${at}: a table row is malformed`);
             break;
           }
-          for (const cell of row) checkInline(cell, depth + 1, out, at);
+          for (const cell of row) checkInline(cell, depth + 1, out, at, links);
         }
         break;
       case 'codeblock':
@@ -404,9 +409,8 @@ function checkBlocks(blocks: unknown, depth: number, out: string[], at: string):
 /** Every unsafe link in a page's text and references (empty when all are safe). */
 export function unsafeHelpLinks(page: { body?: unknown; references?: unknown }): string[] {
   try {
-    const out: string[] = [];
-    checkBlocks(page.body, 0, out, 'text');
-    const links = out.filter((x) => x.includes('a link this admin will not open')).map((x) => x.replace(/^.*will not open \((.*)\)$/, '$1'));
+    const links: string[] = [];
+    checkBlocks(page.body, 0, [], 'text', links);
     if (Array.isArray(page.references)) for (const r of page.references) if (!isObj(r) || !isSafeHelpUrl(r.url)) links.push(`reference ${isObj(r) ? show(r.id) : '?'}`);
     return links;
   } catch {
@@ -421,7 +425,7 @@ function checkPage(p: unknown, app: string, locale: string, at: string, out: str
   const where = `${at} (${p.id})`;
   if (!isOneOf(p.kind, ADMIN_HELP_KINDS)) out.push(`${where} has an unknown kind ${show(p.kind, 20)}`);
   if (!isStr(p.area) || p.area.length > 100) out.push(`${where} has no area`);
-  if (!isStr(p.path) || !new RegExp(`^help/${app}/${locale}/([a-z0-9-]+/)*[a-z0-9-]+\\.md$`).test(p.path)) out.push(`${where}: its wiki path is not a help page of ${app} in ${locale}`);
+  if (!isStr(p.path) || p.path.length > 300 || !new RegExp(`^help/${app}/${locale}/([a-z0-9-]+/)*[a-z0-9-]+\\.md$`).test(p.path)) out.push(`${where}: its wiki path is not a help page of ${app} in ${locale}`);
   if (!(p.route === null || p.route === undefined || isSafeAdminPath(p.route))) out.push(`${where}: its route is not a path on this admin`);
   if (!isStrList(p.roles, 10) || !isStrList(p.aliases ?? []) || !isStrList(p.badges ?? []) || !isStrList(p.see_also ?? []) || !isStrList(p.backlinks ?? [], 5000)) out.push(`${where}: roles, aliases, badges, see_also and backlinks must be lists of ids`);
   const u = p.updated;
@@ -508,8 +512,10 @@ export function checkHelpBundles(bundles: Record<AdminHelpLocale, unknown>, mani
 
 /** The admin URL of a help page: /help/<its wiki path without the language folder and .md>. */
 export function adminHelpHref(page: Pick<AdminHelpPage, 'path'>, anchor?: string | null): string {
-  const m = page.path.match(/^help\/[^/]+\/(?:en|ar)\/(.+)\.md$/);
-  const slug = m ? m[1] : page.path;
+  // help/<app>/<en|ar>/<slug>.md, split rather than matched (the path is wiki input)
+  const parts = page.path.split('/');
+  const inner = parts.slice(3).join('/');
+  const slug = parts.length > 3 && parts[0] === 'help' && (parts[2] === 'en' || parts[2] === 'ar') && inner.endsWith('.md') && inner.length > 3 ? inner.slice(0, -3) : page.path;
   return `/help/${slug}${anchor ? `#${anchor}` : ''}`;
 }
 

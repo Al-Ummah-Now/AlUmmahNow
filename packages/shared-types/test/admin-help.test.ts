@@ -142,6 +142,19 @@ describe('admin help copy', () => {
     assert.ok(checkHelpBundles({ en: bundle('en', many), ar: bundle('ar') }, m, []).length <= 21);
   });
 
+  it('stays fast on wiki strings made to slow a regular expression down', () => {
+    const m = manifest();
+    const started = performance.now();
+    const trap = `will not open (${'will not open ('.repeat(20000)}`;
+    assert.deepEqual(unsafeHelpLinks({ body: [{ t: 'p', c: [{ t: 'link', to: 'external', url: trap, c: [] }] }] }), [trap.slice(0, 80)]);
+    assert.match(checkHelpBundles({ en: bundle('en', [page('en', { path: `help/videos-admin/en/${'a/'.repeat(50000)}x` })]), ar: bundle('ar') }, m, []).join(), /wiki path/);
+    assert.equal(adminHelpHref({ path: `help/x/en/${'.md'.repeat(50000)}` }).length > 0, true);
+    assert.ok(performance.now() - started < 500, `${performance.now() - started} ms`);
+    assert.equal(adminHelpHref({ path: 'help/videos-admin/ar/costs/overview.md' }, 'budget'), '/help/costs/overview#budget');
+    assert.equal(adminHelpHref({ path: 'help/videos-admin/fr/costs.md' }), '/help/help/videos-admin/fr/costs.md');
+    assert.equal(adminHelpHref({ path: 'help/videos-admin/en/.md' }), '/help/help/videos-admin/en/.md');
+  });
+
   it('refuses a manifest with too many pictures, a wrong bundle file or bad scalars', () => {
     const pictures: Record<string, string> = {};
     for (let i = 0; i < 2001; i++) pictures[`p${i}.en.desktop.dark.webp`] = '0123456789abcdef';

@@ -911,7 +911,7 @@ describe('help sync', () => {
 		const restarted = (await getJob(env as never, job.id))!;
 		assert.equal(restarted.params.step, 'manifest');
 		assert.equal(restarted.params.tries, 1);
-		assert.ok((restarted.result as unknown as AdminHelpSyncProgress).log.some((l) => new RegExp(`the picture ${name.replace(/\./g, '\\.')} does not match the manifest`).test(l.text)));
+		assert.ok((restarted.result as unknown as AdminHelpSyncProgress).log.some((l) => l.text.includes(`the picture ${name} does not match the manifest`)));
 		wrong = false;
 		await drain(env, waits);
 		assert.equal((await getJob(env as never, job.id))!.status, 'succeeded');
