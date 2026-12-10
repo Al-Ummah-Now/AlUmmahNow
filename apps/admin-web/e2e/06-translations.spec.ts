@@ -13,9 +13,9 @@ test.describe('translations editor', () => {
     const metadata = await fetchJson<Metadata>('/api/i18n/metadata');
     await page.goto('/translations');
     await expect(page.getByRole('heading', { level: 1, name: 'Translation Management' })).toBeVisible();
-    await expect(page.getByTestId('metadata-locales').locator('dd')).toHaveText(metadata.locales.join(', ').toUpperCase());
-    await expect(page.getByTestId('metadata-sections').locator('dd')).toHaveText(String(metadata.sections.length));
-    await expect(page.getByTestId('metadata-version').locator('dd')).toHaveText(/^\d+\.\d+\.\d+$/);
+    await expect(page.getByTestId('metadata-locales').locator('dd:not(.aun-card-help-dd)')).toHaveText(metadata.locales.join(', ').toUpperCase());
+    await expect(page.getByTestId('metadata-sections').locator('dd:not(.aun-card-help-dd)')).toHaveText(String(metadata.sections.length));
+    await expect(page.getByTestId('metadata-version').locator('dd:not(.aun-card-help-dd)')).toHaveText(/^\d+\.\d+\.\d+$/);
   });
 
   test('TR-02 lists the keys of the default section with a matching count', async ({ page }) => {
