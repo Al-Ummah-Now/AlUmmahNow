@@ -13,7 +13,7 @@ The videos admin's help is written in only one place: the wiki's `help/videos-ad
 2. **api-videos checks every 5 minutes.** It does this on the live-sweep cron: every fifth minute in production, every tick on QA and stage. `checkHelpWiki` in `apps/api-videos/src/lib/help/sync.ts` makes one conditional GET of the manifest, using the ETag kept in `status.json`. If the wiki's commit isn't the one this environment shows, it queues a `help.sync` admin job.
    - The read needs no token, because the wiki is public.
    - Cloudflare's cache is bypassed. GitHub's own cache can be up to 5 minutes old, and that fits within the 15 minutes.
-3. **The `help.sync` job runs in five steps**, one queue delivery each. Progress is the job's `result` (`HelpSyncProgress`), which shows the steps, the commits and a short log.
+3. **The `help.sync` job runs in five steps**, one queue delivery each. Progress is the job's `result` (`AdminHelpSyncProgress`), which shows the steps, the commits and a short log.
 
 | Step | What it does |
 |------|--------------|
@@ -38,8 +38,8 @@ The admin always keeps showing its last good copy.
 
 | Key | What |
 |-----|------|
-| `help/videos-admin/current.json` | The copy shown (`HelpPointer`): commit, dates, bundles' keys and hashes, pictures, previous copy |
-| `help/videos-admin/status.json` | The last scheduled check (`HelpCheckStatus`): time, ETag, result, error, failures in a row |
+| `help/videos-admin/current.json` | The copy shown (`AdminHelpPointer`): commit, dates, bundles' keys and hashes, pictures, previous copy |
+| `help/videos-admin/status.json` | The last scheduled check (`AdminHelpCheckStatus`): time, ETag, result, error, failures in a row |
 | `help/videos-admin/copies/<commit>/` | `manifest.json`, `bundle.en.json`, `bundle.ar.json` of a copy (current and previous only) |
 | `help/videos-admin/pictures/<hash16>.webp` | Pictures by content hash, shared by copies |
 
@@ -64,7 +64,7 @@ admin-api:
 
 ## Help ids the admin uses
 
-`pnpm check:admin-help` collects every help id the admin code names: `<HelpTip id>`, `helpId=`, `data-help=`, and links into the guide. It requires two generated files to be up to date:
+`pnpm check:admin-help` collects every help id the admin code names: `<AdminHelpTip id>`, `helpId=`, `data-help=`, and links into the guide. It requires two generated files to be up to date:
 
 - `packages/admin-help/used-ids.json`. The wiki's help check reads this from `main`, so a wiki change can't remove an id the admin still shows.
 - `packages/shared-types/src/admin-help-ids.ts`. The sync job's check uses this.

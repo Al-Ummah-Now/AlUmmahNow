@@ -66,39 +66,39 @@ export const ADMIN_HELP_PICTURE_VARIANTS = ['desktop.dark', 'desktop.light', 'ph
 export type AdminHelpPictureVariant = (typeof ADMIN_HELP_PICTURE_VARIANTS)[number];
 
 /** Inline text: a plain string, or a node. Links are resolved by the wiki's build. */
-export type HelpInline =
+export type AdminHelpInline =
   | string
-  | { t: 'b' | 'i'; c: HelpInline[] }
+  | { t: 'b' | 'i'; c: AdminHelpInline[] }
   | { t: 'code'; v: string }
   | { t: 'ref'; id: string; n: number | null }
-  | { t: 'badge'; tone: AdminHelpBadgeTone; c: HelpInline[] }
-  | { t: 'link'; to: 'page' | 'term'; id: string; anchor: string | null; c: HelpInline[] }
-  | { t: 'link'; to: 'admin'; path: string; c: HelpInline[] }
-  | { t: 'link'; to: 'external'; url: string; c: HelpInline[] };
+  | { t: 'badge'; tone: AdminHelpBadgeTone; c: AdminHelpInline[] }
+  | { t: 'link'; to: 'page' | 'term'; id: string; anchor: string | null; c: AdminHelpInline[] }
+  | { t: 'link'; to: 'admin'; path: string; c: AdminHelpInline[] }
+  | { t: 'link'; to: 'external'; url: string; c: AdminHelpInline[] };
 
-export interface HelpListItem {
-  c: HelpInline[];
-  sub?: HelpBlock;
+export interface AdminHelpListItem {
+  c: AdminHelpInline[];
+  sub?: AdminHelpBlock;
 }
 
-export type HelpBlock =
-  | { t: 'h'; level: 2 | 3; id: string; c: HelpInline[] }
-  | { t: 'p'; c: HelpInline[] }
-  | { t: 'ul'; items: HelpListItem[] }
-  | { t: 'ol'; start: number | null; items: HelpListItem[] }
-  | { t: 'quote'; c: HelpBlock[] }
-  | { t: 'callout'; kind: (typeof ADMIN_HELP_CALLOUTS)[number]; c: HelpBlock[] }
-  | { t: 'table'; align: ('center' | 'end' | null)[]; head: HelpInline[][]; rows: HelpInline[][][] }
+export type AdminHelpBlock =
+  | { t: 'h'; level: 2 | 3; id: string; c: AdminHelpInline[] }
+  | { t: 'p'; c: AdminHelpInline[] }
+  | { t: 'ul'; items: AdminHelpListItem[] }
+  | { t: 'ol'; start: number | null; items: AdminHelpListItem[] }
+  | { t: 'quote'; c: AdminHelpBlock[] }
+  | { t: 'callout'; kind: (typeof ADMIN_HELP_CALLOUTS)[number]; c: AdminHelpBlock[] }
+  | { t: 'table'; align: ('center' | 'end' | null)[]; head: AdminHelpInline[][]; rows: AdminHelpInline[][][] }
   | { t: 'codeblock'; lang: string | null; v: string };
 
-export interface HelpTip {
+export interface AdminHelpTip {
   anchor: string;
   kind: AdminHelpTipKind;
   text: string;
   caution: string | null;
 }
 
-export interface HelpReference {
+export interface AdminHelpReference {
   id: string;
   n: number;
   provider: string;
@@ -107,7 +107,7 @@ export interface HelpReference {
   why: string | null;
 }
 
-export interface HelpPicture {
+export interface AdminHelpPicture {
   id: string;
   route: string;
   anchor: string | null;
@@ -116,7 +116,7 @@ export interface HelpPicture {
   files: Partial<Record<AdminHelpPictureVariant, { file: string; hash: string }>>;
 }
 
-export interface HelpPage {
+export interface AdminHelpPage {
   id: string;
   kind: AdminHelpKind;
   area: string;
@@ -137,13 +137,13 @@ export interface HelpPage {
   path: string;
   updated: { sha: string | null; date: string | null; pr: number | null };
   headings: { id: string; level: number; text: string }[];
-  tips: Record<string, HelpTip>;
-  references: HelpReference[];
-  screenshots: HelpPicture[];
-  body: HelpBlock[];
+  tips: Record<string, AdminHelpTip>;
+  references: AdminHelpReference[];
+  screenshots: AdminHelpPicture[];
+  body: AdminHelpBlock[];
 }
 
-export interface HelpArea {
+export interface AdminHelpArea {
   id: string;
   order: number;
   icon: string;
@@ -152,18 +152,18 @@ export interface HelpArea {
   routes: string[];
 }
 
-export interface HelpBundle {
+export interface AdminHelpBundle {
   schema: number;
   app: string;
   locale: AdminHelpLocale;
   commit: string;
-  areas: HelpArea[];
+  areas: AdminHelpArea[];
   providers: Record<string, { name: string; badge: string; tone: string }>;
   roles: Record<string, string>;
-  pages: HelpPage[];
+  pages: AdminHelpPage[];
 }
 
-export interface HelpManifest {
+export interface AdminHelpManifest {
   schema: number;
   app: string;
   commit: string;
@@ -179,7 +179,7 @@ export interface HelpManifest {
 }
 
 /** current.json: the copy this environment shows. */
-export interface HelpPointer {
+export interface AdminHelpPointer {
   schema: number;
   app: string;
   commit: string;
@@ -195,7 +195,7 @@ export interface HelpPointer {
 }
 
 /** status.json: the last scheduled check of the wiki. */
-export interface HelpCheckStatus {
+export interface AdminHelpCheckStatus {
   checkedAt: string;
   etag: string | null;
   result: 'unchanged' | 'queued' | 'error';
@@ -208,12 +208,12 @@ export interface HelpCheckStatus {
 // ── The sync job's steps and progress (Help status, the runbook) ─────────────────────────────────
 
 export const HELP_SYNC_STEPS = ['manifest', 'download', 'check', 'pictures', 'switch'] as const;
-export type HelpSyncStep = (typeof HELP_SYNC_STEPS)[number];
-export type HelpStepState = 'pending' | 'running' | 'done' | 'skipped' | 'failed';
+export type AdminHelpSyncStep = (typeof HELP_SYNC_STEPS)[number];
+export type AdminHelpStepState = 'pending' | 'running' | 'done' | 'skipped' | 'failed';
 
-export interface HelpSyncProgress {
+export interface AdminHelpSyncProgress {
   app: AdminHelpApp;
-  steps: { id: HelpSyncStep; state: HelpStepState; detail: string | null; at: string | null }[];
+  steps: { id: AdminHelpSyncStep; state: AdminHelpStepState; detail: string | null; at: string | null }[];
   /** The commit being synced, once the manifest is read */
   commit: string | null;
   /** The commit showing when the run started */
@@ -227,7 +227,7 @@ export interface HelpSyncProgress {
   log: { at: string; text: string }[];
 }
 
-export function emptyHelpSyncProgress(app: AdminHelpApp, from: string | null): HelpSyncProgress {
+export function emptyHelpSyncProgress(app: AdminHelpApp, from: string | null): AdminHelpSyncProgress {
   return { app, steps: HELP_SYNC_STEPS.map((id) => ({ id, state: 'pending', detail: null, at: null })), commit: null, from, pages: null, pictures: null, unchanged: false, log: [] };
 }
 
@@ -252,8 +252,48 @@ export function checkHelpManifest(raw: unknown, app: AdminHelpApp): string[] {
   return out;
 }
 
+/**
+ * Links in the guide are public input (anyone can open a wiki pull request): only https links leave the
+ * admin, and admin links are paths on this admin. Anything else (javascript:, data:, //host, http:) is refused
+ * by the sync's check, so it never reaches a page; admin-web's renderer checks again before it links.
+ */
+export function isSafeHelpUrl(url: unknown): boolean {
+  if (typeof url !== 'string' || url.length > 2048 || /[\u0000-\u001f\u007f\s\\]/.test(url)) return false;
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' && !u.username && !u.password && !!u.hostname;
+  } catch {
+    return false;
+  }
+}
+
+export function isSafeAdminPath(path: unknown): boolean {
+  return typeof path === 'string' && path.length <= 512 && /^\/(?!\/)[A-Za-z0-9\-._~/?#=&%]*$/.test(path);
+}
+
+/** Every unsafe link in a page's text and references (empty when all are safe). */
+export function unsafeHelpLinks(page: { body?: unknown; references?: unknown }): string[] {
+  const out: string[] = [];
+  const visit = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      for (const n of node) visit(n);
+      return;
+    }
+    if (!isObj(node)) return;
+    if (node.t === 'link') {
+      if (node.to === 'external' && !isSafeHelpUrl(node.url)) out.push(String(node.url).slice(0, 80));
+      if (node.to === 'admin' && !isSafeAdminPath(node.path)) out.push(String(node.path).slice(0, 80));
+      if (node.to !== 'external' && node.to !== 'admin' && node.to !== 'page' && node.to !== 'term') out.push(`a link to ${String(node.to)}`);
+    }
+    for (const key of ['c', 'items', 'sub', 'head', 'rows']) if (key in node) visit(node[key]);
+  };
+  visit(page.body);
+  if (Array.isArray(page.references)) for (const r of page.references) if (!isObj(r) || !isSafeHelpUrl(r.url)) out.push(`reference ${isObj(r) ? String(r.id) : '?'}`);
+  return out;
+}
+
 /** Every help id a bundle defines: pages, aliases, tips and badges. */
-export function helpBundleIds(bundle: Pick<HelpBundle, 'pages'>): Set<string> {
+export function helpBundleIds(bundle: Pick<AdminHelpBundle, 'pages'>): Set<string> {
   const ids = new Set<string>();
   for (const p of bundle.pages) {
     ids.add(p.id);
@@ -268,7 +308,7 @@ export function helpBundleIds(bundle: Pick<HelpBundle, 'pages'>): Set<string> {
  * Problems with a pair of downloaded bundles: the format, both languages with the same pages, every
  * page's shape, and every help id the admin's code uses (`used`). An empty list: the copy can be shown.
  */
-export function checkHelpBundles(bundles: Record<AdminHelpLocale, unknown>, manifest: Pick<HelpManifest, 'app' | 'commit'>, used: readonly string[] = ADMIN_HELP_USED_IDS[manifest.app as AdminHelpApp] ?? []): string[] {
+export function checkHelpBundles(bundles: Record<AdminHelpLocale, unknown>, manifest: Pick<AdminHelpManifest, 'app' | 'commit'>, used: readonly string[] = ADMIN_HELP_USED_IDS[manifest.app as AdminHelpApp] ?? []): string[] {
   const out: string[] = [];
   const ids: Record<string, Set<string>> = {};
   for (const l of ADMIN_HELP_LOCALES) {
@@ -294,10 +334,12 @@ export function checkHelpBundles(bundles: Record<AdminHelpLocale, unknown>, mani
       }
       if (!(ADMIN_HELP_KINDS as readonly string[]).includes(String(p.kind))) out.push(`${at} (${p.id}) has an unknown kind ${String(p.kind)}`);
       if (seen.has(p.id)) out.push(`${at}: ${p.id} is there twice`);
+      const unsafe = unsafeHelpLinks(p);
+      if (unsafe.length) out.push(`${at} (${p.id}) has links this admin will not open: ${unsafe.slice(0, 3).join(', ')}`);
       seen.add(p.id);
       if (out.length > 20) return out;
     }
-    ids[l] = helpBundleIds(b as unknown as HelpBundle);
+    ids[l] = helpBundleIds(b as unknown as AdminHelpBundle);
   }
   if (ids.en && ids.ar) {
     const onlyEn = [...ids.en].filter((x) => !ids.ar!.has(x));
@@ -311,13 +353,13 @@ export function checkHelpBundles(bundles: Record<AdminHelpLocale, unknown>, mani
 }
 
 /** The admin URL of a help page: /help/<its wiki path without the language folder and .md>. */
-export function adminHelpHref(page: Pick<HelpPage, 'path'>, anchor?: string | null): string {
+export function adminHelpHref(page: Pick<AdminHelpPage, 'path'>, anchor?: string | null): string {
   const m = page.path.match(/^help\/[^/]+\/(?:en|ar)\/(.+)\.md$/);
   const slug = m ? m[1] : page.path;
   return `/help/${slug}${anchor ? `#${anchor}` : ''}`;
 }
 
 /** The page's slug (`costs/overview`), the inverse of the /help/[...slug] route. */
-export function adminHelpSlug(page: Pick<HelpPage, 'path'>): string {
+export function adminHelpSlug(page: Pick<AdminHelpPage, 'path'>): string {
   return adminHelpHref(page).slice('/help/'.length);
 }
