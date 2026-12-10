@@ -70,7 +70,8 @@ export default async function ModerationPage({ searchParams }: PageProps) {
           <p>
             <span className="font-semibold">{t('moderation.childSafetyOpen', { count: data.openChildSafety })}</span> {t('moderation.childSafetyFirst')}
           </p>
-          <Link href={moderationHref({ reason: 'child_safety' })} className="underline font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded">
+          {/* When it fits beside the text the link is at the banner's top end: me-6 keeps it clear of the "!" */}
+          <Link href={moderationHref({ reason: 'child_safety' })} className="me-6 underline font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded">
             {t('moderation.childSafetyShow')}
           </Link>
         </HelpCard>
