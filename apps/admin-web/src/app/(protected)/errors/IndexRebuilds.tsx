@@ -64,6 +64,12 @@ export function IndexRebuilds({ initial }: { initial: IndexRebuildState[] }) {
     return () => clearInterval(timer);
   }, [anyActive, refetch]);
 
+  // "Rebuild queued" / "already running" is about the run in progress: once it ends, its result line says the rest
+  useEffect(() => {
+    if (notice?.tone !== 'info') return;
+    if (!isActiveRebuild(items.find((i) => i.kind === notice.kind)?.job ?? null)) setNotice(null);
+  }, [items, notice]);
+
   // A run ended: the page's other sections (flags, counts) may have changed
   useEffect(() => {
     if (wasActive.current && !anyActive) router.refresh();
@@ -125,7 +131,8 @@ export function IndexRebuilds({ initial }: { initial: IndexRebuildState[] }) {
                     <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-muted" data-testid="index-rebuild-last">
                       <JobStatusChip job={job} />
                       <span>{fillNodes(t('errorsPage.rebuildsLastRun'), { when: <LocalTime value={job.finishedAt ?? job.updatedAt} withTime /> })}</span>
-                      <span aria-hidden="true">·</span>
+                      {/* Phones wrap this row: a dot left at a line's end reads as noise there */}
+                      <span aria-hidden="true" className="hidden sm:inline">·</span>
                       <span>{t(startedBy(job))}</span>
                       <Link href={rebuildJobsHref(job)} className={linkClass} aria-label={t('errorsPage.rebuildsOpenJobFor', { index: label })} data-testid="index-rebuild-job-link">
                         {t('errorsPage.rebuildsOpenJob')}
@@ -152,7 +159,7 @@ export function IndexRebuilds({ initial }: { initial: IndexRebuildState[] }) {
                 </div>
                 <button
                   type="button"
-                  className={`${secondaryButtonClass} shrink-0 self-start min-h-11 sm:min-h-0`}
+                  className={`${secondaryButtonClass} shrink-0 self-start min-h-11 sm:min-h-0 disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:bg-surface-2`}
                   disabled={active || starting !== null}
                   aria-label={t('errorsPage.rebuildFor', { index: label })}
                   onClick={() => setConfirm(item.kind)}
