@@ -6,6 +6,16 @@ const platformSettings = {
     intro: 'Site-wide settings for the videos platform: notifications, download limits, outside services and their keys.',
   },
   items: {
+    'rate-limits': {
+      label: 'Request rate limits',
+      tip: 'Set how often one visitor or account can perform each action per minute.',
+      body: 'Choose a limit for each action. The highest available value comes from the API configuration.',
+    },
+    'community-uploads': {
+      label: 'Community upload sizes',
+      tip: 'Set separate size limits for images and GIFs in community posts.',
+      body: 'Enter the maximum size in megabytes for each file type. The post form and the API both enforce these limits.',
+    },
     retention: {
       label: 'Data retention',
       tip: 'How long deleted items can be restored and how long the Errors page keeps records.',

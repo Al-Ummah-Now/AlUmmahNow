@@ -20,6 +20,7 @@ import { UserName } from '@/components/audit/UserName';
 import { fillNodes } from '@/components/audit/fill';
 import { LocalTime } from '@/components/LocalTime';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { HelpCard } from '@/components/help/HelpCard';
 import { HelpTip, SettingLabel } from '@/components/help/HelpTip';
 import { checkCommunityUploadInput, rateLimitHistoryDiff } from './platform-limits-form';
 import { Select } from '@/components/select/Select';
@@ -198,7 +199,8 @@ export function RateLimitsSetting({
   }
 
   return (
-    <section
+    <HelpCard
+      help="platform-settings.rate-limits"
       id={settingAnchorId('platform-rate-limits')}
       className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`}
       aria-labelledby={`${ids}-title`}
@@ -261,7 +263,7 @@ export function RateLimitsSetting({
 
       <History entries={history} format={format} testId="rate-limits-history" />
       <RelatedSettings settingId="platform-rate-limits" />
-    </section>
+    </HelpCard>
   );
 }
 
@@ -338,7 +340,8 @@ export function CommunityUploadsSetting({
     t('platformSettings.communityUploadsHint', { min: n(view.range.min), max: n(view.range.max), defaultValue: n(defaultValue) });
 
   return (
-    <section
+    <HelpCard
+      help="platform-settings.community-uploads"
       id={settingAnchorId('platform-community-uploads')}
       className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`}
       aria-labelledby={`${ids}-title`}
@@ -432,6 +435,6 @@ export function CommunityUploadsSetting({
 
       <History entries={history} format={format} testId="community-uploads-history" />
       <RelatedSettings settingId="platform-community-uploads" />
-    </section>
+    </HelpCard>
   );
 }
