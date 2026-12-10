@@ -1,9 +1,10 @@
 /**
- * A person or an item by name (issue #745), with its id one hover away (title) and selectable
+ * A person or an item by name (issue #745), with its id one hover away (its tooltip) and selectable
  * (MonoId). A user nothing is known about reads "Unknown user", its id in a copyable detail (CopyId,
  * a client component). No hooks here: used by server pages and by client components alike.
  */
-import Link from '@/components/AppLink';
+import { Tip } from '@/components/help/Tip';
+import { TipLink } from '@/components/help/TipLink';
 import { MonoId } from '@/components/content/parts';
 import { CopyId } from './CopyId';
 import { EmailText } from '@/components/EmailText';
@@ -14,17 +15,17 @@ const nameLink = 'inline-block min-h-6 text-link hover:underline underline-offse
 export function PersonName({ person, showEmail = true, showId = false, testId }: { person: PersonView; showEmail?: boolean; showId?: boolean; testId?: string }) {
   if (person.system) {
     return (
-      <span className="text-fg-muted" data-testid={testId} data-user-id={person.id} title={person.id}>
+      <Tip text={person.id} className="text-fg-muted" data-testid={testId} data-user-id={person.id}>
         {person.label}
-      </span>
+      </Tip>
     );
   }
   return (
     <span className="inline-flex flex-wrap items-baseline gap-x-1.5 min-w-0" data-testid={testId} data-user-id={person.id}>
       {person.href ? (
-        <Link href={person.href} className={`${nameLink} ${person.labelIsEmail ? '' : 'break-words'}`} title={person.labelIsEmail ? person.label : person.id} dir={person.labelIsEmail ? 'ltr' : 'auto'}>
+        <TipLink href={person.href} className={`${nameLink} ${person.labelIsEmail ? '' : 'break-words'}`} tip={person.id} dir={person.labelIsEmail ? 'ltr' : 'auto'}>
           {person.labelIsEmail ? <EmailText email={person.label} /> : person.label}
-        </Link>
+        </TipLink>
       ) : person.labelIsEmail ? (
         <EmailText email={person.label} />
       ) : (
@@ -44,13 +45,13 @@ export function ItemName({ item, showId = false, testId }: { item: ItemView; sho
   return (
     <span className="inline-flex flex-wrap items-baseline gap-x-1.5 min-w-0" data-testid={testId} data-item-kind={item.kind} data-item-id={item.id}>
       {item.href ? (
-        <Link href={item.href} className={`${nameLink} break-words`} title={item.id} dir={named ? 'auto' : 'ltr'}>
-          {named ? item.label : <MonoId value={item.id} />}
-        </Link>
+        <TipLink href={item.href} className={`${nameLink} break-words`} tip={item.id} dir={named ? 'auto' : 'ltr'}>
+          {named ? item.label : <MonoId value={item.id} inControl />}
+        </TipLink>
       ) : named ? (
-        <span dir="auto" title={item.id}>
+        <Tip text={item.id} dir="auto">
           {item.label}
-        </span>
+        </Tip>
       ) : (
         <MonoId value={item.id} />
       )}

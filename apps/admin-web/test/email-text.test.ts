@@ -15,9 +15,9 @@ describe('email text', () => {
     assert.deepEqual(emailParts('no-at-sign'), ['no-at-sign']);
   });
 
-  it('renders isolated left to right, never broken inside a word, with the full address as its title', () => {
+  it('renders isolated left to right, never broken inside a word, shown whole, so with no tooltip', () => {
     const html = renderToStaticMarkup(React.createElement(EmailText as never, { email: 'bilal@alummahnow.net' } as never));
-    assert.match(html, /^<bdi dir="ltr" title="bilal@alummahnow.net" class="\[overflow-wrap:normal\] \[word-break:normal\] ">bilal@<wbr\/>alummahnow<wbr\/>.net<\/bdi>$/);
+    assert.match(html, /^<bdi dir="ltr" class="\[overflow-wrap:normal\] \[word-break:normal\] ">bilal@<wbr\/>alummahnow<wbr\/>.net<\/bdi>$/);
   });
 
   it('a person with only an email is shown by that email, marked so it renders as one', () => {

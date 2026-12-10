@@ -5,7 +5,9 @@
  *  - a card (a panel or tile class) that is not a <HelpCard help="…">;
  *  - a tag, colour swatch, bar, meter or icon that is not a <Tip …> and not inside one;
  *  - a chart without `help`, a chip without `help`;
- *  - a browser title tooltip (a `title=` on an HTML element, an SVG <title>).
+ *  - a browser title tooltip (a `title=` on an HTML element, an SVG <title>);
+ *  - a tooltip inside a link, button, summary or label (a control inside a control): put it beside
+ *    the control, or give the control its own tooltip (useControlTip, TipLink).
  * Anything that is none of these on purpose says why with data-help-exempt="<reason>"; a control
  * whose label holds signs that cannot carry a tooltip (a tooltip cannot sit inside a button) says so
  * once with data-help-exempt-within="<reason>", which covers every sign and icon inside it. List rows
@@ -86,7 +88,7 @@ export const COVERED = [
 export interface Finding {
   file: string;
   line: number;
-  rule: 'card' | 'sign' | 'icon' | 'chart' | 'chip' | 'title' | 'exempt' | 'dl';
+  rule: 'card' | 'sign' | 'icon' | 'chart' | 'chip' | 'title' | 'exempt' | 'dl' | 'nested';
   message: string;
 }
 
@@ -266,6 +268,32 @@ function isBorderedPanel(cls: string, src: string, start: number): boolean {
   return tags.some((tag) => /^h[1-6]$/.test(tag)) && tags.some((tag) => ['dl', 'table', 'button', 'Button'].includes(tag));
 }
 
+/** Controls a tooltip may not sit in, and the components that render a tooltip (focusable trigger). */
+const NEST_CONTROLS = ['a', 'Link', 'TipLink', 'button', 'summary', 'label'];
+function tooltipInside(name: string, tag: string): boolean {
+  if (name === 'Tip' || name === 'HelpCard' || name === 'ChartTips') return true;
+  if (CHIPS.includes(name)) return attr(tag, 'help') !== null;
+  // These two drop their tooltip when told they are inside a control
+  if (name === 'MonoId' || name === 'LocalTime') return !/\sinControl(?=[\s/>=])/.test(tag);
+  return false;
+}
+
+/** Where each element named `name` encloses the source (its opening tag to its closing tag). */
+function elementRanges(src: string, name: string): [number, number][] {
+  const out: [number, number][] = [];
+  const stack: number[] = [];
+  for (const m of tagsNamed(src, name)) {
+    if (m[1]) {
+      const start = stack.pop();
+      if (start !== undefined) out.push([start, m.index]);
+      continue;
+    }
+    if (/\/>$/.test(openingTag(src, m.index))) continue;
+    stack.push(m.index);
+  }
+  return out;
+}
+
 /** Where an element with data-help-exempt-within encloses the source (opening tag to its closing tag). */
 export function exemptWithinRanges(src: string): [number, number][] {
   const out: [number, number][] = [];
@@ -290,6 +318,7 @@ export function scanSource(file: string, src: string): Finding[] {
   const out: Finding[] = [];
   const lineOf = (i: number) => src.slice(0, i).split('\n').length;
   const ranges = [...tipRanges(src), ...exemptWithinRanges(src)];
+  const controls = NEST_CONTROLS.flatMap((n) => elementRanges(src, n).map(([a, b]) => [a, b, n] as const));
   const inTipRange = (i: number) => ranges.some(([a, b]) => i > a && i < b);
   const re = /<([A-Za-z][A-Za-z0-9.]*)(?=[\s/>])/g;
   for (let m = re.exec(src); m; m = re.exec(src)) {
@@ -308,6 +337,10 @@ export function scanSource(file: string, src: string): Finding[] {
     }
     if (name === 'HelpCard' && !flag(tag, 'dl') && directChildren(src, m.index).some((c) => c === 'dt' || c === 'dd')) {
       out.push({ file, line, rule: 'dl', message: '<HelpCard> holds a <dt> or <dd>: in a <dl> such a group may hold only <dt> and <dd>, so give it dl (its "!" then goes in a <dd> of its own)' });
+    }
+    if (tooltipInside(name, tag)) {
+      const control = controls.find(([a, b]) => m!.index > a && m!.index < b);
+      if (control) out.push({ file, line, rule: 'nested', message: `<${name}> renders a tooltip inside <${control[2]}>: a control cannot sit in a control. Put it beside the ${control[2]}, give the ${control[2]} its own tooltip (useControlTip, TipLink), or pass inControl` });
     }
     if (name === 'HelpCard' || name === 'Tip' || name === 'ChartTips') continue;
     // A component that takes the help id renders the HelpCard or Tip itself (ContactMessageArticle)

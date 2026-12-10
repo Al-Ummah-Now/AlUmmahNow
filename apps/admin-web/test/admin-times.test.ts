@@ -62,17 +62,19 @@ describe('admin times: local with the zone, UTC on hover', () => {
     assert.equal(formatExact(AT, 'ar'), '٢١ نوفمبر ٢٠٢٦، ٩:٤١ ص غرينتش-٥، ٢١ نوفمبر ٢٠٢٦، ٢:٤١ م UTC');
   });
 
-  it('<LocalTime> carries the UTC time as its title, in both languages', () => {
+  it('<LocalTime> carries the UTC time as its tooltip (never a title), in both languages', () => {
     // CI resolves two copies of @types/react: render through plain FC casts (as the other admin-web tests do)
     const Provider = I18nProvider as unknown as React.FC<{ locale: string; theme: string | null; children?: React.ReactNode }>;
     const Time = LocalTime as unknown as React.FC<{ value: string; withTime?: boolean }>;
     const render = (locale: 'en' | 'ar') => renderToStaticMarkup(React.createElement(Provider, { locale, theme: null }, React.createElement(Time, { value: AT, withTime: true })));
     const en = render('en');
-    assert.match(en, /<time dateTime="2026-11-21T14:41:05Z" title="Nov 21, 2026, 2:41 PM UTC">/);
+    assert.match(en, /<span class="aun-tip [^"]*" tabindex="0"[^>]*><time dateTime="2026-11-21T14:41:05Z">/);
+    assert.match(en, /data-testid="tip-pop">.*<span class="block">Nov 21, 2026, 2:41 PM UTC<\/span>/);
+    assert.doesNotMatch(en, /title=/);
     // The server has no viewer zone: it renders UTC, named, and the browser switches to local
     // The text keeps the date and the time each whole (no-break spaces inside, one plain break between)
     assert.match(en, />Nov\u00A021,\u00A02026, 2:41\u00A0PM\u00A0UTC<\/time>/);
-    assert.match(render('ar'), /title="٢١ نوفمبر ٢٠٢٦، ٢:٤١ م UTC"/);
+    assert.match(render('ar'), /<span class="block">٢١ نوفمبر ٢٠٢٦، ٢:٤١ م UTC<\/span>/);
   });
 
   it('no admin page formats a time in UTC or on its own', () => {

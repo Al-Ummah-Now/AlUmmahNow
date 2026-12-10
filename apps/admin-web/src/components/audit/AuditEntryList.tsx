@@ -52,7 +52,7 @@ function Details({ entry, names, t }: { entry: AuditEntryLike; names: AdminNames
         <dl className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs" data-testid="audit-details">
           {views.map((d) => (
             <div key={d.key} className="flex flex-wrap items-baseline gap-1 min-w-0">
-              <dt className="text-fg-subtle" title={d.key}>
+              <dt className="text-fg-subtle">
                 {detailKeyLabel(d.key, t)}
               </dt>
               <dd className="text-fg-muted min-w-0 break-words">

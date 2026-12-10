@@ -482,7 +482,7 @@ describe('costs audit fixes (AUDIT-2 2026-11-21)', () => {
     const html = render(h(details.DriversSection, { d, t, f }));
     assert.match(html, /class="[^"]*sm:hidden" data-testid="costs-drivers-cards"/);
     assert.match(html, /data-testid="costs-driver-card"/);
-    assert.match(html, /<span dir="ltr" title="al-ummah-auth-qa" class="block rtl:text-right truncate">al-ummah-auth-qa<\/span>/, 'one line, never broken at its hyphens');
+    assert.match(html, /<span dir="ltr" class="block rtl:text-right truncate">al-ummah-auth-qa<\/span>/, 'one line, never broken at its hyphens');
     assert.ok(!html.includes('<wbr'));
     assert.ok(!html.includes('break-all'));
     assert.ok(!html.includes('أمريكي, '), 'the spoken list joins days with the Arabic separator');
@@ -612,7 +612,7 @@ describe('costs audit fixes, round 5 (AUDIT-2 2026-11-21)', () => {
     const html = renderToStaticMarkup(withI18n(React.createElement(sections.MoversSection as React.FC, { d: freshDashboard({ movers: { up: [], down: [mover] } }), t: createTranslator('ar'), locale: 'ar' } as never) as never));
     // A name never breaks at its hyphens, on any width (round 6: Arabic phone); a longer one than the tile ends in
     // an ellipsis with the full name on hover or tap, never pushing the table wider than its box (2026-11-30, 390px)
-    assert.match(html, /<span dir="ltr" title="al-ummah-now-reports-qa" class="block rtl:text-right truncate">al-ummah-now-reports-qa<\/span>/);
+    assert.match(html, /<span dir="ltr" class="block rtl:text-right truncate">al-ummah-now-reports-qa<\/span>/);
     assert.match(html, /<th scope="row" class="w-full max-w-0 /);
     // On a phone the change sits under the name, not in a column beside it
     assert.ok(html.includes('data-testid="costs-mover-change-phone"'));
@@ -798,10 +798,10 @@ describe('AUDIT-2 round 14: line breaks', () => {
 });
 
 describe('AUDIT-2 round 15: resource names stay whole', () => {
-  it('a resource name is one LTR line with its full name as the title, never split at its hyphens', async () => {
+  it('a resource name is one LTR line, never split at its hyphens, with no browser title (cut, its full name is its tooltip)', async () => {
     const { TruncatedName } = await import('../src/components/TruncatedName');
     const html = renderToStaticMarkup(withI18n(React.createElement(TruncatedName, { name: 'al-ummah-api-videos-stage', testId: 'ops-resource-name' })));
-    assert.match(html, /^<span dir="ltr" title="al-ummah-api-videos-stage" class="block rtl:text-right truncate" data-testid="ops-resource-name">al-ummah-api-videos-stage<\/span>$/);
+    assert.match(html, /^<span dir="ltr" class="block rtl:text-right truncate" data-testid="ops-resource-name">al-ummah-api-videos-stage<\/span>$/);
     assert.ok(!html.includes('<wbr') && !html.includes('break-all'));
   });
 });
