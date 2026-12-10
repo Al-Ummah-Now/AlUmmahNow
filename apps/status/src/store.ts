@@ -2,7 +2,7 @@
  * STATUS_DB access (migrations/0001_status.sql). The cron writes
  * component_state and daily; admin-api writes incidents and incident_updates.
  */
-import { dueRanges, dueRangesSql, isClosedStatus, isPublicStatusComponent, parseRetentionWindow, SOFT_DELETE_RETENTION_DAYS, STATUS_RETENTION_KEY, type RetentionWindow, type IncidentImpact, type IncidentKind, type IncidentStatus, type StatusComponentId } from '@al-ummah/shared-types';
+import { dueRanges, statusRestorePurgeSql, isClosedStatus, isPublicStatusComponent, parseRetentionWindow, SOFT_DELETE_RETENTION_DAYS, STATUS_RETENTION_KEY, type RetentionWindow, type IncidentImpact, type IncidentKind, type IncidentStatus, type StatusComponentId } from '@al-ummah/shared-types';
 import type { ComponentResult, RawState } from './checks';
 import type { CheckedState, DayCounts, StoredState } from './state';
 import { pruneSubscriptionStatements } from './subscribe';
@@ -191,11 +191,11 @@ export const asRestoreWindow = (restore: number | RetentionWindow): RetentionWin
 /** Incidents and webhooks deleted longer ago than the window each was deleted under are purged. */
 export async function prune(db: D1Database, now: Date, restore: number | RetentionWindow = SOFT_DELETE_RETENTION_DAYS): Promise<void> {
   const keepFrom = new Date(now.getTime() - 100 * 86_400_000).toISOString().slice(0, 10);
-  const due = dueRangesSql('deleted_at', dueRanges(asRestoreWindow(restore), now.getTime()));
+  // The same statements as admin-api's restorable purge run (shared-types statusRestorePurgeSql); this daily prune stays as a fallback
+  const { incidents } = statusRestorePurgeSql(dueRanges(asRestoreWindow(restore), now.getTime()));
   await db.batch([
     db.prepare('DELETE FROM daily WHERE day < ?').bind(keepFrom),
-    db.prepare(`DELETE FROM incident_updates WHERE incident_id IN (SELECT id FROM incidents WHERE deleted_at IS NOT NULL AND ${due.sql})`).bind(...due.binds),
-    db.prepare(`DELETE FROM incidents WHERE deleted_at IS NOT NULL AND ${due.sql}`).bind(...due.binds),
+    ...incidents.map((s) => db.prepare(s.sql).bind(...s.binds)),
     ...pruneSubscriptionStatements(db, now, restore),
   ]);
 }

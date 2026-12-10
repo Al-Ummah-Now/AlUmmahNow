@@ -56,6 +56,7 @@
 --   apps/admin-api/migrations/0062_error_actions_version.sql
 --   apps/admin-api/migrations/0063_admin_notifications.sql
 --   apps/admin-api/migrations/0064_erasure_and_release_indexes.sql
+--   apps/admin-api/migrations/0065_retention_purge_runs.sql
 
 CREATE TABLE admin_audit_log (id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, actor_email TEXT, action TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL, metadata TEXT, created_at TEXT NOT NULL, origin TEXT);
 CREATE TABLE admin_notification_email (user_id TEXT NOT NULL, category TEXT NOT NULL, locale TEXT NOT NULL DEFAULT 'en' CHECK (locale IN ('en', 'ar')), enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)), PRIMARY KEY (user_id, category));
@@ -106,6 +107,7 @@ CREATE TABLE plan_audit_log (id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, action
 CREATE TABLE plan_entitlements (plan_id TEXT NOT NULL REFERENCES plans(id), plan_version INTEGER NOT NULL, key TEXT NOT NULL, value_json TEXT NOT NULL, PRIMARY KEY (plan_id, plan_version, key));
 CREATE TABLE plans (id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, name_en TEXT NOT NULL, name_ar TEXT NOT NULL, description_en TEXT, description_ar TEXT, audience TEXT NOT NULL CHECK (audience IN ('creator', 'organisation', 'viewer', 'everyone')), status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'archived')), is_public INTEGER NOT NULL DEFAULT 0, is_default INTEGER NOT NULL DEFAULT 0, sort_order INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 1, created_by TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')));
 CREATE TABLE "reports" (id TEXT PRIMARY KEY, entity_type TEXT NOT NULL CHECK (entity_type IN ('video', 'comment', 'channel', 'livestream', 'playlist', 'post', 'live_chat')), entity_id TEXT NOT NULL, reporter_id TEXT NOT NULL, reason TEXT NOT NULL CHECK (reason IN ('child_safety', 'inappropriate', 'spam', 'harassment', 'copyright', 'misinformation', 'other')), description TEXT, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'reviewing', 'resolved', 'dismissed')), moderator_id TEXT, action TEXT CHECK (action IN ('warning', 'removed', 'banned', 'deleted', 'dismissed')), moderator_notes TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT, resolved_at TEXT, entity_title TEXT, entity_parent_id TEXT, channel_id TEXT, channel_name TEXT, owner_id TEXT, owner_name TEXT, reporter_name TEXT, moderator_name TEXT, meta_synced_at TEXT, banned_user_id TEXT);
+CREATE TABLE retention_purge_runs (id TEXT PRIMARY KEY, purge TEXT NOT NULL, trigger TEXT NOT NULL, status TEXT NOT NULL, steps_done INTEGER NOT NULL DEFAULT 0, steps_total INTEGER NOT NULL, step TEXT, steps TEXT NOT NULL DEFAULT '{}', error TEXT, actor_id TEXT, created_at TEXT NOT NULL, started_at TEXT, updated_at TEXT NOT NULL, finished_at TEXT);
 CREATE TABLE review_alert_subscribers (user_id TEXT PRIMARY KEY, senior INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE site_domain_checks (host TEXT PRIMARY KEY, channel_id TEXT NOT NULL, cf_id TEXT, added_at TEXT NOT NULL, next_check_at INTEGER NOT NULL);
 CREATE TABLE site_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL);
@@ -236,6 +238,9 @@ CREATE INDEX idx_reports_reporter_id ON reports(reporter_id);
 CREATE INDEX idx_reports_status ON reports(status);
 CREATE INDEX idx_reports_status_created ON reports(status, created_at, id);
 CREATE INDEX idx_reports_type_created ON reports(entity_type, created_at, id);
+CREATE INDEX idx_retention_purge_runs_latest ON retention_purge_runs (purge, created_at DESC);
+CREATE UNIQUE INDEX idx_retention_purge_runs_open ON retention_purge_runs (purge) WHERE status IN ('queued', 'running');
+CREATE INDEX idx_retention_purge_runs_stale ON retention_purge_runs (updated_at) WHERE status IN ('queued', 'running');
 CREATE INDEX idx_site_domain_checks_due ON site_domain_checks (next_check_at);
 CREATE INDEX idx_site_settings_log_actor ON site_settings_log (actor_id, created_at);
 CREATE INDEX idx_site_settings_log_created ON site_settings_log (created_at, id);

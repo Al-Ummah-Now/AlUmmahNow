@@ -10,7 +10,7 @@
  * none. Requests per IP are limited per hour (keyed hash, no IP stored). Mail is sent by
  * admin-api's queue consumer (STATUS_NOTIFY_QUEUE), never on the request path.
  */
-import { dueRanges, dueRangesSql, SOFT_DELETE_RETENTION_DAYS, STATUS_CONFIRM_DAYS, STATUS_NOTIFY_VERSION, type RetentionWindow, type StatusNotifyJob } from '@al-ummah/shared-types';
+import { dueRanges, statusRestorePurgeSql, SOFT_DELETE_RETENTION_DAYS, STATUS_CONFIRM_DAYS, STATUS_NOTIFY_VERSION, type RetentionWindow, type StatusNotifyJob } from '@al-ummah/shared-types';
 import type { Locale } from './i18n';
 import { logger } from './logger';
 
@@ -158,14 +158,13 @@ export function pruneSubscriptionStatements(db: D1Database, now: Date, restore: 
   const pendingBefore = new Date(now.getTime() - STATUS_CONFIRM_DAYS * 86_400_000).toISOString();
   const limitsBefore = new Date(now.getTime() - 86_400_000).toISOString().slice(0, 13);
   const notesBefore = new Date(now.getTime() - 30 * 86_400_000).toISOString();
-  // Deleted webhooks: each past the window it was deleted under
-  const due = dueRangesSql('deleted_at', dueRanges(typeof restore === 'number' ? { days: restore, promises: [] } : restore, now.getTime()));
+  // Deleted webhooks: each past the window it was deleted under (shared with admin-api's restorable purge run)
+  const { webhooks } = statusRestorePurgeSql(dueRanges(typeof restore === 'number' ? { days: restore, promises: [] } : restore, now.getTime()));
   return [
     db.prepare("DELETE FROM subscribers WHERE kind = 'email' AND status = 'pending' AND created_at < ?").bind(pendingBefore),
     db.prepare('DELETE FROM subscribe_limits WHERE hour < ?').bind(limitsBefore),
     db.prepare('DELETE FROM deliveries WHERE notification_id IN (SELECT id FROM notifications WHERE created_at < ?)').bind(notesBefore),
     db.prepare('DELETE FROM notifications WHERE created_at < ?').bind(notesBefore),
-    db.prepare(`DELETE FROM deliveries WHERE subscriber_id IN (SELECT id FROM subscribers WHERE kind = 'webhook' AND deleted_at IS NOT NULL AND ${due.sql})`).bind(...due.binds),
-    db.prepare(`DELETE FROM subscribers WHERE kind = 'webhook' AND deleted_at IS NOT NULL AND ${due.sql}`).bind(...due.binds),
+    ...webhooks.map((s) => db.prepare(s.sql).bind(...s.binds)),
   ];
 }

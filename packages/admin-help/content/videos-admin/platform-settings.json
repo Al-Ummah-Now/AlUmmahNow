@@ -229,6 +229,214 @@
       ]
     },
     {
+      "id": "platform.retention.purgeRestorable",
+      "anchor": "retention-purge-restorable",
+      "label": {
+        "en": "Purge now: deleted items past their window",
+        "ar": "احذف الآن: العناصر المحذوفة التي انتهت مدتها"
+      },
+      "summary": {
+        "en": "Runs the hourly cleanup at once: anything deleted longer ago than its restore window is removed for good. Nothing still restorable is touched.",
+        "ar": "يشغّل التنظيف الذي يعمل كل ساعة فورًا: يُحذف نهائيًا كل ما مضى على حذفه أكثر من مدة استعادته. ولا يُمسّ شيء ما زال قابلًا للاستعادة."
+      },
+      "what": {
+        "en": "The run goes through six steps in order: contact messages, themes, creator tiers, revoked invites, status incidents and webhooks, then the videos side (admin and creator deletes of channels, videos, comments, playlists, posts and users, and Islamic seasons). The videos side runs as a job on the Jobs page and the run waits for it. Each step deletes only what is due now, so running it twice is safe.",
+        "ar": "يمرّ التشغيل بست خطوات بالترتيب: رسائل التواصل، والمظاهر، وفئات صنّاع المحتوى، والدعوات الملغاة، وحوادث صفحة الحالة وخطافات الويب، ثم جانب المرئيات (ما يحذفه المشرفون وصنّاع المحتوى من قنوات ومرئيات وتعليقات وقوائم تشغيل ومنشورات ومستخدمين، والمواسم الإسلامية). يعمل جانب المرئيات مهمةً في صفحة المهام وينتظرها التشغيل. لا تحذف كل خطوة إلا ما حان وقته، فتشغيلها مرتين آمن."
+      },
+      "changes": {
+        "en": "Starts a run at once, or shows the one already running instead of starting another. Only super admins see the button; every press is in the audit log. The same run happens every hour on its own.",
+        "ar": "يبدأ تشغيلًا فورًا، أو يعرض التشغيل الجاري بدل بدء آخر. لا يرى الزر إلا المشرفون العامّون، وكل ضغطة تُسجَّل في سجل التدقيق. ويحدث التشغيل نفسه كل ساعة تلقائيًا."
+      },
+      "default": {
+        "en": "Runs every hour on its own",
+        "ar": "يعمل كل ساعة تلقائيًا"
+      },
+      "cautions": [
+        {
+          "en": "What a run removes cannot be restored. Items still inside their window are never removed early.",
+          "ar": "لا يمكن استعادة ما يحذفه التشغيل. ولا يُحذف قبل وقته أي عنصر ما زال ضمن مدته."
+        }
+      ],
+      "rules": [],
+      "sources": [
+        "apps/admin-web/src/app/(protected)/platform-settings/RetentionPurges.tsx",
+        "apps/admin-api/src/lib/retention-purge.ts"
+      ]
+    },
+    {
+      "id": "platform.retention.purgeErrors",
+      "anchor": "retention-purge-errors",
+      "label": {
+        "en": "Purge now: Errors page data past its window",
+        "ar": "احذف الآن: بيانات صفحة الأخطاء التي انتهت مدتها"
+      },
+      "summary": {
+        "en": "Runs the daily error cleanup at once: diagnostic bundles, events, samples, references and hourly counts older than the Errors window, and source maps older than {#90} days.",
+        "ar": "يشغّل تنظيف الأخطاء اليومي فورًا: حزم التشخيص والأحداث والأمثلة والأرقام المرجعية والأعداد بالساعة الأقدم من مدة صفحة الأخطاء، وخرائط المصدر الأقدم من {#90} يومًا."
+      },
+      "what": {
+        "en": "Three steps in order: diagnostic bundles (only when the window is shorter than their {#30}-day expiry), then events, samples, references and hourly counts, then source maps. While a shortening is in transition the older, longer window still applies.",
+        "ar": "ثلاث خطوات بالترتيب: حزم التشخيص (فقط حين تكون المدة أقصر من انتهاء صلاحيتها بعد {#30} يومًا)، ثم الأحداث والأمثلة والأرقام المرجعية والأعداد بالساعة، ثم خرائط المصدر. وأثناء الانتقال بعد تقصير المدة تبقى المدة السابقة الأطول سارية."
+      },
+      "changes": {
+        "en": "Starts a run at once, or shows the one already running. Only super admins see the button; every press is in the audit log. The same run happens every day on its own.",
+        "ar": "يبدأ تشغيلًا فورًا، أو يعرض التشغيل الجاري. لا يرى الزر إلا المشرفون العامّون، وكل ضغطة تُسجَّل في سجل التدقيق. ويحدث التشغيل نفسه كل يوم تلقائيًا."
+      },
+      "default": {
+        "en": "Runs every day on its own",
+        "ar": "يعمل كل يوم تلقائيًا"
+      },
+      "cautions": [
+        {
+          "en": "A reference a user quotes cannot be looked up once its event is removed.",
+          "ar": "لا يمكن البحث عن رقم مرجعي يذكره مستخدم بعد حذف حدثه."
+        }
+      ],
+      "rules": [],
+      "sources": [
+        "apps/admin-web/src/app/(protected)/platform-settings/RetentionPurges.tsx",
+        "apps/admin-api/src/lib/retention-purge.ts"
+      ]
+    },
+    {
+      "id": "platform.retention.purgeStatus",
+      "anchor": "retention-purge-status",
+      "label": {
+        "en": "Purge run status",
+        "ar": "حالة تشغيل الحذف"
+      },
+      "summary": {
+        "en": "Where the latest run of this purge is: waiting to start, running, done, or failed with the reason.",
+        "ar": "أين وصل آخر تشغيل لهذا الحذف: ينتظر البدء، أو يعمل، أو انتهى، أو فشل مع السبب."
+      },
+      "what": {
+        "en": "The latest run, whether the schedule or a super admin started it. It updates by itself while the run is open; no reload is needed.",
+        "ar": "آخر تشغيل، سواء بدأه الجدول أو مشرف عامّ. ويتحدّث تلقائيًا ما دام التشغيل مفتوحًا، دون إعادة تحميل الصفحة."
+      },
+      "changes": {
+        "en": "A failed run names the step that failed and why; the steps after it still ran. Press Purge now to run it again.",
+        "ar": "يذكر التشغيل الفاشل الخطوة التي فشلت وسبب فشلها، وتكون الخطوات التالية قد عملت. اضغط «احذف الآن» لتشغيله من جديد."
+      },
+      "options": [
+        {
+          "value": "queued",
+          "label": {
+            "en": "Queued",
+            "ar": "في الانتظار"
+          },
+          "text": {
+            "en": "Started, waiting for its first step (a few seconds).",
+            "ar": "بدأ وينتظر خطوته الأولى (ثوانٍ قليلة)."
+          }
+        },
+        {
+          "value": "running",
+          "default": true,
+          "label": {
+            "en": "Running",
+            "ar": "يعمل"
+          },
+          "text": {
+            "en": "Working through its steps; the bar shows how many are done.",
+            "ar": "يعمل على خطواته، ويعرض الشريط عدد ما انتهى منها."
+          }
+        },
+        {
+          "value": "succeeded",
+          "label": {
+            "en": "Done",
+            "ar": "انتهى"
+          },
+          "text": {
+            "en": "Every step finished; the counts say how many items each removed.",
+            "ar": "انتهت كل الخطوات، وتذكر الأعداد كم عنصرًا حذفت كل خطوة."
+          }
+        },
+        {
+          "value": "failed",
+          "label": {
+            "en": "Failed",
+            "ar": "فشل"
+          },
+          "text": {
+            "en": "At least one step failed or could not remove some items; the reason is shown.",
+            "ar": "فشلت خطوة واحدة على الأقل أو لم تستطع حذف بعض العناصر، ويُعرض السبب."
+          }
+        }
+      ],
+      "cautions": [],
+      "rules": [],
+      "sources": [
+        "apps/admin-web/src/app/(protected)/platform-settings/RetentionPurges.tsx",
+        "apps/admin-api/src/lib/retention-purge.ts"
+      ]
+    },
+    {
+      "id": "platform.retention.purgeProgress",
+      "anchor": "retention-purge-progress",
+      "label": {
+        "en": "Purge run progress",
+        "ar": "تقدّم تشغيل الحذف"
+      },
+      "summary": {
+        "en": "Steps done of the run's steps, and the step running now.",
+        "ar": "عدد الخطوات المنتهية من خطوات التشغيل، والخطوة الجارية الآن."
+      },
+      "what": {
+        "en": "Each step is one kind of data. Under the bar, each finished step shows how many items it removed. The videos step waits for its job on the Jobs page, so it can take a few minutes.",
+        "ar": "كل خطوة نوع واحد من البيانات. وتحت الشريط تعرض كل خطوة منتهية عدد العناصر التي حذفتها. تنتظر خطوة المرئيات مهمتها في صفحة المهام، فقد تستغرق بضع دقائق."
+      },
+      "changes": {
+        "en": "Read only. A run left open by a stopped server carries on by itself within five minutes.",
+        "ar": "للقراءة فقط. والتشغيل الذي يبقى مفتوحًا بسبب توقف الخادم يُكمل تلقائيًا خلال خمس دقائق."
+      },
+      "default": {
+        "en": "Empty until a run starts",
+        "ar": "فارغ حتى يبدأ تشغيل"
+      },
+      "cautions": [],
+      "rules": [],
+      "sources": [
+        "apps/admin-web/src/app/(protected)/platform-settings/RetentionPurges.tsx",
+        "apps/admin-api/src/lib/retention-purge.ts"
+      ]
+    },
+    {
+      "id": "platform.retention.purgeNow",
+      "anchor": "retention-purge-now",
+      "label": {
+        "en": "Purge now button",
+        "ar": "زر «احذف الآن»"
+      },
+      "summary": {
+        "en": "Starts this purge at once instead of waiting for its schedule. While a run is going the button waits; pressing it twice never starts two runs.",
+        "ar": "يبدأ هذا الحذف فورًا بدل انتظار موعده. ويتوقف الزر ما دام التشغيل جاريًا، ولا تبدأ ضغطتان تشغيلين."
+      },
+      "what": {
+        "en": "Asks the server to start a run of this purge. If a run is already queued or running, by the schedule or another admin, the server returns that run and the card follows it.",
+        "ar": "يطلب من الخادم بدء تشغيل لهذا الحذف. فإن كان هناك تشغيل في الانتظار أو جارٍ، بدأه الجدول أو مشرف آخر، أعاد الخادم ذلك التشغيل وتابعته البطاقة."
+      },
+      "changes": {
+        "en": "Only super admins see it. Each run started by the button is in the audit log with who pressed it.",
+        "ar": "لا يراه إلا المشرفون العامّون. وكل تشغيل يبدأ بالزر يُسجَّل في سجل التدقيق مع من ضغطه."
+      },
+      "default": {
+        "en": "Off while a run is going",
+        "ar": "متوقف ما دام التشغيل جاريًا"
+      },
+      "cautions": [
+        {
+          "en": "What a run removes cannot be restored.",
+          "ar": "لا يمكن استعادة ما يحذفه التشغيل."
+        }
+      ],
+      "rules": [],
+      "sources": [
+        "apps/admin-web/src/app/(protected)/platform-settings/RetentionPurges.tsx",
+        "apps/admin-api/src/routers/retention.router.ts"
+      ]
+    },
+    {
       "id": "platform.youtubeImport.clientId",
       "anchor": "youtube-import-client-id",
       "label": {

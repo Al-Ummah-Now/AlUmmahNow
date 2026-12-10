@@ -839,6 +839,18 @@ export async function saveRetentionSettings(input: {
   return result;
 }
 
+// Retention purges ("Purge now", lib/retention-purge.ts in admin-api): the latest run of each purge, read by the
+// page and polled by the card while a run is open; starting one needs ops:manage (super admins) and is audited
+export async function readRetentionPurges(): Promise<ActionResult<import('@al-ummah/shared-types').RetentionPurgesView>> {
+  return mutate('/api/retention/purges', 'GET', undefined);
+}
+
+export async function startRetentionPurge(
+  purge: import('@al-ummah/shared-types').RetentionPurge,
+): Promise<ActionResult<{ run: import('@al-ummah/shared-types').RetentionPurgeRun; existing: boolean }>> {
+  return mutate(`/api/retention/purges/${encodeURIComponent(purge)}`, 'POST', {});
+}
+
 export async function saveDownloadRateLimitSettings(input: {
   perDay: number;
   burstPerMinute: number;

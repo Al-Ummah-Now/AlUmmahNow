@@ -1,0 +1,171 @@
+/**
+ * Platform settings → Retention → Purge now (#1432): the card's pure model, its markup (read as source,
+ * so the test needs no API client) and its copy in both languages.
+ */
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { RETENTION_PURGE_STEPS, type RetentionPurgeRun } from '@al-ummah/shared-types';
+import { createTranslator } from '../src/i18n/translate';
+import {
+  anyOpen,
+  isOpen,
+  progressOf,
+  PURGE_JOB_HREF,
+  PURGE_POLL_MS,
+  STATUS_LABEL,
+  STATUS_TONE,
+  STEP_LABEL,
+  stepResults,
+  waitingJobId,
+  withRun,
+} from '../src/app/(protected)/platform-settings/retention-purge-model';
+import { JOB_KIND_LABEL } from '../src/lib/admin-jobs';
+import { jobTargetHref } from '../src/components/content/job-helpers';
+import en from '../src/i18n/messages/en';
+import ar from '../src/i18n/messages/ar';
+
+const SOURCE = readFileSync(new URL('../src/app/(protected)/platform-settings/RetentionPurges.tsx', import.meta.url), 'utf8');
+const SETTING = readFileSync(new URL('../src/app/(protected)/platform-settings/RetentionSetting.tsx', import.meta.url), 'utf8');
+const PAGE = readFileSync(new URL('../src/app/(protected)/platform-settings/page.tsx', import.meta.url), 'utf8');
+
+function run(over: Partial<RetentionPurgeRun> = {}): RetentionPurgeRun {
+  return {
+    id: 'r1',
+    purge: 'restorable',
+    trigger: 'manual',
+    status: 'running',
+    stepsDone: 2,
+    stepsTotal: RETENTION_PURGE_STEPS.restorable.length,
+    step: 'creator-tiers',
+    steps: { 'contact-messages': { purged: 3, failed: 0 }, themes: { purged: 0, failed: 0 } },
+    error: null,
+    actorId: 'admin-1',
+    createdAt: '2026-12-09T10:00:00.000Z',
+    startedAt: '2026-12-09T10:00:01.000Z',
+    updatedAt: '2026-12-09T10:00:02.000Z',
+    finishedAt: null,
+    ...over,
+  };
+}
+
+describe('purge now: the model', () => {
+  it('reads again every two seconds, only while a run is open', () => {
+    assert.equal(PURGE_POLL_MS, 2000);
+    assert.equal(isOpen(run({ status: 'queued' })), true);
+    assert.equal(isOpen(run({ status: 'running' })), true);
+    assert.equal(isOpen(run({ status: 'succeeded' })), false);
+    assert.equal(isOpen(run({ status: 'failed' })), false);
+    assert.equal(isOpen(null), false);
+    assert.equal(anyOpen(null), false);
+    assert.equal(anyOpen({ canRun: true, runs: { restorable: run({ status: 'succeeded' }), errors: null } }), false);
+    assert.equal(anyOpen({ canRun: true, runs: { restorable: run({ status: 'succeeded' }), errors: run({ purge: 'errors', status: 'queued' }) } }), true);
+  });
+
+  it('shows steps done of the total and the step at work, none once finished', () => {
+    assert.deepEqual(progressOf(run()), { value: 2, max: 6, current: 'creator-tiers' });
+    assert.deepEqual(progressOf(run({ status: 'succeeded', stepsDone: 6, step: null })), { value: 6, max: 6, current: null });
+    // Never past the end, whatever the row says
+    assert.deepEqual(progressOf(run({ status: 'failed', stepsDone: 9, step: 'content' })), { value: 6, max: 6, current: null });
+  });
+
+  it('lists results in run order and marks which steps are done', () => {
+    const r = run({
+      stepsDone: 5,
+      step: 'content',
+      steps: { themes: { purged: 1, failed: 0 }, 'contact-messages': { purged: 3, failed: 0 }, content: { purged: 0, failed: 0, jobId: 'job-9' } },
+    });
+    assert.deepEqual(
+      stepResults(r).map((s) => [s.step, s.done]),
+      [
+        ['contact-messages', true],
+        ['themes', true],
+        ['content', false],
+      ],
+    );
+  });
+
+  it('links the videos job only while the run waits on it', () => {
+    const waiting = run({ stepsDone: 5, step: 'content', steps: { content: { purged: 0, failed: 0, jobId: 'job-9' } } });
+    assert.equal(waitingJobId(waiting), 'job-9');
+    assert.equal(waitingJobId({ ...waiting, status: 'succeeded' }), null);
+    assert.equal(waitingJobId(run()), null);
+    assert.equal(PURGE_JOB_HREF, '/operations/jobs?status=all&kind=retention.purge-deleted&targetKind=video&targetId=retention-purge');
+  });
+
+  it("puts a start's answer in place before the next read", () => {
+    const started = run({ purge: 'errors', status: 'queued', stepsDone: 0, stepsTotal: 3, step: null, steps: {} });
+    assert.deepEqual(withRun(null, started), { canRun: false, runs: { restorable: null, errors: started } });
+    const before = { canRun: true, runs: { restorable: run({ status: 'succeeded' }), errors: null } };
+    const after = withRun(before, started);
+    assert.equal(after.canRun, true);
+    assert.equal(after.runs.restorable, before.runs.restorable);
+    assert.equal(after.runs.errors, started);
+  });
+
+  it('gives each status its own tone and every step a label', () => {
+    assert.deepEqual(STATUS_TONE, { queued: 'info', running: 'warn', succeeded: 'good', failed: 'bad' });
+    for (const steps of Object.values(RETENTION_PURGE_STEPS)) for (const s of steps) assert.ok(STEP_LABEL[s], s);
+  });
+});
+
+describe('purge now: the card', () => {
+  it('has a literal tooltip on each card, the status badge, the progress bar and the button', () => {
+    for (const id of ['purgeRestorable', 'purgeErrors', 'purgeStatus', 'purgeProgress', 'purgeNow']) {
+      assert.match(SOURCE, new RegExp(`<HelpTip id="platform\\.retention\\.${id}" />`), id);
+    }
+  });
+
+  it('is an accessible progress bar with its value in words', () => {
+    assert.match(SOURCE, /role="progressbar"/);
+    for (const attr of ['aria-label', 'aria-valuemin', 'aria-valuemax', 'aria-valuenow', 'aria-valuetext']) assert.match(SOURCE, new RegExp(`${attr}=`), attr);
+  });
+
+  it('polls only while a run is open, and the button waits while one is', () => {
+    assert.match(SOURCE, /if \(!open\) return;\s*const timer = window\.setInterval\(\(\) => void refresh\(\), PURGE_POLL_MS\);/);
+    assert.match(SOURCE, /return \(\) => window\.clearInterval\(timer\);/);
+    assert.match(SOURCE, /disabled=\{busy \|\| running\}/);
+    // Only super admins get the button (canRun comes from the server's ops:manage check)
+    assert.match(SOURCE, /\{canRun && \(/);
+    // No browser prompts
+    assert.doesNotMatch(SOURCE, /window\.(confirm|alert|prompt)\(/);
+  });
+
+  it('sits in the Retention card and is loaded with it', () => {
+    assert.match(SETTING, /\{purges && <RetentionPurges \{\.\.\.purges\} \/>\}/);
+    assert.match(PAGE, /readRetentionPurges\(\)/);
+    assert.match(PAGE, /purges=\{\{ initial: purges, read: readRetentionPurges, start: startRetentionPurge \}\}/);
+  });
+});
+
+describe('purge now: jobs list', () => {
+  it('names the videos job and opens Platform settings › Retention', () => {
+    assert.equal(JOB_KIND_LABEL['retention.purge-deleted'], 'adminJobs.kinds.retentionPurgeDeleted');
+    assert.match(jobTargetHref({ kind: 'retention.purge-deleted', targetKind: 'video', targetId: 'retention-purge' }), /^\/platform-settings\?focus=[^#]+#/);
+  });
+});
+
+describe('purge now: copy', () => {
+  it('has every key in both languages, with Arabic digits and plural forms', () => {
+    const tEn = createTranslator('en');
+    const tAr = createTranslator('ar');
+    for (const t of [tEn, tAr]) for (const key of Object.values(STATUS_LABEL).concat(Object.values(STEP_LABEL))) assert.notEqual(t(key), key, key);
+    for (const msgs of [en, ar]) {
+      const p = msgs.platformSettings.retentionPurge;
+      assert.match(p.progress, /\{total, plural,/);
+      assert.match(p.stepDone, /\{count, plural, /);
+      assert.ok((msgs.adminJobs.kinds as Record<string, string>).retentionPurgeDeleted);
+      assert.ok((msgs.auditLog.settings as Record<string, string>).platform_retention_purge);
+    }
+    assert.equal(tEn('platformSettings.retentionPurge.progress', { done: 2, total: 6 }), '2 of 6 steps done');
+    assert.equal(tEn('platformSettings.retentionPurge.stepDone', { step: 'Themes', count: 0 }), 'Themes: 0 deleted');
+    assert.equal(tEn('platformSettings.retentionPurge.stepDone', { step: 'Themes', count: 1 }), 'Themes: 1 deleted');
+    assert.equal(tAr('platformSettings.retentionPurge.progress', { done: 2, total: 6 }), 'انتهت ٢ من ٦ خطوات');
+    assert.equal(tAr('platformSettings.retentionPurge.progress', { done: 1, total: 3 }), 'انتهت ١ من ٣ خطوات');
+    assert.equal(tAr('platformSettings.retentionPurge.stepDone', { step: 'المظاهر', count: 12 }), 'المظاهر: حُذف ١٢ عنصرًا');
+    assert.equal(tAr('platformSettings.retentionPurge.stepDone', { step: 'المظاهر', count: 0 }), 'المظاهر: لم يُحذف شيء');
+    assert.equal(tAr('platformSettings.retentionPurge.stepNotDeleted', { count: 2 }), 'تعذّر حذف عنصرين.');
+    // No Latin digits in the Arabic copy
+    assert.doesNotMatch(JSON.stringify(ar.platformSettings.retentionPurge), /[0-9]/);
+  });
+});

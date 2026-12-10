@@ -116,8 +116,7 @@ import { enforceRetention } from './lib/privacy/retention';
 import { DEFAULT_OPERATION_BUDGET, OperationBudget } from './lib/privacy/scan';
 import { withSearchSync } from './lib/search/sync';
 import { flagAdminJobFailed, handleAdminJobBatch, type JobMessage } from './lib/admin/jobs';
-import { ADMIN_JOB_HANDLERS, purgeDeletion, reverifyRecentTransfers } from './lib/admin/service';
-import { runDeletionCleanup } from './lib/admin/deletions';
+import { ADMIN_JOB_HANDLERS, reverifyRecentTransfers } from './lib/admin/service';
 import { startIndexReconcile } from './lib/search/reconcileJobs';
 import { kickRepairJobIfPending } from './lib/search/repairs';
 import { API_VERSION_HEADER, deprecationHeaders, findDeprecation, resolveApiVersion, unsupportedVersionResponse } from './lib/api-version';
@@ -135,7 +134,6 @@ import { sitesInternalRouter, sitesRouter } from "./routers/sites.router";
 import { handleUserFeatures } from "./endpoints/creator/features";
 import { socialInternalRouter, socialRouter } from "./routers/social.router";
 import { publishDuePosts } from "./lib/scheduled-posts";
-import { purgeSeasons } from "./lib/islamic-seasons";
 import { sweepStaging } from "./lib/media/prebuilt";
 import { runHealthCheck } from "./lib/media/health";
 import { createUploadsInternalRouter } from "./endpoints/video/uploadsInternal";
@@ -984,30 +982,10 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 					reportJobFailure(rawEnv, ctx, 'subscription-import', error);
 				}),
 		);
-		// Hourly: admin and creator soft deletes (lib/videoTrash.ts) that are due (30 days up, or queued with
-		// "Delete permanently now") are purged (lib/admin/deletions.ts). Through
-		// the search-sync wrapper so purged content leaves the indexes.
-		ctx.waitUntil(
-			(async () => {
-				const env = withSearchSync(rawEnv, ctx) as never;
-				await runDeletionCleanup(env, (deletion) => purgeDeletion(env, deletion));
-			})().catch((error) => {
-				logger.error('[DeletionCleanup] Run failed', { error: error instanceof Error ? error.message : String(error) });
-				reportJobFailure(rawEnv, ctx, 'deletion-cleanup', error);
-			}),
-		);
-		// Hourly: Islamic seasons deleted more than 30 days ago are purged (lib/islamic-seasons.ts, wiki Epic 21 §5.3)
-		if (rawEnv.SEARCH_DB) {
-			ctx.waitUntil(
-				purgeSeasons(rawEnv.SEARCH_DB as D1Database).then(
-					(ids) => (ids.length ? logger.info('[Seasons] Purged', { count: ids.length }) : undefined),
-					(error) => {
-						logger.error('[Seasons] Purge failed', { error: error instanceof Error ? error.message : String(error) });
-						reportJobFailure(rawEnv, ctx, 'islamic-seasons-purge', error);
-					},
-				),
-			);
-		}
+		// Soft deletes past the restore window (admin and creator deletes, Islamic seasons) are purged by the
+		// 'retention.purge-deleted' admin job (lib/admin/service.ts runRetentionPurgeJob), which admin-api's
+		// restorable purge run starts hourly and a super admin's "Purge now" starts at once (Platform settings →
+		// Retention), so every run has a record with its progress.
 		// Hourly: uploads that went quiet are completed or flagged for a
 		// re-upload, never left hanging (lib/uploads/lifecycle.ts). Through the
 		// search-sync wrapper so the ownership index sees the new status.

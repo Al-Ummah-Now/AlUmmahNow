@@ -11,6 +11,10 @@
  *   PUT  /          { softDeleteDays, errorDays }  (ops:manage, super admins, step-up; audited in
  *                   site_settings_log) → { changed, statusMirrored, result }
  *   GET  /history   the latest changes (audit log, newest first)
+ *   GET  /purges    the latest run of each purge (restorable, errors) + canRun; a run waiting on the videos job
+ *                   is read again here, so the card's polling moves it on (lib/retention-purge.ts)
+ *   POST /purges/:purge   "Purge now" (ops:manage, super admins; audited in site_settings_log): starts a run,
+ *                   or returns the open one (existing: true), and advances it after the response → 202 { run, existing }
  */
 import { Hono, type Context } from 'hono';
 import {
@@ -20,6 +24,9 @@ import {
   retentionProblem,
   saveRetention,
   STATUS_RETENTION_KEY,
+  RETENTION_PURGE_AUDIT_KEY,
+  isRetentionPurge,
+  RETENTION_PURGES,
   type RetentionBucket,
   type RetentionDoc,
   type RetentionSettings,
@@ -30,6 +37,7 @@ import { logger } from '../lib/logger';
 import { apiError } from '../lib/api-error';
 import type { AdminBindings, AuthContext } from '../base/types';
 import { auditOriginJson } from '../lib/request-origin';
+import { advancePurgeRun, latestPurgeRuns, startPurgeRun, waitsOnJob, type RetentionPurgeEnv } from '../lib/retention-purge';
 
 type Env = { Bindings: AdminBindings; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -139,6 +147,49 @@ app.put('/', async (c) => {
   const statusMirrored = await mirrorStatusRetention(c.env.STATUS_DB, saved.doc.softDelete, at);
   logger.info('[Retention] Settings changed', { actorId: actorOf(c), from: JSON.parse(summary(currentView)), to: value, statusMirrored });
   return c.json({ success: true, changed: true, statusMirrored, result: { ...saved.view, canEdit: true, statusMirrored } });
+});
+
+const purgeEnv = (c: C) => c.env as unknown as RetentionPurgeEnv;
+
+app.get('/purges', async (c) => {
+  const db = c.env.REPORTS_DB;
+  let runs = await latestPurgeRuns(db as never);
+  // A run waiting on the videos job moves on when its job is done (the card polls this while a run is open)
+  const waiting = RETENTION_PURGES.filter((p) => waitsOnJob(runs[p]));
+  if (waiting.length) {
+    for (const p of waiting) await advancePurgeRun(purgeEnv(c), runs[p]!.id, { budgetMs: 0 });
+    runs = await latestPurgeRuns(db as never);
+  }
+  c.header('Cache-Control', 'private, no-store');
+  return c.json({ success: true, result: { canRun: canEdit(c), runs } });
+});
+
+app.post('/purges/:purge', async (c) => {
+  if (!canEdit(c)) {
+    logger.warn('[Retention] Purge refused', { userId: actorOf(c) });
+    return apiError(c, 403, 'forbidden', { error: 'The ops:manage permission is required' });
+  }
+  const purge = c.req.param('purge');
+  if (!isRetentionPurge(purge)) return apiError(c, 404, 'not_found', { error: 'No such purge' });
+  const db = c.env.REPORTS_DB;
+  const { run, existing } = await startPurgeRun(db as never, purge, 'manual', actorOf(c));
+  if (!existing) {
+    await db
+      .prepare('INSERT INTO site_settings_log (id, key, old_value, new_value, actor_id, created_at, origin) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .bind(crypto.randomUUID(), RETENTION_PURGE_AUDIT_KEY, null, JSON.stringify({ purge, runId: run.id }), actorOf(c), run.createdAt, auditOriginJson())
+      .run();
+    logger.info('[Retention] Purge started', { actorId: actorOf(c), purge, runId: run.id });
+  }
+  // The run goes on after the response; the 5-minute cron picks it up if this Worker stops first
+  const advance = advancePurgeRun(purgeEnv(c), run.id).catch((error) =>
+    logger.error('[Retention] Purge run did not advance', { runId: run.id, error: error instanceof Error ? error.message : String(error) }),
+  );
+  try {
+    c.executionCtx.waitUntil(advance);
+  } catch {
+    // No execution context (tests): the run advances in the background all the same
+  }
+  return c.json({ success: true, result: { run, existing } }, 202);
 });
 
 export default app;
