@@ -49,13 +49,15 @@ export async function writeArchiveEntry(
   customMetadata: Record<string, string>,
   now = Date.now()
 ): Promise<{ titleRefs: number }> {
-  const { record, titleSubjects } = await archiveEntry(message, env, extra);
+  const { record, titleSubjects, titlesRedacted } = await archiveEntry(message, env, extra);
   try {
     await (env.MESSAGES_BUCKET as unknown as R2Like).put(key, JSON.stringify(record, null, 2), {
       httpMetadata: { contentType: 'application/json' },
       customMetadata,
     });
   } catch (cause) {
+    // An earlier delivery may have stored the original title before the owner was erased.
+    if (titlesRedacted) throw new Error('Failed to overwrite erased archive titles', { cause });
     throw new ArchivePutError(`R2 save failed: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
   } finally {
     // A previous delivery (or a put with an unknown outcome) may have stored this key.
