@@ -1463,7 +1463,13 @@ async function deleteGroups(db: D1Database, ids: string[]): Promise<void> {
  * older than 30 days; expired rate counters; groups not seen for 90 days and
  * test groups older than a day.
  */
-export async function pruneErrorData(db: D1Database, now: Date, days = effectiveErrorDays(now.getTime())): Promise<{ events: number; groups: number }> {
+export async function pruneErrorData(
+  db: D1Database,
+  now: Date,
+  days = effectiveErrorDays(now.getTime()),
+  /** Stale groups deleted per call (each is its own batch); the purge run's events step keeps it small to fit its budget */
+  groupLimit = 500,
+): Promise<{ events: number; groups: number }> {
   const cutoff = new Date(now.getTime() - days * 86400_000).toISOString();
   const results = await db.batch([
     // Prune expired diagnostics by created_at (idx_error_diagnostics_created), then any linked to pruned error_refs (idx_error_refs_created)
@@ -1492,8 +1498,8 @@ export async function pruneErrorData(db: D1Database, now: Date, days = effective
     db.prepare('UPDATE error_groups SET samples = (SELECT COUNT(*) FROM error_events e WHERE e.group_id = error_groups.id) WHERE last_seen < ?').bind(cutoff),
   ]);
   const stale = await db
-    .prepare('SELECT id FROM error_groups WHERE last_seen < ? OR (test = 1 AND last_seen < ?) LIMIT 500')
-    .bind(new Date(now.getTime() - 90 * 86400_000).toISOString(), new Date(now.getTime() - 86400_000).toISOString())
+    .prepare('SELECT id FROM error_groups WHERE last_seen < ? OR (test = 1 AND last_seen < ?) LIMIT ?')
+    .bind(new Date(now.getTime() - 90 * 86400_000).toISOString(), new Date(now.getTime() - 86400_000).toISOString(), groupLimit)
     .all<{ id: string }>();
   const ids = (stale.results ?? []).map((r) => r.id);
   await deleteGroups(db, ids);

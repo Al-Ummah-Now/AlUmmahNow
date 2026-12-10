@@ -25,6 +25,7 @@ Staff roles: Super Admin, Admin, Moderator, Writer, Content Reviewer, Senior Rev
 | Reveal a review item with a minor flagged (a `minor_present` finding) | `POST /api/review/:id/reveal` |
 | Approve an escalated review item (`escalate = 1`) | `POST /api/review/:id/decision` with `decision: "approve"` |
 | Delete permanently | `POST /api/content/deletions/:kind/:id/purge`, `/api/trash/:kind/:id/purge`, `/api/status/incidents/:id/purge`, `/api/status/webhooks/:id/purge`, `/api/invites/:id/purge` |
+| Purge now (Platform settings → Retention) | `POST /api/retention/purges/:purge` |
 
 admin-api has no route that grants or removes staff roles (the auth admin does; invites can only add Scholar).
 

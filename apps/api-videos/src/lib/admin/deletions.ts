@@ -188,6 +188,11 @@ async function update(db: SearchDb, d: AdminDeletion, fields: Partial<Record<'pu
 export type PurgeOutcome = { state: 'purged' } | { state: 'started'; jobId: string } | { state: 'skipped'; reason: string };
 export type Purger = (deletion: AdminDeletion) => Promise<PurgeOutcome>;
 
+/** The last cleanup pass (any path: the purge job or the safety net), null when none ran or it cannot be read. */
+export async function lastDeletionCleanup(env: { SEARCH_DB?: unknown }): Promise<AdminDeletionCleanupRun | null> {
+	return env.SEARCH_DB ? readLastRun(env.SEARCH_DB as SearchDb) : null;
+}
+
 async function readLastRun(db: SearchDb): Promise<AdminDeletionCleanupRun | null> {
 	try {
 		const row = await db.prepare('SELECT value FROM search_meta WHERE key = ?').bind(LAST_RUN_KEY).first<{ value: string }>();

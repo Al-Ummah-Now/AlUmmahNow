@@ -31,14 +31,35 @@ export const isOpenPurgeStatus = (status: string): boolean => status === 'queued
 
 export type RetentionPurgeTrigger = 'schedule' | 'manual';
 
+/**
+ * Why a step failed, as a code the admin UI words in the reader's language (the raw text stays in `error`,
+ * shown only to roles with ops:read):
+ *   step_error          the step threw (a database, storage or service error)
+ *   status_unavailable  the status page database is not connected to admin-api
+ *   job_failed          the videos purge job failed after its retries
+ *   job_gone            the videos purge job no longer exists
+ *   job_cancelled       an admin cancelled the videos purge job
+ *   job_stuck           the videos purge job has not moved for RETENTION_PURGE_JOB_STUCK_MS
+ *   not_deleted         the step ran but some items could not be deleted
+ */
+export const RETENTION_PURGE_FAILURES = ['step_error', 'status_unavailable', 'job_failed', 'job_gone', 'job_cancelled', 'job_stuck', 'not_deleted'] as const;
+export type RetentionPurgeFailure = (typeof RETENTION_PURGE_FAILURES)[number];
+
+/** The content step fails when the videos job has not moved (or could not be read) for this long. */
+export const RETENTION_PURGE_JOB_STUCK_MS = 45 * 60_000;
+
 /** What one step did: rows or files deleted, items it could not delete, and why it failed. */
 export interface RetentionPurgeStepResult {
   purged: number;
   failed: number;
-  /** The step itself failed (the run goes on with the next step and ends failed) */
+  /** Why the step failed, for the UI (set with `error`) */
+  code?: RetentionPurgeFailure;
+  /** The step itself failed (the run goes on with the next step and ends failed); raw text, ops:read only */
   error?: string;
-  /** content: the api-videos admin job doing the work, while the run waits for it */
+  /** content: the api-videos admin job doing the work, while the run waits for it (ops:read only) */
   jobId?: string;
+  /** content: when the job was last seen moving (its updatedAt), for the stuck-job timeout */
+  jobSeenAt?: string;
 }
 
 export interface RetentionPurgeRun {
@@ -73,13 +94,21 @@ export const RETENTION_PURGE_AUDIT_KEY = 'platform:retention-purge';
 
 /** api-videos admin job that purges the videos side's soft deletes (the restorable purge's content step). */
 export const RETENTION_PURGE_JOB = 'retention.purge-deleted' as const;
-/** Its target: one per site, so a second start finds the open one. */
+/** Its target: one per site, so a second start finds the open one. The job id is RETENTION_PURGE_JOB_ID(runId). */
 export const RETENTION_PURGE_JOB_TARGET = { kind: 'video', id: 'retention-purge' } as const;
+/** The videos job of one purge run: two starts for the same run make one job (createJob ON CONFLICT DO NOTHING). */
+export const retentionPurgeJobId = (runId: string): string => `retention-purge-${runId}`;
+/** A run id the api-videos route accepts (admin-api's crypto.randomUUID()). */
+export const isRetentionPurgeRunId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(value);
 
-/** The step's counts out of the content job's result (api-videos runDeletionCleanup + purgeSeasons). */
+/**
+ * The step's counts out of the content job's result (api-videos runDeletionCleanup + purgeSeasons): what was
+ * deleted in this run. Child purge jobs it only started (videos, channels, users) are not counted here: they
+ * count as purged in the run that records them done, so nothing is counted twice.
+ */
 export function contentStepResult(result: Record<string, unknown> | null | undefined): RetentionPurgeStepResult {
   const n = (key: string) => (typeof result?.[key] === 'number' ? (result[key] as number) : 0);
-  return { purged: n('purged') + n('started') + n('seasons'), failed: n('failed') };
+  return { purged: n('purged') + n('seasons'), failed: n('failed') };
 }
 
 /** One statement of the status purge (STATUS_DB), as SQL and binds. */

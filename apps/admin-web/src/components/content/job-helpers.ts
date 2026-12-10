@@ -2,7 +2,7 @@
  * Pure helpers for admin jobs (no React, no server actions), shared by the
  * jobs UI and its tests.
  */
-import { ADMIN_JOB_PERMISSIONS, ADMIN_JOB_UNCANCELLABLE_KINDS, type AdminContentPermission, type AdminJob, type AdminJobLogEntry } from '@al-ummah/shared-types';
+import { ADMIN_CONTENT_PERMISSIONS, ADMIN_JOB_PERMISSIONS, ADMIN_JOB_UNCANCELLABLE_KINDS, isSuperAdminActionJob, type AdminContentPermission, type AdminJob, type AdminJobLogEntry } from '@al-ummah/shared-types';
 import type { MessageKey } from '@/i18n/translate';
 import type { ChipTone } from './parts';
 import { settingHref } from '@/components/settings/anchor';
@@ -53,8 +53,13 @@ export function logLineKey(entry: Pick<AdminJobLogEntry, 'event' | 'retried'>): 
   return `jobs.log.${entry.event}` as MessageKey;
 }
 
-/** Retrying re-runs the action, so it needs that action's permissions. */
+/**
+ * Retry and Cancel re-run or stop the action, so they need that action's permissions; the kinds only super admins
+ * may act on (SUPER_ADMIN_ACTION_JOB_KINDS, the same rule admin-api enforces) need every content permission, which
+ * only the super admin role holds.
+ */
 export function canRetryJob(job: Pick<AdminJob, 'kind'>, permissions: readonly AdminContentPermission[]): boolean {
+  if (isSuperAdminActionJob(job.kind) && !ADMIN_CONTENT_PERMISSIONS.every((p) => permissions.includes(p))) return false;
   const needed = ADMIN_JOB_PERMISSIONS[job.kind] ?? ['content:delete'];
   return needed.every((p) => permissions.includes(p));
 }

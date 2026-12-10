@@ -1,43 +1,96 @@
 /**
  * Retention purges with a record (#1432, lib/retention-purge.ts): one run per purge for the schedule and
  * "Purge now", idempotent starts, step-by-step progress, a failing step that is recorded and does not stop the
- * others, the videos step waiting on its admin job, the 5-minute resume, and the /api/retention/purges routes
- * (super admins only, audited). Real migrations on node:sqlite, a fake api-videos and a fake STATUS_DB.
+ * others, the videos step waiting on its admin job (with a stuck-job timeout and transient read errors), the
+ * atomic claim and fenced saves (two advancers never run one run), the 5-minute resume, and the
+ * /api/retention/purges routes (super admins only, audited, details for ops:read only). Real migrations on
+ * node:sqlite, a fake api-videos, a fake STATUS_DB and a fake clock.
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
-import { clearRetentionCache, contentStepResult, statusRestorePurgeSql, RETENTION_PURGE_AUDIT_KEY, RETENTION_PURGE_JOB, RETENTION_PURGE_STEPS } from '@al-ummah/shared-types';
+import {
+  clearRetentionCache,
+  contentStepResult,
+  dueRangesSql,
+  RETENTION_PURGE_AUDIT_KEY,
+  RETENTION_PURGE_JOB,
+  RETENTION_PURGE_JOB_STUCK_MS,
+  RETENTION_PURGE_STEPS,
+  statusRestorePurgeSql,
+} from '@al-ummah/shared-types';
 import router from '../src/routers/retention.router';
-import { advancePurgeRun, getPurgeRun, latestPurgeRuns, resumeStalePurgeRuns, runScheduledPurge, STALE_MS, startPurgeRun, waitsOnJob } from '../src/lib/retention-purge';
+import {
+  advancePurgeRun,
+  claimable,
+  getPurgeRun,
+  latestPurgeRuns,
+  POLL_ADVANCE_MS,
+  resumeStalePurgeRuns,
+  runScheduledPurge,
+  STALE_MS,
+  startPurgeRun,
+  waitsOnJob,
+} from '../src/lib/retention-purge';
 import { sqliteD1 } from './d1-sqlite';
 
-type JobStatus = 'queued' | 'running' | 'retrying' | 'succeeded' | 'failed' | 'cancelled' | 'gone';
+type JobStatus = 'queued' | 'running' | 'retrying' | 'succeeded' | 'failed' | 'cancelled' | 'gone' | 'busy';
+
+/** A clock the test moves: the claim and the stuck-job timeout read it. */
+function fakeClock(start = Date.now()) {
+  const c = { t: start, now: () => new Date(c.t), tick: (ms: number) => void (c.t += ms) };
+  return c;
+}
 
 /** api-videos' /internal/admin/retention/purge and /jobs/:id as the content step calls them. */
-function fakeVideos() {
-  const calls: { method: string; path: string; actor: string | null }[] = [];
-  const state = { status: 'running' as JobStatus, starts: 0, result: { purged: 4, started: 1, seasons: 2, failed: 0 } as Record<string, number>, lastError: null as string | null };
-  const job = () => ({ id: 'job-1', kind: RETENTION_PURGE_JOB, status: state.status, result: state.result, lastError: state.lastError });
+function fakeVideos(clock: ReturnType<typeof fakeClock>) {
+  const calls: { method: string; path: string; actor: string | null; body: unknown }[] = [];
+  const state = {
+    status: 'running' as JobStatus,
+    starts: 0,
+    result: { purged: 4, started: 1, seasons: 2, failed: 0 } as Record<string, number>,
+    lastError: null as string | null,
+    updatedAt: null as string | null,
+    /** When set, the creator-tiers step waits on it (a step in progress) */
+    gate: null as Promise<void> | null,
+    reached: null as (() => void) | null,
+  };
+  const job = () => ({ id: 'job-1', kind: RETENTION_PURGE_JOB, status: state.status, result: state.result, lastError: state.lastError, updatedAt: state.updatedAt ?? clock.now().toISOString() });
   const fetcher = {
     async fetch(input: string, init: RequestInit = {}) {
       const path = new URL(input).pathname.replace('/internal/admin', '');
-      calls.push({ method: init.method ?? 'GET', path, actor: new Headers(init.headers).get('X-Admin-Actor') });
+      calls.push({ method: init.method ?? 'GET', path, actor: new Headers(init.headers).get('X-Admin-Actor'), body: init.body ? JSON.parse(String(init.body)) : null });
       const ok = (result: unknown, status = 200) => new Response(JSON.stringify({ success: true, result }), { status, headers: { 'content-type': 'application/json' } });
       if (path === '/retention/purge' && init.method === 'POST') {
         state.starts += 1;
         return ok({ job: job(), existing: false }, 202);
       }
-      // The creator-tiers step: nothing due
-      if (path === '/creator-tiers/purge') return ok({ purged: [], failed: [] });
+      // The creator-tiers step: nothing due (it can be held mid-step)
+      if (path === '/creator-tiers/purge') {
+        if (state.gate) {
+          const gate = state.gate;
+          state.gate = null;
+          state.reached?.();
+          await gate;
+        }
+        return ok({ purged: [], failed: [] });
+      }
       if (path === '/jobs/job-1') {
         if (state.status === 'gone') return new Response(JSON.stringify({ success: false, code: 'not_found', error: 'No such job' }), { status: 404 });
+        if (state.status === 'busy') return new Response('busy', { status: 503 });
         return ok(job());
       }
       return new Response(JSON.stringify({ success: false, code: 'not_found', error: path }), { status: 404 });
     },
   };
-  return { fetcher, calls, state };
+  /** Holds the next creator-tiers step until the returned release() is called; `reached` resolves once it is held. */
+  const hold = () => {
+    let release!: () => void;
+    state.gate = new Promise<void>((r) => (release = r));
+    const reached = new Promise<void>((r) => (state.reached = r));
+    return { release, reached };
+  };
+  return { fetcher, calls, state, hold };
 }
 
 /** The status Worker's D1: records the statements and answers with changes per statement. */
@@ -56,8 +109,9 @@ function fakeStatusDb(opts: { down?: boolean } = {}) {
 
 function setup(opts: { statusDown?: boolean; noStatus?: boolean } = {}) {
   clearRetentionCache();
+  const clock = fakeClock();
   const db = sqliteD1();
-  const videos = fakeVideos();
+  const videos = fakeVideos(clock);
   const status = fakeStatusDb({ down: opts.statusDown });
   const env = {
     REPORTS_DB: db,
@@ -66,12 +120,19 @@ function setup(opts: { statusDown?: boolean; noStatus?: boolean } = {}) {
     INTERNAL_API_KEY: 'k',
     ...(opts.noStatus ? {} : { STATUS_DB: status }),
   };
-  return { db, env: env as never, videos, status };
+  /** One advance at the clock's time, then the clock moves past the poll interval (as the card's next read would). */
+  const advance = async (id: string, extra: { budgetMs?: number } = {}) => {
+    const run = await advancePurgeRun(env as never, id, { clock: clock.now, ...extra });
+    clock.tick(POLL_ADVANCE_MS + 1000);
+    return run;
+  };
+  const start = (purge: 'restorable' | 'errors', trigger: 'manual' | 'schedule' = 'manual', actor: string | null = 'admin-1') => startPurgeRun(db as never, purge, trigger, actor, clock.now());
+  return { db, env: env as never, videos, status, clock, advance, start };
 }
 
 describe('purge helpers (shared-types retention-purge.ts)', () => {
-  it("counts the videos job's purged, started and seasons as removed, and its failures", () => {
-    assert.deepEqual(contentStepResult({ due: 9, purged: 3, started: 2, seasons: 1, failed: 1 }), { purged: 6, failed: 1 });
+  it("counts the videos job's purged items and seasons; jobs it only started count when they are purged", () => {
+    assert.deepEqual(contentStepResult({ due: 9, purged: 3, started: 2, seasons: 1, failed: 1 }), { purged: 4, failed: 1 });
     assert.deepEqual(contentStepResult(null), { purged: 0, failed: 0 });
     assert.deepEqual(contentStepResult({ purged: 'x' } as never), { purged: 0, failed: 0 });
   });
@@ -85,34 +146,71 @@ describe('purge helpers (shared-types retention-purge.ts)', () => {
     assert.match(webhooks[1].sql, /^DELETE FROM subscribers WHERE kind = 'webhook' AND deleted_at IS NOT NULL AND /);
     for (const s of [...incidents, ...webhooks]) assert.deepEqual(s.binds, incidents[0].binds);
   });
+
+  it('an open-ended due range is bounded below, so an OR of ranges never walks the live (NULL) rows', () => {
+    const { sql } = dueRangesSql('deleted_at', [
+      { from: null, before: '2026-11-01T00:00:00.000Z' },
+      { from: '2026-11-05T00:00:00.000Z', before: '2026-11-09T00:00:00.000Z' },
+    ]);
+    assert.equal(sql, '((deleted_at IS NOT NULL AND deleted_at < ?) OR (deleted_at >= ? AND deleted_at < ?))');
+  });
 });
 
 describe('purge runs: start', () => {
   it('starts one run per purge; a second start returns the open one', async () => {
-    const { db } = setup();
-    const first = await startPurgeRun(db as never, 'restorable', 'manual', 'admin-1');
+    const { start } = setup();
+    const first = await start('restorable');
     assert.equal(first.existing, false);
     assert.equal(first.run.status, 'queued');
     assert.equal(first.run.stepsDone, 0);
     assert.equal(first.run.stepsTotal, RETENTION_PURGE_STEPS.restorable.length);
     assert.equal(first.run.actorId, 'admin-1');
     // Same purge while open: the same run, whoever asks (the schedule too)
-    const again = await startPurgeRun(db as never, 'restorable', 'schedule', null);
+    const again = await start('restorable', 'schedule', null);
     assert.equal(again.existing, true);
     assert.equal(again.run.id, first.run.id);
     // The other purge has its own run
-    const errors = await startPurgeRun(db as never, 'errors', 'manual', 'admin-1');
+    const errors = await start('errors');
     assert.equal(errors.existing, false);
     assert.notEqual(errors.run.id, first.run.id);
     assert.equal(errors.run.stepsTotal, 3);
   });
 
   it('refuses a second open run even when two starts race past the check', async () => {
-    const { db } = setup();
-    await startPurgeRun(db as never, 'errors', 'manual', 'a');
+    const { db, start } = setup();
+    await start('errors');
     await assert.rejects(
       db.prepare("INSERT INTO retention_purge_runs (id, purge, trigger, status, steps_done, steps_total, steps, created_at, updated_at) VALUES ('x', 'errors', 'manual', 'running', 0, 3, '{}', 'now', 'now')").run(),
     );
+  });
+
+  it('a start that loses the race tries again once, and never fails for it', async () => {
+    const { db } = setup();
+    let refusals = 1;
+    const flaky = {
+      ...db,
+      prepare(sql: string) {
+        const stmt = db.prepare(sql);
+        if (!sql.includes('INSERT INTO retention_purge_runs')) return stmt;
+        return {
+          bind: (...args: unknown[]) => ({
+            run: async () => {
+              if (refusals-- > 0) throw new Error('UNIQUE constraint failed: retention_purge_runs.purge');
+              return stmt.bind(...args).run();
+            },
+          }),
+        };
+      },
+    };
+    const started = await startPurgeRun(flaky as never, 'errors', 'manual', 'a');
+    assert.equal(started.existing, false);
+    assert.equal(started.run.status, 'queued');
+    // Both tries refused, a run on record: that one is the answer, not a 500
+    refusals = 2;
+    await db.prepare("UPDATE retention_purge_runs SET status = 'succeeded'").run();
+    const lost = await startPurgeRun(flaky as never, 'errors', 'manual', 'a');
+    assert.equal(lost.existing, true);
+    assert.equal(lost.run.id, started.run.id);
   });
 
   it('drops finished runs older than 30 days when a new one starts', async () => {
@@ -127,111 +225,204 @@ describe('purge runs: start', () => {
 
 describe('purge runs: advance', () => {
   it('runs the errors purge step by step and records what each step removed', async () => {
-    const { db, env } = setup();
-    const { run } = await startPurgeRun(db as never, 'errors', 'manual', 'admin-1');
-    const done = await advancePurgeRun(env, run.id);
+    const { advance, start } = setup();
+    const { run } = await start('errors');
+    const done = await advance(run.id);
     assert.equal(done?.status, 'succeeded');
     assert.equal(done?.stepsDone, 3);
     assert.equal(done?.step, null);
     assert.equal(done?.error, null);
     assert.ok(done?.startedAt && done?.finishedAt);
+    assert.equal(done?.finishedAt, done?.updatedAt);
     assert.deepEqual(Object.keys(done?.steps ?? {}), ['bundles', 'events', 'source-maps']);
-    for (const r of Object.values(done?.steps ?? {})) assert.equal(r?.failed, 0);
+    for (const r of Object.values(done?.steps ?? {})) assert.deepEqual([r?.failed, r?.code], [0, undefined]);
     // A finished run is left as it is
-    assert.deepEqual(await advancePurgeRun(env, run.id), done);
+    assert.deepEqual(await advance(run.id), done);
+  });
+
+  it('the events step counts the stale groups it removed too', async () => {
+    const { db, advance, start, clock } = setup();
+    const old = new Date(clock.t - 100 * 86400_000).toISOString();
+    for (const id of ['g1', 'g2']) {
+      await db.prepare("INSERT INTO error_groups (id, fingerprint, environment, app, kind, message, first_seen, last_seen, updated_at) VALUES (?, ?, 'qa', 'web', 'error', 'Boom', ?, ?, ?)").bind(id, id, old, old, old).run();
+    }
+    const { run } = await start('errors');
+    const done = await advance(run.id);
+    assert.equal(done?.steps.events?.purged, 2);
   });
 
   it('waits on the videos job, then finishes with its counts', async () => {
-    const { db, env, videos, status } = setup();
-    const { run } = await startPurgeRun(db as never, 'restorable', 'manual', 'admin-1');
-    const waiting = await advancePurgeRun(env, run.id);
+    const { env, videos, status, advance, start } = setup();
+    const { run } = await start('restorable');
+    const waiting = await advance(run.id);
     assert.equal(waiting?.status, 'running');
     assert.equal(waiting?.step, 'content');
     assert.equal(waiting?.stepsDone, 5);
     assert.equal(waiting?.steps.content?.jobId, 'job-1');
+    assert.ok(waiting?.steps.content?.jobSeenAt);
     // Status step: the incidents' and webhooks' own rows (statements 2 and 4 of the batch)
     assert.equal(waiting?.steps.status?.purged, 2 + 4);
     assert.equal(status.batches.length, 1);
-    // The job was started as the admin who pressed the button
-    assert.deepEqual(videos.calls.filter((c) => c.path === '/retention/purge').map((c) => c.actor), ['admin-1']);
+    // The job was started as the admin who pressed the button, named by the run
+    const startCall = videos.calls.find((c) => c.path === '/retention/purge');
+    assert.deepEqual([startCall?.actor, startCall?.body], ['admin-1', { runId: run.id }]);
 
     // Still working: the run keeps waiting and does not start another job
-    const still = await advancePurgeRun(env, run.id);
+    const still = await advance(run.id);
     assert.equal(still?.status, 'running');
     assert.equal(videos.state.starts, 1);
 
     videos.state.status = 'succeeded';
-    const done = await advancePurgeRun(env, run.id);
+    const done = await advance(run.id);
     assert.equal(done?.status, 'succeeded');
     assert.equal(done?.stepsDone, 6);
-    assert.deepEqual(done?.steps.content, { purged: 4 + 1 + 2, failed: 0, jobId: 'job-1' });
+    assert.equal(done?.steps.content?.purged, 4 + 2);
     assert.equal(videos.state.starts, 1);
+    void env;
   });
 
-  it('a failing step is recorded with its reason, the later steps still run, and the run ends failed', async () => {
-    const { db, env, videos } = setup({ statusDown: true });
-    const { run } = await startPurgeRun(db as never, 'restorable', 'schedule', null);
-    const waiting = await advancePurgeRun(env, run.id);
-    assert.equal(waiting?.steps.status?.error, 'status d1 down');
+  it('a failing step is recorded with its code and reason, the later steps still run, and the run ends failed', async () => {
+    const { videos, advance, start } = setup({ statusDown: true });
+    const { run } = await start('restorable', 'schedule', null);
+    const waiting = await advance(run.id);
+    assert.deepEqual([waiting?.steps.status?.code, waiting?.steps.status?.error], ['step_error', 'status d1 down']);
     // The content step after it still started its job
     assert.equal(waiting?.step, 'content');
     assert.equal(waiting?.status, 'running');
     videos.state.status = 'succeeded';
-    const done = await advancePurgeRun(env, run.id);
+    const done = await advance(run.id);
     assert.equal(done?.status, 'failed');
     assert.equal(done?.error, 'status: status d1 down');
-    assert.equal(done?.steps.content?.purged, 7);
+    assert.equal(done?.steps.content?.purged, 6);
   });
 
-  it('ends failed with every reason when the job fails or is gone', async () => {
-    for (const [jobStatus, reason] of [
-      ['failed', 'content: boom'],
-      ['gone', 'content: The videos purge job is gone'],
-      ['cancelled', 'content: The videos purge job was cancelled'],
+  it('ends failed with every reason when the job fails, is gone or was cancelled', async () => {
+    for (const [jobStatus, code, reason] of [
+      ['failed', 'job_failed', 'content: boom'],
+      ['gone', 'job_gone', 'content: The videos purge job is gone'],
+      ['cancelled', 'job_cancelled', 'content: The videos purge job was cancelled'],
     ] as const) {
-      const { db, env, videos } = setup({ noStatus: true });
-      const { run } = await startPurgeRun(db as never, 'restorable', 'schedule', null);
-      await advancePurgeRun(env, run.id);
+      const { videos, advance, start } = setup({ noStatus: true });
+      const { run } = await start('restorable', 'schedule', null);
+      await advance(run.id);
       videos.state.status = jobStatus;
       videos.state.lastError = 'boom';
-      const done = await advancePurgeRun(env, run.id);
+      const done = await advance(run.id);
       assert.equal(done?.status, 'failed', jobStatus);
+      assert.equal(done?.steps.status?.code, 'status_unavailable');
+      assert.equal(done?.steps.content?.code, code, jobStatus);
       assert.equal(done?.error, `status: The status page database is not connected here; ${reason}`, jobStatus);
       // Scheduled runs start the job as the schedule
       assert.equal(videos.calls.find((c) => c.path === '/retention/purge')?.actor, 'retention-purge-schedule');
     }
   });
 
-  it('counts items a step could not delete as a failure', async () => {
-    const { db, env, videos } = setup();
-    const { run } = await startPurgeRun(db as never, 'restorable', 'manual', 'a');
-    await advancePurgeRun(env, run.id);
+  it('a job that stops moving fails the content step after the stuck window, not before', async () => {
+    const { videos, advance, start, clock } = setup();
+    const { run } = await start('restorable');
+    await advance(run.id);
+    videos.state.updatedAt = clock.now().toISOString();
+    clock.tick(RETENTION_PURGE_JOB_STUCK_MS - 60_000);
+    assert.equal((await advance(run.id))?.status, 'running', 'inside the window: still waiting');
+    clock.tick(2 * 60_000);
+    const done = await advance(run.id);
+    assert.equal(done?.status, 'failed');
+    assert.equal(done?.steps.content?.code, 'job_stuck');
+  });
+
+  it('a transient error reading the job is waiting, until the job has not been seen for the stuck window', async () => {
+    const { videos, advance, start, clock } = setup();
+    const { run } = await start('restorable');
+    await advance(run.id);
+    videos.state.status = 'busy';
+    const busy = await advance(run.id);
+    assert.equal(busy?.status, 'running', 'one 503 does not fail the run');
+    assert.equal(busy?.steps.content?.code, undefined);
+    clock.tick(RETENTION_PURGE_JOB_STUCK_MS + 60_000);
+    const stuck = await advance(run.id);
+    assert.equal(stuck?.status, 'failed');
+    assert.equal(stuck?.steps.content?.code, 'job_stuck');
+  });
+
+  it('counts items a step could not delete as a partial failure', async () => {
+    const { videos, advance, start } = setup();
+    const { run } = await start('restorable');
+    await advance(run.id);
     videos.state.status = 'succeeded';
     videos.state.result = { purged: 1, started: 0, seasons: 0, failed: 2 };
-    const done = await advancePurgeRun(env, run.id);
+    const done = await advance(run.id);
     assert.equal(done?.status, 'failed');
     assert.equal(done?.error, 'content: 2 not deleted');
-    assert.deepEqual(done?.steps.content, { purged: 1, failed: 2, jobId: 'job-1' });
+    assert.deepEqual([done?.steps.content?.purged, done?.steps.content?.failed, done?.steps.content?.code], [1, 2, 'not_deleted']);
   });
 
-  it('two advancers never run the same steps (the claim compares updated_at)', async () => {
-    const { db, env, videos } = setup();
-    const { run } = await startPurgeRun(db as never, 'restorable', 'manual', 'a');
-    const [a, b] = await Promise.all([advancePurgeRun(env, run.id), advancePurgeRun(env, run.id)]);
-    assert.ok(a && b);
-    assert.equal(videos.state.starts, 1, 'one videos job');
-  });
-
-  it('stops starting steps once its budget is spent and goes on next time', async () => {
-    const { db, env } = setup();
-    const { run } = await startPurgeRun(db as never, 'errors', 'manual', 'a');
-    const first = await advancePurgeRun(env, run.id, { budgetMs: -1 });
+  it('stops starting steps once its budget is spent; the next advance goes on once the run is idle', async () => {
+    const { advance, start, clock } = setup();
+    const { run } = await start('errors');
+    const first = await advance(run.id, { budgetMs: -1 });
     assert.equal(first?.status, 'running');
     assert.equal(first?.stepsDone, 1);
     assert.equal(first?.step, 'events');
-    const second = await advancePurgeRun(env, run.id);
+    // Running and recent: another advancer would be stealing it
+    assert.equal(claimable(first, clock.t), false);
+    assert.deepEqual(await advance(run.id), first);
+    clock.tick(STALE_MS);
+    const second = await advance(run.id);
     assert.equal(second?.status, 'succeeded');
     assert.equal(second?.stepsDone, 3);
+  });
+});
+
+describe('purge runs: two advancers', () => {
+  it('an advancer never takes a run another one is running mid-step', async () => {
+    const { db, env, videos, start, clock } = setup();
+    const { run } = await start('restorable');
+    const held = videos.hold();
+    const a = advancePurgeRun(env, run.id, { clock: clock.now });
+    await held.reached;
+    // A is inside the creator-tiers step; B arrives a moment later
+    clock.tick(5_000);
+    const b = await advancePurgeRun(env, run.id, { clock: clock.now });
+    assert.equal(b?.status, 'running');
+    assert.equal(b?.step, 'creator-tiers');
+    assert.equal(videos.calls.filter((c) => c.path === '/creator-tiers/purge').length, 1, 'B ran no step');
+    held.release();
+    const done = await a;
+    assert.equal(done?.step, 'content');
+    assert.equal(videos.state.starts, 1, 'one videos job');
+    assert.equal((await getPurgeRun(db as never, run.id))?.stepsDone, 5);
+  });
+
+  it('an advancer whose run was taken over (it went quiet too long) stops at its next save and never overwrites', async () => {
+    const { db, env, videos, start, clock } = setup();
+    const { run } = await start('restorable');
+    const held = videos.hold();
+    const a = advancePurgeRun(env, run.id, { clock: clock.now });
+    await held.reached;
+    // A is stuck in its step past STALE_MS: the cron's advancer B takes the run and gets to the videos job
+    clock.tick(STALE_MS + 1000);
+    const b = await advancePurgeRun(env, run.id, { clock: clock.now });
+    assert.equal(b?.step, 'content');
+    assert.equal(b?.stepsDone, 5);
+    const afterB = await getPurgeRun(db as never, run.id);
+    held.release();
+    const fromA = await a;
+    // A's save was fenced out: it returns the run as B left it, and the row is untouched
+    assert.deepEqual(fromA, afterB);
+    assert.deepEqual(await getPurgeRun(db as never, run.id), afterB);
+    assert.equal(videos.state.starts, 1);
+  });
+
+  it('the schedule and Purge now leave a run that is being worked on to its advancer', async () => {
+    const { env, videos, start, clock } = setup();
+    const { run } = await start('errors');
+    const first = await advancePurgeRun(env, run.id, { clock: clock.now, budgetMs: -1 });
+    assert.equal(first?.status, 'running');
+    // runScheduledPurge finds the open run and does not advance it (it is not claimable now)
+    const scheduled = await runScheduledPurge(env, 'errors', clock.now());
+    assert.equal(scheduled?.id, run.id);
+    assert.equal(scheduled?.stepsDone, 1);
+    void videos;
   });
 });
 
@@ -245,12 +436,13 @@ describe('purge runs: schedule and resume', () => {
     assert.equal((await latestPurgeRuns(db as never)).errors?.id, run?.id);
   });
 
-  it('the schedule joins a run that is already open instead of starting another', async () => {
-    const { env, db } = setup();
-    const manual = await startPurgeRun(db as never, 'errors', 'manual', 'admin-1');
+  it('the schedule joins a queued run instead of starting another', async () => {
+    const { env, start } = setup();
+    const manual = await start('errors');
     const scheduled = await runScheduledPurge(env, 'errors');
     assert.equal(scheduled?.id, manual.run.id);
     assert.equal(scheduled?.trigger, 'manual');
+    assert.equal(scheduled?.status, 'succeeded');
   });
 
   it('the 5-minute cron advances open runs that have not moved for two minutes', async () => {
@@ -265,8 +457,10 @@ describe('purge runs: schedule and resume', () => {
     const base = { id: 'r', purge: 'restorable', trigger: 'manual', status: 'running', stepsDone: 5, stepsTotal: 6, step: 'content', steps: { content: { purged: 0, failed: 0, jobId: 'j' } }, error: null, actorId: 'a', createdAt: '2026-12-09T10:00:00.000Z', startedAt: '2026-12-09T10:00:00.000Z', updatedAt: '2026-12-09T10:00:00.000Z', finishedAt: null } as const;
     const later = Date.parse('2026-12-09T10:00:10.000Z');
     assert.equal(waitsOnJob(base as never, later), true);
+    assert.equal(claimable(base as never, later), true);
     assert.equal(waitsOnJob(base as never, Date.parse('2026-12-09T10:00:01.000Z')), false, 'not more than every 3 s');
     assert.equal(waitsOnJob({ ...base, step: 'status' } as never, later), false);
+    assert.equal(claimable({ ...base, step: 'status' } as never, later), false, 'a step in progress is not taken');
     assert.equal(waitsOnJob({ ...base, status: 'succeeded' } as never, later), false);
     assert.equal(waitsOnJob(null, later), false);
   });
@@ -304,7 +498,7 @@ describe('/api/retention/purges', () => {
     assert.equal(admin.status, 403);
     const unknown = await app(['super_admin'], env).req('/api/retention/purges/everything', post);
     assert.equal(unknown.status, 404);
-    assert.deepEqual((await latestPurgeRuns(db as never)), { restorable: null, errors: null });
+    assert.deepEqual(await latestPurgeRuns(db as never), { restorable: null, errors: null });
   });
 
   it('starts a run, audits it once, advances it after the response; a second press returns the open run', async () => {
@@ -328,6 +522,20 @@ describe('/api/retention/purges', () => {
     assert.equal(audit[0].actor_id, 'admin-1');
   });
 
+  it('a second press while the run is mid-step does not start another advancer', async () => {
+    const { env, videos } = setup();
+    const a = app(['super_admin'], env);
+    const held = videos.hold();
+    await a.req('/api/retention/purges/restorable', post);
+    await held.reached;
+    const again = (await (await a.req('/api/retention/purges/restorable', post)).json()) as any;
+    assert.equal(again.result.existing, true);
+    held.release();
+    await a.settle();
+    assert.equal(videos.calls.filter((c) => c.path === '/creator-tiers/purge').length, 1);
+    assert.equal(videos.state.starts, 1);
+  });
+
   it("the card's polling moves a run on once its job is done", async () => {
     const { env, db, videos } = setup();
     const a = app(['super_admin'], env);
@@ -336,9 +544,23 @@ describe('/api/retention/purges', () => {
     assert.equal((await getPurgeRun(db as never, result.run.id))?.step, 'content');
     videos.state.status = 'succeeded';
     // Old enough to be read again (POLL_ADVANCE_MS)
-    await db.prepare('UPDATE retention_purge_runs SET updated_at = ? WHERE id = ?').bind('2026-01-01T00:00:00.000Z', result.run.id).run();
+    await db.prepare('UPDATE retention_purge_runs SET updated_at = ? WHERE id = ?').bind(new Date(Date.now() - 60_000).toISOString(), result.run.id).run();
     const view = (await (await a.req('/api/retention/purges')).json()) as any;
     assert.equal(view.result.runs.restorable.status, 'succeeded');
     assert.equal(view.result.runs.restorable.stepsDone, 6);
+  });
+
+  it('raw step errors and the job id go to ops:read roles only; moderators get the codes', async () => {
+    const { env } = setup({ statusDown: true });
+    const a = app(['super_admin'], env);
+    await a.req('/api/retention/purges/restorable', post);
+    await a.settle();
+    const admin = ((await (await app(['admin'], env).req('/api/retention/purges')).json()) as any).result.runs.restorable;
+    assert.equal(admin.steps.status.error, 'status d1 down');
+    assert.equal(admin.steps.content.jobId, 'job-1');
+    const moderator = ((await (await app(['moderator'], env).req('/api/retention/purges')).json()) as any).result.runs.restorable;
+    assert.deepEqual(moderator.steps.status, { purged: 0, failed: 0, code: 'step_error', error: 'hidden' });
+    assert.equal(moderator.steps.content.jobId, undefined);
+    assert.equal(moderator.steps.content.jobSeenAt, undefined);
   });
 });

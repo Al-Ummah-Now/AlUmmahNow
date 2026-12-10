@@ -5,13 +5,15 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { RETENTION_PURGE_STEPS, type RetentionPurgeRun } from '@al-ummah/shared-types';
+import { contentPermissionsFor, RETENTION_PURGE_FAILURES, RETENTION_PURGE_STEPS, SUPER_ADMIN_ACTION_JOB_KINDS, type RetentionPurgeRun } from '@al-ummah/shared-types';
 import { createTranslator } from '../src/i18n/translate';
 import {
   anyOpen,
   isOpen,
   progressOf,
+  failureOf,
   PURGE_JOB_HREF,
+  REASON_LABEL,
   PURGE_POLL_MS,
   STATUS_LABEL,
   STATUS_TONE,
@@ -21,7 +23,7 @@ import {
   withRun,
 } from '../src/app/(protected)/platform-settings/retention-purge-model';
 import { JOB_KIND_LABEL } from '../src/lib/admin-jobs';
-import { jobTargetHref } from '../src/components/content/job-helpers';
+import { canRetryJob, jobTargetHref } from '../src/components/content/job-helpers';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
 
@@ -134,7 +136,60 @@ describe('purge now: the card', () => {
   it('sits in the Retention card and is loaded with it', () => {
     assert.match(SETTING, /\{purges && <RetentionPurges \{\.\.\.purges\} \/>\}/);
     assert.match(PAGE, /readRetentionPurges\(\)/);
-    assert.match(PAGE, /purges=\{\{ initial: purges, read: readRetentionPurges, start: startRetentionPurge \}\}/);
+    assert.match(PAGE, /purges=\{\{ initial: purges, canRun: isSuperAdmin\(session\?\.user\.role\), read: readRetentionPurges, start: startRetentionPurge \}\}/);
+  });
+});
+
+describe('purge now: review fixes', () => {
+  it('asks first in an in-app danger dialog, never a browser prompt', () => {
+    assert.match(SOURCE, /<ConfirmDialog\s+open\s+danger/);
+    assert.match(SOURCE, /onRun=\{\(\) => setConfirming\(purge\)\}/);
+    assert.match(SOURCE, /onConfirm=\{\(\) => \{\s*const purge = confirming;\s*setConfirming\(null\);\s*void run\(purge\);/);
+    assert.doesNotMatch(SOURCE, /window\.confirm|\bconfirm\(/);
+  });
+
+  it('with no first read: says so, reads at once, offers Retry, and still shows the button to super admins', () => {
+    assert.match(SOURCE, /useState\(initial === null\)/);
+    assert.match(SOURCE, /if \(initial === null\) void refresh\(\);/);
+    assert.match(SOURCE, /data-testid="retention-purge-read-retry"/);
+    assert.match(SOURCE, /const canRun = view\?\.canRun === true \|\| \(view === null && mayRun\);/);
+  });
+
+  it('stops polling once signed out or refused, and tracks busy per purge', () => {
+    assert.match(SOURCE, /if \(result\.status === 401 \|\| result\.status === 403\) setStopped\(true\);/);
+    assert.match(SOURCE, /const open = anyOpen\(view\) && !stopped;/);
+    assert.match(SOURCE, /busy=\{busy\.has\(purge\)\}/);
+  });
+
+  it('words every failure code, and shows counts with the reason when a step partly failed', () => {
+    for (const code of RETENTION_PURGE_FAILURES) assert.ok(REASON_LABEL[code], code);
+    assert.equal(failureOf({ purged: 3, failed: 0 }), null);
+    assert.equal(failureOf({ purged: 3, failed: 2 }), 'not_deleted');
+    assert.equal(failureOf({ purged: 0, failed: 0, error: 'boom' }), 'step_error');
+    assert.equal(failureOf({ purged: 1, failed: 1, code: 'job_stuck', error: 'x' }), 'job_stuck');
+    // Counts first, then the localized reason; the raw error only when the server sent it (ops:read)
+    assert.match(SOURCE, /stepDone', \{ step: step\(s\), count: result\.purged \}\)\}\s*\{result\.failed > 0 && /);
+    assert.match(SOURCE, /result\.error && result\.error !== 'hidden'/);
+    const tEn = createTranslator('en');
+    const tAr = createTranslator('ar');
+    for (const key of Object.values(REASON_LABEL)) {
+      assert.notEqual(tEn(key), key);
+      assert.notEqual(tAr(key), key);
+      assert.doesNotMatch(tAr(key), /[A-Za-z]/, `${key}: no English in the Arabic UI`);
+    }
+    for (const key of ['confirmTitle', 'confirmBodyRestorable', 'confirmBodyErrors'] as const) {
+      assert.notEqual(tEn(`platformSettings.retentionPurge.${key}`), `platformSettings.retentionPurge.${key}`);
+      assert.doesNotMatch(tAr(`platformSettings.retentionPurge.${key}`, { purge: 'x' }).replace('x', ''), /[A-Za-z]/);
+    }
+    assert.match(tEn('platformSettings.retentionPurge.confirmBodyRestorable'), /for good/);
+  });
+
+  it('only super admins get Retry and Cancel on the purge job (the same rule admin-api enforces)', () => {
+    const admin = contentPermissionsFor(['admin']);
+    const superAdmin = contentPermissionsFor(['super_admin']);
+    assert.equal(canRetryJob({ kind: 'retention.purge-deleted' }, admin), false);
+    assert.equal(canRetryJob({ kind: 'retention.purge-deleted' }, superAdmin), true);
+    for (const kind of SUPER_ADMIN_ACTION_JOB_KINDS) assert.equal(canRetryJob({ kind }, admin), false, kind);
   });
 });
 

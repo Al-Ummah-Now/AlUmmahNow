@@ -44,6 +44,8 @@ export const STEP_UP_ROUTES: readonly { method: Method; path: string; what: stri
   { method: 'POST', path: '/api/status/incidents/:id/purge', what: 'Delete permanently: status incident' },
   { method: 'POST', path: '/api/status/webhooks/:id/purge', what: 'Delete permanently: status webhook' },
   { method: 'POST', path: '/api/invites/:id/purge', what: 'Delete permanently: invite' },
+  // Purge now (Platform settings → Retention): removes everything past its window for good
+  { method: 'POST', path: '/api/retention/purges/:purge', what: 'Purge now: data past its retention window' },
   // Retiring a Bunny library: schedules permanent deletes of its verified videos from Bunny (docs/media-delivery/BACKFILL.md)
   { method: 'POST', path: '/api/media/backfill/libraries/:id/removals', what: 'Retire a Bunny library (delete verified videos from Bunny after the grace period)' },
   // CSAM cases (docs/specs/CSAM-RESPONSE.md): intake and mapping freeze an account like a ban does;

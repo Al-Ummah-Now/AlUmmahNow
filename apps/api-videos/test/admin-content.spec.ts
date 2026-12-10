@@ -11,7 +11,7 @@ import { Hono } from 'hono';
 import { fromHono } from 'chanfana';
 import { API_ERROR_CATALOGUE, applySuspensionHold, deletionDaysLeft, deletionStatusOf, isPurgeDue, liftSuspensionHold, MessageType, purgeAfterOf, VIDEOS_ACCOUNT_PENDING_DELETION_CODE, VIDEOS_ACCOUNT_PENDING_DELETION_MESSAGE, VIDEOS_BANNED_CODE } from '@al-ummah/shared-types';
 import { canViewPlaylist } from '../src/lib/playlists';
-import { ownershipCompleteKey, RETENTION_PURGE_JOB } from '@al-ummah/shared-types';
+import { clearRetentionCache, loadRetention, newDeletionDays, ownershipCompleteKey, RETENTION_PURGE_JOB, RETENTION_SETTINGS_KEY, retentionPurgeJobId } from '@al-ummah/shared-types';
 import { CHANNEL_HANDLE_PREFIX_SQL, LIVE_PROFILE_IDS_SQL, PROFILE_BY_EMAIL_SQL, PROFILE_BY_HANDLE_SQL, PROFILE_BY_ID_SQL } from '../src/lib/admin/userSearch';
 import adminRouter from '../src/routers/admin.router';
 import { withSearchSync } from '../src/lib/search/sync';
@@ -42,7 +42,7 @@ import { LiveStreamUpdate } from '../src/endpoints/live/liveStreamUpdate';
 import { MemoryBucket, MemoryQueue, buildApp, commentFixture, videoFixture } from './helpers';
 import { LiveStreamStart } from '../src/endpoints/live/liveSession';
 import { backoffSeconds, handleAdminJobBatch, retryJob, type JobMessage } from '../src/lib/admin/jobs';
-import { ADMIN_JOB_HANDLERS, openTransferJob, purgeDeletion, startRetentionPurge, REVERIFY_SQL, reverifyRecentTransfers, STARTED_JOB_SQL, TRANSFER_LOCK_SQL } from '../src/lib/admin/service';
+import { ADMIN_JOB_HANDLERS, openTransferJob, purgeDeletion, runDeletionSafetyNet, runRetentionPurgeJob, startRetentionPurge, REVERIFY_SQL, reverifyRecentTransfers, STARTED_JOB_SQL, TRANSFER_LOCK_SQL } from '../src/lib/admin/service';
 import { createJob, getJob } from '../src/lib/admin/jobs';
 import { windowStart } from '../src/middleware/rate-limit';
 import { UPLOAD_SESSION_OPERATION } from '../src/middleware/upload-limits';
@@ -3998,6 +3998,49 @@ describe('soft deletes (Recently deleted, restore, cleanup)', () => {
 		assert.notEqual(first.job.id, job.id, 'the finished job is not reused');
 		const second = await startRetentionPurge(env as never, 'retention-purge-schedule');
 		assert.deepEqual([second.existing, second.job.id], [true, first.job.id]);
+	});
+
+	it('Purge now: the job is named by the purge run, so a repeated start for one run is one job; other kinds never count', async () => {
+		const { env } = await setup();
+		// A job of another kind on the same target is not a purge in progress
+		await createJob(env as never, { kind: 'video.purge', targetKind: 'video', targetId: 'retention-purge', actorId: 'usr_admin' });
+		const first = await startRetentionPurge(env as never, 'usr_admin', 'run-0000-1111');
+		assert.deepEqual([first.existing, first.job.id, first.job.kind], [false, retentionPurgeJobId('run-0000-1111'), RETENTION_PURGE_JOB]);
+		const again = await startRetentionPurge(env as never, 'usr_admin', 'run-0000-1111');
+		assert.deepEqual([again.existing, again.job.id], [true, first.job.id]);
+		// The route passes admin-api's run id through; a malformed one is ignored, not trusted
+		const { call } = await setup();
+		const named = await call('POST', '/retention/purge', { runId: 'run-2222-3333' }, { hold: true });
+		assert.equal(named.body.result.job.id, retentionPurgeJobId('run-2222-3333'));
+	});
+
+	it('the purge job reads the retention window fresh: a window lengthened a moment ago holds', async () => {
+		const { raw } = await setup();
+		clearRetentionCache();
+		await loadRetention(undefined, Date.now(), true);
+		assert.equal(newDeletionDays(), 30);
+		(raw as Record<string, unknown>).global_settings = new MemoryBucket({ [RETENTION_SETTINGS_KEY]: { softDeleteDays: 60, errorDays: 30 } });
+		await runRetentionPurgeJob(raw as never, {} as never);
+		assert.equal(newDeletionDays(), 60, 'the job did not run on the cached 30 days');
+		clearRetentionCache();
+	});
+
+	it("the hourly safety net purges directly only when no pass ran for 3 hours and no purge job is at work", async () => {
+		const { env, db, raw } = await setup({ playlists: { pl1: { id: 'pl1', title: 'Lessons', userId: OWNER, channelId: 'ch1', videos: [] } } });
+		// A new environment: no pass yet, so it runs one
+		const first = await runDeletionSafetyNet(env as never);
+		assert.deepEqual(first, { ran: true, lastRunAt: null });
+		// A pass just ran: nothing to do
+		assert.equal((await runDeletionSafetyNet(env as never)).ran, false);
+		// Hours without a pass: it runs, unless a purge job moved in the last hour
+		const old = new Date(Date.now() - 4 * 3600_000).toISOString();
+		db.db.prepare("UPDATE search_meta SET value = json_set(value, '$.at', ?) WHERE key = 'admin_deletions:last_run'").run(old);
+		await startRetentionPurge(env as never, 'retention-purge-schedule', 'run-4444-5555');
+		assert.equal((await runDeletionSafetyNet(env as never)).ran, false, 'a purge job is at work');
+		db.db.prepare("UPDATE admin_jobs SET updated_at = ? WHERE kind = ?").run(new Date(Date.now() - 2 * 3600_000).toISOString(), RETENTION_PURGE_JOB);
+		const net = await runDeletionSafetyNet(env as never);
+		assert.deepEqual(net, { ran: true, lastRunAt: old });
+		void raw;
 	});
 
 	it('comments: hidden at once, restorable, removed by the purge', async () => {

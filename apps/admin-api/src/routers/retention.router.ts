@@ -31,13 +31,14 @@ import {
   type RetentionDoc,
   type RetentionSettings,
   type RetentionWindow,
+  type RetentionPurgeRun,
 } from '@al-ummah/shared-types';
 import { hasPermission, normalizeRoles } from '../lib/roles';
 import { logger } from '../lib/logger';
 import { apiError } from '../lib/api-error';
 import type { AdminBindings, AuthContext } from '../base/types';
 import { auditOriginJson } from '../lib/request-origin';
-import { advancePurgeRun, latestPurgeRuns, startPurgeRun, waitsOnJob, type RetentionPurgeEnv } from '../lib/retention-purge';
+import { advancePurgeRun, claimable, latestPurgeRuns, startPurgeRun, waitsOnJob, type RetentionPurgeEnv } from '../lib/retention-purge';
 
 type Env = { Bindings: AdminBindings; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -150,6 +151,15 @@ app.put('/', async (c) => {
 });
 
 const purgeEnv = (c: C) => c.env as unknown as RetentionPurgeEnv;
+/** Raw step errors and the videos job's id are for roles with ops:read (admins, super admins); moderators get the codes. */
+const canSeeDetails = (c: C) => hasPermission(normalizeRoles(c.get('auth')?.roles), 'ops:read');
+function forReader(c: C, run: RetentionPurgeRun | null): RetentionPurgeRun | null {
+  if (!run || canSeeDetails(c)) return run;
+  const steps = Object.fromEntries(
+    Object.entries(run.steps).map(([step, r]) => [step, r ? { purged: r.purged, failed: r.failed, ...(r.code ? { code: r.code } : {}), ...(r.error ? { error: 'hidden' } : {}) } : r]),
+  ) as RetentionPurgeRun['steps'];
+  return { ...run, steps, error: run.error ? 'hidden' : null };
+}
 
 app.get('/purges', async (c) => {
   const db = c.env.REPORTS_DB;
@@ -161,7 +171,8 @@ app.get('/purges', async (c) => {
     runs = await latestPurgeRuns(db as never);
   }
   c.header('Cache-Control', 'private, no-store');
-  return c.json({ success: true, result: { canRun: canEdit(c), runs } });
+  const shown = Object.fromEntries(RETENTION_PURGES.map((p) => [p, forReader(c, runs[p])])) as typeof runs;
+  return c.json({ success: true, result: { canRun: canEdit(c), runs: shown } });
 });
 
 app.post('/purges/:purge', async (c) => {
@@ -180,6 +191,8 @@ app.post('/purges/:purge', async (c) => {
       .run();
     logger.info('[Retention] Purge started', { actorId: actorOf(c), purge, runId: run.id });
   }
+  // A run another advancer is working through right now is left to it (claimable); the card shows its progress
+  if (!claimable(run)) return c.json({ success: true, result: { run, existing } }, 202);
   // The run goes on after the response; the 5-minute cron picks it up if this Worker stops first
   const advance = advancePurgeRun(purgeEnv(c), run.id).catch((error) =>
     logger.error('[Retention] Purge run did not advance', { runId: run.id, error: error instanceof Error ? error.message : String(error) }),

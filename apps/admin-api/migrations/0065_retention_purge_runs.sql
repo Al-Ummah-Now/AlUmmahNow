@@ -35,3 +35,7 @@ CREATE INDEX IF NOT EXISTS idx_retention_purge_runs_latest ON retention_purge_ru
 
 -- Runs left behind by a stopped Worker: the 5-minute cron finds open runs not touched for a while and resumes them
 CREATE INDEX IF NOT EXISTS idx_retention_purge_runs_stale ON retention_purge_runs (updated_at) WHERE status IN ('queued', 'running');
+
+-- The restorable purge's invites step (lib/invite-erase.ts dueRevokedInvites): revoked invites only, oldest first,
+-- without walking the live ones
+CREATE INDEX IF NOT EXISTS idx_creator_invites_deleted ON creator_invites (deleted_at) WHERE deleted_at IS NOT NULL;
