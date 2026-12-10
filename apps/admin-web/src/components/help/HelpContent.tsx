@@ -45,7 +45,7 @@ export const helpBadgeTone: Record<string, string> = {
 export function ExternalMark({ label }: { label: string }) {
   return (
     <>
-      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" className="ms-1 inline size-[0.85em] shrink-0 fill-none stroke-current align-[-0.05em] rtl:-scale-x-100" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+      <svg data-help-exempt="The adjacent text announces the external link" viewBox="0 0 24 24" aria-hidden="true" focusable="false" className="ms-1 inline size-[0.85em] shrink-0 fill-none stroke-current align-[-0.05em] rtl:-scale-x-100" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
         <path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6" />
       </svg>
       <span className="sr-only"> {label}</span>
@@ -228,7 +228,7 @@ function Blocks({ blocks, props, nested = false }: { blocks: HelpBlock[]; props:
             );
           case 'codeblock':
             return (
-              <pre key={i} dir="ltr" className="mt-4 overflow-x-auto rounded-lg border border-border bg-surface-2 p-3 font-mono text-sm text-fg" tabIndex={0}>
+              <pre data-help-exempt="Code example in a guide article" key={i} dir="ltr" className="mt-4 overflow-x-auto rounded-lg border border-border bg-surface-2 p-3 font-mono text-sm text-fg" tabIndex={0}>
                 <code>{b.v}</code>
               </pre>
             );
@@ -331,7 +331,7 @@ export function HelpRoles({ roles, label }: { roles: string[]; label: string }) 
     <span className="inline-flex flex-wrap items-center gap-1.5 text-sm" data-testid="help-roles">
       <span className="text-fg-muted">{label}</span>
       {roles.map((r) => (
-        <span key={r} className="rounded-full border border-border px-2 py-px text-xs font-semibold text-fg">{r}</span>
+        <span data-help-exempt="Role name printed in the guide" key={r} className="rounded-full border border-border px-2 py-px text-xs font-semibold text-fg">{r}</span>
       ))}
     </span>
   );

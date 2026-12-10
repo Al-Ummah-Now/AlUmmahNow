@@ -1,3 +1,4 @@
+import { helpItemSearch } from '@/lib/help/items';
 import Link from '@/components/AppLink';
 import { getI18n } from '@/i18n/server';
 import { HelpSearch } from '@/components/help/HelpSearch';
@@ -32,7 +33,7 @@ export default async function AdminHelpPage({ searchParams }: { searchParams: Pr
   if (loaded.state !== 'ready') return <BuiltInHelpHome q={q} state={loaded.state} />;
   const { guide, copy } = loaded;
 
-  const items = guideItems(guide);
+  const items = [...guideItems(guide), ...helpItemSearch(t)];
   const matches = q ? matchHelp(items, q) : [];
   const areas = areaViews(guide);
   const shortcuts = guide.byId.get('guide.shortcuts');

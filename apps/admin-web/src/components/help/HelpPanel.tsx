@@ -66,7 +66,6 @@ export function HelpHeaderButton({ label }: { label: string }) {
       aria-controls={open ? 'admin-help-panel' : undefined}
       aria-keyshortcuts="F1 Meta+/ Control+/"
       aria-label={label}
-      title={label}
       data-testid="help-open"
       className="aun-icon-btn admin-help-btn max-md:hidden"
     >
@@ -256,18 +255,18 @@ export function HelpPanel({ background }: { background: RefObject<HTMLDivElement
           <Icon name="help" className="size-5 text-fg-muted" />
           <p className="ms-1 flex-1 truncate font-semibold">{t('adminHelp.panel.label')}</p>
           {depth > 1 && (
-            <button type="button" onClick={() => window.history.back()} aria-label={t('adminHelp.panel.back')} title={t('adminHelp.panel.back')} className={iconBtn} data-testid="help-panel-back">
+            <button type="button" onClick={() => window.history.back()} aria-label={t('adminHelp.panel.back')} className={iconBtn} data-testid="help-panel-back">
               <Icon name="chevron" className="size-5 rotate-180 rtl:rotate-0" />
             </button>
           )}
           {page && (
             <Link href={page.href} aria-label={t('adminHelp.panel.full')} title={t('adminHelp.panel.full')} className={iconBtn} data-testid="help-panel-full-icon">
-              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" className="size-5 fill-none stroke-current rtl:-scale-x-100" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+              <svg data-help-exempt="Inside the labelled full-page link" viewBox="0 0 24 24" aria-hidden="true" focusable="false" className="size-5 fill-none stroke-current rtl:-scale-x-100" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
                 <path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6" />
               </svg>
             </Link>
           )}
-          <button type="button" onClick={closeHelp} aria-label={t('adminHelp.panel.close')} title={t('adminHelp.panel.close')} className={iconBtn} data-testid="help-panel-close">
+          <button type="button" onClick={closeHelp} aria-label={t('adminHelp.panel.close')} className={iconBtn} data-testid="help-panel-close">
             <Icon name="close" className="size-5" />
           </button>
         </div>

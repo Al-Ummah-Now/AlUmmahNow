@@ -1,3 +1,5 @@
+import { helpItemSections, isHelpItemArea } from '@/lib/help/items';
+import { HelpItemSections } from '@/components/help/HelpGuide';
 import Link from '@/components/AppLink';
 import { SectionLoadError } from '@/components/SectionLoadError';
 import { notFound } from 'next/navigation';
@@ -25,7 +27,7 @@ export default async function AdminHelpSlugPage({ params }: { params: Promise<{ 
   const loaded = await loadGuide(locale);
 
   if (loaded.state !== 'ready') {
-    if (helpAreaSlugs().includes(slug)) return <BuiltInHelpArea slug={slug} state={loaded.state} />;
+    if (helpAreaSlugs().includes(slug) || isHelpItemArea(slug)) return <BuiltInHelpArea slug={slug} state={loaded.state} />;
     if (loaded.state === 'none') notFound();
     return (
       <section>
@@ -36,12 +38,16 @@ export default async function AdminHelpSlugPage({ params }: { params: Promise<{ 
   }
   const { guide, copy } = loaded;
   const found = routeHelpSlug(guide, slug);
-  if (!found) notFound();
+  if (!found) {
+    if (isHelpItemArea(slug)) return <BuiltInHelpArea slug={slug} />;
+    notFound();
+  }
+  const sections = isHelpItemArea(slug) ? <HelpItemSections area={slug} sections={helpItemSections(t, slug)} /> : null;
 
-  if (found.kind === 'page') return <HelpArticle page={pageView(guide, found.page)} copy={copy} />;
+  if (found.kind === 'page') return <><HelpArticle page={pageView(guide, found.page)} copy={copy} />{sections}</>;
   if (found.kind === 'area') {
     const area = areaViews(guide).find((a) => a.id === found.area.id)!;
-    return <HelpPageList testId="help-area" title={area.title} intro={area.summary} pages={area.pages} empty={t('adminHelp.area.empty', { area: area.title })} groupByKind />;
+    return <><HelpPageList testId="help-area" title={area.title} intro={area.summary} pages={area.pages} empty={t('adminHelp.area.empty', { area: area.title })} groupByKind />{sections}</>;
   }
   const listing = found.listing;
   return (
