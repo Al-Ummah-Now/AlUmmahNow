@@ -15,6 +15,7 @@ import {
 	freshnessClock,
 	freshnessScore,
 	isRailEligible,
+	pinFit,
 	priorScore,
 	qualityScore,
 	railHash,
@@ -232,22 +233,99 @@ describe('Shorts and categories', () => {
 describe('admin pins', () => {
 	const library = [...bulkImport('a', 5), ...bulkImport('b', 5), video('hidden', { hasThumbnail: false, channelId: 'c' }), video('pinme', { channelId: 'p', addedAt: NOW - 200 * DAY_MS })];
 
-	it('places pinned videos and channels in their slots, skipping ineligible pins', () => {
+	it('places pinned videos and channels in their slots, even a video the ranking would not list', () => {
 		const rail = buildNew(inputs(library), {
 			limit: 8,
 			pins: [
 				{ kind: 'video', targetId: 'pinme', position: 1 },
+				// No thumbnail flag in the index: the ranking leaves it out, the admin's pin does not
 				{ kind: 'video', targetId: 'hidden', position: 2 },
 				{ kind: 'channel', targetId: 'b', position: 3 },
 			],
 		});
 		assert.equal(rail.items[0].id, 'pinme');
 		assert.equal(rail.items[0].reason, 'pinned');
-		assert.ok(!rail.items.some((i) => i.id === 'hidden'));
+		assert.equal(rail.items[1].id, 'hidden');
+		assert.equal(rail.items[1].reason, 'pinned');
 		assert.equal(rail.items[2].reason, 'pinned');
 		assert.ok(rail.items[2].id.startsWith('b-'));
 		assert.equal(rail.items.length, 8);
 		assert.equal(new Set(rail.items.map((i) => i.id)).size, 8, 'no duplicates');
+		assert.equal(rail.skippedPins, undefined);
+	});
+
+	it('an old video and an imported one (no duration, no thumbnail flag) take their slots in a full row (owner, 2026-12-10)', () => {
+		// A full row of 30 fresh videos: neither pinned video would make its top 12 on score
+		const fresh = [...bulkImport('f', 10), ...bulkImport('g', 10), ...bulkImport('h', 10)];
+		const old = video('old', { channelId: 'o', addedAt: NOW - 900 * DAY_MS, publishedAt: Date.parse('2012-01-01'), hasDescription: false });
+		const imported = video('yt', { channelId: 'y', duration: 0, hasThumbnail: false, addedAt: NOW - 400 * DAY_MS, publishedAt: NOW - 3000 * DAY_MS });
+		for (const build of [buildNew, buildTop, buildFeatured, buildPopular] as const) {
+			const rail = build(inputs([...fresh, old, imported]), {
+				limit: 12,
+				excludeShorts: true,
+				pins: [
+					{ id: 'p-old', kind: 'video', targetId: 'old', position: 1 },
+					{ id: 'p-yt', kind: 'video', targetId: 'yt', position: 4 },
+				],
+			});
+			assert.equal(rail.items[0].id, 'old', build.name);
+			assert.equal(rail.items[3].id, 'yt', build.name);
+			assert.deepEqual([rail.items[0].reason, rail.items[3].reason], ['pinned', 'pinned']);
+			assert.equal(rail.items.length, 12);
+			assert.equal(rail.skippedPins, undefined);
+		}
+		// Trending with too little signal stands in as "New this week": the pins still hold their slots
+		const trending = buildTrending(inputs([...fresh, old, imported]), 'week', { limit: 12, excludeShorts: true, pins: [{ kind: 'video', targetId: 'old', position: 2 }] });
+		assert.equal(trending.items[1].id, 'old');
+	});
+
+	it('never drops a pin silently: each one a rail cannot place says why', () => {
+		const lib = [
+			...bulkImport('a', 6),
+			video('short', { channelId: 's', isShort: true }),
+			video('other-cat', { channelId: 'k', category: 'fiqh' }),
+			video('english', { channelId: 'e', language: 'en' }),
+			video('kept-off', { channelId: 'x', excluded: true }),
+		];
+		const rail = buildTop(inputs(lib), {
+			limit: 8,
+			excludeShorts: true,
+			category: 'quran',
+			onlyLanguage: 'ar',
+			pins: [
+				{ id: 'p1', kind: 'video', targetId: 'short', position: 1 },
+				{ id: 'p2', kind: 'video', targetId: 'other-cat', position: 2 },
+				{ id: 'p3', kind: 'video', targetId: 'english', position: 3 },
+				{ id: 'p4', kind: 'video', targetId: 'kept-off', position: 4 },
+				{ id: 'p5', kind: 'video', targetId: 'gone', position: 5 },
+				{ id: 'p6', kind: 'channel', targetId: 'nobody', position: 6 },
+				{ id: 'p7', kind: 'video', targetId: 'a-0', position: 7 },
+				{ id: 'p8', kind: 'video', targetId: 'a-0', position: 8 },
+			],
+		});
+		assert.deepEqual(
+			rail.skippedPins?.map((p) => [p.id, p.reason]),
+			[
+				['p1', 'short'],
+				['p2', 'category'],
+				['p3', 'language'],
+				['p4', 'excluded'],
+				['p5', 'not_published'],
+				['p6', 'no_video'],
+				['p8', 'duplicate'],
+			],
+		);
+		// A short list: the pin past its end is appended
+		assert.deepEqual([rail.items.at(-1)?.id, rail.items.at(-1)?.reason], ['a-0', 'pinned']);
+		assert.ok(!rail.items.some((i) => ['short', 'other-cat', 'english', 'kept-off'].includes(i.id)));
+	});
+
+	it('pinFit holds a pin to the rail’s promises only', () => {
+		const rules = { excludeShorts: true, category: 'quran', onlyLanguage: 'ar' };
+		assert.equal(pinFit(video('ok', { duration: 0, hasThumbnail: false, isLive: true }), rules), null);
+		assert.equal(pinFit(undefined, rules), 'not_published');
+		assert.equal(pinFit(video('s', { isShort: true }), {}), null);
+		assert.equal(pinFit(video('s', { isShort: true }), rules), 'short');
 	});
 
 	it('a pin beyond the end of a short list is appended', () => {

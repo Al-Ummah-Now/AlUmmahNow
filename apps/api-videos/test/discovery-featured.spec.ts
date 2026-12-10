@@ -2,7 +2,8 @@
  * The featured video (wiki AUN-FEED-RANKING §3, rollout phase 1; FR-D F1–F12) over a real search
  * index (node:sqlite with every search migration, 0145 included) after a real ranking run: the
  * automatic pick, manual pins by audience, language and priority, the fallback when no pin
- * applies, unavailable and finished pins, the never list, the 10-minute pin check and the endpoint.
+ * applies, unavailable pins, pins a viewer already watched (they still show: owner, 2026-12-10), pins on
+ * a surface left on Automatic (they show too), the never list, the 10-minute pin check and the endpoint.
  */
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -184,17 +185,59 @@ describe('resolveFeatured', () => {
 		assert.equal(r.video!.id, 'v004');
 	});
 
-	it('a signed-in viewer who finished the pin gets the next one (F2); guests still see it', async () => {
+	it('a pin shows to a signed-in viewer who already watched it, on Home and Explore, in English and Arabic (owner, 2026-12-10)', async () => {
+		// Production, 2026-12-10: the owner pinned a short ad and, signed in, had watched it to the end; F2 skipped it for them
 		const { search, env } = await site();
-		manual(search);
-		pin(search, { video: 'v002', priority: 90 });
-		pin(search, { video: 'v004', priority: 10 });
-		await env.watch_history.put('u1:v002', JSON.stringify({ videoId: 'v002', percentageWatched: 96, lastWatchedAt: new Date(NOW - DAY).toISOString() }));
-		assert.equal((await resolveFeatured(env, 'home', { userId: 'u1', language: 'en' }, { now: NOW })).video!.id, 'v004');
-		assert.equal((await resolveFeatured(env, 'home', guest('en'), { now: NOW })).video!.id, 'v002');
-		// Paused history: nothing personal, the pin shows (R9)
+		manual(search, 'home');
+		manual(search, 'explore');
+		const homePin = pin(search, { surface: 'home', video: 'v002', priority: 90 });
+		pin(search, { surface: 'home', video: 'v004', priority: 10 });
+		const explorePin = pin(search, { surface: 'explore', video: 'v006', priority: 50 });
+		for (const id of ['v002', 'v006']) {
+			await env.watch_history.put(`u1:${id}`, JSON.stringify({ videoId: id, percentageWatched: 100, completed: true, lastWatchedAt: new Date(NOW - 60_000).toISOString() }));
+		}
+		for (const language of ['en', 'ar'] as const) {
+			const home = await resolveFeatured(env, 'home', { userId: 'u1', language }, { now: NOW, fresh: true });
+			assert.deepEqual([home.source, home.pinId, home.video!.id], ['pin', homePin, 'v002'], `home ${language}`);
+			const explore = await resolveFeatured(env, 'explore', { userId: 'u1', language }, { now: NOW, fresh: true });
+			assert.deepEqual([explore.source, explore.pinId, explore.video!.id], ['pin', explorePin, 'v006'], `explore ${language}`);
+			assert.equal((await resolveFeatured(env, 'home', guest(language), { now: NOW, fresh: true })).video!.id, 'v002');
+		}
+		// Paused history changes nothing either (R9)
 		await env.profiles.put('u1', JSON.stringify({ watchHistoryPaused: true }));
-		assert.equal((await resolveFeatured(env, 'home', { userId: 'u1', language: 'en' }, { now: NOW })).video!.id, 'v002');
+		assert.equal((await resolveFeatured(env, 'home', { userId: 'u1', language: 'en' }, { now: NOW, fresh: true })).video!.id, 'v002');
+	});
+
+	it('the automatic pick still passes over what a signed-in viewer watched (R4)', async () => {
+		const { env } = await site();
+		const first = await resolveFeatured(env, 'home', { userId: 'u2', language: 'en' }, { now: NOW, fresh: true });
+		assert.equal(first.source, 'automatic');
+		await env.watch_history.put(`u2:${first.video!.id}`, JSON.stringify({ videoId: first.video!.id, percentageWatched: 100, completed: true, lastWatchedAt: new Date(NOW - 60_000).toISOString() }));
+		const next = await resolveFeatured(env, 'home', { userId: 'u2', language: 'en' }, { now: NOW, fresh: true });
+		assert.notEqual(next.video!.id, first.video!.id);
+	});
+
+	it('a live pin shows even when its surface is set to Automatic (owner, 2026-12-10)', async () => {
+		// Production, 2026-12-10: Explore stayed on Automatic, so its pin was "kept but not shown"
+		const { search, env } = await site();
+		search.db.prepare("INSERT INTO featured_settings (surface, mode, updated_at) VALUES ('explore', 'automatic', ?)").run(NOW);
+		const id = pin(search, { surface: 'explore', video: 'v008', audience: 'everyone', language: 'any' });
+		for (const language of ['en', 'ar'] as const) {
+			for (const viewer of [guest(language), { userId: 'u3', language }]) {
+				const r = await resolveFeatured(env, 'explore', viewer, { now: NOW, fresh: true });
+				assert.deepEqual([r.mode, r.source, r.pinId, r.video!.id, r.fallback], ['automatic', 'pin', id, 'v008', false]);
+			}
+		}
+		// Home has no pins: its automatic pick, and no fallback
+		const home = await resolveFeatured(env, 'home', guest('en'), { now: NOW, fresh: true });
+		assert.deepEqual([home.source, home.fallback], ['automatic', false]);
+	});
+
+	it('live pins none of which is for this viewer: the automatic pick, flagged as standing in', async () => {
+		const { search, env } = await site();
+		pin(search, { surface: 'explore', video: 'v003', audience: 'guests' });
+		const r = await resolveFeatured(env, 'explore', { userId: 'u4', language: 'en' }, { now: NOW, fresh: true });
+		assert.deepEqual([r.source, r.fallback], ['automatic', true]);
 	});
 
 	it('a subscribers-only pin shows to subscribers of its channel only', async () => {
@@ -271,6 +314,23 @@ describe('GET /api/discovery/featured', () => {
 		assert.equal(body.metadata.source, 'automatic');
 		assert.ok(body.data.id);
 	});
+
+	for (const surface of ['home', 'explore'] as const) {
+		for (const language of ['en', 'ar'] as const) {
+			it(`answers a signed-in viewer who watched the pinned video with the pin (${surface}, ${language})`, async () => {
+				const { search, env } = await site();
+				pin(search, { surface, video: 'v005', priority: 90 });
+				await env.watch_history.put('u1:v005', JSON.stringify({ videoId: 'v005', percentageWatched: 98, completed: true, lastWatchedAt: new Date(Date.now() - 60_000).toISOString() }));
+				resetFeaturedCacheForTests();
+				const app = buildApp((r: any) => r.get('/api/discovery/featured', DiscoveryFeatured), { userId: 'u1' });
+				const res = await app.request(`/api/discovery/featured?surface=${surface}&language=${language}`, {}, env);
+				assert.equal(res.status, 200, await res.clone().text());
+				const body = (await res.json()) as any;
+				assert.deepEqual([body.metadata.source, body.data?.id], ['pin', 'v005']);
+				assert.match(res.headers.get('cache-control') ?? '', /private/);
+			});
+		}
+	}
 
 	it('a signed-in answer is private', async () => {
 		const { env } = await site();

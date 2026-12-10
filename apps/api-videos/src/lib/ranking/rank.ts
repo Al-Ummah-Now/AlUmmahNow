@@ -19,8 +19,12 @@
  * "Featured") instead of showing noise.
  *
  * Every rail is re-ranked for channel diversity, so one channel's bulk import
- * can't fill it, and admin pins take their slots last.
+ * can't fill it, and admin pins take their slots last: a pinned video takes its
+ * slot even when the ranking would not list it (pinFit), and a pin that can't
+ * be placed is reported with its reason (Rail.skippedPins).
  */
+
+import type { DiscoveryPinSkipReason } from '@al-ummah/shared-types';
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -139,14 +143,38 @@ export interface Rail {
 	/** Videos in the list that have qualified signal for this rail */
 	signalItems: number;
 	items: RailItem[];
+	/** Admin pins this rail could not place, and why (never dropped silently; the run summary lists them) */
+	skippedPins?: PinSkip[];
 }
 
 /** An admin pin (discovery_pins), already filtered to this rail and its active window. */
 export interface Pin {
+	/** discovery_pins.id, when known (the run summary names the pin) */
+	id?: string;
 	kind: 'video' | 'channel';
 	targetId: string;
 	/** 1-based slot */
 	position: number;
+}
+
+/**
+ * Why a pin is not in a rail:
+ * - not_published: the video is not public, ready and released (not in the listed index), or gone;
+ * - excluded: an admin keeps it off every rail (Discovery › Excluded), or a test account uploaded it;
+ * - short: the rail leaves Shorts out (home rails; Shorts have their own shelf);
+ * - category: a category's rail holds that category's videos only;
+ * - language: Explore's content-language filter (scope only:<lang>) holds that language only;
+ * - no_video: a channel pin whose channel has no video the rail can show;
+ * - duplicate: another pin of the same rail already put that video in an earlier slot.
+ */
+export type PinSkipReason = DiscoveryPinSkipReason;
+
+export interface PinSkip {
+	id?: string;
+	kind: 'video' | 'channel';
+	targetId: string;
+	position: number;
+	reason: PinSkipReason;
 }
 
 export interface RankContext {
@@ -287,19 +315,55 @@ export function diversify<T extends { v: { id: string; channelId: string | null 
 	return out;
 }
 
+/** The rules a rail holds every video to, pinned or not. */
+export type RailRules = Pick<BuildOptions, 'excludeShorts' | 'category' | 'onlyLanguage'>;
+
+/**
+ * Pure: whether a pinned video may take its slot in a rail, or why not. A pin is the admin's
+ * choice, so the ranking's own bar (a thumbnail flag in the index, a known duration, not live, the
+ * ranked pool's top N) does not apply (owner, 2026-12-10: an old or imported video pinned to a
+ * row shows in its slot). Only what the rail promises its viewers does: published, not excluded,
+ * no Shorts where Shorts are left out, the rail's category and content language.
+ */
+export function pinFit(v: RankVideo | undefined, rules: RailRules): PinSkipReason | null {
+	if (!v) return 'not_published';
+	if (v.excluded) return 'excluded';
+	if (rules.excludeShorts && v.isShort) return 'short';
+	if (rules.category && v.category !== rules.category) return 'category';
+	if (rules.onlyLanguage && v.language !== rules.onlyLanguage) return 'language';
+	return null;
+}
+
 /**
  * Put admin pins in their slots (1-based, in position order). A video pin
- * needs the video to be eligible; a channel pin takes that channel's best
- * video in `pool` (the rail's candidates) that isn't already pinned.
+ * takes its slot when `fit` says it may (default: the video is in `pool`,
+ * the rail's candidates); a channel pin takes that channel's best video in
+ * `pool` that isn't already pinned. A pin that can't be placed is added to
+ * `skipped` with its reason, never dropped silently.
  */
-export function applyPins(items: RailItem[], pins: readonly Pin[], pool: ReadonlyMap<string, RankVideo>, ranked: readonly Scored[], limit: number): RailItem[] {
+export function applyPins(
+	items: RailItem[],
+	pins: readonly Pin[],
+	pool: ReadonlyMap<string, RankVideo>,
+	ranked: readonly Scored[],
+	limit: number,
+	fit: (videoId: string) => PinSkipReason | null = (id) => (pool.has(id) ? null : 'not_published'),
+	skipped: PinSkip[] = [],
+): RailItem[] {
 	if (pins.length === 0) return items.slice(0, limit);
 	const pinnedIds: string[] = [];
 	const slots: Array<{ position: number; id: string }> = [];
+	const skip = (pin: Pin, reason: PinSkipReason) =>
+		skipped.push({ ...(pin.id ? { id: pin.id } : {}), kind: pin.kind, targetId: pin.targetId, position: pin.position, reason });
 	for (const pin of [...pins].sort((a, b) => a.position - b.position)) {
 		let id: string | undefined;
 		if (pin.kind === 'video') {
-			id = pool.has(pin.targetId) ? pin.targetId : undefined;
+			const reason = fit(pin.targetId);
+			if (reason) {
+				skip(pin, reason);
+				continue;
+			}
+			id = pin.targetId;
 		} else {
 			id = ranked.find((s) => s.v.channelId === pin.targetId && !pinnedIds.includes(s.v.id))?.v.id;
 			if (!id) {
@@ -315,7 +379,14 @@ export function applyPins(items: RailItem[], pins: readonly Pin[], pool: Readonl
 				}
 			}
 		}
-		if (!id || pinnedIds.includes(id)) continue;
+		if (!id) {
+			skip(pin, 'no_video');
+			continue;
+		}
+		if (pinnedIds.includes(id)) {
+			skip(pin, 'duplicate');
+			continue;
+		}
 		pinnedIds.push(id);
 		slots.push({ position: Math.max(1, Math.trunc(pin.position)), id });
 	}
@@ -366,10 +437,25 @@ function candidates(inputs: RankInputs, options: BuildOptions): RankVideo[] {
 	);
 }
 
-function finish(scored: Scored[], options: BuildOptions, pool: RankVideo[]): RailItem[] {
+const byIdCache = new WeakMap<readonly RankVideo[], ReadonlyMap<string, RankVideo>>();
+
+/** Every listed video by id (one map per run's library). */
+function libraryById(videos: readonly RankVideo[]): ReadonlyMap<string, RankVideo> {
+	let map = byIdCache.get(videos);
+	if (!map) byIdCache.set(videos, (map = new Map(videos.map((v) => [v.id, v]))));
+	return map;
+}
+
+function finish(scored: Scored[], options: BuildOptions, pool: RankVideo[], inputs: RankInputs): { items: RailItem[]; skippedPins?: PinSkip[] } {
 	const ranked = diversify(scored, options.limit);
 	const items = ranked.map((s) => ({ id: s.v.id, score: round(s.score), reason: s.reason }));
-	return applyPins(items, options.pins ?? [], new Map(pool.map((v) => [v.id, v])), ranked, options.limit);
+	const pins = options.pins ?? [];
+	if (pins.length === 0) return { items: items.slice(0, options.limit) };
+	// A pinned video is looked up in the whole listed library, not only the rail's ranked pool
+	const library = libraryById(inputs.videos);
+	const skipped: PinSkip[] = [];
+	const placed = applyPins(items, pins, new Map(pool.map((v) => [v.id, v])), ranked, options.limit, (id) => pinFit(library.get(id), options), skipped);
+	return skipped.length ? { items: placed, skippedPins: skipped } : { items: placed };
 }
 
 const NEW_LABELS: ReadonlyArray<{ days: number; label: RailLabel }> = [
@@ -415,7 +501,7 @@ export function buildNew(inputs: RankInputs, options: BuildOptions, fromDays = 1
 	// rail standing in as "New this week" holds only that week's uploads
 	const listed = windowOnly ? chosen.videos : pool;
 	const scored = listed.map((v) => ({ v, score: freshScore(v, inputs.ctx) * languageFactor(v, lang), reason: 'fresh' as const }));
-	return { mode: 'new', label: chosen.label, signalItems: 0, items: finish(scored, options, pool) };
+	return { mode: 'new', label: chosen.label, signalItems: 0, ...finish(scored, options, pool, inputs) };
 }
 
 /**
@@ -437,7 +523,7 @@ export function buildTrending(inputs: RankInputs, window: TrendingWindow, option
 		const fallback = buildNew(inputs, options, WINDOW_DAYS[window], true);
 		return { ...fallback, signalItems: qualified.length };
 	}
-	return { mode: 'trending', label: TRENDING_LABEL[window], signalItems: qualified.length, items: finish(qualified, options, pool) };
+	return { mode: 'trending', label: TRENDING_LABEL[window], signalItems: qualified.length, ...finish(qualified, options, pool, inputs) };
 }
 
 /**
@@ -461,7 +547,7 @@ export function buildPopular(inputs: RankInputs, options: BuildOptions): Rail {
 	if (signalItems < MIN_SIGNAL_ITEMS) {
 		return { ...buildFeatured(inputs, options), signalItems };
 	}
-	return { mode: 'popular', label: 'popular', signalItems, items: finish(scored, options, pool) };
+	return { mode: 'popular', label: 'popular', signalItems, ...finish(scored, options, pool, inputs) };
 }
 
 /** Featured: admin pins first, then the prior (quality-led). */
@@ -472,7 +558,7 @@ export function buildFeatured(inputs: RankInputs, options: BuildOptions): Rail {
 		const score = (0.6 * qualityScore(v) + 0.25 * featured + 0.15 * freshnessScore(v, freshnessClock(inputs.ctx.now))) * languageFactor(v, options.language);
 		return { v, score, reason: 'quality' as const };
 	});
-	return { mode: 'featured', label: 'featured', signalItems: 0, items: finish(scored, options, pool) };
+	return { mode: 'featured', label: 'featured', signalItems: 0, ...finish(scored, options, pool, inputs) };
 }
 
 /**
@@ -492,7 +578,7 @@ export function buildTop(inputs: RankInputs, options: BuildOptions): Rail {
 		const score = (0.4 * blendedScore(week, prior) + 0.3 * blendedScore(popular, prior) + 0.3 * prior) * languageFactor(v, options.language);
 		return { v, score, reason: 'top' as const };
 	});
-	return { mode: 'top', label: 'top', signalItems, items: finish(scored, options, pool) };
+	return { mode: 'top', label: 'top', signalItems, ...finish(scored, options, pool, inputs) };
 }
 
 /** A stable fingerprint of a rail, so the job rewrites only rails that changed. */
