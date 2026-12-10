@@ -36,22 +36,10 @@ export interface SubtitleParser {
  * @returns Time in seconds
  */
 export function parseTimestamp(timestamp: string): number {
-  // Remove any whitespace
-  timestamp = timestamp.trim();
-
-  // Match format: HH:MM:SS.mmm or HH:MM:SS,mmm or H:MM:SS.mmm
-  const match = timestamp.match(/^(\d{1,2}):(\d{2}):(\d{2})[.,](\d{3})$/);
-
-  if (!match) {
-    throw new Error(`Invalid timestamp format: ${timestamp}`);
-  }
-
-  const hours = parseInt(match[1], 10);
-  const minutes = parseInt(match[2], 10);
-  const seconds = parseInt(match[3], 10);
-  const milliseconds = parseInt(match[4], 10);
-
-  return hours * 3600 + minutes * 60 + seconds + milliseconds / 1000;
+  const match = /^(?:(\d{1,2}):)?([0-5]\d):([0-5]\d)(?:[.,](\d{1,3}))?$/.exec(timestamp.trim());
+  if (!match) throw new Error(`Invalid timestamp format: ${timestamp}`);
+  return Number(match[1] ?? 0) * 3600 + Number(match[2]) * 60 + Number(match[3])
+    + Number((match[4] ?? '').padEnd(3, '0')) / 1000;
 }
 
 /**
