@@ -138,9 +138,18 @@ describe('a page, resolved for drawing', () => {
   });
 
   it('keeps only safe links: admin paths on this admin, https elsewhere', () => {
+    const hrefs: string[] = [];
+    const walk = (node: unknown) => {
+      if (!node || typeof node !== 'object') return;
+      if (Array.isArray(node)) return node.forEach(walk);
+      const rec = node as Record<string, unknown>;
+      if (typeof rec.href === 'string') hrefs.push(rec.href);
+      for (const value of Object.values(rec)) walk(value);
+    };
+    walk(view.body);
     assert.match(flat, /"kind":"admin","href":"\/costs\/alerts"/);
     assert.match(flat, /"kind":"external","href":"https:\/\/www.cloudflare.com\/"/);
-    assert.ok(!flat.includes('evil.example.com') && !flat.includes('javascript:'));
+    assert.ok(hrefs.every((h) => h.startsWith('/') || (h.startsWith('https://') && new URL(h).hostname === 'www.cloudflare.com')));
     assert.ok(flat.includes('"evil admin"') && flat.includes('"evil external"'), 'their text stays');
   });
 
