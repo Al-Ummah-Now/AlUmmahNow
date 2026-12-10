@@ -5,6 +5,11 @@ import type { BillingOverview } from '@/lib/api/billing';
 import { providerName } from './provider-name';
 import type { PaymentsTab } from './PaymentsView';
 
+import { HelpCard } from '@/components/help/HelpCard';
+import type { HelpId } from '@/lib/help/ids';
+
+/** The help behind each count tile. */
+const COUNT_HELP: Record<'active' | 'pastDue' | 'failedEvents', HelpId> = { active: 'payments.active', pastDue: 'payments.past-due', failedEvents: 'payments.failed-events' };
 export const PAYMENTS_TABS: PaymentsTab[] = ['providers', 'prices', 'tax', 'subscriptions'];
 
 /** The Payments page's title, whether payments are on, the counts and the section tabs. */
@@ -34,10 +39,10 @@ export async function PaymentsHeader({ overview, tab }: { overview: BillingOverv
               ['failedEvents', counts.failedEvents],
             ] as const
           ).map(([key, value]) => (
-            <div key={key} className="rounded-lg border border-border bg-surface p-4">
+            <HelpCard as="div" key={key} help={COUNT_HELP[key]} className="rounded-lg border border-border bg-surface p-4">
               <dt className="text-sm text-fg-muted">{t(`payments.counts.${key}`)}</dt>
               <dd className={`mt-1 text-2xl font-semibold ${key === 'failedEvents' && value > 0 ? 'text-danger-fg' : 'text-fg'}`}>{formatNumber(value, locale)}</dd>
-            </div>
+            </HelpCard>
           ))}
         </dl>
       )}

@@ -6,6 +6,7 @@ import { useLanguage } from '@/i18n/I18nProvider';
 import { cardClass } from '@/components/ui';
 import type { AgeRulesView } from '@/lib/api/ageRules';
 
+import { HelpCard } from '@/components/help/HelpCard';
 const LABELS = { birthDate: 'ageRules.checkBirthDate', numbers: 'ageRules.checkNumbers', accountEvents: 'ageRules.checkAccountEvents' } as const;
 
 /** What must be true before the switch can be turned on; a check that fails says why, in words, not color alone. */
@@ -14,7 +15,7 @@ export function AgeRulesChecks({ checks, switchOn }: { checks: AgeRulesView['che
   const ids = useId();
   const ready = checks.every((check) => check.ok);
   return (
-    <section className={`${cardClass} mb-6`} aria-labelledby={`${ids}-title`} data-testid="age-rules-checks" data-ready={ready} data-switch={switchOn ? 'on' : 'off'}>
+    <HelpCard help="age-rules.checks" className={`${cardClass} mb-6`} aria-labelledby={`${ids}-title`} data-testid="age-rules-checks" data-ready={ready} data-switch={switchOn ? 'on' : 'off'}>
       <h2 id={`${ids}-title`} className="text-lg font-semibold text-fg mb-1">{t('ageRules.statusTitle')}</h2>
       <p className="text-sm text-fg-muted mb-4">{t(switchOn ? 'ageRules.statusOn' : ready ? 'ageRules.statusReady' : 'ageRules.statusNotReady')}</p>
       <ul className="space-y-3">
@@ -33,6 +34,6 @@ export function AgeRulesChecks({ checks, switchOn }: { checks: AgeRulesView['che
           );
         })}
       </ul>
-    </section>
+    </HelpCard>
   );
 }

@@ -24,6 +24,19 @@ import liveStreamingHelp from './help/live-streaming.ar';
 import captionsHelp from './help/captions.ar';
 import categoriesHelp from './help/categories.ar';
 import translationsHelp from './help/translations.ar';
+import usersHelp from './help/users.ar';
+import invitesHelp from './help/invites.ar';
+import tiersHelp from './help/tiers.ar';
+import tierRequestsHelp from './help/tier-requests.ar';
+import emailsHelp from './help/emails.ar';
+import platformSettingsHelp from './help/platform-settings.ar';
+import siteThemeHelp from './help/site-theme.ar';
+import appConfigHelp from './help/app-config.ar';
+import featuresHelp from './help/features.ar';
+import paymentsHelp from './help/payments.ar';
+import ageRulesHelp from './help/age-rules.ar';
+import notificationsHelp from './help/notifications.ar';
+import profileEmailsHelp from './help/profile-emails.ar';
 import type { DeepStringRecord } from './help/types';
 
 const help: DeepStringRecord<typeof en> = {
@@ -68,6 +81,19 @@ const help: DeepStringRecord<typeof en> = {
     captions: captionsHelp.area,
     categories: categoriesHelp.area,
     translations: translationsHelp.area,
+    users: usersHelp.area,
+    invites: invitesHelp.area,
+    tiers: tiersHelp.area,
+    'tier-requests': tierRequestsHelp.area,
+    emails: emailsHelp.area,
+    'platform-settings': platformSettingsHelp.area,
+    'site-theme': siteThemeHelp.area,
+    'app-config': appConfigHelp.area,
+    features: featuresHelp.area,
+    payments: paymentsHelp.area,
+    'age-rules': ageRulesHelp.area,
+    notifications: notificationsHelp.area,
+    'profile-emails': profileEmailsHelp.area,
   },
   items: {
     costs: {
@@ -560,6 +586,19 @@ const help: DeepStringRecord<typeof en> = {
     captions: captionsHelp.items,
     categories: categoriesHelp.items,
     translations: translationsHelp.items,
+    users: usersHelp.items,
+    invites: invitesHelp.items,
+    tiers: tiersHelp.items,
+    'tier-requests': tierRequestsHelp.items,
+    emails: emailsHelp.items,
+    'platform-settings': platformSettingsHelp.items,
+    'site-theme': siteThemeHelp.items,
+    'app-config': appConfigHelp.items,
+    features: featuresHelp.items,
+    payments: paymentsHelp.items,
+    'age-rules': ageRulesHelp.items,
+    notifications: notificationsHelp.items,
+    'profile-emails': profileEmailsHelp.items,
   },
 };
 

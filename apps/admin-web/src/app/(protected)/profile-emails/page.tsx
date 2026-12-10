@@ -13,6 +13,7 @@ import { LocalTime } from '@/components/LocalTime';
 import { CsamEmailCheck, ProfileEmailsReport, ProfileEmailsStart } from './ProfileEmails';
 import { repairableCheck, reportPages } from './model';
 
+import { HelpCard } from '@/components/help/HelpCard';
 export const dynamic = 'force-dynamic';
 
 /**
@@ -43,7 +44,7 @@ export default async function ProfileEmailsPage() {
         <h2 id="profile-emails-runs" className="text-xl font-semibold text-fg">{t('profileEmails.runsTitle')}</h2>
         {jobs && <ProfileEmailsStart running={running} check={repairableCheck(jobs)} />}
         {!jobs && <ErrorAlert testId="profile-emails-error">{t('profileEmails.loadFailed')}</ErrorAlert>}
-        {jobs && jobs.length === 0 && <div className={`${cardClass} text-center text-fg-muted`} data-testid="profile-emails-empty">{t('profileEmails.empty')}</div>}
+        {jobs && jobs.length === 0 && <div data-help-exempt="empty state" className={`${cardClass} text-center text-fg-muted`} data-testid="profile-emails-empty">{t('profileEmails.empty')}</div>}
         {jobs?.map((job) => {
           const result = job.result as unknown as ProfileEmailsResult | null;
           const mode = job.params.mode === 'repair' ? 'repair' : 'check';
@@ -65,7 +66,7 @@ export default async function ProfileEmailsPage() {
               ]
             : [];
           return (
-            <article key={job.id} className={`${cardClass} space-y-3`} data-testid="profile-emails-job" data-job-id={job.id} data-mode={mode} data-status={job.status}>
+            <HelpCard as="article" help="profile-emails.run" key={job.id} className={`${cardClass} space-y-3`} data-testid="profile-emails-job" data-job-id={job.id} data-mode={mode} data-status={job.status}>
               <header className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <h3 className="font-semibold text-fg">{t(mode === 'repair' ? 'profileEmails.repair' : 'profileEmails.check')}</h3>
                 <span className="text-sm text-fg-muted" data-testid="profile-emails-status">{t(JOB_STATUS_LABEL[job.status])}</span>
@@ -85,7 +86,7 @@ export default async function ProfileEmailsPage() {
                 </dl>
               )}
               {reportPages(result).length > 0 && <ProfileEmailsReport jobId={job.id} pages={reportPages(result)} />}
-            </article>
+            </HelpCard>
           );
         })}
       </section>

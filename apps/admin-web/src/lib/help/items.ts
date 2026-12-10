@@ -31,6 +31,19 @@ export const HELP_ITEM_ROUTES: Record<HelpItemArea, string> = {
   captions: '/captions-settings',
   categories: '/categories',
   translations: '/translations',
+  users: '/users',
+  invites: '/users/invites',
+  tiers: '/tiers',
+  'tier-requests': '/tier-requests',
+  emails: '/settings/emails',
+  'platform-settings': '/platform-settings',
+  'site-theme': '/site-theme',
+  'app-config': '/app-config',
+  features: '/features',
+  payments: '/payments',
+  'age-rules': '/age-rules',
+  notifications: '/notifications',
+  'profile-emails': '/profile-emails',
 };
 
 export interface HelpItemSection {

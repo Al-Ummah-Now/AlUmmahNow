@@ -180,7 +180,7 @@ export function FeaturesView({ initial, canManage, me, actions, now }: { initial
       </div>
 
       {!canManage && (
-        <p className="mb-6 flex items-start gap-2 rounded-lg border border-border bg-surface p-3 text-sm text-fg" data-solid-surface data-testid="features-read-only">
+        <p data-help-exempt="read-only note" className="mb-6 flex items-start gap-2 rounded-lg border border-border bg-surface p-3 text-sm text-fg" data-solid-surface data-testid="features-read-only">
           <Icon name="lock" className="mt-0.5 size-4 shrink-0 text-fg-muted" />
           <span>{t('features.readOnly')}</span>
         </p>
@@ -209,7 +209,7 @@ export function FeaturesView({ initial, canManage, me, actions, now }: { initial
       </div>
 
       {groups.length === 0 && (
-        <div className="rounded-lg border border-border bg-surface p-6 text-fg-muted" data-solid-surface data-testid="features-no-matches">
+        <div data-help-exempt="empty search result" className="rounded-lg border border-border bg-surface p-6 text-fg-muted" data-solid-surface data-testid="features-no-matches">
           <p>{t('features.noMatches', { query: query.trim() })}</p>
           <button type="button" className={`${linkClass} mt-2`} onClick={() => setQuery('')}>
             {t('features.clearSearch')}

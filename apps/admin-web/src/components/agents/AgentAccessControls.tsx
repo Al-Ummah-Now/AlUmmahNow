@@ -95,7 +95,7 @@ export function AgentAccessControls({ userId, override, access, canManage, save 
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1 text-sm" data-testid="agent-access-state">
         <p className="text-fg">
-          <Chip tone={access.allowed ? 'good' : 'neutral'}>{t(access.allowed ? 'agents.allowed' : 'agents.notAllowed')}</Chip> {t(VIA[access.via])}
+          <Chip help="users.agent-allowed" tone={access.allowed ? 'good' : 'neutral'}>{t(access.allowed ? 'agents.allowed' : 'agents.notAllowed')}</Chip> {t(VIA[access.via])}
         </p>
         {access.allowed && (
           <p className="text-fg-muted" data-testid="agent-access-limits">

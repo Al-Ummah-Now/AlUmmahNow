@@ -88,7 +88,7 @@ export function InviteForm({ tiers, defaultTierId, canPlan, canCreateChannels, c
 
   if (done) {
     return (
-      <SectionCard title={t('invites.newTitle')} testId="invite-done">
+      <SectionCard help="invites.new" title={t('invites.newTitle')} testId="invite-done">
         <p className="text-fg mb-3" role="status" data-testid="invite-created" data-user-id={done.invite.userId} data-invite-id={done.invite.id}>
           {t('invites.created')}
         </p>
@@ -161,7 +161,7 @@ export function InviteForm({ tiers, defaultTierId, canPlan, canCreateChannels, c
         else await check(email);
       }}
     >
-      <SectionCard title={t('invites.newTitle')}>
+      <SectionCard help="invites.new" title={t('invites.newTitle')}>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="flex flex-col gap-1 md:col-span-2">
             <label htmlFor={`${ids}-email`} className="text-sm text-fg-muted">{t('invites.email')}</label>
@@ -248,7 +248,7 @@ export function InviteForm({ tiers, defaultTierId, canPlan, canCreateChannels, c
       </SectionCard>
 
       {(canCreateChannels || canTransfer) && (
-        <SectionCard title={t('invites.channelsTitle')} testId="invite-channels">
+        <SectionCard help="invites.channels" title={t('invites.channelsTitle')} testId="invite-channels">
           <div className="space-y-4">
             {newChannels.map((ch, index) => (
               <div key={ch.key} className="space-y-3 rounded border border-border p-3" data-testid="invite-new-channel">

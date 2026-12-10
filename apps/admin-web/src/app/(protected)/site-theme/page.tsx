@@ -9,6 +9,7 @@ import { ThemeLibrary } from './builder/ThemeLibrary';
 import { UserName } from '@/components/audit/UserName';
 import { Sep } from '@/components/Sep';
 
+import { HelpCard } from '@/components/help/HelpCard';
 export const dynamic = 'force-dynamic';
 
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -46,7 +47,7 @@ export default async function SiteThemePage() {
       {!state && <ErrorAlert testId="site-theme-error">{t('siteTheme.failed')}</ErrorAlert>}
       {state && <SiteThemePicker initial={{ theme: state.theme, version: state.version ?? null }} previews={previews} canEdit={canEdit} />}
       {themesResult.status === 'fulfilled' && <ThemeLibrary themes={themes} canEdit={canEdit} author="Al Ummah Now" />}
-      <section className={`${cardClass} mt-8`} aria-labelledby="site-theme-history-title" data-testid="site-theme-history">
+      <HelpCard help="site-theme.history" className={`${cardClass} mt-8`} aria-labelledby="site-theme-history-title" data-testid="site-theme-history">
         <h2 id="site-theme-history-title" className="text-lg font-semibold text-fg mb-3">{t('siteTheme.history')}</h2>
         {!history && <p className="text-fg-muted" data-testid="site-theme-history-error">{t('siteTheme.historyUnavailable')}</p>}
         {history?.length === 0 && <p className="text-fg-muted" data-testid="site-theme-history-empty">{t('siteTheme.historyEmpty')}</p>}
@@ -60,7 +61,7 @@ export default async function SiteThemePage() {
             ))}
           </ol>
         )}
-      </section>
+      </HelpCard>
     </div>
   );
 }

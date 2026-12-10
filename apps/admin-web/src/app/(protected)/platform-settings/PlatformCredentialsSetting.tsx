@@ -16,6 +16,7 @@ import { fillNodes } from '@/components/audit/fill';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { SettingLabel } from '@/components/help/HelpTip';
 
+import { HelpCard } from '@/components/help/HelpCard';
 type Change = { view: PlatformCredentialView; test: PlatformCredentialTest };
 type ReplaceAction = (id: string, value: string) => Promise<ActionResult<Change>>;
 type TestAction = (id: string) => Promise<ActionResult<Change>>;
@@ -49,7 +50,7 @@ export function PlatformCredentialsSetting({ views, replace, test, create }: { v
   const { t } = useLanguage();
   const ids = useId();
   return (
-    <section id={settingAnchorId('platform-credentials')} className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`} aria-labelledby={`${ids}-title`} data-testid="platform-credentials">
+    <HelpCard help="platform-settings.credentials" id={settingAnchorId('platform-credentials')} className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`} aria-labelledby={`${ids}-title`} data-testid="platform-credentials">
       <h2 id={`${ids}-title`} className="text-lg font-semibold text-fg mb-2">{t('platformCredentials.title')}</h2>
       <p className="text-sm text-fg-muted mb-5 max-w-3xl">{t('platformCredentials.intro')}</p>
       <div className="space-y-4">
@@ -58,7 +59,7 @@ export function PlatformCredentialsSetting({ views, replace, test, create }: { v
         ))}
       </div>
       <RelatedSettings settingId="platform-credentials" />
-    </section>
+    </HelpCard>
   );
 }
 
@@ -179,7 +180,7 @@ function CredentialItem({ initial, replace, test: runTest, create }: { initial: 
       <div className="flex items-start justify-between gap-3">
         <h3 id={`${ids}-name`} className="min-w-0 text-base font-semibold text-fg">{t(copy.title)}</h3>
         <span className="shrink-0">
-          <Chip tone={STATE[state].tone} large testId={`credential-${view.id}-state`}>{t(STATE[state].label)}</Chip>
+          <Chip help="platform-settings.credential-state" tone={STATE[state].tone} large testId={`credential-${view.id}-state`}>{t(STATE[state].label)}</Chip>
         </span>
       </div>
       <p className="mt-1 text-sm text-fg-muted max-w-3xl">{t(copy.purpose)}</p>
@@ -193,7 +194,7 @@ function CredentialItem({ initial, replace, test: runTest, create }: { initial: 
         ) : view.source === 'binding' ? (
           <>
             {t('platformCredentials.sourceBinding')}
-            <code className="mx-1 inline-block whitespace-nowrap rounded bg-surface-2 px-1.5 py-0.5 font-mono text-xs text-fg" dir="ltr">{view.secretsStoreName}</code>
+            <code data-help-exempt="a name to copy, not a tag" className="mx-1 inline-block whitespace-nowrap rounded bg-surface-2 px-1.5 py-0.5 font-mono text-xs text-fg" dir="ltr">{view.secretsStoreName}</code>
           </>
         ) : (
           t(NONE[view.id] ?? 'platformCredentials.sourceNone')

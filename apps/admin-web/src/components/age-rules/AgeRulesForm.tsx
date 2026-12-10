@@ -16,6 +16,7 @@ import { LocalTime } from '@/components/LocalTime';
 import { logger } from '@/lib/logger-client';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 
+import { HelpCard } from '@/components/help/HelpCard';
 const LABELS = {
   liveChat: 'ageRules.keyLiveChat',
   support: 'ageRules.keySupport',
@@ -82,7 +83,7 @@ export function AgeRulesForm({
   }
 
   return (
-    <section id={settingAnchorId('age-rules-form')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-title`} data-testid="age-rules-form" data-version={view.version}>
+    <HelpCard help="age-rules.ages" id={settingAnchorId('age-rules-form')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-title`} data-testid="age-rules-form" data-version={view.version}>
       <h2 id={`${ids}-title`} className="text-lg font-semibold text-fg mb-1">{t('ageRules.agesTitle')}</h2>
       <p className="text-sm text-fg-muted mb-4">{t('ageRules.agesSubtitle', groups)}</p>
       <form onSubmit={submit} noValidate>
@@ -140,6 +141,6 @@ export function AgeRulesForm({
         </ul>
       )}
       <RelatedSettings settingId="age-rules-form" />
-    </section>
+    </HelpCard>
   );
 }

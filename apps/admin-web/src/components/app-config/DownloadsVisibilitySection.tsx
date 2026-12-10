@@ -12,6 +12,7 @@ import type { AppReleasesView } from '@/lib/api/appConfig';
 import { useLanguage } from '@/i18n/I18nProvider';
 import type { MessageKey } from '@/i18n/translate';
 
+import { HelpCard } from '@/components/help/HelpCard';
 const PUBLIC_PLATFORMS_DEFAULT: readonly PublicDownloadPlatform[] = ['windows', 'macos', 'linux', 'android'];
 
 interface Props {
@@ -25,7 +26,7 @@ export function DownloadsVisibilitySection({ view, visibility, busy, onToggle }:
   const { t } = useLanguage();
 
   return (
-    <section aria-labelledby="releases-downloads-visibility" className="space-y-3 rounded-lg border border-border bg-surface p-4" data-testid="app-downloads-visibility">
+    <HelpCard help="app-config.downloads-visibility" aria-labelledby="releases-downloads-visibility" className="space-y-3 rounded-lg border border-border bg-surface p-4" data-testid="app-downloads-visibility">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 id="releases-downloads-visibility" className="text-base font-semibold text-fg">
           {t('appConfig.releases.downloadsTitle')}
@@ -86,6 +87,6 @@ export function DownloadsVisibilitySection({ view, visibility, busy, onToggle }:
           );
         })}
       </div>
-    </section>
+    </HelpCard>
   );
 }

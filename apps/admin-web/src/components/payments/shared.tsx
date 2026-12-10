@@ -14,15 +14,16 @@ import { reportError } from '@/lib/errors/reporter';
 import { logger } from '@/lib/logger-client';
 import type { Tone } from '@/lib/payments';
 
+import type { HelpId } from '@/lib/help/ids';
 export const sectionTitle = 'text-lg font-semibold text-fg';
 export const labelClass = 'block text-sm font-medium text-fg mb-1';
 export const hintClass = 'text-xs text-fg-muted mt-1';
 
 export { providerName } from './provider-name';
 
-export function ToneChip({ tone, children, testId }: { tone: Tone; children: React.ReactNode; testId?: string }) {
+export function ToneChip({ tone, children, testId, help }: { tone: Tone; children: React.ReactNode; testId?: string; help: HelpId }) {
   return (
-    <Chip tone={tone} testId={testId}>
+    <Chip tone={tone} testId={testId} help={help}>
       {children}
     </Chip>
   );
