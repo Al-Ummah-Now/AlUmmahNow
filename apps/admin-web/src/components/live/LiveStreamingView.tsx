@@ -661,7 +661,7 @@ function OverridesSection({
       {overrides.length === 0 ? (
         <p className="mt-4 text-sm text-fg-muted" data-testid="live-overrides-empty">{t('live.overrides.empty')}</p>
       ) : (
-        <div className="mt-4 overflow-x-auto">
+        <div className="relative mt-4 overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-fg-muted">
@@ -912,7 +912,7 @@ function ComparisonSection({ initial, range, providerName }: { initial: LiveComp
       {error && <p role="alert" className="mt-3 text-sm text-danger-fg">{error}</p>}
       {empty && <p className="mt-4 text-sm text-fg-muted" data-testid="live-compare-empty">{t('live.compare.empty')}</p>}
 
-      <div className="mt-4 overflow-x-auto">
+      <div className="relative mt-4 overflow-x-auto">
         <table className="w-full text-sm" data-testid="live-compare-table">
           <thead>
             <tr className="text-fg-muted">

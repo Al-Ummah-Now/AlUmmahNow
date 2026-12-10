@@ -283,7 +283,7 @@ function History({ items }: { items: Subs['notifications'] }) {
           </li>
         ))}
       </ul>
-      <div className="hidden overflow-x-auto md:block">
+      <div className="relative hidden overflow-x-auto md:block">
       <table className="w-full text-sm" data-testid="status-notifications">
         <caption className="sr-only">{t('statusPage.subs.historyTitle')}</caption>
         <thead>

@@ -53,7 +53,7 @@ export function AgentBlocksView({ blocks, canManage, setBlock }: { blocks: Agent
       ) : blocks.length === 0 ? (
         <EmptyState>{t('agents.blocksEmpty')}</EmptyState>
       ) : (
-        <div className="border border-border rounded-lg overflow-x-auto">
+        <div className="relative border border-border rounded-lg overflow-x-auto">
           <table {...stackTable.table} className={`w-full ${stackTable.className}`} data-testid="agent-blocks-table">
             <caption className="sr-only">{t('agents.blocksTitle')}</caption>
             <thead {...stackTable.rowgroup} className="border-b border-border">

@@ -31,7 +31,7 @@ export function AgentUsageTable({ usage, blockedClients, canManage, setBlock }: 
       ) : usage.clients.length === 0 ? (
         <EmptyState>{t('agents.usageEmpty')}</EmptyState>
       ) : (
-        <div className="border border-border rounded-lg overflow-x-auto">
+        <div className="relative border border-border rounded-lg overflow-x-auto">
           <table {...stackTable.table} className={`w-full ${stackTable.className}`} data-testid="agent-usage-table">
             <caption className="sr-only">{t('agents.usageTitle')}</caption>
             <thead {...stackTable.rowgroup} className="border-b border-border">

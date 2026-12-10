@@ -75,7 +75,7 @@ export function ResourcesTable({ kind, resources, t, f }: { kind: OpsKind; resou
         </li>
       ))}
     </ul>
-    <div className="hidden overflow-x-auto sm:block">
+    <div className="relative hidden overflow-x-auto sm:block">
       <table className="w-full text-sm" data-testid="ops-resources">
         <caption className="sr-only">{t('operations.resources.title')}</caption>
         <thead>

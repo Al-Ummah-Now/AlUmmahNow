@@ -137,7 +137,7 @@ export default async function AiModerationPage({ searchParams }: PageProps) {
       )}
 
       {data && data.signals.length > 0 && (
-        <div className="bg-surface border border-border rounded-lg overflow-x-auto">
+        <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
           <table className="w-full" data-testid="ai-table">
             <caption className="sr-only">{t('ai.tableCaption')}</caption>
             <thead className="bg-surface-2">

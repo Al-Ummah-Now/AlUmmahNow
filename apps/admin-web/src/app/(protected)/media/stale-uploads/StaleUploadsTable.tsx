@@ -112,7 +112,7 @@ export function StaleUploadsTable({ items, locale, now }: { items: StaleUploadIt
       {error && <ErrorAlert testId="stale-action-error">{error}</ErrorAlert>}
       {notice && <p role="status" className="text-success-fg text-sm">{notice}</p>}
 
-      <div className="bg-surface border border-border rounded-lg overflow-x-auto">
+      <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
         <table {...stackTable.table} className={`w-full ${stackTable.className}`} data-testid="stale-table">
           <caption className="sr-only">{t('staleUploads.tableCaption')}</caption>
           <thead {...stackTable.rowgroup} className="border-b border-border">

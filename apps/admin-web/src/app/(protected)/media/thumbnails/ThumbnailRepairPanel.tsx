@@ -127,7 +127,7 @@ export function ThumbnailRepairPanel({ runs, locale }: { runs: ThumbnailRun[] | 
             </button>
           )}
           {items.length > 0 && (
-            <div className="border border-border rounded-lg overflow-x-auto">
+            <div className="relative border border-border rounded-lg overflow-x-auto">
               <table {...stackTable.table} className={`w-full ${stackTable.className}`} data-testid="thumbnail-items">
                 <caption className="sr-only">{t('processing.thumbsCaption')}</caption>
                 <thead {...stackTable.rowgroup} className="border-b border-border">

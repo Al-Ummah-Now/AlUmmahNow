@@ -78,7 +78,7 @@ export function AgentPullsTable({ pulls, status }: { pulls: PullJobRow[] | null;
       ) : pulls.length === 0 ? (
         <EmptyState>{t(status ? 'agents.pullsEmptyStatus' : 'agents.pullsEmpty')}</EmptyState>
       ) : (
-        <div className="border border-border rounded-lg overflow-x-auto">
+        <div className="relative border border-border rounded-lg overflow-x-auto">
           <table {...stackTable.table} className={`w-full ${stackTable.className}`} data-testid="agent-pulls-table">
             <caption className="sr-only">{t('agents.pullsTitle')}</caption>
             <thead {...stackTable.rowgroup} className="border-b border-border">

@@ -26,7 +26,7 @@ export function AccessLog({ entries, t }: { entries: CsamAccessLogEntry[]; t: Tr
           </li>
         ))}
       </ul>
-      <div className="hidden sm:block overflow-x-auto">
+      <div className="relative hidden sm:block overflow-x-auto">
         <table className="w-full text-sm">
           <caption className="sr-only">{t('csamPage.log.title')}</caption>
           <thead>

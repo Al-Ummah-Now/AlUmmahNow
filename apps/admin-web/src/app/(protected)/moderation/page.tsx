@@ -82,7 +82,7 @@ export default async function ModerationPage({ searchParams }: PageProps) {
 
       {data && data.reports.length > 0 && (
         <>
-          <div className="bg-surface border border-border rounded-lg overflow-x-auto">
+          <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
             <table className="w-full" data-testid="reports-table">
               <caption className="sr-only">{t('moderation.tableCaption')}</caption>
               <thead className="bg-surface-2">

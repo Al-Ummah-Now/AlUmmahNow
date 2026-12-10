@@ -163,7 +163,7 @@ export default async function ErrorsPage({ searchParams }: PageProps) {
 
       {data && data.groups.length > 0 && (
         <>
-          <div className="bg-surface border border-border rounded-lg overflow-x-auto">
+          <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
             <table className="w-full" data-testid="errors-table">
               <caption className="sr-only">{t('errorsPage.tableCaption')}</caption>
               <thead className="bg-surface-2">
