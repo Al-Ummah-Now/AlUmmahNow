@@ -6,7 +6,9 @@
  *  - a tag, colour swatch, bar, meter or icon that is not a <Tip …> and not inside one;
  *  - a chart without `help`, a chip without `help`;
  *  - a browser title tooltip (a `title=` on an HTML element, an SVG <title>).
- * Anything that is none of these on purpose says why with data-help-exempt="<reason>". List rows
+ * Anything that is none of these on purpose says why with data-help-exempt="<reason>"; a control
+ * whose label holds signs that cannot carry a tooltip (a tooltip cannot sit inside a button) says so
+ * once with data-help-exempt-within="<reason>", which covers every sign and icon inside it. List rows
  * (<li>), table cells, labels, forms and links are not cards. COVERED grows with each PR of the stack
  * until it is the whole of src.
  */
@@ -264,10 +266,30 @@ function isBorderedPanel(cls: string, src: string, start: number): boolean {
   return tags.some((tag) => /^h[1-6]$/.test(tag)) && tags.some((tag) => ['dl', 'table', 'button', 'Button'].includes(tag));
 }
 
+/** Where an element with data-help-exempt-within encloses the source (opening tag to its closing tag). */
+export function exemptWithinRanges(src: string): [number, number][] {
+  const out: [number, number][] = [];
+  const re = /<([a-z][a-z0-9]*)(?=[\s>])/g;
+  for (let m = re.exec(src); m; m = re.exec(src)) {
+    if (attr(openingTag(src, m.index), 'data-help-exempt-within') === null) continue;
+    let depth = 1;
+    for (const t of tagsNamed(src, m[1]!)) {
+      if (t.index <= m.index) continue;
+      if (t[1]) depth -= 1;
+      else if (!/\/>$/.test(openingTag(src, t.index))) depth += 1;
+      if (depth === 0) {
+        out.push([m.index, t.index]);
+        break;
+      }
+    }
+  }
+  return out;
+}
+
 export function scanSource(file: string, src: string): Finding[] {
   const out: Finding[] = [];
   const lineOf = (i: number) => src.slice(0, i).split('\n').length;
-  const ranges = tipRanges(src);
+  const ranges = [...tipRanges(src), ...exemptWithinRanges(src)];
   const inTipRange = (i: number) => ranges.some(([a, b]) => i > a && i < b);
   const re = /<([A-Za-z][A-Za-z0-9.]*)(?=[\s/>])/g;
   for (let m = re.exec(src); m; m = re.exec(src)) {
@@ -277,6 +299,8 @@ export function scanSource(file: string, src: string): Finding[] {
     if (/[A-Za-z0-9_$)\]]/.test(before)) continue;
     const tag = openingTag(src, m.index);
     const line = lineOf(m.index);
+    const within = attr(tag, 'data-help-exempt-within');
+    if (within !== null && !within.trim()) out.push({ file, line, rule: 'exempt', message: `<${name}> data-help-exempt-within needs a reason` });
     const exempt = attr(tag, 'data-help-exempt');
     if (exempt !== null) {
       if (!exempt.trim()) out.push({ file, line, rule: 'exempt', message: `<${name}> data-help-exempt needs a reason` });
