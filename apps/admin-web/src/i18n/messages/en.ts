@@ -1449,6 +1449,7 @@ const en = {
       discoveryRank: 'Rank videos for discovery',
       analyticsLakeRebuild: 'Rebuild analytics totals',
       jobsRetryFailed: 'Retry all failed jobs',
+      helpSync: 'Sync the admin guide from the wiki',
       searchRepairObjects: 'Repair index entries',
       searchReconcile: 'Check the search index',
       livePurgeStreams: 'Remove deleted live streams’ chat',

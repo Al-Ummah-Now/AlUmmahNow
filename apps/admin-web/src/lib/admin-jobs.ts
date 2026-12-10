@@ -51,6 +51,7 @@ export const JOB_KIND_LABEL: Record<AdminJobKind, MessageKey> = {
   'support.payout-send': 'adminJobs.kinds.supportPayoutSend',
   'support.payout-status': 'adminJobs.kinds.supportPayoutStatus',
   'jobs.retry-failed': 'adminJobs.kinds.jobsRetryFailed',
+  'help.sync': 'adminJobs.kinds.helpSync',
 };
 
 export const JOB_STATUS_LABEL: Record<AdminJobStatus, MessageKey> = {

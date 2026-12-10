@@ -782,6 +782,13 @@ export const ADMIN_JOB_KINDS = [
    * its params. Target 'video' / RETRY_FAILED_TARGET_ID.
    */
   'jobs.retry-failed',
+  /**
+   * Help sync (wiki AUN-ADMIN-HELP AH-22; api-videos lib/help/sync.ts): copies the admin guide the wiki published
+   * (help-dist) into this environment's global_settings, in queued steps (manifest, download, check, pictures,
+   * switch). Queued by the 5-minute check when the wiki changed, and by "Sync now" on Help status.
+   * Target 'video' / 'help-sync'.
+   */
+  'help.sync',
 ] as const;
 
 export type AdminJobKind = (typeof ADMIN_JOB_KINDS)[number];
@@ -907,6 +914,8 @@ export const ADMIN_JOB_PERMISSIONS: Readonly<Record<AdminJobKind, readonly Admin
   'support.payout-status': ['support:manage'],
   // Its params name the kinds its starter may retry: admin-api lets only that admin or a super admin run it again
   'jobs.retry-failed': [],
+  // A sync only copies the public wiki's published guide; it changes no content of the site
+  'help.sync': ['videos:manage'],
 };
 
 // ---------------------------------------------------------------------------

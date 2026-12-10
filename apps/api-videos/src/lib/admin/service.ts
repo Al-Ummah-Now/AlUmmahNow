@@ -90,6 +90,7 @@ import { OWNER_DELETED_HOLD } from '../videoTrashMarks';
 import { runThumbnailRepairStep, type ThumbnailRepairEnv } from '../thumbnail/repair';
 import { runOwnershipRebuildStep, type OwnershipRebuildEnv } from '../search/ownershipRebuild';
 import { runDiscoveryRankJob, type DiscoveryEnv } from '../ranking/job';
+import { runHelpSyncJob } from '../help/sync';
 import { runLakeRebuildJob, type LakeRebuildEnv } from '../analytics/lake-rebuild';
 import { runIndexRepairStep, type RepairJobEnv } from '../search/repairs';
 import { runLivePurgeStep, type LivePurgeEnv } from '../live/metadata';
@@ -2894,6 +2895,8 @@ export const ADMIN_JOB_HANDLERS: Record<Exclude<AdminJobKind, 'card.publish'>, J
 	'support.payout-status': (env, job) => runSupportPayoutStatusJob(env as never, job),
 	// Discovery ranking (lib/ranking/job.ts): hourly from the cron, or "Run now" in the videos admin
 	'discovery.rank': (env, job) => runDiscoveryRankJob(env as DiscoveryEnv, job),
+	// The admin guide copied from the wiki (lib/help/sync.ts, wiki AUN-ADMIN-HELP AH-22): every 5 minutes when it changed, or "Sync now"
+	'help.sync': (env, job) => runHelpSyncJob(env as never, job),
 	// Analytics lake (lib/analytics/lake-rebuild.ts): hourly exact totals rebuilt from the raw events
 	'analytics.lake-rebuild': (env, job) => runLakeRebuildJob(env as LakeRebuildEnv, job),
 	// Objects whose index write failed, rewritten one by one from R2 (lib/search/repairs.ts)
