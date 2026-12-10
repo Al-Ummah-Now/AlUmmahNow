@@ -341,15 +341,12 @@ describe('MessageProcessor', () => {
       );
     });
 
-    it('should handle R2 save failures', async () => {
+    it('retries client telemetry when its archive write fails', async () => {
       const message: AlUmmahMessage = {
         id: 'test-11',
-        type: MessageType.VideoView,
+        type: MessageType.ClientAnalyticsEvent,
         timestamp: new Date().toISOString(),
-        payload: {
-          videoId: 'video-789',
-          userId: 'user-123',
-        },
+        payload: { kind: 'web_vitals', events: [] },
       };
 
       // Mock R2 put to fail

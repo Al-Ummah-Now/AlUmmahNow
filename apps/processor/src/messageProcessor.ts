@@ -30,7 +30,7 @@ import { eraseUserTraces } from './erasure/user-traces';
 import { eraseArchiveSubject } from './erasure/archive-subjects';
 import { recordEraseTombstone } from './erasure/tombstones';
 import { eraseReportedOwner, storeReport } from './erasure/reports';
-import { archiveTitlesEraseMessage, eraseArchiveTitlesPage, writeArchiveEntry } from './erasure/archive-titles';
+import { ArchivePutError, archiveTitlesEraseMessage, eraseArchiveTitlesPage, writeArchiveEntry } from './erasure/archive-titles';
 import { ARCHIVE_PRIVACY_VERSION, ARCHIVE_TITLES_VERSION, archiveSubjectKey } from '@al-ummah/shared-types';
 import type { NotificationCreatePayload, NotificationFanoutPayload, PushDispatchPayload, PushRetryDevice, ReportSubject, SocialEventPayload } from '@al-ummah/shared-types';
 import { featureGate, lineParams, PUSH_RETRY_DELAYS_SECONDS } from '@al-ummah/shared-types';
@@ -881,9 +881,9 @@ export class MessageProcessor {
 
       this.logger.debug(`Message ${message.id} saved to R2 bucket with key: ${key}`);
     } catch (error) {
-      this.logger.error(`Failed to save message ${message.id} to R2 bucket`, error);
-      // Re-throw the error so it can be handled by the main processing logic
-      throw new Error(`R2 save failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      // Client telemetry relies on the archive for persistence. Title-index failures also need a retry for erasure.
+      if (!(error instanceof ArchivePutError) || message.type === MessageType.ClientAnalyticsEvent) throw error;
+      this.logger.warn(`Failed to save message ${message.id} to R2 bucket`, error);
     }
   }
 

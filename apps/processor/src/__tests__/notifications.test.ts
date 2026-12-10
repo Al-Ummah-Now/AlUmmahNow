@@ -1,7 +1,7 @@
 import { createLogger } from '@al-ummah/logger';
 import { MessageProcessor } from '../messageProcessor';
 import { AlUmmahMessage, MessageType, QueueEnvironment } from '../types';
-import { runScheduled } from '../index';
+import worker, { runScheduled } from '../index';
 import { bellLevelsFor, fanoutNotification, insertNotification, purgeExpiredNotifications } from '../lib/notifications-store';
 import { createSqliteD1 } from './sqlite-d1';
 
@@ -206,6 +206,21 @@ describe('notification center (processor)', () => {
       const users = rows("SELECT user_id FROM notifications WHERE notification_key = 'newVideo' ORDER BY user_id").map((r) => r.user_id);
       expect(users).toEqual(['all-user', 'hl-user']);
       expect(pushedTo().sort()).toEqual(['user:all-user', 'user:hl-user']);
+    });
+
+    it('delivers and acknowledges fanout when the archive bucket rejects the write', async () => {
+      const dlq = { send: jest.fn() };
+      const e = env({ DLQ: dlq });
+      (e.MESSAGES_BUCKET.put as jest.Mock).mockRejectedValue(new Error('put: We encountered an internal error. Please try again. (10001)'));
+      const body = message(MessageType.NotificationFanout, { kind: 'new_video', channelId: 'ch1', entityId: 'v1', isHighlight: true, actorUserId: 'owner' });
+      const delivery = { body, attempts: 8, ack: jest.fn(), retry: jest.fn() };
+      await worker.queue({ queue: 'al-ummah-now-videos', messages: [delivery] } as never, e);
+
+      expect(e.MESSAGES_BUCKET.put).toHaveBeenCalled();
+      expect(pushedTo().sort()).toEqual(['user:all-user', 'user:hl-user']);
+      expect(delivery.ack).toHaveBeenCalledTimes(1);
+      expect(delivery.retry).not.toHaveBeenCalled();
+      expect(dlq.send).not.toHaveBeenCalled();
     });
 
     it('names and titles are one line without direction controls, stored and in realtime', async () => {

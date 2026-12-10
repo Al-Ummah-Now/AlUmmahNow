@@ -4,7 +4,7 @@
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
-import { MessageType, TOO_LONG_REASON, originalManifestKey, MEDIA_MAX_EDGE_TTL_SECONDS, publicMp4Path, VIDEO_REVIEW_SETTINGS_KEY, clearVideoReviewSettingsCache, transcodeCeilingOf, type TranscodeJobEvent, type TranscodeJobMessage, type TranscodeResult } from '@al-ummah/shared-types';
+import { MessageType, STORAGE_BUSY_RETRY_AFTER_S, TOO_LONG_REASON, originalManifestKey, MEDIA_MAX_EDGE_TTL_SECONDS, publicMp4Path, VIDEO_REVIEW_SETTINGS_KEY, clearVideoReviewSettingsCache, transcodeCeilingOf, type TranscodeJobEvent, type TranscodeJobMessage, type TranscodeResult } from '@al-ummah/shared-types';
 import {
 	accessDrift,
 	applyJobEvent,
@@ -196,9 +196,13 @@ describe('R2 dual write', () => {
 		assert.equal(failures, 0);
 		assert.equal(videos.read(ID).r2.status, 'transcoding');
 
-		// Still failing after the retries: thrown (the sender keeps the event and resends it), never a silent success
+		// Exhausted retries leave the event pending for the sender.
 		failures = 10;
-		await assert.rejects(applyJobEvent(env, undefined, ev(job, { type: 'ready', result: RESULT })), /10043|10001/);
+		const busy = await app.request('/events', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(ev(job, { type: 'ready', result: RESULT })) }, env as never, { waitUntil() {}, passThroughOnException() {} } as never);
+		assert.equal(busy.status, 503);
+		assert.equal(busy.headers.get('Retry-After'), String(STORAGE_BUSY_RETRY_AFTER_S));
+		assert.equal(busy.headers.get('X-Error-Expected'), 'busy');
+		assert.equal((await busy.json()).code, 'busy');
 		assert.equal(videos.read(ID).r2.status, 'transcoding');
 	});
 
