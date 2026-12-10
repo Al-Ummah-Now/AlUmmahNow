@@ -10,6 +10,7 @@ import { providerName } from './provider-name';
 import { CancelSubscription, RefundPayment } from './SubscriptionActions';
 
 import { LocalTime } from '@/components/LocalTime';
+import { HelpCard } from '@/components/help/HelpCard';
 const EVENT_TONE = { queued: 'info', processed: 'good', ignored: 'neutral', failed: 'bad' } as const;
 
 /**
@@ -68,7 +69,7 @@ export async function SubscriptionDetail({ detail, back, can }: { detail: AdminB
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Chip tone={SUBSCRIPTION_TONE[s.status]} large testId="payments-detail-status">
+          <Chip help="payments.subscription-status" tone={SUBSCRIPTION_TONE[s.status]} large testId="payments-detail-status">
             {t(`payments.status.${s.status}`)}
           </Chip>
           {s.cancelAtPeriodEnd && s.status === 'active' && <span className="text-sm text-fg-muted">{t('payments.subs.cancelsAtEnd')}</span>}
@@ -76,7 +77,7 @@ export async function SubscriptionDetail({ detail, back, can }: { detail: AdminB
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <section className={`${cardClass} lg:col-span-2`} aria-labelledby="payments-detail-summary">
+        <HelpCard help="payments.details" className={`${cardClass} lg:col-span-2`} aria-labelledby="payments-detail-summary">
           <h2 id="payments-detail-summary" className="text-lg font-semibold text-fg mb-4">
             {t('payments.detail.summary')}
           </h2>
@@ -88,7 +89,7 @@ export async function SubscriptionDetail({ detail, back, can }: { detail: AdminB
               </div>
             ))}
           </dl>
-        </section>
+        </HelpCard>
         {/* Always in the tree, so its outcome stays on screen after the refresh that removes the form */}
         {can.manage && <CancelSubscription subscription={s} />}
       </div>
@@ -120,7 +121,7 @@ export async function SubscriptionDetail({ detail, back, can }: { detail: AdminB
                       {p.refundedAmount > 0 && <span className="block text-xs text-fg-muted">{t('payments.detail.refunded', { amount: formatBillingAmount(p.refundedAmount, p.currency, locale) })}</span>}
                     </td>
                     <td className="px-3 py-2">
-                      <Chip tone={PAYMENT_TONE[p.status]}>{t(`payments.paymentStatus.${p.status}`)}</Chip>
+                      <Chip help="payments.payment-status" tone={PAYMENT_TONE[p.status]}>{t(`payments.paymentStatus.${p.status}`)}</Chip>
                     </td>
                     <td className="px-3 py-2">
                       {p.receiptUrl ? (
@@ -177,7 +178,7 @@ export async function SubscriptionDetail({ detail, back, can }: { detail: AdminB
                       )}
                     </td>
                     <td className="px-3 py-2">
-                      <Chip tone={EVENT_TONE[ev.status]}>{t(`payments.eventStatus.${ev.status}`)}</Chip>
+                      <Chip help="payments.event-status" tone={EVENT_TONE[ev.status]}>{t(`payments.eventStatus.${ev.status}`)}</Chip>
                     </td>
                     <td className="px-3 py-2 whitespace-nowrap"><LocalTime value={ev.receivedAt} withTime /></td>
                     <td className="px-3 py-2 whitespace-nowrap">{date(ev.processedAt)}</td>

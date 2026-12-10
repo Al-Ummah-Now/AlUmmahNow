@@ -40,7 +40,7 @@ export function UserActions({ user, permissions }: Props) {
       <ActionFeedback error={error} message={message} />
 
       {!user.profileDeleted && (
-        <SectionCard title={t('users.profileTitle')} id={`${ids}-profile`} testId="user-edit">
+        <SectionCard help="users.profile" title={t('users.profileTitle')} id={`${ids}-profile`} testId="user-edit">
           <form
             className="space-y-4"
             onSubmit={async (e) => {
@@ -69,7 +69,7 @@ export function UserActions({ user, permissions }: Props) {
         </SectionCard>
       )}
 
-      <SectionCard title={t('users.accessTitle')} id={`${ids}-access`} testId="user-access">
+      <SectionCard help="users.access" title={t('users.accessTitle')} id={`${ids}-access`} testId="user-access">
         <p className="text-sm text-fg-muted mb-4">{t('users.accessHint')}</p>
         <div className="flex flex-wrap gap-2">
           {user.isBanned ? (

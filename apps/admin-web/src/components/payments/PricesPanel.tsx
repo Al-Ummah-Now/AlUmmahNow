@@ -33,6 +33,7 @@ import { NumberField } from '@/components/forms/NumberField';
 import { Select } from '@/components/select/Select';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 
+import { HelpCard } from '@/components/help/HelpCard';
 export interface TierOption {
   id: string;
   name: string;
@@ -126,7 +127,7 @@ export function PricesPanel({ prices, tiers, providers, canManage, canSync, onRe
       <ActionFeedback error={error} message={notice} testId="payments-prices-feedback" />
 
       {canSync && (
-        <section className={cardClass} aria-labelledby={`${ids}-sync`}>
+        <HelpCard help="payments.sync" className={cardClass} aria-labelledby={`${ids}-sync`}>
           <h2 id={`${ids}-sync`} className={sectionTitle}>
             {t('payments.prices.syncTitle')}
           </h2>
@@ -154,13 +155,13 @@ export function PricesPanel({ prices, tiers, providers, canManage, canSync, onRe
               ))}
             </div>
           )}
-        </section>
+        </HelpCard>
       )}
 
       {tiers.length === 0 && <p className="text-fg-muted">{t('payments.prices.noTiers')}</p>}
 
       {canManage && tiers.length > 0 && (
-        <section className={cardClass} aria-labelledby={`${ids}-add`}>
+        <HelpCard help="payments.add-price" className={cardClass} aria-labelledby={`${ids}-add`}>
           <h2 id={`${ids}-add`} className={`${sectionTitle} mb-3`}>
             {t('payments.prices.addTitle')}
           </h2>
@@ -237,11 +238,11 @@ export function PricesPanel({ prices, tiers, providers, canManage, canSync, onRe
               </div>
             )}
           </form>
-        </section>
+        </HelpCard>
       )}
 
       {groups.map(({ tierId, prices: rows }) => (
-        <section key={tierId} className={cardClass} aria-labelledby={`${ids}-tier-${tierId}`} data-testid={`payments-tier-${tierId}`}>
+        <HelpCard help="payments.tier-prices" key={tierId} className={cardClass} aria-labelledby={`${ids}-tier-${tierId}`} data-testid={`payments-tier-${tierId}`}>
           <h2 id={`${ids}-tier-${tierId}`} className={`${sectionTitle} mb-3`} dir="auto">
             {tierName(tierId)}
           </h2>
@@ -293,8 +294,8 @@ export function PricesPanel({ prices, tiers, providers, canManage, canSync, onRe
                               const link = linkFor(price, p.id, p.mode);
                               const state = linkState(price, link);
                               return (
-                                <li key={p.id} title={link?.error ?? undefined} data-testid={`payments-price-link-${p.id}`} data-state={state}>
-                                  <ToneChip tone={LINK_TONE[state]}>
+                                <li key={p.id} data-testid={`payments-price-link-${p.id}`} data-state={state}>
+                                  <ToneChip help="payments.price-link" tone={LINK_TONE[state]}>
                                     {t('payments.prices.linkLabel', { provider: providerName(t, p.id), mode: t(`payments.modes.${p.mode}`), state: t(`payments.prices.link.${state}`) })}
                                   </ToneChip>
                                   {link?.error && (
@@ -356,7 +357,7 @@ export function PricesPanel({ prices, tiers, providers, canManage, canSync, onRe
               </table>
             </div>
           )}
-        </section>
+        </HelpCard>
       ))}
       <RelatedSettings settingId="payments-prices" className="rounded-lg border border-border bg-surface p-4" />
     </div>

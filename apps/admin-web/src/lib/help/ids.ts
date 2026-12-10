@@ -19,7 +19,7 @@ import type { MessageKey } from '@/i18n/translate';
 export type HelpKind = 'card' | 'badge' | 'icon' | 'colour' | 'bar' | 'chart';
 
 /** Areas of the guide that hold card and sign help, in guide order. */
-export const HELP_ITEM_AREAS = ['costs', 'operations', 'moderation', 'errors', 'review-alerts', 'comments', 'community', 'contact', 'approvals', 'audit', 'auth-requests', 'category-suggestions', 'content', 'videos', 'channels', 'playlists', 'imports', 'deleted', 'media', 'live-streaming', 'captions', 'categories', 'translations'] as const;
+export const HELP_ITEM_AREAS = ['costs', 'operations', 'moderation', 'errors', 'review-alerts', 'comments', 'community', 'contact', 'approvals', 'audit', 'auth-requests', 'category-suggestions', 'content', 'videos', 'channels', 'playlists', 'imports', 'deleted', 'media', 'live-streaming', 'captions', 'categories', 'translations', 'users', 'invites', 'tiers', 'tier-requests', 'emails', 'platform-settings', 'site-theme', 'app-config', 'features', 'payments', 'age-rules', 'notifications', 'profile-emails'] as const;
 export type HelpItemArea = (typeof HELP_ITEM_AREAS)[number];
 
 const card = 'card' as const;
@@ -380,6 +380,106 @@ export const HELP_REGISTRY = {
     version: card,
     languages: card,
     sections: card,
+  },
+  users: {
+    profile: card,
+    access: card,
+    counts: card,
+    channels: card,
+    banned: badge,
+    'profile-deleted': badge,
+    'agent-access': card,
+    'agent-allowed': badge,
+  },
+  invites: {
+    new: card,
+    channels: card,
+    status: badge,
+  },
+  tiers: {
+    default: card,
+    rank: card,
+    editor: card,
+    audit: card,
+    hidden: badge,
+    'arabic-missing': badge,
+    users: badge,
+    'default-chip': badge,
+    'user-tier': card,
+    'tier-chip': badge,
+    'needs-tier': badge,
+    'caption-minutes': card,
+    'caption-warning': badge,
+    grant: card,
+  },
+  'tier-requests': {
+    mode: card,
+    status: badge,
+    email: badge,
+  },
+  emails: {
+    wording: card,
+    videos: card,
+    preview: card,
+    history: card,
+    current: badge,
+  },
+  'platform-settings': {
+    notifications: card,
+    'download-limit': card,
+    credentials: card,
+    'credential-state': badge,
+    qaf: card,
+    'qaf-status': badge,
+    'youtube-import': card,
+    'youtube-state': badge,
+    'youtube-secret': badge,
+  },
+  'site-theme': {
+    theme: card,
+    history: card,
+    library: card,
+    duplicate: card,
+    builder: card,
+  },
+  'app-config': {
+    preview: card,
+    'dry-run': card,
+    'downloads-visibility': card,
+  },
+  features: {
+    undo: badge,
+  },
+  payments: {
+    active: card,
+    'past-due': card,
+    'failed-events': card,
+    provider: card,
+    'provider-state': badge,
+    'provider-mode': badge,
+    'credential-state': badge,
+    sync: card,
+    'add-price': card,
+    'tier-prices': card,
+    'price-link': badge,
+    subscriptions: card,
+    'subscription-status': badge,
+    details: card,
+    'payment-status': badge,
+    'event-status': badge,
+    cancel: card,
+    tax: card,
+    'user-billing': card,
+  },
+  'age-rules': {
+    checks: card,
+    ages: card,
+  },
+  notifications: {
+    list: card,
+  },
+  'profile-emails': {
+    run: card,
   },
 } as const satisfies Record<HelpItemArea, Record<string, HelpKind>>;
 

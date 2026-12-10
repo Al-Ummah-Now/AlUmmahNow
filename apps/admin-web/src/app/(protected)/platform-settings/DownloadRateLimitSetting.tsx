@@ -21,6 +21,7 @@ import { LocalTime } from '@/components/LocalTime';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { SettingLabel } from '@/components/help/HelpTip';
 
+import { HelpCard } from '@/components/help/HelpCard';
 interface HistoryEntry {
   id: string;
   oldValue: string | null;
@@ -125,7 +126,7 @@ export function DownloadRateLimitSetting({
   }
 
   return (
-    <section
+    <HelpCard help="platform-settings.download-limit"
       id={settingAnchorId('platform-download-rate-limit')}
       className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`}
       aria-labelledby={`${ids}-title`}
@@ -249,6 +250,6 @@ export function DownloadRateLimitSetting({
         </ul>
       )}
       <RelatedSettings settingId="platform-download-rate-limit" />
-    </section>
+    </HelpCard>
   );
 }

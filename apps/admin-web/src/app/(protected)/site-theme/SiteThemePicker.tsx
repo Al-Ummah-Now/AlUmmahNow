@@ -7,6 +7,7 @@ import { useLanguage } from '@/i18n/I18nProvider';
 import { ErrorAlert, cardClass } from '@/components/ui';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 
+import { HelpCard } from '@/components/help/HelpCard';
 export interface ThemePreview {
   id: string;
   /** Display name; built-ins show their id */
@@ -43,7 +44,7 @@ export function SiteThemePicker({ initial, previews, canEdit }: { initial: { the
         {previews.map(({ id, name, version, swatches }) => {
           const isCurrent = id === current.theme && (version === null || version === current.version);
           return (
-            <section key={id} className={cardClass} data-testid={`site-theme-${id}`} aria-current={isCurrent ? 'true' : undefined}>
+            <HelpCard help="site-theme.theme" key={id} className={cardClass} data-testid={`site-theme-${id}`} aria-current={isCurrent ? 'true' : undefined}>
               <h2 className="text-lg font-semibold text-fg capitalize">{name}{version && <span className="text-sm font-normal text-fg-muted"> {version}</span>}</h2>
               <div className="flex h-12 rounded-md overflow-hidden my-3" aria-hidden="true">
                 {swatches.map((colour, index) => <span key={index} className="flex-1" style={{ backgroundColor: colour }} />)}
@@ -51,7 +52,7 @@ export function SiteThemePicker({ initial, previews, canEdit }: { initial: { the
               {isCurrent
                 ? <p className="text-sm font-medium text-fg">{t('siteTheme.current')}</p>
                 : canEdit && <button type="button" disabled={pending} onClick={() => choose(id, version)} data-testid={`site-theme-apply-${id}`} className="text-sm font-medium underline text-fg">{t('siteTheme.apply')}</button>}
-            </section>
+            </HelpCard>
           );
         })}
       </div>

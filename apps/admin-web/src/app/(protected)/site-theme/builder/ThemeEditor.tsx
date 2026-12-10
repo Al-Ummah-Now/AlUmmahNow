@@ -23,6 +23,7 @@ import { Select } from '@/components/select/Select';
 import { Sep } from '@/components/Sep';
 import { LocalizedFieldPair } from '@/components/localized/LocalizedFieldPair';
 
+import { HelpCard } from '@/components/help/HelpCard';
 type Section = 'general' | 'colours' | 'components' | 'materials' | 'typography' | 'imagery' | 'assets';
 const SECTIONS: [Section, MessageKey][] = [
   ['general', 'themeBuilder.sectionGeneral'], ['colours', 'themeBuilder.sectionColours'], ['components', 'themeBuilder.sectionComponents'],
@@ -248,7 +249,7 @@ export function ThemeEditor({ initial, assets: initialAssets, latestVersion: ini
       </details>
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,440px)_minmax(0,1fr)]">
-        <div className={`${cardClass} !p-4 max-h-[calc(100vh-8rem)] overflow-y-auto`}>
+        <HelpCard as="div" help="site-theme.builder" className={`${cardClass} !p-4 max-h-[calc(100vh-8rem)] overflow-y-auto`}>
           <nav className="flex flex-wrap gap-1 mb-4" aria-label={t('themeBuilder.title')}>
             {SECTIONS.map(([id, key]) => (
               <button key={id} type="button" onClick={() => setSection(id)} aria-pressed={section === id} data-testid={`section-${id}`} className={`text-xs px-2.5 py-1 rounded border border-border ${section === id ? 'bg-accent text-on-accent' : 'bg-surface-2 text-fg'}`}>{t(key)}</button>
@@ -476,7 +477,7 @@ export function ThemeEditor({ initial, assets: initialAssets, latestVersion: ini
               <IssueText messages={issues.filter((i) => i.path.startsWith('assets/')).map((i) => issueLine(t, locale, i))} />
             </div>
           )}
-        </div>
+        </HelpCard>
         <Preview theme={theme} assetUrl={assetUrl} followMode={mode} />
       </div>
     </div>

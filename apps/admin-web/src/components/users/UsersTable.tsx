@@ -25,12 +25,13 @@ import { Select } from '@/components/select/Select';
 import { LocalTime } from '@/components/LocalTime';
 import { EmailText } from '@/components/EmailText';
 import { Sep } from '@/components/Sep';
+import { Tip } from '@/components/help/Tip';
 /** Banned / active, profile deleted, and the invite's status when not signed in yet. */
 function StatusChips({ user, t }: { user: AdminUserRow; t: Translator }) {
   return (
     <div className="flex flex-wrap gap-1">
-      {user.isBanned ? <Chip tone="bad" testId="chip-banned">{t('users.banned')}</Chip> : <span className="text-fg-subtle text-sm">{t('users.active')}</span>}
-      {user.profileDeleted && <Chip tone="neutral">{t('users.profileDeleted')}</Chip>}
+      {user.isBanned ? <Chip help="users.banned" tone="bad" testId="chip-banned">{t('users.banned')}</Chip> : <span className="text-fg-subtle text-sm">{t('users.active')}</span>}
+      {user.profileDeleted && <Chip help="users.profile-deleted" tone="neutral">{t('users.profileDeleted')}</Chip>}
       {user.invite && user.invite.status !== 'active' && <InviteStatusChip status={user.invite.status} t={t} />}
     </div>
   );
@@ -186,6 +187,19 @@ export function UsersTable({ items, tiers, canManage, setTier, bulkSetTier, pend
               const creator = u.creator;
               const tier = creator?.assignment ? tierById.get(creator.assignment.tierId) ?? null : null;
               const limited = tier && !tier.unlimited ? tier : null;
+              // Super admins always have Unlimited, so they cannot be picked for a bulk tier change; the Tip says why
+              const locked = creator?.origin === 'super_admin';
+              const selectBox = (
+                <input
+                  type="checkbox"
+                  aria-label={t('creators.selectUser', { name })}
+                  checked={selected.has(u.id)}
+                  disabled={locked}
+                  onChange={() => toggle(u.id)}
+                  className="h-4 w-4 accent-accent"
+                  data-testid="user-select"
+                />
+              );
               return (
                 <tr
                   key={u.id}
@@ -197,16 +211,7 @@ export function UsersTable({ items, tiers, canManage, setTier, bulkSetTier, pend
                 >
                   {bulk && (
                     <td role="cell" className={tdClass}>
-                      <input
-                        type="checkbox"
-                        aria-label={t('creators.selectUser', { name })}
-                        checked={selected.has(u.id)}
-                        disabled={creator?.origin === 'super_admin'}
-                        title={creator?.origin === 'super_admin' ? t('creators.superAdminLocked') : undefined}
-                        onChange={() => toggle(u.id)}
-                        className="h-4 w-4 accent-accent"
-                        data-testid="user-select"
-                      />
+                      {locked ? <Tip text={t('creators.superAdminLocked')}>{selectBox}</Tip> : selectBox}
                     </td>
                   )}
                   <td role="cell" className={tdClass}>

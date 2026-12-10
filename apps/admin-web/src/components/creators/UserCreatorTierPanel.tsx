@@ -13,6 +13,7 @@ import { tierLabel } from '@/lib/creator-tiers';
 import { LocalTime } from '@/components/LocalTime';
 import { RelatedSettings, SETTING_SECTION_CLASS } from '@/components/settings';
 import { SETTINGS_REGISTRY } from '@/lib/settings-relations';
+import { HelpCard } from '@/components/help/HelpCard';
 /** The user page's creator tier: the Tier selector, where it came from, and its history (audit log). */
 export async function UserCreatorTierPanel({ userId, userName, canManage }: { userId: string; userName?: string; canManage: boolean }) {
   const { t, locale } = await getI18n();
@@ -33,7 +34,7 @@ export async function UserCreatorTierPanel({ userId, userName, canManage }: { us
     return tier ? tierLabel(tier, locale) : id;
   };
   return (
-    <section id="creator-tier" className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`} aria-labelledby="creator-tier-title" data-testid="user-creator-tier">
+    <HelpCard help="tiers.user-tier" id="creator-tier" className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`} aria-labelledby="creator-tier-title" data-testid="user-creator-tier">
       <h2 id="creator-tier-title" className="text-lg font-semibold text-fg mb-1">{t('creators.panelTitle')}</h2>
       <p className="text-sm text-fg-muted mb-4">{t('creators.panelHint')}</p>
       {!current ? (
@@ -73,6 +74,6 @@ export async function UserCreatorTierPanel({ userId, userName, canManage }: { us
           { target: SETTINGS_REGISTRY['tier-requests-mode'], kind: 'affects' },
         ]}
       />
-    </section>
+    </HelpCard>
   );
 }

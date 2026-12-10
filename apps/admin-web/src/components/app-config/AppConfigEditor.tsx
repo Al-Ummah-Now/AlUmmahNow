@@ -37,6 +37,8 @@ import type { AppReleasesView } from '@/lib/api/appConfig';
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { HelpCard } from '@/components/help/HelpCard';
+import { Tip } from '@/components/help/Tip';
 const KEYS: AppConfigDocumentKey[] = ['flags', 'config', 'versions'];
 /** The Releases tab comes first (wiki AUN-APP-UPDATES §4.2); it edits no document */
 type Tab = AppConfigDocumentKey | 'releases';
@@ -214,7 +216,7 @@ export function AppConfigEditor({ initial, history, releases, releasesFailed, ca
             id: key,
             label: t(`appConfig.tabs.${key}`),
             current: tab === key,
-            extra: dirty(key) ? <span className="ms-2 inline-block h-2 w-2 rounded-full bg-accent align-middle" aria-label={t('appConfig.unsaved')} role="img" /> : undefined,
+            extra: dirty(key) ? <span className="ms-2 inline-block h-2 w-2 rounded-full bg-accent align-middle" aria-label={t('appConfig.unsaved')} role="img" data-help-exempt="inside a tab button, named Unsaved changes; the editor's notice says it too" /> : undefined,
           }))]}
         />
 
@@ -228,7 +230,7 @@ export function AppConfigEditor({ initial, history, releases, releasesFailed, ca
             )
           ) : tab === 'versions' ? (
             <>
-            {readOnly && <p className="rounded border border-border bg-surface-2 p-3 text-sm text-fg-muted" data-testid="app-config-versions-readonly">{t('appConfig.readOnlyVersions')}</p>}
+            {readOnly && <p data-help-exempt="read-only note" className="rounded border border-border bg-surface-2 p-3 text-sm text-fg-muted" data-testid="app-config-versions-readonly">{t('appConfig.readOnlyVersions')}</p>}
             <VersionList
               drafts={versions}
               onChange={(d) => {
@@ -294,9 +296,11 @@ export function AppConfigEditor({ initial, history, releases, releasesFailed, ca
                     {fillNodes(t('appConfig.historyEntry'), {
                       date: <LocalTime value={h.createdAt} withTime />,
                       actor: (
-                        <a href={`/users/${encodeURIComponent(h.actorId)}`} className="text-link hover:text-link-hover underline-offset-2 hover:underline" title={h.actorId}>
-                          {h.actorName ?? t('reviewAlerts.unknownUser')}
-                        </a>
+                        <Tip text={h.actorId}>
+                          <a href={`/users/${encodeURIComponent(h.actorId)}`} className="text-link hover:text-link-hover underline-offset-2 hover:underline">
+                            {h.actorName ?? t('reviewAlerts.unknownUser')}
+                          </a>
+                        </Tip>
                       ),
                     })}
                   </li>
@@ -313,7 +317,7 @@ export function AppConfigEditor({ initial, history, releases, releasesFailed, ca
       {tab !== 'releases' && (
       <aside className="min-w-0 space-y-4 xl:sticky xl:top-4 xl:self-start">
         <DryRun documents={dryRunDocuments} />
-        <section className="rounded-lg border border-border bg-surface p-4" aria-labelledby={`${ids}-preview`} data-testid="app-config-preview">
+        <HelpCard help="app-config.preview" className="rounded-lg border border-border bg-surface p-4" aria-labelledby={`${ids}-preview`} data-testid="app-config-preview">
           <h2 id={`${ids}-preview`} className="text-lg font-semibold text-fg">
             {t('appConfig.previewTitle')}
           </h2>
@@ -325,7 +329,7 @@ export function AppConfigEditor({ initial, history, releases, releasesFailed, ca
               {JSON.stringify(preview, null, 2)}
             </pre>
           )}
-        </section>
+        </HelpCard>
       </aside>
       )}
     </div>

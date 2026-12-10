@@ -25,6 +25,7 @@ import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
 import { Sep } from '@/components/Sep';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { HelpCard } from '@/components/help/HelpCard';
 interface Props {
   providers: PaymentProviderConfig[];
   credentialStorage: boolean;
@@ -98,16 +99,16 @@ function ProviderCard({ provider, credentialStorage, canManage, onRefresh }: { p
   };
 
   return (
-    <section className={cardClass} aria-labelledby={`${ids}-title`} data-testid={`payments-provider-${provider.id}`} data-enabled={provider.enabled ? 'true' : 'false'} data-mode={provider.mode}>
+    <HelpCard help="payments.provider" className={cardClass} aria-labelledby={`${ids}-title`} data-testid={`payments-provider-${provider.id}`} data-enabled={provider.enabled ? 'true' : 'false'} data-mode={provider.mode}>
       {dialog}
       <div className="flex flex-wrap items-center gap-2 mb-1">
         <h2 id={`${ids}-title`} className={sectionTitle}>
           {name}
         </h2>
-        <ToneChip tone={provider.enabled ? 'good' : 'neutral'} testId={`payments-provider-state-${provider.id}`}>
+        <ToneChip help="payments.provider-state" tone={provider.enabled ? 'good' : 'neutral'} testId={`payments-provider-state-${provider.id}`}>
           {provider.enabled ? t('payments.provider.on') : t('payments.provider.off')}
         </ToneChip>
-        <ToneChip tone={provider.mode === 'live' ? 'warn' : 'info'}>{modeName(provider.mode)}</ToneChip>
+        <ToneChip help="payments.provider-mode" tone={provider.mode === 'live' ? 'warn' : 'info'}>{modeName(provider.mode)}</ToneChip>
       </div>
       <p className="text-sm text-fg-muted mb-4 flex flex-wrap gap-x-3">
         {spec.merchantOfRecord && <span>{t('payments.provider.merchantOfRecord', { provider: name })}</span>}
@@ -159,7 +160,7 @@ function ProviderCard({ provider, credentialStorage, canManage, onRefresh }: { p
               {t('payments.provider.webhook')}
             </p>
             <div className="flex flex-wrap items-center gap-2">
-              <code dir="ltr" aria-labelledby={`${ids}-webhook`} className="min-w-0 max-w-full break-all rounded bg-surface-2 border border-border px-2 py-1 text-xs text-fg" data-testid={`payments-webhook-${provider.id}`}>
+              <code data-help-exempt="a URL to copy, not a tag" dir="ltr" aria-labelledby={`${ids}-webhook`} className="min-w-0 max-w-full break-all rounded bg-surface-2 border border-border px-2 py-1 text-xs text-fg" data-testid={`payments-webhook-${provider.id}`}>
                 {provider.webhookUrl}
               </code>
               <CopyButton value={provider.webhookUrl} className={smallButtonClass} testId={`payments-webhook-copy-${provider.id}`} />
@@ -207,7 +208,7 @@ function ProviderCard({ provider, credentialStorage, canManage, onRefresh }: { p
           )}
         </div>
       </div>
-    </section>
+    </HelpCard>
   );
 }
 
@@ -229,7 +230,7 @@ function Missing({ provider, name }: { provider: PaymentProviderConfig; name: st
     return n;
   };
   return (
-    <div className="rounded border border-border bg-surface-2 p-3" data-testid={`payments-missing-${provider.id}`}>
+    <div data-help-exempt="what is missing, inside the provider card" className="rounded border border-border bg-surface-2 p-3" data-testid={`payments-missing-${provider.id}`}>
       <p className="text-sm font-medium text-fg mb-1">{t('payments.provider.missingTitle', { provider: name, mode })}</p>
       <ul className="list-disc ps-5 text-sm text-fg-muted space-y-0.5">
         {provider.missing.map((item) => {
@@ -319,7 +320,7 @@ function Credentials({ provider, mode, credentialStorage, canManage, locked, con
       <h3 className="font-medium text-fg">{t('payments.provider.credentialsTitle', { mode: modeName })}</h3>
       <p className={hintClass}>{t('payments.provider.credentialsHint')}</p>
       {!credentialStorage && (
-        <p className="rounded border border-border bg-surface-2 p-3 text-sm text-fg" data-testid="payments-no-storage">
+        <p data-help-exempt="notice inside the provider card" className="rounded border border-border bg-surface-2 p-3 text-sm text-fg" data-testid="payments-no-storage">
           {t('payments.provider.noStorage')}
         </p>
       )}
@@ -352,7 +353,7 @@ function CredentialRow({ provider, field, mode, writable, locked, confirm, run, 
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
         <span className="text-sm font-medium text-fg">{fieldName}</span>
         {/* Present (with the last 4 to tell keys apart) or Missing: never the value */}
-        <ToneChip tone={status ? 'good' : 'neutral'} testId={`payments-credential-state-${provider.id}-${field}`}>
+        <ToneChip help="payments.credential-state" tone={status ? 'good' : 'neutral'} testId={`payments-credential-state-${provider.id}-${field}`}>
           {status ? (status.last4 ? <>{t('payments.provider.present')}<Sep /><bdi dir="ltr">•••• {status.last4}</bdi></> : t('payments.provider.present')) : t('payments.provider.credentialMissing')}
         </ToneChip>
       </div>

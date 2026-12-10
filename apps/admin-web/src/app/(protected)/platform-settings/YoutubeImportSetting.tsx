@@ -35,6 +35,7 @@ import type { FeatureItem } from '@/lib/api/features';
 import { LocalTime } from '@/components/LocalTime';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { HelpTip, SettingLabel } from '@/components/help/HelpTip';
+import { HelpCard } from '@/components/help/HelpCard';
 const BADGE: Record<YoutubeImportReadiness, { tone: ChipTone; label: MessageKey }> = {
   ready: { tone: 'good', label: 'youtubeImport.badgeReady' },
   off: { tone: 'neutral', label: 'youtubeImport.badgeOff' },
@@ -45,7 +46,7 @@ const BADGE: Record<YoutubeImportReadiness, { tone: ChipTone; label: MessageKey 
 /** A URL, left to right, that wraps only after a "/" (copying it gives the exact URL). */
 function Url({ url, testId }: { url: string; testId?: string }) {
   return (
-    <code className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-xs text-fg [overflow-wrap:normal]" dir="ltr" data-testid={testId}>
+    <code data-help-exempt="a URL to copy, not a tag" className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-xs text-fg [overflow-wrap:normal]" dir="ltr" data-testid={testId}>
       {urlSegments(url).map((part, i) => (
         <span key={i}>
           {i > 0 && <wbr />}
@@ -185,10 +186,10 @@ export function YoutubeImportSetting({
   const detail = 'text-sm text-fg-muted';
 
   return (
-    <section id={settingAnchorId('platform-youtube-import')} className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`} aria-labelledby={`${ids}-title`} data-testid="youtube-import-setting" data-state={state}>
+    <HelpCard help="platform-settings.youtube-import" id={settingAnchorId('platform-youtube-import')} className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`} aria-labelledby={`${ids}-title`} data-testid="youtube-import-setting" data-state={state}>
       <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
         <h2 id={`${ids}-title`} className="text-lg font-semibold text-fg">{t('youtubeImport.title')}</h2>
-        <Chip tone={BADGE[state].tone} large testId="youtube-import-badge">{t(BADGE[state].label)}</Chip>
+        <Chip help="platform-settings.youtube-state" tone={BADGE[state].tone} large testId="youtube-import-badge">{t(BADGE[state].label)}</Chip>
       </div>
       <p className={`${detail} mb-5 max-w-3xl`}>{t('youtubeImport.intro')}</p>
 
@@ -234,7 +235,7 @@ export function YoutubeImportSetting({
                 {t('youtubeImport.secret')}
                 <HelpTip id="platform.youtubeImport.clientSecret" />
               </span>
-              <Chip tone={view.secretPresent ? 'good' : 'warn'} testId="youtube-import-secret-state">
+              <Chip help="platform-settings.youtube-secret" tone={view.secretPresent ? 'good' : 'warn'} testId="youtube-import-secret-state">
                 {view.secretPresent ? t('youtubeImport.secretPresent') : t('youtubeImport.secretMissing')}
               </Chip>
             </dt>
@@ -251,7 +252,7 @@ export function YoutubeImportSetting({
               ) : view.secretSource === 'binding' ? (
                 <>
                   {t('youtubeImport.secretFromStore')}
-                  <code className="mx-1 inline-block whitespace-nowrap rounded bg-surface-2 px-1.5 py-0.5 font-mono text-xs text-fg" dir="ltr">{secretName}</code>
+                  <code data-help-exempt="a name to copy, not a tag" className="mx-1 inline-block whitespace-nowrap rounded bg-surface-2 px-1.5 py-0.5 font-mono text-xs text-fg" dir="ltr">{secretName}</code>
                 </>
               ) : (
                 t('youtubeImport.secretMissingHint')
@@ -377,6 +378,6 @@ export function YoutubeImportSetting({
         <p className="mt-3 text-sm text-fg-muted">{t('youtubeImport.quota')}</p>
       </details>
       <RelatedSettings settingId="platform-youtube-import" />
-    </section>
+    </HelpCard>
   );
 }

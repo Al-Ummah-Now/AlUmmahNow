@@ -49,6 +49,8 @@ import { insertAt, issueText, previewDocument, type Mode } from '@/lib/email-tem
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
 import { Sep } from '@/components/Sep';
+import { HelpCard } from '@/components/help/HelpCard';
+import { Tip } from '@/components/help/Tip';
 const PREVIEW_DEBOUNCE_MS = 400;
 /** Fields with a line of help under them (emailTemplates.fieldHelp) */
 const FIELD_HELP = new Set(['preheader', 'account', 'noteLabel', 'videoIntro']);
@@ -197,7 +199,7 @@ export function EmailTemplateEditor({ initial, initialUpdatedByName, adminEmail 
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start" data-testid="email-template-editor">
       <div className="flex flex-col gap-6 min-w-0">
-        <section className={`${cardClass} flex flex-col gap-4`} aria-labelledby="email-wording-heading">
+        <HelpCard help="emails.wording" className={`${cardClass} flex flex-col gap-4`} aria-labelledby="email-wording-heading">
           <div className="flex flex-col gap-1">
             <h2 id="email-wording-heading" className="text-lg font-semibold text-fg">
               {t('emailTemplates.editorHeading')}
@@ -224,10 +226,10 @@ export function EmailTemplateEditor({ initial, initialUpdatedByName, adminEmail 
               ))}
             </fieldset>
           ))}
-        </section>
+        </HelpCard>
 
         {def.defaultVideos ? (
-          <section className={`${cardClass} flex flex-col gap-4`} aria-labelledby="email-videos-heading" data-testid="email-template-videos">
+          <HelpCard help="emails.videos" className={`${cardClass} flex flex-col gap-4`} aria-labelledby="email-videos-heading" data-testid="email-template-videos">
             <div className="flex flex-col gap-1">
               <h2 id="email-videos-heading" className="text-lg font-semibold text-fg">
                 {t('emailTemplates.videosHeading')}
@@ -262,10 +264,10 @@ export function EmailTemplateEditor({ initial, initialUpdatedByName, adminEmail 
                 </div>
               ))}
             </div>
-          </section>
+          </HelpCard>
         ) : null}
 
-        <div className={`${cardClass} md:sticky md:bottom-0 z-10 flex flex-col sm:flex-row sm:items-center gap-3`} data-testid="email-template-savebar">
+        <div data-help-exempt="the save bar, not a card" className={`${cardClass} md:sticky md:bottom-0 z-10 flex flex-col sm:flex-row sm:items-center gap-3`} data-testid="email-template-savebar">
           <div className="flex-1 min-w-0 text-sm" role="status" aria-live="polite">
             {message ? (
               <span className={message.tone === 'error' ? 'text-danger-fg' : 'text-success-fg'} data-testid="email-template-message">
@@ -460,7 +462,7 @@ function Preview({ templateKey, content, adminEmail, hasIssues }: { templateKey:
 
   const doc = preview ? previewDocument(preview.html, mode) : '';
   return (
-    <section className={`${cardClass} flex flex-col gap-4 xl:sticky xl:top-4 min-w-0`} aria-labelledby="email-preview-heading" data-testid="email-template-preview">
+    <HelpCard help="emails.preview" className={`${cardClass} flex flex-col gap-4 xl:sticky xl:top-4 min-w-0`} aria-labelledby="email-preview-heading" data-testid="email-template-preview">
       <div className="flex flex-col gap-1">
         <h2 id="email-preview-heading" className="text-lg font-semibold text-fg">
           {t('emailTemplates.previewHeading')}
@@ -494,7 +496,7 @@ function Preview({ templateKey, content, adminEmail, hasIssues }: { templateKey:
         {state === 'loading' ? t('emailTemplates.previewLoading') : state === 'failed' ? <span className="text-danger-fg">{t('emailTemplates.previewFailed')}</span> : null}
       </div>
       <div className="overflow-x-auto rounded border border-border bg-surface-2 p-2" data-testid="email-preview-frame-wrap">
-        <iframe
+        <iframe data-help-exempt="the preview frame; its title is its accessible name"
           ref={frame}
           title={t('emailTemplates.previewFrame', { lang: langName(lang) })}
           srcDoc={doc}
@@ -520,7 +522,7 @@ function Preview({ templateKey, content, adminEmail, hasIssues }: { templateKey:
           {test.text ? <span className={test.tone === 'error' ? 'text-danger-fg' : 'text-success-fg'}>{test.text}</span> : null}
         </p>
       </div>
-    </section>
+    </HelpCard>
   );
 }
 
@@ -557,7 +559,7 @@ function History({ templateKey, current, refresh, dirty, onRestore }: { template
   const actionText = (v: EmailTemplateVersion) => t(`emailTemplates.actions.${v.action}` as MessageKey, { version: formatNumber(locale, v.sourceVersion ?? 0) });
 
   return (
-    <section className={`${cardClass} flex flex-col gap-3`} aria-labelledby="email-history-heading" data-testid="email-template-history">
+    <HelpCard help="emails.history" className={`${cardClass} flex flex-col gap-3`} aria-labelledby="email-history-heading" data-testid="email-template-history">
       <div className="flex flex-col gap-1">
         <h2 id="email-history-heading" className="text-lg font-semibold text-fg">
           {t('emailTemplates.historyHeading')}
@@ -575,7 +577,7 @@ function History({ templateKey, current, refresh, dirty, onRestore }: { template
                 {t('emailTemplates.version', { version: formatNumber(locale, v.version) })}
                 <Sep />
                 {actionText(v)}
-                {v.version === current ? <span className="ms-2 inline-block rounded-full border border-border px-2 text-xs text-fg-muted">{t('emailTemplates.historyCurrent')}</span> : null}
+                {v.version === current ? <Tip help="emails.current" className="ms-2 inline-block rounded-full border border-border px-2 text-xs text-fg-muted">{t('emailTemplates.historyCurrent')}</Tip> : null}
               </p>
               {v.createdBy === 'system' ? null : (
                 <p className="text-fg-muted">{fillNodes(t('emailTemplates.savedBy', { name: names[v.createdBy] || t('emailTemplates.unknownPerson') }), { date: <LocalTime value={v.createdAt} withTime /> })}</p>
@@ -605,6 +607,6 @@ function History({ templateKey, current, refresh, dirty, onRestore }: { template
           </button>
         </div>
       ) : null}
-    </section>
+    </HelpCard>
   );
 }

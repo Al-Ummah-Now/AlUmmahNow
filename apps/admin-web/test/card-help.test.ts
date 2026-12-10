@@ -24,6 +24,7 @@ import { createTranslator } from '../src/i18n/translate';
 import { HELP_ITEM_AREAS, allHelpIds, helpHref, parseHelpId, type HelpId } from '../src/lib/help/ids';
 import { helpItemSearch, helpItemSections } from '../src/lib/help/items';
 import { matchHelp } from '../src/lib/help/search';
+import { helpAreas } from '../src/lib/help/content';
 import { bubblePlacement, nextMarkIndex, nextTipMode, type TipEvent, type TipMode } from '../src/components/help/tip-model';
 import { HelpCard } from '../src/components/help/HelpCard';
 import { ChartTips, Tip } from '../src/components/help/Tip';
@@ -99,6 +100,16 @@ describe('help ids: one registry, every text in both languages', () => {
     const arLabel = itemsOf(ar).costs!.budget!.label;
     const arHits = matchHelp(helpItemSearch(createTranslator('ar')), arLabel.replace(/^ال/, ''));
     assert.ok(arHits.some((h) => h.href === '/help/costs#budget'), `Arabic search for ${arLabel}`);
+  });
+
+  it('an area that also has setting help (Platform settings) shares its page without an anchor clash', () => {
+    for (const area of helpAreas('en')) {
+      if (!(HELP_ITEM_AREAS as readonly string[]).includes(area.area)) continue;
+      const settings = new Set(area.settings.map((s) => s.anchor));
+      const cards = helpItemSections(createTranslator('en'), area.area as (typeof HELP_ITEM_AREAS)[number]);
+      assert.ok(cards.length > 0, `${area.area} has card help`);
+      for (const c of cards) assert.ok(!settings.has(c.anchor), `${area.area}: #${c.anchor} is both a setting and a card`);
+    }
   });
 });
 
