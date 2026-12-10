@@ -34,6 +34,7 @@ import { Select } from '@/components/select/Select';
 
 import { LocalTime } from '@/components/LocalTime';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { HelpCard } from '@/components/help/HelpCard';
 type HealthKey = Exclude<keyof ProviderHealthSettings, 'enabled'>;
 const HEALTH_FIELDS: { key: HealthKey; label: MessageKey; hint?: MessageKey; min: number; max: number }[] = [
   { key: 'failureThreshold', label: 'mediaProviders.failureThreshold', hint: 'mediaProviders.failureThresholdHint', min: 1, max: 10_000 },
@@ -247,7 +248,7 @@ export function ProviderSettings({ view, labelledBy }: { view: MediaProvidersVie
   const channelNames = useNames([...channelIds, ...(editing && !form.channels[editing] ? [editing] : [])].map((id) => ({ kind: 'channel', id })));
 
   return (
-    <section id={settingAnchorId('media-providers')} className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`} aria-labelledby={labelledBy} data-testid="providers-settings">
+    <HelpCard help="media.providers" id={settingAnchorId('media-providers')} className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`} aria-labelledby={labelledBy} data-testid="providers-settings">
       {dialog}
       <form onSubmit={save} className="space-y-7" noValidate>
         {/* Providers: on/off and health */}
@@ -275,7 +276,7 @@ export function ProviderSettings({ view, labelledBy }: { view: MediaProvidersVie
                         <span className="block text-sm text-fg-muted">{form.providers[p] ? t('mediaProviders.enabled') : t('mediaProviders.disabled')}</span>
                       </span>
                     </label>
-                    <Chip tone={!h ? 'neutral' : h.state === 'healthy' ? 'good' : 'bad'} testId={`providers-${p}-health`}>
+                    <Chip help="media.provider-health" tone={!h ? 'neutral' : h.state === 'healthy' ? 'good' : 'bad'} testId={`providers-${p}-health`}>
                       {!h ? t('mediaProviders.healthUnknown') : h.state === 'healthy' ? t('mediaProviders.healthHealthy') : t('mediaProviders.healthUnhealthy')}
                     </Chip>
                   </div>
@@ -446,7 +447,7 @@ export function ProviderSettings({ view, labelledBy }: { view: MediaProvidersVie
             </ul>
           )}
           {editing && (
-            <div className="rounded-lg border border-accent bg-surface-2 p-4 mb-3" data-testid="providers-channel-editor">
+            <div data-help-exempt="the editor opened inside its card" className="rounded-lg border border-accent bg-surface-2 p-4 mb-3" data-testid="providers-channel-editor">
               <p className="mb-3 text-sm text-fg">
                 {t('mediaProviders.colChannel')}: <ItemName item={itemView('channel', editing, channelNames, t)} testId="providers-channel-editing" />
               </p>
@@ -522,6 +523,6 @@ export function ProviderSettings({ view, labelledBy }: { view: MediaProvidersVie
         </p>
       </form>
       <RelatedSettings settingId="media-providers" />
-    </section>
+    </HelpCard>
   );
 }

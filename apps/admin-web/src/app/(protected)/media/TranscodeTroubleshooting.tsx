@@ -30,6 +30,8 @@ import { Select } from '@/components/select/Select';
 import { LocalTime } from '@/components/LocalTime';
 import { formatDate } from '@/i18n/translate';
 import type { Locale } from '@/i18n/config';
+import { Tip } from '@/components/help/Tip';
+import { HelpCard } from '@/components/help/HelpCard';
 const subTitle = 'text-base font-semibold text-fg';
 
 export interface TranscodeTroubleshootingProps {
@@ -93,7 +95,7 @@ export function TranscodeTroubleshooting({ initial, canSetToken, focusVideo, fai
   const updated = data ? new Date(data.status.at) : null;
 
   return (
-    <section className={`${cardClass} mb-6 space-y-6`} aria-labelledby="transcode-troubleshooting-title" id="transcode-troubleshooting" data-testid="transcode-troubleshooting">
+    <HelpCard help="media.troubleshooting" className={`${cardClass} mb-6 space-y-6`} aria-labelledby="transcode-troubleshooting-title" id="transcode-troubleshooting" data-testid="transcode-troubleshooting">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 max-w-3xl flex-1 basis-80">
           <h2 id="transcode-troubleshooting-title" className="text-lg font-semibold text-fg">{t('transcodeTroubleshoot.title')}</h2>
@@ -135,13 +137,13 @@ export function TranscodeTroubleshooting({ initial, canSetToken, focusVideo, fai
       ) : (
         <ErrorAlert testId="troubleshoot-load-error">{t('transcodeTroubleshoot.loadFailed')}</ErrorAlert>
       )}
-    </section>
+    </HelpCard>
   );
 }
 
 function Figure({ label, value, note, testId }: { label: string; value: string; note?: string | null; testId: string }) {
   return (
-    <div className="rounded border border-border bg-surface-2 p-4 min-w-0">
+    <div className="rounded border border-border bg-surface-2 p-4 min-w-0" data-help-exempt="a figure inside its card: the card's ! explains them">
       <dt className="text-sm text-fg-muted">{label}</dt>
       <dd className="mt-1 text-xl font-semibold text-fg tabular-nums break-words" data-testid={testId}>{value}</dd>
       {note && <dd className="mt-1 text-xs text-fg-muted break-words">{note}</dd>}
@@ -173,7 +175,7 @@ function StatusStrip({ status, t, locale }: { status: TroubleshootStatus; t: Tra
   return (
     <div className="space-y-3">
       <h3 className={subTitle}>{t('transcodeTroubleshoot.statusTitle')}</h3>
-      {note && <p className="rounded border border-border bg-surface-2 p-3 text-sm text-fg" data-testid="troubleshoot-status-note" data-note={note}>{t(note)}</p>}
+      {note && <p data-help-exempt="a note inside the Transcode troubleshooting card" className="rounded border border-border bg-surface-2 p-3 text-sm text-fg" data-testid="troubleshoot-status-note" data-note={note}>{t(note)}</p>}
       <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <Figure label={t('transcodeTroubleshoot.containersInUse')} value={inUse} note={problem(c)} testId="troubleshoot-in-use" />
         <Figure label={t('transcodeTroubleshoot.containersHealth')} value={health} testId="troubleshoot-health" />
@@ -229,7 +231,7 @@ function JobsList({ data, focusVideo, failures, failuresKnown, t, locale, onChan
     <div className="space-y-3">
       <h3 className={subTitle}>{t('transcodeTroubleshoot.jobsTitle')}</h3>
       {focused && (
-        <div className="rounded-lg border border-focus bg-surface-2 p-4" data-testid="troubleshoot-focus" data-video-id={focused.videoId}>
+        <div data-help-exempt="the chosen video, inside the Transcode troubleshooting card" className="rounded-lg border border-focus bg-surface-2 p-4" data-testid="troubleshoot-focus" data-video-id={focused.videoId}>
           <h4 className="mb-2 text-base font-medium">
             <Link href={`/videos/${encodeURIComponent(focused.videoId)}`} className={linkClass}><bdi>{focused.title ?? t('transcodeTroubleshoot.untitled')}</bdi></Link>
           </h4>
@@ -237,7 +239,7 @@ function JobsList({ data, focusVideo, failures, failuresKnown, t, locale, onChan
         </div>
       )}
       {jobs && focusVideo && failuresKnown && !focused && !jobs.items.some((j) => j.videoId === focusVideo) && (
-        <p className="rounded-lg border border-focus bg-surface-2 p-4 text-sm text-fg" data-testid="troubleshoot-focus-none">{t('transcodeTroubleshoot.focusNone')}</p>
+        <p data-help-exempt="the chosen video, inside the Transcode troubleshooting card" className="rounded-lg border border-focus bg-surface-2 p-4 text-sm text-fg" data-testid="troubleshoot-focus-none">{t('transcodeTroubleshoot.focusNone')}</p>
       )}
       {jobs?.transcoder === 'unbound' && <p className="text-sm text-fg-muted" data-testid="troubleshoot-transcoder-unbound">{t('transcodeTroubleshoot.transcoderUnbound')}</p>}
       {jobs?.transcoder === 'error' && <p className="text-sm text-danger-fg" data-testid="troubleshoot-transcoder-error">{t('transcodeTroubleshoot.transcoderError')}</p>}
@@ -270,7 +272,7 @@ function JobsList({ data, focusVideo, failures, failuresKnown, t, locale, onChan
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-[min(100%,16rem)] flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className={`px-2 py-1 text-sm rounded font-medium whitespace-nowrap ${STATE_CHIP[job.state]}`} data-testid="troubleshoot-job-state">{t(STATE_LABEL[job.state])}</span>
+                      <Tip help="media.transcode-status" className={`px-2 py-1 text-sm rounded font-medium whitespace-nowrap ${STATE_CHIP[job.state]}`} data-testid="troubleshoot-job-state">{t(STATE_LABEL[job.state])}</Tip>
                       <span className="text-xs text-fg-muted whitespace-nowrap tabular-nums" data-testid="troubleshoot-job-attempt">
                         {t('transcodeTroubleshoot.colAttempt')}{' '}
                         {job.maxAttempts === null ? t('transcodeTroubleshoot.attemptNoMax', { n: job.attempt }) : t('transcodeTroubleshoot.attempt', { n: job.attempt, m: job.maxAttempts })}

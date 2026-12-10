@@ -15,6 +15,8 @@ import { DateField } from '@/components/DateField';
 import type { AdminSuggestion } from '@al-ummah/shared-types';
 
 
+import { Tip } from '@/components/help/Tip';
+import { HelpCard } from '@/components/help/HelpCard';
 const KINDS: { kind: BackfillScopeKind; label: MessageKey; hint: MessageKey }[] = [
   { kind: 'all', label: 'mediaBackfill.scopeAll', hint: 'mediaBackfill.scopeAllHint' },
   { kind: 'channel', label: 'mediaBackfill.scopeChannel', hint: 'mediaBackfill.scopeChannelHint' },
@@ -70,7 +72,7 @@ export function NewRun() {
   };
 
   return (
-    <form onSubmit={submit} className={cardClass} aria-labelledby="backfill-new-title" data-testid="backfill-new">
+    <HelpCard as="form" help="media.backfill-new" onSubmit={submit} className={cardClass} aria-labelledby="backfill-new-title" data-testid="backfill-new">
       <h2 id="backfill-new-title" className="text-xl font-semibold text-fg">{t('mediaBackfill.newTitle')}</h2>
       <p className="text-sm text-fg-muted mt-1 mb-4">{t('mediaBackfill.newHint')}</p>
       {error && <ErrorAlert testId="backfill-new-error">{error}</ErrorAlert>}
@@ -134,9 +136,9 @@ export function NewRun() {
                 {videos.map((v) => (
                   <li key={v.id} className="flex w-full min-w-0 items-center gap-2 overflow-hidden rounded-lg border border-border bg-surface-2 py-1 ps-1 pe-1" data-id={v.id}>
                     {v.imageUrl ? <img src={v.imageUrl} alt="" className="h-8 w-14 shrink-0 rounded object-cover" /> : null}
-                    <span className="min-w-0 flex-1 truncate text-sm text-fg" title={v.label}>
+                    <Tip text={v.label} className="min-w-0 flex-1 truncate text-sm text-fg">
                       <bdi>{v.label}</bdi>
-                    </span>
+                    </Tip>
                     <button
                       type="button"
                       className="grid size-7 shrink-0 place-items-center rounded-full text-fg-muted hover:bg-surface-hover hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
@@ -162,6 +164,6 @@ export function NewRun() {
       </label>
 
       <button type="submit" disabled={busy} className={`${primaryButtonClass} mt-5`} data-testid="backfill-estimate-button">{busy ? t('mediaBackfill.estimatingShort') : t('mediaBackfill.estimate')}</button>
-    </form>
+    </HelpCard>
   );
 }

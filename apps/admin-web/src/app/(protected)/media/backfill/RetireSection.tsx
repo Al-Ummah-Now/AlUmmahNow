@@ -23,20 +23,22 @@ import { NumberField } from '@/components/forms/NumberField';
 import { LocalTime } from '@/components/LocalTime';
 import { stackTable } from '@/components/stack-table';
 import { fillNodes } from '@/components/audit/fill';
+import { Tip } from '@/components/help/Tip';
+import { HelpCard } from '@/components/help/HelpCard';
 const DEFAULT_GRACE_DAYS = 30;
 
 export function RetireSection({ libraries }: { libraries: BunnyLibraryView[] | null }) {
   const { t } = useLanguage();
   const f = useFormats();
   return (
-    <section className={cardClass} aria-labelledby="backfill-retire-title" data-testid="backfill-retire">
+    <HelpCard help="media.backfill-retire" className={cardClass} aria-labelledby="backfill-retire-title" data-testid="backfill-retire">
       <h2 id="backfill-retire-title" className="text-xl font-semibold text-fg">{t('mediaBackfill.retireTitle')}</h2>
       <p className="text-sm text-fg-muted mt-1 mb-4">{t('mediaBackfill.retireHint', { min: f.integer(BACKFILL_LIMITS.minGraceDays), max: f.integer(BACKFILL_LIMITS.maxGraceDays) })}</p>
       {!libraries && <ErrorAlert testId="backfill-libraries-error">{t('mediaBackfill.librariesFailed')}</ErrorAlert>}
       <div className="grid gap-4 lg:grid-cols-2">
         {libraries?.map((lib) => <Library key={lib.libraryId} lib={lib} />)}
       </div>
-    </section>
+    </HelpCard>
   );
 }
 
@@ -120,7 +122,7 @@ function Library({ lib }: { lib: BunnyLibraryView }) {
       {dialog}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold text-fg">{t('mediaBackfill.library', { id })}</h3>
-        <Chip tone={lib.primary ? 'info' : 'neutral'}>{lib.primary ? t('mediaBackfill.libraryPrimary') : t('mediaBackfill.libraryLegacy')}</Chip>
+        <Chip help="media.library" tone={lib.primary ? 'info' : 'neutral'}>{lib.primary ? t('mediaBackfill.libraryPrimary') : t('mediaBackfill.libraryLegacy')}</Chip>
       </div>
       <dl className="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
         <div><dt className="text-fg-muted text-xs">{t('mediaBackfill.libVerified')}</dt><dd className="font-medium text-fg">{f.integer(lib.verified)}</dd></div>
@@ -163,9 +165,9 @@ function Library({ lib }: { lib: BunnyLibraryView }) {
               <tbody {...stackTable.rowgroup}>
                 {removals.map((r) => (
                   <tr {...stackTable.row} key={r.videoId} className="border-b border-border last:border-0" data-testid="backfill-removal" data-state={r.status}>
-                    <td {...stackTable.cell(t('mediaBackfill.colVideo'))} className={`${tdClass} font-mono text-xs`}><span dir="ltr" className="inline-block max-w-full truncate align-bottom" title={r.videoId}>{r.videoId}</span></td>
+                    <td {...stackTable.cell(t('mediaBackfill.colVideo'))} className={`${tdClass} font-mono text-xs`}><Tip text={r.videoId} dir="ltr" className="inline-block max-w-full truncate align-bottom">{r.videoId}</Tip></td>
                     <td {...stackTable.cell(t('mediaBackfill.colState'))} className={tdClass}>
-                      <Chip tone={REMOVAL_TONE[r.status]}>{t(REMOVAL_LABEL[r.status])}</Chip>
+                      <Chip help="media.removal-status" tone={REMOVAL_TONE[r.status]}>{t(REMOVAL_LABEL[r.status])}</Chip>
                       {r.error && <div className="text-danger-fg text-xs mt-1 break-words">{r.error}</div>}
                       {r.status === 'failed' && <button type="button" onClick={() => retry(r.videoId)} className={`${smallButtonClass} mt-2`}>{t('mediaBackfill.retry')}</button>}
                     </td>

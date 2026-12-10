@@ -35,7 +35,7 @@ export function SkeletonRows({ rows = 6, testId = 'list-skeleton' }: { rows?: nu
 export function ListEmpty({ title, body, filtered, onClear }: { title: string; body?: string; filtered: boolean; onClear?: () => void }) {
   const { t } = useLanguage();
   return (
-    <div className="bg-surface border border-border rounded-lg p-8 text-center" data-testid="content-empty">
+    <div data-help-exempt="empty state, not a card" className="bg-surface border border-border rounded-lg p-8 text-center" data-testid="content-empty">
       <p className="text-fg font-medium">{filtered ? t('list.emptyFilteredTitle') : title}</p>
       <p className="text-fg-muted text-sm mt-1">{filtered ? t('list.emptyFilteredBody') : body}</p>
       {filtered && onClear && (

@@ -13,6 +13,17 @@ import approvals from './help/approvals.ar';
 import audit from './help/audit.ar';
 import authRequests from './help/auth-requests.ar';
 import categorySuggestions from './help/category-suggestions.ar';
+import contentHelp from './help/content.ar';
+import videosHelp from './help/videos.ar';
+import channelsHelp from './help/channels.ar';
+import playlistsHelp from './help/playlists.ar';
+import importsHelp from './help/imports.ar';
+import deletedHelp from './help/deleted.ar';
+import mediaHelp from './help/media.ar';
+import liveStreamingHelp from './help/live-streaming.ar';
+import captionsHelp from './help/captions.ar';
+import categoriesHelp from './help/categories.ar';
+import translationsHelp from './help/translations.ar';
 import type { DeepStringRecord } from './help/types';
 
 const help: DeepStringRecord<typeof en> = {
@@ -46,6 +57,17 @@ const help: DeepStringRecord<typeof en> = {
     audit: audit.area,
     'auth-requests': authRequests.area,
     'category-suggestions': categorySuggestions.area,
+    content: contentHelp.area,
+    videos: videosHelp.area,
+    channels: channelsHelp.area,
+    playlists: playlistsHelp.area,
+    imports: importsHelp.area,
+    deleted: deletedHelp.area,
+    media: mediaHelp.area,
+    'live-streaming': liveStreamingHelp.area,
+    captions: captionsHelp.area,
+    categories: categoriesHelp.area,
+    translations: translationsHelp.area,
   },
   items: {
     costs: {
@@ -527,6 +549,17 @@ const help: DeepStringRecord<typeof en> = {
     audit: audit.items,
     'auth-requests': authRequests.items,
     'category-suggestions': categorySuggestions.items,
+    content: contentHelp.items,
+    videos: videosHelp.items,
+    channels: channelsHelp.items,
+    playlists: playlistsHelp.items,
+    imports: importsHelp.items,
+    deleted: deletedHelp.items,
+    media: mediaHelp.items,
+    'live-streaming': liveStreamingHelp.items,
+    captions: captionsHelp.items,
+    categories: categoriesHelp.items,
+    translations: translationsHelp.items,
   },
 };
 

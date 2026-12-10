@@ -179,7 +179,7 @@ export default async function MediaProcessingPage({ searchParams }: PageProps) {
             </p>
           )}
           {items.length === 0 && (
-            <div className={`${cardClass} text-center text-fg-muted`} data-testid="processing-empty">{t(typeof data.nextOffset === 'number' || offset > 0 ? 'processing.pageEmpty' : 'processing.empty')}</div>
+            <div data-help-exempt="an empty state: its text says there is nothing to show" className={`${cardClass} text-center text-fg-muted`} data-testid="processing-empty">{t(typeof data.nextOffset === 'number' || offset > 0 ? 'processing.pageEmpty' : 'processing.empty')}</div>
           )}
           {/* A new page starts with nothing selected */}
           {items.length > 0 && (
@@ -205,7 +205,7 @@ export default async function MediaProcessingPage({ searchParams }: PageProps) {
 
       {view.kind === 'job' && jobRows && (
         jobRows.length === 0
-          ? <div className={`${cardClass} text-center text-fg-muted`} data-testid="delivery-jobs-empty">{t('mediaDelivery.jobsEmpty')}</div>
+          ? <div data-help-exempt="an empty state: its text says there is nothing to show" className={`${cardClass} text-center text-fg-muted`} data-testid="delivery-jobs-empty">{t('mediaDelivery.jobsEmpty')}</div>
           : <JobsTable jobs={jobRows} failures={failures} />
       )}
     </section>

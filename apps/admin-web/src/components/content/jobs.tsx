@@ -50,7 +50,7 @@ export function JobsPanel({ jobs, permissions }: { jobs: AdminJob[] | null; perm
   useRefreshWhile(active);
 
   return (
-    <SectionCard title={t('jobs.panelTitle')} id="jobs-panel" testId="jobs-panel">
+    <SectionCard title={t('jobs.panelTitle')} id="jobs-panel" testId="jobs-panel" help="content.jobs">
       <ActionFeedback error={error} message={message} />
       {jobs === null ? (
         <p className="text-sm text-warning-fg" data-testid="jobs-unknown">{t('jobs.panelUnknown')}</p>

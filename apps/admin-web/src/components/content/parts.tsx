@@ -12,6 +12,7 @@ import { LocalTime } from '@/components/LocalTime';
 import { Sep } from '@/components/Sep';
 import { metaMark } from '@al-ummah/shared-types';
 import { Tip } from '@/components/help/Tip';
+import { HelpCard } from '@/components/help/HelpCard';
 import type { HelpId } from '@/lib/help/ids';
 export type ChipTone = 'neutral' | 'good' | 'info' | 'warn' | 'bad';
 
@@ -157,7 +158,7 @@ export function CursorPager({ hasCursor, nextHref, firstHref, labels, t }: { has
 /** A centred line balances its lines, so a wrap never leaves one word alone ("…your / attention.") */
 export function EmptyState({ children }: { children: React.ReactNode }) {
   return (
-    <div className="bg-surface border border-border rounded-lg p-8 text-center text-balance text-fg-muted" data-testid="content-empty">
+    <div className="bg-surface border border-border rounded-lg p-8 text-center text-balance text-fg-muted" data-testid="content-empty" data-help-exempt="empty state, not a card">
       {children}
     </div>
   );
@@ -175,18 +176,36 @@ export function Notice({ children, testId, tone = 'info' }: { children: React.Re
 /** Short, selectable id; LTR even in Arabic. */
 export function MonoId({ value, max = 14 }: { value: string; max?: number }) {
   return (
-    <span className="font-mono text-xs text-fg-subtle break-all" dir="ltr" title={value}>
-      {value.length > max ? `${value.slice(0, max)}…` : value}
-    </span>
+    value.length > max ? (
+      <Tip text={value} className="font-mono text-xs text-fg-subtle break-all" dir="ltr" data-testid="mono-id">
+        {`${value.slice(0, max)}…`}
+      </Tip>
+    ) : (
+      <span className="font-mono text-xs text-fg-subtle break-all" dir="ltr">
+        {value}
+      </span>
+    )
   );
 }
 
-export function SectionCard({ title, children, testId, id }: { title: string; children: React.ReactNode; testId?: string; id?: string }) {
+/** A titled card. With `help` (a help id) it carries its "!" (owner rule 2026-12-09); the card coverage test requires it on covered pages. */
+export function SectionCard({ title, children, testId, id, help }: { title: string; children: React.ReactNode; testId?: string; id?: string; help?: HelpId }) {
+  const heading = (
+    <h2 id={id} className="text-lg font-semibold text-fg mb-4">
+      {title}
+    </h2>
+  );
+  if (help) {
+    return (
+      <HelpCard help={help} className={cardClass} aria-labelledby={id} data-testid={testId}>
+        {heading}
+        {children}
+      </HelpCard>
+    );
+  }
   return (
-    <section className={cardClass} aria-labelledby={id} data-testid={testId}>
-      <h2 id={id} className="text-lg font-semibold text-fg mb-4">
-        {title}
-      </h2>
+    <section className={cardClass} aria-labelledby={id} data-testid={testId} data-help-exempt="a SectionCard with no help id: the coverage test requires one on covered pages">
+      {heading}
       {children}
     </section>
   );
@@ -201,7 +220,7 @@ export function StatGrid({ stats }: { stats: { label: string; value: string; tes
   return (
     <dl className="grid grid-cols-2 sm:grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-3">
       {stats.map((s) => (
-        <div key={s.label} className={`relative bg-surface-2 border border-border rounded p-3 ${s.href ? 'hover:border-accent focus-within:ring-2 focus-within:ring-focus' : ''}`}>
+        <div key={s.label} data-help-exempt="a figure inside its card: the card's ! explains them" className={`relative bg-surface-2 border border-border rounded p-3 ${s.href ? 'hover:border-accent focus-within:ring-2 focus-within:ring-focus' : ''}`}>
           <dt className="text-xs text-fg-muted">
             {s.href ? (
               <Link href={s.href} className="text-link hover:underline underline-offset-2 focus:outline-none after:absolute after:inset-0 after:content-['']" data-testid={s.linkTestId}>
@@ -223,7 +242,7 @@ export function StatGrid({ stats }: { stats: { label: string; value: string; tes
 
 export function ReportsCard({ reports, t }: { reports: ContentReport[]; t: Translator; locale: Locale }) {
   return (
-    <SectionCard title={t('content.reports')} testId="content-reports" id="content-reports-title">
+    <SectionCard title={t('content.reports')} testId="content-reports" id="content-reports-title" help="content.reports">
       {reports.length === 0 ? (
         <p className="text-fg-muted text-sm">{t('content.reportsEmpty')}</p>
       ) : (

@@ -18,6 +18,7 @@ import { suggestionOf, translateBatches, translateErrorCode, type MissingFilter,
 import { smallTranslateButton, translateErrorMessage, translateFields, type TranslateFn } from './LocalizedFieldPair';
 import { Select } from '@/components/select/Select';
 
+import { HelpCard } from '@/components/help/HelpCard';
 export type ReviewedItem = MissingItem & { text: string };
 
 export interface TranslateMissingProps {
@@ -116,7 +117,7 @@ export function TranslateMissing({ items, feature, rowLabel, fieldLabel, onSave,
         </p>
       ) : null}
       {review !== null ? (
-        <section className={`${cardClass} flex flex-col gap-3`} aria-labelledby="translate-missing-title" data-testid="translate-missing-review">
+        <HelpCard help="content.translate-missing" className={`${cardClass} flex flex-col gap-3`} aria-labelledby="translate-missing-title" data-testid="translate-missing-review">
           <h2 id="translate-missing-title" className="text-lg font-semibold text-fg">
             {t('localized.reviewTitle')}
           </h2>
@@ -175,7 +176,7 @@ export function TranslateMissing({ items, feature, rowLabel, fieldLabel, onSave,
               {t('localized.reviewDiscard')}
             </button>
           </div>
-        </section>
+        </HelpCard>
       ) : null}
     </div>
   );

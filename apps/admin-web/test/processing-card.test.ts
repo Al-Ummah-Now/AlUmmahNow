@@ -6,7 +6,7 @@
 import { before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import * as React from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { dropBubbles, renderStatic as renderToStaticMarkup } from './support/render';
 import { createTranslator } from '../src/i18n/translate';
 import type { AdminVideoR2 } from '../src/lib/api/content-types';
 
@@ -25,7 +25,7 @@ before(async () => {
 const en = createTranslator('en');
 const ar = createTranslator('ar');
 const ARABIC = /[؀-ۿ]/;
-const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+const text = (html: string) => dropBubbles(html).replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 const chipStates = (html: string) => [...html.matchAll(/data-resolution="([^"]+)" data-state="([^"]+)"/g)].map((m) => `${m[1]}:${m[2]}`);
 
 const ready: AdminVideoR2 = {
@@ -134,8 +134,12 @@ describe('R2 chips', () => {
     };
     const html = renderToStaticMarkup(h(pm.R2Extras, { r2, t: en, locale: 'en' }));
     assert.deepEqual(chipStates(html), ['360p:done', '720p:failed']);
-    assert.match(html, /<button type="button" class="[^"]*bg-danger-bg[^"]*" aria-describedby="r2-720p-reason" title="Failed: put HTTP 500"/);
-    assert.match(html, /<span role="tooltip" id="r2-720p-reason"[^>]*>Failed: put HTTP 500<\/span>/);
+    // The shared tooltip: the chip is focusable, described by its bubble, which carries the reason
+    const chip = html.match(/<span class="aun-tip [^"]*bg-danger-bg[^"]*"[^>]*data-resolution="720p"[^>]*>/)?.[0] ?? '';
+    assert.match(chip, /tabindex="0"/);
+    const bubble = chip.match(/aria-describedby="([^"]+)-text"/)?.[1];
+    assert.ok(bubble, chip);
+    assert.match(html, new RegExp(`<span id="${bubble}-pop" popover="manual"[\\s\\S]*?Failed: put HTTP 500`));
     assert.ok(text(html).includes('720p • Failed'), 'state in words, not colour alone');
   });
 
