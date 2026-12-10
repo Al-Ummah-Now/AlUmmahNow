@@ -85,7 +85,7 @@ export default async function StatusAdminPage() {
             <p className="text-sm text-fg-muted mb-3">{t('statusPage.checks.note')}</p>
             {overview.checks.length === 0 && <p className="text-fg-muted mb-3">{t('statusPage.checks.empty')}</p>}
             {(['public', 'internal'] as const).map((group) => (
-              <div key={group} className="overflow-x-auto mb-4" data-testid={`status-checks-${group}`}>
+              <div key={group} className="relative overflow-x-auto mb-4" data-testid={`status-checks-${group}`}>
                 <h3 className="font-semibold text-fg mt-2">{t(`statusPage.checks.${group}`)}</h3>
                 <p className="text-sm text-fg-muted mb-2">{t(`statusPage.checks.${group}Note`)}</p>
                 <table className="w-full text-sm">

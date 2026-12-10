@@ -40,7 +40,8 @@ export const thClass = 'text-start px-3 sm:px-4 py-3 text-fg-muted font-medium w
 export const tdClass = 'px-3 sm:px-4 py-3 align-top';
 /** Columns shown from the md breakpoint; on a phone their content folds into the first cell. */
 export const wideOnly = 'hidden md:table-cell';
-export const tableWrapClass = 'bg-surface border border-border rounded-lg overflow-x-auto';
+/** `relative`: the box must clip the table's sr-only text (an absolute sr-only header otherwise widens a phone page). */
+export const tableWrapClass = 'relative bg-surface border border-border rounded-lg overflow-x-auto';
 /**
  * A list table that turns into cards on a phone (below md): each row is a card, the wideOnly
  * columns fold into the first cell, and the actions cell becomes the card's footer, end-aligned.
@@ -48,7 +49,7 @@ export const tableWrapClass = 'bg-surface border border-border rounded-lg overfl
  * the table semantics when the elements are laid out as blocks.
  */
 export const cardTable = {
-  wrap: 'md:bg-surface md:border md:border-border md:rounded-lg md:overflow-x-auto',
+  wrap: 'relative md:bg-surface md:border md:border-border md:rounded-lg md:overflow-x-auto',
   table: 'w-full block md:table',
   head: 'sr-only md:not-sr-only md:table-header-group',
   body: 'block md:table-row-group space-y-3 md:space-y-0',

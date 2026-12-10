@@ -57,7 +57,7 @@ export default async function IndicesPage() {
           ) : (
             // Focusable so keyboard users can scroll the table on narrow screens
             <div
-              className="bg-surface border border-border rounded-lg overflow-x-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+              className="relative bg-surface border border-border rounded-lg overflow-x-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
               role="region"
               aria-label={t('indices.tableCaption')}
               tabIndex={0}
