@@ -46,7 +46,7 @@ export function DatabaseSettings({ data }: { data: CostDatabases }) {
 
   return (
     <div className="mt-6 grid grid-cols-1 gap-4 xl:grid-cols-2" data-testid="costs-databases-settings">
-      <form onSubmit={saveLimits} noValidate className="cost-tile space-y-3 self-start p-4" data-testid="costs-d1-limits">
+      <HelpCard as="form" help="operations.d1-limits" onSubmit={saveLimits} noValidate className="cost-tile space-y-3 self-start p-4" data-testid="costs-d1-limits">
         <p className="text-sm font-semibold text-fg">{t('costs.databases.limits.title')}</p>
         <p className={helpClass}>{t('costs.databases.limits.note')}</p>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -61,7 +61,7 @@ export function DatabaseSettings({ data }: { data: CostDatabases }) {
         </div>
         <button type="submit" className={buttonClass} disabled={limits.busy !== null} data-testid="costs-d1-limits-save">{t('costs.databases.limits.save')}</button>
         <FeedbackLine feedback={limits.feedback} testId="costs-d1-limits-feedback" />
-      </form>
+      </HelpCard>
 
       <HelpCard as="div" help="operations.capacity-rules" className="cost-tile space-y-3 p-4" data-testid="costs-capacity-rules">
         <p className="text-sm font-semibold text-fg">{t('costs.databases.rules.title')}</p>

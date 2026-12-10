@@ -29,6 +29,8 @@ import { fillNodes } from '@/components/audit/fill';
 import { normalizeRoute, pluralCategory, scrubContext, type ErrorContext, type RequestOrigin } from '@al-ummah/shared-types';
 import { getI18nWithRetention } from '@/lib/retention-params';
 
+import { Tip } from '@/components/help/Tip';
+import { HelpCard } from '@/components/help/HelpCard';
 export const dynamic = 'force-dynamic';
 
 interface PageProps {
@@ -95,7 +97,7 @@ export default async function ErrorGroupPage({ params, searchParams }: PageProps
           <h1 className="text-2xl font-bold text-fg break-words min-w-0 flex-1 [text-wrap:balance]" dir="auto" style={{ textAlign: start }} data-testid="error-group-message">
             {title}
           </h1>
-          <ErrorStatusChip status={group.status} label={translateDynamic(t, 'errorStatus', group.status)} testId="error-status" />
+          <ErrorStatusChip status={group.status} label={translateDynamic(t, 'errorStatus', group.status)} testId="error-status" help="errors.status" />
           {!!group.test && <TestChip label={t('errorsPage.test')} />}
         </div>
         {group.culprit && (
@@ -111,23 +113,25 @@ export default async function ErrorGroupPage({ params, searchParams }: PageProps
         )}
       </div>
 
-      <dl className={`${cardClass} grid grid-cols-2 md:grid-cols-4 gap-4 text-sm`}>
-        <Fact align={start} label={t('errorsPage.app')} value={appName(t, group.app)} />
-        <Fact align={start} label={t('errorsPage.environment')} value={environmentName(t, group.environment)} />
-        <Fact align={start} label={t('errorsPage.occurrences')} value={formatNumber(group.occurrences, locale)} />
-        <Fact align={start} label={t('errorsPage.usersAffected')} value={formatNumber(group.users, locale)} />
-        <Fact align={start} label={t('errorsPage.firstSeen')} value={<LocalTime value={group.first_seen} withTime />} />
-        <Fact align={start} label={t('errorsPage.lastSeen')} value={<LocalTime value={group.last_seen} withTime />} />
-        <Fact align={start} label={t('errorsPage.firstRelease')} value={group.first_release ?? '—'} mono />
-        <Fact align={start} label={t('errorsPage.lastRelease')} value={group.last_release ?? '—'} mono />
-        {group.route && <Fact align={start} label={t('errorsPage.route')} value={group.route} mono />}
-        {group.resolved_release && <Fact align={start} label={t('errorsPage.resolvedIn')} value={group.resolved_release} mono />}
-        <Fact
-          align={start}
-          label={t('errorsPage.assignee')}
-          value={group.assignee_id ? (group.assignee_id === viewerId ? t('errorsPage.you') : <UserName id={group.assignee_id} email={group.assignee_email} showEmail={false} />) : t('errorsPage.unassigned')}
-        />
-      </dl>
+      <HelpCard as="div" help="errors.facts" className={cardClass}>
+        <dl className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
+          <Fact align={start} label={t('errorsPage.app')} value={appName(t, group.app)} />
+          <Fact align={start} label={t('errorsPage.environment')} value={environmentName(t, group.environment)} />
+          <Fact align={start} label={t('errorsPage.occurrences')} value={formatNumber(group.occurrences, locale)} />
+          <Fact align={start} label={t('errorsPage.usersAffected')} value={formatNumber(group.users, locale)} />
+          <Fact align={start} label={t('errorsPage.firstSeen')} value={<LocalTime value={group.first_seen} withTime />} />
+          <Fact align={start} label={t('errorsPage.lastSeen')} value={<LocalTime value={group.last_seen} withTime />} />
+          <Fact align={start} label={t('errorsPage.firstRelease')} value={group.first_release ?? '—'} mono />
+          <Fact align={start} label={t('errorsPage.lastRelease')} value={group.last_release ?? '—'} mono />
+          {group.route && <Fact align={start} label={t('errorsPage.route')} value={group.route} mono />}
+          {group.resolved_release && <Fact align={start} label={t('errorsPage.resolvedIn')} value={group.resolved_release} mono />}
+          <Fact
+            align={start}
+            label={t('errorsPage.assignee')}
+            value={group.assignee_id ? (group.assignee_id === viewerId ? t('errorsPage.you') : <UserName id={group.assignee_id} email={group.assignee_email} showEmail={false} />) : t('errorsPage.unassigned')}
+          />
+        </dl>
+      </HelpCard>
 
       {groupActions.length > 0 ? (
         <ErrorGroupActions id={group.id} actions={groupActions} testRef={group.test && canManageErrors(role) ? latest?.ref ?? null : null} />
@@ -137,7 +141,7 @@ export default async function ErrorGroupPage({ params, searchParams }: PageProps
         </p>
       )}
 
-      <section className={cardClass} aria-labelledby="needs-action-heading" data-testid="error-items" id="items">
+      <HelpCard help="errors.needs-action" className={cardClass} aria-labelledby="needs-action-heading" data-testid="error-items" id="items">
         <h2 id="needs-action-heading" className="text-lg font-semibold text-fg mb-4">
           {t('errorsPage.needsAction')}
         </h2>
@@ -227,12 +231,12 @@ export default async function ErrorGroupPage({ params, searchParams }: PageProps
                         )
                       )}
                     </div>
-                    <ErrorStatusChip status={item.status} label={translateDynamic(t, 'itemStatus', item.status)} testId="error-item-status" />
+                    <ErrorStatusChip status={item.status} label={translateDynamic(t, 'itemStatus', item.status)} testId="error-item-status" help="errors.item-status" />
                   </div>
                   <dl className="mt-2 grid grid-cols-2 md:grid-cols-4 gap-2 text-sm">
                     <Fact align={start} label={t('errorsPage.itemSource')} value={translateDynamic(t, 'itemSource', item.source)} />
                     <Fact align={start} label={t('errorsPage.itemAttempts')} value={formatNumber(item.attempts, locale)} />
-                    <Fact align={start} label={t('errorsPage.itemLastResult')} value={item.last_attempt_result ? <span title={item.last_attempt_result}>{retryResultText(t, item.last_attempt_result)}</span> : '—'} />
+                    <Fact align={start} label={t('errorsPage.itemLastResult')} value={item.last_attempt_result ? <Tip help="errors.retry-result" detail={item.last_attempt_result}>{retryResultText(t, item.last_attempt_result)}</Tip> : '—'} />
                     <Fact align={start} label={t('errorsPage.lastSeen')} value={<LocalTime value={item.updated_at} withTime />} />
                   </dl>
                   <div className="mt-3 flex flex-wrap items-center gap-3">
@@ -265,17 +269,16 @@ export default async function ErrorGroupPage({ params, searchParams }: PageProps
             )}
           </nav>
         )}
-      </section>
+      </HelpCard>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <section className={`${cardClass} lg:col-span-2`} aria-labelledby="timeline-heading">
+        <HelpCard help="errors.occurrences" className={`${cardClass} lg:col-span-2`} aria-labelledby="timeline-heading">
           <h2 id="timeline-heading" className="text-lg font-semibold text-fg mb-4">
             {t('errorsPage.timeline')}
           </h2>
           <HourlyChart
             hours={hourly}
             label={t('errorsPage.timeline')}
-            barTitle={(h) => fillNodes(t('errorsPage.timelineHour'), { hour: <LocalTime value={hourDate(h.hour).toISOString()} withTime />, count: formatNumber(h.occurrences, locale) })}
             locale={locale}
             hourLabel={(hour) => <LocalHour value={hourDate(hour).toISOString()} />}
             tableLabel={t('errorsPage.timelineTable')}
@@ -284,8 +287,8 @@ export default async function ErrorGroupPage({ params, searchParams }: PageProps
             countHeading={t('errorsPage.colOccurrences')}
             emptyText={t('errorsPage.timelineEmpty')}
           />
-        </section>
-        <section className={cardClass} aria-labelledby="releases-heading">
+        </HelpCard>
+        <HelpCard help="errors.releases" className={cardClass} aria-labelledby="releases-heading">
           <h2 id="releases-heading" className="text-lg font-semibold text-fg mb-4">
             {t('errorsPage.releases')}
           </h2>
@@ -309,28 +312,28 @@ export default async function ErrorGroupPage({ params, searchParams }: PageProps
               ))}
             </ul>
           )}
-        </section>
+        </HelpCard>
       </div>
 
       {origins && <OriginBreakdown origins={origins} t={t} locale={locale} />}
 
-      <section className={cardClass} aria-labelledby="stack-heading">
+      <HelpCard help="errors.stack" className={cardClass} aria-labelledby="stack-heading">
         <h2 id="stack-heading" className="text-lg font-semibold text-fg mb-1">
           {t('errorsPage.stack')}
         </h2>
         {stack ? (
           <>
             <p className="text-sm text-fg-muted mb-3">{latest?.symbolicated_stack ? t('errorsPage.stackSymbolicated') : t('errorsPage.stackRaw')}</p>
-            <pre className="bg-surface-2 border border-border rounded p-4 text-xs font-mono text-fg whitespace-pre-wrap break-words [overflow-wrap:anywhere]" dir="ltr" data-testid="error-stack">
+            <pre data-help-exempt="a code block inside the Stack trace card" className="bg-surface-2 border border-border rounded p-4 text-xs font-mono text-fg whitespace-pre-wrap break-words [overflow-wrap:anywhere]" dir="ltr" data-testid="error-stack">
               {stack}
             </pre>
           </>
         ) : (
           <p className="text-fg-muted">{t('errorsPage.noStack')}</p>
         )}
-      </section>
+      </HelpCard>
 
-      <section className={cardClass} aria-labelledby="samples-heading">
+      <HelpCard help="errors.samples" className={cardClass} aria-labelledby="samples-heading">
         <h2 id="samples-heading" className="text-lg font-semibold text-fg mb-4">
           {t('errorsPage.samples')}
         </h2>
@@ -343,9 +346,9 @@ export default async function ErrorGroupPage({ params, searchParams }: PageProps
             ))}
           </ul>
         )}
-      </section>
+      </HelpCard>
 
-      <section className={cardClass} aria-labelledby="activity-heading">
+      <HelpCard help="errors.activity" className={cardClass} aria-labelledby="activity-heading">
         <h2 id="activity-heading" className="text-lg font-semibold text-fg mb-4">
           {t('errorsPage.activity')}
         </h2>
@@ -358,7 +361,7 @@ export default async function ErrorGroupPage({ params, searchParams }: PageProps
             ))}
           </ol>
         )}
-      </section>
+      </HelpCard>
     </div>
   );
 }
@@ -613,7 +616,7 @@ function originFacts(o: RequestOrigin, t: Translator, locale: Locale): [string, 
 function OriginBreakdown({ origins, t, locale }: { origins: { surface: string; samples: number }[]; t: Translator; locale: Locale }) {
   const total = origins.reduce((n, o) => n + o.samples, 0);
   return (
-    <section className={cardClass} aria-labelledby="origins-heading" data-testid="error-origins">
+    <HelpCard help="errors.origins" className={cardClass} aria-labelledby="origins-heading" data-testid="error-origins">
       <h2 id="origins-heading" className="text-lg font-semibold text-fg mb-1">
         {t('errorsPage.origins')}
       </h2>
@@ -624,22 +627,21 @@ function OriginBreakdown({ origins, t, locale }: { origins: { surface: string; s
         <ul className="space-y-3">
           {origins.map((o) => {
             const share = total > 0 ? o.samples / total : 0;
+            const shareText = t('errorsPage.originShare', { count: formatNumber(o.samples, locale), percent: formatNumber(Math.round(share * 100), locale) });
             return (
               <li key={o.surface} className="grid grid-cols-[minmax(0,10rem)_1fr_auto] items-center gap-3 text-sm" data-surface={o.surface}>
                 <Link href={`/errors?origin=${encodeURIComponent(o.surface)}`} className={`${linkClass} truncate`}>
                   {translateDynamic(t, 'originSurface', o.surface)}
                 </Link>
-                <span className="h-2 rounded-full bg-border overflow-hidden" aria-hidden="true">
+                <Tip help="errors.origin-share" icon detail={`${translateDynamic(t, 'originSurface', o.surface)}: ${shareText}`} className="block h-2 rounded-full bg-border overflow-hidden" data-testid="error-origin-bar">
                   <span className="block h-full rounded-full bg-accent" style={{ width: `${Math.max(2, Math.round(share * 100))}%` }} />
-                </span>
-                <span className="tabular-nums text-fg-muted text-end">
-                  {t('errorsPage.originShare', { count: formatNumber(o.samples, locale), percent: formatNumber(Math.round(share * 100), locale) })}
-                </span>
+                </Tip>
+                <span className="tabular-nums text-fg-muted text-end">{shareText}</span>
               </li>
             );
           })}
         </ul>
       )}
-    </section>
+    </HelpCard>
   );
 }

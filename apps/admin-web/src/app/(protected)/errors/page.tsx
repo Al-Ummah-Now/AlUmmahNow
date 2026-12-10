@@ -8,6 +8,7 @@ import { formatNumber, translateDynamic } from '@/i18n/translate';
 import { ErrorAlert, linkClass } from '@/components/ui';
 import { loadErrorsSection } from './load-section';
 import { SectionLoadError } from '@/components/SectionLoadError';
+import { Tip } from '@/components/help/Tip';
 import { ErrorFilterBar } from './ErrorFilterBar';
 import { FailuresSections, hasFailures, loadFailures } from './FailuresSections';
 import { ERRORS_PAGE_SIZE, allErrorsBadgeCount, errorCausesQuery, errorGroupsQuery, errorsHref, hasErrorFilters, isQuiet, needsActionBadgeCount, parseErrorFilters, searchedRef } from './filters';
@@ -113,7 +114,7 @@ export default async function ErrorsPage({ searchParams }: PageProps) {
           data-testid="errors-tab-all"
         >
           {t('errorsPage.tabAll')}
-          {counts && newRecent > 0 && <span className="text-xs rounded-full bg-surface-2 border border-border px-2" data-testid="errors-tab-all-count">{formatNumber(newRecent, locale)}</span>}
+          {counts && newRecent > 0 && <span className="text-xs rounded-full bg-surface-2 border border-border px-2" data-help-exempt="a count inside a tab link: the tab names what it counts" data-testid="errors-tab-all-count">{formatNumber(newRecent, locale)}</span>}
         </Link>
         <Link
           href={errorsHref({ ...filters, needsAction: true, page: 1 })}
@@ -125,7 +126,7 @@ export default async function ErrorsPage({ searchParams }: PageProps) {
         >
           {t('errorsPage.tabNeedsAction')}
           {openCauses > 0 && (
-            <span className="text-xs rounded-full bg-accent text-on-accent px-2" title={t('errorsPage.needsActionBadge', { causes: openCauses })}>
+            <span className="text-xs rounded-full bg-accent text-on-accent px-2" data-help-exempt="a count inside a tab link: its screen reader text says what it counts">
               <span aria-hidden="true">{formatNumber(openCauses, locale)}</span>
               <span className="sr-only">{t('errorsPage.needsActionBadge', { causes: openCauses })}</span>
             </span>
@@ -149,14 +150,14 @@ export default async function ErrorsPage({ searchParams }: PageProps) {
       {((filters.needsAction && !causes) || (!filters.needsAction && !data)) && <SectionLoadError testId="errors-error" message={t('errorsPage.loadFailed')} retry={t('common.retry')} />}
 
       {causes && causes.causes.length === 0 && !(otherFailures && !hasErrorFilters(filters)) && (
-        <div className="bg-surface border border-border rounded-lg p-8 text-center text-fg-muted" data-testid="errors-empty">
+        <div data-help-exempt="an empty state: its text says there is nothing to show" className="bg-surface border border-border rounded-lg p-8 text-center text-fg-muted" data-testid="errors-empty">
           {hasErrorFilters(filters) ? t('errorsPage.empty') : t('errorsPage.emptyNeedsAction')}
         </div>
       )}
       {causes && causes.causes.length > 0 && <NeedsActionCauses data={causes} filters={filters} role={role} t={t} locale={locale} webOrigin={WEB_ORIGIN} />}
 
       {data && data.groups.length === 0 && (
-        <div className="bg-surface border border-border rounded-lg p-8 text-center text-fg-muted" data-testid="errors-empty">
+        <div data-help-exempt="an empty state: its text says there is nothing to show" className="bg-surface border border-border rounded-lg p-8 text-center text-fg-muted" data-testid="errors-empty">
           {t('errorsPage.empty')}
         </div>
       )}
@@ -208,9 +209,9 @@ export default async function ErrorsPage({ searchParams }: PageProps) {
                             )}
                             {!!g.test && <TestChip label={t('errorsPage.test')} />}
                             {isQuiet(g, now) && (
-                              <span className="px-2 py-0.5 rounded bg-surface-2 border border-border text-fg-muted" title={t('errorsPage.quietHint')} data-testid="errors-row-quiet">
+                              <Tip help="errors.quiet" className="px-2 py-0.5 rounded bg-surface-2 border border-border text-fg-muted" data-testid="errors-row-quiet">
                                 {t('errorsPage.quiet')}
-                              </span>
+                              </Tip>
                             )}
                           </span>
                         </div>
@@ -219,7 +220,7 @@ export default async function ErrorsPage({ searchParams }: PageProps) {
                         <Sparkline values={g.daily} label={t('errorsPage.sparkline', { count: total14 })} rtl={locale === 'ar'} />
                       </td>
                       <td className="px-4 py-4 align-top">
-                        <ErrorStatusChip status={g.status} label={translateDynamic(t, 'errorStatus', g.status)} />
+                        <ErrorStatusChip status={g.status} label={translateDynamic(t, 'errorStatus', g.status)} help="errors.status" />
                       </td>
                       <td className="px-4 py-4 align-top text-end tabular-nums">{formatNumber(g.occurrences, locale)}</td>
                       <td className="px-4 py-4 align-top text-end tabular-nums">{formatNumber(g.users, locale)}</td>

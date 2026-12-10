@@ -17,6 +17,7 @@ import { CONTACT_STATUSES } from '../filters';
 import { AssigneePicker } from '../AssigneePicker';
 import { Select } from '@/components/select/Select';
 
+import { HelpCard } from '@/components/help/HelpCard';
 interface Props {
   id: string;
   name: string;
@@ -119,7 +120,7 @@ export function ContactActions({ id, name, locale, assignedToMe, hasAssignee }: 
 
   return (
     <div className="space-y-6">
-      <section className={cardClass} aria-labelledby={`${ids}-manage`} data-testid="contact-actions">
+      <HelpCard help="contact.manage" className={cardClass} aria-labelledby={`${ids}-manage`} data-testid="contact-actions">
         <h2 id={`${ids}-manage`} className="text-lg font-semibold text-fg mb-4">
           {t('contact.manage')}
         </h2>
@@ -241,9 +242,9 @@ export function ContactActions({ id, name, locale, assignedToMe, hasAssignee }: 
             {deleting ? t('contact.working') : t('contact.delete')}
           </button>
         </div>
-      </section>
+      </HelpCard>
 
-      <section className={cardClass} aria-labelledby={`${ids}-reply`} data-testid="contact-reply">
+      <HelpCard help="contact.reply" className={cardClass} aria-labelledby={`${ids}-reply`} data-testid="contact-reply">
         <h2 id={`${ids}-reply`} className="text-lg font-semibold text-fg mb-1">
           {t('contact.replyTitle')}
         </h2>
@@ -284,9 +285,9 @@ export function ContactActions({ id, name, locale, assignedToMe, hasAssignee }: 
             </button>
           </div>
         </form>
-      </section>
+      </HelpCard>
 
-      <section className={cardClass} aria-labelledby={`${ids}-note`}>
+      <HelpCard help="contact.note" className={cardClass} aria-labelledby={`${ids}-note`}>
         <h2 id={`${ids}-note`} className="text-lg font-semibold text-fg mb-3">
           {t('contact.noteTitle')}
         </h2>
@@ -315,7 +316,7 @@ export function ContactActions({ id, name, locale, assignedToMe, hasAssignee }: 
             {working('note') ? t('contact.working') : t('contact.noteAdd')}
           </button>
         </form>
-      </section>
+      </HelpCard>
     </div>
   );
 }

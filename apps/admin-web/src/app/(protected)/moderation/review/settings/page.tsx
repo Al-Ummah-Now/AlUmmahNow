@@ -7,6 +7,7 @@ import { getAdminSession } from '@/lib/auth';
 import { canManageReviewSettings } from '@/lib/roles';
 import { ReviewSettingsForm } from './ReviewSettingsForm';
 
+import { HelpCard } from '@/components/help/HelpCard';
 export const dynamic = 'force-dynamic';
 
 /**
@@ -29,7 +30,7 @@ export default async function ReviewSettingsPage() {
       </Link>
       <h1 className="text-2xl font-bold text-fg">{t('review.settings.title')}</h1>
       {!view && <ErrorAlert testId="review-settings-error">{t('review.settings.failed')}</ErrorAlert>}
-      {view && !view.allowedHere && <p className="rounded border border-border bg-surface-2 p-3 text-fg" data-testid="review-not-here">{t('review.settings.notHere')}</p>}
+      {view && !view.allowedHere && <HelpCard as="p" help="moderation.review-not-here" className="rounded border border-border bg-surface-2 p-3 text-fg" data-testid="review-not-here">{t('review.settings.notHere')}</HelpCard>}
       {view && !canEdit && <p className="text-fg-subtle" data-testid="review-settings-read-only">{t('review.settings.readOnly')}</p>}
       {view && <ReviewSettingsForm initial={view.settings} canEdit={canEdit} />}
     </div>

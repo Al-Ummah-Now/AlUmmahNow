@@ -18,6 +18,7 @@ import { ErrorAlert, fieldClass, primaryButtonClass, secondaryButtonClass } from
 import { logger } from '@/lib/logger-client';
 import { Select } from '@/components/select/Select';
 import { Sep } from '@/components/Sep';
+import { Tip } from '@/components/help/Tip';
 
 const pct = (confidence: number | null) => (confidence === null ? null : Math.round(confidence * 100));
 
@@ -201,17 +202,17 @@ export function CategorySuggestionsReview({
                           {confidence !== null && (
                             <div className="mt-1">
                               <span className="text-fg-muted">{t('categorySuggestions.confidence', { value: confidence })}</span>
-                              <div className="mt-1 h-1.5 w-24 bg-surface-2 rounded" role="presentation">
+                              <Tip as="div" help="category-suggestions.confidence" icon detail={t('categorySuggestions.confidence', { value: confidence })} className="mt-1 h-1.5 w-24 bg-surface-2 rounded" data-testid="category-confidence-bar">
                                 <div className="h-1.5 bg-accent rounded" style={{ width: `${confidence}%` }} />
-                              </div>
+                              </Tip>
                             </div>
                           )}
                           {item.options.length > 1 && (
                             <div className="mt-2 flex flex-wrap gap-1" aria-label={t('categorySuggestions.options')}>
                               {item.options.slice(1).map((o) => (
-                                <span key={o.category} className="px-2 py-0.5 rounded bg-surface-2 text-fg-muted text-xs">
+                                <Tip key={o.category} help="category-suggestions.other-option" className="px-2 py-0.5 rounded bg-surface-2 text-fg-muted text-xs">
                                   {categoryLabel(o.category, locale, categories)}<Sep />{pct(o.confidence)}%
-                                </span>
+                                </Tip>
                               ))}
                             </div>
                           )}

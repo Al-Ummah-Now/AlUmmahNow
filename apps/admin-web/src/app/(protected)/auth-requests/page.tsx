@@ -9,6 +9,8 @@ import { logger } from '@/lib/logger';
 import { Select } from '@/components/select/Select';
 
 import { LocalTime } from '@/components/LocalTime';
+import { HelpCard } from '@/components/help/HelpCard';
+import { Tip } from '@/components/help/Tip';
 export const dynamic = 'force-dynamic';
 
 /** Every moderation request sent to auth, newest first, with live status. */
@@ -57,7 +59,7 @@ export default async function AuthRequestsPage({ searchParams }: { searchParams:
       )}
       {list && list.requests.length === 0 && <p className="text-fg-muted" data-testid="auth-requests-empty">{t('authRequests.empty')}</p>}
       {list && list.requests.length > 0 && (
-        <div className={`relative ${cardClass} overflow-x-auto p-0`}>
+        <HelpCard as="div" help="auth-requests.list" className={`relative ${cardClass} overflow-x-auto p-0`}>
           <table className="w-full text-sm" data-testid="auth-requests-table">
             <thead className="text-start text-fg-muted">
               <tr>
@@ -78,18 +80,18 @@ export default async function AuthRequestsPage({ searchParams }: { searchParams:
                   <td className="p-3">{translateDynamic(t, 'authRequests.actions', r.action)}</td>
                   <td className="p-3">
                     {r.delivery.status === 'sent' && r.status ? (
-                      <AuthRequestStatusChip status={r.status} label={translateDynamic(t, 'authRequests.status', r.status)} />
+                      <AuthRequestStatusChip status={r.status} help="auth-requests.status" label={translateDynamic(t, 'authRequests.status', r.status)} />
                     ) : (
-                      <DeliveryChip status={r.delivery.status} label={translateDynamic(t, 'authRequests.delivery', r.delivery.status)} />
+                      <DeliveryChip status={r.delivery.status} help="auth-requests.delivery" label={translateDynamic(t, 'authRequests.delivery', r.delivery.status)} />
                     )}
-                    {authRequestNeedsAttention(r) && r.delivery.status !== 'failed' && <span className="ms-1 text-danger-fg">!</span>}
+                    {authRequestNeedsAttention(r) && r.delivery.status !== 'failed' && <Tip help="auth-requests.needs-attention" className="ms-1 text-danger-fg" data-testid="auth-request-attention">!</Tip>}
                   </td>
                   <td className="p-3 text-fg-muted">{r.decisionNote ?? '—'}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-        </div>
+        </HelpCard>
       )}
     </div>
   );

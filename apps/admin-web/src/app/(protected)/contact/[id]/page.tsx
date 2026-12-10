@@ -20,6 +20,7 @@ import { ContactLiveProvider, ContactLiveStatusChip, ContactMessageArticle } fro
 
 import { LocalTime } from '@/components/LocalTime';
 import { Sep } from '@/components/Sep';
+import { HelpCard } from '@/components/help/HelpCard';
 export const dynamic = 'force-dynamic';
 
 interface PageProps {
@@ -85,7 +86,7 @@ export default async function ContactMessagePage({ params }: PageProps) {
       )}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
-          <ContactMessageArticle className={`${cardClass} min-w-0`} data-testid="contact-message" data-message-id={m.id}>
+          <ContactMessageArticle className={`${cardClass} min-w-0`} data-testid="contact-message" data-message-id={m.id} help="contact.message">
             <div className="flex flex-wrap justify-between items-start gap-3 mb-4">
               <div className="min-w-0">
                 {/* The block keeps the page's direction, so a name in the other script lines up with the line below; <bdi> isolates the name itself */}
@@ -104,7 +105,7 @@ export default async function ContactMessagePage({ params }: PageProps) {
               </div>
               <span className="flex flex-wrap gap-2">
                 <ContactLiveStatusChip />
-                {m.send_failed_at && <ContactStatusChip status="send_failed" label={t('contact.sendFailed')} large />}
+                {m.send_failed_at && <ContactStatusChip status="send_failed" label={t('contact.sendFailed')} large help="contact.send-failed" />}
               </span>
             </div>
             <p className="text-fg whitespace-pre-wrap break-words leading-7" dir="auto" data-testid="contact-message-body">
@@ -112,7 +113,7 @@ export default async function ContactMessagePage({ params }: PageProps) {
             </p>
           </ContactMessageArticle>
 
-          <section className={cardClass} aria-labelledby="contact-thread">
+          <HelpCard help="contact.thread" className={cardClass} aria-labelledby="contact-thread">
             <h2 id="contact-thread" className="text-lg font-semibold text-fg mb-4">
               {t('contact.thread')}
             </h2>
@@ -160,7 +161,7 @@ export default async function ContactMessagePage({ params }: PageProps) {
                 ))}
               </ol>
             )}
-          </section>
+          </HelpCard>
         </div>
 
         <div className="space-y-6">
@@ -172,7 +173,7 @@ export default async function ContactMessagePage({ params }: PageProps) {
             hasAssignee={!!m.assignee_id}
           />
 
-          <section className={cardClass} aria-labelledby="contact-details">
+          <HelpCard help="contact.details" className={cardClass} aria-labelledby="contact-details">
             <h2 id="contact-details" className="text-lg font-semibold text-fg mb-4">
               {t('contact.details')}
             </h2>
@@ -274,7 +275,7 @@ export default async function ContactMessagePage({ params }: PageProps) {
                 </dd>
               </div>
             </dl>
-          </section>
+          </HelpCard>
         </div>
       </div>
     </div>

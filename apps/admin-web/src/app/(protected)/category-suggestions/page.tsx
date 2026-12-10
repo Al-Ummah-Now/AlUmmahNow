@@ -1,7 +1,7 @@
 import { PriorityTabs } from '@/components/PriorityTabs';
 import { shownViews } from '@/lib/list/shown-views';
 import Link from '@/components/AppLink';
-import { formatMoney, VIDEO_CATEGORIES } from '@al-ummah/shared-types';
+import { formatMoney, formatPercent, VIDEO_CATEGORIES } from '@al-ummah/shared-types';
 import { listVideoCategoriesAdmin } from '@/lib/api/categories';
 import { getCategorySuggestionStats, listCategorySuggestions } from '@/lib/api/admin';
 import type { CategorySuggestionList, CategorySuggestionQueue, CategorySuggestionStats } from '@/lib/api/types';
@@ -15,6 +15,8 @@ import { CategorizeSettings, CategoryBackfill } from './CategorizeControls';
 import { featureStates, type FeatureStates } from '@/lib/features/states';
 import { Select } from '@/components/select/Select';
 
+import { HelpCard } from '@/components/help/HelpCard';
+import { Tip } from '@/components/help/Tip';
 export const dynamic = 'force-dynamic';
 
 const PAGE_SIZE = 25;
@@ -75,7 +77,7 @@ export default async function CategorySuggestionsPage({ searchParams }: PageProp
 
       {stats && (
         <div className="grid gap-6 lg:grid-cols-3">
-          <section className={`${cardClass} lg:col-span-2`} aria-labelledby="explore-stats-title" data-testid="category-explore-stats">
+          <HelpCard help="category-suggestions.explore" className={`${cardClass} lg:col-span-2`} aria-labelledby="explore-stats-title" data-testid="category-explore-stats">
             <h2 id="explore-stats-title" className="font-semibold text-fg">{t('categorySuggestions.exploreTitle')}</h2>
             <p className="text-sm text-fg-muted mt-1">{t('categorySuggestions.exploreHint')}</p>
             <ul className="mt-4 grid gap-2 sm:grid-cols-2">
@@ -94,8 +96,8 @@ export default async function CategorySuggestionsPage({ searchParams }: PageProp
                 {t('categorySuggestions.exploreUncategorized', { count: n(stats.publicUncategorized) })}
               </p>
             )}
-          </section>
-          <section className={cardClass} aria-labelledby="categorize-usage-title" data-testid="categorize-usage">
+          </HelpCard>
+          <HelpCard help="category-suggestions.usage" className={cardClass} aria-labelledby="categorize-usage-title" data-testid="categorize-usage">
             <div className="flex flex-wrap justify-between gap-2">
               <h2 id="categorize-usage-title" className="font-semibold text-fg">{t('categorySuggestions.usageTitle')}</h2>
               <span className={stats.config.enabled ? 'text-fg' : 'text-fg-muted'} data-testid="categorize-enabled-state" data-enabled={String(stats.config.enabled)}>
@@ -111,11 +113,21 @@ export default async function CategorySuggestionsPage({ searchParams }: PageProp
               })}
             </p>
             {stats.config.dailyNeuronCap > 0 && (
-              <div className="mt-2 h-2 bg-surface-2 rounded" role="presentation">
+              <Tip
+                as="div"
+                help="category-suggestions.usage-bar"
+                className="mt-2 h-2 bg-surface-2 rounded"
+                role="meter"
+                aria-valuemin={0}
+                aria-valuemax={stats.config.dailyNeuronCap}
+                aria-valuenow={Math.min(stats.config.dailyNeuronCap, Math.round(stats.usage.neurons))}
+                detail={formatPercent(locale, Math.min(1, stats.usage.neurons / stats.config.dailyNeuronCap))}
+                data-testid="categorize-usage-meter"
+              >
                 <div className="h-2 bg-accent rounded" style={{ width: `${Math.min(100, (stats.usage.neurons / stats.config.dailyNeuronCap) * 100)}%` }} />
-              </div>
+              </Tip>
             )}
-          </section>
+          </HelpCard>
         </div>
       )}
 
@@ -133,7 +145,7 @@ export default async function CategorySuggestionsPage({ searchParams }: PageProp
           label: t(`categorySuggestions.view_${v.id}`),
           href: href({ view: v.id }),
           current: v.id === view,
-          extra: v.count === undefined ? undefined : <span className="text-xs rounded bg-surface-2 px-1.5 py-0.5" data-pill="plain" data-testid={`category-tab-count-${v.id}`}>{n(v.count)}</span>,
+          extra: v.count === undefined ? undefined : <span className="text-xs rounded bg-surface-2 px-1.5 py-0.5" data-pill="plain" data-help-exempt="the tab's count, named by the tab" data-testid={`category-tab-count-${v.id}`}>{n(v.count)}</span>,
           extraKey: String(v.count ?? ''),
         }))}
       />

@@ -3,6 +3,8 @@
  * They take already-translated strings so they stay i18n-agnostic.
  */
 import type { ReportStatus } from '@al-ummah/shared-types';
+import { Tip } from '@/components/help/Tip';
+import type { HelpId } from '@/lib/help/ids';
 
 export function ErrorAlert({ children, testId }: { children: React.ReactNode; testId?: string }) {
   return (
@@ -23,13 +25,21 @@ const chipClasses: Record<ReportStatus, string> = {
   dismissed: 'bg-chip-dismissed-bg text-chip-dismissed-fg',
 };
 
-export function StatusChip({ status, label, large = false }: { status: ReportStatus; label: string; large?: boolean }) {
+/**
+ * A report's status in words. With `help` (a help id) it explains itself on hover, focus or tap, with a
+ * link to the admin help (owner rule 2026-12-09: every tag has a tooltip).
+ */
+export function StatusChip({ status, label, large = false, help }: { status: ReportStatus; label: string; large?: boolean; help?: HelpId }) {
+  const className = `${large ? 'px-3 py-1' : 'px-2 py-1 text-sm'} rounded font-medium ${chipClasses[status] ?? chipClasses.dismissed}`;
+  if (help) {
+    return (
+      <Tip help={help} className={className} data-testid="status-chip" data-status={status}>
+        {label}
+      </Tip>
+    );
+  }
   return (
-    <span
-      data-testid="status-chip"
-      data-status={status}
-      className={`${large ? 'px-3 py-1' : 'px-2 py-1 text-sm'} rounded font-medium ${chipClasses[status] ?? chipClasses.dismissed}`}
-    >
+    <span data-testid="status-chip" data-status={status} className={className}>
       {label}
     </span>
   );
@@ -44,14 +54,18 @@ const contactChipClasses: Record<string, string> = {
   send_failed: 'bg-danger-bg text-danger-fg',
 };
 
-/** Contact message status (new, open, replied, closed, spam). */
-export function ContactStatusChip({ status, label, large = false }: { status: string; label: string; large?: boolean }) {
+/** Contact message status (new, open, replied, closed, spam). With `help`, a tooltip says what it means. */
+export function ContactStatusChip({ status, label, large = false, help }: { status: string; label: string; large?: boolean; help?: HelpId }) {
+  const className = `${large ? 'px-3 py-1' : 'px-2 py-1 text-sm'} rounded font-medium whitespace-nowrap ${contactChipClasses[status] ?? chipClasses.dismissed}`;
+  if (help) {
+    return (
+      <Tip help={help} className={className} data-testid="contact-status-chip" data-status={status}>
+        {label}
+      </Tip>
+    );
+  }
   return (
-    <span
-      data-testid="contact-status-chip"
-      data-status={status}
-      className={`${large ? 'px-3 py-1' : 'px-2 py-1 text-sm'} rounded font-medium whitespace-nowrap ${contactChipClasses[status] ?? chipClasses.dismissed}`}
-    >
+    <span data-testid="contact-status-chip" data-status={status} className={className}>
       {label}
     </span>
   );

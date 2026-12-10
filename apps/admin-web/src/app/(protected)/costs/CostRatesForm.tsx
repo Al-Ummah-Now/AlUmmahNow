@@ -19,6 +19,7 @@ import { FeedbackLine, useCostAction } from './useCostAction';
 import { rateNameKey, ratesByGroup, ratesFormOf, ratesInputOf, rateUnit, type RatesForm, type RatesProblem, type ScheduledRow } from './rates-form';
 import { HelpCard } from '@/components/help/HelpCard';
 
+import { Tip } from '@/components/help/Tip';
 const EMPTY_ROW = (key: CostRateKey = 'r2_storage_gb'): ScheduledRow => ({ effectiveDate: '', key, value: '', note: '' });
 
 export function CostRatesForm({ view }: { view: CostRatesView }) {
@@ -101,7 +102,7 @@ export function CostRatesForm({ view }: { view: CostRatesView }) {
                     <div className={cell}>
                       <span className="text-xs text-fg-muted md:hidden">{t('costs.rates.colEffective')}: </span>
                       <span data-testid={`costs-rate-${k}-effective`}>{price(k, view.effective[k])}</span>
-                      {view.effective[k] !== view.defaults[k] && <span className="ms-1 whitespace-nowrap rounded bg-chip-resolved-bg px-1.5 py-0.5 text-xs font-medium text-chip-resolved-fg">{t('costs.rates.overridden')}</span>}
+                      {view.effective[k] !== view.defaults[k] && <Tip help="costs.rate-changed" className="ms-1 whitespace-nowrap rounded bg-chip-resolved-bg px-1.5 py-0.5 text-xs font-medium text-chip-resolved-fg">{t('costs.rates.overridden')}</Tip>}
                     </div>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">

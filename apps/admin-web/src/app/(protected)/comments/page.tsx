@@ -68,8 +68,8 @@ export default async function CommentsPage({ searchParams }: { searchParams: Pro
                     <td role="cell" className={cardTable.cell}>
                       <p className="text-fg text-sm whitespace-pre-wrap break-words max-w-prose"><bdi>{c.text}</bdi></p>
                       <div className="mt-1 flex flex-wrap gap-1">
-                        {c.parentId && <Chip tone="neutral">{t('comments.reply')}</Chip>}
-                        {c.isHidden && <Chip tone="bad">{t('comments.hidden')}</Chip>}
+                        {c.parentId && <Chip tone="neutral" help="comments.reply">{t('comments.reply')}</Chip>}
+                        {c.isHidden && <Chip tone="bad" help="comments.hidden">{t('comments.hidden')}</Chip>}
                       </div>
                       {/* Phone: the video, the author and the date (their columns are hidden) */}
                       <MetaLine locale={locale}

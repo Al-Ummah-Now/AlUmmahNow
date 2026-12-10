@@ -97,7 +97,7 @@ export function TimeZoneField({ value, zones, onChange, testId }: { value: strin
         <span id={`${ids}-tz-current`} className="sr-only">
           {current.id}
         </span>
-        <div
+        <div data-help-exempt="a dropdown list of time zones, not a card"
           hidden={!open}
           className="aun-glass-panel absolute start-0 top-full z-30 mt-1 w-full min-w-72 overflow-hidden !rounded-[var(--aun-radius-menu)]"
           onMouseDown={(e) => e.preventDefault()}
@@ -118,7 +118,7 @@ export function TimeZoneField({ value, zones, onChange, testId }: { value: strin
                 <span className="flex min-w-0 flex-col">
                   <span className="truncate text-fg" dir="auto">
                     {z.city}
-                    {z.id === value && <span className="ms-2 rounded-full border border-border bg-surface-2 px-2 text-xs text-fg-muted">{t('autocomplete.current')}</span>}
+                    {z.id === value && <span data-help-exempt="a mark inside a list option: the option names the current zone" className="ms-2 rounded-full border border-border bg-surface-2 px-2 text-xs text-fg-muted">{t('autocomplete.current')}</span>}
                   </span>
                   {z.name && (
                     <span className="truncate text-xs text-fg-muted" dir="auto">

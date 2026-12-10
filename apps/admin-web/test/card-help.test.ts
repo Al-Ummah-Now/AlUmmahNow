@@ -42,7 +42,7 @@ describe('help ids: one registry, every text in both languages', () => {
     assert.ok(ids.length > 50);
     assert.equal(new Set(ids.map((x) => x.id)).size, ids.length);
     for (const x of ids) {
-      assert.match(x.id, /^[a-z]+\.[a-z0-9]+(-[a-z0-9]+)*$/, x.id);
+      assert.match(x.id, /^[a-z]+(-[a-z]+)*\.[a-z0-9]+(-[a-z0-9]+)*$/, x.id);
       assert.deepEqual(parseHelpId(x.id), x);
     }
     assert.equal(parseHelpId('costs.nope'), null);
@@ -382,6 +382,19 @@ describe('coverage: every card, tag, icon, colour, bar and chart on the covered 
     assert.deepEqual(scan('<TimeSeriesChart help="operations.metric-chart" title="t" />'), []);
     assert.deepEqual(scan('<Chip tone="bad">Failed</Chip>'), ['chip']);
     assert.deepEqual(scan('<Chip tone="bad" help="operations.job-status">Failed</Chip>'), []);
+    // A status chip coloured from a lookup, and a bar's fill, are signs too
+    assert.deepEqual(scan('<span className={`rounded px-2 py-0.5 font-medium ${WORKFLOW_STATUS_CHIP[s]}`}>Approved</span>'), ['sign']);
+    assert.deepEqual(scan('<div className="h-2 rounded bg-surface-2"><div className="h-2 bg-accent rounded" style={{ width: `${p}%` }} /></div>'), ['sign']);
+    assert.deepEqual(scan('<DeliveryChip status={s} label={l} />'), ['chip']);
+    assert.deepEqual(scan('<DeliveryChip status={s} label={l} help="auth-requests.delivery" />'), []);
+    // A card component that takes the help id renders its own HelpCard
+    assert.deepEqual(scan('<ContactMessageArticle className={cardClass} help="contact.message">x</ContactMessageArticle>'), []);
+  });
+
+  it('a comment between props never hides the rest of the tag', () => {
+    const src = `<Actions\n  // the route's own check\n  can={can}\n/>\n<section className={cardClass}><h2>x</h2></section>`;
+    assert.deepEqual(scan(src), ['card']);
+    assert.deepEqual(scan(`<Actions\n  /* it's fine */\n  can={can}\n/>`), []);
   });
 
   it('a card that is a <dt>/<dd> group in a <dl> takes dl, so its "!" is not a stray child of the group', () => {

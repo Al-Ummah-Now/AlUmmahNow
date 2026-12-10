@@ -519,7 +519,6 @@ describe('Segmented bars and admin charts wire the categorical palette tokens', 
       React.createElement(HourlyChart, {
         hours: [{ hour: '2026-12-06T00:00:00Z', occurrences: 5 }],
         label: 'Hourly',
-        barTitle: () => '5',
         locale: 'en',
         hourLabel: () => '00:00',
         tableLabel: 'Table',

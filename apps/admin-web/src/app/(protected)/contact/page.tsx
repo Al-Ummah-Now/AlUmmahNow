@@ -105,7 +105,7 @@ export default async function ContactInboxPage({ searchParams }: PageProps) {
       )}
 
       {data && data.messages.length === 0 && (
-        <div className="bg-surface border border-border rounded-lg p-8 text-center text-fg-muted mt-4" data-testid="contact-empty">
+        <div data-help-exempt="empty state, not a card" className="bg-surface border border-border rounded-lg p-8 text-center text-fg-muted mt-4" data-testid="contact-empty">
           {t('contact.empty')}
         </div>
       )}

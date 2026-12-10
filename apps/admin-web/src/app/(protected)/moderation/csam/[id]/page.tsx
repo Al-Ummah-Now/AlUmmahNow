@@ -16,6 +16,8 @@ import { numberFormat } from '@al-ummah/shared-types';
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
 import { Sep } from '@/components/Sep';
+import { HelpCard } from '@/components/help/HelpCard';
+import { Tip } from '@/components/help/Tip';
 export const dynamic = 'force-dynamic';
 
 const DOWNLOAD_ERRORS = new Set(['evidence_deleted', 'evidence_key_missing', 'not_found']);
@@ -48,9 +50,9 @@ export default async function CsamCasePage({ params, searchParams }: { params: P
         <h1 className="text-3xl font-bold text-fg mt-2">{t('csamPage.caseTitle')}</h1>
         <p className="text-fg-muted break-all mt-1" data-testid="csam-case-url"><bdi dir="ltr">{c.matchedUrl}</bdi></p>
         <p className="mt-2 flex flex-wrap items-center gap-2">
-          <span className={`inline-block rounded border px-2 py-0.5 text-sm font-medium ${CSAM_TONE_CLASS[CSAM_STATUS_TONE[c.status]]}`} data-testid="csam-case-status" data-status={c.status}>
+          <Tip help="moderation.csam-status" className={`inline-block rounded border px-2 py-0.5 text-sm font-medium ${CSAM_TONE_CLASS[CSAM_STATUS_TONE[c.status]]}`} data-testid="csam-case-status" data-status={c.status}>
             {t(`csamPage.statuses.${c.status}` as MessageKey)}
-          </span>
+          </Tip>
           <span className="text-sm text-fg-muted">{fillNodes(t('csamPage.detail.sourceDetected', { source: t(`csamPage.sources.${c.source}` as MessageKey) }), { date: <LocalTime value={c.detectedAt} withTime /> })}</span>
         </p>
       </div>
@@ -59,29 +61,29 @@ export default async function CsamCasePage({ params, searchParams }: { params: P
 
       {can.map && <MapForm caseId={c.id} />}
 
-      <section className={cardClass} aria-labelledby="csam-takedown-title" data-testid="csam-takedown">
+      <HelpCard help="moderation.csam-takedown" className={cardClass} aria-labelledby="csam-takedown-title" data-testid="csam-takedown">
         <h2 id="csam-takedown-title" className="text-lg font-semibold text-fg mb-3">{t('csamPage.detail.takedownTitle')}</h2>
         <Takedown c={c} t={t} locale={locale} />
         {can.retry && <RetryButton caseId={c.id} />}
-      </section>
+      </HelpCard>
 
       <ReportChecklist caseId={c.id} rows={facts} reported={c.status === 'reported' || c.status === 'closed'} canDownload={can.download} files={c.evidence?.files.map((f) => f.name) ?? []} />
 
       {can.report && <ReportedForm caseId={c.id} reportId={c.reportId} reportedAt={c.reportedAt} timeFixed={can.reportTimeFixed} />}
 
-      <section className={cardClass} aria-labelledby="csam-evidence-title" data-testid="csam-evidence">
+      <HelpCard help="moderation.csam-evidence" className={cardClass} aria-labelledby="csam-evidence-title" data-testid="csam-evidence">
         <h2 id="csam-evidence-title" className="text-lg font-semibold text-fg mb-1">{t('csamPage.evidence.title')}</h2>
         <p className="text-sm text-fg-muted mb-3">{t('csamPage.evidence.note')}</p>
         <Evidence c={c} t={t} locale={locale} />
-      </section>
+      </HelpCard>
 
       {can.hold && <HoldForm caseId={c.id} on={c.legalHold} reason={c.legalHoldReason} />}
 
-      <section className={cardClass} aria-labelledby="csam-log-title" data-testid="csam-log">
+      <HelpCard help="moderation.csam-access-log" className={cardClass} aria-labelledby="csam-log-title" data-testid="csam-log">
         <h2 id="csam-log-title" className="text-lg font-semibold text-fg mb-1">{t('csamPage.log.title')}</h2>
         <p className="text-sm text-fg-muted mb-3">{t('csamPage.log.note')}</p>
         {log === null ? <ErrorAlert>{t('csamPage.log.loadFailed')}</ErrorAlert> : <AccessLog entries={log} t={t} locale={locale} />}
-      </section>
+      </HelpCard>
     </div>
   );
 }

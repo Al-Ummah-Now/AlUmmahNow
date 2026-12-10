@@ -16,6 +16,7 @@ import { ReportReview } from './ReportReview';
 
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
+import { HelpCard } from '@/components/help/HelpCard';
 export const dynamic = 'force-dynamic';
 
 interface PageProps {
@@ -62,10 +63,10 @@ export default async function ReportDetailPage({ params }: PageProps) {
       {report && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2">
-            <div className={cardClass} data-testid="report-details">
+            <HelpCard as="div" help="moderation.report-details" className={cardClass} data-testid="report-details">
               <div className="flex flex-wrap justify-between items-start gap-3 mb-6">
                 <h1 className="text-2xl font-bold text-fg">{t('report.title')}</h1>
-                <StatusChip status={report.status} label={statusLabel} large />
+                <StatusChip status={report.status} label={statusLabel} large help="moderation.report-status" />
               </div>
 
               <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -130,7 +131,7 @@ export default async function ReportDetailPage({ params }: PageProps) {
                   )}
                 </div>
               )}
-            </div>
+            </HelpCard>
           </div>
 
           <div className="lg:col-span-1">
@@ -142,10 +143,10 @@ export default async function ReportDetailPage({ params }: PageProps) {
                 <ReportActions reportId={report.id} entityType={report.entity_type} outcomes={data?.outcomes ?? []} />
               </>
             ) : (
-              <div className={cardClass} data-testid="report-closed">
+              <HelpCard as="div" help="moderation.report-closed" className={cardClass} data-testid="report-closed">
                 <h2 className="text-lg font-semibold text-fg mb-4">{t('report.closedTitle')}</h2>
                 <p className="text-fg-muted">{t('report.closedDescription', { status: statusLabel })}</p>
-              </div>
+              </HelpCard>
             )}
           </div>
         </div>

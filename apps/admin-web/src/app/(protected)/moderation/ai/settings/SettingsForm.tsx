@@ -13,6 +13,7 @@ import { NumberField } from '@/components/forms/NumberField';
 import { Select } from '@/components/select/Select';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 
+import { HelpCard } from '@/components/help/HelpCard';
 const CATEGORIES = [...Object.keys(LLAMA_GUARD_CATEGORIES), ...MODERATION_EXTENSION_CATEGORIES];
 type Policy = Partial<ModerationCategoryPolicy>;
 
@@ -81,7 +82,7 @@ export function SettingsForm({ initial }: { initial: AiConfigView }) {
       {readOnly && <p className="text-fg-muted" data-testid="ai-config-readonly">{t('ai.readOnly')}</p>}
       {error && <ErrorAlert testId="ai-config-save-error">{error}</ErrorAlert>}
 
-      <section id={settingAnchorId('ai-moderation-caps')} className={`${cardClass} ${SETTING_SECTION_CLASS} space-y-4`}>
+      <HelpCard help="moderation.ai-caps" id={settingAnchorId('ai-moderation-caps')} className={`${cardClass} ${SETTING_SECTION_CLASS} space-y-4`}>
         {toggle('ai-enabled-toggle', t('ai.killSwitch'), t('ai.killSwitchHint'), enabled, setEnabled)}
         {toggle('ai-extensions-toggle', t('ai.extensions'), t('ai.extensionsHint'), extensions, setExtensions)}
         <label className="block">
@@ -95,9 +96,9 @@ export function SettingsForm({ initial }: { initial: AiConfigView }) {
           <span className="block text-sm text-fg-muted mt-1">{t('ai.liveChatShareHint')}</span>
         </label>
         <RelatedSettings settingId="ai-moderation-caps" />
-      </section>
+      </HelpCard>
 
-      <section id={settingAnchorId('ai-moderation-policies')} className={`relative ${cardClass} ${SETTING_SECTION_CLASS}`}>
+      <HelpCard help="moderation.ai-policies" id={settingAnchorId('ai-moderation-policies')} className={`relative ${cardClass} ${SETTING_SECTION_CLASS}`}>
         <h2 className="font-semibold text-fg mb-1">{t('ai.policiesTitle')}</h2>
         <p className="text-sm text-fg-muted mb-4">{t('ai.enforceWarning')}</p>
         {/* A table from xl; below it each category is its own block, so no control is cut or scrolled away.
@@ -153,7 +154,7 @@ export function SettingsForm({ initial }: { initial: AiConfigView }) {
           </tbody>
         </table>
         <RelatedSettings settingId="ai-moderation-policies" />
-      </section>
+      </HelpCard>
 
       {!readOnly && (
         <div className="flex items-center gap-4">

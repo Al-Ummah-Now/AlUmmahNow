@@ -11,6 +11,7 @@ import { logger } from '@/lib/logger-client';
 
 import { actionDescription, actionErrorKey, outcomeReasonKey } from './outcomes';
 
+import { HelpCard } from '@/components/help/HelpCard';
 interface ReportActionsProps {
   reportId: string;
   entityType: ReportableEntityType;
@@ -107,7 +108,7 @@ export function ReportActions({ reportId, entityType, outcomes }: ReportActionsP
   };
 
   return (
-    <section className={cardClass} aria-labelledby={groupLabelId} data-testid="report-actions">
+    <HelpCard help="moderation.report-actions" className={cardClass} aria-labelledby={groupLabelId} data-testid="report-actions">
       <h2 id={groupLabelId} className="text-lg font-semibold text-fg mb-4">
         {t('actions.title')}
       </h2>
@@ -172,6 +173,6 @@ export function ReportActions({ reportId, entityType, outcomes }: ReportActionsP
             ? t('actions.confirm', { action: t(selected.label) })
             : t('actions.selectAction')}
       </button>
-    </section>
+    </HelpCard>
   );
 }
