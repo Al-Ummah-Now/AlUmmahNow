@@ -11,7 +11,7 @@
  * service in wrangler (all environments), and report items with that retry
  * spec (docs/features/error-reporting.md).
  */
-import { ADMIN_JOB_PERMISSIONS, CHANNEL_MOVE_MAIL_EVENTS, COST_JOB_KINDS, hasContentPermission, type AdminContentPermission, type NeedsActionRetry, type NeedsActionStatus } from '@al-ummah/shared-types';
+import { ADMIN_JOB_PERMISSIONS, CHANNEL_MOVE_MAIL_EVENTS, COST_JOB_KINDS, hasContentPermission, isSuperAdminActionJob, type AdminContentPermission, type NeedsActionRetry, type NeedsActionStatus } from '@al-ummah/shared-types';
 import type { AdminBindings } from '../base/types';
 import { hasPermission, type Permission } from './roles';
 import { deliveryStatus, recordDelivery, type MailKind } from './contact-store';
@@ -88,12 +88,18 @@ export const SERVICE_RETRIES: Record<string, { binding: keyof AdminBindings; pat
  */
 /**
  * Site permissions a Retry needs on top of errors:manage: a social import sync only for whoever manages sources
- * (super admins); the admin guide's "Sync now" for whoever may sync it (help:sync, as on Help status).
+ * (super admins); the admin guide's "Sync now" for whoever may sync it (help:sync, as on Help status);
+ * an admin job of a kind only super admins act on (shared-types SUPER_ADMIN_ACTION_JOB_KINDS, the
+ * Jobs page rule), or with no kind, needs ops:manage. api-videos refuses those retries as well.
  */
 export function retrySitePermissions(spec: NeedsActionRetry | null): Permission[] {
   if (spec?.kind !== 'service' || spec.service !== 'api-videos') return [];
   if (spec.path === '/internal/media/retry') return ['media:manage'];
   if (spec.path === '/internal/help/sync') return ['help:sync'];
+  if (spec.path === '/internal/admin/jobs/retry') {
+    const kind = (spec.body as { kind?: unknown } | undefined)?.kind;
+    return typeof kind !== 'string' || isSuperAdminActionJob(kind) ? ['ops:manage'] : [];
+  }
   return spec.path === '/internal/admin/import/sources/retry' ? ['import_sources:manage'] : [];
 }
 

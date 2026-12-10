@@ -232,6 +232,29 @@ function publicApp(env: unknown, userId: string | null) {
 		app.request(path, { method, headers: { 'Content-Type': 'application/json', ...headers }, ...(body ? { body: JSON.stringify(body) } : {}) }, env as never);
 }
 
+/**
+ * Holds the first `n` reads whose SQL matches until all n have read: callers that both read before either writes
+ * (a real race, not one left to the scheduler). Returns the restore.
+ */
+function readBarrier(db: SqliteD1, pattern: RegExp, n = 2): () => void {
+	let seen = 0;
+	let open!: () => void;
+	const gate = new Promise<void>((r) => (open = r));
+	const prepare = db.prepare.bind(db);
+	const hold = async <T>(read: Promise<T>): Promise<T> => {
+		const out = await read;
+		if (++seen >= n) open();
+		await gate;
+		return out;
+	};
+	const wrap = (stmt: any): any => ({ bind: (...v: unknown[]) => wrap(stmt.bind(...v)), first: () => hold(stmt.first()), all: () => hold(stmt.all()), run: () => stmt.run() });
+	(db as any).prepare = (sql: string) => (pattern.test(sql) ? wrap(prepare(sql)) : prepare(sql));
+	return () => {
+		(db as any).prepare = prepare;
+		open();
+	};
+}
+
 describe('suspension holds', () => {
 	it('hide on the first hold and restore moderation\'s own decision on the last', () => {
 		const record: Record<string, unknown> = { isHidden: false };
@@ -4041,6 +4064,87 @@ describe('soft deletes (Recently deleted, restore, cleanup)', () => {
 		const net = await runDeletionSafetyNet(env as never);
 		assert.deepEqual(net, { ran: true, lastRunAt: old });
 		void raw;
+	});
+
+	it('a purge job unfinished past the stuck window is cancelled and never reused; the run gets its own job', async () => {
+		const { env, db } = await setup();
+		const zombie = await createJob(env as never, { kind: RETENTION_PURGE_JOB, targetKind: 'video', targetId: 'retention-purge', actorId: 'retention-purge-schedule' });
+		db.db.prepare("UPDATE admin_jobs SET status = 'running', updated_at = ? WHERE id = ?").run(new Date(Date.now() - 2 * 3600_000).toISOString(), zombie.id);
+		const next = await startRetentionPurge(env as never, 'retention-purge-schedule', 'run-6666-7777');
+		assert.deepEqual([next.existing, next.job.id], [false, retentionPurgeJobId('run-6666-7777')]);
+		assert.equal((await getJob(env as never, zombie.id))?.status, 'cancelled');
+		// A job that moved recently is the one at work: a later run reuses it
+		const later = await startRetentionPurge(env as never, 'retention-purge-schedule', 'run-8888-9999');
+		assert.deepEqual([later.existing, later.job.id], [true, next.job.id]);
+	});
+
+	it('a start repeated for a run whose job already finished returns that job, never a second one', async () => {
+		const { env, db } = await setup();
+		const first = await startRetentionPurge(env as never, 'retention-purge-schedule', 'run-aaaa-0001');
+		db.db.prepare("UPDATE admin_jobs SET status = 'succeeded', finished_at = updated_at WHERE id = ?").run(first.job.id);
+		const again = await startRetentionPurge(env as never, 'retention-purge-schedule', 'run-aaaa-0001');
+		assert.deepEqual([again.existing, again.job.id, again.job.status], [true, first.job.id, 'succeeded']);
+		assert.equal((db.db.prepare('SELECT COUNT(*) AS n FROM admin_jobs WHERE kind = ?').get(RETENTION_PURGE_JOB) as { n: number }).n, 1);
+	});
+
+	it('two starts for one run that both find no job (a real race) insert one job: ON CONFLICT DO NOTHING', async () => {
+		const { env, db } = await setup();
+		const release = readBarrier(db, /FROM admin_jobs WHERE id = \?$/);
+		try {
+			const [a, b] = await Promise.all([
+				startRetentionPurge(env as never, 'retention-purge-schedule', 'run-bbbb-0002'),
+				startRetentionPurge(env as never, 'retention-purge-schedule', 'run-bbbb-0002'),
+			]);
+			assert.deepEqual([a.job.id, b.job.id], [retentionPurgeJobId('run-bbbb-0002'), retentionPurgeJobId('run-bbbb-0002')]);
+		} finally {
+			release();
+		}
+		assert.equal((db.db.prepare('SELECT COUNT(*) AS n FROM admin_jobs WHERE kind = ?').get(RETENTION_PURGE_JOB) as { n: number }).n, 1);
+	});
+
+	it('the purge job and the safety net never purge at once: one deletion lease', async () => {
+		const { raw, call, env, db } = await setup({ playlists: { pl1: { id: 'pl1', title: 'Lessons', userId: OWNER, channelId: 'ch1', videos: [] } } });
+		await call('DELETE', '/playlists/pl1');
+		await call('POST', '/deletions/playlist/pl1/purge');
+		const remove = raw.playlists.delete.bind(raw.playlists);
+		let deletes = 0;
+		let entered!: () => void;
+		const inside = new Promise<void>((r) => (entered = r));
+		let letGo!: () => void;
+		const gate = new Promise<void>((r) => (letGo = r));
+		raw.playlists.delete = (async (key: string) => { deletes += 1; entered(); await gate; return remove(key); }) as any;
+		const job = runRetentionPurgeJob(env as never, { id: 'job-lease' } as never);
+		await inside;
+		// The job holds the lease: the safety net does not run, and a second delivery of a job waits
+		assert.deepEqual(await runDeletionSafetyNet(env as never), { ran: false, lastRunAt: null });
+		assert.deepEqual(await runRetentionPurgeJob(env as never, { id: 'job-other' } as never), { later: 60 });
+		letGo();
+		const done = (await job) as { done: true; result: Record<string, number> };
+		assert.equal(done.result.purged, 1);
+		assert.equal(deletes, 1);
+		assert.equal(db.db.prepare("SELECT COUNT(*) AS n FROM search_meta WHERE key = 'admin_deletions:lease'").get()!.n, 0, 'the lease is given back');
+		// A holder that stopped without giving it back loses it once it expires
+		db.db.prepare("INSERT INTO search_meta (key, value, updated_at) VALUES ('admin_deletions:lease', 'gone', ?)").run(Date.now() - 16 * 60_000);
+		assert.equal('done' in (await runRetentionPurgeJob(env as never, { id: 'job-after' } as never)), true);
+		raw.playlists.delete = remove as any;
+	});
+
+	it('two cleanup passes that read the same due row purge it once: the row is claimed before its purge', async () => {
+		const { call, env, db } = await setup({ playlists: { pl1: { id: 'pl1', title: 'Lessons', userId: OWNER, channelId: 'ch1', videos: [] } } });
+		await call('DELETE', '/playlists/pl1');
+		await call('POST', '/deletions/playlist/pl1/purge');
+		let purges = 0;
+		const purge = async () => { purges += 1; return { state: 'purged' as const }; };
+		const release = readBarrier(db, /FROM admin_deletions\s+WHERE purged_at IS NULL AND \(purge_started_at/);
+		let a, b;
+		try {
+			[a, b] = await Promise.all([runDeletionCleanup(env as never, purge), runDeletionCleanup(env as never, purge)]);
+		} finally {
+			release();
+		}
+		assert.deepEqual([a.due, b.due], [1, 1], 'both passes read the row before either claimed it');
+		assert.equal(purges, 1);
+		assert.equal(a.purged + b.purged, 1);
 	});
 
 	it('comments: hidden at once, restorable, removed by the purge', async () => {

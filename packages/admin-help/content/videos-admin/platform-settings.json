@@ -387,7 +387,7 @@
         "ar": "كل خطوة نوع واحد من البيانات. وتحت الشريط تعرض كل خطوة منتهية عدد العناصر التي حذفتها. تنتظر خطوة المرئيات مهمتها في صفحة المهام، فقد تستغرق بضع دقائق."
       },
       "changes": {
-        "en": "Read only. A run left open by a stopped server carries on by itself within five minutes. A videos job that stops moving for 45 minutes fails its step.",
+        "en": "Read only. A run left open by a stopped server carries on by itself within five minutes. A videos job that stops moving for {#45} minutes fails its step.",
         "ar": "للقراءة فقط. والتشغيل الذي يبقى مفتوحًا بسبب توقف الخادم يُكمل تلقائيًا خلال خمس دقائق. ومهمة المرئيات التي تتوقف عن التقدّم {#45} دقيقة تُفشل خطوتها."
       },
       "default": {

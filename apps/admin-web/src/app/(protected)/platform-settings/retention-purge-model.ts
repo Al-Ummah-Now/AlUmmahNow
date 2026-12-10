@@ -98,7 +98,20 @@ export function waitingJobId(run: RetentionPurgeRun): string | null {
 }
 
 /** The view with one run replaced (a start's answer, before the next read). */
-export function withRun(view: RetentionPurgesView | null, run: RetentionPurgeRun): RetentionPurgesView {
+/**
+ * The view with `run` in its purge's place. With no view yet (the first read failed), `canRun` comes from the
+ * session (`mayRun`), so a started run never hides the super admin's buttons.
+ */
+export function withRun(view: RetentionPurgesView | null, run: RetentionPurgeRun, mayRun = false): RetentionPurgesView {
   const runs = { restorable: null, errors: null, ...(view?.runs ?? {}) } as RetentionPurgesView['runs'];
-  return { canRun: view?.canRun ?? false, runs: { ...runs, [run.purge]: run } };
+  return { canRun: view?.canRun ?? mayRun, runs: { ...runs, [run.purge]: run } };
+}
+
+/**
+ * A server action that navigates instead of answering (Next's redirect(): the staff passkey step-up, a fresh
+ * sign-in). Not an error: the browser is leaving for the passkey page.
+ */
+export function isNavigation(error: unknown): boolean {
+  const digest = error && typeof error === 'object' ? (error as { digest?: unknown }).digest : undefined;
+  return typeof digest === 'string' && digest.split(';')[0] === 'NEXT_REDIRECT';
 }

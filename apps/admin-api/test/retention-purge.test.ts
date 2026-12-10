@@ -54,6 +54,10 @@ function fakeVideos(clock: ReturnType<typeof fakeClock>) {
     /** When set, the creator-tiers step waits on it (a step in progress) */
     gate: null as Promise<void> | null,
     reached: null as (() => void) | null,
+    /** When set, the next read of the job waits on it (a slow GET /jobs/:id) */
+    jobGate: null as Promise<void> | null,
+    jobReached: null as (() => void) | null,
+    cancels: 0,
   };
   const job = () => ({ id: 'job-1', kind: RETENTION_PURGE_JOB, status: state.status, result: state.result, lastError: state.lastError, updatedAt: state.updatedAt ?? clock.now().toISOString() });
   const fetcher = {
@@ -75,7 +79,18 @@ function fakeVideos(clock: ReturnType<typeof fakeClock>) {
         }
         return ok({ purged: [], failed: [] });
       }
+      if (path === '/jobs/job-1/cancel' && init.method === 'POST') {
+        state.cancels += 1;
+        state.status = 'cancelled';
+        return ok(job());
+      }
       if (path === '/jobs/job-1') {
+        if (state.jobGate) {
+          const gate = state.jobGate;
+          state.jobGate = null;
+          state.jobReached?.();
+          await gate;
+        }
         if (state.status === 'gone') return new Response(JSON.stringify({ success: false, code: 'not_found', error: 'No such job' }), { status: 404 });
         if (state.status === 'busy') return new Response('busy', { status: 503 });
         return ok(job());
@@ -90,7 +105,39 @@ function fakeVideos(clock: ReturnType<typeof fakeClock>) {
     const reached = new Promise<void>((r) => (state.reached = r));
     return { release, reached };
   };
-  return { fetcher, calls, state, hold };
+  /** Holds the next read of the job until release(); `reached` resolves once the read is in flight. */
+  const holdJob = () => {
+    let release!: () => void;
+    state.jobGate = new Promise<void>((r) => (release = r));
+    const reached = new Promise<void>((r) => (state.jobReached = r));
+    return { release, reached };
+  };
+  return { fetcher, calls, state, hold, holdJob };
+}
+
+/**
+ * Holds the first `n` reads whose SQL matches until all n have read: callers that both read before either writes
+ * (a real race, not one left to the scheduler). Returns the restore.
+ */
+function readBarrier(db: { prepare(sql: string): unknown }, pattern: RegExp, n = 2): () => void {
+  let seen = 0;
+  let open!: () => void;
+  const gate = new Promise<void>((r) => (open = r));
+  const prepare = db.prepare.bind(db);
+  const hold = async <T>(read: Promise<T>): Promise<T> => {
+    const out = await read;
+    seen += 1;
+    if (seen >= n) open();
+    await gate;
+    return out;
+  };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const wrap = (stmt: any): any => ({ ...stmt, bind: (...v: unknown[]) => wrap(stmt.bind(...v)), first: () => hold(stmt.first()), all: () => hold(stmt.all()) });
+  (db as { prepare: (sql: string) => unknown }).prepare = (sql: string) => (pattern.test(sql) ? wrap(prepare(sql)) : prepare(sql));
+  return () => {
+    (db as { prepare: unknown }).prepare = prepare;
+    open();
+  };
 }
 
 /** The status Worker's D1: records the statements and answers with changes per statement. */
@@ -205,12 +252,43 @@ describe('purge runs: start', () => {
     const started = await startPurgeRun(flaky as never, 'errors', 'manual', 'a');
     assert.equal(started.existing, false);
     assert.equal(started.run.status, 'queued');
-    // Both tries refused, a run on record: that one is the answer, not a 500
+    // Both tries refused, and the run that won finished already: it is the answer (not a 500) when it started
+    // after this start began
     refusals = 2;
     await db.prepare("UPDATE retention_purge_runs SET status = 'succeeded'").run();
-    const lost = await startPurgeRun(flaky as never, 'errors', 'manual', 'a');
+    const lost = await startPurgeRun(flaky as never, 'errors', 'manual', 'a', new Date(Date.parse(started.run.createdAt) - 1000));
     assert.equal(lost.existing, true);
     assert.equal(lost.run.id, started.run.id);
+    // ...but an older finished run is not: that is an error, not a run to show
+    refusals = 2;
+    await assert.rejects(startPurgeRun(flaky as never, 'errors', 'manual', 'a', new Date(Date.parse(started.run.createdAt) + 60_000)), /UNIQUE/);
+  });
+
+  it('an insert that fails for any other reason is an error, never swallowed as a race', async () => {
+    const { db } = setup();
+    const broken = {
+      ...db,
+      prepare(sql: string) {
+        const stmt = db.prepare(sql);
+        if (!sql.includes('INSERT INTO retention_purge_runs')) return stmt;
+        return { bind: () => ({ run: async () => { throw new Error('D1_ERROR: Network connection lost'); } }) };
+      },
+    };
+    await assert.rejects(startPurgeRun(broken as never, 'errors', 'manual', 'a'), /Network connection lost/);
+  });
+
+  it('two starts that both find no open run (a real race) make one run: the loser returns the winner', async () => {
+    const { db } = setup();
+    const release = readBarrier(db, /FROM retention_purge_runs WHERE purge = \? AND status IN/);
+    let a, b;
+    try {
+      [a, b] = await Promise.all([startPurgeRun(db as never, 'errors', 'manual', 'a'), startPurgeRun(db as never, 'errors', 'schedule', null)]);
+    } finally {
+      release();
+    }
+    assert.equal(a.run.id, b.run.id);
+    assert.deepEqual([a.existing, b.existing].sort(), [false, true]);
+    assert.equal(((await db.prepare('SELECT COUNT(*) AS n FROM retention_purge_runs').first()) as { n: number }).n, 1);
   });
 
   it('drops finished runs older than 30 days when a new one starts', async () => {
@@ -325,9 +403,11 @@ describe('purge runs: advance', () => {
     clock.tick(RETENTION_PURGE_JOB_STUCK_MS - 60_000);
     assert.equal((await advance(run.id))?.status, 'running', 'inside the window: still waiting');
     clock.tick(2 * 60_000);
+    assert.equal(videos.state.cancels, 0);
     const done = await advance(run.id);
     assert.equal(done?.status, 'failed');
     assert.equal(done?.steps.content?.code, 'job_stuck');
+    assert.equal(videos.state.cancels, 1, 'the stuck job is cancelled, so it never runs beside the next one');
   });
 
   it('a transient error reading the job is waiting, until the job has not been seen for the stuck window', async () => {
@@ -342,6 +422,19 @@ describe('purge runs: advance', () => {
     const stuck = await advance(run.id);
     assert.equal(stuck?.status, 'failed');
     assert.equal(stuck?.steps.content?.code, 'job_stuck');
+  });
+
+  it('with no sighting of the job saved, the stuck window counts from the run as read, not from this claim', async () => {
+    const { db, videos, advance, start, clock } = setup();
+    const { run } = await start('restorable');
+    await advance(run.id);
+    // An older run's row: waiting on its job, last saved 50 minutes ago, no jobSeenAt
+    const old = new Date(clock.t - 50 * 60_000).toISOString();
+    await db.prepare("UPDATE retention_purge_runs SET steps = json_remove(steps, '$.content.jobSeenAt'), updated_at = ? WHERE id = ?").bind(old, run.id).run();
+    videos.state.status = 'busy';
+    const done = await advance(run.id);
+    assert.equal(done?.steps.content?.code, 'job_stuck');
+    assert.equal(done?.steps.content?.jobSeenAt, old);
   });
 
   it('counts items a step could not delete as a partial failure', async () => {
@@ -374,6 +467,51 @@ describe('purge runs: advance', () => {
 });
 
 describe('purge runs: two advancers', () => {
+  it('two advancers that both read a queued run (a real race) claim it once', async () => {
+    const { db, env, videos, start, clock } = setup();
+    const { run } = await start('restorable');
+    const release = readBarrier(db, /FROM retention_purge_runs WHERE id = \?$/);
+    let a, b;
+    try {
+      [a, b] = await Promise.all([advancePurgeRun(env, run.id, { clock: clock.now }), advancePurgeRun(env, run.id, { clock: clock.now })]);
+    } finally {
+      release();
+    }
+    assert.equal(videos.calls.filter((c) => c.path === '/creator-tiers/purge').length, 1, 'one advancer ran the steps');
+    assert.equal(videos.state.starts, 1, 'one videos job');
+    // The winner ran to the videos job; the loser's claim found the run taken and returned it as it stood then
+    const [winner, loser] = a?.step === 'content' ? [a, b] : [b, a];
+    assert.equal(winner?.step, 'content');
+    assert.deepEqual([loser?.status, loser?.stepsDone], ['running', 0]);
+    assert.equal((await getPurgeRun(db as never, run.id))?.stepsDone, 5);
+  });
+
+  it('a read of the job that takes longer than 3 s is never doubled: only STALE_MS takes it over', async () => {
+    const { db, env, videos, start, clock, advance } = setup();
+    const { run } = await start('restorable');
+    await advance(run.id);
+    const held = videos.holdJob();
+    const a = advancePurgeRun(env, run.id, { clock: clock.now });
+    await held.reached;
+    // A is reading the job; the card polls 5 s later
+    clock.tick(5_000);
+    const during = await getPurgeRun(db as never, run.id);
+    assert.equal(during?.steps.content?.checking, true);
+    assert.equal(waitsOnJob(during, clock.t), false);
+    assert.equal(claimable(during, clock.t), false);
+    const b = await advancePurgeRun(env, run.id, { clock: clock.now });
+    assert.equal(b?.steps.content?.checking, true, 'B left it alone');
+    assert.equal(videos.calls.filter((c) => c.path === '/jobs/job-1').length, 1, 'one read in flight');
+    // A read that never comes back is taken over once the run is quiet for STALE_MS
+    assert.equal(claimable(during, clock.t + STALE_MS), true);
+    videos.state.status = 'succeeded';
+    held.release();
+    const done = await a;
+    assert.equal(done?.status, 'succeeded');
+    assert.equal(done?.steps.content?.checking, undefined, 'cleared by the save');
+    assert.equal((await getPurgeRun(db as never, run.id))?.steps.content?.checking, undefined);
+  });
+
   it('an advancer never takes a run another one is running mid-step', async () => {
     const { db, env, videos, start, clock } = setup();
     const { run } = await start('restorable');
@@ -453,6 +591,22 @@ describe('purge runs: schedule and resume', () => {
     assert.equal((await getPurgeRun(db as never, run.id))?.status, 'succeeded');
   });
 
+  it("the schedule and the cron judge and advance on the time they were given, not the Worker's clock", async () => {
+    const { env, db, start, clock } = setup();
+    const { run } = await start('errors');
+    await advancePurgeRun(env, run.id, { clock: clock.now, budgetMs: -1 });
+    // Moved just now by the real clock; ten minutes later by the schedule's
+    const later = new Date(Date.now() + 10 * 60_000);
+    const scheduled = await runScheduledPurge(env, 'errors', later);
+    assert.equal(scheduled?.status, 'succeeded');
+    assert.ok(Date.parse(scheduled!.updatedAt) >= later.getTime(), 'saved on the clock seeded from now');
+    const other = await start('restorable');
+    await advancePurgeRun(env, other.run.id, { clock: clock.now, budgetMs: -1 });
+    assert.equal(await resumeStalePurgeRuns(env, new Date(Date.now() + 10 * 60_000)), 1);
+    const resumed = await getPurgeRun(db as never, other.run.id);
+    assert.notEqual(resumed?.stepsDone, 1, 'the cron advanced it on its own time');
+  });
+
   it('only a run waiting on the job is read again by the polling', () => {
     const base = { id: 'r', purge: 'restorable', trigger: 'manual', status: 'running', stepsDone: 5, stepsTotal: 6, step: 'content', steps: { content: { purged: 0, failed: 0, jobId: 'j' } }, error: null, actorId: 'a', createdAt: '2026-12-09T10:00:00.000Z', startedAt: '2026-12-09T10:00:00.000Z', updatedAt: '2026-12-09T10:00:00.000Z', finishedAt: null } as const;
     const later = Date.parse('2026-12-09T10:00:10.000Z');
@@ -463,6 +617,10 @@ describe('purge runs: schedule and resume', () => {
     assert.equal(claimable({ ...base, step: 'status' } as never, later), false, 'a step in progress is not taken');
     assert.equal(waitsOnJob({ ...base, status: 'succeeded' } as never, later), false);
     assert.equal(waitsOnJob(null, later), false);
+    const checking = { ...base, steps: { content: { ...base.steps.content, checking: true } } };
+    assert.equal(waitsOnJob(checking as never, later), false, 'a read in flight is not read again');
+    assert.equal(claimable(checking as never, later), false);
+    assert.equal(claimable(checking as never, Date.parse('2026-12-09T10:00:00.000Z') + STALE_MS), true, 'until it is stale');
   });
 });
 

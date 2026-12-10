@@ -12,6 +12,7 @@ import {
   isOpen,
   progressOf,
   failureOf,
+  isNavigation,
   PURGE_JOB_HREF,
   REASON_LABEL,
   PURGE_POLL_MS,
@@ -190,6 +191,38 @@ describe('purge now: review fixes', () => {
     assert.equal(canRetryJob({ kind: 'retention.purge-deleted' }, admin), false);
     assert.equal(canRetryJob({ kind: 'retention.purge-deleted' }, superAdmin), true);
     for (const kind of SUPER_ADMIN_ACTION_JOB_KINDS) assert.equal(canRetryJob({ kind }, admin), false, kind);
+  });
+});
+
+describe('purge now: second review fixes', () => {
+  it("the passkey step-up's redirect is a navigation, not an error: nothing reported, busy kept, no failed read", () => {
+    assert.equal(isNavigation(Object.assign(new Error('NEXT_REDIRECT'), { digest: 'NEXT_REDIRECT;replace;/passkey-needed?reason=step_up;307;' })), true);
+    assert.equal(isNavigation(Object.assign(new Error('x'), { digest: 'NEXT_NOT_FOUND' })), false);
+    assert.equal(isNavigation(new Error('boom')), false);
+    assert.equal(isNavigation(null), false);
+    // run(): returns before reportError and the notice, and keeps the button busy while the page goes
+    assert.match(SOURCE, /catch \(e\) \{\s*if \(isNavigation\(e\)\) \{\s*navigating = true;\s*return;\s*\}\s*reportError\(/);
+    assert.match(SOURCE, /if \(!navigating\) setBusyFor\(purge, false\);/);
+    // refresh(): no failed read and no further reads
+    assert.match(SOURCE, /catch \(e\) \{\s*if \(isNavigation\(e\)\) \{\s*navigating = true;\s*return;\s*\}\s*logger\.warn\('\[platform-settings\] Purge runs read failed'/);
+    assert.match(SOURCE, /if \(!navigating\) reading\.current = false;/);
+  });
+
+  it('a run started after a failed first read keeps the super admin buttons (canRun from the session)', () => {
+    const run = { id: 'r', purge: 'errors', status: 'queued', steps: {} } as unknown as RetentionPurgeRun;
+    assert.equal(withRun(null, run, true).canRun, true);
+    assert.equal(withRun(null, run).canRun, false);
+    assert.equal(withRun({ canRun: false, runs: { restorable: null, errors: null } }, run, true).canRun, false, 'a view the server sent wins');
+    assert.match(SOURCE, /withRun\(current, result\.data\.run, mayRun\)/);
+  });
+
+  it('only those with the button are told to press it', () => {
+    assert.match(SOURCE, /t\(canRun \? 'platformSettings\.retentionPurge\.failed' : 'platformSettings\.retentionPurge\.failedNoRun'\)/);
+    const tEn = createTranslator('en');
+    const tAr = createTranslator('ar');
+    assert.doesNotMatch(tEn('platformSettings.retentionPurge.failedNoRun'), /Press Purge now/);
+    assert.notEqual(tAr('platformSettings.retentionPurge.failedNoRun'), 'platformSettings.retentionPurge.failedNoRun');
+    assert.doesNotMatch(tAr('platformSettings.retentionPurge.failedNoRun'), /[A-Za-z]|«احذف الآن»/);
   });
 });
 

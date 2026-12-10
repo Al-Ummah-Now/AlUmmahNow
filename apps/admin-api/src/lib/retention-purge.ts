@@ -113,6 +113,8 @@ export function toRun(row: RunRow): RetentionPurgeRun {
 }
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 300);
+/** The insert lost to the unique index on open runs (or a primary key clash): a race, not a fault. */
+const isUniqueConflict = (error: unknown) => /UNIQUE constraint failed|SQLITE_CONSTRAINT/i.test(error instanceof Error ? error.message : String(error));
 
 export async function getPurgeRun(db: D1Database, id: string): Promise<RetentionPurgeRun | null> {
   const row = await db.prepare(`SELECT ${COLUMNS} FROM retention_purge_runs WHERE id = ?`).bind(id).first<RunRow>();
@@ -168,16 +170,19 @@ export async function startPurgeRun(
         .run();
       id = candidate;
     } catch (error) {
+      // Anything but a lost race (the database is down, a bad statement) is a real error
+      if (!isUniqueConflict(error)) throw error;
       lastError = error;
       const raced = await openRun(db, purge);
       if (raced) return { run: raced, existing: true };
     }
   }
   if (!id) {
-    // Never a 500 for a lost race: the latest run is the answer
+    // Lost the race twice: the run that won is the answer when it is still open or started after this start;
+    // an older finished run is not, so that is an error
     const latest = (await latestPurgeRuns(db))[purge];
-    if (latest) {
-      logger.warn('[RetentionPurge] Start raced twice; returning the latest run', { purge, error: errorText(lastError) });
+    if (latest && (isOpenPurgeStatus(latest.status) || latest.createdAt >= at)) {
+      logger.warn('[RetentionPurge] Start raced twice; returning the run that won', { purge, error: errorText(lastError) });
       return { run: latest, existing: true };
     }
     throw lastError;
@@ -198,8 +203,12 @@ export const POLL_ADVANCE_MS = 3_000;
 /** Waiting on the videos job: nothing runs the run between two reads of the job. */
 const waitingOnJob = (run: RetentionPurgeRun): boolean => run.status === 'running' && run.step === 'content' && !!run.steps.content?.jobId;
 
+/**
+ * Waiting on the videos job and free to read it: quiet for POLL_ADVANCE_MS and nobody reading it right now
+ * (steps.content.checking marks a read in flight; only STALE_MS takes over a read that never came back).
+ */
 export function waitsOnJob(run: RetentionPurgeRun | null, now = Date.now()): boolean {
-  return !!run && waitingOnJob(run) && now - Date.parse(run.updatedAt) >= POLL_ADVANCE_MS;
+  return !!run && waitingOnJob(run) && !run.steps.content?.checking && now - Date.parse(run.updatedAt) >= POLL_ADVANCE_MS;
 }
 
 /**
@@ -226,17 +235,19 @@ async function save(db: D1Database, run: RetentionPurgeRun, fence: string): Prom
 
 /**
  * Takes the run in one statement: only when it is still as read (updated_at) and still claimable (queued,
- * quiet for STALE_MS, or waiting on the videos job), so an advancer never takes a run another one is running.
+ * quiet for STALE_MS, or waiting on the videos job with no read in flight), so an advancer never takes a run
+ * another one is running. Taking a waiting run marks its read in flight (steps.content.checking).
  */
 async function claim(db: D1Database, read: RetentionPurgeRun, run: RetentionPurgeRun, now: number): Promise<boolean> {
   const result = await db
     .prepare(
-      `UPDATE retention_purge_runs SET status = 'running', step = ?, started_at = ?, updated_at = ?
+      `UPDATE retention_purge_runs SET status = 'running', step = ?, steps = ?, started_at = ?, updated_at = ?
        WHERE id = ? AND updated_at = ? AND status IN ('queued', 'running')
          AND (status = 'queued' OR updated_at <= ?
-              OR (step = 'content' AND json_extract(steps, '$.content.jobId') IS NOT NULL AND updated_at <= ?))`,
+              OR (step = 'content' AND json_extract(steps, '$.content.jobId') IS NOT NULL
+                  AND json_extract(steps, '$.content.checking') IS NULL AND updated_at <= ?))`,
     )
-    .bind(run.step, run.startedAt, run.updatedAt, read.id, read.updatedAt, new Date(now - STALE_MS).toISOString(), new Date(now - POLL_ADVANCE_MS).toISOString())
+    .bind(run.step, JSON.stringify(run.steps), run.startedAt, run.updatedAt, read.id, read.updatedAt, new Date(now - STALE_MS).toISOString(), new Date(now - POLL_ADVANCE_MS).toISOString())
     .run();
   return ((result as { meta?: { changes?: number } }).meta?.changes ?? 0) > 0;
 }
@@ -254,7 +265,8 @@ const failure = (code: RetentionPurgeFailure, error: string, base: Partial<Reten
 /** A read of the job that may work next time: the service is busy or down for a moment. */
 const transient = (error: unknown): boolean => !(error instanceof VideosError) || error.status >= 500 || error.status === 429;
 
-async function runStep(env: RetentionPurgeEnv, run: RetentionPurgeRun, step: RetentionPurgeStep, now: Date): Promise<StepOutcome> {
+/** `readAt`: the run's updated_at as read, before this advancer's claim moved it (the job's last sighting by default). */
+async function runStep(env: RetentionPurgeEnv, run: RetentionPurgeRun, step: RetentionPurgeStep, now: Date, readAt: string): Promise<StepOutcome> {
   const trashKind = TRASH_STEPS[step];
   if (trashKind) {
     const errors: Partial<Record<TrashKind, string>> = {};
@@ -284,8 +296,14 @@ async function runStep(env: RetentionPurgeEnv, run: RetentionPurgeRun, step: Ret
         });
         return { purged: 0, failed: 0, jobId: job.id, jobSeenAt: job.updatedAt, waiting: true };
       }
-      const seenAt = run.steps.content?.jobSeenAt ?? run.updatedAt;
+      const seenAt = run.steps.content?.jobSeenAt ?? readAt;
       const stuck = (since: string) => now.getTime() - Date.parse(since) > RETENTION_PURGE_JOB_STUCK_MS;
+      // A stuck job is cancelled (best effort), so it never runs on beside the next run's job
+      const cancelStuck = async () => {
+        await callVideos(env, `/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST', actorId: run.actorId ?? SCHEDULE_ACTOR }).catch((error) =>
+          logger.warn('[RetentionPurge] Stuck videos job not cancelled', { runId: run.id, jobId, error: errorText(error) }),
+        );
+      };
       let job: AdminJob;
       try {
         job = await callVideos<AdminJob>(env, `/jobs/${encodeURIComponent(jobId)}`);
@@ -294,13 +312,19 @@ async function runStep(env: RetentionPurgeEnv, run: RetentionPurgeRun, step: Ret
         if (!transient(error)) throw error;
         // Busy or down for a moment: still waiting, unless the job has not been seen for the stuck window
         logger.warn('[RetentionPurge] Videos job not read; waiting', { runId: run.id, jobId, error: errorText(error) });
-        if (stuck(seenAt)) return failure('job_stuck', `The videos purge job could not be read since ${seenAt}`, { jobId, jobSeenAt: seenAt });
+        if (stuck(seenAt)) {
+          await cancelStuck();
+          return failure('job_stuck', `The videos purge job could not be read since ${seenAt}`, { jobId, jobSeenAt: seenAt });
+        }
         return { purged: 0, failed: 0, jobId, jobSeenAt: seenAt, waiting: true };
       }
       if (job.status === 'succeeded') return { ...contentStepResult(job.result), jobId, jobSeenAt: job.updatedAt };
       if (job.status === 'failed') return failure('job_failed', job.lastError ?? 'The videos purge job failed', { jobId, jobSeenAt: job.updatedAt });
       if (job.status === 'cancelled') return failure('job_cancelled', 'The videos purge job was cancelled', { jobId, jobSeenAt: job.updatedAt });
-      if (stuck(job.updatedAt)) return failure('job_stuck', `The videos purge job has not moved since ${job.updatedAt}`, { jobId, jobSeenAt: job.updatedAt });
+      if (stuck(job.updatedAt)) {
+        await cancelStuck();
+        return failure('job_stuck', `The videos purge job has not moved since ${job.updatedAt}`, { jobId, jobSeenAt: job.updatedAt });
+      }
       return { purged: 0, failed: 0, jobId, jobSeenAt: job.updatedAt, waiting: true };
     }
     case 'bundles':
@@ -352,6 +376,8 @@ export async function advancePurgeRun(
 
   const steps = RETENTION_PURGE_STEPS[read.purge] as readonly RetentionPurgeStep[];
   const run: RetentionPurgeRun = { ...read, status: 'running', startedAt: read.startedAt ?? clock().toISOString(), step: steps[read.stepsDone] ?? null };
+  // Reading the videos job: mark the read in flight, so the 3-second poll rule leaves it alone until it comes back
+  if (waitingOnJob(read)) run.steps = { ...read.steps, content: { ...read.steps.content!, checking: true } };
   run.updatedAt = stamp(read.updatedAt, clock());
   if (!(await claim(db, read, run, clock().getTime()))) return getPurgeRun(db, id);
   let fence = run.updatedAt;
@@ -359,6 +385,11 @@ export async function advancePurgeRun(
   const commit = async (): Promise<boolean> => {
     const previous = fence;
     run.updatedAt = stamp(previous, clock());
+    // The read in flight is over once anything is saved
+    if (run.steps.content?.checking) {
+      const { checking: _done, ...content } = run.steps.content;
+      run.steps = { ...run.steps, content };
+    }
     // A finished run finishes at its last save
     if (!isOpenPurgeStatus(run.status)) run.finishedAt = run.updatedAt;
     if (await save(db, run, previous)) {
@@ -373,7 +404,7 @@ export async function advancePurgeRun(
     const step = steps[run.stepsDone];
     let outcome: StepOutcome;
     try {
-      outcome = await runStep(env, run, step, clock());
+      outcome = await runStep(env, run, step, clock(), read.updatedAt);
     } catch (error) {
       logger.error('[RetentionPurge] Step failed', { runId: run.id, purge: run.purge, step, error: errorText(error) });
       const jobId = run.steps[step]?.jobId;
@@ -413,8 +444,14 @@ export async function advancePurgeRun(
 export async function runScheduledPurge(env: RetentionPurgeEnv, purge: RetentionPurge, now = new Date()): Promise<RetentionPurgeRun | null> {
   const db = env.REPORTS_DB as unknown as D1Database;
   const { run } = await startPurgeRun(db, purge, 'schedule', null, now);
-  if (!claimable(run, Date.now())) return run;
-  return advancePurgeRun(env, run.id);
+  if (!claimable(run, now.getTime())) return run;
+  return advancePurgeRun(env, run.id, { clock: clockFrom(now) });
+}
+
+/** One clock for a cron's work: it starts at the `now` the cron was given and moves on with real time. */
+function clockFrom(now: Date): () => Date {
+  const origin = Date.now();
+  return () => new Date(now.getTime() + (Date.now() - origin));
 }
 
 /** The 5-minute cron: advance every open run that has not moved for STALE_MS (idx_retention_purge_runs_stale). */
@@ -424,6 +461,7 @@ export async function resumeStalePurgeRuns(env: RetentionPurgeEnv, now = new Dat
     .prepare("SELECT id FROM retention_purge_runs WHERE status IN ('queued', 'running') AND updated_at < ? LIMIT 10")
     .bind(new Date(now.getTime() - STALE_MS).toISOString())
     .all<{ id: string }>();
-  for (const { id } of results ?? []) await advancePurgeRun(env, id);
+  const clock = clockFrom(now);
+  for (const { id } of results ?? []) await advancePurgeRun(env, id, { clock });
   return (results ?? []).length;
 }

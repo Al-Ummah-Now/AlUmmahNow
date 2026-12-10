@@ -1435,17 +1435,20 @@ async function deleteGroups(db: D1Database, ids: string[]): Promise<void> {
     await db.batch([
       db
         .prepare(
+          // Led by the group's refs (idx_error_refs_group, then the diagnostics' primary key): never a scan of
+          // error_diagnostics. The EXISTS keeps the owner rule: same app, and the same user when both name one
           `DELETE FROM error_diagnostics
-           WHERE EXISTS (
-             SELECT 1 FROM error_refs r
-             JOIN error_groups g ON g.id = r.group_id
-             WHERE r.ref = error_diagnostics.ref
-               AND g.app = error_diagnostics.app
-               AND (r.user_id IS NULL OR error_diagnostics.user_id IS NULL OR error_diagnostics.user_id = r.user_id)
-               AND r.group_id = ?
-           )`,
+           WHERE ref IN (SELECT r.ref FROM error_refs r WHERE r.group_id = ?)
+             AND EXISTS (
+               SELECT 1 FROM error_refs r
+               JOIN error_groups g ON g.id = r.group_id
+               WHERE r.ref = error_diagnostics.ref
+                 AND g.app = error_diagnostics.app
+                 AND (r.user_id IS NULL OR error_diagnostics.user_id IS NULL OR error_diagnostics.user_id = r.user_id)
+                 AND r.group_id = ?
+             )`,
         )
-        .bind(gid),
+        .bind(gid, gid),
       db.prepare('DELETE FROM error_events WHERE group_id = ?').bind(gid),
       db.prepare('DELETE FROM error_refs WHERE group_id = ?').bind(gid),
       db.prepare('DELETE FROM error_group_users WHERE group_id = ?').bind(gid),

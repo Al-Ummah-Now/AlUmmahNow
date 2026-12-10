@@ -23,6 +23,7 @@ import {
   scrubUrl,
   topFrames,
   withErrorReporting,
+  SUPER_ADMIN_ACTION_JOB_KINDS,
   type ErrorEventInput,
 } from '@al-ummah/shared-types';
 import { hasPermission, permissionsFor } from '../src/lib/roles';
@@ -55,7 +56,7 @@ import {
 } from '../src/lib/errors-store';
 import { alertRecipient, isAlertWorthy, renderErrorAlert, sendErrorAlerts, ERROR_ALERT_LIMITS } from '../src/lib/errors-alerts';
 import { consumeErrorQueue, enqueueIngest, retryDelaySeconds, type ErrorIngestMessage } from '../src/endpoints/errors/ErrorsIngest';
-import { retrySitePermissions, runRetry, SERVICE_RETRIES } from '../src/lib/errors-actions';
+import { mayRetry, retrySitePermissions, runRetry, SERVICE_RETRIES } from '../src/lib/errors-actions';
 import { contactMailItemKey, reportContactMailFailure } from '../src/lib/contact-mail-queue';
 import { deliveryStatus, insertContactMessage, recordDelivery } from '../src/lib/contact-store';
 import { ParsedSourceMap, decodeVlq, sourceMapKey, symbolicateFrames, clearSourceMapCache } from '../src/lib/sourcemaps';
@@ -953,5 +954,19 @@ describe('Errors page Sync now of the admin guide (AUN-ADMIN-HELP AH-22)', () =>
     const result = await runRetry(env({ VIDEOS }), spec, '1');
     assert.equal(result.status, 'resolved', JSON.stringify(result));
     assert.deepEqual(calls, ['/internal/help/sync']);
+  });
+});
+
+describe('Errors page Retry of an admin job only super admins act on', () => {
+  const spec = (kind?: string) => ({ kind: 'service' as const, service: 'api-videos' as const, path: '/internal/admin/jobs/retry', body: { jobId: 'job-1', ...(kind ? { kind } : {}) } });
+  it('needs ops:manage for every SUPER_ADMIN_ACTION_JOB_KINDS kind and for a missing kind', () => {
+    for (const kind of SUPER_ADMIN_ACTION_JOB_KINDS) {
+      assert.deepEqual(retrySitePermissions(spec(kind) as never), ['ops:manage'], kind);
+      assert.equal(mayRetry(['admin'], spec(kind) as never), false, kind);
+    }
+    assert.deepEqual(retrySitePermissions(spec() as never), ['ops:manage']);
+    assert.equal(hasPermission(['admin'], 'ops:manage'), false);
+    assert.equal(hasPermission(['super_admin'], 'ops:manage'), true);
+    assert.deepEqual(retrySitePermissions(spec('discovery.rank') as never), []);
   });
 });
