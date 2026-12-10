@@ -59,7 +59,7 @@ describe('social posting admin page', () => {
   });
 
   it('a disabled primary button looks disabled (Save with nothing to save, or a refused value)', () => {
-    for (const cls of ['disabled:opacity-50', 'disabled:cursor-not-allowed', 'disabled:hover:bg-accent']) assert.ok(primaryButtonClass.split(' ').includes(cls), cls);
+    assert.ok(primaryButtonClass.split(' ').includes('aun-disabled-primary'));
   });
 
   it('the cap message names the range in both languages, Arabic in Arabic-Indic digits, ungrouped', () => {
