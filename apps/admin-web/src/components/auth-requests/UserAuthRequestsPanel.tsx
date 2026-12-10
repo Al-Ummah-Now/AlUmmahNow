@@ -201,6 +201,7 @@ function RequestDialog({ subjectUserId, onClose, onSent }: { subjectUserId: stri
 
   return (
     <dialog
+      data-help-exempt="modal request form with its own accessible title"
       ref={dialogRef}
       onCancel={onClose}
       aria-labelledby="auth-request-dialog-title"
