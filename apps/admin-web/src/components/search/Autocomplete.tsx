@@ -27,7 +27,7 @@
  * polite live region. Layout uses logical properties, so it is correct in RTL;
  * ids are always shown left-to-right.
  */
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { fitToViewport } from '../../../../../packages/fanous-tokens/nav/menu-fit.js';
 import type { AdminSuggestion } from '@al-ummah/shared-types';
@@ -65,7 +65,12 @@ import {
   type SourceItem,
 } from './autocomplete-model';
 
+export interface AutocompleteHandle {
+  focusForValidation(): void;
+}
+
 export interface AutocompleteProps {
+  ref?: React.Ref<AutocompleteHandle>;
   kind: AutocompleteKind;
   mode: AutocompleteMode;
   label: string;
@@ -150,6 +155,7 @@ async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
 }
 
 export function Autocomplete({
+  ref,
   kind,
   mode,
   label,
@@ -189,6 +195,13 @@ export function Autocomplete({
   const hiddenRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const [state, setState] = useState<AutocompleteState>(() => initialState(mode === 'search' ? defaultValue : ''));
+  useImperativeHandle(ref, () => ({
+    focusForValidation() {
+      inputRef.current?.focus();
+      // Focus prepares the initial results. Keep them available for the next user interaction.
+      setState(closed);
+    },
+  }), []);
   // pick mode: the chosen id and what it is (null while it is being looked up or when nothing has that id)
   const [picked, setPicked] = useState<{ id: string; item: AutocompleteItem | null; missing: boolean } | null>(() =>
     mode === 'pick' && defaultValue ? { id: defaultValue, item: defaultItem?.id === defaultValue ? defaultItem : null, missing: false } : null,
@@ -345,6 +358,11 @@ export function Autocomplete({
     }
     // Forward from a failure goes to Retry; leaving that closes the list (onBlur)
     if (e.key === 'Tab' && !e.shiftKey && expanded && initialFailed) return;
+    if (e.key === 'ArrowDown' && initialOn && !state.open && !state.options.length && state.query.trim().length < MIN_QUERY) {
+      e.preventDefault();
+      openInitial();
+      return;
+    }
     const result = keyDown(state, mode, e.key, e.altKey, rules);
     if (result.preventDefault) e.preventDefault();
     setState(result.state);
