@@ -90,7 +90,7 @@ describe('help ids: one registry, every text in both languages', () => {
     walk(SRC);
     const source = files.map((f) => readFileSync(f, 'utf8')).join('\n');
     for (const { id } of ids) assert.ok(source.includes(`"${id}"`) || source.includes(`'${id}'`), `${id} is registered but no page uses it`);
-    for (const m of source.matchAll(/\bhelp(?:Id)?="([a-z]+\.[a-z0-9-]+)"/g)) assert.ok(parseHelpId(m[1]!), `help="${m[1]}" is not a registered id`);
+    for (const m of source.matchAll(/(?<![a-zA-Z0-9_-])help(?:Id)?="([a-z]+\.[a-z0-9-]+)"/g)) assert.ok(parseHelpId(m[1]!), `help="${m[1]}" is not a registered id`);
   });
 
   it('the guide search finds a card by its name, in English and in Arabic', () => {
