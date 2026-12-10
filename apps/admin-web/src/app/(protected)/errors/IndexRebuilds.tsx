@@ -15,6 +15,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from '@/components/AppLink';
+import { HelpCard } from '@/components/help/HelpCard';
 import { LocalTime } from '@/components/LocalTime';
 import { personView } from '@/components/audit/audit-model';
 import { PersonName } from '@/components/audit/Named';
@@ -123,7 +124,7 @@ export function IndexRebuilds({ initial }: { initial: IndexRebuildState[] }) {
 
   return (
     <section aria-labelledby="errors-index-rebuilds" data-testid="errors-index-rebuilds-section">
-      <div className="bg-surface border border-border rounded-lg" data-testid="errors-index-rebuilds">
+      <HelpCard as="div" help="errors.index-rebuilds" className="bg-surface border border-border rounded-lg" data-testid="errors-index-rebuilds">
         <div className="px-4 pt-4 pb-3 border-b border-border">
           <h2 id="errors-index-rebuilds" className="text-base font-semibold text-fg">{t('errorsPage.rebuildsTitle')}</h2>
           <p className="mt-1 text-sm text-fg-muted max-w-3xl">{t('errorsPage.rebuildsHint')}</p>
@@ -142,7 +143,7 @@ export function IndexRebuilds({ initial }: { initial: IndexRebuildState[] }) {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-medium text-fg">{label}</span>
                     {item.flagged && (
-                      <Chip tone="warn" testId="index-rebuild-flag">
+                      <Chip help="errors.index-rebuild-flag" tone="warn" testId="index-rebuild-flag">
                         {t(flagLabel(item.kind))}
                       </Chip>
                     )}
@@ -205,7 +206,7 @@ export function IndexRebuilds({ initial }: { initial: IndexRebuildState[] }) {
             );
           })}
         </ul>
-      </div>
+      </HelpCard>
       <ConfirmDialog
         open={confirm !== null}
         onCancel={() => setConfirm(null)}

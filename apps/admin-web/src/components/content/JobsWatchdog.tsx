@@ -8,6 +8,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { HelpCard } from '@/components/help/HelpCard';
 import { LocalTime } from '@/components/LocalTime';
 import { personView } from '@/components/audit/audit-model';
 import { PersonName } from '@/components/audit/Named';
@@ -72,7 +73,7 @@ export function JobsWatchdog({ initial }: { initial: WatchdogRun | null }) {
 
   const n = (value: number) => formatNumber(value, locale);
   return (
-    <section aria-labelledby="jobs-watchdog-title" className="mt-8 bg-surface border border-border rounded-lg p-4" data-testid="jobs-watchdog">
+    <HelpCard help="operations.stalled-job-check" aria-labelledby="jobs-watchdog-title" className="mt-8 bg-surface border border-border rounded-lg p-4" data-testid="jobs-watchdog">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <h2 id="jobs-watchdog-title" className="text-base font-semibold text-fg">{t('jobs.watchdogTitle')}</h2>
@@ -105,6 +106,6 @@ export function JobsWatchdog({ initial }: { initial: WatchdogRun | null }) {
       <div ref={alertRef} role="alert" tabIndex={-1} className="focus:outline-none" data-testid="jobs-watchdog-alert">
         {failed && <p className="mt-2 text-sm text-danger-fg" data-testid="jobs-watchdog-error">{t('jobs.watchdogFailed')}</p>}
       </div>
-    </section>
+    </HelpCard>
   );
 }

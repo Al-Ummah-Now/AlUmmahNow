@@ -528,6 +528,11 @@ const help = {
         tip: 'How many requests of this kind bot protection saw in the period.',
         body: 'One kind of Turnstile check or refusal, counted over the period at the top of the page.',
       },
+      'stalled-job-check': {
+        label: 'Stalled-job check',
+        tip: 'See how many jobs the last check examined, sent again or stopped.',
+        body: 'The check runs every ten minutes. It sends a stalled job again once and marks it as failed if it still makes no progress. Run the check here to see its latest results.',
+      },
       'job-status': {
         label: 'Job status',
         tip: 'Where a background job is: queued, running (the dot pulses), done, or failed and waiting for a retry.',

@@ -5,6 +5,7 @@
  * Also the copy (en + ar, Arabic-Indic digits, «مرئي»), the "!" and tooltips, and the page wiring (super admins
  * only, a read failure says so).
  */
+import { textWithoutPopovers } from './support/visible-text';
 import { routerCalls } from './support/next-navigation-stub';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -315,7 +316,7 @@ describe('Index rebuilds section', () => {
       await React.act(async () => void (await new Promise((resolve) => setTimeout(resolve, 20))));
       assert.equal(asked.length, 1, 'one names request for the page');
       const actor = (kind: string) => r.row(kind).querySelector('[data-testid="index-rebuild-actor"]')!;
-      assert.equal(actor('video').textContent, 'Started by Yusuf Rahman');
+      assert.equal(textWithoutPopovers(actor('video')), 'Started by Yusuf Rahman');
       assert.equal(actor('video').querySelector('a')!.getAttribute('href'), '/users/admin-7', 'the name links to the user');
       assert.ok(!actor('video').textContent!.includes('@'), 'no email beside a known name');
       assert.equal(actor('channel').textContent, en.errorsPage.rebuildsByAdmin);
