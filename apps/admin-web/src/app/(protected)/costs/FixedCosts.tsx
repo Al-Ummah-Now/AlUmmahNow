@@ -109,12 +109,13 @@ export function FixedCosts({ items, mtd, projected, canManage, now }: { items: F
           <h2 id="costs-fixed-title" className="text-lg font-semibold text-fg">{t('costs.fixed.title')}</h2>
           <p className="mt-1 text-sm text-fg-muted">{t('costs.fixed.note')}</p>
         </div>
+        {/* Short tiles: pe-9 keeps the value (longer in Arabic) clear of the "!", not just the term */}
         <dl className="flex flex-wrap gap-3">
-          <HelpCard as="div" dl help="costs.fixed-mtd" className="cost-tile px-4 py-2">
+          <HelpCard as="div" dl help="costs.fixed-mtd" className="cost-tile ps-4 pe-9 py-2">
             <dt className="text-xs text-fg-muted">{t('costs.fixed.mtd')}</dt>
             <dd className="text-lg font-semibold text-fg tabular-nums" data-testid="costs-fixed-mtd">{f.usd(mtd)}</dd>
           </HelpCard>
-          <HelpCard as="div" dl help="costs.fixed-projected" className="cost-tile px-4 py-2">
+          <HelpCard as="div" dl help="costs.fixed-projected" className="cost-tile ps-4 pe-9 py-2">
             <dt className="text-xs text-fg-muted">{t('costs.fixed.projected')}</dt>
             <dd className="text-lg font-semibold text-fg tabular-nums" data-testid="costs-fixed-projected">{f.usd(projected)}</dd>
           </HelpCard>
