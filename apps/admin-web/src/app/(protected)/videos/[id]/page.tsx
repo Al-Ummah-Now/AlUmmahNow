@@ -1,3 +1,4 @@
+import { VideoPinAction } from '@/components/discovery/VideoPinAction';
 import Link from '@/components/AppLink';
 import { notFound } from 'next/navigation';
 import { getContentPermissions, getVideo, listJobs } from '@/lib/api/content';
@@ -108,6 +109,7 @@ export default async function VideoPage({ params, searchParams }: { params: Prom
       <div className="mb-6 flex flex-col gap-2">
         <h1 className="text-2xl sm:text-3xl font-bold text-fg break-words" dir="auto" data-testid="video-title">{v.title || v.id}</h1>
         <div className="flex flex-wrap items-center gap-2 text-sm text-fg-muted">
+          {!v.isDeleted && permissions.includes('videos:manage') && <VideoPinAction video={{ id: v.id, name: v.titleLocalized?.[locale] || v.title || v.id }} />}
           <MonoId value={v.id} max={40} />
           <Chip tone={statusTone(v.status)} large testId="video-status">{statusLabel}</Chip>
           <Chip tone="neutral">{v.isPublic ? t('videos.public') : t('videos.private')}</Chip>

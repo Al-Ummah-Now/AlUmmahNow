@@ -9,14 +9,12 @@
  * a removed pin stays restorable for 30 days. Read-only without discovery:manage.
  */
 import { useCallback, useEffect, useId, useState } from 'react';
+import { CardBang, Tip } from '@/components/discovery/PinTips';
 import { useRouter } from 'next/navigation';
 import {
   DISCOVERY_NOTE_MAX,
   FEATURED_AUDIENCES,
   FEATURED_LANGUAGES,
-  FEATURED_PRIORITY_DEFAULT,
-  FEATURED_PRIORITY_MAX,
-  FEATURED_PRIORITY_MIN,
   FEATURED_SURFACES,
   type FeaturedAdminState,
   type FeaturedAudience,
@@ -28,21 +26,17 @@ import {
   type FeaturedSurface,
 } from '@al-ummah/shared-types';
 import { useLanguage } from '@/i18n/I18nProvider';
-import { formatDate, formatNumber, type MessageKey } from '@/i18n/translate';
+import { formatDate, type MessageKey } from '@/i18n/translate';
 import { cardClass, fieldClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
 import { useUndoableAction } from '@/components/undo/UndoToast';
 import { Autocomplete } from '@/components/search/Autocomplete';
 import { DateTimeField } from '@/components/DateField';
 import { Select } from '@/components/select/Select';
-import { NumberField } from '@/components/forms/NumberField';
 import { reportError } from '@/lib/errors/reporter';
 import {
   addFeaturedNever,
-  addFeaturedPin,
   previewFeatured,
   removeFeaturedNever,
-  removeFeaturedPin,
-  restoreFeaturedPin,
   setFeaturedMode,
   updateFeaturedPin,
   type DiscoveryResult,
@@ -55,20 +49,12 @@ const KNOWN_ERRORS = ['forbidden', 'invalid_target', 'target_not_found', 'invali
 
 type Fail = Extract<DiscoveryResult<unknown>, { ok: false }>;
 
-const clampPriority = (value: string) => Math.max(FEATURED_PRIORITY_MIN, Math.min(FEATURED_PRIORITY_MAX, Math.trunc(Number(value)) || FEATURED_PRIORITY_DEFAULT));
 const toInstant = (local: string) => (local ? new Date(local).toISOString() : null);
 const toLocal = (iso: string | null) => {
   if (!iso) return '';
   const d = new Date(iso);
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-};
-
-const STATE_CLASS: Record<FeaturedPinView['state'], string> = {
-  live: 'bg-chip-resolved-bg text-chip-resolved-fg',
-  scheduled: 'bg-chip-reviewing-bg text-chip-reviewing-fg',
-  expired: 'bg-chip-dismissed-bg text-chip-dismissed-fg',
-  unavailable: 'bg-chip-pending-bg text-chip-pending-fg',
 };
 
 interface Props {
@@ -83,14 +69,14 @@ export function FeaturedSection({ initial, canManage, onError, onNotice }: Props
   const id = useId();
   const [surface, setSurface] = useState<FeaturedSurface>('home');
   const [modes, setModes] = useState(initial.modes);
-  const [pins, setPins] = useState(initial.pins);
   const [never, setNever] = useState(initial.never);
   const [previewKey, setPreviewKey] = useState(0);
   const refreshPreview = useCallback(() => setPreviewKey((n) => n + 1), []);
   const surfaceName = (s: FeaturedSurface) => t(`discovery.featured.surface.${s}` as MessageKey);
 
   return (
-    <section className={cardClass} aria-labelledby={`${id}-title`} data-testid="featured">
+    <section className={`relative ${cardClass}`} aria-labelledby={`${id}-title`} data-testid="featured">
+      <CardBang help="discovery.featured" title={t('discovery.featured.title')} text={t('discovery.featured.hint')} />
       <h2 id={`${id}-title`} className="text-xl font-semibold text-fg">{t('discovery.featured.title')}</h2>
       <p className="text-sm text-fg-muted mt-1">{t('discovery.featured.hint')}</p>
 
@@ -133,16 +119,6 @@ export function FeaturedSection({ initial, canManage, onError, onNotice }: Props
           onError={onError}
         />
         <ShowingNow key={`${surface}-${previewKey}`} surface={surface} onRefresh={refreshPreview} />
-        <Pins
-          surface={surface}
-          pins={pins.filter((p) => p.surface === surface)}
-          setPins={setPins}
-          canManage={canManage}
-          onModeManual={() => setModes((m) => ({ ...m, [surface]: 'manual' }))}
-          onChanged={refreshPreview}
-          onError={onError}
-          onNotice={onNotice}
-        />
       </div>
 
       <NeverList never={never} setNever={setNever} canManage={canManage} onChanged={refreshPreview} onError={onError} onNotice={onNotice} />
@@ -267,13 +243,14 @@ function ShowingNow({ surface, onRefresh }: { surface: FeaturedSurface; onRefres
             return (
               <li
                 key={`${cell.viewer}-${cell.language}`}
-                className="min-w-0 rounded-lg border border-border bg-surface-2 overflow-hidden"
+                className="relative min-w-0 rounded-lg border border-border bg-surface-2"
                 data-testid="featured-now-cell"
                 data-viewer={cell.viewer}
                 data-language={cell.language}
                 data-source={cell.source}
                 data-fallback={cell.fallback ? 'true' : 'false'}
               >
+                <CardBang help="discovery.featured.preview" title={t('discovery.featured.now.cell', { viewer, language })} text={t('discovery.featured.now.hint', { surface: surfaceName })} />
                 <div className="relative aspect-video bg-surface-hover">
                   {cell.video?.thumbnailUrl && (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -290,9 +267,10 @@ function ShowingNow({ surface, onRefresh }: { surface: FeaturedSurface; onRefres
                   ) : (
                     <p className="text-sm text-fg-muted">{t('discovery.featured.now.none')}</p>
                   )}
+                  <Tip help="discovery.featured.source" label={t(`discovery.featured.now.sources.${cell.source}` as MessageKey)} text={t('discovery.featured.now.hint', { surface: surfaceName })}>
                   <span className={`${chip} ${cell.source === 'pin' ? 'bg-accent text-on-accent' : 'bg-surface-hover text-fg-muted'}`}>
                     {t(`discovery.featured.now.sources.${cell.source}` as MessageKey)}
-                  </span>
+                  </span></Tip>
                   {cell.fallback && (
                     <p className="text-xs text-warning-fg" data-testid="featured-now-fallback">{t('discovery.featured.now.fallback', { viewer, language })}</p>
                   )}
@@ -306,148 +284,11 @@ function ShowingNow({ surface, onRefresh }: { surface: FeaturedSurface; onRefres
   );
 }
 
-interface PinsProps {
-  surface: FeaturedSurface;
-  pins: FeaturedPinView[];
-  setPins: React.Dispatch<React.SetStateAction<FeaturedPinView[]>>;
-  canManage: boolean;
-  onModeManual: () => void;
-  onChanged: () => void;
-  onError: (m: string) => void;
-  onNotice: (m: string) => void;
-}
-
-function Pins({ surface, pins, setPins, canManage, onModeManual, onChanged, onError, onNotice }: PinsProps) {
-  const { t, locale } = useLanguage();
-  const router = useRouter();
-  const undoable = useUndoableAction();
-  const fail = useFail();
-  const name = useName();
-  const [editing, setEditing] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const surfaceName = t(`discovery.featured.surface.${surface}` as MessageKey);
-
-  async function remove(pin: FeaturedPinView) {
-    setBusy(pin.id);
-    onError('');
-    try {
-      const r = await undoable.run({
-        action: () => removeFeaturedPin(pin.id),
-        undo: async () => {
-          const back = await restoreFeaturedPin(pin.id);
-          if (back.ok) {
-            setPins((list) => [...list, back.data.pin]);
-            onChanged();
-            router.refresh();
-          }
-          return back;
-        },
-        message: t('discovery.featured.pins.removed', { name: name(pin) }),
-      });
-      if (!r.ok) {
-        onError(fail(r));
-        if (r.status >= 500) reportError(new Error(r.error), { shown: true, status: r.status, extra: { action: 'featured-unpin' } });
-        return;
-      }
-      setPins((list) => list.filter((p) => p.id !== pin.id));
-      onChanged();
-      router.refresh();
-    } catch (e) {
-      reportError(e, { shown: true, extra: { action: 'featured-unpin' } });
-      onError(t('discovery.errors.failed'));
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  const windowText = (p: FeaturedPinView) => {
-    const f = (iso: string) => formatDate(iso, locale, true);
-    if (p.startsAt && p.endsAt) return t('discovery.featured.pins.window', { start: f(p.startsAt), end: f(p.endsAt) });
-    if (p.startsAt) return t('discovery.featured.pins.from', { start: f(p.startsAt) });
-    if (p.endsAt) return t('discovery.featured.pins.until', { end: f(p.endsAt) });
-    return null;
-  };
-  const ordered = [...pins].sort((a, b) => b.priority - a.priority || b.createdAt.localeCompare(a.createdAt));
-
-  return (
-    <div data-testid="featured-pins">
-      <h3 className="text-base font-semibold text-fg">{t('discovery.featured.pins.title')}</h3>
-      {ordered.length === 0 ? (
-        <p className="text-fg-muted mt-2" data-testid="featured-pins-empty">{t('discovery.featured.pins.empty', { surface: surfaceName })}</p>
-      ) : (
-        <ul className="mt-3 space-y-2">
-          {ordered.map((p) => (
-            <li key={p.id} className="rounded border border-border p-3" data-testid="featured-pin-row" data-pin={p.id} data-state={p.state}>
-              {editing === p.id ? (
-                <EditPin
-                  pin={p}
-                  onDone={(next) => {
-                    if (next) {
-                      setPins((all) => all.map((x) => (x.id === next.id ? next : x)));
-                      onNotice(t('discovery.featured.pins.saved'));
-                      onChanged();
-                    }
-                    setEditing(null);
-                  }}
-                  onError={onError}
-                />
-              ) : (
-                <div className="flex flex-wrap items-start gap-3">
-                  <Thumb src={p.thumbnailUrl} />
-                  <div className="flex-1 min-w-0 basis-56">
-                    <p className="font-medium text-fg break-words">{name(p)}</p>
-                    <p className="text-xs text-fg-muted mt-1 flex flex-wrap gap-x-2 gap-y-1 items-center">
-                      <span className={`${chip} ${STATE_CLASS[p.state]}`}>{t(`discovery.featured.pins.states.${p.state}` as MessageKey)}</span>
-                      <span>{t(`discovery.featured.pins.audiences.${p.audience}` as MessageKey)}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{t(`discovery.featured.pins.languages.${p.language}` as MessageKey)}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{t('discovery.featured.pins.priorityValue', { priority: formatNumber(p.priority, locale) })}</span>
-                      {windowText(p) && <span>{windowText(p)}</span>}
-                    </p>
-                    {p.state === 'unavailable' && <p className="text-xs text-warning-fg mt-1">{t('discovery.featured.pins.unavailableHelp')}</p>}
-                    {p.note && <p className="text-sm text-fg mt-1 break-words">{p.note}</p>}
-                  </div>
-                  {canManage && (
-                    <div className="flex flex-wrap gap-2">
-                      <button type="button" className={smallButton} disabled={!!busy} onClick={() => setEditing(p.id)} aria-label={t('discovery.featured.pins.editNamed', { name: name(p) })} data-testid={`featured-pin-edit-${p.id}`}>
-                        {t('discovery.featured.pins.edit')}
-                      </button>
-                      <button type="button" className={smallButton} disabled={!!busy} onClick={() => remove(p)} aria-label={t('discovery.featured.pins.removeNamed', { name: name(p) })} data-testid={`featured-pin-remove-${p.id}`}>
-                        {t('discovery.featured.pins.remove')}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {canManage && (
-        <AddPin
-          key={surface}
-          surface={surface}
-          onAdded={(pin, mode) => {
-            setPins((list) => [...list, pin]);
-            if (mode === 'manual') onModeManual();
-            onNotice(t(mode === 'manual' && pins.length === 0 ? 'discovery.featured.pins.addedManual' : 'discovery.featured.pins.added', { surface: surfaceName }));
-            onChanged();
-          }}
-          onError={onError}
-        />
-      )}
-    </div>
-  );
-}
-
 function PinFields({
   audience,
   setAudience,
   language,
   setLanguage,
-  priority,
-  setPriority,
   startsAt,
   setStartsAt,
   endsAt,
@@ -461,8 +302,6 @@ function PinFields({
   setAudience: (v: FeaturedAudience) => void;
   language: FeaturedLanguage;
   setLanguage: (v: FeaturedLanguage) => void;
-  priority: number;
-  setPriority: (v: number) => void;
   startsAt: string;
   setStartsAt: (v: string) => void;
   endsAt: string;
@@ -472,7 +311,7 @@ function PinFields({
   errors: Record<string, string>;
   testPrefix: string;
 }) {
-  const { t, locale } = useLanguage();
+  const { t } = useLanguage();
   const id = useId();
   const err = (field: string) => errors[field] && <span className="text-sm text-danger-fg" data-testid={`${testPrefix}-${field}-error`}>{errors[field]}</span>;
   return (
@@ -495,22 +334,6 @@ function PinFields({
         <span id={`${id}-language-help`} className="text-xs text-fg-muted">{t('discovery.featured.pins.languageHelp')}</span>
       </div>
       <label className="flex flex-col gap-1 text-sm text-fg">
-        {t('discovery.featured.pins.priority')}
-        <NumberField
-          min={FEATURED_PRIORITY_MIN}
-          max={FEATURED_PRIORITY_MAX}
-          className={fieldClass}
-          value={priority}
-          onChange={(e) => setPriority(clampPriority(e.target.value))}
-          aria-describedby={`${id}-priority-help`}
-          data-testid={`${testPrefix}-priority`}
-        />
-        <span id={`${id}-priority-help`} className="text-xs text-fg-muted">
-          {t('discovery.featured.pins.priorityHelp', { min: formatNumber(FEATURED_PRIORITY_MIN, locale), max: formatNumber(FEATURED_PRIORITY_MAX, locale) })}
-        </span>
-        {err('priority')}
-      </label>
-      <label className="flex flex-col gap-1 text-sm text-fg">
         {t('discovery.featured.pins.note')}
         <input className={fieldClass} value={note} maxLength={DISCOVERY_NOTE_MAX} onChange={(e) => setNote(e.target.value)} data-testid={`${testPrefix}-note`} />
         {err('note')}
@@ -528,105 +351,13 @@ function PinFields({
   );
 }
 
-function AddPin({ surface, onAdded, onError }: { surface: FeaturedSurface; onAdded: (pin: FeaturedPinView, mode: FeaturedMode) => void; onError: (m: string) => void }) {
-  const { t } = useLanguage();
-  const router = useRouter();
-  const id = useId();
-  const fail = useFail();
-  const [video, setVideo] = useState('');
-  const [picker, setPicker] = useState(0);
-  const [audience, setAudience] = useState<FeaturedAudience>('everyone');
-  const [language, setLanguage] = useState<FeaturedLanguage>('any');
-  const [priority, setPriority] = useState(FEATURED_PRIORITY_DEFAULT);
-  const [startsAt, setStartsAt] = useState('');
-  const [endsAt, setEndsAt] = useState('');
-  const [note, setNote] = useState('');
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState(false);
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    onError('');
-    if (!video) {
-      setErrors({ video: t('discovery.errors.invalid_target') });
-      return;
-    }
-    setErrors({});
-    setBusy(true);
-    try {
-      const r = await addFeaturedPin({ surface, video, audience, language, priority, startsAt: toInstant(startsAt), endsAt: toInstant(endsAt), note: note.trim() || null });
-      if (!r.ok) {
-        const message = fail(r);
-        const field = Object.keys(r.fields ?? {})[0];
-        if (field) setErrors({ [field === 'target' ? 'video' : field]: message });
-        else onError(message);
-        if (r.status >= 500) reportError(new Error(r.error), { shown: true, status: r.status, extra: { action: 'featured-pin' } });
-        return;
-      }
-      onAdded(r.data.pin, r.data.mode);
-      setVideo('');
-      setPicker((n) => n + 1);
-      setNote('');
-      setStartsAt('');
-      setEndsAt('');
-      router.refresh();
-    } catch (e2) {
-      reportError(e2, { shown: true, extra: { action: 'featured-pin' } });
-      onError(t('discovery.errors.failed'));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <form onSubmit={submit} noValidate className="mt-4 rounded-lg border border-border bg-surface-2 p-4 grid gap-4 md:grid-cols-2" data-testid="featured-pin-add" aria-labelledby={`${id}-title`}>
-      <h4 id={`${id}-title`} className="md:col-span-2 text-base font-semibold text-fg">{t('discovery.featured.pins.addTitle')}</h4>
-      <div className="md:col-span-2 flex flex-col gap-1">
-        <Autocomplete
-          key={`${surface}-${picker}`}
-          kind="video"
-          mode="pick"
-          label={t('discovery.featured.pins.video')}
-          hint={t('discovery.featured.pins.videoHelp')}
-          placeholder={t('discovery.featured.pins.videoPlaceholder')}
-          showIds={false}
-          initialResults
-          onChange={(value) => setVideo(value)}
-          testId="featured-pin-add-video"
-        />
-        {errors.video && <span className="text-sm text-danger-fg" data-testid="featured-pin-add-video-error">{errors.video}</span>}
-      </div>
-      <PinFields
-        audience={audience}
-        setAudience={setAudience}
-        language={language}
-        setLanguage={setLanguage}
-        priority={priority}
-        setPriority={setPriority}
-        startsAt={startsAt}
-        setStartsAt={setStartsAt}
-        endsAt={endsAt}
-        setEndsAt={setEndsAt}
-        note={note}
-        setNote={setNote}
-        errors={errors}
-        testPrefix="featured-pin-add"
-      />
-      <div className="md:col-span-2">
-        <button type="submit" className={primaryButtonClass} disabled={busy} data-testid="featured-pin-add-submit">{t('discovery.featured.pins.add')}</button>
-      </div>
-    </form>
-  );
-}
-
-function EditPin({ pin, onDone, onError }: { pin: FeaturedPinView; onDone: (next: FeaturedPinView | null) => void; onError: (m: string) => void }) {
+export function EditFeaturedPin({ pin, onDone, onError }: { pin: FeaturedPinView; onDone: (next: FeaturedPinView | null) => void; onError: (m: string) => void }) {
   const { t } = useLanguage();
   const router = useRouter();
   const fail = useFail();
   const name = useName();
   const [audience, setAudience] = useState(pin.audience);
   const [language, setLanguage] = useState(pin.language);
-  const [priority, setPriority] = useState(pin.priority);
   const [startsAt, setStartsAt] = useState(toLocal(pin.startsAt));
   const [endsAt, setEndsAt] = useState(toLocal(pin.endsAt));
   const [note, setNote] = useState(pin.note ?? '');
@@ -638,7 +369,7 @@ function EditPin({ pin, onDone, onError }: { pin: FeaturedPinView; onDone: (next
     setBusy(true);
     setErrors({});
     try {
-      const r = await updateFeaturedPin(pin.id, { audience, language, priority, startsAt: toInstant(startsAt), endsAt: toInstant(endsAt), note: note.trim() || null });
+      const r = await updateFeaturedPin(pin.id, { audience, language, startsAt: toInstant(startsAt), endsAt: toInstant(endsAt), note: note.trim() || null });
       if (!r.ok) {
         const field = Object.keys(r.fields ?? {})[0] ?? 'endsAt';
         setErrors({ [field]: fail(r) });
@@ -666,8 +397,6 @@ function EditPin({ pin, onDone, onError }: { pin: FeaturedPinView; onDone: (next
         setAudience={setAudience}
         language={language}
         setLanguage={setLanguage}
-        priority={priority}
-        setPriority={setPriority}
         startsAt={startsAt}
         setStartsAt={setStartsAt}
         endsAt={endsAt}
