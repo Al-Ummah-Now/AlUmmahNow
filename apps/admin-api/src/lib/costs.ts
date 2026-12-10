@@ -11,6 +11,7 @@ import {
   CF_ACCOUNTS,
   COST_ALERT_KINDS,
   COST_JOB_STALE_MS,
+  COST_JOB_TIMED_OUT,
   COST_JOB_VERSION,
   costJobKey,
   costJobProgressOf,
@@ -347,9 +348,17 @@ export class CostJobQueueError extends Error {
 
 const ACTIVE = "status IN ('queued', 'running', 'retrying')";
 
-/** The active run of a job key queued at or after `notBefore` (jobKey: one run per job and day at a time), or null. */
+/**
+ * The run of a job key a new request is handed back instead of queuing one (binds: job_key, stale cutoff,
+ * notBefore): not stale, and either still queued (it has not read anything yet, so it reads whatever key
+ * is set when it starts: any number of saves share it) or running and queued at or after `notBefore` (a
+ * run that started before a save read the old key, so one follows it).
+ */
+const REUSABLE = `job_key = ? AND updated_at >= ? AND (status = 'queued' OR (status IN ('running', 'retrying') AND queued_at >= ?))`;
+
+/** The run a request for this job key is handed back (REUSABLE), or null. */
 async function activeRun(env: CostsEnv, key: string, now: Date, notBefore: string): Promise<CostJobProgress | null> {
-  const row = await env.COSTS_DB!.prepare(`SELECT * FROM cost_job_progress WHERE job_key = ? AND ${ACTIVE} AND updated_at >= ? AND queued_at >= ? ORDER BY queued_at DESC LIMIT 1`)
+  const row = await env.COSTS_DB!.prepare(`SELECT * FROM cost_job_progress WHERE ${REUSABLE} ORDER BY queued_at DESC LIMIT 1`)
     .bind(key, new Date(now.getTime() - RUN_STALE_MS).toISOString(), notBefore)
     .first<Record<string, unknown>>();
   return row ? costJobProgressOf(row) : null;
@@ -359,8 +368,9 @@ async function activeRun(env: CostsEnv, key: string, now: Date, notBefore: strin
  * Queues one job with a progress row, or hands back the run of the same job and day already under
  * way (idempotent by jobKey). The check and the insert are one statement (INSERT … SELECT … WHERE
  * NOT EXISTS), so two presses at once queue one run: the second changes nothing and gets the first
- * back, with no queue message and no audit. `notBefore`: a run queued before it is not handed back
- * (a credential save: the run under way read the old key, so one follows it).
+ * back, with no queue message and no audit. `notBefore`: a running run queued before it is not handed
+ * back (a credential save: it read the old key, so one follows it); a still-queued one is (REUSABLE).
+ * A stale active run of the key it replaces is marked failed (COST_JOB_TIMED_OUT).
  * Throws CostJobError when there is no queue here; a send that fails marks the row failed and
  * throws CostJobQueueError with it, so the caller decides whether that fails its request.
  */
@@ -381,7 +391,7 @@ export async function queueCostJob(
     const inserted = await env.COSTS_DB!.prepare(
       `INSERT INTO cost_job_progress (id, job, day, job_key, credential, origin, requested_by, status, step, done, total, queued_at, updated_at)
        SELECT ?, ?, ?, ?, ?, ?, ?, 'queued', NULL, 0, 0, ?, ?
-       WHERE NOT EXISTS (SELECT 1 FROM cost_job_progress WHERE job_key = ? AND ${ACTIVE} AND updated_at >= ? AND queued_at >= ?)`,
+       WHERE NOT EXISTS (SELECT 1 FROM cost_job_progress WHERE ${REUSABLE})`,
     )
       .bind(body.run, spec.job, spec.day ?? null, key, spec.credential ?? null, spec.origin, actor.id, at, at, key, stale, notBefore)
       .run();
@@ -390,6 +400,11 @@ export async function queueCostJob(
     if (active) return { progress: active, reused: true };
     if (attempt === 1) throw new Error('The run under way could not be read');
   }
+  // A stale run of the same job and day this one replaces (the collector never moved it on) is closed, so
+  // it does not linger as "queued" or "running" on the page
+  await env.COSTS_DB!.prepare(`UPDATE cost_job_progress SET status = 'failed', detail = ?, finished_at = ?, updated_at = ? WHERE job_key = ? AND ${ACTIVE} AND updated_at < ? AND id != ?`)
+    .bind(COST_JOB_TIMED_OUT, at, at, key, stale, body.run)
+    .run();
   try {
     await env.COST_JOBS_QUEUE.send(body, { contentType: 'json' });
   } catch (error) {

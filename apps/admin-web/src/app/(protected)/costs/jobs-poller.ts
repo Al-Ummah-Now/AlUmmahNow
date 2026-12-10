@@ -7,12 +7,17 @@
  *   idle otherwise, and woken when a button adds a run.
  * - Paused while the tab is hidden: no request, no page refresh. Becoming visible polls at once
  *   (with a little jitter) and refreshes the figures if a run finished meanwhile.
- * - The server's list replaces the page's (reconcileRuns): runs it no longer returns are dropped.
+ * - The server's list replaces the page's (reconcileRuns): runs it no longer returns are dropped,
+ *   except one the page added while the request was in flight or in the last JUST_QUEUED_MS, both
+ *   by the browser's clock (when it first saw the run), never the server's queuedAt.
+ * - The last live run going stale re-renders the page (its buttons wake up) and the poller idles.
+ *   Becoming visible polls once while a run still says queued or running, stale or not, so a run
+ *   that finished while the tab was away is not left on the page as running.
  * - 401/403 (signed out, permission removed): stops for good. Other failures back off (doubling, at
  *   most BACKOFF_MAX_MS) and the next success goes back to the normal pace.
  */
-import type { CostJobProgress } from '@al-ummah/shared-types';
-import { anyActive, finishedSince, JOBS_POLL_MS, reconcileRuns } from './jobs-model';
+import { isCostJobActive, type CostJobProgress } from '@al-ummah/shared-types';
+import { anyActive, finishedSince, JOBS_POLL_MS, JUST_QUEUED_MS, reconcileRuns } from './jobs-model';
 
 export const BACKOFF_MAX_MS = 60_000;
 
@@ -52,31 +57,49 @@ export function startPolling(d: PollerDeps): Poller {
   let failures = 0;
   // A run finished while the tab was hidden: refresh once it is visible again
   let refreshWhenVisible = false;
+  // When the page first had each run, by the browser's clock (reconcileRuns keeps the newest)
+  const firstSeen = new Map<string, number>();
+  const note = () => {
+    const at = d.now();
+    for (const r of d.getRuns()) if (!firstSeen.has(r.id)) firstSeen.set(r.id, at);
+  };
+  /** A run still says queued or running, live or gone stale. */
+  const anyClaimsActive = () => d.getRuns().some(isCostJobActive);
 
   const clear = () => {
     if (timer !== null) d.clearTimer(timer);
     timer = null;
   };
 
-  const plan = (ms: number) => {
+  const plan = (ms: number, force = false) => {
     clear();
     if (stopped) return;
     timer = d.setTimer(() => {
       timer = null;
-      void tick();
+      void tick(force);
     }, ms);
   };
 
-  /** Plans the next request if there is something to wait for and the tab is visible. */
-  const wake = (soon = false) => {
-    if (stopped || inFlight || timer !== null || d.hidden() || !anyActive(d.getRuns(), d.now())) return;
-    plan(jitter(soon ? 250 : JOBS_POLL_MS, d.random()));
+  /**
+   * Plans the next request if there is something to wait for and the tab is visible. `force` (the tab
+   * came back): also when the runs that still say queued or running have all gone stale.
+   */
+  const wake = (soon = false, force = false) => {
+    if (stopped || inFlight || timer !== null || d.hidden()) return;
+    if (!anyActive(d.getRuns(), d.now()) && !(force && anyClaimsActive())) return;
+    plan(jitter(soon ? 250 : JOBS_POLL_MS, d.random()), force);
   };
 
-  async function tick(): Promise<void> {
+  async function tick(force = false): Promise<void> {
     if (stopped) return;
     if (d.hidden()) return; // paused; onVisibility wakes it
-    if (!anyActive(d.getRuns(), d.now())) return; // idle; onRunsChange wakes it
+    if (!anyActive(d.getRuns(), d.now()) && !(force && anyClaimsActive())) {
+      // The last live run went stale since the page drew it: draw it again so its buttons wake up; then idle
+      if (anyClaimsActive()) d.setRuns([...d.getRuns()]);
+      return;
+    }
+    note();
+    const asked = d.now();
     inFlight = true;
     let answer: RunsAnswer | null = null;
     try {
@@ -92,8 +115,15 @@ export function startPolling(d: PollerDeps): Poller {
     }
     if (answer?.ok) {
       failures = 0;
+      note(); // runs added while the request was in flight
       const before = d.getRuns();
-      const next = reconcileRuns(before, answer.data, d.now());
+      const at = d.now();
+      const next = reconcileRuns(before, answer.data, (id) => {
+        const seen = firstSeen.get(id);
+        return seen !== undefined && (seen >= asked || seen >= at - JUST_QUEUED_MS);
+      });
+      const kept = new Set(next.map((r) => r.id));
+      for (const id of firstSeen.keys()) if (!kept.has(id)) firstSeen.delete(id);
       d.setRuns(next);
       if (finishedSince(before, next)) {
         if (d.hidden()) refreshWhenVisible = true;
@@ -107,7 +137,10 @@ export function startPolling(d: PollerDeps): Poller {
     if (!d.hidden() && anyActive(d.getRuns(), d.now())) plan(jitter(Math.min(BACKOFF_MAX_MS, JOBS_POLL_MS * 2 ** failures), d.random()));
   }
 
-  const offRuns = d.onRunsChange(() => wake());
+  const offRuns = d.onRunsChange(() => {
+    note();
+    wake();
+  });
   const offVisibility = d.onVisibility(() => {
     if (d.hidden()) {
       clear();
@@ -117,7 +150,7 @@ export function startPolling(d: PollerDeps): Poller {
       refreshWhenVisible = false;
       d.refresh();
     }
-    wake(true);
+    wake(true, true);
   });
 
   function stop() {
@@ -127,6 +160,7 @@ export function startPolling(d: PollerDeps): Poller {
     offVisibility();
   }
 
+  note();
   wake();
   return {
     stop,

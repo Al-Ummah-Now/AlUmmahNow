@@ -3,7 +3,7 @@
  * shows them: which run is the latest for a job or a credential, whether any is still under way, and the line each
  * one says. Pure, so the states are tested without a browser.
  */
-import { dateTimeFormat, isCostJobActive, isCostJobLive, readsCredential, type CostAccessCredential, type CostJobKind, type CostJobProgress } from '@al-ummah/shared-types';
+import { COST_JOB_TIMED_OUT, dateTimeFormat, isCostJobActive, isCostJobLive, readsCredential, type CostAccessCredential, type CostJobKind, type CostJobProgress } from '@al-ummah/shared-types';
 import type { Translator } from '@/i18n/translate';
 import type { OpsFormats } from '../operations/model';
 
@@ -23,17 +23,18 @@ export function mergeRuns(prev: readonly CostJobProgress[], next: readonly CostJ
 /** Whether any run is under way: queued, running or retrying, and moved within COST_JOB_STALE_MS (a lost one is not waited on). */
 export const anyActive = (runs: readonly CostJobProgress[], now = Date.now()) => runs.some((r) => isCostJobLive(r, now));
 
-/** How long a run the page just started is kept while the server's list may not have it yet. */
+/** How long (by the browser's clock) a run the page just added is kept while the server's list may not have it yet. */
 export const JUST_QUEUED_MS = 10_000;
 
 /**
  * The server's list (GET /jobs: the last day's runs) as the page's runs: the server says which runs
- * exist, so one it no longer returns is dropped; a run the page started moments ago and the list
- * predates is kept; of two copies of a run the newer wins.
+ * exist, so one it no longer returns is dropped, unless `keep` says the page added it moments ago
+ * (jobs-poller: by the browser's own clock, or while the request was in flight; never the server's
+ * queuedAt against the browser's clock, which may be off). Of two copies of a run the newer wins.
  */
-export function reconcileRuns(prev: readonly CostJobProgress[], server: readonly CostJobProgress[], now = Date.now()): CostJobProgress[] {
+export function reconcileRuns(prev: readonly CostJobProgress[], server: readonly CostJobProgress[], keep: (id: string) => boolean): CostJobProgress[] {
   const ids = new Set(server.map((r) => r.id));
-  const recent = prev.filter((r) => !ids.has(r.id) && Date.parse(r.queuedAt) >= now - JUST_QUEUED_MS);
+  const recent = prev.filter((r) => !ids.has(r.id) && keep(r.id));
   const known = prev.filter((r) => ids.has(r.id));
   return mergeRuns(known, [...server, ...recent]);
 }
@@ -97,7 +98,7 @@ export interface RunLine {
 /** The line a run says: queued, reading its days (done of total), running, retrying, done, skipped or failed with why. */
 export function runLine(p: CostJobProgress, t: Translator, f: OpsFormats, locale: string): RunLine {
   const job = t(`costs.jobs.names.${p.job}`);
-  const reason = p.detail?.trim() || t('costs.jobs.noReason');
+  const reason = p.detail === COST_JOB_TIMED_OUT ? t('costs.jobs.reasons.timedOut') : p.detail?.trim() || t('costs.jobs.noReason');
   const days = p.rangeFrom && p.rangeTo && p.total > 1;
   switch (p.status) {
     case 'queued':

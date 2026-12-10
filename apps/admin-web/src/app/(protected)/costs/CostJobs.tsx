@@ -111,6 +111,13 @@ export function RunProgressLine({ run, testId, help = true }: { run: CostJobProg
   const { t, locale } = useLanguage();
   const f = opsFormats(locale);
   const line = runLine(run, t, f, locale);
+  // Counts go to t() (the message's plurals and the locale's digits); text (job, range, reason) and the time are nodes
+  const nums: Record<string, number> = {};
+  const text: Record<string, string> = {};
+  for (const [k, v] of Object.entries(line.values)) {
+    if (typeof v === 'number') nums[k] = v;
+    else text[k] = v;
+  }
   const active = isCostJobLive(run, Date.now());
   const share = line.key === 'runningDays' && run.total > 0 ? Math.min(1, run.done / run.total) : null;
   return (
@@ -118,7 +125,7 @@ export function RunProgressLine({ run, testId, help = true }: { run: CostJobProg
       <p className={`flex min-w-0 items-start gap-1.5 ${TONE_CLASS[line.tone]}`} aria-live="polite">
         <span aria-hidden="true" className={active ? 'motion-safe:animate-pulse' : undefined}>{TONE_MARK[line.tone]}</span>
         <span className="min-w-0 [overflow-wrap:anywhere]">
-          {fillNodes(t(`costs.jobs.status.${line.key}`), { ...line.values, ...(line.time ? { time: <LocalTime value={line.time} withTime /> } : {}) })}
+          {fillNodes(t(`costs.jobs.status.${line.key}`, nums), { ...text, ...(line.time ? { time: <LocalTime value={line.time} withTime /> } : {}) })}
         </span>
         {help && <HelpTip id="costs.collection.progress" className="shrink-0" context={t(`costs.jobs.names.${run.job}`)} />}
       </p>

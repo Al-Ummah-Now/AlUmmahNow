@@ -5284,7 +5284,7 @@ const ar: Messages = {
         titlePermission: 'لا وصول: صلاحية {permission} غير موجودة في {credential}',
         what: '{lines}: تعذّرت قراءة أرقام المزوّد عن {days}.',
         whatNoDays: '{lines}: غير معروف.',
-        range: 'من {from} إلى {to}، {count}',
+        range: '{spans}، {count}',
         account: 'الحساب {id}.',
         at: 'آخر محاولة {time}.',
         fix: 'اضبط {credential} في الاتصالات',
@@ -6007,6 +6007,9 @@ const ar: Messages = {
       readQueued: 'تُقرأ هذه الأيام من جديد. يظهر التقدّم أدناه.',
       never: 'لم تُشغَّل من هنا خلال اليوم الأخير.',
       noReason: 'بلا سبب مذكور',
+      reasons: {
+        timedOut: 'انتهت مهلة انتظار الجامع',
+      },
       status: {
         queued: '{job}: أُدرجت {time}، بانتظار الجامع.',
         runningDays: '{job}: تُقرأ {range}، اكتمل {done} من {total, plural, one {يوم واحد} two {يومين} few {# أيام} many {# يومًا} other {# يوم}}.',

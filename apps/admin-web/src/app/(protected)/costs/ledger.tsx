@@ -146,10 +146,11 @@ export function CostFilterBar({ filter, t }: { filter: CostFilter; t: Translator
 // No access
 // ---------------------------------------------------------------------------------------------
 
+/** The notice's days as the badge says them: each run of consecutive days a span (daySpansText), with the count. */
 function dayRange(days: string[], f: OpsFormats, t: Translator, locale: string): string {
   if (!days.length) return '';
   if (days.length === 1) return f.day(days[0]!);
-  return t('costs.ledger.access.range', { from: f.day(days[0]!), to: f.day(days[days.length - 1]!), count: counted(days.length, 'day', 'costs.ledger.units.days', t, f, locale) });
+  return t('costs.ledger.access.range', { spans: daySpansText(days, f, locale, t('costs.ledger.listSep')), count: counted(days.length, 'day', 'costs.ledger.units.days', t, f, locale) });
 }
 
 const canReread = (credential: CostAccess['credential']) => credential !== null && (REREAD_CREDENTIALS as readonly string[]).includes(credential);

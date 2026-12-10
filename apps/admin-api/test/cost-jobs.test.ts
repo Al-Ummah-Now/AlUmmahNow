@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { readdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { Hono } from 'hono';
-import type { CostJob, CostJobProgress, CostLedger } from '@al-ummah/shared-types';
+import { COST_JOB_TIMED_OUT, type CostJob, type CostJobProgress, type CostLedger } from '@al-ummah/shared-types';
 import costsRouter from '../src/routers/costs.router';
 import { costsDashboard, saveCredential } from '../src/lib/costs';
 import { BUILTIN_RETRIES } from '../src/lib/errors-actions';
@@ -98,13 +98,14 @@ describe('a credential saved or tested reads its no-access days again', () => {
     assert.deepEqual(rows.map((r) => r.job_key), [`cost-job:ai:${yesterday()}`, `cost-job:containers:${yesterday()}`]);
   });
 
-  it('re-testing it and passing queues runs that follow the ones started before the test (credential_tested); Read again then hands those back', async () => {
+  it('re-testing it and passing queues runs that follow the ones running since before the test (credential_tested); Read again then hands those back', async () => {
     const q = queue();
     const { req, env } = setup(['Super Admin'], q);
     globalThis.fetch = cloudflareFetch();
     await req('/api/costs/credentials/cloudflare_old', send('PUT', { value: OLD_TOKEN }));
     const first = q.sent.map((j) => j.run);
-    // The saved key's runs are still queued: they started before the test, so new ones follow them
+    // The collector started the saved key's runs before the test (they read the old key), so new ones follow them
+    await env.COSTS_DB.prepare("UPDATE cost_job_progress SET status = 'running'").run();
     await new Promise((r) => setTimeout(r, 5));
     const res = await req('/api/costs/credentials/cloudflare_old/test', send('POST'));
     assert.equal(res.status, 200);
@@ -121,6 +122,33 @@ describe('a credential saved or tested reads its no-access days again', () => {
     // The test's time is taken after the test, and the runs are queued then
     const cred = await env.COSTS_DB.prepare("SELECT test_at FROM cost_credentials WHERE provider = 'cloudflare_old'").first<{ test_at: string }>();
     assert.ok(out.rereads.every((r) => r.queuedAt === cred!.test_at));
+  });
+
+  it('saves and tests in a row share the run still queued: at most one queued follow-up per job and day', async () => {
+    const q = queue();
+    const { req, env } = setup(['Super Admin'], q);
+    globalThis.fetch = cloudflareFetch();
+    const ids: string[][] = [];
+    for (let i = 0; i < 4; i++) {
+      await new Promise((r) => setTimeout(r, 3));
+      const res = i % 2 ? await req('/api/costs/credentials/cloudflare_old/test', send('POST')) : await req('/api/costs/credentials/cloudflare_old', send('PUT', { value: OLD_TOKEN }));
+      assert.equal(res.status, 200);
+      ids.push((((await res.json()) as { result: { rereads: CostJobProgress[] } }).result.rereads ?? []).map((r) => r.id));
+    }
+    // Nothing has started reading yet: one queued run per job_key, handed back to every save and test
+    assert.equal(q.sent.length, 2);
+    assert.ok(ids.every((x) => x.join() === ids[0]!.join()), JSON.stringify(ids));
+    const queued = (await env.COSTS_DB.prepare("SELECT job_key, COUNT(*) AS n FROM cost_job_progress WHERE status = 'queued' GROUP BY job_key").all<{ job_key: string; n: number }>()).results;
+    assert.deepEqual(queued.map((r) => r.n), [1, 1]);
+    // Once they run, the next save queues one follow-up each, and further saves share those
+    await env.COSTS_DB.prepare("UPDATE cost_job_progress SET status = 'running'").run();
+    for (let i = 0; i < 3; i++) {
+      await new Promise((r) => setTimeout(r, 3));
+      await req('/api/costs/credentials/cloudflare_old', send('PUT', { value: OLD_TOKEN }));
+    }
+    assert.equal(q.sent.length, 4);
+    const after = (await env.COSTS_DB.prepare("SELECT status, COUNT(*) AS n FROM cost_job_progress GROUP BY status ORDER BY status").all<{ status: string; n: number }>()).results;
+    assert.deepEqual(after.map((r) => [r.status, r.n]), [['queued', 2], ['running', 2]]);
   });
 
   it('the test time is when the test finished, not when it began', async () => {
@@ -290,6 +318,22 @@ describe('Read again now and Run now', () => {
     await env.COSTS_DB.prepare("UPDATE cost_job_progress SET status = 'running', updated_at = '2026-01-01T00:00:00Z'").run();
     await req('/api/costs/jobs/plans/run', send('POST'));
     assert.equal(q.sent.length, 3);
+    // The stale run the third one replaced is closed as timed out, so it does not linger as running
+    const rows = (await env.COSTS_DB.prepare('SELECT id, status, detail, finished_at FROM cost_job_progress ORDER BY queued_at, rowid').all<{ id: string; status: string; detail: string | null; finished_at: string | null }>()).results;
+    assert.deepEqual(rows.map((r) => [r.id, r.status]), [[q.sent[0]!.run, 'failed'], [q.sent[1]!.run, 'failed'], [q.sent[2]!.run, 'queued']]);
+    assert.ok(rows.slice(0, 2).every((r) => r.detail === COST_JOB_TIMED_OUT && r.finished_at));
+  });
+
+  it('a run of another job and day, or one still moving, is not closed by a new run', async () => {
+    const q = queue();
+    const { req, env } = setup(['Super Admin'], q);
+    await req('/api/costs/jobs/plans/run', send('POST'));
+    await req('/api/costs/jobs/containers/run', send('POST'));
+    await env.COSTS_DB.prepare("UPDATE cost_job_progress SET status = 'running', updated_at = '2026-01-01T00:00:00Z' WHERE job = 'containers'").run();
+    await env.COSTS_DB.prepare("UPDATE cost_job_progress SET status = 'ok' WHERE job = 'plans'").run();
+    await req('/api/costs/jobs/plans/run', send('POST'));
+    const byJob = (await env.COSTS_DB.prepare("SELECT job, status FROM cost_job_progress ORDER BY queued_at, rowid").all<{ job: string; status: string }>()).results;
+    assert.deepEqual(byJob.map((r) => [r.job, r.status]), [['plans', 'ok'], ['containers', 'running'], ['plans', 'queued']]);
   });
 
   it('only super admins may run them; an unknown job is refused; no queue says so', async () => {
