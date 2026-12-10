@@ -13,6 +13,7 @@ import { UserName } from '@/components/audit/UserName';
 import { fillNodes } from '@/components/audit/fill';
 import { LocalTime } from '@/components/LocalTime';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { HelpCard } from '@/components/help/HelpCard';
 import { SettingLabel } from '@/components/help/HelpTip';
 import { checkRetentionInput, parseHistoryValue, retentionFieldProblems, retentionShortenings, type Shortening } from './retention-form';
 
@@ -148,7 +149,7 @@ export function RetentionSetting({
     [`${ids}-${field}-help`, showInvalid(key) ? `${ids}-${field}-error` : ''].filter(Boolean).join(' ');
 
   return (
-    <section
+    <HelpCard help="platform-settings.retention"
       id={settingAnchorId('platform-retention')}
       className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`}
       aria-labelledby={`${ids}-title`}
@@ -319,6 +320,6 @@ export function RetentionSetting({
         />
       )}
       <RelatedSettings settingId="platform-retention" />
-    </section>
+    </HelpCard>
   );
 }
