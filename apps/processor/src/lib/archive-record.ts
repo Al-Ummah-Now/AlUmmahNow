@@ -23,6 +23,7 @@ export interface ArchiveEntry {
   record: Record<string, unknown>;
   /** archive_subjects keys of the (not erased) owners of the titles the record keeps */
   titleSubjects: string[];
+  titlesRedacted: boolean;
 }
 
 export async function archiveEntry<T extends Record<string, unknown>>(
@@ -36,15 +37,17 @@ export async function archiveEntry<T extends Record<string, unknown>>(
   const pseudonyms = erased
     ? new Map<string, string>()
     : await archivePseudonyms(env.NOTIFICATIONS_DB, [...collectArchiveUserIds(record), ...owners]);
-  let scrubbed = scrubArchiveRecord(record, { pseudonyms, erased });
+  const titlesRedacted = [...owners].some((id) => pseudonyms.get(id) === ARCHIVE_ERASED_MARKER);
+  const scrubbed = scrubArchiveRecord(record, { pseudonyms, erased });
   const titleSubjects: string[] = [];
-  if (owners.size) {
-    const live = [...owners].filter((id) => pseudonyms.get(id) !== ARCHIVE_ERASED_MARKER);
-    if (live.length < owners.size) scrubbed = eraseArchiveTitles(scrubbed);
-    // Indexed only where an erasure can find it: with a secret store bound
-    else if (env.NOTIFICATIONS_DB) for (const id of live) titleSubjects.push(await archiveSubjectKey(id));
+  if (!titlesRedacted && env.NOTIFICATIONS_DB) {
+    for (const id of owners) titleSubjects.push(await archiveSubjectKey(id));
   }
-  return { record: { ...scrubbed, privacy: ARCHIVE_PRIVACY_VERSION }, titleSubjects };
+  return {
+    record: { ...(titlesRedacted ? eraseArchiveTitles(scrubbed) : scrubbed), privacy: ARCHIVE_PRIVACY_VERSION },
+    titleSubjects,
+    titlesRedacted,
+  };
 }
 
 export async function archiveRecord<T extends Record<string, unknown>>(

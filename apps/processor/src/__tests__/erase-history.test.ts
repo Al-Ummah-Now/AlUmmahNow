@@ -20,6 +20,7 @@ import { ARCHIVE_TITLE_REF_RETENTION_MS, eraseArchiveTitlesPage, purgeExpiredTit
 import { purgeExpiredTombstones, recordEraseTombstone } from '../erasure/tombstones';
 import { processDeadLetterBatch } from '../dlq/consumer';
 import { replayDeadLetter } from '../dlq/store';
+import worker from '../index';
 import { MessageProcessor } from '../messageProcessor';
 import { AlUmmahMessage, MessageType, QueueEnvironment } from '../types';
 import { createSqliteD1, REPORTS_MIGRATIONS_DIR } from './sqlite-d1';
@@ -132,6 +133,37 @@ describe('archive titles (#1254)', () => {
     expect(db.raw.prepare('SELECT subject, archive_key FROM archive_title_refs').all()).toEqual([{ subject, archive_key: key }]);
     expect((await eraseArchiveTitlesPage(db, r2, subject)).rewritten).toBe(1);
     expect(r2.objects.get(key!)?.body).not.toContain('Episode 1');
+  });
+
+  it('retries a failed title overwrite when the owner was erased between deliveries', async () => {
+    const db = createSqliteD1();
+    const r2 = bucket();
+    const env = { NOTIFICATIONS_DB: db, MESSAGES_BUCKET: r2, MESSAGE_QUEUE: { send: jest.fn() } } as unknown as QueueEnvironment;
+    const body = fanout('redelivered-fanout');
+    const deliver = async (attempts: number) => {
+      const message = { body, attempts, ack: jest.fn(), retry: jest.fn() };
+      await worker.queue({ queue: 'al-ummah-now-videos', messages: [message] } as never, env);
+      return message;
+    };
+
+    db.raw.exec("CREATE TRIGGER fail_index BEFORE INSERT ON archive_title_refs BEGIN SELECT RAISE(ABORT, 'index unavailable'); END");
+    expect((await deliver(1)).retry).toHaveBeenCalledTimes(1);
+    const [key] = r2.objects.keys();
+    expect(r2.objects.get(key!)?.body).toContain('Episode 1');
+    expect(db.raw.prepare('SELECT archive_key FROM archive_title_refs').all()).toEqual([]);
+
+    db.raw.exec('DROP TRIGGER fail_index');
+    await eraseArchiveSubject(db, CREATOR);
+    r2.put.mockRejectedValueOnce(new Error('put: internal error (10001)'));
+    const second = await deliver(2);
+    expect(second.retry).toHaveBeenCalledTimes(1);
+    expect(second.ack).not.toHaveBeenCalled();
+    expect(r2.objects.get(key!)?.body).toContain('Episode 1');
+
+    const third = await deliver(3);
+    expect(third.ack).toHaveBeenCalledTimes(1);
+    expect(third.retry).not.toHaveBeenCalled();
+    expect(JSON.parse(r2.objects.get(key!)!.body).payload.params.videoTitle).toBe('erased video');
   });
 
   it('writes placeholders at once for an owner erased before the message arrived', async () => {
