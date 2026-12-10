@@ -65,6 +65,21 @@ describe('Channel Section Event Handler', () => {
       );
     });
 
+    it('continues to creation metrics when the section archive put fails', async () => {
+      const message = {
+        id: 'section:user-789', type: MessageType.ChannelSectionCreate, timestamp: Date.now(),
+        payload: { channelId: 'channel-123', sectionId: 'section-456', userId: 'user-789' },
+      };
+      (mockEnv.MESSAGES_BUCKET.put as jest.Mock).mockRejectedValueOnce(new Error('put failed for user-789 (10001)'));
+      const warn = jest.spyOn(mockLogger, 'warn');
+
+      await handleChannelSectionEvent(message, mockEnv, mockLogger);
+
+      expect(warn.mock.calls).toEqual([['Queue message archive write failed', { messageType: 'ChannelSectionCreate', storageCode: '10001' }]]);
+      expect(mockEnv.MESSAGES_BUCKET.put).toHaveBeenNthCalledWith(2, expect.stringContaining('analytics/sections/creation/'),
+        expect.stringContaining('"event":"section_created"'), expect.anything());
+    });
+
     it('should fail if required fields are missing', async () => {
       const message: AlUmmahMessage = {
         id: 'test-section-2',

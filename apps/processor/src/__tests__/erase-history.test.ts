@@ -106,6 +106,34 @@ describe('archive titles (#1254)', () => {
     expect(await eraseArchiveTitlesPage(db, r2, subject)).toEqual({ rewritten: 0, missing: 1, more: false });
   });
 
+  it('repairs a missed erasure index on redelivery even when the second R2 put fails', async () => {
+    const db = createSqliteD1();
+    const r2 = bucket();
+    const env = { NOTIFICATIONS_DB: db, MESSAGES_BUCKET: r2, MESSAGE_QUEUE: { send: jest.fn() } } as unknown as QueueEnvironment;
+    const processor = new MessageProcessor(logger);
+    const message = fanout('fanout:recipient-id');
+    db.raw.exec("CREATE TRIGGER fail_index BEFORE INSERT ON archive_title_refs BEGIN SELECT RAISE(ABORT, 'index unavailable'); END");
+
+    expect(await processor.processMessage(message, env)).toMatchObject({ success: false, shouldRetry: true });
+    const [key] = r2.objects.keys();
+    expect(r2.objects.get(key!)?.body).toContain('Episode 1');
+    expect(db.raw.prepare('SELECT archive_key FROM archive_title_refs').all()).toEqual([]);
+
+    db.raw.exec('DROP TRIGGER fail_index');
+    r2.put.mockRejectedValueOnce(new Error('put failed for recipient-id (10001)'));
+    const warn = jest.spyOn(logger, 'warn');
+    try {
+      expect((await processor.processMessage(message, env)).success).toBe(true);
+      expect(warn.mock.calls).toEqual([['Queue message archive write failed', { messageType: 'NotificationFanout', storageCode: '10001' }]]);
+    } finally {
+      warn.mockRestore();
+    }
+    const subject = await archiveSubjectKey(CREATOR);
+    expect(db.raw.prepare('SELECT subject, archive_key FROM archive_title_refs').all()).toEqual([{ subject, archive_key: key }]);
+    expect((await eraseArchiveTitlesPage(db, r2, subject)).rewritten).toBe(1);
+    expect(r2.objects.get(key!)?.body).not.toContain('Episode 1');
+  });
+
   it('writes placeholders at once for an owner erased before the message arrived', async () => {
     const db = createSqliteD1();
     const r2 = bucket();

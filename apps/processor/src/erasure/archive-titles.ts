@@ -13,7 +13,8 @@
  *   placeholders (metadata kept) and deletes the rows; a full page queues the next one.
  * - The daily cron drops rows older than the archive's retention (the objects are gone by then).
  */
-import { archiveSubjectKey, archiveTitleOwnerIds, eraseArchiveTitles, MessageType } from '@al-ummah/shared-types';
+import { archiveSubjectKey, archiveTitleOwnerIds, eraseArchiveTitles, MessageType, storageErrorCode } from '@al-ummah/shared-types';
+import type { Logger } from '@al-ummah/logger';
 import type { AlUmmahMessage, D1Database, QueueEnvironment } from '../types';
 import { archiveEntry } from '../lib/archive-record';
 
@@ -28,7 +29,13 @@ interface R2Like {
   get?(key: string): Promise<{ text(): Promise<string>; httpMetadata?: Record<string, unknown>; customMetadata?: Record<string, string> } | null>;
 }
 
-export class ArchivePutError extends Error {}
+class ArchivePutError extends Error {}
+
+export function warnArchivePutFailure(error: unknown, type: MessageType, logger: Logger): void {
+  if (!(error instanceof ArchivePutError) || type === MessageType.ClientAnalyticsEvent) throw error;
+  // Continuation ids and storage errors can include a recipient. Keep only the numeric R2 code.
+  logger.warn('Queue message archive write failed', { messageType: MessageType[type], storageCode: storageErrorCode(error.cause) });
+}
 
 /**
  * Scrubs and stores one archive entry, then indexes its titles under their owners. `extra` is added
@@ -50,14 +57,18 @@ export async function writeArchiveEntry(
     });
   } catch (cause) {
     throw new ArchivePutError(`R2 save failed: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+  } finally {
+    // A previous delivery (or a put with an unknown outcome) may have stored this key.
+    // Index it even after a rejected put. An index failure must still retry the delivery.
+    const db = env.NOTIFICATIONS_DB;
+    if (db && titleSubjects.length) {
+      await db.batch(
+        titleSubjects.map((subject) =>
+          db.prepare('INSERT OR IGNORE INTO archive_title_refs (subject, archive_key, created_at) VALUES (?, ?, ?)').bind(subject, key, now)
+        )
+      );
+    }
   }
-  const db = env.NOTIFICATIONS_DB;
-  if (!db || titleSubjects.length === 0) return { titleRefs: 0 };
-  await db.batch(
-    titleSubjects.map((subject) =>
-      db.prepare('INSERT OR IGNORE INTO archive_title_refs (subject, archive_key, created_at) VALUES (?, ?, ?)').bind(subject, key, now)
-    )
-  );
   return { titleRefs: titleSubjects.length };
 }
 
