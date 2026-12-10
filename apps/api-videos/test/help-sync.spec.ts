@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { afterEach, describe, it } from 'node:test';
-import { ADMIN_HELP_USED_IDS, adminHelpKeys, type AdminJob, type HelpCheckStatus, type HelpPointer, type HelpSyncProgress } from '@al-ummah/shared-types';
+import { ADMIN_HELP_USED_IDS, adminHelpKeys, type AdminJob, type AdminHelpCheckStatus, type AdminHelpPointer, type AdminHelpSyncProgress } from '@al-ummah/shared-types';
 import { getJob, handleAdminJobBatch, type JobMessage } from '../src/lib/admin/jobs';
 import { HELP_SYNC_TARGET, checkHelpWiki, helpCheckDue, runHelpSyncJob, startHelpSync } from '../src/lib/help/sync';
 import { SqliteD1 } from './search-sqlite-d1';
@@ -178,11 +178,11 @@ describe('help sync', () => {
 		await drain(env, queue);
 		const done = (await getJob(env as never, job.id))!;
 		assert.equal(done.status, 'succeeded', String(done.lastError));
-		const progress = done.result as unknown as HelpSyncProgress;
+		const progress = done.result as unknown as AdminHelpSyncProgress;
 		assert.deepEqual(progress.steps.map((s) => s.state), ['done', 'done', 'done', 'done', 'done']);
 		assert.deepEqual(progress.pictures, { done: 23, total: 23 });
 		assert.ok(progress.log.some((l) => /now shows aaaaaaa/.test(l.text)));
-		const pointer = bucket.json(keys.current) as HelpPointer;
+		const pointer = bucket.json(keys.current) as AdminHelpPointer;
 		assert.equal(pointer.commit, a.manifest.commit);
 		assert.equal(pointer.jobId, job.id);
 		assert.equal(pointer.previous, null);
@@ -196,21 +196,21 @@ describe('help sync', () => {
 		serve(() => a.files);
 		await only(env);
 		await drain(env, queue);
-		const first = bucket.json(keys.current) as HelpPointer;
+		const first = bucket.json(keys.current) as AdminHelpPointer;
 
 		const { job: scheduled } = await startHelpSync(env as never, 'system', { scheduled: true });
 		await drain(env, queue);
 		const quiet = (await getJob(env as never, scheduled!.id))!;
 		assert.equal(quiet.status, 'succeeded');
-		assert.equal((quiet.result as unknown as HelpSyncProgress).unchanged, true);
-		assert.deepEqual((quiet.result as unknown as HelpSyncProgress).steps.map((s) => s.state), ['done', 'skipped', 'skipped', 'skipped', 'skipped']);
-		assert.equal((bucket.json(keys.current) as HelpPointer).syncedAt, first.syncedAt);
+		assert.equal((quiet.result as unknown as AdminHelpSyncProgress).unchanged, true);
+		assert.deepEqual((quiet.result as unknown as AdminHelpSyncProgress).steps.map((s) => s.state), ['done', 'skipped', 'skipped', 'skipped', 'skipped']);
+		assert.equal((bucket.json(keys.current) as AdminHelpPointer).syncedAt, first.syncedAt);
 
 		// "Sync now" copies it again
 		const now = await only(env);
 		await drain(env, queue);
 		assert.equal((await getJob(env as never, now.id))!.status, 'succeeded');
-		assert.notEqual((bucket.json(keys.current) as HelpPointer).jobId, first.jobId);
+		assert.notEqual((bucket.json(keys.current) as AdminHelpPointer).jobId, first.jobId);
 	});
 
 	it('keeps the last good copy when a new build lacks a help id the admin uses, and stops without retries', async () => {
@@ -228,10 +228,10 @@ describe('help sync', () => {
 		const failed = (await getJob(env as never, job.id))!;
 		assert.equal(failed.status, 'failed');
 		assert.equal(failed.attempts, 1, 'no retries: the wiki has to be fixed');
-		assert.match(String(failed.lastError), new RegExp(`missing from the wiki: ${used[0]!.replace(/\./g, '\\.')}`));
-		const progress = failed.result as unknown as HelpSyncProgress;
+		assert.ok(String(failed.lastError).includes(`missing from the wiki: ${used[0]}`), String(failed.lastError));
+		const progress = failed.result as unknown as AdminHelpSyncProgress;
 		assert.equal(progress.steps.find((s) => s.id === 'check')!.state, 'failed');
-		assert.equal((bucket.json(keys.current) as HelpPointer).commit, a.manifest.commit);
+		assert.equal((bucket.json(keys.current) as AdminHelpPointer).commit, a.manifest.commit);
 	});
 
 	it('refuses a build whose languages have different pages', async () => {
@@ -272,7 +272,7 @@ describe('help sync', () => {
 		stale = false;
 		await drain(env, waits);
 		assert.equal((await getJob(env as never, job.id))!.status, 'succeeded');
-		assert.equal((bucket.json(keys.current) as HelpPointer).commit, next.manifest.commit);
+		assert.equal((bucket.json(keys.current) as AdminHelpPointer).commit, next.manifest.commit);
 	});
 
 	it('keeps the current and previous copies and their pictures, and deletes older ones', async () => {
@@ -285,7 +285,7 @@ describe('help sync', () => {
 			await only(env);
 			await drain(env, queue);
 		}
-		const pointer = bucket.json(keys.current) as HelpPointer;
+		const pointer = bucket.json(keys.current) as AdminHelpPointer;
 		assert.equal(pointer.commit, 'c'.repeat(40));
 		assert.equal(pointer.previous?.commit, 'b'.repeat(40));
 		const folders = new Set([...bucket.objects.keys()].filter((k) => k.startsWith(keys.copyPrefix)).map((k) => k.slice(keys.copyPrefix.length).split('/')[0]));
@@ -303,7 +303,7 @@ describe('help sync', () => {
 		const first = (await checkHelpWiki(env as never, t))!;
 		assert.equal(first.result, 'queued');
 		await drain(env, queue);
-		assert.equal((bucket.json(keys.current) as HelpPointer).commit, 'a'.repeat(40));
+		assert.equal((bucket.json(keys.current) as AdminHelpPointer).commit, 'a'.repeat(40));
 
 		// The same build: a conditional GET answered 304
 		assert.equal((await checkHelpWiki(env as never, t + 300_000))!.result, 'unchanged');
@@ -336,7 +336,7 @@ describe('help sync', () => {
 		assert.equal(queue.length, 0);
 		await checkHelpWiki(env as never, t + 900_000);
 		assert.equal(queue.length, 1);
-		assert.equal((bucket.json(keys.status) as HelpCheckStatus).failures, 3);
+		assert.equal((bucket.json(keys.status) as AdminHelpCheckStatus).failures, 3);
 	});
 
 	it('runs on every 5-minute tick, and every fifth minute of the 1-minute cron', () => {

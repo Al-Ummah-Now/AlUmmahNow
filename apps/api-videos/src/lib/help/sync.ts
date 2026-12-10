@@ -32,12 +32,12 @@ import {
 	type AdminHelpApp,
 	type AdminJob,
 	type ErrorReporterEnv,
-	type HelpCheckStatus,
-	type HelpManifest,
-	type HelpPointer,
-	type HelpStepState,
-	type HelpSyncProgress,
-	type HelpSyncStep,
+	type AdminHelpCheckStatus,
+	type AdminHelpManifest,
+	type AdminHelpPointer,
+	type AdminHelpStepState,
+	type AdminHelpSyncProgress,
+	type AdminHelpSyncStep,
 } from '@al-ummah/shared-types';
 import { createJob, listJobs, type JobEnv, type JobOutcome } from '../admin/jobs';
 import { logger } from '../logger';
@@ -72,7 +72,7 @@ const CHECK_FAILURES_BEFORE_RUN = 3;
 const LOG_LINES = 40;
 
 interface SyncParams {
-	step: HelpSyncStep;
+	step: AdminHelpSyncStep;
 	/** "Sync now": copy the wiki again even when this admin shows its commit */
 	force?: boolean;
 	commit?: string;
@@ -104,8 +104,8 @@ async function readJson<T>(bucket: R2Bucket, key: string): Promise<T | null> {
 	}
 }
 
-export const readHelpPointer = (env: HelpSyncEnv) => (env.global_settings ? readJson<HelpPointer>(env.global_settings, keys.current) : Promise.resolve(null));
-export const readHelpCheckStatus = (env: HelpSyncEnv) => (env.global_settings ? readJson<HelpCheckStatus>(env.global_settings, keys.status) : Promise.resolve(null));
+export const readHelpPointer = (env: HelpSyncEnv) => (env.global_settings ? readJson<AdminHelpPointer>(env.global_settings, keys.current) : Promise.resolve(null));
+export const readHelpCheckStatus = (env: HelpSyncEnv) => (env.global_settings ? readJson<AdminHelpCheckStatus>(env.global_settings, keys.status) : Promise.resolve(null));
 
 /** A help-dist file, never from Cloudflare's cache (GitHub's own cache is the 5 minutes the schedule allows for). */
 function fetchDist(env: HelpSyncEnv, file: string, headers: Record<string, string> = {}): Promise<Response> {
@@ -128,13 +128,13 @@ async function sha256Hex(data: ArrayBuffer): Promise<string> {
 
 // ── Progress (the job's result, shown on Help status and the runbook) ───────────────────────────
 
-function progressOf(job: AdminJob, from: string | null): HelpSyncProgress {
-	const r = job.result as Partial<HelpSyncProgress> | null;
-	if (r && Array.isArray(r.steps) && Array.isArray(r.log)) return structuredClone(r as HelpSyncProgress);
+function progressOf(job: AdminJob, from: string | null): AdminHelpSyncProgress {
+	const r = job.result as Partial<AdminHelpSyncProgress> | null;
+	if (r && Array.isArray(r.steps) && Array.isArray(r.log)) return structuredClone(r as AdminHelpSyncProgress);
 	return emptyHelpSyncProgress(APP, from);
 }
 
-function mark(p: HelpSyncProgress, id: HelpSyncStep, state: HelpStepState, detail: string | null = null): void {
+function mark(p: AdminHelpSyncProgress, id: AdminHelpSyncStep, state: AdminHelpStepState, detail: string | null = null): void {
 	const s = p.steps.find((x) => x.id === id);
 	if (!s) return;
 	s.state = state;
@@ -142,12 +142,12 @@ function mark(p: HelpSyncProgress, id: HelpSyncStep, state: HelpStepState, detai
 	s.at = new Date().toISOString();
 }
 
-function note(p: HelpSyncProgress, text: string): void {
+function note(p: AdminHelpSyncProgress, text: string): void {
 	p.log.push({ at: new Date().toISOString(), text });
 	if (p.log.length > LOG_LINES) p.log.splice(0, p.log.length - LOG_LINES);
 }
 
-const asResult = (p: HelpSyncProgress) => p as unknown as Record<string, unknown>;
+const asResult = (p: AdminHelpSyncProgress) => p as unknown as Record<string, unknown>;
 const short = (sha: string | null | undefined) => (sha ? sha.slice(0, 7) : 'none');
 
 // ── The job ─────────────────────────────────────────────────────────────────────────────────────
@@ -155,7 +155,7 @@ const short = (sha: string | null | undefined) => (sha ? sha.slice(0, 7) : 'none
 export async function runHelpSyncJob(env: HelpSyncEnv & ErrorReporterEnv, job: AdminJob): Promise<JobOutcome> {
 	const bucket = bucketOf(env);
 	const params = { step: 'manifest', ...(job.params as Partial<SyncParams>) } as SyncParams;
-	const pointer = await readJson<HelpPointer>(bucket, keys.current);
+	const pointer = await readJson<AdminHelpPointer>(bucket, keys.current);
 	const progress = progressOf(job, pointer?.commit ?? null);
 	mark(progress, params.step, 'running');
 	try {
@@ -195,7 +195,7 @@ export async function runHelpSyncJob(env: HelpSyncEnv & ErrorReporterEnv, job: A
 	}
 }
 
-async function stepManifest(env: HelpSyncEnv, bucket: R2Bucket, params: SyncParams, pointer: HelpPointer | null, progress: HelpSyncProgress): Promise<JobOutcome> {
+async function stepManifest(env: HelpSyncEnv, bucket: R2Bucket, params: SyncParams, pointer: AdminHelpPointer | null, progress: AdminHelpSyncProgress): Promise<JobOutcome> {
 	const body = await readBody(await fetchDist(env, 'manifest.json'), MAX_MANIFEST_BYTES, 'the guide’s manifest');
 	let raw: unknown;
 	try {
@@ -205,7 +205,7 @@ async function stepManifest(env: HelpSyncEnv, bucket: R2Bucket, params: SyncPara
 	}
 	const problems = checkHelpManifest(raw, APP);
 	if (problems.length) throw new HelpCheckFailed(problems.join('; '));
-	const manifest = raw as HelpManifest;
+	const manifest = raw as AdminHelpManifest;
 	progress.commit = manifest.commit;
 	progress.pages = manifest.pages;
 	if (!params.force && pointer?.commit === manifest.commit) {
@@ -221,14 +221,14 @@ async function stepManifest(env: HelpSyncEnv, bucket: R2Bucket, params: SyncPara
 	return { done: false, params: { step: 'download', force: params.force, commit: manifest.commit, tries: params.tries }, result: asResult(progress), note: null };
 }
 
-async function manifestOf(bucket: R2Bucket, commit: string | undefined): Promise<HelpManifest> {
-	const m = commit ? await readJson<HelpManifest>(bucket, `${keys.copyPrefix}${commit}/manifest.json`) : null;
+async function manifestOf(bucket: R2Bucket, commit: string | undefined): Promise<AdminHelpManifest> {
+	const m = commit ? await readJson<AdminHelpManifest>(bucket, `${keys.copyPrefix}${commit}/manifest.json`) : null;
 	// Removed by a newer run's clean-up meanwhile: start again from the wiki's manifest
 	if (!m) throw new HelpCacheMismatch(`the manifest of ${short(commit)} is no longer in storage`);
 	return m;
 }
 
-async function stepDownload(env: HelpSyncEnv, bucket: R2Bucket, params: SyncParams, progress: HelpSyncProgress): Promise<JobOutcome> {
+async function stepDownload(env: HelpSyncEnv, bucket: R2Bucket, params: SyncParams, progress: AdminHelpSyncProgress): Promise<JobOutcome> {
 	const manifest = await manifestOf(bucket, params.commit);
 	const sizes: string[] = [];
 	for (const locale of ADMIN_HELP_LOCALES) {
@@ -250,7 +250,7 @@ async function stepDownload(env: HelpSyncEnv, bucket: R2Bucket, params: SyncPara
 	return { done: false, params: { step: 'check', force: params.force, commit: manifest.commit }, result: asResult(progress), note: null };
 }
 
-async function stepCheck(bucket: R2Bucket, params: SyncParams, progress: HelpSyncProgress): Promise<JobOutcome> {
+async function stepCheck(bucket: R2Bucket, params: SyncParams, progress: AdminHelpSyncProgress): Promise<JobOutcome> {
 	const manifest = await manifestOf(bucket, params.commit);
 	const [en, ar] = await Promise.all(ADMIN_HELP_LOCALES.map((l) => readJson<unknown>(bucket, keys.bundle(manifest.commit, l))));
 	const problems = checkHelpBundles({ en, ar }, manifest);
@@ -262,7 +262,7 @@ async function stepCheck(bucket: R2Bucket, params: SyncParams, progress: HelpSyn
 	return { done: false, params: { step: 'pictures', force: params.force, commit: manifest.commit, pictures: 0 }, result: asResult(progress), note: null };
 }
 
-async function stepPictures(env: HelpSyncEnv, bucket: R2Bucket, params: SyncParams, progress: HelpSyncProgress): Promise<JobOutcome> {
+async function stepPictures(env: HelpSyncEnv, bucket: R2Bucket, params: SyncParams, progress: AdminHelpSyncProgress): Promise<JobOutcome> {
 	const manifest = await manifestOf(bucket, params.commit);
 	const names = Object.keys(manifest.pictures).sort();
 	const start = params.pictures ?? 0;
@@ -287,9 +287,9 @@ async function stepPictures(env: HelpSyncEnv, bucket: R2Bucket, params: SyncPara
 	return { done: false, params: { step: 'switch', force: params.force, commit: manifest.commit }, result: asResult(progress), note: null };
 }
 
-async function stepSwitch(env: HelpSyncEnv & ErrorReporterEnv, bucket: R2Bucket, job: AdminJob, params: SyncParams, pointer: HelpPointer | null, progress: HelpSyncProgress): Promise<JobOutcome> {
+async function stepSwitch(env: HelpSyncEnv & ErrorReporterEnv, bucket: R2Bucket, job: AdminJob, params: SyncParams, pointer: AdminHelpPointer | null, progress: AdminHelpSyncProgress): Promise<JobOutcome> {
 	const manifest = await manifestOf(bucket, params.commit);
-	const next: HelpPointer = {
+	const next: AdminHelpPointer = {
 		schema: manifest.schema,
 		app: manifest.app,
 		commit: manifest.commit,
@@ -317,11 +317,11 @@ async function stepSwitch(env: HelpSyncEnv & ErrorReporterEnv, bucket: R2Bucket,
 }
 
 /** Keep the current and the previous copy (and their pictures); delete the rest. */
-async function removeOldCopies(bucket: R2Bucket, current: HelpPointer, before: HelpPointer | null): Promise<number> {
+async function removeOldCopies(bucket: R2Bucket, current: AdminHelpPointer, before: AdminHelpPointer | null): Promise<number> {
 	const keepCommits = new Set([current.commit, current.previous?.commit].filter(Boolean) as string[]);
 	const keepPictures = new Set(Object.values(current.pictures));
 	// The previous copy's pictures: from the pointer being replaced, or the previous copy's stored manifest
-	const prevPictures = before && before.commit === current.previous?.commit ? before.pictures : current.previous ? ((await readJson<HelpManifest>(bucket, `${keys.copyPrefix}${current.previous.commit}/manifest.json`))?.pictures ?? null) : {};
+	const prevPictures = before && before.commit === current.previous?.commit ? before.pictures : current.previous ? ((await readJson<AdminHelpManifest>(bucket, `${keys.copyPrefix}${current.previous.commit}/manifest.json`))?.pictures ?? null) : {};
 	// Unknown (its manifest is gone): keep every picture rather than delete one the previous copy shows
 	if (prevPictures === null) return removeKeys(bucket, keys.copyPrefix, (k) => !keepCommits.has(k.slice(keys.copyPrefix.length).split('/')[0] ?? ''));
 	for (const h of Object.values(prevPictures)) keepPictures.add(h);
@@ -378,12 +378,12 @@ export async function startHelpSync(env: HelpSyncEnv, actorId: string, options: 
  * commit is not the one this admin shows, or after 3 checks in a row could not read the wiki (the run then
  * retries and is flagged on the Errors page). Writes status.json for Help status. Never throws.
  */
-export async function checkHelpWiki(env: HelpSyncEnv, now = Date.now()): Promise<HelpCheckStatus | null> {
+export async function checkHelpWiki(env: HelpSyncEnv, now = Date.now()): Promise<AdminHelpCheckStatus | null> {
 	if (!env.global_settings || !env.SEARCH_DB) return null;
 	const bucket = env.global_settings;
-	const [prev, pointer] = await Promise.all([readJson<HelpCheckStatus>(bucket, keys.status), readJson<HelpPointer>(bucket, keys.current)]);
+	const [prev, pointer] = await Promise.all([readJson<AdminHelpCheckStatus>(bucket, keys.status), readJson<AdminHelpPointer>(bucket, keys.current)]);
 	const at = new Date(now).toISOString();
-	let status: HelpCheckStatus;
+	let status: AdminHelpCheckStatus;
 	try {
 		const headers: Record<string, string> = {};
 		// Only while the copy shown is the one that ETag was for
@@ -393,7 +393,7 @@ export async function checkHelpWiki(env: HelpSyncEnv, now = Date.now()): Promise
 			status = { checkedAt: at, etag: prev!.etag, result: 'unchanged', commit: pointer!.commit, error: null, failures: 0 };
 		} else {
 			const body = await readBody(res, MAX_MANIFEST_BYTES, 'the guide’s manifest');
-			const manifest = JSON.parse(new TextDecoder().decode(body)) as Partial<HelpManifest>;
+			const manifest = JSON.parse(new TextDecoder().decode(body)) as Partial<AdminHelpManifest>;
 			const commit = typeof manifest.commit === 'string' ? manifest.commit : null;
 			const etag = res.headers.get('etag');
 			if (commit && commit === pointer?.commit) {

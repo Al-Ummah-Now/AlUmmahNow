@@ -4,7 +4,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { ADMIN_HELP_USED_IDS, adminHelpHref, adminHelpKeys, adminHelpSlug, checkHelpBundles, checkHelpManifest, emptyHelpSyncProgress, helpBundleIds, HELP_SYNC_STEPS } from '../src/admin-help.ts';
+import { ADMIN_HELP_USED_IDS, isSafeAdminPath, isSafeHelpUrl, unsafeHelpLinks, adminHelpHref, adminHelpKeys, adminHelpSlug, checkHelpBundles, checkHelpManifest, emptyHelpSyncProgress, helpBundleIds, HELP_SYNC_STEPS } from '../src/admin-help.ts';
 
 const commit = 'a'.repeat(40);
 const manifest = () => ({
@@ -58,6 +58,21 @@ describe('admin help copy', () => {
     assert.match(checkHelpBundles({ en: bundle('en', [page('en'), page('en')]), ar: bundle('ar') }, m, []).join(), /there twice/);
     assert.match(checkHelpBundles({ en: bundle('en', [page('en', { kind: 'tour' })]), ar: bundle('ar') }, m, []).join(), /unknown kind tour/);
     assert.match(checkHelpBundles({ en: bundle('en', [{ id: 'x' } as never]), ar: bundle('ar') }, m, []).join(), /missing a field/);
+  });
+
+  it('refuses links the admin must not open: only https and paths on this admin', () => {
+    assert.equal(isSafeHelpUrl('https://developers.cloudflare.com/queues/'), true);
+    for (const bad of ['javascript:alert(1)', 'JAVASCRIPT:alert(1)', 'data:text/html,x', 'http://example.com', '//evil.example', 'https://user:pw@example.com', 'https://exa mple.com', ' https://example.com', 'vbscript:x', 42]) assert.equal(isSafeHelpUrl(bad), false, String(bad));
+    assert.equal(isSafeAdminPath('/costs?tab=trend#budget'), true);
+    for (const bad of ['//evil.example', 'javascript:alert(1)', '/costs" onmouseover="x', '/a\\b', 'costs']) assert.equal(isSafeAdminPath(bad), false, bad);
+    const body = [
+      { t: 'p', c: ['See ', { t: 'link', to: 'external', url: 'javascript:alert(1)', c: ['this'] }] },
+      { t: 'callout', kind: 'note', c: [{ t: 'ul', items: [{ c: [{ t: 'link', to: 'admin', path: '//evil.example', c: ['x'] }] }] }] },
+      { t: 'table', align: [null], head: [['a']], rows: [[[{ t: 'link', to: 'external', url: 'https://ok.example', c: ['ok'] }]]] },
+    ];
+    assert.deepEqual(unsafeHelpLinks({ body, references: [{ id: 'r1', url: 'http://plain.example' }] }), ['javascript:alert(1)', '//evil.example', 'reference r1']);
+    const m = manifest();
+    assert.match(checkHelpBundles({ en: bundle('en', [page('en', { body })]), ar: bundle('ar') }, m, []).join(), /links this admin will not open/);
   });
 
   it('keeps the R2 keys, the steps and the URLs stable', () => {

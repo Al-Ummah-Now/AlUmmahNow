@@ -13,7 +13,7 @@
  *   POST /sync                  "Sync now" (help:sync): queues a help.sync run; audited as content:help:sync
  */
 import { Hono, type Context } from 'hono';
-import { ADMIN_HELP_LOCALES, adminHelpKeys, type AdminHelpLocale, type AdminJob, type HelpCheckStatus, type HelpPointer } from '@al-ummah/shared-types';
+import { ADMIN_HELP_LOCALES, adminHelpKeys, type AdminHelpLocale, type AdminJob, type AdminHelpCheckStatus, type AdminHelpPointer } from '@al-ummah/shared-types';
 import { apiError } from '../lib/api-error';
 import { hasPermission } from '../lib/roles';
 import { logger } from '../lib/logger';
@@ -46,18 +46,18 @@ app.onError((error, c) => {
   return apiError(c, 500, 'internal_error', { error: 'Internal error' });
 });
 
-async function pointer(c: C): Promise<HelpPointer | null> {
+async function pointer(c: C): Promise<AdminHelpPointer | null> {
   const obj = await c.env.global_settings.get(keys.current);
   if (!obj) return null;
   try {
-    return (await obj.json()) as HelpPointer;
+    return (await obj.json()) as AdminHelpPointer;
   } catch {
     return null;
   }
 }
 
 /** What admin-web shows as "Synced … from <sha>" and Help status's summary. */
-export function copyView(p: HelpPointer | null) {
+export function copyView(p: AdminHelpPointer | null) {
   if (!p) return null;
   return { commit: p.commit, commitDate: p.commitDate, builtAt: p.builtAt, syncedAt: p.syncedAt, pages: p.pages, jobId: p.jobId, previous: p.previous, bundles: { en: { sha256: p.bundles.en.sha256, bytes: p.bundles.en.bytes }, ar: { sha256: p.bundles.ar.sha256, bytes: p.bundles.ar.bytes } } };
 }
@@ -89,7 +89,7 @@ app.get('/pictures/:hash', async (c) => {
 });
 
 app.get('/sync', async (c) => {
-  const status = await callVideos<{ current: HelpPointer | null; check: HelpCheckStatus | null; jobs: AdminJob[]; needsActionKey: string }>(c.env, '/status', { base: '/internal/help' });
+  const status = await callVideos<{ current: AdminHelpPointer | null; check: AdminHelpCheckStatus | null; jobs: AdminJob[]; needsActionKey: string }>(c.env, '/status', { base: '/internal/help' });
   return c.json({ success: true, result: { copy: copyView(status.current), check: status.check, jobs: status.jobs, needsActionKey: status.needsActionKey, canSync: hasPermission(c.get('auth')?.roles, 'help:sync') } });
 });
 

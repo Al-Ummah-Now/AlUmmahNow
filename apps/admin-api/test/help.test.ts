@@ -6,7 +6,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
-import { adminHelpKeys, type HelpPointer } from '@al-ummah/shared-types';
+import { adminHelpKeys, type AdminHelpPointer } from '@al-ummah/shared-types';
 import router from '../src/routers/help.router';
 import { sqliteD1 } from './d1-sqlite';
 
@@ -26,7 +26,7 @@ function bucket(initial: Record<string, string | Uint8Array> = {}) {
   };
 }
 
-const pointer: HelpPointer = {
+const pointer: AdminHelpPointer = {
   schema: 1,
   app: 'videos-admin',
   commit,
