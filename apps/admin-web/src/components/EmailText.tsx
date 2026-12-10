@@ -2,8 +2,8 @@
  * An email address as text: always left to right and isolated from the
  * surrounding language (an Arabic page keeps it whole and in order), and it
  * only breaks at its natural joints, after "@" and before each ".", never in
- * the middle of a word. The full address is the tooltip. No hooks: server and
- * client components alike.
+ * the middle of a word. It is always shown whole, so it needs no tooltip. No
+ * hooks: server and client components alike.
  */
 /** The address split into the pieces a line may break between ("name@", "example", ".org"). */
 export function emailParts(email: string): string[] {
@@ -16,7 +16,7 @@ export function emailParts(email: string): string[] {
 
 export function EmailText({ email, className = '', testId }: { email: string; className?: string; testId?: string }) {
   return (
-    <bdi dir="ltr" title={email} className={`[overflow-wrap:normal] [word-break:normal] ${className}`} data-testid={testId}>
+    <bdi dir="ltr" className={`[overflow-wrap:normal] [word-break:normal] ${className}`} data-testid={testId}>
       {emailParts(email).flatMap((part, i) => (i > 0 ? [<wbr key={i} />, part] : [part]))}
     </bdi>
   );

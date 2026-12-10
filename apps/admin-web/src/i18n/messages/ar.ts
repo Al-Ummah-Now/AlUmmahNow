@@ -5537,6 +5537,7 @@ const ar: Messages = {
       group: 'المجموعة',
       count: '{count, plural, zero {لا موارد} one {مورد واحد} two {موردان} few {# موارد} many {# موردًا} other {# مورد}}',
       groupJumps: '{count, plural, zero {لا قفزات} one {قفزة واحدة} two {قفزتان} few {# قفزات} many {# قفزة} other {# قفزة}}',
+      showResources: '{count, plural, zero {لا موارد} one {اعرض المورد} two {اعرض الموردين} few {اعرض الموارد الـ#} many {اعرض الموارد الـ#} other {اعرض الموارد الـ#}}',
       driversEmptyEnv: 'لم يكلّف أي مورد في {env} شيئًا هذا الشهر بعد.',
       moversNoteEnv: 'موارد {env} وحدها. أكبر التغيّرات في آخر {#7} أيام مقابل السبعة التي قبلها.',
     },

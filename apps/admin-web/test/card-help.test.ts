@@ -445,4 +445,14 @@ describe('coverage: every card, tag, icon, colour, bar and chart on the covered 
     assert.deepEqual(scan(`<button data-help-exempt-within="">${tag}</button>`), ['exempt']);
     assert.deepEqual(scan(`<div data-help-exempt-within="the row's own label">${tag}<svg viewBox="0 0 1 1" /></div>`), []);
   });
+
+  it('a tooltip inside a link, button, summary or label fails: a control cannot sit in a control', () => {
+    assert.deepEqual(scan('<Link href="/x"><Chip help="media.run-status" tone="good">Done</Chip></Link>'), ['nested']);
+    assert.deepEqual(scan('<summary><Tip help="costs.env-colours" icon /></summary>'), ['nested']);
+    assert.deepEqual(scan('<label><LocalTime value={at} /></label>'), ['nested']);
+    // Told it is inside a control, a time or an id drops its own tooltip
+    assert.deepEqual(scan('<a href="/x"><LocalTime value={at} inControl /> <MonoId value={id} inControl /></a>'), []);
+    // Beside the link is fine
+    assert.deepEqual(scan('<li><Link href="/x">Run</Link><Chip help="media.run-status" tone="good">Done</Chip></li>'), []);
+  });
 });

@@ -1,11 +1,12 @@
 'use client';
 
 import { useLayoutEffect, useRef, useState } from 'react';
+import { useControlTip } from '@/components/help/Tip';
 
 /**
  * A Latin resource name on one line, never broken at its hyphens (AUDIT-2 round 15). When it
- * does not fit, it ends in an ellipsis: the full name shows on hover (title), and a tap or
- * Enter opens it in full, wrapping only after its hyphens; a second tap closes it.
+ * does not fit, it ends in an ellipsis: the full name is its tooltip (hover or keyboard focus), and a
+ * tap or Enter opens it in full, wrapping only after its hyphens; a second tap closes it.
  *
  * One element throughout: swapping a wrapper would remount the measured span and leave the
  * ResizeObserver on a detached node.
@@ -29,11 +30,17 @@ export function TruncatedName({ name, testId }: { name: string; testId?: string 
   }, [name]);
   const toggle = () => setOpen((o) => !o);
   const interactive = cut || open;
+  const tip = useControlTip(name, cut && !open);
+  const tipRef = 'ref' in tip.props ? tip.props.ref : undefined;
   return (
+    <>
     <span
-      ref={ref}
+      {...tip.props}
+      ref={(el: HTMLSpanElement | null) => {
+        ref.current = el;
+        tipRef?.(el);
+      }}
       dir="ltr"
-      title={name}
       className={['block rtl:text-right', open ? 'whitespace-normal' : 'truncate', interactive ? 'cursor-pointer' : ''].filter(Boolean).join(' ')}
       data-testid={testId}
       data-cut={cut ? 'true' : undefined}
@@ -41,9 +48,17 @@ export function TruncatedName({ name, testId }: { name: string; testId?: string 
       tabIndex={interactive ? 0 : undefined}
       aria-expanded={interactive ? open : undefined}
       onClick={interactive ? toggle : undefined}
-      onKeyDown={interactive ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } } : undefined}
+      onKeyDown={(e) => {
+        if ('onKeyDown' in tip.props) tip.props.onKeyDown(e);
+        if (interactive && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          toggle();
+        }
+      }}
     >
       {name}
     </span>
+    {tip.bubble}
+    </>
   );
 }

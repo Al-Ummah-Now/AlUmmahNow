@@ -5546,6 +5546,7 @@ const en = {
       group: 'Group',
       count: '{count, plural, one {# resource} other {# resources}}',
       groupJumps: '{count, plural, one {# jump} other {# jumps}}',
+      showResources: '{count, plural, one {Show the resource} other {Show the # resources}}',
       driversEmptyEnv: 'No resource in {env} has cost anything this month yet.',
       moversNoteEnv: 'Resources in {env} only. The biggest changes over the last {#7} days against the {#7} before.',
     },
