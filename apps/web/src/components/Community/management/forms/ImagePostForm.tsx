@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useState, useRef } from 'react';
-import { formatCountNoun } from '@al-ummah/shared-types';
+import { formatCountNoun, formatInteger } from '@al-ummah/shared-types';
 import { useCommunityUploadLimits } from '@/lib/community/upload-limits-client';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -116,7 +116,7 @@ export function ImagePostForm({ images, onChange, locale, error }: ImagePostForm
         <Label className="text-sm md:text-base">
           {isRTL ? 'الصور' : 'Images'}
           <span className="text-muted-foreground ml-2 rtl:mr-2 rtl:ml-0">
-            ({images.length}/{MAX_IMAGES})
+            ({formatInteger(locale, images.length)} / {formatInteger(locale, MAX_IMAGES)})
           </span>
         </Label>
 
@@ -147,7 +147,7 @@ export function ImagePostForm({ images, onChange, locale, error }: ImagePostForm
         )}
 
         {(error || uploadError) && (
-          <p id={errorId} role="alert" className="text-destructive text-xs md:text-sm mt-2">
+          <p id={errorId} role="alert" className="text-[var(--fanous-color-error-text)] text-xs md:text-sm mt-2">
             {error || uploadError}
           </p>
         )}

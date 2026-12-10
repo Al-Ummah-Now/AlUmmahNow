@@ -145,7 +145,7 @@ export function GifPostForm({ gif, onChange, locale, error }: GifPostFormProps) 
         )}
 
         {(error || uploadError) && (
-          <p id={errorId} role="alert" className="text-destructive text-xs md:text-sm mt-2">
+          <p id={errorId} role="alert" className="text-[var(--fanous-color-error-text)] text-xs md:text-sm mt-2">
             {error || uploadError}
           </p>
         )}

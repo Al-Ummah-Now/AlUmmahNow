@@ -139,7 +139,7 @@ export function PostTypeSelector({ selected, onSelect, locale }: PostTypeSelecto
               >
                 <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
               </span>
-              <span className={`min-w-0 text-sm font-semibold [overflow-wrap:break-word] md:text-base ${isSelected ? 'text-primary' : 'text-foreground'}`}>{label}</span>
+              <span className={`min-w-0 text-sm font-semibold [overflow-wrap:break-word] md:text-base ${isSelected ? 'text-[var(--fanous-color-link)]' : 'text-foreground'}`}>{label}</span>
             </span>
             <span className="block text-xs leading-snug text-muted-foreground [text-wrap:balance] md:text-sm" data-testid="post-type-description">{description}</span>
           </Card>

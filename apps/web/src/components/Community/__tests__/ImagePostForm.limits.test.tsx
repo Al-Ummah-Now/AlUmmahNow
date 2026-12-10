@@ -64,6 +64,7 @@ describe('ImagePostForm size limit', () => {
   it('says it in Arabic with the sizes in Arabic', async () => {
     lang = 'ar';
     render(<ImagePostForm images={[]} onChange={jest.fn()} locale="ar" />);
+    expect(screen.getByText('(٠ / ١٠)')).toBeInTheDocument();
     pick([sizedFile('صورة.jpg', 12.4 * MB, 'image/jpeg')]);
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('صورة.jpg');
