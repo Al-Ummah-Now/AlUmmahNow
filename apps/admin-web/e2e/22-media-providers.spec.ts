@@ -140,9 +140,9 @@ test.describe('video providers', () => {
     await page.getByTestId('providers-channel-override-note').fill('[e2e-admin] R2 only');
     await page.getByTestId('providers-channel-done').click();
     await expect(page.getByTestId(`providers-channel-${channelId}`)).toBeVisible();
-    // The override names its channel, never shows the id
+    // The override names its channel, never shows the id (the closed hover tooltip keeps the id in DOM textContent)
     await expect(page.getByTestId(`providers-channel-${channelId}`)).toContainText(channelName);
-    await expect(page.getByTestId(`providers-channel-${channelId}`)).not.toContainText(channelId);
+    await expect(page.getByTestId(`providers-channel-${channelId}`)).not.toContainText(channelId, { useInnerText: true });
     await save.click();
     await expect(page.getByTestId('providers-saved')).toHaveText(/saved/i);
     await expect.poll(async () => (await providerSettings()).channels[channelId]?.ingest).toEqual(['r2']);
