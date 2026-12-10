@@ -43,19 +43,23 @@ migration 0065; `lib/retention-purge.ts`):
 - **One advancer at a time.** An advancer claims a run in one statement, and only when nobody is working
   on it: queued, quiet for 2 minutes, or waiting on the videos job with no read of it in flight. Claiming a
   waiting run marks the read (`steps.content.checking`) until the next save, so a slow read is only taken
-  over after 2 quiet minutes. Every later save is fenced on the `updated_at` it wrote last; an advancer
+  over after 2 quiet minutes (by the card's polling or the cron). Every later save is fenced on the `updated_at` it wrote last; an advancer
   whose run was taken over stops at its next save. The schedule and Purge now leave a run that is being
   worked on to its advancer, and the crons judge and advance on the time they were given.
 - **The videos job.** Its id comes from the run id, so a start repeated for one run is one job. A transient
   error reading it (5xx, 429, network) counts as still waiting. A job that has not moved, or could not be
-  read, for 45 minutes fails the step (`job_stuck`) and is cancelled (best effort). A new run never reuses
-  an unfinished job older than that: api-videos cancels it and starts the run's own job. As a safety net,
+  read, for 45 minutes fails the step (`job_stuck`). A job read as stuck is cancelled (best effort) only
+  while it has not moved since (`ifUpdatedBefore`); one that could not be read is not cancelled. A new run
+  never reuses an unfinished job older than that: api-videos cancels it, fenced on the `updated_at` it
+  listed, and starts the run's own job. As a safety net,
   the api-videos hourly cron purges directly when no deletion cleanup ran for 3 hours and no purge job
   moved within 45 minutes. It then reports `cron:deletion-safety-net` on the Errors page.
 - **One cleanup pass at a time.** The job and the safety net hold a lease (`search_meta`
-  `admin_deletions:lease`, taken by one conditional upsert, given back after, expires after 15 minutes).
-  A job that finds it held runs again a minute later; the safety net skips that hour. Each row is claimed
-  before its purge (`purge_started_at` set only while empty), and marked purged only while it is not, so a
+  `admin_deletions:lease`, taken by one conditional upsert, renewed before each row, given back after,
+  expires 15 minutes after its last renewal). A job that finds it held runs again a minute later; the safety
+  net skips that hour; a pass that lost it stops. Each row is claimed before its purge in one
+  compare-and-set on `purge_started_at`: a first start only while it is empty, a retry by moving it to a
+  strictly newer time. Its later writes are fenced on that start (and the job id only while empty), so a
   creator's "Delete permanently now" and a pass never purge one item twice.
 - **Failure codes.** Each failed step has a code (`step_error`, `status_unavailable`, `job_failed`,
   `job_gone`, `job_cancelled`, `job_stuck`, `not_deleted`) that the card words in en and ar, alongside the

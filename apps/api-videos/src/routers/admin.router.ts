@@ -1231,9 +1231,14 @@ app.post('/jobs/:id/cancel', async (c) => {
 	if (!existing) throw new admin.AdminError(404, 'job_not_found');
 	if (!cancellableKind(existing.kind)) throw new admin.AdminError(409, 'job_not_cancellable', 'A data erasure cannot be canceled');
 	if (!canCancel(existing)) throw new admin.AdminError(409, 'job_finished', 'The job has already finished');
-	const job = await cancelJob(c.env, existing.id);
-	// Finished between the read and the update: the conditional update left it as it was
-	if (job?.status !== 'cancelled') throw new admin.AdminError(409, 'job_finished', 'The job has already finished');
+	// A stuck-job cancel (admin-api's retention purge) says when the job last moved: one that moved since is left
+	const { ifUpdatedBefore } = parse(z.object({ ifUpdatedBefore: z.string().datetime().optional() }), await body(c));
+	const job = await cancelJob(c.env, existing.id, undefined, ifUpdatedBefore ? { ifUpdatedBefore } : {});
+	// Finished (or moved) between the read and the update: the conditional update left it as it was
+	if (job?.status !== 'cancelled') {
+		if (ifUpdatedBefore && job && canCancel(job)) throw new admin.AdminError(409, 'job_moved', 'The job moved since; it is not stuck');
+		throw new admin.AdminError(409, 'job_finished', 'The job has already finished');
+	}
 	return ok(c, job);
 });
 
