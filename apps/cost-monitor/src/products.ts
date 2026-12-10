@@ -59,6 +59,9 @@ const round6 = (v: number) => Math.round(v * 1e6) / 1e6;
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const dayEnd = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().replace('.000Z', 'Z');
 
+/** GraphQL errors that mean "this token may not read that account", not a passing failure (fetchAiUsage too). */
+export const GQL_REFUSED = /not authori[sz]ed|does not have (access|permission)|permission|forbidden|authenticat/i;
+
 function httpError(what: string, status: number): ProductFetchError {
   return new ProductFetchError(`${what} answered HTTP ${status}`, status === 429 || status >= 500, status);
 }
@@ -167,7 +170,8 @@ export interface ContainersResult {
 export async function fetchContainers(token: string, accountId: string, day: string, envs: readonly string[], fetchImpl: typeof fetch, rates?: CostRatesSetting | null): Promise<ContainersResult> {
   const auth = { Authorization: `Bearer ${token}` };
   const list = await fetchImpl(`${CF_API}/accounts/${accountId}/containers/applications`, { headers: auth });
-  if (list.status === 404) throw new ProductFetchError('Containers list answered HTTP 404 (no Containers on the account, or the listing moved)', false, 404);
+  // No listing for this account and token: a refusal of the day like a 403 (recorded as tried, not asked again every hour)
+  if (list.status === 404) throw new ProductFetchError('Containers list answered HTTP 404 (no Containers on the account, or the listing moved)', false, 404, true);
   if (list.status === 401 || list.status === 403) throw new ProductFetchError(`Containers list answered HTTP ${list.status}: the token needs Containers Read`, false, list.status);
   if (!list.ok) throw httpError('Containers list', list.status);
   const listed = ((await list.json().catch(() => ({}))) as { result?: { id?: string; name?: string }[] }).result ?? [];
@@ -183,9 +187,15 @@ export async function fetchContainers(token: string, accountId: string, day: str
     headers: { ...auth, 'Content-Type': 'application/json' },
     body: JSON.stringify({ query: CONTAINERS_QUERY, variables: { a: accountId, s: `${day}T00:00:00Z`, e: dayEnd(day), apps: [...apps.keys()] } }),
   });
+  if (res.status === 401 || res.status === 403) throw new ProductFetchError(`Cloudflare GraphQL answered HTTP ${res.status}`, false, res.status);
   if (!res.ok) throw httpError('Cloudflare GraphQL', res.status);
   const body = (await res.json().catch(() => ({}))) as { data?: { viewer?: { accounts?: { c?: ContainerUsage[] }[] } } | null; errors?: { message?: string }[] | null };
-  if (!body.data && body.errors?.length) throw new ProductFetchError(`Cloudflare GraphQL: ${String(body.errors[0]?.message ?? 'error').slice(0, 160)}`, false);
+  // As fetchAiUsage: a GraphQL 200 that refuses (no Account Analytics Read), or no account at all, is a refusal
+  const err = body.errors?.[0]?.message ? String(body.errors[0].message).slice(0, 160) : '';
+  if (err && GQL_REFUSED.test(err)) throw new ProductFetchError(`Cloudflare GraphQL: ${err}`, false, undefined, true);
+  if (!body.data && body.errors?.length) throw new ProductFetchError(`Cloudflare GraphQL: ${err || 'error'}`, false);
+  const accounts = body.data?.viewer?.accounts;
+  if (Array.isArray(accounts) && accounts.length === 0) throw new ProductFetchError('Cloudflare GraphQL returned empty accounts (wrong account for this token)', false, undefined, true);
   const appDays = containerAppDays(day, body.data?.viewer?.accounts?.[0]?.c ?? [], apps, rates);
   return { apps: appDays, rows: priceContainers(day, appDays, rates) };
 }

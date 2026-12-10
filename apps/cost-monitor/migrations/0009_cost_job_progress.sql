@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS cost_job_progress (
   step TEXT,                      -- day | earlier | run
   done INTEGER NOT NULL DEFAULT 0,
   total INTEGER NOT NULL DEFAULT 0,
+  unread INTEGER NOT NULL DEFAULT 0, -- days tried but still not readable (no token, refused): a partial run
   range_from TEXT,                -- the first and last day the run reads
   range_to TEXT,
   attempts INTEGER NOT NULL DEFAULT 0,
@@ -28,3 +29,7 @@ CREATE TABLE IF NOT EXISTS cost_job_progress (
 
 CREATE INDEX IF NOT EXISTS idx_cost_job_progress_queued ON cost_job_progress (queued_at);
 CREATE INDEX IF NOT EXISTS idx_cost_job_progress_key ON cost_job_progress (job_key, status);
+
+-- The re-read passes ask for a source's days of a month (daysToFinalize, daysToRetry, the ledger):
+-- the primary key (source, account_id, day) cannot range over day without the account
+CREATE INDEX IF NOT EXISTS idx_cost_source_days_source_day ON cost_source_days (source, day);

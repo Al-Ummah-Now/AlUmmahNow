@@ -118,9 +118,16 @@ export async function prune(db: D1Database, now: Date, days = RETENTION_DAYS): P
     ['DELETE FROM cf_account_usage_daily WHERE rowid IN (SELECT rowid FROM cf_account_usage_daily WHERE day < ? LIMIT ?)', cutoffDay],
     ['DELETE FROM cf_ai_usage_daily WHERE rowid IN (SELECT rowid FROM cf_ai_usage_daily WHERE day < ? LIMIT ?)', cutoffDay],
     ['DELETE FROM cost_source_days WHERE rowid IN (SELECT rowid FROM cost_source_days WHERE day < ? LIMIT ?)', cutoffDay],
+    // The manual runs' progress (0009): the page shows the last day; a month is kept like the job runs
+    ['DELETE FROM cost_job_progress WHERE id IN (SELECT id FROM cost_job_progress WHERE queued_at < ? LIMIT ?)', runsCutoff],
   ] as const) {
     for (let round = 0; round < 20; round++) {
-      const r = await db.prepare(sql).bind(arg, PRUNE_BATCH).run();
+      // A table not migrated yet (a collector deployed before its migration ran) is skipped, not a failed prune
+      const r = await db.prepare(sql).bind(arg, PRUNE_BATCH).run().catch((error: unknown) => {
+        if (/no such table/i.test(String((error as Error)?.message))) return null;
+        throw error;
+      });
+      if (!r) break;
       const n = r.meta?.changes ?? 0;
       deleted += n;
       if (n < PRUNE_BATCH) break;

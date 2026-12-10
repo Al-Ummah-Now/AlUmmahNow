@@ -32,7 +32,7 @@ import { usage } from './details';
 import { sectionNote, sectionTitle } from './sections';
 import { HelpTip } from '@/components/help/HelpTip';
 import { ReadAgain } from './CostJobs';
-import { dayRangeText, daysText, unreadDays } from './jobs-model';
+import { daySpansText, unreadDays } from './jobs-model';
 
 /**
  * COSTS-ACCURACY (owner 2026-12-06): every vendor and Cloudflare product with its month to date, today and projection,
@@ -246,12 +246,13 @@ function provenanceOrUnread(l: CostLedgerLine, p: CostProvenance, t: Translator,
 function unreadBadge(days: readonly { day: string; provenance: string }[], p: CostProvenance, t: Translator, f: OpsFormats, locale: string, context: string, testId?: string) {
   const unread = p === 'no_access' ? unreadDays(days) : [];
   if (!unread.length || unread.length === days.length) return { badge: <ProvenanceBadge p={p} t={t} testId={testId} />, unread: [] as string[], range: '' };
-  const range = dayRangeText(unread[0]!, unread[unread.length - 1]!, f, locale);
+  // Each run of consecutive days on its own (Dec 1 – 2, Dec 4), never one span over a day that was read
+  const range = daySpansText(unread, f, locale, t('costs.ledger.listSep'));
   return {
     badge: (
       <span className="inline-flex max-w-full items-center gap-1">
         <span className="cost-pill cost-pill-wrap" data-tone="warn" data-provenance="no_access" data-not-read={unread.length} data-testid={testId}>
-          {t('costs.ledger.notRead', { count: daysText(unread.length, locale), range })}
+          {t('costs.ledger.notRead', { count: unread.length, range })}
         </span>
         <HelpTip id="costs.collection.daysNotRead" className="shrink-0" context={context} />
       </span>

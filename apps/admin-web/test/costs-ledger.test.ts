@@ -216,11 +216,11 @@ describe('Costs ledger section', () => {
       for (const tile of ['mtd', 'projected']) assert.match(html, new RegExp(`data-testid="costs-ledger-${tile}-badge"><span[^>]*><span[^>]*data-not-read="4"`));
       const text = visibleText(html);
       if (locale === 'en') {
-        assert.ok(text.includes('4\u00a0days not read (Dec 1 – 4)'), text.slice(0, 400));
+        assert.ok(text.includes('4 days not read (Dec 1 – 4)'), text.slice(0, 400));
         assert.ok(text.includes('Counts only the days read'));
         assert.ok(text.includes('Read again now'));
       } else {
-        assert.ok(text.includes('٤\u00a0أيام لم تُقرأ (١–٤ ديسمبر)'));
+        assert.ok(text.includes('٤ أيام لم تُقرأ (١–٤ ديسمبر)'));
         assert.ok(text.includes('يحسب الأيام المقروءة فقط'));
         assert.ok(text.includes('أعِد القراءة الآن'));
         // Product names (D1, R2) and the account id stay as they are
@@ -247,6 +247,17 @@ describe('Costs ledger section', () => {
     assert.ok(!ar.includes('لم يُضبط'));
   });
 
+  it('days not read that are not one run are named apart, never one span over the days that were read', () => {
+    const gaps = containersLedger([{ ...noToken, days: ['2026-12-01', '2026-12-02', '2026-12-04'] }]);
+    const line0 = gaps.lines[0]!;
+    const days = line0.days.map((d) => (d.day === '2026-12-03' ? { ...d, provenance: 'final' as const, usd: 1 } : d));
+    const html = page('en', { vendor: 'cloudflare', product: 'containers' }, true, { ledger: { ...gaps, lines: [{ ...line0, days }] } });
+    const text = visibleText(html);
+    assert.ok(text.includes('3 days not read (Dec 1 – 2, Dec 4)'), text.slice(0, 600));
+    assert.ok(text.includes('Counts only the days read: Dec 1 – 2, Dec 4 not in it yet.'));
+    assert.ok(!text.includes('Dec 1 – 4'));
+  });
+
   it('once the days are read the badge, the partial note and the notice are gone', () => {
     const read: CostLedger = { ...containersLedger([]), lines: [{ ...containersLedger([]).lines[0]!, provenance: 'final', days: DEC.map((day) => ({ day, usd: 2, provenance: 'final', complete: true })), meters: containersMeters.map((m) => ({ ...m, provenance: 'final' as const })) }] };
     const html = page('en', { vendor: 'cloudflare', product: 'containers' }, true, { ledger: read });
@@ -260,11 +271,13 @@ describe('Costs ledger section', () => {
     const html = page('en', { vendor: 'cloudflare', product: 'containers' }, false, { ledger: none });
     assert.ok(!html.includes('data-not-read'));
     assert.ok(html.includes('data-provenance="no_access"'));
-    const run: CostJobProgress = { id: 'run-containers-1', job: 'containers', day: '2026-12-08', credential: 'cloudflare_old', origin: 'read_again', status: 'running', step: 'earlier', done: 2, total: 5, rangeFrom: '2026-12-01', rangeTo: '2026-12-08', attempts: 1, detail: null, queuedAt: '2026-12-09T08:00:00Z', startedAt: '2026-12-09T08:00:05Z', finishedAt: null, updatedAt: '2026-12-09T08:00:20Z' };
+    // Live: moved moments ago (a run idle past COST_JOB_STALE_MS is not waited on)
+    const at = new Date(Date.now() - 20_000).toISOString();
+    const run: CostJobProgress = { id: 'run-containers-1', job: 'containers', day: '2026-12-08', credential: 'cloudflare_old', origin: 'read_again', status: 'running', step: 'earlier', done: 2, total: 5, rangeFrom: '2026-12-01', rangeTo: '2026-12-08', attempts: 1, detail: null, unread: 0, queuedAt: at, startedAt: at, finishedAt: null, updatedAt: at };
     const admin = containers('en', [noToken], false, [run]);
     assert.ok(!admin.includes('costs-access-cloudflare_old-reread-button'));
     assert.match(admin, /data-testid="costs-access-cloudflare_old-reread-run-containers"[^>]*data-status="running"/);
-    assert.ok(visibleText(admin).includes('2 of 5\u00a0days done'));
+    assert.ok(visibleText(admin).includes('2 of 5 days done'));
     // A super admin's button is disabled while that run is under way
     assert.match(containers('en', [noToken], true, [run]), /<button[^>]*disabled=""[^>]*data-testid="costs-access-cloudflare_old-reread-button"/);
   });

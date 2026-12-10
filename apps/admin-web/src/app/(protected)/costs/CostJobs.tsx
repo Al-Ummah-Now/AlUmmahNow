@@ -13,7 +13,7 @@
  */
 import { useEffect, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
-import { COST_JOB_KINDS, isCostJobActive, REREAD_CREDENTIALS, type CostAccessCredential, type CostJobKind, type CostJobProgress } from '@al-ummah/shared-types';
+import { COST_JOB_KINDS, isCostJobLive, REREAD_CREDENTIALS, type CostAccessCredential, type CostJobKind, type CostJobProgress } from '@al-ummah/shared-types';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { getCostJobs, readCostDaysAgain, runCostJob } from '@/lib/api/costs';
 import { logger } from '@/lib/logger-client';
@@ -22,7 +22,8 @@ import { fillNodes } from '@/components/audit/fill';
 import { HelpTip } from '@/components/help/HelpTip';
 import { smallButtonClass } from '@/components/content/parts';
 import { opsFormats } from '../operations/model';
-import { anyActive, finishedSince, JOBS_POLL_MS, latestRunOf, mergeRuns, runLine, runsForCredential, type RunTone } from './jobs-model';
+import { latestRunOf, mergeRuns, runLine, runsForCredential, type RunTone } from './jobs-model';
+import { startPolling } from './jobs-poller';
 import { FeedbackLine, useCostAction } from './useCostAction';
 
 // ---------------------------------------------------------------------------------------------
@@ -58,42 +59,43 @@ export function useCostRuns(initial: readonly CostJobProgress[] = []): readonly 
   );
 }
 
-/** Seeds the page's runs and keeps them current while one is under way; refreshes the figures when one finishes. */
+/**
+ * Seeds the page's runs and keeps them current while one is under way (jobs-poller: paused in a hidden
+ * tab, jittered, backs off, stops on 401/403); refreshes the figures when one finishes.
+ */
 export function CostJobsSync({ jobs }: { jobs: readonly CostJobProgress[] }) {
   const router = useRouter();
-  const current = useCostRuns(jobs);
 
   useEffect(() => {
     addRuns(jobs);
   }, [jobs]);
 
-  const active = anyActive(current);
   useEffect(() => {
-    if (!active) return;
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const poll = async () => {
-      try {
+    const poller = startPolling({
+      fetchRuns: async () => {
         const res = await getCostJobs();
-        if (stopped) return;
-        if (res.ok) {
-          const before = runs;
-          addRuns(res.data);
-          if (finishedSince(before, runs)) router.refresh();
-        } else if (res.status !== 0) {
-          logger.warn('[costs] Job progress not read', { status: res.status, code: res.code });
-        }
-      } catch (error) {
-        logger.warn('[costs] Job progress request failed', { error: error instanceof Error ? error.message : String(error) });
-      }
-      if (!stopped && anyActive(runs)) timer = setTimeout(poll, JOBS_POLL_MS);
-    };
-    timer = setTimeout(poll, JOBS_POLL_MS);
-    return () => {
-      stopped = true;
-      if (timer) clearTimeout(timer);
-    };
-  }, [active, router]);
+        return res.ok ? { ok: true, data: res.data } : { ok: false, status: res.status };
+      },
+      getRuns: () => runs,
+      setRuns: (next) => {
+        seeded = true;
+        setRuns(next);
+      },
+      onRunsChange: subscribe,
+      refresh: () => router.refresh(),
+      hidden: () => document.visibilityState === 'hidden',
+      onVisibility: (cb) => {
+        document.addEventListener('visibilitychange', cb);
+        return () => document.removeEventListener('visibilitychange', cb);
+      },
+      now: () => Date.now(),
+      random: Math.random,
+      setTimer: (fn, ms) => setTimeout(fn, ms),
+      clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+      warn: (what, detail) => logger.warn(what, detail),
+    });
+    return () => poller.stop();
+  }, [router]);
   return null;
 }
 
@@ -109,7 +111,7 @@ export function RunProgressLine({ run, testId, help = true }: { run: CostJobProg
   const { t, locale } = useLanguage();
   const f = opsFormats(locale);
   const line = runLine(run, t, f, locale);
-  const active = isCostJobActive(run);
+  const active = isCostJobLive(run, Date.now());
   const share = line.key === 'runningDays' && run.total > 0 ? Math.min(1, run.done / run.total) : null;
   return (
     <div className="min-w-0 text-sm" data-testid={testId} data-status={run.status} data-job={run.job} data-done={run.done} data-total={run.total}>
@@ -148,8 +150,9 @@ export function RunProgressLine({ run, testId, help = true }: { run: CostJobProg
 export function ReadAgain({ credential, initial, canManage, testId }: { credential: CostAccessCredential; initial: readonly CostJobProgress[]; canManage: boolean; testId: string }) {
   const { t } = useLanguage();
   const all = useCostRuns(initial);
+  // The runs that read this credential's days, whoever started them (a press hands those back)
   const mine = runsForCredential(all, credential);
-  const busyRun = mine.some(isCostJobActive);
+  const busyRun = mine.some((r) => isCostJobLive(r, Date.now()));
   const { run, busy, feedback } = useCostAction(`read-again:${credential}`);
   if (!(REREAD_CREDENTIALS as readonly string[]).includes(credential)) return null;
   return (
@@ -188,7 +191,7 @@ function RunNowRow({ job, initial, canManage }: { job: CostJobKind; initial: rea
   const { t } = useLanguage();
   const all = useCostRuns(initial);
   const latest = latestRunOf(all, job);
-  const busyRun = latest ? isCostJobActive(latest) : false;
+  const busyRun = latest ? isCostJobLive(latest, Date.now()) : false;
   const { run, busy, feedback } = useCostAction(`run-now:${job}`);
   return (
     <li className="cost-tile flex min-w-0 flex-col gap-2 p-3" data-testid={`costs-job-${job}`}>

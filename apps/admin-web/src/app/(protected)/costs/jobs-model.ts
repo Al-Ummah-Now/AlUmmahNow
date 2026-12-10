@@ -3,9 +3,8 @@
  * shows them: which run is the latest for a job or a credential, whether any is still under way, and the line each
  * one says. Pure, so the states are tested without a browser.
  */
-import { dateTimeFormat, isCostJobActive, type CostAccessCredential, type CostJobKind, type CostJobProgress } from '@al-ummah/shared-types';
-import { formatCount, formatNumber, type Translator } from '@/i18n/translate';
-import type { Locale } from '@/i18n/config';
+import { dateTimeFormat, isCostJobActive, isCostJobLive, readsCredential, type CostAccessCredential, type CostJobKind, type CostJobProgress } from '@al-ummah/shared-types';
+import type { Translator } from '@/i18n/translate';
 import type { OpsFormats } from '../operations/model';
 
 /** How often the page asks for the runs' progress while one is queued or running. */
@@ -21,7 +20,23 @@ export function mergeRuns(prev: readonly CostJobProgress[], next: readonly CostJ
   return [...byId.values()].sort((a, b) => (a.queuedAt < b.queuedAt ? 1 : a.queuedAt > b.queuedAt ? -1 : 0));
 }
 
-export const anyActive = (runs: readonly CostJobProgress[]) => runs.some(isCostJobActive);
+/** Whether any run is under way: queued, running or retrying, and moved within COST_JOB_STALE_MS (a lost one is not waited on). */
+export const anyActive = (runs: readonly CostJobProgress[], now = Date.now()) => runs.some((r) => isCostJobLive(r, now));
+
+/** How long a run the page just started is kept while the server's list may not have it yet. */
+export const JUST_QUEUED_MS = 10_000;
+
+/**
+ * The server's list (GET /jobs: the last day's runs) as the page's runs: the server says which runs
+ * exist, so one it no longer returns is dropped; a run the page started moments ago and the list
+ * predates is kept; of two copies of a run the newer wins.
+ */
+export function reconcileRuns(prev: readonly CostJobProgress[], server: readonly CostJobProgress[], now = Date.now()): CostJobProgress[] {
+  const ids = new Set(server.map((r) => r.id));
+  const recent = prev.filter((r) => !ids.has(r.id) && Date.parse(r.queuedAt) >= now - JUST_QUEUED_MS);
+  const known = prev.filter((r) => ids.has(r.id));
+  return mergeRuns(known, [...server, ...recent]);
+}
 
 /** Whether a run that was under way has finished since (the page's figures are then refreshed). */
 export function finishedSince(prev: readonly CostJobProgress[], next: readonly CostJobProgress[]): boolean {
@@ -32,10 +47,14 @@ export function finishedSince(prev: readonly CostJobProgress[], next: readonly C
 /** The newest run of a job, whoever asked for it. */
 export const latestRunOf = (runs: readonly CostJobProgress[], job: CostJobKind): CostJobProgress | null => runs.find((r) => r.job === job) ?? null;
 
-/** The newest run of each job that read a credential's days again (Read again now, or a save or test of it). */
-export function runsForCredential(runs: readonly CostJobProgress[], credential: CostAccessCredential): CostJobProgress[] {
+/**
+ * The newest run of each job that reads a credential's days again: asked for it (Read again now, a
+ * save or test of it), or the same job and day another press started (a "Run now", the other token's
+ * re-read), which a press of Read again now hands back.
+ */
+export function runsForCredential(runs: readonly CostJobProgress[], credential: CostAccessCredential, now = new Date()): CostJobProgress[] {
   const out = new Map<CostJobKind, CostJobProgress>();
-  for (const r of runs) if (r.credential === credential && !out.has(r.job)) out.set(r.job, r);
+  for (const r of runs) if (readsCredential(r, credential, now) && !out.has(r.job)) out.set(r.job, r);
   return [...out.values()];
 }
 
@@ -48,12 +67,22 @@ export function dayRangeText(from: string, to: string, f: OpsFormats, locale: st
   return fmt.formatRange ? fmt.formatRange(a, b) : `${f.day(from)}–${f.day(to)}`;
 }
 
-/** "1 day", "4 days" in the locale: Arabic agrees the noun with the number (يوم واحد، ٤ أيام، ١١ يومًا). */
-export function daysText(n: number, locale: string): string {
-  return formatCount(Math.round(n), 'day', (locale.startsWith('ar') ? 'ar' : 'en') as Locale);
+/**
+ * Days as the page says them: each run of consecutive days as a range, the runs joined ("Dec 1 – 2,
+ * Dec 4"), never one span over a day that was read.
+ */
+export function daySpansText(days: readonly string[], f: OpsFormats, locale: string, sep: string): string {
+  const sorted = [...new Set(days)].sort();
+  const spans: [string, string][] = [];
+  for (const d of sorted) {
+    const last = spans[spans.length - 1];
+    if (last && Date.parse(`${d}T00:00:00Z`) - Date.parse(`${last[1]}T00:00:00Z`) === 86_400_000) last[1] = d;
+    else spans.push([d, d]);
+  }
+  return spans.map(([a, b]) => dayRangeText(a, b, f, locale)).join(sep);
 }
 
-export type RunLineKey = 'queued' | 'runningDays' | 'running' | 'retrying' | 'ok' | 'okDays' | 'skipped' | 'failed';
+export type RunLineKey = 'queued' | 'runningDays' | 'running' | 'retrying' | 'ok' | 'okDays' | 'okUnread' | 'skipped' | 'failed';
 export type RunTone = 'info' | 'good' | 'warn' | 'bad';
 
 export interface RunLine {
@@ -61,12 +90,9 @@ export interface RunLine {
   tone: RunTone;
   /** The time the line names ({time}), or null when it names none */
   time: string | null;
-  /** The other values, already in the locale (counts, range, reason) */
-  values: Record<string, string>;
+  /** The other values: text already in the locale (range, reason), counts as numbers (the message's plurals) */
+  values: Record<string, string | number>;
 }
-
-/** A count as it is, never compacted (Arabic: Arabic-Indic digits, ungrouped). */
-const exact = (n: number, locale: string) => formatNumber(n, (locale.startsWith('ar') ? 'ar' : 'en') as Locale);
 
 /** The line a run says: queued, reading its days (done of total), running, retrying, done, skipped or failed with why. */
 export function runLine(p: CostJobProgress, t: Translator, f: OpsFormats, locale: string): RunLine {
@@ -78,12 +104,14 @@ export function runLine(p: CostJobProgress, t: Translator, f: OpsFormats, locale
       return { key: 'queued', tone: 'info', time: p.queuedAt, values: { job } };
     case 'running':
       return days
-        ? { key: 'runningDays', tone: 'info', time: null, values: { job, range: dayRangeText(p.rangeFrom!, p.rangeTo!, f, locale), done: exact(p.done, locale), total: daysText(p.total, locale) } }
+        ? { key: 'runningDays', tone: 'info', time: null, values: { job, range: dayRangeText(p.rangeFrom!, p.rangeTo!, f, locale), done: p.done, total: p.total } }
         : { key: 'running', tone: 'info', time: p.startedAt ?? p.updatedAt, values: { job } };
     case 'retrying':
-      return { key: 'retrying', tone: 'warn', time: null, values: { job, attempt: exact(Math.max(1, p.attempts), locale), reason } };
+      return { key: 'retrying', tone: 'warn', time: null, values: { job, attempt: Math.max(1, p.attempts), reason } };
     case 'ok':
-      return days ? { key: 'okDays', tone: 'good', time: p.finishedAt ?? p.updatedAt, values: { job, total: daysText(p.total, locale) } } : { key: 'ok', tone: 'good', time: p.finishedAt ?? p.updatedAt, values: { job } };
+      // Done with days it still could not read: partial, said as such and in the warning style, never a green "all read"
+      if (p.unread > 0) return { key: 'okUnread', tone: 'warn', time: p.finishedAt ?? p.updatedAt, values: { job, unread: p.unread } };
+      return days ? { key: 'okDays', tone: 'good', time: p.finishedAt ?? p.updatedAt, values: { job, total: p.total } } : { key: 'ok', tone: 'good', time: p.finishedAt ?? p.updatedAt, values: { job } };
     case 'skipped':
       return { key: 'skipped', tone: 'warn', time: p.finishedAt ?? p.updatedAt, values: { job, reason } };
     default:

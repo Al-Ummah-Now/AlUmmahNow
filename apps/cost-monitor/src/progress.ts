@@ -13,6 +13,8 @@ export interface ProgressUpdate {
   total?: number;
   rangeFrom?: string | null;
   rangeTo?: string | null;
+  /** Days tried but still not readable (no token, refused) */
+  unread?: number;
 }
 
 /** What a running job tells the page. */
@@ -57,7 +59,7 @@ export function runProgress(db: D1Database, job: CostJob): RunProgress | null {
         db,
         `INSERT INTO cost_job_progress (id, job, day, job_key, origin, status, step, done, total, attempts, queued_at, started_at, updated_at)
          VALUES (?, ?, ?, ?, 'run_now', 'running', 'run', 0, 1, ?, ?, ?, ?)
-         ON CONFLICT (id) DO UPDATE SET status = 'running', step = 'run', done = 0, total = 1, attempts = excluded.attempts, detail = NULL,
+         ON CONFLICT (id) DO UPDATE SET status = 'running', step = 'run', done = 0, total = 1, unread = 0, attempts = excluded.attempts, detail = NULL,
            started_at = COALESCE(cost_job_progress.started_at, excluded.started_at), finished_at = NULL, updated_at = excluded.updated_at`,
         [id, job.job, job.day ?? null, costJobKey(job), attempts, at.toISOString(), at.toISOString(), at.toISOString()],
       );
@@ -65,7 +67,7 @@ export function runProgress(db: D1Database, job: CostJob): RunProgress | null {
     async update(u) {
       const sets: string[] = [];
       const args: unknown[] = [];
-      for (const [col, v] of [['step', u.step], ['done', u.done], ['total', u.total], ['range_from', u.rangeFrom], ['range_to', u.rangeTo]] as const) {
+      for (const [col, v] of [['step', u.step], ['done', u.done], ['total', u.total], ['range_from', u.rangeFrom], ['range_to', u.rangeTo], ['unread', u.unread]] as const) {
         if (v === undefined) continue;
         sets.push(`${col} = ?`);
         args.push(v);

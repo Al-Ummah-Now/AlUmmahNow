@@ -12,7 +12,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { Hono } from 'hono';
 import type { CostJob, CostJobProgress, CostLedger } from '@al-ummah/shared-types';
 import costsRouter from '../src/routers/costs.router';
-import { costsDashboard } from '../src/lib/costs';
+import { costsDashboard, saveCredential } from '../src/lib/costs';
+import { BUILTIN_RETRIES } from '../src/lib/errors-actions';
 import { sqliteD1 } from './d1-sqlite';
 
 const INTERNAL = 'test-internal-api-key-0123456789';
@@ -97,17 +98,43 @@ describe('a credential saved or tested reads its no-access days again', () => {
     assert.deepEqual(rows.map((r) => r.job_key), [`cost-job:ai:${yesterday()}`, `cost-job:containers:${yesterday()}`]);
   });
 
-  it('re-testing it and passing queues them too; a second press while they run hands back the same runs', async () => {
+  it('re-testing it and passing queues runs that follow the ones started before the test (credential_tested); Read again then hands those back', async () => {
     const q = queue();
-    const { req } = setup(['Super Admin'], q);
+    const { req, env } = setup(['Super Admin'], q);
     globalThis.fetch = cloudflareFetch();
     await req('/api/costs/credentials/cloudflare_old', send('PUT', { value: OLD_TOKEN }));
     const first = q.sent.map((j) => j.run);
+    // The saved key's runs are still queued: they started before the test, so new ones follow them
+    await new Promise((r) => setTimeout(r, 5));
     const res = await req('/api/costs/credentials/cloudflare_old/test', send('POST'));
     assert.equal(res.status, 200);
     const out = ((await res.json()) as { result: { rereads: CostJobProgress[] } }).result;
-    assert.equal(q.sent.length, 2, 'nothing queued twice for the same job and day');
-    assert.deepEqual(out.rereads.map((r) => r.id), first);
+    assert.equal(q.sent.length, 4);
+    assert.deepEqual(out.rereads.map((r) => [r.job, r.origin, r.credential]), [['containers', 'credential_tested', 'cloudflare_old'], ['ai', 'credential_tested', 'cloudflare_old']]);
+    assert.ok(out.rereads.every((r) => !first.includes(r.id)));
+    assert.deepEqual(out.rereads.map((r) => r.id), q.sent.slice(2).map((j) => j.run));
+    // A press of Read again now while they run hands back the newest ones, queues nothing
+    const again = ((await (await req('/api/costs/access/cloudflare_old/read-again', send('POST'))).json()) as { result: { runs: CostJobProgress[]; reused: boolean } }).result;
+    assert.equal(again.reused, true);
+    assert.deepEqual(again.runs.map((r) => r.id), out.rereads.map((r) => r.id));
+    assert.equal(q.sent.length, 4);
+    // The test's time is taken after the test, and the runs are queued then
+    const cred = await env.COSTS_DB.prepare("SELECT test_at FROM cost_credentials WHERE provider = 'cloudflare_old'").first<{ test_at: string }>();
+    assert.ok(out.rereads.every((r) => r.queuedAt === cred!.test_at));
+  });
+
+  it('the test time is when the test finished, not when it began', async () => {
+    const { env } = setup(['Super Admin']);
+    const slow = (async (input: string | URL, init?: RequestInit) => {
+      await new Promise((r) => setTimeout(r, 40));
+      return cloudflareFetch()(input, init);
+    }) as typeof fetch;
+    const began = new Date('2026-12-09T17:20:00.000Z');
+    const out = await saveCredential(env as never, 'cloudflare_old', OLD_TOKEN, { id: 'admin-1', name: 'Owner' }, slow, began);
+    const row = await env.COSTS_DB.prepare("SELECT updated_at, test_at FROM cost_credentials WHERE provider = 'cloudflare_old'").first<{ updated_at: string; test_at: string }>();
+    assert.equal(row!.updated_at, began.toISOString());
+    assert.ok(Date.parse(row!.test_at) - began.getTime() >= 40, row!.test_at);
+    assert.ok(out.rereads.every((r) => r.queuedAt === row!.test_at));
   });
 
   it('a test that fails queues nothing', async () => {
@@ -133,7 +160,8 @@ describe('a credential saved or tested reads its no-access days again', () => {
     const out = ((await res.json()) as { result: { view: { set: boolean }; test: { ok: boolean }; rereads: unknown[] } }).result;
     assert.equal(out.view.set, true);
     assert.equal(out.test.ok, true);
-    assert.deepEqual(out.rereads, []);
+    // The runs that could not be queued come back failed, so the page says why (the hourly pass reads the days)
+    assert.deepEqual((out.rereads as CostJobProgress[]).map((r) => `${r.job} ${r.status}: ${r.detail}`), ['containers failed: Could not queue the job', 'ai failed: Could not queue the job']);
     const rows = (await env.COSTS_DB.prepare('SELECT status, detail FROM cost_job_progress').all<{ status: string; detail: string }>()).results;
     assert.deepEqual(rows.map((r) => `${r.status}: ${r.detail}`), ['failed: Could not queue the job', 'failed: Could not queue the job']);
   });
@@ -171,6 +199,65 @@ describe('Read again now and Run now', () => {
     assert.equal(bunny.status, 400);
     assert.equal(((await bunny.json()) as { code: string }).code, 'not_rereadable');
     assert.equal((await req('/api/costs/access/stripe/read-again', send('POST'))).status, 400);
+  });
+
+  it('two presses at once queue one run: one message, one audit, the second gets the first back', async () => {
+    const q = queue();
+    const { req, env } = setup(['Super Admin'], q);
+    const [a, b] = await Promise.all([req('/api/costs/jobs/containers/run', send('POST')), req('/api/costs/jobs/containers/run', send('POST'))]);
+    const outs = await Promise.all([a, b].map(async (r) => ((await r.json()) as { result: { progress: CostJobProgress; reused: boolean } }).result));
+    assert.deepEqual(outs.map((o) => o.reused).sort(), [false, true]);
+    assert.equal(outs[0]!.progress.id, outs[1]!.progress.id);
+    assert.equal(q.sent.length, 1);
+    assert.equal(((await env.COSTS_DB.prepare('SELECT COUNT(*) AS n FROM cost_job_progress').first<{ n: number }>())!.n), 1);
+    assert.equal((await audits(env, 'costs:job:containers')).length, 1);
+    // Read again now pressed twice at once: two runs (Containers, Workers AI), not four
+    await Promise.all([req('/api/costs/access/cloudflare/read-again', send('POST')), req('/api/costs/access/cloudflare/read-again', send('POST'))]);
+    assert.equal(q.sent.length, 2, 'containers is the run already under way; ai queued once');
+    assert.equal((await audits(env, 'costs:credential:cloudflare')).length, 1);
+  });
+
+  it('Read again now when one job cannot be queued: the other is queued and audited, the failed one says so', async () => {
+    const sent: CostJob[] = [];
+    const flaky = { sent, async send(body: unknown) { if ((body as CostJob).job === 'ai') throw new Error('Queue send failed: 500'); sent.push(body as CostJob); } };
+    const { req, env } = setup(['Super Admin'], flaky);
+    const res = await req('/api/costs/access/cloudflare_old/read-again', send('POST'));
+    assert.equal(res.status, 200);
+    const out = ((await res.json()) as { result: { runs: CostJobProgress[]; reused: boolean } }).result;
+    assert.deepEqual(out.runs.map((r) => `${r.job} ${r.status}`), ['containers queued', 'ai failed']);
+    const log = await audits(env, 'costs:credential:cloudflare_old');
+    assert.equal(log.length, 1);
+    assert.deepEqual(log[0]!.jobs, [`containers:${yesterday()}`]);
+    // Neither could be queued: the request fails
+    const down = setup(['Super Admin'], queue(true));
+    assert.equal((await down.req('/api/costs/access/cloudflare_old/read-again', send('POST'))).status, 503);
+  });
+
+  it('Resend and Bunny days are not read again (400 not_rereadable); before migration 0009 the triggers answer 503 not_ready', async () => {
+    const { req, env } = setup(['Super Admin']);
+    for (const credential of ['resend', 'bunny']) {
+      const res = await req(`/api/costs/access/${credential}/read-again`, send('POST'));
+      assert.equal(res.status, 400, credential);
+      assert.equal(((await res.json()) as { code: string }).code, 'not_rereadable');
+    }
+    await env.COSTS_DB.prepare('DROP TABLE cost_job_progress').run();
+    for (const path of ['/api/costs/jobs/containers/run', '/api/costs/access/cloudflare_old/read-again']) {
+      const res = await req(path, send('POST'));
+      assert.equal(res.status, 503, path);
+      assert.equal(((await res.json()) as { code: string }).code, 'not_ready', path);
+    }
+    // The dashboard and the progress list still answer (no runs yet)
+    assert.deepEqual(((await (await req('/api/costs/jobs')).json()) as { result: unknown[] }).result, []);
+  });
+
+  it('the Errors page Retry runs every job cost-monitor flags, ai and plans included', async () => {
+    const q = queue();
+    for (const job of ['ai', 'plans', 'containers']) {
+      const out = await BUILTIN_RETRIES['cost-job']!({ COST_JOBS_QUEUE: q } as never, { job, at: '2026-12-09T17:00:00.000Z', day: '2026-12-08' }, '1');
+      assert.equal(out.status, 'resolved', job);
+    }
+    assert.deepEqual(q.sent.map((j) => j.job), ['ai', 'plans', 'containers']);
+    assert.equal((await BUILTIN_RETRIES['cost-job']!({ COST_JOBS_QUEUE: q } as never, { job: 'backup', at: '2026-12-09T17:00:00.000Z' }, '1')).status, 'dismissed');
   });
 
   it('Run now queues each job as its cron runs it, once at a time, audited', async () => {

@@ -117,6 +117,8 @@ export interface CostJobProgress {
   attempts: number;
   /** The reason of a failure or a skip, as the job said it (English, never a key or a body). */
   detail: string | null;
+  /** Days the run tried but still could not read (no token, refused): a finished run with some is partial, not done. */
+  unread: number;
   queuedAt: string;
   startedAt: string | null;
   finishedAt: string | null;
@@ -124,6 +126,25 @@ export interface CostJobProgress {
 }
 
 export const isCostJobActive = (p: Pick<CostJobProgress, 'status'>) => p.status === 'queued' || p.status === 'running' || p.status === 'retrying';
+
+/**
+ * A run still queued or running whose row has not moved for this long is taken as lost (a crashed
+ * consumer, a message the queue dropped): admin-api lets a new one start and the page stops waiting.
+ */
+export const COST_JOB_STALE_MS = 30 * 60_000;
+
+/** Active and not stale: what a button waits on and what the page polls for. */
+export const isCostJobLive = (p: Pick<CostJobProgress, 'status' | 'updatedAt'>, now: number) => isCostJobActive(p) && Date.parse(p.updatedAt) >= now - COST_JOB_STALE_MS;
+
+/**
+ * Whether a run reads a credential's no-access days: asked for it (its credential), or one of the
+ * jobs rereadJobsFor names for that day, whoever asked (a "Run now", or the other Cloudflare token's
+ * re-read: both are the same job and day, and a press hands that run back).
+ */
+export function readsCredential(p: Pick<CostJobProgress, 'credential' | 'job' | 'day'>, credential: CostAccessCredential, now: Date): boolean {
+  if (p.credential === credential) return true;
+  return rereadJobsFor(credential, now).some((j) => j.job === p.job && j.day === p.day);
+}
 
 /** cost_job_progress row → CostJobProgress (admin-api), tolerant of a row written by an older collector. */
 export function costJobProgressOf(r: Record<string, unknown>): CostJobProgress {
@@ -145,6 +166,7 @@ export function costJobProgressOf(r: Record<string, unknown>): CostJobProgress {
     rangeTo: s(r.range_to),
     attempts: n(r.attempts),
     detail: s(r.detail),
+    unread: n(r.unread),
     queuedAt: String(r.queued_at ?? ''),
     startedAt: s(r.started_at),
     finishedAt: s(r.finished_at),

@@ -16,7 +16,7 @@ import { accessOfRefusal, CF_ACCOUNTS, plansOfRatePlans, type CfPermission, type
 import { cloudflareToken, storedCredential, type CredentialEnv } from './credentials';
 import { CF_API } from './discover';
 import { GRAPHQL_URL } from './graphql';
-import { ProductFetchError } from './products';
+import { GQL_REFUSED, ProductFetchError } from './products';
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const dayEnd = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().replace('.000Z', 'Z');
@@ -124,8 +124,6 @@ interface AiRow {
   sum: { totalNeurons?: number | null };
 }
 
-/** GraphQL errors that mean "this token may not read that account", not a passing failure. */
-const GQL_REFUSED = /not authori[sz]ed|does not have (access|permission)|permission|forbidden|authenticat/i;
 
 /** One UTC day of Workers AI on an account, per model. */
 export async function fetchAiUsage(token: string, accountId: string, day: string, fetchImpl: typeof fetch): Promise<AiModelDay[]> {
@@ -207,7 +205,10 @@ export async function recordPlansDetected(db: D1Database, detected: CostPlansDet
 export async function daysToFinalize(db: D1Database, source: CostSource, day: string, movedDay: string | null = null): Promise<string[]> {
   const first = `${day.slice(0, 7)}-01`;
   const rows = (await db.prepare('SELECT day, state FROM cost_source_days WHERE source = ? AND day >= ? AND day < ?').bind(source, first, day).all<{ day: string; state: string }>()).results ?? [];
-  const state = new Map(rows.map((r) => [r.day, r.state]));
+  // One state per day over its accounts' rows: final for any account wins (the day is done), then no access (it is due)
+  const rank: Record<string, number> = { final: 2, no_access: 1 };
+  const state = new Map<string, string>();
+  for (const r of rows) if ((rank[r.state] ?? 0) >= (rank[state.get(r.day) ?? ''] ?? 0)) state.set(r.day, r.state);
   const out: string[] = [];
   for (let t = Date.parse(`${first}T00:00:00Z`); t < Date.parse(`${day}T00:00:00Z`); t += 86_400_000) {
     const d = new Date(t).toISOString().slice(0, 10);
@@ -220,7 +221,8 @@ export async function daysToFinalize(db: D1Database, source: CostSource, day: st
 /**
  * The month's no-access days before `day` whose credential was set, or passed a test, after they
  * were last tried (cost_credentials updated_at / test_at with test_ok = 1): the hourly pass reads
- * these again. A day tried since (read, or refused again) drops out, so a key that still cannot
+ * these again. A day already final for any account (read before the account move was configured,
+ * say) is done. A day tried since (read, or refused again) drops out, so a key that still cannot
  * read is not asked every hour. The release token has no row, so its days wait for the daily pass.
  */
 export async function daysToRetry(db: D1Database, source: CostSource, day: string): Promise<string[]> {
@@ -231,6 +233,7 @@ export async function daysToRetry(db: D1Database, source: CostSource, day: strin
         `SELECT DISTINCT d.day AS day FROM cost_source_days d JOIN cost_credentials c ON c.provider = d.credential
          WHERE d.source = ? AND d.state = 'no_access' AND d.day >= ? AND d.day < ? AND c.test_ok = 1
            AND MAX(c.updated_at, COALESCE(c.test_at, c.updated_at)) > d.updated_at
+           AND NOT EXISTS (SELECT 1 FROM cost_source_days f WHERE f.source = d.source AND f.day = d.day AND f.state = 'final')
          ORDER BY d.day`,
       )
       .bind(source, first, day)

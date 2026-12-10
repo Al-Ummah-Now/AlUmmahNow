@@ -163,7 +163,8 @@ describe('the account move (CF_MOVED_FROM)', () => {
     const now = new Date('2026-12-06T03:30:00Z');
     const out = await runProductJob({ v: 1, job: 'containers', at: now.toISOString(), day: '2026-12-03' }, e, (async () => assert.fail('must not call Cloudflare')) as unknown as typeof fetch, now);
     assert.equal(out.status, 'skipped');
-    assert.deepEqual((await sourceRows(e.COSTS_DB, 'containers')).map((r) => [r.day, r.account_id, r.state, r.credential]), [['2026-12-03', OLD, 'no_access', 'cloudflare_old']]);
+    // The month's earlier days before the move are tried all the same (2026-12-09 review): no access to the old account either
+    assert.deepEqual((await sourceRows(e.COSTS_DB, 'containers')).map((r) => [r.day, r.account_id, r.state, r.credential]), ['2026-12-01', '2026-12-02', '2026-12-03'].map((d) => [d, OLD, 'no_access', 'cloudflare_old']));
   });
 });
 
