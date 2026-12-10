@@ -29,6 +29,7 @@ export const ADMIN_HELP_USED_IDS: Record<string, readonly string[]> = {
     'discovery.rank.fallback',
     'discovery.rank.rail',
     'discovery.status',
+    'platform.alertRecipients.lists',
     'platform.communityUploads.gifMb',
     'platform.communityUploads.imageMb',
     'platform.credentials.token',

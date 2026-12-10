@@ -27,6 +27,7 @@
       "discovery.rank.fallback",
       "discovery.rank.rail",
       "discovery.status",
+      "platform.alertRecipients.lists",
       "platform.communityUploads.gifMb",
       "platform.communityUploads.imageMb",
       "platform.credentials.token",
