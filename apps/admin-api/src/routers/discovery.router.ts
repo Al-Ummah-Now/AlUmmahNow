@@ -389,6 +389,10 @@ app.post('/pins', async (c) => {
       d
         .prepare('INSERT INTO discovery_pins (id, rail, kind, target_id, position, starts_at, ends_at, note, created_by, created_at, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
         .bind(id, body.rail, kind, targetId, position, startsAt, endsAt, note, actor, now, actor, now),
+      // Creating a replacement invalidates the removed row's Undo, even if the replacement is later deleted.
+      d.prepare(`DELETE FROM search_meta WHERE key GLOB ? AND json_extract(value, '$.rail') = ?
+        AND json_extract(value, '$.kind') = ? AND json_extract(value, '$.target_id') = ?`)
+        .bind(receiptPrefix + '*', body.rail, kind, targetId),
       bumpCuration(d, now),
     ]),
   );
@@ -444,20 +448,58 @@ app.patch('/pins/:id', async (c) => {
   return c.json({ success: true, result: { pin: pinView(updated, await namesOf(d, [{ kind: row.kind, id: row.target_id }]), now), changed } });
 });
 
+// An undo receipt captures the row within the same D1 transaction as deletion.
+const slotColumns = ['id', 'rail', 'kind', 'target_id', 'position', 'starts_at', 'ends_at', 'note', 'created_by', 'created_at', 'updated_by', 'updated_at'];
+const receiptPrefix = 'discovery:pin-undo:';
+const undoLifetime = 60 * 60 * 1000;
+
 app.delete('/pins/:id', async (c) => {
   needManage(c);
   const d = db(c);
   const row = await readPin(d, c.req.param('id'));
   if (!row) throw new HttpError(404, 'not_found', 'That pin is gone');
   const now = Date.now();
-  const view = pinView(row, await namesOf(d, [{ kind: row.kind, id: row.target_id }]), now);
-  await audited(
-    c,
-    { kind: 'discovery', id: `${row.kind}:${row.target_id}`, action: 'discovery.unpin', actorId: actorOf(c), previous: { rail: row.rail, position: Number(row.position), startsAt: iso(row.starts_at), endsAt: iso(row.ends_at), note: row.note } },
-    () => d.batch([d.prepare('DELETE FROM discovery_pins WHERE id = ?').bind(row.id), bumpCuration(d, now)]),
-  );
+  const receipt = crypto.randomUUID();
+  const key = receiptPrefix + receipt;
+  const snapshot = slotColumns.map(col => `'${col}', ${col}`).join(', ');
+  const deleted = await audited(c, { kind: 'discovery', id: `${row.kind}:${row.target_id}`, action: 'discovery.unpin', actorId: actorOf(c), previous: { rail: row.rail, position: row.position, note: row.note, startsAt: iso(row.starts_at), endsAt: iso(row.ends_at) } }, async () => {
+    const result = await d.batch([
+      d.prepare('DELETE FROM search_meta WHERE key GLOB ? AND updated_at < ?').bind(receiptPrefix + '*', now - undoLifetime),
+      d.prepare(`INSERT INTO search_meta (key, value, updated_at) SELECT ?, json_object(${snapshot}), ? FROM discovery_pins WHERE id = ?`).bind(key, now, row.id),
+      d.prepare('DELETE FROM discovery_pins WHERE id = ? RETURNING *').bind(row.id),
+      bumpCuration(d, now),
+    ]);
+    const pin = (result[2] as { results: PinRow[] }).results[0];
+    if (!pin) throw new HttpError(409, 'conflict', 'The pin has changed');
+    return pin;
+  });
   await rankSoon(c);
-  return c.json({ success: true, result: { pin: view } });
+  return c.json({ success: true, result: { pin: pinView(deleted, await namesOf(d, [{ kind: row.kind, id: row.target_id }]), now), receipt } });
+});
+
+app.post('/pins/:id/restore', async (c) => {
+  needManage(c);
+  const d = db(c);
+  const body = await c.req.json<{ receipt?: string }>().catch(() => null);
+  const key = receiptPrefix + (body?.receipt ?? '');
+  const now = Date.now();
+  const id = c.req.param('id');
+  const columns = slotColumns.join(', ');
+  const values = slotColumns.map(col => `json_extract(value, '$.${col}')`).join(', ');
+  const pin = await audited(c, { kind: 'discovery', id, action: 'discovery.pin-restore', actorId: actorOf(c) }, async () => {
+    const result = await d.batch([
+      d.prepare(`INSERT INTO discovery_pins (${columns}) SELECT ${values} FROM search_meta
+        WHERE key = ? AND updated_at >= ? AND json_extract(value, '$.id') = ?
+        ON CONFLICT DO NOTHING RETURNING *`).bind(key, now - undoLifetime, id),
+      d.prepare('DELETE FROM search_meta WHERE key = ? AND changes() = 1').bind(key),
+      bumpCuration(d, now),
+    ]);
+    const restored = (result[0] as { results: PinRow[] }).results[0];
+    if (!restored) throw new HttpError(409, 'conflict', 'This removal can no longer be undone');
+    return restored;
+  });
+  await rankSoon(c);
+  return c.json({ success: true, result: { pin: pinView(pin, await namesOf(d, [{ kind: pin.kind, id: pin.target_id }]), now) } });
 });
 
 /** Each pin's status from api-videos (the site's own code); null when it could not be read (the page says so). */
@@ -483,8 +525,8 @@ app.post('/pins/:id/win', async (c) => {
   const actor = actorOf(c);
   // The newest change takes a slot (api-videos loadPins): saving the pin again makes it the newest
   await audited(c, { kind: 'discovery', id: `${row.kind}:${row.target_id}`, action: 'discovery.pin-win', actorId: actor, details: { rail: row.rail, position: Number(row.position) } }, () =>
-    d.batch([d.prepare('UPDATE discovery_pins SET updated_by = ?, updated_at = MAX(?, COALESCE((SELECT MAX(updated_at) + 1 FROM discovery_pins WHERE rail = ? AND position = ? AND id <> ?), ?)) WHERE id = ?')
-      .bind(actor, now, row.rail, row.position, row.id, now, row.id), bumpCuration(d, now)]),
+    d.batch([d.prepare('UPDATE discovery_pins SET updated_by = ?, updated_at = MAX(?, COALESCE((SELECT MAX(updated_at) + 1 FROM discovery_pins WHERE rail IN (?, ?) AND position = ? AND id <> ?), ?)) WHERE id = ?')
+      .bind(actor, now, row.rail, row.rail === 'explore' ? 'trending' : row.rail === 'trending' ? 'explore' : row.rail, row.position, row.id, now, row.id), bumpCuration(d, now)]),
   );
   const ranking = await rankSoon(c);
   const updated = (await readPin(d, row.id))!;

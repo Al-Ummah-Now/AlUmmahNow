@@ -76,7 +76,7 @@ function usePopover() {
  * A tag, icon or colour with its tooltip: the child becomes a focusable trigger (Tab reaches it),
  * the bubble names it (`label`) and says what it means (`text`).
  */
-export function Tip({ label, text, help, children, className = '' }: { label: string; text: string; help: string; children: React.ReactNode; className?: string }) {
+export function Tip({ label, text, 'data-help': help, children, className = '' }: { label: string; text: string; 'data-help': string; children: React.ReactNode; className?: string }) {
   const p = usePopover();
   const popId = `${p.uid}-tip`;
   return (
@@ -130,7 +130,7 @@ export function Tip({ label, text, help, children, className = '' }: { label: st
 }
 
 /** The card's "!" at its top end corner: what the card is for. Put it first inside a `relative` card. */
-export function CardBang({ title, text, help }: { title: string; text: string; help: string }) {
+export function CardBang({ title, text, 'data-help': help }: { title: string; text: string; 'data-help': string }) {
   const p = usePopover();
   const popId = `${p.uid}-card`;
   return (

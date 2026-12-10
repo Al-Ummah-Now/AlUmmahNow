@@ -296,18 +296,18 @@ export interface PinRow {
  */
 export async function loadPins(database: Db, now: number): Promise<PinRow[]> {
 	const { results = [] } = await database
-		.prepare('SELECT id, rail, kind, target_id, position FROM discovery_pins WHERE (starts_at IS NULL OR starts_at <= ?) AND (ends_at IS NULL OR ends_at > ?) ORDER BY rail, position, updated_at DESC, created_at DESC')
+		.prepare('SELECT id, rail, kind, target_id, position FROM discovery_pins WHERE (starts_at IS NULL OR starts_at <= ?) AND (ends_at IS NULL OR ends_at > ?) ORDER BY position, updated_at DESC, created_at DESC, id')
 		.bind(now, now)
 		.all<PinRow>();
 	return results;
 }
 
 /** Pure: the pins of one built rail (rail id + category scope). */
-export function pinsFor(pins: readonly PinRow[], rail: RailId, category: string | null): Pin[] {
+export function pinsFor(pins: readonly PinRow[], rail: RailId, category: string | null, exploreWeekly = false): Pin[] {
 	const target = category ? `category:${category}` : rail === 'top' ? 'explore' : rail.startsWith('trending') ? 'trending' : rail;
 	// A category's pins apply to its top and new lists, not to its trending list
 	if (category && rail === 'trending:week') return [];
-	return pins.filter((p) => p.rail === target).map((p) => ({ ...(p.id ? { id: p.id } : {}), kind: p.kind, targetId: p.target_id, position: Number(p.position) || 1 }));
+	return pins.filter((p) => (p.rail === target || (exploreWeekly && p.rail === 'explore'))).map((p) => ({ ...(p.id ? { id: p.id } : {}), kind: p.kind, targetId: p.target_id, position: Number(p.position) || 1 }));
 }
 
 /** A pin some rail of the run could not place: which pin, why, and in which rails (`<rail>` or `<rail>@<scope>`). */
@@ -323,11 +323,12 @@ export function pinTargetOf(rail: RailId, scope: string): string {
 }
 
 /** Pure: every pin the run's rails skipped, one entry per pin and reason, with the rails it missed. */
-export function summarizePinSkips(rails: readonly BuiltRail[]): PinSkipSummary[] {
+export function summarizePinSkips(rails: readonly BuiltRail[], pins: readonly PinRow[] = []): PinSkipSummary[] {
+	const targets = new Map(pins.map(pin => [pin.id, pin.rail]));
 	const byKey = new Map<string, PinSkipSummary>();
 	for (const { rail, scope, result } of rails) {
 		for (const skip of result.skippedPins ?? []) {
-			const pin = pinTargetOf(rail, scope);
+			const pin = (skip.id && targets.get(skip.id)) || pinTargetOf(rail, scope);
 			const key = `${skip.id ?? `${pin}:${skip.kind}:${skip.targetId}`}\u0000${skip.reason}`;
 			let entry = byKey.get(key);
 			if (!entry) {
@@ -392,13 +393,13 @@ export function buildAllRails(inputs: RankInputs, pins: readonly PinRow[]): Buil
 	const out: BuiltRail[] = [];
 	for (const rail of RAIL_IDS) {
 		const base = { limit: RAIL_LIMIT, excludeShorts: true, pins: pinsFor(pins, rail, null) };
-		out.push({ rail, scope: '', result: build(inputs, rail, base) });
+		out.push({ rail, scope: '', result: build(inputs, rail, { ...base, pins: pinsFor(pins, rail, null, rail === 'trending:week') }) });
 		for (const language of RAIL_LANGUAGES) out.push({ rail, scope: `lang:${language}`, result: build(inputs, rail, { ...base, language }) });
 	}
 	// Explore's content-language filter: Trending of one language only (scope 'only:<lang>')
 	for (const rail of ONLY_LANGUAGE_RAILS) {
 		for (const language of RAIL_LANGUAGES) {
-			out.push({ rail, scope: `only:${language}`, result: build(inputs, rail, { limit: CATEGORY_RAIL_LIMIT, excludeShorts: true, onlyLanguage: language, language, pins: pinsFor(pins, rail, null) }) });
+			out.push({ rail, scope: `only:${language}`, result: build(inputs, rail, { limit: CATEGORY_RAIL_LIMIT, excludeShorts: true, onlyLanguage: language, language, pins: pinsFor(pins, rail, null, rail === 'trending:week') }) });
 		}
 	}
 	const categories = [...new Set(inputs.videos.map((v) => v.category).filter((c): c is string => !!c))].sort();
@@ -522,6 +523,7 @@ export interface RunSummary {
 	viewerRollup?: { days: number; videos: number; timedOut: boolean };
 	/** Live pins some rail could not place, and why (never dropped silently) */
 	pinSkips?: PinSkipSummary[];
+	placements?: Record<string, NonNullable<Rail['placements']>>;
 	/** A pin or exclusion changed while the run ranked, so it built again */
 	rebuilt?: boolean;
 	ms: number;
@@ -568,7 +570,7 @@ export async function runDiscoveryRank(env: DiscoveryEnv, now = Date.now()): Pro
 		result = { written: writtenKeys.length, unchanged: rails.length - writtenKeys.filter((k) => built.has(k)).length, removed: removedKeys.length };
 		rebuilt = true;
 	}
-	const pinSkips = summarizePinSkips([...rails, ...emptyCategoryPinSkips({ videos }, lastPins, rails)]);
+	const pinSkips = summarizePinSkips([...rails, ...emptyCategoryPinSkips({ videos }, lastPins, rails)], lastPins);
 	if (pinSkips.length > 0) logger.warn('[Discovery] Pins not placed', { count: pinSkips.length, reasons: [...new Set(pinSkips.map((p) => p.reason))] });
 	if (env.global_settings && env.videos) {
 		await buildAndStoreHomeSnapshot(env, now).catch((error) => {
@@ -602,6 +604,7 @@ export async function runDiscoveryRank(env: DiscoveryEnv, now = Date.now()): Pro
 		removed: result.removed,
 		modes,
 		...(rollup ? { viewerRollup: rollup } : {}),
+		placements: Object.fromEntries(rails.filter(r => r.result.placements?.length).map(r => [`${r.rail}@${r.scope}`, r.result.placements!])),
 		...(pinSkips.length > 0 ? { pinSkips } : {}),
 		...(rebuilt ? { rebuilt } : {}),
 		ms: Date.now() - started,

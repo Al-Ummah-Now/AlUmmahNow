@@ -78,7 +78,11 @@ export async function updateDiscoveryPin(id: string, patch: { position?: number;
 }
 
 export async function removeDiscoveryPin(id: string) {
-  return mutate<{ pin: DiscoveryPinView }>(`/api/discovery/pins/${encodeURIComponent(id)}`, 'DELETE');
+  return mutate<{ pin: DiscoveryPinView; receipt: string }>(`/api/discovery/pins/${encodeURIComponent(id)}`, 'DELETE');
+}
+
+export async function restoreDiscoveryPin(id: string, receipt: string) {
+  return mutate<{ pin: DiscoveryPinView }>(`/api/discovery/pins/${encodeURIComponent(id)}/restore`, 'POST', { receipt });
 }
 
 /** "Make this one win": a slot pin takes its slot from another pin on the same slot (it becomes the newest). */

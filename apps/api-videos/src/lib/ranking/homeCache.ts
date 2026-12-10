@@ -788,19 +788,19 @@ async function trySnapshotBuild(env: HomeCacheEnv, requestUrl: string, waitUntil
 	}
 }
 
-function createCachedVideoReader(requestUrl: string, bucket: R2Bucket, waitUntil: WaitUntil, onR2Failure: () => void) {
+function createCachedVideoReader(requestUrl: string | null, bucket: R2Bucket, waitUntil: WaitUntil, onR2Failure: () => void) {
 	const repo = new R2Repository<VideoObject>(bucket);
 	const pending = new Map<string, Promise<VideoObject | null>>();
 	return (id: string): Promise<VideoObject | null> => {
 		let p = pending.get(id);
 		if (!p) {
 			p = (async () => {
-				const videoKey = edgeCacheUrl(requestUrl, `discovery-home-video/${encodeURIComponent(id)}`);
-				const hit = await readEdgeCache<VideoObject>(videoKey);
+				const videoKey = requestUrl && edgeCacheUrl(requestUrl, `discovery-home-video/${encodeURIComponent(id)}`);
+				const hit = videoKey && await readEdgeCache<VideoObject>(videoKey);
 				if (hit) return hit;
 				try {
 					const video = await repo.getObject(id, { logLevel: 'warn' });
-					if (video && isVideoPubliclyVisible(video)) {
+					if (videoKey && video && isVideoPubliclyVisible(video)) {
 						writeEdgeCache(
 							videoKey,
 							{
@@ -825,12 +825,12 @@ function createCachedVideoReader(requestUrl: string, bucket: R2Bucket, waitUntil
 }
 
 /** Re-validates candidate snapshot entries for this (language, limit) against the 30s per-video edge cache and R2. */
-async function revalidateSnapshotForRequest(
+export async function revalidateSnapshotForRequest(
 	env: HomeCacheEnv,
 	snapshot: HomeSnapshot,
 	language: 'ar' | 'en' | undefined,
 	limit: number,
-	requestUrl: string,
+	requestUrl: string | null,
 	waitUntil: WaitUntil,
 ): Promise<{ body: HomeApiResponse; r2Failed: boolean }> {
 	// Without the videos bucket nothing can be checked: serve it, but never as a cacheable clean body

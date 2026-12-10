@@ -6,11 +6,12 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { syncSearchDocument } from '@al-ummah/shared-types';
+import { syncSearchDocument, VideoCategory } from '@al-ummah/shared-types';
 import { runDiscoveryRank } from '../src/lib/ranking/job';
 import { resetFeaturedCacheForTests, resolveFeatured } from '../src/lib/ranking/featured';
 import { FEATURED_PROPAGATION_MS, featuredPinStatuses, featuredTargets, pinStatusReport, slotPinStatuses, winReason } from '../src/lib/ranking/pinStatus';
 import { DiscoveryHome } from '../src/endpoints/discovery/home';
+import { TrendingGet } from '../src/endpoints/discovery/discovery';
 import { resetHomeCacheForTests } from '../src/lib/ranking/homeCache';
 import { MemoryBucket, buildApp, videoFixture } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
@@ -230,5 +231,80 @@ describe('slot pin status: the home rows the site serves', () => {
 		const report = await pinStatusReport(env, LATER);
 		assert.ok(report.pins.some((x) => x.pinId === f && x.source === 'featured'));
 		assert.ok(report.pins.some((x) => x.pinId === p && x.source === 'slot'));
+	});
+});
+
+describe('public placement regressions', () => {
+	it('reports each Explore content filter and the default weekly list as served', async () => {
+		const { search, env } = await site();
+		const id = slotPin(search, { rail: 'explore', video: 'v004', position: 3 });
+		await runDiscoveryRank(env, NOW);
+		const status = (await slotPinStatuses(env, LATER, { active: false, finished: [] })).find(s => s.pinId === id)!;
+		assert.deepEqual(status.exploreSlots, { all: 3, en: 3, ar: null });
+		const app = buildApp((r: any) => r.get('/api/trending', TrendingGet));
+		for (const filter of ['all', 'en', 'ar'] as const) {
+			const query = '/api/trending?period=week&limit=12' + (filter === 'all' ? '' : '&language=' + filter);
+			const body = await (await app.request(query, {}, env)).json() as any;
+			const slot = body.data.findIndex((v: any) => v.id === 'v004') + 1;
+			assert.equal(status.exploreSlots![filter], slot || null);
+		}
+	});
+
+	it('reports a category pin only when Home renders its category', async () => {
+		const category = Object.values(VideoCategory)[0];
+		const { search, env } = await site(30, () => ({ category }));
+		const id = slotPin(search, { rail: 'category:' + category, video: 'v008', position: 2 });
+		const app = buildApp((r: any) => r.get('/api/discovery/home', DiscoveryHome));
+		for (const enabled of [0, 1]) {
+			search.db.prepare("UPDATE discovery_home_rails SET enabled = (rail = 'categories' AND ? = 1)").run(enabled);
+			await runDiscoveryRank(env, NOW + enabled);
+			resetHomeCacheForTests();
+			const status = (await slotPinStatuses(env, LATER, { active: false, finished: [] })).find(s => s.pinId === id)!;
+			const body = await (await app.request('/api/discovery/home?language=en&limit=12', {}, env)).json() as any;
+			const row = body.data.rails.find((r: any) => r.key === 'categories' && r.category === category);
+			assert.equal(status.slots?.en, enabled ? 2 : null);
+			assert.equal(row?.data[1]?.id, enabled ? 'v008' : undefined);
+		}
+	});
+
+	it('drops a newly private pin and shifts the next public pin up', async () => {
+		const { search, env, videos } = await site(5);
+		const first = slotPin(search, { rail: 'featured', video: 'v002', position: 1 });
+		const second = slotPin(search, { rail: 'featured', video: 'v004', position: 5 });
+		await runDiscoveryRank(env, NOW);
+		await env.videos.put('v002', JSON.stringify({ ...videos.v002, isPublic: false }));
+		const statuses = await slotPinStatuses(env, LATER, { active: false, finished: [] });
+		assert.equal(statuses.find(s => s.pinId === first)?.kind, 'not_showing');
+		assert.deepEqual(statuses.find(s => s.pinId === second)?.slots, { en: 4, ar: 4 });
+		const app = buildApp((r: any) => r.get('/api/discovery/home', DiscoveryHome));
+		const body = await (await app.request('/api/discovery/home?language=en&limit=12', {}, env)).json() as any;
+		assert.equal(body.data.rails[0].data[3].id, 'v004');
+	});
+
+	it('attributes a pin displaced beyond the visible row to the eligible winner', async () => {
+		const { search, env } = await site(60, i => i === 23 ? { isShort: true, duration: 45, width: 1080, height: 1920 } : {});
+		const loser = slotPin(search, { rail: 'featured', video: 'v020', position: 12 });
+		const winner = slotPin(search, { rail: 'featured', video: 'v021', position: 12 });
+		slotPin(search, { rail: 'featured', video: 'v023', position: 12 });
+		await runDiscoveryRank(env, NOW);
+		const statuses = await slotPinStatuses(env, LATER, { active: false, finished: [] });
+		const lost = statuses.find(s => s.pinId === loser)!;
+		assert.deepEqual(lost.slots, { en: null, ar: null });
+		assert.deepEqual([...new Set(lost.beatenBy.map(b => b.pinId))], [winner]);
+		assert.deepEqual(statuses.find(s => s.pinId === winner)?.beatenBy, []);
+	});
+
+	it('reports cross-channel subscriber overrides and dates the newly exposed winner', async () => {
+		const { search, env } = await site();
+		const a = featuredPin(search, { video: 'v004' });
+		const b = featuredPin(search, { video: 'v005', audience: 'subscribers', priority: 51 });
+		const current = async () => (await featuredPinStatuses(env, LATER)).find(s => s.pinId === a)!;
+		const partial = await current();
+		assert.equal(partial.kind, 'partial');
+		assert.deepEqual([...new Set(partial.beatenBy.map(s => s.pinId))], [b]);
+		for (const column of ['ends_at', 'deleted_at']) {
+			search.db.prepare(`UPDATE featured_pins SET ends_at = NULL, ${column} = ? WHERE id = ?`).run(NOW, b);
+			assert.equal((await current()).liveSince, new Date(NOW + FEATURED_PROPAGATION_MS).toISOString());
+		}
 	});
 });

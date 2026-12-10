@@ -325,6 +325,7 @@ export interface PinLiveStatus {
   beatenBy: Array<PinSegment & { pinId: string; why: PinWinReason }>;
   reason: PinNotShowingReason | null;
   /** A slot pin on Home: the slot it shows in, per language (1-based); null where it does not show */
+  exploreSlots?: { all: number | null; en: number | null; ar: number | null };
   slots?: { en: number | null; ar: number | null };
   /** While updating: when the change is live everywhere */
   updatingUntil: string | null;

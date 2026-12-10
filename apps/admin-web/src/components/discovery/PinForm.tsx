@@ -72,6 +72,7 @@ export function PinForm({ categories, video: fixed, initialPlace, onPinned, onEr
     onError('');
     if (!video) {
       setErrors({ video: t('discovery.errors.invalid_target') });
+      document.getElementById(`${id}-video`)?.focus();
       return;
     }
     setErrors({});
@@ -109,7 +110,7 @@ export function PinForm({ categories, video: fixed, initialPlace, onPinned, onEr
 
   const err = (field: string) =>
     errors[field] && (
-      <span id={`${id}-${field}-error`} className="text-sm text-danger-fg" data-testid={`${testId}-${field}-error`}>
+      <span role="alert" id={`${id}-${field}-error`} className="text-sm text-danger-fg" data-testid={`${testId}-${field}-error`}>
         {errors[field]}
       </span>
     );
@@ -176,6 +177,8 @@ export function PinForm({ categories, video: fixed, initialPlace, onPinned, onEr
         ) : (
           <Autocomplete
             key={picker}
+            fieldId={`${id}-video`}
+            errorId={errors.video ? `${id}-video-error` : undefined}
             kind="video"
             mode="pick"
             label={t('discovery.unified.video')}
@@ -183,7 +186,7 @@ export function PinForm({ categories, video: fixed, initialPlace, onPinned, onEr
             placeholder={t('discovery.unified.videoPlaceholder')}
             showIds={false}
             initialResults
-            onChange={(value) => setVideo(value)}
+            onChange={(value) => { setVideo(value); if (value && errors.video) setErrors(({ video: _video, ...rest }) => rest); }}
             testId={`${testId}-video`}
           />
         )}
