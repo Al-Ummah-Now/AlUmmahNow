@@ -1,0 +1,46 @@
+/** Card and sign help for Mobile apps, English (`mobile-apps.*` in lib/help/ids.ts); mobile-apps.ar.ts has the same keys. */
+const mobileApps = {
+  area: {
+    title: 'Mobile apps',
+    intro: 'What the store releases of the native apps need from this site: universal links and App Links, passkeys in the apps, and app attestation. Empty values publish nothing.',
+  },
+  items: {
+    apple: {
+      label: 'Apple (iPhone, iPad, Mac)',
+      tip: 'The Apple Team ID and the apps’ bundle ids, the App Clip, and App Attest. They build the apple-app-site-association file.',
+      body: 'Until the Team ID is set, the site serves no apple-app-site-association file, so links open in the browser, not the app.',
+    },
+    android: {
+      label: 'Android',
+      tip: 'Each Android package with its signing certificate fingerprints, and Play Integrity. They build the assetlinks.json file.',
+      body: 'A package without a fingerprint is left out of assetlinks.json. The fingerprints come from Play Console, under App integrity.',
+    },
+    served: {
+      label: 'Served or not',
+      tip: 'Served: the site publishes this file now. Not served: there is nothing to list in it yet.',
+      body: 'A file is served once the values it needs are saved. Changes reach the site within a few minutes.',
+    },
+    enforce: {
+      label: 'Require a proof',
+      tip: 'App sign-ins listed here must prove they are the genuine app with every comment, post and report.',
+      body: 'Leave it empty to accept proofs without requiring them. The line under it says whether App Attest and Play Integrity are on.',
+    },
+    files: {
+      label: 'What the videos site serves',
+      tip: 'The two files the videos site publishes from the values above, as they are now.',
+      body: 'The apps’ links open in the app only once these files list it. Each file name opens the live file.',
+    },
+    'short-links': {
+      label: 'Short-link domain',
+      tip: 'The same two files on the short-link domain, for shared short links and App Clips or Instant Apps.',
+      body: 'Passkeys stay on the main site only, so these files list links but not passkeys.',
+    },
+    history: {
+      label: 'Recent changes',
+      tip: 'The latest saves of these settings: what changed, when and by whom.',
+      body: 'Each line says what changed, when and who changed it. The audit log has the full history.',
+    },
+  },
+};
+
+export default mobileApps;

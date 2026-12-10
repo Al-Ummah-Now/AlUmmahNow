@@ -58,7 +58,7 @@ export default async function AdminHelpPage({ searchParams }: { searchParams: Pr
       <HelpSearch items={items} defaultValue={q} guide />
 
       {q && (
-        <section className={`${card} mt-6`} aria-labelledby="help-results-title" data-testid="help-results">
+        <section data-help-exempt="the guide's own search results" className={`${card} mt-6`} aria-labelledby="help-results-title" data-testid="help-results">
           <h2 id="help-results-title" className="text-lg font-semibold text-fg">
             {matches.length ? t('adminHelp.articleMatches', { count: matches.length }) : t('adminHelp.noArticleMatches', { query: q })}
           </h2>

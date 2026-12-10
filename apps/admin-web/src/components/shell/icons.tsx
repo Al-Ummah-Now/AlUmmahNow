@@ -58,7 +58,7 @@ export function isIconName(name: string): name is IconName {
 
 export function Icon({ name, className = 'size-[18px]' }: { name: IconName; className?: string }) {
   return (
-    <svg
+    <svg data-help-exempt="the shared icon: each use sits in a labelled button or link, or beside its text"
       viewBox="0 0 24 24"
       aria-hidden="true"
       focusable="false"

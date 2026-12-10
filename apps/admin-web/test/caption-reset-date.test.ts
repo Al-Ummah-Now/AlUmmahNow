@@ -14,6 +14,13 @@ import { JSDOM } from 'jsdom';
 import * as React from 'react';
 import { captionUsageFrom, type CaptionMinuteGrant } from '@al-ummah/shared-types';
 
+/** The text a reader sees: without the closed tooltip bubbles (a date's UTC time sits in one beside it). */
+const shownText = (el: Element | null | undefined) => {
+  const copy = el?.cloneNode(true) as Element | undefined;
+  copy?.querySelectorAll('[popover]').forEach((pop) => pop.remove());
+  return copy?.textContent;
+};
+
 (globalThis as unknown as { React: unknown }).React = React;
 
 const noop = async () => ({ ok: true as const, data: null });
@@ -81,7 +88,7 @@ describe('caption-minutes reset date in negative-offset timezones (#2243)', () =
       React.createElement(CaptionGrantControls, { userId: 'u1', usage, grants: [], ledger: [], canManage: false, grant: noop, revoke: noop }),
     );
     const enReset = enMount.container.querySelector('[data-testid="caption-minutes-resets"]')?.textContent;
-    const enLine = enMount.container.querySelector('[data-testid="caption-minutes-month-line"]')?.textContent;
+    const enLine = shownText(enMount.container.querySelector('[data-testid="caption-minutes-month-line"]'));
     assert.equal(enReset, 'Jan\u00A01,\u00A02027');
     assert.match(enLine ?? '', /This month: 12 of 60 used\. Resets Jan\s1,\s2027\./);
     await enMount.unmount();
@@ -91,7 +98,7 @@ describe('caption-minutes reset date in negative-offset timezones (#2243)', () =
       React.createElement(CaptionGrantControls, { userId: 'u1', usage, grants: [], ledger: [], canManage: false, grant: noop, revoke: noop }),
     );
     const arReset = arMount.container.querySelector('[data-testid="caption-minutes-resets"]')?.textContent;
-    const arLine = arMount.container.querySelector('[data-testid="caption-minutes-month-line"]')?.textContent;
+    const arLine = shownText(arMount.container.querySelector('[data-testid="caption-minutes-month-line"]'));
     assert.equal(arReset, '١\u00A0يناير\u00A0٢٠٢٧');
     assert.match(arLine ?? '', /استُخدم ١٢ من ٦٠\. يتجدد في ١\sيناير\s٢٠٢٧\./);
     assert.doesNotMatch(arReset ?? '', /[0-9]/);

@@ -25,7 +25,7 @@ export function PasskeyNeeded({ title, body, why, email, setupUrl, signInPath, b
     <div className="max-w-md w-full space-y-6 text-center" data-testid="passkey-needed">
       <div>
         <div className="mx-auto h-12 w-12 flex items-center justify-center rounded-full bg-surface-2 border border-border">
-          <svg className="h-6 w-6 text-accent" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+          <svg data-help-exempt="beside the page's heading, which says it" className="h-6 w-6 text-accent" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
             <path
               strokeLinecap="round"
               strokeLinejoin="round"

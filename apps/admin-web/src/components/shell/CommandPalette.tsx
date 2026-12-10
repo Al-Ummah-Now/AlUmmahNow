@@ -156,7 +156,7 @@ export function CommandPalette({ open, onClose, items, access }: { open: boolean
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div
+      <div data-help-exempt="the search dialog, not a card on a page"
         role="dialog"
         aria-modal="true"
         aria-label={t('palette.label')}
@@ -185,7 +185,7 @@ export function CommandPalette({ open, onClose, items, access }: { open: boolean
             autoComplete="off"
             spellCheck={false}
           />
-          <kbd className="rounded border border-menu-border px-1.5 text-xs text-menu-muted" dir="ltr">Esc</kbd>
+          <kbd data-help-exempt="a key hint in the search dialog, which Escape closes" className="rounded border border-menu-border px-1.5 text-xs text-menu-muted" dir="ltr">Esc</kbd>
         </div>
         <ul id={listId} role="listbox" aria-label={t('palette.results')} className="max-h-[min(60vh,28rem)] overflow-y-auto p-2">
           {groups.map((group) => (

@@ -66,7 +66,7 @@ export function splitClasses(className: string | undefined): { wrapper: string; 
 
 function Chevron() {
   return (
-    <svg aria-hidden="true" viewBox="0 0 16 16" className="h-4 w-4 shrink-0 text-fg-muted" fill="none" stroke="currentColor" strokeWidth="1.75">
+    <svg data-help-exempt="inside the select's labelled button" aria-hidden="true" viewBox="0 0 16 16" className="h-4 w-4 shrink-0 text-fg-muted" fill="none" stroke="currentColor" strokeWidth="1.75">
       <path d="M4 6l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
@@ -74,7 +74,7 @@ function Chevron() {
 
 function Check({ shown }: { shown: boolean }) {
   return (
-    <svg aria-hidden="true" viewBox="0 0 16 16" className={`h-4 w-4 shrink-0 ${shown ? 'text-accent' : 'invisible'}`} fill="none" stroke="currentColor" strokeWidth="2">
+    <svg data-help-exempt="the chosen mark inside an option, which says it is chosen" aria-hidden="true" viewBox="0 0 16 16" className={`h-4 w-4 shrink-0 ${shown ? 'text-accent' : 'invisible'}`} fill="none" stroke="currentColor" strokeWidth="2">
       <path d="M3.5 8.5l3 3 6-7" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );

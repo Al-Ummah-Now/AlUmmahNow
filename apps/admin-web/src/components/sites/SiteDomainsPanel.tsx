@@ -69,8 +69,8 @@ export function SiteDomainsPanel({ channelId, canManage }: { channelId: string; 
               <li key={d.host} className="space-y-1" data-testid="admin-site-domain" data-status={d.status}>
                 <div className="flex flex-wrap items-center gap-2">
                   <span dir="ltr" className="font-mono text-sm">{d.host}</span>
-                  <Chip tone={STATUS[d.status].tone}>{t(STATUS[d.status].key)}</Chip>
-                  {view.primaryHost === d.host && <Chip tone="good">{t('scholarSites.domainPrimary')}</Chip>}
+                  <Chip tone={STATUS[d.status].tone} help="sites.domain-status">{t(STATUS[d.status].key)}</Chip>
+                  {view.primaryHost === d.host && <Chip tone="good" help="sites.primary">{t('scholarSites.domainPrimary')}</Chip>}
                   {d.error && <span className="text-xs text-fg-muted" dir="ltr">{d.error}</span>}
                 </div>
                 {d.status !== 'live' && d.records.length > 0 && (

@@ -27,9 +27,9 @@ import { matchHelp } from '../src/lib/help/search';
 import { helpAreas } from '../src/lib/help/content';
 import { bubblePlacement, nextMarkIndex, nextTipMode, type TipEvent, type TipMode } from '../src/components/help/tip-model';
 import { HelpCard } from '../src/components/help/HelpCard';
-import { ChartTips, Tip } from '../src/components/help/Tip';
+import { ChartTips, Tip, useControlTip } from '../src/components/help/Tip';
 import { renderStatic } from './support/render';
-import { SRC, attr, isCardClass, scanCovered, scanSource } from './support/card-help-scan';
+import { EXEMPT_FILES, SRC, attr, isCardClass, scanCovered, scanSource } from './support/card-help-scan';
 
 (globalThis as unknown as { React: unknown }).React = React;
 
@@ -333,6 +333,39 @@ describe('tooltips in a DOM: hover, focus, tap, Escape, one at a time', () => {
     await r.done();
   });
 
+  it('a control is its own trigger: keyboard focus shows its tooltip, Escape and a press close it, the press still acts, no title', async () => {
+    let pressed = 0;
+    const SignOut = () => {
+      const tip = useControlTip('Sign out of admin@example.test');
+      return React.createElement(
+        React.Fragment,
+        null,
+        React.createElement('button', { ...tip.props, type: 'button', 'aria-label': 'Sign out', 'data-testid': 'ctl', onClick: () => pressed++ }, '⎋'),
+        tip.bubble,
+      );
+    };
+    const r = await mount(React.createElement(SignOut));
+    const ctl = r.q('[data-testid="ctl"]');
+    const pop = r.q('[data-testid="control-tip-pop"]');
+    assert.ok(!ctl.hasAttribute('title'), 'no browser title tooltip');
+    assert.equal(ctl.dataset.tipState, 'closed');
+    await r.act(() => ctl.focus());
+    assert.equal(ctl.dataset.tipState, 'focus');
+    assert.ok(pop.hasAttribute('data-open'));
+    assert.match(pop.textContent ?? '', /Sign out of admin@example\.test/);
+    await r.key(ctl, 'Escape');
+    assert.equal(ctl.dataset.tipState, 'closed');
+    assert.ok(!pop.hasAttribute('data-open'));
+    assert.equal(document.activeElement, ctl, 'focus stays on the control');
+    await r.act(() => r.outside.focus());
+    await r.act(() => ctl.focus());
+    assert.equal(ctl.dataset.tipState, 'focus');
+    await r.click(ctl);
+    assert.equal(ctl.dataset.tipState, 'closed', 'a press closes it');
+    assert.equal(pressed, 1, 'and the control still does its own thing');
+    await r.done();
+  });
+
   for (const locale of ['en', 'ar'] as const) {
     it(`chart marks: focus shows a mark's figures, the arrow keys move along them, one tab stop (${locale})`, async () => {
       const marks = ['Dec 1: $1.00', 'Dec 2: $2.00\nAlerts: 1', 'Dec 3: $3.00'];
@@ -373,6 +406,13 @@ describe('coverage: every card, tag, icon, colour, bar and chart on the covered 
   it('the covered pages and components have no card without "!" and no sign without a tooltip', () => {
     const findings = scanCovered();
     assert.deepEqual(findings.map((f) => `${f.file}:${f.line} [${f.rule}] ${f.message}`), []);
+  });
+
+  it('every file left out of the scan exists and says why', () => {
+    for (const [file, reason] of Object.entries(EXEMPT_FILES)) {
+      assert.ok(statSync(join(SRC, file)).isFile(), `${file} is listed in EXEMPT_FILES but does not exist`);
+      assert.ok(reason.trim().length > 20, `${file} needs a real reason`);
+    }
   });
 
   const scan = (src: string) => scanSource('x.tsx', src).map((f) => f.rule);

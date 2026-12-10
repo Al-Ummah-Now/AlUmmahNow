@@ -23,6 +23,7 @@ import { actionLabel } from '@/components/audit/audit-model';
 import { NumberField } from '@/components/forms/NumberField';
 import { Select } from '@/components/select/Select';
 import { Sep } from '@/components/Sep';
+import { Tip } from '@/components/help/Tip';
 
 const STATUS_KEY: Record<SiteStatus, MessageKey> = {
   setup: 'scholarSites.statusSetup',
@@ -240,7 +241,7 @@ function SitePanel({ channelId, canManage, onChanged }: { channelId: string; can
   return (
     <div className="space-y-4" data-testid="site-panel" data-status={site.status}>
       <div className="flex flex-wrap items-center gap-2">
-        <Chip tone={STATUS_TONE[site.status]} testId="site-panel-status">{t(STATUS_KEY[site.status])}</Chip>
+        <Chip tone={STATUS_TONE[site.status]} help="sites.status" testId="site-panel-status">{t(STATUS_KEY[site.status])}</Chip>
         <span dir="ltr" className="font-mono text-sm">{host}</span>
         <span className="text-sm text-fg-muted">{t(TIER_KEY[site.tier])}<Sep />{t('scholarSites.theme')}: <span dir="ltr">{site.themeRef}</span></span>
         {site.status === 'live' && (
@@ -308,7 +309,7 @@ function SitePanel({ channelId, canManage, onChanged }: { channelId: string; can
         <ul className="text-sm space-y-1" data-testid="site-history">
           {detail?.history.map((h) => (
             <li key={h.id} className="text-fg-muted">
-              <span title={h.action}>{actionLabel(h.action, t)}</span><Sep />{formatDateTime(locale, h.createdAt)}<Sep /><UserName id={h.actorId} showEmail={false} />
+              <Tip text={h.action}>{actionLabel(h.action, t)}</Tip><Sep />{formatDateTime(locale, h.createdAt)}<Sep /><UserName id={h.actorId} showEmail={false} />
             </li>
           ))}
         </ul>
@@ -340,11 +341,11 @@ export function SitesView({ sites, q, canManage, title }: { sites: SiteListItem[
       <PageHeader locale={locale} title={title} subtitle={t('scholarSites.intro')} t={t} />
       {notice && <Notice testId="sites-notice">{notice}</Notice>}
       {canManage && (
-        <SectionCard title={t('scholarSites.grantTitle')} testId="sites-grant">
+        <SectionCard title={t('scholarSites.grantTitle')} help="sites.grant" testId="sites-grant">
           <GrantForm onDone={(m) => { setNotice(m); router.refresh(); }} />
         </SectionCard>
       )}
-      <SectionCard title={t('scholarSites.list')} testId="sites-list">
+      <SectionCard title={t('scholarSites.list')} help="sites.list" testId="sites-list">
         <form method="get" className="mb-4" role="search">
           <Autocomplete kind="channel" mode="search" name="q" defaultValue={q} label={t('scholarSites.search')} testId="sites-search" />
         </form>
@@ -374,7 +375,7 @@ export function SitesView({ sites, q, canManage, title }: { sites: SiteListItem[
                         {s.channel?.handle && <span dir="ltr" className="block text-fg-muted">@{s.channel.handle}</span>}
                       </td>
                       <td className={tdClass}><span dir="ltr" className="font-mono">{s.site?.hosts.find((h) => h.primary)?.host ?? '—'}</span></td>
-                      <td className={tdClass}><Chip tone={STATUS_TONE[status(s.site)]}>{t(STATUS_KEY[status(s.site)])}</Chip></td>
+                      <td className={tdClass}><Chip tone={STATUS_TONE[status(s.site)]} help="sites.status">{t(STATUS_KEY[status(s.site)])}</Chip></td>
                       <td className={tdClass}>{s.site ? t(TIER_KEY[s.site.tier]) : '—'}</td>
                       <td className={tdClass}>{s.grantedBy ? <UserName id={s.grantedBy} /> : '—'}</td>
                     </tr>,

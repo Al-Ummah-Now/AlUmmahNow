@@ -44,7 +44,7 @@ export function PanelState({ tone, title, body, codes = [], note, reference, act
       className="bg-surface border border-border rounded-lg px-6 py-10 sm:px-10 flex flex-col items-center text-center gap-4 mb-6"
     >
       <span className={`inline-flex items-center justify-center w-14 h-14 rounded-full ${t.ring}`} aria-hidden="true">
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <svg data-help-exempt="beside the state's heading, which says it" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
           <path d={t.icon} />
         </svg>
       </span>
