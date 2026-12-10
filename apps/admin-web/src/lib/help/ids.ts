@@ -425,6 +425,8 @@ export const HELP_REGISTRY = {
     current: badge,
   },
   'platform-settings': {
+    'rate-limits': card,
+    'community-uploads': card,
     retention: card,
     notifications: card,
     'download-limit': card,
