@@ -66,7 +66,7 @@ export default async function LegacyProfilesPage() {
               <div className={`${cardClass} text-center text-fg-muted`} data-testid="legacy-plan-empty">{t('legacyProfiles.nothing')}</div>
             ) : (
               <>
-                <div className="bg-surface border border-border rounded-lg overflow-x-auto">
+                <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
                   <table className="w-full" data-testid="legacy-plan">
                     <caption className="sr-only">{t('legacyProfiles.caption')}</caption>
                     <thead className="border-b border-border">
@@ -112,7 +112,7 @@ export default async function LegacyProfilesPage() {
         {!jobs && <ErrorAlert testId="legacy-jobs-error">{t('legacyProfiles.loadFailed')}</ErrorAlert>}
         {jobs && jobs.length === 0 && <div className={`${cardClass} text-center text-fg-muted`} data-testid="legacy-jobs-empty">{t('legacyProfiles.jobsEmpty')}</div>}
         {jobs && jobs.length > 0 && (
-          <div className="bg-surface border border-border rounded-lg overflow-x-auto">
+          <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
             <table className="w-full" data-testid="legacy-jobs">
               <caption className="sr-only">{t('legacyProfiles.jobsCaption')}</caption>
               <thead className="border-b border-border">

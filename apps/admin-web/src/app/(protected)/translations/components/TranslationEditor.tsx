@@ -216,7 +216,7 @@ export function TranslationEditor({ availableLocales }: TranslationEditorProps) 
         </div>
       </div>
 
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
         <table className="w-full" data-testid="translation-table">
           <caption className="sr-only">{t('translations.tableCaption', { section: activeSection })}</caption>
           <thead className="bg-surface-2">

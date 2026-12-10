@@ -172,7 +172,7 @@ export function JobsTable({ jobs, permissions, testId = 'jobs-table' }: { jobs: 
   return (
     <div>
       <ActionFeedback error={error} message={message} />
-      <div className="bg-surface border border-border rounded-lg overflow-x-auto">
+      <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
         <table {...stackTable.table} className={`w-full ${stackTable.className}`} data-testid={testId}>
           <caption className="sr-only">{t('jobs.tableCaption')}</caption>
           {/* A phone stacks each job's cells, each led by its column's name (components/stack-table.ts) */}

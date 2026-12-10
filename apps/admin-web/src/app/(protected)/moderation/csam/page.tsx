@@ -100,7 +100,7 @@ function CaseTable({ cases, t }: { cases: CsamCaseSummary[]; locale: Locale; t: 
           </li>
         ))}
       </ul>
-      <div className="hidden sm:block overflow-x-auto">
+      <div className="relative hidden sm:block overflow-x-auto">
         <table className="w-full text-sm">
           <caption className="sr-only">{t('csamPage.list.title')}</caption>
           <thead>

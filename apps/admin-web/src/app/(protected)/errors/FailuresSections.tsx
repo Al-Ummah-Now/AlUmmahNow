@@ -150,7 +150,7 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
             <h2 id="errors-index" className="text-xl font-semibold text-fg">{t('errorsPage.indexTitle')}</h2>
             <p className="mt-1 text-sm text-fg-muted">{fillNodes(t('errorsPage.indexHint'), { when: <LocalTime value={data.indexDrift[0].at} withTime /> })}</p>
           </div>
-          <div className="bg-surface border border-border rounded-lg overflow-x-auto">
+          <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
             <table className="w-full" data-testid="errors-index">
               <caption className="sr-only">{t('errorsPage.indexCaption')}</caption>
               <thead className="border-b border-border">
@@ -237,7 +237,7 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
             <h2 id="errors-search-index" className="text-xl font-semibold text-fg">{t('errorsPage.searchIndexTitle')}</h2>
             <p className="mt-1 text-sm text-fg-muted">{fillNodes(t('errorsPage.searchIndexHint'), { when: <LocalTime value={data.searchDrift[0].at} /> })}</p>
           </div>
-          <div className="bg-surface border border-border rounded-lg overflow-x-auto">
+          <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
             <table className="w-full" data-testid="errors-search-index">
               <caption className="sr-only">{t('errorsPage.searchIndexCaption')}</caption>
               <thead className="border-b border-border">
@@ -306,7 +306,7 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
             {data.indexRepairs.failedTotal > 0 && <IndexRepairRetryButton />}
           </div>
           {data.indexRepairs.failed.length > 0 && (
-            <div className="bg-surface border border-border rounded-lg overflow-x-auto">
+            <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
               <table className="w-full" data-testid="errors-index-repairs">
                 <caption className="sr-only">{t('errorsPage.repairsCaption')}</caption>
                 <thead className="border-b border-border">
@@ -355,7 +355,7 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
             <h2 id="errors-index-maintenance" className="text-xl font-semibold text-fg">{t('errorsPage.maintenanceTitle')}</h2>
             <p className="mt-1 text-sm text-fg-muted">{t('errorsPage.maintenanceHint')}</p>
           </div>
-          <div className="bg-surface border border-border rounded-lg overflow-x-auto">
+          <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
             <table className="w-full" data-testid="errors-index-maintenance">
               <caption className="sr-only">{t('errorsPage.maintenanceTitle')}</caption>
               <thead className="border-b border-border">
@@ -399,7 +399,7 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
           {data.videos.length === 0 ? (
             <div className={`${cardClass} text-center text-fg-muted`} data-testid="errors-videos-empty">{t('errorsPage.videosEmpty')}</div>
           ) : (
-            <div className="bg-surface border border-border rounded-lg overflow-x-auto">
+            <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
               <table className="w-full" data-testid="errors-videos">
                 <caption className="sr-only">{t('errorsPage.videosTitle')}</caption>
                 <thead className="border-b border-border">
@@ -444,7 +444,7 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
           ) : data.deadLetters.length === 0 ? (
             <div className={`${cardClass} text-center text-fg-muted`} data-testid="errors-dead-empty">{t('errorsPage.deadEmpty')}</div>
           ) : (
-            <div className="bg-surface border border-border rounded-lg overflow-x-auto">
+            <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
               <table className="w-full" data-testid="errors-dead">
                 <caption className="sr-only">{t('errorsPage.deadCaption')}</caption>
                 <thead className="border-b border-border">
@@ -480,7 +480,7 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
           ) : (data.erasureDeadLetters ?? []).length === 0 ? (
             <div className={`${cardClass} text-center text-fg-muted`} data-testid="errors-erasure-empty">{t('errorsPage.erasureEmpty')}</div>
           ) : (
-            <div className="bg-surface border border-border rounded-lg overflow-x-auto">
+            <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
               <table className="w-full" data-testid="errors-erasure">
                 <caption className="sr-only">{t('errorsPage.erasureTitle')}</caption>
                 <thead className="border-b border-border">
@@ -540,7 +540,7 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
           {(data.thumbnailRuns ?? []).length === 0 ? (
             <div className={`${cardClass} text-center text-fg-muted`} data-testid="errors-thumbs-empty">{t('errorsPage.thumbRunsEmpty')}</div>
           ) : (
-            <div className="bg-surface border border-border rounded-lg overflow-x-auto">
+            <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
               <table className="w-full" data-testid="errors-thumbs">
                 <caption className="sr-only">{t('errorsPage.thumbRunsCaption')}</caption>
                 <thead className="border-b border-border">
@@ -579,7 +579,7 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
           {data.thumbnailFlagged.items.length === 0 ? (
             <div className={`${cardClass} text-center text-fg-muted`} data-testid="errors-thumb-flagged-empty">{t('errorsPage.thumbFlaggedEmpty')}</div>
           ) : (
-            <div className="bg-surface border border-border rounded-lg overflow-x-auto">
+            <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
               <table className="w-full" data-testid="errors-thumb-flagged">
                 <caption className="sr-only">{t('errorsPage.thumbFlaggedCaption')}</caption>
                 <thead className="border-b border-border">
@@ -617,7 +617,7 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
           {formatFlagged.items.length === 0 ? (
             <div className={`${cardClass} text-center text-fg-muted`} data-testid="errors-format-empty">{t('errorsPage.formatEmpty')}</div>
           ) : (
-            <div className="bg-surface border border-border rounded-lg overflow-x-auto">
+            <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
               <table className="w-full" data-testid="errors-format">
                 <caption className="sr-only">{t('errorsPage.formatTitle')}</caption>
                 <thead className="border-b border-border">
@@ -655,7 +655,7 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
           {contactFailed.messages.length === 0 ? (
             <div className={`${cardClass} text-center text-fg-muted`} data-testid="errors-contact-empty">{t('errorsPage.contactEmpty')}</div>
           ) : (
-            <div className="bg-surface border border-border rounded-lg overflow-x-auto">
+            <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
               <table className="w-full" data-testid="errors-contact">
                 <caption className="sr-only">{t('errorsPage.contactTitle')}</caption>
                 <thead className="border-b border-border">

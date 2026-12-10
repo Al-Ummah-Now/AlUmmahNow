@@ -87,7 +87,7 @@ export default async function StaleUploadsPage({ searchParams }: PageProps) {
           {data.audit.length === 0 ? (
             <div className={`${cardClass} text-center text-fg-muted`} data-testid="stale-deletes-empty">{t('staleUploads.deletesEmpty')}</div>
           ) : (
-            <div className="bg-surface border border-border rounded-lg overflow-x-auto">
+            <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
               <table {...stackTable.table} className={`w-full ${stackTable.className}`} data-testid="stale-deletes">
                 <caption className="sr-only">{t('staleUploads.deletesTitle')}</caption>
                 <thead {...stackTable.rowgroup} className="border-b border-border">
@@ -126,7 +126,7 @@ export default async function StaleUploadsPage({ searchParams }: PageProps) {
           {data.deadLetters.length === 0 ? (
             <div className={`${cardClass} text-center text-fg-muted`} data-testid="stale-dead-empty">{t('staleUploads.deadEmpty')}</div>
           ) : (
-            <div className="bg-surface border border-border rounded-lg overflow-x-auto">
+            <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
               <table {...stackTable.table} className={`w-full ${stackTable.className}`} data-testid="stale-dead">
                 <caption className="sr-only">{t('staleUploads.deadTitle')}</caption>
                 <thead {...stackTable.rowgroup} className="border-b border-border">
