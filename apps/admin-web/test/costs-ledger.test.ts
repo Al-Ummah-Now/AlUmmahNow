@@ -256,6 +256,14 @@ describe('Costs ledger section', () => {
     assert.ok(text.includes('3 days not read (Dec 1 – 2, Dec 4)'), text.slice(0, 600));
     assert.ok(text.includes('Counts only the days read: Dec 1 – 2, Dec 4 not in it yet.'));
     assert.ok(!text.includes('Dec 1 – 4'));
+    // The No access notice names them the same way, never "Dec 1 to Dec 4"
+    const notice = visibleText(html.slice(html.indexOf('data-testid="costs-access-cloudflare_old"')));
+    assert.ok(notice.includes('Dec 1 – 2, Dec 4, 3 days'), notice.slice(0, 400));
+    assert.ok(!text.includes('Dec 1 to Dec 4'));
+    const ar = visibleText(page('ar', { vendor: 'cloudflare', product: 'containers' }, true, { ledger: { ...gaps, lines: [{ ...line0, days }] } }));
+    // The count keeps its number and noun together (a no-break space)
+    assert.ok(ar.includes('١–٢ ديسمبر، ٤ ديسمبر، ٣\u00a0أيام'), ar.slice(0, 600));
+    assert.ok(!ar.includes('من ١ ديسمبر إلى ٤ ديسمبر'));
   });
 
   it('once the days are read the badge, the partial note and the notice are gone', () => {

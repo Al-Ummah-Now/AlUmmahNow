@@ -133,6 +133,12 @@ export const isCostJobActive = (p: Pick<CostJobProgress, 'status'>) => p.status 
  */
 export const COST_JOB_STALE_MS = 30 * 60_000;
 
+/**
+ * The detail of an active run a newer one replaced after it went stale (the collector never moved it
+ * on). Stored as this text; the page says it in the viewer's language (costs.jobs.reasons.timedOut).
+ */
+export const COST_JOB_TIMED_OUT = 'timed out waiting for the collector';
+
 /** Active and not stale: what a button waits on and what the page polls for. */
 export const isCostJobLive = (p: Pick<CostJobProgress, 'status' | 'updatedAt'>, now: number) => isCostJobActive(p) && Date.parse(p.updatedAt) >= now - COST_JOB_STALE_MS;
 

@@ -5292,7 +5292,7 @@ const en = {
         titlePermission: 'No access: {permission} missing on the {credential}',
         what: '{lines}: the provider’s figures for {days} could not be read.',
         whatNoDays: '{lines}: not known.',
-        range: '{from} to {to}, {count}',
+        range: '{spans}, {count}',
         account: 'Account {id}.',
         at: 'Last tried {time}.',
         fix: 'Set the {credential} in Connections',
@@ -6015,6 +6015,9 @@ const en = {
       readQueued: 'Reading these days again. The progress shows below.',
       never: 'Not run from here in the last day.',
       noReason: 'no reason given',
+      reasons: {
+        timedOut: 'timed out waiting for the collector',
+      },
       status: {
         queued: '{job}: queued {time}, waiting for the collector.',
         runningDays: '{job}: reading {range}, {done} of {total, plural, one {# day} other {# days}} done.',

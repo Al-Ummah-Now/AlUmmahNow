@@ -3,6 +3,7 @@
  * run's own day (no current token, a refused one), a refused account is asked once per run, days
  * already final for any account and days nothing can read take no slot, the progress table is
  * pruned, a dead-lettered run says failed, and a partial run says how many days are still unread.
+ * Second review: a partial-null GraphQL answer is never $0, and an older run never overwrites a newer day.
  */
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -11,7 +12,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
 import { sealCostCredential, type CostProvider } from '@al-ummah/shared-types';
 import { MIGRATIONS, sqliteD1 } from './d1-sqlite';
-import { daysToFinalize, daysToRetry } from '../src/accuracy';
+import { daysToFinalize, daysToRetry, fetchAiUsage, recordSourceDay } from '../src/accuracy';
 import { GRAPHQL_URL } from '../src/graphql';
 import { fetchContainers, ProductFetchError } from '../src/products';
 import { consumeJobs, handleJob, MAX_FINALIZE, runProductJob, type CostJob, type JobRunner, type JobsEnv } from '../src/jobs';
@@ -158,6 +159,20 @@ describe('a refused account is asked once per run, and every day is still marked
     await assert.rejects(fetchContainers('t', OLD, '2026-12-01', ['production'], containersFetch({ t: 'list404' })), (error: unknown) => error instanceof ProductFetchError && error.refusal && error.status === 404);
   });
 
+  it('a partial-null GraphQL 200 (viewer null, errors) is never read as $0: a refusal in any error is one, any other error throws', async () => {
+    // The listing answers one app; the usage query answers `gql`
+    const answering = (gql: unknown) =>
+      (async (input: string | URL) =>
+        String(input) === GRAPHQL_URL ? Response.json(gql) : Response.json({ success: true, result: [{ id: 'app-1', name: 'al-ummah-media-transcoder' }] })) as typeof fetch;
+    const refusedSecond = { data: { viewer: null }, errors: [{ message: 'internal error on a shard' }, { message: 'not authorized for that account' }] };
+    await assert.rejects(fetchContainers('t', OLD, '2026-12-01', ['production'], answering(refusedSecond)), (error: unknown) => error instanceof ProductFetchError && error.refusal);
+    await assert.rejects(fetchAiUsage('t', OLD, '2026-12-01', answering(refusedSecond)), (error: unknown) => error instanceof ProductFetchError && error.refusal);
+    for (const body of [{ data: { viewer: null }, errors: [{ message: 'internal error on a shard' }] }, { data: { viewer: null } }, {}]) {
+      await assert.rejects(fetchContainers('t', OLD, '2026-12-01', ['production'], answering(body)), (error: unknown) => error instanceof ProductFetchError && !error.refusal, JSON.stringify(body));
+      await assert.rejects(fetchAiUsage('t', OLD, '2026-12-01', answering(body)), (error: unknown) => error instanceof ProductFetchError && !error.refusal, JSON.stringify(body));
+    }
+  });
+
   it('ai: a GraphQL 200 that refuses the old account is asked once for its four days', async () => {
     const e = env();
     await noAccess(e.COSTS_DB, 'workers_ai', EARLY);
@@ -215,6 +230,22 @@ describe('which days are due', () => {
     assert.match(retry, /SEARCH d USING INDEX idx_cost_source_days_source_day/);
     assert.match(retry, /SEARCH f USING INDEX idx_cost_source_days_source_day/);
     assert.doesNotMatch(retry, /SCAN d\b/);
+  });
+});
+
+describe('a day is recorded in run order', () => {
+  it('a refused run that started before a newer one read the day final does not overwrite it; a newer refusal does', async () => {
+    const e = env();
+    const day = { source: 'containers' as const, accountId: OLD, day: '2026-12-01' };
+    const older = new Date('2026-12-09T10:00:00Z');
+    const newer = new Date('2026-12-09T10:05:00Z');
+    // The newer run finishes first and reads the day final; the older one finishes after it, refused
+    await recordSourceDay(e.COSTS_DB, { ...day, state: 'final' }, newer);
+    await recordSourceDay(e.COSTS_DB, { ...day, state: 'no_access', credential: 'cloudflare_old', reason: 'missing_permission' }, older);
+    assert.equal((await states(e.COSTS_DB, 'containers'))['2026-12-01 old'], 'final');
+    // A run that started later and was refused is recorded (the token lost its permission since)
+    await recordSourceDay(e.COSTS_DB, { ...day, state: 'no_access', credential: 'cloudflare_old', reason: 'missing_permission' }, new Date('2026-12-09T11:00:00Z'));
+    assert.equal((await states(e.COSTS_DB, 'containers'))['2026-12-01 old'], 'no_access:missing_permission');
   });
 });
 

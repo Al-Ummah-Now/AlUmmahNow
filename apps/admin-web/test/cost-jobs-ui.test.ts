@@ -8,7 +8,7 @@ import { before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { COST_JOB_KINDS, COST_JOB_STALE_MS, type CostJobProgress } from '@al-ummah/shared-types';
+import { COST_JOB_KINDS, COST_JOB_STALE_MS, COST_JOB_TIMED_OUT, type CostJobProgress } from '@al-ummah/shared-types';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
 import { createTranslator } from '../src/i18n/translate';
@@ -176,11 +176,12 @@ describe('the page’s runs', () => {
     assert.ok(!anyActive([run({ status: 'queued', updatedAt: ago(COST_JOB_STALE_MS / 1000 + 1) })]));
   });
 
-  it('the server’s list replaces the page’s: a run it no longer returns is dropped, one just started is kept', () => {
+  it('the server’s list replaces the page’s: a run it no longer returns is dropped, one the page just added (keep) is kept', () => {
     const gone = run({ id: 'gone', queuedAt: ago(3600), updatedAt: ago(3600) });
-    const fresh = run({ id: 'fresh', queuedAt: ago(2), updatedAt: ago(2) });
+    // Its queuedAt is an hour off (the server's clock): only keep() decides, never queuedAt against the browser's clock
+    const fresh = run({ id: 'fresh', queuedAt: ago(3600), updatedAt: ago(3600) });
     const kept = run({ id: 'kept', status: 'running', updatedAt: ago(30) });
-    const next = reconcileRuns([gone, fresh, kept], [{ ...kept, status: 'ok', updatedAt: ago(1) }], NOW);
+    const next = reconcileRuns([gone, fresh, kept], [{ ...kept, status: 'ok', updatedAt: ago(1) }], (id) => id === 'fresh');
     assert.deepEqual(next.map((r) => [r.id, r.status]).sort(), [['fresh', 'queued'], ['kept', 'ok']]);
   });
 
@@ -266,9 +267,68 @@ describe('Run now and Read again now', () => {
   });
 });
 
+describe('a run’s line as the page renders it', () => {
+  let RunProgressLine: typeof import('../src/app/(protected)/costs/CostJobs').RunProgressLine;
+  let I18nProvider: typeof import('../src/i18n/I18nProvider').I18nProvider;
+  before(async () => {
+    ({ RunProgressLine } = await import('../src/app/(protected)/costs/CostJobs'));
+    ({ I18nProvider } = await import('../src/i18n/I18nProvider'));
+  });
+  /** The rendered line's text: what the viewer reads. */
+  const shown = (locale: 'en' | 'ar', p: CostJobProgress) =>
+    renderToStaticMarkup(React.createElement(I18nProvider, { locale, theme: null } as never, React.createElement(RunProgressLine, { run: p, testId: 'line', help: false })) as never)
+      .replace(/<[^>]+>/g, '')
+      .replace(/&#x27;/g, "'")
+      .replace(/&amp;/g, '&');
+  const range = { rangeFrom: '2026-12-01', rangeTo: '2026-12-12' };
+  const runningOf = (n: number) => run({ status: 'running', step: 'earlier', done: 1, total: n, ...range });
+  const okOf = (n: number) => run({ status: 'ok', done: n, total: n, ...range, finishedAt: ago(5) });
+  const unreadOf = (n: number) => run({ status: 'ok', done: n, total: Math.max(2, n), unread: n, ...range, finishedAt: ago(5) });
+
+  // [n, running "done of total", okDays, okUnread]; a run of one day has no count to say (running / done)
+  const EN: [number, string | null, string | null, string][] = [
+    [1, null, null, '1 day still not readable'],
+    [2, '1 of 2 days done', '2 days read', '2 days still not readable'],
+    [3, '1 of 3 days done', '3 days read', '3 days still not readable'],
+    [11, '1 of 11 days done', '11 days read', '11 days still not readable'],
+    [100, '1 of 100 days done', '100 days read', '100 days still not readable'],
+  ];
+  const AR: [number, string | null, string | null, string][] = [
+    [1, null, null, 'تعذّرت قراءة يوم واحد'],
+    [2, 'اكتمل ١ من يومين', 'وقُرئ يومان', 'تعذّرت قراءة يومين'],
+    [3, 'اكتمل ١ من ٣ أيام', 'وقُرئ ٣ أيام', 'تعذّرت قراءة ٣ أيام'],
+    [11, 'اكتمل ١ من ١١ يومًا', 'وقُرئ ١١ يومًا', 'تعذّرت قراءة ١١ يومًا'],
+    [100, 'اكتمل ١ من ١٠٠ يوم', 'وقُرئ ١٠٠ يوم', 'تعذّرت قراءة ١٠٠ يوم'],
+  ];
+  for (const [locale, rows] of [['en', EN], ['ar', AR]] as const) {
+    for (const [n, running, read, unread] of rows) {
+      it(`${locale}, ${n}: the plural and the digits come out in the rendered line`, () => {
+        if (running) assert.ok(shown(locale, runningOf(n)).includes(running), shown(locale, runningOf(n)));
+        else assert.ok(shown(locale, runningOf(n)).includes(locale === 'en' ? 'running since' : 'تعمل منذ'));
+        if (read) assert.ok(shown(locale, okOf(n)).includes(read), shown(locale, okOf(n)));
+        assert.ok(shown(locale, unreadOf(n)).includes(unread), shown(locale, unreadOf(n)));
+        if (locale === 'ar') for (const p of [runningOf(n), okOf(n), unreadOf(n)]) assert.ok(!/[0-9]/.test(shown('ar', p)), shown('ar', p));
+      });
+    }
+  }
+
+  it('retrying says its attempt in the locale’s digits, with the reason as written', () => {
+    const p = run({ status: 'retrying', attempts: 2, detail: 'HTTP 503' });
+    assert.ok(shown('en', p).includes('try 2 failed, trying again: HTTP 503'), shown('en', p));
+    const a = shown('ar', p);
+    assert.ok(a.includes('فشلت المحاولة ٢، وتُعاد: HTTP 503'), a);
+  });
+
+  it('a run closed as timed out says so in the viewer’s language', () => {
+    const p = run({ status: 'failed', detail: COST_JOB_TIMED_OUT, finishedAt: ago(5) });
+    assert.ok(shown('en', p).includes('timed out waiting for the collector'));
+    assert.ok(shown('ar', p).includes('انتهت مهلة انتظار الجامع'), shown('ar', p));
+  });
+});
+
 describe('polling the runs', () => {
   /** A fake browser: timers run when the test advances the clock; visibility and the server are the test's. */
-  function harness(initial: CostJobProgress[], answers: (RunsAnswer | Error)[]) {
+  function harness(initial: CostJobProgress[], answers: (RunsAnswer | Error | (() => RunsAnswer))[]) {
     let now = NOW;
     let hidden = false;
     let runs = initial;
@@ -280,7 +340,9 @@ describe('polling the runs', () => {
     const deps: PollerDeps = {
       fetchRuns: async () => {
         log.push(`fetch@${now - NOW}`);
-        const a = answers.shift() ?? { ok: true, data: runs };
+        const next = answers.shift() ?? { ok: true, data: runs };
+        // A function answers while the request is in flight (a button can add a run meanwhile)
+        const a = typeof next === 'function' ? next() : next;
         if (a instanceof Error) throw a;
         return a;
       },
@@ -427,13 +489,76 @@ describe('polling the runs', () => {
     p3.stop();
   });
 
-  it('runs the server no longer returns are dropped', async () => {
+  it('runs the server no longer returns are dropped once the page has had them JUST_QUEUED_MS (by the browser’s clock)', async () => {
     const old = run({ id: 'old', status: 'running', queuedAt: iso(-3_600_000), updatedAt: iso(0) });
-    const h = harness([old], [{ ok: true, data: [] }]);
+    const h = harness([old], [{ ok: true, data: [] }, { ok: true, data: [] }, { ok: true, data: [] }, { ok: true, data: [] }]);
     const p = startPolling(h.deps);
+    await h.advance(9000);
+    assert.deepEqual(h.runs().map((r) => r.id), ['old'], 'seen less than 10 s ago: kept');
     await h.advance(3000);
     assert.deepEqual(h.runs(), []);
     assert.equal(p.state(), 'idle');
+    p.stop();
+  });
+
+  it('a run added while the request is in flight survives that answer, whatever the server’s clock says', async () => {
+    const r = live();
+    // The server's clock is an hour behind the browser's: the new run's queuedAt is an hour "old"
+    const added = run({ id: 'added', status: 'queued', queuedAt: iso(-3_600_000), updatedAt: iso(0) });
+    const answers: (RunsAnswer | (() => RunsAnswer))[] = [
+      // The press lands while the first request is out; the answer predates it
+      () => {
+        h.addRun(added);
+        return { ok: true, data: [r] };
+      },
+    ];
+    const h = harness([r], answers);
+    const p = startPolling(h.deps);
+    await h.advance(3000);
+    assert.deepEqual(h.runs().map((x) => x.id).sort(), ['added', 'live']);
+    // The server's later lists have it: it follows them
+    answers.push({ ok: true, data: [r, { ...added, status: 'running', updatedAt: iso(5000) }] });
+    await h.advance(3000);
+    assert.equal(h.runs().find((x) => x.id === 'added')!.status, 'running');
+    p.stop();
+  });
+
+  it('the last live run going stale re-renders the page (its buttons wake up) and the poller idles', async () => {
+    const r = live();
+    const h = harness([r], []);
+    const emits: number[] = [];
+    let now = 0;
+    const real = h.deps.now;
+    h.deps.now = () => (now = real());
+    const p = startPolling(h.deps);
+    h.deps.onRunsChange(() => void emits.push(now - NOW));
+    await h.advance(COST_JOB_STALE_MS + 30_000);
+    const fetches = h.log.filter((l) => l.startsWith('fetch@')).map((l) => Number(l.slice(6)));
+    const lastFetch = fetches[fetches.length - 1]!;
+    assert.ok(lastFetch <= COST_JOB_STALE_MS, `no request once stale (${lastFetch})`);
+    // One more update after the last request: the tick that found it stale
+    assert.ok(emits[emits.length - 1]! > lastFetch, `${emits.slice(-3)} after ${lastFetch}`);
+    assert.ok(!anyActive(h.runs(), NOW + COST_JOB_STALE_MS + 30_000));
+    assert.equal(p.state(), 'idle');
+    p.stop();
+  });
+
+  it('back in a tab hidden past COST_JOB_STALE_MS, a run still said running is asked about once', async () => {
+    const r = live();
+    const h = harness([r], [{ ok: true, data: [r] }, { ok: true, data: [{ ...r, status: 'ok', updatedAt: iso(60_000) }] }]);
+    const p = startPolling(h.deps);
+    await h.advance(3000);
+    h.setHidden(true);
+    await h.advance(COST_JOB_STALE_MS + 60_000);
+    assert.deepEqual(h.log, ['fetch@3000']);
+    h.setHidden(false);
+    await h.advance(1000);
+    assert.equal(h.log[1], `fetch@${COST_JOB_STALE_MS + 63_000 + 250}`);
+    assert.equal(h.runs()[0]!.status, 'ok');
+    assert.ok(h.log.includes(`refresh@${COST_JOB_STALE_MS + 63_250}`));
+    // Nothing still claims to run: no further requests
+    await h.advance(30_000);
+    assert.equal(h.log.filter((l) => l.startsWith('fetch@')).length, 2);
     p.stop();
   });
 });

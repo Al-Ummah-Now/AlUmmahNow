@@ -16,7 +16,7 @@ import { accessOfRefusal, CF_ACCOUNTS, plansOfRatePlans, type CfPermission, type
 import { cloudflareToken, storedCredential, type CredentialEnv } from './credentials';
 import { CF_API } from './discover';
 import { GRAPHQL_URL } from './graphql';
-import { GQL_REFUSED, ProductFetchError } from './products';
+import { gqlAccounts, ProductFetchError } from './products';
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const dayEnd = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().replace('.000Z', 'Z');
@@ -70,7 +70,9 @@ export interface SourceDay {
 
 /**
  * Records what a source could read for a day. A final day stays final: a later "measured" (an
- * hourly pass that ran late) never downgrades it, while a refusal is always recorded.
+ * hourly pass that ran late) never downgrades it, while a refusal is recorded. `now` is when the run
+ * started: a run older than the row's never overwrites it (a refused run that started before a
+ * newer one read the day final, and finished after it).
  */
 export async function recordSourceDay(db: D1Database, s: SourceDay, now: Date): Promise<void> {
   await db
@@ -78,7 +80,7 @@ export async function recordSourceDay(db: D1Database, s: SourceDay, now: Date): 
       `INSERT INTO cost_source_days (source, account_id, day, state, credential, reason, permission, detail, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (source, account_id, day) DO UPDATE SET state = excluded.state, credential = excluded.credential, reason = excluded.reason,
          permission = excluded.permission, detail = excluded.detail, updated_at = excluded.updated_at
-       WHERE NOT (cost_source_days.state = 'final' AND excluded.state = 'measured')`,
+       WHERE NOT (cost_source_days.state = 'final' AND excluded.state = 'measured') AND excluded.updated_at >= cost_source_days.updated_at`,
     )
     .bind(s.source, s.accountId, s.day, s.state, s.credential ?? null, s.reason ?? (s.state === 'no_access' ? 'no_token' : 'ok'), s.permission ?? null, s.detail ? s.detail.slice(0, 300) : null, now.toISOString())
     .run();
@@ -135,14 +137,10 @@ export async function fetchAiUsage(token: string, accountId: string, day: string
   if (res.status === 401 || res.status === 403) throw new ProductFetchError(`Cloudflare GraphQL answered HTTP ${res.status}`, false, res.status);
   if (!res.ok) throw new ProductFetchError(`Cloudflare GraphQL answered HTTP ${res.status}`, res.status === 429 || res.status >= 500, res.status);
   const body = (await res.json().catch(() => ({}))) as { data?: { viewer?: { accounts?: { ai?: AiRow[] | null }[] } } | null; errors?: { message?: string }[] | null };
-  const err = body.errors?.[0]?.message ? String(body.errors[0].message).slice(0, 160) : '';
-  const accounts = body.data?.viewer?.accounts;
-  if (err && GQL_REFUSED.test(err)) throw new ProductFetchError(`Cloudflare GraphQL: ${err}`, false, undefined, true);
-  if (!accounts && err) throw new ProductFetchError(`Cloudflare GraphQL: ${err}`, false);
-  // An empty accounts list: the token cannot see the account at all (a token of another account)
-  if (Array.isArray(accounts) && accounts.length === 0) throw new ProductFetchError('Cloudflare GraphQL returned empty accounts (wrong account for this token)', false, undefined, true);
+  // Refusals in any error, no accounts, an empty list (gqlAccounts)
+  const accounts = gqlAccounts(body);
   const byModel = new Map<string, AiModelDay>();
-  for (const r of accounts?.[0]?.ai ?? []) {
+  for (const r of accounts[0]?.ai ?? []) {
     if (r.dimensions?.date !== day) continue;
     const model = String(r.dimensions.modelId ?? '').slice(0, 120) || 'unknown';
     const m = byModel.get(model) ?? { day, model, neurons: 0, requests: 0 };
