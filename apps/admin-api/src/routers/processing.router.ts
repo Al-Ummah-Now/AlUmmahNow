@@ -296,8 +296,8 @@ app.post('/index-rebuild', queueIndexRebuild);
 /** Errors page › Index rebuilds: every index, flagged or not, can be rebuilt by hand. Super admins only. */
 const superAdminsOnly = (c: C) => {
   if (isSuperAdmin(normalizeRoles(c.get('auth')?.roles))) return null;
-  logger.warn('[Processing] Index rebuilds: super admins only', { userId: actorOf(c) });
-  return c.json({ success: false, code: 'forbidden', error: 'Super admins only' }, 403);
+  logger.debug('[Processing] Index rebuilds: super admins only', { userId: actorOf(c) });
+  return apiError(c, 403, 'forbidden', { error: 'Super admins only' });
 };
 
 /** Each index's latest rebuild (status, progress, result) and whether a check flagged it. */

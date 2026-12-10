@@ -95,6 +95,7 @@ describe('Index rebuilds: what each row says', () => {
     const rebuilds = Object.entries(ar.errorsPage).filter(([k]) => k.startsWith('rebuilds') || k === 'rebuildFor');
     assert.ok(rebuilds.length > 30);
     for (const [k, v] of rebuilds) assert.doesNotMatch(String(v), /فيديو/, k);
+    for (const kind of INDEX_REBUILD_KINDS) for (const key of [REBUILD_KIND_LABEL[kind], REBUILD_KIND_ABOUT[kind]]) assert.doesNotMatch(ta(key), /فيديو/, `${key}: «مرئي», never فيديو`);
   });
 
   it('flags, who started it, and the link to its runs on Operations › Jobs', () => {
@@ -226,6 +227,8 @@ describe('Index rebuilds section', () => {
     readAnswer = () => ({ ok: true, data: { items: state({ playlist: { job: ownershipJob('playlist', { result: { pages: 1, scanned: 2 } }) } }) } });
     await React.act(async () => void (await new Promise((resolve) => setTimeout(resolve, 3200))));
     assert.equal(r.row('playlist').querySelector('[data-testid="index-rebuild-result"]')!.textContent, '2 items checked in 1 page');
+    assert.equal(r.row('playlist').querySelector('[data-testid="index-rebuild-message"]'), null, '"Rebuild queued" goes once the run ends');
+    assert.ok(!(r.q('[data-testid="index-rebuilds-button-playlist"]') as HTMLButtonElement).disabled, 'and it can be rebuilt again');
     assert.ok(routerCalls.includes('refresh'), 'the flags and counts above follow');
     await r.unmount();
   });
