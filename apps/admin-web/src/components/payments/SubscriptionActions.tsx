@@ -64,7 +64,7 @@ export function CancelSubscription({ subscription: s }: { subscription: AdminBil
               <label className="flex items-start gap-2 text-sm">
                 <input type="radio" name={`${ids}-when`} className="mt-0.5" checked={atPeriodEnd} onChange={() => setAtPeriodEnd(true)} aria-describedby={`${ids}-end-hint`} data-testid="payments-cancel-at-end" />
                 <span>
-                  <span className="block text-fg">{fillNodes(t('payments.cancel.atEnd'), { date: s.currentPeriodEnd ? <LocalTime value={s.currentPeriodEnd} /> : '' })}</span>
+                  <span className="block text-fg">{fillNodes(t('payments.cancel.atEnd'), { date: s.currentPeriodEnd ? <LocalTime value={s.currentPeriodEnd} inControl /> : '' })}</span>
                   <span id={`${ids}-end-hint`} className="block text-fg-muted">
                     {t('payments.cancel.atEndHint')}
                   </span>

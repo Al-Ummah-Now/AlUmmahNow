@@ -582,44 +582,48 @@ function DriverList({ rows, label, testId, nested = false, t, f }: Common & { ro
 }
 
 /**
- * Resources grouped (by type or by environment), Azure's "group by": each group a disclosure whose
- * summary carries its count, month so far, idle floor, open jumps and its 14 days summed; opened, it
- * lists the group's resources as By resource does (cards on phones, the table from sm up).
+ * Resources grouped (by type or by environment), Azure's "group by": each group shows its colour, count,
+ * month so far, idle floor, open jumps and its 14 days summed, and a disclosure below opens onto the
+ * group's resources as By resource lists them (cards on phones, the table from sm up). The figures sit
+ * outside the disclosure's summary: their tooltips cannot sit inside its button.
  */
 function DriverGroups<K extends string>({ groups, by, label, color, colours, t, f }: Common & { groups: DriverGroup<K>[]; by: 'type' | 'env'; label: (k: K) => string; color: (k: K) => string; colours: HelpId }) {
   return (
     <ul className="mt-4 space-y-3" data-testid="costs-driver-groups" data-group-by={by}>
       {groups.map((g) => (
-        <li key={g.key}>
-          <details className="cost-tile group" data-testid="costs-driver-group" data-group={g.key}>
-            <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-5 gap-y-2 rounded p-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-focus [&::-webkit-details-marker]:hidden" data-testid="costs-driver-group-summary">
-              <span className="flex min-w-0 flex-1 basis-56 items-center gap-2">
-                <span aria-hidden="true" className="inline-block text-fg-muted transition-transform group-open:rotate-90 rtl:-scale-x-100">▸</span>
-                <Tip help={colours} icon className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: color(g.key) }} />
-                <span className="min-w-0">
-                  <span className="block font-medium text-fg"><bdi>{label(g.key)}</bdi></span>
-                  <span className="block text-xs text-fg-muted" data-testid="costs-driver-group-count">
-                    {t('costs.trendViews.count', { count: g.rows.length })}
-                    {g.jumps > 0 && <span className="ms-2 text-danger-fg" data-testid="costs-driver-group-jumps">{t('costs.trendViews.groupJumps', { count: g.jumps })}</span>}
-                  </span>
+        <li key={g.key} className="cost-tile" data-testid="costs-driver-group" data-group={g.key}>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 p-3 text-sm">
+            <span className="flex min-w-0 flex-1 basis-56 items-center gap-2">
+              <Tip help={colours} icon className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: color(g.key) }} />
+              <span className="min-w-0">
+                <span className="block font-medium text-fg"><bdi>{label(g.key)}</bdi></span>
+                <span className="block text-xs text-fg-muted" data-testid="costs-driver-group-count">
+                  {t('costs.trendViews.count', { count: g.rows.length })}
+                  {g.jumps > 0 && <span className="ms-2 text-danger-fg" data-testid="costs-driver-group-jumps">{t('costs.trendViews.groupJumps', { count: g.jumps })}</span>}
                 </span>
               </span>
-              <span className="grid grid-cols-2 gap-x-5 gap-y-1 sm:flex sm:items-center">
-                <span className="block min-w-0">
-                  <span className="block text-xs text-fg-muted">{t('costs.drivers.mtd')}</span>
-                  <span className="block tabular-nums whitespace-nowrap font-medium text-fg" data-testid="costs-driver-group-mtd">{f.usd(g.mtdUsd)}</span>
-                </span>
-                <span className="block min-w-0">
-                  <span className="block text-xs text-fg-muted">{t('costs.drivers.idle')}</span>
-                  <span className="block tabular-nums whitespace-nowrap text-fg-muted" data-testid="costs-driver-group-idle">{t('costs.drivers.perMonth', { value: f.usd(g.idleMonthlyUsd) })}</span>
-                </span>
-                <span className="col-span-2 block">
-                  <span className="block text-xs text-fg-muted">{t('costs.drivers.last14')}</span>
-                  <Spark daily={g.daily} color={color(g.key)} f={f} sep={t('common.sep')} />
-                </span>
+            </span>
+            <span className="grid grid-cols-2 gap-x-5 gap-y-1 sm:flex sm:items-center">
+              <span className="block min-w-0">
+                <span className="block text-xs text-fg-muted">{t('costs.drivers.mtd')}</span>
+                <span className="block tabular-nums whitespace-nowrap font-medium text-fg" data-testid="costs-driver-group-mtd">{f.usd(g.mtdUsd)}</span>
               </span>
+              <span className="block min-w-0">
+                <span className="block text-xs text-fg-muted">{t('costs.drivers.idle')}</span>
+                <span className="block tabular-nums whitespace-nowrap text-fg-muted" data-testid="costs-driver-group-idle">{t('costs.drivers.perMonth', { value: f.usd(g.idleMonthlyUsd) })}</span>
+              </span>
+              <span className="col-span-2 block">
+                <span className="block text-xs text-fg-muted">{t('costs.drivers.last14')}</span>
+                <Spark daily={g.daily} color={color(g.key)} f={f} sep={t('common.sep')} />
+              </span>
+            </span>
+          </div>
+          <details className="group border-t border-border">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded px-3 py-2 text-sm text-fg-muted hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-focus [&::-webkit-details-marker]:hidden" data-testid="costs-driver-group-summary">
+              <span aria-hidden="true" className="inline-block transition-transform group-open:rotate-90 rtl:-scale-x-100">▸</span>
+              {t('costs.trendViews.showResources', { count: g.rows.length })}
             </summary>
-            <div className="border-t border-border px-3 pb-3">
+            <div className="px-3 pb-3">
               <DriverList rows={g.rows} label={label(g.key)} testId={`costs-driver-group-${g.key}`} nested t={t} f={f} />
             </div>
           </details>

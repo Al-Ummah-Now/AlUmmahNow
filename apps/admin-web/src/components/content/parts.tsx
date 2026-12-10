@@ -173,16 +173,16 @@ export function Notice({ children, testId, tone = 'info' }: { children: React.Re
   );
 }
 
-/** Short, selectable id; LTR even in Arabic. */
-export function MonoId({ value, max = 14 }: { value: string; max?: number }) {
+/** Short, selectable id; LTR even in Arabic. A long one is cut, the whole id its tooltip, except inside a link or button (`inControl`), whose own tooltip carries it. */
+export function MonoId({ value, max = 14, inControl = false }: { value: string; max?: number; inControl?: boolean }) {
   return (
-    value.length > max ? (
+    value.length > max && !inControl ? (
       <Tip text={value} className="font-mono text-xs text-fg-subtle break-all" dir="ltr" data-testid="mono-id">
         {`${value.slice(0, max)}…`}
       </Tip>
     ) : (
       <span className="font-mono text-xs text-fg-subtle break-all" dir="ltr">
-        {value}
+        {value.length > max ? `${value.slice(0, max)}…` : value}
       </span>
     )
   );

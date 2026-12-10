@@ -87,18 +87,17 @@ export default async function BackfillPage({ searchParams }: PageProps) {
           {runs && runs.length > 0 && (
             <ul className="space-y-2">
               {runs.map((r) => (
-                <li key={r.id}>
+                // The status tag sits beside the run's link: a tooltip cannot sit inside a link
+                <li key={r.id} className={`flex flex-wrap items-center justify-between gap-2 rounded border px-3 py-2 ${r.id === current?.id ? 'border-accent bg-surface-2' : 'border-border hover:bg-surface-hover'}`}>
                   <Link
                     href={`/media/backfill?run=${encodeURIComponent(r.id)}`}
                     aria-current={r.id === current?.id ? 'page' : undefined}
-                    className={`block rounded border px-3 py-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus ${r.id === current?.id ? 'border-accent bg-surface-2' : 'border-border hover:bg-surface-hover'}`}
+                    className="min-w-0 flex-1 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                   >
-                    <span className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-sm text-fg">{scopeText(r, t, names)}</span>
-                      <Chip help="media.run-status" tone={RUN_TONE[r.status]}>{t(RUN_STATUS_LABEL[r.status])}</Chip>
-                    </span>
-                    <span className="block text-xs text-fg-muted mt-1"><LocalTime value={r.createdAt} withTime /></span>
+                    <span className="block text-sm text-fg">{scopeText(r, t, names)}</span>
+                    <span className="block text-xs text-fg-muted mt-1"><LocalTime value={r.createdAt} withTime inControl /></span>
                   </Link>
+                  <Chip help="media.run-status" tone={RUN_TONE[r.status]}>{t(RUN_STATUS_LABEL[r.status])}</Chip>
                 </li>
               ))}
             </ul>

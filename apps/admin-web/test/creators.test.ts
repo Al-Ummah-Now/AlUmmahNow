@@ -275,8 +275,8 @@ describe('rendered components', () => {
       }),
     );
     // Who and when once (no "an admin • Admin" doubling)
-    // The date is a <LocalTime> (local day, UTC on hover)
-    assert.match(assigned, /Assigned by <bdi>Admin Name<\/bdi>, <bdi><time [^>]*title="Nov 8, 2026, 12:00 AM UTC">Nov\s\d,\s2026<\/time><\/bdi>/);
+    // The date is a <LocalTime> (local day, the UTC time its tooltip)
+    assert.match(assigned, /Assigned by <bdi>Admin Name<\/bdi>, <bdi><span class="aun-tip[^>]*><time [^>]*>Nov\s\d,\s2026<\/time><\/span><span [^>]*popover[^>]*>.*?Nov 8, 2026, 12:00 AM UTC/);
     assert.doesNotMatch(assigned, /<select/, 'read-only for moderators');
     // Only the admin's id stored and no name known (yet): "an admin", never the raw id
     const byId = render(
