@@ -9,8 +9,8 @@ import assert from 'node:assert/strict';
 import { Hono } from 'hono';
 import { forgetFeatureSwitches, writeFeatureSwitch } from '@al-ummah/shared-types';
 import { SqliteD1 } from './search-sqlite-d1';
-import { MemoryBucket } from './helpers';
-import { handleAdminJobBatch, type JobMessage } from '../src/lib/admin/jobs';
+import { deliverScheduledJobs, MemoryBucket } from './helpers';
+import { type JobMessage } from '../src/lib/admin/jobs';
 import { ADMIN_JOB_HANDLERS } from '../src/lib/admin/service';
 import { writeSupportApps, writeSupportPolicy } from '../src/lib/support/config';
 import { computeFeatures } from '../src/lib/features';
@@ -33,7 +33,7 @@ class JobsQueue {
 		while (this.pending.length) {
 			const body = this.pending.shift();
 			const msg: JobMessage = { body, attempts: 1, ack: () => undefined, retry: () => undefined };
-			await handleAdminJobBatch({ messages: [msg] }, env as never, ADMIN_JOB_HANDLERS, (job, error) => onSupportJobFailed(env as SupportJobEnv, job, error));
+			await deliverScheduledJobs({ messages: [msg] }, env as never, ADMIN_JOB_HANDLERS, (job, error) => onSupportJobFailed(env as SupportJobEnv, job, error));
 		}
 	}
 }

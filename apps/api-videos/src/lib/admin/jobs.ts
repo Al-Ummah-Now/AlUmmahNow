@@ -43,7 +43,7 @@ export function jobQueueFor(env: JobEnv, kind: string): JobQueue | undefined {
 /** What a job handler returns: done, or another step to queue (resumable work); `delaySeconds` waits before
  *  that step runs (e.g. until a video finished processing); `note` is why it waits (shown as the job's reason; null clears it).
  *  `later`: not this delivery's to do (another one may be at work): the same delivery again after so many seconds, unless the
- *  job has moved on by then. Nothing of the job's row is written. */
+ *  job has moved on by then. The job keeps its current progress. */
 export type JobOutcome =
 	| { dependencyFailed: string; params: Record<string, unknown>; result: Record<string, unknown> }
 	| { later: number } | { done: true; result?: Record<string, unknown> } | { done: false; params: Record<string, unknown>; result?: Record<string, unknown>; delaySeconds?: number; note?: string | null };
@@ -68,7 +68,7 @@ interface JobRow {
 }
 
 const COLUMNS = 'id, kind, target_kind, target_id, params, status, attempts, last_error, result, actor_id, created_at, updated_at, finished_at, next_run_at, run_id';
-const INSERT_COLUMNS = 'id, kind, target_kind, target_id, params, status, attempts, last_error, result, actor_id, created_at, updated_at, finished_at, run_id';
+const INSERT_COLUMNS = 'id, kind, target_kind, target_id, params, status, attempts, last_error, result, actor_id, created_at, updated_at, finished_at, run_id, next_run_at';
 /** Deliveries a run gets: the first plus the queue's max_retries. */
 export const ADMIN_JOB_MAX_ATTEMPTS = ADMIN_JOB_MAX_RETRIES + 1;
 
@@ -287,15 +287,15 @@ type StatusFields = Partial<{ status: AdminJobStatus; attempts: number; last_err
  * Writes the job's fields. The consumer's writes pass `unlessCancelled`: an admin's Cancel wins over a
  * delivery already in flight. Returns whether the row changed.
  */
-async function setStatus(env: JobEnv, job: JobRef, fields: StatusFields, opts: { unlessCancelled?: boolean; ifStatus?: AdminJobStatus; ifUpdatedAt?: string } = {}): Promise<boolean> {
+async function setStatus(env: JobEnv, job: JobRef, fields: StatusFields, opts: { unlessCancelled?: boolean; ifStatus?: AdminJobStatus; ifUpdatedAt?: string; ifRunId?: string } = {}): Promise<boolean> {
 	const entries = Object.entries(fields);
-	const condition = (opts.ifStatus ? ' AND status = ?' : opts.unlessCancelled ? " AND status != 'cancelled'" : '') + (opts.ifUpdatedAt !== undefined ? ' AND updated_at = ?' : '');
+	const condition = (opts.ifStatus ? ' AND status = ?' : opts.unlessCancelled ? " AND status != 'cancelled'" : '') + (opts.ifUpdatedAt !== undefined ? ' AND updated_at = ?' : '') + (opts.ifRunId ? ' AND run_id = ?' : '');
 	// Every write moves updated_at forward, even within the same millisecond: deliveries with `ifUnmovedSince` and the
 	// claim below tell "moved on" by it, so it must never come back to a value a delivery carries
 	const at = now();
 	const out = await db(env)
 		.prepare(`UPDATE admin_jobs SET ${entries.map(([k]) => `${k} = ?`).join(', ')}, updated_at = CASE WHEN ? > updated_at THEN ? ELSE strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds') END WHERE id = ?${condition}`)
-		.bind(...entries.map(([, v]) => v), at, at, job.id, ...(opts.ifStatus ? [opts.ifStatus] : []), ...(opts.ifUpdatedAt !== undefined ? [opts.ifUpdatedAt] : []))
+		.bind(...entries.map(([, v]) => v), at, at, job.id, ...(opts.ifStatus ? [opts.ifStatus] : []), ...(opts.ifUpdatedAt !== undefined ? [opts.ifUpdatedAt] : []), ...(opts.ifRunId ? [opts.ifRunId] : []))
 		.run();
 	const changed = condition ? Number((out as { meta?: { changes?: number } } | undefined)?.meta?.changes ?? 1) > 0 : true;
 	// Never throws, gives up after a few seconds: a live update never fails or stalls the job
@@ -318,7 +318,7 @@ async function enqueue(env: JobEnv, job: AdminJob, runId: string, delaySeconds?:
 		logger.error('[AdminJobs] Enqueue failed', { alert: 'admin_job_failed', jobId: job.id, kind: job.kind, error: reason });
 		await setStatus(env, job, { status: 'failed', last_error: reason, finished_at: now(), next_run_at: null });
 		await log(env, job.id, { event: 'failed', error: reason });
-		return { ...job, status: 'failed', lastError: reason };
+		return { ...job, status: 'failed', lastError: reason, nextRunAt: null };
 	}
 }
 
@@ -333,7 +333,7 @@ export async function createJob(env: JobEnv, input: { id?: string; kind: AdminJo
 		status: 'queued',
 		attempts: 0,
 		maxAttempts: ADMIN_JOB_MAX_ATTEMPTS,
-		nextRunAt: null,
+		nextRunAt: input.delaySeconds ? later(input.delaySeconds) : null,
 		lastError: null,
 		result: null,
 		actorId: input.actorId,
@@ -344,8 +344,8 @@ export async function createJob(env: JobEnv, input: { id?: string; kind: AdminJo
 	const store = db(env);
 	const runId = crypto.randomUUID();
 	const inserted = await store
-		.prepare(`INSERT INTO admin_jobs (${INSERT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
-		.bind(job.id, job.kind, job.targetKind, job.targetId, JSON.stringify(job.params), job.status, 0, null, null, job.actorId, at, at, null, runId)
+		.prepare(`INSERT INTO admin_jobs (${INSERT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
+		.bind(job.id, job.kind, job.targetKind, job.targetId, JSON.stringify(job.params), job.status, 0, null, null, job.actorId, at, at, null, runId, job.nextRunAt)
 		.run();
 	if (input.id !== undefined && Number((inserted as { meta?: { changes?: number } } | undefined)?.meta?.changes ?? 0) === 0) {
 		const existing = await getJob(env, job.id);
@@ -485,9 +485,10 @@ export interface JobMessage {
 }
 
 const AdminJobBody = z.object({
+	id: RecordId.optional(),
 	payload: z.object({
 		jobId: RecordId,
-		runId: RecordId.optional(),
+		runId: z.union([RecordId, z.string().regex(/^step-[A-Za-z0-9_-]{1,128}$/)]).optional(),
 		ifUnmovedSince: z.iso.datetime().optional(),
 	}),
 });
@@ -503,6 +504,7 @@ export async function handleAdminJobBatch(
 	handlers: Partial<Record<AdminJobKind, JobHandler>>,
 	/** Called once when a job fails for good (its last attempt), e.g. to flag the admin's Errors page */
 	onFailed?: (job: AdminJob, error: string) => Promise<void>,
+	clock = Date.now,
 ): Promise<void> {
 	for (const msg of batch.messages) {
 		const parsed = AdminJobBody.safeParse(msg.body);
@@ -529,48 +531,57 @@ export async function handleAdminJobBatch(
 			msg.ack();
 			continue;
 		}
-		// A delivery of an earlier run (queued before a Cancel and the Retry that followed it)
-		if (runId && payload?.runId !== undefined && payload.runId !== runId) {
-			msg.ack();
-			continue;
+		// A claim consumes the step's run_id. Only its own queue redelivery may retry
+		// that claim, and only while it is still running or waiting for backoff.
+		const claimId = `step-${parsed.data.id ?? jobId}`;
+		const ownRetry = runId === claimId && msg.attempts > job.attempts && (job.status === 'retrying' || (job.status === 'running' && !job.nextRunAt));
+		if (!ownRetry) {
+			// Unfenced legacy messages are valid only until the first step claim.
+			const staleRun = runId && (payload.runId !== undefined ? payload.runId !== runId : runId.startsWith('step-'));
+			const staleRow = payload.ifUnmovedSince !== undefined && payload.ifUnmovedSince !== job.updatedAt;
+			if (staleRun || staleRow) {
+				msg.ack();
+				continue;
+			}
 		}
-		// Put off while another delivery was at work, and that one has moved the job on: its own messages carry it
-		if (payload?.ifUnmovedSince !== undefined && payload.ifUnmovedSince !== job.updatedAt) {
-			msg.ack();
+		const waitMs = job.nextRunAt ? Date.parse(job.nextRunAt) - clock() : 0;
+		if (waitMs > 0) {
+			msg.retry({ delaySeconds: Math.ceil(waitMs / 1000) });
 			continue;
 		}
 		const handler = handlers[job.kind];
 		if (!handler) {
 			const reason = `No handler for ${job.kind}`;
 			try {
-				await withStorageRetry('fail', () => setStatus(env, job, { status: 'failed', last_error: reason, finished_at: now(), next_run_at: null }));
+				const failed = await withStorageRetry('fail', () => setStatus(env, job, { status: 'failed', last_error: reason, finished_at: now(), next_run_at: null }, { ifStatus: job.status, ifUpdatedAt: job.updatedAt }));
+				if (failed) await log(env, job.id, { event: 'failed', error: reason });
 			} catch (error) {
 				logger.warn('[AdminJobs] Could not record a job with no handler; retrying', { jobId, kind: job.kind, error: errorMessage(error) });
 				msg.retry({ delaySeconds: backoffSeconds(msg.attempts) });
 				continue;
 			}
-			await log(env, job.id, { event: 'failed', error: reason });
 			msg.ack();
 			continue;
 		}
-		// Cancelled between the read and now: drop the delivery. A delivery that is only for the job as it was
-		// (`ifUnmovedSince`: a put-off one, or the re-queue after a Cloudflare account move) claims it only while the
-		// row is unchanged, so of two such deliveries one runs and the other is dropped.
-		const onlyIfUnmoved = payload?.ifUnmovedSince !== undefined;
-		const claim = () => setStatus(env, job, { status: 'running', attempts: msg.attempts, next_run_at: null }, { unlessCancelled: true, ...(onlyIfUnmoved ? { ifUpdatedAt: job.updatedAt } : {}) });
+		// The row version fences the status, due time and step checked above in one write.
+		let claimAttempts = 0;
+		const claim = () => {
+			claimAttempts++;
+			return setStatus(env, job, { status: 'running', attempts: msg.attempts, next_run_at: null, run_id: claimId }, { ifStatus: job.status, ifUpdatedAt: job.updatedAt });
+		};
 		let claimed: boolean;
 		try {
-			// A transient D1 failure (production 2026-12-01: "D1_ERROR: internal error") is retried here when writing the
-			// claim twice is the same as once. Not a claim made only while the row is unchanged: a first try that did commit
-			// would make the second see its own write and drop the job. That one is retried by the queue instead.
-			claimed = onlyIfUnmoved ? await claim() : await withStorageRetry('claim', claim);
+			claimed = payload.ifUnmovedSince !== undefined ? await claim() : await withStorageRetry('claim', claim);
 		} catch (error) {
 			// Never out of the batch: that retried every message in it and reported each blip as unhandled
 			await failAttempt(env, msg, job, `Could not start the job: ${errorMessage(error)}`, { claimed: false, onFailed });
 			continue;
 		}
 		if (!claimed) {
-			msg.ack();
+			// A transient response error may follow a committed claim. Its queue redelivery
+			// can resume that claim by id; a different winner will reject the stale delivery.
+			if (claimAttempts > 1) msg.retry({ delaySeconds: backoffSeconds(msg.attempts) });
+			else msg.ack();
 			continue;
 		}
 		await log(env, job.id, { event: 'started', attempt: msg.attempts });
@@ -586,11 +597,14 @@ export async function handleAdminJobBatch(
 					last_error: outcome.dependencyFailed,
 					finished_at: now(),
 					next_run_at: null,
-				}, { ifStatus: 'running' });
+				}, { ifStatus: 'running', ifRunId: claimId });
 				if (failed) await log(env, job.id, { event: 'failed', attempt: msg.attempts, error: outcome.dependencyFailed });
 			} else if ('later' in outcome) {
-				const moved = (await getJob(env, job.id))?.updatedAt;
-				await jobQueueFor(env, job.kind)!.send(message(job.id, runId, moved), { delaySeconds: outcome.later });
+				const waiting = await setStatus(env, job, { next_run_at: later(outcome.later) }, { ifStatus: 'running', ifRunId: claimId });
+				if (waiting) {
+					const moved = (await getJob(env, job.id))?.updatedAt;
+					await jobQueueFor(env, job.kind)!.send(message(job.id, claimId, moved), { delaySeconds: outcome.later });
+				}
 			} else if (!('params' in outcome)) {
 				const finished = await setStatus(
 					env,
@@ -604,7 +618,7 @@ export async function handleAdminJobBatch(
 						// The account is erased: the record keeps the action, not the id (#1253)
 						...(ERASE_KINDS.has(job.kind) && job.targetKind === 'user' ? { target_id: ERASED_USER_ID } : {}),
 					},
-					{ unlessCancelled: true },
+					{ ifStatus: 'running', ifRunId: claimId },
 				);
 				if (finished && ERASE_KINDS.has(job.kind) && job.targetKind === 'user') {
 					// Its log lines may name the account too (an attempt's error): scrubbed with the target
@@ -626,16 +640,16 @@ export async function handleAdminJobBatch(
 					env,
 					job,
 					{ status: 'queued', params: JSON.stringify(outcome.params), result: outcome.result ? JSON.stringify(outcome.result) : null, next_run_at: delay ? later(delay) : null, ...(outcome.note !== undefined ? { last_error: outcome.note } : {}) },
-					{ unlessCancelled: true },
+					{ ifStatus: 'running', ifRunId: claimId },
 				);
 				if (next) {
 					if (delay) await log(env, job.id, { event: 'waiting', attempt: msg.attempts, delaySeconds: delay });
-					await jobQueueFor(env, job.kind)!.send(message(job.id, runId), delay ? { delaySeconds: delay } : undefined);
+					await jobQueueFor(env, job.kind)!.send(message(job.id, claimId), delay ? { delaySeconds: delay } : undefined);
 				}
 			}
 			msg.ack();
 		} catch (error) {
-			await failAttempt(env, msg, job, errorMessage(error), { claimed: true, onFailed });
+			await failAttempt(env, msg, job, errorMessage(error), { claimed: true, claimId, onFailed });
 		}
 	}
 }
@@ -653,7 +667,7 @@ async function failAttempt(
 	msg: JobMessage,
 	job: AdminJob,
 	reason: string,
-	opts: { claimed: boolean; onFailed?: (job: AdminJob, error: string) => Promise<void> },
+	opts: { claimed: boolean; claimId?: string; onFailed?: (job: AdminJob, error: string) => Promise<void> },
 ): Promise<void> {
 	const last = msg.attempts > ADMIN_JOB_MAX_RETRIES;
 	const delay = backoffSeconds(msg.attempts);
@@ -667,7 +681,7 @@ async function failAttempt(
 						env,
 						job,
 						last ? { status: 'failed', last_error: reason, finished_at: now(), next_run_at: null } : { status: 'retrying', last_error: reason, next_run_at: later(delay) },
-						{ unlessCancelled: true },
+						{ unlessCancelled: true, ...(opts.claimed ? { ifRunId: opts.claimId } : { ifUpdatedAt: job.updatedAt }) },
 					),
 				).catch(() => {
 					unrecorded = true;

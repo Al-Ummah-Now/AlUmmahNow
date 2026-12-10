@@ -6,11 +6,12 @@
  * retries and the run that gives up, the pause after a failure, size caps, one run at a time, and reading
  * GitHub pinned to the help-dist commit.
  */
+import { deliverScheduledJobs } from './helpers';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { afterEach, describe, it } from 'node:test';
 import { ADMIN_HELP_USED_IDS, adminHelpKeys, type AdminJob, type AdminHelpCheckStatus, type AdminHelpPointer, type AdminHelpSyncProgress } from '@al-ummah/shared-types';
-import { getJob, handleAdminJobBatch, type JobMessage } from '../src/lib/admin/jobs';
+import { getJob, type JobMessage } from '../src/lib/admin/jobs';
 import { cancelJob, createJob, retryJob } from '../src/lib/admin/jobs';
 import { HELP_SYNC_FAILED_PAUSE_MS, HELP_SYNC_JOB, HELP_SYNC_LEASE_KEY, HELP_SYNC_TARGET, checkHelpWiki, helpCheckDue, onHelpSyncFailed, runHelpSyncJob, startHelpSync } from '../src/lib/help/sync';
 import { SqliteD1 } from './search-sqlite-d1';
@@ -201,7 +202,7 @@ async function drain(env: object, queue: { body: unknown; delaySeconds?: number 
 			let retried = false;
 			const msg: JobMessage = { body, attempts, ack() {}, retry() { retried = true; } };
 			// onFailed as index.ts wires it: the help sync flags its own Errors item
-			await handleAdminJobBatch({ messages: [msg] }, env as never, { 'help.sync': (e, j) => runHelpSyncJob(e as never, j) }, async (job, error) => {
+			await deliverScheduledJobs({ messages: [msg] }, env as never, { 'help.sync': (e, j) => runHelpSyncJob(e as never, j) }, async (job, error) => {
 				if (job.kind === HELP_SYNC_JOB) await onHelpSyncFailed(env as never, job, error);
 			});
 			if (!retried || attempts > 5) break;
@@ -308,12 +309,11 @@ describe('help sync', () => {
 			return files;
 		});
 		const job = await only(env);
-		queue.length = 0;
 		// Deliver the manifest and the download step; the download sees the stale bundle
-		await drain(env, [{ body: { payload: { jobId: job.id } } }], 1);
+		await drain(env, queue, 1);
 		const afterManifest = (await getJob(env as never, job.id))!;
 		assert.equal(afterManifest.params.step, 'download');
-		const pending = { body: { payload: { jobId: job.id } } };
+		const pending = queue.shift()!;
 		const waits: { body: unknown; delaySeconds?: number }[] = [];
 		(env.ADMIN_JOBS_QUEUE as { send: unknown }).send = async (body: unknown, o?: { delaySeconds?: number }) => void waits.push({ body, delaySeconds: o?.delaySeconds });
 		await drain(env, [pending], 1);

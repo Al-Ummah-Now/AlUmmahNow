@@ -27,12 +27,12 @@ import {
 } from '@al-ummah/shared-types';
 import { OWNERSHIP_DRIFT_SQL, isOwnershipComplete, readOwnershipDrift, reconcileOwnershipIndex, runOwnershipPass, scheduleOwnershipHeal } from '../src/lib/search/ownership';
 import { OWNERSHIP_REBUILD_JOB, OWNERSHIP_REBUILD_TARGET, runOwnershipRebuildStep, startOwnershipRebuild } from '../src/lib/search/ownershipRebuild';
-import { handleAdminJobBatch, getJob, retryJob } from '../src/lib/admin/jobs';
+import { getJob, retryJob } from '../src/lib/admin/jobs';
 import { ADMIN_JOB_HANDLERS } from '../src/lib/admin/service';
 import { kickRepairJob } from '../src/lib/search/repairs';
 import { createProcessingInternalRouter } from '../src/endpoints/video/processingInternal';
 import { SEARCH_DRIFT_SQL, readSearchDrift } from '../src/lib/search/backfill';
-import { MemoryBucket } from './helpers';
+import { deliverScheduledJobs, MemoryBucket } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 
 const OWNER = 'usr_3a7c71348b164b84a3a4acb3962937e6';
@@ -297,7 +297,7 @@ async function drain(env: { ADMIN_JOBS_QUEUE: JobsQueue }, maxDeliveries = 50) {
 		const n = (attempts.get(body) ?? 0) + 1;
 		attempts.set(body, n);
 		let retried = false;
-		await handleAdminJobBatch({ messages: [{ body, attempts: n, ack() {}, retry() { retried = true; } }] }, env as never, ADMIN_JOB_HANDLERS);
+		await deliverScheduledJobs({ messages: [{ body, attempts: n, ack() {}, retry() { retried = true; } }] }, env as never, ADMIN_JOB_HANDLERS);
 		// After max_retries the queue dead-letters the message (no redelivery)
 		if (retried && n <= 5) env.ADMIN_JOBS_QUEUE.sent.push({ body });
 	}

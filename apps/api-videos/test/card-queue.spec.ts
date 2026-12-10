@@ -1,6 +1,7 @@
+import { deliverScheduledJobs } from './helpers';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ADMIN_JOB_MAX_ATTEMPTS, createJob, getJobWithLog, handleAdminJobBatch, retryJob } from '../src/lib/admin/jobs';
+import { ADMIN_JOB_MAX_ATTEMPTS, createJob, getJobWithLog, retryJob } from '../src/lib/admin/jobs';
 import { SqliteD1 } from './search-sqlite-d1';
 
 test('card jobs back off, exhaust their retry budget, and can be retried with the same ID', async () => {
@@ -12,7 +13,7 @@ test('card jobs back off, exhaust their retry budget, and can be retried with th
   const delays: number[] = [];
   let acked = 0;
   for (let attempts = 1; attempts <= ADMIN_JOB_MAX_ATTEMPTS; attempts++) {
-    await handleAdminJobBatch({
+    await deliverScheduledJobs({
       messages: [{
         body: deliveries[0], attempts,
         // Only the last delivery: recorded failed and flagged, not sent on to the DLQ
@@ -32,7 +33,7 @@ test('card jobs back off, exhaust their retry budget, and can be retried with th
   assert.equal(failed?.log?.at(-1)?.event, 'failed');
 
   await retryJob(env as never, job.id);
-  await handleAdminJobBatch({
+  await deliverScheduledJobs({
     messages: [{ body: deliveries[1], attempts: 1, ack() {}, retry() { assert.fail(); } }],
   }, env as never, { 'card.publish': async () => ({ done: true }) });
   assert.equal((await getJobWithLog(env as never, job.id))?.status, 'succeeded');

@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { Hono } from 'hono';
 import adminRouter from '../src/routers/admin.router';
-import { getJob, handleAdminJobBatch, type JobMessage } from '../src/lib/admin/jobs';
+import { getJob, type JobMessage } from '../src/lib/admin/jobs';
 import { ADMIN_JOB_HANDLERS } from '../src/lib/admin/service';
 import {
 	ADMIN_BACKUPS_UNBOUND_ERROR,
@@ -27,7 +27,7 @@ import { recordDeletion } from '../src/lib/admin/deletions';
 import { logger } from '../src/lib/logger';
 import { eraseUserData } from '../src/lib/privacy/user-data';
 import { OperationBudget } from '../src/lib/privacy/scan';
-import { MemoryBucket } from './helpers';
+import { deliverScheduledJobs, MemoryBucket } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 
 const LEGACY = '4b623aeb45eb610c8c72cca719e0f6c7';
@@ -94,7 +94,7 @@ function setup(opts: { profiles?: Record<string, unknown>; users?: { id: string;
 			const d = jobs.shift()!;
 			let retried = false;
 			const msg: JobMessage = { body: d.body, attempts: d.attempts, ack: () => undefined, retry: () => { retried = true; } };
-			await handleAdminJobBatch({ messages: [msg] }, env as never, ADMIN_JOB_HANDLERS);
+			await deliverScheduledJobs({ messages: [msg] }, env as never, ADMIN_JOB_HANDLERS);
 			if (retried && d.attempts <= 5) jobs.push({ ...d, attempts: d.attempts + 1 });
 		}
 	};

@@ -6,12 +6,13 @@
  * unmatched events flagged for the admin. Real SQL on the search migrations;
  * no network, no money.
  */
+import { deliverScheduledJobs } from './helpers';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { formatBillingAmount, parseBillingAmount, SUPER_ADMIN_TIER_ASSIGNER } from '@al-ummah/shared-types';
 import { assignTier, readAssignment, saveTier } from '../src/lib/creatorTiers';
-import { getJob, handleAdminJobBatch, type JobMessage } from '../src/lib/admin/jobs';
+import { getJob, type JobMessage } from '../src/lib/admin/jobs';
 import { ADMIN_JOB_HANDLERS } from '../src/lib/admin/service';
 import { markCredential, readPrices, readProvider, savePrice, updateProvider } from '../src/lib/billing/config';
 import { Hono } from 'hono';
@@ -60,7 +61,7 @@ class JobsQueue {
 			const d = this.pending.shift()!;
 			let retried = false;
 			const msg: JobMessage = { body: d.body, attempts: d.attempts, ack: () => undefined, retry: () => { retried = true; } };
-			await handleAdminJobBatch({ messages: [msg] }, env as never, ADMIN_JOB_HANDLERS, (job, error) => onBillingJobFailed(env as ServiceEnv, job, error));
+			await deliverScheduledJobs({ messages: [msg] }, env as never, ADMIN_JOB_HANDLERS, (job, error) => onBillingJobFailed(env as ServiceEnv, job, error));
 			if (!retried) continue;
 			if (d.attempts >= 5) this.dlq.push(d.body);
 			else this.pending.push({ ...d, attempts: d.attempts + 1 });

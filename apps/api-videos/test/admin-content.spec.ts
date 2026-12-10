@@ -39,9 +39,9 @@ import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 import { CreateCommunityPost } from '../src/endpoints/community/create-post';
 import { LiveStreamsList } from '../src/endpoints/live/liveStreamsList';
 import { LiveStreamUpdate } from '../src/endpoints/live/liveStreamUpdate';
-import { MemoryBucket, MemoryQueue, buildApp, commentFixture, videoFixture } from './helpers';
+import { deliverScheduledJobs, MemoryBucket, MemoryQueue, buildApp, commentFixture, videoFixture } from './helpers';
 import { LiveStreamStart } from '../src/endpoints/live/liveSession';
-import { backoffSeconds, handleAdminJobBatch, retryJob, type JobMessage } from '../src/lib/admin/jobs';
+import { backoffSeconds, retryJob, type JobMessage } from '../src/lib/admin/jobs';
 import { ADMIN_JOB_HANDLERS, openTransferJob, purgeDeletion, runDeletionSafetyNet, runRetentionPurgeJob, startRetentionPurge, REVERIFY_SQL, reverifyRecentTransfers, STARTED_JOB_SQL, TRANSFER_LOCK_SQL } from '../src/lib/admin/service';
 import { cancelJob, createJob, getJob } from '../src/lib/admin/jobs';
 import { windowStart } from '../src/middleware/rate-limit';
@@ -108,7 +108,7 @@ class JobsQueue {
 				ack: () => { outcome = 'ack'; },
 				retry: (o) => { outcome = { delaySeconds: o?.delaySeconds }; },
 			};
-			await handleAdminJobBatch({ messages: [msg] }, env as never, ADMIN_JOB_HANDLERS);
+			await deliverScheduledJobs({ messages: [msg] }, env as never, ADMIN_JOB_HANDLERS);
 			if (outcome === 'ack') continue;
 			this.delays.push((outcome as { delaySeconds?: number }).delaySeconds ?? 0);
 			if (delivery.attempts > MAX_RETRIES) this.dlq.push(delivery.body);
@@ -3704,7 +3704,7 @@ describe('admin jobs (queue, retry, DLQ)', () => {
 		};
 		for (let i = 0; i < 5 && jobs.pending.length; i++) {
 			const d = jobs.pending.shift()!;
-			await handleAdminJobBatch({ messages: [{ body: d.body, attempts: 1, ack() {}, retry() {} }] }, env as never, handlers);
+			await deliverScheduledJobs({ messages: [{ body: d.body, attempts: 1, ack() {}, retry() {} }] }, env as never, handlers);
 		}
 		assert.deepEqual(steps, [null, 't1', 't2']);
 		const job = (await call('GET', `/jobs/${id}`)).body.result;
@@ -3728,7 +3728,7 @@ describe('admin jobs (queue, retry, DLQ)', () => {
 			await jobs.send({ id: 'm', type: MessageType.AdminJob, payload: { jobId: created.id }, timestamp: 0 });
 			const handlers = { 'user.delete-data': async () => ({ done: true as const }) };
 			const d = jobs.pending.shift()!;
-			await handleAdminJobBatch({ messages: [{ body: d.body, attempts: 1, ack() {}, retry() {} }] }, liveEnv as never, handlers);
+			await deliverScheduledJobs({ messages: [{ body: d.body, attempts: 1, ack() {}, retry() {} }] }, liveEnv as never, handlers);
 		} finally {
 			globalThis.fetch = realFetch;
 		}
@@ -3749,7 +3749,7 @@ describe('admin jobs on the Jobs page (TA-8: attempts n/max, next retry, log, Ca
 	async function deliver(env: unknown, jobs: JobsQueue, handlers: Record<string, (env: unknown, job: any) => Promise<any>>, attempts = 1) {
 		const d = jobs.pending.shift()!;
 		let outcome: 'ack' | 'retry' = 'ack';
-		await handleAdminJobBatch({ messages: [{ body: d.body, attempts, ack() { outcome = 'ack'; }, retry() { outcome = 'retry'; } }] }, env as never, handlers as never);
+		await deliverScheduledJobs({ messages: [{ body: d.body, attempts, ack() { outcome = 'ack'; }, retry() { outcome = 'retry'; } }] }, env as never, handlers as never);
 		return { outcome, body: d.body as any };
 	}
 

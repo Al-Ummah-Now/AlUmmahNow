@@ -12,7 +12,7 @@ import { SqliteD1 } from './search-sqlite-d1';
 const D1_INTERNAL = 'D1_ERROR: internal error; reference = 5asrbjgl01ntv3n61kdsj4oj';
 
 /** Makes the claim (the UPDATE that sets status 'running') throw D1's internal error, `times` times (Infinity: always). */
-function failClaims(sql: SqliteD1, times: number) {
+function failClaims(sql: SqliteD1, times: number, afterCommit = false) {
 	const state = { failed: 0 };
 	const prepare = sql.prepare.bind(sql);
 	(sql as unknown as { prepare: unknown }).prepare = (q: string) => {
@@ -27,6 +27,7 @@ function failClaims(sql: SqliteD1, times: number) {
 				bound.run = async () => {
 					if (state.failed < times) {
 						state.failed++;
+						if (afterCommit) await run();
 						throw new Error(D1_INTERNAL);
 					}
 					return run();
@@ -62,6 +63,21 @@ test('a claim that hits a transient D1 error is retried in place and the job run
 	assert.equal(runs, 1);
 	assert.equal(out.outcome, 'ack');
 	assert.equal((await getJob(env as never, job.id))?.status, 'succeeded');
+	sql.db.close();
+});
+
+test('a committed claim with a lost response is resumed by its queue redelivery', async () => {
+	const { sql, env, body } = await setup();
+	failClaims(sql, 1, true);
+	let runs = 0;
+	const handlers = { 'video.purge': async () => { runs++; return { done: true as const }; } };
+	const first = delivery(body);
+	await handleAdminJobBatch({ messages: [first.msg] }, env as never, handlers);
+	assert.equal(first.out.outcome, 'retry');
+	const second = delivery(body, 2);
+	await handleAdminJobBatch({ messages: [second.msg] }, env as never, handlers);
+	assert.equal(second.out.outcome, 'ack');
+	assert.equal(runs, 1);
 	sql.db.close();
 });
 

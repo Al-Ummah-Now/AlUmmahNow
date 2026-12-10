@@ -4,10 +4,11 @@
  * signed webhook → payee-sync path, nothing but status and "form on file" kept, and the Studio API
  * answering feature_off while creatorSupport is off. No network, no money.
  */
+import { deliverScheduledJobs } from './helpers';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
-import { handleAdminJobBatch, type JobMessage } from '../src/lib/admin/jobs';
+import { type JobMessage } from '../src/lib/admin/jobs';
 import { ADMIN_JOB_HANDLERS } from '../src/lib/admin/service';
 import { writeSupportPolicy } from '../src/lib/support/config';
 import { onSupportJobFailed, vendorContext, type SupportJobEnv } from '../src/lib/support/jobs';
@@ -27,7 +28,7 @@ class JobsQueue {
 		for (let guard = 0; this.pending.length && guard < 100; guard++) {
 			const d = this.pending.shift()!;
 			const msg: JobMessage = { body: d.body, attempts: d.attempts, ack: () => undefined, retry: () => undefined };
-			await handleAdminJobBatch({ messages: [msg] }, env as never, ADMIN_JOB_HANDLERS, (job, error) => onSupportJobFailed(env as SupportJobEnv, job, error));
+			await deliverScheduledJobs({ messages: [msg] }, env as never, ADMIN_JOB_HANDLERS, (job, error) => onSupportJobFailed(env as SupportJobEnv, job, error));
 		}
 	}
 }
