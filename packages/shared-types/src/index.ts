@@ -221,6 +221,7 @@ export * from './cost-billing';
 export * from './cost-rates';
 export * from './cost-fixed';
 export * from './cost-ledger';
+export * from './cost-jobs';
 export * from './qaf';
 
 export * from './title-suggestion';

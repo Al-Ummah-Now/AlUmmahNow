@@ -1,0 +1,122 @@
+{
+  "area": "costs-collection",
+  "route": "/costs/connections",
+  "title": {
+    "en": "Costs: collection and missing days",
+    "ar": "التكاليف: الجمع والأيام الناقصة"
+  },
+  "intro": {
+    "en": "The cost collector reads each provider's figures on a schedule: every hour, and once a day for the day that just closed. When a credential was missing or refused, the days it could not read are marked on the Costs page. Super admins can run any collector job at once and read missing days again; each run shows its progress while it works.",
+    "ar": "يقرأ جامع التكاليف أرقام كل مزوّد على جدول: كل ساعة، ومرة في اليوم لليوم الذي انتهى للتو. وحين يغيب مفتاح أو يُرفض، تُعلَّم في صفحة التكاليف الأيام التي تعذّرت قراءتها. ويستطيع المشرفون العامّون تشغيل أي مهمة من مهام الجامع فورًا وإعادة قراءة الأيام الناقصة، ويظهر تقدّم كل تشغيل أثناء عمله."
+  },
+  "settings": [
+    {
+      "id": "costs.collection.daysNotRead",
+      "anchor": "days-not-read",
+      "label": {
+        "en": "Days not read",
+        "ar": "أيام لم تُقرأ"
+      },
+      "summary": {
+        "en": "Some days of this figure could not be read from the provider, so it leaves them out. They are read again once the missing credential is set.",
+        "ar": "تعذّرت قراءة بعض أيام هذا الرقم من المزوّد، فهو لا يشملها. تُقرأ من جديد حين يُضبط المفتاح الناقص."
+      },
+      "what": {
+        "en": "The badge counts the days of the month the collector could not read for this meter or line, and names their range. The figures beside it count only the days that were read, so they are partial, not final. Open the badge to see which credential was missing and why.",
+        "ar": "تعدّ الشارة أيام الشهر التي لم يستطع الجامع قراءتها لهذا العدّاد أو البند، وتذكر مداها. والأرقام بجانبها تحسب الأيام المقروءة فقط، فهي ناقصة وليست نهائية. افتح الشارة لترى أي مفتاح كان ناقصًا ولماذا."
+      },
+      "changes": {
+        "en": "The badge goes away by itself once those days are read: after the credential is set and tested, the collector reads them within minutes, or at the latest on the next hourly pass.",
+        "ar": "تختفي الشارة وحدها حين تُقرأ تلك الأيام: بعد ضبط المفتاح واختباره يقرؤها الجامع خلال دقائق، أو في أقصى حد عند الجمع التالي كل ساعة."
+      },
+      "default": {
+        "en": "Not shown while every day of the month was read.",
+        "ar": "لا تظهر ما دامت كل أيام الشهر مقروءة."
+      },
+      "cautions": [],
+      "rules": [],
+      "sources": ["apps/admin-web/src/app/(protected)/costs/ledger.tsx", "apps/admin-web/src/app/(protected)/costs/CostJobs.tsx"]
+    },
+    {
+      "id": "costs.collection.readAgain",
+      "anchor": "read-again",
+      "label": {
+        "en": "Read again now",
+        "ar": "أعِد القراءة الآن"
+      },
+      "summary": {
+        "en": "Queues the jobs that read these days from Cloudflare again, with the credential set now. Its progress shows beside it.",
+        "ar": "يُدرج المهام التي تقرأ هذه الأيام من Cloudflare من جديد بالمفتاح المضبوط الآن. ويظهر تقدّمها بجانبه."
+      },
+      "what": {
+        "en": "Runs the closed-day pass of Containers and Workers AI, which reads the month's days that were not read: up to {#10} days a run, the rest on the next hourly pass. Saving or testing the token runs it too; this button is for running it again by hand.",
+        "ar": "يشغّل قراءة اليوم المنتهي لـ Containers وWorkers AI، وهي تقرأ أيام الشهر التي لم تُقرأ: حتى {#10} أيام في كل تشغيل، والباقي عند الجمع التالي كل ساعة. ويشغّلها أيضًا حفظ المفتاح أو اختباره؛ وهذا الزر لتشغيلها يدويًا من جديد."
+      },
+      "changes": {
+        "en": "Only reads: it changes no setting. A second press while it runs shows the same run instead of starting another. Every press is in the audit log.",
+        "ar": "يقرأ فقط ولا يغيّر أي إعداد. والضغط مرة ثانية أثناء التشغيل يعرض التشغيل نفسه ولا يبدأ غيره. وكل ضغطة تُسجَّل في سجل التدقيق."
+      },
+      "default": {
+        "en": "Super admins only. Shown where the missing days can be read again (the Cloudflare tokens).",
+        "ar": "للمشرفين العامّين فقط. ويظهر حيث يمكن إعادة قراءة الأيام الناقصة (مفاتيح Cloudflare)."
+      },
+      "cautions": [],
+      "rules": [],
+      "sources": ["apps/admin-web/src/app/(protected)/costs/CostJobs.tsx"]
+    },
+    {
+      "id": "costs.collection.runNow",
+      "anchor": "run-now",
+      "label": {
+        "en": "Run now",
+        "ar": "شغّل الآن"
+      },
+      "summary": {
+        "en": "Queues this collector job at once, as its schedule runs it. A second press while it runs shows the same run.",
+        "ar": "يُدرج مهمة الجامع هذه فورًا كما يشغّلها جدولها. والضغط مرة ثانية أثناء تشغيلها يعرض التشغيل نفسه."
+      },
+      "what": {
+        "en": "Each job reads one provider or does one step: the hourly collection, the daily rollup, Containers, Workers AI, Bunny, Resend, the Cloudflare account's usage and the plans. Day jobs run for the day that just closed (Bunny and the plans for today).",
+        "ar": "كل مهمة تقرأ مزوّدًا واحدًا أو تؤدي خطوة واحدة: الجمع كل ساعة، والتجميع اليومي، وContainers، وWorkers AI، وBunny، وResend، واستخدام حساب Cloudflare، والخطط. ومهام الأيام تعمل لليوم الذي انتهى للتو (وBunny والخطط لليوم)."
+      },
+      "changes": {
+        "en": "Only reads and writes the cost figures again; the result is the same as the scheduled run's. Every press is in the audit log.",
+        "ar": "يقرأ أرقام التكاليف ويكتبها من جديد فقط، والنتيجة هي نتيجة التشغيل المجدول نفسها. وكل ضغطة تُسجَّل في سجل التدقيق."
+      },
+      "default": {
+        "en": "Super admins only.",
+        "ar": "للمشرفين العامّين فقط."
+      },
+      "cautions": [],
+      "rules": [],
+      "sources": ["apps/admin-web/src/app/(protected)/costs/CostJobs.tsx"]
+    },
+    {
+      "id": "costs.collection.progress",
+      "anchor": "job-progress",
+      "label": {
+        "en": "Job progress",
+        "ar": "تقدّم المهمة"
+      },
+      "summary": {
+        "en": "What a job someone started is doing: queued, reading its days (done of total), then done, skipped or failed with the reason. It updates by itself.",
+        "ar": "ما تفعله مهمة بدأها أحدهم: في الطابور، ثم تقرأ أيامها (المكتمل من المجموع)، ثم اكتملت أو تُخُطّيت أو فشلت مع السبب. ويتحدّث وحده."
+      },
+      "what": {
+        "en": "Shown for the runs started in the last day: by Run now, by Read again now, or by saving or testing a token. While a run is queued or running the page asks for its progress every few seconds; when it finishes, the figures on the page are refreshed.",
+        "ar": "يظهر للتشغيلات التي بدأت خلال اليوم الأخير: بزر شغّل الآن، أو أعِد القراءة الآن، أو بحفظ مفتاح أو اختباره. وما دام التشغيل في الطابور أو يعمل تسأل الصفحة عن تقدّمه كل بضع ثوانٍ، وحين ينتهي تتحدّث الأرقام في الصفحة."
+      },
+      "changes": {
+        "en": "A failed run is tried again by itself up to {#6} times before it says failed; a failure also goes to the Errors page with Retry.",
+        "ar": "يُعاد التشغيل الفاشل وحده حتى {#6} مرات قبل أن يُعلَن فشله، ويصل الفشل أيضًا إلى صفحة الأخطاء مع زر إعادة المحاولة."
+      },
+      "default": {
+        "en": "Nothing shows when no run was started in the last day.",
+        "ar": "لا يظهر شيء إن لم يبدأ أي تشغيل خلال اليوم الأخير."
+      },
+      "cautions": [],
+      "rules": [],
+      "sources": ["apps/admin-web/src/app/(protected)/costs/CostJobs.tsx"]
+    }
+  ]
+}

@@ -106,6 +106,12 @@ export interface CostAccess {
   /** The account the refused credential was asked about. */
   accountId: string | null;
   at: string | null;
+  /**
+   * The credential was set, or tested and passed, at this time, after these days were last tried:
+   * the collector reads them again (a queued re-read, else the next hourly pass). Absent while the
+   * notice is still true as it stands, and for days nothing re-reads (Bunny, Resend, DeepL).
+   */
+  readingAgainSince?: string | null;
 }
 
 /**

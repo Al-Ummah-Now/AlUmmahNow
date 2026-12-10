@@ -6,7 +6,7 @@
  * manages their own alert emails. A key passes through here once, to admin-api, which seals it:
  * it is never logged, returned or kept.
  */
-import type { CostRateKey, CostRatesView, ScheduledRateChange } from '@al-ummah/shared-types';
+import type { CostAccessCredential, CostJobKind, CostJobProgress, CostRateKey, CostRatesView, ScheduledRateChange } from '@al-ummah/shared-types';
 import type { ActionResult } from './errors';
 import { fetchAdmin, toResult } from './request';
 import type { CostAlertKind, CostAlertSettings, CostCredentialResult, CostDatabases, CostPlanKey, CostPlanState, CostProvider, CostSubscription, CostsDashboard, FixedCost, FixedCostInput } from './costs-types';
@@ -45,6 +45,21 @@ export async function testCostCredential(provider: CostProvider): Promise<Action
 /** "Check again" after a refused token: queues an hourly collection and re-tests the admin token. */
 export async function checkCostCollector(): Promise<ActionResult<{ queued: boolean; tested: boolean }>> {
   return toResult(() => fetchAdmin<{ queued: boolean; tested: boolean }>('/api/costs/collector/check', { method: 'POST' }));
+}
+
+/** The collector runs asked for in the last day, with their progress (polled while one is under way). */
+export async function getCostJobs(): Promise<ActionResult<CostJobProgress[]>> {
+  return toResult(() => fetchAdmin<CostJobProgress[]>('/api/costs/jobs'));
+}
+
+/** "Run now": queues one collector job, or hands back the run already under way. */
+export async function runCostJob(job: CostJobKind): Promise<ActionResult<{ progress: CostJobProgress; reused: boolean }>> {
+  return toResult(() => fetchAdmin<{ progress: CostJobProgress; reused: boolean }>(`/api/costs/jobs/${encodeURIComponent(job)}/run`, { method: 'POST' }));
+}
+
+/** "Read again now": queues the jobs that read a credential's no-access days again. */
+export async function readCostDaysAgain(credential: CostAccessCredential): Promise<ActionResult<{ runs: CostJobProgress[]; reused: boolean }>> {
+  return toResult(() => fetchAdmin<{ runs: CostJobProgress[]; reused: boolean }>(`/api/costs/access/${encodeURIComponent(credential)}/read-again`, { method: 'POST' }));
 }
 
 export async function removeCostCredential(provider: CostProvider): Promise<ActionResult<{ provider: CostProvider; set: false }>> {

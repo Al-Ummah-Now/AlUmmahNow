@@ -1,4 +1,5 @@
 import { CostConnections } from '../CostConnections';
+import { CollectorJobs } from '../CostJobs';
 import { CostRatesForm } from '../CostRatesForm';
 import { CostsLoadError, loadCosts } from '../frame';
 import { requireTab } from '@/lib/area-access';
@@ -23,8 +24,12 @@ export default async function CostsConnectionsPage() {
       {d?.canManage && (
         <>
           <div className="min-w-0">
-            <CostConnections connections={d.connections} releaseInUse={d.collector.tokenSource === 'release'} />
+            <CostConnections connections={d.connections} releaseInUse={d.collector.tokenSource === 'release'} jobs={d.jobs ?? []} />
             <RelatedSettings settingId="costs-connections" />
+          </div>
+          {/* Every collector job with its last run and Run now (owner 2026-12-09: always a manual trigger) */}
+          <div className="min-w-0">
+            <CollectorJobs initial={d.jobs ?? []} canManage={d.canManage} />
           </div>
           {d.rates && (
             <div className="min-w-0">

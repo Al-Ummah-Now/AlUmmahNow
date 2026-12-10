@@ -8,9 +8,11 @@ import {
   CF_METERS,
   CF_PERMISSIONS,
   COST_VENDORS,
+  REREAD_CREDENTIALS,
   type CfLedgerProduct,
   type CfMeterKey,
   type CostAccess,
+  type CostJobProgress,
   type CostLedger,
   type CostBurst,
   type CostLedgerLine,
@@ -28,6 +30,9 @@ import type { SettingId } from '@/lib/settings-relations';
 import type { OpsFormats } from '../operations/model';
 import { usage } from './details';
 import { sectionNote, sectionTitle } from './sections';
+import { HelpTip } from '@/components/help/HelpTip';
+import { ReadAgain } from './CostJobs';
+import { dayRangeText, daysText, unreadDays } from './jobs-model';
 
 /**
  * COSTS-ACCURACY (owner 2026-12-06): every vendor and Cloudflare product with its month to date, today and projection,
@@ -147,12 +152,19 @@ function dayRange(days: string[], f: OpsFormats, t: Translator, locale: string):
   return t('costs.ledger.access.range', { from: f.day(days[0]!), to: f.day(days[days.length - 1]!), count: counted(days.length, 'day', 'costs.ledger.units.days', t, f, locale) });
 }
 
-/** One notice per credential and reason over the shown lines: "No access: <token>, <permission missing>". */
-export function AccessNotices({ lines, t, f, locale, access }: Common & { lines: CostLedgerLine[]; access: LedgerAccess }) {
+const canReread = (credential: CostAccess['credential']) => credential !== null && (REREAD_CREDENTIALS as readonly string[]).includes(credential);
+
+/**
+ * One notice per credential and reason over the shown lines: "No access: <token>, <permission missing>". Once the
+ * credential is set (or passes a test) after the days were tried, the notice says the days are being read again
+ * instead of "none is set", and goes away when they are read. The Cloudflare tokens' notices carry Read again now
+ * (super admins) and the progress of the runs reading them.
+ */
+export function AccessNotices({ lines, t, f, locale, access, jobs = [] }: Common & { lines: CostLedgerLine[]; access: LedgerAccess; jobs?: readonly CostJobProgress[] }) {
   const groups = new Map<string, CostAccess & { lines: string[] }>();
   for (const l of lines) {
     for (const a of l.access) {
-      const key = `${a.credential}|${a.reason}|${a.permission}`;
+      const key = `${a.credential}|${a.reason}|${a.permission}|${a.readingAgainSince ?? ''}`;
       const g = groups.get(key) ?? { ...a, days: [], lines: [] };
       g.days = [...new Set([...g.days, ...a.days])].sort();
       if (!g.lines.includes(lineName(l, t))) g.lines.push(lineName(l, t));
@@ -168,6 +180,23 @@ export function AccessNotices({ lines, t, f, locale, access }: Common & { lines:
         const permission = g.permission ? CF_PERMISSIONS[g.permission] : '';
         const reason = t(`costs.ledger.reasons.${g.reason}`, { permission });
         const linkable = g.credential !== null && CONNECTION_CREDENTIALS.has(g.credential);
+        const reading = g.readingAgainSince ?? null;
+        const days = dayRange(g.days, f, t, locale);
+        const tried = g.at && <> {fillNodes(t('costs.ledger.access.at'), { time: <LocalTime value={g.at} withTime /> })}</>;
+        const reread = canReread(g.credential) && g.days.length > 0 && <ReadAgain credential={g.credential!} initial={jobs} canManage={access.manage} testId={`costs-access-${g.credential}-reread`} />;
+        if (reading) {
+          // Set since the days were tried: nothing to fix, they are being read again (a queued run, else the hourly pass)
+          return (
+            <li key={`${g.credential}-${g.reason}-${g.permission}-reading`} role="status" className="cost-tile px-3 py-2 text-sm text-fg" data-testid={`costs-access-${g.credential ?? 'unknown'}`} data-reason={g.reason} data-reading="true">
+              <p className="font-medium">{fillNodes(t('costs.ledger.access.readingTitle'), { credential, time: <LocalTime value={reading} withTime /> })}</p>
+              <p className="mt-0.5">
+                {fillNodes(t('costs.ledger.access.readingWhat'), { lines: g.lines.join(t('costs.ledger.listSep')), days })}
+                {tried}
+              </p>
+              {reread}
+            </li>
+          );
+        }
         // The exact credential card (?focus= survives the sign-in redirect), or the DeepL key on Caption settings
         const target: FixTarget | null = linkable
           ? { href: settingHref({ route: '/costs/connections', anchor: `connection-${g.credential}` }), label: g.reason === 'missing_permission' && permission ? t('costs.ledger.access.fixPermission', { credential, permission }) : t('costs.ledger.access.fix', { credential }), allowed: access.manage, why: access.manage ? undefined : t('costs.ledger.access.superAdmin') }
@@ -183,9 +212,9 @@ export function AccessNotices({ lines, t, f, locale, access }: Common & { lines:
                 : fillNodes(t('costs.ledger.access.title'), { credential, reason })}
             </p>
             <p className="mt-0.5 text-fg">
-              {fillNodes(t(g.days.length ? 'costs.ledger.access.what' : 'costs.ledger.access.whatNoDays'), { lines: g.lines.join(t('costs.ledger.listSep')), days: dayRange(g.days, f, t, locale) })}
+              {fillNodes(t(g.days.length ? 'costs.ledger.access.what' : 'costs.ledger.access.whatNoDays'), { lines: g.lines.join(t('costs.ledger.listSep')), days })}
               {g.accountId && <> {fillNodes(t('costs.ledger.access.account'), { id: <span dir="ltr" className="whitespace-nowrap font-mono text-xs">{g.accountId.length > 14 ? `${g.accountId.slice(0, 8)}…${g.accountId.slice(-6)}` : g.accountId}</span> })}</>}
-              {g.at && <> {fillNodes(t('costs.ledger.access.at'), { time: <LocalTime value={g.at} withTime /> })}</>}
+              {tried}
             </p>
             {target && (
               <p className="mt-1">
@@ -197,10 +226,61 @@ export function AccessNotices({ lines, t, f, locale, access }: Common & { lines:
                 {target.why && <span className="text-fg-muted"> · {target.why}</span>}
               </p>
             )}
+            {reread}
           </li>
         );
       })}
     </ul>
+  );
+}
+
+/**
+ * A figure some of whose days were not read: "4 days not read (Dec 1 – 4)" with the "?" that says what it means,
+ * instead of "No access" over figures that are there. A figure with no day read at all keeps "No access".
+ */
+function provenanceOrUnread(l: CostLedgerLine, p: CostProvenance, t: Translator, f: OpsFormats, locale: string, testId?: string) {
+  return unreadBadge(l.days, p, t, f, locale, lineName(l, t), testId);
+}
+
+/** The same over any days (a line's, or the totals' across the shown lines). */
+function unreadBadge(days: readonly { day: string; provenance: string }[], p: CostProvenance, t: Translator, f: OpsFormats, locale: string, context: string, testId?: string) {
+  const unread = p === 'no_access' ? unreadDays(days) : [];
+  if (!unread.length || unread.length === days.length) return { badge: <ProvenanceBadge p={p} t={t} testId={testId} />, unread: [] as string[], range: '' };
+  const range = dayRangeText(unread[0]!, unread[unread.length - 1]!, f, locale);
+  return {
+    badge: (
+      <span className="inline-flex max-w-full items-center gap-1">
+        <span className="cost-pill cost-pill-wrap" data-tone="warn" data-provenance="no_access" data-not-read={unread.length} data-testid={testId}>
+          {t('costs.ledger.notRead', { count: daysText(unread.length, locale), range })}
+        </span>
+        <HelpTip id="costs.collection.daysNotRead" className="shrink-0" context={context} />
+      </span>
+    ),
+    unread,
+    range,
+  };
+}
+
+/** Why a figure's days were not read and, for the Cloudflare tokens, Read again now with its progress. */
+function UnreadDetails({ l, t, access, jobs, testId }: { l: CostLedgerLine; t: Translator; access: LedgerAccess; jobs: readonly CostJobProgress[]; testId: string }) {
+  if (!l.access.length) return null;
+  return (
+    <details className="mt-2 text-xs" data-testid={testId}>
+      <summary className="cursor-pointer text-fg-muted">{t('costs.ledger.notReadDetails')}</summary>
+      <ul className="mt-1 space-y-1">
+        {l.access.map((a) => {
+          const credential = a.credential ? t(`costs.ledger.credentials.${a.credential}`) : t('costs.ledger.credentials.unknown');
+          return (
+            <li key={`${a.credential}-${a.reason}-${a.permission}`} className="text-fg">
+              {a.readingAgainSince
+                ? fillNodes(t('costs.ledger.notReadReading'), { credential, time: <LocalTime value={a.readingAgainSince} withTime /> })
+                : fillNodes(t('costs.ledger.notReadWhy'), { credential, reason: t(`costs.ledger.reasons.${a.reason}`, { permission: a.permission ? CF_PERMISSIONS[a.permission] : '' }) })}
+              {canReread(a.credential) && <ReadAgain credential={a.credential!} initial={jobs} canManage={access.manage} testId={`${testId}-${a.credential}`} />}
+            </li>
+          );
+        })}
+      </ul>
+    </details>
   );
 }
 
@@ -211,10 +291,9 @@ export function AccessNotices({ lines, t, f, locale, access }: Common & { lines:
 function Tile({ label, value, note, badge, testId }: { label: string; value: string; note?: React.ReactNode; badge: React.ReactNode; testId: string }) {
   return (
     <div className="cost-tile min-w-0 p-4" data-testid={testId}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-fg-muted">{label}</p>
-        {badge}
-      </div>
+      {/* The label, then the badge on a row of its own: the same place on every tile */}
+      <p className="text-sm text-fg-muted">{label}</p>
+      <div className="mt-1 min-w-0" data-testid={`${testId}-badge`}>{badge}</div>
       <p className="mt-1 text-2xl font-bold tabular-nums text-fg [overflow-wrap:anywhere]" data-testid={`${testId}-value`}>{value.replace(/ /g, ' ')}</p>
       {note && <p className="mt-1 text-xs text-fg-muted">{note}</p>}
     </div>
@@ -263,6 +342,7 @@ function DailyTable({ days, t, f }: Omit<Common, 'locale'> & { days: ReturnType<
 }
 
 function LinesTable({ lines, t, f, locale }: Common & { lines: CostLedgerLine[] }) {
+  const badge = (l: CostLedgerLine, testId?: string) => provenanceOrUnread(l, l.provenance, t, f, locale, testId).badge;
   const estimateNote = (l: CostLedgerLine) => (
     <>
       {l.estimateMtd !== undefined && <span className="block text-xs text-fg-muted" data-testid={`costs-line-${l.id}-estimate`}>{t('costs.ledger.estimateWas', { estimate: f.usd(l.estimateMtd), actual: f.usd(l.mtd) })}</span>}
@@ -275,10 +355,9 @@ function LinesTable({ lines, t, f, locale }: Common & { lines: CostLedgerLine[] 
       <ul className="space-y-2 sm:hidden" data-testid="costs-lines-list">
         {lines.map((l) => (
           <li key={l.id} className="cost-tile min-w-0 p-3" data-testid={`costs-line-${l.id}`}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-medium text-fg">{lineName(l, t)}</span>
-              <ProvenanceBadge p={l.provenance} t={t} />
-            </div>
+            {/* The badge on its own row under the name, the same on every card */}
+            <p className="font-medium text-fg">{lineName(l, t)}</p>
+            <div className="mt-1">{badge(l)}</div>
             {/* One row per figure: three columns split «دولار أمريكي» mid-word at 390px */}
             <dl className="mt-2 space-y-1 text-sm">
               {([['costs.ledger.mtd', l.mtd], ['costs.ledger.today', l.today], ['costs.ledger.projected', l.projected]] as const).map(([k, v]) => (
@@ -317,7 +396,7 @@ function LinesTable({ lines, t, f, locale }: Common & { lines: CostLedgerLine[] 
                 <td className={`${td} text-end tabular-nums text-fg`}>{f.usd(l.projected)}</td>
                 <td className={td}>
                   <span className="flex flex-wrap gap-1">
-                    <ProvenanceBadge p={l.provenance} t={t} testId={`costs-line-${l.id}-provenance`} />
+                    {badge(l, `costs-line-${l.id}-provenance`)}
                     {l.todayProvenance !== l.provenance && <span className="text-xs text-fg-muted">{fillNodes(t('costs.ledger.todayIs'), { prov: t(`costs.ledger.prov.${l.todayProvenance}`) })}</span>}
                   </span>
                 </td>
@@ -335,7 +414,7 @@ function allowanceText(m: CostMeterQuota, t: Translator, f: OpsFormats, locale: 
   return t(`costs.ledger.quota.per.${m.period}`, { value: amount(m, m.included, t, f, locale) });
 }
 
-function QuotaRows({ lines, t, f, locale }: Common & { lines: CostLedgerLine[] }) {
+function QuotaRows({ lines, t, f, locale, access, jobs }: Common & { lines: CostLedgerLine[]; access: LedgerAccess; jobs: readonly CostJobProgress[] }) {
   const rows = lines.flatMap((l) => l.meters.map((m) => ({ l, m })));
   if (!rows.length) return <p className={sectionNote}>{t('costs.ledger.quota.empty')}</p>;
   // Meters with no usage this month fold away (a dozen empty cards made the section a page long)
@@ -343,29 +422,29 @@ function QuotaRows({ lines, t, f, locale }: Common & { lines: CostLedgerLine[] }
   const idle = rows.filter((r) => !used.includes(r));
   return (
     <>
-      {used.length ? <QuotaList rows={used} t={t} f={f} locale={locale} testId="costs-quotas" /> : <p className={sectionNote}>{t('costs.ledger.quota.noneUsed')}</p>}
+      {used.length ? <QuotaList rows={used} t={t} f={f} locale={locale} access={access} jobs={jobs} testId="costs-quotas" /> : <p className={sectionNote}>{t('costs.ledger.quota.noneUsed')}</p>}
       {idle.length > 0 && (
         <details className="mt-2" data-testid="costs-quotas-idle">
           <summary className="cursor-pointer text-sm text-fg-muted">{t('costs.ledger.quota.idle', { count: f.count(idle.length) })}</summary>
-          <div className="mt-2"><QuotaList rows={idle} t={t} f={f} locale={locale} testId="costs-quotas-idle-list" /></div>
+          <div className="mt-2"><QuotaList rows={idle} t={t} f={f} locale={locale} access={access} jobs={jobs} testId="costs-quotas-idle-list" /></div>
         </details>
       )}
     </>
   );
 }
 
-function QuotaList({ rows, t, f, locale, testId }: Common & { rows: { l: CostLedgerLine; m: CostMeterQuota }[]; testId: string }) {
+function QuotaList({ rows, t, f, locale, testId, access, jobs }: Common & { rows: { l: CostLedgerLine; m: CostMeterQuota }[]; testId: string; access: LedgerAccess; jobs: readonly CostJobProgress[] }) {
   return (
     <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2" data-testid={testId}>
       {rows.map(({ l, m }) => {
         const over = m.today ? m.today.overage > 0 : m.overage > 0;
         const share = m.included ? Math.min(1, (m.today ? m.today.used : m.used) / m.included) : null;
+        const prov = provenanceOrUnread(l, m.provenance, t, f, locale, `costs-quota-${m.key}-provenance`);
         return (
           <li key={`${l.id}-${m.key}`} className="cost-tile min-w-0 p-3" data-testid={`costs-quota-${m.key}`} data-period={m.period}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="min-w-0 font-medium text-fg [overflow-wrap:anywhere]"><bdi>{meterName(m, t)}</bdi></span>
-              <ProvenanceBadge p={m.provenance} t={t} />
-            </div>
+            {/* The name, then the badge on a row of its own: the same place on every card, whatever the name's length (owner 2026-12-09) */}
+            <p className="min-w-0 font-medium text-fg [overflow-wrap:anywhere]"><bdi>{meterName(m, t)}</bdi></p>
+            <div className="mt-1 min-w-0" data-testid={`costs-quota-${m.key}-badge`}>{prov.badge}</div>
             {share !== null && (
               <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-2" aria-hidden="true">
                 <span className="block h-full rounded-full" style={{ width: `${Math.max(2, share * 100)}%`, background: over ? 'var(--danger-fg)' : share >= 0.8 ? 'var(--warning-fg)' : 'var(--accent)' }} />
@@ -391,7 +470,10 @@ function QuotaList({ rows, t, f, locale, testId }: Common & { rows: { l: CostLed
                 </>
               )}
             </dl>
+            {/* Partial, not final: the figures above leave out the days not read */}
+            {prov.unread.length > 0 && <p className="mt-1 text-xs text-warning-fg" data-testid={`costs-quota-${m.key}-partial`}>{t('costs.ledger.quota.partial', { range: prov.range })}</p>}
             {m.account && <p className="mt-1 text-xs text-fg-muted">{t('costs.ledger.quota.account')}</p>}
+            {prov.unread.length > 0 && <UnreadDetails l={l} t={t} access={access} jobs={jobs} testId={`costs-quota-${m.key}-why`} />}
           </li>
         );
       })}
@@ -504,6 +586,10 @@ export function LedgerSection({ d, t, f, locale, filter, access, plansForm, rela
   const days = ledger.lines[0]?.days.map((x) => x.day) ?? [];
   const total = sumLedgerLines(lines, days);
   const estimated = lines.filter((l) => l.estimateMtd !== undefined);
+  // A day is not read when any shown line could not read it: the totals say which, not "No access" over figures that are there
+  const unreadSet = new Set(lines.flatMap((l) => unreadDays(l.days)));
+  const totalDays = days.map((day) => ({ day, provenance: unreadSet.has(day) ? 'no_access' : 'read' }));
+  const totalBadge = (p: CostProvenance, testId: string) => unreadBadge(totalDays, p, t, f, locale, scope, testId).badge;
   const scope = filter.product ? t(`costs.ledger.lines.${filter.product}`) : filter.vendor ? t(`costs.ledger.vendors.${filter.vendor}`) : t('costs.ledger.filter.allLong');
   const showPlans = !filter.vendor || (filter.vendor === 'cloudflare' && (!filter.product || filter.product === 'plan'));
   return (
@@ -514,12 +600,12 @@ export function LedgerSection({ d, t, f, locale, filter, access, plansForm, rela
           <p className={sectionNote}>{t('costs.ledger.note')}</p>
         </div>
         <CostFilterBar filter={filter} t={t} />
-        <AccessNotices lines={lines} t={t} f={f} locale={locale} access={access} />
+        <AccessNotices lines={lines} t={t} f={f} locale={locale} access={access} jobs={d.jobs ?? []} />
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <Tile label={t('costs.ledger.mtd')} value={f.usd(total.mtd)} badge={<ProvenanceBadge p={total.provenance} t={t} />} testId="costs-ledger-mtd"
+          <Tile label={t('costs.ledger.mtd')} value={f.usd(total.mtd)} badge={totalBadge(total.provenance, 'costs-ledger-mtd-provenance')} testId="costs-ledger-mtd"
             note={estimated.length ? estimated.map((l) => t('costs.ledger.estimateWasLine', { line: lineName(l, t), estimate: f.usd(l.estimateMtd!), actual: f.usd(l.mtd) })).join(t('costs.ledger.listSep')) : undefined} />
           <Tile label={t('costs.ledger.todaySoFar')} value={f.usd(total.today)} badge={<ProvenanceBadge p={total.todayProvenance} t={t} />} testId="costs-ledger-today" />
-          <Tile label={t('costs.ledger.projected')} value={f.usd(total.projected)} badge={<ProvenanceBadge p={total.provenance === 'final' ? 'measured' : total.provenance} t={t} />} testId="costs-ledger-projected" note={<>{t('costs.ledger.projectedNote')}<BurstNotes bursts={ledger.bursts ?? []} lines={lines} t={t} f={f} locale={locale} /></>} />
+          <Tile label={t('costs.ledger.projected')} value={f.usd(total.projected)} badge={totalBadge(total.provenance === 'final' ? 'measured' : total.provenance, 'costs-ledger-projected-provenance')} testId="costs-ledger-projected" note={<>{t('costs.ledger.projectedNote')}<BurstNotes bursts={ledger.bursts ?? []} lines={lines} t={t} f={f} locale={locale} /></>} />
         </div>
         <div>
           <h3 className="mb-2 text-sm font-semibold text-fg">{t('costs.ledger.daily.title')}</h3>
@@ -542,7 +628,7 @@ export function LedgerSection({ d, t, f, locale, filter, access, plansForm, rela
         <div>
           <h3 className="mb-1 text-sm font-semibold text-fg">{t('costs.ledger.quota.title')}</h3>
           <p className={`${sectionNote} mb-2`}>{t('costs.ledger.quota.note')}</p>
-          <QuotaRows lines={lines} t={t} f={f} locale={locale} />
+          <QuotaRows lines={lines} t={t} f={f} locale={locale} access={access} jobs={d.jobs ?? []} />
         </div>
         {related}
       </section>

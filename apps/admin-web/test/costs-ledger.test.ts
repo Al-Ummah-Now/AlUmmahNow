@@ -3,18 +3,46 @@
  * (a link to the exact credential, plain text when the admin may not open it), quotas, and the
  * related-settings links that survive the sign-in redirect (?focus= beside #anchor).
  */
-import { describe, it } from 'node:test';
+import Module from 'node:module';
+import { before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { CostLedger, CostLedgerLine } from '@al-ummah/shared-types';
+import type { CostJobProgress, CostLedger, CostLedgerLine } from '@al-ummah/shared-types';
 import { createTranslator } from '../src/i18n/translate';
 import { opsFormats } from '../src/app/(protected)/operations/model';
-import { LedgerSection, relatedSettingFor } from '../src/app/(protected)/costs/ledger';
 import type { CostsDashboard } from '../src/lib/api/costs-types';
 
 // The app compiles JSX with Next's runtime; under tsx shared components (fill.tsx) need React as a global
 Object.assign(globalThis, { React });
+// Read again now (a client component) uses the router and the server actions: stubbed, nothing is called while rendering
+const req = Module.createRequire(__filename);
+function stub(name: string, exports: unknown) {
+  const id = req.resolve(name);
+  const mod = new Module(id);
+  mod.filename = id;
+  mod.loaded = true;
+  mod.exports = exports;
+  req.cache[id] = mod;
+}
+stub('next/navigation', {
+  useRouter: () => ({ push: () => {}, replace: () => {}, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
+  usePathname: () => '/costs',
+  useSearchParams: () => new URLSearchParams(),
+});
+stub(req.resolve('../src/lib/api/costs.ts'), { getCostJobs: async () => ({ ok: true, data: [] }), runCostJob: async () => ({ ok: true, data: null }), readCostDaysAgain: async () => ({ ok: true, data: null }) });
+
+let LedgerSection: typeof import('../src/app/(protected)/costs/ledger').LedgerSection;
+let relatedSettingFor: typeof import('../src/app/(protected)/costs/ledger').relatedSettingFor;
+let I18nProvider: typeof import('../src/i18n/I18nProvider').I18nProvider;
+let HelpTips: typeof import('../src/components/help/HelpTips').HelpTips;
+let tipsFor: typeof import('../src/lib/help/content').tipsFor;
+before(async () => {
+  ({ LedgerSection, relatedSettingFor } = await import('../src/app/(protected)/costs/ledger'));
+  ({ I18nProvider } = await import('../src/i18n/I18nProvider'));
+  ({ HelpTips } = await import('../src/components/help/HelpTips'));
+  ({ tipsFor } = await import('../src/lib/help/content'));
+});
 
 const days = ['2026-12-01', '2026-12-02'];
 const line = (id: CostLedgerLine['id'], vendor: CostLedgerLine['vendor'], extra: Partial<CostLedgerLine> = {}): CostLedgerLine => ({
@@ -82,8 +110,18 @@ function visibleText(html: string): string {
 }
 
 const render = (el: React.ReactElement) => renderToStaticMarkup(el as never);
-const page = (locale: 'en' | 'ar', filter: { vendor: null | 'cloudflare' | 'deepl'; product: null | 'workers_ai' }, manage = false) =>
-  render(React.createElement(LedgerSection, { d: { ledger } as CostsDashboard, t: createTranslator(locale), f: opsFormats(locale), locale, filter, access: { manage, content: true }, related: React.createElement('nav', { 'data-testid': 'related-slot' }) }));
+const page = (locale: 'en' | 'ar', filter: { vendor: null | 'cloudflare' | 'deepl' | 'containers'; product: null | 'workers_ai' | 'containers' }, manage = false, d: Partial<CostsDashboard> = {}) =>
+  render(
+    React.createElement(
+      I18nProvider,
+      { locale, theme: null } as never,
+      React.createElement(
+        HelpTips,
+        { tips: tipsFor(locale, 'costs-collection') } as never,
+        React.createElement(LedgerSection, { d: { ledger, ...d } as CostsDashboard, t: createTranslator(locale), f: opsFormats(locale), locale, filter: filter as never, access: { manage, content: true }, related: React.createElement('nav', { 'data-testid': 'related-slot' }) }),
+      ),
+    ),
+  );
 
 describe('Costs ledger section', () => {
   for (const locale of ['en', 'ar'] as const) {
@@ -137,6 +175,98 @@ describe('Costs ledger section', () => {
     assert.ok(html.includes('data-testid="related-slot"'));
     // Not shown with a product filter: the plans card (plan is its own product)
     assert.ok(!html.includes('data-testid="costs-plans"'));
+  });
+
+  // The owner's 2026-12-09 screenshot: every Containers card said "No access" for Dec 1 – 4 the old token could not read
+  const DEC = ['01', '02', '03', '04', '05', '06', '07', '08'].map((d) => `2026-12-${d}`);
+  const containersMeters = (['containers_vcpu_s', 'containers_memory_gib_s', 'containers_disk_gb_s', 'containers_egress_other_gb'] as const).map((key) => ({ key, unit: 'count' as const, used: 900_000, included: 22_500, period: 'month' as const, remaining: 0, overage: 877_500, provenance: 'no_access' as const }));
+  const containersLedger = (access: CostLedgerLine['access']): CostLedger => ({
+    ...ledger,
+    today: '2026-12-08',
+    lines: [
+      line('containers', 'cloudflare', {
+        source: 'cf_containers_graphql',
+        provenance: 'no_access',
+        days: DEC.map((day, i) => ({ day, usd: i < 4 ? 0 : 2, provenance: i < 4 ? 'no_access' : i === 7 ? 'measured' : 'final', complete: i < 7 })),
+        meters: containersMeters,
+        access,
+      }),
+    ],
+  });
+  const noToken = { reason: 'no_token' as const, credential: 'cloudflare_old' as const, permission: null, days: DEC.slice(0, 4), accountId: '1111111111111111aaaaaaaaaaaaaaaa', at: '2026-12-05T01:00:00Z' };
+  const containers = (locale: 'en' | 'ar', access: CostLedgerLine['access'], manage = false, jobs: CostJobProgress[] = []) =>
+    page(locale, { vendor: 'cloudflare', product: 'containers' }, manage, { ledger: containersLedger(access), jobs });
+
+  for (const locale of ['en', 'ar'] as const) {
+    it(`a Containers card says which days are missing, in one place under its name, and marks its figures partial (${locale})`, () => {
+      const html = containers(locale, [noToken], true);
+      for (const m of containersMeters) {
+        const card = html.slice(html.indexOf(`data-testid="costs-quota-${m.key}"`));
+        const one = card.slice(0, card.indexOf('</li>', card.indexOf(`costs-quota-${m.key}-why`)));
+        // The badge row sits right after the name, the same on every card
+        assert.match(one, new RegExp(`</bdi></p><div class="mt-1 min-w-0" data-testid="costs-quota-${m.key}-badge">`));
+        assert.match(one, /data-not-read="4"/);
+        assert.ok(!visibleText(one).includes(locale === 'en' ? 'No access' : 'لا وصول'), 'not "No access" over figures that are there');
+        assert.ok(one.includes(`costs-quota-${m.key}-partial`));
+        // The "?" tooltip (keyboard and touch: a button), the why and Read again now for a super admin
+        assert.ok(one.includes('aria-haspopup') || one.includes('aria-expanded'), 'a help tip button');
+        assert.ok(one.includes(`costs-quota-${m.key}-why-cloudflare_old-button`));
+      }
+      // The totals say the same, in the same place under their label
+      for (const tile of ['mtd', 'projected']) assert.match(html, new RegExp(`data-testid="costs-ledger-${tile}-badge"><span[^>]*><span[^>]*data-not-read="4"`));
+      const text = visibleText(html);
+      if (locale === 'en') {
+        assert.ok(text.includes('4\u00a0days not read (Dec 1 – 4)'), text.slice(0, 400));
+        assert.ok(text.includes('Counts only the days read'));
+        assert.ok(text.includes('Read again now'));
+      } else {
+        assert.ok(text.includes('٤\u00a0أيام لم تُقرأ (١–٤ ديسمبر)'));
+        assert.ok(text.includes('يحسب الأيام المقروءة فقط'));
+        assert.ok(text.includes('أعِد القراءة الآن'));
+        // Product names (D1, R2) and the account id stay as they are
+        const latin = text.replace(/11111111…aaaaaa|D1|R2/g, '').match(/.{0,30}[0-9].{0,30}/g);
+        assert.equal(latin, null, `Arabic digits only: ${latin}`);
+      }
+    });
+  }
+
+  it('the No access notice says the token is set and the days are being read again, never "none is set" (en, ar)', () => {
+    const reading = { ...noToken, readingAgainSince: '2026-12-09T08:00:00Z' };
+    const en = containers('en', [reading], true);
+    assert.match(en, /data-testid="costs-access-cloudflare_old"[^>]*data-reading="true"|data-reading="true"[^>]*data-testid="costs-access-cloudflare_old"/);
+    assert.ok(!en.includes('role="alert"'), 'not an alert: nothing to fix');
+    const text = visibleText(en);
+    assert.ok(text.includes('was set') && text.includes('reading these days again now'), text);
+    assert.ok(!text.toLowerCase().includes('none is set'));
+    assert.ok(!en.includes('costs-access-cloudflare_old-link'), 'no fix link');
+    assert.ok(en.includes('costs-access-cloudflare_old-reread-button'));
+    // The card's why says the same
+    assert.ok(text.includes('reading them again now'));
+    const ar = visibleText(containers('ar', [reading]));
+    assert.ok(ar.includes('تُقرأ هذه الأيام من جديد الآن'));
+    assert.ok(!ar.includes('لم يُضبط'));
+  });
+
+  it('once the days are read the badge, the partial note and the notice are gone', () => {
+    const read: CostLedger = { ...containersLedger([]), lines: [{ ...containersLedger([]).lines[0]!, provenance: 'final', days: DEC.map((day) => ({ day, usd: 2, provenance: 'final', complete: true })), meters: containersMeters.map((m) => ({ ...m, provenance: 'final' as const })) }] };
+    const html = page('en', { vendor: 'cloudflare', product: 'containers' }, true, { ledger: read });
+    assert.ok(!html.includes('data-not-read'));
+    assert.ok(!html.includes('-partial"'));
+    assert.ok(!html.includes('costs-access-cloudflare_old'));
+  });
+
+  it('a figure with no day read at all keeps "No access"; an admin sees the progress without the button', () => {
+    const none: CostLedger = { ...containersLedger([noToken]), lines: [{ ...containersLedger([noToken]).lines[0]!, days: DEC.slice(0, 4).map((day) => ({ day, usd: 0, provenance: 'no_access', complete: true })) }] };
+    const html = page('en', { vendor: 'cloudflare', product: 'containers' }, false, { ledger: none });
+    assert.ok(!html.includes('data-not-read'));
+    assert.ok(html.includes('data-provenance="no_access"'));
+    const run: CostJobProgress = { id: 'run-containers-1', job: 'containers', day: '2026-12-08', credential: 'cloudflare_old', origin: 'read_again', status: 'running', step: 'earlier', done: 2, total: 5, rangeFrom: '2026-12-01', rangeTo: '2026-12-08', attempts: 1, detail: null, queuedAt: '2026-12-09T08:00:00Z', startedAt: '2026-12-09T08:00:05Z', finishedAt: null, updatedAt: '2026-12-09T08:00:20Z' };
+    const admin = containers('en', [noToken], false, [run]);
+    assert.ok(!admin.includes('costs-access-cloudflare_old-reread-button'));
+    assert.match(admin, /data-testid="costs-access-cloudflare_old-reread-run-containers"[^>]*data-status="running"/);
+    assert.ok(visibleText(admin).includes('2 of 5\u00a0days done'));
+    // A super admin's button is disabled while that run is under way
+    assert.match(containers('en', [noToken], true, [run]), /<button[^>]*disabled=""[^>]*data-testid="costs-access-cloudflare_old-reread-button"/);
   });
 
   it('the related settings are the shared registry’s for the filter: product, vendor, else the budget thresholds', () => {
