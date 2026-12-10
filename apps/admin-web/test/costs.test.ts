@@ -703,7 +703,7 @@ describe('daily chart on the viewer\'s calendar (as #1665 does for Studio)', () 
     // Server render: UTC days, each bar its own UTC day, in its tooltip (data-tip lines, read by ChartTips) and the table
     assert.match(html, /data-day="2026-11-22"[^>]*data-tip="Nov.22\nproduction: \$22\.00\n[^"]*\nUTC day: Nov.22"/);
     assert.doesNotMatch(html, /<title>/, 'no browser title tooltips on the bars');
-    assert.match(html, /<th scope="col"[^>]*>UTC days<\/th>/);
+    assert.match(html, /<th [^>]*scope="col"[^>]*>UTC days<\/th>/);
     // A phone has no hover: the chosen bar (today's until one is tapped) is written out under the chart
     assert.match(html, /data-testid="costs-trend-detail" data-day="2026-11-22">Nov 22: \$22\.17 \(UTC day: Nov 22\)</);
     assert.ok(html.includes('Tap or hover a\u00a0bar'));
@@ -713,7 +713,7 @@ describe('daily chart on the viewer\'s calendar (as #1665 does for Studio)', () 
     assert.ok(!/data-tick="[^"]+"[^>]*text-anchor="(start|end)"/.test(html) && !/text-anchor="(start|end)"[^>]*data-tick/.test(html));
   });
 
-  it('the table shows plain amounts under one currency caption, unwrapped, so its columns fit in Arabic', () => {
+  it('the table shows plain amounts under one currency caption, with labelled rows on phones and unwrapped columns on desktop', () => {
     const t = createTranslator('ar');
     const days = utcDays('2026-11-22');
     const html = renderToStaticMarkup(withI18n(
@@ -724,7 +724,8 @@ describe('daily chart on the viewer\'s calendar (as #1665 does for Studio)', () 
       }),
     ));
     const table = html.slice(html.indexOf('<table'), html.indexOf('</table>'));
-    assert.match(table, /<table class="[^"]*whitespace-nowrap/);
+    assert.match(table, /<table [^>]*class="[^"]*md:whitespace-nowrap [^"]*stack-table/);
+    assert.ok(table.includes('data-label="production"'));
     assert.ok(table.includes('المبالغ بالدولار الأمريكي.'));
     assert.ok(!table.slice(table.indexOf('<tbody')).includes('دولار'), 'no currency word in the cells');
     assert.ok(table.includes('٢٢٫٠٠'), 'Arabic digits and decimal sign, never grouped');

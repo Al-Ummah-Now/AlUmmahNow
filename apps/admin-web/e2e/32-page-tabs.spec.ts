@@ -152,6 +152,11 @@ test.describe('page tabs', () => {
           await expectDirection(page, locale);
           expect(await horizontalOverflow(page), `${path} ${locale}: the page scrolls sideways`).toBeLessThanOrEqual(0);
           // Nor is a table cut off inside its own box: tables stack on a phone (Transcodes' Retry was off screen)
+          if (path === '/costs/trend') {
+            const chart = page.getByTestId('costs-trend');
+            await chart.locator('summary').click();
+            await expect(chart.getByRole('table')).toBeVisible();
+          }
           expect(await clippedTables(page), `${path} ${locale}: tables cut off at 390px`).toEqual([]);
           const links = strip.locator('a');
           const boxes = await links.evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { top: Math.round(r.top), left: r.left, right: r.right }; }));

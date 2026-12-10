@@ -173,7 +173,7 @@ describe('spend', () => {
     assert.equal(segments(svgOf(html, 'phone')), 4);
     assert.match(html, /data-testid="s-reference"/);
     assert.match(html, /QA<\/span><span class="tabular-nums">\$3\.00/);
-    assert.equal((html.match(/<tr class="border-t border-border">/g) ?? []).length, 3);
+    assert.equal((html.match(/<tr [^>]*class="border-t border-border"[^>]*>/g) ?? []).length, 3);
   });
 
   it('stacked chart: Arabic digits and the axis on the right; empty when nothing was spent', () => {
