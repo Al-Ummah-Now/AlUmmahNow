@@ -29,6 +29,21 @@ const help = {
   },
   items: {
     costs: {
+      'collector-jobs': {
+        label: 'Cost collection jobs',
+        tip: 'See the latest run of each job that collects cost data.',
+        body: 'Each row shows the latest run and its status. A super admin can start a new run from the row.',
+      },
+      'collector-progress': {
+        label: 'Collection progress',
+        tip: 'The bar shows how many days the job has processed.',
+        body: 'Compare the number of days processed with the total days in this run. The bar fills as the job processes each day.',
+      },
+      'unread-days': {
+        label: 'Days missing from the total',
+        tip: 'The figure covers only the days the collector could read.',
+        body: 'The badge lists the dates missing from the figure. Costs for those dates are unknown until collection succeeds.',
+      },
       'data-age': {
         label: 'Data age',
         tip: 'When the cost collector last read the providers. Green is fresh; amber means the figures are over two hours old or Cloudflare refused the token.',
