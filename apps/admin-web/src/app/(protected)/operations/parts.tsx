@@ -20,7 +20,7 @@ export function pillClass(active: boolean) {
 
 function Tile({ help, label, value, sub, testId }: { help: HelpId; label: string; value: string; sub?: string; testId: string }) {
   return (
-    <HelpCard as="div" help={help} className="rounded border border-border bg-surface-2 p-4">
+    <HelpCard as="div" dl help={help} className="rounded border border-border bg-surface-2 p-4">
       <dt className="text-sm text-fg-muted">{label}</dt>
       <dd className="mt-1 text-2xl font-semibold text-fg tabular-nums" data-testid={testId}>{value}</dd>
       {sub && <dd className="mt-1 text-xs text-fg-muted tabular-nums">{sub}</dd>}

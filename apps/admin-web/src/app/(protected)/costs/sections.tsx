@@ -271,7 +271,7 @@ export function CollectorFailures({ d, t }: Common & { d: CostsDashboard }) {
 
 function Stat({ help, label, value, sub, tone = 'ok', testId }: { help: HelpId; label: string; value: string; sub?: React.ReactNode; tone?: MeterTone; testId: string }) {
   return (
-    <HelpCard as="div" help={help} className="cost-tile p-4">
+    <HelpCard as="div" dl help={help} className="cost-tile p-4">
       <dt className="text-sm text-fg-muted">{label}</dt>
       <dd className={`mt-1 text-2xl font-semibold tabular-nums ${TONE_TEXT[tone]}`} data-testid={testId}>{value}</dd>
       {sub ? <dd className="mt-1 text-xs text-fg-muted tabular-nums">{sub}</dd> : null}
@@ -638,7 +638,7 @@ export function EnvsPanel({ d, t, f }: Common & { d: CostsDashboard }) {
           A range, because Tailwind emits min-[1800px] before lg, so lg:grid-cols-4 would win over it. */}
       <dl className="grid grid-cols-1 gap-3 min-[440px]:grid-cols-2 lg:max-[1799px]:grid-cols-4">
         {values.map((v) => (
-          <HelpCard as="div" help="costs.env-total" key={v.env} className="cost-tile p-3" data-testid={`costs-env-${v.env}`}>
+          <HelpCard as="div" dl help="costs.env-total" key={v.env} className="cost-tile p-3" data-testid={`costs-env-${v.env}`}>
             <Tip as="dt" help="costs.env-colours" className="flex items-center gap-1.5 text-xs text-fg-muted">
               <span aria-hidden="true" className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: ENV_COLOR[v.env] }} />
               {t(`costs.envs.${v.env}`)}

@@ -33,7 +33,7 @@ export const COVERED = [
 export interface Finding {
   file: string;
   line: number;
-  rule: 'card' | 'sign' | 'icon' | 'chart' | 'chip' | 'title' | 'exempt';
+  rule: 'card' | 'sign' | 'icon' | 'chart' | 'chip' | 'title' | 'exempt' | 'dl';
   message: string;
 }
 
@@ -71,11 +71,31 @@ export function openingTag(src: string, start: number): string {
   return src.slice(start);
 }
 
-/** An attribute's literal value, '{expr}' for an expression, null when absent. */
+/**
+ * An attribute's literal value, '{expr}' for an expression, null when absent. Found by plain string
+ * search: no pattern is built from the name.
+ */
 export function attr(tag: string, name: string): string | null {
-  const m = tag.match(new RegExp(`\\s${name}=(?:"([^"]*)"|'([^']*)'|\\{\\s*['"\`]([^'"\`]*)['"\`]\\s*\\})`));
-  if (m) return m[1] ?? m[2] ?? m[3] ?? '';
-  return new RegExp(`\\s${name}=\\{`).test(tag) ? '{expr}' : null;
+  const key = `${name}=`;
+  for (let i = tag.indexOf(key); i >= 0; i = tag.indexOf(key, i + 1)) {
+    if (!/\s/.test(tag[i - 1] ?? '')) continue;
+    const rest = tag.slice(i + key.length);
+    const quote = rest[0];
+    if (quote === '"' || quote === "'") {
+      const end = rest.indexOf(quote, 1);
+      return end < 0 ? '' : rest.slice(1, end);
+    }
+    if (quote === '{') {
+      const literal = rest.match(/^\{\s*(['"`])([^'"`]*)\1\s*\}/);
+      return literal ? literal[2]! : '{expr}';
+    }
+  }
+  return null;
+}
+
+/** Whether a boolean attribute is set: written bare (`<HelpCard dl …>`) or with a value. */
+export function flag(tag: string, name: string): boolean {
+  return attr(tag, name) !== null || tag.split(/[\s/>]+/).includes(name);
 }
 
 /** Everything in the tag's className, literal parts and expressions alike. */
@@ -84,7 +104,8 @@ function classText(tag: string): string {
   return m ? (m[1] ?? m[2] ?? '') : '';
 }
 
-const has = (cls: string, token: string) => new RegExp(`(^|[\\s\`'"{])${token.replace(/[[\]().-]/g, '\\$&')}(?=$|[\\s\`'"}])`).test(cls);
+/** Whether the className text has this class: its words, split at spaces, quotes and braces (no pattern built from the class). */
+const has = (cls: string, token: string) => cls.split(/[\s`'"{}]+/).includes(token);
 
 export function isCardClass(cls: string): boolean {
   if (['cost-panel', 'cost-tile', 'aun-card-pad', 'aun-glass-panel', 'ep-card'].some((c) => has(cls, c))) return true;
@@ -118,8 +139,7 @@ export function tipRanges(src: string): [number, number][] {
   const out: [number, number][] = [];
   for (const name of ['Tip', 'ChartTips']) {
     const stack: number[] = [];
-    const re = new RegExp(`<(/?)${name}(?=[\\s/>])`, 'g');
-    for (let m = re.exec(src); m; m = re.exec(src)) {
+    for (const m of tagsNamed(src, name)) {
       if (m[1]) {
         const start = stack.pop();
         if (start !== undefined) out.push([start, m.index]);
@@ -128,6 +148,35 @@ export function tipRanges(src: string): [number, number][] {
       if (/\/>$/.test(openingTag(src, m.index))) continue;
       stack.push(m.index);
     }
+  }
+  return out;
+}
+
+/** Every opening and closing tag (`<Name`, `</Name`) of this name: one fixed pattern, filtered by name. */
+export function tagsNamed(src: string, name: string): RegExpExecArray[] {
+  const out: RegExpExecArray[] = [];
+  const re = /<(\/?)([A-Za-z][A-Za-z0-9.]*)(?=[\s/>])/g;
+  for (let m = re.exec(src); m; m = re.exec(src)) if (m[2] === name) out.push(m);
+  return out;
+}
+
+/** The names of the elements written directly inside the element whose opening tag starts at `start`. */
+export function directChildren(src: string, start: number): string[] {
+  const open = openingTag(src, start);
+  if (/\/>$/.test(open)) return [];
+  const out: string[] = [];
+  const re = /<(\/?)([A-Za-z][A-Za-z0-9.]*)(?=[\s/>])/g;
+  re.lastIndex = start + open.length;
+  let depth = 0;
+  for (let m = re.exec(src); m; m = re.exec(src)) {
+    if (/[A-Za-z0-9_$)\]]/.test(src[m.index - 1] ?? '')) continue;
+    if (m[1]) {
+      if (depth === 0) break;
+      depth--;
+      continue;
+    }
+    if (depth === 0) out.push(m[2]!);
+    if (!/\/>$/.test(openingTag(src, m.index))) depth++;
   }
   return out;
 }
@@ -149,6 +198,9 @@ export function scanSource(file: string, src: string): Finding[] {
     if (exempt !== null) {
       if (!exempt.trim()) out.push({ file, line, rule: 'exempt', message: `<${name}> data-help-exempt needs a reason` });
       continue;
+    }
+    if (name === 'HelpCard' && !flag(tag, 'dl') && directChildren(src, m.index).some((c) => c === 'dt' || c === 'dd')) {
+      out.push({ file, line, rule: 'dl', message: '<HelpCard> holds a <dt> or <dd>: in a <dl> such a group may hold only <dt> and <dd>, so give it dl (its "!" then goes in a <dd> of its own)' });
     }
     if (name === 'HelpCard' || name === 'Tip' || name === 'ChartTips') continue;
     if (CHARTS.includes(name)) {

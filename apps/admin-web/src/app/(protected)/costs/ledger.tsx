@@ -522,7 +522,7 @@ function PlansCard({ ledger, t, f, form }: Omit<Common, 'locale'> & { ledger: Co
         {(['workers_paid', 'r2_paid'] as const).map((k) => {
           const s = state(k);
           return (
-            <HelpCard as="div" help="costs.plan-state" key={k} className="cost-tile min-w-0 p-3" data-testid={`costs-plan-${k}`} data-on={String(p[k].on)} data-source={p[k].source}>
+            <HelpCard as="div" dl help="costs.plan-state" key={k} className="cost-tile min-w-0 p-3" data-testid={`costs-plan-${k}`} data-on={String(p[k].on)} data-source={p[k].source}>
               <dt className="text-sm text-fg-muted">{t(`costs.ledger.plans.keys.${k}`)}</dt>
               <dd className="mt-1 font-semibold text-fg">{s.on}</dd>
               <dd className="mt-1 text-xs text-fg-muted">{s.why}</dd>

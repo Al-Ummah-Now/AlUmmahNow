@@ -102,8 +102,9 @@ export function CaptionJobsSummary({ view, canManage }: { view: CaptionJobsView;
             <span className="tabular-nums" data-testid="caption-jobs-duplicates-count">{formatNumber(view.duplicates, locale)}</span>
             <span className="block text-xs text-fg-muted">{t('captionJobs.duplicatesHelp')}</span>
           </p>
+          {/* On a wide screen the button is at the card's top end: sm:me-6 keeps it clear of the "!" */}
           {canManage && (
-            <button type="button" className={`${smallButtonClass} self-start whitespace-nowrap sm:self-auto`} disabled={!!action.busy} onClick={() => setAsking(true)} data-testid="caption-jobs-cancel-duplicates">
+            <button type="button" className={`${smallButtonClass} self-start whitespace-nowrap sm:self-auto sm:me-6`} disabled={!!action.busy} onClick={() => setAsking(true)} data-testid="caption-jobs-cancel-duplicates">
               {action.busy === 'caption-duplicates' ? t('content.working') : t('captionJobs.cancelDuplicates')}
             </button>
           )}

@@ -243,23 +243,23 @@ export function CloudflarePanel({ d, t, f }: Common & { d: CostsDashboard }) {
       <p className={sectionNote}>{t('costs.cloudflare.note')}</p>
 
       <dl className={`mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 ${accountBilled !== null ? 'xl:grid-cols-4' : 'xl:grid-cols-3'}`}>
-        <HelpCard as="div" help="costs.cf-billed" className="cost-tile p-4">
+        <HelpCard as="div" dl help="costs.cf-billed" className="cost-tile p-4">
           <dt className="text-sm text-fg-muted">{t('costs.cloudflare.billedMtd')}</dt>
           <dd className="mt-1 text-2xl font-semibold text-fg tabular-nums" data-testid="costs-cf-billed">{f.usd(cf.billedMtd)}</dd>
           <dd className="mt-1 text-xs text-fg-muted">{t('costs.cloudflare.billedSub')}</dd>
         </HelpCard>
-        <HelpCard as="div" help="costs.cf-list" className="cost-tile p-4">
+        <HelpCard as="div" dl help="costs.cf-list" className="cost-tile p-4">
           <dt className="text-sm text-fg-muted">{t('costs.cloudflare.listMtd')}</dt>
           <dd className="mt-1 text-2xl font-semibold text-fg-muted tabular-nums" data-testid="costs-cf-list">{f.usd(cf.listMtd)}</dd>
           <dd className="mt-1 text-xs text-fg-muted">{t('costs.cloudflare.listSub')}</dd>
         </HelpCard>
-        <HelpCard as="div" help="costs.cf-projected" className="cost-tile p-4">
+        <HelpCard as="div" dl help="costs.cf-projected" className="cost-tile p-4">
           <dt className="text-sm text-fg-muted">{t('costs.cloudflare.billedProjected')}</dt>
           <dd className="mt-1 text-2xl font-semibold text-fg tabular-nums" data-testid="costs-cf-projected">{f.usd(cf.billedProjected)}</dd>
           <dd className="mt-1 text-xs text-fg-muted">{t('costs.cloudflare.projectedSub')}</dd>
         </HelpCard>
         {accountBilled !== null && (
-          <HelpCard as="div" help="costs.cf-account" className="cost-tile p-4">
+          <HelpCard as="div" dl help="costs.cf-account" className="cost-tile p-4">
             <dt className="text-sm text-fg-muted">{t('costs.cloudflare.accountBilled')}</dt>
             <dd className="mt-1 text-2xl font-semibold text-fg tabular-nums" data-testid="costs-cf-account-billed">{f.usd(accountBilled)}</dd>
             <dd className="mt-1 text-xs text-fg-muted">{t('costs.cloudflare.accountBilledSub', { value: f.usd(Math.max(0, accountBilled - cf.billedMtd)) })}</dd>
@@ -387,7 +387,7 @@ export function ContainersPanel({ d, t, f }: Common & { d: CostsDashboard }) {
         <>
           <dl className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
             {byEnv.map((e) => (
-              <HelpCard as="div" help="costs.containers-env" key={e.env} className="cost-tile p-4" data-testid="costs-containers-env" data-env={e.env}>
+              <HelpCard as="div" dl help="costs.containers-env" key={e.env} className="cost-tile p-4" data-testid="costs-containers-env" data-env={e.env}>
                 <Tip as="dt" help="costs.env-colours" className="inline-flex items-center gap-1.5 text-sm text-fg-muted">
                   <span aria-hidden="true" className="inline-block h-2 w-2 rounded-full" style={{ background: TREND_COLOR[e.env] }} />
                   {t(`costs.envs.${e.env}`)}
