@@ -124,7 +124,8 @@ export function ReaperPanel({
         {error && <ErrorAlert testId="reaper-error">{error}</ErrorAlert>}
         {notice && <p role="status" className="text-success-fg text-sm">{notice}</p>}
       </div>
-      <div className="flex flex-col gap-3 lg:items-end">
+      {/* On a wide screen this column is at the card's top end: lg:pe-6 keeps the buttons clear of the "!" */}
+      <div className="flex flex-col gap-3 lg:items-end lg:pe-6">
         <button type="button" onClick={scan} disabled={busy !== null} className={secondaryButtonClass} data-testid="reaper-scan">
           {t('staleUploads.scanNow')}
         </button>
