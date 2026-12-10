@@ -41,14 +41,22 @@ migration 0065; `lib/retention-purge.ts`):
   advances any open run that has not moved for 2 minutes, and the card's polling moves on a run waiting on
   the videos job.
 - **One advancer at a time.** An advancer claims a run in one statement, and only when nobody is working
-  on it: queued, quiet for 2 minutes, or waiting on the videos job. Every later save is fenced on the
-  `updated_at` it wrote last; an advancer whose run was taken over stops at its next save. The schedule and
-  Purge now leave a run that is being worked on to its advancer.
+  on it: queued, quiet for 2 minutes, or waiting on the videos job with no read of it in flight. Claiming a
+  waiting run marks the read (`steps.content.checking`) until the next save, so a slow read is only taken
+  over after 2 quiet minutes. Every later save is fenced on the `updated_at` it wrote last; an advancer
+  whose run was taken over stops at its next save. The schedule and Purge now leave a run that is being
+  worked on to its advancer, and the crons judge and advance on the time they were given.
 - **The videos job.** Its id comes from the run id, so a start repeated for one run is one job. A transient
   error reading it (5xx, 429, network) counts as still waiting. A job that has not moved, or could not be
-  read, for 45 minutes fails the step (`job_stuck`). As a safety net, the api-videos hourly cron purges
-  directly when no deletion cleanup ran for 3 hours and no purge job moved in the last hour. It then reports
-  `cron:deletion-safety-net` on the Errors page.
+  read, for 45 minutes fails the step (`job_stuck`) and is cancelled (best effort). A new run never reuses
+  an unfinished job older than that: api-videos cancels it and starts the run's own job. As a safety net,
+  the api-videos hourly cron purges directly when no deletion cleanup ran for 3 hours and no purge job
+  moved within 45 minutes. It then reports `cron:deletion-safety-net` on the Errors page.
+- **One cleanup pass at a time.** The job and the safety net hold a lease (`search_meta`
+  `admin_deletions:lease`, taken by one conditional upsert, given back after, expires after 15 minutes).
+  A job that finds it held runs again a minute later; the safety net skips that hour. Each row is claimed
+  before its purge (`purge_started_at` set only while empty), and marked purged only while it is not, so a
+  creator's "Delete permanently now" and a pass never purge one item twice.
 - **Failure codes.** Each failed step has a code (`step_error`, `status_unavailable`, `job_failed`,
   `job_gone`, `job_cancelled`, `job_stuck`, `not_deleted`) that the card words in en and ar, alongside the
   counts it removed and could not remove. The raw error and the job id go only to roles with `ops:read`;
@@ -56,4 +64,5 @@ migration 0065; `lib/retention-purge.ts`):
 - **Who.** Every admin sees the runs; only super admins (`ops:manage`) get **Purge now**. It asks first in
   an in-app danger dialog, then for a passkey (step-up, `POST /api/retention/purges/:purge`). Each manual
   start is audited (`platform:retention-purge` in the settings audit log). Only super admins may retry or
-  cancel the `retention.purge-deleted` job (`SUPER_ADMIN_ACTION_JOB_KINDS`). Finished runs are kept 30 days.
+  cancel the `retention.purge-deleted` job (`SUPER_ADMIN_ACTION_JOB_KINDS`): the Jobs page, and the Errors
+  page, where its item has no Retry and admin-api asks `ops:manage` for one. Finished runs are kept 30 days.

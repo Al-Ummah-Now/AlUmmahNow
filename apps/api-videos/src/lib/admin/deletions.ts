@@ -176,13 +176,20 @@ export async function dueDeletions(db: SearchDb, now: number, limit = CLEANUP_BA
 	return (results ?? []).map(toDeletion);
 }
 
-async function update(db: SearchDb, d: AdminDeletion, fields: Partial<Record<'purge_started_at' | 'purge_job_id' | 'purged_at' | 'last_error' | 'attempts', unknown>>): Promise<void> {
+type DeletionField = 'purge_started_at' | 'purge_job_id' | 'purged_at' | 'last_error' | 'attempts';
+
+/** Updates the row; `when` adds conditions (the row as this pass expects it). True when the row changed. */
+async function update(db: SearchDb, d: AdminDeletion, fields: Partial<Record<DeletionField, unknown>>, when: { sql: string; binds: unknown[] } = { sql: '', binds: [] }): Promise<boolean> {
 	const entries = Object.entries(fields);
-	await db
-		.prepare(`UPDATE admin_deletions SET ${entries.map(([k]) => `${k} = ?`).join(', ')} WHERE kind = ? AND target_id = ?`)
-		.bind(...entries.map(([, v]) => v), d.kind, d.id)
+	const out = await db
+		.prepare(`UPDATE admin_deletions SET ${entries.map(([k]) => `${k} = ?`).join(', ')} WHERE kind = ? AND target_id = ?${when.sql}`)
+		.bind(...entries.map(([, v]) => v), d.kind, d.id, ...when.binds)
 		.run();
+	return Number((out as { meta?: { changes?: number } } | undefined)?.meta?.changes ?? 0) > 0;
 }
+
+/** Not purged yet: marking a row purged (or its job) happens once, whoever got there first. */
+const NOT_PURGED = { sql: ' AND purged_at IS NULL', binds: [] };
 
 /** What purging one item did: finished inline, started a job, or nothing to purge (the item is gone or was restored). */
 export type PurgeOutcome = { state: 'purged' } | { state: 'started'; jobId: string } | { state: 'skipped'; reason: string };
@@ -221,31 +228,65 @@ async function processDeletion(env: JobEnv, db: SearchDb, d: AdminDeletion, purg
 		if (d.purgeJobId) {
 			// A purge job is running: finish the row when it succeeded, start over when it failed
 			const job = await getJob(env, d.purgeJobId);
+			const sameJob = { sql: ' AND purged_at IS NULL AND purge_job_id = ?', binds: [d.purgeJobId] };
 			if (job?.status === 'succeeded') {
-				await update(db, d, { purged_at: new Date(now).toISOString(), last_error: null });
-				run.purged++;
+				if (await update(db, d, { purged_at: new Date(now).toISOString(), last_error: null }, sameJob)) run.purged++;
 			} else if (!job || job.status === 'failed') {
-				await update(db, d, { purge_job_id: null, attempts: d.attempts + 1, last_error: job?.lastError ?? 'purge job missing' });
-				run.failed++;
-				logger.warn('[DeletionCleanup] Purge job failed; retried next run', { kind: d.kind, id: d.id, jobId: d.purgeJobId, attempts: d.attempts + 1 });
+				if (await update(db, d, { purge_job_id: null, attempts: d.attempts + 1, last_error: job?.lastError ?? 'purge job missing' }, sameJob)) {
+					run.failed++;
+					logger.warn('[DeletionCleanup] Purge job failed; retried next run', { kind: d.kind, id: d.id, jobId: d.purgeJobId, attempts: d.attempts + 1 });
+				}
 			}
 			return;
 		}
+		// Claim the row before purging it: a first start only while nobody started it (a creator's "Delete permanently
+		// now" and a cleanup pass may meet here); a retry only while it is as read (the deletion lease keeps passes apart)
 		const startedAt = d.purgeStartedAt ?? new Date(now).toISOString();
-		await update(db, d, { purge_started_at: startedAt });
+		const claimed = d.purgeStartedAt
+			? await update(db, d, { purge_started_at: startedAt }, { sql: ' AND purged_at IS NULL AND purge_job_id IS NULL AND purge_started_at = ?', binds: [d.purgeStartedAt] })
+			: await update(db, d, { purge_started_at: startedAt }, { sql: ' AND purged_at IS NULL AND purge_job_id IS NULL AND purge_started_at IS NULL', binds: [] });
+		if (!claimed) return;
 		const outcome = await purge({ ...d, purgeStartedAt: startedAt });
 		if (outcome.state === 'started') {
-			await update(db, d, { purge_job_id: outcome.jobId });
-			run.started++;
-		} else {
-			await update(db, d, { purged_at: new Date(now).toISOString(), last_error: outcome.state === 'skipped' ? outcome.reason : null });
+			if (await update(db, d, { purge_job_id: outcome.jobId }, NOT_PURGED)) run.started++;
+		} else if (await update(db, d, { purged_at: new Date(now).toISOString(), last_error: outcome.state === 'skipped' ? outcome.reason : null }, NOT_PURGED)) {
 			if (outcome.state === 'purged') run.purged++;
 			else run.skipped++;
 		}
 	} catch (error) {
 		run.failed++;
-		await update(db, d, { attempts: d.attempts + 1, last_error: errorText(error) }).catch(() => undefined);
+		await update(db, d, { attempts: d.attempts + 1, last_error: errorText(error) }, NOT_PURGED).catch(() => undefined);
 		logger.error('[DeletionCleanup] Purge failed; retried next run', { kind: d.kind, id: d.id, attempts: d.attempts + 1, error: errorText(error) });
+	}
+}
+
+const LEASE_KEY = 'admin_deletions:lease';
+/** One cleanup pass at a time (the purge job, the safety net): a holder that stopped loses the lease after this long. */
+export const DELETION_LEASE_MS = 15 * 60_000;
+
+/**
+ * Runs `fn` while holding the deletion cleanup lease (search_meta, one conditional upsert: taken only when free or
+ * expired), and gives it back after. Null when another pass holds it.
+ */
+export async function withDeletionLease<T>(env: { SEARCH_DB?: unknown }, holder: string, fn: () => Promise<T>, now = Date.now()): Promise<T | null> {
+	const db = env.SEARCH_DB as SearchDb | undefined;
+	if (!db) return fn();
+	const taken = await db
+		.prepare(
+			`INSERT INTO search_meta (key, value, updated_at) VALUES (?, ?, ?)
+			 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at WHERE search_meta.updated_at <= ?`,
+		)
+		.bind(LEASE_KEY, holder, now, now - DELETION_LEASE_MS)
+		.run();
+	if (Number((taken as { meta?: { changes?: number } } | undefined)?.meta?.changes ?? 0) !== 1) return null;
+	try {
+		return await fn();
+	} finally {
+		await db
+			.prepare('DELETE FROM search_meta WHERE key = ? AND value = ?')
+			.bind(LEASE_KEY, holder)
+			.run()
+			.catch((error: unknown) => logger.warn('[DeletionCleanup] Lease not given back; it expires', { holder, error: errorText(error) }));
 	}
 }
 

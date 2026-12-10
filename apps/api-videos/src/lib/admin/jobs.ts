@@ -17,7 +17,7 @@
  */
 import { z } from 'zod';
 import { RecordId } from '../../validation/identifiers';
-import { ADMIN_JOB_LOG_LIMIT, ADMIN_JOB_MAX_RETRIES, ADMIN_JOB_UNCANCELLABLE_KINDS, collectPersonIds, type AdminJobLogEntry, type AdminJobLogEvent, ERASED_USER_ID, isSuperAdminOnlyJob, MessageType, publishAdminLiveFor, SUPER_ADMIN_ONLY_JOB_KINDS, type AdminLiveEnv, type AdminJob, type AdminJobKind, type AdminJobStatus, type AdminJobTarget } from '@al-ummah/shared-types';
+import { ADMIN_JOB_LOG_LIMIT, ADMIN_JOB_MAX_RETRIES, ADMIN_JOB_UNCANCELLABLE_KINDS, collectPersonIds, type AdminJobLogEntry, type AdminJobLogEvent, ERASED_USER_ID, isSuperAdminOnlyJob, MessageType, publishAdminLiveFor, SUPER_ADMIN_ACTION_JOB_KINDS, SUPER_ADMIN_ONLY_JOB_KINDS, type AdminLiveEnv, type AdminJob, type AdminJobKind, type AdminJobStatus, type AdminJobTarget } from '@al-ummah/shared-types';
 import { reportNeedsAction, withStorageRetry, type ErrorReporterEnv, type SearchDb } from '@al-ummah/shared-types';
 import { logger } from '../logger';
 
@@ -92,10 +92,11 @@ const FLAGS_OWN_FAILURE = (kind: string): boolean =>
 	kind.startsWith('media.transcode-');
 
 /**
- * Kinds the Errors page never retries: only super admins may run them again (admin-api's content router
- * holds the same list for the Jobs page). Their item links to the job instead.
+ * Kinds the Errors page never retries: only super admins may run them again (shared-types
+ * SUPER_ADMIN_ACTION_JOB_KINDS, the list admin-api's content router and admin-web use for the Jobs page).
+ * Their item links to the job instead.
  */
-export const ERRORS_RETRY_SUPER_ADMIN_KINDS: ReadonlySet<string> = new Set(['csam.contain', 'import.source-sync', 'import.takeout-match', 'profiles.repair-emails']);
+export const ERRORS_RETRY_SUPER_ADMIN_KINDS: ReadonlySet<string> = new Set(SUPER_ADMIN_ACTION_JOB_KINDS);
 
 export const adminJobFailedKey = (jobId: string) => `admin-job:${jobId}`.slice(0, 160);
 

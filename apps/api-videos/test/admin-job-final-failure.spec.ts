@@ -7,7 +7,8 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { runWithErrorTrail } from '@al-ummah/shared-types/error-trail';
-import { ADMIN_JOB_MAX_ATTEMPTS, adminJobFailedKey, createJob, flagAdminJobFailed, getJob, handleAdminJobBatch } from '../src/lib/admin/jobs';
+import { SUPER_ADMIN_ACTION_JOB_KINDS } from '@al-ummah/shared-types';
+import { ADMIN_JOB_MAX_ATTEMPTS, adminJobFailedKey, createJob, ERRORS_RETRY_SUPER_ADMIN_KINDS, flagAdminJobFailed, getJob, handleAdminJobBatch } from '../src/lib/admin/jobs';
 import { SqliteD1 } from './search-sqlite-d1';
 
 const realFetch = globalThis.fetch;
@@ -120,5 +121,19 @@ test('a kind only super admins retry is flagged without an Errors page Retry', a
 	await Promise.all(pending);
 	const action = posts[0]?.events?.[0]?.action;
 	assert.equal(action?.itemUrl, '/jobs/j2');
+	assert.equal(action?.retry, undefined);
+});
+
+test('every kind only super admins act on, retention.purge-deleted included, has no Errors page Retry', async () => {
+	assert.ok(ERRORS_RETRY_SUPER_ADMIN_KINDS.has('retention.purge-deleted'));
+	for (const kind of SUPER_ADMIN_ACTION_JOB_KINDS) assert.ok(ERRORS_RETRY_SUPER_ADMIN_KINDS.has(kind), kind);
+	const { env, posts } = setup();
+	const pending: Promise<unknown>[] = [];
+	await runWithErrorTrail({ ctx: { waitUntil: (p: Promise<unknown>) => void pending.push(p) } }, async () => {
+		assert.equal(flagAdminJobFailed(env, { id: 'retention-purge-r1', kind: 'retention.purge-deleted', targetKind: 'site', targetId: 'retention' } as never, 'boom'), true);
+	});
+	await Promise.all(pending);
+	const action = posts[0]?.events?.[0]?.action;
+	assert.equal(action?.itemUrl, '/jobs/retention-purge-r1');
 	assert.equal(action?.retry, undefined);
 });

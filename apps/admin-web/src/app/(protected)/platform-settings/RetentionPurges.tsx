@@ -24,6 +24,7 @@ import {
   PURGE_TITLE,
   REASON_LABEL,
   failureOf,
+  isNavigation,
   STATUS_LABEL,
   STATUS_TONE,
   STEP_LABEL,
@@ -66,6 +67,8 @@ export function RetentionPurges({
   const refresh = useCallback(async () => {
     if (reading.current) return;
     reading.current = true;
+    // The passkey step-up navigates away: no failed read is shown, and no more reads go out meanwhile
+    let navigating = false;
     try {
       const result = await read();
       if (result.ok) {
@@ -77,10 +80,14 @@ export function RetentionPurges({
         if (result.status === 401 || result.status === 403) setStopped(true);
       }
     } catch (e) {
+      if (isNavigation(e)) {
+        navigating = true;
+        return;
+      }
       logger.warn('[platform-settings] Purge runs read failed', { error: e instanceof Error ? e.message : String(e) });
       setReadFailed(true);
     } finally {
-      reading.current = false;
+      if (!navigating) reading.current = false;
     }
   }, [read]);
 
@@ -106,6 +113,8 @@ export function RetentionPurges({
     });
 
   async function run(purge: RetentionPurge) {
+    // The passkey step-up navigates away: the button stays busy until the page goes
+    let navigating = false;
     setBusyFor(purge, true);
     setNotice((current) => ({ ...current, [purge]: undefined }));
     const say = (text: string, error: boolean) => setNotice((current) => ({ ...current, [purge]: { text, error } }));
@@ -117,15 +126,19 @@ export function RetentionPurges({
         say(result.status === 401 ? t('errors.notAuthenticated') : t('platformSettings.retentionPurge.startFailed'), true);
         return;
       }
-      setView((current) => withRun(current, result.data.run));
+      setView((current) => withRun(current, result.data.run, mayRun));
       setReadFailed(false);
       setStopped(false);
       say(t(result.data.existing ? 'platformSettings.retentionPurge.alreadyRunning' : 'platformSettings.retentionPurge.started'), false);
     } catch (e) {
+      if (isNavigation(e)) {
+        navigating = true;
+        return;
+      }
       reportError(e, { shown: true, extra: { action: 'retention-purge', purge } });
       say(t('platformSettings.retentionPurge.startFailed'), true);
     } finally {
-      setBusyFor(purge, false);
+      if (!navigating) setBusyFor(purge, false);
     }
   }
 
@@ -284,7 +297,8 @@ function PurgeRow({
 
           {run.status === 'failed' && (
             <p role="alert" className="text-sm text-danger-fg" data-testid={`retention-purge-${purge}-failed`}>
-              {t('platformSettings.retentionPurge.failed')}
+              {/* Only super admins have the button: others are told what happens next instead */}
+              {t(canRun ? 'platformSettings.retentionPurge.failed' : 'platformSettings.retentionPurge.failedNoRun')}
             </p>
           )}
           {run.finishedAt && (

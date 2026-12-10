@@ -7732,6 +7732,7 @@ const en = {
       confirmBodyRestorable: 'Everything deleted longer ago than its restore window is removed for good. It cannot be restored afterwards. Items still inside their window are kept.',
       confirmBodyErrors: 'Errors page data older than the error window is removed for good. Data still inside the window is kept.',
       failed: 'The run failed. The steps after a failed one still ran. Press Purge now to run it again.',
+      failedNoRun: 'The run failed. The steps after a failed one still ran. The next scheduled run tries again, or a super admin can run it now.',
       started: 'Started. Its progress shows here as it goes.',
       alreadyRunning: 'A run is already going, so this is it.',
       startFailed: 'The purge could not be started. Try again.',

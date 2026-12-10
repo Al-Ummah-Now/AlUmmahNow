@@ -60,6 +60,8 @@ export interface RetentionPurgeStepResult {
   jobId?: string;
   /** content: when the job was last seen moving (its updatedAt), for the stuck-job timeout */
   jobSeenAt?: string;
+  /** content: an advancer is reading the job right now (set by its claim, cleared by its next save) */
+  checking?: boolean;
 }
 
 export interface RetentionPurgeRun {
