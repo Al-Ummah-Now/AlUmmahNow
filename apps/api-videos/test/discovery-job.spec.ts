@@ -559,6 +559,103 @@ describe('home rails', () => {
 		}
 	});
 
+	it('admin pins show in their home slots: an old video, an imported one, and one an earlier rail also ranks (owner, 2026-12-10)', async () => {
+		const { search, env } = await library(80, (i) =>
+			i === 70
+				? // Old: arrived years ago
+					{ title: 'Old', dateCreated: new Date(NOW - 1200 * DAY).toISOString(), publishedAt: new Date(NOW - 3000 * DAY).toISOString() }
+				: i === 71
+					? // Imported from YouTube: no thumbnail in the index yet, duration unknown
+						{ title: 'youtube video #abc', thumbnailUrl: '', duration: 0, dateCreated: new Date(NOW - 600 * DAY).toISOString(), publishedAt: new Date(NOW - 2500 * DAY).toISOString() }
+					: {},
+		);
+		// Home shows Featured, then New
+		search.db.exec("INSERT INTO discovery_home_rails (rail, position, enabled, updated_at) VALUES ('featured', 1, 1, 0), ('new', 2, 1, 0), ('trending', 3, 0, 0), ('popular', 4, 0, 0), ('categories', 5, 0, 0)");
+		await runDiscoveryRank(env, NOW);
+		const app = buildApp((r: any) => r.get('/api/discovery/home', DiscoveryHome));
+		const home = async (language: 'en' | 'ar') => ((await (await app.request(`/api/discovery/home?limit=8&language=${language}`, {}, env)).json()) as any).data.rails as any[];
+		// A video the Featured rail (shown before New) lists first
+		const before = await home('en');
+		const featuredFirst = before.find((r) => r.key === 'featured').data[0].id as string;
+		const insert = search.db.prepare('INSERT INTO discovery_pins (id, rail, kind, target_id, position, created_by, created_at, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+		insert.run('p-old', 'new', 'video', 'v070', 1, 'admin', NOW, 'admin', NOW);
+		insert.run('p-dup', 'new', 'video', featuredFirst, 3, 'admin', NOW, 'admin', NOW);
+		insert.run('p-yt', 'featured', 'video', 'v071', 2, 'admin', NOW, 'admin', NOW);
+		const summary = await runDiscoveryRank(env, NOW + 60_000);
+		assert.equal(summary.pinSkips, undefined, JSON.stringify(summary.pinSkips));
+		resetHomeCacheForTests();
+		for (const language of ['en', 'ar'] as const) {
+			const rails = await home(language);
+			const fresh = rails.find((r) => r.key === 'new');
+			const featured = rails.find((r) => r.key === 'featured');
+			assert.equal(fresh.data[0].id, 'v070', `${language}: the old video in New's first slot`);
+			assert.equal(fresh.data[2].id, featuredFirst, `${language}: the pinned video in New's third slot`);
+			assert.equal(featured.data[1].id, 'v071', `${language}: the imported video in Featured's second slot`);
+			assert.ok(!featured.data.some((v: any) => v.id === featuredFirst), 'shown once, in the rail it is pinned to');
+			const ids = rails.flatMap((r) => r.data.map((v: any) => v.id));
+			assert.equal(new Set(ids).size, ids.length, 'no video repeats');
+		}
+	});
+
+	it('a pin a rail cannot place is listed in the run summary with its reason', async () => {
+		const { search, env } = await library(30, (i) => (i === 5 ? { isShort: true, duration: 45, width: 1080, height: 1920 } : {}));
+		const insert = search.db.prepare('INSERT INTO discovery_pins (id, rail, kind, target_id, position, created_by, created_at, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+		insert.run('p-short', 'new', 'video', 'v005', 1, 'admin', NOW, 'admin', NOW);
+		insert.run('p-cat', `category:${CATEGORIES[1]}`, 'video', 'v000', 1, 'admin', NOW, 'admin', NOW); // v000 is in CATEGORIES[0]
+		const summary = await runDiscoveryRank(env, NOW);
+		const byPin = Object.fromEntries((summary.pinSkips ?? []).map((p) => [p.pinId, p]));
+		assert.equal(byPin['p-short']?.reason, 'short');
+		assert.deepEqual(byPin['p-short']?.rails.sort(), ['new', 'new@lang:ar', 'new@lang:en']);
+		assert.equal(byPin['p-cat']?.reason, 'category');
+		assert.equal(byPin['p-cat']?.pin, `category:${CATEGORIES[1]}`);
+		assert.deepEqual((await readLastRun(env))?.pinSkips?.map((p) => p.pinId).sort(), ['p-cat', 'p-short']);
+	});
+
+	it('a pin saved while a run ranks is in that run’s rails (its "rank soon" found the run and queued none)', async () => {
+		const { search, env } = await library(30);
+		const prepare = search.prepare.bind(search);
+		let saved = false;
+		(search as any).prepare = (sql: string) => {
+			const stmt = prepare(sql);
+			if (saved || !sql.includes('FROM discovery_pins WHERE (starts_at')) return stmt;
+			const bind = stmt.bind.bind(stmt);
+			(stmt as any).bind = (...values: unknown[]) => {
+				const bound = bind(...values);
+				const all = bound.all.bind(bound);
+				(bound as any).all = async () => {
+					const result = await all();
+					// The admin pins right after this run read the pins
+					saved = true;
+					search.db
+						.prepare('INSERT INTO discovery_pins (id, rail, kind, target_id, position, created_by, created_at, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+						.run('p-late', 'new', 'video', 'v029', 1, 'admin', NOW, 'admin', NOW);
+					return result;
+				};
+				return bound;
+			};
+			return stmt;
+		};
+		const summary = await runDiscoveryRank(env, NOW);
+		assert.equal(summary.rebuilt, true);
+		const first = search.db.prepare("SELECT video_id, reason FROM discovery_rail_items WHERE rail = 'new' AND scope = '' AND position = 1").get() as any;
+		assert.deepEqual([first.video_id, first.reason], ['v029', 'pinned']);
+	});
+
+	it('dedupeHome keeps a pinned video in the rail and slot it is pinned to', () => {
+		let pos = 0;
+		const entry = (id: string, reason = 'fresh') => ({ video: { id } as any, position: ++pos, reason, score: 1 });
+		const meta = (label: string) => ({ rail: 'new' as const, scope: '', mode: 'new' as const, label: label as any, items: 6, signalItems: 0, computedAt: '' });
+		const out = dedupeHome(
+			[
+				{ key: 'featured', rail: 'featured', page: { meta: meta('featured'), entries: ['a', 'b', 'c', 'd', 'e'].map((id) => entry(id)) } },
+				// New: b (also in Featured) at 1, the pin of a at slot 2
+				{ key: 'new', rail: 'new', page: { meta: meta('new_this_week'), entries: (() => { pos = 0; return [entry('b'), entry('a', 'pinned'), ...['f', 'g', 'h', 'i'].map((id) => entry(id))]; })() } },
+			],
+			12,
+		);
+		assert.deepEqual(out.map((r) => r.videos.map((e) => e.video.id)), [['b', 'c', 'd', 'e'], ['f', 'a', 'g', 'h', 'i']]);
+	});
+
 	it('dedupeHome drops a rail that would show fewer than the minimum', () => {
 		const entry = (id: string) => ({ video: { id } as any, position: 1, reason: 'prior' as const, score: 1 });
 		const meta = (label: string) => ({ rail: 'new' as const, scope: '', mode: 'new' as const, label: label as any, items: 5, signalItems: 0, computedAt: '' });

@@ -206,19 +206,66 @@ function parseRailOrderRows(results: Array<{ rail: string; enabled: number }>): 
 	return known.filter((r) => Number(r.enabled) === 1).map((r) => r.rail as HomeRailKey);
 }
 
-/** Pure: drop repeats (videos and headings) and thin rails, in order. */
-export function dedupeHome<T extends { key: HomeRailKey; category?: string; page: { meta: RailMeta; entries: Array<{ video: { id?: unknown } }> } }>(
+/**
+ * Pure: the first `limit` entries with each pinned one in its slot (its rail position): repeats
+ * left out of a rail move the ranked videos up, never a pin out of its place.
+ */
+export function keepPinnedSlots<E extends { reason?: string; position?: number }>(entries: readonly E[], limit: number): E[] {
+	const pinned = entries.filter((e) => e.reason === 'pinned');
+	if (pinned.length === 0) return entries.slice(0, limit);
+	const others = entries.filter((e) => e.reason !== 'pinned');
+	const out: E[] = [];
+	let p = 0;
+	let o = 0;
+	while (out.length < limit && (p < pinned.length || o < others.length)) {
+		const pin = pinned[p];
+		if (pin && ((pin.position ?? out.length + 1) <= out.length + 1 || o >= others.length)) {
+			out.push(pin);
+			p += 1;
+		} else {
+			out.push(others[o]!);
+			o += 1;
+		}
+	}
+	return out;
+}
+
+const headingOf = (r: { key: HomeRailKey; category?: string; page: { meta: RailMeta } }) =>
+	// Category rails share the 'top' label: their heading is the category name
+	r.key === 'categories' ? `cat:${r.category}` : r.page.meta.label;
+
+/**
+ * Pure: drop repeats (videos and headings) and thin rails, in order. A video an admin pinned to a
+ * rail stays in that rail's slot and is left out of the others, earlier ones included (before, a
+ * pinned recent video was shown once in an earlier rail at its ranked place, and the rail it was
+ * pinned to dropped it as a repeat).
+ */
+export function dedupeHome<T extends { key: HomeRailKey; category?: string; page: { meta: RailMeta; entries: Array<{ video: { id?: unknown }; reason?: string; position?: number }> } }>(
 	rails: T[],
 	limit: number,
 ): Array<T & { videos: T['page']['entries'] }> {
+	// Which shown rail each pinned video belongs to: the first rail (by heading, with enough videos) that pins it in its first `limit` slots
+	const pinnedTo = new Map<string, T>();
+	const headings = new Set<string>();
+	let categories = 0;
+	for (const r of rails) {
+		const heading = headingOf(r);
+		if (headings.has(heading) || r.page.entries.length < MIN_HOME_ITEMS) continue;
+		headings.add(heading);
+		// Only the first category rails are shown (materializeHomeResponse)
+		if (r.key === 'categories' && ++categories > MAX_CATEGORY_RAILS) continue;
+		for (const e of r.page.entries.slice(0, limit)) {
+			if (e.reason === 'pinned' && typeof e.video.id === 'string' && !pinnedTo.has(e.video.id)) pinnedTo.set(e.video.id, r);
+		}
+	}
 	const seenVideos = new Set<string>();
 	const seenLabels = new Set<string>();
 	const out: Array<T & { videos: T['page']['entries'] }> = [];
 	for (const r of rails) {
-		// Category rails share the 'top' label: their heading is the category name
-		const heading = r.key === 'categories' ? `cat:${r.category}` : r.page.meta.label;
+		const heading = headingOf(r);
 		if (seenLabels.has(heading)) continue;
-		const videos = r.page.entries.filter((e) => typeof e.video.id === 'string' && !seenVideos.has(e.video.id)).slice(0, limit);
+		const kept = r.page.entries.filter((e) => typeof e.video.id === 'string' && !seenVideos.has(e.video.id) && (pinnedTo.get(e.video.id) ?? r) === r);
+		const videos = keepPinnedSlots(kept, limit);
 		if (videos.length < MIN_HOME_ITEMS) continue;
 		seenLabels.add(heading);
 		for (const v of videos) seenVideos.add(v.video.id as string);
@@ -275,11 +322,12 @@ export function materializeHomeResponse(snapshot: HomeSnapshot, language: 'ar' |
 	let categories = 0;
 	const displayed = dedupeHome(ordered, limit).filter((r) => r.key !== 'categories' || ++categories <= MAX_CATEGORY_RAILS);
 	const rails = displayed.map((r) => {
-		const lastDisplayed = r.videos.at(-1);
+		// The furthest position shown (a pin can sit in an early slot at the end of the list)
+		const lastDisplayed = r.videos.length ? Math.max(...r.videos.map((v) => v.position)) : null;
 		const lastEntry = r.page.entries.at(-1);
 		const cursor =
-			lastDisplayed && lastEntry && lastDisplayed.position < lastEntry.position
-				? encodeRailCursor(lastDisplayed.position)
+			lastDisplayed !== null && lastEntry && lastDisplayed < lastEntry.position
+				? encodeRailCursor(lastDisplayed)
 				: r.nextCursor;
 		return {
 			key: r.key,

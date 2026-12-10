@@ -17,7 +17,7 @@
  *   4. trims viewer rows older than the longest window and keeps a run summary
  *      in search_meta ('discovery:last-run') for the admin.
  */
-import { DISCOVERY_PIN_RAILS, reportNeedsAction, resolveNeedsAction, type AdminJob, type ErrorReporterEnv } from '@al-ummah/shared-types';
+import { DISCOVERY_PIN_RAILS, reportNeedsAction, resolveNeedsAction, type AdminJob, type DiscoveryPinSkip, type ErrorReporterEnv } from '@al-ummah/shared-types';
 import { createJob, listJobs, type JobEnv, type JobOutcome } from '../admin/jobs';
 import { logger } from '../logger';
 import { buildAndStoreHomeSnapshot } from './homeCache';
@@ -260,6 +260,7 @@ export async function loadEngagement(env: DiscoveryEnv, now: number): Promise<Ma
 }
 
 export interface PinRow {
+	id?: string;
 	rail: string;
 	kind: 'video' | 'channel';
 	target_id: string;
@@ -269,7 +270,7 @@ export interface PinRow {
 /** Active pins (inside their start/end window). */
 export async function loadPins(database: Db, now: number): Promise<PinRow[]> {
 	const { results = [] } = await database
-		.prepare('SELECT rail, kind, target_id, position FROM discovery_pins WHERE (starts_at IS NULL OR starts_at <= ?) AND (ends_at IS NULL OR ends_at > ?) ORDER BY rail, position, created_at')
+		.prepare('SELECT id, rail, kind, target_id, position FROM discovery_pins WHERE (starts_at IS NULL OR starts_at <= ?) AND (ends_at IS NULL OR ends_at > ?) ORDER BY rail, position, created_at')
 		.bind(now, now)
 		.all<PinRow>();
 	return results;
@@ -280,7 +281,54 @@ export function pinsFor(pins: readonly PinRow[], rail: RailId, category: string 
 	const target = category ? `category:${category}` : rail === 'top' ? 'explore' : rail.startsWith('trending') ? 'trending' : rail;
 	// A category's pins apply to its top and new lists, not to its trending list
 	if (category && rail === 'trending:week') return [];
-	return pins.filter((p) => p.rail === target).map((p) => ({ kind: p.kind, targetId: p.target_id, position: Number(p.position) || 1 }));
+	return pins.filter((p) => p.rail === target).map((p) => ({ ...(p.id ? { id: p.id } : {}), kind: p.kind, targetId: p.target_id, position: Number(p.position) || 1 }));
+}
+
+/** A pin some rail of the run could not place: which pin, why, and in which rails (`<rail>` or `<rail>@<scope>`). */
+export type PinSkipSummary = DiscoveryPinSkip;
+
+/** Skipped pins listed in a run summary at most (the admin shows them; a run never grows without bound). */
+export const MAX_PIN_SKIPS = 200;
+
+/** Pure: the pin's place (discovery_pins.rail) a built rail takes its pins from. */
+export function pinTargetOf(rail: RailId, scope: string): string {
+	if (scope.startsWith('cat:')) return `category:${scope.slice(4)}`;
+	return rail === 'top' ? 'explore' : rail.startsWith('trending') ? 'trending' : rail;
+}
+
+/** Pure: every pin the run's rails skipped, one entry per pin and reason, with the rails it missed. */
+export function summarizePinSkips(rails: readonly BuiltRail[]): PinSkipSummary[] {
+	const byKey = new Map<string, PinSkipSummary>();
+	for (const { rail, scope, result } of rails) {
+		for (const skip of result.skippedPins ?? []) {
+			const pin = pinTargetOf(rail, scope);
+			const key = `${skip.id ?? `${pin}:${skip.kind}:${skip.targetId}`}\u0000${skip.reason}`;
+			let entry = byKey.get(key);
+			if (!entry) {
+				if (byKey.size >= MAX_PIN_SKIPS) continue;
+				byKey.set(key, (entry = { pinId: skip.id ?? null, pin, kind: skip.kind, targetId: skip.targetId, position: skip.position, reason: skip.reason, rails: [] }));
+			}
+			entry.rails.push(scope ? `${rail}@${scope}` : rail);
+		}
+	}
+	return [...byKey.values()];
+}
+
+/**
+ * What the curation tables look like now (row counts and newest change), so a run can tell that a
+ * pin or exclusion changed while it ran: the admin's "rank soon" finds that run active and queues
+ * nothing, so the run itself builds again once (the pin shows within minutes, not after the next
+ * hourly run). Both tables are small (admin rows).
+ */
+export async function curationFingerprint(database: Db): Promise<string> {
+	const row = await database
+		.prepare(
+			`SELECT (SELECT COUNT(*) || ':' || coalesce(MAX(updated_at), 0) || ':' || coalesce(SUM(position), 0) FROM discovery_pins) || '|' ||
+			        (SELECT COUNT(*) || ':' || coalesce(MAX(created_at), 0) FROM discovery_exclusions) AS f`,
+		)
+		.first<{ f: string }>()
+		.catch(() => null);
+	return row?.f ?? '';
 }
 
 export interface BuiltRail {
@@ -409,6 +457,10 @@ export interface RunSummary {
 	modes: Record<string, string>;
 	/** Closed days of raw viewer rows moved into counts this run (D1-3a) */
 	viewerRollup?: { days: number; videos: number; timedOut: boolean };
+	/** Live pins some rail could not place, and why (never dropped silently) */
+	pinSkips?: PinSkipSummary[];
+	/** A pin or exclusion changed while the run ranked, so it built again */
+	rebuilt?: boolean;
 	ms: number;
 }
 
@@ -425,11 +477,23 @@ export async function runDiscoveryRank(env: DiscoveryEnv, now = Date.now()): Pro
 				return null;
 			})
 		: null;
-	const [videos, engagement, pins] = await Promise.all([loadRankVideos(database, seedOwners(env)), loadEngagement(env, now), loadPins(database, now)]);
-	const featuredChannels = new Set(pins.filter((p) => p.kind === 'channel').map((p) => p.target_id));
-	const inputs: RankInputs = { videos, engagement, ctx: { now, featuredChannels } };
-	const rails = buildAllRails(inputs, pins);
-	const result = await writeRails(database, rails, now);
+	const curation = await curationFingerprint(database);
+	const [videos, engagement, firstPins] = await Promise.all([loadRankVideos(database, seedOwners(env)), loadEngagement(env, now), loadPins(database, now)]);
+	const rank = async (pins: PinRow[]) => {
+		const featuredChannels = new Set(pins.filter((p) => p.kind === 'channel').map((p) => p.target_id));
+		const inputs: RankInputs = { videos, engagement, ctx: { now, featuredChannels } };
+		const built = buildAllRails(inputs, pins);
+		return { rails: built, result: await writeRails(database, built, now) };
+	};
+	let { rails, result } = await rank(firstPins);
+	// A pin or exclusion saved while this run ranked: its "rank soon" found this run and queued none
+	let rebuilt = false;
+	if ((await curationFingerprint(database)) !== curation) {
+		({ rails, result } = await rank(await loadPins(database, now)));
+		rebuilt = true;
+	}
+	const pinSkips = summarizePinSkips(rails);
+	if (pinSkips.length > 0) logger.warn('[Discovery] Pins not placed', { count: pinSkips.length, reasons: [...new Set(pinSkips.map((p) => p.reason))] });
 	if (env.global_settings && env.videos) {
 		await buildAndStoreHomeSnapshot(env, now).catch((error) => {
 			logger.warn('[Discovery] Failed to precompute home snapshot', { error: error instanceof Error ? error.message : String(error) });
@@ -460,6 +524,8 @@ export async function runDiscoveryRank(env: DiscoveryEnv, now = Date.now()): Pro
 		...result,
 		modes,
 		...(rollup ? { viewerRollup: rollup } : {}),
+		...(pinSkips.length > 0 ? { pinSkips } : {}),
+		...(rebuilt ? { rebuilt } : {}),
 		ms: Date.now() - started,
 	};
 	await database

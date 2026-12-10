@@ -20,9 +20,9 @@ const FeaturedResponse = z.object({
 	data: z.object(FeedVideoFields).nullable().describe('The featured video, or null when no public video qualifies'),
 	metadata: z.object({
 		surface: z.enum(FEATURED_SURFACES),
-		mode: z.enum(['automatic', 'manual']).describe("The surface's mode (F1: Automatic until an admin pins a video)"),
+		mode: z.enum(['automatic', 'manual']).describe("The surface's stored mode; a live pin shows whatever it is (owner, 2026-12-10)"),
 		source: z.enum(['pin', 'automatic', 'newest']).describe('Where the video came from'),
-		fallback: z.boolean().describe('Manual mode, but no pin applies to this viewer: the automatic pick is showing'),
+		fallback: z.boolean().describe('The surface has live pins, but none applies to this viewer: the automatic pick is showing'),
 	}),
 });
 
@@ -31,7 +31,7 @@ export class DiscoveryFeatured extends OptionalAuthRoute {
 		tags: ['Discovery'],
 		summary: 'The featured video for Home or Explore',
 		description:
-			"The big video at the top of Home or Explore (wiki AUN-FEED-RANKING §3). An admin's pin for this viewer's audience and interface language wins (highest priority first; a pin the signed-in viewer finished is skipped); otherwise the automatic pick: a recent landscape video from the site ranking, rotated among the top 5 every 6 hours for guests, unwatched and with fresh uploads from subscriptions for signed-in viewers.",
+			"The big video at the top of Home or Explore (wiki AUN-FEED-RANKING §3). An admin's pin for this viewer's audience and interface language wins (highest priority first; a pin shows whether or not the viewer already watched it); otherwise the automatic pick: a recent landscape video from the site ranking, rotated among the top 5 every 6 hours for guests, unwatched and with fresh uploads from subscriptions for signed-in viewers.",
 		request: {
 			query: z.object({
 				surface: z.enum(FEATURED_SURFACES).default('home').describe('home or explore'),

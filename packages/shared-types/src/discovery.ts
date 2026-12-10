@@ -89,6 +89,27 @@ export interface DiscoveryRailSummary {
   computedAt: string;
 }
 
+/**
+ * Why a ranking run could not put a pin in a rail (api-videos lib/ranking/rank.ts pinFit): the video
+ * is not published, an admin excluded it, the rail leaves Shorts out, it is outside the rail's
+ * category or Explore's content-language filter, a channel pin's channel has no video the rail can
+ * show, or another pin of the rail already holds the video.
+ */
+export const DISCOVERY_PIN_SKIP_REASONS = ['not_published', 'excluded', 'short', 'category', 'language', 'no_video', 'duplicate'] as const;
+export type DiscoveryPinSkipReason = (typeof DISCOVERY_PIN_SKIP_REASONS)[number];
+
+/** One pin a run could not place, with the rails it missed (`<rail>` or `<rail>@<scope>`). */
+export interface DiscoveryPinSkip {
+  pinId: string | null;
+  /** The pin's place (discovery_pins.rail) */
+  pin: string;
+  kind: DiscoveryPinKind;
+  targetId: string;
+  position: number;
+  reason: DiscoveryPinSkipReason;
+  rails: string[];
+}
+
 export interface DiscoveryRunSummary {
   at: string;
   videos: number;
@@ -100,6 +121,10 @@ export interface DiscoveryRunSummary {
   unchanged: number;
   removed: number;
   modes: Record<string, string>;
+  /** Live pins some rail could not place, and why (a pin is never dropped silently) */
+  pinSkips?: DiscoveryPinSkip[];
+  /** A pin or exclusion changed during the run, so it ranked again before finishing */
+  rebuilt?: boolean;
   ms: number;
 }
 
@@ -158,7 +183,10 @@ export const FEATURED_PRIORITY_MAX = 100;
 export const FEATURED_PRIORITY_DEFAULT = 50;
 /** Expired and removed pins stay listed (and restorable) this long, then are purged (§3.3). */
 export const FEATURED_KEEP_DAYS = 30;
-/** F2: a pin is skipped for a signed-in viewer who watched this much of it. */
+/**
+ * A signed-in viewer who watched this much of a video has finished it: the automatic pick passes it
+ * over (R4). Pins never are (owner, 2026-12-10: a pin is the featured video for everyone it targets).
+ */
 export const FEATURED_FINISHED_PERCENT = 90;
 /** F3: the automatic pick rotates among the top N every this many hours. */
 export const FEATURED_ROTATION_HOURS = 6;
@@ -219,7 +247,7 @@ export interface FeaturedResolution {
   surface: FeaturedSurface;
   mode: FeaturedMode;
   source: FeaturedSource;
-  /** Manual mode, but no pin applies to this viewer: the automatic pick is showing (§3.2). */
+  /** The surface has live pins, but none applies to this viewer: the automatic pick is showing (§3.2). */
   fallback: boolean;
   pinId: string | null;
   video: {

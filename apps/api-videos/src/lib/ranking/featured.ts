@@ -3,9 +3,12 @@
  * decisions F1–F12, FR-D 2026-12-03).
  *
  * Resolution per request (§3.2):
- *   1. Manual mode: the surface's pins, active now, for this viewer's audience and interface
- *      language, highest priority first (ties: newest pin; F11). A pin whose video is no longer
- *      public is skipped, and so is one this signed-in viewer finished (≥ 90 %, F2).
+ *   1. The surface's pins, active now, for this viewer's audience and interface language, highest
+ *      priority first (ties: newest pin; F11). A pin whose video is no longer public is skipped.
+ *      Owner decision 2026-12-10 ("pinned was supposed to be the featured video on home"): a live
+ *      pin is the featured video for every viewer it targets, whatever the surface's
+ *      Manual/Automatic mode (the mode is kept, and no longer hides pins) and whether or not the
+ *      viewer already watched it (F2 now applies to the automatic pick only).
  *   2. The automatic pick (§3.4): the site's quality × freshness ranking (E07 'top' rail, the
  *      viewer's language first), limited to landscape videos of 2 minutes or more that arrived in the
  *      last 7 days (30 when none did, F9), never Shorts (F7) or a video on the "Never feature
@@ -15,8 +18,8 @@
  *      A paused watch history means nothing personal (R9).
  *   3. The newest ready landscape video in the viewer's language (today's rule, last resort).
  *
- * Manual mode never shows an empty frame: when no pin applies, the automatic pick shows and the
- * admin page says so ("Fallback showing").
+ * Never an empty frame: when the surface has live pins but none applies to this viewer, the
+ * automatic pick shows (`fallback`) and the admin page says so.
  *
  * The pins, modes and the never list live in the search D1 (migration 0145), written by admin-api
  * (videos admin › Discovery › Featured video) and cached in the isolate for 60 s (§5.3).
@@ -373,25 +376,26 @@ export async function resolveFeatured(
 	const signedIn = viewer.userId !== null || options.anonymousSignedIn === true;
 	const state = options.anonymousSignedIn ? { historyOn: false, subscribed: async () => new Set<string>() } : await viewerState(env, viewer.userId);
 
-	if (mode === 'manual') {
-		const candidates = orderPins(config.pins.filter((p) => p.surface === surface && pinActive(p, now)));
-		for (const pin of candidates) {
-			const needsSubs = pin.audience === 'subscribers' || pin.audience === 'not_subscribed';
-			const languageOk = pin.language === 'any' || pin.language === viewer.language;
-			if (!languageOk) continue;
-			const video = await readPublicVideo(env, pin.video_id);
-			if (!video) continue; // unavailable: skipped at once (§3.3)
-			const subscribed = needsSubs && signedIn && video.channelId ? (await state.subscribed()).has(video.channelId) : false;
-			if (!pinMatches(pin, { signedIn, language: viewer.language, subscribed })) continue;
-			if (viewer.userId && state.historyOn && (await watchStateOf(env, viewer.userId, pin.video_id, now)).finished) continue; // F2
-			return { surface, mode, source: 'pin', fallback: false, pinId: pin.id, video };
-		}
+	// Every live pin counts, whatever the mode (owner, 2026-12-10)
+	const candidates = orderPins(config.pins.filter((p) => p.surface === surface && pinActive(p, now)));
+	for (const pin of candidates) {
+		const needsSubs = pin.audience === 'subscribers' || pin.audience === 'not_subscribed';
+		const languageOk = pin.language === 'any' || pin.language === viewer.language;
+		if (!languageOk) continue;
+		const video = await readPublicVideo(env, pin.video_id);
+		if (!video) continue; // unavailable: skipped at once (§3.3)
+		const subscribed = needsSubs && signedIn && video.channelId ? (await state.subscribed()).has(video.channelId) : false;
+		if (!pinMatches(pin, { signedIn, language: viewer.language, subscribed })) continue;
+		// Watched or not, a pin is the featured video for the viewers it targets (owner, 2026-12-10)
+		return { surface, mode, source: 'pin', fallback: false, pinId: pin.id, video };
 	}
 
+	// Live pins, none for this viewer: the automatic pick stands in
+	const fallback = candidates.length > 0;
 	const auto = await automaticPick(env, config, surface, viewer, state, now, options.fresh);
-	if (auto) return { surface, mode, source: 'automatic', fallback: mode === 'manual', pinId: null, video: auto };
+	if (auto) return { surface, mode, source: 'automatic', fallback, pinId: null, video: auto };
 	const newest = await newestFallback(env, viewer.language, config.never);
-	return { surface, mode, source: 'newest', fallback: mode === 'manual', pinId: null, video: newest };
+	return { surface, mode, source: 'newest', fallback, pinId: null, video: newest };
 }
 
 /** The 10-minute check: a live pin whose video stopped being public is flagged to admins; old rows purged. */
