@@ -18,6 +18,8 @@ import { hourName, settingsToForm, toggleKind, validateSettingsForm, weekdayName
 import { FeedbackLine, useCostAction } from './useCostAction';
 import { NumberField } from '@/components/forms/NumberField';
 import { Select } from '@/components/select/Select';
+import { HelpCard } from '@/components/help/HelpCard';
+import { Tip } from '@/components/help/Tip';
 
 const labelClass = 'block text-sm font-medium text-fg';
 const helpClass = 'mt-1 block text-xs text-fg-muted';
@@ -47,16 +49,16 @@ export function MyCostAlerts({ me, accountEmail, digest }: { me: CostSubscriptio
   }
 
   return (
-    <section className="cost-panel min-w-0 p-5 sm:p-6" aria-labelledby="costs-my-alerts-title" data-testid="costs-my-alerts">
+    <HelpCard help="costs.my-alerts" className="cost-panel min-w-0 p-5 sm:p-6" aria-labelledby="costs-my-alerts-title" data-testid="costs-my-alerts">
       <h2 id="costs-my-alerts-title" className="text-lg font-semibold text-fg">{t('costs.alerts.title')}</h2>
       <p className="mt-1 text-sm text-fg-muted">{t('costs.alerts.note')}</p>
       {email && (
-        <p className="cost-pill cost-pill-wrap mt-3 max-w-full" data-testid="costs-alerts-email">
+        <Tip as="p" help="costs.alerts-email" className="cost-pill cost-pill-wrap mt-3 max-w-full" data-testid="costs-alerts-email">
           <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4 shrink-0 text-fg-muted" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
             <path d="M3 6h18v12H3zM3 7l9 6 9-6" />
           </svg>
           <span className="min-w-0 break-words text-fg">{t('costs.alerts.to', { email })}</span>
-        </p>
+        </Tip>
       )}
       <form onSubmit={submit} className="mt-4 space-y-4" data-testid="costs-my-alerts-form">
         <fieldset>
@@ -90,7 +92,7 @@ export function MyCostAlerts({ me, accountEmail, digest }: { me: CostSubscriptio
         </div>
         <FeedbackLine feedback={feedback} testId="costs-alerts-feedback" />
       </form>
-    </section>
+    </HelpCard>
   );
 }
 
@@ -187,7 +189,7 @@ export function CostThresholds({ settings }: { settings: CostAlertSettings }) {
   const groupTitle = 'mb-1 text-sm font-semibold text-fg';
 
   return (
-    <section id="thresholds" className="cost-panel min-w-0 scroll-mt-24 p-5 sm:p-6" aria-labelledby="costs-thresholds-title" data-testid="costs-thresholds">
+    <HelpCard help="costs.thresholds" id="thresholds" className="cost-panel min-w-0 scroll-mt-24 p-5 sm:p-6" aria-labelledby="costs-thresholds-title" data-testid="costs-thresholds">
       <h2 id="costs-thresholds-title" className="text-lg font-semibold text-fg">{t('costs.thresholds.title')}</h2>
       <p className="mt-1 text-sm text-fg-muted">{t('costs.thresholds.note')}</p>
       <form onSubmit={submit} noValidate className="mt-4 space-y-4" data-testid="costs-thresholds-form">
@@ -251,6 +253,6 @@ export function CostThresholds({ settings }: { settings: CostAlertSettings }) {
         </button>
         <FeedbackLine feedback={feedback} testId="costs-thresholds-feedback" />
       </form>
-    </section>
+    </HelpCard>
   );
 }

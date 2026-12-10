@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { before, describe, it } from 'node:test';
 import * as React from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { renderStatic } from './support/render';
 import { COST_ALERT_DEFAULTS } from '@al-ummah/shared-types';
 import { createTranslator } from '../src/i18n/translate';
 import { opsFormats } from '../src/app/(protected)/operations/model';
@@ -467,7 +467,7 @@ describe('Segmented bars and admin charts wire the categorical palette tokens', 
     const f = opsFormats('en');
     const d = sampleDashboard();
 
-    const budgetHtml = renderToStaticMarkup(React.createElement(BudgetSection, { d, t, f }));
+    const budgetHtml = renderStatic(React.createElement(BudgetSection, { d, t, f }));
     const partsBarMatch = /data-testid="costs-parts-bar"[^>]*>([\s\S]*?)<\/div>/.exec(budgetHtml);
     assert.ok(partsBarMatch, 'PartsBar should render costs-parts-bar');
     assert.match(budgetHtml, /class="[^"]*cost-bar-segmented[^"]*"[^>]*data-testid="costs-parts-bar"/);
@@ -477,7 +477,7 @@ describe('Segmented bars and admin charts wire the categorical palette tokens', 
     assert.ok(partsBarMatch[1]!.includes('--spend-containers'));
     assert.ok(partsBarMatch[1]!.includes('--spend-plan'));
 
-    const envsHtml = renderToStaticMarkup(React.createElement(EnvsPanel, { d, t, f }));
+    const envsHtml = renderStatic(React.createElement(EnvsPanel, { d, t, f }));
     const envsBarMatch = /data-testid="costs-envs-bar"[^>]*>([\s\S]*?)<\/div>/.exec(envsHtml);
     assert.ok(envsBarMatch, 'EnvsPanel should render costs-envs-bar');
     assert.match(envsHtml, /class="[^"]*cost-bar-segmented[^"]*"[^>]*data-testid="costs-envs-bar"/);
@@ -487,11 +487,11 @@ describe('Segmented bars and admin charts wire the categorical palette tokens', 
   it('TrendPanel fallback, ProviderLineChart, HourlyChart, and Sparkline use --chart-* tokens instead of low-contrast --accent', () => {
     const t = createTranslator('en');
     const f = opsFormats('en');
-    const trendHtml = renderToStaticMarkup(React.createElement(TrendPanel, { d: sampleDashboard(), t, f, locale: 'en', now: Date.UTC(2026, 11, 6) }));
+    const trendHtml = renderStatic(React.createElement(TrendPanel, { d: sampleDashboard(), t, f, locale: 'en', now: Date.UTC(2026, 11, 6) }));
     assert.ok(trendHtml.includes('var(--chart-1)'), 'TrendPanel fallback total should use var(--chart-1)');
     assert.ok(!trendHtml.includes('var(--accent)'), 'TrendPanel fallback total must not use low-contrast var(--accent)');
 
-    const liveHtml = renderToStaticMarkup(
+    const liveHtml = renderStatic(
       React.createElement(ProviderLineChart, {
         days: ['2026-12-05', '2026-12-06'],
         series: [
@@ -512,10 +512,10 @@ describe('Segmented bars and admin charts wire the categorical palette tokens', 
     assert.ok(liveHtml.includes('stroke-chart-1') && liveHtml.includes('stroke-chart-2'));
     assert.ok(liveHtml.includes('bg-chart-1') && liveHtml.includes('bg-chart-2'));
 
-    const sparkHtml = renderToStaticMarkup(React.createElement(Sparkline, { values: [1, 3, 2], label: 'Trend' }));
+    const sparkHtml = renderStatic(React.createElement(Sparkline, { values: [1, 3, 2], label: 'Trend' }));
     assert.ok(sparkHtml.includes('text-chart-1'));
 
-    const hourlyHtml = renderToStaticMarkup(
+    const hourlyHtml = renderStatic(
       React.createElement(HourlyChart, {
         hours: [{ hour: '2026-12-06T00:00:00Z', occurrences: 5 }],
         label: 'Hourly',

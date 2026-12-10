@@ -6,7 +6,7 @@
 import { before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import * as React from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { renderStatic } from './support/render';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
 import { TAB_CHARTS, budgetMeter, capShare, dailyBudget, fillSeries, idleStatus, opsFormats, parseEnv, parseRange, parseTab } from '../src/app/(protected)/operations/model';
@@ -28,7 +28,7 @@ const ARABIC_DIGITS = /[٠-٩]/;
 function render(values: (number | null)[], locale: 'en' | 'ar' = 'en') {
   const f = opsFormats(locale);
   const points = values.map((value, i) => ({ t: `2026-11-${String(i + 1).padStart(2, '0')}`, value }));
-  return renderToStaticMarkup(
+  return renderStatic(
     React.createElement(TimeSeriesChart as unknown as React.FC<Parameters<Chart>[0]>, {
       title: 'Requests',
       points,
@@ -146,7 +146,7 @@ describe('spend', () => {
 
   function stacked(locale: 'en' | 'ar' = 'en', values = [[1, 2, 0], [0.5, 0, 3]]) {
     const f = opsFormats(locale);
-    return renderToStaticMarkup(
+    return renderStatic(
       React.createElement(StackedBarChart as unknown as React.FC<Parameters<Stacked>[0]>, {
         title: 'Daily spend',
         days: ['2026-11-12', '2026-11-13', '2026-11-14'],
@@ -167,8 +167,10 @@ describe('spend', () => {
   it('stacked chart: one bar per day with its total, a segment per non-zero value, legend totals, table', () => {
     const html = stacked();
     assert.deepEqual([...html.matchAll(/data-testid="s-bar" data-day="[^"]+" data-total="([^"]+)"/g)].map((m) => m[1]), ['1.50', '2.00', '3.00']);
-    assert.equal((svgOf(html, 'desktop').match(/<rect/g) ?? []).length, 4);
-    assert.equal((svgOf(html, 'phone').match(/<rect/g) ?? []).length, 4);
+    // Four segments; each day also has a transparent column, its hover and tap target
+    const segments = (svg: string) => (svg.match(/<rect(?![^>]*fill="transparent")/g) ?? []).length;
+    assert.equal(segments(svgOf(html, 'desktop')), 4);
+    assert.equal(segments(svgOf(html, 'phone')), 4);
     assert.match(html, /data-testid="s-reference"/);
     assert.match(html, /QA<\/span><span class="tabular-nums">\$3\.00/);
     assert.equal((html.match(/<tr class="border-t border-border">/g) ?? []).length, 3);

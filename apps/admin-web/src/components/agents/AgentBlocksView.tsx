@@ -12,6 +12,8 @@ import { LocalTime } from '@/components/LocalTime';
 import { useAgentBlock, type SetAgentBlock } from './useAgentBlock';
 import { appLabel } from './app-label';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { HelpCard } from '@/components/help/HelpCard';
+import { Tip } from '@/components/help/Tip';
 
 const TH = 'text-start px-3 sm:px-4 py-3 text-fg-muted font-medium whitespace-nowrap text-sm';
 const TD = 'px-3 sm:px-4 py-3 align-top text-sm';
@@ -44,7 +46,7 @@ export function AgentBlocksView({ blocks, canManage, setBlock }: { blocks: Agent
   }
 
   return (
-    <section id={settingAnchorId('operations-agents')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-title`} data-testid="agent-blocks">
+    <HelpCard help="operations.agent-blocks" id={settingAnchorId('operations-agents')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-title`} data-testid="agent-blocks">
       <h2 id={`${ids}-title`} className="text-lg font-semibold text-fg mb-1">{t('agents.blocksTitle')}</h2>
       <p className="text-sm text-fg-muted mb-4 max-w-prose">{t('agents.blocksHint')}</p>
       {error && <ErrorAlert testId="agent-blocks-error">{error}</ErrorAlert>}
@@ -71,9 +73,9 @@ export function AgentBlocksView({ blocks, canManage, setBlock }: { blocks: Agent
                 return (
                 <tr {...stackTable.row} key={`${b.kind}:${b.target}`} className="border-b border-border last:border-0" data-testid="agent-block-row" data-kind={b.kind}>
                   <th {...stackTable.rowheader} scope="row" className={`${TD} text-start font-normal`}>
-                    <span className="block font-medium text-fg break-all" dir="ltr" title={b.target}>{label.name}</span>
+                    {label.detail ? <Tip text={b.target} dir="ltr" className="block w-fit font-medium text-fg break-all">{label.name}</Tip> : <span className="block font-medium text-fg break-all" dir="ltr">{label.name}</span>}
                     {label.detail && <span className="block text-xs font-mono text-fg-muted break-all" dir="ltr">{label.detail}</span>}
-                    <Chip tone="bad">{t(b.kind === 'client' ? 'agents.kindApp' : 'agents.kindDomain')}</Chip>
+                    <Chip tone="bad" help="operations.agent-status">{t(b.kind === 'client' ? 'agents.kindApp' : 'agents.kindDomain')}</Chip>
                   </th>
                   <td {...stackTable.cell(t('agents.colBy'))} className={`${TD} text-fg-muted`}>
                     {b.by ? <UserName id={b.by} showEmail={false} /> : null}
@@ -143,6 +145,6 @@ export function AgentBlocksView({ blocks, canManage, setBlock }: { blocks: Agent
         </form>
       )}
       <RelatedSettings settingId="operations-agents" />
-    </section>
+    </HelpCard>
   );
 }

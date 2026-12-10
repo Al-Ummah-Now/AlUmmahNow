@@ -20,6 +20,9 @@ import { moneyFormat } from '@al-ummah/shared-types';
 import { Sep } from '@/components/Sep';
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
+import { HelpCard } from '@/components/help/HelpCard';
+import { Tip } from '@/components/help/Tip';
+import type { HelpId } from '@/lib/help/ids';
 
 export const ENV_KEYS: CostEnvKey[] = ['production', 'stage', 'qa', 'account'];
 export const ENV_COLOR: Record<CostEnvKey, string> = {
@@ -114,14 +117,14 @@ export function CostsHeader({ d, t, now }: Common & { d: CostsDashboard | null; 
           <p className="mt-1 text-fg-muted">{t('costs.subtitle')}</p>
         </div>
         {age && (
-          <p className="cost-pill cost-pill-wrap min-w-0 max-w-full" data-tone={warn ? 'warn' : 'good'} data-testid="costs-data-age" data-stale={warn ? 'true' : 'false'}>
+          <Tip as="p" help="costs.data-age" className="cost-pill cost-pill-wrap min-w-0 max-w-full" data-tone={warn ? 'warn' : 'good'} data-testid="costs-data-age" data-stale={warn ? 'true' : 'false'}>
             <span aria-hidden="true" className={`cost-dot ${warn ? 'text-warning-fg' : 'text-success-fg'}`} />
             <span className="min-w-0 break-words tabular-nums">
               {age.never
                 ? t('costs.dataNever')
                 : fillNodes(t(refused ? 'costs.dataRefused' : age.stale ? 'costs.dataStale' : 'costs.dataAsOf'), { time: <LocalTime value={d!.dataAsOf!} withTime className="whitespace-nowrap" /> })}
             </span>
-          </p>
+          </Tip>
         )}
       </div>
       {d && <p className="mt-3 text-xs text-fg-muted">{t('costs.estimated')}</p>}
@@ -147,9 +150,11 @@ export function TokenNotice({ d, t, check }: { d: CostsDashboard; t: Translator;
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="max-w-2xl">
           <h2 id="costs-token-title" className="flex items-center gap-2 text-lg font-semibold text-fg">
-            <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5 shrink-0 text-warning-fg" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M15 8a4 4 0 1 1-3.5 6L4 21H3v-3l7-7A4 4 0 0 1 15 8zM16 7h.01" />
-            </svg>
+            <Tip help="costs.banner-icon" icon className="inline-flex shrink-0">
+              <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5 shrink-0 text-warning-fg" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M15 8a4 4 0 1 1-3.5 6L4 21H3v-3l7-7A4 4 0 0 1 15 8zM16 7h.01" />
+              </svg>
+            </Tip>
             {t('costs.token.missingTitle')}
           </h2>
           <p className="mt-1 text-sm text-fg">{d.canManage ? t('costs.token.missingManage') : t('costs.token.missingAdmin')}</p>
@@ -176,9 +181,11 @@ export function BudgetNotice({ d, t }: { d: CostsDashboard; t: Translator }) {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="max-w-2xl">
           <h2 id="costs-budget-banner-title" className="flex items-center gap-2 text-lg font-semibold text-fg">
-            <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5 shrink-0 text-warning-fg" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18.5A2 2 0 0 0 3.5 21.5h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" />
-            </svg>
+            <Tip help="costs.banner-icon" icon className="inline-flex shrink-0">
+              <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5 shrink-0 text-warning-fg" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18.5A2 2 0 0 0 3.5 21.5h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" />
+              </svg>
+            </Tip>
             {t('costs.budget.unsetBannerTitle')}
           </h2>
           <p className="mt-1 text-sm text-fg">{d.canManage ? t('costs.budget.unsetBannerManage') : t('costs.budget.unsetBannerAdmin')}</p>
@@ -199,9 +206,11 @@ export function BudgetNotice({ d, t }: { d: CostsDashboard; t: Translator }) {
 
 function KeyIcon() {
   return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5 shrink-0 text-warning-fg" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M15 8a4 4 0 1 1-3.5 6L4 21H3v-3l7-7A4 4 0 0 1 15 8zM16 7h.01" />
-    </svg>
+    <Tip help="costs.banner-icon" icon className="inline-flex shrink-0">
+      <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5 shrink-0 text-warning-fg" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M15 8a4 4 0 1 1-3.5 6L4 21H3v-3l7-7A4 4 0 0 1 15 8zM16 7h.01" />
+      </svg>
+    </Tip>
   );
 }
 
@@ -260,13 +269,13 @@ export function CollectorFailures({ d, t }: Common & { d: CostsDashboard }) {
   );
 }
 
-function Stat({ label, value, sub, tone = 'ok', testId }: { label: string; value: string; sub?: React.ReactNode; tone?: MeterTone; testId: string }) {
+function Stat({ help, label, value, sub, tone = 'ok', testId }: { help: HelpId; label: string; value: string; sub?: React.ReactNode; tone?: MeterTone; testId: string }) {
   return (
-    <div className="cost-tile p-4">
+    <HelpCard as="div" help={help} className="cost-tile p-4">
       <dt className="text-sm text-fg-muted">{label}</dt>
       <dd className={`mt-1 text-2xl font-semibold tabular-nums ${TONE_TEXT[tone]}`} data-testid={testId}>{value}</dd>
       {sub ? <dd className="mt-1 text-xs text-fg-muted tabular-nums">{sub}</dd> : null}
-    </div>
+    </HelpCard>
   );
 }
 
@@ -309,7 +318,7 @@ export function BudgetSection({ d, t, f }: Common & { d: CostsDashboard }) {
     // Each name stays on the line of its amount
     .map((e) => `${t(`costs.envs.${e}`)} ${f.usd(d.idle.byEnv[e] ?? 0)}`.replace(/ /g, '\u00a0'));
   return (
-    <section className="cost-panel p-5 sm:p-6" aria-labelledby="costs-budget-title" data-testid="costs-budget">
+    <HelpCard help="costs.budget" className="cost-panel p-5 sm:p-6" aria-labelledby="costs-budget-title" data-testid="costs-budget">
       <h2 id="costs-budget-title" className={sectionTitle}>{t('costs.budget.title')}</h2>
       <p className={sectionNote}>{t('costs.budget.note')}</p>
 
@@ -332,7 +341,10 @@ export function BudgetSection({ d, t, f }: Common & { d: CostsDashboard }) {
         </div>
         {cap !== null ? (
           <>
-            <div
+            <Tip
+              as="div"
+              help="costs.budget-meter"
+              detail={t('costs.budget.meterText', { spent: f.usd(b.mtd), cap: f.usd(cap), projected: f.usd(d.forecast.trailing) })}
               role="meter"
               aria-label={t('costs.budget.meter')}
               aria-valuemin={0}
@@ -354,7 +366,7 @@ export function BudgetSection({ d, t, f }: Common & { d: CostsDashboard }) {
               {m.ticks.map((tick) => (
                 <span key={tick} aria-hidden="true" className="absolute inset-y-0 w-0.5 bg-fg-muted" style={{ insetInlineStart: `${tick}%` }} />
               ))}
-            </div>
+            </Tip>
             <div className="relative mt-1 h-4 text-xs text-fg-muted tabular-nums" aria-hidden="true">
               {m.ticks.map((tick) => (
                 <span key={tick} className="absolute -translate-x-1/2 rtl:translate-x-1/2" style={{ insetInlineStart: `${tick}%` }}>{f.percent(tick / 100)}</span>
@@ -363,11 +375,11 @@ export function BudgetSection({ d, t, f }: Common & { d: CostsDashboard }) {
               <span className="absolute end-0 hidden sm:inline">{f.usd(cap)}</span>
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-muted">
-              <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="inline-block h-2.5 w-4 rounded-full" style={{ background: TONE_FILL[m.tone] }} />{t('costs.budget.legendSpent')}</span>
-              <span className="inline-flex items-center gap-1.5">
+              <Tip help="costs.budget-meter" detail={`${t('costs.budget.legendSpent')}: ${f.usd(b.mtd)}`} className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="inline-block h-2.5 w-4 rounded-full" style={{ background: TONE_FILL[m.tone] }} />{t('costs.budget.legendSpent')}</Tip>
+              <Tip help="costs.budget-meter" detail={`${t('costs.budget.legendForecast')}: ${f.usd(d.forecast.trailing)}`} className="inline-flex items-center gap-1.5">
                 <span aria-hidden="true" className="inline-block h-2.5 w-4 rounded-full border border-border" style={{ background: `repeating-linear-gradient(135deg, color-mix(in srgb, ${TONE_FILL[m.projectedTone]} 55%, transparent) 0 3px, transparent 3px 6px)` }} />
                 {t('costs.budget.legendForecast')}
-              </span>
+              </Tip>
               <span data-testid="costs-budget-levels">{t('costs.budget.levels', { levels: percentList(d.settings.budgetLevels, f, t) })}</span>
             </div>
           </>
@@ -380,8 +392,9 @@ export function BudgetSection({ d, t, f }: Common & { d: CostsDashboard }) {
       </div>
 
       <dl className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label={t('costs.budget.spent')} value={f.usd(b.mtd)} sub={cap !== null && b.share !== null ? t('costs.budget.share', { percent: f.rate(b.share) }) : t('costs.budget.spentSub')} tone={m.tone} testId="costs-spent" />
+        <Stat help="costs.spent" label={t('costs.budget.spent')} value={f.usd(b.mtd)} sub={cap !== null && b.share !== null ? t('costs.budget.share', { percent: f.rate(b.share) }) : t('costs.budget.spentSub')} tone={m.tone} testId="costs-spent" />
         <Stat
+          help="costs.forecast"
           label={t('costs.budget.forecast')}
           value={f.usd(d.forecast.trailing)}
           sub={
@@ -394,6 +407,7 @@ export function BudgetSection({ d, t, f }: Common & { d: CostsDashboard }) {
           testId="costs-forecast"
         />
         <Stat
+          help="costs.idle"
           label={t('costs.budget.idleTitle')}
           value={f.usd(d.idle.monthlyUsd)}
           sub={
@@ -410,9 +424,10 @@ export function BudgetSection({ d, t, f }: Common & { d: CostsDashboard }) {
           testId="costs-idle"
         />
         {left !== null ? (
-          <Stat label={t('costs.budget.left')} value={f.usd(left)} sub={t('costs.budget.leftSub', { month: f.month(b.month) })} testId="costs-left" />
+          <Stat help="costs.left" label={t('costs.budget.left')} value={f.usd(left)} sub={t('costs.budget.leftSub', { month: f.month(b.month) })} testId="costs-left" />
         ) : (
           <Stat
+            help="costs.left"
             label={t('costs.budget.monthlyBudget')}
             value={t('costs.budget.notSet')}
             sub={d.canManage ? <a href="/costs/alerts#thresholds" className={linkClass}>{t('costs.budget.setPrompt')}</a> : t('costs.budget.superAdminPrompt')}
@@ -436,7 +451,7 @@ export function BudgetSection({ d, t, f }: Common & { d: CostsDashboard }) {
                 return (
                   <li key={a.key} className="cost-tile flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm" data-testid="costs-alert" data-kind={kind}>
                     <span className="inline-flex items-center gap-2 text-fg">
-                      <span aria-hidden="true" className={`cost-dot cost-dot-first-line ${kind === 'spike' ? 'text-warning-fg' : 'text-danger-fg'}`} />
+                      <Tip help="costs.alert-colour" icon className={`cost-dot cost-dot-first-line ${kind === 'spike' ? 'text-warning-fg' : 'text-danger-fg'}`} />
                       <AlertLine d={d} alertKey={a.key} t={t} f={f} />
                     </span>
                     <span className="text-xs text-fg-muted tabular-nums">{fillNodes(t('costs.budget.opened'), { time: <LocalTime value={a.opened_at} withTime className="whitespace-nowrap" /> })}</span>
@@ -448,7 +463,7 @@ export function BudgetSection({ d, t, f }: Common & { d: CostsDashboard }) {
           </>
         )}
       </div>
-    </section>
+    </HelpCard>
   );
 }
 
@@ -461,19 +476,26 @@ function PartsBar({ d, t, f }: Common & { d: CostsDashboard }) {
     <div className="mt-6" data-testid="costs-parts">
       <h3 className="mb-2 text-sm font-semibold text-fg">{t('costs.budget.partsTitle')}</h3>
       {total > 0 && (
-        <div className="cost-bar-track cost-bar-segmented mb-3 flex h-2.5 w-full overflow-hidden" aria-hidden="true" data-testid="costs-parts-bar">
+        <Tip
+          as="div"
+          help="costs.parts"
+          icon
+          detail={active.map((p) => `${t(`costs.budget.parts.${p}`)}: ${f.usd(parts[p]?.mtd ?? 0)} (${f.rate(shareOf(parts[p]?.mtd ?? 0, total))})`)}
+          className="cost-bar-track cost-bar-segmented mb-3 flex h-2.5 w-full overflow-hidden"
+          data-testid="costs-parts-bar"
+        >
           {active.map((p) => (
-            <span key={p} className="min-w-[3px]" style={{ width: `${shareOf(parts[p]?.mtd ?? 0, total) * 100}%`, background: PART_COLOR[p] }} />
+            <span key={p} aria-hidden="true" className="min-w-[3px]" style={{ width: `${shareOf(parts[p]?.mtd ?? 0, total) * 100}%`, background: PART_COLOR[p] }} />
           ))}
-        </div>
+        </Tip>
       )}
       <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4 xl:grid-cols-7">
         {PARTS.map((p) => (
           <div key={p} data-testid={`costs-part-${p}`}>
-            <dt className="flex items-center gap-1.5 text-xs text-fg-muted">
+            <Tip as="dt" help="costs.parts" detail={`${t(`costs.budget.parts.${p}`)}: ${f.usd(parts[p]?.mtd ?? 0)}`} className="flex items-center gap-1.5 text-xs text-fg-muted">
               <span aria-hidden="true" className="inline-block h-2 w-2 shrink-0 rounded-sm" style={{ background: PART_COLOR[p] }} />
               {t(`costs.budget.parts.${p}`)}
-            </dt>
+            </Tip>
             <dd className="text-sm font-medium text-fg tabular-nums">{f.usd(parts[p]?.mtd ?? 0)}</dd>
             <dd className="text-xs text-fg-muted tabular-nums">{t('costs.budget.partProjected', { value: f.usd(parts[p]?.projected ?? 0) })}</dd>
             {/* The idle month by source: these add up to the idle tile */}
@@ -490,12 +512,12 @@ function DeltaText({ last7, prev7, t, f, signed }: Common & { last7: number; pre
   const delta = weekDelta(last7, prev7);
   const label = delta.direction === 'flat' ? t('costs.breakdown.flat') : t(delta.direction === 'up' ? 'costs.breakdown.up' : 'costs.breakdown.down', { value: f.usd(Math.abs(delta.change)) });
   return (
-    <span className={`inline-flex items-center gap-1 whitespace-nowrap tabular-nums ${DIRECTION_TEXT[delta.direction]}`} data-direction={delta.direction}>
+    <Tip help="costs.change" className={`inline-flex items-center gap-1 whitespace-nowrap tabular-nums ${DIRECTION_TEXT[delta.direction]}`} data-direction={delta.direction}>
       <span aria-hidden="true">{DIRECTION_MARK[delta.direction]}</span>
       <span className="sr-only">{label}</span>
       <span aria-hidden="true">{delta.direction === 'flat' ? label : signed(delta.change)}</span>
       {delta.share !== null && delta.direction !== 'flat' && <span className="text-xs text-fg-muted" aria-hidden="true">({f.rate(Math.abs(delta.share))})</span>}
-    </span>
+    </Tip>
   );
 }
 
@@ -510,7 +532,7 @@ export function ProductsPanel({ d, t, f, locale }: Common & { d: CostsDashboard;
     d.sources.resend === 'none' ? t('costs.sources.resendNone') : null,
   ].filter((n): n is string => !!n);
   return (
-    <section className="cost-panel min-w-0 p-5 sm:p-6" aria-labelledby="costs-products-title" data-testid="costs-products">
+    <HelpCard help="costs.products" className="cost-panel min-w-0 p-5 sm:p-6" aria-labelledby="costs-products-title" data-testid="costs-products">
       <h2 id="costs-products-title" className={sectionTitle}>{t('costs.breakdown.productsTitle')}</h2>
       <p className={`${sectionNote} mb-3`}>{t('costs.breakdown.productsNote')}</p>
       {d.products.length === 0 ? (
@@ -526,9 +548,9 @@ export function ProductsPanel({ d, t, f, locale }: Common & { d: CostsDashboard;
                   <span className="font-medium text-fg"><bdi>{t(`costs.products.${p.product}`)}</bdi></span>
                   <span className="font-semibold text-fg tabular-nums">{f.usd(p.mtd)}</span>
                 </div>
-                <span className="cost-bar-track mt-2 block h-1.5 w-full overflow-hidden" aria-hidden="true">
-                  <span className="cost-bar-fill block h-full" style={{ width: `${Math.max(share > 0 ? 2 : 0, share * 100)}%` }} />
-                </span>
+                <Tip help="costs.share-bar" icon detail={t('costs.breakdown.share', { percent: f.rate(share) })} className="cost-bar-track mt-2 block h-1.5 w-full overflow-hidden">
+                  <span aria-hidden="true" className="cost-bar-fill block h-full" style={{ width: `${Math.max(share > 0 ? 2 : 0, share * 100)}%` }} />
+                </Tip>
                 <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
                   <div><dt className="text-fg-muted">{t('costs.breakdown.projected')}</dt><dd className="text-fg tabular-nums">{f.usd(p.projected)}</dd></div>
                   <div><dt className="text-fg-muted">{t('costs.breakdown.last7')}</dt><dd className="text-fg tabular-nums">{f.usd(p.last7)}</dd></div>
@@ -561,9 +583,9 @@ export function ProductsPanel({ d, t, f, locale }: Common & { d: CostsDashboard;
                     <th scope="row" className="px-3 py-2.5 text-start font-normal">
                       <span className="font-medium text-fg"><bdi>{t(`costs.products.${p.product}`)}</bdi></span>
                       <span className="mt-1.5 flex items-center gap-2">
-                        <span className="cost-bar-track block h-1.5 w-20 shrink-0 overflow-hidden" aria-hidden="true">
-                          <span className="cost-bar-fill block h-full" style={{ width: `${Math.max(share > 0 ? 3 : 0, share * 100)}%` }} />
-                        </span>
+                        <Tip help="costs.share-bar" icon detail={t('costs.breakdown.share', { percent: f.rate(share) })} className="cost-bar-track block h-1.5 w-20 shrink-0 overflow-hidden">
+                          <span aria-hidden="true" className="cost-bar-fill block h-full" style={{ width: `${Math.max(share > 0 ? 3 : 0, share * 100)}%` }} />
+                        </Tip>
                         <span className="whitespace-nowrap text-xs text-fg-muted tabular-nums">{t('costs.breakdown.share', { percent: f.rate(share) })}</span>
                       </span>
                     </th>
@@ -581,7 +603,7 @@ export function ProductsPanel({ d, t, f, locale }: Common & { d: CostsDashboard;
       )}
       {d.products.length > 0 && (
         // List price to the budget's billed figure, so the two totals on the page visibly agree
-        <p className="cost-tile mt-3 px-3 py-2 text-sm text-fg tabular-nums" data-testid="costs-products-reconcile">
+        <p className="cost-tile mt-3 px-3 py-2 text-sm text-fg tabular-nums" data-testid="costs-products-reconcile" data-help-exempt="a note line of the By product card">
           {t('costs.breakdown.reconcile', { list: f.usd(total), included: f.usd(Math.max(0, total - d.budget.mtd)), billed: f.usd(d.budget.mtd) })}
         </p>
       )}
@@ -590,7 +612,7 @@ export function ProductsPanel({ d, t, f, locale }: Common & { d: CostsDashboard;
           {notes.map((n) => <li key={n}>{n}</li>)}
         </ul>
       )}
-    </section>
+    </HelpCard>
   );
 }
 
@@ -599,27 +621,34 @@ export function EnvsPanel({ d, t, f }: Common & { d: CostsDashboard }) {
   const total = values.reduce((s, v) => s + v.value, 0);
   const active = values.filter((v) => v.value > 0);
   return (
-    <section className="cost-panel min-w-0 p-5 sm:p-6" aria-labelledby="costs-envs-title" data-testid="costs-envs">
+    <HelpCard help="costs.envs" className="cost-panel min-w-0 p-5 sm:p-6" aria-labelledby="costs-envs-title" data-testid="costs-envs">
       <h2 id="costs-envs-title" className={sectionTitle}>{t('costs.breakdown.envsTitle')}</h2>
       <p className={`${sectionNote} mb-4`}>{t('costs.breakdown.envsNote')}</p>
-      <div className={`cost-bar-track mb-4 flex h-3 w-full overflow-hidden ${total > 0 ? 'cost-bar-segmented' : ''}`} aria-hidden="true" data-testid="costs-envs-bar">
-        {total > 0 && active.map((v) => <span key={v.env} className="min-w-[3px]" style={{ width: `${shareOf(v.value, total) * 100}%`, background: ENV_COLOR[v.env] }} />)}
-      </div>
+      <Tip
+        as="div"
+        help="costs.env-colours"
+        icon
+        detail={values.map((v) => `${t(`costs.envs.${v.env}`)}: ${f.usd(v.value)} (${f.rate(shareOf(v.value, total))})`)}
+        className={`cost-bar-track mb-4 flex h-3 w-full overflow-hidden ${total > 0 ? 'cost-bar-segmented' : ''}`}
+        data-testid="costs-envs-bar"
+      >
+        {total > 0 && active.map((v) => <span key={v.env} aria-hidden="true" className="min-w-[3px]" style={{ width: `${shareOf(v.value, total) * 100}%`, background: ENV_COLOR[v.env] }} />)}
+      </Tip>
       {/* Four across while the panel is full width; two once it sits beside By product (1800 px, page.tsx).
           A range, because Tailwind emits min-[1800px] before lg, so lg:grid-cols-4 would win over it. */}
       <dl className="grid grid-cols-1 gap-3 min-[440px]:grid-cols-2 lg:max-[1799px]:grid-cols-4">
         {values.map((v) => (
-          <div key={v.env} className="cost-tile p-3" data-testid={`costs-env-${v.env}`}>
-            <dt className="flex items-center gap-1.5 text-xs text-fg-muted">
+          <HelpCard as="div" help="costs.env-total" key={v.env} className="cost-tile p-3" data-testid={`costs-env-${v.env}`}>
+            <Tip as="dt" help="costs.env-colours" className="flex items-center gap-1.5 text-xs text-fg-muted">
               <span aria-hidden="true" className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: ENV_COLOR[v.env] }} />
               {t(`costs.envs.${v.env}`)}
-            </dt>
+            </Tip>
             <dd className="mt-1 text-xl font-semibold text-fg tabular-nums">{f.usd(v.value)}</dd>
             <dd className="text-xs text-fg-muted tabular-nums">{f.rate(shareOf(v.value, total))}</dd>
-          </div>
+          </HelpCard>
         ))}
       </dl>
-    </section>
+    </HelpCard>
   );
 }
 
@@ -677,9 +706,10 @@ export function TrendPanel({ d, t, f, locale, now = Date.now(), env = 'all', vie
   const view0 = trendSeries(d, t, env, view);
   const daily = cap !== null && view0.budget ? dailyBudget(cap, d.budget.month) : null;
   return (
-    <section className="cost-panel p-5 sm:p-6" aria-label={view0.title} data-testid="costs-trend-panel" data-env={env} data-view={view} data-by-type={view0.byType ? 'true' : 'false'}>
+    <HelpCard help="costs.trend" className="cost-panel p-5 sm:p-6" aria-label={view0.title} data-testid="costs-trend-panel" data-env={env} data-view={view} data-by-type={view0.byType ? 'true' : 'false'}>
       {/* Days on the viewer's calendar: drawn in UTC on the server, local straight after hydration */}
       <TrendChart
+        help="costs.trend"
         title={view0.title}
         days={d.trend.days}
         series={view0.series}
@@ -702,7 +732,7 @@ export function TrendPanel({ d, t, f, locale, now = Date.now(), env = 'all', vie
         testId="costs-trend"
       />
       {view0.note && <p className="mt-2 text-xs text-fg-muted" data-testid="costs-trend-scope-note">{view0.note}</p>}
-    </section>
+    </HelpCard>
   );
 }
 
@@ -712,9 +742,9 @@ function MoversTable({ title, rows, empty, testId, t, locale }: { t: Translator;
     <div className="min-w-0" data-testid={testId}>
       <h3 className="mb-2 text-sm font-semibold text-fg">{title}</h3>
       {rows.length === 0 ? (
-        <p className="cost-tile px-3 py-4 text-sm text-fg-muted" data-testid={`${testId}-empty`}>{empty}</p>
+        <p className="cost-tile px-3 py-4 text-sm text-fg-muted" data-testid={`${testId}-empty`} data-help-exempt="the empty state of a list in the Top movers card">{empty}</p>
       ) : (
-        <div className="cost-tile relative overflow-x-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-focus" tabIndex={0} role="region" aria-label={title}>
+        <div className="cost-tile relative overflow-x-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-focus" tabIndex={0} role="region" aria-label={title} data-help-exempt="the scroller of a table in the Top movers card">
           <table className="w-full text-sm">
             <caption className="sr-only">{title}</caption>
             <thead>
@@ -737,12 +767,12 @@ function MoversTable({ title, rows, empty, testId, t, locale }: { t: Translator;
                       <span className="block min-w-0 text-start font-medium text-fg"><TruncatedName name={label} /></span>
                       <span className="block text-xs text-fg-muted"><bdi>{t(`costs.products.${m.product}`)}</bdi><Sep locale={locale} />{envLabel(t, m.env)}</span>
                       <span className={`mt-1 flex flex-wrap items-baseline gap-x-3 tabular-nums sm:hidden ${DIRECTION_TEXT[dir]}`} data-testid="costs-mover-change-phone">
-                        <span className="whitespace-nowrap"><span aria-hidden="true">{DIRECTION_MARK[dir]} </span>{signed(m.change)}</span>
+                        <Tip help="costs.change" className="whitespace-nowrap"><span aria-hidden="true">{DIRECTION_MARK[dir]} </span>{signed(m.change)}</Tip>
                         <span className="whitespace-nowrap text-xs text-fg-muted">{t('costs.movers.perMonth', { value: signed(m.monthlyImpact) })}</span>
                       </span>
                     </th>
                     <td className={`hidden px-3 py-2 text-end tabular-nums whitespace-nowrap sm:table-cell ${DIRECTION_TEXT[dir]}`}>
-                      <span aria-hidden="true">{DIRECTION_MARK[dir]} </span>{signed(m.change)}
+                      <Tip help="costs.change"><span aria-hidden="true">{DIRECTION_MARK[dir]} </span>{signed(m.change)}</Tip>
                     </td>
                     <td className="hidden px-3 py-2 text-end text-fg-muted tabular-nums whitespace-nowrap sm:table-cell">{signed(m.monthlyImpact)}</td>
                   </tr>
@@ -759,13 +789,13 @@ function MoversTable({ title, rows, empty, testId, t, locale }: { t: Translator;
 export function MoversSection({ d, t, locale, env = 'all' }: { t: Translator; d: CostsDashboard; locale: string; env?: TrendEnv }) {
   const movers = moversFor(d, env);
   return (
-    <section className="cost-panel p-5 sm:p-6" aria-labelledby="costs-movers-title" data-testid="costs-movers">
+    <HelpCard help="costs.movers" className="cost-panel p-5 sm:p-6" aria-labelledby="costs-movers-title" data-testid="costs-movers">
       <h2 id="costs-movers-title" className={sectionTitle}>{t('costs.movers.title')}</h2>
       <p className={`${sectionNote} mb-4`} data-env={env}>{env === 'all' ? t('costs.movers.note') : t('costs.trendViews.moversNoteEnv', { env: t(`costs.envs.${env}`) })}</p>
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <MoversTable title={t('costs.movers.up')} rows={movers.up} empty={t('costs.movers.emptyUp')} testId="costs-movers-up" t={t} locale={locale} />
         <MoversTable title={t('costs.movers.down')} rows={movers.down} empty={t('costs.movers.emptyDown')} testId="costs-movers-down" t={t} locale={locale} />
       </div>
-    </section>
+    </HelpCard>
   );
 }

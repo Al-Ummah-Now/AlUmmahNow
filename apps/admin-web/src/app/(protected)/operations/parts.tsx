@@ -7,6 +7,9 @@ import { AdminApiError } from '@/lib/api/errors';
 import type { OpsEnv, OpsKind, OpsOverview, OpsResource } from '@/lib/api/ops-types';
 import type { Translator } from '@/i18n/translate';
 import { TAB_CHARTS, worstBacklog, type OpsFormats } from './model';
+import { HelpCard } from '@/components/help/HelpCard';
+import { ChartTips } from '@/components/help/Tip';
+import type { HelpId } from '@/lib/help/ids';
 
 export const ENV_ORDER: OpsEnv[] = ['production', 'stage', 'qa'];
 export function pillClass(active: boolean) {
@@ -15,13 +18,13 @@ export function pillClass(active: boolean) {
   }`;
 }
 
-function Tile({ label, value, sub, testId }: { label: string; value: string; sub?: string; testId: string }) {
+function Tile({ help, label, value, sub, testId }: { help: HelpId; label: string; value: string; sub?: string; testId: string }) {
   return (
-    <div className="rounded border border-border bg-surface-2 p-4">
+    <HelpCard as="div" help={help} className="rounded border border-border bg-surface-2 p-4">
       <dt className="text-sm text-fg-muted">{label}</dt>
       <dd className="mt-1 text-2xl font-semibold text-fg tabular-nums" data-testid={testId}>{value}</dd>
       {sub && <dd className="mt-1 text-xs text-fg-muted tabular-nums">{sub}</dd>}
-    </div>
+    </HelpCard>
   );
 }
 
@@ -32,12 +35,12 @@ export function Tiles({ o, t, f }: { o: OpsOverview; t: Translator; f: OpsFormat
   const worst = worstBacklog(o.queues.worst);
   return (
     <dl className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3" data-testid="ops-tiles">
-      <Tile label={t('operations.tiles.requests')} value={f.count(o.workers.requests)} sub={t('operations.tiles.before', { value: f.count(o.workers.requestsBefore) })} testId="ops-tile-requests" />
-      <Tile label={t('operations.tiles.errorRate')} value={pct(o.workers.errorRate)} sub={t('operations.tiles.before', { value: pct(o.workers.errorRateBefore) })} testId="ops-tile-error-rate" />
-      <Tile label={t('operations.tiles.cpuP99')} value={o.workers.cpuP99 === null ? t('operations.tiles.none') : f.us(o.workers.cpuP99)} testId="ops-tile-cpu" />
-      <Tile label={t('operations.tiles.d1Latency')} value={o.d1.latencyP99 === null ? t('operations.tiles.none') : f.ms(o.d1.latencyP99)} testId="ops-tile-d1" />
-      <Tile label={t('operations.tiles.worstQueue')} value={worst ? f.count(worst.backlog) : t('operations.tiles.none')} sub={worst?.name} testId="ops-tile-queue" />
-      <Tile label={t('operations.tiles.dlq')} value={f.count(o.queues.dlqMessages)} testId="ops-tile-dlq" />
+      <Tile help="operations.requests" label={t('operations.tiles.requests')} value={f.count(o.workers.requests)} sub={t('operations.tiles.before', { value: f.count(o.workers.requestsBefore) })} testId="ops-tile-requests" />
+      <Tile help="operations.error-rate" label={t('operations.tiles.errorRate')} value={pct(o.workers.errorRate)} sub={t('operations.tiles.before', { value: pct(o.workers.errorRateBefore) })} testId="ops-tile-error-rate" />
+      <Tile help="operations.cpu" label={t('operations.tiles.cpuP99')} value={o.workers.cpuP99 === null ? t('operations.tiles.none') : f.us(o.workers.cpuP99)} testId="ops-tile-cpu" />
+      <Tile help="operations.d1-latency" label={t('operations.tiles.d1Latency')} value={o.d1.latencyP99 === null ? t('operations.tiles.none') : f.ms(o.d1.latencyP99)} testId="ops-tile-d1" />
+      <Tile help="operations.worst-queue" label={t('operations.tiles.worstQueue')} value={worst ? f.count(worst.backlog) : t('operations.tiles.none')} sub={worst?.name} testId="ops-tile-queue" />
+      <Tile help="operations.dlq" label={t('operations.tiles.dlq')} value={f.count(o.queues.dlqMessages)} testId="ops-tile-dlq" />
     </dl>
   );
 }
@@ -50,11 +53,12 @@ export function ResourcesTable({ kind, resources, t, f }: { kind: OpsKind; resou
   const spark = (r: OpsResource) => {
     const max = Math.max(0, ...r.spark.values.map((v) => v ?? 0));
     return (
-      <span className="inline-flex h-6 items-end gap-0.5" aria-label={r.spark.values.map((v, i) => `${f.day(r.spark.days[i])}: ${fmt(v)}`).join(t('common.sep'))} role="img">
-        {r.spark.values.map((v, i) => (
-          <span key={r.spark.days[i]} className="w-1.5 bg-accent" style={{ height: `${max > 0 && v ? Math.max(8, (v / max) * 100) : 4}%`, opacity: v ? 1 : 0.3 }} />
-        ))}
-      </span>
+      <ChartTips as="span" help="operations.spark" className="inline-flex h-6 items-end gap-0.5">
+        {r.spark.values.map((v, i) => {
+          const tip = `${f.day(r.spark.days[i])}: ${fmt(v)}`;
+          return <span key={r.spark.days[i]} role="img" aria-label={tip} data-tip={tip} tabIndex={i === 0 ? 0 : -1} className="w-1.5 bg-accent" style={{ height: `${max > 0 && v ? Math.max(8, (v / max) * 100) : 4}%`, opacity: v ? 1 : 0.3 }} />;
+        })}
+      </ChartTips>
     );
   };
   return (

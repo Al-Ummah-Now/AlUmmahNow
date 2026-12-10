@@ -5,6 +5,7 @@ import { dateTimeFormat, numberFormat } from '@al-ummah/shared-types';
 import { StackedBarChart, type StackedSeries } from '@/components/charts/StackedBarChart';
 import { opsFormats } from '../operations/model';
 import { localTrend, todayHoldsNextUtcDay, utcDates, utcDaysPhrase } from './model';
+import type { HelpId } from '@/lib/help/ids';
 
 const noSubscribe = () => () => {};
 const viewerZone = () => {
@@ -50,7 +51,10 @@ export function TrendChart({
   axisUnit,
   text,
   testId,
+  help,
 }: {
+  /** The chart's help id: its marks' tooltips link there. */
+  help?: HelpId;
   days: readonly string[];
   series: readonly StackedSeries[];
   /** The page's clock (ms), so the server and the first client render agree. */
@@ -79,6 +83,7 @@ export function TrendChart({
   return (
     <div data-zone={zone} data-testid={`${testId}-local`}>
       <StackedBarChart
+        help={help}
         title={title}
         days={local.days}
         series={series.map((s) => ({ ...s, values: byKey.get(s.key) ?? [] }))}

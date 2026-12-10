@@ -20,6 +20,8 @@ import { cancelCaptionJob, cancelDuplicateCaptionJobs, retryCaptionJob, type Cap
 import { languageName } from '@/app/(protected)/errors/ui';
 import { ActionFeedback, ConfirmDialog, useContentAction } from './actions';
 import { Chip, smallButtonClass, thClass, tdClass, wideOnly, tableWrapClass, type ChipTone } from './parts';
+import { HelpCard } from '@/components/help/HelpCard';
+import type { HelpId } from '@/lib/help/ids';
 
 /** How often the table re-reads while a job runs. */
 const REFRESH_MS = 15_000;
@@ -33,13 +35,13 @@ const TONE: Record<Shown, ChipTone> = { queued: 'neutral', waiting_budget: 'warn
 /** Cents for the budget; a job's spend is often a fraction of a cent, so it shows four places. */
 const money = (locale: string, usd: number, places = 2) => formatMoney(locale as 'en', usd, 'USD', { minimumFractionDigits: places, maximumFractionDigits: places });
 
-function Tile({ label, children, help, testId }: { label: string; children: React.ReactNode; help?: React.ReactNode; testId: string }) {
+function Tile({ help, label, children, note, testId }: { help: HelpId; label: string; children: React.ReactNode; note?: React.ReactNode; testId: string }) {
   return (
-    <div className="min-w-0 rounded-lg border border-border bg-surface p-4" data-testid={testId}>
+    <HelpCard as="div" help={help} className="min-w-0 rounded-lg border border-border bg-surface p-4" data-testid={testId}>
       <p className="text-sm text-fg-muted">{label}</p>
       <div className="mt-1 text-lg font-semibold text-fg tabular-nums [overflow-wrap:anywhere]">{children}</div>
-      {help && <p className="mt-1 text-xs text-fg-subtle">{help}</p>}
-    </div>
+      {note && <p className="mt-1 text-xs text-fg-subtle">{note}</p>}
+    </HelpCard>
   );
 }
 
@@ -69,7 +71,7 @@ export function CaptionJobsSummary({ view, canManage }: { view: CaptionJobsView;
   return (
     <section aria-label={t('captionJobs.summaryLabel')} className="mb-6" data-testid="caption-jobs-summary">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Tile label={t('captionJobs.spentToday')} testId="caption-jobs-spent">
+        <Tile help="operations.caption-spend" label={t('captionJobs.spentToday')} testId="caption-jobs-spent">
           {view.spentTodayUsd === null ? (
             <span className="text-fg-muted">{t('captionJobs.spendUnknown')}</span>
           ) : (
@@ -79,21 +81,22 @@ export function CaptionJobsSummary({ view, canManage }: { view: CaptionJobsView;
           )}
         </Tile>
         <Tile
+          help="operations.caption-cap"
           label={t(monthOnly ? 'captionJobs.monthlyCap' : 'captionJobs.dailyCap')}
-          help={monthOnly ? t('captionJobs.monthlyCapHelp') : t('captionJobs.dailyCapHelp', { monthly: money(locale, view.monthlyBudgetUsd), days: formatNumber(view.dailyShare ?? 30, locale) })}
+          note={monthOnly ? t('captionJobs.monthlyCapHelp') : t('captionJobs.dailyCapHelp', { monthly: money(locale, view.monthlyBudgetUsd), days: formatNumber(view.dailyShare ?? 30, locale) })}
           testId="caption-jobs-cap"
         >
           {money(locale, view.dailyCapUsd)}
         </Tile>
-        <Tile label={t('captionJobs.resets')} help={t(monthOnly ? 'captionJobs.resetsMonthHelp' : 'captionJobs.resetsHelp')} testId="caption-jobs-reset">
+        <Tile help="operations.caption-reset" label={t('captionJobs.resets')} note={t(monthOnly ? 'captionJobs.resetsMonthHelp' : 'captionJobs.resetsHelp')} testId="caption-jobs-reset">
           <LocalTime value={view.resetsAt} withTime />
         </Tile>
-        <Tile label={t('captionJobs.waiting')} testId="caption-jobs-waiting">
+        <Tile help="operations.caption-waiting" label={t('captionJobs.waiting')} testId="caption-jobs-waiting">
           {formatNumber(view.counts.waiting_budget ?? 0, locale)}
         </Tile>
       </div>
       {view.duplicates > 0 && (
-        <div className="mt-3 flex flex-col gap-2 rounded-lg border border-border bg-surface-2 p-3 sm:flex-row sm:items-center sm:justify-between" data-testid="caption-jobs-duplicates">
+        <HelpCard as="div" help="operations.caption-duplicates" className="mt-3 flex flex-col gap-2 rounded-lg border border-border bg-surface-2 p-3 sm:flex-row sm:items-center sm:justify-between" data-testid="caption-jobs-duplicates">
           <p className="text-sm text-fg">
             <span className="font-medium">{t('captionJobs.duplicates')}: </span>
             <span className="tabular-nums" data-testid="caption-jobs-duplicates-count">{formatNumber(view.duplicates, locale)}</span>
@@ -104,7 +107,7 @@ export function CaptionJobsSummary({ view, canManage }: { view: CaptionJobsView;
               {action.busy === 'caption-duplicates' ? t('content.working') : t('captionJobs.cancelDuplicates')}
             </button>
           )}
-        </div>
+        </HelpCard>
       )}
       <div className="mt-3">
         <ActionFeedback error={action.error} message={action.message} />
@@ -129,7 +132,7 @@ function StatusCell({ job, resetsAt }: { job: AdminCaptionJob; resetsAt: string 
   const shown = shownStatus(job.status);
   return (
     <div className="flex flex-col items-start gap-1">
-      <Chip tone={TONE[shown]} testId="caption-job-status">
+      <Chip tone={TONE[shown]} testId="caption-job-status" help="operations.caption-status">
         {shown === 'running' && <span aria-hidden="true" className="me-1 inline-block h-2 w-2 rounded-full bg-current animate-pulse" />}
         {t(`captionJobs.statuses.${shown}`)}
       </Chip>

@@ -4,6 +4,8 @@ import { helpAreas } from '@/lib/help/content';
 import { HelpSearch } from '@/components/help/HelpSearch';
 import { matchHelp, type HelpSearchItem } from '@/lib/help/search';
 import { HelpFooterNote } from '@/components/help/HelpGuide';
+import { HELP_ITEM_AREAS } from '@/lib/help/ids';
+import { helpItemAreaText, helpItemSearch, helpItemSections } from '@/lib/help/items';
 
 /**
  * The admin guide (wiki AUN-ADMIN-HELP): every settings area of the videos admin, searchable.
@@ -14,7 +16,8 @@ export default async function AdminHelpPage({ searchParams }: { searchParams: Pr
   const raw = (await searchParams).q;
   const q = (Array.isArray(raw) ? raw[0] : raw)?.trim().slice(0, 200) ?? '';
   const areas = helpAreas(locale);
-  const items: HelpSearchItem[] = areas.flatMap((a) => a.settings.map((s) => ({ href: s.href, label: s.label, area: a.title, summary: s.summary })));
+  // Settings, then every card and sign (owner rule 2026-12-09: each card's "!" links into the guide)
+  const items: HelpSearchItem[] = [...areas.flatMap((a) => a.settings.map((s) => ({ href: s.href, label: s.label, area: a.title, summary: s.summary }))), ...helpItemSearch(t)];
   const matches = q ? matchHelp(items, q) : [];
 
   return (
@@ -57,6 +60,21 @@ export default async function AdminHelpPage({ searchParams }: { searchParams: Pr
             </div>
           </li>
         ))}
+        {HELP_ITEM_AREAS.map((a) => {
+          const text = helpItemAreaText(t, a);
+          return (
+            <li key={a} className="aun-card-pad bg-surface border border-border flex flex-col rounded-[var(--aun-radius-card)]" data-testid="help-area-card" data-area={a} data-help-exempt="the guide's own index: the card is the help">
+              <h2 className="text-lg font-semibold text-fg">{text.title}</h2>
+              <p className="mt-1 text-sm text-fg-muted">{t('help.ui.itemCount', { count: helpItemSections(t, a).length })}</p>
+              <p className="mt-3 text-sm text-fg">{text.intro}</p>
+              <div className="aun-actions mt-auto pt-4">
+                <Link href={`/help/${a}`} className="aun-btn aun-btn-filled" aria-label={`${t('adminHelp.openArea')}: ${text.title}`}>
+                  {t('adminHelp.openArea')}
+                </Link>
+              </div>
+            </li>
+          );
+        })}
       </ul>
       <HelpFooterNote />
     </div>

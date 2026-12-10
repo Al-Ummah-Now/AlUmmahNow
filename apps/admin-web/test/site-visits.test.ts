@@ -7,7 +7,7 @@
 import { before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import * as React from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { renderStatic } from './support/render';
 import { CLIENT_SURFACES, DEVICE_CLASSES, LANDING_KINDS } from '@al-ummah/shared-types';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
@@ -63,7 +63,7 @@ const report: SiteVisitsReport = {
 };
 
 function render(r: SiteVisitsReport, locale: 'en' | 'ar' = 'en') {
-  return renderToStaticMarkup(
+  return renderStatic(
     React.createElement(SiteVisitsPanel as unknown as React.FC<Parameters<Panel>[0]>, { report: r, t: createTranslator(locale), locale }),
   );
 }

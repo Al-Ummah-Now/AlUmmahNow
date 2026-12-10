@@ -19,6 +19,7 @@ import { useConfirm } from '@/components/content/actions';
 import { removeFixedCost, saveFixedCost } from '@/lib/api/costs';
 import { opsFormats } from '../operations/model';
 import { FeedbackLine, useCostAction } from './useCostAction';
+import { HelpCard } from '@/components/help/HelpCard';
 
 const labelClass = 'block text-sm font-medium text-fg';
 const helpClass = 'mt-1 block text-xs text-fg-muted';
@@ -102,26 +103,26 @@ export function FixedCosts({ items, mtd, projected, canManage, now }: { items: F
   const errorLine = (k: Field) => errors[k] && <span id={`${ids}-${k}-error`} className="mt-1 block text-xs text-danger-fg" data-testid={`costs-fixed-${k}-error`}>{errors[k]}</span>;
 
   return (
-    <section id="fixed-costs" className="cost-panel min-w-0 scroll-mt-6 p-5 sm:p-6" aria-labelledby="costs-fixed-title" data-testid="costs-fixed">
+    <HelpCard help="costs.fixed" id="fixed-costs" className="cost-panel min-w-0 scroll-mt-6 p-5 sm:p-6" aria-labelledby="costs-fixed-title" data-testid="costs-fixed">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="max-w-2xl">
           <h2 id="costs-fixed-title" className="text-lg font-semibold text-fg">{t('costs.fixed.title')}</h2>
           <p className="mt-1 text-sm text-fg-muted">{t('costs.fixed.note')}</p>
         </div>
         <dl className="flex flex-wrap gap-3">
-          <div className="cost-tile px-4 py-2">
+          <HelpCard as="div" help="costs.fixed-mtd" className="cost-tile px-4 py-2">
             <dt className="text-xs text-fg-muted">{t('costs.fixed.mtd')}</dt>
             <dd className="text-lg font-semibold text-fg tabular-nums" data-testid="costs-fixed-mtd">{f.usd(mtd)}</dd>
-          </div>
-          <div className="cost-tile px-4 py-2">
+          </HelpCard>
+          <HelpCard as="div" help="costs.fixed-projected" className="cost-tile px-4 py-2">
             <dt className="text-xs text-fg-muted">{t('costs.fixed.projected')}</dt>
             <dd className="text-lg font-semibold text-fg tabular-nums" data-testid="costs-fixed-projected">{f.usd(projected)}</dd>
-          </div>
+          </HelpCard>
         </dl>
       </div>
 
       {items.length === 0 ? (
-        <p className="cost-tile mt-4 px-3 py-4 text-sm text-fg-muted" data-testid="costs-fixed-empty">{canManage ? t('costs.fixed.emptyManage') : t('costs.fixed.empty')}</p>
+        <p className="cost-tile mt-4 px-3 py-4 text-sm text-fg-muted" data-testid="costs-fixed-empty" data-help-exempt="the empty state of the Fixed costs card">{canManage ? t('costs.fixed.emptyManage') : t('costs.fixed.empty')}</p>
       ) : (
         <ul className="mt-4 grid grid-cols-1 gap-2 lg:grid-cols-2" data-testid="costs-fixed-list">
           {items.map((c) => {
@@ -209,6 +210,6 @@ export function FixedCosts({ items, mtd, projected, canManage, now }: { items: F
       )}
       {!canManage && <div className="mt-3"><FeedbackLine feedback={feedback} testId="costs-fixed-feedback" /></div>}
       {dialog}
-    </section>
+    </HelpCard>
   );
 }

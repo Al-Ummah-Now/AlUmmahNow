@@ -205,7 +205,7 @@ export function HelpTip({ id, className = '', context }: { id: string; className
         </p>
         {tip.tipCaution && (
           <p className="aun-help-caution" data-testid="help-tip-caution">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" data-help-exempt="inside a help bubble, named by its caution label">
               <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
               <path d="M12 9v4M12 17h.01" />
             </svg>
@@ -217,7 +217,7 @@ export function HelpTip({ id, className = '', context }: { id: string; className
         )}
         <a className="aun-help-more" href={tip.href} data-testid="help-tip-more">
           {t('adminHelp.learnMore')}
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" data-help-exempt="the arrow of the Learn more link">
             <path d="M5 12h14M13 6l6 6-6 6" />
           </svg>
         </a>

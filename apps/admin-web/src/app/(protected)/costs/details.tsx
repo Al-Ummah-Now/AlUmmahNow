@@ -13,6 +13,9 @@ import Link from '@/components/AppLink';
 import { TruncatedName } from '@/components/TruncatedName';
 import type { Translator } from '@/i18n/translate';
 import { linkClass } from '@/components/ui';
+import { HelpCard } from '@/components/help/HelpCard';
+import { ChartTips, Tip } from '@/components/help/Tip';
+import type { HelpId } from '@/lib/help/ids';
 import { billLine, toMeterUnit, CF_METERS, CF_PRODUCT_METERS, type CfMeterKey } from '@al-ummah/shared-types';
 import type { CostCloudflareLine, CostContainerApp, CostDriver, CostsDashboard } from '@/lib/api/costs-types';
 import type { OpsFormats } from '../operations/model';
@@ -115,9 +118,14 @@ function IncludedCell({ line, t, f, align = 'end' }: Common & { line: CostCloudf
     <>
       <span className="block tabular-nums text-fg-muted whitespace-nowrap">{allowance(line, t, f)}</span>
       {/* How much of the allowance is used: past it, the meter bills */}
-      <span className={`cost-bar-track mt-1 block h-1 w-20 overflow-hidden ${align === 'end' ? 'ms-auto' : ''}`} aria-hidden="true">
-        <span className="block h-full" style={{ width: `${past * 100}%`, background: over ? 'var(--danger-fg)' : past >= 0.8 ? 'var(--warning-fg)' : 'var(--success-fg)' }} />
-      </span>
+      <Tip
+        help="costs.allowance-bar"
+        icon
+        detail={use ? t(use.basis === 'account' ? 'costs.cloudflare.usedShareAccount' : 'costs.cloudflare.usedShareOurs', { value: f.percent(Math.floor(use.share * 1000) / 1000) }) : allowance(line, t, f)}
+        className={`cost-bar-track mt-1 block h-1 w-20 overflow-hidden ${align === 'end' ? 'ms-auto' : ''}`}
+      >
+        <span aria-hidden="true" className="block h-full" style={{ width: `${past * 100}%`, background: over ? 'var(--danger-fg)' : past >= 0.8 ? 'var(--warning-fg)' : 'var(--success-fg)' }} />
+      </Tip>
       {use && (
         <span className={`mt-0.5 block text-xs tabular-nums ${over ? 'text-danger-fg' : use.share >= 0.8 ? 'text-warning-fg' : 'text-fg-muted'}`} data-testid="costs-cf-allowance" data-basis={use.basis}>
           {/* Far past the allowance a percentage reads badly (7,455% used), so it says how many times over;
@@ -163,7 +171,7 @@ function AccountBillingTable({ d, t, f }: Common & { d: CostsDashboard }) {
     : null;
   const money = (value: number | null) => value === null || !bill.currency ? '—' : bill.currency === 'USD' ? f.usd(value) : `${f.gb(value)} ${bill.currency}`;
   return (
-    <section className="cost-panel min-w-0 p-5 sm:p-6" aria-labelledby="costs-billing-title">
+    <HelpCard help="costs.billing" className="cost-panel min-w-0 p-5 sm:p-6" aria-labelledby="costs-billing-title">
       <h2 id="costs-billing-title" className={sectionTitle}>{t('costs.cloudflare.billingTitle')}</h2>
       <p className={sectionNote}>{t('costs.cloudflare.billingPeriod', { start: f.day(bill.start), end: f.day(new Date(Date.parse(bill.end) - 1).toISOString()) })}</p>
       {bill.analyticsCycleDay !== undefined && <p className={sectionNote}>{t('costs.cloudflare.billingAnalytics')}</p>}
@@ -210,7 +218,7 @@ function AccountBillingTable({ d, t, f }: Common & { d: CostsDashboard }) {
           </tfoot>
         </table>
       </div>
-    </section>
+    </HelpCard>
   );
 }
 
@@ -230,32 +238,32 @@ export function CloudflarePanel({ d, t, f }: Common & { d: CostsDashboard }) {
   return (
     <>
     <AccountBillingTable d={d} t={t} f={f} />
-    <section id="cloudflare" className="cost-panel min-w-0 scroll-mt-6 p-5 sm:p-6" aria-labelledby="costs-cf-title" data-testid="costs-cloudflare">
+    <HelpCard help="costs.cloudflare" id="cloudflare" className="cost-panel min-w-0 scroll-mt-6 p-5 sm:p-6" aria-labelledby="costs-cf-title" data-testid="costs-cloudflare">
       <h2 id="costs-cf-title" className={sectionTitle}>{t('costs.cloudflare.projectTitle')}</h2>
       <p className={sectionNote}>{t('costs.cloudflare.note')}</p>
 
       <dl className={`mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 ${accountBilled !== null ? 'xl:grid-cols-4' : 'xl:grid-cols-3'}`}>
-        <div className="cost-tile p-4">
+        <HelpCard as="div" help="costs.cf-billed" className="cost-tile p-4">
           <dt className="text-sm text-fg-muted">{t('costs.cloudflare.billedMtd')}</dt>
           <dd className="mt-1 text-2xl font-semibold text-fg tabular-nums" data-testid="costs-cf-billed">{f.usd(cf.billedMtd)}</dd>
           <dd className="mt-1 text-xs text-fg-muted">{t('costs.cloudflare.billedSub')}</dd>
-        </div>
-        <div className="cost-tile p-4">
+        </HelpCard>
+        <HelpCard as="div" help="costs.cf-list" className="cost-tile p-4">
           <dt className="text-sm text-fg-muted">{t('costs.cloudflare.listMtd')}</dt>
           <dd className="mt-1 text-2xl font-semibold text-fg-muted tabular-nums" data-testid="costs-cf-list">{f.usd(cf.listMtd)}</dd>
           <dd className="mt-1 text-xs text-fg-muted">{t('costs.cloudflare.listSub')}</dd>
-        </div>
-        <div className="cost-tile p-4">
+        </HelpCard>
+        <HelpCard as="div" help="costs.cf-projected" className="cost-tile p-4">
           <dt className="text-sm text-fg-muted">{t('costs.cloudflare.billedProjected')}</dt>
           <dd className="mt-1 text-2xl font-semibold text-fg tabular-nums" data-testid="costs-cf-projected">{f.usd(cf.billedProjected)}</dd>
           <dd className="mt-1 text-xs text-fg-muted">{t('costs.cloudflare.projectedSub')}</dd>
-        </div>
+        </HelpCard>
         {accountBilled !== null && (
-          <div className="cost-tile p-4">
+          <HelpCard as="div" help="costs.cf-account" className="cost-tile p-4">
             <dt className="text-sm text-fg-muted">{t('costs.cloudflare.accountBilled')}</dt>
             <dd className="mt-1 text-2xl font-semibold text-fg tabular-nums" data-testid="costs-cf-account-billed">{f.usd(accountBilled)}</dd>
             <dd className="mt-1 text-xs text-fg-muted">{t('costs.cloudflare.accountBilledSub', { value: f.usd(Math.max(0, accountBilled - cf.billedMtd)) })}</dd>
-          </div>
+          </HelpCard>
         )}
       </dl>
 
@@ -355,7 +363,7 @@ export function CloudflarePanel({ d, t, f }: Common & { d: CostsDashboard }) {
           </ul>
         </div>
       )}
-    </section>
+    </HelpCard>
     <ContainersPanel d={d} t={t} f={f} />
     </>
   );
@@ -370,22 +378,22 @@ export function ContainersPanel({ d, t, f }: Common & { d: CostsDashboard }) {
   const gb = (v: number) => t('costs.cloudflare.gbAmount', { value: f.gb(v) });
   const egressElsewhere = (a: CostContainerApp) => a.egressGb.oc_kr_tw + a.egressGb.other;
   return (
-    <section id="containers" className="cost-panel min-w-0 scroll-mt-6 p-5 sm:p-6" aria-labelledby="costs-containers-title" data-testid="costs-containers">
+    <HelpCard help="costs.containers" id="containers" className="cost-panel min-w-0 scroll-mt-6 p-5 sm:p-6" aria-labelledby="costs-containers-title" data-testid="costs-containers">
       <h2 id="costs-containers-title" className={sectionTitle}>{t('costs.containers.title')}</h2>
       <p className={sectionNote}>{t('costs.containers.note')}</p>
       {apps.length === 0 ? (
-        <p className="cost-tile mt-4 px-3 py-4 text-sm text-fg-muted" data-testid="costs-containers-empty">{t('costs.containers.empty')}</p>
+        <p className="cost-tile mt-4 px-3 py-4 text-sm text-fg-muted" data-testid="costs-containers-empty" data-help-exempt="the empty state of the Containers card">{t('costs.containers.empty')}</p>
       ) : (
         <>
           <dl className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
             {byEnv.map((e) => (
-              <div key={e.env} className="cost-tile p-4" data-testid="costs-containers-env" data-env={e.env}>
-                <dt className="inline-flex items-center gap-1.5 text-sm text-fg-muted">
+              <HelpCard as="div" help="costs.containers-env" key={e.env} className="cost-tile p-4" data-testid="costs-containers-env" data-env={e.env}>
+                <Tip as="dt" help="costs.env-colours" className="inline-flex items-center gap-1.5 text-sm text-fg-muted">
                   <span aria-hidden="true" className="inline-block h-2 w-2 rounded-full" style={{ background: TREND_COLOR[e.env] }} />
                   {t(`costs.envs.${e.env}`)}
-                </dt>
+                </Tip>
                 <dd className="mt-1 text-xl font-semibold text-fg tabular-nums">{f.usd(e.usd)}</dd>
-              </div>
+              </HelpCard>
             ))}
           </dl>
           <ul className="mt-4 space-y-3 sm:hidden" data-testid="costs-containers-cards">
@@ -394,10 +402,10 @@ export function ContainersPanel({ d, t, f }: Common & { d: CostsDashboard }) {
                 {/* The name has the card's whole width (the three apps differ only at the end); env and price under it */}
                 <p className="min-w-0 font-medium text-fg"><TruncatedName name={a.app} /></p>
                 <p className="mt-1 flex items-baseline justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-fg-muted">
+                  <Tip help="costs.env-colours" className="inline-flex items-center gap-1.5 text-fg-muted">
                     <span aria-hidden="true" className="inline-block h-2 w-2 rounded-full" style={{ background: TREND_COLOR[a.env] }} />
                     {t(`costs.envs.${a.env}`)}
-                  </span>
+                  </Tip>
                   <span className="shrink-0 font-medium tabular-nums text-fg">{f.usd(a.listUsd)}</span>
                 </p>
                 <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
@@ -430,10 +438,10 @@ export function ContainersPanel({ d, t, f }: Common & { d: CostsDashboard }) {
                     {/* The environment under the name: one column fewer, so the table fits in Arabic */}
                     <th scope="row" className="w-full min-w-[10rem] max-w-0 px-3 py-2.5 text-start font-normal text-fg">
                       <TruncatedName name={a.app} />
-                      <span className="mt-0.5 flex items-center gap-1.5 whitespace-nowrap text-xs text-fg-muted">
+                      <Tip className="mt-0.5 flex w-fit items-center gap-1.5 whitespace-nowrap text-xs text-fg-muted" help="costs.env-colours">
                         <span aria-hidden="true" className="inline-block h-2 w-2 rounded-full" style={{ background: TREND_COLOR[a.env] }} />
                         {t(`costs.envs.${a.env}`)}
-                      </span>
+                      </Tip>
                     </th>
                     {/* Numbers only: the unit is in the column's header */}
                     <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg">{f.countNoun(a.vcpuS)}</td>
@@ -450,7 +458,7 @@ export function ContainersPanel({ d, t, f }: Common & { d: CostsDashboard }) {
           <p className="mt-3 text-xs text-balance text-fg-muted">{t('costs.containers.egressNote')}</p>
         </>
       )}
-    </section>
+    </HelpCard>
   );
 }
 
@@ -459,7 +467,7 @@ export function DriversSection({ d, t, f, env = 'all', view = 'resource' }: Comm
   const spikes = spikesFor(d, env);
   const envName = env === 'all' ? '' : t(`costs.envs.${env}`);
   return (
-    <section id="drivers" className="cost-panel min-w-0 scroll-mt-6 p-5 sm:p-6" aria-labelledby="costs-drivers-title" data-testid="costs-drivers" data-env={env} data-view={view}>
+    <HelpCard help="costs.drivers" id="drivers" className="cost-panel min-w-0 scroll-mt-6 p-5 sm:p-6" aria-labelledby="costs-drivers-title" data-testid="costs-drivers" data-env={env} data-view={view}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="max-w-3xl">
           <h2 id="costs-drivers-title" className={sectionTitle}>{t('costs.drivers.title')}</h2>
@@ -470,15 +478,15 @@ export function DriversSection({ d, t, f, env = 'all', view = 'resource' }: Comm
         )}
       </div>
       {rows.length === 0 ? (
-        <p className="cost-tile mt-4 px-3 py-4 text-sm text-fg-muted" data-testid="costs-drivers-empty">{env === 'all' ? t('costs.drivers.empty') : t('costs.trendViews.driversEmptyEnv', { env: envName })}</p>
+        <p className="cost-tile mt-4 px-3 py-4 text-sm text-fg-muted" data-testid="costs-drivers-empty" data-help-exempt="the empty state of the Biggest drivers card">{env === 'all' ? t('costs.drivers.empty') : t('costs.trendViews.driversEmptyEnv', { env: envName })}</p>
       ) : view === 'type' ? (
-        <DriverGroups groups={groupByKind(rows)} by="type" label={(k) => t(`costs.trendViews.kinds.${k}`)} color={(k) => KIND_COLOR[k]} t={t} f={f} />
+        <DriverGroups groups={groupByKind(rows)} by="type" label={(k) => t(`costs.trendViews.kinds.${k}`)} color={(k) => KIND_COLOR[k]} colours="costs.type-colours" t={t} f={f} />
       ) : view === 'env' ? (
-        <DriverGroups groups={groupByEnv(rows)} by="env" label={(k) => t(`costs.envs.${k}`)} color={(k) => TREND_COLOR[k]} t={t} f={f} />
+        <DriverGroups groups={groupByEnv(rows)} by="env" label={(k) => t(`costs.envs.${k}`)} color={(k) => TREND_COLOR[k]} colours="costs.env-colours" t={t} f={f} />
       ) : (
         <DriverList rows={rows} label={t('costs.drivers.title')} testId="costs-drivers" t={t} f={f} />
       )}
-    </section>
+    </HelpCard>
   );
 }
 
@@ -495,15 +503,15 @@ function DriverList({ rows, label, testId, nested = false, t, f }: Common & { ro
                 <span className="min-w-0"><TruncatedName name={r.name} /></span>
                 <span className="shrink-0 text-xs font-normal text-fg-muted"><bdi>{t(`operations.tabs.${r.kind}`)}</bdi></span>
               </p>
-              <p className="mt-1 inline-flex items-center gap-1.5 text-fg-muted">
+              <Tip as="p" help="costs.env-colours" className="mt-1 inline-flex items-center gap-1.5 text-fg-muted">
                 <span aria-hidden="true" className="inline-block h-2 w-2 rounded-full" style={{ background: TREND_COLOR[r.env] }} />
                 {t(`costs.envs.${r.env}`)}
-              </p>
+              </Tip>
               {r.spike && (
                 <p className="mt-2">
-                  <span className="inline-block rounded-full border border-danger-border bg-danger-bg px-2 py-0.5 text-xs text-danger-fg">
+                  <Tip help="costs.jump" className="inline-block rounded-full border border-danger-border bg-danger-bg px-2 py-0.5 text-xs text-danger-fg">
                     {t('costs.drivers.jump', { value: f.usd(r.spike.cost), baseline: f.usd(r.spike.baseline) })}
-                  </span>
+                  </Tip>
                 </p>
               )}
               <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2">
@@ -547,16 +555,16 @@ function DriverList({ rows, label, testId, nested = false, t, f }: Common & { ro
                         <span className="shrink-0 text-xs text-fg-muted"><bdi>{t(`operations.tabs.${r.kind}`)}</bdi></span>
                       </div>
                       {r.spike && (
-                        <span className="mt-1 inline-block rounded-full border border-danger-border bg-danger-bg px-2 py-0.5 text-xs text-danger-fg" data-testid="costs-driver-spike">
+                        <Tip help="costs.jump" className="mt-1 inline-block rounded-full border border-danger-border bg-danger-bg px-2 py-0.5 text-xs text-danger-fg" data-testid="costs-driver-spike">
                           {t('costs.drivers.jump', { value: f.usd(r.spike.cost), baseline: f.usd(r.spike.baseline) })}
-                        </span>
+                        </Tip>
                       )}
                     </th>
                     <td className="px-3 py-2.5">
-                      <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-fg-muted">
+                      <Tip help="costs.env-colours" className="inline-flex items-center gap-1.5 whitespace-nowrap text-fg-muted">
                         <span aria-hidden="true" className="inline-block h-2 w-2 rounded-full" style={{ background: TREND_COLOR[r.env] }} />
                         {t(`costs.envs.${r.env}`)}
-                      </span>
+                      </Tip>
                     </td>
                     <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg">{f.usd(r.mtdUsd)}</td>
                     <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg-muted">{t('costs.drivers.perMonth', { value: f.usd(r.idleMonthlyUsd) })}</td>
@@ -578,7 +586,7 @@ function DriverList({ rows, label, testId, nested = false, t, f }: Common & { ro
  * summary carries its count, month so far, idle floor, open jumps and its 14 days summed; opened, it
  * lists the group's resources as By resource does (cards on phones, the table from sm up).
  */
-function DriverGroups<K extends string>({ groups, by, label, color, t, f }: Common & { groups: DriverGroup<K>[]; by: 'type' | 'env'; label: (k: K) => string; color: (k: K) => string }) {
+function DriverGroups<K extends string>({ groups, by, label, color, colours, t, f }: Common & { groups: DriverGroup<K>[]; by: 'type' | 'env'; label: (k: K) => string; color: (k: K) => string; colours: HelpId }) {
   return (
     <ul className="mt-4 space-y-3" data-testid="costs-driver-groups" data-group-by={by}>
       {groups.map((g) => (
@@ -587,7 +595,7 @@ function DriverGroups<K extends string>({ groups, by, label, color, t, f }: Comm
             <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-5 gap-y-2 rounded p-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-focus [&::-webkit-details-marker]:hidden" data-testid="costs-driver-group-summary">
               <span className="flex min-w-0 flex-1 basis-56 items-center gap-2">
                 <span aria-hidden="true" className="inline-block text-fg-muted transition-transform group-open:rotate-90 rtl:-scale-x-100">▸</span>
-                <span aria-hidden="true" className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: color(g.key) }} />
+                <Tip help={colours} icon className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: color(g.key) }} />
                 <span className="min-w-0">
                   <span className="block font-medium text-fg"><bdi>{label(g.key)}</bdi></span>
                   <span className="block text-xs text-fg-muted" data-testid="costs-driver-group-count">
@@ -621,15 +629,28 @@ function DriverGroups<K extends string>({ groups, by, label, color, t, f }: Comm
   );
 }
 
-/** A driver's (or a group's) last 14 days as bars in its colour, each day in the label. */
-function Spark({ daily, color, f, sep }: { daily: CostDriver['daily']; color: string; f: OpsFormats; sep: string }) {
+/**
+ * A driver's (or a group's) last 14 days as bars in its colour. Each bar is a mark: hovered, focused
+ * (arrow keys move along) or tapped, it shows its day and amount.
+ */
+function Spark({ daily, color, f }: { daily: CostDriver['daily']; color: string; f: OpsFormats; sep?: string }) {
   const max = Math.max(0, ...daily.values);
-  const label = daily.values.map((v, i) => `${f.day(daily.days[i]!)}: ${f.usd(v)}`).join(sep);
   return (
-    <span className="inline-flex h-6 items-end gap-0.5" role="img" aria-label={label}>
-      {daily.values.map((v, i) => (
-        <span key={daily.days[i]} className="w-1.5 rounded-t-sm" style={{ height: `${max > 0 && v > 0 ? Math.max(8, (v / max) * 100) : 4}%`, background: color, opacity: v > 0 ? 1 : 0.3 }} />
-      ))}
-    </span>
+    <ChartTips as="span" help="costs.spark" className="inline-flex h-6 items-end gap-0.5">
+      {daily.values.map((v, i) => {
+        const tip = `${f.day(daily.days[i]!)}: ${f.usd(v)}`;
+        return (
+          <span
+            key={daily.days[i]}
+            role="img"
+            aria-label={tip}
+            data-tip={tip}
+            tabIndex={i === 0 ? 0 : -1}
+            className="w-1.5 rounded-t-sm"
+            style={{ height: `${max > 0 && v > 0 ? Math.max(8, (v / max) * 100) : 4}%`, background: color, opacity: v > 0 ? 1 : 0.3 }}
+          />
+        );
+      })}
+    </ChartTips>
   );
 }

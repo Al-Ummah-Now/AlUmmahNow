@@ -21,6 +21,8 @@ import { addRuns, ReadAgain } from './CostJobs';
 import { UserName } from '@/components/audit/UserName';
 import { fillNodes } from '@/components/audit/fill';
 import { LocalTime } from '@/components/LocalTime';
+import { HelpCard } from '@/components/help/HelpCard';
+import { Tip } from '@/components/help/Tip';
 
 const PROVIDERS: CostProvider[] = ['cloudflare', 'cloudflare_old', 'bunny', 'resend'];
 /** The Cloudflare account each Cloudflare token is for (the old one ran everything until the move, 2026-12-05). */
@@ -36,11 +38,11 @@ function ProviderMark({ provider }: { provider: CostProvider }) {
         ? 'M5 4h14v16H5zM5 9h14M5 15h14M9 4v16M15 4v16'
         : 'M3 6h18v12H3zM3 7l9 6 9-6';
   return (
-    <span aria-hidden="true" className="cost-tile inline-flex size-10 shrink-0 items-center justify-center text-fg">
-      <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+    <Tip help="costs.connection" icon className="cost-tile inline-flex size-10 shrink-0 items-center justify-center text-fg">
+      <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
         <path d={path} />
       </svg>
-    </span>
+    </Tip>
   );
 }
 
@@ -91,30 +93,30 @@ function ConnectionCard({ view, releaseInUse = false, jobs = [] }: { view: CostC
   const who: React.ReactNode = view.updatedByName || (view.updatedBy ? <UserName id={view.updatedBy} showEmail={false} /> : null);
 
   return (
-    <article id={`connection-${p}`} className="cost-panel flex min-w-0 scroll-mt-24 flex-col p-5" aria-labelledby={`${ids}-title`} data-testid={`costs-connection-${p}`} data-state={state}>
+    <HelpCard as="article" help="costs.connection" id={`connection-${p}`} className="cost-panel flex min-w-0 scroll-mt-24 flex-col p-5" aria-labelledby={`${ids}-title`} data-testid={`costs-connection-${p}`} data-state={state}>
       <div className="flex items-start gap-3">
         <ProviderMark provider={p} />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 id={`${ids}-title`} className="text-base font-semibold text-fg">{name}</h3>
-            <span className="rounded-full border border-border px-2 py-0.5 text-xs text-fg-muted">{p === 'cloudflare' ? t('costs.connections.required') : t('costs.connections.optional')}</span>
+            <Tip help="costs.connection-need" className="rounded-full border border-border px-2 py-0.5 text-xs text-fg-muted">{p === 'cloudflare' ? t('costs.connections.required') : t('costs.connections.optional')}</Tip>
           </div>
-          <p className="cost-pill cost-pill-wrap mt-2 text-balance" data-tone={p === 'cloudflare' || state !== 'unset' ? STATE_TONE[state] : undefined} data-testid={`costs-connection-${p}-status`}>
+          <Tip as="p" help="costs.connection-status" className="cost-pill cost-pill-wrap mt-2 text-balance" data-tone={p === 'cloudflare' || state !== 'unset' ? STATE_TONE[state] : undefined} data-testid={`costs-connection-${p}-status`}>
             <span aria-hidden="true" className={`cost-dot ${STATE_DOT[state]}`} />
             <span dir="auto">{statusText}</span>
-          </p>
+          </Tip>
         </div>
       </div>
 
       <p className="mt-3 text-sm text-fg-muted">{t(`costs.connections.about.${p}`)}</p>
       {ACCOUNT_OF[p] && (
         <p className="mt-1 text-xs text-fg-muted" data-testid={`costs-connection-${p}-account`}>
-          <span title={ACCOUNT_OF[p]}>{t('costs.connections.account', { id: shortAccountId(ACCOUNT_OF[p]!) })}</span>
+          <Tip help="costs.connection-account" detail={ACCOUNT_OF[p]}>{t('costs.connections.account', { id: shortAccountId(ACCOUNT_OF[p]!) })}</Tip>
         </p>
       )}
 
       {((view.set && view.updatedAt) || testLine) && (
-        <div className="cost-tile mt-3 space-y-1.5 p-3 text-xs">
+        <HelpCard as="div" help="costs.connection-test" className="cost-tile mt-3 space-y-1.5 p-3 text-xs">
           {/* Only a key that is set has a "set by" (a removed key keeps no author) */}
           {view.set && view.updatedAt && (
             <p className="text-fg-muted" data-testid={`costs-connection-${p}-set-by`}>
@@ -135,7 +137,7 @@ function ConnectionCard({ view, releaseInUse = false, jobs = [] }: { view: CostC
               )}
             </div>
           )}
-        </div>
+        </HelpCard>
       )}
       {!view.test && !fresh && state !== 'unset' && <p className="mt-2 text-xs text-fg-muted">{t('costs.connections.neverTested')}</p>}
 
@@ -203,7 +205,7 @@ function ConnectionCard({ view, releaseInUse = false, jobs = [] }: { view: CostC
         {/* The days this token gates, read again after a save or a test that passed, or by hand */}
         {(REREAD_CREDENTIALS as readonly string[]).includes(p) && state === 'set' && <ReadAgain credential={p} initial={jobs} canManage testId={`costs-connection-${p}-reread`} />}
       </div>
-    </article>
+    </HelpCard>
   );
 }
 

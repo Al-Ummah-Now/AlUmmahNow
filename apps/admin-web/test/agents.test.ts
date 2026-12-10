@@ -113,10 +113,12 @@ describe('Operations › Agents', () => {
     assert.match(render(el(AgentBlocksView, { blocks: null, canManage: false, setBlock: ok }), 'ar'), /تعذّر تحميل قائمة الحظر/);
   });
 
-  it('a blocked link-shaped app reads as its host, then its path, with the full id on hover', () => {
+  it('a blocked link-shaped app reads as its host, then its path, with the full id in its tooltip', () => {
     const blocks = [{ kind: 'client' as const, target: 'https://tools.example.org/oauth/client.json', by: 'admin1', at: '2026-12-01T10:00:00.000Z', reason: '' }];
     const html = render(el(AgentBlocksView, { blocks, canManage: false, setBlock: ok }));
-    assert.match(html, /title="https:\/\/tools\.example\.org\/oauth\/client\.json">tools\.example\.org</);
+    // The host is a focusable tooltip trigger (never a title= tooltip); its bubble holds the whole id
+    assert.match(html, /class="aun-tip [^"]*"[^>]*tabindex="0"[^>]*>tools\.example\.org<\/span><span id="[^"]+-pop" popover="manual"[^>]*>.*?https:\/\/tools\.example\.org\/oauth\/client\.json/);
+    assert.doesNotMatch(html, /title="https:/);
     assert.match(html, />\/oauth\/client\.json</);
   });
 

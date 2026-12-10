@@ -10,6 +10,7 @@ import type { CostsDashboard } from '@/lib/api/costs-types';
 import { pillClass } from '../operations/parts';
 import type { OpsFormats } from '../operations/model';
 import { scopeSummary, trendHref, TREND_ENVS, viewsFor, type TrendEnv, type TrendView } from './trendViews';
+import { HelpCard } from '@/components/help/HelpCard';
 
 function PillNav<K extends string>({ label, items, active, href, text, testId }: { label: string; items: readonly K[]; active: K; href: (k: K) => string; text: (k: K) => string; testId: string }) {
   return (
@@ -36,7 +37,7 @@ export function TrendToolbar({ d, t, f, env, view }: { d: CostsDashboard; t: Tra
     { key: 'jumps', label: t('costs.trendViews.jumps'), value: f.count(s.jumps), tone: s.jumps > 0 ? 'text-danger-fg' : 'text-fg' },
   ];
   return (
-    <section className="cost-panel p-4 sm:p-5" aria-label={t('costs.trendViews.label')} data-testid="costs-trend-toolbar" data-env={env} data-view={view}>
+    <HelpCard help="costs.trend-views" className="cost-panel p-4 sm:p-5" aria-label={t('costs.trendViews.label')} data-testid="costs-trend-toolbar" data-env={env} data-view={view}>
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="text-sm text-fg-muted" aria-hidden="true">{t('costs.trendViews.envLabel')}</span>
@@ -56,6 +57,6 @@ export function TrendToolbar({ d, t, f, env, view }: { d: CostsDashboard; t: Tra
           </div>
         ))}
       </dl>
-    </section>
+    </HelpCard>
   );
 }

@@ -15,6 +15,7 @@ import { ErrorAlert, cardClass } from '@/components/ui';
 import { TimeSeriesChart } from '@/components/charts/TimeSeriesChart';
 import { TAB_CHARTS, fillSeries, opsFormats, parseEnv, parseRange } from '../model';
 import { ENV_ORDER, EnvNav, ResourcesTable, loadError, pillClass } from '../parts';
+import { HelpCard } from '@/components/help/HelpCard';
 
 export const dynamic = 'force-dynamic';
 
@@ -85,13 +86,14 @@ export default async function OperationsKindPage({ params, searchParams }: PageP
           const result = seriesResults[i];
           const title = t(`operations.charts.${spec.label}`);
           if (result.status === 'rejected') {
-            return <div key={spec.metric} className={cardClass}><ErrorAlert testId={`ops-chart-${spec.metric}-error`}>{loadError(result.reason, t)}</ErrorAlert></div>;
+            return <HelpCard as="div" help="operations.metric-chart" key={spec.metric} className={cardClass}><ErrorAlert testId={`ops-chart-${spec.metric}-error`}>{loadError(result.reason, t)}</ErrorAlert></HelpCard>;
           }
           const series = result.value as Awaited<ReturnType<typeof getOpsSeries>>;
           const points = fillSeries(series, range, now);
           return (
-            <div key={spec.metric} className={cardClass}>
+            <HelpCard as="div" help="operations.metric-chart" key={spec.metric} className={cardClass}>
               <TimeSeriesChart
+                help="operations.metric-chart"
                 title={title}
                 points={points}
                 locale={locale}
@@ -101,15 +103,15 @@ export default async function OperationsKindPage({ params, searchParams }: PageP
                 labels={{ chart: title, table: t('operations.charts.table'), time: t('operations.charts.time'), value: title, empty: t('operations.charts.empty'), noValue: t('operations.charts.noValue') }}
                 testId={`ops-chart-${spec.metric}`}
               />
-            </div>
+            </HelpCard>
           );
         })}
       </section>
 
-      <section className={cardClass} aria-labelledby="ops-resources-title">
+      <HelpCard help="operations.resources" className={cardClass} aria-labelledby="ops-resources-title">
         <h2 id="ops-resources-title" className="text-lg font-semibold text-fg mb-3">{t('operations.resources.title')}</h2>
         {resources ? <ResourcesTable kind={kind} resources={resources} t={t} f={f} /> : <ErrorAlert testId="ops-resources-error">{loadError(resourcesResult.status === 'rejected' ? resourcesResult.reason : null, t)}</ErrorAlert>}
-      </section>
+      </HelpCard>
     </div>
   );
 }

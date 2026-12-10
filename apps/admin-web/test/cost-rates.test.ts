@@ -6,7 +6,7 @@ import Module from 'node:module';
 import { before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import * as React from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { renderStatic } from './support/render';
 import { costRatesView, COST_RATE_KEYS, type CostRatesSetting } from '@al-ummah/shared-types';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
@@ -93,7 +93,7 @@ describe('CostRatesForm', () => {
     ({ I18nProvider } = await import('../src/i18n/I18nProvider'));
   });
   const render = (locale: 'en' | 'ar', s: CostRatesSetting | null = setting) =>
-    renderToStaticMarkup(React.createElement(I18nProvider, { locale, theme: null, children: React.createElement(CostRatesForm, { view: costRatesView(s, NOW) }) } as never) as never);
+    renderStatic(React.createElement(I18nProvider, { locale, theme: null, children: React.createElement(CostRatesForm, { view: costRatesView(s, NOW) }) } as never) as never);
 
   it('lists every rate by group with built-in, effective and override, and the R2 change of 2027-03-15', () => {
     const html = render('en');
@@ -163,7 +163,7 @@ describe('AI spend by feature on Costs', () => {
     { feature: 'captions', todayUsd: 0, mtdUsd: 0.0004, todayNeurons: 0, mtdNeurons: 36, mtdCalls: 1 },
     { feature: 'something_new', todayUsd: 0, mtdUsd: 0.02, todayNeurons: 0, mtdNeurons: 1800, mtdCalls: 2 },
   ];
-  const render = (locale: 'en' | 'ar', list = rows) => renderToStaticMarkup(React.createElement(AiSpendPanel, { d: d(list), t: createTranslator(locale), f: opsFormats(locale), locale }) as never);
+  const render = (locale: 'en' | 'ar', list = rows) => renderStatic(React.createElement(AiSpendPanel, { d: d(list), t: createTranslator(locale), f: opsFormats(locale), locale }) as never);
 
   it('names Short suggestions and the other features, en and ar; an unknown feature shows its own name', () => {
     const html = render('en');
