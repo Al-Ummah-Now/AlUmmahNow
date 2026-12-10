@@ -11,7 +11,7 @@
  * service in wrangler (all environments), and report items with that retry
  * spec (docs/features/error-reporting.md).
  */
-import { ADMIN_JOB_PERMISSIONS, CHANNEL_MOVE_MAIL_EVENTS, hasContentPermission, type AdminContentPermission, type NeedsActionRetry, type NeedsActionStatus } from '@al-ummah/shared-types';
+import { ADMIN_JOB_PERMISSIONS, CHANNEL_MOVE_MAIL_EVENTS, COST_JOB_KINDS, hasContentPermission, type AdminContentPermission, type NeedsActionRetry, type NeedsActionStatus } from '@al-ummah/shared-types';
 import type { AdminBindings } from '../base/types';
 import { hasPermission, type Permission } from './roles';
 import { deliveryStatus, recordDelivery, type MailKind } from './contact-store';
@@ -300,7 +300,8 @@ export const BUILTIN_RETRIES: Record<string, (env: AdminBindings, args: Record<s
   },
   /** Runs a cost-monitor job that gave up again (COST-1, apps/cost-monitor src/jobs.ts): queued on its own queue. */
   'cost-job': async (env, args) => {
-    const kinds = ['hourly', 'daily', 'containers', 'bunny', 'resend', 'account'];
+    // Every job cost-monitor flags (shared-types COST_JOB_KINDS; ai and plans flag too)
+    const kinds: readonly string[] = COST_JOB_KINDS;
     if (!kinds.includes(args.job ?? '') || !args.at || Number.isNaN(Date.parse(args.at)) || (args.day !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(args.day))) {
       return { ok: false, status: 'dismissed', result: 'Not a cost job' };
     }

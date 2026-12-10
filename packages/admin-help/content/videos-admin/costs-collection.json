@@ -22,8 +22,8 @@
         "ar": "تعذّرت قراءة بعض أيام هذا الرقم من المزوّد، فهو لا يشملها. تُقرأ من جديد حين يُضبط المفتاح الناقص."
       },
       "what": {
-        "en": "The badge counts the days of the month the collector could not read for this meter or line, and names their range. The figures beside it count only the days that were read, so they are partial, not final. Open the badge to see which credential was missing and why.",
-        "ar": "تعدّ الشارة أيام الشهر التي لم يستطع الجامع قراءتها لهذا العدّاد أو البند، وتذكر مداها. والأرقام بجانبها تحسب الأيام المقروءة فقط، فهي ناقصة وليست نهائية. افتح الشارة لترى أي مفتاح كان ناقصًا ولماذا."
+        "en": "The badge counts the days of the month the collector could not read for this meter or line, and names them (each run of days on its own). The figures beside it count only the days that were read, so they are partial, not final. Under the figures, open \"Why, and read them again\" to see which credential was missing and why, with Read again now.",
+        "ar": "تعدّ الشارة أيام الشهر التي لم يستطع الجامع قراءتها لهذا العدّاد أو البند، وتذكرها (كل مجموعة أيام متتالية وحدها). والأرقام بجانبها تحسب الأيام المقروءة فقط، فهي ناقصة وليست نهائية. افتح «السبب، وإعادة قراءتها» تحت الأرقام لترى أي مفتاح كان ناقصًا ولماذا، ومعه «أعِد القراءة الآن»."
       },
       "changes": {
         "en": "The badge goes away by itself once those days are read: after the credential is set and tested, the collector reads them within minutes, or at the latest on the next hourly pass.",
@@ -103,8 +103,8 @@
         "ar": "ما تفعله مهمة بدأها أحدهم: في الطابور، ثم تقرأ أيامها (المكتمل من المجموع)، ثم اكتملت أو تُخُطّيت أو فشلت مع السبب. ويتحدّث وحده."
       },
       "what": {
-        "en": "Shown for the runs started in the last day: by Run now, by Read again now, or by saving or testing a token. While a run is queued or running the page asks for its progress every few seconds; when it finishes, the figures on the page are refreshed.",
-        "ar": "يظهر للتشغيلات التي بدأت خلال اليوم الأخير: بزر شغّل الآن، أو أعِد القراءة الآن، أو بحفظ مفتاح أو اختباره. وما دام التشغيل في الطابور أو يعمل تسأل الصفحة عن تقدّمه كل بضع ثوانٍ، وحين ينتهي تتحدّث الأرقام في الصفحة."
+        "en": "Shown for the runs started in the last day: by Run now, by Read again now, or by saving or testing a token. While a run is queued or running the page asks for its progress every few seconds; when it finishes, the figures on the page are refreshed. A run that finished with days it still could not read says how many, in the warning colour, instead of done.",
+        "ar": "يظهر للتشغيلات التي بدأت خلال اليوم الأخير: بزر شغّل الآن، أو أعِد القراءة الآن، أو بحفظ مفتاح أو اختباره. وما دام التشغيل في الطابور أو يعمل تسأل الصفحة عن تقدّمه كل بضع ثوانٍ، وحين ينتهي تتحدّث الأرقام في الصفحة. والتشغيل الذي انتهى وبقيت أيام تعذّرت قراءتها يذكر عددها بلون التحذير، لا «اكتملت» وحدها."
       },
       "changes": {
         "en": "A failed run is tried again by itself up to {#6} times before it says failed; a failure also goes to the Errors page with Retry.",

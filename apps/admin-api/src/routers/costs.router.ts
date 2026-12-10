@@ -169,8 +169,11 @@ app.post('/collector/check', async (c) => {
 // The runs someone asked for, newest first, with their progress (polled while one is under way)
 app.get('/jobs', async (c) => c.json({ success: true, result: await costJobProgress(c.env as never) }));
 
-const notConfigured = (c: C, error: unknown) =>
-  error instanceof CostJobError ? apiError(c, 503, 'not_configured', { error: error.message }) : apiError(c, 503, 'unavailable', { error: 'Could not queue the job; try again' });
+const notConfigured = (c: C, error: unknown) => {
+  // Before migration 0009: app.onError answers 503 not_ready, like every other costs route
+  if (/no such table/i.test(String((error as Error)?.message))) throw error;
+  return error instanceof CostJobError ? apiError(c, 503, 'not_configured', { error: error.message }) : apiError(c, 503, 'unavailable', { error: 'Could not queue the job; try again' });
+};
 
 // "Run now": one collector job as its cron runs it; a second press while it runs hands back that run
 app.post('/jobs/:job/run', async (c) => {
