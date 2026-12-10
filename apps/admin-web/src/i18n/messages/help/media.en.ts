@@ -160,6 +160,11 @@ const media = {
       tip: 'Play videos from R2 first, for one channel or everywhere. Bunny stays the fallback.',
       body: 'Uses the same provider settings as the Delivery page. A video without a ready R2 copy keeps playing from Bunny. To flip single videos, select verified videos in a run. Each change can be undone.',
     },
+    'backfill-library': {
+      label: 'Library retirement status',
+      tip: 'See how many videos in this library are verified on R2, scheduled for removal, removed, or failed.',
+      body: 'Check the removal list for individual videos and retry failed removals. For a legacy library, you can schedule verified videos for removal after a grace period or cancel scheduled removals.',
+    },
     'backfill-retire': {
       label: 'Retire a Bunny library',
       tip: 'Schedules verified videos to be deleted from an old Bunny library after a grace period.',
