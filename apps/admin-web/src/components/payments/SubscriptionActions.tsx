@@ -116,7 +116,7 @@ export function RefundPayment({ payment }: { payment: BillingPayment }) {
           {t('payments.refund.button')}
         </button>
       ) : (
-        <form
+        <HelpCard as="form" help="payments.refund"
           className="mt-2 space-y-3 rounded border border-border p-3 text-sm"
           aria-labelledby={`${ids}-title`}
           onSubmit={async (e) => {
@@ -196,7 +196,7 @@ export function RefundPayment({ payment }: { payment: BillingPayment }) {
               {t('payments.refund.close')}
             </button>
           </div>
-        </form>
+        </HelpCard>
       )}
     </div>
   );
