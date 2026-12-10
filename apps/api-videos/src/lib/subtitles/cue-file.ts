@@ -5,30 +5,34 @@ import { parseTimestamp, sanitizeText } from './parser';
 const structural = (line: string) => line.replace(/[\u200b-\u200f\u2060\ufeff]/g, '').trim();
 const linesOf = (content: string) => content.trim().split(/\r\n|[\r\n]/);
 const sbvTiming = /^-?\d{1,2}:\d{2}:[^\s,]+\s*,/;
-const arrowTiming = /^(?:-?\d{1,2}:\S*\s*-->|\S*\s*-->\s*-?\d{1,2}:)/;
+const vttHeader = /^WEBVTT(?:\s|$)/;
+const clockLike = /^-?\d{1,2}:\S+$/;
 
 export function detectCueFormat(content: string): SubtitleFormat | 'unknown' {
+  let first = true;
   for (const raw of linesOf(content)) {
     const line = structural(raw);
     if (!line) continue;
-    if (/^WEBVTT(?:\s|$)/.test(line)) return 'vtt';
+    if (vttHeader.test(line)) return first ? 'vtt' : 'unknown';
+    first = false;
     if (line.includes('-->')) return 'srt';
     if (sbvTiming.test(line)) return 'sbv';
   }
   return 'unknown';
 }
 
-function readTiming(line: string, format: SubtitleFormat): SubtitleCue {
-  const parts = line.split(format === 'sbv' ? ',' : '-->');
+function readTiming(line: string, format: SubtitleFormat): SubtitleCue | undefined {
+  const separator = format === 'sbv' ? ',' : '-->';
+  if (!line.includes(separator)) return undefined;
+  const parts = line.split(separator);
   const [end, ...settings] = (parts[1] ?? '').trim().split(/\s+/);
   const cue: SubtitleCue = { startTime: NaN, endTime: NaN, text: '' };
   try {
-    if (parts.length !== 2 || !settings.every(setting => /^\w+:\S+$/.test(setting))) return cue;
+    if (parts.length !== 2 || !settings.every(setting => /^\w+:\S+$/.test(setting))) return undefined;
     cue.startTime = parseTimestamp(parts[0]);
     cue.endTime = parseTimestamp(end);
   } catch {
-    // The format validator reports the cue number for unreadable timestamps.
-    return cue;
+    return undefined;
   }
   if (format === 'vtt') {
     for (const setting of settings) {
@@ -60,13 +64,12 @@ export function parseCueFile(content: string, format: SubtitleFormat): SubtitleD
   let header = format === 'vtt';
   if (header) {
     while (first < lines.length && !structural(lines[first])) first++;
-    if (!/^WEBVTT(?:\s|$)/.test(structural(lines[first] ?? ''))) throw new Error('Invalid WebVTT file: Missing WEBVTT header');
+    if (!vttHeader.test(structural(lines[first] ?? ''))) throw new Error('Invalid WebVTT file: Missing WEBVTT header');
     first++;
   }
   let blockStart = true;
   let skipBlock = false;
   let id: string | undefined;
-  const timing = format === 'sbv' ? sbvTiming : arrowTiming;
   for (let i = first; i < lines.length; i++) {
     const line = structural(lines[i]);
     if (!line) {
@@ -81,9 +84,10 @@ export function parseCueFile(content: string, format: SubtitleFormat): SubtitleD
       skipBlock = true;
       continue;
     }
-    if (timing.test(line) || (format !== 'sbv' && blockStart && line.includes('-->'))) {
+    const timing = readTiming(line, format);
+    if (timing) {
       finish();
-      cue = readTiming(line, format);
+      cue = timing;
       if (id !== undefined) cue.id = id;
       id = undefined;
       header = false;
@@ -91,11 +95,25 @@ export function parseCueFile(content: string, format: SubtitleFormat): SubtitleD
       const match = /^(\w+):\s*(.+)$/.exec(line);
       if (match) metadata[match[1]] = match[2];
     } else {
+      // Diagnose a broken range when both sides resemble clocks, or an invalid
+      // start follows the next SRT sequence number and leads into a clock.
+      // A clock followed by ordinary speech is still part of the current cue.
+      const parts = line.split(format === 'sbv' ? ',' : '-->');
+      if (parts.length === 2 && clockLike.test(parts[1].trim())) {
+        const previous = structural(lines[i - 1] ?? '');
+        const indexed = format === 'srt' && /^\d+$/.test(previous)
+          && (!cue || Number(previous) === Number(cue.id) + 1);
+        if (clockLike.test(parts[0].trim()) || indexed) {
+          finish();
+          cues.push({ startTime: NaN, endTime: NaN, text: line });
+          return { cues };
+        }
+      }
       // An unseparated, unnumbered cue may end in numeric speech. Treat a
       // number as the next index mid-block only in an already numbered track.
       const numbered = /^\d+$/.test(line) && (blockStart || (cue?.id !== undefined && body.length > 0));
       const named = format === 'vtt' && blockStart;
-      if (format !== 'sbv' && (numbered || named) && timing.test(structural(lines[i + 1] ?? ''))) {
+      if (format !== 'sbv' && (numbered || named) && readTiming(structural(lines[i + 1] ?? ''), format)) {
         id = line;
       } else if (cue) {
         body.push(lines[i].trim());

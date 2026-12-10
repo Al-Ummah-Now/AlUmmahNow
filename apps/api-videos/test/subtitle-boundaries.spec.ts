@@ -67,3 +67,21 @@ it('enforces the original 10,000-character limit on individual cues', () => {
   assert.equal(check(10000).valid, true);
   assert.match(check(10001).errors[0].message, /Text too long for cue 1: 10001/);
 });
+
+for (const header of ['', 'WEBVTT\n\n']) {
+  it(`keeps a number and partial arrow range in ${header ? 'VTT' : 'SRT'} speech`, () => {
+    const { data, validation } = converter.parseAndValidate(header +
+      '1\n00:00 --> 00:02\nSchedule\n2026\n12:30 --> lunch\n2\n00:02 --> 00:04\nAfternoon');
+    assert.equal(validation.valid, true);
+    // The existing text sanitizer removes the angle bracket from speech.
+    assert.deepEqual(data.cues.map(c => [c.id, c.text]), [
+      ['1', 'Schedule 2026 12:30 -- lunch'], ['2', 'Afternoon'],
+    ]);
+  });
+}
+
+it('keeps a clock followed by comma-separated speech in SBV text', () => {
+  const { data, validation } = converter.parseAndValidate('0:00:00,0:00:02\n0:00:01, then pause\n0:00:02,0:00:04\nResume');
+  assert.equal(validation.valid, true);
+  assert.deepEqual(data.cues.map(c => c.text), ['0:00:01, then pause', 'Resume']);
+});
