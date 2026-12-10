@@ -601,9 +601,10 @@ export async function handleAdminJobBatch(
 				}, { ifStatus: 'running', ifRunId: claimId });
 				if (failed) await log(env, job.id, { event: 'failed', attempt: msg.attempts, error: outcome.dependencyFailed });
 			} else if ('later' in outcome) {
-				continuationDue = later(outcome.later);
-				const waiting = await setStatus(env, job, { next_run_at: continuationDue }, { ifStatus: 'running', ifRunId: claimId });
+				const due = later(outcome.later);
+				const waiting = await setStatus(env, job, { next_run_at: due }, { ifStatus: 'running', ifRunId: claimId });
 				if (waiting) {
+					continuationDue = due;
 					const moved = (await getJob(env, job.id))?.updatedAt;
 					await jobQueueFor(env, job.kind)!.send(message(job.id, claimId, moved), { delaySeconds: outcome.later });
 				}
@@ -638,14 +639,15 @@ export async function handleAdminJobBatch(
 			} else {
 				// Resumable work: store the next step and queue it as a fresh delivery (unless an admin cancelled it meanwhile)
 				const delay = Math.min(43200, Math.max(0, Math.round(outcome.delaySeconds ?? 0)));
-				continuationDue = delay ? later(delay) : null;
+				const due = delay ? later(delay) : null;
 				const next = await setStatus(
 					env,
 					job,
-					{ status: 'queued', params: JSON.stringify(outcome.params), result: outcome.result ? JSON.stringify(outcome.result) : null, next_run_at: continuationDue, ...(outcome.note !== undefined ? { last_error: outcome.note } : {}) },
+					{ status: 'queued', params: JSON.stringify(outcome.params), result: outcome.result ? JSON.stringify(outcome.result) : null, next_run_at: due, ...(outcome.note !== undefined ? { last_error: outcome.note } : {}) },
 					{ ifStatus: 'running', ifRunId: claimId },
 				);
 				if (next) {
+					continuationDue = due;
 					if (delay) await log(env, job.id, { event: 'waiting', attempt: msg.attempts, delaySeconds: delay });
 					await jobQueueFor(env, job.kind)!.send(message(job.id, claimId), delay ? { delaySeconds: delay } : undefined);
 				}
