@@ -585,6 +585,7 @@ export async function handleAdminJobBatch(
 			continue;
 		}
 		await log(env, job.id, { event: 'started', attempt: msg.attempts });
+		let continuationDue: string | null = null;
 		try {
 			const outcome = await handler(env, { ...job, attempts: msg.attempts });
 			if ('dependencyFailed' in outcome) {
@@ -600,7 +601,8 @@ export async function handleAdminJobBatch(
 				}, { ifStatus: 'running', ifRunId: claimId });
 				if (failed) await log(env, job.id, { event: 'failed', attempt: msg.attempts, error: outcome.dependencyFailed });
 			} else if ('later' in outcome) {
-				const waiting = await setStatus(env, job, { next_run_at: later(outcome.later) }, { ifStatus: 'running', ifRunId: claimId });
+				continuationDue = later(outcome.later);
+				const waiting = await setStatus(env, job, { next_run_at: continuationDue }, { ifStatus: 'running', ifRunId: claimId });
 				if (waiting) {
 					const moved = (await getJob(env, job.id))?.updatedAt;
 					await jobQueueFor(env, job.kind)!.send(message(job.id, claimId, moved), { delaySeconds: outcome.later });
@@ -636,10 +638,11 @@ export async function handleAdminJobBatch(
 			} else {
 				// Resumable work: store the next step and queue it as a fresh delivery (unless an admin cancelled it meanwhile)
 				const delay = Math.min(43200, Math.max(0, Math.round(outcome.delaySeconds ?? 0)));
+				continuationDue = delay ? later(delay) : null;
 				const next = await setStatus(
 					env,
 					job,
-					{ status: 'queued', params: JSON.stringify(outcome.params), result: outcome.result ? JSON.stringify(outcome.result) : null, next_run_at: delay ? later(delay) : null, ...(outcome.note !== undefined ? { last_error: outcome.note } : {}) },
+					{ status: 'queued', params: JSON.stringify(outcome.params), result: outcome.result ? JSON.stringify(outcome.result) : null, next_run_at: continuationDue, ...(outcome.note !== undefined ? { last_error: outcome.note } : {}) },
 					{ ifStatus: 'running', ifRunId: claimId },
 				);
 				if (next) {
@@ -649,7 +652,7 @@ export async function handleAdminJobBatch(
 			}
 			msg.ack();
 		} catch (error) {
-			await failAttempt(env, msg, job, errorMessage(error), { claimed: true, claimId, onFailed });
+			await failAttempt(env, msg, job, errorMessage(error), { claimed: true, claimId, continuationDue, onFailed });
 		}
 	}
 }
@@ -667,10 +670,14 @@ async function failAttempt(
 	msg: JobMessage,
 	job: AdminJob,
 	reason: string,
-	opts: { claimed: boolean; claimId?: string; onFailed?: (job: AdminJob, error: string) => Promise<void> },
+	opts: { claimed: boolean; claimId?: string; continuationDue?: string | null; onFailed?: (job: AdminJob, error: string) => Promise<void> },
 ): Promise<void> {
 	const last = msg.attempts > ADMIN_JOB_MAX_RETRIES;
-	const delay = backoffSeconds(msg.attempts);
+	// A failed continuation send retries the already-saved step on this delivery.
+	// Keep its deadline when it is later than the normal retry backoff.
+	const nowMs = Date.now();
+	const retryAt = Math.max(nowMs + backoffSeconds(msg.attempts) * 1000, opts.continuationDue ? Date.parse(opts.continuationDue) : 0);
+	const delay = Math.ceil((retryAt - nowMs) / 1000);
 	let unrecorded = false;
 	// The record is the same written once or twice (a transient D1 error is retried in place)
 	const recorded =
@@ -680,7 +687,7 @@ async function failAttempt(
 					setStatus(
 						env,
 						job,
-						last ? { status: 'failed', last_error: reason, finished_at: now(), next_run_at: null } : { status: 'retrying', last_error: reason, next_run_at: later(delay) },
+						last ? { status: 'failed', last_error: reason, finished_at: now(), next_run_at: null } : { status: 'retrying', last_error: reason, next_run_at: new Date(retryAt).toISOString() },
 						{ unlessCancelled: true, ...(opts.claimed ? { ifRunId: opts.claimId } : { ifUpdatedAt: job.updatedAt }) },
 					),
 				).catch(() => {

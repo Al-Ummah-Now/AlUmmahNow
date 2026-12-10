@@ -49,6 +49,43 @@ describe('re-queued admin jobs', () => {
 		assert.equal(env.ADMIN_JOBS_QUEUE.sent.length, 0);
 	});
 
+	it('preserves the due time when sending the saved continuation fails', async () => {
+		const env = { SEARCH_DB: new SqliteD1(), ADMIN_JOBS_QUEUE: new JobsQueue() };
+		const job = await createJob(env as never, { kind: KIND, targetKind: 'video', targetId: 'discovery', actorId: 'system' });
+		const body = env.ADMIN_JOBS_QUEUE.sent.shift()!.body;
+		let savedDue: string | null = null;
+		env.ADMIN_JOBS_QUEUE.send = async () => {
+			savedDue = (await getJob(env as never, job.id))!.nextRunAt;
+			throw new Error('queue unavailable');
+		};
+		const steps: number[] = [];
+		const handler: JobHandler = async (_env, current) => {
+			const step = Number(current.params.step ?? 1);
+			steps.push(step);
+			return step === 1 ? { done: false, params: { step: 2 }, delaySeconds: 3600 } : { done: true };
+		};
+		const deliver = async (attempts: number, clock = Date.now) => {
+			let retryDelay: number | undefined;
+			const msg: JobMessage = { body, attempts, ack() {}, retry(options) { retryDelay = options?.delaySeconds; } };
+			await handleAdminJobBatch({ messages: [msg] }, env as never, { [KIND]: handler }, undefined, clock);
+			return retryDelay;
+		};
+
+		const delay = await deliver(1);
+		assert.ok(savedDue);
+		const due = Date.parse(savedDue);
+		const waiting = (await getJob(env as never, job.id))!;
+		assert.equal(waiting.status, 'retrying');
+		assert.equal(waiting.params.step, 2);
+		assert.equal(waiting.nextRunAt, savedDue);
+		assert.ok(delay && delay <= 3600 && Date.now() + delay * 1000 >= due);
+		assert.equal(await deliver(2, () => due - 30_000), 30);
+		assert.deepEqual(steps, [1]);
+		await deliver(3, () => due);
+		assert.deepEqual(steps, [1, 2]);
+		assert.equal((await getJob(env as never, job.id))!.status, 'succeeded');
+	});
+
 	it('two copies delivered at the same moment claim the job once', async () => {
 		let runs = 0;
 		let release!: () => void;
