@@ -108,6 +108,7 @@
 --   apps/api-videos/migrations/search/0154_admin_list_indexes.sql
 --   apps/api-videos/migrations/search/0155_tier_upload_limits.sql
 --   apps/api-videos/migrations/search/0156_admin_jobs_one_active_rebuild.sql
+--   apps/api-videos/migrations/search/0157_discovery_pins_ends_at.sql
 
 CREATE TABLE account_event_status (id INTEGER PRIMARY KEY CHECK (id = 1), last_valid_at INTEGER NOT NULL);
 CREATE TABLE account_event_users (user_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, jti TEXT NOT NULL, type TEXT NOT NULL, purged INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, lease TEXT, lease_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL) WITHOUT ROWID;
@@ -425,6 +426,7 @@ CREATE INDEX idx_creator_totals_hits ON creator_totals (last_hit_at DESC, user_i
 CREATE INDEX idx_creator_totals_name ON creator_totals (name_key) WHERE name_key IS NOT NULL;
 CREATE INDEX idx_creator_totals_needs ON creator_totals (is_creator, needs_tier DESC, videos DESC, channels DESC, sort_name, user_id);
 CREATE INDEX idx_creator_totals_tier ON creator_totals (tier_id, videos DESC, channels DESC, sort_name, user_id);
+CREATE INDEX idx_discovery_pins_ends_at ON discovery_pins (ends_at);
 CREATE INDEX idx_discovery_pins_rail ON discovery_pins (rail, position);
 CREATE UNIQUE INDEX feature_switch_changes_key ON feature_switch_changes (key, version);
 CREATE INDEX idx_featured_pins_surface ON featured_pins (surface, deleted_at, priority);

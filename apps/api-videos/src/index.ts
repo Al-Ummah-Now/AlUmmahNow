@@ -850,7 +850,7 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 				),
 			);
 		}
-		// Featured pins: flag a live pin whose video stopped being public, purge 30-day-old rows (lib/ranking/featured.ts)
+		// Flag unavailable featured pins and purge old featured and rail pins.
 		ctx.waitUntil(
 			checkFeaturedPins(rawEnv as never).then(
 				(r) => (r.unavailable || r.purged ? logger.info('[Featured] Pin check', r) : undefined),
