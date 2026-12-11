@@ -10,7 +10,8 @@
  */
 
 import type { NextRequest } from 'next/server';
-import { presentSessionCookieNames, readSessionValue, writeSessionValue } from './session-cookie';
+import { applyCookieChanges, sessionCookieChanges } from './session-cookie';
+import { readSessionValue } from './session-cookie';
 import type { SessionData } from './session-manager';
 import { applyKnownRotations, refreshAccountInSession, shouldRefresh, type RefreshOptions } from './token-refresh';
 import { isWebTokenRevoked, type RevocationKv } from './token-revocation';
@@ -20,7 +21,7 @@ export interface MiddlewareRefreshOptions extends RefreshOptions {
 }
 
 /** The new session cookie value when it changed, otherwise null. */
-export async function refreshSessionCookie(request: NextRequest, options: MiddlewareRefreshOptions = {}): Promise<string | null> {
+export async function refreshSessionCookie(request: NextRequest, options: MiddlewareRefreshOptions = {}): Promise<Map<string, string | null> | null> {
   try {
     // The session may be split across al_ummah_session(.N) (several accounts)
     const raw = readSessionValue(request.cookies);
@@ -74,10 +75,10 @@ export async function refreshSessionCookie(request: NextRequest, options: Middle
       delete data.accounts[userId];
     }
 
-    const value = JSON.stringify(data);
+    const changes = sessionCookieChanges(request.cookies, data);
     // Updates the request's Cookie header, which the forwarded request copies
-    writeSessionValue(request.cookies, value, presentSessionCookieNames(request.cookies), false);
-    return value;
+    applyCookieChanges(request.cookies, changes);
+    return changes;
   } catch {
     return null;
   }

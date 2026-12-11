@@ -37,7 +37,7 @@ import { NONCE_HEADER } from '@/lib/security/nonce-header';
 import { CHANNEL_ROUTE_HEADER, channelRouteOf, handleRewritePath, legacyHandlePath } from '@/lib/channel-url';
 import { PROFILE_X_ROBOTS, legacyUserProfilePath, userProfileRewritePath } from '@/lib/user-url';
 import { refreshSessionCookie } from '@/lib/auth/middleware-refresh';
-import { presentSessionCookieNames, sessionCookieOptions, writeSessionValue } from '@/lib/auth/session-cookie';
+import { applyCookieChanges, sessionCookieOptions } from '@/lib/auth/session-cookie';
 import { isProductionDeployment, legacyWatchRedirect, robotsHeaderFor } from '@/lib/seo/robots';
 
 /**
@@ -117,8 +117,6 @@ function getLanguagePreferenceFromCookie(request: NextRequest): string | null {
 export async function middleware(request: NextRequest, event?: NextFetchEvent) {
   // Where a visit starts and where it came from, counted here (cookieless, D-SEO-9; lib/analytics/site-visit.ts)
   if (event) recordServerVisit(request, (p) => event.waitUntil(p));
-  // The browser's session cookies, before the refresh rewrites the request's
-  const browserSessionCookies = presentSessionCookieNames(request.cookies);
   const refreshedSession = await refreshSessionCookie(request);
   const response = routeRequest(request);
   // Crawler rules (lib/seo/robots.ts): every page of a non-production deployment, and the
@@ -126,7 +124,7 @@ export async function middleware(request: NextRequest, event?: NextFetchEvent) {
   const robots = robotsHeaderFor(request.nextUrl.pathname, isProductionDeployment(process.env.NEXTJS_ENV, request.headers.get('host')));
   if (robots) response.headers.set('X-Robots-Tag', robots);
   if (refreshedSession) {
-    writeSessionValue(response.cookies, refreshedSession, browserSessionCookies, sessionCookieOptions(request.headers.get('host')));
+    applyCookieChanges(response.cookies, refreshedSession, sessionCookieOptions(request.headers.get('host')));
   }
   return response;
 }

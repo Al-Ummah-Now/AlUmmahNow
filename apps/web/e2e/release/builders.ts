@@ -1,3 +1,4 @@
+import { browserSessionValue } from '../test-utils/browser-session';
 /**
  * Fixture builders: every spec creates the data it needs and removes it afterwards (owner rule
  * 2026-11-12, scripts/e2e/placement-doc.ts "Data"). No spec reads the global seed, a demo video,
@@ -142,9 +143,8 @@ function findRefreshToken(value: unknown): string | undefined {
 
 /** The refresh token of the web session in this browser context (undefined: cleanup keeps the original access token). */
 export async function sessionRefreshToken(context: BrowserContext): Promise<string | undefined> {
-  const cookie = (await context.cookies(target().web)).find((c) => c.name === 'al_ummah_session');
   try {
-    return findRefreshToken(JSON.parse(decodeURIComponent(cookie?.value ?? '{}')));
+    return findRefreshToken(JSON.parse(browserSessionValue(await context.cookies(target().web)) ?? '{}'));
   } catch {
     return undefined; // not JSON
   }

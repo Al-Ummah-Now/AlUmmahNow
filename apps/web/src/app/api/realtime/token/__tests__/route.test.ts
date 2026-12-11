@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import { NextRequest } from 'next/server';
 import { GET } from '../route';
-import { SESSION_COOKIE_NAME } from '@/lib/auth/session-cookie';
+import { SESSION_COOKIE_NAME, readSessionValue } from '@/lib/auth/session-cookie';
 import type { SessionData } from '@/lib/auth/session-manager';
 import { __resetTokenRefreshStateForTests } from '@/lib/auth/token-refresh';
 import { MINUTE, fakeIssuer, jwt } from '@/lib/auth/__tests__/token-fixtures';
@@ -23,6 +23,7 @@ jest.mock('@/lib/auth', () => ({ subjects: {} }));
 
 const jar = new Map<string, string>();
 const mockCookies = jest.fn(async () => ({
+  getAll: () => [...jar].map(([name, value]) => ({ name, value })),
   get: (name: string) => (jar.has(name) ? { name, value: jar.get(name) } : undefined),
   set: (name: string, value: string) => jar.set(name, value),
   delete: (name: string) => jar.delete(name),
@@ -132,7 +133,7 @@ it('reuses the session token inside the default two-minute refresh window, then 
     body: 'grant_type=refresh_token&refresh_token=refresh-a',
   }));
   expect(fetchMock).toHaveBeenLastCalledWith(ticketUrl, ticketRequest(rotatedToken));
-  const saved = JSON.parse(jar.get(SESSION_COOKIE_NAME)!) as SessionData;
+  const saved = JSON.parse(readSessionValue({get: (n) => jar.has(n) ? {value: jar.get(n)!} : undefined})!) as SessionData;
   expect(saved.accounts['account-a']).toMatchObject({
     accessToken: rotatedToken,
     refreshToken: 'rotated-a',

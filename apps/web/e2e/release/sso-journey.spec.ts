@@ -1,3 +1,4 @@
+import { browserSessionValue } from '../test-utils/browser-session';
 /**
  * Release regression: the SSO journey across every app (SSO audit 2026-11-10), in en and ar.
  *
@@ -123,15 +124,16 @@ function audience(accessToken: unknown): string {
 /** The refresh tokens the videos and admin session cookies hold (their client id from the access token's aud). */
 function heldRefreshTokens(cookies: Cookie[]): HeldRefreshToken[] {
   const out: HeldRefreshToken[] = [];
-  for (const c of cookies) {
-    if (c.name !== 'al_ummah_session' && c.name !== 'admin_session') continue;
+  const webValue = browserSessionValue(cookies);
+  const sessionsByApp = cookies.filter(c => c.name === 'admin_session').map(c => ({ app: 'videos admin', raw: decodeURIComponent(c.value) }));
+  if (webValue) sessionsByApp.push({ app: 'videos', raw: webValue });
+  for (const { app, raw } of sessionsByApp) {
     try {
-      const value = JSON.parse(decodeURIComponent(c.value)) as {
+      const value = JSON.parse(raw) as {
         accessToken?: string;
         refreshToken?: string;
         accounts?: Record<string, { accessToken?: string; refreshToken?: string }>;
       };
-      const app = c.name === 'admin_session' ? 'videos admin' : 'videos';
       const sessions = [value, ...Object.values(value.accounts ?? {})];
       for (const s of sessions) if (s.refreshToken) out.push({ app, token: s.refreshToken, clientId: audience(s.accessToken) });
     } catch {

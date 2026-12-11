@@ -1,3 +1,4 @@
+import { isSessionCookieName } from '../test-utils/browser-session';
 /**
  * Release regression: signing out of the videos site or the videos admin ends
  * the shared sign-in on the auth server (single sign-out).
@@ -119,7 +120,7 @@ test.describe('Release: single sign-out', () => {
     expect(await webSignedIn(page)).toBe(true);
 
     // Copy the session cookie and access token before sign-out (#437, #762)
-    const copiedCookies = (await page.context().cookies(target().web)).filter((c) => /^al_ummah_session(\.\d+)?$/.test(c.name));
+    const copiedCookies = (await page.context().cookies(target().web)).filter((c) => isSessionCookieName(c.name));
     expect(copiedCookies.length).toBeGreaterThan(0);
     const copiedToken = await page.evaluate(async () => {
       const res = await fetch('/api/auth/token', { credentials: 'same-origin', cache: 'no-store' });
@@ -151,7 +152,7 @@ test.describe('Release: single sign-out', () => {
         return webSignedIn(page);
       }, { timeout: 75_000, intervals: [500, 1000, 2000] }).toBe(false);
     } finally {
-      await page.context().clearCookies({ name: /^al_ummah_session/ });
+      for (const cookie of copiedCookies) await page.context().clearCookies({ name: cookie.name, domain: cookie.domain });
     }
 
     // The API can have a cached miss from the pre-logout request.

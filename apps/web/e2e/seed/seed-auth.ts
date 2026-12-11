@@ -1,3 +1,4 @@
+import { browserSessionValue } from '../test-utils/browser-session';
 import type { Browser, Page } from '@playwright/test';
 import { seedLogger as log, maskSecret } from './seed-logger';
 import { fillSecret } from '../release/secret-fill';
@@ -142,14 +143,8 @@ export async function extractSession(page: Page, cfg: Pick<AuthConfig, 'webUrl'>
   const deadline = Date.now() + 20000;
   while (Date.now() < deadline) {
     const cookies = await page.context().cookies(cfg.webUrl);
-    const cookie = cookies.find((c) => c.name === SESSION_COOKIE);
-    if (cookie) {
-      let raw = cookie.value;
-      try {
-        raw = decodeURIComponent(raw);
-      } catch {
-        // value was not URI-encoded
-      }
+    const raw = browserSessionValue(cookies);
+    if (raw) {
       const data = JSON.parse(raw) as { activeUserId?: string; accounts?: Record<string, { accessToken?: string }> };
       const accountId = data.activeUserId || Object.keys(data.accounts || {})[0];
       const accessToken = accountId ? data.accounts?.[accountId]?.accessToken : undefined;

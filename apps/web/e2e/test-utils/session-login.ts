@@ -1,3 +1,4 @@
+import { browserSessionValue, isSessionCookieName } from './browser-session';
 import type { Browser, BrowserContext } from '@playwright/test';
 import { loginOnPage } from '../seed/seed-auth';
 import { consentCookie } from './consent';
@@ -72,12 +73,13 @@ export async function signInWebSession(
   // GET /api/channels with the default page size, which can miss the user's
   // channels once the environment has many channels; in that case patch the
   // cookie with the channels the caller verified via the API.
-  const cookie = (await context.cookies(cfg.webAppUrl)).find((c) => c.name === SESSION_COOKIE);
-  if (!cookie) {
+  const cookies = (await context.cookies(cfg.webAppUrl)).filter(c => isSessionCookieName(c.name));
+  const value = browserSessionValue(cookies);
+  if (!value) {
     await context.close();
     throw new Error(`Signed-in session for ${user.email} has no ${SESSION_COOKIE} cookie`);
   }
-  const data = parseSessionCookie(cookie.value);
+  const data = JSON.parse(value) as SessionCookieData;
   const account = data.accounts[data.activeUserId];
   if (account) {
     // The stored session must describe exactly the user's fixed channels with
@@ -99,13 +101,13 @@ export async function signInWebSession(
     account.channels = [...cached.filter((c) => expectedIds.has(c.id)), ...missing];
     const main = account.channels.find((c) => c.isMain) || account.channels[0];
     const activeChannelId = main?.id ?? null;
-    const changed = account.activeChannelId !== activeChannelId || data.activeChannelId !== activeChannelId;
     account.activeChannelId = activeChannelId;
     data.activeChannelId = activeChannelId;
-    if (missing.length > 0 || unexpected.length > 0 || changed) {
-      await context.addCookies([{ ...cookie, value: encodeURIComponent(JSON.stringify(data)) }]);
-    }
   }
+  // Stored single-user fixtures are also read and patched offline by the seed
+  // tools. Keep their existing aggregate format, which the app accepts on upgrade.
+  for (const cookie of cookies) await context.clearCookies({ name: cookie.name, domain: cookie.domain, path: cookie.path });
+  await context.addCookies([{ ...cookies[0], name: SESSION_COOKIE, value: encodeURIComponent(JSON.stringify(data)) }]);
   log(`[Setup] Web session for ${user.email} caches ${account?.channels?.length ?? 0} channel(s)`);
   return context;
 }

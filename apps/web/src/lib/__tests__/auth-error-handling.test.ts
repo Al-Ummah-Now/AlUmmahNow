@@ -42,6 +42,7 @@ import { logger as mockLogger } from '@/lib/logger-server';
 
 function jarCookies(map: Record<string, string>) {
   return async () => ({
+    getAll: () => Object.entries(map).map(([name, value]) => ({ name, value })),
     get: (name: string) => (name in map ? { name, value: map[name] } : undefined),
     set: jest.fn(),
     delete: jest.fn(),

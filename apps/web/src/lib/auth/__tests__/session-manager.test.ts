@@ -19,6 +19,7 @@ let readOnly = false;
 // Actions may write. Mirrors Next's ReadonlyRequestCookiesError.
 jest.mock('next/headers', () => ({
   cookies: async () => ({
+    getAll: () => [...jar].map(([name, value]) => ({ name, value })),
     get: (name: string) => (jar.has(name) ? { name, value: jar.get(name) as string } : undefined),
     set: (name: string, value: string) => {
       if (readOnly) throw new Error('Cookies can only be modified in a Server Action or Route Handler.');
@@ -41,6 +42,7 @@ jest.mock('../openauth-client', () => ({ getOpenAuthClient: jest.fn() }));
 jest.mock('../../auth', () => ({ subjects: {} }));
 jest.mock('@/lib/logger-server', () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn(), trace: jest.fn() } }));
 
+import { readSessionValue } from '../session-cookie';
 import { SessionManager, type SessionData } from '../session-manager';
 
 const COOKIE = 'al_ummah_session';
@@ -54,7 +56,7 @@ function user(id: string) {
 }
 
 function session(): SessionData {
-  return JSON.parse(jar.get(COOKIE) as string) as SessionData;
+  return JSON.parse(readSessionValue({get: (n) => jar.has(n) ? {value: jar.get(n)!} : undefined})!) as SessionData;
 }
 
 function writeSession(data: unknown) {

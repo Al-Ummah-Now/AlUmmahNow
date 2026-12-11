@@ -7,6 +7,7 @@
  */
 jest.mock('@/lib/logger-server', () => ({ logger: { warn: jest.fn(), info: jest.fn(), debug: jest.fn(), error: jest.fn() } }));
 
+import { readSessionValue } from '../session-cookie';
 import { NextRequest } from 'next/server';
 import {
   CACHE_MS,
@@ -311,8 +312,9 @@ describe('web token revocation (#437, #762)', () => {
       const freshB = makeJwt({ properties: { id: 'uB' }, sid: 'sid_b_ok', auth_time: nowS - 870, iat: nowS, exp: nowS + 900 });
       const { kv } = fakeKv({ 's:sid_a_gone': { v: 1, before: nowS, reason: 'single_sign_out' } });
 
+      const request = requestFor({ activeUserId: 'uB', activeChannelId: null, accounts: { uA: account('uA', tokenA, 'rA'), uB: account('uB', staleB, 'rB') } });
       const updated = await refreshSessionCookie(
-        requestFor({ activeUserId: 'uB', activeChannelId: null, accounts: { uA: account('uA', tokenA, 'rA'), uB: account('uB', staleB, 'rB') } }),
+        request,
         {
           issuer: 'https://auth.example',
           fetchImpl: (async () => new Response(JSON.stringify({ access_token: freshB, refresh_token: 'rB2', expires_in: 900 }), { status: 200 })) as unknown as typeof fetch,
@@ -322,7 +324,7 @@ describe('web token revocation (#437, #762)', () => {
       );
 
       expect(updated).not.toBeNull();
-      const written = JSON.parse(updated!);
+      const written = JSON.parse(readSessionValue(request.cookies)!);
       expect(Object.keys(written.accounts)).toEqual(['uB']);
       expect(written.accounts.uB).toMatchObject({ accessToken: freshB, refreshToken: 'rB2' });
       expect(written.activeUserId).toBe('uB');
@@ -360,8 +362,9 @@ describe('web token revocation (#437, #762)', () => {
       rememberRotation('uA', 'rA', { accessToken: rotatedA, refreshToken: 'rA2' }, now);
       const { kv } = fakeKv({ [await tokenHashKey(tokenA)]: { v: 1, before: nowS, reason: 'single_sign_out' } });
 
+      const request = requestFor({ activeUserId: 'uB', activeChannelId: null, accounts: { uA: account('uA', tokenA, 'rA'), uB: account('uB', staleB, 'rB') } });
       const updated = await refreshSessionCookie(
-        requestFor({ activeUserId: 'uB', activeChannelId: null, accounts: { uA: account('uA', tokenA, 'rA'), uB: account('uB', staleB, 'rB') } }),
+        request,
         {
           issuer: 'https://auth.example',
           fetchImpl: (async () => new Response(JSON.stringify({ access_token: freshB, refresh_token: 'rB2', expires_in: 900 }), { status: 200 })) as unknown as typeof fetch,
@@ -371,7 +374,7 @@ describe('web token revocation (#437, #762)', () => {
       );
 
       expect(updated).not.toBeNull();
-      expect(Object.keys(JSON.parse(updated!).accounts)).toEqual(['uB']);
+      expect(Object.keys(JSON.parse(readSessionValue(request.cookies)!).accounts)).toEqual(['uB']);
     });
   });
 

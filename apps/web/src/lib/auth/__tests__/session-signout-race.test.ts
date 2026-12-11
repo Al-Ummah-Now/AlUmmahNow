@@ -20,6 +20,7 @@ jest.mock('next/headers', () => ({
     if (!req) throw new Error('outside a request');
     return {
       get: (name: string) => (req.snapshot.has(name) ? { name, value: req.snapshot.get(name) as string } : undefined),
+      getAll: () => [...req.snapshot].map(([name, value]) => ({name, value})),
       // Like Next's response cookies: one Set-Cookie per name, the last one wins
       set: (name: string, value: string) => { req.snapshot.set(name, value); req.response.set(name, value); },
       delete: (name: string) => { req.snapshot.delete(name); req.response.set(name, null); },
@@ -95,6 +96,7 @@ function browserSession(): SessionData | null {
 /** Replaces the browser's session cookies with `data` (e.g. state another request saved). */
 function storeBrowserSession(data: SessionData) {
   const present = [...browser.keys()].filter(isSessionCookieName);
+  browser.clear();
   writeSessionValue({ set: (n: string, v: string) => browser.set(n, v), delete: (n: string) => browser.delete(n) }, JSON.stringify(data), present, false);
 }
 
@@ -124,6 +126,55 @@ beforeEach(() => {
 afterEach(() => {
   global.fetch = originalFetch;
   process.env.Issuer = originalIssuer;
+});
+
+describe('a sign-in while an older refresh is in flight', () => {
+  it.each(['new', 're-add', 'legacy'])('keeps refreshed A and signed-in B (%s)', async (scenario) => {
+    if (scenario === 're-add') {
+      await signIn('uB', jwt('uB', Date.now(), 15 * MINUTE), 'oldB');
+      await request(() => SessionManager.removeAccount('uB'));
+      revokedUsers.clear();
+    }
+    await signIn('uA', jwt('uA', Date.now() - 14 * MINUTE, 15 * MINUTE), 'rA');
+    if (scenario === 'legacy') storeBrowserSession(browserSession()!);
+    const fresh = jwt('uA', Date.now(), 15 * MINUTE);
+    let entered!: () => void;
+    let release!: () => void;
+    const paused = new Promise<void>((resolve) => { entered = resolve; });
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    global.fetch = async () => {
+      entered();
+      await gate;
+      return Response.json({ access_token: fresh, refresh_token: 'rA2', expires_in: 900 });
+    };
+    const stale = start(() => SessionManager.ensureFreshActiveSession());
+    await paused;
+    const tokenB = jwt('uB', Date.now(), 15 * MINUTE);
+    await signIn('uB', tokenB, 'newB');
+    release();
+    await stale.done;
+    stale.respond();
+
+    expect(browserSession()).toMatchObject({
+      activeUserId: 'uB',
+      accounts: { uA: { accessToken: fresh, refreshToken: 'rA2' }, uB: { accessToken: tokenB, refreshToken: 'newB' } },
+    });
+  });
+});
+
+describe('an old login and a later login of the same account', () => {
+  it('ignores the pending response for the retired login even if it already rotated a sid-less token', async () => {
+    await signInBoth(jwt('uA', Date.now() - 14 * MINUTE, 15 * MINUTE));
+    global.fetch = async () => Response.json({ access_token: jwt('uA', Date.now(), 15 * MINUTE), refresh_token: 'old-rotation', expires_in: 900 });
+    const stale = start(() => SessionManager.refreshAccount('uA'));
+    await stale.done;
+    await request(() => SessionManager.removeAccount('uA'));
+    revokedUsers.clear();
+    await signIn('uA', jwt('uA', Date.now(), 15 * MINUTE, 'signed-in-again'), 'new-login');
+    stale.respond();
+    expect(browserSession()?.accounts.uA.refreshToken).toBe('new-login');
+    expect((await request(() => SessionManager.getAllSessions())).map(a => a.userId).sort()).toEqual(['uA', 'uB']);
+  });
 });
 
 describe('signing out of A while a request that read A+B is in flight', () => {
@@ -172,7 +223,7 @@ describe('signing out of A while a request that read A+B is in flight', () => {
     await stale.done;
     await request(() => SessionManager.removeAccount('uA'));
     stale.respond();
-    expect(Object.keys(browserSession()!.accounts).sort()).toEqual(['uA', 'uB']); // the late Set-Cookie
+    expect(Object.keys(browserSession()!.accounts)).toEqual(['uB']); // the retired grant stays retired
 
     // The switcher never lists A, and A cannot be used or made active
     const session = await request(() => SessionManager.getActiveSession());
