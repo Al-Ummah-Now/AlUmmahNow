@@ -19,7 +19,10 @@ import {
 	resolveFeatured,
 	rotationOrder,
 } from '../src/lib/ranking/featured';
-import { DiscoveryFeatured } from '../src/endpoints/discovery/featured';
+import { channelIdMiddleware } from '../src/middleware/auth';
+import { railPage } from '../src/lib/ranking/serve';
+import { subscribe } from '../src/lib/subscription-store';
+import { DiscoveryFeatured, featuredCachePolicy } from '../src/endpoints/discovery/featured';
 import { createDiscoveryInternalRouter } from '../src/endpoints/discovery/discoveryInternal';
 import { MemoryBucket, buildApp, videoFixture } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
@@ -171,6 +174,57 @@ describe('resolveFeatured', () => {
 		assert.equal(result.source, 'automatic');
 		assert.equal(result.video?.id, 'v001');
 		assert.equal(env.videos.calls - before, 2, 'each candidate revalidated once across both pools');
+	});
+
+	it('gates on channel-wide quality, including a video that would pass on its own, and accepts Q = 0.5', async () => {
+		const { env } = await site(3, i => ({
+			channelId: i < 2 ? 'weak' : 'complete',
+			...(i === 1 ? { language: 'en', titleLocalized: undefined } : {}),
+		}));
+		const page = await railPage(env, { rail: 'top', scope: 'lang:en', limit: 3, featuredSignals: true });
+		assert.deepEqual(page?.entries.map(e => e.channelQuality).sort(), [0.425, 0.425, 0.5]);
+		const pick = await resolveFeatured(env, 'home', guest(), { now: NOW });
+		assert.deepEqual([pick.source, pick.video?.id], ['automatic', 'v002']);
+	});
+
+	it('uses the measured thumbnail dimensions, including on the warm ranking; old snapshots still yield a hero', async () => {
+		const check = (width: number, height: number) => ({ outcome: 'ok', thumbnail: { width, height } });
+		const { search, env, videos } = await site(2, i => ({ thumbnailCheck: i ? check(1280, 720) : check(640, 360) }));
+		const first = await resolveFeatured(env, 'home', guest(), { now: NOW });
+		assert.deepEqual([first.source, first.video?.id], ['automatic', 'v001']);
+		await env.videos.put('v001', JSON.stringify({ ...videos.v001, thumbnailCheck: check(1280, 719) }));
+		assert.equal((await resolveFeatured(env, 'home', guest(), { now: NOW + 1 })).source, 'newest');
+
+		search.db.exec("DELETE FROM search_meta WHERE key LIKE 'discovery:channel-quality:%'");
+		await env.videos.put('v001', JSON.stringify({ ...videos.v001, thumbnailCheck: undefined, width: undefined, height: undefined }));
+		const legacy = await resolveFeatured(env, 'home', guest(), { now: NOW, fresh: true });
+		assert.deepEqual([legacy.source, legacy.video?.id], ['automatic', 'v001']);
+	});
+
+	it('excludes the acting channel from both the newest rail and the pre-ranking index fallback', async () => {
+		const { env, search } = await site(2, () => ({ dateCreated: new Date(NOW - 60 * DAY).toISOString() }));
+		const viewer = { userId: 'u', actingChannelId: 'ch0', language: 'en' as const };
+		for (const clear of [false, true]) {
+			if (clear) search.db.exec('DELETE FROM discovery_rails');
+			const result = await resolveFeatured(env, 'home', viewer, { now: NOW, fresh: true });
+			assert.deepEqual([result.source, result.video?.id], ['newest', 'v001']);
+		}
+		env.videos.store.delete('v001');
+		assert.equal((await resolveFeatured(env, 'home', viewer, { now: NOW, fresh: true })).video, null);
+	});
+
+	it('boosts only the acting channel’s own subscriptions, including subscriptions made by another delegate', async () => {
+		const { env } = await site(2, () => ({ dateCreated: new Date(NOW).toISOString(), language: 'en' }));
+		await subscribe(env.NOTIFICATIONS_DB, { id: 'ch0' }, { userId: 'u' }, NOW);
+		await subscribe(env.NOTIFICATIONS_DB, { id: 'ch1' }, { userId: 'delegate', channelId: 'studio' }, NOW);
+		const viewer = { userId: 'u', language: 'en' as const };
+		assert.equal((await resolveFeatured(env, 'home', viewer, { now: NOW })).video?.id, 'v000');
+		const acting = { ...viewer, actingChannelId: 'studio' };
+		assert.equal((await resolveFeatured(env, 'home', acting, { now: NOW })).video?.id, 'v001');
+		env.NOTIFICATIONS_DB = undefined;
+		await env.profiles.put('u', JSON.stringify({ subscribedTo: ['ch0'] }));
+		env.channels = new MemoryBucket({ ch1: { subscriptions: [{ userId: 'delegate', channelId: 'studio' }] } });
+		assert.equal((await resolveFeatured(env, 'home', acting, { now: NOW })).video?.id, 'v001');
 	});
 
 	it('Manual: the pin for this audience and language wins by priority; others see their own pin', async () => {
@@ -400,25 +454,56 @@ describe('pin check (every 10 minutes)', () => {
 	});
 });
 
+function featuredApp(userId?: string) {
+	return buildApp(router => {
+		router.use('/api/discovery/featured', featuredCachePolicy);
+		router.use('/api/*', channelIdMiddleware);
+		router.get('/api/discovery/featured', DiscoveryFeatured);
+	}, userId ? { userId } : null);
+}
+
 describe('GET /api/discovery/featured', () => {
+	it('uses the verified active channel, skips its top video, and honors an explicit pin', async () => {
+		const { env, search } = await site(2, () => ({ dateCreated: new Date().toISOString(), language: 'en' }));
+		const top = search.db.prepare("SELECT video_id FROM discovery_rail_items WHERE rail = 'top' AND scope = 'lang:en' AND position = 1").get()!.video_id;
+		const own = top === 'v000' ? 'ch0' : 'ch1';
+		const other = top === 'v000' ? 'v001' : 'v000';
+		env.channels = new MemoryBucket({ [own]: { id: own, userId: 'owner' } });
+		const request = (userId?: string) => featuredApp(userId).request('/api/discovery/featured', { headers: { channelId: own } }, env);
+
+		const res = await request('owner');
+		assert.equal(res.headers.get('cache-control'), 'private, no-store');
+		const body = await res.json() as { data: { id: string }; metadata: { source: string } };
+		assert.deepEqual([body.metadata.source, body.data.id], ['automatic', other]);
+		const refused = await request('unrelated');
+		assert.equal(refused.status, 403);
+		assert.equal(refused.headers.get('cache-control'), 'private, no-store');
+		assert.equal(refused.headers.get('vary'), 'Authorization, channelId');
+		assert.equal((await request()).status, 401);
+		pin(search, { video: String(top) });
+		resetFeaturedCacheForTests();
+		const pinned = await (await request('owner')).json() as typeof body;
+		assert.deepEqual([pinned.metadata.source, pinned.data.id], ['pin', top]);
+	});
+
 	it('a request with an invalid, expired, or empty Authorization header is never stored', async () => {
 		const { env } = await site();
-		const app = buildApp((r: any) => r.get('/api/discovery/featured', DiscoveryFeatured));
+		const app = featuredApp();
 		for (const headerValue of ['Bearer expired-or-invalid', '']) {
 			const res = await app.request('/api/discovery/featured?surface=home&language=en', { headers: { Authorization: headerValue } }, env);
 			assert.equal(res.status, 200, await res.clone().text());
 			assert.equal(res.headers.get('cache-control'), 'private, no-store');
-			assert.equal(res.headers.get('vary'), 'Authorization');
+			assert.equal(res.headers.get('vary'), 'Authorization, channelId');
 		}
 	});
 
 	it('answers guests with a cacheable featured video and its source', async () => {
 		const { env } = await site();
-		const app = buildApp((r: any) => r.get('/api/discovery/featured', DiscoveryFeatured));
+		const app = featuredApp();
 		const res = await app.request('/api/discovery/featured?surface=explore&language=ar', {}, env);
 		assert.equal(res.status, 200, await res.clone().text());
 		assert.equal(res.headers.get('cache-control'), 'private, max-age=60', 'a browser may keep a guest answer a minute; no shared cache');
-		assert.equal(res.headers.get('vary'), 'Authorization');
+		assert.equal(res.headers.get('vary'), 'Authorization, channelId');
 		const body = (await res.json()) as any;
 		assert.equal(body.metadata.surface, 'explore');
 		assert.equal(body.metadata.source, 'automatic');
@@ -432,7 +517,7 @@ describe('GET /api/discovery/featured', () => {
 				pin(search, { surface, video: 'v005', priority: 90 });
 				await env.watch_history.put('u1:v005', JSON.stringify({ videoId: 'v005', percentageWatched: 98, completed: true, lastWatchedAt: new Date(Date.now() - 60_000).toISOString() }));
 				resetFeaturedCacheForTests();
-				const app = buildApp((r: any) => r.get('/api/discovery/featured', DiscoveryFeatured), { userId: 'u1' });
+				const app = featuredApp('u1');
 				const res = await app.request(`/api/discovery/featured?surface=${surface}&language=${language}`, {}, env);
 				assert.equal(res.status, 200, await res.clone().text());
 				const body = (await res.json()) as any;
@@ -444,11 +529,11 @@ describe('GET /api/discovery/featured', () => {
 
 	it('a signed-in answer is private', async () => {
 		const { env } = await site();
-		const app = buildApp((r: any) => r.get('/api/discovery/featured', DiscoveryFeatured), { userId: 'u1' });
+		const app = featuredApp('u1');
 		const res = await app.request('/api/discovery/featured', {}, env);
 		assert.equal(res.status, 200);
 		assert.match(res.headers.get('cache-control') ?? '', /private/);
-		assert.equal(res.headers.get('vary'), 'Authorization');
+		assert.equal(res.headers.get('vary'), 'Authorization, channelId');
 	});
 
 	it('a failed resolution is not cached and still varies by Authorization', async () => {
@@ -459,12 +544,12 @@ describe('GET /api/discovery/featured', () => {
 			},
 		};
 		resetFeaturedCacheForTests();
-		const app = buildApp((r: any) => r.get('/api/discovery/featured', DiscoveryFeatured), { userId: 'u1' });
+		const app = featuredApp('u1');
 		const res = await app.request('/api/discovery/featured', {}, env);
 		assert.equal(res.status, 200);
 		assert.equal((await res.clone().json() as any).data, null);
-		assert.equal(res.headers.get('cache-control'), 'no-store');
-		assert.equal(res.headers.get('vary'), 'Authorization');
+		assert.equal(res.headers.get('cache-control'), 'private, no-store');
+		assert.equal(res.headers.get('vary'), 'Authorization, channelId');
 	});
 });
 

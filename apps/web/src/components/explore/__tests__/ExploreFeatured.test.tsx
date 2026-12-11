@@ -8,6 +8,10 @@ import { ExploreFeatured } from '../ExploreFeatured';
 import { getFeatured } from '@/lib/api/featured';
 
 let mockLang: 'en' | 'ar' = 'en';
+let mockChannel: string | null = null;
+jest.mock('@/hooks/useMultiAccount', () => ({
+  useOptionalMultiAccount: () => ({ user: { id: 'member', channel: mockChannel ? { id: mockChannel } : null } }),
+}));
 jest.mock('@/hooks/useLanguage', () => ({
   useLanguage: () => ({ lang: mockLang, locale: mockLang, dir: mockLang === 'ar' ? 'rtl' : 'ltr', isRTL: mockLang === 'ar' }),
 }));
@@ -21,6 +25,7 @@ describe('ExploreFeatured', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockLang = 'en';
+    mockChannel = null;
   });
 
   it('holds the hero frame, then shows the picked video', async () => {
@@ -30,6 +35,17 @@ describe('ExploreFeatured', () => {
     await waitFor(() => expect(screen.getByTestId('explore-featured')).toHaveTextContent('The night journey and ascension, explained'));
     expect(container.querySelectorAll('section.home-hero')).toHaveLength(1);
     expect(mockGetFeatured).toHaveBeenCalledWith('explore', 'en');
+  });
+
+  it('reads again when the viewer switches channel', async () => {
+    mockGetFeatured.mockResolvedValueOnce({ video, source: 'automatic' }).mockResolvedValueOnce({ video: null, source: 'newest' });
+    const { rerender } = render(<ExploreFeatured />);
+    await screen.findByTestId('explore-featured');
+    mockChannel = 'studio';
+    rerender(<ExploreFeatured />);
+    await waitFor(() => expect(screen.queryByTestId('home-hero-loading')).not.toBeInTheDocument());
+    expect(screen.queryByTestId('explore-featured')).not.toBeInTheDocument();
+    expect(mockGetFeatured).toHaveBeenCalledTimes(2);
   });
 
   it('asks for the Arabic pick on the Arabic page', async () => {

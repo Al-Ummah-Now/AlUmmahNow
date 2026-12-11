@@ -8,7 +8,7 @@ import VideoCardRTL from "@/components/videoCard/rtl/index";
 import { useQueryState } from "nuqs";
 import { fetchVideosWithPagination } from "@/lib/api/videos";
 import { getNextVideosCursor } from "./videos/VideosPageClient";
-import { useAuth } from "@/components/AuthProvider/authContext";
+import { useOptionalMultiAccount } from "@/hooks/useMultiAccount";
 import { useLanguage } from "@/hooks/useLanguage";
 import { LibraryRow } from "@/components/home/LibraryRow";
 import type { HomeLibraryCard } from "@/lib/home/library-row";
@@ -82,7 +82,9 @@ const VideosPage: React.FC<HomePageClientProps> = ({
   // undefined while unknown; null when the API answered that nothing qualifies, or could not be read
   const [featuredVideo, setFeaturedVideo] = useState<VideoObject | null | undefined>(initialFeatured);
   const [featuredFailed, setFeaturedFailed] = useState(false);
-  const { user: _user } = useAuth();
+  const session = useOptionalMultiAccount();
+  const actingChannelId = session?.user?.channel?.id;
+  const viewerKey = JSON.stringify([session?.user?.id, actingChannelId, lang]);
   const serverLibraryReady = initialLibrary !== undefined;
   const [videos, setVideos] = useState<VideoObject[]>(() => initialPage?.data ?? []);
   const [_cursor, setCursor] = useQueryState("cursor", { shallow: true });
@@ -165,23 +167,37 @@ const VideosPage: React.FC<HomePageClientProps> = ({
   }, [lang]);
 
   // The featured video when the server could not read it (or dropped an image only the viewer may see)
-  const featuredLoaded = useRef(initialFeatured !== undefined);
+  // The multi-account provider hydrates after the server pick. Associate that pick with
+  // the first resolved session so signed-in viewers also keep their server-rendered hero.
+  const initialViewer = useRef<string | null | undefined>(undefined);
   useEffect(() => {
-    if (featuredLoaded.current) return;
-    featuredLoaded.current = true;
+    if (initialFeatured !== undefined && session?.loading && initialViewer.current === undefined) return;
+    if (initialViewer.current === undefined) initialViewer.current = viewerKey;
+    if (viewerKey !== initialViewer.current) initialViewer.current = null;
+    if (initialViewer.current && initialFeatured !== undefined) {
+      setFeaturedVideo(initialFeatured);
+      setFeaturedFailed(false);
+      return;
+    }
+    let live = true;
+    setFeaturedVideo(undefined);
+    setFeaturedFailed(false);
     getFeatured('home', lang === 'ar' ? 'ar' : 'en')
       .then((result) => {
+        if (!live) return;
         if (result) setFeaturedVideo(result.video);
         else setFeaturedFailed(true);
       })
       .catch((error) => {
+        if (!live) return;
         logger.warn('VideosPage: loading the featured video failed', { error });
         setFeaturedFailed(true);
       });
-  }, [lang]);
+    return () => { live = false; };
+  }, [lang, viewerKey, initialFeatured, session?.loading]);
 
   // The admin's pin or the automatic pick; when the API failed, a ready landscape video from the list (lib/video/hero.ts)
-  const featured = featuredVideo ?? (featuredFailed ? pickHomeFeatured(videos) : undefined);
+  const featured = featuredVideo ?? (featuredFailed && !session?.loading ? pickHomeFeatured(actingChannelId ? videos.filter(v => v.channelId !== actingChannelId) : videos) : undefined);
   const featuredPending = featuredVideo === undefined && !featuredFailed;
 
   const handleNextPage = () => {

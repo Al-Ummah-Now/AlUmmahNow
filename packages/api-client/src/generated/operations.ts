@@ -3417,7 +3417,9 @@ export interface Operations {
 			surface?: "home" | "explore";
 			language?: "ar" | "en";
 		};
-		headers: never;
+		headers: {
+			channelId?: string | null;
+		};
 		body: never;
 		response: {
 			success: boolean;

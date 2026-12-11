@@ -159,6 +159,7 @@ import { errorEnvelope } from './middleware/error-envelope';
 import { applyFeatureGates } from './middleware/require-feature';
 import { apiError } from './lib/api-error';
 import { refuseInternalVideoKeys } from './middleware/internal-video-keys';
+import { featuredCachePolicy } from './endpoints/discovery/featured';
 import { validateRequestPath } from './middleware/request-path';
 
 // ==========================================
@@ -271,6 +272,7 @@ app.options('/api/*', (c) => {
 // Add authentication middleware to all API routes
 // Use optionalAuthMiddleware for GET endpoints (allow both authenticated and public access)
 // Use authMiddleware for CUD operations (require authentication)
+app.use('/api/discovery/featured', featuredCachePolicy);
 app.use('/api/*', refuseInternalVideoKeys);
 app.use('*', validateRequestPath);
 app.use('/api/*', optionalAuthMiddleware);

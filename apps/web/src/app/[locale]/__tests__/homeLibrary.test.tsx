@@ -10,6 +10,7 @@ import { render, screen } from '@testing-library/react';
 import VideosPage from '../HomePageClient';
 import type { HomeLibraryCard } from '@/lib/home/library-row';
 
+jest.mock('@/hooks/useMultiAccount', () => ({ useOptionalMultiAccount: () => null }));
 jest.mock('@/hooks/useLanguage', () => ({
   useLanguage: () => ({
     t: jest.requireActual('@/lib/i18n/translations/en').EN_TRANSLATIONS,

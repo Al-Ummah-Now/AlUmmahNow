@@ -26,7 +26,11 @@ export async function getFeatured(surface: FeaturedSurface, language: 'en' | 'ar
   try {
     const result = await apiRequestServerResult<{ success: boolean; data: VideoObject | null; metadata?: { source?: FeaturedResult['source'] } }>(
       { method: 'GET', url: buildApiUrl(`/api/discovery/featured?surface=${safeSurface}&language=${safeLanguage}`), functionName: 'getFeatured' },
-      async () => getServerAuthContext().catch(() => null),
+      async () => {
+        const auth = await getServerAuthContext();
+        if (!auth?.accessToken) return null;
+        return { ...auth, channelId: auth.channelId === auth.userId ? undefined : auth.channelId };
+      },
     );
     if (!result.data?.success) {
       if (result.status !== null) logger.warn('[getFeatured] API error', { status: result.status, surface: safeSurface });

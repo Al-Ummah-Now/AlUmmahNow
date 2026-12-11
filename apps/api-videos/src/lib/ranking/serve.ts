@@ -39,7 +39,40 @@ export interface RailMeta {
 	computedAt: string;
 }
 
+type ThumbnailRecord = Pick<VideoObject, 'thumbnailSizes' | 'thumbnailUrl'> & {
+	thumbnailCheck?: { outcome?: string; thumbnail?: { width: number; height: number } };
+};
+
+/** The size of the selected image, independent of the source video's resolution.
+ * A replacement check measured the previous image. Legacy originals often have no measurement.
+ */
+export function hdThumbnail(video: ThumbnailRecord): boolean | undefined {
+	const check = video.thumbnailCheck;
+	if (check?.thumbnail && ['ok', 'flagged', 'would_replace'].includes(check.outcome ?? '')) {
+		const { width, height } = check.thumbnail;
+		if (width > 0 && height > 0) return width >= 1280 && height >= 720;
+	}
+	const sizes = video.thumbnailSizes;
+	if (!sizes || !video.thumbnailUrl) return undefined;
+	// Some stores point every variant at the same original. Its size is unknown.
+	if (sizes.hd === video.thumbnailUrl) return sizes.hd !== sizes.sd ? true : undefined;
+	if ([sizes.sd, sizes.mobile, sizes.thumb].includes(video.thumbnailUrl)) return false;
+	return undefined;
+}
+
+interface RailRow {
+	position: number;
+	video_id: string;
+	reason: ItemReason;
+	score: number;
+	channel_id?: string;
+	channel_quality?: number | null;
+}
+
 export interface RailEntry {
+	/** Featured-only signals. Older rankings and unmeasured artwork may omit either. */
+	channelQuality?: number;
+	hdThumbnail?: boolean;
 	video: VideoObject;
 	position: number;
 	reason: ItemReason;
@@ -103,7 +136,7 @@ async function readMeta(db: Db, rail: RailId, scope: string): Promise<RailMeta |
  */
 export async function railPage(
 	env: { SEARCH_DB?: unknown; videos: R2Bucket; channels?: R2Bucket },
-	options: { rail: RailId; scope: string; limit: number; cursor?: string | null; readVideo?: (id: string) => Promise<VideoObject | null>; onReadFailure?: () => void },
+	options: { rail: RailId; scope: string; limit: number; cursor?: string | null; featuredSignals?: boolean; readVideo?: (id: string) => Promise<VideoObject | null>; onReadFailure?: () => void },
 ): Promise<RailPage | null> {
 	const db = env.SEARCH_DB as Db | undefined;
 	if (!db) return null;
@@ -111,7 +144,7 @@ export async function railPage(
 	const after = decodeRailCursor(options.cursor);
 	let scope = options.scope;
 	let meta: RailMeta | null;
-	let rows: Array<{ position: number; video_id: string; reason: ItemReason; score: number }>;
+	let rows: RailRow[];
 	try {
 		meta = await readMeta(db, options.rail, scope);
 		if (!meta && scope.startsWith('lang:')) {
@@ -120,9 +153,15 @@ export async function railPage(
 		}
 		if (!meta) return null;
 		const { results = [] } = await db
-			.prepare('SELECT position, video_id, reason, score FROM discovery_rail_items WHERE rail = ? AND scope = ? AND position > ? ORDER BY position LIMIT ?')
+			.prepare(options.featuredSignals
+				? `SELECT r.position, r.video_id, r.reason, r.score, v.channel_id, CAST(q.value AS REAL) AS channel_quality
+				   FROM discovery_rail_items r
+				   LEFT JOIN search_videos v ON v.id = r.video_id
+				   LEFT JOIN search_meta q ON q.key = 'discovery:channel-quality:' || v.channel_id
+				   WHERE r.rail = ? AND r.scope = ? AND r.position > ? ORDER BY r.position LIMIT ?`
+				: 'SELECT position, video_id, reason, score FROM discovery_rail_items WHERE rail = ? AND scope = ? AND position > ? ORDER BY position LIMIT ?')
 			.bind(options.rail, scope, after, limit + OVERFETCH)
-			.all<{ position: number; video_id: string; reason: ItemReason; score: number }>();
+			.all<RailRow>();
 		rows = results;
 	} catch (error) {
 		options.onReadFailure?.();
@@ -140,8 +179,18 @@ export async function railPage(
 		consumed = i + 1;
 		lastPosition = Number(rows[i].position);
 		const video = objects[i];
-		if (!isVideoPubliclyVisible(video)) continue;
-		kept.push({ video: video as VideoObject, position: lastPosition, reason: rows[i].reason, score: Number(rows[i].score) || 0 });
+		if (!video || !isVideoPubliclyVisible(video)) continue;
+		const row = rows[i];
+		kept.push({
+			video,
+			position: lastPosition,
+			reason: row.reason,
+			score: Number(row.score) || 0,
+			...(options.featuredSignals && {
+				channelQuality: row.channel_id === video.channelId ? row.channel_quality ?? undefined : undefined,
+				hdThumbnail: hdThumbnail(video),
+			}),
+		});
 	}
 	const named = (await withChannelNames(env.channels, kept.map((e) => e.video))) as VideoObject[];
 	const entries = kept.map((e, i) => ({ ...e, video: named[i] }));
