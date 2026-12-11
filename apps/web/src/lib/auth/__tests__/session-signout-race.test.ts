@@ -70,6 +70,9 @@ import {
   BROWSER_COOKIE_LIMIT,
   GRANT_MAX_AGE,
   isSessionCookieName,
+  LEGACY_RETIRED_COOKIE,
+  LEGACY_RETIRED_MAX_AGE,
+  readAllRevocableAccounts,
   readSessionValue,
   SESSION_MAX_AGE,
   sessionChunkName,
@@ -230,7 +233,83 @@ describe('concurrent membership changes', () => {
     revokedUsers.clear();
     stale.respond();
 
+    expect(browserMaxAge.get(LEGACY_RETIRED_COOKIE)).toBe(LEGACY_RETIRED_MAX_AGE);
+    expect(LEGACY_RETIRED_MAX_AGE).toBeGreaterThan(SESSION_MAX_AGE);
     expect(browserSession()).toBeNull();
+    expect(await request(() => SessionManager.getActiveSession())).toBeNull();
+  });
+
+  it('refreshing B after A rotated does not rewrite or roll back A metadata', async () => {
+    await signIn('uB', jwt('uB', Date.now() - 14 * MINUTE, 15 * MINUTE), 'rB');
+    await signIn('uA', jwt('uA', Date.now() - 14 * MINUTE, 15 * MINUTE), 'rA');
+
+    // Rotate A first so A's refreshedAt exceeds its meta.lastActivity.
+    global.fetch = async () => Response.json({ access_token: jwt('uA', Date.now(), 15 * MINUTE), refresh_token: 'rA2', expires_in: 900 });
+    await request(() => SessionManager.refreshAccount('uA'));
+
+    // Start a refresh for B and a concurrent profile update for A from the same snapshot.
+    const freshB = jwt('uB', Date.now(), 15 * MINUTE);
+    global.fetch = async () => Response.json({ access_token: freshB, refresh_token: 'rB2', expires_in: 900 });
+    apiRequestServer.mockImplementation(async (opts: { url: string }) =>
+      opts.url.endsWith('/api/profile') ? { profile: { displayName: 'New Name For A' } } : { success: true, data: [] });
+
+    const refreshB = start(() => SessionManager.refreshAccount('uB'));
+    const profileA = start(() => SessionManager.loadUserProfile('uA'));
+    await Promise.all([refreshB.done, profileA.done]);
+
+    profileA.respond();
+    refreshB.respond();
+
+    expect(browserSession()!.accounts.uA.displayName).toBe('New Name For A');
+    expect(browserSession()!.accounts.uB.refreshToken).toBe('rB2');
+  });
+
+  it('switching back to a legacy account after an indexed account signed in makes the legacy account active', async () => {
+    await signIn('uA', jwt('uA', Date.now(), 15 * MINUTE), 'rA');
+    storeBrowserSession(browserSession()!);
+    await signIn('uB', jwt('uB', Date.now(), 15 * MINUTE), 'rB');
+    expect((await request(() => SessionManager.getActiveSession()))?.userId).toBe('uB');
+
+    await request(() => SessionManager.setActiveAccount('uA'));
+    expect(browserSession()!.activeUserId).toBe('uA');
+    expect((await request(() => SessionManager.getActiveSession()))?.userId).toBe('uA');
+
+    await request(() => SessionManager.setActiveAccount('uB'));
+    expect((await request(() => SessionManager.getActiveSession()))?.userId).toBe('uB');
+  });
+
+  it('preserves an overlapping duplicate grant across an ordinary refresh so logout revokes both logins', async () => {
+    await signIn('uB', jwt('uB', Date.now() - 14 * MINUTE, 15 * MINUTE), 'rB');
+    const login1 = start(() => SessionManager.addAccount(
+      { accessToken: jwt('uA', Date.now(), 15 * MINUTE, 'first'), refreshToken: 'rA-1', expiresIn: 900 } as never,
+      { id: 'uA', email: 'uA@example.com' } as never,
+    ));
+    const login2 = start(() => SessionManager.addAccount(
+      { accessToken: jwt('uA', Date.now(), 15 * MINUTE, 'second'), refreshToken: 'rA-2', expiresIn: 900 } as never,
+      { id: 'uA', email: 'uA@example.com' } as never,
+    ));
+    await Promise.all([login1.done, login2.done]);
+    login1.respond();
+    login2.respond();
+
+    // Ordinary refresh of B must not silently discard uA's second grant before logout revokes it.
+    global.fetch = async () => Response.json({ access_token: jwt('uB', Date.now(), 15 * MINUTE), refresh_token: 'rB2', expires_in: 900 });
+    await request(() => SessionManager.refreshAccount('uB'));
+
+    const revocable = readAllRevocableAccounts({
+      get: name => browser.has(name) ? { value: browser.get(name)! } : undefined,
+      getAll: () => Array.from(browser, ([name, value]) => ({ name, value })),
+    });
+    expect(revocable.filter(a => a.userId === 'uA').map(a => a.refreshToken).sort()).toEqual(['rA-1', 'rA-2']);
+  });
+
+  it('a missing active credential cookie does not silently promote an unchecked account', async () => {
+    await signInBoth(jwt('uA', Date.now(), 15 * MINUTE));
+    unknownUsers.add('uB');
+    const grantA = [...browser.entries()].find(([k, v]) => k.startsWith('al_ummah_session.g.') && v === 'uA')![0].slice('al_ummah_session.g.'.length);
+    browser.delete(`al_ummah_session.account.${grantA}`);
+
+    expect(browserSession()!.activeUserId).toBe('');
     expect(await request(() => SessionManager.getActiveSession())).toBeNull();
   });
 
@@ -271,7 +350,9 @@ describe('concurrent membership changes', () => {
     await signIn('uA', jwt('uA', Date.now() - 14 * MINUTE, 15 * MINUTE), 'rA');
     const grantName = [...browser.keys()].find(k => k.startsWith('al_ummah_session.g.'))!;
     const accountName = [...browser.keys()].find(k => k.startsWith('al_ummah_session.account.'))!;
+    const metaName = [...browser.keys()].find(k => k.startsWith('al_ummah_session.meta.'))!;
     expect(browserMaxAge.get(grantName)).toBe(GRANT_MAX_AGE);
+    expect(browserMaxAge.get(metaName)).toBe(GRANT_MAX_AGE);
     expect(browserMaxAge.get(accountName)).toBe(SESSION_MAX_AGE);
     expect(GRANT_MAX_AGE).toBeGreaterThan(SESSION_MAX_AGE);
 

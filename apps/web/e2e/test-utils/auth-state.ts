@@ -1,6 +1,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { BrowserContextOptions } from '@playwright/test';
+import { browserSessionValue, isSessionCookieName } from './browser-session';
+import { sessionChunkName, splitSessionValue } from '../../src/lib/auth/session-cookie';
 
 /**
  * Storage-state files written by auth.setup.ts (global setup).
@@ -53,14 +55,8 @@ interface SessionCookieData {
  */
 export function readSession(user: AuthUser): { userId: string; activeChannelId: string | null; channels: SessionChannel[] } {
   const state = JSON.parse(fs.readFileSync(AUTH_STATE[user], 'utf8')) as { cookies: StoredCookie[] };
-  const cookie = state.cookies.find((c) => c.name === 'al_ummah_session');
-  if (!cookie) throw new Error(`No al_ummah_session cookie in ${AUTH_STATE[user]}`);
-  let raw = cookie.value;
-  try {
-    raw = decodeURIComponent(raw);
-  } catch {
-    // not URI-encoded
-  }
+  const raw = browserSessionValue(state.cookies);
+  if (!raw) throw new Error(`No al_ummah_session cookie in ${AUTH_STATE[user]}`);
   const data = JSON.parse(raw) as SessionCookieData;
   const account = data.accounts[data.activeUserId];
   return {
@@ -83,17 +79,14 @@ function loadState(user: AuthUser): StorageState {
   return JSON.parse(fs.readFileSync(AUTH_STATE[user], 'utf8')) as StorageState;
 }
 
-function decodeSession(value: string): { data: Record<string, unknown> & SessionCookieData; encoded: boolean } {
-  let raw = value;
-  let encoded = false;
+function isUriEncodedCookie(cookies: StoredCookie[]): boolean {
+  const first = cookies.find((c) => c.name === SESSION_COOKIE);
+  if (!first) return true;
   try {
-    const decoded = decodeURIComponent(value);
-    encoded = decoded !== value;
-    raw = decoded;
+    return decodeURIComponent(first.value) !== first.value;
   } catch {
-    // not URI-encoded
+    return false;
   }
-  return { data: JSON.parse(raw), encoded };
 }
 
 /** Email, access token and channels of a stored user (for API calls and assertions) */
@@ -103,9 +96,9 @@ export function readAccount(user: AuthUser): {
   accessToken: string;
   channels: SessionChannel[];
 } {
-  const cookie = loadState(user).cookies.find((c) => c.name === SESSION_COOKIE);
-  if (!cookie) throw new Error(`No ${SESSION_COOKIE} cookie in ${AUTH_STATE[user]}`);
-  const { data } = decodeSession(cookie.value);
+  const raw = browserSessionValue(loadState(user).cookies);
+  if (!raw) throw new Error(`No ${SESSION_COOKIE} cookie in ${AUTH_STATE[user]}`);
+  const data = JSON.parse(raw) as SessionCookieData;
   const account = data.accounts[data.activeUserId] as { email?: string; accessToken?: string; channels?: SessionChannel[] };
   return {
     userId: data.activeUserId,
@@ -118,17 +111,19 @@ export function readAccount(user: AuthUser): {
 /**
  * Builds a storage state signed in to two accounts at once (the web app's
  * multi-account session), with `primary` active. Cached channel objects are
- * reduced to the fields the UI reads so the cookie stays under the 4KB limit.
+ * reduced to the fields the UI reads and split across chunks under the 4KB limit.
  */
 export function combinedSessionState(primary: AuthUser, secondary: AuthUser): StorageState {
   const base = loadState(primary);
   const other = loadState(secondary);
-  const baseCookie = base.cookies.find((c) => c.name === SESSION_COOKIE);
-  const otherCookie = other.cookies.find((c) => c.name === SESSION_COOKIE);
-  if (!baseCookie || !otherCookie) throw new Error(`Missing ${SESSION_COOKIE} cookie`);
+  const baseTemplate = base.cookies.find((c) => isSessionCookieName(c.name));
+  const baseRaw = browserSessionValue(base.cookies);
+  const otherRaw = browserSessionValue(other.cookies);
+  if (!baseTemplate || !baseRaw || !otherRaw) throw new Error(`Missing ${SESSION_COOKIE} cookie`);
 
-  const { data, encoded } = decodeSession(baseCookie.value);
-  const { data: otherData } = decodeSession(otherCookie.value);
+  const encoded = isUriEncodedCookie(base.cookies);
+  const data = JSON.parse(baseRaw) as Record<string, unknown> & SessionCookieData;
+  const otherData = JSON.parse(otherRaw) as Record<string, unknown> & SessionCookieData;
   const slim = (account: Record<string, unknown>) => ({
     ...account,
     channels: ((account.channels as Array<Record<string, unknown>>) || []).map((c) => ({
@@ -143,6 +138,11 @@ export function combinedSessionState(primary: AuthUser, secondary: AuthUser): St
   for (const [id, account] of Object.entries(otherData.accounts)) accounts[id] = slim(account as Record<string, unknown>);
 
   const json = JSON.stringify({ ...data, accounts });
+  const chunks = splitSessionValue(json).map((chunk, i) => ({
+    ...baseTemplate,
+    name: sessionChunkName(i),
+    value: encoded ? encodeURIComponent(chunk) : chunk,
+  }));
   return {
     ...base,
     // Without the auth server's cookies: they hold only the primary user's
@@ -150,9 +150,10 @@ export function combinedSessionState(primary: AuthUser, secondary: AuthUser): St
     // accounts here posts the switch to the auth server, which left the
     // primary user inactive there, so every later spec on that user was
     // signed out once its stored token expired (no silent sign-in back).
-    cookies: base.cookies
-      .filter((c) => !isAuthServerCookie(c))
-      .map((c) => (c.name === SESSION_COOKIE ? { ...c, value: encoded ? encodeURIComponent(json) : json } : c)),
+    cookies: [
+      ...base.cookies.filter((c) => !isAuthServerCookie(c) && !isSessionCookieName(c.name)),
+      ...chunks,
+    ],
   };
 }
 

@@ -1,7 +1,9 @@
 import * as fs from 'fs';
 import { chromium } from '@playwright/test';
 import { AUTH_STATE, type AuthUser } from './auth-state';
+import { browserSessionValue, isSessionCookieName } from './browser-session';
 import { signInWebSession, webAuthConfig, type ExpectedChannel } from './session-login';
+import { sessionChunkName, splitSessionValue } from '../../src/lib/auth/session-cookie';
 import { e2eUserPassword } from './user-password';
 
 /**
@@ -71,16 +73,17 @@ interface ParsedState {
 
 function readState(file: string): ParsedState | null {
   const state = JSON.parse(fs.readFileSync(file, 'utf8')) as { cookies: StoredCookie[] };
-  const cookie = state.cookies.find((c) => c.name === SESSION_COOKIE);
-  if (!cookie) return null;
-  let raw = cookie.value;
-  let encoded = false;
-  try {
-    const decoded = decodeURIComponent(raw);
-    encoded = decoded !== raw;
-    raw = decoded;
-  } catch {
-    // not URI-encoded
+  const cookie = state.cookies.find((c) => isSessionCookieName(c.name));
+  const raw = browserSessionValue(state.cookies);
+  if (!cookie || !raw) return null;
+  let encoded = true;
+  const first = state.cookies.find((c) => c.name === SESSION_COOKIE);
+  if (first) {
+    try {
+      encoded = decodeURIComponent(first.value) !== first.value;
+    } catch {
+      encoded = false;
+    }
   }
   return { state, cookie, data: JSON.parse(raw), encoded };
 }
@@ -169,7 +172,15 @@ export async function ensureFreshSession(file: string): Promise<void> {
     else delete account.expiresAt;
 
     const json = JSON.stringify(parsed.data);
-    parsed.cookie.value = parsed.encoded ? encodeURIComponent(json) : json;
+    const chunks = splitSessionValue(json).map((chunk, i) => ({
+      ...parsed.cookie,
+      name: sessionChunkName(i),
+      value: parsed.encoded ? encodeURIComponent(chunk) : chunk,
+    }));
+    parsed.state.cookies = [
+      ...parsed.state.cookies.filter((c) => !isSessionCookieName(c.name)),
+      ...chunks,
+    ];
     const tmp = `${file}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(parsed.state, null, 2));
     fs.renameSync(tmp, file);

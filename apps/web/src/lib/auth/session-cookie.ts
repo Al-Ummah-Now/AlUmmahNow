@@ -14,18 +14,22 @@ export const SESSION_COOKIE_NAME = 'al_ummah_session';
 export const SESSION_MAX_AGE = 30 * 24 * 60 * 60;
 
 /**
- * 400 days in seconds (the browser max-age cap) for grant pointer cookies.
- * Refreshes renew only the 30-day payload cookie (never the grant pointer, so a
- * late refresh cannot revive a signed-out grant). Inactive accounts still expire
- * at 30 days when their payload expires; continuously active users stay signed in.
+ * 400 days in seconds (the browser max-age cap) for grant pointer and metadata
+ * cookies. Refreshes renew only the 30-day credential cookie (`account.<grant>`),
+ * never the grant pointer or metadata, so a late refresh cannot revive a
+ * signed-out grant or overwrite a profile/channel update. Inactive accounts
+ * still expire at 30 days when their credential cookie expires, while
+ * continuously active users retain their grant, profile, channel and selection.
  */
 export const GRANT_MAX_AGE = 400 * 24 * 60 * 60;
 
 /**
- * 5 minutes in seconds for the tombstone set when deleting a legacy aggregate
- * cookie, blocking any in-flight pre-migration refresh from restoring it.
+ * 31 days in seconds (strictly longer than any 30-day legacy aggregate cookie)
+ * for the tombstone set when signing out of a legacy aggregate cookie, blocking
+ * any in-flight pre-migration refresh from restoring that session even after
+ * minutes or days.
  */
-export const LEGACY_RETIRED_MAX_AGE = 5 * 60;
+export const LEGACY_RETIRED_MAX_AGE = SESSION_MAX_AGE + 24 * 60 * 60;
 
 /**
  * Whether the request's Host header names a local development host
@@ -196,7 +200,7 @@ const NONE_ACTIVE = 'al_ummah_session.none';
 export const LEGACY_RETIRED_COOKIE = 'al_ummah_session.retired';
 const PREFIX = 'al_ummah_session.account.';
 const META_PREFIX = 'al_ummah_session.meta.';
-const DATA_NAME = /^al_ummah_session\.(?:account|meta)\.[a-zA-Z0-9_-]{1,64}(?:\.[1-9]\d?)?$/;
+const DATA_NAME = /^al_ummah_session\.(?:account\.[a-zA-Z0-9_-]{1,64}|meta\.(?:legacy\.[a-zA-Z0-9_%.-]{1,192}|[a-zA-Z0-9_-]{1,64}))(?:\.[1-9]\d?)?$/;
 const isAccountCookie = (name: string) => name === NONE_ACTIVE || name.startsWith(GRANT_PREFIX) || DATA_NAME.test(name);
 
 export interface CookieJar {
@@ -231,13 +235,18 @@ interface StoredMeta {
   activeAt: number;
 }
 
+interface StoredLegacyMeta {
+  userId: string;
+  activeAt: number;
+}
+
 export function applyCookieChanges(jar: BareWriter, changes: CookieChanges): void;
 export function applyCookieChanges(jar: Writer, changes: CookieChanges, options: ReturnType<typeof sessionCookieOptions>): void;
 export function applyCookieChanges(jar: Writer | BareWriter, changes: CookieChanges, options?: ReturnType<typeof sessionCookieOptions>) {
   for (const [name, value] of changes) {
     if (value === null) jar.delete(name);
     else if (options) {
-      const maxAge = name.startsWith(GRANT_PREFIX) ? GRANT_MAX_AGE
+      const maxAge = name.startsWith(GRANT_PREFIX) || name.startsWith(META_PREFIX) ? GRANT_MAX_AGE
         : name === LEGACY_RETIRED_COOKIE ? LEGACY_RETIRED_MAX_AGE
         : options.maxAge;
       (jar as Writer).set(name, value, { ...options, maxAge });
@@ -254,6 +263,10 @@ export function applyCookieChanges(jar: Writer | BareWriter, changes: CookieChan
 // never roll back a token rotation.
 function grantName(id: string, grant: string): string {
   return GRANT_PREFIX + (grant === 'legacy' ? 'legacy.' + encodeURIComponent(id) : grant);
+}
+
+function legacyMetaName(id: string): string {
+  return META_PREFIX + 'legacy.' + encodeURIComponent(id);
 }
 
 function parseLegacySession(jar: CookieReader): { data?: SessionData; corrupt: boolean } {
@@ -309,6 +322,20 @@ function readStoredMeta(jar: Pick<CookieJar, 'get'>, grant: string, expectedUser
   }
 }
 
+function readLegacyMetaActiveAt(jar: Pick<CookieJar, 'get'>, id: string): number {
+  const raw = jar.get(legacyMetaName(id))?.value;
+  if (!raw) return 0;
+  try {
+    const parsed = JSON.parse(raw) as StoredLegacyMeta | null;
+    if (parsed && typeof parsed === 'object' && parsed.userId === id && typeof parsed.activeAt === 'number' && Number.isFinite(parsed.activeAt)) {
+      return parsed.activeAt;
+    }
+  } catch {
+    // ignore malformed legacy selection override
+  }
+  return 0;
+}
+
 function readAllGrantEntries(jar: CookieJar): Array<{ id: string; grant: string }> {
   const entries: Array<{ id: string; grant: string }> = [];
   if (typeof jar.getAll !== 'function') return entries;
@@ -339,7 +366,10 @@ function combineAccount(auth: StoredAuth, meta?: StoredMeta): UserSession {
 }
 
 function grantActiveAt(jar: Pick<CookieJar, 'get'>, grant: string, id: string, legacy?: SessionData): number {
-  if (grant === 'legacy') return legacy?.activeUserId === id ? 1 : 0;
+  if (grant === 'legacy') {
+    const base = legacy?.activeUserId === id ? 1 : 0;
+    return Math.max(base, readLegacyMetaActiveAt(jar, id));
+  }
   const { meta } = readStoredMeta(jar, grant, id);
   if (typeof meta?.activeAt === 'number' && Number.isFinite(meta.activeAt)) return meta.activeAt;
   return 0;
@@ -436,33 +466,39 @@ export function readSessionValue(jar: CookieJar): string | undefined {
   const grants = readGrants(jar, legacyParsed.data);
   const accounts: Record<string, UserSession> = Object.create(null);
   const activeTimes = new Map<string, number>();
-  let maxCorruptActiveAt = -1;
+  let maxUnusableActiveAt = -1;
 
   for (const [id, grant] of grants) {
     if (grant === 'legacy') {
       if (legacyParsed.corrupt) {
-        maxCorruptActiveAt = Math.max(maxCorruptActiveAt, 1);
+        maxUnusableActiveAt = Math.max(maxUnusableActiveAt, Math.max(1, readLegacyMetaActiveAt(jar, id)));
         continue;
       }
       if (legacyParsed.data && Object.hasOwn(legacyParsed.data.accounts, id)) {
         accounts[id] = legacyParsed.data.accounts[id];
-        activeTimes.set(id, legacyParsed.data.activeUserId === id ? 1 : 0);
+        activeTimes.set(id, grantActiveAt(jar, 'legacy', id, legacyParsed.data));
+      } else {
+        const legacyOverride = readLegacyMetaActiveAt(jar, id);
+        if (legacyOverride > 0) maxUnusableActiveAt = Math.max(maxUnusableActiveAt, legacyOverride);
       }
       continue;
     }
     const { auth, corrupt: authCorrupt } = readStoredAuth(jar, grant, id);
     const { meta, corrupt: metaCorrupt } = readStoredMeta(jar, grant, id);
     if (!auth) {
-      if (authCorrupt) {
-        const at = meta && typeof meta.activeAt === 'number' ? meta.activeAt : Number.POSITIVE_INFINITY;
-        maxCorruptActiveAt = Math.max(maxCorruptActiveAt, at);
-      }
+      // Missing or corrupt credentials for a grant whose metadata shows it was
+      // active (or whose metadata is also unreadable) must block silent promotion
+      // of another account before revocation checks run.
+      const at = meta && typeof meta.activeAt === 'number' && Number.isFinite(meta.activeAt)
+        ? meta.activeAt
+        : (authCorrupt || metaCorrupt ? Number.POSITIVE_INFINITY : 0);
+      if (at > 0) maxUnusableActiveAt = Math.max(maxUnusableActiveAt, at);
       continue;
     }
     accounts[id] = combineAccount(auth, meta);
     activeTimes.set(id, typeof meta?.activeAt === 'number' && Number.isFinite(meta.activeAt) ? meta.activeAt : 0);
     if (metaCorrupt) {
-      maxCorruptActiveAt = Math.max(maxCorruptActiveAt, Number.POSITIVE_INFINITY);
+      maxUnusableActiveAt = Math.max(maxUnusableActiveAt, Number.POSITIVE_INFINITY);
     }
   }
 
@@ -484,8 +520,8 @@ export function readSessionValue(jar: CookieJar): string | undefined {
     }
   }
   const blockedByNone = noneTs > 0 && bestAt <= noneTs;
-  const blockedByCorrupt = maxCorruptActiveAt >= 0 && maxCorruptActiveAt >= bestAt;
-  const activeUserId = blockedByNone || blockedByCorrupt ? '' : bestId;
+  const blockedByUnusable = maxUnusableActiveAt >= 0 && maxUnusableActiveAt >= bestAt;
+  const activeUserId = blockedByNone || blockedByUnusable ? '' : bestId;
   return JSON.stringify({
     activeUserId,
     activeChannelId: activeUserId ? (accounts[activeUserId]?.activeChannelId ?? null) : null,
@@ -528,10 +564,35 @@ function winnerOf(accounts: Record<string, UserSession>, activeTimes: Map<string
   return bestId;
 }
 
+/** Keeps an unrevoked overlapping grant's cookies intact so logout can revoke every login. */
+function preserveGrantCookies(jar: CookieJar, desired: Map<string, string>, id: string, grant: string): void {
+  const gName = grantName(id, grant);
+  const gVal = jar.get(gName)?.value;
+  if (gVal !== undefined) desired.set(gName, gVal);
+  if (grant === 'legacy') {
+    const mName = legacyMetaName(id);
+    const mVal = jar.get(mName)?.value;
+    if (mVal !== undefined) desired.set(mName, mVal);
+    return;
+  }
+  for (const base of [PREFIX + grant, META_PREFIX + grant]) {
+    const first = jar.get(base)?.value;
+    if (first === undefined) continue;
+    desired.set(base, first);
+    for (let i = 1; i < MAX_SESSION_COOKIES; i++) {
+      const name = base + '.' + i;
+      const chunk = jar.get(name)?.value;
+      if (chunk === undefined) break;
+      desired.set(name, chunk);
+    }
+  }
+}
+
 export function sessionCookieChanges(
   jar: CookieJar, data: SessionData, signedIn: Set<string> = new Set(),
 ): CookieChanges {
   const { data: legacy } = parseLegacySession(jar);
+  const allEntries = readAllGrantEntries(jar);
   const before = readGrants(jar, legacy);
   const existingNoneTs = parseNoneTs(jar);
   // Keep each pre-upgrade account in its old cookie until its next sign-in.
@@ -553,7 +614,7 @@ export function sessionCookieChanges(
     const grant = (!signedIn.has(id) && oldGrant) || crypto.randomUUID();
     grantById.set(id, grant);
     if (grant === 'legacy') {
-      const at = legacy?.activeUserId === id ? 1 : 0;
+      const at = grantActiveAt(jar, 'legacy', id, legacy);
       activeTimes.set(id, at);
       maxExistingAt = Math.max(maxExistingAt, at);
     } else if (!signedIn.has(id) && oldGrant === grant) {
@@ -599,6 +660,14 @@ export function sessionCookieChanges(
     if (indexed) desired.set(grantName(id, grant), id);
     if (grant === 'legacy') {
       legacyAccounts[id] = account;
+      const legacyAt = activeTimes.get(id) ?? 0;
+      if (indexed && legacyAt > 1) {
+        const existingOverride = readLegacyMetaActiveAt(jar, id);
+        const raw = existingOverride === legacyAt
+          ? (jar.get(legacyMetaName(id))?.value ?? JSON.stringify({ userId: id, activeAt: legacyAt }))
+          : JSON.stringify({ userId: id, activeAt: legacyAt });
+        desired.set(legacyMetaName(id), raw);
+      }
       continue;
     }
 
@@ -625,6 +694,7 @@ export function sessionCookieChanges(
       desired.set(PREFIX + grant + (i ? '.' + i : ''), chunk));
 
     const prevMeta = existingMetaById.get(id);
+    const prevEffectiveLastActivity = Math.max(prevMeta?.lastActivity ?? 0, prevAuth?.refreshedAt ?? 0);
     const nextMetaBase: StoredMeta = {
       userId: account.userId,
       displayName: account.displayName,
@@ -634,15 +704,27 @@ export function sessionCookieChanges(
       lastActivity: account.lastActivity,
       activeAt: activeTimes.get(id) ?? 0,
     };
-    // If only credentials changed (token refresh), keep the existing meta bytes
-    // verbatim so the refresh emits ONLY `account.<grant>` and can never race
-    // with a concurrent profile or channel update.
-    const metaChanged = !sameMetaFields(prevMeta, nextMetaBase) || (!authChanged && prevMeta?.lastActivity !== nextMetaBase.lastActivity);
+    // Compare against prevEffectiveLastActivity (not just prevMeta.lastActivity)
+    // so an earlier token rotation on A never makes a later refresh of B emit
+    // A's metadata cookie.
+    const metaChanged = !sameMetaFields(prevMeta, nextMetaBase)
+      || (!authChanged && prevEffectiveLastActivity !== nextMetaBase.lastActivity);
     const metaRaw = metaChanged
       ? JSON.stringify(nextMetaBase)
       : (readChunked(jar, META_PREFIX + grant) ?? JSON.stringify(nextMetaBase));
     splitSessionValue(metaRaw).forEach((chunk, i) =>
       desired.set(META_PREFIX + grant + (i ? '.' + i : ''), chunk));
+  }
+
+  // Never silently discard an unrevoked overlapping grant for an account that
+  // is still signed in on an ordinary refresh/profile/switch write; logout and
+  // removeAccount revoke every grant for that user before removing it.
+  if (indexed) {
+    for (const { id, grant } of allEntries) {
+      if (Object.hasOwn(data.accounts, id) && !signedIn.has(id) && grantById.get(id) !== grant) {
+        preserveGrantCookies(jar, desired, id, grant);
+      }
+    }
   }
 
   if (Object.keys(legacyAccounts).length && legacy) {
@@ -683,7 +765,8 @@ export function sessionCookieChanges(
     }
   }
   // If we are removing the last legacy cookie with no accounts remaining, leave
-  // a short-lived tombstone so a late pre-migration refresh cannot restore it.
+  // a tombstone outliving any 30-day legacy cookie so a late pre-migration
+  // refresh cannot restore it.
   if (!accountEntries.length && jar.get(SESSION_COOKIE_NAME) !== undefined) {
     changes.set(LEGACY_RETIRED_COOKIE, '1');
   }
