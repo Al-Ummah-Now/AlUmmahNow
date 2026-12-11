@@ -11,7 +11,7 @@
  *      viewer already watched it (F2 now applies to the automatic pick only).
  *   2. The automatic pick (§3.4): the site's quality × freshness ranking (E07 'top' rail, the
  *      viewer's language first), limited to landscape videos of 2 minutes or more that arrived in the
- *      last 7 days (30 when none did, F9), never Shorts (F7) or a video on the "Never feature
+ *      last 7 days (30 when none did, F9), with channel Q ≥ 0.5 and HD artwork where known, never Shorts (F7) or a video on the "Never feature
  *      automatically" list (F8). Guests get one of the top 5, rotated every 6 hours with a seeded
  *      shuffle (F3, cache-friendly); a signed-in viewer skips what they watched (R4) and, with
  *      subscriptions, gets a fresh (48 h) upload from one when it scores ≥ 80 % of the best (F10).
@@ -50,8 +50,8 @@ import {
 	type VideoObject,
 } from '@al-ummah/shared-types';
 import { logger } from '../logger';
-import { subscribedChannelIds } from '../subscription-store';
-import { railPage, type RailEntry } from './serve';
+import { subscribedChannelIds, subscriptionsAsChannel, type ChannelWithLegacySubscriptions } from '../subscription-store';
+import { hdThumbnail, railPage, type RailEntry } from './serve';
 import { withChannelNames } from '../channelNames';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -105,6 +105,8 @@ export interface FeaturedEnv {
 
 /** The viewer a featured video is resolved for. */
 export interface FeaturedViewer {
+	/** Populated from the validated request context. */
+	actingChannelId?: string;
 	userId: string | null;
 	language: 'en' | 'ar';
 }
@@ -289,7 +291,7 @@ const autoCache = new Map<string, { at: number; entries: RailEntry[] }>();
 async function rankedCandidates(env: FeaturedEnv, language: 'en' | 'ar', now: number, fresh: boolean): Promise<{ entries: RailEntry[]; fromCache: boolean }> {
 	const hit = autoCache.get(language);
 	if (!fresh && hit && now - hit.at < FEATURED_CACHE_MS) return { entries: hit.entries, fromCache: true };
-	const page = await railPage(env as never, { rail: 'top', scope: `lang:${language}`, limit: AUTO_CANDIDATES }).catch(() => null);
+	const page = await railPage(env as never, { rail: 'top', scope: `lang:${language}`, limit: AUTO_CANDIDATES, featuredSignals: true }).catch(() => null);
 	const entries = page?.entries ?? [];
 	if (!fresh) autoCache.set(language, { at: now, entries });
 	return { entries, fromCache: false };
@@ -303,25 +305,25 @@ const isLandscape = (v: VideoObject): boolean => {
 	return !isShortOrFlag(v as never) && !(s.width && s.height && s.height >= s.width);
 };
 
-async function newestFallback(env: FeaturedEnv, language: 'en' | 'ar', never: ReadonlySet<string>): Promise<VideoObject | null> {
-	const page = await railPage(env as never, { rail: 'new', scope: `lang:${language}`, limit: 24 }).catch(() => null);
-	const videos = (page?.entries ?? []).map((e) => e.video).filter((v) => isVideoPubliclyVisible(v as never) && !never.has(v.id));
+async function newestFallback(env: FeaturedEnv, viewer: FeaturedViewer, never: ReadonlySet<string>): Promise<VideoObject | null> {
+	const page = await railPage(env as never, { rail: 'new', scope: `lang:${viewer.language}`, limit: 24 }).catch(() => null);
+	const videos = (page?.entries ?? []).map((e) => e.video).filter((v) => isVideoPubliclyVisible(v as never) && !never.has(v.id) && (!viewer.actingChannelId || v.channelId !== viewer.actingChannelId));
 	const picked = videos.find(isLandscape) ?? videos[0];
 	if (picked) return picked;
 	// No 'new' rail yet (a new environment before its first ranking run) or nothing on it: today's rule,
 	// read from the search index, so the top of the page is never empty while any public video exists.
-	return newestIndexed(env, language, never);
+	return newestIndexed(env, viewer, never);
 }
 
 /** The newest public landscape video in the search index, the viewer's language first. */
-async function newestIndexed(env: FeaturedEnv, language: 'en' | 'ar', never: ReadonlySet<string>): Promise<VideoObject | null> {
+async function newestIndexed(env: FeaturedEnv, viewer: FeaturedViewer, never: ReadonlySet<string>): Promise<VideoObject | null> {
 	const db = env.SEARCH_DB as Db | undefined;
 	if (!db) return null;
 	let ids: string[];
 	try {
 		const { results = [] } = await db
-			.prepare('SELECT id FROM search_videos WHERE visible = 1 AND is_short = 0 AND is_live = 0 ORDER BY (language = ?) DESC, created_at DESC LIMIT ?')
-			.bind(language, NEWEST_INDEX_CANDIDATES)
+			.prepare('SELECT id FROM search_videos WHERE visible = 1 AND is_short = 0 AND is_live = 0 AND (?1 IS NULL OR channel_id IS NOT ?1) ORDER BY (language = ?) DESC, created_at DESC LIMIT ?')
+			.bind(viewer.actingChannelId ?? null, viewer.language, NEWEST_INDEX_CANDIDATES)
 			.all<{ id: string }>();
 		ids = results.map((r) => r.id).filter((id) => !never.has(id));
 	} catch (error) {
@@ -329,7 +331,7 @@ async function newestIndexed(env: FeaturedEnv, language: 'en' | 'ar', never: Rea
 		return null;
 	}
 	const videos = (await mapVideoReads(ids, (id) => readPublicVideo(env, id))).filter((v): v is VideoObject => !!v);
-	const picked = videos.find(isLandscape) ?? null;
+	const picked = videos.find(v => isLandscape(v) && (!viewer.actingChannelId || v.channelId !== viewer.actingChannelId)) ?? null;
 	if (!picked) return null;
 	const [named] = (await withChannelNames(env.channels, [picked])) as VideoObject[];
 	return named ?? picked;
@@ -348,10 +350,10 @@ export async function readPublicVideo(env: FeaturedEnv, id: string): Promise<Vid
 
 interface ViewerState {
 	historyOn: boolean;
-	subscribed: () => Promise<ReadonlySet<string>>;
+	subscribed: (candidates: string[]) => Promise<ReadonlySet<string>>;
 }
 
-async function viewerState(env: FeaturedEnv, userId: string | null): Promise<ViewerState> {
+async function viewerState(env: FeaturedEnv, { userId, actingChannelId }: FeaturedViewer): Promise<ViewerState> {
 	if (!userId) return { historyOn: false, subscribed: async () => new Set() };
 	const profile = await env.profiles
 		?.get(userId)
@@ -360,10 +362,17 @@ async function viewerState(env: FeaturedEnv, userId: string | null): Promise<Vie
 	let subs: Promise<ReadonlySet<string>> | null = null;
 	return {
 		historyOn: profile?.watchHistoryPaused !== true,
-		subscribed: () =>
-			(subs ??= subscribedChannelIds(env.NOTIFICATIONS_DB as never, userId, profile?.subscribedTo)
+		subscribed: (candidates) => {
+			if (actingChannelId) {
+				return subscriptionsAsChannel(env.NOTIFICATIONS_DB as D1Database | undefined, actingChannelId, candidates, async id => {
+					const channel = await env.channels?.get(id);
+					return channel ? channel.json<ChannelWithLegacySubscriptions>() : null;
+				}).catch(() => new Set<string>());
+			}
+			return (subs ??= subscribedChannelIds(env.NOTIFICATIONS_DB as never, userId, profile?.subscribedTo)
 				.then((ids) => new Set(ids))
-				.catch(() => new Set<string>())),
+				.catch(() => new Set<string>()));
+		},
 	};
 }
 
@@ -386,25 +395,26 @@ export async function automaticPick(
 		if (!fromCache) return v;
 		if (!checked.has(v.id)) checked.set(v.id, await readPublicVideo(env, v.id));
 		const video = checked.get(v.id);
-		return video?.id === v.id && autoEligible(video, config.never, now, maxAge) ? video : null;
+		return video?.id === v.id && video.channelId === v.channelId && hdThumbnail(video) !== false && autoEligible(video, config.never, now, maxAge) ? video : null;
 	};
 
 	for (const maxAge of [FEATURED_MAX_AGE_DAYS, FEATURED_FALLBACK_AGE_DAYS]) {
-		const eligible = ranked.filter((e) => autoEligible(e.video, config.never, now, maxAge));
+		const eligible = ranked.filter((entry) =>
+			(!viewer.actingChannelId || entry.video.channelId !== viewer.actingChannelId) &&
+			(entry.channelQuality === undefined || entry.channelQuality >= 0.5) &&
+			entry.hdThumbnail !== false && autoEligible(entry.video, config.never, now, maxAge));
 		if (!eligible.length) continue;
 
 		// F10: a fresh upload from a subscription, when it scores at least 80 % of the best
 		if (personal) {
-			const subscribed = await state.subscribed();
-			if (subscribed.size > 0) {
-				const best = eligible[0]!.score;
-				const fresh48 = eligible.filter(
-					(e) => e.video.channelId && subscribed.has(e.video.channelId) && now - arrivedAt(e.video) <= FEATURED_SUBSCRIPTION_HOURS * HOUR_MS && e.score >= best * FEATURED_SUBSCRIPTION_SHARE,
-				);
+			const best = eligible[0].score;
+			const fresh48 = eligible.filter(e => e.video.channelId && now - arrivedAt(e.video) <= FEATURED_SUBSCRIPTION_HOURS * HOUR_MS && e.score >= best * FEATURED_SUBSCRIPTION_SHARE);
+			if (fresh48.length) {
+				const subscribed = await state.subscribed(fresh48.map(e => e.video.channelId!));
 				for (const e of fresh48) {
-					if (await watched(e.video.id)) continue;
+					if (!subscribed.has(e.video.channelId!) || await watched(e.video.id)) continue;
 					const video = await current(e.video, maxAge);
-					if (video && subscribed.has(video.channelId) && now - arrivedAt(video) <= FEATURED_SUBSCRIPTION_HOURS * HOUR_MS) return video;
+					if (video && now - arrivedAt(video) <= FEATURED_SUBSCRIPTION_HOURS * HOUR_MS) return video;
 				}
 			}
 		}
@@ -439,13 +449,13 @@ export async function resolveFeatured(
 	const config = await loadFeaturedConfig(env, now, options.fresh);
 	const mode = config.modes[surface];
 	const signedIn = viewer.userId !== null || options.anonymousSignedIn === true;
-	const state = options.anonymousSignedIn ? { historyOn: false, subscribed: async () => new Set<string>() } : await viewerState(env, viewer.userId);
+	const state = options.anonymousSignedIn ? { historyOn: false, subscribed: async () => new Set<string>() } : await viewerState(env, viewer);
 
 	// Every live pin counts, whatever the mode, watched or not (owner, 2026-12-10)
 	const picked = await pickFeaturedPin(
 		config.pins,
 		surface,
-		{ signedIn, language: viewer.language, isSubscribed: async (channelId) => (await state.subscribed()).has(channelId) },
+		{ signedIn, language: viewer.language, isSubscribed: async (channelId) => (await state.subscribed([channelId])).has(channelId) },
 		(id) => readPublicVideo(env, id),
 		now,
 	);
@@ -455,7 +465,7 @@ export async function resolveFeatured(
 	const fallback = livePins(config.pins, surface, now).length > 0;
 	const auto = await automaticPick(env, config, surface, viewer, state, now, options.fresh);
 	if (auto) return { surface, mode, source: 'automatic', fallback, pinId: null, video: auto };
-	const newest = await newestFallback(env, viewer.language, config.never);
+	const newest = await newestFallback(env, viewer, config.never);
 	return { surface, mode, source: 'newest', fallback, pinId: null, video: newest };
 }
 

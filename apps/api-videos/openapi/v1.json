@@ -23551,6 +23551,19 @@
             "description": "The viewer's interface language",
             "name": "language",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The signed-in viewer's active channel, validated by channel membership"
+            },
+            "required": false,
+            "description": "The signed-in viewer's active channel, validated by channel membership",
+            "name": "channelId",
+            "in": "header"
           }
         ],
         "responses": {

@@ -330,6 +330,33 @@ export async function subscribedChannelIds(
 }
 
 /**
+ * Memberships of one acting channel among the candidate channels. Delegates share the
+ * channel's subscriber key. Before import, only the target's R2 subscription list identifies it.
+ */
+export async function subscriptionsAsChannel(
+	db: D1Database | undefined,
+	actingChannelId: string,
+	candidates: readonly string[],
+	readChannel: (id: string) => Promise<ChannelWithLegacySubscriptions | null>,
+): Promise<ReadonlySet<string>> {
+	const ids = [...new Set(candidates)];
+	if (!ids.length) return new Set();
+	const rows = db ? (await db.prepare(
+		`SELECT j.value AS id, i.channel_id IS NOT NULL AS imported, s.channel_id IS NOT NULL AS subscribed
+		 FROM json_each(?) j
+		 LEFT JOIN channel_subscription_imports i ON i.channel_id = j.value
+		 LEFT JOIN channel_subscriptions s ON s.channel_id = j.value AND s.subscriber_channel_id = ?`,
+	).bind(JSON.stringify(ids), actingChannelId).all<{ id: string; imported: number; subscribed: number }>()).results
+		: ids.map(id => ({ id, imported: 0, subscribed: 0 }));
+	const subscribed = new Set(rows.filter(row => row.imported && row.subscribed).map(row => row.id));
+	for (const { id } of rows.filter(row => !row.imported)) {
+		const channel = await readChannel(id);
+		if (channel?.subscriptions?.some(s => s.channelId === actingChannelId)) subscribed.add(id);
+	}
+	return subscribed;
+}
+
+/**
  * Adds or removes a subscription: in D1 when NOTIFICATIONS_DB is bound,
  * otherwise (local dev, a preview without the database) in the channel's
  * legacy array and the profile's `subscribedTo[]` with conditional writes,

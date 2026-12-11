@@ -9,12 +9,14 @@
 import { useEffect, useState } from 'react';
 import type { VideoObject } from '@/interfaces';
 import { HomeHero, HomeHeroPlaceholder } from '@/components/ThemeDemo/HomeHero';
+import { useOptionalMultiAccount } from '@/hooks/useMultiAccount';
 import { useLanguage } from '@/hooks/useLanguage';
 import { getFeatured } from '@/lib/api/featured';
 import { logger } from '@/lib/logger-client';
 
 export function ExploreFeatured() {
   const { lang } = useLanguage();
+  const session = useOptionalMultiAccount();
   // undefined while loading; null when there is none to show
   const [video, setVideo] = useState<VideoObject | null | undefined>(undefined);
 
@@ -32,7 +34,7 @@ export function ExploreFeatured() {
     return () => {
       live = false;
     };
-  }, [lang]);
+  }, [lang, session?.user?.id, session?.user?.channel?.id]);
 
   if (video === undefined) return <HomeHeroPlaceholder />;
   if (!video) return null;

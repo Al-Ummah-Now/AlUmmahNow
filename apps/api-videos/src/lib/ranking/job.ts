@@ -32,6 +32,7 @@ import {
 	buildTop,
 	buildTrending,
 	pinFit,
+	qualityScore,
 	railHash,
 	type BuildOptions,
 	type Engagement,
@@ -529,6 +530,29 @@ export interface RunSummary {
 	ms: number;
 }
 
+// One score per channel across all its listed, non-excluded uploads. Reuse the quality
+// component of the ranking prior; freshness and engagement are properties of a video.
+async function storeChannelQuality(database: Db, videos: RankVideo[], now: number): Promise<void> {
+	const channels = new Map<string, { total: number; count: number }>();
+	for (const video of videos) {
+		if (!video.channelId || video.excluded) continue;
+		const tally = channels.get(video.channelId) ?? { total: 0, count: 0 };
+		tally.total += Math.round(qualityScore(video) * 100);
+		tally.count++;
+		channels.set(video.channelId, tally);
+	}
+	const rows = Array.from(channels, ([id, { total, count }]) => [id, total / (100 * count)]);
+	for (let i = 0; i < rows.length; i += INSERT_CHUNK) {
+		await database.prepare(
+			`INSERT INTO search_meta (key, value, updated_at)
+			 SELECT 'discovery:channel-quality:' || json_extract(value, '$[0]'), json_extract(value, '$[1]'), ?
+			 FROM json_each(?) WHERE true
+			 ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+			 WHERE search_meta.value <> excluded.value`,
+		).bind(now, JSON.stringify(rows.slice(i, i + INSERT_CHUNK))).run();
+	}
+}
+
 /** One full ranking run. Throws on failure (the job is retried with backoff). */
 export async function runDiscoveryRank(env: DiscoveryEnv, now = Date.now()): Promise<RunSummary> {
 	const database = db(env);
@@ -549,6 +573,7 @@ export async function runDiscoveryRank(env: DiscoveryEnv, now = Date.now()): Pro
 		const featuredChannels = new Set(pins.filter((p) => p.kind === 'channel').map((p) => p.target_id));
 		const inputs: RankInputs = { videos, engagement, ctx: { now, featuredChannels } };
 		const built = buildAllRails(inputs, pins);
+		await storeChannelQuality(database, videos, now);
 		return { rails: built, result: await writeRails(database, built, now) };
 	};
 	let lastPins = firstPins;

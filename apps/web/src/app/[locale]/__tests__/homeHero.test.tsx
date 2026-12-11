@@ -8,6 +8,11 @@ import VideosPage from '../HomePageClient';
 import { fetchVideosWithPagination } from '@/lib/api/videos';
 import { getFeatured } from '@/lib/api/featured';
 
+let mockChannel: string | null = null;
+let mockSessionLoading = false;
+jest.mock('@/hooks/useMultiAccount', () => ({
+  useOptionalMultiAccount: () => ({ loading: mockSessionLoading, user: mockChannel ? { id: 'member', channel: { id: mockChannel } } : null }),
+}));
 jest.mock('@/hooks/useLanguage', () => ({
   useLanguage: () => ({
     t: jest.requireActual('@/lib/i18n/translations/en').EN_TRANSLATIONS,
@@ -123,6 +128,40 @@ describe('home featured hero', () => {
     expect(screen.getByTestId('home-hero-loading')).toBeInTheDocument();
     await waitFor(() => expect(container.querySelector('section.home-hero')).toHaveTextContent('Ramadan night prayer at the old mosque'));
     expect(mockGetFeatured).toHaveBeenCalledWith('home', 'en');
+  });
+
+  it('keeps the server pick when the signed-in session first hydrates', () => {
+    mockSessionLoading = true;
+    const props = { initialPage: { data: [], cursor: '' } as never, initialFeatured: video('pin', 'Pinned lecture') };
+    try {
+      const { container, rerender } = render(<VideosPage {...props} />);
+      mockChannel = 'studio';
+      mockSessionLoading = false;
+      rerender(<VideosPage {...props} />);
+      expect(container.querySelector('section.home-hero')).toHaveTextContent('Pinned lecture');
+      expect(mockGetFeatured).not.toHaveBeenCalled();
+    } finally {
+      mockSessionLoading = false;
+      mockChannel = null;
+    }
+  });
+
+  it('refreshes the pick after a channel switch and skips its uploads when the API fails', async () => {
+    const page = { data: [
+      { id: 'mine', title: 'My own upload', channelId: 'studio' },
+      { id: 'other', title: 'Another channel', channelId: 'other' },
+    ], cursor: '' } as never;
+    const props = { initialPage: page, initialFeatured: video('mine', 'My own upload') };
+    const { container, rerender } = render(<VideosPage {...props} />);
+    expect(container.querySelector('section.home-hero')).toHaveTextContent('My own upload');
+    mockChannel = 'studio';
+    try {
+      rerender(<VideosPage {...props} />);
+      await waitFor(() => expect(container.querySelector('section.home-hero')).toHaveTextContent('Another channel'));
+      expect(mockGetFeatured).toHaveBeenCalledWith('home', 'en');
+    } finally {
+      mockChannel = null;
+    }
   });
 
   it('shows no hero when the API says nothing qualifies', async () => {

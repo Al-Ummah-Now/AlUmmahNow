@@ -9,6 +9,7 @@
  * depend on the viewer's subscriptions, and a token that failed must not leave a cached guest answer.
  */
 import { z } from 'zod';
+import type { MiddlewareHandler } from 'hono';
 import { FEATURED_SURFACES } from '@al-ummah/shared-types';
 import { OptionalAuthRoute, type AppContext } from '../../base';
 import { logger } from '../../lib/logger';
@@ -27,6 +28,13 @@ const FeaturedResponse = z.object({
 	}),
 });
 
+// Install before auth and channel validation so even a rejected identity cannot be cached.
+export const featuredCachePolicy: MiddlewareHandler = async (c, next) => {
+	c.header('Vary', 'Authorization, channelId', { append: true });
+	c.header('Cache-Control', 'private, no-store');
+	await next();
+};
+
 export class DiscoveryFeatured extends OptionalAuthRoute {
 	schema = {
 		tags: ['Discovery'],
@@ -34,6 +42,7 @@ export class DiscoveryFeatured extends OptionalAuthRoute {
 		description:
 			"The big video at the top of Home or Explore (wiki AUN-FEED-RANKING §3). An admin's pin for this viewer's audience and interface language wins (highest priority first; a pin shows whether or not the viewer already watched it); otherwise the automatic pick: a recent landscape video from the site ranking, rotated among the top 5 every 6 hours for guests, unwatched and with fresh uploads from subscriptions for signed-in viewers.",
 		request: {
+			headers: z.object({ channelId: z.string().nullable().optional().describe("The signed-in viewer's active channel, validated by channel membership") }),
 			query: z.object({
 				surface: z.enum(FEATURED_SURFACES).default('home').describe('home or explore'),
 				language: z.enum(['ar', 'en']).default('en').describe("The viewer's interface language"),
@@ -49,12 +58,11 @@ export class DiscoveryFeatured extends OptionalAuthRoute {
 		const { surface, language } = data.query;
 		const userId = this.getUserId(c) ?? null;
 		try {
-			const result = await resolveFeatured(c.env as never, surface, { userId, language });
+			const actingChannelId = userId ? c.get('channelId') : undefined;
+			const result = await resolveFeatured(c.env as never, surface, { userId, language, actingChannelId });
 			const [named] = result.video ? await withChannelNames(c.env.channels, [result.video]) : [null];
 			const carriesAuth = userId !== null || c.req.raw.headers.has('Authorization');
-			c.header('Cache-Control', carriesAuth ? 'private, no-store' : 'private, max-age=60');
-			// A guest's answer is shared; a cache must never hand it to a signed-in viewer (or theirs to a guest)
-			c.header('Vary', 'Authorization');
+			if (!carriesAuth) c.header('Cache-Control', 'private, max-age=60');
 			return c.json({
 				success: true,
 				data: named ? feedItem(named as never) : null,
@@ -62,8 +70,6 @@ export class DiscoveryFeatured extends OptionalAuthRoute {
 			});
 		} catch (error) {
 			logger.error('[Featured] Resolution failed', { surface, error: error instanceof Error ? error.message : String(error) });
-			c.header('Cache-Control', 'no-store');
-			c.header('Vary', 'Authorization');
 			return c.json({ success: true, data: null, metadata: { surface, mode: 'automatic', source: 'newest', fallback: false } });
 		}
 	}
