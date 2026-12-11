@@ -159,19 +159,40 @@ async function headRetryAt(res: Response, now: number): Promise<number | undefin
 	const retryAfter = res.headers.get('retry-after');
 	const remaining = res.headers.get('x-ratelimit-remaining');
 	const reset = res.headers.get('x-ratelimit-reset');
-	const limitedByHeaders = retryAfter !== null || remaining === '0' || (remaining === null && reset !== null);
+	const primaryExhausted = remaining === '0';
+	const limitedByHeaders = retryAfter !== null || primaryExhausted;
 	if (res.status === 403 && !limitedByHeaders) {
 		const message = new TextDecoder().decode(await readLimitedBody(res, 4096, 'the GitHub 403 response'));
 		if (!/rate[ -]limit/i.test(message)) throw new Error('GitHub answered 403 for the help-dist commit');
 	} else {
 		await res.body?.cancel().catch(() => undefined);
 	}
-	let until = Number(reset) * 1000;
+	let until = Number.NaN;
 	if (retryAfter !== null) {
-		const retryAt = /^\d+$/.test(retryAfter) ? now + Number(retryAfter) * 1000 : Date.parse(retryAfter);
+		const trimmed = retryAfter.trim();
+		const retryAt = /^\d+$/.test(trimmed) ? now + Number(trimmed) * 1000 : Date.parse(trimmed);
 		if (retryAt > now) until = retryAt;
+	} else if (primaryExhausted && reset !== null) {
+		const resetAt = Number(reset) * 1000;
+		if (resetAt > now) until = resetAt;
 	}
 	return until > now ? Math.min(until, now + MAX_HEAD_BACKOFF_MS) : now + DEFAULT_HEAD_BACKOFF_MS;
+}
+
+/** Persist a newly discovered head rate-limit deadline before any manifest read or queue dispatch. */
+async function saveHeadRateLimit(
+	bucket: R2Bucket,
+	prev: AdminHelpCheckStatus | null,
+	pointer: AdminHelpPointer | null,
+	until: number | undefined,
+	now: number,
+): Promise<void> {
+	if (!until || until === prev?.headRateLimitedUntil) return;
+	logger.info('[HelpSync] GitHub rate limited the help-dist commit check; reading the branch', { retryAt: new Date(until).toISOString() });
+	const nextStatus: AdminHelpCheckStatus = prev
+		? { ...prev, headRateLimitedUntil: until }
+		: { checkedAt: new Date(now).toISOString(), head: null, headEtag: null, etag: null, commit: pointer?.commit ?? null, result: 'queued', error: null, failures: 0, headRateLimitedUntil: until };
+	await bucket.put(keys.status, JSON.stringify(nextStatus), { httpMetadata: { contentType: 'application/json' } }).catch(() => undefined);
 }
 
 interface DistHeadResult {
@@ -423,7 +444,10 @@ function runStep(env: HelpSyncEnv & ErrorReporterEnv, bucket: R2Bucket, job: Adm
 }
 
 async function stepManifest(env: HelpSyncEnv & ErrorReporterEnv, bucket: R2Bucket, params: SyncParams, pointer: AdminHelpPointer | null, progress: AdminHelpSyncProgress): Promise<JobOutcome> {
-	const { pin } = await readDistHead(env, await readHelpCheckStatus(env), Date.now());
+	const now = Date.now();
+	const prevStatus = await readHelpCheckStatus(env);
+	const { pin, headRateLimitedUntil } = await readDistHead(env, prevStatus, now);
+	await saveHeadRateLimit(bucket, prevStatus, pointer, headRateLimitedUntil, now);
 	const body = await readBody(await fetchGithub(distUrl(env, 'manifest.json', pin?.head)), MAX_MANIFEST_BYTES, 'the guide’s manifest');
 	let raw: unknown;
 	try {
@@ -656,9 +680,7 @@ export async function checkHelpWiki(env: HelpSyncEnv & ErrorReporterEnv, now = D
 		const head = await readDistHead(env, prev, now);
 		const pin = head.pin;
 		headRateLimitedUntil = head.headRateLimitedUntil;
-		if (headRateLimitedUntil && headRateLimitedUntil !== prev?.headRateLimitedUntil) {
-			logger.info('[HelpSync] GitHub rate limited the help-dist commit check; reading the branch', { retryAt: new Date(headRateLimitedUntil).toISOString() });
-		}
+		await saveHeadRateLimit(bucket, prev, pointer, headRateLimitedUntil, now);
 		let commit: string;
 		let etag: string | null = null;
 		if (pin?.unchanged && prev && isHelpCommit(prev.commit)) commit = prev.commit;

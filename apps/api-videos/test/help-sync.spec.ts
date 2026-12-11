@@ -826,6 +826,119 @@ describe('help sync', () => {
 		assert.deepEqual(warn.mock.calls.map((call) => call.arguments[1]?.error), ['GitHub answered 503 for the help-dist commit', 'GitHub answered 403 for the help-dist commit']);
 	});
 
+	it('persists a rate limit discovered during a manual sync and before dispatching a queued worker', async (t) => {
+		t.mock.method(logger, 'info', () => {});
+		const warn = t.mock.method(logger, 'warn', () => {});
+
+		// 1. Manual sync discovers a 30-minute Retry-After and persists it before fetching the manifest
+		{
+			const { bucket, env, queue } = setup();
+			delete (env as { HELP_DIST_URL?: string }).HELP_DIST_URL;
+			const a = build('a'.repeat(40));
+			const branchBase = adminHelpDistUrl('videos-admin', '');
+			let headCalls = 0;
+			globalThis.fetch = async (input, init) => {
+				const url = String(input);
+				if (await recordIngest(url, init)) return new Response(null, { status: 202 });
+				if (url === ADMIN_HELP_DIST_HEAD_URL) {
+					headCalls++;
+					return new Response('rate limit exceeded', { status: 403, headers: { 'retry-after': '1800' } });
+				}
+				const file = fileUnder(url, branchBase);
+				return file && a.files.has(file) ? new Response(a.files.get(file)!, { headers: { etag: '"m1"' } }) : new Response('not found', { status: 404 });
+			};
+			await only(env);
+			await drain(env, queue);
+			assert.equal(bucket.json(keys.current).commit, a.manifest.commit);
+			assert.equal(headCalls, 1);
+			const saved = bucket.json(keys.status) as AdminHelpCheckStatus;
+			assert.ok((saved.headRateLimitedUntil ?? 0) > Date.now() + 25 * 60_000);
+			assert.equal((await checkHelpWiki(env as never, Date.now() + 60_000))?.result, 'unchanged');
+			assert.equal(headCalls, 1, 'next scheduled check honors the manual sync cooldown');
+		}
+
+		// 2. Scheduled check saves the cooldown before dispatching to the queue (even if the worker runs immediately during send)
+		{
+			const { bucket, env, queue } = setup();
+			delete (env as { HELP_DIST_URL?: string }).HELP_DIST_URL;
+			const a = build('b'.repeat(40));
+			const branchBase = adminHelpDistUrl('videos-admin', '');
+			let headCalls = 0;
+			globalThis.fetch = async (input, init) => {
+				const url = String(input);
+				if (await recordIngest(url, init)) return new Response(null, { status: 202 });
+				if (url === ADMIN_HELP_DIST_HEAD_URL) {
+					headCalls++;
+					return new Response(null, { status: 403, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 1200) } });
+				}
+				const file = fileUnder(url, branchBase);
+				return file && a.files.has(file) ? new Response(a.files.get(file)!, { headers: { etag: '"m2"' } }) : new Response('not found', { status: 404 });
+			};
+			const origSend = (env.ADMIN_JOBS_QUEUE as { send: (body: unknown) => Promise<void> }).send;
+			let ranInline = false;
+			(env.ADMIN_JOBS_QUEUE as { send: (body: unknown) => Promise<void> }).send = async (body: unknown) => {
+				await origSend(body);
+				if (!ranInline) {
+					ranInline = true;
+					await drain(env, queue, 1);
+				}
+			};
+			const now = Date.now();
+			assert.equal((await checkHelpWiki(env as never, now))?.result, 'queued');
+			assert.equal(ranInline, true);
+			assert.equal(headCalls, 1, 'worker dispatched before checkHelpWiki returns sees the saved cooldown');
+		}
+
+		assert.equal(warn.mock.callCount(), 0);
+	});
+
+	it('does not treat a permission 403 with x-ratelimit-reset as a rate limit, and ignores primary reset on secondary limits', async (t) => {
+		const warn = t.mock.method(logger, 'warn', () => {});
+		const info = t.mock.method(logger, 'info', () => {});
+		const now = Math.floor(Date.now() / 1000) * 1000;
+		const commit = 'c'.repeat(40);
+
+		// Permission 403 with only x-ratelimit-reset (no x-ratelimit-remaining) must warn and NOT set cooldown
+		{
+			const { bucket, env } = setup();
+			delete (env as { HELP_DIST_URL?: string }).HELP_DIST_URL;
+			await bucket.put(keys.current, JSON.stringify({ commit }));
+			globalThis.fetch = async (input, init) => {
+				if (await recordIngest(String(input), init)) return new Response(null, { status: 202 });
+				if (String(input) === ADMIN_HELP_DIST_HEAD_URL) {
+					return new Response('Resource not accessible by integration', {
+						status: 403,
+						headers: { 'x-ratelimit-reset': String(now / 1000 + 900) },
+					});
+				}
+				return Response.json({ commit });
+			};
+			assert.equal((await checkHelpWiki(env as never, now))?.result, 'unchanged');
+			assert.equal(bucket.json(keys.status).headRateLimitedUntil, undefined);
+			assert.equal(warn.mock.callCount(), 1);
+		}
+
+		// Secondary rate limit 403 with primary remaining=50 and primary reset 2s away must use default 30m fallback, not 2s
+		{
+			const { bucket, env } = setup();
+			delete (env as { HELP_DIST_URL?: string }).HELP_DIST_URL;
+			await bucket.put(keys.current, JSON.stringify({ commit }));
+			globalThis.fetch = async (input, init) => {
+				if (await recordIngest(String(input), init)) return new Response(null, { status: 202 });
+				if (String(input) === ADMIN_HELP_DIST_HEAD_URL) {
+					return new Response('You have exceeded a secondary rate limit', {
+						status: 403,
+						headers: { 'x-ratelimit-remaining': '50', 'x-ratelimit-reset': String(now / 1000 + 2) },
+					});
+				}
+				return Response.json({ commit });
+			};
+			assert.equal((await checkHelpWiki(env as never, now))?.result, 'unchanged');
+			assert.equal(bucket.json(keys.status).headRateLimitedUntil, now + 30 * 60_000);
+			assert.equal(info.mock.callCount(), 1);
+		}
+	});
+
 	it('writes only a full commit SHA to status.json', async () => {
 		const { bucket, env } = setup();
 		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => ((await recordIngest(String(input), init)) ? new Response(null, { status: 202 }) : new Response(JSON.stringify({ commit: '<img src=x>' }), { status: 200 }))) as typeof fetch;
