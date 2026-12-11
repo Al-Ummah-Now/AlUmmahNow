@@ -162,6 +162,17 @@ describe('a sign-in while an older refresh is in flight', () => {
   });
 });
 
+describe('concurrent membership changes', () => {
+  it('a delayed sign-out of the last observed account preserves a later sign-in', async () => {
+    await signIn('uA', jwt('uA', Date.now(), 15 * MINUTE), 'rA');
+    const older = start(() => SessionManager.removeAccount('uA'));
+    await older.done;
+    await signIn('uB', jwt('uB', Date.now(), 15 * MINUTE), 'rB');
+    older.respond();
+    expect((await request(() => SessionManager.getActiveSession()))?.userId).toBe('uB');
+  });
+});
+
 describe('an old login and a later login of the same account', () => {
   it('ignores the pending response for the retired login even if it already rotated a sid-less token', async () => {
     await signInBoth(jwt('uA', Date.now() - 14 * MINUTE, 15 * MINUTE));
