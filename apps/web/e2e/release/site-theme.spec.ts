@@ -111,6 +111,13 @@ test.describe('Release: site theme from admin-web', () => {
   });
 });
 
+async function expectThemeLibrary(page: Page): Promise<void> {
+  const library = page.getByTestId('theme-library');
+  const error = page.getByTestId('theme-library-load-error');
+  await expect(library.filter({ hasNot: error }).or(error)).toBeVisible({ timeout: 30000 });
+  expect(await error.isVisible(), 'The admin site-theme page could not load the theme list (GET /api/themes)').toBe(false);
+}
+
 /** A small, safe SVG for the image the test puts into its package. */
 const ORNAMENT = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><path d="M20 2 24 16 38 20 24 24 20 38 16 24 2 20 16 16Z" fill="#f4ae3a" opacity=".5"/></svg>';
 const SHEEN = '#fff2c8';
@@ -133,7 +140,7 @@ test.describe('Release: theme builder', () => {
 
     await signInAsAdmin(page, 'rel-theme');
     await page.goto(`${target().adminWeb}/site-theme`);
-    await expect(page.getByTestId('theme-library')).toBeVisible({ timeout: 30000 });
+    await expectThemeLibrary(page);
     const currentId = (await page.locator('[data-testid^="site-theme-"][aria-current="true"]').getAttribute('data-testid'))!;
     const original = currentId.replace('site-theme-', '') as Theme;
     expect(THEMES, 'the run starts from a built-in theme').toContain(original);
@@ -221,6 +228,7 @@ test.describe('Release: theme builder', () => {
       }
       if (created) {
         await page.goto(`${target().adminWeb}/site-theme`);
+        await expectThemeLibrary(page);
         // Builds before the in-app dialog used window.confirm
         page.once('dialog', (dialog) => void dialog.accept());
         await expectHydrated(page.getByTestId(`theme-delete-${id}`));

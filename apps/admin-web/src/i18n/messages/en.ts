@@ -1872,6 +1872,7 @@ const en = {
     pending: 'Sending…',
   },
   themeBuilder: {
+    loadFailed: 'The theme list could not be loaded.',
     title: 'Theme builder',
     subtitle: 'Each theme is a package: theme.json with its images and fonts. Duplicate a theme to start, edit every component, preview it, then publish and use it.',
     builtIn: 'Built-in',

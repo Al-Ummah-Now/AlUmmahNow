@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useLanguage } from '@/i18n/I18nProvider';
 import type { ThemeListItem } from '@/lib/api/admin';
 import { ErrorAlert, cardClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
+import { SectionLoadError } from '@/components/SectionLoadError';
 import { ConfirmButton } from '@/components/content/actions';
 import { LocalizedFieldPair } from '@/components/localized/LocalizedFieldPair';
 import { trashHref } from '@/lib/trash';
@@ -18,7 +19,7 @@ import { Tip } from '@/components/help/Tip';
 
 const action = 'text-sm font-medium underline text-fg aun-disabled-ghost';
 
-export function ThemeLibrary({ themes, canEdit, author }: { themes: ThemeListItem[]; canEdit: boolean; author: string }) {
+export function ThemeLibrary({ themes, canEdit, author }: { themes: ThemeListItem[] | null; canEdit: boolean; author: string }) {
   const { t, locale } = useLanguage();
   const router = useRouter();
   const [failure, setFailure] = useState<string | null>(null);
@@ -71,29 +72,33 @@ export function ThemeLibrary({ themes, canEdit, author }: { themes: ThemeListIte
         )}
       </div>
       {failure && <ErrorAlert testId="theme-library-failed">{failure}</ErrorAlert>}
-      <ul className="divide-y divide-border">
-        {themes.map((theme) => (
-          <li key={theme.id} className="py-3 flex flex-wrap items-center gap-x-4 gap-y-2" data-testid={`theme-row-${theme.id}`} data-builtin={theme.builtIn} data-active={theme.active}>
-            <div className="flex-1 min-w-[12rem]">
-              <p className="font-medium text-fg">{theme.name[locale]} <span className="text-xs text-fg-muted" dir="ltr">{theme.id}</span></p>
-              <p className="text-xs text-fg-muted">
-                {theme.builtIn ? t('themeBuilder.builtIn') : t('themeBuilder.custom')}
-                <Sep />{theme.latestVersion ? t('themeBuilder.published', { version: theme.latestVersion }) : t('themeBuilder.notPublished')}
-                {theme.active && <><Sep /><strong>{t('themeBuilder.active')}{theme.activeVersion ? ` (${theme.activeVersion})` : ''}</strong></>}
-                {theme.basedOn && <><Sep />{t('themeBuilder.basedOn', { base: theme.basedOn })}</>}
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-3">
-              {canEdit && <button type="button" className={action} disabled={pending} onClick={() => openDuplicate(theme)} data-testid={`theme-duplicate-${theme.id}`}>{t('themeBuilder.duplicate')}</button>}
-              {!theme.builtIn && <Link className={action} href={`/site-theme/themes/${theme.id}`} data-testid={`theme-edit-${theme.id}`}>{t('themeBuilder.edit')}</Link>}
-              {!theme.builtIn && <a className={action} href={exportUrl(theme.id, theme.latestVersion ?? 'draft')} data-testid={`theme-export-${theme.id}`}>{t('themeBuilder.export')}</a>}
-              {canEdit && !theme.builtIn && (theme.active
-                ? <Tip text={t('themeBuilder.deleteActive')}><button type="button" className={action} disabled data-testid={`theme-delete-${theme.id}`}>{t('themeBuilder.delete')}</button></Tip>
-                : <ConfirmButton label={t('themeBuilder.delete')} title={t('confirmDialog.themeDeleteTitle')} body={t('themeBuilder.confirmDelete', { name: theme.name[locale] })} confirmLabel={t('themeBuilder.delete')} withReason typeToConfirm={theme.id} danger disabled={pending} testId={`theme-delete-${theme.id}`} dialogTestId="theme-delete-confirm" onConfirm={(reason) => onDelete(theme, reason)} />)}
-            </div>
-          </li>
-        ))}
-      </ul>
+      {themes === null ? (
+        <SectionLoadError testId="theme-library-load-error" message={t('themeBuilder.loadFailed')} retry={t('common.retry')} />
+      ) : (
+        <ul className="divide-y divide-border">
+          {themes.map((theme) => (
+            <li key={theme.id} className="py-3 flex flex-wrap items-center gap-x-4 gap-y-2" data-testid={`theme-row-${theme.id}`} data-builtin={theme.builtIn} data-active={theme.active}>
+              <div className="flex-1 min-w-[12rem]">
+                <p className="font-medium text-fg">{theme.name[locale]} <span className="text-xs text-fg-muted" dir="ltr">{theme.id}</span></p>
+                <p className="text-xs text-fg-muted">
+                  {theme.builtIn ? t('themeBuilder.builtIn') : t('themeBuilder.custom')}
+                  <Sep />{theme.latestVersion ? t('themeBuilder.published', { version: theme.latestVersion }) : t('themeBuilder.notPublished')}
+                  {theme.active && <><Sep /><strong>{t('themeBuilder.active')}{theme.activeVersion ? ` (${theme.activeVersion})` : ''}</strong></>}
+                  {theme.basedOn && <><Sep />{t('themeBuilder.basedOn', { base: theme.basedOn })}</>}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-3">
+                {canEdit && <button type="button" className={action} disabled={pending} onClick={() => openDuplicate(theme)} data-testid={`theme-duplicate-${theme.id}`}>{t('themeBuilder.duplicate')}</button>}
+                {!theme.builtIn && <Link className={action} href={`/site-theme/themes/${theme.id}`} data-testid={`theme-edit-${theme.id}`}>{t('themeBuilder.edit')}</Link>}
+                {!theme.builtIn && <a className={action} href={exportUrl(theme.id, theme.latestVersion ?? 'draft')} data-testid={`theme-export-${theme.id}`}>{t('themeBuilder.export')}</a>}
+                {canEdit && !theme.builtIn && (theme.active
+                  ? <Tip text={t('themeBuilder.deleteActive')}><button type="button" className={action} disabled data-testid={`theme-delete-${theme.id}`}>{t('themeBuilder.delete')}</button></Tip>
+                  : <ConfirmButton label={t('themeBuilder.delete')} title={t('confirmDialog.themeDeleteTitle')} body={t('themeBuilder.confirmDelete', { name: theme.name[locale] })} confirmLabel={t('themeBuilder.delete')} withReason typeToConfirm={theme.id} danger disabled={pending} testId={`theme-delete-${theme.id}`} dialogTestId="theme-delete-confirm" onConfirm={(reason) => onDelete(theme, reason)} />)}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
       {source && (
         <div role="dialog" aria-modal="true" aria-labelledby="dup-title" className="fixed inset-0 z-50 grid place-items-center bg-[var(--aun-scrim)] p-4" data-testid="theme-duplicate-dialog">
           <HelpCard as="form" help="site-theme.duplicate" className={`${cardClass} w-full max-w-lg space-y-3`} onSubmit={(e) => { e.preventDefault(); createCopy(); }}>

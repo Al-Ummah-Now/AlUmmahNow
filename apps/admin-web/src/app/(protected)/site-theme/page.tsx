@@ -3,6 +3,8 @@ import { getSiteThemeHistory, getSiteThemeState, listThemes, type SiteThemeChang
 import { getAdminSession } from '@/lib/auth';
 import { getI18n } from '@/i18n/server';
 import { ErrorAlert, cardClass } from '@/components/ui';
+import { AdminApiError } from '@/lib/api/errors';
+import { reportAdminServerError } from '@/lib/errors/server';
 import { logger } from '@/lib/logger';
 import { SiteThemePicker, type ThemePreview } from './SiteThemePicker';
 import { ThemeLibrary } from './builder/ThemeLibrary';
@@ -27,11 +29,19 @@ export default async function SiteThemePage() {
   const [stateResult, historyResult, themesResult] = await Promise.allSettled([getSiteThemeState(), getSiteThemeHistory(), listThemes()]);
   const state = stateResult.status === 'fulfilled' ? stateResult.value : null;
   const history: SiteThemeChange[] | null = historyResult.status === 'fulfilled' ? historyResult.value : null;
-  const themes: ThemeListItem[] = themesResult.status === 'fulfilled' ? themesResult.value.themes : [];
+  const themes: ThemeListItem[] | null = themesResult.status === 'fulfilled' ? themesResult.value.themes : null;
+  if (themesResult.status === 'rejected') {
+    const error = themesResult.reason;
+    await reportAdminServerError(error, {
+      kind: 'fetch', route: '/site-theme', method: 'GET',
+      status: error instanceof AdminApiError ? error.status : undefined,
+      extra: { endpoint: '/api/themes' },
+    });
+  }
   // Built-ins, then every theme package that has a published version (its latest)
   const previews: ThemePreview[] = [
     ...SITE_THEMES.map((id) => ({ id, name: id, version: null, swatches: Object.values(palette[id]).slice(0, 6) })),
-    ...themes.filter((th) => !th.builtIn && th.latestVersion).map((th) => ({ id: th.id, name: th.name[locale], version: th.activeVersion ?? th.latestVersion, swatches: [] })),
+    ...(themes ?? []).filter((th) => !th.builtIn && th.latestVersion).map((th) => ({ id: th.id, name: th.name[locale], version: th.activeVersion ?? th.latestVersion, swatches: [] })),
   ];
   for (const result of [stateResult, historyResult, themesResult]) {
     if (result.status === 'rejected') {
@@ -46,7 +56,7 @@ export default async function SiteThemePage() {
       </div>
       {!state && <ErrorAlert testId="site-theme-error">{t('siteTheme.failed')}</ErrorAlert>}
       {state && <SiteThemePicker initial={{ theme: state.theme, version: state.version ?? null }} previews={previews} canEdit={canEdit} />}
-      {themesResult.status === 'fulfilled' && <ThemeLibrary themes={themes} canEdit={canEdit} author="Al Ummah Now" />}
+      <ThemeLibrary themes={themes} canEdit={canEdit} author="Al Ummah Now" />
       <HelpCard help="site-theme.history" className={`${cardClass} mt-8`} aria-labelledby="site-theme-history-title" data-testid="site-theme-history">
         <h2 id="site-theme-history-title" className="text-lg font-semibold text-fg mb-3">{t('siteTheme.history')}</h2>
         {!history && <p className="text-fg-muted" data-testid="site-theme-history-error">{t('siteTheme.historyUnavailable')}</p>}
