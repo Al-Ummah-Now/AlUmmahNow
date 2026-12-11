@@ -10,8 +10,10 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-type Request = { snapshot: Map<string, string>; response: Map<string, string | null> };
+type CookieEntry = { value: string; maxAge?: number };
+type Request = { snapshot: Map<string, string>; response: Map<string, CookieEntry | null> };
 const browser = new Map<string, string>();
+const browserMaxAge = new Map<string, number | undefined>();
 const current = new AsyncLocalStorage<Request>();
 
 jest.mock('next/headers', () => ({
@@ -22,7 +24,10 @@ jest.mock('next/headers', () => ({
       get: (name: string) => (req.snapshot.has(name) ? { name, value: req.snapshot.get(name) as string } : undefined),
       getAll: () => [...req.snapshot].map(([name, value]) => ({name, value})),
       // Like Next's response cookies: one Set-Cookie per name, the last one wins
-      set: (name: string, value: string) => { req.snapshot.set(name, value); req.response.set(name, value); },
+      set: (name: string, value: string, options?: { maxAge?: number }) => {
+        req.snapshot.set(name, value);
+        req.response.set(name, { value, maxAge: options?.maxAge });
+      },
       delete: (name: string) => { req.snapshot.delete(name); req.response.set(name, null); },
     };
   },
@@ -61,7 +66,16 @@ jest.mock('../token-revocation', () => {
 });
 
 import { SessionManager, type SessionData } from '../session-manager';
-import { isSessionCookieName, readSessionValue, writeSessionValue } from '../session-cookie';
+import {
+  BROWSER_COOKIE_LIMIT,
+  GRANT_MAX_AGE,
+  isSessionCookieName,
+  readSessionValue,
+  SESSION_MAX_AGE,
+  sessionChunkName,
+  splitSessionValue,
+  writeSessionValue,
+} from '../session-cookie';
 import { webTokenRevocationStatus } from '../token-revocation';
 import { __resetTokenRefreshStateForTests, rememberRotation } from '../token-refresh';
 import { MINUTE, jwt } from './token-fixtures';
@@ -73,9 +87,14 @@ function start<T>(work: () => Promise<T>): { done: Promise<T>; respond: () => vo
   return {
     done,
     respond: () => {
-      for (const [name, value] of req.response) {
-        if (value === null) browser.delete(name);
-        else browser.set(name, value);
+      for (const [name, entry] of req.response) {
+        if (entry === null) {
+          browser.delete(name);
+          browserMaxAge.delete(name);
+        } else {
+          browser.set(name, entry.value);
+          browserMaxAge.set(name, entry.maxAge);
+        }
       }
     },
   };
@@ -118,6 +137,7 @@ const originalIssuer = process.env.Issuer;
 
 beforeEach(() => {
   browser.clear();
+  browserMaxAge.clear();
   revokedUsers.clear();
   unknownUsers.clear();
   revokedTokens.clear();
@@ -193,6 +213,151 @@ describe('concurrent membership changes', () => {
 
     expect(Object.keys(browserSession()!.accounts)).toEqual(['uB']);
     expect((await request(() => SessionManager.getActiveSession()))?.userId).toBe('uB');
+  });
+
+  it('a late legacy refresh for the sole account cannot restore it after sign-out even with a sid-less rotation', async () => {
+    const oldToken = jwt('uA', Date.now() - 14 * MINUTE, 15 * MINUTE);
+    const rotated = jwt('uA', Date.now(), 15 * MINUTE);
+    await signIn('uA', oldToken, 'rA');
+    storeBrowserSession(browserSession()!);
+    global.fetch = async () => Response.json({ access_token: rotated, refresh_token: 'rA-rotated', expires_in: 900 });
+    const stale = start(() => SessionManager.ensureFreshActiveSession());
+    await stale.done;
+
+    // Sign out revokes only the original sid-less token hash, not the unrevealed rotation.
+    revokedTokens.add(oldToken);
+    await request(() => SessionManager.removeAccount('uA'));
+    revokedUsers.clear();
+    stale.respond();
+
+    expect(browserSession()).toBeNull();
+    expect(await request(() => SessionManager.getActiveSession())).toBeNull();
+  });
+
+  it('a delayed removal of active A preserves C as active when C signed in meanwhile', async () => {
+    await signInBoth(jwt('uA', Date.now(), 15 * MINUTE));
+    const removal = start(() => SessionManager.removeAccount('uA'));
+    await removal.done;
+
+    await signIn('uC', jwt('uC', Date.now(), 15 * MINUTE), 'rC');
+    removal.respond();
+
+    expect(browserSession()?.activeUserId).toBe('uC');
+    expect((await request(() => SessionManager.getActiveSession()))?.userId).toBe('uC');
+    expect((await request(() => SessionManager.getAllSessions())).map(a => a.userId).sort()).toEqual(['uB', 'uC']);
+  });
+
+  it('a profile update landing after a token rotation keeps both the rotated token and updated profile', async () => {
+    await signIn('uA', jwt('uA', Date.now() - 14 * MINUTE, 15 * MINUTE), 'rA');
+    const fresh = jwt('uA', Date.now(), 15 * MINUTE);
+    global.fetch = async () => Response.json({ access_token: fresh, refresh_token: 'rA-rotated', expires_in: 900 });
+    apiRequestServer.mockImplementation(async (opts: { url: string }) =>
+      opts.url.endsWith('/api/profile') ? { profile: { displayName: 'Updated Name' } } : { success: true, data: [] });
+
+    const profileReq = start(() => SessionManager.loadUserProfile('uA'));
+    const refreshReq = start(() => SessionManager.refreshAccount('uA'));
+    await Promise.all([profileReq.done, refreshReq.done]);
+
+    refreshReq.respond();
+    profileReq.respond();
+
+    const saved = browserSession()!.accounts.uA;
+    expect(saved.accessToken).toBe(fresh);
+    expect(saved.refreshToken).toBe('rA-rotated');
+    expect(saved.displayName).toBe('Updated Name');
+  });
+
+  it('keeps continuously active users signed in past day 30 because grant cookies outlive payload maxAge', async () => {
+    await signIn('uA', jwt('uA', Date.now() - 14 * MINUTE, 15 * MINUTE), 'rA');
+    const grantName = [...browser.keys()].find(k => k.startsWith('al_ummah_session.g.'))!;
+    const accountName = [...browser.keys()].find(k => k.startsWith('al_ummah_session.account.'))!;
+    expect(browserMaxAge.get(grantName)).toBe(GRANT_MAX_AGE);
+    expect(browserMaxAge.get(accountName)).toBe(SESSION_MAX_AGE);
+    expect(GRANT_MAX_AGE).toBeGreaterThan(SESSION_MAX_AGE);
+
+    // Day 29 refresh renews only the 30-day payload without needing to re-emit the grant.
+    const fresh = jwt('uA', Date.now(), 15 * MINUTE);
+    global.fetch = async () => Response.json({ access_token: fresh, refresh_token: 'rA-day29', expires_in: 900 });
+    const day29 = start(() => SessionManager.refreshAccount('uA'));
+    await day29.done;
+    day29.respond();
+    expect(browserMaxAge.get(accountName)).toBe(SESSION_MAX_AGE);
+    expect(browserSession()?.accounts.uA.refreshToken).toBe('rA-day29');
+  });
+
+  it('a truncated active indexed account does not silently promote an unchecked account or fall back to legacy cookies', async () => {
+    await signInBoth(jwt('uA', Date.now(), 15 * MINUTE));
+    unknownUsers.add('uB');
+    const grantA = [...browser.entries()].find(([k, v]) => k.startsWith('al_ummah_session.g.') && v === 'uA')![0].slice('al_ummah_session.g.'.length);
+    browser.set(`al_ummah_session.account.${grantA}`, '{truncated');
+
+    expect(browserSession()!.activeUserId).toBe('');
+    expect(await request(() => SessionManager.getActiveSession())).toBeNull();
+
+    // Sole account truncated: readSessionValue stays non-undefined so legacy access_token fallback never runs.
+    const grantB = [...browser.entries()].find(([k, v]) => k.startsWith('al_ummah_session.g.') && v === 'uB')![0].slice('al_ummah_session.g.'.length);
+    browser.delete(`al_ummah_session.g.${grantB}`);
+    browser.delete(`al_ummah_session.account.${grantB}`);
+    browser.delete(`al_ummah_session.meta.${grantB}`);
+    const raw = readSessionValue({
+      get: name => browser.has(name) ? { value: browser.get(name)! } : undefined,
+      getAll: () => Array.from(browser, ([name, value]) => ({ name, value })),
+    });
+    expect(raw).toBeDefined();
+    expect(JSON.parse(raw!).accounts).toEqual({});
+  });
+
+  it('allows switching, refreshing and removing after two concurrent sign-ins from 9 accounts reach 11', async () => {
+    for (let i = 0; i < 9; i++) {
+      await signIn(`u${i}`, jwt(`u${i}`, Date.now(), 15 * MINUTE), `r${i}`);
+    }
+    const signIn9 = start(() => SessionManager.addAccount(
+      { accessToken: jwt('u9', Date.now(), 15 * MINUTE), refreshToken: 'r9', expiresIn: 900 } as never,
+      { id: 'u9', email: 'u9@example.com' } as never,
+    ));
+    const signIn10 = start(() => SessionManager.addAccount(
+      { accessToken: jwt('u10', Date.now(), 15 * MINUTE), refreshToken: 'r10', expiresIn: 900 } as never,
+      { id: 'u10', email: 'u10@example.com' } as never,
+    ));
+    await Promise.all([signIn9.done, signIn10.done]);
+    signIn9.respond();
+    signIn10.respond();
+
+    expect(Object.keys(browserSession()!.accounts)).toHaveLength(11);
+    await expect(request(() => SessionManager.setActiveAccount('u0'))).resolves.toBeUndefined();
+    expect(browserSession()!.activeUserId).toBe('u0');
+    await expect(request(() => SessionManager.removeAccount('u10'))).resolves.toBe(true);
+    expect(Object.keys(browserSession()!.accounts)).toHaveLength(10);
+  });
+
+  it('splits oversized single-account legacy fixtures into valid browser-sized chunks', () => {
+    const big = JSON.stringify({
+      activeUserId: 'uA',
+      activeChannelId: null,
+      accounts: {
+        uA: {
+          userId: 'uA',
+          email: 'uA@example.com',
+          displayName: 'uA',
+          accessToken: 'a'.repeat(1200),
+          refreshToken: 'r'.repeat(100),
+          channels: Array.from({ length: 20 }, (_, i) => ({
+            id: `ch_${i}`,
+            userId: 'uA',
+            name: `Channel ${i} with a longer display name`,
+            avatarUrl: `https://cdn.example/avatars/uA/${i}.webp`,
+          })),
+          activeChannelId: 'ch_0',
+          lastActivity: 1,
+        },
+      },
+    });
+    const chunks = splitSessionValue(big);
+    expect(chunks.length).toBeGreaterThan(1);
+    for (const [i, chunk] of chunks.entries()) {
+      const name = sessionChunkName(i);
+      expect(`${name}=${encodeURIComponent(chunk)}`.length).toBeLessThanOrEqual(BROWSER_COOKIE_LIMIT);
+    }
   });
 
   it('a truncated legacy cookie does not hide another indexed account', async () => {

@@ -24,7 +24,12 @@ import {
 import { isSafeAccountKey, ownAccount } from './own-account';
 import {
   applyCookieChanges,
+  LEGACY_RETIRED_COOKIE,
+  legacyRetiredCookieOptions,
   MAX_ACCOUNTS,
+  mostRecentAccountId,
+  readAllRevocableAccounts,
+  SESSION_COOKIE_NAME,
   sessionCookieChanges,
   deleteSessionCookies,
   presentSessionCookieNames,
@@ -319,7 +324,11 @@ export class SessionManager {
     const present = presentSessionCookieNames(cookieStore);
 
     if (!data) {
+      const hadLegacy = cookieStore.get(SESSION_COOKIE_NAME) !== undefined;
       deleteSessionCookies(cookieStore, present);
+      if (hadLegacy) {
+        cookieStore.set(LEGACY_RETIRED_COOKIE, '1', legacyRetiredCookieOptions(await requestHost()));
+      }
       return;
     }
 
@@ -615,21 +624,26 @@ export class SessionManager {
     const sessionData = await this.getSessionData();
     if (!sessionData) return true;
 
+    const cookieStore = await cookies();
     const removed = ownAccount(sessionData.accounts, userId);
-    if (removed) {
-      if ((await revokeTokensOnSignOut([removed])) === false) {
+    const allForUser = readAllRevocableAccounts(cookieStore).filter((a) => a.userId === userId);
+    const toRevoke = allForUser.length > 0 ? allForUser : (removed ? [removed] : []);
+    if (toRevoke.length > 0) {
+      if ((await revokeTokensOnSignOut(toRevoke)) === false) {
         return false;
       }
     }
     forgetRotations(userId);
     if (removed) delete sessionData.accounts[userId];
 
-    // If removed account was active, switch to another
+    // If removed account was active, switch to the most recently active remaining one
+    // so removing this account does not need to write any other account's cookies.
     if (sessionData.activeUserId === userId) {
       const remainingUserIds = Object.keys(sessionData.accounts);
       if (remainingUserIds.length > 0) {
-        sessionData.activeUserId = remainingUserIds[0];
-        sessionData.activeChannelId = sessionData.accounts[remainingUserIds[0]].activeChannelId;
+        const nextActive = mostRecentAccountId(cookieStore, remainingUserIds);
+        sessionData.activeUserId = nextActive;
+        sessionData.activeChannelId = sessionData.accounts[nextActive].activeChannelId;
       } else {
         // No accounts left, clear session
         await this.setSessionData(null);
@@ -1187,12 +1201,15 @@ export class SessionManager {
    * Clear all sessions (logout all accounts)
    */
   static async clearAllSessions(): Promise<boolean> {
+    const cookieStore = await cookies();
+    const allStored = readAllRevocableAccounts(cookieStore);
     const sessionData = await this.getSessionData();
-    if (sessionData) {
-      if ((await revokeTokensOnSignOut(Object.values(sessionData.accounts))) === false) {
+    const toRevoke = allStored.length > 0 ? allStored : (sessionData ? Object.values(sessionData.accounts) : []);
+    if (toRevoke.length > 0) {
+      if ((await revokeTokensOnSignOut(toRevoke)) === false) {
         return false;
       }
-      Object.keys(sessionData.accounts).forEach(forgetRotations);
+      for (const account of toRevoke) if (account.userId) forgetRotations(account.userId);
     }
     await this.setSessionData(null);
     return true;

@@ -106,7 +106,7 @@ describe('session cookie with several accounts', () => {
     for (let i = 0; i < 10; i++) await signIn(`usr_${i}`);
 
     expect(Math.max(...Object.values(wireSizes()))).toBeLessThanOrEqual(BROWSER_COOKIE_LIMIT);
-    expect(jar.size).toBe(21);
+    expect(jar.size).toBe(30);
     expect(Object.values(wireSizes()).reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(12 * 3900);
     expect((await SessionManager.getAllSessions()).length).toBe(10);
   });
