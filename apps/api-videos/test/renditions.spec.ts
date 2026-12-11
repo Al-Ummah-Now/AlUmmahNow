@@ -403,6 +403,14 @@ describe('plan checks', () => {
 		assert.equal((checkPlan({ ...PLAN, files: [...FILES, { path: '720p/init.mp4', bytes: 1 }] }) as any).error, 'invalid_files');
 		assert.equal((checkPlan({ ...PLAN, files: [...FILES, { path: '360p/big.m4s', bytes: PREBUILT_LIMITS.maxFileBytes + 1 }] }) as any).error, 'invalid_files');
 		assert.equal((checkPlan({ ...PLAN, encoder: '<script>' }) as any).error, 'invalid_encoder');
+		assert.equal((checkPlan({ ...PLAN, encoder: '' }) as any).error, 'invalid_encoder');
+		assert.equal((checkPlan({ ...PLAN, encoder: '   ' }) as any).error, 'invalid_encoder');
+		assert.equal((checkPlan({ ...PLAN, encoder: 'a'.repeat(121) }) as any).error, 'invalid_encoder');
+		assert.equal((checkPlan({ ...PLAN, encoder: 'Al Ummah Now Tools 2026.12.10\nffmpeg libx264' }) as any).error, 'invalid_encoder');
+		// Real Tools and desktop Studio encoder labels include commas and can exceed 60 chars with build suffixes
+		assert.equal(checkPlan({ ...PLAN, encoder: 'Al Ummah Now Tools 2026.12.10, ffmpeg libx264' }).ok, true);
+		assert.equal(checkPlan({ ...PLAN, encoder: 'Al Ummah Now Tools 2026.12.10.1+abc1234, ffmpeg h264_videotoolbox' }).ok, true);
+		assert.equal(checkPlan({ ...PLAN, encoder: 'Al Ummah Now Studio 0.1.11 (Windows)' }).ok, true);
 	});
 
 	it('single-file renditions and the shared audio rendition', () => {
