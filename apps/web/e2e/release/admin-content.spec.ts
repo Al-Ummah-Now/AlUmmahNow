@@ -176,6 +176,8 @@ async function confirm(page: Page, testId: string, opts: { reason?: string; type
 }
 
 test.describe('Release: admin content management', () => {
+  test.describe.configure({ retries: 0 });
+
   test('an admin finds, edits, suspends, unsuspends and deletes a channel and its video', async ({ page, browser }, testInfo) => {
     test.skip(!process.env.TEST_PROMOTE_SECRET, 'TEST_PROMOTE_SECRET is not set: cannot create an admin user');
     // Two sign-ups, three queued jobs and index polling: longer than the suite's default

@@ -211,6 +211,7 @@ export default async function VideoPage({ params, searchParams }: { params: Prom
           </SectionCard>
 
           <VideoActions
+            key={v.id}
             video={{
               id: v.id,
               title: v.title,
