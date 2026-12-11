@@ -21,7 +21,7 @@ import { fillNodes } from '@/components/audit/fill';
 import { Notice, SectionCard, smallButtonClass } from '@/components/content/parts';
 import { EmailLanguageChoice, type EmailLanguage } from '@/components/EmailLanguageChoice';
 import { localizeDigits, parseDigits } from '@al-ummah/shared-types';
-import { tierLabel } from '@/lib/creator-tiers';
+import { userTierLabel } from '@/lib/creator-tiers';
 import { Select } from '@/components/select/Select';
 import { LocalizedFieldPair } from '@/components/localized/LocalizedFieldPair';
 import type { LocalizedPair } from '@/lib/localized';
@@ -222,7 +222,7 @@ export function InviteForm({ tiers, defaultTierId, canPlan, canCreateChannels, c
               {/* Without creators:manage only the default can be given: shown, not changeable */}
               <Select id={`${ids}-plan`} value={tierId} onChange={(e) => setTierId(e.target.value)} disabled={!canPlan} aria-describedby={`${ids}-plan-hint`} className={fieldClass} data-testid="invite-plan">
                 {tiers.map((tier) => (
-                  <option key={tier.id} value={tier.id}>{tier.hidden ? `${tierLabel(tier, uiLocale)} (${t('creators.hiddenChip')})` : tierLabel(tier, uiLocale)}</option>
+                  <option key={tier.id} value={tier.id}>{userTierLabel(tier, uiLocale, t)}{tier.hidden ? ` (${t('creators.hiddenChip')})` : ''}</option>
                 ))}
               </Select>
               <span id={`${ids}-plan-hint`} className="text-xs text-fg-subtle">{t('invites.planHint')}</span>

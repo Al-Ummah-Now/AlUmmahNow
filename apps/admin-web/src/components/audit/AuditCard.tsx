@@ -13,9 +13,9 @@ import { AuditEntryList } from './AuditEntryList';
 
 export async function AuditCard({ entries, t, locale }: { entries: ContentAuditEntry[]; t: Translator; locale: Locale }) {
   const names = entries.length ? await getNames(namesRequestOf(entries)) : null;
-  // A user's comps name their tier (Payments lines): read the tier names only when there is one
+  // Read definitions only for entries that name a tier.
   let tiers: AuditTierNames = {};
-  if (entries.some((e) => e.action === 'billing-comp')) {
+  if (entries.some((e) => e.details?.tierId || e.previous?.tierId)) {
     try {
       tiers = Object.fromEntries((await listCreatorTierDefinitions()).map((tier) => [tier.id, { name: tier.name, nameAr: tier.nameAr ?? null }]));
     } catch {

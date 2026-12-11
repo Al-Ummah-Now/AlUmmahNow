@@ -8,7 +8,7 @@ import { logger } from '@/lib/logger';
 import { CreatorTierControl } from './CreatorTierControl';
 import { UserName } from '@/components/audit/UserName';
 import { fillNodes } from '@/components/audit/fill';
-import { tierLabel } from '@/lib/creator-tiers';
+import { userTierLabel } from '@/lib/creator-tiers';
 
 import { LocalTime } from '@/components/LocalTime';
 import { RelatedSettings, SETTING_SECTION_CLASS } from '@/components/settings';
@@ -31,7 +31,7 @@ export async function UserCreatorTierPanel({ userId, userName, canManage }: { us
   const nameOf = (id: unknown) => {
     if (typeof id !== 'string' || !id) return t('creators.defaultTierHistory');
     const tier = tiers.find((x) => x.id === id);
-    return tier ? tierLabel(tier, locale) : id;
+    return userTierLabel(tier ?? { id }, locale, t);
   };
   return (
     <HelpCard help="tiers.user-tier" id="creator-tier" className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`} aria-labelledby="creator-tier-title" data-testid="user-creator-tier">

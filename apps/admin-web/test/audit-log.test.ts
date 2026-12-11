@@ -133,6 +133,17 @@ describe('an unknown user in a history line', () => {
     renderToStaticMarkup(React.createElement(Provider, { locale, theme: 'light' }, element) as never);
   (globalThis as unknown as { React: unknown }).React = React;
 
+  it('names current and previous tiers in user history while preserving the stored record', () => {
+    const entry = { id: 'audit_1', action: 'creator-tier', actorId: 'usr_1', details: { tierId: 'custom', source: 'admin' }, previous: { tierId: 'member' }, createdAt: '' };
+    const tiers = { custom: { name: 'Custom tier', nameAr: 'فئة خاصة' } };
+    const html = render(React.createElement(AuditWhat, { entry, names: null, t: tAr, locale: 'ar', showTarget: false, tiers }), 'ar');
+    const text = html.replace(/<pre.*?<\/pre>/s, '').replace(/<[^>]+>/g, ' ');
+    assert.match(text, /فئة خاصة/);
+    assert.match(text, /مجاني/);
+    assert.doesNotMatch(text, /\b(?:member|admin|custom)\b/i);
+    assert.match(html, /<pre[^>]*>[\s\S]*member/);
+  });
+
   it('says what a report was before, in both languages', () => {
     const entry = { id: 'content:1', action: 'report-review-stop', actorId: 'usr_1', details: { reportId: 'rep_1', reason: 'misinformation' }, previous: { status: 'reviewing', value: 'x' }, createdAt: '' };
     for (const [locale, tr, m] of [['en', t, en], ['ar', tAr, ar]] as const) {

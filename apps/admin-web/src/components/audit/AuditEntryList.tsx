@@ -43,8 +43,9 @@ export function AuditVia({ via, locale }: { via: AuditViaOrigin | null | undefin
   );
 }
 
-function Details({ entry, names, t }: { entry: AuditEntryLike; names: AdminNames | null; t: Translator }) {
-  const views = detailViews(entry.details, names, t);
+function Details({ entry, names, t, locale, tiers }: { entry: AuditEntryLike; names: AdminNames | null; t: Translator; locale?: Locale; tiers?: AuditTierNames }) {
+  const context = { locale, tiers, action: entry.action };
+  const views = detailViews(entry.details, names, t, context);
   if (!views.length && !entry.previous) return null;
   return (
     <>
@@ -72,7 +73,7 @@ function Details({ entry, names, t }: { entry: AuditEntryLike; names: AdminNames
       )}
       {entry.previous && Object.keys(entry.previous).length > 0 && (
         <p className="mt-1 text-xs text-fg-subtle break-words" dir="auto">
-          {t('auditLog.previous', { value: Object.entries(entry.previous).map(([k, v]) => (k === 'value' ? detailText(v) : `${detailKeyLabel(k, t)}: ${detailValue(k, v, t)}`)).join(t('common.sep')) })}
+          {t('auditLog.previous', { value: Object.entries(entry.previous).map(([k, v]) => (k === 'value' ? detailText(v) : `${detailKeyLabel(k, t)}: ${detailValue(k, v, t, context)}`)).join(t('common.sep')) })}
         </p>
       )}
     </>
@@ -108,7 +109,7 @@ export function AuditWhat({ entry, names, t, showTarget, locale, tiers }: { entr
           </>
         )}
       </p>
-      <Details entry={entry} names={names} t={t} />
+      <Details entry={entry} names={names} t={t} locale={locale} tiers={tiers} />
       </>
       )}
       <details className="mt-1 text-xs">

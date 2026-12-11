@@ -2,7 +2,7 @@ import Link from '@/components/AppLink';
 import { listInvites } from '@/lib/api/invites';
 import { getContentPermissions } from '@/lib/api/content';
 import { listCreatorTierChoices } from '@/lib/api/creators';
-import { tierLabel } from '@/lib/creator-tiers';
+import { userTierLabel } from '@/lib/creator-tiers';
 import { INVITE_STATUSES, type InviteListStatus, type InviteView } from '@/lib/api/invite-types';
 import { getI18n } from '@/i18n/server';
 import { requireTab } from '@/lib/area-access';
@@ -31,21 +31,20 @@ export default async function InvitesPage({ searchParams }: { searchParams: Prom
   let data: { items: InviteView[]; nextCursor: string | null } | null = null;
   let canManage = false;
   // Each invite shows the tier it gave (no tier stored: the current default tier)
-  let tierName: (id: string | null) => string = (id) => id ?? '';
+  let choices: Awaited<ReturnType<typeof listCreatorTierChoices>> | null = null;
   try {
     const [list, permissions] = await Promise.all([listInvites({ status: params.status as InviteListStatus | undefined, q: params.q, cursor: params.cursor }), getContentPermissions()]);
     data = list;
     canManage = permissions.includes('users:manage');
-    const choices = await listCreatorTierChoices().catch(() => null);
-    if (choices) {
-      tierName = (id) => {
-        const tier = choices.items.find((item) => item.id === (id ?? choices.defaultTierId));
-        return tier ? tierLabel(tier, locale) : id ?? '';
-      };
-    }
+    choices = await listCreatorTierChoices().catch(() => null);
   } catch (e) {
     logger.error('[invites] Failed to load', { error: e instanceof Error ? e.message : String(e) });
   }
+
+  const tierName = (assigned: string | null) => {
+    const id = assigned ?? choices?.defaultTierId ?? '';
+    return userTierLabel(choices?.items.find((tier) => tier.id === id) ?? { id }, locale, t);
+  };
 
   return (
     <UsersFrame t={t} locale={locale} canManageUsers={canManage} inviteButtonTestId="invite-new">

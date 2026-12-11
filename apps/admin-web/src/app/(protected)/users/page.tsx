@@ -7,7 +7,7 @@ import type { PendingRequests } from '@/lib/workflows';
 import { getAdminSession } from '@/lib/auth';
 import { requireTab } from '@/lib/area-access';
 import { canManageCreators, canManageVideosUsers } from '@/lib/roles';
-import { parseUserTierFilter, tierLabel } from '@/lib/creator-tiers';
+import { parseUserTierFilter, userTierLabel } from '@/lib/creator-tiers';
 import { getI18n } from '@/i18n/server';
 import { formatNumber } from '@/i18n/translate';
 import { ErrorAlert, linkClass } from '@/components/ui';
@@ -84,7 +84,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
             options: [
               { value: 'needs_tier', label: t('creators.filterNeedsTier') },
               { value: 'hit_limit', label: t('creators.filterLimited') },
-              ...(tiers ?? []).map((tier) => ({ value: tier.id, label: tierLabel(tier, locale) })),
+              ...(tiers ?? []).map((tier) => ({ value: tier.id, label: userTierLabel(tier, locale, t) })),
             ],
           },
           { kind: 'select', name: 'sort', label: t('content.sort'), allLabel: t('users.sortNewest'), options: [{ value: 'oldest', label: t('users.sortOldest') }, { value: 'name', label: t('users.sortName') }] },

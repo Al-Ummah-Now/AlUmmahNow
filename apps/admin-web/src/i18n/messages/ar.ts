@@ -2671,6 +2671,7 @@ const ar: Messages = {
     tiersTitle: 'الفئات',
     tiersSubtitle: 'ما تسمح به كل فئة. يسري التغيير على كل من يحمل الفئة من رفعه التالي.',
     tiersNone: '{count} من الحسابات بلا فئة محفوظة بعد. تعمل كفئة «{tier}» حتى تكتبها التعبئة.',
+    tierNameUnavailable: 'اسم الفئة غير متاح',
     defaultTierHistory: 'بلا فئة',
     originSignup: 'أُعطيت عند التسجيل (الأساسية حينها)',
     tiersDefaultTitle: 'الفئة الأساسية',
@@ -3906,6 +3907,18 @@ const ar: Messages = {
     manage: 'إدارة الدعوة',
   },
   users: {
+    roles: {
+      member: 'عضو',
+      user: 'مستخدم',
+      moderator: 'مشرف المحتوى',
+      admin: 'مشرف',
+      super_admin: 'مشرف عام',
+      content_reviewer: 'مراجع محتوى',
+      senior_reviewer: 'مراجع أول',
+      owner: 'مالك',
+      editor: 'محرر',
+      scholar: 'عالِم',
+    },
     // After «إلى» (content.back): the genitive, not the title's nominative
     backName: 'المستخدمين',
     avatarLabel: 'الصورة الرمزية لـ {name}',

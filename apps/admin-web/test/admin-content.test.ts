@@ -10,6 +10,9 @@ import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
 import { canRetryJob, isActiveJob, jobTargetHref, jobTone } from '../src/components/content/job-helpers';
 import { JOB_KIND_LABEL } from '../src/lib/admin-jobs';
+import { detailValue } from '../src/components/audit/audit-model';
+import { userTierLabel } from '../src/lib/creator-tiers';
+import { SYSTEM_ROLES, REVIEWER_ROLES } from '../src/lib/roles';
 import { createTranslator } from '../src/i18n/translate';
 import { hrefWith, pickParams } from '../src/components/content/query';
 
@@ -67,6 +70,21 @@ describe('admin content i18n', () => {
         for (const ph of value.match(/\{\w+\}/g) ?? []) assert.ok(arValue.includes(ph) || arValue.includes(`${ph.slice(0, -1)}, plural,`), `${section}.${path} lost ${ph} in Arabic`);
         if (/[a-z]{3}/i.test(value.replace(/\{\w+\}/g, ''))) assert.match(arValue, ARABIC, `${section}.${path} is not Arabic`);
       }
+    }
+  });
+
+  it('shows localized role and tier labels for Users, including legacy assignments', () => {
+    for (const locale of ['en', 'ar'] as const) {
+      const t = createTranslator(locale);
+      for (const role of ['member', ...SYSTEM_ROLES, ...REVIEWER_ROLES, 'scholar'] as const) {
+        const label = detailValue('role', role, t);
+        assert.notEqual(label, role);
+        if (locale === 'ar') assert.match(label, ARABIC);
+      }
+      assert.equal(userTierLabel({ id: 'member' }, locale, t), locale === 'ar' ? 'مجاني' : 'Free');
+      const custom = { id: 'gold', name: 'Gold', nameAr: 'ذهبي' };
+      assert.equal(userTierLabel(custom, locale, t), locale === 'ar' ? 'ذهبي' : 'Gold');
+      assert.equal(userTierLabel({ ...custom, nameAr: ' ' }, locale, t), locale === 'ar' ? ar.creators.tierNameUnavailable : 'Gold');
     }
   });
 

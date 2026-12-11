@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { CREATOR_TIER_IDS, creatorTierOrigin, type CreatorTier, type CreatorTierAssignment, type CreatorTierOrigin } from '@al-ummah/shared-types';
-import { defaultTierName, isUnexpectedFailure, ORIGIN_LABEL, tierActionMessage, tierChangeMessage, tierLabel } from '@/lib/creator-tiers';
+import { isUnexpectedFailure, ORIGIN_LABEL, tierActionMessage, tierChangeMessage, userTierLabel } from '@/lib/creator-tiers';
 import type { GovernedResult } from '@/lib/api/errors';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { type MessageKey } from '@/i18n/translate';
@@ -93,10 +93,10 @@ export function CreatorTierControl({ userId, userName, current: serverCurrent, t
   // A change waiting for approval holds the tier until it is decided
   const changeable = canManage && !pendingRequest && !sent;
   const tierOf = (id: string | null | undefined) => (id ? tiers.find((tier) => tier.id === id) ?? null : null);
-  const currentTier = tierOf(current?.tierId);
   // Every account has a stored tier; one not backfilled yet works as Free, so it is shown as Free
-  const freeTier = tiers.find((tier) => tier.id === CREATOR_TIER_IDS.member);
-  const currentName = current ? (currentTier ? tierLabel(currentTier, locale) : current.tierId) : freeTier ? tierLabel(freeTier, locale) : defaultTierName(CREATOR_TIER_IDS.member, tiers, t, locale);
+  const currentId = current?.tierId ?? CREATOR_TIER_IDS.member;
+  const currentTier = tierOf(currentId);
+  const currentName = userTierLabel(currentTier ?? { id: currentId }, locale, t);
 
   async function apply(tierId: string) {
     setPending(undefined);
@@ -179,10 +179,10 @@ export function CreatorTierControl({ userId, userName, current: serverCurrent, t
             }}
             className={`${fieldClass} py-1 text-sm`}
           >
-            {/* Not backfilled yet: no stored tier to select (works as Free) */}
-            {!current && <option value="" disabled>{currentName}</option>}
+            {/* Keep an existing assignment visible even if its definition is missing. */}
+            {(!current || !currentTier) && <option value={current?.tierId ?? ''} disabled>{currentName}</option>}
             {tiers.map((tier) => (
-              <option key={tier.id} value={tier.id}>{tier.hidden ? `${tierLabel(tier, locale)} (${t('creators.hiddenChip')})` : tierLabel(tier, locale)}</option>
+              <option key={tier.id} value={tier.id}>{userTierLabel(tier, locale, t)}{tier.hidden ? ` (${t('creators.hiddenChip')})` : ''}</option>
             ))}
           </Select>
           {needsTier && !current && tiers.some((tier) => tier.id === CREATOR_TIER_IDS.creator) && (
@@ -209,7 +209,7 @@ export function CreatorTierControl({ userId, userName, current: serverCurrent, t
         title={t('creators.confirmAssignTitle')}
         body={tierChangeMessage(next, t, locale, { userName })}
         warning={warning}
-        confirmLabel={t('creators.assignTier', { tier: next?.name ?? '' })}
+        confirmLabel={t('creators.assignTier', { tier: next ? userTierLabel(next, locale, t) : '' })}
         danger={superAdmin}
         testId={`${testId}-change`}
         onCancel={() => setPending(undefined)}

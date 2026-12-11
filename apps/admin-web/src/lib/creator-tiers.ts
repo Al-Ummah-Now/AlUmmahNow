@@ -10,6 +10,8 @@ import {
   CREATOR_TIER_BOUNDS,
   CREATOR_TIER_TEXT,
   DEFAULT_CREATOR_TIER,
+  DEFAULT_MEMBER_TIER,
+  DEFAULT_UNLIMITED_TIER,
   DEFAULT_TIER_ID,
   NO_CREATOR_TIER,
   NO_DEFAULT_TIER,
@@ -120,9 +122,9 @@ export function tierEffect(tier: TierLimits | null, t: Translator, locale: Local
 }
 
 /** The confirmation of a change from one tier to another (or none). */
-export function tierChangeMessage(next: (TierLimits & { name: string; nameAr?: string | null }) | null, t: Translator, locale: Locale, opts: { count?: number; userName?: string } = {}): string {
+export function tierChangeMessage(next: (TierLimits & Pick<CreatorTier, 'id' | 'name' | 'nameAr'>) | null, t: Translator, locale: Locale, opts: { count?: number; userName?: string } = {}): string {
   const who = opts.count !== undefined ? t('creators.confirmWhoMany', { count: formatNumber(opts.count, locale) }) : opts.userName ?? '';
-  const head = next ? t('creators.confirmAssign', { who, tier: tierLabel(next, locale) }) : t('creators.confirmRemove', { who });
+  const head = next ? t('creators.confirmAssign', { who, tier: userTierLabel(next, locale, t) }) : t('creators.confirmRemove', { who });
   return `${head} ${tierEffect(next, t, locale)}`;
 }
 
@@ -132,6 +134,14 @@ export function tierChangeMessage(next: (TierLimits & { name: string; nameAr?: s
  */
 export function tierLabel(tier: { name: string; nameAr?: string | null }, locale: Locale): string {
   return locale === 'ar' && tier.nameAr?.trim() ? tier.nameAr.trim() : tier.name;
+}
+
+const shippedTiers = [DEFAULT_MEMBER_TIER, DEFAULT_CREATOR_TIER, DEFAULT_UNLIMITED_TIER];
+
+/** Users can reference a deleted tier or a legacy definition with only one language. */
+export function userTierLabel(tier: { id: string; name?: string; nameAr?: string | null }, locale: Locale, t: Translator): string {
+  const field = locale === 'ar' ? 'nameAr' : 'name';
+  return tier[field]?.trim() || shippedTiers.find((item) => item.id === tier.id)?.[field] || t('creators.tierNameUnavailable');
 }
 
 /** Text with Arabic letters and no Latin letter or digit (the English name may not be that). */
