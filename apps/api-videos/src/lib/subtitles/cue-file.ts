@@ -16,11 +16,11 @@ const sbvTiming = /^-?\d{1,2}:\d{2}:[^\s,]+\s*,/;
 const vttHeader = /^WEBVTT(?:\s|$)/;
 const clockLike = /^-?\d{1,2}:\S+$/;
 // SBV timestamps use H:MM:SS.mmm (two+ colons) or missing-hour fractional clocks like "0:05.000"/":06.000".
-// Requiring at least one side to match a multi-colon or fractional clock keeps Quran verse lists
-// ("2:255, 3:18.", "2:255-257, 3:18") and comma-separated speech ("0:00:01, then pause") untouched.
-const sbvMultiColonClock = /^-?(?:\d{1,3}:[^:,\s]*:[^\s,]*|:(?:\d[^:,\s]*:[^\s,]*|:\d[^\s,]*))$/;
+// Restricting clock components to [0-9A-Za-z.:] keeps Quran verse lists and ranges ("2:255, 3:18.",
+// "2:255-257, 3:18", "2:255-2:257, 112:1", "112:1, 113:1-113:5") and speech ("0:00:01, then pause") untouched.
+const sbvMultiColonClock = /^-?(?:\d{1,3}:[0-9A-Za-z.]*:[0-9A-Za-z.:]*|:(?:\d[0-9A-Za-z.]*:[0-9A-Za-z.:]*|:\d[0-9A-Za-z.:]*))$/;
 const sbvShortFractionalClock = /^-?\d{0,2}:[0-9A-Za-z]{1,2}\.\d+$/;
-const sbvWeakClock = /^-?(?:\d{1,3}:[^\s,]+|:\d[^\s,]*)$/;
+const sbvWeakClock = /^-?(?:\d{1,3}:[0-9A-Za-z.]+|:\d[0-9A-Za-z.]*)$/;
 const isSbvClock = (s: string) => sbvMultiColonClock.test(s) || sbvShortFractionalClock.test(s);
 // Narrow allowlist of harmless formatting-only payloads (blank/whitespace, empty subtitle styling tags,
 // WebVTT inline timestamps, and bare CEA-608 speaker chevrons). Strictly linear-time (no ambiguous
