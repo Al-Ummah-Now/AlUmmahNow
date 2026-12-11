@@ -229,17 +229,20 @@ it('keeps a clock followed by comma-separated speech in SBV text', () => {
   assert.deepEqual(data.cues.map(c => c.text), ['0:00:01, then pause', 'Resume']);
 });
 
-it('keeps Quran verse references (2:255, 3:18) in SBV speech while still rejecting broken 3-part SBV timings', () => {
-  const validSbv = '0:00:00.000,0:00:03.000\nRead Surah Al-Baqarah\n2:255, 3:18\n\n0:00:03.000,0:00:06.000\nNext verse';
-  const ok = converter.parseAndValidate(validSbv);
-  assert.equal(ok.format, 'sbv');
-  assert.equal(ok.validation.valid, true);
-  assert.deepEqual(ok.data.cues.map((c) => c.text), ['Read Surah Al-Baqarah 2:255, 3:18', 'Next verse']);
+it('keeps Quran verse references (2:255, 3:18, punctuated, and ranges) in SBV speech while still rejecting broken SBV timings', () => {
+  for (const refLine of ['2:255, 3:18', '2:255, 3:18.', '2:255-257, 3:18', '2:255-257, 3:18-20.']) {
+    const validSbv = `0:00:00.000,0:00:03.000\nRead Surah Al-Baqarah\n${refLine}\n\n0:00:03.000,0:00:06.000\nNext verse`;
+    const ok = converter.parseAndValidate(validSbv);
+    assert.equal(ok.format, 'sbv', refLine);
+    assert.equal(ok.validation.valid, true, refLine);
+    assert.deepEqual(ok.data.cues.map((c) => c.text), [`Read Surah Al-Baqarah ${refLine}`, 'Next verse'], refLine);
+  }
 
   for (const brokenLine of [
     '0:00:05.000,0:00:0x.000',
     '0:00:05.000,0::06.000',
     '0:00:05.000,:00:06.000',
+    ':00:05.000,0:00:06.000',
     '0:00:05.000,0:06.000',
     '0:05.000,0:06.000',
     '100:00:00.000,100:00:01.000',
