@@ -96,7 +96,9 @@ function applySingleOp(state: BellState, op: BellOpBody, mode: 'list' | 'counts'
       const latest = state.latest.map((n) =>
         op.excludedIds.has(n.id) || n.isRead ? n : { ...n, isRead: true },
       );
-      const remainingUnread = op.excludedIds.size;
+      // Count only excluded items already present and unread in latest; any newer realtime
+      // notification not yet in this snapshot will be counted when its `new` op replays next.
+      const remainingUnread = latest.filter((n) => op.excludedIds.has(n.id) && !n.isRead).length;
       return {
         ...state,
         latest,
@@ -290,7 +292,8 @@ export function useNotificationBell(userId: string | undefined): UseNotification
         unreadCount: hasAllRead ? s.unreadCount : Math.max(s.unreadCount, counts.unreadCount),
         unseenCount: hasAllRead ? s.unseenCount : Math.max(s.unseenCount, unseenOf(counts)),
       }));
-      if (!hasAllRead) {
+      const hasInFlightWrite = relevant.some((op) => op.settledAtSeq === null);
+      if (!hasAllRead && !hasInFlightWrite) {
         const followUpSeq = seqRef.current;
         const followUpListCompleted = listCompletedSeqRef.current;
         void Promise.resolve(NotificationsService.counts(controller.signal)).then((fresh) => {
@@ -300,7 +303,8 @@ export function useNotificationBell(userId: string | undefined): UseNotification
             controller.signal.aborted ||
             !fresh ||
             listCompletedSeqRef.current !== followUpListCompleted ||
-            seqRef.current !== followUpSeq
+            seqRef.current !== followUpSeq ||
+            pendingOpsRef.current.some((op) => op.settledAtSeq === null)
           ) {
             return;
           }

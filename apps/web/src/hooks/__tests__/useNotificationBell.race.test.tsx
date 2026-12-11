@@ -85,7 +85,7 @@ const pushRealtimeNotif = (userId: string, id: string) => {
 
 describe('useNotificationBell async mutation races', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    jest.resetAllMocks();
     wsListeners.clear();
   });
 
@@ -428,6 +428,79 @@ describe('useNotificationBell async mutation races', () => {
     expect(result.current.latest.map((i) => [i.id, i.isRead])).toEqual([
       ['newer-1', false],
       ['old-1', true],
+    ]);
+    unmount();
+  });
+
+  it('counts a newer realtime notification once when a delayed pre-arrival list resolves during markAllRead', async () => {
+    mockCounts.mockResolvedValueOnce({ unreadCount: 1, unseenCount: 0, menuOpen: 'seen' });
+    const readAllReq = deferred<{ updated: number; unreadCount: number; unseenCount: number } | null>();
+    const listReq = deferred<NotificationPage | null>();
+    mockMarkAllRead.mockReturnValueOnce(readAllReq.promise);
+    mockList.mockReturnValueOnce(listReq.promise);
+
+    const { result, unmount } = renderHook(() => useNotificationBell('race-allread-delayed-list'));
+    await waitFor(() => expect(result.current.unreadCount).toBe(1));
+
+    let readAllDone!: Promise<void>;
+    let listDone!: Promise<NotificationPage | null>;
+    act(() => {
+      readAllDone = result.current.markAllRead();
+      listDone = result.current.loadLatest();
+      pushRealtimeNotif('race-allread-delayed-list', 'newer-after-list');
+    });
+
+    // Delayed list snapshot contains only the old item (pre-arrival)
+    await act(async () => {
+      listReq.resolve(makePage([makeItem('old-only', false)], 1, 0, 'seen'));
+      await listDone;
+    });
+
+    await act(async () => {
+      readAllReq.resolve({ updated: 1, unreadCount: 0, unseenCount: 0 });
+      await readAllDone;
+    });
+
+    expect(result.current.unreadCount).toBe(1);
+    expect(result.current.latest.map((i) => [i.id, i.isRead])).toEqual([
+      ['newer-after-list', false],
+      ['old-only', true],
+    ]);
+    unmount();
+  });
+
+  it('does not let a follow-up counts() overwrite a still-pending markRead(A) when initial counts(0) resolves', async () => {
+    const initialCountsReq = deferred<{ unreadCount: number; unseenCount: number; menuOpen: NotificationMenuOpenMode } | null>();
+    const readReq = deferred<{ updated: number; unreadCount: number; unseenCount: number } | null>();
+    mockCounts
+      .mockReturnValueOnce(initialCountsReq.promise)
+      .mockResolvedValueOnce({ unreadCount: 2, unseenCount: 2, menuOpen: 'seen' });
+    mockMarkRead.mockReturnValueOnce(readReq.promise);
+
+    const { result, unmount } = renderHook(() => useNotificationBell('race-counts-pending-read'));
+
+    let readDone!: Promise<void>;
+    act(() => {
+      pushRealtimeNotif('race-counts-pending-read', 'p-a');
+      readDone = result.current.markRead('p-a');
+      pushRealtimeNotif('race-counts-pending-read', 'p-b');
+    });
+
+    // Initial counts(0) resolves while markRead('p-a') is STILL in flight
+    await act(async () => {
+      initialCountsReq.resolve({ unreadCount: 0, unseenCount: 0, menuOpen: 'seen' });
+    });
+
+    await act(async () => {
+      readReq.resolve({ updated: 1, unreadCount: 1, unseenCount: 1 });
+      await readDone;
+    });
+
+    expect(mockCounts).toHaveBeenCalledTimes(1);
+    expect(result.current.unreadCount).toBe(1);
+    expect(result.current.latest.map((i) => [i.id, i.isRead])).toEqual([
+      ['p-b', false],
+      ['p-a', true],
     ]);
     unmount();
   });
