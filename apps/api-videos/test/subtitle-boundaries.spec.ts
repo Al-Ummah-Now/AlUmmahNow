@@ -113,6 +113,15 @@ it('skips blank and whitespace-only spacer cues across SRT, VTT, and SBV (YouTub
   const sbvResult = converter.parseAndValidate(sbvWithSpacers);
   assert.equal(sbvResult.validation.valid, true);
   assert.deepEqual(sbvResult.data.cues.map((c) => c.text), ['Hello']);
+
+  // A named VTT cue (non-integer id like "1.0") with numeric speech "2" and no blank separator keeps both cues
+  const namedNumericSpeech = 'WEBVTT\n\n1.0\n00:00:00.000 --> 00:00:01.000\n2\n00:00:01.000 --> 00:00:02.000\nNext';
+  const namedResult = converter.parseAndValidate(namedNumericSpeech);
+  assert.equal(namedResult.validation.valid, true);
+  assert.deepEqual(namedResult.data.cues, [
+    { id: '1.0', startTime: 0, endTime: 1, text: '2' },
+    { startTime: 1, endTime: 2, text: 'Next' },
+  ]);
 });
 
 it('preserves original source cue numbers in diagnostics when earlier spacer cues are skipped', async () => {
