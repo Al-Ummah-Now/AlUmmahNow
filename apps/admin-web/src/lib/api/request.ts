@@ -92,7 +92,8 @@ export async function requestAdmin(endpoint: string, options: RequestInit = {}):
   );
   let body: ApiEnvelope = {};
   try {
-    body = text ? (JSON.parse(text) as ApiEnvelope) : {};
+    const parsed: unknown = text ? JSON.parse(text) : {};
+    body = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as ApiEnvelope) : { raw: text };
   } catch {
     body = { raw: text };
   }
