@@ -26,9 +26,27 @@ import {
 
 const SUPPORTED_LOCALES: SupportedLanguage[] = ['en', 'ar'];
 
+const TRANSLATIONS_CACHE_CONTROL = 'public, max-age=0, must-revalidate';
+
 const STATIC_TRANSLATIONS = { en: EN_TRANSLATIONS, ar: AR_TRANSLATIONS } as const;
 
 const staticFingerprints = new Map<string, string>();
+
+function normalizeEtag(tag: string): string {
+  const trimmed = tag.trim().replace(/^W\//, '');
+  return trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2
+    ? trimmed.slice(1, -1)
+    : trimmed;
+}
+
+function matchesIfNoneMatch(header: string | undefined, etag: string): boolean {
+  if (!header) return false;
+  const target = normalizeEtag(etag);
+  return header.split(',').some((part) => {
+    const trimmed = part.trim();
+    return trimmed === '*' || (trimmed.length > 0 && normalizeEtag(trimmed) === target);
+  });
+}
 
 /** A short hash of this build's static translations, so the ETag changes when a deploy changes them. */
 export function staticFingerprint(locale: SupportedLanguage): string {
@@ -152,12 +170,12 @@ export class GetTranslationsEndpoint extends PublicRoute {
 
       // Check ETag for cache validation: the stored file and this build's static text
       const etag = `${object.etag}-${staticFingerprint(locale as SupportedLanguage)}`;
-      if (ifNoneMatch && ifNoneMatch === etag) {
+      if (matchesIfNoneMatch(ifNoneMatch, etag)) {
         return new Response(null, {
           status: 304,
           headers: {
             'ETag': etag,
-            'Cache-Control': 'public, max-age=3600',
+            'Cache-Control': TRANSLATIONS_CACHE_CONTROL,
           },
         });
       }
@@ -185,7 +203,7 @@ export class GetTranslationsEndpoint extends PublicRoute {
         200,
         {
           'ETag': etag,
-          'Cache-Control': 'public, max-age=3600',
+          'Cache-Control': TRANSLATIONS_CACHE_CONTROL,
         }
       );
     } catch (error) {

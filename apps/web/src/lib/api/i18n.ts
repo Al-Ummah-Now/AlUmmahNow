@@ -13,7 +13,7 @@ import {
   SupportedLanguage,
 } from "@al-ummah/shared-types";
 
-// Cache for translations to avoid redundant fetches
+// Last-fetched translations cache (used for synchronous reads via getCachedTranslations)
 const translationsCache = new Map<string, { data: TranslationData | null; timestamp: number }>();
 const CACHE_TTL = 1000 * 60 * 60; // 1 hour
 
@@ -38,21 +38,13 @@ export interface I18nMetadataResponse {
 export async function getTranslations(
   locale: SupportedLanguage
 ): Promise<TranslationData | null> {
-  // Check in-memory cache first
-  const cached = translationsCache.get(locale);
-  if (cached && Date.now() - cached.timestamp < CACHE_TTL) {
-    return cached.data;
-  }
-
   try {
     const apiUrl = getApiUrl();
     logger.debug('i18n API fetch', { locale, apiUrl });
     const response = await fetch(`${apiUrl}/api/i18n/translations/${locale}`, {
+      cache: "no-cache",
       headers: {
         Accept: "application/json",
-      },
-      next: {
-        revalidate: 3600, // Next.js cache revalidation (1 hour)
       },
     });
 
