@@ -15,8 +15,8 @@ export async function scholarSlugForChannel(channelId: string): Promise<string |
     const res = await fetch(`${cms}/api/public/v1/scholars/by-channel/${encodeURIComponent(channelId)}`, {
       headers: { accept: 'application/json' },
       signal: AbortSignal.timeout(TIMEOUT_MS),
-      next: { revalidate: 300 },
-    } as RequestInit);
+      cache: 'no-store',
+    });
     if (!res.ok) return null;
     const body = (await res.json()) as { slug?: unknown };
     return typeof body.slug === 'string' && /^[a-z0-9-]{1,60}$/.test(body.slug) ? body.slug : null;

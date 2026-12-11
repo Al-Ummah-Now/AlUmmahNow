@@ -26,7 +26,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const file = path.join('/');
   const adminApi = process.env.ADMIN_API_URL;
   if (!adminApi || !ID.test(id) || !VERSION.test(version) || !(FILE.test(file) || ART.test(file) || file === PACKAGE)) return new Response('Not found', { status: 404 });
-  const upstream = await fetch(`${adminApi}/public/themes/${id}/${version}/${file}`, { next: { revalidate: 86400 } }).catch(() => null);
+  const upstream = await fetch(`${adminApi}/public/themes/${id}/${version}/${file}`).catch(() => null);
   if (!upstream?.ok) return new Response('Not found', { status: 404, headers: { 'Cache-Control': 'public, max-age=30' } });
   const ext = file.slice(file.lastIndexOf('.') + 1).toLowerCase();
   const contentType = EXT_CONTENT_TYPES[ext] ?? 'application/octet-stream';

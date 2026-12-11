@@ -5,7 +5,7 @@ import { logger } from '@/lib/logger';
 /** The networks a creator can connect (api-videos GET /api/social/networks); none when it can't be read. */
 export async function getHelpNetworks(): Promise<SocialNetwork[]> {
   try {
-    const res = await fetch(buildApiUrl('/api/social/networks'), { next: { revalidate: 300 } });
+    const res = await fetch(buildApiUrl('/api/social/networks'), { cache: 'no-store' });
     if (!res.ok) return [];
     const body = (await res.json()) as { networks?: unknown[] };
     return (body.networks ?? []).filter(isSocialNetwork);

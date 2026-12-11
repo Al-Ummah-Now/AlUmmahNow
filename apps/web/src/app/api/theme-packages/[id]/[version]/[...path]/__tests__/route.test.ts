@@ -52,7 +52,7 @@ describe('GET /api/theme-packages/:id/:version/*', () => {
     expect(res.headers.get('Cache-Control')).toBe('public, max-age=31536000, immutable');
     expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
     expect(await res.json()).toEqual({ id: 'my-theme', version: '1.0.1' });
-    expect(calls).toEqual(['https://admin-api.test/public/themes/my-theme/1.0.1/theme.json']);
+    expect(global.fetch).toHaveBeenCalledWith('https://admin-api.test/public/themes/my-theme/1.0.1/theme.json');
   });
 
   it('answers 404 when admin-api has no theme.json for that version', async () => {

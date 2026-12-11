@@ -144,6 +144,7 @@ describe('helpTopicExists', () => {
     const features = (parentsGuide: unknown) => answer(() => Promise.resolve({ ok: true, json: async () => ({ success: true, version: 1, features: { parentsGuide } }) }));
     features(true);
     expect(await helpTopicExists('parents')).toBe(true);
+    expect(global.fetch).toHaveBeenCalledWith(expect.stringMatching(/\/api\/me\/features$/), { cache: 'no-store' });
     for (const off of [false, undefined, 'true']) {
       features(off);
       expect(await helpTopicExists('parents')).toBe(false);

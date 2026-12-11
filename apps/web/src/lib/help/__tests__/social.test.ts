@@ -1,5 +1,6 @@
 import { HELP_AR, HELP_EN, STUDIO_AR, STUDIO_EN, type SocialNetwork } from '@al-ummah/shared-types';
 import { helpForNetworks } from '../social';
+import { getHelpNetworks } from '../social-server';
 
 const text = (h: typeof HELP_EN) => JSON.stringify(h.topics.social);
 const en = (networks: SocialNetwork[]) => helpForNetworks(HELP_EN, networks, STUDIO_EN.social.networks, 'en');
@@ -30,5 +31,16 @@ describe('Help names only the social networks that are on', () => {
 
   it('leaves the other topics alone', () => {
     expect(en([]).topics.start).toBe(HELP_EN.topics.start);
+  });
+});
+
+describe('getHelpNetworks', () => {
+  const originalFetch = global.fetch;
+  afterEach(() => { global.fetch = originalFetch; });
+
+  it('reads the current public network list and keeps supported networks', async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ networks: ['telegram', 'unknown'] }) });
+    expect(await getHelpNetworks()).toEqual(['telegram']);
+    expect(global.fetch).toHaveBeenCalledWith(expect.stringMatching(/\/api\/social\/networks$/), { cache: 'no-store' });
   });
 });

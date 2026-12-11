@@ -88,7 +88,10 @@ describe('getSiteTheme', () => {
   it('renders a published theme package with its compiled CSS and its version (channel designs check colours against it)', async () => {
     const spy = answers(pkg, css);
     await expect(getSiteTheme()).resolves.toEqual({ id: 'eid-lights', css, version: '1.0.0' });
-    expect(spy.mock.calls[1][0]).toBe(pkg.package.css);
+    expect(spy.mock.calls).toEqual([
+      ['https://admin.test/public/site-theme', { signal: expect.any(AbortSignal) }],
+      [pkg.package.css, { signal: expect.any(AbortSignal) }],
+    ]);
   });
 
   it('falls back to fawanees when the package CSS is missing, foreign or unsafe', async () => {
