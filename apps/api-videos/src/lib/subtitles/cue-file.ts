@@ -15,10 +15,10 @@ const linesOf = (content: string) => content.trim().split(/\r\n|[\r\n]/);
 const sbvTiming = /^-?\d{1,2}:\d{2}:[^\s,]+\s*,/;
 const vttHeader = /^WEBVTT(?:\s|$)/;
 const clockLike = /^-?\d{1,2}:\S+$/;
-// SBV timings use three colon-separated components (H:MM:SS.mmm); requiring at least one side
-// to have two colons prevents Quran verse references like "2:255, 3:18" in SBV speech from being
-// misread as malformed timestamps while still catching broken pairs like "0:00:05.000,0::06.000".
-const sbvClockLike = /^-?\d{1,3}:[^:,\s]*:[^:,\s]*$/;
+// SBV timing-like token (including malformed clocks such as ":00:06.000", "0::06.000", or "0:05.000").
+// Paired with `verseRef`, this catches malformed SBV pairs while preserving Quran verse lists like "2:255, 3:18".
+const sbvClockToken = /^-?(?:\d{1,3}:[^\s,]+|:\d[^\s,]*)$/;
+const verseRef = /^\d{1,3}:\d{1,3}$/;
 // Narrow allowlist of harmless formatting-only payloads (blank/whitespace, empty subtitle styling tags,
 // WebVTT inline timestamps, and bare CEA-608 speaker chevrons). Strictly linear-time (no ambiguous
 // repetition) and never matches <script>, <style>, <img>, <>, etc.
@@ -69,9 +69,11 @@ export function parseCueFile(content: string, format: SubtitleFormat): SubtitleD
   let cue: SubtitleCue | undefined;
   let body: string[] = [];
   let seenCues = 0;
+  let prevNumericId: number | undefined;
   const finish = () => {
     if (cue) {
       seenCues += 1;
+      prevNumericId = cue.id !== undefined && /^\d+$/.test(cue.id) ? Number(cue.id) : undefined;
       const raw = body.join('\n');
       cue.text = sanitizeText(raw);
       // Skip blank, whitespace-only, and harmless formatting-only spacer cues (including ones wrapped
@@ -132,9 +134,9 @@ export function parseCueFile(content: string, format: SubtitleFormat): SubtitleD
       const left = (parts[0] ?? '').trim();
       const right = (parts[1] ?? '').trim();
       const isBrokenSbv = format === 'sbv'
-        && (clockLike.test(left) || sbvClockLike.test(left))
-        && (clockLike.test(right) || sbvClockLike.test(right))
-        && (sbvClockLike.test(left) || sbvClockLike.test(right));
+        && sbvClockToken.test(left)
+        && sbvClockToken.test(right)
+        && !(verseRef.test(left) && verseRef.test(right));
       const isBrokenArrow = format !== 'sbv' && clockLike.test(right) && (() => {
         if (clockLike.test(left)) return true;
         const previous = structural(lines[i - 1] ?? '');
@@ -147,12 +149,43 @@ export function parseCueFile(content: string, format: SubtitleFormat): SubtitleD
         cues.push(recordCueOrdinal({ startTime: NaN, endTime: NaN, text: line }, seenCues));
         return { cues };
       }
-      // An unseparated, unnumbered cue may end in numeric speech. Treat a
-      // number as the next index mid-block only in an already numbered track
-      // that already has cue body text, preserving standalone numeric speech.
-      const numbered = /^\d+$/.test(line) && (blockStart || (cue?.id !== undefined && body.length > 0));
+      // An unseparated, unnumbered cue may end in numeric speech. Mid-block (no blank separator),
+      // treat a number before a timing line as the next cue ID when the current cue already has
+      // text, or when sequential numbering is confirmed either by the prior cue ID or by the next
+      // cue's ID (so standalone numeric speech like "1 / 00:00-->00:01 / 2 / 00:01-->00:02 / Next"
+      // is preserved, while a blank cue inside a numbered sequence does not leak its successor's ID).
+      const hasSequentialFollowingId = (afterTimingIdx: number, expectedId: number): boolean => {
+        let atBlockStart = false;
+        let inSkippedBlock = false;
+        for (let j = afterTimingIdx + 1; j < lines.length; j++) {
+          const nextLine = structural(lines[j]);
+          if (!nextLine) {
+            atBlockStart = true;
+            inSkippedBlock = false;
+            continue;
+          }
+          if (inSkippedBlock) continue;
+          if (format === 'vtt' && atBlockStart && /^(?:NOTE(?:\s|$)|STYLE$|REGION$)/.test(nextLine)) {
+            inSkippedBlock = true;
+            continue;
+          }
+          if (readTiming(nextLine, format)) {
+            const beforeTiming = structural(lines[j - 1] ?? '');
+            return /^\d+$/.test(beforeTiming) && Number(beforeTiming) === expectedId;
+          }
+          atBlockStart = false;
+        }
+        return false;
+      };
+      const isNextTiming = format !== 'sbv' && readTiming(structural(lines[i + 1] ?? ''), format) !== undefined;
+      const sequentialAfterBlank = cue?.id !== undefined
+        && /^\d+$/.test(cue.id)
+        && Number(line) === Number(cue.id) + 1
+        && (prevNumericId === Number(cue.id) - 1 || (isNextTiming && hasSequentialFollowingId(i + 1, Number(line) + 1)));
+      const numbered = /^\d+$/.test(line)
+        && (blockStart || (cue?.id !== undefined && (body.length > 0 || sequentialAfterBlank)));
       const named = format === 'vtt' && blockStart;
-      if (format !== 'sbv' && (numbered || named) && readTiming(structural(lines[i + 1] ?? ''), format)) {
+      if (isNextTiming && (numbered || named)) {
         id = line;
       } else if (cue) {
         body.push(lines[i].trim());
