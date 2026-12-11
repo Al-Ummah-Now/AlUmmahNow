@@ -1016,6 +1016,53 @@ describe('help sync', () => {
 			assert.equal(manifestCalls, 0, 'manual sync does not fetch manifest when cooldown persistence fails');
 			failStatusPut = false;
 		}
+
+		// 4. A transient R2 body-read error during final status write must NOT erase a worker's active cooldown
+		{
+			const { bucket, env, queue } = setup();
+			delete (env as { HELP_DIST_URL?: string }).HELP_DIST_URL;
+			const a = build('e'.repeat(40));
+			const head = '3'.repeat(40);
+			const pinnedBase = adminHelpDistUrlAt(head, 'videos-admin', '');
+			const branchBase = adminHelpDistUrl('videos-admin', '');
+			let headCalls = 0;
+			globalThis.fetch = async (input, init) => {
+				const url = String(input);
+				if (await recordIngest(url, init)) return new Response(null, { status: 202 });
+				if (url === ADMIN_HELP_DIST_HEAD_URL) {
+					headCalls++;
+					if (headCalls === 1) return new Response(head, { status: 200, headers: { etag: '"h3"' } });
+					return new Response('rate limited', { status: 429, headers: { 'retry-after': '1800' } });
+				}
+				const file = fileUnder(url, pinnedBase) ?? fileUnder(url, branchBase);
+				return file && a.files.has(file) ? new Response(a.files.get(file)!, { headers: { etag: '"m4"' } }) : new Response('not found', { status: 404 });
+			};
+			const origGet = bucket.get.bind(bucket);
+			let failNextStatusRead = false;
+			bucket.get = async (key) => {
+				const obj = await origGet(key);
+				if (key === keys.status && obj && failNextStatusRead) {
+					failNextStatusRead = false;
+					return { ...obj, json: async () => { throw new Error('R2 read aborted'); } };
+				}
+				return obj;
+			};
+			const origSend = (env.ADMIN_JOBS_QUEUE as { send: (body: unknown) => Promise<void> }).send;
+			let ranInline = false;
+			(env.ADMIN_JOBS_QUEUE as { send: (body: unknown) => Promise<void> }).send = async (body: unknown) => {
+				await origSend(body);
+				if (!ranInline) {
+					ranInline = true;
+					await drain(env, queue, 1);
+					failNextStatusRead = true;
+				}
+			};
+			const now = Date.now();
+			await checkHelpWiki(env as never, now);
+			assert.equal(ranInline, true);
+			const saved = bucket.json(keys.status) as AdminHelpCheckStatus;
+			assert.ok((saved.headRateLimitedUntil ?? 0) > now + 25 * 60_000, 'failed status body read leaves worker cooldown intact');
+		}
 	});
 
 	it('writes only a full commit SHA to status.json', async () => {

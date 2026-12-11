@@ -196,7 +196,8 @@ async function writeHelpCheckStatus(
 		if (obj) {
 			try {
 				current = (await obj.json()) as AdminHelpCheckStatus;
-			} catch {
+			} catch (error) {
+				if (!(error instanceof SyntaxError)) throw error;
 				current = null;
 			}
 		}
