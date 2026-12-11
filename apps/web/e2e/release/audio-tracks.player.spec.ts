@@ -35,6 +35,8 @@ const MEDIA_HOSTS = ['media.qa.alummahnow.net', 'media.stage.alummahnow.net'];
 const R2_READY_TIMEOUT_MS = 10 * 60_000;
 const BUNNY_READY_TIMEOUT_MS = 10 * 60_000;
 const TRACK_READY_TIMEOUT_MS = 6 * 60_000;
+const ATTEMPT_OVERHEAD_MS = 6 * 60_000;
+const ATTEMPT_TIMEOUT_MS = R2_READY_TIMEOUT_MS + BUNNY_READY_TIMEOUT_MS + TRACK_READY_TIMEOUT_MS + ATTEMPT_OVERHEAD_MS;
 
 interface StudioTrack { id: string; state: string; attempts?: number; error?: string }
 interface StudioView { tracks: StudioTrack[]; package: { status: string; playing: boolean; attempts?: number; error?: string }; ready: boolean }
@@ -79,7 +81,7 @@ function audioRequests(page: Page): string[] {
 
 test.describe('Release: multiple audio tracks', () => {
   test('a dub added in Studio is packaged, plays first in its language and switches in the Audio menu', async ({ browser }, testInfo) =>
-    providerAttempts(browser, testInfo, { perAttemptMs: 22 * 60_000, gate: true }, async ({ page }) => {
+    providerAttempts(browser, testInfo, { perAttemptMs: ATTEMPT_TIMEOUT_MS, gate: true }, async ({ page }) => {
       const env = releaseEnv();
       test.skip(env !== 'qa' && env !== 'stage', `${env} has no media container (R2 delivery and packaging run on QA and stage)`);
 
