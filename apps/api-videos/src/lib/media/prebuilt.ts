@@ -43,7 +43,7 @@ export interface PrebuiltManifest {
 }
 
 const FILE = /^([A-Za-z0-9_-]{1,16})\/([A-Za-z0-9._-]{1,64})$/;
-const ENCODER = /^[\p{L}\p{N} ()+._-]{1,60}$/u;
+const ENCODER = /^[\p{L}\p{N} (),+._/-]{1,120}$/u;
 
 export const manifestKey = (videoId: string, stagingId: string) => `${prebuiltStagingPrefix(videoId, stagingId)}_manifest.json`;
 
@@ -61,7 +61,7 @@ export function checkPlan(input: { rungs: unknown; files: unknown; encoder?: unk
 	const rungs = [...new Set(input.rungs as unknown[])];
 	if (rungs.length !== input.rungs.length || !rungs.every((r) => typeof r === 'string' && RENDITIONS.includes(r))) return { ok: false, error: 'invalid_rungs' };
 	if (!rungs.some((r) => r !== PREBUILT_AUDIO_RENDITION)) return { ok: false, error: 'invalid_rungs' };
-	if (input.encoder !== undefined && (typeof input.encoder !== 'string' || !ENCODER.test(input.encoder))) return { ok: false, error: 'invalid_encoder' };
+	if (input.encoder !== undefined && (typeof input.encoder !== 'string' || input.encoder.trim().length === 0 || !ENCODER.test(input.encoder))) return { ok: false, error: 'invalid_encoder' };
 	if (!Array.isArray(input.files) || input.files.length === 0) return { ok: false, error: 'invalid_files' };
 	if (input.files.length > PREBUILT_LIMITS.maxFiles) return { ok: false, error: 'too_many_files' };
 	const seen = new Set<string>();
