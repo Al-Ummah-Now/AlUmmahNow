@@ -44,25 +44,43 @@ function manifest(over: Record<string, unknown> = {}) {
 }
 
 describe('update action for single-artifact releases', () => {
+	function makeSingleArtifactReleases(platform: 'linux' | 'windows', artifactKind: 'tar' | 'zip' | 'msi' | 'deb' | 'velopack-full') {
+		const releases = emptyReleases();
+		const release = manifest();
+		const artifact = { ...release.artifacts[0], platform, kind: artifactKind, url: `${PREFIX}tools.${artifactKind}` };
+		applyManifest(releases, AppReleaseManifestSchema.parse({ ...release, artifacts: [artifact] }), true);
+		releases.keys.AlUmmahNowTools = { serial: 1, list: '{}', sig: '{}', revoked: [], yanked: [], acceptedAt: release.publishedAt };
+		return releases;
+	}
+
 	const cases = [
-		['direct', 'linux', 'tar', 'install'],
-		['direct', 'windows', 'zip', 'install'],
-		['direct', 'windows', 'msi', 'install'],
-		['direct', 'linux', 'deb', 'download'],
-		['managed', 'linux', 'tar', 'download'],
-		['managed', 'linux', 'deb', 'download'],
-		['managed', 'windows', 'zip', 'download'],
-		['managed', 'windows', 'msi', 'download'],
+		// Explicit client capability (`kind`) installs when the release ships that exact installable artifact
+		['direct', 'linux', 'tar', 'tar', 'install'],
+		['direct', 'windows', 'zip', 'zip', 'install'],
+		['direct', 'windows', 'msi', 'msi', 'install'],
+		['direct', 'windows', 'velopack-full', 'velopack-full', 'install'],
+		// Mismatched or non-installable kind falls back to download
+		['direct', 'windows', 'msi', 'zip', 'download'],
+		['direct', 'windows', 'zip', 'velopack-full', 'download'],
+		['direct', 'linux', 'deb', 'deb', 'download'],
+		['direct', 'linux', 'deb', 'tar', 'download'],
+		// Legacy callers (omitted `kind`) only install velopack-full / sparkle-zip, never MSI/ZIP/TAR-only releases
+		['direct', 'windows', 'velopack-full', undefined, 'install'],
+		['direct', 'windows', 'msi', undefined, 'download'],
+		['direct', 'windows', 'zip', undefined, 'download'],
+		['direct', 'linux', 'tar', undefined, 'download'],
+		['direct', 'linux', 'deb', undefined, 'download'],
+		// Managed installs always get download, even when `kind` is sent
+		['managed', 'linux', 'tar', 'tar', 'download'],
+		['managed', 'linux', 'deb', 'deb', 'download'],
+		['managed', 'windows', 'zip', 'zip', 'download'],
+		['managed', 'windows', 'msi', 'msi', 'download'],
 	] as const;
-	for (const [source, platform, kind, action] of cases) {
-		it(`${source} offers ${action} for a ${kind} release on ${platform}/x64`, () => {
-			const releases = emptyReleases();
-			const release = manifest();
-			const artifact = { ...release.artifacts[0], platform, kind, url: `${PREFIX}tools.${kind}` };
-			applyManifest(releases, AppReleaseManifestSchema.parse({ ...release, artifacts: [artifact] }), true);
-			releases.keys.AlUmmahNowTools = { serial: 1, list: '{}', sig: '{}', revoked: [], yanked: [], acceptedAt: release.publishedAt };
+	for (const [source, platform, artifactKind, clientKind, action] of cases) {
+		it(`${source} (kind=${clientKind ?? 'omitted'}) offers ${action} for a ${artifactKind} release on ${platform}/x64`, () => {
+			const releases = makeSingleArtifactReleases(platform, artifactKind);
 			const answer = updateAnswer(
-				{ app: 'tools', platform, arch: 'x64', version: '2026.11.22', channel: 'stable', source },
+				{ app: 'tools', platform, arch: 'x64', version: '2026.11.22', channel: 'stable', source, kind: clientKind },
 				{ releases, enabled: true, availability: {}, policy: { minimumVersion: '0.0.0' } },
 			);
 			assert.equal(answer.action, action);
@@ -70,6 +88,17 @@ describe('update action for single-artifact releases', () => {
 			assert.equal(answer.manifestUrl, action === 'install' ? `${PREFIX}app-release.json` : null);
 		});
 	}
+
+	it('legacy Velopack client gets download while MSI-capable client gets install for the same MSI-only release', () => {
+		const releases = makeSingleArtifactReleases('windows', 'msi');
+		const ctx = { releases, enabled: true, availability: {}, policy: { minimumVersion: '0.0.0' } };
+		const legacy = updateAnswer({ app: 'tools', platform: 'windows', arch: 'x64', version: '2026.11.22', channel: 'stable', source: 'direct' }, ctx);
+		const msiCapable = updateAnswer({ app: 'tools', platform: 'windows', arch: 'x64', version: '2026.11.22', channel: 'stable', source: 'direct', kind: 'msi' }, ctx);
+		assert.equal(legacy.action, 'download');
+		assert.equal(legacy.manifestUrl, null);
+		assert.equal(msiCapable.action, 'install');
+		assert.equal(msiCapable.manifestUrl, `${PREFIX}app-release.json`);
+	});
 });
 
 describe('compareAppVersions (AUN-APP-UPDATES §2.1)', () => {

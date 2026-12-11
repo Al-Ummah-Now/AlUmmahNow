@@ -3,7 +3,7 @@
  * the calling app build, and its remote config. Public and cacheable; no user data.
  */
 import { z } from 'zod';
-import { APP_RELEASE_REPOS, APP_RELEASE_TAG, APP_UPDATE_ARCHES, APP_UPDATE_CHANNELS, APP_UPDATE_SOURCES, reportNeedsAction } from '@al-ummah/shared-types';
+import { APP_RELEASE_ARTIFACT_KINDS, APP_RELEASE_REPOS, APP_RELEASE_TAG, APP_UPDATE_ARCHES, APP_UPDATE_CHANNELS, APP_UPDATE_SOURCES, reportNeedsAction } from '@al-ummah/shared-types';
 import { PublicRoute } from '../../base';
 import type { AppContext } from '../../base';
 import { APPS, PLATFORMS, SEMVER, buildAppConfig, loadVersionsDocument } from '../../lib/app-config';
@@ -59,6 +59,7 @@ export class AppConfigGet extends PublicRoute {
 				channel: z.enum(APP_UPDATE_CHANNELS).optional().describe('beta for TestFlight, Play testing and preview builds'),
 				source: z.enum(APP_UPDATE_SOURCES).optional().describe('Where this build was installed from'),
 				arch: z.enum(APP_UPDATE_ARCHES).optional(),
+				kind: z.enum(APP_RELEASE_ARTIFACT_KINDS).optional().describe('Package kind this build’s self-updater installs (e.g. velopack-full, sparkle-zip, msi, zip, tar); omitted by legacy Velopack/Sparkle clients'),
 				locale: z.string().max(16).optional(),
 				installId: z
 					.string()
@@ -98,7 +99,7 @@ export class AppConfigGet extends PublicRoute {
 		const stale = enabled && repo !== null && indexStaleness(health, new Date(), [repo], query.channel ?? 'stable').stale;
 		const ctx = { app: query.app, platform: query.platform, version: query.version, locale: query.locale, installId: query.installId };
 		const body = buildAppConfig(
-			{ ...ctx, channel: query.channel, source: query.source, arch: query.arch },
+			{ ...ctx, channel: query.channel, source: query.source, arch: query.arch, kind: query.kind },
 			versions.doc,
 			{ flags: evaluateFlags(flagRules.rules, ctx), config: evaluateConfig(configRules.rules, ctx) },
 			{ enabled, releases, availability: (availability ?? {}) as AvailabilityDocument, adminAppsUrl: c.env.ADMIN_APPS_URL, noKeys: noKeyRepos(releases, c.env.UPDATE_ROOT_KEYS), stale },
