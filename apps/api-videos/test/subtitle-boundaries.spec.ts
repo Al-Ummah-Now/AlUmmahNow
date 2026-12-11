@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { SubtitleService } from '../src/lib/subtitles';
 import { SubtitleConverter } from '../src/lib/subtitles/converter';
+import { findTimingOverlaps } from '../src/lib/subtitles/parser';
 
 const converter = new SubtitleConverter();
 
@@ -91,8 +92,10 @@ it('skips blank and whitespace-only spacer cues across SRT, VTT, and SBV (YouTub
     '4',
     '00:00:14,000 --> 00:00:18,000',
     'Second line.',
+    '',
     '5',
     '00:00:18,000 --> 00:00:20,000',
+    '',
     '6',
     '00:00:20,000 --> 00:00:24,000',
     'Third line.',
@@ -114,14 +117,16 @@ it('skips blank and whitespace-only spacer cues across SRT, VTT, and SBV (YouTub
   assert.equal(sbvResult.validation.valid, true);
   assert.deepEqual(sbvResult.data.cues.map((c) => c.text), ['Hello']);
 
-  // A named VTT cue (non-integer id like "1.0") with numeric speech "2" and no blank separator keeps both cues
-  const namedNumericSpeech = 'WEBVTT\n\n1.0\n00:00:00.000 --> 00:00:01.000\n2\n00:00:01.000 --> 00:00:02.000\nNext';
-  const namedResult = converter.parseAndValidate(namedNumericSpeech);
-  assert.equal(namedResult.validation.valid, true);
-  assert.deepEqual(namedResult.data.cues, [
-    { id: '1.0', startTime: 0, endTime: 1, text: '2' },
-    { startTime: 1, endTime: 2, text: 'Next' },
-  ]);
+  // Named (non-integer) and integer-ID cues with numeric speech "2" and no blank separator keep both cues
+  for (const [label, sample] of [
+    ['VTT named 1.0', 'WEBVTT\n\n1.0\n00:00:00.000 --> 00:00:01.000\n2\n00:00:01.000 --> 00:00:02.000\nNext'],
+    ['VTT integer 1', 'WEBVTT\n\n1\n00:00:00.000 --> 00:00:01.000\n2\n00:00:01.000 --> 00:00:02.000\nNext'],
+    ['SRT integer 1', '1\n00:00:00,000 --> 00:00:01,000\n2\n00:00:01,000 --> 00:00:02,000\nNext'],
+  ] as const) {
+    const res = converter.parseAndValidate(sample);
+    assert.equal(res.validation.valid, true, label);
+    assert.deepEqual(res.data.cues.map((c) => c.text), ['2', 'Next'], label);
+  }
 });
 
 it('preserves original source cue numbers in diagnostics when earlier spacer cues are skipped', async () => {
@@ -211,10 +216,12 @@ it('keeps Quran verse references (2:255, 3:18) in SBV speech while still rejecti
   assert.equal(ok.validation.valid, true);
   assert.deepEqual(ok.data.cues.map((c) => c.text), ['Read Surah Al-Baqarah 2:255, 3:18', 'Next verse']);
 
-  const brokenSbv = '0:00:00.000,0:00:03.000\nFine\n0:00:05.000,0:00:0x.000\nBroken';
-  const bad = converter.parseAndValidate(brokenSbv);
-  assert.equal(bad.validation.valid, false);
-  assert.equal(bad.validation.errors[0]?.cueIndex, 1);
+  for (const brokenLine of ['0:00:05.000,0:00:0x.000', '0:00:05.000,0::06.000', '0:00:05.000,0:06.000', '100:00:00.000,100:00:01.000']) {
+    const brokenSbv = `0:00:00.000,0:00:03.000\nFine\n\n${brokenLine}\nBroken`;
+    const bad = converter.parseAndValidate(brokenSbv);
+    assert.equal(bad.validation.valid, false, brokenLine);
+    assert.equal(bad.validation.errors[0]?.cueIndex, 1, brokenLine);
+  }
 });
 
 it('skips harmless formatting-only and 0ms spacer cues across SRT, VTT, and SBV while rejecting dangerous markup', async () => {
@@ -245,8 +252,17 @@ it('skips harmless formatting-only and 0ms spacer cues across SRT, VTT, and SBV 
   assert.equal(sbvOut.validation.valid, true);
   assert.deepEqual(sbvOut.data.cues.map((c) => c.text), ['Spoken SBV']);
 
-  // Non-allowlisted markup stripped to empty MUST still be rejected with the original cue number
-  for (const payload of ['<script>alert(1)</script>', '<style>body{}</style>', '<img src=x onerror=alert(1)>', '<>']) {
+  // Bidi-wrapped formatting spacers are detected as spacers (not kept as invisible-only speech)
+  const bidiOnlyFormatting = converter.parseAndValidate('1\n00:00:00,000 --> 00:00:01,000\n\u202B<i></i>\u202C');
+  assert.equal(bidiOnlyFormatting.validation.valid, false);
+  assert.match(bidiOnlyFormatting.validation.errors[0]?.message ?? '', /contains no cues/);
+
+  const longBidiChevronSpacer = converter.parseAndValidate('1\n00:00:00,000 --> 00:11:00,000\n\u200E>>\n\n2\n00:11:00,000 --> 00:11:03,000\nSpoken');
+  assert.equal(longBidiChevronSpacer.validation.valid, true);
+  assert.deepEqual(longBidiChevronSpacer.data.cues.map((c) => c.text), ['Spoken']);
+
+  // Non-allowlisted markup stripped to empty (even when wrapped in bidi marks) MUST still be rejected with the original cue number
+  for (const payload of ['<script>alert(1)</script>', '\u202B<script>alert(1)</script>\u202C', '<style>body{}</style>', '<img src=x onerror=alert(1)>', '<>']) {
     const res = converter.parseAndValidate(`1\n00:00:00,000 --> 00:00:01,000\n \n\n2\n00:00:01,000 --> 00:00:02,000\n${payload}\n\n3\n00:00:02,000 --> 00:00:03,000\nValid`);
     assert.equal(res.validation.valid, false, payload);
     assert.equal(res.validation.errors[0]?.message, 'Empty text for cue 2', payload);
@@ -278,6 +294,25 @@ it('repairs isolated zero-duration speech cues in mixed valid files to 1ms with 
   const bad = converter.parseAndValidate(allZero);
   assert.equal(bad.validation.valid, false);
   assert.match(bad.validation.errors[0]?.message ?? '', /Invalid timing for cue 1/);
+
+  // Zero-duration repair respects the 24h track bound (round-trippable & accepted by captionCuesFromVtt)
+  const atMaxRepairable = '1\n00:00:00,000 --> 00:00:01,000\nOk\n\n2\n23:59:59,999 --> 23:59:59,999\nEdge';
+  const edgeOut = await new SubtitleService().processSubtitle(atMaxRepairable, 'en', 'owner');
+  const edgeReparsed = converter.parseAndValidate(edgeOut.webvttContent);
+  assert.equal(edgeReparsed.validation.valid, true);
+  assert.equal(edgeReparsed.data.cues.length, 2);
+
+  for (const outOfRange of ['24:00:00,000 --> 24:00:00,000', '99:59:59,999 --> 99:59:59,999']) {
+    const badBound = converter.parseAndValidate(`1\n00:00:00,000 --> 00:00:01,000\nOk\n\n2\n${outOfRange}\nToo late`);
+    assert.equal(badBound.validation.valid, false, outOfRange);
+    assert.match(badBound.validation.errors[0]?.message ?? '', /Invalid timing for cue 2/, outOfRange);
+  }
+});
+
+it('stops enumerating overlaps once the cap is reached', () => {
+  const cues = Array.from({ length: 40 }, (_, i) => ({ startTime: 0, endTime: 10, text: `Cue ${i}` }));
+  assert.equal(findTimingOverlaps(cues, 5).length, 5);
+  assert.equal(findTimingOverlaps(cues).length, (40 * 39) / 2);
 });
 
 it('preserves allowlisted caption sound annotations like <music> and <applause> as safe bracketed text', async () => {
