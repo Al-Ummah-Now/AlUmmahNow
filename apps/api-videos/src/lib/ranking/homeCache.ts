@@ -17,7 +17,7 @@
  *       If D1 fails, a 60s D1 backoff marker (isolate + Cache API) and stale-if-error fallback
  *       prevent D1 failures from repeating per request.
  */
-import { DISCOVERY_HOME_RAILS, type DiscoveryHomeRail, type VideoObject } from '@al-ummah/shared-types';
+import { discoveryVisibilityEpochs, DISCOVERY_HOME_RAILS, type DiscoveryHomeRail, type VideoObject } from '@al-ummah/shared-types';
 import { channelNamesByIds } from '../channelNames';
 import { edgeCacheUrl, readEdgeCache, writeEdgeCache } from '../edge-cache';
 import { logger } from '../logger';
@@ -100,8 +100,8 @@ export interface HomeSnapshotRail extends HomeRailOut {
 }
 
 export interface HomeSnapshot {
-	/** ETags from the same R2 GETs that passed the public visibility check. Absent on older snapshots. */
-	videoEtags?: Record<string, string>;
+	/** Withdrawal epochs sampled before checking the R2 video bodies. Absent on older snapshots. */
+	visibilityEpochs?: Record<string, string>;
 	v: 1;
 	generatedAt: number;
 	order: HomeRailKey[];
@@ -597,17 +597,18 @@ async function readHomeRailsFromD1(
 
 	let r2Failed = false;
 	const repo = new R2Repository<VideoObject>(env.videos);
-	const videoEtags = new Map<string, string>();
-	const readVideo = options.readVideo ?? ((id: string) => repo.getObject(id, {
-		logLevel: 'warn',
-		onRead: (object) => { if (object.etag) videoEtags.set(id, object.etag); },
-	}));
+	const epoch = env.global_settings && !options.readVideo ? await readVisibilityEpochs(env.global_settings) : () => null;
+	const visibilityEpochs = new Map<string, string>();
+	const readVideo = options.readVideo ?? ((id: string) => repo.getObject(id, { logLevel: 'warn' }));
 	const videoMap = new Map<string, VideoObject>();
 	await mapVideoReads([...allVideoIds], async (id) => {
 		try {
 			const video = await readVideo(id);
-			if (video?.id === id && isVideoPubliclyVisible(video)) videoMap.set(id, video);
-			else videoEtags.delete(id);
+			if (video?.id === id && isVideoPubliclyVisible(video)) {
+				videoMap.set(id, video);
+				const stamp = epoch(id);
+				if (stamp !== null) visibilityEpochs.set(id, stamp);
+			}
 		} catch {
 			r2Failed = true;
 			options.onR2Failure?.();
@@ -685,7 +686,7 @@ async function readHomeRailsFromD1(
 			generatedAt: Date.now(),
 			order,
 			rails: snapshotRails,
-			videoEtags: Object.fromEntries(videoEtags),
+			visibilityEpochs: Object.fromEntries(visibilityEpochs),
 		},
 		d1Failed: partialD1Failure,
 		r2Failed,
@@ -777,41 +778,30 @@ async function trySnapshotBuild(env: HomeCacheEnv, requestUrl: string, waitUntil
 	}
 }
 
-/**
- * Search is projected after an R2 write, sometimes by a queue. An indexed public row alone
- * cannot establish that a snapshot card (or a cached public card) is still visible. Compare
- * its verified ETag to current bucket metadata. One page bounds the cost on large buckets;
- * unlisted keys, old snapshots and listing failures all use individual reads.
- */
-function currentVideoEtags(bucket: R2Bucket, ids: readonly string[] = []) {
-	let reading: Promise<Map<string, string>> | undefined;
-	return () => reading ??= (async () => {
-		const etags = new Map<string, string>();
-		try {
-			// Skip unrelated keys before this request's earliest candidate. startAfter is exclusive.
-			const first = ids.reduce((min, id) => !min || id < min ? id : min, '');
-			const startAfter = first.slice(0, -1);
-			const page = await bucket.list({ limit: 1000, delimiter: '/', ...(startAfter ? { startAfter } : {}) });
-			for (const object of page.objects) if (object.etag) etags.set(object.key, object.etag);
-		} catch (error) {
-			logger.warn('[Discovery] Video metadata listing failed', { error: String(error) });
-		}
-		return etags;
-	})();
+async function readVisibilityEpochs(settings: R2Bucket) {
+	try {
+		return await discoveryVisibilityEpochs(settings);
+	} catch (error) {
+		logger.warn('[Discovery] Visibility markers unavailable', { error: String(error) });
+		return () => null;
+	}
 }
 
-function createCachedVideoReader(requestUrl: string | null, bucket: R2Bucket, waitUntil: WaitUntil, onR2Failure: () => void, etags = currentVideoEtags(bucket)) {
+function createCachedVideoReader(requestUrl: string | null, bucket: R2Bucket, waitUntil: WaitUntil, onR2Failure: () => void) {
 	const repo = new R2Repository<VideoObject>(bucket);
-	return async (id: string): Promise<VideoObject | null> => {
-		const key = requestUrl && edgeCacheUrl(requestUrl, `discovery-home-video/v2/${encodeURIComponent(id)}`);
-		const hit = key && await readEdgeCache<{ video: VideoObject | null; etag?: string }>(key);
+	return async (id: string, epoch: string | null = null): Promise<VideoObject | null> => {
+		const key = requestUrl && edgeCacheUrl(requestUrl, `discovery-home-video/v3/${encodeURIComponent(id)}`);
+		const hit = key && await readEdgeCache<{ video: VideoObject | null; epoch?: string | null; etag?: string }>(key);
 		if (hit?.video === null) return null;
-		if (hit?.etag && hit.video?.id === id && (await etags()).get(id) === hit.etag) return hit.video;
 		try {
+			if (hit?.video?.id === id) {
+				if (epoch !== null && hit.epoch === epoch) return hit.video;
+				if (hit.etag && (await bucket.head(id).catch(() => null))?.etag === hit.etag) return hit.video;
+			}
 			let etag: string | undefined;
 			const video = await repo.getObject(id, { logLevel: 'warn', onRead: (obj) => { etag = obj.etag; } });
 			const visible = video?.id === id && isVideoPubliclyVisible(video);
-			if (key) writeEdgeCache(key, visible ? { video: feedItem(video as never), etag } : { video: null }, VIDEO_TTL, waitUntil);
+			if (key) writeEdgeCache(key, visible ? { video: feedItem(video as never), etag, epoch } : { video: null }, VIDEO_TTL, waitUntil);
 			return visible ? video : null;
 		} catch {
 			onR2Failure();
@@ -883,25 +873,29 @@ export async function revalidateSnapshotForRequest(
 		.map((entry) => entry.video.id)
 		.filter((id): id is string => typeof id === 'string' && !!id);
 	const ids = [...new Set([...primaryRails, ...categoryRails].flatMap((rail) => idsOf(rail.entries)))];
-	const etags = currentVideoEtags(env.videos, ids);
+
 	const readVideo = createCachedVideoReader(requestUrl, env.videos, waitUntil, () => {
 		r2Failed = true;
-	}, etags);
-	const indexed = ids.length && env.SEARCH_DB && !(requestUrl && await checkD1Backoff(requestUrl))
-		? await indexedVisibility(env.SEARCH_DB as HomeDb, ids, requestUrl, waitUntil)
-		: new Map<string, boolean>();
+	});
+	const db = env.SEARCH_DB as HomeDb | undefined;
+	const [epoch, indexed] = await Promise.all([
+		env.global_settings ? readVisibilityEpochs(env.global_settings) : () => null,
+		db && ids.length && !(requestUrl && await checkD1Backoff(requestUrl))
+			? indexedVisibility(db, ids, requestUrl, waitUntil)
+			: new Map<string, boolean>(),
+	]);
 	const resolved = new Map<string, boolean>();
 	const validateEntries = async (entries: HomeRailOut['entries']) => {
 		const missing = [...new Set(idsOf(entries))].filter((id) => !resolved.has(id));
 		await mapVideoReads(missing, async (id) => {
 			const visible = indexed.get(id);
-			const tag = snapshot.videoEtags?.[id];
+			const stamp = epoch(id);
 			if (visible === false) {
 				resolved.set(id, false);
-			} else if (visible === true && tag && (await etags()).get(id) === tag) {
+			} else if (visible === true && stamp !== null && snapshot.visibilityEpochs?.[id] === stamp) {
 				resolved.set(id, true);
 			} else {
-				resolved.set(id, isVideoPubliclyVisible(await readVideo(id)));
+				resolved.set(id, isVideoPubliclyVisible(await readVideo(id, stamp)));
 			}
 		});
 	};
