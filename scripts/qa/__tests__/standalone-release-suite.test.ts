@@ -80,10 +80,10 @@ const NODE_BUILTINS = new Set([
   'zlib',
 ]);
 
+const STR_OR_COMMENT = /'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g;
+
 function stripComments(source: string): string {
-  return source
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/(^|[^:\\])\/\/.*$/gm, '$1');
+  return source.replace(STR_OR_COMMENT, (m) => (m.startsWith('/') ? ' ' : m));
 }
 
 function tsFilesIn(dir: string): string[] {
@@ -160,13 +160,17 @@ function parseCopiedSuitePaths(workflowContent: string, suiteMarker: string, str
     const args = tokens.filter((t) => !t.startsWith('-'));
     if (args.length < 2) continue;
 
-    const destToken = args[args.length - 1]!.replace(/^["']|["']$/g, '');
+    const rawDest = args[args.length - 1]!;
+    // Single quotes suppress shell expansion of $SUITE; only unquoted or double-quoted expand.
+    if (rawDest.startsWith("'") && rawDest.endsWith("'")) continue;
+    const destToken = rawDest.replace(/^"|"$/g, '');
     if (!destToken.startsWith('$SUITE/')) continue;
     const destDir = destToken.slice('$SUITE/'.length).replace(/\/+$/, '');
 
     for (const srcRaw of args.slice(0, -1)) {
       const src = srcRaw.replace(/^["']|["']$/g, '');
-      const relSrc = stripPrefix && src.startsWith(stripPrefix) ? src.slice(stripPrefix.length) : src;
+      if (stripPrefix && !src.startsWith(stripPrefix)) continue;
+      const relSrc = stripPrefix ? src.slice(stripPrefix.length) : src;
       const base = relSrc.split('/').pop()!;
       const destPath = normalize(destDir ? `${destDir}/${base}` : base);
       // Only count copies that land at the same relative path under $SUITE as under apps/web
