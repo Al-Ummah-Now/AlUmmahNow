@@ -109,9 +109,12 @@ describe('bilingual admin forms in a DOM', () => {
     document.body.appendChild(container);
     const root = createRoot(container);
     const Provider = I18nProvider as unknown as React.FC<{ locale: string; theme: string; children?: React.ReactNode }>;
-    await React.act(async () => root.render(React.createElement(Provider, { locale, theme: 'light' }, element)));
+    const render = (child: React.ReactElement) =>
+      React.act(async () => root.render(React.createElement(Provider, { locale, theme: 'light' }, child)));
+    await render(element);
     return {
       container,
+      render,
       q: (id: string) => container.querySelector(`[data-testid="${id}"]`),
       unmount: () =>
         React.act(() => {
@@ -245,6 +248,15 @@ describe('bilingual admin forms in a DOM', () => {
     });
   }
 
+  type VideoProps = React.ComponentProps<typeof import('../src/app/(protected)/videos/[id]/VideoActions').VideoActions>;
+  async function videoActions(fields: Partial<VideoProps['video']>) {
+    const { VideoActions } = await import('../src/app/(protected)/videos/[id]/VideoActions');
+    return React.createElement(VideoActions, {
+      video: { id: 'x1', title: '', description: '', isPublic: true, isDeleted: false, unpublished: false, status: 'ready', processing: null, ...fields },
+      permissions: ['videos:manage'],
+    });
+  }
+
   // The two forms that edit a user's own text
   const EDITS = [
     {
@@ -267,15 +279,64 @@ describe('bilingual admin forms in a DOM', () => {
       description: 'video-edit-description',
       log: recorded.updateVideo,
       keys: { plain: 'title', map: 'titleLocalized' },
-      element: async (text: Record<string, unknown>) => {
-        const { VideoActions } = await import('../src/app/(protected)/videos/[id]/VideoActions');
-        return React.createElement(VideoActions, {
-          video: { id: 'x1', title: '', description: '', isPublic: true, isDeleted: false, unpublished: false, status: 'ready', processing: null, ...text } as never,
-          permissions: ['videos:manage'] as never,
-        });
-      },
+      element: videoActions,
     },
   ];
+
+  it('one click saves the video draft across a processing refresh that also brings a translation', async () => {
+    recorded.updateVideo.length = 0;
+    const video = {
+      id: 'encoding', title: 'Original', description: 'About', status: 'processing',
+      processing: { status: 'transcoding', encodeProgress: 10, resolutions: [] },
+    };
+    const m = await mount(await videoActions(video));
+    try {
+      const save = m.q('video-edit-save') as HTMLButtonElement;
+      const form = save.form;
+      await type(m.q('video-edit-title'), 'Edited');
+      await type(m.q('video-edit-title-ar'), 'عنوان');
+      save.focus();
+      const refreshed = {
+        ...video, processing: { ...video.processing, encodeProgress: 50 },
+        descriptionLocalized: { en: 'About', ar: 'نبذة' },
+      };
+      await m.render(await videoActions(refreshed));
+      assert.equal(m.q('video-edit-save'), save);
+      assert.equal(save.form, form);
+      assert.equal(document.activeElement, save);
+      assert.equal(save.disabled, false);
+      assert.equal((m.q('video-edit-title') as HTMLInputElement).value, 'Edited');
+      assert.equal((m.q('video-edit-title-ar') as HTMLInputElement).value, 'عنوان');
+      await click(save);
+      assert.deepEqual(recorded.updateVideo, [['encoding', { titleLocalized: { en: 'Edited', ar: 'عنوان' } }]]);
+
+      await m.render(await videoActions({ ...refreshed, title: 'Edited', titleLocalized: { en: 'Edited', ar: 'عنوان' } }));
+      assert.equal((m.q('video-edit-description-ar') as HTMLTextAreaElement).value, 'نبذة');
+      assert.equal((m.q('video-edit-title') as HTMLInputElement).value, 'Edited');
+      assert.equal(save.disabled, true);
+    } finally {
+      await m.unmount();
+    }
+  });
+
+  it('saves the edited language when a refresh adds a new primary language to the title', async () => {
+    recorded.updateVideo.length = 0;
+    const m = await mount(await videoActions({ title: 'دروس' }));
+    try {
+      await type(m.q('video-edit-title-ar'), 'دروس جديدة');
+      const save = m.q('video-edit-save') as HTMLButtonElement;
+      await m.render(await videoActions({ title: 'دروس جديدة' }));
+      assert.equal(save.disabled, false, 'a matching background read does not cancel an unsaved edit');
+      // The server now stores a bilingual map and its plain title is English.
+      await m.render(await videoActions({ title: 'Lessons', titleLocalized: { en: 'Lessons', ar: 'دروس جديدة' } }));
+      assert.equal(save.disabled, false);
+      await click(save);
+      assert.deepEqual(recorded.updateVideo, [['x1', { titleLocalized: { ar: 'دروس جديدة' } }]]);
+    } finally {
+      await m.unmount();
+    }
+  });
+
   for (const E of EDITS) {
     const open = async (text: Record<string, unknown>, locale: 'en' | 'ar' = 'en') => {
       E.log.length = 0;
@@ -314,9 +375,11 @@ describe('bilingual admin forms in a DOM', () => {
       await type(m.ar(), 'دروس جديدة');
       await m.save();
       assert.deepEqual(m.sent(), [{ [E.keys.plain]: 'دروس جديدة' }]);
+      await m.render(await E.element({ [E.keys.plain]: 'دروس جديدة', description: 'نبذة' }));
+      assert.equal(m.ar().value, 'دروس جديدة');
       await type(m.en(), 'New lessons');
       await m.save();
-      assert.deepEqual(m.sent()[1], { [E.keys.map]: { en: 'New lessons', ar: 'دروس جديدة' } });
+      assert.deepEqual(m.sent()[1], { [E.keys.map]: { en: 'New lessons' } });
       await m.unmount();
     });
 

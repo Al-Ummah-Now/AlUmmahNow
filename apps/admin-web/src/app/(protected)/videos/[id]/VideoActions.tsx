@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useId, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { deleteVideo, moveVideo, updateVideo, uploadVideoThumbnail, videoAction } from '@/lib/api/content';
 import type { AdminContentPermission } from '@/lib/api/content-types';
@@ -39,18 +39,25 @@ interface Props {
   failure?: VideoFailure | null;
 }
 
+type EditFields = { title: LocalizedPair; description: LocalizedPair; isPublic: boolean };
+
 /** Edit, thumbnail, move, publishing, reprocess, media repair and delete for one video; each only for roles that may. */
 export function VideoActions({ video, permissions, failure = null }: Props) {
   const { t } = useLanguage();
   const router = useRouter();
   const ids = useId();
   const { run, busy, error, message } = useContentAction();
-  const initialTitle = userTextPair(video.title, video.titleLocalized);
-  const initialDescription = userTextPair(video.description, video.descriptionLocalized);
-  const [title, setTitle] = useState<LocalizedPair>(initialTitle);
-  const [description, setDescription] = useState<LocalizedPair>(initialDescription);
+  // A processing refresh can deliver a new video object between typing and submit.
+  // Compare the edit with the record the admin saw when they started it.
+  const [draft, setDraft] = useState<(EditFields & { base: Props['video'] }) | null>(null);
+  const [refreshingSave, startSavedRefresh] = useTransition();
+  const base = draft?.base ?? video;
+  const initialTitle = userTextPair(base.title, base.titleLocalized);
+  const initialDescription = userTextPair(base.description, base.descriptionLocalized);
+  const title = draft?.title ?? initialTitle;
+  const description = draft?.description ?? initialDescription;
+  const isPublic = draft?.isPublic ?? base.isPublic;
   const [fieldErrors, setFieldErrors] = useState<{ titleEn?: string; titleAr?: string; descEn?: string; descAr?: string }>({});
-  const [isPublic, setIsPublic] = useState(video.isPublic);
   const [target, setTarget] = useState('');
   // Bumped after a move so the channel picker starts empty again
   const [moveRound, setMoveRound] = useState(0);
@@ -60,6 +67,17 @@ export function VideoActions({ video, permissions, failure = null }: Props) {
   const canManage = can('videos:manage');
   if (video.isDeleted) return null;
   if (!canManage && !can('content:delete')) return <Notice testId="content-read-only">{t('content.readOnly')}</Notice>;
+
+  function change(fields: Partial<EditFields>) {
+    setDraft((current) => {
+      const next = { ...(current ?? { base, title, description, isPublic }), ...fields };
+      const reverted =
+        next.title.en === initialTitle.en && next.title.ar === initialTitle.ar &&
+        next.description.en === initialDescription.en && next.description.ar === initialDescription.ar &&
+        next.isPublic === base.isPublic;
+      return reverted ? null : next;
+    });
+  }
 
   const videoSize: ThumbnailCropSize | null = video.width && video.height ? { width: video.width, height: video.height } : null;
   const closeCrop = () => {
@@ -74,7 +92,8 @@ export function VideoActions({ video, permissions, failure = null }: Props) {
 
   const titleChanged = !samePair(title, initialTitle);
   const descChanged = !samePair(description, initialDescription);
-  const visChanged = isPublic !== video.isPublic;
+  const visChanged = isPublic !== base.isPublic;
+  const editBusy = !!busy || refreshingSave;
   const hasChanges = titleChanged || descChanged || visChanged;
 
   return (
@@ -88,7 +107,7 @@ export function VideoActions({ video, permissions, failure = null }: Props) {
             noValidate
             onSubmit={async (e) => {
               e.preventDefault();
-              if (!hasChanges) return;
+              if (editBusy || !hasChanges) return;
               const nextErrors: typeof fieldErrors = {};
               if (titleChanged) {
                 const missing = userTextErrors(initialTitle, title, true);
@@ -115,7 +134,14 @@ export function VideoActions({ video, permissions, failure = null }: Props) {
                 else edit.description = sent.plain;
               }
               if (visChanged) edit.isPublic = isPublic;
-              await run('edit', () => updateVideo(video.id, edit), { success: t('content.saved') });
+              const saved = await run('edit', () => updateVideo(video.id, edit), { success: t('content.saved'), refresh: false });
+              if (saved !== null) {
+                // Release the draft together with the refreshed server fields.
+                startSavedRefresh(() => {
+                  setDraft(null);
+                  router.refresh();
+                });
+              }
             }}
           >
             <LocalizedFieldPair
@@ -124,14 +150,14 @@ export function VideoActions({ video, permissions, failure = null }: Props) {
               field="videos.title"
               value={title}
               onChange={(next) => {
-                setTitle(next);
+                change({ title: next });
                 setFieldErrors((prev) => ({ ...prev, titleEn: undefined, titleAr: undefined }));
               }}
               errors={{ en: fieldErrors.titleEn, ar: fieldErrors.titleAr }}
               maxLength={200}
               required={hasBoth(initialTitle)}
               help={hasBoth(initialTitle) ? undefined : t('localized.oneIsEnough')}
-              disabled={!!busy}
+              disabled={editBusy}
               testId="video-edit-title"
               inputTestIds={{ en: 'video-edit-title', ar: 'video-edit-title-ar' }}
             />
@@ -141,7 +167,7 @@ export function VideoActions({ video, permissions, failure = null }: Props) {
               field="videos.description"
               value={description}
               onChange={(next) => {
-                setDescription(next);
+                change({ description: next });
                 setFieldErrors((prev) => ({ ...prev, descEn: undefined, descAr: undefined }));
               }}
               errors={{ en: fieldErrors.descEn, ar: fieldErrors.descAr }}
@@ -150,20 +176,20 @@ export function VideoActions({ video, permissions, failure = null }: Props) {
               maxLength={5000}
               required={false}
               help={hasBoth(initialDescription) ? undefined : t('localized.oneIsEnough')}
-              disabled={!!busy}
+              disabled={editBusy}
               testId="video-edit-description"
               inputTestIds={{ en: 'video-edit-description', ar: 'video-edit-description-ar' }}
             />
-            <fieldset className="flex flex-wrap gap-4 text-sm">
+            <fieldset disabled={editBusy} className="flex flex-wrap gap-4 text-sm">
               <legend className="text-sm text-fg-muted mb-1">{t('videos.visibility')}</legend>
               {[true, false].map((value) => (
                 <label key={String(value)} className="inline-flex items-center gap-2 text-fg">
-                  <input type="radio" name={`${ids}-visibility`} checked={isPublic === value} onChange={() => setIsPublic(value)} data-testid={`video-edit-${value ? 'public' : 'private'}`} />
+                  <input type="radio" name={`${ids}-visibility`} checked={isPublic === value} onChange={() => change({ isPublic: value })} data-testid={`video-edit-${value ? 'public' : 'private'}`} />
                   {value ? t('videos.public') : t('videos.private')}
                 </label>
               ))}
             </fieldset>
-            <button type="submit" className={`${primaryButtonClass}`} disabled={!!busy || !hasChanges} data-testid="video-edit-save">
+            <button type="submit" className={`${primaryButtonClass}`} disabled={editBusy || !hasChanges} data-testid="video-edit-save">
               {busy === 'edit' ? t('content.working') : t('content.save')}
             </button>
           </form>
