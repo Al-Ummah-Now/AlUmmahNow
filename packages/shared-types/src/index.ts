@@ -243,3 +243,5 @@ export * from './studio-export';
 export * from './shorts-audio-profile';
 export * from './short-suggestions';
 export * from './studio-timeline.ts';
+
+export * from './discovery-visibility';

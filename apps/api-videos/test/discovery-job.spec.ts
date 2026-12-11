@@ -7,7 +7,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { syncOwnership, syncSearchDocument, VideoCategory } from '@al-ummah/shared-types';
+import { discoveryVisibilityEpochs, withDiscoveryVisibilityWrites, syncOwnership, syncSearchDocument, VideoCategory } from '@al-ummah/shared-types';
 import { readFileSync } from 'node:fs';
 import { parseJsonc } from '../../../scripts/release/jsonc';
 import { APPS } from '../../../scripts/release/apps';
@@ -72,16 +72,18 @@ async function library(n: number, overrides: (i: number) => Record<string, unkno
 }
 
 /** Five disjoint category rails, 24 entries each. Four shown rails check exactly 96 candidates. */
-async function categorySnapshot() {
-	const { search, env, videos } = await library(120);
+async function categorySnapshot(overrides: (i: number) => Record<string, unknown> = () => ({}), stride = 1) {
+	const { search, env, videos } = await library(120 * stride, overrides);
+	const candidates = videos.filter((_, i) => i % stride === 0);
 	for (const v of videos) await syncOwnership(search as never, 'video', v.id, v, Date.now(), 1);
 	const rails = Array.from({ length: 5 }, (_, i) => ({
 		key: 'categories', rail: 'top', category: String(i), scope: `cat:${i}`,
 		meta: { rail: 'top', scope: `cat:${i}`, label: 'top', mode: 'top', items: 24, signalItems: 0, computedAt: new Date().toISOString() },
-		entries: videos.slice(i * 24, (i + 1) * 24).map((v, j) => ({ video: v, position: j + 1, reason: 'prior', score: 0 })),
+		entries: candidates.slice(i * 24, (i + 1) * 24).map((v, j) => ({ video: v, position: j + 1, reason: 'prior', score: 0 })),
 	}));
-	const videoEtags = Object.fromEntries(videos.map((v) => [v.id, env.videos.etag(v.id)]));
-	env.global_settings = new MemoryBucket({ [HOME_SNAPSHOT_KEY]: { v: 1, order: ['categories'], generatedAt: Date.now(), rails, videoEtags } });
+	const visibilityEpochs = Object.fromEntries(candidates.map((v) => [v.id, '']));
+	env.global_settings = new MemoryBucket({ [HOME_SNAPSHOT_KEY]: { v: 1, order: ['categories'], generatedAt: Date.now(), rails, visibilityEpochs } });
+	env.videos = withDiscoveryVisibilityWrites(env).videos;
 	const app = buildApp((r: any) => r.get('/api/discovery/home', DiscoveryHome));
 	const request = async (language = 'en') => {
 		const res = await app.request(`/api/discovery/home?limit=24&language=${language}`, {}, env);
@@ -1030,7 +1032,7 @@ describe('home rails', () => {
 		assert.deepEqual(out.map((r) => r.key), ['featured']);
 	});
 
-	it('serves freshly precomputed home rails with one indexed query and one R2 metadata list per L1 miss', async (t) => {
+	it('serves freshly precomputed home rails with one indexed query and zero videos-bucket operations per L1 miss', async (t) => {
 		resetHomeCacheForTests();
 		t.after(resetHomeCacheForTests);
 		const { search, env, videos } = await library(140);
@@ -1052,7 +1054,7 @@ describe('home rails', () => {
 			assert.ok(data.rails.length >= 2);
 			assert.ok(data.rails.every((rail: any) => rail.data.length >= MIN_HOME_ITEMS));
 			assert.deepEqual(reads, []);
-			assert.equal(env.videos.calls - before, 1, 'one metadata list, zero GETs or HEADs');
+			assert.equal(env.videos.calls - before, 0);
 			assert.equal(search.trace.length, 1);
 			const [query] = search.trace;
 			assert.equal(query.params.length, 1);
@@ -1061,23 +1063,25 @@ describe('home rails', () => {
 		}
 	});
 
-	it('checks 120 candidate ids in one bind; 96 unchanged cards need no object GETs', async (t) => {
+	it('serves 96 cards spread across 12,000 UUID keys with one D1 bind and no videos-bucket operations', async (t) => {
 		resetHomeCacheForTests();
 		t.after(resetHomeCacheForTests);
-		const { env, search, request } = await categorySnapshot();
-		// Earlier unrelated top-level keys must not consume the one metadata page.
-		for (let i = 0; i < 1100; i++) await env.videos.put(`index:${i}`, '{}');
-		const get = env.videos.get.bind(env.videos);
-		const reads: string[] = [];
-		env.videos.get = (id: string) => { reads.push(id); return get(id); };
+		// Candidate keys interleave with 99 other records each, across the entire UUID range.
+		const uuid = (i: number) => Math.floor(i * 0x100000000 / 12000).toString(16).padStart(8, '0') + '-0000-4000-8000-000000000000';
+		const { env, search, request } = await categorySnapshot(i => ({ id: uuid(i) }), 100);
+		assert.equal(env.videos.store.size, 12000);
+		assert.equal(search.count('search_videos'), 12000);
 		search.trace = [];
-		const calls = env.videos.calls;
+		const lists: string[] = [];
+		const list = env.global_settings.list.bind(env.global_settings);
+		env.global_settings.list = (options: { prefix: string }) => { lists.push(options.prefix); return list(options); };
+		const before = env.videos.calls;
 		assert.equal((await request()).length, 96);
 		assert.equal(search.trace.length, 1);
 		assert.equal(search.trace[0].params.length, 1);
 		assert.equal(JSON.parse(String(search.trace[0].params[0])).length, 120);
-		assert.deepEqual(reads, []);
-		assert.equal(env.videos.calls - calls, 1);
+		assert.deepEqual(lists, ['discovery/visibility/v1/']);
+		assert.equal(env.videos.calls - before, 0, 'no video GET, HEAD or LIST');
 	});
 
 	it('rejects indexed withdrawals and rechecks missing, uncertain and changed records against R2', async (t) => {
@@ -1110,25 +1114,45 @@ describe('home rails', () => {
 		const ids = await request();
 		assert.equal(ids.length, 83);
 		assert.deepEqual(ids.slice(0, 5), ['v007', 'v008', 'v009', 'v010', 'v017']);
-		assert.deepEqual(reads.sort(), Array.from({ length: 10 }, (_, i) => video(i + 7).id));
+		for (let i = 7; i <= 16; i++) assert.ok(reads.includes(video(i).id));
+		assert.ok(reads.length < 24, 'only changed shards and uncertain D1 rows need revalidation');
 	});
 
-	it('falls back for keys beyond the metadata page and fails closed without the videos binding', async (t) => {
+	it('falls back when visibility markers cannot be read and fails closed without the videos binding', async (t) => {
 		resetHomeCacheForTests();
 		t.after(resetHomeCacheForTests);
 		const { env, request } = await categorySnapshot();
-		const list = env.videos.list.bind(env.videos);
-		env.videos.list = () => list({ limit: 90 });
+		env.global_settings.list = async () => { throw new Error('markers unavailable'); };
 		await env.videos.put('v094', JSON.stringify(video(94, { markedForDeletion: true })));
-		const reads: string[] = [];
-		const get = env.videos.get.bind(env.videos);
-		env.videos.get = (id: string) => { reads.push(id); return get(id); };
+		const calls = env.videos.calls;
 		const ids = await request();
 		assert.equal(ids.length, 95);
 		assert.ok(!ids.includes('v094'));
-		assert.deepEqual(reads.sort(), ['v090', 'v091', 'v092', 'v093', 'v094', 'v095']);
+		assert.equal(env.videos.calls - calls, 96);
 		env.videos = undefined;
 		assert.deepEqual(await request('ar'), []);
+	});
+
+	it('keeps overlapping withdrawals pending until each write has settled', async () => {
+		const settings = new MemoryBucket();
+		const releases: Array<() => void> = [];
+		const started = Promise.withResolvers<void>();
+		const bucket = withDiscoveryVisibilityWrites({ global_settings: settings, videos: {
+			put: (_id: string, _body: string) => new Promise<void>(resolve => {
+				releases.push(resolve);
+				if (releases.length === 2) started.resolve();
+			}),
+		} }).videos;
+		const writes = [bucket.put('v', '{"isHidden":true}'), bucket.put('v', '{"review":{"status":"checking"}}')];
+		await started.promise;
+		const epoch = async () => (await discoveryVisibilityEpochs(settings))('v');
+		assert.equal(await epoch(), null);
+		releases[0]();
+		await writes[0];
+		assert.equal(await epoch(), null);
+		releases[1]();
+		await writes[1];
+		assert.ok(await epoch());
 	});
 
 	it('limits concurrent fallback GETs to 16, caches negatives and retries transient failures during backoff', async (t) => {

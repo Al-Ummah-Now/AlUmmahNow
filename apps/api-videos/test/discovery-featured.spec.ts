@@ -161,6 +161,18 @@ describe('resolveFeatured', () => {
 		assert.notEqual(next.video.id, first.video.id);
 	});
 
+	it('tries the 30-day ranking when the sole cached seven-day candidate becomes private', async () => {
+		const { env } = await site(2, (i) => ({ dateCreated: new Date(NOW - (i ? 8 : 1) * DAY).toISOString(), language: 'en' }));
+		const first = await resolveFeatured(env, 'home', guest('en'), { now: NOW });
+		assert.equal(first.video?.id, 'v000');
+		await env.videos.put('v000', JSON.stringify({ ...env.videos.read('v000'), isPublic: false }));
+		const before = env.videos.calls;
+		const result = await resolveFeatured(env, 'home', guest('en'), { now: NOW + 1 });
+		assert.equal(result.source, 'automatic');
+		assert.equal(result.video?.id, 'v001');
+		assert.equal(env.videos.calls - before, 2, 'each candidate revalidated once across both pools');
+	});
+
 	it('Manual: the pin for this audience and language wins by priority; others see their own pin', async () => {
 		const { search, env } = await site();
 		manual(search);

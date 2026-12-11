@@ -5,7 +5,7 @@ import { CARD_JOB, resolveCardPublishAlert, runCardPublish } from './lib/cards/p
 import { queueDueSources } from './lib/importSources/job';
 import { edgeRateLimit, humanCheckStatus, requireHuman, scriptedClientBlock } from './middleware/bot-protection';
 import attestationRouter from './routers/attestation.router';
-import { batchJob, constantTimeEqual, envelopeResponse, loadRetention, reportServerError, withErrorReporting, type ErrorReporterEnv, type RetentionBucket } from '@al-ummah/shared-types';
+import { withDiscoveryVisibilityWrites, batchJob, constantTimeEqual, envelopeResponse, loadRetention, reportServerError, withErrorReporting, type ErrorReporterEnv, type RetentionBucket } from '@al-ummah/shared-types';
 // Request/job trail for error context (ids, failed upstream calls, breadcrumbs); registers itself with the reporter
 import { runWithErrorTrail } from '@al-ummah/shared-types/error-trail';
 import { withReleaseCheck } from '@al-ummah/shared-types/release-check';
@@ -753,6 +753,7 @@ app.get("/", async (c) => {
  * See src/lib/privacy/retention.ts and docs/compliance/GDPR.md.
  */
 async function scheduled(controller: ScheduledController, rawEnv: AppBindings, ctx: ExecutionContext): Promise<void> {
+	rawEnv = withDiscoveryVisibilityWrites(rawEnv);
 	// Fresh: every cleanup uses the window saved now, not one this isolate read earlier
 	await loadRetention((rawEnv as { global_settings?: RetentionBucket }).global_settings, Date.now(), true);
 	if (LIVE_SWEEP_CRONS.has(controller?.cron ?? '')) {
@@ -1243,6 +1244,7 @@ function queue(batch: MessageBatch<unknown>, env: AppBindings, ctx: ExecutionCon
 }
 
 async function handleQueueBatch(batch: MessageBatch<unknown>, env: AppBindings, ctx: ExecutionContext): Promise<void> {
+	env = withDiscoveryVisibilityWrites(env);
 	await loadRetention((env as { global_settings?: RetentionBucket }).global_settings);
 	try {
 		// Run-account erasures (#887) are admin jobs on their own capped queue
@@ -1355,6 +1357,7 @@ export default {
 };
 
 async function routeFetch(request: Request, env: AppBindings, ctx: ExecutionContext): Promise<Response> {
+	env = withDiscoveryVisibilityWrites(env);
 	const liveEnv = env as unknown as LiveEnv;
 	if (isLiveHost(liveEnv, new URL(request.url).hostname)) {
 		try {

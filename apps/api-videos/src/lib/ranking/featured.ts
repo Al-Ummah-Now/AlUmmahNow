@@ -378,52 +378,49 @@ export async function automaticPick(
 	fresh = false,
 ): Promise<VideoObject | null> {
 	const { entries: ranked, fromCache } = await rankedCandidates(env, viewer.language, now, fresh);
-	let maxAge = FEATURED_MAX_AGE_DAYS;
-	let eligible = ranked.filter((e) => autoEligible(e.video, config.never, now, maxAge));
-	if (eligible.length === 0) {
-		maxAge = FEATURED_FALLBACK_AGE_DAYS;
-		eligible = ranked.filter((e) => autoEligible(e.video, config.never, now, maxAge));
-	}
-	if (eligible.length === 0) return null;
 	const personal = viewer.userId !== null && state.historyOn;
 	const watched = async (id: string) => (personal ? (await watchStateOf(env, viewer.userId!, id, now)).watched : false);
 	// A warm automatic ranking can outlive a withdrawal. Re-read just the video about to win.
 	const checked = new Map<string, VideoObject | null>();
-	const current = async (v: VideoObject) => {
+	const current = async (v: VideoObject, maxAge: number) => {
 		if (!fromCache) return v;
-		if (!checked.has(v.id)) {
-			const video = await readPublicVideo(env, v.id);
-			checked.set(v.id, video?.id === v.id && autoEligible(video, config.never, now, maxAge) ? video : null);
-		}
-		return checked.get(v.id) ?? null;
+		if (!checked.has(v.id)) checked.set(v.id, await readPublicVideo(env, v.id));
+		const video = checked.get(v.id);
+		return video?.id === v.id && autoEligible(video, config.never, now, maxAge) ? video : null;
 	};
 
-	// F10: a fresh upload from a subscription, when it scores at least 80 % of the best
-	if (personal) {
-		const subscribed = await state.subscribed();
-		if (subscribed.size > 0) {
-			const best = eligible[0]!.score;
-			const fresh48 = eligible.filter(
-				(e) => e.video.channelId && subscribed.has(e.video.channelId) && now - arrivedAt(e.video) <= FEATURED_SUBSCRIPTION_HOURS * HOUR_MS && e.score >= best * FEATURED_SUBSCRIPTION_SHARE,
-			);
-			for (const e of fresh48) {
-				if (await watched(e.video.id)) continue;
-				const video = await current(e.video);
-				if (video && subscribed.has(video.channelId) && now - arrivedAt(video) <= FEATURED_SUBSCRIPTION_HOURS * HOUR_MS) return video;
+	for (const maxAge of [FEATURED_MAX_AGE_DAYS, FEATURED_FALLBACK_AGE_DAYS]) {
+		const eligible = ranked.filter((e) => autoEligible(e.video, config.never, now, maxAge));
+		if (!eligible.length) continue;
+
+		// F10: a fresh upload from a subscription, when it scores at least 80 % of the best
+		if (personal) {
+			const subscribed = await state.subscribed();
+			if (subscribed.size > 0) {
+				const best = eligible[0]!.score;
+				const fresh48 = eligible.filter(
+					(e) => e.video.channelId && subscribed.has(e.video.channelId) && now - arrivedAt(e.video) <= FEATURED_SUBSCRIPTION_HOURS * HOUR_MS && e.score >= best * FEATURED_SUBSCRIPTION_SHARE,
+				);
+				for (const e of fresh48) {
+					if (await watched(e.video.id)) continue;
+					const video = await current(e.video, maxAge);
+					if (video && subscribed.has(video.channelId) && now - arrivedAt(video) <= FEATURED_SUBSCRIPTION_HOURS * HOUR_MS) return video;
+				}
 			}
 		}
-	}
 
-	const order = rotationOrder(eligible.map((e) => e.video), `${surface}:${viewer.language}:${rotationBucket(now)}`);
-	for (const v of [...order, ...eligible.slice(FEATURED_ROTATION_POOL).map((e) => e.video)]) {
-		if (await watched(v.id)) continue;
-		const video = await current(v);
-		if (video) return video;
-	}
-	// All watched: keep the usual first public pick in the rotation.
-	for (const v of order) {
-		const video = await current(v);
-		if (video) return video;
+		const rotated = rotationOrder(eligible.map((e) => e.video), `${surface}:${viewer.language}:${rotationBucket(now)}`);
+		const order = [...rotated, ...eligible.slice(FEATURED_ROTATION_POOL).map((e) => e.video)];
+		for (const v of order) {
+			if (await watched(v.id)) continue;
+			const video = await current(v, maxAge);
+			if (video) return video;
+		}
+		// All watched: keep the usual first public pick in the rotation.
+		for (const v of order) {
+			const video = await current(v, maxAge);
+			if (video) return video;
+		}
 	}
 	return null;
 }

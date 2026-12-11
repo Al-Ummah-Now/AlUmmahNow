@@ -1,7 +1,7 @@
 import { sendHourlyAdminNotifications } from './lib/admin-notification-email';
 import { errorIngestSealed, writeFreezeResponse } from './lib/write-freeze';
 import { fromHono } from "chanfana";
-import { batchJob, idsFromRoute, loadRetention, type RetentionBucket } from '@al-ummah/shared-types';
+import { withDiscoveryVisibilityWrites, batchJob, idsFromRoute, loadRetention, type RetentionBucket } from '@al-ummah/shared-types';
 import { runWithErrorTrail } from '@al-ummah/shared-types/error-trail';
 import { runWithSteps, timedBindings } from '@al-ummah/shared-types/request-steps';
 import { adminRequestOrigin } from './lib/request-origin';
@@ -419,6 +419,7 @@ app.get('/health', (c) => {
  *     at 50/80/100% and a projected overrun (production), daily spend jumps per env and driver (lib/opsCost.ts)
  */
 async function scheduled(controller: ScheduledController, env: AdminBindings, ctx: ExecutionContext): Promise<void> {
+  env = withDiscoveryVisibilityWrites(env);
   // Fresh: every cleanup uses the window saved now, not one this isolate read earlier
   await loadRetention(env.global_settings as RetentionBucket, Date.now(), true);
   if (controller.cron === '17 3 * * *') {
@@ -539,7 +540,7 @@ async function scheduled(controller: ScheduledController, env: AdminBindings, ct
  *   - error ingest and its DLQ: al-ummah-now-errors[-dlq][-env] (endpoints/errors/ErrorsIngest.ts)
  */
 function queue(batch: { queue: string; messages: readonly QueueMessageLike<ContactMailJob>[] }, env: AdminBindings): Promise<void> {
-  return runWithErrorTrail({ job: batchJob(batch as never) }, () => handleQueueBatch(batch, env));
+  return runWithErrorTrail({ job: batchJob(batch as never) }, () => handleQueueBatch(batch, withDiscoveryVisibilityWrites(env)));
 }
 
 async function handleQueueBatch(batch: { queue: string; messages: readonly QueueMessageLike<ContactMailJob>[] }, env: AdminBindings): Promise<void> {
@@ -556,7 +557,7 @@ async function handleQueueBatch(batch: { queue: string; messages: readonly Queue
 // One error trail per request / queue batch: errors reported meanwhile carry the ids, failed upstream calls and steps
 const fetchHandler: typeof app.fetch = (request, env, ctx) =>
   runWithErrorTrail({ ...idsFromRoute(new URL(request.url).pathname), origin: adminRequestOrigin(request, env) }, () =>
-    runWithSteps(async () => robotsTxtResponse(request) ?? withNoIndex(await app.fetch(request, timedBindings(env), ctx))),
+    runWithSteps(async () => robotsTxtResponse(request) ?? withNoIndex(await app.fetch(request, timedBindings(withDiscoveryVisibilityWrites(env)), ctx))),
   );
 
 export default withLogging({ fetch: fetchHandler, scheduled, queue });
