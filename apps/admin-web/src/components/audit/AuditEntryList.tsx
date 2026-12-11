@@ -105,7 +105,7 @@ export function AuditWhat({ entry, names, t, showTarget, locale, tiers }: { entr
         {showTarget && entry.target && (
           <>
             <span className="text-fg-muted"><Sep />{kindLabel(entry.target.kind, t)} </span>
-            <ItemName item={itemView(entry.target.kind, entry.target.id, names, t)} testId="audit-target" />
+            <ItemName item={itemView(entry.target.kind, entry.target.id, names, t, { locale, tiers, action: entry.action })} testId="audit-target" />
           </>
         )}
       </p>

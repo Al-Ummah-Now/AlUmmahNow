@@ -88,10 +88,17 @@ export interface ItemView {
 }
 
 /** An item by title; the id when it has no name (deleted, or not a kind the lookup knows). */
-export function itemView(kind: string, id: string, names: AdminNames | null | undefined, t: Translator): ItemView {
+export function itemView(kind: string, id: string, names: AdminNames | null | undefined, t: Translator, context: AuditDetailContext = {}): ItemView {
   if (kind === 'user') {
     const p = personView(id, names, t);
     return { kind, id, label: p.label, href: p.href, found: p.found, unknown: p.unknown };
+  }
+  if (kind === 'creator-tier' && context.locale) {
+    // Changes to the default and the ordering target settings, not individual tiers.
+    const label = context.action === 'set-default' ? t('creators.tiersDefaultTitle')
+      : context.action === 'reorder' ? t('creators.rankTitle')
+      : auditTierLabel(id, context.tiers, context.locale, t);
+    return { kind, id, label, href: null, found: !!context.tiers?.[id] };
   }
   const named = names?.items[`${kind}:${id}`];
   return { kind, id, label: named?.title?.trim() || id, href: itemHref(kind, id), found: !!named?.found };
@@ -114,15 +121,20 @@ function auditTierLabel(id: string, tiers: AuditTierNames | undefined, locale: L
   return userTierLabel({ ...tiers?.[id], id }, locale, t);
 }
 
+function auditRoleLabel(value: unknown, t: Translator): string {
+  const role = typeof value === 'string' ? normalizeRole(value) : '';
+  return Object.hasOwn(en.users.roles, role) ? t(`users.roles.${role as keyof typeof en.users.roles}`) : t('auditLog.unknownRole');
+}
+
 /** The human-readable audit details. The raw record stays available separately. */
 export function detailValue(key: string, value: unknown, t: Translator, context: AuditDetailContext = {}): string {
   if (key === 'tierId' && context.locale) {
     return typeof value === 'string' ? auditTierLabel(value, context.tiers, context.locale, t) : t('creators.defaultTierHistory');
   }
   if (key === 'source' && context.action === 'creator-tier' && (value === 'admin' || value === 'subscription')) return t(ORIGIN_LABEL[value]);
-  if (key === 'role' && typeof value === 'string') {
-    const role = normalizeRole(value);
-    if (Object.hasOwn(en.users.roles, role)) return t(`users.roles.${role as keyof typeof en.users.roles}`);
+  if (key === 'role' || key === 'roles' || key === 'authRoles') {
+    if (Array.isArray(value)) return value.length ? value.map((role) => auditRoleLabel(role, t)).join(t('common.sep')) : t('content.none');
+    return auditRoleLabel(value, t);
   }
   if (typeof value === 'string' && (key === 'reason' || key === 'status') && Object.hasOwn(en[key], value)) return t(`${key}.${value}` as MessageKey);
   return detailText(value);

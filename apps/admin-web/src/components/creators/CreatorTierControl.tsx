@@ -135,6 +135,7 @@ export function CreatorTierControl({ userId, userName, current: serverCurrent, t
     router.refresh();
   }
 
+  const shortcutTier = needsTier && !current ? tierOf(CREATOR_TIER_IDS.creator) : null;
   const next = pending === undefined ? null : tierOf(pending);
   const warning = superAdmin ? t('creators.superAdminOverrideWarning') : null;
 
@@ -185,9 +186,9 @@ export function CreatorTierControl({ userId, userName, current: serverCurrent, t
               <option key={tier.id} value={tier.id}>{userTierLabel(tier, locale, t)}{tier.hidden ? ` (${t('creators.hiddenChip')})` : ''}</option>
             ))}
           </Select>
-          {needsTier && !current && tiers.some((tier) => tier.id === CREATOR_TIER_IDS.creator) && (
-            <button type="button" className={smallButtonClass} disabled={status.kind === 'saving'} onClick={() => setPending(CREATOR_TIER_IDS.creator)} data-testid="creator-assign-creator">
-              {t('creators.assignCreator')}
+          {shortcutTier && (
+            <button type="button" className={smallButtonClass} disabled={status.kind === 'saving'} onClick={() => setPending(shortcutTier.id)} data-testid="creator-assign-creator">
+              {t('creators.assignCreator', { tier: userTierLabel(shortcutTier, locale, t) })}
             </button>
           )}
         </div>
