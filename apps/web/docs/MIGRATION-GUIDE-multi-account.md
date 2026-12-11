@@ -245,12 +245,7 @@ If issues occur, rollback is simple:
    }
    ```
 
-3. **Hide multi-account UI controls (historical sketch — account switching now lives in `UnifiedNavigation` via `useMultiAccount`; legacy standalone `AccountSwitcher` was removed):**
-   ```tsx
-   {process.env.NEXT_PUBLIC_ENABLE_MULTI_ACCOUNT !== 'false' && (
-     {/* Multi-account switcher controls inside UnifiedNavigation */}
-   )}
-   ```
+3. **Hide multi-account UI controls (historical note — account switching now lives in `UnifiedNavigation` via `useMultiAccount`; the legacy standalone `AccountSwitcher` component was removed):** gate the account-switcher menu items inside `UnifiedNavigation` behind `process.env.NEXT_PUBLIC_ENABLE_MULTI_ACCOUNT !== 'false'`.
 
 ## Common Issues & Solutions
 
