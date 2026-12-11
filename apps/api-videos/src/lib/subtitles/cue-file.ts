@@ -1,5 +1,5 @@
 import type { SubtitleCue, SubtitleData, SubtitleFormat } from '@al-ummah/shared-types';
-import { parseTimestamp, sanitizeText } from './parser';
+import { isValidTiming, parseTimestamp, sanitizeText } from './parser';
 
 // Ignore invisible formatting marks in structural lines only. Keep them in speech.
 const structural = (line: string) => line.replace(/[\u200b-\u200f\u2060\ufeff]/g, '').trim();
@@ -53,8 +53,14 @@ export function parseCueFile(content: string, format: SubtitleFormat): SubtitleD
   let body: string[] = [];
   const finish = () => {
     if (cue) {
-      cue.text = sanitizeText(body.join('\n'));
-      cues.push(cue);
+      const raw = body.join('\n');
+      cue.text = sanitizeText(raw);
+      // Skip blank/whitespace-only spacer cues (common in YouTube/yt-dlp SRT & VTT exports)
+      // when their timing is valid; keep invalid timings so validation rejects them, and keep
+      // cues whose raw markup was stripped to empty (e.g. a lone <script> block).
+      if (cue.text.length > 0 || !isValidTiming(cue) || structural(raw).length > 0) {
+        cues.push(cue);
+      }
     }
     body = [];
     cue = undefined;
@@ -110,8 +116,11 @@ export function parseCueFile(content: string, format: SubtitleFormat): SubtitleD
         }
       }
       // An unseparated, unnumbered cue may end in numeric speech. Treat a
-      // number as the next index mid-block only in an already numbered track.
-      const numbered = /^\d+$/.test(line) && (blockStart || (cue?.id !== undefined && body.length > 0));
+      // number as the next index mid-block only in an already numbered track
+      // (or immediately following a blank numbered cue when the index increments).
+      const numbered = /^\d+$/.test(line)
+        && (blockStart
+          || (cue?.id !== undefined && (body.length > 0 || Number(line) === Number(cue.id) + 1)));
       const named = format === 'vtt' && blockStart;
       if (format !== 'sbv' && (numbered || named) && readTiming(structural(lines[i + 1] ?? ''), format)) {
         id = line;
