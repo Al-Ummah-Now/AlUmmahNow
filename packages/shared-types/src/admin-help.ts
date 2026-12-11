@@ -202,6 +202,8 @@ export interface AdminHelpCheckStatus {
   /** The help-dist branch's commit the check read, and GitHub's ETag for it (a 304 costs nothing) */
   head?: string | null;
   headEtag?: string | null;
+  /** Earliest time to retry the GitHub head API after a rate limit, in epoch milliseconds. */
+  headRateLimitedUntil?: number;
   /** The manifest's ETag, when the branch head could not be read and the branch file was read instead */
   etag: string | null;
   result: 'unchanged' | 'queued' | 'error';
