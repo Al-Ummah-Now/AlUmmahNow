@@ -179,6 +179,40 @@ async function headRetryAt(res: Response, now: number): Promise<number | undefin
 	return until > now ? Math.min(until, now + MAX_HEAD_BACKOFF_MS) : now + DEFAULT_HEAD_BACKOFF_MS;
 }
 
+const STATUS_CAS_ATTEMPTS = 4;
+
+/**
+ * Update status.json with R2 conditional put (ETag CAS) while preserving any active head rate-limit
+ * deadline written concurrently (for example by a dispatched worker while checkHelpWiki is finishing).
+ */
+async function writeHelpCheckStatus(
+	bucket: R2Bucket,
+	buildNext: (current: AdminHelpCheckStatus | null) => AdminHelpCheckStatus,
+	now: number,
+): Promise<AdminHelpCheckStatus> {
+	for (let attempt = 0; attempt < STATUS_CAS_ATTEMPTS; attempt++) {
+		const obj = await bucket.get(keys.status);
+		let current: AdminHelpCheckStatus | null = null;
+		if (obj) {
+			try {
+				current = (await obj.json()) as AdminHelpCheckStatus;
+			} catch {
+				current = null;
+			}
+		}
+		const next = buildNext(current);
+		const activeCurrent = current?.headRateLimitedUntil && current.headRateLimitedUntil > now ? current.headRateLimitedUntil : 0;
+		const activeNext = next.headRateLimitedUntil && next.headRateLimitedUntil > now ? next.headRateLimitedUntil : 0;
+		const mergedUntil = Math.max(activeCurrent, activeNext);
+		if (mergedUntil > now) next.headRateLimitedUntil = mergedUntil;
+		else delete next.headRateLimitedUntil;
+		const onlyIf = obj ? { etagMatches: obj.etag } : { etagDoesNotMatch: '*' };
+		const saved = await bucket.put(keys.status, JSON.stringify(next), { httpMetadata: { contentType: 'application/json' }, onlyIf });
+		if (saved) return next;
+	}
+	throw new Error('Could not save help check status after concurrent updates');
+}
+
 /** Persist a newly discovered head rate-limit deadline before any manifest read or queue dispatch. */
 async function saveHeadRateLimit(
 	bucket: R2Bucket,
@@ -187,12 +221,18 @@ async function saveHeadRateLimit(
 	until: number | undefined,
 	now: number,
 ): Promise<void> {
-	if (!until || until === prev?.headRateLimitedUntil) return;
+	if (!until || until <= now || until === prev?.headRateLimitedUntil) return;
+	await writeHelpCheckStatus(
+		bucket,
+		(current) => {
+			const base = current ?? prev;
+			return base
+				? { ...base, headRateLimitedUntil: until }
+				: { checkedAt: new Date(now).toISOString(), head: null, headEtag: null, etag: null, commit: pointer?.commit ?? null, result: 'queued', error: null, failures: 0, headRateLimitedUntil: until };
+		},
+		now,
+	);
 	logger.info('[HelpSync] GitHub rate limited the help-dist commit check; reading the branch', { retryAt: new Date(until).toISOString() });
-	const nextStatus: AdminHelpCheckStatus = prev
-		? { ...prev, headRateLimitedUntil: until }
-		: { checkedAt: new Date(now).toISOString(), head: null, headEtag: null, etag: null, commit: pointer?.commit ?? null, result: 'queued', error: null, failures: 0, headRateLimitedUntil: until };
-	await bucket.put(keys.status, JSON.stringify(nextStatus), { httpMetadata: { contentType: 'application/json' } }).catch(() => undefined);
 }
 
 interface DistHeadResult {
@@ -676,11 +716,17 @@ export async function checkHelpWiki(env: HelpSyncEnv & ErrorReporterEnv, now = D
 	const at = new Date(now).toISOString();
 	let status: AdminHelpCheckStatus;
 	let headRateLimitedUntil: number | undefined;
+	let rateLimitSaveFailed = false;
 	try {
 		const head = await readDistHead(env, prev, now);
 		const pin = head.pin;
 		headRateLimitedUntil = head.headRateLimitedUntil;
-		await saveHeadRateLimit(bucket, prev, pointer, headRateLimitedUntil, now);
+		try {
+			await saveHeadRateLimit(bucket, prev, pointer, headRateLimitedUntil, now);
+		} catch (error) {
+			rateLimitSaveFailed = true;
+			throw error;
+		}
 		let commit: string;
 		let etag: string | null = null;
 		if (pin?.unchanged && prev && isHelpCommit(prev.commit)) commit = prev.commit;
@@ -722,11 +768,11 @@ export async function checkHelpWiki(env: HelpSyncEnv & ErrorReporterEnv, now = D
 		const failures = (prev?.failures ?? 0) + 1;
 		status = { checkedAt: at, head: null, headEtag: null, etag: null, result: 'error', commit: pointer?.commit ?? null, error: message.slice(0, 300), failures };
 		logger.warn('[HelpSync] Could not check the wiki', { error: message, failures });
-		if (failures >= CHECK_FAILURES_BEFORE_RUN) await startHelpSync(env, 'system', { scheduled: true, now }).catch(() => undefined);
+		if (!rateLimitSaveFailed && failures >= CHECK_FAILURES_BEFORE_RUN) await startHelpSync(env, 'system', { scheduled: true, now }).catch(() => undefined);
 	}
 	if (headRateLimitedUntil) status.headRateLimitedUntil = headRateLimitedUntil;
-	await bucket.put(keys.status, JSON.stringify(status), { httpMetadata: { contentType: 'application/json' } }).catch(() => undefined);
-	return status;
+	const saved = await writeHelpCheckStatus(bucket, () => ({ ...status }), now).catch(() => status);
+	return saved;
 }
 
 /** True on the ticks the help check runs: every tick of a 5-minute cron, every fifth minute of a 1-minute one. */
