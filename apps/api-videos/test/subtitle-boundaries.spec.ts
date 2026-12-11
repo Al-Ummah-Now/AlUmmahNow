@@ -54,12 +54,65 @@ it('reads adjacent SBV time pairs', () => {
   ]);
 });
 
-it('rejects malformed adjacent timings and empty cues', () => {
+it('rejects malformed adjacent timings, all-empty files, invalid-timing empty cues, and stripped-only cues', () => {
   for (const clock of ['00:00:00.1234', '00:00:60', '00:60:00', '00:00:0x', 'broken', '-00:00:01']) {
     const result = converter.parseAndValidate(`1\n00:00:00 --> 00:00:01\none\n2\n${clock} --> 00:00:10\ntwo`);
     assert.equal(result.validation.errors[0]?.cueIndex, 1, clock);
   }
-  assert.equal(converter.parseAndValidate('00:00:00 --> 00:00:01\n00:00:02 --> 00:00:03\ntwo').validation.valid, false);
+  // All-empty cue file has zero usable cues
+  const allEmpty = converter.parseAndValidate('1\n00:00:00,000 --> 00:00:01,000\n \n\n2\n00:00:02,000 --> 00:00:03,000\n');
+  assert.equal(allEmpty.validation.valid, false);
+  assert.match(allEmpty.validation.errors[0]?.message ?? '', /contains no cues/);
+
+  // Empty cue with impossible timing is still rejected
+  const badEmpty = converter.parseAndValidate('1\n00:00:05,000 --> 00:00:01,000\n\n2\n00:00:06,000 --> 00:00:08,000\ntwo');
+  assert.equal(badEmpty.validation.valid, false);
+  assert.match(badEmpty.validation.errors[0]?.message ?? '', /Invalid timing for cue 1/);
+
+  // Cue whose only content was stripped markup (e.g. a lone <script> block) is still rejected
+  const strippedOnly = converter.parseAndValidate('1\n00:00:00,000 --> 00:00:01,000\n<script>alert(1)</script>\n\n2\n00:00:02,000 --> 00:00:03,000\ntwo');
+  assert.equal(strippedOnly.validation.valid, false);
+  assert.match(strippedOnly.validation.errors[0]?.message ?? '', /Empty text for cue 1/);
+});
+
+it('skips blank and whitespace-only spacer cues across SRT, VTT, and SBV (YouTube/yt-dlp exports)', async () => {
+  const srtWithSpacers = [
+    '1',
+    '00:00:01,160 --> 00:00:07,560',
+    'First line.',
+    '',
+    '2',
+    '00:00:07,560 --> 00:00:10,000',
+    ' ',
+    '',
+    '3',
+    '00:00:10,000 --> 00:00:14,000',
+    '',
+    '4',
+    '00:00:14,000 --> 00:00:18,000',
+    'Second line.',
+    '5',
+    '00:00:18,000 --> 00:00:20,000',
+    '6',
+    '00:00:20,000 --> 00:00:24,000',
+    'Third line.',
+  ].join('\n');
+  const srtResult = await new SubtitleService().processSubtitle(srtWithSpacers, 'en', 'owner');
+  assert.equal(srtResult.originalFormat, 'srt');
+  assert.deepEqual(
+    converter.parseAndValidate(srtResult.webvttContent).data.cues.map((c) => c.text),
+    ['First line.', 'Second line.', 'Third line.'],
+  );
+
+  const vttWithSpacers = 'WEBVTT\n\n00:00:00.000 --> 00:00:01.000\n \n\n00:00:01.000 --> 00:00:02.000\nHello';
+  const vttResult = converter.parseAndValidate(vttWithSpacers);
+  assert.equal(vttResult.validation.valid, true);
+  assert.deepEqual(vttResult.data.cues.map((c) => c.text), ['Hello']);
+
+  const sbvWithSpacers = '0:00:00.000,0:00:01.000\n \n\n0:00:01.000,0:00:02.000\nHello';
+  const sbvResult = converter.parseAndValidate(sbvWithSpacers);
+  assert.equal(sbvResult.validation.valid, true);
+  assert.deepEqual(sbvResult.data.cues.map((c) => c.text), ['Hello']);
 });
 
 it('enforces the original 10,000-character limit on individual cues', () => {
