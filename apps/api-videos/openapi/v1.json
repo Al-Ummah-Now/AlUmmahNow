@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Al Ummah Now API",
-    "version": "1.6.0",
+    "version": "1.7.0",
     "description": "Public API v1 for Al Ummah Now apps. Additive changes ship in v1; breaking changes ship as a new version. Deprecated operations answer with Deprecation and Sunset headers. See API_VERSIONING.md."
   },
   "servers": [
@@ -2058,6 +2058,32 @@
             },
             "required": false,
             "name": "arch",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "velopack-full",
+                "velopack-delta",
+                "sparkle-zip",
+                "msi",
+                "msix",
+                "zip",
+                "dmg",
+                "pkg",
+                "exe",
+                "deb",
+                "flatpak",
+                "tar",
+                "apk",
+                "appinstaller"
+              ],
+              "description": "Package kind this build’s self-updater installs (e.g. velopack-full, sparkle-zip, msi, zip, tar); omitted by legacy Velopack/Sparkle clients"
+            },
+            "required": false,
+            "description": "Package kind this build’s self-updater installs (e.g. velopack-full, sparkle-zip, msi, zip, tar); omitted by legacy Velopack/Sparkle clients",
+            "name": "kind",
             "in": "query"
           },
           {
