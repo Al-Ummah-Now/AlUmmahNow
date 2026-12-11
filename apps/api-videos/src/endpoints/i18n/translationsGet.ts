@@ -40,6 +40,8 @@ function normalizeEtag(tag: string): string {
 }
 
 const BARE_ETAG_RE = /^[A-Za-z0-9._-]+$/;
+// RFC 9110 §8.8.3: etagc = %x21 / %x23-7E / obs-text (%x80-FF)
+const isEtagChar = (code: number) => code === 0x21 || (code >= 0x23 && code <= 0x7e) || (code >= 0x80 && code <= 0xff);
 
 function parseIfNoneMatchTags(header: string): string[] | null {
   const tags: string[] = [];
@@ -52,7 +54,10 @@ function parseIfNoneMatchTags(header: string): string[] | null {
     if (header.startsWith('W/"', i)) i += 2;
     if (header[i] === '"') {
       i++;
-      while (i < n && header[i] !== '"') i++;
+      while (i < n && header[i] !== '"') {
+        if (!isEtagChar(header.charCodeAt(i))) return null;
+        i++;
+      }
       if (i >= n) return null; // unclosed quote
       i++;
       tags.push(header.slice(start, i));

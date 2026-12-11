@@ -131,8 +131,8 @@ describe('GET /api/i18n/translations: repo text reaches an existing store (#982)
 			assert.equal(res.body, null);
 		}
 
-		// Quoted tags containing commas/`*` and malformed headers must NOT return 304 (RFC 9110 §13.1.2)
-		for (const nonMatching of ['"old,*,tag"', '"stale-1", *', `*, ${etag}`, `${etag} junk`, `"${bare}`, '"other"']) {
+		// Quoted tags containing commas/`*` and malformed headers must NOT return 304 (RFC 9110 §8.8.3 / §13.1.2)
+		for (const nonMatching of ['"old,*,tag"', '"stale-1", *', `*, ${etag}`, `${etag} junk`, `${etag}, "bad tag"`, `"${bare}`, '"other"']) {
 			const res = await get(bucket, 'en', { 'if-none-match': nonMatching });
 			assert.equal(res.status, 200, `expected 200 for non-matching If-None-Match: ${nonMatching}`);
 		}
