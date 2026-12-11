@@ -8,7 +8,7 @@
  * and notes, and no URL of any kind, since the app opens its own compiled-in page; store builds are sent to their store. While the `appUpdates` switch is
  * off nothing is offered and nothing is required.
  */
-import { compareAppVersions, type AppConfigApp, type AppConfigPlatform, type AppReleaseNotes, type AppReleaseRepo, type AppUpdateChannel, type AppUpdateSource } from '@al-ummah/shared-types';
+import { compareAppVersions, type AppConfigApp, type AppConfigPlatform, type AppReleaseArtifactKind, type AppReleaseNotes, type AppReleaseRepo, type AppUpdateChannel, type AppUpdateSource } from '@al-ummah/shared-types';
 import { appStoreBundleFor, entryKey, type ReleaseEntry, type ReleasesDocument } from './releases';
 
 export type UpdateStatus = 'ok' | 'recommended' | 'required';
@@ -86,6 +86,7 @@ export function checkHoursFrom(value: unknown): number {
 	return Number.isFinite(n) ? Math.min(48, Math.max(1, Math.round(n))) : DEFAULT_CHECK_HOURS;
 }
 
+const DIRECT_INSTALL_KINDS: readonly AppReleaseArtifactKind[] = ['velopack-full', 'sparkle-zip', 'msi', 'zip', 'tar'];
 const DEVICE_CHECKED: readonly AppUpdateSource[] = ['play', 'msstore'];
 const MARKED: readonly AppUpdateSource[] = ['testflight', 'amazon'];
 const STORES: readonly AppUpdateSource[] = ['appstore', 'testflight', 'play', 'amazon', 'msstore'];
@@ -143,7 +144,9 @@ function actionFor(input: UpdateInput, entry: ReleaseEntry | null, version: stri
 	if (!entry) return { action: 'none', url: null };
 	if (source === 'direct') {
 		// install needs a signed manifest the app can fetch and check; never install without one
-		const installable = !!entry.manifestUrl && entry.artifacts.some((a) => (a.kind === 'velopack-full' || a.kind === 'sparkle-zip') && (!input.arch || !a.arch || a.arch === input.arch || a.arch === 'universal'));
+		const installable = !!entry.manifestUrl && entry.artifacts.some(
+			(a) => DIRECT_INSTALL_KINDS.includes(a.kind) && (!input.arch || !a.arch || a.arch === input.arch || a.arch === 'universal'),
+		);
 		return installable ? { action: 'install', url: entry.url } : { action: 'download', url: entry.url };
 	}
 	return { action: 'download', url: entry.url };
