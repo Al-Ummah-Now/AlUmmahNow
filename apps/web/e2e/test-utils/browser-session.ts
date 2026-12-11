@@ -8,7 +8,7 @@ export function browserSessionValue(cookies: { name: string; value: string }[]):
   const jar = new Map(cookies.filter(c => isSessionCookieName(c.name)).map(c => {
     let value = c.value;
     try { value = decodeURIComponent(value); } catch { /* fixture stored plain JSON */ }
-    return [c.name, { value }];
+    return [c.name, { name: c.name, value }];
   }));
-  return readSessionValue({ get: name => jar.get(name) });
+  return readSessionValue({ get: name => jar.get(name), getAll: () => [...jar.values()] });
 }

@@ -56,7 +56,10 @@ const originalFetch = global.fetch;
 const originalIssuer = process.env.Issuer;
 
 function stored(): SessionData {
-  return JSON.parse(readSessionValue({get: (n) => jar.has(n) ? {value: jar.get(n)!} : undefined})!) as SessionData;
+  return JSON.parse(readSessionValue({
+    get: name => jar.has(name) ? { value: jar.get(name)! } : undefined,
+    getAll: () => Array.from(jar, ([name, value]) => ({ name, value })),
+  })!) as SessionData;
 }
 
 function writeAccount(tokens: Partial<UserSession>) {

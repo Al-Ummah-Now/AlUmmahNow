@@ -13,6 +13,7 @@ const mockCookies = new Map<string, string>();
 jest.mock("next/headers", () => ({
   cookies: async () => ({
     get: (name: string) => (mockCookies.has(name) ? { name, value: mockCookies.get(name)! } : undefined),
+    getAll: () => Array.from(mockCookies, ([name, value]) => ({ name, value })),
     set: jest.fn(),
     delete: jest.fn(),
   }),
