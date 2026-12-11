@@ -221,7 +221,11 @@ export interface ThemeListItem {
 }
 
 export async function listThemes(): Promise<{ active: { id: string; version: string | null }; themes: ThemeListItem[] }> {
-  return (await requestAdmin('/api/themes')).result as { active: { id: string; version: string | null }; themes: ThemeListItem[] };
+  const result = (await requestAdmin('/api/themes')).result as { active?: { id: string; version: string | null }; themes?: unknown } | undefined;
+  if (!result || !Array.isArray(result.themes)) {
+    throw new AdminApiError('Invalid themes response', 502);
+  }
+  return result as { active: { id: string; version: string | null }; themes: ThemeListItem[] };
 }
 
 export interface ThemeDetail {
