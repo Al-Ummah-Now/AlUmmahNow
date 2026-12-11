@@ -4,6 +4,19 @@
 
 import { SubtitleData, SubtitleCue, ValidationError, ValidationResult } from '@al-ummah/shared-types';
 
+const sourceCueNumbers = new WeakMap<SubtitleCue, number>();
+
+/** Record the 1-based cue position from the original file without adding enumerable properties to SubtitleCue. */
+export function recordCueOrdinal(cue: SubtitleCue, ordinal: number): SubtitleCue {
+  sourceCueNumbers.set(cue, ordinal);
+  return cue;
+}
+
+/** The 1-based cue number in the source file (falls back to array position + 1 for synthetic cues). */
+export function cueOrdinal(cue: SubtitleCue, fallbackIndex: number): number {
+  return sourceCueNumbers.get(cue) ?? fallbackIndex + 1;
+}
+
 /**
  * Base interface for subtitle parsers
  */
@@ -144,9 +157,13 @@ export function findTimingOverlaps(
  * impossible timing does (see isValidTiming).
  */
 export function overlapWarnings(cues: SubtitleCue[]): ValidationError[] {
-  return findTimingOverlaps(cues).map((overlap) => ({
-    type: 'timing' as const,
-    message: `Timing overlap between cues ${overlap.cue1 + 1} and ${overlap.cue2 + 1}`,
-    cueIndex: overlap.cue1,
-  }));
+  return findTimingOverlaps(cues).map((overlap) => {
+    const first = cueOrdinal(cues[overlap.cue1], overlap.cue1);
+    const second = cueOrdinal(cues[overlap.cue2], overlap.cue2);
+    return {
+      type: 'timing' as const,
+      message: `Timing overlap between cues ${first} and ${second}`,
+      cueIndex: first - 1,
+    };
+  });
 }

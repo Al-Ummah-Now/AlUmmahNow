@@ -1,5 +1,5 @@
 import type { SubtitleCue, SubtitleData, SubtitleFormat } from '@al-ummah/shared-types';
-import { isValidTiming, parseTimestamp, sanitizeText } from './parser';
+import { isValidTiming, parseTimestamp, recordCueOrdinal, sanitizeText } from './parser';
 
 // Ignore invisible formatting marks in structural lines only. Keep them in speech.
 const structural = (line: string) => line.replace(/[\u200b-\u200f\u2060\ufeff]/g, '').trim();
@@ -51,15 +51,17 @@ export function parseCueFile(content: string, format: SubtitleFormat): SubtitleD
   const metadata: Record<string, string> = {};
   let cue: SubtitleCue | undefined;
   let body: string[] = [];
+  let seenCues = 0;
   const finish = () => {
     if (cue) {
+      seenCues += 1;
       const raw = body.join('\n');
       cue.text = sanitizeText(raw);
       // Skip blank/whitespace-only spacer cues (common in YouTube/yt-dlp SRT & VTT exports)
       // when their timing is valid; keep invalid timings so validation rejects them, and keep
       // cues whose raw markup was stripped to empty (e.g. a lone <script> block).
       if (cue.text.length > 0 || !isValidTiming(cue) || structural(raw).length > 0) {
-        cues.push(cue);
+        cues.push(recordCueOrdinal(cue, seenCues));
       }
     }
     body = [];
@@ -111,7 +113,8 @@ export function parseCueFile(content: string, format: SubtitleFormat): SubtitleD
           && (!cue || Number(previous) === Number(cue.id) + 1);
         if (clockLike.test(parts[0].trim()) || indexed) {
           finish();
-          cues.push({ startTime: NaN, endTime: NaN, text: line });
+          seenCues += 1;
+          cues.push(recordCueOrdinal({ startTime: NaN, endTime: NaN, text: line }, seenCues));
           return { cues };
         }
       }

@@ -9,7 +9,7 @@ import {
   ValidationResult,
   MAX_SUBTITLE_FILE_SIZE,
 } from '@al-ummah/shared-types';
-import { isValidTiming, overlapWarnings, sanitizeText } from './parser';
+import { cueOrdinal, isValidTiming, overlapWarnings, sanitizeText } from './parser';
 
 export class SubtitleValidator {
   /**
@@ -23,10 +23,11 @@ export class SubtitleValidator {
     // Check individual cue timing
     cues.forEach((cue, index) => {
       if (!isValidTiming(cue)) {
+        const num = cueOrdinal(cue, index);
         errors.push({
           type: 'timing',
-          message: `Invalid timing for cue ${index + 1}: start=${cue.startTime}s, end=${cue.endTime}s`,
-          cueIndex: index,
+          message: `Invalid timing for cue ${num}: start=${cue.startTime}s, end=${cue.endTime}s`,
+          cueIndex: num - 1,
         });
       }
     });
@@ -53,12 +54,14 @@ export class SubtitleValidator {
     }
 
     cues.forEach((cue, index) => {
+      const num = cueOrdinal(cue, index);
+      const cueIndex = num - 1;
       // Check for empty text
       if (!cue.text || cue.text.trim().length === 0) {
         errors.push({
           type: 'content',
-          message: `Empty text for cue ${index + 1}`,
-          cueIndex: index,
+          message: `Empty text for cue ${num}`,
+          cueIndex,
         });
       }
 
@@ -66,8 +69,8 @@ export class SubtitleValidator {
       if (cue.text && cue.text.length > 10000) {
         errors.push({
           type: 'content',
-          message: `Text too long for cue ${index + 1}: ${cue.text.length} characters (max 10000)`,
-          cueIndex: index,
+          message: `Text too long for cue ${num}: ${cue.text.length} characters (max 10000)`,
+          cueIndex,
         });
       }
 
@@ -75,8 +78,8 @@ export class SubtitleValidator {
       if (cue.text && this.containsDangerousContent(cue.text)) {
         errors.push({
           type: 'content',
-          message: `Cue ${index + 1} contains potentially dangerous content`,
-          cueIndex: index,
+          message: `Cue ${num} contains potentially dangerous content`,
+          cueIndex,
         });
       }
     });
