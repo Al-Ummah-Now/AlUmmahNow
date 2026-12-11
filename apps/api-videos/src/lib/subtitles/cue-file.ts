@@ -123,7 +123,7 @@ export function parseCueFile(content: string, format: SubtitleFormat): SubtitleD
       // (or immediately following a blank numbered cue when the index increments).
       const numbered = /^\d+$/.test(line)
         && (blockStart
-          || (cue?.id !== undefined && (body.length > 0 || Number(line) === Number(cue.id) + 1)));
+          || (cue?.id !== undefined && (body.length > 0 || (/^\d+$/.test(cue.id) && Number(line) === Number(cue.id) + 1))));
       const named = format === 'vtt' && blockStart;
       if (format !== 'sbv' && (numbered || named) && readTiming(structural(lines[i + 1] ?? ''), format)) {
         id = line;
