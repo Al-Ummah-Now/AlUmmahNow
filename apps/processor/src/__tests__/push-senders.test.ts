@@ -240,6 +240,25 @@ describe('FCM HTTP v1', () => {
     expect(JSON.parse(rest[1]!.body).message).toEqual({ token: 'fcm-token', data: { kind: 'review_clear', reviewId: 'rev-1' }, android: { priority: 'HIGH', ttl: '3600s' } });
   });
 
+  it.each([
+    ['live', 'live'],
+    ['new_videos', 'new_videos'],
+    ['posts', 'new_videos'],
+    ['uploads', 'new_videos'],
+    ['comments', 'comments'],
+    ['replies', 'comments'],
+    ['subscribers', 'comments'],
+    ['account', 'account'],
+    ['future_category', 'general'],
+    ['constructor', 'general'],
+  ])('sends category %s on Android channel %s', async (category, channelId) => {
+    const fcm = new FcmPushProvider(env, new Counting(), server.fetch);
+    const device = target({ provider: 'fcm', platform: 'android', app: 'viewer' });
+    expect(await fcm.send(device, { ...message, category: category as PushMessage['category'] })).toEqual({ ok: true });
+    const [request] = server.on('fcm.googleapis.com');
+    expect(JSON.parse(request!.body).message.android.notification.channel_id).toBe(channelId);
+  });
+
   it('UNREGISTERED tokens are pruned; FCM_PROJECT_ID overrides the JSON’s project', async () => {
     server.responders.set('fcm.googleapis.com', () => ({ status: 404, body: { error: { status: 'NOT_FOUND', details: [{ errorCode: 'UNREGISTERED' }] } } }));
     const fcm = new FcmPushProvider({ ...env, FCM_PROJECT_ID: 'other-project' }, new Counting(), server.fetch);

@@ -25,6 +25,19 @@ export const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 /** The Android notification channel the Admin app creates (high importance). */
 export const REVIEW_CHANNEL_ID = 'review_queue';
 
+// Android exposes four settings for the viewer and Studio (E22). Replies and subscriber
+// activity share the audience-interaction channel; posts and upload status share the content channel.
+const notificationChannels = {
+  live: 'live',
+  new_videos: 'new_videos',
+  posts: 'new_videos',
+  uploads: 'new_videos',
+  comments: 'comments',
+  replies: 'comments',
+  subscribers: 'comments',
+  account: 'account',
+} as const satisfies Record<PushMessage['category'], string>;
+
 interface FcmCredentials {
   key: CryptoKey;
   clientEmail: string;
@@ -121,6 +134,7 @@ export class FcmPushProvider implements PushProvider {
         priority: 'NORMAL',
         ttl: '86400s',
         notification: {
+          channel_id: Object.hasOwn(notificationChannels, message.category) ? notificationChannels[message.category] : 'general',
           body_loc_key: `notification_${message.notificationKey}`,
           body_loc_args: Object.values(message.params).map(String),
           tag: message.notificationId,
