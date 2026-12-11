@@ -10,7 +10,7 @@ import { middleware } from '@/middleware';
 import { refreshSessionCookie } from '../middleware-refresh';
 import { __resetTokenRefreshStateForTests } from '../token-refresh';
 import { DAY, MINUTE, fakeIssuer, jwt } from './token-fixtures';
-import { BROWSER_COOKIE_LIMIT, readSessionValue, splitSessionValue } from '../session-cookie';
+import { applyCookieChanges, BROWSER_COOKIE_LIMIT, readSessionValue, sessionCookieChanges, splitSessionValue } from '../session-cookie';
 
 const COOKIE = 'al_ummah_session';
 
@@ -103,6 +103,27 @@ describe('middleware', () => {
     // and on the request forwarded to the render
     const forwarded = response.headers.get('x-middleware-request-cookie');
     expect(forwarded).toContain('r2');
+  });
+
+  it('emits only the rotated account when another sign-in reaches the browser first', async () => {
+    const data = JSON.parse(sessionCookie(jwt('u1', Date.now() - 14 * MINUTE, 15 * MINUTE), 'r1'));
+    const browser = new NextRequest('https://web.example/en');
+    applyCookieChanges(browser.cookies, sessionCookieChanges(browser.cookies, data, new Set(['u1'])));
+    const older = new NextRequest(browser.url, { headers: new Headers(browser.headers) });
+    const fresh = jwt('u1', Date.now(), 15 * MINUTE);
+    global.fetch = fakeIssuer({ r1: { access: fresh, refresh: 'r2' } }).fetchImpl;
+    const late = await middleware(older);
+
+    data.accounts.u2 = { ...data.accounts.u1, userId: 'u2', accessToken: jwt('u2', Date.now(), 15 * MINUTE), refreshToken: 'new' };
+    data.activeUserId = 'u2';
+    applyCookieChanges(browser.cookies, sessionCookieChanges(browser.cookies, data, new Set(['u2'])));
+    const set = late.cookies.getAll();
+    expect(set).toHaveLength(1);
+    browser.cookies.set(set[0].name, set[0].value);
+    expect(JSON.parse(readSessionValue(browser.cookies)!)).toMatchObject({
+      activeUserId: 'u2',
+      accounts: { u1: { accessToken: fresh, refreshToken: 'r2' }, u2: { refreshToken: 'new' } },
+    });
   });
 
   it('does not touch the cookie when no refresh is needed', async () => {
