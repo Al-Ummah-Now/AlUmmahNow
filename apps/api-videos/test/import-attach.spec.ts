@@ -201,9 +201,30 @@ describe('existing-sidecar HTTP 422 diagnostics', () => {
 	it('distinguishes invalid base64, unreadable image dimensions and size limits', async () => {
 		assert.match(await thumbnailError('%%%'), /not valid base64/);
 		assert.match(await thumbnailError(btoa('PRIVATE')), /JPEG, PNG, or WebP dimensions/);
-		// One extra byte passes the encoded-length guard. A larger payload is rejected before decoding.
-		assert.match(await thumbnailError(Buffer.alloc(MAX_THUMBNAIL_BYTES + 1).toString('base64')), /6291457 bytes.*6291456 bytes/);
-		assert.match(await thumbnailError(Buffer.alloc(MAX_THUMBNAIL_BYTES + 4).toString('base64')), /6 MiB/);
+		// An exact 6 MiB PNG passes the encoded-length guard and attaches cleanly.
+		const exactLimit = Buffer.alloc(MAX_THUMBNAIL_BYTES);
+		exactLimit.set(png(1920, 1080));
+		const exactHarness = harness({ uploadStatus: 'ready', width: 1920, height: 1080 });
+		await exactHarness.init({ chapters: '0:00 Intro' });
+		const exactRes = await app.request('/internal/admin/import/videos/vid-1/existing-sidecar', {
+			method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Admin-Actor': ADMIN },
+			body: JSON.stringify({ operationId: 'b'.repeat(32), channelId: 'ch1', thumbnail: { data: exactLimit.toString('base64'), mimeType: 'image/png' } }),
+		}, exactHarness.env as never);
+		assert.equal(exactRes.status, 200);
+		assert.equal((await exactRes.json() as { result: { outcome: string } }).result.outcome, 'added');
+
+		// Any payload even 1 byte over 6 MiB is rejected by the encoded-length guard before decoding.
+		for (const over of [1, 2, 3, 4]) {
+			assert.match(await thumbnailError(Buffer.alloc(MAX_THUMBNAIL_BYTES + over).toString('base64')), /6 MiB/);
+		}
+		// Direct attachExistingSidecar call also reports exact byte counts if an oversized payload reaches decode.
+		const overLimit = Buffer.alloc(MAX_THUMBNAIL_BYTES + 1);
+		overLimit.set(png(1920, 1080));
+		const directHarness = harness({ uploadStatus: 'ready', width: 1920, height: 1080 });
+		await directHarness.init({ chapters: '0:00 Intro' });
+		const directOversize = await attachExistingSidecar(directHarness.env as never, directHarness.video(), { thumbnail: { data: overLimit.toString('base64'), mimeType: 'image/png' } }, 'c'.repeat(32), ADMIN);
+		assert.equal(directOversize.outcome, 'thumbnail_unreadable');
+		assert.match(directOversize.detail ?? '', /6291457 bytes.*6291456 bytes/);
 	});
 
 	it('reports both video and thumbnail dimensions for a shape mismatch', async () => {

@@ -110,7 +110,7 @@ export function validateSidecars(input: unknown): { ok: true; value: ImportSidec
 	if (b.thumbnail !== undefined) {
 		const t = b.thumbnail as Record<string, unknown> | null;
 		if (!t || typeof t.data !== 'string' || !/^image\/(jpeg|png|webp)$/.test(String(t.mimeType))) return { ok: false, error: 'thumbnail must be { data: base64, mimeType: image/jpeg|png|webp }' };
-		if (t.data.length > Math.ceil((MAX_THUMBNAIL_BYTES * 4) / 3) + 4) return { ok: false, code: 'thumbnail_unreadable', error: 'The base64 thumbnail exceeds the size limit for a 6 MiB image.' };
+		if (t.data.length > 4 * Math.ceil(MAX_THUMBNAIL_BYTES / 3)) return { ok: false, code: 'thumbnail_unreadable', error: 'The base64 thumbnail exceeds the size limit for a 6 MiB image.' };
 		value.thumbnail = { data: t.data, mimeType: String(t.mimeType) };
 	}
 	if (b.playlistId !== undefined) {
