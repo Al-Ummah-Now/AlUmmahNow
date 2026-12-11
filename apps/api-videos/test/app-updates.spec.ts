@@ -5,7 +5,9 @@
 import { before, describe, it } from 'node:test';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
-import { APP_CONFIG_SEMVER, parseAppReleaseTag, appReleaseKeyId, appReleaseTrustFrom, compareAppVersions, verifyAppReleaseManifest, verifyAppUpdateKeyList, type AppReleaseTrust } from '@al-ummah/shared-types';
+import { APP_CONFIG_SEMVER, AppReleaseManifestSchema, parseAppReleaseTag, appReleaseKeyId, appReleaseTrustFrom, compareAppVersions, verifyAppReleaseManifest, verifyAppUpdateKeyList, type AppReleaseTrust } from '@al-ummah/shared-types';
+import { updateAnswer } from '../src/lib/app-updates/answer';
+import { applyManifest, emptyReleases } from '../src/lib/app-updates/releases';
 
 const b64 = (bytes: ArrayBuffer | Uint8Array) => Buffer.from(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)).toString('base64');
 const enc = new TextEncoder();
@@ -40,6 +42,35 @@ function manifest(over: Record<string, unknown> = {}) {
 		...over,
 	};
 }
+
+describe('update action for single-artifact releases', () => {
+	const cases = [
+		['direct', 'linux', 'tar', 'install'],
+		['direct', 'windows', 'zip', 'install'],
+		['direct', 'windows', 'msi', 'install'],
+		['direct', 'linux', 'deb', 'download'],
+		['managed', 'linux', 'tar', 'download'],
+		['managed', 'linux', 'deb', 'download'],
+		['managed', 'windows', 'zip', 'download'],
+		['managed', 'windows', 'msi', 'download'],
+	] as const;
+	for (const [source, platform, kind, action] of cases) {
+		it(`${source} offers ${action} for a ${kind} release on ${platform}/x64`, () => {
+			const releases = emptyReleases();
+			const release = manifest();
+			const artifact = { ...release.artifacts[0], platform, kind, url: `${PREFIX}tools.${kind}` };
+			applyManifest(releases, AppReleaseManifestSchema.parse({ ...release, artifacts: [artifact] }), true);
+			releases.keys.AlUmmahNowTools = { serial: 1, list: '{}', sig: '{}', revoked: [], yanked: [], acceptedAt: release.publishedAt };
+			const answer = updateAnswer(
+				{ app: 'tools', platform, arch: 'x64', version: '2026.11.22', channel: 'stable', source },
+				{ releases, enabled: true, availability: {}, policy: { minimumVersion: '0.0.0' } },
+			);
+			assert.equal(answer.action, action);
+			assert.equal(answer.url, `https://github.com/Al-Ummah-Now/AlUmmahNowTools/releases/tag/${TAG}`);
+			assert.equal(answer.manifestUrl, action === 'install' ? `${PREFIX}app-release.json` : null);
+		});
+	}
+});
 
 describe('compareAppVersions (AUN-APP-UPDATES §2.1)', () => {
 	const cases: [string, string, number][] = [
