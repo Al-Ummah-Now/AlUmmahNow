@@ -2,6 +2,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { STUDIO_REDIRECTS } from "./src/lib/studio/redirects";
 
+// OpenAuth 1.2.4 uses jose 5.9.6. Keep its WebCrypto alias on that version.
 // jose's default Node build verifies JWTs through node:crypto, and workerd's
 // node:crypto EC support makes ES256 signature checks fail on Cloudflare
 // ("signature verification failed" for valid tokens). Force jose's WebCrypto

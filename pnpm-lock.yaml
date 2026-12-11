@@ -143,6 +143,9 @@ importers:
       '@tanstack/react-query':
         specifier: ^5.90.11
         version: 5.90.11(react@19.3.1)
+      jose:
+        specifier: 5.9.6
+        version: 5.9.6
       next:
         specifier: '>=16.4.6'
         version: 16.4.6(patch_hash=rjcvrymyhc5zmkok6o556mivhe)(@playwright/test@1.56.1)(@types/node@22.19.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -214,8 +217,8 @@ importers:
         specifier: ^4.13.19
         version: 4.13.19
       jose:
-        specifier: 5.9.6
-        version: 5.9.6
+        specifier: 6.2.19
+        version: 6.2.19
       sanitize-html:
         specifier: ^2.18.2
         version: 2.18.2
@@ -609,6 +612,9 @@ importers:
       hijri-converter:
         specifier: ^1.1.1
         version: 1.1.1
+      jose:
+        specifier: 5.9.6
+        version: 5.9.6
       lucide-react:
         specifier: ^0.487.0
         version: 0.487.0(react@19.3.1)
@@ -767,8 +773,8 @@ importers:
         specifier: ^4.13.19
         version: 4.13.19
       jose:
-        specifier: 5.9.6
-        version: 5.9.6
+        specifier: 6.2.19
+        version: 6.2.19
       ws:
         specifier: ^8.23.0
         version: 8.23.0
@@ -5029,6 +5035,9 @@ packages:
 
   jose@6.1.3:
     resolution: {integrity: sha512-0TpaTfihd4QMNwrz/ob2Bp7X04yuxJkjRGi4aKmOqwhov54i6u79oCv7T+C7lo70MKH6BesI3vscD1yb/yzKXQ==}
+
+  jose@6.2.19:
+    resolution: {integrity: sha512-NnThKzdK4dJTUQOBoMB0bF3Xmw4EtbFTo4xzeLaoBwcuOdBVDQcKB3/86DUTWjVMXkZOdaqZVo2OU6DllhS+9Q==}
 
   js-base64@3.7.8:
     resolution: {integrity: sha512-hNngCeKxIUQiEUN3GPJOkz4wF/YvdUdbNL9hsBcMQTkKzboD7T/q3OYOuuPZLUE6dBxSGpwhk5mwuDud7JVAow==}
@@ -11881,6 +11890,8 @@ snapshots:
   jose@5.9.6: {}
 
   jose@6.1.3: {}
+
+  jose@6.2.19: {}
 
   js-base64@3.7.8: {}
 

@@ -6,9 +6,7 @@
  * JWKS (ES256), and the connection's user id is taken ONLY from the verified
  * token. Anything else the client claims (e.g. `?userId=`) is ignored.
  *
- * jose resolves to its WebCrypto build under wrangler (the `workerd`/`browser`
- * export conditions); its Node build's node:crypto EC path fails ES256 checks
- * on workerd (see the admin-web fix in 5bacbea).
+ * jose v6 verifies ES256 signatures using the Web Crypto API in Workers and Node.
  */
 
 import { createRemoteJWKSet, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose';
