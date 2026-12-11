@@ -40,7 +40,7 @@ jobs:
         with:
           version: 9.15.4
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: 'pnpm'
@@ -97,7 +97,7 @@ jobs:
         with:
           version: 9.15.4
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
 
@@ -155,7 +155,7 @@ jobs:
         with:
           version: 9.15.4
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: 'pnpm'
@@ -185,7 +185,7 @@ jobs:
         with:
           version: 9.15.4
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: 'pnpm'
@@ -266,7 +266,7 @@ jobs:
         with:
           version: 9.15.4
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: 'pnpm'
@@ -311,7 +311,7 @@ jobs:
         with:
           version: 9.15.4
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: 'pnpm'
@@ -350,7 +350,7 @@ jobs:
         with:
           version: 9.15.4
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: 'pnpm'
@@ -394,7 +394,7 @@ jobs:
         with:
           version: 9.15.4
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: 'pnpm'
@@ -437,7 +437,7 @@ jobs:
         with:
           version: 9.15.4
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: 'pnpm'
@@ -514,7 +514,7 @@ jobs:
         with:
           version: 9.15.4
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: 'pnpm'
@@ -646,7 +646,7 @@ jobs:
         with:
           version: 9.15.4
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         if: steps.head.outputs.current == 'true'
         with:
           node-version: '22'
@@ -901,7 +901,7 @@ jobs:
         with:
           version: 9.15.4
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         if: steps.head.outputs.current == 'true'
         with:
           node-version: '22'
@@ -968,7 +968,7 @@ jobs:
         with:
           version: 9.15.4
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: 'pnpm'
