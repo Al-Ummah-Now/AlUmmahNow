@@ -939,6 +939,85 @@ describe('help sync', () => {
 		}
 	});
 
+	it('preserves a cooldown saved concurrently by a dispatched worker and aborts if saving the cooldown fails', async (t) => {
+		t.mock.method(logger, 'info', () => {});
+		t.mock.method(logger, 'warn', () => {});
+
+		// 1. Scheduled check succeeds on head, dispatches worker which hits 429 and saves cooldown; final check write preserves it
+		{
+			const { bucket, env, queue } = setup();
+			delete (env as { HELP_DIST_URL?: string }).HELP_DIST_URL;
+			const a = build('d'.repeat(40));
+			const head = '2'.repeat(40);
+			const pinnedBase = adminHelpDistUrlAt(head, 'videos-admin', '');
+			const branchBase = adminHelpDistUrl('videos-admin', '');
+			let headCalls = 0;
+			globalThis.fetch = async (input, init) => {
+				const url = String(input);
+				if (await recordIngest(url, init)) return new Response(null, { status: 202 });
+				if (url === ADMIN_HELP_DIST_HEAD_URL) {
+					headCalls++;
+					if (headCalls === 1) return new Response(head, { status: 200, headers: { etag: '"h2"' } });
+					return new Response('rate limited', { status: 429, headers: { 'retry-after': '1800' } });
+				}
+				const file = fileUnder(url, pinnedBase) ?? fileUnder(url, branchBase);
+				return file && a.files.has(file) ? new Response(a.files.get(file)!, { headers: { etag: '"m3"' } }) : new Response('not found', { status: 404 });
+			};
+			const origSend = (env.ADMIN_JOBS_QUEUE as { send: (body: unknown) => Promise<void> }).send;
+			let ranInline = false;
+			(env.ADMIN_JOBS_QUEUE as { send: (body: unknown) => Promise<void> }).send = async (body: unknown) => {
+				await origSend(body);
+				if (!ranInline) {
+					ranInline = true;
+					await drain(env, queue, 1);
+				}
+			};
+			const now = Date.now();
+			const check = await checkHelpWiki(env as never, now);
+			assert.equal(check?.result, 'queued');
+			assert.equal(ranInline, true);
+			assert.equal(headCalls, 2);
+			const saved = bucket.json(keys.status) as AdminHelpCheckStatus;
+			assert.ok((saved.headRateLimitedUntil ?? 0) > now + 25 * 60_000, 'final status.json write preserves the worker cooldown');
+			// Finish remaining job steps and run the next scheduled check: must NOT hit head API again
+			await drain(env, queue);
+			assert.equal((await checkHelpWiki(env as never, now + 300_000))?.result, 'unchanged');
+			assert.equal(headCalls, 2, 'next scheduled check honors the preserved worker cooldown');
+		}
+
+		// 2. If saving the cooldown to R2 fails, scheduled check aborts before fetching manifest or dispatching on 3rd failure
+		{
+			const { bucket, env, queue } = setup();
+			delete (env as { HELP_DIST_URL?: string }).HELP_DIST_URL;
+			const now = Date.now();
+			await bucket.put(keys.status, JSON.stringify({ checkedAt: new Date(now - 60_000).toISOString(), head: null, headEtag: null, etag: null, commit: null, result: 'error', error: 'prior', failures: 2 }));
+			let manifestCalls = 0;
+			globalThis.fetch = async (input, init) => {
+				const url = String(input);
+				if (await recordIngest(url, init)) return new Response(null, { status: 202 });
+				if (url === ADMIN_HELP_DIST_HEAD_URL) return new Response(null, { status: 429, headers: { 'retry-after': '1200' } });
+				manifestCalls++;
+				return new Response('should not be called', { status: 500 });
+			};
+			const origPut = bucket.put.bind(bucket);
+			let failStatusPut = true;
+			bucket.put = async (key, value, opts) => {
+				if (key === keys.status && failStatusPut) throw new Error('R2 write failed');
+				return origPut(key, value, opts);
+			};
+			const result = await checkHelpWiki(env as never, now);
+			assert.equal(result?.result, 'error');
+			assert.equal(manifestCalls, 0, 'manifest is not fetched when cooldown persistence fails');
+			assert.equal(queue.length, 0, '3rd failure does not dispatch a worker without persisted cooldown');
+
+			// 3. Manual sync also fails fast before fetching manifest when cooldown persistence fails
+			const job = await only(env);
+			await assert.rejects(() => runHelpSyncJob(env as never, job), /R2 write failed/);
+			assert.equal(manifestCalls, 0, 'manual sync does not fetch manifest when cooldown persistence fails');
+			failStatusPut = false;
+		}
+	});
+
 	it('writes only a full commit SHA to status.json', async () => {
 		const { bucket, env } = setup();
 		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => ((await recordIngest(String(input), init)) ? new Response(null, { status: 202 }) : new Response(JSON.stringify({ commit: '<img src=x>' }), { status: 200 }))) as typeof fetch;
