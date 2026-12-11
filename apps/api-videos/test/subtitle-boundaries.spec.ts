@@ -203,3 +203,120 @@ it('keeps a clock followed by comma-separated speech in SBV text', () => {
   assert.equal(validation.valid, true);
   assert.deepEqual(data.cues.map(c => c.text), ['0:00:01, then pause', 'Resume']);
 });
+
+it('keeps Quran verse references (2:255, 3:18) in SBV speech while still rejecting broken 3-part SBV timings', () => {
+  const validSbv = '0:00:00.000,0:00:03.000\nRead Surah Al-Baqarah\n2:255, 3:18\n\n0:00:03.000,0:00:06.000\nNext verse';
+  const ok = converter.parseAndValidate(validSbv);
+  assert.equal(ok.format, 'sbv');
+  assert.equal(ok.validation.valid, true);
+  assert.deepEqual(ok.data.cues.map((c) => c.text), ['Read Surah Al-Baqarah 2:255, 3:18', 'Next verse']);
+
+  const brokenSbv = '0:00:00.000,0:00:03.000\nFine\n0:00:05.000,0:00:0x.000\nBroken';
+  const bad = converter.parseAndValidate(brokenSbv);
+  assert.equal(bad.validation.valid, false);
+  assert.equal(bad.validation.errors[0]?.cueIndex, 1);
+});
+
+it('skips harmless formatting-only and 0ms spacer cues across SRT, VTT, and SBV while rejecting dangerous markup', async () => {
+  const srt = [
+    '1', '00:00:00,000 --> 00:00:01,000', '<c.colorCCCCCC> </c>', '',
+    '2', '00:00:01,000 --> 00:00:01,000', ' ', '',
+    '3', '00:00:01,000 --> 00:00:02,000', '<i></i><B> </B><FONT COLOR="#FFFFFF"> </FONT>', '',
+    '4', '00:00:02,000 --> 00:00:02,000', '<00:00:02.000><c> </c>', '',
+    '5', '00:00:02,000 --> 00:00:03,000', '>>', '',
+    '6', '00:00:03,000 --> 00:20:03,000', ' ', '',
+    '7', '00:20:03,000 --> 00:20:06,000', 'Real speech.',
+  ].join('\n');
+  const out = await new SubtitleService().processSubtitle(srt, 'en', 'owner');
+  assert.deepEqual(converter.parseAndValidate(out.webvttContent).data.cues.map((c) => c.text), ['Real speech.']);
+
+  const vtt = [
+    'WEBVTT', '',
+    '00:00:00.000 --> 00:00:00.000', '<v.loud Speaker></v>', '',
+    '00:00:01.000 --> 00:00:02.000', '<00:00:01.200>', '',
+    '00:00:02.000 --> 00:00:04.000', 'Spoken VTT',
+  ].join('\n');
+  const vttOut = converter.parseAndValidate(vtt);
+  assert.equal(vttOut.validation.valid, true);
+  assert.deepEqual(vttOut.data.cues.map((c) => c.text), ['Spoken VTT']);
+
+  const sbv = '0:00:00.000,0:00:00.000\n<i> </i>\n\n0:00:01.000,0:00:03.000\nSpoken SBV';
+  const sbvOut = converter.parseAndValidate(sbv);
+  assert.equal(sbvOut.validation.valid, true);
+  assert.deepEqual(sbvOut.data.cues.map((c) => c.text), ['Spoken SBV']);
+
+  // Non-allowlisted markup stripped to empty MUST still be rejected with the original cue number
+  for (const payload of ['<script>alert(1)</script>', '<style>body{}</style>', '<img src=x onerror=alert(1)>', '<>']) {
+    const res = converter.parseAndValidate(`1\n00:00:00,000 --> 00:00:01,000\n \n\n2\n00:00:01,000 --> 00:00:02,000\n${payload}\n\n3\n00:00:02,000 --> 00:00:03,000\nValid`);
+    assert.equal(res.validation.valid, false, payload);
+    assert.equal(res.validation.errors[0]?.message, 'Empty text for cue 2', payload);
+  }
+});
+
+it('repairs isolated zero-duration speech cues in mixed valid files to 1ms with a warning, while rejecting all-zero files', async () => {
+  const mixed = [
+    '1', '00:00:00,000 --> 00:00:01,000', ' ', '',
+    '2', '00:00:01,000 --> 00:00:03,000', 'First line', '',
+    '3', '00:00:03,450 --> 00:00:03,450', 'Quick flash', '',
+    '4', '00:00:04,000 --> 00:00:06,000', 'Last line',
+  ].join('\n');
+  const parsed = converter.parseAndValidate(mixed);
+  assert.equal(parsed.validation.valid, true);
+  assert.deepEqual(parsed.data.cues.map((c) => [c.startTime, c.endTime, c.text]), [
+    [1, 3, 'First line'],
+    [3.45, 3.451, 'Quick flash'],
+    [4, 6, 'Last line'],
+  ]);
+  assert.deepEqual(parsed.validation.warnings, [
+    { type: 'timing', message: 'Zero-duration cue 3 extended to 1ms', cueIndex: 2 },
+  ]);
+  const processed = await new SubtitleService().processSubtitle(mixed, 'en', 'owner');
+  assert.ok(processed.webvttContent.includes('00:00:03.450 --> 00:00:03.451\nQuick flash'));
+
+  // All-zero-duration file has no valid positive-duration cues and still fails validation
+  const allZero = '1\n00:00:01,000 --> 00:00:01,000\nA\n\n2\n00:00:02,000 --> 00:00:02,000\nB';
+  const bad = converter.parseAndValidate(allZero);
+  assert.equal(bad.validation.valid, false);
+  assert.match(bad.validation.errors[0]?.message ?? '', /Invalid timing for cue 1/);
+});
+
+it('preserves allowlisted caption sound annotations like <music> and <applause> as safe bracketed text', async () => {
+  const srt = '1\n00:00:00,000 --> 00:00:02,000\n<music>\n\n2\n00:00:02,000 --> 00:00:04,000\n<i><applause></i> and <laughter>';
+  const out = await new SubtitleService().processSubtitle(srt, 'en', 'owner');
+  assert.deepEqual(
+    converter.parseAndValidate(out.webvttContent).data.cues.map((c) => c.text),
+    ['[music]', '[applause] and [laughter]'],
+  );
+  assert.doesNotMatch(out.webvttContent, /</);
+  for (const cue of converter.parseAndValidate(out.webvttContent).data.cues) {
+    assert.doesNotMatch(cue.text, /[<>]/);
+  }
+});
+
+it('uses integer-millisecond duration math up to 10 minutes (600s) and rejects 600.001s', () => {
+  // Exact 300s boundary that previously failed IEEE-754 float subtraction (512.003 - 212.003 = 300.00000000000006)
+  const boundary300 = converter.parseAndValidate('1\n00:03:32,003 --> 00:08:32,003\nExact 5 minutes');
+  assert.equal(boundary300.validation.valid, true);
+
+  // Exact 10-minute (600s) boundary matches CAPTION_LIMITS.cueMaxMs
+  const boundary600 = converter.parseAndValidate('1\n00:00:00,000 --> 00:10:00,000\nLong quiet screen');
+  assert.equal(boundary600.validation.valid, true);
+
+  // 1 ms past 10 minutes is rejected
+  const over600 = converter.parseAndValidate('1\n00:00:00,000 --> 00:10:00,001\nToo long');
+  assert.equal(over600.validation.valid, false);
+  assert.match(over600.validation.errors[0]?.message ?? '', /Invalid timing for cue 1/);
+});
+
+it('accepts Arabic bidi control marks on structural timing lines and rejects NUL bytes globally', async () => {
+  const bidiSrt = '\u202B1\u202C\n\u206700:00:01,000 --> 00:00:03,000\u2069\n\u202Bبسم الله الرحمن الرحيم\u202C';
+  const ok = await new SubtitleService().processSubtitle(bidiSrt, 'ar', 'owner');
+  assert.equal(ok.originalFormat, 'srt');
+  assert.ok(ok.webvttContent.includes('بسم الله الرحمن الرحيم'));
+
+  const nulInsideValidSrt = '1\n00:00:01,000 --> 00:00:02,000\nHello\0world';
+  await assert.rejects(
+    new SubtitleService().processSubtitle(nulInsideValidSrt, 'en', 'owner'),
+    /NUL bytes.*UTF-16.*UTF-8/,
+  );
+});

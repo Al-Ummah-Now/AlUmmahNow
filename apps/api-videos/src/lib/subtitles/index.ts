@@ -53,17 +53,25 @@ export class SubtitleService {
       );
     }
 
+    // Reject NUL bytes globally before format detection/parsing (UTF-16 or binary payloads)
+    if (content.includes('\0')) {
+      const bytes = new TextEncoder().encode(content).length;
+      throw new SubtitleFileError(
+        'invalid_request',
+        `Unsupported subtitle format (${bytes} UTF-8 bytes). The caption contains NUL bytes. It may be UTF-16 or binary. Save it as UTF-8 text.`
+      );
+    }
+
     // Detect format
     const format = detectFormat(content);
     if (!isSupportedFormat(format)) {
       let reason = 'Expected a leading WEBVTT header, an SRT timestamp range, or an SBV timestamp pair.';
       if (!content.trim()) reason = 'The caption file is empty or contains only whitespace.';
-      else if (content.includes('\0')) reason = 'The caption contains NUL bytes. It may be UTF-16 or binary. Save it as UTF-8 text.';
       const bytes = new TextEncoder().encode(content).length;
       throw new SubtitleFileError('invalid_request', `Unsupported subtitle format (${bytes} UTF-8 bytes). ${reason}`);
     }
 
-    // Parse and validate
+    // Parse and validate once, then serialize directly to WebVTT
     const result = this.converter.parseAndValidate(content, format);
     if (!result.validation.valid) {
       const errorMessages = result.validation.errors
@@ -72,8 +80,7 @@ export class SubtitleService {
       throw new SubtitleFileError('invalid_request', `Invalid subtitle file: ${errorMessages}`);
     }
 
-    // Convert to WebVTT
-    const webvttContent = this.converter.toWebVTT(content, format);
+    const webvttContent = this.converter.formatAsWebVTT(result.data);
 
     // Get language label
     const languageInfo = SUPPORTED_SUBTITLE_LANGUAGES.find(
