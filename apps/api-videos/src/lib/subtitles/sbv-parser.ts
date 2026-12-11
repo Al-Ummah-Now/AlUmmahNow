@@ -10,6 +10,7 @@ import {
 } from '@al-ummah/shared-types';
 import {
   SubtitleParser,
+  cueOrdinal,
   formatTimestamp,
   isValidTiming,
   overlapWarnings,
@@ -35,12 +36,14 @@ export class SBVParser implements SubtitleParser {
 
     // Validate each cue
     data.cues.forEach((cue, index) => {
+      const num = cueOrdinal(cue, index);
+      const cueIndex = num - 1;
       // Check timing validity
       if (!isValidTiming(cue)) {
         errors.push({
           type: 'timing',
-          message: `Invalid timing for cue ${index + 1}: start=${cue.startTime}s, end=${cue.endTime}s`,
-          cueIndex: index,
+          message: `Invalid timing for cue ${num}: start=${cue.startTime}s, end=${cue.endTime}s`,
+          cueIndex,
         });
       }
 
@@ -48,8 +51,8 @@ export class SBVParser implements SubtitleParser {
       if (!cue.text || cue.text.trim().length === 0) {
         errors.push({
           type: 'content',
-          message: `Empty text for cue ${index + 1}`,
-          cueIndex: index,
+          message: `Empty text for cue ${num}`,
+          cueIndex,
         });
       }
 
@@ -57,8 +60,8 @@ export class SBVParser implements SubtitleParser {
       if (cue.text && cue.text.length > 10000) {
         errors.push({
           type: 'content',
-          message: `Text too long for cue ${index + 1}: ${cue.text.length} characters (max 10000)`,
-          cueIndex: index,
+          message: `Text too long for cue ${num}: ${cue.text.length} characters (max 10000)`,
+          cueIndex,
         });
       }
     });

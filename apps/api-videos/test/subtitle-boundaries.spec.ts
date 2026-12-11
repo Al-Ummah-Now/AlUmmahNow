@@ -115,6 +115,62 @@ it('skips blank and whitespace-only spacer cues across SRT, VTT, and SBV (YouTub
   assert.deepEqual(sbvResult.data.cues.map((c) => c.text), ['Hello']);
 });
 
+it('preserves original source cue numbers in diagnostics when earlier spacer cues are skipped', async () => {
+  const cases = [
+    {
+      name: 'srt',
+      badTiming: '1\n00:00:01,000 --> 00:00:02,000\n \n\n2\n00:00:07,000 --> 00:00:06,000\nSecond',
+      stripped: '1\n00:00:01,000 --> 00:00:02,000\n \n\n2\n00:00:03,000 --> 00:00:04,000\n<script>x</script>',
+      tooLong: `1\n00:00:01,000 --> 00:00:02,000\n \n\n2\n00:00:03,000 --> 00:00:04,000\n${'a'.repeat(10001)}`,
+      brokenAdjacent: '1\n00:00:01,000 --> 00:00:02,000\n\n2\n00:00:60,000 --> 00:00:06,000\nSecond',
+      overlap: '1\n00:00:00,000 --> 00:00:01,000\n \n\n2\n00:00:02,000 --> 00:00:05,000\nTwo\n\n3\n00:00:04,000 --> 00:00:06,000\nThree',
+    },
+    {
+      name: 'vtt',
+      badTiming: 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n \n\n00:00:07.000 --> 00:00:06.000\nSecond',
+      stripped: 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n \n\n00:00:03.000 --> 00:00:04.000\n<script>x</script>',
+      tooLong: `WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n \n\n00:00:03.000 --> 00:00:04.000\n${'a'.repeat(10001)}`,
+      brokenAdjacent: 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n\n00:00:60.000 --> 00:00:06.000\nSecond',
+      overlap: 'WEBVTT\n\n00:00:00.000 --> 00:00:01.000\n \n\n00:00:02.000 --> 00:00:05.000\nTwo\n\n00:00:04.000 --> 00:00:06.000\nThree',
+    },
+    {
+      name: 'sbv',
+      badTiming: '0:00:01.000,0:00:02.000\n \n\n0:00:07.000,0:00:06.000\nSecond',
+      stripped: '0:00:01.000,0:00:02.000\n \n\n0:00:03.000,0:00:04.000\n<script>x</script>',
+      tooLong: `0:00:01.000,0:00:02.000\n \n\n0:00:03.000,0:00:04.000\n${'a'.repeat(10001)}`,
+      brokenAdjacent: '0:00:01.000,0:00:02.000\n\n0:00:60.000,0:00:06.000\nSecond',
+      overlap: '0:00:00.000,0:00:01.000\n \n\n0:00:02.000,0:00:05.000\nTwo\n\n0:00:04.000,0:00:06.000\nThree',
+    },
+  ];
+  for (const c of cases) {
+    const timing = converter.parseAndValidate(c.badTiming);
+    assert.equal(timing.validation.valid, false, c.name);
+    assert.equal(timing.validation.errors[0]?.message, 'Invalid timing for cue 2: start=7s, end=6s', c.name);
+    assert.equal(timing.validation.errors[0]?.cueIndex, 1, c.name);
+    await assert.rejects(new SubtitleService().processSubtitle(c.badTiming, 'en', 'owner'), /Invalid timing for cue 2: start=7s, end=6s/);
+
+    const stripped = converter.parseAndValidate(c.stripped);
+    assert.equal(stripped.validation.valid, false, c.name);
+    assert.equal(stripped.validation.errors[0]?.message, 'Empty text for cue 2', c.name);
+    assert.equal(stripped.validation.errors[0]?.cueIndex, 1, c.name);
+
+    const tooLong = converter.parseAndValidate(c.tooLong);
+    assert.equal(tooLong.validation.valid, false, c.name);
+    assert.match(tooLong.validation.errors[0]?.message ?? '', /^Text too long for cue 2: 10001/, c.name);
+    assert.equal(tooLong.validation.errors[0]?.cueIndex, 1, c.name);
+
+    const broken = converter.parseAndValidate(c.brokenAdjacent);
+    assert.equal(broken.validation.valid, false, c.name);
+    assert.match(broken.validation.errors[0]?.message ?? '', /^Invalid timing for cue 2:/, c.name);
+    assert.equal(broken.validation.errors[0]?.cueIndex, 1, c.name);
+
+    const overlap = converter.parseAndValidate(c.overlap);
+    assert.equal(overlap.validation.valid, true, c.name);
+    assert.equal(overlap.validation.warnings?.[0]?.message, 'Timing overlap between cues 2 and 3', c.name);
+    assert.equal(overlap.validation.warnings?.[0]?.cueIndex, 1, c.name);
+  }
+});
+
 it('enforces the original 10,000-character limit on individual cues', () => {
   const check = (n: number) => converter.parseAndValidate(`00:00:00 --> 00:00:01\n${'x'.repeat(n)}`).validation;
   assert.equal(check(10000).valid, true);
