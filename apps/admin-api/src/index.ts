@@ -1,7 +1,7 @@
 import { sendHourlyAdminNotifications } from './lib/admin-notification-email';
 import { errorIngestSealed, writeFreezeResponse } from './lib/write-freeze';
 import { fromHono } from "chanfana";
-import { withDiscoveryVisibilityWrites, batchJob, idsFromRoute, loadRetention, type RetentionBucket } from '@al-ummah/shared-types';
+import { recordDiscoveryWriter, withDiscoveryVisibilityWrites, batchJob, idsFromRoute, loadRetention, type RetentionBucket } from '@al-ummah/shared-types';
 import { runWithErrorTrail } from '@al-ummah/shared-types/error-trail';
 import { runWithSteps, timedBindings } from '@al-ummah/shared-types/request-steps';
 import { adminRequestOrigin } from './lib/request-origin';
@@ -420,6 +420,10 @@ app.get('/health', (c) => {
  */
 async function scheduled(controller: ScheduledController, env: AdminBindings, ctx: ExecutionContext): Promise<void> {
   env = withDiscoveryVisibilityWrites(env);
+  if (controller.cron === '*/5 * * * *' && env.global_settings) {
+    ctx.waitUntil(recordDiscoveryWriter(env.global_settings, 'admin-api', env.CF_VERSION_METADATA?.id).catch(error =>
+      logger.error('[Discovery] Writer readiness failed', { error: String(error) })));
+  }
   // Fresh: every cleanup uses the window saved now, not one this isolate read earlier
   await loadRetention(env.global_settings as RetentionBucket, Date.now(), true);
   if (controller.cron === '17 3 * * *') {

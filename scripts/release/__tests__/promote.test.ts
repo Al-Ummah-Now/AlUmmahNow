@@ -19,7 +19,7 @@ describe('releaseApps', () => {
 	it('promotes consumers and APIs before the front ends', () => {
 		assert.deepEqual(
 			releaseApps(ROOT, 'production').map((a) => a.app),
-			['processor', 'websocket-server', 'api-videos', 'admin-api', 'scheduler', 'web', 'admin-web']
+			['processor', 'websocket-server', 'admin-api', 'api-videos', 'scheduler', 'web', 'admin-web']
 		);
 	});
 	it('uses the production config at the top level and env.stage for stage', () => {
@@ -62,12 +62,12 @@ describe('wrangler output parsing', () => {
 
 /** A fake wrangler: records argv, answers status/upload/deploy. */
 function fakeRun(serving: Record<string, string | null>) {
-	const calls: { worker: string; args: string[] }[] = [];
+	const calls: { worker: string; args: string[]; input?: string }[] = [];
 	let next = 10;
 	const workerOf = (cwd: string) => cwd.split('/').at(-1)!;
-	const run = (cwd: string, args: string[]) => {
+	const run: PromoteDeps['run'] = (cwd, args, input) => {
 		const app = workerOf(cwd);
-		calls.push({ worker: app, args });
+		calls.push({ worker: app, args, input });
 		if (args[0] === 'deployments') {
 			if (serving[app] === null) throw new Error('This Worker does not exist on your account. [code: 10007]');
 			return status([serving[app]!, 100]);
@@ -150,7 +150,7 @@ describe('promote', () => {
 			assert.equal(first[0].migrationTag, 'tus-upload-gate-v1');
 			assert.deepEqual(smokeCalls, [[false, [apps[1].worker]], [true, [apps[1].worker]], [true, []]]);
 			assert.deepEqual(calls.filter((c) => c.worker === api.app).map((c) => c.args.slice(0, 2)), [
-				['deployments', 'status'], ['deploy', '-c'],
+				['deployments', 'status'], ['r2', 'object'], ['deploy', '-c'], ['r2', 'object'],
 			]);
 			assert.deepEqual(calls.find((c) => c.args[0] === 'deploy')!.args.slice(1, 1 + api.configArgs.length), api.configArgs);
 
@@ -159,6 +159,22 @@ describe('promote', () => {
 			assert.ok(calls.some((c) => c.worker === api.app && c.args[0] === 'versions' && c.args[1] === 'upload'));
 		});
 	}
+
+	it('selects a new writer generation before sending traffic to a candidate or rolling it back', async () => {
+		const { run, calls } = fakeRun({ 'api-videos': V(1), web: V(2) });
+		await assert.rejects(promote(twoApps('stage'), 'stage', 'r', deps(run, async (_env, overrides) =>
+			overrides ? pass : [{ name: 'post', ok: false, detail: 'failed' }])), /post-promote smoke failed/);
+		const api = calls.filter(call => call.worker === 'api-videos');
+		const moves = api.filter(call => call.args[0] === 'rollback' || call.args[2] === V(10) + '@100%');
+		assert.equal(moves.length, 2);
+		const generations = moves.map(move => {
+			const target = api[api.indexOf(move) - 1];
+			assert.deepEqual(target.args, ['r2', 'object', 'put', 'global-settings-stage/discovery/visibility/v1/target/api-videos', '--pipe', '--remote']);
+			return JSON.parse(target.input!);
+		});
+		assert.deepEqual(generations.map(g => g.version), [V(10), V(1)]);
+		assert.notEqual(generations[0].rollout, generations[1].rollout);
+	});
 
 	it('halts before any upload when the live migration tag is absent from config history', async () => {
 		const { run, calls } = fakeRun({ 'api-videos': V(1), web: V(2) });
@@ -247,7 +263,7 @@ describe('promote', () => {
 		const released = await promote(twoApps('stage'), 'stage', 'r', deps(run));
 		assert.equal(released[0].previous, null);
 		const api = calls.filter((c) => c.worker === 'api-videos').map((c) => c.args[0]);
-		assert.deepEqual(api, ['deployments', 'deploy']);
+		assert.deepEqual(api, ['deployments', 'r2', 'deploy', 'r2']);
 		assert.deepEqual(calls.find((c) => c.worker === 'api-videos' && c.args[0] === 'deploy')!.args.slice(0, 7), [
 			'deploy', '-c', 'wrangler.jsonc', '--env', 'stage', '--no-bundle', resolve(ROOT, 'dist/api-videos/index.js'),
 		]);

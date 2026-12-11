@@ -25,6 +25,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCfClient } from './cf-api.ts';
@@ -56,7 +57,7 @@ export interface ReleaseApp {
  * Promote order: queue consumers before producers, the APIs before the front
  * ends that call them (both 0% and 100% steps follow it).
  */
-export const RELEASE_ORDER = ['processor', 'websocket-server', 'api-videos', 'admin-api', 'scheduler', 'web', 'admin-web'] as const;
+export const RELEASE_ORDER = ['processor', 'websocket-server', 'admin-api', 'api-videos', 'scheduler', 'web', 'admin-web'] as const;
 
 const NEXT_APPS = new Set(['web', 'admin-web']);
 
@@ -123,15 +124,24 @@ export function addressLine(worker: string, setting: { enabled?: unknown; previe
 	return `${worker}: triggers deployed; workers.dev ${state(setting?.enabled)}, preview URLs ${state(setting?.previews_enabled)}`;
 }
 
-export type Runner = (cwd: string, args: string[]) => string;
+export type Runner = (cwd: string, args: string[], input?: string) => string;
 
-const runWrangler: Runner = (cwd, args) => {
+/** Fence previous writer proofs before moving traffic, including a rollback to a pre-barrier worker. */
+export function selectDiscoveryWriter(run: Runner, env: ReleaseEnv, app: string, cwd: string, version: string | null): void {
+	if (app !== 'admin-api' && app !== 'api-videos') return;
+	const bucket = env === 'production' ? 'global-settings' : 'global-settings-stage';
+	const key = bucket + '/discovery/visibility/v1/target/' + app;
+	run(cwd, ['r2', 'object', 'put', key, '--pipe', '--remote'], JSON.stringify({ version, rollout: randomUUID() }));
+}
+
+export const runWrangler: Runner = (cwd, args, input) => {
 	try {
 		return execFileSync('npx', ['wrangler', ...args], {
 			cwd,
 			encoding: 'utf8',
 			env: { ...process.env, CI: 'true' },
-			stdio: ['ignore', 'pipe', 'pipe'],
+			input,
+			stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
 			maxBuffer: 32 * 1024 * 1024,
 		});
 	} catch (error) {
@@ -210,7 +220,9 @@ export async function promote(apps: ReleaseApp[], env: ReleaseEnv, message: stri
 	// 1. Upload gradual candidates, and create missing stage Workers.
 	for (const { a, previous, migrationTag, args } of plans) {
 		if (previous === null) {
+			selectDiscoveryWriter(run, env, a.app, a.cwd, null);
 			const candidate = parseVersionId(run(a.cwd, ['deploy', ...args, '--message', `${message} (bootstrap)`]));
+			selectDiscoveryWriter(run, env, a.app, a.cwd, candidate);
 			released.set(a.app, { app: a.app, worker: a.worker, previous, candidate });
 			log(`${a.worker}: created with ${candidate} (bootstrap)`);
 		} else if (migrationTag) {
@@ -240,6 +252,7 @@ export async function promote(apps: ReleaseApp[], env: ReleaseEnv, message: stri
 		// Reverse release order: front ends first, so a new front end never calls an old API
 		for (const { r, a } of [...gradual].reverse()) {
 			try {
+				selectDiscoveryWriter(run, env, a.app, a.cwd, r.previous);
 				run(a.cwd, ['rollback', r.previous!, '--name', a.worker, '-y', '--message', `auto-rollback: ${reason}`.slice(0, 100)]);
 				log(`${a.worker}: rolled back to ${r.previous}`);
 			} catch (error) {
@@ -294,8 +307,10 @@ export async function promote(apps: ReleaseApp[], env: ReleaseEnv, message: stri
 		// Cloudflare must deploy the export and migration atomically. These workers
 		// serve immediately, while the other candidates are still at 0%.
 		for (const { a, previous, migrationTag, args } of migrating) {
+			selectDiscoveryWriter(run, env, a.app, a.cwd, null);
 			migrationAttempts.push(a.worker);
 			const candidate = parseVersionId(run(a.cwd, ['deploy', ...args, '--message', `${message} (DO migration ${migrationTag})`]));
+			selectDiscoveryWriter(run, env, a.app, a.cwd, candidate);
 			released.set(a.app, { app: a.app, worker: a.worker, previous, candidate, migrationTag: migrationTag! });
 			log(`${a.worker}: deployed ${candidate} with Durable Object migration ${migrationTag}; fix forward across this migration`);
 		}
@@ -311,6 +326,7 @@ export async function promote(apps: ReleaseApp[], env: ReleaseEnv, message: stri
 	// 3. 100% traffic, triggers (crons, custom domains), and the smoke a user would see
 	try {
 		for (const { r, a } of gradual) {
+			selectDiscoveryWriter(run, env, a.app, a.cwd, r.candidate);
 			run(a.cwd, ['versions', 'deploy', `${r.candidate}@100%`, ...a.configArgs, '-y', '--message', message]);
 			run(a.cwd, ['triggers', 'deploy', ...a.configArgs]);
 			// Information only: an unreadable setting never fails a release
