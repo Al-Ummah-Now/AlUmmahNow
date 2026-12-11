@@ -1,9 +1,10 @@
 /**
  * Guard: standalone Playwright release suites (local-e2e.yml webkit, release-e2e.yml,
  * prod-signed-in.yml, upload-formats-qa.yml) copy apps/web/e2e/release into a temp folder
- * outside the monorepo. Every relative runtime import outside e2e/release/ (and transitively
- * from those helpers) must be explicitly copied by every workflow, and specs that run in a
- * standalone suite must import only Node builtins and @playwright/test.
+ * outside the monorepo. Every relative runtime import (static import/export, dynamic import(),
+ * or require()) reached from a workflow's copied entrypoints must be copied to the matching
+ * path inside $SUITE by an actual `cp` command in that workflow, and standalone-run specs must
+ * import only Node builtins and @playwright/test.
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,24 +15,48 @@ import { SPEC_PLACEMENT } from '../../../apps/web/e2e/test-utils/placement.ts';
 const ROOT = join(import.meta.dirname, '..', '..', '..');
 const WEB = join(ROOT, 'apps/web');
 
-const WORKFLOWS = [
-  '.github/workflows/local-e2e.yml',
-  '.github/workflows/release-e2e.yml',
-  '.github/workflows/prod-signed-in.yml',
-  '.github/workflows/upload-formats-qa.yml',
-] as const;
+interface WorkflowSuiteSpec {
+  workflow: string;
+  suiteMarker: string;
+  stripPrefix: string;
+  entries: string[];
+}
 
-const ENTRY_FILES = [
-  'playwright.release.config.ts',
-  'playwright.formats-qa.config.ts',
+const WORKFLOW_SUITES: readonly WorkflowSuiteSpec[] = [
+  {
+    workflow: '.github/workflows/local-e2e.yml',
+    suiteMarker: 'SUITE="$RUNNER_TEMP/webkit-suite"',
+    stripPrefix: '',
+    entries: ['playwright.release.config.ts', ...tsFilesIn('e2e/release')],
+  },
+  {
+    workflow: '.github/workflows/release-e2e.yml',
+    suiteMarker: 'SUITE="$RUNNER_TEMP/release-e2e"',
+    stripPrefix: 'apps/web/',
+    entries: ['playwright.release.config.ts', ...tsFilesIn('e2e/release')],
+  },
+  {
+    workflow: '.github/workflows/prod-signed-in.yml',
+    suiteMarker: 'SUITE="$RUNNER_TEMP/release-e2e"',
+    stripPrefix: 'apps/web/',
+    entries: ['playwright.release.config.ts', ...tsFilesIn('e2e/release')],
+  },
+  {
+    workflow: '.github/workflows/upload-formats-qa.yml',
+    suiteMarker: 'SUITE="$RUNNER_TEMP/formats-e2e"',
+    stripPrefix: 'apps/web/',
+    entries: ['playwright.formats-qa.config.ts', ...tsFilesIn('e2e/manual'), ...tsFilesIn('e2e/release')],
+  },
 ];
 
 // Kept in step with ALL_BROWSERS in apps/web/playwright.release.config.ts
 const ALL_BROWSERS =
   /(anonymous-console|arabic-hydration|realtime-toasts|admin-content|embed-frame-sound|autofill-forms|studio-[\w-]+)\.spec\.ts$/;
 
-const IMPORT_RE =
+const STATIC_IMPORT_RE =
   /^\s*(?:import|export)\s+(?!type\b)(?:[^;'"]*?\s+from\s+)?['"]([^'"]+)['"]/gm;
+const DYNAMIC_IMPORT_RE = /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
+const REQUIRE_RE = /\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
 
 const NODE_BUILTINS = new Set([
   'assert',
@@ -86,9 +111,11 @@ function resolveTsTarget(fromFile: string, specifier: string): string {
 function runtimeImports(relFile: string): string[] {
   const source = stripComments(readFileSync(join(WEB, relFile), 'utf8'));
   const specs: string[] = [];
-  for (const match of source.matchAll(IMPORT_RE)) {
-    const spec = match[1];
-    if (spec) specs.push(spec);
+  for (const re of [STATIC_IMPORT_RE, DYNAMIC_IMPORT_RE, REQUIRE_RE]) {
+    for (const match of source.matchAll(re)) {
+      const spec = match[1];
+      if (spec) specs.push(spec);
+    }
   }
   return specs;
 }
@@ -100,32 +127,78 @@ function isStandaloneSpec(relFile: string): boolean {
   return placement === 'deployed';
 }
 
-describe('standalone release E2E suite', () => {
-  const allSeeds = [...ENTRY_FILES, ...tsFilesIn('e2e/release'), ...tsFilesIn('e2e/manual')];
-  const standaloneSeeds = allSeeds.filter(isStandaloneSpec);
+/**
+ * Extract the exact files and recursive directories copied into $SUITE by the workflow block
+ * starting at `suiteMarker`. Comments and unrelated lines are ignored; each `cp` command's
+ * source paths are mapped to their destination path inside $SUITE.
+ */
+function parseCopiedSuitePaths(workflowContent: string, suiteMarker: string, stripPrefix: string): {
+  files: Set<string>;
+  dirs: Set<string>;
+} {
+  const lines = workflowContent.split('\n');
+  const startIdx = lines.findIndex((line) => line.includes(suiteMarker));
+  assert.notEqual(startIdx, -1, `Could not find "${suiteMarker}"`);
 
-  const visitedAll = new Set<string>();
-  const externalFiles = new Set<string>();
-  const queueAll = [...allSeeds];
-  while (queueAll.length > 0) {
-    const current = queueAll.pop()!;
-    if (visitedAll.has(current)) continue;
-    visitedAll.add(current);
+  const baseIndent = lines[startIdx]!.match(/^(\s*)/)?.[1].length ?? 0;
+  const files = new Set<string>();
+  const dirs = new Set<string>();
 
-    for (const spec of runtimeImports(current)) {
-      if (!spec.startsWith('.')) continue;
-      const target = resolveTsTarget(current, spec);
-      const insideCopiedTree =
-        target.startsWith('e2e/release/') ||
-        target.startsWith('e2e/manual/') ||
-        target.startsWith('e2e/test-fixtures/') ||
-        ENTRY_FILES.includes(target);
-      if (!insideCopiedTree) {
-        externalFiles.add(target);
+  for (let i = startIdx + 1; i < lines.length; i++) {
+    const raw = lines[i]!;
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const indent = raw.match(/^(\s*)/)?.[1].length ?? 0;
+    if (indent < baseIndent) break;
+    if (trimmed.startsWith('#')) continue;
+    // Strip inline shell comments outside quotes
+    const cmd = trimmed.replace(/\s+#.*$/, '').trim();
+    if (!cmd.startsWith('cp ')) continue;
+
+    const tokens = cmd.split(/\s+/).slice(1);
+    const recursive = tokens.includes('-R') || tokens.includes('-r');
+    const args = tokens.filter((t) => !t.startsWith('-'));
+    if (args.length < 2) continue;
+
+    const destToken = args[args.length - 1]!.replace(/^["']|["']$/g, '');
+    if (!destToken.startsWith('$SUITE/')) continue;
+    const destDir = destToken.slice('$SUITE/'.length).replace(/\/+$/, '');
+
+    for (const srcRaw of args.slice(0, -1)) {
+      const src = srcRaw.replace(/^["']|["']$/g, '');
+      const relSrc = stripPrefix && src.startsWith(stripPrefix) ? src.slice(stripPrefix.length) : src;
+      const base = relSrc.split('/').pop()!;
+      const destPath = normalize(destDir ? `${destDir}/${base}` : base);
+      // Only count copies that land at the same relative path under $SUITE as under apps/web
+      if (destPath !== normalize(relSrc)) continue;
+      if (recursive) {
+        dirs.add(`${destPath}/`);
+      } else {
+        files.add(destPath);
       }
-      queueAll.push(target);
     }
   }
+
+  return { files, dirs };
+}
+
+function isCopiedIntoSuite(relFile: string, copied: { files: Set<string>; dirs: Set<string> }): boolean {
+  const norm = normalize(relFile);
+  if (copied.files.has(norm)) return true;
+  for (const dir of copied.dirs) {
+    if (norm.startsWith(dir)) return true;
+  }
+  return false;
+}
+
+describe('standalone release E2E suite', () => {
+  const allSeeds = [
+    'playwright.release.config.ts',
+    'playwright.formats-qa.config.ts',
+    ...tsFilesIn('e2e/release'),
+    ...tsFilesIn('e2e/manual'),
+  ];
+  const standaloneSeeds = allSeeds.filter(isStandaloneSpec);
 
   const visitedStandalone = new Set<string>();
   const unexpectedPackages: string[] = [];
@@ -153,14 +226,35 @@ describe('standalone release E2E suite', () => {
     assert.deepEqual(unexpectedPackages, []);
   });
 
-  for (const workflow of WORKFLOWS) {
-    it(`${workflow} copies every helper imported by the standalone release suite`, () => {
-      const content = readFileSync(join(ROOT, workflow), 'utf8');
-      const missing = [...externalFiles].sort().filter((file) => !content.includes(file));
+  for (const suite of WORKFLOW_SUITES) {
+    it(`${suite.workflow} copies every relative import reached by its standalone suite`, () => {
+      const content = readFileSync(join(ROOT, suite.workflow), 'utf8');
+      const copied = parseCopiedSuitePaths(content, suite.suiteMarker, suite.stripPrefix);
+
+      const visited = new Set<string>();
+      const missing = new Set<string>();
+      const queue = [...suite.entries];
+      while (queue.length > 0) {
+        const current = queue.pop()!;
+        if (visited.has(current)) continue;
+        visited.add(current);
+        if (!isCopiedIntoSuite(current, copied)) {
+          missing.add(current);
+        }
+        for (const spec of runtimeImports(current)) {
+          if (!spec.startsWith('.')) continue;
+          const target = resolveTsTarget(current, spec);
+          if (!isCopiedIntoSuite(target, copied)) {
+            missing.add(target);
+          }
+          queue.push(target);
+        }
+      }
+
       assert.deepEqual(
-        missing,
+        [...missing].sort(),
         [],
-        `${workflow} must copy these files into $SUITE so standalone Playwright runs can resolve them`,
+        `${suite.workflow} must copy these files to the matching paths inside $SUITE`,
       );
     });
   }
