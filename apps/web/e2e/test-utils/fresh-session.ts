@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import { chromium } from '@playwright/test';
 import { AUTH_STATE, type AuthUser } from './auth-state';
-import { browserSessionValue, isSessionCookieName } from './browser-session';
+import { browserSessionValue, isSessionCookieName, LEGACY_RETIRED_COOKIE } from './browser-session';
 import { signInWebSession, webAuthConfig, type ExpectedChannel } from './session-login';
 import { sessionChunkName, splitSessionValue } from '../../src/lib/auth/session-cookie';
 import { e2eUserPassword } from './user-password';
@@ -178,7 +178,7 @@ export async function ensureFreshSession(file: string): Promise<void> {
       value: parsed.encoded ? encodeURIComponent(chunk) : chunk,
     }));
     parsed.state.cookies = [
-      ...parsed.state.cookies.filter((c) => !isSessionCookieName(c.name)),
+      ...parsed.state.cookies.filter((c) => !isSessionCookieName(c.name) && c.name !== LEGACY_RETIRED_COOKIE),
       ...chunks,
     ];
     const tmp = `${file}.${process.pid}.tmp`;

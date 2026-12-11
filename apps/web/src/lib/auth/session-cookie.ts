@@ -468,16 +468,11 @@ export function readSessionValue(jar: CookieJar): string | undefined {
   const activeTimes = new Map<string, number>();
   let maxUnusableActiveAt = -1;
 
-  for (const [id, grant] of grants) {
+  for (const { id, grant } of entries) {
     if (grant === 'legacy') {
       if (legacyParsed.corrupt) {
         maxUnusableActiveAt = Math.max(maxUnusableActiveAt, Math.max(1, readLegacyMetaActiveAt(jar, id)));
-        continue;
-      }
-      if (legacyParsed.data && Object.hasOwn(legacyParsed.data.accounts, id)) {
-        accounts[id] = legacyParsed.data.accounts[id];
-        activeTimes.set(id, grantActiveAt(jar, 'legacy', id, legacyParsed.data));
-      } else {
+      } else if (!legacyParsed.data || !Object.hasOwn(legacyParsed.data.accounts, id)) {
         const legacyOverride = readLegacyMetaActiveAt(jar, id);
         if (legacyOverride > 0) maxUnusableActiveAt = Math.max(maxUnusableActiveAt, legacyOverride);
       }
@@ -486,20 +481,31 @@ export function readSessionValue(jar: CookieJar): string | undefined {
     const { auth, corrupt: authCorrupt } = readStoredAuth(jar, grant, id);
     const { meta, corrupt: metaCorrupt } = readStoredMeta(jar, grant, id);
     if (!auth) {
-      // Missing or corrupt credentials for a grant whose metadata shows it was
-      // active (or whose metadata is also unreadable) must block silent promotion
-      // of another account before revocation checks run.
+      // Missing or corrupt credentials for any grant (including a newer
+      // duplicate grant for the same user) whose metadata shows it was active
+      // must block silent promotion of another account before revocation checks.
       const at = meta && typeof meta.activeAt === 'number' && Number.isFinite(meta.activeAt)
         ? meta.activeAt
         : (authCorrupt || metaCorrupt ? Number.POSITIVE_INFINITY : 0);
       if (at > 0) maxUnusableActiveAt = Math.max(maxUnusableActiveAt, at);
-      continue;
-    }
-    accounts[id] = combineAccount(auth, meta);
-    activeTimes.set(id, typeof meta?.activeAt === 'number' && Number.isFinite(meta.activeAt) ? meta.activeAt : 0);
-    if (metaCorrupt) {
+    } else if (metaCorrupt) {
       maxUnusableActiveAt = Math.max(maxUnusableActiveAt, Number.POSITIVE_INFINITY);
     }
+  }
+
+  for (const [id, grant] of grants) {
+    if (grant === 'legacy') {
+      if (!legacyParsed.corrupt && legacyParsed.data && Object.hasOwn(legacyParsed.data.accounts, id)) {
+        accounts[id] = legacyParsed.data.accounts[id];
+        activeTimes.set(id, grantActiveAt(jar, 'legacy', id, legacyParsed.data));
+      }
+      continue;
+    }
+    const { auth } = readStoredAuth(jar, grant, id);
+    if (!auth) continue;
+    const { meta } = readStoredMeta(jar, grant, id);
+    accounts[id] = combineAccount(auth, meta);
+    activeTimes.set(id, typeof meta?.activeAt === 'number' && Number.isFinite(meta.activeAt) ? meta.activeAt : 0);
   }
 
   // Keep indexed sessions distinct from "no session" even when all payloads are
@@ -723,6 +729,9 @@ export function sessionCookieChanges(
     for (const { id, grant } of allEntries) {
       if (Object.hasOwn(data.accounts, id) && !signedIn.has(id) && grantById.get(id) !== grant) {
         preserveGrantCookies(jar, desired, id, grant);
+        if (grant === 'legacy' && legacy && Object.hasOwn(legacy.accounts, id)) {
+          legacyAccounts[id] = legacy.accounts[id];
+        }
       }
     }
   }
@@ -764,10 +773,10 @@ export function sessionCookieChanges(
       }
     }
   }
-  // If we are removing the last legacy cookie with no accounts remaining, leave
-  // a tombstone outliving any 30-day legacy cookie so a late pre-migration
-  // refresh cannot restore it.
-  if (!accountEntries.length && jar.get(SESSION_COOKIE_NAME) !== undefined) {
+  // Whenever the last legacy account leaves the aggregate cookie, set the
+  // 31-day tombstone so even if remaining indexed accounts sign out before an
+  // in-flight pre-migration refresh lands, that refresh cannot restore it.
+  if (!Object.keys(legacyAccounts).length && jar.get(SESSION_COOKIE_NAME) !== undefined) {
     changes.set(LEGACY_RETIRED_COOKIE, '1');
   }
   return changes;

@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { BrowserContextOptions } from '@playwright/test';
-import { browserSessionValue, isSessionCookieName } from './browser-session';
+import { browserSessionValue, isSessionCookieName, LEGACY_RETIRED_COOKIE } from './browser-session';
 import { sessionChunkName, splitSessionValue } from '../../src/lib/auth/session-cookie';
 
 /**
@@ -151,7 +151,7 @@ export function combinedSessionState(primary: AuthUser, secondary: AuthUser): St
     // primary user inactive there, so every later spec on that user was
     // signed out once its stored token expired (no silent sign-in back).
     cookies: [
-      ...base.cookies.filter((c) => !isAuthServerCookie(c) && !isSessionCookieName(c.name)),
+      ...base.cookies.filter((c) => !isAuthServerCookie(c) && !isSessionCookieName(c.name) && c.name !== LEGACY_RETIRED_COOKIE),
       ...chunks,
     ],
   };
