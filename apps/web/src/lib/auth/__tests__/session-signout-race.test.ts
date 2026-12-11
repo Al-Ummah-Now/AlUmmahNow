@@ -89,7 +89,10 @@ async function request<T>(work: () => Promise<T>): Promise<T> {
 }
 
 function browserSession(): SessionData | null {
-  const value = readSessionValue({ get: (name: string) => (browser.has(name) ? { value: browser.get(name) as string } : undefined) });
+  const value = readSessionValue({
+    get: name => browser.has(name) ? { value: browser.get(name)! } : undefined,
+    getAll: () => Array.from(browser, ([name, value]) => ({ name, value })),
+  });
   return value ? (JSON.parse(value) as SessionData) : null;
 }
 
@@ -163,12 +166,42 @@ describe('a sign-in while an older refresh is in flight', () => {
 });
 
 describe('concurrent membership changes', () => {
-  it('a delayed sign-out of the last observed account preserves a later sign-in', async () => {
+  it.each(['indexed', 'legacy'])('a delayed sign-out of the last observed account preserves a later sign-in (%s)', async (layout) => {
     await signIn('uA', jwt('uA', Date.now(), 15 * MINUTE), 'rA');
+    if (layout === 'legacy') storeBrowserSession(browserSession()!);
     const older = start(() => SessionManager.removeAccount('uA'));
     await older.done;
     await signIn('uB', jwt('uB', Date.now(), 15 * MINUTE), 'rB');
     older.respond();
+    expect((await request(() => SessionManager.getActiveSession()))?.userId).toBe('uB');
+    expect((await request(() => SessionManager.getAllSessions())).map(a => a.userId)).toEqual(['uB']);
+  });
+
+  it('a pre-migration legacy refresh landing after sign-out and a new sign-in does not restore the old account', async () => {
+    await signIn('uA', jwt('uA', Date.now() - 14 * MINUTE, 15 * MINUTE), 'rA');
+    storeBrowserSession(browserSession()!);
+    global.fetch = async () => Response.json({
+      access_token: jwt('uA', Date.now(), 15 * MINUTE),
+      refresh_token: 'rA-rotated',
+      expires_in: 900,
+    });
+    const stale = start(() => SessionManager.ensureFreshActiveSession());
+    await stale.done;
+    await request(() => SessionManager.removeAccount('uA'));
+    await signIn('uB', jwt('uB', Date.now(), 15 * MINUTE), 'rB');
+    stale.respond();
+
+    expect(Object.keys(browserSession()!.accounts)).toEqual(['uB']);
+    expect((await request(() => SessionManager.getActiveSession()))?.userId).toBe('uB');
+  });
+
+  it('a truncated legacy cookie does not hide another indexed account', async () => {
+    await signIn('uA', jwt('uA', Date.now(), 15 * MINUTE), 'rA');
+    storeBrowserSession(browserSession()!);
+    await signIn('uB', jwt('uB', Date.now(), 15 * MINUTE), 'rB');
+    browser.set('al_ummah_session', '{truncated');
+
+    expect(Object.keys(browserSession()!.accounts)).toEqual(['uB']);
     expect((await request(() => SessionManager.getActiveSession()))?.userId).toBe('uB');
   });
 });

@@ -314,7 +314,7 @@ export class SessionManager {
   /**
    * Save session data to cookies
    */
-  private static async setSessionData(data: SessionData | null, changeMembership = false): Promise<void> {
+  private static async setSessionData(data: SessionData | null): Promise<void> {
     const cookieStore = await cookies();
     const present = presentSessionCookieNames(cookieStore);
 
@@ -355,7 +355,7 @@ export class SessionManager {
       return;
     }
 
-    applyCookieChanges(cookieStore, sessionCookieChanges(cookieStore, data, signedIn, changeMembership), sessionCookieOptions(await requestHost()));
+    applyCookieChanges(cookieStore, sessionCookieChanges(cookieStore, data, signedIn), sessionCookieOptions(await requestHost()));
   }
 
   private static parseSessionCookie(value: string | undefined): SessionData | null {
@@ -637,7 +637,7 @@ export class SessionManager {
       }
     }
 
-    await this.setSessionData(sessionData, true);
+    await this.setSessionData(sessionData);
     return true;
   }
 

@@ -133,7 +133,10 @@ it('reuses the session token inside the default two-minute refresh window, then 
     body: 'grant_type=refresh_token&refresh_token=refresh-a',
   }));
   expect(fetchMock).toHaveBeenLastCalledWith(ticketUrl, ticketRequest(rotatedToken));
-  const saved = JSON.parse(readSessionValue({get: (n) => jar.has(n) ? {value: jar.get(n)!} : undefined})!) as SessionData;
+  const saved = JSON.parse(readSessionValue({
+    get: name => jar.has(name) ? { value: jar.get(name)! } : undefined,
+    getAll: () => Array.from(jar, ([name, value]) => ({ name, value })),
+  })!) as SessionData;
   expect(saved.accounts['account-a']).toMatchObject({
     accessToken: rotatedToken,
     refreshToken: 'rotated-a',

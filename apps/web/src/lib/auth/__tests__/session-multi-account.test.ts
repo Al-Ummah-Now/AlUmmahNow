@@ -106,7 +106,7 @@ describe('session cookie with several accounts', () => {
     for (let i = 0; i < 10; i++) await signIn(`usr_${i}`);
 
     expect(Math.max(...Object.values(wireSizes()))).toBeLessThanOrEqual(BROWSER_COOKIE_LIMIT);
-    expect(jar.size).toBeLessThanOrEqual(12);
+    expect(jar.size).toBe(21);
     expect(Object.values(wireSizes()).reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(12 * 3900);
     expect((await SessionManager.getAllSessions()).length).toBe(10);
   });
@@ -128,7 +128,7 @@ describe('session cookie with several accounts', () => {
     const left = await SessionManager.getAllSessions();
     expect(left.map((a) => a.userId)).toEqual(['usr_b']);
     expect(left[0].isActive).toBe(true);
-    // Back to one cookie: the extra chunks are gone
+    // One grant, its payload and the active selection remain.
     expect(jar.size).toBe(3);
   });
 
