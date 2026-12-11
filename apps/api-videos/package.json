@@ -40,7 +40,7 @@
     "@types/node": "24.10.0",
     "@types/sanitize-html": "^2.16.2",
     "@types/service-worker-mock": "^2.0.1",
-    "tsx": "^4.19.2",
+    "tsx": "^4.23.15",
     "typescript": "5.9.3",
     "wrangler": "^4.108.0"
   }

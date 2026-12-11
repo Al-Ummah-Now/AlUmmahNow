@@ -131,8 +131,8 @@
     "check:committed-secrets": "node scripts/check-committed-secrets.mjs"
   },
   "devDependencies": {
-    "tsx": "^4.20.6",
-    "turbo": "^2.11.13",
+    "tsx": "^4.23.15",
+    "turbo": "^2.11.14",
     "typescript": "5.9.3",
     "wrangler": "^4.108.0"
   },
