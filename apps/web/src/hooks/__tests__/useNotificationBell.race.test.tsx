@@ -389,9 +389,154 @@ describe('useNotificationBell async mutation races', () => {
     });
 
     expect(result.current.menuOpen).toBe('read');
-    expect(result.current.unreadCount).toBe(6);
-    expect(result.current.unseenCount).toBe(6);
+    expect(result.current.unreadCount).toBe(5);
+    expect(result.current.unseenCount).toBe(5);
     expect(result.current.latest.map((i) => i.id)).toEqual(['rt-early']);
+    unmount();
+  });
+
+  it('does not mark a newer realtime notification read when reopening the menu while markAllRead is pending', async () => {
+    mockCounts.mockResolvedValueOnce({ unreadCount: 1, unseenCount: 0, menuOpen: 'seen' });
+    const readAllReq = deferred<{ updated: number; unreadCount: number; unseenCount: number } | null>();
+    const reopenListReq = deferred<NotificationPage | null>();
+    mockMarkAllRead.mockReturnValueOnce(readAllReq.promise);
+    mockList.mockReturnValueOnce(reopenListReq.promise);
+    mockMarkSeen.mockResolvedValueOnce({ unreadCount: 1, unseenCount: 0, menuOpen: 'seen', readIds: [] });
+
+    const { result, unmount } = renderHook(() => useNotificationBell('race-allread-newer'));
+    await waitFor(() => expect(result.current.unreadCount).toBe(1));
+
+    let readAllDone!: Promise<void>;
+    let reopenDone!: Promise<void>;
+    act(() => {
+      readAllDone = result.current.markAllRead();
+      pushRealtimeNotif('race-allread-newer', 'newer-1');
+      reopenDone = result.current.menuOpened();
+    });
+
+    await act(async () => {
+      readAllReq.resolve({ updated: 1, unreadCount: 0, unseenCount: 0 });
+      await readAllDone;
+    });
+
+    await act(async () => {
+      reopenListReq.resolve(makePage([makeItem('newer-1', false), makeItem('old-1', true)], 1, 1, 'seen'));
+      await reopenDone;
+    });
+
+    expect(result.current.unreadCount).toBe(1);
+    expect(result.current.latest.map((i) => [i.id, i.isRead])).toEqual([
+      ['newer-1', false],
+      ['old-1', true],
+    ]);
+    unmount();
+  });
+
+  it('keeps unreadCount accurate when initial counts(0) resolves after realtime A, markRead(A), and realtime B', async () => {
+    const countsReq = deferred<{ unreadCount: number; unseenCount: number; menuOpen: NotificationMenuOpenMode } | null>();
+    const readReq = deferred<{ updated: number; unreadCount: number; unseenCount: number } | null>();
+    mockCounts.mockReturnValueOnce(countsReq.promise);
+    mockMarkRead.mockReturnValueOnce(readReq.promise);
+
+    const { result, unmount } = renderHook(() => useNotificationBell('race-counts-read-ab'));
+
+    let readDone!: Promise<void>;
+    act(() => {
+      pushRealtimeNotif('race-counts-read-ab', 'not-a');
+      readDone = result.current.markRead('not-a');
+      pushRealtimeNotif('race-counts-read-ab', 'not-b');
+    });
+
+    await act(async () => {
+      readReq.resolve({ updated: 1, unreadCount: 1, unseenCount: 1 });
+      await readDone;
+    });
+
+    expect(result.current.unreadCount).toBe(1);
+
+    await act(async () => {
+      countsReq.resolve({ unreadCount: 0, unseenCount: 0, menuOpen: 'seen' });
+    });
+
+    expect(result.current.unreadCount).toBe(1);
+    expect(result.current.latest.map((i) => [i.id, i.isRead])).toEqual([
+      ['not-b', false],
+      ['not-a', true],
+    ]);
+    unmount();
+  });
+
+  it('does not double-count when initial counts already includes a realtime notification', async () => {
+    const countsReq = deferred<{ unreadCount: number; unseenCount: number; menuOpen: NotificationMenuOpenMode } | null>();
+    mockCounts.mockReturnValueOnce(countsReq.promise).mockResolvedValueOnce({ unreadCount: 1, unseenCount: 1, menuOpen: 'seen' });
+
+    const { result, unmount } = renderHook(() => useNotificationBell('race-counts-no-double'));
+
+    act(() => {
+      pushRealtimeNotif('race-counts-no-double', 'only-one');
+    });
+    expect(result.current.unreadCount).toBe(1);
+    expect(result.current.unseenCount).toBe(1);
+
+    await act(async () => {
+      countsReq.resolve({ unreadCount: 1, unseenCount: 1, menuOpen: 'seen' });
+    });
+
+    expect(result.current.unreadCount).toBe(1);
+    expect(result.current.unseenCount).toBe(1);
+    unmount();
+  });
+
+  it('keeps unreadCount accurate when a realtime notification arrives during markUnread', async () => {
+    mockCounts.mockResolvedValueOnce({ unreadCount: 1, unseenCount: 0, menuOpen: 'seen' });
+    const unreadReq = deferred<{ updated: number; unreadCount: number; unseenCount: number } | null>();
+    mockList.mockResolvedValueOnce(makePage([makeItem('u-read', true), makeItem('u-unread', false)], 1, 0));
+    mockMarkUnread.mockReturnValueOnce(unreadReq.promise);
+
+    const { result, unmount } = renderHook(() => useNotificationBell('race-rt-markunread'));
+    await waitFor(() => expect(result.current.unreadCount).toBe(1));
+    await act(async () => {
+      await result.current.loadLatest();
+    });
+
+    let unreadDone!: Promise<void>;
+    act(() => {
+      unreadDone = result.current.markUnread('u-read');
+      pushRealtimeNotif('race-rt-markunread', 'u-new');
+    });
+
+    await act(async () => {
+      unreadReq.resolve({ updated: 1, unreadCount: 2, unseenCount: 0 });
+      await unreadDone;
+    });
+
+    expect(result.current.unreadCount).toBe(3);
+    expect(result.current.latest.map((i) => [i.id, i.isRead])).toEqual([
+      ['u-new', false],
+      ['u-read', false],
+      ['u-unread', false],
+    ]);
+    unmount();
+  });
+
+  it('resyncs the badge when markSeen fails in seen mode', async () => {
+    mockCounts.mockResolvedValueOnce({ unreadCount: 2, unseenCount: 2, menuOpen: 'seen' });
+    const firstList = makePage([makeItem('seen-1'), makeItem('seen-2')], 2, 2, 'seen');
+    const resyncList = makePage([makeItem('seen-1'), makeItem('seen-2')], 2, 2, 'seen');
+    mockList.mockResolvedValueOnce(firstList).mockResolvedValueOnce(resyncList);
+    mockMarkSeen.mockResolvedValueOnce(null);
+
+    const { result, unmount } = renderHook(() => useNotificationBell('race-seen-mode-fail'));
+    await waitFor(() => expect(result.current.unseenCount).toBe(2));
+
+    await act(async () => {
+      await result.current.menuOpened();
+    });
+
+    await waitFor(() => {
+      expect(result.current.unseenCount).toBe(2);
+      expect(result.current.unreadCount).toBe(2);
+    });
     unmount();
   });
 
