@@ -135,8 +135,8 @@ export function useTranslationsQuery(locale: SupportedLanguage) {
     gcTime: 1000 * 60 * 60 * 24,
     // Don't refetch on window focus - WebSocket handles real-time updates
     refetchOnWindowFocus: false,
-    // Refetch on reconnect to sync any missed updates while offline
-    refetchOnReconnect: true,
+    // Refetch on reconnect to sync any missed updates while offline (even with staleTime: Infinity)
+    refetchOnReconnect: "always",
     // Use static translations as initial/placeholder data for instant load
     placeholderData: staticTranslations,
   });

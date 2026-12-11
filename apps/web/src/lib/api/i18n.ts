@@ -42,7 +42,9 @@ export async function getTranslations(
     const apiUrl = getApiUrl();
     logger.debug('i18n API fetch', { locale, apiUrl });
     const response = await fetch(`${apiUrl}/api/i18n/translations/${locale}`, {
-      cache: "no-cache",
+      // Browsers revalidate via ETag (`no-cache`); Cloudflare Workers reject `no-cache`,
+      // so server-side calls use `no-store` instead.
+      cache: typeof window === "undefined" ? "no-store" : "no-cache",
       headers: {
         Accept: "application/json",
       },

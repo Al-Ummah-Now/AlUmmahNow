@@ -88,16 +88,17 @@ describe('GET /api/i18n/translations: repo text reaches an existing store (#982)
 			'translations/en.json': { version: '1.0.1', locale: 'en', updatedAt: 'x', translations: {}, overrides: [] },
 		});
 		const first = await get(bucket, 'en');
-		assert.match(first.etag ?? '', /^v\d+-[0-9a-z]+$/);
+		assert.match(first.etag ?? '', /^"v\d+-[0-9a-z]+"$/);
 		assert.equal(first.cacheControl, 'public, max-age=0, must-revalidate');
 		const again = await get(bucket, 'en', { 'if-none-match': first.etag! });
 		assert.equal(again.status, 304);
 		assert.equal(again.cacheControl, 'public, max-age=0, must-revalidate');
-		const raw = await get(bucket, 'en', { 'if-none-match': first.etag!.split('-')[0] });
+		const bareStoreTag = first.etag!.slice(1, -1).split('-')[0];
+		const raw = await get(bucket, 'en', { 'if-none-match': `"${bareStoreTag}"` });
 		assert.equal(raw.status, 200, 'the bare R2 etag of an older build no longer matches');
 	});
 
-	it('sends must-revalidate on 200/304, matches raw/quoted/weak/multi-value If-None-Match, and invalidates immediately on R2 update (#1919)', async () => {
+	it('sends must-revalidate on 200/304, parses RFC 9110 If-None-Match tags, and invalidates immediately on R2 update (#1919)', async () => {
 		const bucket = new MemoryBucket({
 			'translations/en.json': {
 				version: '1.0.1',
@@ -113,13 +114,15 @@ describe('GET /api/i18n/translations: repo text reaches an existing store (#982)
 		assert.equal(first.cacheControl, 'public, max-age=0, must-revalidate');
 		assert.equal(first.body.result.translations.common.save, 'Save v1');
 		const etag = first.etag!;
+		const bare = etag.slice(1, -1);
 
 		for (const header of [
 			etag,
-			`"${etag}"`,
-			`W/"${etag}"`,
-			`"stale-1", W/"${etag}", "stale-2"`,
-			`stale-1, ${etag}`,
+			bare,
+			`W/${etag}`,
+			`"stale-1", W/${etag}, "stale-2"`,
+			`stale-1, ${bare}`,
+			'*',
 		]) {
 			const res = await get(bucket, 'en', { 'if-none-match': header });
 			assert.equal(res.status, 304, `expected 304 for If-None-Match: ${header}`);
@@ -127,6 +130,16 @@ describe('GET /api/i18n/translations: repo text reaches an existing store (#982)
 			assert.equal(res.cacheControl, 'public, max-age=0, must-revalidate');
 			assert.equal(res.body, null);
 		}
+
+		// Quoted tags containing commas and `*` must NOT be split into a wildcard match (RFC 9110 §13.1.2)
+		for (const nonMatching of ['"old,*,tag"', '"stale-1", *', '"other"']) {
+			const res = await get(bucket, 'en', { 'if-none-match': nonMatching });
+			assert.equal(res.status, 200, `expected 200 for non-matching If-None-Match: ${nonMatching}`);
+		}
+
+		// Standalone `*` on a missing locale must still return 404
+		const missing = await get(bucket, 'ar', { 'if-none-match': '*' });
+		assert.equal(missing.status, 404);
 
 		// Admin updates the R2 file: ETag changes immediately, so the old ETag returns 200 with new text
 		await bucket.put(
@@ -140,7 +153,7 @@ describe('GET /api/i18n/translations: repo text reaches an existing store (#982)
 			})
 		);
 
-		const afterUpdate = await get(bucket, 'en', { 'if-none-match': `"${etag}"` });
+		const afterUpdate = await get(bucket, 'en', { 'if-none-match': etag });
 		assert.equal(afterUpdate.status, 200);
 		assert.equal(afterUpdate.cacheControl, 'public, max-age=0, must-revalidate');
 		assert.notEqual(afterUpdate.etag, etag);

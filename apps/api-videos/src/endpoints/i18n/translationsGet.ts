@@ -39,13 +39,36 @@ function normalizeEtag(tag: string): string {
     : trimmed;
 }
 
+function parseIfNoneMatchTags(header: string): string[] {
+  const tags: string[] = [];
+  let i = 0;
+  const n = header.length;
+  while (i < n) {
+    while (i < n && (header[i] === ' ' || header[i] === '\t' || header[i] === ',')) i++;
+    if (i >= n) break;
+    const start = i;
+    if (header.startsWith('W/"', i)) i += 2;
+    if (header[i] === '"') {
+      i++;
+      while (i < n && header[i] !== '"') i++;
+      if (i < n) i++;
+      tags.push(header.slice(start, i));
+    } else {
+      // Legacy bare-tag compatibility for clients holding pre-quoted ETags.
+      while (i < n && header[i] !== ',') i++;
+      const token = header.slice(start, i).trim();
+      if (token) tags.push(token);
+    }
+  }
+  return tags;
+}
+
 function matchesIfNoneMatch(header: string | undefined, etag: string): boolean {
   if (!header) return false;
+  const trimmed = header.trim();
+  if (trimmed === '*') return true;
   const target = normalizeEtag(etag);
-  return header.split(',').some((part) => {
-    const trimmed = part.trim();
-    return trimmed === '*' || (trimmed.length > 0 && normalizeEtag(trimmed) === target);
-  });
+  return parseIfNoneMatchTags(trimmed).some((tag) => tag !== '*' && normalizeEtag(tag) === target);
 }
 
 /** A short hash of this build's static translations, so the ETag changes when a deploy changes them. */
@@ -169,7 +192,7 @@ export class GetTranslationsEndpoint extends PublicRoute {
       }
 
       // Check ETag for cache validation: the stored file and this build's static text
-      const etag = `${object.etag}-${staticFingerprint(locale as SupportedLanguage)}`;
+      const etag = `"${normalizeEtag(object.etag)}-${staticFingerprint(locale as SupportedLanguage)}"`;
       if (matchesIfNoneMatch(ifNoneMatch, etag)) {
         return new Response(null, {
           status: 304,
