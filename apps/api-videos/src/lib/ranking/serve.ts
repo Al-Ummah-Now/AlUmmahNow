@@ -12,6 +12,7 @@
  * migrated yet, or no run has written the rail): callers fall back to their
  * previous index query.
  */
+import { mapVideoReads } from './videoReads';
 import type { VideoObject } from '@al-ummah/shared-types';
 import R2Repository from '../r2Repo';
 import { isVideoPubliclyVisible } from '../visibility';
@@ -131,7 +132,7 @@ export async function railPage(
 	}
 	const repo = new R2Repository<VideoObject>(env.videos);
 	const readVideo = options.readVideo ?? ((id: string) => repo.getObject(id));
-	const objects = await Promise.all(rows.map((row) => readVideo(row.video_id).catch(() => null)));
+	const objects = await mapVideoReads(rows, (row) => readVideo(row.video_id).catch(() => null));
 	const kept: RailEntry[] = [];
 	let lastPosition = after;
 	let consumed = 0;

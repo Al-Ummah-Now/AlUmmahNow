@@ -102,7 +102,7 @@ class R2Repository<T> {
     };
   }
 
-  async getObject(id: string, options?: { logLevel: 'warn' }): Promise<T | null> {
+  async getObject(id: string, options?: { logLevel: 'warn'; onRead?: (object: R2Object) => void }): Promise<T | null> {
     if (this.foreign(id)) return null;
     try {
       // R2 sometimes fails a read that succeeds a moment later (10001): retried twice, then thrown
@@ -115,6 +115,7 @@ class R2Repository<T> {
 
       try {
         const bodyContent = await object.json<T>();
+        options?.onRead?.(object);
         return bodyContent;
       } catch (error) {
         (options?.logLevel === 'warn' ? logger.warn : logger.error)(`Failed to parse object ${id} as JSON:`, error);

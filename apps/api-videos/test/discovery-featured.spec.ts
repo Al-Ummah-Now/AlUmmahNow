@@ -146,6 +146,21 @@ describe('resolveFeatured', () => {
 		assert.equal(b.video!.id, a.video!.id);
 	});
 
+	it('revalidates only the winning warm candidate and skips a video made private since ranking', async () => {
+		const { env } = await site();
+		const first = await resolveFeatured(env, 'home', guest('en'), { now: NOW });
+		assert.ok(first.video);
+		const before = env.videos.calls;
+		const warm = await resolveFeatured(env, 'home', guest('en'), { now: NOW + 1 });
+		assert.equal(warm.video?.id, first.video.id);
+		assert.equal(env.videos.calls - before, 1);
+		await env.videos.put(first.video.id, JSON.stringify({ ...first.video, isPublic: false }));
+		const next = await resolveFeatured(env, 'home', guest('en'), { now: NOW + 2 });
+		assert.equal(next.source, 'automatic');
+		assert.ok(next.video);
+		assert.notEqual(next.video.id, first.video.id);
+	});
+
 	it('Manual: the pin for this audience and language wins by priority; others see their own pin', async () => {
 		const { search, env } = await site();
 		manual(search);
