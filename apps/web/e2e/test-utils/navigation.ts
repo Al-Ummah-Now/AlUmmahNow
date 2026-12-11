@@ -1,3 +1,4 @@
+import { browserSessionValue } from './browser-session';
 import { expect, type Locator, type Page } from '@playwright/test';
 
 /**
@@ -133,17 +134,8 @@ export async function showMenuView(menu: Locator, view: 'main' | 'channel' | 'ac
 
 /** The active user and channel in this page's session cookie (null when signed out) */
 async function activeSession(page: Page): Promise<{ userId: string; channelId: string | null } | null> {
-  // Two accounts no longer fit one cookie: al_ummah_session, then .1, .2, ...
-  const jar = new Map((await page.context().cookies()).map((c) => [c.name, c.value]));
-  const first = jar.get('al_ummah_session');
-  if (!first) return null;
-  let raw = first;
-  for (let i = 1; jar.has(`al_ummah_session.${i}`); i++) raw += jar.get(`al_ummah_session.${i}`);
-  try {
-    raw = decodeURIComponent(raw);
-  } catch {
-    // not URI-encoded
-  }
+  const raw = browserSessionValue(await page.context().cookies(page.url()));
+  if (!raw) return null;
   const data = JSON.parse(raw) as { activeUserId: string; activeChannelId: string | null };
   return { userId: data.activeUserId, channelId: data.activeChannelId ?? null };
 }

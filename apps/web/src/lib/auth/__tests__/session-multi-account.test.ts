@@ -38,7 +38,7 @@ jest.mock('../revoke-on-sign-out', () => ({ revokeTokensOnSignOut: (...args: unk
 jest.mock('@/lib/logger-server', () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn(), trace: jest.fn() } }));
 
 import { SessionManager } from '../session-manager';
-import { BROWSER_COOKIE_LIMIT, SESSION_COOKIE_NAME } from '../session-cookie';
+import { BROWSER_COOKIE_LIMIT } from '../session-cookie';
 
 /** A token shaped like the issuer's: a ~700 character JWT. */
 function jwt(sub: string): string {
@@ -106,13 +106,15 @@ describe('session cookie with several accounts', () => {
     for (let i = 0; i < 10; i++) await signIn(`usr_${i}`);
 
     expect(Math.max(...Object.values(wireSizes()))).toBeLessThanOrEqual(BROWSER_COOKIE_LIMIT);
+    expect(jar.size).toBeLessThanOrEqual(12);
+    expect(Object.values(wireSizes()).reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(12 * 3900);
     expect((await SessionManager.getAllSessions()).length).toBe(10);
   });
 
-  it('keeps a single account in the one cookie it always used', async () => {
+  it('keeps a single account and its selection in bounded cookies', async () => {
     await signIn('usr_a');
 
-    expect([...jar.keys()]).toEqual([SESSION_COOKIE_NAME]);
+    expect(jar.size).toBe(3);
   });
 
   it('switching accounts works, and signing out of one keeps the other', async () => {
@@ -127,7 +129,7 @@ describe('session cookie with several accounts', () => {
     expect(left.map((a) => a.userId)).toEqual(['usr_b']);
     expect(left[0].isActive).toBe(true);
     // Back to one cookie: the extra chunks are gone
-    expect([...jar.keys()]).toEqual([SESSION_COOKIE_NAME]);
+    expect(jar.size).toBe(3);
   });
 
   it('refuses prototype keys as account ids without touching Object.prototype', async () => {

@@ -1,3 +1,4 @@
+import { browserSessionValue } from '../test-utils/browser-session';
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { consentCookie } from '../test-utils/consent';
 import { mockApi, waitForApp } from './harness';
@@ -187,8 +188,7 @@ test('the channel cache is refreshed without rendering the page again', async ({
   await waitForApp(page);
   await expect.poll(() => refreshed, { message: 'the session is refreshed', timeout: 30_000 }).toBeGreaterThan(0);
   await expect.poll(async () => {
-    const cookies = (await context.cookies()).filter((c) => c.name.startsWith('al_ummah_session')).sort((a, b) => a.name.localeCompare(b.name));
-    return decodeURIComponent(cookies.map((c) => c.value).join('')).includes('"id":"a2"');
+    return browserSessionValue(await context.cookies())?.includes('"id":"a2"') ?? false;
   }, { message: 'the cookie holds the live channels' }).toBe(true);
   expect(rendered, 'server actions that rendered the page again').toEqual([]);
 });

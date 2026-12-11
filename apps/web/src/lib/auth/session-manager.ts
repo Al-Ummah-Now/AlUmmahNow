@@ -23,13 +23,13 @@ import {
 } from '@/lib/errors/server-report';
 import { isSafeAccountKey, ownAccount } from './own-account';
 import {
-  SESSION_COOKIE_NAME,
+  applyCookieChanges,
+  MAX_ACCOUNTS,
+  sessionCookieChanges,
   deleteSessionCookies,
   presentSessionCookieNames,
   readSessionValue,
   sessionCookieOptions,
-  splitSessionValue,
-  writeSessionValue,
 } from './session-cookie';
 
 /** This request's Host header (null outside a request: the cookie then stays Secure in production). */
@@ -83,11 +83,8 @@ function combineStatuses(statuses: RevocationStatus[]): RevocationStatus {
 
 
 // Session configuration
-const MAX_ACCOUNTS = 10; // Maximum number of accounts per browser
 const COOKIE_SIZE_WARNING_THRESHOLD = 3072; // 3KB: more than one account's worth
 const COOKIE_SIZE_MAX = 4096; // 4KB: one cookie; bigger sessions are split into chunks
-/** Chunks the session may take (10 accounts take about 4) */
-const MAX_SESSION_CHUNKS = 12;
 
 // First-paint channel cache (pure, shared with the client's live list)
 export { MAX_CACHED_CHANNELS, cacheChannels, isCacheableChannel, toSessionChannel, type SessionChannel } from '../channels/session-cache';
@@ -231,7 +228,7 @@ export class SessionManager {
     // the sign-out can still land after it and restore the account. Saved
     // where cookies are writable, so the next request removes it for good.
     if ((await this.dropRevokedAccounts(sessionData)).length > 0) {
-      await this.persistIfWritable(Object.keys(sessionData.accounts).length > 0 ? sessionData : null);
+      await this.persistIfWritable(sessionData);
       if (Object.keys(sessionData.accounts).length === 0) return null;
     }
     return sessionData;
@@ -317,7 +314,7 @@ export class SessionManager {
   /**
    * Save session data to cookies
    */
-  private static async setSessionData(data: SessionData | null): Promise<void> {
+  private static async setSessionData(data: SessionData | null, changeMembership = false): Promise<void> {
     const cookieStore = await cookies();
     const present = presentSessionCookieNames(cookieStore);
 
@@ -348,11 +345,6 @@ export class SessionManager {
     // the sign-out (a refresh, a switch), and this response can land after it.
     // Every generation counts: the token as read, the cookie's, the merged one.
     await this.dropRevokedAccounts(data, storedTokens);
-    if (Object.keys(data.accounts).length === 0) {
-      deleteSessionCookies(cookieStore, present);
-      return;
-    }
-
     // Serialize to JSON
     const jsonValue = JSON.stringify(data);
 
@@ -363,13 +355,7 @@ export class SessionManager {
       return;
     }
 
-    // Check cookie size
-    this.checkCookieSize(jsonValue, data);
-
-    // Split across al_ummah_session(.N) cookies: one cookie holds about one
-    // account, and browsers silently drop a cookie over 4 KB (the switcher
-    // then showed one of two signed-in accounts)
-    writeSessionValue(cookieStore, jsonValue, present, sessionCookieOptions(await requestHost()));
+    applyCookieChanges(cookieStore, sessionCookieChanges(cookieStore, data, signedIn, changeMembership), sessionCookieOptions(await requestHost()));
   }
 
   private static parseSessionCookie(value: string | undefined): SessionData | null {
@@ -395,9 +381,9 @@ export class SessionManager {
   private static async canWriteCookies(): Promise<boolean> {
     try {
       const cookieStore = await cookies();
-      const current = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-      if (current === undefined) return false;
-      cookieStore.set(SESSION_COOKIE_NAME, current, sessionCookieOptions(await requestHost()));
+      // A read-only render rejects even deleting an absent cookie. Probe a
+      // reserved, valueless name so a late response cannot reissue any grant.
+      cookieStore.delete('al_ummah_write_probe');
       return true;
     } catch {
       return false;
@@ -417,28 +403,6 @@ export class SessionManager {
       logger.debug('[SessionManager] Session clean-up not saved (read-only cookies in this render)', {
         reason: error instanceof Error ? error.message : String(error),
       });
-    }
-  }
-
-  /**
-   * Check cookie size and warn if approaching limits
-   */
-  private static checkCookieSize(jsonValue: string, data: SessionData): void {
-    // What the browser stores: the URL-encoded value (JSON grows ~1.3x)
-    const sizeInBytes = encodeURIComponent(jsonValue).length;
-    const sizeInKB = (sizeInBytes / 1024).toFixed(2);
-    const accountCount = Object.keys(data.accounts).length;
-    const chunks = splitSessionValue(jsonValue).length;
-
-    logger.debug(`[SessionManager] Session size: ${sizeInKB} KB in ${chunks} cookie(s) | Accounts: ${accountCount}`);
-
-    if (chunks > MAX_SESSION_CHUNKS) {
-      const breakdown = this.getCookieSizeBreakdown(data);
-      logger.error(`[SessionManager] Session too large: ${sizeInKB} KB in ${chunks} cookies`, { breakdown });
-      throw new Error(
-        `Session (${sizeInKB} KB) needs ${chunks} cookies, more than ${MAX_SESSION_CHUNKS}. ` +
-        `Remove accounts or reduce data. Current accounts: ${accountCount}`
-      );
     }
   }
 
@@ -673,7 +637,7 @@ export class SessionManager {
       }
     }
 
-    await this.setSessionData(sessionData);
+    await this.setSessionData(sessionData, true);
     return true;
   }
 

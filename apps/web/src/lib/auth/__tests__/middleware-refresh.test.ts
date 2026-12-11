@@ -59,11 +59,11 @@ describe('refreshSessionCookie', () => {
     const value = await refreshSessionCookie(request, { fetchImpl: issuer.fetchImpl });
 
     expect(value).not.toBeNull();
-    const stored = JSON.parse(value as string);
+    const stored = JSON.parse(readSessionValue(request.cookies)!);
     expect(stored.accounts.u1).toMatchObject({ accessToken: fresh, refreshToken: 'r2' });
     expect(typeof stored.accounts.u1.expiresAt).toBe('number');
     // the render behind this request reads the new cookie
-    expect(JSON.parse(request.cookies.get(COOKIE)!.value).accounts.u1.refreshToken).toBe('r2');
+    expect(JSON.parse(readSessionValue(request.cookies)!).accounts.u1.refreshToken).toBe('r2');
     expect(request.headers.get('cookie')).toContain('other=1');
   });
 
@@ -73,10 +73,11 @@ describe('refreshSessionCookie', () => {
 
     const value = await refreshSessionCookie(request, { fetchImpl: issuer.fetchImpl });
 
-    expect(JSON.parse(value as string).accounts.u1.needsSignIn).toBe(true);
+    expect(JSON.parse(readSessionValue(request.cookies)!).accounts.u1.needsSignIn).toBe(true);
 
     // The next request carries that cookie: no further /token calls
-    const next = requestWith(value as string);
+    expect(value).not.toBeNull();
+    const next = request;
     expect(await refreshSessionCookie(next, { fetchImpl: issuer.fetchImpl })).toBeNull();
     expect(issuer.calls).toHaveLength(1);
   });

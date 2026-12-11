@@ -1,3 +1,4 @@
+import { isSessionCookieName } from './test-utils/browser-session';
 import { chromium, type Browser, type BrowserContext, type FullConfig, type Page } from '@playwright/test';
 import { runId } from './test-utils/run-users';
 import { webRunUserEmail } from './test-utils/web-run-users';
@@ -357,7 +358,7 @@ async function globalSetup(_config: FullConfig) {
       }
 
       const hasWebSession = async () =>
-        (await context.cookies(webAppUrl)).some((c) => c.name === "al_ummah_session" || c.name === "access_token");
+        (await context.cookies(webAppUrl)).some((c) => isSessionCookieName(c.name) || c.name === "access_token");
       const sessionDeadline = Date.now() + 60_000;
       while (!(await hasWebSession()) && Date.now() < sessionDeadline) {
         await page.waitForLoadState('load').catch(() => {});

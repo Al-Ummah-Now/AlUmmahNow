@@ -11,6 +11,7 @@ let readOnly = false;
 
 jest.mock('next/headers', () => ({
   cookies: async () => ({
+    getAll: () => [...jar].map(([name, value]) => ({ name, value })),
     get: (name: string) => (jar.has(name) ? { name, value: jar.get(name) as string } : undefined),
     set: (name: string, value: string) => {
       if (readOnly) throw new Error('Cookies can only be modified in a Server Action or Route Handler.');
@@ -45,6 +46,7 @@ jest.mock('../token-revocation', () => {
 });
 
 import { isWebTokenRevoked } from '../token-revocation';
+import { readSessionValue } from '../session-cookie';
 import { SessionManager, type SessionData, type UserSession } from '../session-manager';
 import { LEGACY_TOKEN_ISSUED_BEFORE_MS, __resetTokenRefreshStateForTests, latestRotation } from '../token-refresh';
 import { DAY, MINUTE, fakeIssuer, jwt } from './token-fixtures';
@@ -54,7 +56,7 @@ const originalFetch = global.fetch;
 const originalIssuer = process.env.Issuer;
 
 function stored(): SessionData {
-  return JSON.parse(jar.get(COOKIE) as string) as SessionData;
+  return JSON.parse(readSessionValue({get: (n) => jar.has(n) ? {value: jar.get(n)!} : undefined})!) as SessionData;
 }
 
 function writeAccount(tokens: Partial<UserSession>) {
