@@ -93,7 +93,7 @@ jobs:
           token: ${{ secrets.CF_MOVE_REPOS_READ_TOKEN || github.token }}
           path: AlUmmahNowAuth
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - name: Point the checkout at the dedicated account
@@ -215,7 +215,7 @@ jobs:
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
         with:
           version: 9.15.4
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - name: Point the checkout at the dedicated account
@@ -285,7 +285,7 @@ jobs:
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
         with:
           version: 9.15.4
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - name: Point the checkout at the dedicated account
@@ -426,7 +426,7 @@ jobs:
           token: ${{ secrets.CF_MOVE_REPOS_READ_TOKEN || github.token }}
           path: AlUmmahNowCMS
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - name: Point the checkout at the dedicated account
@@ -496,7 +496,7 @@ jobs:
           token: ${{ secrets.CF_MOVE_REPOS_READ_TOKEN || github.token }}
           path: AlUmmahNowUI
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - name: Point the checkout at the dedicated account
