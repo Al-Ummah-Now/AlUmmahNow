@@ -463,6 +463,12 @@ function featuredApp(userId?: string) {
 }
 
 describe('GET /api/discovery/featured', () => {
+	// Pin Date/Date.now() to NOW so tests never straddle a 6-hour guest rotation boundary
+	// or age out of the 7/30-day automatic eligibility window as calendar time advances.
+	beforeEach((t) => {
+		t.mock.timers.enable({ apis: ['Date'], now: NOW });
+	});
+
 	it('uses the verified active channel, skips its top video, and honors an explicit pin', async () => {
 		const { env, search } = await site(2, () => ({ dateCreated: new Date().toISOString(), language: 'en' }));
 		const top = String(search.db.prepare("SELECT video_id FROM discovery_rail_items WHERE rail = 'top' AND scope = 'lang:en' AND position = 1").get()!.video_id);
@@ -597,6 +603,10 @@ describe('GET /api/discovery/featured', () => {
 });
 
 describe('GET /internal/discovery/featured/preview', () => {
+	beforeEach((t) => {
+		t.mock.timers.enable({ apis: ['Date'], now: NOW });
+	});
+
 	const preview = async (env: any, surface: string) => {
 		resetFeaturedCacheForTests();
 		const res = await createDiscoveryInternalRouter().request(`/featured/preview?surface=${surface}`, {}, env);
