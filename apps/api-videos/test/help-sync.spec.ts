@@ -10,10 +10,11 @@ import { deliverScheduledJobs } from './helpers';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { afterEach, describe, it } from 'node:test';
-import { ADMIN_HELP_USED_IDS, adminHelpKeys, type AdminJob, type AdminHelpCheckStatus, type AdminHelpPointer, type AdminHelpSyncProgress } from '@al-ummah/shared-types';
+import { ADMIN_HELP_DIST_HEAD_URL, ADMIN_HELP_USED_IDS, adminHelpDistUrl, adminHelpDistUrlAt, adminHelpKeys, type AdminJob, type AdminHelpCheckStatus, type AdminHelpPointer, type AdminHelpSyncProgress } from '@al-ummah/shared-types';
 import { getJob, type JobMessage } from '../src/lib/admin/jobs';
 import { cancelJob, createJob, retryJob } from '../src/lib/admin/jobs';
 import { HELP_SYNC_FAILED_PAUSE_MS, HELP_SYNC_JOB, HELP_SYNC_LEASE_KEY, HELP_SYNC_TARGET, checkHelpWiki, helpCheckDue, onHelpSyncFailed, runHelpSyncJob, startHelpSync } from '../src/lib/help/sync';
+import { logger } from '../src/lib/logger';
 import { SqliteD1 } from './search-sqlite-d1';
 
 const DIST = 'https://help-dist.test/dist';
@@ -728,6 +729,101 @@ describe('help sync', () => {
 		seen.length = 0;
 		assert.equal((await checkHelpWiki(env as never, t + 600_000))!.result, 'unchanged');
 		assert.ok(seen.some((x) => fileUnder(x.url, branch) === 'manifest.json'));
+	});
+
+	it('uses the conditional branch manifest through a GitHub rate limit and retries the head at reset', async (t) => {
+		const { bucket, env, queue } = setup();
+		delete (env as { HELP_DIST_URL?: string }).HELP_DIST_URL;
+		const now = Math.floor(Date.now() / 1000) * 1000;
+		const reset = now + 20 * 60_000;
+		const a = build('a'.repeat(40));
+		const head = '1'.repeat(40);
+		const branchBase = adminHelpDistUrl('videos-admin', '');
+		const pinnedBase = adminHelpDistUrlAt(head, 'videos-admin', '');
+		const branch = branchBase + 'manifest.json';
+		const seen: { url: string; etag: string | null }[] = [];
+		const info = t.mock.method(logger, 'info', () => {});
+		const warn = t.mock.method(logger, 'warn', () => {});
+		let limited = true;
+		globalThis.fetch = async (input, init) => {
+			const url = String(input);
+			if (await recordIngest(url, init)) return new Response(null, { status: 202 });
+			const etag = new Headers(init?.headers).get('if-none-match');
+			seen.push({ url, etag });
+			if (url === ADMIN_HELP_DIST_HEAD_URL) {
+				return limited ? new Response(null, { status: 403, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(reset / 1000) } }) : new Response(head);
+			}
+			if (url === branch && etag === '"manifest"') return new Response(null, { status: 304 });
+			const file = fileUnder(url, branchBase) ?? fileUnder(url, pinnedBase);
+			return file && a.files.has(file) ? new Response(a.files.get(file)!, { headers: { etag: '"manifest"' } }) : new Response(null, { status: 404 });
+		};
+		const first = await checkHelpWiki(env as never, now);
+		assert.equal(first?.result, 'queued');
+		assert.equal(bucket.json(keys.status).headRateLimitedUntil, reset);
+		assert.deepEqual(seen.map((r) => r.url), [ADMIN_HELP_DIST_HEAD_URL, branch]);
+		await drain(env, queue);
+		assert.equal(bucket.json(keys.current).commit, a.manifest.commit);
+		assert.equal(seen.filter((r) => r.url === ADMIN_HELP_DIST_HEAD_URL).length, 1, 'the queued sync also uses the branch');
+		seen.length = 0;
+		for (const minutes of [5, 10, 15]) {
+			assert.equal((await checkHelpWiki(env as never, now + minutes * 60_000))?.result, 'unchanged');
+		}
+		assert.deepEqual(seen, Array(3).fill({ url: branch, etag: '"manifest"' }));
+		assert.equal(warn.mock.callCount(), 0);
+		assert.equal(info.mock.calls.filter((call) => call.arguments[0].includes('rate limited')).length, 1);
+
+		limited = false;
+		seen.length = 0;
+		const recovered = await checkHelpWiki(env as never, reset);
+		assert.equal(recovered?.head, head);
+		assert.equal(recovered?.result, 'unchanged');
+		assert.equal(bucket.json(keys.status).headRateLimitedUntil, undefined);
+		assert.equal(seen[0]?.url, ADMIN_HELP_DIST_HEAD_URL);
+	});
+
+	it('keeps a bounded cooldown when the branch manifest also fails', async (t) => {
+		t.mock.method(logger, 'warn', () => {});
+		const now = Date.now();
+		for (const [apiResponse, minutes] of [
+			[new Response('API rate limit exceeded', { status: 403 }), 30],
+			[new Response(null, { status: 429 }), 30],
+			[new Response(null, { status: 429, headers: { 'retry-after': '900' } }), 15],
+			[new Response(null, { status: 403, headers: { 'retry-after': '7200' } }), 60],
+		] as const) {
+			const { bucket, env } = setup();
+			delete (env as { HELP_DIST_URL?: string }).HELP_DIST_URL;
+			let attempts = 0;
+			globalThis.fetch = async (input) => {
+				if (String(input) !== ADMIN_HELP_DIST_HEAD_URL) return new Response(null, { status: 503 });
+				attempts++;
+				return apiResponse;
+			};
+			assert.equal((await checkHelpWiki(env as never, now))?.result, 'error');
+			assert.equal((await checkHelpWiki(env as never, now + 300_000))?.failures, 2);
+			assert.equal(attempts, 1);
+			assert.equal(bucket.json(keys.status).headRateLimitedUntil, now + minutes * 60_000);
+		}
+	});
+
+	it('warns on other GitHub head errors and retries on the next check', async (t) => {
+		const { bucket, env } = setup();
+		delete (env as { HELP_DIST_URL?: string }).HELP_DIST_URL;
+		const warn = t.mock.method(logger, 'warn', () => {});
+		const commit = 'a'.repeat(40);
+		await bucket.put(keys.current, JSON.stringify({ commit }));
+		const errors = [503, 403];
+		globalThis.fetch = async (input, init) => {
+			if (await recordIngest(String(input), init)) return new Response(null, { status: 202 });
+			if (String(input) === ADMIN_HELP_DIST_HEAD_URL) return new Response('Forbidden', { status: errors.shift(), headers: { 'x-ratelimit-remaining': '50', 'x-ratelimit-reset': '2000000000' } });
+			return Response.json({ commit });
+		};
+		const now = Date.now();
+		for (const time of [now, now + 300_000]) {
+			assert.equal((await checkHelpWiki(env as never, time))?.result, 'unchanged');
+			assert.equal(bucket.json(keys.status).headRateLimitedUntil, undefined);
+		}
+		assert.equal(errors.length, 0);
+		assert.deepEqual(warn.mock.calls.map((call) => call.arguments[1]?.error), ['GitHub answered 503 for the help-dist commit', 'GitHub answered 403 for the help-dist commit']);
 	});
 
 	it('writes only a full commit SHA to status.json', async () => {

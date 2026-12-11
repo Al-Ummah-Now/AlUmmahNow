@@ -70,6 +70,8 @@ const MAX_PICTURE_BYTES = 2 * 1024 * 1024;
 const PICTURES_PER_STEP = 20;
 /** Each GitHub request gives up after this long (the queue retries the step). */
 const FETCH_TIMEOUT_MS = 15_000;
+const DEFAULT_HEAD_BACKOFF_MS = 30 * 60_000;
+const MAX_HEAD_BACKOFF_MS = 60 * 60_000;
 /** GitHub's API refuses requests without a User-Agent. A generic name: nothing here identifies a person. */
 const USER_AGENT = 'al-ummah-admin-help-sync';
 /**
@@ -151,22 +153,48 @@ function distUrl(env: HelpSyncEnv, file: string, head: string | null | undefined
 	return head ? adminHelpDistUrlAt(head, APP, file) : adminHelpDistUrl(APP, file, ADMIN_HELP_DIST_URL);
 }
 
-/**
- * The help-dist branch's newest commit, from GitHub's API (a conditional request answered 304 costs nothing).
- * Null when it cannot be read (the local stack, a rate limit, an outage): the caller reads the branch instead.
- */
-async function readDistHead(env: HelpSyncEnv, known: { head?: string | null; headEtag?: string | null } | null): Promise<{ head: string; etag: string | null; unchanged: boolean } | null> {
-	if (env.HELP_DIST_URL) return null;
-	const prev = known?.head && isHelpCommit(known.head) ? { head: known.head, etag: known.headEtag ?? null } : null;
+/** A 403 can also be a permissions error. A secondary limit may only be identified by its message. */
+async function headRetryAt(res: Response, now: number): Promise<number | undefined> {
+	if (res.status !== 403 && res.status !== 429) return undefined;
+	const retryAfter = res.headers.get('retry-after');
+	const remaining = res.headers.get('x-ratelimit-remaining');
+	const reset = res.headers.get('x-ratelimit-reset');
+	const limitedByHeaders = retryAfter !== null || remaining === '0' || (remaining === null && reset !== null);
+	if (res.status === 403 && !limitedByHeaders) {
+		const message = new TextDecoder().decode(await readLimitedBody(res, 4096, 'the GitHub 403 response'));
+		if (!/rate[ -]limit/i.test(message)) throw new Error('GitHub answered 403 for the help-dist commit');
+	} else {
+		await res.body?.cancel().catch(() => undefined);
+	}
+	let until = Number(reset) * 1000;
+	if (retryAfter !== null) {
+		const retryAt = /^\d+$/.test(retryAfter) ? now + Number(retryAfter) * 1000 : Date.parse(retryAfter);
+		if (retryAt > now) until = retryAt;
+	}
+	return until > now ? Math.min(until, now + MAX_HEAD_BACKOFF_MS) : now + DEFAULT_HEAD_BACKOFF_MS;
+}
+
+interface DistHeadResult {
+	pin: { head: string; etag: string | null; unchanged: boolean } | null;
+	headRateLimitedUntil?: number;
+}
+
+/** A missing pin means the caller reads the branch instead (local stack, rate limit or outage). */
+async function readDistHead(env: HelpSyncEnv, known: AdminHelpCheckStatus | null, now: number): Promise<DistHeadResult> {
+	if (env.HELP_DIST_URL) return { pin: null };
+	if (known?.headRateLimitedUntil > now) return { pin: null, headRateLimitedUntil: known.headRateLimitedUntil };
+	const prev = isHelpCommit(known?.commit) && isHelpCommit(known?.head) ? { head: known.head, etag: known.headEtag ?? null } : null;
 	try {
 		const res = await fetchGithub(ADMIN_HELP_DIST_HEAD_URL, { accept: 'application/vnd.github.sha', ...(prev?.etag ? { 'if-none-match': prev.etag } : {}) });
-		if (res.status === 304 && prev) return { head: prev.head, etag: prev.etag, unchanged: true };
+		if (res.status === 304 && prev) return { pin: { ...prev, unchanged: true } };
+		const headRateLimitedUntil = await headRetryAt(res, now);
+		if (headRateLimitedUntil) return { pin: null, headRateLimitedUntil };
 		const text = new TextDecoder().decode(await readBody(res, 200, 'the help-dist commit')).trim();
 		if (!isHelpCommit(text)) throw new Error('GitHub did not answer with a commit');
-		return { head: text, etag: res.headers.get('etag'), unchanged: prev?.head === text };
+		return { pin: { head: text, etag: res.headers.get('etag'), unchanged: prev?.head === text } };
 	} catch (error) {
 		logger.warn('[HelpSync] Could not read the help-dist commit; reading the branch', { error: error instanceof Error ? error.message : String(error) });
-		return null;
+		return { pin: null };
 	}
 }
 
@@ -176,6 +204,10 @@ async function readBody(res: Response, max: number, what: string): Promise<Array
 		await res.body?.cancel().catch(() => undefined);
 		throw new Error(`GitHub answered ${res.status} for ${what}`);
 	}
+	return readLimitedBody(res, max, what);
+}
+
+async function readLimitedBody(res: Response, max: number, what: string): Promise<ArrayBuffer> {
 	const tooBig = () => new HelpCheckFailed(`${what} is more than the ${max} bytes this admin reads`);
 	if (Number(res.headers.get('content-length') ?? 0) > max) {
 		await res.body?.cancel().catch(() => undefined);
@@ -391,7 +423,7 @@ function runStep(env: HelpSyncEnv & ErrorReporterEnv, bucket: R2Bucket, job: Adm
 }
 
 async function stepManifest(env: HelpSyncEnv & ErrorReporterEnv, bucket: R2Bucket, params: SyncParams, pointer: AdminHelpPointer | null, progress: AdminHelpSyncProgress): Promise<JobOutcome> {
-	const pin = await readDistHead(env, null);
+	const { pin } = await readDistHead(env, await readHelpCheckStatus(env), Date.now());
 	const body = await readBody(await fetchGithub(distUrl(env, 'manifest.json', pin?.head)), MAX_MANIFEST_BYTES, 'the guide’s manifest');
 	let raw: unknown;
 	try {
@@ -619,9 +651,14 @@ export async function checkHelpWiki(env: HelpSyncEnv & ErrorReporterEnv, now = D
 	const [prev, pointer] = await Promise.all([readJson<AdminHelpCheckStatus>(bucket, keys.status), readJson<AdminHelpPointer>(bucket, keys.current)]);
 	const at = new Date(now).toISOString();
 	let status: AdminHelpCheckStatus;
+	let headRateLimitedUntil: number | undefined;
 	try {
-		// The head is only reused while the commit it was read for is known
-		const pin = await readDistHead(env, prev && isHelpCommit(prev.commit) ? prev : null);
+		const head = await readDistHead(env, prev, now);
+		const pin = head.pin;
+		headRateLimitedUntil = head.headRateLimitedUntil;
+		if (headRateLimitedUntil && headRateLimitedUntil !== prev?.headRateLimitedUntil) {
+			logger.info('[HelpSync] GitHub rate limited the help-dist commit check; reading the branch', { retryAt: new Date(headRateLimitedUntil).toISOString() });
+		}
 		let commit: string;
 		let etag: string | null = null;
 		if (pin?.unchanged && prev && isHelpCommit(prev.commit)) commit = prev.commit;
@@ -665,6 +702,7 @@ export async function checkHelpWiki(env: HelpSyncEnv & ErrorReporterEnv, now = D
 		logger.warn('[HelpSync] Could not check the wiki', { error: message, failures });
 		if (failures >= CHECK_FAILURES_BEFORE_RUN) await startHelpSync(env, 'system', { scheduled: true, now }).catch(() => undefined);
 	}
+	if (headRateLimitedUntil) status.headRateLimitedUntil = headRateLimitedUntil;
 	await bucket.put(keys.status, JSON.stringify(status), { httpMetadata: { contentType: 'application/json' } }).catch(() => undefined);
 	return status;
 }
