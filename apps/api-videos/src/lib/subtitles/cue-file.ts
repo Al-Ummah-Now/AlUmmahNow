@@ -15,9 +15,10 @@ const linesOf = (content: string) => content.trim().split(/\r\n|[\r\n]/);
 const sbvTiming = /^-?\d{1,2}:\d{2}:[^\s,]+\s*,/;
 const vttHeader = /^WEBVTT(?:\s|$)/;
 const clockLike = /^-?\d{1,2}:\S+$/;
-// SBV timings always use three colon-separated components (H:MM:SS.mmm); requiring two colons prevents
-// Quran verse references like "2:255, 3:18" in SBV speech from being misread as malformed timestamps.
-const sbvClockLike = /^-?\d{1,3}:[^:,\s]+:[^:,\s]+$/;
+// SBV timings use three colon-separated components (H:MM:SS.mmm); requiring at least one side
+// to have two colons prevents Quran verse references like "2:255, 3:18" in SBV speech from being
+// misread as malformed timestamps while still catching broken pairs like "0:00:05.000,0::06.000".
+const sbvClockLike = /^-?\d{1,3}:[^:,\s]*:[^:,\s]*$/;
 // Narrow allowlist of harmless formatting-only payloads (blank/whitespace, empty subtitle styling tags,
 // WebVTT inline timestamps, and bare CEA-608 speaker chevrons). Strictly linear-time (no ambiguous
 // repetition) and never matches <script>, <style>, <img>, <>, etc.
@@ -73,11 +74,14 @@ export function parseCueFile(content: string, format: SubtitleFormat): SubtitleD
       seenCues += 1;
       const raw = body.join('\n');
       cue.text = sanitizeText(raw);
-      // Skip blank, whitespace-only, and harmless formatting-only spacer cues (common in YouTube/yt-dlp
-      // SRT & VTT exports, including 0 ms clear cues and long silent gaps) when their timing is finite,
-      // non-negative, and non-reversed. Keep invalid timings so validation rejects them, and keep cues
-      // whose non-allowlisted markup was stripped to empty (e.g. a lone <script> or <img> block).
-      const isHarmlessSpacer = cue.text.length === 0 && HARMLESS_FORMATTING_ONLY.test(raw);
+      // Skip blank, whitespace-only, and harmless formatting-only spacer cues (including ones wrapped
+      // in invisible bidi/zero-width marks, 0 ms clear cues, and long silent gaps) when their timing
+      // is finite, non-negative, and non-reversed. Keep invalid timings so validation rejects them,
+      // and clear invisible-only text from non-allowlisted stripped markup (e.g. bidi-wrapped <script>)
+      // so validation rejects it as empty rather than emitting invisible-only cues.
+      const invisibleOnly = structural(cue.text).length === 0;
+      const isHarmlessSpacer = invisibleOnly && HARMLESS_FORMATTING_ONLY.test(raw);
+      if (invisibleOnly) cue.text = '';
       if (!isHarmlessSpacer || !isValidSpacerTiming(cue)) {
         cues.push(recordCueOrdinal(cue, seenCues));
       }
@@ -125,24 +129,28 @@ export function parseCueFile(content: string, format: SubtitleFormat): SubtitleD
       // start follows the next SRT sequence number and leads into a clock.
       // A clock followed by ordinary speech is still part of the current cue.
       const parts = line.split(format === 'sbv' ? ',' : '-->');
-      const isClock = format === 'sbv' ? (s: string) => sbvClockLike.test(s) : (s: string) => clockLike.test(s);
-      if (parts.length === 2 && isClock(parts[1].trim())) {
+      const left = (parts[0] ?? '').trim();
+      const right = (parts[1] ?? '').trim();
+      const isBrokenSbv = format === 'sbv'
+        && (clockLike.test(left) || sbvClockLike.test(left))
+        && (clockLike.test(right) || sbvClockLike.test(right))
+        && (sbvClockLike.test(left) || sbvClockLike.test(right));
+      const isBrokenArrow = format !== 'sbv' && clockLike.test(right) && (() => {
+        if (clockLike.test(left)) return true;
         const previous = structural(lines[i - 1] ?? '');
-        const indexed = format === 'srt' && /^\d+$/.test(previous)
+        return format === 'srt' && /^\d+$/.test(previous)
           && (!cue || (cue.id !== undefined && /^\d+$/.test(cue.id) && Number(previous) === Number(cue.id) + 1));
-        if (isClock(parts[0].trim()) || indexed) {
-          finish();
-          seenCues += 1;
-          cues.push(recordCueOrdinal({ startTime: NaN, endTime: NaN, text: line }, seenCues));
-          return { cues };
-        }
+      })();
+      if (parts.length === 2 && (isBrokenSbv || isBrokenArrow)) {
+        finish();
+        seenCues += 1;
+        cues.push(recordCueOrdinal({ startTime: NaN, endTime: NaN, text: line }, seenCues));
+        return { cues };
       }
       // An unseparated, unnumbered cue may end in numeric speech. Treat a
       // number as the next index mid-block only in an already numbered track
-      // (or immediately following a blank numbered cue when the index increments).
-      const numbered = /^\d+$/.test(line)
-        && (blockStart
-          || (cue?.id !== undefined && (body.length > 0 || (/^\d+$/.test(cue.id) && Number(line) === Number(cue.id) + 1))));
+      // that already has cue body text, preserving standalone numeric speech.
+      const numbered = /^\d+$/.test(line) && (blockStart || (cue?.id !== undefined && body.length > 0));
       const named = format === 'vtt' && blockStart;
       if (format !== 'sbv' && (numbered || named) && readTiming(structural(lines[i + 1] ?? ''), format)) {
         id = line;

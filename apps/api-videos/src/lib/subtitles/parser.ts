@@ -9,8 +9,8 @@ const zeroDurationRepaired = new WeakSet<SubtitleCue>();
 
 /** Maximum duration of a single spoken cue (10 minutes, aligned with CAPTION_LIMITS.cueMaxMs). */
 export const MAX_CUE_DURATION_MS = 600_000;
-/** Maximum timestamp accepted for a skipped empty/formatting-only spacer cue (24 hours). */
-const MAX_SPACER_END_MS = 24 * 60 * 60 * 1000;
+/** Maximum track timestamp for spacer cues and zero-duration cue repair (24 hours, aligned with CAPTION_LIMITS.maxMs). */
+const MAX_TRACK_TIME_MS = 24 * 60 * 60 * 1000;
 
 /** Record the 1-based cue position from the original file without adding enumerable properties to SubtitleCue. */
 export function recordCueOrdinal(cue: SubtitleCue, ordinal: number): SubtitleCue {
@@ -28,12 +28,12 @@ export function markZeroDurationRepaired(cue: SubtitleCue): void {
   zeroDurationRepaired.add(cue);
 }
 
-/** True when a cue has a finite, non-negative, equal start and end timestamp (0 ms duration). */
+/** True when a cue has a finite, non-negative, equal start and end timestamp strictly below 24 h (so +1 ms stays <= 24 h and round-trips). */
 export function isZeroDurationValidPoint(cue: SubtitleCue): boolean {
   if (!Number.isFinite(cue.startTime) || !Number.isFinite(cue.endTime)) return false;
   const startMs = Math.round(cue.startTime * 1000);
   const endMs = Math.round(cue.endTime * 1000);
-  return startMs >= 0 && endMs === startMs;
+  return startMs >= 0 && endMs === startMs && startMs < MAX_TRACK_TIME_MS;
 }
 
 /** True when a skipped empty/formatting-only spacer cue has finite, non-negative, non-reversed timing up to 24 h. */
@@ -41,7 +41,7 @@ export function isValidSpacerTiming(cue: SubtitleCue): boolean {
   if (!Number.isFinite(cue.startTime) || !Number.isFinite(cue.endTime)) return false;
   const startMs = Math.round(cue.startTime * 1000);
   const endMs = Math.round(cue.endTime * 1000);
-  return startMs >= 0 && endMs >= startMs && endMs <= MAX_SPACER_END_MS;
+  return startMs >= 0 && endMs >= startMs && endMs <= MAX_TRACK_TIME_MS;
 }
 
 /**
@@ -155,9 +155,11 @@ export function isValidTiming(cue: SubtitleCue): boolean {
  * @returns Array of overlapping cue pairs
  */
 export function findTimingOverlaps(
-  cues: SubtitleCue[]
+  cues: SubtitleCue[],
+  maxOverlaps = Infinity
 ): Array<{ cue1: number; cue2: number }> {
   const overlaps: Array<{ cue1: number; cue2: number }> = [];
+  if (maxOverlaps <= 0) return overlaps;
 
   // In chronological input every comparison before the break yields a warning.
   // Keep the original pair order for files whose cues are out of order.
@@ -176,6 +178,7 @@ export function findTimingOverlaps(
         (cue2.startTime <= cue1.startTime && cue2.endTime > cue1.startTime)
       ) {
         overlaps.push({ cue1: i, cue2: j });
+        if (overlaps.length >= maxOverlaps) return overlaps;
       }
     }
   }
@@ -202,9 +205,7 @@ export function overlapWarnings(cues: SubtitleCue[]): ValidationError[] {
       });
     }
   });
-  const overlaps = findTimingOverlaps(cues);
-  for (let i = 0; i < overlaps.length && i < MAX_OVERLAP_WARNINGS; i++) {
-    const overlap = overlaps[i];
+  for (const overlap of findTimingOverlaps(cues, MAX_OVERLAP_WARNINGS)) {
     const first = cueOrdinal(cues[overlap.cue1], overlap.cue1);
     const second = cueOrdinal(cues[overlap.cue2], overlap.cue2);
     warnings.push({
