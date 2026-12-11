@@ -19,9 +19,9 @@
     "@al-ummah-now/openauth": "1.2.4",
     "@al-ummah/logger": "workspace:*",
     "@al-ummah/shared-types": "workspace:*",
-    "hono": "^4.13.19",
+    "hono": "^4.13.23",
     "jose": "6.2.19",
-    "ws": "^8.23.0",
+    "ws": "^8.23.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -29,6 +29,6 @@
     "@types/node": "24.10.0",
     "typescript": "5.9.3",
     "wrangler": "^4.108.0",
-    "ws": "^8.18.0"
+    "ws": "^8.23.1"
   }
 }
