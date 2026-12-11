@@ -26,7 +26,8 @@ function hasConfiguredIncrementalCache(configSource: string): boolean {
       ts.isObjectLiteralExpression(node.arguments[0])
     ) {
       const prop = node.arguments[0].properties.find(
-        (p) => (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)) && named(p.name, 'incrementalCache'),
+        (p): p is ts.PropertyAssignment | ts.ShorthandPropertyAssignment =>
+          (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)) && named(p.name, 'incrementalCache'),
       );
       if (!prop) return;
       if (ts.isShorthandPropertyAssignment(prop)) {
