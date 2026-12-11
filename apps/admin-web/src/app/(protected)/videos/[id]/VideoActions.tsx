@@ -39,7 +39,8 @@ interface Props {
   failure?: VideoFailure | null;
 }
 
-type EditFields = { title: LocalizedPair; description: LocalizedPair; isPublic: boolean };
+type TextDraft = { value: LocalizedPair; base: LocalizedPair };
+type EditDraft = { title?: TextDraft; description?: TextDraft; isPublic?: boolean };
 
 /** Edit, thumbnail, move, publishing, reprocess, media repair and delete for one video; each only for roles that may. */
 export function VideoActions({ video, permissions, failure = null }: Props) {
@@ -48,15 +49,17 @@ export function VideoActions({ video, permissions, failure = null }: Props) {
   const ids = useId();
   const { run, busy, error, message } = useContentAction();
   // A processing refresh can deliver a new video object between typing and submit.
-  // Compare the edit with the record the admin saw when they started it.
-  const [draft, setDraft] = useState<(EditFields & { base: Props['video'] }) | null>(null);
+  // Track edits per field so touched fields compare with what the admin started from
+  // while untouched fields continue following refreshed server props.
+  const [draft, setDraft] = useState<EditDraft>({});
   const [refreshingSave, startSavedRefresh] = useTransition();
-  const base = draft?.base ?? video;
-  const initialTitle = userTextPair(base.title, base.titleLocalized);
-  const initialDescription = userTextPair(base.description, base.descriptionLocalized);
-  const title = draft?.title ?? initialTitle;
-  const description = draft?.description ?? initialDescription;
-  const isPublic = draft?.isPublic ?? base.isPublic;
+  const liveTitle = userTextPair(video.title, video.titleLocalized);
+  const liveDescription = userTextPair(video.description, video.descriptionLocalized);
+  const initialTitle = draft.title?.base ?? liveTitle;
+  const initialDescription = draft.description?.base ?? liveDescription;
+  const title = draft.title?.value ?? liveTitle;
+  const description = draft.description?.value ?? liveDescription;
+  const isPublic = draft.isPublic ?? video.isPublic;
   const [fieldErrors, setFieldErrors] = useState<{ titleEn?: string; titleAr?: string; descEn?: string; descAr?: string }>({});
   const [target, setTarget] = useState('');
   // Bumped after a move so the channel picker starts empty again
@@ -68,14 +71,29 @@ export function VideoActions({ video, permissions, failure = null }: Props) {
   if (video.isDeleted) return null;
   if (!canManage && !can('content:delete')) return <Notice testId="content-read-only">{t('content.readOnly')}</Notice>;
 
-  function change(fields: Partial<EditFields>) {
+  function changeText(field: 'title' | 'description', next: LocalizedPair) {
+    const live = field === 'title' ? liveTitle : liveDescription;
     setDraft((current) => {
-      const next = { ...(current ?? { base, title, description, isPublic }), ...fields };
-      const reverted =
-        next.title.en === initialTitle.en && next.title.ar === initialTitle.ar &&
-        next.description.en === initialDescription.en && next.description.ar === initialDescription.ar &&
-        next.isPublic === base.isPublic;
-      return reverted ? null : next;
+      const existing = current[field];
+      const base = existing?.base ?? live;
+      const reverted = next.en === base.en && next.ar === base.ar;
+      if (reverted) {
+        const rest = { ...current };
+        delete rest[field];
+        return rest;
+      }
+      return { ...current, [field]: { value: next, base } };
+    });
+  }
+
+  function changeVisibility(next: boolean) {
+    setDraft((current) => {
+      if (next === video.isPublic) {
+        const rest = { ...current };
+        delete rest.isPublic;
+        return rest;
+      }
+      return { ...current, isPublic: next };
     });
   }
 
@@ -90,9 +108,9 @@ export function VideoActions({ video, permissions, failure = null }: Props) {
     await run('thumbnail', () => uploadVideoThumbnail(video.id, form), { success: t('content.saved') });
   }
 
-  const titleChanged = !samePair(title, initialTitle);
-  const descChanged = !samePair(description, initialDescription);
-  const visChanged = isPublic !== base.isPublic;
+  const titleChanged = !!draft.title && !samePair(title, initialTitle);
+  const descChanged = !!draft.description && !samePair(description, initialDescription);
+  const visChanged = draft.isPublic !== undefined && draft.isPublic !== video.isPublic;
   const editBusy = !!busy || refreshingSave;
   const hasChanges = titleChanged || descChanged || visChanged;
 
@@ -138,7 +156,7 @@ export function VideoActions({ video, permissions, failure = null }: Props) {
               if (saved !== null) {
                 // Release the draft together with the refreshed server fields.
                 startSavedRefresh(() => {
-                  setDraft(null);
+                  setDraft({});
                   router.refresh();
                 });
               }
@@ -150,7 +168,7 @@ export function VideoActions({ video, permissions, failure = null }: Props) {
               field="videos.title"
               value={title}
               onChange={(next) => {
-                change({ title: next });
+                changeText('title', next);
                 setFieldErrors((prev) => ({ ...prev, titleEn: undefined, titleAr: undefined }));
               }}
               errors={{ en: fieldErrors.titleEn, ar: fieldErrors.titleAr }}
@@ -167,7 +185,7 @@ export function VideoActions({ video, permissions, failure = null }: Props) {
               field="videos.description"
               value={description}
               onChange={(next) => {
-                change({ description: next });
+                changeText('description', next);
                 setFieldErrors((prev) => ({ ...prev, descEn: undefined, descAr: undefined }));
               }}
               errors={{ en: fieldErrors.descEn, ar: fieldErrors.descAr }}
@@ -184,7 +202,7 @@ export function VideoActions({ video, permissions, failure = null }: Props) {
               <legend className="text-sm text-fg-muted mb-1">{t('videos.visibility')}</legend>
               {[true, false].map((value) => (
                 <label key={String(value)} className="inline-flex items-center gap-2 text-fg">
-                  <input type="radio" name={`${ids}-visibility`} checked={isPublic === value} onChange={() => change({ isPublic: value })} data-testid={`video-edit-${value ? 'public' : 'private'}`} />
+                  <input type="radio" name={`${ids}-visibility`} checked={isPublic === value} onChange={() => changeVisibility(value)} data-testid={`video-edit-${value ? 'public' : 'private'}`} />
                   {value ? t('videos.public') : t('videos.private')}
                 </label>
               ))}

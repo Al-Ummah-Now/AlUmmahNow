@@ -337,6 +337,33 @@ describe('bilingual admin forms in a DOM', () => {
     }
   });
 
+  it('lets untouched visibility and description follow refreshed props while editing the title', async () => {
+    recorded.updateVideo.length = 0;
+    const base = { id: 'vis1', title: 'Original', description: 'Old desc', isPublic: false };
+    const m = await mount(await videoActions(base));
+    try {
+      await type(m.q('video-edit-title'), 'Original ');
+      const save = m.q('video-edit-save') as HTMLButtonElement;
+      assert.equal(save.disabled, true, 'trailing space alone does not enable Save');
+
+      // Another admin flips visibility to public and updates description during a refresh.
+      const refreshed = { ...base, isPublic: true, description: 'Fresh desc' };
+      await m.render(await videoActions(refreshed));
+      assert.equal((m.q('video-edit-public') as HTMLInputElement).checked, true, 'untouched visibility reflects refreshed public state');
+      assert.equal((m.q('video-edit-description') as HTMLTextAreaElement).value, 'Fresh desc', 'untouched description reflects refreshed value');
+
+      // Now edit title and explicitly flip visibility back to private; PATCH sends both.
+      await type(m.q('video-edit-title'), 'Renamed');
+      await click(m.q('video-edit-private'));
+      assert.equal((m.q('video-edit-private') as HTMLInputElement).checked, true);
+      assert.equal(save.disabled, false);
+      await click(save);
+      assert.deepEqual(recorded.updateVideo, [['vis1', { title: 'Renamed', isPublic: false }]]);
+    } finally {
+      await m.unmount();
+    }
+  });
+
   for (const E of EDITS) {
     const open = async (text: Record<string, unknown>, locale: 'en' | 'ar' = 'en') => {
       E.log.length = 0;
