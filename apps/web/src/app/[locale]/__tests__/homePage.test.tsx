@@ -24,6 +24,7 @@ jest.mock('@/hooks/useLanguage', () => ({
 }));
 jest.mock('nuqs', () => ({ useQueryState: () => [null, jest.fn()] }));
 jest.mock('@/components/AuthProvider/authContext', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
+jest.mock('@/hooks/useMultiAccount', () => ({ useOptionalMultiAccount: () => null }));
 jest.mock('@/components/home/SignInBanner', () => ({ SignInBanner: () => null }));
 jest.mock('@/components/videoCard/index', () => ({
   __esModule: true,
