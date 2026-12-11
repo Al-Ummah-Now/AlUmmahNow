@@ -33,6 +33,7 @@ export interface AdminBindings {
   channels: R2Bucket;
   profiles: R2Bucket;
   playlists: R2Bucket;
+  CF_VERSION_METADATA?: { id: string };
   global_settings: R2Bucket;
   /** Theme packages made in the theme builder (lib/themePackages.ts) */
   theme_packages: R2Bucket;

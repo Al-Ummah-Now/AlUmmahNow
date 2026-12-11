@@ -15,10 +15,9 @@
  *
  * Also run by .github/workflows/rollback.yml (the one-click version).
  */
-import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
-import { releaseApps, RELEASE_ORDER, type ReleaseEnv } from './promote.ts';
+import { runWrangler, selectDiscoveryWriter, releaseApps, RELEASE_ORDER, type ReleaseEnv } from './promote.ts';
 import { runSmoke } from './smoke.ts';
 import { createCfClient } from './cf-api.ts';
 import { readAppliedMigrationTag, readVersionMigrationTag } from './durable-object-migrations.ts';
@@ -83,6 +82,7 @@ export function rollbackCommands(root: string, args: RollbackArgs) {
 		.filter((a) => args.apps.includes(a.app))
 		.map((a) => ({
 			worker: a.worker,
+			app: a.app,
 			hasMigrations: a.migrations.length > 0,
 			cwd: a.cwd,
 			listArgv: ['deployments', 'list', '--json', '--name', a.worker],
@@ -100,12 +100,10 @@ const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(imp
 if (isMain) {
 	const args = parseRollbackArgs(process.argv.slice(2));
 	const root = fileURLToPath(new URL('../..', import.meta.url));
-	const wrangler = (cwd: string, argv: string[]) =>
-		execFileSync('npx', ['wrangler', ...argv], { cwd, encoding: 'utf8', env: { ...process.env, CI: 'true' }, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 32 * 1024 * 1024 });
 	let failed = false;
 	for (const cmd of rollbackCommands(root, args)) {
 		try {
-			const { current, target } = rollbackTarget(wrangler(cmd.cwd, cmd.listArgv), cmd.worker, args.to);
+			const { current, target } = rollbackTarget(runWrangler(cmd.cwd, cmd.listArgv), cmd.worker, args.to);
 			if (cmd.hasMigrations) {
 				const cf = createCfClient();
 				const applied = await readAppliedMigrationTag(cf, cmd.worker);
@@ -121,7 +119,8 @@ if (isMain) {
 				process.stdout.write(`${cmd.worker}: DRY RUN, would roll back ${current} -> ${target} (wrangler ${cmd.argv(target).join(' ')})\n`);
 				continue;
 			}
-			const out = wrangler(cmd.cwd, cmd.argv(target));
+			selectDiscoveryWriter(runWrangler, args.env, cmd.app, cmd.cwd, target);
+			const out = runWrangler(cmd.cwd, cmd.argv(target));
 			process.stdout.write(`${cmd.worker}: ${current} -> ${target} ${out.trim().split('\n').filter((l) => /success/i.test(l)).join(' ')}\n`);
 		} catch (error) {
 			failed = true;

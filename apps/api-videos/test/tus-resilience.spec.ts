@@ -19,10 +19,10 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
-import { originalManifestKey, originalPartKey, withErrorReporting } from '@al-ummah/shared-types';
+import { discoveryVisibilityEpochs, recordDiscoveryWriter, isVideoPubliclyVisible, originalManifestKey, originalPartKey, withErrorReporting } from '@al-ummah/shared-types';
 import { loggingMiddleware } from '../src/middleware/logging';
 import { logger } from '../src/lib/logger';
-import { capStream, createTusRouter, clearTusSessionCache } from '../src/endpoints/video/tus/tusProxy';
+import { TusUploadGate, capStream, createTusRouter, clearTusSessionCache } from '../src/endpoints/video/tus/tusProxy';
 import { UploadCompleteEndpoint } from '../src/endpoints/video/uploadComplete';
 import { UploadFailedEndpoint } from '../src/endpoints/video/uploadFailed';
 import { UploadResumeEndpoint } from '../src/endpoints/video/uploadResume';
@@ -458,6 +458,35 @@ describe('TUS proxy resilience', () => {
 		assert.equal((await h.post()).status, 503);
 		h.kv.state.failing = false;
 		assert.equal((await h.post('nope')).status, 404);
+	});
+
+	it('advances the visibility shard when the upload gate finishes a legacy public video', async () => {
+		const h = harness();
+		const id = await created(h);
+		const legacy = h.videos.read('vid');
+		delete legacy.uploadStatus;
+		legacy.isPublic = true;
+		assert.ok(isVideoPubliclyVisible(legacy));
+		await h.videos.put('vid', JSON.stringify(legacy));
+		const settings = new MemoryBucket();
+		for (const writer of ['api-videos', 'admin-api'] as const) {
+			await recordDiscoveryWriter(settings, writer);
+			settings.uploaded.set('discovery/visibility/v1/ready/' + writer, new Date(Date.now() - 120_001));
+		}
+		const epoch = async () => (await discoveryVisibilityEpochs(settings))('vid');
+		const before = await epoch();
+		assert.ok(before);
+		const gate = new TusUploadGate({ waitUntil() {} } as never, { ...h.env, global_settings: settings });
+		bunny.offset = SIZE - CHUNK;
+		const res = await gate.fetch(new Request('https://gate/' + id, {
+			method: 'PATCH', body: new Uint8Array(CHUNK),
+			headers: { 'X-Tus-Gate-User': 'alice', 'Content-Type': 'application/offset+octet-stream',
+				'Upload-Offset': String(bunny.offset), 'Tus-Resumable': '1.0.0' },
+		}));
+		assert.equal(res.status, 204);
+		assert.equal(h.videos.read('vid').uploadStatus, 'processing');
+		assert.ok(await epoch());
+		assert.notEqual(await epoch(), before);
 	});
 
 	it('the final chunk is marked once even when marking fails the first time', async () => {

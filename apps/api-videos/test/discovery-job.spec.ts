@@ -7,7 +7,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { discoveryVisibilityEpochs, withDiscoveryVisibilityWrites, syncOwnership, syncSearchDocument, VideoCategory } from '@al-ummah/shared-types';
+import { discoveryVisibilityEpochs, reconcileDiscoveryVisibility, recordDiscoveryWriter, withDiscoveryVisibilityWrites, syncOwnership, syncSearchDocument, VideoCategory } from '@al-ummah/shared-types';
 import { readFileSync } from 'node:fs';
 import { parseJsonc } from '../../../scripts/release/jsonc';
 import { APPS } from '../../../scripts/release/apps';
@@ -31,6 +31,7 @@ import { TrendingGet } from '../src/endpoints/discovery/discovery';
 import { SALT_KEY_PREFIX } from '../src/lib/ranking/viewer';
 import { ROLLUP_SQL, ROLLUP_TIME_BOX_MS, ROLLUP_VIDEOS_PER_BATCH, rollupViewerDays } from '../src/lib/ranking/viewer-rollup';
 import { MemoryBucket, buildApp, videoFixture } from './helpers';
+import { withSearchSync } from '../src/lib/search/sync';
 import { SqliteD1 } from './search-sqlite-d1';
 import { createSqliteD1 } from './sqlite-d1';
 
@@ -71,6 +72,15 @@ async function library(n: number, overrides: (i: number) => Record<string, unkno
 	return { search, notifications, env, videos: Object.values(videos) as any[] };
 }
 
+const visibilityPrefix = 'discovery/visibility/v1/';
+
+async function readyWriters(settings: MemoryBucket) {
+	for (const writer of ['admin-api', 'api-videos'] as const) {
+		await recordDiscoveryWriter(settings, writer);
+		settings.uploaded.set(visibilityPrefix + 'ready/' + writer, new Date(Date.now() - 120_001));
+	}
+}
+
 /** Five disjoint category rails, 24 entries each. Four shown rails check exactly 96 candidates. */
 async function categorySnapshot(overrides: (i: number) => Record<string, unknown> = () => ({}), stride = 1) {
 	const { search, env, videos } = await library(120 * stride, overrides);
@@ -81,8 +91,12 @@ async function categorySnapshot(overrides: (i: number) => Record<string, unknown
 		meta: { rail: 'top', scope: `cat:${i}`, label: 'top', mode: 'top', items: 24, signalItems: 0, computedAt: new Date().toISOString() },
 		entries: candidates.slice(i * 24, (i + 1) * 24).map((v, j) => ({ video: v, position: j + 1, reason: 'prior', score: 0 })),
 	}));
-	const visibilityEpochs = Object.fromEntries(candidates.map((v) => [v.id, '']));
-	env.global_settings = new MemoryBucket({ [HOME_SNAPSHOT_KEY]: { v: 1, order: ['categories'], generatedAt: Date.now(), rails, visibilityEpochs } });
+	env.global_settings = new MemoryBucket();
+	await readyWriters(env.global_settings);
+	const epoch = await discoveryVisibilityEpochs(env.global_settings);
+	const visibilityEpochs = Object.fromEntries(candidates.map((v) => [v.id, epoch(v.id)]));
+	await env.global_settings.put(HOME_SNAPSHOT_KEY, JSON.stringify({ v: 1, order: ['categories'], generatedAt: Date.now(), rails, visibilityEpochs }));
+	const rawVideos = env.videos as MemoryBucket;
 	env.videos = withDiscoveryVisibilityWrites(env).videos;
 	const app = buildApp((r: any) => r.get('/api/discovery/home', DiscoveryHome));
 	const request = async (language = 'en') => {
@@ -91,7 +105,7 @@ async function categorySnapshot(overrides: (i: number) => Record<string, unknown
 		const { data } = await res.json() as any;
 		return data.rails.flatMap((rail: any) => rail.data.map((v: any) => v.id)) as string[];
 	};
-	return { env, search, request };
+	return { env, search, request, rawVideos };
 }
 
 /** What admin-api does with every pin or exclusion write: a new curation revision */
@@ -1038,6 +1052,7 @@ describe('home rails', () => {
 		const { search, env, videos } = await library(140);
 		for (const v of videos) await syncOwnership(search as never, 'video', v.id, v, Date.now(), 1);
 		env.global_settings = new MemoryBucket();
+		await readyWriters(env.global_settings);
 		await runDiscoveryRank(env, Date.now());
 		assert.ok(env.global_settings.store.has(HOME_SNAPSHOT_KEY));
 		resetHomeCacheForTests(); // Exercise the serialized snapshot as another isolate would.
@@ -1133,8 +1148,120 @@ describe('home rails', () => {
 		assert.deepEqual(await request('ar'), []);
 	});
 
+	it('checks canonical R2 during a mixed rollout, the drain, and after a rollback to a legacy writer', async (t) => {
+		resetHomeCacheForTests();
+		t.after(resetHomeCacheForTests);
+		const { env, rawVideos, request } = await categorySnapshot();
+		const settings: MemoryBucket = env.global_settings;
+		const admin = visibilityPrefix + 'ready/admin-api';
+		await settings.delete(admin);
+		// A legacy edge card and the matching legacy snapshot both say public.
+		const oldCard = { video: rawVideos.read('v000'), etag: rawVideos.etag('v000'), epoch: '' };
+		const previous = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+		Object.defineProperty(globalThis, 'caches', { configurable: true, value: { default: {
+			match: async (url: string) => url.endsWith('/discovery-home-video/v3/v000') ? Response.json(oldCard) : undefined,
+			put: async () => {},
+		} } });
+		t.after(() => { if (previous) Object.defineProperty(globalThis, 'caches', previous); else Reflect.deleteProperty(globalThis, 'caches'); });
+		// Reproduce a pre-rollout snapshot with uninitialized epochs, and an old admin write without the barrier.
+		const snapshot = settings.read(HOME_SNAPSHOT_KEY);
+		for (const id of Object.keys(snapshot.visibilityEpochs)) snapshot.visibilityEpochs[id] = '';
+		await settings.put(HOME_SNAPSHOT_KEY, JSON.stringify(snapshot));
+		await rawVideos.put('v000', JSON.stringify(video(0, { isPublic: false })));
+		const checkFallback = async () => {
+			resetHomeCacheForTests();
+			const before = rawVideos.calls;
+			assert.ok(!(await request()).includes('v000'));
+			assert.equal(rawVideos.calls - before, 97, 'one stale edge ETag check and 96 canonical GETs');
+		};
+		await checkFallback();
+		await recordDiscoveryWriter(settings, 'admin-api');
+		await checkFallback();
+		settings.uploaded.set(admin, new Date(Date.now() - 120_001));
+		await checkFallback(); // A proof from before activation never becomes valid.
+		const epoch = await discoveryVisibilityEpochs(settings);
+		assert.ok(epoch('v000'));
+		// Selecting another writer version withdraws trust immediately, even with a previous ready record.
+		await settings.put(visibilityPrefix + 'target/admin-api', JSON.stringify({ version: 'next' }));
+		await recordDiscoveryWriter(settings, 'admin-api', 'old');
+		assert.equal((await discoveryVisibilityEpochs(settings))('v000'), null);
+		await recordDiscoveryWriter(settings, 'admin-api', 'next');
+		assert.equal((await discoveryVisibilityEpochs(settings))('v000'), null);
+		settings.uploaded.set(admin, new Date(Date.now() - 120_001));
+		assert.notEqual((await discoveryVisibilityEpochs(settings))('v000'), epoch('v000'));
+	});
+
+	for (const failed of ['epoch put', 'pending delete']) {
+		it(`keeps a committed withdrawal and syncs D1 after a failed ${failed}`, async (t) => {
+			resetHomeCacheForTests();
+			t.after(resetHomeCacheForTests);
+			const { env, search, request, rawVideos } = await categorySnapshot();
+			const settings: MemoryBucket = env.global_settings;
+			if (failed === 'epoch put') {
+				const put = settings.put.bind(settings);
+				t.mock.method(settings, 'put', (...args: Parameters<typeof put>) => {
+					if (args[0].startsWith(visibilityPrefix + 'epoch/')) throw new Error('epoch write unavailable');
+					return put(...args);
+				});
+			} else {
+				t.mock.method(settings, 'delete', () => { throw new Error('intent cleanup unavailable'); });
+			}
+			const work: Promise<unknown>[] = [];
+			const synced = withSearchSync(env, { waitUntil: (p: Promise<unknown>) => work.push(p) });
+			const committed = await synced.videos.put('v001', JSON.stringify(video(1, { isPublic: false })));
+			assert.ok(committed.etag);
+			await Promise.all(work);
+			assert.equal(search.db.prepare("SELECT is_public FROM content_ownership WHERE id = 'v001'").get()?.is_public, 0);
+			assert.equal(search.db.prepare("SELECT id FROM search_videos WHERE id = 'v001'").get(), undefined);
+			// An admin withdrawal whose D1 indexing is still queued must also be hidden.
+			await env.videos.put('v000', JSON.stringify(video(0, { isPublic: false })));
+			assert.equal((await discoveryVisibilityEpochs(settings))('v000'), null);
+			assert.equal([...settings.store.keys()].filter(key => key.startsWith(visibilityPrefix + 'pending/')).length, 2);
+			const reads = t.mock.method(rawVideos, 'get');
+			const ids = await request();
+			assert.ok(!ids.includes('v000') && !ids.includes('v001'));
+			assert.ok(reads.mock.calls.some(call => call.arguments[0] === 'v000'));
+		});
+	}
+
+	it('reconciles multiple pages of abandoned intents and preserves fresh withdrawals', async (t) => {
+		resetHomeCacheForTests();
+		t.after(resetHomeCacheForTests);
+		const { env, rawVideos, request } = await categorySnapshot();
+		const settings: MemoryBucket = env.global_settings;
+		const before = await discoveryVisibilityEpochs(settings);
+		const now = Date.now();
+		const pending = visibilityPrefix + 'pending/';
+		for (let i = 0; i < 1002; i++) {
+			const key = pending + '4-5/' + i;
+			await settings.put(key, '');
+			settings.uploaded.set(key, new Date(now - 300_001));
+		}
+		const fresh = pending + '6/in-flight';
+		await settings.put(fresh, '');
+		assert.equal((await discoveryVisibilityEpochs(settings))('v001'), null, 'truncated marker page');
+		const list = t.mock.method(settings, 'list');
+		await reconcileDiscoveryVisibility(settings, now);
+		const pages = list.mock.calls.filter(call => call.arguments[0]?.prefix === pending);
+		assert.equal(pages.length, 2);
+		assert.ok(pages[1].arguments[0]?.cursor);
+		assert.deepEqual([...settings.store.keys()].filter(key => key.startsWith(pending)), [fresh]);
+		const after = await discoveryVisibilityEpochs(settings);
+		// The one-character keys hash to their ASCII codes modulo 256.
+		for (const slot of [4, 5]) {
+			const id = String.fromCharCode(256 + slot);
+			assert.ok(after(id));
+			assert.notEqual(after(id), before(id));
+		}
+		assert.equal(after(String.fromCharCode(262)), null);
+		const calls = rawVideos.calls;
+		assert.equal((await request()).length, 96);
+		assert.equal(rawVideos.calls - calls, 0, 'unaffected cards recover their original read budget');
+	});
+
 	it('keeps overlapping withdrawals pending until each write has settled', async () => {
 		const settings = new MemoryBucket();
+		await readyWriters(settings);
 		const releases: Array<() => void> = [];
 		const started = Promise.withResolvers<void>();
 		const bucket = withDiscoveryVisibilityWrites({ global_settings: settings, videos: {

@@ -5,7 +5,7 @@ import { CARD_JOB, resolveCardPublishAlert, runCardPublish } from './lib/cards/p
 import { queueDueSources } from './lib/importSources/job';
 import { edgeRateLimit, humanCheckStatus, requireHuman, scriptedClientBlock } from './middleware/bot-protection';
 import attestationRouter from './routers/attestation.router';
-import { withDiscoveryVisibilityWrites, batchJob, constantTimeEqual, envelopeResponse, loadRetention, reportServerError, withErrorReporting, type ErrorReporterEnv, type RetentionBucket } from '@al-ummah/shared-types';
+import { recordDiscoveryWriter, reconcileDiscoveryVisibility, withDiscoveryVisibilityWrites, batchJob, constantTimeEqual, envelopeResponse, loadRetention, reportServerError, withErrorReporting, type ErrorReporterEnv, type RetentionBucket } from '@al-ummah/shared-types';
 // Request/job trail for error context (ids, failed upstream calls, breadcrumbs); registers itself with the reporter
 import { runWithErrorTrail } from '@al-ummah/shared-types/error-trail';
 import { withReleaseCheck } from '@al-ummah/shared-types/release-check';
@@ -850,6 +850,12 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 					(error) => logger.error('[Agents] Usage sweep failed', { error: error instanceof Error ? error.message : String(error) }),
 				),
 			);
+		}
+		if (rawEnv.global_settings) {
+			ctx.waitUntil(recordDiscoveryWriter(rawEnv.global_settings, 'api-videos', rawEnv.CF_VERSION_METADATA?.id).catch(error =>
+				logger.error('[Discovery] Writer readiness failed', { error: String(error) })));
+			ctx.waitUntil(reconcileDiscoveryVisibility(rawEnv.global_settings).catch(error =>
+				logger.error('[Discovery] Visibility intent reconciliation failed', { error: String(error) })));
 		}
 		// Flag unavailable featured pins and purge old featured and rail pins.
 		ctx.waitUntil(
