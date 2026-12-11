@@ -7,7 +7,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { syncSearchDocument, VideoCategory } from '@al-ummah/shared-types';
+import { syncOwnership, syncSearchDocument, VideoCategory } from '@al-ummah/shared-types';
 import { readFileSync } from 'node:fs';
 import { parseJsonc } from '../../../scripts/release/jsonc';
 import { APPS } from '../../../scripts/release/apps';
@@ -19,6 +19,8 @@ import {
 	HOME_SNAPSHOT_KEY,
 	HOME_SNAPSHOT_MAX_AGE_MS,
 	HOME_SNAPSHOT_TTL_MS,
+	HOME_TTL,
+	VIDEO_TTL,
 	MAX_HOME_LIMIT,
 	keepPinnedSlots,
 	resetHomeCacheForTests,
@@ -67,6 +69,27 @@ async function library(n: number, overrides: (i: number) => Record<string, unkno
 	const bucket = new MemoryBucket(videos);
 	const env = { SEARCH_DB: search, NOTIFICATIONS_DB: notifications, videos: bucket } as any;
 	return { search, notifications, env, videos: Object.values(videos) as any[] };
+}
+
+/** Five disjoint category rails, 24 entries each. Four shown rails check exactly 96 candidates. */
+async function categorySnapshot() {
+	const { search, env, videos } = await library(120);
+	for (const v of videos) await syncOwnership(search as never, 'video', v.id, v, Date.now(), 1);
+	const rails = Array.from({ length: 5 }, (_, i) => ({
+		key: 'categories', rail: 'top', category: String(i), scope: `cat:${i}`,
+		meta: { rail: 'top', scope: `cat:${i}`, label: 'top', mode: 'top', items: 24, signalItems: 0, computedAt: new Date().toISOString() },
+		entries: videos.slice(i * 24, (i + 1) * 24).map((v, j) => ({ video: v, position: j + 1, reason: 'prior', score: 0 })),
+	}));
+	const videoEtags = Object.fromEntries(videos.map((v) => [v.id, env.videos.etag(v.id)]));
+	env.global_settings = new MemoryBucket({ [HOME_SNAPSHOT_KEY]: { v: 1, order: ['categories'], generatedAt: Date.now(), rails, videoEtags } });
+	const app = buildApp((r: any) => r.get('/api/discovery/home', DiscoveryHome));
+	const request = async (language = 'en') => {
+		const res = await app.request(`/api/discovery/home?limit=24&language=${language}`, {}, env);
+		assert.equal(res.status, 200);
+		const { data } = await res.json() as any;
+		return data.rails.flatMap((rail: any) => rail.data.map((v: any) => v.id)) as string[];
+	};
+	return { env, search, request };
 }
 
 /** What admin-api does with every pin or exclusion write: a new curation revision */
@@ -1007,66 +1030,161 @@ describe('home rails', () => {
 		assert.deepEqual(out.map((r) => r.key), ['featured']);
 	});
 
-	it('serves precomputed home rails from global_settings without hitting D1 and reuses 30s per-video edge cache', async (t) => {
+	it('serves freshly precomputed home rails with one indexed query and one R2 metadata list per L1 miss', async (t) => {
 		resetHomeCacheForTests();
 		t.after(resetHomeCacheForTests);
-		const { search, env } = await library(80);
+		const { search, env, videos } = await library(140);
+		for (const v of videos) await syncOwnership(search as never, 'video', v.id, v, Date.now(), 1);
 		env.global_settings = new MemoryBucket();
 		await runDiscoveryRank(env, Date.now());
 		assert.ok(env.global_settings.store.has(HOME_SNAPSHOT_KEY));
-
-		const cache = new Map<string, Response>();
-		const previousCaches = Object.getOwnPropertyDescriptor(globalThis, 'caches');
-		Object.defineProperty(globalThis, 'caches', {
-			configurable: true,
-			value: {
-				default: {
-					match: async (key: string) => cache.get(key)?.clone(),
-					put: async (key: string, value: Response) => {
-						cache.set(key, value);
-					},
-				},
-			},
-		});
-		t.after(() => {
-			if (previousCaches) Object.defineProperty(globalThis, 'caches', previousCaches);
-			else Reflect.deleteProperty(globalThis, 'caches');
-		});
-
-		let d1Calls = 0;
-		const prepare = search.prepare.bind(search);
-		search.prepare = ((sql: string) => {
-			d1Calls++;
-			return prepare(sql);
-		}) as any;
-		const reads = new Map<string, number>();
-		const getVideo = env.videos.get.bind(env.videos);
-		env.videos.get = (id: string) => {
-			reads.set(id, (reads.get(id) ?? 0) + 1);
-			return getVideo(id);
-		};
-
+		resetHomeCacheForTests(); // Exercise the serialized snapshot as another isolate would.
 		const app = buildApp((r: any) => r.get('/api/discovery/home', DiscoveryHome));
-		const enRes = await app.request('/api/discovery/home?limit=8&language=en', {}, env);
-		const enBody = (await enRes.json()) as any;
-		const readsAfterEn = new Map(reads);
-		const arRes = await app.request('/api/discovery/home?limit=4&language=ar', {}, env);
-		assert.equal(enRes.status, 200);
-		assert.equal(arRes.status, 200);
-		assert.equal(d1Calls, 0);
-		const arBody = (await arRes.json()) as any;
-		assert.ok(enBody.data.rails.length >= 2);
-		assert.ok(arBody.data.rails.length >= 2);
-		for (const r of enBody.data.rails) assert.ok(r.data.length >= MIN_HOME_ITEMS && r.data.length <= 8);
-		for (const r of arBody.data.rails) assert.ok(r.data.length >= MIN_HOME_ITEMS && r.data.length <= 4);
-		// Overlapping videos from the first request must be served from the 30s per-video edge cache
-		const arIds = new Set<string>(arBody.data.rails.flatMap((r: any) => r.data.map((v: any) => v.id)));
-		for (const id of arIds) {
-			if (readsAfterEn.has(id)) assert.equal(reads.get(id), readsAfterEn.get(id), `expected edge cache hit for ${id}`);
+		const reads: string[] = [];
+		const get = env.videos.get.bind(env.videos);
+		env.videos.get = (key: string) => { reads.push(key); return get(key); };
+		for (const language of ['en', 'ar']) {
+			search.trace = [];
+			const before = env.videos.calls;
+			const res = await app.request(`/api/discovery/home?limit=24&language=${language}`, {}, env);
+			assert.equal(res.status, 200);
+			const { data } = await res.json() as any;
+			assert.ok(data.rails.length >= 2);
+			assert.ok(data.rails.every((rail: any) => rail.data.length >= MIN_HOME_ITEMS));
+			assert.deepEqual(reads, []);
+			assert.equal(env.videos.calls - before, 1, 'one metadata list, zero GETs or HEADs');
+			assert.equal(search.trace.length, 1);
+			const [query] = search.trace;
+			assert.equal(query.params.length, 1);
+			const plan = search.plan(query).join('\n');
+			for (const alias of ['v', 'o', 'r']) assert.match(plan, new RegExp(`SEARCH ${alias} USING`));
 		}
 	});
 
-	it('filters newly private videos within 90s even while D1 backoff blocks rebuild, and caps stale snapshot age', async (t) => {
+	it('checks 120 candidate ids in one bind; 96 unchanged cards need no object GETs', async (t) => {
+		resetHomeCacheForTests();
+		t.after(resetHomeCacheForTests);
+		const { env, search, request } = await categorySnapshot();
+		// Earlier unrelated top-level keys must not consume the one metadata page.
+		for (let i = 0; i < 1100; i++) await env.videos.put(`index:${i}`, '{}');
+		const get = env.videos.get.bind(env.videos);
+		const reads: string[] = [];
+		env.videos.get = (id: string) => { reads.push(id); return get(id); };
+		search.trace = [];
+		const calls = env.videos.calls;
+		assert.equal((await request()).length, 96);
+		assert.equal(search.trace.length, 1);
+		assert.equal(search.trace[0].params.length, 1);
+		assert.equal(JSON.parse(String(search.trace[0].params[0])).length, 120);
+		assert.deepEqual(reads, []);
+		assert.equal(env.videos.calls - calls, 1);
+	});
+
+	it('rejects indexed withdrawals and rechecks missing, uncertain and changed records against R2', async (t) => {
+		resetHomeCacheForTests();
+		t.after(resetHomeCacheForTests);
+		const { env, search, request } = await categorySnapshot();
+		search.db.exec(`
+			UPDATE search_videos SET visible = 0 WHERE id = 'v000';
+			UPDATE content_ownership SET is_public = 0 WHERE kind = 'video' AND id = 'v001';
+			UPDATE content_ownership SET is_hidden = 1 WHERE kind = 'video' AND id = 'v002';
+			UPDATE content_ownership SET is_deleted = 1 WHERE kind = 'video' AND id = 'v003';
+			UPDATE content_ownership SET upload_status = 'processing' WHERE kind = 'video' AND id = 'v004';
+			UPDATE content_ownership SET studio_status = 'in_review' WHERE kind = 'video' AND id = 'v005';
+			UPDATE content_ownership SET schedule_status = 'publishing' WHERE kind = 'video' AND id = 'v006';
+			DELETE FROM search_videos WHERE id = 'v007';
+			DELETE FROM content_ownership WHERE kind = 'video' AND id = 'v008';
+			UPDATE content_ownership SET source_version = 2 WHERE kind = 'video' AND id = 'v009';
+			INSERT INTO index_repairs (entity, id, r2_key, reason, created_at, updated_at)
+				VALUES ('video', 'v010', 'v010', 'reread', 1, 1);
+		`);
+		// The queue can lag even when both D1 projections agree and neither has a recorded failure.
+		for (const [id, change] of Object.entries({
+			v011: { review: { status: 'checking' } }, v012: { premiereHold: { streamId: 'stream' } },
+			v013: { markedForDeletion: true }, v014: { isPublic: false, isUnlisted: true }, v015: { isDraft: true },
+		})) await env.videos.put(id, JSON.stringify({ ...env.videos.read(id), ...change }));
+		await env.videos.delete('v016');
+		const reads: string[] = [];
+		const get = env.videos.get.bind(env.videos);
+		env.videos.get = (id: string) => { reads.push(id); return get(id); };
+		const ids = await request();
+		assert.equal(ids.length, 83);
+		assert.deepEqual(ids.slice(0, 5), ['v007', 'v008', 'v009', 'v010', 'v017']);
+		assert.deepEqual(reads.sort(), Array.from({ length: 10 }, (_, i) => video(i + 7).id));
+	});
+
+	it('falls back for keys beyond the metadata page and fails closed without the videos binding', async (t) => {
+		resetHomeCacheForTests();
+		t.after(resetHomeCacheForTests);
+		const { env, request } = await categorySnapshot();
+		const list = env.videos.list.bind(env.videos);
+		env.videos.list = () => list({ limit: 90 });
+		await env.videos.put('v094', JSON.stringify(video(94, { markedForDeletion: true })));
+		const reads: string[] = [];
+		const get = env.videos.get.bind(env.videos);
+		env.videos.get = (id: string) => { reads.push(id); return get(id); };
+		const ids = await request();
+		assert.equal(ids.length, 95);
+		assert.ok(!ids.includes('v094'));
+		assert.deepEqual(reads.sort(), ['v090', 'v091', 'v092', 'v093', 'v094', 'v095']);
+		env.videos = undefined;
+		assert.deepEqual(await request('ar'), []);
+	});
+
+	it('limits concurrent fallback GETs to 16, caches negatives and retries transient failures during backoff', async (t) => {
+		resetHomeCacheForTests();
+		t.after(resetHomeCacheForTests);
+		const { env, search, request } = await categorySnapshot();
+		const cache = new Map<string, Response>();
+		const previous = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+		Object.defineProperty(globalThis, 'caches', { configurable: true, value: { default: {
+			match: async (key: string) => cache.get(key)?.clone(),
+			put: async (key: string, response: Response) => { cache.set(key, response); },
+		} } });
+		t.after(() => { if (previous) Object.defineProperty(globalThis, 'caches', previous); else Reflect.deleteProperty(globalThis, 'caches'); });
+		let attempts = 0;
+		search.batch = async () => { attempts++; throw new Error('D1 overloaded'); };
+		const hidden = [
+			{ isPublic: false }, { isHidden: true }, { isDeleted: true }, { markedForDeletion: true },
+			{ uploadStatus: 'processing' }, { review: { status: 'rejected' } }, { isDraft: true },
+			{ scheduledPublishStatus: 'scheduled' }, { premiereHold: { streamId: 'stream' } }, { isPublic: false, isUnlisted: true },
+		];
+		for (const [i, fields] of hidden.entries()) {
+			const v = video(i, fields);
+			await env.videos.put(v.id, JSON.stringify(v));
+		}
+		await env.videos.delete('v010');
+		let active = 0;
+		let peak = 0;
+		let fail = true;
+		const reads: string[] = [];
+		const get = env.videos.get.bind(env.videos);
+		env.videos.get = async (id: string) => {
+			reads.push(id);
+			peak = Math.max(peak, ++active);
+			try {
+				await new Promise(resolve => setTimeout(resolve, 1));
+				if (id === 'v011' && fail) throw new Error('Injected read failure');
+				return await get(id);
+			} finally { active--; }
+		};
+		assert.deepEqual(await request(), Array.from({ length: 84 }, (_, i) => video(i + 12).id));
+		assert.equal(reads.length, 96);
+		assert.equal(peak, 16);
+		assert.equal(attempts, 1);
+		assert.ok(VIDEO_TTL >= HOME_TTL);
+		assert.equal([...cache.entries()].find(([key]) => key.endsWith('/v000'))?.[1].headers.get('Cache-Control'), `public, max-age=${VIDEO_TTL}`);
+		// A cached positive changed after the first request. Ignore its stale ETag, even in backoff.
+		await env.videos.put('v012', JSON.stringify(video(12, { isPublic: false })));
+		fail = false;
+		reads.length = 0;
+		const second = await request('ar');
+		assert.deepEqual(second, ['v011', ...Array.from({ length: 83 }, (_, i) => video(i + 13).id)]);
+		assert.deepEqual(reads.sort(), ['v011', 'v012']);
+		assert.equal(attempts, 1);
+	});
+
+	it('filters newly private videos even while D1 backoff blocks rebuild, and caps stale snapshot age', async (t) => {
 		resetHomeCacheForTests();
 		t.after(resetHomeCacheForTests);
 		const { search, env } = await library(40);
@@ -1097,7 +1215,7 @@ describe('home rails', () => {
 		const hiddenId = firstRail.data[0].id as string;
 
 		// Make the snapshot stale (> HOME_SNAPSHOT_TTL_MS) so SWR tries D1 and hits overload backoff,
-		// AND make hiddenId private, AND clear per-colo / 30s video cache (<= 90s expiry)
+		// AND make hiddenId private, AND expire the per-colo response and video caches
 		const snap = JSON.parse(env.global_settings.store.get(HOME_SNAPSHOT_KEY)!);
 		snap.generatedAt = Date.now() - HOME_SNAPSHOT_TTL_MS - 10_000;
 		env.global_settings.store.set(HOME_SNAPSHOT_KEY, JSON.stringify(snap));

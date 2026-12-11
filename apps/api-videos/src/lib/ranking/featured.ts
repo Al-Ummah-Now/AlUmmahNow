@@ -24,6 +24,7 @@
  * The pins, modes and the never list live in the search D1 (migration 0145), written by admin-api
  * (videos admin › Discovery › Featured video) and cached in the isolate for 60 s (§5.3).
  */
+import { mapVideoReads } from './videoReads';
 import {
 	softDeleteDueRanges,
 	FEATURED_FALLBACK_AGE_DAYS,
@@ -285,13 +286,13 @@ export async function watchStateOf(env: FeaturedEnv, userId: string, videoId: st
 const autoCache = new Map<string, { at: number; entries: RailEntry[] }>();
 
 /** The ranked candidates for a language ('top' rail, the viewer's language first), cached 60 s. */
-async function rankedCandidates(env: FeaturedEnv, language: 'en' | 'ar', now: number, fresh: boolean): Promise<RailEntry[]> {
+async function rankedCandidates(env: FeaturedEnv, language: 'en' | 'ar', now: number, fresh: boolean): Promise<{ entries: RailEntry[]; fromCache: boolean }> {
 	const hit = autoCache.get(language);
-	if (!fresh && hit && now - hit.at < FEATURED_CACHE_MS) return hit.entries;
+	if (!fresh && hit && now - hit.at < FEATURED_CACHE_MS) return { entries: hit.entries, fromCache: true };
 	const page = await railPage(env as never, { rail: 'top', scope: `lang:${language}`, limit: AUTO_CANDIDATES }).catch(() => null);
 	const entries = page?.entries ?? [];
 	if (!fresh) autoCache.set(language, { at: now, entries });
-	return entries;
+	return { entries, fromCache: false };
 }
 
 /** How many of the newest indexed videos the last resort reads when the 'new' rail has none */
@@ -327,7 +328,7 @@ async function newestIndexed(env: FeaturedEnv, language: 'en' | 'ar', never: Rea
 		logger.warn('[Featured] Newest indexed read failed', { error: error instanceof Error ? error.message : String(error) });
 		return null;
 	}
-	const videos = (await Promise.all(ids.map((id) => readPublicVideo(env, id)))).filter((v): v is VideoObject => !!v);
+	const videos = (await mapVideoReads(ids, (id) => readPublicVideo(env, id))).filter((v): v is VideoObject => !!v);
 	const picked = videos.find(isLandscape) ?? null;
 	if (!picked) return null;
 	const [named] = (await withChannelNames(env.channels, [picked])) as VideoObject[];
@@ -376,12 +377,26 @@ export async function automaticPick(
 	now: number,
 	fresh = false,
 ): Promise<VideoObject | null> {
-	const ranked = await rankedCandidates(env, viewer.language, now, fresh);
-	let eligible = ranked.filter((e) => autoEligible(e.video, config.never, now, FEATURED_MAX_AGE_DAYS));
-	if (eligible.length === 0) eligible = ranked.filter((e) => autoEligible(e.video, config.never, now, FEATURED_FALLBACK_AGE_DAYS));
+	const { entries: ranked, fromCache } = await rankedCandidates(env, viewer.language, now, fresh);
+	let maxAge = FEATURED_MAX_AGE_DAYS;
+	let eligible = ranked.filter((e) => autoEligible(e.video, config.never, now, maxAge));
+	if (eligible.length === 0) {
+		maxAge = FEATURED_FALLBACK_AGE_DAYS;
+		eligible = ranked.filter((e) => autoEligible(e.video, config.never, now, maxAge));
+	}
 	if (eligible.length === 0) return null;
 	const personal = viewer.userId !== null && state.historyOn;
 	const watched = async (id: string) => (personal ? (await watchStateOf(env, viewer.userId!, id, now)).watched : false);
+	// A warm automatic ranking can outlive a withdrawal. Re-read just the video about to win.
+	const checked = new Map<string, VideoObject | null>();
+	const current = async (v: VideoObject) => {
+		if (!fromCache) return v;
+		if (!checked.has(v.id)) {
+			const video = await readPublicVideo(env, v.id);
+			checked.set(v.id, video?.id === v.id && autoEligible(video, config.never, now, maxAge) ? video : null);
+		}
+		return checked.get(v.id) ?? null;
+	};
 
 	// F10: a fresh upload from a subscription, when it scores at least 80 % of the best
 	if (personal) {
@@ -391,15 +406,26 @@ export async function automaticPick(
 			const fresh48 = eligible.filter(
 				(e) => e.video.channelId && subscribed.has(e.video.channelId) && now - arrivedAt(e.video) <= FEATURED_SUBSCRIPTION_HOURS * HOUR_MS && e.score >= best * FEATURED_SUBSCRIPTION_SHARE,
 			);
-			for (const e of fresh48) if (!(await watched(e.video.id))) return e.video;
+			for (const e of fresh48) {
+				if (await watched(e.video.id)) continue;
+				const video = await current(e.video);
+				if (video && subscribed.has(video.channelId) && now - arrivedAt(video) <= FEATURED_SUBSCRIPTION_HOURS * HOUR_MS) return video;
+			}
 		}
 	}
 
 	const order = rotationOrder(eligible.map((e) => e.video), `${surface}:${viewer.language}:${rotationBucket(now)}`);
-	for (const v of order) if (!(await watched(v.id))) return v;
-	// Everything in the top 5 watched: the rest of the eligible list
-	for (const e of eligible.slice(FEATURED_ROTATION_POOL)) if (!(await watched(e.video.id))) return e.video;
-	return order[0] ?? null;
+	for (const v of [...order, ...eligible.slice(FEATURED_ROTATION_POOL).map((e) => e.video)]) {
+		if (await watched(v.id)) continue;
+		const video = await current(v);
+		if (video) return video;
+	}
+	// All watched: keep the usual first public pick in the rotation.
+	for (const v of order) {
+		const video = await current(v);
+		if (video) return video;
+	}
+	return null;
 }
 
 /**
