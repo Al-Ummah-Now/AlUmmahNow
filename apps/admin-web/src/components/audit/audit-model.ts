@@ -3,10 +3,10 @@
  * language, the actor and items by name, and every id-valued detail as the thing it names. No
  * React here, so it is tested without a browser (test/audit-log.test.ts).
  */
-import { auditRefKind, formatBillingAmount, isSystemActor, type AdminNames } from '@al-ummah/shared-types';
+import { auditRefKind, formatBillingAmount, isSystemActor, normalizeRole, type AdminNames } from '@al-ummah/shared-types';
 import type { Locale } from '@/i18n/config';
 import { providerName } from '@/components/payments/provider-name';
-import { tierLabel } from '@/lib/creator-tiers';
+import { ORIGIN_LABEL, userTierLabel } from '@/lib/creator-tiers';
 import type { MessageKey, Translator } from '@/i18n/translate';
 import en from '@/i18n/messages/en';
 
@@ -104,20 +104,38 @@ export type DetailView =
 /** A detail's value as text: strings as they are, everything else as compact JSON. */
 export const detailText = (value: unknown): string => (typeof value === 'string' ? value : JSON.stringify(value));
 
-/** A report's reason and status in words; every other value as it is. */
-export function detailValue(key: string, value: unknown, t: Translator): string {
+interface AuditDetailContext {
+  locale?: Locale;
+  tiers?: AuditTierNames;
+  action?: string;
+}
+
+function auditTierLabel(id: string, tiers: AuditTierNames | undefined, locale: Locale, t: Translator) {
+  return userTierLabel({ ...tiers?.[id], id }, locale, t);
+}
+
+/** The human-readable audit details. The raw record stays available separately. */
+export function detailValue(key: string, value: unknown, t: Translator, context: AuditDetailContext = {}): string {
+  if (key === 'tierId' && context.locale) {
+    return typeof value === 'string' ? auditTierLabel(value, context.tiers, context.locale, t) : t('creators.defaultTierHistory');
+  }
+  if (key === 'source' && context.action === 'creator-tier' && (value === 'admin' || value === 'subscription')) return t(ORIGIN_LABEL[value]);
+  if (key === 'role' && typeof value === 'string') {
+    const role = normalizeRole(value);
+    if (Object.hasOwn(en.users.roles, role)) return t(`users.roles.${role as keyof typeof en.users.roles}`);
+  }
   if (typeof value === 'string' && (key === 'reason' || key === 'status') && Object.hasOwn(en[key], value)) return t(`${key}.${value}` as MessageKey);
   return detailText(value);
 }
 
 /** The details of a row, with ids replaced by what they name. */
-export function detailViews(details: Record<string, unknown> | null | undefined, names: AdminNames | null | undefined, t: Translator): DetailView[] {
+export function detailViews(details: Record<string, unknown> | null | undefined, names: AdminNames | null | undefined, t: Translator, context?: AuditDetailContext): DetailView[] {
   if (!details) return [];
   return Object.entries(details)
     .filter(([, v]) => v !== null && v !== undefined && v !== '')
     .map(([key, value]) => {
       const kind = auditRefKind(key, value);
-      return kind ? { key, type: 'ref' as const, item: itemView(kind, value as string, names, t) } : { key, type: 'text' as const, value: detailValue(key, value, t) };
+      return kind ? { key, type: 'ref' as const, item: itemView(kind, value as string, names, t) } : { key, type: 'text' as const, value: detailValue(key, value, t, context) };
     });
 }
 
@@ -204,10 +222,7 @@ export function paymentsLine(
   const d = entry.details ?? {};
   const undone = d.undo === true;
   const provider = PAYMENT_PROVIDER_IDS.has(id) ? providerName(t, id as never) : id;
-  const tierName = (tierId: unknown) => {
-    const tier = typeof tierId === 'string' ? tiers[tierId] : undefined;
-    return tier ? tierLabel(tier, locale) : String(tierId ?? '');
-  };
+  const tierName = (id: unknown) => auditTierLabel(typeof id === 'string' ? id : '', tiers, locale, t);
   const p = (key: string, params: Record<string, string> = {}) => t(`auditLog.payments.${key}` as MessageKey, params);
   if (kind === 'billing-provider') {
     if (entry.action === 'credential-set' || entry.action === 'credential-clear') {

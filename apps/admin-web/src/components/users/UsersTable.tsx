@@ -5,7 +5,7 @@ import Link from '@/components/AppLink';
 import { useRouter } from 'next/navigation';
 import type { AdminUserRow, CreatorTier, CreatorTierBulkResult } from '@al-ummah/shared-types';
 import type { GovernedResult } from '@/lib/api/errors';
-import { isUnexpectedFailure, tierActionMessage, tierChangeMessage, tiersHref, tierLabel } from '@/lib/creator-tiers';
+import { isUnexpectedFailure, tierActionMessage, tierChangeMessage, tiersHref, userTierLabel } from '@/lib/creator-tiers';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { formatNumber, type Translator } from '@/i18n/translate';
 import { ErrorAlert, fieldClass, linkClass } from '@/components/ui';
@@ -134,7 +134,7 @@ export function UsersTable({ items, tiers, canManage, setTier, bulkSetTier, pend
             <Select value={bulkTier} onChange={(e) => setBulkTier(e.target.value)} className={`${fieldClass} py-1 text-sm`} data-testid="users-bulk-tier">
               <option value="">{t('creators.bulkChoose')}</option>
               {tiers.map((tier) => (
-                <option key={tier.id} value={tier.id}>{tierLabel(tier, locale)}</option>
+                <option key={tier.id} value={tier.id}>{userTierLabel(tier, locale, t)}</option>
               ))}
             </Select>
           </label>
@@ -264,7 +264,7 @@ export function UsersTable({ items, tiers, canManage, setTier, bulkSetTier, pend
                           <>
                             <Sep />
                             <Link href={tiersHref(limited.id)} className={`${linkClass} underline`} data-testid="user-raise-limit">
-                              {t('creators.raiseLimit', { tier: limited.name })}
+                              {t('creators.raiseLimit', { tier: userTierLabel(limited, locale, t) })}
                             </Link>
                           </>
                         )}
@@ -285,7 +285,7 @@ export function UsersTable({ items, tiers, canManage, setTier, bulkSetTier, pend
           title={t('creators.confirmAssignTitle')}
           body={tierChangeMessage(bulkTarget, t, locale, { count: chosen.length })}
           warning={null}
-          confirmLabel={t('creators.assignTier', { tier: bulkTarget?.name ?? '' })}
+          confirmLabel={t('creators.assignTier', { tier: bulkTarget ? userTierLabel(bulkTarget, locale, t) : '' })}
           danger={false}
           testId="users-bulk-change"
           onCancel={() => setConfirming(false)}

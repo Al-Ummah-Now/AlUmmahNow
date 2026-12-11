@@ -53,7 +53,7 @@ export default async function AuditPage({ searchParams }: PageProps) {
   let page: AdminAuditFeedPage | null = null;
   let actions: { action: string; area: AdminAuditArea }[] = [];
   const [feed, actionList, tierList] = await Promise.allSettled([getAuditFeed({ ...values, cursor }), getAuditActions(), listCreatorTierDefinitions()]);
-  // Tier names for the Payments lines (prices and comps name their tier); a failed read shows the ids
+  // Prices, comps and tier changes name their tier in the current language.
   const tiers: AuditTierNames = tierList.status === 'fulfilled' ? Object.fromEntries(tierList.value.map((tier) => [tier.id, { name: tier.name, nameAr: tier.nameAr ?? null }])) : {};
   if (feed.status === 'fulfilled') page = feed.value;
   else logger.error('[audit] Failed to load the feed', { error: feed.reason instanceof Error ? feed.reason.message : String(feed.reason) });

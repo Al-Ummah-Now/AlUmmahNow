@@ -9,6 +9,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as React from 'react';
+import { JSDOM } from 'jsdom';
 import { CREATOR_TIER_BOUNDS, DEFAULT_CREATOR_TIER, DEFAULT_MEMBER_TIER, DEFAULT_UNLIMITED_TIER, formatNumber, type AdminUserRow, type CreatorTier, type CreatorTiersList } from '@al-ummah/shared-types';
 import {
   creatorsToUsersHref,
@@ -316,6 +317,29 @@ describe('rendered components', () => {
     assert.match(html, /Make Creator/);
     assert.match(html, /href="\/users\/usr_c"/, 'rows open the videos user page');
     assert.doesNotMatch(html, /auth-requests/, 'never the Auth admin');
+  });
+
+  it('localizes the Users limit-hit link, tier chips and picker options when definitions are incomplete', () => {
+    const assigned = (tierId: string, limitHits7d = 0) => row({
+      id: tierId,
+      creator: { origin: 'signup', assignment: { userId: tierId, tierId, source: 'admin', assignedBy: 'system:signup', assignedAt: '' }, limitHits7d },
+    });
+    // An absent Free definition used to expose its legacy id in the current chip and picker.
+    const tiers = [{ ...CREATOR, nameAr: 'فئة المبدعين' }, { ...CREATOR, id: 'old-plan', name: 'Old plan', nameAr: null }];
+    const items = [assigned('creator', 2), assigned('member'), assigned('moderator')];
+    for (const locale of ['en', 'ar'] as const) {
+      const t = createTranslator(locale);
+      const labels = locale === 'ar' ? ['فئة المبدعين', 'مجاني'] : ['Creator', 'Free'];
+      const doc = JSDOM.fragment(render(el(UsersTable, { items, tiers, canManage: true, setTier, bulkSetTier }), locale));
+      assert.equal(doc.querySelector('[data-testid="user-raise-limit"]')?.textContent, t('creators.raiseLimit', { tier: labels[0] }));
+      for (const [i, id] of ['creator', 'member', 'moderator'].entries()) {
+        const control = doc.querySelector(`[data-testid="creator-tier"][data-user-id="${id}"]`)!;
+        const label = labels[i] ?? t('creators.tierNameUnavailable');
+        assert.ok(control.querySelector('[data-testid="creator-tier-chip"]')?.textContent?.includes(label));
+        assert.equal(control.querySelector(`[role="option"][data-value="${id}"]`)?.textContent, label);
+      }
+      if (locale === 'ar') assert.doesNotMatch(doc.textContent ?? '', /\b(?:Creator|Free|member|moderator|admin|super_admin|Old plan)\b/i);
+    }
   });
 
   it('a change waiting for approval replaces the control, with the link to its request (AUN-WORKFLOWS §10)', () => {

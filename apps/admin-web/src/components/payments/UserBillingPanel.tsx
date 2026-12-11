@@ -9,7 +9,7 @@ import { PAYMENT_TONE, SUBSCRIPTION_TONE } from '@/lib/payments';
 import { logger } from '@/lib/logger';
 import { providerName } from './provider-name';
 import { CompForm } from './CompForm';
-import { tierLabel } from '@/lib/creator-tiers';
+import { userTierLabel } from '@/lib/creator-tiers';
 
 import { LocalTime } from '@/components/LocalTime';
 import { HelpCard } from '@/components/help/HelpCard';
@@ -23,9 +23,15 @@ export async function UserBillingPanel({ userId, canManage }: { userId: string; 
   let data: { subscriptions: BillingSubscription[]; payments: BillingPayment[] } | null = null;
   let tiers: { id: string; name: string }[] = [];
   try {
-    const [billing, defs] = await Promise.all([getUserBilling(userId), canManage ? listCreatorTierDefinitions() : Promise.resolve([])]);
+    const [billing, defs] = await Promise.all([
+      getUserBilling(userId),
+      listCreatorTierDefinitions().catch((e) => {
+        logger.warn('[payments] User tier names unavailable', { userId, error: e instanceof Error ? e.message : String(e) });
+        return [];
+      }),
+    ]);
     data = billing;
-    tiers = defs.map((x) => ({ id: x.id, name: tierLabel(x, locale) }));
+    tiers = defs.map((x) => ({ id: x.id, name: userTierLabel(x, locale, t) }));
   } catch (e) {
     logger.error('[payments] User billing failed to load', { userId, error: e instanceof Error ? e.message : String(e) });
   }
@@ -55,7 +61,7 @@ export async function UserBillingPanel({ userId, canManage }: { userId: string; 
                 {data.subscriptions.map((s) => (
                   <li key={s.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 text-sm" data-testid="user-billing-subscription" data-status={s.status}>
                     <Link href={`/payments/subscriptions/${encodeURIComponent(s.id)}`} className={`${linkClass} font-medium`} dir="auto">
-                      {tiers.find((x) => x.id === s.tierId)?.name ?? s.tierName}
+                      {tiers.find((x) => x.id === s.tierId)?.name ?? userTierLabel({ id: s.tierId, name: s.tierName }, locale, t)}
                     </Link>
                     <span className="text-fg-muted">{providerName(t, s.provider)}</span>
                     <Chip help="payments.subscription-status" tone={SUBSCRIPTION_TONE[s.status]}>{t(`payments.status.${s.status}`)}</Chip>

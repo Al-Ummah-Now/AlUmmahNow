@@ -46,12 +46,12 @@ export function CompForm({ tiers, userId: fixedUser, onDone }: { tiers: TierOpti
     const user = userId.trim();
     const end = compUntil(until);
     const why = reason.trim();
-    const found: Problem | null = !user ? 'invalidUser' : !tierId ? 'chooseTier' : end === undefined ? 'invalidUntil' : !why ? 'reasonRequired' : null;
+    const tier = tiers.find((x) => x.id === tierId);
+    const found: Problem | null = !user ? 'invalidUser' : !tier ? 'chooseTier' : end === undefined ? 'invalidUntil' : !why ? 'reasonRequired' : null;
     setProblem(found);
-    if (found || end === undefined) return;
-    const tier = tiers.find((x) => x.id === tierId)?.name ?? tierId;
+    if (found || !tier || end === undefined) return;
     // No confirm (admin UX rule): it acts at once and the toast says what was given, with Undo
-    const given = t('payments.comp.confirmBody', { user: userLabel || t('payments.comp.thisUser'), tier, until: end ? t('payments.comp.untilDate', { date: formatDate(end, locale, false, 'UTC') }) : t('payments.comp.noEnd') });
+    const given = t('payments.comp.confirmBody', { user: userLabel || t('payments.comp.thisUser'), tier: tier.name, until: end ? t('payments.comp.untilDate', { date: formatDate(end, locale, false, 'UTC') }) : t('payments.comp.noEnd') });
     const done = await run('comp', async () => {
       // Acts at once with Undo: Undo ends the comp it just gave
       await withUndo({

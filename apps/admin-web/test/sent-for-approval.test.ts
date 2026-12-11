@@ -33,14 +33,14 @@ describe('a change sent for approval', () => {
   after(() => dom.window.close());
   beforeEach(() => void routerCalls.splice(0));
 
-  async function mount(component: unknown, props: Record<string, unknown>) {
+  async function mount(component: unknown, props: Record<string, unknown>, locale: 'en' | 'ar' = 'en') {
     const { createRoot } = await import('react-dom/client');
     const { I18nProvider } = await import('../src/i18n/I18nProvider');
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
     const show = (more: Record<string, unknown> = {}) =>
-      React.act(async () => root.render(React.createElement(I18nProvider as unknown as React.FC<Record<string, unknown>>, { locale: 'en', theme: 'light' }, React.createElement(component as React.FC<Record<string, unknown>>, { ...props, ...more }))));
+      React.act(async () => root.render(React.createElement(I18nProvider as unknown as React.FC<Record<string, unknown>>, { locale, theme: 'light' }, React.createElement(component as React.FC<Record<string, unknown>>, { ...props, ...more }))));
     await show();
     const q = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`);
     const click = (id: string) => React.act(async () => void q(id)!.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true })));
@@ -140,6 +140,24 @@ describe('a change sent for approval', () => {
     assert.deepEqual(calls, ['approve', 'decline']);
     assert.ok(r.q('tier-request-sent-r1'), 'the notice and its link stay');
     assert.ok(!r.q('tier-request-approve-r1'));
+    await r.unmount();
+  });
+
+  it('names the selected tier in Arabic in both Users confirmation dialogs', async () => {
+    const { UsersTable } = await import('../src/components/users/UsersTable');
+    const r = await mount(UsersTable, {
+      items: [{ id: 'usr_1', displayName: 'أمينة', creator: { assignment: null, needsTier: true } }],
+      tiers: TIERS, canManage: true, setTier: async () => SENT, bulkSetTier: async () => SENT,
+    }, 'ar');
+    await r.click('creator-assign-creator');
+    assert.match(r.q('creator-tier-change-confirm')!.textContent!, /صانع محتوى/);
+    await r.click('creator-tier-change-cancel');
+    await r.click('user-select');
+    await r.click('users-bulk-tier');
+    const option = r.container.querySelector<HTMLElement>('[role="listbox"]:not([hidden]) [data-value="creator"]')!;
+    await React.act(async () => option.click());
+    await r.click('users-bulk-apply');
+    assert.match(r.q('users-bulk-change-confirm')!.textContent!, /صانع محتوى/);
     await r.unmount();
   });
 
