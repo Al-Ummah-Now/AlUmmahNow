@@ -455,11 +455,15 @@ export async function checkFeaturedPins(env: FeaturedEnv & ErrorReporterEnv, now
 	} catch {
 		return { checked: 0, unavailable: 0, purged: 0 }; // before migration 0145
 	}
-	const railPins = await db
-		.prepare('DELETE FROM discovery_pins WHERE ends_at IS NOT NULL AND ends_at < ?')
-		.bind(endedCutoff)
-		.run();
-	purged += railPins.meta?.changes ?? 0;
+	try {
+		const railPins = await db
+			.prepare('DELETE FROM discovery_pins WHERE ends_at IS NOT NULL AND ends_at < ?')
+			.bind(endedCutoff)
+			.run();
+		purged += railPins?.meta?.changes ?? 0;
+	} catch (error) {
+		logger.warn('[Featured] Could not purge expired rail pins', { error: error instanceof Error ? error.message : String(error) });
+	}
 	const config = await loadFeaturedConfig(env, now, true);
 	let unavailable = 0;
 	const live = config.pins.filter((p) => pinActive(p, now));
