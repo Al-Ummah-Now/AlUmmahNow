@@ -141,24 +141,13 @@ export default function RootLayout({ children }) {
 }
 ```
 
-2. **Add account/channel switchers to header:**
+2. **Account/channel switching in navigation:**
+
+   > **Note:** The legacy standalone `AccountSwitcher` component was superseded by `UnifiedNavigation` (`apps/web/src/components/UnifiedNavigation/index.tsx` and `apps/web/src/components/UnifiedNavigation/rtl/index.tsx`) paired with `useMultiAccount` (`apps/web/src/hooks/useMultiAccount.tsx`), and has been removed. Account switching and sign-out are wired directly inside `UnifiedNavigation` rather than mounted via a separate `Header.tsx` + `AccountSwitcher` component.
 
 ```tsx
-// apps/web/src/components/Header.tsx
-import { AccountSwitcher } from './AccountSwitcher';
-import { ChannelSelector } from './ChannelSelector';
-
-export function Header() {
-  return (
-    <header>
-      {/* existing header content */}
-      <div className="flex items-center gap-4">
-        <ChannelSelector />
-        <AccountSwitcher />
-      </div>
-    </header>
-  );
-}
+// Active navigation mounts account switching inside UnifiedNavigation via useMultiAccount
+import { UnifiedNavigation } from '@/components/UnifiedNavigation';
 ```
 
 3. **Test features:**
@@ -256,13 +245,10 @@ If issues occur, rollback is simple:
    }
    ```
 
-3. **Hide UI components:**
+3. **Hide multi-account UI controls (historical sketch — account switching now lives in `UnifiedNavigation` via `useMultiAccount`; legacy standalone `AccountSwitcher` was removed):**
    ```tsx
    {process.env.NEXT_PUBLIC_ENABLE_MULTI_ACCOUNT !== 'false' && (
-     <>
-       <AccountSwitcher />
-       <ChannelSelector />
-     </>
+     {/* Multi-account switcher controls inside UnifiedNavigation */}
    )}
    ```
 
