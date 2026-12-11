@@ -13,6 +13,8 @@ import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { JSDOM } from 'jsdom';
+import { textWithoutPopovers } from './support/visible-text';
 import { I18nProvider } from '../src/i18n/I18nProvider';
 import { PersonName } from '../src/components/audit/Named';
 import { AuditEntryList, AuditVia, AuditWhat } from '../src/components/audit/AuditEntryList';
@@ -132,6 +134,28 @@ describe('an unknown user in a history line', () => {
   const render = (element: React.ReactElement, locale: 'en' | 'ar' = 'en') =>
     renderToStaticMarkup(React.createElement(Provider, { locale, theme: 'light' }, element) as never);
   (globalThis as unknown as { React: unknown }).React = React;
+
+  it('renders invite-created account roles as localized labels', () => {
+    const entry = { id: 'audit_1', action: 'invite-created', actorId: 'usr_1', details: { authRoles: ['Scholar'] }, createdAt: '' };
+    for (const [locale, tr, label] of [['en', t, 'Scholar'], ['ar', tAr, 'عالِم']] as const) {
+      const doc = JSDOM.fragment(render(React.createElement(AuditWhat, { entry, names: null, t: tr, locale, showTarget: false }), locale));
+      const details = doc.querySelector('[data-testid="audit-details"]')!;
+      assert.equal(details.querySelector('dd')?.textContent, label);
+      if (locale === 'ar') assert.doesNotMatch(details.textContent ?? '', /Scholar|authRoles/);
+    }
+    assert.equal(detailValue('roles', ['member', 'Super Admin'], tAr), 'عضو، مشرف عام');
+    assert.equal(detailValue('authRoles', [], tAr), tAr('content.none'));
+    assert.doesNotMatch(detailValue('roles', ['legacy_role'], tAr), /legacy_role/);
+  });
+
+  it('shows the localized tier target on an edit in the global audit feed', () => {
+    const entry = { id: 'audit_2', action: 'edit', actorId: 'usr_1', target: { kind: 'creator-tier', id: 'member' }, details: {}, createdAt: '' };
+    for (const nameAr of ['مجاني', 'الفئة المجانية']) {
+      const tiers = { member: { name: 'Free', nameAr } };
+      const doc = JSDOM.fragment(render(React.createElement(AuditWhat, { entry, names: null, t: tAr, locale: 'ar', showTarget: true, tiers }), 'ar'));
+      assert.equal(textWithoutPopovers(doc.querySelector('[data-testid="audit-target"]')!), nameAr);
+    }
+  });
 
   it('names current and previous tiers in user history while preserving the stored record', () => {
     const entry = { id: 'audit_1', action: 'creator-tier', actorId: 'usr_1', details: { tierId: 'custom', source: 'admin' }, previous: { tierId: 'member' }, createdAt: '' };

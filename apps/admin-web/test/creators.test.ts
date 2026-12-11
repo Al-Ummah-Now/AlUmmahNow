@@ -261,6 +261,17 @@ describe('rendered components', () => {
     assert.match(html, /data-testid="creator-tier-unlock"/);
   });
 
+  it('names the configured Creator tier in the Needs Tier shortcut and picker', () => {
+    const creator = { ...CREATOR, name: 'Contributors', nameAr: 'فئة المبدعين' };
+    for (const [locale, name] of [['en', creator.name], ['ar', creator.nameAr]] as const) {
+      const doc = JSDOM.fragment(render(el(CreatorTierControl, {
+        userId: 'usr_2', userName: 'Bilal', current: null, tiers: [MEMBER, creator], canManage: true, needsTier: true, setTier,
+      }), locale));
+      assert.equal(doc.querySelector('[role="option"][data-value="creator"]')?.textContent, name);
+      assert.ok(doc.querySelector('[data-testid="creator-assign-creator"]')?.textContent?.includes(name));
+    }
+  });
+
   it('a user with content but no tier gets "Make Creator"; an admin-assigned tier shows who and when', () => {
     const needs = render(el(CreatorTierControl, { userId: 'usr_2', userName: 'Bilal', current: null, tiers: TIERS, canManage: true, needsTier: true, setTier }));
     assert.match(needs, /Make Creator/);
