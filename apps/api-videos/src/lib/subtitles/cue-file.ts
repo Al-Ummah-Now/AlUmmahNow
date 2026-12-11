@@ -15,10 +15,12 @@ const linesOf = (content: string) => content.trim().split(/\r\n|[\r\n]/);
 const sbvTiming = /^-?\d{1,2}:\d{2}:[^\s,]+\s*,/;
 const vttHeader = /^WEBVTT(?:\s|$)/;
 const clockLike = /^-?\d{1,2}:\S+$/;
-// SBV timing-like token (including malformed clocks such as ":00:06.000", "0::06.000", or "0:05.000").
-// Paired with `verseRef`, this catches malformed SBV pairs while preserving Quran verse lists like "2:255, 3:18".
-const sbvClockToken = /^-?(?:\d{1,3}:[^\s,]+|:\d[^\s,]*)$/;
-const verseRef = /^\d{1,3}:\d{1,3}$/;
+// SBV timestamps use three colon-separated components (H:MM:SS.mmm); also catch missing-hour
+// fractional clocks like "0:05.000" while keeping verse references ("2:255, 3:18.", "2:255-257, 3:18")
+// and comma-separated speech ("0:00:01, then pause") untouched.
+const sbvThreePartClock = /^-?(?:\d{1,3}:[^:,\s]*:[^:,\s]*|:\d[^:,\s]*:[^:,\s]*)$/;
+const sbvShortFractionalClock = /^-?\d{1,2}:[0-9A-Za-z]{1,2}\.\d+$/;
+const isSbvClock = (s: string) => sbvThreePartClock.test(s) || sbvShortFractionalClock.test(s);
 // Narrow allowlist of harmless formatting-only payloads (blank/whitespace, empty subtitle styling tags,
 // WebVTT inline timestamps, and bare CEA-608 speaker chevrons). Strictly linear-time (no ambiguous
 // repetition) and never matches <script>, <style>, <img>, <>, etc.
@@ -134,9 +136,8 @@ export function parseCueFile(content: string, format: SubtitleFormat): SubtitleD
       const left = (parts[0] ?? '').trim();
       const right = (parts[1] ?? '').trim();
       const isBrokenSbv = format === 'sbv'
-        && sbvClockToken.test(left)
-        && sbvClockToken.test(right)
-        && !(verseRef.test(left) && verseRef.test(right));
+        && ((isSbvClock(left) && (isSbvClock(right) || clockLike.test(right)))
+          || (isSbvClock(right) && clockLike.test(left)));
       const isBrokenArrow = format !== 'sbv' && clockLike.test(right) && (() => {
         if (clockLike.test(left)) return true;
         const previous = structural(lines[i - 1] ?? '');
