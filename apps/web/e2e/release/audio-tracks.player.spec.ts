@@ -16,7 +16,7 @@
 import * as path from 'path';
 import * as fs from 'fs';
 import { test, expect, type Page } from '@playwright/test';
-import { assertEncodeHealthy, uploadTranscodeStatus } from './encode';
+import { assertEncodeHealthy, encoding, untilEncoded, uploadTranscodeStatus } from './encode';
 import { trackRunUploads } from './run-videos';
 import { providerAttempts } from './provider-retry';
 import { releaseEnv, target } from './targets';
@@ -33,6 +33,7 @@ const CLIP = path.join(__dirname, '..', 'test-fixtures', 'e2e-sample.mp4');
 const TONE = path.join(__dirname, '..', 'test-fixtures', 'e2e-audio-tone.m4a');
 const MEDIA_HOSTS = ['media.qa.alummahnow.net', 'media.stage.alummahnow.net'];
 const R2_READY_TIMEOUT_MS = 10 * 60_000;
+const BUNNY_READY_TIMEOUT_MS = 10 * 60_000;
 const TRACK_READY_TIMEOUT_MS = 6 * 60_000;
 
 interface StudioTrack { id: string; state: string; attempts?: number; error?: string }
@@ -55,7 +56,7 @@ async function createChannel(page: Page, user: WebUser, name: string): Promise<s
 }
 
 async function studio(user: WebUser, videoId: string, channelId: string): Promise<{ status: number; view?: StudioView }> {
-  const res = await apiFetch(user, `/api/videos/${videoId}/audio-tracks`, { headers: { channelId } });
+  const res = await apiFetch(user, `/api/videos/${videoId}/audio-tracks`, { headers: { channelId }, cache: 'no-store' });
   const body = (await res.json().catch(() => ({}))) as { data?: StudioView };
   return { status: res.status, view: body.data };
 }
@@ -112,11 +113,31 @@ test.describe('Release: multiple audio tracks', () => {
         const first = await studio(user, videoId, channelId);
         expect(first.status, 'GET audio-tracks').toBe(200);
 
-        // Studio readiness can come from Bunny. Wait for the R2 rendition itself as well.
-        await expect.poll(async () => {
-          const r2 = await uploadTranscodeStatus(user, videoId, channelId);
-          return r2?.status === 'ready' && (await studio(user, videoId, channelId)).view?.ready === true;
-        }, { message: 'the R2 rendition never became ready for tracks', timeout: R2_READY_TIMEOUT_MS, intervals: [10_000] }).toBe(true);
+        // First-party R2 transcoding must succeed (never skipped as a third-party encode).
+        await expect.poll(async () => (await uploadTranscodeStatus(user, videoId, channelId))?.status, {
+          message: 'the R2 rendition never became ready for tracks',
+          timeout: R2_READY_TIMEOUT_MS,
+          intervals: [10_000],
+        }).toBe('ready');
+
+        // On dual-write uploads, Studio readiness (video.uploadStatus === 'ready') also waits for
+        // Bunny. Once R2 is ready, treat a Bunny encode timeout as #929 rather than an R2 defect.
+        const uploadStatus = async () => {
+          const res = await apiFetch(user, `/api/videos/${videoId}/upload-status`, { headers: { channelId }, cache: 'no-store' });
+          return ((await res.json().catch(() => ({}))) as { result?: { status?: string; r2?: { status?: string } } }).result;
+        };
+        await untilEncoded(
+          'the video for audio tracks',
+          () => expect.poll(async () => (await studio(user, videoId, channelId)).view?.ready === true, {
+            message: 'Studio never marked the video ready for audio tracks after R2 finished',
+            timeout: BUNNY_READY_TIMEOUT_MS,
+            intervals: [10_000],
+          }).toBe(true),
+          async () => {
+            const status = await uploadStatus();
+            return status?.r2?.status === 'ready' && encoding(status.status);
+          },
+        );
 
         // Add the English dub and send its file (one chunk) the way Studio does
         const bytes = fs.readFileSync(TONE);
