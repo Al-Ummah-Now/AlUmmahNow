@@ -21,7 +21,7 @@ const clockLike = /^-?\d{1,2}:\S+$/;
 const sbvMultiColonClock = /^-?(?:\d{1,3}:[^:,\s]*:[^\s,]*|:(?:\d[^:,\s]*:[^\s,]*|:\d[^\s,]*))$/;
 const sbvShortFractionalClock = /^-?\d{0,2}:[0-9A-Za-z]{1,2}\.\d+$/;
 const sbvWeakClock = /^-?(?:\d{1,3}:[^\s,]+|:\d[^\s,]*)$/;
-const verseRefOrRange = /^\d{1,3}:\d{1,3}(?:[-\u2013\u2014](?:\d{1,3}:)?\d{1,3})?[.!?;)]?$/;
+const verseRefOrRange = /^(?:(?![:-])\p{P})*\d{1,3}:\d{1,3}(?:[-\u2013\u2014](?:\d{1,3}:)?\d{1,3})?(?:(?![:-])\p{P})*$/u;
 const isSbvClock = (s: string) =>
   !verseRefOrRange.test(s) && (sbvMultiColonClock.test(s) || sbvShortFractionalClock.test(s));
 // Narrow allowlist of harmless formatting-only payloads (blank/whitespace, empty subtitle styling tags,

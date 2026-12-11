@@ -237,6 +237,10 @@ it('keeps Quran verse references (2:255, 3:18, punctuated, and ranges) in SBV sp
     '2:255-257, 3:18-20.',
     '2:255-2:257, 112:1',
     '112:1, 113:1-113:5',
+    '112:1, 113:1-113:5…',
+    '112:1, 113:1-113:5...',
+    '112:1, 113:1-113:5؟',
+    '112:1, 113:1-113:5?!',
   ]) {
     const validSbv = `0:00:00.000,0:00:03.000\nRead Surah Al-Baqarah\n${refLine}\n\n0:00:03.000,0:00:06.000\nNext verse`;
     const ok = converter.parseAndValidate(validSbv);
