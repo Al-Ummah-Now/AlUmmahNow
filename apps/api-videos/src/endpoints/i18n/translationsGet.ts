@@ -39,7 +39,9 @@ function normalizeEtag(tag: string): string {
     : trimmed;
 }
 
-function parseIfNoneMatchTags(header: string): string[] {
+const BARE_ETAG_RE = /^[A-Za-z0-9._-]+$/;
+
+function parseIfNoneMatchTags(header: string): string[] | null {
   const tags: string[] = [];
   let i = 0;
   const n = header.length;
@@ -51,24 +53,30 @@ function parseIfNoneMatchTags(header: string): string[] {
     if (header[i] === '"') {
       i++;
       while (i < n && header[i] !== '"') i++;
-      if (i < n) i++;
+      if (i >= n) return null; // unclosed quote
+      i++;
       tags.push(header.slice(start, i));
+      while (i < n && (header[i] === ' ' || header[i] === '\t')) i++;
+      if (i < n && header[i] !== ',') return null; // trailing junk after quoted tag
     } else {
       // Legacy bare-tag compatibility for clients holding pre-quoted ETags.
       while (i < n && header[i] !== ',') i++;
       const token = header.slice(start, i).trim();
-      if (token) tags.push(token);
+      if (!BARE_ETAG_RE.test(token)) return null; // rejects `*` in list or malformed tokens
+      tags.push(token);
     }
   }
-  return tags;
+  return tags.length > 0 ? tags : null;
 }
 
 function matchesIfNoneMatch(header: string | undefined, etag: string): boolean {
   if (!header) return false;
   const trimmed = header.trim();
   if (trimmed === '*') return true;
+  const tags = parseIfNoneMatchTags(trimmed);
+  if (!tags) return false;
   const target = normalizeEtag(etag);
-  return parseIfNoneMatchTags(trimmed).some((tag) => tag !== '*' && normalizeEtag(tag) === target);
+  return tags.some((tag) => normalizeEtag(tag) === target);
 }
 
 /** A short hash of this build's static translations, so the ETag changes when a deploy changes them. */
