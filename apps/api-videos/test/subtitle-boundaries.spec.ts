@@ -92,10 +92,8 @@ it('skips blank and whitespace-only spacer cues across SRT, VTT, and SBV (YouTub
     '4',
     '00:00:14,000 --> 00:00:18,000',
     'Second line.',
-    '',
     '5',
     '00:00:18,000 --> 00:00:20,000',
-    '',
     '6',
     '00:00:20,000 --> 00:00:24,000',
     'Third line.',
@@ -116,6 +114,28 @@ it('skips blank and whitespace-only spacer cues across SRT, VTT, and SBV (YouTub
   const sbvResult = converter.parseAndValidate(sbvWithSpacers);
   assert.equal(sbvResult.validation.valid, true);
   assert.deepEqual(sbvResult.data.cues.map((c) => c.text), ['Hello']);
+
+  // Longer separatorless numbered track with an empty cue in the middle skips only the empty cue
+  const separatorlessMiddleEmpty = [
+    '1', '00:00:00,000 --> 00:00:01,000', 'One',
+    '2', '00:00:01,000 --> 00:00:02,000',
+    '3', '00:00:02,000 --> 00:00:03,000', 'Three',
+    '4', '00:00:03,000 --> 00:00:04,000', 'Four',
+    '5', '00:00:04,000 --> 00:00:05,000', 'Five',
+  ].join('\n');
+  const seqRes = converter.parseAndValidate(separatorlessMiddleEmpty);
+  assert.equal(seqRes.validation.valid, true);
+  assert.deepEqual(seqRes.data.cues.map((c) => c.text), ['One', 'Three', 'Four', 'Five']);
+
+  // Separatorless numbered track starting with an empty cue skips cue 1 once 2 -> 3 confirms numbering
+  const separatorlessFirstEmpty = [
+    '1', '00:00:00,000 --> 00:00:01,000',
+    '2', '00:00:01,000 --> 00:00:02,000', 'Two',
+    '3', '00:00:02,000 --> 00:00:03,000', 'Three',
+  ].join('\n');
+  const firstEmptyRes = converter.parseAndValidate(separatorlessFirstEmpty);
+  assert.equal(firstEmptyRes.validation.valid, true);
+  assert.deepEqual(firstEmptyRes.data.cues.map((c) => c.text), ['Two', 'Three']);
 
   // Named (non-integer) and integer-ID cues with numeric speech "2" and no blank separator keep both cues
   for (const [label, sample] of [
@@ -216,7 +236,14 @@ it('keeps Quran verse references (2:255, 3:18) in SBV speech while still rejecti
   assert.equal(ok.validation.valid, true);
   assert.deepEqual(ok.data.cues.map((c) => c.text), ['Read Surah Al-Baqarah 2:255, 3:18', 'Next verse']);
 
-  for (const brokenLine of ['0:00:05.000,0:00:0x.000', '0:00:05.000,0::06.000', '0:00:05.000,0:06.000', '100:00:00.000,100:00:01.000']) {
+  for (const brokenLine of [
+    '0:00:05.000,0:00:0x.000',
+    '0:00:05.000,0::06.000',
+    '0:00:05.000,:00:06.000',
+    '0:00:05.000,0:06.000',
+    '0:05.000,0:06.000',
+    '100:00:00.000,100:00:01.000',
+  ]) {
     const brokenSbv = `0:00:00.000,0:00:03.000\nFine\n\n${brokenLine}\nBroken`;
     const bad = converter.parseAndValidate(brokenSbv);
     assert.equal(bad.validation.valid, false, brokenLine);
