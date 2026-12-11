@@ -74,15 +74,63 @@ export function unseenOf(counts: { unreadCount: number; unseenCount?: number }):
 // Keyed by user, so another account never sees them.
 let lastShown: { userId: string; state: BellState } | null = null;
 
-type PendingBellOp =
-  | { seq: number; kind: 'state'; event: Partial<NotificationStateEvent> }
-  | { seq: number; kind: 'new'; item: NotificationItem };
+type BellOpBody =
+  | { kind: 'state'; event: Partial<NotificationStateEvent> }
+  | { kind: 'read'; id: string }
+  | { kind: 'unread-one'; id: string }
+  | { kind: 'unread-event'; count: number; unseen?: number }
+  | { kind: 'new'; item: NotificationItem };
 
-function replayOps(base: BellState, ops: PendingBellOp[], afterSeq: number): BellState {
+type PendingBellOp = BellOpBody & {
+  seq: number;
+  /** null while the server write is still in flight; set to the sequence number when it settles. */
+  settledAtSeq: number | null;
+};
+
+function applySingleOp(state: BellState, op: BellOpBody, mode: 'list' | 'counts'): BellState {
+  switch (op.kind) {
+    case 'state':
+      return applyStateEvent(state, op.event);
+    case 'read': {
+      const target = state.latest.find((n) => n.id === op.id);
+      const wasUnread = target ? !target.isRead : false;
+      const next = applyStateEvent(state, { readIds: [op.id] });
+      if (!wasUnread) return next;
+      const unreadCount = Math.max(0, next.unreadCount - 1);
+      return { ...next, unreadCount, unseenCount: Math.min(next.unseenCount, unreadCount) };
+    }
+    case 'unread-one': {
+      const target = state.latest.find((n) => n.id === op.id);
+      const wasRead = target ? target.isRead : false;
+      const next = applyStateEvent(state, { unreadIds: [op.id] });
+      if (!wasRead) return next;
+      return { ...next, unreadCount: next.unreadCount + 1 };
+    }
+    case 'unread-event':
+      return {
+        ...state,
+        unreadCount: op.count,
+        unseenCount: op.unseen !== undefined ? op.unseen : Math.min(state.unseenCount, op.count),
+      };
+    case 'new':
+      if (mode === 'counts') {
+        // Live onRealtime already inserted the item into state.latest; replay only the count delta
+        // onto the newly arrived baseline counts so the item is not dropped or double-inserted.
+        return {
+          ...state,
+          unreadCount: state.unreadCount + 1,
+          unseenCount: state.unseenCount + 1,
+        };
+      }
+      return applyNewNotification(state, op.item, BELL_DROPDOWN_SIZE);
+  }
+}
+
+function replayOps(base: BellState, ops: PendingBellOp[], afterSeq: number, mode: 'list' | 'counts'): BellState {
   let next = base;
   for (const op of ops) {
-    if (op.seq <= afterSeq) continue;
-    next = op.kind === 'new' ? applyNewNotification(next, op.item, BELL_DROPDOWN_SIZE) : applyStateEvent(next, op.event);
+    if (op.settledAtSeq !== null && op.settledAtSeq <= afterSeq) continue;
+    next = applySingleOp(next, op, mode);
   }
   return next;
 }
@@ -90,19 +138,23 @@ function replayOps(base: BellState, ops: PendingBellOp[], afterSeq: number): Bel
 export function useNotificationBell(userId: string | undefined): UseNotificationBellResult {
   const [state, setState] = useState<BellState>(() => (userId && lastShown?.userId === userId ? lastShown.state : EMPTY_BELL));
   const stateUser = useRef<string | undefined>(userId && lastShown?.userId === userId ? userId : undefined);
-  const activeUserRef = useRef<string | undefined>(userId);
-  activeUserRef.current = userId;
+  const mountedRef = useRef(true);
+  // Incremented on every user switch and unmount so stale async continuations from an older
+  // account or unmounted bell can never touch state, counters, or trigger server writes.
+  const generationRef = useRef(0);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(false);
   const known = useRef<Set<string>>(new Set());
-  // Monotonic sequence for local mutations and realtime updates so an in-flight list/counts read
-  // replays any newer read-state actions instead of overwriting them with a stale server snapshot.
-  const mutationSeqRef = useRef(0);
-  // Also bumped when loadLatest completes so a slow initial counts() cannot overwrite a fresher list.
-  const countsSeqRef = useRef(0);
+  // Monotonic sequence for mutations, realtime events, and settled writes so in-flight reads
+  // replay every action that was still in flight when the read started or started afterward.
+  const seqRef = useRef(0);
   const listReqIdRef = useRef(0);
-  const inFlightListsRef = useRef(0);
+  const listCompletedSeqRef = useRef(0);
+  // Active read start sequences (both list and counts) for the current generation.
+  const activeReadsRef = useRef<Map<number, number>>(new Map());
+  const readTokenRef = useRef(0);
   const pendingOpsRef = useRef<PendingBellOp[]>([]);
+  const publishingSelfRef = useRef(false);
   // Read from async callbacks without re-subscribing
   const stateRef = useRef(state);
   useEffect(() => {
@@ -110,33 +162,78 @@ export function useNotificationBell(userId: string | undefined): UseNotification
     if (stateUser.current) lastShown = { userId: stateUser.current, state };
   }, [state]);
 
-  const recordOp = useCallback((op: { kind: 'state'; event: Partial<NotificationStateEvent> } | { kind: 'new'; item: NotificationItem }): number => {
-    const seq = ++mutationSeqRef.current;
-    countsSeqRef.current += 1;
-    if (inFlightListsRef.current > 0) {
-      pendingOpsRef.current.push(op.kind === 'new' ? { seq, kind: 'new', item: op.item } : { seq, kind: 'state', event: op.event });
-    }
-    return seq;
+  useEffect(() => {
+    const activeReads = activeReadsRef.current;
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      generationRef.current += 1;
+      activeReads.clear();
+      pendingOpsRef.current = [];
+    };
   }, []);
 
-  const updateRecordedState = useCallback((seq: number, event: Partial<NotificationStateEvent>) => {
-    const entry = pendingOpsRef.current.find((op) => op.seq === seq && op.kind === 'state');
-    if (entry && entry.kind === 'state') {
-      entry.event = { ...entry.event, ...event };
+  const pruneSettledOps = useCallback(() => {
+    if (activeReadsRef.current.size === 0) {
+      pendingOpsRef.current = pendingOpsRef.current.filter((op) => op.settledAtSeq === null);
+      return;
     }
+    let minReadStart = Infinity;
+    for (const startSeq of activeReadsRef.current.values()) {
+      if (startSeq < minReadStart) minReadStart = startSeq;
+    }
+    pendingOpsRef.current = pendingOpsRef.current.filter(
+      (op) => op.settledAtSeq === null || op.settledAtSeq > minReadStart,
+    );
   }, []);
 
-  const dropRecordedOp = useCallback((seq: number) => {
-    pendingOpsRef.current = pendingOpsRef.current.filter((op) => op.seq !== seq);
-  }, []);
+  const recordOp = useCallback(
+    (op: BellOpBody, inFlight: boolean): number => {
+      const seq = ++seqRef.current;
+      const settledAtSeq = inFlight ? null : seq;
+      if (inFlight || activeReadsRef.current.size > 0) {
+        pendingOpsRef.current.push({ ...op, seq, settledAtSeq });
+      }
+      return seq;
+    },
+    [],
+  );
+
+  const settleOp = useCallback(
+    (seq: number, replacement?: BellOpBody) => {
+      const settledAtSeq = ++seqRef.current;
+      const idx = pendingOpsRef.current.findIndex((op) => op.seq === seq);
+      if (idx !== -1) {
+        const current = pendingOpsRef.current[idx]!;
+        pendingOpsRef.current[idx] = replacement
+          ? { ...replacement, seq, settledAtSeq }
+          : { ...current, settledAtSeq };
+      }
+      pruneSettledOps();
+    },
+    [pruneSettledOps],
+  );
+
+  const dropOp = useCallback(
+    (seq: number) => {
+      pendingOpsRef.current = pendingOpsRef.current.filter((op) => op.seq !== seq);
+      pruneSettledOps();
+    },
+    [pruneSettledOps],
+  );
 
   useEffect(() => {
+    const activeReads = activeReadsRef.current;
+    const gen = ++generationRef.current;
     known.current = new Set();
-    mutationSeqRef.current += 1;
-    countsSeqRef.current += 1;
-    listReqIdRef.current += 1;
-    inFlightListsRef.current = 0;
+    seqRef.current = 0;
+    listReqIdRef.current = 0;
+    listCompletedSeqRef.current = 0;
+    activeReads.clear();
     pendingOpsRef.current = [];
+    setIsLoading(false);
+    setError(false);
+
     if (!userId) {
       setState(EMPTY_BELL);
       stateUser.current = undefined;
@@ -147,25 +244,54 @@ export function useNotificationBell(userId: string | undefined): UseNotification
       setState(lastShown?.userId === userId ? lastShown.state : EMPTY_BELL);
       stateUser.current = userId;
     }
-    const startCountsSeq = countsSeqRef.current;
+    const startSeq = seqRef.current;
+    const startListCompleted = listCompletedSeqRef.current;
+    const readToken = ++readTokenRef.current;
+    activeReads.set(readToken, startSeq);
     const controller = new AbortController();
     void NotificationsService.counts(controller.signal).then((counts) => {
-      if (controller.signal.aborted || !counts || activeUserRef.current !== userId || countsSeqRef.current !== startCountsSeq) return;
-      setState((s) => ({ ...s, unreadCount: counts.unreadCount, unseenCount: unseenOf(counts), menuOpen: counts.menuOpen ?? s.menuOpen }));
+      if (!mountedRef.current || generationRef.current !== gen) return;
+      activeReads.delete(readToken);
+      const opsSnapshot = pendingOpsRef.current.slice();
+      pruneSettledOps();
+      if (controller.signal.aborted || !counts || listCompletedSeqRef.current !== startListCompleted) return;
+      setState((s) =>
+        replayOps(
+          { ...s, unreadCount: counts.unreadCount, unseenCount: unseenOf(counts), menuOpen: counts.menuOpen ?? s.menuOpen },
+          opsSnapshot,
+          startSeq,
+          'counts',
+        ),
+      );
     });
     return () => {
       controller.abort();
+      if (generationRef.current === gen) {
+        activeReads.delete(readToken);
+        pruneSettledOps();
+      }
     };
-  }, [userId]);
+  }, [userId, pruneSettledOps]);
+
+  const emitUnreadCount = useCallback((count: number, unseen?: number) => {
+    publishingSelfRef.current = true;
+    try {
+      publishUnreadCount(count, unseen);
+    } finally {
+      publishingSelfRef.current = false;
+    }
+  }, []);
 
   // Counts follow read/delete actions taken elsewhere in the tab (notifications page)
   useEffect(() => {
     const onUnread = (e: Event) => {
+      if (publishingSelfRef.current) return;
       const detail = (e as CustomEvent<{ count: number; unseen?: number }>).detail;
       if (typeof detail?.count !== 'number') return;
       const unseen = typeof detail.unseen === 'number' ? detail.unseen : undefined;
-      recordOp({ kind: 'state', event: { unreadCount: detail.count, ...(unseen !== undefined ? { unseenCount: unseen } : {}) } });
-      setState((s) => ({ ...s, unreadCount: detail.count, unseenCount: unseen !== undefined ? unseen : Math.min(s.unseenCount, detail.count) }));
+      const op: BellOpBody = { kind: 'unread-event', count: detail.count, ...(unseen !== undefined ? { unseen } : {}) };
+      recordOp(op, false);
+      setState((s) => applySingleOp(s, op, 'list'));
     };
     window.addEventListener(UNREAD_EVENT, onUnread);
     return () => window.removeEventListener(UNREAD_EVENT, onUnread);
@@ -177,7 +303,7 @@ export function useNotificationBell(userId: string | undefined): UseNotification
     if (event.type === 'notifications_state') {
       logger.debug('[useNotificationBell] State from another tab or device');
       const stateEvent = event as NotificationStateEvent;
-      recordOp({ kind: 'state', event: stateEvent });
+      recordOp({ kind: 'state', event: stateEvent }, false);
       setState((s) => applyStateEvent(s, stateEvent));
       return;
     }
@@ -186,7 +312,7 @@ export function useNotificationBell(userId: string | undefined): UseNotification
     if (!item || known.current.has(item.id)) return;
     known.current.add(item.id);
     logger.debug('[useNotificationBell] Realtime notification', { key: item.notificationKey });
-    recordOp({ kind: 'new', item });
+    recordOp({ kind: 'new', item }, false);
     setState((s) => applyNewNotification(s, item, BELL_DROPDOWN_SIZE));
   }, [recordOp]);
 
@@ -194,29 +320,30 @@ export function useNotificationBell(userId: string | undefined): UseNotification
 
   const fetchLatest = useCallback(async (): Promise<{ page: NotificationPage; state: BellState } | null> => {
     if (!userId) return null;
-    const requestUser = userId;
+    const gen = generationRef.current;
     const reqId = ++listReqIdRef.current;
-    const startMutationSeq = mutationSeqRef.current;
-    inFlightListsRef.current += 1;
+    const startSeq = seqRef.current;
+    const readToken = ++readTokenRef.current;
+    activeReadsRef.current.set(readToken, startSeq);
     setIsLoading(true);
     setError(false);
     const page = await NotificationsService.list({ limit: BELL_DROPDOWN_SIZE });
-    inFlightListsRef.current = Math.max(0, inFlightListsRef.current - 1);
-    const stale = activeUserRef.current !== requestUser || reqId !== listReqIdRef.current;
-    if (stale) {
-      if (inFlightListsRef.current === 0) pendingOpsRef.current = [];
+    if (!mountedRef.current || generationRef.current !== gen) return null;
+    activeReadsRef.current.delete(readToken);
+    if (reqId !== listReqIdRef.current) {
+      pruneSettledOps();
       return null;
     }
     setIsLoading(false);
     if (!page) {
-      if (inFlightListsRef.current === 0) pendingOpsRef.current = [];
+      pruneSettledOps();
       setError(true);
       return null;
     }
     page.items.forEach((i) => known.current.add(i.id));
     const opsSnapshot = pendingOpsRef.current.slice();
-    if (inFlightListsRef.current === 0) pendingOpsRef.current = [];
-    countsSeqRef.current += 1;
+    pruneSettledOps();
+    listCompletedSeqRef.current += 1;
     const merged = replayOps(
       {
         latest: page.items,
@@ -225,17 +352,19 @@ export function useNotificationBell(userId: string | undefined): UseNotification
         menuOpen: page.menuOpen ?? stateRef.current.menuOpen,
       },
       opsSnapshot,
-      startMutationSeq,
+      startSeq,
+      'list',
     );
     setState((s) =>
       replayOps(
         { ...s, latest: page.items, unreadCount: page.unreadCount, unseenCount: unseenOf(page), menuOpen: page.menuOpen ?? s.menuOpen },
         opsSnapshot,
-        startMutationSeq,
+        startSeq,
+        'list',
       ),
     );
     return { page, state: merged };
-  }, [userId]);
+  }, [userId, pruneSettledOps]);
 
   const loadLatest = useCallback(async (): Promise<NotificationPage | null> => {
     const loaded = await fetchLatest();
@@ -243,100 +372,111 @@ export function useNotificationBell(userId: string | undefined): UseNotification
   }, [fetchLatest]);
 
   const menuOpened = useCallback(async () => {
-    const requestUser = userId;
+    const gen = generationRef.current;
     const loaded = await fetchLatest();
-    if (!loaded || activeUserRef.current !== requestUser) return;
+    if (!loaded || !mountedRef.current || generationRef.current !== gen) return;
     const current = loaded.state;
     const shown = current.latest;
     if (!needsSeenCall(current, shown)) return;
     const ids = idsToReadOnOpen(current.menuOpen, shown);
-    const mySeq = recordOp({
-      kind: 'state',
-      event: { unseenCount: 0, unreadCount: Math.max(0, current.unreadCount - ids.length), ...(ids.length > 0 ? { readIds: ids } : {}) },
-    });
+    const optimistic: Partial<NotificationStateEvent> = {
+      unseenCount: 0,
+      unreadCount: Math.max(0, current.unreadCount - ids.length),
+      ...(ids.length > 0 ? { readIds: ids } : {}),
+    };
+    const mySeq = recordOp({ kind: 'state', event: optimistic }, true);
     setState((s) => applyMenuOpened(s, shown));
     const result = await NotificationsService.markSeen(ids);
-    if (activeUserRef.current !== requestUser) return;
+    if (!mountedRef.current || generationRef.current !== gen) return;
     if (result) {
-      if (mutationSeqRef.current === mySeq) {
-        const applied: Partial<NotificationStateEvent> = {
-          unreadCount: result.unreadCount,
-          unseenCount: result.unseenCount,
-          readIds: result.readIds,
-        };
-        updateRecordedState(mySeq, applied);
+      const noNewerOp = seqRef.current === mySeq;
+      const applied: Partial<NotificationStateEvent> = {
+        unreadCount: result.unreadCount,
+        unseenCount: result.unseenCount,
+        readIds: result.readIds,
+      };
+      settleOp(mySeq, noNewerOp ? { kind: 'state', event: applied } : undefined);
+      if (noNewerOp) {
         setState((s) => applyStateEvent({ ...s, menuOpen: result.menuOpen }, applied));
-        publishUnreadCount(result.unreadCount, result.unseenCount);
+        emitUnreadCount(result.unreadCount, result.unseenCount);
+      } else {
+        setState((s) => ({ ...s, menuOpen: result.menuOpen }));
       }
     } else {
-      dropRecordedOp(mySeq);
+      dropOp(mySeq);
+      void loadLatest();
     }
-  }, [userId, fetchLatest, recordOp, updateRecordedState, dropRecordedOp]);
+  }, [fetchLatest, loadLatest, recordOp, settleOp, dropOp, emitUnreadCount]);
 
   const markRead = useCallback(async (id: string) => {
-    const requestUser = activeUserRef.current;
-    const mySeq = recordOp({ kind: 'state', event: { readIds: [id] } });
-    setState((s) => applyStateEvent(s, { readIds: [id] }));
+    const gen = generationRef.current;
+    const op: BellOpBody = { kind: 'read', id };
+    const mySeq = recordOp(op, true);
+    setState((s) => applySingleOp(s, op, 'list'));
     const result = await NotificationsService.markRead([id]);
-    if (activeUserRef.current !== requestUser) return;
+    if (!mountedRef.current || generationRef.current !== gen) return;
     if (result) {
-      if (mutationSeqRef.current === mySeq) {
-        const applied: Partial<NotificationStateEvent> = {
-          readIds: [id],
-          unreadCount: result.unreadCount,
-          unseenCount: result.unseenCount,
-        };
-        updateRecordedState(mySeq, applied);
+      const noNewerOp = seqRef.current === mySeq;
+      const applied: Partial<NotificationStateEvent> = {
+        readIds: [id],
+        unreadCount: result.unreadCount,
+        unseenCount: result.unseenCount,
+      };
+      settleOp(mySeq, noNewerOp ? { kind: 'state', event: applied } : undefined);
+      if (noNewerOp) {
         setState((s) => applyStateEvent(s, applied));
-        publishUnreadCount(result.unreadCount, result.unseenCount);
+        emitUnreadCount(result.unreadCount, result.unseenCount);
       }
     } else {
-      dropRecordedOp(mySeq);
-      if (mutationSeqRef.current === mySeq) void loadLatest();
+      dropOp(mySeq);
+      void loadLatest();
     }
-  }, [recordOp, updateRecordedState, dropRecordedOp, loadLatest]);
+  }, [recordOp, settleOp, dropOp, loadLatest, emitUnreadCount]);
 
   const markUnread = useCallback(async (id: string) => {
-    const requestUser = activeUserRef.current;
-    const mySeq = recordOp({ kind: 'state', event: { unreadIds: [id] } });
-    setState((s) => applyStateEvent(s, { unreadIds: [id] }));
+    const gen = generationRef.current;
+    const op: BellOpBody = { kind: 'unread-one', id };
+    const mySeq = recordOp(op, true);
+    setState((s) => applySingleOp(s, op, 'list'));
     const result = await NotificationsService.markUnread([id]);
-    if (activeUserRef.current !== requestUser) return;
+    if (!mountedRef.current || generationRef.current !== gen) return;
     if (result) {
-      if (mutationSeqRef.current === mySeq) {
-        const applied: Partial<NotificationStateEvent> = {
-          unreadIds: [id],
-          unreadCount: result.unreadCount,
-          unseenCount: result.unseenCount,
-        };
-        updateRecordedState(mySeq, applied);
+      const noNewerOp = seqRef.current === mySeq;
+      const applied: Partial<NotificationStateEvent> = {
+        unreadIds: [id],
+        unreadCount: result.unreadCount,
+        unseenCount: result.unseenCount,
+      };
+      settleOp(mySeq, noNewerOp ? { kind: 'state', event: applied } : undefined);
+      if (noNewerOp) {
         setState((s) => applyStateEvent(s, applied));
-        publishUnreadCount(result.unreadCount, result.unseenCount);
+        emitUnreadCount(result.unreadCount, result.unseenCount);
       }
     } else {
-      dropRecordedOp(mySeq);
-      if (mutationSeqRef.current === mySeq) void loadLatest();
+      dropOp(mySeq);
+      void loadLatest();
     }
-  }, [recordOp, updateRecordedState, dropRecordedOp, loadLatest]);
+  }, [recordOp, settleOp, dropOp, loadLatest, emitUnreadCount]);
 
   const markAllRead = useCallback(async () => {
-    const requestUser = activeUserRef.current;
+    const gen = generationRef.current;
     const optimistic: Partial<NotificationStateEvent> = { allRead: true, unreadCount: 0, unseenCount: 0 };
-    const mySeq = recordOp({ kind: 'state', event: optimistic });
+    const mySeq = recordOp({ kind: 'state', event: optimistic }, true);
     setState((s) => applyStateEvent(s, optimistic));
     const result = await NotificationsService.markAllRead();
-    if (activeUserRef.current !== requestUser) return;
+    if (!mountedRef.current || generationRef.current !== gen) return;
     if (result) {
-      if (mutationSeqRef.current === mySeq) {
-        updateRecordedState(mySeq, optimistic);
+      const noNewerOp = seqRef.current === mySeq;
+      settleOp(mySeq, { kind: 'state', event: optimistic });
+      if (noNewerOp) {
         setState((s) => applyStateEvent(s, optimistic));
-        publishUnreadCount(0, 0);
+        emitUnreadCount(0, 0);
       }
     } else {
-      dropRecordedOp(mySeq);
-      if (mutationSeqRef.current === mySeq) void loadLatest();
+      dropOp(mySeq);
+      void loadLatest();
     }
-  }, [recordOp, updateRecordedState, dropRecordedOp, loadLatest]);
+  }, [recordOp, settleOp, dropOp, loadLatest, emitUnreadCount]);
 
   return {
     unseenCount: state.unseenCount,
