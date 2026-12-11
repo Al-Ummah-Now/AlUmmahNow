@@ -85,7 +85,7 @@ export interface UpdateDocuments {
 }
 
 export function buildAppConfig(
-	input: { app: AppName; platform: Platform; version: string; channel?: UpdateInput['channel']; source?: UpdateInput['source']; arch?: string },
+	input: { app: AppName; platform: Platform; version: string; channel?: UpdateInput['channel']; source?: UpdateInput['source']; arch?: string; kind?: UpdateInput['kind'] },
 	doc: VersionsDocument | undefined,
 	remote: { flags?: Record<string, unknown>; config?: Record<string, unknown> } = {},
 	updates: UpdateDocuments = { enabled: false },
@@ -95,7 +95,7 @@ export function buildAppConfig(
 	return {
 		api: { current: CURRENT_API_VERSION, supported: [...SUPPORTED_API_VERSIONS] },
 		update: updateAnswer(
-			{ app: input.app, platform: input.platform, version: input.version, channel, source: input.source, arch: input.arch },
+			{ app: input.app, platform: input.platform, version: input.version, channel, source: input.source, arch: input.arch, kind: input.kind },
 			{
 				enabled: updates.enabled,
 				policy,

@@ -208,10 +208,57 @@ describe('GET /api/app-config', () => {
 		assert.equal(policyFor(doc, 'viewer', 'ios', 'stable').minimumVersion, '1.0.0');
 	});
 
-	it('accepts 4-part versions, channel, source and arch; refuses unknown ones', async () => {
-		assert.equal((await call('platform=windows&app=tools&version=2026.11.22.2&channel=stable&source=direct&arch=x64')).status, 200);
+	it('accepts 4-part versions, channel, source, arch and kind; refuses unknown ones', async () => {
+		assert.equal((await call('platform=windows&app=tools&version=2026.11.22.2&channel=stable&source=direct&arch=x64&kind=zip')).status, 200);
 		assert.equal((await call('platform=ios&app=viewer&version=1.2.3.2&source=testflight&channel=beta')).status, 200);
 		assert.equal((await call('platform=ios&app=viewer&version=1.2.3&source=sideload')).status, 400);
+		assert.equal((await call('platform=windows&app=tools&version=2026.11.22&source=direct&kind=unknown')).status, 400);
+	});
+
+	it('gates MSI/ZIP/TAR direct installs on explicit kind query param over HTTP', async () => {
+		const iso = (hoursAgo: number) => new Date(Date.now() - hoursAgo * 3600_000).toISOString();
+		const tag = 'v2026.12.11';
+		const url = `https://github.com/Al-Ummah-Now/AlUmmahNowTools/releases/tag/${tag}`;
+		const manifestUrl = `https://github.com/Al-Ummah-Now/AlUmmahNowTools/releases/download/${tag}/app-release.json`;
+		const msiOnly = {
+			entries: {
+				'tools/windows/stable': {
+					app: 'tools', platform: 'windows', channel: 'stable', repo: 'AlUmmahNowTools',
+					version: '2026.12.11', tag, publishedAt: iso(1),
+					notes: { en: 'Fixes.', ar: 'إصلاحات.' }, signed: true, private: false, url, manifestUrl,
+					artifacts: [{ app: 'tools', platform: 'windows', arch: 'x64', kind: 'msi', url: `https://github.com/Al-Ummah-Now/AlUmmahNowTools/releases/download/${tag}/tools.msi`, sha256: 'a'.repeat(64), size: 1000 }],
+					stores: [], history: [],
+				},
+				'tools/linux/stable': {
+					app: 'tools', platform: 'linux', channel: 'stable', repo: 'AlUmmahNowTools',
+					version: '2026.12.11', tag, publishedAt: iso(1),
+					notes: { en: 'Fixes.', ar: 'إصلاحات.' }, signed: true, private: false, url, manifestUrl,
+					artifacts: [{ app: 'tools', platform: 'linux', arch: 'x64', kind: 'tar', url: `https://github.com/Al-Ummah-Now/AlUmmahNowTools/releases/download/${tag}/tools.tar.gz`, sha256: 'b'.repeat(64), size: 1000 }],
+					stores: [], history: [],
+				},
+			},
+			keys: { AlUmmahNowTools: { serial: 1, list: '{}', sig: '{}', revoked: [], yanked: [], acceptedAt: iso(2) } },
+			seen: {},
+			rooted: ['AlUmmahNowTools'],
+		};
+		const health = { runAt: iso(0), sources: { AlUmmahNowTools: { okAt: iso(0), via: 'latest' } } };
+		const env = { APP_CONFIG: new MemoryKV({ releases: msiOnly, 'releases:health': health }), SEARCH_DB: await switchedOn(), UPDATE_ROOT_KEYS: JSON.stringify({ AlUmmahNowTools: ['WDF0ms+fkqEYaNE9+4ouJJUzdja9NV+sZkoitP8P2kg='] }) };
+		const legacy: any = await (await call('app=tools&platform=windows&version=2026.12.10&source=direct&arch=x64', env)).json();
+		const msi: any = await (await call('app=tools&platform=windows&version=2026.12.10&source=direct&arch=x64&kind=msi', env)).json();
+		const zip: any = await (await call('app=tools&platform=windows&version=2026.12.10&source=direct&arch=x64&kind=zip', env)).json();
+		const linuxLegacy: any = await (await call('app=tools&platform=linux&version=2026.12.10&source=direct&arch=x64', env)).json();
+		const linuxTar: any = await (await call('app=tools&platform=linux&version=2026.12.10&source=direct&arch=x64&kind=tar', env)).json();
+		assert.equal(legacy.update.action, 'download');
+		assert.equal(legacy.update.manifestUrl, null);
+		assert.equal(msi.update.action, 'install');
+		assert.equal(msi.update.manifestUrl, manifestUrl);
+		assert.equal(zip.update.action, 'download');
+		assert.equal(zip.update.manifestUrl, null);
+		assert.equal(linuxLegacy.update.action, 'download');
+		assert.equal(linuxLegacy.update.manifestUrl, null);
+		assert.equal(linuxTar.update.action, 'install');
+		assert.equal(linuxTar.update.manifestUrl, manifestUrl);
+		forgetFeatureSwitches();
 	});
 
 	it('ignores entries of apps we no longer have', async () => {

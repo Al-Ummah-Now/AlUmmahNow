@@ -62,6 +62,8 @@ export interface UpdateInput {
 	channel: AppUpdateChannel;
 	source?: AppUpdateSource;
 	arch?: string;
+	/** Package kind the calling updater can install (e.g. `velopack-full`, `msi`, `zip`, `tar`); omitted by legacy Velopack/Sparkle clients */
+	kind?: AppReleaseArtifactKind;
 }
 
 export interface UpdateContext {
@@ -86,6 +88,7 @@ export function checkHoursFrom(value: unknown): number {
 	return Number.isFinite(n) ? Math.min(48, Math.max(1, Math.round(n))) : DEFAULT_CHECK_HOURS;
 }
 
+const LEGACY_DIRECT_INSTALL_KINDS: readonly AppReleaseArtifactKind[] = ['velopack-full', 'sparkle-zip'];
 const DIRECT_INSTALL_KINDS: readonly AppReleaseArtifactKind[] = ['velopack-full', 'sparkle-zip', 'msi', 'zip', 'tar'];
 const DEVICE_CHECKED: readonly AppUpdateSource[] = ['play', 'msstore'];
 const MARKED: readonly AppUpdateSource[] = ['testflight', 'amazon'];
@@ -143,9 +146,14 @@ function actionFor(input: UpdateInput, entry: ReleaseEntry | null, version: stri
 	if (STORES.includes(source)) return { action: 'store', url: null };
 	if (!entry) return { action: 'none', url: null };
 	if (source === 'direct') {
-		// install needs a signed manifest the app can fetch and check; never install without one
+		// install needs a signed manifest the app can fetch and check; never install without one.
+		// Legacy clients omit `kind` and only know how to stage velopack-full / sparkle-zip;
+		// newer clients declare `kind` and only receive `install` when that exact installable
+		// artifact kind is present for their architecture.
+		const matchesKind = (k: AppReleaseArtifactKind) =>
+			input.kind ? DIRECT_INSTALL_KINDS.includes(input.kind) && k === input.kind : LEGACY_DIRECT_INSTALL_KINDS.includes(k);
 		const installable = !!entry.manifestUrl && entry.artifacts.some(
-			(a) => DIRECT_INSTALL_KINDS.includes(a.kind) && (!input.arch || !a.arch || a.arch === input.arch || a.arch === 'universal'),
+			(a) => matchesKind(a.kind) && (!input.arch || !a.arch || a.arch === input.arch || a.arch === 'universal'),
 		);
 		return installable ? { action: 'install', url: entry.url } : { action: 'download', url: entry.url };
 	}
