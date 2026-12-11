@@ -32,6 +32,14 @@ export interface I18nMetadataResponse {
   result: I18nMetadata;
 }
 
+function fetchI18n(url: string): Promise<Response> {
+  return fetch(url, {
+    // Browsers can revalidate via ETag. Workers only support no-store here.
+    cache: typeof window === "undefined" ? "no-store" : "no-cache",
+    headers: { Accept: "application/json" },
+  });
+}
+
 /**
  * Fetch translations for a specific locale
  */
@@ -41,14 +49,7 @@ export async function getTranslations(
   try {
     const apiUrl = getApiUrl();
     logger.debug('i18n API fetch', { locale, apiUrl });
-    const response = await fetch(`${apiUrl}/api/i18n/translations/${locale}`, {
-      // Browsers revalidate via ETag (`no-cache`); Cloudflare Workers reject `no-cache`,
-      // so server-side calls use `no-store` instead.
-      cache: typeof window === "undefined" ? "no-store" : "no-cache",
-      headers: {
-        Accept: "application/json",
-      },
-    });
+    const response = await fetchI18n(`${apiUrl}/api/i18n/translations/${locale}`);
 
     if (response.status === 404) {
       // No edited translations stored for this locale: the static ones apply
@@ -85,14 +86,7 @@ export async function getTranslations(
  */
 export async function getI18nConfig(): Promise<I18nConfig | null> {
   try {
-    const response = await fetch(`${getApiUrl()}/api/i18n/config`, {
-      headers: {
-        Accept: "application/json",
-      },
-      next: {
-        revalidate: 3600, // Next.js cache revalidation (1 hour)
-      },
-    });
+    const response = await fetchI18n(`${getApiUrl()}/api/i18n/config`);
 
     if (!response.ok) {
       logger.error('Failed to fetch i18n config', { status: response.status });
@@ -117,15 +111,7 @@ export async function getI18nConfig(): Promise<I18nConfig | null> {
  */
 export async function getI18nMetadata(): Promise<I18nMetadata | null> {
   try {
-    const response = await fetch(`${getApiUrl()}/api/i18n/metadata`, {
-      headers: {
-        Accept: "application/json",
-      },
-      // Short cache for metadata (5 minutes)
-      next: {
-        revalidate: 300,
-      },
-    });
+    const response = await fetchI18n(`${getApiUrl()}/api/i18n/metadata`);
 
     if (!response.ok) {
       logger.error('Failed to fetch i18n metadata', { status: response.status });

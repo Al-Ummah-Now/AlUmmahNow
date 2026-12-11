@@ -8,8 +8,6 @@ const TTL_SECONDS = 30;
 const TIMEOUT_MS = 500;
 /** A read after the page was rendered may take as long as a cold admin-api needs. */
 const REFRESH_TIMEOUT_MS = 5000;
-/** A published package's CSS never changes; it is fetched once per version and kept. */
-const PACKAGE_TTL_SECONDS = 86400;
 const PACKAGE_TIMEOUT_MS = 1500;
 /** One background read at a time: longer than its two reads can take together. */
 const REFRESH_WINDOW_MS = REFRESH_TIMEOUT_MS + PACKAGE_TIMEOUT_MS + 500;
@@ -327,7 +325,7 @@ export async function packageCss(url: string, id: string): Promise<string | null
   if (kept) return kept;
   let css: string;
   try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(PACKAGE_TIMEOUT_MS), next: { revalidate: PACKAGE_TTL_SECONDS } });
+    const response = await fetch(url, { signal: AbortSignal.timeout(PACKAGE_TIMEOUT_MS) });
     if (!response.ok) {
       logger.warn('[site-theme] package CSS not served', { url, status: response.status });
       return undefined;
@@ -397,7 +395,6 @@ async function readTheme(adminApi: string, timeoutMs: number): Promise<ActiveSit
   try {
     const response = await fetch(`${adminApi}/public/site-theme`, {
       signal: AbortSignal.timeout(timeoutMs),
-      next: { revalidate: TTL_SECONDS },
     });
     if (!response.ok) return unanswered('setting', response.status);
     answer = (await response.json()) as Partial<PublicSiteTheme> | null;

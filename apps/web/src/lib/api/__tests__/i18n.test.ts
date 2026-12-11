@@ -6,6 +6,8 @@
 import {
   clearTranslationsCache,
   getCachedTranslations,
+  getI18nConfig,
+  getI18nMetadata,
   getTranslations,
 } from '@/lib/api/i18n';
 import type { TranslationData } from '@al-ummah/shared-types';
@@ -25,7 +27,7 @@ function makeTranslationData(version: string, saveLabel: string): TranslationDat
   };
 }
 
-describe('i18n API client: getTranslations cache revalidation (#1919)', () => {
+describe('i18n API client in the browser', () => {
   const originalFetch = global.fetch;
 
   beforeEach(() => {
@@ -35,6 +37,19 @@ describe('i18n API client: getTranslations cache revalidation (#1919)', () => {
   afterEach(() => {
     global.fetch = originalFetch;
     clearTranslationsCache();
+  });
+
+  it.each([
+    ['config', getI18nConfig],
+    ['metadata', getI18nMetadata],
+  ] as const)('requests %s with no-cache', async (endpoint, read) => {
+    const result = { version: '1.0.1' };
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true, result }) });
+    expect(await read()).toEqual(result);
+    expect(global.fetch).toHaveBeenCalledWith(`https://api.test/api/i18n/${endpoint}`, {
+      headers: { Accept: 'application/json' },
+      cache: 'no-cache',
+    });
   });
 
   it('fetches with cache: "no-cache" and picks up updated translations on a subsequent call without waiting an hour', async () => {

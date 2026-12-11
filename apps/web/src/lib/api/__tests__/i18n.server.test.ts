@@ -5,7 +5,7 @@
  * `cache_no_cache_enabled` is turned on. In server/Worker runtimes (where
  * `window` is undefined), getTranslations must pass `cache: 'no-store'`.
  */
-import { clearTranslationsCache, getTranslations } from '@/lib/api/i18n';
+import { clearTranslationsCache, getI18nConfig, getI18nMetadata, getTranslations } from '@/lib/api/i18n';
 import type { TranslationData } from '@al-ummah/shared-types';
 
 jest.mock('@/lib/runtime-config', () => ({ getApiUrl: () => 'https://api.test' }));
@@ -20,6 +20,19 @@ describe('i18n API client in server/Worker runtime (#1919)', () => {
   afterEach(() => {
     global.fetch = originalFetch;
     clearTranslationsCache();
+  });
+
+  it.each([
+    ['config', getI18nConfig],
+    ['metadata', getI18nMetadata],
+  ] as const)('requests %s with no-store', async (endpoint, read) => {
+    const result = { version: '1.0.1' };
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true, result }) });
+    expect(await read()).toEqual(result);
+    expect(global.fetch).toHaveBeenCalledWith(`https://api.test/api/i18n/${endpoint}`, {
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+    });
   });
 
   it('uses cache: "no-store" when window is undefined', async () => {

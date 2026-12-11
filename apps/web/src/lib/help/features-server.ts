@@ -7,7 +7,7 @@ export async function helpTopicExists(topic: HelpTopicId): Promise<boolean> {
   const feature = HELP_TOPIC_FEATURES[topic];
   if (!feature) return true;
   try {
-    const res = await fetch(buildApiUrl('/api/me/features'), { next: { revalidate: 30 } });
+    const res = await fetch(buildApiUrl('/api/me/features'), { cache: 'no-store' });
     if (res.ok) return parseUserFeatures(await res.json())[feature];
     logger.warn('[help] Features unavailable; topic hidden', { topic, status: res.status });
   } catch (error) {
