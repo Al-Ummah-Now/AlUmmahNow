@@ -51,3 +51,32 @@ it('returns 503 maintenance and leaves cookies untouched when defer fails during
   expect(await response.json()).toMatchObject({ code: 'maintenance' });
   expect(response.headers.getSetCookie()).toEqual([]);
 });
+
+it('revokes every overlapping login for the same user before deleting both grants', async () => {
+  const auth1 = JSON.stringify({ userId: 'u1', email: 'u1@example.com', accessToken: 'tok-1', refreshToken: 'ref-1' });
+  const auth2 = JSON.stringify({ userId: 'u1', email: 'u1@example.com', accessToken: 'tok-2', refreshToken: 'ref-2' });
+  const meta1 = JSON.stringify({ userId: 'u1', displayName: 'u1', channels: [], activeChannelId: null, lastActivity: 1, activeAt: 100 });
+  const meta2 = JSON.stringify({ userId: 'u1', displayName: 'u1', channels: [], activeChannelId: null, lastActivity: 2, activeAt: 200 });
+  const cookie = [
+    'al_ummah_session.g.grant1=u1',
+    `al_ummah_session.account.grant1=${encodeURIComponent(auth1)}`,
+    `al_ummah_session.meta.grant1=${encodeURIComponent(meta1)}`,
+    'al_ummah_session.g.grant2=u1',
+    `al_ummah_session.account.grant2=${encodeURIComponent(auth2)}`,
+    `al_ummah_session.meta.grant2=${encodeURIComponent(meta2)}`,
+  ].join('; ');
+
+  const response = await GET(new NextRequest('https://web.example/api/auth/logout', { headers: { cookie } }));
+
+  const revoked = revoke.mock.calls[0][0] as Array<{ userId: string; refreshToken: string }>;
+  expect(revoked.map((a) => a.refreshToken).sort()).toEqual(['ref-1', 'ref-2']);
+  const deleted = response.headers.getSetCookie().filter((c) => /Max-Age=0|Expires=Thu, 01 Jan 1970/i.test(c)).map((c) => c.split('=')[0]);
+  expect(deleted).toEqual(expect.arrayContaining([
+    'al_ummah_session.g.grant1',
+    'al_ummah_session.account.grant1',
+    'al_ummah_session.meta.grant1',
+    'al_ummah_session.g.grant2',
+    'al_ummah_session.account.grant2',
+    'al_ummah_session.meta.grant2',
+  ]));
+});

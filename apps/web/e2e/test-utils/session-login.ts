@@ -1,4 +1,5 @@
-import { browserSessionValue, isSessionCookieName } from './browser-session';
+import { browserSessionValue, isSessionCookieName, LEGACY_RETIRED_COOKIE } from './browser-session';
+import { sessionChunkName, splitSessionValue } from '../../src/lib/auth/session-cookie';
 import type { Browser, BrowserContext } from '@playwright/test';
 import { loginOnPage } from '../seed/seed-auth';
 import { consentCookie } from './consent';
@@ -105,9 +106,16 @@ export async function signInWebSession(
     data.activeChannelId = activeChannelId;
   }
   // Stored single-user fixtures are also read and patched offline by the seed
-  // tools. Keep their existing aggregate format, which the app accepts on upgrade.
+  // tools. Keep their chunked aggregate format, which stays under the 4096-byte
+  // per-cookie limit and is accepted by the app on upgrade.
   for (const cookie of cookies) await context.clearCookies({ name: cookie.name, domain: cookie.domain, path: cookie.path });
-  await context.addCookies([{ ...cookies[0], name: SESSION_COOKIE, value: encodeURIComponent(JSON.stringify(data)) }]);
+  await context.clearCookies({ name: LEGACY_RETIRED_COOKIE, domain: cookies[0].domain, path: cookies[0].path });
+  const chunks = splitSessionValue(JSON.stringify(data));
+  await context.addCookies(chunks.map((chunk, i) => ({
+    ...cookies[0],
+    name: sessionChunkName(i),
+    value: encodeURIComponent(chunk),
+  })));
   log(`[Setup] Web session for ${user.email} caches ${account?.channels?.length ?? 0} channel(s)`);
   return context;
 }

@@ -1,15 +1,19 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { SIGN_IN_COOKIES, singleSignOutNext } from "@/lib/auth/single-sign-out"
-import { presentSessionCookieNames, readSessionValue } from "@/lib/auth/session-cookie"
+import {
+  LEGACY_RETIRED_COOKIE,
+  legacyRetiredCookieOptions,
+  presentSessionCookieNames,
+  readAllRevocableAccounts,
+  SESSION_COOKIE_NAME,
+} from "@/lib/auth/session-cookie"
 import { revokeTokensOnSignOut, type RevocableTokens } from "@/lib/auth/revoke-on-sign-out"
 import { forgetRotations } from "@/lib/auth/token-refresh"
 
 function storedAccounts(request: NextRequest): RevocableTokens[] {
   const out: RevocableTokens[] = [];
   try {
-    const raw = readSessionValue(request.cookies)
-    const accounts = raw ? (JSON.parse(raw) as { accounts?: Record<string, RevocableTokens> }).accounts : undefined
-    if (accounts) out.push(...Object.values(accounts))
+    out.push(...readAllRevocableAccounts(request.cookies))
   } catch {
     // ignore malformed session cookie
   }
@@ -48,7 +52,9 @@ export async function GET(request: NextRequest) {
     302,
   )
   // Every account's session chunk (al_ummah_session.N), not only the first
+  const hadLegacy = request.cookies.get(SESSION_COOKIE_NAME) !== undefined
   for (const name of new Set([...SIGN_IN_COOKIES, ...presentSessionCookieNames(request.cookies)])) response.cookies.delete(name)
+  if (hadLegacy) response.cookies.set(LEGACY_RETIRED_COOKIE, "1", legacyRetiredCookieOptions(request.headers.get("host")))
   response.headers.set("Cache-Control", "no-store")
   return response
 }

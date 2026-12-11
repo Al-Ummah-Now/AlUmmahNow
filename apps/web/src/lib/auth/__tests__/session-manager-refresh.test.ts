@@ -63,6 +63,7 @@ function stored(): SessionData {
 }
 
 function writeAccount(tokens: Partial<UserSession>) {
+  jar.clear();
   jar.set(COOKIE, JSON.stringify({
     activeUserId: 'u1',
     activeChannelId: null,
