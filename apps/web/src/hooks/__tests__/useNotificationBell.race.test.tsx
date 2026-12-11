@@ -1,6 +1,7 @@
 import { renderHook, act, waitFor } from '@testing-library/react';
-import type { NotificationItem } from '@al-ummah/shared-types';
+import type { NotificationItem, NotificationMenuOpenMode } from '@al-ummah/shared-types';
 import type { NotificationPage } from '@/services/api/notifications';
+import { publishUnreadCount } from '@/lib/notifications/render';
 
 type Deferred<T> = {
   promise: Promise<T>;
@@ -22,6 +23,8 @@ const mockMarkRead = jest.fn();
 const mockMarkUnread = jest.fn();
 const mockMarkAllRead = jest.fn();
 
+const wsListeners = new Map<string, (data: unknown) => void>();
+
 jest.mock('@/services/api/notifications', () => ({
   NotificationsService: {
     counts: (...args: unknown[]) => mockCounts(...args),
@@ -32,7 +35,11 @@ jest.mock('@/services/api/notifications', () => ({
     markAllRead: (...args: unknown[]) => mockMarkAllRead(...args),
   },
 }));
-jest.mock('@/lib/websocket/WebSocketProvider', () => ({ useWebSocketSubscription: () => undefined }));
+jest.mock('@/lib/websocket/WebSocketProvider', () => ({
+  useWebSocketSubscription: (channel: string, handler: (data: unknown) => void) => {
+    if (channel) wsListeners.set(channel, handler);
+  },
+}));
 jest.mock('@/lib/logger-client', () => ({ logger: { debug: () => undefined, error: () => undefined } }));
 
 import { useNotificationBell } from '../useNotificationBell';
@@ -49,17 +56,37 @@ const makeItem = (id: string, isRead = false): NotificationItem => ({
   createdAt: '2026-12-11T00:00:00.000Z',
 });
 
-const makePage = (items: NotificationItem[], unreadCount: number, unseenCount = 0): NotificationPage => ({
+const makePage = (
+  items: NotificationItem[],
+  unreadCount: number,
+  unseenCount = 0,
+  menuOpen: NotificationMenuOpenMode = 'seen',
+): NotificationPage => ({
   items,
   nextCursor: null,
   unreadCount,
   unseenCount,
-  menuOpen: 'seen',
+  menuOpen,
 });
+
+const pushRealtimeNotif = (userId: string, id: string) => {
+  const handler = wsListeners.get(`user:${userId}`);
+  expect(handler).toBeDefined();
+  handler!({
+    type: 'notification',
+    notificationId: id,
+    userId,
+    category: 'comments',
+    notificationType: 'comment',
+    notificationKey: 'newComment',
+    params: {},
+  });
+};
 
 describe('useNotificationBell async mutation races', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    wsListeners.clear();
   });
 
   it('keeps items marked read when markAllRead starts while menuOpened loadLatest is in flight and list resolves first', async () => {
@@ -81,7 +108,6 @@ describe('useNotificationBell async mutation races', () => {
 
     expect(result.current.unreadCount).toBe(0);
 
-    // Pre-mutation list snapshot arrives BEFORE markAllRead resolves
     await act(async () => {
       listReq.resolve(makePage([makeItem('a1'), makeItem('a2'), makeItem('a3')], 3, 0));
       await openDone;
@@ -122,13 +148,11 @@ describe('useNotificationBell async mutation races', () => {
       readAllDone = result.current.markAllRead();
     });
 
-    // markAllRead completes FIRST
     await act(async () => {
       readAllReq.resolve({ updated: 3, unreadCount: 0, unseenCount: 0 });
       await readAllDone;
     });
 
-    // Older loadLatest snapshot with unreadCount: 3, unseenCount: 3 arrives afterward
     await act(async () => {
       listReq.resolve(makePage([makeItem('b1'), makeItem('b2'), makeItem('b3')], 3, 3));
       await openDone;
@@ -143,6 +167,116 @@ describe('useNotificationBell async mutation races', () => {
     ]);
     expect(mockMarkSeen).not.toHaveBeenCalled();
     unmount();
+  });
+
+  it('replays a pending markAllRead over a menu reopen that started before markAllRead settled', async () => {
+    mockCounts.mockResolvedValueOnce({ unreadCount: 2, unseenCount: 0, menuOpen: 'seen' });
+    const readAllReq = deferred<{ updated: number; unreadCount: number; unseenCount: number } | null>();
+    const reopenListReq = deferred<NotificationPage | null>();
+    mockMarkAllRead.mockReturnValueOnce(readAllReq.promise);
+    mockList.mockReturnValueOnce(reopenListReq.promise);
+
+    const { result, unmount } = renderHook(() => useNotificationBell('race-reopen'));
+    await waitFor(() => expect(result.current.unreadCount).toBe(2));
+
+    let readAllDone!: Promise<void>;
+    let reopenDone!: Promise<void>;
+    act(() => {
+      readAllDone = result.current.markAllRead();
+      reopenDone = result.current.menuOpened();
+    });
+
+    await act(async () => {
+      readAllReq.resolve({ updated: 2, unreadCount: 0, unseenCount: 0 });
+      await readAllDone;
+    });
+
+    await act(async () => {
+      reopenListReq.resolve(makePage([makeItem('r1'), makeItem('r2')], 2, 0));
+      await reopenDone;
+    });
+
+    expect(result.current.unreadCount).toBe(0);
+    expect(result.current.latest.map((i) => [i.id, i.isRead])).toEqual([
+      ['r1', true],
+      ['r2', true],
+    ]);
+    expect(mockMarkSeen).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  it('does not call markSeen or broadcast counts after an unmounted bell resolves', async () => {
+    mockCounts
+      .mockResolvedValueOnce({ unreadCount: 2, unseenCount: 2, menuOpen: 'read' })
+      .mockResolvedValueOnce({ unreadCount: 2, unseenCount: 2, menuOpen: 'seen' });
+    const listA = deferred<NotificationPage | null>();
+    mockList.mockReturnValueOnce(listA.promise);
+
+    const hookA = renderHook(() => useNotificationBell('race-unmount-a'));
+    await waitFor(() => expect(hookA.result.current.unreadCount).toBe(2));
+
+    let openA!: Promise<void>;
+    act(() => {
+      openA = hookA.result.current.menuOpened();
+    });
+    hookA.unmount();
+
+    const hookB = renderHook(() => useNotificationBell('race-unmount-b'));
+    await waitFor(() => expect(hookB.result.current.unreadCount).toBe(2));
+
+    await act(async () => {
+      listA.resolve(makePage([makeItem('ua1'), makeItem('ua2')], 2, 2, 'read'));
+      await openA;
+    });
+
+    expect(mockMarkSeen).not.toHaveBeenCalled();
+    expect(hookB.result.current.unreadCount).toBe(2);
+    expect(hookB.result.current.unseenCount).toBe(2);
+    hookB.unmount();
+  });
+
+  it('does not let a stale list from account A discard account B realtime events or stick isLoading', async () => {
+    mockCounts
+      .mockResolvedValueOnce({ unreadCount: 1, unseenCount: 1, menuOpen: 'seen' })
+      .mockResolvedValueOnce({ unreadCount: 1, unseenCount: 0, menuOpen: 'seen' });
+    const listA = deferred<NotificationPage | null>();
+    const listB = deferred<NotificationPage | null>();
+    mockList.mockReturnValueOnce(listA.promise).mockReturnValueOnce(listB.promise);
+
+    const hook = renderHook(({ id }: { id: string }) => useNotificationBell(id), {
+      initialProps: { id: 'race-switch-a' },
+    });
+    await waitFor(() => expect(hook.result.current.unreadCount).toBe(1));
+
+    act(() => {
+      void hook.result.current.loadLatest();
+    });
+    expect(hook.result.current.isLoading).toBe(true);
+
+    hook.rerender({ id: 'race-switch-b' });
+    await waitFor(() => expect(hook.result.current.unreadCount).toBe(1));
+    expect(hook.result.current.isLoading).toBe(false);
+
+    let loadBDone!: Promise<NotificationPage | null>;
+    act(() => {
+      loadBDone = hook.result.current.loadLatest();
+      pushRealtimeNotif('race-switch-b', 'rt-b-new');
+    });
+
+    // Account A's old list resolves first: must NOT disturb account B's pendingOps
+    await act(async () => {
+      listA.resolve(makePage([makeItem('a-old')], 1, 1));
+    });
+
+    await act(async () => {
+      listB.resolve(makePage([makeItem('b-old')], 1, 0));
+      await loadBDone;
+    });
+
+    expect(hook.result.current.isLoading).toBe(false);
+    expect(hook.result.current.latest.map((i) => i.id)).toEqual(['rt-b-new', 'b-old']);
+    expect(hook.result.current.unreadCount).toBe(2);
+    hook.unmount();
   });
 
   it('replays markAllRead then markUnread in causal order over a late loadLatest response', async () => {
@@ -178,8 +312,91 @@ describe('useNotificationBell async mutation races', () => {
     unmount();
   });
 
-  it('ignores a slow initial counts response after markAllRead already cleared counts', async () => {
-    const countsReq = deferred<{ unreadCount: number; unseenCount: number; menuOpen: 'seen' } | null>();
+  it('keeps unreadCount accurate when a realtime notification arrives during markRead and resyncs on failed markAllRead', async () => {
+    mockCounts.mockResolvedValueOnce({ unreadCount: 2, unseenCount: 0, menuOpen: 'seen' });
+    const initialList = makePage([makeItem('m1'), makeItem('m2')], 2, 0);
+    const readReq = deferred<{ updated: number; unreadCount: number; unseenCount: number } | null>();
+    const failAllReq = deferred<null>();
+    const resyncList = deferred<NotificationPage | null>();
+    mockList.mockResolvedValueOnce(initialList).mockReturnValueOnce(resyncList.promise);
+    mockMarkRead.mockReturnValueOnce(readReq.promise);
+    mockMarkAllRead.mockReturnValueOnce(failAllReq.promise);
+
+    const { result, unmount } = renderHook(() => useNotificationBell('race-rt-mut'));
+    await waitFor(() => expect(result.current.unreadCount).toBe(2));
+    await act(async () => {
+      await result.current.loadLatest();
+    });
+
+    // Start markRead('m1') while 2 rows are unread, then a 3rd realtime notification arrives
+    let readDone!: Promise<void>;
+    act(() => {
+      readDone = result.current.markRead('m1');
+      pushRealtimeNotif('race-rt-mut', 'm3');
+    });
+
+    await act(async () => {
+      readReq.resolve({ updated: 1, unreadCount: 1, unseenCount: 0 });
+      await readDone;
+    });
+
+    // m1 is read, m2 and m3 are unread => 2 unread
+    expect(result.current.unreadCount).toBe(2);
+    expect(result.current.latest.map((i) => [i.id, i.isRead])).toEqual([
+      ['m3', false],
+      ['m1', true],
+      ['m2', false],
+    ]);
+
+    // Now start markAllRead, receive a 4th realtime notification, then fail markAllRead
+    let failAllDone!: Promise<void>;
+    act(() => {
+      failAllDone = result.current.markAllRead();
+      pushRealtimeNotif('race-rt-mut', 'm4');
+    });
+
+    await act(async () => {
+      failAllReq.resolve(null);
+      await failAllDone;
+      resyncList.resolve(makePage([makeItem('m4'), makeItem('m3'), makeItem('m1', true), makeItem('m2')], 3, 2));
+    });
+
+    await waitFor(() => {
+      expect(result.current.unreadCount).toBe(3);
+      expect(result.current.latest.map((i) => [i.id, i.isRead])).toEqual([
+        ['m4', false],
+        ['m3', false],
+        ['m1', true],
+        ['m2', false],
+      ]);
+    });
+    unmount();
+  });
+
+  it('preserves initial counts baseline and menuOpen when a realtime notification arrives before counts resolves', async () => {
+    const countsReq = deferred<{ unreadCount: number; unseenCount: number; menuOpen: NotificationMenuOpenMode } | null>();
+    mockCounts.mockReturnValueOnce(countsReq.promise);
+
+    const { result, unmount } = renderHook(() => useNotificationBell('race-counts-rt'));
+
+    act(() => {
+      pushRealtimeNotif('race-counts-rt', 'rt-early');
+    });
+    expect(result.current.unreadCount).toBe(1);
+
+    await act(async () => {
+      countsReq.resolve({ unreadCount: 5, unseenCount: 5, menuOpen: 'read' });
+    });
+
+    expect(result.current.menuOpen).toBe('read');
+    expect(result.current.unreadCount).toBe(6);
+    expect(result.current.unseenCount).toBe(6);
+    expect(result.current.latest.map((i) => i.id)).toEqual(['rt-early']);
+    unmount();
+  });
+
+  it('ignores stale initial counts unread values after markAllRead while still preserving menuOpen', async () => {
+    const countsReq = deferred<{ unreadCount: number; unseenCount: number; menuOpen: NotificationMenuOpenMode } | null>();
     mockCounts.mockReturnValueOnce(countsReq.promise);
     mockMarkAllRead.mockResolvedValueOnce({ updated: 2, unreadCount: 0, unseenCount: 0 });
 
@@ -190,11 +407,64 @@ describe('useNotificationBell async mutation races', () => {
     });
 
     await act(async () => {
-      countsReq.resolve({ unreadCount: 2, unseenCount: 2, menuOpen: 'seen' });
+      countsReq.resolve({ unreadCount: 2, unseenCount: 2, menuOpen: 'read' });
     });
 
     expect(result.current.unreadCount).toBe(0);
     expect(result.current.unseenCount).toBe(0);
+    expect(result.current.menuOpen).toBe('read');
+    unmount();
+  });
+
+  it('resyncs from server when markSeen fails in seen or read mode', async () => {
+    mockCounts.mockResolvedValueOnce({ unreadCount: 2, unseenCount: 2, menuOpen: 'read' });
+    const firstList = makePage([makeItem('s1'), makeItem('s2')], 2, 2, 'read');
+    const resyncList = makePage([makeItem('s1'), makeItem('s2')], 2, 2, 'read');
+    mockList.mockResolvedValueOnce(firstList).mockResolvedValueOnce(resyncList);
+    mockMarkSeen.mockResolvedValueOnce(null);
+
+    const { result, unmount } = renderHook(() => useNotificationBell('race-seen-fail'));
+    await waitFor(() => expect(result.current.unseenCount).toBe(2));
+
+    await act(async () => {
+      await result.current.menuOpened();
+    });
+
+    await waitFor(() => {
+      expect(result.current.unseenCount).toBe(2);
+      expect(result.current.unreadCount).toBe(2);
+      expect(result.current.latest.map((i) => [i.id, i.isRead])).toEqual([
+        ['s1', false],
+        ['s2', false],
+      ]);
+    });
+    unmount();
+  });
+
+  it('clamps unseenCount consistently when replaying UNREAD_EVENT without explicit unseen over an in-flight list', async () => {
+    mockCounts.mockResolvedValueOnce({ unreadCount: 5, unseenCount: 5, menuOpen: 'seen' });
+    const listReq = deferred<NotificationPage | null>();
+    mockList.mockReturnValueOnce(listReq.promise);
+
+    const { result, unmount } = renderHook(() => useNotificationBell('race-unread-clamp'));
+    await waitFor(() => expect(result.current.unseenCount).toBe(5));
+
+    let loadDone!: Promise<NotificationPage | null>;
+    act(() => {
+      loadDone = result.current.loadLatest();
+      publishUnreadCount(2);
+    });
+
+    expect(result.current.unreadCount).toBe(2);
+    expect(result.current.unseenCount).toBe(2);
+
+    await act(async () => {
+      listReq.resolve(makePage([makeItem('u1'), makeItem('u2')], 5, 5));
+      await loadDone;
+    });
+
+    expect(result.current.unreadCount).toBe(2);
+    expect(result.current.unseenCount).toBe(2);
     unmount();
   });
 
