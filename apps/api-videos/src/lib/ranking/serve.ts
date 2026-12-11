@@ -40,15 +40,21 @@ export interface RailMeta {
 }
 
 type ThumbnailRecord = Pick<VideoObject, 'thumbnailSizes' | 'thumbnailUrl'> & {
-	thumbnailCheck?: { outcome?: string; thumbnail?: { width: number; height: number } };
+	thumbnailCheck?: { outcome?: string; reason?: string; thumbnail?: { width: number; height: number } };
 };
 
 /** The size of the selected image, independent of the source video's resolution.
- * A replacement check measured the previous image. Legacy originals often have no measurement.
+ * A replacement check or a mid-run thumbnail change measured the previous image.
+ * Legacy originals often have no measurement.
  */
 export function hdThumbnail(video: ThumbnailRecord): boolean | undefined {
 	const check = video.thumbnailCheck;
-	if (check?.thumbnail && ['ok', 'flagged', 'would_replace'].includes(check.outcome ?? '')) {
+	const checkMeasuresCurrent =
+		check?.outcome === 'ok' ||
+		check?.outcome === 'flagged' ||
+		check?.outcome === 'would_replace' ||
+		(check?.outcome === 'skipped' && check.reason !== 'thumbnail changed while the job ran');
+	if (check?.thumbnail && checkMeasuresCurrent) {
 		const { width, height } = check.thumbnail;
 		if (width > 0 && height > 0) return width >= 1280 && height >= 720;
 	}

@@ -189,10 +189,18 @@ async function validateJWTWithSignature(token: string, env?: any, route?: string
  * attach user identity to logs, or key rate limits by user (wiki Epic 21 §3, §5.3).
  */
 const ANONYMOUS_API_PATHS = new Set(['/api/prayer-times', '/api/hijri', '/api/islamic/season']);
+const OPTIONAL_CHANNEL_API_PATHS = new Set(['/api/discovery/featured']);
+
+function normalizeApiPath(path: string): string {
+  return path.replace(/^\/api\/v\d+(?=\/)/, '/api').replace(/\/+$/, '');
+}
 
 export function isAnonymousApiPath(path: string): boolean {
-  const normalized = path.replace(/^\/api\/v\d+(?=\/)/, '/api').replace(/\/+$/, '');
-  return ANONYMOUS_API_PATHS.has(normalized);
+  return ANONYMOUS_API_PATHS.has(normalizeApiPath(path));
+}
+
+function isOptionalChannelApiPath(path: string): boolean {
+  return OPTIONAL_CHANNEL_API_PATHS.has(normalizeApiPath(path));
 }
 
 /**
@@ -300,6 +308,9 @@ export async function channelIdMiddleware(c: Context, next: Next) {
     // Get auth context - must have been set by authMiddleware
     const auth = getAuthContext(c);
     if (!auth) {
+      if (isOptionalChannelApiPath(c.req.path)) {
+        return await next();
+      }
       return apiError(c, 401, 'authentication_required', { error: 'Authentication required' });
     }
 

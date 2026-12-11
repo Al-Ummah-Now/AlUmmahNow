@@ -273,6 +273,7 @@ app.options('/api/*', (c) => {
 // Use optionalAuthMiddleware for GET endpoints (allow both authenticated and public access)
 // Use authMiddleware for CUD operations (require authentication)
 app.use('/api/discovery/featured', featuredCachePolicy);
+app.use('/api/v1/discovery/featured', featuredCachePolicy);
 app.use('/api/*', refuseInternalVideoKeys);
 app.use('*', validateRequestPath);
 app.use('/api/*', optionalAuthMiddleware);

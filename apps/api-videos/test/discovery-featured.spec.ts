@@ -479,11 +479,42 @@ describe('GET /api/discovery/featured', () => {
 		assert.equal(refused.status, 403);
 		assert.equal(refused.headers.get('cache-control'), 'private, no-store');
 		assert.equal(refused.headers.get('vary'), 'Authorization, channelId');
-		assert.equal((await request()).status, 401);
+		const guestWithChannel = await request();
+		assert.equal(guestWithChannel.status, 200);
+		assert.equal(guestWithChannel.headers.get('cache-control'), 'private, max-age=60');
+		assert.equal(guestWithChannel.headers.get('vary'), 'Authorization, channelId');
+		const guestBody = await guestWithChannel.json() as typeof body;
+		assert.deepEqual([guestBody.metadata.source, guestBody.data.id], ['automatic', top]);
 		pin(search, { video: String(top) });
 		resetFeaturedCacheForTests();
 		const pinned = await (await request('owner')).json() as typeof body;
 		assert.deepEqual([pinned.metadata.source, pinned.data.id], ['pin', top]);
+	});
+
+	it('skips a video whose thumbnail was measured sub-HD even when repair outcome was skipped (unknown video size)', async () => {
+		const { env, search } = await site(2, () => ({ dateCreated: new Date().toISOString(), language: 'en' }));
+		const top = String(search.db.prepare("SELECT video_id FROM discovery_rail_items WHERE rail = 'top' AND scope = 'lang:en' AND position = 1").get()!.video_id);
+		const other = top === 'v000' ? 'v001' : 'v000';
+		const topVideo = env.videos.read(top);
+		await env.videos.put(top, JSON.stringify({
+			...topVideo,
+			thumbnailCheck: { outcome: 'skipped', reason: 'video size unknown (not encoded yet)', thumbnail: { width: 640, height: 360 } },
+		}));
+		resetFeaturedCacheForTests();
+		const res = await featuredApp().request('/api/discovery/featured?surface=home&language=en', {}, env);
+		assert.equal(res.status, 200);
+		const body = await res.json() as { data: { id: string }; metadata: { source: string } };
+		assert.deepEqual([body.metadata.source, body.data.id], ['automatic', other]);
+
+		// When the thumbnail changed mid-run, the old 640x360 measurement does not disqualify the new image.
+		await env.videos.put(top, JSON.stringify({
+			...topVideo,
+			thumbnailCheck: { outcome: 'skipped', reason: 'thumbnail changed while the job ran', thumbnail: { width: 640, height: 360 } },
+		}));
+		resetFeaturedCacheForTests();
+		const resChanged = await featuredApp().request('/api/discovery/featured?surface=home&language=en', {}, env);
+		const bodyChanged = await resChanged.json() as { data: { id: string }; metadata: { source: string } };
+		assert.deepEqual([bodyChanged.metadata.source, bodyChanged.data.id], ['automatic', top]);
 	});
 
 	it('a request with an invalid, expired, or empty Authorization header is never stored', async () => {
