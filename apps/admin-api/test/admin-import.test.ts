@@ -208,7 +208,7 @@ describe('/api/admin/import batches and items (TA-5)', () => {
   const SHA = 'f'.repeat(64);
   const FILE = { sha256: SHA, fileName: 'lesson-01.mp4', fileSize: 4096, mimeType: 'video/mp4', title: 'Lesson 1', fingerprint: { name: 'lesson-01.mp4', size: 4096, lastModified: 1, hash: 'c'.repeat(64) } };
 
-  function importSetup(opts: { refuseInitiate?: boolean; noChannel?: boolean; statusDown?: boolean; reupload?: boolean; otherVideo?: boolean; alreadyFinished?: boolean } = {}) {
+  function importSetup(opts: { refuseInitiate?: boolean; noChannel?: boolean; statusDown?: boolean; reupload?: boolean; otherVideo?: boolean; alreadyFinished?: boolean; sidecarError?: string } = {}) {
     const calls: { path: string; method: string; body: any; actor: string | null }[] = [];
     let n = 0;
     const videos = new Map<string, string>();
@@ -230,7 +230,10 @@ describe('/api/admin/import batches and items (TA-5)', () => {
             return json(200, { success: true, result: { items: body.items.map((i: any) => ({ videoId: i.videoId, video: { title: `T ${i.videoId}`, processingStatus: 'completed', isDeleted: false, ...(opts.reupload ? { needsReupload: true } : {}) }, attach: null, captions: [] })) } });
           }
           if (url.pathname.endsWith('/sidecars')) return json(202, { success: true, result: { jobId: 'job-1', status: 'queued' } });
-          if (url.pathname.endsWith('/existing-sidecar')) return json(200, { success: true, result: { outcome: 'added' } });
+          if (url.pathname.endsWith('/existing-sidecar')) {
+            if (opts.sidecarError) return json(422, { success: false, code: 'invalid_caption', error: opts.sidecarError });
+            return json(200, { success: true, result: { outcome: 'added' } });
+          }
           if (url.pathname === '/internal/admin/import/initiate') {
             if (opts.alreadyFinished && body.videoId) return json(409, { success: false, code: 'already_imported', error: 'Already uploaded' });
             if (opts.refuseInitiate) return json(409, { success: false, code: 'channel_suspended', error: 'The channel is suspended' });
@@ -373,6 +376,19 @@ describe('/api/admin/import batches and items (TA-5)', () => {
       body: { ...sidecar, channelId: 'ch1' },
     });
     assert.doesNotMatch(JSON.stringify(await h.audit()), /Private example caption/);
+  });
+
+  it('preserves the existing-sidecar 422 code and error detail for Admin Tools', async () => {
+    const error = 'Invalid subtitle file: Invalid timing for cue 2: start=3s, end=2s';
+    const h = importSetup({ sidecarError: error });
+    const batch = (await h.req('/api/admin/import/batches', post({ channelId: 'ch1' }))).body.result.batch.id;
+    const item = (await h.req(`/api/admin/import/batches/${batch}/items`, post(FILE))).body.result.item.id;
+    await h.req(`/api/admin/import/items/${item}/uploaded`, post({}));
+    const res = await h.req(`/api/admin/import/items/${item}/existing-sidecar`, post({
+      operationId: 'a'.repeat(32), captions: [{ language: 'en', content: 'Private example caption' }],
+    }));
+    assert.equal(res.status, 422);
+    assert.deepEqual(res.body, { success: false, code: 'invalid_caption', error });
   });
 
   it('the attach job stays with its video and goes when the file gets another one', async () => {

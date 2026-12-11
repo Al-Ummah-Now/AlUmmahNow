@@ -604,16 +604,17 @@ app.post('/import/videos/:videoId/existing-sidecar', async (c) => {
 	if (video.channelId !== input.channelId) throw new admin.AdminError(404, 'video_not_found', 'The video is no longer in the channel');
 	if (!!input.captions === (input.thumbnail !== undefined)) throw new admin.AdminError(400, 'invalid_request', 'Send one caption or one thumbnail');
 	const checked = validateSidecars(input);
-	if (checked.ok === false) throw new admin.AdminError(400, 'invalid_request', checked.error);
+	if (checked.ok === false) {
+		if (checked.code) throw new admin.AdminError(422, checked.code, checked.error);
+		throw new admin.AdminError(400, 'invalid_request', checked.error);
+	}
 	const part = checked.value.captions?.[0];
-	const outcome = await attachExistingSidecar(c.env as unknown as AttachEnv, video, part ? { caption: part } : { thumbnail: checked.value.thumbnail! }, input.operationId, adminId);
-	switch (outcome) {
+	const result = await attachExistingSidecar(c.env as unknown as AttachEnv, video, part ? { caption: part } : { thumbnail: checked.value.thumbnail! }, input.operationId, adminId);
+	if (typeof result === 'object') throw new admin.AdminError(422, result.outcome, result.detail);
+	switch (result) {
 		case 'video_gone': throw new admin.AdminError(404, 'video_not_found', 'The video is no longer in the channel');
 		case 'processing': throw new admin.AdminError(503, 'video_processing', 'The video needs to finish processing before its thumbnail can be added');
-		case 'invalid_caption': throw new admin.AdminError(422, outcome, 'The caption file could not be read as SRT, VTT, or SBV');
-		case 'thumbnail_unreadable': throw new admin.AdminError(422, outcome, 'The thumbnail image could not be read');
-		case 'thumbnail_shape': throw new admin.AdminError(422, outcome, 'The thumbnail must match the shape of the video');
-		default: return ok(c, { outcome });
+		default: return ok(c, { outcome: result });
 	}
 });
 // Admin Tools transcript (TA-7): made on the admin's computer, Quran spans already references (QF

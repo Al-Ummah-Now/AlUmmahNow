@@ -79,7 +79,7 @@ export interface AttachEnv extends JobEnv, PlaylistEnv {
 }
 
 /** Validates the sidecars; the error names the first problem. */
-export function validateSidecars(input: unknown): { ok: true; value: ImportSidecars } | { ok: false; error: string } {
+export function validateSidecars(input: unknown): { ok: true; value: ImportSidecars } | { ok: false; error: string; code?: 'thumbnail_unreadable' } {
 	if (!input || typeof input !== 'object' || Array.isArray(input)) return { ok: false, error: 'A JSON object is required' };
 	const b = input as Record<string, unknown>;
 	const value: ImportSidecars = {};
@@ -92,7 +92,9 @@ export function validateSidecars(input: unknown): { ok: true; value: ImportSidec
 			if (!LANGUAGE.test(language)) return { ok: false, error: 'each caption track needs a language code (e.g. ar, en)' };
 			if (seen.has(language)) return { ok: false, error: `two caption tracks for ${language}` };
 			seen.add(language);
-			if (typeof raw.content !== 'string' || !raw.content.trim() || raw.content.length > MAX_CAPTION_CHARS) return { ok: false, error: `the ${language} captions are empty or too large` };
+			if (typeof raw.content !== 'string') return { ok: false, error: `the ${language} captions must be text` };
+			if (raw.content.length > MAX_CAPTION_CHARS) return { ok: false, error: `the ${language} captions exceed the limit of ${MAX_CAPTION_CHARS} characters` };
+			if (!raw.content.trim()) return { ok: false, error: `the ${language} captions are empty or contain only whitespace` };
 			value.captions.push({
 				language,
 				content: raw.content,
@@ -108,7 +110,7 @@ export function validateSidecars(input: unknown): { ok: true; value: ImportSidec
 	if (b.thumbnail !== undefined) {
 		const t = b.thumbnail as Record<string, unknown> | null;
 		if (!t || typeof t.data !== 'string' || !/^image\/(jpeg|png|webp)$/.test(String(t.mimeType))) return { ok: false, error: 'thumbnail must be { data: base64, mimeType: image/jpeg|png|webp }' };
-		if (t.data.length > Math.ceil((MAX_THUMBNAIL_BYTES * 4) / 3) + 4) return { ok: false, error: 'the thumbnail is larger than 6 MB' };
+		if (t.data.length > Math.ceil((MAX_THUMBNAIL_BYTES * 4) / 3) + 4) return { ok: false, code: 'thumbnail_unreadable', error: 'The base64 thumbnail exceeds the size limit for a 6 MiB image.' };
 		value.thumbnail = { data: t.data, mimeType: String(t.mimeType) };
 	}
 	if (b.playlistId !== undefined) {
