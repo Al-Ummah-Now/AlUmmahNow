@@ -57,7 +57,7 @@ export class SBVParser implements SubtitleParser {
       if (cue.text && cue.text.length > 10000) {
         errors.push({
           type: 'content',
-          message: `Text too long for cue ${index + 1}: ${cue.text.length} characters`,
+          message: `Text too long for cue ${index + 1}: ${cue.text.length} characters (max 10000)`,
           cueIndex: index,
         });
       }

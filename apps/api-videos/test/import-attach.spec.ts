@@ -7,7 +7,9 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AdminJob } from '@al-ummah/shared-types';
-import { ATTACH_MAX_WAITS, ATTACH_WAIT_SECONDS, resumeImportAttachments, runImportAttach, stageImportSidecars, validateSidecars } from '../src/lib/admin/importAttach';
+import { ATTACH_MAX_WAITS, ATTACH_WAIT_SECONDS, MAX_THUMBNAIL_BYTES, resumeImportAttachments, runImportAttach, stageImportSidecars, validateSidecars } from '../src/lib/admin/importAttach';
+import { SubtitleFileError, SubtitleService } from '../src/lib/subtitles';
+import { errorEnvelope } from '../src/middleware/error-envelope';
 import { getJob } from '../src/lib/admin/jobs';
 import { SqliteD1 } from './search-sqlite-d1';
 import { clearMediaSettingsCache } from '../src/lib/media/settings';
@@ -64,6 +66,7 @@ function harness(video: Record<string, unknown>) {
 describe('validateSidecars', () => {
 	it('accepts each kind and refuses what cannot be attached', () => {
 		assert.equal(validateSidecars({}).ok, false);
+		assert.deepEqual(validateSidecars({ captions: [{ language: 'en', content: '  ' }] }), { ok: false, error: 'the en captions are empty or contain only whitespace' });
 		assert.equal(validateSidecars({ captions: [{ language: 'ar', content: VTT }, { language: 'ar', content: VTT }] }).ok, false, 'two tracks of one language');
 		assert.equal(validateSidecars({ captions: [{ language: 'Arabic', content: VTT }] }).ok, false);
 		assert.equal(validateSidecars({ thumbnail: { data: 'x', mimeType: 'image/gif' } }).ok, false);
@@ -150,6 +153,61 @@ describe('attachExistingSidecar', () => {
 		h.env.subtitles.put = put;
 		assert.equal(await attachExistingSidecar(h.env as never, h.video(), fr, operation, ADMIN), 'added');
 		assert.deepEqual(h.video().subtitleLanguages, ['fr']);
+	});
+});
+
+describe('existing-sidecar HTTP 422 diagnostics', () => {
+	const app = new Hono();
+	app.use('*', errorEnvelope);
+	app.route('/internal/admin', adminInternalRouter as never);
+
+	async function rejection(sidecar: Record<string, unknown>, expectedCode: string) {
+		const h = harness({ uploadStatus: 'ready', width: 1920, height: 1080 });
+		await h.init({ chapters: '0:00 Intro' });
+		const res = await app.request('/internal/admin/import/videos/vid-1/existing-sidecar', {
+			method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Admin-Actor': ADMIN },
+			body: JSON.stringify({ operationId: 'a'.repeat(32), channelId: 'ch1', ...sidecar }),
+		}, h.env as never);
+		assert.equal(res.status, 422);
+		const { code, error } = await res.json() as { code: string; error: string };
+		assert.equal(code, expectedCode);
+		assert.ok(error.length <= 300);
+		assert.doesNotMatch(error, /[\p{Cc}\u2028\u2029]|PRIVATE/u);
+		return error;
+	}
+	const captionError = (content: string) => rejection({ captions: [{ language: 'en', content }] }, 'invalid_caption');
+	const thumbnailError = (data: string, code = 'thumbnail_unreadable') => rejection({ thumbnail: { data, mimeType: 'image/png' } }, code);
+
+	it('identifies the cue and its invalid times or text length', async () => {
+		assert.match(await captionError(SRT + '\n2\n00:03 --> 00:02\nPRIVATE'), /cue 2: start=3s, end=2s/);
+		assert.match(await captionError(SRT + '\n2\n00:03 --> 00:04\n' + 'x'.repeat(10001)), /cue 2: 10001 characters \(max 10000\)/);
+	});
+
+	it('explains unrecognized formats using only structural details', async () => {
+		assert.match(await captionError('PRIVATE\nPRIVATE'), /15 UTF-8 bytes.*WEBVTT.*timestamp/);
+		assert.match(await captionError('P\0R\0I\0V\0A\0T\0E\0'), /NUL bytes.*UTF-16.*UTF-8/);
+		await assert.rejects(new SubtitleService().processSubtitle(' \n', 'en', ADMIN), /empty or contains only whitespace/);
+	});
+
+	it('bounds and flattens validation errors and hides unexpected parser failures', async (t) => {
+		const process = t.mock.method(SubtitleService.prototype, 'processSubtitle', async () => {
+			throw new SubtitleFileError('invalid_request', 'First line\0\r\n' + 'more '.repeat(100));
+		});
+		assert.match(await captionError(SRT), /^First line more/);
+		process.mock.mockImplementation(async () => { throw new Error('PRIVATE parser failure'); });
+		assert.equal(await captionError(SRT), 'The caption file could not be read as SRT, VTT, or SBV');
+	});
+
+	it('distinguishes invalid base64, unreadable image dimensions and size limits', async () => {
+		assert.match(await thumbnailError('%%%'), /not valid base64/);
+		assert.match(await thumbnailError(btoa('PRIVATE')), /JPEG, PNG, or WebP dimensions/);
+		// One extra byte passes the encoded-length guard. A larger payload is rejected before decoding.
+		assert.match(await thumbnailError(Buffer.alloc(MAX_THUMBNAIL_BYTES + 1).toString('base64')), /6291457 bytes.*6291456 bytes/);
+		assert.match(await thumbnailError(Buffer.alloc(MAX_THUMBNAIL_BYTES + 4).toString('base64')), /6 MiB/);
+	});
+
+	it('reports both video and thumbnail dimensions for a shape mismatch', async () => {
+		assert.match(await thumbnailError(b64(png(720, 1280)), 'thumbnail_shape'), /video.*1920x1080.*image.*720x1280/);
 	});
 });
 
@@ -338,7 +396,9 @@ describe('overlapping caption cues', () => {
 		const h = harness({ uploadStatus: 'ready', width: 1280, height: 720 });
 		await h.init({ chapters: '0:00 Intro' });
 		assert.equal(await attachExistingSidecar(h.env as never, h.video(), { caption: { language: 'en', content: OVERLAP } }, 'c'.repeat(32), ADMIN), 'added');
-		assert.equal(await attachExistingSidecar(h.env as never, h.video(), { caption: { language: 'ar', content: BACKWARDS } }, 'c'.repeat(32), ADMIN), 'invalid_caption');
+		assert.deepEqual(await attachExistingSidecar(h.env as never, h.video(), { caption: { language: 'ar', content: BACKWARDS } }, 'c'.repeat(32), ADMIN), {
+			outcome: 'invalid_caption', detail: 'Invalid subtitle file: Invalid timing for cue 1: start=245s, end=244s',
+		});
 		assert.deepEqual(h.video().subtitleLanguages, ['en']);
 	});
 });
@@ -362,7 +422,8 @@ it('rejects a misplaced WEBVTT header on an existing video and on direct multipa
 	const h = harness({ uploadStatus: 'ready' });
 	await h.init({ chapters: '0:00 Intro' });
 	const caption = { language: 'en', content: 'junk\nWEBVTT' };
-	assert.equal(await attachExistingSidecar(h.env as never, h.video(), { caption }, 'c'.repeat(32), ADMIN), 'invalid_caption');
+	const rejected = await attachExistingSidecar(h.env as never, h.video(), { caption }, 'c'.repeat(32), ADMIN);
+	assert.ok(typeof rejected === 'object' && rejected.outcome === 'invalid_caption');
 
 	const app = buildApp(router => router.post('/videos/:videoId/subtitles', SubtitlesUpload), { userId: OWNER });
 	const form = new FormData();

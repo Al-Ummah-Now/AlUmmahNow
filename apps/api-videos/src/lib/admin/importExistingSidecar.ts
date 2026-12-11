@@ -1,7 +1,7 @@
 import type { SubtitleMetadata, SubtitleTrack, VideoObject } from '@al-ummah/shared-types';
 import R2Repository from '../r2Repo';
 import { patchVideo } from '../videoWrites';
-import { SubtitleService } from '../subtitles';
+import { SubtitleFileError, SubtitleService } from '../subtitles';
 import { storeCustomThumbnail } from '../thumbnail/store';
 import { checkThumbnailShape, imageSize, resolveVideoSize } from '../thumbnail/shape';
 import { fetchBunnyVideo } from '../processing/loop';
@@ -12,7 +12,8 @@ export type ExistingSidecar = { caption: NonNullable<ImportSidecars['captions']>
 	| { thumbnail: NonNullable<ImportSidecars['thumbnail']> };
 
 export type ExistingSidecarOutcome = 'added' | 'unchanged' | 'differs' | 'kept'
-	| 'video_gone' | 'processing' | 'invalid_caption' | 'thumbnail_unreadable' | 'thumbnail_shape';
+	| 'video_gone' | 'processing'
+	| { outcome: 'invalid_caption' | 'thumbnail_unreadable' | 'thumbnail_shape'; detail: string };
 
 const normalize = (text: string) => text.replace(/\r\n?/g, '\n').trim();
 
@@ -30,17 +31,25 @@ export async function attachExistingSidecar(
 	if (alreadyAdded(video)) return 'added';
 	if (!canReplace(video)) return 'kept';
 	if (video.uploadStatus !== 'ready') return 'processing';
-	let bytes: Uint8Array<ArrayBuffer>;
+	let binary: string;
 	try {
-		bytes = Uint8Array.from(atob(input.thumbnail.data), c => c.charCodeAt(0));
+		binary = atob(input.thumbnail.data);
 	} catch {
-		return 'thumbnail_unreadable';
+		return { outcome: 'thumbnail_unreadable', detail: 'The thumbnail data is not valid base64.' };
 	}
+	if (binary.length > MAX_THUMBNAIL_BYTES) {
+		return {
+			outcome: 'thumbnail_unreadable',
+			detail: `The decoded thumbnail is ${binary.length} bytes. The limit is ${MAX_THUMBNAIL_BYTES} bytes (6 MiB).`,
+		};
+	}
+	const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
 	const dims = imageSize(bytes);
-	if (!dims || bytes.length > MAX_THUMBNAIL_BYTES) return 'thumbnail_unreadable';
+	if (!dims) return { outcome: 'thumbnail_unreadable', detail: 'Could not read JPEG, PNG, or WebP dimensions from the thumbnail.' };
 	const bunnyId = bunnyRef(video as never);
 	const size = await resolveVideoSize(video, async () => bunnyId ? fetchBunnyVideo(env as never, bunnyId, video as never) : null);
-	if (!checkThumbnailShape(dims, size).ok) return 'thumbnail_shape';
+	const shape = checkThumbnailShape(dims, size);
+	if (!shape.ok) return { outcome: 'thumbnail_shape', detail: shape.error! };
 	const mime = input.thumbnail.mimeType;
 	const stored = await storeCustomThumbnail(env as never, video.id, bytes.buffer, {
 		type: mime,
@@ -66,8 +75,10 @@ async function addCaption(
 	let processed: Awaited<ReturnType<SubtitleService['processSubtitle']>>;
 	try {
 		processed = await service.processSubtitle(caption.content, language, actorId);
-	} catch {
-		return 'invalid_caption';
+	} catch (error) {
+		// SubtitleFileError contains validation diagnostics. Other exceptions can contain file text or internal details.
+		const detail = error instanceof SubtitleFileError ? error.message.slice(0, 300).replace(/[\p{Cc}\s]+/gu, ' ').trim() : '';
+		return { outcome: 'invalid_caption', detail: detail || 'The caption file could not be read as SRT, VTT, or SBV' };
 	}
 	const metadata = new R2Repository<SubtitleMetadata>(env.subtitles);
 	const metadataKey = `${video.id}/metadata.json`;

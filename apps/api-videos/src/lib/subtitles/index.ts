@@ -56,10 +56,11 @@ export class SubtitleService {
     // Detect format
     const format = detectFormat(content);
     if (!isSupportedFormat(format)) {
-      throw new SubtitleFileError(
-        'invalid_request',
-        'Unsupported subtitle format. Supported formats: .vtt, .srt, .sbv'
-      );
+      let reason = 'Expected a leading WEBVTT header, an SRT timestamp range, or an SBV timestamp pair.';
+      if (!content.trim()) reason = 'The caption file is empty or contains only whitespace.';
+      else if (content.includes('\0')) reason = 'The caption contains NUL bytes. It may be UTF-16 or binary. Save it as UTF-8 text.';
+      const bytes = new TextEncoder().encode(content).length;
+      throw new SubtitleFileError('invalid_request', `Unsupported subtitle format (${bytes} UTF-8 bytes). ${reason}`);
     }
 
     // Parse and validate
