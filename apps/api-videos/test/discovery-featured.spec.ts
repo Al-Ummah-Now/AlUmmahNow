@@ -329,6 +329,35 @@ describe('pin check (every 10 minutes)', () => {
 		assert.match(search.plan(purge).join(' '), /SEARCH discovery_pins USING INDEX idx_discovery_pins_ends_at .*ends_at</);
 	});
 
+	it('still checks live featured pins if purging expired rail pins fails', async () => {
+		const { search, env, videos } = await site();
+		pin(search, { video: 'v002' });
+		pin(search, { video: 'v004', endsAt: NOW - 31 * DAY });
+		await env.videos.put('v002', JSON.stringify({ ...videos.v002, uploadStatus: 'processing' }));
+		const baseDb = env.SEARCH_DB;
+		const failingDb = {
+			...baseDb,
+			prepare(sql: string) {
+				if (/DELETE FROM discovery_pins/i.test(sql)) {
+					return {
+						bind() {
+							return {
+								async run() {
+									throw new Error('D1 transient failure');
+								},
+							};
+						},
+					};
+				}
+				return baseDb.prepare(sql);
+			},
+		};
+		const r = await checkFeaturedPins({ ...env, SEARCH_DB: failingDb } as any, NOW);
+		assert.equal(r.checked, 1);
+		assert.equal(r.unavailable, 1);
+		assert.equal(r.purged, 1);
+	});
+
 	it('flags a live pin whose video is not public and purges rows removed or expired 30+ days ago', async () => {
 		const { search, env, videos } = await site();
 		pin(search, { video: 'v002' });
