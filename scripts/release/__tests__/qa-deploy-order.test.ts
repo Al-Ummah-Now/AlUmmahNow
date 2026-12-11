@@ -16,7 +16,7 @@ describe('QA deploy order (deploy.yml deploy-qa)', () => {
 		const workflow = readFileSync(join(ROOT, '.github/workflows/deploy.yml'), 'utf8');
 		const job = workflow.match(/\n  deploy-qa:\n([\s\S]*?)\n  [a-z][\w-]*:\n/)?.[1];
 		assert.ok(job, 'deploy-qa job');
-		const position = (app: string) => job.search(new RegExp(`cd apps/${app}\\n\\s*(?:pnpm wrangler d1 [^\\n]*\\n\\s*)*pnpm wrangler deploy`));
+		const position = (app: string) => job.search(new RegExp(`cd apps/${app}\\n\\s*(?:pnpm wrangler d1 [^\\n]*\\n\\s*)*(?:pnpm wrangler deploy|node --experimental-strip-types --no-warnings ../../scripts/release/deploy-discovery-writer\\.ts)`));
 		const pairs: string[] = [];
 		for (const [app, config] of configs) {
 			for (const binding of (config.durable_objects?.bindings ?? []) as { class_name: string; script_name?: string }[]) {

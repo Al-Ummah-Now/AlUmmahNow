@@ -718,7 +718,7 @@ jobs:
         run: |
           cd apps/api-videos
           pnpm wrangler d1 migrations apply al-ummah-now-search-qa --remote --config wrangler.qa.jsonc
-          pnpm wrangler deploy --config wrangler.qa.jsonc
+          node --experimental-strip-types --no-warnings ../../scripts/release/deploy-discovery-writer.ts --env qa --app api-videos -- --config wrangler.qa.jsonc
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -781,7 +781,7 @@ jobs:
         run: |
           cd apps/admin-api
           pnpm wrangler d1 migrations apply al-ummah-now-reports-qa --remote --config wrangler.qa.jsonc
-          pnpm wrangler deploy --config wrangler.qa.jsonc
+          node --experimental-strip-types --no-warnings ../../scripts/release/deploy-discovery-writer.ts --env qa --app admin-api -- --config wrangler.qa.jsonc
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -1000,7 +1000,7 @@ jobs:
       - name: Deploy API to Production
         run: |
           cd apps/api-videos
-          pnpm wrangler deploy
+          node --experimental-strip-types --no-warnings ../../scripts/release/deploy-discovery-writer.ts --env production --app api-videos
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -1034,7 +1034,7 @@ jobs:
         run: |
           cd apps/admin-api
           pnpm wrangler d1 migrations apply al-ummah-now-reports --remote
-          pnpm wrangler deploy
+          node --experimental-strip-types --no-warnings ../../scripts/release/deploy-discovery-writer.ts --env production --app admin-api
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

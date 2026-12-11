@@ -126,10 +126,12 @@ export function addressLine(worker: string, setting: { enabled?: unknown; previe
 
 export type Runner = (cwd: string, args: string[], input?: string) => string;
 
+export type DiscoveryWriterEnv = ReleaseEnv | 'qa';
+
 /** Fence previous writer proofs before moving traffic, including a rollback to a pre-barrier worker. */
-export function selectDiscoveryWriter(run: Runner, env: ReleaseEnv, app: string, cwd: string, version: string | null): void {
+export function selectDiscoveryWriter(run: Runner, env: DiscoveryWriterEnv, app: string, cwd: string, version: string | null): void {
 	if (app !== 'admin-api' && app !== 'api-videos') return;
-	const bucket = env === 'production' ? 'global-settings' : 'global-settings-stage';
+	const bucket = env === 'production' ? 'global-settings' : env === 'stage' ? 'global-settings-stage' : 'global-settings-qa';
 	const key = bucket + '/discovery/visibility/v1/target/' + app;
 	run(cwd, ['r2', 'object', 'put', key, '--pipe', '--remote'], JSON.stringify({ version, rollout: randomUUID() }));
 }
