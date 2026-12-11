@@ -7,7 +7,7 @@
  */
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { syncSearchDocument } from '@al-ummah/shared-types';
+import { FEATURED_KEEP_DAYS, syncSearchDocument } from '@al-ummah/shared-types';
 import { runDiscoveryRank } from '../src/lib/ranking/job';
 import {
 	autoEligible,
@@ -303,6 +303,32 @@ describe('resolveFeatured', () => {
 });
 
 describe('pin check (every 10 minutes)', () => {
+	it('purges rail pins by the end-time index only after the full retention window', async () => {
+		const { search, env } = await site(0);
+		const insert = search.db.prepare(
+			"INSERT INTO discovery_pins (id, rail, kind, target_id, starts_at, ends_at, created_by, created_at, updated_at) VALUES (?, 'new', 'video', ?, ?, ?, 'admin', ?, ?)",
+		);
+		const boundary = NOW + FEATURED_KEEP_DAYS * DAY;
+		const future = boundary + DAY;
+		const add = (id: string, start: number | null, end: number | null) => insert.run(id, id, start, end, NOW - DAY, NOW - DAY);
+		add('ended', null, NOW);
+		add('open', null, null);
+		add('live', NOW - DAY, future);
+		add('scheduled', future, future + DAY);
+		add('scheduled-open', future, null);
+
+		search.trace = [];
+		assert.equal((await checkFeaturedPins(env, boundary)).purged, 0);
+		assert.equal(search.count('discovery_pins'), 5);
+		assert.equal((await checkFeaturedPins(env, boundary + 1)).purged, 1);
+		const remaining = search.db.prepare('SELECT id FROM discovery_pins ORDER BY id').all();
+		assert.deepEqual(remaining.map((row) => row.id), ['live', 'open', 'scheduled', 'scheduled-open']);
+
+		const purge = search.trace.find((query) => /DELETE FROM discovery_pins/i.test(query.sql));
+		assert.ok(purge);
+		assert.match(search.plan(purge).join(' '), /SEARCH discovery_pins USING INDEX idx_discovery_pins_ends_at .*ends_at</);
+	});
+
 	it('flags a live pin whose video is not public and purges rows removed or expired 30+ days ago', async () => {
 		const { search, env, videos } = await site();
 		pin(search, { video: 'v002' });

@@ -10,6 +10,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Hono } from 'hono';
+import { FEATURED_KEEP_DAYS } from '@al-ummah/shared-types';
 import router, { homeRailsView, parseTarget } from '../src/routers/discovery.router';
 import { sqliteD1 } from './d1-sqlite';
 
@@ -114,6 +115,19 @@ describe('/api/discovery', () => {
     assert.equal((await state()).pins.length, 1);
     // The same place twice is refused
     assert.equal((await req('/api/discovery/pins', send('POST', { rail: 'featured', kind: 'video', target: 'vid-1', position: 1 }))).status, 409);
+  });
+
+  it('lists a rail pin as ended through the last millisecond of its retention window', async (t) => {
+    const { req, send, state } = setup(['admin']);
+    const end = Date.parse('2026-12-01T00:00:00Z');
+    let now = end - 1;
+    t.mock.method(Date, 'now', () => now);
+    const res = await req('/api/discovery/pins', send('POST', { rail: 'new', kind: 'video', target: 'vid-1', position: 1, endsAt: new Date(end).toISOString() }));
+    assert.equal(res.status, 201, await res.clone().text());
+    now = end + FEATURED_KEEP_DAYS * 86_400_000;
+    const [pin] = (await state()).pins;
+    assert.equal(pin.targetId, 'vid-1');
+    assert.equal(pin.state, 'ended');
   });
 
   it('a channel is found by its picker id or @handle; unknown targets and bad input are refused without an audit row', async () => {
