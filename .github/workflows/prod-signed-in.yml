@@ -41,9 +41,10 @@ jobs:
       - name: Prepare the suite
         run: |
           SUITE="$RUNNER_TEMP/release-e2e"
-          mkdir -p "$SUITE/e2e/test-utils"
+          mkdir -p "$SUITE/e2e/test-utils" "$SUITE/src/lib/auth"
           cp -R apps/web/e2e/release apps/web/e2e/test-fixtures "$SUITE/e2e/"
-          cp apps/web/e2e/test-utils/code-sink.ts apps/web/e2e/test-utils/run-users.ts apps/web/e2e/test-utils/placement.ts "$SUITE/e2e/test-utils/"
+          cp apps/web/e2e/test-utils/code-sink.ts apps/web/e2e/test-utils/run-users.ts apps/web/e2e/test-utils/placement.ts apps/web/e2e/test-utils/browser-session.ts apps/web/e2e/test-utils/digits.ts "$SUITE/e2e/test-utils/"
+          cp apps/web/src/lib/auth/session-cookie.ts apps/web/src/lib/auth/own-account.ts "$SUITE/src/lib/auth/"
           cp apps/web/playwright.release.config.ts "$SUITE/"
           cd "$SUITE"
           npm init -y > /dev/null

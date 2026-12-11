@@ -774,13 +774,15 @@ H.264 HLS streams.
   the job).
 
 The suite needs only `@playwright/test` (no monorepo install), so keep its
-imports inside `e2e/release/`, `e2e/test-utils/code-sink.ts`, `e2e/test-utils/run-users.ts`, `e2e/test-utils/placement.ts` and
-`e2e/test-fixtures/`. Run it locally the way CI does:
+imports inside `e2e/release/`, `e2e/test-utils/{code-sink,run-users,placement,browser-session,digits}.ts`,
+`src/lib/auth/{session-cookie,own-account}.ts` and `e2e/test-fixtures/` (guarded by
+`scripts/qa/__tests__/standalone-release-suite.test.ts`). Run it locally the way CI does:
 
 ```bash
-SUITE=$(mktemp -d) && mkdir -p $SUITE/e2e/test-utils
+SUITE=$(mktemp -d) && mkdir -p $SUITE/e2e/test-utils $SUITE/src/lib/auth
 cp -R apps/web/e2e/release apps/web/e2e/test-fixtures $SUITE/e2e/
-cp apps/web/e2e/test-utils/code-sink.ts apps/web/e2e/test-utils/run-users.ts apps/web/e2e/test-utils/placement.ts $SUITE/e2e/test-utils/
+cp apps/web/e2e/test-utils/code-sink.ts apps/web/e2e/test-utils/run-users.ts apps/web/e2e/test-utils/placement.ts apps/web/e2e/test-utils/browser-session.ts apps/web/e2e/test-utils/digits.ts $SUITE/e2e/test-utils/
+cp apps/web/src/lib/auth/session-cookie.ts apps/web/src/lib/auth/own-account.ts $SUITE/src/lib/auth/
 cp apps/web/playwright.release.config.ts $SUITE/
 cd $SUITE && npm init -y >/dev/null && npm i @playwright/test@1.56.1 && npx playwright install chromium chrome
 E2E_ENV=qa E2E_CODE_SINK_SECRET=... TEST_PROMOTE_SECRET=... npx playwright test -c playwright.release.config.ts

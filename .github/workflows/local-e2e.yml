@@ -194,9 +194,10 @@ jobs:
             # (webkit-2388) 0 of 36, same batch (#1382, run 43804810243). Same layout as
             # release-e2e.yml's suite; results are copied back for the steps below.
             SUITE="$RUNNER_TEMP/webkit-suite"
-            mkdir -p "$SUITE/e2e/test-utils"
+            mkdir -p "$SUITE/e2e/test-utils" "$SUITE/src/lib/auth"
             cp -R e2e/release e2e/test-fixtures "$SUITE/e2e/"
-            cp e2e/test-utils/code-sink.ts e2e/test-utils/run-users.ts e2e/test-utils/placement.ts "$SUITE/e2e/test-utils/"
+            cp e2e/test-utils/code-sink.ts e2e/test-utils/run-users.ts e2e/test-utils/placement.ts e2e/test-utils/browser-session.ts e2e/test-utils/digits.ts "$SUITE/e2e/test-utils/"
+            cp src/lib/auth/session-cookie.ts src/lib/auth/own-account.ts "$SUITE/src/lib/auth/"
             cp playwright.release.config.ts "$SUITE/"
             (cd "$SUITE" && npm init -y > /dev/null && npm install --no-audit --no-fund "@playwright/test@$PLAYWRIGHT_WEBKIT_VERSION" && npx playwright install --with-deps webkit)
             code=0
