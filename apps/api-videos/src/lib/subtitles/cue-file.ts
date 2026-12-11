@@ -1,12 +1,28 @@
 import type { SubtitleCue, SubtitleData, SubtitleFormat } from '@al-ummah/shared-types';
-import { isValidTiming, parseTimestamp, recordCueOrdinal, sanitizeText } from './parser';
+import {
+  isValidSpacerTiming,
+  isValidTiming,
+  isZeroDurationValidPoint,
+  markZeroDurationRepaired,
+  parseTimestamp,
+  recordCueOrdinal,
+  sanitizeText,
+} from './parser';
 
-// Ignore invisible formatting marks in structural lines only. Keep them in speech.
-const structural = (line: string) => line.replace(/[\u200b-\u200f\u2060\ufeff]/g, '').trim();
+// Ignore invisible formatting and bidi control marks in structural lines only. Keep them in speech.
+const structural = (line: string) => line.replace(/[\u061c\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, '').trim();
 const linesOf = (content: string) => content.trim().split(/\r\n|[\r\n]/);
 const sbvTiming = /^-?\d{1,2}:\d{2}:[^\s,]+\s*,/;
 const vttHeader = /^WEBVTT(?:\s|$)/;
 const clockLike = /^-?\d{1,2}:\S+$/;
+// SBV timings always use three colon-separated components (H:MM:SS.mmm); requiring two colons prevents
+// Quran verse references like "2:255, 3:18" in SBV speech from being misread as malformed timestamps.
+const sbvClockLike = /^-?\d{1,3}:[^:,\s]+:[^:,\s]+$/;
+// Narrow allowlist of harmless formatting-only payloads (blank/whitespace, empty subtitle styling tags,
+// WebVTT inline timestamps, and bare CEA-608 speaker chevrons). Strictly linear-time (no ambiguous
+// repetition) and never matches <script>, <style>, <img>, <>, etc.
+const HARMLESS_FORMATTING_ONLY =
+  /^(?:[\s\u061c\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]|<\/?(?:c|i|b|u|s|font|v|lang|ruby|rt)(?:\.[A-Za-z0-9_-]+)*(?:\s[^<>]*)?>|<\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d{1,3})?>|(?<!>)>{1,3}(?!>))*$/i;
 
 export function detectCueFormat(content: string): SubtitleFormat | 'unknown' {
   let first = true;
@@ -57,10 +73,12 @@ export function parseCueFile(content: string, format: SubtitleFormat): SubtitleD
       seenCues += 1;
       const raw = body.join('\n');
       cue.text = sanitizeText(raw);
-      // Skip blank/whitespace-only spacer cues (common in YouTube/yt-dlp SRT & VTT exports)
-      // when their timing is valid; keep invalid timings so validation rejects them, and keep
-      // cues whose raw markup was stripped to empty (e.g. a lone <script> block).
-      if (cue.text.length > 0 || !isValidTiming(cue) || structural(raw).length > 0) {
+      // Skip blank, whitespace-only, and harmless formatting-only spacer cues (common in YouTube/yt-dlp
+      // SRT & VTT exports, including 0 ms clear cues and long silent gaps) when their timing is finite,
+      // non-negative, and non-reversed. Keep invalid timings so validation rejects them, and keep cues
+      // whose non-allowlisted markup was stripped to empty (e.g. a lone <script> or <img> block).
+      const isHarmlessSpacer = cue.text.length === 0 && HARMLESS_FORMATTING_ONLY.test(raw);
+      if (!isHarmlessSpacer || !isValidSpacerTiming(cue)) {
         cues.push(recordCueOrdinal(cue, seenCues));
       }
     }
@@ -107,11 +125,12 @@ export function parseCueFile(content: string, format: SubtitleFormat): SubtitleD
       // start follows the next SRT sequence number and leads into a clock.
       // A clock followed by ordinary speech is still part of the current cue.
       const parts = line.split(format === 'sbv' ? ',' : '-->');
-      if (parts.length === 2 && clockLike.test(parts[1].trim())) {
+      const isClock = format === 'sbv' ? (s: string) => sbvClockLike.test(s) : (s: string) => clockLike.test(s);
+      if (parts.length === 2 && isClock(parts[1].trim())) {
         const previous = structural(lines[i - 1] ?? '');
         const indexed = format === 'srt' && /^\d+$/.test(previous)
-          && (!cue || Number(previous) === Number(cue.id) + 1);
-        if (clockLike.test(parts[0].trim()) || indexed) {
+          && (!cue || (cue.id !== undefined && /^\d+$/.test(cue.id) && Number(previous) === Number(cue.id) + 1));
+        if (isClock(parts[0].trim()) || indexed) {
           finish();
           seenCues += 1;
           cues.push(recordCueOrdinal({ startTime: NaN, endTime: NaN, text: line }, seenCues));
@@ -134,5 +153,16 @@ export function parseCueFile(content: string, format: SubtitleFormat): SubtitleD
     blockStart = false;
   }
   finish();
+  // In a mixed file that already has valid positive-duration speech cues, extend isolated
+  // zero-duration speech cues (emitted by YouTube/Whisper transitions) to 1 ms so generated
+  // WebVTT stays strictly valid (end > start). Wholly zero-duration files still fail validation.
+  if (cues.some((c) => c.text.length > 0 && isValidTiming(c))) {
+    for (const c of cues) {
+      if (c.text.length > 0 && isZeroDurationValidPoint(c)) {
+        c.endTime = Math.round(c.startTime * 1000 + 1) / 1000;
+        markZeroDurationRepaired(c);
+      }
+    }
+  }
   return Object.keys(metadata).length ? { cues, metadata } : { cues };
 }

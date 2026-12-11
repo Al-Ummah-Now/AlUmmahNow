@@ -5,6 +5,12 @@
 import { SubtitleData, SubtitleCue, ValidationError, ValidationResult } from '@al-ummah/shared-types';
 
 const sourceCueNumbers = new WeakMap<SubtitleCue, number>();
+const zeroDurationRepaired = new WeakSet<SubtitleCue>();
+
+/** Maximum duration of a single spoken cue (10 minutes, aligned with CAPTION_LIMITS.cueMaxMs). */
+export const MAX_CUE_DURATION_MS = 600_000;
+/** Maximum timestamp accepted for a skipped empty/formatting-only spacer cue (24 hours). */
+const MAX_SPACER_END_MS = 24 * 60 * 60 * 1000;
 
 /** Record the 1-based cue position from the original file without adding enumerable properties to SubtitleCue. */
 export function recordCueOrdinal(cue: SubtitleCue, ordinal: number): SubtitleCue {
@@ -15,6 +21,27 @@ export function recordCueOrdinal(cue: SubtitleCue, ordinal: number): SubtitleCue
 /** The 1-based cue number in the source file (falls back to array position + 1 for synthetic cues). */
 export function cueOrdinal(cue: SubtitleCue, fallbackIndex: number): number {
   return sourceCueNumbers.get(cue) ?? fallbackIndex + 1;
+}
+
+/** Mark a cue whose equal start/end timestamp was extended to 1 ms in a mixed valid file. */
+export function markZeroDurationRepaired(cue: SubtitleCue): void {
+  zeroDurationRepaired.add(cue);
+}
+
+/** True when a cue has a finite, non-negative, equal start and end timestamp (0 ms duration). */
+export function isZeroDurationValidPoint(cue: SubtitleCue): boolean {
+  if (!Number.isFinite(cue.startTime) || !Number.isFinite(cue.endTime)) return false;
+  const startMs = Math.round(cue.startTime * 1000);
+  const endMs = Math.round(cue.endTime * 1000);
+  return startMs >= 0 && endMs === startMs;
+}
+
+/** True when a skipped empty/formatting-only spacer cue has finite, non-negative, non-reversed timing up to 24 h. */
+export function isValidSpacerTiming(cue: SubtitleCue): boolean {
+  if (!Number.isFinite(cue.startTime) || !Number.isFinite(cue.endTime)) return false;
+  const startMs = Math.round(cue.startTime * 1000);
+  const endMs = Math.round(cue.endTime * 1000);
+  return startMs >= 0 && endMs >= startMs && endMs <= MAX_SPACER_END_MS;
 }
 
 /**
@@ -72,6 +99,8 @@ export function formatTimestamp(seconds: number): string {
 
 const SCRIPT_OR_STYLE_BLOCK = /<(script|style)\b[^>]*>[\s\S]*?<\/\1\b[^>]*>/gi;
 const HTML_TAG = /<[^>]+>/g;
+const SOUND_ANNOTATION =
+  /<\s*(music|applause|laughter|laughing|singing|cheering|coughing|sighs?|screaming|crying|whispering|inaudible|unintelligible|silence|beep|gunshot|doorbell|phone ringing|music playing)\s*>/gi;
 
 /** Apply every removal until the text stops changing (a fixed point). */
 function removeUntilStable(input: string, patterns: readonly RegExp[]): string {
@@ -90,6 +119,10 @@ function removeUntilStable(input: string, patterns: readonly RegExp[]): string {
  * @returns Sanitized text
  */
 export function sanitizeText(text: string): string {
+  // Preserve a narrow allowlist of common caption sound descriptions as safe plain text
+  // before stripping markup so cues like "<music>" or "<applause>" do not become empty.
+  text = text.replace(SOUND_ANNOTATION, '[$1]');
+
   // Remove script/style blocks with their bodies, then any tag, until nothing
   // changes: one removal must not join its neighbours into a new tag
   // (`<scr<b>ipt>`). An end tag may carry spaces or junk before '>'.
@@ -105,16 +138,15 @@ export function sanitizeText(text: string): string {
 }
 
 /**
- * Validate cue timing
+ * Validate cue timing using integer milliseconds to avoid IEEE-754 boundary rounding errors.
  * @param cue - Subtitle cue
  * @returns True if timing is valid
  */
 export function isValidTiming(cue: SubtitleCue): boolean {
-  return (
-    cue.startTime >= 0 &&
-    cue.endTime > cue.startTime &&
-    cue.endTime - cue.startTime <= 300 // Max 5 minutes per cue
-  );
+  if (!Number.isFinite(cue.startTime) || !Number.isFinite(cue.endTime)) return false;
+  const startMs = Math.round(cue.startTime * 1000);
+  const endMs = Math.round(cue.endTime * 1000);
+  return startMs >= 0 && endMs > startMs && endMs - startMs <= MAX_CUE_DURATION_MS;
 }
 
 /**
@@ -156,14 +188,30 @@ export function findTimingOverlaps(
  * player shows both cues at once), so an overlap never rejects a file; only
  * impossible timing does (see isValidTiming).
  */
+const MAX_OVERLAP_WARNINGS = 500;
+
 export function overlapWarnings(cues: SubtitleCue[]): ValidationError[] {
-  return findTimingOverlaps(cues).map((overlap) => {
+  const warnings: ValidationError[] = [];
+  cues.forEach((cue, index) => {
+    if (zeroDurationRepaired.has(cue)) {
+      const num = cueOrdinal(cue, index);
+      warnings.push({
+        type: 'timing',
+        message: `Zero-duration cue ${num} extended to 1ms`,
+        cueIndex: num - 1,
+      });
+    }
+  });
+  const overlaps = findTimingOverlaps(cues);
+  for (let i = 0; i < overlaps.length && i < MAX_OVERLAP_WARNINGS; i++) {
+    const overlap = overlaps[i];
     const first = cueOrdinal(cues[overlap.cue1], overlap.cue1);
     const second = cueOrdinal(cues[overlap.cue2], overlap.cue2);
-    return {
+    warnings.push({
       type: 'timing' as const,
       message: `Timing overlap between cues ${first} and ${second}`,
       cueIndex: first - 1,
-    };
-  });
+    });
+  }
+  return warnings;
 }

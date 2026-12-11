@@ -24,9 +24,16 @@ describe('subtitle sanitizeText', () => {
   });
 
   it('never leaves a tag or angle bracket behind, even from nested pieces', () => {
-    for (const input of ['<scr<script>x</script>ipt>alert(1)</script>', '<<b>script>alert(1)<</b>/script>', '<img src=x onerror=alert(1)', 'x < y > z']) {
+    for (const input of ['<scr<script>x</script>ipt>alert(1)</script>', '<<b>script>alert(1)<</b>/script>', '<scr<music>ipt>alert(1)</script>', '<script><music></script>', '<img src=x onerror=alert(1)', 'x < y > z']) {
       const out = sanitizeText(input);
       assert.doesNotMatch(out, /[<>]/, input);
     }
+    assert.equal(sanitizeText('<script><music></script>'), '');
+  });
+
+  it('converts allowlisted caption sound annotations to bracketed plain text without angle brackets', () => {
+    assert.equal(sanitizeText('<music>'), '[music]');
+    assert.equal(sanitizeText('<i><Applause></i>'), '[Applause]');
+    assert.equal(sanitizeText('Hello <laughter> world'), 'Hello [laughter] world');
   });
 });

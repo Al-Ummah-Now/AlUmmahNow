@@ -186,6 +186,7 @@ describe('existing-sidecar HTTP 422 diagnostics', () => {
 	it('explains unrecognized formats using only structural details', async () => {
 		assert.match(await captionError('PRIVATE\nPRIVATE'), /15 UTF-8 bytes.*WEBVTT.*timestamp/);
 		assert.match(await captionError('P\0R\0I\0V\0A\0T\0E\0'), /NUL bytes.*UTF-16.*UTF-8/);
+		assert.match(await captionError('1\n00:00:01,000 --> 00:00:02,000\nPRIVATE\0'), /NUL bytes.*UTF-16.*UTF-8/);
 		await assert.rejects(new SubtitleService().processSubtitle(' \n', 'en', ADMIN), /empty or contains only whitespace/);
 	});
 
