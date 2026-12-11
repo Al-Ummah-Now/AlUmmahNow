@@ -313,6 +313,72 @@ describe('concurrent membership changes', () => {
     expect(await request(() => SessionManager.getActiveSession())).toBeNull();
   });
 
+  it('sets the legacy tombstone when removing the last legacy account even while indexed B remains', async () => {
+    const oldToken = jwt('uA', Date.now() - 14 * MINUTE, 15 * MINUTE);
+    const rotated = jwt('uA', Date.now(), 15 * MINUTE);
+    await signIn('uA', oldToken, 'rA');
+    storeBrowserSession(browserSession()!);
+    global.fetch = async () => Response.json({ access_token: rotated, refresh_token: 'rA-rotated', expires_in: 900 });
+    const stale = start(() => SessionManager.ensureFreshActiveSession());
+    await stale.done;
+
+    await signIn('uB', jwt('uB', Date.now(), 15 * MINUTE), 'rB');
+    revokedTokens.add(oldToken);
+    await request(() => SessionManager.removeAccount('uA'));
+    expect(browser.get(LEGACY_RETIRED_COOKIE)).toBe('1');
+    await request(() => SessionManager.removeAccount('uB'));
+    revokedUsers.clear();
+    stale.respond();
+
+    expect(browserSession()).toBeNull();
+    expect(await request(() => SessionManager.getActiveSession())).toBeNull();
+  });
+
+  it('an older duplicate grant cannot hide missing credentials on a newer active grant for the same user', async () => {
+    await signIn('uA', jwt('uA', Date.now(), 15 * MINUTE, 'old'), 'rA-old');
+    const oldGrantA = [...browser.entries()].find(([k, v]) => k.startsWith('al_ummah_session.g.') && v === 'uA')!;
+    const oldGrantId = oldGrantA[0].slice('al_ummah_session.g.'.length);
+    const oldAccountVal = browser.get(`al_ummah_session.account.${oldGrantId}`)!;
+    const oldMetaVal = browser.get(`al_ummah_session.meta.${oldGrantId}`)!;
+
+    await signIn('uB', jwt('uB', Date.now(), 15 * MINUTE), 'rB');
+    unknownUsers.add('uB');
+    await signIn('uA', jwt('uA', Date.now(), 15 * MINUTE, 'new'), 'rA-new');
+    const newGrantId = [...browser.entries()].find(([k, v]) => k.startsWith('al_ummah_session.g.') && v === 'uA')![0].slice('al_ummah_session.g.'.length);
+
+    // Re-insert the older duplicate grant and drop credentials from the newer active grant.
+    browser.set(oldGrantA[0], oldGrantA[1]);
+    browser.set(`al_ummah_session.account.${oldGrantId}`, oldAccountVal);
+    browser.set(`al_ummah_session.meta.${oldGrantId}`, oldMetaVal);
+    browser.delete(`al_ummah_session.account.${newGrantId}`);
+
+    expect(browserSession()!.activeUserId).toBe('');
+    expect(await request(() => SessionManager.getActiveSession())).toBeNull();
+  });
+
+  it('preserves a duplicate legacy grant credentials across an ordinary refresh so logout revokes both logins', async () => {
+    await signIn('uA', jwt('uA', Date.now(), 15 * MINUTE, 'legacy'), 'rA-legacy');
+    storeBrowserSession(browserSession()!);
+    await signIn('uB', jwt('uB', Date.now() - 14 * MINUTE, 15 * MINUTE), 'rB');
+    const legacySnapshot = {
+      g: browser.get('al_ummah_session.g.legacy.uA')!,
+      agg: browser.get('al_ummah_session')!,
+    };
+    await signIn('uA', jwt('uA', Date.now(), 15 * MINUTE, 'indexed'), 'rA-indexed');
+    // Simulate overlapping legacy grant surviving alongside the new indexed grant for uA.
+    browser.set('al_ummah_session.g.legacy.uA', legacySnapshot.g);
+    browser.set('al_ummah_session', legacySnapshot.agg);
+
+    global.fetch = async () => Response.json({ access_token: jwt('uB', Date.now(), 15 * MINUTE), refresh_token: 'rB2', expires_in: 900 });
+    await request(() => SessionManager.refreshAccount('uB'));
+
+    const revocable = readAllRevocableAccounts({
+      get: name => browser.has(name) ? { value: browser.get(name)! } : undefined,
+      getAll: () => Array.from(browser, ([name, value]) => ({ name, value })),
+    });
+    expect(revocable.filter(a => a.userId === 'uA').map(a => a.refreshToken).sort()).toEqual(['rA-indexed', 'rA-legacy']);
+  });
+
   it('a delayed removal of active A preserves C as active when C signed in meanwhile', async () => {
     await signInBoth(jwt('uA', Date.now(), 15 * MINUTE));
     const removal = start(() => SessionManager.removeAccount('uA'));
