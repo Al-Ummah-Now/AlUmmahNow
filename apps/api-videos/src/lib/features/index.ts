@@ -541,6 +541,7 @@ async function computeConfiguredFeatures(
 		(unlimited || (tierAllowsUploads(tier) && tierAllowsShortsExtract(tier)));
 	features.shortsSuggest = !pending && shortsReady && !!env.queue && roleMay(scope, 'video.edit') && (unlimited || tierAllowsShortsSuggest(tier));
 	features.shortsSuggestAuto = !pending && shortsReady && !!env.queue && roleMay(scope, 'video.edit') && (unlimited || tierAllowsShortsSuggestAuto(tier));
+	features.duplicates = !pending && !!env.queue && roleMay(scope, 'video.view_private', 'playlist.manage');
 	features.siteDomains = siteDomains;
 	features.socialAutopost = config.social.ready && enabled('socialAutopost', config.social.enabled) && roleMay(scope, 'channel.edit');
 	features.youtubeImport = youtube;
@@ -633,6 +634,7 @@ export async function featureSwitchState(env: FeaturesEnv): Promise<FeatureState
 			shortsExtract: shortsExtractConfigured(env),
 			shortsSuggest: shortsExtractConfigured(env) && !!env.queue,
 			shortsSuggestAuto: shortsExtractConfigured(env) && !!env.queue,
+			duplicates: !!env.SEARCH_DB && !!env.queue,
 			live,
 			captionsTranscribe: transcribeConfigured(env, raw),
 			captionsTranslate: captionTranslateConfigured(env, on),

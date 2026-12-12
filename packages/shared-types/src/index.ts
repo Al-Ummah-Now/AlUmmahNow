@@ -1,5 +1,6 @@
 // Export all shared types
 export * from './video';
+export * from './duplicates';
 export * from './admin-audit';
 export * from './token-audience';
 export * from './token-key-refetch';

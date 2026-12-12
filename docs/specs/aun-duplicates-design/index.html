@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Duplicate management screen designs</title>
+<link rel="stylesheet" href="../../../packages/fanous-tokens/generated/fawanees/web/tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; color: var(--fanous-color-text-primary); background: var(--fanous-color-background); font: 15px/1.6 var(--fanous-font-latin); }
+  :lang(ar) { font-family: var(--fanous-font-arabic); line-height: 1.75; }
+  a, button, select { color: inherit; font: inherit; }
+  a { text-decoration: none; }
+  a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--fanous-color-focus-ring); outline-offset: 3px; }
+  button, select { border: 1px solid var(--fanous-color-outline); border-radius: 8px; padding: 7px 13px; background: var(--fanous-color-surface); cursor: pointer; min-height: 42px; }
+  button.primary { background: var(--fanous-color-primary); color: var(--fanous-color-on-primary); border-color: var(--fanous-color-primary-edge); font-weight: 650; }
+  button.danger { color: var(--fanous-color-error-text); }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--fanous-color-divider); background: var(--fanous-c-nav-bg); }
+  header strong { font-size: 18px; }
+  .account { display: flex; align-items: center; gap: 8px; }
+  .avatar { display: grid; place-items: center; border-radius: 50%; inline-size: 32px; block-size: 32px; background: var(--fanous-color-surface-raised); }
+  .shell { display: grid; grid-template-columns: 200px minmax(0, 1fr); min-height: calc(100dvh - 61px); }
+  aside { border-inline-end: 1px solid var(--fanous-color-divider); padding: 16px 12px; }
+  aside a { display: block; padding: 8px 12px; border-radius: 8px; margin-block-end: 3px; }
+  aside a[aria-current], .tabs a[aria-current] { color: var(--fanous-color-link); background: var(--fanous-color-surface); }
+  main { max-inline-size: 1150px; inline-size: 100%; padding: 28px clamp(16px, 4vw, 50px); margin-inline: auto; }
+  h1, h2, p { margin: 0; }
+  h1 { font-size: clamp(25px, 4vw, 34px); }
+  h2 { font-size: 20px; }
+  small, .muted { color: var(--fanous-color-text-muted); }
+  .heading, .actions, .tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .heading { justify-content: space-between; margin-block-end: 14px; }
+  .heading > div { min-inline-size: 0; }
+  .tabs { border-bottom: 1px solid var(--fanous-color-divider); margin-block-end: 20px; }
+  .tabs a { padding: 8px 12px 10px; border-radius: 6px 6px 0 0; }
+  .controls { margin-block-end: 16px; justify-content: space-between; }
+  .card { background: var(--fanous-color-surface); border: 1px solid var(--fanous-color-divider); border-radius: 12px; padding: 16px; margin-block-end: 12px; }
+  .row { display: grid; grid-template-columns: 104px minmax(0, 1fr) auto; align-items: center; gap: 14px; }
+  .thumbnail { aspect-ratio: 16 / 9; border-radius: 6px; background: var(--fanous-color-surface-raised); display: grid; place-items: center; }
+  .thumbnail svg { inline-size: 20px; opacity: .72; }
+  .pill { display: inline-block; font-size: 13px; margin-block-end: 5px; border: 1px solid currentColor; border-radius: 20px; padding: 2px 9px; }
+  .exact { color: var(--fanous-color-success-text); }
+  .likely { color: var(--fanous-color-link); }
+  .possible { color: var(--fanous-color-text-muted); }
+  .columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .columns .thumbnail { margin-block-end: 12px; }
+  dl { margin-block: 12px; }
+  dl > div { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; border-block-start: 1px solid var(--fanous-color-divider); padding-block: 6px; }
+  dd { margin: 0; }
+  .status { padding-block: 28px; text-align: center; }
+  label { display: flex; align-items: center; gap: 8px; }
+  @media (max-width: 650px) {
+    .shell { display: block; }
+    aside { display: flex; flex-wrap: wrap; border-inline-end: 0; border-block-end: 1px solid var(--fanous-color-divider); padding: 5px 8px; }
+    aside a { margin: 0; padding: 5px 9px; }
+    main { padding-block: 16px; }
+    .columns { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    .row { grid-template-columns: 76px minmax(0, 1fr); }
+    .row > :last-child { grid-column: 2; justify-self: start; }
+  }
+</style>
+<body>
+<script type="module">
+const params = new URLSearchParams(location.search);
+const ar = params.get('lang') === 'ar';
+const screen = params.get('screen') || 'groups';
+const state = params.get('state') || 'ready';
+const arText = (en, arabic) => ar ? arabic : en;
+const n = (value) => ar ? String(value).replace(/\d/g, digit => '٠١٢٣٤٥٦٧٨٩'[Number(digit)]) : String(value);
+const route = (target) => '?lang=' + (ar ? 'ar' : 'en') + '&screen=' + target;
+document.documentElement.lang = ar ? 'ar' : 'en';
+document.documentElement.dir = ar ? 'rtl' : 'ltr';
+
+const studio = arText('Studio', 'الاستوديو');
+const content = arText('Content', 'المحتوى');
+const title = arText('Duplicates', 'المرئيات المكرّرة');
+const trash = arText('Trash', 'سلة المحذوفات');
+const playlists = arText('Playlists', 'قوائم التشغيل');
+const admin = screen === 'admin';
+const viewer = screen === 'library';
+const playlist = screen === 'playlist' || viewer;
+const titleText = playlist ? arText('Quiet reflections', 'تأملات هادئة') : screen === 'compare' ? arText('Compare videos', 'مقارنة المرئيات') : screen === 'trash' ? trash : title;
+const labels = [arText('Exact', 'مطابق'), arText('Likely', 'مرجّح'), arText('Possible', 'محتمل')];
+const names = [arText('Reflections at sunrise', 'تأملات عند الشروق'), arText('Morning reflections', 'تأملات الصباح'), arText('The first light', 'أول ضوء')];
+const keeper = arText('Suggested keeper', 'المرئي المقترح للاحتفاظ به');
+const icon = '<div class="thumbnail" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></div>';
+const button = (text, kind = '') => '<button type="button" class="' + kind + '">' + text + '</button>';
+const link = (text, destination, selected) => '<a href="' + route(destination) + '"' + (selected ? ' aria-current="page"' : '') + '>' + text + '</a>';
+const tabs = '<nav class="tabs" aria-label="' + content + '">' + link(title, admin ? 'admin' : 'groups', screen !== 'trash') + link(trash, 'trash', screen === 'trash') + '</nav>';
+const scan = '<div class="actions">' + button(arText('Scan now', 'افحص الآن'), 'primary') + '</div>';
+const last = '<small>' + arText('Last scanned 8 minutes ago', 'آخر فحص قبل ٨ دقائق') + '</small>';
+const options = (name, values) => '<select aria-label="' + name + '">' + values.map((value) => '<option>' + value + '</option>').join('') + '</select>';
+const filters = '<div class="actions controls"><div class="actions">' +
+  (admin ? options(arText('Channel', 'القناة'), [arText('All channels', 'جميع القنوات'), arText('Across channels', 'عبر القنوات')]) : '') +
+  options(arText('Confidence', 'درجة التطابق'), [arText('All confidence levels', 'جميع درجات التطابق'), ...labels]) +
+  '</div>' + button(arText('Remove all exact duplicates', 'إزالة جميع النسخ المطابقة'), 'danger') + '</div>';
+const groupList = names.map((name, i) => '<article class="card row">' + icon + '<div><span class="pill ' +
+  ['exact', 'likely', 'possible'][i] + '">' + labels[i] + '</span><h2>' + name + '</h2><small>' +
+  keeper + ' · ' + n(i === 0 ? 3 : 2) + ' ' + arText('videos', 'مرئيات') + '</small></div>' +
+  link(arText('Compare', 'قارن'), 'compare') + '</article>').join('');
+const details = [
+  [arText('Duration', 'المدة'), arText('12 min 30 sec', '١٢ دقيقة و٣٠ ثانية')],
+  [arText('Size', 'الحجم'), arText('86 MB', '٨٦ ميغابايت')],
+  [arText('Views', 'المشاهدات'), n(243)],
+  [arText('Uploaded', 'تاريخ الرفع'), arText('Nov 14, 2026', '١٤ نوفمبر ٢٠٢٦')],
+  [arText('Captions', 'الترجمات النصية'), arText('Arabic', 'العربية')],
+  [playlists, arText('Quiet reflections', 'تأملات هادئة')],
+];
+const compare = '<div class="columns">' + names.slice(0, 2).map((name, index) =>
+  '<article class="card">' + icon + (index === 0 ? '<span class="pill exact">' + keeper + '</span>' : '') +
+  '<h2>' + name + '</h2><p lang="' + (ar ? 'en' : 'ar') + '" dir="auto" class="muted">' +
+  (ar ? ['Reflections at sunrise', 'Morning reflections'] : ['تأملات عند الشروق', 'تأملات الصباح'])[index] + '</p><dl>' +
+  details.map(([label, value]) => '<div><dt>' + label + '</dt><dd>' + value + '</dd></div>').join('') +
+  '</dl><label><input type="radio" name="keeper"' + (index === 0 ? ' checked' : '') + '> ' +
+  arText('Keep this one', 'احتفظ بهذا المرئي') + '</label></article>').join('') +
+  '</div><div class="actions">' + button(arText('Move to trash', 'انقل إلى سلة المحذوفات'), 'danger') +
+  button(arText('Not duplicates', 'مرئيات مختلفة')) + '</div>';
+const trashList = '<article class="card row">' + icon + '<div><h2>' + names[1] + '</h2><small>' +
+  arText('Restore by January 11, 2027', 'يمكن الاستعادة حتى ١١ يناير ٢٠٢٧') + '</small></div>' +
+  button(arText('Restore', 'استعادة')) + '</article>';
+const playlistList = '<section class="card"><h2>' + arText('Repeated playlist entries', 'العناصر المكرّرة في القائمة') +
+  '</h2><p class="muted">' + arText('Choose the entry to keep.', 'اختر العنصر الذي تريد الاحتفاظ به.') + '</p><dl>' +
+  [2, 7].map((position, index) => '<div><dt>' + names[0] + '</dt><dd><label><input type="radio" name="entry"' +
+  (index === 0 ? ' checked' : '') + '>' + arText('Position', 'الموضع') + ' ' + n(position) + '</label></dd></div>').join('') +
+  '</dl>' + button(arText('Remove 1 entry', 'أزل عنصرًا واحدًا'), 'danger') + '</section>';
+const placeholder = '<div class="card status" role="' + (state === 'error' ? 'alert' : 'status') + '"><h2>' +
+  (state === 'loading' ? arText('Scan in progress', 'الفحص جارٍ') : state === 'error' ?
+  arText('Couldn’t load duplicates', 'تعذّر تحميل التكرارات') : arText('No duplicates found', 'لم نجد مرئيات مكرّرة')) +
+  '</h2>' + (state === 'error' ? button(arText('Retry', 'أعد المحاولة')) : '') + '</div>';
+
+document.body.insertAdjacentHTML('beforeend', '<header><strong>' + arText('Al Ummah Now', 'الأمة الآن') +
+  '</strong><div class="account"><span class="avatar" aria-hidden="true">' + arText('S', 'س') +
+  '</span>' + arText('Salma', 'سلمى') + '</div></header><div class="shell"><aside aria-label="' +
+  (admin ? arText('Videos admin', 'إدارة المرئيات') : viewer ? arText('Library', 'المكتبة') : studio) +
+  '">' + link(admin ? arText('Videos', 'المرئيات') : viewer ? arText('Library', 'المكتبة') : studio, 'groups') +
+  link(playlists, viewer ? 'library' : 'playlist', playlist) + link(title, admin ? 'admin' : 'groups', !playlist) +
+  '</aside><main><div class="heading"><div><small>' +
+  (admin ? arText('Videos admin', 'إدارة المرئيات') : viewer ? arText('Library', 'المكتبة') : studio + ' / ' + content) +
+  '</small><h1>' + titleText + '</h1>' + (!playlist && screen !== 'compare' && screen !== 'trash' ? last : '') +
+  '</div>' + (playlist ? button(viewer ? arText('Remove duplicates', 'إزالة التكرارات') : arText('Find duplicates', 'البحث عن التكرارات'), 'primary') :
+  screen === 'compare' || screen === 'trash' ? '' : scan) + '</div>' + (playlist ? '' : tabs) +
+  (state !== 'ready' ? placeholder : playlist ? playlistList : screen === 'compare' ? compare : screen === 'trash' ? trashList : filters + groupList) +
+  '</main></div>');
+</script>
+</body>
+</html>

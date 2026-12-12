@@ -109,6 +109,7 @@
 --   apps/api-videos/migrations/search/0155_tier_upload_limits.sql
 --   apps/api-videos/migrations/search/0156_admin_jobs_one_active_rebuild.sql
 --   apps/api-videos/migrations/search/0157_discovery_pins_ends_at.sql
+--   apps/api-videos/migrations/search/0158_duplicates.sql
 
 CREATE TABLE account_event_status (id INTEGER PRIMARY KEY CHECK (id = 1), last_valid_at INTEGER NOT NULL);
 CREATE TABLE account_event_users (user_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, jti TEXT NOT NULL, type TEXT NOT NULL, purged INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, lease TEXT, lease_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL) WITHOUT ROWID;
@@ -171,6 +172,12 @@ CREATE TABLE discovery_pins (id TEXT PRIMARY KEY, rail TEXT NOT NULL, kind TEXT 
 CREATE TABLE discovery_rail_items (rail TEXT NOT NULL, scope TEXT NOT NULL, position INTEGER NOT NULL, video_id TEXT NOT NULL, score REAL NOT NULL DEFAULT 0, reason TEXT NOT NULL, PRIMARY KEY (rail, scope, position)) WITHOUT ROWID;
 CREATE TABLE discovery_rails (rail TEXT NOT NULL, scope TEXT NOT NULL, mode TEXT NOT NULL, label TEXT NOT NULL, items INTEGER NOT NULL DEFAULT 0, signal_items INTEGER NOT NULL DEFAULT 0, hash TEXT NOT NULL, computed_at INTEGER NOT NULL, PRIMARY KEY (rail, scope)) WITHOUT ROWID;
 CREATE TABLE download_revocations (seq INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL UNIQUE, video_id TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE duplicate_bulk_previews (id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, scope_key TEXT NOT NULL, selection_json TEXT NOT NULL, expires_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE duplicate_evidence (video_id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, source_revision TEXT NOT NULL, evidence_revision TEXT NOT NULL, content_hash TEXT, import_source TEXT, fingerprint TEXT, duration_bucket INTEGER, evidence_json TEXT NOT NULL, indexed_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE duplicate_pair_decisions (left_id TEXT NOT NULL, right_id TEXT NOT NULL, scope_key TEXT NOT NULL, dismissed_at TEXT, keeper_id TEXT, keeper_revision TEXT, PRIMARY KEY (left_id, right_id, scope_key)) WITHOUT ROWID;
+CREATE TABLE duplicate_pairs (left_id TEXT NOT NULL, right_id TEXT NOT NULL, left_channel_id TEXT NOT NULL, right_channel_id TEXT NOT NULL, confidence TEXT NOT NULL CHECK (confidence IN ('exact', 'likely', 'possible')), signals_json TEXT NOT NULL, left_evidence_revision TEXT NOT NULL, right_evidence_revision TEXT NOT NULL, revision TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (left_id, right_id), CHECK (left_id < right_id)) WITHOUT ROWID;
+CREATE TABLE duplicate_removals (video_id TEXT PRIMARY KEY, keeper_id TEXT NOT NULL, channel_id TEXT NOT NULL, job_id TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('pending', 'removed', 'restoring', 'restored', 'purged')), journal_json TEXT NOT NULL, removed_at TEXT, restorable_until TEXT, public_redirect INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
+CREATE TABLE duplicate_requests (actor_id TEXT NOT NULL, operation TEXT NOT NULL, request_key TEXT NOT NULL, payload_digest TEXT NOT NULL, response_json TEXT NOT NULL, expires_at TEXT NOT NULL, PRIMARY KEY (actor_id, operation, request_key)) WITHOUT ROWID;
 CREATE TABLE feature_switch_changes (id TEXT PRIMARY KEY, key TEXT NOT NULL, version INTEGER NOT NULL, old_enabled INTEGER CHECK (old_enabled IS NULL OR old_enabled IN (0, 1)), new_enabled INTEGER NOT NULL CHECK (new_enabled IN (0, 1)), actor_id TEXT NOT NULL, source TEXT NOT NULL CHECK (source IN ('features_page', 'undo', 'legacy_page', 'migration')), created_at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE feature_switches (key TEXT PRIMARY KEY, enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)), version INTEGER NOT NULL DEFAULT 1, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE featured_never (video_id TEXT PRIMARY KEY, reason TEXT, created_by TEXT NOT NULL, created_at INTEGER NOT NULL) WITHOUT ROWID;
@@ -428,6 +435,24 @@ CREATE INDEX idx_creator_totals_needs ON creator_totals (is_creator, needs_tier 
 CREATE INDEX idx_creator_totals_tier ON creator_totals (tier_id, videos DESC, channels DESC, sort_name, user_id);
 CREATE INDEX idx_discovery_pins_ends_at ON discovery_pins (ends_at);
 CREATE INDEX idx_discovery_pins_rail ON discovery_pins (rail, position);
+CREATE INDEX idx_duplicate_bulk_previews_expiry ON duplicate_bulk_previews(expires_at);
+CREATE INDEX idx_duplicate_evidence_channel ON duplicate_evidence(channel_id, video_id);
+CREATE INDEX idx_duplicate_evidence_duration ON duplicate_evidence(channel_id, duration_bucket, video_id) WHERE duration_bucket IS NOT NULL;
+CREATE INDEX idx_duplicate_evidence_fingerprint ON duplicate_evidence(fingerprint, video_id) WHERE fingerprint IS NOT NULL;
+CREATE INDEX idx_duplicate_evidence_global_duration ON duplicate_evidence(duration_bucket, video_id) WHERE duration_bucket IS NOT NULL;
+CREATE INDEX idx_duplicate_evidence_hash ON duplicate_evidence(content_hash, video_id) WHERE content_hash IS NOT NULL;
+CREATE INDEX idx_duplicate_evidence_import ON duplicate_evidence(import_source, video_id) WHERE import_source IS NOT NULL;
+CREATE INDEX idx_duplicate_pair_decisions_right ON duplicate_pair_decisions(right_id, left_id);
+CREATE INDEX idx_duplicate_pairs_confidence ON duplicate_pairs(confidence, left_id, right_id);
+CREATE INDEX idx_duplicate_pairs_left_channel ON duplicate_pairs(left_channel_id, confidence, left_id, right_id);
+CREATE INDEX idx_duplicate_pairs_right ON duplicate_pairs(right_id, left_id);
+CREATE INDEX idx_duplicate_pairs_right_channel ON duplicate_pairs(right_channel_id, confidence, left_id, right_id);
+CREATE INDEX idx_duplicate_pairs_scope ON duplicate_pairs((left_channel_id <> right_channel_id), confidence, left_id, right_id);
+CREATE INDEX idx_duplicate_removals_channel ON duplicate_removals(channel_id, state, removed_at DESC, video_id);
+CREATE INDEX idx_duplicate_removals_job ON duplicate_removals(job_id, video_id);
+CREATE INDEX idx_duplicate_removals_keeper ON duplicate_removals(keeper_id, state, video_id);
+CREATE INDEX idx_duplicate_removals_state ON duplicate_removals(state, removed_at DESC, video_id);
+CREATE INDEX idx_duplicate_requests_expiry ON duplicate_requests(expires_at);
 CREATE UNIQUE INDEX feature_switch_changes_key ON feature_switch_changes (key, version);
 CREATE INDEX idx_featured_pins_surface ON featured_pins (surface, deleted_at, priority);
 CREATE INDEX idx_image_owners_channel ON image_owners (channel_id);

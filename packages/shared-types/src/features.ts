@@ -71,6 +71,7 @@ export const USER_FEATURE_KEYS = [
    * Phase 2): the channel owner's tier has automatic suggestion hours and the caller may edit videos
    */
   'shortsSuggestAuto',
+  'duplicates',
   /** Own domains: Cloudflare for SaaS is set up, and the channel's site allows at least one */
   'siteDomains',
   /** Social auto-post: switched on and at least one network configured and on */
