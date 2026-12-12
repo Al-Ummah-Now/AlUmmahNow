@@ -34,7 +34,7 @@ test.describe('Duplicate management on the local stack', () => {
     const creator = await ownData.createCreator(browser, 'duplicates-' + ns());
     const channel = creator.channelIds[0];
     const videoTitles = [{ en: 'Sunrise reflection', ar: 'تأمل عند الشروق' }, { en: 'Evening reflection', ar: 'تأمل عند المساء' }];
-    const videos = await Promise.all(videoTitles.map((title) => ownData.createVideo(creator.user, channel, { title: title.en })));
+    const videos = await Promise.all(videoTitles.map((title) => ownData.createVideo(creator.user, channel, { title: title.en, waitReady: false })));
     const channelPlaylist = await ownData.createPlaylist(creator.user, channel, { videoIds: [videos[0].id], isPublic: false });
     const personalPlaylist = await ownData.createPlaylist(creator.user, '', { videoIds: [videos[0].id], isPublic: false });
     const playlists = [channelPlaylist, personalPlaylist];
@@ -101,9 +101,9 @@ test.describe('Duplicate management on the local stack', () => {
             const trash = locale === 'ar' ? 'سلة المحذوفات' : 'Trash';
             expect((await page.goto(studio(locale)))?.status()).toBe(200);
             const panel = page.getByTestId('studio-duplicates');
-            await expect(panel.getByTestId('duplicate-confidence')).toHaveText(locale === 'ar' ? 'مطابق' : 'Exact');
+            await expect(panel.getByTestId('duplicate-confidence').first()).toHaveText(locale === 'ar' ? 'مطابق' : 'Exact');
             if (shots) await page.screenshot({ path: join(shots, `studio-groups-${locale}-${layout}.png`), fullPage: true });
-            await panel.getByRole('button', { name: compare }).click();
+            await panel.getByRole('button', { name: compare }).first().click();
             await expect(panel.getByRole('heading', { name: videoTitles[1][locale] })).toBeVisible();
             if (shots) await page.screenshot({ path: join(shots, `studio-compare-${locale}-${layout}.png`), fullPage: true });
             await panel.getByRole('checkbox').check();
