@@ -32,7 +32,7 @@ function captionNames(codes: string[], language: 'en' | 'ar'): string {
 }
 
 function Thumbnail({ src }: { src: string | null }) {
-  return <div className="aspect-video rounded-md border border-border bg-surface bg-cover bg-center"
+  return <div data-testid="admin-duplicate-thumbnail" className="aspect-video rounded-md border border-border bg-surface bg-cover bg-center"
     style={src ? { backgroundImage: `url(${JSON.stringify(src)})` } : undefined} aria-hidden="true" />;
 }
 
@@ -142,7 +142,7 @@ export function DuplicateAdminBoard({ canDelete }: { canDelete: boolean }) {
   return <section className="space-y-4 px-1" data-testid="admin-duplicates">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <div><h1 className="py-1 text-3xl font-bold text-fg">{group ? t.compare : tab === 'trash' ? t.trash : t.title}</h1>
-        {!group && tab === 'groups' && <p className="text-sm text-fg-muted">
+        {!group && tab === 'groups' && groups && (groups.lastScannedAt || !groups.items.length) && <p className="text-sm text-fg-muted" data-testid="admin-duplicates-last-scanned">
           {groups?.lastScannedAt ? t.scanned + ' ' + formatDateTime(language, groups.lastScannedAt) : t.notScanned}
         </p>}</div>
       {!group && tab === 'groups' && <button className={primarySmallButtonClass + ' min-h-11'} type="button" disabled={busy || !!jobId} onClick={() => void perform(async () => {
@@ -159,7 +159,7 @@ export function DuplicateAdminBoard({ canDelete }: { canDelete: boolean }) {
     </div>}
     {error && <div role="alert" className={card}><p>{error}</p><button type="button" className={button} onClick={() => void load()}>{t.retry}</button></div>}
 
-    {group ? <>
+    {group ? <div className="space-y-4 pb-24 md:pb-0">
       <button type="button" className={button} onClick={() => setGroup(null)}>{t.back}</button>
       <div className="grid gap-3 md:grid-cols-2">
         {group.members.map((video) => <article key={video.id} className={card}>
@@ -197,7 +197,7 @@ export function DuplicateAdminBoard({ canDelete }: { canDelete: boolean }) {
           </div>}
         </article>)}
       </div>
-      <div className="flex flex-wrap gap-2">
+      <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-20 flex flex-wrap gap-2 border-t border-border bg-surface p-3 md:static md:border-0 md:bg-transparent md:p-0" data-testid="admin-duplicate-actions">
         {canDelete && !group.crossChannel && <button type="button" className={dangerButtonClass + ' min-h-11'} disabled={busy || !checked.length} onClick={() => void perform(async () => {
           if (!(await confirm({ title: t.remove, body: t.removeHint, confirmLabel: t.remove, danger: true, testId: "confirm-admin-duplicate-remove" }))) return;
           setJob(await call<DuplicateJob>(groupPath + '/remove', { revision: group.revision, keeperId: keeper, removeIds: checked }));
@@ -207,7 +207,7 @@ export function DuplicateAdminBoard({ canDelete }: { canDelete: boolean }) {
           await call(groupPath + '/dismiss', { revision: group.revision }); setGroup(null); await load();
         })}>{t.dismiss}</button>
       </div>
-    </> : <>
+    </div> : <>
       <div className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-surface p-4">
         <Autocomplete kind="channel" mode="pick" label={t.channel} onChange={setChannel} allowIds={false} />
         {tab === 'groups' && <>
@@ -231,9 +231,10 @@ export function DuplicateAdminBoard({ canDelete }: { canDelete: boolean }) {
         <Thumbnail src={item.keeper.thumbnailUrl} />
         <div><Chip tone={item.confidence === 'exact' ? 'good' : item.confidence === 'likely' ? 'warn' : 'neutral'}>{t[item.confidence]}</Chip>
           <h2 className="mt-2 break-words text-lg font-semibold" dir="auto">{titleFor(item.keeper, language)}</h2>
-          <p className="flex flex-wrap gap-x-2 text-sm text-fg-muted">{item.channels.map((item) => <bdi key={item.id}>
-            {(ar ? item.nameAr : item.nameEn) ?? item.name}
-          </bdi>)}</p></div>
+          <ul className="mt-2 flex flex-wrap gap-2 text-sm text-fg-muted">{item.channels.map((channel) => <li key={channel.id}
+            className="rounded-full border border-border px-2 py-0.5"><bdi>
+            {(ar ? channel.nameAr : channel.nameEn) ?? channel.name}
+          </bdi></li>)}</ul></div>
         <button type="button" className={`${button} col-start-2 sm:col-start-auto`} disabled={busy} onClick={() => void perform(async () => {
           setGroup(await call<DuplicateGroup>('/groups/' + encodeURIComponent(item.id))); setChecked([]);
         })}>{t.compare}</button>

@@ -26,6 +26,9 @@ test.describe('Videos admin duplicate review', () => {
       ON CONFLICT(key) DO UPDATE SET enabled = excluded.enabled, version = feature_switches.version + 1,
       updated_by = excluded.updated_by, updated_at = excluded.updated_at
     `);
+    await page.route('https://images.alummahnow.net/__e2e/duplicates-' + key + '-*.jpg', (route) => route.fulfill({
+      path: join(__dirname, '../../web/e2e/test-fixtures/e2e-thumbnail.jpg'), contentType: 'image/jpeg',
+    }));
     try {
       await set(false);
       expect((await page.goto('/videos/duplicates'))?.status()).toBe(404);
@@ -41,6 +44,7 @@ test.describe('Videos admin duplicate review', () => {
           title: index ? 'Evening reflection' : 'Sunrise reflection',
           titleLocalized: index ? { en: 'Evening reflection', ar: 'تأمل عند المساء' } : { en: 'Sunrise reflection', ar: 'تأمل عند الشروق' },
           dateCreated: at, dateModified: at, duration: 30, views: 0,
+          fileSize: 314573, thumbnailUrl: 'https://images.alummahnow.net/__e2e/duplicates-' + key + '-' + index + '.jpg',
         });
         const parent = await stackR2('PUT', 'channels', channel, {
           id: channel, userId: 'fixture-owner-' + key, name: index ? 'Evening channel' : 'Morning channel',
@@ -49,6 +53,7 @@ test.describe('Videos admin duplicate review', () => {
         expect(video.ok).toBe(true);
         expect(parent.ok).toBe(true);
         await sql(`
+          INSERT INTO duplicate_scan_state (channel_id, last_scanned_at) VALUES ('${channel}', '${at}');
           INSERT INTO duplicate_evidence(video_id, channel_id, source_revision, input_revision, evidence_revision, content_hash, evidence_json, indexed_at)
           VALUES ('${id}', '${channel}', '1', '${key}', '${key}', '${key}', '{"contentHash":"${key}","titles":[]}', '${at}');
           INSERT INTO duplicate_group_members(group_id, video_id, channel_id, evidence_revision)
@@ -71,6 +76,8 @@ test.describe('Videos admin duplicate review', () => {
             const panel = page.getByTestId('admin-duplicates');
             await panel.getByRole('button', { name: ar ? 'تكرارات عبر القنوات' : 'Cross-channel matches' }).click();
             await expect(panel.getByText(ar ? 'قناة الصباح' : 'Morning channel')).toBeVisible();
+            await expect(panel.getByTestId('admin-duplicates-last-scanned')).toContainText(ar ? 'آخر فحص' : 'Last scanned');
+            await expect(panel.getByTestId('admin-duplicate-thumbnail')).toHaveCSS('background-image', /__e2e\/duplicates-/);
             if (directory) await page.screenshot({
               path: join(directory, `admin-duplicates-${locale}-${device}-${theme}.png`), fullPage: true, animations: 'disabled',
             });
@@ -78,7 +85,10 @@ test.describe('Videos admin duplicate review', () => {
             await expect(panel.getByRole('heading', { level: 1, name: ar ? 'مقارنة المرئيات' : 'Compare videos' })).toBeVisible();
             await expect(panel.getByRole('heading', { name: ar ? 'تأمل عند الشروق' : 'Sunrise reflection' })).toBeVisible();
             await expect(panel.getByRole('heading', { name: ar ? 'تأمل عند المساء' : 'Evening reflection' })).toBeVisible();
+            await expect(panel.getByText(ar ? '٠٫٣ ميغابايت' : '0.3 MB', { exact: true })).toHaveCount(2);
+            await expect(panel.getByTestId('admin-duplicate-thumbnail')).toHaveCount(2);
             await expect(panel.getByRole('button', { name: ar ? 'انقل إلى سلة المحذوفات' : 'Move to trash' })).toHaveCount(0);
+            if (device === 'phone') await expect(panel.getByTestId('admin-duplicate-actions')).toBeInViewport();
             if (directory) await page.screenshot({
               path: join(directory, `admin-compare-${locale}-${device}-${theme}.png`), fullPage: true, animations: 'disabled',
             });
@@ -89,6 +99,7 @@ test.describe('Videos admin duplicate review', () => {
       await sql(`
         DELETE FROM duplicate_group_members WHERE group_id = '${groupId}';
         DELETE FROM duplicate_groups WHERE id = '${groupId}';
+        DELETE FROM duplicate_scan_state WHERE channel_id IN ('${channels.join("','")}');
         DELETE FROM duplicate_evidence WHERE video_id IN ('${ids.join("','")}');
         DELETE FROM feature_switches WHERE key = 'duplicates' AND updated_by = '${switchOwner}';
       `);
