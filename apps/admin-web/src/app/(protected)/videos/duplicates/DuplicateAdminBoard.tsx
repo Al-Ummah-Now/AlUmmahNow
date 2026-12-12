@@ -9,14 +9,15 @@ import {
 } from '@al-ummah/shared-types';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { useConfirm } from '@/components/content/actions';
+import { Chip, dangerButtonClass, primarySmallButtonClass, smallButtonClass } from '@/components/content/parts';
 import { Autocomplete } from '@/components/search/Autocomplete';
 import { duplicateStrings } from './strings';
 
 interface Page<T> { items: T[]; nextCursor: string | null; activeJobs: DuplicateJob[] }
 interface GroupsPage extends Page<DuplicateGroupSummary> { lastScannedAt: string | null; canBulkRemove: boolean }
 
-const card = 'c space-y-3 p-4';
-const button = 'b b-secondary min-h-11';
+const card = 'min-w-0 space-y-3 rounded-lg border border-border bg-surface p-4';
+const button = smallButtonClass + ' min-h-11';
 const active = (job: DuplicateJob) => ['queued', 'running', 'retrying'].includes(job.status);
 const titleFor = (video: { title: string; titleEn: string | null; titleAr: string | null }, language: 'en' | 'ar') =>
   (language === 'ar' ? video.titleAr : video.titleEn) ?? video.title;
@@ -130,19 +131,19 @@ export function DuplicateAdminBoard({ canDelete }: { canDelete: boolean }) {
   const groupPath = group ? '/groups/' + encodeURIComponent(group.id) : '';
   const keeper = group?.pinnedKeeperId ?? group?.suggestedKeeperId;
 
-  return <section className="space-y-4" data-testid="admin-duplicates">
+  return <section className="space-y-4 px-1" data-testid="admin-duplicates">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <div><h1 className="py-1 text-3xl font-bold text-fg">{group ? t.compare : tab === 'trash' ? t.trash : t.title}</h1>
         {!group && tab === 'groups' && <p className="text-sm text-fg-muted">
           {groups?.lastScannedAt ? t.scanned + ' ' + formatDateTime(language, groups.lastScannedAt) : t.notScanned}
         </p>}</div>
-      {!group && tab === 'groups' && <button className="b b-primary min-h-11" type="button" disabled={busy || !!jobId} onClick={() => void perform(async () => {
+      {!group && tab === 'groups' && <button className={primarySmallButtonClass + ' min-h-11'} type="button" disabled={busy || !!jobId} onClick={() => void perform(async () => {
         setJob(await call<DuplicateJob>('/scans', channel ? { channelId: channel } : {}));
       })}>{t.scan}</button>}
     </header>
     <div className="flex flex-wrap gap-2 border-b border-border pb-2">
-      <button type="button" className={button} aria-pressed={tab === 'groups'} onClick={() => { setGroup(null); setTab('groups'); }}>{t.title}</button>
-      <button type="button" className={button} aria-pressed={tab === 'trash'} onClick={() => { setGroup(null); setTab('trash'); }}>{t.trash}</button>
+      <button type="button" className={tab === 'groups' ? primarySmallButtonClass + ' min-h-11' : button} aria-pressed={tab === 'groups'} onClick={() => { setGroup(null); setTab('groups'); }}>{t.title}</button>
+      <button type="button" className={tab === 'trash' ? primarySmallButtonClass + ' min-h-11' : button} aria-pressed={tab === 'trash'} onClick={() => { setGroup(null); setTab('trash'); }}>{t.trash}</button>
     </div>
     {job && <div role="status" className={card}>
       {jobId ? job.kind === 'scan' ? t.scanActive : t.jobActive : job.error?.message ?? (job.status === 'succeeded' ? t.jobDone : t.jobFailed)}
@@ -158,7 +159,7 @@ export function DuplicateAdminBoard({ canDelete }: { canDelete: boolean }) {
           <div className="min-h-6 text-sm text-fg-muted" dir="auto">
             {(ar ? video.channelNameAr : video.channelNameEn) ?? video.channelName}
           </div>
-          <h2 className="text-xl font-semibold" dir="auto">{titleFor(video, language)}</h2>
+          <h2 className="py-1 text-xl font-semibold" dir="auto">{titleFor(video, language)}</h2>
           {(ar ? video.titleEn : video.titleAr) && <p className="text-fg-muted" dir="auto" lang={ar ? 'en' : 'ar'}>{ar ? video.titleEn : video.titleAr}</p>}
           {keeper === video.id && <p className="text-sm">{t.keeper}</p>}
           <dl className="space-y-2">
@@ -188,7 +189,7 @@ export function DuplicateAdminBoard({ canDelete }: { canDelete: boolean }) {
         </article>)}
       </div>
       <div className="flex flex-wrap gap-2">
-        {canDelete && !group.crossChannel && <button type="button" className="b b-danger min-h-11" disabled={busy || !checked.length} onClick={() => void perform(async () => {
+        {canDelete && !group.crossChannel && <button type="button" className={dangerButtonClass + ' min-h-11'} disabled={busy || !checked.length} onClick={() => void perform(async () => {
           if (!(await confirm({ title: t.remove, body: t.removeHint, confirmLabel: t.remove, danger: true, testId: "confirm-admin-duplicate-remove" }))) return;
           setJob(await call<DuplicateJob>(groupPath + '/remove', { revision: group.revision, keeperId: keeper, removeIds: checked }));
           setGroup(null);
@@ -198,7 +199,7 @@ export function DuplicateAdminBoard({ canDelete }: { canDelete: boolean }) {
         })}>{t.dismiss}</button>
       </div>
     </> : <>
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-surface p-4">
         <Autocomplete kind="channel" mode="pick" label={t.channel} onChange={setChannel} allowIds={false} />
         {tab === 'groups' && <>
           <label className="space-y-1"><span className="block text-sm text-fg-muted">{t.confidence}</span>
@@ -219,9 +220,9 @@ export function DuplicateAdminBoard({ canDelete }: { canDelete: boolean }) {
       {!loading && !error && !page?.items.length && !page?.nextCursor && <p className={card}>{tab === 'trash' ? t.emptyTrash : t.empty}</p>}
       {tab === 'groups' ? groups?.items.map((item) => <article key={item.id} className={`${card} grid grid-cols-[6rem_1fr] items-center gap-3 sm:grid-cols-[8rem_1fr_auto]`}>
         <Thumbnail src={item.keeper.thumbnailUrl} />
-        <div><span className="rounded-full border border-border px-2 py-1 text-sm">{t[item.confidence]}</span>
-          <h2 className="mt-2 text-lg font-semibold" dir="auto">{titleFor(item.keeper, language)}</h2>
-          <p className="text-sm text-fg-muted">{item.channels.map((item) => <bdi key={item.id} className="me-2">
+        <div><Chip tone={item.confidence === 'exact' ? 'good' : item.confidence === 'likely' ? 'warn' : 'neutral'}>{t[item.confidence]}</Chip>
+          <h2 className="mt-2 break-words text-lg font-semibold" dir="auto">{titleFor(item.keeper, language)}</h2>
+          <p className="flex flex-wrap gap-x-2 text-sm text-fg-muted">{item.channels.map((item) => <bdi key={item.id}>
             {(ar ? item.nameAr : item.nameEn) ?? item.name}
           </bdi>)}</p></div>
         <button type="button" className={`${button} col-start-2 sm:col-start-auto`} disabled={busy} onClick={() => void perform(async () => {
