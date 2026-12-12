@@ -61,19 +61,26 @@ test.describe('Videos admin duplicate review', () => {
       if (directory) await mkdir(directory, { recursive: true });
       for (const locale of ['en', 'ar'] as const) {
         const ar = locale === 'ar';
-        await setPreferences(page, { locale, theme: 'dark' });
         for (const device of ['desktop', 'phone'] as const) {
-          await page.emulateMedia({ colorScheme: 'dark' });
           await page.setViewportSize(device === 'phone' ? { width: 390, height: 844 } : { width: 1440, height: 960 });
-          await page.goto('/videos/duplicates');
-          const panel = page.getByTestId('admin-duplicates');
-          await panel.getByRole('button', { name: ar ? 'تكرارات عبر القنوات' : 'Cross-channel matches' }).click();
-          await expect(panel.getByText(ar ? 'قناة الصباح' : 'Morning channel')).toBeVisible();
-          if (directory) await page.screenshot({ path: join(directory, `admin-duplicates-${locale}-${device}.png`), fullPage: true });
-          await panel.getByRole('button', { name: ar ? 'مقارنة المرئيات' : 'Compare videos' }).click();
-          await expect(panel.getByRole('heading', { name: ar ? 'تأمل عند الشروق' : 'Sunrise reflection' })).toBeVisible();
-          await expect(panel.getByRole('button', { name: ar ? 'انقل إلى سلة المحذوفات' : 'Move to trash' })).toHaveCount(0);
-          if (directory) await page.screenshot({ path: join(directory, `admin-compare-${locale}-${device}.png`), fullPage: true });
+          for (const theme of (directory ? ['dark', 'light'] as const : ['dark'] as const)) {
+            await setPreferences(page, { locale, theme });
+            await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+            await page.goto('/videos/duplicates');
+            await expect(page.locator('html')).toHaveAttribute('dir', ar ? 'rtl' : 'ltr');
+            const panel = page.getByTestId('admin-duplicates');
+            await panel.getByRole('button', { name: ar ? 'تكرارات عبر القنوات' : 'Cross-channel matches' }).click();
+            await expect(panel.getByText(ar ? 'قناة الصباح' : 'Morning channel')).toBeVisible();
+            if (directory) await page.screenshot({
+              path: join(directory, `admin-duplicates-${locale}-${device}-${theme}.png`), fullPage: true, animations: 'disabled',
+            });
+            await panel.getByRole('button', { name: ar ? 'مقارنة المرئيات' : 'Compare videos' }).click();
+            await expect(panel.getByRole('heading', { name: ar ? 'تأمل عند الشروق' : 'Sunrise reflection' })).toBeVisible();
+            await expect(panel.getByRole('button', { name: ar ? 'انقل إلى سلة المحذوفات' : 'Move to trash' })).toHaveCount(0);
+            if (directory) await page.screenshot({
+              path: join(directory, `admin-compare-${locale}-${device}-${theme}.png`), fullPage: true, animations: 'disabled',
+            });
+          }
         }
       }
     } finally {
