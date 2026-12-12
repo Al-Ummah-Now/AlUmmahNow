@@ -336,7 +336,7 @@ export default function SubtitleUploadSection({
                       </div>
 
                       {!!subtitle.longCuesSplit && (
-                        <p className="text-xs text-gray-600 dark:text-gray-300">
+                        <p className="text-xs text-muted-foreground">
                           {t.subtitle.longCuesSplit.replace('{count}', formatNumber(lang, subtitle.longCuesSplit))}
                         </p>
                       )}
