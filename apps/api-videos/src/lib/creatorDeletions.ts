@@ -41,8 +41,8 @@ async function allowed(env: Env, videoId: string, userId: string): Promise<{ vid
 }
 
 function failure(videoId: string, error: unknown, step: string): CreatorDeletionResult {
-	if (error instanceof DuplicateVideoBusy) return { videoId, success: false, error: error.message, code: 'job_in_progress' };
-	if (error instanceof TrashError) return { videoId, success: false, error: error.message, code: error.code };
+	const known = error instanceof DuplicateVideoBusy ? 'job_in_progress' : error instanceof TrashError ? error.code : null;
+	if (known) return { videoId, success: false, error: (error as Error).message, code: known };
 	logger.error(`[CreatorDeletions] ${step} failed`, { videoId, error: error instanceof Error ? error.message : String(error) });
 	return { videoId, success: false, error: `${step} failed` };
 }
