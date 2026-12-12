@@ -2038,6 +2038,8 @@ export interface AppTranslations {
     noIssues: string;
     uploadSubtitle: string;
     selectLanguage: string;
+    otherLanguage: string;
+    languageTag: string;
     chooseLanguage: string;
     selectFile: string;
     subtitleFile: string;

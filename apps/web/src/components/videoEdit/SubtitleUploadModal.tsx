@@ -1,6 +1,6 @@
 'use client';
 
-import { formatBytes } from '@al-ummah/shared-types';
+import { formatBytes, normalizeSubtitleLanguage } from '@al-ummah/shared-types';
 import React, { useState, useRef, useCallback } from 'react';
 import { Upload, FileText, CheckCircle, AlertCircle, Loader2 } from 'lucide-react';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -50,6 +50,9 @@ export default function SubtitleUploadModal({
 
   // State
   const [selectedLanguage, setSelectedLanguage] = useState<string>('');
+  const [customLanguage, setCustomLanguage] = useState('');
+  const tag = normalizeSubtitleLanguage(selectedLanguage === 'custom' ? customLanguage : selectedLanguage);
+  const language = tag && !existingLanguages.some(existing => normalizeSubtitleLanguage(existing) === tag) ? tag : null;
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isDefault, setIsDefault] = useState(false);
   const [validation, setValidation] = useState<SubtitleValidationResult | null>(null);
@@ -65,6 +68,7 @@ export default function SubtitleUploadModal({
     if (!newOpen) {
       // Reset all state
       setSelectedLanguage('');
+      setCustomLanguage('');
       setSelectedFile(null);
       setIsDefault(false);
       setValidation(null);
@@ -135,7 +139,7 @@ export default function SubtitleUploadModal({
 
   // Handle upload
   const handleUpload = async () => {
-    if (!selectedFile || !selectedLanguage || !validation?.valid) {
+    if (!selectedFile || !language || !validation?.valid) {
       setError(t.subtitle?.completeAllFields || 'Please complete all fields');
       return;
     }
@@ -153,7 +157,7 @@ export default function SubtitleUploadModal({
       const result = await uploadSubtitleDirect(
         videoId,
         selectedFile,
-        selectedLanguage,
+        language,
         isDefault,
         { channelId }
       );
@@ -257,8 +261,17 @@ export default function SubtitleUploadModal({
                     </span>
                   </SelectItem>
                 ))}
+                <SelectItem value="custom">{t.subtitle.otherLanguage}</SelectItem>
               </SelectContent>
             </Select>
+            {selectedLanguage === 'custom' && (
+              <div className="space-y-1">
+                <Label htmlFor="subtitle-language-tag">{t.subtitle.languageTag}</Label>
+                <input id="subtitle-language-tag" dir="ltr" value={customLanguage} maxLength={35}
+                  onChange={event => setCustomLanguage(event.target.value)} disabled={isUploading}
+                  placeholder="zh-Hans-CN" className="w-full rounded border bg-transparent px-3 py-2" />
+              </div>
+            )}
           </div>
 
           {/* File Upload Area */}
@@ -340,7 +353,7 @@ export default function SubtitleUploadModal({
                       dark:text-gray-400
                       mt-1
                     ">
-                      {t.subtitle?.supportedFormats || 'Supported: SRT, VTT, SBV (Max 2MB)'}
+                      {t.subtitle?.supportedFormats || 'Supported: SRT, VTT, SBV (Max 1 MiB)'}
                     </p>
                   </div>
                 </div>
@@ -549,7 +562,7 @@ export default function SubtitleUploadModal({
               onClick={handleUpload}
               disabled={
                 !selectedFile ||
-                !selectedLanguage ||
+                !language ||
                 !validation?.valid ||
                 isUploading ||
                 success

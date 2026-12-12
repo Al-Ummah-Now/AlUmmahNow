@@ -24,6 +24,33 @@ test.describe('Release: Studio video editor', () => {
   });
 
   for (const locale of ['en', 'ar'] as const) {
+    test(`previews a short Arabic caption with a regional language tag (${locale})`, async ({ browser, ownData }, info) => {
+      test.setTimeout(150_000);
+      const creator = await ownData.createCreator(browser, `studio-caption-preview-${locale}`);
+      const channelId = creator.channelIds[0]!;
+      const video = await ownData.createVideo(creator.user, channelId, { title: 'درس اليوم' });
+      const page = await browser.newPage({ storageState: creator.state, viewport: { width: 1280, height: 900 } });
+      try {
+        await page.goto(`${target().web}/${locale}/studio/${channelId}/content/videos/${video.id}/edit`);
+        const consent = page.getByTestId('consent-banner');
+        if (await consent.isVisible()) await consent.getByRole('button', { name: locale === 'ar' ? 'رفض الكل' : 'Reject all' }).click();
+        const open = page.getByTestId('subtitle-add');
+        await expectHydrated(open);
+        await open.click();
+        await page.getByTestId('subtitle-language').click();
+        await page.getByRole('option', { name: locale === 'ar' ? 'لغة أخرى' : 'Other language' }).click();
+        await page.locator('#subtitle-language-tag').fill('ar_EG');
+        await page.getByTestId('subtitle-file-input').setInputFiles({
+          name: 'lecture.ar_EG.vtt', mimeType: 'text/vtt', buffer: Buffer.from('WEBVTT\n\n00:00.000 --> 00:01.000\nالسلام عليكم'),
+        });
+        await expect(page.getByRole('dialog').getByText('السلام عليكم', { exact: true })).toBeVisible();
+        await expect(page.getByTestId('subtitle-upload-submit')).toBeEnabled();
+        await page.screenshot({ path: info.outputPath(`caption-preview-${locale}.png`), animations: 'disabled' });
+      } finally {
+        await page.close();
+      }
+    });
+
     test(`explains why an existing caption track cannot suggest a title (${locale})`, async ({ browser, ownData }) => {
       test.setTimeout(150_000);
       const creator = await ownData.createCreator(browser, `studio-caption-error-${locale}`);

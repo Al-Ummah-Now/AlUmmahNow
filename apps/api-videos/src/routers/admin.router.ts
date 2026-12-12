@@ -86,7 +86,7 @@ import { OnDeviceSegmentSchema, submitOnDeviceTranscript } from '../endpoints/ca
 import { CaptionJobHttpError, requestTranslationJob } from '../lib/captions/jobs';
 import { adminCancelCaptionJob, adminRetryCaptionJob, cancelDuplicateCaptionJobs, listAdminCaptionJobs } from '../lib/captions/adminJobs';
 import { SubtitleService } from '../lib/subtitles';
-import { ADMIN_CAPTION_JOB_FILTERS, ADMIN_CAPTION_JOBS_PAGE_MAX, CAPTION_MAX_LANGUAGES_PER_VIDEO_BOUNDS, PREBUILT_LIMITS, autoTranslateLanguages, defaultCaptionSettings, ingestTargets, type VideoMediaProviders, type VideoObject } from '@al-ummah/shared-types';
+import { normalizeSubtitleLanguage, ADMIN_CAPTION_JOB_FILTERS, ADMIN_CAPTION_JOBS_PAGE_MAX, CAPTION_MAX_LANGUAGES_PER_VIDEO_BOUNDS, PREBUILT_LIMITS, autoTranslateLanguages, defaultCaptionSettings, ingestTargets, type VideoMediaProviders, type VideoObject } from '@al-ummah/shared-types';
 import { cancelRenditions, completeRenditions, putRenditionFile, stageRenditions, type PrebuiltEnv, type PrebuiltOutcome, type StagePlan, type WithPrebuilt } from '../lib/media/prebuiltUploads';
 import { readMediaSettings } from '../lib/media/settings';
 import { featureSwitchState, forgetFeatureSettings } from '../lib/features';
@@ -643,7 +643,7 @@ app.post('/import/videos/:videoId/captions/:language/transcript', async (c) => {
 // The languages asked for, then the admin's automatic languages; at most the per-video language cap
 // (admin › Captions & translation), checked again per language with what the video already has.
 const ImportTranslations = z.object({
-	sourceLanguage: z.string().min(2).max(12),
+	sourceLanguage: z.string().min(2).max(35),
 	languages: z.array(z.string().min(2).max(12)).min(1).max(CAPTION_MAX_LANGUAGES_PER_VIDEO_BOUNDS.max),
 	replace: z.boolean().optional(),
 });
@@ -651,14 +651,15 @@ app.post('/import/videos/:videoId/translations', async (c) => {
 	const adminId = importingAdmin(c);
 	const video = await importVideo(c);
 	const input = parse(ImportTranslations, await body(c));
-	const sourceLanguage = captionLanguage(input.sourceLanguage);
+	const sourceLanguage = normalizeSubtitleLanguage(input.sourceLanguage);
+	if (!sourceLanguage) throw new admin.AdminError(400, 'unsupported_language', 'Invalid caption source language');
 	const settings = await readCaptionSettings(c.env as never);
 	const asked = [...new Set(input.languages)];
 	if (asked.length > settings.translation.maxLanguagesPerVideo) {
 		return apiError(c, 400, 'language_cap', { max: settings.translation.maxLanguagesPerVideo });
 	}
 	const results: Array<{ language: string; jobId?: string; status?: string; existing?: boolean; source?: string | null; error?: string; automatic?: boolean }> = [];
-	const automatic = autoTranslateLanguages(settings).filter((l) => l !== sourceLanguage && !asked.includes(l));
+	const automatic = autoTranslateLanguages(settings).filter((l) => l !== sourceLanguage.split('-')[0] && !asked.includes(l));
 	for (const language of [...asked, ...automatic]) {
 		try {
 			captionLanguage(language);

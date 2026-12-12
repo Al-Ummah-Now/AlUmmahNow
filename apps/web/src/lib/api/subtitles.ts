@@ -1,5 +1,6 @@
 'use server';
 
+import { normalizeSubtitleLanguage } from '@al-ummah/shared-types';
 import { ApiResponse, ApiHeaders } from "./types";
 import { buildApiUrl } from "./api-client";
 import { apiSegment } from "@/lib/security/safe-input";
@@ -25,7 +26,7 @@ export async function uploadSubtitle(
 ): Promise<ApiResponse<{ subtitle: SubtitleTrack }> | null> {
   const formData = new FormData();
   formData.append('subtitle', file);
-  formData.append('language', language);
+  formData.append('language', normalizeSubtitleLanguage(language) ?? '');
   formData.append('isDefault', isDefault.toString());
 
   const authContext = await getServerAuthContext();

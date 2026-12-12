@@ -238,6 +238,7 @@ jobs:
           path: |
             apps/web/test-results/test-results.json
             apps/web/test-results/outcomes.tsv
+            apps/web/test-results/**/caption-preview-*.png
           if-no-files-found: ignore
           retention-days: 7
 

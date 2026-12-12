@@ -16,7 +16,7 @@
  */
 import { Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
-import { CAPTION_JOB_ERRORS, CAPTION_JOB_KINDS, CAPTION_JOB_STATUSES, CAPTION_MAX_LANGUAGES_PER_VIDEO_BOUNDS, CAPTION_TRANSLATION_SOURCES, CAPTION_MINUTES_ENTITLEMENT, captionMinutesCanStart, captionMinutesFor, isOfferedTargetLanguage } from '@al-ummah/shared-types';
+import { normalizeSubtitleLanguage, CAPTION_JOB_ERRORS, CAPTION_JOB_KINDS, CAPTION_JOB_STATUSES, CAPTION_MAX_LANGUAGES_PER_VIDEO_BOUNDS, CAPTION_TRANSLATION_SOURCES, CAPTION_MINUTES_ENTITLEMENT, captionMinutesCanStart, captionMinutesFor, isOfferedTargetLanguage } from '@al-ummah/shared-types';
 import { AuthenticatedRoute, type AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { SubtitleService } from '../../lib/subtitles';
@@ -299,10 +299,10 @@ export class CaptionTranslateCreate extends AuthenticatedRoute {
 		const access = await editableVideo(c, params.videoId, userId);
 		if ('response' in access) return access.response;
 		const service = new SubtitleService();
-		const sourceLanguage = body.sourceLanguage.toLowerCase();
+		const sourceLanguage = normalizeSubtitleLanguage(body.sourceLanguage);
 		const languages: string[] = [...new Set((body.languages as string[]).map((l) => l.toLowerCase()))];
-		if (![sourceLanguage, ...languages].every((l) => service.validateLanguage(l))) return c.json({ success: false, error: 'unsupported_language' }, 400);
-		if (languages.includes(sourceLanguage)) return c.json({ success: false, error: 'same_language' }, 400);
+		if (!sourceLanguage || !languages.every((l) => service.validateLanguage(l))) return c.json({ success: false, error: 'unsupported_language' }, 400);
+		if (languages.includes(sourceLanguage.split('-')[0])) return c.json({ success: false, error: 'same_language' }, 400);
 		try {
 			if (!(await captionFeatureFor(c.env as never, 'translate', { userId, roles: rolesOf(c), channelOwnerId: access.video.userId }))) return featureOff(c, 'captionsTranslate');
 			const usage = await minutesForVideo(c.env as never, access.video, userId, rolesOf(c));

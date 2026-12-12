@@ -162,3 +162,14 @@ export const MAX_SUBTITLE_FILE_SIZE = 1024 * 1024;
  */
 export const SUPPORTED_SUBTITLE_FORMATS = ['vtt', 'srt', 'sbv'] as const;
 export type SubtitleFormat = (typeof SUPPORTED_SUBTITLE_FORMATS)[number];
+
+export function isSubtitleLanguageTag(tag: string): boolean {
+  return tag.length <= 35 && /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/.test(tag);
+}
+
+/** Stable track key shared by Studio, uploads and published translation jobs. */
+export function normalizeSubtitleLanguage(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const tag = value.trim().replace(/_/g, '-');
+  return isSubtitleLanguageTag(tag) ? tag.toLowerCase() : null;
+}

@@ -65,6 +65,20 @@ function harness(video: Record<string, unknown>) {
 }
 
 describe('validateSidecars', () => {
+	it('normalizes multipart tags, detects equivalent duplicates and counts Arabic UTF-8 bytes', () => {
+		for (const [language, expected] of [['zh-Hans-CN', 'zh-hans-cn'], ['en-US-orig', 'en-us-orig'], ['ar_EG', 'ar-eg']]) {
+			const checked = validateSidecars({ captions: [{ language, content: VTT }] });
+			assert.ok(checked.ok);
+			assert.equal(checked.value.captions?.[0].language, expected);
+		}
+		assert.equal(validateSidecars({ captions: ['ar_EG', 'ar-eg'].map(language => ({ language, content: VTT })) }).ok, false);
+		const speech = 'ب'.repeat(1024 * 512);
+		assert.equal(validateSidecars({ captions: [{ language: 'ar', content: speech }] }).ok, true);
+		const oversized = validateSidecars({ captions: [{ language: 'ar', content: speech + 'a' }] });
+		assert.ok(!oversized.ok);
+		assert.equal(oversized.code, 'invalid_caption');
+	});
+
 	it('accepts each kind and refuses what cannot be attached', () => {
 		assert.equal(validateSidecars({}).ok, false);
 		assert.deepEqual(validateSidecars({ captions: [{ language: 'en', content: '  ' }] }), { ok: false, error: 'the en captions are empty or contain only whitespace' });
