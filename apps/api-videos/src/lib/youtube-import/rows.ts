@@ -119,7 +119,22 @@ export function toImport(row: ImportRow, counts: YtImportCounts): YtImport {
 	};
 }
 
+export type CaptionProgress = Pick<ItemRow, 'captions_state' | 'caption_languages' | 'captions_attached'>;
+
+export function captionLanguagesToAttach(row: CaptionProgress): string[] {
+	const attached = new Set(json<string[]>(row.captions_attached, []));
+	return json<string[]>(row.caption_languages, []).filter((language) => !attached.has(language));
+}
+
+export function captionsUnsettled(row: CaptionProgress): boolean {
+	return row.captions_state === 'pending' || row.captions_state === 'waiting_quota' ||
+		(row.captions_state === 'done' && captionLanguagesToAttach(row).length > 0);
+}
+
 export function toItem(row: ItemRow): YtImportItem {
+	let captions = oneOf<YtStepState>(YT_STEP_STATES, row.captions_state, 'none');
+	if (row.captions_state === 'attach_failed') captions = 'failed';
+	else if (captions === 'done' && captionsUnsettled(row)) captions = 'pending';
 	return {
 		id: row.id,
 		importId: row.import_id,
@@ -141,7 +156,7 @@ export function toItem(row: ItemRow): YtImportItem {
 		videoId: row.video_id,
 		state: oneOf<YtItemState>(YT_ITEM_STATES, row.state, 'available'),
 		thumbnail: oneOf<YtStepState>(YT_STEP_STATES, row.thumbnail_state, 'none'),
-		captions: oneOf<YtStepState>(YT_STEP_STATES, row.captions_state, 'none'),
+		captions,
 		captionLanguages: json<string[]>(row.caption_languages, []),
 		error: row.error,
 		updatedAt: row.updated_at,

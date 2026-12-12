@@ -16,7 +16,7 @@
 import { logger } from '../logger';
 import { enqueue, endImport, ytDb } from './service';
 import type { YtJobsEnv } from './jobs';
-import type { ImportRow } from './rows';
+import { captionsUnsettled, readItemRows, type ImportRow } from './rows';
 
 export const IDLE_DAYS = 14;
 export const SNAPSHOT_DAYS = 30;
@@ -49,7 +49,14 @@ export async function sweepYoutubeImports(env: YtJobsEnv, now = new Date()): Pro
 		)
 		.bind(idleBefore, idleBefore, BATCH)
 		.all<ImportRow>();
+	const captionCloseQueued = new Set<string>();
 	for (const row of idle ?? []) {
+		if (row.status === 'importing' && (await readItemRows(db, row.id)).some((item) => Number(item.selected) === 1 && item.video_id && item.state !== 'failed' && item.state !== 'imported' && captionsUnsettled(item))) {
+			await enqueue(env, { kind: 'yt-close', importId: row.id });
+			captionCloseQueued.add(row.id);
+			result.closeQueued++;
+			continue;
+		}
 		await endImport(env, row, row.status === 'importing' ? 'finished' : 'cancelled', 'expired');
 		result.ended++;
 	}
@@ -60,6 +67,7 @@ export async function sweepYoutubeImports(env: YtJobsEnv, now = new Date()): Pro
 		.bind(BATCH)
 		.all<{ id: string }>();
 	for (const row of importing ?? []) {
+		if (captionCloseQueued.has(row.id)) continue;
 		await enqueue(env, { kind: 'yt-close', importId: row.id });
 		result.closeQueued++;
 	}

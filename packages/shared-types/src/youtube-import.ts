@@ -465,6 +465,7 @@ export function linkBackCsv(rows: readonly { ytVideoId: string; url: string; tit
 export type YtImportJob =
   | { kind: 'yt-list'; importId: string; phase: 'videos' | 'playlists' | 'playlist-items'; pageToken?: string; playlistIndex?: number }
   | { kind: 'yt-captions'; importId: string; itemId: string }
+  | { kind: 'yt-attach-captions'; importId: string; itemId: string }
   | { kind: 'yt-finalize'; importId: string; itemId: string }
   | { kind: 'yt-playlists'; importId: string }
   | { kind: 'yt-close'; importId: string };

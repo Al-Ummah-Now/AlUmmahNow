@@ -7,8 +7,8 @@
  *   PUT  /internal/youtube-import/settings   { enabled?, clientId?, actorId } → { result: view, previous }
  *   PUT  /internal/youtube-import/client-secret  { value, actorId } → { result: view, hadAdminSecret }
  *                                            seals and stores the Google client secret; never returned
- *   POST /internal/youtube-import/retry      { job } the Errors page's Retry of a step that gave up;
- *                                            404 when the import is gone or over
+ *   POST /internal/youtube-import/retry      a queue job from the Errors page's Retry;
+ *                                            404 when the step can no longer run
  */
 import { Hono } from 'hono';
 import { z } from 'zod';
