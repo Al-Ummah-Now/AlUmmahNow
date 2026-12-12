@@ -129,8 +129,11 @@ export function parseCueFile(content: string, format: SubtitleFormat): SubtitleD
       id = undefined;
       header = false;
     } else if (header) {
-      const match = /^(\w+):\s*(.+)$/.exec(line);
-      if (match) metadata[match[1]] = match[2];
+      // Split at the first colon (no regex: `\s*(.+)` backtracks polynomially on long runs of spaces)
+      const colon = line.indexOf(':');
+      const key = colon > 0 ? line.slice(0, colon) : '';
+      const value = colon > 0 ? line.slice(colon + 1).trimStart() : '';
+      if (key && /^\w+$/.test(key) && value) metadata[key] = value;
     } else {
       // Diagnose a broken range when both sides resemble clocks, or an invalid
       // start follows the next SRT sequence number and leads into a clock.

@@ -182,7 +182,7 @@ apps/api-videos/src/endpoints/video/subtitlesDownload.ts 2
 apps/api-videos/src/endpoints/video/subtitlesGet.ts 2
 apps/api-videos/src/endpoints/video/subtitlesList.ts 1
 apps/api-videos/src/endpoints/video/subtitlesSetDefault.ts 5
-apps/api-videos/src/endpoints/video/subtitlesUpload.ts 7
+apps/api-videos/src/endpoints/video/subtitlesUpload.ts 6
 apps/api-videos/src/endpoints/video/uploadBatchInitiate.ts 5
 apps/api-videos/src/endpoints/video/uploadComplete.ts 5
 apps/api-videos/src/endpoints/video/uploadFailed.ts 6
