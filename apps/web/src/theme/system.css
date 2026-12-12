@@ -522,6 +522,9 @@ a:is([class^="bg-white"],[class*=" bg-white"])[class*="rounded"],section[data-se
 /* Zujaj night: the glass rail lets the lit page through, so the translucent active wash over it measured 3.71:1 under #bfeaee.
    An opaque night base under the wash and the rail's own text colour keep the current page at 5.3:1 or better wherever it sits. */
 html[data-theme='zujaj'].dark [data-testid^=studio-nav-][aria-current=page]{background:var(--m-active),var(--fanous-color-background);color:var(--fanous-c-drawer-text)}
+/* Lantern night: keep the channel handle and active studio nav item clearly above 4.5:1 over the glass rail */
+html[data-theme='lantern'].dark [data-testid=studio-channel-header] .text-muted-foreground{color:var(--fanous-color-text-secondary)}
+html[data-theme='lantern'].dark [data-testid^=studio-nav-][aria-current=page]{background:var(--m-active),var(--fanous-color-background)}
 /* User-written post, card and comment bodies carry dir="auto": they start at their own text's start edge
    (an English post on the Arabic page reads left to right from the left), over any RTL text-right helper */
 :where(article) [dir=auto]:not(input,textarea){text-align:start}
