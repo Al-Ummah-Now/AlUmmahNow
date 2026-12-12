@@ -193,9 +193,8 @@ describe('existing-sidecar HTTP 422 diagnostics', () => {
 	const captionError = (content: string) => rejection({ captions: [{ language: 'en', content }] }, 'invalid_caption');
 	const thumbnailError = (data: string, code = 'thumbnail_unreadable') => rejection({ thumbnail: { data, mimeType: 'image/png' } }, code);
 
-	it('identifies the cue and its invalid times or text length', async () => {
+	it('identifies the cue and its invalid times', async () => {
 		assert.match(await captionError(SRT + '\n2\n00:03 --> 00:02\nPRIVATE'), /cue 2: start=3s, end=2s/);
-		assert.match(await captionError(SRT + '\n2\n00:03 --> 00:04\n' + 'x'.repeat(10001)), /cue 2: 10001 characters \(max 10000\)/);
 	});
 
 	it('explains unrecognized formats using only structural details', async () => {
@@ -520,4 +519,29 @@ it('rejects a misplaced WEBVTT header on an existing video and on direct multipa
 	assert.equal(response.status, 400);
 	assert.equal((await response.json() as { code: string }).code, 'invalid_request');
 	assert.equal(h.env.subtitles.store.size, 0);
+});
+
+it('normalizes a long caption through upload, existing-video import and queued import', async () => {
+	const h = harness({ uploadStatus: 'ready' });
+	await h.init({ chapters: '0:00 Intro' });
+	const speech = 'word '.repeat(2181).trim();
+	assert.equal(speech.length, 10904);
+	const caption = { language: 'en', content: `1\n00:00:01,000 --> 00:10:00,000\n${speech}` };
+	const app = buildApp(router => router.post('/videos/:videoId/subtitles', SubtitlesUpload), { userId: OWNER });
+	const form = new FormData();
+	form.set('subtitle', new File([caption.content], 'track.srt'));
+	form.set('language', caption.language);
+	const response = await app.request('/videos/vid-1/subtitles', { method: 'POST', body: form }, h.env);
+	assert.equal(response.status, 200);
+	assert.equal((await response.json() as { data: { track: { longCuesSplit: number } } }).data.track.longCuesSplit, 1);
+	const stored = h.env.subtitles.store.get('vid-1/en.vtt');
+	assert.ok(stored && stored.split('-->').length > 3);
+	assert.equal(h.env.subtitles.store.get('vid-1/original/en.srt'), caption.content);
+	assert.equal(await attachExistingSidecar(h.env as never, h.video(), { caption: { ...caption, language: 'ar' } }, 'c'.repeat(32), ADMIN), 'added');
+	assert.equal(h.env.subtitles.store.get('vid-1/ar.vtt'), stored);
+
+	const queued = harness({ uploadStatus: 'ready' });
+	await queued.init({ captions: [caption] });
+	assert.equal((await runImportAttach(queued.env as never, queued.job())).done, true);
+	assert.equal(queued.env.subtitles.store.get('vid-1/en.vtt'), stored);
 });

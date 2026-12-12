@@ -102,6 +102,7 @@ export class SubtitleService {
       fileSize,
       format: format,
       status: 'ready',
+      ...(result.data.longCuesSplit && { longCuesSplit: result.data.longCuesSplit }),
     };
 
     return {

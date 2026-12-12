@@ -1909,6 +1909,7 @@ export const AR_TRANSLATIONS: AppTranslations = {
     uploadProgress: 'تقدم الرفع',
     uploading: 'جاري الرفع...',
     uploadSuccess: 'تم رفع الترجمة بنجاح!',
+    longCuesSplit: 'عدد المقاطع الطويلة التي تم تقسيمها: {count}',
     uploadError: 'حدث خطأ أثناء الرفع',
     uploadFailed: 'فشل رفع الترجمة',
     setAsDefault: 'تعيين كمسار ترجمة افتراضي',

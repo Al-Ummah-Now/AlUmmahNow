@@ -8,6 +8,7 @@ export interface SubtitleTrack {
   url: string;
   isDefault: boolean;
   fileSize: number;
+  longCuesSplit?: number;
   uploadDate: string;
   status: 'active' | 'processing' | 'failed';
 }

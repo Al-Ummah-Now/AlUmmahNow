@@ -23,6 +23,8 @@ export interface SubtitleTrack {
   machineTranslation?: boolean;
   /** Machine translations: the language translated from */
   sourceLanguage?: string;
+  /** Number of original cues split for readability during upload. */
+  longCuesSplit?: number;
   uploadedBy: string; // User ID who uploaded
   uploadedAt: string; // ISO timestamp
   fileSize: number; // Size in bytes
@@ -61,6 +63,7 @@ export interface SubtitleCue {
  */
 export interface SubtitleData {
   cues: SubtitleCue[];
+  longCuesSplit?: number;
   metadata?: Record<string, string>;
 }
 
@@ -155,6 +158,7 @@ export const SUPPORTED_SUBTITLE_LANGUAGES: SubtitleLanguage[] = [
 /**
  * Maximum subtitle file size (1MB)
  */
+export const MAX_SUBTITLE_CUES = 25_000;
 export const MAX_SUBTITLE_FILE_SIZE = 1024 * 1024;
 
 /**

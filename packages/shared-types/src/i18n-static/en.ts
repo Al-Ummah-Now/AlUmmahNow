@@ -1910,6 +1910,7 @@ export const EN_TRANSLATIONS: AppTranslations = {
     uploadProgress: 'Upload Progress',
     uploading: 'Uploading...',
     uploadSuccess: 'Captions uploaded.',
+    longCuesSplit: '{count} long cues were split.',
     uploadError: 'An error occurred while uploading',
     uploadFailed: 'Couldn’t upload the captions',
     setAsDefault: 'Make these the default captions',
