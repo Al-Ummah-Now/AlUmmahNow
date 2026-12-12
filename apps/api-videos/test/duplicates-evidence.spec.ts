@@ -42,9 +42,11 @@ test('a rendition match requires an equal representation, digest and duration', 
 });
 
 const base: DuplicateVideo = {
-  id: 'a', channelId: 'channel', titleEn: null, titleAr: null, thumbnailUrl: null,
+  id: 'a', channelId: 'channel', channelName: 'Channel', channelNameEn: null, channelNameAr: null,
+  title: 'Test video', titleEn: null, titleAr: null, thumbnailUrl: null,
   durationSeconds: null, sizeBytes: null, views: 2, uploadedAt: '2026-01-01T00:00:00Z',
   publishedAt: '2026-01-02T00:00:00Z', visibility: 'public', captionLanguages: [], playlists: [],
+  format: 'video', scheduledPublishAt: null, hasChapters: false, isDraft: false, canRemove: true,
 };
 
 test('keeper priority is deterministic across visibility, age, views and captions', () => {

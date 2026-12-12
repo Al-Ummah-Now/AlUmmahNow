@@ -3,6 +3,7 @@ import scholarCardsInternalRouter from './routers/scholar-cards-internal.router'
 import { retryCardPublish } from './endpoints/community/cards';
 import { CARD_JOB, resolveCardPublishAlert, runCardPublish } from './lib/cards/publish';
 import { queueDueSources } from './lib/importSources/job';
+import { queueDuplicateReconciliation } from './lib/duplicates/scan-job';
 import { edgeRateLimit, humanCheckStatus, requireHuman, scriptedClientBlock } from './middleware/bot-protection';
 import attestationRouter from './routers/attestation.router';
 import { recordDiscoveryWriter, reconcileDiscoveryVisibility, withDiscoveryVisibilityWrites, batchJob, constantTimeEqual, envelopeResponse, loadRetention, reportServerError, withErrorReporting, type ErrorReporterEnv, type RetentionBucket } from '@al-ummah/shared-types';
@@ -315,6 +316,7 @@ for (const path of UPLOAD_CONTINUE_PATHS) app.use(path, uploadContinueLimit);
 // edge rate limits per user (else IP), Turnstile on reports and an account's first
 // comment or post, and (production, Turnstile enforced) no writes from curl & co.
 app.use('/api/*', scriptedClientBlock());
+app.use('/api/duplicates/resolve/:videoId', edgeRateLimit('SEARCH_LIMITER', 'duplicates.resolve', ['GET', 'HEAD']));
 for (const path of ['/api/videos/:id/comments', '/api/community/channels/:channelId/posts/:postId/comments']) {
 	app.use(path, edgeRateLimit('COMMENT_LIMITER', 'videos.comment'));
 	app.use(path, requireHuman('videos.comment', 'first'));
@@ -1074,6 +1076,7 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 				// Search and ownership indexes: weekly, one queued reconcile job per kind, each walking its
 				// whole bucket in steps through the admin-jobs queue; daily, the repair job (lib/search/reconcileJobs.ts)
 				await startIndexReconcile(rawEnv as never);
+				await queueDuplicateReconciliation(rawEnv as never);
 			} catch (error) {
 				logger.error('[IndexMaintenance] Could not queue the daily passes', { error: error instanceof Error ? error.message : String(error) });
 				reportJobFailure(rawEnv, ctx, 'index-reconcile', error);

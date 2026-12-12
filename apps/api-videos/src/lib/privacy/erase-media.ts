@@ -43,6 +43,7 @@ import { isOwnershipComplete } from '../search/ownership';
 import { r2ThumbnailPrefix } from '../thumbnail/store';
 import { endSession } from '../live/service';
 import { deleteVideoSideRecords } from '../videoSideRecords';
+import { finalizeDuplicatePurge } from '../duplicates/removal-job';
 import { closeTargets, endParts, endStaleParts, forgetAccounts, lastErased, otherDelivery, takePart, uploadersUnderTakedown, writeTarget, type EraseTarget } from './erase-targets';
 
 export const ERASE_MEDIA_JOB = 'user.erase-media' as const;
@@ -845,6 +846,7 @@ async function finishVideo(s: Step, item: Extract<MediaItem, { t: 'video' }>, do
 			}
 		}
 		await deleteVideoSideRecords(env as never, id, { ...(item.side ?? {}), id } as never, { folders: false });
+		await finalizeDuplicatePurge(env as never, id, false);
 		if (env.NOTIFICATIONS_DB) {
 			await env.NOTIFICATIONS_DB.batch([
 				env.NOTIFICATIONS_DB.prepare('DELETE FROM notifications WHERE entity_id = ?').bind(id),
@@ -918,6 +920,7 @@ async function eraseStream(s: Step, item: Extract<MediaItem, { t: 'stream' }>): 
 	const taken = await part(s, [target], async () => {
 		calls.spend(10);
 		await deleteVideoSideRecords(env as never, id, { ...(item.side ?? {}), id } as never, { folders: false });
+		await finalizeDuplicatePurge(env as never, id, false);
 	});
 	if (!taken) return 'takedown';
 	counts.streams++;

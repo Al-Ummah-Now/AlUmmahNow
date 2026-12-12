@@ -67,6 +67,19 @@ export const FEATURE_ROUTES: readonly FeatureRoute[] = Object.freeze([
   r('api-videos', 'POST', '/api/videos/bulk-schedule', 'bulkSchedule'),
   r('api-videos', 'POST', '/api/videos/:videoId/audio-tracks', 'audioTracks'),
   r('api-videos', 'POST', '/api/videos/:videoId/audio-tracks/detect', 'audioTracks'),
+  closed(r('api-videos', 'GET', '/api/duplicates/playlists/:collectionType/:collectionId/entries', 'duplicates')),
+  closed(r('api-videos', 'POST', '/api/duplicates/playlists/:collectionType/:collectionId/remove', 'duplicates')),
+  closed(r('api-videos', 'GET', '/api/duplicates/jobs/:jobId', 'duplicates')),
+  closed(r('api-videos', 'GET', '/api/duplicates/groups', 'duplicates')),
+  closed(r('api-videos', 'GET', '/api/duplicates/groups/:groupId', 'duplicates')),
+  closed(r('api-videos', 'POST', '/api/duplicates/groups/:groupId/keep', 'duplicates')),
+  closed(r('api-videos', 'POST', '/api/duplicates/groups/:groupId/dismiss', 'duplicates')),
+  closed(r('api-videos', 'POST', '/api/duplicates/scans', 'duplicates')),
+  closed(r('api-videos', 'POST', '/api/duplicates/groups/:groupId/remove', 'duplicates')),
+  closed(r('api-videos', 'POST', '/api/duplicates/bulk/preview', 'duplicates')),
+  closed(r('api-videos', 'POST', '/api/duplicates/bulk/remove', 'duplicates')),
+  closed(r('api-videos', 'GET', '/api/duplicates/trash', 'duplicates')),
+  closed(r('api-videos', 'POST', '/api/duplicates/trash/:videoId/restore', 'duplicates')),
   // Suggested Shorts (AUN-SHORTS-SUGGEST Phase 1, and the channel-wide list Phase 2 builds on)
   r('api-videos', 'POST', '/api/studio/projects/:videoId/short-suggestions', 'shortsSuggest'),
   r('api-videos', 'GET', '/api/studio/projects/:videoId/short-suggestions', 'shortsSuggest'),
@@ -179,6 +192,7 @@ export const FEATURE_AREAS: readonly FeatureArea[] = Object.freeze([
   { app: 'api-videos', prefix: '/api/youtube-import', key: 'youtubeImport' },
   { app: 'api-videos', prefix: '/api/videos/bulk-schedule', key: 'bulkSchedule' },
   { app: 'api-videos', prefix: '/api/videos/:videoId/audio-tracks', key: 'audioTracks' },
+  { app: 'api-videos', prefix: '/api/duplicates', key: 'duplicates' },
   { app: 'api-videos', prefix: '/api/studio/short-suggestions', key: 'shortsSuggest' },
   { app: 'api-videos', prefix: '/api/studio/projects/:videoId/short-suggestions', key: 'shortsSuggest' },
   { app: 'api-videos', prefix: '/api/studio/short-suggest-settings', key: 'shortsSuggestAuto' },
@@ -218,6 +232,7 @@ const READ = 'reads what already exists';
 const SOURCES = 'manages a social import source (super admins); only its sync makes new posts';
 
 export const FEATURE_ROUTE_EXEMPTIONS: readonly FeatureRouteExemption[] = Object.freeze([
+  x('api-videos', 'GET', '/api/duplicates/resolve/:videoId', 'Existing public aliases survive the switch being turned off.'),
   x('admin-api', 'GET', '/api/processing/thumbnail-choices/videos/:id', 'reads an operational repair status'),
   x('admin-api', 'POST', '/api/processing/thumbnail-choices/videos/:id', 'repairs an existing R2 rendition'),
   x('admin-api', 'POST', '/api/processing/thumbnail-choices/bulk', 'repairs existing R2 renditions'),

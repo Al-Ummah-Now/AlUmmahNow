@@ -44,6 +44,7 @@ import { purgeDeletion, type AdminServiceEnv } from './admin/service';
 import { publicVideoFields } from './transformations';
 import { OWNER_DELETE_REASON, OWNER_DELETED_HOLD, type OwnerDeletionMark } from './videoTrashMarks';
 import { markPublished, type PublishableState } from './published';
+import { withDuplicateVideoLeases, type DuplicateVideoLease } from './duplicates/leases';
 
 export { OWNER_DELETE_REASON, OWNER_DELETED_HOLD };
 
@@ -157,9 +158,11 @@ export interface SoftDeleteOutcome {
  * Deleting a video already in the creator trash answers its existing times;
  * a video an admin removed is 403 deleted_by_admin; a missing one 404.
  */
-export async function softDeleteVideo(env: TrashEnv, id: string, actorId: string, now = Date.now()): Promise<SoftDeleteOutcome> {
+export async function softDeleteVideo(env: TrashEnv, id: string, actorId: string, now = Date.now(), lease?: DuplicateVideoLease): Promise<SoftDeleteOutcome> {
 	const searchDb = db(env);
 	if (id.includes(':')) throw new TrashError('video_not_found');
+	if (!lease) return withDuplicateVideoLeases(searchDb, [id], (held) => softDeleteVideo(env, id, actorId, now, held));
+	await lease.assert();
 	const at = new Date(now).toISOString();
 	const saved = await repo(env).updateObject(id, (fresh) => {
 		if (fresh.isDeleted === true) return false;
@@ -210,7 +213,18 @@ async function restorableDeletion(env: TrashEnv, video: Row, now: number): Promi
 }
 
 /** Restores a creator-deleted video (callers check access on `video`). */
-export async function restoreDeletedVideo(env: TrashEnv, video: Row, actorId: string, now = Date.now()): Promise<{ restoredAt: string }> {
+export async function restoreDeletedVideo(env: TrashEnv, video: Row, actorId: string, now = Date.now(), lease?: DuplicateVideoLease): Promise<{ restoredAt: string }> {
+	if (!lease) {
+		const { readRemoval, finishDuplicateRestore } = await import('./duplicates/removal-job');
+		const row = await readRemoval(env as never, video.id);
+		const ids = row ? [video.id, row.keeper_id] : [video.id];
+		return withDuplicateVideoLeases(db(env), ids, async (held) => {
+			const restored = await restoreDeletedVideo(env, video, actorId, now, held);
+			if (row) await finishDuplicateRestore(env as never, video.id);
+			return restored;
+		});
+	}
+	await lease.assert();
 	await restorableDeletion(env, video, now);
 	const at = new Date(now).toISOString();
 	const saved = await repo(env).updateObject(video.id, (fresh) => {

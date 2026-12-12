@@ -23,6 +23,7 @@
  */
 
 import { onVideoWritten } from '../media/r2-delivery';
+import { queueDuplicateScanForVideo } from '../duplicates/scan-job';
 import {
   COMMUNITY_POST_KEY,
   postChannelIdFromKey,
@@ -482,7 +483,12 @@ export function withSearchSync<E extends object>(env: E, ctx: Pick<ExecutionCont
     const bucket = wrapped[binding] as R2Bucket | undefined;
     if (bucket && typeof bucket.put === 'function') {
       // The hook gets the unwrapped env: its own writes need no search sync of their own
-      const onVideo = type === 'video' && (env as { MEDIA?: unknown }).MEDIA ? (decoded: unknown) => onVideoWritten(env as never, decoded) : undefined;
+      const onVideo = type === 'video' ? async (decoded: unknown) => {
+        await Promise.all([
+          (env as { MEDIA?: unknown }).MEDIA ? onVideoWritten(env as never, decoded) : undefined,
+          queueDuplicateScanForVideo(env as never, decoded),
+        ]);
+      } : undefined;
       const onVideoComments = type === 'video' ? channelCommentsSync(env, db, ctx) : undefined;
       // Writes the stream and the video: through a wrapper of their own, so both are indexed
       const onPremiereRemoved = type === 'video' ? (decoded: unknown) => onHeldVideoRemoved(withSearchSync(env, ctx) as never, decoded as never).catch(error => logger.warn('[Premiere] Not cancelled after its video was removed; the start check will', { error: error instanceof Error ? error.message : String(error) })) : undefined;

@@ -773,6 +773,11 @@ export const ADMIN_JOB_KINDS = [
    * lib/media/originals-sweep-job.ts): queued daily, a page per step. Target 'video' / 'media-originals'.
    */
   'media.sweep-originals',
+  'duplicates.scan',
+  'duplicates.playlist-remove',
+  'duplicates.remove',
+  'duplicates.bulk-remove',
+  'duplicates.restore',
   /**
    * Creator support (wiki AUN-MEMBERS §9.4; api-videos lib/support/jobs.ts). Target kind 'support':
    * a vendor event id, a payee id or the day. Every job is idempotent; the ledger posts once per key.
@@ -819,7 +824,7 @@ export const isSuperAdminActionJob = (kind: string): boolean => (SUPER_ADMIN_ACT
 /** `cancelled`: an admin stopped it (Jobs page Cancel); it runs again only through Retry. */
 export const ADMIN_JOB_STATUSES = ['queued', 'running', 'retrying', 'succeeded', 'failed', 'cancelled'] as const;
 export type AdminJobStatus = (typeof ADMIN_JOB_STATUSES)[number];
-export type AdminJobTarget = 'channel' | 'video' | 'user' | 'billing' | 'support';
+export type AdminJobTarget = 'channel' | 'video' | 'user' | 'billing' | 'support' | 'duplicates';
 
 export interface AdminJob {
   id: string;
@@ -878,6 +883,11 @@ export const ADMIN_JOB_UNCANCELLABLE_KINDS: readonly AdminJobKind[] = ['user.del
 
 /** The permission an admin needs to retry a job of each kind (the same one that started it). */
 export const ADMIN_JOB_PERMISSIONS: Readonly<Record<AdminJobKind, readonly AdminContentPermission[]>> = {
+  'duplicates.scan': ['videos:manage'],
+  'duplicates.playlist-remove': ['videos:manage'],
+  'duplicates.remove': ['videos:manage', 'content:delete'],
+  'duplicates.bulk-remove': ['videos:manage', 'content:delete'],
+  'duplicates.restore': ['videos:manage', 'content:delete'],
   'channel.sync-holds': ['channels:manage'],
   'channel.purge': ['content:delete'],
   'channel.transfer': ['channels:transfer'],

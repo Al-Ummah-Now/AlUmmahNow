@@ -21,7 +21,7 @@ import {
 } from '@al-ummah/shared-types';
 import { logger } from './logger';
 import { notFoundPage, robotsTxt } from './pages';
-import { lookupTarget, redirectUrl, trim, type FetchLike, type Lookup, type ResolveEnv } from './resolve';
+import { lookupDuplicateAlias, lookupTarget, redirectUrl, trim, type FetchLike, type Lookup, type ResolveEnv } from './resolve';
 import { shortLinksWellKnownResponse, type WellKnownEnv } from './well-known';
 
 export interface Env extends ResolveEnv, WellKnownEnv, ErrorReporterEnv {
@@ -54,6 +54,10 @@ function cacheKey(target: ShortLinkTarget): string {
 /** The lookup, from the edge cache when it has it. */
 async function cachedLookup(target: ShortLinkTarget, env: Env, ctx: Ctx, deps: Deps): Promise<Lookup> {
   if (target.kind === 'home') return lookupTarget(target, env, deps.fetch);
+  if (target.kind === 'video' || target.kind === 'short') {
+    const alias = await lookupDuplicateAlias(target, env, deps.fetch);
+    if (alias) return alias;
+  }
   const key = cacheKey(target);
   const cache = deps.cache;
   if (cache) {
@@ -162,11 +166,13 @@ export async function handle(request: Request, env: Env, ctx: Ctx, deps: Deps): 
   if (request.method === 'GET') countClick(request, lookup.path ? lookup.type : 'unknown', env, ctx, deps);
   if (!lookup.path) return notFound(url, env, request.method);
   return new Response(null, {
-    status: 301,
+    status: lookup.duplicatePermanent === false ? 307 : 301,
     headers: {
       ...NOINDEX,
       Location: redirectUrl({ ...lookup, path: lookup.path }, url, env),
-      'Cache-Control': `public, max-age=${REDIRECT_MAX_AGE_S}`,
+      'Cache-Control': target.kind === 'video' || target.kind === 'short'
+        ? 'no-store'
+        : `public, max-age=${REDIRECT_MAX_AGE_S}`,
     },
   });
 }

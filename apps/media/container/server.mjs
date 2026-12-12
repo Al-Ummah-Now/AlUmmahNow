@@ -1,3 +1,4 @@
+import { differenceHash } from './difference-hash.mjs';
 import { renderStudioTitles } from './studio-export.mjs';
 // FFmpeg transcode server, one job per container (apps/media/src/transcoder.ts).
 //
@@ -1190,6 +1191,37 @@ const server = createServer(async (req, res) => {
 			await event(current.failedEvent);
 		});
 		return;
+	}
+	if (req.url === '/duplicate-frames' && req.method === 'POST') {
+		const job = await readJobJson(req);
+		if (!job || !(Number.isFinite(job.durationSeconds) && job.durationSeconds > 0) ||
+			(job.rung != null && !/^(?:240|360|480|540|720|1080|1440|2160)p$/.test(job.rung))) {
+			return send(400, { error: 'bad job' });
+		}
+		if (busy()) return send(409, { error: 'busy' });
+		reviewing = true;
+		try {
+			const input = job.rung ? `http://rendition.internal/${job.rung}/index.m3u8` : 'http://source.internal/src';
+			const hashFrame = async (target, time) => {
+				try {
+					const seek = time == null ? [] : ['-ss', String(time)];
+					const pixels = await runBuffer('ffmpeg', [
+						'-hide_banner', '-nostdin', '-v', 'error', ...seek, '-i', target,
+						'-frames:v', '1', '-vf', 'scale=9:8:flags=area,format=gray', '-f', 'rawvideo', 'pipe:1',
+					], FRAME_TIMEOUT_MS);
+					return differenceHash(pixels);
+				} catch {
+					return null;
+				}
+			};
+			const [keyframeHashes, thumbnailHash] = await Promise.all([
+				Promise.all([0.25, 0.5, 0.75].map((fraction) => hashFrame(input, job.durationSeconds * fraction))),
+				job.rung ? hashFrame('http://rendition.internal/thumb.jpg', null) : null,
+			]);
+			return send(200, { keyframeHashes, thumbnailHash });
+		} finally {
+			reviewing = false;
+		}
 	}
 	if (req.url === '/thumbnail-choices' && req.method === 'POST') {
 		const job = await readJobJson(req);

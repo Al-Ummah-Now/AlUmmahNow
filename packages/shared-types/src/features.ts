@@ -72,6 +72,7 @@ export const USER_FEATURE_KEYS = [
    */
   'shortsSuggestAuto',
   'duplicates',
+  'studioDuplicates',
   /** Own domains: Cloudflare for SaaS is set up, and the channel's site allows at least one */
   'siteDomains',
   /** Social auto-post: switched on and at least one network configured and on */

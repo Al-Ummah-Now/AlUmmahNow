@@ -135,6 +135,54 @@ app.onError((error, c) => {
 const ok = (c: C, result: unknown) => c.json({ success: true, result });
 const videos = <T>(c: C, path: string, call: VideosCall = {}) => callVideos<T>(c.env, path, { actorId: actorOf(c), ...call });
 const body = async (c: C) => (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+const duplicateCall = (c: C) => ({
+  appLocale: c.req.header('X-App-Locale'),
+  duplicateCanRemove: hasContentPermission(auth(c)?.roles, 'content:delete'),
+});
+for (const path of ['/groups', '/groups/:id', '/jobs/:id', '/trash']) {
+  app.get('/duplicates' + path, async (c) => {
+    need(c, 'videos:manage');
+    const id = c.req.param('id');
+    const internalPath = path.replace(':id', id ? encodeURIComponent(id) : '');
+    return ok(c, await videos(c, '/duplicates' + internalPath, { ...duplicateCall(c), query: c.req.query() }));
+  });
+}
+
+for (const [path, needsDelete, queued] of [
+  ['/groups/:id/keep', false, false], ['/groups/:id/dismiss', false, false], ['/groups/:id/remove', true, true],
+  ['/bulk/preview', true, false], ['/bulk/remove', true, true], ['/scans', false, true], ['/trash/:id/restore', true, true],
+] as const) {
+  app.post('/duplicates' + path, async (c) => {
+    need(c, 'videos:manage');
+    if (needsDelete) need(c, 'content:delete');
+    const requestKey = c.req.header('Idempotency-Key');
+    if (!requestKey || requestKey.length > 128) return apiError(c, 400, 'invalid_request');
+    const input = await body(c);
+    const resource = c.req.param('id') ?? '';
+    const identity = new TextEncoder().encode(JSON.stringify([actorOf(c), path, resource, requestKey]));
+    const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', identity));
+    const auditId = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+    let created = false;
+    try {
+      await writeAudit(c.env.REPORTS_DB, {
+        kind: 'duplicates', action: path, id: resource || 'index', actorId: actorOf(c),
+      }, new Date().toISOString(), auditId);
+      created = true;
+    } catch (error) {
+      if (!/UNIQUE constraint failed/i.test(error instanceof Error ? error.message : String(error))) throw error;
+    }
+    try {
+      const result = await videos(c, '/duplicates' + path.replace(':id', encodeURIComponent(resource)), {
+        ...duplicateCall(c), method: 'POST', idempotencyKey: requestKey, json: input,
+      });
+      return c.json({ success: true, result }, queued ? 202 : 200, { 'Cache-Control': 'private, no-store' });
+    } catch (error) {
+      if (created) await dropAudit(c.env.REPORTS_DB, auditId);
+      throw error;
+    }
+  });
+}
+
 /** The optional reason sent with a delete (shown in Recently deleted). */
 const reasonOf = async (c: C) => {
   const reason = (await body(c)).reason;

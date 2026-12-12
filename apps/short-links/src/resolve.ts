@@ -25,6 +25,7 @@ export interface ResolveEnv {
 export interface Lookup {
   path: string | null;
   type: ShortLinkClickType;
+  duplicatePermanent?: boolean;
 }
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
@@ -50,6 +51,15 @@ async function apiJson(env: ResolveEnv, fetchImpl: FetchLike, path: string): Pro
 const enc = encodeURIComponent;
 
 /** Looks the target up and returns the page path on the videos site (or www for home). */
+export async function lookupDuplicateAlias(target: ShortLinkTarget, env: ResolveEnv, fetchImpl: FetchLike): Promise<Lookup | null> {
+  if (target.kind !== 'video' && target.kind !== 'short') return null;
+  const alias = await apiJson(env, fetchImpl, `/api/v1/duplicates/resolve/${enc(target.id)}`);
+  if (!alias || typeof alias.targetId !== 'string' || typeof alias.permanent !== 'boolean') return null;
+  if (alias.format !== 'short' && alias.format !== 'video') return null;
+  const route = alias.format === 'short' && env.SHORTS_PATH === 'shorts' ? 'shorts' : 'video';
+  return { path: `/${route}/${enc(alias.targetId)}`, type: alias.format, duplicatePermanent: alias.permanent };
+}
+
 export async function lookupTarget(target: ShortLinkTarget, env: ResolveEnv, fetchImpl: FetchLike): Promise<Lookup> {
   const shortsPath = env.SHORTS_PATH === 'shorts' ? 'shorts' : 'video';
   switch (target.kind) {
