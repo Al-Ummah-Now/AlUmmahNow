@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import {
-  formatDateTime, formatDurationWords, formatInteger, formatNumber,
+  formatDateTime, formatDurationWords, formatInteger, formatNumber, pluralCategory,
   type DuplicateConfidence, type DuplicateGroup, type DuplicateGroupSummary, type DuplicateJob,
   type DuplicateTrashItem, type DuplicateVideo,
 } from '@al-ummah/shared-types';
@@ -29,7 +29,7 @@ function videoCount(count: number, locale: DuplicateLocale): string {
   if (locale === 'en') return count === 1 ? '1 video' : number + ' videos';
   if (count === 1) return 'مرئي واحد';
   if (count === 2) return 'مرئيان';
-  const plural = new Intl.PluralRules('ar').select(count);
+  const plural = pluralCategory('ar', count);
   const label = plural === 'few' ? 'مرئيات' : plural === 'many' ? 'مرئيًا' : 'مرئي';
   return number + ' ' + label;
 }

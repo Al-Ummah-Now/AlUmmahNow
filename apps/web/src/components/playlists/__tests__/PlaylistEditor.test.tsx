@@ -13,6 +13,9 @@ import { listVideos } from '@/lib/api/videos';
 import { reportError } from '@/lib/errors/reporter';
 import { video } from './testUtils';
 
+jest.mock('@/components/duplicates/PlaylistDuplicates', () => ({
+  PlaylistDuplicates: () => null,
+}));
 jest.mock('@/hooks/useLanguage', () => ({
   useLanguage: () => ({ t: jest.requireActual('@/lib/i18n/translations/en').EN_TRANSLATIONS, lang: 'en', isRTL: false }),
 }));
