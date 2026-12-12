@@ -4,17 +4,16 @@
  * Covers the five steps, the scheduled check, a copy that fails its check, GitHub's cache serving two
  * builds, the clean-up of old copies, the Errors page items (opened and closed, as posted to the ingest URL),
  * retries and the run that gives up, the pause after a failure, size caps, one run at a time, and reading
- * GitHub pinned to the help-dist commit.
+ * the public help-dist branch directly.
  */
 import { deliverScheduledJobs } from './helpers';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { afterEach, describe, it } from 'node:test';
-import { ADMIN_HELP_DIST_HEAD_URL, ADMIN_HELP_USED_IDS, adminHelpDistUrl, adminHelpDistUrlAt, adminHelpKeys, type AdminJob, type AdminHelpCheckStatus, type AdminHelpPointer, type AdminHelpSyncProgress } from '@al-ummah/shared-types';
+import { ADMIN_HELP_USED_IDS, adminHelpDistUrl, adminHelpKeys, type AdminJob, type AdminHelpCheckStatus, type AdminHelpPointer, type AdminHelpSyncProgress } from '@al-ummah/shared-types';
 import { getJob, type JobMessage } from '../src/lib/admin/jobs';
 import { cancelJob, createJob, retryJob } from '../src/lib/admin/jobs';
 import { HELP_SYNC_FAILED_PAUSE_MS, HELP_SYNC_JOB, HELP_SYNC_LEASE_KEY, HELP_SYNC_TARGET, checkHelpWiki, helpCheckDue, onHelpSyncFailed, runHelpSyncJob, startHelpSync } from '../src/lib/help/sync';
-import { logger } from '../src/lib/logger';
 import { SqliteD1 } from './search-sqlite-d1';
 
 const DIST = 'https://help-dist.test/dist';
@@ -683,386 +682,34 @@ describe('help sync', () => {
 		assert.equal((await getJob(env as never, job.id))!.params.step, 'manifest');
 	});
 
-	it('reads GitHub pinned to the help-dist commit, conditionally, without a cache, and falls back to the branch', async () => {
+	it('checks and copies the public help-dist branch directly without credentials', async () => {
 		const { queue, bucket, env } = setup();
 		delete (env as { HELP_DIST_URL?: string }).HELP_DIST_URL;
 		const a = build('a'.repeat(40), { pictures: 1 });
-		const head = '1'.repeat(40);
-		const raw = `https://raw.githubusercontent.com/Al-Ummah-Now/AlUmmahNowWiki/${head}/videos-admin/`;
-		const branch = 'https://raw.githubusercontent.com/Al-Ummah-Now/AlUmmahNowWiki/help-dist/videos-admin/';
-		let apiDown = false;
-		const seen: { url: string; init?: RequestInit }[] = [];
-		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-			const url = String(input);
-			if (await recordIngest(url, init)) return new Response(null, { status: 202 });
-			seen.push({ url, init });
-			const u = new URL(url);
-			if (u.hostname === 'api.github.com' && u.pathname === '/repos/Al-Ummah-Now/AlUmmahNowWiki/commits/help-dist') {
-				if (apiDown) return new Response('rate limited', { status: 403 });
-				if (new Headers(init?.headers).get('if-none-match') === '"h1"') return new Response(null, { status: 304 });
-				return new Response(head, { status: 200, headers: { etag: '"h1"' } });
-			}
-			const file = fileUnder(url, raw) ?? fileUnder(url, branch);
-			return file && a.files.has(file) ? new Response(a.files.get(file)!, { status: 200, headers: { etag: '"m1"' } }) : new Response('not found', { status: 404 });
-		}) as typeof fetch;
-		const t = Date.now();
-		assert.equal((await checkHelpWiki(env as never, t))!.result, 'queued');
-		await drain(env, queue);
-		assert.equal((bucket.json(keys.current) as AdminHelpPointer).commit, a.manifest.commit);
-		const files = seen.filter((x) => new URL(x.url).hostname === 'raw.githubusercontent.com');
-		assert.ok(files.length >= 4);
-		for (const f of files) assert.ok(fileUnder(f.url, raw), f.url);
-		for (const f of seen) {
-			assert.equal(f.init?.cache, 'no-store');
-			assert.ok(f.init?.signal instanceof AbortSignal);
-			assert.ok(new Headers(f.init?.headers).get('user-agent'));
-		}
-		const status = bucket.json(keys.status) as AdminHelpCheckStatus;
-		assert.equal(status.head, head);
-		assert.equal(status.headEtag, '"h1"');
-		// The next check: one conditional request, answered 304, nothing else
-		seen.length = 0;
-		assert.equal((await checkHelpWiki(env as never, t + 300_000))!.result, 'unchanged');
-		assert.deepEqual(seen.map((x) => x.url), ['https://api.github.com/repos/Al-Ummah-Now/AlUmmahNowWiki/commits/help-dist']);
-		// GitHub's API refuses (a rate limit): the branch is read instead
-		apiDown = true;
-		seen.length = 0;
-		assert.equal((await checkHelpWiki(env as never, t + 600_000))!.result, 'unchanged');
-		assert.ok(seen.some((x) => fileUnder(x.url, branch) === 'manifest.json'));
-	});
-
-	it('uses the conditional branch manifest through a GitHub rate limit and retries the head at reset', async (t) => {
-		const { bucket, env, queue } = setup();
-		delete (env as { HELP_DIST_URL?: string }).HELP_DIST_URL;
-		const now = Math.floor(Date.now() / 1000) * 1000;
-		const reset = now + 20 * 60_000;
-		const a = build('a'.repeat(40));
-		const head = '1'.repeat(40);
-		const branchBase = adminHelpDistUrl('videos-admin', '');
-		const pinnedBase = adminHelpDistUrlAt(head, 'videos-admin', '');
-		const branch = branchBase + 'manifest.json';
-		const seen: { url: string; etag: string | null }[] = [];
-		const info = t.mock.method(logger, 'info', () => {});
-		const warn = t.mock.method(logger, 'warn', () => {});
-		let limited = true;
+		const branch = adminHelpDistUrl('videos-admin', '');
+		const seen: string[] = [];
 		globalThis.fetch = async (input, init) => {
 			const url = String(input);
 			if (await recordIngest(url, init)) return new Response(null, { status: 202 });
-			const etag = new Headers(init?.headers).get('if-none-match');
-			seen.push({ url, etag });
-			if (url === ADMIN_HELP_DIST_HEAD_URL) {
-				return limited ? new Response(null, { status: 403, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(reset / 1000) } }) : new Response(head);
+			seen.push(url);
+			assert.equal(init?.cache, 'no-store');
+			assert.ok(init?.signal instanceof AbortSignal);
+			const headers = new Headers(init?.headers);
+			assert.equal(headers.get('authorization'), null);
+			if (url === branch + 'manifest.json' && headers.get('if-none-match') === '"m1"') {
+				return new Response(null, { status: 304 });
 			}
-			if (url === branch && etag === '"manifest"') return new Response(null, { status: 304 });
-			const file = fileUnder(url, branchBase) ?? fileUnder(url, pinnedBase);
-			return file && a.files.has(file) ? new Response(a.files.get(file)!, { headers: { etag: '"manifest"' } }) : new Response(null, { status: 404 });
+			const file = fileUnder(url, branch);
+			return file && a.files.has(file) ? new Response(a.files.get(file)!, { headers: { etag: '"m1"' } }) : new Response(null, { status: 403 });
 		};
-		const first = await checkHelpWiki(env as never, now);
-		assert.equal(first?.result, 'queued');
-		assert.equal(bucket.json(keys.status).headRateLimitedUntil, reset);
-		assert.deepEqual(seen.map((r) => r.url), [ADMIN_HELP_DIST_HEAD_URL, branch]);
+		const now = Date.now();
+		assert.equal((await checkHelpWiki(env as never, now))?.result, 'queued');
 		await drain(env, queue);
 		assert.equal(bucket.json(keys.current).commit, a.manifest.commit);
-		assert.equal(seen.filter((r) => r.url === ADMIN_HELP_DIST_HEAD_URL).length, 1, 'the queued sync also uses the branch');
+		assert.deepEqual(seen, [branch + 'manifest.json', branch + 'manifest.json', branch + 'bundle.en.json', branch + 'bundle.ar.json', ...Object.keys(a.manifest.pictures).map((name) => branch + 'pictures/' + name)]);
 		seen.length = 0;
-		for (const minutes of [5, 10, 15]) {
-			assert.equal((await checkHelpWiki(env as never, now + minutes * 60_000))?.result, 'unchanged');
-		}
-		assert.deepEqual(seen, Array(3).fill({ url: branch, etag: '"manifest"' }));
-		assert.equal(warn.mock.callCount(), 0);
-		assert.equal(info.mock.calls.filter((call) => call.arguments[0].includes('rate limited')).length, 1);
-
-		limited = false;
-		seen.length = 0;
-		const recovered = await checkHelpWiki(env as never, reset);
-		assert.equal(recovered?.head, head);
-		assert.equal(recovered?.result, 'unchanged');
-		assert.equal(bucket.json(keys.status).headRateLimitedUntil, undefined);
-		assert.equal(seen[0]?.url, ADMIN_HELP_DIST_HEAD_URL);
-	});
-
-	it('keeps a bounded cooldown when the branch manifest also fails', async (t) => {
-		t.mock.method(logger, 'warn', () => {});
-		const now = Date.now();
-		for (const [apiResponse, minutes] of [
-			[new Response('API rate limit exceeded', { status: 403 }), 30],
-			[new Response(null, { status: 429 }), 30],
-			[new Response(null, { status: 429, headers: { 'retry-after': '900' } }), 15],
-			[new Response(null, { status: 403, headers: { 'retry-after': '7200' } }), 60],
-		] as const) {
-			const { bucket, env } = setup();
-			delete (env as { HELP_DIST_URL?: string }).HELP_DIST_URL;
-			let attempts = 0;
-			globalThis.fetch = async (input) => {
-				if (String(input) !== ADMIN_HELP_DIST_HEAD_URL) return new Response(null, { status: 503 });
-				attempts++;
-				return apiResponse;
-			};
-			assert.equal((await checkHelpWiki(env as never, now))?.result, 'error');
-			assert.equal((await checkHelpWiki(env as never, now + 300_000))?.failures, 2);
-			assert.equal(attempts, 1);
-			assert.equal(bucket.json(keys.status).headRateLimitedUntil, now + minutes * 60_000);
-		}
-	});
-
-	it('warns on other GitHub head errors and retries on the next check', async (t) => {
-		const { bucket, env } = setup();
-		delete (env as { HELP_DIST_URL?: string }).HELP_DIST_URL;
-		const warn = t.mock.method(logger, 'warn', () => {});
-		const commit = 'a'.repeat(40);
-		await bucket.put(keys.current, JSON.stringify({ commit }));
-		const errors = [503, 403];
-		globalThis.fetch = async (input, init) => {
-			if (await recordIngest(String(input), init)) return new Response(null, { status: 202 });
-			if (String(input) === ADMIN_HELP_DIST_HEAD_URL) return new Response('Forbidden', { status: errors.shift(), headers: { 'x-ratelimit-remaining': '50', 'x-ratelimit-reset': '2000000000' } });
-			return Response.json({ commit });
-		};
-		const now = Date.now();
-		for (const time of [now, now + 300_000]) {
-			assert.equal((await checkHelpWiki(env as never, time))?.result, 'unchanged');
-			assert.equal(bucket.json(keys.status).headRateLimitedUntil, undefined);
-		}
-		assert.equal(errors.length, 0);
-		assert.deepEqual(warn.mock.calls.map((call) => call.arguments[1]?.error), ['GitHub answered 503 for the help-dist commit', 'GitHub answered 403 for the help-dist commit']);
-	});
-
-	it('persists a rate limit discovered during a manual sync and before dispatching a queued worker', async (t) => {
-		t.mock.method(logger, 'info', () => {});
-		const warn = t.mock.method(logger, 'warn', () => {});
-
-		// 1. Manual sync discovers a 30-minute Retry-After and persists it before fetching the manifest
-		{
-			const { bucket, env, queue } = setup();
-			delete (env as { HELP_DIST_URL?: string }).HELP_DIST_URL;
-			const a = build('a'.repeat(40));
-			const branchBase = adminHelpDistUrl('videos-admin', '');
-			let headCalls = 0;
-			globalThis.fetch = async (input, init) => {
-				const url = String(input);
-				if (await recordIngest(url, init)) return new Response(null, { status: 202 });
-				if (url === ADMIN_HELP_DIST_HEAD_URL) {
-					headCalls++;
-					return new Response('rate limit exceeded', { status: 403, headers: { 'retry-after': '1800' } });
-				}
-				const file = fileUnder(url, branchBase);
-				return file && a.files.has(file) ? new Response(a.files.get(file)!, { headers: { etag: '"m1"' } }) : new Response('not found', { status: 404 });
-			};
-			await only(env);
-			await drain(env, queue);
-			assert.equal(bucket.json(keys.current).commit, a.manifest.commit);
-			assert.equal(headCalls, 1);
-			const saved = bucket.json(keys.status) as AdminHelpCheckStatus;
-			assert.ok((saved.headRateLimitedUntil ?? 0) > Date.now() + 25 * 60_000);
-			assert.equal((await checkHelpWiki(env as never, Date.now() + 60_000))?.result, 'unchanged');
-			assert.equal(headCalls, 1, 'next scheduled check honors the manual sync cooldown');
-		}
-
-		// 2. Scheduled check saves the cooldown before dispatching to the queue (even if the worker runs immediately during send)
-		{
-			const { bucket, env, queue } = setup();
-			delete (env as { HELP_DIST_URL?: string }).HELP_DIST_URL;
-			const a = build('b'.repeat(40));
-			const branchBase = adminHelpDistUrl('videos-admin', '');
-			let headCalls = 0;
-			globalThis.fetch = async (input, init) => {
-				const url = String(input);
-				if (await recordIngest(url, init)) return new Response(null, { status: 202 });
-				if (url === ADMIN_HELP_DIST_HEAD_URL) {
-					headCalls++;
-					return new Response(null, { status: 403, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 1200) } });
-				}
-				const file = fileUnder(url, branchBase);
-				return file && a.files.has(file) ? new Response(a.files.get(file)!, { headers: { etag: '"m2"' } }) : new Response('not found', { status: 404 });
-			};
-			const origSend = (env.ADMIN_JOBS_QUEUE as { send: (body: unknown) => Promise<void> }).send;
-			let ranInline = false;
-			(env.ADMIN_JOBS_QUEUE as { send: (body: unknown) => Promise<void> }).send = async (body: unknown) => {
-				await origSend(body);
-				if (!ranInline) {
-					ranInline = true;
-					await drain(env, queue, 1);
-				}
-			};
-			const now = Date.now();
-			assert.equal((await checkHelpWiki(env as never, now))?.result, 'queued');
-			assert.equal(ranInline, true);
-			assert.equal(headCalls, 1, 'worker dispatched before checkHelpWiki returns sees the saved cooldown');
-		}
-
-		assert.equal(warn.mock.callCount(), 0);
-	});
-
-	it('does not treat a permission 403 with x-ratelimit-reset as a rate limit, and ignores primary reset on secondary limits', async (t) => {
-		const warn = t.mock.method(logger, 'warn', () => {});
-		const info = t.mock.method(logger, 'info', () => {});
-		const now = Math.floor(Date.now() / 1000) * 1000;
-		const commit = 'c'.repeat(40);
-
-		// Permission 403 with only x-ratelimit-reset (no x-ratelimit-remaining) must warn and NOT set cooldown
-		{
-			const { bucket, env } = setup();
-			delete (env as { HELP_DIST_URL?: string }).HELP_DIST_URL;
-			await bucket.put(keys.current, JSON.stringify({ commit }));
-			globalThis.fetch = async (input, init) => {
-				if (await recordIngest(String(input), init)) return new Response(null, { status: 202 });
-				if (String(input) === ADMIN_HELP_DIST_HEAD_URL) {
-					return new Response('Resource not accessible by integration', {
-						status: 403,
-						headers: { 'x-ratelimit-reset': String(now / 1000 + 900) },
-					});
-				}
-				return Response.json({ commit });
-			};
-			assert.equal((await checkHelpWiki(env as never, now))?.result, 'unchanged');
-			assert.equal(bucket.json(keys.status).headRateLimitedUntil, undefined);
-			assert.equal(warn.mock.callCount(), 1);
-		}
-
-		// Secondary rate limit 403 with primary remaining=50 and primary reset 2s away must use default 30m fallback, not 2s
-		{
-			const { bucket, env } = setup();
-			delete (env as { HELP_DIST_URL?: string }).HELP_DIST_URL;
-			await bucket.put(keys.current, JSON.stringify({ commit }));
-			globalThis.fetch = async (input, init) => {
-				if (await recordIngest(String(input), init)) return new Response(null, { status: 202 });
-				if (String(input) === ADMIN_HELP_DIST_HEAD_URL) {
-					return new Response('You have exceeded a secondary rate limit', {
-						status: 403,
-						headers: { 'x-ratelimit-remaining': '50', 'x-ratelimit-reset': String(now / 1000 + 2) },
-					});
-				}
-				return Response.json({ commit });
-			};
-			assert.equal((await checkHelpWiki(env as never, now))?.result, 'unchanged');
-			assert.equal(bucket.json(keys.status).headRateLimitedUntil, now + 30 * 60_000);
-			assert.equal(info.mock.callCount(), 1);
-		}
-	});
-
-	it('preserves a cooldown saved concurrently by a dispatched worker and aborts if saving the cooldown fails', async (t) => {
-		t.mock.method(logger, 'info', () => {});
-		t.mock.method(logger, 'warn', () => {});
-
-		// 1. Scheduled check succeeds on head, dispatches worker which hits 429 and saves cooldown; final check write preserves it
-		{
-			const { bucket, env, queue } = setup();
-			delete (env as { HELP_DIST_URL?: string }).HELP_DIST_URL;
-			const a = build('d'.repeat(40));
-			const head = '2'.repeat(40);
-			const pinnedBase = adminHelpDistUrlAt(head, 'videos-admin', '');
-			const branchBase = adminHelpDistUrl('videos-admin', '');
-			let headCalls = 0;
-			globalThis.fetch = async (input, init) => {
-				const url = String(input);
-				if (await recordIngest(url, init)) return new Response(null, { status: 202 });
-				if (url === ADMIN_HELP_DIST_HEAD_URL) {
-					headCalls++;
-					if (headCalls === 1) return new Response(head, { status: 200, headers: { etag: '"h2"' } });
-					return new Response('rate limited', { status: 429, headers: { 'retry-after': '1800' } });
-				}
-				const file = fileUnder(url, pinnedBase) ?? fileUnder(url, branchBase);
-				return file && a.files.has(file) ? new Response(a.files.get(file)!, { headers: { etag: '"m3"' } }) : new Response('not found', { status: 404 });
-			};
-			const origSend = (env.ADMIN_JOBS_QUEUE as { send: (body: unknown) => Promise<void> }).send;
-			let ranInline = false;
-			(env.ADMIN_JOBS_QUEUE as { send: (body: unknown) => Promise<void> }).send = async (body: unknown) => {
-				await origSend(body);
-				if (!ranInline) {
-					ranInline = true;
-					await drain(env, queue, 1);
-				}
-			};
-			const now = Date.now();
-			const check = await checkHelpWiki(env as never, now);
-			assert.equal(check?.result, 'queued');
-			assert.equal(ranInline, true);
-			assert.equal(headCalls, 2);
-			const saved = bucket.json(keys.status) as AdminHelpCheckStatus;
-			assert.ok((saved.headRateLimitedUntil ?? 0) > now + 25 * 60_000, 'final status.json write preserves the worker cooldown');
-			// Finish remaining job steps and run the next scheduled check: must NOT hit head API again
-			await drain(env, queue);
-			assert.equal((await checkHelpWiki(env as never, now + 300_000))?.result, 'unchanged');
-			assert.equal(headCalls, 2, 'next scheduled check honors the preserved worker cooldown');
-		}
-
-		// 2. If saving the cooldown to R2 fails, scheduled check aborts before fetching manifest or dispatching on 3rd failure
-		{
-			const { bucket, env, queue } = setup();
-			delete (env as { HELP_DIST_URL?: string }).HELP_DIST_URL;
-			const now = Date.now();
-			await bucket.put(keys.status, JSON.stringify({ checkedAt: new Date(now - 60_000).toISOString(), head: null, headEtag: null, etag: null, commit: null, result: 'error', error: 'prior', failures: 2 }));
-			let manifestCalls = 0;
-			globalThis.fetch = async (input, init) => {
-				const url = String(input);
-				if (await recordIngest(url, init)) return new Response(null, { status: 202 });
-				if (url === ADMIN_HELP_DIST_HEAD_URL) return new Response(null, { status: 429, headers: { 'retry-after': '1200' } });
-				manifestCalls++;
-				return new Response('should not be called', { status: 500 });
-			};
-			const origPut = bucket.put.bind(bucket);
-			let failStatusPut = true;
-			bucket.put = async (key, value, opts) => {
-				if (key === keys.status && failStatusPut) throw new Error('R2 write failed');
-				return origPut(key, value, opts);
-			};
-			const result = await checkHelpWiki(env as never, now);
-			assert.equal(result?.result, 'error');
-			assert.equal(manifestCalls, 0, 'manifest is not fetched when cooldown persistence fails');
-			assert.equal(queue.length, 0, '3rd failure does not dispatch a worker without persisted cooldown');
-
-			// 3. Manual sync also fails fast before fetching manifest when cooldown persistence fails
-			const job = await only(env);
-			await assert.rejects(() => runHelpSyncJob(env as never, job), /R2 write failed/);
-			assert.equal(manifestCalls, 0, 'manual sync does not fetch manifest when cooldown persistence fails');
-			failStatusPut = false;
-		}
-
-		// 4. A transient R2 body-read error during final status write must NOT erase a worker's active cooldown
-		{
-			const { bucket, env, queue } = setup();
-			delete (env as { HELP_DIST_URL?: string }).HELP_DIST_URL;
-			const a = build('e'.repeat(40));
-			const head = '3'.repeat(40);
-			const pinnedBase = adminHelpDistUrlAt(head, 'videos-admin', '');
-			const branchBase = adminHelpDistUrl('videos-admin', '');
-			let headCalls = 0;
-			globalThis.fetch = async (input, init) => {
-				const url = String(input);
-				if (await recordIngest(url, init)) return new Response(null, { status: 202 });
-				if (url === ADMIN_HELP_DIST_HEAD_URL) {
-					headCalls++;
-					if (headCalls === 1) return new Response(head, { status: 200, headers: { etag: '"h3"' } });
-					return new Response('rate limited', { status: 429, headers: { 'retry-after': '1800' } });
-				}
-				const file = fileUnder(url, pinnedBase) ?? fileUnder(url, branchBase);
-				return file && a.files.has(file) ? new Response(a.files.get(file)!, { headers: { etag: '"m4"' } }) : new Response('not found', { status: 404 });
-			};
-			const origGet = bucket.get.bind(bucket);
-			let failNextStatusRead = false;
-			bucket.get = async (key) => {
-				const obj = await origGet(key);
-				if (key === keys.status && obj && failNextStatusRead) {
-					failNextStatusRead = false;
-					return { ...obj, json: async () => { throw new Error('R2 read aborted'); } };
-				}
-				return obj;
-			};
-			const origSend = (env.ADMIN_JOBS_QUEUE as { send: (body: unknown) => Promise<void> }).send;
-			let ranInline = false;
-			(env.ADMIN_JOBS_QUEUE as { send: (body: unknown) => Promise<void> }).send = async (body: unknown) => {
-				await origSend(body);
-				if (!ranInline) {
-					ranInline = true;
-					await drain(env, queue, 1);
-					failNextStatusRead = true;
-				}
-			};
-			const now = Date.now();
-			await checkHelpWiki(env as never, now);
-			assert.equal(ranInline, true);
-			const saved = bucket.json(keys.status) as AdminHelpCheckStatus;
-			assert.ok((saved.headRateLimitedUntil ?? 0) > now + 25 * 60_000, 'failed status body read leaves worker cooldown intact');
-		}
+		assert.equal((await checkHelpWiki(env as never, now + 300_000))?.result, 'unchanged');
+		assert.deepEqual(seen, [branch + 'manifest.json']);
 	});
 
 	it('writes only a full commit SHA to status.json', async () => {

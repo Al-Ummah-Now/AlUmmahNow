@@ -123,6 +123,9 @@ jobs:
           pnpm test:admin-help
           pnpm check:admin-help
 
+      - name: Every admin help ID is published in the wiki
+        run: node --experimental-strip-types packages/admin-help/src/check-wiki.ts
+
       - name: API errors go through apiError (the error envelope's catalogue)
         run: pnpm check:error-bodies
 

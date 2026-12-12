@@ -26,8 +26,6 @@ export const ADMIN_HELP_DIST_URL = `https://raw.githubusercontent.com/${ADMIN_HE
 export const adminHelpDistUrl = (app: AdminHelpApp, file: string, base = ADMIN_HELP_DIST_URL) => `${base.replace(/\/$/, '')}/${app}/${file}`;
 /** A help-dist file at one commit of the help-dist branch: never cached stale, never two builds mixed. */
 export const adminHelpDistUrlAt = (head: string, app: AdminHelpApp, file: string) => `https://raw.githubusercontent.com/${ADMIN_HELP_REPO}/${head}/${app}/${file}`;
-/** The help-dist branch's newest commit (Accept: application/vnd.github.sha answers with the SHA alone). */
-export const ADMIN_HELP_DIST_HEAD_URL = `https://api.github.com/repos/${ADMIN_HELP_REPO}/commits/help-dist`;
 /** "Edit on GitHub" for a page: its file on the wiki's main branch. */
 export const adminHelpEditUrl = (path: string) => `https://github.com/${ADMIN_HELP_REPO}/edit/main/${path}`;
 export const adminHelpPrUrl = (pr: number) => `https://github.com/${ADMIN_HELP_REPO}/pull/${pr}`;
@@ -199,12 +197,7 @@ export interface AdminHelpPointer {
 /** status.json: the last scheduled check of the wiki. */
 export interface AdminHelpCheckStatus {
   checkedAt: string;
-  /** The help-dist branch's commit the check read, and GitHub's ETag for it (a 304 costs nothing) */
-  head?: string | null;
-  headEtag?: string | null;
-  /** Earliest time to retry the GitHub head API after a rate limit, in epoch milliseconds. */
-  headRateLimitedUntil?: number;
-  /** The manifest's ETag, when the branch head could not be read and the branch file was read instead */
+  /** The public manifest's ETag for the wiki commit last checked. */
   etag: string | null;
   result: 'unchanged' | 'queued' | 'error';
   commit: string | null;
