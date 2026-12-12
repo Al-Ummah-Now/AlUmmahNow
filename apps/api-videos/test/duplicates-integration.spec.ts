@@ -4,6 +4,8 @@ import type { AdminJob, SearchDb } from '@al-ummah/shared-types';
 import worker from '../src/index';
 import { duplicateDecision } from '../src/lib/duplicates/decision-request';
 import type { DuplicateJobEnv } from '../src/lib/duplicates/jobs';
+import { readDuplicateGroups } from '../src/lib/duplicates/groups';
+import { localGroupScope } from '../src/lib/duplicates/group-index';
 import { DuplicateVideoBusy, withDuplicateVideoLeases } from '../src/lib/duplicates/leases';
 import {
   readRemoval, resolveDuplicateRedirect, runDuplicateRemovalStep, runDuplicateRestoreStep, type RemovalEnv,
@@ -110,6 +112,21 @@ test('exact duplicate removal keeps the source recoverable and restore clears th
         evidence_revision, content_hash, evidence_json, indexed_at)
       VALUES (?, ?, 'source', 'input', 'revision', 'hash', ?, ?)
     `).bind(id, channelId, JSON.stringify({ contentHash: 'hash', titles: [] }), at)));
+    for (const groupId of ['group-a', 'group-b']) {
+      await db.batch([
+        db.prepare(`
+          INSERT INTO duplicate_groups (id, scope_key, channel_id, group_key, confidence, member_count)
+          VALUES (?, ?, ?, ?, 'exact', 2)
+        `).bind(groupId, localGroupScope(channelId, false), channelId, groupId),
+        ...['removed', 'keeper'].map((id) => db.prepare(`
+          INSERT INTO duplicate_group_members (group_id, video_id, channel_id, evidence_revision)
+          VALUES (?, ?, ?, 'revision')
+        `).bind(groupId, id, channelId)),
+      ]);
+    }
+    const page = await readDuplicateGroups(env, { id: actorId, staff: false }, { channelId, limit: 1 });
+    assert.deepEqual(page?.items.map(({ id }) => id), ['group-a']);
+    assert.equal(page?.nextCursor, null);
     for (let step = 0; step < 5; step++) {
       const outcome = await runDuplicateRemovalStep(env, job);
       assert.ok('done' in outcome);

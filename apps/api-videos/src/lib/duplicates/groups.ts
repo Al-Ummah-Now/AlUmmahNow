@@ -181,7 +181,26 @@ export async function readDuplicateGroups(env: DuplicateJobEnv, actor: Duplicate
   const db = env.SEARCH_DB;
   const cursor = options.cursor?.split(':');
   if (cursor && (cursor.length !== 2 || !['exact', 'likely', 'possible'].includes(cursor[0]))) return null;
-  const where = ['g.member_count >= 2'];
+  // Different signals can find the same videos. Prefer the first group with
+  // that membership in this scope before applying the pagination cursor.
+  const where = ['g.member_count >= 2', `
+    NOT EXISTS (
+      SELECT 1 FROM duplicate_group_members shared
+      JOIN duplicate_groups other ON other.id = shared.group_id
+      WHERE shared.video_id = (
+        SELECT video_id FROM duplicate_group_members WHERE group_id = g.id ORDER BY video_id LIMIT 1
+      )
+      AND other.scope_key = g.scope_key AND other.confidence = g.confidence
+      AND other.member_count = g.member_count AND other.id < g.id
+      AND NOT EXISTS (
+        SELECT 1 FROM duplicate_group_members member WHERE member.group_id = g.id
+        AND NOT EXISTS (
+          SELECT 1 FROM duplicate_group_members verified
+          WHERE verified.group_id = other.id AND verified.video_id = member.video_id
+        )
+      )
+    )
+  `];
   const params: unknown[] = [];
   if (options.crossChannel) {
     if (!actor.staff) return null;
