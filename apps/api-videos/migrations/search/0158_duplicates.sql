@@ -19,27 +19,6 @@ CREATE INDEX IF NOT EXISTS idx_duplicate_evidence_fingerprint ON duplicate_evide
 CREATE INDEX IF NOT EXISTS idx_duplicate_evidence_duration ON duplicate_evidence(channel_id, duration_bucket, video_id) WHERE duration_bucket IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_duplicate_evidence_global_duration ON duplicate_evidence(duration_bucket, video_id) WHERE duration_bucket IS NOT NULL;
 
-CREATE TABLE IF NOT EXISTS duplicate_pairs (
-  left_id TEXT NOT NULL,
-  right_id TEXT NOT NULL,
-  left_channel_id TEXT NOT NULL,
-  right_channel_id TEXT NOT NULL,
-  confidence TEXT NOT NULL CHECK (confidence IN ('exact', 'likely', 'possible')),
-  signals_json TEXT NOT NULL,
-  left_evidence_revision TEXT NOT NULL,
-  right_evidence_revision TEXT NOT NULL,
-  revision TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  PRIMARY KEY (left_id, right_id),
-  CHECK (left_id < right_id)
-) WITHOUT ROWID;
-
-CREATE INDEX IF NOT EXISTS idx_duplicate_pairs_right ON duplicate_pairs(right_id, left_id);
-CREATE INDEX IF NOT EXISTS idx_duplicate_pairs_left_channel ON duplicate_pairs(left_channel_id, confidence, left_id, right_id);
-CREATE INDEX IF NOT EXISTS idx_duplicate_pairs_right_channel ON duplicate_pairs(right_channel_id, confidence, left_id, right_id);
-CREATE INDEX IF NOT EXISTS idx_duplicate_pairs_confidence ON duplicate_pairs(confidence, left_id, right_id);
-CREATE INDEX IF NOT EXISTS idx_duplicate_pairs_scope ON duplicate_pairs((left_channel_id <> right_channel_id), confidence, left_id, right_id);
-
 CREATE TABLE IF NOT EXISTS duplicate_pair_decisions (
   left_id TEXT NOT NULL,
   right_id TEXT NOT NULL,

@@ -1,3 +1,5 @@
+import { DuplicateVideoBusy } from '../lib/duplicates/leases';
+import { apiError } from '../lib/api-error';
 import { Context } from 'hono';
 import { reportServerError, requestIdOf } from '@al-ummah/shared-types';
 import { logger } from '../lib/logger';
@@ -148,6 +150,7 @@ export function getErrorStatusCode(error: any): number {
  * app.onError(errorHandler);
  */
 export function errorHandler(err: Error, c: Context) {
+	if (err instanceof DuplicateVideoBusy) return apiError(c, 409, 'job_in_progress');
 	const isDev = isDevelopmentMode(c);
 	const statusCode = getErrorStatusCode(err);
 

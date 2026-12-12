@@ -33,6 +33,29 @@ describe('asGoneIfPurged', () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(fetcher).toHaveBeenCalledWith('https://videos.api.example/api/v1/duplicates/resolve/abc', expect.anything());
   });
+  it.each([['/en/playlist/p1', '/api/playlists/p1'], ['/en/channels/c1', '/api/channels/c1']])(
+    'does not look for video aliases on %s', async (pathname, apiPath) => {
+      const fetcher = api(404);
+      await asGoneIfPurged(req(pathname), page(404), env, fetcher);
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(fetcher).toHaveBeenCalledWith('https://videos.api.example' + apiPath, expect.anything());
+    },
+  );
+  it.each([['', '/en/shorts/keeper'], ['?list=p1', '/en/video/keeper?list=p1']])(
+    'routes a Shorts alias with query %s', async (query, pathname) => {
+      const fetcher = jest.fn(async () => Response.json({ success: true, data: { format: 'short', permanent: false, targetId: 'keeper' } }));
+      const out = await asGoneIfPurged(req('/en/video/abc' + query), page(404), env, fetcher as unknown as typeof fetch);
+      expect(out.headers.get('Location')).toBe('https://videos.example' + pathname);
+    },
+  );
+  it.each([{ targetId: 'abc', format: 'video', permanent: false }, { targetId: 'missing-format' }])(
+    'falls through to the existing 404 for a rejected alias', async (data) => {
+      const fetcher = jest.fn(async () => new Response(null, { status: 404 }))
+        .mockImplementationOnce(async () => Response.json({ success: true, data }));
+      expect((await asGoneIfPurged(req('/en/video/abc'), page(404), env, fetcher as unknown as typeof fetch)).status).toBe(404);
+      expect(fetcher).toHaveBeenCalledTimes(2);
+    },
+  );
   it('turns a 404 into 410 when the API says the item was purged', async () => {
     const fetcher = api(410);
     const out = await asGoneIfPurged(req('/en/video/abc'), page(404), env, fetcher);

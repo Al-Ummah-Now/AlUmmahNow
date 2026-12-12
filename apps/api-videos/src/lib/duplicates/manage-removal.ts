@@ -7,14 +7,16 @@ import { hex, sha256 } from '../attestation/encoding';
 import { canOnVideo } from '../channelAccess';
 import R2Repository from '../r2Repo';
 import { restorableUntilOf } from '../videoTrash';
+import { studioMayReadDuplicateJob } from './jobs';
+import { duplicateRequestOnce } from './decision-request';
 import { duplicateChannelRole, readDuplicateChannel } from './access';
 import { readDuplicateGroup, readDuplicateGroups, videoPreview, type DuplicateActor } from './groups';
 import type { EvidenceVideo } from './index-evidence';
-import { DUPLICATE_BULK_REMOVE, DUPLICATE_REMOVE, DUPLICATE_RESTORE, readRemoval, type RemovalEnv, type RemovalRow, type RemovalSelection } from './removal-job';
+import { DUPLICATE_BULK_REMOVE, DUPLICATE_REMOVE, DUPLICATE_RESTORE, readRemoval, removalSelectionError, type RemovalEnv, type RemovalRow, type RemovalSelection } from './removal-job';
 import { classifyVideoFormat, videoVisibility } from '@al-ummah/shared-types';
 
 export class DuplicateRequestError extends Error {
-  constructor(readonly status: 400 | 403 | 404 | 409 | 410 | 503, readonly code: DuplicateErrorCode) {
+  constructor(readonly status: 400 | 403 | 404 | 409 | 410 | 503, readonly code: DuplicateErrorCode, readonly jobId?: string) {
     super(code);
   }
 }
@@ -66,7 +68,7 @@ function directSelection(
   const levels = { private: 0, unlisted: 1, public: 2 };
   if (levels[video.visibility] > levels[keeper.visibility] ||
     (!video.isDraft && !video.scheduledPublishAt && (keeper.isDraft || keeper.scheduledPublishAt))) return null;
-  return { videoId: video.id, keeperId: keeper.id, channelId: keeper.channelId, exactOnly };
+  return { videoId: video.id, keeperId: keeper.id, channelId: keeper.channelId, exactOnly, groupId: group.id, revision: group.revision };
 }
 
 export async function requestGroupRemoval(
@@ -77,16 +79,19 @@ export async function requestGroupRemoval(
   const request = { kind: DUPLICATE_REMOVE, actor, targetId: groupId, key, body } as const;
   if (!group) {
     const prior = await existingDuplicateChange(env, request);
-    const channel = typeof prior?.params.channelId === 'string' ? prior.params.channelId : null;
-    if (prior && (actor.staff || channel && can(await duplicateChannelRole(env, channel, actor.id), 'video.view_private'))) return prior;
+    if (prior && (actor.staff || await studioMayReadDuplicateJob(env, actor.id, prior))) return prior;
     throw new DuplicateRequestError(404, 'not_found');
   }
   if (group.crossChannel) throw new DuplicateRequestError(403, 'forbidden');
   const existing = await existingDuplicateChange(env, request);
-  if (existing) return existing;
+  if (existing) {
+    if (!actor.staff && !(await studioMayReadDuplicateJob(env, actor.id, existing))) throw new DuplicateRequestError(404, 'not_found');
+    return existing;
+  }
   const visibleIds = new Set(group.members.map(({ id }) => id));
   if (!visibleIds.has(body.keeperId) || body.removeIds.some((id) => !visibleIds.has(id))) throw new DuplicateRequestError(404, 'not_found');
   if (group.revision !== body.revision) throw new DuplicateRequestError(409, 'stale_revision');
+  if (group.pinnedKeeperId && group.pinnedKeeperId !== body.keeperId) throw new DuplicateRequestError(409, 'ineligible_selection');
   if (new Set(body.removeIds).size !== body.removeIds.length) throw new DuplicateRequestError(400, 'invalid_request');
   if (group.members.some((member) => body.removeIds.includes(member.id) && !member.canRemove)) throw new DuplicateRequestError(403, 'forbidden');
   const selections = body.removeIds.map((id) => directSelection(group, body.keeperId, id, false));
@@ -104,6 +109,7 @@ interface BulkPreview {
 export async function previewDuplicateBulk(
   env: RemovalEnv, actor: DuplicateActor, key: string, channelId?: string,
 ): Promise<BulkPreview> {
+  if (channelId && actor.staff && !(await readDuplicateChannel(env, channelId))) throw new DuplicateRequestError(404, 'not_found');
   if (channelId && !actor.staff) {
     const role = await duplicateChannelRole(env, channelId, actor.id);
     if (!can(role, 'video.view_private')) throw new DuplicateRequestError(404, 'not_found');
@@ -112,15 +118,13 @@ export async function previewDuplicateBulk(
   if (actor.staff && !actor.staffMayRemove) throw new DuplicateRequestError(403, 'forbidden');
   const id = hex(await sha256(JSON.stringify(['duplicates-preview', actor.id, actor.staff, key])));
   const scope = JSON.stringify([actor.staff, channelId ?? null]);
-  const cached = await env.SEARCH_DB.prepare(
-    'SELECT scope_key, selection_json, expires_at FROM duplicate_bulk_previews WHERE id = ? AND actor_id = ?',
-  ).bind(id, actor.id).first<{ scope_key: string; selection_json: string; expires_at: string }>();
-  if (cached) {
-    if (cached.scope_key !== scope) throw new DuplicateRequestError(409, 'idempotency_conflict');
-    if (Date.now() >= Date.parse(cached.expires_at)) throw new DuplicateRequestError(410, 'preview_expired');
-    return (JSON.parse(cached.selection_json) as { view: BulkPreview }).view;
-  }
+  return duplicateRequestOnce(env, actor, ['bulk-preview'], key, { channelId }, async () =>
+    createDuplicateBulkPreview(env, actor, id, scope, channelId));
+}
 
+async function createDuplicateBulkPreview(
+  env: RemovalEnv, actor: DuplicateActor, id: string, scope: string, channelId?: string,
+): Promise<BulkPreview> {
   const removals: RemovalSelection[] = [];
   const reserved = new Set<string>();
   const keepers = new Set<string>();
@@ -166,7 +170,10 @@ export async function previewDuplicateBulk(
 export async function requestDuplicateBulk(env: RemovalEnv, actor: DuplicateActor, key: string, previewId: string) {
   const request = { kind: DUPLICATE_BULK_REMOVE, actor, targetId: previewId, key, body: { previewId } } as const;
   const existing = await existingDuplicateChange(env, request);
-  if (existing) return existing;
+  if (existing) {
+    if (!actor.staff && !(await studioMayReadDuplicateJob(env, actor.id, existing))) throw new DuplicateRequestError(404, 'not_found');
+    return existing;
+  }
   const row = await env.SEARCH_DB.prepare(
     'SELECT scope_key, selection_json, expires_at FROM duplicate_bulk_previews WHERE id = ? AND actor_id = ?',
   ).bind(previewId, actor.id).first<{ scope_key: string; selection_json: string; expires_at: string }>();
@@ -174,20 +181,38 @@ export async function requestDuplicateBulk(env: RemovalEnv, actor: DuplicateActo
   if (Date.now() >= Date.parse(row.expires_at)) throw new DuplicateRequestError(410, 'preview_expired');
   const { removals, channelId } = JSON.parse(row.selection_json) as { removals: RemovalSelection[]; channelId?: string };
   if (!removals.length) throw new DuplicateRequestError(409, 'ineligible_selection');
+  for (const id of new Set(removals.map((selection) => selection.channelId))) {
+    if (actor.staff) {
+      if (!(await readDuplicateChannel(env, id))) throw new DuplicateRequestError(404, 'not_found');
+    } else {
+      const role = await duplicateChannelRole(env, id, actor.id);
+      if (!can(role, 'video.view_private')) throw new DuplicateRequestError(404, 'not_found');
+      if (role !== 'owner' && role !== 'admin') throw new DuplicateRequestError(403, 'forbidden');
+    }
+  }
+  const groups = new Map<string, DuplicateGroup | null>();
+  for (const selection of removals) {
+    if (!groups.has(selection.groupId)) groups.set(selection.groupId, await readDuplicateGroup(env, actor, selection.groupId, false));
+    const error = await removalSelectionError(env, actor, selection, groups.get(selection.groupId));
+    if (error) throw new DuplicateRequestError(409, error);
+  }
   return queueDuplicateChange(env, request, { channelId, selections: removals });
 }
 
 export async function requestDuplicateRestore(env: RemovalEnv, actor: DuplicateActor, key: string, videoId: string) {
   const row = await readRemoval(env, videoId);
   const video = await new R2Repository<EvidenceVideo>(env.videos).getObject(videoId);
-  if (!row) throw new DuplicateRequestError(404, 'not_found');
+  if (!row || video && video.channelId !== row.channel_id) throw new DuplicateRequestError(404, 'not_found');
   const role = !actor.staff ? await duplicateChannelRole(env, row.channel_id, actor.id) : null;
   if (!actor.staff && !can(role, 'video.view_private')) throw new DuplicateRequestError(404, 'not_found');
   if (!actor.staff && video && !(await canOnVideo(env, video, actor.id, 'video.delete'))) throw new DuplicateRequestError(403, 'forbidden');
   if (!actor.staff && video && (video as { adminDeletion?: unknown }).adminDeletion) throw new DuplicateRequestError(403, 'deleted_by_admin');
   const request = { kind: DUPLICATE_RESTORE, actor, targetId: videoId, key, body: {} } as const;
   const existing = await existingDuplicateChange(env, request);
-  if (existing) return existing;
+  if (existing) {
+    if (!actor.staff && !(await studioMayReadDuplicateJob(env, actor.id, existing))) throw new DuplicateRequestError(404, 'not_found');
+    return existing;
+  }
   if (row.state === 'restored' || video && !video.isDeleted) throw new DuplicateRequestError(409, 'not_deleted');
   const deletion = await getDeletion(env.SEARCH_DB, 'video', videoId);
   if (!video || !deletion || deletion.purgeStartedAt || Date.now() >= Date.parse(restorableUntilOf(deletion.deletedAt))) {
@@ -199,6 +224,7 @@ export async function requestDuplicateRestore(env: RemovalEnv, actor: DuplicateA
 export async function listDuplicateTrash(
   env: RemovalEnv, actor: DuplicateActor, limit: number, cursor?: string, channelId?: string,
 ): Promise<{ items: DuplicateTrashItem[]; nextCursor: string | null }> {
+  if (channelId && actor.staff && !(await readDuplicateChannel(env, channelId))) throw new DuplicateRequestError(404, 'not_found');
   if (channelId && !actor.staff && !can(await duplicateChannelRole(env, channelId, actor.id), 'video.view_private')) {
     throw new DuplicateRequestError(404, 'not_found');
   }
@@ -212,9 +238,9 @@ export async function listDuplicateTrash(
   const pageLimit = Math.min(limit, 25);
   const rows = await env.SEARCH_DB.prepare(`
     SELECT d.* FROM duplicate_removals d WHERE d.state = 'removed'
-    ${scope} ${channelId ? 'AND d.channel_id = ?' : ''} ${after ? 'AND (d.removed_at, d.video_id) < (?, ?)' : ''}
-    ORDER BY d.removed_at DESC, d.video_id DESC LIMIT ?
-  `).bind(...args, ...(channelId ? [channelId] : []), ...(after ?? []), pageLimit + 1).all<RemovalRow>();
+    ${scope} ${channelId ? 'AND d.channel_id = ?' : ''} ${after ? 'AND (d.removed_at < ? OR (d.removed_at = ? AND d.video_id > ?))' : ''}
+    ORDER BY d.removed_at DESC, d.video_id ASC LIMIT ?
+  `).bind(...args, ...(channelId ? [channelId] : []), ...(after ? [after[0], ...after] : []), pageLimit + 1).all<RemovalRow>();
   const items: DuplicateTrashItem[] = [];
   const repo = new R2Repository<EvidenceVideo>(env.videos);
   for (const row of rows.results.slice(0, pageLimit)) {

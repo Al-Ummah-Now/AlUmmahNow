@@ -82,6 +82,23 @@ async function run(path: string, init: { headers?: Record<string, string>; metho
   return { res, calls: api.calls, clicks };
 }
 
+describe('duplicate video redirects', () => {
+  it('checks a new alias ahead of a cached original video target', async () => {
+    const cache = memoryCache();
+    await run('/v/' + VID, {}, fakeApi(), cache);
+    for (const permanent of [false, true]) {
+      const api = fakeApi({
+        ['/api/v1/duplicates/resolve/' + VID]: { status: 200, body: { success: true, data: { targetId: SHORT, format: 'short', permanent } } },
+      });
+      const { res } = await run('/v/' + VID + '?lang=ar&t=12&ignored=1', {}, api, cache);
+      assert.equal(res.status, permanent ? 301 : 307);
+      assert.equal(res.headers.get('location'), ENV.SITE_ORIGIN + '/ar/video/' + SHORT + '?t=12');
+      assert.equal(res.headers.get('cache-control'), 'no-store');
+      assert.ok(api.calls[0].url.endsWith('/api/v1/duplicates/resolve/' + VID));
+    }
+  });
+});
+
 describe('shared-types: short link paths and URLs', () => {
   it('parses every link type and refuses anything else', () => {
     assert.deepEqual(parseShortLinkPath('/v/abc-1'), { kind: 'video', id: 'abc-1' });

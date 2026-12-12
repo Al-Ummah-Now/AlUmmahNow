@@ -5,12 +5,12 @@ import {
 } from '@al-ummah/shared-types';
 import type { z } from 'zod';
 import { apiError } from '../lib/api-error';
-import { createJob, getJob, listJobs } from '../lib/admin/jobs';
+import { getJobWithLog } from '../lib/admin/jobs';
 import { hex, sha256 } from '../lib/attestation/encoding';
 import { dismissDuplicateGroup, readDuplicateGroup, readDuplicateGroups, setDuplicateKeeper, type DuplicateActor } from '../lib/duplicates/groups';
 import { readDuplicateChannel } from '../lib/duplicates/access';
 import { duplicateDecision } from '../lib/duplicates/decision-request';
-import { toDuplicateJob } from '../lib/duplicates/jobs';
+import { activeDuplicateJobs, createDuplicateScan, toDuplicateJob } from '../lib/duplicates/jobs';
 import {
   DuplicateRequestError, listDuplicateTrash, previewDuplicateBulk, requestDuplicateBulk,
   requestDuplicateRestore, requestGroupRemoval,
@@ -41,7 +41,7 @@ app.use('*', async (c, next) => {
   return next();
 });
 app.onError((error, c) => {
-  if (error instanceof DuplicateRequestError) return apiError(c, error.status, error.code);
+  if (error instanceof DuplicateRequestError) return apiError(c, error.status, error.code, error.jobId ? { jobId: error.jobId } : undefined);
   throw error;
 });
 
@@ -61,22 +61,13 @@ app.get('/groups', async (c) => {
   const page = await readDuplicateGroups(c.env, actor(c), { ...query, crossChannel: query.crossChannel === 'true' });
   if (!page) return apiError(c, 400, 'invalid_cursor');
   const db = c.env.SEARCH_DB;
-  const [scan, active] = await Promise.all([
+  const [scan, activeJobs] = await Promise.all([
     db.prepare(`
       SELECT MAX(last_scanned_at) AS last_scanned_at FROM duplicate_scan_state
       WHERE ? IS NULL OR channel_id = ?
     `).bind(query.channelId ?? null, query.channelId ?? null).first<{ last_scanned_at: string | null }>(),
-    db.prepare(`
-      SELECT id FROM admin_jobs WHERE kind = 'duplicates.scan' AND status IN ('queued', 'running', 'retrying')
-      AND (? IS NULL OR target_id = ? OR target_id IN ('all-channels', 'reconcile'))
-      ORDER BY created_at DESC LIMIT 25
-    `).bind(query.channelId ?? null, query.channelId ?? null).all<{ id: string }>(),
+    activeDuplicateJobs(c.env, errorLangOf(c.req.raw), 'groups', query.channelId),
   ]);
-  const activeJobs = [];
-  for (const { id } of active.results) {
-    const job = await getJob(c.env, id);
-    if (job) activeJobs.push(jobView(c, job));
-  }
   return ok(c, {
     ...page, lastScannedAt: scan?.last_scanned_at ?? null, canBulkRemove: query.crossChannel !== 'true' && actor(c).staffMayRemove,
     activeJobs,
@@ -138,27 +129,22 @@ app.post('/scans', async (c) => {
   const actorId = actor(c).id;
   const idempotencyKey = key(c);
   const id = hex(await sha256(JSON.stringify(['duplicates.scan', actorId, 'admin', idempotencyKey])));
-  const requestHash = hex(await sha256(JSON.stringify(input)));
-  const existing = await getJob(c.env, id);
-  if (existing && existing.params.requestHash !== requestHash) return apiError(c, 409, 'idempotency_conflict');
-  const job = existing ?? await createJob(c.env, {
-    id, kind: 'duplicates.scan', actorId, targetKind: 'duplicates', targetId: input.channelId ?? 'all-channels',
-    params: { ...input, staff: true, requestHash },
-  });
+  if (input.channelId && !(await readDuplicateChannel(c.env, input.channelId))) return apiError(c, 404, 'not_found');
+  if (!c.env.ADMIN_JOBS_QUEUE) return apiError(c, 503, 'service_unavailable');
+  const job = await createDuplicateScan(c.env, id, actorId, input, true);
+  if (!job) return apiError(c, 409, 'idempotency_conflict');
   return ok(c, jobView(c, job), 202);
 });
 app.get('/jobs/:jobId', async (c) => {
-  const job = await getJob(c.env, c.req.param('jobId'));
+  const job = await getJobWithLog(c.env, c.req.param('jobId'));
   if (!job || job.targetKind !== 'duplicates' || job.params.staff !== true) return apiError(c, 404, 'not_found');
   return ok(c, jobView(c, job));
 });
 app.get('/trash', async (c) => {
   const query = parse(duplicateTrashQuerySchema, c.req.query());
   const page = await listDuplicateTrash(c.env, actor(c), query.limit, query.cursor, query.channelId);
-  const jobs = await listJobs(c.env, { kind: 'duplicates.restore', limit: 25 });
-  return ok(c, { ...page, activeJobs: jobs
-    .filter((job) => job.params.staff === true && ['queued', 'running', 'retrying'].includes(job.status))
-    .map((job) => jobView(c, job)) });
+  const activeJobs = await activeDuplicateJobs(c.env, errorLangOf(c.req.raw), 'trash', query.channelId);
+  return ok(c, { ...page, activeJobs });
 });
 app.post('/trash/:videoId/restore', async (c) => {
   requireStaffRemoval(c);

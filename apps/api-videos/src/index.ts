@@ -316,7 +316,7 @@ for (const path of UPLOAD_CONTINUE_PATHS) app.use(path, uploadContinueLimit);
 // edge rate limits per user (else IP), Turnstile on reports and an account's first
 // comment or post, and (production, Turnstile enforced) no writes from curl & co.
 app.use('/api/*', scriptedClientBlock());
-app.use('/api/duplicates/resolve/:videoId', edgeRateLimit('SEARCH_LIMITER', 'duplicates.resolve', ['GET', 'HEAD']));
+app.use('/api/duplicates/resolve/:videoId', edgeRateLimit('SEARCH_LIMITER', 'duplicates.resolve', ['GET', 'HEAD'], 'duplicates'));
 for (const path of ['/api/videos/:id/comments', '/api/community/channels/:channelId/posts/:postId/comments']) {
 	app.use(path, edgeRateLimit('COMMENT_LIMITER', 'videos.comment'));
 	app.use(path, requireHuman('videos.comment', 'first'));

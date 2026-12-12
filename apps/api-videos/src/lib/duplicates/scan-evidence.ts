@@ -1,4 +1,3 @@
-import { hex, sha256 } from '../attestation/encoding';
 import { matchDuplicateEvidence, type DuplicateEvidence } from './evidence';
 import { indexFuzzyDuplicateGroup } from './group-index';
 
@@ -54,35 +53,14 @@ export async function scanDuplicateEvidencePage(
   if (!row) return { nextCursor: null, processed: 0 };
   const candidates = await candidatePage(db, row, cursor);
   const evidence = JSON.parse(row.evidence_json) as DuplicateEvidence;
-  const writes: D1PreparedStatement[] = [];
   const groups: Array<{ left: Candidate; right: Candidate; confidence: 'likely' | 'possible' }> = [];
-  const now = new Date().toISOString();
   for (const candidate of candidates) {
     if (candidate.video_id === videoId) continue;
     const match = matchDuplicateEvidence(evidence, JSON.parse(candidate.evidence_json) as DuplicateEvidence);
     if (!match) continue;
     const [left, right] = videoId < candidate.video_id ? [row, candidate] : [candidate, row];
     if (match.confidence !== 'exact') groups.push({ left, right, confidence: match.confidence });
-    const revision = hex(await sha256(JSON.stringify([left.evidence_revision, right.evidence_revision, match])));
-    writes.push(db.prepare(`
-      INSERT INTO duplicate_pairs (
-        left_id, right_id, left_channel_id, right_channel_id, confidence, signals_json,
-        left_evidence_revision, right_evidence_revision, revision, updated_at
-      )
-      SELECT l.video_id, r.video_id, l.channel_id, r.channel_id, ?, ?, l.evidence_revision, r.evidence_revision, ?, ?
-      FROM duplicate_evidence l JOIN duplicate_evidence r ON r.video_id = ?
-      WHERE l.video_id = ? AND l.evidence_revision = ? AND r.evidence_revision = ?
-      ON CONFLICT(left_id, right_id) DO UPDATE SET
-        left_channel_id = excluded.left_channel_id, right_channel_id = excluded.right_channel_id,
-        confidence = excluded.confidence, signals_json = excluded.signals_json,
-        left_evidence_revision = excluded.left_evidence_revision, right_evidence_revision = excluded.right_evidence_revision,
-        revision = excluded.revision, updated_at = excluded.updated_at
-    `).bind(
-      match.confidence, JSON.stringify(match.signals), revision, now,
-      right.video_id, left.video_id, left.evidence_revision, right.evidence_revision,
-    ));
   }
-  if (writes.length) await db.batch(writes);
   for (const { left, right, confidence } of groups) {
     await indexFuzzyDuplicateGroup(db,
       { videoId: left.video_id, channelId: left.channel_id, evidenceRevision: left.evidence_revision },

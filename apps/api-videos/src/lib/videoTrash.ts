@@ -269,7 +269,13 @@ async function ensureRow(env: TrashEnv, video: Row, actorId: string, now: number
  * "Delete permanently" (Studio bulk-purge): queues a creator-deleted video
  * for the next cleanup run; it stays restorable until that run starts it.
  */
-export async function queuePurge(env: TrashEnv, video: Row, actorId: string, now = Date.now()): Promise<AdminDeletion> {
+export async function queuePurge(env: TrashEnv, video: Row, actorId: string, now = Date.now(), lease?: DuplicateVideoLease): Promise<AdminDeletion> {
+	if (!lease) return withDuplicateVideoLeases(db(env), [video.id], async (held) => {
+		const current = await repo(env).getObject(video.id);
+		if (!current) throw new TrashError('video_not_found');
+		return queuePurge(env, { ...current, id: video.id }, actorId, now, held);
+	});
+	await lease.assert();
 	if (video.isDeleted !== true) throw new TrashError('not_deleted');
 	if (!(await isCreatorDeletion(env, video))) throw new TrashError('deleted_by_admin');
 	await ensureRow(env, video, actorId, now);
@@ -284,10 +290,15 @@ export async function queuePurge(env: TrashEnv, video: Row, actorId: string, now
  * its purge job starts at once (the cleanup retries a start that failed). An
  * admin delete is not the creator's to purge (403).
  */
-export async function purgeVideoNow(env: TrashEnv, video: Row, actorId: string, now = Date.now()): Promise<{ purgeRequestedAt: string; purgeStarted: boolean }> {
-	db(env);
+export async function purgeVideoNow(env: TrashEnv, video: Row, actorId: string, now = Date.now(), lease?: DuplicateVideoLease): Promise<{ purgeRequestedAt: string; purgeStarted: boolean }> {
+	if (!lease) return withDuplicateVideoLeases(db(env), [video.id], async (held) => {
+		const current = await repo(env).getObject(video.id);
+		if (!current) throw new TrashError('video_not_found');
+		return purgeVideoNow(env, { ...current, id: video.id }, actorId, now, held);
+	});
+	await lease.assert();
 	if (video.isDeleted !== true) {
-		await softDeleteVideo(env, video.id, actorId, now);
+		await softDeleteVideo(env, video.id, actorId, now, lease);
 	} else {
 		if (!(await isCreatorDeletion(env, video))) throw new TrashError('deleted_by_admin');
 		await ensureRow(env, video, actorId, now);

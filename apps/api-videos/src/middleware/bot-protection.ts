@@ -155,19 +155,20 @@ async function edgeWeight(env: BotEnv, binding: LimiterName): Promise<number> {
 	}
 }
 
-export function edgeRateLimit(binding: LimiterName, endpoint: string, methods: string[] = ['POST']) {
+export function edgeRateLimit(binding: LimiterName, endpoint: string, methods: string[] = ['POST'], namespace?: string) {
 	return async (c: Context, next: Next) => {
 		if (!methods.includes(c.req.method)) return next();
 		const env = c.env as BotEnv;
 		const limiter = env[binding];
 		const key = limiterKey(c);
 		if (!limiter || !key) return next();
+		const rateKey = namespace ? namespace + ':' + key : key;
 		let allowed = true;
 		try {
 			// The admin's value under the binding's deployed limit (#1430): each request spends `weight` units
 			const weight = await edgeWeight(env, binding);
-			if (weight <= 1) allowed = (await limiter.limit({ key })).success;
-			else allowed = (await Promise.all(Array.from({ length: weight }, () => limiter.limit({ key })))).every((r) => r.success);
+			if (weight <= 1) allowed = (await limiter.limit({ key: rateKey })).success;
+			else allowed = (await Promise.all(Array.from({ length: weight }, () => limiter.limit({ key: rateKey })))).every((r) => r.success);
 		} catch (error) {
 			logger.error('Rate limiter failed', { binding, error: error instanceof Error ? error.message : String(error) });
 		}
