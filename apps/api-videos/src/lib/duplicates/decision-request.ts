@@ -18,7 +18,7 @@ export async function duplicateDecision(
     if (!can(role, 'video.edit')) throw new DuplicateRequestError(403, 'forbidden');
   }
 
-  const scope = [actor.id, (actor.staff ? 'admin:' : 'studio:') + operation, key];
+  const scope = [actor.id, JSON.stringify([actor.staff, operation, groupId]), key];
   const now = new Date().toISOString();
   const digest = hex(await sha256(JSON.stringify([groupId, body])));
   const pending = crypto.randomUUID();
@@ -35,9 +35,8 @@ export async function duplicateDecision(
       SELECT payload_digest, response_json FROM duplicate_requests
       WHERE actor_id = ? AND operation = ? AND request_key = ?
     `).bind(...scope).first<{ payload_digest: string; response_json: string }>();
-    if (!existing || existing.payload_digest !== digest || !existing.response_json.startsWith('{')) {
-      throw new DuplicateRequestError(409, 'idempotency_conflict');
-    }
+    if (!existing || existing.payload_digest !== digest) throw new DuplicateRequestError(409, 'idempotency_conflict');
+    if (!existing.response_json.startsWith('{')) throw new DuplicateRequestError(409, 'job_in_progress');
     return JSON.parse(existing.response_json);
   }
   let result: unknown;
