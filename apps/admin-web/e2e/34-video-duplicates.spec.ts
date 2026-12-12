@@ -75,7 +75,9 @@ test.describe('Videos admin duplicate review', () => {
               path: join(directory, `admin-duplicates-${locale}-${device}-${theme}.png`), fullPage: true, animations: 'disabled',
             });
             await panel.getByRole('button', { name: ar ? 'مقارنة المرئيات' : 'Compare videos' }).click();
+            await expect(panel.getByRole('heading', { level: 1, name: ar ? 'مقارنة المرئيات' : 'Compare videos' })).toBeVisible();
             await expect(panel.getByRole('heading', { name: ar ? 'تأمل عند الشروق' : 'Sunrise reflection' })).toBeVisible();
+            await expect(panel.getByRole('heading', { name: ar ? 'تأمل عند المساء' : 'Evening reflection' })).toBeVisible();
             await expect(panel.getByRole('button', { name: ar ? 'انقل إلى سلة المحذوفات' : 'Move to trash' })).toHaveCount(0);
             if (directory) await page.screenshot({
               path: join(directory, `admin-compare-${locale}-${device}-${theme}.png`), fullPage: true, animations: 'disabled',
