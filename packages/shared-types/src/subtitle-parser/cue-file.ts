@@ -25,10 +25,10 @@ const verseRefOrRange = /^(?:(?![:-])\p{P})*\d{1,3}:\d{1,3}(?:[-\u2013\u2014](?:
 const isSbvClock = (s: string) =>
   !verseRefOrRange.test(s) && (sbvMultiColonClock.test(s) || sbvShortFractionalClock.test(s));
 // Narrow allowlist of harmless formatting-only payloads (blank/whitespace, empty subtitle styling tags,
-// WebVTT inline timestamps, and bare CEA-608 speaker chevrons). Strictly linear-time (no ambiguous
-// repetition) and never matches <script>, <style>, <img>, <>, etc.
+// line-break tags, WebVTT inline timestamps, and bare CEA-608 speaker chevrons). Strictly linear-time
+// (no ambiguous repetition) and never matches <script>, <style>, <img>, <>, etc.
 const HARMLESS_FORMATTING_ONLY =
-  /^(?:[\s\u061c\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]|<\/?(?:c|i|b|u|s|font|v|lang|ruby|rt)(?:\.[A-Za-z0-9_-]+)*(?:\s[^<>]*)?>|<\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d{1,3})?>|(?<!>)>{1,3}(?!>))*$/i;
+  /^(?:[\s\u061c\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]|<\/?(?:c|i|b|u|s|font|v|lang|ruby|rt)(?:\.[A-Za-z0-9_-]+)*(?:\s[^<>]*)?>|<br(?:\s*\/)?>|<\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d{1,3})?>|(?<!>)>{1,3}(?!>))*$/i;
 
 export function detectCueFormat(content: string): SubtitleFormat | 'unknown' {
   let first = true;

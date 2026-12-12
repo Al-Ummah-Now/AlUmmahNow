@@ -401,3 +401,63 @@ it('accepts Arabic bidi control marks on structural timing lines and rejects NUL
     /NUL bytes.*UTF-16.*UTF-8/,
   );
 });
+
+it('skips line-break-only (<br>, <br/>, <br />) spacer cues and accepts real-world YouTube VTT, SRT, and SBV fixtures', async () => {
+  const brSpacersSrt = [
+    '1', '00:00:00,000 --> 00:00:01,000', '<br>', '',
+    '2', '00:00:01,000 --> 00:00:02,000', '<br/>', '',
+    '3', '00:00:02,000 --> 00:00:03,000', '<font color="#FFFFFF"><br /></font>', '',
+    '4', '00:00:03,000 --> 00:00:05,000', 'Spoken line',
+  ].join('\n');
+  const brSrtOut = await new SubtitleService().processSubtitle(brSpacersSrt, 'en', 'owner');
+  assert.deepEqual(converter.parseAndValidate(brSrtOut.webvttContent).data.cues.map((c) => c.text), ['Spoken line']);
+
+  const youtubeAutoVtt = [
+    '\uFEFFWEBVTT',
+    'Kind: captions',
+    'Language: ar',
+    '',
+    'NOTE Exported by yt-dlp',
+    '',
+    'STYLE',
+    '::cue {',
+    '  background-color: black;',
+    '}',
+    '',
+    'REGION',
+    'id:scroll',
+    'width:100%',
+    '',
+    '00:00:00.120 --> 00:00:02.450 align:start position:0%',
+    '',
+    'بسم<00:00:00.480><c> الله</c><00:00:00.900><c> الرحمن</c>',
+    '',
+    '00:00:02.450 --> 00:00:02.460 align:start position:0%',
+    '<br />',
+    '',
+    '00:00:02.460 --> 00:00:05.100 align:start position:0% line:84%',
+    'الحمد<00:00:03.000><c> لله</c>',
+  ].join('\r\n');
+  const ytOut = await new SubtitleService().processSubtitle(youtubeAutoVtt, 'ar', 'owner');
+  assert.equal(ytOut.originalFormat, 'vtt');
+  assert.deepEqual(
+    converter.parseAndValidate(ytOut.webvttContent).data.cues.map((c) => c.text),
+    ['بسم الله الرحمن', 'الحمد لله'],
+  );
+
+  const oddSrt = '\uFEFF1\n0:00:01.5-->0:00:03.25 X1:40 X2:600\nFirst line\n\nSecond line\n2\n00:03 --> 00:05\nThird line';
+  const oddSrtOut = await new SubtitleService().processSubtitle(oddSrt, 'en', 'owner');
+  assert.equal(oddSrtOut.originalFormat, 'srt');
+  assert.deepEqual(
+    converter.parseAndValidate(oddSrtOut.webvttContent).data.cues.map((c) => c.text),
+    ['First line Second line', 'Third line'],
+  );
+
+  const sbvFixture = '\uFEFF0:00:00.000 , 0:00:03.500\nمرحبا بكم\n\n0:00:03.500,0:00:07.120\nالسطر الأول\nالسطر الثاني';
+  const sbvOut = await new SubtitleService().processSubtitle(sbvFixture, 'ar', 'owner');
+  assert.equal(sbvOut.originalFormat, 'sbv');
+  assert.deepEqual(
+    converter.parseAndValidate(sbvOut.webvttContent).data.cues.map((c) => c.text),
+    ['مرحبا بكم', 'السطر الأول السطر الثاني'],
+  );
+});
