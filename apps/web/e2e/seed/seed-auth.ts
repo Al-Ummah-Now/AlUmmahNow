@@ -2,6 +2,7 @@ import { browserSessionValue } from '../test-utils/browser-session';
 import type { Browser, Page } from '@playwright/test';
 import { seedLogger as log, maskSecret } from './seed-logger';
 import { fillSecret } from '../release/secret-fill';
+import { navigateToSignIn, sanitizeAuthUrl, SIGN_IN_EMAIL_SELECTOR, type NavigateToSignInOptions } from './seed-signin-retry';
 
 /**
  * Browser-driven OpenAuth login / registration for the QA seed.
@@ -50,22 +51,31 @@ function directAuthorizeUrl(cfg: AuthConfig): string {
   return `${cfg.issuerUrl}/authorize?client_id=${encodeURIComponent(cfg.clientId)}&redirect_uri=${encodeURIComponent(redirect)}&response_type=code`;
 }
 
+const FIRST_SIGN_IN_TIMEOUT_MS = 60_000;
+let firstSignIn = true;
+
+export type GotoSignInOptions = Omit<NavigateToSignInOptions, 'timeout' | 'log'>;
+
 /**
  * Opens the sign-in form. It starts on the web app (/api/auth/login), which
  * binds the OAuth attempt to this browser before sending it
  * to {issuer}/authorize: the callback refuses a direct authorize URL. Builds
  * without that route (404) still take the direct URL.
+ *
+ * Checks res.ok() and that the email input rendered, logs the landed URL, HTTP
+ * status and start of the page on failure, and retries up to 3 times with
+ * exponential backoff.
  */
-export async function gotoSignIn(page: Page, cfg: AuthConfig): Promise<void> {
+export async function gotoSignIn(page: Page, cfg: AuthConfig, options: GotoSignInOptions = {}): Promise<void> {
   // The first sign-in of a run gets 60 s: a backstop behind warmSignIn, for a stack still compiling
   const timeout = firstSignIn ? FIRST_SIGN_IN_TIMEOUT_MS : undefined;
   firstSignIn = false;
-  const res = await page.goto(`${cfg.webUrl}/api/auth/login?locale=en`, { waitUntil: 'domcontentloaded', timeout });
-  if (res?.status() === 404) await page.goto(directAuthorizeUrl(cfg), { waitUntil: 'domcontentloaded', timeout });
+  await navigateToSignIn(
+    page,
+    { loginUrl: `${cfg.webUrl}/api/auth/login?locale=en`, fallbackUrl: directAuthorizeUrl(cfg) },
+    { ...options, timeout, log },
+  );
 }
-
-const FIRST_SIGN_IN_TIMEOUT_MS = 60_000;
-let firstSignIn = true;
 
 /**
  * Loads the sign-in page once, as the browser will (/api/auth/login, the redirect to the issuer's
@@ -86,12 +96,14 @@ export async function warmSignIn(browser: Browser, cfg: AuthConfig, budgetMs = 1
       const timeout = Math.max(1_000, budgetMs - (Date.now() - started));
       let res = await page.goto(`${cfg.webUrl}/api/auth/login?locale=en`, { waitUntil: 'load', timeout });
       if (res?.status() === 404) res = await page.goto(directAuthorizeUrl(cfg), { waitUntil: 'load', timeout });
-      if (res?.ok()) {
+      if (res?.ok() && (await page.$(SIGN_IN_EMAIL_SELECTOR)) !== null) {
         const ms = Date.now() - started;
         log.info('Sign-in page warm', { ms, attempts: attempt, url: new URL(page.url()).origin });
         return ms;
       }
-      last = `HTTP ${res?.status() ?? 'no response'}`;
+      last = res?.ok()
+        ? `sign-in form missing at ${sanitizeAuthUrl(page.url())}`
+        : `HTTP ${res?.status() ?? 'no response'} at ${sanitizeAuthUrl(page.url())}`;
     } catch (error) {
       last = error instanceof Error ? error.message.split('\n')[0] : String(error);
     } finally {
