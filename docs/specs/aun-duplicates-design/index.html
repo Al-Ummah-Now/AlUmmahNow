@@ -38,6 +38,8 @@
   .thumbnail { aspect-ratio: 16 / 9; border-radius: 6px; background: var(--fanous-color-surface-raised); display: grid; place-items: center; }
   .thumbnail svg { inline-size: 20px; opacity: .72; }
   .pill { display: inline-block; font-size: 13px; margin-block-end: 5px; border: 1px solid currentColor; border-radius: 20px; padding: 2px 9px; }
+  .comparison-label { min-block-size: 34px; }
+  .row a { display: inline-flex; align-items: center; min-block-size: 44px; color: var(--fanous-color-link); }
   .exact { color: var(--fanous-color-success-text); }
   .likely { color: var(--fanous-color-link); }
   .possible { color: var(--fanous-color-text-muted); }
@@ -106,7 +108,8 @@ const details = [
   [playlists, arText('Quiet reflections', 'تأملات هادئة')],
 ];
 const compare = '<div class="columns">' + names.slice(0, 2).map((name, index) =>
-  '<article class="card">' + icon + (index === 0 ? '<span class="pill exact">' + keeper + '</span>' : '') +
+  '<article class="card">' + icon + '<div class="comparison-label">' +
+  (index === 0 ? '<span class="pill exact">' + keeper + '</span>' : '') + '</div>' +
   '<h2>' + name + '</h2><p lang="' + (ar ? 'en' : 'ar') + '" dir="auto" class="muted">' +
   (ar ? ['Reflections at sunrise', 'Morning reflections'] : ['تأملات عند الشروق', 'تأملات الصباح'])[index] + '</p><dl>' +
   details.map(([label, value]) => '<div><dt>' + label + '</dt><dd>' + value + '</dd></div>').join('') +
