@@ -5,6 +5,7 @@
  * Owners can reorder and remove videos inline.
  */
 
+import { PlaylistDuplicates } from '@/components/duplicates/PlaylistDuplicates';
 import { pickLanguage } from '@/lib/format/pick-language';
 import { playlistDescription, playlistName } from '@/lib/playlists/playlist-names';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -251,6 +252,9 @@ export default function PlaylistView({ playlistId, initialPlaylist, initialParti
                 >
                   {t.playlist.editPlaylist}
                 </Link>
+              )}
+              {isOwner && !playlist.channelId && !playlist.id.startsWith('watch-later-') && (
+                <PlaylistDuplicates type="personal" id={playlist.id} locale={lang === 'ar' ? 'ar' : 'en'} onComplete={load} />
               )}
               {/* Share: the short link (alummahnow.link/l/<id>), public or Unlisted (link-only); a private or system list has nothing to share */}
               {(playlist.isPublic !== false || (playlist as { isUnlisted?: boolean }).isUnlisted === true) && !(playlist as { systemType?: unknown }).systemType && !playlist.id.startsWith('watch-later-') && (

@@ -1,5 +1,6 @@
 'use client';
 
+import { PlaylistDuplicates } from '@/components/duplicates/PlaylistDuplicates';
 import { formatClock, formatDate, formatNumber, getLocalizedValue } from '@al-ummah/shared-types';
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from '@/components/common/AppLink';
@@ -256,6 +257,9 @@ export function LibraryListPage({ kind, dir }: Props) {
                 ]}
               />
             </p>
+            {kind === 'watch-later' && (
+              <PlaylistDuplicates type="watch_later" id="me" locale={lang === 'ar' ? 'ar' : 'en'} onComplete={load} />
+            )}
             {status === 'ready' && first && listAlias && (
               <div className="lbl-actions">
                 {/* Plays the whole list in place, starting with its first video (docs/specs/PLAYLIST-PLAYBACK.md) */}

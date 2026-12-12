@@ -33,6 +33,7 @@ export interface StudioFeatures {
   shortsSuggest?: boolean;
   /** Suggested Shorts made for new videos without a press (wiki AUN-SHORTS-SUGGEST) */
   shortsSuggestAuto?: boolean;
+  studioDuplicates?: boolean;
 }
 export type StudioFeature = keyof StudioFeatures;
 
@@ -76,6 +77,7 @@ export const STUDIO_NAV: readonly StudioNavItem[] = [
     requires: [],
     tabs: [
       { id: 'videos', requires: ['video.view_private'] },
+      { id: 'duplicates', requires: ['video.view_private'], feature: 'studioDuplicates' },
       // Live streams (either provider, D3); a stream's Go live page needs live.manage
       { id: 'live', requires: ['live.manage', 'live.moderate'], feature: 'live' },
       // Move from YouTube (wiki AUN-YT-IMPORT): whoever can upload to the channel

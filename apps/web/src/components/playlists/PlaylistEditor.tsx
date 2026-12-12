@@ -1,5 +1,7 @@
 'use client';
 
+import { PlaylistDuplicates } from '@/components/duplicates/PlaylistDuplicates';
+
 /**
  * One playlist in Manage Playlists: its details (name, description,
  * visibility, cover), its order (manual, or automatic by a field in either
@@ -499,10 +501,14 @@ export default function PlaylistEditor({ channelId, playlistId, initialJobId }: 
           <h1 className={`truncate text-2xl font-bold ${TEXT}`}>{playlistTitle}</h1>
           <p className={`text-sm ${MUTED}`}>{formatVideoCount(items.length, lang)}</p>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+        <PlaylistDuplicates type={channelId ? 'channel' : 'personal'} locale={lang === 'ar' ? 'ar' : 'en'}
+          id={playlistId} channelId={channelId} onComplete={() => void load(true)} />
         <Link href={getPlaylistHref(lang, playlistId)} className="b b-secondary b-sm">
           <ExternalLink className="h-4 w-4" aria-hidden="true" />
           {t.playlist.viewPlaylist}
         </Link>
+        </div>
       </div>
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">

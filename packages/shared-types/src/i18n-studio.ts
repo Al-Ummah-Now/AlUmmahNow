@@ -37,6 +37,7 @@ export const STUDIO_EN = {
     live: 'Live',
     youtube: 'Move from YouTube',
     'shorts-suggestions': 'Short suggestions',
+    duplicates: 'Duplicates',
     posts: 'Posts',
     profile: 'Profile',
     layout: 'Layout',
@@ -968,6 +969,7 @@ export const STUDIO_AR: StudioTranslations = {
     // into «المزيد»); the import page keeps its full title
     youtube: 'من يوتيوب',
     'shorts-suggestions': 'مقاطع مقترحة',
+    duplicates: 'المرئيات المكرّرة',
     posts: 'المنشورات',
     profile: 'الملف الشخصي',
     layout: 'التخطيط',
