@@ -8,6 +8,7 @@ import { getServerAuthContext } from '@/lib/api/server-auth';
 import { getVideoById } from '@/lib/api/videos';
 import { getFeatures } from '@/lib/features/server';
 import { can } from '@/lib/studio/permissions';
+import { studioPreviewSources } from '@/lib/studio/preview';
 import { requireStudioPage } from '@/lib/studio/server';
 
 interface Props {
@@ -31,9 +32,11 @@ export default async function StudioVideoEditPage({ params, searchParams }: Prop
   const canSuggestShorts = access.features.shortsSuggest === true && canEditVideos && video.uploadStatus === 'ready' && !video.isLive && !isShortOrFlag(video as never) && (video.duration ?? 0) > SHORT_MAX_SECONDS;
   const canTranscribe = canSuggestShorts && canEditVideos && (await getFeatures(channelId)).captionsTranscribe === true;
 
-  const titleStatus = hasOnlyPlaceholderTitles(video.title, video.titleLocalized)
-    ? await captionTitleStatus(videoId)
-    : null;
+  // The edit view keeps stored metadata. The playback view supplies the signed sources for this session.
+  const [titleStatus, playback] = await Promise.all([
+    hasOnlyPlaceholderTitles(video.title, video.titleLocalized) ? captionTitleStatus(videoId) : null,
+    !video.uploadStatus || video.uploadStatus === 'ready' ? getVideoById(videoId) : null,
+  ]);
 
   return (
     <StudioVideoEditor
@@ -41,6 +44,7 @@ export default async function StudioVideoEditPage({ params, searchParams }: Prop
       channelId={channelId}
       userId={auth.userId}
       video={video}
+      previewSources={studioPreviewSources(playback)}
       titleStatus={titleStatus?.ok ? titleStatus.data : undefined}
       canReprocess={can(access.role, 'video.upload')}
       canViewAnalytics={can(access.role, 'analytics.view')}

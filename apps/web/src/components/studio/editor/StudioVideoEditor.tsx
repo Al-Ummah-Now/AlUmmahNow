@@ -9,6 +9,7 @@ import { consumeCancelledTraverse } from '@/hooks/useLeaveGuard';
 import { useRouter } from 'next/navigation';
 import SaveToPlaylist from '@/components/SaveToPlaylist';
 import VideoEdit from '@/components/videoEdit/index';
+import type { CustomVideoPlayerProps } from '@/components/VideoPlayer';
 import { StudioProcessingNotice } from './StudioProcessingNotice';
 import { ShareKit } from '@/components/studio/social/ShareKit';
 import { ShortSuggestionsDrawer } from '@/components/studio/shorts/ShortSuggestionsDrawer';
@@ -21,6 +22,7 @@ interface Props {
   channelId: string;
   userId: string;
   video: VideoObject;
+  previewSources: CustomVideoPlayerProps['sources'];
   canViewAnalytics: boolean;
   canReprocess?: boolean;
   /** Make a Short (wiki AUN-SHORTS-EXTRACT): the switch is on and the role may edit and upload */
@@ -38,7 +40,7 @@ interface Props {
 }
 
 /** The video editor inside Studio (spec §4.5). */
-export function StudioVideoEditor({ locale, channelId, userId, video, canViewAnalytics, canReprocess = false, canExtractShort = false, canSuggestShorts = false, canTranscribe = false, openSuggestShorts = false, titleStatus }: Props) {
+export function StudioVideoEditor({ locale, channelId, userId, video, previewSources, canViewAnalytics, canReprocess = false, canExtractShort = false, canSuggestShorts = false, canTranscribe = false, openSuggestShorts = false, titleStatus }: Props) {
   const { t } = useLanguage();
   const text = t.studio.editor;
   const router = useRouter();
@@ -86,6 +88,7 @@ export function StudioVideoEditor({ locale, channelId, userId, video, canViewAna
         onCancel={backToList}
         studio={{
           titleStatus,
+          previewSources,
           processingNotice: (video.studioStatus === 'failed' || video.studioStatus === 'processing') && (
             <StudioProcessingNotice channelId={channelId} locale={locale} video={video} canReprocess={canReprocess} />
           ),

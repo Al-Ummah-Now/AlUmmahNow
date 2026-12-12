@@ -1,12 +1,13 @@
 /** The video editor inside Studio (docs/specs/CREATOR-STUDIO.md §4.5). */
-import { expect } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
+import { join } from 'node:path';
 import type { SubtitleMetadata } from '@al-ummah/shared-types';
 import { test } from './builders';
 import { switchCreatorTier } from './creator-tier';
 import { CONTROL } from './media-providers';
 import { skipUntilStudioDeployed, studioOwner } from './studio';
 import { target } from './targets';
-import { expectHydrated } from './web-session';
+import { expectHydrated, apiFetch } from './web-session';
 
 // Sign-in pages carry the test password: never record them.
 test.use({ trace: 'off', video: 'off' });
@@ -224,5 +225,71 @@ test.describe('Release: Studio video editor', () => {
         await fetch(stored, { method: 'DELETE' });
       }
     });
+  }
+});
+
+async function expectPreviewPlays(page: Page) {
+  const preview = page.getByTestId('video-edit-preview');
+  const media = preview.locator('video');
+  await preview.locator('.vjs-big-play-button').click();
+  await expect.poll(() => media.evaluate((el: HTMLVideoElement) => el.readyState)).toBeGreaterThanOrEqual(2);
+  await expect.poll(() => media.evaluate((el: HTMLVideoElement) => el.duration)).toBeGreaterThan(0);
+  await expect.poll(() => media.evaluate((el: HTMLVideoElement) => el.currentTime)).toBeGreaterThan(0.25);
+  await expect(preview.locator('.vjs-duration-display')).toContainText(/[1-9١-٩]/);
+}
+
+test('plays the Studio edit preview for public, private and Short uploads in English and Arabic', async ({ browser, ownData }, info) => {
+  const creator = await ownData.createCreator(browser, 'studio-edit-playback');
+  const channelId = creator.channelIds[0]!;
+  const clips = [
+    { clip: 'landscape40', title: 'Public video' },
+    { clip: 'landscape40', title: 'Private video', isPublic: false },
+    { clip: 'vertical', title: 'Short' },
+  ] as const;
+  const videos = [];
+  for (const clip of clips) {
+    const video = await ownData.createVideo(creator.user, channelId, { ...clip, waitReady: false });
+    await expect.poll(async () => {
+      const res = await apiFetch(creator.user, `/api/videos/${video.id}/upload-status`, { headers: { channelId } });
+      return (await res.json()).result?.status;
+    }).toBe('ready');
+    videos.push(video);
+  }
+  const pending = await ownData.initiateVideo(creator.user, channelId, { title: 'Pending upload', size: 100000, isPublic: false });
+
+  const context = await browser.newContext({
+    storageState: creator.state,
+    colorScheme: 'dark',
+    viewport: { width: 1440, height: 1000 },
+  });
+  try {
+    await context.addCookies([{ name: 'aun_consent', value: `v1.a0.e0.p0.${Date.now()}`, url: target().web }]);
+    const page = await context.newPage();
+    const reviewPath = info.project.name === 'chrome' ? process.env.STUDIO_PREVIEW_REVIEW_PATH : undefined;
+    for (const locale of ['en', 'ar'] as const) {
+      const edit = (id: string) => `${target().web}/${locale}/studio/${channelId}/content/videos/${id}/edit`;
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      for (const video of videos) {
+        await page.goto(edit(video.id));
+        await expectPreviewPlays(page);
+        if (reviewPath && video === videos[0]) {
+          await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+          await page.getByTestId('video-edit-preview').evaluate((element) => element.scrollIntoView({ block: 'center' }));
+          await page.screenshot({ path: join(reviewPath, `${locale}-desktop.png`), animations: 'disabled' });
+          await page.setViewportSize({ width: 390, height: 844 });
+          await page.goto(edit(video.id));
+          await expectPreviewPlays(page);
+          await page.getByTestId('video-edit-preview').evaluate((element) => element.scrollIntoView({ block: 'center' }));
+          await page.screenshot({ path: join(reviewPath, `${locale}-phone.png`), animations: 'disabled' });
+          await page.setViewportSize({ width: 1440, height: 1000 });
+        }
+      }
+      await page.goto(edit(pending.id));
+      const preview = page.getByTestId('video-edit-preview');
+      await expect(preview.getByRole('status')).toBeVisible();
+      await expect(preview.locator('video')).toHaveCount(0);
+    }
+  } finally {
+    await context.close();
   }
 });

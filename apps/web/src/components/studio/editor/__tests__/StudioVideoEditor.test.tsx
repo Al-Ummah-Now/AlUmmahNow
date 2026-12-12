@@ -41,7 +41,7 @@ const LIST = '/en/studio/c1/content/videos';
 
 function editor(canViewAnalytics = true) {
   const client = new QueryClient();
-  return render(<QueryClientProvider client={client}><StudioVideoEditor locale="en" channelId="c1" userId="u1" video={video} titleStatus={undefined} canViewAnalytics={canViewAnalytics} /></QueryClientProvider>);
+  return render(<QueryClientProvider client={client}><StudioVideoEditor locale="en" channelId="c1" userId="u1" video={video} previewSources={[]} titleStatus={undefined} canViewAnalytics={canViewAnalytics} /></QueryClientProvider>);
 }
 
 describe('StudioVideoEditor', () => {
@@ -128,7 +128,7 @@ describe('StudioVideoEditor "Make a Short" link (wiki AUN-SHORTS-EXTRACT)', () =
   const ready = { id: 'v1', title: 'My video', uploadStatus: 'ready', width: 1920, height: 1080, duration: 600 };
   const show = (canExtractShort: boolean, over: Record<string, unknown> = {}) => render(
     <QueryClientProvider client={new QueryClient()}>
-      <StudioVideoEditor locale="en" channelId="c1" userId="u1" video={{ ...ready, ...over } as never} titleStatus={undefined} canViewAnalytics canExtractShort={canExtractShort} />
+      <StudioVideoEditor locale="en" channelId="c1" userId="u1" video={{ ...ready, ...over } as never} previewSources={[]} titleStatus={undefined} canViewAnalytics canExtractShort={canExtractShort} />
     </QueryClientProvider>,
   );
 
@@ -154,7 +154,7 @@ describe('StudioVideoEditor "Make a Short" link (wiki AUN-SHORTS-EXTRACT)', () =
     const { unmount } = editor();
     expect(screen.queryByTestId('studio-suggest-shorts-button')).toBeNull();
     unmount();
-    render(<QueryClientProvider client={client}><StudioVideoEditor locale="en" channelId="c1" userId="u1" video={video} titleStatus={undefined} canViewAnalytics canSuggestShorts canTranscribe openSuggestShorts /></QueryClientProvider>);
+    render(<QueryClientProvider client={client}><StudioVideoEditor locale="en" channelId="c1" userId="u1" video={video} previewSources={[]} titleStatus={undefined} canViewAnalytics canSuggestShorts canTranscribe openSuggestShorts /></QueryClientProvider>);
     const button = screen.getByTestId('studio-suggest-shorts-button');
     expect(button).toHaveTextContent('v1');
     expect(button).toHaveAttribute('data-transcribe', 'true');

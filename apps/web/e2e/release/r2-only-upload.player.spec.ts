@@ -29,7 +29,7 @@ test.describe('Media providers: an R2-only upload', () => {
   for (const portrait of [false, true]) {
     const name = portrait
       ? 'shows portrait thumbnail choices on upload and in Studio, and saves the selected frame'
-      : 'uploads through our own target, turns ready and published from the R2 transcode, and plays from R2';
+      : 'uploads through our own target, turns ready and plays from R2 on Watch and in Studio';
     test(name, async ({ page }) => {
       test.setTimeout(6 * 60_000);
       const user = await signUpOnWeb(page, 'rel-r2-only');
@@ -112,6 +112,17 @@ test.describe('Media providers: an R2-only upload', () => {
           await page.goto(watchUrl(videoId));
           await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 30000 });
           expect(await playFor(page, 2)).toBeGreaterThan(2);
+
+          const studio = `${target().web}/en/studio/${channelId}/content/videos/${videoId}/edit`;
+          const manifest = page.waitForResponse((response) => {
+            const url = new URL(response.url());
+            return page.url() === studio && url.hostname === MEDIA_HOST && url.pathname.endsWith('/master.m3u8') && response.ok();
+          });
+          await page.goto(studio);
+          const preview = page.getByTestId('video-edit-preview');
+          expect(await playFor(page, 2)).toBeGreaterThan(2);
+          await manifest;
+          await expect(preview.locator('.vjs-duration-display')).toContainText(/[1-9]/);
           return;
         }
         expect(view.thumbnailChoices).toHaveLength(5);
