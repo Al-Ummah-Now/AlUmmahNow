@@ -1,3 +1,5 @@
+import { apiError } from '../../lib/api-error';
+import { DuplicateVideoBusy, withDuplicateVideoLeases } from '../../lib/duplicates/leases';
 import { canOnVideo } from "../../lib/channelAccess";
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { Str } from '../../lib/chanfana-params';
@@ -152,7 +154,7 @@ export class VideoScheduleDelete extends AuthenticatedRoute {
       // Cancel on the fresh video with a conditional write (SCALABILITY-AUDIT
       // AV-3), re-checking that the scheduler has not published it meanwhile
       let previousSchedule = video.scheduledPublishDate;
-      const { data: saved, rejected } = await videoRepo.updateObjectOrReject<{ status: 403 | 404 | 409; error: string }>(videoId, (fresh) => {
+      const mutate = () => videoRepo.updateObjectOrReject<{ status: 403 | 404 | 409; error: string }>(videoId, (fresh) => {
         if (fresh.userId !== video.userId) return { reject: { status: 403, error: 'Forbidden - you do not own this video' } };
         if (!fresh.scheduledPublishStatus || fresh.scheduledPublishStatus === 'cancelled') {
           return { reject: { status: 404, error: 'Video is not scheduled for publication' } };
@@ -166,6 +168,7 @@ export class VideoScheduleDelete extends AuthenticatedRoute {
         fresh.isDraft = true;
         return true;
       });
+      const { data: saved, rejected } = await (c.env.SEARCH_DB ? withDuplicateVideoLeases(c.env.SEARCH_DB, [videoId], mutate) : mutate());
       if (!saved) {
         return c.json({ success: false, error: 'Video not found' }, 404);
       }
@@ -205,6 +208,7 @@ export class VideoScheduleDelete extends AuthenticatedRoute {
         },
       });
     } catch (error) {
+      if (error instanceof DuplicateVideoBusy) return apiError(c, 409, 'job_in_progress');
       rethrowBusy(error);
       logger.error('Failed to cancel video schedule:', error);
       return c.json(

@@ -565,11 +565,14 @@ export async function handleAdminJobBatch(
 			msg.ack();
 			continue;
 		}
+		// Retain the first start for long duplicate scans even after their job log rolls over.
+		const startedParams = job.kind.startsWith('duplicates.') && typeof job.params.duplicateStartedAt !== 'string'
+			? { ...job.params, duplicateStartedAt: now() } : null;
 		// The row version fences the status, due time and step checked above in one write.
 		let claimAttempts = 0;
 		const claim = () => {
 			claimAttempts++;
-			return setStatus(env, job, { status: 'running', attempts: msg.attempts, next_run_at: null, run_id: claimId }, { ifStatus: job.status, ifUpdatedAt: job.updatedAt });
+			return setStatus(env, job, { status: 'running', attempts: msg.attempts, next_run_at: null, run_id: claimId, ...(startedParams ? { params: JSON.stringify(startedParams) } : {}) }, { ifStatus: job.status, ifUpdatedAt: job.updatedAt });
 		};
 		let claimed: boolean;
 		try {
@@ -586,6 +589,7 @@ export async function handleAdminJobBatch(
 			else msg.ack();
 			continue;
 		}
+		if (startedParams) job.params = startedParams;
 		await log(env, job.id, { event: 'started', attempt: msg.attempts });
 		let continuationDue: string | null = null;
 		try {

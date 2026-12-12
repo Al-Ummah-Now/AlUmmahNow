@@ -4,7 +4,7 @@ import R2Repository, { CREATE_ONLY } from '../r2Repo';
 import type { EvidenceVideo } from './index-evidence';
 import type { RemovalEnv } from './removal-job';
 
-interface CaptionCopy { track: SubtitleTrack; objects: { source: string; target: string; etag: string }[] }
+interface CaptionCopy { track: SubtitleTrack; objects: { source: string; target: string; etag: string; targetEtag?: string }[] }
 interface MetadataRow { item: string; value_json: string }
 
 function explicitOrEffectiveChapters(video: EvidenceVideo): VideoChapterData | null {
@@ -81,7 +81,9 @@ export async function transferDuplicateMetadata(env: RemovalEnv, source: Evidenc
         const target = await bucket.head(object.target);
         if (target) {
           if (target.customMetadata?.duplicateSourceEtag !== object.etag ||
-            target.customMetadata?.duplicateSourceVideo !== source.id) complete = false;
+            target.customMetadata?.duplicateSourceVideo !== source.id ||
+            (object.targetEtag && object.targetEtag !== target.etag)) complete = false;
+          else object.targetEtag = target.etag;
           continue;
         }
         const from = await bucket.get(object.source);
@@ -89,12 +91,17 @@ export async function transferDuplicateMetadata(env: RemovalEnv, source: Evidenc
           complete = false;
           continue;
         }
-        if (!(await bucket.put(object.target, from.body, {
+        const written = await bucket.put(object.target, from.body, {
           onlyIf: CREATE_ONLY,
           httpMetadata: from.httpMetadata,
           customMetadata: { duplicateSourceEtag: object.etag, duplicateSourceVideo: source.id },
-        }))) complete = false;
+        });
+        if (written) object.targetEtag = written.etag;
+        else complete = false;
       }
+      await env.SEARCH_DB.prepare(`
+        UPDATE duplicate_metadata_journal SET value_json = ? WHERE video_id = ? AND item = ?
+      `).bind(JSON.stringify(copy), source.id, 'caption:' + copy.track.language).run();
       if (complete) copied.push(copy.track);
     }
     if (copied.length) {
@@ -143,8 +150,9 @@ export async function reverseDuplicateMetadata(env: RemovalEnv, sourceId: string
       const objects = await Promise.all(copy.objects.map(async (object) => ({
         ...object, live: await bucket.head(object.target),
       })));
-      if (objects.some(({ etag, live: record }) => record &&
-        (record.etag !== etag || record.customMetadata?.duplicateSourceVideo !== sourceId))) continue;
+      if (objects.some(({ etag, targetEtag, live: record }) => record &&
+        (record.etag !== targetEtag || record.customMetadata?.duplicateSourceVideo !== sourceId ||
+          record.customMetadata?.duplicateSourceEtag !== etag))) continue;
       removable.add(copy.track.id);
       for (const { target, live: record } of objects) if (record) await bucket.delete(target);
     }

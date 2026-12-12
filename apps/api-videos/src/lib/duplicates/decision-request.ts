@@ -1,7 +1,8 @@
 import { can } from '@al-ummah/shared-types';
 import { hex, sha256 } from '../attestation/encoding';
 import { duplicateChannelRole } from './access';
-import type { DuplicateActor } from './groups';
+import { duplicateGroupVideoIds, type DuplicateActor } from './groups';
+import { DuplicateVideoBusy, withDuplicateVideoLeases } from './leases';
 import type { DuplicateJobEnv } from './jobs';
 import { DuplicateRequestError } from './manage-removal';
 
@@ -9,18 +10,37 @@ export async function duplicateDecision(
   env: DuplicateJobEnv, actor: DuplicateActor, operation: 'keep' | 'dismiss',
   groupId: string, key: string, body: unknown, apply: () => Promise<unknown>,
 ): Promise<unknown> {
-  const db = env.SEARCH_DB;
   if (!actor.staff) {
-    const group = await db.prepare('SELECT channel_id FROM duplicate_groups WHERE id = ?')
+    const group = await env.SEARCH_DB.prepare('SELECT channel_id FROM duplicate_groups WHERE id = ?')
       .bind(groupId).first<{ channel_id: string | null }>();
     const role = group?.channel_id ? await duplicateChannelRole(env, group.channel_id, actor.id) : null;
     if (!can(role, 'video.view_private')) throw new DuplicateRequestError(404, 'not_found');
     if (!can(role, 'video.edit')) throw new DuplicateRequestError(403, 'forbidden');
   }
 
-  const scope = [actor.id, JSON.stringify([actor.staff, operation, groupId]), key];
+  return duplicateRequestOnce(env, actor, [operation, groupId], key, body, async () => {
+    const ids = await duplicateGroupVideoIds(env, groupId);
+    try {
+      return await withDuplicateVideoLeases(env.SEARCH_DB, ids, apply);
+    } catch (error) {
+      if (!(error instanceof DuplicateVideoBusy)) throw error;
+      const active = await env.SEARCH_DB.prepare(`
+        SELECT r.job_id FROM duplicate_removals r JOIN admin_jobs j ON j.id = r.job_id
+        WHERE r.state = 'pending' AND j.actor_id = ? AND r.video_id IN (SELECT value FROM json_each(?))
+        LIMIT 1
+      `).bind(actor.id, JSON.stringify(ids)).first<{ job_id: string }>();
+      throw new DuplicateRequestError(409, 'job_in_progress', active?.job_id);
+    }
+  });
+}
+
+export async function duplicateRequestOnce<T>(
+  env: DuplicateJobEnv, actor: DuplicateActor, operation: string[], key: string, body: unknown, apply: () => Promise<T>,
+): Promise<T> {
+  const db = env.SEARCH_DB;
+  const scope = [actor.id, JSON.stringify([actor.staff, ...operation]), key];
   const now = new Date().toISOString();
-  const digest = hex(await sha256(JSON.stringify([groupId, body])));
+  const digest = hex(await sha256(JSON.stringify(body)));
   const pending = crypto.randomUUID();
   const expires = new Date(Date.now() + 60_000).toISOString();
   const reserved = await db.prepare(`
@@ -39,7 +59,7 @@ export async function duplicateDecision(
     if (!existing.response_json.startsWith('{')) throw new DuplicateRequestError(409, 'job_in_progress');
     return JSON.parse(existing.response_json);
   }
-  let result: unknown;
+  let result: T;
   try {
     result = await apply();
   } catch (error) {

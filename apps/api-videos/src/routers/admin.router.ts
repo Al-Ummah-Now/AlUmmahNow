@@ -1,3 +1,4 @@
+import { DuplicateVideoBusy } from '../lib/duplicates/leases';
 import { bodyLimit } from 'hono/body-limit';
 import { hasOnlyPlaceholderTitles, parseTitleSuggestion, placeholderTitleSnapshot, TITLE_SUGGESTION_MAX } from '@al-ummah/shared-types';
 import { readVideoTitleSuggestion, saveVideoTitleSuggestion, suggestCaptionTitle, titleCaptionSource, TITLE_REQUEST_BYTES } from '../lib/translate/title-suggestion';
@@ -245,6 +246,7 @@ const body = async (c: Context<Env>) => c.req.json().catch(() => ({}));
 const ok = (c: Context<Env>, result: unknown) => c.json({ success: true, result });
 
 app.onError((error, c) => {
+	if (error instanceof DuplicateVideoBusy) return apiError(c, 409, 'job_in_progress');
 	if (error instanceof TranslateHttpError) return apiError(c, error.status as 400, error.code);
 	if (error instanceof CaptionJobHttpError) return apiError(c, error.status as 400, error.code);
 	if (error instanceof CaptionMinutesError) {

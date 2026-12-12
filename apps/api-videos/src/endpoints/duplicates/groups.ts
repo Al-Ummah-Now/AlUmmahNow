@@ -5,7 +5,6 @@ import {
 } from '@al-ummah/shared-types';
 import { z } from 'zod';
 import { AuthenticatedRoute, type AppContext } from '../../base';
-import { createJob, getJob } from '../../lib/admin/jobs';
 import { apiError } from '../../lib/api-error';
 import { hex, sha256 } from '../../lib/attestation/encoding';
 import { duplicateChannelRole, hasManagedDuplicateChannel } from '../../lib/duplicates/access';
@@ -14,7 +13,7 @@ import {
 } from '../../lib/duplicates/groups';
 import { duplicateDecision } from '../../lib/duplicates/decision-request';
 import { DuplicateRequestError } from '../../lib/duplicates/manage-removal';
-import { duplicateActorMayWork, toDuplicateJob, type DuplicateJobEnv } from '../../lib/duplicates/jobs';
+import { activeDuplicateJobs, createDuplicateScan, duplicateActorMayWork, toDuplicateJob, type DuplicateJobEnv } from '../../lib/duplicates/jobs';
 import { DUPLICATE_SCAN } from '../../lib/duplicates/scan-job';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 
@@ -22,7 +21,7 @@ const json = (schema: z.ZodType) => ({ content: { 'application/json': { schema }
 const response = (data: z.ZodType) => ({ description: 'Success', ...json(z.object({ success: z.literal(true), data })) });
 const errors = Object.fromEntries([400, 401, 403, 404, 409, 429, 503].map((status) => [
   status, { description: 'Request failed', ...json(z.object({
-    success: z.literal(false), code: z.string(), message: z.string(), lang: z.enum(['en', 'ar']), action: z.string(),
+    success: z.literal(false), code: z.string(), message: z.string(), lang: z.enum(['en', 'ar']), action: z.string(), jobId: z.string().optional(),
   })) },
 ]));
 const privateHeaders = { 'Cache-Control': 'private, no-store' };
@@ -64,16 +63,7 @@ export class DuplicateGroupsList extends AuthenticatedRoute {
         SELECT channel_id FROM channel_access WHERE user_id = ? AND role IN ('owner', 'admin')
         UNION SELECT id FROM content_ownership WHERE kind = 'channel' AND owner_id = ? LIMIT 1
       `).bind(actorId, actorId).first());
-    const active = await db.prepare(`
-      SELECT id FROM admin_jobs WHERE actor_id = ? AND kind = 'duplicates.scan'
-        AND status IN ('queued', 'running', 'retrying') AND (? IS NULL OR target_id = ? OR target_id = 'managed')
-      ORDER BY created_at DESC LIMIT 25
-    `).bind(actorId, query.channelId ?? null, query.channelId ?? null).all<{ id: string }>();
-    const activeJobs = [];
-    for (const { id } of active.results) {
-      const job = await getJob(env, id);
-      if (job) activeJobs.push(toDuplicateJob(job, errorLangOf(c.req.raw)));
-    }
+    const activeJobs = await activeDuplicateJobs(env, errorLangOf(c.req.raw), 'groups', query.channelId, actorId);
     return c.json({
       success: true, data: { ...page, lastScannedAt: scan?.last_scanned_at ?? null, activeJobs, canBulkRemove: bulk },
     }, 200, privateHeaders);
@@ -125,7 +115,7 @@ export class DuplicateKeep extends AuthenticatedRoute {
       });
       return c.json({ success: true, data }, 200, privateHeaders);
     } catch (error) {
-      if (error instanceof DuplicateRequestError) return apiError(c, error.status, error.code);
+      if (error instanceof DuplicateRequestError) return apiError(c, error.status, error.code, error.jobId ? { jobId: error.jobId } : undefined);
       throw error;
     }
   }
@@ -153,7 +143,7 @@ export class DuplicateDismiss extends AuthenticatedRoute {
       });
       return c.json({ success: true, data }, 200, privateHeaders);
     } catch (error) {
-      if (error instanceof DuplicateRequestError) return apiError(c, error.status, error.code);
+      if (error instanceof DuplicateRequestError) return apiError(c, error.status, error.code, error.jobId ? { jobId: error.jobId } : undefined);
       throw error;
     }
   }
@@ -179,15 +169,9 @@ export class DuplicateScanStart extends AuthenticatedRoute {
     } else if (!(await hasManagedDuplicateChannel(env, env.SEARCH_DB, actorId))) {
       return apiError(c, 403, 'forbidden');
     }
-    const targetId = body.channelId ?? 'managed';
-    const requestHash = hex(await sha256(JSON.stringify(body)));
     const id = hex(await sha256(JSON.stringify([DUPLICATE_SCAN, actorId, headers['idempotency-key']])));
-    const existing = await getJob(env, id);
-    if (existing && existing.params.requestHash !== requestHash) return apiError(c, 409, 'idempotency_conflict');
-    const job = existing ?? await createJob(env, {
-      id, kind: DUPLICATE_SCAN, actorId, targetKind: 'duplicates', targetId,
-      params: { ...body, requestHash },
-    });
+    const job = await createDuplicateScan(env, id, actorId, body, false);
+    if (!job) return apiError(c, 409, 'idempotency_conflict');
     return c.json({ success: true, data: toDuplicateJob(job, errorLangOf(c.req.raw)) }, 202, privateHeaders);
   }
 }

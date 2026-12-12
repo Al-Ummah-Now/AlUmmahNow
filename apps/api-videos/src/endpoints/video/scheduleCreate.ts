@@ -1,3 +1,5 @@
+import { apiError } from '../../lib/api-error';
+import { DuplicateVideoBusy, withDuplicateVideoLeases } from '../../lib/duplicates/leases';
 import { canOnVideo } from "../../lib/channelAccess";
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { Str, Bool } from '../../lib/chanfana-params';
@@ -184,7 +186,7 @@ export class VideoScheduleCreate extends AuthenticatedRoute {
         const termsRefused = await enforceCreatorTerms(c, userId);
         if (termsRefused) return termsRefused;
       }
-      const { data: video, rejected } = await videoRepo.updateObjectOrReject<Refusal>(videoId, (fresh) => {
+      const mutate = () => videoRepo.updateObjectOrReject<Refusal>(videoId, (fresh) => {
         // Check the caller may schedule this video
         if (!allowedOwner || fresh.userId !== allowedOwner) {
           return { reject: { status: 403, error: 'Forbidden - you do not own this video', code: 'SCH003' } };
@@ -211,6 +213,7 @@ export class VideoScheduleCreate extends AuthenticatedRoute {
         fresh.isDraft = false;
         return true;
       });
+      const { data: video, rejected } = await (c.env.SEARCH_DB ? withDuplicateVideoLeases(c.env.SEARCH_DB, [videoId], mutate) : mutate());
 
       if (!video) {
         return c.json({ success: false, error: 'Video not found', code: 'SCH002' }, 404);
@@ -278,6 +281,7 @@ export class VideoScheduleCreate extends AuthenticatedRoute {
         result: response,
       });
     } catch (error) {
+      if (error instanceof DuplicateVideoBusy) return apiError(c, 409, 'job_in_progress');
       rethrowBusy(error);
       logger.error('Failed to schedule video:', error);
       return c.json(

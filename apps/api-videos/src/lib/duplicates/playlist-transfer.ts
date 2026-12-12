@@ -24,7 +24,10 @@ function fields(playlist: WatchLaterPlaylist): PlaylistState {
 }
 
 function equalState(playlist: WatchLaterPlaylist, state: PlaylistState) {
-  return JSON.stringify(fields(playlist)) === JSON.stringify(state);
+  const current = fields(playlist);
+  return current.coverVideoId === state.coverVideoId &&
+    JSON.stringify(current.videos) === JSON.stringify(state.videos) &&
+    JSON.stringify(current.videoAddedAt) === JSON.stringify(state.videoAddedAt);
 }
 
 function writeFields(playlist: WatchLaterPlaylist, state: PlaylistState) {
@@ -57,9 +60,9 @@ export async function transferDuplicatePlaylist(
   } else {
     before = fields(playlist);
     if (!before.videos.includes(videoId) && before.coverVideoId !== videoId) return;
+    const replaceIndex = before.videos.includes(keeperId) ? -1 : before.videos.indexOf(videoId);
     after = {
-      videos: before.videos.includes(keeperId) ? before.videos.filter((id) => id !== videoId)
-        : before.videos.map((id) => id === videoId ? keeperId : id),
+      videos: before.videos.flatMap((id, index) => index === replaceIndex ? [keeperId] : id === videoId ? [] : [id]),
       coverVideoId: before.coverVideoId === videoId ? keeperId : before.coverVideoId,
       videoAddedAt: before.videoAddedAt ? { ...before.videoAddedAt } : null,
     };

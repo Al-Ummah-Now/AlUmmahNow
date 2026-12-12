@@ -1,3 +1,5 @@
+import { apiError } from '../../lib/api-error';
+import { DuplicateVideoBusy, withDuplicateVideoLeases } from '../../lib/duplicates/leases';
 import { canOnVideo } from "../../lib/channelAccess";
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { Str, Bool } from '../../lib/chanfana-params';
@@ -211,7 +213,7 @@ export class VideoScheduleUpdate extends AuthenticatedRoute {
       // (SCALABILITY-AUDIT AV-3), re-checking the schedule state there: the
       // scheduler may have started publishing meanwhile.
       const newSchedule = { date: video.scheduledPublishDate, timezone: video.scheduledPublishTimezone };
-      const { data: saved, rejected } = await videoRepo.updateObjectOrReject<{ status: 403 | 404 | 409; error: string }>(videoId, (fresh) => {
+      const mutate = () => videoRepo.updateObjectOrReject<{ status: 403 | 404 | 409; error: string }>(videoId, (fresh) => {
         if (fresh.userId !== video.userId) return { reject: { status: 403, error: 'Forbidden - you do not own this video' } };
         if (!fresh.scheduledPublishStatus || fresh.scheduledPublishStatus === 'cancelled') {
           return { reject: { status: 404, error: 'Video is not scheduled for publication' } };
@@ -224,6 +226,7 @@ export class VideoScheduleUpdate extends AuthenticatedRoute {
         fresh.scheduledPublishTimezone = newSchedule.timezone;
         return true;
       });
+      const { data: saved, rejected } = await (c.env.SEARCH_DB ? withDuplicateVideoLeases(c.env.SEARCH_DB, [videoId], mutate) : mutate());
       if (!saved) {
         return c.json({ success: false, error: 'Video not found' }, 404);
       }
@@ -308,6 +311,7 @@ export class VideoScheduleUpdate extends AuthenticatedRoute {
         },
       });
     } catch (error) {
+      if (error instanceof DuplicateVideoBusy) return apiError(c, 409, 'job_in_progress');
       rethrowBusy(error);
       logger.error('Failed to update video schedule:', error);
       return c.json(

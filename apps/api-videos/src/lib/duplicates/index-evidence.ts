@@ -110,8 +110,6 @@ export async function indexDuplicateEvidence(env: EvidenceEnv, video: EvidenceVi
 /** Pair decisions survive ordinary evidence refresh and trash for future rescans. */
 export async function removeDuplicateEvidence(db: D1Database, videoId: string): Promise<void> {
   await db.batch([
-    db.prepare('DELETE FROM duplicate_pairs WHERE left_id = ?').bind(videoId),
-    db.prepare('DELETE FROM duplicate_pairs WHERE right_id = ?').bind(videoId),
     db.prepare('DELETE FROM duplicate_group_members WHERE video_id = ?').bind(videoId),
     db.prepare('DELETE FROM duplicate_evidence WHERE video_id = ?').bind(videoId),
   ]);

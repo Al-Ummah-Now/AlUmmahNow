@@ -1,3 +1,4 @@
+import { DuplicateVideoBusy, withDuplicateVideoLeases } from '../../lib/duplicates/leases';
 import { canOnVideo } from "../../lib/channelAccess";
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { Str } from '../../lib/chanfana-params';
@@ -141,7 +142,7 @@ export class VideoSchedulePublishNow extends AuthenticatedRoute {
       let previousStatus = video.scheduledPublishStatus;
       // Waiting for its premiere (wiki E17): cancel that first. A premiere that is gone lets go of the video
       if (video.premiereHold && (await heldForPremiere(c.env as never, { ...video, id }))) return apiError(c, 409, 'premiere_scheduled');
-      const { data: updatedVideo, rejected } = await videoRepository.updateObjectOrReject<{ status: 403 | 409; error: string }>(id, (fresh) => {
+      const mutate = () => videoRepository.updateObjectOrReject<{ status: 403 | 409; error: string }>(id, (fresh) => {
         if (fresh.userId !== video.userId) return { reject: { status: 403, error: 'Not authorized to publish this video' } };
         if (fresh.isPublic === true) return { reject: { status: 409, error: 'Video is already public' } };
         if (fresh.premiereHold) return { reject: { status: 409, error: 'This video is waiting for its premiere. Cancel the premiere first.' } };
@@ -159,6 +160,7 @@ export class VideoSchedulePublishNow extends AuthenticatedRoute {
         }
         return true;
       });
+      const { data: updatedVideo, rejected } = await (c.env.SEARCH_DB ? withDuplicateVideoLeases(c.env.SEARCH_DB, [id], mutate) : mutate());
       if (!updatedVideo) {
         return c.json({ success: false, error: 'Video not found' }, 404);
       }
@@ -199,6 +201,7 @@ export class VideoSchedulePublishNow extends AuthenticatedRoute {
         },
       });
     } catch (error) {
+      if (error instanceof DuplicateVideoBusy) return apiError(c, 409, 'job_in_progress');
       rethrowBusy(error);
       logger.error('[VideoSchedulePublishNow] Error publishing video', {
         error: error instanceof Error ? error.message : String(error),

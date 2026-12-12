@@ -6,8 +6,7 @@ import {
 import { z } from 'zod';
 import { AuthenticatedRoute, OptionalAuthRoute, type AppContext } from '../../base';
 import { apiError } from '../../lib/api-error';
-import { getJob } from '../../lib/admin/jobs';
-import { duplicateActorMayWork, toDuplicateJob } from '../../lib/duplicates/jobs';
+import { activeDuplicateJobs, duplicateActorMayWork, toDuplicateJob } from '../../lib/duplicates/jobs';
 import {
   DuplicateRequestError, listDuplicateTrash, previewDuplicateBulk, requestDuplicateBulk, requestDuplicateRestore,
   requestGroupRemoval,
@@ -19,7 +18,7 @@ const json = (schema: z.ZodType) => ({ content: { 'application/json': { schema }
 const success = (data: z.ZodType) => ({ description: 'Success', ...json(z.object({ success: z.literal(true), data })) });
 const errors = Object.fromEntries([400, 401, 403, 404, 409, 410, 429, 503].map((status) => [
   status, { description: 'Request failed', ...json(z.object({
-    success: z.literal(false), code: z.string(), message: z.string(), lang: z.enum(['en', 'ar']), action: z.string(),
+    success: z.literal(false), code: z.string(), message: z.string(), lang: z.enum(['en', 'ar']), action: z.string(), jobId: z.string().optional(),
   })) },
 ]));
 const privateHeaders = { 'Cache-Control': 'private, no-store' };
@@ -32,7 +31,7 @@ async function action(c: AppContext, actorId: string, run: (env: RemovalEnv) => 
     if (!(await duplicateActorMayWork(env, actorId))) return apiError(c, 403, 'forbidden');
     return await run(env);
   } catch (error) {
-    if (error instanceof DuplicateRequestError) return apiError(c, error.status, error.code);
+    if (error instanceof DuplicateRequestError) return apiError(c, error.status, error.code, error.jobId ? { jobId: error.jobId } : undefined);
     throw error;
   }
 }
@@ -98,14 +97,7 @@ export class DuplicateTrashList extends AuthenticatedRoute {
     const actorId = this.getUserId(c);
     return action(c, actorId, async (env) => {
       const page = await listDuplicateTrash(env, { id: actorId, staff: false }, query.limit, query.cursor, query.channelId);
-      const rows = await env.SEARCH_DB.prepare(`
-        SELECT id FROM admin_jobs WHERE actor_id = ? AND kind = 'duplicates.restore'
-        AND status IN ('queued', 'running', 'retrying')
-        AND (? IS NULL OR json_extract(params, '$.channelId') = ?)
-        ORDER BY created_at DESC LIMIT 25
-      `).bind(actorId, query.channelId ?? null, query.channelId ?? null).all<{ id: string }>();
-      const jobs = await Promise.all(rows.results.map(({ id }) => getJob(env, id)));
-      const activeJobs = jobs.filter((job) => job !== null).map((job) => toDuplicateJob(job, errorLangOf(c.req.raw)));
+      const activeJobs = await activeDuplicateJobs(env, errorLangOf(c.req.raw), 'trash', query.channelId, actorId);
       return c.json({ success: true, data: { ...page, activeJobs } }, 200, privateHeaders);
     });
   }

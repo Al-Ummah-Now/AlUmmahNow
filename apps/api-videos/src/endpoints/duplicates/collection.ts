@@ -1,19 +1,17 @@
 import {
   duplicateIdempotencyHeadersSchema, duplicateJobPathSchema, duplicateJobSchema,
   duplicatePlaylistPageSchema, duplicatePlaylistPathSchema, duplicatePlaylistQuerySchema,
-  duplicatePlaylistRemoveSchema, errorLangOf, duplicateCollectionTypeSchema,
+  duplicatePlaylistRemoveSchema, errorLangOf,
 } from '@al-ummah/shared-types';
 import { z } from 'zod';
 import { AuthenticatedRoute, type AppContext } from '../../base';
-import { can } from '@al-ummah/shared-types';
-import { duplicateChannelRole } from '../../lib/duplicates/access';
-import { getJob } from '../../lib/admin/jobs';
+import { getJobWithLog } from '../../lib/admin/jobs';
 import { apiError } from '../../lib/api-error';
 import {
   duplicateCollectionPage, prepareCollectionRemoval, readDuplicateCollection,
 } from '../../lib/duplicates/collection';
 import {
-  activePlaylistJobs, duplicateActorMayWork, DUPLICATE_PLAYLIST_REMOVE, findPlaylistRemoval, queuePlaylistRemoval,
+  activePlaylistJobs, duplicateActorMayWork, studioMayReadDuplicateJob, findPlaylistRemoval, queuePlaylistRemoval,
   toDuplicateJob, type DuplicateJobEnv,
 } from '../../lib/duplicates/jobs';
 import { addAuthToSchema } from '../../lib/openapi-auth';
@@ -22,7 +20,7 @@ const json = (schema: z.ZodType) => ({ content: { 'application/json': { schema }
 const response = (data: z.ZodType) => ({ description: 'Success', ...json(z.object({ success: z.literal(true), data })) });
 const errors = Object.fromEntries([400, 401, 403, 404, 409, 429, 503].map((status) => [
   status, { description: 'Request failed', ...json(z.object({
-    success: z.literal(false), code: z.string(), message: z.string(), lang: z.enum(['en', 'ar']), action: z.string(),
+    success: z.literal(false), code: z.string(), message: z.string(), lang: z.enum(['en', 'ar']), action: z.string(), jobId: z.string().optional(),
   })) },
 ]));
 const privateHeaders = { 'Cache-Control': 'private, no-store' };
@@ -79,7 +77,8 @@ export class DuplicatePlaylistRemove extends AuthenticatedRoute {
     const remove = await prepareCollectionRemoval(collection, body);
     if (!remove) return apiError(c, 409, 'ineligible_selection');
     const job = await queuePlaylistRemoval(env, {
-      ...request, revision: body.revision, remove,
+      ...request, channelId: params.collectionType === 'channel' ? collection.playlist.channelId ?? undefined : undefined,
+      revision: body.revision, remove,
     });
     if (!job) return apiError(c, 409, 'idempotency_conflict');
     return c.json({ success: true, data: toDuplicateJob(job, errorLangOf(c.req.raw)) }, 202, privateHeaders);
@@ -99,19 +98,8 @@ export class DuplicateJobStatus extends AuthenticatedRoute {
     const actorId = this.getUserId(c);
     const env = c.env as unknown as DuplicateJobEnv;
     if (!(await duplicateActorMayWork(env, actorId))) return apiError(c, 403, 'forbidden');
-    const job = await getJob(env, params.jobId);
-    if (!job || job.actorId !== actorId) return apiError(c, 404, 'not_found');
-    if (['duplicates.scan', 'duplicates.remove', 'duplicates.bulk-remove', 'duplicates.restore'].includes(job.kind) && job.params.staff !== true) {
-      if (typeof job.params.channelId === 'string' &&
-        !can(await duplicateChannelRole(env, job.params.channelId, actorId), 'video.view_private')) return apiError(c, 404, 'not_found');
-      return c.json({ success: true, data: toDuplicateJob(job, errorLangOf(c.req.raw)) }, 200, privateHeaders);
-    }
-    if (job.kind !== DUPLICATE_PLAYLIST_REMOVE) return apiError(c, 404, 'not_found');
-    const type = duplicateCollectionTypeSchema.safeParse(job.params.collectionType);
-    if (!type.success || typeof job.params.collectionId !== 'string' ||
-      !(await readDuplicateCollection(env, type.data, job.params.collectionId, actorId))) {
-      return apiError(c, 404, 'not_found');
-    }
+    const job = await getJobWithLog(env, params.jobId);
+    if (!job || !(await studioMayReadDuplicateJob(env, actorId, job))) return apiError(c, 404, 'not_found');
     return c.json({ success: true, data: toDuplicateJob(job, errorLangOf(c.req.raw)) }, 200, privateHeaders);
   }
 }

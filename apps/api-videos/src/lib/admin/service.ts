@@ -1756,7 +1756,11 @@ async function purgeChannel(env: AdminServiceEnv, job: AdminJob): Promise<JobOut
 		await eachLimited(videoIds, 6, async (videoId) => {
 			try {
 				// Each video is deleted from its own Bunny library; one under a takedown case waits for it
-				const purged = await unlessUnderCase(env.SEARCH_DB as never, job.id, [{ kind: 'video', id: videoId }], () => purgeVideo(env, videoId, { userId, channelId: id }, undefined, { strict: true, keepReferences: true }));
+				const purged = await unlessUnderCase(env.SEARCH_DB as never, job.id, [{ kind: 'video', id: videoId }], async () => {
+					await purgeVideo(env, videoId, { userId, channelId: id }, undefined, { strict: true, keepReferences: true });
+					const { finalizeDuplicatePurge } = await import('../duplicates/removal-job');
+					await finalizeDuplicatePurge(env as never, videoId, false);
+				});
 				if (!purged) held++;
 			} catch (error) {
 				failed++;
@@ -1772,6 +1776,10 @@ async function purgeChannel(env: AdminServiceEnv, job: AdminJob): Promise<JobOut
 			removed = await removeChannelPostsAndSections(env, id);
 		});
 		if (!purged || held) return underCase(job);
+		if (env.SEARCH_DB) await env.SEARCH_DB.batch([
+			env.SEARCH_DB.prepare('DELETE FROM duplicate_scan_state WHERE channel_id = ?').bind(id),
+			env.SEARCH_DB.prepare('DELETE FROM duplicate_groups WHERE channel_id = ?').bind(id),
+		]);
 		const { posts, sections } = removed;
 		const result = { videos: videoIds.length, posts, sections, postImages };
 		return { done: false, params: { ...p, stage: 'playlists', ...result, playlists: 0, scanned: 0 }, result };
@@ -1877,7 +1885,9 @@ export interface VideoEdit {
 	thumbnailUrl?: string;
 }
 
-export async function updateVideo(env: AdminServiceEnv, id: string, edit: VideoEdit, placeholder?: { channelId: string | null; expected: string; snapshot?: string }): Promise<Row> {
+export async function updateVideo(env: AdminServiceEnv, id: string, edit: VideoEdit, placeholder?: { channelId: string | null; expected: string; snapshot?: string }, lease?: DuplicateVideoLease): Promise<Row> {
+	if (env.SEARCH_DB && !lease) return withDuplicateVideoLeases(env.SEARCH_DB, [id], (held) => updateVideo(env, id, edit, placeholder, held));
+	await lease?.assert();
 	checkUserText(VIDEO_TITLE, { plain: edit.title, map: edit.titleLocalized });
 	checkUserText(VIDEO_DESCRIPTION, { plain: edit.description, map: edit.descriptionLocalized });
 	const saved = await repo(env.videos).updateObject(id, (fresh) => {
@@ -1954,7 +1964,9 @@ async function runMove(env: AdminServiceEnv, job: AdminJob, lease?: DuplicateVid
 export const ADMIN_UNPUBLISH_HOLD = 'admin:unpublished';
 
 /** Unpublish hides the video for everyone (the owner cannot undo it); republish lifts it. */
-export async function setVideoPublished(env: AdminServiceEnv, id: string, published: boolean): Promise<Row> {
+export async function setVideoPublished(env: AdminServiceEnv, id: string, published: boolean, lease?: DuplicateVideoLease): Promise<Row> {
+	if (env.SEARCH_DB && !lease) return withDuplicateVideoLeases(env.SEARCH_DB, [id], (held) => setVideoPublished(env, id, published, held));
+	await lease?.assert();
 	const saved = await repo(env.videos).updateObject(id, (fresh) => {
 		const before = { ...fresh };
 		const changed = published
@@ -2777,7 +2789,11 @@ export async function restoreDeletion(env: AdminServiceEnv, kind: AdminDeletionK
  * purges it the same way as one whose 30 days are up. It stays restorable
  * until that run starts the purge. admin-api checks content:purge and audits it.
  */
-export async function requestDeletionPurge(env: AdminServiceEnv, kind: AdminDeletionKind, id: string, actorId: string): Promise<AdminDeletion> {
+export async function requestDeletionPurge(env: AdminServiceEnv, kind: AdminDeletionKind, id: string, actorId: string, lease?: DuplicateVideoLease): Promise<AdminDeletion> {
+	if (kind === 'video' && env.SEARCH_DB && !lease) {
+		return withDuplicateVideoLeases(env.SEARCH_DB, [id], (held) => requestDeletionPurge(env, kind, id, actorId, held));
+	}
+	await lease?.assert();
 	const deletion = await pendingDeletion(env.SEARCH_DB!, kind, id);
 	if (!deletion) throw new AdminError(404, 'deletion_not_found');
 	if (!deletion.purgeRequestedAt) await requestPurge(env.SEARCH_DB!, kind, id, actorId);
@@ -2901,7 +2917,7 @@ async function purgeDeletedNow(env: AdminServiceEnv, holder: string, now: number
 			const at = new Date(now).toISOString();
 			await env.SEARCH_DB.batch([
 				env.SEARCH_DB.prepare('DELETE FROM duplicate_requests WHERE expires_at <= ?').bind(at),
-				env.SEARCH_DB.prepare('DELETE FROM duplicate_bulk_previews WHERE expires_at <= ?').bind(at),
+				env.SEARCH_DB.prepare('DELETE FROM duplicate_bulk_previews WHERE expires_at <= ?').bind(new Date(now - 30 * 24 * 60 * 60_000).toISOString()),
 			]);
 		}
 		if (seasons) logger.info('[Seasons] Purged', { count: seasons });

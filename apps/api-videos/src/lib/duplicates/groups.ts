@@ -76,7 +76,7 @@ async function playlistViews(env: DuplicateJobEnv, channelId: string, videoIds: 
   return matches;
 }
 
-async function materializeGroup(env: DuplicateJobEnv, actor: DuplicateActor, row: GroupRow, detailed: boolean): Promise<DuplicateGroup | null> {
+async function materializeGroup(env: DuplicateJobEnv, actor: DuplicateActor, row: GroupRow, detailed: boolean, omitVideoId?: string): Promise<DuplicateGroup | null> {
   const crossChannel = row.scope_key === CROSS_CHANNEL_SCOPE;
   if (!actor.staff && (!row.channel_id || row.scope_key !== localGroupScope(row.channel_id, false))) return null;
   if (actor.staff && !crossChannel && (!row.channel_id || row.scope_key !== localGroupScope(row.channel_id, true))) return null;
@@ -91,6 +91,7 @@ async function materializeGroup(env: DuplicateJobEnv, actor: DuplicateActor, row
   const channelCache = new Map<string, Awaited<ReturnType<typeof readDuplicateChannel>>>();
   const active = new Map<string, { source: MemberRow; video: DuplicateVideo }>();
   for (const member of members.results) {
+    if (member.video_id === omitVideoId) continue;
     if (row.channel_id && member.channel_id !== row.channel_id) continue;
     if (!channelCache.has(member.channel_id)) channelCache.set(member.channel_id, await readDuplicateChannel(env, member.channel_id));
     const channel = channelCache.get(member.channel_id);
@@ -168,11 +169,18 @@ async function materializeGroup(env: DuplicateJobEnv, actor: DuplicateActor, row
   };
 }
 
-export async function readDuplicateGroup(env: DuplicateJobEnv, actor: DuplicateActor, id: string, detailed = true) {
+export async function duplicateGroupVideoIds(env: DuplicateJobEnv, groupId: string): Promise<string[]> {
+  const rows = await env.SEARCH_DB.prepare(
+    'SELECT video_id FROM duplicate_group_members WHERE group_id = ? ORDER BY video_id LIMIT 101',
+  ).bind(groupId).all<{ video_id: string }>();
+  return rows.results.map(({ video_id }) => video_id);
+}
+
+export async function readDuplicateGroup(env: DuplicateJobEnv, actor: DuplicateActor, id: string, detailed = true, omitVideoId?: string) {
   const row = await env.SEARCH_DB.prepare(
     'SELECT id, scope_key, channel_id, confidence, pinned_keeper_id, pinned_revision FROM duplicate_groups WHERE id = ? AND member_count >= 2',
   ).bind(id).first<GroupRow>();
-  return row ? materializeGroup(env, actor, row, detailed) : null;
+  return row ? materializeGroup(env, actor, row, detailed, omitVideoId) : null;
 }
 
 export async function readDuplicateGroups(env: DuplicateJobEnv, actor: DuplicateActor, options: GroupOptions): Promise<{

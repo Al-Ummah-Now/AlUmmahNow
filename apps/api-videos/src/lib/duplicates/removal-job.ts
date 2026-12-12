@@ -1,6 +1,6 @@
 import {
   classifyVideoFormat, featureGate, isVideoOpenToAnyone, isVideoPubliclyVisible, videoVisibility,
-  type AdminJob, type DuplicateErrorCode,
+  type AdminJob, type DuplicateErrorCode, type DuplicateGroup,
 } from '@al-ummah/shared-types';
 import type { JobOutcome } from '../admin/jobs';
 import { getDeletion } from '../admin/deletions';
@@ -11,6 +11,7 @@ import R2Repository from '../r2Repo';
 import { restorableUntilOf, restoreDeletedVideo, softDeleteVideo } from '../videoTrash';
 import { matchDuplicateEvidence, type DuplicateEvidence } from './evidence';
 import { eligibleDuplicateVideo, removeDuplicateEvidence, type EvidenceVideo } from './index-evidence';
+import { duplicateGroupVideoIds, readDuplicateGroup, type DuplicateActor } from './groups';
 import { duplicateActorMayWork, type DuplicateJobEnv } from './jobs';
 import { DuplicateVideoBusy, withDuplicateVideoLeases } from './leases';
 import { reverseDuplicatePlaylistTransfers, transferDuplicatePlaylist } from './playlist-transfer';
@@ -30,6 +31,8 @@ export interface RemovalSelection {
   keeperId: string;
   channelId: string;
   exactOnly: boolean;
+  groupId: string;
+  revision: string;
 }
 
 export interface RemovalRow {
@@ -48,13 +51,15 @@ interface RemovalJournal {
   date: string;
   afterPlaylist?: string;
   metadataCopied?: boolean;
+  remainingRevision?: string;
   staff: boolean;
 }
 
 const selected = (value: unknown): value is RemovalSelection => {
   const candidate = value as Partial<RemovalSelection> | null;
   return !!candidate && typeof candidate.videoId === 'string' && typeof candidate.keeperId === 'string' &&
-    candidate.videoId !== candidate.keeperId && typeof candidate.channelId === 'string' && typeof candidate.exactOnly === 'boolean';
+    candidate.videoId !== candidate.keeperId && typeof candidate.channelId === 'string' && typeof candidate.exactOnly === 'boolean' &&
+    typeof candidate.groupId === 'string' && typeof candidate.revision === 'string';
 };
 
 export const readRemoval = (env: DuplicateJobEnv, videoId: string) => env.SEARCH_DB.prepare(`
@@ -83,6 +88,19 @@ async function directMatch(env: RemovalEnv, move: RemovalSelection) {
   return !!match && (!move.exactOnly || match.confidence === 'exact');
 }
 
+export async function removalSelectionError(
+  env: RemovalEnv, actor: DuplicateActor, move: RemovalSelection, reviewed?: DuplicateGroup | null,
+): Promise<'stale_revision' | 'ineligible_selection' | null> {
+  const group = reviewed === undefined ? await readDuplicateGroup(env, actor, move.groupId, false) : reviewed;
+  if (!group || group.crossChannel || group.channels[0]?.id !== move.channelId) return 'ineligible_selection';
+  if (group.revision !== move.revision) return 'stale_revision';
+  if (group.pinnedKeeperId && group.pinnedKeeperId !== move.keeperId) return 'ineligible_selection';
+  const matches = group.matches.some(({ leftId, rightId, confidence }) =>
+    (!move.exactOnly || confidence === 'exact') &&
+      ((leftId === move.videoId && rightId === move.keeperId) || (rightId === move.videoId && leftId === move.keeperId)));
+  return matches && group.members.some(({ id, canRemove }) => id === move.videoId && canRemove) ? null : 'ineligible_selection';
+}
+
 function videoMayAlias(video: EvidenceVideo) {
   return isVideoPubliclyVisible(video) && !video.ageRestricted && eligibleDuplicateVideo(video);
 }
@@ -98,24 +116,42 @@ export async function runDuplicateRemovalStep(env: RemovalEnv, job: AdminJob): P
   const move = selections[processed];
   if (!move) return { done: true, result: { processed, total: selections.length } };
   const staff = job.params.staff === true;
-  const next = (count: number) => ({
-    done: false as const, params: job.params, result: { processed: count, total: selections.length },
+  const actor = { id: job.actorId, staff, staffMayRemove: staff };
+  const next = (count: number, nextSelections = selections) => ({
+    done: false as const, params: { ...job.params, selections: nextSelections }, result: { processed: count, total: selections.length },
   });
+  const advance = (revision?: string) => next(processed + 1, revision ? selections.map((selection, index) =>
+    index > processed && selection.groupId === move.groupId ? { ...selection, revision } : selection) : selections);
   try {
-    return await withDuplicateVideoLeases(env.SEARCH_DB, [move.videoId, move.keeperId], async (lease) => {
+    const members = await duplicateGroupVideoIds(env, move.groupId);
+    return await withDuplicateVideoLeases(env.SEARCH_DB, [...members, move.videoId, move.keeperId], async (lease) => {
       const repo = new R2Repository<EvidenceVideo>(env.videos);
       const db = env.SEARCH_DB;
       const row = await readRemoval(env, move.videoId);
-      if (row?.job_id === job.id && row.state === 'removed') return next(processed + 1);
+      if (row?.job_id === job.id && row.state === 'removed') {
+        return advance((JSON.parse(row.journal_json) as RemovalJournal).remainingRevision);
+      }
       if (row && row.job_id !== job.id && row.state !== 'restored') return fail('ineligible_selection', processed);
 
+      const compensate = async (code: DuplicateErrorCode) => {
+        if (row?.job_id === job.id && row.state === 'pending') {
+          await reverseDuplicatePlaylistTransfers(env, move.videoId, move.channelId);
+          await reverseDuplicateMetadata(env, move.videoId, move.keeperId);
+          await db.batch([
+            db.prepare('DELETE FROM duplicate_playlist_journal WHERE video_id = ?').bind(move.videoId),
+            db.prepare('DELETE FROM duplicate_metadata_journal WHERE video_id = ?').bind(move.videoId),
+            db.prepare('DELETE FROM duplicate_removals WHERE video_id = ? AND job_id = ?').bind(move.videoId, job.id),
+          ]);
+        }
+        return fail(code, processed);
+      };
       const [source, keeper] = await Promise.all([repo.getObject(move.videoId), repo.getObject(move.keeperId)]);
       if (!source || !keeper || source.channelId !== move.channelId || keeper.channelId !== move.channelId ||
-        !(await readDuplicateChannel(env, move.channelId))) return fail('not_found', processed);
-      if (!staff && !(await canOnVideo(env, source, job.actorId, 'video.delete'))) return fail('forbidden', processed);
+        !(await readDuplicateChannel(env, move.channelId))) return compensate('not_found');
+      if (!staff && !(await canOnVideo(env, source, job.actorId, 'video.delete'))) return compensate('forbidden');
       if (!staff && job.kind === DUPLICATE_BULK_REMOVE) {
         const role = await duplicateChannelRole(env, move.channelId, job.actorId);
-        if (role !== 'owner' && role !== 'admin') return fail('forbidden', processed);
+        if (role !== 'owner' && role !== 'admin') return compensate('forbidden');
       }
       const journal = row?.job_id === job.id
         ? JSON.parse(row.journal_json) as RemovalJournal : { date: new Date().toISOString(), staff };
@@ -123,15 +159,13 @@ export async function runDuplicateRemovalStep(env: RemovalEnv, job: AdminJob): P
         staff ? (source as { adminDeletion?: { reason?: string } }).adminDeletion?.reason === 'Duplicate job ' + job.id
           : (source as { ownerDeletion?: { at?: string } }).ownerDeletion?.at === journal.date
       );
-      if (!finishedRemoval && (!eligibleDuplicateVideo(source) || !eligibleDuplicateVideo(keeper) ||
-          !keeperCoversDuplicate(source, keeper) || !(await directMatch(env, move)))) {
-        if (row?.job_id === job.id && row.state === 'pending') {
-          await reverseDuplicatePlaylistTransfers(env, move.videoId, move.channelId);
-          await reverseDuplicateMetadata(env, move.videoId, move.keeperId);
-          await db.prepare('DELETE FROM duplicate_playlist_journal WHERE video_id = ?').bind(move.videoId).run();
-          await db.prepare('DELETE FROM duplicate_removals WHERE video_id = ? AND job_id = ?').bind(move.videoId, job.id).run();
+      if (!finishedRemoval) {
+        if (!eligibleDuplicateVideo(source) || !eligibleDuplicateVideo(keeper) ||
+            !keeperCoversDuplicate(source, keeper) || !(await directMatch(env, move))) {
+          return compensate('ineligible_selection');
         }
-        return fail('ineligible_selection', processed);
+        const selectionError = await removalSelectionError(env, actor, move);
+        if (selectionError) return compensate(selectionError);
       }
       if (!row || row.state === 'restored') {
         await db.prepare(`
@@ -168,18 +202,28 @@ export async function runDuplicateRemovalStep(env: RemovalEnv, job: AdminJob): P
         // Compare live audience again before the reversible deletion starts.
         await lease.assert();
         const current = await repo.getObject(keeper.id);
-        if (!current || !eligibleDuplicateVideo(current) || !keeperCoversDuplicate(source, current)) throw new DuplicateVideoBusy();
+        if (!current || !eligibleDuplicateVideo(current) || !keeperCoversDuplicate(source, current)) return compensate('ineligible_selection');
+        if (selections.slice(processed + 1).some(({ groupId }) => groupId === move.groupId)) {
+          // Record the revision expected after our own deletion before changing the video.
+          // A queue retry can then advance without accepting someone else's intervening edit.
+          journal.remainingRevision = (await readDuplicateGroup(env, actor, move.groupId, false, move.videoId))?.revision;
+          await db.prepare('UPDATE duplicate_removals SET journal_json = ? WHERE video_id = ? AND job_id = ?')
+            .bind(JSON.stringify(journal), move.videoId, job.id).run();
+        }
+        const selectionError = await removalSelectionError(env, actor, move);
+        if (selectionError) return compensate(selectionError);
+        await lease.assert();
         if (staff) await deleteVideo(env as unknown as AdminServiceEnv, source.id, job.actorId, 'Duplicate job ' + job.id, lease);
         else await softDeleteVideo(env as unknown as AdminServiceEnv, source.id, job.actorId, Date.parse(journal.date), lease);
       }
       const deletion = await getDeletion(db, 'video', source.id);
       if (!deletion) throw new Error('Duplicate trash entry did not persist');
-      await db.prepare(`
-        UPDATE duplicate_removals SET state = 'removed', removed_at = ?, restorable_until = ?
-        WHERE video_id = ? AND job_id = ?
-      `).bind(deletion.deletedAt, restorableUntilOf(deletion.deletedAt), source.id, job.id).run();
       await removeDuplicateEvidence(db, source.id);
-      return next(processed + 1);
+      await db.prepare(`
+        UPDATE duplicate_removals SET state = 'removed', removed_at = ?, restorable_until = ?, journal_json = ?
+        WHERE video_id = ? AND job_id = ?
+      `).bind(deletion.deletedAt, restorableUntilOf(deletion.deletedAt), JSON.stringify(journal), source.id, job.id).run();
+      return advance(journal.remainingRevision);
     });
   } catch (error) {
     if (error instanceof DuplicateVideoBusy) return { later: 2 };
@@ -211,6 +255,7 @@ export async function runDuplicateRestoreStep(env: RemovalEnv, job: AdminJob): P
     return await withDuplicateVideoLeases(env.SEARCH_DB, [videoId, row.keeper_id], async (lease) => {
       const video = await new R2Repository<EvidenceVideo>(env.videos).getObject(videoId);
       if (!video) return fail('restore_window_expired');
+      if (video.channelId !== row.channel_id) return fail('not_found');
       const staff = job.params.staff === true;
       if (!staff && !(await canOnVideo(env, video, job.actorId, 'video.delete'))) return fail('forbidden');
       if (!staff && (video as { adminDeletion?: unknown }).adminDeletion) return fail('deleted_by_admin');
@@ -236,18 +281,21 @@ export async function resolveDuplicateRedirect(env: RemovalEnv, videoId: string)
   const seen = new Set([videoId]);
   const repo = new R2Repository<EvidenceVideo>(env.videos);
   let source = videoId;
+  let channelId: string | undefined;
   let permanent = true;
   for (let hop = 0; hop < 8; hop++) {
     const row = await readRemoval(env, source);
     if (!row || !row.public_redirect || !['removed', 'purged'].includes(row.state) || seen.has(row.keeper_id)) return null;
+    channelId ??= row.channel_id;
+    if (row.channel_id !== channelId) return null;
     permanent &&= row.state === 'purged';
     if (row.state === 'removed') {
       const original = await repo.getObject(source);
-      if (!original?.isDeleted || original.csamTakedown) return null;
+      if (!original?.isDeleted || original.channelId !== channelId || original.csamTakedown) return null;
     }
     const keeper = await repo.getObject(row.keeper_id);
-    if (keeper && videoMayAlias(keeper) && await readDuplicateChannel(env, row.channel_id)) {
-      if (keeper.channelId !== row.channel_id) return null;
+    if (keeper && keeper.channelId !== channelId) return null;
+    if (keeper && videoMayAlias(keeper) && await readDuplicateChannel(env, channelId)) {
       return { targetId: keeper.id, format: classifyVideoFormat(keeper).format, permanent };
     }
     seen.add(row.keeper_id);
