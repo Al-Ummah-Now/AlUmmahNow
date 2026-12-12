@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { ns, onLocalStack, test } from './builders';
 import { target } from './targets';
 import { apiFetch } from './web-session';
@@ -12,6 +12,16 @@ const idSql = (id: string) => "'" + id.replaceAll("'", "''") + "'";
 async function sql(statement: string) {
   const response = await fetch(CONTROL + '/__stack/d1/al-ummah-now-search', { method: 'POST', body: statement });
   expect(response.ok, await response.text()).toBe(true);
+}
+
+async function capture(page: Page, directory: string | undefined, name: string) {
+  if (!directory) return;
+  for (const colorScheme of ['dark', 'light'] as const) {
+    await page.emulateMedia({ colorScheme });
+    await expect(page.locator('html')).toHaveClass(new RegExp('(?:^| )' + colorScheme + '(?: |$)'));
+    await page.screenshot({ path: join(directory, name + '-' + colorScheme + '.png'), fullPage: true, animations: 'disabled' });
+  }
+  await page.emulateMedia({ colorScheme: 'dark' });
 }
 
 async function setSwitch(enabled: boolean) {
@@ -91,7 +101,7 @@ test.describe('Duplicate management on the local stack', () => {
       for (const locale of ['en', 'ar'] as const) {
         for (const layout of ['desktop', 'phone'] as const) {
           const context = await browser.newContext({
-            storageState: creator.state, colorScheme: 'dark',
+            storageState: creator.state, colorScheme: 'dark', reducedMotion: 'reduce',
             viewport: layout === 'phone' ? { width: 390, height: 844 } : { width: 1440, height: 960 },
           });
           try {
@@ -101,11 +111,13 @@ test.describe('Duplicate management on the local stack', () => {
             const trash = locale === 'ar' ? 'سلة المحذوفات' : 'Trash';
             expect((await page.goto(studio(locale)))?.status()).toBe(200);
             const panel = page.getByTestId('studio-duplicates');
+            await expect(page.locator('html')).toHaveAttribute('dir', locale === 'ar' ? 'rtl' : 'ltr');
             await expect(panel.getByTestId('duplicate-confidence').first()).toHaveText(locale === 'ar' ? 'مطابق' : 'Exact');
-            if (shots) await page.screenshot({ path: join(shots, `studio-groups-${locale}-${layout}.png`), fullPage: true });
+            await capture(page, shots, `studio-groups-${locale}-${layout}`);
             await panel.getByRole('button', { name: compare }).first().click();
+            await expect(panel.getByRole('checkbox')).toBeVisible();
             await expect(panel.getByRole('heading', { name: videoTitles[1][locale] })).toBeVisible();
-            if (shots) await page.screenshot({ path: join(shots, `studio-compare-${locale}-${layout}.png`), fullPage: true });
+            await capture(page, shots, `studio-compare-${locale}-${layout}`);
             await panel.getByRole('checkbox').check();
             await panel.getByRole('button', { name: locale === 'ar' ? 'انقل إلى سلة المحذوفات' : 'Move to trash' }).click();
             await page.getByRole('alertdialog').getByRole('button', { name: locale === 'ar' ? 'انقل إلى سلة المحذوفات' : 'Move to trash' }).click();
@@ -113,14 +125,18 @@ test.describe('Duplicate management on the local stack', () => {
             await panel.getByRole('button', { name: trash }).click();
             const restore = panel.getByRole('button', { name: locale === 'ar' ? 'استعادة' : 'Restore' });
             await expect(restore).toBeVisible();
-            if (shots) await page.screenshot({ path: join(shots, `studio-trash-${locale}-${layout}.png`), fullPage: true });
+            await capture(page, shots, `studio-trash-${locale}-${layout}`);
             await restore.click();
             await expect(panel.getByText(locale === 'ar' ? 'لا توجد مرئيات مكرّرة في سلة المحذوفات' : 'No duplicate videos in trash')).toBeVisible({ timeout: 60_000 });
             for (const [kind, id] of [['studio', channelPlaylist], ['library', personalPlaylist]] as const) {
               const playlistUrl = CONTROL + '/__stack/r2/playlists/' + encodeURIComponent(id);
               const original = await fetch(playlistUrl).then((response) => response.json());
               const seeded = await fetch(playlistUrl, {
-                method: 'PUT', body: JSON.stringify({ ...original, videos: [videos[0].id, videos[0].id] }),
+                method: 'PUT', body: JSON.stringify({
+                  ...original, videos: [videos[0].id, videos[0].id],
+                  titleLocalized: { en: 'Daily reflections', ar: 'تأملات يومية' },
+                  descriptionLocalized: { en: 'A collection of reflections', ar: 'مجموعة من التأملات' },
+                }),
               });
               expect(seeded.ok, await seeded.text()).toBe(true);
               const path = kind === 'studio' ? `/studio/${channel}/playlists/${id}` : `/playlist/${id}`;
@@ -130,7 +146,7 @@ test.describe('Duplicate management on the local stack', () => {
                 name: locale === 'ar' ? 'العناصر المكرّرة في القائمة' : 'Repeated playlist entries',
               }) });
               await expect(cleanup.getByRole('radio')).toHaveCount(2);
-              if (shots) await page.screenshot({ path: join(shots, `${kind}-playlist-${locale}-${layout}.png`), fullPage: true });
+              await capture(page, shots, `${kind}-playlist-${locale}-${layout}`);
               await cleanup.getByRole('button', { name: locale === 'ar' ? 'إزالة التكرارات' : 'Remove duplicates' }).click();
               await page.getByRole('alertdialog').getByRole('button', { name: locale === 'ar' ? 'إزالة التكرارات' : 'Remove duplicates' }).click();
               await expect.poll(async () => {

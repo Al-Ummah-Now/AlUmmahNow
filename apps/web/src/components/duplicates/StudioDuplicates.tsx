@@ -19,7 +19,7 @@ const card = 'rounded-xl border border-border bg-card p-4';
 const field = 'min-h-11 rounded-lg border border-border bg-card px-3 text-sm';
 const confidenceLevels = ['exact', 'likely', 'possible'] as const;
 const chipClass: Record<DuplicateConfidence, string> = {
-  exact: 'text-emerald-400', likely: 'text-primary', possible: 'text-muted-foreground',
+  exact: 'text-emerald-800 dark:text-emerald-400', likely: 'text-primary', possible: 'text-muted-foreground',
 };
 const titleFor = (x: { title: string; titleEn: string | null; titleAr: string | null }, language: DuplicateLocale) =>
   (language === 'ar' ? x.titleAr : x.titleEn) ?? x.title;
