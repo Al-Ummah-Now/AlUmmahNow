@@ -1,6 +1,6 @@
 /**
- * Shared by web and admin-web (worker.ts is identical in both apps; admin pages have no locale
- * prefix, so this only acts on the videos site).
+ * The shared Worker entry calls this app-specific response hook after rendering.
+ * On video pages, a verified duplicate alias takes precedence over the deletion tombstone.
  *
  * Purged content is 410 Gone (owner decision D-SEO-4): a watch, Shorts, playlist or channel page
  * that rendered 404 asks the API once whether the item was purged (the API answers 410 from the
@@ -12,6 +12,7 @@
  * guides/error-pages.md). The card has one heading block, so the page keeps one h1.
  */
 import { ERROR_PAGE_ICONS, errorBodyHtml, errorCodeLabel, errorPageTitle, errorScreenStrings } from '@al-ummah/shared-types';
+import { redirectDuplicateWatch } from './duplicate-alias';
 import { ERROR_ROBOTS } from './error-robots';
 
 const GONE_PATH = /^\/[a-z]{2}\/(video|shorts|playlist|channels)\/([A-Za-z0-9_-]{1,128})\/?$/;
@@ -34,6 +35,8 @@ export async function asGoneIfPurged(request: Request, response: Response, env: 
   const path = goneLookupPath(new URL(request.url).pathname);
   const api = (env as GoneEnv | null | undefined)?.API_URL?.replace(/\/+$/, '');
   if (!path || !api) return response;
+  const alias = await redirectDuplicateWatch(request, response, env, fetcher);
+  if (alias !== response) return alias;
   try {
     const answer = await fetcher(`${api}${path}`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS) });
     if (answer.status !== 410) return response;

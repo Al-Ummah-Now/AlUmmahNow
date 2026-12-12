@@ -24,6 +24,15 @@ describe('goneLookupPath', () => {
 });
 
 describe('asGoneIfPurged', () => {
+  it.each([[false, 307], [true, 301]])('resolves a duplicate alias before checking the deletion tombstone', async (permanent, status) => {
+    const fetcher = jest.fn(async () => Response.json({ success: true, data: { targetId: 'keeper', format: 'video', permanent } }));
+    const out = await asGoneIfPurged(req('/ar/video/abc?t=12&ignored=1'), page(404), env, fetcher as unknown as typeof fetch);
+    expect(out.status).toBe(status);
+    expect(out.headers.get('Location')).toBe('https://videos.example/ar/video/keeper?t=12');
+    expect(out.headers.get('Cache-Control')).toBe('no-store');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher).toHaveBeenCalledWith('https://videos.api.example/api/v1/duplicates/resolve/abc', expect.anything());
+  });
   it('turns a 404 into 410 when the API says the item was purged', async () => {
     const fetcher = api(410);
     const out = await asGoneIfPurged(req('/en/video/abc'), page(404), env, fetcher);
