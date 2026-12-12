@@ -60,7 +60,8 @@ export default defineConfig({
           testIgnore: MOBILE_SPECS,
           use: {
             ...devices['Desktop Firefox'],
-            browserName: '_bidiFirefox' as 'firefox',
+            browserName: 'firefox',
+            channel: 'moz-firefox', // Playwright 1.65: stock Firefox over WebDriver BiDi (replaces '_bidiFirefox')
             launchOptions: { executablePath: process.env.PLAYER_FIREFOX_PATH },
             deviceScaleFactor: 2,
             viewport: { width: 1280, height: 800 },
