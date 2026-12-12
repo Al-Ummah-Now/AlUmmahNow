@@ -44,6 +44,7 @@ import { consentUrl, exchangeCode, myChannel, refreshAccess, revokeToken, YtAuth
 import { decryptToken, encryptToken, pkcePair, randomToken } from './crypto';
 import { googleClientSecret, readYtSettings, ytReadyConfig, ytRedirectUri, type YtSettingsEnv } from './settings';
 import {
+	captionsUnsettled,
 	importView,
 	isVisibilityMode,
 	latestImportRow,
@@ -448,11 +449,11 @@ export async function refreshItemStates(env: YtEnv, items: ItemRow[], now = new 
  * Every picked item has landed: its video is ready (and yt-finalize has had its go at YouTube's
  * thumbnail, which a finished import no longer gets) or it failed.
  */
-export function allPickedSettled(items: Pick<ItemRow, 'selected' | 'state' | 'video_id' | 'thumbnail_state'>[]): boolean {
+export function allPickedSettled(items: Pick<ItemRow, 'selected' | 'state' | 'video_id' | 'thumbnail_state' | 'captions_state' | 'caption_languages' | 'captions_attached'>[]): boolean {
 	const picked = items.filter((i) => Number(i.selected) === 1);
 	return (
 		picked.length > 0 &&
-		picked.every((i) => (i.state === 'ready' && !(i.video_id && i.thumbnail_state === 'pending')) || i.state === 'failed' || i.state === 'imported')
+		picked.every((i) => (i.state === 'ready' && !(i.video_id && i.thumbnail_state === 'pending') && !captionsUnsettled(i)) || i.state === 'failed' || i.state === 'imported')
 	);
 }
 
@@ -545,20 +546,17 @@ export async function startImport(env: YtEnv, who: YtCaller, importId: string, n
 		.first<{ n: number }>();
 	if (!Number(ready?.n ?? 0)) throw new YtHttpError(409, 'nothing_selected', 'Pick at least one video with its file');
 	const captions = Number(row.captions) === 1;
-	await db.batch([
+	const updates = await db.batch<{ id: string }>([
 		db
 			.prepare(`UPDATE yt_import_items SET thumbnail_state = 'pending', updated_at = ? WHERE import_id = ? AND selected = 1 AND thumbnail_state = 'none' AND thumbnail_url IS NOT NULL`)
 			.bind(at, importId),
 		db.prepare(`UPDATE yt_import_playlists SET state = 'pending' WHERE import_id = ? AND selected = 1 AND state = 'none'`).bind(importId),
 		db.prepare(`UPDATE yt_imports SET status = 'importing', error = NULL, updated_at = ? WHERE id = ?`).bind(at, importId),
+		...(captions ? [db
+			.prepare(`UPDATE yt_import_items SET captions_state = 'pending', updated_at = ? WHERE import_id = ? AND selected = 1 AND captions_state IN ('none', 'pending') RETURNING id`)
+			.bind(at, importId)] : []),
 	]);
-	if (captions) {
-		const { results } = await db
-			.prepare(`UPDATE yt_import_items SET captions_state = 'pending', updated_at = ? WHERE import_id = ? AND selected = 1 AND captions_state = 'none' RETURNING id`)
-			.bind(at, importId)
-			.all<{ id: string }>();
-		await enqueueMany(env, (results ?? []).map((r) => ({ kind: 'yt-captions', importId, itemId: r.id }) as YtImportJob));
-	}
+	await enqueueMany(env, (updates[3]?.results ?? []).map((r) => ({ kind: 'yt-captions', importId, itemId: r.id })));
 	logger.info('[YouTubeImport] Started', { importId, picked: Number(ready?.n ?? 0), captions });
 	return importView(db, (await readImportRow(db, importId)) as ImportRow);
 }
@@ -570,15 +568,18 @@ export async function retryItem(env: YtEnv, who: YtCaller, importId: string, ite
 	const db = ytDb(env);
 	const item = await readItemRow(db, importId, itemId);
 	if (!item) throw new YtHttpError(404, YT_IMPORT_ERRORS.notFound, 'Item not found');
-	const stepFailed = item.thumbnail_state === 'failed' || item.captions_state === 'failed';
+	const attachFailed = item.captions_state === 'attach_failed';
+	const stepFailed = item.thumbnail_state === 'failed' || item.captions_state === 'failed' || attachFailed;
 	if (item.state !== 'failed' && !stepFailed) throw new YtHttpError(409, 'not_failed', 'Only a failed item can be tried again');
 	const at = now.toISOString();
 	const fields: Parameters<typeof touchItem>[2] = { attempts: 0 };
 	if (item.state === 'failed') Object.assign(fields, { state: 'selected', selected: 1, error: null });
 	if (item.thumbnail_state === 'failed') fields.thumbnail_state = 'pending';
 	if (item.captions_state === 'failed') fields.captions_state = 'pending';
+	if (attachFailed) fields.captions_state = 'done';
 	await touchItem(db, itemId, fields, at);
 	if (item.captions_state === 'failed') await enqueue(env, { kind: 'yt-captions', importId, itemId });
+	if (attachFailed) await enqueue(env, { kind: 'yt-attach-captions', importId, itemId });
 	if (item.video_id && (item.thumbnail_state === 'failed' || item.state !== 'failed')) await enqueue(env, { kind: 'yt-finalize', importId, itemId });
 	return toItem((await readItemRow(db, importId, itemId)) as ItemRow);
 }
@@ -684,10 +685,12 @@ export async function prepareImportUpload(env: YtEnv, who: YtCaller, channelId: 
 export async function recordImportUpload(env: YtEnv, upload: ImportUpload, videoId: string, now = new Date()): Promise<boolean> {
 	const res = await ytDb(env)
 		.prepare(
-			`UPDATE yt_import_items SET video_id = ?, state = 'uploading', error = NULL, updated_at = ?
+			`UPDATE yt_import_items SET captions_attached = CASE WHEN video_id IS ? THEN captions_attached ELSE NULL END,
+			 captions_state = CASE WHEN video_id IS NOT ? AND captions_state = 'attach_failed' THEN 'done' ELSE captions_state END,
+			 video_id = ?, state = 'uploading', error = NULL, updated_at = ?
 			 WHERE id = ? AND selected = 1 AND state IN ('selected', 'uploading', 'failed')`,
 		)
-		.bind(videoId, now.toISOString(), upload.item.id)
+		.bind(videoId, videoId, videoId, now.toISOString(), upload.item.id)
 		.run();
 	if (!Number(res.meta?.changes ?? 0)) return false;
 	await enqueue(env, { kind: 'yt-finalize', importId: upload.importRow.id, itemId: upload.item.id }, FINALIZE_FIRST_DELAY_S);

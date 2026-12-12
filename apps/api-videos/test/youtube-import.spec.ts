@@ -18,6 +18,7 @@ import { YT_SCOPE_CAPTIONS, YT_SCOPE_READONLY, type YtImportJob } from '@al-umma
 import { SqliteD1 } from './search-sqlite-d1';
 import { MemoryBucket, MemoryQueue, buildApp } from './helpers';
 import { UploadInitiateEndpoint } from '../src/endpoints/video/uploadInitiate';
+import { createYoutubeImportInternalRouter } from '../src/endpoints/youtube-import/youtubeImportInternal';
 import { recordCreatorTermsAcceptance } from '../src/lib/creatorTerms';
 import { decryptToken, encryptToken, pkcePair } from '../src/lib/youtube-import/crypto';
 import { googleClientSecret, readYtSettings, saveYtClientSecret, saveYtSettings, ytReadyConfig, ytSettingsView, YT_SECRET_KEY, YT_SETTINGS_KEY, YtSettingsError } from '../src/lib/youtube-import/settings';
@@ -39,7 +40,7 @@ import {
 	requireYtEnabled,
 	importAvailable,
 } from '../src/lib/youtube-import/service';
-import { handleYtImportBatch, itemFieldsOf, runYtJob, captionStagingKey, retryYtJob, finalizeWaitS, FINALIZE_WAIT_S, FINALIZE_WAIT_SOON_S } from '../src/lib/youtube-import/jobs';
+import { handleYtImportBatch, itemFieldsOf, runYtJob, captionStagingKey, retryYtJob, finalizeWaitS, FINALIZE_WAIT_S, FINALIZE_WAIT_SOON_S, MAX_ATTEMPTS } from '../src/lib/youtube-import/jobs';
 import { sweepYoutubeImports } from '../src/lib/youtube-import/sweep';
 import { eraseYoutubeImports } from '../src/lib/youtube-import/erase';
 import { readImportRow, readItemRows, readPlaylistRows } from '../src/lib/youtube-import/rows';
@@ -276,7 +277,7 @@ describe('YouTube import: finishing a video still on its way', () => {
 	});
 
 	it('keeps the import open until each ready video has had its thumbnail step', () => {
-		const item = (state: string, thumbnail_state: string, video_id: string | null = 'v1') => ({ selected: 1, state, video_id, thumbnail_state });
+		const item = (state: string, thumbnail_state: string, video_id: string | null = 'v1') => ({ selected: 1, state, video_id, thumbnail_state, captions_state: 'none', caption_languages: null, captions_attached: null });
 		assert.equal(allPickedSettled([item('ready', 'pending')]), false, 'yt-finalize still to come: closing would skip it');
 		assert.equal(allPickedSettled([item('ready', 'done'), item('ready', 'failed')]), true);
 		assert.equal(allPickedSettled([item('ready', 'done'), item('failed', 'pending')]), true, 'a failed item never blocks');
@@ -579,6 +580,20 @@ describe('YouTube import: uploads, captions, thumbnails, playlists and the close
 		return listed;
 	}
 
+	async function readyVideo(env: Env, q: TestQueue) {
+		const { importId, byYt } = await listedImport(env, q);
+		const itemId = byYt.ytPUB.id;
+		await saveSelection(env as never, caller, importId, { itemIds: [itemId], playlistIds: [], visibilityMode: 'keep' }, NOW);
+		await saveMatches(env as never, caller, importId, [{ itemId, match: MATCH('video') }], NOW);
+		await startImport(env as never, caller, importId, NOW);
+		const upload = await prepareImportUpload(env as never, caller, CHANNEL, { importId, itemId }, NOW);
+		const videoId = 'video-ready';
+		await env.videos.put(videoId, JSON.stringify({ id: videoId, userId: OWNER, channelId: CHANNEL, uploadStatus: 'ready', thumbnailType: 'custom' }));
+		assert.equal(await recordImportUpload(env as never, upload, videoId, NOW), true);
+		await runYtJob(env as never, q.take('yt-finalize')!.body, undefined, NOW);
+		return { importId, itemId, videoId };
+	}
+
 	it('builds the record fields from YouTube: visibility, schedule, publish date, kids, localizations', async () => {
 		const { env, q } = makeEnv();
 		const { importId, byYt } = await importing(env, q);
@@ -766,7 +781,8 @@ describe('YouTube import: uploads, captions, thumbnails, playlists and the close
 		q.sent.length = 0;
 
 		// Captions: ar and en staged and attached; the automatic track is left out
-		await runYtJob(env as never, { kind: 'yt-captions', importId, itemId: ids.pub }, undefined, NOW);
+		for (const itemId of Object.values(ids)) await runYtJob(env as never, { kind: 'yt-captions', importId, itemId }, undefined, NOW);
+		await runYtJob(env as never, q.take('yt-attach-captions')!.body, undefined, NOW);
 		assert.ok(env.subtitles.store.has(captionStagingKey(importId, 'ytPUB', 'ar')));
 		assert.ok(env.subtitles.store.has(captionStagingKey(importId, 'ytPUB', 'en')));
 		assert.ok(!env.subtitles.store.has(captionStagingKey(importId, 'ytPUB', 'fr')));
@@ -856,6 +872,100 @@ describe('YouTube import: uploads, captions, thumbnails, playlists and the close
 		assert.equal(item.captions_state, 'waiting_quota');
 		const again = q.take('yt-captions')!;
 		assert.ok(again.delaySeconds! >= 60 && again.delaySeconds! <= 43_200, `delay ${again.delaySeconds}`);
+	});
+
+	it('keeps a ready video’s import open for pending, quota-delayed, and staged captions', async () => {
+		const { env, q } = makeEnv();
+		const { importId, videoId } = await readyVideo(env, q);
+		const close = { kind: 'yt-close', importId } as const;
+		const readRow = () => readImportRow(env.SEARCH_DB, importId);
+		await runYtJob(env as never, close, undefined, NOW);
+		assert.equal((await readRow())?.status, 'importing');
+		assert.equal(q.sent.filter(({ body }) => body.kind === 'yt-captions').length, 1, 'the pending download is already queued');
+
+		google.quota = true;
+		await runYtJob(env as never, q.take('yt-captions')!.body, undefined, NOW);
+		await runYtJob(env as never, close, undefined, NOW);
+		assert.equal((await readRow())?.status, 'importing');
+		assert.ok((await readRow())?.refresh_token_enc);
+		const deferred = q.take('yt-captions')!;
+		assert.ok(deferred.delaySeconds);
+		assert.equal(q.take('yt-captions'), null, 'the close job respects the quota wait');
+
+		google.quota = false;
+		await runYtJob(env as never, deferred.body, undefined, NOW);
+		q.take('yt-attach-captions'); // Simulate a missing delivery. The close job recovers it.
+		await runYtJob(env as never, close, undefined, NOW);
+		assert.equal((await readRow())?.status, 'importing');
+		await runYtJob(env as never, q.take('yt-attach-captions')!.body, undefined, NOW);
+		await runYtJob(env as never, close, undefined, NOW);
+		assert.deepEqual(env.videos.read(videoId).subtitleLanguages.sort(), ['ar', 'en']);
+		assert.equal((await readRow())?.status, 'finished');
+	});
+
+	it('retries a failed attachment with backoff and flags the Errors page with a Retry that works after close', async () => {
+		const ingest = 'https://errors.test/ingest';
+		const { env, q } = makeEnv({ ERRORS_INGEST_URL: ingest, INTERNAL_API_KEY: 'test-errors-key' });
+		const { importId, itemId, videoId } = await readyVideo(env, q);
+		await runYtJob(env as never, q.take('yt-captions')!.body, undefined, NOW);
+		const job = q.take('yt-attach-captions')!.body;
+		const key = captionStagingKey(importId, 'ytPUB', 'en');
+		const english = await (await env.subtitles.get(key))!.text();
+		await env.subtitles.delete(key);
+		const posts: Array<{ events?: Array<{ message: string; action: { key: string; retry: { body: YtImportJob } } }> }> = [];
+		const stub = globalThis.fetch;
+		globalThis.fetch = (async (input, init) => {
+			if (input !== ingest) return stub(input, init);
+			posts.push(JSON.parse(String(init?.body)));
+			return json({});
+		}) as typeof fetch;
+		const reports: Promise<unknown>[] = [];
+		const ctx = { waitUntil: (work: Promise<unknown>) => reports.push(work) };
+		const outcomes: string[] = [];
+		const deliver = (attempts: number) => handleYtImportBatch({ messages: [{ body: job, attempts, ack: () => outcomes.push('ack'), retry: (options) => outcomes.push(`retry:${options?.delaySeconds}`) }] }, env as never, ctx);
+		const item = async () => (await readItemRows(env.SEARCH_DB, importId)).find((row) => row.id === itemId)!;
+		await deliver(1);
+		assert.deepEqual(outcomes, ['retry:60']);
+		assert.deepEqual(env.videos.read(videoId).subtitleLanguages, ['ar']);
+		assert.equal((await item()).captions_state, 'done', 'download is complete and still has a pending attachment');
+		await runYtJob(env as never, { kind: 'yt-close', importId }, undefined, NOW);
+		assert.equal((await readImportRow(env.SEARCH_DB, importId))?.status, 'importing');
+		await deliver(MAX_ATTEMPTS);
+		await Promise.all(reports);
+		assert.deepEqual(outcomes, ['retry:60', 'ack']);
+		assert.equal((await item()).captions_state, 'attach_failed');
+		const event = posts.flatMap((post) => post.events ?? [])[0];
+		assert.equal(event?.action.key, `youtube-import:item:${itemId}:caption-attach`);
+		assert.match(event.message, /staged en captions could not be found/);
+		assert.deepEqual(event.action.retry.body, job);
+		await runYtJob(env as never, { kind: 'yt-close', importId }, undefined, NOW);
+		assert.equal((await readImportRow(env.SEARCH_DB, importId))?.status, 'finished');
+		assert.deepEqual(google.revoked, ['rt-1']);
+
+		await env.subtitles.put(key, english);
+		await env.subtitles.delete(captionStagingKey(importId, 'ytPUB', 'ar'));
+		q.sent.length = 0;
+		const response = await createYoutubeImportInternalRouter().request('/retry', { method: 'POST', body: JSON.stringify(event.action.retry.body) }, env as never, ctx as ExecutionContext);
+		assert.equal(response.status, 200);
+		await runYtJob(env as never, q.take('yt-attach-captions')!.body, ctx, NOW);
+		assert.equal((await item()).captions_state, 'done');
+		assert.deepEqual(env.videos.read(videoId).subtitleLanguages.sort(), ['ar', 'en']);
+	});
+
+	it('recovers an idle quota-delayed caption download without closing the import', async () => {
+		const { env, q, db } = makeEnv();
+		const { importId, itemId } = await readyVideo(env, q);
+		db.db.prepare('UPDATE yt_imports SET updated_at = ? WHERE id = ?').run(NOW.toISOString(), importId);
+		db.db.prepare("UPDATE yt_import_items SET state = 'ready', captions_state = 'waiting_quota' WHERE id = ?").run(itemId);
+		db.db.prepare('UPDATE yt_import_items SET updated_at = ? WHERE import_id = ?').run(NOW.toISOString(), importId);
+		q.sent.length = 0;
+		const later = new Date(NOW.getTime() + 15 * 86_400_000);
+		const sweep = await sweepYoutubeImports(env as never, later);
+		assert.equal(sweep.ended, 0);
+		assert.equal(sweep.closeQueued, 1);
+		await runYtJob(env as never, q.take('yt-close')!.body, undefined, later);
+		assert.deepEqual(q.take('yt-captions')?.body, { kind: 'yt-captions', importId, itemId });
+		assert.equal((await readImportRow(env.SEARCH_DB, importId))?.status, 'importing');
 	});
 
 	it('retries with a backoff, then gives up: the step fails for the creator and the admin gets a Retry', async () => {

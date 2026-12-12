@@ -5,9 +5,9 @@
  *   yt-list       one YouTube API page per message: the uploads playlist (videos),
  *                 then the creator's playlists, then each playlist's items; the
  *                 import turns `ready` at the end
- *   yt-captions   an item's caption tracks, staged in the subtitles bucket and
- *                 attached once its video exists
- *   yt-finalize   an item's video: YouTube's thumbnail and the staged captions
+ *   yt-captions          stages an item's caption tracks in the subtitles bucket
+ *   yt-attach-captions   puts the staged tracks on a video once it exists
+ *   yt-finalize          applies YouTube's thumbnail and queues caption attachment if needed
  *   yt-playlists  the picked playlists, recreated once every picked video is here
  *   yt-close      every picked item settled: playlists, token revoked, `finished`,
  *                 the creator told
@@ -59,8 +59,8 @@ import {
 	YtQuotaError,
 	type YtVideoResource,
 } from './google';
-import { accessTokenFor, allPickedSettled, dropToken, enqueue, refreshItemStates, ytDb, type YtEnv } from './service';
-import { countsOf, readImportRow, readItemRow, readItemRows, readPlaylistRows, setImportStatus, touchItem, ytChannelOf, type ImportRow, type ItemRow } from './rows';
+import { accessTokenFor, allPickedSettled, dropToken, enqueue, enqueueMany, refreshItemStates, ytDb, type YtEnv } from './service';
+import { captionLanguagesToAttach, countsOf, readImportRow, readItemRow, readItemRows, readPlaylistRows, setImportStatus, touchItem, ytChannelOf, type ImportRow, type ItemRow } from './rows';
 
 /** Deliveries before a job gives up (the consumer's max_retries is 5: six deliveries). */
 export const MAX_ATTEMPTS = 6;
@@ -73,6 +73,8 @@ export const FINALIZE_WAIT_S = 600;
 /** ...but every minute for its first ten minutes, when most videos turn ready (a short one in seconds). */
 export const FINALIZE_WAIT_SOON_S = 60;
 const FINALIZE_SOON_FOR_MS = 10 * 60_000;
+// A quota delivery is delayed by at most 12 hours. Give the queued delivery time to run before recovering it.
+const CAPTION_DOWNLOAD_STALE_MS = 24 * 3600_000;
 
 /** How long the finishing step waits before looking at a video `ageMs` old again. */
 export function finalizeWaitS(ageMs: number): number {
@@ -94,6 +96,7 @@ export interface YtJobsEnv extends YtEnv {
 type Ctx = ExecutionContextLike | undefined;
 
 export const itemNeedsActionKey = (itemId: string) => `youtube-import:item:${itemId}`;
+export const captionAttachNeedsActionKey = (itemId: string) => `youtube-import:item:${itemId}:caption-attach`;
 export const importNeedsActionKey = (importId: string) => `youtube-import:${importId}`;
 
 interface MessageLike {
@@ -109,6 +112,7 @@ class PermanentError extends Error {}
 const YtImportMessage = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('yt-list'), importId: RecordId, phase: z.enum(['videos', 'playlists', 'playlist-items']), pageToken: z.string().max(4096).optional(), playlistIndex: z.number().int().nonnegative().optional() }),
 	z.object({ kind: z.literal('yt-captions'), importId: RecordId, itemId: RecordId }),
+	z.object({ kind: z.literal('yt-attach-captions'), importId: RecordId, itemId: RecordId }),
 	z.object({ kind: z.literal('yt-finalize'), importId: RecordId, itemId: RecordId }),
 	z.object({ kind: z.literal('yt-playlists'), importId: RecordId }),
 	z.object({ kind: z.literal('yt-close'), importId: RecordId }),
@@ -133,8 +137,13 @@ export async function handleYtImportBatch(batch: { messages: readonly MessageLik
 				msg.retry({ delaySeconds: Math.min(900, 30 * 2 ** msg.attempts) });
 				continue;
 			}
-			await giveUp(env, job, error, ctx);
-			msg.ack();
+			try {
+				await giveUp(env, job, error, ctx);
+				msg.ack();
+			} catch (markError) {
+				logger.error('[YouTubeImport] Could not mark the failed step', { importId: job.importId, error: errorText(markError) });
+				msg.retry({ delaySeconds: Math.min(900, 30 * 2 ** msg.attempts) });
+			}
 		}
 	}
 }
@@ -151,6 +160,8 @@ export async function runYtJob(env: YtJobsEnv, job: YtImportJob, ctx: Ctx, now =
 				return await listStep(env, row, job, now);
 			case 'yt-captions':
 				return await captionsStep(env, row, job.itemId, now);
+			case 'yt-attach-captions':
+				return await attachCaptions(env, row, job.itemId, ctx);
 			case 'yt-finalize':
 				return await finalizeStep(env, row, job.itemId, ctx, now);
 			case 'yt-playlists':
@@ -178,25 +189,37 @@ async function giveUp(env: YtJobsEnv, job: YtImportJob, error: unknown, ctx: Ctx
 	logger.error('[YouTubeImport] Job gave up', { kind: job.kind, importId: job.importId, error: reason });
 	const db = ytDb(env);
 	const itemId = 'itemId' in job ? job.itemId : null;
-	try {
-		if (job.kind === 'yt-list') await setImportStatus(db, job.importId, 'failed', { error: 'listing_failed' });
-		if (job.kind === 'yt-captions' && itemId) await touchItem(db, itemId, { captions_state: 'failed' });
-		if (job.kind === 'yt-finalize' && itemId) {
-			const item = await readItemRow(db, job.importId, itemId);
-			if (item?.thumbnail_state === 'pending') await touchItem(db, itemId, { thumbnail_state: 'failed' });
-		}
-		if (job.kind === 'yt-playlists') await db.prepare(`UPDATE yt_import_playlists SET state = 'failed' WHERE import_id = ? AND selected = 1 AND state = 'pending'`).bind(job.importId).run();
-	} catch (markError) {
-		logger.error('[YouTubeImport] Could not mark the failed step', { importId: job.importId, error: errorText(markError) });
+	if (job.kind === 'yt-list') await setImportStatus(db, job.importId, 'failed', { error: 'listing_failed' });
+	if (job.kind === 'yt-captions') {
+		const item = await readItemRow(db, job.importId, job.itemId);
+		// The download was saved, but the queue could not accept the attachment job.
+		if (item?.captions_state === 'done') job = { ...job, kind: 'yt-attach-captions' };
+		else await db.prepare("UPDATE yt_import_items SET captions_state = 'failed', updated_at = ? WHERE id = ? AND captions_state IN ('pending', 'waiting_quota')")
+			.bind(new Date().toISOString(), job.itemId).run();
 	}
+	if (job.kind === 'yt-attach-captions') {
+		const updated = await db.prepare(`UPDATE yt_import_items SET captions_state = 'attach_failed', updated_at = ?
+			WHERE id = ? AND captions_state IN ('done', 'attach_failed') AND EXISTS (
+				SELECT value FROM json_each(caption_languages) EXCEPT SELECT value FROM json_each(captions_attached)
+			)`)
+			.bind(new Date().toISOString(), job.itemId).run();
+		if (!updated.meta.changes) return;
+	}
+	if (job.kind === 'yt-finalize') {
+		const item = await readItemRow(db, job.importId, job.itemId);
+		if (item?.thumbnail_state === 'pending') await touchItem(db, job.itemId, { thumbnail_state: 'failed' });
+	}
+	if (job.kind === 'yt-playlists') await db.prepare(`UPDATE yt_import_playlists SET state = 'failed' WHERE import_id = ? AND selected = 1 AND state = 'pending'`).bind(job.importId).run();
+	// Needs-action events retain flat arguments. Listing can safely restart from its first page.
+	const retryBody = job.kind === 'yt-list' ? { kind: job.kind, importId: job.importId, phase: 'videos' } : job;
 	reportNeedsAction('api-videos', env as unknown as ErrorReporterEnv, ctx, {
-		key: itemId ? itemNeedsActionKey(itemId) : importNeedsActionKey(job.importId),
+		key: job.kind === 'yt-attach-captions' ? captionAttachNeedsActionKey(job.itemId) : itemId ? itemNeedsActionKey(itemId) : importNeedsActionKey(job.importId),
 		source: 'queue',
-		title: `YouTube import step failed (${job.kind})`,
+		title: job.kind === 'yt-attach-captions' ? 'YouTube import captions could not be attached' : `YouTube import step failed (${job.kind})`,
 		message: reason,
 		itemType: 'channel',
 		itemId: job.importId,
-		retry: { kind: 'service', service: 'api-videos', path: '/internal/youtube-import/retry', body: { job } },
+		retry: { kind: 'service', service: 'api-videos', path: '/internal/youtube-import/retry', body: retryBody },
 		retryLabel: 'Try again',
 		extra: { kind: job.kind, importId: job.importId, ...(itemId ? { itemId } : {}) },
 	});
@@ -204,16 +227,25 @@ async function giveUp(env: YtJobsEnv, job: YtImportJob, error: unknown, ctx: Ctx
 
 /**
  * The admin's Retry of a step that gave up: the failed marks go back to
- * pending and the job runs again through the queue. False when the import is
- * gone or over (nothing left to retry).
+ * pending and the job runs again through the queue. A finished import can retry
+ * an attachment while its staged files are still retained.
  */
 export async function retryYtJob(env: YtJobsEnv, body: unknown, ctx: Ctx): Promise<boolean> {
-	const parsed = YtImportMessage.safeParse((body as { job?: unknown } | null)?.job);
+	const parsed = YtImportMessage.safeParse((body as { job?: unknown } | null)?.job ?? body);
 	if (!parsed.success) return false;
 	const job = parsed.data;
 	const db = ytDb(env);
 	const row = await readImportRow(db, job.importId);
-	if (!row || row.status === 'cancelled' || row.status === 'finished') return false;
+	if (!row || row.status === 'cancelled') return false;
+	if (job.kind === 'yt-attach-captions') {
+		if (!canAttachCaptions(row)) return false;
+		const item = await readItemRow(db, row.id, job.itemId);
+		if (!item?.video_id || !['attach_failed', 'done'].includes(item.captions_state) || !captionLanguagesToAttach(item).length) return false;
+		if (item.captions_state === 'attach_failed') await touchItem(db, item.id, { captions_state: 'done' });
+		await enqueue(env, job);
+		return true;
+	}
+	if (row.status === 'finished') return false;
 	if (job.kind === 'yt-list') await setImportStatus(db, row.id, 'listing');
 	if (job.kind === 'yt-captions') await touchItem(db, job.itemId, { captions_state: 'pending' });
 	if (job.kind === 'yt-finalize') {
@@ -373,7 +405,9 @@ async function captionsStep(env: YtJobsEnv, row: ImportRow, itemId: string, now:
 	if (row.status !== 'importing' || Number(row.captions) !== 1) return;
 	const db = ytDb(env);
 	const item = await readItemRow(db, row.id, itemId);
-	if (!item || item.captions_state === 'done' || item.captions_state === 'none') return;
+	if (!item) return;
+	if (item.captions_state === 'done') return queueCaptionAttach(env, item);
+	if (item.captions_state !== 'pending' && item.captions_state !== 'waiting_quota') return;
 	if (!env.subtitles) throw new Error('The subtitles bucket is not configured');
 	const staged = new Set<string>(JSON.parse(item.caption_languages || '[]'));
 	try {
@@ -403,42 +437,61 @@ async function captionsStep(env: YtJobsEnv, row: ImportRow, itemId: string, now:
 		}
 	} catch (error) {
 		if (error instanceof YtQuotaError) {
-			await touchItem(db, itemId, { captions_state: 'waiting_quota', caption_languages: JSON.stringify([...staged]) });
-			await enqueue(env, { kind: 'yt-captions', importId: row.id, itemId }, secondsUntilQuotaReset(now));
+			const waiting = await db.prepare(`UPDATE yt_import_items SET captions_state = 'waiting_quota', caption_languages = ?, updated_at = ?
+				WHERE id = ? AND captions_state IN ('pending', 'waiting_quota')`)
+				.bind(JSON.stringify([...staged]), now.toISOString(), itemId).run();
+			if (waiting.meta.changes) await enqueue(env, { kind: 'yt-captions', importId: row.id, itemId }, secondsUntilQuotaReset(now));
 			logger.info('[YouTubeImport] Quota spent; captions wait for the reset', { importId: row.id, itemId });
 			return;
 		}
 		throw error;
 	}
-	await touchItem(db, itemId, { captions_state: 'done', caption_languages: JSON.stringify([...staged]) });
+	await db.prepare(`UPDATE yt_import_items SET captions_state = 'done', caption_languages = ?, updated_at = ?
+		WHERE id = ? AND captions_state IN ('pending', 'waiting_quota')`)
+		.bind(JSON.stringify([...staged]), now.toISOString(), itemId).run();
 	const fresh = await readItemRow(db, row.id, itemId);
-	if (fresh?.video_id) await attachCaptions(env, row, fresh);
+	if (fresh) await queueCaptionAttach(env, fresh);
 }
 
-/** Attaches the staged captions not attached yet to the item's video. */
-async function attachCaptions(env: YtJobsEnv, row: ImportRow, item: ItemRow): Promise<void> {
-	if (!env.subtitles || !env.videos || !item.video_id) return;
-	const staged: string[] = JSON.parse(item.caption_languages || '[]');
-	const attached = new Set<string>(JSON.parse(item.captions_attached || '[]'));
-	const todo = staged.filter((l) => !attached.has(l));
-	if (!todo.length) return;
-	const video = await new R2Repository<VideoObject>(env.videos).getObject(item.video_id);
-	if (!video || video.isDeleted) return;
+const canAttachCaptions = (row: ImportRow) => row.status === 'importing' || (row.status === 'finished' && !row.snapshot_purged_at);
+const needsCaptionAttach = (item: ItemRow) => !!item.video_id && item.captions_state === 'done' && captionLanguagesToAttach(item).length > 0;
+
+async function queueCaptionAttach(env: YtJobsEnv, item: ItemRow): Promise<void> {
+	if (needsCaptionAttach(item)) await enqueue(env, { kind: 'yt-attach-captions', importId: item.import_id, itemId: item.id });
+}
+
+/** Attaches only the outstanding tracks. A Retry can use the staged files after the import's token is revoked. */
+async function attachCaptions(env: YtJobsEnv, row: ImportRow, itemId: string, ctx: Ctx): Promise<void> {
+	if (!canAttachCaptions(row)) return;
 	const db = ytDb(env);
+	const item = await readItemRow(db, row.id, itemId);
+	if (!item?.video_id || item.captions_state !== 'done') return;
+	const todo = captionLanguagesToAttach(item);
+	if (!todo.length) return;
+	if (!env.subtitles || !env.videos) throw new Error('Caption attachment storage is not configured');
+	const video = await new R2Repository<VideoObject>(env.videos).getObject(item.video_id);
+	if (!video || video.isDeleted) throw new Error('The video for these captions could not be found');
 	for (const lang of todo) {
 		const object = await env.subtitles.get(captionStagingKey(row.id, item.yt_video_id, lang));
-		if (!object) continue;
+		if (!object) throw new Error(`The staged ${lang} captions could not be found`);
 		const saved = await storeSubtitleTrack({ videos: env.videos, subtitles: env.subtitles }, video, {
 			file: await object.text(),
 			language: lang,
 			userId: row.user_id,
 			apiBaseUrl: (env.Audience ?? '').replace(/\/$/, ''),
 			isDefault: false,
+		}).catch((error: unknown) => {
+			throw new Error(`Could not attach the ${lang} captions: ${errorText(error)}`, { cause: error });
 		});
-		if (saved.status !== 'ok') return;
-		attached.add(lang);
-		await touchItem(db, item.id, { captions_attached: JSON.stringify([...attached]) });
+		if (saved.status !== 'ok') throw new Error(`Could not attach the ${lang} captions to the video (${saved.status})`);
+		await db.prepare(`UPDATE yt_import_items SET captions_attached = json_insert(COALESCE(captions_attached, '[]'), '$[#]', ?), updated_at = ?
+			WHERE id = ? AND video_id = ? AND NOT EXISTS (SELECT 1 FROM json_each(captions_attached) WHERE value = ?)`)
+			.bind(lang, new Date().toISOString(), item.id, item.video_id, lang).run();
 	}
+	const finished = await readItemRow(db, row.id, itemId);
+	if (finished?.video_id !== item.video_id || captionLanguagesToAttach(finished).length) return;
+	if (finished.captions_state === 'attach_failed') await touchItem(db, itemId, { captions_state: 'done' });
+	resolveNeedsAction(env as unknown as ErrorReporterEnv, ctx, [captionAttachNeedsActionKey(itemId)]);
 }
 
 // ---------------------------------------------------------------------------
@@ -474,7 +527,7 @@ async function finalizeStep(env: YtJobsEnv, row: ImportRow, itemId: string, ctx:
 		}
 		await importThumbnail(env, item, video, size);
 	}
-	if (item.captions_state === 'done') await attachCaptions(env, row, item);
+	await queueCaptionAttach(env, item);
 	resolveNeedsAction(env as unknown as ErrorReporterEnv, ctx, [itemNeedsActionKey(itemId)]);
 
 	// Every picked item has its video (or failed): the playlists can be made
@@ -600,7 +653,19 @@ async function closeStep(env: YtJobsEnv, row: ImportRow, now: Date): Promise<voi
 	if (row.status !== 'importing') return;
 	const db = ytDb(env);
 	const items = await refreshItemStates(env, await readItemRows(db, row.id), now);
-	if (!allPickedSettled(items)) return;
+	if (!allPickedSettled(items)) {
+		// The periodic close job also recovers older imports and missed attachment deliveries.
+		const uploaded = items.filter((item) => Number(item.selected) === 1 && item.video_id && item.state !== 'failed' && item.state !== 'imported');
+		const jobs: YtImportJob[] = [];
+		for (const item of uploaded) {
+			if (needsCaptionAttach(item)) jobs.push({ kind: 'yt-attach-captions', importId: row.id, itemId: item.id });
+			else if ((item.captions_state === 'pending' || item.captions_state === 'waiting_quota') && now.getTime() - Date.parse(item.updated_at) >= CAPTION_DOWNLOAD_STALE_MS) {
+				jobs.push({ kind: 'yt-captions', importId: row.id, itemId: item.id });
+			}
+		}
+		await enqueueMany(env, jobs);
+		return;
+	}
 	await playlistsStep(env, row);
 	await finishImport(env, row);
 }
