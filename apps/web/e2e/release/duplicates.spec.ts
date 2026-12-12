@@ -24,9 +24,10 @@ async function setSwitch(enabled: boolean) {
   `);
 }
 
+test.use({ trace: 'off', video: 'off' });
+
 test.describe('Duplicate management on the local stack', () => {
   test.skip(!onLocalStack(), 'Uses the loopback stack to seed historical video and playlist records');
-  test.use({ trace: 'off', video: 'off' });
 
   test('switch visibility, compare exact matches, soft-remove and restore', async ({ browser, ownData }) => {
     test.setTimeout(240_000);
