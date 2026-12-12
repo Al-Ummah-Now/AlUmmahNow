@@ -42,10 +42,12 @@ export function jobQueueFor(env: JobEnv, kind: string): JobQueue | undefined {
 
 /** What a job handler returns: done, or another step to queue (resumable work); `delaySeconds` waits before
  *  that step runs (e.g. until a video finished processing); `note` is why it waits (shown as the job's reason; null clears it).
+ *  `retryError` uses the failure and backoff path with the progress the handler made on this attempt.
  *  `later`: not this delivery's to do (another one may be at work): the same delivery again after so many seconds, unless the
  *  job has moved on by then. The job keeps its current progress. */
 export type JobOutcome =
 	| { dependencyFailed: string; params: Record<string, unknown>; result: Record<string, unknown> }
+	| { retryError: string; params: Record<string, unknown>; result: Record<string, unknown> }
 	| { later: number } | { done: true; result?: Record<string, unknown> } | { done: false; params: Record<string, unknown>; result?: Record<string, unknown>; delaySeconds?: number; note?: string | null };
 export type JobHandler = (env: unknown, job: AdminJob) => Promise<JobOutcome>;
 
@@ -588,6 +590,10 @@ export async function handleAdminJobBatch(
 		let continuationDue: string | null = null;
 		try {
 			const outcome = await handler(env, { ...job, attempts: msg.attempts });
+			if ('retryError' in outcome) {
+				await failAttempt(env, msg, job, outcome.retryError, { claimed: true, claimId, onFailed, progress: outcome });
+				continue;
+			}
 			if ('dependencyFailed' in outcome) {
 				// The upstream video owns the alert and Retry. Keep sidecar progress for
 				// recovery, and acknowledge the delivery without a duplicate DLQ entry.
@@ -672,7 +678,7 @@ async function failAttempt(
 	msg: JobMessage,
 	job: AdminJob,
 	reason: string,
-	opts: { claimed: boolean; claimId?: string; continuationDue?: string | null; onFailed?: (job: AdminJob, error: string) => Promise<void> },
+	opts: { claimed: boolean; claimId?: string; continuationDue?: string | null; onFailed?: (job: AdminJob, error: string) => Promise<void>; progress?: { params: Record<string, unknown>; result: Record<string, unknown> } },
 ): Promise<void> {
 	const last = msg.attempts > ADMIN_JOB_MAX_RETRIES;
 	// A failed continuation send retries the already-saved step on this delivery.
@@ -680,6 +686,7 @@ async function failAttempt(
 	const nowMs = Date.now();
 	const retryAt = Math.max(nowMs + backoffSeconds(msg.attempts) * 1000, opts.continuationDue ? Date.parse(opts.continuationDue) : 0);
 	const delay = Math.ceil((retryAt - nowMs) / 1000);
+	const progress = opts.progress ? { params: JSON.stringify(opts.progress.params), result: JSON.stringify(opts.progress.result) } : {};
 	let unrecorded = false;
 	// The record is the same written once or twice (a transient D1 error is retried in place)
 	const recorded =
@@ -689,7 +696,7 @@ async function failAttempt(
 					setStatus(
 						env,
 						job,
-						last ? { status: 'failed', last_error: reason, finished_at: now(), next_run_at: null } : { status: 'retrying', last_error: reason, next_run_at: new Date(retryAt).toISOString() },
+						{ ...progress, ...(last ? { status: 'failed', last_error: reason, finished_at: now(), next_run_at: null } : { status: 'retrying', last_error: reason, next_run_at: new Date(retryAt).toISOString() }) },
 						{ unlessCancelled: true, ...(opts.claimed ? { ifRunId: opts.claimId } : { ifUpdatedAt: job.updatedAt }) },
 					),
 				).catch(() => {

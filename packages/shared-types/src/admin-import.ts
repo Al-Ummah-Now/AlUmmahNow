@@ -63,6 +63,11 @@ export interface ImportCaptionStatus {
   origin?: 'upload' | 'machine' | 'machine_edited';
 }
 
+export interface ImportCaptionFailure {
+  language: string;
+  reason: string;
+}
+
 /** What the server did with one imported file (api-videos POST /admin/import/status). */
 export interface AdminImportItemStatus {
   videoId: string;
@@ -81,6 +86,7 @@ export interface AdminImportItemStatus {
     done: ImportSidecarPart[];
     /** Sidecars skipped as unusable (the job's own words) */
     warnings: string[];
+    captionFailures?: ImportCaptionFailure[];
   } | null;
   captions: ImportCaptionStatus[];
 }
