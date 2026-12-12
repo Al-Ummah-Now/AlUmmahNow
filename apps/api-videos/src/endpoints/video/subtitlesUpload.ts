@@ -9,11 +9,11 @@ import { Str, Bool } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import R2Repository from '../../lib/r2Repo';
-import { SubtitleFileError, SubtitleService } from '../../lib/subtitles';
+import { SubtitleFileError } from '../../lib/subtitles';
 import { apiError } from '../../lib/api-error';
 import { storeSubtitleTrack, type StoreSubtitleResult } from '../../lib/subtitles/store';
 import Queue, { MessageType } from '../../lib/queue';
-import { VideoObject } from '@al-ummah/shared-types';
+import { normalizeSubtitleLanguage, VideoObject } from '@al-ummah/shared-types';
 import { logger } from '../../lib/logger';
 
 export class SubtitlesUpload extends AuthenticatedRoute {
@@ -124,7 +124,7 @@ export class SubtitlesUpload extends AuthenticatedRoute {
         : rawFile instanceof File
           ? await rawFile.text()
           : '';
-      const language = typeof form['language'] === 'string' ? form['language'].trim() : '';
+      const language = normalizeSubtitleLanguage(form['language']);
       const label = typeof form['label'] === 'string' && form['label'].trim() ? form['label'].trim() : undefined;
       const isDefault = form['isDefault'] === 'true' || form['isDefault'] === '1';
 
@@ -139,20 +139,8 @@ export class SubtitlesUpload extends AuthenticatedRoute {
       }
 
       // Initialize services
-      const subtitleService = new SubtitleService();
       const videoRepo = new R2Repository<VideoObject>(c.env.videos);
       const subtitleBucket = c.env.subtitles;
-
-      // Validate language
-      if (!subtitleService.validateLanguage(language)) {
-        return c.json(
-          {
-            success: false,
-            error: `Unsupported language: ${language}. Supported languages: ar, en, ur, fr, id, tr, ms, bn, de, es`,
-          },
-          400
-        );
-      }
 
       // Get video
       const video = await videoRepo.getObject(videoId);

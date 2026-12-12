@@ -525,7 +525,7 @@ export async function requestTranslationJob(
 	now = new Date(),
 ): Promise<RequestOutcome> {
 	const { video } = input;
-	if (input.sourceLanguage === input.language) throw new CaptionJobHttpError(400, 'same_language');
+	if (input.sourceLanguage.split('-')[0] === input.language) throw new CaptionJobHttpError(400, 'same_language');
 	const settings = await readCaptionSettings(env);
 	if (!settings.translation.enabled) throw new CaptionJobHttpError(503, 'translation_paused');
 	if (!isOfferedTargetLanguage(settings, input.language)) throw new CaptionJobHttpError(400, 'language_not_offered', { language: input.language });
@@ -650,10 +650,10 @@ async function readPublishedSource(env: CaptionJobsEnv, videoId: string, languag
 	} catch {
 		tracks = [];
 	}
-	const track = tracks.find((t) => t.language === language);
+	const track = tracks.find((t) => t.language === language) ?? tracks.find((t) => t.language.toLowerCase() === language);
 	if (!track || (track.status && track.status !== 'ready')) throw new CaptionJobHttpError(404, 'source_missing');
 	if (track.machineTranslation) throw new CaptionJobHttpError(409, 'source_is_translation');
-	const file = await subtitleObject(env, `${videoId}/${language}.vtt`);
+	const file = await subtitleObject(env, `${videoId}/${track.language}.vtt`);
 	const vtt = file ? await file.text() : '';
 	if (!captionCuesFromVtt(vtt).length) throw new CaptionJobHttpError(404, 'source_missing');
 	const version = Number.isInteger(track.version) && track.version! >= 1 ? track.version! : 1;

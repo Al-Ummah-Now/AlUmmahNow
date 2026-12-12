@@ -90,6 +90,12 @@ const translate = (env: CaptionJobsEnv, over: Partial<{ language: string; replac
 	requestTranslationJob(env, { video: video(), userId: 'alice', sourceLanguage: 'ar', language: over.language ?? 'en', replace: over.replace ?? false, waive: over.waive }, NOV);
 
 describe('the source of a translation (TA-20)', () => {
+	it('reads a legacy mixed-case regional key for a normalized translation request', async () => {
+		const { env, asEnv } = await setup({ published: { vtt: SIDECAR_VTT, track: { language: 'ar-EG-orig' } } });
+		await env.subtitles.put('v1/ar-EG-orig.vtt', SIDECAR_VTT);
+		const result = await resolveTranslationSource(asEnv, 'v1', 'ar-eg-orig');
+		assert.equal(result.source, 'published');
+	});
 	it('a draft wins over the published track', async () => {
 		const { env, asEnv } = await setup({ draft: sourceDraft(), published: { vtt: SIDECAR_VTT } });
 		assert.deepEqual(await resolveTranslationSource(asEnv, 'v1', 'ar'), { source: 'draft', version: 3 });

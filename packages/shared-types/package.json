@@ -9,6 +9,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./subtitle-parser": {
+      "types": "./dist/subtitle-parser/index.d.ts",
+      "default": "./dist/subtitle-parser/index.js"
+    },
     "./error-trail": {
       "types": "./dist/error-reporting/trail.d.ts",
       "default": "./dist/error-reporting/trail.js"

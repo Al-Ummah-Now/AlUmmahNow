@@ -19,7 +19,7 @@
  * custom one already set; captions go through the subtitle store (converted to WebVTT).
  */
 import type { AdminJob, ImportCaptionFailure, VideoObject, VideoR2State } from '@al-ummah/shared-types';
-import { reportNeedsAction, resolveNeedsAction, withStorageRetry, type ErrorReporterEnv } from '@al-ummah/shared-types';
+import { MAX_SUBTITLE_FILE_SIZE, normalizeSubtitleLanguage, reportNeedsAction, resolveNeedsAction, withStorageRetry, type ErrorReporterEnv } from '@al-ummah/shared-types';
 import R2Repository from '../r2Repo';
 import { patchVideo } from '../videoWrites';
 import { storeSubtitleTrack } from '../subtitles/store';
@@ -42,10 +42,8 @@ const PROCESSING_FAILED = 'The video failed to process, so its chapters, thumbna
 const PROCESSING_WAIT_EXPIRED = 'The video is still not processed after 12 hours';
 
 export const MAX_CAPTION_TRACKS = 20;
-export const MAX_CAPTION_CHARS = 2 * 1024 * 1024;
 export const MAX_CHAPTERS_CHARS = 64 * 1024;
 export const MAX_THUMBNAIL_BYTES = 6 * 1024 * 1024;
-const LANGUAGE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/;
 
 export interface ImportSidecars {
 	captions?: Array<{ language: string; label?: string; content: string; isDefault?: boolean }>;
@@ -81,7 +79,7 @@ export interface AttachEnv extends JobEnv, PlaylistEnv {
 }
 
 /** Validates the sidecars; the error names the first problem. */
-export function validateSidecars(input: unknown): { ok: true; value: ImportSidecars } | { ok: false; error: string; code?: 'thumbnail_unreadable' } {
+export function validateSidecars(input: unknown): { ok: true; value: ImportSidecars } | { ok: false; error: string; code?: 'thumbnail_unreadable' | 'invalid_caption' } {
 	if (!input || typeof input !== 'object' || Array.isArray(input)) return { ok: false, error: 'A JSON object is required' };
 	const b = input as Record<string, unknown>;
 	const value: ImportSidecars = {};
@@ -90,12 +88,12 @@ export function validateSidecars(input: unknown): { ok: true; value: ImportSidec
 		const seen = new Set<string>();
 		value.captions = [];
 		for (const raw of b.captions as Array<Record<string, unknown>>) {
-			const language = typeof raw?.language === 'string' ? raw.language : '';
-			if (!LANGUAGE.test(language)) return { ok: false, error: 'each caption track needs a language code (e.g. ar, en)' };
+			const language = normalizeSubtitleLanguage(raw?.language);
+			if (!language) return { ok: false, error: 'each caption track needs a language code (e.g. ar, en)' };
 			if (seen.has(language)) return { ok: false, error: `two caption tracks for ${language}` };
 			seen.add(language);
 			if (typeof raw.content !== 'string') return { ok: false, error: `the ${language} captions must be text` };
-			if (raw.content.length > MAX_CAPTION_CHARS) return { ok: false, error: `the ${language} captions exceed the limit of ${MAX_CAPTION_CHARS} characters` };
+			if (new TextEncoder().encode(raw.content).length > MAX_SUBTITLE_FILE_SIZE) return { ok: false, code: 'invalid_caption', error: `the ${language} captions exceed the limit of ${MAX_SUBTITLE_FILE_SIZE} UTF-8 bytes` };
 			if (!raw.content.trim()) return { ok: false, error: `the ${language} captions are empty or contain only whitespace` };
 			value.captions.push({
 				language,

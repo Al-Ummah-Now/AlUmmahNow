@@ -1,5 +1,6 @@
 'use client';
 
+import { normalizeSubtitleLanguage } from '@al-ummah/shared-types/subtitle-parser';
 import { getApiUrl } from '@/lib/runtime-config';
 import { fetchClientAuthInfo } from '@/lib/auth/client-token';
 import { logger } from '@/lib/logger-client';
@@ -92,7 +93,7 @@ export async function uploadSubtitleDirect(
     const body = await uploadFileDirect<{ success?: boolean; data?: { track?: ApiSubtitleTrack } }>(
       `/api/videos/${safeVideoId}/subtitles`,
       file,
-      { method: 'POST', field: 'subtitle', channelId, fields: { language, isDefault: String(isDefault) } },
+      { method: 'POST', field: 'subtitle', channelId, fields: { language: normalizeSubtitleLanguage(language) ?? '', isDefault: String(isDefault) } },
     );
     return {
       success: !!body?.success,

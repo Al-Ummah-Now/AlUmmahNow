@@ -32,6 +32,7 @@
  */
 import type { Logger } from '@al-ummah/logger';
 import {
+  isSubtitleLanguageTag,
   MessageType,
   TRANSLATE_CONTEXT_CUES,
   batchMaskedCues,
@@ -138,7 +139,7 @@ export function isCaptionTranslatePayload(p: unknown): p is CaptionTranslatePayl
     typeof x.videoId === 'string' &&
     SAFE_VIDEO_ID.test(x.videoId) &&
     typeof x.sourceLanguage === 'string' &&
-    LANGUAGE.test(x.sourceLanguage) &&
+    isSubtitleLanguageTag(x.sourceLanguage) &&
     typeof x.language === 'string' &&
     LANGUAGE.test(x.language) &&
     x.language !== x.sourceLanguage &&

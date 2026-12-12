@@ -73,7 +73,8 @@ export interface CaptionDraft {
 }
 
 export const CAPTION_LIMITS = {
-  cues: 6000,
+  // Even the shortest valid cue in a 1 MiB sidecar takes at least 16 bytes.
+  cues: 65_536,
   segmentsPerCue: 24,
   textChars: 1000,
   /** All text of a draft together (a long video's transcript is far below this) */

@@ -139,7 +139,7 @@ export class SubtitleService {
    */
   getTextDirection(language: string): 'ltr' | 'rtl' {
     const languageInfo = SUPPORTED_SUBTITLE_LANGUAGES.find(
-      (lang) => lang.code === language
+      (lang) => lang.code === language.split('-')[0]
     );
     return languageInfo?.dir || 'ltr';
   }
@@ -168,7 +168,7 @@ export class SubtitleService {
   addTrack(metadata: SubtitleMetadata, track: SubtitleTrack): SubtitleMetadata {
     // Remove existing track for same language if present
     const filteredTracks = metadata.tracks.filter(
-      (t) => t.language !== track.language
+      (t) => t.language.toLowerCase() !== track.language.toLowerCase()
     );
 
     return {

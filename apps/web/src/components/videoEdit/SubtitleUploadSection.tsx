@@ -193,7 +193,7 @@ export default function SubtitleUploadSection({
           type="button"
           data-testid="subtitle-add"
           onClick={() => setIsModalOpen(true)}
-          disabled={isLoading || existingLanguages.length >= 10}
+          disabled={isLoading}
           className="
             w-full
             sm:w-auto

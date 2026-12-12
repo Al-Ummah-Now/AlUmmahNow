@@ -9,12 +9,13 @@
  * attribution inside the file; this route only passes the file through, same origin, so Studio can
  * fetch it with the session and save it under the API's attachment name. Never cached.
  */
+import { isSubtitleLanguageTag } from '@al-ummah/shared-types';
 import { buildApiUrl } from '@/lib/api/api-client';
 import { getServerAuthContext } from '@/lib/api/server-auth';
 import { logger } from '@/lib/logger-server';
 
 const VIDEO_ID = /^[A-Za-z0-9_-]{1,80}$/;
-const FILE = /^([A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})?)\.(vtt|srt)$/;
+const FILE = /^([^.]+)\.(vtt|srt)$/;
 const NO_STORE = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' };
 /** The API's attachment header (its names are already reduced to [\w.-]) */
 const DISPOSITION = /^attachment; filename="[\w.-]{1,160}"$/;
@@ -27,7 +28,7 @@ function status(code: number, text: string): Response {
 export async function GET(_request: Request, { params }: { params: Promise<{ videoId: string; source: string; file: string }> }): Promise<Response> {
   const { videoId, source, file } = await params;
   const match = FILE.exec(file);
-  if (!VIDEO_ID.test(videoId) || (source !== 'track' && source !== 'draft') || !match) return status(404, 'Not found');
+  if (!VIDEO_ID.test(videoId) || (source !== 'track' && source !== 'draft') || !match || !isSubtitleLanguageTag(match[1])) return status(404, 'Not found');
   const [, language, format] = match as unknown as [string, string, 'vtt' | 'srt'];
 
   const auth = await getServerAuthContext();
