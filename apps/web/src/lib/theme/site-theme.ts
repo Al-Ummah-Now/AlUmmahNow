@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { DEFAULT_SITE_THEME, isBuiltInSiteTheme, resolveSiteTheme, type PublicSiteTheme } from '@al-ummah/shared-types';
 import { logger } from '@/lib/logger';
 import { safeSameOriginPath } from '@/lib/security/safe-input';
@@ -346,7 +347,7 @@ export async function packageCss(url: string, id: string): Promise<string | null
  * A build-time theme, used by the demo workers, wins. A read that does not answer with a theme that
  * can render (slow, down, partial, unsafe) renders the last theme (LAST_GOOD_MS), else Fawanees.
  */
-export async function getSiteTheme(): Promise<ActiveSiteTheme> {
+export const getSiteTheme = cache(async (): Promise<ActiveSiteTheme> => {
   const pinned = process.env.NEXT_PUBLIC_ACTIVE_THEME;
   if (pinned) return { id: resolveSiteTheme(pinned), css: null };
   const adminApi = process.env.ADMIN_API_URL;
@@ -375,12 +376,21 @@ export async function getSiteTheme(): Promise<ActiveSiteTheme> {
     if (Date.now() - known.at >= TTL_SECONDS * 1000) refresh();
     return known.theme;
   }
-  // Nothing kept here: the page waits TIMEOUT_MS at most, and the next one has an answer
-  const theme = await readTheme(adminApi, TIMEOUT_MS);
-  if (lastGood && lastGood !== known) at.after(keep(at.cache, adminApi, lastGood));
-  else refresh();
-  return theme;
-}
+  // A cold read may outlive the first paint. Keep that same request alive to warm
+  // the colo instead of aborting it at the render deadline and starting it again.
+  const reading = readTheme(adminApi, REFRESH_TIMEOUT_MS);
+  at.after(reading.then(async () => {
+    if (lastGood && lastGood !== known) await keep(at.cache, adminApi, lastGood);
+  }));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([reading, new Promise<ActiveSiteTheme>((resolve) => {
+      timer = setTimeout(() => resolve(fallback), TIMEOUT_MS);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+});
 
 async function readAndKeep(cache: EdgeCache, adminApi: string): Promise<void> {
   const before = lastGood;

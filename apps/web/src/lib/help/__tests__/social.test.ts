@@ -36,11 +36,25 @@ describe('Help names only the social networks that are on', () => {
 
 describe('getHelpNetworks', () => {
   const originalFetch = global.fetch;
-  afterEach(() => { global.fetch = originalFetch; });
+  afterEach(() => { global.fetch = originalFetch; jest.restoreAllMocks(); });
 
   it('reads the current public network list and keeps supported networks', async () => {
-    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ networks: ['telegram', 'unknown'] }) });
+    const now = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+    const response = (networks: unknown[], policy: string, age = '0') => ({
+      ok: true, headers: new Headers({ 'cache-control': policy, age }), json: async () => ({ networks }),
+    });
+    global.fetch = jest.fn()
+      .mockResolvedValueOnce(response(['telegram', 'unknown'], 'public, max-age=300', '299'))
+      .mockResolvedValueOnce(response([], 'no-store'))
+      .mockResolvedValueOnce(response(['mastodon'], 'public, max-age=300'));
     expect(await getHelpNetworks()).toEqual(['telegram']);
-    expect(global.fetch).toHaveBeenCalledWith(expect.stringMatching(/\/api\/social\/networks$/), { cache: 'no-store' });
+    expect(await getHelpNetworks()).toEqual(['telegram']);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    clock.mockReturnValue(now + 1000);
+    expect(await getHelpNetworks()).toEqual([]);
+    expect(await getHelpNetworks()).toEqual(['mastodon']);
+    expect(global.fetch).toHaveBeenCalledTimes(3);
+    expect(global.fetch).toHaveBeenCalledWith(expect.stringMatching(/\/api\/social\/networks$/), { cache: 'no-store', credentials: 'omit' });
   });
 });

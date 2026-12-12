@@ -8,6 +8,7 @@ import { ChannelDesignScope } from './ChannelDesignScope';
 
 /** A channel page in its published design (wiki AUN-CHANNEL-DESIGN §6); the site's design otherwise. */
 export async function ChannelDesign({ channel, children }: { channel: Channel & { design?: ChannelDesignSummary | null }; children: React.ReactNode }) {
+  if (!channel.design) return <>{children}</>;
   const site = await getSiteTheme();
   const design = await loadChannelDesignForPage(channel, site);
   if (!design) return <>{children}</>;

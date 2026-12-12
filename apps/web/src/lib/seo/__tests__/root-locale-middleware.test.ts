@@ -28,3 +28,24 @@ describe('root redirect in the middleware', () => {
     expect(res?.headers.get('vary')).toBe('Cookie, Accept-Language');
   });
 });
+
+it('returns the page routing response while the visit POST is still pending', async () => {
+  const previous = process.env.API_URL;
+  process.env.API_URL = 'http://localhost:3086';
+  let finish!: (response: Response) => void;
+  const post = jest.spyOn(global, 'fetch').mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+  const pending: Promise<unknown>[] = [];
+  try {
+    const request = new NextRequest('http://localhost:3001/en/video/abc', { headers: { accept: 'text/html', 'user-agent': 'Mozilla/5.0' } });
+    const res = await middleware(request, { waitUntil: (p: Promise<unknown>) => pending.push(p) } as never);
+    expect(res.status).toBe(200);
+    expect(post).toHaveBeenCalledWith('http://localhost:3086/api/analytics/events', expect.objectContaining({ method: 'POST' }));
+    expect(pending).toHaveLength(1);
+  } finally {
+    finish(new Response(null, { status: 202 }));
+    await Promise.all(pending);
+    post.mockRestore();
+    if (previous === undefined) delete process.env.API_URL;
+    else process.env.API_URL = previous;
+  }
+});

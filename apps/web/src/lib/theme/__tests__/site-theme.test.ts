@@ -242,9 +242,11 @@ describe('getSiteTheme', () => {
     });
 
     it('the first read of all waits a little, then the data centre keeps what came after', async () => {
-      jest.spyOn(global, 'fetch').mockRejectedValueOnce(new DOMException('timed out', 'TimeoutError'));
-      answerLater({ theme: 'nahas' });
+      let finish!: (response: Response) => void;
+      const fetch = jest.spyOn(global, 'fetch').mockClear().mockReturnValue(new Promise((resolve) => { finish = resolve; }));
       await expect(getSiteTheme()).resolves.toEqual(fawanees);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      finish(Response.json({ theme: 'nahas' }));
       await settled();
       newIsolate();
       await expect(getSiteTheme()).resolves.toEqual({ id: 'nahas', css: null });
@@ -271,7 +273,7 @@ describe('getSiteTheme', () => {
 
     const timeout = () => new DOMException('timed out', 'TimeoutError');
 
-    it('an expired entry does not stop the read after the page, and is not kept again', async () => {
+    it('an expired entry is not kept again after a failed cold read', async () => {
       store.set(KEY, JSON.stringify({ theme: { id: 'nahas', css: null }, at: Date.now() - 25 * 3600_000 }));
       const before = store.get(KEY);
       jest.spyOn(global, 'fetch').mockRejectedValueOnce(timeout());
@@ -328,21 +330,11 @@ describe('getSiteTheme', () => {
       expect(mockWaits).toEqual([]);
     });
 
-    it('a cold first read starts one background read, however many pages wait', async () => {
-      const t0 = 1_800_000_000_000;
-      let ms = 0;
-      jest.spyOn(Date, 'now').mockImplementation(() => t0 + ms);
+    it('each failed cold render does one read and leaves no value in the colo', async () => {
       const spy = jest.spyOn(global, 'fetch').mockClear().mockRejectedValue(timeout());
-      // Each page reads once; one read after them, and the next only after both its time limits
       await Promise.all([getSiteTheme(), getSiteTheme(), getSiteTheme()]);
-      expect(spy).toHaveBeenCalledTimes(4);
-      await settled();
-      ms = 6_900;
-      await getSiteTheme();
-      expect(spy).toHaveBeenCalledTimes(5);
-      ms = 7_100;
-      await getSiteTheme();
-      expect(spy).toHaveBeenCalledTimes(7);
+      expect(spy).toHaveBeenCalledTimes(3);
+      expect(store.size).toBe(0);
       await settled();
     });
 

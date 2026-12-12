@@ -1,6 +1,6 @@
 'use client';
-/** The social networks Help may name (read on the server per request, lib/help/social-server.ts), and t.help adapted to them. */
-import { createContext, useContext, useMemo, type ReactNode } from 'react';
+/** The social networks Help may name (read from the public list, lib/help/social-server.ts), and t.help adapted to them. */
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { HelpTranslations, SocialNetwork } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
 import { helpForNetworks } from '@/lib/help/social';
@@ -9,6 +9,17 @@ const HelpNetworksContext = createContext<readonly SocialNetwork[]>([]);
 
 export function HelpNetworksProvider({ networks, children }: { networks: readonly SocialNetwork[]; children: ReactNode }) {
   return <HelpNetworksContext.Provider value={networks}>{children}</HelpNetworksContext.Provider>;
+}
+
+// Keep the search input mounted while its optional social entries arrive.
+export function HelpSearchNetworks({ pending, children }: { pending: Promise<SocialNetwork[]>; children: ReactNode }) {
+  const [networks, setNetworks] = useState<SocialNetwork[]>([]);
+  useEffect(() => {
+    let current = true;
+    pending.then((names) => { if (current) setNetworks(names); });
+    return () => { current = false; };
+  }, [pending]);
+  return <HelpNetworksProvider networks={networks}>{children}</HelpNetworksProvider>;
 }
 
 /** t.help with the Social topic naming only the networks that are on */

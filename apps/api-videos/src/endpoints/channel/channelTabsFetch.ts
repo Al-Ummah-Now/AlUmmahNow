@@ -2,8 +2,11 @@ import { Str } from "../../lib/chanfana-params";
 import { z } from "zod";
 import { ChannelTabConfig as BusinessChannelTabConfig, Channel as BusinessChannel, ResponseError } from "../../lib/types";
 import R2Repository from "../../lib/r2Repo";
-import { DEFAULT_CHANNEL_TABS } from '@al-ummah/shared-types';
+import { channelRoleOf, DEFAULT_CHANNEL_TABS } from '@al-ummah/shared-types';
 import { OptionalAuthRoute, AppContext } from "../../base";
+import { ownerSeesSuspendedChannel } from "../../lib/visibility";
+import { edgeCacheUrl } from "../../lib/edge-cache";
+import { waitUntilOf } from "../../lib/search/ownership";
 import { channelTabCounts } from "../../lib/channelTabCounts";
 
 export class ChannelTabsFetch extends OptionalAuthRoute {
@@ -56,7 +59,7 @@ export class ChannelTabsFetch extends OptionalAuthRoute {
 			const { id } = request.params;
 
 			// The channel (it must exist) and its tab configuration, read together
-			type ChannelType = z.infer<typeof BusinessChannel>;
+			type ChannelType = z.infer<typeof BusinessChannel> & { isSuspended?: boolean };
 			type ChannelTabConfigType = z.infer<typeof BusinessChannelTabConfig>;
 			const channelRepository = new R2Repository<ChannelType>(c.env.channels);
 			const tabsRepository = new R2Repository<ChannelTabConfigType>(c.env.channel_tabs);
@@ -64,11 +67,17 @@ export class ChannelTabsFetch extends OptionalAuthRoute {
 			const [channel, stored, counts] = await Promise.all([
 				channelRepository.getObject(id),
 				tabsRepository.getObject(`channel-tabs/${id}`),
-				channelTabCounts(c.env as never, id),
+				channelTabCounts(c.env as never, id, {
+					url: edgeCacheUrl(c.req.url, `featured-channel-count/${encodeURIComponent(id)}`),
+					waitUntil: waitUntilOf(c as never),
+				}),
 			]);
 			let config = stored;
 
-			if (!channel) {
+			const viewer = this.getUserId(c);
+			if (!channel || channel.isDeleted ||
+				((channel.isHidden || channel.isSuspended) && !ownerSeesSuspendedChannel(channel, viewer)) ||
+				(channel.isPrivate && !channelRoleOf(channel, viewer))) {
 				return c.json(
 					{
 						success: false,

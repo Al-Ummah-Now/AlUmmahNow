@@ -2,8 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { HELP_AR, HELP_EN, joinMeta } from '@al-ummah/shared-types';
 import { HelpTopicPage } from '@/components/help/HelpTopicPage';
-import { HelpNetworksProvider } from '@/components/help/HelpNetworks';
-import { getHelpNetworks } from '@/lib/help/social-server';
+import { HelpNetworkContent } from '@/components/help/HelpNetworkContent';
 import { helpTopicExists } from '@/lib/help/features-server';
 import { isHelpTopic } from '@/lib/help/content';
 import { notFoundMetadata } from '@/lib/seo/not-found-metadata';
@@ -21,10 +20,10 @@ export default async function HelpTopicRoute({ params }: { params: Params }) {
   const { topic } = await params;
   if (!isHelpTopic(topic) || !(await helpTopicExists(topic))) notFound();
   // Only the Social topic and the search read the network list
-  const networks = await getHelpNetworks();
+  if (topic !== 'social') return <HelpTopicPage topic={topic} />;
   return (
-    <HelpNetworksProvider networks={networks}>
+    <HelpNetworkContent>
       <HelpTopicPage topic={topic} />
-    </HelpNetworksProvider>
+    </HelpNetworkContent>
   );
 }
