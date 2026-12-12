@@ -14,7 +14,7 @@ import { eligibleDuplicateVideo, removeDuplicateEvidence, type EvidenceVideo } f
 import { duplicateActorMayWork, type DuplicateJobEnv } from './jobs';
 import { DuplicateVideoBusy, withDuplicateVideoLeases } from './leases';
 import { reverseDuplicatePlaylistTransfers, transferDuplicatePlaylist } from './playlist-transfer';
-import { readDuplicateChannel } from './access';
+import { duplicateChannelRole, readDuplicateChannel } from './access';
 import { reverseDuplicateMetadata, transferDuplicateMetadata } from './metadata-transfer';
 
 export const DUPLICATE_REMOVE = 'duplicates.remove';
@@ -113,6 +113,10 @@ export async function runDuplicateRemovalStep(env: RemovalEnv, job: AdminJob): P
       if (!source || !keeper || source.channelId !== move.channelId || keeper.channelId !== move.channelId ||
         !(await readDuplicateChannel(env, move.channelId))) return fail('not_found', processed);
       if (!staff && !(await canOnVideo(env, source, job.actorId, 'video.delete'))) return fail('forbidden', processed);
+      if (!staff && job.kind === DUPLICATE_BULK_REMOVE) {
+        const role = await duplicateChannelRole(env, move.channelId, job.actorId);
+        if (role !== 'owner' && role !== 'admin') return fail('forbidden', processed);
+      }
       const journal = row?.job_id === job.id
         ? JSON.parse(row.journal_json) as RemovalJournal : { date: new Date().toISOString(), staff };
       const finishedRemoval = row?.job_id === job.id && source.isDeleted === true && (

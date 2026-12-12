@@ -8,6 +8,7 @@ import { apiError } from '../lib/api-error';
 import { createJob, getJob, listJobs } from '../lib/admin/jobs';
 import { hex, sha256 } from '../lib/attestation/encoding';
 import { dismissDuplicateGroup, readDuplicateGroup, readDuplicateGroups, setDuplicateKeeper, type DuplicateActor } from '../lib/duplicates/groups';
+import { duplicateDecision } from '../lib/duplicates/decision-request';
 import { toDuplicateJob } from '../lib/duplicates/jobs';
 import {
   DuplicateRequestError, listDuplicateTrash, previewDuplicateBulk, requestDuplicateBulk,
@@ -71,23 +72,34 @@ app.get('/groups/:groupId', async (c) => {
   return group ? ok(c, group) : apiError(c, 404, 'not_found');
 });
 app.post('/groups/:groupId/keep', async (c) => {
-  key(c);
   const input = parse(duplicateKeepSchema, await body(c));
-  const group = await readDuplicateGroup(c.env, actor(c), c.req.param('groupId'), false);
-  if (!group || input.keeperId && !group.members.some(({ id }) => id === input.keeperId)) return apiError(c, 404, 'not_found');
-  if (group.crossChannel) return apiError(c, 403, 'forbidden');
-  if (group.revision !== input.revision || !(await setDuplicateKeeper(c.env, group, input.keeperId))) return apiError(c, 409, 'stale_revision');
-  const saved = await readDuplicateGroup(c.env, actor(c), group.id);
-  return saved ? ok(c, saved) : apiError(c, 404, 'not_found');
+  const groupId = c.req.param('groupId');
+  const result = await duplicateDecision(c.env, actor(c), 'keep', groupId, key(c), input, async () => {
+    const group = await readDuplicateGroup(c.env, actor(c), groupId, false);
+    if (!group || input.keeperId && !group.members.some(({ id }) => id === input.keeperId)) {
+      throw new DuplicateRequestError(404, 'not_found');
+    }
+    if (group.crossChannel) throw new DuplicateRequestError(403, 'forbidden');
+    if (group.revision !== input.revision || !(await setDuplicateKeeper(c.env, group, input.keeperId))) {
+      throw new DuplicateRequestError(409, 'stale_revision');
+    }
+    const saved = await readDuplicateGroup(c.env, actor(c), group.id);
+    if (!saved) throw new DuplicateRequestError(404, 'not_found');
+    return saved;
+  });
+  return ok(c, result);
 });
 app.post('/groups/:groupId/dismiss', async (c) => {
-  key(c);
   const input = parse(duplicateDismissSchema, await body(c));
-  const group = await readDuplicateGroup(c.env, actor(c), c.req.param('groupId'), false);
-  if (!group) return apiError(c, 404, 'not_found');
-  if (group.revision !== input.revision) return apiError(c, 409, 'stale_revision');
-  await dismissDuplicateGroup(c.env, group);
-  return ok(c, { groupId: group.id });
+  const groupId = c.req.param('groupId');
+  const result = await duplicateDecision(c.env, actor(c), 'dismiss', groupId, key(c), input, async () => {
+    const group = await readDuplicateGroup(c.env, actor(c), groupId, false);
+    if (!group) throw new DuplicateRequestError(404, 'not_found');
+    if (group.revision !== input.revision) throw new DuplicateRequestError(409, 'stale_revision');
+    await dismissDuplicateGroup(c.env, group);
+    return { groupId: group.id };
+  });
+  return ok(c, result);
 });
 app.post('/groups/:groupId/remove', async (c) => {
   requireStaffRemoval(c);
