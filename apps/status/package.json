@@ -8,7 +8,7 @@
     "dev": "wrangler dev --config wrangler.qa.jsonc --port 3095",
     "deploy:qa": "wrangler deploy --config wrangler.qa.jsonc",
     "type-check": "tsc --noEmit",
-    "test": "tsx --conditions=import --test test/*.test.ts",
+    "test": "tsx --test test/*.test.ts",
     "lint": "eslint src test --ext .ts"
   },
   "dependencies": {
