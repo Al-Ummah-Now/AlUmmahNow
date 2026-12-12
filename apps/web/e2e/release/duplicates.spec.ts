@@ -180,7 +180,6 @@ test.describe('Duplicate management on the local stack', () => {
         DELETE FROM duplicate_groups WHERE channel_id = ${idSql(channel)}
           OR id IN (SELECT group_id FROM duplicate_group_members WHERE video_id IN (${ids}));
         DELETE FROM duplicate_group_members WHERE video_id IN (${ids});
-        DELETE FROM duplicate_pairs WHERE left_id IN (${ids}) OR right_id IN (${ids});
         DELETE FROM duplicate_evidence WHERE video_id IN (${ids});
         DELETE FROM duplicate_removals WHERE video_id IN (${ids});
         DELETE FROM duplicate_playlist_journal WHERE video_id IN (${ids});
