@@ -54,6 +54,11 @@ export const JOB_KIND_LABEL: Record<AdminJobKind, MessageKey> = {
   'support.payout-status': 'adminJobs.kinds.supportPayoutStatus',
   'jobs.retry-failed': 'adminJobs.kinds.jobsRetryFailed',
   'help.sync': 'adminJobs.kinds.helpSync',
+  'duplicates.scan': 'adminJobs.kinds.duplicatesScan',
+  'duplicates.playlist-remove': 'adminJobs.kinds.duplicatesPlaylistRemove',
+  'duplicates.remove': 'adminJobs.kinds.duplicatesRemove',
+  'duplicates.bulk-remove': 'adminJobs.kinds.duplicatesBulkRemove',
+  'duplicates.restore': 'adminJobs.kinds.duplicatesRestore',
 };
 
 export const JOB_STATUS_LABEL: Record<AdminJobStatus, MessageKey> = {
