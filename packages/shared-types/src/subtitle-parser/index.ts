@@ -1,8 +1,9 @@
+import { MAX_SUBTITLE_CUES } from '../subtitle.ts';
 import type { SubtitleData, ValidationError, ValidationResult } from '../subtitle.ts';
 import { cueOrdinal, isValidTiming, overlapWarnings } from './parser.ts';
 export * from './parser.ts';
 export * from './cue-file.ts';
-export { MAX_SUBTITLE_FILE_SIZE, normalizeSubtitleLanguage } from '../subtitle.ts';
+export { MAX_SUBTITLE_CUES, MAX_SUBTITLE_FILE_SIZE, normalizeSubtitleLanguage } from '../subtitle.ts';
 
 export function validateParsedCues(data: SubtitleData): ValidationResult {
   const errors: ValidationError[] = [];
@@ -14,6 +15,10 @@ export function validateParsedCues(data: SubtitleData): ValidationResult {
       message: 'Subtitle file contains no cues',
     });
     return { valid: false, errors };
+  }
+
+  if (data.cues.length > MAX_SUBTITLE_CUES) {
+    return { valid: false, errors: [{ type: 'content', message: `Subtitle file exceeds ${MAX_SUBTITLE_CUES} cues` }] };
   }
 
   // Validate each cue
@@ -34,15 +39,6 @@ export function validateParsedCues(data: SubtitleData): ValidationResult {
       errors.push({
         type: 'content',
         message: `Empty text for cue ${num}`,
-        cueIndex,
-      });
-    }
-
-    // Check text length (max 10000 characters per cue)
-    if (cue.text && cue.text.length > 10000) {
-      errors.push({
-        type: 'content',
-        message: `Text too long for cue ${num}: ${cue.text.length} characters (max 10000)`,
         cueIndex,
       });
     }

@@ -8,6 +8,7 @@ import {
   ValidationError,
   ValidationResult,
   MAX_SUBTITLE_FILE_SIZE,
+  MAX_SUBTITLE_CUES,
 } from '@al-ummah/shared-types';
 import { cueOrdinal, isValidTiming, overlapWarnings, sanitizeText } from './parser';
 
@@ -61,15 +62,6 @@ export class SubtitleValidator {
         errors.push({
           type: 'content',
           message: `Empty text for cue ${num}`,
-          cueIndex,
-        });
-      }
-
-      // Check text length
-      if (cue.text && cue.text.length > 10000) {
-        errors.push({
-          type: 'content',
-          message: `Text too long for cue ${num}: ${cue.text.length} characters (max 10000)`,
           cueIndex,
         });
       }
@@ -136,6 +128,9 @@ export class SubtitleValidator {
    * @returns Validation result
    */
   validateSubtitleData(data: SubtitleData): ValidationResult {
+    if (data.cues.length > MAX_SUBTITLE_CUES) {
+      return { valid: false, errors: [{ type: 'content', message: `Subtitle file exceeds ${MAX_SUBTITLE_CUES} cues` }] };
+    }
     const timingErrors = this.validateTiming(data.cues);
     const contentErrors = this.validateContent(data.cues);
 

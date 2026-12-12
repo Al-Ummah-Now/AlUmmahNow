@@ -1,4 +1,4 @@
-import { dateTimeFormat, formatBytes } from '@al-ummah/shared-types';
+import { dateTimeFormat, formatBytes, formatNumber } from '@al-ummah/shared-types';
 import { logger } from '@/lib/logger-client';
 
 import React, { useState, useEffect, useCallback } from 'react';
@@ -334,6 +334,12 @@ export default function SubtitleUploadSection({
                         )}
                         {getStatusBadge(subtitle.status)}
                       </div>
+
+                      {!!subtitle.longCuesSplit && (
+                        <p className="text-xs text-gray-600 dark:text-gray-300">
+                          {t.subtitle.longCuesSplit.replace('{count}', formatNumber(lang, subtitle.longCuesSplit))}
+                        </p>
+                      )}
 
                       {/* Metadata */}
                       <div className="

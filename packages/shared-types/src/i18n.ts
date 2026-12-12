@@ -2046,6 +2046,7 @@ export interface AppTranslations {
     uploadProgress: string;
     uploading: string;
     uploadSuccess: string;
+    longCuesSplit: string;
     uploadError: string;
     uploadFailed: string;
     setAsDefault: string;

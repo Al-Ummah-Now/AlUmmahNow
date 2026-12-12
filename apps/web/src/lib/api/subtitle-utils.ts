@@ -18,6 +18,7 @@ export interface ApiSubtitleTrack {
   isDefault?: boolean;
   uploadedAt?: string;
   fileSize?: number;
+  longCuesSplit?: number;
   url: string;
   status?: 'processing' | 'ready' | 'error';
   /** A machine translation of another track (AUN-CAPTIONS §3.5): labelled as such in the menu */
@@ -38,6 +39,7 @@ export function normalizeSubtitleTrack(raw: ApiSubtitleTrack, videoId: string): 
     url: raw.url,
     isDefault: !!raw.isDefault,
     fileSize: raw.fileSize || 0,
+    ...(raw.longCuesSplit && { longCuesSplit: raw.longCuesSplit }),
     uploadDate: raw.uploadedAt || '',
     status,
   };

@@ -1,13 +1,16 @@
 import type { SubtitleCue, SubtitleData, SubtitleFormat } from '../subtitle.ts';
 import {
+  cueOrdinal,
   isValidSpacerTiming,
   isValidTiming,
   isZeroDurationValidPoint,
   markZeroDurationRepaired,
   parseTimestamp,
+  normalizeCueDigits,
   recordCueOrdinal,
   sanitizeText,
 } from './parser.ts';
+import { splitLongCue } from './split-long-cue.ts';
 
 // Ignore invisible formatting and bidi control marks in structural lines only. Keep them in speech.
 const structural = (line: string) => line.replace(/[\u061c\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, '').trim();
@@ -38,7 +41,7 @@ export function detectCueFormat(content: string): SubtitleFormat | 'unknown' {
     if (vttHeader.test(line)) return first ? 'vtt' : 'unknown';
     first = false;
     if (line.includes('-->')) return 'srt';
-    if (sbvTiming.test(line)) return 'sbv';
+    if (sbvTiming.test(normalizeCueDigits(line))) return 'sbv';
   }
   return 'unknown';
 }
@@ -139,14 +142,14 @@ export function parseCueFile(content: string, format: SubtitleFormat): SubtitleD
       // start follows the next SRT sequence number and leads into a clock.
       // A clock followed by ordinary speech is still part of the current cue.
       const parts = line.split(format === 'sbv' ? ',' : '-->');
-      const left = (parts[0] ?? '').trim();
-      const right = (parts[1] ?? '').trim();
+      const left = normalizeCueDigits((parts[0] ?? '').trim());
+      const right = normalizeCueDigits((parts[1] ?? '').trim());
       const isBrokenSbv = format === 'sbv'
         && ((isSbvClock(left) && (isSbvClock(right) || sbvWeakClock.test(right)))
           || (isSbvClock(right) && sbvWeakClock.test(left)));
       const isBrokenArrow = format !== 'sbv' && clockLike.test(right) && (() => {
         if (clockLike.test(left)) return true;
-        const previous = structural(lines[i - 1] ?? '');
+        const previous = normalizeCueDigits(structural(lines[i - 1] ?? ''));
         return format === 'srt' && /^\d+$/.test(previous)
           && (!cue || (cue.id !== undefined && /^\d+$/.test(cue.id) && Number(previous) === Number(cue.id) + 1));
       })();
@@ -177,7 +180,7 @@ export function parseCueFile(content: string, format: SubtitleFormat): SubtitleD
             continue;
           }
           if (readTiming(nextLine, format)) {
-            const beforeTiming = structural(lines[j - 1] ?? '');
+            const beforeTiming = normalizeCueDigits(structural(lines[j - 1] ?? ''));
             return /^\d+$/.test(beforeTiming) && Number(beforeTiming) === expectedId;
           }
           atBlockStart = false;
@@ -185,15 +188,16 @@ export function parseCueFile(content: string, format: SubtitleFormat): SubtitleD
         return false;
       };
       const isNextTiming = format !== 'sbv' && readTiming(structural(lines[i + 1] ?? ''), format) !== undefined;
+      const sequence = format === 'srt' ? normalizeCueDigits(line) : line;
       const sequentialAfterBlank = cue?.id !== undefined
         && /^\d+$/.test(cue.id)
-        && Number(line) === Number(cue.id) + 1
-        && (prevNumericId === Number(cue.id) - 1 || (isNextTiming && hasSequentialFollowingId(i + 1, Number(line) + 1)));
-      const numbered = /^\d+$/.test(line)
+        && Number(sequence) === Number(cue.id) + 1
+        && (prevNumericId === Number(cue.id) - 1 || (isNextTiming && hasSequentialFollowingId(i + 1, Number(sequence) + 1)));
+      const numbered = /^\d+$/.test(sequence)
         && (blockStart || (cue?.id !== undefined && (body.length > 0 || sequentialAfterBlank)));
       const named = format === 'vtt' && blockStart;
       if (isNextTiming && (numbered || named)) {
-        id = line;
+        id = numbered ? sequence : line;
       } else if (cue) {
         body.push(lines[i].trim());
       }
@@ -212,5 +216,19 @@ export function parseCueFile(content: string, format: SubtitleFormat): SubtitleD
       }
     }
   }
-  return Object.keys(metadata).length ? { cues, metadata } : { cues };
+  let longCuesSplit = 0;
+  const normalized = cues.flatMap((original, index) => {
+    const pieces = splitLongCue(original);
+    if (pieces.length > 1) {
+      longCuesSplit++;
+      const ordinal = cueOrdinal(original, index);
+      for (const piece of pieces) recordCueOrdinal(piece, ordinal);
+    }
+    return pieces;
+  });
+  return {
+    cues: normalized,
+    ...(Object.keys(metadata).length > 0 && { metadata }),
+    ...(longCuesSplit > 0 && { longCuesSplit }),
+  };
 }

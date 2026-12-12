@@ -27,6 +27,10 @@ describe('normalizeSubtitleTrack', () => {
     expect(normalizeSubtitleTrack({ language: 'en', url: 'u', status: 'error' }, 'v1').status).toBe('failed');
   });
 
+  it('retains the API normalization count for the Studio caption list', () => {
+    expect(normalizeSubtitleTrack({ language: 'en', url: 'u', longCuesSplit: 2 }, 'v1').longCuesSplit).toBe(2);
+  });
+
   it('upsert replaces the same language and moves the default flag', () => {
     const en = normalizeSubtitleTrack({ language: 'en', url: 'a', isDefault: true }, 'v');
     const ar = normalizeSubtitleTrack({ language: 'ar', url: 'b', isDefault: false }, 'v');

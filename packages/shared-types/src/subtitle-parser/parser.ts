@@ -70,13 +70,18 @@ export interface SubtitleParser {
   toWebVTT(data: SubtitleData): string;
 }
 
+/** Translate Arabic-Indic, extended Arabic-Indic and full-width digits in cue structure. */
+export function normalizeCueDigits(value: string): string {
+  return value.replace(/[٠-٩۰-۹０-９]/gu, digit => String(digit.charCodeAt(0) & 15));
+}
+
 /**
  * Parse timestamp string to seconds
  * @param timestamp - Timestamp string (e.g., "00:01:23.456")
  * @returns Time in seconds
  */
 export function parseTimestamp(timestamp: string): number {
-  const match = /^(?:(\d{1,2}):)?([0-5]\d):([0-5]\d)(?:[.,](\d{1,3}))?$/.exec(timestamp.trim());
+  const match = /^(?:(\d{1,2}):)?([0-5]\d):([0-5]\d)(?:[.,](\d{1,3}))?$/.exec(normalizeCueDigits(timestamp.trim()));
   if (!match) throw new Error(`Invalid timestamp format: ${timestamp}`);
   return Number(match[1] ?? 0) * 3600 + Number(match[2]) * 60 + Number(match[3])
     + Number((match[4] ?? '').padEnd(3, '0')) / 1000;
