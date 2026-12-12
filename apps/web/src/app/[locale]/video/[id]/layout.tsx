@@ -67,9 +67,12 @@ async function WatchStructuredData({ id, locale }: { id: string; locale: string 
   const origin = originFromHost(host);
   const lang = locale === 'ar' ? 'ar' : 'en';
   // Chapters become the VideoObject's Clip parts (key moments); fetched only when the API says there are some
-  const chapters = video.hasChapters ? await loadPublicChapters(id) : [];
+  const [chapters, link] = await Promise.all([
+    video.hasChapters ? loadPublicChapters(id) : [],
+    loadSiteLink(video.channelId),
+  ]);
   const ld = videoObjectLd(video, lang, origin, chapters);
-  const onSite = siteWatchCanonical(await loadSiteLink(video.channelId), lang, video.id);
+  const onSite = siteWatchCanonical(link, lang, video.id);
   if (onSite) ld.url = onSite.canonical;
   const crumbs = video.channelName && (video.channelHandle || video.channelId)
     ? [breadcrumbLd([

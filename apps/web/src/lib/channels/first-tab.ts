@@ -31,6 +31,9 @@ export async function loadChannelFirstTab(channelId: string, requestedTab: strin
   const homeLikely = !requestedTab || requestedTab === 'home' || !TABS.has(requestedTab);
   const readSections = () => withinBudget(() => listChannelSectionsPopulated(channelId)) as Promise<PopulatedChannelSection[] | undefined>;
   const early = homeLikely ? readSections() : null;
+  const readPage = (tab: 'videos' | 'shorts') => withinBudget(() =>
+    (tab === 'videos' ? getChannelVideos : getChannelShorts)(channelId, { limit: CHANNEL_TAB_PAGE_SIZE }));
+  const requestedPage = requestedTab === 'videos' || requestedTab === 'shorts' ? readPage(requestedTab) : null;
   const config = await getChannelTabConfig(channelId).catch(() => null);
   const defaultTab = (config?.defaultTab as ChannelTab | undefined) || 'home';
   const tab = activeChannelTab(requestedTab, defaultTab);
@@ -42,8 +45,7 @@ export async function loadChannelFirstTab(channelId: string, requestedTab: strin
     return { defaultTab, initial: stableInitial({ tab, sections, ...(fallback ? { fallback } : {}) }) };
   }
   if (tab === 'videos' || tab === 'shorts') {
-    const read = tab === 'videos' ? getChannelVideos : getChannelShorts;
-    const page = await withinBudget(() => read(channelId, { limit: CHANNEL_TAB_PAGE_SIZE }));
+    const page = await (requestedPage ?? readPage(tab));
     return { defaultTab, initial: page ? stableInitial({ tab, page }) : undefined };
   }
   return { defaultTab };

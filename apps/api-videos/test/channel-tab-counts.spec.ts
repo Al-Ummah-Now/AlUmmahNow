@@ -52,7 +52,13 @@ describe('channel tab counts', () => {
 		const { raw } = env();
 		await runOwnershipPass(raw as never, 'channel');
 		await runOwnershipPass(raw as never, 'video');
+		raw.SEARCH_DB.trace = [];
 		const counts = await channelTabCounts(raw as never, 'c1');
+		for (const table of ['search_playlists', 'search_posts']) {
+			const query = raw.SEARCH_DB.trace.find((q) => q.sql.includes('FROM ' + table));
+			assert.ok(query);
+			assert.match(raw.SEARCH_DB.plan(query).join(' '), /channel_id=\?/);
+		}
 		// Private, hidden and processing videos never count; featured ids are unique and not the channel itself;
 		// a subscriptions section without the owner's consent shows nothing
 		assert.deepEqual(counts, { videos: 2, shorts: 1, live: 1, playlists: 1, community: 2, channels: 2 });
@@ -74,6 +80,52 @@ describe('channel tab counts', () => {
 		assert.ok(body.tabs.length >= 7);
 		assert.equal(body.counts?.shorts, 1);
 		assert.equal(body.counts?.channels, 2);
+	});
+
+	it('reuses the section count only while every listed key and etag matches', async (t) => {
+		const { raw } = env();
+		await runOwnershipPass(raw as never, 'video');
+		const bucket = raw.channel_sections;
+		for (let n = 0; n < 9; n++) await bucket.put('c1/extra' + n, JSON.stringify({ type: 'recent_uploads' }));
+		const get = bucket.get.bind(bucket);
+		let reads = 0;
+		bucket.get = async (key) => {
+			reads++;
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			return get(key);
+		};
+		const cache = new Map<string, Response>();
+		const previous = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+		Object.defineProperty(globalThis, 'caches', { configurable: true, value: { default: {
+			match: async (url: string) => cache.get(url)?.clone(),
+			put: async (url: string, response: Response) => { cache.set(url, response); },
+		} } });
+		t.after(() => { if (previous) Object.defineProperty(globalThis, 'caches', previous); else Reflect.deleteProperty(globalThis, 'caches'); });
+		const app = buildApp(r => r.get('/api/channels/:id/tabs', ChannelTabsFetch), null);
+		const read = async () => {
+			const res = await app.request('/api/channels/c1/tabs', {}, raw);
+			return ((await res.json()) as { counts: { channels: number } }).counts.channels;
+		};
+		for (const phase of ['cold', 'repeat']) {
+			const start = performance.now();
+			assert.equal(await read(), 2);
+			t.diagnostic(phase + ' GET ' + Math.round(performance.now() - start) + ' ms, section body reads ' + reads);
+		}
+		assert.equal(reads, 12);
+		await bucket.put('c1/s1', JSON.stringify({ type: 'featured_channels', channelIds: ['c4'] }));
+		assert.equal(await read(), 1);
+		await bucket.delete('c1/s1');
+		assert.equal(await read(), 0);
+	});
+
+	it('checks current channel visibility before serving the tab configuration and counts', async () => {
+		const { raw } = env();
+		const visitor = buildApp(r => r.get('/api/channels/:id/tabs', ChannelTabsFetch), null);
+		for (const flag of ['isPrivate', 'isDeleted', 'isHidden', 'isSuspended']) {
+			await raw.channels.put('c1', JSON.stringify({ id: 'c1', userId: 'owner', [flag]: true }));
+			const res = await visitor.request('/api/channels/c1/tabs', {}, raw);
+			assert.equal(res.status, 404, flag);
+		}
 	});
 
 	it('channel cards (search, Explore) take the video count from the index, not the stale indexed payload', async () => {

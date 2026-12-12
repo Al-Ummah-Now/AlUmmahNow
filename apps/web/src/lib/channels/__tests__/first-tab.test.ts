@@ -51,6 +51,19 @@ describe('channel first tab (server-rendered channel page)', () => {
     expect(sections).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['videos', 'shorts'])('starts an explicit %s tab while its configuration is pending', async (tab) => {
+    let release!: (value: unknown) => void;
+    config.mockReturnValue(new Promise((resolve) => { release = resolve; }));
+    const read = tab === 'videos' ? videos : shorts;
+    read.mockResolvedValue({ data: [] });
+    const result = loadChannelFirstTab('c1', tab);
+    await Promise.resolve();
+    expect(read).toHaveBeenCalledTimes(1);
+    release({ defaultTab: 'about' });
+    await expect(result).resolves.toMatchObject({ defaultTab: 'about', initial: { tab } });
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
   it('should not read the Home sections early when ?tab= names another tab', async () => {
     config.mockResolvedValue({ defaultTab: 'home' });
     videos.mockResolvedValue({ data: [], cursor: '' });
