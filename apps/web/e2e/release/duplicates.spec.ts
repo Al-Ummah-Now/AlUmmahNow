@@ -110,6 +110,10 @@ test.describe('Duplicate management on the local stack', () => {
             const compare = locale === 'ar' ? 'مقارنة المرئيات' : 'Compare videos';
             const trash = locale === 'ar' ? 'سلة المحذوفات' : 'Trash';
             expect((await page.goto(studio(locale)))?.status()).toBe(200);
+            const activeTab = page.getByTestId('studio-tab-duplicates');
+            await expect(activeTab).toBeVisible();
+            await expect(activeTab).toHaveAttribute('aria-current', 'page');
+            await expect(activeTab).toHaveText(locale === 'ar' ? 'المرئيات المكرّرة' : 'Duplicates');
             const panel = page.getByTestId('studio-duplicates');
             await expect(page.locator('html')).toHaveAttribute('dir', locale === 'ar' ? 'rtl' : 'ltr');
             await expect(panel.getByTestId('duplicate-confidence').first()).toHaveText(locale === 'ar' ? 'مطابق' : 'Exact');
