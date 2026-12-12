@@ -116,6 +116,7 @@ test.describe('Duplicate management on the local stack', () => {
             await capture(page, shots, `studio-groups-${locale}-${layout}`);
             await panel.getByRole('button', { name: compare }).first().click();
             await expect(panel.getByRole('checkbox')).toBeVisible();
+            if (layout === 'phone') await expect(panel.getByTestId('studio-duplicate-actions')).toBeInViewport();
             await expect(panel.getByRole('heading', { name: videoTitles[1][locale] })).toBeVisible();
             await capture(page, shots, `studio-compare-${locale}-${layout}`);
             await panel.getByRole('checkbox').check();
@@ -145,7 +146,8 @@ test.describe('Duplicate management on the local stack', () => {
               const cleanup = page.getByRole('dialog').filter({ has: page.getByRole('heading', {
                 name: locale === 'ar' ? 'العناصر المكرّرة في القائمة' : 'Repeated playlist entries',
               }) });
-              await expect(cleanup.getByRole('radio')).toHaveCount(2);
+              const entryTitle = videoTitles[0][locale];
+              await expect(cleanup.getByRole('radio', { name: new RegExp(entryTitle) })).toHaveCount(2);
               await capture(page, shots, `${kind}-playlist-${locale}-${layout}`);
               await cleanup.getByRole('button', { name: locale === 'ar' ? 'إزالة التكرارات' : 'Remove duplicates' }).click();
               await page.getByRole('alertdialog').getByRole('button', { name: locale === 'ar' ? 'إزالة التكرارات' : 'Remove duplicates' }).click();

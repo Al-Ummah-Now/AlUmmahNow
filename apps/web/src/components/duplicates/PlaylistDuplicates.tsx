@@ -110,18 +110,22 @@ export function PlaylistDuplicates({ locale, type, id, channelId, onComplete }: 
       {loading && <p role="status">{t.loading}</p>}
       {job && <p role="status">{active ? t.jobActive : job.error?.message ?? (job.status === 'succeeded' ? t.jobDone : t.jobFailed)}</p>}
       {!loading && !error && page && !page.items.length && <p>{t.entriesEmpty}</p>}
-      {page?.items.map((group) => (
-        <fieldset key={group.videoId} className="space-y-2 rounded-lg border border-border p-3">
-          <legend className="px-2 py-1 font-medium" dir="auto">
-            {group.video ? (locale === 'ar' ? group.video.titleAr : group.video.titleEn) ?? group.video.title : t.missing}
-          </legend>
-          {group.entries.map((entry) => <label className="flex min-h-11 items-center gap-2" key={entry.id}>
+      {page?.items.map((group) => {
+        const video = group.video;
+        const title = video ? (locale === 'ar' ? video.titleAr : video.titleEn) ?? video.title : t.missing;
+        return <fieldset key={group.videoId} aria-label={title} className="space-y-2 rounded-lg border border-border p-3">
+          {group.entries.map((entry) => <label className="flex min-h-12 items-center gap-3 rounded-md border border-border p-2" key={entry.id}>
             <input type="radio" name={group.videoId} checked={(keepers[group.videoId] ?? group.suggestedKeeperEntryId) === entry.id}
               onChange={() => setKeepers((state) => ({ ...state, [group.videoId]: entry.id }))} />
-            <span>{t.position} {formatInteger(locale, entry.position)}</span>
+            <span aria-hidden="true" className="aspect-video w-16 shrink-0 rounded bg-muted bg-cover bg-center"
+              style={video?.thumbnailUrl ? { backgroundImage: `url(${JSON.stringify(video.thumbnailUrl)})` } : undefined} />
+            <span className="min-w-0">
+              <span className="block break-words font-medium" dir="auto">{title}</span>
+              <span className="block text-sm text-muted-foreground">{t.position} {formatInteger(locale, entry.position)}</span>
+            </span>
           </label>)}
-        </fieldset>
-      ))}
+        </fieldset>;
+      })}
       <div className="flex flex-wrap gap-2">
         <Button variant="destructive" disabled={!selection.length || loading || !!active} onClick={() => void remove()}>{t.playlistRemove}</Button>
         {page?.nextCursor && <Button variant="outline" disabled={loading} onClick={() => void load(page.nextCursor ?? undefined)}>{t.more}</Button>}
