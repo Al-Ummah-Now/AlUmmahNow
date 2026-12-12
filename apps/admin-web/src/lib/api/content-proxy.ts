@@ -21,6 +21,11 @@ const ID = '[^/]{1,200}';
 export const CONTENT_PROXY_RULES: readonly Rule[] = [
   // Reads the lists use
   { method: 'GET', path: /^permissions$/ },
+  { method: 'GET', path: /^duplicates\/(groups|trash)$/ },
+  { method: 'GET', path: new RegExp(`^duplicates/(groups|jobs)/${ID}$`) },
+  { method: 'POST', path: /^duplicates\/(bulk\/(preview|remove)|scans)$/ },
+  { method: 'POST', path: new RegExp(`^duplicates/groups/${ID}/(keep|dismiss|remove)$`) },
+  { method: 'POST', path: new RegExp(`^duplicates/trash/${ID}/restore$`) },
   { method: 'GET', path: /^(videos|channels|users|comments|playlists|posts)$/ },
   // Site visits page (D-SEO-9): cookieless daily totals of the videos site
   { method: 'GET', path: /^analytics\/visits$/ },

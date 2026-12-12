@@ -1,0 +1,241 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import {
+  formatDateTime, formatDurationWords, formatInteger, formatNumber, parseApiError,
+  type DuplicateGroup, type DuplicateGroupSummary, type DuplicateJob, type DuplicateTrashItem,
+} from '@al-ummah/shared-types';
+import { useLanguage } from '@/i18n/I18nProvider';
+import { useConfirm } from '@/components/content/actions';
+import { Autocomplete } from '@/components/search/Autocomplete';
+import { duplicateStrings } from './strings';
+
+interface Page<T> { items: T[]; nextCursor: string | null; activeJobs: DuplicateJob[] }
+interface GroupsPage extends Page<DuplicateGroupSummary> { lastScannedAt: string | null; canBulkRemove: boolean }
+
+const card = 'c space-y-3 p-4';
+const button = 'b b-secondary min-h-11';
+const active = (job: DuplicateJob) => ['queued', 'running', 'retrying'].includes(job.status);
+const titleFor = (video: { title: string; titleEn: string | null; titleAr: string | null }, language: 'en' | 'ar') =>
+  (language === 'ar' ? video.titleAr : video.titleEn) ?? video.title;
+const labels = ['exact', 'likely', 'possible'] as const;
+
+function Thumbnail({ src }: { src: string | null }) {
+  return <div className="aspect-video rounded-md border border-border bg-surface bg-cover bg-center"
+    style={src ? { backgroundImage: `url(${JSON.stringify(src)})` } : undefined} aria-hidden="true" />;
+}
+
+export function DuplicateAdminBoard({ canDelete }: { canDelete: boolean }) {
+  const { locale } = useLanguage();
+  const language = locale === 'ar' ? 'ar' : 'en';
+  const ar = language === 'ar';
+  const t = duplicateStrings[language];
+  const crossLabel = ar ? 'تكرارات عبر القنوات' : 'Cross-channel matches';
+  const sameLabel = ar ? 'التكرارات داخل القناة' : 'Within-channel matches';
+  const jobLink = ar ? 'تفاصيل المهمة' : 'Job details';
+  const { confirm, dialog } = useConfirm();
+  const router = useRouter();
+  const [tab, setTab] = useState<'groups' | 'trash'>('groups');
+  const [group, setGroup] = useState<DuplicateGroup | null>(null);
+  const [groups, setGroups] = useState<GroupsPage | null>(null);
+  const [trash, setTrash] = useState<Page<DuplicateTrashItem> | null>(null);
+  const [cross, setCross] = useState(false);
+  const [channel, setChannel] = useState('');
+  const [confidence, setConfidence] = useState('');
+  const [checked, setChecked] = useState<string[]>([]);
+  const [job, setJob] = useState<DuplicateJob | null>(null);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+
+  const call = useCallback(async <T,>(endpoint: string, body?: object, signal?: AbortSignal): Promise<T> => {
+    const response = await fetch('/api/content/duplicates' + endpoint, {
+      method: body ? 'POST' : 'GET', cache: 'no-store', signal,
+      headers: { 'X-App-Locale': language, ...(body ? { 'Idempotency-Key': crypto.randomUUID(), 'Content-Type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const payload = await response.json().catch(() => null) as { success?: boolean; result?: T } | null;
+    if (!response.ok || !payload?.success || payload.result === undefined) {
+      const failure = parseApiError(response.status, payload);
+      if (failure.code === 'feature_off') router.refresh();
+      throw new Error(failure.message || t.error);
+    }
+    return payload.result;
+  }, [language, router, t.error]);
+
+  const load = useCallback(async (cursor?: string, signal?: AbortSignal) => {
+    const query = new URLSearchParams();
+    if (channel) query.set('channelId', channel);
+    if (cursor) query.set('cursor', cursor);
+    setLoading(true); setError('');
+    try {
+      if (tab === 'groups') {
+        if (confidence) query.set('confidence', confidence);
+        if (cross) query.set('crossChannel', 'true');
+        const result = await call<GroupsPage>('/groups?' + query, undefined, signal);
+        if (signal?.aborted) return;
+        setGroups((prior) => ({ ...result, items: cursor ? [...(prior?.items ?? []), ...result.items] : result.items }));
+        if (result.activeJobs.length) setJob(result.activeJobs[0]);
+      } else {
+        const result = await call<Page<DuplicateTrashItem>>('/trash?' + query, undefined, signal);
+        if (signal?.aborted) return;
+        setTrash((prior) => ({ ...result, items: cursor ? [...(prior?.items ?? []), ...result.items] : result.items }));
+        if (result.activeJobs.length) setJob(result.activeJobs[0]);
+      }
+    } catch (cause) {
+      if (!signal?.aborted) setError(cause instanceof Error ? cause.message : t.error);
+    } finally {
+      if (!signal?.aborted) setLoading(false);
+    }
+  }, [call, channel, confidence, cross, t.error, tab]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(undefined, controller.signal);
+    return () => controller.abort();
+  }, [load]);
+
+  const jobId = job && active(job) ? job.id : null;
+  useEffect(() => {
+    if (!jobId) return;
+    const controller = new AbortController();
+    let delay = 2000;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      try {
+        const next = await call<DuplicateJob>('/jobs/' + encodeURIComponent(jobId), undefined, controller.signal);
+        if (controller.signal.aborted) return;
+        setJob(next);
+        if (!active(next)) { void load(); return; }
+      } catch (cause) {
+        if (controller.signal.aborted) return;
+        setError(cause instanceof Error ? cause.message : t.error);
+      }
+      delay = Math.min(delay * 1.7, 30000);
+      timer = setTimeout(poll, delay * (0.85 + Math.random() * 0.3));
+    };
+    timer = setTimeout(poll, delay);
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [call, jobId, load, t.error]);
+
+  async function perform(run: () => Promise<void>) {
+    setError(''); setBusy(true);
+    try { await run(); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : t.error); }
+    finally { setBusy(false); }
+  }
+  const page = tab === 'trash' ? trash : groups;
+  const groupPath = group ? '/groups/' + encodeURIComponent(group.id) : '';
+  const keeper = group?.pinnedKeeperId ?? group?.suggestedKeeperId;
+
+  return <section className="space-y-4" data-testid="admin-duplicates">
+    <header className="flex flex-wrap items-center justify-between gap-3">
+      <div><h1 className="py-1 text-3xl font-bold text-fg">{group ? t.compare : tab === 'trash' ? t.trash : t.title}</h1>
+        {!group && tab === 'groups' && <p className="text-sm text-fg-muted">
+          {groups?.lastScannedAt ? t.scanned + ' ' + formatDateTime(language, groups.lastScannedAt) : t.notScanned}
+        </p>}</div>
+      {!group && tab === 'groups' && <button className="b b-primary min-h-11" type="button" disabled={busy || !!jobId} onClick={() => void perform(async () => {
+        setJob(await call<DuplicateJob>('/scans', channel ? { channelId: channel } : {}));
+      })}>{t.scan}</button>}
+    </header>
+    <div className="flex flex-wrap gap-2 border-b border-border pb-2">
+      <button type="button" className={button} aria-pressed={tab === 'groups'} onClick={() => { setGroup(null); setTab('groups'); }}>{t.title}</button>
+      <button type="button" className={button} aria-pressed={tab === 'trash'} onClick={() => { setGroup(null); setTab('trash'); }}>{t.trash}</button>
+    </div>
+    {job && <div role="status" className={card}>
+      {jobId ? job.kind === 'scan' ? t.scanActive : t.jobActive : job.error?.message ?? (job.status === 'succeeded' ? t.jobDone : t.jobFailed)}
+      <Link className="ms-3 underline" href={`/operations/jobs?targetKind=duplicates&targetId=${encodeURIComponent(job.targetId ?? job.id)}`}>{jobLink}</Link>
+    </div>}
+    {error && <div role="alert" className={card}><p>{error}</p><button type="button" className={button} onClick={() => void load()}>{t.retry}</button></div>}
+
+    {group ? <>
+      <button type="button" className={button} onClick={() => setGroup(null)}>{t.back}</button>
+      <div className="grid gap-3 md:grid-cols-2">
+        {group.members.map((video) => <article key={video.id} className={card}>
+          <Thumbnail src={video.thumbnailUrl} />
+          <div className="min-h-6 text-sm text-fg-muted" dir="auto">
+            {(ar ? video.channelNameAr : video.channelNameEn) ?? video.channelName}
+          </div>
+          <h2 className="text-xl font-semibold" dir="auto">{titleFor(video, language)}</h2>
+          {(ar ? video.titleEn : video.titleAr) && <p className="text-fg-muted" dir="auto" lang={ar ? 'en' : 'ar'}>{ar ? video.titleEn : video.titleAr}</p>}
+          {keeper === video.id && <p className="text-sm">{t.keeper}</p>}
+          <dl className="space-y-2">
+            {[
+              [t.duration, video.durationSeconds == null ? t.missing : formatDurationWords(language, video.durationSeconds)],
+              [t.size, video.sizeBytes == null ? t.missing : formatNumber(language, video.sizeBytes / (1024 * 1024), { maximumFractionDigits: 1 }) + (ar ? ' ميغابايت' : ' MB')],
+              [t.views, formatInteger(language, video.views)],
+              [t.uploaded, formatDateTime(language, video.uploadedAt)],
+              [t.captions, formatInteger(language, video.captionLanguages.length)],
+              [t.chapters, video.hasChapters ? t.yes : t.no],
+            ].map(([label, value]) => <div key={label} className="grid grid-cols-2 gap-2 border-t border-border pt-2">
+              <dt className="text-fg-muted">{label}</dt><dd>{value}</dd>
+            </div>)}
+            <div className="grid grid-cols-2 gap-2 border-t border-border pt-2"><dt className="text-fg-muted">{t.playlists}</dt>
+              <dd>{video.playlists.length ? video.playlists.map((playlist) => <span className="block" dir="auto" key={playlist.id}>{titleFor(playlist, language)}</span>) : t.no}</dd>
+            </div>
+          </dl>
+          {!group.crossChannel && keeper !== video.id && <div className="flex flex-wrap items-center gap-3">
+            <button type="button" className={button} disabled={busy} onClick={() => void perform(async () => {
+              setGroup(await call<DuplicateGroup>(groupPath + '/keep', { revision: group.revision, keeperId: video.id })); setChecked([]);
+            })}>{t.keep}</button>
+            {canDelete && video.canRemove && <label className="flex min-h-11 items-center gap-2">
+              <input type="checkbox" checked={checked.includes(video.id)} onChange={(event) => setChecked((items) =>
+                event.target.checked ? [...items, video.id] : items.filter((id) => id !== video.id))} />{t.selected}
+            </label>}
+          </div>}
+        </article>)}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {canDelete && !group.crossChannel && <button type="button" className="b b-danger min-h-11" disabled={busy || !checked.length} onClick={() => void perform(async () => {
+          if (!(await confirm({ title: t.remove, body: t.removeHint, confirmLabel: t.remove, danger: true, testId: "confirm-admin-duplicate-remove" }))) return;
+          setJob(await call<DuplicateJob>(groupPath + '/remove', { revision: group.revision, keeperId: keeper, removeIds: checked }));
+          setGroup(null);
+        })}>{t.remove}</button>}
+        <button type="button" className={button} disabled={busy} onClick={() => void perform(async () => {
+          await call(groupPath + '/dismiss', { revision: group.revision }); setGroup(null); await load();
+        })}>{t.dismiss}</button>
+      </div>
+    </> : <>
+      <div className="flex flex-wrap items-end gap-3">
+        <Autocomplete kind="channel" mode="pick" label={t.channel} onChange={setChannel} allowIds={false} />
+        {tab === 'groups' && <>
+          <label className="space-y-1"><span className="block text-sm text-fg-muted">{t.confidence}</span>
+            <select className="min-h-11 rounded-lg border border-border bg-surface px-3" value={confidence} onChange={(event) => setConfidence(event.target.value)}>
+              <option value="">{t.anyConfidence}</option>{labels.map((label) => <option key={label} value={label}>{t[label]}</option>)}
+            </select></label>
+          <button type="button" className={button} aria-pressed={cross} onClick={() => setCross((value) => !value)}>{cross ? sameLabel : crossLabel}</button>
+          {canDelete && groups?.canBulkRemove && !cross && <button type="button" disabled={busy || !!jobId} className={button} onClick={() => void perform(async () => {
+            const preview = await call<{ previewId: string | null; groupCount: number; videoCount: number }>('/bulk/preview', channel ? { channelId: channel } : {});
+            const description = t.bulkGroups + ' ' + formatInteger(language, preview.groupCount) + ' · ' + t.bulkExplanation + ' ' + formatInteger(language, preview.videoCount);
+            if (!preview.previewId) { setError(description); return; }
+            if (!(await confirm({ title: t.bulk, body: description, confirmLabel: t.remove, danger: true, testId: "confirm-admin-duplicate-bulk" }))) return;
+            setJob(await call<DuplicateJob>('/bulk/remove', { previewId: preview.previewId }));
+          })}>{t.bulk}</button>}
+        </>}
+      </div>
+      {loading && <p role="status" className={card}>{t.loading}</p>}
+      {!loading && !error && !page?.items.length && !page?.nextCursor && <p className={card}>{tab === 'trash' ? t.emptyTrash : t.empty}</p>}
+      {tab === 'groups' ? groups?.items.map((item) => <article key={item.id} className={`${card} grid grid-cols-[6rem_1fr] items-center gap-3 sm:grid-cols-[8rem_1fr_auto]`}>
+        <Thumbnail src={item.keeper.thumbnailUrl} />
+        <div><span className="rounded-full border border-border px-2 py-1 text-sm">{t[item.confidence]}</span>
+          <h2 className="mt-2 text-lg font-semibold" dir="auto">{titleFor(item.keeper, language)}</h2>
+          <p className="text-sm text-fg-muted">{item.channels.map((item) => <bdi key={item.id} className="me-2">
+            {(ar ? item.nameAr : item.nameEn) ?? item.name}
+          </bdi>)}</p></div>
+        <button type="button" className={`${button} col-start-2 sm:col-start-auto`} disabled={busy} onClick={() => void perform(async () => {
+          setGroup(await call<DuplicateGroup>('/groups/' + encodeURIComponent(item.id))); setChecked([]);
+        })}>{t.compare}</button>
+      </article>) : trash?.items.map((item) => <article key={item.video.id} className={card}>
+        <h2 className="text-lg font-semibold" dir="auto">{titleFor(item.video, language)}</h2>
+        <p className="text-sm text-fg-muted">{t.restoreBy} {formatDateTime(language, item.restorableUntil)}</p>
+        {canDelete && item.canRestore && <button type="button" className={button} disabled={busy} onClick={() => void perform(async () => {
+          setJob(await call<DuplicateJob>('/trash/' + encodeURIComponent(item.video.id) + '/restore', {}));
+        })}>{t.restore}</button>}
+      </article>)}
+      {page?.nextCursor && <button type="button" className={button} disabled={loading} onClick={() => void load(page.nextCursor ?? undefined)}>{t.more}</button>}
+    </>}
+    {dialog}
+  </section>;
+}
