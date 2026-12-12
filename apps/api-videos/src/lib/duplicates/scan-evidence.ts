@@ -1,7 +1,8 @@
 import { hex, sha256 } from '../attestation/encoding';
 import { matchDuplicateEvidence, type DuplicateEvidence } from './evidence';
+import { indexFuzzyDuplicateGroup } from './group-index';
 
-const PAGE_SIZE = 40;
+const PAGE_SIZE = 12;
 
 interface Candidate {
   video_id: string;
@@ -54,12 +55,14 @@ export async function scanDuplicateEvidencePage(
   const candidates = await candidatePage(db, row, cursor);
   const evidence = JSON.parse(row.evidence_json) as DuplicateEvidence;
   const writes: D1PreparedStatement[] = [];
+  const groups: Array<{ left: Candidate; right: Candidate; confidence: 'likely' | 'possible' }> = [];
   const now = new Date().toISOString();
   for (const candidate of candidates) {
     if (candidate.video_id === videoId) continue;
     const match = matchDuplicateEvidence(evidence, JSON.parse(candidate.evidence_json) as DuplicateEvidence);
     if (!match) continue;
     const [left, right] = videoId < candidate.video_id ? [row, candidate] : [candidate, row];
+    if (match.confidence !== 'exact') groups.push({ left, right, confidence: match.confidence });
     const revision = hex(await sha256(JSON.stringify([left.evidence_revision, right.evidence_revision, match])));
     writes.push(db.prepare(`
       INSERT INTO duplicate_pairs (
@@ -80,6 +83,13 @@ export async function scanDuplicateEvidencePage(
     ));
   }
   if (writes.length) await db.batch(writes);
+  for (const { left, right, confidence } of groups) {
+    await indexFuzzyDuplicateGroup(db,
+      { videoId: left.video_id, channelId: left.channel_id, evidenceRevision: left.evidence_revision },
+      { videoId: right.video_id, channelId: right.channel_id, evidenceRevision: right.evidence_revision },
+      confidence,
+    );
+  }
   return {
     nextCursor: candidates.length === PAGE_SIZE ? candidates[PAGE_SIZE - 1].video_id : null,
     processed: candidates.filter((candidate) => candidate.video_id !== videoId).length,

@@ -1,4 +1,5 @@
 import videoRouter from './video.router';
+import duplicatesRouter from './duplicates.router';
 import profileRouter from './profile.router';
 import channelRouter from './channel.router';
 import playlistRouter from './playlist.router';
@@ -58,6 +59,7 @@ import telemetryRouter from './telemetry.router';
 export function registerAllRouters(openapi: any) {
   // Video domain - video CRUD, upload, comments, likes, chapters, subtitles, scheduling
   openapi.route('/api/videos', videoRouter);
+  openapi.route('/api/duplicates', duplicatesRouter);
 
   // Profile domain - profile CRUD, avatar/cover upload, legacy watch history
   // Note: Profile router has special base '/api' (not '/api/profile')

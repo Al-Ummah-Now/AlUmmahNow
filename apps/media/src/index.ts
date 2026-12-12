@@ -22,7 +22,7 @@ import { liveReviewQueueAction, mp4QueueAction, startFailureReason, startRetry }
 import { reportAudioPackage, reportAudioProbe, reportAudioTrack, reportCaptionAudio, reportEvent, reportLiveReviewMedia, reportMp4Event } from './videos-api';
 import { audioQueueAction } from './audio';
 import { handleDownload, handlePrivate } from './edge';
-import { errorText, log, type Env } from './env';
+import { errorText, hasInternalKey, log, type Env } from './env';
 import { withNoIndex } from './crawlers';
 import { handleInternalJob } from './internal-jobs';
 import { gateTranscode } from './dispatch';
@@ -72,6 +72,20 @@ async function handleFetch(request: Request, env: Env, ctx: ExecutionContext): P
 	if (url.pathname.startsWith('/priv/')) return handlePrivate(request, env, ctx);
 	if (url.pathname.startsWith('/dl/')) return handleDownload(request, env);
 	if (url.pathname === '/health') return Response.json({ ok: true });
+	const duplicateId = /^\/internal\/duplicate-frames\/([A-Za-z0-9-]{8,64})$/.exec(url.pathname)?.[1];
+	if (duplicateId && request.method === 'POST') {
+		if (!(await hasInternalKey(request, env.INTERNAL_API_KEY))) return new Response('Unauthorized', { status: 401 });
+		const input = await request.json<{
+			durationSeconds?: number; rendition?: { access: 'pub' | 'priv'; rev: string; rung: string };
+		}>().catch(() => null);
+		if (!input?.durationSeconds || !Number.isFinite(input.durationSeconds) || input.durationSeconds <= 0 ||
+			(input.rendition && (!isMediaRev(input.rendition.rev) || !['pub', 'priv'].includes(input.rendition.access) ||
+				!/^(?:240|360|480|540|720|1080|1440|2160)p$/.test(input.rendition.rung)))) {
+			return Response.json({ error: 'bad job' }, { status: 400 });
+		}
+		const stub = env.TRANSCODER.get(env.TRANSCODER.idFromName('duplicates:' + duplicateId));
+		return stub.duplicateFrames(duplicateId, input.durationSeconds, input.rendition);
+	}
 	const m = /^\/internal\/jobs\/([^/]+)(?:\/(cancel|retry-now))?$/.exec(url.pathname);
 	if (m) return handleInternalJob(request, env, decodeURIComponent(m[1]!), m[2] as 'cancel' | 'retry-now' | undefined);
 	return new Response('Not found', { status: 404 });

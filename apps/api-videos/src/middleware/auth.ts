@@ -196,7 +196,8 @@ function normalizeApiPath(path: string): string {
 }
 
 export function isAnonymousApiPath(path: string): boolean {
-  return ANONYMOUS_API_PATHS.has(normalizeApiPath(path));
+  const normalized = normalizeApiPath(path);
+  return ANONYMOUS_API_PATHS.has(normalized) || /^\/api\/duplicates\/resolve\/[A-Za-z0-9_-]{1,128}$/.test(normalized);
 }
 
 function isOptionalChannelApiPath(path: string): boolean {
@@ -293,7 +294,8 @@ export function channelRefusesWrite(method: string, path: string): boolean {
  * If channelId is invalid or doesn't belong to user, returns 403
  */
 export async function channelIdMiddleware(c: Context, next: Next) {
-  if (isAnonymousApiPath(c.req.path)) {
+  // Duplicate requests resolve the active channel from the resource, never the client header.
+  if (isAnonymousApiPath(c.req.path) || /^\/api(?:\/v1)?\/duplicates(?:\/|$)/.test(c.req.path)) {
     return await next();
   }
   try {

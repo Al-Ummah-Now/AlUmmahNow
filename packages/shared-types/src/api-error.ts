@@ -245,6 +245,16 @@ export const API_ERROR_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Obj
   extraction_not_retryable: { action: 'none', en: 'Only a failed Short extraction can be retried.', ar: 'لا يمكن إعادة المحاولة إلا لعملية استخراج فاشلة.' },
   extraction_not_cancellable: { action: 'none', en: 'This Short extraction has already finished.', ar: 'انتهت عملية استخراج المقطع القصير هذه بالفعل.' },
   upgrade_required: { action: 'none', en: 'You’ve reached this plan’s limit for now.', ar: 'بلغت الحد المسموح به في خطتك حاليًا.' },
+  // Duplicate management (AUN-DUPLICATES)
+  invalid_cursor: { action: 'none', en: 'Reload the list to start from the beginning.', ar: 'أعد تحميل القائمة للبدء من أولها.' },
+  stale_revision: { action: 'none', en: 'This changed while you were reviewing it. Reload to see the current matches.', ar: 'تغيّرت النتائج أثناء مراجعتها. أعد التحميل لرؤية النتائج الحالية.' },
+  idempotency_conflict: { action: 'none', en: 'This request key already belongs to a different action.', ar: 'مفتاح الطلب هذا مرتبط بإجراء مختلف.' },
+  ineligible_selection: { action: 'none', en: 'Some of these selections can’t be removed together.', ar: 'لا يمكن إزالة بعض العناصر المحددة معًا.' },
+  job_in_progress: { action: 'retry', en: 'This action is already in progress.', ar: 'هذا الإجراء جارٍ بالفعل.' },
+  preview_expired: { action: 'none', en: 'The preview expired. Review the current selection and try again.', ar: 'انتهت صلاحية المعاينة. راجع الاختيار الحالي وحاول مرة أخرى.' },
+  deleted_by_admin: { action: 'none', en: 'An administrator removed this video.', ar: 'أزال أحد المشرفين هذا المرئي.' },
+  not_deleted: { action: 'none', en: 'This video is no longer in the trash.', ar: 'هذا المرئي لم يعد في سلة المحذوفات.' },
+  restore_window_expired: { action: 'none', en: 'This video can no longer be restored.', ar: 'لم تعد استعادة هذا المرئي ممكنة.' },
   // 500 family
   server_error: { action: 'retry', en: 'Something on our side failed. We’ve been told, so please try again in a moment.', ar: 'حدث خطأ من جهتنا وأُبلغنا به. يُرجى المحاولة بعد قليل.' },
   internal_error: { action: 'retry', en: 'Something on our side failed. We’ve been told, so please try again in a moment.', ar: 'حدث خطأ من جهتنا وأُبلغنا به. يُرجى المحاولة بعد قليل.' },

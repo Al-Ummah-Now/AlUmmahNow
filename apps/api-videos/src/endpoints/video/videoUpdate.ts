@@ -1,3 +1,4 @@
+import { DuplicateVideoBusy, withDuplicateVideoLeases } from '../../lib/duplicates/leases';
 import { bunnyRef } from '../../lib/media/providers';
 import { categoryRefusal } from "../../lib/categories";
 import { bunnyClientForVideo, type LibraryHints } from '../../lib/bunny/libraries';
@@ -271,7 +272,7 @@ export class VideoUpdate extends AuthenticatedRoute {
 		// Save the updated video: a conditional write on the fresh copy, so a
 		// concurrent comment, like or view flush is not overwritten
 		let previous = existingVideo;
-		const { data: updatedVideo, rejected } = await repository.updateObjectOrReject<true | 'held' | 'title_changed' | ContentFlagProblem>(id, (fresh) => {
+		const commit = () => repository.updateObjectOrReject<true | 'held' | 'title_changed' | ContentFlagProblem>(id, (fresh) => {
 			if (fresh.userId !== existingVideo.userId) return { reject: true };
 			if (titleChanged(fresh)) return { reject: 'title_changed' };
 			// Staff may have locked it, or the other flag been set, since the check above
@@ -295,6 +296,14 @@ export class VideoUpdate extends AuthenticatedRoute {
 			markPublished(previous, fresh, new Date().toISOString());
 			return true;
 		});
+		const saved = await (c.env.SEARCH_DB
+			? withDuplicateVideoLeases(c.env.SEARCH_DB, [id], commit)
+			: commit()).catch((error: unknown) => {
+				if (error instanceof DuplicateVideoBusy) return null;
+				throw error;
+			});
+		if (!saved) return apiError(c, 409, 'job_in_progress');
+		const { data: updatedVideo, rejected } = saved;
 		if (!updatedVideo) {
 			return c.json({ success: false, error: "Video not found" }, 404);
 		}

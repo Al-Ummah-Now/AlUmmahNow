@@ -17,6 +17,7 @@ import { DEFAULT_TIER_ID, isRetentionPurgeRunId, isTransientStorageError, STORAG
 import { readTierChange, recordTierChange, recordTierChangeEmail } from '../lib/tierChanges';
 import { readRequestsAllowed, setRequestsAllowed, upgradeMode } from '../lib/upgradeMode';
 import { Hono, type Context } from 'hono';
+import duplicatesAdminRouter from './duplicates-admin.router';
 import { z } from 'zod';
 import { moderateLive } from '../lib/admin/liveModeration';
 import { holdComment } from '../lib/admin/commentModeration';
@@ -105,6 +106,7 @@ const waitUntilOf = (c: { executionCtx: { waitUntil(p: Promise<unknown>): void }
 };
 
 const app = new Hono<Env>();
+app.route('/duplicates', duplicatesAdminRouter);
 
 const yesNo = z.enum(['yes', 'no']).optional();
 const page = {

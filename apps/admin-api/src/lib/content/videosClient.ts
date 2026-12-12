@@ -28,6 +28,9 @@ export interface VideosCall {
   /** A raw body passed through as it is (Admin Tools rendition files), with its type and length */
   raw?: { body: ReadableStream | ArrayBuffer | null; contentType?: string; contentLength?: string | null };
   actorId?: string;
+  idempotencyKey?: string;
+  appLocale?: string;
+  duplicateCanRemove?: boolean;
   /** Path prefix on api-videos (default /internal/admin; CSAM /internal/csam; Payments /internal/billing; Discovery /internal/discovery; Help sync /internal/help) */
   base?: '/internal/admin' | '/internal/csam' | '/internal/billing' | '/internal/support' | '/internal/discovery' | '/internal/help';
 }
@@ -62,6 +65,9 @@ export async function fetchVideosRaw(env: VideosClientEnv, path: string, call: P
 export async function callVideos<T>(env: VideosClientEnv, path: string, call: VideosCall = {}): Promise<T> {
   const headers: Record<string, string> = { 'X-API-Key': await internalKey(env) };
   if (call.actorId) headers['X-Admin-Actor'] = call.actorId;
+  if (call.idempotencyKey) headers['Idempotency-Key'] = call.idempotencyKey;
+  if (call.appLocale) headers['X-App-Locale'] = call.appLocale;
+  if (call.duplicateCanRemove !== undefined) headers['X-Duplicates-Can-Remove'] = String(call.duplicateCanRemove);
   let body: BodyInit | undefined;
   if (call.form) body = call.form;
   else if (call.raw) {

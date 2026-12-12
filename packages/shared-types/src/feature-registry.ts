@@ -257,7 +257,7 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = Object.freeze([
     toggle: 'admin',
     confirm: 'never',
     requires: [],
-    userFeatureKeys: ['duplicates'],
+    userFeatureKeys: ['duplicates', 'studioDuplicates'],
     offline: 'lastKnownElseHidden',
   },
   {

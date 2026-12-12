@@ -20,6 +20,7 @@ import { skewRequest, type SkewHopEnv } from './src/lib/version-skew/skew-hop';
 import { logger } from './src/lib/logger-server';
 import { asServiceUnavailable } from './src/lib/seo/unavailable';
 import { asGoneIfPurged } from './src/lib/seo/gone';
+import { redirectDuplicateWatch } from './src/lib/seo/duplicate-alias';
 import { withOneRobotsMeta } from './src/lib/seo/error-robots';
 import { rootLocaleRedirect } from './src/lib/seo/root-locale';
 import { appAssociationResponse } from './src/lib/well-known/app-association';
@@ -67,7 +68,8 @@ const worker: Handler = {
     const slowMs = BACKGROUND_SLOW_MS[route] ?? SLOW_MS;
     return runWithSteps(async () => {
       try {
-        const response = await (openNext as Handler).fetch(markStaticFile(request), env, ctx);
+        const rendered = await (openNext as Handler).fetch(markStaticFile(request), env, ctx);
+        const response = await redirectDuplicateWatch(request, rendered, env);
         const durationMs = Date.now() - startedAt;
         if (summarise) logger.request({ ...base, status: response.status, durationMs, ...(durationMs >= slowMs ? stepSummary() : {}) }, slowMs);
         // Share images with a Content-Length (lib/http/whole-body.ts)

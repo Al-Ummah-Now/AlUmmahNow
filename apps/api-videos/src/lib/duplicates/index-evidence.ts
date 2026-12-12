@@ -1,9 +1,13 @@
-import type { VideoObject } from '@al-ummah/shared-types';
+import { isVideoReady, isVideoRemoved, type VideoObject, type VideoR2State, type VideoVisibilityFields } from '@al-ummah/shared-types';
 import { hex, sha256 } from '../attestation/encoding';
 import { hashStoredOriginal } from './hash-original';
 import type { DuplicateEvidence } from './evidence';
+import { indexExactDuplicateGroups } from './group-index';
+import { perceptualEvidence, renditionEvidence, type DuplicateMediaEnv } from './media-evidence';
 
-type EvidenceVideo = VideoObject & {
+export type EvidenceVideo = VideoObject & VideoVisibilityFields & {
+  abandoned?: unknown;
+  r2?: VideoR2State;
   uploadFingerprint?: string;
   uploadRound?: number;
 };
@@ -14,7 +18,7 @@ interface EvidenceRow {
   evidence_json: string;
 }
 
-interface EvidenceEnv {
+interface EvidenceEnv extends DuplicateMediaEnv {
   SEARCH_DB: D1Database;
   MEDIA_ORIGINALS?: R2Bucket;
 }
@@ -32,12 +36,16 @@ function activeDuration(seconds: number | undefined): number | undefined {
   return typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0 ? seconds : undefined;
 }
 
+export function eligibleDuplicateVideo(video: EvidenceVideo): boolean {
+  return !isVideoRemoved(video) && isVideoReady(video) && !video.abandoned &&
+    !video.csamTakedown && !(Array.isArray(video.suspensionHolds) && video.suspensionHolds.length > 0);
+}
+
 /** Refresh active metadata while reusing a digest tied to the current upload round. */
-export async function indexDuplicateEvidence(env: EvidenceEnv, video: EvidenceVideo): Promise<DuplicateEvidence | null> {
+export async function indexDuplicateEvidence(env: EvidenceEnv, video: EvidenceVideo, inputRevision: string): Promise<DuplicateEvidence | null> {
   const db = env.SEARCH_DB;
   const channelId = video.channelId;
-  if (!channelId || video.isDeleted || video.isHidden ||
-      (video.uploadStatus && !['ready', 'processing'].includes(video.uploadStatus))) {
+  if (!channelId || !eligibleDuplicateVideo(video)) {
     await removeDuplicateEvidence(db, video.id);
     return null;
   }
@@ -50,6 +58,14 @@ export async function indexDuplicateEvidence(env: EvidenceEnv, video: EvidenceVi
     ? cached.content_hash
     : (env.MEDIA_ORIGINALS && await hashStoredOriginal(env.MEDIA_ORIGINALS, video.id))?.sha256;
   const durationSeconds = activeDuration(video.duration);
+  const visualRevision = JSON.stringify([video.r2?.rev ?? null, video.thumbnailUrl, durationSeconds]);
+  const previous = unchangedSource && cached?.evidence_json
+    ? JSON.parse(cached.evidence_json) as DuplicateEvidence & { visualRevision?: string } : null;
+  const visual = previous?.visualRevision === visualRevision ? {
+    thumbnailHash: previous.thumbnailHash, keyframeHashes: previous.keyframeHashes,
+  } : await perceptualEvidence(env, video);
+  const rendition = digest ? undefined : previous?.visualRevision === visualRevision
+    ? previous.rendition : await renditionEvidence(env, video);
   const evidence: DuplicateEvidence = {
     contentHash: digest || undefined,
     importSource: importIdentity(video),
@@ -58,17 +74,19 @@ export async function indexDuplicateEvidence(env: EvidenceEnv, video: EvidenceVi
       (title): title is string => typeof title === 'string' && title.length > 0,
     ),
     durationSeconds,
+    ...visual, rendition,
   };
-  const evidenceJson = JSON.stringify(evidence);
+  const evidenceJson = JSON.stringify({ ...evidence, visualRevision });
   const evidenceRevision = hex(await sha256(JSON.stringify([channelId, sourceRevision, evidenceJson])));
   await db.prepare(`
     INSERT INTO duplicate_evidence (
-      video_id, channel_id, source_revision, evidence_revision, content_hash, import_source, fingerprint,
+      video_id, channel_id, source_revision, input_revision, evidence_revision, content_hash, import_source, fingerprint,
       duration_bucket, evidence_json, indexed_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (video_id) DO UPDATE SET
       channel_id = excluded.channel_id,
       source_revision = excluded.source_revision,
+      input_revision = excluded.input_revision,
       evidence_revision = excluded.evidence_revision,
       content_hash = excluded.content_hash,
       import_source = excluded.import_source,
@@ -78,10 +96,14 @@ export async function indexDuplicateEvidence(env: EvidenceEnv, video: EvidenceVi
       indexed_at = excluded.indexed_at
     WHERE CAST(duplicate_evidence.source_revision AS INTEGER) <= CAST(excluded.source_revision AS INTEGER)
   `).bind(
-    video.id, channelId, sourceRevision, evidenceRevision, evidence.contentHash ?? null, evidence.importSource ?? null,
+    video.id, channelId, sourceRevision, inputRevision, evidenceRevision, evidence.contentHash ?? null, evidence.importSource ?? null,
     evidence.fingerprint ?? null, durationSeconds === undefined ? null : Math.floor(durationSeconds),
     evidenceJson, new Date().toISOString(),
   ).run();
+  await db.prepare(
+    'DELETE FROM duplicate_group_members WHERE video_id = ? AND evidence_revision <> ? AND EXISTS (SELECT 1 FROM duplicate_evidence WHERE video_id = ? AND evidence_revision = ?)',
+  ).bind(video.id, evidenceRevision, video.id, evidenceRevision).run();
+  await indexExactDuplicateGroups(db, { videoId: video.id, channelId, evidenceRevision }, evidence);
   return evidence;
 }
 
@@ -90,6 +112,7 @@ export async function removeDuplicateEvidence(db: D1Database, videoId: string): 
   await db.batch([
     db.prepare('DELETE FROM duplicate_pairs WHERE left_id = ?').bind(videoId),
     db.prepare('DELETE FROM duplicate_pairs WHERE right_id = ?').bind(videoId),
+    db.prepare('DELETE FROM duplicate_group_members WHERE video_id = ?').bind(videoId),
     db.prepare('DELETE FROM duplicate_evidence WHERE video_id = ?').bind(videoId),
   ]);
 }

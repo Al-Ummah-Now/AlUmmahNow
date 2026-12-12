@@ -43,6 +43,8 @@ import {
 	type UserFeatures,
 } from '@al-ummah/shared-types';
 import { loadChannelRecord, type AccessChannel } from '../channelAccess';
+import { hasManagedDuplicateChannel, roleHasStudioDuplicates } from '../duplicates/access';
+import { cachedBan } from '../admin/bans';
 import { getCachedSecret } from '../env-helpers';
 import { channelOwnerTier, resolveCreator } from '../creatorTiers';
 import { resolveAgentCallerAccess } from '../agents/access';
@@ -541,7 +543,12 @@ async function computeConfiguredFeatures(
 		(unlimited || (tierAllowsUploads(tier) && tierAllowsShortsExtract(tier)));
 	features.shortsSuggest = !pending && shortsReady && !!env.queue && roleMay(scope, 'video.edit') && (unlimited || tierAllowsShortsSuggest(tier));
 	features.shortsSuggestAuto = !pending && shortsReady && !!env.queue && roleMay(scope, 'video.edit') && (unlimited || tierAllowsShortsSuggestAuto(tier));
-	features.duplicates = !pending && !!env.queue && roleMay(scope, 'video.view_private', 'playlist.manage');
+	const duplicatesAvailable = !pending && !!env.ADMIN_JOBS_QUEUE &&
+    (await featureGate(env, 'duplicates')).on && !(await cachedBan(db, userId));
+  features.duplicates = duplicatesAvailable;
+  features.studioDuplicates = duplicatesAvailable && (scope
+    ? roleHasStudioDuplicates(scope.role)
+    : await hasManagedDuplicateChannel(env, db, userId));
 	features.siteDomains = siteDomains;
 	features.socialAutopost = config.social.ready && enabled('socialAutopost', config.social.enabled) && roleMay(scope, 'channel.edit');
 	features.youtubeImport = youtube;
@@ -634,7 +641,7 @@ export async function featureSwitchState(env: FeaturesEnv): Promise<FeatureState
 			shortsExtract: shortsExtractConfigured(env),
 			shortsSuggest: shortsExtractConfigured(env) && !!env.queue,
 			shortsSuggestAuto: shortsExtractConfigured(env) && !!env.queue,
-			duplicates: !!env.SEARCH_DB && !!env.queue,
+			duplicates: !!env.SEARCH_DB && !!env.ADMIN_JOBS_QUEUE,
 			live,
 			captionsTranscribe: transcribeConfigured(env, raw),
 			captionsTranslate: captionTranslateConfigured(env, on),

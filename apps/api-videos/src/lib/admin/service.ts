@@ -122,6 +122,8 @@ import { backfillImageOwnersStep } from '../csam/imageOwners';
 
 type Row = Record<string, any>;
 
+import { DuplicateVideoBusy, withDuplicateVideoLeases, type DuplicateVideoLease } from '../duplicates/leases';
+
 export interface AdminServiceEnv extends AdminEnv {
 	queue?: Queue | { send(message: unknown): Promise<void> };
 	channel_tabs?: R2Bucket;
@@ -1916,7 +1918,16 @@ export async function moveVideo(env: AdminServiceEnv, id: string, channelId: str
 }
 
 /** Job video.move: into the channel (and to its owner); suspension holds follow the channel. Idempotent. */
-async function runMove(env: AdminServiceEnv, job: AdminJob): Promise<JobOutcome> {
+async function runMove(env: AdminServiceEnv, job: AdminJob, lease?: DuplicateVideoLease): Promise<JobOutcome> {
+	if (!lease && env.SEARCH_DB) {
+		try {
+			return await withDuplicateVideoLeases(env.SEARCH_DB, [job.targetId], (held) => runMove(env, job, held));
+		} catch (error) {
+			if (error instanceof DuplicateVideoBusy) return { later: 3 };
+			throw error;
+		}
+	}
+	await lease?.assert();
 	const id = job.targetId;
 	const channelId = job.params.channelId as string;
 	const target = await repo(env.channels).getObject(channelId);
@@ -1984,8 +1995,10 @@ export async function reprocessVideo(env: AdminServiceEnv, id: string): Promise<
  * deleted and held hidden at once, so every public read, list, feed and index
  * drops it. Its media and records stay until the cleanup purges it.
  */
-export async function deleteVideo(env: AdminServiceEnv, id: string, actorId: string, reason?: string): Promise<{ deletion: AdminDeletion }> {
+export async function deleteVideo(env: AdminServiceEnv, id: string, actorId: string, reason?: string, lease?: DuplicateVideoLease): Promise<{ deletion: AdminDeletion }> {
 	if (id.includes(':')) throw new AdminError(404, 'video_not_found');
+	if (!lease && env.SEARCH_DB) return withDuplicateVideoLeases(env.SEARCH_DB, [id], (held) => deleteVideo(env, id, actorId, reason, held));
+	await lease?.assert();
 	const at = now();
 	const mark: AdminDeletionMark = { at, by: actorId, ...(cleanReason(reason) ? { reason: cleanReason(reason) } : {}) };
 	const saved = await repo(env.videos).updateObject(id, (fresh) => {
@@ -2017,7 +2030,18 @@ export async function deleteVideo(env: AdminServiceEnv, id: string, actorId: str
 /** The hold a soft-deleted video, playlist or profile carries on itself (lifted on restore). */
 const ADMIN_DELETED_HOLD = 'admin:deleted';
 
-export async function restoreVideo(env: AdminServiceEnv, id: string): Promise<Row> {
+export async function restoreVideo(env: AdminServiceEnv, id: string, lease?: DuplicateVideoLease): Promise<Row> {
+	if (!lease && env.SEARCH_DB) {
+		const { readRemoval, finishDuplicateRestore } = await import('../duplicates/removal-job');
+		const row = await readRemoval(env as never, id);
+		const ids = row ? [id, row.keeper_id] : [id];
+		return withDuplicateVideoLeases(env.SEARCH_DB, ids, async (held) => {
+			const restored = await restoreVideo(env, id, held);
+			if (row) await finishDuplicateRestore(env as never, id);
+			return restored;
+		});
+	}
+	await lease?.assert();
 	await restorable(env, 'video', id);
 	const saved = await repo(env.videos).updateObject(id, (fresh) => {
 		// An admin restores admin deletes and creator deletes (lib/videoTrash.ts) alike
@@ -2047,7 +2071,16 @@ const CASE_WAIT_SECONDS = 3600;
 const underCase = (job: AdminJob): JobOutcome => ({ done: false, params: job.params, delaySeconds: CASE_WAIT_SECONDS, note: 'a takedown case is open' });
 
 /** Job video.purge (started only by the cleanup). Idempotent: an erased video is simply gone; a restored one is skipped. */
-async function runVideoPurge(env: AdminServiceEnv, job: AdminJob): Promise<JobOutcome> {
+async function runVideoPurge(env: AdminServiceEnv, job: AdminJob, lease?: DuplicateVideoLease): Promise<JobOutcome> {
+	if (!lease && env.SEARCH_DB) {
+		try {
+			return await withDuplicateVideoLeases(env.SEARCH_DB, [job.targetId], (held) => runVideoPurge(env, job, held));
+		} catch (error) {
+			if (error instanceof DuplicateVideoBusy) return { later: 3 };
+			throw error;
+		}
+	}
+	await lease?.assert();
 	const video = await repo(env.videos).getObject(job.targetId);
 	if (video && video.isDeleted !== true) return { done: true, result: { skipped: 'video_not_deleted' } };
 	// What a takedown left (purgeVideoForCsam): the media is gone already, only the references remain
@@ -2056,6 +2089,10 @@ async function runVideoPurge(env: AdminServiceEnv, job: AdminJob): Promise<JobOu
 		return { done: true };
 	}
 	const purged = await unlessUnderCase(env.SEARCH_DB as never, job.id, [{ kind: 'video', id: job.targetId }], () => purgeVideo(env, job.targetId, { userId: job.params.userId, channelId: job.params.channelId }, undefined, { strict: true }));
+	if (purged) {
+		const { finalizeDuplicatePurge } = await import('../duplicates/removal-job');
+		await finalizeDuplicatePurge(env as never, job.targetId, job.params.duplicateAliasAfterRetention === true);
+	}
 	return purged ? { done: true } : underCase(job);
 }
 
@@ -2760,7 +2797,7 @@ export async function purgeDeletion(env: AdminServiceEnv, d: AdminDeletion): Pro
 			const video = await repo(env.videos).getObject(d.id);
 			if (!video) return { state: 'skipped', reason: 'video_gone' };
 			if (video.isDeleted !== true) return { state: 'skipped', reason: 'video_not_deleted' };
-			const job = await createJob(env, { kind: 'video.purge', targetKind: 'video', targetId: d.id, actorId, params: { userId: video.userId ?? null, channelId: video.channelId ?? null } });
+			const job = await createJob(env, { kind: 'video.purge', targetKind: 'video', targetId: d.id, actorId, params: { userId: video.userId ?? null, channelId: video.channelId ?? null, duplicateAliasAfterRetention: !d.purgeRequestedAt } });
 			return { state: 'started', jobId: job.id };
 		}
 		case 'channel': {
@@ -2913,6 +2950,11 @@ export async function runDeletionSafetyNet(env: AdminServiceEnv, now = Date.now(
 
 export const ADMIN_JOB_HANDLERS: Record<Exclude<AdminJobKind, 'card.publish'>, JobHandler> = {
 	// Channel design publish (wiki AUN-CHANNEL-DESIGN §14): failures get the generic Errors item with Retry
+	'duplicates.playlist-remove': async (env, job) => (await import('../duplicates/jobs')).runPlaylistDuplicateRemoval(env as never, job),
+	'duplicates.remove': async (env, job) => (await import('../duplicates/removal-job')).runDuplicateRemovalStep(env as never, job),
+	'duplicates.bulk-remove': async (env, job) => (await import('../duplicates/removal-job')).runDuplicateRemovalStep(env as never, job),
+	'duplicates.restore': async (env, job) => (await import('../duplicates/removal-job')).runDuplicateRestoreStep(env as never, job),
+	'duplicates.scan': async (env, job) => (await import('../duplicates/scan-job')).runDuplicateScanStep(env as never, job),
 	'channel.design-publish': (env, job) => runChannelDesignPublish(env as DesignEnv, job),
 	'channel.sync-holds': (env, job) => syncChannelHolds(env as AdminServiceEnv, job),
 	'channel.purge': (env, job) => purgeChannel(env as AdminServiceEnv, job),

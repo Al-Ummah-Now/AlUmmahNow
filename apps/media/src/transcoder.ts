@@ -535,6 +535,25 @@ export class Transcoder extends Container<Env> {
 		return result;
 	}
 
+	async duplicateFrames(videoId: string, durationSeconds: number, rendition?: { access: 'pub' | 'priv'; rev: string; rung: string }): Promise<Response> {
+		if (this.extractingChoices) return Response.json({ error: 'busy' }, { status: 409 });
+		this.extractingChoices = true;
+		try {
+			await this.setOutboundByHosts(rendition ? {
+				'rendition.internal': { method: 'rendition', params: { prefix: mediaPrefix(rendition.access, videoId, rendition.rev) } },
+			} : { 'source.internal': { method: 'source', params: { videoId } } });
+			await this.startAndWaitForPorts();
+			const answer = await this.containerFetch('http://container/duplicate-frames', {
+				method: 'POST', headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ durationSeconds, rung: rendition?.rung }),
+			});
+			return Response.json(await answer.json(), { status: answer.status });
+		} finally {
+			this.extractingChoices = false;
+			await this.stop().catch(() => undefined);
+		}
+	}
+
 	private extractingChoices = false;
 
 	async extractThumbnailChoices(job: ThumbnailChoicesJob): Promise<string[] | null> {

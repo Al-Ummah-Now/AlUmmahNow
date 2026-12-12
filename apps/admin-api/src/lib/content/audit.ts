@@ -11,6 +11,7 @@ import { auditViaFromJson, type AdminAuditEntry } from '@al-ummah/shared-types';
 import { auditOriginJson } from '../request-origin';
 
 export type ContentKind =
+  | 'duplicates'
   | 'channel'
   | 'video'
   | 'comment'
