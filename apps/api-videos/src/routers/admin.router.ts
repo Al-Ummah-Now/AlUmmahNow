@@ -1197,7 +1197,7 @@ app.get('/jobs/counts', async (c) => {
 const RetryFailedQuery = z.object({
 	kinds: z.string().max(4000).transform((v) => v.split(',').filter(Boolean)).pipe(z.array(z.enum(ADMIN_JOB_KINDS)).max(ADMIN_JOB_KINDS.length)),
 	kind: z.enum(ADMIN_JOB_KINDS).optional(),
-	targetKind: z.enum(['channel', 'video', 'user', 'billing', 'support']).optional(),
+	targetKind: z.enum(['channel', 'video', 'user', 'billing', 'support', 'duplicates']).optional(),
 	targetId: z.string().max(200).optional(),
 });
 const RetryFailedBody = RetryFailedQuery.extend({
