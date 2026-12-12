@@ -61,7 +61,7 @@ test.describe('Videos admin duplicate review', () => {
       if (directory) await mkdir(directory, { recursive: true });
       for (const locale of ['en', 'ar'] as const) {
         const ar = locale === 'ar';
-        await setPreferences(page, { locale, theme: 'system' });
+        await setPreferences(page, { locale, theme: 'dark' });
         for (const device of ['desktop', 'phone'] as const) {
           await page.emulateMedia({ colorScheme: 'dark' });
           await page.setViewportSize(device === 'phone' ? { width: 390, height: 844 } : { width: 1440, height: 960 });
