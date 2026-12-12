@@ -40,13 +40,12 @@ export function watchUrl(id: string, locale: 'en' | 'ar' = 'en', route: WatchRou
 
 /**
  * Whether the browser under test can decode the QA H.264 HLS streams.
- * Playwright's bundled Chromium has no H.264 decoder (MSE rejects avc1), so
- * the player goes to its format-error screen there; WebKit plays HLS natively
- * and branded Chrome (A11Y_CHROME_CHANNEL / channel option) has the codec.
+ * WebKit plays HLS natively, and Playwright >= 1.65's bundled Chromium (as well as
+ * branded Chrome via A11Y_CHROME_CHANNEL / channel option) decodes H.264 via MSE.
  */
 export function canDecodeHls(browserName: string, testInfo: TestInfo): boolean {
   const channel = (testInfo.project.use as { channel?: string }).channel || process.env.A11Y_CHROME_CHANNEL;
-  return browserName === 'webkit' || !!channel;
+  return browserName === 'webkit' || browserName === 'chromium' || !!channel;
 }
 
 /**

@@ -2245,7 +2245,8 @@
   }
 
   .video-js.vjs-fanous .vjs-control-bar button::after,
-  .video-js.vjs-fanous .vjs-control-bar .vjs-fanous-on::after {
+  .video-js.vjs-fanous .vjs-control-bar .vjs-fanous-on::after,
+  .video-js.vjs-fanous .vjs-control-bar .vjs-fanous-autoplay.vjs-fanous-on::after {
     content: "";
     position: absolute;
     z-index: 1;
@@ -2263,6 +2264,11 @@
   /* The "on" underline (theatre, captions) is drawn inside the hit area instead */
   .video-js.vjs-fanous .vjs-control-bar .vjs-fanous-on::after {
     background: linear-gradient(var(--fanous-player-accent), var(--fanous-player-accent)) no-repeat center bottom 7px / 18px 2px;
+  }
+
+  /* Autoplay shows its state on the switch track, not with an underline, while keeping the 44x44 touch target */
+  .video-js.vjs-fanous .vjs-control-bar .vjs-fanous-autoplay.vjs-fanous-on::after {
+    background: none;
   }
 }
 
