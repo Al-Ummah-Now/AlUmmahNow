@@ -57,7 +57,22 @@ test('a duplicate decision replays its original result and rejects a changed pay
       duplicateDecision(env, actor, 'dismiss', 'group', 'submit', body, apply);
     await assert.rejects(decide(input, async () => { throw new Error('stale revision'); }), /stale revision/);
     const result = { groupId: 'group' };
-    assert.deepEqual(await decide(input, async () => result), result);
+    let release!: () => void;
+    let reserved!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const reached = new Promise<void>((resolve) => { reserved = resolve; });
+    const decision = decide(input, async () => {
+      reserved();
+      await held;
+      return result;
+    });
+    await reached;
+    try {
+      await assert.rejects(decide(input, async () => assert.fail('concurrent action')), { code: 'job_in_progress' });
+    } finally {
+      release();
+    }
+    assert.deepEqual(await decision, result);
     assert.deepEqual(await decide(input, async () => assert.fail('replayed action')), result);
     await assert.rejects(decide({ revision: 'other' }, async () => assert.fail('conflicting action')), {
       code: 'idempotency_conflict',

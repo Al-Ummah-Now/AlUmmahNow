@@ -162,24 +162,40 @@ for (const [path, needsDelete, queued] of [
     const identity = new TextEncoder().encode(JSON.stringify([actorOf(c), path, resource, requestKey]));
     const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', identity));
     const auditId = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+    const db = c.env.REPORTS_DB;
+    const token = crypto.randomUUID();
+    const pending = JSON.stringify({ pending: token });
+    const staleAt = new Date(Date.now() - 120_000).toISOString();
+    await db.prepare(`
+      DELETE FROM site_settings_log WHERE id = ? AND old_value IS NOT NULL AND created_at < ?
+    `).bind(auditId, staleAt).run();
     let created = false;
     try {
-      await writeAudit(c.env.REPORTS_DB, {
+      await writeAudit(db, {
         kind: 'duplicates', action: path, id: resource || 'index', actorId: actorOf(c),
+        previous: { pending: token },
       }, new Date().toISOString(), auditId);
       created = true;
     } catch (error) {
       if (!/UNIQUE constraint failed/i.test(error instanceof Error ? error.message : String(error))) throw error;
+      const audit = await db.prepare('SELECT old_value FROM site_settings_log WHERE id = ?')
+        .bind(auditId).first<{ old_value: string | null }>();
+      if (!audit || audit.old_value !== null) return apiError(c, 409, 'job_in_progress');
     }
+    let result: unknown;
     try {
-      const result = await videos(c, '/duplicates' + path.replace(':id', encodeURIComponent(resource)), {
+      result = await videos(c, '/duplicates' + path.replace(':id', encodeURIComponent(resource)), {
         ...duplicateCall(c), method: 'POST', idempotencyKey: requestKey, json: input,
       });
-      return c.json({ success: true, result }, queued ? 202 : 200, { 'Cache-Control': 'private, no-store' });
     } catch (error) {
-      if (created) await dropAudit(c.env.REPORTS_DB, auditId);
+      if (created) await db.prepare('DELETE FROM site_settings_log WHERE id = ? AND old_value = ?').bind(auditId, pending).run();
       throw error;
     }
+    if (created) {
+      await db.prepare('UPDATE site_settings_log SET old_value = NULL WHERE id = ? AND old_value = ?')
+        .bind(auditId, pending).run();
+    }
+    return c.json({ success: true, result }, queued ? 202 : 200, { 'Cache-Control': 'private, no-store' });
   });
 }
 
