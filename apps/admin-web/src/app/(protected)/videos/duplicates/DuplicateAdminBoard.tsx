@@ -23,6 +23,14 @@ const titleFor = (video: { title: string; titleEn: string | null; titleAr: strin
   (language === 'ar' ? video.titleAr : video.titleEn) ?? video.title;
 const labels = ['exact', 'likely', 'possible'] as const;
 
+function captionNames(codes: string[], language: 'en' | 'ar'): string {
+  const names = new Intl.DisplayNames(language, { type: 'language', fallback: 'none' });
+  const captions = codes.flatMap((code) => {
+    try { return names.of(code) ?? []; } catch { return []; }
+  });
+  return new Intl.ListFormat(language).format(captions);
+}
+
 function Thumbnail({ src }: { src: string | null }) {
   return <div className="aspect-video rounded-md border border-border bg-surface bg-cover bg-center"
     style={src ? { backgroundImage: `url(${JSON.stringify(src)})` } : undefined} aria-hidden="true" />;
@@ -161,14 +169,14 @@ export function DuplicateAdminBoard({ canDelete }: { canDelete: boolean }) {
           </div>
           <h2 className="py-1 text-xl font-semibold" dir="auto">{titleFor(video, language)}</h2>
           {(ar ? video.titleEn : video.titleAr) && <p className="text-fg-muted" dir="auto" lang={ar ? 'en' : 'ar'}>{ar ? video.titleEn : video.titleAr}</p>}
-          {keeper === video.id && <p className="text-sm">{t.keeper}</p>}
+          <div className="min-h-6">{keeper === video.id && <p className="text-sm">{t.keeper}</p>}</div>
           <dl className="space-y-2">
             {[
               [t.duration, video.durationSeconds == null ? t.missing : formatDurationWords(language, video.durationSeconds)],
               [t.size, video.sizeBytes == null ? t.missing : formatNumber(language, video.sizeBytes / (1024 * 1024), { maximumFractionDigits: 1 }) + (ar ? ' ميغابايت' : ' MB')],
               [t.views, formatInteger(language, video.views)],
               [t.uploaded, formatDateTime(language, video.uploadedAt)],
-              [t.captions, formatInteger(language, video.captionLanguages.length)],
+              [t.captions, captionNames(video.captionLanguages, language) || t.no],
               [t.chapters, video.hasChapters ? t.yes : t.no],
             ].map(([label, value]) => <div key={label} className="grid grid-cols-2 gap-2 border-t border-border pt-2">
               <dt className="text-fg-muted">{label}</dt><dd>{value}</dd>
@@ -181,7 +189,8 @@ export function DuplicateAdminBoard({ canDelete }: { canDelete: boolean }) {
             <button type="button" className={button} disabled={busy} onClick={() => void perform(async () => {
               setGroup(await call<DuplicateGroup>(groupPath + '/keep', { revision: group.revision, keeperId: video.id })); setChecked([]);
             })}>{t.keep}</button>
-            {canDelete && video.canRemove && <label className="flex min-h-11 items-center gap-2">
+            {canDelete && video.canRemove && group.matches.some(({ leftId, rightId }) =>
+              (leftId === keeper && rightId === video.id) || (rightId === keeper && leftId === video.id)) && <label className="flex min-h-11 items-center gap-2">
               <input type="checkbox" checked={checked.includes(video.id)} onChange={(event) => setChecked((items) =>
                 event.target.checked ? [...items, video.id] : items.filter((id) => id !== video.id))} />{t.selected}
             </label>}
