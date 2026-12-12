@@ -8,6 +8,7 @@ import { apiError } from '../lib/api-error';
 import { createJob, getJob, listJobs } from '../lib/admin/jobs';
 import { hex, sha256 } from '../lib/attestation/encoding';
 import { dismissDuplicateGroup, readDuplicateGroup, readDuplicateGroups, setDuplicateKeeper, type DuplicateActor } from '../lib/duplicates/groups';
+import { readDuplicateChannel } from '../lib/duplicates/access';
 import { duplicateDecision } from '../lib/duplicates/decision-request';
 import { toDuplicateJob } from '../lib/duplicates/jobs';
 import {
@@ -56,15 +57,29 @@ const jobView = (c: C, job: Parameters<typeof toDuplicateJob>[0]) => toDuplicate
 
 app.get('/groups', async (c) => {
   const query = parse(adminDuplicateGroupQuerySchema, c.req.query());
+  if (query.channelId && !(await readDuplicateChannel(c.env, query.channelId))) return apiError(c, 404, 'not_found');
   const page = await readDuplicateGroups(c.env, actor(c), { ...query, crossChannel: query.crossChannel === 'true' });
   if (!page) return apiError(c, 400, 'invalid_cursor');
-  const scan = query.channelId ? await c.env.SEARCH_DB.prepare(
-    'SELECT last_scanned_at FROM duplicate_scan_state WHERE channel_id = ?',
-  ).bind(query.channelId).first<{ last_scanned_at: string }>() : null;
-  const jobs = await listJobs(c.env, { kind: 'duplicates.scan', limit: 25 });
+  const db = c.env.SEARCH_DB;
+  const [scan, active] = await Promise.all([
+    db.prepare(`
+      SELECT MAX(last_scanned_at) AS last_scanned_at FROM duplicate_scan_state
+      WHERE ? IS NULL OR channel_id = ?
+    `).bind(query.channelId ?? null, query.channelId ?? null).first<{ last_scanned_at: string | null }>(),
+    db.prepare(`
+      SELECT id FROM admin_jobs WHERE kind = 'duplicates.scan' AND status IN ('queued', 'running', 'retrying')
+      AND (? IS NULL OR target_id = ? OR target_id IN ('all-channels', 'reconcile'))
+      ORDER BY created_at DESC LIMIT 25
+    `).bind(query.channelId ?? null, query.channelId ?? null).all<{ id: string }>(),
+  ]);
+  const activeJobs = [];
+  for (const { id } of active.results) {
+    const job = await getJob(c.env, id);
+    if (job) activeJobs.push(jobView(c, job));
+  }
   return ok(c, {
     ...page, lastScannedAt: scan?.last_scanned_at ?? null, canBulkRemove: query.crossChannel !== 'true' && actor(c).staffMayRemove,
-    activeJobs: jobs.filter((job) => ['queued', 'running', 'retrying'].includes(job.status)).map((job) => jobView(c, job)),
+    activeJobs,
   });
 });
 app.get('/groups/:groupId', async (c) => {
