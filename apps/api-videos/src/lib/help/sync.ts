@@ -6,8 +6,8 @@
  * it into this environment's global_settings bucket, where admin-api serves it to admin-web: a merged wiki
  * change shows on QA, stage and production within 15 minutes, with no release.
  *
- *   checkHelpWiki  every 5 minutes (the api-videos live-sweep cron): which commit help-dist is at (one
- *                  conditional request to GitHub's API) and its manifest when that changed; queues a sync
+ *   checkHelpWiki  every 5 minutes (the api-videos live-sweep cron): reads the public help-dist manifest
+ *                  with a conditional request; queues a sync
  *                  when the wiki's commit is not the one this admin shows
  *   help.sync      the admin job, one queue delivery per step:
  *                    manifest  read and check the manifest; stop when this admin already shows its commit
@@ -16,8 +16,8 @@
  *                    pictures  copy the pictures this admin does not have yet (20 per delivery)
  *                    switch    point current.json at the new copy; keep the previous copy, delete older ones
  *
- * Every file is read at that help-dist commit, so one run never mixes two builds; when GitHub's API does not
- * answer, the branch is read and a file from another build starts the run again from the manifest. One run
+ * The manifest identifies the wiki commit and the hashes of its files. A file from another build starts
+ * the run again from the manifest. One run
  * works at a time (a lease in search_meta). A failed check stops the run at once (retrying cannot fix the
  * wiki's content) and the admin keeps showing the last good copy. A wiki that cannot be read is retried by
  * the queue, then flagged on the Errors page with "Sync now"; an Errors item closes itself once the admin
@@ -25,8 +25,6 @@
  * is checked (sizes, hashes, the format, links and routes) before it is stored or shown.
  */
 import {
-	ADMIN_HELP_DIST_HEAD_URL,
-	ADMIN_HELP_DIST_URL,
 	ADMIN_HELP_LOCALES,
 	adminHelpDistUrl,
 	adminHelpDistUrlAt,
@@ -53,7 +51,7 @@ import { logger } from '../logger';
 
 export interface HelpSyncEnv extends JobEnv {
 	global_settings?: R2Bucket;
-	/** Where help-dist is read from; unset: the wiki's public help-dist branch, pinned to its newest commit. The local stack and tests set it. */
+	/** Where help-dist is read from; unset: the wiki's public help-dist branch. The local stack and tests set it. */
 	HELP_DIST_URL?: string;
 }
 
@@ -70,13 +68,10 @@ const MAX_PICTURE_BYTES = 2 * 1024 * 1024;
 const PICTURES_PER_STEP = 20;
 /** Each GitHub request gives up after this long (the queue retries the step). */
 const FETCH_TIMEOUT_MS = 15_000;
-const DEFAULT_HEAD_BACKOFF_MS = 30 * 60_000;
-const MAX_HEAD_BACKOFF_MS = 60 * 60_000;
-/** GitHub's API refuses requests without a User-Agent. A generic name: nothing here identifies a person. */
+/** Identifies help requests to the public file host. */
 const USER_AGENT = 'al-ummah-admin-help-sync';
 /**
- * When GitHub's API cannot say which commit help-dist is at, the files are read from the branch on
- * raw.githubusercontent.com, which caches each file for up to 5 minutes: a manifest and a bundle read a moment
+ * raw.githubusercontent.com caches each branch file separately for up to 5 minutes. A manifest and a bundle read a moment
  * apart can come from two builds. The run then starts again from the manifest a minute later, up to 10 times.
  */
 const CACHE_WAIT_SECONDS = 60;
@@ -105,7 +100,7 @@ interface SyncParams {
 	/** "Sync now": copy the wiki again even when this admin shows its commit */
 	force?: boolean;
 	commit?: string;
-	/** The help-dist commit every file is read at (unset: the branch, when GitHub's API did not answer) */
+	/** A pinned build for jobs that were already queued before the switch to branch reads. */
 	head?: string;
 	/** When this run read the manifest: a copy switched to after that by another run is not replaced */
 	since?: string;
@@ -147,117 +142,10 @@ function fetchGithub(url: string, headers: Record<string, string> = {}): Promise
 	return fetch(url, { headers: { 'user-agent': USER_AGENT, ...headers }, cache: 'no-store', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) } as RequestInit);
 }
 
-/** A help-dist file: at `head` when it is known (a commit's files never change), else on the branch. */
-function distUrl(env: HelpSyncEnv, file: string, head: string | null | undefined): string {
+/** Read queued jobs' existing pins until they finish. New manifests and jobs use the public branch. */
+function distUrl(env: HelpSyncEnv, file: string, head?: string): string {
 	if (env.HELP_DIST_URL) return adminHelpDistUrl(APP, file, env.HELP_DIST_URL);
-	return head ? adminHelpDistUrlAt(head, APP, file) : adminHelpDistUrl(APP, file, ADMIN_HELP_DIST_URL);
-}
-
-/** A 403 can also be a permissions error. A secondary limit may only be identified by its message. */
-async function headRetryAt(res: Response, now: number): Promise<number | undefined> {
-	if (res.status !== 403 && res.status !== 429) return undefined;
-	const retryAfter = res.headers.get('retry-after');
-	const remaining = res.headers.get('x-ratelimit-remaining');
-	const reset = res.headers.get('x-ratelimit-reset');
-	const primaryExhausted = remaining === '0';
-	const limitedByHeaders = retryAfter !== null || primaryExhausted;
-	if (res.status === 403 && !limitedByHeaders) {
-		const message = new TextDecoder().decode(await readLimitedBody(res, 4096, 'the GitHub 403 response'));
-		if (!/rate[ -]limit/i.test(message)) throw new Error('GitHub answered 403 for the help-dist commit');
-	} else {
-		await res.body?.cancel().catch(() => undefined);
-	}
-	let until = Number.NaN;
-	if (retryAfter !== null) {
-		const trimmed = retryAfter.trim();
-		const retryAt = /^\d+$/.test(trimmed) ? now + Number(trimmed) * 1000 : Date.parse(trimmed);
-		if (retryAt > now) until = retryAt;
-	} else if (primaryExhausted && reset !== null) {
-		const resetAt = Number(reset) * 1000;
-		if (resetAt > now) until = resetAt;
-	}
-	return until > now ? Math.min(until, now + MAX_HEAD_BACKOFF_MS) : now + DEFAULT_HEAD_BACKOFF_MS;
-}
-
-const STATUS_CAS_ATTEMPTS = 4;
-
-/**
- * Update status.json with R2 conditional put (ETag CAS) while preserving any active head rate-limit
- * deadline written concurrently (for example by a dispatched worker while checkHelpWiki is finishing).
- */
-async function writeHelpCheckStatus(
-	bucket: R2Bucket,
-	buildNext: (current: AdminHelpCheckStatus | null) => AdminHelpCheckStatus,
-	now: number,
-): Promise<AdminHelpCheckStatus> {
-	for (let attempt = 0; attempt < STATUS_CAS_ATTEMPTS; attempt++) {
-		const obj = await bucket.get(keys.status);
-		let current: AdminHelpCheckStatus | null = null;
-		if (obj) {
-			try {
-				current = (await obj.json()) as AdminHelpCheckStatus;
-			} catch (error) {
-				if (!(error instanceof SyntaxError)) throw error;
-				current = null;
-			}
-		}
-		const next = buildNext(current);
-		const activeCurrent = current?.headRateLimitedUntil && current.headRateLimitedUntil > now ? current.headRateLimitedUntil : 0;
-		const activeNext = next.headRateLimitedUntil && next.headRateLimitedUntil > now ? next.headRateLimitedUntil : 0;
-		const mergedUntil = Math.max(activeCurrent, activeNext);
-		if (mergedUntil > now) next.headRateLimitedUntil = mergedUntil;
-		else delete next.headRateLimitedUntil;
-		const onlyIf = obj ? { etagMatches: obj.etag } : { etagDoesNotMatch: '*' };
-		const saved = await bucket.put(keys.status, JSON.stringify(next), { httpMetadata: { contentType: 'application/json' }, onlyIf });
-		if (saved) return next;
-	}
-	throw new Error('Could not save help check status after concurrent updates');
-}
-
-/** Persist a newly discovered head rate-limit deadline before any manifest read or queue dispatch. */
-async function saveHeadRateLimit(
-	bucket: R2Bucket,
-	prev: AdminHelpCheckStatus | null,
-	pointer: AdminHelpPointer | null,
-	until: number | undefined,
-	now: number,
-): Promise<void> {
-	if (!until || until <= now || until === prev?.headRateLimitedUntil) return;
-	await writeHelpCheckStatus(
-		bucket,
-		(current) => {
-			const base = current ?? prev;
-			return base
-				? { ...base, headRateLimitedUntil: until }
-				: { checkedAt: new Date(now).toISOString(), head: null, headEtag: null, etag: null, commit: pointer?.commit ?? null, result: 'queued', error: null, failures: 0, headRateLimitedUntil: until };
-		},
-		now,
-	);
-	logger.info('[HelpSync] GitHub rate limited the help-dist commit check; reading the branch', { retryAt: new Date(until).toISOString() });
-}
-
-interface DistHeadResult {
-	pin: { head: string; etag: string | null; unchanged: boolean } | null;
-	headRateLimitedUntil?: number;
-}
-
-/** A missing pin means the caller reads the branch instead (local stack, rate limit or outage). */
-async function readDistHead(env: HelpSyncEnv, known: AdminHelpCheckStatus | null, now: number): Promise<DistHeadResult> {
-	if (env.HELP_DIST_URL) return { pin: null };
-	if (known?.headRateLimitedUntil > now) return { pin: null, headRateLimitedUntil: known.headRateLimitedUntil };
-	const prev = isHelpCommit(known?.commit) && isHelpCommit(known?.head) ? { head: known.head, etag: known.headEtag ?? null } : null;
-	try {
-		const res = await fetchGithub(ADMIN_HELP_DIST_HEAD_URL, { accept: 'application/vnd.github.sha', ...(prev?.etag ? { 'if-none-match': prev.etag } : {}) });
-		if (res.status === 304 && prev) return { pin: { ...prev, unchanged: true } };
-		const headRateLimitedUntil = await headRetryAt(res, now);
-		if (headRateLimitedUntil) return { pin: null, headRateLimitedUntil };
-		const text = new TextDecoder().decode(await readBody(res, 200, 'the help-dist commit')).trim();
-		if (!isHelpCommit(text)) throw new Error('GitHub did not answer with a commit');
-		return { pin: { head: text, etag: res.headers.get('etag'), unchanged: prev?.head === text } };
-	} catch (error) {
-		logger.warn('[HelpSync] Could not read the help-dist commit; reading the branch', { error: error instanceof Error ? error.message : String(error) });
-		return { pin: null };
-	}
+	return head ? adminHelpDistUrlAt(head, APP, file) : adminHelpDistUrl(APP, file);
 }
 
 /** The body, read as a stream and given up on as soon as it is more than `max` bytes. */
@@ -485,11 +373,7 @@ function runStep(env: HelpSyncEnv & ErrorReporterEnv, bucket: R2Bucket, job: Adm
 }
 
 async function stepManifest(env: HelpSyncEnv & ErrorReporterEnv, bucket: R2Bucket, params: SyncParams, pointer: AdminHelpPointer | null, progress: AdminHelpSyncProgress): Promise<JobOutcome> {
-	const now = Date.now();
-	const prevStatus = await readHelpCheckStatus(env);
-	const { pin, headRateLimitedUntil } = await readDistHead(env, prevStatus, now);
-	await saveHeadRateLimit(bucket, prevStatus, pointer, headRateLimitedUntil, now);
-	const body = await readBody(await fetchGithub(distUrl(env, 'manifest.json', pin?.head)), MAX_MANIFEST_BYTES, 'the guide’s manifest');
+	const body = await readBody(await fetchGithub(distUrl(env, 'manifest.json')), MAX_MANIFEST_BYTES, 'the guide’s manifest');
 	let raw: unknown;
 	try {
 		raw = JSON.parse(new TextDecoder().decode(body));
@@ -512,8 +396,8 @@ async function stepManifest(env: HelpSyncEnv & ErrorReporterEnv, bucket: R2Bucke
 	}
 	await bucket.put(`${keys.copyPrefix}${manifest.commit}/manifest.json`, JSON.stringify(manifest), { httpMetadata: { contentType: 'application/json' } });
 	mark(progress, 'manifest', 'done', `${short(manifest.commit)}, ${manifest.pages} pages`);
-	note(progress, `The wiki is at ${short(manifest.commit)} (${manifest.commitDate}${pin ? `, help-dist ${short(pin.head)}` : ''}); this admin shows ${short(pointer?.commit)}`);
-	return { done: false, params: next(params, 'download', { commit: manifest.commit, head: pin?.head, since: new Date().toISOString() }), result: asResult(progress), note: null };
+	note(progress, `The wiki is at ${short(manifest.commit)} (${manifest.commitDate}); this admin shows ${short(pointer?.commit)}`);
+	return { done: false, params: next(params, 'download', { commit: manifest.commit, head: undefined, since: new Date().toISOString() }), result: asResult(progress), note: null };
 }
 
 async function manifestOf(bucket: R2Bucket, commit: string | undefined): Promise<AdminHelpManifest> {
@@ -705,8 +589,8 @@ export async function startHelpSync(env: HelpSyncEnv, actorId: string, options: 
 }
 
 /**
- * The scheduled check (every 5 minutes): which commit help-dist is at (GitHub's API, conditional: a 304 costs
- * nothing) and, when that changed, its manifest at that commit. Queues a run when the wiki's commit is not the
+ * The scheduled check reads the public manifest every 5 minutes. When the admin already shows the
+ * last version seen, its ETag lets the host return a small 304. Queues a run when the wiki's commit is not the
  * one this admin shows, or after 3 checks in a row could not read the wiki (the run then retries and is
  * flagged on the Errors page). Writes status.json for Help status. Never throws.
  */
@@ -716,44 +600,28 @@ export async function checkHelpWiki(env: HelpSyncEnv & ErrorReporterEnv, now = D
 	const [prev, pointer] = await Promise.all([readJson<AdminHelpCheckStatus>(bucket, keys.status), readJson<AdminHelpPointer>(bucket, keys.current)]);
 	const at = new Date(now).toISOString();
 	let status: AdminHelpCheckStatus;
-	let headRateLimitedUntil: number | undefined;
-	let rateLimitSaveFailed = false;
 	try {
-		const head = await readDistHead(env, prev, now);
-		const pin = head.pin;
-		headRateLimitedUntil = head.headRateLimitedUntil;
-		try {
-			await saveHeadRateLimit(bucket, prev, pointer, headRateLimitedUntil, now);
-		} catch (error) {
-			rateLimitSaveFailed = true;
-			throw error;
-		}
+		const etag = pointer && prev?.commit === pointer.commit ? prev.etag : null;
+		const res = await fetchGithub(distUrl(env, 'manifest.json'), etag ? { 'if-none-match': etag } : {});
 		let commit: string;
-		let etag: string | null = null;
-		if (pin?.unchanged && prev && isHelpCommit(prev.commit)) commit = prev.commit;
-		else {
-			const headers: Record<string, string> = {};
-			// The branch's manifest, conditional only while the copy shown is the one that ETag was for
-			if (!pin && prev?.etag && pointer && prev.commit === pointer.commit) headers['if-none-match'] = prev.etag;
-			const res = await fetchGithub(distUrl(env, 'manifest.json', pin?.head), headers);
-			if (res.status === 304 && prev && isHelpCommit(prev.commit)) {
-				commit = prev.commit;
-				etag = prev.etag;
-			} else {
-				let manifest: unknown;
-				try {
-					manifest = JSON.parse(new TextDecoder().decode(await readBody(res, MAX_MANIFEST_BYTES, 'the guide’s manifest')));
-				} catch (error) {
-					throw error instanceof SyntaxError ? new Error('the guide’s manifest is not JSON') : error;
-				}
-				const found = manifest && typeof manifest === 'object' ? (manifest as { commit?: unknown }).commit : null;
-				// Only a full commit SHA reaches status.json and the run
-				if (!isHelpCommit(found)) throw new Error('the guide’s manifest names no wiki commit');
-				commit = found;
-				etag = pin ? null : res.headers.get('etag');
+		let checkedEtag: string | null;
+		if (res.status === 304 && etag && isHelpCommit(prev?.commit)) {
+			commit = prev.commit;
+			checkedEtag = etag;
+		} else {
+			let manifest: unknown;
+			try {
+				manifest = JSON.parse(new TextDecoder().decode(await readBody(res, MAX_MANIFEST_BYTES, 'the guide’s manifest')));
+			} catch (error) {
+				throw error instanceof SyntaxError ? new Error('the guide’s manifest is not JSON') : error;
 			}
+			const found = manifest && typeof manifest === 'object' ? (manifest as { commit?: unknown }).commit : null;
+			// Only a full commit SHA reaches status.json and the run
+			if (!isHelpCommit(found)) throw new Error('the guide’s manifest names no wiki commit');
+			commit = found;
+			checkedEtag = res.headers.get('etag');
 		}
-		const base = { checkedAt: at, head: pin?.head ?? null, headEtag: pin?.etag ?? null, etag, commit };
+		const base = { checkedAt: at, etag: checkedEtag, commit };
 		if (commit === pointer?.commit) {
 			status = { ...base, result: 'unchanged', error: null, failures: 0 };
 			// The wiki can be read and this admin shows it: an Errors page item of earlier failed checks, or of a run
@@ -767,13 +635,12 @@ export async function checkHelpWiki(env: HelpSyncEnv & ErrorReporterEnv, now = D
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
 		const failures = (prev?.failures ?? 0) + 1;
-		status = { checkedAt: at, head: null, headEtag: null, etag: null, result: 'error', commit: pointer?.commit ?? null, error: message.slice(0, 300), failures };
+		status = { checkedAt: at, etag: null, result: 'error', commit: pointer?.commit ?? null, error: message.slice(0, 300), failures };
 		logger.warn('[HelpSync] Could not check the wiki', { error: message, failures });
-		if (!rateLimitSaveFailed && failures >= CHECK_FAILURES_BEFORE_RUN) await startHelpSync(env, 'system', { scheduled: true, now }).catch(() => undefined);
+		if (failures >= CHECK_FAILURES_BEFORE_RUN) await startHelpSync(env, 'system', { scheduled: true, now }).catch(() => undefined);
 	}
-	if (headRateLimitedUntil) status.headRateLimitedUntil = headRateLimitedUntil;
-	const saved = await writeHelpCheckStatus(bucket, () => ({ ...status }), now).catch(() => status);
-	return saved;
+	await bucket.put(keys.status, JSON.stringify(status), { httpMetadata: { contentType: 'application/json' } }).catch(() => undefined);
+	return status;
 }
 
 /** True on the ticks the help check runs: every tick of a 5-minute cron, every fifth minute of a 1-minute one. */
