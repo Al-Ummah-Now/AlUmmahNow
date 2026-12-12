@@ -10,10 +10,9 @@ The videos admin's help is written in only one place: the wiki's `help/videos-ad
    - `manifest.json`: the wiki commit, each bundle's SHA-256 and size, the pictures, and every help id.
    - `bundle.en.json` and `bundle.ar.json`.
    - `pictures/*.webp`.
-2. **api-videos checks every 5 minutes.** It does this on the live-sweep cron: every fifth minute in production, every tick on QA and stage. `checkHelpWiki` in `apps/api-videos/src/lib/help/sync.ts` asks GitHub's API which commit the `help-dist` branch is at. The request is conditional, using the ETag kept in `status.json`, so an answer of 304 costs nothing. When that commit changed, it reads the manifest at that commit. If the wiki's commit isn't the one this environment shows, it queues a `help.sync` admin job.
-   - The reads need no token, because the wiki is public. Each one has a User-Agent, never comes from a cache (`cache: 'no-store'`) and gives up after 15 seconds.
-   - Every file is read at the `help-dist` commit (`raw.githubusercontent.com/<repo>/<commit>/…`). A commit's files never change, so one run never mixes two builds.
-   - When GitHub's API doesn't answer (a rate limit, an outage), the branch is read instead. GitHub caches the branch's files for up to 5 minutes, which still fits within the 15 minutes.
+2. **api-videos checks every 5 minutes.** It does this on the live-sweep cron: every fifth minute in production, every tick on QA and stage. `checkHelpWiki` reads the public `help-dist` manifest directly from `raw.githubusercontent.com` and queues a `help.sync` admin job when the wiki commit differs from the copy shown.
+   - When the environment already shows the last version checked, the manifest's ETag in `status.json` makes the next request conditional. The public branch needs no token. Requests give up after 15 seconds.
+   - GitHub caches the branch's files separately for up to 5 minutes. The queue checks each downloaded file against the manifest and starts again from the manifest if the hashes differ.
    - Only a full 40-character commit SHA is written to `status.json`.
 3. **The `help.sync` job runs in five steps**, one queue delivery each. Progress is the job's `result` (`AdminHelpSyncProgress`), which shows the steps, the commits and a short log.
    - **One run at a time.** The row `help-sync:lease` in `search_meta` (SEARCH_DB, read by its primary key) names the run at work. `startHelpSync` takes it atomically before it creates the job, so two Sync nows at once queue one run. Each step renews it; a run that ends frees it.
@@ -82,7 +81,7 @@ The admin always keeps showing its last good copy.
   - The manifest: at most 2000 pictures, each named like the build names them with a 16-hex hash; each bundle's file is `bundle.<locale>.json`.
   - Pages: the text tree has only the node types the wiki writes, nested at most 32 deep. Links go only to https pages or paths on this admin. A page's route, its areas' routes and its pictures' routes are paths on this admin; its wiki path is a help page of this app and language. The last update's SHA and pull request are well formed, and aliases and badges are lists.
   - Pictures: the bytes must match the manifest's hash and be WebP (`RIFF … WEBP`). admin-api serves them with `X-Content-Type-Options: nosniff`.
-- **Files from two builds, or storage changed under the run.** This covers a bundle that doesn't match its manifest (only when the branch was read), a copy removed meanwhile, or `current.json` written while this run switched. The run starts again from the manifest a minute later, with every step reset, up to 10 times. The count goes with the run through every step.
+- **Files from two builds, or storage changed under the run.** This covers a bundle that doesn't match its manifest, a copy removed meanwhile, or `current.json` written while this run switched. The run starts again from the manifest a minute later, with every step reset, up to 10 times. The count goes with the run through every step.
 - **The wiki can't be read.** The queue retries the step with backoff. On the last attempt the run ends itself. It raises the Errors item "The admin guide could not be synced from the wiki" with Sync now, frees the lease, and saves its params as the manifest step (forced), so its Retry on Jobs reads the wiki again. The scheduled check queues a run after 3 failed checks in a row, so a wiki that stays unreachable gets flagged.
 - **A run failed on the same wiki commit in the last 30 minutes.** The scheduled check doesn't queue another one. A new commit is tried at once, and Sync now always can.
 - **The Errors item closes itself** when a run switches to a copy, or a run finds this environment already shows the wiki's commit. The scheduled check closes it too when it finds nothing new after failed checks, or after a failed run (a Sync now of the commit shown). It posts under the cron's `ctx.waitUntil`, so the post isn't cut off when the cron ends.
@@ -94,7 +93,7 @@ The admin always keeps showing its last good copy.
 | Key | What |
 |-----|------|
 | `help/videos-admin/current.json` | The copy shown (`AdminHelpPointer`): commit, dates, bundles' keys and hashes, pictures, previous copy |
-| `help/videos-admin/status.json` | The last scheduled check (`AdminHelpCheckStatus`): time, the help-dist commit and its ETag, the manifest's ETag (when the branch was read), result, error, failures in a row |
+| `help/videos-admin/status.json` | The last scheduled check (`AdminHelpCheckStatus`): time, the wiki commit and the manifest's ETag, result, error, failures in a row |
 | `help/videos-admin/copies/<commit>/` | `manifest.json`, `bundle.en.json`, `bundle.ar.json` of a copy (current and previous only) |
 | `help/videos-admin/pictures/<hash16>.webp` | Pictures by content hash, shared by copies |
 
@@ -124,7 +123,7 @@ admin-api:
 - `packages/admin-help/used-ids.json`. The wiki's help check reads this from `main`, so a wiki change can't remove an id the admin still shows.
 - `packages/shared-types/src/admin-help-ids.ts`. The sync job's check uses this.
 
-After adding a tip, run `pnpm check:admin-help --write` and commit both files. A new id has to exist in the wiki before the sync accepts a copy, so merge the wiki pull request that adds it first.
+After adding a tip, run `pnpm check:admin-help --write` and commit both files. The app's release checks compare the generated inventory with the published manifest. Merge the wiki pull request that adds the bilingual entry and wait for the Admin help workflow to publish it before merging the app pull request.
 
 ## Local stack and tests
 
