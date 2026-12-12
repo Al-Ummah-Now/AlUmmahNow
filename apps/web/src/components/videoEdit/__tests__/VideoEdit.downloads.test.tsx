@@ -151,7 +151,7 @@ describe('VideoEdit in Studio', () => {
     video,
     userId: 'u-1',
     channelId: 'ch-1',
-    studio: { titleStatus: { ready: true, suggestion }, playlistAction: <button>Add to playlist</button>, onReviewChange: jest.fn() },
+    studio: { previewSources: [], titleStatus: { ready: true, suggestion }, playlistAction: <button>Add to playlist</button>, onReviewChange: jest.fn() },
   };
 
   beforeEach(() => {

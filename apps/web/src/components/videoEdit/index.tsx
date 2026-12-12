@@ -25,6 +25,7 @@ import { applySuggestion, formText, newDraftKey, pickCategory, type CategoryForm
 import { getCategorySuggestion } from '@/lib/api/category-suggestion-client';
 import { useCategorySuggestion } from '@/hooks/useCategorySuggestion';
 import { useFeatures } from '@/hooks/useFeatures';
+import { CustomVideoPlayer, type CustomVideoPlayerProps } from '@/components/VideoPlayer';
 import VideoPreview from '@/components/videoPreview/index';
 import VideoPreviewRTL from '@/components/videoPreview/rtl/index';
 import ThumbnailSelector from './ThumbnailSelector';
@@ -48,6 +49,7 @@ interface VideoEditProps {
   className?: string;
   children?: React.ReactNode;
   studio?: {
+    previewSources: CustomVideoPlayerProps['sources'];
     titleStatus: CaptionTitleStatus | undefined;
     playlistAction: React.ReactNode;
     processingNotice?: React.ReactNode;
@@ -376,13 +378,34 @@ export default function VideoEdit({
 
   const VideoPreviewComponent = isRTL ? VideoPreviewRTL : VideoPreview;
   const preview = (
-    <div>
+    <div data-testid="video-edit-preview">
       <h3 className="mb-3 text-lg font-semibold">{t.video.videoPreview}</h3>
-      <VideoPreviewComponent
-        videoUrl={video.videoUrl}
-        posterUrl={video.thumbnailUrl}
-        className="max-w-2xl aspect-video"
-      />
+      {studio ? (
+        studio.previewSources.length > 0 ? (
+          <div className="max-w-2xl overflow-hidden rounded-lg">
+            <CustomVideoPlayer
+              videoId={video.id}
+              sources={studio.previewSources}
+              poster={video.thumbnailUrl}
+              lang={lang}
+              initialPortrait={video.isShort}
+              enableAnalytics={false}
+              enableWebSocket={false}
+              enableWatchProgress={false}
+            />
+          </div>
+        ) : (
+          <p role="status" className="text-sm text-muted-foreground">
+            {video.studioStatus === 'processing' ? t.video.processingTitle : t.video.videoUnavailableTitle}
+          </p>
+        )
+      ) : (
+        <VideoPreviewComponent
+          videoUrl={video.videoUrl}
+          posterUrl={video.thumbnailUrl}
+          className="max-w-2xl aspect-video"
+        />
+      )}
     </div>
   );
   const feedback = (

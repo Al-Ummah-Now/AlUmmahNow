@@ -454,7 +454,7 @@ export class DataScope {
   }
 
   /** POST /api/videos/upload/initiate: a new video record (recorded, deleted by cleanup). */
-  private async initiateVideo(
+  async initiateVideo(
     user: WebUser,
     channelId: string,
     v: { title: string; size: number; isPublic: boolean },
