@@ -78,11 +78,12 @@ test('every /api/me/features key is switched or listed as automatic', () => {
   assert.equal(new Set(all).size, all.length, 'a /api/me/features key belongs to one switch at most');
 });
 
-test('defaults keep today’s behaviour (the live app features, creator terms gate, Shorts from videos and their suggestions, caption download, creator support, offline/listen, event calendar, quiet hours, E21, app update notices, channel moves and agent access start off)', () => {
+test('defaults keep today’s behaviour (the live app features, creator terms gate, Shorts from videos and their suggestions, duplicate detection, caption download, creator support, offline/listen, event calendar, quiet hours, E21, app update notices, channel moves and agent access start off)', () => {
   const off = r.FEATURE_KEYS.filter((k) => !r.DEFAULT_FEATURE_SWITCHES[k]);
   assert.deepEqual(off, [
     'creatorTerms',
     'shortsExtract',
+    'duplicates',
     'shortsSuggest',
     'shortsSuggestAuto',
     'liveChat',
