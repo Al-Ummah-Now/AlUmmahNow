@@ -7,6 +7,9 @@ import { render, screen, waitFor } from '@testing-library/react';
 import PlaylistView from '../index';
 import { getPlaylistById } from '@/lib/api/playlists';
 
+jest.mock('@/components/duplicates/PlaylistDuplicates', () => ({
+  PlaylistDuplicates: () => null,
+}));
 jest.mock('@/hooks/useLanguage', () => ({
   useLanguage: () => ({ t: jest.requireActual('@/lib/i18n/translations/en').EN_TRANSLATIONS, lang: 'en', locale: 'en', isRTL: false }),
 }));
