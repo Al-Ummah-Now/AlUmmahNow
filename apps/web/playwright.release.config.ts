@@ -51,7 +51,7 @@ const EXTRA_DEVICES = {
   firefox: process.env.PLAYER_FIREFOX_PATH
     ? {
         ...devices['Desktop Firefox'],
-        browserName: 'firefox',
+        browserName: 'firefox' as const,
         channel: 'moz-firefox', // Playwright 1.65: stock Firefox over WebDriver BiDi (replaces '_bidiFirefox')
         launchOptions: { executablePath: process.env.PLAYER_FIREFOX_PATH },
       }
