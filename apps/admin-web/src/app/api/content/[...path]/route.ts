@@ -50,7 +50,13 @@ async function forward(request: Request, { params }: { params: Promise<{ path: s
   try {
     const upstream = await fetch(target, {
       method,
-      headers: { Authorization: `Bearer ${session.accessToken}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: {
+        Authorization: `Bearer ${session.accessToken}`, 'Content-Type': 'application/json', Accept: 'application/json',
+        ...(path[0] === 'duplicates' && request.headers.get('Idempotency-Key')
+          ? { 'Idempotency-Key': request.headers.get('Idempotency-Key')! } : {}),
+        ...(path[0] === 'duplicates' && request.headers.get('X-App-Locale')
+          ? { 'X-App-Locale': request.headers.get('X-App-Locale')! } : {}),
+      },
       body: body || undefined,
       cache: 'no-store',
       signal: request.signal,
