@@ -1,4 +1,4 @@
-import { dateTimeFormat, formatBytes, formatNumber } from '@al-ummah/shared-types';
+import { dateTimeFormat, fillTemplate, formatBytes } from '@al-ummah/shared-types';
 import { logger } from '@/lib/logger-client';
 
 import React, { useState, useEffect, useCallback } from 'react';
@@ -337,7 +337,7 @@ export default function SubtitleUploadSection({
 
                       {!!subtitle.longCuesSplit && (
                         <p className="text-xs text-muted-foreground">
-                          {t.subtitle.longCuesSplit.replace('{count}', formatNumber(lang, subtitle.longCuesSplit))}
+                          {fillTemplate(lang, t.subtitle.longCuesSplit, { count: subtitle.longCuesSplit })}
                         </p>
                       )}
 
