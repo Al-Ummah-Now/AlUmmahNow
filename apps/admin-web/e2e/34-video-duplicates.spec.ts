@@ -32,8 +32,8 @@ test.describe('Videos admin duplicate review', () => {
       await page.goto('/videos');
       await expect(page.getByTestId('videos-duplicates-link')).toHaveCount(0);
 
-      await sql(`INSERT INTO duplicate_groups (id, scope_key, channel_id, group_key, confidence, signal)
-        VALUES ('${groupId}', 'admin:cross-channel', NULL, '${key}', 'exact', 'content_hash')`);
+      await sql(`INSERT INTO duplicate_groups (id, scope_key, channel_id, group_key, confidence, signal, member_count)
+        VALUES ('${groupId}', 'admin:cross-channel', NULL, '${key}', 'exact', 'content_hash', 2)`);
       for (const [index, id] of ids.entries()) {
         const channel = channels[index];
         const video = await stackR2('PUT', 'videos', id, {
