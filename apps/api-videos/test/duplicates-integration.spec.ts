@@ -106,14 +106,14 @@ test('exact duplicate removal keeps the source recoverable and restore clears th
     const redirect = await resolveDuplicateRedirect(env, 'removed');
     assert.equal(redirect?.targetId, 'keeper');
     assert.equal(redirect?.permanent, false);
-    assert.equal((await (await videos.get('removed'))?.json<{ isDeleted: boolean }>())?.isDeleted, true);
+    assert.equal((await (await videos.get('removed'))?.json())?.isDeleted, true);
     const restore = await runDuplicateRestoreStep(env, {
       ...job, id: 'restore-job', kind: 'duplicates.restore', targetId: 'removed', params: { videoId: 'removed' }, result: null,
     });
     assert.deepEqual(restore, { done: true, result: { processed: 1, total: 1 } });
     assert.equal((await readRemoval(env, 'removed'))?.state, 'restored');
     assert.equal(await resolveDuplicateRedirect(env, 'removed'), null);
-    assert.equal((await (await videos.get('removed'))?.json<{ isDeleted: boolean }>())?.isDeleted, false);
+    assert.equal((await (await videos.get('removed'))?.json())?.isDeleted, false);
   } finally {
     db.db.close();
   }
