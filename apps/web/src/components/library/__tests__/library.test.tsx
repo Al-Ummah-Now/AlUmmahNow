@@ -26,6 +26,9 @@ jest.mock('@/hooks/useMultiAccount', () => ({
   useMultiAccount: () => ({ user: mockUser ? { id: mockUser.id, channel: null } : null }),
 }));
 
+jest.mock('@/components/duplicates/PlaylistDuplicates', () => ({
+  PlaylistDuplicates: () => null,
+}));
 jest.mock('@/services/api/watch-history', () => ({
   WatchHistoryService: { list: jest.fn() },
 }));
