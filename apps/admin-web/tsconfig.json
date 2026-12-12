@@ -32,5 +32,5 @@
     "../web/src/lib/logger-server.ts",
     "../../packages/admin-help/**/*.ts"
   ],
-  "exclude": ["node_modules"]
+  "exclude": ["node_modules", "../../packages/admin-help/src/check-wiki.ts"]
 }
