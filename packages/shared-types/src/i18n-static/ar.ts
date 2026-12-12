@@ -1909,7 +1909,7 @@ export const AR_TRANSLATIONS: AppTranslations = {
     uploadProgress: 'تقدم الرفع',
     uploading: 'جاري الرفع...',
     uploadSuccess: 'تم رفع الترجمة بنجاح!',
-    longCuesSplit: 'عدد المقاطع الطويلة التي تم تقسيمها: {count}',
+    longCuesSplit: '{count, plural, one {قُسِّم سطر ترجمة طويل جدًا إلى أسطر أقصر.} two {قُسِّم سطرا ترجمة طويلان جدًا إلى أسطر أقصر.} few {قُسِّمت # أسطر ترجمة طويلة جدًا إلى أسطر أقصر.} many {قُسِّم # سطرًا من أسطر الترجمة الطويلة جدًا إلى أسطر أقصر.} other {قُسِّم # سطر ترجمة طويل جدًا إلى أسطر أقصر.}}',
     uploadError: 'حدث خطأ أثناء الرفع',
     uploadFailed: 'فشل رفع الترجمة',
     setAsDefault: 'تعيين كمسار ترجمة افتراضي',
