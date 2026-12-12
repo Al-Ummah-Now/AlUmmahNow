@@ -1609,6 +1609,8 @@ async function purgeVideo(
 
 /** The CSAM takedown's final purge (lib/csam/contain.ts): strict, after the evidence copy. */
 export async function purgeVideoForCsam(env: AdminServiceEnv, videoId: string, channelId: string | null): Promise<void> {
+	const { finalizeDuplicatePurge } = await import('../duplicates/removal-job');
+	await finalizeDuplicatePurge(env as never, videoId, false);
 	const stored = (await repo(env.videos).getObject(videoId).catch(() => null)) as Row | null;
 	// Deleted with its account meanwhile: what that erasure wrote down (lib/privacy/erase-targets.ts)
 	const erased = stored ? null : await erasedRecord(env.SEARCH_DB as never, { kind: 'video', id: videoId });
@@ -2895,6 +2897,13 @@ async function purgeDeletedNow(env: AdminServiceEnv, holder: string, now: number
 		await loadRetention((env as { global_settings?: RetentionBucket }).global_settings, now, true);
 		const run = await runDeletionCleanup(env as never, (deletion) => purgeDeletion(env, deletion), { now, keepGoing: renew });
 		const seasons = env.SEARCH_DB ? (await purgeSeasons(env.SEARCH_DB as never, new Date(now).toISOString())).length : 0;
+		if (env.SEARCH_DB) {
+			const at = new Date(now).toISOString();
+			await env.SEARCH_DB.batch([
+				env.SEARCH_DB.prepare('DELETE FROM duplicate_requests WHERE expires_at <= ?').bind(at),
+				env.SEARCH_DB.prepare('DELETE FROM duplicate_bulk_previews WHERE expires_at <= ?').bind(at),
+			]);
+		}
 		if (seasons) logger.info('[Seasons] Purged', { count: seasons });
 		return { ...run, seasons } as unknown as Record<string, number>;
 		},

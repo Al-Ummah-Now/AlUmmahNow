@@ -12,6 +12,8 @@ import { duplicateChannelRole, hasManagedDuplicateChannel } from '../../lib/dupl
 import {
   dismissDuplicateGroup, readDuplicateGroup, readDuplicateGroups, setDuplicateKeeper,
 } from '../../lib/duplicates/groups';
+import { duplicateDecision } from '../../lib/duplicates/decision-request';
+import { DuplicateRequestError } from '../../lib/duplicates/manage-removal';
 import { duplicateActorMayWork, toDuplicateJob, type DuplicateJobEnv } from '../../lib/duplicates/jobs';
 import { DUPLICATE_SCAN } from '../../lib/duplicates/scan-job';
 import { addAuthToSchema } from '../../lib/openapi-auth';
@@ -104,19 +106,28 @@ export class DuplicateKeep extends AuthenticatedRoute {
   }, 'required');
 
   async handle(c: AppContext) {
-    const { params, body } = await this.getValidatedData<(typeof this)['schema']>();
+    const { params, body, headers } = await this.getValidatedData<(typeof this)['schema']>();
     const env = duplicateEnv(c);
     const actorId = this.getUserId(c);
     if (!(await duplicateActorMayWork(env, actorId))) return apiError(c, 403, 'forbidden');
-    const group = await readDuplicateGroup(env, actor(actorId), params.groupId, false);
-    if (!group || (body.keeperId && !group.members.some((member) => member.id === body.keeperId))) return apiError(c, 404, 'not_found');
-    if (!can(await duplicateChannelRole(env, group.channels[0].id, actorId), 'video.edit')) return apiError(c, 403, 'forbidden');
-    if (group.revision !== body.revision || !(await setDuplicateKeeper(env, group, body.keeperId))) {
-      return apiError(c, 409, 'stale_revision');
+    try {
+      const data = await duplicateDecision(env, actor(actorId), 'keep', params.groupId, headers['idempotency-key'], body, async () => {
+        const group = await readDuplicateGroup(env, actor(actorId), params.groupId, false);
+        if (!group || (body.keeperId && !group.members.some((member) => member.id === body.keeperId))) {
+          throw new DuplicateRequestError(404, 'not_found');
+        }
+        if (group.revision !== body.revision || !(await setDuplicateKeeper(env, group, body.keeperId))) {
+          throw new DuplicateRequestError(409, 'stale_revision');
+        }
+        const saved = await readDuplicateGroup(env, actor(actorId), group.id);
+        if (!saved) throw new DuplicateRequestError(404, 'not_found');
+        return saved;
+      });
+      return c.json({ success: true, data }, 200, privateHeaders);
+    } catch (error) {
+      if (error instanceof DuplicateRequestError) return apiError(c, error.status, error.code);
+      throw error;
     }
-    const saved = await readDuplicateGroup(env, actor(actorId), group.id);
-    if (!saved) return apiError(c, 404, 'not_found');
-    return c.json({ success: true, data: saved }, 200, privateHeaders);
   }
 }
 
@@ -128,16 +139,23 @@ export class DuplicateDismiss extends AuthenticatedRoute {
   }, 'required');
 
   async handle(c: AppContext) {
-    const { params, body } = await this.getValidatedData<(typeof this)['schema']>();
+    const { params, body, headers } = await this.getValidatedData<(typeof this)['schema']>();
     const env = duplicateEnv(c);
     const actorId = this.getUserId(c);
     if (!(await duplicateActorMayWork(env, actorId))) return apiError(c, 403, 'forbidden');
-    const group = await readDuplicateGroup(env, actor(actorId), params.groupId, false);
-    if (!group) return apiError(c, 404, 'not_found');
-    if (!can(await duplicateChannelRole(env, group.channels[0].id, actorId), 'video.edit')) return apiError(c, 403, 'forbidden');
-    if (group.revision !== body.revision) return apiError(c, 409, 'stale_revision');
-    await dismissDuplicateGroup(env, group);
-    return c.json({ success: true, data: { groupId: group.id } }, 200, privateHeaders);
+    try {
+      const data = await duplicateDecision(env, actor(actorId), 'dismiss', params.groupId, headers['idempotency-key'], body, async () => {
+        const group = await readDuplicateGroup(env, actor(actorId), params.groupId, false);
+        if (!group) throw new DuplicateRequestError(404, 'not_found');
+        if (group.revision !== body.revision) throw new DuplicateRequestError(409, 'stale_revision');
+        await dismissDuplicateGroup(env, group);
+        return { groupId: group.id };
+      });
+      return c.json({ success: true, data }, 200, privateHeaders);
+    } catch (error) {
+      if (error instanceof DuplicateRequestError) return apiError(c, error.status, error.code);
+      throw error;
+    }
   }
 }
 
