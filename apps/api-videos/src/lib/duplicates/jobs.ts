@@ -34,7 +34,9 @@ export function toDuplicateJob(job: AdminJob, locale: ApiErrorLang): DuplicateJo
   return {
     id: job.id, kind,
     channelId: typeof job.params.channelId === 'string' ? job.params.channelId : null,
-    targetId: typeof job.params.collectionId === 'string' ? job.params.collectionId : job.targetId === 'managed' ? null : job.targetId,
+    targetId: kind === 'scan'
+      ? typeof job.params.channelId === 'string' ? job.params.channelId : null
+      : typeof job.params.collectionId === 'string' ? job.params.collectionId : job.targetId,
     status: reason && job.status === 'succeeded' ? 'failed' : job.status,
     createdAt: job.createdAt,
     startedAt: job.log?.find(({ event }) => event === 'started')?.at ?? null,
