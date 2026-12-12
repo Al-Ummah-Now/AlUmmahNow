@@ -24,6 +24,16 @@ const chipClass: Record<DuplicateConfidence, string> = {
 const titleFor = (x: { title: string; titleEn: string | null; titleAr: string | null }, language: DuplicateLocale) =>
   (language === 'ar' ? x.titleAr : x.titleEn) ?? x.title;
 
+function videoCount(count: number, locale: DuplicateLocale): string {
+  const number = formatInteger(locale, count);
+  if (locale === 'en') return count === 1 ? '1 video' : number + ' videos';
+  if (count === 1) return 'مرئي واحد';
+  if (count === 2) return 'مرئيان';
+  const plural = new Intl.PluralRules('ar').select(count);
+  const label = plural === 'few' ? 'مرئيات' : plural === 'many' ? 'مرئيًا' : 'مرئي';
+  return number + ' ' + label;
+}
+
 function Poster({ src }: { src: string | null }) {
   return <div className="aspect-video overflow-hidden rounded-md bg-muted">
     {src && <div className="h-full w-full bg-cover bg-center" style={{ backgroundImage: `url(${JSON.stringify(src)})` }} />}
@@ -160,7 +170,7 @@ export function StudioDuplicates({ locale, channelId }: { locale: DuplicateLocal
       <Button variant="outline" onClick={() => void load()}>{t.retry}</Button>
     </div>}
 
-    {comparison ? <div className="space-y-4">
+    {comparison ? <div className="space-y-4 pb-24 md:pb-0">
       <Button variant="ghost" onClick={() => setComparison(null)}>{t.back}</Button>
       <div className="grid gap-3 md:grid-cols-2">
         {comparison.members.map((video) => {
@@ -189,7 +199,7 @@ export function StudioDuplicates({ locale, channelId }: { locale: DuplicateLocal
           </article>;
         })}
       </div>
-      <div className="flex flex-wrap gap-2">
+      <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-20 flex flex-wrap gap-2 border-t border-border bg-card p-3 md:static md:border-0 md:bg-transparent md:p-0" data-testid="studio-duplicate-actions">
         <Button variant="destructive" disabled={busy || !selected.length} onClick={() => void act(async () => {
           if (!(await confirm({ title: t.remove, description: t.removeHint, confirmLabel: t.remove }))) return;
           onJob(await duplicateRequest<DuplicateJob>(locale, '/groups/' + encodeURIComponent(comparison.id) + '/remove', {
@@ -215,7 +225,7 @@ export function StudioDuplicates({ locale, channelId }: { locale: DuplicateLocal
         </div>
         {tab === 'groups' && groups?.canBulkRemove && <Button variant="outline" disabled={busy || !!active} onClick={() => void act(async () => {
           const preview = await duplicateRequest<{ previewId: string | null; videoCount: number; groupCount: number }>(locale, '/bulk/preview', channel ? { channelId: channel } : {});
-          const description = t.bulkGroups + ' ' + formatInteger(locale, preview.groupCount) + ' · ' +
+          const description = t.bulkGroups + ' ' + formatInteger(locale, preview.groupCount) + (locale === 'ar' ? '، ' : '. ') +
             t.bulkExplanation + ' ' + formatInteger(locale, preview.videoCount);
           if (!preview.previewId) { setError(description); return; }
           if (!(await confirm({ title: t.bulk, description, confirmLabel: t.remove }))) return;
@@ -228,11 +238,12 @@ export function StudioDuplicates({ locale, channelId }: { locale: DuplicateLocal
         <Poster src={group.keeper.thumbnailUrl} /><div>
           <span data-testid="duplicate-confidence" className={`rounded-full border border-current px-2 py-1 text-sm ${chipClass[group.confidence]}`}>{t[group.confidence]}</span>
           <h2 className="mt-2 text-lg font-semibold" dir="auto">{titleFor(group.keeper, locale)}</h2>
-          <p className="text-sm text-muted-foreground">{t.keeper} · {formatInteger(locale, group.memberCount)}</p>
+          <p className="text-sm text-muted-foreground">{t.keeper}</p>
+          <p className="text-sm text-muted-foreground">{videoCount(group.memberCount, locale)}</p>
           {!channel && group.channels.map(({ id, name, nameAr, nameEn }) => (
             <span className="me-2 text-sm text-muted-foreground" dir="auto" key={id}>{(locale === 'ar' ? nameAr : nameEn) ?? name}</span>
           ))}
-        </div><Button variant="ghost" className="col-start-2 sm:col-start-auto" disabled={busy} onClick={() => void compare(group.id)}>{t.compare}</Button>
+        </div><Button variant="outline" className="col-start-2 min-h-11 sm:col-start-auto" disabled={busy} onClick={() => void compare(group.id)}>{t.compare}</Button>
       </article>) : trash?.items.map(({ video, restorableUntil, canRestore }) => <article className={`${card} grid grid-cols-[5rem_1fr] items-center gap-3 sm:grid-cols-[7rem_1fr_auto]`} key={video.id}>
         <Poster src={video.thumbnailUrl} /><div>
           <h2 className="text-lg font-semibold" dir="auto">{titleFor(video, locale)}</h2>
