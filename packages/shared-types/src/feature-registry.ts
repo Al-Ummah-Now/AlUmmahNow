@@ -80,6 +80,7 @@ export const FEATURE_KEYS = [
   'shortsExtract',
   'shortsSuggest',
   'shortsSuggestAuto',
+  'duplicates',
   'live',
   'liveChat',
   'livePremieres',
@@ -238,6 +239,25 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = Object.freeze([
     confirm: 'never',
     requires: ['upload'],
     userFeatureKeys: ['shortsExtract'],
+    offline: 'lastKnownElseHidden',
+  },
+  {
+    key: 'duplicates',
+    group: 'create',
+    name: { en: 'Duplicate management', ar: 'إدارة التكرارات' },
+    help: {
+      en: 'Creators can find repeated videos and people can clean up repeated playlist entries when this is on.',
+      ar: 'يستطيع صنّاع المحتوى العثور على المرئيات المكرّرة، ويستطيع المشاهدون إزالة التكرارات من قوائم التشغيل عند تشغيل الميزة.',
+    },
+    offMessage: {
+      en: 'Finding duplicates is unavailable right now.',
+      ar: 'البحث عن التكرارات غير متاح الآن.',
+    },
+    default: false,
+    toggle: 'admin',
+    confirm: 'never',
+    requires: [],
+    userFeatureKeys: ['duplicates'],
     offline: 'lastKnownElseHidden',
   },
   {
