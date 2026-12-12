@@ -9,7 +9,7 @@
  *   runImportAttach       the job. Captions and the playlist go on at once; chapters, the thumbnail
  *                         and the schedule wait until the video is processed (they need its length,
  *                         its size, a finished video), checking again every few minutes while it
- *                         processes. Each part is done once (the job's params remember what is done).
+ *                         processes. Each part and caption language is checkpointed independently.
  *                         A sidecar that cannot be used (wrong shape, bad chapter lines, a date in the
  *                         past) is skipped with a warning in the job's result; a failure that may
  *                         pass (a store down) throws, so the job retries and, at the end, flags the
@@ -18,7 +18,7 @@
  * Same rules as the owner's own edits: a thumbnail must have the video's shape and never replaces a
  * custom one already set; captions go through the subtitle store (converted to WebVTT).
  */
-import type { AdminJob, VideoObject, VideoR2State } from '@al-ummah/shared-types';
+import type { AdminJob, ImportCaptionFailure, VideoObject, VideoR2State } from '@al-ummah/shared-types';
 import { reportNeedsAction, resolveNeedsAction, withStorageRetry, type ErrorReporterEnv } from '@al-ummah/shared-types';
 import R2Repository from '../r2Repo';
 import { patchVideo } from '../videoWrites';
@@ -66,6 +66,8 @@ interface AttachParams {
 	/** What came with the file (the Imports view shows each part's state); absent on older jobs */
 	sent?: Part[];
 	done: Part[];
+	captionsAttached?: string[];
+	captionFailures?: ImportCaptionFailure[];
 	waits: number;
 	warnings: string[];
 }
@@ -162,126 +164,156 @@ export async function runImportAttach(env: AttachEnv, job: AdminJob): Promise<Jo
 	if (!params?.videoId || !params.key) throw new Error('import.attach: missing videoId or key');
 	const done = new Set<Part>(params.done ?? []);
 	const warnings = [...(params.warnings ?? [])];
+	const captionsAttached = new Set(params.captionsAttached);
+	const captionFailures = new Map((params.captionFailures ?? []).map(({ language, reason }) => [language, reason]));
+	const result = () => ({
+		videoId: params.videoId,
+		done: [...done],
+		warnings,
+		captionFailures: Array.from(captionFailures, ([language, reason]) => ({ language, reason })),
+	});
+	const progress = () => {
+		const saved = result();
+		return { params: { ...params, ...saved, captionsAttached: [...captionsAttached] }, result: saved };
+	};
 	const repo = new R2Repository<VideoObject>(env.videos);
 	const video = await repo.getObject(params.videoId);
-	const result = () => ({ videoId: params.videoId, done: [...done], warnings });
 	if (!video || video.isDeleted) {
 		await env.global_settings.delete(params.key).catch(() => undefined);
-		return { done: true, result: { ...result(), skipped: 'video_deleted' } };
+		return { done: true, result: { ...result(), captionFailures: [], skipped: 'video_deleted' } };
 	}
 	const object = await env.global_settings.get(params.key);
 	if (!object) {
 		// Already finished by an earlier delivery (the payload is removed last)
-		return { done: true, result: result() };
+		return { done: true, result: { ...result(), captionFailures: [] } };
 	}
 	const sidecars = (await object.json()) as ImportSidecars;
 	const ownerId = video.userId as string;
-
-	// Parts that do not need a processed video
-	if (sidecars.captions?.length && !done.has('captions')) {
-		const apiBaseUrl = String(env.Audience ?? '').replace(/\/$/, '');
-		for (const track of sidecars.captions) {
-			const stored = await storeSubtitleTrack(env, { id: video.id as string, userId: ownerId }, { file: track.content, language: track.language, label: track.label, isDefault: track.isDefault, userId: job.actorId, apiBaseUrl });
-			if (stored.status !== 'ok') return { done: true, result: { ...result(), skipped: 'video_deleted' } };
-		}
-		done.add('captions');
-	}
-	if (sidecars.playlistId && !done.has('playlist')) {
-		// Only a playlist of the video's own channel (addVideosNow checks the videos, not the playlist)
-		const playlist = await new R2Repository<{ channelId?: string | null; isDeleted?: boolean }>(env.playlists).getObject(sidecars.playlistId);
-		if (!playlist || playlist.isDeleted) warnings.push('playlist_missing');
-		else if (!video.channelId || playlist.channelId !== video.channelId) warnings.push('playlist_other_channel');
-		else {
-			const outcome = await addVideosNow(env, sidecars.playlistId, video.channelId as string, [video.id as string]);
-			if (outcome.missing) warnings.push('playlist_missing');
-			else if (outcome.notInChannel) warnings.push('playlist_other_channel');
-			else if (outcome.overLimit) warnings.push('playlist_full');
-		}
-		done.add('playlist');
-	}
 
 	const later: Part[] = [];
 	if (sidecars.chapters && !done.has('chapters')) later.push('chapters');
 	if (sidecars.thumbnail && !done.has('thumbnail')) later.push('thumbnail');
 	if (sidecars.publishAt && !done.has('schedule')) later.push('schedule');
-	if (later.length) {
-		const status = video.uploadStatus;
-		const r2Status = (video as VideoObject & { r2?: VideoR2State }).r2?.status;
-		const transcodeActive = r2Status === 'queued' || r2Status === 'transcoding';
-		const saved = { ...params, done: [...done], warnings };
-		if (status === 'failed' && !transcodeActive) {
-			return { dependencyFailed: PROCESSING_FAILED, params: saved, result: result() };
+
+	// A failed language can retry after processing, while the other tracks and parts carry on.
+	if (sidecars.captions?.length && !done.has('captions')) {
+		const apiBaseUrl = String(env.Audience ?? '').replace(/\/$/, '');
+		const waiting = later.length > 0 && video.uploadStatus !== 'ready';
+		for (const track of sidecars.captions) {
+			if (captionsAttached.has(track.language) || (waiting && captionFailures.has(track.language))) continue;
+			try {
+				const stored = await storeSubtitleTrack(env, { id: video.id as string, userId: ownerId }, { file: track.content, language: track.language, label: track.label, isDefault: track.isDefault, userId: job.actorId, apiBaseUrl });
+				if (stored.status !== 'ok') return { done: true, result: { ...result(), skipped: 'video_deleted' } };
+				captionsAttached.add(track.language);
+				captionFailures.delete(track.language);
+			} catch (error) {
+				captionFailures.set(track.language, (error instanceof Error ? error.message : String(error)).slice(0, 500));
+			}
 		}
-		if (status !== 'ready') {
-			const waits = params.waits ?? 0;
-			if (!transcodeActive && status !== 'processing' && waits >= ATTACH_MAX_WAITS) throw new Error(PROCESSING_WAIT_EXPIRED);
-			logger.debug('[ImportAttach] Waiting for processing', { jobId: job.id, videoId: video.id, waits });
-			return { done: false, params: { ...saved, waits: Math.min(waits + 1, ATTACH_MAX_WAITS) }, result: result(), delaySeconds: ATTACH_WAIT_SECONDS };
-		}
+		if (!captionFailures.size) done.add('captions');
 	}
 
-	if (later.includes('chapters')) {
-		const parsed = parseChapters(sidecars.chapters!, Number((video as { duration?: number }).duration) || 0);
-		if (parsed.success && parsed.chapters.length) {
-			const saved = await patchVideo(repo, video.id as string, { chapters: { chapters: parsed.chapters, source: 'manual', parsedAt: new Date().toISOString(), version: 1 }, hasChapters: true } as Partial<VideoObject>, { ownerId });
-			if (saved.status !== 'ok') return { done: true, result: { ...result(), skipped: 'video_deleted' } };
-		} else {
-			warnings.push('chapters_invalid');
-		}
-		done.add('chapters');
-	}
-
-	if (later.includes('thumbnail')) {
-		const fresh = (await repo.getObject(video.id as string)) ?? video;
-		if ((fresh as { thumbnailType?: string }).thumbnailType === 'custom') {
-			warnings.push('thumbnail_kept_existing');
-		} else {
-			const bytes = base64Bytes(sidecars.thumbnail!.data);
-			const bunnyId = bunnyRef(fresh as never);
-			const size = await resolveVideoSize(fresh as never, async () => (bunnyId ? fetchBunnyVideo(env as never, bunnyId, fresh as never) : null));
-			const dims = imageSize(bytes);
-			if (!dims || bytes.length > MAX_THUMBNAIL_BYTES) warnings.push('thumbnail_unreadable');
-			else if (!checkThumbnailShape(dims, size).ok) warnings.push('thumbnail_shape');
+	try {
+		if (sidecars.playlistId && !done.has('playlist')) {
+			// Only a playlist of the video's own channel (addVideosNow checks the videos, not the playlist)
+			const playlist = await new R2Repository<{ channelId?: string | null; isDeleted?: boolean }>(env.playlists).getObject(sidecars.playlistId);
+			if (!playlist || playlist.isDeleted) warnings.push('playlist_missing');
+			else if (!video.channelId || playlist.channelId !== video.channelId) warnings.push('playlist_other_channel');
 			else {
-				const mime = sidecars.thumbnail!.mimeType;
-				const stored = await storeCustomThumbnail(env as never, video.id as string, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer, {
-					type: mime,
-					extension: mime.endsWith('png') ? 'png' : mime.endsWith('webp') ? 'webp' : 'jpg',
-				});
-				await patchVideo(
+				const outcome = await addVideosNow(env, sidecars.playlistId, video.channelId as string, [video.id as string]);
+				if (outcome.missing) warnings.push('playlist_missing');
+				else if (outcome.notInChannel) warnings.push('playlist_other_channel');
+				else if (outcome.overLimit) warnings.push('playlist_full');
+			}
+			done.add('playlist');
+		}
+
+		if (later.length) {
+			const status = video.uploadStatus;
+			const r2Status = (video as VideoObject & { r2?: VideoR2State }).r2?.status;
+			const transcodeActive = r2Status === 'queued' || r2Status === 'transcoding';
+			if (status === 'failed' && !transcodeActive) {
+				return { dependencyFailed: PROCESSING_FAILED, ...progress() };
+			}
+			if (status !== 'ready') {
+				const waits = params.waits ?? 0;
+				if (!transcodeActive && status !== 'processing' && waits >= ATTACH_MAX_WAITS) throw new Error(PROCESSING_WAIT_EXPIRED);
+				logger.debug('[ImportAttach] Waiting for processing', { jobId: job.id, videoId: video.id, waits });
+				const saved = progress();
+				return { done: false, ...saved, params: { ...saved.params, waits: Math.min(waits + 1, ATTACH_MAX_WAITS) }, delaySeconds: ATTACH_WAIT_SECONDS };
+			}
+		}
+
+		if (later.includes('chapters')) {
+			const parsed = parseChapters(sidecars.chapters!, Number((video as { duration?: number }).duration) || 0);
+			if (parsed.success && parsed.chapters.length) {
+				const saved = await patchVideo(repo, video.id as string, { chapters: { chapters: parsed.chapters, source: 'manual', parsedAt: new Date().toISOString(), version: 1 }, hasChapters: true } as Partial<VideoObject>, { ownerId });
+				if (saved.status !== 'ok') return { done: true, result: { ...result(), skipped: 'video_deleted' } };
+			} else {
+				warnings.push('chapters_invalid');
+			}
+			done.add('chapters');
+		}
+
+		if (later.includes('thumbnail')) {
+			const fresh = (await repo.getObject(video.id as string)) ?? video;
+			if ((fresh as { thumbnailType?: string }).thumbnailType === 'custom') {
+				warnings.push('thumbnail_kept_existing');
+			} else {
+				const bytes = base64Bytes(sidecars.thumbnail!.data);
+				const bunnyId = bunnyRef(fresh as never);
+				const size = await resolveVideoSize(fresh as never, async () => (bunnyId ? fetchBunnyVideo(env as never, bunnyId, fresh as never) : null));
+				const dims = imageSize(bytes);
+				if (!dims || bytes.length > MAX_THUMBNAIL_BYTES) warnings.push('thumbnail_unreadable');
+				else if (!checkThumbnailShape(dims, size).ok) warnings.push('thumbnail_shape');
+				else {
+					const mime = sidecars.thumbnail!.mimeType;
+					const stored = await storeCustomThumbnail(env as never, video.id as string, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer, {
+						type: mime,
+						extension: mime.endsWith('png') ? 'png' : mime.endsWith('webp') ? 'webp' : 'jpg',
+					});
+					await patchVideo(
+						repo,
+						video.id as string,
+						(current) => {
+							if (current.isDeleted || (current as { thumbnailType?: string }).thumbnailType === 'custom') return false;
+							return { thumbnailUrl: stored.thumbnailUrl, thumbnailType: 'custom' as const, thumbnailSizes: stored.thumbnailSizes, dateModified: new Date().toISOString() } as Partial<VideoObject>;
+						},
+						{ ownerId },
+					);
+				}
+			}
+			done.add('thumbnail');
+		}
+
+		if (later.includes('schedule')) {
+			const date = new Date(sidecars.publishAt!);
+			const now = new Date();
+			const problem = scheduleDateProblem(date, now);
+			if (problem) warnings.push(`schedule_${problem}`);
+			else {
+				const saved = await patchVideo(
 					repo,
 					video.id as string,
 					(current) => {
-						if (current.isDeleted || (current as { thumbnailType?: string }).thumbnailType === 'custom') return false;
-						return { thumbnailUrl: stored.thumbnailUrl, thumbnailType: 'custom' as const, thumbnailSizes: stored.thumbnailSizes, dateModified: new Date().toISOString() } as Partial<VideoObject>;
+						if (current.isDeleted || current.isPublic || (current as { scheduledPublishStatus?: string }).scheduledPublishStatus || (current as { premiereHold?: unknown }).premiereHold) return false;
+						applySchedule(current, { date, timezone: 'UTC', userId: job.actorId, now });
+						return {};
 					},
 					{ ownerId },
 				);
+				if (saved.status === 'ok' && saved.changed) await announceSchedule(env as never, saved.video as VideoObject, { date, timezone: 'UTC', notifyOnPublish: true, userId: job.actorId });
+				else if (saved.status === 'ok') warnings.push('schedule_not_private');
 			}
+			done.add('schedule');
 		}
-		done.add('thumbnail');
+	} catch (error) {
+		if (!captionsAttached.size && !captionFailures.size) throw error;
+		return { retryError: error instanceof Error ? error.message : String(error), ...progress() };
 	}
-
-	if (later.includes('schedule')) {
-		const date = new Date(sidecars.publishAt!);
-		const now = new Date();
-		const problem = scheduleDateProblem(date, now);
-		if (problem) warnings.push(`schedule_${problem}`);
-		else {
-			const saved = await patchVideo(
-				repo,
-				video.id as string,
-				(current) => {
-					if (current.isDeleted || current.isPublic || (current as { scheduledPublishStatus?: string }).scheduledPublishStatus || (current as { premiereHold?: unknown }).premiereHold) return false;
-					applySchedule(current, { date, timezone: 'UTC', userId: job.actorId, now });
-					return {};
-				},
-				{ ownerId },
-			);
-			if (saved.status === 'ok' && saved.changed) await announceSchedule(env as never, saved.video as VideoObject, { date, timezone: 'UTC', notifyOnPublish: true, userId: job.actorId });
-			else if (saved.status === 'ok') warnings.push('schedule_not_private');
-		}
-		done.add('schedule');
+	if (captionFailures.size) {
+		const reasons = result().captionFailures.map(({ language, reason }) => `${language}: ${reason}`);
+		return { retryError: `Captions could not be attached (${reasons.join('; ')})`, ...progress() };
 	}
 
 	await env.global_settings.delete(params.key).catch((error) => logger.warn('[ImportAttach] Could not remove the staged sidecars', { key: params.key, error: String(error) }));

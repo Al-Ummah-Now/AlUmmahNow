@@ -10,7 +10,8 @@ import type { AdminJob } from '@al-ummah/shared-types';
 import { ATTACH_MAX_WAITS, ATTACH_WAIT_SECONDS, MAX_THUMBNAIL_BYTES, resumeImportAttachments, runImportAttach, stageImportSidecars, validateSidecars } from '../src/lib/admin/importAttach';
 import { SubtitleFileError, SubtitleService } from '../src/lib/subtitles';
 import { errorEnvelope } from '../src/middleware/error-envelope';
-import { getJob } from '../src/lib/admin/jobs';
+import { ADMIN_JOB_MAX_ATTEMPTS, getJob, retryJob } from '../src/lib/admin/jobs';
+import { importStatus } from '../src/lib/admin/importStatus';
 import { SqliteD1 } from './search-sqlite-d1';
 import { clearMediaSettingsCache } from '../src/lib/media/settings';
 import { buildApp, deliverScheduledJobs, MemoryBucket, MemoryQueue } from './helpers';
@@ -260,6 +261,54 @@ describe('runImportAttach', () => {
 		assert.equal(h.env.global_settings.store.has('admin-import/sidecars/vid-1/k.json'), false, 'staged payload removed');
 	});
 
+	it('keeps good captions and other sidecars when one language fails, and retries only that language', async () => {
+		const h = harness({});
+		const queue = new MemoryQueue();
+		const env = { ...h.env, SEARCH_DB: new SqliteD1(), ADMIN_JOBS_QUEUE: queue };
+		const sidecars = {
+			captions: [{ language: 'ar', content: 'broken caption' }, { language: 'en', content: SRT }],
+			chapters: '0:00 Intro',
+			thumbnail: { data: b64(png(1280, 720)), mimeType: 'image/png' },
+			publishAt: new Date(Date.now() + 3 * 86400_000).toISOString(),
+		};
+		await h.init(sidecars);
+		const { jobId } = await stageImportSidecars(env as never, 'vid-1', sidecars, ADMIN);
+		const retries: number[] = [];
+		const alerts: string[] = [];
+		const deliver = (index: number, attempts: number) => deliverScheduledJobs({ messages: [{
+			body: queue.messages[index], attempts, ack() {}, retry: ({ delaySeconds } = {}) => retries.push(delaySeconds ?? 0),
+		}] }, env as never, { 'import.attach': (e, job) => runImportAttach(e as never, job) }, async (_job, error) => { alerts.push(error); });
+
+		await deliver(0, 1);
+		assert.deepEqual(h.video().subtitleLanguages, ['en']);
+		await env.videos.put('vid-1', JSON.stringify({ ...h.video(), uploadStatus: 'ready', duration: 120, width: 1280, height: 720 }));
+		await deliver(1, 1);
+		assert.deepEqual(retries, [10]);
+		assert.equal(h.video().hasChapters, true);
+		assert.equal(h.video().thumbnailType, 'custom');
+		assert.equal(h.video().scheduledPublishStatus, 'scheduled');
+
+		await deliver(1, ADMIN_JOB_MAX_ATTEMPTS);
+		const failed = await getJob(env as never, jobId);
+		assert.equal(failed?.status, 'failed');
+		assert.equal(alerts.length, 1);
+		assert.match(alerts[0], /ar: Unsupported subtitle format/);
+		const [status] = await importStatus(env as never, [{ videoId: 'vid-1', attachJobId: jobId }]);
+		assert.deepEqual(status.attach?.captionFailures?.map(({ language }) => language), ['ar']);
+		assert.match(status.attach!.captionFailures![0].reason, /Unsupported subtitle format/);
+		assert.deepEqual(status.attach?.done, ['chapters', 'thumbnail', 'schedule']);
+
+		const key = failed!.params.key as string;
+		assert.ok(await env.global_settings.get(key));
+		await env.global_settings.put(key, JSON.stringify({ ...sidecars, captions: [{ language: 'ar', content: VTT }, { language: 'en', content: 'would fail if replayed' }] }));
+		await retryJob(env as never, jobId);
+		await deliver(2, 1);
+		assert.equal((await getJob(env as never, jobId))?.status, 'succeeded');
+		assert.deepEqual(h.video().subtitleLanguages.sort(), ['ar', 'en']);
+		assert.equal(env['scheduled-videos'].store.size, 1);
+		assert.equal(await env.global_settings.get(key), null);
+	});
+
 	it('keeps the owner\'s rules: wrong-shape thumbnail and an existing custom one are left, with warnings', async () => {
 		const shape = harness({ uploadStatus: 'ready', duration: 60, width: 1080, height: 1920 });
 		await shape.init({ thumbnail: { data: b64(png(1280, 720)), mimeType: 'image/png' }, chapters: 'no times here' });
@@ -400,7 +449,9 @@ describe('overlapping caption cues', () => {
 	it('the queued job attaches them; on a file that really is broken it fails and keeps the payload for Try again', async () => {
 		const broken = harness({ uploadStatus: 'ready' });
 		await broken.init({ captions: [{ language: 'en', content: BACKWARDS }] });
-		await assert.rejects(runImportAttach(broken.env as never, broken.job()), /Invalid subtitle file: Invalid timing for cue 1/);
+		const failed = await runImportAttach(broken.env as never, broken.job());
+		assert.ok('retryError' in failed);
+		assert.match(failed.retryError, /Invalid subtitle file: Invalid timing for cue 1/);
 		assert.ok(broken.env.global_settings.store.has('admin-import/sidecars/vid-1/k.json'), 'payload kept, so Try again runs the captions again');
 
 		const h = harness({ uploadStatus: 'ready' });

@@ -128,7 +128,7 @@ export async function importStatus(env: ImportStatusEnv, queries: ImportStatusQu
 		const { video, captions } = perVideo.get(q.videoId) ?? { video: null, captions: [] };
 		const job = q.attachJobId ? jobs.get(q.attachJobId) : undefined;
 		const params = (job?.params ?? {}) as { sent?: unknown; done?: unknown; warnings?: unknown };
-		const result = (job?.result ?? {}) as { done?: unknown; warnings?: unknown };
+		const result = (job?.result ?? {}) as { done?: unknown; warnings?: unknown; captionFailures?: NonNullable<AdminImportItemStatus['attach']>['captionFailures'] };
 		return {
 			videoId: q.videoId,
 			video: video ? { title: String(video.title ?? ''), processingStatus: video.processingStatus ?? null, isDeleted: !!video.isDeleted, ...(needsReupload(video) ? { needsReupload: true } : {}) } : null,
@@ -144,6 +144,7 @@ export async function importStatus(env: ImportStatusEnv, queries: ImportStatusQu
 						// The job's result is written when a step ends; its params once the next step is queued
 						done: parts(result.done ?? params.done),
 						warnings: (Array.isArray(result.warnings) ? result.warnings : Array.isArray(params.warnings) ? params.warnings : []).filter((w): w is string => typeof w === 'string').slice(0, 20),
+						...(result.captionFailures?.length ? { captionFailures: result.captionFailures } : {}),
 					}
 				: null,
 			captions,

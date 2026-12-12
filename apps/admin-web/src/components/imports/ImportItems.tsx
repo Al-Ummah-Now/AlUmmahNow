@@ -36,7 +36,7 @@ function languageName(code: string, locale: string): string {
 }
 
 function Sidecars({ status, permissions, action, onCancelAsk }: { status: AdminImportItemStatus; permissions: readonly AdminContentPermission[]; action: ReturnType<typeof useContentAction>; onCancelAsk: Parameters<typeof JobActionButtons>[0]['onCancelAsk'] }) {
-  const { t } = useLanguage();
+  const { t, locale } = useLanguage();
   const attach = status.attach;
   if (!attach) return <span className="text-sm text-fg-muted">{t('imports.noSidecars')}</span>;
   const done = new Set(attach.done);
@@ -65,6 +65,16 @@ function Sidecars({ status, permissions, action, onCancelAsk }: { status: AdminI
         <JobTiming job={attach} />
       </div>
       {attach.lastError && attach.status !== 'succeeded' && <JobErrorText error={attach.lastError} testId="import-attach-error" />}
+      {!!attach.captionFailures?.length && (
+        <ul className="space-y-1 text-xs text-danger-fg" data-testid="import-caption-failures">
+          {attach.captionFailures.map(({ language, reason }) => (
+            <li key={language} className="break-words">
+              <span className="me-2 font-medium">{languageName(language, locale)}</span>
+              <bdi>{reason}</bdi>
+            </li>
+          ))}
+        </ul>
+      )}
       {attach.warnings.length > 0 && (
         <ul className="text-xs text-warning-fg space-y-0.5" data-testid="import-sidecar-warnings">
           {attach.warnings.map((w) => {
