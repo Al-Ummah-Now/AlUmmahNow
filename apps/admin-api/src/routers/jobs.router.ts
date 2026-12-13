@@ -17,6 +17,7 @@ import { writeAudit } from '../lib/content/audit';
 import { errorsLink, itemLink, sourceLink } from '../lib/jobs-dashboard/links';
 import { boundSources } from '../lib/jobs-dashboard/project';
 import { BadJobsQuery, exportJob, parseJobsQuery, readAttemptLog, readAttempts, readHead, readList, readSummary, startsComplete, validZone, withNames } from '../lib/jobs-dashboard/read';
+import { apiError } from '../lib/api-error';
 import { logger } from '../lib/logger';
 import { hasPermission, normalizeRoles } from '../lib/roles';
 
@@ -28,18 +29,18 @@ const rolesOf = (c: C) => normalizeRoles(c.get('auth')?.roles);
 const actorOf = (c: C) => c.get('auth')?.userId ?? 'unknown';
 const scopesOf = (c: C): JobScope[] => (rolesOf(c).includes('super_admin') ? ['admin', 'super'] : ['admin']);
 const ok = (c: C, result: unknown) => c.json({ success: true, result }, 200, { 'Cache-Control': 'private, no-store' });
-const gone = (c: C) => c.json({ success: false, code: 'not_found', error: 'This job does not exist, or its 30 days are over' }, 404);
+const gone = (c: C) => apiError(c, 404, 'not_found');
 
 app.use('*', async (c, next) => {
-  if (!hasPermission(rolesOf(c), 'ops:read')) return c.json({ success: false, code: 'forbidden', error: 'The ops:read permission is required' }, 403);
+  if (!hasPermission(rolesOf(c), 'ops:read')) return apiError(c, 403, 'forbidden');
   return next();
 });
 
 app.onError((error, c) => {
-  if (error instanceof BadJobsQuery) return c.json({ success: false, code: 'bad_request', error: error.message }, 400);
-  if (/no such table/i.test(String((error as Error)?.message))) return c.json({ success: false, code: 'not_ready', error: 'The jobs dashboard is not set up here yet' }, 503);
+  if (error instanceof BadJobsQuery) return apiError(c, 400, 'bad_request', { error: error.message });
+  if (/no such table/i.test(String((error as Error)?.message))) return apiError(c, 503, 'jobs_not_ready');
   logger.error('[Jobs] Request failed', { path: c.req.path, error });
-  return c.json({ success: false, code: 'internal_error', error: 'Internal error' }, 500);
+  return apiError(c, 500, 'internal_error');
 });
 
 app.get('/summary', async (c) => {

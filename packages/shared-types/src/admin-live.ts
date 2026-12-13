@@ -12,7 +12,7 @@
  * refetches its own API. Missing one is never wrong.
  */
 import { pokeJobs, type JobsQueueEnv } from './jobs-dashboard/emit.ts';
-import { isAdmin, isModerator, isSuperAdmin } from './roles';
+import { isAdmin, isModerator, isSuperAdmin } from './roles.ts';
 
 /** Who may subscribe to a topic. */
 export type AdminLiveLevel = 'super' | 'admin' | 'moderator';

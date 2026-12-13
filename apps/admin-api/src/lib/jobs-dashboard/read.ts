@@ -21,6 +21,7 @@ const marks = (list: readonly unknown[]): string => list.map(() => '?').join(', 
 export function validZone(zone: string | undefined): string | null {
   if (!zone || zone.length > 64) return null;
   try {
+    // locale-format: machine
     return new Intl.DateTimeFormat('en-US', { timeZone: zone }).resolvedOptions().timeZone;
   } catch {
     return null;
@@ -29,6 +30,7 @@ export function validZone(zone: string | undefined): string | null {
 
 /** The last midnight in `zone`, whatever its offset was then (a day can be 23 or 25 hours long). */
 export function zoneMidnight(now: number, zone: string): number {
+  // locale-format: machine (the offset of a zone, never shown)
   const format = new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
   const wall = (at: number) => {
     const p = Object.fromEntries(format.formatToParts(at).map((x) => [x.type, Number(x.value)]));
