@@ -106,7 +106,7 @@ const SUMMARY: AdminShortsJobsSummary = {
   suggest: {
     runs: 1234, ready: 3, failed: 3, active: 1, manual: 6, auto: 1, successRate: 0.5,
     failuresByReason: [{ reason: 'ai_failed', count: 2 }, { reason: 'budget_exhausted', count: 1 }],
-    avgSeconds: 125, medianSeconds: 120, minutesAnalysed: 40, suggestionsMade: 12, suggestionsPerRun: 4, suggestionsUsed: 2, usedShare: 0.1667, neurons: 7000,
+    avgSeconds: 125, medianSeconds: 120, minutesAnalysed: 40, suggestionsMade: 12, suggestionsPerRun: 4, suggestionsUsed: 2, usedShare: 0.1667, neurons: 7000, estimatedUsd: 0.077,
   },
   extract: { total: 5, made: 3, failed: 1, active: 1, cancelled: 0, successRate: 0.75, failuresByReason: [{ reason: 'render_failed', count: 1 }], avgSeconds: 60, medianSeconds: 50, fromSuggestions: 2 },
   allowances: {
@@ -163,6 +163,8 @@ describe('Shorts jobs view', () => {
     // The range's total as Costs › AI spend writes it (cents from a cent up)
     assert.equal(r.q('shorts-metric-ai-value')!.textContent, '$0.01');
     assert.match(r.q('shorts-metric-ai')!.textContent!, /4 calls, 1,118 neurons/);
+    // Next to what Costs measured, the runs' own estimate, so a gap between the two is explained, not hidden
+    assert.match(r.q('shorts-metric-ai-estimate')!.textContent!, /7,000 neurons, about \$0\.08 at the list price/);
     assert.equal(r.q('shorts-metric-ai-costs')!.getAttribute('href'), '/costs?focus=costs-ai-spend#costs-ai-spend');
     assert.equal(r.q('shorts-metric-minutes-value')!.textContent, '40 min');
     assert.equal(r.q('shorts-metric-used-value')!.textContent, '17%');
@@ -170,7 +172,8 @@ describe('Shorts jobs view', () => {
     const reasons = r.q('shorts-suggest-reasons')!;
     assert.deepEqual([...reasons.querySelectorAll('li')].map((li) => li.textContent), [`${en.shortsJobs.reasons.ai_failed}2`, `${en.shortsJobs.reasons.budget_exhausted}1`]);
     assert.equal(r.q('shorts-metric-exports-value')!.textContent, '3');
-    assert.match(r.q('shorts-metric-extract-reasons')!.textContent!, /2 made from suggestions/);
+    assert.match(r.q('shorts-metric-exports')!.textContent!, /2 made from suggestions/);
+    assert.doesNotMatch(r.q('shorts-metric-extract-reasons')!.textContent!, /made from suggestions/);
     const allowances = r.q('shorts-allowances-suggest')!;
     assert.match(allowances.textContent!, /30 min of 600 min/);
     assert.match(r.q('shorts-allowances-extract')!.textContent!, /3 of 5/);
@@ -195,6 +198,8 @@ describe('Shorts jobs view', () => {
     assert.equal(r.q('shorts-log-line', r.row('ok'))!.textContent, `${en.shortsJobs.log.events.ready}: 6 suggestions`);
     assert.equal(status('bad'), en.shortsJobs.statuses.failed);
     assert.equal(r.q('shorts-job-reason', r.row('bad'))!.textContent, en.shortsJobs.reasons.ai_failed);
+    // Its last line is the failure the reason already says: not repeated
+    assert.equal(r.q('shorts-log-line', r.row('bad')), null);
     assert.equal(status('busy'), en.shortsJobs.statuses.running);
     assert.equal(r.q('shorts-job-step', r.row('busy'))!.textContent, en.shortsJobs.steps.analyzing);
     assert.equal(status('stop'), en.shortsJobs.statuses.cancelled);
@@ -246,11 +251,13 @@ describe('Shorts jobs view', () => {
   it('a job\'s page shows its facts and the current attempt\'s log; earlier attempts open in a dialog', async () => {
     const detail: AdminShortsJobDetail = {
       job: run('r2', { status: 'failed', error: 'captions_failed', round: 2, attempt: 0, captionJobId: 'cj_1', suggestionsMade: null }),
-      log: [line({ round: 2, event: 'failed', detail: 'captions_failed' }), line({ round: 2, event: 'waiting_captions', detail: 'cj_1' }), line({ round: 2, event: 'retried', detail: 'admin', actorId: 'admin-7' })],
+      // Oldest first, as the API sends it; the page shows it newest first
+      log: [line({ round: 2, event: 'retried', detail: 'admin', actorId: 'admin-7' }), line({ round: 2, event: 'waiting_captions', detail: 'cj_1' }), line({ round: 2, event: 'failed', detail: 'captions_failed' })],
       earlierLogLines: 2,
     };
     const r = await mount((m) => React.createElement(m.ShortsJobDetailView, { detail, canManage: true }));
-    assert.equal(r.q('shorts-job-round')!.textContent, 'Attempt 2, try 0');
+    // Failed before the AI ever ran: no "try 0"
+    assert.equal(r.q('shorts-job-round')!.textContent, 'Attempt 2, AI not started');
     assert.equal(r.q('shorts-job-caption-job')!.getAttribute('href'), '/operations/caption-jobs?filter=all');
     assert.match(r.q('shorts-job-minutes')!.textContent!, /60 min/);
     const lines = [...r.q('shorts-job-log')!.querySelectorAll('[data-testid="shorts-log-line"]')].map((l) => l.textContent);

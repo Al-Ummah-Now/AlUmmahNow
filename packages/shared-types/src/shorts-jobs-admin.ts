@@ -182,6 +182,8 @@ export interface AdminShortsJobsSummary {
     /** Made into a Short / made; null with none made */
     usedShare: number | null;
     neurons: number;
+    /** neurons at the Workers AI list price: the runs' own estimate, next to what Costs measured (aiSpend) */
+    estimatedUsd: number;
   };
   extract: {
     total: number;

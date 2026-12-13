@@ -140,6 +140,8 @@ describe('Shorts jobs admin: the numbers', () => {
 		assert.equal(s.suggest.suggestionsUsed, 2);
 		assert.equal(s.suggest.usedShare, 0.1667);
 		assert.equal(s.suggest.neurons, 7000);
+		// At the Workers AI list price from the Costs price list ($0.011 per 1,000)
+		assert.equal(s.suggest.estimatedUsd, 0.077);
 		// This month's use against the owner's tier (10 h on presses, 2 h automatic; the 'old' run is this month too)
 		assert.deepEqual(s.allowances.suggest, [{ ownerId: 'owner', tierId: 'shorts', unlimited: false, manualMinutes: 30, autoMinutes: 10, manualLimitMinutes: 600, autoLimitMinutes: 120 }]);
 		assert.deepEqual(s.switches, { shortsSuggest: false, shortsSuggestAuto: false, shortsExtract: false });

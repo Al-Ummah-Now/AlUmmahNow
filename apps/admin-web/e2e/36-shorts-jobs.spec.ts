@@ -118,12 +118,16 @@ test.describe('Videos admin Shorts jobs', () => {
       if ((page.viewportSize()?.width ?? 1440) >= 768) await expect(page.getByTestId('shorts-jobs-count-failed')).toHaveText('2');
       const failed = list.locator(`[data-job-id="${runs[2].id}"]`);
       await expect(failed.getByTestId('shorts-job-reason')).toHaveText('The AI step failed');
-      await expect(failed.getByTestId('shorts-log-line')).toHaveText('Failed: The AI step failed');
+      // Its last line is that failure: said once, by the reason
+      await expect(failed.getByTestId('shorts-log-line')).toHaveCount(0);
+      await expect(list.locator(`[data-job-id="${runs[3].id}"]`)).toContainText('Attempt 1, AI not started');
       await expect(failed).toContainText('Friday khutbah: gratitude');
       await expect(list.locator(`[data-job-id="${runs[0].id}"]`).getByTestId('shorts-log-line')).toHaveText('Ready: 6 suggestions');
       // The numbers include every run of the range, these among them
       const metrics = page.getByTestId('shorts-jobs-metrics');
       await expect(metrics.getByTestId('shorts-metric-runs-value')).not.toHaveText('0');
+      // What Costs measured, and next to it the runs' own neurons at the list price
+      await expect(metrics.getByTestId('shorts-metric-ai-estimate')).toContainText('at the list price');
       await expect(page.getByTestId('shorts-suggest-reasons').locator('[data-reason="ai_failed"]')).toBeVisible();
       await expect(page.getByTestId('shorts-extract-reasons').locator('[data-reason="render_failed"]')).toBeVisible();
       await expect(page.getByTestId('shorts-allowances-suggest').locator(`[data-owner="${owner}"]`)).toBeVisible();
@@ -173,7 +177,7 @@ test.describe('Videos admin Shorts jobs', () => {
             await whole(`shorts-jobs-${locale}-${device}-dark.png`, size);
             await page.goto(page1.replace('kind=suggest', 'kind=extract'));
             await expect(page.getByTestId('shorts-job-row')).toHaveCount(extracts.length);
-            await page.getByTestId('shorts-jobs-list').screenshot({ path: join(directory, `shorts-jobs-exports-${locale}-${device}-dark.png`), animations: 'disabled' });
+            await whole(`shorts-jobs-exports-${locale}-${device}-dark.png`, size);
             await page.goto(`/operations/shorts-jobs/runs/${runs[2].id}`);
             await expect(page.getByTestId('shorts-job-log')).toBeVisible();
             await whole(`shorts-job-run-${locale}-${device}-dark.png`, size);
