@@ -56,6 +56,11 @@ export function audioTrackLanguageMeta(tag: string) {
   return AUDIO_TRACK_LANGUAGES.find((l) => l.code === tag.split('-')[0]?.toLowerCase());
 }
 
+/** An importer's tag (`en_US` or `en-US`), normalised to the platform's rule, or undefined. */
+export function importAudioTrackLanguage(value: unknown): AudioTrackLanguage | undefined {
+  return normalizeAudioTrackLanguage(typeof value === 'string' ? value.replaceAll('_', '-') : value);
+}
+
 export function isAudioTrackKind(value: unknown): value is AudioTrackKind {
   return typeof value === 'string' && (AUDIO_TRACK_KINDS as readonly string[]).includes(value);
 }
@@ -104,6 +109,7 @@ export interface AudioTrack {
   isDefault: boolean;
   status: AudioTrackStatus;
   source: AudioTrackSource;
+  importSha256?: string;
   /** The normalising job (audio_track) */
   jobId?: string;
   attempts?: number;

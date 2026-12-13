@@ -230,7 +230,7 @@ const EXT = /\.(mp3|m4a|aac|wav|flac|ogg|opus|mp4|webm)$/i;
 export async function addTrack(
 	env: AudioTracksEnv,
 	ctx: ExecutionContextLike | undefined,
-	input: { video: Video; userId: string; roles?: readonly string[] | null; body: AddTrackInput },
+	input: { video: Video; userId: string; roles?: readonly string[] | null; body: AddTrackInput; importSha256?: string },
 	now = new Date(),
 ): Promise<{ track: AudioTrack; uploadId?: string }> {
 	const { video, userId, roles, body } = input;
@@ -266,6 +266,22 @@ export async function addTrack(
 		refusal = null;
 		created = null;
 		const tracks = [...tracksOf(fresh)];
+		const language = checked.value.language!;
+		if (input.importSha256) {
+			if ((tracks.find((track) => track.id === ORIGINAL_AUDIO_TRACK_ID)?.language ?? fresh.language)?.toLowerCase() === language.toLowerCase()) {
+				refusal = new AudioTrackError(409, 'dub_matches_original');
+				return false;
+			}
+			const previous = tracks.find((track) => track.language === language && track.importSha256 === input.importSha256);
+			if (previous) {
+				if (previous.source.type !== 'upload' || src.type !== 'upload' || previous.source.bytes !== src.bytes) {
+					refusal = new AudioTrackError(409, 'dub_size_mismatch');
+				} else {
+					created = previous;
+				}
+				return false;
+			}
+		}
 		const used = countedAudioTracks(tracks);
 		if (used + 1 > allowance.limit) {
 			refusal = new AudioTrackError(402, 'upgrade_required', 'The limit of audio tracks on this video is reached', { limit: allowance.limit, used });
@@ -277,7 +293,6 @@ export async function addTrack(
 			if (orig.label === defaultAudioTrackLabel(orig.language)) orig.label = defaultAudioTrackLabel(originalLanguage);
 			orig.language = originalLanguage;
 		}
-		const language = checked.value.language!;
 		const kind = checked.value.kind!;
 		if (kind === 'original') {
 			refusal = new AudioTrackError(400, 'invalid_track', 'The video already has its original audio; pick dub, commentary or description');
@@ -289,6 +304,7 @@ export async function addTrack(
 		}
 		const track: AudioTrack = {
 			id: trackId,
+			...(input.importSha256 ? { importSha256: input.importSha256 } : {}),
 			language,
 			label: checked.value.label ?? defaultAudioTrackLabel(language),
 			kind,
@@ -316,6 +332,7 @@ export async function addTrack(
 	if (refusal) throw refusal;
 	if (!saved || !created) throw new AudioTrackError(404, 'video_not_found');
 	const track = created as AudioTrack;
+	if (track.id !== trackId) return { track };
 	logger.info('[AudioTracks] Track added', { videoId: video.id, trackId, source: src.type, language: track.language, kind: track.kind });
 	await ensureRendition(env, saved);
 	if (src.type === 'source_stream') await queueTrackJob(env, ctx, video.id, trackId, now);
@@ -369,6 +386,10 @@ export async function writeChunk(env: AudioTracksEnv, video: Video, trackId: str
 	if (!Number.isInteger(length) || length <= 0 || length > AUDIO_TRACK_MAX_CHUNK_BYTES) throw new AudioTrackError(413, 'chunk_too_large', 'Send at most 10 MB per chunk');
 	if (offset + length > t.source.bytes) throw new AudioTrackError(400, 'past_the_end', 'The chunk goes past the file size given when the track was added');
 	const covered = await storedBytes(env, video.id, trackId, t.source.uploadId);
+	if (offset < covered && t.importSha256) {
+		if (offset + length <= covered) return covered;
+		throw new AudioTrackError(409, 'offset_mismatch', 'Resume from the stored offset', { offset: covered });
+	}
 	if (offset > covered) throw new AudioTrackError(409, 'offset_mismatch', 'Resume from the stored offset', { offset: covered });
 	const fixed = new FixedLengthStream(length);
 	const piped = body.pipeTo(fixed.writable);
@@ -395,7 +416,7 @@ export async function completeUpload(env: AudioTracksEnv, ctx: ExecutionContextL
 }
 
 /** Queue (or re-queue) the normalising job of a track. */
-export async function queueTrackJob(env: AudioTracksEnv, _ctx: ExecutionContextLike | undefined, videoId: string, trackId: string, now = new Date()): Promise<AudioTrack> {
+export async function queueTrackJob(env: AudioTracksEnv, _ctx: ExecutionContextLike | undefined, videoId: string, trackId: string, now = new Date(), resumeImport = false): Promise<AudioTrack> {
 	if (!env.TRANSCODE_QUEUE) throw new AudioTrackError(503, 'jobs_unavailable');
 	const review = scansInMode((await reviewGateFor(env, {})).mode);
 	let message: AudioTrackJobMessage | null = null;
@@ -406,7 +427,11 @@ export async function queueTrackJob(env: AudioTracksEnv, _ctx: ExecutionContextL
 		if (!track || track.id === ORIGINAL_AUDIO_TRACK_ID) return false;
 		const seconds = videoSeconds(fresh);
 		if (seconds <= 0) return false;
-		const jobId = crypto.randomUUID();
+		if (resumeImport && (track.status === 'ready' || track.status === 'failed')) {
+			result = track;
+			return false;
+		}
+		const jobId = resumeImport && track.jobId ? track.jobId : crypto.randomUUID();
 		const source: AudioTrackJobMessage['source'] =
 			track.source.type === 'upload' ? { type: 'upload', uploadId: track.source.uploadId, bytes: track.source.bytes } : track.source.type === 'source_stream' ? { type: 'source_stream', streamIndex: track.source.streamIndex } : (null as never);
 		if (!source) return false;
@@ -429,7 +454,8 @@ export async function queueTrackJob(env: AudioTracksEnv, _ctx: ExecutionContextL
 		result = track;
 		return true;
 	});
-	if (!message || !result) throw new AudioTrackError(404, 'track_not_found');
+	if (!result) throw new AudioTrackError(404, 'track_not_found');
+	if (!message) return result;
 	await env.TRANSCODE_QUEUE.send(message);
 	logger.info('[AudioTracks] Track job queued', { videoId, trackId, jobId: (message as AudioTrackJobMessage).jobId });
 	return result;

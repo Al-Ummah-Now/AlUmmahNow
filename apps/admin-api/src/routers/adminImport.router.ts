@@ -660,6 +660,54 @@ app.post('/items/:id/existing-sidecar', async (c) => {
   return c.json({ success: true, result: out.result });
 });
 
+app.get('/items/:id/audio-tracks', async (c) => {
+  const found = await renditionsVideo(c);
+  if ('response' in found) return found.response;
+  if (found.item.state !== 'uploaded') return apiError(c, 409, 'not_uploaded', { error: 'This file has not finished uploading' });
+  const result = await videos(c, `${found.path}/audio-tracks`, {
+    query: { channelId: found.item.channel_id, language: c.req.query('language') ?? '' },
+  });
+  return c.json({ success: true, result });
+});
+
+app.post('/items/:id/audio-tracks', bodyLimit({ maxSize: 10_000 }), async (c) => {
+  const out = await forItemVideo(c, 'audio:import', (videoId, body, item) =>
+    videos(c, `/import/videos/${encodeURIComponent(videoId)}/audio-tracks`, {
+      method: 'POST', json: { ...body, channelId: item.channel_id },
+    }), true);
+  return 'response' in out ? out.response : c.json({ success: true, result: out.result });
+});
+
+async function importedAudioPath(c: C) {
+  const found = await renditionsVideo(c);
+  if (found.response) return { response: found.response };
+  if (found.item.state !== 'uploaded') return { response: apiError(c, 409, 'not_uploaded', { error: 'This file has not finished uploading' }) };
+  const trackId = c.req.param('trackId') ?? '';
+  if (!/^[a-zA-Z0-9_-]{1,80}$/.test(trackId)) return { response: fail(c, 400, 'invalid_request', 'Invalid audio track ID') };
+  return { path: `${found.path}/audio-tracks/${trackId}`, channelId: found.item.channel_id };
+}
+
+app.put('/items/:id/audio-tracks/:trackId/upload', async (c) => {
+  const found = await importedAudioPath(c);
+  if ('response' in found) return found.response;
+  const offset = c.req.query('offset') ?? '';
+  const length = c.req.header('content-length') ?? '';
+  if (!/^\d{1,10}$/.test(offset) || !/^\d{1,8}$/.test(length))
+    return fail(c, 400, 'invalid_request', 'Supply an offset and a chunk with Content-Length');
+  const result = await videos(c, `${found.path}/upload`, {
+    method: 'PUT', query: { offset, channelId: found.channelId },
+    raw: { body: c.req.raw.body, contentType: c.req.header('content-type'), contentLength: length },
+  });
+  return c.json({ success: true, result });
+});
+
+app.post('/items/:id/audio-tracks/:trackId/complete', async (c) => {
+  const found = await importedAudioPath(c);
+  if ('response' in found) return found.response;
+  const result = await videos(c, `${found.path}/complete`, { method: 'POST', query: { channelId: found.channelId } });
+  return c.json({ success: true, result });
+});
+
 app.post('/items/:id/transcript', async (c) => {
   const out = await forItemVideo(c, 'captions:transcript', (videoId, body) => {
     const language = typeof body.language === 'string' ? body.language : '';

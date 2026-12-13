@@ -219,7 +219,8 @@ describe('/api/admin/import batches and items (TA-5)', () => {
         async fetch(input: string, init?: RequestInit) {
           const url = new URL(input);
           const method = init?.method ?? 'GET';
-          const body = init?.body ? JSON.parse(String(init.body)) : null;
+          const body = init?.body instanceof ReadableStream ? await new Response(init.body).text()
+            : init?.body ? JSON.parse(String(init.body)) : null;
           calls.push({ path: url.pathname, method, body, actor: new Headers(init?.headers).get('X-Admin-Actor') });
           const json = (status: number, payload: unknown) => new Response(JSON.stringify(payload), { status });
           if (url.pathname.startsWith('/internal/admin/channels/')) {
@@ -230,6 +231,25 @@ describe('/api/admin/import batches and items (TA-5)', () => {
             return json(200, { success: true, result: { items: body.items.map((i: any) => ({ videoId: i.videoId, video: { title: `T ${i.videoId}`, processingStatus: 'completed', isDeleted: false, ...(opts.reupload ? { needsReupload: true } : {}) }, attach: null, captions: [] })) } });
           }
           if (url.pathname.endsWith('/sidecars')) return json(202, { success: true, result: { jobId: 'job-1', status: 'queued' } });
+          if (url.pathname.endsWith('/audio-tracks')) {
+            if (method === 'GET') {
+              assert.equal(url.searchParams.get('language'), 'en-US');
+              assert.equal(url.searchParams.get('channelId'), 'ch1');
+              return json(200, { success: true, result: { ready: true } });
+            }
+            return json(200, { success: true, result: { trackId: 'dub-1', offset: 0 } });
+          }
+          if (url.pathname.endsWith('/audio-tracks/dub-1/upload')) {
+            assert.equal(url.searchParams.get('offset'), '0');
+            assert.equal(url.searchParams.get('channelId'), 'ch1');
+            assert.equal(new Headers(init?.headers).get('Content-Length'), '4');
+            assert.equal(body, 'dubs');
+            return json(200, { success: true, result: { offset: 4 } });
+          }
+          if (url.pathname.endsWith('/audio-tracks/dub-1/complete')) {
+            assert.equal(url.searchParams.get('channelId'), 'ch1');
+            return json(200, { success: true, result: { status: 'processing' } });
+          }
           if (url.pathname.endsWith('/existing-sidecar')) {
             if (opts.sidecarError) return json(422, { success: false, code: 'invalid_caption', error: opts.sidecarError });
             return json(200, { success: true, result: { outcome: 'added' } });
@@ -376,6 +396,28 @@ describe('/api/admin/import batches and items (TA-5)', () => {
       body: { ...sidecar, channelId: 'ch1' },
     });
     assert.doesNotMatch(JSON.stringify(await h.audit()), /Private example caption/);
+  });
+
+  it('sends an imported dub to the existing video with the admin identity and streams the audio bytes', async () => {
+    const h = importSetup({ alreadyFinished: true });
+    const batch = (await h.req('/api/admin/import/batches', post({ channelId: 'ch1' }))).body.result.batch.id;
+    const items = `/api/admin/import/batches/${batch}/items`;
+    const first = await h.req(items, post(FILE));
+    const url = `/api/admin/import/items/${first.body.result.item.id}/audio-tracks`;
+    const dub = { language: 'en-US', sha256: 'b'.repeat(64), bytes: 4, fileName: 'dub.m4a' };
+    assert.equal((await h.req(url, post(dub))).status, 409);
+    assert.equal((await h.req(items, post(FILE))).body.code, 'already_imported');
+    assert.deepEqual((await h.req(url + '?language=en-US')).body.result, { ready: true });
+    assert.deepEqual((await h.req(url, post({ ...dub, channelId: 'other' }))).body.result, { trackId: 'dub-1', offset: 0 });
+    assert.deepEqual(h.calls.at(-1), {
+      path: '/internal/admin/import/videos/vid-1/audio-tracks', method: 'POST', actor: ADMIN,
+      body: { ...dub, channelId: 'ch1' },
+    });
+    const chunk = await h.req(url + '/dub-1/upload?offset=0', {
+      method: 'PUT', headers: { 'Content-Length': '4', 'Content-Type': 'application/octet-stream' }, body: 'dubs',
+    });
+    assert.deepEqual(chunk.body.result, { offset: 4 });
+    assert.deepEqual((await h.req(url + '/dub-1/complete', post({}))).body.result, { status: 'processing' });
   });
 
   it('preserves the existing-sidecar 422 code and error detail for Admin Tools', async () => {
