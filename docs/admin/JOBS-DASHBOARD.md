@@ -88,7 +88,7 @@ The dashboard ships read-only. Retry and Cancel need both:
 
 An action runs in three steps:
 
-1. **The request checks and records.** The job must be in a state the action fits, the caller needs `errors:manage` and the same permission as the source's own Retry, and the job must not have moved on since the page was read (409 `stale`). The command and its audit line are written together. The same `Idempotency-Key` gives the same command, never a second one. One admin may ask for 30 a minute.
+1. **The request checks and records.** The job must be in a state the action fits, the caller needs `errors:manage` and the same permission as the source's own Retry, and the job must not have moved on since the page was read (409 `job_changed`). The command and its audit line are written together. The same `Idempotency-Key` gives the same command, never a second one. One admin may ask for 30 a minute.
 2. **The jobs queue does the work.** It checks the switch, the pipeline and the job's run again, then calls the source's own retry or cancel: the ones its specialist page uses, through the same retry registry as the Errors page. Nothing writes to a source's table directly.
 3. **The result is recorded.** A source that says no (4xx) ends the command as `rejected`. Trouble (5xx, network) is tried up to five times. After that the command is `failed` and an item opens on the Errors page with its own **Retry**. A command whose queue message was lost is sent again by the five-minute tick.
 
