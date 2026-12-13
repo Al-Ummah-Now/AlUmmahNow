@@ -1330,3 +1330,12 @@ For current information, always refer to:
   - I will never use killall on generic process names
   - I will always use targeted approaches (ports or PIDs) when stopping
   services
+
+### Pull request release notes
+
+When a PR touches `apps/**` or `packages/**`, include these two plain-text lines in its body:
+
+- `Release note: <plain English>`
+- `Release note (ar): <Arabic>`
+
+Describe the change users will see. The Arabic line must contain Arabic text and cannot contain Latin letters, ASCII digits, or middle dots. For purely internal changes (CI, tests, docs), use `Release note: none`. Dependabot has an implicit `none`.

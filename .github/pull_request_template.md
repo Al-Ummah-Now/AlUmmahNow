@@ -1,6 +1,11 @@
 ## What
 
 
+Release note: <plain English>
+Release note (ar): <Arabic>
+
+<!-- For purely internal changes (CI, tests, docs), use Release note: none. -->
+
 ## Checks
 
 - [ ] Tests, lint and typecheck pass for the apps this touches

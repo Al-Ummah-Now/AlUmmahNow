@@ -1,3 +1,4 @@
+import { isArabicReleaseNote, releaseNoteLines } from './release-note-lines.ts';
 import type { Released } from './promote.ts';
 
 export type Product = 'site' | 'admin';
@@ -14,19 +15,14 @@ function areas(path: string): { product: Product; area: string }[] {
 	return [{ product: 'site', area: 'shared' }, { product: 'admin', area: 'shared' }];
 }
 
-const fallback: Record<Kind, Copy> = {
-	new: { en: 'New features are available.', ar: 'تتوفر مزايا جديدة.' },
-	improved: { en: 'This update includes improvements.', ar: 'يتضمن هذا التحديث تحسينات.' },
-	fixed: { en: 'This update fixes issues.', ar: 'يعالج هذا التحديث بعض المشكلات.' },
-	security: { en: 'Security fix', ar: 'إصلاح أمني' },
-};
+const securityNote = { en: 'Security fix', ar: 'إصلاح أمني', kind: 'security' } as const;
 
-function highlight(pull: Pull) {
-	const kind: Kind = pull.security ? 'security' : /^feat\b/i.test(pull.title) ? 'new' : /^fix\b/i.test(pull.title) ? 'fixed' : 'improved';
-	if (kind === 'security') return { ...fallback.security, kind };
-	const en = pull.body.match(/^Release note(?: \(en\))?:\s*(.+)$/im)?.[1] ?? pull.title.replace(/^\w+(?:\([^)]*\))?!?:\s*/, '');
-	const ar = pull.body.match(/^Release note \(ar\):\s*(.+)$/im)?.[1];
-	return { en: en.replace(/\s*\(#\d+\)|#\d+/g, '').trim() || fallback[kind].en, ar: ar && !/[A-Za-z0-9·]/.test(ar) ? ar.trim() : fallback[kind].ar, kind };
+function highlight(pull: Pull): (Copy & { kind: Kind }) | undefined {
+	if (pull.security) return securityNote;
+	const { en, ar, internal } = releaseNoteLines(pull.body);
+	if (internal || !en || !isArabicReleaseNote(ar)) return;
+	const kind = /^feat\b/i.test(pull.title) ? 'new' : /^fix\b/i.test(pull.title) ? 'fixed' : 'improved';
+	return { en, ar, kind };
 }
 
 export function buildReleaseNotes(input: {
@@ -43,10 +39,11 @@ export function buildReleaseNotes(input: {
 		for (const pull of input.pulls) {
 			const matches = [...new Set(pull.files.flatMap(areas).filter((entry) => entry.product === product).map((entry) => entry.area))];
 			if (!matches.length) continue;
-			technical.push({ pr: pull.number, title: pull.security ? fallback.security.en : pull.title, url: `${base}/pull/${pull.number}`, area: matches.join(', ') });
-			highlights.push(highlight(pull));
+			technical.push({ pr: pull.number, title: pull.security ? securityNote.en : pull.title, url: `${base}/pull/${pull.number}`, area: matches.join(', ') });
+			const note = highlight(pull);
+			if (note) highlights.push(note);
 		}
-		const summary = highlights.find((item) => item.kind !== 'security') ?? highlights[0] ?? {
+		const summary = highlights.find((item) => item.kind === 'new') ?? highlights.find((item) => item.kind !== 'security') ?? highlights[0] ?? {
 			en: 'This release has no listed changes for this product.',
 			ar: 'لا توجد تغييرات مدرجة لهذا المنتج في هذا الإصدار.',
 		};

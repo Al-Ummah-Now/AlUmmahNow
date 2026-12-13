@@ -25,3 +25,20 @@ test('routes shared changes to both products and keeps bilingual public notes se
 	assert.match(renderReleaseNotes({ ...notes, status: 'rolled-back', rollbackReason: 'Playback was interrupted.' }), /^Reason \(English\): Playback was interrupted\.$/m);
 	assert.doesNotMatch(renderReleaseNotes(notes), /sensitive details/);
 });
+
+test('prefers the feature note and omits internal and untranslated notes', () => {
+	const pull = (number: number, title: string, body: string) => ({ number, title, body, files: ['apps/web/page.tsx'] });
+	const { products: [site] } = buildReleaseNotes({
+		tag: 'v2026.12.13', previousTag: null, publishedAt: '2026-12-13T00:00:00Z',
+		pulls: [
+			pull(1, 'fix(web): seek', 'Release note: You can seek again.\nRelease note (ar): يمكنك التنقل داخل المرئي مجددًا.'),
+			pull(2, 'feat(web): downloads', 'Release note: Save videos for offline viewing.\nRelease note (ar): احفظ المرئيات لمشاهدتها دون اتصال.'),
+			pull(3, 'chore(web): tests', 'Release note: none'),
+			pull(4, 'feat(web): unfinished note', 'Release note: Browse the library.'),
+		],
+		deployed: [], migrations: [],
+	});
+	assert.equal(site.summary.en, 'Save videos for offline viewing.');
+	assert.equal(site.highlights.length, 2);
+	assert.equal(site.technical.length, 4);
+});
