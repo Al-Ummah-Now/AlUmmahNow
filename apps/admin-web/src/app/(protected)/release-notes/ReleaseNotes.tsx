@@ -227,9 +227,9 @@ export function ReleaseNotes() {
         <button className={secondaryButtonClass} type="submit">{t('releaseNotes.search')}</button>
       </form>
     </HelpCard>
-    {loading && !page && <p role="status" className={cardClass}>{t('releaseNotes.loading')}</p>}
+    {loading && !page && <p role="status" className={cardClass} data-help-exempt="The status message explains that the release list is loading">{t('releaseNotes.loading')}</p>}
     {failed && <ErrorAlert>{t('releaseNotes.loadFailed')}</ErrorAlert>}
-    {page?.releases.length === 0 && <p className={cardClass}>{t('releaseNotes.empty')}</p>}
+    {page?.releases.length === 0 && <p className={cardClass} data-help-exempt="The empty-state message explains why the list is blank">{t('releaseNotes.empty')}</p>}
     {page?.releases.map((release) => {
       const key = keyOf(release);
       const anchor = (!linked || linked.tag !== release.tag ? !anchored.has(release.tag) : keyOf(linked) === key) ? release.tag : undefined;
@@ -271,7 +271,7 @@ export function ReleaseNotes() {
           <details open={job === entry.id ? true : undefined}>
             <summary className="cursor-pointer">
               <span>{entry.product === 'scan' ? t('releaseNotes.scan') : t(`releaseNotes.jobProduct.${entry.product}`)}</span>
-              {entry.tag && <bdi dir="ltr" className={`${versionChip} ms-2`}>{entry.tag}</bdi>}
+              {entry.tag && <bdi dir="ltr" className={`${versionChip} ms-2`} data-help-exempt="The version is part of the indexing job disclosure label">{entry.tag}</bdi>}
               <span className="ms-2 text-sm text-fg-muted">{t(`releaseNotes.jobStates.${entry.state}`)}</span>
             </summary>
             <p className="mt-2 text-sm text-fg-muted">{t('releaseNotes.attempts', { count: formatNumber(entry.attempt, locale) })}</p>
