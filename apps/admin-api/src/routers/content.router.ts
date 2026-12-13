@@ -86,6 +86,7 @@ import { enqueueWarningMail, flagWarningMailFailure } from '../lib/warning-mail'
 import { enqueueTierRequestMail, flagTierRequestFailure, tierRequestMailJob } from '../lib/tier-request-mail';
 import { callVideos, VideosError, type VideosCall, type VideosClientEnv } from '../lib/content/videosClient';
 import { captionSpendToday } from '../lib/content/captionSpend';
+import { loadAiFeatureRange } from '../lib/opsCost';
 import { dropAudit, readAudit, setAuditPrevious, writeAudit, type AuditAction, type ContentKind } from '../lib/content/audit';
 import { banVideosUser } from '../lib/content/userBan';
 import { openReportCounts, recentReports, reportedIds, type ReportEntity } from '../lib/content/reports';
@@ -1332,6 +1333,58 @@ for (const action of ['cancel', 'retry'] as const) {
     need(c, 'creators:manage');
     const id = captionJobId(c);
     return ok(c, await audited(c, { kind: 'caption-job', id, action }, () => videos(c, `/captions/jobs/${encodeURIComponent(id)}/${action}`, { method: 'POST' })));
+  });
+}
+
+/**
+ * Shorts jobs (Operations): Short suggestion runs and Shorts exports with the range's numbers, their
+ * lists, a job's detail and current-attempt log, its full history, and Retry / Cancel (wiki
+ * AUN-SHORTS-SUGGEST, AUN-SHORTS-EXTRACT). Reads for every admin; Retry and Cancel need
+ * creators:manage and are audited. The numbers' AI cost comes from REPORTS_DB ai_usage_daily, the
+ * same rows as Costs → AI spend.
+ */
+const SHORTS_JOB_KIND = /^(runs|extracts)$/;
+const SHORTS_DAY = /^\d{4}-\d{2}-\d{2}$/;
+const shortsJobPath = (c: C) => {
+  const kind = c.req.param('kind') ?? '';
+  const id = c.req.param('id') ?? '';
+  if (!SHORTS_JOB_KIND.test(kind) || !CAPTION_JOB_ID.test(id)) throw new VideosError(400, 'invalid_request', 'Invalid job');
+  return { kind, id, path: `/shorts/${kind}/${encodeURIComponent(id)}` };
+};
+const shortsRangeQuery = (c: C) => {
+  const from = c.req.query('from') ?? '';
+  const to = c.req.query('to') ?? '';
+  if (!SHORTS_DAY.test(from) || !SHORTS_DAY.test(to)) throw new VideosError(400, 'invalid_range', 'from and to are required (YYYY-MM-DD)');
+  return { from, to };
+};
+
+app.get('/shorts/summary', async (c) => {
+  const range = shortsRangeQuery(c);
+  const [summary, aiSpend] = await Promise.all([
+    videos<Record<string, unknown>>(c, '/shorts/summary', { query: range }),
+    loadAiFeatureRange(c.env.REPORTS_DB, 'shorts_suggest', range.from, range.to),
+  ]);
+  return ok(c, { ...summary, aiSpend });
+});
+
+app.get('/shorts/jobs', async (c) => {
+  const query: Record<string, string> = { ...shortsRangeQuery(c) };
+  for (const key of ['kind', 'state', 'channel', 'limit', 'cursor']) {
+    const v = c.req.query(key);
+    if (v) query[key] = v.slice(0, 400);
+  }
+  return ok(c, await videos(c, '/shorts/jobs', { query }));
+});
+
+app.get('/shorts/:kind/:id', async (c) => ok(c, await videos(c, shortsJobPath(c).path)));
+app.get('/shorts/:kind/:id/log', async (c) => ok(c, await videos(c, `${shortsJobPath(c).path}/log`)));
+
+for (const action of ['cancel', 'retry'] as const) {
+  app.post(`/shorts/:kind/:id/${action}`, async (c) => {
+    need(c, 'creators:manage');
+    const job = shortsJobPath(c);
+    const auditId = `${job.kind === 'runs' ? 'suggest' : 'extract'}:${job.id}`;
+    return ok(c, await audited(c, { kind: 'shorts-job', id: auditId, action }, () => videos(c, `${job.path}/${action}`, { method: 'POST' })));
   });
 }
 

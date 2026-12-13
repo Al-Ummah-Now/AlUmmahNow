@@ -11,6 +11,12 @@ import type { CostsDashboard } from '@/lib/api/costs-types';
 import type { OpsFormats } from '../operations/model';
 import { sectionNote, sectionTitle } from './sections';
 import { HelpCard } from '@/components/help/HelpCard';
+import Link from '@/components/AppLink';
+import { linkClass } from '@/components/ui';
+import { RelatedSettings } from '@/components/settings/RelatedSettings';
+
+/** Features whose jobs have their own Operations page: the row links to it (Short suggestions → Shorts jobs). */
+const JOBS_PAGE: Record<string, string> = { shorts_suggest: '/operations/shorts-jobs' };
 
 export function AiSpendPanel({ d, t, f, locale }: { d: CostsDashboard; t: Translator; f: OpsFormats; locale: string }) {
   const rows = d.aiByFeature ?? [];
@@ -22,7 +28,7 @@ export function AiSpendPanel({ d, t, f, locale }: { d: CostsDashboard; t: Transl
   const th = 'px-3 py-2 text-start text-xs font-medium text-fg-muted';
   const td = 'px-3 py-2 text-sm tabular-nums text-fg';
   return (
-    <HelpCard help="costs.ai-spend" className="cost-panel min-w-0 p-5 sm:p-6" aria-labelledby="costs-ai-spend-title" data-testid="costs-ai-spend">
+    <HelpCard id="costs-ai-spend" help="costs.ai-spend" className="cost-panel min-w-0 p-5 sm:p-6 scroll-mt-24" aria-labelledby="costs-ai-spend-title" data-testid="costs-ai-spend">
       <h2 id="costs-ai-spend-title" className={sectionTitle}>{t('costs.aiSpend.title')}</h2>
       <p className={`${sectionNote} mb-4`}>{t('costs.aiSpend.note')}</p>
       <div className="relative overflow-x-auto rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-focus" tabIndex={0} role="region" aria-labelledby="costs-ai-spend-title">
@@ -40,7 +46,14 @@ export function AiSpendPanel({ d, t, f, locale }: { d: CostsDashboard; t: Transl
           <tbody {...stackTable.rowgroup}>
             {rows.map((r) => (
               <tr key={r.feature} {...stackTable.row} className="border-t border-border" data-testid={`costs-ai-spend-${r.feature}`}>
-                <th scope="row" {...stackTable.rowheader} className={`${td} font-medium`}><bdi>{translateDynamic(t, 'costs.aiSpend.features', r.feature)}</bdi></th>
+                <th scope="row" {...stackTable.rowheader} className={`${td} font-medium`}>
+                  <bdi>{translateDynamic(t, 'costs.aiSpend.features', r.feature)}</bdi>
+                  {JOBS_PAGE[r.feature] && (
+                    <Link href={JOBS_PAGE[r.feature]!} className={`${linkClass} block text-xs font-normal`} data-testid={`costs-ai-spend-jobs-${r.feature}`}>
+                      {t('costs.aiSpend.jobsLink')}
+                    </Link>
+                  )}
+                </th>
                 <td {...stackTable.cell(t('costs.aiSpend.colToday'))} className={td}>{usd(r.todayUsd)}</td>
                 <td {...stackTable.cell(t('costs.aiSpend.colMonth'))} className={td}>{usd(r.mtdUsd)}</td>
                 <td {...stackTable.cell(t('costs.aiSpend.colCalls'))} className={td}>{whole(r.mtdCalls)}</td>
@@ -50,6 +63,7 @@ export function AiSpendPanel({ d, t, f, locale }: { d: CostsDashboard; t: Transl
           </tbody>
         </table>
       </div>
+      <RelatedSettings settingId="costs-ai-spend" className="mt-4" />
     </HelpCard>
   );
 }

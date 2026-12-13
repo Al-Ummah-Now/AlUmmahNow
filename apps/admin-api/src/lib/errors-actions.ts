@@ -11,7 +11,7 @@
  * service in wrangler (all environments), and report items with that retry
  * spec (docs/features/error-reporting.md).
  */
-import { ADMIN_JOB_PERMISSIONS, CHANNEL_MOVE_MAIL_EVENTS, COST_JOB_KINDS, hasContentPermission, isSuperAdminActionJob, type AdminContentPermission, type NeedsActionRetry, type NeedsActionStatus } from '@al-ummah/shared-types';
+import { ADMIN_JOB_PERMISSIONS, CHANNEL_MOVE_MAIL_EVENTS, COST_JOB_KINDS, hasContentPermission, isSuperAdminActionJob, SHORTS_EXTRACT_RETRY_PATH, SHORTS_RUN_RETRY_PATH, type AdminContentPermission, type NeedsActionRetry, type NeedsActionStatus } from '@al-ummah/shared-types';
 import type { AdminBindings } from '../base/types';
 import { hasPermission, type Permission } from './roles';
 import { deliveryStatus, recordDelivery, type MailKind } from './contact-store';
@@ -76,8 +76,11 @@ export const SERVICE_RETRIES: Record<string, { binding: keyof AdminBindings; pat
   // api-videos lib/help/sync.ts, wiki AUN-ADMIN-HELP AH-22); it also needs help:sync (retrySitePermissions).
   // Any other admin job that failed for good runs again (api-videos lib/admin/jobs.ts flagAdminJobFailed); the
   // Retry needs the permissions of the job's kind (retryPermissions) and api-videos refuses super-admin-only kinds.
+  // A Short suggestion run that gave up runs again as a free new round, and a Shorts export whose render
+  // failed is queued again (api-videos lib/shorts/suggestions.ts adminRetryShortSuggestionRun, lib/studio/shorts.ts
+  // adminRetryShortExtraction; wiki AUN-SHORTS-SUGGEST, AUN-SHORTS-EXTRACT); both say already_running on a second click.
   // Never a CSAM path: those retry from the case page, super admins only (docs/specs/CSAM-RESPONSE.md)
-  'api-videos': { binding: 'VIDEOS', paths: ['/internal/playlist-adds/retry', '/internal/captions/jobs/retry', '/internal/captions/auto', '/internal/media/health/check', '/internal/media/retry', '/internal/channel-comments/retry', '/internal/youtube-import/retry', '/internal/account-events/retry', '/internal/media/backfill/items/retry', '/internal/media/backfill/removals/retry', '/internal/social/deliveries/retry', '/internal/media/troubleshoot/retry-now', '/internal/media/troubleshoot/jobs/retry', '/internal/audio-tracks/retry', '/internal/billing/jobs/retry', '/internal/support/jobs/retry', '/internal/discovery/rank', '/internal/community/cards/retry', '/internal/admin/import/attach/retry', '/internal/admin/import/sources/retry', '/internal/admin/jobs/retry', '/internal/help/sync'] },
+  'api-videos': { binding: 'VIDEOS', paths: ['/internal/playlist-adds/retry', '/internal/captions/jobs/retry', '/internal/captions/auto', '/internal/media/health/check', '/internal/media/retry', '/internal/channel-comments/retry', '/internal/youtube-import/retry', '/internal/account-events/retry', '/internal/media/backfill/items/retry', '/internal/media/backfill/removals/retry', '/internal/social/deliveries/retry', '/internal/media/troubleshoot/retry-now', '/internal/media/troubleshoot/jobs/retry', '/internal/audio-tracks/retry', '/internal/billing/jobs/retry', '/internal/support/jobs/retry', '/internal/discovery/rank', '/internal/community/cards/retry', '/internal/admin/import/attach/retry', '/internal/admin/import/sources/retry', '/internal/admin/jobs/retry', '/internal/help/sync', SHORTS_RUN_RETRY_PATH, SHORTS_EXTRACT_RETRY_PATH] },
 };
 
 /**
@@ -109,6 +112,8 @@ export function retryPermissions(spec: NeedsActionRetry | null): AdminContentPer
   // Creator support jobs (api-videos lib/support/jobs.ts, wiki AUN-MEMBERS §9.6): support:manage. They book money
   // that already moved; jobs that move money (payouts, refunds) also need the finance list, checked by api-videos.
   if (spec?.kind === 'service' && spec.service === 'api-videos' && spec.path === '/internal/support/jobs/retry') return ['support:manage'];
+  // A Short suggestion run or a Shorts export: creators:manage, as Retry on Operations → Shorts jobs
+  if (spec?.kind === 'service' && spec.service === 'api-videos' && (spec.path === SHORTS_RUN_RETRY_PATH || spec.path === SHORTS_EXTRACT_RETRY_PATH)) return ['creators:manage'];
   // An admin job: the permissions of its kind, as the Jobs page's Retry; an unknown kind needs all of them (deny by default)
   if (spec?.kind === 'service' && spec.service === 'api-videos' && spec.path === '/internal/admin/jobs/retry') {
     const kind = (spec.body as { kind?: unknown } | undefined)?.kind;

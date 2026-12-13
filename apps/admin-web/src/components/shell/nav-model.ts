@@ -221,6 +221,8 @@ export const SUB_PAGES: Record<string, SubPage[]> = {
     { id: 'jobs', href: '/operations/jobs', label: 'subPages.operations.jobs' },
     // Captions jobs: transcription and translation jobs and today's caption budget; read by every admin, creators:manage acts
     { id: 'caption-jobs', href: '/operations/caption-jobs', label: 'subPages.operations.captionJobs' },
+    // Shorts jobs (wiki AUN-SHORTS-SUGGEST, AUN-SHORTS-EXTRACT): suggestion runs and exports with their numbers; read by every admin, creators:manage acts
+    { id: 'shorts-jobs', href: '/operations/shorts-jobs', label: 'subPages.operations.shortsJobs' },
     // Agents (wiki AUN-AGENTS §8.3): the block list, requests per app and URL pulls; ops:read reads (like Abuse), creators:manage blocks
     { id: 'agents', href: '/operations/agents', label: 'subPages.operations.agents', requires: (a) => a.ops },
     { id: 'indices', href: '/operations/indices', label: 'subPages.operations.indices' },

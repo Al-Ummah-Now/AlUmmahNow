@@ -235,7 +235,9 @@ and only what is registered there:
 - `{ kind: 'service', service, path, body }` — POST with the internal API key
   to an allowlisted path of a Worker admin-api has a service binding to
   (`SERVICE_RETRIES`; today: `processor` `/dlq/replay` replays a dead letter,
-  `scheduler` `/failed/retry` puts a failed scheduled publish back on the schedule).
+  `scheduler` `/failed/retry` puts a failed scheduled publish back on the schedule;
+  `api-videos` `/internal/shorts/runs/retry` and `/internal/shorts/extracts/retry` run a Short
+  suggestion or a Shorts export that gave up again, see `docs/features/shorts-jobs-admin.md`).
 
 To add a retry: register the handler or the service path, add the service
 binding to `apps/admin-api/wrangler*.jsonc` (production, stage and QA) and to

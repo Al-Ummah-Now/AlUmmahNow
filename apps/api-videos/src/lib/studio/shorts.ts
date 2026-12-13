@@ -41,6 +41,8 @@ import type { MediaVideo } from '../media/r2-delivery';
 import R2Repository from '../r2Repo';
 import { StudioProjectError, studioExportStatus } from './projects';
 import { publicationStatus, publishRenderedDraft, type DraftPublishSteps } from './publish';
+import { logShortsJob } from '../shorts/jobLog';
+import { flagShortExtractFailed, resolveShortExtract } from '../shorts/needsAction';
 
 export const MAX_CONCURRENT_SHORT_EXTRACTIONS = 3;
 export const SHORTS_EXTRACT_ENTITLEMENT = 'studio.shortsExtract.perMonth';
@@ -235,6 +237,18 @@ async function checkConcurrencyAndQuota(
 	userId: string,
 	now: Date,
 ): Promise<void> {
+	return checkConcurrencyAndQuotaFor(db, channelId, ownerId, userId, rolesOf(c), now);
+}
+
+/** The channel's 3 running exports and the owner's monthly allowance (an admin's Retry passes the owner and no roles). */
+async function checkConcurrencyAndQuotaFor(
+	db: D1Database,
+	channelId: string,
+	ownerId: string,
+	userId: string,
+	roles: readonly string[] | undefined,
+	now: Date,
+): Promise<void> {
 	const activeRow = await db
 		.prepare(`SELECT COUNT(*) AS n FROM short_extractions WHERE channel_id = ? AND status IN ('queued', 'rendering', 'processing', 'publishing')`)
 		.bind(channelId)
@@ -244,7 +258,6 @@ async function checkConcurrencyAndQuota(
 		throw new ShortExtractError(429, 'too_many_running', { limit: MAX_CONCURRENT_SHORT_EXTRACTIONS, active: activeCount });
 	}
 
-	const roles = rolesOf(c);
 	const resolved = await resolveCreator(db, { userId, roles, channelOwnerId: ownerId });
 	const unlimited = resolved.via === 'super_admin' || !!resolved.tier?.unlimited || isSuperAdmin(roles);
 	if (unlimited) return;
@@ -347,6 +360,7 @@ export async function createShortExtraction(
 			row.origin, row.created_at, row.updated_at, row.finished_at,
 		)
 		.run();
+	await logShortsJob(db, { kind: 'extract', jobId: extractId, round: 1, event: 'created', detail: req.suggestionId ? 'from_suggestion' : null, at: now });
 
 	try {
 		await queue.send({ kind: 'studio_export', videoId: video.id, exportId: extractId, runId });
@@ -357,9 +371,11 @@ export async function createShortExtraction(
 			.bind(nowIso, nowIso, extractId)
 			.run()
 			.catch(() => undefined);
+		await noteExtractTransition(c.env, safeCtx(c), row, { ...row, status: 'failed', error: 'queue_unavailable' }, null, now);
 		logger.error('[Studio shorts] Failed to enqueue studio_export job', { videoId: video.id, extractId, error: error instanceof Error ? error.message : String(error) });
 		throw new ShortExtractError(503, 'queue_unavailable');
 	}
+	await logShortsJob(db, { kind: 'extract', jobId: extractId, round: 1, event: 'queued', at: now });
 
 	await recordTeamActivity(c.env, safeCtx(c), [{ channelId: video.channelId, actorId: userId, action: 'short_extracted' }], now);
 	return rowToShortExtractionView(row);
@@ -407,7 +423,52 @@ export async function getShortExtraction(
 ): Promise<ShortExtractionView> {
 	const db = c.env.SEARCH_DB;
 	if (!db || !video.channelId) throw new ShortExtractError(503, 'storage_unavailable');
-	let row = await readExtractionRow(db, extractId, video.id, video.channelId);
+	const before = await readExtractionRow(db, extractId, video.id, video.channelId);
+	const after = await pollShortExtraction(c, db, bucket, video, before, publishSteps, now);
+	await noteExtractTransition(c.env, safeCtx(c), before, after, null, now);
+	return rowToShortExtractionView(after);
+}
+
+/**
+ * A state change of an export, after the fact: a log line for the new state, the Errors page item
+ * when it failed for a reason the platform owns, and that item resolved when it is ready. Never throws.
+ */
+export async function noteExtractTransition(
+	env: unknown,
+	ctx: { waitUntil(p: Promise<unknown>): void } | undefined,
+	before: Pick<ShortExtractionRow, 'status' | 'attempts'>,
+	after: ShortExtractionRow,
+	actorId: string | null,
+	now: Date,
+): Promise<void> {
+	if (before.status === after.status && before.attempts === after.attempts) return;
+	try {
+		const db = (env as { SEARCH_DB?: D1Database }).SEARCH_DB;
+		const round = Math.max(1, Number(after.attempts) || 1);
+		const event = after.status === 'queued' ? 'queued' : after.status;
+		await logShortsJob(db, { kind: 'extract', jobId: after.id, round, event, detail: after.status === 'failed' ? after.error : after.status === 'processing' ? 'rendered' : null, actorId, at: now });
+		if (after.status === 'failed') {
+			flagShortExtractFailed(env, ctx, { id: after.id, sourceVideoId: after.source_video_id, channelId: after.channel_id, error: after.error ?? 'failed', attempts: round });
+		} else if (after.status === 'ready') {
+			resolveShortExtract(env, ctx, after.id);
+		}
+	} catch (error) {
+		logger.debug('[Studio shorts] Transition not noted', { extractId: after.id, error: error instanceof Error ? error.message : String(error) });
+	}
+}
+
+async function pollShortExtraction(
+	c: AppContext,
+	db: D1Database,
+	bucket: R2Bucket,
+	video: VideoObject & { channelId?: string | null },
+	initial: ShortExtractionRow,
+	publishSteps: DraftPublishSteps | undefined,
+	now: Date,
+): Promise<ShortExtractionRow> {
+	const extractId = initial.id;
+	const channelId = video.channelId!;
+	let row = initial;
 	const nowIso = now.toISOString();
 
 	if (row.status === 'queued' || row.status === 'rendering') {
@@ -427,7 +488,7 @@ export async function getShortExtraction(
 				.prepare(`UPDATE short_extractions SET status = 'failed', error = 'render_failed', updated_at = ?, finished_at = ? WHERE id = ? AND status IN ('queued', 'rendering')`)
 				.bind(nowIso, nowIso, extractId)
 				.run();
-			row = await readExtractionRow(db, extractId, video.id, video.channelId);
+			row = await readExtractionRow(db, extractId, video.id, channelId);
 		} else if (renderStatus === 'queued') {
 			const heartbeat = await bucket.get(studioExportHeartbeatKey(video.id, extractId, row.run_id ?? undefined));
 			if (heartbeat) {
@@ -445,7 +506,7 @@ export async function getShortExtraction(
 						.prepare(`UPDATE short_extractions SET status = 'rendering', progress = ?, updated_at = ? WHERE id = ? AND status IN ('queued', 'rendering')`)
 						.bind(progress, nowIso, extractId)
 						.run();
-					row = await readExtractionRow(db, extractId, video.id, video.channelId);
+					row = await readExtractionRow(db, extractId, video.id, channelId);
 				}
 			}
 		} else if (renderStatus === 'ready' && !row.target_video_id && c.get('channelId') === video.channelId) {
@@ -480,13 +541,13 @@ export async function getShortExtraction(
 						.prepare(`UPDATE short_extractions SET status = 'failed', error = ?, updated_at = ?, finished_at = ? WHERE id = ? AND status IN ('queued', 'rendering')`)
 						.bind(error.code, nowIso, nowIso, extractId)
 						.run();
-					row = await readExtractionRow(db, extractId, video.id, video.channelId);
-					return rowToShortExtractionView(row);
+					row = await readExtractionRow(db, extractId, video.id, channelId);
+					return row;
 				}
 				logger.warn('[Studio shorts] Handoff to publishRenderedDraft failed; will retry on next poll', {
 					videoId: video.id, extractId, error: error instanceof Error ? error.message : String(error),
 				});
-				return rowToShortExtractionView(row);
+				return row;
 			}
 
 			if (publishRes.ok) {
@@ -507,7 +568,7 @@ export async function getShortExtraction(
 					)
 					.bind(nextStatus, targetVideoId, errCode, month, month, nowIso, finishedAt, extractId)
 					.run();
-				row = await readExtractionRow(db, extractId, video.id, video.channelId);
+				row = await readExtractionRow(db, extractId, video.id, channelId);
 				// If a concurrent DELETE cancelled the extraction while handoff ran, soft-delete the orphaned Short draft
 				if (row.status === 'cancelled') {
 					await new R2Repository<VideoObject>(c.env.videos)
@@ -523,7 +584,7 @@ export async function getShortExtraction(
 					.prepare(`UPDATE short_extractions SET status = 'failed', error = 'draft_limit_reached', updated_at = ?, finished_at = ? WHERE id = ? AND status IN ('queued', 'rendering')`)
 					.bind(nowIso, nowIso, extractId)
 					.run();
-				row = await readExtractionRow(db, extractId, video.id, video.channelId);
+				row = await readExtractionRow(db, extractId, video.id, channelId);
 			} else if (publishRes.status >= 400 && publishRes.status < 500 && publishRes.status !== 429) {
 				const errBody = (await publishRes.json().catch(() => null)) as { code?: string; error?: string } | null;
 				const code = typeof errBody?.code === 'string' && errBody.code ? errBody.code : 'publish_failed';
@@ -531,7 +592,7 @@ export async function getShortExtraction(
 					.prepare(`UPDATE short_extractions SET status = 'failed', error = ?, updated_at = ?, finished_at = ? WHERE id = ? AND status IN ('queued', 'rendering')`)
 					.bind(code, nowIso, nowIso, extractId)
 					.run();
-				row = await readExtractionRow(db, extractId, video.id, video.channelId);
+				row = await readExtractionRow(db, extractId, video.id, channelId);
 			}
 		}
 	} else if (row.status === 'processing' && row.target_video_id) {
@@ -546,7 +607,7 @@ export async function getShortExtraction(
 				)
 				.bind(month, nowIso, nowIso, extractId)
 				.run();
-			row = await readExtractionRow(db, extractId, video.id, video.channelId);
+			row = await readExtractionRow(db, extractId, video.id, channelId);
 		} else if (state?.status === 'failed') {
 			await db
 				.prepare(
@@ -556,11 +617,11 @@ export async function getShortExtraction(
 				)
 				.bind(nowIso, nowIso, extractId)
 				.run();
-			row = await readExtractionRow(db, extractId, video.id, video.channelId);
+			row = await readExtractionRow(db, extractId, video.id, channelId);
 		}
 	}
 
-	return rowToShortExtractionView(row);
+	return row;
 }
 
 export async function retryShortExtraction(
@@ -581,10 +642,35 @@ export async function retryShortExtraction(
 	if (row.status !== 'failed') throw new ShortExtractError(409, 'extraction_not_retryable');
 
 	const framing = parseStoredFraming(row.framing);
-	const source = video as SourceVideoWithMedia;
-	const { fps, outputWidth, outputHeight } = validateSourceAndRange(source, row.start_ms / 1000, row.end_ms / 1000, framing);
+	validateSourceAndRange(video as SourceVideoWithMedia, row.start_ms / 1000, row.end_ms / 1000, framing);
 	await checkConcurrencyAndQuota(c, db, video.channelId, ownerId, userId, now);
 
+	const refreshed = await requeueFailedExtraction({ env: c.env, ctx: safeCtx(c), db, bucket, queue, video, row, actorId: null, now });
+	await recordTeamActivity(c.env, safeCtx(c), [{ channelId: video.channelId, actorId: userId, action: 'short_extracted' }], now);
+	return rowToShortExtractionView(refreshed);
+}
+
+/**
+ * Runs a failed export again as its next attempt (a new run id, the spec kept), for the creator's
+ * Retry and the admin's. The conditional UPDATE (`status = 'failed'`) makes a second click a 409, so
+ * one Retry queues one render. The caller checked the range, the running exports and the allowance.
+ */
+async function requeueFailedExtraction(deps: {
+	env: unknown;
+	ctx: { waitUntil(p: Promise<unknown>): void } | undefined;
+	db: D1Database;
+	bucket: R2Bucket;
+	queue: Pick<Queue<StudioRenderJob>, 'send'>;
+	video: VideoObject;
+	row: ShortExtractionRow;
+	actorId: string | null;
+	now: Date;
+}): Promise<ShortExtractionRow> {
+	const { env, ctx, db, bucket, queue, video, row, actorId, now } = deps;
+	const extractId = row.id;
+	const framing = parseStoredFraming(row.framing);
+	const source = video as SourceVideoWithMedia;
+	const { fps, outputWidth, outputHeight } = validateSourceAndRange(source, row.start_ms / 1000, row.end_ms / 1000, framing);
 	const runId = crypto.randomUUID();
 	const nowIso = now.toISOString();
 	const specKey = studioExportSpecKey(video.id, extractId);
@@ -611,6 +697,9 @@ export async function retryShortExtraction(
 		.bind(runId, origin, nowIso, extractId)
 		.run();
 	if ((updated.meta?.changes ?? 0) === 0) throw new ShortExtractError(409, 'extraction_not_retryable');
+	const queued = await db.prepare('SELECT * FROM short_extractions WHERE id = ?').bind(extractId).first<ShortExtractionRow>();
+	const round = Math.max(1, Number(queued?.attempts ?? row.attempts + 1));
+	await logShortsJob(db, { kind: 'extract', jobId: extractId, round, event: 'retried', detail: actorId ? 'admin' : 'creator', actorId, at: now });
 
 	try {
 		await queue.send({ kind: 'studio_export', videoId: video.id, exportId: extractId, runId });
@@ -621,13 +710,12 @@ export async function retryShortExtraction(
 			.bind(nowIso, nowIso, extractId)
 			.run()
 			.catch(() => undefined);
+		if (queued) await noteExtractTransition(env, ctx, queued, { ...queued, status: 'failed', error: 'queue_unavailable' }, actorId, now);
 		logger.error('[Studio shorts] Failed to enqueue retry studio_export job', { videoId: video.id, extractId, error: error instanceof Error ? error.message : String(error) });
 		throw new ShortExtractError(503, 'queue_unavailable');
 	}
-
-	await recordTeamActivity(c.env, safeCtx(c), [{ channelId: video.channelId, actorId: userId, action: 'short_extracted' }], now);
-	const refreshed = await readExtractionRow(db, extractId, video.id, video.channelId);
-	return rowToShortExtractionView(refreshed);
+	await logShortsJob(db, { kind: 'extract', jobId: extractId, round, event: 'queued', at: now });
+	return (await db.prepare('SELECT * FROM short_extractions WHERE id = ?').bind(extractId).first<ShortExtractionRow>())!;
 }
 
 export async function cancelShortExtraction(
@@ -659,6 +747,7 @@ export async function cancelShortExtraction(
 		}
 		await recordTeamActivity(c.env, safeCtx(c), [{ channelId: video.channelId, actorId: userId, action: 'short_extract_cancelled' }], now);
 		const cancelled = await readExtractionRow(db, extractId, video.id, video.channelId);
+		await noteExtractTransition(c.env, safeCtx(c), row, cancelled, null, now);
 		const orphanId = cancelled.target_video_id ?? extractId;
 		if (c.env.videos) {
 			await new R2Repository<VideoObject>(c.env.videos)
@@ -714,4 +803,130 @@ export async function resolveSourceVideoAttribution(
 		});
 		return undefined;
 	}
+}
+
+// --- Admin actions (videos admin › Shorts jobs, the Errors page's Retry) ------------------------
+
+export interface ShortExtractAdminEnv {
+	SEARCH_DB?: D1Database;
+	MEDIA_PRIVATE?: R2Bucket;
+	TRANSCODE_QUEUE?: unknown;
+	videos?: R2Bucket;
+}
+
+const ACTIVE_EXTRACT = ['queued', 'rendering', 'processing'] as const;
+const isActiveExtract = (status: string) => (ACTIVE_EXTRACT as readonly string[]).includes(status);
+
+async function readAdminExtractionRow(db: D1Database, extractId: string): Promise<ShortExtractionRow> {
+	const row = await db.prepare('SELECT * FROM short_extractions WHERE id = ?').bind(extractId).first<ShortExtractionRow>();
+	if (!row) throw new ShortExtractError(404, 'extraction_not_found');
+	return row;
+}
+
+/**
+ * Where the render of a queued or rendering export stands, from the media worker's markers (read only):
+ * ready (the file is there: Studio hands it off on its next look), failed, rendering (a heartbeat),
+ * queued, or missing (no spec). null for an export past the render.
+ */
+export async function extractionRenderState(bucket: R2Bucket | undefined, row: ShortExtractionRow): Promise<'queued' | 'rendering' | 'ready' | 'failed' | 'missing' | null> {
+	if (!bucket || (row.status !== 'queued' && row.status !== 'rendering')) return null;
+	try {
+		const { status } = await studioExportStatus(bucket, row.source_video_id, row.id);
+		if (status !== 'queued') return status;
+		return (await bucket.head(studioExportHeartbeatKey(row.source_video_id, row.id, row.run_id ?? undefined))) ? 'rendering' : 'queued';
+	} catch (error) {
+		if (error instanceof StudioProjectError && error.status === 404) return 'missing';
+		throw error;
+	}
+}
+
+/**
+ * The admin's look at one export: a render the media worker gave up on (or whose spec is gone) is
+ * marked failed now, as Studio would on its next look, so the page and the Errors page tell the truth
+ * even when nobody has Studio open. Returns the row and its render state.
+ */
+export async function reconcileShortExtraction(env: ShortExtractAdminEnv, extractId: string, now = new Date()): Promise<{ row: ShortExtractionRow; render: Awaited<ReturnType<typeof extractionRenderState>> }> {
+	const db = env.SEARCH_DB;
+	if (!db) throw new ShortExtractError(503, 'storage_unavailable');
+	let row = await readAdminExtractionRow(db, extractId);
+	const render = await extractionRenderState(env.MEDIA_PRIVATE, row);
+	if (render === 'failed' || render === 'missing') {
+		const nowIso = now.toISOString();
+		const result = await db
+			.prepare(`UPDATE short_extractions SET status = 'failed', error = 'render_failed', updated_at = ?, finished_at = ? WHERE id = ? AND status IN ('queued', 'rendering')`)
+			.bind(nowIso, nowIso, extractId)
+			.run();
+		if (Number(result.meta?.changes ?? 0)) {
+			const after = await readAdminExtractionRow(db, extractId);
+			await noteExtractTransition(env, undefined, row, after, null, now);
+			row = after;
+		}
+	}
+	return { row, render };
+}
+
+/**
+ * An admin's Retry of a failed export (Shorts jobs page and the Errors page): what the creator's
+ * Retry does, for the channel owner (their 3 running exports and monthly allowance apply; failed
+ * exports never counted). Idempotent: an export that is working again is returned as it is.
+ *   404 extraction_not_found | video_gone; 409 extraction_not_retryable (ready or cancelled);
+ *   429 too_many_running; 402 upgrade_required; 422 the range no longer fits the source.
+ */
+export async function adminRetryShortExtraction(env: ShortExtractAdminEnv, extractId: string, actorId: string | null, now = new Date()): Promise<{ state: 'retried' | 'already_running'; row: ShortExtractionRow }> {
+	const db = env.SEARCH_DB;
+	const bucket = env.MEDIA_PRIVATE;
+	const queue = env.TRANSCODE_QUEUE as Pick<Queue<StudioRenderJob>, 'send'> | undefined;
+	if (!db || !bucket || !env.videos) throw new ShortExtractError(503, 'storage_unavailable');
+	if (!queue) throw new ShortExtractError(503, 'queue_unavailable');
+	const row = await readAdminExtractionRow(db, extractId);
+	if (isActiveExtract(row.status)) return { state: 'already_running', row };
+	if (row.status !== 'failed') throw new ShortExtractError(409, 'extraction_not_retryable');
+	const video = await new R2Repository<VideoObject>(env.videos).getObject(row.source_video_id);
+	if (!video || video.isDeleted || video.channelId !== row.channel_id) throw new ShortExtractError(404, 'video_gone');
+	validateSourceAndRange(video as SourceVideoWithMedia, row.start_ms / 1000, row.end_ms / 1000, parseStoredFraming(row.framing));
+	await checkConcurrencyAndQuotaFor(db, row.channel_id, row.owner_id, row.owner_id, undefined, now);
+	try {
+		const refreshed = await requeueFailedExtraction({ env, ctx: undefined, db, bucket, queue, video, row, actorId, now });
+		logger.info('[Studio shorts] Admin retry queued', { extractId, attempts: refreshed.attempts });
+		return { state: 'retried', row: refreshed };
+	} catch (error) {
+		// A second click raced the first: the export is queued again already
+		if (error instanceof ShortExtractError && error.code === 'extraction_not_retryable') return { state: 'already_running', row: await readAdminExtractionRow(db, extractId) };
+		throw error;
+	}
+}
+
+/**
+ * An admin's Cancel of a working export: cancelled, its render told to stop, a draft Short it made
+ * removed (the creator's Cancel does the same). The row stays as the record. 409 when it is not working.
+ */
+export async function adminCancelShortExtraction(env: ShortExtractAdminEnv, extractId: string, actorId: string | null, now = new Date()): Promise<ShortExtractionRow> {
+	const db = env.SEARCH_DB;
+	if (!db) throw new ShortExtractError(503, 'storage_unavailable');
+	const row = await readAdminExtractionRow(db, extractId);
+	if (!isActiveExtract(row.status)) throw new ShortExtractError(409, 'extraction_not_cancellable');
+	const nowIso = now.toISOString();
+	const res = await db
+		.prepare(`UPDATE short_extractions SET status = 'cancelled', counted_month = NULL, updated_at = ?, finished_at = ? WHERE id = ? AND status IN ('queued', 'rendering', 'processing')`)
+		.bind(nowIso, nowIso, extractId)
+		.run();
+	if ((res.meta?.changes ?? 0) === 0) throw new ShortExtractError(409, 'extraction_not_cancellable');
+	if (env.MEDIA_PRIVATE && row.run_id) {
+		await env.MEDIA_PRIVATE.put(studioExportFailureKey(row.source_video_id, extractId, row.run_id), JSON.stringify({ cancelled: true }), PRIVATE_JSON).catch(() => undefined);
+	}
+	const cancelled = await readAdminExtractionRow(db, extractId);
+	await noteExtractTransition(env, undefined, row, cancelled, actorId, now);
+	const orphanId = cancelled.target_video_id ?? extractId;
+	if (env.videos) {
+		await new R2Repository<VideoObject>(env.videos)
+			.updateObject(orphanId, (draft) => {
+				const copiedFrom = (draft as VideoObject & { studioCopiedFrom?: string }).studioCopiedFrom;
+				if (draft.isDeleted || draft.channelId !== row.channel_id || copiedFrom !== row.source_video_id) return false;
+				draft.isDeleted = true;
+				return true;
+			})
+			.catch((err) => logger.warn('[Studio shorts] Failed to clean up cancelled Short draft', { orphanId, extractId, err }));
+	}
+	logger.info('[Studio shorts] Admin cancelled an export', { extractId });
+	return cancelled;
 }
