@@ -978,3 +978,16 @@ describe('Errors page Retry of an admin job only super admins act on', () => {
     assert.deepEqual(retrySitePermissions(spec('discovery.rank') as never), []);
   });
 });
+
+describe('Shorts jobs on the Errors page', () => {
+  it('Retry of a Short suggestion run or a Shorts export is allowed and needs creators:manage', async () => {
+    const { retryPermissions, mayRetry, SERVICE_RETRIES } = await import('../src/lib/errors-actions');
+    for (const path of ['/internal/shorts/runs/retry', '/internal/shorts/extracts/retry']) {
+      assert.ok(SERVICE_RETRIES['api-videos'].paths.includes(path), path);
+      const spec = { kind: 'service' as const, service: 'api-videos', path, body: { runId: 'r1' } };
+      assert.deepEqual(retryPermissions(spec), ['creators:manage']);
+      assert.equal(mayRetry(['moderator'], spec), false);
+      assert.equal(mayRetry(['admin'], spec), true);
+    }
+  });
+});

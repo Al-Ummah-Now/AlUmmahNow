@@ -104,6 +104,7 @@ export const SETTING_IDS = [
   'costs-thresholds',
   'costs-connections',
   'costs-fixed',
+  'costs-ai-spend',
 
   // Media pipeline & live streaming
   'media-providers',
@@ -146,6 +147,7 @@ export const SETTING_IDS = [
   'age-rules-form',
   'operations-abuse',
   'operations-agents',
+  'operations-shorts-jobs',
 
   // Feature switches (/features)
   'features-catalog',
@@ -168,6 +170,9 @@ export const SETTING_IDS = [
   'features-age-rules',
   'features-quiet-hours',
   'features-agent-access',
+  'features-shorts-extract',
+  'features-shorts-suggest',
+  'features-shorts-suggest-auto',
 ] as const;
 
 export type SettingId = (typeof SETTING_IDS)[number];
@@ -391,6 +396,14 @@ export const SETTINGS_REGISTRY: Readonly<Record<SettingId, SettingDefinition>> =
     pageLabelKey: 'nav.costs',
     access: 'ops',
     externalOwner: 'costs-accuracy',
+  },
+  'costs-ai-spend': {
+    id: 'costs-ai-spend',
+    route: '/costs',
+    anchor: 'costs-ai-spend',
+    labelKey: 'relatedSettings.items.costsAiSpend',
+    pageLabelKey: 'nav.costs',
+    access: 'ops',
   },
 
   // --- Media pipeline & live streaming --------------------------------------
@@ -675,6 +688,14 @@ export const SETTINGS_REGISTRY: Readonly<Record<SettingId, SettingDefinition>> =
     pageLabelKey: 'nav.operations',
     access: 'ops',
   },
+  'operations-shorts-jobs': {
+    id: 'operations-shorts-jobs',
+    route: '/operations/shorts-jobs',
+    anchor: 'shorts-jobs-metrics',
+    labelKey: 'relatedSettings.items.operationsShortsJobs',
+    pageLabelKey: 'nav.operations',
+    access: 'any_admin',
+  },
 
   // --- Feature switches (/features) -----------------------------------------
   'features-catalog': {
@@ -834,6 +855,30 @@ export const SETTINGS_REGISTRY: Readonly<Record<SettingId, SettingDefinition>> =
     route: '/features',
     anchor: 'agentAccess',
     labelKey: 'relatedSettings.items.featuresAgentAccess',
+    pageLabelKey: 'nav.features',
+    access: 'any_admin',
+  },
+  'features-shorts-extract': {
+    id: 'features-shorts-extract',
+    route: '/features',
+    anchor: 'shortsExtract',
+    labelKey: 'relatedSettings.items.featuresShortsExtract',
+    pageLabelKey: 'nav.features',
+    access: 'any_admin',
+  },
+  'features-shorts-suggest': {
+    id: 'features-shorts-suggest',
+    route: '/features',
+    anchor: 'shortsSuggest',
+    labelKey: 'relatedSettings.items.featuresShortsSuggest',
+    pageLabelKey: 'nav.features',
+    access: 'any_admin',
+  },
+  'features-shorts-suggest-auto': {
+    id: 'features-shorts-suggest-auto',
+    route: '/features',
+    anchor: 'shortsSuggestAuto',
+    labelKey: 'relatedSettings.items.featuresShortsSuggestAuto',
     pageLabelKey: 'nav.features',
     access: 'any_admin',
   },
@@ -1007,6 +1052,18 @@ export const SETTINGS_RELATIONS: readonly SettingRelationEdge[] = Object.freeze(
   { from: 'age-rules-form', to: 'features-age-rules', kind: 'depends_on' },
 
   { from: 'operations-agents', to: 'features-agent-access', kind: 'depends_on' },
+
+  // Shorts jobs (wiki AUN-SHORTS-SUGGEST, AUN-SHORTS-EXTRACT): the jobs run only while their switches
+  // are on, use the tiers' monthly allowances, and the suggestions' AI cost is a Costs › AI spend row
+  { from: 'operations-shorts-jobs', to: 'features-shorts-suggest', kind: 'depends_on' },
+  { from: 'operations-shorts-jobs', to: 'features-shorts-suggest-auto', kind: 'depends_on' },
+  { from: 'operations-shorts-jobs', to: 'features-shorts-extract', kind: 'depends_on' },
+  { from: 'operations-shorts-jobs', to: 'tiers-limits', kind: 'shared_limit' },
+  { from: 'operations-shorts-jobs', to: 'costs-ai-spend', kind: 'shared_budget' },
+  { from: 'features-shorts-suggest', to: 'tiers-limits', kind: 'shared_limit' },
+  { from: 'features-shorts-suggest-auto', to: 'features-shorts-suggest', kind: 'depends_on' },
+  { from: 'features-shorts-extract', to: 'tiers-limits', kind: 'shared_limit' },
+  { from: 'features-shorts-suggest', to: 'costs-ai-spend', kind: 'affects' },
 ]);
 
 /** Invert a relation kind when traversing an edge in reverse (`to` → `from`). */

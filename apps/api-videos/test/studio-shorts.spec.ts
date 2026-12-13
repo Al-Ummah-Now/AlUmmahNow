@@ -23,7 +23,8 @@ import { errorEnvelope } from '../src/middleware/error-envelope';
 import { StudioShortCreate, StudioShortDelete, StudioShortGet, StudioShortRetry, StudioShortsList } from '../src/endpoints/studio/shorts';
 import { VideoFetch } from '../src/endpoints/video/videoFetch';
 import { publishRenderedDraft } from '../src/lib/studio/publish';
-import { getShortExtraction } from '../src/lib/studio/shorts';
+import { adminCancelShortExtraction, adminRetryShortExtraction, getShortExtraction, noteExtractTransition, reconcileShortExtraction } from '../src/lib/studio/shorts';
+import { shortsJobDetail } from '../src/lib/shorts/adminJobs';
 import { StudioProjectError } from '../src/lib/studio/projects';
 import { buildApp, MemoryBucket, MemoryQueue, videoFixture } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
@@ -989,5 +990,103 @@ describe('Studio Shorts extraction API (AUN-SHORTS-EXTRACT)', () => {
 		const view = ((await res.json()) as { data: { status: string; error: string | null } }).data;
 		assert.equal(view.status, 'failed');
 		assert.equal(view.error, 'invalid_export_file');
+	});
+});
+
+
+describe('Shorts jobs admin: exports (videos admin › Operations › Shorts jobs)', () => {
+	const realFetch = globalThis.fetch;
+	let posted: Array<{ events?: Array<{ action?: { key?: string; retry?: { path?: string; body?: unknown } } }>; resolved?: Array<{ key: string }> }> = [];
+	beforeEach(() => {
+		posted = [];
+		globalThis.fetch = (async (_url: unknown, init?: { body?: string }) => {
+			posted.push(JSON.parse(String(init?.body ?? '{}')));
+			return new Response('{}');
+		}) as typeof fetch;
+	});
+	afterEach(() => {
+		globalThis.fetch = realFetch;
+	});
+	const flushed = () => new Promise((r) => setTimeout(r, 20));
+	const reportEnv = (h: Awaited<ReturnType<typeof setupEnv>>) => ({ ...h.env, ERRORS_INGEST_URL: 'https://admin.example/internal/errors', INTERNAL_API_KEY: 'k' });
+
+	async function failedExport(h: Awaited<ReturnType<typeof setupEnv>>) {
+		const app = h.appFor({ userId: EDITOR_ID });
+		const created = await app.request(`/api/studio/projects/${SOURCE_ID}/shorts`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(validBody()) }, reportEnv(h) as never);
+		assert.equal(created.status, 201);
+		const extractId = ((await created.json()) as { data: { id: string } }).data.id;
+		const runId = (h.transcodeQueue.messages[0] as StudioRenderJob).runId!;
+		await h.mediaPrivate.put(studioExportFailureKey(SOURCE_ID, extractId, runId), '{}');
+		return { app, extractId, runId };
+	}
+	const logOf = async (h: Awaited<ReturnType<typeof setupEnv>>, id: string) =>
+		((await h.db.prepare("SELECT round, event, detail, actor_id FROM shorts_job_log WHERE job_kind = 'extract' AND job_id = ? ORDER BY id").bind(id).all<{ round: number; event: string; detail: string | null; actor_id: string | null }>()).results ?? []);
+
+	it('settles a failed render on the admin\'s look, logs it and flags the Errors page with Retry', async () => {
+		const h = await setupEnv();
+		const { extractId } = await failedExport(h);
+		const detail = await shortsJobDetail(reportEnv(h) as never, 'extract', extractId);
+		assert.equal(detail.render, 'failed');
+		assert.equal(detail.job.status, 'failed');
+		assert.equal(detail.job.error, 'render_failed');
+		assert.deepEqual((await logOf(h, extractId)).map((l) => l.event), ['created', 'queued', 'failed']);
+		assert.deepEqual(detail.log.map((l) => l.event), ['created', 'queued', 'failed']);
+		await flushed();
+		const item = posted.flatMap((p) => p.events ?? []).find((e) => e.action?.key === `short-extract:${extractId}`);
+		assert.ok(item, 'the failure reached the Errors page');
+		assert.deepEqual(item!.action!.retry, { kind: 'service', service: 'api-videos', path: '/internal/shorts/extracts/retry', body: { extractId } });
+		// A second look changes nothing and reports nothing again
+		posted = [];
+		await reconcileShortExtraction(reportEnv(h) as never, extractId);
+		await flushed();
+		assert.equal(posted.length, 0);
+	});
+
+	it('retries a failed export once for the owner, as the next attempt, and resolves the item when ready', async () => {
+		const h = await setupEnv();
+		const { extractId } = await failedExport(h);
+		await reconcileShortExtraction(reportEnv(h) as never, extractId);
+		const first = await adminRetryShortExtraction(reportEnv(h) as never, extractId, 'admin-7');
+		assert.equal(first.state, 'retried');
+		assert.equal(first.row.status, 'queued');
+		assert.equal(first.row.attempts, 2);
+		assert.equal(h.transcodeQueue.messages.length, 2);
+		const again = await adminRetryShortExtraction(reportEnv(h) as never, extractId, 'admin-7');
+		assert.equal(again.state, 'already_running', 'a second click queues nothing');
+		assert.equal(h.transcodeQueue.messages.length, 2);
+		const round2 = (await logOf(h, extractId)).filter((l) => l.round === 2);
+		assert.deepEqual(round2.map((l) => l.event), ['retried', 'queued']);
+		assert.equal(round2[0]!.actor_id, 'admin-7');
+		const detail = await shortsJobDetail(reportEnv(h) as never, 'extract', extractId);
+		assert.deepEqual(detail.log.map((l) => l.event), ['retried', 'queued'], 'only the current attempt');
+		assert.equal(detail.earlierLogLines, 3);
+
+		// The Short got made: the item and the media worker's render item are resolved, and the log says so
+		const row = (await h.db.prepare('SELECT * FROM short_extractions WHERE id = ?').bind(extractId).first<never>())!;
+		posted = [];
+		await noteExtractTransition(reportEnv(h), undefined, row, { ...(row as object), status: 'ready' } as never, null, new Date());
+		await flushed();
+		assert.deepEqual(posted.flatMap((p) => p.resolved ?? []).map((r) => r.key), [`short-extract:${extractId}`, `studio-export:${extractId}`]);
+		assert.equal((await logOf(h, extractId)).at(-1)!.event, 'ready');
+	});
+
+	it('refuses a retry past the owner\'s monthly allowance and cancels a working export', async () => {
+		const h = await setupEnv({ shortsExtractPerMonth: 1 });
+		const { extractId } = await failedExport(h);
+		await reconcileShortExtraction(reportEnv(h) as never, extractId);
+		await h.db.prepare(`INSERT INTO short_extractions (id, channel_id, source_video_id, created_by, owner_id, start_ms, end_ms, framing, options, status, attempts, counted_month, created_at, updated_at)
+			VALUES ('made-1', ?, ?, ?, ?, 0, 30000, '{}', '{}', 'ready', 1, ?, ?, ?)`).bind(CHANNEL_ID, SOURCE_ID, OWNER_ID, OWNER_ID, shortsMonthKey(new Date()), new Date().toISOString(), new Date().toISOString()).run();
+		await assert.rejects(adminRetryShortExtraction(reportEnv(h) as never, extractId, 'admin-7'), (e: { status?: number; code?: string }) => e.status === 402 && e.code === 'upgrade_required');
+
+		const h2 = await setupEnv();
+		const app = h2.appFor({ userId: EDITOR_ID });
+		const created = await app.request(`/api/studio/projects/${SOURCE_ID}/shorts`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(validBody()) }, h2.env as never);
+		const id = ((await created.json()) as { data: { id: string } }).data.id;
+		const cancelled = await adminCancelShortExtraction(reportEnv(h2) as never, id, 'admin-7');
+		assert.equal(cancelled.status, 'cancelled');
+		await assert.rejects(adminCancelShortExtraction(reportEnv(h2) as never, id, 'admin-7'), (e: { status?: number }) => e.status === 409);
+		assert.deepEqual((await logOf(h2, id)).map((l) => l.event), ['created', 'queued', 'cancelled']);
+		await flushed();
+		assert.equal(posted.flatMap((p) => p.events ?? []).filter((e) => e.action?.key === `short-extract:${id}`).length, 0, 'a cancel is not a failure');
 	});
 });

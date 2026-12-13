@@ -271,3 +271,58 @@ describe('suggested Shorts queue', () => {
     expect(m.retried).toEqual({ delaySeconds: 60 });
   });
 });
+
+// ---------- the admin's Shorts jobs page (search migration 0159) ----------
+
+describe('suggested Shorts job: attempts, log and the Errors page', () => {
+  const lines = (t: ReturnType<typeof setup>) =>
+    t.search.raw.prepare("SELECT round, attempt, event, detail FROM shorts_job_log WHERE job_kind = 'suggest' AND job_id = ? ORDER BY id").all(RUN) as Array<{ round: number; attempt: number | null; event: string; detail: string | null }>;
+
+  it('records the queue attempt, the count it wrote and the attempt\'s log lines', async () => {
+    const t = setup();
+    const out = await handleShortsSuggest(payload(), t.env, logger, { lastAttempt: false, now: NOW, attempt: 2 });
+    expect(out).toMatchObject({ status: 'done', result: 'ready' });
+    const run = t.run();
+    expect(run.attempt).toBe(2);
+    expect(run.suggestions_made).toBe((out as { suggestions: number }).suggestions);
+    expect(run.counted_minutes).toBe(20);
+    expect(lines(t).map((l) => l.event)).toEqual(['attempt_started', 'ready']);
+    expect(lines(t)[1]).toMatchObject({ round: 1, attempt: 2, detail: String(run.suggestions_made) });
+  });
+
+  it('charges no hours for an admin\'s free retry (charge 0)', async () => {
+    const t = setup();
+    t.search.raw.exec(`UPDATE short_suggestion_runs SET charge = 0, round = 2, counted_minutes = 0 WHERE id = '${RUN}'`);
+    await handleShortsSuggest(payload(), t.env, logger, { lastAttempt: true, now: NOW, attempt: 1 });
+    expect(t.run()).toMatchObject({ status: 'ready', counted_minutes: 0, round: 2 });
+    expect(lines(t).every((l) => l.round === 2)).toBe(true);
+  });
+
+  it('logs the retry it asks for, then flags the Errors page with Retry when the last attempt gives up', async () => {
+    const posted: string[] = [];
+    const realFetch = global.fetch;
+    global.fetch = (async (_url: unknown, init?: { body?: unknown }) => {
+      posted.push(String(init?.body ?? ''));
+      return new Response('{}', { status: 202 });
+    }) as typeof fetch;
+    try {
+      const t = setup({ fail: true });
+      const env = { ...t.env, ERRORS_INGEST_URL: 'https://admin.example/internal/errors', INTERNAL_API_KEY: 'k' };
+      expect(await handleShortsSuggest(payload(), env, logger, { lastAttempt: false, now: NOW, attempt: 1 })).toMatchObject({ status: 'retry' });
+      expect(await handleShortsSuggest(payload(), env, logger, { lastAttempt: true, now: NOW, attempt: 4 })).toMatchObject({ result: 'failed', error: 'ai_failed' });
+      expect(lines(t).map((l) => `${l.attempt}:${l.event}`)).toEqual(['1:attempt_started', '1:windows_failed', '1:retry_scheduled', '4:attempt_started', '4:windows_failed', '4:failed']);
+      await new Promise((r) => setTimeout(r, 20));
+      const report = posted.map((b) => JSON.parse(b) as { events?: Array<{ action?: { key: string; retry?: { path: string; body: { runId: string } } } }> }).flatMap((b) => b.events ?? []);
+      expect(report.map((e) => e.action?.key)).toContain(`short-suggest:${RUN}`);
+      expect(report.find((e) => e.action?.key === `short-suggest:${RUN}`)?.action?.retry).toMatchObject({ path: '/internal/shorts/runs/retry', body: { runId: RUN } });
+    } finally {
+      global.fetch = realFetch;
+    }
+  });
+
+  it('leaves a cancelled run alone (an admin\'s Cancel)', async () => {
+    const t = setup({ status: 'failed' });
+    expect(await handleShortsSuggest(payload(), t.env, logger, { lastAttempt: true, now: NOW, attempt: 1 })).toEqual({ status: 'done', result: 'skipped' });
+    expect(lines(t)).toEqual([]);
+  });
+});

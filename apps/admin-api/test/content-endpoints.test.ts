@@ -1285,3 +1285,85 @@ describe('channel design reset (wiki AUN-CHANNEL-DESIGN §14.4)', () => {
     assert.equal(log.length, 1);
   });
 });
+
+describe('Shorts jobs (Operations)', () => {
+  /** fakeDb plus ai_usage_daily for the range's AI spend; `spend` null = the table is missing. */
+  function withAiSpend(base: ReturnType<typeof fakeDb>, spend: { usd: number; neurons: number; calls: number } | null, seen: unknown[][] = []) {
+    const prepare = (sql: string) => {
+      if (sql.includes('ai_usage_daily')) {
+        return {
+          bind: (...args: unknown[]) => ({
+            async first() {
+              seen.push(args);
+              if (!spend) throw new Error('no such table: ai_usage_daily');
+              return spend;
+            },
+          }),
+        };
+      }
+      return (base.db as unknown as { prepare(sql: string): unknown }).prepare(sql);
+    };
+    return { prepare } as unknown as D1Database;
+  }
+  const summary = { range: { from: '2026-12-07', to: '2026-12-13', days: 7 }, suggest: { runs: 3 }, extract: { total: 1 } };
+
+  it('every admin reads the numbers with the range\'s AI spend from the Costs rows, and the lists with their filters', async () => {
+    const base = fakeDb();
+    const seen: unknown[][] = [];
+    const { fetcher, calls } = fakeVideos({
+      'GET /shorts/summary': () => ({ body: { success: true, result: summary } }),
+      'GET /shorts/jobs': () => ({ body: { success: true, result: { kind: 'suggest', jobs: [], nextCursor: null, counts: {} } } }),
+      'GET /shorts/runs/run_1': () => ({ body: { success: true, result: { job: { id: 'run_1' }, log: [], earlierLogLines: 2 } } }),
+      'GET /shorts/extracts/ex_1/log': () => ({ body: { success: true, result: { lines: [], earlier: 0 } } }),
+    });
+    const call = appFor({ REPORTS_DB: withAiSpend(base, { usd: 0.0123, neurons: 1118, calls: 4 }, seen), VIDEOS: fetcher });
+    const res = await call('/api/content/shorts/summary?from=2026-12-07&to=2026-12-13', { roles: 'moderator' });
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as { result: typeof summary & { aiSpend: { usd: number; neurons: number; calls: number } } };
+    assert.deepEqual(body.result.aiSpend, { usd: 0.0123, neurons: 1118, calls: 4 });
+    assert.equal(body.result.suggest.runs, 3);
+    assert.deepEqual(seen[0], ['shorts_suggest', '2026-12-07', '2026-12-13']);
+    assert.deepEqual(Object.fromEntries(new URLSearchParams(calls[0].search)), { from: '2026-12-07', to: '2026-12-13' });
+
+    const list = await call('/api/content/shorts/jobs?kind=suggest&state=failed&channel=ch1&limit=25&cursor=abc&from=2026-12-07&to=2026-12-13&other=x', { roles: 'admin' });
+    assert.equal(list.status, 200);
+    assert.deepEqual(Object.fromEntries(new URLSearchParams(calls.at(-1)!.search)), { from: '2026-12-07', to: '2026-12-13', kind: 'suggest', state: 'failed', channel: 'ch1', limit: '25', cursor: 'abc' });
+    assert.equal((await call('/api/content/shorts/runs/run_1', { roles: 'moderator' })).status, 200);
+    assert.equal((await call('/api/content/shorts/extracts/ex_1/log', { roles: 'moderator' })).status, 200);
+
+    // No range, a bad kind or id: refused before api-videos
+    const before = calls.length;
+    assert.equal((await call('/api/content/shorts/summary', { roles: 'admin' })).status, 400);
+    assert.equal((await call('/api/content/shorts/jobs?from=2026-12-07', { roles: 'admin' })).status, 400);
+    assert.equal((await call('/api/content/shorts/videos/run_1', { roles: 'admin' })).status, 400);
+    assert.equal((await call('/api/content/shorts/runs/bad%20id', { roles: 'admin' })).status, 400);
+    assert.equal(calls.length, before);
+
+    // The reports database unreadable: no spend, still the numbers
+    const broken = appFor({ REPORTS_DB: withAiSpend(base, null), VIDEOS: fetcher });
+    const read = (await (await broken('/api/content/shorts/summary?from=2026-12-07&to=2026-12-13', { roles: 'admin' })).json()) as { result: { aiSpend: unknown; suggest: { runs: number } } };
+    assert.equal(read.result.aiSpend, null);
+    assert.equal(read.result.suggest.runs, 3);
+  });
+
+  it('Retry and Cancel need creators:manage, carry the admin and are audited; a refusal drops the audit row', async () => {
+    const { db, log } = fakeDb();
+    const { fetcher, calls } = fakeVideos({
+      'POST /shorts/runs/run_1/retry': () => ({ body: { success: true, result: { state: 'retried', job: { id: 'run_1' } } } }),
+      'POST /shorts/extracts/ex_1/cancel': () => ({ status: 409, body: { success: false, code: 'not_active', error: 'not_active' } }),
+    });
+    const call = appFor({ REPORTS_DB: db, VIDEOS: fetcher });
+    for (const path of ['/api/content/shorts/runs/run_1/retry', '/api/content/shorts/extracts/ex_1/cancel']) {
+      assert.equal((await call(path, { method: 'POST', roles: 'moderator' })).status, 403, path);
+    }
+    assert.equal(calls.length, 0);
+    const res = await call('/api/content/shorts/runs/run_1/retry', { method: 'POST', roles: 'admin', user: 'admin-7' });
+    assert.equal(res.status, 200);
+    assert.equal(((await res.json()) as { result: { state: string } }).result.state, 'retried');
+    assert.equal(calls.at(-1)!.actor, 'admin-7');
+    assert.equal(log.at(-1)!.key, 'content:shorts-job:suggest:run_1');
+    assert.deepEqual(JSON.parse(log.at(-1)!.new_value), { action: 'retry' });
+    assert.equal((await call('/api/content/shorts/extracts/ex_1/cancel', { method: 'POST', roles: 'admin' })).status, 409);
+    assert.equal(log.length, 1, 'the refused cancel leaves no audit row');
+  });
+});

@@ -51,6 +51,8 @@ import {
 import { reviewTranscriptKey } from '../captions/claim';
 import { channelOwnerTier } from '../creatorTiers';
 import { logger } from '../logger';
+import { logShortsJob } from './jobLog';
+import { flagShortSuggestRunFailed } from './needsAction';
 
 type Bucket = {
 	get(key: string): Promise<{ json?(): Promise<unknown>; text(): Promise<string> } | null>;
@@ -105,6 +107,12 @@ export interface RunRow {
 	created_at: string;
 	updated_at: string;
 	completed_at: string | null;
+	/** search migration 0159; absent on an older database */
+	round?: number;
+	attempt?: number;
+	prompt_version?: number | null;
+	suggestions_made?: number | null;
+	charge?: number;
 }
 
 export interface SuggestionRow {
@@ -317,13 +325,24 @@ function payloadOf(run: RunRow, requestedAt: Date): ShortsSuggestPayload {
 	};
 }
 
-async function failRun(env: ShortSuggestionsEnv, runId: string, error: ShortSuggestionRunError, now: Date): Promise<void> {
+async function failRun(env: ShortSuggestionsEnv, runId: string, error: ShortSuggestionRunError, now: Date, actorId: string | null = null): Promise<boolean> {
 	const at = now.toISOString();
-	await db(env)
+	const result = await db(env)
 		.prepare("UPDATE short_suggestion_runs SET status = 'failed', error = ?, counted_minutes = 0, completed_at = ?, updated_at = ? WHERE id = ? AND status IN ('waiting_captions', 'waiting_audio', 'analyzing')")
 		.bind(error, at, at, runId)
 		.run();
+	if (!Number(result.meta?.changes ?? 0)) return false;
+	const run = await readRun(env, runId);
+	if (run) {
+		await logShortsJob(env.SEARCH_DB as D1Database, { kind: 'suggest', jobId: runId, round: run.round, attempt: run.attempt || null, event: error === 'cancelled' ? 'cancelled' : 'failed', detail: error, actorId, at: now });
+		// The Errors page gets the runs that gave up (an admin's Cancel and the creator's own causes stay off it)
+		flagShortSuggestRunFailed(env, undefined, { id: run.id, videoId: run.video_id, channelId: run.channel_id, error, round: run.round, attempt: run.attempt });
+	}
+	return true;
 }
+
+const logRun = (env: ShortSuggestionsEnv, run: Pick<RunRow, 'id' | 'round'>, event: Parameters<typeof logShortsJob>[1]['event'], now: Date, detail: string | null = null, actorId: string | null = null) =>
+	logShortsJob(env.SEARCH_DB as D1Database, { kind: 'suggest', jobId: run.id, round: run.round ?? 1, event, detail, actorId, at: now });
 
 async function queueAnalysis(env: ShortSuggestionsEnv, run: RunRow, now: Date): Promise<void> {
 	try {
@@ -349,6 +368,7 @@ async function startAnalysis(env: ShortSuggestionsEnv, runId: string, now: Date)
 		const cached = media.head ? await media.head(key) : await media.get(key);
 		if (!cached) {
 			await db(env).prepare("UPDATE short_suggestion_runs SET status = 'waiting_audio', updated_at = ? WHERE id = ?").bind(at, runId).run();
+			await logRun(env, run, 'waiting_audio', now);
 			const job: AudioProfileJobMessage = { kind: 'audio_profile', jobId: runId, videoId: run.video_id, rev, out: shortsAudioPrefix(run.video_id, rev), queuedAt: at };
 			try {
 				await (env.TRANSCODE_QUEUE as QueueLike).send(job);
@@ -371,7 +391,10 @@ async function analyseNow(env: ShortSuggestionsEnv, runId: string, profileKey: s
 		.bind(profileKey, at, runId)
 		.run();
 	const run = (await readRun(env, runId))!;
-	if (run.status === 'analyzing') await queueAnalysis(env, run, now);
+	if (run.status === 'analyzing') {
+		await queueAnalysis(env, run, now);
+		await logRun(env, run, 'queued', now, profileKey ? 'audio_profile' : 'subtitles_only');
+	}
 	return (await readRun(env, runId))!;
 }
 
@@ -442,14 +465,14 @@ export async function requestShortSuggestions(
 		await db(env)
 			.prepare(
 				`INSERT INTO short_suggestion_runs (id, channel_id, owner_id, video_id, requested_by, source_rev, caption_hash, transcript_source, transcript_language, transcript_key, caption_job_id,
-				   trigger, status, duration_sec, counted_minutes, counted_month, created_at, updated_at)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				   trigger, status, duration_sec, counted_minutes, counted_month, created_at, updated_at, prompt_version)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			)
 			.bind(
 				id, video.channelId, input.ownerId, video.id, input.userId, rev, transcript?.hash ?? null, transcript?.source ?? null, transcript?.language ?? null, transcript?.key ?? null, captionJobId,
 				input.trigger ?? 'manual', transcript ? 'waiting_audio' : 'waiting_captions', duration,
 				// Hours are held once the analysis can start; a run waiting for subtitles holds none yet
-				transcript ? minutes : 0, shortsMonthKey(now), at, at,
+				transcript ? minutes : 0, shortsMonthKey(now), at, at, SHORT_SUGGEST_PROMPT_VERSION,
 			)
 			.run();
 	} catch (error) {
@@ -459,6 +482,8 @@ export async function requestShortSuggestions(
 		if (winner) return { state: 'existing', run: toRunView(winner), suggestions: [] };
 		throw error;
 	}
+	await logRun(env, { id, round: 1 }, 'created', now, input.trigger ?? 'manual');
+	if (!transcript) await logRun(env, { id, round: 1 }, 'waiting_captions', now, captionJobId);
 	const run = transcript ? await startAnalysis(env, id, now) : (await readRun(env, id))!;
 	logger.info('[ShortSuggestions] Run started', { runId: id, videoId: video.id, status: run.status, transcript: transcript?.source ?? null, rev, minutes, force: input.force });
 	return { state: 'started', run: toRunView(run), suggestions: [] };
@@ -548,9 +573,11 @@ export async function onAudioProfileReport(env: ShortSuggestionsEnv, runId: stri
 			throw new ShortSuggestionHttpError(409, 'profile_mismatch');
 		}
 		profileKey = okReport.profileKey;
+		await logRun(env, run, 'audio_ready', now);
 	} else {
 		const failure = report as Extract<AudioProfileReport, { ok: false }>;
 		logger.warn('[ShortSuggestions] Audio profile failed; analysing on subtitles only', { runId, error: failure.error, retryable: failure.retryable });
+		await logRun(env, run, 'audio_failed', now, 'subtitles_only');
 	}
 	try {
 		return await analyseNow(env, runId, profileKey, now);
@@ -583,7 +610,8 @@ export async function resumeShortSuggestionRuns(env: ShortSuggestionsEnv, job: {
 		}
 		const at = now.toISOString();
 		await db(env)
-			.prepare("UPDATE short_suggestion_runs SET transcript_source = 'draft', transcript_language = ?, transcript_key = ?, caption_hash = ?, counted_minutes = ?, counted_month = ?, updated_at = ? WHERE id = ? AND status = 'waiting_captions'")
+			// An admin's free Retry (charge 0) holds no hours
+			.prepare("UPDATE short_suggestion_runs SET transcript_source = 'draft', transcript_language = ?, transcript_key = ?, caption_hash = ?, counted_minutes = ? * charge, counted_month = ?, updated_at = ? WHERE id = ? AND status = 'waiting_captions'")
 			.bind(job.language, key, await sha256(`draft|${job.language}|${draft.version}|${draft.updatedAt}|v${SHORT_SUGGEST_PROMPT_VERSION}`), shortSuggestMinutes(Number(run.duration_sec)), shortsMonthKey(now), at, run.id)
 			.run();
 		try {
@@ -593,6 +621,84 @@ export async function resumeShortSuggestionRuns(env: ShortSuggestionsEnv, job: {
 		}
 	}
 	return rows.length;
+}
+
+// --- Admin actions (videos admin › Shorts jobs, the Errors page's Retry) ------------------------
+
+export type AdminRunRetryOutcome = { state: 'retried' | 'already_running'; run: RunRow };
+
+/**
+ * An admin's Retry of a failed run: the same run id runs again as its next round, free of charge
+ * (the owner's hours are not held or charged; `charge` 0), with the video's current transcript and
+ * revision. Idempotent: a run that is already working again is returned as it is; the conditional
+ * UPDATE and the one-active-run-per-video index keep two clicks from starting two analyses.
+ *   404 run_not_found | video_gone | newer_run (a later run of the video replaced it);
+ *   409 run_not_failed (ready) | run_active (another run of the video works) | needs_captions.
+ */
+export async function adminRetryShortSuggestionRun(
+	env: ShortSuggestionsEnv,
+	runId: string,
+	loadVideo: (videoId: string) => Promise<VideoObject | null>,
+	actorId: string | null,
+	now = new Date(),
+): Promise<AdminRunRetryOutcome> {
+	if (!env.queue) throw new ShortSuggestionHttpError(503, 'queue_unavailable');
+	const run = await readRun(env, runId);
+	if (!run) throw new ShortSuggestionHttpError(404, 'run_not_found');
+	if (isShortSuggestionRunActive(run.status)) return { state: 'already_running', run };
+	if (run.status !== 'failed') throw new ShortSuggestionHttpError(409, 'run_not_failed');
+	const video = await loadVideo(run.video_id);
+	if (!video || video.isDeleted) throw new ShortSuggestionHttpError(404, 'video_gone');
+	const newer = await db(env)
+		.prepare('SELECT id FROM short_suggestion_runs WHERE video_id = ? AND id <> ? AND (created_at > ? OR (created_at = ? AND rowid > (SELECT rowid FROM short_suggestion_runs WHERE id = ?))) LIMIT 1')
+		.bind(run.video_id, run.id, run.created_at, run.created_at, run.id)
+		.first<{ id: string }>();
+	if (newer) throw new ShortSuggestionHttpError(404, 'newer_run', { runId: newer.id });
+
+	const transcript = await resolveSuggestTranscript(env, { ...video, id: video.id ?? run.video_id });
+	const captionJobId = transcript ? null : await activeCaptionJob(env, run.video_id);
+	if (!transcript && !captionJobId) throw new ShortSuggestionHttpError(409, 'needs_captions');
+	const at = now.toISOString();
+	let changed = 0;
+	try {
+		const result = await db(env)
+			.prepare(
+				`UPDATE short_suggestion_runs SET status = ?, error = NULL, round = round + 1, attempt = 0, charge = 0, counted_minutes = 0,
+				   source_rev = ?, caption_hash = ?, transcript_source = ?, transcript_language = ?, transcript_key = ?, caption_job_id = ?,
+				   audio_profile_key = NULL, prompt_version = ?, suggestions_made = NULL, completed_at = NULL, updated_at = ?
+				 WHERE id = ? AND status = 'failed'`,
+			)
+			.bind(
+				transcript ? 'waiting_audio' : 'waiting_captions', mediaRevOf(video), transcript?.hash ?? null, transcript?.source ?? null, transcript?.language ?? null,
+				transcript?.key ?? null, captionJobId, SHORT_SUGGEST_PROMPT_VERSION, at, runId,
+			)
+			.run();
+		changed = Number(result.meta?.changes ?? 0);
+	} catch (error) {
+		if (isUniqueViolation(error)) throw new ShortSuggestionHttpError(409, 'run_active');
+		throw error;
+	}
+	const fresh = (await readRun(env, runId))!;
+	if (!changed) return { state: isShortSuggestionRunActive(fresh.status) ? 'already_running' : 'retried', run: fresh };
+	await logRun(env, fresh, 'retried', now, 'admin', actorId);
+	if (!transcript) {
+		await logRun(env, fresh, 'waiting_captions', now, captionJobId);
+		logger.info('[ShortSuggestions] Admin retry waits for captions', { runId, captionJobId });
+		return { state: 'retried', run: fresh };
+	}
+	const started = await startAnalysis(env, runId, now);
+	logger.info('[ShortSuggestions] Admin retry started', { runId, round: fresh.round, status: started.status });
+	return { state: 'retried', run: started };
+}
+
+/** An admin's Cancel of a working run: failed with `cancelled`, its held hours given back. 409 when it is not working. */
+export async function adminCancelShortSuggestionRun(env: ShortSuggestionsEnv, runId: string, actorId: string | null, now = new Date()): Promise<RunRow> {
+	const run = await readRun(env, runId);
+	if (!run) throw new ShortSuggestionHttpError(404, 'run_not_found');
+	if (!isShortSuggestionRunActive(run.status)) throw new ShortSuggestionHttpError(409, 'run_not_active');
+	// The media worker's late audio report and the processor's queued message see a run that is no longer theirs and stop
+	await failRun(env, runId, 'cancelled', now, actorId);
+	return (await readRun(env, runId))!;
 }
 
 /** The video's latest run and its suggestions (dismissed ones only when asked). */

@@ -570,6 +570,81 @@ const help = {
         tip: 'Grey queued or cancelled, amber waiting for budget, blue running, green done, red failed.',
         body: 'Each captions job’s state. Waiting for budget means the daily or monthly cap is spent; the job starts by itself at the next reset.',
       },
+      'shorts-range': {
+        label: 'Shorts jobs range',
+        tip: 'The days the numbers and the list cover. Days are UTC days, today included.',
+        body: 'Pick the last day, {#7}, {#30} or {#90} days, or set your own first and last day (up to {#92} days). Every number on the page and the list below use this range; this month’s allowances always show the current month.',
+      },
+      'shorts-runs': {
+        label: 'Short suggestion runs',
+        tip: 'How many times videos were read for Short ideas in the range, by a creator’s press or by themselves.',
+        body: 'Every run started in the range: a creator pressed Suggest Shorts, or a new video was read by itself (when the automatic switch is on). The note splits them and says how many are still working.',
+      },
+      'shorts-success': {
+        label: 'Success rate',
+        tip: 'Of the jobs that finished in the range, the share that ended ready.',
+        body: 'Ready jobs divided by ready plus failed ones. Jobs still working are left out, and cancelled ones are not counted as failures. A low rate means a look at the failures by reason.',
+      },
+      'shorts-time': {
+        label: 'Time to ready',
+        tip: 'From the request to ready: the middle value, and the average in the note.',
+        body: 'Counted for jobs that ended ready in the range. The middle value (median) is the usual wait; the average is pulled up by long videos and by runs that waited for subtitles first.',
+      },
+      'shorts-ai-cost': {
+        label: 'Short suggestions AI cost',
+        tip: 'What the suggestion runs spent on AI in the range, from the same rows as Costs › AI spend.',
+        body: 'The sum of the Short suggestions row of our AI usage record for these days: dollars, calls and Workers AI neurons. Costs › AI spend shows the same row for today and this month.',
+      },
+      'shorts-minutes': {
+        label: 'Minutes read',
+        tip: 'The length of the videos that ended with suggestions in the range.',
+        body: 'Minutes of video read by runs that ended ready. The monthly hours each creator may use are under This month’s allowances, and their limits are set per tier.',
+      },
+      'shorts-suggestions': {
+        label: 'Suggestions per run',
+        tip: 'How many Short ideas a run left, on average, and how many in all.',
+        body: 'Suggestions made by ready runs divided by those runs. Runs from before the count was kept are left out.',
+      },
+      'shorts-used': {
+        label: 'Turned into Shorts',
+        tip: 'The share of suggestions a creator made into a Short.',
+        body: 'Suggestions of runs in the range that a creator exported as a Short, out of all the suggestions they made. It shows whether the ideas are useful.',
+      },
+      'shorts-reasons': {
+        label: 'Failures by reason',
+        tip: 'Why jobs failed in the range, the most common first.',
+        body: 'Each reason with its count. Cancelled jobs are not failures and are not listed. A failure that needs someone also shows on the Errors page with a Retry.',
+      },
+      'shorts-exports': {
+        label: 'Shorts exports',
+        tip: 'Shorts cut from videos in the range: made, failed, still working and cancelled.',
+        body: 'Every export started in the range. Made means the Short is ready. An export uses the creator’s monthly Shorts allowance only once it is made.',
+      },
+      'shorts-allowances': {
+        label: 'This month’s allowances',
+        tip: 'What each creator used this month against their tier’s Short limits, the most used first.',
+        body: 'Suggestion hours (on a press and automatic) and Shorts made this month for the creators who used the most. The limits come from each creator’s tier; change them on the Tiers page.',
+      },
+      'shorts-list': {
+        label: 'Shorts jobs list',
+        tip: 'The jobs of one kind in the range, newest first, by state and channel.',
+        body: 'Each row shows the job’s state, why it failed, its last log line and its cost or result. Open a job for its full details and log. Retry and Cancel are for admins who manage creators.',
+      },
+      'shorts-job': {
+        label: 'Shorts job',
+        tip: 'One suggestion run or export: what it read or cut, its state, reason, timings and cost.',
+        body: 'Everything about one job. A retried suggestion run starts a new round that does not use the creator’s hours again. An export whose Short is ready to hand over waits for the creator to open Studio, which finishes it.',
+      },
+      'shorts-log': {
+        label: 'Shorts job log',
+        tip: 'What happened in the current attempt, newest first. Earlier attempts open in their own panel.',
+        body: 'Each step of the current attempt with its time: queued, started, retried, failed with why, ready. Lines from earlier attempts are kept behind the Earlier attempts button.',
+      },
+      'shorts-status': {
+        label: 'Shorts job status',
+        tip: 'Amber waiting, blue working, green ready, red failed, grey cancelled.',
+        body: 'A suggestion run waits for subtitles or for the sound, then reads the video; an export is cut, then processed. Failed jobs say why.',
+      },
       'agent-usage': {
         label: 'Agent usage',
         tip: 'Which agent apps (AI assistants and the aun command line) people use with the platform.',

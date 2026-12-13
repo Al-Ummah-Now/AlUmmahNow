@@ -243,6 +243,7 @@ export * from './studio-edl';
 export * from './studio-export';
 export * from './shorts-audio-profile';
 export * from './short-suggestions';
+export * from './shorts-jobs-admin';
 export * from './studio-timeline.ts';
 
 export * from './discovery-visibility';

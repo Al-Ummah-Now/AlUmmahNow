@@ -762,6 +762,25 @@ export async function loadAiByFeature(reportsDb: D1Database | undefined, now: Da
     .sort((a, b) => b.mtdUsd - a.mtdUsd || b.mtdNeurons - a.mtdNeurons || (a.feature < b.feature ? -1 : 1));
 }
 
+/**
+ * One feature's AI spend over a range of UTC days (inclusive) from REPORTS_DB ai_usage_daily: the
+ * same rows the Costs page's AI spend panel sums, so the Shorts jobs page shows the same money.
+ * null when REPORTS_DB or the table is missing.
+ */
+export async function loadAiFeatureRange(reportsDb: D1Database | undefined, feature: string, from: string, to: string): Promise<{ usd: number; neurons: number; calls: number } | null> {
+  if (!reportsDb) return null;
+  try {
+    const row = await reportsDb
+      .prepare('SELECT SUM(usd) AS usd, SUM(neurons) AS neurons, SUM(calls) AS calls FROM ai_usage_daily WHERE feature = ? AND day >= ? AND day <= ?')
+      .bind(feature, from, to)
+      .first<{ usd: number | null; neurons: number | null; calls: number | null }>();
+    return { usd: Math.round(num(row?.usd ?? 0) * 1e6) / 1e6, neurons: Math.round(num(row?.neurons ?? 0)), calls: Math.round(num(row?.calls ?? 0)) };
+  } catch (error) {
+    logger.warn('[OpsCost] AI spend for a feature unreadable', { feature, error: error instanceof Error ? error.message : String(error) });
+    return null;
+  }
+}
+
 /** The alert settings (COSTS_DB cost_settings 'alerts'), defaults when unset or not migrated. */
 export async function loadCostSettings(db: D1Database | undefined): Promise<CostAlertSettings> {
   if (!db) return parseCostAlertSettings(null);

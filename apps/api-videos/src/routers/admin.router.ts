@@ -31,6 +31,11 @@ import {
 	ADMIN_VIDEO_STATUSES,
 	ADMIN_IMPORT_PAGE_SIZE,
 	ADMIN_JOB_KINDS,
+	ADMIN_SHORTS_JOB_KINDS,
+	ADMIN_SHORTS_JOB_MAX_RANGE_DAYS,
+	ADMIN_SHORTS_JOB_STATES,
+	ADMIN_SHORTS_JOBS_PAGE_MAX,
+	parseShortsJobRange,
 	ADMIN_JOB_STATUSES,
 	ADMIN_CREATOR_FILTERS,
 	MAX_BULK_CREATOR_TIER,
@@ -53,6 +58,9 @@ import { listProfileEmailJobs, profileEmailsReport, startProfileEmails } from '.
 import { LegacyRestoreError } from '../lib/admin/legacy-restore';
 import { isDeletionKind, listDeletions } from '../lib/admin/deletions';
 import { logger } from '../lib/logger';
+import { listShortsJobs, shortsJobDetail, shortsJobFullLog, shortsJobsSummary, toAdminExtract, toAdminRun, type ShortsAdminEnv } from '../lib/shorts/adminJobs';
+import { ShortSuggestionHttpError, adminCancelShortSuggestionRun, adminRetryShortSuggestionRun } from '../lib/shorts/suggestions';
+import { ShortExtractError, adminCancelShortExtraction, adminRetryShortExtraction } from '../lib/studio/shorts';
 import { PrayerSettingsError, readPrayerAdminSettings, writePrayerAdminSettings } from '../lib/prayer/settings';
 import { COUNTRY_METHOD_DEFAULTS, PRAYER_METHOD_IDS, isPrayerMethodId } from '../lib/prayer/methods';
 import { hijriKey, prayerKey } from '../lib/prayer/service';
@@ -251,6 +259,8 @@ app.onError((error, c) => {
 	if (error instanceof DuplicateVideoBusy) return apiError(c, 409, 'job_in_progress');
 	if (error instanceof TranslateHttpError) return apiError(c, error.status as 400, error.code);
 	if (error instanceof CaptionJobHttpError) return apiError(c, error.status as 400, error.code);
+	if (error instanceof ShortSuggestionHttpError) return apiError(c, error.status as 400, error.code, error.extra);
+	if (error instanceof ShortExtractError) return apiError(c, error.status, error.code, error.extra);
 	if (error instanceof CaptionMinutesError) {
 		return c.json({ success: false, code: error.code, error: error.message }, error.status as 400);
 	}
@@ -1234,6 +1244,51 @@ app.post('/captions/jobs/:jobId/retry', async (c) => {
 	const videos = new R2Repository<VideoObject>(c.env.videos as R2Bucket);
 	const job = await adminRetryCaptionJob(c.env as never, parse(CaptionJobId, c.req.param('jobId')), (id) => videos.getObject(id));
 	return ok(c, { job });
+});
+// Shorts jobs (videos admin › Operations › Shorts jobs): suggestion runs and Short exports over a range,
+// the range's numbers, a job's detail and full log; admin-api checks creators:manage for Retry and
+// Cancel and audits each one
+const ShortsRange = z.object({ from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) });
+const shortsRange = (c: Context<Env>) => {
+	const range = parseShortsJobRange(c.req.query('from'), c.req.query('to'));
+	if (!range) throw new admin.AdminError(400, 'invalid_range', `from/to: UTC days, at most ${ADMIN_SHORTS_JOB_MAX_RANGE_DAYS} days`);
+	return range;
+};
+const ShortsList = z.object({
+	kind: z.enum(ADMIN_SHORTS_JOB_KINDS),
+	state: z.enum(ADMIN_SHORTS_JOB_STATES).default('all'),
+	channel: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/).optional(),
+	limit: z.coerce.number().int().min(1).max(ADMIN_SHORTS_JOBS_PAGE_MAX).default(50),
+	cursor: z.string().max(400).optional(),
+});
+const ShortsJobId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
+const shortsKind = (c: Context<Env>) => parse(z.enum(['runs', 'extracts']), c.req.param('kind')) === 'runs' ? ('suggest' as const) : ('extract' as const);
+app.get('/shorts/summary', async (c) => {
+	parse(ShortsRange, c.req.query());
+	return ok(c, await shortsJobsSummary(c.env as unknown as ShortsAdminEnv, shortsRange(c)));
+});
+app.get('/shorts/jobs', async (c) => {
+	const q = parse(ShortsList, c.req.query());
+	return ok(c, await listShortsJobs(c.env as unknown as ShortsAdminEnv, { kind: q.kind, state: q.state, range: shortsRange(c), channelId: q.channel, limit: q.limit, cursor: q.cursor }));
+});
+app.get('/shorts/:kind/:id', async (c) => ok(c, await shortsJobDetail(c.env as unknown as ShortsAdminEnv, shortsKind(c), parse(ShortsJobId, c.req.param('id')))));
+app.get('/shorts/:kind/:id/log', async (c) => ok(c, await shortsJobFullLog(c.env as unknown as ShortsAdminEnv, shortsKind(c), parse(ShortsJobId, c.req.param('id')))));
+app.post('/shorts/:kind/:id/retry', async (c) => {
+	const id = parse(ShortsJobId, c.req.param('id'));
+	const env = c.env as unknown as ShortsAdminEnv;
+	if (shortsKind(c) === 'suggest') {
+		const videos = new R2Repository<VideoObject>(c.env.videos as R2Bucket);
+		const out = await adminRetryShortSuggestionRun(env as never, id, (videoId) => videos.getObject(videoId), actor(c));
+		return ok(c, { state: out.state, job: toAdminRun(out.run, {}) });
+	}
+	const out = await adminRetryShortExtraction(env, id, actor(c));
+	return ok(c, { state: out.state, job: toAdminExtract(out.row, {}) });
+});
+app.post('/shorts/:kind/:id/cancel', async (c) => {
+	const id = parse(ShortsJobId, c.req.param('id'));
+	const env = c.env as unknown as ShortsAdminEnv;
+	if (shortsKind(c) === 'suggest') return ok(c, { job: toAdminRun(await adminCancelShortSuggestionRun(env as never, id, actor(c)), {}) });
+	return ok(c, { job: toAdminExtract(await adminCancelShortExtraction(env, id, actor(c)), {}) });
 });
 app.get('/captions/quran-translations/editions', async (c) => {
 	const lang = (c.req.query('language') ?? '').toLowerCase();

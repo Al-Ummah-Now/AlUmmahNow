@@ -21,6 +21,14 @@ import {
   SHORT_SUGGEST_MAX_RESULTS,
   SHORT_SUGGEST_MAX_WINDOW_CANDIDATES,
   SHORTS_SUGGEST_USAGE_FEATURE,
+  SHORTS_JOB_LOG_LIMIT,
+  SHORTS_RUN_RETRY_PATH,
+  reportNeedsAction,
+  resolveNeedsAction,
+  shortSuggestRunNeedsActionKey,
+  type ErrorReporterEnv,
+  type ExecutionContextLike,
+  type ShortsJobLogEvent,
   applyShortGuardrails,
   audioSignalsFor,
   buildAnalysisWindows,
@@ -64,7 +72,7 @@ const WINDOW_SLACK_SECONDS = 5;
 
 type ReadBucket = { get(key: string): Promise<{ text(): Promise<string> } | null> };
 
-export interface ShortsSuggestEnv {
+export interface ShortsSuggestEnv extends ErrorReporterEnv {
   /** short_suggestion_runs, short_suggestions (api-videos search migrations 0153) */
   SEARCH_DB?: D1Database | undefined;
   /** ai_usage_daily, ai_budget_daily */
@@ -91,6 +99,8 @@ interface RunRow {
   trigger: string;
   counted_month: string | null;
   created_at: string;
+  round: number | null;
+  charge: number | null;
 }
 
 /** Where a candidate came from, before the rank pass. */
@@ -195,20 +205,43 @@ export function runNeuronCap(env: Pick<ShortsSuggestEnv, 'SHORTS_SUGGEST_DAILY_N
 
 const answerTokens = (r: unknown) => estimateTokens(typeof chatContent(r) === 'string' ? (chatContent(r) as string) : JSON.stringify(chatContent(r) ?? ''));
 
-async function failRun(db: D1Database, runId: string, error: ShortSuggestionRunError, neurons: number, now: number): Promise<void> {
+async function failRun(db: D1Database, runId: string, error: ShortSuggestionRunError, neurons: number, now: number): Promise<boolean> {
   const at = new Date(now).toISOString();
   // The allowance is given back: a failed run costs the creator nothing
-  await db
+  const result = await db
     .prepare("UPDATE short_suggestion_runs SET status = 'failed', error = ?, counted_minutes = 0, neurons_used = ?, completed_at = ?, updated_at = ? WHERE id = ? AND status = 'analyzing'")
     .bind(error, neurons, at, at, runId)
     .run();
+  return Number((result.meta as { changes?: number } | undefined)?.changes ?? 1) > 0;
 }
+
+/**
+ * A line of the Shorts jobs log (api-videos search migration 0159, shared with api-videos
+ * lib/shorts/jobLog.ts): the admin's Shorts jobs page shows the current round's lines. Never throws.
+ */
+export async function logRun(db: D1Database, runId: string, round: number, attempt: number | null, event: ShortsJobLogEvent, detail: string | null, now: number, logger: Logger): Promise<void> {
+  try {
+    await db.batch([
+      db
+        .prepare('INSERT INTO shorts_job_log (job_kind, job_id, round, attempt, at, event, detail) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .bind('suggest', runId, round, attempt, new Date(now).toISOString(), event, detail ? detail.slice(0, 200) : null),
+      db
+        .prepare(`DELETE FROM shorts_job_log WHERE job_kind = ?1 AND job_id = ?2 AND id <= (SELECT id FROM shorts_job_log WHERE job_kind = ?1 AND job_id = ?2 ORDER BY id DESC LIMIT 1 OFFSET ${SHORTS_JOB_LOG_LIMIT})`)
+        .bind('suggest', runId),
+    ]);
+  } catch (error) {
+    logger.debug('[ShortsSuggest] Log line not written', { runId, event, error: error instanceof Error ? error.message : String(error) });
+  }
+}
+
+/** Reasons a person must act on (an admin's Cancel and a missing transcript stay off the Errors page). */
+const NOT_FLAGGED: ReadonlySet<string> = new Set(['cancelled', 'no_transcript', 'video_gone']);
 
 export async function handleShortsSuggest(
   payload: ShortsSuggestPayload,
   env: ShortsSuggestEnv,
   logger: Logger,
-  opts: { lastAttempt: boolean; now?: number } = { lastAttempt: true },
+  opts: { lastAttempt: boolean; now?: number; attempt?: number; ctx?: ExecutionContextLike } = { lastAttempt: true },
 ): Promise<ShortsSuggestOutcome> {
   const now = opts.now ?? Date.now();
   if (!env.SEARCH_DB) {
@@ -216,15 +249,41 @@ export async function handleShortsSuggest(
     return { status: 'done', result: 'unconfigured' };
   }
   const db = env.SEARCH_DB;
-  const run = await db.prepare('SELECT id, status, video_id, channel_id, trigger, counted_month, created_at FROM short_suggestion_runs WHERE id = ?').bind(payload.runId).first<RunRow>();
+  const run = await db.prepare('SELECT id, status, video_id, channel_id, trigger, counted_month, created_at, round, charge FROM short_suggestion_runs WHERE id = ?').bind(payload.runId).first<RunRow>();
   if (!run || run.status !== 'analyzing' || run.video_id !== payload.videoId) {
-    // Finished, failed or gone (a duplicate delivery or a DLQ replay): nothing to do
+    // Finished, failed, cancelled or gone (a duplicate delivery or a DLQ replay): nothing to do
     return { status: 'done', result: 'skipped' };
   }
+  const round = Number(run.round) || 1;
+  const attempt = opts.attempt ?? 1;
+  // The admin's Shorts jobs page shows which queue attempt of which round is working
+  await db.prepare("UPDATE short_suggestion_runs SET attempt = ? WHERE id = ? AND status = 'analyzing'").bind(attempt, run.id).run().catch(() => undefined);
+  await logRun(db, run.id, round, attempt, 'attempt_started', null, now, logger);
   const fail = async (error: ShortSuggestionRunError, neurons = 0): Promise<ShortsSuggestOutcome> => {
-    await failRun(db, run.id, error, neurons, now);
-    logger.warn('[ShortsSuggest] Run failed', { runId: run.id, videoId: run.video_id, error });
+    const changed = await failRun(db, run.id, error, neurons, now);
+    logger.warn('[ShortsSuggest] Run failed', { runId: run.id, videoId: run.video_id, error, round, attempt });
+    if (changed) {
+      await logRun(db, run.id, round, attempt, 'failed', error, now, logger);
+      if (!NOT_FLAGGED.has(error)) {
+        reportNeedsAction('processor', env, opts.ctx, {
+          key: shortSuggestRunNeedsActionKey(run.id),
+          source: error === 'ai_failed' || error === 'budget_exhausted' ? 'ai' : 'queue',
+          title: 'Short suggestions failed',
+          message: error,
+          itemType: 'video',
+          itemId: run.video_id,
+          itemUrl: `/operations/shorts-jobs/runs/${encodeURIComponent(run.id)}`,
+          retry: { kind: 'service', service: 'api-videos', path: SHORTS_RUN_RETRY_PATH, body: { runId: run.id } },
+          retryLabel: 'Run again',
+          extra: { runId: run.id, channelId: run.channel_id, reason: error, round, attempt },
+        });
+      }
+    }
     return { status: 'done', result: 'failed', error };
+  };
+  const retryLater = async (code: string, error: string): Promise<ShortsSuggestOutcome> => {
+    await logRun(db, run.id, round, attempt, 'retry_scheduled', code, now, logger);
+    return { status: 'retry', error };
   };
 
   // ---- inputs ----
@@ -232,7 +291,7 @@ export async function handleShortsSuggest(
   try {
     cues = await readTranscriptCues(env, payload.transcript);
   } catch (error) {
-    if (!opts.lastAttempt) return { status: 'retry', error: error instanceof Error ? error.message : String(error) };
+    if (!opts.lastAttempt) return retryLater('transcript_unreadable', error instanceof Error ? error.message : String(error));
     return fail('transcript_unreadable');
   }
   if (!cues) return fail('no_transcript');
@@ -302,11 +361,12 @@ export async function handleShortsSuggest(
       found.push({ key: `w${window.index}c${n}`, ...range, titleEn: c.titleEn, titleAr: c.titleAr, hookQuote: c.hookQuote, reason: c.reason, score: c.score, signals: audioSignalsFor(range, profile) });
     }
   }
+  if (failedWindows) await logRun(db, run.id, round, attempt, 'windows_failed', `${failedWindows}/${windows.length}`, now, logger);
   if (windows.length && failedWindows === windows.length) {
     await settle();
     if (!opts.lastAttempt) {
       logger.warn('[ShortsSuggest] Every window failed; will retry', { runId: run.id, error: lastError });
-      return { status: 'retry', error: lastError };
+      return retryLater('ai_failed', lastError);
     }
     logger.error('[ShortsSuggest] Every window failed on the last attempt', { alert: 'shorts_suggest_failed', runId: run.id, error: lastError });
     return fail('ai_failed', ctx.spent);
@@ -369,12 +429,17 @@ export async function handleShortsSuggest(
     ),
     db
       .prepare(
-        `UPDATE short_suggestion_runs SET status = 'ready', error = NULL, model = ?, neurons_used = ?, counted_minutes = ?, counted_month = COALESCE(counted_month, ?), completed_at = ?, updated_at = ?
+        // An admin's free Retry (charge 0) charges no hours
+        `UPDATE short_suggestion_runs SET status = 'ready', error = NULL, model = ?, neurons_used = ?, counted_minutes = ? * charge, counted_month = COALESCE(counted_month, ?),
+           suggestions_made = ?, completed_at = ?, updated_at = ?
          WHERE id = ? AND status = 'analyzing'`,
       )
-      .bind(model, ctx.spent, shortSuggestMinutes(durationSec), shortsMonthKey(new Date(run.created_at)), at, at, run.id),
+      .bind(model, ctx.spent, shortSuggestMinutes(durationSec), shortsMonthKey(new Date(run.created_at)), best.length, at, at, run.id),
   ];
   await db.batch(statements);
+  await logRun(db, run.id, round, attempt, 'ready', String(best.length), now, logger);
+  // A run that failed before and now succeeded: its Errors page item is fixed
+  if (round > 1) resolveNeedsAction(env, opts.ctx, shortSuggestRunNeedsActionKey(run.id));
   logger.info('[ShortsSuggest] Suggestions ready', { runId: run.id, videoId: run.video_id, windows: windows.length, candidates: found.length, kept: best.length, neurons: Math.round(ctx.spent * 1000) / 1000 });
   return { status: 'done', result: 'ready', suggestions: best.length };
 }

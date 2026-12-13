@@ -59,7 +59,7 @@ export const SHORT_SUGGESTION_ACTIVE_RUN_STATUSES = ['waiting_captions', 'waitin
 export const isShortSuggestionRunActive = (status: string): boolean => (SHORT_SUGGESTION_ACTIVE_RUN_STATUSES as readonly string[]).includes(status);
 
 /** Why a run failed (a reason code only, never a raw error). */
-export const SHORT_SUGGESTION_RUN_ERRORS = ['budget_exhausted', 'ai_failed', 'no_transcript', 'transcript_unreadable', 'captions_failed', 'video_gone', 'failed'] as const;
+export const SHORT_SUGGESTION_RUN_ERRORS = ['budget_exhausted', 'ai_failed', 'no_transcript', 'transcript_unreadable', 'captions_failed', 'video_gone', 'cancelled', 'failed'] as const;
 export type ShortSuggestionRunError = (typeof SHORT_SUGGESTION_RUN_ERRORS)[number];
 
 export const SHORT_SUGGESTION_STATUSES = ['new', 'extracted', 'dismissed'] as const;
