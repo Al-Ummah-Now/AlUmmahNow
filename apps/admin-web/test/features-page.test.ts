@@ -24,7 +24,7 @@ import {
   switchWords,
 } from '../src/lib/features/page-model';
 import { clearDecidedNotices } from '../src/lib/features/page-model';
-import { readFeatureWrite } from '@al-ummah/shared-types';
+import { readFeatureHistory, readFeatureList, readFeatureWrite, visibleUpdate } from '@al-ummah/shared-types';
 import { NAV_ITEMS, groupedItems, visibleItems, type NavAccess } from '../src/components/shell/nav-model';
 import { I18nProvider } from '../src/i18n/I18nProvider';
 import { FeaturesView } from '../src/components/features/FeaturesView';
@@ -187,7 +187,45 @@ describe('Features nav item', () => {
 describe('Features page render', () => {
   const Provider = I18nProvider as unknown as React.FC<{ locale: string; theme: string; children?: React.ReactNode }>;
   const render = (items: FeatureItem[], locale = 'en', canManage = true) =>
-    renderToStaticMarkup(React.createElement(Provider, { locale, theme: 'dark' }, React.createElement(FeaturesView, { initial: items, canManage, me: { id: 'me', name: 'Me' }, actions: { setFeature: async () => ({ ok: true as const, data: { previous: true, enabled: true, version: 1 } }), featureHistory: async () => ({ entries: [], nextCursor: null }) } })) as never);
+    renderToStaticMarkup(React.createElement(Provider, { locale, theme: 'dark' }, React.createElement(FeaturesView, { initial: items, canManage, me: { id: 'me', name: 'Me' }, actions: { setFeature: async () => ({ ok: true as const, data: { previous: true, enabled: true, version: 1 } }), featureHistory: async () => ({ entries: [], nextCursor: null, needsReload: false }) } })) as never);
+
+  it('renders known switches from a newer API and offers the existing reload bar', () => {
+    const { items, needsReload } = readFeatureList({ result: { items: [
+      item('upload'),
+      { ...item('youtubeImport', { effective: false }), blockedBy: ['upload', 'futureFeature'] },
+      { ...item('upload'), key: 'futureFeature' },
+    ] } });
+    assert.deepEqual(groupFeatures(items).flatMap((group) => group.rows.map((row) => row.item.key)), ['upload', 'youtubeImport']);
+    assert.deepEqual(items[1].blockedBy, ['upload']);
+    assert.match(render(items), /Off while Uploads is off\./);
+    assert.equal(needsReload, true);
+    assert.equal(visibleUpdate('loaded', 'loaded', null, 0, needsReload), 'loaded');
+    assert.equal(visibleUpdate('loaded', null, null, 0, needsReload), 'loaded');
+    assert.equal(visibleUpdate('loaded', 'loaded', { version: 'loaded', until: 30 }, 0, needsReload), null);
+    assert.equal(visibleUpdate('loaded', 'new', { version: 'loaded', until: 30 }, 0, needsReload), 'new');
+    assert.deepEqual(readFeatureList({ result: { items: [item('upload')] } }), { items: [item('upload')], needsReload: false });
+  });
+
+  it('flags a new dependency even if every switch row is known', () => {
+    const { items, needsReload } = readFeatureList({ result: { items: [
+      { ...item('youtubeImport', { enabled: true, effective: false }), blockedBy: ['futureFeature'] },
+    ] } });
+    assert.equal(needsReload, true);
+    assert.deepEqual(items[0].blockedBy, []);
+    assert.equal(switchWords(items[0]), 'waiting');
+  });
+
+  it('keeps history entries without a key and drops any with an unknown key', () => {
+    const entry = { oldEnabled: false, newEnabled: true, actor: { id: 'me', name: 'Me' }, source: 'features_page', createdAt: '2026-12-13T14:49:00Z' };
+    const page = readFeatureHistory({ result: { items: [
+      { ...entry, id: 'legacy' },
+      { ...entry, id: 'known', key: 'upload' },
+      { ...entry, id: 'future', key: 'futureFeature' },
+    ], nextCursor: '123' } });
+    assert.deepEqual(page.entries.map((entry) => entry.id), ['legacy', 'known']);
+    assert.equal(page.needsReload, true);
+    assert.equal(page.nextCursor, '123');
+  });
 
   it('shows every row with its help text, a switch and its state in words', () => {
     const html = render(all());

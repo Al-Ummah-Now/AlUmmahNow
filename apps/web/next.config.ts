@@ -20,6 +20,9 @@ const nextConfig = {
     // Errors page and deletes them from the deployed assets (scripts/release/upload-sourcemaps.ts)
     productionBrowserSourceMaps: true,
 
+    // CI supplies a unique ID per build, which OpenNext also uses for skew routing.
+    deploymentId: process.env.NEXT_DEPLOYMENT_ID || process.env.GITHUB_SHA || process.env.RELEASE_SHA,
+
     // Build id sent with every client error report; source maps are stored under it
     env: {
         NEXT_PUBLIC_BUILD_COMMIT: process.env.GITHUB_SHA || process.env.RELEASE_SHA || 'dev',

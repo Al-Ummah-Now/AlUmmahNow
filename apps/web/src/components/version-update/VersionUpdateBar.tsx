@@ -1,9 +1,10 @@
 'use client';
 
 import { RefreshCw } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { UPDATE_CHECK_MS, UPDATE_SNOOZE_MS, visibleUpdate, type UpdateSnooze } from '@al-ummah/shared-types';
 import { versionCopy } from './copy';
+import { serverVersionReloadRequested, subscribeToVersionReload, versionReloadRequested } from './reload-request';
 import styles from './version-update.module.css';
 
 export function VersionUpdateBar({ locale, stage, admin = false, showNotes = false, confirmReload }: {
@@ -19,14 +20,15 @@ export function VersionUpdateBar({ locale, stage, admin = false, showNotes = fal
   const [deployed, setDeployed] = useState<string | null>(null);
   const [snooze, setSnooze] = useState<UpdateSnooze | null>(null);
   const [now, setNow] = useState(0);
-  const checking = useRef(false);
-  const version = visibleUpdate(loaded, deployed, snooze, now);
+  const needsReload = useSyncExternalStore(subscribeToVersionReload, versionReloadRequested, serverVersionReloadRequested);
+  const version = visibleUpdate(loaded, deployed, snooze, now, needsReload);
 
   useEffect(() => {
     const controller = new AbortController();
+    let checking = false;
     async function check() {
-      if (document.hidden || checking.current) return;
-      checking.current = true;
+      if (document.hidden || checking) return;
+      checking = true;
       try {
         const response = await fetch('/api/build-version', { cache: 'no-store', signal: controller.signal });
         if (!response.ok) return;
@@ -38,7 +40,7 @@ export function VersionUpdateBar({ locale, stage, admin = false, showNotes = fal
       } catch {
         // Offline clients try again on focus or the next visible tick.
       } finally {
-        checking.current = false;
+        checking = false;
       }
     }
     const onError = (event: Event) => {
@@ -54,6 +56,7 @@ export function VersionUpdateBar({ locale, stage, admin = false, showNotes = fal
     document.addEventListener('visibilitychange', check);
     window.addEventListener('error', onError, true);
     window.addEventListener('unhandledrejection', onRejection);
+    void check();
     return () => {
       controller.abort();
       window.clearInterval(timer);
@@ -83,7 +86,7 @@ export function VersionUpdateBar({ locale, stage, admin = false, showNotes = fal
           const canReload = window.dispatchEvent(dirty) && !document.querySelector('[data-unsaved-changes="true"]');
           if (canReload || await confirmReload()) window.location.reload();
         }}>{copy.reload}</button>
-        {showNotes && <a className={`${styles.button} ${styles.outline}`} href={`/release-notes?product=admin#${encodeURIComponent(version)}`}>{copy.whatsNew}</a>}
+        {showNotes && version !== loaded && <a className={`${styles.button} ${styles.outline}`} href={`/release-notes?product=admin#${encodeURIComponent(version)}`}>{copy.whatsNew}</a>}
         <button type="button" className={styles.button} onClick={() => setSnooze({ version, until: Date.now() + UPDATE_SNOOZE_MS })}>{copy.later}</button>
       </div>
     </aside>

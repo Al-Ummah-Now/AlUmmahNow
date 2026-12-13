@@ -19,6 +19,8 @@ const RELEASE = (process.env.GITHUB_SHA || process.env.RELEASE_SHA || 'dev').sli
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // CI supplies a unique ID per build, which OpenNext also uses for skew routing.
+  deploymentId: process.env.NEXT_DEPLOYMENT_ID || process.env.GITHUB_SHA || process.env.RELEASE_SHA,
   env: { NEXT_PUBLIC_BUILD_COMMIT: process.env.GITHUB_SHA || process.env.RELEASE_SHA || 'dev',
         NEXT_PUBLIC_BUILD_VERSION: process.env.AUN_BUILD_VERSION || process.env.GITHUB_SHA || process.env.RELEASE_SHA || 'dev',
         NEXT_PUBLIC_RELEASE: RELEASE },

@@ -31,6 +31,7 @@
     "../web/src/lib/auth/openauth-client.ts",
     "../web/src/lib/logger-server.ts",
     "../web/src/components/version-update/copy.ts",
+    "../web/src/components/version-update/reload-request.ts",
     "../web/src/components/version-update/VersionUpdateBar.tsx",
     "../../packages/admin-help/**/*.ts"
   ],

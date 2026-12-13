@@ -1,5 +1,5 @@
 import { getI18n } from '@/i18n/server';
-import { featureHistory, listFeatures, setFeature, type FeatureItem } from '@/lib/api/features';
+import { featureHistory, listFeatures, setFeature } from '@/lib/api/features';
 import { getAdminSession } from '@/lib/auth';
 import { normalizeRole } from '@/lib/roles';
 import { getNames } from '@/lib/api/audit';
@@ -28,8 +28,7 @@ export default async function FeaturesPage() {
     }),
     session?.user.id ? getNames({ users: [session.user.id], items: [] }) : Promise.resolve(null),
   ]);
-  const items: FeatureItem[] | null = listed;
-  if (!items) {
+  if (!listed) {
     return (
       <div>
         <div className="mb-6">
@@ -44,5 +43,5 @@ export default async function FeaturesPage() {
   const known = id ? names?.users[id] : undefined;
   // the same rule as admin-api's rows (a name, else null: the page says "an admin"), so the line doesn't change on reload
   const me = { id, name: known?.name?.trim() || session?.user.displayName?.trim() || null };
-  return <FeaturesView initial={items} canManage={canManage} me={me} actions={{ setFeature, featureHistory }} />;
+  return <FeaturesView initial={listed.items} needsReload={listed.needsReload} canManage={canManage} me={me} actions={{ setFeature, featureHistory }} />;
 }

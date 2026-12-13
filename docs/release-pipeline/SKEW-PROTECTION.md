@@ -71,7 +71,10 @@ every action once, like the old behaviour did on every deploy, so rotate only wi
   with its own mapping, so pages from older builds still route. A page opened on a rolled-back candidate falls back to
   the client recovery.
 - **Limits.** A page older than the retention window, or a gradual split (a request may land on the other side), gets
-  the current build. The client recovery covers both.
+  the current build. Its middleware checks the incoming deployment id before rendering Flight data or
+  running a Server Action. A stale navigation falls back to a document request. A stale action
+  receives Next's action-not-found header and enters the existing client recovery, even if its
+  action id still exists on the new build.
 
 `pnpm check:config` (`scripts/release/skew-config.ts`) fails if any of the settings above is missing or differs.
 

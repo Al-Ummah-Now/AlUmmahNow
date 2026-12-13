@@ -10,7 +10,7 @@ export type FeatureStates = Partial<Record<FeatureKey, Pick<FeatureItem, 'effect
  */
 export async function featureStates(): Promise<FeatureStates> {
   try {
-    const items = await listFeatures();
+    const { items } = await listFeatures();
     return Object.fromEntries(items.map((i) => [i.key, { effective: i.effective, enabled: i.enabled }]));
   } catch (error) {
     logger.warn('[features] Could not read the switches for a status line', { error: error instanceof Error ? error.message : String(error) });

@@ -41,6 +41,7 @@ import { logger } from '@/lib/logger-client';
 import { FeatureSwitch } from './FeatureSwitch';
 import { FeatureConfirmDialog } from './FeatureConfirmDialog';
 import { FeatureHistorySheet } from './FeatureHistorySheet';
+import { VersionReloadRequest } from '@/components/VersionReloadRequest';
 import { RelatedSettings, SETTING_SECTION_CLASS, readFocusAnchor, settingAnchorId } from '@/components/settings';
 import { featureSettingId } from '@/lib/settings-relations';
 
@@ -57,7 +58,7 @@ export interface FeatureActions {
   featureHistory: (key: FeatureKey, cursor?: string | null) => Promise<FeatureHistoryPage>;
 }
 
-export function FeaturesView({ initial, canManage, me, actions, now }: { initial: FeatureItem[]; canManage: boolean; me: { id: string; name: string | null }; actions: FeatureActions; now?: string }) {
+export function FeaturesView({ initial, needsReload, canManage, me, actions, now }: { initial: FeatureItem[]; needsReload?: boolean; canManage: boolean; me: { id: string; name: string | null }; actions: FeatureActions; now?: string }) {
   const { t, locale } = useLanguage();
   const { run } = useUndoableAction();
   const router = useRouter();
@@ -113,14 +114,15 @@ export function FeaturesView({ initial, canManage, me, actions, now }: { initial
     try {
       const result = await actions.setFeature(key, enabled, expectedVersion, undo ? { undo: true } : {});
       if (result.ok) {
-        setItems((list) => applyWrite(list, key, result.data.enabled, result.data.version, me, now ?? new Date().toISOString()));
+        if (needsReload) router.refresh();
+        else setItems((list) => applyWrite(list, key, result.data.enabled, result.data.version, me, now ?? new Date().toISOString()));
         return result.data;
       }
       if (result.kind === 'pending') {
         setItems((list) => list.map((i) => (i.key === key ? { ...i, pending: { requestId: result.requestId, enabled: result.enabled } } : i)));
         setMessage(key, { kind: 'pending', requestId: result.requestId, enabled: result.enabled });
       } else if (result.kind === 'changed') {
-        setItems((list) => applyConflict(list, key, result.current));
+        if (!needsReload) setItems((list) => applyConflict(list, key, result.current));
         setMessage(key, { kind: 'conflict' });
         // the answer has the value, not who changed it or when: reload the rows for that
         router.refresh();
@@ -171,6 +173,7 @@ export function FeaturesView({ initial, canManage, me, actions, now }: { initial
 
   return (
     <div data-testid="features-page" data-can-manage={String(canManage)}>
+      {needsReload && <VersionReloadRequest />}
       <div className="mb-6">
         <h1 className="text-3xl font-bold text-fg">{t('features.title')}</h1>
         <p className="mt-2 max-w-prose text-fg-muted">{t('features.intro')}</p>

@@ -7,7 +7,7 @@
  * Every answer is the envelope `{ success: true, result }`; refusals are
  * `{ success: false, code, message, ... }` (api-error.ts).
  */
-import type { FeatureKey, FeatureText } from './feature-registry';
+import { isFeatureKey, type FeatureKey, type FeatureText } from './feature-registry';
 import type { SwitchChange } from './feature-switch-store';
 
 export interface FeatureActor {
@@ -43,6 +43,11 @@ export interface FeatureItem {
   pending?: { requestId: string; enabled: boolean } | null;
 }
 
+export interface FeatureList {
+  items: FeatureItem[];
+  needsReload: boolean;
+}
+
 export interface FeatureHistoryEntry {
   id: string;
   /** null: the first change from the default */
@@ -56,6 +61,7 @@ export interface FeatureHistoryEntry {
 export interface FeatureHistoryPage {
   entries: FeatureHistoryEntry[];
   nextCursor: string | null;
+  needsReload: boolean;
 }
 
 export interface FeatureWrite {
@@ -88,18 +94,34 @@ const textOf = (v: unknown): FeatureText | null => {
   return t && typeof t.en === 'string' && t.en.trim() && typeof t.ar === 'string' && t.ar.trim() ? { en: t.en, ar: t.ar } : null;
 };
 
-/** GET /api/features → its rows. */
-export function readFeatureList(body: Body): FeatureItem[] {
-  const items = resultOf(body).items;
-  return Array.isArray(items) ? (items as FeatureItem[]) : [];
+/** Keep only switches and dependencies this build can render. */
+export function readFeatureList(body: Body): FeatureList {
+  const raw = resultOf(body).items;
+  const rows = Array.isArray(raw) ? raw as FeatureItem[] : [];
+  const items: FeatureItem[] = [];
+  let needsReload = false;
+  for (const row of rows) {
+    if (!isFeatureKey(row?.key)) {
+      needsReload = true;
+      continue;
+    }
+    const rawBlockedBy = Array.isArray(row.blockedBy) ? row.blockedBy : [];
+    const blockedBy = rawBlockedBy.filter(isFeatureKey);
+    if (blockedBy.length !== rawBlockedBy.length) needsReload = true;
+    items.push({ ...row, blockedBy });
+  }
+  return { items, needsReload };
 }
 
 /** GET /api/features/:key/history → one page. */
 export function readFeatureHistory(body: Body): FeatureHistoryPage {
   const r = resultOf(body);
   const items = Array.isArray(r.items) ? (r.items as Record<string, unknown>[]) : [];
+  // History is already scoped to a switch by the URL. Accept older entries with no key.
+  const known = items.filter((i) => i && (i.key === undefined || isFeatureKey(i.key)));
   return {
-    entries: items.map((i) => {
+    needsReload: known.length !== items.length,
+    entries: known.map((i) => {
       const actor = (i.actor ?? {}) as Partial<FeatureActor>;
       return {
         id: String(i.id),

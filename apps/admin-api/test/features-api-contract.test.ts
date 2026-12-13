@@ -100,7 +100,8 @@ describe('admin-web reads /api/features as admin-api answers it', () => {
     const t = setup({ creatorSupport: async () => ({ ok: true }) });
     const { status, body } = await t.call('');
     assert.equal(status, 200);
-    const items = readFeatureList(body);
+    const { items, needsReload } = readFeatureList(body);
+    assert.equal(needsReload, false);
     assert.deepEqual(items.map((i) => i.key), FEATURE_REGISTRY.map((d) => d.key));
     const row = items.find((i) => i.key === 'newsletter')!;
     assert.equal(typeof row.enabled, 'boolean');
@@ -118,6 +119,7 @@ describe('admin-web reads /api/features as admin-api answers it', () => {
     const history = await t.call('/newsletter/history');
     assert.equal(history.status, 200);
     const page = readFeatureHistory(history.body);
+    assert.equal(page.needsReload, false);
     assert.equal(page.entries.length, 1);
     const [entry] = page.entries;
     assert.equal(entry.newEnabled, false);
@@ -151,7 +153,7 @@ describe('admin-web reads /api/features as admin-api answers it', () => {
     const out = readFeatureWrite(res.body, { enabled: true, expectedVersion: 0 });
     assert.equal(out.ok, false);
     assert.ok(!out.ok && out.kind === 'pending' && out.requestId.length > 0 && out.enabled === true, JSON.stringify(out));
-    const list = readFeatureList((await t.call('')).body);
+    const { items: list } = readFeatureList((await t.call('')).body);
     assert.deepEqual(list.find((i) => i.key === 'creatorSupport')!.pending, { requestId: (out as { requestId: string }).requestId, enabled: true });
   });
 
@@ -159,7 +161,7 @@ describe('admin-web reads /api/features as admin-api answers it', () => {
     const t = setup({ creatorSupport: async () => ({ ok: true }) });
     await t.needApprover('creatorSupport');
     assert.equal((await t.put('creatorSupport', { enabled: true, expectedVersion: 0, reason: 'r' })).status, 202);
-    const waiting = async (roles: string) => !!readFeatureList((await t.call('', { headers: { 'x-test-roles': roles } })).body).find((i) => i.key === 'creatorSupport')!.pending;
+    const waiting = async (roles: string) => !!readFeatureList((await t.call('', { headers: { 'x-test-roles': roles } })).body).items.find((i) => i.key === 'creatorSupport')!.pending;
     for (const roles of ['super_admin', 'admin', 'moderator']) assert.equal(await waiting(roles), true, roles);
     await t.env.SEARCH_DB.prepare("UPDATE workflow_requests SET domain = 'money'").run();
     assert.equal(await waiting('super_admin'), true);

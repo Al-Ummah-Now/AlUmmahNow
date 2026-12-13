@@ -13,6 +13,7 @@
  * - Access-token refresh ahead of expiry (see lib/auth/middleware-refresh.ts)
  */
 
+import { staleDeploymentResponse } from '@al-ummah/shared-types';
 import { rootLocaleRedirect } from '@/lib/seo/root-locale';
 import { NextResponse } from 'next/server';
 import type { NextFetchEvent, NextRequest } from 'next/server';
@@ -115,6 +116,8 @@ function getLanguagePreferenceFromCookie(request: NextRequest): string | null {
  * render uses the new token, and on the response so the browser keeps it.
  */
 export async function middleware(request: NextRequest, event?: NextFetchEvent) {
+  const stale = staleDeploymentResponse(request, process.env.NEXT_DEPLOYMENT_ID);
+  if (stale) return new NextResponse(stale.body, stale);
   // Where a visit starts and where it came from, counted here (cookieless, D-SEO-9; lib/analytics/site-visit.ts)
   if (event) recordServerVisit(request, (p) => event.waitUntil(p));
   const refreshedSession = await refreshSessionCookie(request);
