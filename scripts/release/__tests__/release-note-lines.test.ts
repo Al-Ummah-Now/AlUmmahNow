@@ -14,10 +14,12 @@ test('requires bilingual plain notes unless internal', () => {
 
 test('every recorded production release has bilingual editorial history', async () => {
 	const { default: legacy } = await import('../../../apps/admin-api/src/lib/release-notes-legacy.ts');
-	const { default: history } = await import('../../../apps/admin-api/src/lib/release-notes-history.json', { with: { type: 'json' } });
+	const { archived: history } = await import('../../../apps/admin-api/src/lib/release-notes-history-data.ts');
 	assert.deepEqual(Object.keys(history).sort(), legacy.map(({ tag }) => tag).sort());
 	for (const products of Object.values(history)) {
-		for (const { summary, highlights } of Object.values(products)) {
+		for (const copy of Object.values(products)) {
+			assert.ok(copy);
+			const { summary, highlights } = copy;
 			assert.ok(highlights.length >= 1 && highlights.length <= 4);
 			for (const { en, ar } of [summary, ...highlights]) {
 				assert.equal(releaseNoteError(`Release note: ${en}\nRelease note (ar): ${ar}`), undefined);

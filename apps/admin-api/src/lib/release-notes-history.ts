@@ -1,11 +1,6 @@
-import history from './release-notes-history.json';
-import type { ReleaseProduct } from './release-notes-source';
+import { archived, type ReleaseCopy } from './release-notes-history-data';
 
-type Copy = Pick<ReleaseProduct, 'summary' | 'highlights'>;
-const archived: Readonly<Record<string, Partial<Record<'site' | 'admin', Copy>>>> =
-  history as Record<string, Partial<Record<'site' | 'admin', Copy>>>;
-
-export function historicalReleaseCopy(tag: string, product: string): Copy | undefined {
+export function historicalReleaseCopy(tag: string, product: string): ReleaseCopy | undefined {
   const entry = archived[tag];
   if (!entry || (product !== 'site' && product !== 'admin')) return undefined;
   if (entry[product]) return entry[product];
