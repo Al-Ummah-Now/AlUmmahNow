@@ -132,7 +132,7 @@ export function SiteSettingsEditor({ locale, channelId, channelName, initial }: 
   const statusText = site.status === 'live' ? s.statusLive : site.status === 'suspended' ? s.statusSuspended : s.statusSetup;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-8" data-testid="studio-site" data-status={site.status}>
+    <div className="mx-auto max-w-3xl space-y-8" data-testid="studio-site" data-unsaved-changes={dirty} data-status={site.status}>
       <header className="space-y-2">
         <h1 className="text-2xl font-semibold">{s.title}</h1>
         <p className="text-muted-foreground text-sm">{s.intro}</p>

@@ -250,7 +250,7 @@ export function ProviderSettings({ view, labelledBy }: { view: MediaProvidersVie
   return (
     <HelpCard help="media.providers" id={settingAnchorId('media-providers')} className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`} aria-labelledby={labelledBy} data-testid="providers-settings">
       {dialog}
-      <form onSubmit={save} className="space-y-7" noValidate>
+      <form data-unsaved-changes={dirty} onSubmit={save} className="space-y-7" noValidate>
         {/* Providers: on/off and health */}
         <fieldset>
           <legend className="text-base font-semibold text-fg mb-1">{t('mediaProviders.providersLegend')}</legend>

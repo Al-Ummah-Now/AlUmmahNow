@@ -89,7 +89,7 @@ export function ChannelActions({ channel, permissions, labelHistory = [], moveOf
   };
 
   return (
-    <div className="space-y-6" data-testid="channel-actions">
+    <div className="space-y-6" data-testid="channel-actions" data-unsaved-changes={canManage && hasChanges}>
       <ActionFeedback error={error} message={message} />
 
       {canManage && (

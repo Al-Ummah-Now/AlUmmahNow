@@ -18,6 +18,8 @@ describe('queue consumers', () => {
 			'al-ummah-now-status-notify->al-ummah-admin-api',
 			'auth-moderation-requests->al-ummah-admin-api',
 			'auth-moderation-requests-dlq->al-ummah-admin-api',
+			'al-ummah-now-release-notes->al-ummah-admin-api',
+			'al-ummah-now-release-notes-dlq->al-ummah-admin-api',
 			'al-ummah-now-errors->al-ummah-admin-api',
 			'al-ummah-now-errors-dlq->al-ummah-admin-api',
 		]);
@@ -26,6 +28,8 @@ describe('queue consumers', () => {
 			'al-ummah-now-status-notify-stage->al-ummah-admin-api-stage',
 			'auth-moderation-requests-stage->al-ummah-admin-api-stage',
 			'auth-moderation-requests-dlq-stage->al-ummah-admin-api-stage',
+			'al-ummah-now-release-notes-stage->al-ummah-admin-api-stage',
+			'al-ummah-now-release-notes-dlq-stage->al-ummah-admin-api-stage',
 			'al-ummah-now-errors-stage->al-ummah-admin-api-stage',
 			'al-ummah-now-errors-dlq-stage->al-ummah-admin-api-stage',
 		]);

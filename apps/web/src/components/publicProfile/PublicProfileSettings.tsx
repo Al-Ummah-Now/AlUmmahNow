@@ -162,7 +162,7 @@ export function PublicProfileSettings({ locale }: { locale: string }) {
       <h1 className="text-2xl font-bold text-[var(--fanous-color-text-primary)] md:text-3xl">{t.title}</h1>
       <p className="mt-2 text-[var(--fanous-color-text-secondary)]">{t.intro}</p>
 
-      <form onSubmit={save} className="mt-6 flex flex-col gap-6" aria-busy={!loaded || saving}>
+      <form data-unsaved-changes={dirty} onSubmit={save} className="mt-6 flex flex-col gap-6" aria-busy={!loaded || saving}>
         <section className="pps-card rounded-xl border border-[var(--fanous-color-divider)] bg-[var(--fanous-color-surface)] p-4 md:p-6">
           <label htmlFor={ids.handle} className="block text-sm font-semibold text-[var(--fanous-color-text-primary)]">{t.handleLabel}</label>
           <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">

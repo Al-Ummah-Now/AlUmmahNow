@@ -1,14 +1,18 @@
 .bar {
-  position: sticky;
-  inset-block-start: 0;
-  z-index: 40;
+  position: fixed;
+  inset-inline: .75rem;
+  inset-block-end: calc(4.5rem + env(safe-area-inset-bottom));
+  max-inline-size: 46rem;
+  margin-inline: auto;
+  z-index: 60;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: .5rem;
   padding: .5rem 1rem;
-  border-block-end: 1px solid var(--fanous-color-outline);
+  border: 1px solid var(--fanous-color-outline);
+  border-radius: .75rem;
   background: var(--fanous-color-surface);
   color: var(--fanous-color-text-primary);
   font-size: .875rem;
@@ -46,4 +50,10 @@
 
 .primary:hover {
   background: var(--fanous-color-primary-hover);
+}
+
+@media (min-width: 768px) {
+  .bar {
+    inset-block-end: 1rem;
+  }
 }
