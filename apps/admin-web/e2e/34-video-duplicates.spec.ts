@@ -61,6 +61,14 @@ test.describe('Videos admin duplicate review', () => {
         `);
       }
       await set(true);
+      // The page and the videos API read the switch in different workers. The
+      // direct SQL write leaves the API's 30-second switch cache intact.
+      await expect.poll(async () => {
+        const response = await page.request.get('/api/content/duplicates/groups');
+        const status = response.status();
+        await response.dispose();
+        return status;
+      }, { timeout: 65_000, intervals: [1000, 2000, 5000] }).toBe(200);
       await expect.poll(async () => (await page.goto('/videos/duplicates'))?.status(), { timeout: 65_000, intervals: [1000, 2000, 5000] }).toBe(200);
       const directory = process.env.DUPLICATES_REVIEW_SHOTS;
       if (directory) await mkdir(directory, { recursive: true });

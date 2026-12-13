@@ -262,6 +262,8 @@ export const HELP_REGISTRY = {
     'translate-missing': card,
   },
   videos: {
+    'duplicate-filters': card,
+    'duplicate-confidence': badge,
     status: badge,
     visibility: badge,
     hidden: badge,

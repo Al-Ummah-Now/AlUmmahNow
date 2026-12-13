@@ -3,7 +3,7 @@ import { getContentPermissions, listVideos } from '@/lib/api/content';
 import type { SearchParams } from '@/components/content/query';
 import { LIST_PAGE_SIZE, listKey, permissionsKey } from '@/lib/list/keys';
 import { parseListParams, serializeListParams } from '@/lib/list/params';
-import Link from 'next/link';
+import Link from '@/components/AppLink';
 import { getI18n } from '@/i18n/server';
 import { listFeatures } from '@/lib/api/features';
 import { logger } from '@/lib/logger';

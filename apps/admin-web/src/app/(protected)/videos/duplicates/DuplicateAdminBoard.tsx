@@ -1,16 +1,18 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/AppLink';
 import { useRouter } from 'next/navigation';
 import {
-  formatDateTime, formatDurationWords, formatInteger, formatNumber, parseApiError,
+  formatDateTime, formatDurationWords, formatInteger, formatList, formatNumber, parseApiError,
   type DuplicateGroup, type DuplicateGroupSummary, type DuplicateJob, type DuplicateTrashItem,
 } from '@al-ummah/shared-types';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { useConfirm } from '@/components/content/actions';
 import { Chip, dangerButtonClass, primarySmallButtonClass, smallButtonClass } from '@/components/content/parts';
+import { HelpCard } from '@/components/help/HelpCard';
 import { Autocomplete } from '@/components/search/Autocomplete';
+import { Select } from '@/components/select/Select';
 import { duplicateStrings } from './strings';
 
 interface Page<T> { items: T[]; nextCursor: string | null; activeJobs: DuplicateJob[] }
@@ -28,7 +30,7 @@ function captionNames(codes: string[], language: 'en' | 'ar'): string {
   const captions = codes.flatMap((code) => {
     try { return names.of(code) ?? []; } catch { return []; }
   });
-  return new Intl.ListFormat(language).format(captions);
+  return formatList(language, captions);
 }
 
 function Thumbnail({ src }: { src: string | null }) {
@@ -208,13 +210,13 @@ export function DuplicateAdminBoard({ canDelete }: { canDelete: boolean }) {
         })}>{t.dismiss}</button>
       </div>
     </div> : <>
-      <div className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-surface p-4">
+      <HelpCard as="div" help="videos.duplicate-filters" className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-surface p-4 pe-12">
         <Autocomplete kind="channel" mode="pick" label={t.channel} onChange={setChannel} allowIds={false} />
         {tab === 'groups' && <>
-          <label className="space-y-1"><span className="block text-sm text-fg-muted">{t.confidence}</span>
-            <select className="min-h-11 rounded-lg border border-border bg-surface px-3" value={confidence} onChange={(event) => setConfidence(event.target.value)}>
+          <div className="space-y-1"><span className="block text-sm text-fg-muted">{t.confidence}</span>
+            <Select aria-label={t.confidence} className="min-h-11" value={confidence} onChange={(event) => setConfidence(event.target.value)}>
               <option value="">{t.anyConfidence}</option>{labels.map((label) => <option key={label} value={label}>{t[label]}</option>)}
-            </select></label>
+            </Select></div>
           <button type="button" className={button} aria-pressed={cross} onClick={() => setCross((value) => !value)}>{cross ? sameLabel : crossLabel}</button>
           {canDelete && groups?.canBulkRemove && !cross && <button type="button" disabled={busy || !!jobId} className={button} onClick={() => void perform(async () => {
             const preview = await call<{ previewId: string | null; groupCount: number; videoCount: number }>('/bulk/preview', channel ? { channelId: channel } : {});
@@ -224,12 +226,12 @@ export function DuplicateAdminBoard({ canDelete }: { canDelete: boolean }) {
             setJob(await call<DuplicateJob>('/bulk/remove', { previewId: preview.previewId }));
           })}>{t.bulk}</button>}
         </>}
-      </div>
+      </HelpCard>
       {loading && <p role="status" className={card}>{t.loading}</p>}
       {!loading && !error && !page?.items.length && !page?.nextCursor && <p className={card}>{tab === 'trash' ? t.emptyTrash : t.empty}</p>}
       {tab === 'groups' ? groups?.items.map((item) => <article key={item.id} className={`${card} grid grid-cols-[6rem_1fr] items-center gap-3 sm:grid-cols-[8rem_1fr_auto]`}>
         <Thumbnail src={item.keeper.thumbnailUrl} />
-        <div><Chip tone={item.confidence === 'exact' ? 'good' : item.confidence === 'likely' ? 'warn' : 'neutral'}>{t[item.confidence]}</Chip>
+        <div><Chip help="videos.duplicate-confidence" tone={item.confidence === 'exact' ? 'good' : item.confidence === 'likely' ? 'warn' : 'neutral'}>{t[item.confidence]}</Chip>
           <h2 className="mt-2 break-words text-lg font-semibold" dir="auto">{titleFor(item.keeper, language)}</h2>
           <ul className="mt-2 flex flex-wrap gap-2 text-sm text-fg-muted">{item.channels.map((channel) => <li key={channel.id}
             className="rounded-full border border-border px-2 py-0.5"><bdi>

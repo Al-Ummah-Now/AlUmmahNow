@@ -5,6 +5,16 @@ const videos = {
     intro: 'Every uploaded video: its processing, where it plays from, its details, and what admins can change on it.',
   },
   items: {
+    'duplicate-filters': {
+      label: 'Duplicate filters',
+      tip: 'Narrow matches by channel and confidence.',
+      body: 'Choose within-channel or cross-channel matches. On the Trash tab, you can filter by channel.',
+    },
+    'duplicate-confidence': {
+      label: 'Match confidence',
+      tip: 'Exact, likely and possible matches reflect the strength of the evidence.',
+      body: 'Exact matches share a content hash or import source. Likely and possible matches use other clues, such as upload fingerprints, titles, durations or images. Compare the videos before deciding what to keep.',
+    },
     status: {
       label: 'Video status',
       tip: 'Where the upload is: Initiated, Uploading, Processing, Ready or Failed.',
