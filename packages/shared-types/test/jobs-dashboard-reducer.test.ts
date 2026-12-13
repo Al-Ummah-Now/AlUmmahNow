@@ -40,6 +40,8 @@ test('a second delivery closes the first attempt as failed and opens the next', 
   assert.equal(end.head.attempt_seq, 2);
   assert.equal(end.head.generation, 1);
   assert.deepEqual(end.attempts.map((a) => [a.seq, a.state, a.reason]), [[1, 'failed', 'timeout'], [2, 'running', null]]);
+  assert.equal(steps[2]!.attempts[0]!.finished_ms, T + 2000, 'a try that failed is over while the job waits for the next');
+  assert.deepEqual(end.attempts.map((a) => a.finished_ms), [T + 2000, null], 'it ended when it failed, not when the next one started');
 });
 
 test('work after an end is a new run, counted again', () => {

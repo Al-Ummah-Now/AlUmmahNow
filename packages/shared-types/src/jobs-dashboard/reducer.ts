@@ -106,10 +106,10 @@ export function projectJob(head: JobHead | null, event: JobEvent): JobProjection
   const attempts: JobAttemptRow[] = [];
   // A try the source moved past without saying how it ended: the next delivery started, so it did not succeed
   if (head && attemptSeq > head.attempt_seq && isOpenJobState(head.state)) {
-    attempts.push({ job_id: job.id, seq: head.attempt_seq, generation: head.generation, attempt: head.attempt, state: newRun ? 'cancelled' : 'failed', reason: head.reason ?? (newRun ? 'replaced' : null), started_ms: head.started_ms, finished_ms: updated });
+    attempts.push({ job_id: job.id, seq: head.attempt_seq, generation: head.generation, attempt: head.attempt, state: newRun ? 'cancelled' : 'failed', reason: head.reason ?? (newRun ? 'replaced' : null), started_ms: head.started_ms, finished_ms: head.state === 'retrying' ? head.updated_ms : updated });
   }
   const firstTry = !head || newRun;
-  attempts.push({ job_id: job.id, seq: attemptSeq, generation, attempt, state: job.state, reason: next.reason, started_ms: running ? ((firstTry ? job.startedAt : null) ?? updated) : null, finished_ms: next.finished_ms });
+  attempts.push({ job_id: job.id, seq: attemptSeq, generation, attempt, state: job.state, reason: next.reason, started_ms: running ? ((firstTry ? job.startedAt : null) ?? updated) : null, finished_ms: job.state === 'retrying' ? updated : next.finished_ms });
 
   return { head: next, attempts, line: line(next, codeOf(was, next, head === null), updated, eid, next.phase, next.reason, next.progress), changed: true };
 }
