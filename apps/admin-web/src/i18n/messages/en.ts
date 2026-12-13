@@ -6,6 +6,12 @@ import help from './help.en';
 
 const en = {
   releaseNotes: {
+    technicalLabels: { github: 'GitHub release', compare: 'Compare changes', rollback: 'Rollback run', migrations: 'Migrations', deployed: 'Deployed versions' },
+    deviceProducts: { desktop: 'Desktop app', android: 'Android app', apple: 'Apple app', tools: 'Tools app', other: 'Device app' },
+    showAllJobs: 'Show all jobs ({count})',
+    recentJobs: 'Recent jobs',
+    previousJobs: 'Newer jobs',
+    moreJobs: 'Older jobs',
     rollbackReason: 'Reason (English)',
     attempts: 'Attempts {count}',
     failedReason: 'Use Retry in Errors after automatic attempts end.',

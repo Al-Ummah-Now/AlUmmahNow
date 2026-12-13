@@ -7,6 +7,7 @@ import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
 import { LocalTime } from '@/components/LocalTime';
 import { ErrorAlert, cardClass, fieldClass, linkClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
+import { formatList } from '@al-ummah/shared-types';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { formatNumber } from '@/i18n/translate';
 import { checkReleaseNotes, readReleaseNotes, saveReleaseCopy } from '@/lib/api/release-notes';
@@ -17,6 +18,10 @@ const kinds: HighlightKind[] = ['new', 'improved', 'fixed', 'security'];
 const languages = ['en', 'ar'] as const;
 const statusClasses = { live: 'text-success-fg', 'rolled-back': 'text-danger-fg', superseded: 'text-fg-muted' };
 const versionChip = 'inline-block max-w-full break-all rounded-md border border-border bg-surface-2 px-2 py-1 font-mono text-sm font-semibold';
+const deviceLabels: Record<string, 'desktop' | 'android' | 'apple' | 'tools'> = {
+  AlUmmahNowDesktop: 'desktop', AlUmmahNowAndroid: 'android', AlUmmahNowApple: 'apple', AlUmmahNowTools: 'tools',
+  desktop: 'desktop', android: 'android', apple: 'apple', tools: 'tools',
+};
 const keyOf = ({ repo, tag, product }: IndexedRelease) => `${repo}/${tag}/${product}`;
 
 function TechnicalDetails({ release }: { release: IndexedRelease }) {
@@ -24,22 +29,22 @@ function TechnicalDetails({ release }: { release: IndexedRelease }) {
   return (
     <details className="border-t border-border pt-3">
       <summary className="cursor-pointer font-medium">{t('releaseNotes.technical')}</summary>
-      <div dir="ltr" lang="en" className="mt-3 space-y-3 break-words text-left text-sm">
+      <div className="mt-3 space-y-3 break-words text-sm">
         <div className="flex flex-wrap gap-x-4">
-          <a className={linkClass} href={githubReleaseLink(release.githubUrl)}>GitHub release</a>
-          {release.compareUrl !== release.githubUrl && <a className={linkClass} href={githubReleaseLink(release.compareUrl)}>Compare changes</a>}
-          {release.rollbackUrl && <a className={linkClass} href={githubReleaseLink(release.rollbackUrl)}>Rollback run</a>}
+          <a className={linkClass} href={githubReleaseLink(release.githubUrl)}>{t('releaseNotes.technicalLabels.github')}</a>
+          {release.compareUrl !== release.githubUrl && <a className={linkClass} href={githubReleaseLink(release.compareUrl)}>{t('releaseNotes.technicalLabels.compare')}</a>}
+          {release.rollbackUrl && <a className={linkClass} href={githubReleaseLink(release.rollbackUrl)}>{t('releaseNotes.technicalLabels.rollback')}</a>}
         </div>
-        {!!release.technical.length && <ul className="list-disc space-y-1 ps-5">
+        {!!release.technical.length && <ul dir="ltr" lang="en" className="list-disc space-y-1 ps-5 text-left">
           {release.technical.map((item) => <li key={item.pr}><a className={linkClass} href={githubReleaseLink(item.url)}>#{item.pr} {item.title}</a> <span className="text-fg-muted">({item.area})</span></li>)}
         </ul>}
-        {!!release.migrations.length && <div><h3 className="font-semibold">Migrations</h3>
-          <ul>{release.migrations.map((migration) => <li key={migration}><code>{migration}</code></li>)}</ul>
+        {!!release.migrations.length && <div><h3 className="font-semibold">{t('releaseNotes.technicalLabels.migrations')}</h3>
+          <ul dir="ltr" lang="en" className="text-left">{release.migrations.map((migration) => <li key={migration}><code>{migration}</code></li>)}</ul>
         </div>}
-        {!!release.deployed.length && <div><h3 className="font-semibold">Deployed versions</h3>
-          <ul>{release.deployed.map((item) => <li key={item.worker}><code>{item.worker} {item.version}</code></li>)}</ul>
+        {!!release.deployed.length && <div><h3 className="font-semibold">{t('releaseNotes.technicalLabels.deployed')}</h3>
+          <ul dir="ltr" lang="en" className="text-left">{release.deployed.map((item) => <li key={item.worker}><code>{item.worker} {item.version}</code></li>)}</ul>
         </div>}
-        {release.historicalBody && <p className="whitespace-pre-line">{release.historicalBody}</p>}
+        {release.historicalBody && <p dir="ltr" lang="en" className="whitespace-pre-line text-left">{release.historicalBody}</p>}
       </div>
     </details>
   );
@@ -122,6 +127,13 @@ export function ReleaseNotes() {
   const [tag, setTag] = useState('');
   const targetRepo = params.get('repo') ?? '';
   const targetApp = params.get('app') ?? '';
+  const jobsPage = params.get('jobsPage') ?? '';
+  const jobsHref = (next?: number) => {
+    const nextParams = new URLSearchParams(params.toString());
+    if (next === undefined) nextParams.delete('jobsPage');
+    else nextParams.set('jobsPage', String(next));
+    return `/release-notes?${nextParams}#release-index-jobs`;
+  };
   const job = params.get('job') ?? '';
 
   useEffect(() => {
@@ -143,7 +155,7 @@ export function ReleaseNotes() {
     setLoading(true);
     setFailed(false);
     try {
-      const result = await readReleaseNotes({ product: tab, q: query, tag, repo: targetRepo, app: targetApp, job, ...(platform ? { platform } : {}), offset: String(offset) });
+      const result = await readReleaseNotes({ product: tab, q: query, tag, repo: targetRepo, app: targetApp, job, jobsPage, ...(platform ? { platform } : {}), offset: String(offset) });
       if (id !== request.current) return;
       if (result.ok) {
         setPage((old) => offset && old ? { ...result.data, releases: [...old.releases, ...result.data.releases] } : result.data);
@@ -158,7 +170,7 @@ export function ReleaseNotes() {
     return () => { request.current += 1; };
     // Requests are keyed by the visible filters and link target.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, query, platform, refresh, tag, targetRepo, targetApp, job]);
+  }, [tab, query, platform, refresh, tag, targetRepo, targetApp, job, jobsPage]);
 
   useEffect(() => {
     if (loading || !focusTag.current) return;
@@ -240,7 +252,8 @@ export function ReleaseNotes() {
             <Link href={releaseHref(release)} className={`${linkClass} w-fit text-xl font-semibold`}><bdi dir="ltr" className={versionChip}>{release.tag}</bdi></Link>
             <LocalTime value={release.publishedAt} withTime className="text-sm text-fg-muted" />
             {release.repo !== 'AlUmmahNow' && <p className="text-sm text-fg-muted">
-              <bdi>{release.repo}</bdi>{release.platforms?.map((name) => <span key={name} className="ms-2">{t(`releaseNotes.platforms.${name}`)}</span>)}
+              <span className="block font-semibold">{t(`releaseNotes.deviceProducts.${deviceLabels[release.product] ?? deviceLabels[release.repo] ?? 'other'}`)}</span>
+              {!!release.platforms?.length && <span>{formatList(locale, release.platforms.map((name) => t(`releaseNotes.platforms.${name}`)))}</span>}
             </p>}
           </div>
           <Tip help="release-notes.status"><span className={`rounded-full border border-border px-3 py-1 text-sm font-semibold ${statusClasses[release.status]}`}>{t(`releaseNotes.status.${release.status}`)}</span></Tip>
@@ -264,7 +277,7 @@ export function ReleaseNotes() {
     })}
     {page?.next !== null && page?.next !== undefined && <button className={`${secondaryButtonClass} justify-self-start`} disabled={loading}
       onClick={() => void load(page.next!)}>{t('releaseNotes.more')}</button>}
-    {page && <HelpCard help="release-notes.jobs" className={cardClass}><details open={job ? true : undefined}>
+    {page && <HelpCard id="release-index-jobs" help="release-notes.jobs" className={cardClass}><details open={job || jobsPage ? true : undefined}>
       <summary className="cursor-pointer font-semibold">{t('releaseNotes.jobs')}</summary>
       <ul className="mt-3 divide-y divide-border">
         {page.jobs.map((entry) => <li key={entry.id} className="py-2">
@@ -293,7 +306,15 @@ export function ReleaseNotes() {
         </li>)}
       </ul>
       {!page.jobs.length && <p className="mt-3 text-fg-muted">{t('releaseNotes.noJobs')}</p>}
-      <Link className={linkClass} href="/errors">{t('nav.errors')}</Link>
+      <div className="mt-3 flex flex-wrap gap-4">
+        {!jobsPage && page.jobCount > page.jobs.length && <Link className={linkClass} href={jobsHref(0)}>{t('releaseNotes.showAllJobs', { count: formatNumber(page.jobCount, locale) })}</Link>}
+        {jobsPage && <>
+          <Link className={linkClass} href={jobsHref()}>{t('releaseNotes.recentJobs')}</Link>
+          {Number(jobsPage) > 0 && <Link className={linkClass} href={jobsHref(Math.max(0, Number(jobsPage) - 25))}>{t('releaseNotes.previousJobs')}</Link>}
+          {page.nextJobs !== null && <Link className={linkClass} href={jobsHref(page.nextJobs)}>{t('releaseNotes.moreJobs')}</Link>}
+        </>}
+        <Link className={linkClass} href="/errors">{t('nav.errors')}</Link>
+      </div>
     </details></HelpCard>}
   </div>;
 }

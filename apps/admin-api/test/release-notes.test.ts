@@ -33,3 +33,33 @@ test('does not index or announce a bare tag with no production release asset', a
   assert.equal(await db.prepare('SELECT tag FROM release_notes').first(), null);
   assert.equal(await db.prepare('SELECT event_key FROM admin_notifications').first(), null);
 });
+
+test('caps inline indexing jobs and displays only logs from the current attempt', async () => {
+  const { Hono } = await import('hono');
+  const { default: router } = await import('../src/routers/release-notes.router');
+  const { sqliteD1 } = await import('./d1-sqlite');
+  const db = sqliteD1();
+  const app = new Hono<{ Variables: { auth: { userId: string; roles: string[] } } }>();
+  app.use('*', async (c, next) => { c.set('auth', { userId: 'test', roles: ['Admin'] }); await next(); });
+  app.route('/', router);
+  const now = new Date().toISOString();
+  for (let index = 0; index < 9; index++) {
+    await db.prepare(`INSERT INTO release_notes_jobs (id, revision, state, attempt, updated_at) VALUES (?, 'fixture', 'failed', 2, ?)`)
+      .bind(`job-${index}`, now).run();
+  }
+  for (const [state, attempt, reason] of [['failed', 2, 'old execution'], ['retrying', 1, 'old attempt'], ['running', 2, null], ['failed', 2, 'current failure']] as const) {
+    await db.prepare('INSERT INTO release_notes_job_log (job_id, state, attempt, reason, created_at) VALUES (?, ?, ?, ?, ?)')
+      .bind('job-8', state, attempt, reason, now).run();
+  }
+  const read = async (query: string) => {
+    const response = await app.request(`/?${query}`, {}, { REPORTS_DB: db });
+    assert.equal(response.status, 200);
+    return (await response.json()).result;
+  };
+  const preview = await read('job=job-8');
+  assert.equal(preview.jobCount, 9);
+  assert.equal(preview.jobs.length, 5);
+  assert.equal(preview.jobs[0].id, 'job-8');
+  assert.deepEqual(preview.jobs[0].logs.map((log: { reason: string | null }) => log.reason), ['current failure', null]);
+  assert.equal((await read('jobsPage=0')).jobs.length, 9);
+});

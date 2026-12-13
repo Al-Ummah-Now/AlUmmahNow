@@ -34,6 +34,7 @@
  *
  * State is in memory and dies with the stack, like every other piece of local state.
  */
+import { fakeReleaseNotes } from './fake-release-notes.ts';
 import { registerSocialFakes, socialControl } from './fake-social.ts';
 import { execFileSync } from 'node:child_process';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -599,6 +600,8 @@ export function registerFakes(): void {
   FAKES.set('www.googleapis.com', youtubeApi);
   FAKES.set('youtube.googleapis.com', youtubeApi);
   FAKES.set('i.ytimg.com', ytimg);
+  FAKES.set('github.com', fakeReleaseNotes);
+  FAKES.set('api.github.com', fakeReleaseNotes);
   registerSocialFakes(FAKES);
 }
 

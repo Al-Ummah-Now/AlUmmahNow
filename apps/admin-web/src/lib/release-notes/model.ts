@@ -29,6 +29,8 @@ export interface ReleaseNotesPage {
   releases: IndexedRelease[];
   platforms: AppConfigPlatform[];
   next: number | null;
+  jobCount: number;
+  nextJobs: number | null;
   jobs: (Omit<JobLog, 'createdAt' | 'reason'> & { id: string; tag: string | null; product: 'site-admin' | 'devices' | 'scan' | 'android' | 'apple' | 'desktop' | 'tools'; failureKind: 'unknown' | 'rateLimit' | 'upstream' | 'invalidNotes' | 'queue'; nextRetryAt: string | null; logs: JobLog[] })[];
 }
 

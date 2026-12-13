@@ -61,13 +61,24 @@ app.get('/', async (c) => {
     .bind(...bindings, platform ?? null, platform ?? null, term, term, tag, targetRepo, targetRepo, targetApp, targetApp, limit + 1, offset)
     .all<{ repo: string; tag: string; product: string; published_at: string; status: string; payload: string; editorial: string | null }>();
   const rows = result.results ?? [];
-  const [platforms, jobs] = await Promise.all([
+  const jobParam = c.req.query('jobsPage');
+  const allJobs = Boolean(jobParam);
+  const jobsOffset = Number(jobParam ?? 0);
+  if (!Number.isSafeInteger(jobsOffset) || jobsOffset < 0) return apiError(c, 400, 'bad_request');
+  const targetJob = c.req.query('job')?.slice(0, 160) ?? '';
+  const [platforms, jobs, jobCount] = await Promise.all([
     tab === 'devices' ? db.prepare("SELECT DISTINCT p.value AS platform FROM release_notes, json_each(payload, '$.platforms') p ORDER BY p.value").all<{ platform: string }>() : null,
     db.prepare(`SELECT j.id, j.repo, j.tag, j.state, j.attempt, j.reason, j.updated_at,
       (SELECT json_group_array(json(log.entry)) FROM
         (SELECT json_object('state', state, 'attempt', attempt, 'reason', reason, 'createdAt', created_at) AS entry
-         FROM release_notes_job_log WHERE job_id = j.id ORDER BY seq DESC LIMIT 12) log) AS logs
-      FROM release_notes_jobs j ORDER BY (j.id = ?) DESC, (j.id = 'scan') DESC, j.updated_at DESC LIMIT 12`).bind(c.req.query('job')?.slice(0, 160) ?? '').all<{ repo: string | null; state: string; attempt: number; reason: string | null; updated_at: string; logs: string }>(),
+         FROM release_notes_job_log WHERE job_id = j.id AND attempt = j.attempt
+           AND seq >= COALESCE((SELECT MAX(seq) FROM release_notes_job_log WHERE job_id = j.id AND state = 'running'), 0)
+         ORDER BY seq DESC LIMIT 12) log) AS logs
+      FROM release_notes_jobs j
+      WHERE (? OR j.id = ? OR j.id = 'scan' OR j.state <> 'succeeded')
+      ORDER BY (j.id = ?) DESC, (j.id = 'scan') DESC, j.updated_at DESC, j.id LIMIT ? OFFSET ?`)
+      .bind(Number(allJobs), targetJob, targetJob, allJobs ? 26 : 5, jobsOffset).all<{ repo: string | null; state: string; attempt: number; reason: string | null; updated_at: string; logs: string }>(),
+    db.prepare('SELECT COUNT(*) AS count FROM release_notes_jobs').first<{ count: number }>(),
   ]);
   return c.json({ success: true, result: {
     releases: rows.slice(0, limit).map(({ payload, editorial: edit, published_at, ...row }) => ({
@@ -75,7 +86,9 @@ app.get('/', async (c) => {
     })),
     next: rows.length > limit ? offset + limit : null,
     platforms: platforms?.results?.map(({ platform }) => platform) ?? [],
-    jobs: jobs.results?.map(({ logs, reason, ...job }) => ({
+    jobCount: jobCount?.count ?? 0,
+    nextJobs: allJobs && (jobs.results?.length ?? 0) > 25 ? jobsOffset + 25 : null,
+    jobs: jobs.results?.slice(0, allJobs ? 25 : 5).map(({ logs, reason, ...job }) => ({
       ...job,
       product: job.repo ? jobProducts[job.repo] ?? 'devices' : 'scan',
       failureKind: failureKind(reason),

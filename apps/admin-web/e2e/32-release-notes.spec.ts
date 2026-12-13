@@ -15,9 +15,15 @@ test.describe('Videos admin release notes', () => {
   test.use({ storageState: storageStatePath('superadmin'), contextOptions: { reducedMotion: 'reduce' } });
   test('shows a linked release, its technical record, editorial copy and indexing history', async ({ page }) => {
     test.setTimeout(120_000);
+    await page.goto('/release-notes');
+    await page.getByRole('button', { name: 'Check now' }).click();
+    await expect.poll(async () => (await sql("SELECT COUNT(*) AS count FROM release_notes WHERE repo = 'AlUmmahNow' AND tag = 'v2026.11.01' AND json_extract(payload, '$.technical[0].pr') = 471"))[0]?.count).toBe(2);
     const tag = 'v-test-' + crypto.randomUUID().slice(0, 8);
     const at = new Date().toISOString();
     const job = 'AlUmmahNow:' + tag;
+    const historicJobs = Array.from({ length: 6 }, (_, i) => ({
+      id: `${job}:archive-${i}`, tag: `v2026.11.0${i + 2}`,
+    }));
     const notes = {
       summary: { en: 'Finding releases is easier.', ar: 'أصبح العثور على الإصدارات أسهل.' },
       highlights: [{ en: 'Search now finds release summaries.', ar: 'يعثر البحث الآن على ملخصات الإصدارات.', kind: 'improved' }],
@@ -35,8 +41,10 @@ test.describe('Videos admin release notes', () => {
         ('AlUmmahNowDesktop', ${quote(tag)}, 'studio', ${quote(at)}, 'superseded', ${quote(JSON.stringify(device))});
       INSERT INTO release_notes_jobs (id, repo, tag, revision, state, attempt, reason, updated_at)
         VALUES (${quote(job)}, 'AlUmmahNow', ${quote(tag)}, 'test', 'failed', 5, 'GitHub returned HTTP 503', ${quote(at)});
+      INSERT INTO release_notes_jobs (id, repo, tag, revision, state, attempt, reason, updated_at) VALUES
+        ${historicJobs.map(({ id, tag: oldTag }) => `(${quote(id)}, 'AlUmmahNow', ${quote(oldTag)}, 'test', 'failed', 5, 'GitHub returned HTTP 429', ${quote(at)})`).join(',')};
       INSERT INTO release_notes_job_log (job_id, state, attempt, reason, created_at)
-        VALUES (${quote(job)}, 'retrying', 4, 'GitHub returned HTTP 503', ${quote(at)});
+        VALUES (${quote(job)}, 'failed', 5, 'GitHub returned HTTP 503', ${quote(at)});
       INSERT INTO admin_notifications (event_key, category, detail, href, created_at) VALUES (
         ${quote('test:' + tag)}, 'releases', ${quote(JSON.stringify({ product: 'admin', repo: 'AlUmmahNow', tag, count: 1 }))},
         ${quote('/release-notes?product=admin#' + tag)}, ${quote(at)});
@@ -80,6 +88,8 @@ test.describe('Videos admin release notes', () => {
         await screenshot('release');
         await card.getByText(ar ? 'التفاصيل الفنية' : 'Technical details', { exact: true }).click();
         await expect(card.getByRole('link', { name: '#2509 Index release summaries' })).toBeVisible();
+        await expect(card.getByRole('link', { name: ar ? 'الإصدار على غيت هب' : 'GitHub release' })).toBeVisible();
+        await expect(card.getByRole('link', { name: '#2509 Index release summaries' }).locator('xpath=ancestor::ul')).toHaveAttribute('dir', 'ltr');
         await screenshot('technical');
         await card.getByRole('button', { name: ar ? 'عدّل الملخص وأبرز التغييرات' : 'Edit summary and highlights' }).click();
         await expect(card.getByRole('textbox', { name: ar ? 'الملخص بالعربية' : 'Arabic summary' })).toBeVisible();
@@ -113,6 +123,9 @@ test.describe('Videos admin release notes', () => {
         }
         await page.goto(`/release-notes?product=devices&repo=AlUmmahNowDesktop&app=studio&job=${encodeURIComponent(job)}#${tag}`);
         await expect(page.getByText(device.summary[locale], { exact: true })).toBeVisible();
+        await expect(page.getByText(ar ? 'تطبيق سطح المكتب' : 'Desktop app', { exact: true })).toBeVisible();
+        await expect(page.getByText(ar ? 'ويندوز ولينكس' : 'Windows and Linux', { exact: true })).toBeVisible();
+        await expect(page.getByText(ar ? 'حلّ محله إصدار أحدث' : 'Superseded', { exact: true })).toBeVisible();
         const jobRow = page.locator('summary').filter({ hasText: tag }).locator('..');
         await expect(jobRow.getByText(ar ? 'تعذّر الوصول إلى مصدر الإصدار.' : 'The release source could not be reached.', { exact: false })).toBeVisible();
         await expect(jobRow.getByText('GitHub returned HTTP 503', { exact: true })).not.toBeVisible();
@@ -120,19 +133,27 @@ test.describe('Videos admin release notes', () => {
         await jobRow.getByText(ar ? 'السجلات' : 'Logs', { exact: true }).click();
         await expect(jobRow.getByText('GitHub returned HTTP 503', { exact: true })).toBeVisible();
         await screenshot('job-logs');
+        const jobsPanel = page.locator('#release-index-jobs');
+        await expect(jobsPanel.locator(':scope > details > ul > li')).toHaveCount(5);
+        await jobsPanel.getByRole('link', { name: ar ? /^اعرض كل المهام/ : /^Show all jobs/ }).click();
+        await expect(jobsPanel.locator(':scope > details > ul > li').nth(5)).toBeVisible();
+        await screenshot('all-jobs');
+        await jobsPanel.getByRole('link', { name: ar ? 'المهام الأخيرة' : 'Recent jobs' }).click();
         const search = page.getByRole('searchbox');
         await search.fill('no results ' + tag);
         await search.press('Enter');
         await expect(page.getByText(ar ? 'لم يُعثر على إصدارات.' : 'No releases found.')).toBeVisible();
         await screenshot('empty');
-        await page.goto('/notifications');
-        await expect(page.getByRole('link').filter({ hasText: tag }).first()).toBeVisible();
-        await screenshot('notification');
+        await page.getByRole('button', { name: ar ? /^الإشعارات/ : /^Notifications/, exact: false }).click();
+        const notice = page.getByRole('link').filter({ hasText: tag });
+        await expect(notice).toBeVisible();
+        await expect(notice.locator('bdi')).toHaveAttribute('dir', 'ltr');
+        if (shotRoot) await page.screenshot({ path: join(shotRoot, `AlUmmahNow-admin-notification-${locale}-${size}-${theme}.png`), animations: 'disabled' });
       }
     } finally {
       await sql(`
         DELETE FROM admin_notifications WHERE event_key = ${quote('test:' + tag)};
-        DELETE FROM release_notes_jobs WHERE id = ${quote(job)};
+        DELETE FROM release_notes_jobs WHERE id IN (${[job, ...historicJobs.map(({ id }) => id)].map(quote).join(',')});
         DELETE FROM release_notes WHERE tag = ${quote(tag)};
         DELETE FROM site_settings_log WHERE key = ${quote('release-notes:AlUmmahNow:' + tag + ':admin')};
       `);

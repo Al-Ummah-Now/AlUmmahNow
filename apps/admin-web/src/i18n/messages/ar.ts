@@ -4,6 +4,12 @@ import help from './help.ar';
 /** Arabic UI strings for the admin panel. */
 const ar: Messages = {
   releaseNotes: {
+    technicalLabels: { github: 'الإصدار على غيت هب', compare: 'قارن التغييرات', rollback: 'عملية التراجع', migrations: 'ترحيلات قاعدة البيانات', deployed: 'الإصدارات المنشورة' },
+    deviceProducts: { desktop: 'تطبيق سطح المكتب', android: 'تطبيق أندرويد', apple: 'تطبيق آبل', tools: 'تطبيق الأدوات', other: 'تطبيق الأجهزة' },
+    showAllJobs: 'اعرض كل المهام ({count})',
+    recentJobs: 'المهام الأخيرة',
+    previousJobs: 'مهام أحدث',
+    moreJobs: 'مهام أقدم',
     rollbackReason: 'السبب (بالإنجليزية)',
     attempts: 'عدد المحاولات {count}',
     failedReason: 'أعد المحاولة من صفحة الأخطاء بعد انتهاء المحاولات التلقائية.',
