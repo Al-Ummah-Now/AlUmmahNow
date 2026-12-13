@@ -39,6 +39,8 @@ export type ContentKind =
   | 'captions-settings'
   /** A transcription or translation job (id = job id; 'duplicates' for the bulk Cancel duplicates). */
   | 'caption-job'
+  /** A background job on Operations → Jobs (id = its projection id): its log exported, or retried or cancelled there. */
+  | 'job'
   /** A Short suggestion run or a Shorts export retried or cancelled from Operations → Shorts jobs (id = suggest:<run id> or extract:<export id>). */
   | 'shorts-job'
   /** Payments (wiki AUN-SUBS): a provider's settings or credentials (id = provider; never the value). */

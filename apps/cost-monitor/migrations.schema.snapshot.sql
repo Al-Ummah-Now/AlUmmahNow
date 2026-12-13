@@ -9,6 +9,7 @@
 --   apps/cost-monitor/migrations/0007_containers_account_usage.sql
 --   apps/cost-monitor/migrations/0008_costs_accuracy.sql
 --   apps/cost-monitor/migrations/0009_cost_job_progress.sql
+--   apps/cost-monitor/migrations/0010_job_outbox.sql
 
 CREATE TABLE cf_account_usage_daily (day TEXT NOT NULL, metric_id TEXT NOT NULL, metric_name TEXT NOT NULL, meter TEXT, quantity REAL NOT NULL, unit TEXT, updated_at TEXT NOT NULL, PRIMARY KEY (day, metric_id));
 CREATE TABLE cf_ai_usage_daily (day TEXT NOT NULL, account_id TEXT NOT NULL, model TEXT NOT NULL, neurons REAL NOT NULL DEFAULT 0, requests REAL NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, PRIMARY KEY (day, account_id, model));
@@ -24,6 +25,7 @@ CREATE TABLE cost_product_daily (day TEXT NOT NULL, env TEXT NOT NULL CHECK (env
 CREATE TABLE cost_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT, updated_at TEXT NOT NULL);
 CREATE TABLE cost_source_days (source TEXT NOT NULL, account_id TEXT NOT NULL DEFAULT '', day TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('measured', 'final', 'no_access')), credential TEXT, reason TEXT, permission TEXT, detail TEXT, updated_at TEXT NOT NULL, PRIMARY KEY (source, account_id, day));
 CREATE TABLE d1_account_storage (hour TEXT PRIMARY KEY, bytes REAL NOT NULL, databases INTEGER NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE job_outbox (seq INTEGER PRIMARY KEY, src TEXT NOT NULL, id TEXT NOT NULL, op TEXT NOT NULL CHECK (op IN ('u', 'd')), snap TEXT, at INTEGER NOT NULL);
 CREATE TABLE ops_alerts (key TEXT PRIMARY KEY, rule_id TEXT NOT NULL, resource_id TEXT NOT NULL, env TEXT NOT NULL, value REAL, opened_at TEXT NOT NULL, last_seen_at TEXT NOT NULL);
 CREATE TABLE ops_cost_alerts (key TEXT PRIMARY KEY, value REAL, opened_at TEXT NOT NULL, last_seen_at TEXT NOT NULL);
 CREATE TABLE ops_daily (day TEXT NOT NULL, resource_id TEXT NOT NULL, kind TEXT NOT NULL, env TEXT NOT NULL, name TEXT NOT NULL, requests REAL, errors REAL, cpu_p50 REAL, cpu_p99 REAL, latency_p50 REAL, latency_p99 REAL, reads REAL, writes REAL, bytes REAL, stored_bytes REAL, objects REAL, backlog_avg REAL, backlog_max REAL, cost_usd REAL, updated_at TEXT NOT NULL, gb_seconds REAL, cpu_ms REAL, kv_lists REAL, kv_deletes REAL, log_events REAL, logpush_requests REAL, rows_read REAL, rows_written REAL, deletes REAL, sql_stored_bytes REAL, image_transforms REAL, PRIMARY KEY (day, resource_id));
@@ -44,3 +46,7 @@ CREATE INDEX idx_ops_alerts_rule ON ops_alerts (rule_id);
 CREATE INDEX idx_ops_daily_env_kind_day ON ops_daily (env, kind, day);
 CREATE INDEX idx_ops_hourly_env_kind_hour ON ops_hourly (env, kind, hour);
 CREATE INDEX idx_ops_thresholds_metric ON ops_thresholds (metric);
+CREATE TRIGGER job_outbox_cost_mail_added AFTER INSERT ON cost_alert_deliveries BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('cost_mail', NEW.fingerprint || '|' || NEW.user_id, 'u', json_object('fingerprint', NEW.fingerprint, 'user_id', NEW.user_id, 'status', NEW.status, 'error', substr(NEW.error, 1, 200), 'created_at', NEW.created_at, 'updated_at', NEW.updated_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_cost_mail_changed AFTER UPDATE ON cost_alert_deliveries WHEN OLD.status IS NOT NEW.status BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('cost_mail', NEW.fingerprint || '|' || NEW.user_id, 'u', json_object('fingerprint', NEW.fingerprint, 'user_id', NEW.user_id, 'status', NEW.status, 'error', substr(NEW.error, 1, 200), 'created_at', NEW.created_at, 'updated_at', NEW.updated_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_cost_added AFTER INSERT ON cost_job_progress BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('cost', NEW.id, 'u', json_object('job', NEW.job, 'day', NEW.day, 'status', NEW.status, 'done', NEW.done, 'total', NEW.total, 'attempts', NEW.attempts, 'detail', substr(NEW.detail, 1, 200), 'queued_at', NEW.queued_at, 'started_at', NEW.started_at, 'finished_at', NEW.finished_at, 'updated_at', NEW.updated_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_cost_changed AFTER UPDATE ON cost_job_progress WHEN OLD.status IS NOT NEW.status OR OLD.attempts IS NOT NEW.attempts OR (NEW.total > 0 AND OLD.done * 10 / NEW.total IS NOT NEW.done * 10 / NEW.total) BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('cost', NEW.id, 'u', json_object('job', NEW.job, 'day', NEW.day, 'status', NEW.status, 'done', NEW.done, 'total', NEW.total, 'attempts', NEW.attempts, 'detail', substr(NEW.detail, 1, 200), 'queued_at', NEW.queued_at, 'started_at', NEW.started_at, 'finished_at', NEW.finished_at, 'updated_at', NEW.updated_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
