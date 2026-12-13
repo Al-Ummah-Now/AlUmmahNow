@@ -249,3 +249,5 @@ export * from './studio-timeline.ts';
 export * from './discovery-visibility';
 
 export * from './web-version';
+
+export * from './jobs-dashboard/index.ts';

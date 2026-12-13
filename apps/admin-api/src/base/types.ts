@@ -1,4 +1,5 @@
 import { Context } from 'hono';
+import type { JobsQueueMessage } from '@al-ummah/shared-types';
 import { D1Database } from '../lib/types';
 
 /**
@@ -43,6 +44,8 @@ export interface AdminBindings {
   // Queue
   queue: any;
   RELEASE_NOTES_QUEUE?: Queue<{ id: string; revision: string }>;
+  /** The jobs dashboard's projection, actions and sweep (lib/jobs-dashboard/queue.ts) */
+  JOBS_QUEUE?: Queue<JobsQueueMessage>;
   /** api-videos' processing-check queue: starts Short/video format backfill runs */
   PROCESSING_CHECK_QUEUE?: Queue;
 

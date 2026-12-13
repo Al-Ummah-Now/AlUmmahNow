@@ -315,6 +315,13 @@ export const BUILTIN_RETRIES: Record<string, (env: AdminBindings, args: Record<s
     if (!out.queued) return { ok: true, status: 'resolved', result: out.skipped ? `Nothing you may retry (${out.skipped} need their own permission)` : 'Nothing left to retry' };
     return { ok: true, status: 'resolved', result: `Queued ${out.queued} again` };
   },
+  /** Reads what the jobs dashboard could not read before (lib/jobs-dashboard/queue.ts); a new failure flags it again. */
+  'jobs-projection': async (env) => {
+    const { retryProjection } = await import('./jobs-dashboard/queue');
+    const out = await retryProjection(env);
+    if (!out.ok) return { ok: false, status: 'open', result: 'The jobs queue is not bound here' };
+    return { ok: true, status: 'resolved', result: out.requeued ? `Queued ${out.requeued} again` : 'Reading again' };
+  },
   /** Runs a cost-monitor job that gave up again (COST-1, apps/cost-monitor src/jobs.ts): queued on its own queue. */
   'cost-job': async (env, args) => {
     // Every job cost-monitor flags (shared-types COST_JOB_KINDS; ai and plans flag too)

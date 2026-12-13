@@ -1,4 +1,6 @@
 import releaseNotesRouter from './routers/release-notes.router';
+import { consumeJobs, isJobsQueue } from './lib/jobs-dashboard/queue';
+import { scheduleJobReads } from './lib/jobs-dashboard/project';
 import { consumeReleaseNotes, isReleaseNotesQueue, requestReleaseScan } from './lib/release-notes-index';
 import { sendHourlyAdminNotifications } from './lib/admin-notification-email';
 import { errorIngestSealed, writeFreezeResponse } from './lib/write-freeze';
@@ -62,6 +64,7 @@ import translateRouter from './routers/translate.router';
 import emailTemplatesRouter from './routers/emailTemplates.router';
 import appConfigRouter from './routers/appConfig.router';
 import opsRouter from './routers/ops.router';
+import jobsRouter from './routers/jobs.router';
 import abuseRouter from './routers/abuse.router';
 import vitalsRouter from './routers/vitals.router';
 import statusRouter from './routers/status.router';
@@ -358,6 +361,8 @@ app.route('/api/translate', translateRouter);
 app.route('/api/email-templates', emailTemplatesRouter);
 app.route('/api/app-config', appConfigRouter);
 
+// Operations → Jobs (docs/admin/JOBS-DASHBOARD.md): before /api/ops, whose routes also need the costs database
+app.route('/api/ops/jobs', jobsRouter);
 // Platform analytics (Operations page, docs/admin/LIVE_OPS.md): reads apps/cost-monitor's rollups; ops:read / ops:manage
 app.route('/api/ops', opsRouter);
 // Costs page (COST-1): connections, alert settings, opt-in alert emails, the cost dashboard
@@ -414,6 +419,7 @@ app.get('/health', (c) => {
  * Cron (wrangler triggers.crons):
  *   - every 5 minutes: queue status reads of open requests to auth (lib/authModerationQueue.ts)
  *     and of open invites (lib/invites.ts); fill the name copies of new reports (lib/moderation/reportMeta.ts)
+ *   - every 5 minutes: the jobs dashboard's outboxes are read (lib/jobs-dashboard/project.ts); daily, jobs finished 30 days ago are dropped
  *   - every 5 minutes: purge runs left open move on (lib/retention-purge.ts resumeStalePurgeRuns)
  *   - 03:17 UTC daily: the errors purge run (error data, bundles, old source maps; lib/retention-purge.ts), workflow history
  *   - hourly (the 5-minute tick at the top of each UTC hour): the needs-action sweep (lib/errors-sweep.ts), the restorable purge run (lib/retention-purge.ts), the only hard
@@ -430,6 +436,9 @@ async function scheduled(controller: ScheduledController, env: AdminBindings, ct
     ctx.waitUntil(recordDiscoveryWriter(env.global_settings, 'admin-api', env.CF_VERSION_METADATA?.id).catch(error =>
       logger.error('[Discovery] Writer readiness failed', { error: String(error) })));
   }
+  // The jobs dashboard reads every outbox each tick, in case a producer's poke was lost; its 30-day sweep runs daily.
+  // Both only queue the work (lib/jobs-dashboard/queue.ts)
+  ctx.waitUntil(scheduleJobReads(env, controller.cron === '17 3 * * *').catch((error) => logger.error('[Jobs] Reads not scheduled', { error: String(error) })));
   // Fresh: every cleanup uses the window saved now, not one this isolate read earlier
   await loadRetention(env.global_settings as RetentionBucket, Date.now(), true);
   if (controller.cron === '17 3 * * *') {
@@ -548,12 +557,14 @@ async function scheduled(controller: ScheduledController, env: AdminBindings, ct
  *   - status page subscriptions: confirmations, incident fan-out, deliveries (lib/status-notify.ts)
  *   - requests to auth: auth-moderation-requests[-env] and its DLQ (lib/authModerationQueue.ts)
  *   - error ingest and its DLQ: al-ummah-now-errors[-dlq][-env] (endpoints/errors/ErrorsIngest.ts)
+ *   - the jobs dashboard and its DLQ: al-ummah-now-jobs[-dlq][-env] (lib/jobs-dashboard/queue.ts)
  */
 function queue(batch: { queue: string; messages: readonly QueueMessageLike<ContactMailJob>[] }, env: AdminBindings): Promise<void> {
   return runWithErrorTrail({ job: batchJob(batch as never) }, () => handleQueueBatch(batch, withDiscoveryVisibilityWrites(env)));
 }
 
 async function handleQueueBatch(batch: { queue: string; messages: readonly QueueMessageLike<ContactMailJob>[] }, env: AdminBindings): Promise<void> {
+  if (isJobsQueue(batch.queue)) return consumeJobs(batch, env);
   if (isReleaseNotesQueue(batch.queue)) return consumeReleaseNotes(batch as unknown as Parameters<typeof consumeReleaseNotes>[0], env);
   await loadRetention(env.global_settings as RetentionBucket); // the error ingest's stale-version rule
   if (/(^|-)contact-mail(-|$)/.test(batch.queue)) return contactMailConsumer(batch, env);
