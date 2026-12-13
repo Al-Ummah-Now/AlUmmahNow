@@ -5,6 +5,7 @@ import { backoffSeconds, type QueueMessageLike } from './contact-mail-queue';
 import { callVideosInternal } from './processing/videosProcessing';
 import { resolveActionItems } from './errors-store';
 import legacy from './release-notes-legacy';
+import { historicalReleaseCopy } from './release-notes-history';
 import { logger } from './logger';
 import { github, parseReleaseFeed, releaseAsset, releasePulls, releaseRepos, releaseTag, releaseText, type ReleaseRepo, type ReleaseSource, type ReleaseProduct } from './release-notes-source';
 
@@ -74,11 +75,25 @@ async function fingerprint(body: string) {
 async function discover(env: AdminBindings) {
   const db = env.REPORTS_DB;
   const legacyKey = 'AlUmmahNow-workflow';
+  const archivedCopyKey = 'AlUmmahNow-editorial-history';
+  const copyCursor = await db.prepare('SELECT page FROM release_notes_backfill WHERE repo = ?').bind(archivedCopyKey).first<{ page: number }>();
+  const copyStart = copyCursor?.page ?? 0;
+  const copyPage = legacy.slice(copyStart, copyStart + 8);
+  if (copyPage.length) {
+    const copyUpdates = copyPage.flatMap(({ tag }) => ['site', 'admin'].flatMap((product) => {
+      const copy = historicalReleaseCopy(tag, product);
+      if (!copy) return [];
+      return [db.prepare("UPDATE release_notes SET payload = json_remove(json_patch(payload, ?), '$.historicalBody') WHERE repo = 'AlUmmahNow' AND tag = ? AND product = ?")
+        .bind(JSON.stringify(copy), tag, product)];
+    }));
+    await db.batch([...copyUpdates, db.prepare(`INSERT INTO release_notes_backfill (repo, page) VALUES (?, ?)
+      ON CONFLICT (repo) DO UPDATE SET page = MAX(page, excluded.page)`).bind(archivedCopyKey, copyStart + copyPage.length)]);
+  }
   const cursor = await db.prepare('SELECT page FROM release_notes_backfill WHERE repo = ?').bind(legacyKey).first<{ page: number }>();
   const start = cursor?.page ?? 0;
   for (const [offset, old] of legacy.slice(start, start + 8).entries()) {
     const source: ReleaseSource = {
-      ...old, repo: 'AlUmmahNow', body: '', backfill: true, published: true, previousTag: legacy[start + offset + 1]?.tag,
+      ...old, repo: 'AlUmmahNow', body: '', backfill: true, published: true, previousTag: legacy[start + offset + 1]?.tag ?? 'v2026.11.08.2',
     };
     // GitHub releases take precedence over the older rollout record.
     if (!(await db.prepare('SELECT 1 FROM release_notes_jobs WHERE id = ?').bind(idFor(source)).first())) {
@@ -162,6 +177,7 @@ async function indexRelease(env: AdminBindings, source: ReleaseSource) {
       if (!technical.length && compareRef) technical = releasePulls(repo, await releaseText(`${base}/compare/${compareRef}.patch`, 4_000_000) ?? '', true);
       products = ['site', 'admin'].map((product) => ({ ...blank, product, technical }));
     }
+    products = products.map((item) => ({ ...item, ...historicalReleaseCopy(tag, item.product) }));
   } else {
     const verified = await callVideosInternal<{ notes: AppReleaseNotes; platforms: { app: string; platform: string }[] } | null>(
       env, '/internal/app-config/releases/notes', { query: { repo, tag } },

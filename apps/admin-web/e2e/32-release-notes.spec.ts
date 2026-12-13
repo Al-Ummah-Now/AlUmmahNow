@@ -14,10 +14,10 @@ test.describe('Videos admin release notes', () => {
   test.skip(!LOCAL_STACK || !['localhost', '127.0.0.1'].includes(new URL(ADMIN_WEB_URL).hostname), 'Seeds release history on the local stack');
   test.use({ storageState: storageStatePath('superadmin'), contextOptions: { reducedMotion: 'reduce' } });
   test('shows a linked release, its technical record, editorial copy and indexing history', async ({ page }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(shotRoot ? 180_000 : 120_000);
     await page.goto('/release-notes');
     await page.getByRole('button', { name: 'Check now' }).click();
-    await expect.poll(async () => (await sql("SELECT COUNT(*) AS count FROM release_notes WHERE repo = 'AlUmmahNow' AND tag = 'v2026.11.01' AND json_extract(payload, '$.technical[0].pr') = 471"))[0]?.count).toBe(2);
+    await expect.poll(async () => (await sql("SELECT COUNT(*) AS count FROM release_notes WHERE repo = 'AlUmmahNow' AND tag = 'v2026.12.12.5' AND json_extract(payload, '$.technical[0].pr') = 2509"))[0]?.count).toBe(2);
     const tag = 'v-test-' + crypto.randomUUID().slice(0, 8);
     const at = new Date().toISOString();
     const job = 'AlUmmahNow:' + tag;
@@ -90,7 +90,14 @@ test.describe('Videos admin release notes', () => {
         await expect(card.getByRole('link', { name: '#2509 Index release summaries' })).toBeVisible();
         await expect(card.getByRole('link', { name: ar ? 'الإصدار على غيت هب' : 'GitHub release' })).toBeVisible();
         await expect(card.getByRole('link', { name: '#2509 Index release summaries' }).locator('xpath=ancestor::ul')).toHaveAttribute('dir', 'ltr');
-        await screenshot('technical');
+        const archiveAdmin = page.locator('article[id="v2026.12.12.5"]');
+        await expect(archiveAdmin.getByText(ar ? /مقارنة المرئيات المكررة جنبًا إلى جنب/ : /Review duplicate videos side by side/)).toBeVisible();
+        if (shotRoot) {
+          await archiveAdmin.getByText(ar ? 'التفاصيل الفنية' : 'Technical details', { exact: true }).click();
+          await expect(archiveAdmin.getByRole('link', { name: /#2509/ })).toBeVisible();
+          await page.evaluate(() => window.scrollTo(0, 0));
+          await screenshot('technical');
+        }
         await card.getByRole('button', { name: ar ? 'عدّل الملخص وأبرز التغييرات' : 'Edit summary and highlights' }).click();
         await expect(card.getByRole('textbox', { name: ar ? 'الملخص بالعربية' : 'Arabic summary' })).toBeVisible();
         await screenshot('editor');
@@ -119,6 +126,8 @@ test.describe('Videos admin release notes', () => {
         if (shotRoot) {
           await page.goto('/release-notes?product=site#' + tag);
           await expect(page.locator(`article[id="${tag}"]`).getByText(ar ? 'تم التراجع عنه' : 'Rolled back', { exact: true })).toBeVisible();
+          const archiveSite = page.locator('article[id="v2026.12.12.4"]');
+          await expect(archiveSite.getByText(ar ? /يساعدك الاستوديو على مراجعة المرئيات المكررة/ : /Studio helps you review duplicate videos/)).toBeVisible();
           await screenshot('site-history');
         }
         await page.goto(`/release-notes?product=devices&repo=AlUmmahNowDesktop&app=studio&job=${encodeURIComponent(job)}#${tag}`);
