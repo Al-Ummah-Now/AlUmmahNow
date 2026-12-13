@@ -55,7 +55,25 @@ test.describe('Videos admin release notes', () => {
         const screenshot = async (state: string) => {
           if (shotRoot) await page.screenshot({ path: join(shotRoot, `AlUmmahNow-admin-${state}-${locale}-${size}-${theme}.png`), animations: 'disabled', fullPage: true });
         };
-        await page.goto('/release-notes?product=admin#' + tag);
+        const releaseUrl = '/release-notes?product=admin#' + tag;
+        if (shotRoot) {
+          let finishLoading!: () => void;
+          const loading = new Promise<void>((resolve) => { finishLoading = resolve; });
+          await page.route('**/release-notes?product=admin', async (route) => {
+            if (route.request().method() === 'POST') await loading;
+            await route.continue();
+          });
+          try {
+            await page.goto(releaseUrl);
+            await expect(page.getByText(ar ? 'جارٍ تحميل ملاحظات الإصدار…' : 'Loading release notes…')).toBeVisible();
+            await screenshot('loading');
+          } finally {
+            finishLoading();
+            await page.unroute('**/release-notes?product=admin');
+          }
+        } else {
+          await page.goto(releaseUrl);
+        }
         await expect(page.locator('html')).toHaveAttribute('dir', ar ? 'rtl' : 'ltr');
         const card = page.locator(`article[id="${tag}"]`);
         await expect(card.getByText(notes.summary[locale], { exact: true })).toBeVisible();
@@ -78,6 +96,7 @@ test.describe('Videos admin release notes', () => {
           await reload.click();
           await expect(page.getByTestId('version-reload-confirm-dialog')).toBeVisible();
           await screenshot('reload-confirm');
+          await page.getByTestId('version-reload-confirm-cancel').click();
           await page.unroute('**/api/build-version');
         } else {
           await card.getByRole('textbox', { name: 'English summary' }).fill('The release history is easier to search.');
@@ -87,6 +106,11 @@ test.describe('Videos admin release notes', () => {
           expect(audit).toHaveLength(1);
         }
 
+        if (shotRoot) {
+          await page.goto('/release-notes?product=site#' + tag);
+          await expect(page.locator(`article[id="${tag}"]`).getByText(ar ? 'تم التراجع عنه' : 'Rolled back', { exact: true })).toBeVisible();
+          await screenshot('site-history');
+        }
         await page.goto(`/release-notes?product=devices&repo=AlUmmahNowDesktop&app=studio&job=${encodeURIComponent(job)}#${tag}`);
         await expect(page.getByText(device.summary[locale], { exact: true })).toBeVisible();
         await expect(page.getByText('GitHub returned HTTP 503', { exact: true }).first()).toBeVisible();

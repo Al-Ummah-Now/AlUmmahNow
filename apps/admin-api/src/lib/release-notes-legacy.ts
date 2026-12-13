@@ -1,6 +1,7 @@
 // Successful tagged production release workflow runs before release notes were introduced.
 // Publication dates here are the recorded workflow completion times.
 export default [
+  { tag: 'v2026.12.12.5', publishedAt: '2026-12-13T02:36:16Z' },
   { tag: 'v2026.12.12.4', publishedAt: '2026-12-13T00:31:57Z' },
   { tag: 'v2026.12.12.3', publishedAt: '2026-12-12T20:12:01Z' },
   { tag: 'v2026.12.12.2', publishedAt: '2026-12-12T15:23:01Z' },

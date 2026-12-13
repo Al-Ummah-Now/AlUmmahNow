@@ -171,7 +171,7 @@ function RotaSettings({ view }: { view: ReviewAlertsView }) {
   return (
     <HelpCard help="review-alerts.settings" id={settingAnchorId('review-alerts-rota')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-title`} data-testid="review-alerts-settings">
       <h2 id={`${ids}-title`} className="sr-only">{t('reviewAlerts.title')}</h2>
-      <form onSubmit={save} className="space-y-6" noValidate>
+      <form data-unsaved-changes={dirty} onSubmit={save} className="space-y-6" noValidate>
         <fieldset disabled={!editable} className="min-w-0 space-y-6">
           <label className={checkRow}>
             <input type="checkbox" className={check} checked={draft.enabled} onChange={(e) => setDraft({ ...draft, enabled: e.target.checked })} aria-describedby={`${ids}-enabled-hint`} data-testid="review-alerts-enabled" />

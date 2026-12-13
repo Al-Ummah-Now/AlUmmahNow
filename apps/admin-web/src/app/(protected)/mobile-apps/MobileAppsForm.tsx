@@ -178,7 +178,7 @@ export function MobileAppsForm({
   );
 
   return (
-    <form onSubmit={save} noValidate className="space-y-6" data-testid="mobile-apps-form" data-default={state.isDefault}>
+    <form data-unsaved-changes={dirty} onSubmit={save} noValidate className="space-y-6" data-testid="mobile-apps-form" data-default={state.isDefault}>
       {/* Apple */}
       <HelpCard help="mobile-apps.apple" id={settingAnchorId('mobile-apps-apple')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-apple`}>
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4">

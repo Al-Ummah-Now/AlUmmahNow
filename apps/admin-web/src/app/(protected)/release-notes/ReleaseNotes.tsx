@@ -213,8 +213,8 @@ export function ReleaseNotes() {
             window.history.replaceState(null, '', `/release-notes?product=${item}`);
           }}>{t(`releaseNotes.tabs.${item}`)}</button>)}
       </nav>
-      <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); setQuery(term.trim()); }}>
-        <label className="grid min-w-0 flex-1 gap-1 text-sm">{t('releaseNotes.search')}
+      <form className={`grid items-end gap-2 ${tab === 'devices' ? 'sm:grid-cols-[minmax(0,1fr)_auto_auto]' : 'sm:grid-cols-[minmax(0,1fr)_auto]'}`} onSubmit={(event) => { event.preventDefault(); setQuery(term.trim()); }}>
+        <label className="grid min-w-0 gap-1 text-sm">{t('releaseNotes.search')}
           <input type="search" className={fieldClass} value={term} onChange={(event) => setTerm(event.currentTarget.value)} />
         </label>
         {tab === 'devices' && <label className="grid gap-1 text-sm">{t('releaseNotes.platform')}

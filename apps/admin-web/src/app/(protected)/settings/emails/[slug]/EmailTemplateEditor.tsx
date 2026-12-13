@@ -197,7 +197,7 @@ export function EmailTemplateEditor({ initial, initialUpdatedByName, adminEmail 
   }, [def]);
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start" data-testid="email-template-editor">
+    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start" data-testid="email-template-editor" data-unsaved-changes={dirty}>
       <div className="flex flex-col gap-6 min-w-0">
         <HelpCard help="emails.wording" className={`${cardClass} flex flex-col gap-4`} aria-labelledby="email-wording-heading">
           <div className="flex flex-col gap-1">

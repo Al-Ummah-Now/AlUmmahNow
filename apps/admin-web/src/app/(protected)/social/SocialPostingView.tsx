@@ -190,7 +190,7 @@ export function SocialPostingView({ view, history, canEdit, features = {} }: { v
 
       <HelpCard help="social.switches" id={settingAnchorId('social-switches')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-switches`}>
         <h2 id={`${ids}-switches`} className="text-lg font-semibold text-fg mb-4">{t('socialPosting.switchesTitle')}</h2>
-        <form onSubmit={saveSettings} className="space-y-5" noValidate>
+        <form data-unsaved-changes={dirty} onSubmit={saveSettings} className="space-y-5" noValidate>
           <fieldset disabled={!canEdit || busy === 'settings'} className="space-y-4">
             <FeatureStatusLine featureKey="socialAutopost" item={features.socialAutopost} />
             <div className="grid gap-2 sm:grid-cols-2">

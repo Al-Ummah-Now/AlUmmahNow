@@ -5,10 +5,11 @@ import { UPDATE_CHECK_MS, UPDATE_SNOOZE_MS, visibleUpdate, type UpdateSnooze } f
 import { versionCopy } from './copy';
 import styles from './version-update.module.css';
 
-export function VersionUpdateBar({ locale, stage, admin = false, confirmReload }: {
+export function VersionUpdateBar({ locale, stage, admin = false, showNotes = false, confirmReload }: {
   locale: 'en' | 'ar';
   stage: boolean;
   admin?: boolean;
+  showNotes?: boolean;
   confirmReload: () => Promise<boolean>;
 }) {
   const copy = versionCopy[locale];
@@ -78,7 +79,7 @@ export function VersionUpdateBar({ locale, stage, admin = false, confirmReload }
           const canReload = window.dispatchEvent(dirty) && !document.querySelector('[data-unsaved-changes="true"]');
           if (canReload || await confirmReload()) window.location.reload();
         }}>{copy.reload}</button>
-        {admin && <a className={styles.button} href={`/release-notes?product=admin#${encodeURIComponent(version)}`}>{copy.whatsNew}</a>}
+        {showNotes && <a className={styles.button} href={`/release-notes?product=admin#${encodeURIComponent(version)}`}>{copy.whatsNew}</a>}
         <button type="button" className={styles.button} onClick={() => setSnooze({ version, until: Date.now() + UPDATE_SNOOZE_MS })}>{copy.later}</button>
       </div>
     </aside>

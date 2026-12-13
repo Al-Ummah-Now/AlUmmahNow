@@ -209,7 +209,7 @@ export function ThemeEditor({ initial, assets: initialAssets, latestVersion: ini
   const partNames = (group: string) => BASE.parts.filter((p) => p.part.slice(0, p.part.lastIndexOf('.')) === group).map((p) => p.part.slice(p.part.lastIndexOf('.') + 1));
 
   return (
-    <div data-testid="theme-editor" data-theme-id={theme.id}>
+    <div data-testid="theme-editor" data-unsaved-changes={dirty} data-theme-id={theme.id}>
       {confirmDialog}
       <input ref={fileInput} type="file" className="hidden" data-testid="asset-file-input" onChange={(e) => onFile(e.target.files?.[0])} />
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">

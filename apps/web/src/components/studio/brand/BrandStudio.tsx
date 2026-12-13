@@ -228,7 +228,7 @@ export function BrandStudio({ channelId }: { channelId: string }) {
         <>
           {!canEditKit && <p className="text-sm text-muted-foreground">{copy.readOnly}</p>}
           <section className="grid min-w-0 gap-5 rounded-xl border border-border bg-card p-4 text-card-foreground md:p-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" aria-label={copy.heading}>
-            <form onSubmit={save} className="min-w-0 space-y-4">
+            <form data-unsaved-changes={dirty} onSubmit={save} className="min-w-0 space-y-4">
               <fieldset disabled={!canEditKit || busy} className="min-w-0 space-y-4">
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Field label={copy.nameEn}><Input dir="ltr" lang="en" maxLength={80} value={draft.name.en ?? ''} onChange={(event) => update({ name: { ...draft.name, en: event.target.value } })} /></Field>

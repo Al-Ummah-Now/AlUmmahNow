@@ -115,7 +115,7 @@ export function VideoActions({ video, permissions, failure = null }: Props) {
   const hasChanges = titleChanged || descChanged || visChanged;
 
   return (
-    <div className="space-y-6" data-testid="video-actions">
+    <div className="space-y-6" data-testid="video-actions" data-unsaved-changes={canManage && hasChanges}>
       <ActionFeedback error={error} message={message} />
 
       {canManage && (

@@ -238,7 +238,7 @@ export function SitePageEditor({ locale, channelId, siteLocales, initial }: Prop
   };
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6" data-testid="studio-site-page-editor" data-status={page.status}>
+    <div className="mx-auto max-w-3xl space-y-6" data-testid="studio-site-page-editor" data-unsaved-changes={dirty} data-status={page.status}>
       <p>
         <Link className="underline" href={backHref}>{p.back}</Link>
       </p>

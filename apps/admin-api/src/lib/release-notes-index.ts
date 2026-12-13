@@ -78,7 +78,7 @@ async function discover(env: AdminBindings) {
   const start = cursor?.page ?? 0;
   for (const [offset, old] of legacy.slice(start, start + 8).entries()) {
     const source: ReleaseSource = {
-      ...old, repo: 'AlUmmahNow', body: '', backfill: true, previousTag: legacy[start + offset + 1]?.tag,
+      ...old, repo: 'AlUmmahNow', body: '', backfill: true, published: true, previousTag: legacy[start + offset + 1]?.tag,
     };
     // GitHub releases take precedence over the older rollout record.
     if (!(await db.prepare('SELECT 1 FROM release_notes_jobs WHERE id = ?').bind(idFor(source)).first())) {
@@ -91,30 +91,47 @@ async function discover(env: AdminBindings) {
   }
   for (const repo of releaseRepos) {
     const body = await releaseText(`${github(repo)}/releases.atom`);
-    const current = body === null ? [] : parseReleaseFeed(repo, body);
-    for (const entry of current) {
-      const revision = await fingerprint(entry.body);
-      await enqueue(env, entry, revision);
-    }
+    const candidates = new Map((body === null ? [] : parseReleaseFeed(repo, body)).map((entry) => [entry.tag, entry]));
     const cursor = await db.prepare('SELECT page FROM release_notes_backfill WHERE repo = ?').bind(repo).first<{ page: number }>();
     const page = cursor?.page ?? 1;
-    if (page === 0) continue;
-    // The Atom feed is bounded and GitHub ignores its page parameter. Use the public,
-    // anonymous releases list for historical pages only, and persist the cursor.
-    const json = await releaseText(`https://api.github.com/repos/Al-Ummah-Now/${repo}/releases?per_page=20&page=${page}`, 3_000_000);
-    type Historical = { tag_name: string; published_at: string | null; body: string | null; prerelease: boolean };
-    const releases = JSON.parse(json ?? '[]') as Historical[];
-    if (!Array.isArray(releases)) throw new Error('GitHub returned an invalid history page');
-    for (const [index, item] of releases.entries()) {
-      if (!item.published_at || !releaseTag.test(item.tag_name) || item.tag_name === 'update-keys' || current.some(({ tag }) => tag === item.tag_name)) continue;
-      const entry: ReleaseSource = {
-        repo, tag: item.tag_name, publishedAt: item.published_at, body: (item.body ?? '').slice(0, 80_000),
-        previousTag: releases[index + 1]?.tag_name, backfill: true, prerelease: item.prerelease,
-      };
-      await enqueue(env, entry, await fingerprint(entry.body));
+    let next = page;
+    if (page > 0) {
+      // The Atom feed also includes bare tags and ignores pagination. The public,
+      // anonymous releases list confirms publication and fills in historical pages.
+      const json = await releaseText(`https://api.github.com/repos/Al-Ummah-Now/${repo}/releases?per_page=20&page=${page}`, 3_000_000);
+      type Historical = { tag_name: string; published_at: string | null; body: string | null; prerelease: boolean };
+      const releases = JSON.parse(json ?? '[]') as Historical[];
+      if (!Array.isArray(releases)) throw new Error('GitHub returned an invalid history page');
+      for (const [index, item] of releases.entries()) {
+        if (!item.published_at || !releaseTag.test(item.tag_name) || item.tag_name === 'update-keys') continue;
+        const current = candidates.get(item.tag_name);
+        candidates.set(item.tag_name, {
+          repo, tag: item.tag_name, publishedAt: item.published_at, body: (item.body ?? '').slice(0, 80_000),
+          previousTag: releases[index + 1]?.tag_name ?? current?.previousTag,
+          backfill: !current, published: true, prerelease: item.prerelease,
+        });
+      }
+      next = releases.length < 20 ? 0 : page + 1;
     }
-    await db.prepare(`INSERT INTO release_notes_backfill (repo, page) VALUES (?, ?)
-      ON CONFLICT (repo) DO UPDATE SET page = excluded.page`).bind(repo, releases.length < 20 ? 0 : page + 1).run();
+
+    for (const entry of candidates.values()) {
+      const prior = await db.prepare('SELECT source FROM release_notes_jobs WHERE id = ?').bind(idFor(entry)).first<{ source: string | null }>();
+      const recorded: ReleaseSource | null = prior?.source ? JSON.parse(prior.source) : null;
+      if (!entry.published && recorded?.published) {
+        // A release may have changed since backfill (for example, a rollback).
+        // Keep its known publication time and prerelease flag from the history.
+        entry.published = true;
+        entry.publishedAt = recorded.publishedAt;
+        entry.prerelease = recorded.prerelease;
+        entry.backfill = recorded.backfill;
+      }
+      const revision = await fingerprint(JSON.stringify([entry.body, entry.published, entry.prerelease]));
+      await enqueue(env, entry, revision);
+    }
+    if (page > 0) {
+      await db.prepare(`INSERT INTO release_notes_backfill (repo, page) VALUES (?, ?)
+        ON CONFLICT (repo) DO UPDATE SET page = excluded.page`).bind(repo, next).run();
+    }
   }
 }
 
@@ -139,6 +156,7 @@ async function indexRelease(env: AdminBindings, source: ReleaseSource) {
       ({ products, publishedAt, compareUrl, rollbackUrl } = parsed.data);
       status = parsed.data.status ?? status;
     } else {
+      if (!source.published) return;
       let technical = releasePulls(repo, source.body);
       if (!technical.length && compareRef) technical = releasePulls(repo, await releaseText(`${base}/compare/${compareRef}.patch`, 4_000_000) ?? '', true);
       products = ['site', 'admin'].map((product) => ({ ...blank, product, technical }));
@@ -147,6 +165,7 @@ async function indexRelease(env: AdminBindings, source: ReleaseSource) {
     const verified = await callVideosInternal<{ notes: AppReleaseNotes; platforms: { app: string; platform: string }[] } | null>(
       env, '/internal/app-config/releases/notes', { query: { repo, tag } },
     );
+    if (!verified && !source.published) return;
     const groups = new Map<string, string[]>();
     for (const entry of verified?.platforms ?? []) {
       groups.set(entry.app, [...new Set([...(groups.get(entry.app) ?? []), entry.platform])]);
@@ -192,11 +211,12 @@ export async function consumeReleaseNotes(batch: { queue: string; messages: read
     if (batch.queue.startsWith(queueName + '-dlq')) {
       const reason = job.reason ?? 'The job reached its retry limit';
       await logState(env, work, 'failed', job.attempt, reason);
+      const occurredAt = new Date().toISOString();
       const event = scrubEvent({
         app: 'admin-api', kind: 'action', ref: newErrorRef(), message: reason,
-        environment: env.ENVIRONMENT, occurredAt: new Date().toISOString(),
+        environment: env.ENVIRONMENT, occurredAt,
         action: {
-          key: actionKey(job.id), title: 'Release notes could not be indexed', source: 'dlq',
+          key: actionKey(job.id), title: 'Release notes could not be indexed', source: 'dlq', version: occurredAt,
           itemId: job.id, itemType: 'release-notes', itemUrl: `/release-notes?job=${encodeURIComponent(job.id)}`,
           retry: { kind: 'builtin', handler: 'release-notes-index', args: { id: job.id } },
         },
@@ -213,7 +233,8 @@ export async function consumeReleaseNotes(batch: { queue: string; messages: read
       if (job.source) await indexRelease(env, JSON.parse(job.source) as ReleaseSource);
       else await discover(env);
       await logState(env, work, 'succeeded', message.attempts);
-      await resolveActionItems(env.REPORTS_DB, env.ENVIRONMENT, [actionKey(job.id)], new Date());
+      const now = new Date();
+      await resolveActionItems(env.REPORTS_DB, env.ENVIRONMENT || 'development', [{ key: actionKey(job.id), version: now.toISOString() }], now);
       message.ack();
     } catch (error) {
       const reason = error instanceof Error ? error.message.slice(0, 250) : 'Indexing failed';

@@ -24,6 +24,7 @@ export interface ReleaseSource {
   body: string;
   previousTag?: string;
   backfill?: boolean;
+  published?: boolean;
   prerelease?: boolean;
 }
 

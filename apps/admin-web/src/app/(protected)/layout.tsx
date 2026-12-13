@@ -7,7 +7,7 @@ import { getContactCounts, getErrorCounts } from '@/lib/api/admin';
 import { getUser } from '@/lib/api/content';
 import { pendingTierRequestCount } from '@/lib/api/tier-requests';
 import { workflowsWaitingCount } from '@/lib/api/workflows';
-import { canReadErrors, canUseContactInbox, isReviewOnly } from '@/lib/roles';
+import { canManagePlatformSettings, canReadErrors, canUseContactInbox, isReviewOnly } from '@/lib/roles';
 import { navAccessFor } from '@/lib/nav-access-for';
 import { ErrorReportingIdentity } from '@/lib/errors/ErrorReportingProvider';
 import { errorsBadgeCount } from './errors/filters';
@@ -111,7 +111,7 @@ export default async function ProtectedLayout({
         badges={{ contact: contactNew, errors: errorsBadge, tierRequests: await tierRequestsPending, approvals: await approvalsWaiting }}
       >
         {graceBanner}
-        <AdminVersionUpdate stage={process.env.NEXTJS_ENV === 'stage'} />
+        <AdminVersionUpdate stage={process.env.NEXTJS_ENV === 'stage'} showNotes={canManagePlatformSettings(role)} />
         {children}
       </AdminShell>
     </UndoToastProvider>
