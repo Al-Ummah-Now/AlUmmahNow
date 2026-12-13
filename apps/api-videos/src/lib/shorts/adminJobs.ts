@@ -8,6 +8,7 @@
  * (idx_*_month_owner) and ADMIN_SHORTS_ALLOWANCE_ROWS owners. Nothing reads a whole table.
  */
 import {
+	CF_METERS,
 	ADMIN_SHORTS_ACTIVE_EXTRACT_STATUSES,
 	ADMIN_SHORTS_ACTIVE_RUN_STATUSES,
 	ADMIN_SHORTS_ALLOWANCE_ROWS,
@@ -35,8 +36,8 @@ import { reconcileShortExtraction, type ShortExtractAdminEnv, type ShortExtracti
 import { latestShortsJobLines, readShortsJobLog } from './jobLog';
 import { ShortSuggestionHttpError, allowanceMinutes, readRun, type RunRow } from './suggestions';
 
-/** Workers AI list price, as the processor records ai_usage_daily (processor moderation/pricing.ts). */
-export const USD_PER_NEURON = 0.011 / 1000;
+/** Workers AI list price per neuron, from the one price list the Costs page bills with (shared-types cost-billing) */
+export const USD_PER_NEURON = CF_METERS.workers_ai_neurons.price / CF_METERS.workers_ai_neurons.unit;
 
 export type ShortsAdminEnv = ShortExtractAdminEnv & SwitchesEnv & { SEARCH_DB?: D1Database };
 
@@ -441,6 +442,7 @@ export async function shortsJobsSummary(env: ShortsAdminEnv, range: Range, now =
 		suggest: {
 			...s,
 			neurons: Math.round(s.neurons),
+			estimatedUsd: Math.round(s.neurons * USD_PER_NEURON * 1e6) / 1e6,
 			successRate: ratio(s.ready, s.ready + s.failed),
 			failuresByReason: runReasons,
 			avgSeconds: runTimes.avg,

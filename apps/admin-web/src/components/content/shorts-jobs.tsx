@@ -78,6 +78,11 @@ const jobMoney = (locale: Loc, usd: number) => formatMoney(locale, usd, 'USD', {
 const seconds = (locale: Loc, s: number | null) => (s === null ? null : formatDurationWords(locale, s));
 const percent = (locale: Loc, ratio: number | null) => (ratio === null ? null : formatPercent(locale, ratio));
 const minutesText = (t: Translator, _locale: Loc, minutes: number) => t('shortsJobs.minutes', { count: minutes });
+/** "Attempt 2, try 3"; a run that never reached the AI (waiting for subtitles, or failed before) has no try to count */
+const attemptText = (t: Translator, locale: Loc, round: number, attempt: number) =>
+  attempt > 0
+    ? t('shortsJobs.roundAttempt', { round: formatNumber(round, locale), attempt: formatNumber(attempt, locale) })
+    : t('shortsJobs.roundNotStarted', { round: formatNumber(round, locale) });
 
 function Tile({ help, label, value, note, testId, children }: { help: HelpId; label: string; value: React.ReactNode; note?: React.ReactNode; testId: string; children?: React.ReactNode }) {
   return (
@@ -191,6 +196,11 @@ export function ShortsJobsMetrics({ summary }: { summary: AdminShortsJobsSummary
             note={s.avgSeconds === null ? undefined : t('shortsJobs.metrics.averageTime', { time: seconds(locale, s.avgSeconds)! })} />
           <Tile help="operations.shorts-ai-cost" label={t('shortsJobs.metrics.aiCost')} value={ai ? money(locale, ai.usd) : t('shortsJobs.metrics.aiCostUnknown')} testId="shorts-metric-ai"
             note={ai ? t('shortsJobs.metrics.aiCostNote', { calls: formatNumber(ai.calls, locale), neurons: formatNumber(ai.neurons, locale) }) : undefined}>
+            {s.neurons > 0 && (
+              <p className="mt-1 text-xs text-fg-subtle [text-wrap:pretty]" data-testid="shorts-metric-ai-estimate">
+                {t('shortsJobs.metrics.aiCostEstimate', { neurons: formatNumber(s.neurons, locale), usd: money(locale, s.estimatedUsd) })}
+              </p>
+            )}
             <Link href="/costs?focus=costs-ai-spend#costs-ai-spend" className={`${linkClass} mt-1 inline-block text-xs`} data-testid="shorts-metric-ai-costs">{t('shortsJobs.metrics.aiCostLink')}</Link>
           </Tile>
           <Tile help="operations.shorts-minutes" label={t('shortsJobs.metrics.minutes')} value={minutesText(t, locale, s.minutesAnalysed)} testId="shorts-metric-minutes"
@@ -210,7 +220,9 @@ export function ShortsJobsMetrics({ summary }: { summary: AdminShortsJobsSummary
         <h2 id="shorts-jobs-extract-title" className="mb-3 text-lg font-semibold text-fg">{t('shortsJobs.extractTitle')}</h2>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <Tile help="operations.shorts-exports" label={t('shortsJobs.metrics.exportsMade')} value={formatNumber(e.made, locale)} testId="shorts-metric-exports"
-            note={t('shortsJobs.metrics.exportsNote', { total: formatNumber(e.total, locale), failed: formatNumber(e.failed, locale), active: formatNumber(e.active, locale), cancelled: formatNumber(e.cancelled, locale) })} />
+            note={t('shortsJobs.metrics.exportsNote', { total: formatNumber(e.total, locale), failed: formatNumber(e.failed, locale), active: formatNumber(e.active, locale), cancelled: formatNumber(e.cancelled, locale) })}>
+            <p className="mt-1 text-xs text-fg-subtle" data-testid="shorts-metric-from-suggestions">{t('shortsJobs.metrics.fromSuggestions', { count: e.fromSuggestions })}</p>
+          </Tile>
           <Tile help="operations.shorts-success" label={t('shortsJobs.metrics.success')} value={percent(locale, e.successRate) ?? dash} testId="shorts-metric-export-success"
             note={t('shortsJobs.metrics.successNote', { ready: formatNumber(e.made, locale), finished: formatNumber(finishedExports, locale) })} />
           <Tile help="operations.shorts-time" label={t('shortsJobs.metrics.medianTime')} value={seconds(locale, e.medianSeconds) ?? dash} testId="shorts-metric-export-time"
@@ -218,7 +230,6 @@ export function ShortsJobsMetrics({ summary }: { summary: AdminShortsJobsSummary
           <HelpCard as="div" help="operations.shorts-reasons" className="min-w-0 rounded-lg border border-border bg-surface p-4" data-testid="shorts-metric-extract-reasons">
             <p className="text-sm text-fg-muted">{t('shortsJobs.metrics.failuresByReason')}</p>
             <Reasons reasons={e.failuresByReason} testId="shorts-extract-reasons" />
-            <p className="mt-2 text-xs text-fg-subtle">{t('shortsJobs.metrics.fromSuggestions', { count: e.fromSuggestions })}</p>
           </HelpCard>
         </div>
       </section>
@@ -251,7 +262,7 @@ function ShortsAllowances({ allowances }: { allowances: AdminShortsJobsSummary['
         {fillNodes(t('shortsJobs.allowances.note'), { month: <bdi>{formatMonth(allowances.month, locale)}</bdi> })}{' '}
         <Link href="/tiers?focus=tiers-limits#tiers-limits" className={linkClass} data-testid="shorts-jobs-tiers-link">{t('shortsJobs.allowances.tiersLink')}</Link>
       </p>
-      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="mt-4 grid grid-cols-1 gap-4 2xl:grid-cols-2">
         <div className="min-w-0">
           <h3 className="mb-2 text-sm font-medium text-fg">{t('shortsJobs.allowances.suggestHeading')}</h3>
           {allowances.suggest.length === 0 ? (
@@ -272,9 +283,9 @@ function ShortsAllowances({ allowances }: { allowances: AdminShortsJobsSummary['
                   {allowances.suggest.map((a) => (
                     <tr key={a.ownerId} {...stackTable.row} className="border-b border-border last:border-0" data-owner={a.ownerId}>
                       <td {...stackTable.cell(t('shortsJobs.allowances.owner'))} className={`${tdClass} text-sm`}>{owner(a.ownerId)}</td>
-                      <td {...stackTable.cell(t('shortsJobs.allowances.tier'))} className={`${tdClass} text-sm`}>{tier(a.tierId)}</td>
-                      <td {...stackTable.cell(t('shortsJobs.allowances.manual'))} className={`${tdClass} text-sm tabular-nums`}>{used(a.manualMinutes, a.manualLimitMinutes, a.unlimited, 'minutes')}</td>
-                      <td {...stackTable.cell(t('shortsJobs.allowances.auto'))} className={`${tdClass} text-sm tabular-nums`}>{used(a.autoMinutes, a.autoLimitMinutes, a.unlimited, 'minutes')}</td>
+                      <td {...stackTable.cell(t('shortsJobs.allowances.tier'))} className={`${tdClass} text-sm md:whitespace-nowrap`}>{tier(a.tierId)}</td>
+                      <td {...stackTable.cell(t('shortsJobs.allowances.manual'))} className={`${tdClass} text-sm tabular-nums md:whitespace-nowrap`}>{used(a.manualMinutes, a.manualLimitMinutes, a.unlimited, 'minutes')}</td>
+                      <td {...stackTable.cell(t('shortsJobs.allowances.auto'))} className={`${tdClass} text-sm tabular-nums md:whitespace-nowrap`}>{used(a.autoMinutes, a.autoLimitMinutes, a.unlimited, 'minutes')}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -301,8 +312,8 @@ function ShortsAllowances({ allowances }: { allowances: AdminShortsJobsSummary['
                   {allowances.extract.map((a) => (
                     <tr key={a.ownerId} {...stackTable.row} className="border-b border-border last:border-0" data-owner={a.ownerId}>
                       <td {...stackTable.cell(t('shortsJobs.allowances.owner'))} className={`${tdClass} text-sm`}>{owner(a.ownerId)}</td>
-                      <td {...stackTable.cell(t('shortsJobs.allowances.tier'))} className={`${tdClass} text-sm`}>{tier(a.tierId)}</td>
-                      <td {...stackTable.cell(t('shortsJobs.allowances.made'))} className={`${tdClass} text-sm tabular-nums`}>{used(a.made, a.limit, a.unlimited, 'count')}</td>
+                      <td {...stackTable.cell(t('shortsJobs.allowances.tier'))} className={`${tdClass} text-sm md:whitespace-nowrap`}>{tier(a.tierId)}</td>
+                      <td {...stackTable.cell(t('shortsJobs.allowances.made'))} className={`${tdClass} text-sm tabular-nums md:whitespace-nowrap`}>{used(a.made, a.limit, a.unlimited, 'count')}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -324,7 +335,7 @@ function LogLine({ entry, compact = false }: { entry: ShortsJobLogEntry; compact
     <span className={compact ? 'text-xs text-fg-muted' : 'text-sm text-fg'} data-testid="shorts-log-line" data-event={entry.event}>
       <span className="font-medium">{event}</span>
       {detail && <>: <span>{detail}</span></>}
-      {entry.attempt !== null && entry.attempt > 0 && !compact && <span className="text-fg-subtle"> ({t('shortsJobs.log.attempt', { n: formatNumber(entry.attempt, locale) })})</span>}
+      {entry.attempt !== null && entry.attempt > 0 && !compact && <>{' '}<span className="whitespace-nowrap text-fg-subtle">({t('shortsJobs.log.attempt', { n: formatNumber(entry.attempt, locale) })})</span></>}
     </span>
   );
 }
@@ -368,7 +379,8 @@ function StatusCell({ job }: { job: AdminShortsJob }) {
       {job.status === 'failed' && job.error && job.error !== 'cancelled' && (
         <span className="text-xs text-danger-fg [text-wrap:balance]" data-testid="shorts-job-reason">{reasonText(t, job.error)}</span>
       )}
-      {job.lastLog && <LogLine entry={job.lastLog} compact />}
+      {/* A failed job's last line is its failure, already said by the reason above */}
+      {job.lastLog && !(job.status === 'failed' && job.lastLog.event === 'failed') && <LogLine entry={job.lastLog} compact />}
     </div>
   );
 }
@@ -462,7 +474,7 @@ function RunRow({ job, canManage, actions }: { job: AdminShortSuggestionRun; can
         <StatusCell job={job} />
       </td>
       <td {...stackTable.cell(t('shortsJobs.cols.attempt'))} className={`${tdClass} text-sm tabular-nums whitespace-nowrap`}>
-        {t('shortsJobs.roundAttempt', { round: formatNumber(job.round, locale), attempt: formatNumber(job.attempt, locale) })}
+        {attemptText(t, locale, job.round, job.attempt)}
       </td>
       <td {...stackTable.cell(t('shortsJobs.cols.suggestions'))} className={`${tdClass} text-sm tabular-nums`}>
         {job.suggestionsMade === null ? dash : t('shortsJobs.madeUsed', { made: formatNumber(job.suggestionsMade, locale), used: formatNumber(job.suggestionsUsed, locale) })}
@@ -571,7 +583,7 @@ function LogList({ lines, testId }: { lines: ShortsJobLogEntry[]; testId: string
           <span className="shrink-0 text-xs text-fg-muted whitespace-nowrap"><LocalTime value={line.at} withTime clock /></span>
           <span className="min-w-0 [overflow-wrap:anywhere]">
             <LogLine entry={line} />
-            {line.round > 1 && <span className="ms-2 text-xs text-fg-subtle">{t('shortsJobs.log.round', { n: formatNumber(line.round, locale) })}</span>}
+            {line.round > 1 && <span className="ms-2 whitespace-nowrap text-xs text-fg-subtle">{t('shortsJobs.log.round', { n: formatNumber(line.round, locale) })}</span>}
             {line.actorId && <span className="ms-2 text-xs text-fg-subtle">{fillNodes(t('shortsJobs.log.actor'), { who: <MonoId value={line.actorId} max={12} /> })}</span>}
           </span>
         </li>
@@ -687,7 +699,7 @@ export function ShortsJobDetailView({ detail, canManage }: { detail: AdminShorts
           {job.kind === 'suggest' ? (
             <>
               <Fact label={t('shortsJobs.detail.trigger')}>{t(`shortsJobs.triggers.${job.trigger}`)}</Fact>
-              <Fact label={t('shortsJobs.cols.attempt')} testId="shorts-job-round">{t('shortsJobs.roundAttempt', { round: formatNumber(job.round, locale), attempt: formatNumber(job.attempt, locale) })}</Fact>
+              <Fact label={t('shortsJobs.cols.attempt')} testId="shorts-job-round">{attemptText(t, locale, job.round, job.attempt)}</Fact>
               <Fact label={t('shortsJobs.detail.model')}>
                 <span className="font-mono text-xs" dir="ltr">{job.model ?? dash}</span>
                 {job.promptVersion !== null && <span className="block text-xs text-fg-muted">{t('shortsJobs.detail.promptVersion', { n: formatNumber(job.promptVersion, locale) })}</span>}
@@ -740,7 +752,8 @@ export function ShortsJobDetailView({ detail, canManage }: { detail: AdminShorts
       <HelpCard as="section" help="operations.shorts-log" className="rounded-lg border border-border bg-surface p-4 sm:p-5" aria-labelledby="shorts-job-log-title">
         <h2 id="shorts-job-log-title" className="text-lg font-semibold text-fg">{t('shortsJobs.log.title')}</h2>
         <p className="mt-1 mb-3 text-sm text-fg-muted">{t('shortsJobs.log.note')}</p>
-        <LogList lines={detail.log} testId="shorts-job-log" />
+        {/* The API gives the log oldest first; the page reads newest first, like the earlier attempts' panel */}
+        <LogList lines={[...detail.log].reverse()} testId="shorts-job-log" />
         <EarlierAttempts job={job} earlier={detail.earlierLogLines} />
       </HelpCard>
 

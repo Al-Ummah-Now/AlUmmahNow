@@ -13,7 +13,9 @@ reason, timings, cost and log, and can Retry or Cancel a job, without needing Cl
   (ready ÷ ready + failed; cancelled runs are not failures), the usual (median) and average time to
   ready, AI cost, minutes of video read, suggestions per run, the share of suggestions made into
   Shorts, and failures by reason. AI cost is the `shorts_suggest` row of REPORTS_DB
-  `ai_usage_daily` summed over the range, the same rows as Costs › AI spend.
+  `ai_usage_daily` summed over the range, the same rows as Costs › AI spend (what Cloudflare
+  measured). Under it, the runs' own neurons at the Workers AI list price (`CF_METERS` in
+  shared-types `cost-billing.ts`, the price list Costs bills with), so a gap between the two shows.
 - **Shorts exports.** Made, failed, working, cancelled, success rate, usual and average time,
   failures by reason, and how many came from a suggestion.
 - **This month's allowances.** The creators who used the most this month: suggestion hours (on a
@@ -24,9 +26,10 @@ reason, timings, cost and log, and can Retry or Cancel a job, without needing Cl
 - **List.** One kind at a time (suggestions or exports), by state (Working, Failed, Ready,
   Cancelled, All) with counts, filtered by channel id, newest first, 50 per page (keyset on
   `created_at DESC, id DESC`). Each row shows the state, the reason, the **last log line of the
-  current attempt**, and the cost or the Short made.
+  current attempt** (left out when it is the failure the reason already says), the attempt ("AI not
+  started" for a run that never reached the model), and the cost or the Short made.
 - **A job's page** (`/operations/shorts-jobs/runs/<id>`, `/operations/shorts-jobs/extracts/<id>`):
-  everything about the job, the log of its current attempt, and **Earlier attempts** in a side
+  everything about the job, the log of its current attempt (newest first), and **Earlier attempts** in a side
   panel (owner rule 2026-11-28: lists show the current attempt only). A run shows its model,
   instruction (prompt) version, transcript source, linked captions job, minutes read and counted,
   suggestions made, still listed and used, and its neurons and cost. An export shows its part of
