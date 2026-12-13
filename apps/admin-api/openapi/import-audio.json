@@ -37,7 +37,7 @@
             "schema": {
               "type": "string",
               "maxLength": 35,
-              "description": "A BCP 47 language tag. Underscores and case variants are normalized."
+              "description": "A supported language with at most one region or script subtag (en-US, pt_BR); case and underscores are normalized."
             }
           }
         ],
@@ -109,7 +109,7 @@
                   "language": {
                     "type": "string",
                     "maxLength": 35,
-                    "description": "A BCP 47 language tag. Underscores and case variants are normalized."
+                    "description": "A supported language with at most one region or script subtag (en-US, pt_BR); case and underscores are normalized."
                   },
                   "sha256": {
                     "type": "string",

@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 
 const itemId = { in: 'path', name: 'id', required: true, schema: { type: 'string' } };
 const trackId = { in: 'path', name: 'trackId', required: true, schema: { type: 'string' } };
-const language = { type: 'string', maxLength: 35, description: 'A BCP 47 language tag. Underscores and case variants are normalized.' };
+const language = { type: 'string', maxLength: 35, description: 'A supported language with at most one region or script subtag (en-US, pt_BR); case and underscores are normalized.' };
 const offset = { type: 'integer', minimum: 0, description: 'Next byte offset' };
 const json = (schema) => ({ 'application/json': { schema } });
 

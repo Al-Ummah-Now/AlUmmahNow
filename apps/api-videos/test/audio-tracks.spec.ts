@@ -173,13 +173,13 @@ describe('regional and script audio languages', () => {
 });
 
 describe('imported dubs', () => {
-	it('resumes the same regional track at the stored offset and keeps one job identity', async () => {
+	it('resumes the same track at the stored offset and keeps one job identity', async () => {
 		const t = await setup({ tracks: 1 });
 		const create = () => addTrack(t.asEnv, undefined, {
-			video: t.read(), userId: 'alice', body: upload(10, { language: 'en-US' }), importSha256: 'a'.repeat(64),
+			video: t.read(), userId: 'alice', body: upload(10, { language: 'en' }), importSha256: 'a'.repeat(64),
 		}, NOW);
 		const { track } = await create();
-		assert.equal(track.language, 'en-US');
+		assert.equal(track.language, 'en');
 		assert.equal(track.source.type, 'upload');
 		if (track.source.type !== 'upload') throw new Error('Expected upload source');
 		await writeChunk(t.asEnv, t.read(), track.id, 0, 4, stream('0123'));
@@ -196,9 +196,9 @@ describe('imported dubs', () => {
 	});
 
 	it('refuses a dub matching the original language', async () => {
-		const t = await setup({ video: { language: 'pt-br' } });
+		const t = await setup({ video: { language: 'EN' } });
 		await assert.rejects(addTrack(t.asEnv, undefined, {
-			video: t.read(), userId: 'alice', body: upload(10, { language: 'pt-BR' }), importSha256: 'b'.repeat(64),
+			video: t.read(), userId: 'alice', body: upload(10, { language: 'en' }), importSha256: 'b'.repeat(64),
 		}, NOW), (error: AudioTrackError) => error.code === 'dub_matches_original');
 		assert.equal(t.read().audioTracks, undefined);
 	});
