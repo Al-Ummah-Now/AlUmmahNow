@@ -2,7 +2,7 @@ import { dateTimeFormat, fillTemplate, formatBytes, type PendingSubtitle } from 
 import { logger } from '@/lib/logger-client';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { Plus, Trash2, Star, StarOff, Languages, FileText, Calendar, HardDrive, Loader2 } from 'lucide-react';
+import { Plus, Trash2, Star, Languages, FileText, Calendar, HardDrive, Loader2 } from 'lucide-react';
 import { useLanguage } from '@/hooks/useLanguage';
 import {
   listSubtitles,
@@ -431,7 +431,7 @@ export default function SubtitleUploadSection({
                           <Loader2 className="w-3 h-3 md:w-4 md:h-4 animate-spin" />
                         ) : (
                           <>
-                            <StarOff className="w-3 h-3 md:w-4 md:h-4 me-1" />
+                            <Star className="w-3 h-3 md:w-4 md:h-4 me-1" />
                             {t.subtitle?.setDefault || 'Set Default'}
                           </>
                         )}
