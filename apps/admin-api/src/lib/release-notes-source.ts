@@ -36,7 +36,7 @@ function unescape(text: string) {
 
 function flattenHtml(html: string) {
   return unescape(html.replace(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, '$2 $1')
-    .replace(/<\/(?:p|li|h[1-6]|div|summary)>|<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '')).trim();
+    .replace(/<\/(?:p|li|h[1-6]|div|summary)>|<br\s*\/?>/gi, '\n').replace(/<[^>]*>/g, '').replace(/[<>]/g, '')).trim();
 }
 
 export function parseReleaseFeed(repo: ReleaseRepo, xml: string): ReleaseSource[] {
