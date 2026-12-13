@@ -1,4 +1,4 @@
-import history from '../../../../scripts/release/history-notes.json';
+import history from './release-notes-history.json';
 import type { ReleaseProduct } from './release-notes-source';
 
 type Copy = Pick<ReleaseProduct, 'summary' | 'highlights'>;
