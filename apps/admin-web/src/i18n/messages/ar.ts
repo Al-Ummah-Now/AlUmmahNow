@@ -4,6 +4,14 @@ import help from './help.ar';
 /** Arabic UI strings for the admin panel. */
 const ar: Messages = {
   releaseNotes: {
+    rollbackReason: 'السبب (بالإنجليزية)',
+    attempts: 'عدد المحاولات {count}',
+    failedReason: 'أعد المحاولة من صفحة الأخطاء بعد انتهاء المحاولات التلقائية.',
+    retryingReason: 'ستُعاد المحاولة تلقائيًا.',
+    nextRetry: 'المحاولة التالية',
+    logs: 'السجلات',
+    jobProduct: { 'site-admin': 'الموقع ولوحة الإدارة', devices: 'الأجهزة', android: 'أندرويد', apple: 'أجهزة آبل', desktop: 'سطح المكتب', tools: 'الأدوات' },
+    failure: { unknown: 'تعذّرت فهرسة الإصدار.', rateLimit: 'بلغت الطلبات الحد المسموح به لدى المصدر.', upstream: 'تعذّر الوصول إلى مصدر الإصدار.', invalidNotes: 'تعذّرت قراءة ملاحظات الإصدار.', queue: 'تعذّرت إضافة المهمة إلى قائمة الانتظار.' },
     "title": "ملاحظات الإصدار",
     "intro": "تعرّف على تغييرات الموقع ولوحة الإدارة وتطبيقات الأجهزة.",
     "check": "تحقّق الآن",
@@ -34,9 +42,9 @@ const ar: Messages = {
       "devices": "الأجهزة"
     },
     "status": {
-      "live": "متاح",
+      "live": "منشور",
       "rolled-back": "تم التراجع عنه",
-      "superseded": "حلّ محلّه إصدار أحدث"
+      "superseded": "حلّ محله إصدار أحدث"
     },
     "summary": {
       "en": "الملخص بالإنجليزية",

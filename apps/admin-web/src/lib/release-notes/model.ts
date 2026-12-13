@@ -16,6 +16,7 @@ export interface IndexedRelease extends ReleaseCopy {
   githubUrl: string;
   compareUrl: string;
   rollbackUrl?: string;
+  rollbackReason?: string;
   historicalBody?: string;
   platforms?: AppConfigPlatform[];
   technical: { pr: number; title: string; url: string; area: string }[];
@@ -28,7 +29,7 @@ export interface ReleaseNotesPage {
   releases: IndexedRelease[];
   platforms: AppConfigPlatform[];
   next: number | null;
-  jobs: (Omit<JobLog, 'createdAt'> & { id: string; tag: string | null; updated_at: string; logs: JobLog[] })[];
+  jobs: (Omit<JobLog, 'createdAt' | 'reason'> & { id: string; tag: string | null; product: 'site-admin' | 'devices' | 'scan' | 'android' | 'apple' | 'desktop' | 'tools'; failureKind: 'unknown' | 'rateLimit' | 'upstream' | 'invalidNotes' | 'queue'; nextRetryAt: string | null; logs: JobLog[] })[];
 }
 
 export function releaseTab(value?: string | null): ReleaseTab {

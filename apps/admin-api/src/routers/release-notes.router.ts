@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AdminBindings, AuthContext } from '../base/types';
 import { apiError } from '../lib/api-error';
+import { backoffSeconds } from '../lib/contact-mail-queue';
 import { requestReleaseScan } from '../lib/release-notes-index';
 import { bilingual, highlights, releaseRepos, releaseTag } from '../lib/release-notes-source';
 import { auditOriginJson } from '../lib/request-origin';
@@ -12,6 +13,22 @@ const app = new Hono<Env>();
 const editorial = z.object({ summary: bilingual, highlights });
 const key = z.object({ repo: z.enum(releaseRepos), tag: z.string().regex(releaseTag), product: z.string().min(1).max(100) });
 const limit = 25;
+const jobProducts: Record<string, string> = {
+  AlUmmahNow: 'site-admin',
+  AlUmmahNowAndroid: 'android',
+  AlUmmahNowApple: 'apple',
+  AlUmmahNowDesktop: 'desktop',
+  AlUmmahNowTools: 'tools',
+};
+
+function failureKind(reason: string | null) {
+  if (!reason) return 'unknown';
+  if (/HTTP (?:403|429)/i.test(reason)) return 'rateLimit';
+  if (/HTTP|network|fetch|timeout/i.test(reason)) return 'upstream';
+  if (/asset|schema|invalid/i.test(reason)) return 'invalidNotes';
+  if (/queue/i.test(reason)) return 'queue';
+  return 'unknown';
+}
 
 app.use('*', async (c, next) => {
   c.header('Cache-Control', 'private, no-store');
@@ -50,7 +67,7 @@ app.get('/', async (c) => {
       (SELECT json_group_array(json(log.entry)) FROM
         (SELECT json_object('state', state, 'attempt', attempt, 'reason', reason, 'createdAt', created_at) AS entry
          FROM release_notes_job_log WHERE job_id = j.id ORDER BY seq DESC LIMIT 12) log) AS logs
-      FROM release_notes_jobs j ORDER BY (j.id = ?) DESC, j.updated_at DESC LIMIT 12`).bind(c.req.query('job')?.slice(0, 160) ?? '').all<{ logs: string }>(),
+      FROM release_notes_jobs j ORDER BY (j.id = ?) DESC, j.updated_at DESC LIMIT 12`).bind(c.req.query('job')?.slice(0, 160) ?? '').all<{ repo: string | null; state: string; attempt: number; reason: string | null; updated_at: string; logs: string }>(),
   ]);
   return c.json({ success: true, result: {
     releases: rows.slice(0, limit).map(({ payload, editorial: edit, published_at, ...row }) => ({
@@ -58,7 +75,15 @@ app.get('/', async (c) => {
     })),
     next: rows.length > limit ? offset + limit : null,
     platforms: platforms?.results?.map(({ platform }) => platform) ?? [],
-    jobs: jobs.results?.map(({ logs, ...job }) => ({ ...job, logs: JSON.parse(logs) })) ?? [],
+    jobs: jobs.results?.map(({ logs, reason, ...job }) => ({
+      ...job,
+      product: job.repo ? jobProducts[job.repo] ?? 'devices' : 'scan',
+      failureKind: failureKind(reason),
+      nextRetryAt: job.state === 'retrying' && job.attempt < 5
+        ? new Date(Date.parse(job.updated_at) + backoffSeconds(job.attempt) * 1000).toISOString()
+        : null,
+      logs: JSON.parse(logs),
+    })) ?? [],
   } });
 });
 

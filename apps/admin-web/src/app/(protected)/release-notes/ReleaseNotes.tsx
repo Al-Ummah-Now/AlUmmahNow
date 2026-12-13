@@ -16,6 +16,7 @@ const tabs: ReleaseTab[] = ['site', 'admin', 'devices'];
 const kinds: HighlightKind[] = ['new', 'improved', 'fixed', 'security'];
 const languages = ['en', 'ar'] as const;
 const statusClasses = { live: 'text-success-fg', 'rolled-back': 'text-danger-fg', superseded: 'text-fg-muted' };
+const versionChip = 'inline-block max-w-full break-all rounded-md border border-border bg-surface-2 px-2 py-1 font-mono text-sm font-semibold';
 const keyOf = ({ repo, tag, product }: IndexedRelease) => `${repo}/${tag}/${product}`;
 
 function TechnicalDetails({ release }: { release: IndexedRelease }) {
@@ -236,7 +237,7 @@ export function ReleaseNotes() {
       return <HelpCard as="article" help="release-notes.release" key={key} id={anchor} className={`${cardClass} grid scroll-mt-24 gap-4`}>
         <header className="flex flex-wrap items-start justify-between gap-3">
           <div className="grid gap-1">
-            <Link href={releaseHref(release)} className={`${linkClass} w-fit text-xl font-semibold`}><bdi>{release.tag}</bdi></Link>
+            <Link href={releaseHref(release)} className={`${linkClass} w-fit text-xl font-semibold`}><bdi dir="ltr" className={versionChip}>{release.tag}</bdi></Link>
             <LocalTime value={release.publishedAt} withTime className="text-sm text-fg-muted" />
             {release.repo !== 'AlUmmahNow' && <p className="text-sm text-fg-muted">
               <bdi>{release.repo}</bdi>{release.platforms?.map((name) => <span key={name} className="ms-2">{t(`releaseNotes.platforms.${name}`)}</span>)}
@@ -248,6 +249,10 @@ export function ReleaseNotes() {
         {!!release.highlights.length && <ul className="list-disc space-y-1 ps-5 text-fg-muted">
           {release.highlights.map((item, index) => <li key={index}>{item[locale]}</li>)}
         </ul>}
+        {release.rollbackReason && <div className="grid gap-1 border-s-2 border-border ps-3 text-sm">
+          <span className="font-semibold">{t('releaseNotes.rollbackReason')}</span>
+          <p className="break-words text-left" lang="en" dir="ltr">{release.rollbackReason}</p>
+        </div>}
         <TechnicalDetails release={release} />
         {editing === key
           ? <CopyEditor key={key} release={release} onClose={() => setEditing(null)} onSaved={(copy) => {
@@ -265,16 +270,25 @@ export function ReleaseNotes() {
         {page.jobs.map((entry) => <li key={entry.id} className="py-2">
           <details open={job === entry.id ? true : undefined}>
             <summary className="cursor-pointer">
-              <span>{entry.tag ? <bdi>{entry.id}</bdi> : t('releaseNotes.scan')}</span>
+              <span>{entry.product === 'scan' ? t('releaseNotes.scan') : t(`releaseNotes.jobProduct.${entry.product}`)}</span>
+              {entry.tag && <bdi dir="ltr" className={`${versionChip} ms-2`}>{entry.tag}</bdi>}
               <span className="ms-2 text-sm text-fg-muted">{t(`releaseNotes.jobStates.${entry.state}`)}</span>
             </summary>
-            {entry.reason && <p dir="ltr" lang="en" className="mt-1 break-words text-sm">{entry.reason}</p>}
-            <ol className="mt-2 space-y-1 text-sm text-fg-muted">
-              {entry.logs.map((log, index) => <li key={index}>
-                <LocalTime value={log.createdAt} withTime /> <span className="ms-2">{t(`releaseNotes.jobStates.${log.state}`)} ({formatNumber(log.attempt, locale)})</span>
-                {log.reason && <bdi className="ms-2" lang="en">{log.reason}</bdi>}
-              </li>)}
-            </ol>
+            <p className="mt-2 text-sm text-fg-muted">{t('releaseNotes.attempts', { count: formatNumber(entry.attempt, locale) })}</p>
+            {(entry.state === 'failed' || entry.state === 'retrying') && <p className="mt-1 text-sm">
+              {t(`releaseNotes.failure.${entry.failureKind}`)}{' '}
+              {t(entry.state === 'failed' || !entry.nextRetryAt ? 'releaseNotes.failedReason' : 'releaseNotes.retryingReason')}
+            </p>}
+            {entry.nextRetryAt && <p className="mt-1 flex flex-wrap gap-2 text-sm"><span>{t('releaseNotes.nextRetry')}</span><LocalTime value={entry.nextRetryAt} withTime /></p>}
+            {!!entry.logs.length && <details className="mt-2">
+              <summary className="cursor-pointer text-sm">{t('releaseNotes.logs')}</summary>
+              <ol className="mt-2 space-y-1 text-sm text-fg-muted">
+                {entry.logs.map((log, index) => <li key={index}>
+                  <LocalTime value={log.createdAt} withTime /> <span className="ms-2">{t(`releaseNotes.jobStates.${log.state}`)} ({formatNumber(log.attempt, locale)})</span>
+                  {log.reason && <p className="break-words text-left" lang="en" dir="ltr">{log.reason}</p>}
+                </li>)}
+              </ol>
+            </details>}
           </details>
         </li>)}
       </ul>

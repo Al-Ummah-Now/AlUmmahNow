@@ -14,7 +14,7 @@ const product = z.object({ product: z.string(), summary: bilingual, highlights, 
 export const releaseAsset = z.object({
   schema: z.literal(1), repo: z.literal('AlUmmahNow'), tag: z.string(), publishedAt: z.string().datetime({ offset: true }),
   previousTag: z.string().nullable(), compareUrl: z.string().url(),
-  status: releaseStatus.optional(), rollbackUrl: z.string().url().optional(), products: z.array(product),
+  status: releaseStatus.optional(), rollbackUrl: z.string().url().optional(), rollbackReason: z.string().trim().max(500).optional(), products: z.array(product),
 });
 export type ReleaseProduct = z.infer<typeof product>;
 export interface ReleaseSource {

@@ -70,6 +70,7 @@ export function buildReleaseNotes(input: {
 export type ReleaseNotes = ReturnType<typeof buildReleaseNotes> & {
 	status?: 'live' | 'rolled-back' | 'superseded';
 	rollbackUrl?: string;
+	rollbackReason?: string;
 };
 
 const md = (value: string) => value.replace(/[\r\n]+/g, ' ').replace(/[&<>]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[character] ?? character).replace(/[[\]()`*_@]/g, '\\$&');
@@ -77,9 +78,10 @@ const md = (value: string) => value.replace(/[\r\n]+/g, ' ').replace(/[&<>]/g, (
 export function renderReleaseNotes(notes: ReleaseNotes): string {
 	const lines = [
 		notes.status === 'rolled-back' ? '**Rolled back**' : notes.status === 'superseded' ? '**Superseded**' : '**Live**',
-		notes.rollbackUrl ? `[Rollback run](${notes.rollbackUrl})` : '',
-		`[Compare changes](${notes.compareUrl})`,
 	];
+	if (notes.rollbackReason) lines.push('', `Reason (English): ${md(notes.rollbackReason)}`);
+	if (notes.rollbackUrl) lines.push('', `[Rollback run](${notes.rollbackUrl})`);
+	lines.push('', `[Compare changes](${notes.compareUrl})`);
 	for (const product of notes.products) {
 		lines.push('', product.product === 'site' ? '## Site' : '## Admin', '', md(product.summary.en), '', md(product.summary.ar), '');
 		for (const item of product.highlights) lines.push(`- ${md(item.en)} / ${md(item.ar)}`);

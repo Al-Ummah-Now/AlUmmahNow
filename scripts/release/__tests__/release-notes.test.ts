@@ -21,6 +21,7 @@ test('routes shared changes to both products and keeps bilingual public notes se
 	assert.equal(site.technical[1].title, 'Security fix');
 	assert.deepEqual(admin.migrations, ['apps/admin-api/migrations/0070_search.sql']);
 	assert.equal(admin.deployed[0].version, 'abc');
-	assert.match(renderReleaseNotes({ ...notes, status: 'rolled-back', rollbackUrl: 'https://example.com/run' }), /Rolled back/);
+	assert.match(renderReleaseNotes({ ...notes, status: 'rolled-back', rollbackUrl: 'https://example.com/run', rollbackReason: 'Playback was interrupted.' }), /Rolled back/);
+	assert.match(renderReleaseNotes({ ...notes, status: 'rolled-back', rollbackReason: 'Playback was interrupted.' }), /^Reason \(English\): Playback was interrupted\.$/m);
 	assert.doesNotMatch(renderReleaseNotes(notes), /sensitive details/);
 });

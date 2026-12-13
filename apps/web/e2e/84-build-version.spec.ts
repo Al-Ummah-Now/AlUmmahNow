@@ -34,7 +34,7 @@ test('offers a reload when a new version asset is deployed while the page is ope
       try { await route.fulfill({ response }); } finally { await response.dispose(); }
     });
 
-    await page.goto('/en');
+    await page.goto('/en', { waitUntil: 'networkidle' });
     const bar = page.getByRole('status').filter({ hasText: 'A new version of Al Ummah Now is ready.' });
     const before = page.waitForResponse('**/api/build-version');
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
@@ -52,13 +52,23 @@ test('offers a reload when a new version asset is deployed while the page is ope
     await expect(bar).toBeVisible();
     const shots = process.env.RELEASE_NOTES_REVIEW_SHOTS;
     if (shots) {
-      await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
-      await page.screenshot({ path: join(shots, 'AlUmmahNow-site-reload-en-desktop-dark.png'), animations: 'disabled' });
-      await page.setViewportSize({ width: 390, height: 844 });
-      await page.goto('/ar');
-      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-      await expect(page.getByRole('button', { name: 'أعِد التحميل' })).toBeVisible();
-      await page.screenshot({ path: join(shots, 'AlUmmahNow-site-reload-ar-phone-dark.png'), animations: 'disabled' });
+      for (const [locale, viewport, theme] of [
+        ['en', 'desktop', 'dark'], ['ar', 'desktop', 'dark'], ['en', 'phone', 'dark'],
+        ['ar', 'phone', 'dark'], ['en', 'desktop', 'light'],
+      ] as const) {
+        const ar = locale === 'ar';
+        const reload = page.getByRole('button', { name: ar ? 'أعِد التحميل' : 'Reload', exact: true });
+        await page.setViewportSize(viewport === 'phone' ? { width: 390, height: 844 } : { width: 1440, height: 960 });
+        await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+        await page.goto('/' + locale, { waitUntil: 'networkidle' });
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await expect(reload).toBeVisible();
+        await page.screenshot({ path: join(shots, `AlUmmahNow-site-reload-${locale}-${viewport}-${theme}.png`), animations: 'disabled' });
+        await page.evaluate(() => window.addEventListener('aun:reload-request', (event) => event.preventDefault(), { once: true }));
+        await reload.click();
+        await expect(page.getByRole('alertdialog')).toBeVisible();
+        await page.screenshot({ path: join(shots, `AlUmmahNow-site-reload-confirm-${locale}-${viewport}-${theme}.png`), animations: 'disabled' });
+      }
     }
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));

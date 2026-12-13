@@ -78,12 +78,13 @@ function publish(tag: string) {
 }
 
 function markRollback(path: string, rollbackUrl: string) {
+	const rollbackReason = process.env.ROLLBACK_REASON?.replace(/[\r\n]+/g, ' ').trim().slice(0, 500);
 	const withdrawn = new Set<string>(JSON.parse(readFileSync(path, 'utf8')));
 	if (!withdrawn.size) return;
 	for (const release of releases()) {
 		const notes = readNotes(release);
 		if (!notes || !notes.products.some((item) => item.deployed.some(({ version }) => withdrawn.has(version)))) continue;
-		writeRelease({ ...notes, status: 'rolled-back', rollbackUrl }, true);
+		writeRelease({ ...notes, status: 'rolled-back', rollbackUrl, rollbackReason }, true);
 	}
 }
 
