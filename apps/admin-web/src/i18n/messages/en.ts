@@ -5,6 +5,85 @@
 import help from './help.en';
 
 const en = {
+  releaseNotes: {
+    "title": "Release notes",
+    "intro": "See what changed in the site, admin and device apps.",
+    "check": "Check now",
+    "queued": "Checking for releases…",
+    "products": "Products",
+    "search": "Search releases",
+    "platform": "Platform",
+    "allPlatforms": "All platforms",
+    "loading": "Loading release notes…",
+    "empty": "No releases found.",
+    "loadFailed": "Could not load release notes.",
+    "saveFailed": "Could not save the release notes. Check that both languages are filled in.",
+    "technical": "Technical details",
+    "edit": "Edit summary and highlights",
+    "highlight": "Highlight",
+    "kind": "Type of change",
+    "add": "Add highlight",
+    "remove": "Remove highlight",
+    "more": "Load older releases",
+    "jobs": "Indexing jobs",
+    "scan": "Check for releases",
+    "noJobs": "No indexing jobs yet.",
+    "liveNotification": "New release available",
+    "notificationProduct": "{product} is live.",
+    "tabs": {
+      "site": "Site",
+      "admin": "Admin",
+      "devices": "Devices"
+    },
+    "status": {
+      "live": "Live",
+      "rolled-back": "Rolled back",
+      "superseded": "Superseded"
+    },
+    "summary": {
+      "en": "English summary",
+      "ar": "Arabic summary"
+    },
+    "highlightText": {
+      "en": "English highlight",
+      "ar": "Arabic highlight"
+    },
+    "kinds": {
+      "new": "New",
+      "improved": "Improved",
+      "fixed": "Fixed",
+      "security": "Security"
+    },
+    "jobStates": {
+      "queued": "Queued",
+      "running": "Running",
+      "retrying": "Retrying",
+      "succeeded": "Succeeded",
+      "failed": "Failed"
+    },
+    "count": {
+      "zero": "No changes",
+      "one": "{count} change",
+      "two": "{count} changes",
+      "few": "{count} changes",
+      "many": "{count} changes",
+      "other": "{count} changes"
+    },
+    "platforms": {
+      "ios": "iPhone",
+      "ipados": "iPad",
+      "tvos": "Apple TV",
+      "macos": "Mac",
+      "android": "Android",
+      "androidtv": "Android TV",
+      "firetv": "Fire TV",
+      "windows": "Windows",
+      "linux": "Linux",
+      "tizen": "Tizen",
+      "webos": "webOS",
+      "web": "Web"
+    }
+  },
   notifications: {
     title: 'Notifications',
     badge: 'Notifications ({count} unread)',
@@ -16,7 +95,7 @@ const en = {
     failed: 'Could not update notifications.',
     more: 'Load older notifications',
     email: 'Also send an hourly email',
-    categories: { costs: 'Cost alert', errors: 'Error or action', contact: 'Contact message', reports: 'Report', approvals: 'Approval update', tiers: 'Tier request' },
+    categories: { releases: 'Release notes', costs: 'Cost alert', errors: 'Error or action', contact: 'Contact message', reports: 'Report', approvals: 'Approval update', tiers: 'Tier request' },
     cost: { allowance: '{meter} allowance', budget: 'Monthly budget', projected: 'Projected spend', spike: 'Spending jump' },
   },
   meta: {
@@ -104,6 +183,7 @@ const en = {
     platformSettings: 'Platform settings',
     adminHelp: 'Admin guide',
     emails: 'Emails',
+    releaseNotes: 'Release notes',
     appConfig: 'Remote config',
     ageRules: 'Age rules',
     socialPosting: 'Social posting',

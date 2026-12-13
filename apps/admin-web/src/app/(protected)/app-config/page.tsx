@@ -3,7 +3,8 @@ import { getAppConfigDocument, getAppConfigHistory, getAppReleases, type AppConf
 import { getAdminSession } from '@/lib/auth';
 import { canManagePlatformSettings, isSuperAdmin } from '@/lib/roles';
 import { getI18n } from '@/i18n/server';
-import { ErrorAlert } from '@/components/ui';
+import Link from '@/components/AppLink';
+import { ErrorAlert, linkClass } from '@/components/ui';
 import { logger } from '@/lib/logger';
 import { AppConfigEditor } from '@/components/app-config/AppConfigEditor';
 
@@ -61,6 +62,7 @@ export default async function AppConfigPage() {
   return (
     <div>
       {header}
+      <Link href="/release-notes?product=devices" className={`${linkClass} mb-3 inline-block`}>{t('releaseNotes.title')}</Link>
       <AppConfigEditor initial={initial} history={history} releases={releases.value} releasesFailed={!releases.ok} canEditVersions={isSuperAdmin(session?.user.role)} />
     </div>
   );

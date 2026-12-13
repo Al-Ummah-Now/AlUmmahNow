@@ -28,6 +28,7 @@ export async function notificationEmailPreferences(env: AdminBindings, userId: s
   return {
     locale: (latest?.locale ?? costs?.results?.[0]?.locale) === 'ar' ? 'ar' as const : 'en' as const,
     enabled: (category: NotificationCategory, costKind?: string, legacyApproval = true): boolean => {
+      if (category === 'releases') return false;
       const preference = byCategory.get(category);
       if (category === 'approvals' && !legacyApproval) return false;
       if (preference) return Boolean(preference.enabled);
@@ -42,13 +43,13 @@ const COPY = {
     title: 'Admin notifications',
     open: 'Open notifications',
     reason: 'You enabled email for these notifications in the admin.',
-    costs: 'Cost alerts', errors: 'Errors', contact: 'Contact messages', reports: 'Reports', approvals: 'Approvals', tiers: 'Tier requests',
+    costs: 'Cost alerts', errors: 'Errors', contact: 'Contact messages', reports: 'Reports', approvals: 'Approvals', tiers: 'Tier requests', releases: 'Release notes',
   },
   ar: {
     title: 'إشعارات الإدارة',
     open: 'افتح الإشعارات',
     reason: 'فعّلت البريد الإلكتروني لهذه الإشعارات في لوحة الإدارة.',
-    costs: 'تنبيهات التكاليف', errors: 'الأخطاء', contact: 'رسائل التواصل', reports: 'البلاغات', approvals: 'الموافقات', tiers: 'طلبات الترقية',
+    costs: 'تنبيهات التكاليف', errors: 'الأخطاء', contact: 'رسائل التواصل', reports: 'البلاغات', approvals: 'الموافقات', tiers: 'طلبات الترقية', releases: 'ملاحظات الإصدار',
   },
 };
 
@@ -62,7 +63,7 @@ export async function sendHourlyAdminNotifications(env: AdminBindings, tick: num
       .all<{ user_id: string; email: string; role: string }>(),
     db.prepare(`SELECT category, recipient, legacy_email AS legacyEmail, COUNT(*) AS count,
       CASE WHEN event_key LIKE 'ops-cost:spike:%' THEN 'spike' ELSE 'budget' END AS costKind
-      FROM admin_notifications WHERE created_at >= ? AND created_at < ?
+      FROM admin_notifications WHERE category <> 'releases' AND created_at >= ? AND created_at < ?
       GROUP BY category, recipient, legacy_email, costKind`)
       .bind(startAt, endAt).all<{ category: NotificationCategory; recipient: string | null; count: number; legacyEmail: number; costKind: string }>(),
   ]);

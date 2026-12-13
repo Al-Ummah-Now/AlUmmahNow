@@ -1,0 +1,49 @@
+.bar {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 40;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  padding: .5rem 1rem;
+  border-block-end: 1px solid var(--fanous-color-outline);
+  background: var(--fanous-color-surface);
+  color: var(--fanous-color-text-primary);
+  font-size: .875rem;
+}
+
+.message {
+  font-weight: 500;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem;
+}
+
+.button {
+  display: inline-block;
+  border-radius: .375rem;
+  padding: .625rem .75rem;
+  color: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.button:focus-visible {
+  outline: 2px solid var(--fanous-color-focus-ring);
+  outline-offset: 2px;
+}
+
+.primary {
+  background: var(--fanous-color-primary);
+  color: var(--fanous-color-on-primary);
+}
+
+.primary:hover {
+  background: var(--fanous-color-primary-hover);
+}

@@ -1,3 +1,4 @@
+import { WebVersionUpdate } from '@/components/version-update/WebVersionUpdate';
 import { WriteFreezeBanner } from '@/components/WriteFreezeBanner';
 import React from "react";
 import { NuqsAdapter } from 'nuqs/adapters/next/app'
@@ -321,6 +322,7 @@ export default async function RootLayout({ children, }: Readonly<{ children: Rea
                           <SkipLinks />
                           {/* Header */}
                           <Navigation></Navigation>
+                          <WebVersionUpdate stage={process.env.NEXTJS_ENV === 'stage'} />
                           <WriteFreezeBanner apiUrl={serverRuntimeConfig().API_URL} locale={locale} />
                           {/* Skip-link target for pages without <main id="main-content"> (PAGE_CONTENT_ID in SkipLinks; a literal because this is a server component) */}
                           <div id="page-content" className="flex flex-1 flex-col">

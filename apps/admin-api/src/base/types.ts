@@ -42,6 +42,7 @@ export interface AdminBindings {
 
   // Queue
   queue: any;
+  RELEASE_NOTES_QUEUE?: Queue<{ id: string; revision: string }>;
   /** api-videos' processing-check queue: starts Short/video format backfill runs */
   PROCESSING_CHECK_QUEUE?: Queue;
 

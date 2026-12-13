@@ -57,11 +57,12 @@
 --   apps/admin-api/migrations/0063_admin_notifications.sql
 --   apps/admin-api/migrations/0064_erasure_and_release_indexes.sql
 --   apps/admin-api/migrations/0065_retention_purge_runs.sql
+--   apps/admin-api/migrations/0066_release_notes.sql
 
 CREATE TABLE admin_audit_log (id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, actor_email TEXT, action TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL, metadata TEXT, created_at TEXT NOT NULL, origin TEXT);
 CREATE TABLE admin_notification_email (user_id TEXT NOT NULL, category TEXT NOT NULL, locale TEXT NOT NULL DEFAULT 'en' CHECK (locale IN ('en', 'ar')), enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)), PRIMARY KEY (user_id, category));
 CREATE TABLE admin_notification_state (user_id TEXT NOT NULL, notification_id INTEGER NOT NULL REFERENCES admin_notifications(seq) ON DELETE CASCADE, PRIMARY KEY (user_id, notification_id));
-CREATE TABLE admin_notifications (seq INTEGER PRIMARY KEY AUTOINCREMENT, event_key TEXT NOT NULL UNIQUE, category TEXT NOT NULL CHECK (category IN ('costs', 'errors', 'contact', 'reports', 'approvals', 'tiers')), detail TEXT, href TEXT NOT NULL, recipient TEXT, legacy_email INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+CREATE TABLE admin_notifications (seq INTEGER PRIMARY KEY AUTOINCREMENT, event_key TEXT NOT NULL UNIQUE, category TEXT NOT NULL CHECK (category IN ('costs', 'errors', 'contact', 'reports', 'approvals', 'tiers', 'releases')), detail TEXT, href TEXT NOT NULL, recipient TEXT, legacy_email INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
 CREATE TABLE admin_staff (user_id TEXT PRIMARY KEY, role TEXT NOT NULL CHECK (role IN ('super_admin', 'admin', 'moderator')), name TEXT, email TEXT, active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)), inactive_reason TEXT, last_seen_at TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE ai_budget_daily (day TEXT NOT NULL, feature TEXT NOT NULL, reserved REAL NOT NULL DEFAULT 0, PRIMARY KEY (day, feature));
 CREATE TABLE ai_rate_minute (scope TEXT NOT NULL, minute INTEGER NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (scope, minute)) WITHOUT ROWID;
@@ -106,6 +107,10 @@ CREATE TABLE newsletter_subscribers (id TEXT PRIMARY KEY, email TEXT NOT NULL UN
 CREATE TABLE plan_audit_log (id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, action TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, before_json TEXT, after_json TEXT, reason TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')));
 CREATE TABLE plan_entitlements (plan_id TEXT NOT NULL REFERENCES plans(id), plan_version INTEGER NOT NULL, key TEXT NOT NULL, value_json TEXT NOT NULL, PRIMARY KEY (plan_id, plan_version, key));
 CREATE TABLE plans (id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, name_en TEXT NOT NULL, name_ar TEXT NOT NULL, description_en TEXT, description_ar TEXT, audience TEXT NOT NULL CHECK (audience IN ('creator', 'organisation', 'viewer', 'everyone')), status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'archived')), is_public INTEGER NOT NULL DEFAULT 0, is_default INTEGER NOT NULL DEFAULT 0, sort_order INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 1, created_by TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE TABLE release_notes (repo TEXT NOT NULL, tag TEXT NOT NULL, product TEXT NOT NULL, published_at TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('live', 'rolled-back', 'superseded')), payload TEXT NOT NULL, editorial TEXT, PRIMARY KEY (repo, tag, product));
+CREATE TABLE release_notes_backfill (repo TEXT PRIMARY KEY, page INTEGER NOT NULL);
+CREATE TABLE release_notes_job_log (seq INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NOT NULL REFERENCES release_notes_jobs(id) ON DELETE CASCADE, state TEXT NOT NULL, attempt INTEGER NOT NULL, reason TEXT, created_at TEXT NOT NULL);
+CREATE TABLE release_notes_jobs (id TEXT PRIMARY KEY, repo TEXT, tag TEXT, revision TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('queued', 'running', 'retrying', 'succeeded', 'failed')), attempt INTEGER NOT NULL DEFAULT 0, reason TEXT, source TEXT, updated_at TEXT NOT NULL);
 CREATE TABLE "reports" (id TEXT PRIMARY KEY, entity_type TEXT NOT NULL CHECK (entity_type IN ('video', 'comment', 'channel', 'livestream', 'playlist', 'post', 'live_chat')), entity_id TEXT NOT NULL, reporter_id TEXT NOT NULL, reason TEXT NOT NULL CHECK (reason IN ('child_safety', 'inappropriate', 'spam', 'harassment', 'copyright', 'misinformation', 'other')), description TEXT, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'reviewing', 'resolved', 'dismissed')), moderator_id TEXT, action TEXT CHECK (action IN ('warning', 'removed', 'banned', 'deleted', 'dismissed')), moderator_notes TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT, resolved_at TEXT, entity_title TEXT, entity_parent_id TEXT, channel_id TEXT, channel_name TEXT, owner_id TEXT, owner_name TEXT, reporter_name TEXT, moderator_name TEXT, meta_synced_at TEXT, banned_user_id TEXT);
 CREATE TABLE retention_purge_runs (id TEXT PRIMARY KEY, purge TEXT NOT NULL, trigger TEXT NOT NULL, status TEXT NOT NULL, steps_done INTEGER NOT NULL DEFAULT 0, steps_total INTEGER NOT NULL, step TEXT, steps TEXT NOT NULL DEFAULT '{}', error TEXT, actor_id TEXT, created_at TEXT NOT NULL, started_at TEXT, updated_at TEXT NOT NULL, finished_at TEXT);
 CREATE TABLE review_alert_subscribers (user_id TEXT PRIMARY KEY, senior INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
@@ -220,6 +225,9 @@ CREATE INDEX idx_newsletter_subscribers_ip ON newsletter_subscribers (ip_hash, u
 CREATE INDEX idx_newsletter_subscribers_status ON newsletter_subscribers (status, id);
 CREATE INDEX idx_plan_audit_entity ON plan_audit_log(entity_type, entity_id, created_at);
 CREATE UNIQUE INDEX idx_plans_one_default ON plans(is_default) WHERE is_default = 1;
+CREATE INDEX release_notes_published ON release_notes (published_at DESC, repo, tag, product);
+CREATE INDEX release_notes_log_job ON release_notes_job_log (job_id, seq DESC);
+CREATE INDEX release_notes_jobs_updated ON release_notes_jobs (updated_at DESC);
 CREATE INDEX idx_reports_banned_user ON reports(banned_user_id) WHERE banned_user_id IS NOT NULL;
 CREATE INDEX idx_reports_child_safety_open ON reports(created_at, id) WHERE reason = 'child_safety' AND status IN ('pending', 'reviewing');
 CREATE INDEX idx_reports_closed ON reports(status, resolved_at);

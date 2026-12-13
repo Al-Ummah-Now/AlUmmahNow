@@ -19,7 +19,7 @@ import type { MessageKey } from '@/i18n/translate';
 export type HelpKind = 'card' | 'badge' | 'icon' | 'colour' | 'bar' | 'chart';
 
 /** Areas of the guide that hold card and sign help, in guide order. */
-export const HELP_ITEM_AREAS = ['costs', 'operations', 'moderation', 'errors', 'review-alerts', 'comments', 'community', 'contact', 'approvals', 'audit', 'auth-requests', 'category-suggestions', 'content', 'videos', 'channels', 'playlists', 'imports', 'deleted', 'media', 'live-streaming', 'captions', 'categories', 'translations', 'users', 'invites', 'tiers', 'tier-requests', 'emails', 'platform-settings', 'site-theme', 'app-config', 'features', 'payments', 'age-rules', 'notifications', 'profile-emails', 'dashboard', 'web-vitals', 'site-visits', 'discovery', 'mobile-apps', 'newsletter', 'social', 'status', 'sites'] as const;
+export const HELP_ITEM_AREAS = ['costs', 'operations', 'moderation', 'errors', 'review-alerts', 'comments', 'community', 'contact', 'approvals', 'audit', 'auth-requests', 'category-suggestions', 'content', 'videos', 'channels', 'playlists', 'imports', 'deleted', 'media', 'live-streaming', 'captions', 'categories', 'translations', 'users', 'invites', 'tiers', 'tier-requests', 'emails', 'platform-settings', 'site-theme', 'app-config', 'release-notes', 'features', 'payments', 'age-rules', 'notifications', 'profile-emails', 'dashboard', 'web-vitals', 'site-visits', 'discovery', 'mobile-apps', 'newsletter', 'social', 'status', 'sites'] as const;
 export type HelpItemArea = (typeof HELP_ITEM_AREAS)[number];
 
 const card = 'card' as const;
@@ -486,6 +486,12 @@ export const HELP_REGISTRY = {
   'age-rules': {
     checks: card,
     ages: card,
+  },
+  'release-notes': {
+    filters: card,
+    release: card,
+    status: badge,
+    jobs: card,
   },
   notifications: {
     list: card,

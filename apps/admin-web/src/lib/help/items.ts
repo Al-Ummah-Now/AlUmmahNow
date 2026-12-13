@@ -39,6 +39,7 @@ export const HELP_ITEM_ROUTES: Record<HelpItemArea, string> = {
   'platform-settings': '/platform-settings',
   'site-theme': '/site-theme',
   'app-config': '/app-config',
+  'release-notes': '/release-notes',
   features: '/features',
   payments: '/payments',
   'age-rules': '/age-rules',

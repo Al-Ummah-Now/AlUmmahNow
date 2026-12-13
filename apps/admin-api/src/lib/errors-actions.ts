@@ -93,6 +93,7 @@ export const SERVICE_RETRIES: Record<string, { binding: keyof AdminBindings; pat
  * Jobs page rule), or with no kind, needs ops:manage. api-videos refuses those retries as well.
  */
 export function retrySitePermissions(spec: NeedsActionRetry | null): Permission[] {
+  if (spec?.kind === 'builtin' && spec.handler === 'release-notes-index') return ['settings:manage'];
   if (spec?.kind !== 'service' || spec.service !== 'api-videos') return [];
   if (spec.path === '/internal/media/retry') return ['media:manage'];
   if (spec.path === '/internal/help/sync') return ['help:sync'];
@@ -130,6 +131,11 @@ export const BUILTIN_RETRIES: Record<string, (env: AdminBindings, args: Record<s
    * An admin panel that reads Analytics Engine (Web vitals, Abuse) was refused (lib/analytics-engine.ts):
    * "Check again" runs one cheap SQL call with the same token; resolved once Cloudflare accepts it.
    */
+  'release-notes-index': async (env, args) => {
+    const { retryReleaseJob } = await import('./release-notes-index');
+    if (!args.id || !(await retryReleaseJob(env, args.id))) return { ok: false, status: 'open', result: 'Release index job not found' };
+    return { ok: true, status: 'retrying', result: 'Queued again' };
+  },
   'analytics-engine': async (env, args) => {
     if (args.panel !== 'vitals' && args.panel !== 'abuse') return { ok: false, status: 'open', result: 'Not an analytics panel' };
     const { checkAnalyticsAccess } = await import('./analytics-engine');

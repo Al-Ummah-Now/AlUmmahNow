@@ -35,6 +35,7 @@ import appConfigHelp from './help/app-config.ar';
 import featuresHelp from './help/features.ar';
 import paymentsHelp from './help/payments.ar';
 import ageRulesHelp from './help/age-rules.ar';
+import releaseNotesHelp from './help/release-notes.ar';
 import notificationsHelp from './help/notifications.ar';
 import profileEmailsHelp from './help/profile-emails.ar';
 import dashboardHelp from './help/dashboard.ar';
@@ -101,6 +102,7 @@ const help: DeepStringRecord<typeof en> = {
     features: featuresHelp.area,
     payments: paymentsHelp.area,
     'age-rules': ageRulesHelp.area,
+    'release-notes': releaseNotesHelp.area,
     notifications: notificationsHelp.area,
     'profile-emails': profileEmailsHelp.area,
     dashboard: dashboardHelp.area,
@@ -620,6 +622,7 @@ const help: DeepStringRecord<typeof en> = {
     features: featuresHelp.items,
     payments: paymentsHelp.items,
     'age-rules': ageRulesHelp.items,
+    'release-notes': releaseNotesHelp.items,
     notifications: notificationsHelp.items,
     'profile-emails': profileEmailsHelp.items,
     dashboard: dashboardHelp.items,

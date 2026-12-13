@@ -211,6 +211,7 @@ jobs:
       - name: Build ${{ matrix.part }} (OpenNext)
         if: matrix.part != 'workers'
         env:
+          AUN_BUILD_VERSION: ${{ needs.resolve.outputs.tag }}
           NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: ${{ secrets.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY }}
         run: |
           export NEXT_DEPLOYMENT_ID="${GITHUB_SHA::12}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
@@ -1027,6 +1028,32 @@ jobs:
           path: release-result.json
           if-no-files-found: ignore
           retention-days: 90
+
+  publish-release-notes:
+    name: Publish production release notes
+    needs: [resolve, production]
+    if: always() && needs.production.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-result
+      - name: Publish notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+        run: node --experimental-strip-types --no-warnings scripts/release/publish-release-notes.ts publish "$TAG"
 
   # Proves the one-command rollback can act on what was just released: resolves
   # each production worker's rollback target and stops before moving traffic.

@@ -1,3 +1,5 @@
+import releaseNotesRouter from './routers/release-notes.router';
+import { consumeReleaseNotes, isReleaseNotesQueue, requestReleaseScan } from './lib/release-notes-index';
 import { sendHourlyAdminNotifications } from './lib/admin-notification-email';
 import { errorIngestSealed, writeFreezeResponse } from './lib/write-freeze';
 import { fromHono } from "chanfana";
@@ -363,6 +365,7 @@ app.route('/api/costs', costsRouter);
 // The admin guide synced from the wiki (wiki AUN-ADMIN-HELP AH-22): every admin role reads; Sync now needs help:sync
 app.route('/api/help', helpRouter);
 app.route('/api/notifications', notificationsRouter);
+app.route('/api/release-notes', releaseNotesRouter);
 // Abuse panel: Turnstile and rate-limit counters from Analytics Engine (routers/abuse.router.ts); ops:read
 app.route('/api/abuse', abuseRouter);
 app.route('/api/vitals', vitalsRouter);
@@ -420,6 +423,9 @@ app.get('/health', (c) => {
  */
 async function scheduled(controller: ScheduledController, env: AdminBindings, ctx: ExecutionContext): Promise<void> {
   env = withDiscoveryVisibilityWrites(env);
+  if (controller.cron === '*/5 * * * *' && env.RELEASE_NOTES_QUEUE) {
+    ctx.waitUntil(requestReleaseScan(env).catch((error) => logger.error('[ReleaseNotes] Could not schedule index', { error })));
+  }
   if (controller.cron === '*/5 * * * *' && env.global_settings) {
     ctx.waitUntil(recordDiscoveryWriter(env.global_settings, 'admin-api', env.CF_VERSION_METADATA?.id).catch(error =>
       logger.error('[Discovery] Writer readiness failed', { error: String(error) })));
@@ -548,6 +554,7 @@ function queue(batch: { queue: string; messages: readonly QueueMessageLike<Conta
 }
 
 async function handleQueueBatch(batch: { queue: string; messages: readonly QueueMessageLike<ContactMailJob>[] }, env: AdminBindings): Promise<void> {
+  if (isReleaseNotesQueue(batch.queue)) return consumeReleaseNotes(batch as unknown as Parameters<typeof consumeReleaseNotes>[0], env);
   await loadRetention(env.global_settings as RetentionBucket); // the error ingest's stale-version rule
   if (/(^|-)contact-mail(-|$)/.test(batch.queue)) return contactMailConsumer(batch, env);
   if (/(^|-)status-notify(-|$)/.test(batch.queue)) return statusNotifyConsumer(batch, env);

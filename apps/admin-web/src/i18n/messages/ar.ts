@@ -3,6 +3,85 @@ import help from './help.ar';
 
 /** Arabic UI strings for the admin panel. */
 const ar: Messages = {
+  releaseNotes: {
+    "title": "ملاحظات الإصدار",
+    "intro": "تعرّف على تغييرات الموقع ولوحة الإدارة وتطبيقات الأجهزة.",
+    "check": "تحقّق الآن",
+    "queued": "جارٍ التحقّق من الإصدارات…",
+    "products": "المنتجات",
+    "search": "ابحث في الإصدارات",
+    "platform": "النظام",
+    "allPlatforms": "كل الأنظمة",
+    "loading": "جارٍ تحميل ملاحظات الإصدار…",
+    "empty": "لم يُعثر على إصدارات.",
+    "loadFailed": "تعذّر تحميل ملاحظات الإصدار.",
+    "saveFailed": "تعذّر حفظ ملاحظات الإصدار. تأكّد من إكمال النص باللغتين.",
+    "technical": "التفاصيل الفنية",
+    "edit": "عدّل الملخص وأبرز التغييرات",
+    "highlight": "أحد أبرز التغييرات",
+    "kind": "نوع التغيير",
+    "add": "أضف تغييرًا",
+    "remove": "أزِل التغيير",
+    "more": "حمّل إصدارات أقدم",
+    "jobs": "مهام الفهرسة",
+    "scan": "التحقّق من الإصدارات",
+    "noJobs": "لا توجد مهام فهرسة بعد.",
+    "liveNotification": "يتوفر إصدار جديد",
+    "notificationProduct": "إصدار جديد من {product} متاح الآن.",
+    "tabs": {
+      "site": "الموقع",
+      "admin": "لوحة الإدارة",
+      "devices": "الأجهزة"
+    },
+    "status": {
+      "live": "متاح",
+      "rolled-back": "تم التراجع عنه",
+      "superseded": "حلّ محلّه إصدار أحدث"
+    },
+    "summary": {
+      "en": "الملخص بالإنجليزية",
+      "ar": "الملخص بالعربية"
+    },
+    "highlightText": {
+      "en": "التغيير بالإنجليزية",
+      "ar": "التغيير بالعربية"
+    },
+    "kinds": {
+      "new": "جديد",
+      "improved": "تحسين",
+      "fixed": "إصلاح",
+      "security": "أمان"
+    },
+    "jobStates": {
+      "queued": "في الانتظار",
+      "running": "قيد التنفيذ",
+      "retrying": "تُعاد المحاولة",
+      "succeeded": "نجحت",
+      "failed": "تعذّرت"
+    },
+    "count": {
+      "zero": "لا تغييرات",
+      "one": "تغيير واحد",
+      "two": "تغييران",
+      "few": "{count} تغييرات",
+      "many": "{count} تغييرًا",
+      "other": "{count} تغيير"
+    },
+    "platforms": {
+      "ios": "آيفون",
+      "ipados": "آيباد",
+      "tvos": "آبل تي في",
+      "macos": "ماك",
+      "android": "أندرويد",
+      "androidtv": "أندرويد تي في",
+      "firetv": "فاير تي في",
+      "windows": "ويندوز",
+      "linux": "لينكس",
+      "tizen": "تايزن",
+      "webos": "ويب أو إس",
+      "web": "الويب"
+    }
+  },
   notifications: {
     title: 'الإشعارات',
     badge: 'الإشعارات ({count} غير مقروءة)',
@@ -14,7 +93,7 @@ const ar: Messages = {
     failed: 'تعذّر تحديث الإشعارات.',
     more: 'عرض الإشعارات الأقدم',
     email: 'إرسال ملخص بالبريد كل ساعة أيضًا',
-    categories: { costs: 'تنبيه التكاليف', errors: 'خطأ أو إجراء مطلوب', contact: 'رسالة تواصل', reports: 'بلاغ', approvals: 'تحديث الموافقات', tiers: 'طلب ترقية' },
+    categories: { releases: 'ملاحظات الإصدار', costs: 'تنبيه التكاليف', errors: 'خطأ أو إجراء مطلوب', contact: 'رسالة تواصل', reports: 'بلاغ', approvals: 'تحديث الموافقات', tiers: 'طلب ترقية' },
     cost: { allowance: 'حصة {meter}', budget: 'الميزانية الشهرية', projected: 'الإنفاق المتوقع', spike: 'ارتفاع الإنفاق' },
   },
   meta: {
@@ -100,6 +179,7 @@ const ar: Messages = {
     platformSettings: 'إعدادات المنصة',
     adminHelp: 'دليل الإدارة',
     emails: 'رسائل البريد',
+    releaseNotes: 'ملاحظات الإصدار',
     appConfig: 'الإعدادات عن بُعد',
     ageRules: 'قواعد العمر',
     socialPosting: 'النشر على مواقع التواصل',

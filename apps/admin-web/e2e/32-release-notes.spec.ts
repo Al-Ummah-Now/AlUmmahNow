@@ -1,0 +1,112 @@
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { test, expect } from './support/fixtures';
+import { ADMIN_WEB_URL, LOCAL_STACK, storageStatePath } from './support/env';
+import { stackSql } from './support/local-stack';
+import { setPreferences } from './support/ui';
+
+const db = 'al-ummah-now-reports';
+const sql = (statement: string) => stackSql(db, statement);
+const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'";
+const shotRoot = process.env.RELEASE_NOTES_REVIEW_SHOTS;
+
+test.describe('Videos admin release notes', () => {
+  test.skip(!LOCAL_STACK || !['localhost', '127.0.0.1'].includes(new URL(ADMIN_WEB_URL).hostname), 'Seeds release history on the local stack');
+  test.use({ storageState: storageStatePath('superadmin'), contextOptions: { reducedMotion: 'reduce' } });
+  test('shows a linked release, its technical record, editorial copy and indexing history', async ({ page }) => {
+    test.setTimeout(120_000);
+    const tag = 'v-test-' + crypto.randomUUID().slice(0, 8);
+    const at = new Date().toISOString();
+    const job = 'AlUmmahNow:' + tag;
+    const notes = {
+      summary: { en: 'Finding releases is easier.', ar: 'أصبح العثور على الإصدارات أسهل.' },
+      highlights: [{ en: 'Search now finds release summaries.', ar: 'يعثر البحث الآن على ملخصات الإصدارات.', kind: 'improved' }],
+      technical: [{ pr: 2509, title: 'Index release summaries', url: 'https://github.com/Al-Ummah-Now/AlUmmahNow/pull/2509', area: 'admin-web' }],
+      migrations: ['apps/admin-api/migrations/0066_release_notes.sql'],
+      deployed: [{ app: 'admin-web', worker: 'al-ummah-admin-web', version: 'local-build' }],
+      githubUrl: `https://github.com/Al-Ummah-Now/AlUmmahNow/releases/tag/${tag}`,
+      compareUrl: `https://github.com/Al-Ummah-Now/AlUmmahNow/compare/v2026.12.12.4...${tag}`,
+    };
+    const device = { ...notes, summary: { en: 'Studio uploads are more reliable.', ar: 'أصبح رفع المرئيات في الاستوديو أكثر موثوقية.' }, platforms: ['windows', 'linux'] };
+    await sql(`
+      INSERT INTO release_notes (repo, tag, product, published_at, status, payload) VALUES
+        ('AlUmmahNow', ${quote(tag)}, 'admin', ${quote(at)}, 'live', ${quote(JSON.stringify(notes))}),
+        ('AlUmmahNow', ${quote(tag)}, 'site', ${quote(at)}, 'rolled-back', ${quote(JSON.stringify(notes))}),
+        ('AlUmmahNowDesktop', ${quote(tag)}, 'studio', ${quote(at)}, 'superseded', ${quote(JSON.stringify(device))});
+      INSERT INTO release_notes_jobs (id, repo, tag, revision, state, attempt, reason, updated_at)
+        VALUES (${quote(job)}, 'AlUmmahNow', ${quote(tag)}, 'test', 'failed', 5, 'GitHub returned HTTP 503', ${quote(at)});
+      INSERT INTO release_notes_job_log (job_id, state, attempt, reason, created_at)
+        VALUES (${quote(job)}, 'retrying', 4, 'GitHub returned HTTP 503', ${quote(at)});
+      INSERT INTO admin_notifications (event_key, category, detail, href, created_at) VALUES (
+        ${quote('test:' + tag)}, 'releases', ${quote(JSON.stringify({ product: 'admin', repo: 'AlUmmahNow', tag, count: 1 }))},
+        ${quote('/release-notes?product=admin#' + tag)}, ${quote(at)});
+    `);
+    try {
+      if (shotRoot) await mkdir(shotRoot, { recursive: true });
+      const modes = shotRoot ? [
+        ['en', 'desktop', 'dark'], ['ar', 'desktop', 'dark'], ['en', 'phone', 'dark'],
+        ['ar', 'phone', 'dark'], ['en', 'desktop', 'light'],
+      ] as const : [['en', 'desktop', 'dark']] as const;
+      for (const [locale, size, theme] of modes) {
+        const ar = locale === 'ar';
+        await setPreferences(page, { locale, theme });
+        await page.setViewportSize(size === 'phone' ? { width: 390, height: 844 } : { width: 1440, height: 960 });
+        await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+        const screenshot = async (state: string) => {
+          if (shotRoot) await page.screenshot({ path: join(shotRoot, `AlUmmahNow-admin-${state}-${locale}-${size}-${theme}.png`), animations: 'disabled', fullPage: true });
+        };
+        await page.goto('/release-notes?product=admin#' + tag);
+        await expect(page.locator('html')).toHaveAttribute('dir', ar ? 'rtl' : 'ltr');
+        const card = page.locator(`article[id="${tag}"]`);
+        await expect(card.getByText(notes.summary[locale], { exact: true })).toBeVisible();
+        await screenshot('release');
+        await card.getByText(ar ? 'التفاصيل الفنية' : 'Technical details', { exact: true }).click();
+        await expect(card.getByRole('link', { name: '#2509 Index release summaries' })).toBeVisible();
+        await screenshot('technical');
+        await card.getByRole('button', { name: ar ? 'عدّل الملخص وأبرز التغييرات' : 'Edit summary and highlights' }).click();
+        await expect(card.getByRole('textbox', { name: ar ? 'الملخص بالعربية' : 'Arabic summary' })).toBeVisible();
+        await screenshot('editor');
+
+        if (shotRoot) {
+          const draft = card.getByRole('textbox', { name: ar ? 'الملخص بالعربية' : 'Arabic summary' });
+          await draft.fill('أصبح البحث في سجل الإصدارات أسهل.');
+          await page.route('**/api/build-version', (route) => route.fulfill({ json: { version: tag, commit: tag } }));
+          await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+          const reload = page.getByRole('button', { name: ar ? 'أعِد التحميل' : 'Reload', exact: true });
+          await expect(reload).toBeVisible();
+          await screenshot('reload');
+          await reload.click();
+          await expect(page.getByTestId('version-reload-confirm-dialog')).toBeVisible();
+          await screenshot('reload-confirm');
+          await page.unroute('**/api/build-version');
+        } else {
+          await card.getByRole('textbox', { name: 'English summary' }).fill('The release history is easier to search.');
+          await card.getByRole('button', { name: 'Save', exact: true }).click();
+          await expect(card.getByText('The release history is easier to search.', { exact: true })).toBeVisible();
+          const audit = await stackSql(db, `SELECT id FROM site_settings_log WHERE key = ${quote('release-notes:AlUmmahNow:' + tag + ':admin')}`);
+          expect(audit).toHaveLength(1);
+        }
+
+        await page.goto(`/release-notes?product=devices&repo=AlUmmahNowDesktop&app=studio&job=${encodeURIComponent(job)}#${tag}`);
+        await expect(page.getByText(device.summary[locale], { exact: true })).toBeVisible();
+        await expect(page.getByText('GitHub returned HTTP 503', { exact: true }).first()).toBeVisible();
+        await screenshot('devices-jobs');
+        const search = page.getByRole('searchbox');
+        await search.fill('no results ' + tag);
+        await search.press('Enter');
+        await expect(page.getByText(ar ? 'لم يُعثر على إصدارات.' : 'No releases found.')).toBeVisible();
+        await screenshot('empty');
+        await page.goto('/notifications');
+        await expect(page.getByRole('link').filter({ hasText: tag }).first()).toBeVisible();
+        await screenshot('notification');
+      }
+    } finally {
+      await sql(`
+        DELETE FROM admin_notifications WHERE event_key = ${quote('test:' + tag)};
+        DELETE FROM release_notes_jobs WHERE id = ${quote(job)};
+        DELETE FROM release_notes WHERE tag = ${quote(tag)};
+        DELETE FROM site_settings_log WHERE key = ${quote('release-notes:AlUmmahNow:' + tag + ':admin')};
+      `);
+    }
+  });
+});

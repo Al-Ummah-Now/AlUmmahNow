@@ -19,7 +19,9 @@ const RELEASE = (process.env.GITHUB_SHA || process.env.RELEASE_SHA || 'dev').sli
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-  env: { NEXT_PUBLIC_RELEASE: RELEASE },
+  env: { NEXT_PUBLIC_BUILD_COMMIT: process.env.GITHUB_SHA || process.env.RELEASE_SHA || 'dev',
+        NEXT_PUBLIC_BUILD_VERSION: process.env.AUN_BUILD_VERSION || process.env.GITHUB_SHA || process.env.RELEASE_SHA || 'dev',
+        NEXT_PUBLIC_RELEASE: RELEASE },
   // Uploaded privately by scripts/release/upload-sourcemaps.ts and removed from the assets
   productionBrowserSourceMaps: true,
   transpilePackages: ['@al-ummah/shared-types'],
