@@ -3,6 +3,7 @@ import { logger } from '@/lib/logger';
 import { tryVideoFailures } from '@/lib/api/failures';
 import { failureIds } from '@/lib/video-failure';
 import { TranscodeTroubleshooting } from '../TranscodeTroubleshooting';
+import { DashboardLink } from '@/components/jobs-dashboard/DashboardLink';
 import { requireTab } from '@/lib/area-access';
 
 export const dynamic = 'force-dynamic';
@@ -36,5 +37,12 @@ export default async function MediaTroubleshootingPage({ searchParams }: PagePro
       ...(troubleshoot?.jobs?.items ?? []).map((j) => ({ id: j.videoId, failed: j.state === 'failed' })),
     ]),
   );
-  return <TranscodeTroubleshooting initial={troubleshoot} canSetToken={access.superAdmin === true} focusVideo={focusVideo} failures={known} />;
+  return (
+    <>
+      <p className="mb-4 text-end empty:hidden">
+        <DashboardLink pipeline="media" />
+      </p>
+      <TranscodeTroubleshooting initial={troubleshoot} canSetToken={access.superAdmin === true} focusVideo={focusVideo} failures={known} />
+    </>
+  );
 }

@@ -25,8 +25,8 @@ type Envelope<T> = { success?: boolean; result?: T; error?: string; code?: strin
 
 export type QueryValues = Record<string, string | number | undefined>;
 
-/** The pass-throughs this client talks to: content (lists) and billing (Payments page). */
-export type ProxyBase = '/api/content' | '/api/billing';
+/** The pass-throughs this client talks to: content (lists), billing (Payments page) and jobs (the jobs dashboard). */
+export type ProxyBase = '/api/content' | '/api/billing' | '/api/jobs';
 
 export function proxyUrl(base: ProxyBase, path: string, query: QueryValues = {}): string {
   const search = new URLSearchParams();
@@ -67,7 +67,7 @@ function navigateForPasskey(status: number, code: string | undefined): boolean {
 }
 
 type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
-type RequestOptions = { query?: QueryValues; body?: unknown; signal?: AbortSignal };
+type RequestOptions = { query?: QueryValues; body?: unknown; signal?: AbortSignal; headers?: Record<string, string> };
 
 export function contentRequest<T>(method: Method, path: string, opts: RequestOptions = {}): Promise<T> {
   return proxyRequest<T>('/api/content', method, path, opts);
@@ -78,6 +78,11 @@ export function billingRequest<T>(method: Method, path: string, opts: RequestOpt
   return proxyRequest<T>('/api/billing', method, path, opts);
 }
 
+/** The jobs pass-through (/api/jobs/<path>, app/api/jobs/[...path]/route.ts). */
+export function jobsRequest<T>(method: Method, path: string, opts: RequestOptions = {}): Promise<T> {
+  return proxyRequest<T>('/api/jobs', method, path, opts);
+}
+
 async function proxyRequest<T>(base: ProxyBase, method: Method, path: string, opts: RequestOptions): Promise<T> {
   const url = proxyUrl(base, path, opts.query);
   let res: Response;
@@ -86,7 +91,7 @@ async function proxyRequest<T>(base: ProxyBase, method: Method, path: string, op
       method,
       signal: opts.signal,
       cache: 'no-store',
-      headers: { Accept: 'application/json', ...(opts.body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+      headers: { Accept: 'application/json', ...(opts.body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...opts.headers },
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
     });
   } catch (error) {

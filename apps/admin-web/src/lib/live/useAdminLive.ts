@@ -11,7 +11,7 @@
  * the socket comes back after being down, `poll` runs once to catch up.
  */
 import { useEffect, useRef, useState } from 'react';
-import type { AdminLiveTopic, AdminLiveUpdate } from '@al-ummah/shared-types';
+import { JOB_HEAD_EVENT, type AdminLiveTopic, type AdminLiveUpdate } from '@al-ummah/shared-types';
 import { logger } from '@/lib/logger-client';
 import { AdminLiveClient, type RealtimeTicket, type SocketLike } from './admin-live-client';
 
@@ -55,12 +55,22 @@ export interface UseAdminLiveOptions {
    * sent before the subscription is not missed. Pages rendered fresh leave it off.
    */
   catchUpOnFirstLive?: boolean;
+  /** Also get the jobs dashboard's own hints (one per change of any job). Everyone else on `jobs` follows admin jobs only. */
+  jobHeads?: boolean;
+}
+
+/** An update without the jobs dashboard's hints; null when it held nothing else. */
+export function withoutJobHeads(update: AdminLiveUpdate): AdminLiveUpdate | null {
+  if (update.resync) return update;
+  const events = update.events.filter((e) => e.kind !== JOB_HEAD_EVENT);
+  if (events.length === update.events.length) return update;
+  return events.length ? { ...update, events } : null;
 }
 
 export function useAdminLive(
   topics: readonly AdminLiveTopic[],
   onUpdate: (update: AdminLiveUpdate) => void,
-  { poll, pollMs, enabled = true, catchUpOnFirstLive = false }: UseAdminLiveOptions = {},
+  { poll, pollMs, enabled = true, catchUpOnFirstLive = false, jobHeads = false }: UseAdminLiveOptions = {},
 ): { live: boolean } {
   const [live, setLive] = useState(false);
   const onUpdateRef = useRef(onUpdate);
@@ -89,7 +99,10 @@ export function useAdminLive(
     const offs = names.map((topic) =>
       client.subscribe(
         topic,
-        (u) => onUpdateRef.current(u),
+        (u) => {
+          const wanted = jobHeads ? u : withoutJobHeads(u);
+          if (wanted) onUpdateRef.current(wanted);
+        },
         (isLive) => {
           liveBy.set(topic, isLive);
           update();
@@ -97,7 +110,7 @@ export function useAdminLive(
       ),
     );
     return () => offs.forEach((off) => off());
-  }, [key, enabled, catchUpOnFirstLive]);
+  }, [key, enabled, catchUpOnFirstLive, jobHeads]);
 
   useEffect(() => {
     if (!enabled || live || !pollMs) return;

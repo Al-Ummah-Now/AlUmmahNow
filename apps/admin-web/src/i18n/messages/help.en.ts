@@ -570,6 +570,56 @@ const help = {
         tip: 'Grey queued or cancelled, amber waiting for budget, blue running, green done, red failed.',
         body: 'Each captions job’s state. Waiting for budget means the daily or monthly cap is spent; the job starts by itself at the next reset.',
       },
+      'jobs-throughput': {
+        label: 'Throughput',
+        tip: 'How many jobs ended in the last {#24} hours, succeeded and failed together.',
+        body: 'Every background job of the platform that ended in the last {#24} hours counts once for each run. Skipped and cancelled jobs do not count. On a wide screen the line shows the same number hour by hour; point at it for each hour.',
+      },
+      'jobs-failure-rate': {
+        label: 'Failure rate',
+        tip: 'The share of the jobs that ended in the last {#24} hours and failed.',
+        body: 'Failed jobs and jobs in the DLQ, divided by every job that ended in the last {#24} hours. A job that fails, is retried and then succeeds counts as one failure and one success. Skipped and cancelled jobs do not count.',
+      },
+      'jobs-oldest-wait': {
+        label: 'Oldest wait',
+        tip: 'How long the job at the front of the queue has been ready and waiting for a worker.',
+        body: 'The job that has waited longest for a worker, and its pipeline. Work that is scheduled for later or held by something else, such as a budget or someone’s choice, is not waiting yet. A wait that keeps growing means the workers of that pipeline are busy or stuck.',
+      },
+      'jobs-spend': {
+        label: 'Spend on jobs today',
+        tip: 'What today’s jobs cost, as their providers’ prices estimate it. Today starts at midnight in your time zone.',
+        body: 'The estimated cost of the AI, transcoding and translation that jobs used since midnight in your own time zone. It is an estimate from list prices. The Costs page has what was billed.',
+      },
+      'jobs-pipelines': {
+        label: 'Pipelines',
+        tip: 'The {#16} families of background work, with what each one is doing now. Press a number to see those jobs.',
+        body: 'Each row is one family of work, from transcoding to app releases. Running, Queued, Failed and DLQ count its jobs now; Oldest wait and Spend today are the same figures as above for that family alone. Press a name or a number to filter the list below.',
+      },
+      'jobs-list': {
+        label: 'Live jobs',
+        tip: 'Every background job, the latest change first. Open and recent jobs are here for {#30} days after they end.',
+        body: 'Filter by pipeline, state, channel and time; the address keeps your filters, so you can share the link. Rows change by themselves. While you read further down the list no row moves, and new jobs wait behind a button. Jobs are removed {#30} days after they end.',
+      },
+      'jobs-detail': {
+        label: 'Job details',
+        tip: 'Why the job is where it is, the log of its current attempt, and what you can do with it.',
+        body: 'The log shows only the current attempt; older ones open under Previous attempts. Reasons are short on purpose: the full error is on the Errors page. Export saves everything kept about the job as a file. Retry and Cancel show when your role allows them and the pipeline has them on.',
+      },
+      'jobs-actions': {
+        label: 'Retry and Cancel',
+        tip: 'The pipelines whose jobs can be retried and cancelled from the Jobs page. Only super admins change this.',
+        body: 'Turn on one pipeline, check that its jobs retry and cancel as they should, then turn on the next. Everyone still needs the permission that the job’s own page asks for. Each change, retry and cancel is kept in the audit log.',
+      },
+      'jobs-state': {
+        label: 'Job state',
+        tip: 'Where the job is now: waiting for a worker, at work, ended, or held by something else.',
+        body: 'Queued waits for a worker. Waiting is held by something else, such as a budget, another job or a choice. Will retry failed and tries again by itself. Failed used up its tries. DLQ is a message the queue gave up on; replay it from the Errors page.',
+      },
+      'jobs-live': {
+        label: 'Live updates',
+        tip: 'Live means changes show within seconds. Disconnected means the page refreshes more slowly, or not at all while you are offline.',
+        body: 'While it is live, the page reads again only when a job changes. When the connection is lost it reads every few seconds at first, then about once a minute, and tries to connect again by itself. Reconnect does it at once. Retry and Cancel wait until the page could read again.',
+      },
       'shorts-range': {
         label: 'Shorts jobs range',
         tip: 'The days the numbers and the list cover. Days are UTC days, today included.',

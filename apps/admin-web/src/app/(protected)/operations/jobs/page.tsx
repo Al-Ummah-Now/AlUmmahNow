@@ -4,6 +4,8 @@ import { formatNumber } from '@/i18n/translate';
 import { ADMIN_JOB_KINDS, ADMIN_JOB_STATUSES, isSuperAdminOnlyJob } from '@al-ummah/shared-types';
 import { getContentPermissions, getJobCounts, getJobsWatchdog, listJobs } from '@/lib/api/content';
 import type { AdminContentPermission, AdminJob, JobCounts, WatchdogRun } from '@/lib/api/content-types';
+import { jobsDashboardOn } from '@/lib/jobs/switch';
+import { JobsDashboard } from '@/components/jobs-dashboard/JobsDashboard';
 import { JobsWatchdog } from '@/components/content/JobsWatchdog';
 import { getAdminSession } from '@/lib/auth';
 import { isSuperAdmin } from '@/lib/roles';
@@ -34,7 +36,35 @@ const FILTERS = [
   { status: undefined, label: 'jobs.filterAll' },
 ] as const;
 
+/** The stalled-job check acts on jobs of every kind: super admins only. undefined: not shown; null: could not load */
+async function stalledJobCheck(): Promise<{ superAdmin: boolean; watchdog: { last: WatchdogRun | null } | null | undefined }> {
+  const superAdmin = isSuperAdmin((await getAdminSession())?.user.role);
+  let watchdog: { last: WatchdogRun | null } | null | undefined;
+  if (superAdmin) {
+    watchdog = await getJobsWatchdog().catch((e: unknown) => {
+      logger.error('[jobs] Stalled-job check failed to load', { error: e instanceof Error ? e.message : String(e) });
+      return null;
+    });
+  }
+  return { superAdmin, watchdog };
+}
+
+async function LiveJobs() {
+  const [{ t }, { superAdmin, watchdog }] = await Promise.all([getI18n(), stalledJobCheck()]);
+  return (
+    <div className="space-y-4">
+      <JobsDashboard superAdmin={superAdmin} />
+      {watchdog === null && <ErrorAlert testId="jobs-watchdog-error">{t('jobs.watchdogLoadFailed')}</ErrorAlert>}
+      {watchdog && <JobsWatchdog initial={watchdog.last} />}
+    </div>
+  );
+}
+
 /**
+ * Operations › Jobs. With the `jobsDashboard` switch on: every background job of the platform, live
+ * (components/jobs-dashboard, docs/admin/JOBS-DASHBOARD.md), for admins who may read operations. Otherwise the
+ * admin jobs alone:
+ *
  * Admin jobs: heavy actions (deletes, suspend and ban cascades, transfers,
  * moves) run from a queue with retries. Failed ones are listed first so an
  * admin can retry them; they also show on the Errors page and on the item.
@@ -45,7 +75,9 @@ const FILTERS = [
  * item's jobs). The Failed view's "Retry all failed" retries every failed job they match, on every page.
  */
 export default async function JobsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
-  if (!(await requireTab('/operations', 'jobs'))) return null;
+  const access = await requireTab('/operations', 'jobs');
+  if (!access) return null;
+  if (access.ops && (await jobsDashboardOn())) return <LiveJobs />;
   const raw = await searchParams;
   const params = pickParams(raw, { status: [...ADMIN_JOB_STATUSES, 'all'], kind: [...ADMIN_JOB_KINDS], targetKind: ['channel', 'video', 'user'], targetId: 'text' });
   // Failed first: that is what needs an admin
@@ -65,15 +97,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
   } catch (e) {
     logger.error('[jobs] Failed to load', { error: e instanceof Error ? e.message : String(e) });
   }
-  // The stalled-job check acts on jobs of every kind: super admins only. undefined: not shown; null: could not load
-  const superAdmin = isSuperAdmin((await getAdminSession())?.user.role);
-  let watchdog: { last: WatchdogRun | null } | null | undefined;
-  if (superAdmin) {
-    watchdog = await getJobsWatchdog().catch((e: unknown) => {
-      logger.error('[jobs] Stalled-job check failed to load', { error: e instanceof Error ? e.message : String(e) });
-      return null;
-    });
-  }
+  const { watchdog } = await stalledJobCheck();
 
   return (
     <div>

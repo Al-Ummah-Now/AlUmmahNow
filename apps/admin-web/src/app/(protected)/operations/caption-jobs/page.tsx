@@ -5,6 +5,7 @@ import { getContentPermissions } from '@/lib/api/content';
 import { listCaptionJobs, type CaptionJobsView } from '@/lib/api/caption-jobs';
 import type { AdminContentPermission } from '@/lib/api/content-types';
 import { getI18n } from '@/i18n/server';
+import { DashboardLink } from '@/components/jobs-dashboard/DashboardLink';
 import { requireTab } from '@/lib/area-access';
 import { ErrorAlert } from '@/components/ui';
 import { EmptyState, PageHeader } from '@/components/content/parts';
@@ -46,7 +47,9 @@ export default async function CaptionJobsPage({ searchParams }: { searchParams: 
 
   return (
     <div>
-      <PageHeader locale={locale} title={t('captionJobs.title')} subtitle={t(view?.dailyShare === null ? 'captionJobs.subtitleMonth' : 'captionJobs.subtitle')} t={t} inArea />
+      <PageHeader locale={locale} title={t('captionJobs.title')} subtitle={t(view?.dailyShare === null ? 'captionJobs.subtitleMonth' : 'captionJobs.subtitle')} t={t} inArea>
+        <DashboardLink pipeline="captions" />
+      </PageHeader>
       {view && <CaptionJobsSummary view={view} canManage={canManage} />}
       <PriorityTabs
         label={t('captionJobs.statusFilter')}

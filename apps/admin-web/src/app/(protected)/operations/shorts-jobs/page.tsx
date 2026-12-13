@@ -18,6 +18,7 @@ import { getContentPermissions } from '@/lib/api/content';
 import { getShortsJobsSummary, listShortsJobs } from '@/lib/api/shorts-jobs';
 import type { AdminContentPermission } from '@/lib/api/content-types';
 import { getI18n } from '@/i18n/server';
+import { DashboardLink } from '@/components/jobs-dashboard/DashboardLink';
 import { requireTab } from '@/lib/area-access';
 import { ErrorAlert, linkClass } from '@/components/ui';
 import { CursorPager, EmptyState, Notice, PageHeader } from '@/components/content/parts';
@@ -84,7 +85,9 @@ export default async function ShortsJobsPage({ searchParams }: { searchParams: P
 
   return (
     <div>
-      <PageHeader locale={locale} title={t('shortsJobs.title')} subtitle={t('shortsJobs.subtitle')} t={t} inArea />
+      <PageHeader locale={locale} title={t('shortsJobs.title')} subtitle={t('shortsJobs.subtitle')} t={t} inArea>
+        <DashboardLink pipeline="shorts" />
+      </PageHeader>
       {badRange && <Notice tone="warn" testId="shorts-jobs-bad-range">{t('shortsJobs.range.invalid', { max: formatNumber(ADMIN_SHORTS_JOB_MAX_RANGE_DAYS, locale) })}</Notice>}
       {summary && <ShortsSwitchNotices switches={summary.switches} />}
       <ShortsRangePicker current={rangeKey} from={range.from} to={range.to} baseQuery={{ kind, state, ...(channel ? { channel } : {}) }} />
