@@ -44,7 +44,9 @@ test.describe('Duplicate management on the local stack', () => {
     const creator = await ownData.createCreator(browser, 'duplicates-' + ns());
     const channel = creator.channelIds[0];
     const videoTitles = [{ en: 'Sunrise reflection', ar: 'تأمل عند الشروق' }, { en: 'Evening reflection', ar: 'تأمل عند المساء' }];
-    const videos = await Promise.all(videoTitles.map((title) => ownData.createVideo(creator.user, channel, { title: title.en, waitReady: false })));
+    // Ready first: the stack's own processing rewrites each record when it finishes, and if that
+    // lands after the scan the group's revision changes under the review (409 stale_revision).
+    const videos = await Promise.all(videoTitles.map((title) => ownData.createVideo(creator.user, channel, { title: title.en })));
     const channelPlaylist = await ownData.createPlaylist(creator.user, channel, { videoIds: [videos[0].id], isPublic: false });
     const personalPlaylist = await ownData.createPlaylist(creator.user, '', { videoIds: [videos[0].id], isPublic: false });
     const playlists = [channelPlaylist, personalPlaylist];
@@ -54,6 +56,8 @@ test.describe('Duplicate management on the local stack', () => {
     try {
       await setSwitch(false);
       for (const locale of ['en', 'ar']) {
+        // A retry finds the switch the first attempt turned on: wait for "off" to land like "on" does below
+        await expect.poll(async () => (await apiFetch(creator.user, '/api/v1/duplicates/groups?channelId=' + channel, { headers: { 'X-App-Locale': locale } })).status, SWITCH_LANDS).toBe(404);
         const response = await apiFetch(creator.user, '/api/v1/duplicates/groups?channelId=' + channel, { headers: { 'X-App-Locale': locale } });
         expect(response.status).toBe(404);
         expect(await response.json()).toMatchObject({ code: 'feature_off', feature: 'duplicates', lang: locale });
