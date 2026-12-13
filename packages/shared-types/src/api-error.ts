@@ -248,6 +248,7 @@ export const API_ERROR_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Obj
   // Duplicate management (AUN-DUPLICATES)
   invalid_cursor: { action: 'none', en: 'Reload the list to start from the beginning.', ar: 'أعد تحميل القائمة للبدء من أولها.' },
   stale_revision: { action: 'none', en: 'This changed while you were reviewing it. Reload to see the current matches.', ar: 'تغيّرت النتائج أثناء مراجعتها. أعد التحميل لرؤية النتائج الحالية.' },
+  jobs_not_ready: { action: 'retry', en: 'The jobs dashboard isn’t ready here yet. Try again in a few minutes.', ar: 'لوحة المهام غير جاهزة بعد. حاول مرة أخرى بعد دقائق.' },
   idempotency_conflict: { action: 'none', en: 'This request key already belongs to a different action.', ar: 'مفتاح الطلب هذا مرتبط بإجراء مختلف.' },
   ineligible_selection: { action: 'none', en: 'Some of these selections can’t be removed together.', ar: 'لا يمكن إزالة بعض العناصر المحددة معًا.' },
   job_in_progress: { action: 'retry', en: 'This action is already in progress.', ar: 'هذا الإجراء جارٍ بالفعل.' },
