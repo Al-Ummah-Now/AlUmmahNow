@@ -12,7 +12,7 @@ import { formatList } from '@al-ummah/shared-types';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { formatNumber } from '@/i18n/translate';
 import { checkReleaseNotes, readReleaseNotes, saveReleaseCopy } from '@/lib/api/release-notes';
-import { githubReleaseLink, releaseHref, releaseTab, type HighlightKind, type IndexedRelease, type ReleaseCopy, type ReleaseNotesPage, type ReleaseTab } from '@/lib/release-notes/model';
+import { githubReleaseLink, releaseHref, releaseTab, visibleHighlights, type HighlightKind, type IndexedRelease, type ReleaseCopy, type ReleaseNotesPage, type ReleaseTab } from '@/lib/release-notes/model';
 
 const tabs: ReleaseTab[] = ['site', 'admin', 'devices'];
 const kinds: HighlightKind[] = ['new', 'improved', 'fixed', 'security'];
@@ -247,6 +247,7 @@ export function ReleaseNotes({ canManage }: { canManage: boolean }) {
     {page?.releases.length === 0 && <p className={cardClass} data-help-exempt="The empty-state message explains why the list is blank">{t('releaseNotes.empty')}</p>}
     {page?.releases.map((release) => {
       const key = keyOf(release);
+      const highlights = visibleHighlights(release, locale);
       const anchor = (!linked || linked.tag !== release.tag ? !anchored.has(release.tag) : keyOf(linked) === key) ? release.tag : undefined;
       if (anchor) anchored.add(anchor);
       return <HelpCard as="article" help="release-notes.release" key={key} id={anchor} className={`${cardClass} grid scroll-mt-24 gap-4`}>
@@ -262,8 +263,8 @@ export function ReleaseNotes({ canManage }: { canManage: boolean }) {
           <Tip help="release-notes.status"><span className={`rounded-full border border-border px-3 py-1 text-sm font-semibold ${statusClasses[release.status]}`}>{t(`releaseNotes.status.${release.status}`)}</span></Tip>
         </header>
         <p className="whitespace-pre-line text-fg">{release.summary[locale]}</p>
-        {!!release.highlights.length && <ul className="list-disc space-y-1 ps-5 text-fg-muted">
-          {release.highlights.map((item, index) => <li key={index}>{item[locale]}</li>)}
+        {!!highlights.length && <ul className="list-disc space-y-1 ps-5 text-fg-muted">
+          {highlights.map((item, index) => <li key={index}>{item[locale]}</li>)}
         </ul>}
         {release.rollbackReason && <div className="grid gap-1 border-s-2 border-border ps-3 text-sm">
           <span className="font-semibold">{t('releaseNotes.rollbackReason')}</span>

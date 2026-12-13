@@ -46,3 +46,21 @@ export function releaseHref(entry: Pick<IndexedRelease, 'repo' | 'tag' | 'produc
 export function githubReleaseLink(url: string) {
   return /^https:\/\/github\.com\/Al-Ummah-Now\//i.test(url) ? url : undefined;
 }
+
+const sameText = (a: string, b: string) => {
+  const norm = (text: string) => text.normalize('NFC').replace(/[\s.۔!؟?]+$/u, '').replace(/\s+/g, ' ').trim();
+  return norm(a) === norm(b);
+};
+
+/**
+ * The highlights worth listing under the summary in one language: a highlight that only repeats the summary, or
+ * an earlier highlight, adds nothing and is left out.
+ */
+export function visibleHighlights(release: ReleaseCopy, locale: keyof Bilingual): ReleaseCopy['highlights'] {
+  const seen: string[] = [release.summary[locale]];
+  return release.highlights.filter((item) => {
+    if (!item[locale].trim() || seen.some((text) => sameText(text, item[locale]))) return false;
+    seen.push(item[locale]);
+    return true;
+  });
+}
