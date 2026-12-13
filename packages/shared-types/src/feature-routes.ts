@@ -166,6 +166,14 @@ export const FEATURE_ROUTES: readonly FeatureRoute[] = Object.freeze([
   // The live jobs dashboard (docs/admin/JOBS-DASHBOARD.md)
   r('admin-api', 'GET', '/api/ops/jobs', 'jobsDashboard'),
   r('admin-api', 'GET', '/api/ops/jobs/summary', 'jobsDashboard'),
+  r('admin-api', 'GET', '/api/ops/jobs/actions', 'jobsDashboard'),
+  // Which pipelines: chosen before the actions are turned on
+  r('admin-api', 'PUT', '/api/ops/jobs/actions', 'jobsDashboard'),
+  r('admin-api', 'POST', '/api/ops/jobs/retry-failed/preview', 'jobsDashboardActions'),
+  r('admin-api', 'POST', '/api/ops/jobs/retry-failed', 'jobsDashboardActions'),
+  r('admin-api', 'GET', '/api/ops/jobs/retry-failed/:id', 'jobsDashboard'),
+  r('admin-api', 'POST', '/api/ops/jobs/:id/retry', 'jobsDashboardActions'),
+  r('admin-api', 'POST', '/api/ops/jobs/:id/cancel', 'jobsDashboardActions'),
   r('admin-api', 'GET', '/api/ops/jobs/:id', 'jobsDashboard'),
   r('admin-api', 'GET', '/api/ops/jobs/:id/attempts', 'jobsDashboard'),
   r('admin-api', 'GET', '/api/ops/jobs/:id/attempts/:seq/events', 'jobsDashboard'),

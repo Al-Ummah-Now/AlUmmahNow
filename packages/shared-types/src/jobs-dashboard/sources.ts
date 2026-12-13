@@ -426,12 +426,14 @@ const refOf = (head: Pick<JobHead, 'ref'>): Record<string, string> => {
   }
 };
 
-/** The retry this job would run now, or null when it cannot be retried from here. */
-export function jobRetrySpec(head: Pick<JobHead, 'src' | 'state' | 'ref' | 'kind'>): NeedsActionRetry | null {
-  const source = jobSource(head.src);
-  if (!source?.retry) return null;
-  const may = head.state === 'failed' || (head.state === 'dlq' && head.src === 'dead_letter') || (head.state === 'cancelled' && source.retryCancelled);
-  return may ? source.retry(refOf(head), head) : null;
-}
+/** What Retry of this job would call, whatever state it is in; null when it cannot be retried from here. */
+export const jobRetryCall = (head: Pick<JobHead, 'src' | 'ref' | 'kind'>): NeedsActionRetry | null => jobSource(head.src)?.retry?.(refOf(head), head) ?? null;
+/** True in the states Retry is for: a failure, a dead letter kept for it, and a cancel the source can undo */
+export const jobMayRetry = (head: Pick<JobHead, 'src' | 'state'>): boolean =>
+  head.state === 'failed' || (head.state === 'dlq' && head.src === 'dead_letter') || (head.state === 'cancelled' && !!jobSource(head.src)?.retryCancelled);
+/** The retry this job would run now, or null when there is none */
+export const jobRetrySpec = (head: Pick<JobHead, 'src' | 'state' | 'ref' | 'kind'>): NeedsActionRetry | null => (jobMayRetry(head) ? jobRetryCall(head) : null);
+/** True when the source has a Cancel at all */
+export const jobHasCancel = (src: string): boolean => !!jobSource(src)?.cancel;
 export const jobRef = refOf;
 export const jobMayCancel = (head: Pick<JobHead, 'src' | 'state'>): boolean => !!(jobSource(head.src)?.cancel as readonly JobState[] | undefined)?.includes(head.state);

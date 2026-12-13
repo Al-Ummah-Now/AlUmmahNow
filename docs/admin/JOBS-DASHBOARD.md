@@ -1,6 +1,6 @@
 # Jobs dashboard
 
-Operations → Jobs (`/operations/jobs`) shows every background job of the platform in one list, live. It is on while the **Live jobs dashboard** switch is on (Features page, `jobsDashboard`, off by default). While it is off, the page shows the earlier list of admin jobs. The design was reviewed in #2522. This page describes what was built.
+Operations → Jobs (`/operations/jobs`) shows every background job of the platform in one list, live. It is on while the **Live jobs dashboard** switch is on (Features page, `jobsDashboard`, off by default). While it is off, the page shows the earlier list of admin jobs. Retry and Cancel have a switch of their own (see [Actions](#actions)). The design was reviewed in #2522. This page describes what was built.
 
 Queue backlog and delivery metrics stay on [Operations → Queues](./LIVE_OPS.md). The specialist pages (Transcoding, Caption jobs, Shorts jobs) stay too, and a job links to its own.
 
@@ -72,8 +72,29 @@ All routes are under `/api/ops/jobs` on admin-api, need `ops:read`, and answer 4
 | `GET /:id/attempts?before=` | Attempts, newest first |
 | `GET /:id/attempts/:seq/events?after=` | One attempt's log |
 | `GET /:id/export` | The job, its attempts and its log as JSON, with ids and no titles or names (written to the audit log) |
+| `GET /actions`, `PUT /actions` | The pipelines whose jobs may be acted on. Only a super admin changes them (audited) |
+| `POST /:id/retry`, `POST /:id/cancel` | 202 and the queued action. Needs an `Idempotency-Key` header and `{generation, revision}` from the page |
+| `POST /retry-failed/preview` | `{pipeline, channelId?, from?}` → how many failed jobs would be retried, and how many are left out and why |
+| `POST /retry-failed` | `{previewId}` → starts it. `GET /retry-failed/:id` is its progress |
 
 Failure rate = failed ÷ (failed + succeeded) runs of the last 24 hours. With nothing finished it is empty, not 0.
+
+## Actions
+
+The dashboard ships read-only. Retry and Cancel need both:
+
+1. the **Retry and Cancel on the jobs dashboard** switch (`jobsDashboardActions`, super admins, off by default), and
+2. the job's pipeline to be turned on in the dashboard's action settings (`PUT /actions`). Turn pipelines on one at a time.
+
+An action runs in three steps:
+
+1. **The request checks and records.** The job must be in a state the action fits, the caller needs `errors:manage` and the same permission as the source's own Retry, and the job must not have moved on since the page was read (409 `stale`). The command and its audit line are written together. The same `Idempotency-Key` gives the same command, never a second one. One admin may ask for 30 a minute.
+2. **The jobs queue does the work.** It checks the switch, the pipeline and the job's run again, then calls the source's own retry or cancel: the ones its specialist page uses, through the same retry registry as the Errors page. Nothing writes to a source's table directly.
+3. **The result is recorded.** A source that says no (4xx) ends the command as `rejected`. Trouble (5xx, network) is tried up to five times. After that the command is `failed` and an item opens on the Errors page with its own **Retry**. A command whose queue message was lost is sent again by the five-minute tick.
+
+**Retry all failed** works on one pipeline at a time (owner decision, 13 December 2026). It counts first. The count stands for ten minutes and only its author can confirm it. Only jobs that had failed when it was counted are retried, 50 at a time and at most 1,000. Dead letters, restricted work, jobs that cannot run again and jobs the admin may not retry are left out and shown as such.
+
+What can never be done from here: cancel a deletion or a channel transfer, retry a child safety action, and retry a file whose bytes are on someone's computer.
 
 ## Retention and erasure
 
@@ -89,6 +110,7 @@ Failure rate = failed ÷ (failed + succeeded) runs of the last 24 hours. With no
 | A delivery fails | The queue retries it five times, then it goes to `al-ummah-now-jobs-dlq` |
 | It is dead-lettered | Kept in `job_quarantine`, and "The jobs dashboard is behind" opens on the Errors page. **Retry** there reads everything again. The page says that its numbers are behind |
 | The outbox reads again | The item on the Errors page resolves itself |
+| A Retry or Cancel gives up | "A job could not be retried" or "A job could not be cancelled" (`job-command:<id>`) opens on the Errors page with its own **Retry** |
 | A source this build does not know | One error line. It happens only when a migration is ahead of the code |
 
 `al-ummah-now-transcode-dlq` had no consumer before this. The processor now stores its messages with the other dead letters and opens an item on the Errors page, with Transcode again for a video.
@@ -112,4 +134,5 @@ That is about 13 rows per change with the final delete spread over a job's four 
 1. Give the admin job kind, message or queue a line in `registry.ts`.
 2. If it has its own table: add triggers to a new migration of that database (copy the closest one in `*_job_outbox.sql`, named columns only), run `pnpm schema:snapshot`, and add an adapter to `sources.ts`.
 3. If it has none: call `emitJob` where its state changes.
-4. Add a case to `apps/admin-api/test/jobs-dashboard-sources.test.ts`, which runs each source through its real triggers.
+4. For Retry, give the adapter a `retry` spec that is in the Errors page's registry. For Cancel, set `cancel` and add its call to `CANCEL_SOURCES` in `actions.ts`.
+5. Add a case to `apps/admin-api/test/jobs-dashboard-sources.test.ts`, which runs each source through its real triggers.
