@@ -29,7 +29,7 @@ const q = (v: string | number | null) => (v === null ? 'NULL' : typeof v === 'nu
 test.describe('Videos admin Shorts jobs', () => {
   test.skip(!local, 'Seeds isolated Shorts job rows on the loopback stack');
   // Every admin reads the page; Retry and Cancel need creators:manage, which the super admin has
-  test.use({ storageState: storageStatePath('superadmin'), contextOptions: { reducedMotion: 'reduce' } });
+  test.use({ storageState: storageStatePath('superadmin'), contextOptions: { reducedMotion: 'reduce' }, timezoneId: 'America/New_York' });
 
   test('shows the numbers, lists the jobs with their reasons and logs, and cancels a working run', async ({ page }) => {
     test.setTimeout(240_000);
@@ -152,21 +152,31 @@ test.describe('Videos admin Shorts jobs', () => {
       const directory = process.env.SHORTS_JOBS_REVIEW_SHOTS;
       if (directory) {
         await mkdir(directory, { recursive: true });
+        // The whole page at once: grow the viewport to the page (a fullPage capture draws the fixed shell mid-page)
+        const whole = async (name: string, size: { width: number; height: number }) => {
+          const height = await page.evaluate(() => document.documentElement.scrollHeight);
+          await page.setViewportSize({ width: size.width, height: Math.max(size.height, height) });
+          await page.screenshot({ path: join(directory, name), animations: 'disabled' });
+          await page.setViewportSize(size);
+        };
         for (const locale of ['en', 'ar'] as const) {
           for (const device of ['desktop', 'phone'] as const) {
-            await page.setViewportSize(device === 'phone' ? { width: 390, height: 844 } : { width: 1440, height: 960 });
+            const size = device === 'phone' ? { width: 390, height: 844 } : { width: 1440, height: 960 };
+            await page.setViewportSize(size);
             await setPreferences(page, { locale, theme: 'dark' });
             await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
             await page.goto(page1);
             await expect(page.locator('html')).toHaveAttribute('dir', locale === 'ar' ? 'rtl' : 'ltr');
             await expect(page.getByTestId('shorts-job-row')).toHaveCount(runs.length);
-            await page.screenshot({ path: join(directory, `shorts-jobs-${locale}-${device}-dark.png`), fullPage: true, animations: 'disabled' });
+            // Owner frames carry no environment badge (the stack boots with LOCAL_STACK_NEXTJS_ENV=production)
+            await expect(page.locator('.aun-env')).toHaveCount(0);
+            await whole(`shorts-jobs-${locale}-${device}-dark.png`, size);
             await page.goto(page1.replace('kind=suggest', 'kind=extract'));
             await expect(page.getByTestId('shorts-job-row')).toHaveCount(extracts.length);
             await page.getByTestId('shorts-jobs-list').screenshot({ path: join(directory, `shorts-jobs-exports-${locale}-${device}-dark.png`), animations: 'disabled' });
             await page.goto(`/operations/shorts-jobs/runs/${runs[2].id}`);
             await expect(page.getByTestId('shorts-job-log')).toBeVisible();
-            await page.screenshot({ path: join(directory, `shorts-job-run-${locale}-${device}-dark.png`), fullPage: true, animations: 'disabled' });
+            await whole(`shorts-job-run-${locale}-${device}-dark.png`, size);
             await page.getByTestId('shorts-job-earlier').click();
             await expect(page.getByTestId('shorts-job-history-lines')).toBeVisible();
             await page.screenshot({ path: join(directory, `shorts-job-history-${locale}-${device}-dark.png`), animations: 'disabled' });
