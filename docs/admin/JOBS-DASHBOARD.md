@@ -67,17 +67,46 @@ All routes are under `/api/ops/jobs` on admin-api, need `ops:read`, and answer 4
 | Route | Answer |
 |---|---|
 | `GET /summary?zone=` | Totals for 24 hours, the 16 pipelines, spend since midnight in `zone`, and whether a source is behind |
-| `GET /?pipeline=&state=&channel=&since=&cursor=` | Jobs, newest first, 50 per page |
+| `GET /api/ops/jobs?pipeline=&state=&channelId=&kind=&targetKind=&targetId=&from=&cursor=` | Jobs, newest first, 50 per page. No slash at the end of the path: with one it answers 404 |
 | `GET /:id` | One job: run, links, what may be done with it |
 | `GET /:id/attempts?before=` | Attempts, newest first |
 | `GET /:id/attempts/:seq/events?after=` | One attempt's log |
-| `GET /:id/export` | The job, its attempts and its log as JSON, with ids and no titles or names (written to the audit log) |
+| `GET /:id/export` | The job, its attempts and its log as JSON, with ids and no titles or names, because an erasure cannot reach a file somebody already downloaded (written to the audit log) |
 | `GET /actions`, `PUT /actions` | The pipelines whose jobs may be acted on. Only a super admin changes them (audited) |
 | `POST /:id/retry`, `POST /:id/cancel` | 202 and the queued action. Needs an `Idempotency-Key` header and `{generation, revision}` from the page |
 | `POST /retry-failed/preview` | `{pipeline, channelId?, from?}` → how many failed jobs would be retried, and how many are left out and why |
 | `POST /retry-failed` | `{previewId}` → starts it. `GET /retry-failed/:id` is its progress |
 
 Failure rate = failed ÷ (failed + succeeded) runs of the last 24 hours. With nothing finished it is empty, not 0.
+
+The browser never calls admin-api. It calls `/api/jobs/…` on admin-web, which adds the session and passes on only these routes (`apps/admin-web/src/lib/api/jobs-proxy.ts`): `summary`, `list` (the bare path above), `actions`, `retry-failed…`, and `job/<id>…`, where the id is encoded because it may hold a slash.
+
+## The page
+
+`apps/admin-web/src/components/jobs-dashboard/`. From top to bottom: four totals (throughput, failure rate, oldest wait, spend today), the pipelines table (six rows, then all 16), and the jobs with four filters. Super admins also see which pipelines have Retry and Cancel.
+
+- **The address holds the state**: `pipeline`, `state`, `channel`, `hours`, and `job` for the open job. Back, reload and a shared link work. The earlier page's links still open the right list: `status` becomes the matching state, and `kind`, `targetKind` and `targetId` keep their meaning. A value the page does not know is ignored.
+- **A job's details** replace the list on the same page: why it stopped, the current attempt's log, older attempts behind **Previous attempts** (each log is read when it is opened), the cost so far, Retry or Cancel, **Export JSON**, and links to the item, the Errors page and the job's own page. Back returns to the same place in the list, with the focus on the row.
+- When Retry or Cancel is not offered, the page says why.
+- The small charts show whole hours only. The hour under way would always look like a drop.
+- Spend counts from midnight in the admin's time zone.
+- Codes become words in `lib/jobs/words.ts` (messages `jobs-dashboard.{en,ar}.ts`). A code with no words is shown as the code.
+
+## Live updates
+
+The page listens to the `jobs` topic of the admin websocket, and super admins to `restricted` too. A hint never changes the page by itself. It asks for one read of the API, at most one every five seconds for the list and one a second for an open job (`lib/jobs/refresher.ts`).
+
+| Situation | What the page does |
+|---|---|
+| Connected | Reads after a hint. **Live** is shown |
+| Connection lost | Reads after 5, 10, 20 and 40 seconds, then every minute, each a fifth earlier or later. After ten seconds the page says that updates are paused and offers **Reconnect** |
+| Reconnected | Reads once, for what changed meanwhile |
+| Tab hidden or browser offline | Does not read. Reads once when it is back |
+| A read fails | Keeps the last numbers with their time. A 401 or 403 clears them |
+
+While someone is reading the list (focus on a row, its top scrolled away, or later pages open), rows keep their place. New jobs wait behind a button that says how many there are.
+
+Pages that follow admin jobs on the same topic skip the dashboard's `job-head` events (`withoutJobHeads`), so a busy platform does not make them reload.
 
 ## Actions
 

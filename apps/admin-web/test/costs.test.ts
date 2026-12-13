@@ -842,9 +842,10 @@ describe('AUDIT-2 round 18: no street plates inside the Costs header card', () =
     const walk = (o: unknown) => { if (typeof o === 'string') strings.push(o); else if (o && typeof o === 'object') Object.values(o).forEach(walk); };
     walk((ar as Record<string, unknown>).costs);
     walk((ar as Record<string, unknown>).operations);
-    // The article stays with its noun (U+00A0), Latin names included: «والـ Durable Objects»
+    // The article stays with its noun (U+00A0), Latin names included
     assert.deepEqual(strings.filter((s) => /الـ\s/.test(s.replace(/الـ /g, ''))), []);
-    assert.ok(createTranslator('ar')('operations.subtitle' as never).includes('والـ Durable Objects'));
+    // Operations names its services in Arabic (approved with the jobs dashboard, #2522)
+    assert.doesNotMatch(createTranslator('ar')('operations.subtitle' as never), /[A-Za-z]/);
   });
 });
 

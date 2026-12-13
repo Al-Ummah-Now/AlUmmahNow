@@ -3,6 +3,7 @@
  * `ar.ts` must provide exactly the same keys (enforced by the Messages type).
  */
 import help from './help.en';
+import jobsDash from './jobs-dashboard.en';
 
 const en = {
   releaseNotes: {
@@ -3709,6 +3710,7 @@ const en = {
     firstPage: 'First page',
     pagination: 'Pages of jobs',
   },
+  jobsDash,
   shortsJobs: {
     title: 'Shorts jobs',
     subtitle: 'Short suggestion runs and Shorts exports: their numbers for a range of days, this month’s allowances, and each job with its state, reason and log.',

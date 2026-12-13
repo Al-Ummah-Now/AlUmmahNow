@@ -176,10 +176,11 @@ async function eraseLocalCopies(users: LedgerUser[]): Promise<void> {
   // Errors surface (the teardown fails): a sweep that silently did nothing hid leftovers before
   // Errors the run's users raised (error_events.user_id, error_group_users.user_key): kept by the errors
   // retention when deployed, this run's test data here
-  for (const table of ['site_settings_log', 'admin_audit_log', 'error_events', 'error_group_users']) await eraseRowsMentioning('al-ummah-now-reports', table, markers);
-  for (const table of ['admin_jobs', 'admin_deletions', 'media_erase_targets', 'search_tombstones', 'search_channels', 'search_meta', 'content_ownership', 'channel_access', 'upload_rate_windows', 'creator_totals', 'admin_posts']) {
+  for (const table of ['admin_jobs', 'admin_deletions', 'media_erase_targets', 'search_tombstones', 'search_channels', 'search_meta', 'content_ownership', 'channel_access', 'upload_rate_windows', 'creator_totals', 'admin_posts', 'job_outbox']) {
     await eraseRowsMentioning('al-ummah-now-search', table, markers);
   }
+  // The jobs dashboard (job_*) after the jobs themselves: a change not read yet would bring one back
+  for (const table of ['site_settings_log', 'admin_audit_log', 'error_events', 'error_group_users', 'job_command', 'job_bulk', 'job_head']) await eraseRowsMentioning('al-ummah-now-reports', table, markers);
 }
 
 /** apps/processor/wrangler.jsonc: its queue batch timeout sets how long a late message copy can take. */
