@@ -118,6 +118,9 @@ test.describe('Videos admin release notes', () => {
         } else {
           await card.getByRole('textbox', { name: 'English summary' }).fill('The release history is easier to search.');
           await card.getByRole('button', { name: 'Save', exact: true }).click();
+          // React keeps a controlled textarea's text in step with its value, so the text alone matches the editor
+          // before the save lands: the editor closes only once it has, then the card shows the saved copy.
+          await expect(card.getByRole('textbox', { name: 'English summary' })).toBeHidden();
           await expect(card.getByText('The release history is easier to search.', { exact: true })).toBeVisible();
           const audit = await stackSql(db, `SELECT id FROM site_settings_log WHERE key = ${quote('release-notes:AlUmmahNow:' + tag + ':admin')}`);
           expect(audit).toHaveLength(1);
