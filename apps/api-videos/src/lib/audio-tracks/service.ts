@@ -239,6 +239,7 @@ export async function addTrack(
 	// No extra tracks in the owner's tier, or the jobs are not bound here: the feature is hidden (404 feature_off),
 	// whatever state the video or the request is in, so it is checked first
 	if (allowance.limit <= 0 || !env.TRANSCODE_QUEUE || !env.MEDIA_ORIGINALS) throw new AudioTrackError(404, FEATURE_OFF_CODE, 'Audio tracks are off for this video');
+	if (!normalizeAudioTrackLanguage(body.language)) throw new AudioTrackError(400, 'unsupported_language');
 	if (!checked.ok) throw new AudioTrackError(400, 'invalid_track', (checked as { error: string }).error);
 	if (video.uploadStatus !== 'ready' || videoSeconds(video) <= 0) throw new AudioTrackError(409, 'video_not_ready', 'The video must finish processing first');
 	const src = body.source;
@@ -254,7 +255,7 @@ export async function addTrack(
 		throw new AudioTrackError(400, 'invalid_track', 'source must be an upload or a track of the video file');
 	}
 	const originalLanguage = body.originalLanguage === undefined ? undefined : normalizeAudioTrackLanguage(body.originalLanguage) ?? null;
-	if (originalLanguage === null) throw new AudioTrackError(400, 'invalid_track', 'originalLanguage must be a track language');
+	if (originalLanguage === null) throw new AudioTrackError(400, 'unsupported_language');
 
 	const at = now.toISOString();
 	const trackId = newAudioTrackId();
@@ -453,6 +454,7 @@ export async function ensureRendition(env: AudioTracksEnv, video: Video): Promis
 
 export async function updateTrack(env: AudioTracksEnv, ctx: ExecutionContextLike | undefined, video: Video, trackId: string, body: AudioTrackInput, now = new Date()): Promise<AudioTrack> {
 	const checked = validateAudioTrackInput(body, true);
+	if (body.language !== undefined && !normalizeAudioTrackLanguage(body.language)) throw new AudioTrackError(400, 'unsupported_language');
 	if (!checked.ok) throw new AudioTrackError(400, 'invalid_track', (checked as { error: string }).error);
 	const v = checked.value;
 	let refusal: AudioTrackError | null = null;

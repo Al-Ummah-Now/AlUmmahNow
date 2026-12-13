@@ -78476,7 +78476,7 @@
             }
           },
           "400": {
-            "description": "Invalid track",
+            "description": "`unsupported_language`, `unsupported_file`, or invalid track data",
             "content": {
               "application/json": {
                 "schema": {
@@ -79140,7 +79140,7 @@
             }
           },
           "400": {
-            "description": "Invalid",
+            "description": "`unsupported_language` or invalid track data",
             "content": {
               "application/json": {
                 "schema": {
