@@ -69,7 +69,7 @@ test.describe('Videos admin release notes', () => {
             await screenshot('loading');
           } finally {
             finishLoading();
-            await page.unroute('**/release-notes?product=admin');
+            await page.unrouteAll({ behavior: 'wait' });
           }
         } else {
           await page.goto(releaseUrl);
