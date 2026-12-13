@@ -70,7 +70,7 @@ export function AdminNotifications({ full = false, initialPage }: { full?: boole
       if (typeof tag !== 'string' || !Number.isSafeInteger(count)) return t('releaseNotes.liveNotification');
       const category = count === 0 ? 'zero' : pluralCategory(locale, count);
       return <>{t('releaseNotes.notificationProduct', { product: t(`releaseNotes.tabs.${group}`) })}{' '}
-        <bdi dir="ltr" className="inline-block rounded border border-border px-1 font-mono text-xs">{tag}</bdi>{' '}{t(`releaseNotes.count.${category}`, { count: formatNumber(count, locale) })}</>;
+        <bdi dir="ltr" className="inline-block rounded border border-border px-1 font-mono text-xs" data-help-exempt="The release version is part of the notification link">{tag}</bdi>{' '}{t(`releaseNotes.count.${category}`, { count: formatNumber(count, locale) })}</>;
     } catch {
       return t('releaseNotes.liveNotification');
     }
