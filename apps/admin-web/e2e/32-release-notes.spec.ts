@@ -113,11 +113,12 @@ test.describe('Videos admin release notes', () => {
         }
         await page.goto(`/release-notes?product=devices&repo=AlUmmahNowDesktop&app=studio&job=${encodeURIComponent(job)}#${tag}`);
         await expect(page.getByText(device.summary[locale], { exact: true })).toBeVisible();
-        await expect(page.getByText(ar ? 'تعذّر الوصول إلى مصدر الإصدار.' : 'The release source could not be reached.', { exact: false })).toBeVisible();
-        await expect(page.getByText('GitHub returned HTTP 503', { exact: true })).not.toBeVisible();
+        const jobRow = page.locator('summary').filter({ hasText: tag }).locator('..');
+        await expect(jobRow.getByText(ar ? 'تعذّر الوصول إلى مصدر الإصدار.' : 'The release source could not be reached.', { exact: false })).toBeVisible();
+        await expect(jobRow.getByText('GitHub returned HTTP 503', { exact: true })).not.toBeVisible();
         await screenshot('devices-jobs');
-        await page.getByText(ar ? 'السجلات' : 'Logs', { exact: true }).click();
-        await expect(page.getByText('GitHub returned HTTP 503', { exact: true })).toBeVisible();
+        await jobRow.getByText(ar ? 'السجلات' : 'Logs', { exact: true }).click();
+        await expect(jobRow.getByText('GitHub returned HTTP 503', { exact: true })).toBeVisible();
         await screenshot('job-logs');
         const search = page.getByRole('searchbox');
         await search.fill('no results ' + tag);
