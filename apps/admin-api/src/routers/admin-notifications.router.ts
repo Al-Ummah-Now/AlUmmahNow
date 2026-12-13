@@ -38,7 +38,7 @@ app.get('/', async (c) => {
     db.prepare(`SELECT COUNT(*) AS unread ${join} WHERE ${filter} AND r.user_id IS NULL`).bind(userId, ...bindings),
   ]);
   const preferences = await notificationEmailPreferences(c.env, userId, c.get('auth')?.email);
-  const email = Object.fromEntries(categories.map((category) => [category, preferences.enabled(category)]));
+  const email = Object.fromEntries(categories.filter((category) => category !== 'releases').map((category) => [category, preferences.enabled(category)]));
   const page = (items.results ?? []).slice(0, 50);
   return c.json({ success: true, result: {
     email,
@@ -67,7 +67,7 @@ app.post('/read', async (c) => {
 app.put('/email', async (c) => {
   const { userId, categories } = scope(c)!;
   const parsed = emailChange.safeParse(await c.req.json().catch(() => null));
-  if (!parsed.success || !categories.includes(parsed.data.category)) {
+  if (!parsed.success || parsed.data.category === 'releases' || !categories.includes(parsed.data.category)) {
     return apiError(c, 400, 'bad_request');
   }
   const body = parsed.data;

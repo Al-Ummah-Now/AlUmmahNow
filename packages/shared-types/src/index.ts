@@ -246,3 +246,5 @@ export * from './short-suggestions';
 export * from './studio-timeline.ts';
 
 export * from './discovery-visibility';
+
+export * from './web-version';

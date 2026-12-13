@@ -199,7 +199,7 @@ export function AppConfigEditor({ initial, history, releases, releasesFailed, ca
   const readOnly = doc === 'versions' && !canEditVersions;
 
   return (
-    <div id={settingAnchorId('app-config-docs')} className={`grid grid-cols-[minmax(0,1fr)] gap-6 ${SETTING_SECTION_CLASS} ${tab === 'releases' ? '' : 'xl:grid-cols-[minmax(0,1fr)_22rem]'}`}>
+    <div data-unsaved-changes={KEYS.some(dirty)} id={settingAnchorId('app-config-docs')} className={`grid grid-cols-[minmax(0,1fr)] gap-6 ${SETTING_SECTION_CLASS} ${tab === 'releases' ? '' : 'xl:grid-cols-[minmax(0,1fr)_22rem]'}`}>
       <div className="min-w-0 space-y-4 [&_input]:scroll-mb-40 [&_input]:scroll-mt-24 [&_select]:scroll-mb-40 [&_select]:scroll-mt-24 [&_textarea]:scroll-mb-40 [&_textarea]:scroll-mt-24">
         {/* One row: the documents that fit, the rest under "More" (#1669: never a tab cut at the edge or wrapped) */}
         <PriorityTabs

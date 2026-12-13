@@ -159,6 +159,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: '/settings/emails', label: 'nav.emails', icon: 'inbox', group: 'site', requires: (a) => a.emails === true },
   // Universal links / App Links files and app attestation (NAT-REL): every admin reads, admins change
   { href: '/mobile-apps', label: 'nav.mobileApps', icon: 'phone', group: 'site' },
+  { href: '/release-notes', label: 'nav.releaseNotes', icon: 'list', group: 'site', requires: (a) => a.settings === true },
   { href: '/app-config', label: 'nav.appConfig', icon: 'sliders', group: 'site', requires: (a) => a.settings === true },
   // Age rules (wiki E20 §5.2): the age for each thing and what the switch still needs; super admins save
   { href: '/age-rules', label: 'nav.ageRules', icon: 'sliders', group: 'site', requires: (a) => a.settings === true },

@@ -60,7 +60,8 @@
                                   "contact",
                                   "reports",
                                   "approvals",
-                                  "tiers"
+                                  "tiers",
+                                  "releases"
                                 ]
                               },
                               "detail": {
@@ -120,6 +121,9 @@
                               "type": "boolean"
                             },
                             "tiers": {
+                              "type": "boolean"
+                            },
+                            "releases": {
                               "type": "boolean"
                             }
                           }
@@ -268,7 +272,8 @@
                       "contact",
                       "reports",
                       "approvals",
-                      "tiers"
+                      "tiers",
+                      "releases"
                     ]
                   },
                   "enabled": {

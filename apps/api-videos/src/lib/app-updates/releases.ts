@@ -595,6 +595,18 @@ export async function loadManifest(source: Source, tag: string, keys: RepoKeys |
 }
 
 /** A newer root-signed key list, if there is one. Throws on a fetch failure (retried next run). */
+/** Retrieve bilingual copy from the same trusted sources used by the app-release index. */
+export async function readReleaseNotesForTag(kv: KVNamespace | undefined, repo: AppReleaseRepo, tag: string) {
+	const doc = await readReleases(kv);
+	const entries = Object.values(doc.entries).filter((entry) => entry.repo === repo && entry.tag === tag && entry.signed && !entry.private);
+	if (entries.length) return { notes: entries[0].notes, platforms: entries.map(({ app, platform }) => ({ app, platform })) };
+	const keys = doc.keys[repo];
+	if (!keys) return null;
+	const outcome = await loadManifest(githubSource(fetch, repo), tag, keys);
+	if (outcome.kind !== 'ok' || !outcome.signed) return null;
+	return { notes: outcome.manifest.notes, platforms: pairsOf(outcome.manifest) };
+}
+
 export async function loadKeyList(source: Source, roots: readonly string[], current: RepoKeys | undefined, now: Date): Promise<{ accepted?: RepoKeys; problem?: string }> {
 	if (!roots.length) return {};
 	const list = await source.keyFile('update-keys.json', KEY_LIST_MAX_BYTES);

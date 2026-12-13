@@ -133,6 +133,7 @@
 			{ "binding": "ERRORS_DLQ", "queue": "al-ummah-now-dlq" },
 			// Requests to auth: sends, answers and status reads, with retries (src/lib/authModerationQueue.ts)
 			{ "binding": "AUTH_REQUESTS_QUEUE", "queue": "auth-moderation-requests" },
+			{ "binding": "RELEASE_NOTES_QUEUE", "queue": "al-ummah-now-release-notes" },
 			{
 				// Error ingest (endpoints/errors/ErrorsIngest.ts): /internal/errors enqueues, this Worker writes D1
 				"binding": "ERRORS_QUEUE",
@@ -160,6 +161,8 @@
 			},
 			{ "queue": "auth-moderation-requests", "max_batch_size": 10, "max_batch_timeout": 5, "max_retries": 6, "retry_delay": 30, "dead_letter_queue": "auth-moderation-requests-dlq" },
 			{ "queue": "auth-moderation-requests-dlq", "max_batch_size": 10, "max_batch_timeout": 5, "max_retries": 3 },
+			{ "queue": "al-ummah-now-release-notes", "max_batch_size": 1, "max_batch_timeout": 1, "max_retries": 4, "dead_letter_queue": "al-ummah-now-release-notes-dlq" },
+			{ "queue": "al-ummah-now-release-notes-dlq", "max_batch_size": 1, "max_batch_timeout": 1 },
 			{
 				"queue": "al-ummah-now-errors",
 				"max_batch_size": 10,
@@ -338,6 +341,7 @@
 					{ "binding": "ERRORS_DLQ", "queue": "al-ummah-now-dlq-stage" },
 					// Requests to auth: sends, answers and status reads, with retries (src/lib/authModerationQueue.ts)
 					{ "binding": "AUTH_REQUESTS_QUEUE", "queue": "auth-moderation-requests-stage" },
+					{ "binding": "RELEASE_NOTES_QUEUE", "queue": "al-ummah-now-release-notes-stage" },
 					{
 						// Error ingest (endpoints/errors/ErrorsIngest.ts): /internal/errors enqueues, this Worker writes D1
 						"binding": "ERRORS_QUEUE",
@@ -365,6 +369,8 @@
 					},
 					{ "queue": "auth-moderation-requests-stage", "max_batch_size": 10, "max_batch_timeout": 5, "max_retries": 6, "retry_delay": 30, "dead_letter_queue": "auth-moderation-requests-dlq-stage" },
 					{ "queue": "auth-moderation-requests-dlq-stage", "max_batch_size": 10, "max_batch_timeout": 5, "max_retries": 3 },
+					{ "queue": "al-ummah-now-release-notes-stage", "max_batch_size": 1, "max_batch_timeout": 1, "max_retries": 4, "dead_letter_queue": "al-ummah-now-release-notes-dlq-stage" },
+					{ "queue": "al-ummah-now-release-notes-dlq-stage", "max_batch_size": 1, "max_batch_timeout": 1 },
 					{
 						"queue": "al-ummah-now-errors-stage",
 						"max_batch_size": 10,

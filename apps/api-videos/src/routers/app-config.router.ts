@@ -6,7 +6,7 @@ import { fromHono } from 'chanfana';
 import { AppConfigGet, AppUpdateFailurePost } from '../endpoints/app-config/appConfigGet';
 import { AppConfigDocumentGet, AppConfigDocumentPut, AppConfigEvaluate } from '../endpoints/app-config/appConfigAdmin';
 import { AppDownloadsGet } from '../endpoints/app-config/appDownloads';
-import { AppDownloadsVisibilityGet, AppDownloadsVisibilityPut, AppReleasesAvailablePut, AppReleasesGet, AppReleasesRefresh } from '../endpoints/app-config/appReleases';
+import { AppDownloadsVisibilityGet, AppDownloadsVisibilityPut, AppReleaseNotesGet, AppReleasesAvailablePut, AppReleasesGet, AppReleasesRefresh } from '../endpoints/app-config/appReleases';
 
 const app = new Hono();
 
@@ -22,6 +22,7 @@ export const appConfigAdminRouter = fromHono(new Hono());
 appConfigAdminRouter.post('/evaluate', AppConfigEvaluate);
 // The release index (AUN-APP-UPDATES); before '/:key' so `releases` is not read as a document key
 appConfigAdminRouter.get('/releases', AppReleasesGet);
+appConfigAdminRouter.get('/releases/notes', AppReleaseNotesGet);
 appConfigAdminRouter.post('/releases/refresh', AppReleasesRefresh);
 appConfigAdminRouter.put('/releases/available', AppReleasesAvailablePut);
 appConfigAdminRouter.get('/downloads-visibility', AppDownloadsVisibilityGet);

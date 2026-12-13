@@ -37,6 +37,7 @@ import appConfigHelp from './help/app-config.en';
 import featuresHelp from './help/features.en';
 import paymentsHelp from './help/payments.en';
 import ageRulesHelp from './help/age-rules.en';
+import releaseNotesHelp from './help/release-notes.en';
 import notificationsHelp from './help/notifications.en';
 import profileEmailsHelp from './help/profile-emails.en';
 import dashboardHelp from './help/dashboard.en';
@@ -102,6 +103,7 @@ const help = {
     features: featuresHelp.area,
     payments: paymentsHelp.area,
     'age-rules': ageRulesHelp.area,
+    'release-notes': releaseNotesHelp.area,
     notifications: notificationsHelp.area,
     'profile-emails': profileEmailsHelp.area,
     dashboard: dashboardHelp.area,
@@ -621,6 +623,7 @@ const help = {
     features: featuresHelp.items,
     payments: paymentsHelp.items,
     'age-rules': ageRulesHelp.items,
+    'release-notes': releaseNotesHelp.items,
     notifications: notificationsHelp.items,
     'profile-emails': profileEmailsHelp.items,
     dashboard: dashboardHelp.items,

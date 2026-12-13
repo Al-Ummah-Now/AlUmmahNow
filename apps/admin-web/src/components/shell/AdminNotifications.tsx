@@ -1,5 +1,6 @@
 'use client';
 
+import { pluralCategory } from '@al-ummah/shared-types';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import Link from '@/components/AppLink';
 import { useLanguage } from '@/i18n/I18nProvider';
@@ -62,6 +63,18 @@ export function AdminNotifications({ full = false, initialPage }: { full?: boole
     }
   }
 
+  const releaseDetail = (detail: string) => {
+    try {
+      const { product, repo, tag, count } = JSON.parse(detail);
+      const group = repo === 'AlUmmahNow' && product === 'admin' ? 'admin' : repo === 'AlUmmahNow' ? 'site' : 'devices';
+      if (typeof tag !== 'string' || !Number.isSafeInteger(count)) return t('releaseNotes.liveNotification');
+      const category = count === 0 ? 'zero' : pluralCategory(locale, count);
+      return <>{t('releaseNotes.notificationProduct', { product: t(`releaseNotes.tabs.${group}`) })}{' '}
+        <bdi>{tag}</bdi>{' '}{t(`releaseNotes.count.${category}`, { count: formatNumber(count, locale) })}</>;
+    } catch {
+      return t('releaseNotes.liveNotification');
+    }
+  };
   const costDetail = (key: string) => {
     const alert = parseAlertKey(key);
     if (alert.type === 'other') return null;
@@ -88,10 +101,12 @@ export function AdminNotifications({ full = false, initialPage }: { full?: boole
             <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
               <div className="min-w-0">
                 <Link href={item.href} onClick={() => setOpen(false)} className={`${linkClass} ${item.isRead ? '' : 'font-bold'}`}>
-                  {t(`notifications.categories.${item.category}`)}
-                  {item.detail && <>{t('common.sep')}<bdi>{item.category === 'costs'
-                    ? costDetail(item.detail)
-                    : item.detail}</bdi></>}
+                  {item.category === 'releases' && item.detail
+                    ? releaseDetail(item.detail)
+                    : <>{t(`notifications.categories.${item.category}`)}
+                      {item.detail && <>{t('common.sep')}<bdi>{item.category === 'costs'
+                        ? costDetail(item.detail)
+                        : item.detail}</bdi></>}</>}
                 </Link>
                 <time className="block text-xs text-fg-muted" dateTime={item.createdAt}>{formatDate(item.createdAt, locale, true)}</time>
               </div>

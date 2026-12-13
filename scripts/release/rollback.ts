@@ -15,6 +15,7 @@
  *
  * Also run by .github/workflows/rollback.yml (the one-click version).
  */
+import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { runWrangler, selectDiscoveryWriter, releaseApps, RELEASE_ORDER, type ReleaseEnv } from './promote.ts';
@@ -101,6 +102,7 @@ if (isMain) {
 	const args = parseRollbackArgs(process.argv.slice(2));
 	const root = fileURLToPath(new URL('../..', import.meta.url));
 	let failed = false;
+	const withdrawn: string[] = [];
 	for (const cmd of rollbackCommands(root, args)) {
 		try {
 			const { current, target } = rollbackTarget(runWrangler(cmd.cwd, cmd.listArgv), cmd.worker, args.to);
@@ -121,6 +123,7 @@ if (isMain) {
 			}
 			selectDiscoveryWriter(runWrangler, args.env, cmd.app, cmd.cwd, target);
 			const out = runWrangler(cmd.cwd, cmd.argv(target));
+			if (current !== target) withdrawn.push(current);
 			process.stdout.write(`${cmd.worker}: ${current} -> ${target} ${out.trim().split('\n').filter((l) => /success/i.test(l)).join(' ')}\n`);
 		} catch (error) {
 			failed = true;
@@ -131,6 +134,7 @@ if (isMain) {
 		process.stdout.write(failed ? 'Dry run: some targets could not be resolved.\n' : 'Dry run: no traffic moved.\n');
 		process.exit(failed ? 1 : 0);
 	}
+	if (process.env.ROLLBACK_RECORD) writeFileSync(process.env.ROLLBACK_RECORD, JSON.stringify(withdrawn));
 	// Deployments take a few seconds to propagate before the smoke sees them
 	await new Promise((r) => setTimeout(r, 15000));
 	const results = await runSmoke({ env: args.env });

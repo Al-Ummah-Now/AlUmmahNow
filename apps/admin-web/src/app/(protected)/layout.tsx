@@ -1,3 +1,4 @@
+import { AdminVersionUpdate } from '@/components/AdminVersionUpdate';
 import { requireAdminRole } from '@/lib/auth';
 import { cookies, headers } from 'next/headers';
 import { AdminShell } from '@/components/shell/AdminShell';
@@ -110,6 +111,7 @@ export default async function ProtectedLayout({
         badges={{ contact: contactNew, errors: errorsBadge, tierRequests: await tierRequestsPending, approvals: await approvalsWaiting }}
       >
         {graceBanner}
+        <AdminVersionUpdate stage={process.env.NEXTJS_ENV === 'stage'} />
         {children}
       </AdminShell>
     </UndoToastProvider>

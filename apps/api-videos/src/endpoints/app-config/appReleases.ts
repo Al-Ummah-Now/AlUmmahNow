@@ -8,7 +8,7 @@
  * - PUT  /internal/app-config/releases/available  mark a TestFlight or Amazon upload available (null clears)
  */
 import { z } from 'zod';
-import { APP_CONFIG_SEMVER, DownloadsVisibilitySchema } from '@al-ummah/shared-types';
+import { APP_RELEASE_REPOS, APP_CONFIG_SEMVER, DownloadsVisibilitySchema } from '@al-ummah/shared-types';
 import { PublicRoute } from '../../base';
 import { APPS, PLATFORMS } from '../../lib/app-config';
 import { AVAILABILITY_KEY, type AvailabilityDocument } from '../../lib/app-updates/answer';
@@ -16,7 +16,7 @@ import type { AppContext } from '../../base';
 import { apiError } from '../../lib/api-error';
 import { readDownloadsVisibility, writeDownloadsVisibility } from '../../lib/app-updates/downloads';
 import { forgetFeatureCaches } from '../../lib/features';
-import { STALE_AFTER_MS, indexStaleness, readReleases, readReleasesHealth } from '../../lib/app-updates/releases';
+import { STALE_AFTER_MS, indexStaleness, readReleaseNotesForTag, readReleases, readReleasesHealth } from '../../lib/app-updates/releases';
 import { runReleaseIndex } from '../../lib/app-updates/run';
 
 /** The Releases tab's health line: when each GitHub repo was last read in full, and whether the index is stale. */
@@ -40,6 +40,21 @@ export class AppReleasesGet extends PublicRoute {
 		// The admin's TestFlight and Amazon Available marks, for the Releases tab
 		const availability = ((await c.env.APP_CONFIG?.get(AVAILABILITY_KEY, { type: 'json' })) ?? {}) as AvailabilityDocument;
 		return c.json({ success: true, result: { ...doc, availability, downloadsVisibility, ...healthView(health) } });
+	}
+}
+
+export class AppReleaseNotesGet extends PublicRoute {
+	schema = {
+		tags: ['Internal'],
+		summary: 'Read verified app release notes for a tag (internal)',
+		request: { query: z.object({ repo: z.enum(APP_RELEASE_REPOS), tag: z.string().regex(/^[\w][\w.+-]{0,99}$/) }) },
+		responses: { '200': { description: 'Verified notes and app/platform pairs, if available' }, '401': { description: 'Missing or wrong X-API-Key' } },
+	};
+
+	async handle(c: AppContext) {
+		const { query } = await this.getValidatedData<typeof this.schema>();
+		const result = await readReleaseNotesForTag(c.env.APP_CONFIG, query.repo, query.tag);
+		return c.json({ success: true, result });
 	}
 }
 

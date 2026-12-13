@@ -90,6 +90,15 @@ export function useLeaveGuard(active: boolean, message: string, allowLeaving?: R
 
   useEffect(() => {
     if (!active) return;
+    const preventReload = (event: Event) => {
+      if (!allowLeaving?.current) event.preventDefault();
+    };
+    window.addEventListener('aun:reload-request', preventReload);
+    return () => window.removeEventListener('aun:reload-request', preventReload);
+  }, [active, allowLeaving]);
+
+  useEffect(() => {
+    if (!active) return;
     const onClick = (event: MouseEvent) => {
       if (!state.current.active || allowLeaving?.current) return;
       const url = leavingHref(event, new URL(window.location.href));

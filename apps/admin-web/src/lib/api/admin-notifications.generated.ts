@@ -32,7 +32,7 @@ export interface Operations {
 			result: {
 				items: ({
 					id: number;
-					category: "costs" | "errors" | "contact" | "reports" | "approvals" | "tiers";
+					category: "costs" | "errors" | "contact" | "reports" | "approvals" | "tiers" | "releases";
 					detail: string | null;
 					href: string;
 					createdAt: string;
@@ -47,6 +47,7 @@ export interface Operations {
 					reports?: boolean;
 					approvals?: boolean;
 					tiers?: boolean;
+					releases?: boolean;
 				};
 			};
 		};
@@ -57,7 +58,7 @@ export interface Operations {
 		query: never;
 		headers: never;
 		body: {
-			category: "costs" | "errors" | "contact" | "reports" | "approvals" | "tiers";
+			category: "costs" | "errors" | "contact" | "reports" | "approvals" | "tiers" | "releases";
 			enabled: boolean;
 			locale: "en" | "ar";
 		};

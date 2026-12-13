@@ -3,7 +3,7 @@ import type { AdminBindings } from '../base/types';
 import { hasModeratorRole, hasPermission } from './roles';
 import { logger } from './logger';
 
-export const notificationCategories = ['costs', 'errors', 'contact', 'reports', 'approvals', 'tiers'] as const;
+export const notificationCategories = ['costs', 'errors', 'contact', 'reports', 'approvals', 'tiers', 'releases'] as const;
 export type NotificationCategory = (typeof notificationCategories)[number];
 
 export function allowedNotificationCategories(roles: readonly string[]): NotificationCategory[] {
@@ -11,6 +11,7 @@ export function allowedNotificationCategories(roles: readonly string[]): Notific
     switch (category) {
       case 'costs': return hasPermission(roles, 'ops:read');
       case 'errors': return hasPermission(roles, 'errors:read');
+      case 'releases': return hasPermission(roles, 'settings:manage');
       case 'contact': return hasPermission(roles, 'contact:read');
       case 'reports':
       case 'approvals':
