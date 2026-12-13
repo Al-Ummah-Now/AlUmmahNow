@@ -90057,7 +90057,8 @@
               "parentsGuide",
               "channelMove",
               "agentAccess",
-              "jobsDashboard"
+              "jobsDashboard",
+              "jobsDashboardActions"
             ],
             "description": "With `feature_off`: the switched-off feature"
           },
