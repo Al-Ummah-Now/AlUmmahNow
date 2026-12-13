@@ -65,7 +65,7 @@ async function openCaptions(page: Page): Promise<Locator> {
   return menu;
 }
 
-const option = (menu: Locator, label: string) => menu.locator('[role="menuitemradio"]').filter({ hasText: new RegExp(`^${label.replace(/[()]/g, '\\$&')}$`) });
+const option = (menu: Locator, label: string) => menu.locator('[role="menuitemradio"]').filter({ hasText: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) });
 
 async function playThenPause(page: Page): Promise<void> {
   await page.locator('.video-js .vjs-big-play-button').click();
