@@ -455,7 +455,7 @@ function VideoCell({ id, title }: { id: string; title: string | null }) {
     <>
       {title && <span className="block font-medium text-fg [overflow-wrap:anywhere] line-clamp-2" dir="auto">{title}</span>}
       {/* An id never breaks mid-string in a table column (the Arabic columns are narrower) */}
-      <Link href={`/videos/${encodeURIComponent(id)}`} className={`${linkClass} text-xs md:whitespace-nowrap`} data-testid="shorts-job-video">
+      <Link href={`/videos/${encodeURIComponent(id)}`} className={`${linkClass} text-xs md:whitespace-nowrap md:*:whitespace-nowrap`} data-testid="shorts-job-video">
         <MonoId value={id} max={20} inControl />
       </Link>
     </>
