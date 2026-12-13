@@ -246,6 +246,8 @@ function ShortsAllowances({ allowances }: { allowances: AdminShortsJobsSummary['
   const used = (n: number, limit: number, unlimited: boolean, unit: 'minutes' | 'count') => {
     const value = unit === 'minutes' ? minutesText(t, locale, n) : formatNumber(n, locale);
     if (unlimited) return t('shortsJobs.allowances.ofUnlimited', { used: value });
+    // A tier without this feature has a limit of 0: «67 min of 0 min» reads like a bug
+    if (limit <= 0) return t('shortsJobs.allowances.ofNone', { used: value });
     const cap = unit === 'minutes' ? minutesText(t, locale, limit) : formatNumber(limit, locale);
     return t('shortsJobs.allowances.of', { used: value, limit: cap });
   };

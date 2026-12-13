@@ -3777,6 +3777,7 @@ const en = {
       made: 'Made',
       of: '{used} of {limit}',
       ofUnlimited: '{used} (unlimited)',
+      ofNone: '{used} (none in their tier)',
       noTier: 'No tier',
     },
     log: {
