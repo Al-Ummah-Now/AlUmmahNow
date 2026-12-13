@@ -71,6 +71,10 @@ function seed() {
       .prepare(`INSERT INTO tier_requests (id, user_id, tier_id, tier_name, from_tier_id, name, about, status, created_at) VALUES (?, ?, 'creator', 'Creator', 'member', 'Name', 'About me and my channel', 'pending', '2026-11-14')`)
       .run(`tr_${userId}`, userId);
   }
+  // A Shorts job the erased user cancelled as staff: the line stays, the actor becomes the placeholder
+  search.raw
+    .prepare(`INSERT INTO shorts_job_log (job_kind, job_id, at, event, actor_id) VALUES ('suggest', 'run1', '2026-12-13', 'cancelled', ?), ('suggest', 'run1', '2026-12-13', 'retried', 'usr_third'), ('suggest', 'run1', '2026-12-13', 'queued', NULL)`)
+    .run(USER);
   // A request the erased user decided as staff: the decision stays, the decider becomes the placeholder
   search.raw
     .prepare(`INSERT INTO tier_requests (id, user_id, tier_id, tier_name, from_tier_id, name, about, status, created_at, decided_at, decided_by) VALUES ('tr_decided', 'usr_third', 'creator', 'Creator', 'member', 'N', 'About me and my channel', 'approved', '2026-11-14', '2026-11-14', ?)`)
@@ -128,7 +132,7 @@ describe('eraseUserTraces (#1059)', () => {
   it('deletes invites, error-group membership and category suggestions; anonymises error events, keeping the errors', async () => {
     const { reports, search } = seed();
     const result = await eraseUserTraces(reports, search, USER, ERASED);
-    expect(result).toEqual({ invites: 1, errorUsers: 1, errorEvents: 2, errorRefs: 1, errorDiagnostics: 1, categorySuggestions: 1, rateLimits: 3, creatorTier: 1, creatorTotals: 1, creatorTerms: 1, captionMinutes: 5, tierRequests: 2, billing: 6, support: 5, adminDeletions: 0, adminJobs: 0, jobActions: 2, jobs: 1 });
+    expect(result).toEqual({ invites: 1, errorUsers: 1, errorEvents: 2, errorRefs: 1, errorDiagnostics: 1, categorySuggestions: 1, rateLimits: 3, creatorTier: 1, creatorTotals: 1, creatorTerms: 1, captionMinutes: 5, tierRequests: 2, billing: 6, support: 5, adminDeletions: 0, adminJobs: 0, jobActions: 3, jobs: 1 });
 
     expect(reports.raw.prepare('SELECT id FROM creator_invites ORDER BY id').all()).toEqual([{ id: 'inv_2' }]);
     // The admin Creators index keeps no row of the erased user; the other user's row and the counts stay right
@@ -181,6 +185,7 @@ describe('eraseUserTraces (#1059)', () => {
     expect(search.raw.prepare('SELECT supporter_user_id FROM support_checkouts').all()).toEqual([{ supporter_user_id: OTHER }]);
     expect(search.raw.prepare('SELECT payload FROM support_events WHERE user_id = ?').get(ERASED)).toEqual({ payload: '{}' });
     expect(search.raw.prepare('SELECT user_id FROM support_finance_members').all()).toEqual([{ user_id: OTHER }]);
+    expect(search.raw.prepare('SELECT event, actor_id FROM shorts_job_log ORDER BY id').all()).toEqual([{ event: 'cancelled', actor_id: ERASED }, { event: 'retried', actor_id: 'usr_third' }, { event: 'queued', actor_id: null }]);
     for (const table of ['job_command', 'job_bulk']) {
       expect(reports.raw.prepare(`SELECT actor_id, actor_email FROM ${table} ORDER BY actor_id`).all()).toEqual([
         { actor_id: ERASED, actor_email: null },
