@@ -10,9 +10,15 @@ Production release CI publishes `release-notes.json` and matching GitHub release
 
 ## Indexing
 
-Admin API schedules a release scan every five minutes. Check now queues the same scan. The GitHub Atom feed is the ongoing source. Historical list pages are read anonymously during backfill, and earlier successful Videos rollouts come from the recorded workflow history. Device summaries use verified manifests from the app-release index. D1 retains the full release history and preserves editorial changes when the source refreshes.
+Admin API schedules a release scan every five minutes. Check now queues the same scan. The only GitHub sources are public `github.com` pages read without a token: each repository's `releases.atom` feed, release files and compare patches. The REST API (`api.github.com`) is never used: it allows 60 anonymous requests an hour per IP address, and Workers share their addresses with other Cloudflare customers.
 
-Indexing jobs shows the product, version, state, attempts and next retry time. The Logs disclosure contains technical errors. After retries are exhausted, open Errors and select Retry. A successful run resolves its action item. A newly published release creates an in-app notification for each product it covers.
+A scan reads one feed page per repository (five requests) and queues only releases that are new or whose text changed. While older device releases are still missing it also reads one older page per device repository (`releases.atom?after=<tag>`). Earlier successful Videos rollouts come from the recorded workflow history. Feeds also list bare tags: a Videos release counts as published when it has `release-notes.json`, a device release when the app-release index has verified it or it has `SHA256SUMS.txt`. For its first 24 hours a release without a written summary is read again every hour, because its files and verified manifest can arrive after the tag.
+
+When a release does not list its pull requests, they come from the subjects of its compare patch. The patch is read as a stream of at most 50 MB, so for a larger release Technical details can miss some PRs; Compare changes has them all.
+
+Device summaries use verified manifests from the app-release index. D1 retains the full release history and preserves editorial changes when the source refreshes.
+
+Indexing jobs shows the product, version, state, attempts and next retry time. The Logs disclosure contains technical errors. A job has five attempts. Most failures retry within minutes. When GitHub refuses a request (HTTP 403 or 429) the job waits as long as GitHub asks, and at least 15 minutes, 30 minutes, then an hour. After retries are exhausted, open Errors and select Retry; a failed release is also tried again by itself six hours later. A successful run resolves its action item. A newly published release creates an in-app notification for each product it covers.
 
 ## Reloading
 

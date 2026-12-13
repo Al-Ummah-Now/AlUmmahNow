@@ -7,23 +7,37 @@ import { resolveActionItems } from './errors-store';
 import legacy from './release-notes-legacy';
 import { historicalReleaseCopy } from './release-notes-history';
 import { logger } from './logger';
-import { github, parseReleaseFeed, releaseAsset, releasePulls, releaseRepos, releaseTag, releaseText, type ReleaseRepo, type ReleaseSource, type ReleaseProduct } from './release-notes-source';
+import {
+  GitHubLimitError, github, releaseAsset, releaseHasFile, releasePage, releasePulls, releaseRepos, releaseSubjects, releaseTag, releaseText,
+  type ReleasePage, type ReleaseProduct, type ReleaseRepo, type ReleaseSource,
+} from './release-notes-source';
 
 const queueName = 'al-ummah-now-release-notes';
 export const isReleaseNotesQueue = (name: string) => name === queueName || name.startsWith(queueName + '-');
 const missing = { en: 'Summary not written', ar: 'لم يُكتب الملخص بعد' };
 const scan = 'scan';
 const idFor = (source: ReleaseSource) => `${source.repo}:${source.tag}`;
+/** A job not heard of for this long after it was due was lost, and may be queued again */
+const LOST_AFTER_MS = 30 * 60_000;
+/** A failed release is tried again by itself this long after it gave up */
+const FAILED_RETRY_MS = 6 * 3600_000;
+/** Failed and lost releases queued again per scan */
+const RECOVER_PER_SCAN = 10;
+/** While a release is this fresh, its notes are looked for again each hour until they are there */
+const FRESH_MS = 86_400_000;
+/** Cloudflare Queues delays a retry by at most 12 hours */
+const MAX_QUEUE_DELAY_S = 12 * 3600;
 const actionKey = (id: string) => `release-notes:${id}`;
 type Work = { id: string; revision: string };
 type Job = { id: string; revision: string; state: string; attempt: number; reason: string | null; source: string | null };
+const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 
-async function logState(env: AdminBindings, job: Work, state: string, attempt: number, reason: string | null = null) {
+async function logState(env: AdminBindings, job: Work, state: string, attempt: number, reason: string | null = null, retryAt: string | null = null) {
   const db = env.REPORTS_DB;
   const now = new Date().toISOString();
   await db.batch([
-    db.prepare('UPDATE release_notes_jobs SET state = ?, attempt = ?, reason = ?, updated_at = ? WHERE id = ? AND revision = ?')
-      .bind(state, attempt, reason, now, job.id, job.revision),
+    db.prepare('UPDATE release_notes_jobs SET state = ?, attempt = ?, reason = ?, updated_at = ?, retry_at = ? WHERE id = ? AND revision = ?')
+      .bind(state, attempt, reason, now, retryAt, job.id, job.revision),
     db.prepare('INSERT INTO release_notes_job_log (job_id, state, attempt, reason, created_at) SELECT id, ?, ?, ?, ? FROM release_notes_jobs WHERE id = ? AND revision = ?')
       .bind(state, attempt, reason, now, job.id, job.revision),
   ]);
@@ -38,13 +52,13 @@ async function enqueue(env: AdminBindings, source: ReleaseSource | null, revisio
   const row = await db.prepare(`INSERT INTO release_notes_jobs (id, repo, tag, revision, source, state, updated_at)
     VALUES (?, ?, ?, ?, ?, 'queued', ?)
     ON CONFLICT (id) DO UPDATE SET revision = excluded.revision, source = excluded.source,
-      state = 'queued', attempt = 0, reason = NULL, updated_at = excluded.updated_at
+      state = 'queued', attempt = 0, reason = NULL, updated_at = excluded.updated_at, retry_at = NULL
     WHERE ((release_notes_jobs.revision <> excluded.revision OR ?)
       AND release_notes_jobs.state IN ('failed', 'succeeded'))
-      OR (release_notes_jobs.state IN ('queued', 'running', 'retrying') AND release_notes_jobs.updated_at < ?)
+      OR (release_notes_jobs.state IN ('queued', 'running', 'retrying') AND COALESCE(release_notes_jobs.retry_at, release_notes_jobs.updated_at) < ?)
     RETURNING id`)
     .bind(id, source?.repo ?? null, source?.tag ?? null, revision, source ? JSON.stringify(source) : null, now, Number(force),
-      new Date(Date.now() - 30 * 60_000).toISOString()).first<{ id: string }>();
+      ago(LOST_AFTER_MS)).first<{ id: string }>();
   if (!row) return;
   const job = { id, revision };
   try {
@@ -70,6 +84,47 @@ export async function retryReleaseJob(env: AdminBindings, id: string) {
 async function fingerprint(body: string) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+const hasNotes = (env: AdminBindings, { repo, tag }: ReleaseSource) =>
+  env.REPORTS_DB.prepare("SELECT 1 FROM release_notes WHERE repo = ? AND tag = ? AND json_extract(payload, '$.summary.en') <> ?").bind(repo, tag, missing.en).first();
+
+/**
+ * One page of releases older than the feed, until the history ends. The last release of a full page is left for
+ * the next page, where the release before it is known.
+ */
+async function olderReleases(env: AdminBindings, repo: ReleaseRepo, newest: ReleasePage) {
+  // The Videos history before its first published notes is recorded in release-notes-legacy.ts
+  if (repo === 'AlUmmahNow') return null;
+  const cursor = await env.REPORTS_DB.prepare('SELECT page, after_tag FROM release_notes_backfill WHERE repo = ?').bind(repo)
+    .first<{ page: number; after_tag: string | null }>();
+  if (cursor?.page === 0) return null;
+  const after = cursor?.after_tag ?? newest.tags.at(-1);
+  const older = newest.full && after ? await releasePage(repo, after) : null;
+  const repeated = Boolean(older?.tags.length && older.tags[0] === newest.tags[0]);
+  if (repeated) logger.warn('[ReleaseNotes] GitHub ignored the feed position; older releases are not read', { repo, after });
+  const more = Boolean(older?.full) && !repeated;
+  const releases = !older || repeated ? [] : more ? older.releases.filter(({ tag }) => tag !== older.tags.at(-1)) : older.releases;
+  if (!cursor?.after_tag && releases.length) {
+    const last = newest.releases.at(-1);
+    if (last) last.previousTag ??= releases[0].tag;
+  }
+  return {
+    releases: releases.map((entry) => ({ ...entry, backfill: true })),
+    save: () => env.REPORTS_DB.prepare(`INSERT INTO release_notes_backfill (repo, page, after_tag) VALUES (?, ?, ?)
+      ON CONFLICT (repo) DO UPDATE SET page = excluded.page, after_tag = excluded.after_tag`)
+      .bind(repo, more ? (cursor?.page ?? 1) + 1 : 0, more ? older!.tags.at(-2)! : null).run(),
+  };
+}
+
+/** Releases that gave up hours ago, or whose queue message was lost, whether or not the feed still lists them. */
+async function recoverJobs(env: AdminBindings) {
+  const { results } = await env.REPORTS_DB.prepare(`SELECT revision, source FROM release_notes_jobs WHERE source IS NOT NULL AND (
+      (state = 'failed' AND updated_at < ?)
+      OR (state IN ('queued', 'running', 'retrying') AND COALESCE(retry_at, updated_at) < ?)
+    ) ORDER BY updated_at LIMIT ?`)
+    .bind(ago(FAILED_RETRY_MS), ago(LOST_AFTER_MS), RECOVER_PER_SCAN).all<{ revision: string; source: string }>();
+  for (const { revision, source } of results) await enqueue(env, JSON.parse(source) as ReleaseSource, revision, true);
 }
 
 async function discover(env: AdminBindings) {
@@ -105,49 +160,26 @@ async function discover(env: AdminBindings) {
       ON CONFLICT (repo) DO UPDATE SET page = excluded.page`).bind(legacyKey, Math.min(start + 8, legacy.length)).run();
   }
   for (const repo of releaseRepos) {
-    const body = await releaseText(`${github(repo)}/releases.atom`);
-    const candidates = new Map((body === null ? [] : parseReleaseFeed(repo, body)).map((entry) => [entry.tag, entry]));
-    const cursor = await db.prepare('SELECT page FROM release_notes_backfill WHERE repo = ?').bind(repo).first<{ page: number }>();
-    const page = cursor?.page ?? 1;
-    let next = page;
-    if (page > 0) {
-      // The Atom feed also includes bare tags and ignores pagination. The public,
-      // anonymous releases list confirms publication and fills in historical pages.
-      const json = await releaseText(`https://api.github.com/repos/Al-Ummah-Now/${repo}/releases?per_page=20&page=${page}`, 3_000_000);
-      type Historical = { tag_name: string; published_at: string | null; body: string | null; prerelease: boolean };
-      const releases = JSON.parse(json ?? '[]') as Historical[];
-      if (!Array.isArray(releases)) throw new Error('GitHub returned an invalid history page');
-      for (const [index, item] of releases.entries()) {
-        if (!item.published_at || !releaseTag.test(item.tag_name) || item.tag_name === 'update-keys') continue;
-        const current = candidates.get(item.tag_name);
-        candidates.set(item.tag_name, {
-          repo, tag: item.tag_name, publishedAt: item.published_at, body: (item.body ?? '').slice(0, 80_000),
-          previousTag: releases[index + 1]?.tag_name ?? current?.previousTag,
-          backfill: !current, published: true, prerelease: item.prerelease,
-        });
-      }
-      next = releases.length < 20 ? 0 : page + 1;
-    }
-
-    for (const entry of candidates.values()) {
+    const newest = await releasePage(repo);
+    const older = await olderReleases(env, repo, newest);
+    for (const entry of [...newest.releases, ...(older?.releases ?? [])]) {
       const prior = await db.prepare('SELECT source FROM release_notes_jobs WHERE id = ?').bind(idFor(entry)).first<{ source: string | null }>();
       const recorded: ReleaseSource | null = prior?.source ? JSON.parse(prior.source) : null;
       if (!entry.published && recorded?.published) {
-        // A release may have changed since backfill (for example, a rollback).
-        // Keep its known publication time and prerelease flag from the history.
+        // Keep what is known about a release whose text changed (for example, a rollback).
         entry.published = true;
         entry.publishedAt = recorded.publishedAt;
         entry.prerelease = recorded.prerelease;
         entry.backfill = recorded.backfill;
       }
-      const revision = await fingerprint(JSON.stringify([entry.body, entry.published, entry.prerelease]));
+      let revision = await fingerprint(JSON.stringify([entry.body, entry.published, entry.prerelease]));
+      // The files and verified notes of a new release can arrive after its tag is in the feed
+      if (Date.now() - Date.parse(entry.publishedAt) < FRESH_MS && !(await hasNotes(env, entry))) revision += `:${Math.floor(Date.now() / 3600_000)}`;
       await enqueue(env, entry, revision);
     }
-    if (page > 0) {
-      await db.prepare(`INSERT INTO release_notes_backfill (repo, page) VALUES (?, ?)
-        ON CONFLICT (repo) DO UPDATE SET page = excluded.page`).bind(repo, next).run();
-    }
+    await older?.save();
   }
+  await recoverJobs(env);
 }
 
 type IndexedProduct = ReleaseProduct & { platforms?: string[] };
@@ -162,6 +194,10 @@ async function indexRelease(env: AdminBindings, source: ReleaseSource) {
   let rollbackUrl: string | undefined;
   let rollbackReason: string | undefined;
   let status = /rolled back/i.test(source.body) ? 'rolled-back' : source.prerelease ? 'superseded' : 'live';
+  const pulls = async () => {
+    const listed = releasePulls(repo, source.body);
+    return listed.length || !compareRef ? listed : releasePulls(repo, await releaseSubjects(`${base}/compare/${compareRef}.patch`), true);
+  };
   const blank = { summary: missing, highlights: [], migrations: [], deployed: [] };
 
   if (repo === 'AlUmmahNow') {
@@ -173,8 +209,7 @@ async function indexRelease(env: AdminBindings, source: ReleaseSource) {
       status = parsed.data.status ?? status;
     } else {
       if (!source.published) return;
-      let technical = releasePulls(repo, source.body);
-      if (!technical.length && compareRef) technical = releasePulls(repo, await releaseText(`${base}/compare/${compareRef}.patch`, 4_000_000) ?? '', true);
+      const technical = await pulls();
       products = ['site', 'admin'].map((product) => ({ ...blank, product, technical }));
     }
     products = products.map((item) => ({ ...item, ...historicalReleaseCopy(tag, item.product) }));
@@ -182,13 +217,13 @@ async function indexRelease(env: AdminBindings, source: ReleaseSource) {
     const verified = await callVideosInternal<{ notes: AppReleaseNotes; platforms: { app: string; platform: string }[] } | null>(
       env, '/internal/app-config/releases/notes', { query: { repo, tag } },
     );
-    if (!verified && !source.published) return;
+    // The feed also lists bare tags. Every published app release carries its checksums.
+    if (!verified && !source.published && !(await releaseHasFile(repo, tag, 'SHA256SUMS.txt'))) return;
     const groups = new Map<string, string[]>();
     for (const entry of verified?.platforms ?? []) {
       groups.set(entry.app, [...new Set([...(groups.get(entry.app) ?? []), entry.platform])]);
     }
-    let technical = releasePulls(repo, source.body);
-    if (!technical.length && compareRef) technical = releasePulls(repo, await releaseText(`${base}/compare/${compareRef}.patch`, 4_000_000) ?? '', true);
+    const technical = await pulls();
     products = [...(groups.size ? groups : new Map<string, string[]>([[repo, []]]))].map(([product, platforms]) => ({
       ...blank, product, technical, platforms, summary: verified?.notes ?? missing,
     }));
@@ -211,6 +246,16 @@ async function indexRelease(env: AdminBindings, source: ReleaseSource) {
   if (announce && results.some((result, index) => index % 2 === 0 && (result.meta as { changes?: number } | undefined)?.changes)) {
     await publishNotificationChange(env);
   }
+}
+
+/**
+ * A GitHub limit is waited out: as long as GitHub asked, and at least 15 minutes, 30 minutes, then an hour, so a
+ * job only gives up after hours of refusals. Anything else keeps the short backoff.
+ */
+function retryDelay(error: unknown, attempts: number) {
+  if (!(error instanceof GitHubLimitError)) return backoffSeconds(attempts);
+  const wait = Math.min(900 * 2 ** (attempts - 1), 3600);
+  return Math.min(Math.max(error.retryAfter ?? 0, wait), MAX_QUEUE_DELAY_S);
 }
 
 export async function consumeReleaseNotes(batch: { queue: string; messages: readonly QueueMessageLike<Work>[] }, env: AdminBindings) {
@@ -257,8 +302,9 @@ export async function consumeReleaseNotes(batch: { queue: string; messages: read
     } catch (error) {
       const reason = error instanceof Error ? error.message.slice(0, 250) : 'Indexing failed';
       logger.warn('[ReleaseNotes] Index attempt failed', { jobId: job.id, attempt: message.attempts, error });
-      await logState(env, work, 'retrying', message.attempts, reason);
-      message.retry({ delaySeconds: backoffSeconds(message.attempts) });
+      const delaySeconds = retryDelay(error, message.attempts);
+      await logState(env, work, 'retrying', message.attempts, reason, new Date(Date.now() + delaySeconds * 1000).toISOString());
+      message.retry({ delaySeconds });
     }
   }
 }

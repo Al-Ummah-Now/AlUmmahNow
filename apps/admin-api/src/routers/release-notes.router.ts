@@ -70,7 +70,7 @@ app.get('/', async (c) => {
   const targetJob = c.req.query('job')?.slice(0, 160) ?? '';
   const [platforms, jobs, jobCount] = await Promise.all([
     tab === 'devices' ? db.prepare("SELECT DISTINCT p.value AS platform FROM release_notes, json_each(payload, '$.platforms') p ORDER BY p.value").all<{ platform: string }>() : null,
-    canManage ? db.prepare(`SELECT j.id, j.repo, j.tag, j.state, j.attempt, j.reason, j.updated_at,
+    canManage ? db.prepare(`SELECT j.id, j.repo, j.tag, j.state, j.attempt, j.reason, j.updated_at, j.retry_at,
       (SELECT json_group_array(json(log.entry)) FROM
         (SELECT json_object('state', state, 'attempt', attempt, 'reason', reason, 'createdAt', created_at) AS entry
          FROM release_notes_job_log WHERE job_id = j.id AND attempt = j.attempt
@@ -79,7 +79,7 @@ app.get('/', async (c) => {
       FROM release_notes_jobs j
       WHERE (? OR j.id = ? OR j.id = 'scan' OR j.state <> 'succeeded')
       ORDER BY (j.id = ?) DESC, (j.id = 'scan') DESC, j.updated_at DESC, j.id LIMIT ? OFFSET ?`)
-      .bind(Number(allJobs), targetJob, targetJob, allJobs ? 26 : 5, jobsOffset).all<{ repo: string | null; state: string; attempt: number; reason: string | null; updated_at: string; logs: string }>() : null,
+      .bind(Number(allJobs), targetJob, targetJob, allJobs ? 26 : 5, jobsOffset).all<{ repo: string | null; state: string; attempt: number; reason: string | null; updated_at: string; retry_at: string | null; logs: string }>() : null,
     canManage ? db.prepare('SELECT COUNT(*) AS count FROM release_notes_jobs').first<{ count: number }>() : null,
   ]);
   return c.json({ success: true, result: {
@@ -90,12 +90,12 @@ app.get('/', async (c) => {
     platforms: platforms?.results?.map(({ platform }) => platform) ?? [],
     jobCount: jobCount?.count ?? 0,
     nextJobs: allJobs && (jobs?.results?.length ?? 0) > 25 ? jobsOffset + 25 : null,
-    jobs: jobs?.results?.slice(0, allJobs ? 25 : 5).map(({ logs, reason, ...job }) => ({
+    jobs: jobs?.results?.slice(0, allJobs ? 25 : 5).map(({ logs, reason, retry_at: retryAt, ...job }) => ({
       ...job,
       product: job.repo ? jobProducts[job.repo] ?? 'devices' : 'scan',
       failureKind: failureKind(reason),
       nextRetryAt: job.state === 'retrying' && job.attempt < 5
-        ? new Date(Date.parse(job.updated_at) + backoffSeconds(job.attempt) * 1000).toISOString()
+        ? retryAt ?? new Date(Date.parse(job.updated_at) + backoffSeconds(job.attempt) * 1000).toISOString()
         : null,
       logs: JSON.parse(logs),
     })) ?? [],

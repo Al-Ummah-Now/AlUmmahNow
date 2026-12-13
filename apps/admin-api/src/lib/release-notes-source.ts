@@ -51,13 +51,19 @@ function flattenHtml(html: string) {
   return unescape(stripTags(text)).trim();
 }
 
+/** Releases in one page of a repository's feed */
+const FEED_PAGE = 10;
+const feedTags = (xml: string) => [...xml.matchAll(/<id>tag:github\.com,2008:Repository\/\d+\/([^<]+)<\/id>/g)].map(([, tag]) => unescape(tag));
+
 export function parseReleaseFeed(repo: ReleaseRepo, xml: string): ReleaseSource[] {
   if (!/<feed(?:\s|>)/.test(xml)) throw new Error('GitHub did not return an Atom feed');
   return [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].flatMap(([, entry]) => {
     const tag = unescape(entry.match(/<id>tag:github\.com,2008:Repository\/\d+\/([^<]+)<\/id>/)?.[1] ?? '');
     const updated = entry.match(/<updated>([^<]+)<\/updated>/)?.[1] ?? '';
     if (!releaseTag.test(tag) || tag === 'update-keys' || !Number.isFinite(Date.parse(updated))) return [];
-    return [{ repo, tag, publishedAt: updated, body: flattenHtml(unescape(entry.match(/<content[^>]*>([\s\S]*?)<\/content>/)?.[1] ?? '')).slice(0, 80_000) }];
+    return [{ repo, tag, publishedAt: updated, body: flattenHtml(unescape(entry.match(/<content[^>]*>([\s\S]*?)<\/content>/)?.[1] ?? '')).slice(0, 80_000),
+      // The feed has no prerelease flag; a semver suffix (v0.1.0-preview.3) says the same
+      ...(/\d-[a-z]/i.test(tag) && { prerelease: true }) }];
   }).map((entry, index, entries) => ({ ...entry, previousTag: entries[index + 1]?.tag }));
 }
 
@@ -74,29 +80,113 @@ export function releasePulls(repo: ReleaseRepo, body: string, fromCompare = fals
   return [...found.values()];
 }
 
-export async function releaseFetch(url: string) {
-  return fetch(url, { headers: { 'User-Agent': 'AlUmmahNow-release-notes' }, signal: AbortSignal.timeout(12_000) });
+/** GitHub refused an anonymous request (403 or 429). These repositories are public, so it is always a limit. */
+export class GitHubLimitError extends Error {
+  /** `retryAfter`: seconds until GitHub accepts requests again, when it said so */
+  constructor(status: number, readonly retryAfter: number | null) {
+    super(`GitHub returned HTTP ${status}`);
+    this.name = 'GitHubLimitError';
+  }
 }
 
-export async function releaseText(url: string, max = 1_000_000): Promise<string | null> {
-  const response = await releaseFetch(url);
-  if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status}`);
+function retryAfterSeconds(headers: Headers): number | null {
+  const after = headers.get('retry-after');
+  const reset = headers.get('x-ratelimit-remaining') === '0' ? Number(headers.get('x-ratelimit-reset')) : 0;
+  const seconds = after ? (/^\d+$/.test(after) ? Number(after) : (Date.parse(after) - Date.now()) / 1000) : reset ? reset - Date.now() / 1000 : NaN;
+  return Number.isFinite(seconds) ? Math.max(0, Math.ceil(seconds)) : null;
+}
+
+/**
+ * Anonymous, and only ever to github.com: the REST API allows 60 anonymous requests an hour per IP address, and a
+ * Worker shares its address with other Cloudflare customers, so that quota can be gone before our first request.
+ */
+export async function releaseFetch(url: string, { timeoutMs = 12_000, ...init }: RequestInit & { timeoutMs?: number } = {}) {
+  const response = await fetch(url, { ...init, headers: { 'User-Agent': 'AlUmmahNow-release-notes' }, signal: AbortSignal.timeout(timeoutMs) });
+  if (response.status === 403 || response.status === 429) {
+    await response.body?.cancel();
+    throw new GitHubLimitError(response.status, retryAfterSeconds(response.headers));
+  }
+  return response;
+}
+
+/** The body as text chunks, each with the bytes read so far. */
+async function* textChunks(response: Response): AsyncGenerator<[text: string, bytes: number]> {
   const reader = response.body?.getReader();
-  if (!reader) return '';
+  if (!reader) return;
   const decoder = new TextDecoder();
-  let text = '';
   let bytes = 0;
   try {
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
       bytes += value.byteLength;
-      if (bytes > max) throw new Error('GitHub response exceeds the size limit');
-      text += decoder.decode(value, { stream: true });
+      yield [decoder.decode(value, { stream: true }), bytes];
     }
-    return text + decoder.decode();
+    yield [decoder.decode(), bytes];
   } finally {
     await reader.cancel();
   }
+}
+
+export async function releaseText(url: string, max = 1_000_000): Promise<string | null> {
+  const response = await releaseFetch(url);
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status}`);
+  let text = '';
+  for await (const [chunk, bytes] of textChunks(response)) {
+    if (bytes > max) throw new Error('GitHub response exceeds the size limit');
+    text += chunk;
+  }
+  return text;
+}
+
+/**
+ * The `Subject:` lines of a compare patch. A patch carries every changed file, so one release can be well over
+ * 100 MB: it is read as a stream that keeps only the subjects, and reading stops after `max` bytes.
+ */
+export async function releaseSubjects(url: string, max = 50_000_000): Promise<string> {
+  const response = await releaseFetch(url, { timeoutMs: 60_000 });
+  if (response.status === 404) return '';
+  if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status}`);
+  const subjects: string[] = [];
+  let rest = '';
+  let inSubject = false;
+  const read = (line: string) => {
+    // A long subject continues on the next line, after a space
+    if (inSubject && line.startsWith(' ')) subjects[subjects.length - 1] += line;
+    else if ((inSubject = line.startsWith('Subject: '))) subjects.push(line);
+  };
+  for await (const [chunk, bytes] of textChunks(response)) {
+    const lines = (rest + chunk).split('\n');
+    // Only the start of a line matters: a minified file can be one line of many megabytes
+    rest = lines.pop()!.slice(0, 1_000);
+    lines.forEach(read);
+    if (bytes > max) return subjects.join('\n');
+  }
+  read(rest);
+  return subjects.join('\n');
+}
+
+/** Whether a release has this file. GitHub redirects to the file when it does, and the file itself isn't read. */
+export async function releaseHasFile(repo: ReleaseRepo, tag: string, file: string): Promise<boolean> {
+  const response = await releaseFetch(`${github(repo)}/releases/download/${encodeURIComponent(tag)}/${file}`, { method: 'HEAD', redirect: 'manual' });
+  if (response.status === 404) return false;
+  if (response.status >= 400) throw new Error(`GitHub returned HTTP ${response.status}`);
+  return true;
+}
+
+export interface ReleasePage {
+  releases: ReleaseSource[];
+  /** Every tag on the page, also the ones that are not app releases */
+  tags: string[];
+  /** Full: older releases may follow */
+  full: boolean;
+}
+
+/** One page of a repository's releases feed, newest first: the newest releases, or the ones older than `after`. */
+export async function releasePage(repo: ReleaseRepo, after?: string): Promise<ReleasePage> {
+  const xml = await releaseText(`${github(repo)}/releases.atom${after ? `?after=${encodeURIComponent(after)}` : ''}`);
+  if (xml === null) return { releases: [], tags: [], full: false };
+  const tags = feedTags(xml);
+  return { releases: parseReleaseFeed(repo, xml), tags, full: tags.length >= FEED_PAGE };
 }
