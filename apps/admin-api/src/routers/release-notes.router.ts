@@ -6,7 +6,7 @@ import { backoffSeconds } from '../lib/contact-mail-queue';
 import { requestReleaseScan } from '../lib/release-notes-index';
 import { bilingual, highlights, releaseRepos, releaseTag } from '../lib/release-notes-source';
 import { auditOriginJson } from '../lib/request-origin';
-import { hasPermission } from '../lib/roles';
+import { hasModeratorRole, hasPermission } from '../lib/roles';
 
 type Env = { Bindings: AdminBindings; Variables: { auth?: AuthContext } };
 const app = new Hono<Env>();
@@ -32,12 +32,14 @@ function failureKind(reason: string | null) {
 
 app.use('*', async (c, next) => {
   c.header('Cache-Control', 'private, no-store');
-  if (!hasPermission(c.get('auth')?.roles, 'settings:manage')) return apiError(c, 403, 'forbidden');
+  const roles = c.get('auth')?.roles;
+  if (!hasModeratorRole(roles) || (c.req.method !== 'GET' && !hasPermission(roles, 'settings:manage'))) return apiError(c, 403, 'forbidden');
   return next();
 });
 
 app.get('/', async (c) => {
   const db = c.env.REPORTS_DB;
+  const canManage = hasPermission(c.get('auth')?.roles, 'settings:manage');
   const tab = c.req.query('product') ?? 'site';
   const platform = c.req.query('platform')?.slice(0, 40);
   const term = c.req.query('q')?.trim().slice(0, 200) ?? '';
@@ -68,7 +70,7 @@ app.get('/', async (c) => {
   const targetJob = c.req.query('job')?.slice(0, 160) ?? '';
   const [platforms, jobs, jobCount] = await Promise.all([
     tab === 'devices' ? db.prepare("SELECT DISTINCT p.value AS platform FROM release_notes, json_each(payload, '$.platforms') p ORDER BY p.value").all<{ platform: string }>() : null,
-    db.prepare(`SELECT j.id, j.repo, j.tag, j.state, j.attempt, j.reason, j.updated_at,
+    canManage ? db.prepare(`SELECT j.id, j.repo, j.tag, j.state, j.attempt, j.reason, j.updated_at,
       (SELECT json_group_array(json(log.entry)) FROM
         (SELECT json_object('state', state, 'attempt', attempt, 'reason', reason, 'createdAt', created_at) AS entry
          FROM release_notes_job_log WHERE job_id = j.id AND attempt = j.attempt
@@ -77,8 +79,8 @@ app.get('/', async (c) => {
       FROM release_notes_jobs j
       WHERE (? OR j.id = ? OR j.id = 'scan' OR j.state <> 'succeeded')
       ORDER BY (j.id = ?) DESC, (j.id = 'scan') DESC, j.updated_at DESC, j.id LIMIT ? OFFSET ?`)
-      .bind(Number(allJobs), targetJob, targetJob, allJobs ? 26 : 5, jobsOffset).all<{ repo: string | null; state: string; attempt: number; reason: string | null; updated_at: string; logs: string }>(),
-    db.prepare('SELECT COUNT(*) AS count FROM release_notes_jobs').first<{ count: number }>(),
+      .bind(Number(allJobs), targetJob, targetJob, allJobs ? 26 : 5, jobsOffset).all<{ repo: string | null; state: string; attempt: number; reason: string | null; updated_at: string; logs: string }>() : null,
+    canManage ? db.prepare('SELECT COUNT(*) AS count FROM release_notes_jobs').first<{ count: number }>() : null,
   ]);
   return c.json({ success: true, result: {
     releases: rows.slice(0, limit).map(({ payload, editorial: edit, published_at, ...row }) => ({
@@ -87,8 +89,8 @@ app.get('/', async (c) => {
     next: rows.length > limit ? offset + limit : null,
     platforms: platforms?.results?.map(({ platform }) => platform) ?? [],
     jobCount: jobCount?.count ?? 0,
-    nextJobs: allJobs && (jobs.results?.length ?? 0) > 25 ? jobsOffset + 25 : null,
-    jobs: jobs.results?.slice(0, allJobs ? 25 : 5).map(({ logs, reason, ...job }) => ({
+    nextJobs: allJobs && (jobs?.results?.length ?? 0) > 25 ? jobsOffset + 25 : null,
+    jobs: jobs?.results?.slice(0, allJobs ? 25 : 5).map(({ logs, reason, ...job }) => ({
       ...job,
       product: job.repo ? jobProducts[job.repo] ?? 'devices' : 'scan',
       failureKind: failureKind(reason),

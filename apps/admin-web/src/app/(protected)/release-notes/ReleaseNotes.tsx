@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import Link from '@/components/AppLink';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
+import { Select } from '@/components/select/Select';
 import { LocalTime } from '@/components/LocalTime';
 import { ErrorAlert, cardClass, fieldClass, linkClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
 import { formatList } from '@al-ummah/shared-types';
@@ -88,12 +89,13 @@ function CopyEditor({ release, onClose, onSaved }: {
           <input required maxLength={2000} lang={lang} dir={lang === 'ar' ? 'rtl' : 'ltr'} className={fieldClass}
             value={item[lang]} onChange={(event) => setDraft({ ...draft, highlights: draft.highlights.map((entry, i) => i === index ? { ...entry, [lang]: event.currentTarget.value } : entry) })} />
         </label>)}
-        <label className="grid gap-1 text-sm">{t('releaseNotes.kind')}
-          <select value={item.kind} className={fieldClass}
+        <div className="grid gap-1 text-sm">
+          <label htmlFor={`release-highlight-kind-${index}`}>{t('releaseNotes.kind')}</label>
+          <Select id={`release-highlight-kind-${index}`} value={item.kind} className={fieldClass}
             onChange={(event) => setDraft({ ...draft, highlights: draft.highlights.map((entry, i) => i === index ? { ...entry, kind: event.currentTarget.value as HighlightKind } : entry) })}>
             {kinds.map((kind) => <option key={kind} value={kind}>{t(`releaseNotes.kinds.${kind}`)}</option>)}
-          </select>
-        </label>
+          </Select>
+        </div>
         <button className={`${linkClass} self-end justify-self-start`} type="button"
           onClick={() => setDraft({ ...draft, highlights: draft.highlights.filter((_, i) => index !== i) })}>{t('releaseNotes.remove')}</button>
       </fieldset>
@@ -109,7 +111,7 @@ function CopyEditor({ release, onClose, onSaved }: {
   </form>;
 }
 
-export function ReleaseNotes() {
+export function ReleaseNotes({ canManage }: { canManage: boolean }) {
   const params = useSearchParams();
   const { locale, t } = useLanguage();
   const [tab, setTab] = useState<ReleaseTab>(() => releaseTab(params.get('product')));
@@ -208,13 +210,13 @@ export function ReleaseNotes() {
       <div>
         <h1 className="text-3xl font-bold text-fg">{t('releaseNotes.title')}</h1>
         <p className="mt-1 text-fg-muted">{t('releaseNotes.intro')}</p>
-        <Link className={`${linkClass} mt-2 inline-block text-sm`} href="/app-config">{t('nav.appConfig')}</Link>
+        {canManage && <Link className={`${linkClass} mt-2 inline-block text-sm`} href="/app-config">{t('nav.appConfig')}</Link>}
       </div>
-      <div className="grid justify-items-start gap-1">
+      {canManage && <div className="grid justify-items-start gap-1">
         <button className={primaryButtonClass} disabled={check === 'sending' || check === 'queued'} onClick={() => void refreshIndex()}>{t('releaseNotes.check')}</button>
         {check === 'queued' && <p role="status" className="text-sm text-fg-muted">{t('releaseNotes.queued')}</p>}
         {check === 'failed' && <ErrorAlert>{t('releaseNotes.loadFailed')}</ErrorAlert>}
-      </div>
+      </div>}
     </header>
     <HelpCard help="release-notes.filters" className={`${cardClass} grid gap-4`}>
       <nav className="flex flex-wrap gap-2" aria-label={t('releaseNotes.products')}>
@@ -230,12 +232,13 @@ export function ReleaseNotes() {
         <label className="grid min-w-0 gap-1 text-sm">{t('releaseNotes.search')}
           <input type="search" className={fieldClass} value={term} onChange={(event) => setTerm(event.currentTarget.value)} />
         </label>
-        {tab === 'devices' && <label className="grid gap-1 text-sm">{t('releaseNotes.platform')}
-          <select className={fieldClass} value={platform} onChange={(event) => setPlatform(event.currentTarget.value)}>
+        {tab === 'devices' && <div className="grid gap-1 text-sm">
+          <label htmlFor="release-platform">{t('releaseNotes.platform')}</label>
+          <Select id="release-platform" className={fieldClass} value={platform} onChange={(event) => setPlatform(event.currentTarget.value)}>
             <option value="">{t('releaseNotes.allPlatforms')}</option>
             {page?.platforms.map((name) => <option key={name} value={name}>{t(`releaseNotes.platforms.${name}`)}</option>)}
-          </select>
-        </label>}
+          </Select>
+        </div>}
         <button className={secondaryButtonClass} type="submit">{t('releaseNotes.search')}</button>
       </form>
     </HelpCard>
@@ -267,17 +270,17 @@ export function ReleaseNotes() {
           <p className="break-words text-left" lang="en" dir="ltr">{release.rollbackReason}</p>
         </div>}
         <TechnicalDetails release={release} />
-        {editing === key
+        {canManage && (editing === key
           ? <CopyEditor key={key} release={release} onClose={() => setEditing(null)} onSaved={(copy) => {
             setPage((old) => old && { ...old, releases: old.releases.map((item) => keyOf(item) === key ? { ...item, ...copy } : item) });
             setEditing(null);
           }} />
-          : <button className={`${linkClass} justify-self-start text-sm`} type="button" onClick={() => setEditing(key)}>{t('releaseNotes.edit')}</button>}
+          : <button className={`${linkClass} justify-self-start text-sm`} type="button" onClick={() => setEditing(key)}>{t('releaseNotes.edit')}</button>)}
       </HelpCard>;
     })}
     {page?.next !== null && page?.next !== undefined && <button className={`${secondaryButtonClass} justify-self-start`} disabled={loading}
       onClick={() => void load(page.next!)}>{t('releaseNotes.more')}</button>}
-    {page && <HelpCard id="release-index-jobs" help="release-notes.jobs" className={cardClass}><details open={job || jobsPage ? true : undefined}>
+    {canManage && page && <HelpCard id="release-index-jobs" help="release-notes.jobs" className={cardClass}><details open={job || jobsPage ? true : undefined}>
       <summary className="cursor-pointer font-semibold">{t('releaseNotes.jobs')}</summary>
       <ul className="mt-3 divide-y divide-border">
         {page.jobs.map((entry) => <li key={entry.id} className="py-2">

@@ -40,7 +40,10 @@ test('caps inline indexing jobs and displays only logs from the current attempt'
   const { sqliteD1 } = await import('./d1-sqlite');
   const db = sqliteD1();
   const app = new Hono<{ Variables: { auth: { userId: string; roles: string[] } } }>();
-  app.use('*', async (c, next) => { c.set('auth', { userId: 'test', roles: ['Admin'] }); await next(); });
+  app.use('*', async (c, next) => {
+    c.set('auth', { userId: 'test', roles: [c.req.header('test-role') ?? 'Admin'] });
+    await next();
+  });
   app.route('/', router);
   const now = new Date().toISOString();
   for (let index = 0; index < 9; index++) {
@@ -62,4 +65,15 @@ test('caps inline indexing jobs and displays only logs from the current attempt'
   assert.equal(preview.jobs[0].id, 'job-8');
   assert.deepEqual(preview.jobs[0].logs.map((log: { reason: string | null }) => log.reason), ['current failure', null]);
   assert.equal((await read('jobsPage=0')).jobs.length, 9);
+
+  const moderator = { headers: { 'test-role': 'Moderator' } };
+  const view = await app.request('/?jobsPage=0', moderator, { REPORTS_DB: db });
+  assert.equal(view.status, 200);
+  const { result } = await view.json();
+  assert.equal(result.jobCount, 0);
+  assert.deepEqual(result.jobs, []);
+  for (const [path, method] of [['/check', 'POST'], ['/copy', 'PUT']]) {
+    const response = await app.request(path, { ...moderator, method }, { REPORTS_DB: db });
+    assert.equal(response.status, 403);
+  }
 });

@@ -1,4 +1,8 @@
-{
+import type { ReleaseProduct } from './release-notes-source';
+
+export type ReleaseCopy = Pick<ReleaseProduct, 'summary' | 'highlights'>;
+
+export const archived: Readonly<Record<string, Partial<Record<'site' | 'admin', ReleaseCopy>>>> = {
   "v2026.12.12.5": {
     "admin": {
       "summary": {
@@ -2315,4 +2319,4 @@
       ]
     }
   }
-}
+};
