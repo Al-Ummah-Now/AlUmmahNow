@@ -156,6 +156,7 @@ describe('regional and script audio languages', () => {
 
 	it('uploads a regional dub alongside its base, rejects canonical duplicates, and packages the full tag', async () => {
 		const t = await setup({ tracks: 4 });
+		await assert.rejects(addTrack(t.asEnv, undefined, { video: t.read(), userId: 'alice', body: upload(10, { language: 'xx-US' }) }, NOW), (e: AudioTrackError) => e.code === 'unsupported_language');
 		await addTrack(t.asEnv, undefined, { video: t.read(), userId: 'alice', body: upload(10, { language: 'en' }) }, NOW);
 		const dub = await uploadedTrack(t, { language: 'EN-us', originalLanguage: 'AR-eg', label: undefined });
 		assert.equal(dub.language, 'en-US');

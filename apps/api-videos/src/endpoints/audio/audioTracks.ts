@@ -16,7 +16,7 @@
 import { Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import { featureOff } from '../../lib/features/off';
-import { FEATURE_OFF_CODE, AUDIO_TRACKS_ENTITLEMENT, AUDIO_TRACK_KINDS, AUDIO_TRACK_LANGUAGES, AUDIO_TRACK_LANGUAGE_PATTERN, normalizeAudioTrackLanguage, AUDIO_TRACK_STATES, type AudioTrack } from '@al-ummah/shared-types';
+import { FEATURE_OFF_CODE, AUDIO_TRACKS_ENTITLEMENT, AUDIO_TRACK_KINDS, AUDIO_TRACK_LANGUAGES, AUDIO_TRACK_LANGUAGE_PATTERN, AUDIO_TRACK_STATES, type AudioTrack } from '@al-ummah/shared-types';
 import { AuthenticatedRoute, type AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { logger } from '../../lib/logger';
@@ -26,7 +26,6 @@ import { enforceCreatorTerms } from '../../middleware/upload-limits';
 
 const language = z.string().regex(AUDIO_TRACK_LANGUAGE_PATTERN)
 	.describe('A supported base language (' + AUDIO_TRACK_LANGUAGES.map((l) => l.code).join(', ') + ') with an optional region or script, e.g. en-US or zh-Hans');
-const languageInput = language.refine((tag) => normalizeAudioTrackLanguage(tag) !== undefined);
 const Track = z.object({
 	id: z.string(),
 	language,
@@ -56,7 +55,7 @@ const Err = { 'application/json': { schema: z.object({ success: z.literal(false)
 const videoParams = z.object({ videoId: Str({ description: 'Video ID' }) });
 const trackParams = z.object({ videoId: Str({ description: 'Video ID' }), trackId: Str({ description: 'Track ID' }) });
 const TrackFields = {
-	language: languageInput,
+	language,
 	label: z.string().max(60).optional().describe('Defaults to the language’s own name'),
 	kind: z.enum(AUDIO_TRACK_KINDS),
 	isDefault: z.boolean().optional(),
@@ -122,7 +121,7 @@ export class AudioTrackCreate extends AuthenticatedRoute {
 						'application/json': {
 							schema: z.object({
 								...TrackFields,
-								originalLanguage: languageInput.optional().describe('The language of the video’s own audio, when its row is created'),
+								originalLanguage: language.optional().describe('The language of the video’s own audio, when its row is created'),
 								source: z.union([
 									z.object({ type: z.literal('upload'), bytes: z.number().int().positive(), fileName: z.string().max(200).optional(), contentType: z.string().max(100).optional() }),
 									z.object({ type: z.literal('source_stream'), streamIndex: z.number().int().min(0) }),
@@ -134,7 +133,7 @@ export class AudioTrackCreate extends AuthenticatedRoute {
 			},
 			responses: {
 				'201': { description: 'Added', content: { 'application/json': { schema: z.object({ success: z.literal(true), data: z.object({ track: Track, uploadUrl: z.string().optional() }) }) } } },
-				'400': { description: 'Invalid track', content: Err },
+				'400': { description: '`unsupported_language`, `unsupported_file`, or invalid track data', content: Err },
 				'402': {
 					description: 'Over the tier limit',
 					content: { 'application/json': { schema: z.object({ success: z.literal(false), error: z.literal('upgrade_required'), entitlement: z.literal(AUDIO_TRACKS_ENTITLEMENT), limit: z.number(), used: z.number() }) } },
@@ -239,7 +238,7 @@ export class AudioTrackUpdate extends AuthenticatedRoute {
 			},
 			responses: {
 				'200': { description: 'Saved', content: { 'application/json': { schema: z.object({ success: z.literal(true), data: z.object({ track: Track }) }) } } },
-				'400': { description: 'Invalid', content: Err },
+				'400': { description: '`unsupported_language` or invalid track data', content: Err },
 				'403': { description: 'Not allowed', content: Err },
 				'404': { description: 'Not found', content: Err },
 				'409': { description: '`duplicate_track`', content: Err },
