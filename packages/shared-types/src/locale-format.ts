@@ -110,8 +110,11 @@ export function pluralCategory(locale: FormatLocale, count: number): Intl.LDMLPl
   return pluralRules(locale).select(count);
 }
 
-/** "A, B and C" / «A وB وC»: names joined in the locale's words (twin of AlUmmahNowAuth packages/ui formatList). */
+/** "A, B, and C" / «A، B وC»: names joined with localized punctuation and conjunctions. */
 export function formatList(locale: FormatLocale, items: readonly string[], type: 'conjunction' | 'disjunction' = 'conjunction'): string {
+  if (isArabicLocale(locale) && type === 'conjunction' && items.length > 1) {
+    return items.slice(0, -1).join('، ') + ' و' + items[items.length - 1];
+  }
   // Intl.ListFormat is ES2021; this package's lib is older, so it is typed here. `disjunction`: "A, B or C" / «A أو B أو C»
   const ListFormat = (Intl as unknown as { ListFormat: new (locale: string, options: { style: 'long'; type: 'conjunction' | 'disjunction' }) => { format(items: readonly string[]): string } }).ListFormat;
   return new ListFormat(isArabicLocale(locale) ? 'ar' : 'en', { style: 'long', type }).format(items);
