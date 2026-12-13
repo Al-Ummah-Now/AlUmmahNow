@@ -55,6 +55,10 @@ export const FEATURE_ROUTES: readonly FeatureRoute[] = Object.freeze([
   r('api-videos', 'POST', '/api/videos/tus', 'upload'),
   // Agent URL pulls (wiki AUN-AGENTS §5.3): the handler checks the switch (an agent token already passed the gate; a first-party caller is checked there) and refuses while the switches can't be read
   closed(r('api-videos', 'POST', '/api/videos/upload/pull', 'agentAccess', 'handler')),
+  r('admin-api', 'GET', '/api/admin/import/items/:id/audio-tracks', 'audioTracks'),
+  r('admin-api', 'POST', '/api/admin/import/items/:id/audio-tracks', 'audioTracks'),
+  r('admin-api', 'PUT', '/api/admin/import/items/:id/audio-tracks/:trackId/upload', 'audioTracks'),
+  r('admin-api', 'POST', '/api/admin/import/items/:id/audio-tracks/:trackId/complete', 'audioTracks'),
   r('admin-api', 'POST', '/api/admin/import/batches', 'upload'),
   r('admin-api', 'POST', '/api/admin/import/batches/:id/items', 'upload'),
   // Social import sources (TA-9): a sync makes new posts and videos on the channel

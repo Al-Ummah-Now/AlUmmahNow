@@ -32,6 +32,8 @@ import {
 	onRenditionReady,
 	onTrackPrepared,
 	requestProbe,
+	queueTrackJob,
+	storedBytes,
 	retryAudio,
 	studioView,
 	updateTrack,
@@ -167,6 +169,38 @@ describe('regional and script audio languages', () => {
 		const packageJob = t.sent<AudioPackageJobMessage>('audio_package').at(-1)!;
 		assert.equal(isAudioPackageJobMessage(packageJob), true);
 		assert.equal(packageJob.tracks.find((track) => track.id === dub.id)?.language, 'en-US');
+	});
+});
+
+describe('imported dubs', () => {
+	it('resumes the same regional track at the stored offset and keeps one job identity', async () => {
+		const t = await setup({ tracks: 1 });
+		const create = () => addTrack(t.asEnv, undefined, {
+			video: t.read(), userId: 'alice', body: upload(10, { language: 'en-US' }), importSha256: 'a'.repeat(64),
+		}, NOW);
+		const { track } = await create();
+		assert.equal(track.language, 'en-US');
+		assert.equal(track.source.type, 'upload');
+		if (track.source.type !== 'upload') throw new Error('Expected upload source');
+		await writeChunk(t.asEnv, t.read(), track.id, 0, 4, stream('0123'));
+		assert.equal((await create()).track.id, track.id);
+		assert.equal(await storedBytes(t.asEnv, 'v1', track.id, track.source.uploadId), 4);
+		assert.equal(await writeChunk(t.asEnv, t.read(), track.id, 0, 4, stream('0123')), 4);
+		assert.equal(await writeChunk(t.asEnv, t.read(), track.id, 4, 6, stream('456789')), 10);
+		await queueTrackJob(t.asEnv, undefined, 'v1', track.id, NOW, true);
+		await queueTrackJob(t.asEnv, undefined, 'v1', track.id, NOW, true);
+		assert.equal(new Set(t.sent<AudioTrackJobMessage>('audio_track').map((job) => job.jobId)).size, 1);
+		await prepared(t, track.id);
+		assert.equal((await create()).track.status, 'ready');
+		assert.equal(t.read().audioTracks?.length, 2);
+	});
+
+	it('refuses a dub matching the original language', async () => {
+		const t = await setup({ video: { language: 'pt-br' } });
+		await assert.rejects(addTrack(t.asEnv, undefined, {
+			video: t.read(), userId: 'alice', body: upload(10, { language: 'pt-BR' }), importSha256: 'b'.repeat(64),
+		}, NOW), (error: AudioTrackError) => error.code === 'dub_matches_original');
+		assert.equal(t.read().audioTracks, undefined);
 	});
 });
 

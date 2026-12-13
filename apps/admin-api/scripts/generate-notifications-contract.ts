@@ -3,6 +3,8 @@ import { resolve } from 'node:path';
 // @ts-expect-error The shared generator is plain JavaScript.
 import { generate } from '../../../packages/api-client/scripts/generate.mjs';
 import { adminNotificationContract } from '../src/routers/admin-notifications.openapi';
+// @ts-expect-error The audio contract generator is plain JavaScript.
+import "./generate-import-audio-contract.mjs";
 
 const schemaPath = 'apps/admin-api/openapi/notifications.json';
 const clientPath = 'apps/admin-web/src/lib/api/admin-notifications.generated.ts';

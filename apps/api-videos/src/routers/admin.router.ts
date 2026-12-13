@@ -1,3 +1,5 @@
+import { AUDIO_TRACK_MAX_BYTES, importAudioTrackLanguage, type AudioTrack } from '@al-ummah/shared-types';
+import { addTrack, AudioTrackError, queueTrackJob, storedBytes, trackAllowance, videoSeconds, writeChunk, type AudioTracksEnv } from '../lib/audio-tracks/service';
 import { DuplicateVideoBusy } from '../lib/duplicates/leases';
 import { bodyLimit } from 'hono/body-limit';
 import { hasOnlyPlaceholderTitles, parseTitleSuggestion, placeholderTitleSnapshot, TITLE_SUGGESTION_MAX } from '@al-ummah/shared-types';
@@ -621,6 +623,91 @@ app.post('/import/videos/:videoId/existing-sidecar', async (c) => {
 		default: return ok(c, { outcome: result });
 	}
 });
+const importAudioInput = z.object({
+	channelId: z.string().min(1),
+	language: z.string().max(35),
+	sha256: z.string().regex(/^[a-f0-9]{64}$/),
+	bytes: z.number().int().positive().max(AUDIO_TRACK_MAX_BYTES),
+	fileName: z.string().max(120),
+}).strict();
+
+async function importAudioVideo(c: Context<Env>, channelId: string) {
+	importingAdmin(c);
+	const video = (await importVideo(c)) as Omit<VideoObject, 'audioTracks'> & { audioTracks?: AudioTrack[] };
+	if (video.channelId !== channelId) throw new admin.AdminError(404, 'video_not_found', 'The video is no longer in the channel');
+	return video;
+}
+
+async function importAudioReply(c: Context<Env>, run: () => Promise<unknown>) {
+	try {
+		return ok(c, await run());
+	} catch (error) {
+		if (error instanceof AudioTrackError) return apiError(c, error.status, error.code, { error: error.message, ...error.extra });
+		throw error;
+	}
+}
+
+app.get('/import/videos/:videoId/audio-tracks', (c) => importAudioReply(c, async () => {
+	const video = await importAudioVideo(c, c.req.query('channelId') ?? '');
+	const env = c.env as unknown as AudioTracksEnv;
+	if (!env.TRANSCODE_QUEUE || !env.MEDIA_ORIGINALS || (await trackAllowance(env, video, video.userId)).limit <= 0)
+		throw new admin.AdminError(404, 'feature_off', 'Audio tracks are off for this video');
+	const language = importAudioTrackLanguage(c.req.query('language'));
+	if (!language) throw new admin.AdminError(400, 'invalid_track', 'Use a valid language tag');
+	const original = video.audioTracks?.find((track) => track.kind === 'original')?.language ?? video.language;
+	if (original?.toLowerCase() === language.toLowerCase()) throw new admin.AdminError(409, 'dub_matches_original');
+	if (video.uploadStatus !== 'ready' || videoSeconds(video) <= 0) throw new admin.AdminError(409, 'video_not_ready');
+	return { ready: true };
+}));
+
+app.post('/import/videos/:videoId/audio-tracks', (c) => importAudioReply(c, async () => {
+	const input = parse(importAudioInput, await body(c));
+	const video = await importAudioVideo(c, input.channelId);
+	const env = c.env as unknown as AudioTracksEnv;
+	const language = importAudioTrackLanguage(input.language);
+	if (!language) throw new admin.AdminError(400, 'invalid_track', 'Use a valid language tag');
+	const { track } = await addTrack(env, undefined, {
+		video,
+		userId: video.userId,
+		body: { language, kind: 'dub', source: { type: 'upload', bytes: input.bytes, fileName: input.fileName } },
+		importSha256: input.sha256,
+	});
+	const offset = track.status === 'uploading' && track.source.type === 'upload'
+		? await storedBytes(env, video.id, track.id, track.source.uploadId)
+		: input.bytes;
+	return { trackId: track.id, offset };
+}));
+
+async function importedAudio(c: Context<Env>) {
+	const video = await importAudioVideo(c, c.req.query('channelId') ?? '');
+	const env = c.env as unknown as AudioTracksEnv;
+	if (!env.TRANSCODE_QUEUE || !env.MEDIA_ORIGINALS || (await trackAllowance(env, video, video.userId)).limit <= 0)
+		throw new admin.AdminError(404, 'feature_off', 'Audio tracks are off for this video');
+	const track = video.audioTracks?.find((entry) => entry.id === c.req.param('trackId') && entry.importSha256);
+	if (!track || track.source.type !== 'upload') throw new admin.AdminError(404, 'track_not_found', 'No such imported track');
+	return { video, env, track, source: track.source };
+}
+
+app.put('/import/videos/:videoId/audio-tracks/:trackId/upload', (c) => importAudioReply(c, async () => {
+	const { video, env, track, source } = await importedAudio(c);
+	if (track.status !== 'uploading') return { offset: source.bytes };
+	const offset = c.req.query('offset') ?? '';
+	const length = c.req.header('content-length') ?? '';
+	const chunk = c.req.raw.body;
+	if (!chunk || !/^\d{1,10}$/.test(offset) || !/^\d{1,8}$/.test(length)) {
+		throw new admin.AdminError(400, 'invalid_request', 'Supply an offset and a chunk with Content-Length');
+	}
+	return { offset: await writeChunk(env, video, track.id, Number(offset), Number(length), chunk) };
+}));
+
+app.post('/import/videos/:videoId/audio-tracks/:trackId/complete', (c) => importAudioReply(c, async () => {
+	const { video, env, track, source } = await importedAudio(c);
+	if (track.status === 'uploading' && await storedBytes(env, video.id, track.id, source.uploadId) !== source.bytes)
+		throw new admin.AdminError(409, 'upload_incomplete', 'Part of the file is missing');
+	const submitted = await queueTrackJob(env, undefined, video.id, track.id, new Date(), true);
+	return { status: submitted.status };
+}));
+
 // Admin Tools transcript (TA-7): made on the admin's computer, Quran spans already references (QF
 // terms: never the words). The same claim job as desktop Studio drafts it; requestedBy is the admin.
 const ImportTranscript = z.object({
