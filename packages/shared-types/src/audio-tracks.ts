@@ -58,7 +58,7 @@ export function audioTrackLanguageMeta(tag: string) {
 
 /** An importer's tag (`en_US` or `en-US`), normalised to the platform's rule, or undefined. */
 export function importAudioTrackLanguage(value: unknown): AudioTrackLanguage | undefined {
-  return normalizeAudioTrackLanguage(typeof value === 'string' ? value.replaceAll('_', '-') : value);
+  return normalizeAudioTrackLanguage(typeof value === 'string' ? value.replace(/_/g, '-') : value);
 }
 
 export function isAudioTrackKind(value: unknown): value is AudioTrackKind {
