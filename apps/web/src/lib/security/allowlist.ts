@@ -104,6 +104,8 @@ export const GLOBAL_EVENT_ALLOWLIST: ReadonlySet<string> = new Set([
   'aun:notifications-unread',
   'aun:account-menu',
   'aun:identity-tour',
+  // The build update bar asks the navigation guard about unsaved changes before reloading.
+  'aun:reload-request',
   // Radix DismissableLayer re-renders open layers through this document event;
   // without it a dialog's content keeps pointer-events: none (dialogs can't be clicked)
   'dismissableLayer.update',
