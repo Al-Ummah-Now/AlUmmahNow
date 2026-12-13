@@ -2,13 +2,17 @@
 
 Design for review · 13 December 2026 · inventory at [a8e599a5f2](https://github.com/Al-Ummah-Now/AlUmmahNow/tree/a8e599a5f22b19ac3dced4d4df923ca6c8ca29f6) · no deployed changes
 
-[Open the static prototype](./jobs-dashboard.html) by saving the HTML and opening it locally. It needs no server, network, login or build. All records, amounts and charts are synthetic. Choose العربية or the sun, then try the following.
+## Review the design locally
 
-1. Select the failed count for Captions. Open The night sky, inspect the reason, compare the previous attempts, follow the Errors link and export JSON. Retry once. A queued row drops out of a Failed filter.
-2. Open Jobs, then Gardens of Andalusia. Watch the simulated encoding progress on the list or cancel in detail. Retry all failed previews the remaining matching failures. The dead letter stays separate.
-3. Choose Shorts, inspect the two different operations and follow Shorts jobs back to the filtered list. Try the Demo menu for loading, empty, disconnected and error. Reload to reset.
+Run the normal admin development stack with `JOBS_DESIGN_PREVIEW=1` set on admin-web. Sign in with a local admin account and open [Operations → Jobs](http://localhost:3091/operations/jobs). The protected page checks tab access before loading [JobsPreview](../../apps/admin-web/src/app/(protected)/operations/jobs/JobsPreview.tsx). The flag works only under Next development. Production builds and development without the flag use the existing Jobs page.
 
-The HTML models navigation with local destination previews, an abbreviated shell, a sample of recent jobs, static historical aggregates and a simulated connection. It exercises the design without creating real jobs. The API, access checks, URL persistence, live joins, full pagination and retention below are implementation proposals.
+The real AdminShell, Operations tabs, notifications, palette, preferences and account menu surround the preview. The captures use Fawanees and a local signed-in fixture. No authentication bypass ships with the page. The shared Arabic Operations introduction and resource labels use Arabic names.
+
+1. Select the failed Captions count. Open The night sky, inspect the current log, expand Previous attempts, or download the record. Retry queues another fixture attempt and clears the old failure from the current log.
+2. Filter by pipeline, status, channel or time. Open Gardens of Andalusia to cancel it, or confirm a bulk retry of the matching failures. Dead letters stay separate.
+3. Append `?state=loading`, `?state=empty`, `?state=offline` or `?state=error` to inspect each state. Reload to reset the sample.
+
+[Fixture records](../../apps/admin-web/src/app/(protected)/operations/jobs/jobs-fixtures.ts), day totals, charts and clock are synthetic. Progress advances locally. Retry and cancellation change only component state. Shell navigation and the Errors link use normal admin routes. Live joins, persistent filters, full pagination, access rules for individual producers and retention below describe the proposed implementation.
 
 ## Decision
 
@@ -98,7 +102,7 @@ For the target architecture, cron and alarms wake or enqueue only. Move direct b
 | [Mux asset events](https://www.mux.com/docs/core/listen-for-webhooks) | Show processing, playable, errored and subsequent derivative steps independently. Upload success alone cannot turn a transcode green |
 | [Cloudflare Queues metrics](https://developers.cloudflare.com/queues/observability/metrics/) | Surface oldest wait beside depth. Keep transport volume and queue health one link away from business failures |
 
-**Overview.** Use the deployed AdminShell and Operations sub-navigation, PageHeader, PriorityTabs, FilterForm, JobsTable, shared status chips, Help/Tip, LocalTime, EmptyState, FriendlyError and existing dialog/action patterns. Use the active theme tokens from [globals.css](../../apps/admin-web/src/app/globals.css), opaque background, surface, raised table head, focus outline, hairline borders and shadow. Use icon plus text with semantic chart colors. The prototype snapshots Lantern. Preserve site theme choice in the implementation.
+**Overview.** Use the deployed AdminShell and Operations sub-navigation, PageHeader, PriorityTabs, FilterForm, JobsTable, shared status chips, Help/Tip, LocalTime, EmptyState, FriendlyError and existing dialog/action patterns. Use the active theme tokens from [globals.css](../../apps/admin-web/src/app/globals.css), opaque background, surface, raised table head, focus outline, hairline borders and shadow. Use icon plus text with semantic chart colors. The preview follows the active site theme and the signed-in admin’s color mode.
 
 - Global for the authorized environment. Show live connection and last successful refresh. Summary and matrix stay global while list filters change. First six active or troubled pipelines are pinned during inspection, with **All pipelines** to expand. Each count drills to the matching pipeline/state across all open and recent work, clearing incompatible filters. Explicit zero means observed zero. A missing adapter gets “Unavailable” with its last watermark.
 - Running excludes waits. Queued means eligible and unclaimed. Backoff, budget, dependencies, capacity holds and future slots have reason and next eligible time under Waiting. A capacity-limited message already eligible counts as queued. Oldest wait is now minus the earliest eligible enqueue time. Failed and confirmed DLQ are disjoint current unresolved counts. A DLQ receipt supersedes the failed bucket for the same execution, even after the broker is drained. Infrastructure depth lives on Queue.

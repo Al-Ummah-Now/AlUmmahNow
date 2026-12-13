@@ -46,6 +46,11 @@ const FILTERS = [
  */
 export default async function JobsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   if (!(await requireTab('/operations', 'jobs'))) return null;
+  if (process.env.NODE_ENV === 'development' && process.env.JOBS_DESIGN_PREVIEW === '1') {
+    const { JobsPreview } = await import('./JobsPreview');
+    const { state } = await searchParams;
+    return <JobsPreview initialState={typeof state === 'string' ? state : 'live'} />;
+  }
   const raw = await searchParams;
   const params = pickParams(raw, { status: [...ADMIN_JOB_STATUSES, 'all'], kind: [...ADMIN_JOB_KINDS], targetKind: ['channel', 'video', 'user'], targetId: 'text' });
   // Failed first: that is what needs an admin
