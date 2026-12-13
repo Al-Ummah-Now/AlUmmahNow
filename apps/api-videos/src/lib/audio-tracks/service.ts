@@ -26,7 +26,7 @@ import {
 	isAudibleTrack,
 	isAudioMasterFile,
 	isAudioTrackId,
-	isAudioTrackLanguage,
+	normalizeAudioTrackLanguage,
 	newAudioTrackId,
 	reportNeedsAction,
 	resolveNeedsAction,
@@ -104,7 +104,7 @@ export function videoSeconds(video: Pick<Video, 'duration' | 'r2'>): number {
 
 /** The original's track, made from the video when the first extra track is added. */
 export function originalTrack(video: Pick<Video, 'language'>, now: string, language?: AudioTrackLanguage): AudioTrack {
-	const lang: AudioTrackLanguage = language ?? (isAudioTrackLanguage(video.language) ? video.language : 'ar');
+	const lang: AudioTrackLanguage = language ?? normalizeAudioTrackLanguage(video.language) ?? 'ar';
 	return {
 		id: ORIGINAL_AUDIO_TRACK_ID,
 		language: lang,
@@ -253,7 +253,7 @@ export async function addTrack(
 	} else {
 		throw new AudioTrackError(400, 'invalid_track', 'source must be an upload or a track of the video file');
 	}
-	const originalLanguage = body.originalLanguage === undefined ? undefined : isAudioTrackLanguage(body.originalLanguage) ? body.originalLanguage : null;
+	const originalLanguage = body.originalLanguage === undefined ? undefined : normalizeAudioTrackLanguage(body.originalLanguage) ?? null;
 	if (originalLanguage === null) throw new AudioTrackError(400, 'invalid_track', 'originalLanguage must be a track language');
 
 	const at = now.toISOString();
@@ -273,6 +273,7 @@ export async function addTrack(
 		if (!tracks.some((t) => t.id === ORIGINAL_AUDIO_TRACK_ID)) tracks.unshift(originalTrack(fresh, at, originalLanguage));
 		else if (originalLanguage) {
 			const orig = tracks.find((t) => t.id === ORIGINAL_AUDIO_TRACK_ID)!;
+			if (orig.label === defaultAudioTrackLabel(orig.language)) orig.label = defaultAudioTrackLabel(originalLanguage);
 			orig.language = originalLanguage;
 		}
 		const language = checked.value.language!;

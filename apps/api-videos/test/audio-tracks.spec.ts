@@ -9,6 +9,10 @@ import {
 	VIDEO_REVIEW_SETTINGS_KEY,
 	audibleAudioTracks,
 	audioPackageMaster,
+	defaultAudioTrackLabel,
+	formatLanguageName,
+	isAudioTrackLanguage,
+	normalizeAudioTrackLanguage,
 	clearVideoReviewSettingsCache,
 	isAudioPackageJobMessage,
 	isAudioTrackJobMessage,
@@ -136,6 +140,34 @@ async function packaged(t: Awaited<ReturnType<typeof setup>>) {
 	const job = t.sent<AudioPackageJobMessage>('audio_package').at(-1)!;
 	return onPackageReport(t.asEnv, undefined, 'v1', { jobId: job.jobId, rev: job.rev, access: job.access, ok: true, master: `master_a${job.version}.m3u8`, trackIds: job.tracks.map((x) => x.id) }, NOW);
 }
+
+describe('regional and script audio languages', () => {
+	it('accepts supported bases with a single subtag, and localizes their names', () => {
+		for (const [input, expected] of [['EN-us', 'en-US'], ['pt-br', 'pt-BR'], ['ZH-hans', 'zh-Hans'], ['ar-eg', 'ar-EG'], ['es-419', 'es-419']]) {
+			assert.equal(normalizeAudioTrackLanguage(input), expected);
+			assert.equal(isAudioTrackLanguage(expected), true);
+		}
+		for (const invalid of ['xx-US', 'en-variant', 'zh-Hans-CN', 'en-x-private', 'en-US-foo', '<en>']) {
+			assert.equal(normalizeAudioTrackLanguage(invalid), undefined);
+		}
+		assert.equal(defaultAudioTrackLabel('en-US'), 'English (US)');
+		assert.equal(formatLanguageName('ar', 'en-US'), 'الإنجليزية (الولايات المتحدة)');
+	});
+
+	it('uploads a regional dub alongside its base, rejects canonical duplicates, and packages the full tag', async () => {
+		const t = await setup({ tracks: 4 });
+		await addTrack(t.asEnv, undefined, { video: t.read(), userId: 'alice', body: upload(10, { language: 'en' }) }, NOW);
+		const dub = await uploadedTrack(t, { language: 'EN-us', originalLanguage: 'AR-eg', label: undefined });
+		assert.equal(dub.language, 'en-US');
+		assert.equal(dub.label, 'English (US)');
+		assert.equal(t.read().audioTracks?.find((track) => track.id === 'orig')?.language, 'ar-EG');
+		await assert.rejects(addTrack(t.asEnv, undefined, { video: t.read(), userId: 'alice', body: upload(10, { language: 'en-us' }) }, NOW), (e: AudioTrackError) => e.code === 'duplicate_track');
+		await prepared(t, dub.id);
+		const packageJob = t.sent<AudioPackageJobMessage>('audio_package').at(-1)!;
+		assert.equal(isAudioPackageJobMessage(packageJob), true);
+		assert.equal(packageJob.tracks.find((track) => track.id === dub.id)?.language, 'en-US');
+	});
+});
 
 describe('tier limit (MA9)', () => {
 	it('tiers default to no extra tracks; the limit is 0 to 16; unlimited tiers keep 0', () => {

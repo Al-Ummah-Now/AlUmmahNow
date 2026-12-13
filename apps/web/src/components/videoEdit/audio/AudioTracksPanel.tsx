@@ -8,7 +8,7 @@
  * owner's plan, or not set up) there is no Add and no count; with no tracks, no panel at all.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AUDIO_TRACK_LANGUAGES, type AudioTracksTranslations, formatNumber, formatCountNoun } from '@al-ummah/shared-types';
+import { audioTrackLanguageMeta, type AudioTracksTranslations, formatNumber, formatCountNoun } from '@al-ummah/shared-types';
 import { AlertTriangle, AudioLines, Loader2, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useFeatures } from '@/hooks/useFeatures';
@@ -258,7 +258,7 @@ export default function AudioTracksPanel({ videoId, spokenLanguage, channelId }:
           const percent = uploadPercent(track, local);
           const status = trackStatusText(track, ta, reasons, percent, t.studio?.videos?.review?.rejected, lang);
           const stalled = track.state === 'uploading' && (!local || local.failed);
-          const meta = AUDIO_TRACK_LANGUAGES.find((l) => l.code === track.language);
+          const meta = audioTrackLanguageMeta(track.language);
           return (
             <li
               key={track.id}

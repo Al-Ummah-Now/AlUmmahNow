@@ -31,6 +31,15 @@ describe('pickAudioTrack', () => {
     expect(pickAudioTrack(ALL, { saved: { language: 'ur', kind: 'dub' }, siteLanguage: 'en' })).toBe(3);
     expect(pickAudioTrack(ALL, { saved: { language: 'en', kind: 'description' }, siteLanguage: 'ar' })).toBe(2);
   });
+  it('selects an exact saved regional dub and uses a regional fallback for the site language', () => {
+    const regional: AudioTrackView = { ...EN, id: 'tus1234567890', language: 'en-US', label: 'English (US)' };
+    expect(pickAudioTrack([ORIG, EN, regional], { saved: { language: 'en-US', kind: 'dub' }, siteLanguage: 'en' })).toBe(2);
+    expect(pickAudioTrack([ORIG, EN, regional], { saved: null, siteLanguage: 'en' })).toBe(1);
+    expect(pickAudioTrack([ORIG, regional], { saved: null, siteLanguage: 'en' })).toBe(1);
+    const players = [{ label: regional.label, language: 'en-us', enabled: true }, { label: EN.label, language: 'en', enabled: false }];
+    expect(matchTracks(players, [EN, regional])).toEqual([regional, EN]);
+  });
+
   it('falls back to the saved language, never into audio description by language alone', () => {
     expect(pickAudioTrack(ALL, { saved: { language: 'en', kind: 'commentary' }, siteLanguage: 'ar' })).toBe(1);
     expect(pickAudioTrack([ORIG, EN_DESC], { saved: { language: 'en', kind: 'dub' }, siteLanguage: 'ar' })).toBe(0);
@@ -79,8 +88,8 @@ describe('audioTrackLabel', () => {
 describe('saved choice', () => {
   it('round-trips language and kind; ignores junk and blocked storage', () => {
     const s = memory();
-    writeAudioPreference({ language: 'ur', kind: 'dub' }, s);
-    expect(readAudioPreference(s)).toEqual({ language: 'ur', kind: 'dub' });
+    writeAudioPreference({ language: 'en-US', kind: 'dub' }, s);
+    expect(readAudioPreference(s)).toEqual({ language: 'en-US', kind: 'dub' });
     s.m.set(AUDIO_PREF_KEY, '{"language":"<x>","kind":"dub"}');
     expect(readAudioPreference(s)).toBeNull();
     s.m.set(AUDIO_PREF_KEY, 'not json');

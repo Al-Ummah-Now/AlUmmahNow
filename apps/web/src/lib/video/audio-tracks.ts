@@ -6,7 +6,7 @@
  * First track: the viewer's saved choice (language and kind) when the video has it; else a track
  * in the site's language (never audio description unless chosen); else the creator's default.
  */
-import type { AudioTrackKind, AudioTrackView } from '@al-ummah/shared-types';
+import { normalizeAudioTrackLanguage, type AudioTrackKind, type AudioTrackView } from '@al-ummah/shared-types';
 
 export const AUDIO_PREF_KEY = 'aun.player.audio';
 
@@ -22,6 +22,9 @@ export interface PlayerAudioTrack {
   enabled: boolean;
 }
 
+const sameLanguage = (left: string, right: string) => left.toLowerCase() === right.toLowerCase();
+const baseLanguage = (tag: string) => tag.split('-')[0]!.toLowerCase();
+
 const KINDS: readonly string[] = ['original', 'dub', 'commentary', 'description'];
 
 export function readAudioPreference(storage: Pick<Storage, 'getItem'> | undefined = safeStorage()): AudioPreference | null {
@@ -29,8 +32,9 @@ export function readAudioPreference(storage: Pick<Storage, 'getItem'> | undefine
     const raw = storage?.getItem(AUDIO_PREF_KEY);
     if (!raw) return null;
     const v = JSON.parse(raw) as Partial<AudioPreference>;
-    if (typeof v.language !== 'string' || !/^[a-z]{2,3}$/.test(v.language) || !KINDS.includes(String(v.kind))) return null;
-    return { language: v.language, kind: v.kind as AudioTrackKind };
+    const language = normalizeAudioTrackLanguage(v.language);
+    if (!language || !KINDS.includes(String(v.kind))) return null;
+    return { language, kind: v.kind as AudioTrackKind };
   } catch {
     return null;
   }
@@ -68,9 +72,9 @@ export function matchTracks(players: ArrayLike<PlayerAudioTrack>, meta: readonly
     used.add(i);
     return m[i]!;
   };
-  const out: (AudioTrackView | null)[] = list.map((p) => (p.language && p.label ? take((x) => x.language === p.language && x.label === p.label) : null));
+  const out: (AudioTrackView | null)[] = list.map((p) => (p.language && p.label ? take((x) => sameLanguage(x.language, p.language!) && x.label === p.label) : null));
   list.forEach((p, i) => {
-    if (!out[i] && p.language) out[i] = take((x) => x.language === p.language);
+    if (!out[i] && p.language) out[i] = take((x) => sameLanguage(x.language, p.language!));
   });
   list.forEach((p, i) => {
     if (!out[i] && !p.language && m.length === list.length && !used.has(i)) {
@@ -86,16 +90,20 @@ export function pickAudioTrack(meta: readonly (AudioTrackView | null)[], opts: {
   if (meta.length < 2) return null;
   const at = (pred: (t: AudioTrackView) => boolean) => meta.findIndex((t) => !!t && pred(t));
   if (opts.saved) {
-    const exact = at((t) => t.language === opts.saved!.language && t.kind === opts.saved!.kind);
+    const exact = at((t) => sameLanguage(t.language, opts.saved!.language) && t.kind === opts.saved!.kind);
     if (exact >= 0) return exact;
     // Same language, another kind (never switch someone into audio description by language alone)
-    const sameLang = at((t) => t.language === opts.saved!.language && (t.kind !== 'description' || opts.saved!.kind === 'description'));
+    const sameLang = at((t) => sameLanguage(t.language, opts.saved!.language) && (t.kind !== 'description' || opts.saved!.kind === 'description'));
     if (sameLang >= 0) return sameLang;
   }
-  const site = at((t) => t.language === opts.siteLanguage && t.kind === 'original');
+  const site = at((t) => sameLanguage(t.language, opts.siteLanguage) && t.kind === 'original');
   if (site >= 0) return site;
-  const siteDub = at((t) => t.language === opts.siteLanguage && t.kind !== 'description');
+  const siteDub = at((t) => sameLanguage(t.language, opts.siteLanguage) && t.kind !== 'description');
   if (siteDub >= 0) return siteDub;
+  const siteBase = at((t) => t.kind === 'original' && baseLanguage(t.language) === baseLanguage(opts.siteLanguage));
+  if (siteBase >= 0) return siteBase;
+  const siteBaseDub = at((t) => t.kind !== 'description' && baseLanguage(t.language) === baseLanguage(opts.siteLanguage));
+  if (siteBaseDub >= 0) return siteBaseDub;
   const def = at((t) => t.isDefault);
   return def >= 0 ? def : null;
 }
