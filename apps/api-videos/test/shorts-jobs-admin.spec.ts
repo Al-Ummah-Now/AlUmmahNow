@@ -213,6 +213,8 @@ describe('Shorts jobs admin: Retry and Cancel', () => {
 		await assert.rejects(adminRetryShortSuggestionRun(t.env as never, 'older', loader(lecture()), null), (e: { status?: number; code?: string }) => e.status === 404 && e.code === 'newer_run');
 		await t.addRun({ id: 'gone', status: 'failed', error: 'ai_failed', video: 'v9' });
 		await assert.rejects(adminRetryShortSuggestionRun(t.env as never, 'gone', loader(null), null), (e: { code?: string }) => e.code === 'video_gone');
+		await t.addRun({ id: 'moved', status: 'failed', error: 'ai_failed', video: 'v8' });
+		await assert.rejects(adminRetryShortSuggestionRun(t.env as never, 'moved', loader(lecture({ id: 'v8', channelId: 'ch-other' })), null), (e: { code?: string }) => e.code === 'video_gone', 'a video now on another channel');
 		await t.addRun({ id: 'bare', status: 'failed', error: 'no_transcript', video: 'v2' });
 		await assert.rejects(adminRetryShortSuggestionRun(t.env as never, 'bare', loader(lecture({ id: 'v2' })), null), (e: { code?: string }) => e.code === 'needs_captions');
 	});

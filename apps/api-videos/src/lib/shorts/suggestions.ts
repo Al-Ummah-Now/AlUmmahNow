@@ -622,7 +622,7 @@ export type AdminRunRetryOutcome = { state: 'retried' | 'already_running'; run: 
  * (the owner's hours are not held or charged; `charge` 0), with the video's current transcript and
  * revision. Idempotent: a run that is already working again is returned as it is; the conditional
  * UPDATE and the one-active-run-per-video index keep two clicks from starting two analyses.
- *   404 run_not_found | video_gone | newer_run (a later run of the video replaced it);
+ *   404 run_not_found | video_gone (deleted, or now on another channel) | newer_run (a later run of the video replaced it);
  *   409 run_not_failed (ready) | run_active (another run of the video works) | needs_captions.
  */
 export async function adminRetryShortSuggestionRun(
@@ -638,7 +638,8 @@ export async function adminRetryShortSuggestionRun(
 	if (isShortSuggestionRunActive(run.status)) return { state: 'already_running', run };
 	if (run.status !== 'failed') throw new ShortSuggestionHttpError(409, 'run_not_failed');
 	const video = await loadVideo(run.video_id);
-	if (!video || video.isDeleted) throw new ShortSuggestionHttpError(404, 'video_gone');
+	// A video now on another channel is not this run's any more: its suggestions would land on the old channel
+	if (!video || video.isDeleted || video.channelId !== run.channel_id) throw new ShortSuggestionHttpError(404, 'video_gone');
 	const newer = await db(env)
 		.prepare('SELECT id FROM short_suggestion_runs WHERE video_id = ? AND id <> ? AND (created_at > ? OR (created_at = ? AND rowid > (SELECT rowid FROM short_suggestion_runs WHERE id = ?))) LIMIT 1')
 		.bind(run.video_id, run.id, run.created_at, run.created_at, run.id)
