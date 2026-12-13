@@ -7,7 +7,7 @@ import { LocalTime } from '@/components/LocalTime';
 import Link from '@/components/AppLink';
 import { ConfirmButton } from '@/components/content/actions';
 import { Chip } from '@/components/content/parts';
-import { ErrorAlert, fieldClass, linkClass, secondaryButtonClass } from '@/components/ui';
+import { ErrorAlert, fieldClass, linkClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
 import {
   jobs,
   latest,
@@ -141,6 +141,21 @@ export function JobsPreview({ initialState }: { initialState: string }) {
         <p>
           {copy(pipelines[job.p])} · {copy(channels[job.c])}
         </p>
+        {tone(status) === 'bad' && (
+          <div className="space-y-1 rounded-lg border border-danger-border bg-surface-2 p-4 border-s-4">
+            <p className="text-sm text-fg-muted">{t('Reason', 'السبب')}</p>
+            <p className="font-semibold">{copy(reason)}</p>
+            <p>
+              {t(
+                'Automatic retries are used up. Check the source, then retry.',
+                'استُنفدت المحاولات التلقائية. تحقّق من المصدر ثم أعد المحاولة.',
+              )}
+            </p>
+            <Link href="/errors" className={linkClass}>
+              {t('Open in Errors', 'فتح في صفحة الأخطاء')}
+            </Link>
+          </div>
+        )}
         <h3 className="font-semibold">
           {t('Current attempt', 'المحاولة الحالية')} · {n(job.attempts.length)}
         </h3>
@@ -172,14 +187,12 @@ export function JobsPreview({ initialState }: { initialState: string }) {
         )}
         <div className="flex flex-wrap items-center gap-4">
           {live && ['failed', 'running', 'queued'].includes(status) && (
-            <button className={secondaryButtonClass} onClick={() => change([job], status === 'failed')}>
+            <button
+              className={status === 'failed' ? primaryButtonClass : secondaryButtonClass}
+              onClick={() => change([job], status === 'failed')}
+            >
               {status === 'failed' ? retry : t('Cancel job', 'إلغاء المهمة')}
             </button>
-          )}
-          {tone(status) === 'bad' && (
-            <Link href="/errors" className={linkClass}>
-              {t('View errors', 'عرض الأخطاء')}
-            </Link>
           )}
           <a
             download={'job-' + job.id + '.json'}
