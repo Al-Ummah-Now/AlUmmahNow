@@ -192,6 +192,14 @@ test('an export holds every attempt, says what is missing and is audited', async
   assert.equal(row!.actor_id, 'u-admin');
 });
 
+test('an export carries ids, never a title or a channel name: a downloaded file cannot be erased', async () => {
+  await put(h.env.SEARCH_DB, 'content_ownership', { kind: 'video', id: 'v1', channel_id: 'ch1', admin_title: 'The night sky' });
+  await apply(snap('caption:a', 'failed', NOW, { channelId: 'ch1', item: { kind: 'video', id: 'v1' } }));
+  assert.equal((await h.get('/caption%3Aa')).body.result.item.title, 'The night sky');
+  const { job } = (await h.get('/caption%3Aa/export')).body.result;
+  assert.deepEqual([job.item, job.channel], [{ kind: 'video', id: 'v1' }, { id: 'ch1' }]);
+});
+
 test('30 days after a job finished it is gone with its log; open work stays however old', async () => {
   await apply(
     snap('caption:old', 'succeeded', NOW - 31 * DAY, { createdAt: NOW - 31 * DAY, finishedAt: NOW - 31 * DAY }),

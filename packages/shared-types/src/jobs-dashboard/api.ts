@@ -124,7 +124,8 @@ export interface JobAttemptsPage {
 
 export interface JobExport {
   exportedAt: string;
-  job: Omit<JobSummary, 'createdAt' | 'updatedAt' | 'startedAt' | 'finishedAt' | 'nextRunAt'> & { createdAt: string; updatedAt: string; startedAt: string | null; finishedAt: string | null; nextRunAt: string | null; spendUsd: number };
+  /** Ids only, no title or name: an erasure cannot reach a downloaded file */
+  job: Omit<JobSummary, 'item' | 'channel' | 'createdAt' | 'updatedAt' | 'startedAt' | 'finishedAt' | 'nextRunAt'> & { item: { kind: string; id: string } | null; channel: { id: string } | null; createdAt: string; updatedAt: string; startedAt: string | null; finishedAt: string | null; nextRunAt: string | null; spendUsd: number };
   attempts: { run: number; attempt: number; state: JobState; reason: string | null; startedAt: string | null; finishedAt: string | null; lines: { at: string; event: JobEventCode; phase: string | null; reason: string | null; progress: number | null }[]; gap: boolean }[];
   /** Every retained attempt is here; lines older than the dashboard itself are not */
   gaps: string[];

@@ -103,7 +103,7 @@ app.get('/:id/attempts/:seq/events', async (c) => {
 app.get('/:id/export', async (c) => {
   const h = await head(c);
   if (!h) return gone(c);
-  const file = await exportJob(c.env.REPORTS_DB, c.env.SEARCH_DB, h);
+  const file = await exportJob(c.env.REPORTS_DB, h);
   // Recorded before it leaves: an export nobody can trace does not happen
   await writeAudit(c.env.REPORTS_DB, { kind: 'job', id: h.id, action: 'export', actorId: actorOf(c), details: { pipeline: h.pipeline, kind: h.kind, attempts: file.attempts.length } });
   return ok(c, file);
