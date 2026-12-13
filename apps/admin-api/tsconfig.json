@@ -17,7 +17,7 @@
     "noUnusedParameters": false,
     "types": ["@cloudflare/workers-types"]
   },
-  "include": ["src/**/*", "worker-configuration.d.ts"],
+  "include": ["src/**/*", "src/lib/release-notes-history.json", "worker-configuration.d.ts"],
   "references": [
     { "path": "../../packages/shared-types" }
   ]
