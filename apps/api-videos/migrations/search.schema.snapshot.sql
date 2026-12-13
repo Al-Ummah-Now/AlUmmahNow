@@ -112,6 +112,7 @@
 --   apps/api-videos/migrations/search/0158_duplicates.sql
 --   apps/api-videos/migrations/search/0159_shorts_jobs_admin.sql
 --   apps/api-videos/migrations/search/0160_job_outbox.sql
+--   apps/api-videos/migrations/search/0161_shorts_job_log_actor.sql
 
 CREATE TABLE account_event_status (id INTEGER PRIMARY KEY CHECK (id = 1), last_valid_at INTEGER NOT NULL);
 CREATE TABLE account_event_users (user_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, jti TEXT NOT NULL, type TEXT NOT NULL, purged INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, lease TEXT, lease_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL) WITHOUT ROWID;
@@ -560,6 +561,7 @@ CREATE INDEX idx_short_suggestions_channel_recent ON short_suggestions (channel_
 CREATE INDEX idx_short_suggestions_channel_score ON short_suggestions (channel_id, status, score DESC, id);
 CREATE INDEX idx_short_suggestions_run ON short_suggestions (run_id, score DESC);
 CREATE INDEX idx_short_suggestions_video ON short_suggestions (video_id, created_at DESC);
+CREATE INDEX idx_shorts_job_log_actor ON shorts_job_log (actor_id) WHERE actor_id IS NOT NULL;
 CREATE INDEX idx_shorts_job_log_job ON shorts_job_log (job_kind, job_id, id);
 CREATE INDEX idx_social_accounts_channel ON social_accounts (channel_id);
 CREATE INDEX idx_social_audit_channel ON social_audit (channel_id, created_at DESC);

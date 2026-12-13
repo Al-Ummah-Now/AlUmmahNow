@@ -37,6 +37,8 @@
  *   admin who asked becomes the marker, the email goes. REPORTS_DB job_head: cost alerts sent to the
  *   user are deleted (their job id names them). Admin jobs about the user leave the dashboard when
  *   admin-history.ts scrubs their source (admin-api lib/jobs-dashboard/store.ts).
+ * - SEARCH_DB shorts_job_log: lines of a Retry or Cancel the user pressed as staff keep the action,
+ *   with the actor replaced by the marker.
  *
  * Idempotent: a second run changes nothing. Runs inside the UserDataErased step, so a failure retries
  * and finally dead-letters like the rest of the erasure.
@@ -65,7 +67,7 @@ export interface UserTracesResult {
   support: number;
   adminDeletions: number;
   adminJobs: number;
-  /** Retry and Cancel asked for on the jobs dashboard */
+  /** Retry and Cancel asked for on the jobs dashboard and the Shorts jobs page */
   jobActions: number;
   /** Dashboard jobs whose id named the user */
   jobs: number;
@@ -101,7 +103,7 @@ export async function eraseUserTraces(
     reports.prepare('UPDATE job_bulk SET actor_id = ?, actor_email = NULL WHERE actor_id = ? RETURNING id').bind(erasedMarker, userId),
     reports.prepare("DELETE FROM job_head WHERE id >= 'cost_mail:' AND id < 'cost_mail;' AND substr(id, instr(id, '|') + 1) = ? RETURNING id").bind(userId),
   ]);
-  const [suggestions, windows, leases, hits, tier, totals, terms, requests, decided, ...captions] = search
+  const [suggestions, windows, leases, hits, tier, totals, terms, requests, decided, shortsActions, ...captions] = search
     ? await search.batch([
         search.prepare('DELETE FROM category_suggestions WHERE user_id = ? RETURNING subject_id').bind(userId),
         search.prepare('DELETE FROM upload_rate_windows WHERE user_id = ? RETURNING operation').bind(userId),
@@ -113,6 +115,7 @@ export async function eraseUserTraces(
         search.prepare('DELETE FROM creator_terms_acceptances WHERE user_id = ? RETURNING user_id').bind(userId),
         search.prepare('DELETE FROM tier_requests WHERE user_id = ? RETURNING id').bind(userId),
         search.prepare('UPDATE tier_requests SET decided_by = ? WHERE decided_by = ? RETURNING id').bind(erasedMarker, userId),
+        search.prepare('UPDATE shorts_job_log SET actor_id = ? WHERE actor_id = ? RETURNING id').bind(erasedMarker, userId),
         ...CAPTION_MINUTE_TABLES.map((table) => search.prepare(`DELETE FROM ${table} WHERE user_id = ? RETURNING user_id`).bind(userId)),
       ])
     : [];
@@ -159,7 +162,7 @@ export async function eraseUserTraces(
     support: support.reduce((n, r) => n + count(r), 0),
     adminDeletions: history.deletions,
     adminJobs: history.jobs,
-    jobActions: count(commands) + count(bulks),
+    jobActions: count(commands) + count(bulks) + count(shortsActions),
     jobs: count(jobs),
   };
 }
