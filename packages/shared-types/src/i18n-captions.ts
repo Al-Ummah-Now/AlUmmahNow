@@ -792,7 +792,7 @@ export const CAPTIONS_AR: CaptionsTranslations = {
   pending: {
     title: 'ترجمة مستوردة ({language}) تختلف عن ترجمتك',
     body: 'ما زال المشاهدون يرون ترجمتك الحالية. استخدم الملف المستورد بدلًا منها، أو أبقِ ما لديك.',
-    details: 'استُوردت في {date} · {count, plural, one {سطر واحد} two {سطران} few {# أسطر} many {# سطرًا} other {# سطر}}',
+    details: 'استُوردت في {date}، {count, plural, one {سطر واحد} two {سطران} few {# أسطر} many {# سطرًا} other {# سطر}}',
     use: 'استخدام المستوردة',
     keep: 'إبقاء الحالية',
     download: 'تنزيل المستوردة',
