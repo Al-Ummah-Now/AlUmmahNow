@@ -5,7 +5,7 @@
  * release quarantined or waiting for its files) becomes one "release index is stale" item, resolved by the
  * first run that has everything again.
  */
-import { reportNeedsAction, resolveNeedsAction, type ErrorReporterEnv } from '@al-ummah/shared-types';
+import { emitJob, jobReason, reportNeedsAction, resolveNeedsAction, type ErrorReporterEnv, type JobsQueueEnv } from '@al-ummah/shared-types';
 import { loadMobileAppsSettings, type AttestationEnv } from '../attestation/service';
 import { logger } from '../logger';
 import { CRON_SLACK_MS, STALE_AFTER_MS, indexReleases, indexStaleness, readReleasesHealth, type ChannelHealth, type IndexResult, type ReleasesEnv, type ReleasesHealth } from './releases';
@@ -19,9 +19,10 @@ const CATCH_UP_AFTER_MS = 9 * 60_000;
 /** The hourly run: the first 10-minute tick this long after the last run started */
 const HOURLY_AFTER_MS = 55 * 60_000;
 
-type RunEnv = ReleasesEnv & ErrorReporterEnv & AttestationEnv;
+type RunEnv = ReleasesEnv & ErrorReporterEnv & AttestationEnv & JobsQueueEnv;
 
 export async function runReleaseIndex(env: RunEnv, ctx: ExecutionContext | undefined, opts: { force?: boolean; recheckUnpublished?: boolean; fetchImpl?: typeof fetch; now?: () => Date } = {}): Promise<IndexResult> {
+	const started = (opts.now?.() ?? new Date()).getTime();
 	// No Team ID in Settings → Mobile apps: no app is in the App Store yet
 	const { apple } = await loadMobileAppsSettings(env, opts.fetchImpl as never);
 	const result = await indexReleases(env, {
@@ -39,7 +40,29 @@ export async function runReleaseIndex(env: RunEnv, ctx: ExecutionContext | undef
 			}),
 	});
 	if (result.staleItem && result.health) reportStaleness(env, ctx, result);
+	await emitIndexJob(env, ctx, result, started, (opts.now?.() ?? new Date()).getTime());
 	return result;
+}
+
+/** The run on the jobs dashboard (docs/admin/JOBS-DASHBOARD.md): failed when a source could not be read, whatever it found elsewhere. */
+async function emitIndexJob(env: RunEnv, ctx: ExecutionContext | undefined, result: IndexResult, started: number, now: number): Promise<void> {
+	if (result.skipped) return;
+	const limited = result.rateLimited.length > 0;
+	const failed = limited || result.feedErrors.length > 0;
+	await emitJob(env, ctx, {
+		id: 'app_index:releases',
+		src: 'app_index',
+		pipeline: 'apps',
+		kind: 'app-index',
+		state: failed ? 'failed' : 'succeeded',
+		reason: failed ? (limited ? 'rate_limited' : jobReason(String(result.feedErrors[0]!.status)) ?? 'unavailable') : null,
+		attempt: 1,
+		run: String(started),
+		createdAt: started,
+		updatedAt: now,
+		startedAt: started,
+		finishedAt: now,
+	});
 }
 
 /**

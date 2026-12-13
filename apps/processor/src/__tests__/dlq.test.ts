@@ -1,8 +1,9 @@
 import { createLogger } from '@al-ummah/logger';
-import worker, { handleDeadLetterRequest, runScheduled } from '../index';
+import worker, { handleDeadLetterRequest, jobSourcesOf, runScheduled } from '../index';
 import { isDeadLetterQueue, processDeadLetterBatch } from '../dlq/consumer';
 import { DEAD_LETTER_MAX_BODY, DEAD_LETTER_RETENTION_MS, listDeadLetters, replayDeadLetter } from '../dlq/store';
 import { MessageType, type AlUmmahMessage, type QueueEnvironment } from '../types';
+import type { JobsQueueMessage } from '@al-ummah/shared-types';
 import { createSqliteD1 } from './sqlite-d1';
 
 const logger = createLogger('dlq-test', { logLevel: 'error' });
@@ -22,6 +23,7 @@ describe('isDeadLetterQueue', () => {
     ['al-ummah-now-dlq-stage', true],
     ['al-ummah-now-videos-qa', false],
     ['al-ummah-now-moderation', false],
+    ['al-ummah-now-transcode-dlq-stage', true],
     [undefined, false],
   ])('%s -> %s', (queue, expected) => {
     expect(isDeadLetterQueue(queue)).toBe(expected);
@@ -209,6 +211,79 @@ describe('processor worker DLQ wiring', () => {
     await processDeadLetterBatch({ queue: 'al-ummah-now-dlq-qa', messages: [queueMessage('new', videoMessage())] }, { NOTIFICATIONS_DB: db, ENVIRONMENT: 'qa' }, logger, now - 1000);
     await runScheduled(env(db), now);
     expect((await listDeadLetters(db)).map((r) => r.id)).toEqual(['new']);
+  });
+});
+
+describe('dead letters on the jobs dashboard', () => {
+  const realFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = realFetch;
+  });
+
+  function setup() {
+    const posts: Array<{ events?: Array<{ action?: Record<string, unknown> }> }> = [];
+    global.fetch = jest.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      posts.push(JSON.parse(String(init?.body)));
+      return new Response(null, { status: 202 });
+    }) as typeof fetch;
+    const jobs: JobsQueueMessage[] = [];
+    const pending: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (p: Promise<unknown>) => void pending.push(p) };
+    const env = {
+      MESSAGE_QUEUE: { send: jest.fn().mockResolvedValue(undefined) },
+      JOBS_QUEUE: { send: async (m: JobsQueueMessage) => void jobs.push(m) },
+      NOTIFICATIONS_DB: createSqliteD1(),
+      ENVIRONMENT: 'qa',
+      LOG_LEVEL: 'error',
+      INTERNAL_API_KEY: 'secret',
+      ERRORS_INGEST_URL: 'https://admin.api.qa.example/internal/errors',
+    } as unknown as QueueEnvironment;
+    const die = async (queue: string, id: string, body: unknown) => {
+      await worker.queue({ queue, messages: [queueMessage(id, body)] } as never, env, ctx);
+      await Promise.all(pending);
+    };
+    const sent = () => jobs.flatMap((m) => (m.type === 'event' ? [m.event.job] : []));
+    return { env, ctx, pending, posts, die, sent, jobs };
+  }
+
+  it('is a DLQ job with the message to replay, closed once it is replayed', async () => {
+    const t = setup();
+    await t.die('al-ummah-now-dlq-qa', 'q-1', videoMessage({ failureReason: 'someone@example.com refused' }));
+    expect(t.sent()).toEqual([expect.objectContaining({ id: 'dead_letter:q-1', pipeline: 'events', state: 'dlq', reason: 'gave_up', ref: { id: 'q-1' } })]);
+    expect(JSON.stringify(t.jobs)).not.toContain('someone@example.com');
+    await handleDeadLetterRequest(new Request('https://p/dlq/replay', { method: 'POST', headers: { 'X-API-Key': 'secret' }, body: JSON.stringify({ id: 'q-1' }) }), new URL('https://p/dlq/replay'), t.env, logger, t.ctx);
+    expect(t.sent()[1]).toEqual(expect.objectContaining({ id: 'dead_letter:q-1', state: 'skipped', reason: 'replayed' }));
+  });
+
+  it('takes the transcode queue’s dead letters: the video, its pipeline, and Transcode again as the retry', async () => {
+    const t = setup();
+    await t.die('al-ummah-now-transcode-dlq-qa', 'q-t', { kind: 'transcode', videoId: 'v1', jobId: 'j1', source: 'https://storage.example/secret?token=abc' });
+    await t.die('al-ummah-now-transcode-dlq-qa', 'q-a', { kind: 'audio_track', videoId: 'v2', trackId: 't1', jobId: 'j2' });
+    const rows = await listDeadLetters(t.env.NOTIFICATIONS_DB!);
+    expect(rows.map((r) => [r.source, r.type_name]).sort()).toEqual([['transcode', 'audio_track'], ['transcode', 'transcode']]);
+    expect(t.sent()).toEqual([
+      expect.objectContaining({ id: 'dead_letter:q-t', pipeline: 'media', item: { kind: 'video', id: 'v1' }, ref: { videoId: 'v1' } }),
+      expect.objectContaining({ id: 'dead_letter:q-a', pipeline: 'dub', item: { kind: 'video', id: 'v2' }, ref: {} }),
+    ]);
+    const actions = t.posts.flatMap((p) => p.events ?? []).map((e) => e.action!);
+    expect(actions[0]).toEqual(expect.objectContaining({ key: 'dlq:q-t', itemUrl: '/videos/v1', retry: { kind: 'service', service: 'api-videos', path: '/internal/media/retry', body: { videoId: 'v1' } } }));
+    expect(actions[1]).not.toHaveProperty('retry');
+    expect(JSON.stringify([t.jobs, t.posts])).not.toContain('token=abc');
+    expect(await replayDeadLetter(t.env.NOTIFICATIONS_DB!, t.env.MESSAGE_QUEUE, 'q-t')).toEqual(expect.objectContaining({ status: 'not_replayable' }));
+  });
+
+  it('leaves out a Contact us email: its own page counts it', async () => {
+    const t = setup();
+    await t.die('al-ummah-now-dlq-qa', 'q-c', { id: 'contact-ack-1', type: 'contact_mail', job: { messageId: 'cm1' } });
+    expect(t.sent()).toEqual([]);
+  });
+
+  it('reads the job tables a batch changes, and none for views and likes', () => {
+    const of = (...types: MessageType[]) => jobSourcesOf({ queue: 'al-ummah-now-videos', messages: types.map((type) => ({ body: { type } })) });
+    expect(of(MessageType.VideoView)).toEqual([]);
+    expect(of(MessageType.CaptionJob, MessageType.VideoView)).toEqual(['search']);
+    expect(of(MessageType.ModerationScan, MessageType.SocialDelivery).sort()).toEqual(['reports', 'search']);
+    expect(jobSourcesOf({ queue: 'al-ummah-now-dlq', messages: [{ body: { type: MessageType.ModerationScan } }] })).toEqual([]);
   });
 });
 

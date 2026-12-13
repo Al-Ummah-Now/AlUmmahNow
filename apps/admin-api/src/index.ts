@@ -5,7 +5,7 @@ import { consumeReleaseNotes, isReleaseNotesQueue, requestReleaseScan } from './
 import { sendHourlyAdminNotifications } from './lib/admin-notification-email';
 import { errorIngestSealed, writeFreezeResponse } from './lib/write-freeze';
 import { fromHono } from "chanfana";
-import { recordDiscoveryWriter, withDiscoveryVisibilityWrites, batchJob, idsFromRoute, loadRetention, type RetentionBucket } from '@al-ummah/shared-types';
+import { withJobPokes, type JobSourceDb, recordDiscoveryWriter, withDiscoveryVisibilityWrites, batchJob, idsFromRoute, loadRetention, type RetentionBucket } from '@al-ummah/shared-types';
 import { runWithErrorTrail } from '@al-ummah/shared-types/error-trail';
 import { runWithSteps, timedBindings } from '@al-ummah/shared-types/request-steps';
 import { adminRequestOrigin } from './lib/request-origin';
@@ -560,7 +560,15 @@ async function scheduled(controller: ScheduledController, env: AdminBindings, ct
  *   - the jobs dashboard and its DLQ: al-ummah-now-jobs[-dlq][-env] (lib/jobs-dashboard/queue.ts)
  */
 function queue(batch: { queue: string; messages: readonly QueueMessageLike<ContactMailJob>[] }, env: AdminBindings): Promise<void> {
-  return runWithErrorTrail({ job: batchJob(batch as never) }, () => handleQueueBatch(batch, withDiscoveryVisibilityWrites(env)));
+  return runWithErrorTrail({ job: batchJob(batch as never) }, () => withJobPokes(env, jobSourcesOf(batch.queue), undefined, () => handleQueueBatch(batch, withDiscoveryVisibilityWrites(env))));
+}
+
+/** The databases whose job rows a queue's work changes: the jobs dashboard reads them while it runs */
+function jobSourcesOf(queue: string): JobSourceDb[] {
+  if (isJobsQueue(queue) || /(^|-)errors(-dlq)?(-|$)/.test(queue)) return [];
+  if (/(^|-)status-notify(-|$)/.test(queue)) return ['status'];
+  // Cost alert emails ride on the contact mail queue
+  return /(^|-)contact-mail(-|$)/.test(queue) ? ['reports', 'costs'] : ['reports'];
 }
 
 async function handleQueueBatch(batch: { queue: string; messages: readonly QueueMessageLike<ContactMailJob>[] }, env: AdminBindings): Promise<void> {

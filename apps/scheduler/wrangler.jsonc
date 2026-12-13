@@ -46,6 +46,8 @@
 	// Queue for events
 	"queues": {
 		"producers": [
+			// The jobs dashboard (docs/admin/JOBS-DASHBOARD.md), consumed by admin-api
+			{ "binding": "JOBS_QUEUE", "queue": "al-ummah-now-jobs" },
 			{
 				"queue": "al-ummah-now-videos",
 				"binding": "QUEUE"
@@ -140,6 +142,8 @@
 			],
 			"queues": {
 				"producers": [
+					// The jobs dashboard (docs/admin/JOBS-DASHBOARD.md), consumed by admin-api
+					{ "binding": "JOBS_QUEUE", "queue": "al-ummah-now-jobs-stage" },
 					{
 						"queue": "al-ummah-now-videos-stage",
 						"binding": "QUEUE"

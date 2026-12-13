@@ -287,6 +287,8 @@
 			}
 		],
 		"producers": [
+			// The jobs dashboard (docs/admin/JOBS-DASHBOARD.md), consumed by admin-api
+			{ "binding": "JOBS_QUEUE", "queue": "al-ummah-now-jobs" },
 			{
 				"queue": "al-ummah-now-processing-check",
 				"binding": "PROCESSING_CHECK_QUEUE"
@@ -734,6 +736,8 @@
 					}
 				],
 				"producers": [
+					// The jobs dashboard (docs/admin/JOBS-DASHBOARD.md), consumed by admin-api
+					{ "binding": "JOBS_QUEUE", "queue": "al-ummah-now-jobs-stage" },
 					{
 						"queue": "al-ummah-now-processing-check-stage",
 						"binding": "PROCESSING_CHECK_QUEUE"

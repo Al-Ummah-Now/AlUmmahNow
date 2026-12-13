@@ -6,7 +6,7 @@ import { queueDueSources } from './lib/importSources/job';
 import { queueDuplicateReconciliation } from './lib/duplicates/scan-job';
 import { edgeRateLimit, humanCheckStatus, requireHuman, scriptedClientBlock } from './middleware/bot-protection';
 import attestationRouter from './routers/attestation.router';
-import { recordDiscoveryWriter, reconcileDiscoveryVisibility, withDiscoveryVisibilityWrites, batchJob, constantTimeEqual, envelopeResponse, loadRetention, reportServerError, withErrorReporting, type ErrorReporterEnv, type RetentionBucket } from '@al-ummah/shared-types';
+import { withJobPokes, type JobSourceDb, recordDiscoveryWriter, reconcileDiscoveryVisibility, withDiscoveryVisibilityWrites, batchJob, constantTimeEqual, envelopeResponse, loadRetention, reportServerError, withErrorReporting, type ErrorReporterEnv, type RetentionBucket } from '@al-ummah/shared-types';
 // Request/job trail for error context (ids, failed upstream calls, breadcrumbs); registers itself with the reporter
 import { runWithErrorTrail } from '@al-ummah/shared-types/error-trail';
 import { withReleaseCheck } from '@al-ummah/shared-types/release-check';
@@ -1252,7 +1252,10 @@ async function handleFetch(request: Request, env: AppBindings, ctx: ExecutionCon
  */
 /** Each batch runs in its own error trail (queue, message id, attempt; calls made while handling it). */
 function queue(batch: MessageBatch<unknown>, env: AppBindings, ctx: ExecutionContext): Promise<void> {
-	return runWithErrorTrail({ job: batchJob(batch), ctx }, () => handleQueueBatch(batch, env, ctx));
+	// The jobs dashboard reads what the batch changes while it runs (docs/admin/JOBS-DASHBOARD.md); the processing
+	// checks, several a minute, only where one changes something (publishAdminLive)
+	const dbs: JobSourceDb[] = batch.queue.startsWith('al-ummah-now-processing-check') ? [] : ['search'];
+	return runWithErrorTrail({ job: batchJob(batch), ctx }, () => withJobPokes(env as never, dbs, ctx, () => handleQueueBatch(batch, env, ctx)));
 }
 
 async function handleQueueBatch(batch: MessageBatch<unknown>, env: AppBindings, ctx: ExecutionContext): Promise<void> {

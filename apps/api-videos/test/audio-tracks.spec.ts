@@ -547,3 +547,26 @@ describe('review of a track (MA8)', () => {
 		assert.equal(t.read().audioTracks![1]!.review!.status, 'in_review');
 	});
 });
+
+describe('dubs on the jobs dashboard', () => {
+	it('a track and its package are followed from the queue to the end, and a deleted failure is cancelled', async () => {
+		const t = await setup({ tracks: 4 });
+		const jobs: Array<{ id: string; state: string; reason: string | null; channelId: string }> = [];
+		(t.env as Record<string, unknown>).JOBS_QUEUE = { send: async (m: { event: { job: (typeof jobs)[number] } }) => void jobs.push(m.event.job) };
+		const dub = await uploadedTrack(t);
+		await prepared(t, dub.id);
+		await packaged(t);
+		assert.deepEqual(jobs.map((j) => [j.id, j.state]), [
+			[`dub_track:v1:${dub.id}`, 'queued'],
+			[`dub_track:v1:${dub.id}`, 'succeeded'],
+			['dub_package:v1', 'queued'],
+			['dub_package:v1', 'succeeded'],
+		]);
+		assert.ok(jobs.every((j) => j.channelId === 'c1'));
+		jobs.length = 0;
+		const bad = await uploadedTrack(t, { language: 'fr' });
+		await prepared(t, bad.id, false);
+		await deleteTrack(t.asEnv, undefined, t.read(), bad.id, NOW);
+		assert.deepEqual(jobs.filter((j) => j.id.includes(bad.id)).map((j) => j.state), ['queued', 'failed', 'cancelled']);
+	});
+});

@@ -10,6 +10,7 @@ import {
   D1Result,
   D1ExecResult,
 } from '@al-ummah/shared-types';
+import type { JobsQueueEnv } from '@al-ummah/shared-types';
 
 // Re-export for use throughout processor
 export { MessageType };
@@ -86,6 +87,8 @@ export interface QueueEnvironment extends PushSenderEnv {
   REVIEW_ALERTS_QUEUE?: {
     send: (message: AlUmmahMessage, options?: { delaySeconds?: number }) => Promise<void>;
   };
+  /** The jobs dashboard's queue (docs/admin/JOBS-DASHBOARD.md), consumed by admin-api. Optional: without it the dashboard is five minutes behind. */
+  JOBS_QUEUE?: JobsQueueEnv['JOBS_QUEUE'];
   DLQ?: { // Optional - might not be configured in all environments
     send: (message: AlUmmahMessage) => Promise<void>;
   };

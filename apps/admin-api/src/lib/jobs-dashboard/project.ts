@@ -5,7 +5,7 @@
  * reads them in order, applies them, then deletes what it applied: a drain that dies in between applies the same
  * rows again, which changes nothing. The sources are never asked to do anything twice.
  */
-import { JOB_RETENTION_DAYS, JOB_SOURCE_DBS, publishAdminLive, restrictedAdminLiveEvent, type AdminLiveEnv, type AdminLiveEvent, type JobSourceDb, type JobsQueueMessage } from '@al-ummah/shared-types';
+import { JOB_HEAD_EVENT, JOB_RETENTION_DAYS, JOB_SOURCE_DBS, publishAdminLive, restrictedAdminLiveEvent, type AdminLiveEnv, type AdminLiveEvent, type JobSourceDb, type JobsQueueMessage } from '@al-ummah/shared-types';
 import type { AdminBindings } from '../../base/types';
 import { logger } from '../logger';
 import { applyJobOps, JobConflict, outboxOps, type JobHint, type JobOp, type OutboxRow } from './store';
@@ -45,7 +45,7 @@ export async function applyAndTell(env: AdminBindings, ops: readonly JobOp[]): P
 /** Tells open pages which jobs moved. A hint only: the page reads the change itself, with its own permissions. */
 async function tell(env: AdminBindings, hints: readonly JobHint[]): Promise<void> {
   const events = (list: readonly JobHint[]): AdminLiveEvent[] =>
-    list.length > MAX_HINTS ? [{ kind: 'job-head', key: 'job-head:all' }] : list.map((h) => ({ kind: 'job-head', key: `job-head:${h.id}`, id: h.id, revision: h.revision }));
+    list.length > MAX_HINTS ? [{ kind: JOB_HEAD_EVENT, key: 'job-head:all' }] : list.map((h) => ({ kind: JOB_HEAD_EVENT, key: `job-head:${h.id}`, id: h.id, revision: h.revision }));
   const open = hints.filter((h) => h.scope === 'admin');
   const restricted = hints.filter((h) => h.scope === 'super');
   if (open.length) await publishAdminLive(env as AdminLiveEnv, 'jobs', events(open));

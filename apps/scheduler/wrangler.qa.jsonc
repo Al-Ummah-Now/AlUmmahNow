@@ -26,6 +26,8 @@
   ],
   "queues": {
     "producers": [
+      // The jobs dashboard (docs/admin/JOBS-DASHBOARD.md), consumed by admin-api
+      { "binding": "JOBS_QUEUE", "queue": "al-ummah-now-jobs-qa" },
       {
         "queue": "al-ummah-now-videos-qa",
         "binding": "QUEUE"

@@ -119,6 +119,7 @@ export const FEATURE_KEYS = [
   'parentsGuide',
   'channelMove',
   'agentAccess',
+  'jobsDashboard',
 ] as const;
 
 export type FeatureKey = (typeof FEATURE_KEYS)[number];
@@ -913,6 +914,24 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = Object.freeze([
     requires: [],
     userFeatureKeys: ['agentAccess'],
     jobs: ['video_pull_ingest'],
+    offline: 'lastKnownElseHidden',
+  },
+  {
+    // docs/admin/JOBS-DASHBOARD.md. The projection behind it is kept up to date either way, so it can be
+    // compared with the old page before it is turned on
+    key: 'jobsDashboard',
+    group: 'site',
+    name: { en: 'Live jobs dashboard', ar: 'لوحة المهام المباشرة' },
+    help: {
+      en: 'Operations → Jobs shows the earlier list of admin jobs instead of every background job on the platform, live. Jobs themselves keep running either way.',
+      ar: 'تعرض صفحة المهام في قسم التشغيل قائمة مهام الإدارة السابقة بدلًا من كل مهام المنصة في الخلفية مباشرةً. تستمر المهام نفسها في العمل في الحالتين.',
+    },
+    default: false,
+    toggle: 'admin',
+    confirm: 'never',
+    requires: [],
+    userFeatureKeys: [],
+    setupHref: '/operations/jobs',
     offline: 'lastKnownElseHidden',
   },
 ] satisfies FeatureDefinition[]);
