@@ -601,7 +601,6 @@ export function registerFakes(): void {
   FAKES.set('youtube.googleapis.com', youtubeApi);
   FAKES.set('i.ytimg.com', ytimg);
   FAKES.set('github.com', fakeReleaseNotes);
-  FAKES.set('api.github.com', fakeReleaseNotes);
   registerSocialFakes(FAKES);
 }
 

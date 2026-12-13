@@ -10,6 +10,9 @@ test('reads release feed entries and limits pull links to the release repository
   assert.match(release.body, /Fixed a failure & a retry/);
   assert.deepEqual(releasePulls(release.repo, release.body).map(({ pr }) => pr), [12]);
   assert.deepEqual(parseReleaseFeed('AlUmmahNowTools', '<feed></feed>'), []);
+  const flags = ['v0.1.0-preview.3', 'v0.1.0', 'admin-windows-v0.2.0'].map((tag) => parseReleaseFeed('AlUmmahNowDesktop',
+    `<feed><entry><id>tag:github.com,2008:Repository/12/${tag}</id><updated>2026-12-12T12:00:00Z</updated></entry></feed>`)[0].prerelease);
+  assert.deepEqual(flags, [true, undefined, undefined]);
 });
 
 test('does not index or announce a bare tag with no production release asset', async (context) => {
