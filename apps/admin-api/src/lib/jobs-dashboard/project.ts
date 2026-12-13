@@ -96,6 +96,10 @@ export async function scheduleJobReads(env: AdminBindings, sweep: boolean): Prom
   if (!env.JOBS_QUEUE) return;
   const messages: JobsQueueMessage[] = boundSources(env).map((db) => ({ v: 1, type: 'poke', db }));
   if (sweep) messages.push({ v: 1, type: 'sweep' });
+  // Imported lazily: an action reads the outbox first, so actions.ts imports this file
+  const { staleCommands } = await import('./actions');
+  const lost = await staleCommands(env.REPORTS_DB);
+  messages.push(...lost.commands.map((id) => ({ v: 1 as const, type: 'command' as const, id })), ...lost.bulks.map((id) => ({ v: 1 as const, type: 'bulk' as const, id })));
   if (messages.length) await env.JOBS_QUEUE.sendBatch(messages.map((body) => ({ body, contentType: 'json' as const })));
 }
 

@@ -120,6 +120,7 @@ export const FEATURE_KEYS = [
   'channelMove',
   'agentAccess',
   'jobsDashboard',
+  'jobsDashboardActions',
 ] as const;
 
 export type FeatureKey = (typeof FEATURE_KEYS)[number];
@@ -930,6 +931,22 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = Object.freeze([
     toggle: 'admin',
     confirm: 'never',
     requires: [],
+    userFeatureKeys: [],
+    setupHref: '/operations/jobs',
+    offline: 'lastKnownElseHidden',
+  },
+  {
+    key: 'jobsDashboardActions',
+    group: 'site',
+    name: { en: 'Retry and Cancel on the jobs dashboard', ar: 'إعادة المحاولة والإلغاء في لوحة المهام' },
+    help: {
+      en: 'The live jobs dashboard only shows jobs. Retry and Cancel stay on the Errors page and on each job’s own page. When this is on, a super admin chooses on the jobs page which pipelines get them.',
+      ar: 'تكتفي لوحة المهام المباشرة بعرض المهام، وتبقى إعادة المحاولة والإلغاء في صفحة الأخطاء وفي صفحة كل مهمة. عند التشغيل، يختار مشرف أعلى في صفحة المهام مسارات العمل التي تتاح فيها.',
+    },
+    default: false,
+    toggle: 'superAdmin',
+    confirm: 'on',
+    requires: ['jobsDashboard'],
     userFeatureKeys: [],
     setupHref: '/operations/jobs',
     offline: 'lastKnownElseHidden',

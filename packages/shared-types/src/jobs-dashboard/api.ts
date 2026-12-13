@@ -151,9 +151,14 @@ export interface JobBulkRun {
 }
 
 export interface JobActionSettings {
+  /** The `jobsDashboardActions` switch */
+  on: boolean;
   /** The pipelines whose Retry and Cancel are on */
   pipelines: JobPipeline[];
+  /** May change the list: super admins */
+  canManage: boolean;
 }
+export const JOB_ACTIONS_SETTINGS_KEY = 'jobs-dashboard-actions';
 
 export interface JobsQuery {
   pipeline?: JobPipeline;

@@ -11,6 +11,8 @@ import { backoffSeconds, type QueueMessageLike } from '../contact-mail-queue';
 import { resolveActionItems } from '../errors-store';
 import { logger } from '../logger';
 import { applyAndTell, boundSources, drainOutbox, sweepJobs } from './project';
+import { readActionSettings, rerunCommand, runCommand } from './actions';
+import { runBulk } from './bulk';
 
 const QUEUE = 'al-ummah-now-jobs';
 export const isJobsQueue = (name: string): boolean => name === QUEUE || name.startsWith(`${QUEUE}-`);
@@ -28,6 +30,7 @@ export async function consumeJobs(batch: { queue: string; messages: readonly Que
 
   const pokes = new Map<JobSourceDb, Message[]>();
   const events: Message[] = [];
+  const commands: Message[] = [];
   for (const m of messages) {
     const body = m.body;
     if (body?.v !== 1) {
@@ -37,6 +40,8 @@ export async function consumeJobs(batch: { queue: string; messages: readonly Que
       pokes.set(body.db, [...(pokes.get(body.db) ?? []), m]);
     } else if (body.type === 'event' && validEvent(body.event)) {
       events.push(m);
+    } else if ((body.type === 'command' || body.type === 'bulk') && typeof body.id === 'string') {
+      commands.push(m);
     } else if (body.type === 'sweep') {
       await settle([m], 'sweep', async () => {
         const out = await sweepJobs(env.REPORTS_DB);
@@ -58,6 +63,40 @@ export async function consumeJobs(batch: { queue: string; messages: readonly Que
       if (out.recovered) await settleJobsFlag(env, PROJECTION_ACTION);
     });
   }
+  // After the changes: an action is checked against the job as it is now
+  for (const m of commands) {
+    const { type, id } = m.body as Extract<JobsQueueMessage, { type: 'command' | 'bulk' }>;
+    await settle([m], type, () => (type === 'command' ? command(env, id) : bulk(env, id)));
+  }
+}
+
+export const commandFlag = (id: string): string => `job-command:${id}`.slice(0, 160);
+
+async function command(env: AdminBindings, id: string): Promise<void> {
+  const outcome = await runCommand(env, id);
+  if (outcome === 'gone') return;
+  if (outcome !== 'failed') return settleJobsFlag(env, commandFlag(id));
+  const row = await env.REPORTS_DB.prepare('SELECT job_id, action FROM job_command WHERE id = ?').bind(id).first<{ job_id: string; action: string }>();
+  const cancel = row?.action === 'cancel';
+  await flagJobs(env, {
+    key: commandFlag(id),
+    title: cancel ? 'A job could not be cancelled' : 'A job could not be retried',
+    message: `The ${cancel ? 'Cancel' : 'Retry'} asked for on the jobs page did not get through to the job. Retry sends it again.`,
+    itemId: row?.job_id ?? id,
+    itemUrl: `/operations/jobs?job=${encodeURIComponent(row?.job_id ?? '')}`,
+    handler: 'job-command',
+    args: { id },
+  });
+}
+
+async function bulk(env: AdminBindings, id: string): Promise<void> {
+  if (await runBulk(env, id, await readActionSettings(env))) await env.JOBS_QUEUE!.send({ v: 1, type: 'bulk', id }, { contentType: 'json' });
+}
+
+/** Retry of "A job could not be retried / cancelled" */
+export async function retryCommand(env: AdminBindings, id: string): Promise<{ ok: boolean; gone: boolean }> {
+  const out = await rerunCommand(env, id);
+  return { ok: out === 'queued', gone: out === 'gone' };
 }
 
 /** Runs the work behind some messages: all done, or all again after a wait. */

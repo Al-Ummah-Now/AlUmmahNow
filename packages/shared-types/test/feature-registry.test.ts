@@ -113,13 +113,14 @@ test('defaults keep today’s behaviour (the live app features, creator terms ga
     'channelMove',
     'agentAccess',
     'jobsDashboard',
+    'jobsDashboardActions',
   ]);
 });
 
 test('super-admin-only switches are the ones the specs name', () => {
   assert.deepEqual(
     r.FEATURE_REGISTRY.filter((d) => d.toggle === 'superAdmin').map((d) => d.key),
-    ['upload', 'createChannel', 'creatorTerms', 'live', 'liveChat', 'livePremieres', 'liveReminders', 'liveEvents', 'viewerCaptionDownload', 'creatorSupport', 'charityDonations', 'supportDormantTransfer', 'playerCredits', 'recitationTools', 'ageRules', 'accountEvents', 'agentAccess'],
+    ['upload', 'createChannel', 'creatorTerms', 'live', 'liveChat', 'livePremieres', 'liveReminders', 'liveEvents', 'viewerCaptionDownload', 'creatorSupport', 'charityDonations', 'supportDormantTransfer', 'playerCredits', 'recitationTools', 'ageRules', 'accountEvents', 'agentAccess', 'jobsDashboardActions'],
   );
 });
 
