@@ -55,6 +55,16 @@ function cached<T>(kind: string, locale: FormatLocale, options: object | undefin
   return value;
 }
 
+/** Language names in the reader's locale, including any script or region in the tag. */
+export function formatLanguageName(locale: FormatLocale, tag: string): string {
+  const options = { type: 'language', style: 'short', languageDisplay: 'standard' } as const;
+  try {
+    return cached('language', locale, options, (l) => new Intl.DisplayNames(l, options)).of(tag) ?? tag;
+  } catch {
+    return tag;
+  }
+}
+
 /**
  * Owner decision (2026-11-21, replaces 2026-11-15's «٬»): Arabic numbers are never grouped, so
  * the decimal mark «٫» is the only mark inside one: «٤٨٨٧», «١٢٣٤٫٥», «٥٠٦٢٫٦ س». ICU's Arabic

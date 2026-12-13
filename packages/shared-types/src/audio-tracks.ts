@@ -1,3 +1,4 @@
+import { formatLanguageName } from './locale-format';
 import { shownR2 } from './media-delivery';
 /**
  * Multiple audio tracks per video (wiki AUN-MULTI-AUDIO). Shared by api-videos (owns the track
@@ -16,7 +17,7 @@ import { isReviewCleared, type VideoReviewShadowMarker, type VideoReviewState } 
 export const AUDIO_TRACK_KINDS = ['original', 'dub', 'commentary', 'description'] as const;
 export type AudioTrackKind = (typeof AUDIO_TRACK_KINDS)[number];
 
-/** Track languages: the caption languages (MA6), with their own names (the default label). */
+/** Base audio languages, with their own names and writing direction. */
 export const AUDIO_TRACK_LANGUAGES = [
   { code: 'ar', name: 'العربية', dir: 'rtl' },
   { code: 'en', name: 'English', dir: 'ltr' },
@@ -28,11 +29,31 @@ export const AUDIO_TRACK_LANGUAGES = [
   { code: 'bn', name: 'বাংলা', dir: 'ltr' },
   { code: 'de', name: 'Deutsch', dir: 'ltr' },
   { code: 'es', name: 'Español', dir: 'ltr' },
+  { code: 'pt', name: 'Português', dir: 'ltr' },
+  { code: 'zh', name: '中文', dir: 'ltr' },
 ] as const;
-export type AudioTrackLanguage = (typeof AUDIO_TRACK_LANGUAGES)[number]['code'];
+export type AudioTrackBaseLanguage = (typeof AUDIO_TRACK_LANGUAGES)[number]['code'];
+export type AudioTrackLanguage = AudioTrackBaseLanguage | `${AudioTrackBaseLanguage}-${string}`;
+
+/** A supported base with at most one region or script subtag. */
+export const AUDIO_TRACK_LANGUAGE_PATTERN = /^[A-Za-z]{2}(?:-(?:[A-Za-z]{2}|[0-9]{3}|[A-Za-z]{4}))?$/;
+
+export function normalizeAudioTrackLanguage(value: unknown): AudioTrackLanguage | undefined {
+  if (typeof value !== 'string' || !AUDIO_TRACK_LANGUAGE_PATTERN.test(value)) return undefined;
+  const [base, subtag] = value.toLowerCase().split('-');
+  const language = AUDIO_TRACK_LANGUAGES.find((l) => l.code === base)?.code;
+  if (!language) return undefined;
+  if (!subtag) return language;
+  const canonical = subtag.length === 4 ? subtag[0]!.toUpperCase() + subtag.slice(1) : subtag.toUpperCase();
+  return `${language}-${canonical}`;
+}
 
 export function isAudioTrackLanguage(value: unknown): value is AudioTrackLanguage {
-  return typeof value === 'string' && AUDIO_TRACK_LANGUAGES.some((l) => l.code === value);
+  return normalizeAudioTrackLanguage(value) === value && typeof value === 'string';
+}
+
+export function audioTrackLanguageMeta(tag: string) {
+  return AUDIO_TRACK_LANGUAGES.find((l) => l.code === tag.split('-')[0]?.toLowerCase());
 }
 
 export function isAudioTrackKind(value: unknown): value is AudioTrackKind {
@@ -41,7 +62,10 @@ export function isAudioTrackKind(value: unknown): value is AudioTrackKind {
 
 /** The language's own name: the label a new track gets unless the creator types one. */
 export function defaultAudioTrackLabel(language: string): string {
-  return AUDIO_TRACK_LANGUAGES.find((l) => l.code === language)?.name ?? language;
+  const tag = normalizeAudioTrackLanguage(language);
+  const base = tag && audioTrackLanguageMeta(tag);
+  if (!tag || !base) return language;
+  return tag === base.code ? base.name : formatLanguageName(base.code, tag);
 }
 
 /** The original audio's track id (never deleted; MA5). */
@@ -332,9 +356,7 @@ export function sanitizeDetectedStreams(input: unknown): DetectedAudioStream[] {
 const ISO_639_2: Record<string, AudioTrackLanguage> = { ara: 'ar', eng: 'en', urd: 'ur', fra: 'fr', fre: 'fr', ind: 'id', tur: 'tr', msa: 'ms', may: 'ms', ben: 'bn', deu: 'de', ger: 'de', spa: 'es' };
 export function detectedStreamLanguage(tag: string | undefined): AudioTrackLanguage | undefined {
   if (!tag) return undefined;
-  const t = tag.toLowerCase().split(/[-_]/)[0]!;
-  if (isAudioTrackLanguage(t)) return t;
-  return ISO_639_2[t];
+  return normalizeAudioTrackLanguage(tag.replace(/_/g, '-')) ?? ISO_639_2[tag.toLowerCase()];
 }
 
 /** Track input from Studio, validated (POST and PATCH share the rules). */
@@ -348,8 +370,9 @@ export interface AudioTrackInput {
 export function validateAudioTrackInput(input: AudioTrackInput, partial: boolean): { ok: true; value: { language?: AudioTrackLanguage; label?: string; kind?: AudioTrackKind; isDefault?: boolean } } | { ok: false; error: string } {
   const value: { language?: AudioTrackLanguage; label?: string; kind?: AudioTrackKind; isDefault?: boolean } = {};
   if (input.language !== undefined || !partial) {
-    if (!isAudioTrackLanguage(input.language)) return { ok: false, error: 'language must be one of ' + AUDIO_TRACK_LANGUAGES.map((l) => l.code).join(', ') };
-    value.language = input.language;
+    const canonical = normalizeAudioTrackLanguage(input.language);
+    if (!canonical) return { ok: false, error: 'language must be a supported base language with an optional region or script' };
+    value.language = canonical;
   }
   if (input.label !== undefined && input.label !== null && input.label !== '') {
     if (typeof input.label !== 'string') return { ok: false, error: 'label must be text' };

@@ -21,7 +21,7 @@ const RENDITION_MASTER = `#EXTM3U
 
 const TRACKS = [
 	{ id: 'orig', language: 'ar', label: 'العربية', kind: 'original', isDefault: true },
-	{ id: 'tabc123def456', language: 'en', label: 'English', kind: 'dub', isDefault: false },
+	{ id: 'tabc123def456', language: 'en-US', label: 'English', kind: 'dub', isDefault: false },
 	{ id: 'tdesc12345678', language: 'en', label: 'English', kind: 'description', isDefault: false },
 ];
 
@@ -97,6 +97,7 @@ describe('packageMaster', () => {
 		assert.ok(media.every((l: string) => l.includes('TYPE=AUDIO') && l.includes('GROUP-ID="aud"')));
 		assert.equal(media.filter((l: string) => l.includes('DEFAULT=YES')).length, 1);
 		assert.ok(media[0].includes('DEFAULT=YES') && media[0].includes('URI="a/orig/index.m3u8"') && media[0].includes('LANGUAGE="ar"'));
+		assert.ok(media[1].includes('LANGUAGE="en-US"'));
 	});
 	it('marks audio description and never auto-selects it', () => {
 		assert.ok(media[2].includes('CHARACTERISTICS="public.accessibility.describes-video"'));

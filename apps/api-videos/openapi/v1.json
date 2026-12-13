@@ -77994,18 +77994,8 @@
                               },
                               "language": {
                                 "type": "string",
-                                "enum": [
-                                  "ar",
-                                  "en",
-                                  "ur",
-                                  "fr",
-                                  "id",
-                                  "tr",
-                                  "ms",
-                                  "bn",
-                                  "de",
-                                  "es"
-                                ]
+                                "pattern": "^[A-Za-z]{2}(?:-(?:[A-Za-z]{2}|[0-9]{3}|[A-Za-z]{4}))?$",
+                                "description": "A supported base language (ar, en, ur, fr, id, tr, ms, bn, de, es, pt, zh) with an optional region or script, e.g. en-US or zh-Hans"
                               },
                               "label": {
                                 "type": "string"
@@ -78283,18 +78273,8 @@
                 "properties": {
                   "language": {
                     "type": "string",
-                    "enum": [
-                      "ar",
-                      "en",
-                      "ur",
-                      "fr",
-                      "id",
-                      "tr",
-                      "ms",
-                      "bn",
-                      "de",
-                      "es"
-                    ]
+                    "pattern": "^[A-Za-z]{2}(?:-(?:[A-Za-z]{2}|[0-9]{3}|[A-Za-z]{4}))?$",
+                    "description": "A supported base language (ar, en, ur, fr, id, tr, ms, bn, de, es, pt, zh) with an optional region or script, e.g. en-US or zh-Hans"
                   },
                   "label": {
                     "type": "string",
@@ -78315,18 +78295,7 @@
                   },
                   "originalLanguage": {
                     "type": "string",
-                    "enum": [
-                      "ar",
-                      "en",
-                      "ur",
-                      "fr",
-                      "id",
-                      "tr",
-                      "ms",
-                      "bn",
-                      "de",
-                      "es"
-                    ],
+                    "pattern": "^[A-Za-z]{2}(?:-(?:[A-Za-z]{2}|[0-9]{3}|[A-Za-z]{4}))?$",
                     "description": "The language of the video’s own audio, when its row is created"
                   },
                   "source": {
@@ -78414,18 +78383,8 @@
                             },
                             "language": {
                               "type": "string",
-                              "enum": [
-                                "ar",
-                                "en",
-                                "ur",
-                                "fr",
-                                "id",
-                                "tr",
-                                "ms",
-                                "bn",
-                                "de",
-                                "es"
-                              ]
+                              "pattern": "^[A-Za-z]{2}(?:-(?:[A-Za-z]{2}|[0-9]{3}|[A-Za-z]{4}))?$",
+                              "description": "A supported base language (ar, en, ur, fr, id, tr, ms, bn, de, es, pt, zh) with an optional region or script, e.g. en-US or zh-Hans"
                             },
                             "label": {
                               "type": "string"
@@ -79038,18 +78997,8 @@
                 "properties": {
                   "language": {
                     "type": "string",
-                    "enum": [
-                      "ar",
-                      "en",
-                      "ur",
-                      "fr",
-                      "id",
-                      "tr",
-                      "ms",
-                      "bn",
-                      "de",
-                      "es"
-                    ]
+                    "pattern": "^[A-Za-z]{2}(?:-(?:[A-Za-z]{2}|[0-9]{3}|[A-Za-z]{4}))?$",
+                    "description": "A supported base language (ar, en, ur, fr, id, tr, ms, bn, de, es, pt, zh) with an optional region or script, e.g. en-US or zh-Hans"
                   },
                   "label": {
                     "type": "string",
@@ -79101,18 +79050,8 @@
                             },
                             "language": {
                               "type": "string",
-                              "enum": [
-                                "ar",
-                                "en",
-                                "ur",
-                                "fr",
-                                "id",
-                                "tr",
-                                "ms",
-                                "bn",
-                                "de",
-                                "es"
-                              ]
+                              "pattern": "^[A-Za-z]{2}(?:-(?:[A-Za-z]{2}|[0-9]{3}|[A-Za-z]{4}))?$",
+                              "description": "A supported base language (ar, en, ur, fr, id, tr, ms, bn, de, es, pt, zh) with an optional region or script, e.g. en-US or zh-Hans"
                             },
                             "label": {
                               "type": "string"
@@ -79390,18 +79329,8 @@
                             },
                             "language": {
                               "type": "string",
-                              "enum": [
-                                "ar",
-                                "en",
-                                "ur",
-                                "fr",
-                                "id",
-                                "tr",
-                                "ms",
-                                "bn",
-                                "de",
-                                "es"
-                              ]
+                              "pattern": "^[A-Za-z]{2}(?:-(?:[A-Za-z]{2}|[0-9]{3}|[A-Za-z]{4}))?$",
+                              "description": "A supported base language (ar, en, ur, fr, id, tr, ms, bn, de, es, pt, zh) with an optional region or script, e.g. en-US or zh-Hans"
                             },
                             "label": {
                               "type": "string"
@@ -79651,18 +79580,8 @@
                             },
                             "language": {
                               "type": "string",
-                              "enum": [
-                                "ar",
-                                "en",
-                                "ur",
-                                "fr",
-                                "id",
-                                "tr",
-                                "ms",
-                                "bn",
-                                "de",
-                                "es"
-                              ]
+                              "pattern": "^[A-Za-z]{2}(?:-(?:[A-Za-z]{2}|[0-9]{3}|[A-Za-z]{4}))?$",
+                              "description": "A supported base language (ar, en, ur, fr, id, tr, ms, bn, de, es, pt, zh) with an optional region or script, e.g. en-US or zh-Hans"
                             },
                             "label": {
                               "type": "string"

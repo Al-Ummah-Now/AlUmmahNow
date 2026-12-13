@@ -62,6 +62,9 @@ export interface AudioTracksTranslations {
     makeDefault: string;
     /** The first extra track also sets the language of the video's own audio */
     originalLanguage: string;
+    customLanguage: string;
+    languageTag: string;
+    invalidLanguageTag: string;
     submit: string;
   };
   deleteTitle: string;
@@ -135,6 +138,9 @@ export const AUDIO_TRACKS_EN: AudioTracksTranslations = {
     kind: 'Type',
     makeDefault: 'Play this track first',
     originalLanguage: 'Language of the video’s own audio',
+    customLanguage: 'Other region or script',
+    languageTag: 'Language tag',
+    invalidLanguageTag: 'Enter a supported language with an optional region or script.',
     submit: 'Add track',
   },
   deleteTitle: 'Delete this audio track?',
@@ -207,6 +213,9 @@ export const AUDIO_TRACKS_AR: AudioTracksTranslations = {
     kind: 'النوع',
     makeDefault: 'شغّل هذا المسار أولًا',
     originalLanguage: 'لغة الصوت الأصلي للمرئي',
+    customLanguage: 'منطقة أو نظام كتابة آخر',
+    languageTag: 'رمز اللغة',
+    invalidLanguageTag: 'أدخل رمز لغة مدعومة مع منطقة أو نظام كتابة اختياري.',
     submit: 'إضافة المسار',
   },
   deleteTitle: 'حذف هذا المسار الصوتي؟',

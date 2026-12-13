@@ -6,7 +6,7 @@
  * Editing: language, name and type. Not a <form>: the panel sits inside the video editor's form.
  */
 import React, { useId, useRef, useState } from 'react';
-import { AUDIO_TRACK_LANGUAGES, apiErrorMessage, defaultAudioTrackLabel, detectedStreamLanguage, AUDIO_LABEL_MAX, type AudioTrackKind, type AudioTrackLanguage, type AudioTracksTranslations, fillTemplate } from '@al-ummah/shared-types';
+import { AUDIO_TRACK_LANGUAGES, apiErrorMessage, audioTrackLanguageMeta, normalizeAudioTrackLanguage, defaultAudioTrackLabel, detectedStreamLanguage, AUDIO_LABEL_MAX, type AudioTrackKind, type AudioTrackLanguage, type AudioTracksTranslations, fillTemplate } from '@al-ummah/shared-types';
 import { Loader2, Search } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { useCreatorTermsPrompt } from '@/components/legal/useCreatorTermsPrompt';
@@ -34,7 +34,7 @@ export interface AudioTrackDialogProps {
 
 const EXTRA_KINDS: AudioTrackKind[] = ['dub', 'commentary', 'description'];
 const field = 'h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground aun-disabled-field';
-const isLanguage = (v: string | undefined): v is AudioTrackLanguage => !!v && AUDIO_TRACK_LANGUAGES.some((l) => l.code === v);
+const REGIONAL_LANGUAGES = ['en-US', 'en-GB', 'pt-BR', 'pt-PT', 'zh-Hans', 'zh-Hant', 'ar-EG'] as const; // locale-format: machine
 
 export default function AudioTrackDialog({ videoId, track, view, t, lang, spokenLanguage, onDone, onClose, onDetect }: AudioTrackDialogProps) {
   const ids = useId();
@@ -52,16 +52,18 @@ export default function AudioTrackDialog({ videoId, track, view, t, lang, spoken
   const [streamIndex, setStreamIndex] = useState<number | null>(null);
   const [language, setLanguage] = useState<AudioTrackLanguage>(track?.language ?? firstFree);
   const [label, setLabel] = useState(track?.label ?? defaultAudioTrackLabel(firstFree));
-  const [labelEdited, setLabelEdited] = useState(editing);
+  const [labelEdited, setLabelEdited] = useState(!!track && track.label !== defaultAudioTrackLabel(track.language));
+  const [customLanguage, setCustomLanguage] = useState<string | null>(null);
   const [kind, setKind] = useState<AudioTrackKind>(track?.kind ?? 'dub');
   const [makeDefault, setMakeDefault] = useState(false);
-  const [originalLanguage, setOriginalLanguage] = useState<AudioTrackLanguage>(isLanguage(spokenLanguage) ? spokenLanguage : 'ar');
+  const [originalLanguage, setOriginalLanguage] = useState<AudioTrackLanguage>(normalizeAudioTrackLanguage(spokenLanguage) ?? 'ar');
   const [busy, setBusy] = useState(false);
   const [looking, setLooking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const terms = useCreatorTermsPrompt(() => submit());
 
   const pickLanguage = (code: AudioTrackLanguage) => {
+    setCustomLanguage(null);
     setLanguage(code);
     if (!labelEdited) setLabel(defaultAudioTrackLabel(code));
   };
@@ -93,21 +95,24 @@ export default function AudioTrackDialog({ videoId, track, view, t, lang, spoken
     await onDetect();
   };
 
-  const trimmed = label.trim();
+  const selectedLanguage = customLanguage === null ? language : normalizeAudioTrackLanguage(customLanguage);
+  const automaticLabel = selectedLanguage ? defaultAudioTrackLabel(selectedLanguage) : '';
+  const trimmed = (customLanguage !== null && !labelEdited ? automaticLabel : label).trim();
   const ready =
     !busy &&
+    !!selectedLanguage &&
     trimmed.length > 0 &&
     trimmed.length <= AUDIO_LABEL_MAX &&
     (editing || (source === 'upload' ? !!file && !fileError : streamIndex !== null));
 
   const submit = async () => {
-    if (!ready) return;
+    if (!ready || !selectedLanguage) return;
     setBusy(true);
     setError(null);
     const res = editing
-      ? await updateAudioTrack(videoId, track!.id, { language, label: trimmed, ...(isOriginal ? {} : { kind }) })
+      ? await updateAudioTrack(videoId, track!.id, { language: selectedLanguage, label: trimmed, ...(isOriginal ? {} : { kind }) })
       : await addAudioTrack(videoId, {
-          language,
+          language: selectedLanguage,
           label: trimmed,
           kind,
           isDefault: makeDefault,
@@ -137,12 +142,18 @@ export default function AudioTrackDialog({ videoId, track, view, t, lang, spoken
     else onDone({ type: 'added', track: saved, ...(source === 'upload' && file ? { file } : {}) });
   };
 
-  const langOptions = AUDIO_TRACK_LANGUAGES.map((l) => (
-    <option key={l.code} value={l.code}>
-      {languageName(l.code, lang)}
-      {languageName(l.code, lang) !== l.name ? `${metaSeparator(lang, '·')}${l.name}` : ''}
-    </option>
-  ));
+  const codes = new Set<AudioTrackLanguage>([
+    ...AUDIO_TRACK_LANGUAGES.map((l) => l.code),
+    ...REGIONAL_LANGUAGES,
+    ...view.tracks.map((item) => item.language),
+    originalLanguage,
+    language,
+  ]);
+  const langOptions = Array.from(codes, (code) => {
+    const name = languageName(code, lang);
+    const own = defaultAudioTrackLabel(code);
+    return <option key={code} value={code}>{name}{name !== own ? `${metaSeparator(lang, '·')}${own}` : ''}</option>;
+  });
 
   return (
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
@@ -273,9 +284,17 @@ export default function AudioTrackDialog({ videoId, track, view, t, lang, spoken
               <label htmlFor={`${ids}-lang`} className="text-sm font-medium text-foreground">
                 {t.form.language}
               </label>
-              <select id={`${ids}-lang`} data-testid="audio-track-language" value={language} onChange={(e) => pickLanguage(e.target.value as AudioTrackLanguage)} className={field}>
+              <select id={`${ids}-lang`} data-testid="audio-track-language" value={customLanguage === null ? language : 'custom'} onChange={(e) => e.target.value === 'custom' ? setCustomLanguage('') : pickLanguage(e.target.value as AudioTrackLanguage)} className={field}>
                 {langOptions}
+                <option value="custom">{t.form.customLanguage}</option>
               </select>
+              {customLanguage !== null && (
+                <div className="space-y-1">
+                  <label htmlFor={`${ids}-tag`} className="text-sm font-medium text-foreground">{t.form.languageTag}</label>
+                  <input id={`${ids}-tag`} className={field} dir="ltr" value={customLanguage} maxLength={7} aria-invalid={!!customLanguage && !selectedLanguage} onChange={(e) => setCustomLanguage(e.target.value)} />
+                  {customLanguage && !selectedLanguage && <p className="text-sm text-muted-foreground">{t.form.invalidLanguageTag}</p>}
+                </div>
+              )}
             </div>
             <div className="space-y-1">
               <label htmlFor={`${ids}-kind`} className="text-sm font-medium text-foreground">
@@ -298,10 +317,10 @@ export default function AudioTrackDialog({ videoId, track, view, t, lang, spoken
             <input
               id={`${ids}-label`}
               data-testid="audio-track-label"
-              value={label}
+              value={customLanguage !== null && !labelEdited ? automaticLabel : label}
               maxLength={AUDIO_LABEL_MAX}
-              lang={language}
-              dir={AUDIO_TRACK_LANGUAGES.find((l) => l.code === language)?.dir ?? 'auto'}
+              lang={selectedLanguage}
+              dir={audioTrackLanguageMeta(selectedLanguage ?? language)?.dir ?? 'auto'}
               aria-describedby={`${ids}-label-hint`}
               onChange={(e) => {
                 setLabel(e.target.value);

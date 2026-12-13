@@ -2,7 +2,7 @@
  * What Studio's Audio tracks panel shows for a track and for the limit (wiki AUN-MULTI-AUDIO
  * §Studio). Pure, unit-tested in __tests__/audio-track-model.test.ts.
  */
-import { AUDIO_TRACK_EXTENSIONS, AUDIO_TRACK_MAX_BYTES, type AudioTrackState, type AudioTracksTranslations, type DetectedAudioStream, fillTemplate, formatBytes, formatNumber } from '@al-ummah/shared-types';
+import { AUDIO_TRACK_EXTENSIONS, AUDIO_TRACK_MAX_BYTES, type AudioTrackState, type AudioTracksTranslations, type DetectedAudioStream, fillTemplate, formatBytes, formatLanguageName, formatNumber } from '@al-ummah/shared-types';
 import type { AudioTracksView, StudioAudioTrack } from '@/lib/api/audio-tracks';
 
 import { joinMeta } from '@/lib/i18n/meta-separator';
@@ -57,12 +57,7 @@ export function addLimitMessage(view: Pick<AudioTracksView, 'limit'>, t: AudioTr
 
 /** A language's name in the page's language ("Arabic" / «العربية»). */
 export function languageName(code: string, pageLang: string): string {
-  try {
-    const name = new Intl.DisplayNames([pageLang], { type: 'language' }).of(code);
-    return name && name !== code ? name : code;
-  } catch {
-    return code;
-  }
+  return formatLanguageName(pageLang, code);
 }
 
 /** Why a picked file cannot be a track (null when it can). */

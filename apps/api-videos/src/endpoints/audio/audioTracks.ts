@@ -16,7 +16,7 @@
 import { Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import { featureOff } from '../../lib/features/off';
-import { FEATURE_OFF_CODE, AUDIO_TRACKS_ENTITLEMENT, AUDIO_TRACK_KINDS, AUDIO_TRACK_LANGUAGES, AUDIO_TRACK_STATES, type AudioTrack } from '@al-ummah/shared-types';
+import { FEATURE_OFF_CODE, AUDIO_TRACKS_ENTITLEMENT, AUDIO_TRACK_KINDS, AUDIO_TRACK_LANGUAGES, AUDIO_TRACK_LANGUAGE_PATTERN, normalizeAudioTrackLanguage, AUDIO_TRACK_STATES, type AudioTrack } from '@al-ummah/shared-types';
 import { AuthenticatedRoute, type AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { logger } from '../../lib/logger';
@@ -24,10 +24,12 @@ import { editableVideo } from '../captions/captionDrafts';
 import { AudioTrackError, addTrack, completeUpload, deleteTrack, requestProbe, retryTrack, studioTrack, studioView, updateTrack } from '../../lib/audio-tracks/service';
 import { enforceCreatorTerms } from '../../middleware/upload-limits';
 
-const languages = AUDIO_TRACK_LANGUAGES.map((l) => l.code) as [string, ...string[]];
+const language = z.string().regex(AUDIO_TRACK_LANGUAGE_PATTERN)
+	.describe('A supported base language (' + AUDIO_TRACK_LANGUAGES.map((l) => l.code).join(', ') + ') with an optional region or script, e.g. en-US or zh-Hans');
+const languageInput = language.refine((tag) => normalizeAudioTrackLanguage(tag) !== undefined);
 const Track = z.object({
 	id: z.string(),
-	language: z.enum(languages),
+	language,
 	label: z.string(),
 	kind: z.enum(AUDIO_TRACK_KINDS),
 	isDefault: z.boolean(),
@@ -54,7 +56,7 @@ const Err = { 'application/json': { schema: z.object({ success: z.literal(false)
 const videoParams = z.object({ videoId: Str({ description: 'Video ID' }) });
 const trackParams = z.object({ videoId: Str({ description: 'Video ID' }), trackId: Str({ description: 'Track ID' }) });
 const TrackFields = {
-	language: z.enum(languages),
+	language: languageInput,
 	label: z.string().max(60).optional().describe('Defaults to the language’s own name'),
 	kind: z.enum(AUDIO_TRACK_KINDS),
 	isDefault: z.boolean().optional(),
@@ -120,7 +122,7 @@ export class AudioTrackCreate extends AuthenticatedRoute {
 						'application/json': {
 							schema: z.object({
 								...TrackFields,
-								originalLanguage: z.enum(languages).optional().describe('The language of the video’s own audio, when its row is created'),
+								originalLanguage: languageInput.optional().describe('The language of the video’s own audio, when its row is created'),
 								source: z.union([
 									z.object({ type: z.literal('upload'), bytes: z.number().int().positive(), fileName: z.string().max(200).optional(), contentType: z.string().max(100).optional() }),
 									z.object({ type: z.literal('source_stream'), streamIndex: z.number().int().min(0) }),
