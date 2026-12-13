@@ -271,8 +271,8 @@ const iso = (ms: number | null): string | null => (ms === null ? null : new Date
 /** An export holds at most this many lines; a job with more says so in `gaps` */
 export const EXPORT_LINES = 5000;
 
-/** Everything kept about one job, whatever the page shows. */
-export async function exportJob(db: D1Database, search: D1Database | undefined, head: JobHead, now = Date.now()): Promise<JobExport> {
+/** Everything kept about one job, whatever the page shows. Ids only: an erasure cannot reach a file somebody already downloaded. */
+export async function exportJob(db: D1Database, head: JobHead, now = Date.now()): Promise<JobExport> {
   const [attempts, lines] = await db.batch([
     db.prepare('SELECT * FROM job_attempt WHERE job_id = ? ORDER BY seq').bind(head.id),
     db.prepare('SELECT * FROM job_event WHERE job_id = ? ORDER BY seq, at_ms, eid LIMIT ?').bind(head.id, EXPORT_LINES + 1),
@@ -281,12 +281,12 @@ export async function exportJob(db: D1Database, search: D1Database | undefined, 
   const all = (lines!.results ?? []) as JobEventRow[];
   const bySeq = new Map<number, JobEventRow[]>();
   for (const l of all.slice(0, EXPORT_LINES)) bySeq.set(l.seq, [...(bySeq.get(l.seq) ?? []), l]);
-  const [job] = await withNames(search, [head]);
-  const { createdAt, updatedAt, startedAt, finishedAt, nextRunAt, ...shown } = job!;
+  const [job] = await withNames(undefined, [head]);
+  const { createdAt, updatedAt, startedAt, finishedAt, nextRunAt, item, channel, ...shown } = job!;
   const rows = (attempts!.results ?? []) as JobAttemptRow[];
   return {
     exportedAt: new Date(now).toISOString(),
-    job: { ...shown, createdAt: iso(createdAt)!, updatedAt: iso(updatedAt)!, startedAt: iso(startedAt), finishedAt: iso(finishedAt), nextRunAt: iso(nextRunAt), spendUsd: head.spend / 1_000_000 },
+    job: { ...shown, item: item && { kind: item.kind, id: item.id }, channel: channel && { id: channel.id }, createdAt: iso(createdAt)!, updatedAt: iso(updatedAt)!, startedAt: iso(startedAt), finishedAt: iso(finishedAt), nextRunAt: iso(nextRunAt), spendUsd: head.spend / 1_000_000 },
     attempts: rows.map((a, i) => ({
       run: a.generation,
       attempt: a.attempt,

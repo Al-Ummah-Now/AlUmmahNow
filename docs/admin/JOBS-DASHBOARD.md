@@ -71,7 +71,7 @@ All routes are under `/api/ops/jobs` on admin-api, need `ops:read`, and answer 4
 | `GET /:id` | One job: run, links, what may be done with it |
 | `GET /:id/attempts?before=` | Attempts, newest first |
 | `GET /:id/attempts/:seq/events?after=` | One attempt's log |
-| `GET /:id/export` | The job, its attempts and its log as JSON (written to the audit log) |
+| `GET /:id/export` | The job, its attempts and its log as JSON, with ids and no titles or names (written to the audit log) |
 
 Failure rate = failed ÷ (failed + succeeded) runs of the last 24 hours. With nothing finished it is empty, not 0.
 
