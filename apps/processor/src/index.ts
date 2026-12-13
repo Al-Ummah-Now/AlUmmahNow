@@ -503,7 +503,7 @@ export function jobSourcesOf(batch: { queue?: string; messages: readonly { body:
   for (const { body } of batch.messages) {
     const name = MessageType[(body as { type?: number } | null)?.type as number] as keyof typeof MESSAGE_PIPELINES | undefined;
     const pipeline = name && MESSAGE_PIPELINES[name];
-    if (pipeline === 'captions' || pipeline === 'shorts' || pipeline === 'social' || name === 'CategorySuggest' || name === 'CategoryRelabel') dbs.add('search');
+    if (pipeline === 'captions' || pipeline === 'shorts' || pipeline === 'social' || name === 'CategorySuggest' || name === 'CategoryRelabel' || name === 'UserDataErased') dbs.add('search');
     else if (pipeline === 'review') dbs.add('reports');
   }
   return [...dbs];

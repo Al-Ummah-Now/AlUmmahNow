@@ -201,6 +201,7 @@ CREATE TABLE job_bulk (
   updated_ms INTEGER NOT NULL
 ) WITHOUT ROWID;
 CREATE INDEX idx_job_bulk_age ON job_bulk (created_ms);
+CREATE INDEX idx_job_bulk_actor ON job_bulk (actor_id);
 
 -- ── This database's own jobs ─────────────────────────────────────────────
 CREATE TABLE job_outbox (

@@ -4,10 +4,11 @@
  * batch at a time; the revision check catches a second writer all the same.
  */
 import { projectJob, readJobRow, jobSource, type JobAttemptRow, type JobEvent, type JobEventRow, type JobHead, type JobScope } from '@al-ummah/shared-types';
+import { DELETED_USER_ID } from '../moderation/reportMeta';
 import type { D1Database, D1PreparedStatement } from '../types';
 
-/** One thing to apply, in order: a change, or a source row that is gone */
-export type JobOp = { op: 'event'; event: JobEvent } | { op: 'removed'; id: string; src: string; at: number; seq: number; eid: string };
+/** One thing to apply, in order: a change, or a source row that is gone (`erase`: whatever the source's rows mean by it) */
+export type JobOp = { op: 'event'; event: JobEvent } | { op: 'removed'; id: string; src: string; at: number; seq: number; eid: string; erase?: boolean };
 
 export interface JobHint {
   id: string;
@@ -73,7 +74,7 @@ export async function applyJobOps(db: D1Database, ops: readonly JobOp[]): Promis
       const head = heads.get(id) ?? null;
       let event: JobEvent;
       if (op.op === 'removed') {
-        const means = jobSource(op.src)?.removed ?? 'keep';
+        const means = op.erase ? 'erase' : (jobSource(op.src)?.removed ?? 'keep');
         if (!head || means === 'keep') continue;
         if (means === 'erase') {
           if (changed.has(id)) {
@@ -170,7 +171,9 @@ export function outboxOps(name: string, rows: readonly OutboxRow[]): { ops: JobO
       continue;
     }
     const job = r.snap ? readJobRow(r.src, r.id, r.snap, r.at) : null;
-    if (job) ops.push({ op: 'event', event: { eid, at: r.at, seq: r.seq, job } });
+    // An erased account: its admin jobs stay at their source under a placeholder, their copies here go
+    if (job?.src === 'admin' && job.item?.kind === 'user' && job.item.id === DELETED_USER_ID) ops.push({ op: 'removed', id: job.id, src: r.src, at: r.at, seq: r.seq, eid, erase: true });
+    else if (job) ops.push({ op: 'event', event: { eid, at: r.at, seq: r.seq, job } });
     else if (!jobSource(r.src)) unread.push(r);
   }
   return { ops, unread };
