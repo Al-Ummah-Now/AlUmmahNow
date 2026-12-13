@@ -43,10 +43,15 @@ jobs:
     name: Resolve release (tag on main?)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # the main runs of this commit (reuse step)
     outputs:
       tag: ${{ steps.kind.outputs.tag }}
       production: ${{ steps.kind.outputs.production }}
       label: ${{ steps.kind.outputs.label }}
+      local_e2e_run: ${{ steps.reuse.outputs.local_e2e_run }}
+      player_e2e_run: ${{ steps.reuse.outputs.player_e2e_run }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -73,6 +78,28 @@ jobs:
         id: check
         if: steps.kind.outputs.production == 'true'
         run: node --experimental-strip-types --no-warnings scripts/release/release-tag.ts check "$GITHUB_REF_NAME" "$GITHUB_SHA"
+
+      # A tag goes on a main commit whose push runs already passed, so running the local and player
+      # suites again on the same commit costs ~5 runner-hours for no new signal. Reuse a successful
+      # push or nightly run of this exact commit on main; with none (or a re-run attempt that
+      # failed), the release runs the suite itself. Dispatch runs never count: they may filter tests.
+      - name: Main already passed this commit?
+        id: reuse
+        if: steps.kind.outputs.production == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed() {
+            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$1/runs?head_sha=$GITHUB_SHA&status=success&per_page=50" \
+              --jq '[.workflow_runs[] | select(.head_branch == "main" and (.event == "push" or .event == "schedule"))][0].html_url // empty' || true
+          }
+          local_run=$(passed local-e2e.yml); player_run=$(passed player-e2e.yml)
+          { echo "local_e2e_run=$local_run"; echo "player_e2e_run=$player_run"; } >> "$GITHUB_OUTPUT"
+          {
+            echo "### E2E on ${GITHUB_SHA::7}"
+            echo "- Local E2E: ${local_run:-no passing main run of this commit, runs here}"
+            echo "- Player E2E: ${player_run:-no passing main run of this commit, runs here}"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Changes in this release
         if: steps.kind.outputs.production == 'true'
@@ -604,6 +631,8 @@ jobs:
   local-e2e:
     name: Local E2E
     needs: resolve
+    # Skipped when main already passed this commit (resolve's reuse step).
+    if: needs.resolve.outputs.local_e2e_run == ''
     permissions:
       contents: read
       packages: read
@@ -616,6 +645,8 @@ jobs:
   player-e2e:
     name: Player E2E
     needs: resolve
+    # Skipped when main already passed this commit (resolve's reuse step).
+    if: needs.resolve.outputs.player_e2e_run == ''
     permissions:
       contents: read
       packages: read
@@ -656,8 +687,8 @@ jobs:
       always() &&
       needs.resolve.outputs.production == 'true' &&
       needs.stage.result == 'success' &&
-      needs.local-e2e.result == 'success' &&
-      needs.player-e2e.result == 'success' &&
+      (needs.local-e2e.result == 'success' || (needs.local-e2e.result == 'skipped' && needs.resolve.outputs.local_e2e_run != '')) &&
+      (needs.player-e2e.result == 'success' || (needs.player-e2e.result == 'skipped' && needs.resolve.outputs.player_e2e_run != '')) &&
       needs.secrets-stage.result == 'success' &&
       needs.secrets-production.result == 'success' &&
       (needs.stage-e2e.result == 'success' ||
