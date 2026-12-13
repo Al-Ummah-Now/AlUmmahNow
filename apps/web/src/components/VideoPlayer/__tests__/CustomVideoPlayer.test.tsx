@@ -116,8 +116,8 @@ jest.mock('@/lib/video/fallback-strategy', () => ({
 
 // Mock ErrorDisplay
 // The settings panel has its own tests and needs a full Video.js player
-const mockSettingsMenu = jest.fn((_props: { captionDownloadUrl?: (language: string) => string | null }) => null);
-jest.mock('../SettingsMenu', () => ({ SettingsMenu: (props: { captionDownloadUrl?: (language: string) => string | null }) => mockSettingsMenu(props) }));
+const mockSettingsMenu = jest.fn((_props: { captionDownloadUrl?: (language: string, label?: string) => string | null }) => null);
+jest.mock('../SettingsMenu', () => ({ SettingsMenu: (props: { captionDownloadUrl?: (language: string, label?: string) => string | null }) => mockSettingsMenu(props) }));
 
 // The features answer (useFeatures fetches it; here it is set per test)
 let mockFeatures: Record<string, boolean> = {};
@@ -640,6 +640,15 @@ describe('CustomVideoPlayer (Phase 1.4/1.5)', () => {
       await waitFor(() => expect(lastDownloadProp()).toBeDefined());
       expect(lastDownloadProp()?.('en')).toContain('/subtitles/en/download');
       expect(lastDownloadProp()?.('fr')).toBeNull();
+    });
+
+    it('with two tracks in the language, the link is the shown one\'s', async () => {
+      mockFeatures = { viewerCaptionDownload: true };
+      const two = ['creator', 'machine'].map((source) => ({ ...tracks[0], src: `${tracks[0].src}?track=${source}`, label: source === 'creator' ? 'English' : 'English (auto-translated)' }));
+      render(<CustomVideoPlayer {...defaultProps} textTracks={two} />);
+      await waitFor(() => expect(lastDownloadProp()).toBeDefined());
+      expect(lastDownloadProp()?.('en', 'English')).toContain('/download?track=creator');
+      expect(lastDownloadProp()?.('en', 'English (auto-translated)')).toContain('/download?track=machine');
     });
   });
 

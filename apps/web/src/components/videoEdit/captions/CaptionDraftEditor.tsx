@@ -11,7 +11,6 @@ import { RTL_CAPTION_LANGUAGES, type CaptionCue, fillTemplate, formatNumber } fr
 import { useLanguage } from '@/hooks/useLanguage';
 import { useFeatures } from '@/hooks/useFeatures';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { useConfirm } from '@/components/ui/confirm-dialog';
 import { reportError } from '@/lib/errors/reporter';
 import { getCaptionDraft, publishCaptionDraft, saveCaptionDraft, type CaptionDraftSummary } from '@/lib/api/caption-drafts-client';
 import QuranSpanCard from './QuranSpanCard';
@@ -61,7 +60,6 @@ export default function CaptionDraftEditor({ videoId, language, languageLabel, v
   const quranText = useFeatures().features.quranText;
   const tc = t.captions;
   const step = { step: formatNumber(lang, 0.1) };
-  const { confirm, dialog } = useConfirm();
   const [history, setHistory] = useState<History | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>('saved');
@@ -212,18 +210,7 @@ export default function CaptionDraftEditor({ videoId, language, languageLabel, v
     setNotice(null);
     try {
       if (!(await save())) return;
-      let res = await publishCaptionDraft(videoId, language, version.current);
-      if (!res.ok && res.error === 'replaces_upload') {
-        const yes = await confirm({
-          title: tc.replaceUploadTitle,
-          description: tc.replaceUploadBody.replace('{language}', languageLabel),
-          confirmLabel: tc.replace,
-          cancelLabel: t.common?.cancel ?? tc.quran.cancel,
-          danger: true,
-        });
-        if (!yes) return;
-        res = await publishCaptionDraft(videoId, language, version.current, true);
-      }
+      const res = await publishCaptionDraft(videoId, language, version.current);
       if (!res.ok) {
         if (res.error === 'draft_conflict') setSaveState('conflict');
         else {
@@ -232,7 +219,7 @@ export default function CaptionDraftEditor({ videoId, language, languageLabel, v
         }
         return;
       }
-      setNotice(tc.published);
+      setNotice(res.data.draft?.creatorTrack ? tc.publishedBeside : tc.published);
       onChanged(res.data.draft);
     } finally {
       setPublishing(false);
@@ -462,7 +449,6 @@ export default function CaptionDraftEditor({ videoId, language, languageLabel, v
             </ol>
           </div>
         )}
-        {dialog}
       </DialogContent>
     </Dialog>
   );

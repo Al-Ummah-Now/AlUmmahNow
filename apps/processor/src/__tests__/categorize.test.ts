@@ -245,6 +245,16 @@ describe('category suggestion job', () => {
     expect(prompt.messages[1].content).toContain('Captions excerpt: قال رسول الله');
   });
 
+  it('reads the creator\'s captions when the language has a machine track too', async () => {
+    const { db, env, subtitles, ai } = setup({ videos: { v1: { ...VIDEO, subtitles: [{ language: 'ar', status: 'ready' }] } } });
+    await subtitles.put('v1/ar.vtt', 'WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nنص آلي');
+    await subtitles.put('v1/ar.creator.vtt', 'WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nنص الناشر');
+    await markCategorySuggestionPending(db, { subjectId: 'v1', subjectType: 'video', reason: 'upload', now: NOW });
+    await handleCategorySuggest(videoJob(), env, logger, { lastAttempt: false, now: NOW });
+    const prompt = (ai!.run.mock.calls[0] as unknown[])[1] as { messages: Array<{ content: string }> };
+    expect(prompt.messages[1].content).toContain('Captions excerpt: نص الناشر');
+  });
+
   it('upload: low confidence writes nothing and offers the top options', async () => {
     const { db, env, videos } = setup({ ai: mockAi({ response: '{"top":[{"category":"dawah","confidence":0.4},{"category":"islamic_lectures","confidence":0.35},{"category":"fiqh","confidence":0.1}]}' }) });
     await markCategorySuggestionPending(db, { subjectId: 'v1', subjectType: 'video', reason: 'upload', now: NOW });

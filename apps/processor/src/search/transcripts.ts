@@ -11,6 +11,7 @@ import type { Logger } from '@al-ummah/logger';
 import {
   MessageType,
   TRANSCRIPT_TRACK_KEY,
+  subtitleTrackKeysByPreference,
   reportNeedsAction,
   resolveNeedsAction,
   syncTranscriptTrack,
@@ -70,7 +71,12 @@ export async function runTranscriptIndex(env: TranscriptIndexEnv, p: TranscriptI
   const db = env.SEARCH_DB as SearchDb | undefined;
   const bucket = env.subtitles as ReadBucket | undefined;
   if (!db || !bucket) throw new Error('SEARCH_DB or subtitles not bound');
-  const object = await bucket.get(`${p.videoId}/${p.language}.vtt`);
+  // One entry per language: the creator's track when the machine's is there too
+  let object: Awaited<ReturnType<ReadBucket['get']>> = null;
+  for (const key of subtitleTrackKeysByPreference(p.videoId, p.language)) {
+    object = await bucket.get(key);
+    if (object) break;
+  }
   const vtt = object ? await object.text() : null;
   // The stored file's own time when there is one: a later write always indexes over this
   const version = object?.uploaded ? Math.max(p.version, new Date(object.uploaded).getTime()) : p.version;

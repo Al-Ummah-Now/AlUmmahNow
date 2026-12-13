@@ -1,9 +1,16 @@
+import type { SubtitleTrackSource } from '@al-ummah/shared-types';
+
 /**
  * Subtitle Track Type
  */
 export interface SubtitleTrack {
   videoId: string;
   language: string;
+  /** A language can have two tracks: the creator's own and a machine one */
+  source: SubtitleTrackSource;
+  /** How a machine track was made, and whether the creator corrected it */
+  note: 'auto_translated' | 'auto_generated' | null;
+  edited: boolean;
   label: string;
   url: string;
   isDefault: boolean;

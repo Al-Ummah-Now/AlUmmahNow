@@ -152,13 +152,12 @@ describe('CaptionDraftEditor', () => {
     expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
   });
 
-  it('asks before replacing an uploaded track', async () => {
-    publishCaptionDraft.mockResolvedValueOnce({ ok: false, status: 409, error: 'replaces_upload' });
+  it('published beside the creator\'s own captions: no question, and the notice says both are there', async () => {
+    publishCaptionDraft.mockResolvedValueOnce({ ok: true, data: { draft: { ...draft, version: 3, publishedVersion: 3, track: 'machine', creatorTrack: true, cues: 3 } } });
     renderEditor();
     await loaded();
     fireEvent.click(screen.getByTestId('caption-publish'));
-    expect(await screen.findByText('Replace your uploaded subtitles?')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
-    await waitFor(() => expect(publishCaptionDraft).toHaveBeenLastCalledWith('v1', 'ar', 3, true));
+    expect(await screen.findByText(/The ones you uploaded stay first/)).toBeTruthy();
+    expect(publishCaptionDraft).toHaveBeenCalledWith('v1', 'ar', 3);
   });
 });

@@ -114,7 +114,7 @@ describe('attachExistingSidecar', () => {
 		assert.equal(h.env.MEDIA.store.size, 1);
 	});
 
-	it('keeps custom, manually selected and legacy images and reports a different caption without replacing it', async () => {
+	it('keeps custom, manually selected and legacy images and keeps a different caption of unknown origin, the import waiting beside it', async () => {
 		for (const flags of [{ thumbnailType: 'custom' }, { thumbnailType: 'auto', thumbnailSource: 'selected' }, { thumbnailType: 'auto' }, {}]) {
 			const h = harness({ ...ready, ...flags, thumbnailUrl: 'https://img/own.jpg' });
 			await h.init(thumbnail);
@@ -122,7 +122,7 @@ describe('attachExistingSidecar', () => {
 			assert.equal(h.video().thumbnailUrl, 'https://img/own.jpg');
 			assert.equal(h.env.MEDIA.store.size, 0);
 			await h.env.subtitles.put('vid-1/ar.vtt', VTT);
-			assert.equal(await attachExistingSidecar(h.env as never, h.video(), { caption: { language: 'ar', content: SRT } }, operation, ADMIN), 'differs');
+			assert.equal(await attachExistingSidecar(h.env as never, h.video(), { caption: { language: 'ar', content: SRT } }, operation, ADMIN), 'pending');
 			assert.equal(h.env.subtitles.store.get('vid-1/ar.vtt'), VTT);
 		}
 	});
@@ -151,7 +151,7 @@ describe('attachExistingSidecar', () => {
 			if (key === 'vid-1/ar.vtt') await put(key, VTT);
 			return put(key, value, options);
 		};
-		assert.equal(await attachExistingSidecar(h.env as never, h.video(), { caption: { language: 'ar', content: SRT } }, operation, ADMIN), 'differs');
+		assert.equal(await attachExistingSidecar(h.env as never, h.video(), { caption: { language: 'ar', content: SRT } }, operation, ADMIN), 'pending');
 		assert.equal(h.env.subtitles.store.get('vid-1/ar.vtt'), VTT);
 	});
 

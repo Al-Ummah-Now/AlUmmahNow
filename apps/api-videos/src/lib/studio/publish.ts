@@ -1,11 +1,13 @@
 import {
 	captionDraftKey, hasCaptionQuranMarkers, originalPartKey, sliceCaptionCueList, sliceCaptionCues,
 	studioExportFileKey, studioExportPrefix, studioExportSpecKey, studioExportSpecSchema, studioOriginalKey, studioTranscodeState,
+	subtitleTrackKey, subtitleTrackSource, subtitleVideoFields,
 	type CaptionDraft, type ShortExtractVisibility, type StudioSourceChoice, type SubtitleMetadata, type SubtitleTrack,
 	type VideoExtractedFrom, type VideoObject,
 } from '@al-ummah/shared-types';
 import type { AppContext } from '../../base';
-import { listDrafts, readTracks } from '../captions/drafts';
+import { listDrafts } from '../captions/drafts';
+import { readTracks, writeTrackFile } from '../subtitles/tracks';
 import { containsQuranText } from '../captions/sources';
 import { completeOriginal } from '../media/originals';
 import { enqueueTranscode, type MediaEnv, type MediaVideo } from '../media/r2-delivery';
@@ -107,18 +109,18 @@ async function copyShortCaptions(
 	const copiedTracks: SubtitleTrack[] = [];
 	for (const track of tracks) {
 		if (track.status && track.status !== 'ready') continue;
-		const raw = await subtitles.get(`${source.id}/${track.language}.vtt`);
+		const raw = await subtitles.get(subtitleTrackKey(source.id, track));
 		if (!raw) continue;
 		const vtt = await raw.text();
 		const sliced = sliceCaptionCues(vtt, startSec, endSec);
 		if (!sliced || !sliced.includes(' --> ')) continue;
 		const hasMarkers = hasCaptionQuranMarkers(sliced);
 		const isQtr = track.machineTranslation === true || raw.customMetadata?.qtr === '1';
-		await subtitles.put(`${newVideoId}/${track.language}.vtt`, sliced, {
-			httpMetadata: { contentType: 'text/vtt' },
+		const place = await writeTrackFile(subtitles, newVideoId, track.language, subtitleTrackSource(track), sliced, {
 			customMetadata: hasMarkers ? { quran: '1', ...(isQtr ? { qtr: '1' } : {}) } : {},
 		});
 		copiedTracks.push({
+			...place,
 			id: crypto.randomUUID(),
 			language: track.language,
 			label: track.label || service.getLanguageLabel(track.language),
@@ -150,9 +152,7 @@ async function copyShortCaptions(
 		);
 		const tracksToSave = metadata?.tracks ?? copiedTracks;
 		await new R2Repository<PublicationVideo>(c.env.videos).updateObject(newVideoId, (video) => {
-			video.subtitles = tracksToSave;
-			video.hasSubtitles = true;
-			video.subtitleLanguages = tracksToSave.map((t) => t.language);
+			Object.assign(video, subtitleVideoFields(tracksToSave));
 			video.dateModified = now;
 			return true;
 		});

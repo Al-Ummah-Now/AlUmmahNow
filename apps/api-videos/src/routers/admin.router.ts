@@ -82,7 +82,7 @@ import { enqueueNotification, type NotificationsEnv } from '../lib/notifications
 import { InitiateBodySchema, initiateUpload, type InitiateBody } from '../endpoints/video/uploadInitiate';
 import { loadChannelRecord } from '../lib/channelAccess';
 import { IMPORT_ATTACH_JOB_KIND, stageImportSidecars, validateSidecars, type AttachEnv } from '../lib/admin/importAttach';
-import { attachExistingSidecar } from '../lib/admin/importExistingSidecar';
+import { attachExistingSidecar, existingSidecarReply } from '../lib/admin/importExistingSidecar';
 import importSourcesRouter from './importSources.router';
 import { ERRORS_RETRY_SUPER_ADMIN_KINDS, getJob as getAdminJob, retryJob as retryAdminJob } from '../lib/admin/jobs';
 import { importStatus, type ImportStatusEnv } from '../lib/admin/importStatus';
@@ -620,7 +620,7 @@ app.post('/import/videos/:videoId/existing-sidecar', async (c) => {
 	switch (result) {
 		case 'video_gone': throw new admin.AdminError(404, 'video_not_found', 'The video is no longer in the channel');
 		case 'processing': throw new admin.AdminError(503, 'video_processing', 'The video needs to finish processing before its thumbnail can be added');
-		default: return ok(c, { outcome: result });
+		default: return ok(c, existingSidecarReply(result));
 	}
 });
 const importAudioInput = z.object({

@@ -14,6 +14,8 @@ const RO = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, o
 
 const videoId = z.string().min(1).max(80);
 const language = z.string().regex(/^[a-z]{2}(-[A-Za-z]{2,4})?$/).describe('Language code, e.g. ar, en, ur');
+/** A language can have two published tracks: the creator's own and an automatic one. */
+const track = z.enum(['creator', 'machine']).optional();
 /** The largest subtitle file the API takes (api-videos subtitle service). */
 export const MAX_SUBTITLE_BYTES = 1024 * 1024;
 
@@ -38,6 +40,7 @@ export const listCaptions = defineTool({
 		view: z.enum(['overview', 'subtitle', 'draft', 'translated_metadata']).optional().describe('Default: overview'),
 		language: language.optional().describe('subtitle, draft, translated_metadata'),
 		format: z.enum(['vtt', 'srt']).optional().describe('subtitle: text format (default vtt)'),
+		track: track.describe('subtitle: which track when the language has two (default: creator)'),
 		channel_id: channelIdArg,
 	}),
 	operations: ['get_SubtitlesList', 'get_CaptionDraftsList', 'get_CaptionJobsList', 'get_CaptionMinutesGet', 'get_SubtitlesDownload', 'get_CaptionDraftGet', 'get_VideoTranslatedMetadataGet'],
@@ -46,7 +49,7 @@ export const listCaptions = defineTool({
 		const id = args.video_id;
 		const view = args.view ?? 'overview';
 		if (view === 'subtitle') {
-			const text = (await api.call('get_SubtitlesDownload', { path: { videoId: id, language: need(ctx, args.language, 'language', view) }, query: { format: args.format ?? 'vtt' } })) as unknown;
+			const text = (await api.call('get_SubtitlesDownload', { path: { videoId: id, language: need(ctx, args.language, 'language', view) }, query: { format: args.format ?? 'vtt', ...(args.track ? { track: args.track } : {}) } })) as unknown;
 			return { structured: { videoId: id, language: args.language, format: args.format ?? 'vtt', text: typeof text === 'string' ? text : '' } };
 		}
 		if (view === 'draft') return { structured: { videoId: id, draft: await api.call('get_CaptionDraftGet', { path: { videoId: id, language: need(ctx, args.language, 'language', view) } }) } };
@@ -77,13 +80,14 @@ export const uploadCaptions = defineTool({
 		action: z.enum(['upload', 'set_default', 'remove', 'save_draft', 'publish_draft', 'discard_draft']),
 		video_id: videoId,
 		language,
+		track: track.describe('set_default, remove: which track when the language has two: the creator’s own or the automatic one. remove needs it then'),
 		content: z.string().max(MAX_SUBTITLE_BYTES).optional().describe('upload: the SRT, WebVTT or SBV text'),
 		format: z.enum(['srt', 'vtt', 'sbv']).optional().describe('upload: the text’s format (default: worked out from the text)'),
 		label: z.string().max(80).optional().describe('upload: the name viewers see'),
 		is_default: z.boolean().optional().describe('upload: make it the default track'),
 		base_version: z.number().int().min(1).optional().describe('save_draft, publish_draft: the draft version you read'),
 		cues: z.array(z.record(z.string(), z.unknown())).max(5000).optional().describe('save_draft: every line of the draft, edited'),
-		replace_upload: z.boolean().optional().describe('publish_draft: replace an uploaded track of this language'),
+		replace_upload: z.boolean().optional().describe('Ignored: publishing never replaces an uploaded track'),
 		channel_id: channelIdArg,
 		idempotency_key: idempotencyArg,
 	}),
@@ -93,6 +97,7 @@ export const uploadCaptions = defineTool({
 		const videoId = args.video_id;
 		const path = { videoId, language: args.language };
 		const channelId = args.channel_id;
+		const query = args.track ? { track: args.track } : undefined;
 		switch (args.action) {
 			case 'upload': {
 				const text = need(ctx, args.content, 'content', 'upload');
@@ -106,9 +111,9 @@ export const uploadCaptions = defineTool({
 				return { structured: { videoId, track: await api.call('post_SubtitlesUpload', { path: { videoId }, channelId, body: form }) } };
 			}
 			case 'set_default':
-				return { structured: { videoId, track: await api.call('put_SubtitlesSetDefault', { path, channelId }) } };
+				return { structured: { videoId, track: await api.call('put_SubtitlesSetDefault', { path, query, channelId }) } };
 			case 'remove':
-				return { structured: { videoId, removed: await api.call('delete_SubtitlesDelete', { path, channelId }) } };
+				return { structured: { videoId, removed: await api.call('delete_SubtitlesDelete', { path, query, channelId }) } };
 			case 'save_draft':
 				return {
 					structured: {
@@ -122,7 +127,7 @@ export const uploadCaptions = defineTool({
 						videoId,
 						published: await api.call('post_CaptionDraftPublish', {
 							path,
-							body: { baseVersion: need(ctx, args.base_version, 'base_version', 'publish_draft'), ...(args.replace_upload !== undefined ? { replaceUpload: args.replace_upload } : {}) },
+							body: { baseVersion: need(ctx, args.base_version, 'base_version', 'publish_draft') },
 						}),
 					},
 				};

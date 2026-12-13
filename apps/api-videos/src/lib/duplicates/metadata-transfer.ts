@@ -1,4 +1,4 @@
-import type { SubtitleMetadata, SubtitleTrack, VideoChapterData } from '@al-ummah/shared-types';
+import { subtitleTrackKey, subtitleTrackSource, subtitleVideoFields, type SubtitleMetadata, type SubtitleTrack, type VideoChapterData } from '@al-ummah/shared-types';
 import { parseChapters } from '../chapters/parser';
 import R2Repository, { CREATE_ONLY } from '../r2Repo';
 import type { EvidenceVideo } from './index-evidence';
@@ -29,8 +29,11 @@ async function metadataJournal(env: RemovalEnv, videoId: string) {
   ).bind(videoId).all<MetadataRow>()).results;
 }
 
+/** One journal row per track; a language's second track (storedAs) has its own. */
+const captionItem = (track: SubtitleTrack) => 'caption:' + track.language + (track.storedAs ? '.' + track.storedAs : '');
+
 function captionUrl(track: SubtitleTrack, keeperId: string): string {
-  const path = '/api/videos/' + encodeURIComponent(keeperId) + '/subtitles/' + encodeURIComponent(track.language);
+  const path = '/api/videos/' + encodeURIComponent(keeperId) + '/subtitles/' + encodeURIComponent(track.language) + (new URL(track.url, 'https://relative.invalid').search);
   try {
     const previous = new URL(track.url);
     if (previous.protocol === 'https:' || previous.protocol === 'http:') return previous.origin + path;
@@ -55,14 +58,16 @@ export async function transferDuplicateMetadata(env: RemovalEnv, source: Evidenc
     for (const track of source.subtitles ?? []) {
       if (track.status !== 'ready' || !/^[a-zA-Z0-9-]{1,40}$/.test(track.language) ||
         !['vtt', 'srt', 'sbv'].includes(track.format)) continue;
-      const suffixes = ['/' + track.language + '.vtt', '/original/' + track.language + '.' + track.format];
+      const suffixes = [subtitleTrackKey('', track)];
+      // The file as uploaded is the creator's
+      if (subtitleTrackSource(track) === 'creator') suffixes.push('/original/' + track.language + '.' + track.format);
       const objects: CaptionCopy['objects'] = [];
       for (const suffix of suffixes) {
         const copy = await bucket.head(source.id + suffix);
         if (copy) objects.push({ source: source.id + suffix, target: keeper.id + suffix, etag: copy.etag });
         else if (suffix === suffixes[0]) break;
       }
-      if (objects.length) await writeMetadataJournal(env, source.id, 'caption:' + track.language, {
+      if (objects.length) await writeMetadataJournal(env, source.id, captionItem(track), {
         track: { ...track, id: crypto.randomUUID(), url: captionUrl(track, keeper.id) }, objects,
       });
     }
@@ -94,14 +99,14 @@ export async function transferDuplicateMetadata(env: RemovalEnv, source: Evidenc
         const written = await bucket.put(object.target, from.body, {
           onlyIf: CREATE_ONLY,
           httpMetadata: from.httpMetadata,
-          customMetadata: { duplicateSourceEtag: object.etag, duplicateSourceVideo: source.id },
+          customMetadata: { ...from.customMetadata, duplicateSourceEtag: object.etag, duplicateSourceVideo: source.id },
         });
         if (written) object.targetEtag = written.etag;
         else complete = false;
       }
       await env.SEARCH_DB.prepare(`
         UPDATE duplicate_metadata_journal SET value_json = ? WHERE video_id = ? AND item = ?
-      `).bind(JSON.stringify(copy), source.id, 'caption:' + copy.track.language).run();
+      `).bind(JSON.stringify(copy), source.id, captionItem(copy.track)).run();
       if (complete) copied.push(copy.track);
     }
     if (copied.length) {
@@ -122,9 +127,7 @@ export async function transferDuplicateMetadata(env: RemovalEnv, source: Evidenc
       changed = true;
     }
     if (copied.length && !fresh.subtitles?.length) {
-      fresh.subtitles = copied;
-      fresh.hasSubtitles = true;
-      fresh.subtitleLanguages = copied.map(({ language }) => language);
+      Object.assign(fresh, subtitleVideoFields(copied));
       changed = true;
     }
     return changed;
@@ -145,7 +148,7 @@ export async function reverseDuplicateMetadata(env: RemovalEnv, sourceId: string
   const meta = await metadata?.getObject(keeperId + '/metadata.json');
   if (bucket && metadata) {
     for (const copy of copies) {
-      const live = meta?.tracks.find((track) => track.language === copy.track.language);
+      const live = meta?.tracks.find((track) => track.language === copy.track.language && subtitleTrackSource(track) === subtitleTrackSource(copy.track));
       if (live && JSON.stringify(live) !== JSON.stringify(copy.track)) continue;
       const objects = await Promise.all(copy.objects.map(async (object) => ({
         ...object, live: await bucket.head(object.target),
@@ -170,9 +173,7 @@ export async function reverseDuplicateMetadata(env: RemovalEnv, sourceId: string
     }
     const subtitles = fresh.subtitles?.filter((track) => !removable.has(track.id));
     if (subtitles && subtitles.length !== fresh.subtitles?.length) {
-      fresh.subtitles = subtitles;
-      fresh.subtitleLanguages = subtitles.map(({ language }) => language);
-      fresh.hasSubtitles = subtitles.length > 0;
+      Object.assign(fresh, subtitleVideoFields(subtitles));
       changed = true;
     }
     return changed;

@@ -4,7 +4,12 @@
 
 import {
   SubtitleTrack,
+  SubtitleTrackSource,
   SubtitleMetadata,
+  findSubtitleTrack,
+  preferredSubtitleTrack,
+  withSubtitleTrack,
+  withoutSubtitleTrack,
   SUPPORTED_SUBTITLE_LANGUAGES,
   MAX_SUBTITLE_FILE_SIZE,
 } from '@al-ummah/shared-types';
@@ -160,58 +165,22 @@ export class SubtitleService {
     };
   }
 
-  /**
-   * Update subtitle metadata with new track
-   * @param metadata - Existing metadata
-   * @param track - New track to add
-   * @returns Updated metadata
-   */
+  /** Adds a track, in place of the one of the same language and source (withSubtitleTrack). */
   addTrack(metadata: SubtitleMetadata, track: SubtitleTrack): SubtitleMetadata {
-    // Remove existing track for same language if present
-    const filteredTracks = metadata.tracks.filter(
-      (t) => t.language.toLowerCase() !== track.language.toLowerCase()
-    );
-
-    return {
-      ...metadata,
-      tracks: [...filteredTracks, track],
-      dateModified: new Date().toISOString(),
-    };
+    return { ...metadata, tracks: withSubtitleTrack(metadata.tracks, track), dateModified: new Date().toISOString() };
   }
 
-  /**
-   * Remove track from metadata
-   * @param metadata - Existing metadata
-   * @param language - Language code to remove
-   * @returns Updated metadata
-   */
-  removeTrack(
-    metadata: SubtitleMetadata,
-    language: string
-  ): SubtitleMetadata {
-    return {
-      ...metadata,
-      tracks: metadata.tracks.filter((t) => t.language !== language),
-      dateModified: new Date().toISOString(),
-    };
+  /** Removes one track; the language's other track stays and inherits the default. */
+  removeTrack(metadata: SubtitleMetadata, language: string, source: SubtitleTrackSource): SubtitleMetadata {
+    return { ...metadata, tracks: withoutSubtitleTrack(metadata.tracks, language, source), dateModified: new Date().toISOString() };
   }
 
-  /**
-   * Update default track
-   * @param metadata - Existing metadata
-   * @param language - Language to set as default
-   * @returns Updated metadata
-   */
-  setDefaultTrack(
-    metadata: SubtitleMetadata,
-    language: string
-  ): SubtitleMetadata {
+  /** Makes one track the video's default: the language's preferred one unless `source` names the other. */
+  setDefaultTrack(metadata: SubtitleMetadata, language: string, source?: SubtitleTrackSource): SubtitleMetadata {
+    const chosen = source ? findSubtitleTrack(metadata.tracks, language, source) : preferredSubtitleTrack(metadata.tracks, language);
     return {
       ...metadata,
-      tracks: metadata.tracks.map((t) => ({
-        ...t,
-        isDefault: t.language === language,
-      })),
+      tracks: metadata.tracks.map((t) => ({ ...t, isDefault: t === chosen })),
       dateModified: new Date().toISOString(),
     };
   }

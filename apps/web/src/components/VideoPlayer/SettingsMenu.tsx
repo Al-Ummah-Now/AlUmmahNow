@@ -24,7 +24,7 @@ import {
   captionOptions,
   currentAudioId,
   currentCaptionId,
-  currentCaptionLanguage,
+  currentCaptionTrack,
   currentQualityId,
   menuKeyAction,
   moveIndex,
@@ -119,11 +119,11 @@ export interface SettingsMenuProps {
   /** The API's audio tracks (wiki AUN-MULTI-AUDIO), in the package master's order: labels and the saved choice */
   audioTracks?: AudioTrackView[];
   /**
-   * The download URL of a caption language (the API fills Quran text at download time, with the
+   * The download URL of a caption track, by language and label (the API fills Quran text at download time, with the
    * attribution inside the file; QF 2026-11-22). Without it the captions panel offers no download.
    */
   playerCredits?: boolean;
-  captionDownloadUrl?: (language: string) => string | null;
+  captionDownloadUrl?: (language: string, label?: string) => string | null;
 }
 
 export function SettingsMenu({ player, lang, onShowShortcuts, audioTracks, captionDownloadUrl, playerCredits = true }: SettingsMenuProps) {
@@ -310,9 +310,9 @@ export function SettingsMenu({ player, lang, onShowShortcuts, audioTracks, capti
   const text = p.textTracks?.();
   const captions = captionOptions(text, t.chrome.off);
   const captionId = currentCaptionId(text);
-  // The shown track only: one video, one language per file
-  const shownLanguage = currentCaptionLanguage(text);
-  const downloadHref = shownLanguage && captionDownloadUrl ? captionDownloadUrl(shownLanguage) : null;
+  // The shown track only: one video, one track per file
+  const shown = currentCaptionTrack(text);
+  const downloadHref = shown?.language && captionDownloadUrl ? captionDownloadUrl(shown.language, shown.label) : null;
   // QF's short credit, linked, while the shown track has Quran text from QF (QF 2026-11-23)
   const credit = playerCredits && trackHasQuranCredit(showingCaptionTrack(text as unknown as ArrayLike<CreditTrackLike>))
     ? quranPlayerCredit(lang)

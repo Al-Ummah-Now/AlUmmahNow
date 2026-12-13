@@ -79882,10 +79882,13 @@
                                 "type": "string",
                                 "enum": [
                                   "none",
-                                  "machine",
-                                  "upload"
+                                  "machine"
                                 ],
-                                "description": "The live track of this language, if any"
+                                "description": "Whether the machine track of this language is live (what publishing the draft writes)"
+                              },
+                              "creatorTrack": {
+                                "type": "boolean",
+                                "description": "The creator's own track of this language is live too: it stays, and is the one picked automatically"
                               }
                             },
                             "required": [
@@ -79898,7 +79901,8 @@
                               "pendingQuran",
                               "linesNeedingReview",
                               "updatedAt",
-                              "track"
+                              "track",
+                              "creatorTrack"
                             ]
                           }
                         },
@@ -80225,10 +80229,13 @@
                           "type": "string",
                           "enum": [
                             "none",
-                            "machine",
-                            "upload"
+                            "machine"
                           ],
-                          "description": "The live track of this language, if any"
+                          "description": "Whether the machine track of this language is live (what publishing the draft writes)"
+                        },
+                        "creatorTrack": {
+                          "type": "boolean",
+                          "description": "The creator's own track of this language is live too: it stays, and is the one picked automatically"
                         },
                         "cueCount": {
                           "type": "number"
@@ -80259,6 +80266,7 @@
                         "linesNeedingReview",
                         "updatedAt",
                         "track",
+                        "creatorTrack",
                         "cueCount"
                       ]
                     }
@@ -80476,10 +80484,13 @@
                           "type": "string",
                           "enum": [
                             "none",
-                            "machine",
-                            "upload"
+                            "machine"
                           ],
-                          "description": "The live track of this language, if any"
+                          "description": "Whether the machine track of this language is live (what publishing the draft writes)"
+                        },
+                        "creatorTrack": {
+                          "type": "boolean",
+                          "description": "The creator's own track of this language is live too: it stays, and is the one picked automatically"
                         }
                       },
                       "required": [
@@ -80492,7 +80503,8 @@
                         "pendingQuran",
                         "linesNeedingReview",
                         "updatedAt",
-                        "track"
+                        "track",
+                        "creatorTrack"
                       ]
                     }
                   },
@@ -80915,7 +80927,7 @@
           "Captions"
         ],
         "summary": "Publish a caption draft as the video's track",
-        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\nPublishes `baseVersion` (409 `draft_conflict` if the draft changed). Quran the creator accepted shows the official text from Quran Foundation when served; unconfirmed suggestions show a reference with a quran.com link. 409 `replaces_upload` when a track the creator uploaded exists in that language and `replaceUpload` is not set.",
+        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\nPublishes `baseVersion` (409 `draft_conflict` if the draft changed). Quran the creator accepted shows the official text from Quran Foundation when served; unconfirmed suggestions show a reference with a quran.com link. The draft becomes the language's machine track; a track the creator uploaded in that language stays beside it.",
         "operationId": "post_CaptionDraftPublish",
         "parameters": [
           {
@@ -80950,7 +80962,8 @@
                     "minimum": 1
                   },
                   "replaceUpload": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "description": "Ignored: an uploaded track is never replaced. Older clients send it."
                   }
                 },
                 "required": [
@@ -81044,10 +81057,13 @@
                               "type": "string",
                               "enum": [
                                 "none",
-                                "machine",
-                                "upload"
+                                "machine"
                               ],
-                              "description": "The live track of this language, if any"
+                              "description": "Whether the machine track of this language is live (what publishing the draft writes)"
+                            },
+                            "creatorTrack": {
+                              "type": "boolean",
+                              "description": "The creator's own track of this language is live too: it stays, and is the one picked automatically"
                             }
                           },
                           "required": [
@@ -81060,7 +81076,8 @@
                             "pendingQuran",
                             "linesNeedingReview",
                             "updatedAt",
-                            "track"
+                            "track",
+                            "creatorTrack"
                           ]
                         },
                         "track": {}
@@ -81174,7 +81191,7 @@
             }
           },
           "409": {
-            "description": "Draft changed, or would replace an uploaded track",
+            "description": "The draft changed since it was loaded",
             "content": {
               "application/json": {
                 "schema": {
@@ -85153,7 +85170,7 @@
           "Subtitles"
         ],
         "summary": "List subtitle tracks for a video",
-        "description": "Get all available subtitle tracks for a video",
+        "description": "Get all available subtitle tracks for a video. A language has at most two: the creator's own, listed first, and a machine one, whose label says so (\"English (auto-translated)\"; `labelLocalized` in en and ar). Each track's `url` fetches that track.",
         "operationId": "get_SubtitlesList",
         "parameters": [
           {
@@ -85201,6 +85218,11 @@
                         },
                         "defaultLanguage": {
                           "type": "string"
+                        },
+                        "pending": {
+                          "type": "array",
+                          "items": {},
+                          "description": "For people who can edit the video: imported files that differ from the creator's own track, waiting for their decision (PendingSubtitle[])"
                         },
                         "restricted": {
                           "type": "boolean",
@@ -85485,6 +85507,20 @@
             "schema": {
               "type": "string",
               "enum": [
+                "creator",
+                "machine"
+              ],
+              "description": "Which track of the language: the creator's own or the machine one. Left out: the creator's, else the machine's"
+            },
+            "required": false,
+            "description": "Which track of the language: the creator's own or the machine one. Left out: the creator's, else the machine's",
+            "name": "track",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
                 "vtt",
                 "srt",
                 "sbv"
@@ -85571,7 +85607,7 @@
           "Subtitles"
         ],
         "summary": "Delete subtitle track",
-        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\nDelete a subtitle track for a specific language",
+        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\nDelete a subtitle track of a language. When the language has both the creator's track and a machine one, `track` must say which: 409 `subtitle_track_required` otherwise. The other track stays.",
         "operationId": "delete_SubtitlesDelete",
         "parameters": [
           {
@@ -85598,6 +85634,20 @@
             "description": "ISO 639-1 language code (e.g., en, ar, ur)",
             "name": "language",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "creator",
+                "machine"
+              ],
+              "description": "Which track of the language: the creator's own or the machine one. Left out: the creator's, else the machine's"
+            },
+            "required": false,
+            "description": "Which track of the language: the creator's own or the machine one. Left out: the creator's, else the machine's",
+            "name": "track",
+            "in": "query"
           },
           {
             "schema": {
@@ -85700,6 +85750,28 @@
               }
             }
           },
+          "409": {
+            "description": "The language has two tracks and `track` was not given (code subtitle_track_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "code"
+                  ]
+                }
+              }
+            }
+          },
           "500": {
             "description": "Internal server error",
             "content": {
@@ -85758,6 +85830,20 @@
             "description": "ISO 639-1 language code of the track to make default",
             "name": "language",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "creator",
+                "machine"
+              ],
+              "description": "Which track of the language: the creator's own or the machine one. Left out: the creator's, else the machine's"
+            },
+            "required": false,
+            "description": "Which track of the language: the creator's own or the machine one. Left out: the creator's, else the machine's",
+            "name": "track",
+            "in": "query"
           },
           {
             "schema": {
@@ -85944,6 +86030,20 @@
             "description": "File format",
             "name": "format",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "creator",
+                "machine"
+              ],
+              "description": "Which track of the language: the creator's own or the machine one. Left out: the creator's, else the machine's"
+            },
+            "required": false,
+            "description": "Which track of the language: the creator's own or the machine one. Left out: the creator's, else the machine's",
+            "name": "track",
+            "in": "query"
           }
         ],
         "responses": {
@@ -86001,6 +86101,390 @@
                   "required": [
                     "success",
                     "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/videos/{videoId}/subtitles/{language}/pending": {
+      "get": {
+        "tags": [
+          "Subtitles"
+        ],
+        "summary": "Download imported captions waiting for a decision",
+        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\nThe imported file as received, as an attachment.",
+        "operationId": "get_SubtitlesPendingGet",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "description": "Video ID"
+            },
+            "required": true,
+            "description": "Video ID",
+            "name": "videoId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 35,
+              "pattern": "^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+              "description": "ISO 639-1 language code (e.g., en, ar, ur)"
+            },
+            "required": true,
+            "description": "ISO 639-1 language code (e.g., en, ar, ur)",
+            "name": "language",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The imported file",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - missing or invalid authentication token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": false
+                    },
+                    "error": {
+                      "type": "string",
+                      "example": "Missing or invalid Authorization header. Expected: Bearer <token>"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed to edit this video",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        false
+                      ]
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "code"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such video (video_not_found) or no import waiting in this language (pending_subtitle_not_found)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        false
+                      ]
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "code"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Subtitles"
+        ],
+        "summary": "Keep the current captions and discard an import",
+        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\nDeletes the imported file. Importing the same text again does not bring it back.",
+        "operationId": "delete_SubtitlesPendingDismiss",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "description": "Video ID"
+            },
+            "required": true,
+            "description": "Video ID",
+            "name": "videoId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 35,
+              "pattern": "^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+              "description": "ISO 639-1 language code (e.g., en, ar, ur)"
+            },
+            "required": true,
+            "description": "ISO 639-1 language code (e.g., en, ar, ur)",
+            "name": "language",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Discarded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - missing or invalid authentication token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": false
+                    },
+                    "error": {
+                      "type": "string",
+                      "example": "Missing or invalid Authorization header. Expected: Bearer <token>"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed to edit this video",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        false
+                      ]
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "code"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such video (video_not_found) or no import waiting in this language (pending_subtitle_not_found)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        false
+                      ]
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "code"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/videos/{videoId}/subtitles/{language}/pending/accept": {
+      "post": {
+        "tags": [
+          "Subtitles"
+        ],
+        "summary": "Use imported captions as the creator's track",
+        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\nReplaces the creator's track of the language with the imported file, keeping its name and whether it is the default. A machine track of the language stays.",
+        "operationId": "post_SubtitlesPendingAccept",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "description": "Video ID"
+            },
+            "required": true,
+            "description": "Video ID",
+            "name": "videoId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 35,
+              "pattern": "^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+              "description": "ISO 639-1 language code (e.g., en, ar, ur)"
+            },
+            "required": true,
+            "description": "ISO 639-1 language code (e.g., en, ar, ur)",
+            "name": "language",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The track now in use",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "track": {}
+                      }
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - missing or invalid authentication token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": false
+                    },
+                    "error": {
+                      "type": "string",
+                      "example": "Missing or invalid Authorization header. Expected: Bearer <token>"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed to edit this video",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        false
+                      ]
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "code"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such video (video_not_found) or no import waiting in this language (pending_subtitle_not_found)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        false
+                      ]
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "code"
                   ]
                 }
               }

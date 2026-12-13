@@ -63,6 +63,10 @@ describe('transcript passages', () => {
 	it('knows a published track key from drafts and other keys', () => {
 		assert.deepEqual(transcriptTrackForKey('v1/en.vtt'), { videoId: 'v1', language: 'en' });
 		assert.deepEqual(transcriptTrackForKey('v1/pt-BR.vtt'), { videoId: 'v1', language: 'pt-BR' });
+		// A language's second track is indexed under the same language
+		assert.deepEqual(transcriptTrackForKey('v1/en.creator.vtt'), { videoId: 'v1', language: 'en' });
+		assert.deepEqual(transcriptTrackForKey('v1/en.machine.vtt'), { videoId: 'v1', language: 'en' });
+		assert.equal(transcriptTrackForKey('v1/pending/en/x.vtt'), null);
 		assert.equal(transcriptTrackForKey('v1/drafts/en.json'), null);
 		assert.equal(transcriptTrackForKey('v1/metadata.json'), null);
 		assert.equal(transcriptTrackForKey('../v1/en.vtt'), null);

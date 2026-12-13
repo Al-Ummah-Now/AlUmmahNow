@@ -4,7 +4,7 @@
  * PUT /api/videos/:videoId/subtitles/:language/default
  */
 
-import { RecordId, SubtitleLanguage } from '../../validation/identifiers';
+import { RecordId, SubtitleLanguage, SubtitleTrackParam } from '../../validation/identifiers';
 import { canOnVideo } from "../../lib/channelAccess";
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { Str } from '../../lib/chanfana-params';
@@ -14,7 +14,7 @@ import R2Repository, { rethrowBusy } from '../../lib/r2Repo';
 import { patchVideo } from '../../lib/videoWrites';
 import { SubtitleService } from '../../lib/subtitles';
 import Queue, { MessageType } from '../../lib/queue';
-import { VideoObject, SubtitleMetadata } from '@al-ummah/shared-types';
+import { findSubtitleTrack, preferredSubtitleTrack, VideoObject, SubtitleMetadata } from '@al-ummah/shared-types';
 import { logger } from '../../lib/logger';
 
 const ErrorSchema = z.object({ success: z.boolean(), error: z.string() });
@@ -33,6 +33,7 @@ export class SubtitlesSetDefault extends AuthenticatedRoute {
           videoId: RecordId.describe('Video ID'),
           language: SubtitleLanguage.describe('ISO 639-1 language code of the track to make default'),
         }),
+        query: z.object({ track: SubtitleTrackParam }),
       },
       responses: {
         '200': {
@@ -61,6 +62,7 @@ export class SubtitlesSetDefault extends AuthenticatedRoute {
     const userId = this.getUserId(c);
     const request = await this.getValidatedData<typeof this.schema>();
     const { videoId, language } = request.params;
+    const { track: source } = request.query;
 
     try {
       const subtitleService = new SubtitleService();
@@ -79,8 +81,8 @@ export class SubtitlesSetDefault extends AuthenticatedRoute {
       // Conditional writes (SCALABILITY-AUDIT AV-3)
       const metadataKey = `${videoId}/metadata.json`;
       const { data: updatedMetadata, rejected } = await new R2Repository<SubtitleMetadata>(subtitleBucket).updateObjectOrReject<true>(metadataKey, (current) => {
-        if (!current.tracks.some((t) => t.language === language)) return { reject: true };
-        Object.assign(current, subtitleService.setDefaultTrack(current, language));
+        if (!(source ? findSubtitleTrack(current.tracks, language, source) : preferredSubtitleTrack(current.tracks, language))) return { reject: true };
+        Object.assign(current, subtitleService.setDefaultTrack(current, language, source));
         return true;
       });
       if (!updatedMetadata) {

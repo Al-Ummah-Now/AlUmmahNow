@@ -94,6 +94,19 @@ describe('transcript index messages', () => {
     expect(JSON.stringify(posts)).toContain('transcript-index:v1:en');
   });
 
+  it.each([
+    ['beside the machine track', { 'v1/en.creator.vtt': 'Mine' }, 'Mine'],
+    ['when only the machine track is left', { 'v1/en.vtt': undefined, 'v1/en.machine.vtt': 'Automatic' }, 'Automatic'],
+  ])('indexes one track per language, the creator\'s first: %s', async (_name, files, text) => {
+    const e = env();
+    for (const [key, line] of Object.entries(files)) {
+      if (line) e.subtitles.store.set(key, `WEBVTT\n\n00:00:05.000 --> 00:00:07.000\n${line}\n`);
+      else e.subtitles.store.delete(key);
+    }
+    await processTranscriptIndexMessages([message()], e, ctx(), logger);
+    expect(e.SEARCH_DB.inserted().map((row) => row[3])).toEqual([text]);
+  });
+
   it('a deleted track removes its passages', async () => {
     const e = env();
     e.subtitles.store.delete('v1/en.vtt');

@@ -159,18 +159,7 @@ export default function CaptionDraftsPanel({ videoId, videoUrl, posterUrl, onPub
     setBusy(`publish-${d.language}`);
     setNotice(null);
     try {
-      let res = await publishCaptionDraft(videoId, d.language, d.version);
-      if (!res.ok && res.error === 'replaces_upload') {
-        const yes = await confirm({
-          title: tc.replaceUploadTitle,
-          description: tc.replaceUploadBody.replace('{language}', label(d.language)),
-          confirmLabel: tc.replace,
-          cancelLabel: t.common?.cancel ?? tc.quran.cancel,
-          danger: true,
-        });
-        if (!yes) return;
-        res = await publishCaptionDraft(videoId, d.language, d.version, true);
-      }
+      const res = await publishCaptionDraft(videoId, d.language, d.version);
       if (!res.ok) {
         if (res.error === 'draft_conflict') {
           setNotice(tc.conflict);
@@ -182,7 +171,7 @@ export default function CaptionDraftsPanel({ videoId, videoUrl, posterUrl, onPub
         return;
       }
       upsert(res.data.draft);
-      setNotice(tc.published);
+      setNotice(res.data.draft?.creatorTrack ? tc.publishedBeside : tc.published);
       onPublished?.();
     } finally {
       setBusy(null);

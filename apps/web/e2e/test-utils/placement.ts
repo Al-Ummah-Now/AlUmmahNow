@@ -191,6 +191,7 @@ export const SPEC_PLACEMENT: Record<string, SpecPlacement> = {
   'apps/web/e2e/release/brand-logo.spec.ts': { placement: 'local', reason: 'header logo first-paint layout' },
   'apps/web/e2e/release/bulk-rename-edit.spec.ts': { placement: 'local', reason: 'bulk upload UI + Studio bulk PATCH; encode only gates listing' },
   'apps/web/e2e/release/bulk-rename-order.spec.ts': { placement: 'local', reason: 'Studio bulk rename ordering on initiated (byte-less) records' },
+  'apps/web/e2e/release/caption-origins.player.spec.ts': { placement: 'local', reason: 'branded Chrome (the caption menu needs a playable stream); the Tools import call through the internal API beside a published machine track, both in the player menu and Studio; own creator, video and tracks' },
   'apps/web/e2e/release/caption-translation.player.spec.ts': { placement: 'local', reason: 'branded Chrome (the caption menu needs a playable stream); Studio transcript and title translation with the fixture translator and fixture Quran Foundation editions (mocked AI); own creator, grant, video and draft' },
   'apps/web/e2e/release/callback-errors.spec.ts': { placement: 'local', reason: 'web callback error handling with bogus codes; no real sign-in' },
   'apps/web/e2e/release/category-suggestions.spec.ts': { placement: 'local', reason: 'processor AI test hook (mocked) + upload form + admin accept page' },

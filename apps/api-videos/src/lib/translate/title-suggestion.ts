@@ -1,9 +1,10 @@
 import {
 	captionDraftsPrefix, captionCuesFromVtt, captionTitleExcerpt, cleanTitleExcerpt, INLINE_TRANSLATE_MODELS,
-	parseCaptionTitleReviewPair, parseTitleSuggestion, TITLE_EXCERPT_MAX, titleExcerptIssue,
-	type CaptionCue, type CaptionTitleReviewPair, type TitleSuggestion,
+	findSubtitleTrack, parseCaptionTitleReviewPair, parseTitleSuggestion, subtitleTrackKey, TITLE_EXCERPT_MAX, titleExcerptIssue,
+	type CaptionCue, type CaptionTitleReviewPair, type SubtitleTrack, type TitleSuggestion,
 } from '@al-ummah/shared-types';
-import { listDrafts, readTracks } from '../captions/drafts';
+import { listDrafts } from '../captions/drafts';
+import { readTracks } from '../subtitles/tracks';
 import R2Repository from '../r2Repo';
 import { logger } from '../logger';
 import { readCaptionSettings } from '../captions/jobs';
@@ -115,15 +116,21 @@ export async function titleCaptionSource(bucket: Pick<R2Bucket, 'get' | 'list'>,
 		.sort((a, b) => languageRank(a) - languageRank(b));
 	let shortExcerpt = '';
 	for (const language of languages) {
+		// The creator's own words, then the draft (it has their corrections), then the published machine track
 		const draft = drafts.find((d) => d.language === language);
-		const speech = draft ? speechExcerpt(draft.cues) : '';
-		if (!titleExcerptIssue(speech)) return { excerpt: speech, hasCaptions: true };
-		shortExcerpt ||= speech;
-		if (!published.some((t) => t.language === language)) continue;
-		const object = await bucket.get(`${videoId}/${language}.vtt`);
-		const excerpt = object ? speechExcerpt(captionCuesFromVtt(await object.text())) : '';
-		if (!titleExcerptIssue(excerpt)) return { excerpt, hasCaptions: true };
-		shortExcerpt ||= excerpt;
+		const trackExcerpt = async (track: SubtitleTrack | undefined) => {
+			const object = track ? await bucket.get(subtitleTrackKey(videoId, track)) : null;
+			return object ? speechExcerpt(captionCuesFromVtt(await object.text())) : '';
+		};
+		for (const read of [
+			() => trackExcerpt(findSubtitleTrack(published, language, 'creator')),
+			async () => (draft ? speechExcerpt(draft.cues) : ''),
+			() => trackExcerpt(findSubtitleTrack(published, language, 'machine')),
+		]) {
+			const excerpt = await read();
+			if (!titleExcerptIssue(excerpt)) return { excerpt, hasCaptions: true };
+			shortExcerpt ||= excerpt;
+		}
 	}
 	return { excerpt: shortExcerpt, hasCaptions: languages.length > 0 };
 }
