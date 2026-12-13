@@ -145,6 +145,7 @@ async function indexRelease(env: AdminBindings, source: ReleaseSource) {
   let products: IndexedProduct[];
   let publishedAt = source.publishedAt;
   let rollbackUrl: string | undefined;
+  let rollbackReason: string | undefined;
   let status = /rolled back/i.test(source.body) ? 'rolled-back' : source.prerelease ? 'superseded' : 'live';
   const blank = { summary: missing, highlights: [], migrations: [], deployed: [] };
 
@@ -153,7 +154,7 @@ async function indexRelease(env: AdminBindings, source: ReleaseSource) {
     if (asset !== null) {
       const parsed = releaseAsset.safeParse(JSON.parse(asset));
       if (!parsed.success || parsed.data.tag !== tag) throw new Error('Release notes asset does not match the schema or tag');
-      ({ products, publishedAt, compareUrl, rollbackUrl } = parsed.data);
+      ({ products, publishedAt, compareUrl, rollbackUrl, rollbackReason } = parsed.data);
       status = parsed.data.status ?? status;
     } else {
       if (!source.published) return;
@@ -187,7 +188,7 @@ async function indexRelease(env: AdminBindings, source: ReleaseSource) {
       .bind(`release:${repo}:${tag}:${item.product}`, JSON.stringify({ product: item.product, repo, tag, count: item.technical.length }), href, new Date().toISOString(), repo, tag, item.product);
     const store = db.prepare(`INSERT INTO release_notes (repo, tag, product, published_at, status, payload) VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT (repo, tag, product) DO UPDATE SET published_at = excluded.published_at, status = excluded.status, payload = excluded.payload`)
-      .bind(repo, tag, item.product, publishedAt, status, JSON.stringify({ ...item, githubUrl, compareUrl, rollbackUrl, historicalBody: item.summary === missing ? source.body : undefined }));
+      .bind(repo, tag, item.product, publishedAt, status, JSON.stringify({ ...item, githubUrl, compareUrl, rollbackUrl, rollbackReason, historicalBody: item.summary === missing ? source.body : undefined }));
     return announce ? [notification, store] : [store];
   });
   const results = await db.batch(statements);
@@ -213,7 +214,8 @@ export async function consumeReleaseNotes(batch: { queue: string; messages: read
       await logState(env, work, 'failed', job.attempt, reason);
       const occurredAt = new Date().toISOString();
       const event = scrubEvent({
-        app: 'admin-api', kind: 'action', ref: newErrorRef(), message: reason,
+        app: 'admin-api', kind: 'action', ref: newErrorRef(),
+        message: 'A release could not be indexed. See the job logs for details.',
         environment: env.ENVIRONMENT, occurredAt,
         action: {
           key: actionKey(job.id), title: 'Release notes could not be indexed', source: 'dlq', version: occurredAt,

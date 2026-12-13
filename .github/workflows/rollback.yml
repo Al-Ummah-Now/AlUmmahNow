@@ -83,6 +83,7 @@ jobs:
       - name: Mark affected releases rolled back
         if: always() && inputs.env == 'production' && !inputs.dry_run
         env:
+          ROLLBACK_REASON: ${{ inputs.reason }}
           GH_TOKEN: ${{ github.token }}
           ROLLBACK_RECORD: ${{ runner.temp }}/release-rollback.json
         run: |

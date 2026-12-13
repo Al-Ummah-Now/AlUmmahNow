@@ -6,6 +6,14 @@ import help from './help.en';
 
 const en = {
   releaseNotes: {
+    rollbackReason: 'Reason (English)',
+    attempts: 'Attempts {count}',
+    failedReason: 'Use Retry in Errors after automatic attempts end.',
+    retryingReason: 'It will retry automatically.',
+    nextRetry: 'Next retry',
+    logs: 'Logs',
+    jobProduct: { 'site-admin': 'Site and Admin', devices: 'Devices', android: 'Android', apple: 'Apple devices', desktop: 'Desktop', tools: 'Tools' },
+    failure: { unknown: 'The release could not be indexed.', rateLimit: 'GitHub limited requests.', upstream: 'The release source could not be reached.', invalidNotes: 'The release notes could not be read.', queue: 'The job could not be queued.' },
     "title": "Release notes",
     "intro": "See what changed in the site, admin and device apps.",
     "check": "Check now",

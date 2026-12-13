@@ -31,7 +31,7 @@ test.describe('Videos admin release notes', () => {
     await sql(`
       INSERT INTO release_notes (repo, tag, product, published_at, status, payload) VALUES
         ('AlUmmahNow', ${quote(tag)}, 'admin', ${quote(at)}, 'live', ${quote(JSON.stringify(notes))}),
-        ('AlUmmahNow', ${quote(tag)}, 'site', ${quote(at)}, 'rolled-back', ${quote(JSON.stringify(notes))}),
+        ('AlUmmahNow', ${quote(tag)}, 'site', ${quote(at)}, 'rolled-back', ${quote(JSON.stringify({ ...notes, rollbackReason: 'The release interrupted video playback.' }))}),
         ('AlUmmahNowDesktop', ${quote(tag)}, 'studio', ${quote(at)}, 'superseded', ${quote(JSON.stringify(device))});
       INSERT INTO release_notes_jobs (id, repo, tag, revision, state, attempt, reason, updated_at)
         VALUES (${quote(job)}, 'AlUmmahNow', ${quote(tag)}, 'test', 'failed', 5, 'GitHub returned HTTP 503', ${quote(at)});
@@ -113,8 +113,12 @@ test.describe('Videos admin release notes', () => {
         }
         await page.goto(`/release-notes?product=devices&repo=AlUmmahNowDesktop&app=studio&job=${encodeURIComponent(job)}#${tag}`);
         await expect(page.getByText(device.summary[locale], { exact: true })).toBeVisible();
-        await expect(page.getByText('GitHub returned HTTP 503', { exact: true }).first()).toBeVisible();
+        await expect(page.getByText(ar ? 'تعذّر الوصول إلى مصدر الإصدار.' : 'The release source could not be reached.', { exact: false })).toBeVisible();
+        await expect(page.getByText('GitHub returned HTTP 503', { exact: true })).not.toBeVisible();
         await screenshot('devices-jobs');
+        await page.getByText(ar ? 'السجلات' : 'Logs', { exact: true }).click();
+        await expect(page.getByText('GitHub returned HTTP 503', { exact: true })).toBeVisible();
+        await screenshot('job-logs');
         const search = page.getByRole('searchbox');
         await search.fill('no results ' + tag);
         await search.press('Enter');

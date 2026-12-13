@@ -1,5 +1,6 @@
 'use client';
 
+import { RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { UPDATE_CHECK_MS, UPDATE_SNOOZE_MS, visibleUpdate, type UpdateSnooze } from '@al-ummah/shared-types';
 import { versionCopy } from './copy';
@@ -71,15 +72,18 @@ export function VersionUpdateBar({ locale, stage, admin = false, showNotes = fal
 
   if (!version) return null;
   return (
-    <aside role="status" className={styles.bar}>
-      <span className={styles.message}>{copy.ready(admin ? copy.admin : copy.site)}</span>
+    <aside role="status" aria-live="polite" className={styles.bar}>
+      <div className={styles.heading}>
+        <RefreshCw aria-hidden="true" size={18} className={styles.icon} />
+        <span className={styles.message}>{copy.ready(admin ? copy.admin : copy.site)}</span>
+      </div>
       <div className={styles.actions}>
         <button type="button" className={`${styles.button} ${styles.primary}`} onClick={async () => {
           const dirty = new Event('aun:reload-request', { cancelable: true });
           const canReload = window.dispatchEvent(dirty) && !document.querySelector('[data-unsaved-changes="true"]');
           if (canReload || await confirmReload()) window.location.reload();
         }}>{copy.reload}</button>
-        {showNotes && <a className={styles.button} href={`/release-notes?product=admin#${encodeURIComponent(version)}`}>{copy.whatsNew}</a>}
+        {showNotes && <a className={`${styles.button} ${styles.outline}`} href={`/release-notes?product=admin#${encodeURIComponent(version)}`}>{copy.whatsNew}</a>}
         <button type="button" className={styles.button} onClick={() => setSnooze({ version, until: Date.now() + UPDATE_SNOOZE_MS })}>{copy.later}</button>
       </div>
     </aside>
