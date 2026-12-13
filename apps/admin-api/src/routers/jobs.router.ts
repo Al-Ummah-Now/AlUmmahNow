@@ -60,7 +60,6 @@ app.get('/summary', async (c) => {
 
 app.get('/', async (c) => ok(c, await readList(c.env.REPORTS_DB, c.env.SEARCH_DB, scopesOf(c), parseJobsQuery(c.req.query()))));
 
-const problem = (c: C, status: 400 | 403 | 404 | 409 | 422 | 429 | 503, code: string, error: string, more: Record<string, unknown> = {}) => c.json({ success: false, code, error, ...more }, status, status === 429 ? { 'Retry-After': '60' } : {});
 const accepted = (c: C, result: unknown) => c.json({ success: true, result }, 202, { 'Cache-Control': 'private, no-store' });
 const input = async (c: C): Promise<Record<string, unknown>> => {
   const value: unknown = await c.req.json().catch(() => null);
@@ -76,7 +75,7 @@ app.get('/actions', async (c) => {
   return ok(c, { on, pipelines: [...pipelines], canManage: rolesOf(c).includes('super_admin') });
 });
 app.put('/actions', async (c) => {
-  if (!rolesOf(c).includes('super_admin')) return problem(c, 403, 'forbidden', 'Super admins only');
+  if (!rolesOf(c).includes('super_admin')) return apiError(c, 403, 'forbidden');
   const { pipelines } = await input(c);
   if (!Array.isArray(pipelines) || !pipelines.every(isJobPipeline)) throw new BadJobsQuery('pipelines is not a list of pipelines');
   // In the page's order, each once
@@ -99,15 +98,15 @@ app.post('/retry-failed', async (c) => {
   const db = c.env.REPORTS_DB;
   const bulk = typeof previewId === 'string' ? await readBulk(db, previewId) : null;
   // Only who saw the count may confirm it
-  if (!bulk || bulk.actor_id !== actorOf(c)) return problem(c, 404, 'not_found', 'Count the failed jobs first');
+  if (!bulk || bulk.actor_id !== actorOf(c)) return apiError(c, 404, 'not_found');
   const view = await bulkView(db, bulk);
-  if (view.state === 'expired') return problem(c, 409, 'expired', 'This count is more than ten minutes old');
+  if (view.state === 'expired') return apiError(c, 409, 'preview_expired');
   // Asked for twice: the same run
   if (view.state !== 'preview') return accepted(c, view);
   const settings = await readActionSettings(c.env);
   if (!settings.pipelines.has(bulk.pipeline)) return refuse(c, 'pipeline_off');
-  if (!c.env.JOBS_QUEUE) return problem(c, 503, 'not_ready', 'The jobs queue is not set up here');
-  if (!bulk.total) return problem(c, 409, 'nothing_to_retry', 'No failed job here can be retried');
+  if (!c.env.JOBS_QUEUE) return apiError(c, 503, 'jobs_not_ready');
+  if (!bulk.total) return apiError(c, 409, 'jobs_none_to_retry');
   const claimed = await db.prepare("UPDATE job_bulk SET state = 'queued', updated_ms = ? WHERE id = ? AND state = 'preview'").bind(Date.now(), bulk.id).run();
   if ((claimed.meta as { changes?: number }).changes) {
     await writeAudit(db, { kind: 'job', id: `pipeline:${bulk.pipeline}`, action: 'retry-failed', actorId: actorOf(c), details: { bulkId: bulk.id, count: bulk.total, ...(bulk.channel_id ? { channelId: bulk.channel_id } : {}) } });
@@ -122,15 +121,15 @@ app.get('/retry-failed/:id', async (c) => {
 });
 
 const REFUSALS: Readonly<Record<JobActionBlock, readonly [403 | 409 | 422, string]>> = {
-  permission: [403, 'Your role may not do this'],
-  unsupported: [422, 'This job cannot be handled from here'],
-  erasure: [422, 'This job always runs to its end'],
-  state: [409, 'The job is in another state now'],
-  pending: [409, 'Another action is at work on this job'],
-  pipeline_off: [409, 'Retry and Cancel are not on for this pipeline'],
-  actions_off: [409, 'Retry and Cancel are off'],
+  permission: [403, 'forbidden'],
+  unsupported: [422, 'job_action_unsupported'],
+  erasure: [422, 'job_runs_to_end'],
+  state: [409, 'job_changed'],
+  pending: [409, 'job_in_progress'],
+  pipeline_off: [409, 'job_pipeline_off'],
+  actions_off: [409, 'job_actions_off'],
 };
-const refuse = (c: C, why: JobActionBlock) => problem(c, REFUSALS[why][0], why === 'permission' ? 'forbidden' : why, REFUSALS[why][1]);
+const refuse = (c: C, why: JobActionBlock) => apiError(c, REFUSALS[why][0], REFUSALS[why][1], { reason: why });
 
 for (const action of ['retry', 'cancel'] as const satisfies readonly JobActionName[]) {
   app.post(`/:id/${action}`, async (c) => {
@@ -142,13 +141,13 @@ for (const action of ['retry', 'cancel'] as const satisfies readonly JobActionNa
     const h = await head(c);
     if (!h) return gone(c);
     const asked = await commandByKey(db, actorOf(c), key);
-    if (asked) return asked.job_id === h.id && asked.action === action ? accepted(c, commandView(asked)) : problem(c, 409, 'key_reused', 'This Idempotency-Key was used for something else');
-    if (!c.env.JOBS_QUEUE) return problem(c, 503, 'not_ready', 'The jobs queue is not set up here');
+    if (asked) return asked.job_id === h.id && asked.action === action ? accepted(c, commandView(asked)) : apiError(c, 409, 'idempotency_conflict');
+    if (!c.env.JOBS_QUEUE) return apiError(c, 503, 'jobs_not_ready');
     const why = actionBlock(h, action, rolesOf(c), await readActionSettings(c.env), isPending(await latestCommand(db, h.id)));
     if (why) return refuse(c, why);
     // A cancel is about the run, whatever step it is at now; a retry is about the failure that was read
-    if (h.generation !== body.generation || (action === 'retry' && h.revision !== body.revision)) return problem(c, 409, 'stale', 'The job has changed since it was read', { generation: h.generation, revision: h.revision });
-    if (await tooManyCommands(db, actorOf(c))) return problem(c, 429, 'rate_limited', 'Too many actions at once. Wait a minute');
+    if (h.generation !== body.generation || (action === 'retry' && h.revision !== body.revision)) return apiError(c, 409, 'job_changed', { generation: h.generation, revision: h.revision });
+    if (await tooManyCommands(db, actorOf(c))) return apiError(c, 429, 'rate_limited', { retryAfter: 60 }, { 'Retry-After': '60' });
     const id = crypto.randomUUID();
     // Recorded before it runs: an action nobody can trace does not happen
     await writeAudit(db, { kind: 'job', id: h.id, action, actorId: actorOf(c), details: { commandId: id, pipeline: h.pipeline, kind: h.kind, state: h.state } });

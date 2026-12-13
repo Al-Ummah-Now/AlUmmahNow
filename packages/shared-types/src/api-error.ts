@@ -248,6 +248,13 @@ export const API_ERROR_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Obj
   // Duplicate management (AUN-DUPLICATES)
   invalid_cursor: { action: 'none', en: 'Reload the list to start from the beginning.', ar: 'أعد تحميل القائمة للبدء من أولها.' },
   stale_revision: { action: 'none', en: 'This changed while you were reviewing it. Reload to see the current matches.', ar: 'تغيّرت النتائج أثناء مراجعتها. أعد التحميل لرؤية النتائج الحالية.' },
+  // Jobs dashboard (docs/admin/JOBS-DASHBOARD.md)
+  job_changed: { action: 'retry', en: 'This job has changed since you opened it. It has been refreshed.', ar: 'تغيّرت هذه المهمة منذ أن فتحتها. جرى تحديثها.' },
+  job_action_unsupported: { action: 'none', en: 'This can’t be done from here for this job.', ar: 'لا يمكن القيام بهذا من هنا لهذه المهمة.' },
+  job_runs_to_end: { action: 'none', en: 'Deletions and channel transfers always run to the end.', ar: 'عمليات الحذف ونقل القنوات تستمر دائمًا حتى تنتهي.' },
+  job_pipeline_off: { action: 'none', en: 'Retry and Cancel are turned off for this pipeline.', ar: 'إعادة المحاولة والإلغاء متوقفان لمسار العمل هذا.' },
+  job_actions_off: { action: 'none', en: 'Retry and Cancel are turned off on the jobs dashboard.', ar: 'إعادة المحاولة والإلغاء متوقفان في لوحة المهام.' },
+  jobs_none_to_retry: { action: 'none', en: 'There are no failed jobs to retry here.', ar: 'لا توجد هنا مهام فاشلة لإعادة محاولتها.' },
   jobs_not_ready: { action: 'retry', en: 'The jobs dashboard isn’t ready here yet. Try again in a few minutes.', ar: 'لوحة المهام غير جاهزة بعد. حاول مرة أخرى بعد دقائق.' },
   idempotency_conflict: { action: 'none', en: 'This request key already belongs to a different action.', ar: 'مفتاح الطلب هذا مرتبط بإجراء مختلف.' },
   ineligible_selection: { action: 'none', en: 'Some of these selections can’t be removed together.', ar: 'لا يمكن إزالة بعض العناصر المحددة معًا.' },

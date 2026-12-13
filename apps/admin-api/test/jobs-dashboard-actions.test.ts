@@ -89,7 +89,7 @@ test('the same request twice is one action; a delivery that arrives twice runs o
   assert.deepEqual(again.body, first.body);
   assert.equal(h.sent.length, 1);
   assert.equal((await audits()).length, 1);
-  assert.equal((await act('caption:c1', 'cancel', { key: 'same-key-1' })).body.code, 'key_reused');
+  assert.equal((await act('caption:c1', 'cancel', { key: 'same-key-1' })).body.code, 'idempotency_conflict');
   h.sent.push(...h.sent);
   await h.deliver();
   assert.equal(calls.length, 1);
@@ -109,7 +109,7 @@ test('a delivery that died after the source took the retry does not retry the ne
 test('an action on a job that has moved on is refused, before and after it is queued', async () => {
   await captionJob('c1', 'failed');
   const stale = await act('caption:c1', 'retry', { body: { generation: 1, revision: 99 } });
-  assert.deepEqual([stale.status, stale.body.code], [409, 'stale']);
+  assert.deepEqual([stale.status, stale.body.code], [409, 'job_changed']);
   const { id } = (await act('caption:c1', 'retry')).body.result;
   await change(h.env.SEARCH_DB, 'caption_jobs', { id: 'c1' }, { status: 'queued', attempts: 0, updated_at: iso(NOW + 5000) });
   await h.deliver();
@@ -136,7 +136,7 @@ test('what may not be done says why, and nothing is queued', async () => {
     ['caption:b', 'failed', {}, 'retry', 'support', 403, 'forbidden'],
     ['admin:c', 'running', { pipeline: 'admin', kind: 'user.delete-data' }, 'cancel', 'super_admin', 422, 'erasure'],
     ['admin:d', 'running', { pipeline: 'admin', kind: 'channel.transfer' }, 'cancel', 'super_admin', 422, 'erasure'],
-    ['admin:e', 'failed', { pipeline: 'imports', kind: 'import.source-sync' }, 'retry', 'admin', 403, 'forbidden'],
+    ['admin:e', 'failed', { pipeline: 'imports', kind: 'import.source-sync' }, 'retry', 'admin', 403, 'permission'],
     ['admin:f', 'failed', { pipeline: 'admin', kind: 'csam.contain', scope: 'super' }, 'retry', 'super_admin', 422, 'unsupported'],
     ['admin:g', 'failed', { pipeline: 'admin', kind: 'csam.contain', scope: 'super' }, 'retry', 'admin', 404, 'not_found'],
     ['admin:h', 'failed', { pipeline: 'admin', kind: 'jobs.retry-failed' }, 'retry', 'super_admin', 422, 'unsupported'],
@@ -146,7 +146,7 @@ test('what may not be done says why, and nothing is queued', async () => {
   for (const [id, state, more, action, role, status, code] of cases) {
     await job(id, state, more);
     const res = await act(id, action, { role });
-    assert.deepEqual([id, res.status, res.body.code], [id, status, code]);
+    assert.deepEqual([id, res.status, res.body.reason ?? res.body.code], [id, status, code]);
   }
   assert.equal(h.sent.length, 0);
   assert.equal((await audits()).length, 0);
@@ -159,13 +159,13 @@ test('nothing runs while the switch is off or the pipeline is not chosen, and on
   const set = await h.post('/actions', { pipelines: ['social', 'media', 'media'] }, { method: 'PUT', role: 'super_admin' });
   assert.deepEqual(set.body.result, { on: true, pipelines: ['media', 'social'], canManage: true });
   assert.deepEqual((await h.get('/actions')).body.result, { on: true, pipelines: ['media', 'social'], canManage: false });
-  assert.equal((await act('caption:a', 'retry')).body.code, 'pipeline_off');
+  assert.equal((await act('caption:a', 'retry')).body.code, 'job_pipeline_off');
   assert.equal((await h.get('/caption%3Aa')).body.result.actions.retry.why, 'pipeline_off');
-  assert.equal((await h.post('/retry-failed/preview', { pipeline: 'captions' })).body.code, 'pipeline_off');
+  assert.equal((await h.post('/retry-failed/preview', { pipeline: 'captions' })).body.code, 'job_pipeline_off');
   const log = await h.env.REPORTS_DB.prepare("SELECT old_value, new_value, actor_id FROM site_settings_log WHERE key = 'jobs-dashboard-actions' ORDER BY created_at DESC, rowid DESC LIMIT 1").first<any>();
   assert.deepEqual([JSON.parse(log.old_value).pipelines.length, JSON.parse(log.new_value), log.actor_id], [16, { pipelines: ['media', 'social'] }, 'u-super_admin']);
   await turnOn(false);
-  assert.equal((await act('caption:a', 'retry')).body.code, 'actions_off');
+  assert.equal((await act('caption:a', 'retry')).body.code, 'job_actions_off');
 });
 
 test('turned off while it waited: the action is refused, not run', async () => {
@@ -275,14 +275,14 @@ test('Retry all keeps to the page’s channel and time, and to what this admin m
   await job('import_file:p', 'failed', { pipeline: 'imports', kind: 'import-file' });
   const preview = (await h.post('/retry-failed/preview', { pipeline: 'imports' })).body.result;
   assert.deepEqual([preview.count, preview.skipped], [0, { permission: 1, unsupported: 1 }]);
-  assert.equal((await h.post('/retry-failed', { previewId: preview.id })).body.code, 'nothing_to_retry');
+  assert.equal((await h.post('/retry-failed', { previewId: preview.id })).body.code, 'jobs_none_to_retry');
 });
 
 test('a count older than ten minutes is asked for again', async () => {
   await job('caption:a', 'failed');
   const { id } = (await h.post('/retry-failed/preview', { pipeline: 'captions' })).body.result;
   await h.env.REPORTS_DB.prepare('UPDATE job_bulk SET created_ms = created_ms - 660000 WHERE id = ?').bind(id).run();
-  assert.deepEqual([(await h.post('/retry-failed', { previewId: id })).body.code, h.sent.length], ['expired', 0]);
+  assert.deepEqual([(await h.post('/retry-failed', { previewId: id })).body.code, h.sent.length], ['preview_expired', 0]);
 });
 
 test('a page of a run that is delivered twice queues its jobs once', async () => {
