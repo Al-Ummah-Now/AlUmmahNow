@@ -216,6 +216,7 @@ CREATE INDEX idx_import_batches_created ON import_batches (created_at);
 CREATE INDEX idx_import_items_batch ON import_items (batch_id, created_at);
 CREATE UNIQUE INDEX idx_import_items_file ON import_items (channel_id, sha256);
 CREATE INDEX idx_import_items_video ON import_items (video_id) WHERE video_id IS NOT NULL;
+CREATE INDEX idx_job_bulk_actor ON job_bulk (actor_id);
 CREATE INDEX idx_job_bulk_age ON job_bulk (created_ms);
 CREATE INDEX idx_job_command_age ON job_command (created_ms);
 CREATE INDEX idx_job_command_bulk ON job_command (bulk_id, state) WHERE bulk_id IS NOT NULL;

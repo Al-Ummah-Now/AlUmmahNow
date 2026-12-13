@@ -75,3 +75,19 @@ for (const [src, c] of Object.entries(CASES)) {
     assert.doesNotMatch(all, /token=|files\.example|Private words/);
   });
 }
+
+test('an erased account: its finished jobs leave the dashboard when the source lets go of the name', async () => {
+  const h = await jobsHarness();
+  const row = { kind: 'user.sync-holds', target_kind: 'user', target_id: 'u-gone', created_at: T0, updated_at: T0 };
+  await put(h.env.SEARCH_DB, 'admin_jobs', { id: 'j1', ...row, status: 'succeeded', finished_at: T1 });
+  await put(h.env.SEARCH_DB, 'admin_jobs', { id: 'j2', ...row, target_id: 'u-stays', status: 'succeeded', finished_at: T1 });
+  await h.drain();
+  assert.equal((await h.heads()).length, 2);
+  // What the erasure does to the source (processor erasure/admin-history.ts), before its last change was even read
+  await change(h.env.SEARCH_DB, 'admin_jobs', { id: 'j1' }, { status: 'failed' });
+  await change(h.env.SEARCH_DB, 'admin_jobs', { id: 'j1' }, { target_id: 'deleted-user' });
+  await h.drain();
+  assert.deepEqual((await h.heads()).map((j) => j.id), ['admin:j2']);
+  const logs = JSON.stringify((await h.env.REPORTS_DB.prepare('SELECT * FROM job_event').all()).results);
+  assert.doesNotMatch(logs, /admin:j1/);
+});

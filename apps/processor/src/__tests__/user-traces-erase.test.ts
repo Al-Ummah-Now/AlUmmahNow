@@ -107,6 +107,18 @@ function seed() {
       .run(`sev_${userId}`, `tevt_${userId}`, userId, now);
     search.raw.prepare(`INSERT INTO support_finance_members (user_id, added_by, added_at) VALUES (?, 'usr_board', ?)`).run(userId, now);
   }
+  // The jobs dashboard: what each asked for there, and a cost alert sent to them
+  for (const userId of [USER, OTHER]) {
+    reports.raw
+      .prepare(`INSERT INTO job_command (id, actor_id, actor_email, idem_key, job_id, action, generation, roles, state, created_ms, updated_ms) VALUES (?, ?, 'x@example.com', 'k', 'caption:c1', 'retry', 1, '[]', 'done', 1, 1)`)
+      .run(`cmd_${userId}`, userId);
+    reports.raw
+      .prepare(`INSERT INTO job_bulk (id, actor_id, actor_email, roles, pipeline, cutoff_ms, total, state, created_ms, updated_ms) VALUES (?, ?, 'x@example.com', '[]', 'captions', 1, 1, 'done', 1, 1)`)
+      .run(`bulk_${userId}`, userId);
+    reports.raw
+      .prepare(`INSERT INTO job_head (id, scope, src, pipeline, kind, state, generation, attempt, attempt_seq, revision, created_ms, updated_ms, ord_at, ord_seq, last_eid) VALUES (?, 'admin', 'cost_mail', 'mail', 'cost-mail', 'succeeded', 1, 1, 1, 1, 1, 1, 1, 1, 'e')`)
+      .run(`cost_mail:f1|${userId}`);
+  }
   // A comp the erased user granted as staff: the grant stays, the granter becomes the placeholder
   search.raw.prepare(`UPDATE billing_subscriptions SET comp_by = ? WHERE user_id = ?`).run(USER, OTHER);
   return { reports, search };
@@ -116,7 +128,7 @@ describe('eraseUserTraces (#1059)', () => {
   it('deletes invites, error-group membership and category suggestions; anonymises error events, keeping the errors', async () => {
     const { reports, search } = seed();
     const result = await eraseUserTraces(reports, search, USER, ERASED);
-    expect(result).toEqual({ invites: 1, errorUsers: 1, errorEvents: 2, errorRefs: 1, errorDiagnostics: 1, categorySuggestions: 1, rateLimits: 3, creatorTier: 1, creatorTotals: 1, creatorTerms: 1, captionMinutes: 5, tierRequests: 2, billing: 6, support: 5, adminDeletions: 0, adminJobs: 0 });
+    expect(result).toEqual({ invites: 1, errorUsers: 1, errorEvents: 2, errorRefs: 1, errorDiagnostics: 1, categorySuggestions: 1, rateLimits: 3, creatorTier: 1, creatorTotals: 1, creatorTerms: 1, captionMinutes: 5, tierRequests: 2, billing: 6, support: 5, adminDeletions: 0, adminJobs: 0, jobActions: 2, jobs: 1 });
 
     expect(reports.raw.prepare('SELECT id FROM creator_invites ORDER BY id').all()).toEqual([{ id: 'inv_2' }]);
     // The admin Creators index keeps no row of the erased user; the other user's row and the counts stay right
@@ -169,12 +181,19 @@ describe('eraseUserTraces (#1059)', () => {
     expect(search.raw.prepare('SELECT supporter_user_id FROM support_checkouts').all()).toEqual([{ supporter_user_id: OTHER }]);
     expect(search.raw.prepare('SELECT payload FROM support_events WHERE user_id = ?').get(ERASED)).toEqual({ payload: '{}' });
     expect(search.raw.prepare('SELECT user_id FROM support_finance_members').all()).toEqual([{ user_id: OTHER }]);
+    for (const table of ['job_command', 'job_bulk']) {
+      expect(reports.raw.prepare(`SELECT actor_id, actor_email FROM ${table} ORDER BY actor_id`).all()).toEqual([
+        { actor_id: ERASED, actor_email: null },
+        { actor_id: OTHER, actor_email: 'x@example.com' },
+      ]);
+    }
+    expect(reports.raw.prepare('SELECT id FROM job_head').all()).toEqual([{ id: `cost_mail:f1|${OTHER}` }]);
   });
 
   it('is idempotent and works without the search database', async () => {
     const { reports, search } = seed();
     await eraseUserTraces(reports, search, USER, ERASED);
-    expect(await eraseUserTraces(reports, search, USER, ERASED)).toEqual({ invites: 0, errorUsers: 0, errorEvents: 0, errorRefs: 0, errorDiagnostics: 0, categorySuggestions: 0, rateLimits: 0, creatorTier: 0, creatorTotals: 0, creatorTerms: 0, captionMinutes: 0, tierRequests: 0, billing: 0, support: 0, adminDeletions: 0, adminJobs: 0 });
+    expect(await eraseUserTraces(reports, search, USER, ERASED)).toEqual({ invites: 0, errorUsers: 0, errorEvents: 0, errorRefs: 0, errorDiagnostics: 0, categorySuggestions: 0, rateLimits: 0, creatorTier: 0, creatorTotals: 0, creatorTerms: 0, captionMinutes: 0, tierRequests: 0, billing: 0, support: 0, adminDeletions: 0, adminJobs: 0, jobActions: 0, jobs: 0 });
     expect((await eraseUserTraces(reports, undefined, OTHER, ERASED)).categorySuggestions).toBe(0);
   });
 

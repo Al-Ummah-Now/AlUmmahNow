@@ -33,6 +33,10 @@
  *   row keeps the rail's payee reference (money still owed is paid out first, §9.8) under the marker.
  * - SEARCH_DB admin_deletions / admin_jobs: kept as action records, the user scrubbed to
  *   placeholders (#1253, admin-history.ts).
+ * - REPORTS_DB job_command / job_bulk (the jobs dashboard's actions, kept 30 days): the user as the
+ *   admin who asked becomes the marker, the email goes. REPORTS_DB job_head: cost alerts sent to the
+ *   user are deleted (their job id names them). Admin jobs about the user leave the dashboard when
+ *   admin-history.ts scrubs their source (admin-api lib/jobs-dashboard/store.ts).
  *
  * Idempotent: a second run changes nothing. Runs inside the UserDataErased step, so a failure retries
  * and finally dead-letters like the rest of the erasure.
@@ -61,6 +65,10 @@ export interface UserTracesResult {
   support: number;
   adminDeletions: number;
   adminJobs: number;
+  /** Retry and Cancel asked for on the jobs dashboard */
+  jobActions: number;
+  /** Dashboard jobs whose id named the user */
+  jobs: number;
 }
 
 /** The caption-minute tables keyed by the user (no foreign keys between them). */
@@ -77,7 +85,7 @@ export async function eraseUserTraces(
 ): Promise<UserTracesResult> {
   if (!userId) throw new Error('eraseUserTraces needs a user id');
   const removeKeys = IDENTIFYING_EXTRA_KEYS.map((k) => `'$.${k}'`).join(', ');
-  const [invites, errorUsers, errorEvents, errorRefs, errorDiagnostics] = await reports.batch([
+  const [invites, errorUsers, errorEvents, errorRefs, errorDiagnostics, commands, bulks, jobs] = await reports.batch([
     reports.prepare('DELETE FROM creator_invites WHERE user_id = ? RETURNING id').bind(userId),
     reports.prepare('DELETE FROM error_group_users WHERE user_key = ? RETURNING group_id').bind(userId),
     reports
@@ -88,6 +96,10 @@ export async function eraseUserTraces(
       .bind(erasedMarker, userId),
     reports.prepare('UPDATE error_refs SET user_id = ? WHERE user_id = ? RETURNING ref').bind(erasedMarker, userId),
     reports.prepare('UPDATE error_diagnostics SET user_id = ? WHERE user_id = ? RETURNING ref').bind(erasedMarker, userId),
+    // The idempotency key is unique per admin: several erased ones may have used the same
+    reports.prepare('UPDATE job_command SET actor_id = ?, actor_email = NULL, idem_key = id WHERE actor_id = ? RETURNING id').bind(erasedMarker, userId),
+    reports.prepare('UPDATE job_bulk SET actor_id = ?, actor_email = NULL WHERE actor_id = ? RETURNING id').bind(erasedMarker, userId),
+    reports.prepare("DELETE FROM job_head WHERE id >= 'cost_mail:' AND id < 'cost_mail;' AND substr(id, instr(id, '|') + 1) = ? RETURNING id").bind(userId),
   ]);
   const [suggestions, windows, leases, hits, tier, totals, terms, requests, decided, ...captions] = search
     ? await search.batch([
@@ -147,5 +159,7 @@ export async function eraseUserTraces(
     support: support.reduce((n, r) => n + count(r), 0),
     adminDeletions: history.deletions,
     adminJobs: history.jobs,
+    jobActions: count(commands) + count(bulks),
+    jobs: count(jobs),
   };
 }

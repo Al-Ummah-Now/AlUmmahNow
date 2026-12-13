@@ -24,8 +24,9 @@ BEGIN
     'finished_at', NEW.finished_at
   ), CAST(unixepoch('subsec') * 1000 AS INTEGER));
 END;
+-- A target that changes is an erased account's: the projection drops that job
 CREATE TRIGGER job_outbox_admin_changed AFTER UPDATE ON admin_jobs
-WHEN OLD.status IS NOT NEW.status OR OLD.attempts IS NOT NEW.attempts OR OLD.next_run_at IS NOT NEW.next_run_at
+WHEN OLD.status IS NOT NEW.status OR OLD.attempts IS NOT NEW.attempts OR OLD.next_run_at IS NOT NEW.next_run_at OR OLD.target_id IS NOT NEW.target_id
 BEGIN
   INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('admin', NEW.id, 'u', json_object(
     'kind', NEW.kind, 'target_kind', NEW.target_kind, 'target_id', NEW.target_id, 'status', NEW.status, 'attempts', NEW.attempts,

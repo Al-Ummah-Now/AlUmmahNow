@@ -79,6 +79,7 @@ Failure rate = failed ÷ (failed + succeeded) runs of the last 24 hours. With no
 
 - A job, its attempts and its log are dropped **30 days after it finished** (owner decision, 13 December 2026), by the daily sweep on the jobs queue. A job counts as finished when it succeeds, fails, is cancelled or is dead-lettered. Open jobs stay until they end.
 - Deleting a video or a channel for good takes its jobs with it as soon as that deletion succeeds.
+- Erasing an account takes the admin jobs about it and the cost alerts sent to it, and removes its name and email from the actions it asked for here.
 - A source row that is deleted takes its job along where the source says so (`removed: 'erase'`).
 
 ## When something breaks
