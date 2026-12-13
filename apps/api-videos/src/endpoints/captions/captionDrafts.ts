@@ -14,7 +14,7 @@
  */
 import { Enumeration, Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
-import { featureGate, captionMarkerRanges, hasCaptionQuranMarkers, onDeviceTranscriptKey, renderCaptionVtt, validateCaptionCues, validateOnDeviceTranscript, type VideoObject } from '@al-ummah/shared-types';
+import { featureGate, captionMarkerRanges, hasCaptionQuranMarkers, onDeviceTranscriptKey, renderCaptionVtt, subtitleVideoFields, validateCaptionCues, validateOnDeviceTranscript, type VideoObject } from '@al-ummah/shared-types';
 import { AuthenticatedRoute, type AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { canOnVideo } from '../../lib/channelAccess';
@@ -23,7 +23,8 @@ import { clearStudioCaptionTimingReview, patchVideo } from '../../lib/videoWrite
 import { SubtitleService } from '../../lib/subtitles';
 import Queue, { MessageType } from '../../lib/queue';
 import { logger } from '../../lib/logger';
-import { deleteDraft, fillServedTrack, listDrafts, publishDraft, readDraft, readTracks, saveDraftCues, summariseDraft } from '../../lib/captions/drafts';
+import { deleteDraft, fillServedTrack, listDrafts, publishDraft, readDraft, saveDraftCues, summariseDraft } from '../../lib/captions/drafts';
+import { readTracks } from '../../lib/subtitles/tracks';
 import { subtitleDownload, type SubtitleDownloadFormat } from '../../lib/captions/download';
 import { editionFor } from '../../lib/quran/translations';
 import { listClaims, queueClaim, reviewTranscriptKey, transcriptAvailable } from '../../lib/captions/claim';
@@ -54,7 +55,8 @@ const Summary = z.object({
 	sourceTrack: z.literal('published').optional().describe('A machine translation of the source language\'s published track, which had no draft (TA-20); no sourceVersion then'),
 	publishedVersion: z.number().optional(),
 	publishedAt: z.string().optional(),
-	track: z.enum(['none', 'machine', 'upload']).describe('The live track of this language, if any'),
+	track: z.enum(['none', 'machine']).describe('Whether the machine track of this language is live (what publishing the draft writes)'),
+	creatorTrack: z.boolean().describe('The creator\'s own track of this language is live too: it stays, and is the one picked automatically'),
 });
 const Draft = Summary.extend({
 	cues: z.array(Cue),
@@ -118,7 +120,7 @@ export class CaptionDraftsList extends AuthenticatedRoute {
 		return c.json({
 			success: true,
 			data: {
-				drafts: drafts.map((d) => summariseDraft(d, tracks.find((t) => t.language === d.language))),
+				drafts: drafts.map((d) => summariseDraft(d, tracks)),
 				claims: claims.map(({ language, status, requestedAt, error }) => ({ language, status, requestedAt, ...(error ? { error } : {}) })),
 				transcriptAvailable: transcript,
 			},
@@ -148,7 +150,7 @@ export class CaptionDraftGet extends AuthenticatedRoute {
 		const draft = validLanguage(params.language) ? await readDraft(c.env.subtitles, params.videoId, params.language) : null;
 		if (!draft) return c.json({ success: false, error: 'draft_not_found' }, 404);
 		const tracks = await readTracks(c.env.subtitles, params.videoId);
-		const summary = summariseDraft(draft, tracks.find((t) => t.language === draft.language));
+		const summary = summariseDraft(draft, tracks);
 		const hasQuran = draft.cues.some((cue) => cue.segments.some((s) => s.type === 'quran'));
 		const edition = draft.kind === 'translation' && hasQuran ? await editionFor(c.env as never, access.video.channelId, draft.language) : null;
 		return c.json({ success: true, data: { ...summary, cueCount: summary.cues, cues: draft.cues, quranEdition: edition ? { name: edition.name } : null } });
@@ -193,7 +195,7 @@ export class CaptionDraftSave extends AuthenticatedRoute {
 		const draft = (outcome as Extract<typeof outcome, { status: 'ok' }>).draft;
 		await clearStudioCaptionTimingReview(c.env.videos, params.videoId, access.video.userId);
 		const tracks = await readTracks(c.env.subtitles, params.videoId);
-		return c.json({ success: true, data: summariseDraft(draft, tracks.find((t) => t.language === draft.language)) });
+		return c.json({ success: true, data: summariseDraft(draft, tracks) });
 	}
 }
 
@@ -229,17 +231,17 @@ export class CaptionDraftPublish extends AuthenticatedRoute {
 			tags: ['Captions'],
 			summary: 'Publish a caption draft as the video\'s track',
 			description:
-				'Publishes `baseVersion` (409 `draft_conflict` if the draft changed). Quran the creator accepted shows the official text from Quran Foundation when served; unconfirmed suggestions show a reference with a quran.com link. 409 `replaces_upload` when a track the creator uploaded exists in that language and `replaceUpload` is not set.',
+				'Publishes `baseVersion` (409 `draft_conflict` if the draft changed). Quran the creator accepted shows the official text from Quran Foundation when served; unconfirmed suggestions show a reference with a quran.com link. The draft becomes the language\'s machine track; a track the creator uploaded in that language stays beside it.',
 			request: {
 				params,
-				body: { content: { 'application/json': { schema: z.object({ baseVersion: z.number().int().min(1), replaceUpload: z.boolean().optional() }) } } },
+				body: { content: { 'application/json': { schema: z.object({ baseVersion: z.number().int().min(1), replaceUpload: z.boolean().optional().describe('Ignored: an uploaded track is never replaced. Older clients send it.') }) } } },
 			},
 			responses: {
 				'200': { description: 'Published', content: { 'application/json': { schema: z.object({ success: z.literal(true), data: z.object({ draft: Summary, track: z.any() }) }) } } },
 				'400': { description: 'Nothing to publish', content: Err },
 				'403': { description: 'Not allowed', content: Err },
 				'404': { description: 'No such video or draft', content: Err },
-				'409': { description: 'Draft changed, or would replace an uploaded track', content: Err },
+				'409': { description: 'The draft changed since it was loaded', content: Err },
 			},
 		},
 		'required',
@@ -256,7 +258,6 @@ export class CaptionDraftPublish extends AuthenticatedRoute {
 			language: params.language,
 			baseVersion: body.baseVersion,
 			userId,
-			replaceUpload: body.replaceUpload === true,
 			apiBaseUrl: c.env.Audience || new URL(c.req.url).origin,
 		});
 		switch (outcome.status) {
@@ -264,16 +265,12 @@ export class CaptionDraftPublish extends AuthenticatedRoute {
 				return c.json({ success: false, error: 'draft_not_found' }, 404);
 			case 'conflict':
 				return c.json({ success: false, error: 'draft_conflict', version: (outcome as Extract<typeof outcome, { status: 'conflict' }>).version }, 409);
-			case 'replaces_upload':
-				return c.json({ success: false, error: 'replaces_upload' }, 409);
 			case 'empty':
 				return c.json({ success: false, error: 'draft_empty' }, 400);
 		}
 		const ok = outcome as Extract<typeof outcome, { status: 'ok' }>;
 		const saved = await patchVideo(new R2Repository<VideoObject>(c.env.videos), params.videoId, {
-			subtitles: ok.tracks,
-			hasSubtitles: ok.tracks.length > 0,
-			subtitleLanguages: ok.tracks.map((t) => t.language),
+			...subtitleVideoFields(ok.tracks),
 			dateModified: new Date().toISOString(),
 		}, { ownerId: access.video.userId });
 		if (saved.status !== 'ok') logger.warn('[Captions] Track published but the video record was not updated', { videoId: params.videoId, status: saved.status });
@@ -285,7 +282,7 @@ export class CaptionDraftPublish extends AuthenticatedRoute {
 			action: 'caption_publish',
 			language: params.language,
 		});
-		return c.json({ success: true, data: { draft: summariseDraft(ok.draft, ok.track), track: ok.track } });
+		return c.json({ success: true, data: { draft: summariseDraft(ok.draft, ok.tracks), track: ok.track } });
 	}
 }
 

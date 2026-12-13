@@ -5,7 +5,8 @@
 import { RecordId } from '../../validation/identifiers';
 import { Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
-import { SubtitleMetadata } from '@al-ummah/shared-types';
+import { servedTracks, readSubtitleMetadata } from '../../lib/subtitles/tracks';
+import { canOnVideo } from '../../lib/channelAccess';
 import { logger } from '../../lib/logger';
 import { OptionalAuthRoute, AppContext } from '../../base';
 import { loadVideoRecord, videoReadAccess, VIDEO_NOT_FOUND } from '../../lib/videoReadAccess';
@@ -14,7 +15,7 @@ export class SubtitlesList extends OptionalAuthRoute {
   schema = {
     tags: ['Subtitles'],
     summary: 'List subtitle tracks for a video',
-    description: 'Get all available subtitle tracks for a video',
+    description: 'Get all available subtitle tracks for a video. A language has at most two: the creator\'s own, listed first, and a machine one, whose label says so ("English (auto-translated)"; `labelLocalized` in en and ar). Each track\'s `url` fetches that track.',
     request: {
       headers: z.object({
           channelId: z.string().optional().nullable(),
@@ -33,6 +34,7 @@ export class SubtitlesList extends OptionalAuthRoute {
               data: z.object({
                 tracks: z.array(z.any()), // SubtitleTrack[]
                 defaultLanguage: z.string().optional(),
+                pending: z.array(z.any()).optional().describe('For people who can edit the video: imported files that differ from the creator\'s own track, waiting for their decision (PendingSubtitle[])'),
                 restricted: z.boolean().describe('True when the video is not open to anyone: each track must be fetched with the viewer\'s token'),
               }),
             }),
@@ -82,12 +84,11 @@ export class SubtitlesList extends OptionalAuthRoute {
       const subtitleBucket = c.env.subtitles;
 
       // Load subtitle metadata
-      const metadataKey = `${videoId}/metadata.json`;
-      const metadataObject = await subtitleBucket.get(metadataKey);
+      const metadata = await readSubtitleMetadata(subtitleBucket, videoId);
 
       // No subtitles is a normal state for a video - return an empty list so
       // players can request this unconditionally without error noise.
-      if (!metadataObject) {
+      if (!metadata) {
         return c.json({
           success: true,
           data: {
@@ -98,17 +99,19 @@ export class SubtitlesList extends OptionalAuthRoute {
         });
       }
 
-      const metadata = (await metadataObject.json()) as SubtitleMetadata;
-
       // Find default language
       const defaultTrack = metadata.tracks.find((t) => t.isDefault);
       const defaultLanguage = defaultTrack?.language;
 
+      const userId = this.getUserId(c);
+      const pending = metadata.pending?.length && userId && (await canOnVideo(c.env as never, video as never, userId, 'video.edit')) ? metadata.pending : undefined;
+
       return c.json({
         success: true,
         data: {
-          tracks: metadata.tracks,
+          tracks: servedTracks(metadata.tracks),
           defaultLanguage,
+          ...(pending ? { pending } : {}),
           restricted,
         },
       });

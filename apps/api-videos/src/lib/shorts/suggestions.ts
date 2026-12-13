@@ -18,8 +18,11 @@ import {
 	SHORT_MAX_SECONDS,
 	SHORT_SUGGEST_PROMPT_VERSION,
 	captionDraftKey,
+	findSubtitleTrack,
 	isMediaRev,
 	isShortSuggestionRunActive,
+	preferredSubtitleTrack,
+	subtitleTrackKey,
 	shortSuggestMinutes,
 	shortsAudioPrefix,
 	shortsAudioProfileKey,
@@ -41,6 +44,7 @@ import {
 	type ShortSuggestionView,
 	type ShortsSuggestPayload,
 	type SubtitleMetadata,
+	type SubtitleTrack,
 	type SwitchesEnv,
 	type VideoObject,
 } from '@al-ummah/shared-types';
@@ -217,7 +221,8 @@ async function readJson<T>(bucket: Bucket | undefined, key: string): Promise<T |
 
 /**
  * The transcript a run reads (§5.1), all free: the source-language draft (newest, with the
- * creator's corrections and Quran spans), else a published track that is not a machine
+ * creator's corrections and Quran spans) unless the creator has a track of their own in that
+ * language, which always wins over machine text; else a published track that is not a machine
  * translation, else the review transcript while the review media still hold it. The video's
  * language first, then Arabic, then English, then any other.
  */
@@ -227,18 +232,23 @@ export async function resolveSuggestTranscript(env: ShortSuggestionsEnv, video: 
 	const preferred = [video.language, 'ar', 'en'].filter((l): l is string => typeof l === 'string' && LANGUAGE.test(l));
 	const sourceTracks = tracks.filter((t) => t.status === 'ready' && !t.machineTranslation && LANGUAGE.test(t.language));
 	const languages = [...new Set([...preferred, ...sourceTracks.map((t) => t.language)])];
+	const published = async (track: SubtitleTrack | undefined): Promise<SuggestTranscript | null> => {
+		if (!track) return null;
+		const key = subtitleTrackKey(video.id, track);
+		const exists = subtitles?.head ? await subtitles.head(key) : await subtitles?.get(key);
+		return exists ? { source: 'published', language: track.language, key, hash: await sha256(`published|${track.language}|${track.version ?? ''}|${track.uploadedAt}|${track.fileSize}|v${SHORT_SUGGEST_PROMPT_VERSION}`) } : null;
+	};
 	for (const language of languages) {
 		const draft = await readJson<CaptionDraft>(subtitles, captionDraftKey(video.id, language)).catch(() => null);
 		if (draft && draft.kind === 'source' && draft.cues?.length) {
+			const own = await published(findSubtitleTrack(sourceTracks, language, 'creator'));
+			if (own) return own;
 			return { source: 'draft', language, key: captionDraftKey(video.id, language), hash: await sha256(`draft|${language}|${draft.version}|${draft.updatedAt}|v${SHORT_SUGGEST_PROMPT_VERSION}`) };
 		}
 	}
 	for (const language of languages) {
-		const track = sourceTracks.find((t) => t.language === language);
-		if (!track) continue;
-		const key = `${video.id}/${language}.vtt`;
-		const exists = subtitles?.head ? await subtitles.head(key) : await subtitles?.get(key);
-		if (exists) return { source: 'published', language, key, hash: await sha256(`published|${language}|${track.version ?? ''}|${track.uploadedAt}|${track.fileSize}|v${SHORT_SUGGEST_PROMPT_VERSION}`) };
+		const found = await published(preferredSubtitleTrack(sourceTracks, language));
+		if (found) return found;
 	}
 	const review = reviewTranscriptKey(video as never);
 	const media = env.MEDIA_PRIVATE as Bucket | undefined;

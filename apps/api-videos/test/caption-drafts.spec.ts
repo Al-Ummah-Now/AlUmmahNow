@@ -316,15 +316,19 @@ describe('caption drafts', () => {
 		assert.ok(!vtt.includes('quran.foundation'), 'no Quran text shown, so no attribution');
 	});
 
-	it('an uploaded track of the language is replaced only when asked; a stale publish is refused', async () => {
+	it('an uploaded track of the language stays beside the published one; a stale publish is refused', async () => {
 		const e = env({ track: 'upload' });
+		await e.subtitles.put('v1/ar.vtt', 'WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nملفي\n');
 		const stale = await app().request('/api/videos/v1/captions/drafts/ar/publish', json('POST', { baseVersion: 5 }), e as never);
 		assert.equal(stale.status, 409);
-		const refused = await app().request('/api/videos/v1/captions/drafts/ar/publish', json('POST', { baseVersion: 1 }), e as never);
-		assert.deepEqual([refused.status, ((await refused.json()) as any).error], [409, 'replaces_upload']);
-		const ok = await app().request('/api/videos/v1/captions/drafts/ar/publish', json('POST', { baseVersion: 1, replaceUpload: true }), e as never);
+		const ok = await app().request('/api/videos/v1/captions/drafts/ar/publish', json('POST', { baseVersion: 1 }), e as never);
 		assert.equal(ok.status, 200);
-		assert.equal(((await ok.json()) as any).data.track.origin, 'machine');
+		const { draft: summary, track } = ((await ok.json()) as any).data;
+		assert.deepEqual([track.origin, track.storedAs, summary.track, summary.creatorTrack], ['machine', 'machine', 'machine', true]);
+		assert.match(e.subtitles.store.get('v1/ar.vtt')!, /ملفي/);
+		assert.match(e.subtitles.store.get('v1/ar.machine.vtt')!, /قال الشيخ/);
+		assert.deepEqual(e.videos.read('v1').subtitles.map((t: any) => t.id === 't0' ? 'creator' : t.origin), ['creator', 'machine']);
+		assert.deepEqual(e.videos.read('v1').subtitleLanguages, ['ar']);
 	});
 
 	it('deleting a draft removes it and its published copies; the live track stays', async () => {

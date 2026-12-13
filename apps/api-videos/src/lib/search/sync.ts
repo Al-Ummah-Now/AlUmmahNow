@@ -417,7 +417,7 @@ function wrapProfiles(bucket: R2Bucket, ctx: RepairContext): R2Bucket {
 }
 
 /**
- * Published caption tracks (`{videoId}/{language}.vtt` in the subtitles bucket): after a put or a
+ * Published caption tracks (`{videoId}/{language}.vtt`, `.creator.vtt`, `.machine.vtt` in the subtitles bucket): after a put or a
  * delete the processor rebuilds that track's transcript passages (MessageType.TranscriptIndexSync,
  * search/transcripts.ts) with the queue's retries. Drafts and other keys are ignored. The message
  * is sent after the write, outside the response: a send that fails is logged, and the next write

@@ -3,6 +3,7 @@ import {
   captionAcceptedRecitationSpans,
   QURAN_CREDIT,
   QURAN_FOUNDATION_URL,
+  subtitleTrackKey,
   type CaptionRecitationSpan,
   type VideoObject,
   type VideoRecitationMetadata,
@@ -12,7 +13,7 @@ import { AuthenticatedRoute, OptionalAuthRoute, type AppContext } from '../../ba
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { Str } from '../../lib/chanfana-params';
 import { loadVideoRecord, videoReadAccess, VIDEO_NOT_FOUND } from '../../lib/videoReadAccess';
-import { readTracks } from '../../lib/captions/drafts';
+import { readTracks } from '../../lib/subtitles/tracks';
 import { featureOff, quranTextAvailable } from '../../lib/features';
 import { apiError } from '../../lib/api-error';
 import { editableVideo } from '../captions/captionDrafts';
@@ -91,7 +92,7 @@ export class VideoRecitationGet extends OptionalAuthRoute {
       .filter((track) => (track.origin === 'machine' || track.origin === 'machine_edited') && track.status === 'ready')
       .sort((a, b) => a.language.localeCompare(b.language))
       .slice(0, TRACK_READ_MAX);
-    const files = await Promise.all(tracks.map((track) => c.env.subtitles.get(`${path.videoId}/${track.language}.vtt`).catch(() => null)));
+    const files = await Promise.all(tracks.map((track) => c.env.subtitles.get(subtitleTrackKey(path.videoId, track)).catch(() => null)));
     const texts = await Promise.all(files.map((file) => (file ? file.text().catch(() => '') : Promise.resolve(''))));
     const spans = dedupe(texts.flatMap((vtt) => captionAcceptedRecitationSpans(vtt)));
     c.header('Cache-Control', access === 'anyone' ? 'public, max-age=60' : 'private, no-store');

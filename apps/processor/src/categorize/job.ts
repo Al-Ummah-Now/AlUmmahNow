@@ -32,6 +32,7 @@ import {
   parseOptions,
   recordCategorySuggestionResult,
   resolveCategorizeConfig,
+  subtitleTrackKeysByPreference,
   syncSearchDocument,
   testHookScores,
   vttToText,
@@ -133,7 +134,11 @@ async function readCaptions(bucket: CasBucket | undefined, video: StoredVideo, l
   const parts: string[] = [];
   for (const language of languages) {
     try {
-      const object = await bucket.get(`${video.id}/${language}.vtt`);
+      let object: Awaited<ReturnType<CasBucket['get']>> = null;
+      for (const key of subtitleTrackKeysByPreference(video.id as string, language)) {
+        object = await bucket.get(key);
+        if (object) break;
+      }
       if (object) parts.push(vttToText((await object.text()).slice(0, CAPTION_READ_CHARS)));
     } catch (error) {
       logger.warn('[Categorize] Captions unreadable; classifying without them', { videoId: video.id, language, error: error instanceof Error ? error.message : String(error) });

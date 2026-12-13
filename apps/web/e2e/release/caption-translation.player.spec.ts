@@ -8,7 +8,7 @@
  * confirm; the English draft appears labelled "Machine translation from Arabic". Published, the
  * served English track gives the Quran span in the channel's Quran Foundation edition (the default,
  * Saheeh International) with its name, never machine-translated, and the watch page's caption menu
- * lists it as a machine translation. The title's Translate button fills the Arabic title with a
+ * lists it as auto-translated. The title's Translate button fills the Arabic title with a
  * suggestion to review. A viewer of the other language sees the title auto-translated, labelled, with
  * "Show original" (O6); the English page shows the creator's title.
  * Everything is this spec's own, removed by the data scope afterwards.
@@ -26,7 +26,7 @@ test.use({ trace: 'off' });
 const LOCALES: Locale[] = ['en', 'ar'];
 const LOCAL_CONTROL = process.env.LOCAL_STACK_CONTROL_URL || 'http://127.0.0.1:3190';
 const MACHINE_FROM: Record<Locale, string> = { en: 'Machine translation from Arabic', ar: 'ترجمة آلية من العربية' };
-const MACHINE_LABEL: Record<Locale, string> = { en: 'machine translation', ar: 'ترجمة آلية' };
+const MACHINE_LABEL: Record<Locale, string> = { en: 'auto-translated', ar: 'ترجمة آلية' };
 const REVIEW_HINT: Record<Locale, string> = { en: 'Machine translation: review it before saving.', ar: 'ترجمة آلية: راجعها قبل الحفظ.' };
 
 async function stackSql(sql: string): Promise<void> {
@@ -118,7 +118,7 @@ test.describe('caption and title translation', () => {
         const usage = (await (await apiFetch(creator.user, '/api/translate/usage')).json()) as { data?: { enabled?: boolean; fairUse?: { used?: number } } };
         expect(usage.data).toMatchObject({ enabled: true, fairUse: { used: 1 } });
 
-        // Viewers: the caption menu names the machine translation
+        // Viewers: the caption menu says the track is auto-translated
         await gotoSettled(page, `${target().web}/${locale}/video/${video.id}`);
         // The player's own Settings → Captions menu lists the track with the label
         const label = locale === 'ar' ? `الإنجليزية (${MACHINE_LABEL.ar})` : `English (${MACHINE_LABEL.en})`;

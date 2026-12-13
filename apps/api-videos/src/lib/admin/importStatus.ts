@@ -16,6 +16,7 @@ import {
 	CAPTION_JOB_TERMINAL,
 	captionDraftsPrefix,
 	IMPORT_SIDECAR_PARTS,
+	preferredSubtitleTrack,
 	type AdminImportItemStatus,
 	type AdminJob,
 	type CaptionJobError,
@@ -27,7 +28,7 @@ import {
 	type VideoObject,
 } from '@al-ummah/shared-types';
 import R2Repository from '../r2Repo';
-import { readTracks } from '../captions/drafts';
+import { readTracks } from '../subtitles/tracks';
 import { toJob } from './jobs';
 import { logger } from '../logger';
 
@@ -111,7 +112,8 @@ export async function importStatus(env: ImportStatusEnv, queries: ImportStatusQu
 					}),
 					draftLanguages(env.subtitles, videoId).catch(() => [] as string[]),
 				]);
-				const trackBy = new Map<string, SubtitleTrack>(tracks.map((t) => [t.language, t] as const));
+				// The creator's track of a language before its machine one (preferredSubtitleTrack)
+				const trackBy = new Map<string, SubtitleTrack>(tracks.map((t) => [t.language, preferredSubtitleTrack(tracks, t.language) ?? t] as const));
 				const languages = new Set<string>([...trackBy.keys(), ...drafts]);
 				for (const key of latest.keys()) if (key.startsWith(`${videoId}\u0000`)) languages.add(key.slice(videoId.length + 1));
 				const draftSet = new Set(drafts);

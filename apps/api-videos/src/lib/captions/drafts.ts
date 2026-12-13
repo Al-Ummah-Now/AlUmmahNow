@@ -5,6 +5,7 @@
  * Publishing writes the track's WebVTT with a marker per Quran span, filled when it is served.
  */
 import {
+	findSubtitleTrack,
 	captionDraftKey,
 	captionDraftVersionKey,
 	captionDraftsPrefix,
@@ -21,6 +22,7 @@ import {
 import R2Repository from '../r2Repo';
 import { containsQuranText } from './sources';
 import { SubtitleService } from '../subtitles';
+import { readTracks, writeTrackFile } from '../subtitles/tracks';
 import { readQuranCurrent, readQuranPassage } from '../quran/copy';
 import { spanTranslation, type QfTranslationEnv } from '../quran/translations';
 import { quranTranslationCueText, type QuranTranslationEdition } from '@al-ummah/shared-types';
@@ -44,11 +46,13 @@ export interface CaptionDraftSummary {
 	sourceTrack?: 'published';
 	publishedVersion?: number;
 	publishedAt?: string;
-	/** A track of this language is live, and whether it is this draft's (not an upload) */
-	track: 'none' | 'machine' | 'upload';
+	/** Whether the language's machine track is live: what publishing this draft writes */
+	track: 'none' | 'machine';
+	/** The creator's own track of this language is live too: it stays, and is the one picked automatically */
+	creatorTrack: boolean;
 }
 
-export function summariseDraft(draft: CaptionDraft, track: SubtitleTrack | undefined): CaptionDraftSummary {
+export function summariseDraft(draft: CaptionDraft, tracks: readonly SubtitleTrack[]): CaptionDraftSummary {
 	return {
 		language: draft.language,
 		version: draft.version,
@@ -63,21 +67,14 @@ export function summariseDraft(draft: CaptionDraft, track: SubtitleTrack | undef
 			? { sourceLanguage: draft.sourceLanguage, ...(draft.sourceVersion ? { sourceVersion: draft.sourceVersion } : {}), ...(draft.sourceTrack === 'published' ? { sourceTrack: 'published' as const } : {}) }
 			: {}),
 		...(draft.publishedVersion ? { publishedVersion: draft.publishedVersion, publishedAt: draft.publishedAt } : {}),
-		track: trackKind(track),
+		track: findSubtitleTrack(tracks, draft.language, 'machine') ? 'machine' : 'none',
+		creatorTrack: !!findSubtitleTrack(tracks, draft.language, 'creator'),
 	};
 }
-
-export const trackKind = (track: SubtitleTrack | undefined): CaptionDraftSummary['track'] =>
-	!track ? 'none' : track.origin === 'machine' || track.origin === 'machine_edited' ? 'machine' : 'upload';
 
 export async function readDraft(bucket: Bucket, videoId: string, language: string): Promise<CaptionDraft | null> {
 	const obj = await bucket.get(captionDraftKey(videoId, language));
 	return obj ? ((await obj.json()) as CaptionDraft) : null;
-}
-
-export async function readTracks(bucket: Bucket, videoId: string): Promise<SubtitleTrack[]> {
-	const obj = await bucket.get(`${videoId}/metadata.json`);
-	return obj ? (((await obj.json()) as SubtitleMetadata).tracks ?? []) : [];
 }
 
 /** Every draft of a video (one per language). */
@@ -131,31 +128,27 @@ export type PublishOutcome =
 	| { status: 'ok'; draft: CaptionDraft; track: SubtitleTrack; tracks: SubtitleTrack[] }
 	| { status: 'missing' }
 	| { status: 'conflict'; version: number }
-	| { status: 'empty' }
-	| { status: 'replaces_upload' };
+	| { status: 'empty' };
 
 /**
  * Publishes the draft version the creator is looking at: the track's WebVTT (Quran as markers),
- * a copy of that version, and the track in the subtitle metadata. A track the creator uploaded
- * in the same language is replaced only when they said so.
+ * a copy of that version, and the track in the subtitle metadata. It is the language's machine
+ * track: one the creator uploaded in the same language stays beside it.
  */
 export async function publishDraft(
 	bucket: Bucket,
-	opts: { videoId: string; language: string; baseVersion: number; userId: string; replaceUpload: boolean; apiBaseUrl: string },
+	opts: { videoId: string; language: string; baseVersion: number; userId: string; apiBaseUrl: string },
 ): Promise<PublishOutcome> {
 	const { videoId, language, baseVersion, userId } = opts;
 	const draft = await readDraft(bucket, videoId, language);
 	if (!draft) return { status: 'missing' };
 	if (draft.version !== baseVersion) return { status: 'conflict', version: draft.version };
-	const tracks = await readTracks(bucket, videoId);
-	const existing = tracks.find((t) => t.language === language);
-	if (existing && trackKind(existing) === 'upload' && !opts.replaceUpload) return { status: 'replaces_upload' };
+	const existing = findSubtitleTrack(await readTracks(bucket, videoId), language, 'machine');
 
 	const vtt = renderCaptionVtt(draft);
 	// A WebVTT cue timing line, so a draft whose cues all rendered empty is not published
 	if (!vtt.includes(' --> ')) return { status: 'empty' };
-	await bucket.put(`${videoId}/${language}.vtt`, vtt, {
-		httpMetadata: { contentType: 'text/vtt' },
+	const place = await writeTrackFile(bucket, videoId, language, 'machine', vtt, {
 		customMetadata: hasCaptionQuranMarkers(vtt) ? { quran: '1', ...(draft.kind === 'translation' ? { qtr: '1' } : {}) } : {},
 	});
 	await bucket.put(captionDraftVersionKey(videoId, language, draft.version), JSON.stringify(draft), { httpMetadata: { contentType: 'application/json' } });
@@ -169,6 +162,7 @@ export async function publishDraft(
 		kind: 'subtitles',
 		isDefault: existing?.isDefault ?? false,
 		isAutoGenerated: true,
+		...place,
 		origin: draft.edited ? 'machine_edited' : 'machine',
 		...(draft.kind === 'translation' ? { machineTranslation: true, sourceLanguage: draft.sourceLanguage } : {}),
 		version: draft.version,
@@ -194,7 +188,7 @@ export async function publishDraft(
 		d.publishedAt = now;
 		return true;
 	});
-	return { status: 'ok', draft: marked ?? { ...draft, publishedVersion: draft.version, publishedAt: now }, track, tracks: metadata?.tracks ?? [track] };
+	return { status: 'ok', draft: marked ?? { ...draft, publishedVersion: draft.version, publishedAt: now }, track: findSubtitleTrack(metadata.tracks, language, 'machine') ?? track, tracks: metadata.tracks };
 }
 
 /** The copy version a served track's Quran text comes from ('none' with no fresh copy): part of its ETag. */

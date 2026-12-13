@@ -50,6 +50,7 @@ import { SubtitlesGet } from '../endpoints/video/subtitlesGet';
 import { SubtitlesDownload } from '../endpoints/video/subtitlesDownload';
 import { SubtitlesDelete } from '../endpoints/video/subtitlesDelete';
 import { SubtitlesSetDefault } from '../endpoints/video/subtitlesSetDefault';
+import { SubtitlesPendingAccept, SubtitlesPendingDismiss, SubtitlesPendingGet } from '../endpoints/video/subtitlesPending';
 import { VideoTranslatedMetadataGet } from '../endpoints/translate/translate';
 import { CaptionJobCancel, CaptionJobCreate, CaptionJobsList, CaptionMinutesGet, CaptionTranslateCreate } from '../endpoints/captions/captionJobs';
 import { RenditionFilePut, RenditionsCancel, RenditionsComplete, RenditionsCreate } from '../endpoints/video/renditions';
@@ -202,6 +203,11 @@ videoRouter.put('/:videoId/subtitles/:language/default', SubtitlesSetDefault);
 
 // Delete subtitle track (authenticated)
 videoRouter.delete('/:videoId/subtitles/:language', SubtitlesDelete);
+
+// Imported captions that differ from the creator's track, waiting for a decision (owner or video.edit)
+videoRouter.get('/:videoId/subtitles/:language/pending', SubtitlesPendingGet);
+videoRouter.post('/:videoId/subtitles/:language/pending/accept', SubtitlesPendingAccept);
+videoRouter.delete('/:videoId/subtitles/:language/pending', SubtitlesPendingDismiss);
 
 // Caption drafts (AUN-CAPTIONS; owner or video.edit)
 videoRouter.get('/:videoId/captions/drafts', CaptionDraftsList);

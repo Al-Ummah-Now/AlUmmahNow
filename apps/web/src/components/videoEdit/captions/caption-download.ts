@@ -7,12 +7,15 @@
  */
 
 export type CaptionDownloadFormat = 'vtt' | 'srt';
-/** The published track of a language, or its caption draft */
-export type CaptionDownloadSource = 'track' | 'draft';
+/**
+ * A language's published track (`track`: the one viewers get first; `creator` or `machine`: that one),
+ * its caption draft, or an import waiting for a decision (the file as received)
+ */
+export type CaptionDownloadSource = 'track' | 'creator' | 'machine' | 'draft' | 'import';
 
 export const CAPTION_DOWNLOAD_FORMATS: readonly CaptionDownloadFormat[] = ['vtt', 'srt'];
 
-export function captionDownloadPath(videoId: string, language: string, format: CaptionDownloadFormat, source: CaptionDownloadSource): string {
+export function captionDownloadPath(videoId: string, language: string, format: CaptionDownloadFormat | 'sbv', source: CaptionDownloadSource): string {
   return `/studio-download/captions/${encodeURIComponent(videoId)}/${source}/${encodeURIComponent(language)}.${format}`;
 }
 
@@ -61,7 +64,7 @@ export function saveBlob(blob: Blob, filename: string): void {
 
 /** Fetches the file with the session and saves it; a refused or failed request saves nothing. */
 export async function downloadCaptionFile(
-  opts: { videoId: string; language: string; format: CaptionDownloadFormat; source: CaptionDownloadSource },
+  opts: { videoId: string; language: string; format: CaptionDownloadFormat | 'sbv'; source: CaptionDownloadSource },
   deps: CaptionDownloadDeps = {},
 ): Promise<CaptionDownloadResult> {
   const doFetch = deps.fetch ?? fetch;

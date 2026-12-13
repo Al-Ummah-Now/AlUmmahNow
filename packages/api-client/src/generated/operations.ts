@@ -48,6 +48,7 @@ export const OPERATIONS = {
 	delete_StudioShortDelete: { method: "DELETE", path: "/api/v1/studio/projects/{videoId}/shorts/{extractId}" },
 	delete_SubscriptionDelete: { method: "DELETE", path: "/api/v1/channels/{id}/subscriptions" },
 	delete_SubtitlesDelete: { method: "DELETE", path: "/api/v1/videos/{videoId}/subtitles/{language}" },
+	delete_SubtitlesPendingDismiss: { method: "DELETE", path: "/api/v1/videos/{videoId}/subtitles/{language}/pending" },
 	delete_UnheartPostComment: { method: "DELETE", path: "/api/v1/community/channels/{channelId}/posts/{postId}/comments/{commentId}/heart" },
 	delete_UnlikeCommunityPost: { method: "DELETE", path: "/api/v1/community/channels/{channelId}/posts/{postId}/like" },
 	delete_UnlikePostComment: { method: "DELETE", path: "/api/v1/community/channels/{channelId}/posts/{postId}/comments/{commentId}/like" },
@@ -212,6 +213,7 @@ export const OPERATIONS = {
 	get_SubtitlesDownload: { method: "GET", path: "/api/v1/videos/{videoId}/subtitles/{language}/download" },
 	get_SubtitlesGet: { method: "GET", path: "/api/v1/videos/{videoId}/subtitles/{language}" },
 	get_SubtitlesList: { method: "GET", path: "/api/v1/videos/{videoId}/subtitles" },
+	get_SubtitlesPendingGet: { method: "GET", path: "/api/v1/videos/{videoId}/subtitles/{language}/pending" },
 	get_TranslateUsageGet: { method: "GET", path: "/api/v1/translate/usage" },
 	get_TrendingGet: { method: "GET", path: "/api/v1/trending" },
 	get_TrendingVideosSection: { method: "GET", path: "/api/v1/videos/sections/trending" },
@@ -344,6 +346,7 @@ export const OPERATIONS = {
 	post_StudioShortCreate: { method: "POST", path: "/api/v1/studio/projects/{videoId}/shorts" },
 	post_StudioShortRetry: { method: "POST", path: "/api/v1/studio/projects/{videoId}/shorts/{extractId}/retry" },
 	post_SubscriptionCreate: { method: "POST", path: "/api/v1/channels/{id}/subscriptions" },
+	post_SubtitlesPendingAccept: { method: "POST", path: "/api/v1/videos/{videoId}/subtitles/{language}/pending/accept" },
 	post_SubtitlesUpload: { method: "POST", path: "/api/v1/videos/{videoId}/subtitles" },
 	post_TelemetryBatchesCreate: { method: "POST", path: "/api/v1/telemetry/batches" },
 	post_TranslateCreate: { method: "POST", path: "/api/v1/translate" },
@@ -1045,7 +1048,9 @@ export interface Operations {
 			videoId: string;
 			language: string;
 		};
-		query: never;
+		query: {
+			track?: "creator" | "machine";
+		};
 		headers: {
 			channelId?: string | null;
 		};
@@ -1053,6 +1058,19 @@ export interface Operations {
 		response: {
 			success: boolean;
 			message: string;
+		};
+	};
+	/** DELETE /api/v1/videos/{videoId}/subtitles/{language}/pending — Keep the current captions and discard an import */
+	delete_SubtitlesPendingDismiss: {
+		path: {
+			videoId: string;
+			language: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: true;
 		};
 	};
 	/** DELETE /api/v1/community/channels/{channelId}/posts/{postId}/comments/{commentId}/heart — Remove heart from a comment (comment moderators) */
@@ -1643,7 +1661,8 @@ export interface Operations {
 				sourceTrack?: "published";
 				publishedVersion?: number;
 				publishedAt?: string;
-				track: "none" | "machine" | "upload";
+				track: "none" | "machine";
+				creatorTrack: boolean;
 				cueCount: number;
 				quranEdition?: ({
 					name: string;
@@ -1677,7 +1696,8 @@ export interface Operations {
 					sourceTrack?: "published";
 					publishedVersion?: number;
 					publishedAt?: string;
-					track: "none" | "machine" | "upload";
+					track: "none" | "machine";
+					creatorTrack: boolean;
 				})[];
 				claims: ({
 					language: string;
@@ -6238,6 +6258,7 @@ export interface Operations {
 		};
 		query: {
 			format?: "vtt" | "srt";
+			track?: "creator" | "machine";
 		};
 		headers: never;
 		body: never;
@@ -6250,6 +6271,7 @@ export interface Operations {
 			language: string;
 		};
 		query: {
+			track?: "creator" | "machine";
 			format?: "vtt" | "srt" | "sbv";
 		};
 		headers: {
@@ -6273,9 +6295,21 @@ export interface Operations {
 			data: {
 				tracks: unknown[];
 				defaultLanguage?: string;
+				pending?: unknown[];
 				restricted: boolean;
 			};
 		};
+	};
+	/** GET /api/v1/videos/{videoId}/subtitles/{language}/pending — Download imported captions waiting for a decision */
+	get_SubtitlesPendingGet: {
+		path: {
+			videoId: string;
+			language: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: string;
 	};
 	/** GET /api/v1/translate/usage — Today's translation allowance */
 	get_TranslateUsageGet: {
@@ -7894,7 +7928,8 @@ export interface Operations {
 					sourceTrack?: "published";
 					publishedVersion?: number;
 					publishedAt?: string;
-					track: "none" | "machine" | "upload";
+					track: "none" | "machine";
+					creatorTrack: boolean;
 				};
 				track?: unknown;
 			};
@@ -10311,6 +10346,22 @@ export interface Operations {
 			};
 		};
 	};
+	/** POST /api/v1/videos/{videoId}/subtitles/{language}/pending/accept — Use imported captions as the creator's track */
+	post_SubtitlesPendingAccept: {
+		path: {
+			videoId: string;
+			language: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: true;
+			data: {
+				track?: unknown;
+			};
+		};
+	};
 	/** POST /api/v1/videos/{videoId}/subtitles — Upload subtitle track for a video */
 	post_SubtitlesUpload: {
 		path: {
@@ -11469,7 +11520,8 @@ export interface Operations {
 				sourceTrack?: "published";
 				publishedVersion?: number;
 				publishedAt?: string;
-				track: "none" | "machine" | "upload";
+				track: "none" | "machine";
+				creatorTrack: boolean;
 			};
 		};
 	};
@@ -12337,7 +12389,9 @@ export interface Operations {
 			videoId: string;
 			language: string;
 		};
-		query: never;
+		query: {
+			track?: "creator" | "machine";
+		};
 		headers: {
 			channelId?: string | null;
 		};

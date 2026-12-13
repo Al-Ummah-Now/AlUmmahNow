@@ -4,7 +4,8 @@
  * with their start time and indexed in SEARCH_DB, so search can say where in a video something is
  * said and open it there (`?t=`).
  *
- * - Source: the published WebVTT in the subtitles bucket (`{videoId}/{language}.vtt`). Quran spans
+ * - Source: the published WebVTT in the subtitles bucket (`{videoId}/{language}.vtt`, the
+ *   creator's when a language also has a machine track: subtitleTrackKeysByPreference). Quran spans
  *   are markers in that file and carry no text, so recitation is never indexed: only speech.
  * - Visibility is decided at query time by joining search_videos (visible rows of visible
  *   channels), so a private, unlisted-by-channel, hidden or deleted video never matches.
@@ -17,8 +18,8 @@ import { normalizeSearchText } from './normalize';
 export const TRANSCRIPT_TABLE = 'search_transcripts';
 export const TRANSCRIPT_FTS_TABLE = 'search_transcripts_fts';
 
-/** A published track in the subtitles bucket: `{videoId}/{language}.vtt` */
-export const TRANSCRIPT_TRACK_KEY = /^([A-Za-z0-9_-]{1,80})\/([a-z]{2,3}(?:-[A-Za-z]{2,4})?)\.vtt$/;
+/** A published track in the subtitles bucket: `{videoId}/{language}.vtt`, or beside it `.creator.vtt` / `.machine.vtt` (subtitleTrackKey) */
+export const TRANSCRIPT_TRACK_KEY = /^([A-Za-z0-9_-]{1,80})\/([a-z]{2,3}(?:-[A-Za-z]{2,4})?)(?:\.(?:creator|machine))?\.vtt$/;
 
 /** A passage ends once it is this long or spans this much time */
 export const PASSAGE_MAX_CHARS = 160;

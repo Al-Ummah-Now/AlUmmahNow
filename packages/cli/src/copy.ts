@@ -188,10 +188,10 @@ Videos
 
 Captions
   aun captions list <videoId>
-  aun captions download <videoId> --language <l> [--format vtt|srt] [--draft] [--out <file>]
+  aun captions download <videoId> --language <l> [--track creator|machine] [--format vtt|srt] [--draft] [--out <file>]
   aun captions upload <videoId> <file.srt|.vtt|.sbv> --language <l> [--label <t>] [--default]
-  aun captions default|remove <videoId> --language <l>
-  aun captions draft get|publish|discard <videoId> --language <l> [--replace-upload]
+  aun captions default|remove <videoId> --language <l> [--track creator|machine]
+  aun captions draft get|publish|discard <videoId> --language <l>
   aun captions transcribe <videoId> --language <l> [--replace]
   aun captions translate <videoId> --from <l> --to <l,l> [--replace] | cancel <videoId> <jobId>
   aun captions titles status|suggest|dismiss <videoId> | apply <videoId> --title-ar <t> --title-en <t> [--expected <t>]
@@ -428,10 +428,10 @@ const AR: Record<CopyKey, string> = {
 
 الترجمات
   aun captions list <معرّف-المرئي>
-  aun captions download <معرّف-المرئي> --language <اللغة> [--format vtt|srt] [--draft] [--out <الملف>]
+  aun captions download <معرّف-المرئي> --language <اللغة> [--track creator|machine] [--format vtt|srt] [--draft] [--out <الملف>]
   aun captions upload <معرّف-المرئي> <ملف .srt أو .vtt أو .sbv> --language <اللغة> [--label <نص>] [--default]
-  aun captions default|remove <معرّف-المرئي> --language <اللغة>
-  aun captions draft get|publish|discard <معرّف-المرئي> --language <اللغة> [--replace-upload]
+  aun captions default|remove <معرّف-المرئي> --language <اللغة> [--track creator|machine]
+  aun captions draft get|publish|discard <معرّف-المرئي> --language <اللغة>
   aun captions transcribe <معرّف-المرئي> --language <اللغة> [--replace]
   aun captions translate <معرّف-المرئي> --from <اللغة> --to <لغة,لغة> [--replace] | cancel <معرّف-المرئي> <معرّف-المهمة>
   aun captions titles status|suggest|dismiss <معرّف-المرئي> | apply <معرّف-المرئي> --title-ar <نص> --title-en <نص> [--expected <نص>]

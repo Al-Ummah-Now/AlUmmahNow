@@ -28,6 +28,9 @@ function languageFlag(ctx: Context, name = 'language', required = true): string 
 	return value;
 }
 
+/** A language can have two tracks: the creator's own and an automatic one. */
+const trackFlag = (ctx: Context) => ctx.args.oneOf('track', ['creator', 'machine'] as const);
+
 async function namedChannel(ctx: Context): Promise<string | undefined> {
 	return ctx.channelFlag ? (await ctx.channel()).id : undefined;
 }
@@ -58,11 +61,10 @@ export async function captions(ctx: Context): Promise<void> {
 				quiet(api.call('get_CaptionJobsList', { path: { videoId } })),
 				quiet(api.call('get_CaptionMinutesGet', { path: { videoId } })),
 			]);
-			const list = tracks.data.tracks as { language?: string; label?: string }[];
-			const fallback = tracks.data.defaultLanguage;
+			const list = tracks.data.tracks as { language?: string; label?: string; isDefault?: boolean }[];
 			ctx.print({ videoId, tracks, drafts, jobs, minutes }, () =>
 				list.length
-					? table([ctx.t('col_language'), ctx.t('col_name'), ''], list.map((t) => [t.language ?? '', t.label ?? '', t.language && t.language === fallback ? ctx.t('default_track') : '']))
+					? table([ctx.t('col_language'), ctx.t('col_name'), ''], list.map((t) => [t.language ?? '', t.label ?? '', t.isDefault ? ctx.t('default_track') : '']))
 					: ctx.t('no_captions'),
 			);
 			return;
@@ -71,10 +73,11 @@ export async function captions(ctx: Context): Promise<void> {
 			const language = languageFlag(ctx)!;
 			const format = ctx.args.oneOf('format', ['vtt', 'srt'] as const) ?? 'vtt';
 			const draft = ctx.args.bool('draft');
+			const track = trackFlag(ctx);
 			const out = ctx.args.str('out');
 			ctx.args.done();
 			const path = { videoId, language };
-			const text = (draft ? await api.call('get_CaptionDraftDownload', { path, query: { format } }) : await api.call('get_SubtitlesDownload', { path, query: { format } })) as unknown;
+			const text = (draft ? await api.call('get_CaptionDraftDownload', { path, query: { format } }) : await api.call('get_SubtitlesDownload', { path, query: { format, ...(track ? { track } : {}) } })) as unknown;
 			await output(ctx, typeof text === 'string' ? text : '', out);
 			return;
 		}
@@ -101,10 +104,12 @@ export async function captions(ctx: Context): Promise<void> {
 		case 'default':
 		case 'remove': {
 			const language = languageFlag(ctx)!;
+			const track = trackFlag(ctx);
 			ctx.args.done();
 			const channelId = await namedChannel(ctx);
 			const path = { videoId, language };
-			const res = action === 'default' ? await api.call('put_SubtitlesSetDefault', { path, channelId }) : await api.call('delete_SubtitlesDelete', { path, channelId });
+			const query = track ? { track } : undefined;
+			const res = action === 'default' ? await api.call('put_SubtitlesSetDefault', { path, query, channelId }) : await api.call('delete_SubtitlesDelete', { path, query, channelId });
 			ctx.print(res, () => ctx.t('done'));
 			return;
 		}
@@ -142,7 +147,8 @@ async function draft(ctx: Context): Promise<void> {
 	const step = arg(ctx, 1, 'get|publish|discard');
 	const videoId = arg(ctx, 2, 'videoId');
 	const language = languageFlag(ctx)!;
-	const replaceUpload = ctx.args.bool('replace-upload');
+	// Accepted and ignored: publishing never replaces an uploaded track any more
+	ctx.args.bool('replace-upload');
 	ctx.args.done();
 	const api = await ctx.api();
 	const path = { videoId, language };
@@ -159,7 +165,7 @@ async function draft(ctx: Context): Promise<void> {
 	const current = await api.call('get_CaptionDraftGet', { path }).catch(() => null);
 	const baseVersion = current?.data.version;
 	if (!baseVersion) throw new CliError(1, ctx.t('captions_no_draft', { language }));
-	const res = await api.call('post_CaptionDraftPublish', { path, body: { baseVersion, ...(replaceUpload ? { replaceUpload: true } : {}) } });
+	const res = await api.call('post_CaptionDraftPublish', { path, body: { baseVersion } });
 	ctx.print(res, () => ctx.t('captions_published', { language, id: videoId }));
 }
 

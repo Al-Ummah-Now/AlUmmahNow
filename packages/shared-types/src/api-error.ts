@@ -264,6 +264,8 @@ export const API_ERROR_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Obj
   agent_client_blocked: { action: 'none', en: 'This app has been blocked by Al Ummah Now.', ar: 'حظرت الأمة الآن هذا التطبيق.' },
   insufficient_scope: { action: 'sign_in', en: 'This app wasn’t given permission for that. Connect it again and allow it.', ar: 'لم يُمنح هذا التطبيق صلاحية لذلك. اربطه مرة أخرى واسمح له بها.' },
   captions_too_large: { action: 'none', en: 'Subtitle files must be 1 MB or smaller.', ar: 'يجب ألا يتجاوز حجم ملف الترجمة ١ ميغابايت.' },
+  subtitle_track_required: { action: 'update_app', en: 'This language has two subtitle tracks: your own and an automatic one. Choose which one to delete.', ar: 'لهذه اللغة ملفّا ترجمة: ملفك وملف آلي. اختر أيهما تريد حذفه.' },
+  pending_subtitle_not_found: { action: 'none', en: 'These imported subtitles are no longer waiting. Refresh the page.', ar: 'لم تعد هذه الترجمة المستوردة بانتظار قرارك. حدّث الصفحة.' },
   pull_source_404: { action: 'none', en: 'The source URL returned Not Found (404). Check the link and try again.', ar: 'أرجع الرابط المصدر خطأ عدم العثور (٤٠٤). تحقّق من الرابط ثم حاول مرة أخرى.' },
   pull_timeout: { action: 'retry', en: 'Downloading from that URL timed out. Check the host speed or upload through Studio or the command line.', ar: 'انتهت مهلة التنزيل من هذا الرابط. تحقّق من استجابة الخادم أو ارفع عبر الاستوديو أو سطر الأوامر.' },
   pull_source_unreachable: { action: 'none', en: 'We couldn’t download this video URL. Check that it’s a direct HTTPS link and try again.', ar: 'تعذّر تنزيل هذا المرئي من الرابط المحدد. تأكد أنه رابط مباشر وآمن ثم حاول مرة أخرى.' },

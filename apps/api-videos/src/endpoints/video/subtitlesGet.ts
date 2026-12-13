@@ -2,12 +2,13 @@
  * Get specific subtitle track
  */
 
-import { RecordId, SubtitleLanguage } from '../../validation/identifiers';
+import { RecordId, SubtitleLanguage, SubtitleTrackParam } from '../../validation/identifiers';
 import { Enumeration } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import { captionMarkerRanges, featureGate } from '@al-ummah/shared-types';
 import { fillServedTrack, quranCopyTag } from '../../lib/captions/drafts';
 import { editionFor } from '../../lib/quran/translations';
+import { readTrackFile } from '../../lib/subtitles/tracks';
 import { logger } from '../../lib/logger';
 import { OptionalAuthRoute, AppContext } from '../../base';
 import { loadVideoRecord, videoReadAccess, VIDEO_NOT_FOUND } from '../../lib/videoReadAccess';
@@ -26,6 +27,7 @@ export class SubtitlesGet extends OptionalAuthRoute {
         language: SubtitleLanguage.describe('ISO 639-1 language code (e.g., en, ar, ur)'),
       }),
       query: z.object({
+        track: SubtitleTrackParam,
         format: Enumeration({
           description: 'Output format',
           values: ['vtt', 'srt', 'sbv'],
@@ -72,7 +74,7 @@ export class SubtitlesGet extends OptionalAuthRoute {
       // Get validated data
       const request = await this.getValidatedData<typeof this.schema>();
       const { videoId, language } = request.params;
-      const { format } = request.query;
+      const { format, track } = request.query;
 
       // The video's own read rule (GET /api/videos/:id): a removed video, or one not open to
       // anyone that this viewer may not see, answers the same 404 as a missing video
@@ -85,21 +87,12 @@ export class SubtitlesGet extends OptionalAuthRoute {
 
       const subtitleBucket = c.env.subtitles;
 
-      // Determine which file to fetch
-      let key: string;
-      let contentType: string;
-
-      if (format === 'vtt' || !format) {
-        key = `${videoId}/${language}.vtt`;
-        contentType = 'text/vtt; charset=utf-8';
-      } else {
-        // Try to get original format
-        key = `${videoId}/original/${language}.${format}`;
-        contentType = 'text/plain; charset=utf-8';
-      }
-
-      // Fetch subtitle file
-      const subtitleObject = await subtitleBucket.get(key);
+      // WebVTT, or the file as the creator uploaded it (a machine track has none)
+      const isVtt = format === 'vtt' || !format;
+      const contentType = isVtt ? 'text/vtt; charset=utf-8' : 'text/plain; charset=utf-8';
+      const subtitleObject = isVtt
+        ? await readTrackFile(subtitleBucket, videoId, language, track)
+        : track === 'machine' ? null : await subtitleBucket.get(`${videoId}/original/${language}.${format}`);
 
       if (!subtitleObject) {
         return c.json(
@@ -113,7 +106,7 @@ export class SubtitlesGet extends OptionalAuthRoute {
 
       // A published caption draft carries Quran markers (AUN-CAPTIONS), filled from our Quran
       // Foundation copy as it is served: the copy version is part of the ETag
-      const quranTrack = key.endsWith('.vtt') && subtitleObject.customMetadata?.quran === '1';
+      const quranTrack = isVtt && subtitleObject.customMetadata?.quran === '1';
       const quranOn = quranTrack && (await featureGate(c.env, 'quranText')).on;
       // A translated track (customMetadata.qtr) shows the official translation of the channel's
       // edition for its language, fetched live (O7): the edition is part of the ETag too

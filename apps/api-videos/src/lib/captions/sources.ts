@@ -1,4 +1,4 @@
-import { captionMarkerRanges, type SubtitleTrack, type SystemCreditId } from '@al-ummah/shared-types';
+import { captionMarkerRanges, subtitleTrackKey, type SubtitleTrack, type SystemCreditId } from '@al-ummah/shared-types';
 import { logger } from '../logger';
 
 export function containsQuranText(vtt: string): boolean {
@@ -17,7 +17,7 @@ export async function publishedCaptionSources(
 	if (!bucket) return undefined;
 	for (const track of ready) {
 		if (track.hasQuranText !== undefined || track.version === undefined) continue;
-		const key = `${videoId}/${track.language}.vtt`;
+		const key = subtitleTrackKey(videoId, track);
 		try {
 			const metadata = await bucket.head(key);
 			if (metadata?.customMetadata?.quran !== '1') continue;

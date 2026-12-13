@@ -18,6 +18,7 @@ import type { MediaVideo } from '../../lib/media/r2-delivery';
 import { studioProcessingFailures } from '../../lib/media/studio-reprocess';
 import { resolveSourceVideoAttribution } from '../../lib/studio/shorts';
 import { videoReadAccess } from '../../lib/videoReadAccess';
+import { servedTracks } from '../../lib/subtitles/tracks';
 
 const EditableVideoView = VideoView.extend({
     studioStatus: z.enum(STUDIO_VIDEO_STATUSES).optional().describe("Channel members' editor view status"),
@@ -218,6 +219,7 @@ export class VideoFetch extends OptionalAuthRoute {
 		}
 
 		if (!forEdit && video.subtitles?.length) {
+			Object.assign(videoView, { subtitles: servedTracks(video.subtitles) });
 			const sources = await publishedCaptionSources(c.env.subtitles, id, video.subtitles);
 			if (sources && (await featureGate(c.env, 'quranText').catch(() => ({ on: false }))).on) {
 				videoView.captionSources = sources;

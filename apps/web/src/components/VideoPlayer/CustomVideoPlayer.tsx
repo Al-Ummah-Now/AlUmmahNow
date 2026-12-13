@@ -571,10 +571,10 @@ export default function CustomVideoPlayer({
   }, [playerReady, textTracks, videoId]);
 
   // Viewer caption download is an admin switch, off by default (owner decision 2026-11-22): off, the menu has no Download row
-  /** The shown caption language's download link (our API's tracks only). */
+  /** The shown caption track's download link (our API's tracks only); a language can have two, told apart by label. */
   const captionDownloadUrl = useCallback(
-    (language: string) => {
-      const track = (textTracks || []).find((t) => t.srclang === language);
+    (language: string, label?: string) => {
+      const track = (textTracks || []).find((t) => t.srclang === language && (!label || t.label === label));
       return track ? captionDownloadHref(track.src) : null;
     },
     [textTracks]

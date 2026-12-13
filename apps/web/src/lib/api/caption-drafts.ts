@@ -25,7 +25,10 @@ export interface CaptionDraftSummary {
   sourceVersion?: number;
   publishedVersion?: number;
   publishedAt?: string;
-  track: 'none' | 'machine' | 'upload';
+  /** Whether the language's machine track is live */
+  track: 'none' | 'machine';
+  /** The creator's own track of the language is live beside it */
+  creatorTrack?: boolean;
 }
 
 export type CaptionDraftDetail = Omit<CaptionDraftSummary, 'cues'> & {
@@ -108,8 +111,8 @@ export async function deleteCaptionDraft(videoId: string, language: string): Pro
   return call(`${base(videoId)}/${encodeURIComponent(language)}`, { method: 'DELETE' });
 }
 
-export async function publishCaptionDraft(videoId: string, language: string, baseVersion: number, replaceUpload = false): Promise<ActionResult<{ draft: CaptionDraftSummary }>> {
-  return call(`${base(videoId)}/${encodeURIComponent(language)}/publish`, { method: 'POST', body: { baseVersion, replaceUpload } });
+export async function publishCaptionDraft(videoId: string, language: string, baseVersion: number): Promise<ActionResult<{ draft: CaptionDraftSummary }>> {
+  return call(`${base(videoId)}/${encodeURIComponent(language)}/publish`, { method: 'POST', body: { baseVersion } });
 }
 
 /** What Studio shows of a transcription job */

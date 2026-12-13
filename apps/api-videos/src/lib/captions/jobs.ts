@@ -48,6 +48,8 @@ import {
 	type SubtitleMetadata,
 	captionCuesFromVtt,
 	captionPublishedSourceKey,
+	preferredSubtitleTrack,
+	subtitleTrackKey,
 	type ErrorReporterEnv,
 	type ExecutionContextLike,
 	type VideoObject,
@@ -627,7 +629,8 @@ export type TranslationSource = { source: 'draft'; version: number } | { source:
 
 /**
  * The source of a translation of `language` (TA-20). The language's draft wins when it has cues (a
- * translated draft is 409 `source_is_translation`); otherwise its published track: an imported
+ * translated draft is 409 `source_is_translation`); otherwise its published track, the creator's
+ * before the machine's: an imported
  * sidecar or an uploaded file, or a track published from a draft since deleted (its Quran markers
  * become references again). 404 `source_missing` only when neither has anything to translate.
  */
@@ -650,10 +653,10 @@ async function readPublishedSource(env: CaptionJobsEnv, videoId: string, languag
 	} catch {
 		tracks = [];
 	}
-	const track = tracks.find((t) => t.language === language) ?? tracks.find((t) => t.language.toLowerCase() === language);
-	if (!track || (track.status && track.status !== 'ready')) throw new CaptionJobHttpError(404, 'source_missing');
+	const track = preferredSubtitleTrack(tracks.filter((t) => !t.status || t.status === 'ready'), language);
+	if (!track) throw new CaptionJobHttpError(404, 'source_missing');
 	if (track.machineTranslation) throw new CaptionJobHttpError(409, 'source_is_translation');
-	const file = await subtitleObject(env, `${videoId}/${track.language}.vtt`);
+	const file = await subtitleObject(env, subtitleTrackKey(videoId, track));
 	const vtt = file ? await file.text() : '';
 	if (!captionCuesFromVtt(vtt).length) throw new CaptionJobHttpError(404, 'source_missing');
 	const version = Number.isInteger(track.version) && track.version! >= 1 ? track.version! : 1;
