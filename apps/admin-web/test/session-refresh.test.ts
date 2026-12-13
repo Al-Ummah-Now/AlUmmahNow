@@ -10,7 +10,7 @@ import {
 } from '../src/lib/token-refresh';
 import { parseSessionCookie, withRotatedTokens } from '../src/lib/session-cookie';
 import { refreshSessionMiddleware } from '../src/lib/session-middleware';
-import { config } from '../src/middleware';
+import { config, middleware } from '../src/middleware';
 import type { VerifyToken } from '../src/lib/verified-refresh';
 
 const ISSUER = 'https://auth.qa.alummahnow.net';
@@ -302,10 +302,17 @@ describe('session refresh middleware', () => {
     assert.equal(response.headers.getSetCookie().length, 0);
   });
 
-  it('never runs on /login or the auth routes, so a sign-out redirect cannot loop', () => {
+  it('never refreshes on /login or the auth routes, so a sign-out redirect cannot loop', async () => {
     // The matcher is one regular expression over the pathname (Next.js anchors it)
     const matches = (path: string) => config.matcher.some((pattern) => new RegExp(`^${pattern}$`).test(path));
-    for (const path of ['/login', '/access-denied', '/api/callback', '/api/logout', '/api/auth/logout', '/api/auth/refresh', '/_next/static/x.js', '/favicon.ico', '/logo.svg']) {
+    // /login and /access-denied pass through the middleware only for the deployment-skew check, then go on
+    // untouched: no refresh, no redirect, no cookie
+    for (const path of ['/login', '/access-denied', '/login?next=%2Fdashboard']) {
+      const response = await middleware(request(path, { admin_session: sessionCookie(jwt(NOW - 60)) }));
+      assert.equal(response.headers.get('x-middleware-next'), '1', path);
+      assert.equal(response.headers.getSetCookie().length, 0, path);
+    }
+    for (const path of ['/api/callback', '/api/logout', '/api/auth/logout', '/api/auth/refresh', '/_next/static/x.js', '/favicon.ico', '/logo.svg']) {
       assert.equal(matches(path), false, path);
     }
     // Every protected page, including ones added later (AW-1: /site-theme was missing)
