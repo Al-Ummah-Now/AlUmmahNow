@@ -70,7 +70,7 @@ export type ReleaseNotes = ReturnType<typeof buildReleaseNotes> & {
 	rollbackReason?: string;
 };
 
-const md = (value: string) => value.replace(/[\r\n]+/g, ' ').replace(/[&<>]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[character] ?? character).replace(/[[\]()`*_@]/g, '\\$&');
+const md = (value: string) => value.replace(/[\r\n]+/g, ' ').replace(/[&<>]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[character] ?? character).replace(/[\\[\]()`*_@]/g, '\\$&');
 
 export function renderReleaseNotes(notes: ReleaseNotes): string {
 	const lines = [
