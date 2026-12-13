@@ -1,0 +1,1806 @@
+<!doctype html>
+<html lang="en" dir="ltr" class="dark" data-theme="lantern">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'"
+    />
+    <title>Jobs • Al Ummah Now</title>
+    <style>
+      /* Standalone snapshot of Lantern's semantic roles from site-themes.css and admin globals.css. */
+      :root {
+        color-scheme: light;
+        --bg: #efe2cc;
+        --surface: #fbf5e9;
+        --raised: #fffdf8;
+        --fg: #0e2b3d;
+        --muted: #2a4654;
+        --link: #7a3f08;
+        --good: #166534;
+        --bad: #b00020;
+        --blue: #006984;
+        --gold: #e8b477;
+        --border: color-mix(in srgb, var(--fg) 18%, var(--surface));
+        --hover: color-mix(in srgb, var(--fg) 7%, var(--surface));
+        --shade: 0 2px 3px #001b251c;
+      }
+      .dark {
+        color-scheme: dark;
+        --bg: #093041;
+        --surface: #0e3a4e;
+        --raised: #134a62;
+        --fg: #f7f1e8;
+        --muted: #c9d6dc;
+        --link: #ffc46b;
+        --good: #4ade80;
+        --bad: #ff9c94;
+        --blue: #7dd3fc;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body:has(dialog[open]) {
+        overflow: hidden;
+      }
+      body {
+        background: var(--bg);
+        color: var(--fg);
+        margin: 0;
+        font:
+          14px/1.5 system-ui,
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      :lang(ar) body {
+        line-height: 1.75;
+      }
+      button,
+      select {
+        font: inherit;
+        color: inherit;
+        cursor: pointer;
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        padding: 8px 12px;
+        background: var(--surface);
+        font-weight: 550;
+        max-width: 100%;
+      }
+      button,
+      .flex,
+      header,
+      .tabs,
+      .foot {
+        display: flex;
+        gap: 9px;
+        align-items: center;
+      }
+      button:hover,
+      select:hover,
+      button:focus-visible,
+      tbody tr:hover {
+        background: var(--hover);
+      }
+      :focus-visible {
+        outline: 3px solid var(--link);
+        outline-offset: 2px;
+      }
+      button:disabled {
+        cursor: default;
+        opacity: 0.55;
+      }
+      svg,
+      img {
+        display: block;
+        flex: none;
+      }
+      [dir='rtl'] .arrow {
+        transform: scaleX(-1);
+      }
+      header {
+        background: var(--surface);
+        border-bottom: 1px solid var(--border);
+        height: 66px;
+        padding: 0 25px;
+        position: relative;
+        z-index: 1;
+      }
+      .brand {
+        font-size: 18px;
+        font-weight: 720;
+        letter-spacing: -0.3px;
+      }
+      .spacer {
+        flex: 1;
+      }
+      .small,
+      small,
+      th,
+      .meta {
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--muted);
+      }
+      small {
+        display: block;
+      }
+      aside {
+        width: 212px;
+        background: var(--surface);
+        border-inline-end: 1px solid var(--border);
+        padding: 20px 13px;
+      }
+      aside button {
+        width: 100%;
+        border: 0;
+        padding: 11px 13px;
+        gap: 13px;
+        font-weight: 500;
+        margin-block: 2px;
+      }
+      aside .meta {
+        margin: 18px 13px 8px;
+        font-weight: 650;
+      }
+      aside button.active,
+      .active {
+        background: color-mix(in srgb, var(--gold) 17%, var(--surface));
+        color: var(--link);
+        font-weight: 700;
+      }
+      #shell {
+        display: flex;
+        min-height: calc(100vh - 66px);
+      }
+      main {
+        width: calc(100% - 212px);
+        max-width: 1550px;
+        margin-inline: auto;
+        padding: 24px 32px 52px;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        letter-spacing: -0.4px;
+      }
+      h2 {
+        font-size: 18px;
+        font-weight: 650;
+      }
+      h3 {
+        font-size: 15px;
+      }
+      .flex {
+        flex-wrap: wrap;
+      }
+      .end {
+        justify-content: space-between;
+      }
+      .title {
+        margin-bottom: 21px;
+      }
+      .flat,
+      .link,
+      .icon {
+        padding: 4px 0;
+        border: 0;
+        background: transparent;
+      }
+      .icon {
+        padding: 8px;
+      }
+      .link {
+        color: var(--link);
+        justify-content: center;
+      }
+      .live,
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        color: var(--ink);
+        font-size: 12px;
+        font-weight: 650;
+        border-radius: 30px;
+        background: color-mix(in srgb, var(--ink) 12%, var(--surface));
+        padding: 4px 10px;
+        white-space: nowrap;
+      }
+      .live:before,
+      .dot {
+        content: '';
+        background: currentColor;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+      }
+      .live,
+      .succeeded {
+        --ink: var(--good);
+      }
+      .running {
+        --ink: var(--blue);
+      }
+      .queued,
+      .waiting {
+        --ink: var(--link);
+      }
+      .failed,
+      .dlq,
+      .error {
+        --ink: var(--bad);
+      }
+      .cancelled,
+      .offline {
+        --ink: var(--muted);
+      }
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 14px;
+        margin-block: 19px;
+      }
+      .card,
+      .box,
+      .banner {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        box-shadow: var(--shade);
+        overflow: hidden;
+      }
+      .card {
+        padding: 16px 18px;
+        position: relative;
+      }
+      .card .flex {
+        color: var(--muted);
+        font-size: 13px;
+        font-weight: 550;
+      }
+      .value {
+        font-size: 28px;
+        letter-spacing: -0.6px;
+        font-weight: 680;
+        margin: 5px 0 2px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 5px;
+        line-height: 1.3;
+        flex-wrap: wrap;
+      }
+      .chart {
+        width: 46%;
+        max-width: 140px;
+        height: 40px;
+      }
+      [lang='ar'] .value {
+        font-size: 23px;
+      }
+      [lang='ar'] .money {
+        font-size: 19px;
+        letter-spacing: 0;
+      }
+      .box {
+        margin-block: 18px;
+      }
+      .boxhead,
+      .filters,
+      .foot {
+        padding: 14px 19px;
+      }
+      .filters {
+        padding-block-start: 0;
+      }
+      .filters select {
+        background: var(--raised);
+        flex: 1;
+        min-width: 130px;
+      }
+      .foot {
+        border-top: 1px solid var(--border);
+        justify-content: center;
+      }
+      .foot button {
+        font-size: 13px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        text-align: start;
+      }
+      th,
+      td {
+        padding: 11px 18px;
+        border-top: 1px solid var(--border);
+        text-align: start;
+      }
+      th {
+        background: var(--raised);
+        font-weight: 600;
+      }
+      td {
+        font-size: 14px;
+      }
+      tbody tr {
+        cursor: pointer;
+      }
+      td button.flat {
+        text-align: start;
+        font-weight: 600;
+        gap: 11px;
+      }
+      tr:hover button.flat {
+        color: var(--link);
+      }
+      .num {
+        text-align: end;
+      }
+      .muted,
+      .zero {
+        color: var(--muted);
+      }
+      .zero {
+        opacity: 0.72;
+      }
+      .bad {
+        color: var(--bad);
+        font-weight: 650;
+      }
+      .good {
+        color: var(--good);
+      }
+      .picon {
+        color: var(--link);
+        display: grid;
+        place-items: center;
+      }
+      .panel {
+        background: var(--raised);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 16px;
+      }
+      .primary,
+      .primary:hover {
+        background: var(--gold);
+        color: #093041;
+      }
+      #bulk {
+        color: var(--link);
+      }
+      #menu,
+      .mobile {
+        display: none;
+      }
+      dialog {
+        width: min(550px, 100%);
+        margin: 0;
+        margin-inline-start: auto;
+        height: 100dvh;
+        max-height: 100dvh;
+        max-width: 100%;
+        background: var(--surface);
+        color: var(--fg);
+        border: 0;
+        border-inline-start: 1px solid var(--border);
+        padding: 0;
+        box-shadow: 0 0 30px #001b2540;
+        overflow: auto;
+      }
+      dialog::backdrop {
+        background: #03182099;
+      }
+      dialog .top,
+      dialog .actions {
+        position: sticky;
+        z-index: 2;
+        background: var(--surface);
+        padding: 17px 22px;
+        border-bottom: 1px solid var(--border);
+        top: 0;
+      }
+      dialog .actions {
+        bottom: 0;
+        border-block: 1px solid var(--border);
+        margin-top: auto;
+      }
+      .detail {
+        padding: 22px;
+        display: grid;
+        gap: 18px;
+        overflow-wrap: anywhere;
+      }
+      .detail h2 {
+        font-size: 22px;
+      }
+      .panel p {
+        margin-block: 6px;
+      }
+      .reason {
+        border-inline-start: 3px solid var(--ink);
+      }
+      .entry {
+        padding-block: 11px;
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        gap: 12px;
+        align-items: baseline;
+      }
+      .entry time,
+      td time {
+        font-size: 12px;
+        white-space: nowrap;
+        color: var(--muted);
+      }
+      .entry:last-child {
+        border: 0;
+      }
+      time {
+        cursor: help;
+      }
+      time:focus:after {
+        content: attr(title);
+        display: block;
+        position: absolute;
+        z-index: 5;
+        background: var(--raised);
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        padding: 6px;
+        inset-inline-end: 10px;
+        white-space: normal;
+      }
+      .track {
+        margin-block: 12px;
+        height: 6px;
+        border-radius: 8px;
+        background: var(--border);
+        overflow: hidden;
+      }
+      .track i {
+        display: block;
+        background: var(--blue);
+        height: 100%;
+      }
+      .blank {
+        min-height: 205px;
+        display: grid;
+        justify-items: center;
+        align-content: center;
+        gap: 10px;
+        text-align: center;
+        padding: 24px;
+      }
+      .banner {
+        padding: 12px 16px;
+        margin: 14px 0;
+        color: var(--ink);
+      }
+      #demo {
+        font-size: 12px;
+      }
+      .skeleton {
+        height: 13px;
+        margin: 23px;
+        background: var(--border);
+        border-radius: 5px;
+        width: 65%;
+      }
+      .skeleton:nth-child(even) {
+        width: 38%;
+      }
+      @media (max-width: 1210px) {
+        aside {
+          width: 180px;
+        }
+        main {
+          width: calc(100% - 180px);
+          padding: 20px;
+        }
+        th,
+        td {
+          padding: 11px 10px;
+        }
+        .cards {
+          gap: 10px;
+        }
+        .card {
+          padding: 14px;
+        }
+        .chart {
+          width: 38%;
+        }
+        .value {
+          font-size: 24px;
+        }
+      }
+      @media (max-width: 1050px) {
+        .cards {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        aside {
+          display: none;
+        }
+        #menu {
+          display: flex;
+        }
+        aside.open {
+          display: block;
+          position: absolute;
+          z-index: 4;
+          width: 235px;
+          box-shadow: var(--shade);
+          border-bottom: 1px solid var(--border);
+        }
+        main {
+          width: 100%;
+        }
+      }
+      @media (max-width: 800px) {
+        header {
+          height: 58px;
+          padding: 0 10px;
+          gap: 5px;
+        }
+        .brand {
+          font-size: 15px;
+        }
+        .desktop {
+          display: none;
+        }
+        main {
+          padding: 17px 13px;
+        }
+        h1 {
+          font-size: 25px;
+        }
+        h2 {
+          font-size: 16px;
+        }
+        .boxhead,
+        .foot,
+        .filters {
+          padding: 12px;
+        }
+        .filters {
+          padding-top: 0;
+        }
+        .filters select {
+          min-width: 42%;
+          font-size: 13px;
+          padding: 10px 5px;
+        }
+        .value {
+          font-size: 22px;
+          gap: 1px;
+        }
+        .chart {
+          width: 48%;
+          height: 30px;
+        }
+        .card .flex {
+          font-size: 12px;
+          gap: 5px;
+        }
+        .card {
+          padding: 11px;
+        }
+        .cards {
+          margin-block: 15px;
+        }
+        table,
+        tbody,
+        td {
+          display: block;
+        }
+        thead {
+          position: absolute;
+          width: 1px;
+          height: 1px;
+          overflow: hidden;
+          clip-path: inset(50%);
+        }
+        tbody tr {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          align-items: center;
+          gap: 9px 6px;
+          border-top: 1px solid var(--border);
+          padding: 14px;
+        }
+        td,
+        td.num {
+          border: none;
+          padding: 0;
+          text-align: start;
+          min-width: 0;
+          overflow-wrap: anywhere;
+        }
+        td:first-child {
+          grid-column: 1/-1;
+        }
+        #rows td:nth-child(5) {
+          grid-column: 1/-1;
+        }
+        td button.flat {
+          padding: 0;
+          width: 100%;
+        }
+        td[data-label]:before {
+          display: block;
+          content: attr(data-label);
+          color: var(--muted);
+          font-size: 12px;
+          font-weight: 500;
+        }
+        #pipelines tr {
+          grid-template-columns: repeat(4, minmax(0, 1fr));
+        }
+        #pipelines td:nth-child(n + 6) {
+          grid-column: span 2;
+        }
+        #rows td:nth-child(4) {
+          grid-row: 3;
+          grid-column: 1/-1;
+        }
+        #rows td:last-child,
+        #pipelines td:last-child {
+          display: none;
+        }
+        .mobile {
+          display: block;
+          margin-inline-start: auto;
+        }
+        .title {
+          margin-bottom: 13px;
+        }
+        .detail {
+          padding: 16px;
+        }
+        .entry {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 6px;
+        }
+        .entry strong {
+          font-size: 12px;
+        }
+        .entry .chip {
+          padding: 3px 6px;
+        }
+        .entry .chip svg {
+          display: none;
+        }
+        dialog .top,
+        dialog .actions {
+          padding: 14px;
+        }
+        #bulk {
+          font-size: 12px;
+          padding: 8px;
+        }
+        .boxhead .link {
+          font-size: 13px;
+        }
+      }
+      @media (max-width: 465px) {
+        .brand strong {
+          display: none;
+        }
+        .title .meta {
+          width: 100%;
+        }
+        .card .flex svg {
+          display: none;
+        }
+        .cards {
+          gap: 8px;
+        }
+        .small,
+        small {
+          font-size: 11px;
+        }
+        .chart {
+          width: 43%;
+        }
+        #demo {
+          max-width: 125px;
+        }
+        .entry time,
+        td time {
+          font-size: 11px;
+        }
+      }
+      td button.count {
+        display: inline-block;
+        color: inherit;
+        font-weight: inherit;
+        min-width: 25px;
+        text-align: end;
+      }
+      td button.count:hover {
+        text-decoration: underline;
+      }
+      td button.count {
+        position: relative;
+      }
+      td button.count:after {
+        content: '';
+        position: absolute;
+        inset: -7px -8px;
+      }
+      #history,
+      .actions button {
+        min-height: 44px;
+      }
+      @media (max-width: 800px) {
+        .entry .spacer {
+          display: none;
+        }
+        .entry time {
+          margin-inline-start: auto;
+        }
+        .entry {
+          justify-content: space-between;
+        }
+        .detail section .entry time:first-child {
+          margin-inline-start: 0;
+        }
+      }
+      @media (max-width: 800px) {
+        td button.count {
+          text-align: start;
+          padding: 0;
+        }
+        .title .mobile {
+          font-size: 13px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header></header>
+    <div id="shell">
+      <aside></aside>
+      <main></main>
+    </div>
+    <dialog aria-labelledby="dialogTitle"></dialog>
+    <script>
+      // Static build of shared-types/src/locale-format.ts and admin-web/src/i18n/translate.ts (clock and UTC).
+      var fmt = (() => {
+        var __defProp = Object.defineProperty;
+        var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+        var __getOwnPropNames = Object.getOwnPropertyNames;
+        var __hasOwnProp = Object.prototype.hasOwnProperty;
+        var __export = (target, all) => {
+          for (var name in all) __defProp(target, name, { get: all[name], enumerable: true });
+        };
+        var __copyProps = (to, from, except, desc) => {
+          if ((from && typeof from === 'object') || typeof from === 'function') {
+            for (let key of __getOwnPropNames(from))
+              if (!__hasOwnProp.call(to, key) && key !== except)
+                __defProp(to, key, {
+                  get: () => from[key],
+                  enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable,
+                });
+          }
+          return to;
+        };
+        var __toCommonJS = (mod) => __copyProps(__defProp({}, '__esModule', { value: true }), mod);
+
+        // <stdin>
+        var stdin_exports = {};
+        __export(stdin_exports, {
+          formatClock: () => formatClock,
+          formatCompact: () => formatCompact,
+          formatDate: () => formatDate,
+          formatMoney: () => formatMoney,
+          formatNumber: () => formatNumber,
+          formatPercent: () => formatPercent,
+          formatUnit: () => formatUnit,
+          formatUtc: () => formatUtc,
+        });
+
+        // packages/shared-types/src/locale-format.ts
+        var ARABIC = /^ar(?:$|[-_])/i;
+        function isArabicLocale(locale) {
+          return ARABIC.test(locale ?? '');
+        }
+        function intlLocale(locale) {
+          const tag = (locale ?? '').trim().replace(/_/g, '-');
+          if (isArabicLocale(tag)) return 'ar-u-nu-arab';
+          const ext = tag.toLowerCase().indexOf('-u-');
+          const base = (ext >= 0 ? tag.slice(0, ext) : tag) || 'en';
+          try {
+            return Intl.getCanonicalLocales(`${base}-u-nu-latn`)[0];
+          } catch {
+            return 'en-u-nu-latn';
+          }
+        }
+        var cache = /* @__PURE__ */ new Map();
+        function cached(kind, locale, options, make) {
+          const tag = intlLocale(locale);
+          const key = `${kind}|${tag}|${options ? JSON.stringify(options) : ''}`;
+          let value = cache.get(key);
+          if (value === void 0) {
+            value = make(tag);
+            if (cache.size > 500) cache.clear();
+            cache.set(key, value);
+          }
+          return value;
+        }
+        var ARABIC_NO_GROUPING = { useGrouping: false };
+        function numberFormat(locale, options) {
+          return cached(
+            'n',
+            locale,
+            options,
+            (tag) =>
+              new Intl.NumberFormat(tag, isArabicLocale(tag) ? { ...options, ...ARABIC_NO_GROUPING } : options),
+          );
+        }
+        var ODD_SPACE = /[\u00a0\u202f\u2009]/g;
+        function normalizeSpaces(text) {
+          return text.replace(ODD_SPACE, ' ');
+        }
+        function dateTimeFormat(locale, options) {
+          return cached('d', locale, options, (tag) => {
+            const real = new Intl.DateTimeFormat(tag, options);
+            const wrapped = {
+              format: (date) => normalizeSpaces(real.format(date)),
+              formatToParts: (date) =>
+                real.formatToParts(date).map((part) => ({ ...part, value: normalizeSpaces(part.value) })),
+              resolvedOptions: () => real.resolvedOptions(),
+            };
+            const range = real.formatRange;
+            if (range) Object.assign(wrapped, { formatRange: (a, b) => normalizeSpaces(range.call(real, a, b)) });
+            return wrapped;
+          });
+        }
+        function formatNumber(locale, value, options) {
+          return numberFormat(locale, options).format(Number.isFinite(value) ? value : 0);
+        }
+        var AR_SCALES = [
+          {
+            size: 1e9,
+            one: '\u0645\u0644\u064A\u0627\u0631',
+            dual: '\u0645\u0644\u064A\u0627\u0631\u0627\u0646',
+            construct: '\u0645\u0644\u064A\u0627\u0631\u0627',
+            few: '\u0645\u0644\u064A\u0627\u0631\u0627\u062A',
+            accusative: '\u0645\u0644\u064A\u0627\u0631\u064B\u0627',
+          },
+          {
+            size: 1e6,
+            abbreviation: '\u0645',
+            one: '\u0645',
+            dual: '\u0645',
+            construct: '\u0645',
+            few: '\u0645',
+            accusative: '\u0645',
+          },
+          {
+            size: 1e3,
+            one: '\u0623\u0644\u0641',
+            dual: '\u0623\u0644\u0641\u0627\u0646',
+            construct: '\u0623\u0644\u0641\u0627',
+            few: '\u0622\u0644\u0627\u0641',
+            accusative: '\u0623\u0644\u0641\u064B\u0627',
+          },
+        ];
+        function truncate(value, digits) {
+          const factor = 10 ** Math.max(0, Math.floor(digits));
+          return Math.floor(value * factor + 1e-9) / factor;
+        }
+        function formatCompactArabic(value, maximumFractionDigits, beforeNoun) {
+          const safe = Number.isFinite(value) ? value : 0;
+          const sign = safe < 0 ? -1 : 1;
+          const abs = Math.abs(safe);
+          const scale = AR_SCALES.find((s) => abs >= s.size);
+          if (!scale)
+            return formatNumber('ar', sign * truncate(abs, maximumFractionDigits), { maximumFractionDigits });
+          const shown = truncate(abs / scale.size, maximumFractionDigits);
+          const whole = Number.isInteger(shown);
+          if (scale.abbreviation)
+            return `${formatNumber('ar', sign * shown, { maximumFractionDigits })}\xA0${scale.abbreviation}`;
+          if (sign > 0 && whole && shown === 1) return scale.one;
+          if (sign > 0 && whole && shown === 2) return beforeNoun ? scale.construct : scale.dual;
+          const lastTwo = shown % 100;
+          const word =
+            whole && shown >= 3 && shown <= 10
+              ? scale.few
+              : !beforeNoun && whole && lastTwo >= 11 && lastTwo <= 99
+                ? scale.accusative
+                : scale.one;
+          return `${formatNumber('ar', sign * shown, { maximumFractionDigits })}\xA0${word}`;
+        }
+        function truncateCompact(value, maximumFractionDigits) {
+          const safe = Number.isFinite(value) ? value : 0;
+          const abs = Math.abs(safe);
+          const size = abs >= 1e12 ? 1e12 : abs >= 1e9 ? 1e9 : abs >= 1e6 ? 1e6 : abs >= 1e3 ? 1e3 : 1;
+          return Math.sign(safe) * truncate(abs / size, maximumFractionDigits) * size;
+        }
+        function formatCompact(locale, value, maximumFractionDigits = 1, options = {}) {
+          if (isArabicLocale(locale))
+            return formatCompactArabic(value, maximumFractionDigits, options.beforeNoun === true);
+          return formatNumber(locale, truncateCompact(value, maximumFractionDigits), {
+            notation: 'compact',
+            maximumFractionDigits,
+          });
+        }
+        function formatPercent(locale, ratio, options) {
+          return formatNumber(locale, ratio, { style: 'percent', maximumFractionDigits: 0, ...options });
+        }
+        function moneyFormat(locale, currency = 'USD', options) {
+          const o = options ?? {};
+          const ownDigits =
+            o.minimumFractionDigits !== void 0 ||
+            o.maximumFractionDigits !== void 0 ||
+            o.maximumSignificantDigits !== void 0 ||
+            o.minimumSignificantDigits !== void 0;
+          return numberFormat(locale, {
+            style: 'currency',
+            currency,
+            ...(ownDigits ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+            ...o,
+            ...(isArabicLocale(locale) ? { currencyDisplay: 'name' } : {}),
+          });
+        }
+        function formatMoney(locale, amount, currency = 'USD', options) {
+          return moneyFormat(locale, currency, options).format(Number.isFinite(amount) ? amount : 0);
+        }
+        function formatUnit(locale, value, unit, options) {
+          return formatNumber(locale, value, {
+            style: 'unit',
+            unit,
+            unitDisplay: 'short',
+            maximumFractionDigits: 1,
+            ...options,
+          });
+        }
+        var AGO_UNITS = [
+          ['year', 365 * 24 * 3600],
+          ['month', 30 * 24 * 3600],
+          ['week', 7 * 24 * 3600],
+          ['day', 24 * 3600],
+          ['hour', 3600],
+          ['minute', 60],
+          ['second', 1],
+        ];
+
+        // <stdin>
+        var DAY_FIELDS = { year: 'numeric', month: 'short', day: 'numeric' };
+        var TIME_FIELDS = { ...DAY_FIELDS, hour: 'numeric', minute: '2-digit', timeZoneName: 'short' };
+        var CALENDAR_DAY = /^\d{4}-\d{2}-\d{2}$/;
+        function toDate(value) {
+          return value instanceof Date ? value : new Date(value);
+        }
+        function isCalendarDay(value) {
+          return typeof value === 'string' && CALENDAR_DAY.test(value);
+        }
+        var NBSP = '\xA0';
+        function wholeParts(parts) {
+          const hour = parts.findIndex((p) => p.type === 'hour');
+          const firstDate = parts.findIndex((p) => p.type === 'year' || p.type === 'month' || p.type === 'day');
+          const between = hour > 0 && firstDate >= 0 && firstDate < hour ? hour - 1 : -1;
+          return parts.map((p, i) => (i === between ? p.value : p.value.replace(/\s/g, NBSP))).join('');
+        }
+        function render(format, date, display) {
+          return display.whole ? wholeParts(format.formatToParts(date)) : format.format(date);
+        }
+        function formatDate(value, locale, withTime = false, timeZone, display = {}) {
+          const date = toDate(value);
+          if (Number.isNaN(date.getTime())) return String(value);
+          if (isCalendarDay(value))
+            return render(dateTimeFormat(locale, { ...DAY_FIELDS, timeZone: 'UTC' }), date, display);
+          return render(
+            dateTimeFormat(locale, {
+              ...(withTime ? TIME_FIELDS : DAY_FIELDS),
+              ...(timeZone ? { timeZone } : {}),
+            }),
+            date,
+            display,
+          );
+        }
+        function formatUtc(value, locale, display = {}) {
+          const date = toDate(value);
+          if (Number.isNaN(date.getTime()) || isCalendarDay(value)) return '';
+          return render(
+            dateTimeFormat(locale, {
+              ...TIME_FIELDS,
+              ...(display.seconds ? { second: '2-digit' } : {}),
+              timeZone: 'UTC',
+            }),
+            date,
+            display,
+          );
+        }
+        function formatClock(value, locale, withDate = false, timeZone, display = {}) {
+          const date = toDate(value);
+          if (Number.isNaN(date.getTime())) return String(value);
+          return render(
+            dateTimeFormat(locale, {
+              ...(withDate ? DAY_FIELDS : {}),
+              hour: 'numeric',
+              minute: '2-digit',
+              second: '2-digit',
+              timeZoneName: 'short',
+              ...(timeZone ? { timeZone } : {}),
+            }),
+            date,
+            display,
+          );
+        }
+        return __toCommonJS(stdin_exports);
+      })();
+    </script>
+    <script>
+      const $ = (s) => document.querySelector(s),
+        dialog = $('dialog');
+      let ar = new URLSearchParams(location.search).get('lang') === 'ar',
+        mode = 'live',
+        expanded = false,
+        notice = '',
+        current,
+        filter = { pipeline: '', state: '', channel: '', period: '24' };
+      const t = (en, arabic) => (ar ? arabic : en),
+        lang = () => t('en', 'ar'),
+        n = (x) => (x >= 1000 ? fmt.formatCompact(lang(), x) : fmt.formatNumber(lang(), x)),
+        money = (x) => fmt.formatMoney(lang(), x),
+        percent = (x) => fmt.formatPercent(lang(), x, { maximumFractionDigits: 1 }),
+        unit = (x, u) => fmt.formatUnit(lang(), x, u);
+      const path = {
+        help: 'M22 12a10 10 0 11-20 0 10 10 0 0120 0M9 9a3 3 0 116 0c0 2-3 2-3 5m0 3v.1',
+        menu: 'M3 6h18M3 12h18M3 18h18',
+        jobs: 'M9 5h12M9 12h12M9 19h12M3 5h1M3 12h1M3 19h1',
+        activity: 'M2 12h5l3-9 4 18 3-9h5',
+        dollar: 'M12 2v20M17 6H9a3 3 0 000 6h6a3 3 0 010 6H6',
+        arrow: 'M9 5l7 7-7 7',
+        down: 'M5 9l7 7 7-7',
+        up: 'M5 15l7-7 7 7',
+        clock: 'M22 12a10 10 0 11-20 0 10 10 0 0120 0M12 6v6l4 2',
+        alert: 'M12 3L2 21h20ZM12 10v4m0 3v.1',
+        video: 'M3 5h18v14H3zM10 9l5 3-5 3z',
+        cc: 'M2 5h20v14H2zM10 10a2.6 2.6 0 100 4M18 10a2.6 2.6 0 100 4',
+        shorts: 'M6 2h12v20H6zM10 9l4 3-4 3z',
+        audio: 'M3 10v4M7 6v12M12 2v20M17 7v10M21 9v6',
+        import: 'M12 3v12m-5-5 5 5 5-5M3 15v6h18v-6',
+        mail: 'M2 5h20v14H2zM2 6l10 7L22 6',
+        shield: 'M12 2l9 4v5q0 7-9 11-9-4-9-11V6zM8 12l3 3 5-6',
+        sun: 'M17 12a5 5 0 11-10 0 5 5 0 0110 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1',
+        moon: 'M20 15A9 9 0 019 3a9.5 9.5 0 1011 12Z',
+        retry: 'M3 4v6h6M4 9a9 9 0 118 12 9 9 0 01-8-5',
+        close: 'M5 5l14 14M5 19L19 5',
+        external: 'M14 3h7v7M21 3L10 14M10 5H4v15h15v-6',
+        settings: 'M4 7h5m4 0h7M9 5h4v4H9zM4 17h10m4 0h2M14 15h4v4h-4z',
+        check: 'M4 12l5 5L20 6',
+        pause: 'M8 5v14M16 5v14',
+        play: 'M6 4l13 8-13 8z',
+      };
+      const icon = (key, size = 18) =>
+        `<svg class="${key}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${path[key]}"/></svg>`;
+      const pipelines = {
+        media: ['Transcoding', 'ترميز المرئيات', 'video', 2.84, '/media/delivery'],
+        captions: ['Captions & translation', 'التفريغ والترجمة', 'cc', 1.18, '/captions-settings'],
+        shorts: ['Shorts', 'المقاطع القصيرة', 'shorts', 0.63, '/operations/shorts-jobs'],
+        dub: ['Audio tracks', 'المسارات الصوتية', 'audio', 0.27, '/media'],
+        imports: ['Imports', 'الاستيراد', 'import', null, '/imports'],
+        publish: ['Publishing', 'النشر', 'clock', null, '/videos'],
+        review: ['Moderation', 'المراجعة', 'shield', 0.16, '/moderation/review'],
+        mail: ['Email', 'البريد الإلكتروني', 'mail', 0.04, '/settings/emails'],
+        duplicates: ['Duplicates', 'المرئيات المكررة', 'jobs', null, '/operations/jobs?kind=duplicates.scan'],
+        social: ['Social posting', 'النشر الاجتماعي', 'external', 0.12, '/social'],
+        notes: ['Release notes', 'ملاحظات الإصدار', 'jobs', null, '/release-notes'],
+        apps: ['App releases', 'إصدارات التطبيقات', 'jobs', null, '/mobile-apps'],
+        cost: ['Cost collector', 'جمع بيانات التكلفة', 'dollar', null, '/costs'],
+        checks: ['Status checks', 'فحوص الحالة', 'activity', null, '/status'],
+        admin: ['Admin jobs', 'مهام الإدارة', 'settings', null, '/operations/jobs'],
+        events: ['Events & indexing', 'الأحداث والفهرسة', 'activity', null, '/operations/indices'],
+      };
+      const label = (p) => t(...pipelines[p]),
+        stateNames = {
+          running: ['Running', 'قيد التنفيذ'],
+          queued: ['Queued', 'في الطابور'],
+          failed: ['Failed', 'فشلت'],
+          dlq: ['DLQ', 'طابور الفشل'],
+          waiting: ['Waiting', 'بانتظار شرط'],
+          succeeded: ['Succeeded', 'نجحت'],
+          cancelled: ['Cancelled', 'أُلغيت'],
+        },
+        stateName = (s) => t(...stateNames[s]);
+      const channels = [
+        ['Open Library', 'المكتبة المفتوحة'],
+        ['Horizon', 'الأفق'],
+        ['Learning Circle', 'حلقة العلم'],
+        ['Platform', 'المنصة'],
+      ];
+      const channel = (j) => t(...channels[j.c]);
+      const age = (m) =>
+        m < 1
+          ? unit(Math.round(m * 60), 'second')
+          : m >= 60
+            ? unit(Math.floor(m / 60), 'hour')
+            : unit(Math.floor(m), 'minute');
+      const start = Date.now();
+      const time = (date, withDate = false) =>
+        `<time tabindex="0" datetime="${new Date(date).toISOString()}" title="${fmt.formatUtc(date, lang(), { seconds: true })}">${fmt.formatClock(date, lang(), withDate, Intl.DateTimeFormat().resolvedOptions().timeZone, { whole: true })}</time>`;
+      const rows = [];
+      function fixture(p, s, c, min, title, reason, count = 1, progress = 0) {
+        const id = rows.length + 1,
+          at = start - min * 60000,
+          attempts = Array.from({ length: count }, (_, i) => ({
+            at: at - (count - 1 - i) * 90000,
+            status: i === count - 1 ? s : 'failed',
+            reason: i === count - 1 ? reason : ['Worker timed out', 'انتهت مهلة المعالجة'],
+          }));
+        rows.push({ id, p, s, c, at, title, attempts, progress });
+      }
+      fixture(
+        'captions',
+        'failed',
+        0,
+        0.1,
+        ['The night sky', 'السماء ليلًا'],
+        ['Transcription timed out', 'انتهت مهلة التفريغ الصوتي'],
+        4,
+      );
+      fixture(
+        'media',
+        'running',
+        2,
+        0.25,
+        ['Gardens of Andalusia', 'حدائق الأندلس'],
+        ['Encoding HD rendition', 'ترميز النسخة عالية الدقة'],
+        1,
+        68,
+      );
+      fixture(
+        'shorts',
+        'running',
+        1,
+        0.5,
+        ['A moment of reflection', 'لحظة تأمل'],
+        ['Scoring suggested clips', 'تقييم المقاطع المقترحة'],
+        2,
+        43,
+      );
+      fixture(
+        'dub',
+        'queued',
+        0,
+        1,
+        ['Arabic narration', 'السرد بالعربية'],
+        ['Waiting for a worker', 'بانتظار عامل متاح'],
+      );
+      fixture(
+        'imports',
+        'dlq',
+        1,
+        2,
+        ['Archive batch A', 'دفعة الأرشيف أ'],
+        ['Source file unavailable', 'ملف المصدر غير متاح'],
+        4,
+      );
+      fixture(
+        'shorts',
+        'failed',
+        2,
+        3,
+        ['The first lesson', 'الدرس الأول'],
+        ['Clip rendering stopped', 'توقف تصيير المقطع'],
+        3,
+      );
+      fixture(
+        'publish',
+        'queued',
+        1,
+        4,
+        ['Weekly gathering', 'اللقاء الأسبوعي'],
+        ['Waiting for publisher', 'بانتظار خدمة النشر'],
+      );
+      fixture(
+        'media',
+        'queued',
+        0,
+        8,
+        ['Water & life', 'الماء والحياة'],
+        ['At container capacity', 'بلغت الحاويات حد السعة'],
+      );
+      fixture(
+        'captions',
+        'waiting',
+        1,
+        12,
+        ['Reading together', 'نقرأ معًا'],
+        ['Waiting for budget reset', 'بانتظار تجدد الميزانية'],
+      );
+      fixture(
+        'media',
+        'running',
+        0,
+        13,
+        ['Paths of knowledge', 'دروب المعرفة'],
+        ['Packaging audio', 'تجهيز حزمة الصوت'],
+        1,
+        83,
+      );
+      fixture(
+        'imports',
+        'running',
+        1,
+        18,
+        ['Archive batch B', 'دفعة الأرشيف ب'],
+        ['Attaching subtitles', 'إرفاق الترجمة'],
+        1,
+        57,
+      );
+      fixture(
+        'captions',
+        'running',
+        2,
+        32,
+        ['The morning walk', 'جولة الصباح'],
+        ['Translating to Arabic', 'الترجمة إلى العربية'],
+        1,
+        32,
+      );
+      fixture(
+        'shorts',
+        'queued',
+        2,
+        2,
+        ['The olive tree', 'شجرة الزيتون'],
+        ['Waiting to render', 'بانتظار التصيير'],
+      );
+      for (const [i, p] of Object.keys(pipelines).slice(6).entries())
+        fixture(
+          p,
+          'succeeded',
+          3,
+          75 + i * 20,
+          [pipelines[p][0], pipelines[p][1]],
+          ['Completed', 'اكتملت المهمة'],
+        );
+      const nowAttempt = (j) => j.attempts.at(-1),
+        reason = (j) => t(...nowAttempt(j).reason),
+        item = (j) => t(...j.title);
+      const chip = (s) =>
+        `<span class="chip ${s}">${icon({ running: 'activity', queued: 'clock', failed: 'alert', dlq: 'alert', succeeded: 'check', waiting: 'pause', cancelled: 'close' }[s], 14)}${stateName(s)}</span>`;
+      const options = (all, values, value) =>
+        Object.entries(all ? { '': all, ...values } : values)
+          .sort(([a], [b]) => (a === '' ? -1 : b === '' ? 1 : 0))
+          .map(([k, v]) => `<option value="${k}" ${value === k ? 'selected' : ''}>${v}</option>`)
+          .join('');
+      const btn = (id, text, ic = '', cls = '') =>
+        `<button id="${id}" class="${cls}">${ic ? icon(ic, 16) : ''}${text}</button>`;
+      const ico = (id, ic, text) =>
+        `<button id="${id}" class="icon" aria-label="${text}" title="${text}">${icon(ic, 20)}</button>`;
+      const mapObj = (obj, fn) => Object.fromEntries(Object.keys(obj).map((k) => [k, fn(k)]));
+      function chrome() {
+        document.documentElement.dir = t('ltr', 'rtl');
+        document.documentElement.lang = lang();
+        const dark = document.documentElement.classList.contains('dark');
+        document.title = t('Jobs • Al Ummah Now', 'المهام، الأمة الآن');
+        $('header').innerHTML =
+          ico('menu', 'menu', t('Menu', 'القائمة')) +
+          `<div class="brand flex"><img width="37" height="37" src="data:image/webp;base64,UklGRvgFAABXRUJQVlA4WAoAAAAQAAAAPwAAPwAAQUxQSLMBAAARkAMAkCFJdbZt2/f/kRXZH9m2bdu2bdu2bZ/tirqnu+qRRsQEwH+tuZNPYICnPZOAptMOP/ySkZOT9v7mtmE1nYn5dDuZiQY/bWxgQydqwQ9U+qivMw3PWVmo/GVHMwIt36DWE3G6bBej7rR2evzOIsHpZhrCHyHJtZbKgp8h0fXmilxvI9k5asx2I+GuSoYg5ZwUBcl5pPC6tSHzM0h8kKHWSP2nrwGr++RwuoHmSP+nl5TJSQbYVyq6kMN1M5mhyLE4XuYsCxwg4ZnG44BELeT51lbUm0lRpGgBE6wn2sOlnegcl4ECk+tcxgjgJpdxostcRoiOcekp2sCluWg8k4oqotZM0r1EsSU8bpmKrF/wWASSq3k0lmnE4rurjOMHDmtBegaD8upy4bn0LpjJwXJ6DcBgcDq1k+ZGYCix/GQwbH2Z1hhQGJtG6bSVCmhZSudtIKgdROZ3FVA9lkhaLVA/uIzCp6qgs/VvfTeiQW/CRU3lix1Bt/Ww3zru1weKoUuyVL3uZwdEwye9UFB8sZMzELarN+dGhkTZl+NDk4C8iW+1NsNmLJg3uX/zFBf4jwUAVlA4IB4EAADwEwCdASpAAEAAPmEkjkUkIiEYDP58QAYEswBbfYuod1ecib5QZKvT6s/yjvTvMP5rvof/3W+n+g70qf+A/5no05o1p0fveVDUjPoSka0X6h1Bpu1rLv1Zfy1Cgqc9zEyXgjMLOdwo+cp3rezq4roRWG5tR4gudHP7pbo52T1QeGhphIdPwUCVpzh9RA/eNhHUpxgWummh6LS/uk1eDYW9TDxSHjhwEAAA/v/wwsXv8YDD8icA3/VAOWY35h2yH/v/up7ex6euAOq+CCEkR9IaPpJg3AiiFn0x3EHK8V1/5oIKdN7+DPls0RqGalgQfaPYmPeyDW8oLYti7eJAg/H0AUjNbbTR/m8U2TFkJr68ei6LtDidWCTgOgOqzwPFCVJiIKCp4EOlCONt0CD7TiI2+q/EIYOlM9U/dgWz8/RB//7bf/9dk//27RQKO+cE/XxfhHSUi666Uk8i+qoAHo7tQD9PbuBD2jjQo/RctSFOoXYxlNJd3nCc177lInC/GqFbk9sYtAhmAZDXUqYe7P1/76kjifOqNHB0JzWCv82HIbGOZuNJiI4g8tnFOIBbbY3XIRbg6bafMYKXY4zxZ18e5XFAxnRgIrVQAf/R3H/fd684lyQz8YDaplo199eqSZ/vL0zHRQjM/luARSk3Snvc8ov5VFv7fovUkSPstTC/5ZOjf0IO0Cu5kgbnIXajUzoqWhCQ1xbPLR0DE8l+XhmNDXbcagsBgStnba99g+w8audXZJo9ozxbWaAOodXw6UhxTSPoTHGyIBs2w1w2SdaJsI91PgfLD/0lLTelYo8CzbGsj8cO2CST0mpICmsBx9MpGNTnnTMwBNWxcGANFTylr8RZZUiMB26oGuhdgSil79Uh/bS8URAS3Z20Da+SeiSP7iNk76yI3jtvswHsB1YJyw/YgvignK+U0W3vqwQVfAkvaBPH5r5tw5zzeIUgHeyqKjATWckjHiFogSQrOSHo7xao3i+x56rXJF9hWnGugStgRs11Icdcr1jdidC5JDxlROSmFnA5j5j04iEKkFZ+7eON1DQJvZquf0p92t+6oPGo7g9du32xr9ZiW4GfoUOKFLc9F6b4sTmcgbxFNPh7BAXU6QkT4/zoiughRvr0xqbDWu9lPy8qf/JtGR+TaBu3uHe+iSjjhko6/fXNC4sPoFtWwm3pbO+QCD2DyLNS8mDrMwxT6opAu50tVr1/ZWELSCoWMFvZUfHWqEwyNvVOveurh5J+37a9G4syM4RqU1TFzDm1u9NVttAcR/gntg3j7JMb0kI1lDshmb6jU9c0+ogTY7E4Vnvt/iKdtRKeUQKhvmJe8YYS+NVII79vdln3vHaK2ec9v4//wwniAfe4wDr0eOmIuNDeKFrjHhSIZngDYD/rQ0wj9NRh4AAA" alt=""><strong>${t('Al Ummah Now', 'الأمة الآن')}</strong></div><span class="spacer"></span><select id="demo" aria-label="${t('Demo state', 'حالة العرض')}">${options(null, { live: t('Demo • Live', 'تجربة مباشرة'), loading: t('Loading', 'تحميل'), offline: t('Disconnected', 'انقطع الاتصال'), empty: t('Empty', 'لا توجد مهام'), error: t('Error', 'خطأ') }, mode)}</select>` +
+          ico(
+            'theme',
+            dark ? 'sun' : 'moon',
+            dark ? t('Light theme', 'المظهر الفاتح') : t('Dark theme', 'المظهر الداكن'),
+          ) +
+          btn('lang', t('العربية', 'English'), '', 'icon');
+        $('aside').innerHTML =
+          `<div class="meta">${t('Operations', 'العمليات')}</div>` +
+          btn('overview', t('Overview', 'نظرة عامة'), 'activity') +
+          btn('jobs', t('Jobs', 'المهام'), 'jobs', 'active') +
+          btn('errors', t('Errors', 'الأخطاء'), 'alert') +
+          btn('costs', t('Costs', 'التكاليف'), 'dollar') +
+          btn('status', t('Status', 'الحالة'), 'shield') +
+          `<div class="meta">${t('Media', 'الوسائط')}</div>` +
+          btn('media', label('media'), 'video') +
+          btn('caption', t('Caption jobs', 'مهام التفريغ'), 'cc') +
+          btn('shorts', t('Shorts jobs', 'مهام المقاطع القصيرة'), 'shorts') +
+          btn('settings', t('Settings', 'الإعدادات'), 'settings');
+      }
+      const spark = (values, color, desc) => {
+        const pts = values.map((y, i) => [i * 5, 39 - y]).join(' ');
+        return `<svg class="chart" role="img" aria-label="${desc}" viewBox="0 0 115 42" preserveAspectRatio="none"><polygon points="0,42 ${pts} 115,42" fill="var(--${color})" opacity=".12"/><polyline points="${pts}" stroke="var(--${color})" stroke-linejoin="round" stroke-width="2" fill="none"/></svg>`;
+      };
+      function metrics() {
+        const card = (name, val, sub, ic, graph = '', cl = '') =>
+          `<section class="card"><div class="flex">${icon(ic, 17)}${name}</div><div class="value ${cl}">${val}${graph}</div><small>${sub}</small></section>`;
+        const oldest = rows.filter((j) => j.s === 'queued').sort((a, b) => a.at - b.at)[0];
+        return (
+          `<div class="cards">` +
+          card(
+            t('Throughput', 'معدل الإنجاز'),
+            n(1280),
+            t('Completed in 24 hours', 'اكتملت خلال ' + n(24) + ' ساعة'),
+            'activity',
+            spark(
+              [9, 13, 6, 12, 19, 15, 16, 12, 24, 22, 25, 16, 11, 18, 25, 17, 16, 27, 31, 22, 21, 24, 33, 35],
+              'good',
+              t('Hourly completions rising', 'ارتفاع الإنجاز بالساعة'),
+            ),
+          ) +
+          card(
+            t('Failure rate', 'معدل الفشل'),
+            percent(16 / 1280),
+            t('Last 24 hours', 'آخر ' + n(24) + ' ساعة'),
+            'alert',
+            spark(
+              [3, 7, 5, 9, 4, 6, 19, 5, 4, 5, 8, 11, 31, 10, 9, 4, 6, 12, 8, 10, 4, 8, 5, 4],
+              'bad',
+              t('Hourly failures falling', 'انخفاض الفشل بالساعة'),
+            ),
+          ) +
+          card(
+            t('Oldest waiting', 'أطول انتظار'),
+            oldest ? age((Date.now() - oldest.at) / 60000) : '—',
+            oldest ? label(oldest.p) : t('Queue clear', 'الطابور فارغ'),
+            'clock',
+          ) +
+          card(
+            t('Spend today', 'إنفاق اليوم'),
+            money(Object.values(pipelines).reduce((sum, p) => sum + (p[3] || 0), 0)),
+            t('Estimated job costs', 'تكاليف المهام المقدّرة'),
+            'dollar',
+            '',
+            'money',
+          ) +
+          '</div>'
+        );
+      }
+      const head = (a, b = []) =>
+        '<thead><tr>' +
+        a.map((v, i) => `<th scope="col" class="${b.includes(i) ? 'num' : ''}">${v}</th>`).join('') +
+        '</tr></thead>';
+      const arrow = `<td>${icon('arrow', 15)}</td>`;
+      function matrix() {
+        const keys = Object.keys(pipelines),
+          states = ['running', 'queued', 'failed', 'dlq'],
+          headers = [
+            t('Pipeline', 'المسار'),
+            ...states.map(stateName),
+            t('Oldest wait', 'أطول انتظار'),
+            t('Spend today', 'إنفاق اليوم'),
+            '',
+          ];
+        return (
+          `<section class="box" id="pipelines"><div class="boxhead flex end"><div class="flex"><h2>${t('Pipelines', 'مسارات العمل')}</h2>${ico('help', 'help', t('How counts work', 'كيف تُحسب الأعداد'))}</div>${btn('expand', expanded ? t('Show fewer', 'عرض أقل') : t('All ' + n(keys.length) + ' pipelines', 'كل المسارات (' + n(keys.length) + ')'), expanded ? 'up' : 'down', 'link')}</div><table>${head(headers, [1, 2, 3, 4, 5, 6])}<tbody>` +
+          keys
+            .slice(0, expanded ? keys.length : 6)
+            .map((p) => {
+              const list = rows.filter((j) => j.p === p),
+                cost = pipelines[p][3],
+                wait = Math.max(
+                  0,
+                  ...list.filter((j) => j.s === 'queued').map((j) => (Date.now() - j.at) / 60000),
+                );
+              return (
+                `<tr data-pipe="${p}"><td><button class="flat"><span class="picon">${icon(pipelines[p][2])}</span>${label(p)}<span class="mobile">${icon('arrow', 15)}</span></button></td>` +
+                states
+                  .map((s, i) => {
+                    const count = list.filter((j) => j.s === s).length;
+                    return `<td data-label="${headers[i + 1]}" class="num ${count ? (i > 1 ? 'bad' : '') : 'zero'}" data-state="${s}"><button aria-label="${label(p)} — ${stateName(s)} (${n(count)})" class="flat count">${n(count)}</button></td>`;
+                  })
+                  .join('') +
+                `<td class="num" data-label="${headers[5]}">${wait ? age(wait) : '—'}</td><td class="num" data-label="${headers[6]}">${cost === null ? '—' : money(cost)}</td>${arrow}</tr>`
+              );
+            })
+            .join('') +
+          '</tbody></table></section>'
+        );
+      }
+      // The historical metric samples stand for the entire day. Only recent example rows are in this list.
+      const match = () =>
+        rows
+          .filter(
+            (j) =>
+              (!filter.pipeline || j.p === filter.pipeline) &&
+              (!filter.state || j.s === filter.state) &&
+              (!filter.channel || String(j.c) === filter.channel) &&
+              (!filter.period || Date.now() - j.at <= Number(filter.period) * 3600000),
+          )
+          .sort((a, b) => b.at - a.at);
+      function listing() {
+        const select = (key, all, obj) =>
+          `<select id="${key}" aria-label="${all}">${options(all, obj, filter[key])}</select>`;
+        const headers = [
+          t('Job / Channel', 'المهمة والقناة'),
+          t('Pipeline', 'المسار'),
+          t('State', 'الحالة'),
+          t('Current attempt', 'المحاولة الحالية'),
+          t('Updated', 'آخر تحديث'),
+          '',
+        ];
+        const list = match();
+        return `<section class="box" id="list"><div class="boxhead flex end"><h2>${t('Live jobs', 'المهام المباشرة')} <span class="meta">(${n(list.length)})</span></h2>${list.some((j) => j.s === 'failed') && mode === 'live' ? btn('bulk', t('Retry all failed', 'إعادة المهام الفاشلة'), 'retry') : ''}</div><div class="filters flex">${select('pipeline', t('All pipelines', 'كل المسارات'), mapObj(pipelines, label))}${select('state', t('All states', 'كل الحالات'), mapObj(stateNames, stateName))}${select(
+          'channel',
+          t('All channels', 'كل القنوات'),
+          mapObj(channels, (k) => t(...channels[k])),
+        )}${select('period', t('All open & recent', 'النشطة والحديثة'), { 1: t('Last hour', 'آخر ساعة'), 24: t('Last 24 hours', 'آخر ' + n(24) + ' ساعة') })}</div>
+${filter.pipeline ? '<div class="filters flex">' + btn('related', filter.pipeline === 'shorts' ? t('Shorts jobs', 'مهام المقاطع القصيرة') : t('Related page', 'الصفحة ذات الصلة'), 'external', 'link') + btn('resetPipeline', t('Reset filters', 'مسح عوامل التصفية'), 'close', 'icon') + '</div>' : ''}
+${list.length ? `<table>${head(headers)}<tbody id="rows">${list.map((j) => `<tr data-job="${j.id}"><td><button class="flat">${item(j)}<span class="mobile">${icon('arrow', 16)}</span></button><small>${channel(j)}</small></td><td data-label="${headers[1]}">${label(j.p)}</td><td>${chip(j.s)}</td><td data-label="${headers[3]}"><span class="${j.s === 'failed' || j.s === 'dlq' ? 'bad' : ''}">${reason(j)}</span><small>${t('Attempt ', 'المحاولة ') + n(j.attempts.length)}${j.s === 'running' ? ' — ' + percent(j.progress / 100) : ''}</small></td><td data-label="${headers[4]}">${time(j.at, new Date(j.at).toDateString() !== new Date().toDateString())}</td>${arrow}</tr>`).join('')}</tbody></table>` : blank(t('No matching jobs', 'لا توجد مهام مطابقة'), t('Try another pipeline or time range.', 'جرّب مسارًا أو فترة أخرى.'), 'reset', t('Clear filters', 'مسح عوامل التصفية'))}</section>`;
+      }
+      function blank(title, body, id, text) {
+        return `<div class="blank">${icon('jobs', 28)}<h2>${title}</h2><p>${body}</p>${btn(id, text)}</div>`;
+      }
+      let last = start;
+      function render() {
+        chrome();
+        const connected = mode === 'live',
+          offline = mode === 'offline';
+        $('main').innerHTML =
+          `<div class="title flex"><h1>${t('Jobs', 'المهام')}</h1>${connected || offline ? `<span class="live ${mode}">${connected ? t('Live', 'مباشر') : t('Disconnected', 'انقطع الاتصال')}</span><span class="spacer"></span>${btn('jump', t('Live jobs ↓', 'المهام المباشرة ↓'), '', 'mobile link')}<span class="meta">${t('Last update', 'آخر تحديث')} ${time(last)}</span>` : ''}</div>` +
+          (notice
+            ? `<div class="banner flex end" role="status">${notice}${ico('dismiss', 'close', t('Dismiss', 'إخفاء'))}</div>`
+            : '') +
+          (offline
+            ? `<div class="banner flex end" role="alert">${t('Showing saved data. Actions paused until reconnected.', 'نعرض آخر بيانات محفوظة. الإجراءات متوقفة حتى عودة الاتصال.')}${btn('reconnect', t('Reconnect', 'إعادة الاتصال'), 'retry')}</div>`
+            : '') +
+          (connected || offline
+            ? metrics() + matrix() + listing()
+            : `<section class="box" role="status">${mode === 'loading' ? '<div class="boxhead">' + t('Loading jobs…', 'جارٍ تحميل المهام…') + '</div>' + '<div class="skeleton"></div>'.repeat(6) : mode === 'empty' ? blank(t('No jobs yet', 'لا توجد مهام بعد'), t('New work will appear here automatically.', 'ستظهر المهام الجديدة هنا تلقائيًا.'), 'reconnect', t('Return to demo', 'العودة للعرض')) : blank(t('Couldn’t load jobs', 'تعذر تحميل المهام'), t('Reference', 'المرجع') + ' ERR-DEMO-0001', 'reconnect', t('Try again', 'حاول مجددًا'))}</section>`);
+      }
+      const closeBtn = () => ico('close', 'close', t('Close', 'إغلاق'));
+      function show(title, body, actions = '') {
+        dialog.innerHTML = `<div class="top flex end"><h2 id="dialogTitle">${title}</h2>${closeBtn()}</div><div class="detail">${body}</div>${actions ? `<div class="actions flex">${actions}</div>` : ''}`;
+        if (!dialog.open) dialog.showModal();
+        else $('#close').focus();
+        dialog.scrollTop = 0;
+      }
+      function events(a) {
+        return a.status === 'queued'
+          ? [[0, a.reason]]
+          : [
+              [27, ['Queued', 'أُضيفت إلى الطابور']],
+              [19, ['Worker started', 'بدأت المعالجة']],
+              [0, a.reason],
+            ];
+      }
+      function log(a) {
+        const lines = a.events || events(a);
+        return lines
+          .map(
+            ([offset, txt]) => `<div class="entry">${time(a.at - offset * 1000)}<span>${t(...txt)}</span></div>`,
+          )
+          .join('');
+      }
+      const failure = (j) => ['failed', 'dlq'].includes(j.s);
+      function detail(j) {
+        current = j;
+        const history = j.attempts.slice(0, -1).reverse();
+        const actions =
+          mode === 'live'
+            ? j.s === 'failed'
+              ? btn('retry', t('Retry', 'إعادة المحاولة'), 'retry', 'primary')
+              : ['queued', 'running', 'waiting'].includes(j.s)
+                ? btn('cancel', t('Cancel job', 'إلغاء المهمة'), 'close')
+                : j.s === 'dlq'
+                  ? btn('errorLink', t('Inspect in Errors', 'فحص في الأخطاء'), 'external')
+                  : ''
+            : '';
+        show(
+          t('Job details', 'تفاصيل المهمة'),
+          `<div><div class="flex end"><span class="meta">${label(j.p)} <bdi>JOB-${String(j.id).padStart(4, '0')}</bdi></span>${chip(j.s)}</div><h2>${item(j)}</h2><p class="muted">${channel(j)}</p>${btn('item', t('View linked item', 'عرض العنصر المرتبط'), 'external', 'link')}</div>
+<div class="panel reason ${j.s}"><small>${t('Reason', 'السبب')}</small><h3>${reason(j)}</h3>${j.s === 'running' ? `<div class="track"><i style="width:${j.progress}%"></i></div>${percent(j.progress / 100)}` : ''}${failure(j) ? `<p>${j.s === 'dlq' ? t('Inspect the source before replaying this message.', 'افحص المصدر قبل إعادة إرسال الرسالة.') : t('Automatic retries exhausted. Check the source before retrying.', 'نفدت المحاولات التلقائية. تحقق من المصدر قبل إعادة المحاولة.')}</p>${btn('errorLinkInline', t('Open in Errors', 'فتح في الأخطاء') + ' ↗ ERR-DEMO-0' + j.id, '', 'link')}` : ''}</div>
+<section><h3>${t('Attempt timeline', 'تسلسل المحاولات')}</h3>${j.attempts.map((a, i) => `<div class="entry"><strong>${t('Attempt ', 'المحاولة ') + n(i + 1)}</strong>${chip(a.status)} <span class="spacer"></span>${time(a.at)}</div>`).join('')}</section>
+<section><h3>${t('Current log • Attempt ', 'سجل المحاولة الحالية، ') + n(j.attempts.length)}</h3>${log(nowAttempt(j))}</section>
+${history.length ? btn('history', t('Previous attempt logs', 'سجلات المحاولات السابقة'), 'clock') + `<section id="past" hidden>${history.map((a, i) => `<h3>${t('Attempt ', 'المحاولة ') + n(history.length - i)}</h3>${log(a)}`).join('')}</section>` : ''}
+${btn('jobRelated', j.p === 'shorts' ? t('Shorts jobs', 'مهام المقاطع القصيرة') : t('Related page', 'الصفحة ذات الصلة'), 'external', 'link')}`,
+          actions + btn('export', t('Export all attempts', 'تصدير كل المحاولات'), 'import'),
+        );
+      }
+      let pending;
+      function confirmAction(action) {
+        const targets = action === 'bulk' ? match().filter((j) => j.s === 'failed') : [current];
+        pending = { action, targets };
+        const cancel = action === 'cancel';
+        show(
+          cancel
+            ? t('Cancel this job?', 'إلغاء هذه المهمة؟')
+            : t('Retry failed work?', 'إعادة تنفيذ المهام الفاشلة؟'),
+          `<h3>${t('Affected jobs', 'المهام المتأثرة')} (${n(targets.length)})</h3>${targets.map((j) => `<p>${item(j)} — ${label(j.p)}</p>`).join('')}<p>${cancel ? t('Work already completed will be kept.', 'سيُحتفظ بما اكتمل من العمل.') : t('A new attempt may incur costs. Dead letters are excluded.', 'قد تترتب تكاليف على المحاولة الجديدة. لا تشمل طابور الفشل.')}</p><small>${t('Demo only. Changes reset on reload.', 'تجربة فقط. تُمسح التغييرات عند إعادة التحميل.')}</small>`,
+          btn('confirm', cancel ? t('Cancel job', 'إلغاء المهمة') : t('Retry', 'إعادة المحاولة'), '', 'primary') +
+            btn('back', t('Go back', 'رجوع')),
+        );
+      }
+      function applyAction() {
+        const cancel = pending.action === 'cancel';
+        last = Date.now();
+        for (const j of pending.targets) {
+          j.s = cancel ? 'cancelled' : 'queued';
+          j.at = last;
+          const attempt = {
+            at: last,
+            status: j.s,
+            reason: cancel
+              ? ['Cancelled by admin', 'ألغتها الإدارة']
+              : ['Manual retry queued', 'أُدرجت المحاولة اليدوية في الطابور'],
+          };
+          if (cancel) {
+            const old = nowAttempt(j);
+            attempt.events = [
+              ...events(old).map(([off, txt]) => [off + (last - old.at) / 1000, txt]),
+              [0, attempt.reason],
+            ];
+            Object.assign(old, attempt);
+          } else j.attempts.push(attempt);
+        }
+        notice =
+          (cancel ? t('Cancelled', 'أُلغيت') : t('Queued for retry', 'في الطابور لإعادة المحاولة')) +
+          ' (' +
+          n(pending.targets.length) +
+          ')';
+        dialog.close();
+        render();
+      }
+      function focusList(p = '', s = '') {
+        filter = { pipeline: p, state: s, channel: '', period: '' };
+        current = null;
+        render();
+        $('#list')?.scrollIntoView();
+      }
+      function destination(name, url, p, body = '') {
+        show(
+          name,
+          `<div class="panel"><bdi>${url}</bdi><p>${body}</p></div><small>${t('Destination preview • Fixture only', 'معاينة الوجهة، بيانات تجريبية')}</small>`,
+          btn('return', t('Back to jobs', 'العودة إلى المهام')) +
+            (p ? `<button data-related="${p}">${label(p)}</button>` : ''),
+        );
+      }
+      document.addEventListener('click', (e) => {
+        const button = e.target.closest('button'),
+          id = button?.id,
+          pipe = e.target.closest('[data-pipe]'),
+          job = e.target.closest('[data-job]');
+        if (e.target.closest('time')) {
+          e.target.closest('time').focus();
+          return;
+        }
+        if (pipe) return focusList(pipe.dataset.pipe, e.target.closest('[data-state]')?.dataset.state);
+        if (job) return detail(rows.find((j) => j.id === +job.dataset.job));
+        if (!button) return;
+        if (button.dataset.inspect) return detail(rows.find((j) => j.id === +button.dataset.inspect));
+        if (button.dataset.related) {
+          dialog.close();
+          return focusList(button.dataset.related);
+        }
+        switch (id) {
+          case 'help':
+            show(
+              t('Pipeline counts', 'أعداد المسارات'),
+              '<p>' +
+                t(
+                  'Select a count to see those jobs across all channels. Jobs waiting on a dependency or budget are listed under Waiting.',
+                  'اختر عددًا لعرض المهام من كل القنوات. تظهر المهام التي تنتظر شرطًا أو ميزانية ضمن «بانتظار شرط».',
+                ) +
+                '</p><h3>' +
+                t('Dead letter queue (DLQ)', 'طابور الفشل') +
+                '</h3><p>' +
+                t(
+                  'These messages exhausted delivery retries. Inspect them in Errors. A job in the DLQ is excluded from Failed and bulk retry.',
+                  'نفدت محاولات تسليم هذه الرسائل. راجعها في الأخطاء. لا تدخل ضمن المهام الفاشلة ولا تعاد جماعيًا.',
+                ) +
+                '</p><p>' +
+                t(
+                  'Spend is estimated since local midnight. A dash means cost is unavailable or does not apply.',
+                  'يُقدّر الإنفاق من منتصف الليل بالتوقيت المحلي. تعني الشرطة أن التكلفة غير متاحة أو غير منطبقة.',
+                ) +
+                '</p>',
+            );
+            break;
+          case 'theme':
+            document.documentElement.classList.toggle('dark');
+            chrome();
+            break;
+          case 'lang':
+            ar = !ar;
+            notice = '';
+            render();
+            break;
+          case 'jump':
+            $('#list').scrollIntoView();
+            $('#pipeline').focus({ preventScroll: true });
+            break;
+          case 'menu':
+            $('aside').classList.toggle('open');
+            break;
+          case 'dismiss':
+            notice = '';
+            render();
+            break;
+          case 'expand':
+            expanded = !expanded;
+            $('#pipelines').outerHTML = matrix();
+            $('#expand').focus({ preventScroll: true });
+            break;
+          case 'resetPipeline':
+          case 'reset':
+          case 'jobs':
+            focusList();
+            break;
+          case 'overview':
+            $('aside').classList.remove('open');
+            window.scrollTo(0, 0);
+            break;
+          case 'reconnect':
+            mode = 'live';
+            last = Date.now();
+            render();
+            window.scrollTo(0, 0);
+            break;
+          case 'errors':
+            destination(
+              t('Errors • Needs action', 'الأخطاء، تتطلب إجراء'),
+              '/errors',
+              '',
+              rows
+                .filter(failure)
+                .map(
+                  (j) =>
+                    '<p><button class="link" data-inspect="' +
+                    j.id +
+                    '">' +
+                    item(j) +
+                    ' — ' +
+                    reason(j) +
+                    '</button></p>',
+                )
+                .join(''),
+            );
+            break;
+          case 'media':
+          case 'caption':
+          case 'shorts':
+          case 'status':
+            focusList({ caption: 'captions', status: 'checks' }[id] || id);
+            break;
+          case 'costs':
+            destination(
+              t('Costs', 'التكاليف'),
+              '/costs',
+              'cost',
+              t('Today’s estimates by pipeline', 'تقديرات اليوم حسب المسار') +
+                Object.values(pipelines)
+                  .filter((p) => p[3])
+                  .map((p) => '<p>' + t(...p) + ' — ' + money(p[3]) + '</p>')
+                  .join(''),
+            );
+            break;
+          case 'settings':
+            destination(t('Caption settings', 'إعدادات التفريغ'), '/captions-settings', 'captions');
+            break;
+          case 'close':
+            dialog.close();
+            current = null;
+            break;
+          case 'history':
+            $('#past').hidden = !$('#past').hidden;
+            if (!$('#past').hidden) $('#past').scrollIntoView({ block: 'nearest' });
+            break;
+          case 'retry':
+          case 'cancel':
+          case 'bulk':
+            confirmAction(id);
+            break;
+          case 'confirm':
+            applyAction();
+            current = null;
+            break;
+          case 'back':
+          case 'return':
+            current ? detail(current) : dialog.close();
+            break;
+          case 'jobRelated':
+          case 'related': {
+            const p = current?.p || filter.pipeline;
+            destination(
+              p === 'shorts' ? t('Shorts jobs', 'مهام المقاطع القصيرة') : label(p),
+              pipelines[p][4],
+              p,
+              rows
+                .filter((j) => j.p === p)
+                .map((j) => '<p>' + item(j) + ' ' + chip(j.s) + '</p>')
+                .join(''),
+            );
+            break;
+          }
+          case 'item':
+            destination(
+              item(current),
+              current.p === 'imports' ? '/imports/demo-batch' : '/videos/demo-' + current.id,
+              current.p,
+              channel(current),
+            );
+            break;
+          case 'errorLinkInline':
+          case 'errorLink':
+            destination(
+              t('Errors • Needs action', 'الأخطاء، تتطلب إجراء'),
+              '/errors?q=ERR-DEMO-0' + current.id,
+              current.p,
+              reason(current),
+            );
+            break;
+          case 'export': {
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(
+              new Blob(
+                [
+                  JSON.stringify(
+                    {
+                      ...current,
+                      attempts: current.attempts.map((a) => ({
+                        ...a,
+                        log: events(a).map(([off, txt]) => ({
+                          utc: new Date(a.at - off * 1000).toISOString(),
+                          message: t(...txt),
+                        })),
+                      })),
+                    },
+                    null,
+                    2,
+                  ),
+                ],
+                { type: 'application/json' },
+              ),
+            );
+            link.download = 'job-' + current.id + '.json';
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+            break;
+          }
+        }
+      });
+      document.addEventListener('change', (e) => {
+        const { id, value } = e.target;
+        if (id === 'demo') {
+          mode = value;
+          notice = '';
+          render();
+        } else if (id in filter) {
+          filter[id] = value;
+          $('#list').outerHTML = listing();
+          $('#' + id).focus({ preventScroll: true });
+        }
+      });
+      dialog.addEventListener('close', () => (current = null));
+      render();
+      // Simulated progress only. A hidden tab or disconnected view keeps its snapshot.
+      setInterval(() => {
+        if (document.hidden || mode !== 'live' || dialog.open || $('time:focus')) return;
+        const j = rows[1];
+        if (j.s !== 'running' || j.progress >= 99) return;
+        j.progress++;
+        last = j.at = nowAttempt(j).at = Date.now();
+        $('.title time').outerHTML = time(last);
+        $('.cards').outerHTML = metrics();
+        document.querySelectorAll('#pipelines tr[data-pipe]').forEach((tr) => {
+          const waits = rows
+            .filter((x) => x.s === 'queued' && x.p === tr.dataset.pipe)
+            .map((x) => (last - x.at) / 60000);
+          if (waits.length) tr.cells[5].textContent = age(Math.max(...waits));
+        });
+        const row = $('[data-job="2"]');
+        if (row) {
+          row.cells[3].querySelector('small').textContent =
+            t('Attempt ', 'المحاولة ') + n(j.attempts.length) + ' — ' + percent(j.progress / 100);
+          row.cells[4].innerHTML = time(last);
+        }
+      }, 6000);
+    </script>
+  </body>
+</html>
