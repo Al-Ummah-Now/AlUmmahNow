@@ -67,7 +67,7 @@ app.get('/', async (c) => {
       (SELECT json_group_array(json(log.entry)) FROM
         (SELECT json_object('state', state, 'attempt', attempt, 'reason', reason, 'createdAt', created_at) AS entry
          FROM release_notes_job_log WHERE job_id = j.id ORDER BY seq DESC LIMIT 12) log) AS logs
-      FROM release_notes_jobs j ORDER BY (j.id = ?) DESC, j.updated_at DESC LIMIT 12`).bind(c.req.query('job')?.slice(0, 160) ?? '').all<{ repo: string | null; state: string; attempt: number; reason: string | null; updated_at: string; logs: string }>(),
+      FROM release_notes_jobs j ORDER BY (j.id = ?) DESC, (j.id = 'scan') DESC, j.updated_at DESC LIMIT 12`).bind(c.req.query('job')?.slice(0, 160) ?? '').all<{ repo: string | null; state: string; attempt: number; reason: string | null; updated_at: string; logs: string }>(),
   ]);
   return c.json({ success: true, result: {
     releases: rows.slice(0, limit).map(({ payload, editorial: edit, published_at, ...row }) => ({
