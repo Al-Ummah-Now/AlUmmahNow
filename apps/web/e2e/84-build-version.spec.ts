@@ -3,9 +3,11 @@ import { mkdtemp, rename, rm, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
+import { consentCookie } from './test-utils/consent';
 
 test('offers a reload when a new version asset is deployed while the page is open', async ({ page, baseURL }) => {
   test.skip(process.env.E2E_ENV !== 'local' || !baseURL || !['localhost', '127.0.0.1'].includes(new URL(baseURL).hostname), 'Local endpoint deployment fixture');
+  await page.context().addCookies([consentCookie(baseURL!)]);
   const baseline = await page.request.get('/api/build-version');
   expect(baseline.ok()).toBeTruthy();
   expect(baseline.headers()['cache-control']).toContain('no-store');
