@@ -360,10 +360,11 @@ jobs:
             # stays for every other project, its type check and apps/web's axe types (two Playwright
             # versions in one hoisted install break `AxeBuilder({ page })`).
             SUITE="$RUNNER_TEMP/admin-webkit-suite"
-            mkdir -p "$SUITE/apps/admin-web/src/i18n" "$SUITE/apps/web/e2e/test-utils" "$SUITE/apps/processor"
+            mkdir -p "$SUITE/apps/admin-web/src/i18n" "$SUITE/apps/web/e2e/test-utils" "$SUITE/apps/web/e2e/test-fixtures" "$SUITE/apps/processor"
             cp -R e2e playwright.config.ts "$SUITE/apps/admin-web/"
             cp src/i18n/config.ts "$SUITE/apps/admin-web/src/i18n/"
             cp ../web/e2e/test-utils/run-users.ts ../web/e2e/test-utils/placement.ts "$SUITE/apps/web/e2e/test-utils/"
+            cp ../web/e2e/test-fixtures/e2e-thumbnail.jpg "$SUITE/apps/web/e2e/test-fixtures/"
             cp ../processor/wrangler.jsonc "$SUITE/apps/processor/"
             AXE_VERSION=$(node -p "require('../../node_modules/@axe-core/playwright/package.json').version")
             (cd "$SUITE" && npm init -y > /dev/null && npm install --no-audit --no-fund "@playwright/test@$PLAYWRIGHT_WEBKIT_VERSION" "@axe-core/playwright@$AXE_VERSION" && npx playwright install --with-deps chromium webkit)
