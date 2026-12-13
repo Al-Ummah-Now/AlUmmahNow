@@ -274,11 +274,11 @@ test('formatCompact: English cuts like Arabic, so both show the same number', ()
 });
 
 
-test('formatList joins Arabic lists with Arabic commas and a final conjunction', () => {
+test('formatList joins Arabic lists with و like Intl (twin of Auth packages/ui)', () => {
   assert.equal(f.formatList('ar', []), '');
   assert.equal(f.formatList('ar', ['العربية']), 'العربية');
   assert.equal(f.formatList('ar', ['العربية', 'الإنجليزية']), 'العربية والإنجليزية');
-  assert.equal(f.formatList('ar-EG', ['العربية', 'الإنجليزية', 'الفرنسية']), 'العربية، الإنجليزية والفرنسية');
+  assert.equal(f.formatList('ar-EG', ['العربية', 'الإنجليزية', 'الفرنسية']), 'العربية والإنجليزية والفرنسية');
   assert.equal(f.formatList('ar', ['العربية', 'الإنجليزية'], 'disjunction'), 'العربية أو الإنجليزية');
   assert.equal(f.formatList('en', ['Arabic', 'English', 'French']), 'Arabic, English, and French');
 });
