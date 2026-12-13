@@ -4,8 +4,9 @@
  * internal API key. The entry moves from failed/ back onto the schedule,
  * due now, with a fresh retry count; the next cron run publishes it.
  */
-import { constantTimeEqual, type ScheduledVideoMetadata } from '@al-ummah/shared-types';
+import { constantTimeEqual, type ExecutionContextLike, type ScheduledVideoMetadata } from '@al-ummah/shared-types';
 import type { Env } from './types';
+import { emitPublishJob } from './job-events';
 import { buildScheduleKey, FAILED_PREFIX, readScheduleMetadata } from './publisher';
 import { logger } from './lib/logger';
 
@@ -19,7 +20,9 @@ export function scheduledPublishKey(videoId: string): string {
 export async function retryFailedSchedule(
   bucket: R2Bucket,
   input: { videoId: string; scheduledPublishDate: string },
-  now = new Date()
+  now = new Date(),
+  /** The entry that is due again */
+  onRescheduled?: (entry: ScheduledVideoMetadata) => unknown
 ): Promise<FailedRetryOutcome> {
   const when = new Date(input.scheduledPublishDate);
   if (Number.isNaN(when.getTime())) return 'not_found';
@@ -35,6 +38,7 @@ export async function retryFailedSchedule(
   await bucket.put(buildScheduleKey(now, input.videoId), JSON.stringify(next), { httpMetadata: { contentType: 'application/json' } });
   await bucket.delete(failedKey);
   logger.info(`Failed schedule of video ${input.videoId} put back on the schedule by an admin`);
+  await onRescheduled?.(next);
   return 'rescheduled';
 }
 
@@ -52,7 +56,7 @@ function json(body: unknown, status = 200): Response {
 }
 
 /** Internal HTTP API of the scheduler (service binding only; it has no routes): every request needs the internal key. */
-export async function handleSchedulerRequest(request: Request, env: Env): Promise<Response> {
+export async function handleSchedulerRequest(request: Request, env: Env, ctx?: ExecutionContextLike): Promise<Response> {
   const url = new URL(request.url);
   const expected = await resolveKey(env.INTERNAL_API_KEY);
   if (!constantTimeEqual(request.headers.get('X-API-Key'), expected)) return json({ error: 'Unauthorized' }, 401);
@@ -63,6 +67,6 @@ export async function handleSchedulerRequest(request: Request, env: Env): Promis
   if (!body || typeof body.videoId !== 'string' || !/^[\w-]{1,64}$/.test(body.videoId) || typeof body.scheduledPublishDate !== 'string' || body.scheduledPublishDate.length > 40) {
     return json({ error: 'videoId and scheduledPublishDate are required' }, 400);
   }
-  const outcome = await retryFailedSchedule(env.SCHEDULED_VIDEOS, { videoId: body.videoId, scheduledPublishDate: body.scheduledPublishDate });
+  const outcome = await retryFailedSchedule(env.SCHEDULED_VIDEOS, { videoId: body.videoId, scheduledPublishDate: body.scheduledPublishDate }, undefined, (entry) => emitPublishJob(env, ctx, entry, 'queued'));
   return json({ status: outcome }, outcome === 'rescheduled' ? 200 : 404);
 }

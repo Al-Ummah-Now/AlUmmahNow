@@ -15,6 +15,8 @@ export interface Env {
   /** Read only: the channel's name for the subscribers' "new video" notification (#1240) */
   CHANNELS?: R2Bucket;
   QUEUE: Queue;
+  /** The jobs dashboard (docs/admin/JOBS-DASHBOARD.md); without it scheduled publishes are missing there */
+  JOBS_QUEUE?: Queue;
   SCHEDULER_LOCKS: KVNamespace;
   SCHEDULER_METRICS: KVNamespace;
   SCHEDULER_LOCK: DurableObjectNamespace;

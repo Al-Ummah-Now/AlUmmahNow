@@ -19,7 +19,7 @@ import { parseJsonc } from './jsonc.ts';
 export interface ConsumerSpec {
 	queue: string;
 	worker: string;
-	settings: { batch_size?: number; max_retries?: number; max_wait_time_ms?: number; retry_delay?: number };
+	settings: { batch_size?: number; max_retries?: number; max_wait_time_ms?: number; retry_delay?: number; max_concurrency?: number };
 	dead_letter_queue?: string;
 }
 
@@ -29,6 +29,7 @@ interface ConsumerConfig {
 	max_batch_timeout?: number;
 	max_retries?: number;
 	retry_delay?: number;
+	max_concurrency?: number;
 	dead_letter_queue?: string;
 }
 interface Block {
@@ -52,6 +53,7 @@ export function consumersOf(config: Block, env?: string): ConsumerSpec[] {
 			...(c.max_retries !== undefined ? { max_retries: c.max_retries } : {}),
 			...(c.max_batch_timeout !== undefined ? { max_wait_time_ms: c.max_batch_timeout * 1000 } : {}),
 			...(c.retry_delay !== undefined ? { retry_delay: c.retry_delay } : {}),
+			...(c.max_concurrency !== undefined ? { max_concurrency: c.max_concurrency } : {}),
 		},
 	}));
 }

@@ -14,8 +14,10 @@ import { purgeExpiredAdminHistory } from './erasure/admin-history';
 import { purgeExpiredTitleRefs } from './erasure/archive-titles';
 import { purgeExpiredTombstones } from './erasure/tombstones';
 import { isDeadLetterQueue, processDeadLetterBatch } from './dlq/consumer';
-import { describeDeadLetters, listDeadLetters, purgeExpiredDeadLetters, replayDeadLetter } from './dlq/store';
+import { deadLetterJob } from './dlq/jobs';
+import { describeDeadLetters, listDeadLetters, purgeExpiredDeadLetters, replayDeadLetter, type DeadLetterRecord } from './dlq/store';
 import { getApiKey } from './lib/websocket-notify';
+import { emitJob, MESSAGE_PIPELINES, withJobPokes, type JobSourceDb } from '@al-ummah/shared-types';
 import { batchJob, constantTimeEqual, scrubOrigin, reportNeedsAction, reportServerError, resolveNeedsAction, withErrorReporting, type ExecutionContextLike } from '@al-ummah/shared-types';
 // Request/job trail for error context (ids, failed upstream calls, breadcrumbs); registers itself with the reporter
 import { runWithErrorTrail } from '@al-ummah/shared-types/error-trail';
@@ -182,7 +184,12 @@ export async function handleDeadLetterRequest(
     const outcome = await replayDeadLetter(env.NOTIFICATIONS_DB, env.MESSAGE_QUEUE, body.id);
     logger.info('[DLQ] Replay requested', { id: body.id, status: outcome.status });
     // Replayed by any caller: the item on the Errors page is done
-    if (outcome.status === 'replayed') resolveNeedsAction(env, ctx, `dlq:${body.id}`.slice(0, 160));
+    if (outcome.status === 'replayed') {
+      resolveNeedsAction(env, ctx, `dlq:${body.id}`.slice(0, 160));
+      const row = await env.NOTIFICATIONS_DB.prepare('SELECT * FROM dead_letters WHERE id = ?').bind(body.id).first<DeadLetterRecord>();
+      const job = row ? deadLetterJob(row, Date.now(), true) : null;
+      if (job) await emitJob(env, ctx, job);
+    }
     const status = outcome.status === 'replayed' ? 200 : outcome.status === 'not_found' ? 404 : 409;
     return json(outcome, status);
   }
@@ -478,7 +485,7 @@ export default {
     // The request that queued the (first) message: a failed job's Errors entry says where it started
     const origin = scrubOrigin((batch.messages[0]?.body as { origin?: unknown } | undefined)?.origin);
     try {
-      await runWithErrorTrail({ job, ...(origin ? { origin } : {}), ...(ctx ? { ctx } : {}) }, () => handleQueue(batch, env, ctx));
+      await runWithErrorTrail({ job, ...(origin ? { origin } : {}), ...(ctx ? { ctx } : {}) }, () => withJobPokes(env, jobSourcesOf(batch), ctx, () => handleQueue(batch, env, ctx)));
     } catch (error) {
       // The whole batch failed (it is retried by the queue): flag it on the Errors page
       reportServerError('processor', env, ctx, error, { kind: 'unhandled', route: `queue:${batch.queue ?? 'unknown'}`, extra: { messages: batch.messages.length }, context: { job } });
@@ -488,6 +495,19 @@ export default {
 
   fetch: withErrorReporting<QueueEnvironment, ExecutionContextLike>('processor', (request, env, ctx) => handleFetch(request, env, ctx)),
 };
+
+/** The databases whose job rows this batch's work changes (docs/admin/JOBS-DASHBOARD.md). Views, likes and the like have none. */
+export function jobSourcesOf(batch: { queue?: string; messages: readonly { body: unknown }[] }): JobSourceDb[] {
+  if (isDeadLetterQueue(batch.queue)) return [];
+  const dbs = new Set<JobSourceDb>();
+  for (const { body } of batch.messages) {
+    const name = MessageType[(body as { type?: number } | null)?.type as number] as keyof typeof MESSAGE_PIPELINES | undefined;
+    const pipeline = name && MESSAGE_PIPELINES[name];
+    if (pipeline === 'captions' || pipeline === 'shorts' || pipeline === 'social' || name === 'CategorySuggest' || name === 'CategoryRelabel') dbs.add('search');
+    else if (pipeline === 'review') dbs.add('reports');
+  }
+  return [...dbs];
+}
 
 async function handleQueue(batch: MessageBatch<AlUmmahMessage>, env: QueueEnvironment, ctx?: ExecutionContextLike): Promise<void> {
   const logger = loggerFor(env);

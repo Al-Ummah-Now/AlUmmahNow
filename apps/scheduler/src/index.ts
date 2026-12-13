@@ -7,6 +7,7 @@ import { scheduleRetries } from './retry';
 import { sendNotification } from './notifier';
 import { logEvent, sendAlert, recordRunMetrics, type RunMetrics } from './monitoring';
 import { logger } from './lib/logger';
+import { emitPublishJob } from './job-events';
 import { isTransientStorageError } from './lib/storage-retry';
 import { clearStorageOutage, recordStorageOutage } from './storage-outage';
 import { withLogging } from '@al-ummah/logger';
@@ -76,7 +77,7 @@ export default withLogging({
   },
 
   /** Internal API (service binding from admin-api): POST /failed/retry */
-  fetch: withErrorReporting<Env, ExecutionContext>('scheduler', (request, env) => handleSchedulerRequest(request, env)),
+  fetch: withErrorReporting<Env, ExecutionContext>('scheduler', (request, env, ctx) => handleSchedulerRequest(request, env, ctx)),
 });
 
 /**
@@ -160,6 +161,7 @@ async function processBatch(
         ctx.waitUntil(removeSchedule(env.SCHEDULED_VIDEOS, video));
 
         results.successful.push(video);
+        void emitPublishJob(env, ctx, video, 'succeeded');
 
         logger.debug(`Published video ${video.videoId} in ${Date.now() - publishStartTime}ms (delay: ${delaySeconds}s)`);
       } catch (error) {

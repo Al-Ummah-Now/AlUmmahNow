@@ -31,6 +31,7 @@ export const JOBS_POKE_DELAY_SECONDS = 2;
 /** …and a poke sent this recently still covers the change that asks now */
 export const JOBS_POKE_WINDOW_MS = 1500;
 
+/** Times only, never the promise: one Workers request must not wait on another's I/O */
 const lastPoke = new Map<JobSourceDb, number>();
 const senderOf = (env: JobsQueueEnv): Sender | null => {
   const q = env?.JOBS_QUEUE as Sender | undefined;
@@ -49,7 +50,8 @@ async function quietly(work: Promise<unknown>): Promise<boolean> {
 export function pokeJobs(env: JobsQueueEnv, db: JobSourceDb, ctx?: Waiter, now = Date.now()): Promise<boolean> {
   const queue = senderOf(env);
   if (!queue) return Promise.resolve(false);
-  if (now - (lastPoke.get(db) ?? 0) < JOBS_POKE_WINDOW_MS) return Promise.resolve(true);
+  const last = lastPoke.get(db);
+  if (last !== undefined && now - last < JOBS_POKE_WINDOW_MS) return Promise.resolve(true);
   lastPoke.set(db, now);
   const sent = quietly(Promise.resolve().then(() => queue.send({ v: 1, type: 'poke', db }, { delaySeconds: JOBS_POKE_DELAY_SECONDS, contentType: 'json' }))).then((ok) => {
     if (!ok) lastPoke.delete(db);
@@ -57,6 +59,15 @@ export function pokeJobs(env: JobsQueueEnv, db: JobSourceDb, ctx?: Waiter, now =
   });
   ctx?.waitUntil(sent);
   return sent;
+}
+/** Runs `work` with its job changes shown as they happen: a poke as it starts and one when it is over, however it ends. */
+export async function withJobPokes<T>(env: JobsQueueEnv, dbs: readonly JobSourceDb[], ctx: Waiter | undefined, work: () => Promise<T>): Promise<T> {
+  for (const db of dbs) void pokeJobs(env, db, ctx);
+  try {
+    return await work();
+  } finally {
+    await Promise.all(dbs.map((db) => pokeJobs(env, db, ctx)));
+  }
 }
 /** For tests: forgets the pokes sent so far. */
 export const resetJobPokes = (): void => lastPoke.clear();

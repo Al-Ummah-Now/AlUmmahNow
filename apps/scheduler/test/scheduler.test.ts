@@ -480,3 +480,30 @@ it('rejects malformed lock input before contacting DO storage', async () => {
     assert.equal(res.status, 400);
   }
 });
+
+describe('scheduled publishes on the jobs dashboard', () => {
+  it('a try that fails waits for its retry, the last one fails, and Publish again queues it', async () => {
+    const { handleSchedulerRequest } = await import('../src/failed-retry');
+    const jobs: Array<Record<string, unknown>> = [];
+    const JOBS_QUEUE = { send: async (m: { event: { job: Record<string, unknown> } }) => void jobs.push(m.event.job) };
+    const at = new Date('2026-11-09T11:00:00Z');
+    const run = async (retryCount: number) => {
+      const r2 = new FakeR2(0);
+      const video = { ...meta('v9', at), retryCount };
+      r2.set(buildScheduleKey(at, 'v9'), video);
+      const env = { SCHEDULED_VIDEOS: r2, MAX_RETRIES: '3', JOBS_QUEUE, INTERNAL_API_KEY: 'k', WEBSOCKET_URL: '' } as never;
+      await scheduleRetries([{ video, error: new Error('The operation timed out after 30 s for https://x.example/?key=s') }], env);
+      return env;
+    };
+    await run(0);
+    const env = await run(3);
+    await handleSchedulerRequest(new Request('https://scheduler.internal/failed/retry', { method: 'POST', headers: { 'X-API-Key': 'k' }, body: JSON.stringify({ videoId: 'v9', scheduledPublishDate: at.toISOString() }) }), env);
+    assert.deepEqual(jobs.map((j) => [j.id, j.state, j.reason, j.attempt]), [
+      ['publish:v9', 'retrying', 'timeout', 1],
+      ['publish:v9', 'failed', 'timeout', 4],
+      ['publish:v9', 'queued', null, 0],
+    ]);
+    assert.ok((jobs[0]!.nextRunAt as number) > Date.now());
+    assert.ok(!JSON.stringify(jobs).includes('key=s'), 'the raw error never leaves the worker');
+  });
+});

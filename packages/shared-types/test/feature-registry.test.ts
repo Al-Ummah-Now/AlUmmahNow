@@ -78,7 +78,7 @@ test('every /api/me/features key is switched or listed as automatic', () => {
   assert.equal(new Set(all).size, all.length, 'a /api/me/features key belongs to one switch at most');
 });
 
-test('defaults keep today’s behaviour (the live app features, creator terms gate, Shorts from videos and their suggestions, duplicate detection, caption download, creator support, offline/listen, event calendar, quiet hours, E21, app update notices, channel moves and agent access start off)', () => {
+test('defaults keep today’s behaviour (the live app features, creator terms gate, Shorts from videos and their suggestions, duplicate detection, caption download, creator support, offline/listen, event calendar, quiet hours, E21, app update notices, channel moves, agent access and the live jobs dashboard start off)', () => {
   const off = r.FEATURE_KEYS.filter((k) => !r.DEFAULT_FEATURE_SWITCHES[k]);
   assert.deepEqual(off, [
     'creatorTerms',
@@ -112,6 +112,7 @@ test('defaults keep today’s behaviour (the live app features, creator terms ga
     'parentsGuide',
     'channelMove',
     'agentAccess',
+    'jobsDashboard',
   ]);
 });
 
@@ -194,7 +195,7 @@ test('featureOffMessage names the feature in the asked language', () => {
 
 test('setup links point at admin pages and confirm values are valid', () => {
   for (const d of r.FEATURE_REGISTRY) {
-    if (d.setupHref) assert.match(d.setupHref, /^\/[a-z-]+(#[a-z-]+)?$/);
+    if (d.setupHref) assert.match(d.setupHref, /^(\/[a-z-]+)+(#[a-z-]+)?$/);
     assert.ok(['never', 'off', 'on', 'both'].includes(d.confirm));
     assert.ok((r.FEATURE_GROUPS as readonly string[]).includes(d.group));
   }

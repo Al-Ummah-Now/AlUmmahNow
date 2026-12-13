@@ -1,6 +1,7 @@
 import type { Logger } from '@al-ummah/logger';
-import { reportNeedsAction, type ErrorReporterEnv, type ExecutionContextLike } from '@al-ummah/shared-types';
+import { emitJob, reportNeedsAction, type ErrorReporterEnv, type ExecutionContextLike, type JobsQueueEnv } from '@al-ummah/shared-types';
 import type { QueueEnvironment } from '../types';
+import { deadLetterJob, transcodeVideoOf } from './jobs';
 import { storeDeadLetter, toPrivateDeadLetterRecord, type DeadLetterRecord } from './store';
 
 export interface DeadLetterQueueMessage {
@@ -45,6 +46,23 @@ export function flagDeadLetter(env: ErrorReporterEnv, ctx: ExecutionContextLike 
     });
     return;
   }
+  // A transcode queue message: apps/media could not tell api-videos how it ended. The video's own Transcode again is
+  // its retry; other kinds are retried where they were asked for
+  if (record.source === 'transcode') {
+    const videoId = transcodeVideoOf(record);
+    reportNeedsAction('processor', env, ctx, {
+      key: `dlq:${record.id}`.slice(0, 160),
+      source: 'dlq',
+      title: `Media job dead-lettered (${record.type_name})`,
+      message: "The transcode queue gave up on this job, and the videos API was not told how it ended",
+      itemType: videoId ? 'video' : 'dead-letter',
+      itemId: videoId ?? record.id,
+      ...(videoId ? { itemUrl: `/videos/${videoId}` } : {}),
+      ...(videoId && record.type_name === 'transcode' ? { retry: { kind: 'service' as const, service: 'api-videos', path: '/internal/media/retry', body: { videoId } } } : {}),
+      extra: { dlq: record.dlq, type: record.type_name },
+    });
+    return;
+  }
   reportNeedsAction('processor', env, ctx, {
     key: `dlq:${record.id}`.slice(0, 160),
     source: 'dlq',
@@ -78,7 +96,7 @@ function adminJobIdOf(bodyJson: string): string | null {
  */
 export async function processDeadLetterBatch(
   batch: { queue?: string; messages: DeadLetterQueueMessage[] },
-  env: Pick<QueueEnvironment, 'NOTIFICATIONS_DB' | 'ENVIRONMENT'> & ErrorReporterEnv,
+  env: Pick<QueueEnvironment, 'NOTIFICATIONS_DB' | 'ENVIRONMENT'> & ErrorReporterEnv & JobsQueueEnv,
   logger: Logger,
   now = Date.now(),
   ctx?: ExecutionContextLike
@@ -109,6 +127,8 @@ export async function processDeadLetterBatch(
       await storeDeadLetter(env.NOTIFICATIONS_DB, record);
       message.ack();
       flagDeadLetter(env, ctx, record);
+      const job = deadLetterJob(record, now);
+      if (job) await emitJob(env, ctx, job);
     } catch (error) {
       logger.error('[DLQ] Failed to store dead letter', { id: record.id, error: error instanceof Error ? error.message : String(error) });
       message.retry();

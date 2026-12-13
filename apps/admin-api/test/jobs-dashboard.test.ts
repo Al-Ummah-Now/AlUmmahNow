@@ -1,11 +1,13 @@
 /** The jobs projection and its read API over the real schema: order, repeats, totals, scopes, retention, erasure, plans. */
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { JOB_PIPELINES, type JobEvent, type JobSnapshot, type JobState } from '@al-ummah/shared-types';
+import { Hono } from 'hono';
+import { forgetFeatureSwitches, JOB_PIPELINES, type JobEvent, type JobSnapshot, type JobState } from '@al-ummah/shared-types';
 import { applyJobOps } from '../src/lib/jobs-dashboard/store';
 import { drainOutbox, scheduleJobReads, sweepJobs } from '../src/lib/jobs-dashboard/project';
 import { consumeJobs, retryProjection } from '../src/lib/jobs-dashboard/queue';
 import { LIST_SQL, listStreams, parseJobsQuery, zoneMidnight } from '../src/lib/jobs-dashboard/read';
+import { applyFeatureGates } from '../src/middleware/require-feature';
 import { change, jobsHarness, put, type Harness } from './jobs-dashboard-env';
 
 const NOW = Date.now();
@@ -260,4 +262,20 @@ test('a problem links to its item on the Errors page while that is open', async 
   await put(h.env.REPORTS_DB, 'error_actions', { id: 'ea1', group_id: 'eg_1', environment: 'test', item_key: 'caption-job:c9', status: 'open' });
   const { links } = (await h.get('/caption%3Ac9')).body.result;
   assert.deepEqual(links, { item: '/videos/v1', errors: '/errors/eg_1', source: '/operations/caption-jobs' });
+});
+
+test('the API answers feature_off until the Live jobs dashboard switch is on; the projection runs either way', async () => {
+  forgetFeatureSwitches();
+  const app = new Hono();
+  applyFeatureGates(app, 'admin-api');
+  app.all('*', (c) => c.text('handler'));
+  const status = async (path: string) => (await app.request(`/api/ops/jobs${path}`, {}, h.env as never)).status;
+  const paths = ['', '/summary', '/caption:a', '/caption:a/attempts', '/caption:a/attempts/1/events', '/caption:a/export'];
+  for (const p of paths) assert.equal(await status(p), 404, p);
+  await apply(snap('caption:a', 'running', NOW));
+  assert.equal((await h.head('caption:a'))?.state, 'running');
+  await h.env.SEARCH_DB.prepare("INSERT INTO feature_switches (key, enabled, version, updated_by, updated_at) VALUES ('jobsDashboard', 1, 1, 'test', '2026-12-13T00:00:00Z')").run();
+  forgetFeatureSwitches();
+  for (const p of paths) assert.equal(await status(p), 200, p);
+  forgetFeatureSwitches();
 });

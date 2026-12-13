@@ -48,12 +48,14 @@ import {
 	type DetectedAudioStream,
 	type ErrorReporterEnv,
 	type ExecutionContextLike,
+	type JobsQueueEnv,
 	type VideoObject,
 	type VideoR2State,
 	shownR2,
 	FEATURE_OFF_CODE,
 	type CreatorTierVia,
 } from '@al-ummah/shared-types';
+import { emitPackageJob, emitTrackJob } from './job-events';
 import R2Repository from '../r2Repo';
 import { logger } from '../logger';
 import { isSuperAdmin, resolveCreator } from '../creatorTiers';
@@ -61,7 +63,7 @@ import { reviewGateFor, type ReviewGateEnv } from '../review/gate';
 
 type Queue = { send(message: unknown): Promise<unknown> };
 
-export interface AudioTracksEnv extends ReviewGateEnv, ErrorReporterEnv {
+export interface AudioTracksEnv extends ReviewGateEnv, ErrorReporterEnv, JobsQueueEnv {
 	videos: R2Bucket;
 	SEARCH_DB?: D1Database;
 	/** Uploaded parts and the normalised track.m4a (private) */
@@ -416,12 +418,12 @@ export async function completeUpload(env: AudioTracksEnv, ctx: ExecutionContextL
 }
 
 /** Queue (or re-queue) the normalising job of a track. */
-export async function queueTrackJob(env: AudioTracksEnv, _ctx: ExecutionContextLike | undefined, videoId: string, trackId: string, now = new Date(), resumeImport = false): Promise<AudioTrack> {
+export async function queueTrackJob(env: AudioTracksEnv, ctx: ExecutionContextLike | undefined, videoId: string, trackId: string, now = new Date(), resumeImport = false): Promise<AudioTrack> {
 	if (!env.TRANSCODE_QUEUE) throw new AudioTrackError(503, 'jobs_unavailable');
 	const review = scansInMode((await reviewGateFor(env, {})).mode);
 	let message: AudioTrackJobMessage | null = null;
 	let result: AudioTrack | null = null;
-	await repo(env).updateObject(videoId, (fresh) => {
+	const saved = await repo(env).updateObject(videoId, (fresh) => {
 		message = null;
 		const track = tracksOf(fresh).find((x) => x.id === trackId);
 		if (!track || track.id === ORIGINAL_AUDIO_TRACK_ID) return false;
@@ -458,6 +460,7 @@ export async function queueTrackJob(env: AudioTracksEnv, _ctx: ExecutionContextL
 	if (!message) return result;
 	await env.TRANSCODE_QUEUE.send(message);
 	logger.info('[AudioTracks] Track job queued', { videoId, trackId, jobId: (message as AudioTrackJobMessage).jobId });
+	await emitTrackJob(env, ctx, saved ?? { id: videoId }, result, now);
 	return result;
 }
 
@@ -609,6 +612,7 @@ export async function deleteTrack(env: AudioTracksEnv, ctx: ExecutionContextLike
 	});
 	if (!removed) throw new AudioTrackError(404, 'track_not_found');
 	logger.info('[AudioTracks] Track deleted', { videoId: video.id, trackId });
+	if ((removed as AudioTrack).status !== 'ready') await emitTrackJob(env, ctx, video, removed, now, 'cancelled');
 	resolveNeedsAction(env, ctx, trackNeedsActionKey(video.id, trackId));
 	await deletePrefix(env.MEDIA_ORIGINALS, audioTrackPrefix(video.id, trackId)).catch((error) => logger.warn('[AudioTracks] Could not delete a track file', { videoId: video.id, trackId, error: errorText(error) }));
 	await withdrawPackagedTrack(env, video.id, trackId);
@@ -708,8 +712,9 @@ export async function onTrackPrepared(env: AudioTracksEnv, ctx: ExecutionContext
 	video = saved;
 	if (!saved) return { applied: false, why: 'video not found' };
 	if (why) return { applied: false, why };
-	if (report.ok === 'retrying') return { applied: true };
 	const track = tracksOf(saved).find((t) => t.id === trackId)!;
+	await emitTrackJob(env, ctx, saved, track, now);
+	if (report.ok === 'retrying') return { applied: true };
 	if (!report.ok) {
 		logger.error('[AudioTracks] Track job gave up', { videoId, trackId, jobId: report.jobId, error: (report as { error: string }).error });
 		reportNeedsAction('api-videos', env, ctx, {
@@ -745,7 +750,7 @@ export async function queueAudioPackage(env: AudioTracksEnv, ctx: ExecutionConte
 		let message: AudioPackageJobMessage | null = null;
 		let drop: AudioPackageState | null = null;
 		let why: string | undefined;
-		await repo(env).updateObject(videoId, (fresh) => {
+		const saved = await repo(env).updateObject(videoId, (fresh) => {
 			message = null;
 			drop = null;
 			why = undefined;
@@ -799,6 +804,7 @@ export async function queueAudioPackage(env: AudioTracksEnv, ctx: ExecutionConte
 		});
 		if (drop) {
 			await removePackageFiles(env, videoId, drop, null);
+			if ((drop as AudioPackageState).status !== 'ready') await emitPackageJob(env, ctx, saved ?? { id: videoId }, drop, now, 'cancelled');
 			logger.info('[AudioTracks] Package dropped: no extra tracks left', { videoId });
 			return { queued: false, why: 'dropped' };
 		}
@@ -806,6 +812,7 @@ export async function queueAudioPackage(env: AudioTracksEnv, ctx: ExecutionConte
 		if (!env.TRANSCODE_QUEUE) return { queued: false, why: 'transcode queue not bound' };
 		await env.TRANSCODE_QUEUE.send(message);
 		const m = message as AudioPackageJobMessage;
+		if (saved?.audioPackage) await emitPackageJob(env, ctx, saved, saved.audioPackage, now);
 		logger.info('[AudioTracks] Package job queued', { videoId, jobId: m.jobId, version: m.version, tracks: m.tracks.length });
 		return { queued: true };
 	} catch (error) {
@@ -910,6 +917,7 @@ export async function onPackageReport(env: AudioTracksEnv, ctx: ExecutionContext
 	}
 	if (!saved) return { applied: false, why: 'video not found' };
 	if (why) return { applied: false, why };
+	if (saved.audioPackage) await emitPackageJob(env, ctx, saved, saved.audioPackage, now);
 	if (report.ok === 'retrying') return { applied: true };
 	if (!report.ok) {
 		logger.error('[AudioTracks] Package job gave up', { videoId, jobId: report.jobId, error: (report as { error: string }).error });

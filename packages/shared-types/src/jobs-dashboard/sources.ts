@@ -390,7 +390,8 @@ export const JOB_SOURCES = {
   dub_package: { db: null, retry: (ref) => api('/internal/audio-tracks/retry', { videoId: ref.videoId }) },
   publish: { db: null, retry: (ref) => ({ kind: 'service', service: 'scheduler', path: '/failed/retry', body: { videoId: ref.videoId, scheduledPublishDate: ref.scheduledPublishDate } }) },
   app_index: { db: null },
-  dead_letter: { db: null, retry: (ref) => ({ kind: 'service', service: 'processor', path: '/dlq/replay', body: { id: ref.id } }) },
+  // A replay where its message can be sent again, else the video's own Transcode again
+  dead_letter: { db: null, retry: (ref) => (ref.id ? { kind: 'service', service: 'processor', path: '/dlq/replay', body: { id: ref.id } } : ref.videoId ? api('/internal/media/retry', { videoId: ref.videoId, onlyFailed: true }) : null) },
 } as const satisfies Readonly<Record<string, JobSource>>;
 
 export type JobSourceName = keyof typeof JOB_SOURCES;

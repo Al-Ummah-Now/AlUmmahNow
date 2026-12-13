@@ -34,8 +34,9 @@ export interface DeadLetterRecord {
   /**
    * 'admin-jobs' dead letters are retried from admin (the job's Retry), never replayed here.
    * 'review-alerts' are never replayed: a late review alert is noise (the item is in the queue).
+   * 'transcode' ones (al-ummah-now-transcode-dlq) name a video: it is transcoded again, the message is not replayed.
    */
-  source: 'videos' | 'moderation' | 'admin-jobs' | 'review-alerts';
+  source: 'videos' | 'moderation' | 'admin-jobs' | 'review-alerts' | 'transcode';
   dlq: string;
   attempts: number;
   failure_reason: string | null;
@@ -77,12 +78,14 @@ export function toDeadLetterRecord(input: DeadLetterInput, now: number): DeadLet
     json = JSON.stringify(String(input.body));
   }
   const truncated = json.length > DEAD_LETTER_MAX_BODY;
+  const transcode = input.dlq.includes('transcode-dlq');
+  const kind = transcode ? (input.body as { kind?: unknown } | null)?.kind : undefined;
   return {
     id: input.queueMessageId,
     message_id: typeof message.id === 'string' ? message.id : null,
     message_type: type,
-    type_name: type !== null ? (MessageType[type] ?? String(type)) : typeof message.type === 'string' ? message.type : 'unknown',
-    source: type === MessageType.ModerationScan ? 'moderation' : type === MessageType.AdminJob ? 'admin-jobs' : type === MessageType.ReviewAlert ? 'review-alerts' : 'videos',
+    type_name: typeof kind === 'string' ? kind.slice(0, 60) : type !== null ? (MessageType[type] ?? String(type)) : typeof message.type === 'string' ? message.type : 'unknown',
+    source: transcode ? 'transcode' : type === MessageType.ModerationScan ? 'moderation' : type === MessageType.AdminJob ? 'admin-jobs' : type === MessageType.ReviewAlert ? 'review-alerts' : 'videos',
     dlq: input.dlq,
     attempts: input.attempts,
     failure_reason: typeof message.failureReason === 'string' ? message.failureReason.slice(0, 1000) : null,

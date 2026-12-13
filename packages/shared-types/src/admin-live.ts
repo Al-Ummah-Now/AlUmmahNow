@@ -11,6 +11,7 @@
  * Events are hints, not the source of truth: a page patches what it shows or
  * refetches its own API. Missing one is never wrong.
  */
+import { pokeJobs, type JobsQueueEnv } from './jobs-dashboard/emit.ts';
 import { isAdmin, isModerator, isSuperAdmin } from './roles';
 
 /** Who may subscribe to a topic. */
@@ -99,6 +100,11 @@ export interface AdminLiveEvent {
   [field: string]: unknown;
 }
 
+/** The jobs dashboard's own event: a job's projection moved (docs/admin/JOBS-DASHBOARD.md). Never a change of its source. */
+export const JOB_HEAD_EVENT = 'job-head';
+/** Topics whose events come with a change of a job row: the jobs dashboard reads its outbox then */
+const JOB_TOPICS: readonly AdminLiveTopic[] = ['jobs', 'media', 'uploads', 'restricted'];
+
 /** What subscribers receive: the envelope's `data`. */
 export interface AdminLiveUpdate {
   type: typeof ADMIN_LIVE_UPDATE;
@@ -164,7 +170,7 @@ export function adminLiveItem(topic: AdminLiveTopic, events: AdminLiveEvent[], n
 
 type SecretLike = string | { get(): Promise<string> } | undefined | unknown;
 
-export interface AdminLiveEnv {
+export interface AdminLiveEnv extends JobsQueueEnv {
   WEBSOCKET_URL?: string;
   INTERNAL_API_KEY?: SecretLike;
 }
@@ -179,7 +185,8 @@ async function secretValue(binding: SecretLike): Promise<string> {
 /**
  * Sends events to `admin:<topic>`. Never throws; returns false when it could
  * not (no realtime URL or key configured, or the realtime worker refused).
- * Run it inside `waitUntil` so a request never waits on it.
+ * Run it inside `waitUntil` so a request never waits on it. Where the jobs queue is bound it also asks
+ * the jobs dashboard to read what changed.
  */
 export async function publishAdminLive(
   env: AdminLiveEnv,
@@ -188,6 +195,7 @@ export async function publishAdminLive(
   fetcher: typeof fetch = fetch,
 ): Promise<boolean> {
   const list = Array.isArray(events) ? events : [events];
+  if (env?.JOBS_QUEUE && JOB_TOPICS.includes(topic) && list.some((e) => e.kind !== JOB_HEAD_EVENT)) await pokeJobs(env, 'search');
   if (!env?.WEBSOCKET_URL || list.length === 0) return false;
   try {
     const key = await secretValue(env.INTERNAL_API_KEY);

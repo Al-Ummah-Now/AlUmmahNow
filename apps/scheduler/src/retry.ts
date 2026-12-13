@@ -5,6 +5,7 @@ import { sendFailureNotification } from './notifier';
 import { logger } from './lib/logger';
 import { logEvent } from './monitoring';
 import { scheduledPublishKey } from './failed-retry';
+import { emitPublishJob } from './job-events';
 
 /**
  * Schedule retries for failed video publishes
@@ -39,6 +40,7 @@ export async function scheduleRetries(
           retryLabel: 'Publish again',
           extra: { scheduledFor: video.scheduledPublishDate },
         });
+        void emitPublishJob(env, ctx, video, 'failed', { error: error.message });
         await sendFailureNotification(env, video, error);
       } catch (moveError) {
         logger.error(`Failed to move video ${video.videoId} to the failed list:`, moveError);
@@ -66,6 +68,7 @@ export async function scheduleRetries(
 
       // Save to scheduled bucket with new time
       await rescheduleVideo(env.SCHEDULED_VIDEOS, updatedMetadata, retryTime, video.scheduledPublishDate);
+      void emitPublishJob(env, ctx, video, 'retrying', { error: error.message, nextRunAt: retryTime.getTime() });
 
       // Log the retry (not sent to the queue: the processor rejects these objects)
       logEvent({

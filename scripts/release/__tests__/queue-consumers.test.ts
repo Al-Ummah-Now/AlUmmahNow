@@ -20,6 +20,8 @@ describe('queue consumers', () => {
 			'auth-moderation-requests-dlq->al-ummah-admin-api',
 			'al-ummah-now-release-notes->al-ummah-admin-api',
 			'al-ummah-now-release-notes-dlq->al-ummah-admin-api',
+			'al-ummah-now-jobs->al-ummah-admin-api',
+			'al-ummah-now-jobs-dlq->al-ummah-admin-api',
 			'al-ummah-now-errors->al-ummah-admin-api',
 			'al-ummah-now-errors-dlq->al-ummah-admin-api',
 		]);
@@ -30,6 +32,8 @@ describe('queue consumers', () => {
 			'auth-moderation-requests-dlq-stage->al-ummah-admin-api-stage',
 			'al-ummah-now-release-notes-stage->al-ummah-admin-api-stage',
 			'al-ummah-now-release-notes-dlq-stage->al-ummah-admin-api-stage',
+			'al-ummah-now-jobs-stage->al-ummah-admin-api-stage',
+			'al-ummah-now-jobs-dlq-stage->al-ummah-admin-api-stage',
 			'al-ummah-now-errors-stage->al-ummah-admin-api-stage',
 			'al-ummah-now-errors-dlq-stage->al-ummah-admin-api-stage',
 		]);
@@ -39,6 +43,8 @@ describe('queue consumers', () => {
 			dead_letter_queue: 'auth-moderation-requests-dlq',
 			settings: { batch_size: 10, max_retries: 6, max_wait_time_ms: 5000, retry_delay: 30 },
 		});
+		// The jobs dashboard applies changes in order: one delivery at a time
+		assert.equal(consumersOf(config).find((c) => c.queue === 'al-ummah-now-jobs')?.settings.max_concurrency, 1);
 	});
 
 	it('adds only missing consumers and fails on a missing queue', async () => {

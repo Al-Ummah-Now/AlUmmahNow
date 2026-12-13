@@ -213,7 +213,8 @@ from R2 on every request, at Class B cost and with no edge cache.
 - **One video:** its admin page has an R2 card with the status, the failure details when a
   transcode failed, and "Transcode again" (`media:manage`).
 - **Dead letters** (`al-ummah-now-transcode-dlq-*`): only when api-videos could not be told that a
-  job never started. The api-videos sweep re-queues videos stuck in `queued` for over an hour (or
+  job never started. The processor stores each one with the other dead letters, shows it on
+  Operations → Jobs and opens an Errors page item (for a video, with Transcode again). The api-videos sweep re-queues videos stuck in `queued` for over an hour (or
   `transcoding` for six) and raises an Errors page item ("R2 transcode was stuck … re-queued
   automatically"). It counts its re-queues (`r2.sweeps`): stuck again after `MAX_SWEEP_REQUEUES` (2), the
   job is failed with reason `stalled` instead, like a job that gave up (the video fails too when R2 is its
