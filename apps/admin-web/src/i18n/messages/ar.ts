@@ -3769,6 +3769,7 @@ const ar: Messages = {
       made: 'المصنوعة',
       of: '{used} من {limit}',
       ofUnlimited: '{used} (بلا حد)',
+      ofNone: '{used} (لا تشمله فئته)',
       noTier: 'بلا فئة',
     },
     log: {
