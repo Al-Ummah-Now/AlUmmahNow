@@ -20,6 +20,13 @@ describe('getFeatures (server)', () => {
     expect(f).toHaveBeenCalledWith('https://api.test/api/me/features?channelId=ch1', expect.objectContaining({ headers: { Authorization: 'Bearer tok' }, cache: 'no-store' }));
   });
 
+  it('ignores feature keys added by a newer API', async () => {
+    const response = ok({ live: true, futureFeature: true });
+    const features = await loadFeatures(null, response as unknown as typeof fetch);
+    expect(features.live).toBe(true);
+    expect(features).not.toHaveProperty('futureFeature');
+  });
+
   it('fails closed when the API cannot answer', async () => {
     auth.mockResolvedValue(null);
     expect(await loadFeatures(null, (async () => ({ ok: false, status: 503, json: async () => ({}) })) as unknown as typeof fetch)).toEqual(NO_FEATURES);

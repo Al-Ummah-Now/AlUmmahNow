@@ -17,6 +17,7 @@ import { logger } from '@/lib/logger-client';
 import { reportError } from '@/lib/errors/reporter';
 
 import { Tip } from '@/components/help/Tip';
+import { requestVersionReload } from '@/components/VersionReloadRequest';
 function StateChip({ value }: { value: boolean | null }) {
   const { t } = useLanguage();
   const label = value === null ? t('features.sheet.from') : t(value ? 'features.state.on' : 'features.state.off');
@@ -38,6 +39,7 @@ export function FeatureHistorySheet({ featureKey, load: fetchPage, onClose }: { 
     async (key: FeatureKey, cursor: string | null) => {
       try {
         const page = await fetchPage(key, cursor);
+        if (page.needsReload) requestVersionReload();
         setEntries((prev) => (cursor ? [...prev, ...page.entries] : page.entries));
         setNext(page.nextCursor);
         setState('ready');

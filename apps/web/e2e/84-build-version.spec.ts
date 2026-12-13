@@ -36,7 +36,9 @@ test('offers a reload when a new version asset is deployed while the page is ope
       try { await route.fulfill({ response }); } finally { await response.dispose(); }
     });
 
+    const onMount = page.waitForResponse('**/api/build-version');
     await page.goto('/en', { waitUntil: 'networkidle' });
+    await onMount;
     const bar = page.getByRole('status').filter({ hasText: 'A new version of Al Ummah Now is ready.' });
     const before = page.waitForResponse('**/api/build-version');
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
@@ -50,6 +52,11 @@ test('offers a reload when a new version asset is deployed while the page is ope
     await expect(bar).toHaveCount(0);
 
     await deploy({ version: 'local-deployment-following', commit: 'local-commit-following' });
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(bar).toBeVisible();
+    await bar.getByRole('button', { name: 'Later' }).click();
+
+    await deploy({ version: 'local-deployment-chunks', commit: 'local-commit-chunks' });
     await page.evaluate(() => window.dispatchEvent(new ErrorEvent('error', { message: 'ChunkLoadError' })));
     await expect(bar).toBeVisible();
     const shots = process.env.RELEASE_NOTES_REVIEW_SHOTS;

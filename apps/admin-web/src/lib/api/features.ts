@@ -19,11 +19,12 @@ import {
   readFeatureRefusal,
   readFeatureWrite,
   type FeatureHistoryPage,
-  type FeatureItem,
+  type FeatureList,
   type FeatureKey,
   type FeatureWriteOutcome,
 } from '@al-ummah/shared-types';
 import { getI18n } from '@/i18n/server';
+import { logger } from '@/lib/logger';
 import { AdminApiError } from './errors';
 import { navigateForPasskey, requestAdmin } from './request';
 
@@ -56,8 +57,10 @@ async function call(endpoint: string, init: RequestInit = {}): Promise<Record<st
   return requestAdmin(endpoint, { ...init, headers: { ...(await languageHeaders()), ...(init.headers as Record<string, string> | undefined) } });
 }
 
-export async function listFeatures(): Promise<FeatureItem[]> {
-  return readFeatureList(await call('/api/features'));
+export async function listFeatures(): Promise<FeatureList> {
+  const list = readFeatureList(await call('/api/features'));
+  if (list.needsReload) logger.debug('[features] Ignored switches or dependencies unknown to this build');
+  return list;
 }
 
 export async function setFeature(key: FeatureKey, enabled: boolean, expectedVersion: number, opts: { undo?: boolean } = {}): Promise<FeatureWriteResult> {
@@ -81,5 +84,7 @@ export async function setFeature(key: FeatureKey, enabled: boolean, expectedVers
 
 export async function featureHistory(key: FeatureKey, cursor?: string | null): Promise<FeatureHistoryPage> {
   const q = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
-  return readFeatureHistory(await call(`/api/features/${encodeURIComponent(key)}/history${q}`));
+  const history = readFeatureHistory(await call(`/api/features/${encodeURIComponent(key)}/history${q}`));
+  if (history.needsReload) logger.debug('[features] Ignored history entries unknown to this build', { key });
+  return history;
 }

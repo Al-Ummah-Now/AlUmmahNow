@@ -6,6 +6,7 @@ import { parseListParams, serializeListParams } from '@/lib/list/params';
 import Link from '@/components/AppLink';
 import { getI18n } from '@/i18n/server';
 import { listFeatures } from '@/lib/api/features';
+import { VersionReloadRequest } from '@/components/VersionReloadRequest';
 import { logger } from '@/lib/logger';
 import { VIDEO_LIST_SPEC, VIDEO_RESOURCE } from './list-spec';
 import { VideosList } from './VideosList';
@@ -28,10 +29,11 @@ export default async function VideosPage({ searchParams }: { searchParams: Promi
 
   const { locale } = await getI18n();
   const showDuplicates = permissions.status === 'fulfilled' && permissions.value.includes('videos:manage') &&
-    features.status === 'fulfilled' && features.value.some((item) => item.key === 'duplicates' && item.effective && item.ready);
+    features.status === 'fulfilled' && features.value.items.some((item) => item.key === 'duplicates' && item.effective && item.ready);
 
   return (
     <HydrationBoundary state={dehydrate(client)}>
+      {features.status === 'fulfilled' && features.value.needsReload && <VersionReloadRequest />}
       {showDuplicates && <Link href="/videos/duplicates" className="b b-secondary mb-4" data-testid="videos-duplicates-link">
         {locale === 'ar' ? 'المرئيات المكرّرة' : 'Duplicates'}
       </Link>}

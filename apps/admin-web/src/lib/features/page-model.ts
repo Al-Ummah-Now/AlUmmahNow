@@ -51,7 +51,7 @@ export type SwitchWords = 'on' | 'off' | 'waiting' | 'envOff';
 export function switchWords(item: FeatureItem): SwitchWords {
   if (item.envOverride) return 'envOff';
   if (!item.enabled) return 'off';
-  return item.blockedBy.length > 0 ? 'waiting' : 'on';
+  return item.effective ? 'on' : 'waiting';
 }
 
 export type FeatureNote =
