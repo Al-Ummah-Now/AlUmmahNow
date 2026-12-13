@@ -14,7 +14,7 @@ test('requires bilingual plain notes unless internal', () => {
 
 test('every recorded production release has bilingual editorial history', async () => {
 	const { default: legacy } = await import('../../../apps/admin-api/src/lib/release-notes-legacy.ts');
-	const { default: history } = await import('../history-notes.json', { with: { type: 'json' } });
+	const { default: history } = await import('../../../apps/admin-api/src/lib/release-notes-history.json', { with: { type: 'json' } });
 	assert.deepEqual(Object.keys(history).sort(), legacy.map(({ tag }) => tag).sort());
 	for (const products of Object.values(history)) {
 		for (const { summary, highlights } of Object.values(products)) {
