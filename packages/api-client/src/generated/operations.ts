@@ -1520,7 +1520,7 @@ export interface Operations {
 			data: {
 				tracks: ({
 					id: string;
-					language: "ar" | "en" | "ur" | "fr" | "id" | "tr" | "ms" | "bn" | "de" | "es";
+					language: string;
 					label: string;
 					kind: "original" | "dub" | "commentary" | "description";
 					isDefault: boolean;
@@ -7360,7 +7360,7 @@ export interface Operations {
 		query: never;
 		headers: never;
 		body: {
-			language?: "ar" | "en" | "ur" | "fr" | "id" | "tr" | "ms" | "bn" | "de" | "es";
+			language?: string;
 			label?: string;
 			kind?: "original" | "dub" | "commentary" | "description";
 			isDefault?: true;
@@ -7370,7 +7370,7 @@ export interface Operations {
 			data: {
 				track: {
 					id: string;
-					language: "ar" | "en" | "ur" | "fr" | "id" | "tr" | "ms" | "bn" | "de" | "es";
+					language: string;
 					label: string;
 					kind: "original" | "dub" | "commentary" | "description";
 					isDefault: boolean;
@@ -7691,7 +7691,7 @@ export interface Operations {
 			data: {
 				track: {
 					id: string;
-					language: "ar" | "en" | "ur" | "fr" | "id" | "tr" | "ms" | "bn" | "de" | "es";
+					language: string;
 					label: string;
 					kind: "original" | "dub" | "commentary" | "description";
 					isDefault: boolean;
@@ -7716,11 +7716,11 @@ export interface Operations {
 		query: never;
 		headers: never;
 		body: {
-			language: "ar" | "en" | "ur" | "fr" | "id" | "tr" | "ms" | "bn" | "de" | "es";
+			language: string;
 			label?: string;
 			kind: "original" | "dub" | "commentary" | "description";
 			isDefault?: boolean;
-			originalLanguage?: "ar" | "en" | "ur" | "fr" | "id" | "tr" | "ms" | "bn" | "de" | "es";
+			originalLanguage?: string;
 			source: ({
 				type: "upload";
 				bytes: number;
@@ -7736,7 +7736,7 @@ export interface Operations {
 			data: {
 				track: {
 					id: string;
-					language: "ar" | "en" | "ur" | "fr" | "id" | "tr" | "ms" | "bn" | "de" | "es";
+					language: string;
 					label: string;
 					kind: "original" | "dub" | "commentary" | "description";
 					isDefault: boolean;
@@ -7768,7 +7768,7 @@ export interface Operations {
 			data: {
 				track: {
 					id: string;
-					language: "ar" | "en" | "ur" | "fr" | "id" | "tr" | "ms" | "bn" | "de" | "es";
+					language: string;
 					label: string;
 					kind: "original" | "dub" | "commentary" | "description";
 					isDefault: boolean;
