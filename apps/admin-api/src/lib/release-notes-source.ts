@@ -34,9 +34,21 @@ function unescape(text: string) {
   })[name] ?? '');
 }
 
+/** Removes every tag, repeating until none is left, so a tag split by another one (`<scr<b>ipt>`) can't survive. */
+function stripTags(text: string) {
+  let previous: string;
+  let current = text;
+  do {
+    previous = current;
+    current = current.replace(/<[^<>]*>/g, '');
+  } while (current !== previous);
+  return current.replace(/[<>]/g, '');
+}
+
 function flattenHtml(html: string) {
-  return unescape(html.replace(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, '$2 $1')
-    .replace(/<\/(?:p|li|h[1-6]|div|summary)>|<br\s*\/?>/gi, '\n').replace(/<[^>]*>/g, '').replace(/[<>]/g, '')).trim();
+  const text = html.replace(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, '$2 $1')
+    .replace(/<\/(?:p|li|h[1-6]|div|summary)>|<br\s*\/?>/gi, '\n');
+  return unescape(stripTags(text)).trim();
 }
 
 export function parseReleaseFeed(repo: ReleaseRepo, xml: string): ReleaseSource[] {
