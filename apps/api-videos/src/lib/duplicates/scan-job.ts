@@ -123,7 +123,11 @@ export async function runDuplicateScanStep(env: DuplicateScanEnv, job: AdminJob)
       await removeDuplicateEvidence(env.SEARCH_DB, videoId);
     }
   } else {
-    const evidence = active || await indexDuplicateEvidence(env, video, await duplicateInputRevision(video));
+    // Status 'running': the delivery before this one was cut off here. Hashing a large original or reading frames can
+    // exceed a worker's limits every time, so this one leaves the media out and the scan moves on to the next video
+    const readMedia = job.status !== 'running';
+    if (!active && !readMedia) logger.warn('[Duplicates] Video indexed without its media: the delivery reading it was cut off', { jobId: job.id, videoId });
+    const evidence = active || await indexDuplicateEvidence(env, video, await duplicateInputRevision(video), readMedia);
     if (evidence) {
       const cursor = typeof params.candidate === 'string' ? params.candidate : '';
       const page = await scanDuplicateEvidencePage(env.SEARCH_DB, videoId, cursor);

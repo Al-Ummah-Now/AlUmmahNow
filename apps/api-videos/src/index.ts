@@ -906,7 +906,7 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 		// QA / stage only: erase the videos data (profile, channels, videos and their Bunny media) of
 		// E2E run accounts the auth server has deleted (lib/e2e/runUserSweep.ts)
 		ctx.waitUntil(sweepRunUsers(withSearchSync(rawEnv, ctx) as never).then(() => undefined));
-		// Admin jobs whose row stopped moving (a lost delivery, a consumer killed mid-step): sent again once, then stopped
+		// Admin jobs whose row stopped moving (a lost delivery, a consumer killed mid-step): sent again a few times at most, then stopped
 		// as failed with the Errors page item of their kind (lib/admin/jobs.ts sweepStalledJobs, #2458 review S3)
 		if (rawEnv.SEARCH_DB) {
 			const jobEnv = withSearchSync(rawEnv, ctx) as never;

@@ -44,7 +44,9 @@ export function jobQueueFor(env: JobEnv, kind: string): JobQueue | undefined {
  *  that step runs (e.g. until a video finished processing); `note` is why it waits (shown as the job's reason; null clears it).
  *  `retryError` uses the failure and backoff path with the progress the handler made on this attempt.
  *  `later`: not this delivery's to do (another one may be at work): the same delivery again after so many seconds, unless the
- *  job has moved on by then. The job keeps its current progress. */
+ *  job has moved on by then. The job keeps its current progress.
+ *  The handler gets the job as it was before this delivery: status 'running' means the delivery before it was cut off
+ *  mid-step (killed by a runtime limit, or lost), so a handler can leave out the work that may have killed it. */
 export type JobOutcome =
 	| { dependencyFailed: string; params: Record<string, unknown>; result: Record<string, unknown> }
 	| { retryError: string; params: Record<string, unknown>; result: Record<string, unknown> }
@@ -67,9 +69,10 @@ interface JobRow {
 	finished_at: string | null;
 	next_run_at?: string | null;
 	run_id?: string | null;
+	resends?: number;
 }
 
-const COLUMNS = 'id, kind, target_kind, target_id, params, status, attempts, last_error, result, actor_id, created_at, updated_at, finished_at, next_run_at, run_id';
+const COLUMNS = 'id, kind, target_kind, target_id, params, status, attempts, last_error, result, actor_id, created_at, updated_at, finished_at, next_run_at, run_id, resends';
 const INSERT_COLUMNS = 'id, kind, target_kind, target_id, params, status, attempts, last_error, result, actor_id, created_at, updated_at, finished_at, run_id, next_run_at';
 /** Deliveries a run gets: the first plus the queue's max_retries. */
 export const ADMIN_JOB_MAX_ATTEMPTS = ADMIN_JOB_MAX_RETRIES + 1;
@@ -283,7 +286,7 @@ export function jobLiveEvent(job: JobRef, status: AdminJobStatus, attempts?: num
 	return { kind: 'job', key: `job:${job.id}`, id: job.id, jobKind: job.kind, status, ...(attempts !== undefined ? { attempts } : {}) };
 }
 
-type StatusFields = Partial<{ status: AdminJobStatus; attempts: number; last_error: string | null; result: string | null; params: string; finished_at: string | null; target_id: string; next_run_at: string | null; run_id: string }>;
+type StatusFields = Partial<{ status: AdminJobStatus; attempts: number; last_error: string | null; result: string | null; params: string; finished_at: string | null; target_id: string; next_run_at: string | null; run_id: string; resends: number }>;
 
 /**
  * Writes the job's fields. The consumer's writes pass `unlessCancelled`: an admin's Cancel wins over a
@@ -422,7 +425,7 @@ export async function retryJob(env: JobEnv, id: string, opts: { allowCancelled?:
 	const runId = crypto.randomUUID();
 	let changed: boolean;
 	try {
-		changed = await setStatus(env, job, { status: 'queued', attempts: 0, last_error: null, finished_at: null, next_run_at: null, run_id: runId }, { ifStatus: job.status });
+		changed = await setStatus(env, job, { status: 'queued', attempts: 0, last_error: null, finished_at: null, next_run_at: null, run_id: runId, resends: 0 }, { ifStatus: job.status });
 	} catch (error) {
 		// Another run of the same index is active (one per index, search migration 0156): this one stays failed
 		if (!isUniqueViolation(error)) throw error;
@@ -556,13 +559,22 @@ export async function handleAdminJobBatch(
 			const reason = `No handler for ${job.kind}`;
 			try {
 				const failed = await withStorageRetry('fail', () => setStatus(env, job, { status: 'failed', last_error: reason, finished_at: now(), next_run_at: null }, { ifStatus: job.status, ifUpdatedAt: job.updatedAt }));
-				if (failed) await log(env, job.id, { event: 'failed', error: reason });
+				if (failed) {
+					await log(env, job.id, { event: 'failed', error: reason });
+					if (onFailed) await onFailed(job, reason).catch(() => undefined);
+				}
 			} catch (error) {
 				logger.warn('[AdminJobs] Could not record a job with no handler; retrying', { jobId, kind: job.kind, error: errorMessage(error) });
 				msg.retry({ delaySeconds: backoffSeconds(msg.attempts) });
 				continue;
 			}
 			msg.ack();
+			continue;
+		}
+		// The delivery before this one was killed mid-step, and this is the last: a kill here would leave no record and
+		// dead-letter the message, so it records the failure instead of running the step once more
+		if (ownRetry && job.status === 'running' && msg.attempts > ADMIN_JOB_MAX_RETRIES) {
+			await failAttempt(env, msg, job, CUT_OFF_REASON, { claimed: false, onFailed });
 			continue;
 		}
 		// Retain the first start for long duplicate scans even after their job log rolls over.
@@ -653,7 +665,7 @@ export async function handleAdminJobBatch(
 				const next = await setStatus(
 					env,
 					job,
-					{ status: 'queued', params: JSON.stringify(outcome.params), result: outcome.result ? JSON.stringify(outcome.result) : null, next_run_at: due, ...(outcome.note !== undefined ? { last_error: outcome.note } : {}) },
+					{ status: 'queued', params: JSON.stringify(outcome.params), result: outcome.result ? JSON.stringify(outcome.result) : null, next_run_at: due, resends: 0, ...(outcome.note !== undefined ? { last_error: outcome.note } : {}) },
 					{ ifStatus: 'running', ifRunId: claimId },
 				);
 				if (next) {
@@ -749,10 +761,14 @@ async function failAttempt(
 export const STALLED_AFTER_MS = 30 * 60 * 1000;
 /** After the watchdog sent a stalled job again, how long it may still not move before it is stopped as failed. */
 export const STOP_AFTER_RESEND_MS = 3 * 60 * 60 * 1000;
+/** How often the watchdog sends one step again (admin_jobs.resends) before it stops the job as failed. */
+export const MAX_STALLED_RESENDS = 3;
 /** Jobs looked at per status per run (oldest first): the next run takes the rest. */
 export const WATCHDOG_BATCH = 50;
 export const WATCHDOG_LAST_RUN_KEY = 'admin-jobs:watchdog:last';
 export const STALLED_STOP_REASON = 'Stopped: no progress for hours, even after the watchdog sent it again';
+/** A step whose worker was killed (a CPU, memory or time limit): no code of that delivery could record why. */
+export const CUT_OFF_REASON = 'Stopped: this step stalled. The worker was cut off in the middle of it (usually a CPU, memory or time limit) and it has no deliveries left';
 
 export interface WatchdogRun {
 	at: string;
@@ -771,6 +787,11 @@ export interface WatchdogRun {
  * still as it was (`ifUnmovedSince`), so a delivery that was merely late does not run a step twice; the log says so.
  * If the row still has not moved STOP_AFTER_RESEND_MS after that, the job is marked failed with the reason and the
  * admin flagged with Retry (`onFailed`), which also frees its index for a new rebuild (search migration 0156).
+ *
+ * A delivery that is killed mid-step moves the row first (its claim), so "has not moved" alone never ends a step that
+ * kills every delivery (production 2026-12-13: one scan sent again and dead-lettered every ~40 minutes for a day).
+ * Two more stops: a job whose last delivery was cut off is failed at once, and a step is sent again at most
+ * MAX_STALLED_RESENDS times (a finished step starts the count over).
  *
  * Reads only idx_admin_jobs_status ranges (status, updated_at) and each candidate's newest log line.
  */
@@ -793,20 +814,27 @@ export async function sweepStalledJobs(
 			const job = toJob(row);
 			const last = await store.prepare('SELECT event, at FROM admin_job_log WHERE job_id = ? ORDER BY id DESC LIMIT 1').bind(job.id).first<{ event: string; at: string }>();
 			try {
-				if (last?.event === 'stalled' && last.at > job.updatedAt) {
-					// Sent again already and still not moved: stop it, unless it moved or was cancelled meanwhile
-					if (Date.parse(last.at) > nowMs - STOP_AFTER_RESEND_MS) continue;
-					const stopped = await setStatus(env, job, { status: 'failed', last_error: STALLED_STOP_REASON, finished_at: new Date(nowMs).toISOString(), next_run_at: null }, { unlessCancelled: true, ifUpdatedAt: job.updatedAt });
+				const sentAgain = last?.event === 'stalled' && last.at > job.updatedAt;
+				// Its last delivery started and never ended: the queue has none left
+				const cutOff = job.status === 'running' && !job.nextRunAt && job.attempts >= ADMIN_JOB_MAX_ATTEMPTS;
+				// Sent again already and still not moved: it may still be on its way
+				if (sentAgain && Date.parse(last.at) > nowMs - STOP_AFTER_RESEND_MS) continue;
+				if (sentAgain || cutOff || Number(row.resends ?? 0) >= MAX_STALLED_RESENDS) {
+					// Stopped, unless it moved or was cancelled meanwhile
+					const reason = cutOff ? CUT_OFF_REASON : STALLED_STOP_REASON;
+					const stopped = await setStatus(env, job, { status: 'failed', last_error: reason, finished_at: new Date(nowMs).toISOString(), next_run_at: null }, { unlessCancelled: true, ifUpdatedAt: job.updatedAt });
 					if (!stopped) continue;
 					run.stopped++;
-					await log(env, job.id, { event: 'failed', error: STALLED_STOP_REASON });
-					logger.error('[AdminJobs] Stalled job stopped', { alert: 'admin_job_failed', jobId: job.id, kind: job.kind, target: job.targetId, since: job.updatedAt });
-					if (opts.onFailed) await opts.onFailed(job, STALLED_STOP_REASON).catch(() => undefined);
-					else flagAdminJobFailed(env, job, STALLED_STOP_REASON);
+					await log(env, job.id, { event: 'failed', error: reason });
+					logger.error('[AdminJobs] Stalled job stopped', { alert: 'admin_job_failed', jobId: job.id, kind: job.kind, target: job.targetId, since: job.updatedAt, reason });
+					if (opts.onFailed) await opts.onFailed(job, reason).catch(() => undefined);
+					else flagAdminJobFailed(env, job, reason);
 					continue;
 				}
 				const queue = jobQueueFor(env, job.kind);
 				if (!queue) throw new Error('ADMIN_JOBS_QUEUE is not bound');
+				// Counted first, so a failure here never sends it uncounted. Not updated_at: the delivery is fenced on it
+				await store.prepare('UPDATE admin_jobs SET resends = resends + 1 WHERE id = ?').bind(job.id).run();
 				await queue.send(message(job.id, row.run_id ?? null, job.updatedAt));
 				run.resent++;
 				// delaySeconds: how long it had not moved, for the log line

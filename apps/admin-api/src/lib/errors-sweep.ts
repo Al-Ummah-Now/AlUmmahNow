@@ -115,7 +115,10 @@ async function describeDeadLetters(env: SweepEnv, ids: string[]): Promise<Map<st
   return out;
 }
 
-/** Dead-letter items: an admin job that later succeeded (or was cancelled), or a message already replayed. */
+/**
+ * Dead-letter items: an admin job that later succeeded (or was cancelled), one recorded failed whose own item is open
+ * (it has the reason and the Retry), or a message already replayed.
+ */
 export async function deadLetterClosures(env: SweepEnv): Promise<Closure[]> {
   const items = await openItems(env.REPORTS_DB, 'dlq:*');
   if (!items.length) return [];
@@ -135,10 +138,16 @@ export async function deadLetterClosures(env: SweepEnv): Promise<Closure[]> {
     for (let i = 0; i < jobIds.length; i += 50) {
       const part = jobIds.slice(i, i + 50);
       const rows = await env.SEARCH_DB.prepare(`SELECT id, status FROM admin_jobs WHERE id IN (${placeholders(part.length)})`).bind(...part).all<{ id: string; status: string }>();
+      const own = await env.REPORTS_DB
+        .prepare(`SELECT item_key FROM error_actions WHERE status IN ('open', 'retrying') AND item_key IN (${placeholders(part.length)})`)
+        .bind(...part.map((jobId) => `admin-job:${jobId}`))
+        .all<{ item_key: string }>();
+      const flagged = new Set((own.results ?? []).map((r) => r.item_key));
       for (const job of rows.results ?? []) {
         for (const it of byJob.get(job.id) ?? []) {
           if (job.status === 'succeeded') out.push({ id: it.id, status: 'resolved', reason: 'The admin job succeeded later' });
           else if (job.status === 'cancelled') out.push({ id: it.id, status: 'dismissed', reason: 'The admin job was cancelled' });
+          else if (job.status === 'failed' && flagged.has(`admin-job:${job.id}`)) out.push({ id: it.id, status: 'resolved', reason: 'The admin job has its own item, with the reason and Retry' });
         }
       }
     }
