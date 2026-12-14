@@ -91,7 +91,7 @@ export default function SortableVideoList({ videos, onChange, manual, removable,
   };
 
   const list = (
-    <ol className="space-y-1" aria-labelledby={labelledBy} data-testid={testId} data-manual={manual || undefined}>
+    <ol className="@container space-y-1" aria-labelledby={labelledBy} data-testid={testId} data-manual={manual || undefined}>
       {videos.map((video, index) => (
         <Row
           key={video.id}
@@ -158,7 +158,7 @@ function Row({ video, index, total, manual, removable, disabled, testId, onMove,
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       onKeyDown={onKeyDown}
-      className="pl-row flex items-center gap-2 p-1.5"
+      className="pl-row flex flex-wrap items-center gap-2 p-1.5 @md:flex-nowrap"
       data-dragging={isDragging || undefined}
       data-testid={`${testId}-row`}
       data-video-id={video.id}
@@ -189,8 +189,8 @@ function Row({ video, index, total, manual, removable, disabled, testId, onMove,
           <Film className="h-5 w-5" aria-hidden="true" />
         )}
       </span>
-      <span className={`min-w-0 flex-1 line-clamp-2 text-sm font-medium ${TEXT}`} dir="auto">{title}</span>
-      <span className="flex flex-none items-center">
+      <span className={`order-last min-w-0 basis-full line-clamp-2 text-sm font-medium @md:order-none @md:basis-auto @md:flex-1 ${TEXT}`} dir="auto" data-testid={`${testId}-title`}>{title}</span>
+      <span className="ms-auto flex flex-none items-center">
         {manual && (
           <>
             <button type="button" className="b b-ghost b-icon" onClick={() => onMove(-1)} disabled={disabled || index === 0} aria-label={fill(p.moveUpTitle, { title }, lang)} title={fill(p.moveUpTitle, { title }, lang)} data-testid={`${testId}-up`}>

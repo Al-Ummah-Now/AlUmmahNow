@@ -229,8 +229,10 @@ test.describe('Playlist tools', () => {
     const panel = page.getByTestId('playlist-add-panel');
     // Titles get room to read: columns follow the panel's width, not the window's (a narrow
     // panel on a wide screen once split titles to a word or two)
+    // (a phone's panel is one column with the thumbnail beside: about 110px, two lines)
+    const minTitle = (page.viewportSize()?.width ?? 0) >= 768 ? 150 : 100;
     for (const width of await panel.getByTestId('picker-video-title').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width))) {
-      expect(width).toBeGreaterThanOrEqual(150);
+      expect(width).toBeGreaterThanOrEqual(minTitle);
     }
     for (const video of [videos[0], videos[1], videos[2]]) await pick(panel, video);
     await page.getByTestId('playlist-add-submit').click();
@@ -429,6 +431,10 @@ test.describe('Playlist tools', () => {
       // Option cards are wide enough to read their help as lines, not a word per line
       for (const width of await dialog.locator('.ocard').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width))) {
         expect(width).toBeGreaterThanOrEqual(200);
+      }
+      // The ordered videos' titles too: on a phone they take their own line under the controls
+      for (const width of await dialog.locator('li.pl-row [data-testid$="-title"]').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width))) {
+        expect(width).toBeGreaterThanOrEqual(150);
       }
       await testInfo.attach(`dialog-${size.width}`, { body: await dialog.screenshot(), contentType: 'image/png' });
       await page.keyboard.press('Escape');
