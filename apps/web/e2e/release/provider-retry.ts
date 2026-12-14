@@ -22,7 +22,9 @@
 import { appendFileSync } from 'fs';
 import { test, type Browser, type BrowserContext, type Page, type Request, type TestInfo } from '@playwright/test';
 import { target } from './targets';
-import { classifyAnswer, decideAfterFailure, isBunnyHost, isTimeout, type ProviderEvent } from './provider-rules';
+import { classifyAnswer, decideAfterFailure, isBunnyHost, isTimeout, isVendorAnswer, type ProviderEvent } from './provider-rules';
+import { classifyLostUploads, isBunnyLostUpload, troubleIsVendor } from './vendor-rules';
+import { skipVendorDegraded } from './vendor-skip';
 
 import { SLOW_MS } from './provider-rules';
 
@@ -52,8 +54,8 @@ function providerHost(url: string): string | null {
   return null;
 }
 
-function note(kind: ProviderEvent['kind'], detail: string): void {
-  events.push({ at: Date.now(), kind, detail });
+function note(kind: ProviderEvent['kind'], detail: string, vendor = false): void {
+  events.push({ at: Date.now(), kind, detail, vendor });
   if (events.length > 500) events.splice(0, events.length - 500);
 }
 
@@ -63,14 +65,15 @@ export function noteProviderResponse(url: string, status: number, ms: number, me
   if (!host) return;
   const path = new URL(url).pathname;
   const kind = classifyAnswer(host, path, status, ms);
-  if (kind === 'gateway') note(kind, `${method} ${host}${path} → ${status}`);
-  else if (kind === 'slow') note(kind, `${method} ${host}${path} took ${Math.round(ms / 1000)} s`);
+  const vendor = isVendorAnswer(host, path, status);
+  if (kind === 'gateway') note(kind, `${method} ${host}${path} → ${status}`, vendor);
+  else if (kind === 'slow') note(kind, `${method} ${host}${path} took ${Math.round(ms / 1000)} s`, vendor);
 }
 
 /** Records a request that got no answer at all (Node-side callers). */
 export function noteProviderNoAnswer(url: string, reason: string, method = 'GET'): void {
   const host = providerHost(url);
-  if (host) note('no-answer', `${method} ${host} ${reason}`.slice(0, 200));
+  if (host) note('no-answer', `${method} ${host} ${reason}`.slice(0, 200), isBunnyHost(host));
 }
 
 const inFlight = new WeakMap<BrowserContext, Map<Request, number>>();
@@ -91,7 +94,19 @@ export function watchProviderHealth(context: BrowserContext): void {
     const ms = timing.responseEnd > 0 ? timing.responseEnd : 0;
     void req
       .response()
-      .then((res) => noteProviderResponse(req.url(), res?.status() ?? 0, ms, req.method()))
+      .then(async (res) => {
+        const status = res?.status() ?? 0;
+        // Bunny losing a just-created upload, relayed by our TUS proxy (vendor-rules.ts): the
+        // vendor's, recorded as such instead of as our proxy's 503
+        if (res && [404, 410, 503].includes(status) && /\/api\/videos\/tus\b/.test(req.url())) {
+          const body = await res.text().catch(() => '');
+          if (isBunnyLostUpload(status, body)) {
+            note('lost-upload', `${req.method()} ${new URL(req.url()).pathname} → ${status} (Bunny lost the upload)`, true);
+            return;
+          }
+        }
+        noteProviderResponse(req.url(), status, ms, req.method());
+      })
       .catch(() => undefined);
   });
 }
@@ -199,7 +214,23 @@ export async function providerAttempts(
       failed = false;
       return;
     } catch (error) {
-      if (opts.gate || isSkip(error, testInfo)) throw error;
+      if (isSkip(error, testInfo)) throw error;
+      if (opts.gate) {
+        // A gate fails on its first failure, except when Bunny lost the page's upload again after
+        // the web client re-created it (#2543): that is the vendor's, not blocking (vendor-rules.ts)
+        const lost = providerTroubleSince(started).filter((e) => e.kind === 'lost-upload');
+        if (classifyLostUploads(error, lost.length) === 'vendor') {
+          skipVendorDegraded({
+            provider: 'bunny',
+            what,
+            kind: 'upload-lost',
+            waitedS: Math.round((Date.now() - started) / 1000),
+            videos: uploads.map((u) => ({ id: u.videoId })),
+            detail: `${lost.length} lost-upload answers; last: ${lost[lost.length - 1]?.detail ?? ''}`,
+          });
+        }
+        throw error;
+      }
       for (const context of contexts) noteStalledRequests(context);
       const trouble = providerTroubleSince(started);
       const evidence = trouble.slice(0, 5).map((e) => e.detail).join('; ');
@@ -219,7 +250,19 @@ export async function providerAttempts(
         if (process.env.E2E_RUN_RESOURCES_FILE) appendFileSync(process.env.E2E_RUN_RESOURCES_FILE, `provider-retry ${testInfo.testId}\n`);
         continue;
       }
-      testInfo.annotations.push({ type: 'encode-timeout', description: `${what}: provider slowdown on both attempts (#929)` });
+      // Both attempts failed while only Bunny was in trouble: the vendor's, not blocking. Any trouble
+      // from our own hosts (a 502 of ours, our API slow) keeps the blocking encode-timeout skip.
+      if (troubleIsVendor(trouble)) {
+        skipVendorDegraded({
+          provider: 'bunny',
+          what,
+          kind: trouble.some((e) => e.kind === 'lost-upload') ? 'upload-lost' : 'provider-slow',
+          waitedS: Math.round((Date.now() - started) / 1000),
+          videos: uploads.map((u) => ({ id: u.videoId })),
+          detail: evidence.slice(0, 300),
+        });
+      }
+      testInfo.annotations.push({ type: 'encode-timeout', description: `${what}: provider slowdown on both attempts, not only Bunny's (#929)` });
       test.skip(
         true,
         `${what}: the provider was slow or failing on both attempts (${evidence}; last: ${firstLine(error)}), a provider slowdown, not a product failure (${SLOW_ISSUE})`,

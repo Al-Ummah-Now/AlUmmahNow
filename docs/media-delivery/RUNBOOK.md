@@ -32,7 +32,7 @@ signing keys were created once, with `wrangler secrets-store secret create`.
 
 In v2026.11.30.3 (#2159), `runJob` dropped the FFmpeg result. The container finished the encode and crashed while reading its timings, so the Worker retried and ultimately marked imports failed. Stage was green because both R2 specs skipped under the #929 timeout exception while the job still showed `transcoding`. The local stack runs a fake encoder, so it missed the crash too.
 
-QA and stage now fail on R2 timeouts, failed attempts and retries as soon as the job reports them. The release reporter lists skipped tests and fails on any `encode-timeout` or skip of the R2 delivery or audio-track spec. The full encode job requires a passing result from both specs. PR CI runs the real container server with FFmpeg and checks for a `ready` event with timings and bytes for both downloaded and remotely read originals.
+QA and stage now fail on R2 timeouts, failed attempts and retries as soon as the job reports them. The release reporter lists skipped tests and fails on any `encode-timeout` or skip of the R2 delivery or audio-track spec. The full encode job requires a passing result from both specs, or a `vendor-degraded` skip: since 2026-12-14 a wait that Bunny itself (asked live) had not finished, or an upload Bunny kept losing, does not block the release (owner: "dont block on vendor issues"; [PROVIDERS.md](PROVIDERS.md#vendor-faults-in-the-release-gate)). R2 is ours and never counts as vendor. PR CI runs the real container server with FFmpeg and checks for a `ready` event with timings and bytes for both downloaded and remotely read originals.
 
 ## Backfilling existing videos
 

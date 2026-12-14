@@ -766,6 +766,13 @@ H.264 HLS streams.
   on PRs. A spec whose only failure mode is a slow third-party encode skips with #929 instead of
   failing (`untilEncoded` in `e2e/release/encode.ts`, `skipSlowEncode` in the legacy helpers);
   wrong behaviour once the encode finished still fails.
+- **Vendor faults don't block, ours do** (owner 2026-12-14). When Bunny itself (asked live through
+  `upload-status`) still has the video queued/processing at the end of a wait, or keeps losing a
+  just-created upload after our retries, the test is annotated `vendor-degraded` and skipped
+  (`e2e/release/vendor-rules.ts`): the reporter lists it under "Vendor degraded (not blocking)",
+  warns, and the `vendor-report` job keeps the "Bunny <env> encode degraded" issue up to date. An
+  unproven slow encode (`encode-timeout`), our API errors, our proxy's 5xx and anything after the
+  encode still fail. Details: `docs/media-delivery/PROVIDERS.md`.
 - **Retries stay at one.** A test that needed its retry is listed as flaky in the job
   summary and as a warning (`e2e/release/outcome-reporter.ts`). `release-e2e-nightly.yml`
   (by hand only since 2026-11-13) runs the suite 3x on QA with no retries and keeps one issue

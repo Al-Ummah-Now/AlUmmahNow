@@ -614,10 +614,12 @@ jobs:
   stage-e2e:
     name: Stage E2E
     needs: stage
-    # release-e2e.yml takes the stage-global lock (a git ref) for its shared-state specs
+    # release-e2e.yml takes the stage-global lock (a git ref) for its shared-state specs, and its
+    # vendor-report job flags Bunny degradation in an issue (issues: write; never blocks)
     permissions:
       contents: write
       actions: read
+      issues: write
     uses: ./.github/workflows/release-e2e.yml
     with:
       env: stage

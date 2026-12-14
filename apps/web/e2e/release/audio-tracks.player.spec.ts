@@ -16,7 +16,7 @@
 import * as path from 'path';
 import * as fs from 'fs';
 import { test, expect, type Page } from '@playwright/test';
-import { assertEncodeHealthy, encoding, untilEncoded, uploadTranscodeStatus } from './encode';
+import { assertEncodeHealthy, bunnyProbe, untilEncoded, uploadTranscodeStatus } from './encode';
 import { trackRunUploads } from './run-videos';
 import { providerAttempts } from './provider-retry';
 import { releaseEnv, target } from './targets';
@@ -123,11 +123,8 @@ test.describe('Release: multiple audio tracks', () => {
         }).toBe('ready');
 
         // On dual-write uploads, Studio readiness (video.uploadStatus === 'ready') also waits for
-        // Bunny. Once R2 is ready, treat a Bunny encode timeout as #929 rather than an R2 defect.
-        const uploadStatus = async () => {
-          const res = await apiFetch(user, `/api/videos/${videoId}/upload-status`, { headers: { channelId }, cache: 'no-store' });
-          return ((await res.json().catch(() => ({}))) as { result?: { status?: string; r2?: { status?: string } } }).result;
-        };
+        // Bunny. Once R2 is ready, a wait that ends while Bunny itself still encodes is a vendor
+        // fault (not blocking); Bunny done while Studio still waits is ours.
         await untilEncoded(
           'the video for audio tracks',
           () => expect.poll(async () => (await studio(user, videoId, channelId)).view?.ready === true, {
@@ -135,10 +132,7 @@ test.describe('Release: multiple audio tracks', () => {
             timeout: BUNNY_READY_TIMEOUT_MS,
             intervals: [10_000],
           }).toBe(true),
-          async () => {
-            const status = await uploadStatus();
-            return status?.r2?.status === 'ready' && encoding(status.status);
-          },
+          () => bunnyProbe(user, videoId, channelId),
         );
 
         // Add the English dub and send its file (one chunk) the way Studio does

@@ -181,6 +181,8 @@ planIngest(channel) ─► ingestTargets(settings, channel override)
   before it answers the client, creates it again for the same video when Bunny says 404/410 (3 creates
   in all), then answers 503 and the client retries. A check that fails or times out proves nothing: the
   upload goes ahead.
+  The release E2E suite treats Bunny still losing the upload after those retries as a vendor fault,
+  not ours (see [Vendor faults in the release gate](#vendor-faults-in-the-release-gate)).
 - **Bunny not targeted:** our TUS proxy is the upload server (`lib/media/r2-tus.ts`). Each PATCH is
   written to the originals bucket at `src/<id>/<uploadKey>/<offset>`, the keys the tee uses. The
   offset is the contiguous coverage of stored parts, so a retried chunk rewrites the same key and a
@@ -215,6 +217,35 @@ ladder and the frame, and the media Worker and R2 custom domain serve it. Why th
 
 Day one does not change: the defaults keep Bunny as the ingest target and the first playback source,
 and production is not switched to R2 only.
+
+## Vendor faults in the release gate
+
+Owner rule (2026-12-14): **do not block a release on vendor issues; our own bugs still block.** Bunny
+Stream on the shared QA/stage library is a vendor. On 2026-12-14 two releases failed the stage gate
+(`audio-tracks.player.spec.ts: no passing result in the encode job`) because Bunny started an encode
+~21 minutes late (a 3 s clip sat at 0 %) while its status page said operational, and because it
+accepts a TUS create (201) and then answers 404 for that upload for about 1 in 7 creates.
+
+The release suite (`apps/web/e2e/release/`, rules in `vendor-rules.ts`) classifies each case:
+
+| Case | Classified | Gate |
+|---|---|---|
+| A wait for Bunny times out while Bunny itself, asked live through `GET /api/videos/:id/upload-status` (`encodingStatus` present), still has every waited-for video uploading or processing | vendor: `vendor-degraded`, kind `encode-slow` | not blocking |
+| Bunny keeps losing the upload after our retries: the proxy's 404/410 "Upload failed" or its 503 "Upload service lost the upload" (3 creates, #2543), seen twice by the page (the client re-creates once), or `createVideo`'s second try failing that way | vendor: `upload-lost` | not blocking |
+| Both attempts of a provider-retried spec failed while only Bunny's hosts (or the proxy's 423 relaying Bunny) were slow or failing | vendor: `provider-slow` | not blocking |
+| Bunny says ready (or failed) while we still wait: our sync, listing or processing loop | ours | fails |
+| A timeout with no live Bunny answer (our records alone), or a video missing from the list | ours (`encode-timeout`) | fails |
+| Our API errors, our proxy's other 5xx, a gateway error from our own hosts, R2 transcodes, wrong player behaviour after the encode, any assertion | ours | fails |
+
+A vendor-degraded test carries a `vendor-degraded` annotation (provider, what, our video id, seconds
+waited, Bunny's last status and %), is skipped, and `outcome-reporter.ts` lists it under
+**Vendor degraded (not blocking)** in the job summary with a `::warning::`. A required media spec
+(`media-delivery`, `audio-tracks`) counts as covered by a vendor-degraded skip; if every one of them
+is vendor-degraded the run still passes with a loud warning that the media gate proved nothing. The
+`vendor-report` job of `release-e2e.yml` (`scripts/ci/vendor-degraded-issue.ts`) opens or updates
+one issue per target, "Bunny stage encode degraded" (label `vendor-degraded`), with the numbers, and
+closes it after a full run without any. `RELEASE_SKIP_STAGE_E2E` is not involved: it stays the
+all-or-nothing override.
 
 ## Thumbnails
 

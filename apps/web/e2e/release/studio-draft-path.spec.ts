@@ -1,6 +1,6 @@
 /** A real upload through the draft life cycle (docs/specs/CREATOR-STUDIO.md §4.4.1). */
 import path from 'node:path';
-import { encoding, untilEncoded } from './encode';
+import { bunnyProbe, untilEncoded } from './encode';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { skipUntilStudioDeployed, studioOwner } from './studio';
 import { apiFetch } from './web-session';
@@ -69,7 +69,7 @@ test.describe('Release: Studio draft path', () => {
       };
       await untilEncoded('the draft',
         () => expect.poll(draftStatus, { message: 'the draft never finished encoding', timeout: 9 * 60_000, intervals: [5000] }).toBe('ready'),
-        async () => encoding(await draftStatus()));
+        () => bunnyProbe(user, videoId, channelId));
 
       await openStatus('drafts');
       const listed = await apiFetch(user, `/api/channels/${channelId}/content?status=drafts`);

@@ -15,7 +15,7 @@
  * The video and channel are the run's own; the video is deleted at the end.
  */
 import * as path from 'path';
-import { encoding, untilEncoded } from './encode';
+import { bunnyProbe, untilEncoded } from './encode';
 import { test, expect, type Page } from '@playwright/test';
 import { trackRunUploads } from './run-videos';
 import { target } from './targets';
@@ -117,7 +117,7 @@ test.describe('Release: upload processing', () => {
             intervals: [5_000],
           })
           .toBe('ready'),
-        async () => encoding((await videoState(user, videoId)).uploadStatus));
+        () => bunnyProbe(user, videoId, channelId));
       // Reported for the incident follow-up: upload complete → ready (first playable resolution)
       const readyAfter = Math.round((Date.now() - uploadedAt) / 1000);
       test.info().annotations.push({ type: 'ready-after-upload', description: `${readyAfter}s` });

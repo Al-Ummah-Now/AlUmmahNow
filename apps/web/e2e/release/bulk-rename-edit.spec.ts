@@ -14,7 +14,7 @@
  * (the spec runs on QA before the change is deployed there).
  */
 import * as path from 'path';
-import { encoding, untilEncoded } from './encode';
+import { bunnyProbe, encoding, untilEncoded } from './encode';
 import { test, expect, type Page } from '@playwright/test';
 import { target } from './targets';
 import { apiFetch, createProfile, signUpOnWeb, type WebUser } from './web-session';
@@ -148,7 +148,12 @@ test.describe('Release: bulk rename and bulk edit', () => {
             intervals: [5000],
           })
           .toBe(3),
-        async () => (await ownVideos(user, channelId)).some((v) => encoding(v.uploadStatus)));
+        // Bunny's live word on each one still not ready; a video missing from the list is ours
+        async () => {
+          const listed = await ownVideos(user, channelId);
+          if (listed.length < 3) return [];
+          return Promise.all(listed.filter((v) => encoding(v.uploadStatus)).map((v) => bunnyProbe(user, v.id, channelId)));
+        });
       await page.goto(`${target().web}/en/studio/${channelId}/content/videos?status=published&q=${encodeURIComponent(`Bulk ${stamp}`)}`);
       const bar = page.getByTestId('studio-bulk-bar');
       const rows = page.getByTestId('studio-video-select');

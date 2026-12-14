@@ -14,7 +14,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { randomBytes } from 'crypto';
-import { encoding, untilEncoded } from './encode';
+import { bunnyProbe, untilEncoded } from './encode';
 import { test, expect, type Page } from '@playwright/test';
 import { target } from './targets';
 import { apiFetch, createProfile, signUpOnWeb, type WebUser } from './web-session';
@@ -124,7 +124,12 @@ test.describe('Release: single and bulk uploads behave the same', () => {
             intervals: [5000],
           })
           .toBe(2),
-        async () => (await channelList(channelId, user)).some((v) => encoding(v.uploadStatus)));
+        // Bunny's live word on each upload not ready yet; an upload missing from the list is ours
+        async () => {
+          const listed = await channelList(channelId, user);
+          if (ids.some((id) => !listed.some((v) => v.id === id))) return [];
+          return Promise.all(listed.filter((v) => ids.includes(v.id) && v.uploadStatus !== 'ready').map((v) => bunnyProbe(user, v.id, channelId)));
+        });
       await expect
         .poll(async () => (await channelList(channelId)).map((v) => v.id).sort().join(','), { timeout: 60000 })
         .toBe([...ids].sort().join(','));
