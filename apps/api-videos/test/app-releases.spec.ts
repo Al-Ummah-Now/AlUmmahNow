@@ -396,7 +396,7 @@ describe('release index', () => {
 			const first = await indexReleases(env(kv), { fetchImpl: fakeFetch(limitedRoutes, calls), now: at(0) });
 			// Tools' key list hit the limit (Desktop, before it, has no root key and only a missing feed);
 			// every later GitHub source waited, and nothing was reported to the admin
-			assert.deepEqual(calls.filter((u) => u.includes('github.com/')), [feed('AlUmmahNowDesktop'), latest('AlUmmahNowDesktop'), dl('update-keys', 'update-keys.json')]);
+			assert.deepEqual(calls, [feed('AlUmmahNowDesktop'), latest('AlUmmahNowDesktop'), dl('update-keys', 'update-keys.json')]);
 			assert.deepEqual(first.rateLimited, ['github:AlUmmahNowTools', 'github:AlUmmahNowApple', 'github:AlUmmahNowAndroid']);
 			assert.deepEqual(first.problems, []);
 			assert.equal((await readReleases(kv as unknown as KVNamespace)).githubLimitedSince, new Date(T0).toISOString());
