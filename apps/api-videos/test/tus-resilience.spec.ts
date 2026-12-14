@@ -59,6 +59,8 @@ function bunnyStub() {
 		offset: 0,
 		uploads: 0,
 		gone: false,
+		/** Creates Bunny answers 201 for and then does not have (2026-12-14) */
+		loseNext: 0,
 		failNext: [] as Array<{ method: string; status?: number; network?: boolean }>,
 		postHeaders: [] as Record<string, string>[],
 	};
@@ -74,7 +76,8 @@ function bunnyStub() {
 		if (method === 'POST' && u === 'https://video.bunnycdn.com/tusupload') {
 			s.uploads++;
 			s.offset = 0;
-			s.gone = false;
+			s.gone = s.loseNext > 0;
+			if (s.gone) s.loseNext--;
 			s.postHeaders.push(init?.headers as Record<string, string>);
 			return new Response(null, { status: 201, headers: { Location: `/tusupload/b${s.uploads}` } });
 		}
@@ -169,6 +172,42 @@ describe('TUS proxy resilience', () => {
 	});
 	afterEach(() => {
 		globalThis.fetch = realFetch;
+	});
+
+	describe('Bunny answers 201 for an upload it does not have (2026-12-14)', () => {
+		it('creates it again for the same video, so the file goes up', async () => {
+			const h = harness();
+			bunny.loseNext = 2;
+			const id = await created(h);
+			assert.equal(bunny.uploads, 3);
+			const first = await h.patch(id, 0);
+			assert.equal(first.status, 204, 'the first PATCH lands on an upload Bunny has');
+			assert.equal(first.headers.get('Upload-Offset'), String(CHUNK));
+			assert.match((h.videos.read('vid') as any).tusUpload.bunnyUploadUrl, /\/tusupload\/b3$/);
+		});
+
+		it('asks the client to retry when every create is lost, and records no upload', async () => {
+			const h = harness();
+			bunny.loseNext = 99;
+			const res = await h.post();
+			assert.equal(res.status, 503);
+			assert.ok(res.headers.get('Retry-After'));
+			assert.equal(res.headers.get('Location'), null);
+			assert.equal(bunny.uploads, 3, 'a bounded number of creates');
+			assert.equal((h.videos.read('vid') as any).tusUpload, undefined);
+			assert.equal([...h.kv.data.keys()].some((key) => key.startsWith('tus:upload:')), false);
+		});
+
+		it('creates once when the upload is there, or when the check itself fails', async () => {
+			await created(harness());
+			assert.equal(bunny.uploads, 1);
+			for (const failure of [{ method: 'HEAD', status: 503 }, { method: 'HEAD', network: true }]) {
+				const before = bunny.uploads;
+				bunny.failNext.push(failure);
+				await created(harness());
+				assert.equal(bunny.uploads, before + 1);
+			}
+		});
 	});
 
 	it('creates and resumes an R2 original above 5 GiB and completes through the upload queue', async (t) => {
