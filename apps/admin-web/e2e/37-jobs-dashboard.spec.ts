@@ -13,13 +13,15 @@
  *
  * Data: rows of one throwaway channel in short_suggestion_runs, caption_jobs and content_ownership, written to the
  * stack's search database; their own triggers and the jobs queue bring them here, as in production. Local stack only.
+ * Its channel and videos are stored in R2 too, and their names indexed as the index writes them: an ownership pass
+ * (an admin Videos or Channels list in a spec beside this one queues one) prunes every row its bucket does not hold.
  */
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { test, expect } from './support/fixtures';
 import { ADMIN_WEB_URL, LOCAL_STACK, STACK_CONTROL_URL, storageStatePath } from './support/env';
-import { stackSql } from './support/local-stack';
+import { stackR2, stackSql } from './support/local-stack';
 import { pickOption, setPreferences } from './support/ui';
 
 const SEARCH = 'al-ummah-now-search';
@@ -87,7 +89,13 @@ test.describe('Videos admin live jobs dashboard', () => {
     const run = (name: string, minutes: number) => ({
       id: id(name), channel_id: channel, owner_id: id('owner'), video_id: id(`v-${name}`), requested_by: id('owner'), trigger: 'manual', status: 'analyzing', attempt: 1, created_at: ago(minutes), updated_at: ago(minutes),
     });
-    const title = (name: string, text: string) => insert('content_ownership', { kind: 'video', id: id(`v-${name}`), channel_id: channel, admin_title: text });
+    const titles = [['ready', 'Gardens of Andalusia'], ['failed', 'The night sky'], ['working', 'A moment of reflection'], ['captions', 'Ink and paper']] as const;
+    // As the ownership index writes a row: seen now, admin_cols = OWNERSHIP_ADMIN_COLS_VERSION (shared-types
+    // search/ownership.ts). An older value marks the whole admin index stale, so the next admin list rebuilds it
+    const indexed = (kind: 'video' | 'channel', itemId: string, text: string) => {
+      const ms = Date.now();
+      return `INSERT OR REPLACE INTO content_ownership (kind, id, owner_id, channel_id, admin_title, admin_cols, created_at, updated_at, indexed_at) VALUES (${[kind, itemId, id('owner'), channel, text, 1, ms, ms, ms].map(q).join(', ')})`;
+    };
     const row = (name: string, src = 'short_run') => page.locator(`[data-testid="job-row"][data-job="${src}:${id(name)}"]`);
     try {
       // JD-01 off: the earlier page
@@ -96,8 +104,13 @@ test.describe('Videos admin live jobs dashboard', () => {
       await opened(page, '/operations/jobs', false);
       await expect(page.getByTestId('ops-tab-jobs')).toHaveAttribute('aria-current', 'page');
 
-      await stackSql(SEARCH, insert('content_ownership', { kind: 'channel', id: channel, admin_title: 'Open Library' }));
-      for (const [name, text] of [['ready', 'Gardens of Andalusia'], ['failed', 'The night sky'], ['working', 'A moment of reflection'], ['captions', 'Ink and paper']] as const) await stackSql(SEARCH, title(name, text));
+      const at = new Date().toISOString();
+      expect((await stackR2('PUT', 'channels', channel, { id: channel, userId: id('owner'), name: 'Open Library', dateCreated: at, dateModified: at })).ok).toBe(true);
+      await stackSql(SEARCH, indexed('channel', channel, 'Open Library'));
+      for (const [name, text] of titles) {
+        expect((await stackR2('PUT', 'videos', id(`v-${name}`), { id: id(`v-${name}`), title: text, userId: id('owner'), channelId: channel, dateCreated: at, dateModified: at, comments: [], likes: [] })).ok).toBe(true);
+        await stackSql(SEARCH, indexed('video', id(`v-${name}`), text));
+      }
       await stackSql(SEARCH, insert('short_suggestion_runs', run('ready', 30)));
       await stackSql(SEARCH, `UPDATE short_suggestion_runs SET status = 'ready', completed_at = ${q(ago(28))}, updated_at = ${q(ago(28))} WHERE id = ${q(id('ready'))}`);
       // Failed, retried by its creator, failed again
@@ -167,7 +180,7 @@ test.describe('Videos admin live jobs dashboard', () => {
       await expect(page.getByTestId('jobs-action-settings')).toContainText('Saved.');
       await page.goto(link);
       await page.getByTestId('job-retry').click();
-      // Its video does not exist, so the Shorts side refuses it
+      // Its video has no captions, so the Shorts side refuses it
       await expect(page.getByTestId('job-command')).toContainText('The job was not retried', { timeout: 30_000 });
       await expect(page.getByTestId('job-state')).toHaveText('Failed');
       await page.goto(`/operations/jobs?channel=${channel}`);
@@ -209,7 +222,9 @@ test.describe('Videos admin live jobs dashboard', () => {
         DELETE FROM caption_jobs WHERE channel_id = ${q(channel)};
         DELETE FROM short_suggestion_runs WHERE channel_id = ${q(channel)};
         DELETE FROM content_ownership WHERE channel_id = ${q(channel)} OR id = ${q(channel)};
+        DELETE FROM admin_comment_sigs WHERE video_id IN (${titles.map(([name]) => q(id(`v-${name}`))).join(', ')});
       `);
+      await Promise.all([...titles.map(([name]) => stackR2('DELETE', 'videos', id(`v-${name}`))), stackR2('DELETE', 'channels', channel)]);
       // A source row that goes takes its job along
       await expect.poll(async () => (await stackSql<{ n: number }>(REPORTS, `SELECT COUNT(*) AS n FROM job_head WHERE channel_id = ${q(channel)}`))[0].n, { timeout: 30_000 }).toBe(0);
     }
