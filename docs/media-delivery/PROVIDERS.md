@@ -176,6 +176,11 @@ planIngest(channel) ─► ingestTargets(settings, channel override)
 - **Bunny targeted:** the bytes stream to Bunny through our TUS proxy as before (signed with the
   GUID). The proxy tees them into the originals bucket, and R2, when targeted, transcodes from that
   original once the upload completes.
+  Bunny can answer 201 for an upload it then does not have: every HEAD and PATCH on it is 404 for good
+  (7 of 48 creates measured on stage, 2026-12-14). So the proxy asks for the new upload once (HEAD)
+  before it answers the client, creates it again for the same video when Bunny says 404/410 (3 creates
+  in all), then answers 503 and the client retries. A check that fails or times out proves nothing: the
+  upload goes ahead.
 - **Bunny not targeted:** our TUS proxy is the upload server (`lib/media/r2-tus.ts`). Each PATCH is
   written to the originals bucket at `src/<id>/<uploadKey>/<offset>`, the keys the tee uses. The
   offset is the contiguous coverage of stored parts, so a retried chunk rewrites the same key and a

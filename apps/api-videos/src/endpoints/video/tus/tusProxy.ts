@@ -40,6 +40,10 @@ import { apiError } from '../../../lib/api-error';
 const TUS_VERSION = '1.0.0';
 const TUS_EXTENSIONS = ['creation', 'creation-with-upload', 'termination', 'concatenation'];
 const BUNNY_TUS_ENDPOINT = 'https://video.bunnycdn.com/tusupload';
+/** Creates tried at Bunny for one client create, when Bunny does not have the upload it just created. */
+const BUNNY_CREATE_ATTEMPTS = 3;
+/** The check after a create is a safety net: it may not hold the upload up for long. */
+const BUNNY_CREATE_CHECK_TIMEOUT_MS = 5_000;
 
 function bunnyUploadLocation(location: string | null): string | undefined {
   if (!location) return undefined;
@@ -235,6 +239,24 @@ export class TusProxy {
    */
   private async createBunnyHeaders(videoId: string): Promise<Record<string, string>> {
     return bunnyTusRequestHeaders(this.env, videoId);
+  }
+
+  /**
+   * Whether Bunny says it has no upload at the URL it just gave. Only its 404/410 counts: a check that
+   * fails or times out proves nothing, and the upload goes ahead.
+   */
+  private async bunnyLostUpload(url: string, videoId: string): Promise<boolean> {
+    try {
+      const response = await fetchBunnyUpload(url, {
+        method: 'HEAD',
+        headers: { ...(await this.createBunnyHeaders(videoId)), 'Tus-Resumable': TUS_VERSION },
+        signal: AbortSignal.timeout(BUNNY_CREATE_CHECK_TIMEOUT_MS),
+      });
+      return response.status === 404 || response.status === 410;
+    } catch (error) {
+      logger.debug('[TUS Proxy] Could not check the created upload', { videoId, error: error instanceof Error ? error.message : String(error) });
+      return false;
+    }
   }
 
   /** 503 + Retry-After: tus-js-client retries PATCH/POST on any 5xx. */
@@ -632,75 +654,86 @@ export class TusProxy {
       if (declaredSize && fileSize !== declaredSize) return c.json({ error: 'Upload-Length does not match the file started at initiate' }, 400);
       let bunnyUploadUrl = '';
       if (toBunny) {
-        // Fresh Bunny signature: the one stored at initiate expires after an
-        // hour, and a queued file in a bulk batch can start later than that.
-        const requestHeaders: Record<string, string> = {
-          ...(await this.createBunnyHeaders(videoId)),
-          'Tus-Resumable': TUS_VERSION,
-          'Upload-Metadata': bunnyUploadMetadata(metadata),
-        };
+        // Bunny can answer 201 for an upload it then does not have: every HEAD and PATCH on it is 404 for good
+        // (about 1 create in 7 on 2026-12-14). Another create for the same video gives one that works.
+        for (let attempt = 1; ; attempt++) {
+          // Fresh Bunny signature: the one stored at initiate expires after an
+          // hour, and a queued file in a bulk batch can start later than that.
+          const requestHeaders: Record<string, string> = {
+            ...(await this.createBunnyHeaders(videoId)),
+            'Tus-Resumable': TUS_VERSION,
+            'Upload-Metadata': bunnyUploadMetadata(metadata),
+          };
 
-        requestHeaders['Upload-Length'] = String(fileSize);
+          requestHeaders['Upload-Length'] = String(fileSize);
 
-        let bunnyResponse: Response;
-        try {
-          bunnyResponse = await fetchBunnyUpload(BUNNY_TUS_ENDPOINT, {
-            method: 'POST',
-            headers: requestHeaders,
-          });
-        } catch (error) {
-          return this.transientRetry(c, `post:${videoId}`, 'Upload service unreachable, retry', 'bunny_network', {
-            videoId,
-            error: error instanceof Error ? error.message : String(error),
-          });
-        }
-
-        if (!bunnyResponse.ok) {
-          let errorBody: string | null = null;
+          let bunnyResponse: Response;
           try {
-            errorBody = await bunnyResponse.text();
-          } catch {
-            // Ignore if can't read body
+            bunnyResponse = await fetchBunnyUpload(BUNNY_TUS_ENDPOINT, {
+              method: 'POST',
+              headers: requestHeaders,
+            });
+          } catch (error) {
+            return this.transientRetry(c, `post:${videoId}`, 'Upload service unreachable, retry', 'bunny_network', {
+              videoId,
+              error: error instanceof Error ? error.message : String(error),
+            });
           }
 
-          if (isTransientUpstreamStatus(bunnyResponse.status)) {
-            return this.transientRetry(c, `post:${videoId}`, 'Upload service busy, retry', 'bunny_http', {
-              status: bunnyResponse.status,
-              statusText: bunnyResponse.statusText,
-              videoId,
-            }, bunnyResponse.status);
-          }
-          if (isUpstreamAuthFailure(bunnyResponse.status)) {
-            const detail = `bunny_http (auth_failure: ${bunnyResponse.status})`;
-            noteUpstream('bunny_http', bunnyResponse.status);
-            breadcrumb('tus-retry', detail);
-            logger.error('[TUS Proxy] Bunny.net POST rejected credentials', {
+          if (!bunnyResponse.ok) {
+            let errorBody: string | null = null;
+            try {
+              errorBody = await bunnyResponse.text();
+            } catch {
+              // Ignore if can't read body
+            }
+
+            if (isTransientUpstreamStatus(bunnyResponse.status)) {
+              return this.transientRetry(c, `post:${videoId}`, 'Upload service busy, retry', 'bunny_http', {
+                status: bunnyResponse.status,
+                statusText: bunnyResponse.statusText,
+                videoId,
+              }, bunnyResponse.status);
+            }
+            if (isUpstreamAuthFailure(bunnyResponse.status)) {
+              const detail = `bunny_http (auth_failure: ${bunnyResponse.status})`;
+              noteUpstream('bunny_http', bunnyResponse.status);
+              breadcrumb('tus-retry', detail);
+              logger.error('[TUS Proxy] Bunny.net POST rejected credentials', {
+                status: bunnyResponse.status,
+                statusText: bunnyResponse.statusText,
+                responseBody: errorBody,
+                videoId,
+              });
+              return this.retryLater('Upload service unavailable, retry', false, {
+                cause: 'bunny_http',
+                upstreamStatus: bunnyResponse.status,
+                detail,
+              });
+            }
+            logger.error('[TUS Proxy] Bunny.net POST failed', {
               status: bunnyResponse.status,
               statusText: bunnyResponse.statusText,
               responseBody: errorBody,
               videoId,
             });
-            return this.retryLater('Upload service unavailable, retry', false, {
-              cause: 'bunny_http',
-              upstreamStatus: bunnyResponse.status,
-              detail,
-            });
+            return c.json({ error: 'Upload creation failed', details: errorBody }, bunnyResponse.status);
           }
-          logger.error('[TUS Proxy] Bunny.net POST failed', {
-            status: bunnyResponse.status,
-            statusText: bunnyResponse.statusText,
-            responseBody: errorBody,
-            videoId,
-          });
-          return c.json({ error: 'Upload creation failed', details: errorBody }, bunnyResponse.status);
-        }
 
-        const location = bunnyUploadLocation(bunnyResponse.headers.get('Location'));
-        if (!location) {
-          logger.error('[TUS Proxy] Invalid Location header from Bunny', { videoId });
-          return this.retryLater('Upload service gave no upload URL, retry');
+          const location = bunnyUploadLocation(bunnyResponse.headers.get('Location'));
+          if (!location) {
+            logger.error('[TUS Proxy] Invalid Location header from Bunny', { videoId });
+            return this.retryLater('Upload service gave no upload URL, retry');
+          }
+          if (!(await this.bunnyLostUpload(location, videoId))) {
+            bunnyUploadUrl = location;
+            break;
+          }
+          logger.warn('[TUS Proxy] Bunny does not have the upload it just created', { videoId, attempt, attempts: BUNNY_CREATE_ATTEMPTS });
+          if (attempt >= BUNNY_CREATE_ATTEMPTS) {
+            return this.transientRetry(c, `post:${videoId}`, 'Upload service lost the upload, retry', 'bunny_lost_create', { videoId }, 404);
+          }
         }
-        bunnyUploadUrl = location;
       }
 
       // A new key per created upload: a session is never overwritten, so no
