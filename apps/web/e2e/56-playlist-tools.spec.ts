@@ -227,6 +227,11 @@ test.describe('Playlist tools', () => {
     await expectHydrated(page.getByTestId('playlist-add-videos'));
     await page.getByTestId('playlist-add-videos').click();
     const panel = page.getByTestId('playlist-add-panel');
+    // Titles get room to read: columns follow the panel's width, not the window's (a narrow
+    // panel on a wide screen once split titles to a word or two)
+    for (const width of await panel.getByTestId('picker-video-title').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width))) {
+      expect(width).toBeGreaterThanOrEqual(150);
+    }
     for (const video of [videos[0], videos[1], videos[2]]) await pick(panel, video);
     await page.getByTestId('playlist-add-submit').click();
     await expect(page.getByTestId('bulk-add-notice')).toContainText('Added 3 videos to');
@@ -421,6 +426,10 @@ test.describe('Playlist tools', () => {
       const selected = dialog.locator('.ocard[data-checked]').first();
       await expect(selected.locator('.ocard-mark svg')).toBeVisible();
       expect(await selected.evaluate((el) => getComputedStyle(el).backgroundImage)).toBe('none');
+      // Option cards are wide enough to read their help as lines, not a word per line
+      for (const width of await dialog.locator('.ocard').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width))) {
+        expect(width).toBeGreaterThanOrEqual(200);
+      }
       await testInfo.attach(`dialog-${size.width}`, { body: await dialog.screenshot(), contentType: 'image/png' });
       await page.keyboard.press('Escape');
       await expect(dialog).toHaveCount(0);

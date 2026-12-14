@@ -102,9 +102,9 @@ export function PlaylistSortFields({ value, onChange, idPrefix, disabled }: Omit
   const set = (patch: Partial<PlaylistDetailsValue>) => onChange({ ...value, ...patch });
   const dirs = directionLabels(value.sortField, t);
   return (
-    <fieldset className="space-y-3" data-testid="playlist-sort">
+    <fieldset className="@container space-y-3" data-testid="playlist-sort">
       <legend className={LABEL}>{p.sortLabel}</legend>
-      <div className="grid gap-2 sm:grid-cols-2">
+      <div className="grid gap-2 @md:grid-cols-2">
         <ChoiceCard
           name={`${idPrefix}-sort-mode`}
           checked={value.sortMode === 'manual'}
@@ -127,7 +127,7 @@ export function PlaylistSortFields({ value, onChange, idPrefix, disabled }: Omit
         />
       </div>
       {value.sortMode === 'auto' && (
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 @md:grid-cols-2">
           <div>
             <label htmlFor={`${idPrefix}-sort-field`} className={LABEL}>{p.sortFieldLabel}</label>
             <select
@@ -172,7 +172,7 @@ export default function PlaylistDetailsFields({ value, onChange, idPrefix, compa
   const p = t.playlistTools;
   const set = (patch: Partial<PlaylistDetailsValue>) => onChange({ ...value, ...patch });
   return (
-    <div className="space-y-4">
+    <div className="@container space-y-4">
       {/* English and Arabic side by side, like video titles; Translate shows once a translator is registered */}
       <BilingualPair
         legend={p.namesLegend}
@@ -234,7 +234,7 @@ export default function PlaylistDetailsFields({ value, onChange, idPrefix, compa
 
       <fieldset>
         <legend className={LABEL}>{t.playlist.visibilityLabel}</legend>
-        <div className="grid gap-2 sm:grid-cols-3">
+        <div className="grid gap-2 @2xl:grid-cols-3">
           <ChoiceCard
             name={`${idPrefix}-visibility`}
             checked={value.isPublic}
