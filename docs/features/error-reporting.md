@@ -151,6 +151,14 @@ billing, support, cards, ...) or the generic "Admin job failed: <kind>" item wit
 (`/internal/admin/jobs/retry`, the permissions of the job's kind). Only a failure that could not
 be recorded reaches the DLQ, where the item links to the job (an admin job cannot be replayed).
 
+A worker killed in the middle of a step (a CPU, memory or time limit) runs no code afterwards, so nothing
+records that failure. The next delivery does: when the last delivery finds the one before it cut off, it
+marks the job `failed` instead of running the step again. A last delivery that is itself cut off leaves the
+job to the watchdog (`sweepStalledJobs`), which stops it without sending it again. The watchdog sends any
+one step again at most `MAX_STALLED_RESENDS` times (`admin_jobs.resends`; a finished step or a Retry starts
+the count over). A handler sees `status: 'running'` when the delivery before it was cut off and can leave out
+the work that may have caused it: the duplicate scan then indexes the video without reading its media.
+
 ### Error context (what an admin needs to act)
 
 Every event can carry a `context` (`ErrorContext`, `error-reporting/context.ts`), stored per
@@ -295,7 +303,8 @@ when the cause is fixed or the work later succeeds.
   caption job items whose job is ready, cancelled or superseded by a newer
   ready job; dead letters of admin jobs that later succeeded (or were
   cancelled; the job id is the item's, or the processor reads it from the
-  stored dead letter, `POST /dlq/describe`); dead letters already replayed;
+  stored dead letter, `POST /dlq/describe`), and of failed ones whose own
+  "Admin job failed" item is open; dead letters already replayed;
   transcode items whose video was ready after the failure. Anything still
   failing stays open inside its cause. The sweep is also the one-time
   cleanup of older items: no hand-run script.

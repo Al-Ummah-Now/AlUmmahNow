@@ -113,6 +113,7 @@
 --   apps/api-videos/migrations/search/0159_shorts_jobs_admin.sql
 --   apps/api-videos/migrations/search/0160_job_outbox.sql
 --   apps/api-videos/migrations/search/0161_shorts_job_log_actor.sql
+--   apps/api-videos/migrations/search/0162_admin_jobs_resends.sql
 
 CREATE TABLE account_event_status (id INTEGER PRIMARY KEY CHECK (id = 1), last_valid_at INTEGER NOT NULL);
 CREATE TABLE account_event_users (user_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, jti TEXT NOT NULL, type TEXT NOT NULL, purged INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, lease TEXT, lease_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL) WITHOUT ROWID;
@@ -122,7 +123,7 @@ CREATE TABLE admin_comments (video_id TEXT NOT NULL, comment_id TEXT NOT NULL, p
 CREATE TABLE admin_deletions (kind TEXT NOT NULL, target_id TEXT NOT NULL, parent_id TEXT, title TEXT NOT NULL DEFAULT '', owner_id TEXT, channel_id TEXT, deleted_at TEXT NOT NULL, deleted_by TEXT NOT NULL, reason TEXT, purge_requested_at TEXT, purge_requested_by TEXT, purge_started_at TEXT, purge_job_id TEXT, purged_at TEXT, attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, PRIMARY KEY (kind, target_id)) WITHOUT ROWID;
 CREATE TABLE admin_job_log (id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NOT NULL, at TEXT NOT NULL, event TEXT NOT NULL, attempt INTEGER, error TEXT, delay_seconds INTEGER, retried INTEGER NOT NULL DEFAULT 0, actor_id TEXT, actor_name TEXT);
 CREATE TABLE admin_job_users (user_id TEXT NOT NULL, job_id TEXT NOT NULL, PRIMARY KEY (user_id, job_id)) WITHOUT ROWID;
-CREATE TABLE admin_jobs (id TEXT PRIMARY KEY, kind TEXT NOT NULL, target_kind TEXT NOT NULL, target_id TEXT NOT NULL, params TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, result TEXT, actor_id TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, finished_at TEXT, next_run_at TEXT, run_id TEXT);
+CREATE TABLE admin_jobs (id TEXT PRIMARY KEY, kind TEXT NOT NULL, target_kind TEXT NOT NULL, target_id TEXT NOT NULL, params TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, result TEXT, actor_id TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, finished_at TEXT, next_run_at TEXT, run_id TEXT, resends INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE admin_posts (rowid INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, channel_id TEXT NOT NULL, owner_id TEXT, type TEXT, status TEXT, text TEXT NOT NULL DEFAULT '', search_text TEXT NOT NULL DEFAULT '', likes INTEGER NOT NULL DEFAULT 0, comments INTEGER NOT NULL DEFAULT 0, created_at TEXT, created_ms INTEGER NOT NULL DEFAULT 0, source_version INTEGER NOT NULL DEFAULT 0);
 CREATE VIRTUAL TABLE admin_posts_fts USING fts5 (search_text, content = 'admin_posts', content_rowid = 'rowid', tokenize = 'unicode61 remove_diacritics 2', prefix = '2 3');
 CREATE TABLE 'admin_posts_fts_config'(k PRIMARY KEY, v) WITHOUT ROWID;

@@ -41,8 +41,12 @@ export function eligibleDuplicateVideo(video: EvidenceVideo): boolean {
     !video.csamTakedown && !(Array.isArray(video.suspensionHolds) && video.suspensionHolds.length > 0);
 }
 
-/** Refresh active metadata while reusing a digest tied to the current upload round. */
-export async function indexDuplicateEvidence(env: EvidenceEnv, video: EvidenceVideo, inputRevision: string): Promise<DuplicateEvidence | null> {
+/**
+ * Refresh active metadata while reusing a digest tied to the current upload round.
+ * `readMedia: false` uses only stored evidence and metadata (the media could not be read within a worker's limits);
+ * the visual revision is then left out, so a later scan reads the media again.
+ */
+export async function indexDuplicateEvidence(env: EvidenceEnv, video: EvidenceVideo, inputRevision: string, readMedia = true): Promise<DuplicateEvidence | null> {
   const db = env.SEARCH_DB;
   const channelId = video.channelId;
   if (!channelId || !eligibleDuplicateVideo(video)) {
@@ -56,16 +60,17 @@ export async function indexDuplicateEvidence(env: EvidenceEnv, video: EvidenceVi
   const unchangedSource = cached?.source_revision === sourceRevision;
   const digest = unchangedSource && cached?.content_hash
     ? cached.content_hash
-    : (env.MEDIA_ORIGINALS && await hashStoredOriginal(env.MEDIA_ORIGINALS, video.id))?.sha256;
+    : (readMedia && env.MEDIA_ORIGINALS && await hashStoredOriginal(env.MEDIA_ORIGINALS, video.id) || null)?.sha256;
   const durationSeconds = activeDuration(video.duration);
   const visualRevision = JSON.stringify([video.r2?.rev ?? null, video.thumbnailUrl, durationSeconds]);
   const previous = unchangedSource && cached?.evidence_json
     ? JSON.parse(cached.evidence_json) as DuplicateEvidence & { visualRevision?: string } : null;
-  const visual = previous?.visualRevision === visualRevision ? {
+  const visualKept = previous?.visualRevision === visualRevision;
+  const visual = visualKept ? {
     thumbnailHash: previous.thumbnailHash, keyframeHashes: previous.keyframeHashes,
-  } : await perceptualEvidence(env, video);
-  const rendition = digest ? undefined : previous?.visualRevision === visualRevision
-    ? previous.rendition : await renditionEvidence(env, video);
+  } : readMedia ? await perceptualEvidence(env, video) : {};
+  const rendition = digest ? undefined : visualKept
+    ? previous.rendition : readMedia ? await renditionEvidence(env, video) : undefined;
   const evidence: DuplicateEvidence = {
     contentHash: digest || undefined,
     importSource: importIdentity(video),
@@ -76,7 +81,7 @@ export async function indexDuplicateEvidence(env: EvidenceEnv, video: EvidenceVi
     durationSeconds,
     ...visual, rendition,
   };
-  const evidenceJson = JSON.stringify({ ...evidence, visualRevision });
+  const evidenceJson = JSON.stringify({ ...evidence, ...(visualKept || readMedia ? { visualRevision } : {}) });
   const evidenceRevision = hex(await sha256(JSON.stringify([channelId, sourceRevision, evidenceJson])));
   await db.prepare(`
     INSERT INTO duplicate_evidence (

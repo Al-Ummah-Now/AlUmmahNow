@@ -432,6 +432,18 @@ describe('needs-action sweep', () => {
     assert.equal((await statusOf('dlq:q-5')).status, 'open');
   });
 
+  it('closes the dead letters of a failed admin job once the job has its own item', async () => {
+    const letter = (n: number) => scrubEvent({ ...deadLetter(n), action: { ...deadLetter(n).action!, itemType: 'admin-job', itemId: 'job-1' } })!;
+    await ingestErrorEvents(db, [letter(1), letter(2)], ctx());
+    await search.prepare('INSERT INTO admin_jobs VALUES (?, ?, ?)').bind('job-1', 'duplicates.scan', 'failed').run();
+    assert.equal((await sweepNeedsAction({ REPORTS_DB: db, SEARCH_DB: search }, NOW)).deadLetters, 0, 'nothing else reports the failure yet');
+    const failed = scrubEvent({ app: 'api-videos', kind: 'action', ref: newErrorRef(), message: 'Stopped', occurredAt: NOW.toISOString(), action: { key: 'admin-job:job-1', source: 'admin-job', title: 'Admin job failed: duplicates.scan', itemType: 'admin-job', itemId: 'job-1' } })!;
+    await ingestErrorEvents(db, [failed], ctx());
+    assert.equal((await sweepNeedsAction({ REPORTS_DB: db, SEARCH_DB: search }, NOW)).deadLetters, 2);
+    assert.equal((await statusOf('dlq:q-1')).status, 'resolved');
+    assert.equal((await statusOf('admin-job:job-1')).status, 'open');
+  });
+
   it('closes a transcode item once the video transcoded after the failure', async () => {
     const transcode = (videoId: string) =>
       scrubEvent({ app: 'api-videos', kind: 'action', ref: newErrorRef(), message: 'no_video_stream', occurredAt: NOW.toISOString(), action: { key: `media-transcode:${videoId}`, source: 'processing', title: 'Video processing failed (R2 is its only copy)', itemType: 'video', itemId: videoId } })!;
