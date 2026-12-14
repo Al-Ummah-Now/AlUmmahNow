@@ -3,8 +3,7 @@
  * platform and channel, built from the signed `app-release.json` each app repo publishes.
  *
  * Runs on the hourly cron and on the admin's Refresh now. Sources:
- * - each public repo's GitHub releases: the public Atom feed lists tags (no REST API quota, so it
- *   never competes with the shared GitHub token); manifests are release assets;
+ * - each public repo's published GitHub releases, including prereleases; manifests are release assets;
  * - staff-only admin releases: the private release bucket (ADMIN_RELEASES, read-only), never public.
  *
  * Fail closed. A repo whose root-signed key list (`update-keys.json`) has been seen is "keys set
@@ -13,16 +12,15 @@
  * page.
  *
  * Before a repo has a root key (wiki §5.5), its published unsigned releases feed a notice only: a version, never a
- * file, a link or the release's own notes. A tag whose release is a draft (or that never got a release) has no files
- * yet and is looked at again: after an hour, then less and less often, at least daily, while it is in the feed.
+ * file, a link or the release's own notes. A published release whose files are still arriving is retried hourly
+ * while it is newer than the index. Drafts and bare tags never reach the index.
  *
- * GitHub rate limits (HTTP 429) end the run's GitHub reads at once; the next run tries again, and only a
- * limit that lasts for hours is a warning.
+ * If rate limits prevent reading releases or their assets, the next run tries again. A sustained limit is logged
+ * as a warning.
  *
- * Every read is anonymous and tokenless: the Atom feed, then (when the feed can't be read) the
- * `releases/latest` redirect, which names the newest published release; manifests and key lists are release
- * downloads. The REST API (api.github.com, 60 requests an hour per shared egress IP) is only asked for the
- * optional prerelease flag, and a refusal there never stops a run.
+ * Every read is anonymous. The GitHub REST release list supplies tags and prerelease flags in one request per
+ * repo. If the API refuses, the public Releases page still lists published releases. If neither list can be
+ * read, the `releases/latest` redirect can still confirm the latest stable release.
  *
  * Each run writes a small health record (`releases:health`): when each GitHub repo was last read in full and
  * why it wasn't. "In full" also means nothing newer is missing: a refused key list, or a tag newer than every
@@ -86,15 +84,15 @@ export const CRON_SLACK_MS = 5 * 60_000;
  * Bump to look at every tag again: the next run clears `seen` and reads every tag in each feed again (accepted key
  * lists, entries and quarantine records stay; a release already quarantined for the same reason isn't reported
  * again). 3: re-index tags so existing entries capture GitHub prerelease metadata. 4: an index that marked newer
- * releases seen without indexing them (an older build, or state carried over) catches up.
+ * releases seen without indexing them (an older build, or state carried over) catches up. 5: discard old waits
+ * inferred from Atom tags and re-index only published releases.
  */
-export const INDEX_REV = 4;
+export const INDEX_REV = 5;
 /**
  * At most this many GitHub tags are read a run (a rebuild after INDEX_REV, or a long outage); the rest wait for
  * the next 10-minute tick. The index runs in the 10-minute invocation (index.ts), which other sweeps share, so it
- * keeps to about 64 subrequests: a tag is up to 5 (manifest and signature, each through GitHub's redirect to its
- * file host, and the prerelease flag), 8 tags make 40, and each of the 4 repos adds its feed, the
- * `releases/latest` redirect when the feed fails, and its key list (2 files, each redirected): up to 6, so 24.
+ * keeps to about 60 subrequests: a tag is up to 4 (two release assets, each redirected), and each of the 4 repos
+ * adds its release list, up to two listing fallbacks and its key list (two files, each redirected).
  */
 export const TAG_READS_PER_RUN = 8;
 /**
@@ -200,8 +198,7 @@ export interface ReleasesDocument {
 	/** Newest first */
 	quarantined: QuarantinedRelease[];
 	/**
-	 * Tags in a feed with neither a manifest nor checksums (a draft, a release still being published,
-	 * or a git tag that never got a release), per source: when they are looked at next.
+	 * Published releases still missing files, per source: when they are looked at next.
 	 */
 	unpublished?: Record<string, Record<string, { since: string; next: string; checks: number; missing?: string; channel?: AppUpdateChannel }>>;
 	/** Since when GitHub has answered the index with a rate limit, run after run (cleared by a good read) */
@@ -232,7 +229,7 @@ export interface ChannelHealth {
  * quarantined or waiting, or the feed read only through `releases/latest`, which never names a prerelease).
  */
 export interface SourceHealth extends ChannelHealth {
-	/** Where the last good run found its tags: the Atom feed, or the `releases/latest` redirect (feed failing: `reason`) */
+	/** Where the last good run found its tags: the release list, or the `releases/latest` redirect (feed failing: `reason`) */
 	via?: 'feed' | 'latest';
 	beta?: ChannelHealth;
 }
@@ -362,25 +359,37 @@ function publicTag(tag: string): boolean {
 	return t !== null && !t.adminOnly;
 }
 
-/**
- * Tags in a GitHub releases Atom feed, newest first. The fixed `update-keys` release is not a tag of an app, and an
- * `admin-` tag isn't one of this source: the feed lists git tags too, and staff-only builds never get a public
- * release (wiki §3.6).
- */
-export function tagsFromAtom(xml: string, repo: AppReleaseRepo): string[] {
-	const out: string[] = [];
-	const re = new RegExp(`https://github\\.com/Al-Ummah-Now/${repo}/releases/tag/([^"<>\\s]+)`, 'g');
-	for (const m of xml.matchAll(re)) {
-		let tag: string;
-		try {
-			tag = decodeURIComponent(m[1]);
-		} catch {
-			continue;
+function publishedReleaseTags(json: string): Map<string, boolean> {
+	const data: unknown = JSON.parse(json);
+	if (!Array.isArray(data)) throw new Error('invalid GitHub release list');
+	const releases = new Map<string, boolean>();
+	for (const release of data) {
+		if (typeof release?.tag_name !== 'string' || typeof release.draft !== 'boolean' || typeof release.prerelease !== 'boolean') {
+			throw new Error('invalid GitHub release');
 		}
-		if (publicTag(tag) && !out.includes(tag)) out.push(tag);
-		if (out.length >= FEED_ENTRIES) break;
+		if (!release.draft && publicTag(release.tag_name)) releases.set(release.tag_name, release.prerelease);
+		if (releases.size >= FEED_ENTRIES) break;
 	}
-	return out;
+	return releases;
+}
+
+/** The public Releases page's table of contents has release IDs, even for releases with no assets. */
+function tagsFromReleasesPage(html: string, repo: AppReleaseRepo): string[] {
+	const embedded = html.match(/<script type="application\/json" data-target="react-app\.embeddedData">([^<]+)<\/script>/)?.[1];
+	const route = embedded && JSON.parse(embedded).payload?.releasesIndexRoute;
+	if (route?.repository?.name !== repo || route.repository.ownerLogin !== 'Al-Ummah-Now' || !Array.isArray(route.toc)) {
+		throw new Error('invalid GitHub Releases page');
+	}
+	const tags = new Set<string>();
+	for (const item of route.toc) {
+		if (typeof item?.id !== 'string' || !/^\d+$/.test(item.id) || typeof item.anchorId !== 'string' || !item.anchorId.startsWith('release-')) {
+			throw new Error('invalid GitHub release in Releases page');
+		}
+		const tag = item.anchorId.slice('release-'.length);
+		if (publicTag(tag)) tags.add(tag);
+		if (tags.size >= FEED_ENTRIES) break;
+	}
+	return [...tags];
 }
 
 async function fetchWithTimeout(fetchImpl: typeof fetch, url: string, redirect: 'follow' | 'manual' = 'follow'): Promise<Response> {
@@ -403,7 +412,7 @@ interface Source {
 	latestTag?(): Promise<string | null>;
 	file(tag: string, name: string, max: number): Promise<Uint8Array | null | 'too_large'>;
 	keyFile(name: string, max: number): Promise<Uint8Array | null | 'too_large'>;
-	isPrerelease?(tag: string): Promise<boolean | undefined>;
+	isPrerelease?(tag: string): boolean | undefined;
 	/** Whether the source publishes anything at all (the bucket's `index.json`); none: always */
 	present?(): Promise<boolean>;
 }
@@ -471,12 +480,8 @@ function rateLimited(res: Response): boolean {
 	return res.status === 429 || (res.status === 403 && res.headers.get('x-ratelimit-remaining') === '0');
 }
 
-/** The REST API's state within one run: once it refuses (403/429), it isn't asked again until the next run. */
-interface ApiState {
-	refused: boolean;
-}
-
-function githubSource(fetchImpl: typeof fetch, repo: AppReleaseRepo, api: ApiState = { refused: false }): Source {
+function githubSource(fetchImpl: typeof fetch, repo: AppReleaseRepo): Source {
+	let releases: Map<string, boolean> | undefined;
 	const get = async (url: string, max: number) => {
 		const res = await fetchWithTimeout(fetchImpl, url);
 		if (res.status === 404) return null;
@@ -489,12 +494,23 @@ function githubSource(fetchImpl: typeof fetch, repo: AppReleaseRepo, api: ApiSta
 		repo,
 		private: false,
 		async tags() {
-			const res = await fetchWithTimeout(fetchImpl, `https://github.com/Al-Ummah-Now/${repo}/releases.atom`);
+			const res = await fetchWithTimeout(fetchImpl, `https://api.github.com/repos/Al-Ummah-Now/${repo}/releases?per_page=30`);
+			if (res.status === 403 || res.status === 429) {
+				// GitHub's anonymous API quota is shared by Workers on the egress IP. The web listing still shows releases.
+				const page = await fetchWithTimeout(fetchImpl, `https://github.com/Al-Ummah-Now/${repo}/releases`);
+				if (page.ok) {
+					const html = await body(page, FEED_MAX_BYTES);
+					if (html === 'too_large') throw new Error('GitHub Releases page too large');
+					return tagsFromReleasesPage(decode(html), repo);
+				}
+				if (rateLimited(page)) throw new GithubRateLimitedError(page.status);
+			}
 			if (rateLimited(res)) throw new GithubRateLimitedError(res.status);
-			if (!res.ok) throw Object.assign(new Error(`feed HTTP ${res.status}`), { status: res.status });
-			const xml = await body(res, FEED_MAX_BYTES);
-			if (xml === 'too_large') throw Object.assign(new Error('feed too large'), { status: 'too_large' });
-			return tagsFromAtom(decode(xml), repo);
+			if (!res.ok) throw Object.assign(new Error(`release list HTTP ${res.status}`), { status: res.status });
+			const json = await body(res, FEED_MAX_BYTES);
+			if (json === 'too_large') throw Object.assign(new Error('release list too large'), { status: 'too_large' });
+			releases = publishedReleaseTags(decode(json));
+			return [...releases.keys()];
 		},
 		async latestTag() {
 			// The redirect alone: its Location names the tag, and no page body is read
@@ -506,19 +522,7 @@ function githubSource(fetchImpl: typeof fetch, repo: AppReleaseRepo, api: ApiSta
 		},
 		file: (tag, name, max) => get(`https://github.com/Al-Ummah-Now/${repo}/releases/download/${encodeURIComponent(tag)}/${name}`, max),
 		keyFile: (name, max) => get(`https://github.com/Al-Ummah-Now/${repo}/releases/download/update-keys/${name}`, max),
-		async isPrerelease(tag) {
-			// Optional metadata: the anonymous REST quota is shared by every Worker on the egress IP
-			if (api.refused) return undefined;
-			try {
-				const res = await fetchWithTimeout(fetchImpl, `https://api.github.com/repos/Al-Ummah-Now/${repo}/releases/tags/${encodeURIComponent(tag)}`);
-				if (res.status === 403 || res.status === 429) api.refused = true;
-				if (!res.ok) return undefined;
-				const data = (await res.json().catch(() => null)) as { prerelease?: unknown } | null;
-				return typeof data?.prerelease === 'boolean' ? data.prerelease : undefined;
-			} catch {
-				return undefined;
-			}
-		},
+		isPrerelease: (tag) => releases?.get(tag),
 	};
 }
 
@@ -893,10 +897,9 @@ export function waitingIsNew(doc: Pick<ReleasesDocument, 'seen' | 'seenBeta' | '
 
 /**
  * Why a source's newest release isn't in the index although the run read it, per channel: a tag newer than every
- * tag its channel has read cleanly was quarantined, or is waiting for its release files. Older tags don't count: a
- * git tag that never got a release stays in the feed for good, and a quarantined release that a newer good one
- * replaced is no longer missing; nor do `admin-` tags in a public feed. Either keeps that channel's last full read
- * where it was, so it is stale STALE_AFTER_MS after the last run that had nothing missing.
+ * tag its channel has read cleanly was quarantined, or is waiting for its release files. A newer verified release
+ * supersedes an older pending release for freshness. A current failure keeps the last full read where it was until
+ * the index catches up, and becomes stale after STALE_AFTER_MS.
  */
 export function behindReason(doc: Pick<ReleasesDocument, 'seen' | 'seenBeta' | 'quarantined' | 'unpublished' | 'entries'>, sourceId: string, feedTags?: readonly string[]): Partial<Record<Track, Behind>> {
 	const v = sourceView(doc, sourceId, feedTags);
@@ -965,6 +968,7 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 		if (doc.rev !== INDEX_REV) {
 			doc.seen = {};
 			delete doc.seenBeta;
+			delete doc.unpublished;
 			doc.rev = INDEX_REV;
 			changed = true;
 		}
@@ -982,9 +986,8 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 			result.problems.push(p);
 			opts.onProblem?.(p);
 		};
-		const api: ApiState = { refused: false };
 		const sources: Source[] = [
-			...APP_RELEASE_REPOS.map((repo) => githubSource(fetchImpl, repo, api)),
+			...APP_RELEASE_REPOS.map((repo) => githubSource(fetchImpl, repo)),
 			...(env.ADMIN_RELEASES ? ADMIN_RELEASE_REPOS.map((repo) => bucketSource(env.ADMIN_RELEASES as R2Bucket, repo)) : []),
 		];
 		let limitedStatus = null as number | null;
@@ -1130,8 +1133,7 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 					changed = true;
 				}
 			}
-			// Newest version first (the feed is ordered by update time): when a run can't read them all, the latest
-			// release and the versions its manifest yanks are in before older ones
+			// Read by version so the latest release and any yanks in its manifest take effect before older releases.
 			for (const tag of newestFirst(tags.filter((t) => !seen.includes(t)))) {
 				const wait = waiting[tag];
 				if (wait && !opts.recheckUnpublished && Date.parse(wait.next) > now().getTime()) continue;
@@ -1142,10 +1144,10 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 				}
 				if (!source.private) tagReads++;
 				let outcome: ManifestOutcome;
-				let published = true;
+				let missingFiles = false;
 				try {
 					outcome = await loadManifest(source, tag, doc.keys[repo]);
-					if (outcome.kind === 'missing' && !source.private) published = (await source.file(tag, 'SHA256SUMS.txt', SUMS_MAX_BYTES)) !== null;
+					if (outcome.kind === 'missing' && !source.private) missingFiles = (await source.file(tag, 'SHA256SUMS.txt', SUMS_MAX_BYTES)) === null;
 				} catch (error) {
 					if (limited(source, error)) {
 						failed(source, 'rate_limited');
@@ -1155,15 +1157,12 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 					failed(source, 'manifest_unreadable');
 					continue;
 				}
-				// A manifest whose signature isn't there yet: a GitHub release still uploading its files one by one. Waits
-				// like a draft (not quarantined for good, so it is read again once the signature is up). The admin bucket
-				// is written by its own tool, not a release upload: a missing signature there is quarantined and reported.
+				// GitHub release assets can arrive one at a time. Missing signatures in the private bucket are quarantined.
 				const uploading = !source.private && outcome.kind === 'quarantined' && outcome.reason === 'missing_signature' ? 'app-release.json.sig' : undefined;
 				// The channel its (unverified) manifest names: a numeric beta tag waiting must not hold up stable
 				const waitChannel = uploading && outcome.kind === 'quarantined' ? outcome.channel : undefined;
-				// Neither a manifest nor checksums: a draft, still being published, or a tag that never got a
-				// release. Looked at again after an hour, then less and less often (at least daily).
-				if (!published || uploading) {
+				// A published release that is still missing its files is retried, even if both assets return 404.
+				if (missingFiles || uploading) {
 					const what = { ...(uploading ? { missing: uploading } : {}), ...(waitChannel ? { channel: waitChannel } : {}) };
 					// An earlier build quarantined it for good: that record no longer holds (it waits now)
 					if (uploading && doc.quarantined.some((q) => q.source === source.id && q.tag === tag)) {
@@ -1184,7 +1183,7 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 					}
 					const checks = (wait?.checks ?? 0) + 1;
 					// A tag newer than anything its channel read cleanly is a release on its way: looked at hourly. An
-					// older one (a git tag that never got a release) less and less often.
+					// older one is retried less and less often.
 					const cap = !source.private && waitingIsNew(doc, source.id, tag, waitChannel) ? UNPUBLISHED_FIRST_WAIT_MS : UNPUBLISHED_MAX_WAIT_MS;
 					const delay = Math.min(cap, UNPUBLISHED_FIRST_WAIT_MS * 2 ** (checks - 1)) - CRON_SLACK_MS;
 					waiting[tag] = { since: wait?.since ?? now().toISOString(), next: new Date(now().getTime() + delay).toISOString(), checks, ...what };
@@ -1209,7 +1208,7 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 				if (outcome.signed && outcome.manifest.yanked.length && doc.keys[repo]) {
 					doc.keys[repo]!.yanked = [...new Set([...doc.keys[repo]!.yanked, ...outcome.manifest.yanked])];
 				}
-				const githubPrerelease = source.isPrerelease ? await source.isPrerelease(tag) : undefined;
+				const githubPrerelease = source.isPrerelease?.(tag);
 				applyManifest(doc, outcome.manifest, outcome.signed, source.private, githubPrerelease);
 				if (outcome.manifest.channel === 'beta') ((doc.seenBeta ??= {})[source.id] ??= []).push(tag);
 				result.added.push({ source: source.id, repo, tag, signed: outcome.signed });

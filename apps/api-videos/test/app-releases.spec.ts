@@ -20,7 +20,6 @@ import {
 	releaseRepoFor,
 	rootKeys,
 	tagFromLatestRedirect,
-	tagsFromAtom,
 	HEALTH_KEY,
 	INDEX_REV,
 	RELEASES_KEY,
@@ -123,7 +122,17 @@ function fakeFetch(routes: Routes, calls: string[] = []): typeof fetch {
 }
 
 const dl = (tag: string, file: string, repo = TOOLS) => `https://github.com/Al-Ummah-Now/${repo}/releases/download/${tag}/${file}`;
-const feed = (repo = TOOLS) => `https://github.com/Al-Ummah-Now/${repo}/releases.atom`;
+const atomFeed = (repo: string) => `https://github.com/Al-Ummah-Now/${repo}/releases.atom`;
+const feed = (repo = TOOLS) => `https://api.github.com/repos/Al-Ummah-Now/${repo}/releases?per_page=30`;
+const releaseList = (...releases: (string | { tag_name: string; draft: boolean; prerelease: boolean })[]) =>
+	JSON.stringify(releases.map((r) => typeof r === 'string' ? { tag_name: r, draft: false, prerelease: false } : r));
+const webReleases = (repo = TOOLS) => `https://github.com/Al-Ummah-Now/${repo}/releases`;
+function releasePage(repo: string, tags: string[], incidentalTag?: string) {
+	const toc = tags.map((tag, i) => ({ id: String(i + 1), anchorId: `release-${tag}`, label: tag }));
+	const payload = { releasesIndexRoute: { repository: { name: repo, ownerLogin: 'Al-Ummah-Now' }, toc } };
+	const link = incidentalTag ? `<a href="${webReleases(repo)}/tag/${incidentalTag}">tag</a>` : '';
+	return `<script type="application/json" data-target="react-app.embeddedData">${JSON.stringify({ payload })}</script>${link}`;
+}
 const latest = (repo = TOOLS) => `https://github.com/Al-Ummah-Now/${repo}/releases/latest`;
 const lookup = (bundle: string, mac = false) => `https://itunes.apple.com/lookup?bundleId=${bundle}${mac ? '&entity=macSoftware' : ''}`;
 
@@ -152,12 +161,81 @@ describe('release index', () => {
 		return { [dl(tag, 'app-release.json')]: { status: 200, body: bytes }, [dl(tag, 'app-release.json.sig')]: { status: 200, body: await signText(bytes, ...ks) } };
 	}
 
-	it('reads tags from the Atom feed, newest first, only for its repo', () => {
-		const xml = atom(TOOLS, ['v2026.11.23', 'v2026.11.22', 'update-keys']) + atom('AlUmmahNowDesktop', ['v1.0.0']);
-		assert.deepEqual(tagsFromAtom(xml, TOOLS), ['v2026.11.23', 'v2026.11.22'], 'the fixed update-keys release is not a tag of an app');
-		// An admin- git tag is in the public feed, but staff builds never get a public release (they come from the private bucket)
-		assert.deepEqual(tagsFromAtom(atom('AlUmmahNowDesktop', ['admin-windows-v1.4.0', 'v1.4.0']), 'AlUmmahNowDesktop'), ['v1.4.0']);
-		assert.deepEqual(tagsFromAtom(atom('AlUmmahNowApple', ['admin-v1.0.0', 'v0.1.6']), 'AlUmmahNowApple'), ['v0.1.6']);
+	it('indexes published Desktop releases and ignores bare tags and drafts', async () => {
+		const kv = new MemoryKV();
+		const repo = 'AlUmmahNowDesktop';
+		const published = 'v2026.12.13';
+		const draft = 'v2026.12.15';
+		const bare = ['v2026.12.13.3', 'v2026.12.13.2'];
+		const calls: string[] = [];
+		const at = () => new Date('2026-12-14T08:50:00Z');
+		const routes: Routes = {
+			...others,
+			[feed()]: { status: 200, body: releaseList() },
+			[atomFeed(repo)]: { status: 200, body: atom(repo, [...bare, published]) },
+			[feed(repo)]: { status: 200, body: releaseList(published, { tag_name: draft, draft: true, prerelease: false }) },
+			[dl(published, 'app-release.json', repo)]: { status: 200, body: JSON.stringify(manifest(repo, published, published.slice(1))) },
+			[dl(draft, 'app-release.json', repo)]: { status: 200, body: JSON.stringify(manifest(repo, draft, draft.slice(1))) },
+		};
+
+		const result = await indexReleases(keyless(kv), { fetchImpl: fakeFetch(routes, calls), now: at });
+		assert.deepEqual(result.added.map((r) => r.tag), [published]);
+		assert.deepEqual(result.health?.sources[repo], { okAt: at().toISOString(), via: 'feed' });
+		assert.equal((await readReleases(kv as unknown as KVNamespace)).unpublished, undefined);
+		assert.ok(!calls.some((url) => [...bare, draft].some((tag) => url.includes(`/download/${tag}/`))));
+		assert.ok(!calls.includes(atomFeed(repo)));
+	});
+
+	it('clears an existing Desktop stale alert when the published list omits the mistag', async () => {
+		const kv = new MemoryKV();
+		const repo = 'AlUmmahNowDesktop';
+		const source = `github:${repo}`;
+		const previous = 'v2026.12.13';
+		const mistag = 'v2026.12.13.3';
+		const since = '2026-12-14T02:50:00.000Z';
+		const at = () => new Date('2026-12-14T08:50:00Z');
+		await kv.put(RELEASES_KEY, JSON.stringify({
+			...emptyReleases(), rev: INDEX_REV, seen: { [source]: [previous] },
+			unpublished: { [source]: { [mistag]: { since, next: '2026-12-14T09:45:00.000Z', checks: 6 } } },
+		}));
+		await kv.put(HEALTH_KEY, JSON.stringify({
+			runAt: '2026-12-14T07:50:00.000Z', staleReportedAt: '2026-12-14T04:00:00.000Z',
+			sources: { [repo]: { okAt: '2026-12-13T21:50:00.000Z', failedAt: since, reason: 'waiting' } },
+		}));
+		const routes: Routes = {
+			...others,
+			[feed()]: { status: 200, body: releaseList() },
+			[atomFeed(repo)]: { status: 200, body: atom(repo, [mistag, previous]) },
+			[feed(repo)]: { status: 200, body: releaseList(previous) },
+		};
+
+		const result = await indexReleases(keyless(kv), { fetchImpl: fakeFetch(routes), now: at });
+		assert.equal(result.staleItem, 'resolved');
+		assert.deepEqual(result.health?.sources[repo], { okAt: at().toISOString(), via: 'feed' });
+		assert.equal((await readReleases(kv as unknown as KVNamespace)).unpublished, undefined);
+	});
+
+	it('a newer Desktop release supersedes an older published release still waiting for its files', async () => {
+		const kv = new MemoryKV();
+		const repo = 'AlUmmahNowDesktop';
+		const older = 'v2026.12.13';
+		const newest = 'v2026.12.14';
+		const t0 = Date.parse('2026-12-14T06:50:00Z');
+		const at = (h: number) => () => new Date(t0 + h * 3600_000);
+		const routes: Routes = { ...others, [feed()]: { status: 200, body: releaseList() } };
+		await indexReleases(keyless(kv), { fetchImpl: fakeFetch(routes), now: at(0) });
+		routes[feed(repo)] = { status: 200, body: releaseList(older) };
+
+		const waiting = await indexReleases(keyless(kv), { fetchImpl: fakeFetch(routes), now: at(6) });
+		assert.equal(waiting.staleItem, 'stale');
+		assert.equal(waiting.health?.sources[repo]?.reason, 'waiting');
+
+		routes[feed(repo)] = { status: 200, body: releaseList(newest, older) };
+		routes[dl(newest, 'app-release.json', repo)] = { status: 200, body: JSON.stringify(manifest(repo, newest, newest.slice(1))) };
+		const recovered = await indexReleases(keyless(kv), { fetchImpl: fakeFetch(routes), now: at(7) });
+		assert.deepEqual(recovered.added.map((r) => r.tag), [newest]);
+		assert.equal(recovered.staleItem, 'resolved');
+		assert.deepEqual(recovered.health?.sources[repo], { okAt: at(7)().toISOString(), via: 'feed' });
 	});
 
 	it('trusts only well-formed root keys of known repos', () => {
@@ -171,7 +249,7 @@ describe('release index', () => {
 		const kv = new MemoryKV();
 		const calls: string[] = [];
 		const routes: Routes = {
-			[feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.23', 'v2026.11.22']) },
+			[feed()]: { status: 200, body: releaseList('v2026.11.23', 'v2026.11.22') },
 			...(await keyRoutes(1, [release])),
 			...(await signedRoutes('v2026.11.23', '2026.11.23', release)),
 			[dl('v2026.11.22', 'SHA256SUMS.txt')]: { status: 200, body: 'x' },
@@ -213,7 +291,7 @@ describe('release index', () => {
 		const unsignedBytes = enc.encode(JSON.stringify(manifest(TOOLS, 'v2026.11.23', '2026.11.23')));
 		const problems: { tag: string; reason: string }[] = [];
 		const routes: Routes = {
-			[feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.25', 'v2026.11.24', 'v2026.11.23']) },
+			[feed()]: { status: 200, body: releaseList('v2026.11.25', 'v2026.11.24', 'v2026.11.23') },
 			...(await keyRoutes(1, [release])),
 			[dl('v2026.11.24', 'app-release.json')]: { status: 200, body: tampered },
 			[dl('v2026.11.24', 'app-release.json.sig')]: good[dl('v2026.11.24', 'app-release.json.sig')],
@@ -237,7 +315,7 @@ describe('release index', () => {
 		const kv = new MemoryKV();
 		const problems: unknown[] = [];
 		const routes: Routes = {
-			[feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.23']) },
+			[feed()]: { status: 200, body: releaseList('v2026.11.23') },
 			[dl('v2026.11.23', 'app-release.json')]: { status: 200, body: enc.encode(JSON.stringify(manifest(TOOLS, 'v2026.11.23', '2026.11.23'))) },
 		};
 		const r = await indexReleases(keyless(kv), { fetchImpl: fakeFetch(routes), onProblem: (p) => problems.push(p) });
@@ -246,13 +324,13 @@ describe('release index', () => {
 		assert.equal((await readReleases(kv as unknown as KVNamespace)).entries[entryKey('tools', 'windows', 'stable')].signed, false);
 	});
 
-	it('a draft’s tag is looked at again until its release is published; an earlier index is looked at once more', async () => {
+	it('an old index re-reads a tag once GitHub publishes its draft', async () => {
 		const kv = new MemoryKV();
 		await kv.put(RELEASES_KEY, JSON.stringify({ entries: {}, seen: { [`github:${TOOLS}`]: ['v2026.11.24'] } }));
-		const routes: Routes = { [feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.24']) }, ...(await keyRoutes(1, [release])) };
+		const routes: Routes = { [feed()]: { status: 200, body: releaseList({ tag_name: 'v2026.11.24', draft: true, prerelease: false }) }, ...(await keyRoutes(1, [release])) };
 		assert.deepEqual((await indexReleases(env(kv), { fetchImpl: fakeFetch(routes) })).added, []);
 		assert.deepEqual((await readReleases(kv as unknown as KVNamespace)).seen[`github:${TOOLS}`], []);
-		const published = { ...routes, ...(await signedRoutes('v2026.11.24', '2026.11.24', release)) };
+		const published = { ...routes, [feed()]: { status: 200, body: releaseList('v2026.11.24') }, ...(await signedRoutes('v2026.11.24', '2026.11.24', release)) };
 		const later = () => new Date(Date.now() + 2 * 3600_000);
 		assert.equal((await indexReleases(env(kv), { fetchImpl: fakeFetch(published), now: later })).added.length, 1);
 		assert.equal((await indexReleases(env(kv), { fetchImpl: fakeFetch(published), now: later })).added.length, 0);
@@ -263,8 +341,8 @@ describe('release index', () => {
 		const kv = new MemoryKV();
 		const T0 = Date.parse('2026-12-08T21:00:00Z');
 		const at = (h: number) => () => new Date(T0 + h * 3600_000);
-		// The production case: a git tag (v2026.11.29) that never got a release, older than a published one
-		const routes: Routes = { [feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.30.4', 'v2026.11.29']) }, ...(await keyRoutes(1, [release])), ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
+		// An older published release still missing its files
+		const routes: Routes = { [feed()]: { status: 200, body: releaseList('v2026.11.30.4', 'v2026.11.29') }, ...(await keyRoutes(1, [release])), ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
 		const asked = (calls: string[]) => calls.filter((u) => u.includes('/v2026.11.29/')).length;
 		const run = async (h: number, extra: Record<string, unknown> = {}) => {
 			const calls: string[] = [];
@@ -297,7 +375,7 @@ describe('release index', () => {
 		await indexReleases(env(cronKv), { fetchImpl: fakeFetch(routes, cronCalls), now: () => new Date(T0 + 3600_000 - 60_000) });
 		assert.equal(asked(cronCalls), 2);
 		// Gone from the feed: forgotten
-		routes[feed()] = { status: 200, body: atom(TOOLS, []) };
+		routes[feed()] = { status: 200, body: releaseList() };
 		await run(5);
 		assert.equal((await readReleases(kv as unknown as KVNamespace)).unpublished, undefined);
 	});
@@ -307,7 +385,7 @@ describe('release index', () => {
 		const T0 = Date.parse('2026-12-08T21:47:00Z');
 		const at = (h: number) => () => new Date(T0 + h * 3600_000);
 		const keys = await keyRoutes(1, [release]);
-		const ok: Routes = { [feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.30.7']) }, ...keys, ...(await signedRoutes('v2026.11.30.7', '2026.11.30.7', release)) };
+		const ok: Routes = { [feed()]: { status: 200, body: releaseList('v2026.11.30.7') }, ...keys, ...(await signedRoutes('v2026.11.30.7', '2026.11.30.7', release)) };
 		const limitedRoutes: Routes = { ...ok, [dl('update-keys', 'update-keys.json')]: { status: 429 } };
 		const calls: string[] = [];
 		const logged: Array<[string, string]> = [];
@@ -318,7 +396,7 @@ describe('release index', () => {
 			const first = await indexReleases(env(kv), { fetchImpl: fakeFetch(limitedRoutes, calls), now: at(0) });
 			// Tools' key list hit the limit (Desktop, before it, has no root key and only a missing feed);
 			// every later GitHub source waited, and nothing was reported to the admin
-			assert.deepEqual(calls.filter((u) => u.startsWith('https://github.com/')), [feed('AlUmmahNowDesktop'), latest('AlUmmahNowDesktop'), dl('update-keys', 'update-keys.json')]);
+			assert.deepEqual(calls.filter((u) => u.includes('github.com/')), [feed('AlUmmahNowDesktop'), latest('AlUmmahNowDesktop'), dl('update-keys', 'update-keys.json')]);
 			assert.deepEqual(first.rateLimited, ['github:AlUmmahNowTools', 'github:AlUmmahNowApple', 'github:AlUmmahNowAndroid']);
 			assert.deepEqual(first.problems, []);
 			assert.equal((await readReleases(kv as unknown as KVNamespace)).githubLimitedSince, new Date(T0).toISOString());
@@ -367,7 +445,7 @@ describe('release index', () => {
 	it('asks the App Store at most daily, and only about the bundles that are set up', async () => {
 		const kv = new MemoryKV();
 		const asked: string[] = [];
-		const run = (at: string, bundles?: string[]) => indexReleases(keyless(kv), { fetchImpl: fakeFetch({ [feed()]: { status: 200, body: atom(TOOLS, []) }, [lookup('net.alummahnow.viewer')]: { status: 403, body: '' } }, asked), now: () => new Date(at), ...(bundles ? { appStoreBundles: bundles } : {}) });
+		const run = (at: string, bundles?: string[]) => indexReleases(keyless(kv), { fetchImpl: fakeFetch({ [feed()]: { status: 200, body: releaseList() }, [lookup('net.alummahnow.viewer')]: { status: 403, body: '' } }, asked), now: () => new Date(at), ...(bundles ? { appStoreBundles: bundles } : {}) });
 		const lookups = () => asked.filter((u) => new URL(u).hostname === 'itunes.apple.com');
 		await run('2026-11-23T00:00:00Z');
 		await run('2026-11-23T00:15:00Z', []);
@@ -382,14 +460,14 @@ describe('release index', () => {
 
 	it('a file above its limit is refused without being read whole', async () => {
 		const kv = new MemoryKV();
-		const r = await indexReleases(keyless(kv), { fetchImpl: fakeFetch({ [feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.24']) }, [dl('v2026.11.24', 'app-release.json')]: { status: 200, body: ' '.repeat(300 * 1024) } }) });
+		const r = await indexReleases(keyless(kv), { fetchImpl: fakeFetch({ [feed()]: { status: 200, body: releaseList('v2026.11.24') }, [dl('v2026.11.24', 'app-release.json')]: { status: 200, body: ' '.repeat(300 * 1024) } }) });
 		assert.deepEqual(r.problems.filter((p) => p.repo === TOOLS).map((p) => p.reason), ['too_large']);
 	});
 
 	it('a root key ends the unsigned notice for good, even if the variable is later removed or broken', async () => {
 		const kv = new MemoryKV();
 		const tag = 'v2026.11.24';
-		const routes: Routes = { [feed()]: { status: 200, body: atom(TOOLS, [tag]) }, [dl(tag, 'app-release.json')]: { status: 200, body: JSON.stringify(manifest(TOOLS, tag, '2026.11.24')) } };
+		const routes: Routes = { [feed()]: { status: 200, body: releaseList(tag) }, [dl(tag, 'app-release.json')]: { status: 200, body: JSON.stringify(manifest(TOOLS, tag, '2026.11.24')) } };
 		const doc = async () => readReleases(kv as unknown as KVNamespace);
 		await indexReleases(keyless(kv), { fetchImpl: fakeFetch(routes) });
 		assert.ok(noKeyRepos(await doc(), undefined).has(TOOLS));
@@ -412,7 +490,7 @@ describe('release index', () => {
 		const kv = new MemoryKV();
 		const problems: { reason: string }[] = [];
 		const routes: Routes = {
-			[feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.25']) },
+			[feed()]: { status: 200, body: releaseList('v2026.11.25') },
 			[dl('v2026.11.25', 'app-release.json')]: { status: 200, body: enc.encode(JSON.stringify(manifest(TOOLS, 'v2026.11.20', '2026.11.20'))) },
 		};
 		await indexReleases(keyless(kv), { fetchImpl: fakeFetch(routes), onProblem: (p) => problems.push(p) });
@@ -426,7 +504,7 @@ describe('release index', () => {
 		const list = keyList(1, [release]);
 		const problems: { tag: string; reason: string }[] = [];
 		const routes: Routes = {
-			[feed()]: { status: 200, body: atom(TOOLS, []) },
+			[feed()]: { status: 200, body: releaseList() },
 			[dl('update-keys', 'update-keys.json')]: { status: 200, body: list },
 			[dl('update-keys', 'update-keys.json.sig')]: { status: 200, body: await signText(list, release) },
 		};
@@ -440,7 +518,7 @@ describe('release index', () => {
 		const kv = new MemoryKV();
 		const calls: string[] = [];
 		const routes: Routes = {
-			[feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.23']) },
+			[feed()]: { status: 200, body: releaseList('v2026.11.23') },
 			[dl('v2026.11.23', 'app-release.json')]: { status: 200, body: enc.encode(JSON.stringify(manifest(TOOLS, 'v2026.11.23', '2026.11.23'))) },
 		};
 		const r = await indexReleases(env(kv), { fetchImpl: fakeFetch(routes, calls) });
@@ -455,11 +533,11 @@ describe('release index', () => {
 	it('rotation and revocation: a new list adds a key, revokes the old one and yanks a version', async () => {
 		const kv = new MemoryKV();
 		const run = async (routes: Routes) => indexReleases(env(kv), { fetchImpl: fakeFetch(routes) });
-		await run({ [feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.23']) }, ...(await keyRoutes(1, [release])), ...(await signedRoutes('v2026.11.23', '2026.11.23', release)) });
+		await run({ [feed()]: { status: 200, body: releaseList('v2026.11.23') }, ...(await keyRoutes(1, [release])), ...(await signedRoutes('v2026.11.23', '2026.11.23', release)) });
 		const problems: { tag: string; reason: string }[] = [];
 		await indexReleases(env(kv), {
 			fetchImpl: fakeFetch({
-				[feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.25', 'v2026.11.24', 'v2026.11.23']) },
+				[feed()]: { status: 200, body: releaseList('v2026.11.25', 'v2026.11.24', 'v2026.11.23') },
 				...(await keyRoutes(2, [next], [release.keyId], ['2026.11.23'])),
 				...(await signedRoutes('v2026.11.24', '2026.11.24', release)),
 				...(await signedRoutes('v2026.11.25', '2026.11.25', next)),
@@ -476,9 +554,9 @@ describe('release index', () => {
 	it('a yanked latest version leaves the index', async () => {
 		const kv = new MemoryKV();
 		await indexReleases(env(kv), {
-			fetchImpl: fakeFetch({ [feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.23']) }, ...(await keyRoutes(1, [release])), ...(await signedRoutes('v2026.11.23', '2026.11.23', release)) }),
+			fetchImpl: fakeFetch({ [feed()]: { status: 200, body: releaseList('v2026.11.23') }, ...(await keyRoutes(1, [release])), ...(await signedRoutes('v2026.11.23', '2026.11.23', release)) }),
 		});
-		await indexReleases(env(kv), { fetchImpl: fakeFetch({ [feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.23']) }, ...(await keyRoutes(2, [release], [], ['2026.11.23'])) }) });
+		await indexReleases(env(kv), { fetchImpl: fakeFetch({ [feed()]: { status: 200, body: releaseList('v2026.11.23') }, ...(await keyRoutes(2, [release], [], ['2026.11.23'])) }) });
 		assert.equal((await readReleases(kv as unknown as KVNamespace)).entries[entryKey('tools', 'windows', 'stable')], undefined);
 	});
 
@@ -512,7 +590,7 @@ describe('release index', () => {
 		const m = manifest(TOOLS, tag, '2026.11.23', { artifacts: [{ app: 'tools', platform: 'windows', kind: 'msi', url: `r2://app-releases/${TOOLS}/${tag}/x.msi`, sha256: 'a'.repeat(64), size: 1 }] });
 		const problems: { reason: string }[] = [];
 		await indexReleases(keyless(kv), {
-			fetchImpl: fakeFetch({ [feed()]: { status: 200, body: atom(TOOLS, [tag]) }, [dl(tag, 'app-release.json')]: { status: 200, body: enc.encode(JSON.stringify(m)) } }),
+			fetchImpl: fakeFetch({ [feed()]: { status: 200, body: releaseList(tag) }, [dl(tag, 'app-release.json')]: { status: 200, body: enc.encode(JSON.stringify(m)) } }),
 			onProblem: (p) => problems.push(p),
 		});
 		assert.deepEqual(problems.map((p) => p.reason), ['bad_manifest']);
@@ -521,7 +599,7 @@ describe('release index', () => {
 	it('retries a manifest that could not be read, and survives a dead feed', async () => {
 		const kv = new MemoryKV();
 		const routes: Routes = {
-			[feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.26']) },
+			[feed()]: { status: 200, body: releaseList('v2026.11.26') },
 			[dl('v2026.11.26', 'app-release.json')]: { status: 502 },
 			[feed('AlUmmahNowDesktop')]: { status: 500 },
 		};
@@ -551,7 +629,7 @@ describe('release index', () => {
 	it('a GitHub rate limit keeps what was indexed and still reads the private admin bucket', async () => {
 		const kv = new MemoryKV();
 		const keys = await keyRoutes(1, [release]);
-		const ok: Routes = { [feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.30.7']) }, ...keys, ...(await signedRoutes('v2026.11.30.7', '2026.11.30.7', release)) };
+		const ok: Routes = { [feed()]: { status: 200, body: releaseList('v2026.11.30.7') }, ...keys, ...(await signedRoutes('v2026.11.30.7', '2026.11.30.7', release)) };
 		await indexReleases(env(kv), { fetchImpl: fakeFetch(ok) });
 		const before = await readReleases(kv as unknown as KVNamespace);
 		assert.equal(Object.keys(before.entries).length > 0, true);
@@ -608,17 +686,13 @@ describe('release index', () => {
 		assert.deepEqual(e.history.map((h) => h.version), ['2026.11.24', '2026.11.23', '2026.11.22.2']);
 	});
 
-	it('reads prerelease flag from the GitHub release endpoint when indexing', async () => {
+	it('reads the prerelease flag from the GitHub release list when indexing', async () => {
 		const kv = new MemoryKV();
 		const tag = 'v2026.11.11';
 		const m = manifest(TOOLS, tag, '2026.11.11');
 		const routes: Routes = {
-			[feed()]: { status: 200, body: atom(TOOLS, [tag]) },
+			[feed()]: { status: 200, body: releaseList({ tag_name: tag, draft: false, prerelease: true }) },
 			[dl(tag, 'app-release.json')]: { status: 200, body: enc.encode(JSON.stringify(m)) },
-			[`https://api.github.com/repos/Al-Ummah-Now/${TOOLS}/releases/tags/${encodeURIComponent(tag)}`]: {
-				status: 200,
-				body: JSON.stringify({ prerelease: true }),
-			},
 		};
 		await indexReleases(keyless(kv), { fetchImpl: fakeFetch(routes) });
 		const doc = await readReleases(kv as unknown as KVNamespace);
@@ -627,7 +701,7 @@ describe('release index', () => {
 	// --- Production 2026-12-09: Tools 2026.12.09 published; a client on 2026.11.30.4 heard "up to date" ---
 
 	/** The other repos answer with empty feeds, so only Tools has anything to read */
-	const others: Routes = Object.fromEntries(['AlUmmahNowDesktop', 'AlUmmahNowApple', 'AlUmmahNowAndroid'].map((r) => [feed(r), { status: 200, body: atom(r, []) }]));
+	const others: Routes = Object.fromEntries(['AlUmmahNowDesktop', 'AlUmmahNowApple', 'AlUmmahNowAndroid'].map((r) => [feed(r), { status: 200, body: releaseList() }]));
 
 	/** GitHub as seen from Cloudflare's shared egress: api.github.com refuses every anonymous call. */
 	function apiRefused(routes: Routes, calls: string[] = []): typeof fetch {
@@ -653,18 +727,21 @@ describe('release index', () => {
 		assert.deepEqual(doc.entries[entryKey('tools', 'windows', 'stable')].history.map((h) => h.version), ['2026.12.09', '2026.11.30.4']);
 	});
 
-	it('api.github.com refusing every call (429/403) never keeps a new release out: the feed and release downloads index it', async () => {
+	it('uses the public Releases page for published releases and prereleases when the REST API hits its quota', async () => {
 		const kv = new MemoryKV();
 		const keys = await keyRoutes(1, [release]);
-		const before: Routes = { [feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.30.4']) }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
+		const pages: Routes = Object.fromEntries(['AlUmmahNowDesktop', 'AlUmmahNowApple', 'AlUmmahNowAndroid'].map((repo) => [
+			webReleases(repo), { status: 200, body: releasePage(repo, []) },
+		]));
+		const before: Routes = { ...pages, [webReleases()]: { status: 200, body: releasePage(TOOLS, ['v2026.11.30.4']) }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
 		await indexReleases(env(kv), { fetchImpl: apiRefused(before), now: () => new Date('2026-11-30T16:47:00Z') });
 		assert.equal((await readReleases(kv as unknown as KVNamespace)).entries[entryKey('tools', 'windows', 'stable')].version, '2026.11.30.4');
 
 		const calls: string[] = [];
 		const after: Routes = {
 			...before,
-			[feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.09', 'v2026.11.30.7', 'v2026.11.30.4']) },
-			...(await signedRoutes('v2026.11.30.7', '2026.11.30.7', release)),
+			[webReleases()]: { status: 200, body: releasePage(TOOLS, ['v2026.12.09', 'v2026.11.30.7', 'v2026.11.30.4'], 'v2026.12.10') },
+			...(await signedWith('v2026.11.30.7', '2026.11.30.7', { channel: 'beta', prerelease: true }, release)),
 			...(await signedRoutes('v2026.12.09', '2026.12.09', release)),
 		};
 		const r = await indexReleases(env(kv), { fetchImpl: apiRefused(after, calls), now: () => new Date('2026-12-09T16:47:00Z') });
@@ -673,8 +750,9 @@ describe('release index', () => {
 		const entry = (await readReleases(kv as unknown as KVNamespace)).entries[entryKey('tools', 'windows', 'stable')];
 		assert.equal(entry.version, '2026.12.09');
 		assert.equal(entry.signed, true);
-		// The API's refusal is remembered for the run: asked once, not once per tag
-		assert.equal(calls.filter((u) => u.startsWith('https://api.github.com/')).length, 1);
+		assert.equal((await readReleases(kv as unknown as KVNamespace)).entries[entryKey('tools', 'windows', 'beta')].prerelease, true);
+		assert.equal(calls.filter((u) => u === feed()).length, 1);
+		assert.ok(!calls.includes(dl('v2026.12.10', 'app-release.json')), 'a mistag link in release notes is ignored');
 		const health = await readReleasesHealth(kv as unknown as KVNamespace);
 		assert.deepEqual(health?.sources[TOOLS], { okAt: '2026-12-09T16:47:00.000Z', via: 'feed' });
 	});
@@ -682,11 +760,11 @@ describe('release index', () => {
 	it('the feed rate-limited (429): the tokenless releases/latest redirect finds the new tag, still verified', async () => {
 		const kv = new MemoryKV();
 		const keys = await keyRoutes(1, [release]);
-		await indexReleases(env(kv), { fetchImpl: fakeFetch({ [feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.30.4']) }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) }) });
+		await indexReleases(env(kv), { fetchImpl: fakeFetch({ [feed()]: { status: 200, body: releaseList('v2026.11.30.4') }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) }) });
 		const redirect = { status: 302, headers: { location: 'https://github.com/Al-Ummah-Now/AlUmmahNowTools/releases/tag/v2026.12.09' } };
 		const routes: Routes = { [feed()]: { status: 429 }, [latest()]: redirect, ...keys, ...(await signedRoutes('v2026.12.09', '2026.12.09', release)) };
 		const calls: string[] = [];
-		const r = await indexReleases(env(kv), { fetchImpl: apiRefused(routes, calls), now: () => new Date('2026-12-09T16:47:00Z') });
+		const r = await indexReleases(env(kv), { fetchImpl: fakeFetch(routes, calls), now: () => new Date('2026-12-09T16:47:00Z') });
 		assert.deepEqual(r.added.map((a) => [a.tag, a.signed]), [['v2026.12.09', true]]);
 		assert.deepEqual(r.rateLimited, []);
 		assert.equal((await readReleases(kv as unknown as KVNamespace)).entries[entryKey('tools', 'windows', 'stable')].version, '2026.12.09');
@@ -695,7 +773,7 @@ describe('release index', () => {
 
 		// Never unverified: a redirect to a tag whose manifest is signed by an unknown key is quarantined, not indexed
 		const kv2 = new MemoryKV();
-		await indexReleases(env(kv2), { fetchImpl: fakeFetch({ [feed()]: { status: 200, body: atom(TOOLS, []) }, ...keys }) });
+		await indexReleases(env(kv2), { fetchImpl: fakeFetch({ [feed()]: { status: 200, body: releaseList() }, ...keys }) });
 		const rogue = await keyPair();
 		const bad: Routes = { [feed()]: { status: 429 }, [latest()]: redirect, ...keys, ...(await signedRoutes('v2026.12.09', '2026.12.09', rogue)) };
 		const r2 = await indexReleases(env(kv2), { fetchImpl: fakeFetch(bad) });
@@ -717,7 +795,7 @@ describe('release index', () => {
 		const T0 = Date.parse('2026-12-09T10:47:00Z');
 		const at = (h: number) => () => new Date(T0 + h * 3600_000);
 		const keys = await keyRoutes(1, [release]);
-		const ok: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.30.4']) }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
+		const ok: Routes = { ...others, [feed()]: { status: 200, body: releaseList('v2026.11.30.4') }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
 		await indexReleases(env(kv), { fetchImpl: fakeFetch(ok), now: at(0) });
 		const limited: Routes = { ...ok, [feed()]: { status: 429 }, [latest()]: { status: 429 } };
 		for (let h = 1; h <= 6; h++) await indexReleases(env(kv), { fetchImpl: fakeFetch(limited), now: at(h) });
@@ -758,7 +836,7 @@ describe('release index', () => {
 		const at = (h: number) => () => new Date(T0 + h * 3600_000);
 		// A root key but no key list GitHub will give: nothing of the repo is read, run after run
 		const kv = new MemoryKV();
-		const none: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.09']) }, ...(await signedRoutes('v2026.12.09', '2026.12.09', release)) };
+		const none: Routes = { ...others, [feed()]: { status: 200, body: releaseList('v2026.12.09') }, ...(await signedRoutes('v2026.12.09', '2026.12.09', release)) };
 		for (let h = 0; h <= 6; h++) await indexReleases(env(kv), { fetchImpl: fakeFetch(none), now: at(h) });
 		let health = await readReleasesHealth(kv as unknown as KVNamespace);
 		assert.equal(indexStaleness(health, at(5)(), [TOOLS]).stale, false);
@@ -766,7 +844,7 @@ describe('release index', () => {
 
 		// Keys accepted (serial 1), then a serial 2 list that isn't signed by the root key: the repo's trust isn't current
 		const kv2 = new MemoryKV();
-		const ok: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.30.4']) }, ...(await keyRoutes(1, [release])), ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
+		const ok: Routes = { ...others, [feed()]: { status: 200, body: releaseList('v2026.11.30.4') }, ...(await keyRoutes(1, [release])), ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
 		await indexReleases(env(kv2), { fetchImpl: fakeFetch(ok), now: at(0) });
 		const list = keyList(2, [release, next]);
 		const refused: Routes = { ...ok, [dl('update-keys', 'update-keys.json')]: { status: 200, body: list }, [dl('update-keys', 'update-keys.json.sig')]: { status: 200, body: await signText(list, release) } };
@@ -787,9 +865,9 @@ describe('release index', () => {
 		const at = (h: number) => () => new Date(T0 + h * 3600_000);
 		const keys = await keyRoutes(1, [release]);
 		const rogue = await keyPair();
-		const ok: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.30.4']) }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
+		const ok: Routes = { ...others, [feed()]: { status: 200, body: releaseList('v2026.11.30.4') }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
 		await indexReleases(env(kv), { fetchImpl: fakeFetch(ok), now: at(0) });
-		const bad: Routes = { ...ok, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.09', 'v2026.11.30.4']) }, ...(await signedRoutes('v2026.12.09', '2026.12.09', rogue)) };
+		const bad: Routes = { ...ok, [feed()]: { status: 200, body: releaseList('v2026.12.09', 'v2026.11.30.4') }, ...(await signedRoutes('v2026.12.09', '2026.12.09', rogue)) };
 		// Quarantined on its first run, then seen: every later run still knows the newest release is missing
 		for (let h = 1; h <= 6; h++) await indexReleases(env(kv), { fetchImpl: fakeFetch(bad), now: at(h) });
 		const health = await readReleasesHealth(kv as unknown as KVNamespace);
@@ -798,34 +876,34 @@ describe('release index', () => {
 		assert.deepEqual(indexStaleness(health, at(6)(), [TOOLS]).repos, [{ repo: TOOLS, channel: null, since: new Date(T0).toISOString(), reason: 'quarantined', detail: 'v2026.12.09: unknown_key' }]);
 		assert.equal((await readReleases(kv as unknown as KVNamespace)).entries[entryKey('tools', 'windows', 'stable')].version, '2026.11.30.4', 'never indexed');
 		// A newer, good release replaces it: nothing missing any more
-		const fixed: Routes = { ...bad, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.09.1', 'v2026.12.09', 'v2026.11.30.4']) }, ...(await signedRoutes('v2026.12.09.1', '2026.12.09.1', release)) };
+		const fixed: Routes = { ...bad, [feed()]: { status: 200, body: releaseList('v2026.12.09.1', 'v2026.12.09', 'v2026.11.30.4') }, ...(await signedRoutes('v2026.12.09.1', '2026.12.09.1', release)) };
 		await indexReleases(env(kv), { fetchImpl: fakeFetch(fixed), now: at(7) });
 		const after = await readReleasesHealth(kv as unknown as KVNamespace);
 		assert.deepEqual(after?.sources[TOOLS], { okAt: at(7)().toISOString(), via: 'feed' });
 		assert.equal(indexStaleness(after, at(7)()).stale, false);
 	});
 
-	it('stale: a newer tag waiting for its release files for 6 h; an old tag that never got a release never makes it stale', async () => {
+	it('stale: a newer published release waiting for its files for 6 h; older incomplete releases keep their retry schedule', async () => {
 		const kv = new MemoryKV();
 		const T0 = Date.parse('2026-12-09T10:47:00Z');
 		const at = (h: number) => () => new Date(T0 + h * 3600_000);
 		const keys = await keyRoutes(1, [release]);
-		// v2026.11.29 is a git tag with no release (in the feed for good), older than everything read
-		const ok: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.30.4', 'v2026.11.29']) }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
+		// v2026.11.29 is an incomplete published release, older than everything read
+		const ok: Routes = { ...others, [feed()]: { status: 200, body: releaseList('v2026.11.30.4', 'v2026.11.29') }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
 		for (let h = 0; h <= 8; h++) await indexReleases(env(kv), { fetchImpl: fakeFetch(ok), now: at(h) });
 		let health = await readReleasesHealth(kv as unknown as KVNamespace);
 		assert.deepEqual(health?.sources[TOOLS], { okAt: at(8)().toISOString(), via: 'feed' });
 		assert.ok((await readReleases(kv as unknown as KVNamespace)).unpublished?.[`github:${TOOLS}`]?.['v2026.11.29'], 'still waited for');
-		// A newer tag with no release files (a draft, or a release that failed half way): missing from its first sighting
-		const draft: Routes = { ...ok, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.09', 'v2026.11.30.4', 'v2026.11.29']) } };
-		for (let h = 9; h <= 14; h++) await indexReleases(env(kv), { fetchImpl: fakeFetch(draft), now: at(h) });
+		// A newer published release with no release files is missing from its first sighting
+		const incomplete: Routes = { ...ok, [feed()]: { status: 200, body: releaseList('v2026.12.09', 'v2026.11.30.4', 'v2026.11.29') } };
+		for (let h = 9; h <= 14; h++) await indexReleases(env(kv), { fetchImpl: fakeFetch(incomplete), now: at(h) });
 		health = await readReleasesHealth(kv as unknown as KVNamespace);
 		assert.equal(health?.sources[TOOLS]?.reason, 'waiting');
 		assert.equal(health?.sources[TOOLS]?.detail, `v2026.12.09 since ${at(9)().toISOString()}`);
 		assert.equal(indexStaleness(health, at(13)(), [TOOLS]).stale, false);
 		assert.deepEqual(indexStaleness(health, at(14)(), [TOOLS]).repos.map((r) => [r.reason, r.since]), [['waiting', at(8)().toISOString()]]);
-		// Published: indexed, and nothing is missing
-		await indexReleases(env(kv), { fetchImpl: fakeFetch({ ...draft, ...(await signedRoutes('v2026.12.09', '2026.12.09', release)) }), now: at(15), recheckUnpublished: true });
+		// The files arrive and the release can be indexed
+		await indexReleases(env(kv), { fetchImpl: fakeFetch({ ...incomplete, ...(await signedRoutes('v2026.12.09', '2026.12.09', release)) }), now: at(15), recheckUnpublished: true });
 		health = await readReleasesHealth(kv as unknown as KVNamespace);
 		assert.deepEqual(health?.sources[TOOLS], { okAt: at(15)().toISOString(), via: 'feed' });
 		assert.equal((await readReleases(kv as unknown as KVNamespace)).entries[entryKey('tools', 'windows', 'stable')].version, '2026.12.09');
@@ -848,7 +926,7 @@ describe('release index', () => {
 		const mistag = doc(['v2026.12.99', 'v2026.11.30.4'], [q('v2026.12.99')]);
 		assert.deepEqual(behindReason(mistag, id, ['v2026.11.30.4']), {});
 		assert.equal(behindReason(mistag, id)?.stable?.reason, 'quarantined');
-		// An Apple-like repo: v0.1.5 is a git tag with no release, older than v0.1.6 which had one (no entries at all)
+		// An Apple-like repo: v0.1.5 is missing files and older than v0.1.6 which was read (no entries at all)
 		assert.deepEqual(behindReason(doc(['v0.1.6', 'v0.1.4'], [], ['v0.1.5']), id), {});
 		assert.deepEqual(behindReason(doc(['v0.1.6'], [], ['v0.1.7', 'v0.1.8']), id), { stable: { reason: 'waiting', detail: `v0.1.8 since ${since}` } });
 		assert.deepEqual(behindReason(doc([], [], []), id), {});
@@ -875,7 +953,7 @@ describe('release index', () => {
 		// an old quarantine of .6 (it verifies now) and of .3 (still signed by an unknown key)
 		async function oldState(withKeys: boolean) {
 			const kv = new MemoryKV();
-			await indexReleases(env(kv), { fetchImpl: fakeFetch({ ...others, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.30.4']) }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) }), now: () => new Date(T0 - 86400_000) });
+			await indexReleases(env(kv), { fetchImpl: fakeFetch({ ...others, [feed()]: { status: 200, body: releaseList('v2026.11.30.4') }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) }), now: () => new Date(T0 - 86400_000) });
 			const old = JSON.parse(kv.values.get(RELEASES_KEY)!);
 			old.rev = INDEX_REV - 1;
 			old.seen[id] = ['v2026.11.30.7', 'v2026.11.30.6', 'v2026.11.30.5', 'v2026.11.30.4', 'v2026.11.30.3'];
@@ -887,8 +965,8 @@ describe('release index', () => {
 		}
 		const routes: Routes = {
 			...others,
-			// v2026.11.29: a git tag that never got a release
-			[feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.09', 'v2026.11.30.7', 'v2026.11.30.6', 'v2026.11.30.5', 'v2026.11.30.4', 'v2026.11.30.3', 'v2026.11.29']) },
+			// v2026.11.29: a published release with missing files
+			[feed()]: { status: 200, body: releaseList('v2026.12.09', 'v2026.11.30.7', 'v2026.11.30.6', 'v2026.11.30.5', 'v2026.11.30.4', 'v2026.11.30.3', 'v2026.11.29') },
 			...keys,
 			...(await signedRoutes('v2026.11.30.3', '2026.11.30.3', rogue)),
 			...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)),
@@ -902,7 +980,7 @@ describe('release index', () => {
 			assert.equal((await readReleases(kv as unknown as KVNamespace)).entries[entryKey('tools', 'windows', 'stable')].version, '2026.11.30.4');
 			const problems: unknown[] = [];
 			const r = await indexReleases(env(kv), { fetchImpl: fakeFetch(routes), now: () => new Date(T0), onProblem: (p) => problems.push(p) });
-			assert.deepEqual(problems, [], 'nothing old is reported again: not the still-bad .3, not the bare tag');
+			assert.deepEqual(problems, [], 'nothing old is reported again: including the still-bad .3');
 			// Newest first
 			assert.deepEqual(r.added.map((a) => a.tag), ['v2026.12.09', 'v2026.11.30.7', 'v2026.11.30.6', 'v2026.11.30.5', 'v2026.11.30.4']);
 			const doc = await readReleases(kv as unknown as KVNamespace);
@@ -915,7 +993,7 @@ describe('release index', () => {
 			if (acceptedAt) assert.equal(doc.keys[TOOLS]?.acceptedAt, acceptedAt);
 			else assert.deepEqual(r.keyLists, [{ repo: TOOLS, serial: 1 }]);
 			assert.deepEqual(doc.quarantined.map((q) => q.tag), ['v2026.11.30.3'], '.6 verifies now: no longer quarantined');
-			assert.ok(doc.unpublished?.[id]?.['v2026.11.29'], 'the bare tag is waited for, quietly');
+			assert.ok(doc.unpublished?.[id]?.['v2026.11.29'], 'the older incomplete release is retried quietly');
 			assert.deepEqual((await readReleasesHealth(kv as unknown as KVNamespace))?.sources[TOOLS], { okAt: new Date(T0).toISOString(), via: 'feed' });
 			// The next run has nothing to do
 			const again = await indexReleases(env(kv), { fetchImpl: fakeFetch(routes), now: () => new Date(T0 + 3600_000), onProblem: (p) => problems.push(p) });
@@ -931,10 +1009,10 @@ describe('release index', () => {
 		const desktop = Array.from({ length: 6 }, (_, i) => `v0.2.${i}`);
 		const tools = Array.from({ length: 6 }, (_, i) => `v2026.12.${String(i + 1).padStart(2, '0')}`);
 		const routes: Routes = {
-			[feed(DESKTOP)]: { status: 200, body: atom(DESKTOP, [...desktop].reverse()) },
-			[feed('AlUmmahNowApple')]: { status: 200, body: atom('AlUmmahNowApple', []) },
-			[feed('AlUmmahNowAndroid')]: { status: 200, body: atom('AlUmmahNowAndroid', []) },
-			[feed()]: { status: 200, body: atom(TOOLS, [...tools].reverse()) },
+			[feed(DESKTOP)]: { status: 200, body: releaseList(...[...desktop].reverse()) },
+			[feed('AlUmmahNowApple')]: { status: 200, body: releaseList() },
+			[feed('AlUmmahNowAndroid')]: { status: 200, body: releaseList() },
+			[feed()]: { status: 200, body: releaseList(...[...tools].reverse()) },
 			...(await keyRoutes(1, [release])),
 		};
 		for (const tag of desktop) routes[dl(tag, 'app-release.json', DESKTOP)] = { status: 200, body: enc.encode(JSON.stringify(manifest(DESKTOP, tag, tag.slice(1)))) };
@@ -942,8 +1020,8 @@ describe('release index', () => {
 		const calls: string[] = [];
 		await runReleaseIndexIfDue(env(kv) as never, undefined, { fetchImpl: fakeFetch(routes, calls), now: () => new Date(T0) });
 		assert.equal(calls.filter((u) => u.endsWith('/app-release.json')).length, TAG_READS_PER_RUN);
-		// Per tag: manifest, signature, prerelease flag; per repo: the feed (and the key list where there's a root key)
-		assert.ok(calls.length <= 3 * TAG_READS_PER_RUN + 4 + 2, `${calls.length} requests`);
+		// Per tag: manifest and signature; per repo: the release list and the key list where there's a root key
+		assert.ok(calls.length <= 2 * TAG_READS_PER_RUN + 4 + 2, `${calls.length} requests`);
 		let health = await readReleasesHealth(kv as unknown as KVNamespace);
 		assert.equal(health?.sources[DESKTOP]?.okAt, new Date(T0).toISOString());
 		assert.equal(health?.sources[TOOLS]?.reason, 'deferred');
@@ -965,7 +1043,7 @@ describe('release index', () => {
 		const T0 = Date.parse('2026-12-09T16:50:00Z');
 		const min = (m: number) => () => new Date(T0 + m * 60_000);
 		const keys = await keyRoutes(1, [release]);
-		const ok: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.09']) }, ...keys, ...(await signedRoutes('v2026.12.09', '2026.12.09', release)) };
+		const ok: Routes = { ...others, [feed()]: { status: 200, body: releaseList('v2026.12.09') }, ...keys, ...(await signedRoutes('v2026.12.09', '2026.12.09', release)) };
 		const limited: Routes = { ...ok, [feed()]: { status: 429 }, [latest()]: { status: 429 } };
 		const runEnv = env(kv) as never;
 		// No health yet: the first tick runs it
@@ -993,8 +1071,8 @@ describe('release index', () => {
 	it('a key list that cannot be read, or is refused, stops the repo: a new tag is neither indexed nor marked seen', async () => {
 		const T0 = Date.parse('2026-12-09T16:50:00Z');
 		const keys = await keyRoutes(1, [release]);
-		const before: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.30.4']) }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
-		const withNew: Routes = { ...before, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.09', 'v2026.11.30.4']) }, ...(await signedRoutes('v2026.12.09', '2026.12.09', release)) };
+		const before: Routes = { ...others, [feed()]: { status: 200, body: releaseList('v2026.11.30.4') }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
+		const withNew: Routes = { ...before, [feed()]: { status: 200, body: releaseList('v2026.12.09', 'v2026.11.30.4') }, ...(await signedRoutes('v2026.12.09', '2026.12.09', release)) };
 		const list = keyList(2, [release], [release.keyId]);
 		const cases: [string, Routes, string][] = [
 			['502', { ...withNew, [dl('update-keys', 'update-keys.json')]: { status: 502 } }, 'key_list_unreadable'],
@@ -1019,7 +1097,7 @@ describe('release index', () => {
 		const T0 = Date.parse('2026-12-09T16:50:00Z');
 		const old = await keyRoutes(1, [release]);
 		const rotated = await keyRoutes(2, [release, next]);
-		const base: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.09', 'v2026.11.30.4']) }, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)), ...(await signedRoutes('v2026.12.09', '2026.12.09', next)) };
+		const base: Routes = { ...others, [feed()]: { status: 200, body: releaseList('v2026.12.09', 'v2026.11.30.4') }, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)), ...(await signedRoutes('v2026.12.09', '2026.12.09', next)) };
 		const kv = new MemoryKV();
 		const problems: { tag: string; reason: string }[] = [];
 		// CI signed with the new key before the new list was published
@@ -1037,7 +1115,7 @@ describe('release index', () => {
 
 		// A wedge left by an earlier build (new list accepted, the tag still quarantined and seen): Refresh now reads it
 		const kv2 = new MemoryKV();
-		await indexReleases(env(kv2), { fetchImpl: fakeFetch({ ...base, ...rotated, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.30.4']) } }), now: () => new Date(T0) });
+		await indexReleases(env(kv2), { fetchImpl: fakeFetch({ ...base, ...rotated, [feed()]: { status: 200, body: releaseList('v2026.11.30.4') } }), now: () => new Date(T0) });
 		const stuck = JSON.parse(kv2.values.get(RELEASES_KEY)!);
 		stuck.seen[`github:${TOOLS}`] = ['v2026.12.09', 'v2026.11.30.4'];
 		stuck.quarantined = [{ source: `github:${TOOLS}`, repo: TOOLS, tag: 'v2026.12.09', reason: 'unknown_key', at: new Date(T0).toISOString() }];
@@ -1047,16 +1125,16 @@ describe('release index', () => {
 		assert.deepEqual(refreshed.added.map((a) => a.tag), ['v2026.12.09']);
 	});
 
-	it('admin- git tags in the public Desktop and Apple feeds never make them stale, and releases/latest never names one', async () => {
+	it('admin- tags in the Desktop and Apple release lists never make them stale, and releases/latest never names one', async () => {
 		const kv = new MemoryKV();
 		const T0 = Date.parse('2026-12-09T10:50:00Z');
 		const routes: Routes = {
-			[feed('AlUmmahNowDesktop')]: { status: 200, body: atom('AlUmmahNowDesktop', ['admin-windows-v1.0.0', 'v0.1.9']) },
+			[feed('AlUmmahNowDesktop')]: { status: 200, body: releaseList('admin-windows-v1.0.0', 'v0.1.9') },
 			[dl('v0.1.9', 'app-release.json', 'AlUmmahNowDesktop')]: { status: 200, body: enc.encode(JSON.stringify(manifest('AlUmmahNowDesktop', 'v0.1.9', '0.1.9'))) },
-			[feed('AlUmmahNowApple')]: { status: 200, body: atom('AlUmmahNowApple', ['admin-v1.0.0', 'v0.1.6']) },
+			[feed('AlUmmahNowApple')]: { status: 200, body: releaseList('admin-v1.0.0', 'v0.1.6') },
 			[dl('v0.1.6', 'SHA256SUMS.txt', 'AlUmmahNowApple')]: { status: 200, body: 'sums' },
-			[feed('AlUmmahNowAndroid')]: { status: 200, body: atom('AlUmmahNowAndroid', []) },
-			[feed()]: { status: 200, body: atom(TOOLS, []) },
+			[feed('AlUmmahNowAndroid')]: { status: 200, body: releaseList() },
+			[feed()]: { status: 200, body: releaseList() },
 			...(await keyRoutes(1, [release])),
 		};
 		const calls: string[] = [];
@@ -1076,14 +1154,14 @@ describe('release index', () => {
 		const T0 = Date.parse('2026-12-09T10:50:00Z');
 		const at = (h: number) => () => new Date(T0 + h * 3600_000);
 		const keys = await keyRoutes(1, [release]);
-		const draft: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.09', 'v2026.11.30.4', 'v2026.11.29']) }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
-		for (let h = 0; h <= 3; h++) await indexReleases(env(kv), { fetchImpl: fakeFetch(draft), now: at(h) });
+		const incomplete: Routes = { ...others, [feed()]: { status: 200, body: releaseList('v2026.12.09', 'v2026.11.30.4', 'v2026.11.29') }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
+		for (let h = 0; h <= 3; h++) await indexReleases(env(kv), { fetchImpl: fakeFetch(incomplete), now: at(h) });
 		const waiting = (await readReleases(kv as unknown as KVNamespace)).unpublished?.[`github:${TOOLS}`];
 		// Looked at in the h3 run: next in an hour (the cron's few minutes of slack), not 4 h as the backoff would have it
 		assert.equal(waiting?.['v2026.12.09']?.next, new Date(at(4)().getTime() - 5 * 60_000).toISOString(), 'hourly, not doubling');
-		assert.ok(Date.parse(waiting?.['v2026.11.29']?.next ?? '') > at(5)().getTime(), 'the old git tag backs off');
+		assert.ok(Date.parse(waiting?.['v2026.11.29']?.next ?? '') > at(5)().getTime(), 'the old incomplete release backs off');
 		// Published half an hour later: the next hourly run has it
-		const published = { ...draft, ...(await signedRoutes('v2026.12.09', '2026.12.09', release)) };
+		const published = { ...incomplete, ...(await signedRoutes('v2026.12.09', '2026.12.09', release)) };
 		const r = await indexReleases(env(kv), { fetchImpl: fakeFetch(published), now: at(4) });
 		assert.deepEqual(r.added.map((a) => a.tag), ['v2026.12.09']);
 	});
@@ -1093,7 +1171,7 @@ describe('release index', () => {
 		const T0 = Date.parse('2026-12-09T10:50:00Z');
 		const at = (h: number) => () => new Date(T0 + h * 3600_000);
 		const keys = await keyRoutes(1, [release]);
-		const ok: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.30.4']) }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
+		const ok: Routes = { ...others, [feed()]: { status: 200, body: releaseList('v2026.11.30.4') }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
 		await indexReleases(env(kv), { fetchImpl: fakeFetch(ok), now: at(0) });
 		const redirect = { status: 302, headers: { location: 'https://github.com/Al-Ummah-Now/AlUmmahNowTools/releases/tag/v2026.11.30.4' } };
 		const latestOnly: Routes = { ...ok, [feed()]: { status: 503 }, [latest()]: redirect };
@@ -1118,16 +1196,16 @@ describe('release index', () => {
 		const at = (h: number) => () => new Date(T0 + h * 3600_000);
 		const keys = await keyRoutes(1, [release]);
 		const rogue = await keyPair();
-		const ok: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.30.4']) }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
+		const ok: Routes = { ...others, [feed()]: { status: 200, body: releaseList('v2026.11.30.4') }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
 		await indexReleases(env(kv), { fetchImpl: fakeFetch(ok), now: at(0) });
-		const broken: Routes = { ...ok, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.10', 'v2026.11.30.4']) }, ...(await signedWith('v2026.12.10', '2026.12.10', { channel: 'beta' }, rogue)) };
+		const broken: Routes = { ...ok, [feed()]: { status: 200, body: releaseList('v2026.12.10', 'v2026.11.30.4') }, ...(await signedWith('v2026.12.10', '2026.12.10', { channel: 'beta' }, rogue)) };
 		for (let h = 1; h <= 6; h++) await indexReleases(env(kv), { fetchImpl: fakeFetch(broken), now: at(h) });
 		const health = await readReleasesHealth(kv as unknown as KVNamespace);
 		assert.equal(health?.sources[TOOLS]?.okAt, at(6)().toISOString(), 'stable is read in full');
 		assert.equal(health?.sources[TOOLS]?.beta?.detail, 'v2026.12.10: unknown_key');
 		assert.equal(indexStaleness(health, at(6)(), [TOOLS], 'stable').stale, false);
 		assert.equal(indexStaleness(health, at(6)(), [TOOLS], 'beta').stale, true);
-		const fixed: Routes = { ...broken, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.10.1', 'v2026.12.10', 'v2026.11.30.4']) }, ...(await signedWith('v2026.12.10.1', '2026.12.10.1', { channel: 'beta' }, release)) };
+		const fixed: Routes = { ...broken, [feed()]: { status: 200, body: releaseList('v2026.12.10.1', 'v2026.12.10', 'v2026.11.30.4') }, ...(await signedWith('v2026.12.10.1', '2026.12.10.1', { channel: 'beta' }, release)) };
 		await indexReleases(env(kv), { fetchImpl: fakeFetch(fixed), now: at(7) });
 		assert.deepEqual((await readReleasesHealth(kv as unknown as KVNamespace))?.sources[TOOLS], { okAt: at(7)().toISOString(), via: 'feed' });
 	});
@@ -1138,7 +1216,7 @@ describe('release index', () => {
 		const keys = await keyRoutes(1, [release]);
 		const stable = ['v2026.12.01', 'v2026.12.02', 'v2026.12.03', 'v2026.12.04', 'v2026.12.05', 'v2026.12.06'];
 		const beta = ['v2026.12.06.1', 'v2026.12.06.2', 'v2026.12.06.3', 'v2026.12.06.4'];
-		const routes: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, [...stable, ...beta].sort().reverse()) }, ...keys };
+		const routes: Routes = { ...others, [feed()]: { status: 200, body: releaseList(...[...stable, ...beta].sort().reverse()) }, ...keys };
 		for (const t of stable) Object.assign(routes, await signedWith(t, t.slice(1), t === 'v2026.12.06' ? { yanked: ['2026.12.05'] } : {}, release));
 		for (const t of beta) Object.assign(routes, await signedWith(t, t.slice(1), { channel: 'beta' }, release));
 		const r1 = await indexReleases(env(kv), { fetchImpl: fakeFetch(routes), now: () => new Date(T0) });
@@ -1163,14 +1241,14 @@ describe('release index', () => {
 		const retired = await keyPair();
 		// Serial 2 revokes the retired key and yanks .6; an earlier manifest yanked .7
 		const keys = await keyRoutes(2, [release], [retired.keyId], ['2026.11.30.6']);
-		await indexReleases(env(kv), { fetchImpl: fakeFetch({ ...others, [feed()]: { status: 200, body: atom(TOOLS, []) }, ...keys }), now: () => new Date(T0 - 86400_000) });
+		await indexReleases(env(kv), { fetchImpl: fakeFetch({ ...others, [feed()]: { status: 200, body: releaseList() }, ...keys }), now: () => new Date(T0 - 86400_000) });
 		const old = JSON.parse(kv.values.get(RELEASES_KEY)!);
 		old.rev = INDEX_REV - 1;
 		old.keys[TOOLS].yanked = [...old.keys[TOOLS].yanked, '2026.11.30.7'];
 		kv.values.set(RELEASES_KEY, JSON.stringify(old));
 		const routes: Routes = {
 			...others,
-			[feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.09', 'v2026.11.30.7', 'v2026.11.30.6', 'v2026.11.30.5']) },
+			[feed()]: { status: 200, body: releaseList('v2026.12.09', 'v2026.11.30.7', 'v2026.11.30.6', 'v2026.11.30.5') },
 			...keys,
 			...(await signedRoutes('v2026.11.30.5', '2026.11.30.5', retired)),
 			...(await signedRoutes('v2026.11.30.6', '2026.11.30.6', release)),
@@ -1188,7 +1266,7 @@ describe('release index', () => {
 	it('the run holds its marker (900 s, its own token) until the health record is written; run.ts writes nothing after', async () => {
 		const kv = new MemoryKV();
 		const keys = await keyRoutes(1, [release]);
-		const ok: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.09']) }, ...keys, ...(await signedRoutes('v2026.12.09', '2026.12.09', release)) };
+		const ok: Routes = { ...others, [feed()]: { status: 200, body: releaseList('v2026.12.09') }, ...keys, ...(await signedRoutes('v2026.12.09', '2026.12.09', release)) };
 		await runReleaseIndex(env(kv) as never, undefined, { fetchImpl: fakeFetch(ok), now: () => new Date('2026-12-09T16:50:00Z') });
 		const ops = kv.ops.filter((o) => o.endsWith('releases:running') || o.endsWith(HEALTH_KEY) || o.endsWith(RELEASES_KEY));
 		assert.deepEqual(ops, ['put:releases:running', `put:${RELEASES_KEY}`, `put:${HEALTH_KEY}`, 'delete:releases:running']);
@@ -1208,7 +1286,7 @@ describe('release index', () => {
 		const T0 = Date.parse('2026-12-09T10:47:00Z');
 		const at = (h: number) => () => new Date(T0 + h * 3600_000);
 		const keys = await keyRoutes(1, [release]);
-		const ok: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.30.4']) }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
+		const ok: Routes = { ...others, [feed()]: { status: 200, body: releaseList('v2026.11.30.4') }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
 		const limited: Routes = { ...ok, [feed()]: { status: 429 }, [latest()]: { status: 429 } };
 		const posted: Array<{ events?: Array<{ action?: { key?: string; title?: string }; message?: string }>; resolved?: Array<{ key: string }> }> = [];
 		const original = globalThis.fetch;
@@ -1245,7 +1323,7 @@ describe('release index', () => {
 		const T0 = Date.parse('2026-12-09T10:50:00Z');
 		const at = (h: number) => () => new Date(T0 + h * 3600_000);
 		const keys = await keyRoutes(1, [release]);
-		const ok: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.30.4']) }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
+		const ok: Routes = { ...others, [feed()]: { status: 200, body: releaseList('v2026.11.30.4') }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
 		const latestOnly: Routes = { ...ok, [feed()]: { status: 503 }, [latest()]: { status: 302, headers: { location: 'https://github.com/Al-Ummah-Now/AlUmmahNowTools/releases/tag/v2026.11.30.4' } } };
 		const limited: Routes = { ...ok, [feed()]: { status: 429 }, [latest()]: { status: 429 } };
 		await indexReleases(env(kv), { fetchImpl: fakeFetch(ok), now: at(0) });
@@ -1277,7 +1355,7 @@ describe('release index', () => {
 		});
 		const github = async (list: Uint8Array): Promise<Routes> => ({
 			...others,
-			[feed()]: { status: 200, body: atom(TOOLS, []) },
+			[feed()]: { status: 200, body: releaseList() },
 			[dl('update-keys', 'update-keys.json', DESK)]: { status: 200, body: list },
 			[dl('update-keys', 'update-keys.json.sig', DESK)]: { status: 200, body: await signText(list, root) },
 		});
@@ -1296,7 +1374,7 @@ describe('release index', () => {
 	it('a tag quarantined again for another reason keeps one record, with the new reason', async () => {
 		const kv = new MemoryKV();
 		const T0 = Date.parse('2026-12-09T10:50:00Z');
-		const routes: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.09', 'v2026.11.30.4']) }, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)), ...(await signedRoutes('v2026.12.09', '2026.12.09', next)) };
+		const routes: Routes = { ...others, [feed()]: { status: 200, body: releaseList('v2026.12.09', 'v2026.11.30.4') }, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)), ...(await signedRoutes('v2026.12.09', '2026.12.09', next)) };
 		const problems: string[] = [];
 		await indexReleases(env(kv), { fetchImpl: fakeFetch({ ...routes, ...(await keyRoutes(1, [release])) }), now: () => new Date(T0), onProblem: (p) => problems.push(`${p.tag}:${p.reason}`) });
 		// Serial 2 adds the key the tag was signed with, and yanks its version: requeued, quarantined again as yanked
@@ -1314,9 +1392,9 @@ describe('release index', () => {
 		const rogue = await keyPair();
 		const keys = await keyRoutes(1, [release]);
 		const base: Routes = { ...others, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)), ...(await signedRoutes('v2026.12.10', '2026.12.10', rogue)) };
-		await indexReleases(env(kv), { fetchImpl: fakeFetch({ ...base, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.10', 'v2026.11.30.4']) } }), now: at(0) });
+		await indexReleases(env(kv), { fetchImpl: fakeFetch({ ...base, [feed()]: { status: 200, body: releaseList('v2026.12.10', 'v2026.11.30.4') } }), now: at(0) });
 		assert.equal((await readReleases(kv as unknown as KVNamespace)).quarantined.length, 1);
-		await indexReleases(env(kv), { fetchImpl: fakeFetch({ ...base, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.30.4']) } }), now: at(1) });
+		await indexReleases(env(kv), { fetchImpl: fakeFetch({ ...base, [feed()]: { status: 200, body: releaseList('v2026.11.30.4') } }), now: at(1) });
 		assert.deepEqual((await readReleases(kv as unknown as KVNamespace)).quarantined, [], 'the mistag was deleted');
 		await indexReleases(env(kv), { fetchImpl: fakeFetch({ ...base, [feed()]: { status: 503 }, [latest()]: { status: 302, headers: { location: 'https://github.com/Al-Ummah-Now/AlUmmahNowTools/releases/tag/v2026.11.30.4' } } }), now: at(2) });
 		const tools = (await readReleasesHealth(kv as unknown as KVNamespace))?.sources[TOOLS];
@@ -1326,7 +1404,7 @@ describe('release index', () => {
 	it('a numeric beta tag keeps its verified channel after it leaves the index (yanked, or out of the history); the newest quarantined version names the reason', async () => {
 		const kv = new MemoryKV();
 		const keys = await keyRoutes(1, [release]);
-		const routes: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.06.1', 'v2026.12.01']) }, ...keys, ...(await signedRoutes('v2026.12.01', '2026.12.01', release)), ...(await signedWith('v2026.12.06.1', '2026.12.06.1', { channel: 'beta' }, release)) };
+		const routes: Routes = { ...others, [feed()]: { status: 200, body: releaseList('v2026.12.06.1', 'v2026.12.01') }, ...keys, ...(await signedRoutes('v2026.12.01', '2026.12.01', release)), ...(await signedWith('v2026.12.06.1', '2026.12.06.1', { channel: 'beta' }, release)) };
 		await indexReleases(env(kv), { fetchImpl: fakeFetch(routes), now: () => new Date('2026-12-09T10:50:00Z') });
 		const doc = await readReleases(kv as unknown as KVNamespace);
 		assert.deepEqual(doc.seenBeta, { [`github:${TOOLS}`]: ['v2026.12.06.1'] });
@@ -1352,7 +1430,7 @@ describe('release index', () => {
 		const keys = await keyRoutes(1, [release]);
 		const routes: Routes = {
 			...others,
-			[feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.30.4', 'v2026.12.09', 'v2026.12.01']) },
+			[feed()]: { status: 200, body: releaseList('v2026.11.30.4', 'v2026.12.09', 'v2026.12.01') },
 			...keys,
 			...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)),
 			...(await signedRoutes('v2026.12.09', '2026.12.09', release)),
@@ -1365,8 +1443,8 @@ describe('release index', () => {
 	it('fail closed after a key list was accepted: its file gone (404) or the root key unset stops the repo', async () => {
 		const T0 = Date.parse('2026-12-09T10:50:00Z');
 		const keys = await keyRoutes(1, [release]);
-		const before: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.30.4']) }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
-		const withNew: Routes = { ...before, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.09', 'v2026.11.30.4']) }, ...(await signedRoutes('v2026.12.09', '2026.12.09', release)) };
+		const before: Routes = { ...others, [feed()]: { status: 200, body: releaseList('v2026.11.30.4') }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
+		const withNew: Routes = { ...before, [feed()]: { status: 200, body: releaseList('v2026.12.09', 'v2026.11.30.4') }, ...(await signedRoutes('v2026.12.09', '2026.12.09', release)) };
 		const gone: Routes = { ...withNew };
 		delete gone[dl('update-keys', 'update-keys.json')];
 		const cases: [string, Routes, Record<string, unknown>, string][] = [
@@ -1392,7 +1470,7 @@ describe('release index', () => {
 		const kv = new MemoryKV();
 		kv.values.set(HEALTH_KEY, JSON.stringify({ runAt: 'not a date', sources: {} }));
 		const keys = await keyRoutes(1, [release]);
-		const ok: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, []) }, ...keys };
+		const ok: Routes = { ...others, [feed()]: { status: 200, body: releaseList() }, ...keys };
 		assert.ok(await runReleaseIndexIfDue(env(kv) as never, undefined, { fetchImpl: fakeFetch(ok), now: () => new Date('2026-12-09T10:50:00Z') }));
 		assert.equal((await readReleasesHealth(kv as unknown as KVNamespace))?.runAt, '2026-12-09T10:50:00.000Z');
 	});
@@ -1401,13 +1479,13 @@ describe('release index', () => {
 		const kv = new MemoryKV();
 		const keys = await keyRoutes(1, [release]);
 		const src = `github:${TOOLS}`;
-		await indexReleases(env(kv), { fetchImpl: fakeFetch({ ...others, [feed()]: { status: 200, body: atom(TOOLS, []) }, ...keys }), now: () => new Date('2026-12-09T09:50:00Z') });
+		await indexReleases(env(kv), { fetchImpl: fakeFetch({ ...others, [feed()]: { status: 200, body: releaseList() }, ...keys }), now: () => new Date('2026-12-09T09:50:00Z') });
 		const doc = JSON.parse(kv.values.get(RELEASES_KEY)!);
 		// 40 newer tags already seen (the limit), none in the feed now; a stray beta record for a tag long gone
 		doc.seen[src] = Array.from({ length: 40 }, (_, i) => `v2026.12.${49 - i}`);
 		doc.seenBeta = { [src]: ['v2025.1.1-gone'] };
 		kv.values.set(RELEASES_KEY, JSON.stringify(doc));
-		const routes: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.01.01']) }, ...keys, ...(await signedRoutes('v2026.01.01', '2026.01.01', release)) };
+		const routes: Routes = { ...others, [feed()]: { status: 200, body: releaseList('v2026.01.01') }, ...keys, ...(await signedRoutes('v2026.01.01', '2026.01.01', release)) };
 		const r1 = await indexReleases(env(kv), { fetchImpl: fakeFetch(routes), now: () => new Date('2026-12-09T10:50:00Z') });
 		assert.deepEqual(r1.added.map((a) => a.tag), ['v2026.01.01']);
 		const after = await readReleases(kv as unknown as KVNamespace);
@@ -1428,7 +1506,7 @@ describe('release index', () => {
 		const at = (h: number) => () => new Date(T0 + h * 3600_000);
 		const keys = await keyRoutes(1, [release]);
 		const signed = await signedRoutes('v2026.12.09', '2026.12.09', release);
-		const base: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.09', 'v2026.11.30.4']) }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
+		const base: Routes = { ...others, [feed()]: { status: 200, body: releaseList('v2026.12.09', 'v2026.11.30.4') }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
 		const half: Routes = { ...base, [dl('v2026.12.09', 'app-release.json')]: signed[dl('v2026.12.09', 'app-release.json')] };
 		const problems: string[] = [];
 		await indexReleases(env(kv), { fetchImpl: fakeFetch(half), now: at(0), onProblem: (p) => problems.push(`${p.tag}:${p.reason}`) });
@@ -1466,8 +1544,8 @@ describe('release index', () => {
 		const bad: Routes = { ...goodSig, [dl('v0.2.1', 'app-release.json.sig', DESK)]: { status: 200, body: enc.encode('not json') } };
 		const routes = (extra: Routes): Routes => ({
 			...others,
-			[feed()]: { status: 200, body: atom(TOOLS, []) },
-			[feed(DESK)]: { status: 200, body: atom(DESK, ['v0.2.1', 'v0.2.0']) },
+			[feed()]: { status: 200, body: releaseList() },
+			[feed(DESK)]: { status: 200, body: releaseList('v0.2.1', 'v0.2.0') },
 			[dl('update-keys', 'update-keys.json', DESK)]: { status: 200, body: list },
 			[dl('update-keys', 'update-keys.json.sig', DESK)]: { status: 200, body: sig },
 			...extra,
@@ -1493,12 +1571,12 @@ describe('release index', () => {
 		const rogue = await keyPair();
 		const keys = await keyRoutes(1, [release]);
 		const base: Routes = { ...others, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)), ...(await signedRoutes('v2026.12.09', '2026.12.09', rogue)), ...(await signedRoutes('v2026.12.10', '2026.12.10', rogue)) };
-		await indexReleases(env(kv), { fetchImpl: fakeFetch({ ...base, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.09', 'v2026.11.30.4']) } }), now: () => new Date(T0) });
+		await indexReleases(env(kv), { fetchImpl: fakeFetch({ ...base, [feed()]: { status: 200, body: releaseList('v2026.12.09', 'v2026.11.30.4') } }), now: () => new Date(T0) });
 		const doc = JSON.parse(kv.values.get(RELEASES_KEY)!);
 		const busy = Array.from({ length: 25 }, (_, i) => ({ source: 'admin:AlUmmahNowDesktop', repo: 'AlUmmahNowDesktop', tag: `admin-windows-v1.0.${i}`, reason: 'bad_signature', at: new Date(T0 + 1000 + i).toISOString() })).reverse();
 		doc.quarantined = [...busy, ...doc.quarantined];
 		kv.values.set(RELEASES_KEY, JSON.stringify(doc));
-		await indexReleases(env(kv), { fetchImpl: fakeFetch({ ...base, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.10', 'v2026.12.09', 'v2026.11.30.4']) } }), now: () => new Date(T0 + 3600_000) });
+		await indexReleases(env(kv), { fetchImpl: fakeFetch({ ...base, [feed()]: { status: 200, body: releaseList('v2026.12.10', 'v2026.12.09', 'v2026.11.30.4') } }), now: () => new Date(T0 + 3600_000) });
 		const after = await readReleases(kv as unknown as KVNamespace);
 		assert.deepEqual(after.quarantined.filter((q) => q.source === `github:${TOOLS}`).map((q) => q.tag), ['v2026.12.10', 'v2026.12.09']);
 		const desk = after.quarantined.filter((q) => q.source === 'admin:AlUmmahNowDesktop');
@@ -1509,7 +1587,7 @@ describe('release index', () => {
 	it('a private bucket with nothing of a repo demands no key list; with an index it fails closed on a missing key list', async () => {
 		const APPLE = 'AlUmmahNowApple';
 		const list = keyList(1, [release], [], [], APPLE);
-		const routes: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, []) }, [dl('update-keys', 'update-keys.json', APPLE)]: { status: 200, body: list }, [dl('update-keys', 'update-keys.json.sig', APPLE)]: { status: 200, body: await signText(list, root) } };
+		const routes: Routes = { ...others, [feed()]: { status: 200, body: releaseList() }, [dl('update-keys', 'update-keys.json', APPLE)]: { status: 200, body: list }, [dl('update-keys', 'update-keys.json.sig', APPLE)]: { status: 200, body: await signText(list, root) } };
 		const roots = JSON.stringify({ [APPLE]: [root.pub] });
 		const bytes = enc.encode(JSON.stringify(manifest(APPLE, 'admin-v1.0.0', '1.0.0', { artifacts: [{ app: 'admin', platform: 'macos', arch: 'arm64', kind: 'dmg', url: `r2://app-releases/${APPLE}/admin-v1.0.0/a.dmg`, sha256: 'd'.repeat(64), size: 10 }] })));
 		const release1 = { [`app-releases/${APPLE}/admin-v1.0.0/app-release.json`]: bytes, [`app-releases/${APPLE}/admin-v1.0.0/app-release.json.sig`]: await signText(bytes, release) };
@@ -1539,7 +1617,7 @@ describe('release index', () => {
 	it('an R2 error on the admin bucket skips that source only: GitHub is indexed and the health record written', async () => {
 		const kv = new MemoryKV();
 		const keys = await keyRoutes(1, [release]);
-		const ok: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.09']) }, ...keys, ...(await signedRoutes('v2026.12.09', '2026.12.09', release)) };
+		const ok: Routes = { ...others, [feed()]: { status: 200, body: releaseList('v2026.12.09') }, ...keys, ...(await signedRoutes('v2026.12.09', '2026.12.09', release)) };
 		const bucket = new MemoryBucket({}, (key) => key.endsWith('/index.json'));
 		const r = await indexReleases(env(kv, { ADMIN_RELEASES: bucket }), { fetchImpl: fakeFetch(ok), now: () => new Date('2026-12-09T10:50:00Z') });
 		assert.deepEqual(r.added.map((a) => a.tag), ['v2026.12.09']);
@@ -1582,7 +1660,7 @@ describe('release index', () => {
 		const beta = await signedWith('v2026.12.10.1', '2026.12.10.1', { channel: 'beta' }, release);
 		const routes: Routes = {
 			...others,
-			[feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.10.1', 'v2026.11.30.4']) },
+			[feed()]: { status: 200, body: releaseList('v2026.12.10.1', 'v2026.11.30.4') },
 			...keys,
 			...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)),
 			[dl('v2026.12.10.1', 'app-release.json')]: beta[dl('v2026.12.10.1', 'app-release.json')],
@@ -1599,14 +1677,14 @@ describe('release index', () => {
 		assert.equal(indexStaleness(health, at(6)(), [TOOLS], 'beta').stale, true);
 	});
 
-	it('Refresh now before a waiting tag’s time updates what it waits for (a draft whose manifest is now up), keeping its schedule', async () => {
+	it('Refresh now before a waiting tag’s time updates what it waits for (a release whose manifest is now up), keeping its schedule', async () => {
 		const kv = new MemoryKV();
 		const T0 = Date.parse('2026-12-09T10:50:00Z');
 		const keys = await keyRoutes(1, [release]);
-		const base: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.10.1', 'v2026.11.30.4']) }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
+		const base: Routes = { ...others, [feed()]: { status: 200, body: releaseList('v2026.12.10.1', 'v2026.11.30.4') }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
 		await indexReleases(env(kv), { fetchImpl: fakeFetch(base), now: () => new Date(T0) });
 		const before = (await readReleases(kv as unknown as KVNamespace)).unpublished?.[`github:${TOOLS}`]?.['v2026.12.10.1'];
-		assert.ok(before && !before.missing && !before.channel, 'a draft: nothing up yet');
+		assert.ok(before && !before.missing && !before.channel, 'the release files are missing');
 		const beta = await signedWith('v2026.12.10.1', '2026.12.10.1', { channel: 'beta' }, release);
 		await indexReleases(env(kv), { fetchImpl: fakeFetch({ ...base, [dl('v2026.12.10.1', 'app-release.json')]: beta[dl('v2026.12.10.1', 'app-release.json')] }), now: () => new Date(T0 + 600_000), recheckUnpublished: true });
 		const after = (await readReleases(kv as unknown as KVNamespace)).unpublished?.[`github:${TOOLS}`]?.['v2026.12.10.1'];
@@ -1622,7 +1700,7 @@ describe('release index', () => {
 		doc.quarantined = [{ source: `github:${TOOLS}`, repo: TOOLS, tag: 'v2026.12.09', reason: 'bad_signature', at: '2026-12-09T09:00:00.000Z' }];
 		kv.values.set(RELEASES_KEY, JSON.stringify(doc));
 		kv.ops.length = 0;
-		await indexReleases(env(kv), { fetchImpl: fakeFetch({ ...others, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.09']) } }), now: () => new Date('2026-12-09T10:50:00Z'), recheckUnpublished: true });
+		await indexReleases(env(kv), { fetchImpl: fakeFetch({ ...others, [feed()]: { status: 200, body: releaseList('v2026.12.09') } }), now: () => new Date('2026-12-09T10:50:00Z'), recheckUnpublished: true });
 		assert.ok(!kv.ops.includes(`put:${RELEASES_KEY}`));
 		assert.deepEqual((await readReleases(kv as unknown as KVNamespace)).seen[`github:${TOOLS}`], ['v2026.12.09']);
 	});
@@ -1636,7 +1714,7 @@ describe('release index', () => {
 		const asStable = await signedRoutes(tag, '2026.12.10.1', release);
 		const base: Routes = {
 			...others,
-			[feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.20.1', tag, 'v2026.12.08']) },
+			[feed()]: { status: 200, body: releaseList('v2026.12.20.1', tag, 'v2026.12.08') },
 			...keys,
 			...(await signedWith('v2026.12.20.1', '2026.12.20.1', { channel: 'beta' }, release)),
 			...(await signedRoutes('v2026.12.08', '2026.12.08', release)),
