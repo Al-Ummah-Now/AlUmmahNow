@@ -497,3 +497,48 @@ jobs:
             ${{ env.SUITE }}/release-outcomes-encode.json
           if-no-files-found: ignore
           retention-days: 30
+
+  # Owner rule 2026-12-14: "dont block on vendor issues". A test Bunny degraded (it never started or
+  # finished an encode in time, or kept losing a just-created upload) is skipped and does not block
+  # the release (apps/web/e2e/release/vendor-rules.ts), but it is flagged: one issue per target,
+  # "Bunny <env> encode degraded", rewritten with each run's numbers and closed by a full run
+  # without any. It never fails: the gate is the suite's own result.
+  vendor-report:
+    name: Flag Bunny degradation (${{ inputs.env || 'qa' }})
+    needs: release-e2e
+    if: always() && needs.release-e2e.result != 'cancelled' && needs.release-e2e.result != 'skipped'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # A report, not a gate: a GitHub hiccup here must not fail the release (the script itself exits 0)
+    continue-on-error: true
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/ci
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      # Both parts' outcome files (scanned for secrets before upload)
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-outcomes-${{ inputs.env || 'qa' }}*
+          merge-multiple: true
+          path: outcomes
+        continue-on-error: true # none at all: nothing to say about Bunny (the gate already failed)
+
+      - name: Open, update or close the Bunny degradation issue
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          E2E_ENV: ${{ inputs.env || 'qa' }}
+          # Only a run of the whole suite may close the issue (a spec run by hand proves too little)
+          FULL: ${{ (github.event_name != 'workflow_dispatch' || inputs.spec == '') && '1' || '' }}
+        run: >-
+          node --experimental-strip-types --no-warnings scripts/ci/vendor-degraded-issue.ts
+          --env "$E2E_ENV" --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" ${FULL:+--full}
+          outcomes/release-outcomes.json outcomes/release-outcomes-shared-state.json outcomes/release-outcomes-encode.json

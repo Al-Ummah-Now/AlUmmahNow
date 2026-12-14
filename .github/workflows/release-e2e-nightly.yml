@@ -25,6 +25,7 @@ jobs:
     permissions:
       contents: write # release-e2e.yml's qa-global lock is a git ref
       actions: read
+      issues: write # release-e2e.yml's vendor-report job (Bunny degradation issue)
     uses: ./.github/workflows/release-e2e.yml
     with:
       env: qa

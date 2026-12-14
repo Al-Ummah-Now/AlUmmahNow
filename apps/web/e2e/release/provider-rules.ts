@@ -8,8 +8,16 @@ export const SLOW_MS = 15_000;
 
 export interface ProviderEvent {
   at: number;
-  kind: 'gateway' | 'slow' | 'no-answer';
+  /** lost-upload: Bunny said a just-created upload is gone (vendor-rules.ts isBunnyLostUpload) */
+  kind: 'gateway' | 'slow' | 'no-answer' | 'lost-upload';
   detail: string;
+  /** Bunny's trouble (its hosts, or our TUS proxy relaying it), not ours: vendor-rules.ts troubleIsVendor */
+  vendor?: boolean;
+}
+
+/** Whether an answer from `host` for `path` with `status` is Bunny's trouble rather than ours. */
+export function isVendorAnswer(host: string, path: string, status: number): boolean {
+  return isBunnyHost(host) || (status === 423 && /\/api\/videos\/tus\//.test(path));
 }
 
 /** Bunny's hosts (Stream API, TUS, CDN pull zones). */
@@ -49,7 +57,7 @@ export function isTimeout(error: unknown): boolean {
  * - skip: attempt 2 failed the same way and the provider was measurably in trouble meanwhile (#929).
  */
 export function decideAfterFailure(index: number, error: unknown, trouble: readonly ProviderEvent[]): 'fail' | 'retry' | 'skip' {
-  const retryable = isTimeout(error) || trouble.some((e) => e.kind === 'gateway');
+  const retryable = isTimeout(error) || trouble.some((e) => e.kind === 'gateway' || e.kind === 'lost-upload');
   if (!retryable) return 'fail';
   if (index === 1) return 'retry';
   return trouble.length > 0 ? 'skip' : 'fail';

@@ -38,8 +38,9 @@ import { expect, test as base, type Browser, type BrowserContext, type Page } fr
 import { releaseEnv, target } from './targets';
 import { apiFetch, createProfile, signInAgain, signUpOnWeb, type Locale, type WebUser } from './web-session';
 import { grantCreatorTier, setCreatorTier } from './creator-tier';
-import { encoding, untilEncoded } from './encode';
+import { bunnyProbe, skipVendorDegraded, untilEncoded } from './encode';
 import { isProviderUploadFailure } from './provider-rules';
+import { isBunnyLostUpload } from './vendor-rules';
 import { isRunUserEmail, runId } from '../test-utils/run-users';
 
 const FIXTURES = path.join(__dirname, '..', 'test-fixtures');
@@ -148,15 +149,6 @@ export async function sessionRefreshToken(context: BrowserContext): Promise<stri
   } catch {
     return undefined; // not JSON
   }
-}
-
-/** A video's upload status as its owner sees it (undefined when the owner is unknown or the call fails). */
-export async function ownerUploadStatus(id: string, owner: Pick<WebUser, 'accessToken'> | null): Promise<string | undefined> {
-  if (!owner) return undefined;
-  const res = await apiFetch(owner, `/api/videos/${id}`, { cache: 'no-store', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }).catch(() => null);
-  if (!res?.ok) return undefined;
-  const body = (await res.json().catch(() => ({}))) as { uploadStatus?: string; result?: { uploadStatus?: string } };
-  return body.result?.uploadStatus ?? body.uploadStatus;
 }
 
 /**
@@ -286,9 +278,15 @@ export function recordResource(kind: 'video' | 'channel' | 'provider-retry', id:
 
 const SLOW_ENCODE_ISSUE = 'https://github.com/Al-Ummah-Now/AlUmmahNow/issues/929';
 
-/** Bunny failed an upload twice (createVideo): a provider slowdown, not a product failure. */
+/**
+ * An upload failed twice (createVideo). `vendor`: Bunny lost it or did not answer (vendor-rules.ts,
+ * not blocking); otherwise our proxy or edge answered a 5xx twice, which is ours.
+ */
 export class ProviderUploadError extends Error {
   override name = 'ProviderUploadError';
+  constructor(message: string, readonly vendor: boolean) {
+    super(message);
+  }
 }
 
 const inTest = (): boolean => {
@@ -401,6 +399,7 @@ export class DataScope {
     // Bunny trouble on the upload (its 503s, a fresh upload it says is gone) gets one more try with a
     // new video; the first is deleted. A second one is a provider slowdown (#929); our errors fail.
     let id = '';
+    const started = Date.now();
     for (let attempt = 1; ; attempt++) {
       const upload = await this.initiateVideo(user, channelId, { title, size: bytes.length, isPublic: opts.isPublic ?? true });
       id = upload.id;
@@ -417,10 +416,16 @@ export class DataScope {
         await apiFetch(user, path, { method: 'DELETE', headers: { channelId }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }).catch(() => undefined);
       }
       if (attempt === 2) {
-        const reason = `Bunny upload failed twice. ${answer}: ${failure.body.slice(0, 200)} (${SLOW_ENCODE_ISSUE})`;
-        // In a test or hook: skip it, like a slow encode. In the global setup: the caller decides (run-videos.ts)
-        if (inTest()) base.skip(true, reason);
-        throw new ProviderUploadError(reason);
+        // Bunny losing the upload again (#2543 re-created it once) or not answering (the proxy's 423) is
+        // the vendor's: not blocking. Our proxy or edge answering 5xx twice is ours: a failure.
+        const vendor = isBunnyLostUpload(failure.status, failure.body) || failure.status === 423;
+        const reason = `${vendor ? 'Bunny upload' : 'Upload'} failed twice. ${answer}: ${failure.body.slice(0, 200)} (${SLOW_ENCODE_ISSUE})`;
+        // In a test or hook: skip it (vendor) or fail. In the global setup: the caller decides (run-videos.ts)
+        if (inTest()) {
+          if (!vendor) throw new Error(reason);
+          skipVendorDegraded({ provider: 'bunny', what: `the upload of "${title}"`, kind: 'upload-lost', waitedS: Math.round((Date.now() - started) / 1000), videos: [{ id }], detail: answer });
+        }
+        throw new ProviderUploadError(reason, vendor);
       }
       console.warn(`[builders] ${answer} (${failure.body.slice(0, 120)}): uploading "${title}" again as a new video`);
       // The workflow's Bunny upload cap allows one more upload per recorded retry (release-e2e.yml)
@@ -526,7 +531,11 @@ export class DataScope {
     const ready = () => expect.poll(status, { message: `"${title}" never became ready`, timeout: onLocalStack() ? 60000 : 9 * 60000, intervals: [1000, 2000, 5000] }).toBe('ready');
     if (onLocalStack()) return ready();
     const asOwner = owner ?? (this.uploader.has(id) ? () => this.freshSession(this.uploader.get(id)!) : undefined);
-    await untilEncoded(`"${title}"`, ready, async () => encoding((await status()) ?? (asOwner ? await ownerUploadStatus(id, await asOwner()) : undefined)));
+    // Bunny's live state, asked as the owner (only the owner may read upload-status); no owner: unproven, ours
+    await untilEncoded(`"${title}"`, ready, async () => {
+      const who = asOwner ? await asOwner() : null;
+      return who ? bunnyProbe(who, id) : [];
+    });
   }
 
   /** The user with a fresh access token (refreshed with the session this scope keeps for them, if any). */

@@ -19,6 +19,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, statSync, w
 import * as os from 'os';
 import * as path from 'path';
 import { DataScope, ProviderUploadError, recordResource, refreshUser, type CreatedVideo } from './builders';
+import { skipVendorDegraded } from './encode';
 import { releaseEnv } from './targets';
 import type { WebUser } from './web-session';
 
@@ -39,6 +40,8 @@ export interface RunVideos {
    * (builders.ts ProviderUploadError): the specs that need them skip with this reason (#929).
    */
   unavailable?: string;
+  /** The upload failure was Bunny's (vendor-rules.ts): the specs skip without blocking */
+  unavailableVendor?: boolean;
 }
 
 interface RunOwner {
@@ -138,7 +141,14 @@ export async function runVideosReady(): Promise<RunVideos> {
   const set = runVideos();
   if (!set) throw new Error('runVideosReady: this run has no shared videos (E2E_SHARED_RUN_VIDEOS is not 1)');
   // Bunny could not take the clips (a provider slowdown, #929): nothing to wait for or play
-  if (set.unavailable) test.skip(true, `the run's shared videos could not be uploaded: ${set.unavailable}`);
+  if (set.unavailable) {
+    if (set.unavailableVendor) {
+      skipVendorDegraded({ provider: 'bunny', what: "the run's shared clips", kind: 'upload-lost', waitedS: 0, videos: [], detail: set.unavailable.slice(0, 200) });
+    }
+    // Our proxy or edge failed the uploads: the gate blocks on this (encode-timeout), it is ours
+    test.info().annotations.push({ type: 'encode-timeout', description: `the run's shared clips could not be uploaded: ${set.unavailable.slice(0, 200)}` });
+    test.skip(true, `the run's shared videos could not be uploaded: ${set.unavailable}`);
+  }
   allReady ??= Promise.all(RUN_VIDEO_CLIPS.map((clip) => new DataScope().waitReady(set.videos[clip].id, set.videos[clip].title, runOwner))).then(() => undefined);
   try {
     await allReady;
@@ -180,9 +190,10 @@ export default async function globalSetup(): Promise<void | (() => Promise<void>
   } catch (error) {
     await scope.cleanup();
     if (!(error instanceof ProviderUploadError)) throw error;
-    // Bunny failed the upload twice: the run goes on, and the specs that need these clips skip (#929)
+    // The upload failed twice: the run goes on, and the specs that need these clips skip; the
+    // gate blocks on it unless Bunny was the cause (vendor-rules.ts)
     console.warn(`[run-videos] ${error.message}`);
-    writeRunVideos({ channelId: '', videos: {} as Record<RunVideoClip, CreatedVideo>, unavailable: error.message });
+    writeRunVideos({ channelId: '', videos: {} as Record<RunVideoClip, CreatedVideo>, unavailable: error.message, unavailableVendor: error.vendor });
     return;
   } finally {
     await browser.close();
