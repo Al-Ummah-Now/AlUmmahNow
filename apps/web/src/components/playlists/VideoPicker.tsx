@@ -178,7 +178,7 @@ export default function VideoPicker({ channelId, selected, onChange, excludeIds,
   ];
 
   return (
-    <div className="pl-picker space-y-3" data-testid="video-picker">
+    <div className="pl-picker @container space-y-3" data-testid="video-picker">
       <p className={`text-sm ${MUTED}`}>{p.pickerHelp}</p>
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -253,7 +253,7 @@ export default function VideoPicker({ channelId, selected, onChange, excludeIds,
           <button type="button" className="b b-secondary b-sm" onClick={() => void load(cursors[pageIndex] ?? null)}>{p.tryAgain}</button>
         </div>
       ) : loading && !page ? (
-        <ul className="grid gap-2 sm:grid-cols-2" aria-busy="true" aria-label={p.loadingVideos}>
+        <ul className="grid gap-2 @2xl:grid-cols-2" aria-busy="true" aria-label={p.loadingVideos}>
           {Array.from({ length: 6 }, (_, i) => (
             <li key={i} className="flex items-center gap-3 p-2"><span className="sk h-12 w-20 flex-none" /><span className="sk h-4 flex-1" /></li>
           ))}
@@ -264,7 +264,7 @@ export default function VideoPicker({ channelId, selected, onChange, excludeIds,
           <p>{debounced || format !== 'all' ? p.noMatches : p.noChannelVideos}</p>
         </div>
       ) : (
-        <ul className={`grid gap-1 sm:grid-cols-2 ${loading ? 'opacity-60' : ''}`} aria-busy={loading} data-testid="picker-list">
+        <ul className={`grid gap-1 @2xl:grid-cols-2 ${loading ? 'opacity-60' : ''}`} aria-busy={loading} data-testid="picker-list">
           {page?.videos.map((video) => {
             const title = localTitle(video, lang);
             const inPlaylist = excludeIds?.has(video.id) ?? false;
@@ -300,7 +300,7 @@ export default function VideoPicker({ channelId, selected, onChange, excludeIds,
                     {duration && <span className="pl-dur">{duration}</span>}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className={`line-clamp-2 text-sm font-medium ${TEXT}`} dir="auto"><Highlight text={title} query={debounced} /></span>
+                    <span className={`line-clamp-2 text-sm font-medium ${TEXT}`} dir="auto" data-testid="picker-video-title"><Highlight text={title} query={debounced} /></span>
                     <span className="mt-1 flex flex-wrap gap-1">
                       {video.isShort && <span className="bdg bdg-ok">{p.shortBadge}</span>}
                       {video.isPublic === false && <span className="bdg pl-bdg-muted">{t.playlist.privateLabel}</span>}
