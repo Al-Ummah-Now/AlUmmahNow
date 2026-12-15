@@ -83,7 +83,9 @@ for (const locale of ['en', 'ar'] as const) {
       const before = await team.inputValue();
       await team.fill('ABC');
       await expect(page.getByTestId('mobile-apps-unsaved-apple')).toBeVisible();
-      await pressTab(page, 'android');
+      await pressTab(page, 'attestation');
+      const clients = page.getByTestId('mobile-apps-enforce-clients');
+      await clients.fill(`${await clients.inputValue()}\ne2e-client`);
       await pressTab(page, 'files');
       await page.getByTestId('mobile-apps-save').click();
       // Opened on the tab with the problem, its field marked and focused, the tab marked
@@ -93,11 +95,15 @@ for (const locale of ['en', 'ar'] as const) {
       await expect(team).toBeFocused();
       await expect(page.getByTestId('mobile-apps-problem-apple')).toBeVisible();
       await expect(page.getByTestId('mobile-apps-save-error')).toBeVisible();
+      // The other edited tab keeps its mark: in the row, or on More when it does not fit (phones)
+      if (await page.getByTestId('mobile-apps-tab-attestation').isVisible()) await expect(page.getByTestId('mobile-apps-unsaved-attestation')).toBeVisible();
+      else await expect(page.getByTestId('mobile-apps-unsaved-more')).toBeVisible();
       // Nothing was saved: Discard puts the saved value back and the marks go
       await page.getByRole('button', { name: locale === 'ar' ? 'تجاهل التغييرات' : 'Discard changes' }).click();
       await expect(team).toHaveValue(before);
       await expect(page.getByTestId('mobile-apps-problem-apple')).toHaveCount(0);
       await expect(page.getByTestId('mobile-apps-unsaved-apple')).toHaveCount(0);
+      await expect(page.locator('[data-testid^="mobile-apps-unsaved-"]')).toHaveCount(0);
     });
   });
 }

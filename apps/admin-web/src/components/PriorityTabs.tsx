@@ -71,6 +71,11 @@ interface PriorityTabsProps {
   onSelect?: (id: string) => void;
   /** Buttons that set a list's filters (a view in the URL): the current one says aria-current, as a link does */
   currentButtons?: boolean;
+  /**
+   * A mark after "More" from the ids of the tabs now in its menu, so a tab's own mark (unsaved changes, a value to
+   * fix) still shows when the tab does not fit in the row
+   */
+  moreExtra?: (menuIds: readonly string[]) => ReactNode;
 }
 
 /**
@@ -105,7 +110,7 @@ export function fitItems(widths: number[], gap: number, available: number, moreW
   return current >= 0 && widths[current] + gap + moreWidth <= available + 0.5 ? [current] : [];
 }
 
-export function PriorityTabs({ tabs, label, tabClassName, currentClassName, idleClassName, className = '', rowClassName = '', testId, tabTestIdPrefix, onSelect, currentButtons = false }: PriorityTabsProps) {
+export function PriorityTabs({ tabs, label, tabClassName, currentClassName, idleClassName, className = '', rowClassName = '', testId, tabTestIdPrefix, onSelect, currentButtons = false, moreExtra }: PriorityTabsProps) {
   const { t, locale, dir } = useLanguage();
   const navRef = useRef<HTMLElement>(null);
   const rowRef = useRef<HTMLUListElement>(null);
@@ -329,6 +334,8 @@ export function PriorityTabs({ tabs, label, tabClassName, currentClassName, idle
             data-testid={testId ? `${testId}-more` : undefined}
           >
             {t('common.moreTabs')}
+            {/* Measured with every tab's mark (the widest it can be), shown with the menu's own */}
+            {moreExtra?.((measuring ? tabs : menuTabs).map((tab) => tab.id))}
             <svg data-help-exempt="inside the labelled More button" aria-hidden="true" viewBox="0 0 24 24" className={`h-4 w-4 transition-transform ${open ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
           </button>
           {open && menuTabs.length > 0 && (
