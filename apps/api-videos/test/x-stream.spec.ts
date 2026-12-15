@@ -79,7 +79,12 @@ describe('which file X gets', () => {
 		const target = await resolveXStream(env as never, video() as never, NOW);
 		assert.equal(target.kind, 'bunny');
 		if (target.kind !== 'bunny') return;
-		assert.match(target.url, new RegExp(`^https://${BUNNY_HOST}/bcdn_token=[^&]+&expires=${target.expires}&token_path=[^/]+/${ID}/play_720p\\.mp4$`));
+		// Parsed, not a regex built from the host name
+		const signed = new URL(target.url);
+		assert.equal(signed.origin, `https://${BUNNY_HOST}`);
+		assert.match(signed.pathname, /^\/bcdn_token=[^&/]+&expires=\d+&token_path=[^/]+\//);
+		assert.ok(signed.pathname.includes(`&expires=${target.expires}&`));
+		assert.ok(signed.pathname.endsWith(`/${ID}/play_720p.mp4`));
 		assert.ok(target.expires - NOW >= 6 * 3600, 'the signed URL outlives every cached answer');
 		assert.equal(xStreamCacheControl(target, NOW), 'public, max-age=300');
 	});
@@ -186,12 +191,12 @@ describe('an MP4 the remux could not make', () => {
 			await applyMp4Event(env as never, { videoId: ID, jobId: 'j1', rev: REV, access: 'pub', type: 'failed', at: 't', error: 'ffmpeg exited 1' }, ctx as never);
 			await Promise.all(waits);
 			const opened = JSON.stringify(items);
-			assert.match(opened, new RegExp(mp4NeedsActionKey(ID)));
-			assert.match(opened, new RegExp(MP4_RETRY_PATH.replace(/\//g, '\\/')));
+			assert.ok(opened.includes(mp4NeedsActionKey(ID)));
+			assert.ok(opened.includes(MP4_RETRY_PATH));
 			items.length = 0;
 			assert.deepEqual(await applyMp4Event(env as never, { videoId: ID, jobId: 'j2', rev: REV, access: 'pub', type: 'ready', at: 't', mp4: MP4 }, ctx as never), { applied: true });
 			await Promise.all(waits);
-			assert.match(JSON.stringify(items), new RegExp(mp4NeedsActionKey(ID)));
+			assert.ok(JSON.stringify(items).includes(mp4NeedsActionKey(ID)));
 		} finally {
 			restore();
 		}
