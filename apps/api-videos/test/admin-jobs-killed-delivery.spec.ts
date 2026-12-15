@@ -152,11 +152,17 @@ describe('duplicate scan over a video whose media kills the worker', () => {
 			return Promise.race([killed, deliver(scanEnv, body, attempts, runDuplicateScanStep as never, base.onFailed)]);
 		};
 		const jobOf = (body: unknown) => (body as { payload: { jobId: string } }).payload.jobId;
-		/** The reconciliation: video-a's first delivery is killed, the next leaves its media out; then video-b. */
+		/**
+		 * The reconciliation: video-a's first delivery is killed and the next reads on from its last slice; killed again
+		 * at the same point, the delivery after that leaves its media out; then video-b.
+		 */
 		const reconcile = async () => {
 			const first = env.ADMIN_JOBS_QUEUE.sent.shift()!.body;
 			assert.equal(await step(1, first), 'killed');
 			assert.equal(await step(2, first), 'ack');
+			const again = env.ADMIN_JOBS_QUEUE.sent.shift()!.body;
+			assert.equal(await step(1, again), 'killed');
+			assert.equal(await step(2, again), 'ack');
 			const others: unknown[] = [];
 			for (let i = 0; i < 5 && env.ADMIN_JOBS_QUEUE.sent.length; i++) {
 				const body = env.ADMIN_JOBS_QUEUE.sent.shift()!.body;
@@ -176,7 +182,7 @@ describe('duplicate scan over a video whose media kills the worker', () => {
 		const { status, media, reconcile, evidence } = await scanSetup();
 		const others = await reconcile();
 		assert.deepEqual([(await status()).status, (await status()).result?.processed], ['succeeded', 2]);
-		assert.equal(media.reads, 2, 'each original was opened once');
+		assert.equal(media.reads, 3, "video-b's original was opened once, video-a's once more from its last slice");
 		assert.deepEqual(await evidence(), [
 			['video-a', 'fp-video-a', false], // not marked as read: its own job reads it
 			['video-b', 'fp-video-b', true],
@@ -198,6 +204,10 @@ describe('duplicate scan over a video whose media kills the worker', () => {
 		// The read completes on a later delivery
 		media.killsVideoA = false;
 		assert.equal(await step(3, body), 'ack');
+		// One bounded read per delivery: the rest of its media in the next ones
+		for (let next = env.ADMIN_JOBS_QUEUE.sent.shift(); next; next = env.ADMIN_JOBS_QUEUE.sent.shift()) {
+			if (jobOf(next.body) === own.id) assert.equal(await step(1, next.body), 'ack');
+		}
 		assert.equal((await getJob(env as never, own.id))!.status, 'succeeded');
 		assert.deepEqual(await evidence(), [
 			['video-a', 'fp-video-a', true],

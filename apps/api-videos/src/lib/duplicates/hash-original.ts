@@ -2,44 +2,63 @@ import {
   originalManifestKey, originalPrefix, partsFromKeys, planOriginalRange, withStorageRetry,
   type OriginalManifest,
 } from '@al-ummah/shared-types';
-
-interface OriginalHash {
-  uploadId: string;
-  sizeBytes: number;
-  sha256: string;
-}
-
-type DigestStream = WritableStream<Uint8Array> & { digest: Promise<ArrayBuffer> };
-type DigestStreamConstructor = new (algorithm: string) => DigestStream;
+import { isSha256State, ResumableSha256, type Sha256State } from './resumable-sha256';
 
 /**
- * A pass-through that fails unless exactly `length` bytes go through it. In Workers it is the native
- * FixedLengthStream, so R2 → length check → DigestStream is piped by the runtime outside JavaScript: a
- * JS TransformStream here ran code for every chunk of a multi-gigabyte original, CPU the hash itself
- * does not need. Elsewhere (Node tests) a counting TransformStream does the same check.
+ * Bytes one delivery hashes at most. Hashing a whole original of several gigabytes in one delivery was cut off by
+ * the worker's limits on every attempt (production 2026-12-15), so a file is hashed in slices of this size, one per
+ * delivery, and the SHA-256 state between them is kept in the job. A multiple of 64 (a SHA-256 block).
  */
-export function exactLength(length: number): TransformStream<Uint8Array, Uint8Array> {
-  const Fixed = (globalThis as { FixedLengthStream?: new (length: number) => TransformStream<Uint8Array, Uint8Array> }).FixedLengthStream;
-  if (typeof Fixed === 'function') return new Fixed(length);
-  let read = 0;
-  return new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, controller) {
-      read += chunk.byteLength;
-      if (read > length) throw new Error('Original part length changed');
-      controller.enqueue(chunk);
-    },
-    flush() {
-      if (read !== length) throw new Error('Original part length changed');
-    },
-  });
+export const MEDIA_SLICE_BYTES = 64 * 1024 * 1024;
+
+/** Where a sliced hash got to: the object it reads, pinned by its etag, and the SHA-256 state after `offset` bytes. */
+export interface HashProgress {
+  key: string;
+  etag: string;
+  size: number;
+  offset: number;
+  state: Sha256State;
 }
 
-/** Read the same byte ranges the media worker serves, hashing overlaps exactly once. */
-export async function hashStoredOriginal(
-  bucket: R2Bucket,
-  videoId: string,
-  Digest = (crypto as unknown as { DigestStream: DigestStreamConstructor }).DigestStream,
-): Promise<OriginalHash | null> {
+export type SliceResult = { done: true; sha256: string; sizeBytes: number } | { done: false; progress: HashProgress };
+
+export function isHashProgress(value: unknown): value is HashProgress {
+  const progress = value as HashProgress | null;
+  return !!progress && typeof progress.key === 'string' && typeof progress.etag === 'string' &&
+    Number.isSafeInteger(progress.size) && Number.isSafeInteger(progress.offset) && progress.offset > 0 &&
+    progress.offset < progress.size && isSha256State(progress.state) && progress.state.bytes === progress.offset;
+}
+
+export function sliceBytes(configured: unknown): number {
+  const value = Number(configured);
+  return Number.isSafeInteger(value) && value >= 64 && value % 64 === 0 ? value : MEDIA_SLICE_BYTES;
+}
+
+/** Feeds `length` bytes of a body into the hash; fails unless exactly that many come. */
+export async function hashBody(body: ReadableStream<Uint8Array>, length: number, hash: ResumableSha256): Promise<void> {
+  const reader = body.getReader();
+  let read = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    read += value.byteLength;
+    if (read > length) {
+      await reader.cancel().catch(() => undefined);
+      throw new Error('Stored media length changed');
+    }
+    hash.update(value);
+  }
+  if (read !== length) throw new Error('Stored media length changed');
+}
+
+/**
+ * Hashes the next slice of a video's kept original: the same byte ranges the media worker serves, overlaps once.
+ * `progress` is what the slice before it returned. A changed original (another manifest etag) starts over.
+ * Null: no original is kept.
+ */
+export async function hashOriginalSlice(
+  bucket: R2Bucket, videoId: string, progress: HashProgress | undefined, maxBytes = MEDIA_SLICE_BYTES,
+): Promise<SliceResult | null> {
   const key = originalManifestKey(videoId);
   const object = await withStorageRetry('get', () => bucket.get(key));
   if (!object) return null;
@@ -47,6 +66,7 @@ export async function hashStoredOriginal(
   if (!Number.isSafeInteger(manifest.size) || manifest.size <= 0 || !manifest.uploadId) {
     throw new Error('Invalid original manifest');
   }
+  const from = progress && progress.key === key && progress.etag === object.etag && progress.size === manifest.size ? progress : undefined;
   let parts = partsFromKeys(manifest.partIndex ?? [], videoId, manifest.uploadId);
   if (parts.length !== manifest.parts || !parts.length) {
     const objects: { key: string; size: number }[] = [];
@@ -59,30 +79,23 @@ export async function hashStoredOriginal(
     } while (cursor);
     parts = partsFromKeys(objects, videoId, manifest.uploadId);
   }
-  const ranges = planOriginalRange(parts, 0, manifest.size - 1);
+  const offset = from?.offset ?? 0;
+  const end = Math.min(manifest.size, offset + maxBytes) - 1;
+  const ranges = planOriginalRange(parts, offset, end);
   const bytes = ranges.reduce((total, range) => total + range.to - range.from + 1, 0);
-  if (bytes !== manifest.size) throw new Error('Original parts do not cover the file');
+  if (bytes !== end - offset + 1) throw new Error('Original parts do not cover the file');
 
-  const stream = new Digest('SHA-256');
-  // Aborting a digest rejects its result independently of the pipe.
-  void stream.digest.catch(() => undefined);
-  try {
-    for (const range of ranges) {
-      const length = range.to - range.from + 1;
-      const part = await withStorageRetry('get', () => bucket.get(range.key, {
-        range: { offset: range.from, length },
-      }));
-      if (!part) throw new Error('Original part is missing');
-      await part.body.pipeThrough(exactLength(length)).pipeTo(stream, { preventClose: true });
-    }
-    await stream.close();
-    const digest = await stream.digest;
-    const current = await withStorageRetry('head', () => bucket.head(key));
-    if (current?.etag !== object.etag) throw new Error('Original changed while hashing');
-    const sha256 = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
-    return { uploadId: manifest.uploadId, sizeBytes: bytes, sha256 };
-  } catch (error) {
-    await stream.abort(error).catch(() => undefined);
-    throw error;
+  const hash = new ResumableSha256(from?.state);
+  for (const range of ranges) {
+    const length = range.to - range.from + 1;
+    const part = await withStorageRetry('get', () => bucket.get(range.key, { range: { offset: range.from, length } }));
+    if (!part) throw new Error('Original part is missing');
+    await hashBody(part.body, length, hash);
   }
+  if (end + 1 < manifest.size) {
+    return { done: false, progress: { key, etag: object.etag, size: manifest.size, offset: end + 1, state: hash.save() } };
+  }
+  const current = await withStorageRetry('head', () => bucket.head(key));
+  if (current?.etag !== object.etag) throw new Error('Original changed while hashing');
+  return { done: true, sha256: hash.hex(), sizeBytes: manifest.size };
 }

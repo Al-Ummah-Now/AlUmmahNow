@@ -1,9 +1,8 @@
 import { isVideoReady, isVideoRemoved, type VideoObject, type VideoR2State, type VideoVisibilityFields } from '@al-ummah/shared-types';
 import { hex, sha256 } from '../attestation/encoding';
-import { hashStoredOriginal } from './hash-original';
 import type { DuplicateEvidence } from './evidence';
 import { indexExactDuplicateGroups } from './group-index';
-import { perceptualEvidence, renditionEvidence, type DuplicateMediaEnv } from './media-evidence';
+import type { DuplicateMediaEnv } from './media-evidence';
 
 export type EvidenceVideo = VideoObject & VideoVisibilityFields & {
   abandoned?: unknown;
@@ -21,6 +20,18 @@ interface EvidenceRow {
 interface EvidenceEnv extends DuplicateMediaEnv {
   SEARCH_DB: D1Database;
   MEDIA_ORIGINALS?: R2Bucket;
+}
+
+/**
+ * The reads of a video's media, asked for only when the stored evidence cannot be reused. The scan job gives one
+ * bounded read per delivery (scan-media.ts): a read it has not finished yet throws, and the job continues it in the
+ * next delivery, where this runs again and gets the finished ones back from the job.
+ */
+export interface EvidenceMedia {
+  /** SHA-256 of the kept original, or null when none is kept */
+  digest(): Promise<string | null>;
+  visual(): Promise<Pick<DuplicateEvidence, 'thumbnailHash' | 'keyframeHashes'>>;
+  rendition(): Promise<DuplicateEvidence['rendition']>;
 }
 
 function importIdentity(video: EvidenceVideo): string | undefined {
@@ -43,10 +54,11 @@ export function eligibleDuplicateVideo(video: EvidenceVideo): boolean {
 
 /**
  * Refresh active metadata while reusing a digest tied to the current upload round.
- * `readMedia: false` uses only stored evidence and metadata (the media could not be read within a worker's limits);
+ * `media: null` uses only stored evidence and metadata (the media could not be read within a worker's limits);
  * the visual revision is then left out, so a later scan reads the media again.
  */
-export async function indexDuplicateEvidence(env: EvidenceEnv, video: EvidenceVideo, inputRevision: string, readMedia = true): Promise<DuplicateEvidence | null> {
+export async function indexDuplicateEvidence(env: EvidenceEnv, video: EvidenceVideo, inputRevision: string, media: EvidenceMedia | null): Promise<DuplicateEvidence | null> {
+  const readMedia = media !== null;
   const db = env.SEARCH_DB;
   const channelId = video.channelId;
   if (!channelId || !eligibleDuplicateVideo(video)) {
@@ -60,7 +72,7 @@ export async function indexDuplicateEvidence(env: EvidenceEnv, video: EvidenceVi
   const unchangedSource = cached?.source_revision === sourceRevision;
   const digest = unchangedSource && cached?.content_hash
     ? cached.content_hash
-    : (readMedia && env.MEDIA_ORIGINALS && await hashStoredOriginal(env.MEDIA_ORIGINALS, video.id) || null)?.sha256;
+    : (media ? await media.digest() : null) ?? undefined;
   const durationSeconds = activeDuration(video.duration);
   const visualRevision = JSON.stringify([video.r2?.rev ?? null, video.thumbnailUrl, durationSeconds]);
   const previous = unchangedSource && cached?.evidence_json
@@ -68,9 +80,9 @@ export async function indexDuplicateEvidence(env: EvidenceEnv, video: EvidenceVi
   const visualKept = previous?.visualRevision === visualRevision;
   const visual = visualKept ? {
     thumbnailHash: previous.thumbnailHash, keyframeHashes: previous.keyframeHashes,
-  } : readMedia ? await perceptualEvidence(env, video) : {};
+  } : media ? await media.visual() : {};
   const rendition = digest ? undefined : visualKept
-    ? previous.rendition : readMedia ? await renditionEvidence(env, video) : undefined;
+    ? previous.rendition : media ? await media.rendition() : undefined;
   const evidence: DuplicateEvidence = {
     contentHash: digest || undefined,
     importSource: importIdentity(video),
