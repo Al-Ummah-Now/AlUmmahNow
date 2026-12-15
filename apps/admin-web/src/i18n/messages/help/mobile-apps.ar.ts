@@ -9,8 +9,8 @@ const mobileApps: DeepStringRecord<typeof en> = {
   },
   items: {
     apple: {
-      label: 'Apple (آيفون وآيباد وماك)',
-      tip: 'معرّف فريق Apple ومعرّفات حزم التطبيقات، وApp Clip، وApp Attest. منها يُبنى ملف apple-app-site-association.',
+      label: 'آبل (آيفون وآيباد وماك)',
+      tip: 'معرّف فريق آبل ومعرّفات حزم التطبيقات، وApp Clip، وApp Attest. منها يُبنى ملف apple-app-site-association.',
       body: 'لا يقدّم الموقع ملف apple-app-site-association حتى يُضبط معرّف الفريق، فتُفتح الروابط في المتصفح لا في التطبيق.',
     },
     android: {
@@ -30,7 +30,7 @@ const mobileApps: DeepStringRecord<typeof en> = {
     },
     files: {
       label: 'ما يقدّمه موقع المرئيات',
-      tip: 'الملفان اللذان ينشرهما موقع المرئيات من قيم Apple وأندرويد، كما هما الآن.',
+      tip: 'الملفان اللذان ينشرهما موقع المرئيات من قيم آبل وأندرويد، كما هما الآن.',
       body: 'لا تُفتح روابط التطبيقات في التطبيق إلا متى أدرجته هذه الملفات. ويفتح اسم كل ملف الملف المنشور.',
     },
     'short-links': {

@@ -103,7 +103,7 @@ describe('related settings links land on the right tab (both ways)', () => {
 
 const VALID: MobileAppsSettings = {
   apple: { teamId: 'ABCDE12345', apps: [{ role: 'viewer', bundleId: 'net.alummahnow.viewer' }], appClipBundleId: '', appAttest: { enabled: false, environment: 'production' } },
-  android: { apps: [{ role: 'viewer', packageName: 'net.alummahnow.viewer', sha256Fingerprints: [] }], playIntegrity: { enabled: false, cloudProjectNumber: '' } },
+  android: { apps: [{ role: 'viewer', packageName: 'net.alummahnow.app', sha256Fingerprints: [] }], playIntegrity: { enabled: false, cloudProjectNumber: '' } },
   attestation: { enforceClientIds: [] },
 };
 
@@ -135,7 +135,7 @@ describe('unsaved and problem marks', () => {
     assert.deepEqual(problemPaths(VALID), []);
     const bad: MobileAppsSettings = {
       ...VALID,
-      android: { ...VALID.android, apps: [{ role: 'viewer', packageName: 'net.alummahnow.viewer', sha256Fingerprints: ['nope'] }] },
+      android: { ...VALID.android, apps: [{ role: 'viewer', packageName: 'net.alummahnow.app', sha256Fingerprints: ['nope'] }] },
     };
     assert.deepEqual(tabsWithProblems(problemPaths(bad)), ['android']);
   });
@@ -170,6 +170,25 @@ describe('tab labels (en + ar)', () => {
       assert.ok(value.trim(), `ar ${key}`);
       assert.doesNotMatch(value, /[0-9,]/, `ar ${key}`);
     }
+  });
+
+  it('Arabic names the platforms in Arabic («آبل», «أندرويد»); only product names (Apple Developer, App Attest) stay Latin', () => {
+    const items = (ar as unknown as { relatedSettings: { items: Record<string, string> } }).relatedSettings.items;
+    const strings = {
+      tabApple: ar.mobileApps.tabApple,
+      tabAndroid: ar.mobileApps.tabAndroid,
+      appleTitle: ar.mobileApps.appleTitle,
+      androidTitle: ar.mobileApps.androidTitle,
+      teamId: ar.mobileApps.teamId,
+      filesHint: ar.mobileApps.filesHint,
+      relatedApple: items.mobileAppsApple,
+      relatedAndroid: items.mobileAppsAndroid,
+    };
+    for (const [key, value] of Object.entries(strings)) {
+      assert.doesNotMatch(String(value), /Apple(?! Developer)|Android/, `ar ${key}`);
+    }
+    assert.match(String(ar.mobileApps.tabApple), /آبل/);
+    assert.match(String(ar.mobileApps.tabAndroid), /أندرويد/);
   });
 
   it('the files hint no longer points "above" (the values are on other tabs)', () => {
