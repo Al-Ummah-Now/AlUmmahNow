@@ -13,7 +13,7 @@ const iso = (h) => new Date(now - h * 3600_000).toISOString();
 const thumb = (i) => `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${(i * 47) % 360} 60% ${i % 2 ? 80 : 25}%)"/><stop offset="1" stop-color="hsl(${(i * 47 + 90) % 360} 50% ${i % 2 ? 95 : 10}%)"/></linearGradient></defs><rect width="640" height="360" fill="url(#g)"/></svg>`;
 
 const video = (i) => ({
-  id: `v${i}`, title: i % 2 ? `تأملات في التفسير ${i}` : `Patience in hardship, part ${i}`, description: 'Sweep video',
+  id: `v${i}`, title: i % 2 ? `تأملات في التفسير ${i.toLocaleString('ar-EG')}` : `Patience in hardship, part ${i}`, description: 'Sweep video',
   thumbnailUrl: `https://img.example.test/thumb/${i}.svg`, videoUrl: '', userId: 'u2', channel: 'c1', channelId: 'c1',
   channelAvatarUrl: `https://img.example.test/avatar/${i + 7}.svg`, channelName: i % 2 ? 'قناة نور' : 'Noor Channel', channelIsVerified: i % 3 === 0,
   dateCreated: iso(i * 20), dateModified: iso(i * 20), createdAt: iso(i * 20), duration: 125 + i * 600, views: 1000 * i + 7,
@@ -35,7 +35,7 @@ const PROFILE = { id: USER, userId: USER, email: 'sweep@example.test', firstName
 // The sweep user's own channel: the channel page and the Studio pages (owner role) render it
 const CHANNEL = {
   id: 'c1', userId: USER, name: 'Noor Channel', nameLocalized: { ar: 'قناة نور' }, handle: 'noor',
-  description: 'Weekly videos on patience, gratitude and the Quran.', avatarUrl: `${base}/thumb/7.svg`, bannerUrl: `${base}/thumb/8.svg`,
+  description: 'Weekly videos on patience, gratitude and the Quran.', avatarUrl: 'https://img.example.test/thumb/7.svg', bannerUrl: 'https://img.example.test/thumb/8.svg',
   isVerified: true, isMain: true, subscriberCount: 1250, subscribersCount: 1250, videoCount: 12, videosCount: 12,
   dateCreated: iso(2000), dateModified: iso(20), createdAt: iso(2000),
 };

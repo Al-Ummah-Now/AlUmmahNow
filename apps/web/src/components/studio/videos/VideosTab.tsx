@@ -488,8 +488,9 @@ export function VideosTab({ locale, channelId, role }: Props) {
       ) : (
         <>
           {/* A long title wraps and clamps instead of widening the table past the page (#2260, like #2259) */}
-          <table className="block w-full md:table" data-testid="studio-videos-table">
-            <thead className="sr-only md:not-sr-only md:table-header-group">
+          {/* Rows stack below lg: next to the Studio sidebar a 768px window leaves the six columns too narrow */}
+          <table className="block w-full lg:table" data-testid="studio-videos-table">
+            <thead className="sr-only lg:not-sr-only lg:table-header-group">
               <tr className="border-b border-border text-start text-xs text-foreground">
                 <th className="p-2">
                   <input type="checkbox" aria-label={text.selectAll} checked={allSelected} onChange={toggleAll} className="h-5 w-5" data-testid="studio-select-all" />
@@ -502,7 +503,7 @@ export function VideosTab({ locale, channelId, role }: Props) {
                 <th className="p-2"><span className="sr-only">{text.columns.actions}</span></th>
               </tr>
             </thead>
-            <tbody className="block md:table-row-group">
+            <tbody className="block lg:table-row-group">
               {items.map((video) => {
                 // All and Needs attention mix statuses: each row acts as the list its own status lives in
                 const rowStatus = mixedView ? video.studioStatus : query.status;
@@ -514,8 +515,8 @@ export function VideosTab({ locale, channelId, role }: Props) {
                 const edit = actionHref('edit', video);
                 const shown = video.scheduledPublishDate && rowStatus === 'scheduled' ? video.scheduledPublishDate : video.dateCreated;
                 return (
-                  <tr key={video.id} data-testid="studio-video-row" className="mb-3 block rounded-md border border-border p-2 md:mb-0 md:table-row md:rounded-none md:border-0 md:border-b md:p-0">
-                    <td className="block md:table-cell md:p-2">
+                  <tr key={video.id} data-testid="studio-video-row" className="mb-3 block rounded-md border border-border p-2 lg:mb-0 lg:table-row lg:rounded-none lg:border-0 lg:border-b lg:p-0">
+                    <td className="block lg:table-cell lg:p-2">
                       <input
                         type="checkbox"
                         aria-label={text.selectVideo.replace('{title}', studioVideoTitle(video, locale))}
@@ -526,11 +527,14 @@ export function VideosTab({ locale, channelId, role }: Props) {
                         data-video-id={video.id}
                       />
                     </td>
-                    <td className="block md:table-cell md:p-2">
+                    <td className="block lg:table-cell lg:p-2">
                       <div className="flex items-center gap-3">
                         {/* No thumbnail, or one that fails to load: the placeholder tile, never the browser's broken image */}
-                        <VideoThumbnail src={video.thumbnailUrl?.trim() || null} alt="" sizes="96px" className="h-14 w-24 shrink-0 rounded"
-                          placeholder={<Play aria-hidden className="size-5 text-muted-foreground" />} />
+                        {/* Fixed box: VideoThumbnail's wrapper is w-full and would otherwise take the title's width */}
+                        <div className="h-14 w-24 shrink-0 overflow-hidden rounded" data-testid="studio-video-thumb">
+                          <VideoThumbnail src={video.thumbnailUrl?.trim() || null} alt="" sizes="96px" className="h-full"
+                            placeholder={<Play aria-hidden className="size-5 text-muted-foreground" />} />
+                        </div>
                         <div className="min-w-0 flex-1">
                           {edit && actions.includes('edit') ? (
                             <Link href={edit} onClick={() => rememberListUrl(channelId, edit)} onMouseEnter={() => router.prefetch(edit)} onFocus={() => router.prefetch(edit)} dir="auto" className="line-clamp-2 w-fit max-w-full font-medium text-foreground [overflow-wrap:anywhere] hover:underline" data-testid="studio-video-title">{studioVideoTitle(video, locale)}</Link>
@@ -570,11 +574,11 @@ export function VideosTab({ locale, channelId, role }: Props) {
                         </div>
                       </div>
                     </td>
-                    <td className="block text-sm text-muted-foreground md:table-cell md:p-2">{video.scheduledPublishDate && rowStatus === 'scheduled' ? dateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(shown)) : dateFormat.format(new Date(shown))}</td>
-                    <td className="inline-block pe-3 text-sm md:table-cell md:p-2 md:text-end"><span className="md:sr-only">{text.columns.views}: </span>{numberFmt.format(video.views ?? 0)}</td>
-                    <td className="inline-block pe-3 text-sm md:table-cell md:p-2 md:text-end"><span className="md:sr-only">{text.columns.comments}: </span>{numberFmt.format(video.commentsCount ?? 0)}</td>
-                    <td className="inline-block pe-3 text-sm md:table-cell md:p-2 md:text-end"><span className="md:sr-only">{text.columns.likes}: </span>{numberFmt.format(video.likesCount ?? 0)}</td>
-                    <td className="inline-block align-middle md:table-cell md:p-2 md:text-end">
+                    <td className="block text-sm text-muted-foreground lg:table-cell lg:p-2">{video.scheduledPublishDate && rowStatus === 'scheduled' ? dateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(shown)) : dateFormat.format(new Date(shown))}</td>
+                    <td className="inline-block pe-3 text-sm lg:table-cell lg:p-2 lg:text-end"><span className="lg:sr-only">{text.columns.views}: </span>{numberFmt.format(video.views ?? 0)}</td>
+                    <td className="inline-block pe-3 text-sm lg:table-cell lg:p-2 lg:text-end"><span className="lg:sr-only">{text.columns.comments}: </span>{numberFmt.format(video.commentsCount ?? 0)}</td>
+                    <td className="inline-block pe-3 text-sm lg:table-cell lg:p-2 lg:text-end"><span className="lg:sr-only">{text.columns.likes}: </span>{numberFmt.format(video.likesCount ?? 0)}</td>
+                    <td className="inline-block align-middle lg:table-cell lg:p-2 lg:text-end">
                       {actions.includes('processAgain') && (
                         <Button variant="outline" className="min-h-11 whitespace-normal" disabled={reprocessBusy} onClick={() => void reprocess(video.id)} data-testid="studio-video-reprocess">
                           {text.reprocess.processAgain}
