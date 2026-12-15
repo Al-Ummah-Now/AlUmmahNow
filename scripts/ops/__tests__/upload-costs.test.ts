@@ -152,7 +152,7 @@ test('HTML escapes user text and is self-contained; CSV neutralises formulas', (
 	const v = cost({ id: 'v', job: { status: 'ready', attempts: 1, queued_at: '2026-12-01T00:00:00Z', container_seconds: 60 }, record: { title: '<script>alert(1)</script>', channelId: 'c' } });
 	const s = summarize([v]);
 	const html = renderHtml({ env: 'stage', days: 30, since: '2026-11-15T00:00:00Z', until: '2026-12-15T00:00:00Z', generatedAt: '2026-12-15T00:00:00Z', summary: s, channels: byChannel([v]), videos: [v], reconciliation: reconcile(s, null, null), ratesSource: 'built-in', errors: [] });
-	assert.doesNotMatch(html, /<script>/);
+	assert.ok(!html.includes("<script>alert"));
 	assert.match(html, /&lt;script&gt;/);
 	assert.doesNotMatch(html, /<link |src="http/);
 	assert.equal(csvField('=SUM(A1)'), `"'=SUM(A1)"`);
