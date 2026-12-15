@@ -6,7 +6,7 @@ pages, and nothing on this host is indexed.
 
 | Link | Goes to |
 |---|---|
-| `/v/<videoId>` | the watch page (`/shorts/<id>` for a Short once `SHORTS_PATH` is `shorts`) |
+| `/v/<videoId>` | the watch page (`/shorts/<id>` for a Short: `SHORTS_PATH` is `shorts` everywhere since 2026-12-15) |
 | `/s/<videoId>` | the Short |
 | `/@<handle>` | the channel by handle |
 | `/c/<channelId>` | the channel |
@@ -16,8 +16,10 @@ pages, and nothing on this host is indexed.
 
 - **Language:** `?lang=ar` or `?lang=en` picks the page's language; without it the site's own default
   applies (the videos site: the viewer's saved choice, else English). Accept-Language is never read.
-  Share buttons on Arabic pages add `?lang=ar`.
-- **Kept parameters:** `t`, `list`, `index` and `utm_*`. Anything else is dropped.
+  Share buttons on Arabic pages add `?lang=ar`. A link previewer (X, WhatsApp, Telegram...) without `?lang=`
+  goes straight to the English page, which the site would pick for it anyway (no cookie): one redirect, not two.
+- **Kept parameters:** `t`, `list`, `index`, `utm_*` and `card=player` (the X player-card variant of a watch page,
+  docs/embeds/README.md "Social previews"). Anything else is dropped.
 - **Not found:** unknown, private and deleted ids answer a bilingual 404 page (noindex) that names
   nothing. Each id is looked up through the public videos API as an anonymous visitor
   (`/api/videos/:id`, `/api/channels/:id`, `/api/channels/by-handle/:handle`, `/api/playlists/:id`,

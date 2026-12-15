@@ -99,11 +99,16 @@ test.describe('Media providers: an R2-only upload', () => {
         // Our API only: no provider internals in the view
         for (const field of ['r2', 'media', 'bunnyLibraryId', 'tusUpload']) expect(view, field).not.toHaveProperty(field);
         if (!portrait) {
-          // Watch page SSR HTML emits X player card with direct MP4 twitter:player:stream + content_type=video/mp4
-          const watchHtml = await (await fetch(watchUrl(videoId), { cache: 'no-store' })).text();
+          // The watch page's ?card=player variant (what Share to X posts) emits the X player card with the
+          // direct MP4 as twitter:player:stream + content_type=video/mp4; the plain URL keeps the large card
+          const plainHtml = await (await fetch(watchUrl(videoId), { cache: 'no-store' })).text();
+          expect(plainHtml).toContain('<meta name="twitter:card" content="summary_large_image"');
+          const xUrl = new URL(watchUrl(videoId));
+          xUrl.searchParams.set('card', 'player');
+          const watchHtml = await (await fetch(xUrl, { cache: 'no-store' })).text();
           const webOrigin = new URL(target().web).origin;
           expect(watchHtml).toContain('<meta name="twitter:card" content="player"');
-          expect(watchHtml).toContain(`<meta name="twitter:player" content="${webOrigin}/embed/v/${videoId}"`);
+          expect(watchHtml).toContain(`<meta name="twitter:player" content="${webOrigin}/embed/v/${videoId}?autoplay=1"`);
           expect(watchHtml).toContain(`<meta name="twitter:player:stream" content="${view.contentUrl}"`);
           expect(watchHtml).toContain('<meta name="twitter:player:stream:content_type" content="video/mp4"');
           expect(watchHtml).toMatch(/<meta name="twitter:player:width" content="[1-9]\d*"/);

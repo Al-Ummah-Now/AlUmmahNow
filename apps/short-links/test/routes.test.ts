@@ -138,6 +138,11 @@ describe('shared-types: short link paths and URLs', () => {
   it('keeps t, list, index and utm_* only', () => {
     const kept = keptShortLinkParams(new URLSearchParams('t=90s&list=pl_1&index=3&utm_source=wa&utm_campaign=x&foo=bar&lang=ar&redirect=https://evil'));
     assert.equal(kept.toString(), 't=90&list=pl_1&index=3&utm_source=wa&utm_campaign=x');
+  });
+
+  it('keeps card=player (the X player-card variant) and nothing else under card', () => {
+    assert.equal(keptShortLinkParams(new URLSearchParams('card=player&t=5')).toString(), 't=5&card=player');
+    assert.equal(keptShortLinkParams(new URLSearchParams('card=summary')).toString(), '');
     assert.equal(keptShortLinkParams(new URLSearchParams('t=abc&list=a/b')).toString(), '');
   });
 });
@@ -226,6 +231,27 @@ describe('click counting', () => {
     assert.deepEqual(clicks[0].events, [{ type: 'video', source: 'social:whatsapp' }]);
     assert.ok(isShortLinkClickEvent(clicks[0].events[0]));
     assert.doesNotMatch(JSON.stringify(clicks), new RegExp(VID));
+  });
+
+  it('a link previewer without ?lang= goes straight to the English page (one redirect, not two); people keep the site default', async () => {
+    for (const ua of ['Twitterbot/1.0', 'WhatsApp/2.23.20.0 A', 'TelegramBot (like TwitterBot)', 'facebookexternalhit/1.1']) {
+      const { res } = await run(`/v/${VID}?card=player`, { headers: { 'user-agent': ua } });
+      assert.equal(res.headers.get('location'), `https://videos.alummahnow.net/en/video/${VID}?card=player`, ua);
+    }
+    // ?lang=ar wins for crawlers too
+    assert.equal((await run(`/v/${VID}?lang=ar`, { headers: { 'user-agent': 'Twitterbot/1.0' } })).res.headers.get('location'), `https://videos.alummahnow.net/ar/video/${VID}`);
+    // a browser: no locale, the site picks it from the visitor's cookie
+    assert.equal((await run(`/v/${VID}`)).res.headers.get('location'), `https://videos.alummahnow.net/video/${VID}`);
+  });
+
+  it('every deployed config sends Shorts straight to /shorts/<id> (SHORTS_PATH, D-SEO-10)', async () => {
+    const { readFileSync } = await import('node:fs');
+    for (const file of ['wrangler.jsonc', 'wrangler.qa.jsonc']) {
+      const text = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+      const values = [...text.matchAll(/"SHORTS_PATH":\s*"([^"]+)"/g)].map((m) => m[1]);
+      assert.ok(values.length > 0, file);
+      assert.deepEqual([...new Set(values)], ['shorts'], file);
+    }
   });
 
   it('a Short counts as short, an unknown link as unknown', async () => {

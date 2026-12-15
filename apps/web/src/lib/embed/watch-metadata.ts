@@ -1,20 +1,22 @@
 /**
  * Watch page social metadata (spec 25.2, docs/embeds/README.md §3):
- * Open Graph, the X large image card (not the player card since 2026-12-15), hreflang
- * alternates and the oEmbed discovery link. Only public videos get it; others keep the site defaults.
+ * Open Graph, the X large image card, hreflang alternates and the oEmbed discovery link. Only public
+ * videos get it; others keep the site defaults. The X player card is on the page's `?card=player`
+ * variant only (buildXPlayerMetadata), the URL "Share to X" sends.
  */
 
 import type { Metadata } from 'next';
 import { isPublicMp4Url, videoAspect, type EmbedVideo } from './content';
-import { canonicalWatchUrl, oembedEndpointUrl } from './snippets';
+import { canonicalWatchUrl, embedUrl, oembedEndpointUrl } from './snippets';
 import { cardOgImages, channelCardVersion, SITE_CARD_PATH, videoCardUrl } from '@/lib/share-card/layout';
-import { LARGE_CARD, ogLocale, TWITTER_SITE } from '@/lib/seo/site-share-image';
+import { LARGE_CARD, ogLocale, SITE_OTHER_META, TWITTER_SITE } from '@/lib/seo/site-share-image';
 import { watchFallbackDescription } from '@/lib/seo/structured-data';
 import type { siteWatchCanonical } from '@/lib/seo/site-link';
 import { metaDescription } from '@/lib/seo/description';
 
 const PLAYER_WIDTH = 1280;
 const PLAYER_HEIGHT = 720;
+const STREAM_CONTENT_TYPE = 'video/mp4';
 
 /**
  * The player size the cards declare: the video's own ratio (a Short is 405x720, 9:16), so X and
@@ -30,12 +32,37 @@ export function declaredPlayerSize(video: Pick<EmbedVideo, 'width' | 'height' | 
 }
 
 /**
- * The direct progressive MP4 (it was X's twitter:player:stream until 2026-12-15): the public R2 MP4
- * used for SEO (`contentUrl`, D-SEO-11). Never emitted for unlisted videos or signed/expiring URLs.
+ * X requires `twitter:player` to be an absolute https URL. Keep loopback `http://` for local dev
+ * and E2E stacks; upgrade any other `http://` origin to `https://`.
+ */
+function playerOrigin(origin: string): string {
+  try {
+    const u = new URL(origin);
+    if (u.protocol === 'http:' && u.hostname !== 'localhost' && !u.hostname.startsWith('127.')) u.protocol = 'https:';
+    return u.origin;
+  } catch {
+    return origin;
+  }
+}
+
+/**
+ * The direct progressive MP4 for `twitter:player:stream` (X's apps play it natively): the public R2
+ * MP4 used for SEO (`contentUrl`, D-SEO-11). Never emitted for unlisted videos or signed/expiring URLs.
  */
 export function publicStreamUrl(video: Pick<EmbedVideo, 'contentUrl' | 'isUnlisted'>): string | undefined {
   if (video.isUnlisted || !isPublicMp4Url(video.contentUrl)) return undefined;
   return video.contentUrl;
+}
+
+/**
+ * The 1200x630 card on our domain (a Short's frame centered on a landscape card): WhatsApp and the
+ * other apps show the large preview only for a wide image, X requires twitter:image as the player
+ * card fallback, and crawlers cache it, so never a signed CDN URL. Versioned by the thumbnail.
+ */
+function watchCardImage(video: EmbedVideo, origin: string): string {
+  return video.poster
+    ? videoCardUrl(origin, video.id, video.thumbnailSource ? channelCardVersion(video.thumbnailSource) : null)
+    : `${origin.replace(/\/+$/, '')}${SITE_CARD_PATH}`;
 }
 
 /**
@@ -52,10 +79,7 @@ export function buildWatchMetadata(video: EmbedVideo | null, locale: string, ori
   // A Short's canonical page is /shorts/{id} (D-SEO-10)
   const ownUrl = canonicalWatchUrl(origin, lang, video);
   const pageUrl = onSite?.canonical ?? ownUrl;
-  // The 1200x630 card on our domain (a Short's frame centered on a landscape card): WhatsApp and the
-  // other apps show the large preview only for a wide image, X requires twitter:image as the player
-  // card fallback, and crawlers cache it, so never a signed CDN URL.
-  const image = video.poster ? videoCardUrl(origin, video.id, video.thumbnailSource ? channelCardVersion(video.thumbnailSource) : null) : `${origin.replace(/\/+$/, '')}${SITE_CARD_PATH}`;
+  const image = watchCardImage(video, origin);
   // type and secure_url: Meta's apps (WhatsApp, Facebook, Messenger) and LinkedIn read them for the large card
   const images = cardOgImages(image, title);
 
@@ -72,9 +96,9 @@ export function buildWatchMetadata(video: EmbedVideo | null, locale: string, ori
     // No og:video (2026-11-15): it named our HTML player, which no chat app plays (WhatsApp, Telegram,
     // iMessage, Facebook/Messenger, Slack and Discord only play allow-listed players). Apps that see
     // og:video switch to a video-link layout with the small side thumbnail instead of the large card.
-    // No X player card either (2026-12-15, owner: video links preview badly in X direct messages): X
-    // shows a player card only for approved player domains and not in DMs, where most sharing happens;
-    // the large image card renders in posts and DMs alike. The embed stays available through oEmbed.
+    // The plain URL has the large image card on X too (2026-12-15, owner: video links preview badly in
+    // X direct messages, where most sharing happens). The player card, which plays inline in posts,
+    // is on the ?card=player variant that "Share to X" sends (buildXPlayerMetadata).
     openGraph: {
       type: 'video.other',
       siteName: 'Al Ummah Now',
@@ -85,5 +109,44 @@ export function buildWatchMetadata(video: EmbedVideo | null, locale: string, ori
       images,
     },
     twitter: { card: LARGE_CARD, site: TWITTER_SITE, title, description, images: [image] },
+  };
+}
+
+/**
+ * The X player card for a watch or Shorts page's `?card=player` variant (the URL "Share to X" sends):
+ * `twitter:player` (our /embed/v page, https, framable by X, muted autoplay), its size at the video's ratio, the
+ * public MP4 as `twitter:player:stream` when there is one (X's apps play it natively), and the same
+ * 1200x630 twitter:image, which X shows wherever it does not play the player. Only the twitter tags
+ * change: the page layout's canonical, og:url and og:image stay the plain page's, so search and
+ * analytics see one page. Private or missing videos: nothing (the layout's answer stands).
+ */
+export function buildXPlayerMetadata(video: EmbedVideo | null, locale: string, origin: string): Metadata {
+  if (!video) return {};
+  const lang = locale === 'ar' ? 'ar' : 'en';
+  const title = video.titleLocalized?.[lang] || video.title;
+  const rawDescription = video.descriptionLocalized?.[lang] || video.description || '';
+  const description = metaDescription(rawDescription || watchFallbackDescription(lang, title, video.channelName));
+  // autoplay=1: X loads the iframe when the viewer taps the card, and the video starts at once, muted
+  // with "Tap to unmute" (X's rule for players that play by themselves), instead of a second tap
+  const player = embedUrl(playerOrigin(origin), 'video', video.id, { lang, autoplay: true });
+  const size = declaredPlayerSize(video);
+  const stream = publicStreamUrl(video);
+  const image = watchCardImage(video, origin);
+  return {
+    twitter: {
+      card: 'player',
+      site: TWITTER_SITE,
+      title,
+      description,
+      images: [image],
+      // Next renders twitter:player:stream from players[].streamUrl and fails without one, and has no
+      // field for its content type: with a stream, players plus content_type in `other`; without, the
+      // player tags go in `other` (no stream tags at all).
+      players: stream ? [{ playerUrl: player, streamUrl: stream, width: size.width, height: size.height }] : [],
+    },
+    // `other` replaces the root layout's, so it carries those too
+    other: stream
+      ? { ...SITE_OTHER_META, 'twitter:player:stream:content_type': STREAM_CONTENT_TYPE }
+      : { ...SITE_OTHER_META, 'twitter:player': player, 'twitter:player:width': size.width, 'twitter:player:height': size.height },
   };
 }

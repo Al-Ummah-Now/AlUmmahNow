@@ -95,8 +95,9 @@ describe('VideoEngagementService - XSS Protection', () => {
 
         // Twitter
         const twitterUrl = service.getShareUrl(videoId, 'twitter');
-        expect(twitterUrl).toContain('https://twitter.com/intent/tweet?url=');
-        expect(twitterUrl).toContain(encodeURIComponent(`https://example.com/watch/${encodeURIComponent(videoId)}`));
+        // X gets the watch page's player-card variant (docs/embeds/README.md, "Social previews")
+        expect(twitterUrl).toContain('https://x.com/intent/post?url=');
+        expect(twitterUrl).toContain(encodeURIComponent(`https://example.com/video/${encodeURIComponent(videoId)}?card=player`));
 
         // Facebook
         const facebookUrl = service.getShareUrl(videoId, 'facebook');
@@ -262,8 +263,8 @@ describe('VideoEngagementService - XSS Protection', () => {
       const twitterUrl = service.getShareUrl(videoId, 'twitter');
 
       // The entire video URL should be encoded as a parameter
-      const expectedVideoUrl = `https://example.com/watch/${encodeURIComponent(videoId)}`;
-      const expectedTwitterUrl = `https://twitter.com/intent/tweet?url=${encodeURIComponent(expectedVideoUrl)}`;
+      const expectedVideoUrl = `https://example.com/video/${encodeURIComponent(videoId)}?card=player`;
+      const expectedTwitterUrl = `https://x.com/intent/post?url=${encodeURIComponent(expectedVideoUrl)}`;
 
       expect(twitterUrl).toBe(expectedTwitterUrl);
     });

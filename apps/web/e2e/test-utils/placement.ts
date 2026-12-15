@@ -298,6 +298,7 @@ export const SPEC_PLACEMENT: Record<string, SpecPlacement> = {
   'apps/web/e2e/release/watch-history-periodic.player.spec.ts': { placement: 'local', reason: 'periodic progress save and resume' },
   'apps/web/e2e/release/watch-history.player.spec.ts': { placement: 'local', reason: 'signed-in watch reaches history' },
   'apps/web/e2e/release/watch-layout.spec.ts': { placement: 'local', reason: 'watch page/header layout tablet to desktop' },
+  'apps/web/e2e/release/x-player-card.spec.ts': { placement: 'local', reason: 'watch and Shorts pages as Twitterbot: the plain URL keeps the large card, ?card=player gets the X player card (same canonical, og and twitter:image), the embed is framable, a short link keeps card=player; own videos' },
   'apps/web/e2e/themes/builder-preview.spec.ts': { placement: 'local', reason: 'already local: the builder preview document in page.setContent, no server' },
   'apps/web/e2e/themes/channel-design-render.spec.ts': { placement: 'local', reason: 'already local: next dev + mock-server.mjs (a channel’s published design on its pages, embeds and Home layout, every theme, RTL)' },
   'apps/web/e2e/themes/channel-design-studio.spec.ts': { placement: 'local', reason: 'already local: next dev + mock-server.mjs + cookie signIn (Studio › Customisation › Design: editor, publish, not in the tier, RTL)' },

@@ -151,6 +151,7 @@ export async function handle(request: Request, env: Env, ctx: Ctx, deps: Deps): 
     if (request.method === 'GET') countClick(request, 'unknown', env, ctx, deps);
     return notFound(url, env, request.method);
   }
+  const crawler = isCrawlerUserAgent(request.headers.get('user-agent'));
   let lookup: Lookup;
   try {
     lookup = await cachedLookup(target, env, ctx, deps);
@@ -160,7 +161,7 @@ export async function handle(request: Request, env: Env, ctx: Ctx, deps: Deps): 
     const fallback = fallbackPath(target);
     logger.warn('[ShortLinks] lookup failed', { kind: target.kind, error, fallback: Boolean(fallback) });
     if (!fallback) return new Response(null, { status: 503, headers: { ...NOINDEX, 'Retry-After': '30', 'Cache-Control': 'no-store' } });
-    return new Response(null, { status: 302, headers: { ...NOINDEX, Location: redirectUrl({ ...fallback, path: fallback.path }, url, env), 'Cache-Control': 'no-store' } });
+    return new Response(null, { status: 302, headers: { ...NOINDEX, Location: redirectUrl({ ...fallback, path: fallback.path }, url, env, crawler), 'Cache-Control': 'no-store' } });
   }
   // HEAD (link checkers, previews) never counts
   if (request.method === 'GET') countClick(request, lookup.path ? lookup.type : 'unknown', env, ctx, deps);
@@ -169,7 +170,7 @@ export async function handle(request: Request, env: Env, ctx: Ctx, deps: Deps): 
     status: lookup.duplicatePermanent === false ? 307 : 301,
     headers: {
       ...NOINDEX,
-      Location: redirectUrl({ ...lookup, path: lookup.path }, url, env),
+      Location: redirectUrl({ ...lookup, path: lookup.path }, url, env, crawler),
       'Cache-Control': target.kind === 'video' || target.kind === 'short'
         ? 'no-store'
         : `public, max-age=${REDIRECT_MAX_AGE_S}`,

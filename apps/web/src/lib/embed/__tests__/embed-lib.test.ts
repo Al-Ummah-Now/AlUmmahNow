@@ -17,11 +17,13 @@ import {
   responsiveSnippet,
   shareTargets,
   watchPageUrl,
+  xPlayerUrl,
+  isXPlayerQuery,
 } from '../snippets';
 import { buildEvent, embedderOrigin, parseCommand, resolvePartnerOrigin } from '../messaging';
 import { buildOEmbed, fitSize, parseContentUrl } from '../oembed';
 import { viewContextFromBatch } from '../view-context';
-import { buildWatchMetadata, declaredPlayerSize, publicStreamUrl } from '../watch-metadata';
+import { buildWatchMetadata, buildXPlayerMetadata, declaredPlayerSize, publicStreamUrl } from '../watch-metadata';
 import { firstPublished, isPublicMp4Url, posterFor, toEmbedVideo, videoAspect } from '../content';
 import { isEmbedPath, isOEmbedPath } from '../routes';
 import { embedStrings, fill } from '../strings';
@@ -150,6 +152,23 @@ describe('snippets', () => {
     expect(targets.map((t) => t.id)).toEqual(['whatsapp', 'telegram', 'x', 'facebook', 'email']);
     expect(targets.find((t) => t.id === 'facebook')!.href).toBe('https://www.facebook.com/sharer/sharer.php?u=https%3A%2F%2Fx.org%2Fa%3Fb%3D1');
     expect(targets.find((t) => t.id === 'email')!.href).toContain('subject=Tafsir%20%26%20more');
+    // without an X URL, X shares the same link
+    expect(targets.find((t) => t.id === 'x')!.href).toBe('https://x.com/intent/post?url=https%3A%2F%2Fx.org%2Fa%3Fb%3D1&text=Tafsir%20%26%20more');
+  });
+
+  it('X shares the player-card variant; every other target the plain link', () => {
+    const plain = 'https://alummahnow.link/v/v1?lang=ar';
+    const forX = xPlayerUrl(`${HOST}/ar/video/v1?t=30`);
+    expect(forX).toBe(`${HOST}/ar/video/v1?t=30&card=player`);
+    expect(isXPlayerQuery({ card: 'player' })).toBe(true);
+    for (const q of [{}, { card: 'summary' }, { card: ['player', 'player'] }]) expect(isXPlayerQuery(q)).toBe(false);
+    const targets = shareTargets(plain, 'T', forX);
+    expect(targets.find((t) => t.id === 'x')!.href).toBe(`https://x.com/intent/post?url=${encodeURIComponent(forX)}&text=T`);
+    for (const id of ['whatsapp', 'telegram', 'facebook', 'email']) {
+      const href = targets.find((t) => t.id === id)!.href;
+      expect(href).toContain(encodeURIComponent(plain));
+      expect(href).not.toContain('card%3Dplayer');
+    }
   });
 });
 
@@ -398,6 +417,38 @@ describe('buildWatchMetadata', () => {
     expect(meta.openGraph).toMatchObject({ url: 'https://scholar.example/ar/watch/v1/' });
     expect(meta.twitter).toMatchObject({ card: 'summary_large_image' });
     expect(meta.alternates?.types).toEqual({ 'application/json+oembed': [{ url: oembedEndpointUrl(HOST, `${HOST}/ar/video/v1`), title: 'العنوان' }] });
+  });
+
+  it('?card=player ("Share to X"): the X player card with its stream and the full twitter:image; nothing else', () => {
+    const meta = buildXPlayerMetadata(videoWithMp4, 'ar', HOST);
+    const plain = buildWatchMetadata(videoWithMp4, 'ar', HOST);
+    const image = (plain.twitter as { images: string[] }).images[0];
+    expect(Object.keys(meta).sort()).toEqual(['other', 'twitter']);
+    expect(meta.twitter).toEqual({
+      card: 'player', site: '@alummahnow', title: 'العنوان', description: plain.description, images: [image],
+      players: [{ playerUrl: `${HOST}/embed/v/v1?autoplay=1&lang=ar`, streamUrl: PUBLIC_MP4, width: 1280, height: 720 }],
+    });
+    // the root layout's referrer stays (a page's `other` replaces the layout's)
+    expect(meta.other).toEqual({ referrer: 'origin', 'twitter:player:stream:content_type': 'video/mp4' });
+  });
+
+  it('?card=player without a public MP4 (Bunny-only, unlisted): the iframe player and its size, no stream tags', () => {
+    const unlisted = toEmbedVideo({ id: 'u1', title: 'U', playUrl: 'https://vz/t/u1/playlist.m3u8', isPublic: false, isUnlisted: true, contentUrl: PUBLIC_MP4 });
+    for (const v of [video, unlisted]) {
+      const meta = buildXPlayerMetadata(v, 'en', 'http://videos.example');
+      expect(meta.twitter).toMatchObject({ card: 'player', players: [] });
+      expect(meta.other).toEqual({ referrer: 'origin', 'twitter:player': `https://videos.example/embed/v/${v!.id}?autoplay=1`, 'twitter:player:width': 1280, 'twitter:player:height': 720 });
+    }
+    // local stacks keep http on loopback
+    expect(buildXPlayerMetadata(video, 'en', 'http://localhost:3001').other).toMatchObject({ 'twitter:player': 'http://localhost:3001/embed/v/v1?autoplay=1' });
+  });
+
+  it('?card=player for a Short: a 9:16 player (405x720) over the landscape twitter:image', () => {
+    const short = toEmbedVideo({ id: 's3', title: 'Short', playUrl: 'https://vz/t/s3/playlist.m3u8', isPublic: true, width: 720, height: 1280, isShort: true, contentUrl: PUBLIC_MP4 });
+    const meta = buildXPlayerMetadata(short, 'en', HOST);
+    expect(meta.twitter).toMatchObject({ card: 'player', players: [{ playerUrl: `${HOST}/embed/v/s3?autoplay=1`, width: 405, height: 720 }] });
+    expect((meta.twitter as { images: string[] }).images[0]).toMatch(new RegExp(`^${HOST}/og/v/s3\\.jpg`));
+    expect(buildXPlayerMetadata(null, 'en', HOST)).toEqual({});
   });
 
   it("declaredPlayerSize: the video's own ratio as positive integers (a Short is 9:16)", () => {

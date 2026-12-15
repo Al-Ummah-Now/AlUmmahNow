@@ -518,6 +518,19 @@ describe('ShareDialog', () => {
     expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/en/video/v1?t=754`);
   });
 
+  it('"Share to X" posts the player-card variant; the copied link and other apps keep the plain link', () => {
+    open(754.4);
+    fireEvent.click(screen.getByTestId('share-at-time'));
+    const plain = `${window.location.origin}/en/video/v1?t=754`;
+    const hrefs = screen.getAllByRole('link').map((a) => a.getAttribute('href') ?? '');
+    const x = hrefs.find((h) => h.startsWith('https://x.com/intent/post'));
+    expect(x).toBe(`https://x.com/intent/post?url=${encodeURIComponent(`${plain}&card=player`)}&text=Tafsir`);
+    const wa = hrefs.find((h) => h.startsWith('https://wa.me/'));
+    expect(wa).toContain(encodeURIComponent(plain));
+    expect(wa).not.toContain('card');
+    expect(screen.getByTestId('share-link')).toHaveValue(plain);
+  });
+
   it('copies the 560×315 embed snippet by default and the responsive one on request', async () => {
     open();
     const src = `${window.location.origin}/embed/v/v1`;

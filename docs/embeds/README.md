@@ -174,10 +174,31 @@ X card tags server side: `og:type` `video.other`, `og:title`, `og:description`, 
 `twitter:site`, `twitter:image`, `hreflang` alternates for `en` / `ar`, and the oEmbed `<link>`. `og:video` is
 intentionally omitted so chat apps render the large preview card.
 
-**No X player card (2026-12-15).** Video links previewed badly in X direct messages, where most sharing happens: X
-draws a player card only for player domains it has approved, and not in DMs. The large image card renders the same in
-posts and DMs. `twitter:player` and `twitter:player:stream` are no longer emitted; the embed player stays available
-through oEmbed and the share dialog.
+**Two URLs on X (2026-12-15).** X keeps one card per URL, and the two places people share on X want different
+cards: videos play inline in posts through the player card, but X direct messages (where most sharing happens)
+show video links badly with it. So:
+
+- The plain watch / Shorts URL (copy link, the short link, every other app and the device share sheet) has
+  `twitter:card=summary_large_image`, which renders in posts and DMs alike.
+- Its `?card=player` variant is what **Share to X** posts (the share dialog's X button and every X intent:
+  `xPlayerUrl` / `shareTargets` in `apps/web/src/lib/embed/snippets.ts`). The page's own metadata
+  (`buildXPlayerMetadata`, `apps/web/src/lib/embed/x-player-page.ts`) swaps the twitter tags for the player card:
+  `twitter:player` (`/embed/v/{id}?autoplay=1[&lang=ar]`, https, starts muted with "Tap to unmute" once X loads it),
+  `twitter:player:width` / `height` at the video's ratio (a Short is 405×720), `twitter:player:stream` and its
+  `video/mp4` content type when the video has a public R2 MP4 (never for unlisted, Bunny-only or signed URLs), and
+  the same 1200×630 `twitter:image`, which X shows wherever it does not play the player. Canonical, `og:url` and
+  `og:image` stay the plain page's, so search and analytics see one page. The variant is a direct page URL (no
+  redirect); a short link passes `card=player` on too, and a Short's `/video/{id}?card=player` 308s to
+  `/shorts/{id}?card=player`.
+
+Why inline play on X was only "sometimes" (stage evidence, 2026-12-15): Share to X posted the short link, which
+took 3 redirects for a video (short link 301 → `/video/{id}` 307 → `/en/video/{id}`, 5.6 s for Twitterbot) and 4
+for a Short (+ 308 to `/shorts/{id}`, 6.8 s), because the short-link worker's `SHORTS_PATH` was still `video` and
+crawlers took the site's language redirect; a URL X fetched slowly or not at all keeps its plain card for days.
+Videos without a public MP4 (delivered by Bunny, or transcoded before the MP4 backfill) have no
+`twitter:player:stream`, so X's apps cannot play them natively. Now the X URL is fetched with no redirect, short
+links send crawlers straight to `/en/...` and Shorts to `/shorts/{id}` (one redirect), and the X player starts when
+tapped.
 
 **Card URLs are versioned.** Every page's card URL carries `?v=`, a short hash of the pictures it is made from (a
 video's thumbnail; a channel's avatar and banner, without their signatures; `channelCardVersion` in
