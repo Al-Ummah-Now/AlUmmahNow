@@ -16,7 +16,7 @@ export function BlockAuthorButton({ target, className = '' }: { target: BlockTar
     <button
       type="button"
       onClick={() => void requestBlock(target)}
-      className={`flex items-center gap-1 hover:text-red-600 ${className}`}
+      className={`flex items-center gap-1 hover:text-[var(--fanous-color-error-text)] ${className}`}
       aria-label={label}
       title={label}
       data-testid="comment-block"
