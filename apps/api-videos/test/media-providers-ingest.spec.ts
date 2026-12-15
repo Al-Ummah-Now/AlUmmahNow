@@ -13,13 +13,13 @@ import { planIngest, uploadsToBunny } from '../src/lib/media/ingest';
 import { initialMedia, readRecordByBunnyGuid, recordProviderRef, videoIdForRef } from '../src/lib/media/refs';
 import { clearMediaSettingsCache, saveMediaSettings } from '../src/lib/media/settings';
 import { applyJobEvent, clearDeliverySettingsCache, enqueueTranscode, purgeVideoMedia } from '../src/lib/media/r2-delivery';
-import { r2UploadOffset } from '../src/lib/media/r2-tus';
+import { MAX_R2_PATCH_BYTES, R2_TUS_CHUNK_BYTES, r2UploadOffset } from '../src/lib/media/r2-tus';
 import { sweepOriginals } from '../src/lib/media/originals';
 import { signBunnyUrlsInText } from '../src/lib/bunny-signing';
 import { signMediaFramesInText } from '../src/lib/media/frame-signing';
 import { storeCustomThumbnail, r2ThumbnailPrefix } from '../src/lib/thumbnail/store';
 import { isR2FrameOf, isR2ThumbnailOf } from '../src/lib/thumbnail/shape';
-import { checkReusable } from '../src/lib/uploads/placeholder';
+import { checkReusable, issueTusSession } from '../src/lib/uploads/placeholder';
 import { fetchTusOffset } from '../src/lib/uploads/reaper';
 import { playlistLocation, readEncodedSize } from '../src/lib/video-format/job';
 import { SqliteD1 } from './search-sqlite-d1';
@@ -60,8 +60,14 @@ const RESULT: TranscodeResult = {
 class Bucket {
 	store = new Map<string, Uint8Array>();
 	meta = new Map<string, unknown>();
-	async put(key: string, value: ReadableStream | ArrayBuffer | string, options?: { httpMetadata?: unknown }) {
-		this.store.set(key, new Uint8Array(await new Response(value as BodyInit).arrayBuffer()));
+	/** Prefixes listed and keys asked with HEAD, in order (Class A vs Class B) */
+	lists: string[] = [];
+	heads: string[] = [];
+	async put(key: string, value: ReadableStream | ArrayBuffer | string, options?: { httpMetadata?: unknown; onlyIf?: { etagDoesNotMatch?: string } }) {
+		const bytes = new Uint8Array(await new Response(value as BodyInit).arrayBuffer());
+		// R2: a create-only write over an existing object stores nothing and answers null
+		if (options?.onlyIf?.etagDoesNotMatch === '*' && this.store.has(key)) return null;
+		this.store.set(key, bytes);
 		this.meta.set(key, options?.httpMetadata);
 		return { key };
 	}
@@ -70,12 +76,15 @@ class Bucket {
 		return v ? { key, body: new Response(v).body, json: async () => JSON.parse(new TextDecoder().decode(v)) } : null;
 	}
 	async head(key: string) {
-		return this.store.has(key) ? { key } : null;
+		this.heads.push(key);
+		const v = this.store.get(key);
+		return v ? { key, size: v.length } : null;
 	}
 	async delete(keys: string | string[]) {
 		for (const k of Array.isArray(keys) ? keys : [keys]) this.store.delete(k);
 	}
 	async list(o: { prefix?: string } = {}) {
+		this.lists.push(o.prefix ?? '');
 		const keys = [...this.store.keys()].filter((k) => !o.prefix || k.startsWith(o.prefix)).sort();
 		return { objects: keys.map((key) => ({ key, size: this.store.get(key)!.length, uploaded: new Date() })), truncated: false, cursor: undefined };
 	}
@@ -429,6 +438,100 @@ describe('R2-only upload through our own TUS target', () => {
 		assert.equal(res.status, 201, await res.clone().text());
 		assert.equal(headers[0].VideoId, GUID);
 		assert.equal(headers[0].LibraryId, '123');
+	});
+});
+
+describe('our own TUS target: a HEAD per chunk, a listing only when it is needed', () => {
+	/** Listings of the upload's parts (r2UploadOffset), not completeOriginal's listing of the whole video */
+	const partLists = (e: ReturnType<typeof env>) => e.MEDIA_ORIGINALS.lists.filter((p) => p.split('/').filter(Boolean).length >= 3).length;
+	const uploadOf = (created: Response) => created.headers.get('Location')!.split('/').pop()!;
+
+	it('equal chunks: each PATCH asks only for the part before it, never lists', async () => {
+		const e = env();
+		const t = await r2Upload(e);
+		const id = uploadOf(await t.post());
+		for (const offset of [0, CHUNK, 2 * CHUNK]) assert.equal((await t.patch(id, offset)).status, 204);
+		assert.equal(partLists(e), 0, 'no ListObjects per PATCH');
+		assert.equal(e.MEDIA_ORIGINALS.heads.filter((k) => k.includes(`src/${ID}/`)).length, 2, 'one HEAD each after the first');
+		assert.ok(e.MEDIA_ORIGINALS.store.has(originalManifestKey(ID)), 'the original is complete');
+	});
+
+	it('a short last chunk is proven by one listing', async () => {
+		const e = env();
+		const t = await r2Upload(e);
+		const size = 2 * CHUNK + 100;
+		await e.videos.put(ID, JSON.stringify({ ...e.videos.read(ID), fileSize: size }));
+		const id = uploadOf(await t.post(size));
+		assert.equal((await t.patch(id, 0)).status, 204);
+		assert.equal((await t.patch(id, CHUNK)).status, 204);
+		assert.equal((await t.patch(id, 2 * CHUNK, 100)).status, 204);
+		assert.equal(partLists(e), 1);
+		assert.ok(e.MEDIA_ORIGINALS.store.has(originalManifestKey(ID)));
+	});
+
+	it('a resume (HEAD) lists, and the next chunk goes on without one', async () => {
+		const e = env();
+		const t = await r2Upload(e);
+		const id = uploadOf(await t.post());
+		await t.patch(id, 0);
+		await t.patch(id, CHUNK);
+		const head = await t.head(id);
+		assert.equal(head.headers.get('Upload-Offset'), String(2 * CHUNK));
+		const before = partLists(e);
+		assert.equal((await t.patch(id, 2 * CHUNK)).status, 204);
+		assert.equal(partLists(e), before);
+	});
+
+	it('a skipped offset lists and answers 409 with where the bytes end; nothing is stored past the gap', async () => {
+		const e = env();
+		const t = await r2Upload(e);
+		const id = uploadOf(await t.post());
+		await t.patch(id, 0);
+		const skipped = await t.patch(id, 2 * CHUNK);
+		assert.equal(skipped.status, 409);
+		assert.equal(skipped.headers.get('Upload-Offset'), String(CHUNK));
+		assert.equal([...e.MEDIA_ORIGINALS.store.keys()].filter((k) => k.startsWith(`src/${ID}/`)).length, 1);
+	});
+
+	it('a repeated PATCH after it landed answers 409 with the stored end and keeps the first bytes', async () => {
+		const e = env();
+		const t = await r2Upload(e);
+		const id = uploadOf(await t.post());
+		await t.patch(id, 0);
+		await t.patch(id, CHUNK);
+		const key = [...e.MEDIA_ORIGINALS.store.keys()].find((k) => k.startsWith(`src/${ID}/`) && k.endsWith(String(CHUNK).padStart(15, '0')))!;
+		const kept = e.MEDIA_ORIGINALS.store.get(key)!.slice();
+		for (const offset of [0, CHUNK]) {
+			const again = await t.patch(id, offset);
+			assert.equal(again.status, 409, `repeat at ${offset}`);
+			assert.equal(again.headers.get('Upload-Offset'), String(2 * CHUNK));
+		}
+		assert.deepEqual(e.MEDIA_ORIGINALS.store.get(key), kept);
+		assert.equal((await t.patch(id, 2 * CHUNK)).status, 204);
+	});
+
+	it('an upload begun before the deploy (small parts, then bigger ones) goes on: one listing where the size changes', async () => {
+		const e = env();
+		const t = await r2Upload(e);
+		const size = 4 * CHUNK;
+		await e.videos.put(ID, JSON.stringify({ ...e.videos.read(ID), fileSize: size }));
+		const id = uploadOf(await t.post(size));
+		// The old code listed before each part; the parts it left look the same
+		await t.patch(id, 0);
+		await t.patch(id, CHUNK);
+		const lists = partLists(e);
+		assert.equal((await t.patch(id, 2 * CHUNK, 2 * CHUNK)).status, 204, 'a bigger chunk after smaller ones');
+		assert.equal(partLists(e), lists + 1);
+		assert.ok(e.MEDIA_ORIGINALS.store.has(originalManifestKey(ID)));
+	});
+
+	it('recommends 64 MiB chunks when our own target takes the bytes, Bunny\'s 5 MiB otherwise', async () => {
+		const k = kv() as unknown as KVNamespace;
+		const base = { libraryId: 1, bunnyKey: 'k', userId: 'alice', channelId: 'ch', videoId: ID };
+		assert.equal((await issueTusSession(k, { ...base, toR2: true })).chunkSize, R2_TUS_CHUNK_BYTES);
+		assert.equal(R2_TUS_CHUNK_BYTES, 64 * 1024 * 1024);
+		assert.equal((await issueTusSession(k, base)).chunkSize, 5 * 1024 * 1024);
+		assert.ok(R2_TUS_CHUNK_BYTES <= MAX_R2_PATCH_BYTES);
 	});
 });
 

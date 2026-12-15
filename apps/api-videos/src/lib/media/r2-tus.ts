@@ -12,8 +12,16 @@ import { originalPartKey, originalPrefix, partsFromKeys } from '@al-ummah/shared
 import { logger } from '../logger';
 import type { OriginalsEnv } from './originals';
 
-/** Largest PATCH accepted (Workers take at most 100 MB per request; the client sends 5 MB chunks). */
+/** Largest PATCH accepted (Workers take at most 100 MB per request). */
 export const MAX_R2_PATCH_BYTES = 100_000_000;
+
+/**
+ * Chunk size recommended for an upload to our own target. Each PATCH is one object (a Class A PUT), so
+ * 64 MiB parts write a 330 MB source in 6 PUTs instead of 65 at 5 MiB, and the transcoder reads 6 parts.
+ * Under MAX_R2_PATCH_BYTES, and the ceiling of the native clients (Core aun-upload MAX_CHUNK).
+ * Uploads Bunny takes keep Bunny's 5 MiB (lib/bunny/tus.ts).
+ */
+export const R2_TUS_CHUNK_BYTES = 64 * 1024 * 1024;
 
 async function listParts(bucket: R2Bucket, videoId: string, uploadKey: string): Promise<{ key: string; size: number }[]> {
 	const out: { key: string; size: number }[] = [];
@@ -36,6 +44,23 @@ export async function r2UploadOffset(env: OriginalsEnv, videoId: string, uploadK
 		covered = Math.max(covered, p.offset + p.size);
 	}
 	return covered;
+}
+
+/**
+ * Whether the stored parts reach `offset` without a gap, without listing them: the part that ends at
+ * `offset` is there. Every part is written only after the bytes before it were proven (this check or
+ * r2UploadOffset), so that one part proves the whole prefix. Clients send equal chunks, so the part is
+ * looked for one PATCH length back (a HEAD, Class B, instead of a ListObjects, Class A, per PATCH).
+ * False when it is not found there (a resume, the short last chunk, a skipped or repeated offset): the
+ * caller lists then. Throws when the bucket fails.
+ */
+export async function r2PartEndsAt(env: OriginalsEnv, videoId: string, uploadKey: string, offset: number, length: number): Promise<boolean> {
+	const bucket = env.MEDIA_ORIGINALS;
+	if (!bucket) throw new Error('MEDIA_ORIGINALS is not bound');
+	if (offset === 0) return true;
+	if (!(length > 0) || length > offset) return false;
+	const before = await bucket.head(originalPartKey(videoId, uploadKey, offset - length));
+	return !!before && before.size === length;
 }
 
 export class R2PartConflict extends Error {}

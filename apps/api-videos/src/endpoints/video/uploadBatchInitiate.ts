@@ -17,7 +17,7 @@ import { fingerprintKey, initiateOnce, UploadClaimBusyError, UploadFingerprintSc
 import { checkReusable, issueTusSession, reuseFields, type PlaceholderRecord } from "../../lib/uploads/placeholder";
 import { patchVideo } from "../../lib/videoWrites";
 import { markUploadCreated } from "../../lib/uploads/reaper";
-import { planIngest } from "../../lib/media/ingest";
+import { planIngest, uploadsToBunny } from "../../lib/media/ingest";
 import { bunnyRef } from "../../lib/media/providers";
 import { addAuthToSchema } from "../../lib/openapi-auth";
 import { requestVideoSuggestion } from '../../lib/categorySuggestions';
@@ -204,6 +204,8 @@ export class UploadBatchInitiateEndpoint extends AuthenticatedRoute {
 			// Duplicate files in one request share one video
 			const keys = await Promise.all(videos.map((v) => (v.fingerprint ? fingerprintKey(channelId, userId, v.fingerprint) : Promise.resolve(undefined))));
 			const byKey = new Map<string, Promise<{ videoId: string; reused: boolean }>>();
+			// New videos of this request whose bytes go to our own target (bigger chunks); unknown ones keep Bunny's size
+			const toR2 = new Set<string>();
 			// The same file's claim taken again after its video stopped being reusable: once per key, shared
 			const reclaimed = new Map<string, Promise<{ videoId: string; reused: boolean }>>();
 			let collection: Promise<string | undefined> | undefined;
@@ -237,6 +239,7 @@ export class UploadBatchInitiateEndpoint extends AuthenticatedRoute {
 						return { guid: bunnyVideo.guid, libraryId };
 					});
 					const videoId = plan.videoId;
+					if (!uploadsToBunny({ media: plan.media })) toR2.add(videoId);
 					const now = new Date().toISOString();
 
 					// Same record as a single upload (lib/upload/uploadRecord.ts)
@@ -349,6 +352,7 @@ export class UploadBatchInitiateEndpoint extends AuthenticatedRoute {
 					channelId,
 					videoId,
 					video: stored,
+					toR2: stored ? !uploadsToBunny(stored as never) : toR2.has(videoId),
 				});
 
 				return {

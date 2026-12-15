@@ -229,6 +229,7 @@ describe('TUS proxy resilience', () => {
 		const env = {
 			...h.env,
 			MEDIA_ORIGINALS: {
+				head: async (key: string) => originals.get(key) ?? null,
 				list: async ({ prefix, limit, cursor }: R2ListOptions) => {
 					const matches = [...originals.values()].filter(({ key }) => key.startsWith(prefix!));
 					const next = Number(cursor ?? 0) + (limit ?? 1000);

@@ -28,7 +28,7 @@ import { markUploadComplete } from '../../../lib/uploads/lifecycle';
 import { teePatch } from '../../../lib/media/originals';
 import { uploadsToBunny } from '../../../lib/media/ingest';
 import { isUploadClosed } from '../../../lib/media/source-changed';
-import { deleteR2Upload, MAX_R2_PATCH_BYTES, R2PartConflict, r2UploadOffset, writeR2Part } from '../../../lib/media/r2-tus';
+import { deleteR2Upload, MAX_R2_PATCH_BYTES, R2PartConflict, r2PartEndsAt, r2UploadOffset, writeR2Part } from '../../../lib/media/r2-tus';
 import type { VideoMediaProviders } from '@al-ummah/shared-types';
 import R2Repository, { rethrowBusy } from '../../../lib/r2Repo';
 import { Video as BusinessVideo } from '../../../lib/types';
@@ -478,6 +478,11 @@ export class TusProxy {
     });
   }
 
+  /** 409 with where the stored bytes end: the client resumes from there. */
+  private offsetMismatch(stored: number): Response {
+    return new Response(JSON.stringify({ error: 'Offset mismatch' }), { status: 409, headers: { 'Content-Type': 'application/json', 'Tus-Resumable': TUS_VERSION, 'Upload-Offset': String(stored) } });
+  }
+
   /**
    * Our own target: one PATCH is one part at its offset. The offset must be where the stored bytes
    * end (409 otherwise: the client asks HEAD and resumes); the length must be known (411).
@@ -495,23 +500,29 @@ export class TusProxy {
     const body = c.req.raw.body as ReadableStream<Uint8Array> | null;
     if (!body && length > 0) return c.json({ error: 'No request body' }, 400);
     if (this.ownTargetFinished(record)) return c.json({ error: 'Upload already completed' }, 409);
-    let stored: number;
+    // The part just before this offset proves the bytes before it (a HEAD); only when it is not there
+    // (a resume, the short last chunk, a skipped or repeated offset) are the parts listed
     try {
-      stored = await r2UploadOffset(this.env, session.videoId, uploadKey);
+      if (!(await r2PartEndsAt(this.env, session.videoId, uploadKey, offset, length))) {
+        const stored = await r2UploadOffset(this.env, session.videoId, uploadKey);
+        if (offset !== stored) return this.offsetMismatch(stored);
+      }
     } catch (error) {
       return this.transientRetry(c, uploadId, 'Upload storage unavailable, retry', 'originals_store_unavailable', {
         uploadId,
         error: error instanceof Error ? error.message : String(error),
       });
     }
-    if (offset !== stored) {
-      return new Response(JSON.stringify({ error: 'Offset mismatch' }), { status: 409, headers: { 'Content-Type': 'application/json', 'Tus-Resumable': TUS_VERSION, 'Upload-Offset': String(stored) } });
-    }
     if (length > 0) {
       try {
         await writeR2Part(this.env, { videoId: session.videoId, uploadKey, offset, length, body: body!, createOnly: true });
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
+        // A part already at this offset (a repeated PATCH after it landed): where the stored bytes end now
+        if (error instanceof R2PartConflict) {
+          const stored = await r2UploadOffset(this.env, session.videoId, uploadKey).catch(() => null);
+          if (stored !== null && stored > offset) return this.offsetMismatch(stored);
+        }
         if (error instanceof R2PartConflict || /\(10058\)|Reduce your concurrent request rate for the same object/i.test(message)) {
           markExpectedRetry(c);
           logger.warn('[TUS Proxy] Chunk write contended; client retries', { uploadId, offset, length, error: message });

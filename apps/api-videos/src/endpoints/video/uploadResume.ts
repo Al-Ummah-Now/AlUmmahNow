@@ -15,6 +15,8 @@ import { generateTUSConfig, createTusProxySession, deleteTusProxySession, TUS_PR
 import { buildTusUploadId, type VideoTusUpload } from "./tus/tusProxy";
 import { isStoppedUpload, reopenForReupload, type UploadVideo } from "../../lib/uploads/lifecycle";
 import { logger } from '../../lib/logger';
+import { uploadsToBunny } from '../../lib/media/ingest';
+import { R2_TUS_CHUNK_BYTES } from '../../lib/media/r2-tus';
 
 /**
  * Upload Resume Endpoint
@@ -231,7 +233,8 @@ export class UploadResumeEndpoint extends AuthenticatedRoute {
 					tusSessionId,
 					...(tusUploadId ? { tusUploadId, tusUploadFileSize: durable?.fileSize } : {}),
 					expiresAt: new Date(Date.now() + TUS_PROXY_SESSION_TTL_SECONDS * 1000).toISOString(),
-					chunkSize: tusConfig.chunkSize,
+					// Our own target takes bigger chunks (lib/media/r2-tus.ts); a resumed upload's earlier parts may be smaller
+					chunkSize: uploadsToBunny(video as never) ? tusConfig.chunkSize : R2_TUS_CHUNK_BYTES,
 					resumable: true,
 					videoMetadata: {
 						title: video.title,

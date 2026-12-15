@@ -52,8 +52,8 @@ with older parts.
 - **Interrupted PATCHes.** A part whose R2 put failed is missing. Assembly then sees a gap and the job
   falls back to Bunny's MP4. Nothing breaks; we lose only the independence for that one upload.
 - **Memory.** On the Bunny path, a PATCH is copied only when its `Content-Length` is known and ≤ 64 MiB. Clients send
-  5 MiB chunks, the size initiate recommends. Larger or unknown-length chunks skip the copy, with a
-  log line, rather than buffer too much in the Worker.
+  5 MiB chunks when Bunny takes the upload, the size initiate recommends then. Larger or unknown-length
+  chunks skip the copy, with a log line, rather than buffer too much in the Worker.
 
 ### Completing
 
@@ -81,8 +81,16 @@ into one object.
 
 ### Large bulk imports
 
-The proxy has no bulk file-size cap. The app generally sends 5 MiB PATCH requests. R2-only
-PATCHes accept up to 100 MB per request, within Cloudflare's Free and Pro domain request limit.
+The proxy has no bulk file-size cap. Initiate (and resume) recommends 5 MiB chunks when Bunny takes
+the bytes and 64 MiB (`R2_TUS_CHUNK_BYTES`, `lib/media/r2-tus.ts`) when our own target does; Studio
+(Core, Apple, Desktop import), Tools and `aun` follow it, and the web upload picks 16–50 MiB itself.
+R2-only PATCHes accept up to 100 MB per request, within Cloudflare's Free and Pro domain request limit.
+
+Our own target proves each PATCH's offset with one HEAD (Class B) of the part that ends there, one
+PATCH length back: every part is written only after the bytes before it were proven, so that part
+proves them all. It lists the upload's parts (Class A) only when that part is not there: a TUS HEAD
+(resume), the short last chunk, a skipped or repeated offset, or a change of chunk size. A part
+already at the offset (a repeated PATCH) answers 409 with where the stored bytes end.
 Workers have 128 MB of memory per isolate. The R2 single-object and native multipart limits apply
 to objects, while a TUS original is represented as many objects plus a manifest.
 
@@ -115,7 +123,8 @@ failure and offers Retry.
   default maximum + 30), for parts of uploads that never completed. It is why the setting stops at 90
   days: raise the rule first before allowing more.
 - **Cost:** the daily cost job adds `originals_stored_gb` and the matching storage cost to the R2
-  side. Uploads are one Class A op per 5 MiB chunk, which is negligible.
+  side. An upload to our own target is one Class A PUT per chunk plus a listing or two (above): a
+  330 MB source is about 8 at 64 MiB, where 5 MiB chunks with a listing per PATCH took about 135.
 
 D1: `media_originals (video_id PK, upload_id, bytes, parts, completed_at, deleted_at)`, migration
 `search/0023`.
