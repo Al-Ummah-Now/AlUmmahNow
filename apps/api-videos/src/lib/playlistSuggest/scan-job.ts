@@ -21,7 +21,7 @@ import { logger } from '../logger';
 import R2Repository from '../r2Repo';
 import { buildGroups, draftTitles } from './group';
 import {
-  channelSuggestVideoCount, groupIdFor, indexSuggestVideo, readCandidateRows, readMemberships, readPreviews,
+  channelSuggestVideoCount, clearSuggestChannel, groupIdFor, indexSuggestVideo, readCandidateRows, readMemberships, readPreviews,
   SUGGEST_SYSTEM_ACTOR, type SuggestEnv, type SuggestVideo,
 } from './store';
 
@@ -48,7 +48,7 @@ export async function runPlaylistSuggestScanStep(env: SuggestScanEnv, job: Admin
 
   const channel = await readDuplicateChannel(env as never, channelId);
   if (!channel) {
-    await clearChannel(db, channelId);
+    await clearSuggestChannel(db, channelId);
     return { done: true, result: { code: 'not_found', processed } };
   }
   if (job.actorId !== SUGGEST_SYSTEM_ACTOR) {
@@ -60,7 +60,13 @@ export async function runPlaylistSuggestScanStep(env: SuggestScanEnv, job: Admin
   const phase: Phase = params.phase === 'playlists' || params.phase === 'group' ? params.phase : 'backfill';
   if (phase === 'backfill') return backfillStep(env, channelId, params, processed);
   if (phase === 'playlists') return playlistsStep(env, channelId, params, processed);
-  await groupChannel(env, channelId);
+  // The channel read above may be minutes old by the write (a regroup waits out its window): read it again
+  // just before, so a channel deleted meanwhile gets no group back (see groupChannel's fences)
+  const written = await groupChannel(env, channelId, Date.now(), async () => !!(await readDuplicateChannel(env as never, channelId)));
+  if (written === null) {
+    await clearSuggestChannel(db, channelId);
+    return { done: true, result: { code: 'not_found', processed } };
+  }
   return { done: true, result: { processed } };
 }
 
@@ -134,8 +140,19 @@ async function playlistsStep(env: SuggestScanEnv, channelId: string, params: Rec
   return { done: false, params: { channelId, phase: 'group' }, result: { processed } };
 }
 
-/** Materializes the channel's suggestions from its indexed keys. */
-export async function groupChannel(env: SuggestEnv, channelId: string, now = Date.now()): Promise<number> {
+/**
+ * Materializes the channel's suggestions from its indexed keys. Returns the groups kept, or null when
+ * `stillThere` says the channel went away while they were built (nothing is written then).
+ *
+ * The rows read here may be gone by the write: a video deleted (onSuggestVideoRemoved) or a channel
+ * cleared (onSuggestChannelChanged) while this step ran. The write is fenced in the batch itself, which
+ * D1 runs as one transaction: a group is written only while every member still has its video row in this
+ * channel, and the scan state only while the channel still has any (when it had some at the read). So a
+ * delete that lands before the batch leaves no group or state behind, and one after it removes them.
+ */
+export async function groupChannel(
+  env: SuggestEnv, channelId: string, now = Date.now(), stillThere?: () => Promise<boolean>,
+): Promise<number | null> {
   const db = env.SEARCH_DB;
   const [rows, count, memberships] = await Promise.all([
     readCandidateRows(db, channelId), channelSuggestVideoCount(db, channelId), readMemberships(db, channelId),
@@ -153,34 +170,26 @@ export async function groupChannel(env: SuggestEnv, channelId: string, now = Dat
     const revision = hex(await sha256(JSON.stringify(ids))).slice(0, 24);
     const titles = draftTitles(group, first);
     const numbers = group.kind === 'series' ? group.members.map((m) => m.num) : [];
+    const members = JSON.stringify(ids);
     statements.push(db.prepare(`
       INSERT INTO playlist_suggest_groups (id, channel_id, group_key, kind, revision, title, title_en, title_ar, member_ids, numbers, member_count, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+      WHERE (SELECT COUNT(*) FROM playlist_suggest_videos WHERE channel_id = ? AND video_id IN (SELECT value FROM json_each(?))) = ?
       ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, revision = excluded.revision, title = excluded.title,
         title_en = excluded.title_en, title_ar = excluded.title_ar, member_ids = excluded.member_ids, numbers = excluded.numbers,
         member_count = excluded.member_count, updated_at = excluded.updated_at
     `).bind(id, channelId, group.key, group.kind, revision, titles.title.slice(0, 150), titles.titleEn?.slice(0, 150) ?? null,
-      titles.titleAr?.slice(0, 150) ?? null, JSON.stringify(ids), JSON.stringify(numbers), ids.length, now));
+      titles.titleAr?.slice(0, 150) ?? null, members, JSON.stringify(numbers), ids.length, now, channelId, members, ids.length));
   }
   statements.push(db.prepare('DELETE FROM playlist_suggest_groups WHERE channel_id = ? AND id NOT IN (SELECT value FROM json_each(?))')
     .bind(channelId, JSON.stringify(keep)));
-  statements.push(db.prepare(`INSERT INTO playlist_suggest_state (channel_id, last_scanned_at) VALUES (?, ?)
-    ON CONFLICT(channel_id) DO UPDATE SET last_scanned_at = excluded.last_scanned_at`).bind(channelId, new Date(now).toISOString()));
+  statements.push(db.prepare(`INSERT INTO playlist_suggest_state (channel_id, last_scanned_at)
+    SELECT ?, ? WHERE ? = 0 OR EXISTS (SELECT 1 FROM playlist_suggest_videos WHERE channel_id = ?)
+    ON CONFLICT(channel_id) DO UPDATE SET last_scanned_at = excluded.last_scanned_at`).bind(channelId, new Date(now).toISOString(), count, channelId));
+  if (stillThere && !(await stillThere())) return null;
   await db.batch(statements);
   logger.debug('[PlaylistSuggest] Grouped a channel', { channelId, groups: keep.length });
   return keep.length;
-}
-
-async function clearChannel(db: D1Database, channelId: string): Promise<void> {
-  await db.batch([
-    db.prepare('DELETE FROM playlist_suggest_keys WHERE channel_id = ?').bind(channelId),
-    db.prepare('DELETE FROM playlist_suggest_videos WHERE channel_id = ?').bind(channelId),
-    db.prepare('DELETE FROM playlist_suggest_memberships WHERE channel_id = ?').bind(channelId),
-    db.prepare('DELETE FROM playlist_suggest_groups WHERE channel_id = ?').bind(channelId),
-    // A gone channel keeps no decisions (who dismissed what) and no scan state either
-    db.prepare('DELETE FROM playlist_suggest_decisions WHERE channel_id = ?').bind(channelId),
-    db.prepare('DELETE FROM playlist_suggest_state WHERE channel_id = ?').bind(channelId),
-  ]);
 }
 
 /** A full scan for one channel: by a creator (Find suggestions) or by the system (a stale visit). */

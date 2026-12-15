@@ -119,14 +119,30 @@ export async function indexSuggestVideo(
   return true;
 }
 
-export async function removeSuggestVideo(db: D1Database, videoId: string): Promise<boolean> {
-  const had = await db.prepare('SELECT 1 AS x FROM playlist_suggest_videos WHERE video_id = ?').bind(videoId).first();
-  if (!had) return false;
-  await db.batch([
+/**
+ * A video's rows, and every group of its channel that lists it, in one batch. The group goes now, not
+ * at the channel's next regroup (up to REGROUP_WINDOW_SECONDS away): a suggestion never names a video
+ * that is gone, and a deleted channel's last video leaves no group behind. The regroup this queues
+ * rebuilds what the rest of the channel still makes.
+ */
+function removeVideoStatements(db: D1Database, videoId: string, channelId: string | null | undefined): D1PreparedStatement[] {
+  const statements = [
     db.prepare('DELETE FROM playlist_suggest_keys WHERE video_id = ?').bind(videoId),
     db.prepare('DELETE FROM playlist_suggest_videos WHERE video_id = ?').bind(videoId),
     db.prepare('DELETE FROM playlist_suggest_memberships WHERE video_id = ?').bind(videoId),
-  ]);
+  ];
+  if (channelId) {
+    // idx_playlist_suggest_groups_channel: one channel's groups, member lists read in place
+    statements.push(db.prepare('DELETE FROM playlist_suggest_groups WHERE channel_id = ? AND EXISTS (SELECT 1 FROM json_each(member_ids) WHERE value = ?)')
+      .bind(channelId, videoId));
+  }
+  return statements;
+}
+
+export async function removeSuggestVideo(db: D1Database, videoId: string): Promise<boolean> {
+  const had = await db.prepare('SELECT channel_id FROM playlist_suggest_videos WHERE video_id = ?').bind(videoId).first<{ channel_id: string }>();
+  if (!had) return false;
+  await db.batch(removeVideoStatements(db, videoId, had.channel_id));
   return true;
 }
 
@@ -138,14 +154,37 @@ export async function onSuggestVideoRemoved(env: Pick<SuggestEnv, 'SEARCH_DB'>, 
   if (!env.SEARCH_DB || !videoId || isInternalVideoKey(videoId)) return;
   try {
     const row = await env.SEARCH_DB.prepare('SELECT channel_id FROM playlist_suggest_videos WHERE video_id = ?').bind(videoId).first<{ channel_id: string }>();
-    await env.SEARCH_DB.batch([
-      env.SEARCH_DB.prepare('DELETE FROM playlist_suggest_keys WHERE video_id = ?').bind(videoId),
-      env.SEARCH_DB.prepare('DELETE FROM playlist_suggest_videos WHERE video_id = ?').bind(videoId),
-      env.SEARCH_DB.prepare('DELETE FROM playlist_suggest_memberships WHERE video_id = ?').bind(videoId),
-    ]);
+    await env.SEARCH_DB.batch(removeVideoStatements(env.SEARCH_DB, videoId, row?.channel_id));
     if (row?.channel_id) await queueRegroup(env as SuggestEnv, row.channel_id);
   } catch (error) {
     logger.warn('[PlaylistSuggest] Could not remove a video', { videoId, error });
+  }
+}
+
+/** Every row of one channel: its keys, videos, memberships, groups, decisions and scan state. */
+export async function clearSuggestChannel(db: D1Database, channelId: string): Promise<void> {
+  await db.batch([
+    db.prepare('DELETE FROM playlist_suggest_keys WHERE channel_id = ?').bind(channelId),
+    db.prepare('DELETE FROM playlist_suggest_videos WHERE channel_id = ?').bind(channelId),
+    db.prepare('DELETE FROM playlist_suggest_memberships WHERE channel_id = ?').bind(channelId),
+    db.prepare('DELETE FROM playlist_suggest_groups WHERE channel_id = ?').bind(channelId),
+    // A gone channel keeps no decisions (who dismissed what) and no scan state either
+    db.prepare('DELETE FROM playlist_suggest_decisions WHERE channel_id = ?').bind(channelId),
+    db.prepare('DELETE FROM playlist_suggest_state WHERE channel_id = ?').bind(channelId),
+  ]);
+}
+
+/**
+ * The channel hook (lib/search/sync.ts): a channel deleted from the bucket (null) or marked deleted
+ * takes its rows with it at once, not at its next scan step. A regroup already queued for it finds the
+ * channel gone and writes nothing (scan-job.ts). Never throws.
+ */
+export async function onSuggestChannelChanged(env: Pick<SuggestEnv, 'SEARCH_DB'>, channelId: string, channel: { isDeleted?: unknown } | null): Promise<void> {
+  if (!env.SEARCH_DB || !channelId || (channel && channel.isDeleted !== true)) return;
+  try {
+    await clearSuggestChannel(env.SEARCH_DB, channelId);
+  } catch (error) {
+    logger.warn('[PlaylistSuggest] Could not clear a deleted channel', { channelId, error });
   }
 }
 

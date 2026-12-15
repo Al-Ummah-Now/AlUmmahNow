@@ -3,8 +3,10 @@ import { test } from 'node:test';
 import { PLAYLIST_SUGGEST_SCAN, type SearchDb } from '@al-ummah/shared-types';
 import { numberWordsToDigits, segmentKeys, seriesKeys, tagKey, titleWithoutNumber, videoKeys } from '../src/lib/playlistSuggest/keys';
 import { buildGroups, draftTitles, rankSuggestedVideos, type KeyRow } from '../src/lib/playlistSuggest/group';
-import { indexSuggestVideo, onSuggestPlaylistWritten, onSuggestVideoRemoved, onSuggestVideoWritten } from '../src/lib/playlistSuggest/store';
-import { queueSuggestScan } from '../src/lib/playlistSuggest/scan-job';
+import {
+  indexSuggestVideo, onSuggestChannelChanged, onSuggestPlaylistWritten, onSuggestVideoRemoved, onSuggestVideoWritten, SUGGEST_SYSTEM_ACTOR,
+} from '../src/lib/playlistSuggest/store';
+import { groupChannel, queueSuggestScan, runPlaylistSuggestScanStep } from '../src/lib/playlistSuggest/scan-job';
 import { normalizeTitle } from '../src/lib/series';
 import playlistSuggestionsRouter from '../src/routers/playlist-suggestions.router';
 import { buildApp, drainJobs, JobsQueue, MemoryBucket, videoFixture } from './helpers';
@@ -274,6 +276,116 @@ test('rows follow deletes: a playlist\'s memberships, a removed video and a gone
       'playlist_suggest_decisions', 'playlist_suggest_state']) {
       assert.equal(await count(`SELECT COUNT(*) AS n FROM ${table} WHERE channel_id = ?`, channelId), 0, table);
     }
+  } finally {
+    db.db.close();
+  }
+});
+
+/** A scanned channel with its one series group (v1–v3) in place. */
+async function scannedChannel() {
+  const ctx = scanEnv();
+  await seedOwnership(ctx.db, ctx.channelId, ['v1', 'v2', 'v3', 'v4', 'v5']);
+  await queueSuggestScan(ctx.env as never, ctx.channelId, 'creator', 'k1');
+  await drainJobs(ctx.env as never);
+  const count = async (sql: string, ...binds: unknown[]) => (await ctx.db.prepare(sql).bind(...binds).first<{ n: number }>())?.n ?? 0;
+  assert.equal(await count('SELECT COUNT(*) AS n FROM playlist_suggest_groups WHERE channel_id = ?', ctx.channelId), 1);
+  return { ...ctx, count };
+}
+
+const SUGGEST_TABLES = ['playlist_suggest_keys', 'playlist_suggest_videos', 'playlist_suggest_memberships', 'playlist_suggest_groups',
+  'playlist_suggest_decisions', 'playlist_suggest_state'];
+
+test('a removed video takes the groups that list it at once, not at the regroup ten minutes later', async () => {
+  const { db, env, channelId, count } = await scannedChannel();
+  try {
+    // Deleted from the bucket: the group goes in the same batch as the video's rows
+    await onSuggestVideoRemoved(env as never, 'v2');
+    assert.equal(await count('SELECT COUNT(*) AS n FROM playlist_suggest_groups WHERE channel_id = ?', channelId), 0);
+    // The regroup it queued is still waiting out its window
+    assert.ok((await count("SELECT COUNT(*) AS n FROM admin_jobs WHERE status = 'queued' AND actor_id = ?", SUGGEST_SYSTEM_ACTOR)) >= 1);
+  } finally {
+    db.db.close();
+  }
+});
+
+test('a video marked deleted (its next write) takes its groups at once too', async () => {
+  const { db, channelId, count, videos } = await scannedChannel();
+  try {
+    assert.equal(await indexSuggestVideo(db as unknown as D1Database, { ...(videos.v3 as object), isDeleted: true } as never, 'v3'), true);
+    assert.equal(await count('SELECT COUNT(*) AS n FROM playlist_suggest_groups WHERE channel_id = ?', channelId), 0);
+  } finally {
+    db.db.close();
+  }
+});
+
+test('a deleted channel clears its rows at once, and a regroup queued before writes nothing for it', async () => {
+  const { db, env, channelId, count } = await scannedChannel();
+  try {
+    await db.prepare(`INSERT INTO playlist_suggest_decisions (channel_id, group_key, state, playlist_id, actor_id, decided_at)
+      VALUES (?, 's:x', 'dismissed', NULL, 'creator', 1)`).bind(channelId).run();
+    // A save that is not a delete keeps everything
+    await onSuggestChannelChanged(env as never, channelId, { isDeleted: false });
+    assert.equal(await count('SELECT COUNT(*) AS n FROM playlist_suggest_groups WHERE channel_id = ?', channelId), 1);
+    await onSuggestChannelChanged(env as never, channelId, { isDeleted: true });
+    for (const table of SUGGEST_TABLES) assert.equal(await count(`SELECT COUNT(*) AS n FROM ${table} WHERE channel_id = ?`, channelId), 0, table);
+
+    // The regroup an upload queued earlier runs after the delete: the channel is gone, nothing comes back
+    await env.channels.delete(channelId);
+    const outcome = await runPlaylistSuggestScanStep(env as never, { params: { channelId, phase: 'group' }, actorId: SUGGEST_SYSTEM_ACTOR } as never);
+    assert.deepEqual((outcome as { result: unknown }).result, { code: 'not_found', processed: 0 });
+    for (const table of SUGGEST_TABLES) assert.equal(await count(`SELECT COUNT(*) AS n FROM ${table} WHERE channel_id = ?`, channelId), 0, table);
+  } finally {
+    db.db.close();
+  }
+});
+
+test('race: the channel is deleted while a regroup builds its groups, so the regroup writes no group', async () => {
+  const { db, env, channelId, count } = await scannedChannel();
+  try {
+    await db.prepare('DELETE FROM playlist_suggest_groups').run();
+    await db.prepare('DELETE FROM playlist_suggest_state').run();
+    // The step reads the channel once at its start and once more just before its write; the delete lands in between
+    const channels = env.channels as unknown as { get(key: string): Promise<unknown> };
+    const get = channels.get.bind(channels);
+    let reads = 0;
+    channels.get = async (key: string) => {
+      if (++reads === 2) {
+        await env.channels.delete(channelId);
+        await onSuggestChannelChanged(env as never, channelId, null);
+      }
+      return get(key);
+    };
+    const outcome = await runPlaylistSuggestScanStep(env as never, { params: { channelId, phase: 'group' }, actorId: SUGGEST_SYSTEM_ACTOR } as never);
+    assert.equal(reads, 2);
+    assert.deepEqual((outcome as { result: unknown }).result, { code: 'not_found', processed: 0 });
+    for (const table of SUGGEST_TABLES) assert.equal(await count(`SELECT COUNT(*) AS n FROM ${table} WHERE channel_id = ?`, channelId), 0, table);
+  } finally {
+    db.db.close();
+  }
+});
+
+test('race: a member deleted after the regroup read its rows is fenced out in the write batch itself', async () => {
+  const { db, env, channelId, count } = await scannedChannel();
+  try {
+    await db.prepare('DELETE FROM playlist_suggest_groups').run();
+    // Every check before the batch passes; the delete lands between the reads and the batch
+    const kept = await groupChannel(env as never, channelId, Date.now(), async () => {
+      await onSuggestVideoRemoved(env as never, 'v1');
+      return true;
+    });
+    assert.equal(kept, 1);
+    assert.equal(await count('SELECT COUNT(*) AS n FROM playlist_suggest_groups WHERE channel_id = ?', channelId), 0);
+
+    // Every video of the channel gone (its channel cleared) before the batch: no scan state comes back either
+    await db.prepare('DELETE FROM playlist_suggest_state').run();
+    await groupChannel(env as never, channelId, Date.now(), async () => {
+      await db.prepare('DELETE FROM playlist_suggest_videos WHERE channel_id = ?').bind(channelId).run();
+      return true;
+    });
+    assert.equal(await count('SELECT COUNT(*) AS n FROM playlist_suggest_state WHERE channel_id = ?', channelId), 0);
+    // A channel with nothing indexed still records its scan
+    await groupChannel(env as never, channelId);
+    assert.equal(await count('SELECT COUNT(*) AS n FROM playlist_suggest_state WHERE channel_id = ?', channelId), 1);
   } finally {
     db.db.close();
   }
