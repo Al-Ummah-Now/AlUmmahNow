@@ -112,7 +112,12 @@ describe('R2 chips', () => {
   it('one separator throughout a chip, with no space before the Arabic comma', () => {
     // What a sighted reader sees: the chip's text run without its screen-reader-only state
     const seen = (html: string) => [...dropBubbles(html).matchAll(/<span data-chip-text[^>]*>([\s\S]*?)<\/span><\/span>/g)]
-      .map((m) => m[1]!.replace(/<span class="sr-only">[\s\S]*?<\/span>/g, '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&'));
+      .map((m) => {
+        // Drop the screen-reader-only part, then join the text between tags
+        const [head, ...rest] = m[1]!.split('<span class="sr-only">');
+        const visible = [head, ...rest.map((part) => part.slice(part.indexOf('</span>') + '</span>'.length))].join('');
+        return [...`>${visible}<`.matchAll(/>([^<>]*)</g)].map((x) => x[1]).join('').replace(/&amp;/g, '&');
+      });
     const arChips = seen(renderToStaticMarkup(h(pm.R2Extras, { r2: ready, t: ar, locale: 'ar' })));
     assert.equal(arChips.length, 4, String(arChips));
     for (const c of arChips) {
