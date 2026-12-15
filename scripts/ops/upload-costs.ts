@@ -34,6 +34,7 @@ import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
 import { COST_RATES_R2_KEY, mediaPricesFromRates, parseCostRatesSetting, resolveCostRates, type CostRatesSetting } from '../../packages/shared-types/src/cost-rates.ts';
 import { seal } from './seal.ts';
+import { envOf, isAlUmmah } from './usage-report.ts';
 import { scrub } from './scrub.ts';
 
 const API = 'https://api.cloudflare.com/client/v4';
@@ -124,7 +125,74 @@ export interface VideoInput {
 	categoryCalls?: number;
 	searchChannelId?: string | null;
 	searchTitle?: string;
-	record?: { title?: string; channelId?: string; duration?: number; fileSize?: number; dateCreated?: string; importedFrom?: { platform?: string } | null; isDeleted?: boolean } | null;
+	record?: { title?: string; channelId?: string; duration?: number; fileSize?: number; dateCreated?: string; importedFrom?: { platform?: string } | null; isDeleted?: boolean; r2?: RecordR2 } | null;
+}
+
+/** The parts of a video record's `r2` state this report reads (shared-types VideoR2State, TranscodeResult). */
+export interface RecordR2 {
+	status?: string;
+	readyAt?: string;
+	/** The pre-encoded upload the job carried (D11), while staged */
+	prebuilt?: { stagingId?: string; rungs?: string[] };
+	result?: {
+		objects?: number;
+		bytes?: number;
+		durationSeconds?: number;
+		rungs?: { name: string; maxrate?: number; bytes?: number; segments?: number }[];
+		prebuilt?: { used: boolean; reason?: string };
+	};
+}
+
+/** ladder.mjs: one rendition file while the top rung's VBV bound stays under one R2 PUT. */
+export const SINGLE_FILE_MAX_BYTES = 4 * 1024 ** 3;
+const SHARED_AUDIO_BITRATE = 128_000;
+const MUX_OVERHEAD = 1.05;
+/** The same rule as apps/media/container/ladder.mjs singleFileFits. */
+export function singleFileFits(durationSeconds: number, maxrates: number[]): boolean {
+	if (!(durationSeconds > 0) || !maxrates.length) return false;
+	const top = Math.max(...maxrates, SHARED_AUDIO_BITRATE);
+	return ((top * durationSeconds + top * 2) / 8) * MUX_OVERHEAD <= SINGLE_FILE_MAX_BYTES;
+}
+/** Longest video that still gets single files, for a top rung's maxrate. */
+export function singleFileLimitSeconds(topMaxrate: number): number {
+	return (SINGLE_FILE_MAX_BYTES / MUX_OVERHEAD) * 8 / topMaxrate - 2;
+}
+
+export type Layout = 'single-file' | 'segments' | 'unknown';
+
+/**
+ * What was published: segment files when the objects written reach the rungs' segment count (one object
+ * per segment), single files otherwise; without segment counts, the ladder's rule.
+ */
+export function layoutOf(r2: RecordR2 | undefined, durationSeconds: number): { layout: Layout; rule: Layout; topMaxrate: number } {
+	const rungs = r2?.result?.rungs ?? [];
+	const maxrates = rungs.map((x) => num(x.maxrate)).filter((x) => x > 0);
+	const topMaxrate = maxrates.length ? Math.max(...maxrates) : 0;
+	const d = num(r2?.result?.durationSeconds) || durationSeconds;
+	const rule: Layout = maxrates.length && d > 0 ? (singleFileFits(d, maxrates) ? 'single-file' : 'segments') : 'unknown';
+	const segments = rungs.reduce((n, x) => n + num(x.segments), 0);
+	const objects = num(r2?.result?.objects);
+	if (segments > 20 && objects > 0) return { layout: objects >= segments ? 'segments' : 'single-file', rule, topMaxrate };
+	return { layout: rule, rule, topMaxrate };
+}
+
+/**
+ * Class A of a TUS upload to our own R2 target: every PATCH (and HEAD) lists the parts stored so far
+ * before it writes (r2UploadOffset: one ListObjects per 1,000 parts), and completeOriginal lists them once.
+ */
+export function uploadListOps(parts: number): number {
+	let n = 0;
+	for (let i = 1; i <= parts; i++) n += Math.ceil(i / 1000);
+	return n + Math.ceil(parts / 1000);
+}
+
+/** Studio's PUTs into the staging prefix: a single file in 32 MiB parts, or one per segment, plus playlists. */
+export const PREBUILT_PART_BYTES = 32 * 1024 * 1024;
+export function prebuiltStagingPuts(r2: RecordR2 | undefined, layout: Layout): number {
+	const rungs = r2?.result?.rungs ?? [];
+	if (!rungs.length) return 0;
+	const files = rungs.reduce((n, x) => n + (layout === 'segments' ? num(x.segments) + 1 : Math.max(1, Math.ceil(num(x.bytes) / PREBUILT_PART_BYTES))), 0);
+	return files + rungs.length + 1;
 }
 
 export interface Rates {
@@ -184,6 +252,13 @@ export interface VideoCost {
 	usd: Record<Component, number>;
 	total: number;
 	estimated: string[];
+	layout: Layout;
+	layoutRule: Layout;
+	topMaxrate: number;
+	largestRenditionBytes: number;
+	prebuilt: string;
+	classA: { originalPuts: number; uploadLists: number; renditionPuts: number; prebuiltStaging: number };
+	readyAt: string;
 }
 
 /** Moves out of the path classification: explicit import rows first, the record's own mark next. */
@@ -258,9 +333,23 @@ export function videoCost(v: VideoInput, window: { since: number; until: number 
 	const bunnyDays = bunnyCopy ? daysBetween(from, window.until) : 0;
 	const bunnyEgressBytes = num(v.backfill?.egress_bytes);
 
+	// Class A beyond the objects themselves: the TUS target's listing per PATCH (an upload Bunny took is teed, no
+	// listing), and Studio's staging PUTs of pre-encoded renditions (D11), which the container then writes again
+	const recR2 = v.record?.r2;
+	const { layout, rule: layoutRule, topMaxrate } = layoutOf(recR2, durationSeconds);
+	const largestRenditionBytes = (recR2?.result?.rungs ?? []).reduce((m, x) => Math.max(m, num(x.bytes)), 0);
+	const pre = recR2?.result?.prebuilt;
+	const prebuilt = pre ? (pre.used ? 'used' : `rejected: ${pre.reason ?? 'unknown'}`) : recR2?.prebuilt ? 'staged' : '';
+	const uploadLists = v.original && !v.bunnyRef ? uploadListOps(originalParts) : 0;
+	if (uploadLists) estimated.push('upload listing = one ListObjects per PATCH');
+	const staging = pre || recR2?.prebuilt ? prebuiltStagingPuts(recR2, layout) : 0;
+	if (staging) estimated.push('Studio staging PUTs from the rendition sizes');
+	const classA = { originalPuts: originalWrites, uploadLists, renditionPuts: renditionObjects, prebuiltStaging: staging };
+	const classATotal = originalWrites + uploadLists + renditionObjects + staging;
+
 	const usd: Record<Component, number> = {
 		container: containerSeconds * r.containerInstanceSecond,
-		r2ClassA: ((originalWrites + renditionObjects) / 1e6) * r.r2ClassAPerMillion,
+		r2ClassA: (classATotal / 1e6) * r.r2ClassAPerMillion,
 		r2ClassB: (classBReads / 1e6) * r.r2ClassBPerMillion,
 		r2Storage: (storageGbDays * r.r2GbMonth) / 30,
 		bunny: ((bunnyStoredBytes / GB) * bunnyDays * r.bunnyStorageGbMonthPerRegion * r.bunnyRegions) / 30 + (bunnyEgressBytes / GB) * r.bunnyEgressGb,
@@ -280,7 +369,7 @@ export function videoCost(v: VideoInput, window: { since: number; until: number 
 		attempts,
 		durationSeconds,
 		renditions: v.job?.rungs ?? '',
-		objectsWritten: originalWrites + renditionObjects,
+		objectsWritten: classATotal,
 		originalParts,
 		renditionObjects,
 		bytesWritten: originalBytes + renditionBytes,
@@ -297,6 +386,13 @@ export function videoCost(v: VideoInput, window: { since: number; until: number 
 		usd,
 		total,
 		estimated,
+		layout,
+		layoutRule,
+		topMaxrate,
+		largestRenditionBytes,
+		prebuilt,
+		classA,
+		readyAt: v.job?.ready_at ?? recR2?.readyAt ?? '',
 	};
 }
 
@@ -377,6 +473,122 @@ export function summarize(videos: VideoCost[]): Summary {
 	};
 }
 
+/** Single files shipped on 2026-12-07; layouts are counted from then. */
+export const SINGLE_FILE_SINCE = '2026-12-07';
+
+export interface LayoutStats {
+	since: string;
+	videos: number;
+	singleFile: number;
+	segments: number;
+	unknown: number;
+	/** Rendition objects (container PUTs) of the videos counted, and of those in segment files */
+	renditionPuts: number;
+	segmentPuts: number;
+	/** Segment-layout videos that only the rule's worst case sent there (their top rung stayed far below 4 GiB) */
+	segmentsByTopRung: Record<string, number>;
+	largestSingleFile: { bytes: number; durationSeconds: number; rung: number } | null;
+	prebuilt: Record<string, number>;
+	classA: { originalPuts: number; uploadLists: number; renditionPuts: number; prebuiltStaging: number };
+}
+
+/** Videos whose rendition was published since `since` (ready time, else arrival). */
+export function layoutStats(videos: VideoCost[], since = SINGLE_FILE_SINCE): LayoutStats {
+	const out: LayoutStats = { since, videos: 0, singleFile: 0, segments: 0, unknown: 0, renditionPuts: 0, segmentPuts: 0, segmentsByTopRung: {}, largestSingleFile: null, prebuilt: {}, classA: { originalPuts: 0, uploadLists: 0, renditionPuts: 0, prebuiltStaging: 0 } };
+	for (const v of videos) {
+		for (const k of Object.keys(out.classA) as (keyof LayoutStats['classA'])[]) out.classA[k] += v.classA[k];
+		if ((v.readyAt || v.arrivedAt) < since || !v.renditionObjects) continue;
+		out.videos++;
+		out.renditionPuts += v.renditionObjects;
+		if (v.prebuilt) out.prebuilt[v.prebuilt.split(':')[0]!] = (out.prebuilt[v.prebuilt.split(':')[0]!] ?? 0) + 1;
+		if (v.layout === 'segments') {
+			out.segments++;
+			out.segmentPuts += v.renditionObjects;
+			const top = v.topMaxrate >= 5_000_000 ? '1080p' : v.topMaxrate >= 2_800_000 ? '720p' : v.topMaxrate > 0 ? '360p' : 'unknown';
+			out.segmentsByTopRung[top] = (out.segmentsByTopRung[top] ?? 0) + 1;
+		} else if (v.layout === 'single-file') {
+			out.singleFile++;
+			if (v.largestRenditionBytes > (out.largestSingleFile?.bytes ?? 0)) out.largestSingleFile = { bytes: v.largestRenditionBytes, durationSeconds: v.durationSeconds, rung: v.topMaxrate };
+		} else out.unknown++;
+	}
+	return out;
+}
+
+/** Cloudflare's R2 operations of one bucket and action over the window, with the days. */
+export interface R2OpsRow {
+	bucket: string;
+	env: string;
+	action: string;
+	classA: boolean;
+	requests: number;
+	daily: Record<string, number>;
+}
+
+/** Class A actions (usage-report.ts R2_CLASS_A, Cloudflare's R2 pricing). */
+export const R2_CLASS_A_ACTIONS = new Set([
+	'ListBuckets', 'PutBucket', 'ListObjects', 'PutObject', 'CopyObject', 'CompleteMultipartUpload', 'CreateMultipartUpload',
+	'LifecycleStorageTierTransition', 'ListMultipartUploads', 'UploadPart', 'UploadPartCopy', 'ListParts', 'PutBucketEncryption',
+	'PutBucketCors', 'PutBucketLifecycleConfiguration',
+]);
+const R2_FREE_ACTIONS = new Set(['DeleteObject', 'DeleteObjects', 'DeleteBucket', 'AbortMultipartUpload']);
+
+export function r2OpsRows(groups: { sum?: { requests?: number }; dimensions?: { bucketName?: string; actionType?: string; date?: string } }[], envOf: (bucket: string) => string): R2OpsRow[] {
+	const map = new Map<string, R2OpsRow>();
+	for (const g of groups) {
+		const bucket = g.dimensions?.bucketName ?? '';
+		const action = g.dimensions?.actionType ?? '';
+		if (!bucket || !action || R2_FREE_ACTIONS.has(action)) continue;
+		const key = `${bucket}|${action}`;
+		let row = map.get(key);
+		if (!row) map.set(key, (row = { bucket, env: envOf(bucket), action, classA: R2_CLASS_A_ACTIONS.has(action), requests: 0, daily: {} }));
+		const n = num(g.sum?.requests);
+		row.requests += n;
+		const d = g.dimensions?.date ?? '';
+		if (d) row.daily[d] = (row.daily[d] ?? 0) + n;
+	}
+	return [...map.values()].sort((a, b) => b.requests - a.requests);
+}
+
+/** What writes or lists each bucket (by its base name), from the code. */
+export const BUCKET_WRITERS: { match: RegExp; what: string }[] = [
+	{ match: /^al-ummah-now-media(-qa|-stage)?$/, what: 'Public renditions: one PutObject per object the transcoder container sends (apps/media/src/uploads.ts storeUpload; no HEAD first, no multipart), per attempt. Segment layout = one object per 6 s segment per rung. The account move copied the old account\'s objects in (scripts/cf-move side job `copy`, Super Slurper): one PutObject per copied object.' },
+	{ match: /^al-ummah-now-media-private/, what: 'Private renditions, review frames and audio chunks (container review.internal), Studio pre-encode staging (D11), audio tracks; one PutObject each.' },
+	{ match: /^al-ummah-now-media-originals/, what: 'Upload originals: one PutObject per 5 MB TUS PATCH, plus one ListObjects per PATCH/HEAD on our own TUS target (r2UploadOffset) and one at completion (completeOriginal); the account move copied existing parts.' },
+	{ match: /^al-ummah-now-messages/, what: 'Processor archives each queue message as its own object (apps/processor/src/messageProcessor.ts saveMessageToR2; MESSAGE_ARCHIVE all on production, client-analytics on QA and stage): one PutObject per message, so test traffic on QA writes one per event.' },
+	{ match: /^reports(-qa|-stage)?$/, what: 'Moderation reports. ListObjects: the privacy export and erasure (apps/api-videos/src/lib/privacy/user-data.ts) page through the whole reports bucket for each user; E2E teardown erases every run account, so each erased account lists the bucket again.' },
+	{ match: /sourcemaps/, what: 'Release source maps: scripts/release/upload-sourcemaps.ts PUTs every .map file of web and admin-web on each deploy (deploy.yml on every push to main for QA, release.yml for stage and production); admin-api prunes with ListObjects (errors-retention.ts).' },
+	{ match: /analytics-lake/, what: 'Analytics lake: the processor writes one gzip NDJSON object per queue batch (apps/processor/src/lake/writer.ts), plus the hourly compaction; QA and stage follow test traffic.' },
+];
+export function bucketWriter(bucket: string): string {
+	return BUCKET_WRITERS.find((w) => w.match.test(bucket))?.what ?? '';
+}
+
+/** Cloudflare's own container usage of this env over the window (containersUsageAdaptiveGroups). */
+export interface ContainerUsage {
+	apps: string[];
+	vcpuSeconds: number;
+	gibSeconds: number;
+	gbDiskSeconds: number;
+	txBytes: number;
+	/** Instance-seconds awake: memory GiB-s over the standard-4 12 GiB */
+	awakeSeconds: number;
+	usd: number;
+	/** USD per awake instance-second, what each video's container seconds are priced at */
+	ratePerSecond: number;
+}
+
+export const TRANSCODER_MEMORY_GIB = 12;
+
+export function containerUsage(rows: { sum?: { cpuTimeSec?: number; allocatedMemory?: number; allocatedDisk?: number; txBytes?: number } }[], apps: string[], rates: { vcpuS: number; gibS: number; gbDiskS: number; egressGb: number }): ContainerUsage | null {
+	const t = rows.reduce((a, r) => ({ cpu: a.cpu + num(r.sum?.cpuTimeSec), mem: a.mem + num(r.sum?.allocatedMemory), disk: a.disk + num(r.sum?.allocatedDisk), tx: a.tx + num(r.sum?.txBytes) }), { cpu: 0, mem: 0, disk: 0, tx: 0 });
+	if (!t.mem) return null;
+	const gibSeconds = t.mem / GB;
+	const gbDiskSeconds = t.disk / 1e9;
+	const awakeSeconds = gibSeconds / TRANSCODER_MEMORY_GIB;
+	const usd = t.cpu * rates.vcpuS + gibSeconds * rates.gibS + gbDiskSeconds * rates.gbDiskS + (t.tx / 1e9) * rates.egressGb;
+	return { apps, vcpuSeconds: t.cpu, gibSeconds, gbDiskSeconds, txBytes: t.tx, awakeSeconds, usd, ratePerSecond: awakeSeconds ? usd / awakeSeconds : 0 };
+}
+
 export interface Reconciliation {
 	/** Cloudflare's own figures for the media buckets and containers of this env, list prices before allowances */
 	cloudflare: { r2Ops: number; r2Storage: number; containers: number; total: number; envTotal: number; lines: { product: string; resource: string; usd: number; usage: string }[]; errors: string[] } | null;
@@ -384,18 +596,21 @@ export interface Reconciliation {
 	collector: { r2: number; bunny: number; days: number } | null;
 	/** Our Cloudflare-side parts (containers, R2 ops, R2 storage) */
 	attributedCloudflare: number;
+	/** Container time Cloudflare billed that no video's job explains (idle-awake after jobs, other attempts) */
+	containers?: { usage: ContainerUsage; jobSeconds: number; idleSeconds: number; idleUsd: number; renditionBytes: number } | null;
 	/** Share of Cloudflare's media figure our videos do not explain (0 when they explain all of it) */
 	unattributedShare: number | null;
 	note: string;
 }
 
-export function reconcile(s: Summary, cloudflare: Reconciliation['cloudflare'], collector: Reconciliation['collector']): Reconciliation {
+export function reconcile(s: Summary, cloudflare: Reconciliation['cloudflare'], collector: Reconciliation['collector'], containers?: Reconciliation['containers']): Reconciliation {
 	const attributedCloudflare = s.usd.container + s.usd.r2ClassA + s.usd.r2ClassB + s.usd.r2Storage;
 	const unattributedShare = cloudflare && cloudflare.total > 0 ? Math.max(0, cloudflare.total - attributedCloudflare) / cloudflare.total : null;
 	const over = cloudflare && cloudflare.total > 0 && attributedCloudflare > cloudflare.total;
 	return {
 		cloudflare,
 		collector,
+		containers: containers ?? null,
 		attributedCloudflare,
 		unattributedShare,
 		note: unattributedShare === null
@@ -428,6 +643,8 @@ export const CSV_COLUMNS = [
 	'objects_written', 'original_parts', 'rendition_objects', 'bytes_written', 'class_b_reads', 'container_s', 'workers_requests', 'queue_ops',
 	'bunny_copy', 'bunny_stored_bytes', 'bunny_egress_bytes', 'caption_jobs', 'category_calls', 'storage_gb_days',
 	...COMPONENTS.map((c) => `usd_${c}`), 'usd_total', 'estimated',
+	'layout', 'layout_rule', 'top_maxrate', 'largest_rendition_bytes', 'prebuilt', 'ready_at',
+	'class_a_original_puts', 'class_a_upload_lists', 'class_a_rendition_puts', 'class_a_prebuilt_staging',
 ] as const;
 
 export function toCsv(videos: VideoCost[]): string {
@@ -440,6 +657,8 @@ export function toCsv(videos: VideoCost[]): string {
 				v.objectsWritten, v.originalParts, v.renditionObjects, v.bytesWritten, v.classBReads, v.containerSeconds, v.workersRequests, v.queueOps,
 				v.bunnyCopy ? 1 : 0, v.bunnyStoredBytes, v.bunnyEgressBytes, v.captionJobs, v.categoryCalls, v.storageGbDays,
 				...COMPONENTS.map((k) => v.usd[k]), v.total, v.estimated.join('; '),
+				v.layout, v.layoutRule, v.topMaxrate, v.largestRenditionBytes, v.prebuilt, v.readyAt,
+				v.classA.originalPuts, v.classA.uploadLists, v.classA.renditionPuts, v.classA.prebuiltStaging,
 			].map(csvField).join(','));
 		}
 	}
@@ -467,7 +686,81 @@ function stackedBar(parts: Record<Component, number>, max: number, width = 420):
 	return `<svg class="bar" width="${width}" height="18" role="img" aria-label="${esc(usd(total))}">${rects.join('')}</svg>`;
 }
 
-export function renderHtml(r: { env: EnvName; days: number; since: string; until: string; generatedAt: string; summary: Summary; channels: ChannelTotal[]; videos: VideoCost[]; reconciliation: Reconciliation; ratesSource: string; errors: string[] }): string {
+/** Per day: Cloudflare's Class A on this env's media buckets next to what the window's videos explain. */
+export function classADays(videos: VideoCost[], ops: R2OpsRow[] | null, mediaBuckets: string[]): { day: string; cf: Record<string, number>; renditionPuts: number; uploadOps: number; unexplained: number }[] {
+	const [media, priv, originals] = mediaBuckets;
+	const days = new Map<string, { cf: Record<string, number>; renditionPuts: number; uploadOps: number }>();
+	const at = (d: string) => days.get(d) ?? (days.set(d, { cf: {}, renditionPuts: 0, uploadOps: 0 }), days.get(d)!);
+	for (const row of ops ?? []) {
+		if (!row.classA || !mediaBuckets.includes(row.bucket)) continue;
+		const col = `${row.bucket === media ? 'media' : row.bucket === priv ? 'private' : row.bucket === originals ? 'originals' : row.bucket} ${row.action}`;
+		for (const [d, n] of Object.entries(row.daily)) at(d).cf[col] = (at(d).cf[col] ?? 0) + n;
+	}
+	for (const v of videos) {
+		if (v.classA.renditionPuts) at((v.readyAt || v.arrivedAt).slice(0, 10)).renditionPuts += v.classA.renditionPuts + v.classA.prebuiltStaging;
+		if (v.classA.originalPuts || v.classA.uploadLists) at(v.arrivedAt.slice(0, 10)).uploadOps += v.classA.originalPuts + v.classA.uploadLists;
+	}
+	return [...days.entries()]
+		.sort((a, b) => b[0].localeCompare(a[0]))
+		.map(([day, x]) => {
+			const cfTotal = Object.values(x.cf).reduce((a, b) => a + b, 0);
+			return { day, ...x, unexplained: Math.max(0, cfTotal - x.renditionPuts - x.uploadOps) };
+		});
+}
+
+function layoutSection(l: LayoutStats, classAUsd: (n: number) => number): string {
+	const share = (a: number, b: number) => (b ? pct(a / b) : '–');
+	const lim = (m: number) => { const s = singleFileLimitSeconds(m); return `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`; };
+	const big = l.largestSingleFile;
+	const byTop = Object.entries(l.segmentsByTopRung).map(([k, n]) => `${esc(k)} top rung: ${n}`).join(', ') || '–';
+	const pre = Object.entries(l.prebuilt).map(([k, n]) => `${esc(k)} ${n}`).join(', ') || 'none';
+	return `<h2>Single files or segments (renditions published since ${esc(l.since)})</h2>
+<table style="max-width:900px"><tbody>
+<tr><td>Videos published since ${esc(l.since)}</td><td class="n b">${l.videos}</td></tr>
+<tr><td>Single file per rendition</td><td class="n">${l.singleFile} (${share(l.singleFile, l.videos)})</td></tr>
+<tr><td>Segment files (one object per 6 s segment per rung)</td><td class="n">${l.segments} (${share(l.segments, l.videos)})</td></tr>
+<tr><td>Layout unknown (no record)</td><td class="n">${l.unknown}</td></tr>
+<tr><td>Rendition PUTs of these videos / from segment-layout videos</td><td class="n">${esc(fmt(l.renditionPuts))} / ${esc(fmt(l.segmentPuts))} (${share(l.segmentPuts, l.renditionPuts)}, ${esc(usd(classAUsd(l.segmentPuts)))})</td></tr>
+<tr><td>Segment-layout videos by top rung</td><td class="n">${byTop}</td></tr>
+<tr><td>Rule (ladder.mjs singleFileFits: top maxrate × length + 2 × maxrate, +5%, ≤ 4 GiB): longest single-file video</td><td class="n">1080p ${lim(5_000_000)} · 720p ${lim(2_800_000)} · 360p ${lim(800_000)}</td></tr>
+<tr><td>Largest single rendition actually stored</td><td class="n b">${big ? `${esc(gb(big.bytes))} (${esc(hms(big.durationSeconds))} video; ${esc(pct(big.bytes / SINGLE_FILE_MAX_BYTES))} of the 4 GiB bound)` : '–'}</td></tr>
+<tr><td>Pre-encoded (Studio) renditions</td><td class="n">${pre}</td></tr>
+</tbody></table>`;
+}
+
+function classASection(r: { videos: VideoCost[]; layout: LayoutStats; r2Ops: R2OpsRow[] | null; env: EnvName; mediaBuckets: string[]; classAPerMillion: number }): string {
+	const a = r.layout.classA;
+	const price = (n: number) => usd((n / 1e6) * r.classAPerMillion);
+	const ours = a.originalPuts + a.uploadLists + a.renditionPuts + a.prebuiltStaging;
+	const mediaRows = (r.r2Ops ?? []).filter((x) => x.classA && r.mediaBuckets.includes(x.bucket));
+	const cfMedia = mediaRows.reduce((n, x) => n + x.requests, 0);
+	const days = classADays(r.videos, r.r2Ops, r.mediaBuckets);
+	const cols = [...new Set(days.flatMap((d) => Object.keys(d.cf)))].sort();
+	return `<h2>R2 Class A writes</h2>
+<table style="max-width:900px"><tbody>
+<tr><td>These videos: original parts + manifests (PutObject)</td><td class="n">${esc(fmt(a.originalPuts))}</td><td class="n">${esc(price(a.originalPuts))}</td></tr>
+<tr><td>These videos: TUS listing before each PATCH (ListObjects, estimate)</td><td class="n">${esc(fmt(a.uploadLists))}</td><td class="n">${esc(price(a.uploadLists))}</td></tr>
+<tr><td>These videos: rendition objects the container wrote (last attempt)</td><td class="n">${esc(fmt(a.renditionPuts))}</td><td class="n">${esc(price(a.renditionPuts))}</td></tr>
+<tr><td>These videos: Studio pre-encode staging PUTs (estimate)</td><td class="n">${esc(fmt(a.prebuiltStaging))}</td><td class="n">${esc(price(a.prebuiltStaging))}</td></tr>
+<tr><td class="b">These videos, all Class A</td><td class="n b">${esc(fmt(ours))}</td><td class="n b">${esc(price(ours))}</td></tr>
+<tr><td class="b">Cloudflare: Class A on ${esc(r.env)}'s media buckets</td><td class="n b">${r.r2Ops ? esc(fmt(cfMedia)) : '–'}</td><td class="n b">${r.r2Ops ? esc(price(cfMedia)) : '–'}</td></tr>
+<tr><td>Not explained by these videos (copies of the account move, failed attempts' uploads, re-transcodes of older videos)</td><td class="n">${r.r2Ops ? esc(fmt(Math.max(0, cfMedia - ours))) : '–'}</td><td class="n">${r.r2Ops ? esc(price(Math.max(0, cfMedia - ours))) : '–'}</td></tr>
+</tbody></table>
+${mediaRows.length ? `<details open><summary>By bucket and action (Cloudflare)</summary><table style="max-width:900px"><thead><tr><th>Bucket</th><th>Action</th><th class="n">Requests</th><th class="n">USD</th></tr></thead><tbody>${mediaRows.map((x) => `<tr><td>${esc(x.bucket)}</td><td>${esc(x.action)}</td><td class="n">${esc(fmt(x.requests))}</td><td class="n">${esc(price(x.requests))}</td></tr>`).join('')}</tbody></table></details>` : ''}
+${days.length ? `<details><summary>Per day: Cloudflare's Class A next to what the videos explain</summary><div class="wrap"><table><thead><tr><th>Day</th>${cols.map((c) => `<th class="n">${esc(c)}</th>`).join('')}<th class="n">Rendition + staging PUTs (videos ready that day)</th><th class="n">Upload PUTs + lists (arrived that day)</th><th class="n">Not explained</th></tr></thead><tbody>${days.map((d) => `<tr><td>${esc(d.day)}</td>${cols.map((c) => `<td class="n">${esc(fmt(d.cf[c] ?? 0))}</td>`).join('')}<td class="n">${esc(fmt(d.renditionPuts))}</td><td class="n">${esc(fmt(d.uploadOps))}</td><td class="n b">${esc(fmt(d.unexplained))}</td></tr>`).join('')}</tbody></table></div></details>` : ''}`;
+}
+
+function notUploadsSection(r2Ops: R2OpsRow[] | null, mediaBuckets: string[], classAPerMillion: number): string {
+	if (!r2Ops) return '';
+	const rows = r2Ops.filter((x) => x.classA && !mediaBuckets.includes(x.bucket) && x.requests >= 1000).slice(0, 20);
+	if (!rows.length) return '';
+	return `<h2>Class A that is not uploads</h2><p class="sub">Every al-ummah bucket of every environment on this account, Class A over the window, list price before the account's free allowance.</p>
+<div class="wrap"><table><thead><tr><th>Bucket</th><th>Env</th><th>Action</th><th class="n">Requests</th><th class="n">USD</th><th>What does it (from the code)</th></tr></thead><tbody>
+${rows.map((x) => `<tr><td class="nw">${esc(x.bucket)}</td><td>${esc(x.env)}</td><td>${esc(x.action)}</td><td class="n">${esc(fmt(x.requests))}</td><td class="n">${esc(usd((x.requests / 1e6) * classAPerMillion))}</td><td>${esc(bucketWriter(x.bucket))}</td></tr>`).join('')}
+</tbody></table></div>`;
+}
+
+export function renderHtml(r: { env: EnvName; days: number; since: string; until: string; generatedAt: string; summary: Summary; channels: ChannelTotal[]; videos: VideoCost[]; reconciliation: Reconciliation; ratesSource: string; errors: string[]; layout?: LayoutStats; r2Ops?: R2OpsRow[] | null; mediaBuckets?: string[]; classAPerMillion?: number }): string {
 	const s = r.summary;
 	const maxChannel = r.channels.reduce((m, c) => Math.max(m, c.total), 0);
 	const byId = new Map(r.videos.map((v) => [v.id, v]));
@@ -536,15 +829,22 @@ svg.bar{vertical-align:middle;margin-left:10px}.nw{white-space:nowrap}.wrap{over
 <tr><td>Cloudflare, media buckets + containers, ${esc(r.env)} (list prices, before free allowances)</td><td class="n b">${cf ? esc(usd(cf.total)) : '–'}</td></tr>
 <tr><td>Share Cloudflare bills that these videos do not explain</td><td class="n b">${rec.unattributedShare === null ? '–' : esc(pct(rec.unattributedShare))}</td></tr>
 <tr><td>Cloudflare, every al-ummah resource of ${esc(r.env)} (Workers, D1, KV, …)</td><td class="n">${cf ? esc(usd(cf.envTotal)) : '–'}</td></tr>
+${rec.containers ? `<tr><td>Containers, Cloudflare (${esc(rec.containers.usage.apps.join(', '))}): awake ${esc(hms(rec.containers.usage.awakeSeconds))}, ${esc(fmt(rec.containers.usage.vcpuSeconds))} vCPU-s active, ${esc(fmt(rec.containers.usage.gibSeconds))} GiB-s, egress ${esc(gb(rec.containers.usage.txBytes))}</td><td class="n">${esc(usd(rec.containers.usage.usd))}</td></tr>
+<tr><td>Container seconds of these videos' jobs (priced at ${esc(rec.containers.usage.ratePerSecond.toFixed(7))} USD per awake second)</td><td class="n">${esc(hms(rec.containers.jobSeconds))}</td></tr>
+<tr><td class="b">Container time awake but on no job of these videos (5 min sleepAfter after each job, failed starts, earlier attempts)</td><td class="n b">${esc(hms(rec.containers.idleSeconds))} · ${esc(usd(rec.containers.idleUsd))}</td></tr>
+<tr><td>Container egress vs bytes these videos wrote to R2 (the container has no internet: its egress is its PUTs through the Worker)</td><td class="n">${esc(gb(rec.containers.usage.txBytes))} / ${esc(gb(rec.containers.renditionBytes))}</td></tr>` : ''}
 <tr><td>Collector (delivery_cost_daily) R2 / Bunny over the window</td><td class="n">${rec.collector ? `${esc(usd(rec.collector.r2))} / ${esc(usd(rec.collector.bunny))} (${rec.collector.days} days)` : '–'}</td></tr>
 </tbody></table><p class="sub">${esc(rec.note)}</p>
 ${cfRows ? `<details><summary>Cloudflare lines</summary><table><thead><tr><th>Product</th><th>Resource</th><th>Usage</th><th class="n">USD</th></tr></thead><tbody>${cfRows}</tbody></table></details>` : ''}
+${r.layout ? classASection({ videos: r.videos, layout: r.layout, r2Ops: r.r2Ops ?? null, env: r.env, mediaBuckets: r.mediaBuckets ?? bucketsFor(r.env).media, classAPerMillion: r.classAPerMillion ?? 4.5 }) : ''}
+${r.layout ? layoutSection(r.layout, (n) => (n / 1e6) * (r.classAPerMillion ?? 4.5)) : ''}
+${notUploadsSection(r.r2Ops ?? null, r.mediaBuckets ?? bucketsFor(r.env).media, r.classAPerMillion ?? 4.5)}
 <h2>Per channel, then per video (newest first)</h2>
 <div class="wrap"><table><thead><tr><th>Video</th><th>Path</th><th class="n">Length</th><th>Renditions</th><th class="n">Objects written</th><th class="n">Bytes written</th><th class="n">Class B reads</th><th class="n">Container</th>${COMPONENTS.map((c) => `<th class="n" title="${esc(COMPONENT_LABEL[c])}">${esc(COMPONENT_SHORT[c])}</th>`).join('')}<th class="n">Total</th></tr></thead>
 ${channelRows}
 <tfoot><tr class="ch"><th colspan="8">Grand total · ${s.videos} videos</th>${COMPONENTS.map((k) => `<th class="n">${esc(usd(s.usd[k]))}</th>`).join('')}<th class="n b">${esc(usd(s.total))}</th></tr></tfoot></table></div>
 <h2>How each figure is made</h2><ul class="notes">
-<li>Containers: media_jobs.container_seconds (every attempt) × the standard-4 instance-second rate: an upper bound, Cloudflare bills CPU only as used.</li>
+<li>Containers: media_jobs.container_seconds (every attempt) × Cloudflare's own cost per awake second of this env's container apps over the window (CPU when active, memory and disk while awake: containersUsageAdaptiveGroups); without it, the full standard-4 instance-second (an upper bound).</li>
 <li>R2 writes: the original's TUS parts + its manifest (media_originals) + every rendition object incl. HLS segments (media_jobs.objects).</li>
 <li>R2 reads: estimated as the source parts + manifest, read once per transcode attempt.</li>
 <li>Storage: renditions and the kept original, from arrival to the window's end (the original until deleted), prorated per month.</li>
@@ -559,8 +859,9 @@ ${r.errors.length ? `<h2>Reads that failed</h2><ul class="notes">${r.errors.map(
 }
 
 /** The public part (workflow log and summary): counts and totals only. */
-export function publicSummary(r: { env: EnvName; days: number; summary: Summary; reconciliation: Reconciliation; errors: number; sealed: boolean }): string {
+export function publicSummary(r: { env: EnvName; days: number; summary: Summary; reconciliation: Reconciliation; errors: number; sealed: boolean; layout?: LayoutStats }): string {
 	const s = r.summary;
+	const l = r.layout;
 	const out = [
 		`# Upload costs, ${r.env}, last ${r.days} days`,
 		'',
@@ -570,6 +871,10 @@ export function publicSummary(r: { env: EnvName; days: number; summary: Summary;
 		...COMPONENTS.map((c) => `  - ${COMPONENT_LABEL[c]}: ${usd(s.usd[c])}`),
 		`- by path: ${Object.entries(s.byPath).map(([p, x]) => `${p} ${x.videos} (${usd(x.total)})`).join(', ') || '–'}`,
 		`- Cloudflare media figure: ${r.reconciliation.cloudflare ? usd(r.reconciliation.cloudflare.total) : 'unavailable'}; unattributed ${r.reconciliation.unattributedShare === null ? '–' : pct(r.reconciliation.unattributedShare)}`,
+		...(l ? [
+			`- since ${l.since}: ${l.videos} videos published, ${l.singleFile} single-file, ${l.segments} segments, ${l.unknown} unknown; segment-layout share of rendition PUTs ${l.renditionPuts ? pct(l.segmentPuts / l.renditionPuts) : '–'}`,
+			`- Class A of these videos: original ${l.classA.originalPuts}, upload lists ${l.classA.uploadLists}, renditions ${l.classA.renditionPuts}, staging ${l.classA.prebuiltStaging}`,
+		] : []),
 		`- reads that failed: ${r.errors}`,
 		`- ${r.sealed ? 'per-video report sealed in the artifact (open with scripts/ops/open-report.ts)' : 'no --out: per-video report dropped'}`,
 	];
@@ -705,8 +1010,35 @@ async function main() {
 		setting = parseCostRatesSetting(raw);
 		ratesSource = 'admin Cost rates over the built-in schedule';
 	}
+	// Containers as Cloudflare bills them (CPU when active, memory and disk while awake): this env's container
+	// apps over the window; each video's container seconds are then priced at Cloudflare's own cost per awake second
+	const cr = resolveCostRates(until.toISOString().slice(0, 10), setting);
+	const containers = await safe('container usage', async () => {
+		const listed = await paced(`${API}/accounts/${account}/containers/applications`, { headers: { authorization: `Bearer ${token}` } });
+		const body: any = await listed.json().catch(() => null);
+		if (!listed.ok) throw new Error(`containers list HTTP ${listed.status}`);
+		const apps = ((body?.result ?? []) as { id: string; name: string }[]).filter((a) => isAlUmmah(a.name ?? '') && envOf(a.name) === env);
+		if (!apps.length) throw new Error('no container application of this env');
+		const res = await paced(`${API}/graphql`, {
+			method: 'POST',
+			headers,
+			body: JSON.stringify({
+				query: `query($a:String!,$s:Time!,$e:Time!){viewer{accounts(filter:{accountTag:$a}){
+					c: containersUsageAdaptiveGroups(limit:10000, filter:{datetime_geq:$s, datetime_lt:$e}){ dimensions{applicationId} sum{cpuTimeSec allocatedMemory allocatedDisk txBytes} } }}}`,
+				variables: { a: account, s: sinceIso, e: until.toISOString() },
+			}),
+		});
+		const json: any = await res.json().catch(() => null);
+		if (json?.errors?.length) throw new Error(scrub(json.errors.map((e: any) => e.message).join('; ')).slice(0, 300));
+		const ids = new Set(apps.map((a) => String(a.id)));
+		const rows = (json?.data?.viewer?.accounts?.[0]?.c ?? []).filter((r: any) => ids.has(String(r.dimensions?.applicationId)));
+		return containerUsage(rows, apps.map((a) => a.name), { vcpuS: cr.containers_vcpu_s, gibS: cr.containers_memory_gib_s, gbDiskS: cr.containers_disk_gb_s, egressGb: cr.containers_egress_na_eu_gb });
+	}, null);
+	if (containers) ratesSource += `; containers at Cloudflare's measured ${containers.ratePerSecond.toFixed(7)} USD per awake second`;
+	else ratesSource += '; containers at the full standard-4 instance-second (Cloudflare usage unavailable)';
 	const rateCache = new Map<string, Rates>();
-	const rates = (day: string) => rateCache.get(day) ?? (rateCache.set(day, ratesOn(day, setting)), rateCache.get(day)!);
+	const rates = (day: string) =>
+		rateCache.get(day) ?? (rateCache.set(day, { ...ratesOn(day, setting), ...(containers ? { containerInstanceSecond: containers.ratePerSecond } : {}) }), rateCache.get(day)!);
 
 	// The videos of the window
 	const ids = new Set<string>();
@@ -780,16 +1112,48 @@ async function main() {
 	const summary = summarize(videos);
 	const channels = byChannel(videos);
 
-	const reconciliation = reconcile(summary, cloudflare, collector);
+	const jobSeconds = videos.reduce((n, v) => n + v.containerSeconds, 0);
+	const containerRec = containers
+		? { usage: containers, jobSeconds, idleSeconds: Math.max(0, containers.awakeSeconds - jobSeconds), idleUsd: Math.max(0, containers.awakeSeconds - jobSeconds) * containers.ratePerSecond, renditionBytes: videos.reduce((n, v) => n + v.bytesWritten, 0) }
+		: null;
+	const reconciliation = reconcile(summary, cloudflare, collector, containerRec);
 
-	const report = { env, days, since: sinceIso, until: until.toISOString(), generatedAt: new Date().toISOString(), ratesSource, summary, reconciliation, channels, videos, errors };
+	// Cloudflare's R2 operations per bucket, action and day, every al-ummah bucket of this account (GraphQL read)
+	const r2Ops = await safe('r2 operations', async () => {
+		const listed = await paced(`${API}/accounts/${account}/r2/buckets?per_page=1000`, { headers: { authorization: `Bearer ${token}` } });
+		const body: any = await listed.json().catch(() => null);
+		if (!listed.ok) throw new Error(`r2 buckets HTTP ${listed.status}`);
+		const names = ((body?.result?.buckets ?? []) as { name: string }[]).map((b) => b.name).filter(isAlUmmah);
+		if (!names.length) throw new Error('no al-ummah buckets listed');
+		const groups: any[] = [];
+		for (let s0 = since.getTime(); s0 < until.getTime(); s0 += 7 * DAY_MS) {
+			const s1 = Math.min(until.getTime(), s0 + 7 * DAY_MS);
+			const res = await paced(`${API}/graphql`, {
+				method: 'POST',
+				headers,
+				body: JSON.stringify({
+					query: `query($a:String!,$s:Time!,$e:Time!,$b:[String!]){viewer{accounts(filter:{accountTag:$a}){
+						o: r2OperationsAdaptiveGroups(limit:10000, filter:{datetime_geq:$s, datetime_lt:$e, bucketName_in:$b}){ dimensions{bucketName actionType date} sum{requests} } }}}`,
+					variables: { a: account, s: new Date(s0).toISOString(), e: new Date(s1).toISOString(), b: names },
+				}),
+			});
+			const json: any = await res.json().catch(() => null);
+			if (json?.errors?.length) throw new Error(scrub(json.errors.map((e: any) => e.message).join('; ')).slice(0, 300));
+			groups.push(...(json?.data?.viewer?.accounts?.[0]?.o ?? []).filter((g: any) => names.includes(g.dimensions?.bucketName)));
+		}
+		return r2OpsRows(groups, envOf);
+	}, null);
+	const layout = layoutStats(videos);
+	const classAPerMillion = rates(until.toISOString().slice(0, 10)).r2ClassAPerMillion;
+
+	const report = { env, days, since: sinceIso, until: until.toISOString(), generatedAt: new Date().toISOString(), ratesSource, summary, reconciliation, layout, r2Ops, mediaBuckets: buckets.media, classAPerMillion, channels, videos, errors };
 	if (outDir) {
 		mkdirSync(outDir, { recursive: true });
 		writeFileSync(join(outDir, 'report.json.sealed.json'), JSON.stringify(seal(JSON.stringify(report, null, 1))));
 		writeFileSync(join(outDir, 'report.html.sealed.json'), JSON.stringify(seal(renderHtml(report))));
 		writeFileSync(join(outDir, 'report.csv.sealed.json'), JSON.stringify(seal(toCsv(videos))));
 	}
-	process.stdout.write(publicSummary({ env, days, summary, reconciliation, errors: errors.length, sealed: !!outDir }));
+	process.stdout.write(publicSummary({ env, days, summary, reconciliation, errors: errors.length, sealed: !!outDir, layout }));
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
