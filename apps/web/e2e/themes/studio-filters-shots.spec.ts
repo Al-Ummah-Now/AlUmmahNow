@@ -57,16 +57,22 @@ const CASES: Case[] = [
   // Published selected, filters set (visibility, type, duration, language; category stays Any), sort off Newest
   // and the caption-title toggle on; uploaded=30d is the new date filter (the old build ignores it)
   { id: 'videos-filters-set', path: '/studio/c1/content/videos?visibility=public&type=videos&duration=medium&language=ar&uploaded=30d&sort=views&hasTitleSuggestion=true', region: '[data-testid=studio-videos]' },
+  // The owner's two layout frames: three chips (status + two filters) on one line, and nothing set
+  { id: 'videos-filters-three', path: '/studio/c1/content/videos?status=drafts&visibility=public&uploaded=30d', region: '[data-testid=studio-videos]' },
+  // Has duplicates: its chip, and each row's reason chips with the link to its group's comparison
+  { id: 'videos-duplicates', path: '/studio/c1/content/videos?duplicates=true', region: '[data-testid=studio-videos]' },
   // Nothing set: every select at "Any", so a set one is told apart
   { id: 'videos-filters-none', path: '/studio/c1/content/videos', region: '[data-testid=studio-videos]' },
   // Processing tab on a phone: the filters collapse behind "Filters", which counts the ones set
   { id: 'videos-processing-collapsed', path: '/studio/c1/content/videos?status=processing&visibility=public&type=videos', region: '[data-testid=studio-videos]', phoneOnly: true },
   // The new Needs attention list: mixed statuses, a reason chip per problem, each a link to its fix
   { id: 'videos-needs-attention', path: '/studio/c1/content/videos?status=needs_attention', region: '[data-testid=studio-videos]' },
-  // The status menu open: every status with its count, the chosen one checked
-  { id: 'videos-status-menu', path: '/studio/c1/content/videos?status=drafts', region: '[role=menu]', desktopOnly: true, menuOpen: true, act: async (page) => {
-    await page.getByTestId('studio-status-menu').click();
+  // Filter → Status open: All first, every status with its count, the chosen one checked
+  { id: 'videos-status-menu', path: '/studio/c1/content/videos?status=drafts', region: 'body', desktopOnly: true, menuOpen: true, act: async (page) => {
+    await page.getByTestId('studio-filter-add').click();
+    await page.getByTestId('studio-filter-status').hover();
     await expect(page.getByTestId('studio-status-drafts')).toHaveAttribute('aria-checked', 'true');
+    await page.getByTestId('studio-status-drafts').hover();
   } },
   // "Filter" open on Visibility: the one place every filter is added from
   { id: 'videos-filter-menu', path: '/studio/c1/content/videos?visibility=public', region: 'body', desktopOnly: true, menuOpen: true, act: async (page) => {
