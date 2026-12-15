@@ -23,7 +23,7 @@
  */
 
 import { onVideoWritten } from '../media/r2-delivery';
-import { onSuggestPlaylistWritten, onSuggestVideoRemoved, onSuggestVideoWritten } from '../playlistSuggest/store';
+import { onSuggestChannelChanged, onSuggestPlaylistWritten, onSuggestVideoRemoved, onSuggestVideoWritten } from '../playlistSuggest/store';
 import { isSystemPlaylist } from '../library';
 import { queueDuplicateScanForVideo } from '../duplicates/scan-job';
 import {
@@ -499,12 +499,14 @@ export function withSearchSync<E extends object>(env: E, ctx: Pick<ExecutionCont
       const onVideoComments = type === 'video' ? channelCommentsSync(env, db, ctx) : undefined;
       // Writes the stream and the video: through a wrapper of their own, so both are indexed
       const onPremiereRemoved = type === 'video' ? (decoded: unknown) => onHeldVideoRemoved(withSearchSync(env, ctx) as never, decoded as never).catch(error => logger.warn('[Premiere] Not cancelled after its video was removed; the start check will', { error: error instanceof Error ? error.message : String(error) })) : undefined;
-      // Suggested playlists (lib/playlistSuggest/store.ts): rows follow deletes and playlist changes
+      // Suggested playlists (lib/playlistSuggest/store.ts): rows follow deletes, playlist changes and deleted channels
       const onChanged = type === 'video'
         ? async (id: string, decoded: unknown) => { if (decoded === null) await onSuggestVideoRemoved(env as never, id); }
         : type === 'playlist'
           ? (id: string, decoded: unknown) => onSuggestPlaylistWritten(env as never, id, (decoded ?? null) as never, (p) => !isSystemPlaylist(p as never))
-          : undefined;
+          : type === 'channel'
+            ? (id: string, decoded: unknown) => onSuggestChannelChanged(env as never, id, (decoded ?? null) as never)
+            : undefined;
       wrapped[binding] = wrapBucket(bucket, type, queue, repair, onVideo, onVideoComments, onPremiereRemoved, onChanged);
     }
   }
