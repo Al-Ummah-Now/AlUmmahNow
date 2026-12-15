@@ -200,6 +200,8 @@ export const SUB_PAGES: Record<string, SubPage[]> = {
     { id: 'providers', href: '/media/providers', label: 'subPages.media.providers', requires: (a) => a.media },
     { id: 'thumbnails', href: '/media/thumbnails', label: 'subPages.media.thumbnails', requires: (a) => a.processing },
     { id: 'hdr', href: '/media/hdr', label: 'subPages.media.hdr', requires: (a) => a.media },
+    // "Make missing MP4s (most viewed first)": super admins only (admin-api /api/media/mp4-missing)
+    { id: 'mp4', href: '/media/mp4', label: 'subPages.media.mp4', requires: (a) => a.superAdmin === true },
     { id: 'formats', href: '/media/formats', label: 'subPages.media.formats', requires: (a) => a.contact },
     { id: 'stale-uploads', href: '/media/stale-uploads', label: 'subPages.media.staleUploads', requires: (a) => a.staleUploads },
     { id: 'backfill', href: '/media/backfill', label: 'subPages.media.backfill', requires: (a) => a.media },

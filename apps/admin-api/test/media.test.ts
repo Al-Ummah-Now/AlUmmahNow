@@ -105,6 +105,34 @@ describe('/api/media', () => {
     assert.equal((await failing.audit()).length, 0);
   });
 
+  it('Make missing MP4s: super admins only; reading forwards, a start is audited, pressing twice is no change', async () => {
+    for (const roles of [['admin'], ['moderator']]) {
+      const denied = setup(roles);
+      assert.equal((await denied.req('/api/media/mp4-missing')).status, 403, roles[0]);
+      assert.equal((await denied.req('/api/media/mp4-missing', send('POST', {}))).status, 403, roles[0]);
+      assert.equal(denied.calls.length, 0);
+    }
+    const { req, calls, audit } = setup(['super_admin']);
+    assert.equal((await req('/api/media/mp4-missing')).status, 200);
+    assert.equal(calls[0].path, '/internal/media/mp4-missing');
+    assert.equal((await req('/api/media/mp4-missing', send('POST', {}))).status, 200);
+    assert.deepEqual(calls[1].body, { actorId: 'admin-1' });
+    assert.equal((await audit()).length, 0, 'a run that did not start (one is going) is no change');
+    const started = setup(['super_admin'], () => ok({ started: true, run: { runId: 'mp4m-1' } }));
+    const body = (await (await started.req('/api/media/mp4-missing', send('POST', {}))).json()) as any;
+    assert.equal(body.result.started, true);
+    assert.deepEqual((await started.audit()).map((r) => [r.key, JSON.parse(r.new_value).action]), [['media:mp4-missing', 'mp4_missing']]);
+  });
+
+  it('Make missing MP4s: each failure carries its Errors page item, to open and Retry there', async () => {
+    const run = { runId: 'mp4m-1', failures: [{ videoId: 'v1', title: 'One', at: 'x', errorKey: 'media-mp4:v1' }, { videoId: 'v2', title: null, at: 'x', errorKey: 'media-mp4:v2' }] };
+    const s = setup(['super_admin'], () => ok({ run }));
+    await s.db.prepare("INSERT INTO error_groups (id, fingerprint, environment, app, kind, message, first_seen, last_seen, updated_at) VALUES ('eg_1', 'f', 'qa', 'api-videos', 'action', 'm', 'x', 'x', 'x')").run();
+    await s.db.prepare("INSERT INTO error_actions (id, group_id, environment, item_key, app, source, title, status, created_at, updated_at) VALUES ('ea_1', 'eg_1', 'qa', 'media-mp4:v1', 'api-videos', 'processing', 't', 'open', 'x', 'x')").run();
+    const body = (await (await s.req('/api/media/mp4-missing')).json()) as any;
+    assert.deepEqual(body.result.run.failures.map((f: any) => [f.videoId, f.errorGroupId ?? null, f.errorStatus ?? null]), [['v1', 'eg_1', 'open'], ['v2', null, null]]);
+  });
+
   it('HDR check: a video under a takedown is listed for super admins only', async () => {
     const taken = 'aaaaaaaa-1111-2222-3333-444444444444';
     const run = { status: 'done', counts: {}, items: [{ id: ID, title: 'Lesson', kind: 'hlg', rev: 'r', now: 'same' }, { id: taken, title: 'Held', kind: 'hlg', rev: 'r', now: 'same' }] };

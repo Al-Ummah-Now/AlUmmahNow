@@ -37,7 +37,7 @@
  * api-videos and removes it again if the call fails, so no change goes unaudited.
  */
 import { Hono, type Context } from 'hono';
-import { baseName, normaliseMediaSettings, ORIGINALS_RETENTION_AUDIT_KEY, originalsRetentionProblem, settingsProblems, TRANSCODE_LIMIT_AUDIT_KEY, transcodeRangeProblem, VIDEO_FAILURES_MAX, type VideoFailure } from '@al-ummah/shared-types';
+import { baseName, isSuperAdmin, normaliseMediaSettings, ORIGINALS_RETENTION_AUDIT_KEY, originalsRetentionProblem, settingsProblems, TRANSCODE_LIMIT_AUDIT_KEY, transcodeRangeProblem, VIDEO_FAILURES_MAX, type VideoFailure } from '@al-ummah/shared-types';
 import { apiError } from '../lib/api-error';
 import { hasPermission, normalizeRoles } from '../lib/roles';
 import { callVideosInternal, ProcessingApiError, type ProcessingClientEnv } from '../lib/processing/videosProcessing';
@@ -52,6 +52,7 @@ type C = Context<Env>;
 
 export const MEDIA_VIDEO_AUDIT_PREFIX = 'media:video:';
 export const MEDIA_HDR_CHECK_AUDIT_KEY = 'media:hdr-check';
+export const MEDIA_MP4_MISSING_AUDIT_KEY = 'media:mp4-missing';
 export const MEDIA_SETTINGS_AUDIT_KEY = 'media:delivery';
 const MAX_IDS = 50;
 const JOB_STATUSES = ['queued', 'transcoding', 'ready', 'failed', 'cancelled'];
@@ -241,6 +242,52 @@ app.post('/hdr-check', async (c) => {
   // Only a check that started is a change of anybody's
   if (result.started) await writeAudit(c, [{ key: MEDIA_HDR_CHECK_AUDIT_KEY, oldValue: undefined, newValue: { action: 'hdr_check' } }]);
   return c.json({ success: true, result: { ...result, run: await visibleRun(c, result.run) } });
+});
+
+// ---------------------------------------------------------------------------
+// "Make missing MP4s (most viewed first)" (api-videos lib/media/mp4-missing.ts): super admins only. It
+// queues a remux job per public video without its progressive MP4; pressing it twice returns the run
+// that is still going (started: false), and every video is claimed once per window there.
+// ---------------------------------------------------------------------------
+
+const superAdminOnly = (c: C) =>
+  isSuperAdmin(c.get('auth')?.roles) ? null : apiError(c, 403, 'forbidden', { error: 'Super admins only' });
+
+/** Each failure's Errors page item (its group, to open, and whether it is still open), by its needs-action key. */
+async function withErrorItems<T extends { errorKey: string }>(c: C, failures: T[]): Promise<Array<T & { errorGroupId?: string; errorStatus?: string }>> {
+  try {
+    const keys = failures.map((f) => f.errorKey);
+    const rows = await c.env.REPORTS_DB.prepare(`SELECT item_key, group_id, status FROM error_actions WHERE item_key IN (${keys.map(() => '?').join(',')}) ORDER BY updated_at`)
+      .bind(...keys)
+      .all<{ item_key: string; group_id: string; status: string }>();
+    const byKey = new Map((rows.results ?? []).map((r) => [r.item_key, r]));
+    return failures.map((f) => {
+      const row = byKey.get(f.errorKey);
+      return row ? { ...f, errorGroupId: row.group_id, errorStatus: row.status } : f;
+    });
+  } catch (error) {
+    logger.warn('[Media] Errors items of MP4 failures not read', { error: error instanceof Error ? error.message : String(error) });
+    return failures;
+  }
+}
+
+app.get('/mp4-missing', async (c) => {
+  const denied = superAdminOnly(c);
+  if (denied) return denied;
+  const result = (await callVideosInternal(c.env, '/internal/media/mp4-missing')) as { run: { failures?: { errorKey: string }[] } | null };
+  const run = result.run ?? null;
+  if (run?.failures?.length) run.failures = await withErrorItems(c, run.failures);
+  return c.json({ success: true, result: { run } });
+});
+
+app.post('/mp4-missing', async (c) => {
+  const denied = superAdminOnly(c);
+  if (denied) return denied;
+  const result = (await callVideosInternal(c.env, '/internal/media/mp4-missing', { method: 'POST', json: { actorId: actorOf(c) } })) as { started: boolean; run: unknown };
+  // Only a run that started is a change of anybody's
+  if (result.started) await writeAudit(c, [{ key: MEDIA_MP4_MISSING_AUDIT_KEY, oldValue: undefined, newValue: { action: 'mp4_missing' } }]);
+  logger.info('[Media] Make missing MP4s', { started: result.started, actorId: actorOf(c) });
+  return c.json({ success: true, result });
 });
 
 // ---------------------------------------------------------------------------

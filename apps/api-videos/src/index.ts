@@ -143,6 +143,7 @@ import { handleVideoFormatMessage, startDailyVideoFormatRun } from "./lib/video-
 import { handlePublishedAtBackfillMessage, isPublishedAtBackfillMessage } from "./lib/publishedAtBackfill";
 import { handleThumbnailChoicesScan, isThumbnailChoicesScan } from "./lib/media/thumbnail-choices-backfill";
 import { handleMp4BackfillMessage, isMp4BackfillMessage } from "./lib/media/mp4-backfill";
+import { handleMp4MissingMessage, isMp4MissingMessage } from "./lib/media/mp4-missing";
 import { handleHdrCheckMessage, isHdrCheckMessage } from "./lib/media/hdr-check";
 import { handleBackfillMessage, restartQuietRuns } from "./lib/media/backfill/run";
 import { isBackfillMessage } from "./lib/media/backfill/types";
@@ -1245,7 +1246,7 @@ async function handleFetch(request: Request, env: AppBindings, ctx: ExecutionCon
  *   owner delete (kind "bunny-delete"), the QA/stage test-library purge
  *   (kind "test-library-purge") and the channel collection backfill (kind
  *   "bunny-collection-backfill") and the privacy footprint backfill (kind
- *   "privacy-footprint-backfill"), the public MP4 backfill (kind "mp4-backfill") and the HDR check (kind "hdr-check")
+ *   "privacy-footprint-backfill"), the public MP4 backfill (kind "mp4-backfill"), "Make missing MP4s" (kind "mp4-missing") and the HDR check (kind "hdr-check")
  *   and Studio comments' index rebuilds and removed-comment purge (kind "channel-comments").
  * R2 writes go through the search-sync wrapper so changes reach the search
  * index and ownership rows like any API write.
@@ -1304,6 +1305,8 @@ async function handleQueueBatch(batch: MessageBatch<unknown>, env: AppBindings, 
 		for (const msg of batch.messages.filter((m) => isArchivePrivacyMessage(m.body))) await handleArchivePrivacyMessage(env as never, msg);
 		// Public MP4 backfill (lib/media/mp4-backfill.ts, #1182), one media_jobs page per message, dry run by default
 		for (const msg of batch.messages.filter((m) => isMp4BackfillMessage(m.body))) await handleMp4BackfillMessage(env as never, msg);
+		// "Make missing MP4s (most viewed first)", started by a super admin (lib/media/mp4-missing.ts)
+		for (const msg of batch.messages.filter((m) => isMp4MissingMessage(m.body))) await handleMp4MissingMessage(env as never, msg);
 		for (const msg of batch.messages.filter((m) => isThumbnailChoicesScan(m.body))) await handleThumbnailChoicesScan(env as never, msg);
 		// HDR check (lib/media/hdr-check.ts), one media_jobs page per message, read only
 		for (const msg of batch.messages.filter((m) => isHdrCheckMessage(m.body))) await handleHdrCheckMessage(env as never, msg);
@@ -1316,7 +1319,7 @@ async function handleQueueBatch(batch: MessageBatch<unknown>, env: AppBindings, 
 		// Studio comments: per-channel index rebuilds and the daily removed-comment purge (lib/channelComments/jobs.ts)
 		const channelComments = batch.messages.filter((m) => isChannelCommentsMessage(m.body));
 		if (channelComments.length) await handleChannelCommentsBatch({ messages: channelComments as never }, synced, ctx);
-		const rest = batch.messages.filter((m) => !isFormat(m) && !isCollectionBackfill(m) && !isFootprintBackfillMessage(m.body) && !isPublishedAtBackfillMessage(m.body) && !isArchivePrivacyMessage(m.body) && !isMp4BackfillMessage(m.body) && !isThumbnailChoicesScan(m.body) && !isHdrCheckMessage(m.body) && !isChannelCommentsMessage(m.body) && !isBackfillMessage(m.body));
+		const rest = batch.messages.filter((m) => !isFormat(m) && !isCollectionBackfill(m) && !isFootprintBackfillMessage(m.body) && !isPublishedAtBackfillMessage(m.body) && !isArchivePrivacyMessage(m.body) && !isMp4BackfillMessage(m.body) && !isMp4MissingMessage(m.body) && !isThumbnailChoicesScan(m.body) && !isHdrCheckMessage(m.body) && !isChannelCommentsMessage(m.body) && !isBackfillMessage(m.body));
 		// New uploads → playlists (lib/playlistUploadAdds.ts)
 		const playlistAdds = rest.filter((m) => isPlaylistAddMessage(m.body));
 		const reaper = rest.filter((m) => isReaperMessage(m.body));

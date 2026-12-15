@@ -310,8 +310,18 @@ Private and unlisted videos have it too, under `priv/`, and never expose it.
   ```
   Candidates come from `media_jobs` (one primary-key page per message), jobs start 30 s apart. With `--by-views`
   the most viewed public videos go first (ready `media_jobs` joined to `search_videos`, keyset on views, then id).
-  Videos shared to X do not wait for the sweep: X's stable MP4 (`/media/v/{id}.mp4`, docs/embeds/README.md) queues
-  their remux when X asks for it. A remux that gives up is an Errors page item with **Make the MP4 again**.
+  The script is for QA and stage only (it refuses production).
+- **Make missing MP4s (production, and anywhere else):** a super admin presses **Make missing MP4s (most viewed
+  first)** on the videos admin's Media › Progressive MP4s tab (admin-api `GET|POST /api/media/mp4-missing`, audited
+  `media:mp4-missing`; api-videos `lib/media/mp4-missing.ts`). It pages public, ready videos by views on the
+  processing-check queue and gives each one without its MP4 the remux-only job on the transcode queue (its retries,
+  backoff and dead-letter queue), 30 s apart. Safe to press twice: a run still going (a page within 30 min) is shown
+  instead of a new one, and every video is claimed in `global_settings` `ops/mp4-remux/<id>.json` for 6 h (shared
+  with X's stable MP4 and Retry), so nothing is queued twice. The tab shows Looked at, Queued, Done, Failed and
+  Waiting (job ends recorded under `ops/mp4-missing/runs/<runId>/{done,failed}/`), and each failure links to its
+  Errors page item, whose **Make the MP4 again** queues it again (a success moves it to Done).
+  Videos shared to X do not wait for a run: X's stable MP4 (`/media/v/{id}.mp4`, docs/embeds/README.md) queues
+  their remux when X asks for it.
 - **Uploads:** a container upload with a Content-Length is streamed into R2 (`src/uploads.ts`); the
   MP4 of a long video is larger than a Worker's 128 MB.
 - **Rate limit:** `/pub/*` is served by the R2 custom domain with no Worker, so the limit is a zone

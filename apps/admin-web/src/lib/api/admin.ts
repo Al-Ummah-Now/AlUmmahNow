@@ -1,6 +1,6 @@
 'use server';
 
-import type { QafLimits, QafSettings, AdminJob, AdminJobStatus, AdminVideoMedia, BackfillItem, BackfillItemState, BackfillOverview, BackfillRun, BackfillScope, BackfillSettings, BunnyLibrarySummary, BunnyRemoval, ErrorStatus, HdrCheckRun, LegacyRestorePlan, MediaHealthSnapshot, MediaOverride, MediaSettings, OriginalsRetentionView, ReportStats, TranscodeLimitView, TroubleshootLogs, TroubleshootTokenView, ThumbnailChoicesStatus, VideoFailure } from '@al-ummah/shared-types';
+import type { QafLimits, QafSettings, AdminJob, AdminJobStatus, AdminVideoMedia, BackfillItem, BackfillItemState, BackfillOverview, BackfillRun, BackfillScope, BackfillSettings, BunnyLibrarySummary, BunnyRemoval, ErrorStatus, HdrCheckRun, LegacyRestorePlan, Mp4MissingRun, MediaHealthSnapshot, MediaOverride, MediaSettings, OriginalsRetentionView, ReportStats, TranscodeLimitView, TroubleshootLogs, TroubleshootTokenView, ThumbnailChoicesStatus, VideoFailure } from '@al-ummah/shared-types';
 import { VIDEO_FAILURES_MAX } from '@al-ummah/shared-types';
 import { AdminApiError, type ActionResult } from './errors';
 import { fetchAdmin, requestAdmin, navigateForPasskey } from './request';
@@ -423,6 +423,17 @@ export async function getHdrCheck(live = false): Promise<ActionResult<HdrCheckRu
 /** Starts a check (read only; audited). `started: false` while one runs. */
 export async function startHdrCheck(): Promise<ActionResult<{ started: boolean; run: HdrCheckRun }>> {
   return mutate('/api/media/hdr-check', 'POST', {});
+}
+
+/** The latest "Make missing MP4s" run with what became of its jobs, or null (super admins). A result, not a throw. */
+export async function getMp4Missing(): Promise<ActionResult<Mp4MissingRun | null>> {
+  const result = await readResult<{ run: Mp4MissingRun | null }>('/api/media/mp4-missing');
+  return result.ok ? { ok: true, data: result.data?.run ?? null } : result;
+}
+
+/** Starts a run (audited); `started: false` with the run that is still going when pressed twice. */
+export async function startMp4Missing(): Promise<ActionResult<{ started: boolean; run: Mp4MissingRun }>> {
+  return mutate('/api/media/mp4-missing', 'POST', {});
 }
 
 // Transcode troubleshooting (admin-api /api/media/troubleshoot; media:manage, token changes super admin)
