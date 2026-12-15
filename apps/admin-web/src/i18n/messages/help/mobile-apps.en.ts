@@ -27,7 +27,7 @@ const mobileApps = {
     },
     files: {
       label: 'What the videos site serves',
-      tip: 'The two files the videos site publishes from the values above, as they are now.',
+      tip: 'The two files the videos site publishes from the Apple and Android values, as they are now.',
       body: 'The apps’ links open in the app only once these files list it. Each file name opens the live file.',
     },
     'short-links': {

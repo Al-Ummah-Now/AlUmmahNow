@@ -67,7 +67,9 @@ desktop JVM). Auth's refusal covers only its `/password/*` form posts, which nat
 ### App attestation (App Attest, Play Integrity; #1274, NAT-REL)
 
 Stronger proof that a request comes from our app, **off until configured** in videos admin →
-**Mobile apps** (admin-api `site_settings` key `mobile_apps`, audited; shared-types `mobile-apps.ts`).
+**Mobile apps** (admin-api `site_settings` key `mobile_apps`, audited; shared-types `mobile-apps.ts`). The page has
+tabs (`?tab=`): App Attest is on **Apple**, Play Integrity on **Android**, the required clients on **Attestation**,
+the served files of both domains on **Published files**, and recent saves on **History**; one Save covers every tab.
 api-videos reads the settings from admin-api `/public/mobile-apps` (once a minute per isolate,
 `ADMIN_API_URL`) and turns a verified attestation into a one-hour **native proof**
 (`lib/attestation/`, `routers/attestation.router.ts`):
