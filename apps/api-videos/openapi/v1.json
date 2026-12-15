@@ -81389,6 +81389,58 @@
         }
       }
     },
+    "/api/v1/videos/{id}/x-stream": {
+      "get": {
+        "tags": [
+          "Videos"
+        ],
+        "summary": "Progressive MP4 of a public video (redirect)",
+        "description": "🌐 **Public**: 302 to a progressive MP4 of one public, published video: the public R2 MP4 (stable), or Bunny's MP4 fallback, freshly signed (cached 5 minutes). 404 for anything not public and published, and for a video whose MP4 is still being made (the job is queued; try again later).",
+        "operationId": "get_VideoXStream",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Video id"
+            },
+            "required": true,
+            "description": "Video id",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Location: the MP4"
+          },
+          "404": {
+            "description": "Not a public, published video, or its MP4 is not made yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/videos/{videoId}/audio-tracks": {
       "get": {
         "tags": [

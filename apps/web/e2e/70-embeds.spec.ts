@@ -264,18 +264,15 @@ test.describe('oEmbed and social previews', () => {
     expect(xHtml).toMatch(/<meta name="twitter:player:width" content="\d+"/);
     expect(xHtml).toMatch(/<meta name="twitter:player:height" content="\d+"/);
     expect(xHtml).toContain(`<meta name="twitter:image" content="${origin}/og/v/${video.id}.jpg`);
-    // twitter:player:stream is the direct public R2 MP4 (never the HTML embed page), or omitted when none exists
+    // twitter:player:stream is the direct public R2 MP4 (never the HTML embed page), else our stable
+    // /media/v/<id>.mp4 (a redirect to the file that plays now); never signed
     const streamMatch = /<meta name="twitter:player:stream" content="([^"]*)"/.exec(xHtml);
     const contentTypeMatch = /<meta name="twitter:player:stream:content_type" content="([^"]*)"/.exec(xHtml);
-    if (streamMatch) {
-      const streamUrl = new URL(streamMatch[1]);
-      expect(streamUrl.protocol).toBe('https:');
-      expect(streamUrl.pathname).toMatch(/^\/pub\/(?:[^/]+\/)+[^/]+\.mp4$/i);
-      expect(streamUrl.search).toBe('');
-      expect(contentTypeMatch?.[1]).toBe('video/mp4');
-    } else {
-      expect(contentTypeMatch).toBeNull();
-    }
+    expect(streamMatch).not.toBeNull();
+    const streamUrl = new URL(streamMatch![1]);
+    expect(streamUrl.pathname).toMatch(new RegExp(`^(\\/pub\\/(?:[^/]+\\/)+[^/]+|\\/media\\/v\\/${video.id})\\.mp4$`, 'i'));
+    expect(streamUrl.search).toBe('');
+    expect(contentTypeMatch?.[1]).toBe('video/mp4');
   });
 });
 

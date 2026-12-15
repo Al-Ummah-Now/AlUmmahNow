@@ -15,7 +15,12 @@
  * backfill); the run is in global_settings `ops/mp4-backfill/runs/<runId>.json`.
  *
  * Start a run with scripts/release/mp4-backfill.ts (sends { kind: 'mp4-backfill', runId, page: 0,
- * cursor: null, dryRun, limit } to the env's processing-check queue).
+ * cursor: null, dryRun, limit, order } to the env's processing-check queue).
+ *
+ * `order: 'views'` (2026-12-15, X's twitter:player:stream, lib/media/x-stream.ts): only public videos
+ * (search_videos.visible), most viewed first, so the videos people share get their MP4 first. The
+ * cursor is then `<views>:<videoId>` (keyset on views DESC, video_id ASC). Videos actually shared to
+ * X get theirs sooner still: their stream URL queues the job itself (queueXStreamRemux).
  */
 import { z } from 'zod';
 import { RecordId } from '../../validation/identifiers';
@@ -40,7 +45,11 @@ export interface Mp4BackfillMessage {
 	/** List only, queue nothing (the default when absent) */
 	dryRun?: boolean;
 	limit?: number;
+	/** 'id' (default): every rendition by video id; 'views': public videos, most viewed first */
+	order?: Mp4BackfillOrder;
 }
+
+export type Mp4BackfillOrder = 'id' | 'views';
 
 export type Mp4BackfillState = 'candidate' | 'has-mp4' | 'not-ready' | 'deleted' | 'missing';
 
@@ -100,6 +109,7 @@ const Mp4BackfillBody = z.object({
 	kind: z.literal(MP4_BACKFILL_KIND),
 	runId: RecordId.min(8).max(64), page: z.number().int().nonnegative(), cursor: z.string().max(4096).nullable(),
 	dryRun: z.boolean().optional(), limit: z.number().int().positive().optional(),
+	order: z.enum(['id', 'views']).optional(),
 }).strict();
 
 export function isMp4BackfillMessage(body: unknown): body is Mp4BackfillMessage {
@@ -152,18 +162,15 @@ export function mp4JobFor(video: Video, runId: string, now: Date): Mp4JobMessage
 /** One page of media_jobs: list, and (not a dry run) queue the remux jobs. */
 export async function runMp4Page(
 	env: Env,
-	message: Pick<Mp4BackfillMessage, 'cursor' | 'limit' | 'dryRun' | 'runId'>,
+	message: Pick<Mp4BackfillMessage, 'cursor' | 'limit' | 'dryRun' | 'runId' | 'order'>,
 	now = new Date(),
 ): Promise<{ counts: Mp4BackfillCounts; items: Mp4BackfillItem[]; nextCursor: string | null }> {
 	if (!env.SEARCH_DB) throw new Error('SEARCH_DB is not bound');
 	const dryRun = message.dryRun !== false;
 	if (!dryRun && !env.TRANSCODE_QUEUE) throw new Error('TRANSCODE_QUEUE is not bound');
 	const limit = Math.min(Math.max(Math.floor(message.limit ?? MAX_LIMIT), 1), MAX_LIMIT);
-	// Primary-key range: reads only this page's rows
-	const { results } = await env.SEARCH_DB.prepare('SELECT video_id FROM media_jobs WHERE video_id > ? ORDER BY video_id LIMIT ?')
-		.bind(message.cursor ?? '', limit)
-		.all<{ video_id: string }>();
-	const ids = (results ?? []).map((r) => r.video_id);
+	const page = await mp4PageIds(env.SEARCH_DB, message.order ?? 'id', message.cursor, limit);
+	const ids = page.ids;
 	const repo = new R2Repository<Video>(env.videos);
 	const counts = { ...EMPTY };
 	const items: Mp4BackfillItem[] = [];
@@ -192,7 +199,34 @@ export async function runMp4Page(
 		else counts.missing++;
 		items.push(item);
 	}
-	return { counts, items, nextCursor: ids.length === limit ? ids[ids.length - 1] : null };
+	return { counts, items, nextCursor: page.nextCursor };
+}
+
+/** Parses a views cursor `<views>:<videoId>`; null when absent or malformed (the first page). */
+export function parseViewsCursor(cursor: string | null | undefined): { views: number; id: string } | null {
+	const m = /^(\d{1,15}):(.+)$/.exec(cursor ?? '');
+	return m ? { views: Number(m[1]), id: m[2] } : null;
+}
+
+/** One page of ids in the run's order, and the cursor after it (null on the last page). */
+export async function mp4PageIds(db: D1Database, order: Mp4BackfillOrder, cursor: string | null | undefined, limit: number): Promise<{ ids: string[]; nextCursor: string | null }> {
+	if (order === 'views') {
+		const after = parseViewsCursor(cursor);
+		const base = `SELECT m.video_id AS video_id, s.views AS views FROM media_jobs m JOIN search_videos s ON s.id = m.video_id
+			WHERE m.status = 'ready' AND s.visible = 1`;
+		const stmt = after
+			? db.prepare(`${base} AND (s.views < ? OR (s.views = ? AND m.video_id > ?)) ORDER BY s.views DESC, m.video_id LIMIT ?`).bind(after.views, after.views, after.id, limit)
+			: db.prepare(`${base} ORDER BY s.views DESC, m.video_id LIMIT ?`).bind(limit);
+		const rows = (await stmt.all<{ video_id: string; views: number | null }>()).results ?? [];
+		const last = rows[rows.length - 1];
+		return { ids: rows.map((r) => r.video_id), nextCursor: rows.length === limit && last ? `${Math.max(0, Math.floor(last.views ?? 0))}:${last.video_id}` : null };
+	}
+	// Primary-key range: reads only this page's rows
+	const { results } = await db.prepare('SELECT video_id FROM media_jobs WHERE video_id > ? ORDER BY video_id LIMIT ?')
+		.bind(cursor ?? '', limit)
+		.all<{ video_id: string }>();
+	const ids = (results ?? []).map((r) => r.video_id);
+	return { ids, nextCursor: ids.length === limit ? ids[ids.length - 1] : null };
 }
 
 const runKey = (runId: string) => `${RUN_PREFIX}${runId}.json`;

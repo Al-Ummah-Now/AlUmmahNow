@@ -185,7 +185,7 @@ show video links badly with it. So:
   (`buildXPlayerMetadata`, `apps/web/src/lib/embed/x-player-page.ts`) swaps the twitter tags for the player card:
   `twitter:player` (`/embed/v/{id}?autoplay=1[&lang=ar]`, https, starts muted with "Tap to unmute" once X loads it),
   `twitter:player:width` / `height` at the video's ratio (a Short is 405×720), `twitter:player:stream` and its
-  `video/mp4` content type when the video has a public R2 MP4 (never for unlisted, Bunny-only or signed URLs), and
+  `video/mp4` content type (see "X's stable MP4" below; never for unlisted videos or signed URLs), and
   the same 1200×630 `twitter:image`, which X shows wherever it does not play the player. Canonical, `og:url` and
   `og:image` stay the plain page's, so search and analytics see one page. The variant is a direct page URL (no
   redirect); a short link passes `card=player` on too, and a Short's `/video/{id}?card=player` 308s to
@@ -199,6 +199,27 @@ Videos without a public MP4 (delivered by Bunny, or transcoded before the MP4 ba
 `twitter:player:stream`, so X's apps cannot play them natively. Now the X URL is fetched with no redirect, short
 links send crawlers straight to `/en/...` and Shorts to `/shorts/{id}` (one redirect), and the X player starts when
 tapped.
+
+**X's stable MP4.** X's apps play `twitter:player:stream` natively, and X keeps a card for days, so the stream must be
+one URL that never expires. It is the public R2 MP4 (`contentUrl`) when the video has one, else
+`{web}/media/v/{id}.mp4` (`xPlayerStreamUrl` in `apps/web/src/lib/embed/watch-metadata.ts`). That route
+(`apps/web/src/app/media/v/[file]/route.ts`) forwards api-videos `GET /api/v1/videos/{id}/x-stream`
+(`apps/api-videos/src/lib/media/x-stream.ts`), which answers, for public, published videos only:
+
+| The video has | Answer | Cache |
+|---|---|---|
+| a public R2 MP4 | 302 to it (R2's media host serves ranges) | 1 h |
+| a Bunny copy | 302 to Bunny's MP4 fallback (`play_720p.mp4`, else 480p, 360p, 240p), freshly signed | 5 min, never past the signature |
+| only an R2 rendition without its MP4 | 404; the remux-only job is queued | 1 min |
+| anything not public (private, unlisted, hidden, deleted, processing) | 404 | 1 min |
+
+The bytes never pass through the web Worker. A 302 elsewhere than Bunny's CDN or our own hosts is refused (no open
+redirect). When a video with an R2 rendition but no MP4 is asked for (Bunny's answer or the 404), the remux-only job
+is queued at most once every 6 h per video (mark `ops/x-stream-remux/{id}.json` in `global_settings`), so a video
+shared to X gets its stable R2 MP4 first. A remux that fails after the media queue's retries is an Errors page item
+("Progressive MP4 not made") with **Make the MP4 again** (`POST /internal/media/mp4/retry`); it closes itself when the
+MP4 lands. The rest are made by the views-ordered backfill (`mp4-backfill.ts start --by-views`,
+docs/media-delivery/RUNBOOK.md).
 
 **Card URLs are versioned.** Every page's card URL carries `?v=`, a short hash of the pictures it is made from (a
 video's thumbnail; a channel's avatar and banner, without their signatures; `channelCardVersion` in

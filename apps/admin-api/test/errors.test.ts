@@ -619,6 +619,18 @@ describe('retry runner', () => {
       assert.equal(result.status, queued ? 'resolved' : 'open');
     }
 
+    // An MP4 the remux could not make (api-videos applyMp4Event): queued again, or there now, closes it
+    const mp4 = { kind: 'service', service: 'api-videos', path: '/internal/media/mp4/retry', body: { videoId: 'video-id' } } as const;
+    assert.deepEqual(retrySitePermissions(mp4), ['media:manage']);
+    for (const [result, status] of [[{ queued: true }, 'resolved'], [{ queued: false, why: 'already has an MP4' }, 'resolved'], [{ queued: false, why: 'no ready rendition' }, 'open']] as const) {
+      const retry = { fetch: async (url: string, init: RequestInit) => {
+        assert.equal(new URL(url).pathname, mp4.path);
+        assert.deepEqual(JSON.parse(String(init.body)), { videoId: 'video-id' });
+        return Response.json({ success: true, result });
+      } } as unknown as Fetcher;
+      assert.equal((await runRetry(env({ VIDEOS: retry }), mp4, '1')).status, status);
+    }
+
     const refused = await runRetry(env({ VIDEOS }), { kind: 'service', service: 'api-videos', path: '/internal/admin/videos/delete' }, '1');
     assert.equal(refused.ok, false);
     assert.equal(calls.length, 1);

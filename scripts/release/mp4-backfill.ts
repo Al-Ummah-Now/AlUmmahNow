@@ -3,6 +3,7 @@
  *
  *   node --experimental-strip-types scripts/release/mp4-backfill.ts start --env qa            # dry run: lists candidates
  *   node --experimental-strip-types scripts/release/mp4-backfill.ts start --env qa --apply    # queues remux-only jobs
+ *   node --experimental-strip-types scripts/release/mp4-backfill.ts start --env qa --apply --by-views  # public videos, most viewed first
  *   node --experimental-strip-types scripts/release/mp4-backfill.ts status --env qa --run <runId> [--json]
  *
  * `start` sends page 0 to the env's processing-check queue (Cloudflare Queues API); api-videos pages
@@ -63,10 +64,11 @@ async function main(): Promise<void> {
   if (command === 'start') {
     const apply = process.argv.includes('--apply');
     const runId = `mp4-${new Date().toISOString().slice(0, 10)}-${randomUUID().slice(0, 8)}`;
-    const message = { kind: 'mp4-backfill', runId, page: 0, cursor: null, dryRun: !apply, limit: Number(arg('limit') ?? 20) };
+    const order = process.argv.includes('--by-views') ? 'views' : 'id';
+    const message = { kind: 'mp4-backfill', runId, page: 0, cursor: null, dryRun: !apply, limit: Number(arg('limit') ?? 20), order };
     const res = await cf(`/queues/${await queueId(target.queue)}/messages`, { method: 'POST', body: JSON.stringify({ body: message, content_type: 'json' }) });
     if (!res.ok) throw new Error(`Queue send failed: ${res.status} ${await res.text()}`);
-    process.stdout.write(`${apply ? 'APPLY' : 'dry run'} started on ${env}: ${runId}\nstatus: node --experimental-strip-types scripts/release/mp4-backfill.ts status --env ${env} --run ${runId}\n`);
+    process.stdout.write(`${apply ? 'APPLY' : 'dry run'}${order === 'views' ? ' (public, most viewed first)' : ''} started on ${env}: ${runId}\nstatus: node --experimental-strip-types scripts/release/mp4-backfill.ts status --env ${env} --run ${runId}\n`);
     return;
   }
 
@@ -97,7 +99,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  throw new Error('usage: mp4-backfill.ts start|status --env qa|stage|production [--apply] [--run <id>]');
+  throw new Error('usage: mp4-backfill.ts start|status --env qa|stage|production [--apply] [--by-views] [--run <id>]');
 }
 
 main().catch((error: unknown) => {

@@ -256,8 +256,11 @@ test.describe.serial('SEO: what crawlers see', () => {
         expect(new URL(streams[0]).search, `watch (${locale}): twitter:player:stream has no signed query`).toBe('');
         expect(streamTypes, `watch (${locale}): twitter:player:stream:content_type`).toEqual(['video/mp4']);
       } else {
-        expect(streams, `watch (${locale}): twitter:player:stream omitted when no public MP4`).toEqual([]);
-        expect(streamTypes, `watch (${locale}): twitter:player:stream:content_type omitted when no public MP4`).toEqual([]);
+        // no public MP4: our stable /media/v/<id>.mp4, which redirects to the file that plays now
+        expect(streams.length, `watch (${locale}): one twitter:player:stream`).toBe(1);
+        expect(new URL(streams[0]).pathname, `watch (${locale}): twitter:player:stream is the stable MP4`).toBe(`/media/v/${video.id}.mp4`);
+        expect(new URL(streams[0]).search, `watch (${locale}): the stable MP4 has no query`).toBe('');
+        expect(streamTypes, `watch (${locale}): twitter:player:stream:content_type`).toEqual(['video/mp4']);
       }
       for (const field of ['name', 'description', 'thumbnailUrl', 'uploadDate', 'embedUrl']) {
         expect(videoNode?.[field], `watch (${locale}): VideoObject.${field}`).toBeTruthy();

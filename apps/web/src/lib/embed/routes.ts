@@ -19,6 +19,11 @@ export function isShareImagePath(pathname: string): boolean {
   return /^\/thumb\/[^/]+\.jpg$/.test(pathname) || /^\/og\/[vci]\/[^/]+\.jpg$/.test(pathname);
 }
 
+/** X's stable MP4 for a video, /media/v/<videoId>.mp4 (app/media/v/[file], lib/embed/x-stream.ts): no locale redirect */
+export function isXStreamPath(pathname: string): boolean {
+  return /^\/media\/v\/[A-Za-z0-9_-]{1,128}\.mp4$/.test(pathname);
+}
+
 /** Channel RSS feeds for scheduler tools (app/feeds, wiki AUN-SOCIAL): no locale redirect */
 export function isFeedPath(pathname: string): boolean {
   return /^\/feeds\/[A-Za-z0-9_-]+\/[a-z]+\.xml$/.test(pathname);

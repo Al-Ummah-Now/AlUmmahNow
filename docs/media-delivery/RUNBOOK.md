@@ -308,7 +308,10 @@ Private and unlisted videos have it too, under `priv/`, and never expose it.
   node --experimental-strip-types scripts/release/mp4-backfill.ts status --env qa --run <id>
   node --experimental-strip-types scripts/release/mp4-backfill.ts start --env qa --apply    # queue the jobs
   ```
-  Candidates come from `media_jobs` (one primary-key page per message), jobs start 30 s apart.
+  Candidates come from `media_jobs` (one primary-key page per message), jobs start 30 s apart. With `--by-views`
+  the most viewed public videos go first (ready `media_jobs` joined to `search_videos`, keyset on views, then id).
+  Videos shared to X do not wait for the sweep: X's stable MP4 (`/media/v/{id}.mp4`, docs/embeds/README.md) queues
+  their remux when X asks for it. A remux that gives up is an Errors page item with **Make the MP4 again**.
 - **Uploads:** a container upload with a Content-Length is streamed into R2 (`src/uploads.ts`); the
   MP4 of a long video is larger than a Worker's 128 MB.
 - **Rate limit:** `/pub/*` is served by the R2 custom domain with no Worker, so the limit is a zone

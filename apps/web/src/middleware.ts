@@ -32,7 +32,7 @@ import {
   generateNonce,
   SECURITY_HEADERS,
 } from '@/lib/security/csp';
-import { EMBED_REQUEST_HEADER, isEmbedPath, isFeedPath, isOEmbedPath, isShareImagePath, isStudioDownloadPath } from '@/lib/embed/routes';
+import { EMBED_REQUEST_HEADER, isEmbedPath, isFeedPath, isOEmbedPath, isShareImagePath, isStudioDownloadPath, isXStreamPath } from '@/lib/embed/routes';
 import { parseEmbedLang } from '@/lib/embed/params';
 import { NONCE_HEADER } from '@/lib/security/nonce-header';
 import { CHANNEL_ROUTE_HEADER, channelRouteOf, handleRewritePath, legacyHandlePath } from '@/lib/channel-url';
@@ -166,7 +166,7 @@ function routeRequest(request: NextRequest): NextResponse {
   }
 
   // Stable share images (route handler with its own caching headers): no locale redirect
-  if (isShareImagePath(pathname) || isFeedPath(pathname) || isStudioDownloadPath(pathname)) {
+  if (isShareImagePath(pathname) || isFeedPath(pathname) || isStudioDownloadPath(pathname) || isXStreamPath(pathname)) {
     return NextResponse.next();
   }
 
