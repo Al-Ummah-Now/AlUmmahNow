@@ -1,7 +1,7 @@
 'use client';
 
 import { CaptionTitleSuggestion } from '@/components/videoEdit/CaptionTitleSuggestion';
-import { fillTemplate, formatNumber, isolateText, UPLOAD_BATCH_FILES_CEILING as MAX_BATCH_FILES_CEILING } from '@al-ummah/shared-types';
+import { fillTemplate, formatBytes, formatNumber, isolateText, UPLOAD_BATCH_FILES_CEILING as MAX_BATCH_FILES_CEILING } from '@al-ummah/shared-types';
 import { HelpLink } from '@/components/help/HelpLink';
 import { logger } from '@/lib/logger-client';
 import React, { useState, useCallback, useRef, useMemo, useEffect } from "react";
@@ -59,6 +59,7 @@ import {
   type RememberedUploadChannel,
 } from "@/lib/upload/upload-channel";
 import { useBatchSetValues, useSetValuesSeed } from "@/components/videoUpload/useBatchSetValues";
+import { parseFileSize, reuploadLookFor } from "@/lib/upload/reupload-match";
 
 
 const UploadPage: React.FC = () => {
@@ -69,6 +70,14 @@ const UploadPage: React.FC = () => {
   const searchParams = useSearchParams();
   const resumeVideoId = searchParams?.get('resume') || undefined;
   const resumeTitle = searchParams?.get('title') || undefined;
+  // The file it was first uploaded with and its size (lib/upload/reupload-match.ts): which file to look for
+  const resumeFileName = searchParams?.get('file') || undefined;
+  const resumeFileSize = parseFileSize(searchParams?.get('size'));
+  const resumeExpected = useMemo(
+    () => (resumeVideoId ? { fileName: resumeFileName, fileSize: resumeFileSize, title: resumeTitle } : undefined),
+    [resumeVideoId, resumeFileName, resumeFileSize, resumeTitle],
+  );
+  const resumeLookFor = resumeExpected ? reuploadLookFor(resumeExpected) : null;
   const { activeChannel } = useActiveChannel();
   const auth = useAuth();
   const creator = useCreatorAccess();
@@ -659,6 +668,18 @@ const UploadPage: React.FC = () => {
           >
             <p className="font-medium">{resumeTitle ? `${t.upload.reupload}: ${resumeTitle}` : t.upload.reupload}</p>
             <p className="text-sm mt-1 text-muted-foreground">{t.upload.reuploadBanner}</p>
+            {resumeLookFor && (
+              <p className="text-sm mt-2 font-medium break-words" data-testid="upload-reupload-look-for" data-kind={resumeLookFor.kind}>
+                {(resumeLookFor.kind === 'file' ? t.upload.reuploadLookFor : t.upload.reuploadLookForTitle)
+                  .split('{name}')
+                  .flatMap((part, i) => (i === 0 ? [part] : [<bdi key={i} dir="auto" className="font-semibold">{resumeLookFor.text}</bdi>, part]))}
+                {resumeFileSize ? (
+                  <span className="block text-muted-foreground font-normal" data-testid="upload-reupload-look-for-size">
+                    {t.upload.reuploadLookForSize.replace('{size}', formatBytes(lang, resumeFileSize, { minimumFractionDigits: 2, maximumFractionDigits: 2 }))}
+                  </span>
+                ) : null}
+              </p>
+            )}
           </div>
         )}
 
@@ -786,6 +807,7 @@ const UploadPage: React.FC = () => {
                 uploadLimits={uploadLimits}
                 resumeVideoId={resumeVideoId}
                 resumeTitle={resumeTitle}
+                resumeExpected={resumeExpected}
                 playlists={singlePlaylists}
                 onVideoReady={handleSingleVideoReady}
                 termsAccepted={termsAccepted}

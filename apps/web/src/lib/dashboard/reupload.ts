@@ -7,10 +7,21 @@ export function needsReupload(video: VideoObject): boolean {
 }
 
 /** Upload page in re-upload mode for this video (same video, details kept) */
-export function reuploadHref(lang: string, video: Pick<VideoObject, 'id' | 'title'>): string {
+export function reuploadHref(lang: string, video: Pick<VideoObject, 'id' | 'title' | 'originalFilename' | 'fileSize'>): string {
   const params = new URLSearchParams({ resume: video.id });
-  if (video.title) params.set('title', video.title);
+  setReuploadFileParams(params, video);
   return `/${lang}/upload?${params.toString()}`;
+}
+
+/**
+ * The title, the file name it was first uploaded with and its size, so the upload page can say which file to look
+ * for and check the one picked (lib/upload/reupload-match.ts).
+ */
+export function setReuploadFileParams(params: URLSearchParams, video: { title?: string | null; originalFilename?: string | null; fileSize?: number | null }): void {
+  if (video.title) params.set('title', video.title);
+  const file = video.originalFilename?.split(/[\\/]/).pop()?.trim();
+  if (file) params.set('file', file.slice(0, 255));
+  if (typeof video.fileSize === 'number' && Number.isSafeInteger(video.fileSize) && video.fileSize > 0) params.set('size', String(video.fileSize));
 }
 
 /** Whether its creator may send the file again: a file that arrived changed is imported again by the team. */

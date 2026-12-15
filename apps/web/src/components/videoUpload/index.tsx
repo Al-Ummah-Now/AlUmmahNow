@@ -39,6 +39,7 @@ import { useFeatures } from "@/hooks/useFeatures";
 import type { ProcessedMetadata } from "@/lib/upload/template-variables";
 import { getApiUrl } from "@/lib/runtime-config";
 import { formatPlayerTime } from '@/lib/video/player-time';
+import { checkReuploadFile, reuploadLookFor, type ReuploadExpected } from '@/lib/upload/reupload-match';
 
 
 interface VideoUploadProps {
@@ -53,6 +54,8 @@ interface VideoUploadProps {
   resumeVideoId?: string;
   /** Title of that video, prefilled (its metadata is kept as it is). */
   resumeTitle?: string;
+  /** That video's original file name and size: the picked file is checked against them (a warning, never a block) */
+  resumeExpected?: ReuploadExpected;
   /** The channel's playlists (the page loads them once for both upload modes); no picker without them */
   playlists?: {
     list: PlaylistWithVideos[];
@@ -118,6 +121,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
   className = "",
   resumeVideoId,
   resumeTitle,
+  resumeExpected,
   playlists,
   onVideoReady,
   channel,
@@ -293,6 +297,14 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
   };
 
   const formatSize = (bytes: number): string => formatBytes(lang, bytes, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  // A re-upload's picked file looks like another one: said, never blocked (the person may have renamed it)
+  const reuploadCheck = resumeVideoId && resumeExpected && selectedFile ? checkReuploadFile(selectedFile, resumeExpected) : null;
+  const reuploadLook = resumeExpected ? reuploadLookFor(resumeExpected) : null;
+  const reuploadWarning = !reuploadCheck?.warn ? null
+    : reuploadCheck.warn === 'size' && resumeExpected?.fileSize && selectedFile
+      ? t.upload.reuploadSizeDiffers.replace('{picked}', formatSize(selectedFile.size)).replace('{expected}', formatSize(resumeExpected.fileSize))
+      : reuploadLook ? t.upload.reuploadNameDiffers.replace('{name}', isolateText(reuploadLook.text)) : null;
 
   const formatTime = (seconds: number): string => {
     if (!isFinite(seconds) || seconds < 0) return '--:--';
@@ -835,6 +847,17 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
           <p className="text-sm text-gray-500">
             {formatSize(selectedFile.size)}
           </p>
+          {reuploadWarning && (
+            <div
+              role="status"
+              data-testid="upload-reupload-mismatch"
+              data-warn={reuploadCheck?.warn ?? undefined}
+              className="mt-3 flex items-start gap-2 rounded-md border border-[var(--fanous-color-accent)] bg-[var(--fanous-color-surface)] p-3 text-sm text-[var(--fanous-color-text-primary)]"
+            >
+              <AlertCircle size={16} className="mt-0.5 flex-shrink-0 text-[var(--fanous-color-accent)]" aria-hidden="true" />
+              <span className="break-words">{reuploadWarning}</span>
+            </div>
+          )}
         </div>
 
         {uploadProgress && (

@@ -1195,6 +1195,16 @@ export interface AppTranslations {
     reupload: string;
     reuploadBanner: string;
     reuploadAlreadyDone: string;
+    /** Re-upload: the file to look for, its name the video was first uploaded with ({name}) */
+    reuploadLookFor: string;
+    /** Re-upload with no original file name kept: the video's title ({name}) */
+    reuploadLookForTitle: string;
+    /** Re-upload: the size of the file the server kept ({size}) */
+    reuploadLookForSize: string;
+    /** Re-upload: the picked file has another name ({name}: the one looked for); a warning, the upload still goes */
+    reuploadNameDiffers: string;
+    /** Re-upload: the picked file's size ({picked}) is not the size kept ({expected}); a warning, the upload still goes */
+    reuploadSizeDiffers: string;
     /** Single uploader: the picked file was already uploaded (finished) from this browser */
     alreadyUploadedHint: string;
     uploadAgainAsNew: string;
