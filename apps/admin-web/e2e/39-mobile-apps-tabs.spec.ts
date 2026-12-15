@@ -115,6 +115,10 @@ for (const locale of ['en', 'ar'] as const) {
       await pressTab(page, 'android');
       const fingerprint = (seed: number) => Array.from({ length: 32 }, (_, i) => ((i * 7 + seed) % 256).toString(16).padStart(2, '0').toUpperCase()).join(':');
       await page.getByTestId('mobile-apps-fingerprints-0').fill(`${fingerprint(3)}\n${fingerprint(91)}`);
+      // The list grows with its lines, every line shown, and never widens the page
+      const fingerprints = page.getByTestId('mobile-apps-fingerprints-0');
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+      expect(await fingerprints.evaluate((el) => el.getBoundingClientRect().right <= document.documentElement.clientWidth + 1 && el.getBoundingClientRect().left >= -1)).toBe(true);
       await pressTab(page, 'files');
       for (const id of ['preview-aasa', 'preview-assetlinks', 'preview-short-aasa', 'preview-short-assetlinks']) {
         const block = page.getByTestId(`mobile-apps-${id}`);

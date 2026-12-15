@@ -225,8 +225,10 @@ export function MobileAppsForm({
   /**
    * Lists (fingerprints, client ids) grow with their lines so no value is cut at the box's edge
    * (field-sizing: content; a browser without it gets rows for the lines it has, and scrolls past that).
+   * contain: inline-size keeps the width the column's: field-sizing alone sizes it to the longest line,
+   * which pushed a phone page sideways.
    */
-  const growClass = '[field-sizing:content] min-h-[4.5rem]';
+  const growClass = '[field-sizing:content] [contain:inline-size] min-h-[4.5rem]';
   const growRows = (value: string) => Math.max(3, value.split('\n').length + 1);
   const label = 'block text-sm font-medium text-fg mb-1';
   const hint = 'block text-sm text-fg-muted mt-1';
