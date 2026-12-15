@@ -82,7 +82,8 @@ export function studioStatusMenu(page: Page) {
 async function filterControl(page: Page): Promise<'menu' | 'sheet'> {
   const add = page.getByTestId('studio-filter-add');
   const toggle = page.getByTestId('studio-videos-filters-toggle');
-  await expect(add.or(toggle).first()).toBeVisible({ timeout: 30_000 });
+  // Both are in the page; the one this width shows is the visible one
+  await expect.poll(async () => (await add.isVisible()) || (await toggle.isVisible()), { timeout: 30_000, message: 'no Filter control shown' }).toBe(true);
   if (await add.isVisible()) {
     await expectHydrated(add);
     return 'menu';
