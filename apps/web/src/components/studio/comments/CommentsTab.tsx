@@ -3,6 +3,7 @@
 import { ComposerAvatar } from '@/components/comments-shared/ComposerAvatar';
 import { numberFormat as localeNumberFormat, formatInteger } from '@al-ummah/shared-types';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { filterToggle } from '@/lib/studio/filter-state';
 import { Ban, Check, Heart, MessageSquareReply, MoreVertical, Pin, RotateCcw, ShieldAlert, Trash2, X } from 'lucide-react';
 import Link from '@/components/common/AppLink';
 import ReportContentButton from '@/components/moderation/ReportContentButton';
@@ -234,18 +235,16 @@ export function CommentsTab({ locale, channel, role, tab, target }: Props) {
           data-testid="studio-comments-search"
         />
         <Button
-          variant={noReply ? 'secondary' : 'outline'}
-          aria-pressed={noReply}
-          className="min-h-11"
+          variant="outline"
+          {...filterToggle(noReply, 'min-h-11')}
           onClick={() => setNoReply((v) => !v)}
           data-testid="studio-comments-filter-noreply"
         >
           {text.filters.noReply}
         </Button>
         <Button
-          variant={hasLink ? 'secondary' : 'outline'}
-          aria-pressed={hasLink}
-          className="min-h-11"
+          variant="outline"
+          {...filterToggle(hasLink, 'min-h-11')}
           onClick={() => setHasLink((v) => !v)}
           data-testid="studio-comments-filter-link"
         >

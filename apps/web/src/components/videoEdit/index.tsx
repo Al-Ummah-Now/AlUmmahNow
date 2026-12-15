@@ -135,6 +135,13 @@ export default function VideoEdit({
     format: formatChoiceOf(video),
   });
 
+  // A link to one section (Studio's Needs attention chips: #video-edit-thumbnail, #video-edit-subtitles)
+  // lands on it: the form renders after the client navigation, so the browser's own jump has passed
+  useEffect(() => {
+    const target = window.location.hash.slice(1);
+    if (target.startsWith('video-edit-')) document.getElementById(target)?.scrollIntoView({ block: 'start' });
+  }, []);
+
   // Load existing chapters so the editor starts from the saved state
   useEffect(() => {
     let cancelled = false;
@@ -528,17 +535,20 @@ export default function VideoEdit({
         </div>
 
         {/* Thumbnail Selector */}
-        <ThumbnailSelector
-          videoId={video.id}
-          currentThumbnailUrl={video.thumbnailUrl}
-          thumbnailChoices={video.thumbnailChoices}
-          selectedThumbnailChoice={video.selectedThumbnailChoice}
-          choicesPending={video.uploadStatus === 'processing' || video.uploadStatus === 'uploading'}
-          channelId={video.channelId || channelId}
-          onThumbnailChange={(url) => handleInputChange('thumbnailUrl', url)}
-          videoWidth={video.width}
-          videoHeight={video.height}
-        />
+        {/* Studio's Needs attention chips link here (#video-edit-thumbnail) */}
+        <div id="video-edit-thumbnail" className="scroll-mt-32">
+          <ThumbnailSelector
+            videoId={video.id}
+            currentThumbnailUrl={video.thumbnailUrl}
+            thumbnailChoices={video.thumbnailChoices}
+            selectedThumbnailChoice={video.selectedThumbnailChoice}
+            choicesPending={video.uploadStatus === 'processing' || video.uploadStatus === 'uploading'}
+            channelId={video.channelId || channelId}
+            onThumbnailChange={(url) => handleInputChange('thumbnailUrl', url)}
+            videoWidth={video.width}
+            videoHeight={video.height}
+          />
+        </div>
 
         {/* Tags */}
         <div>

@@ -8,7 +8,7 @@ import {
 } from '@al-ummah/shared-types';
 import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm-dialog';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { duplicateJobActive, duplicateRequest, DuplicateApiError, useDuplicateJob, type DuplicateLocale } from './client';
 import { duplicateStrings } from './strings';
 
@@ -142,6 +142,17 @@ export function StudioDuplicates({ locale, channelId }: { locale: DuplicateLocal
       setComparison(group);
     });
   }
+
+  // Studio Videos links a row to its group (?group=<id>, VIDEO-FILTERS.md §5): open that comparison once
+  const linkedGroup = useSearchParams()?.get('group') ?? '';
+  const [openedLink, setOpenedLink] = useState('');
+  useEffect(() => {
+    if (!linkedGroup || openedLink === linkedGroup) return;
+    setOpenedLink(linkedGroup);
+    void compare(linkedGroup);
+    // compare is recreated every render; the link is followed once per group id
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkedGroup, openedLink]);
 
   const active = job && duplicateJobActive(job);
   const page = tab === 'groups' ? groups : trash;

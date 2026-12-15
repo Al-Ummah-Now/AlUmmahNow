@@ -9089,18 +9089,36 @@
             "schema": {
               "type": "string",
               "enum": [
+                "all",
                 "published",
                 "scheduled",
                 "drafts",
                 "processing",
                 "in_review",
                 "not_approved",
-                "failed"
+                "failed",
+                "needs_attention"
               ],
               "default": "published"
             },
             "required": false,
             "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "7d",
+                "30d",
+                "90d",
+                "365d"
+              ],
+              "default": "all"
+            },
+            "required": false,
+            "name": "uploaded",
             "in": "query"
           },
           {
@@ -9214,6 +9232,17 @@
             },
             "required": false,
             "name": "hasTitleSuggestion",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            },
+            "required": false,
+            "name": "duplicates",
             "in": "query"
           }
         ],
@@ -9863,7 +9892,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Videos per status",
+            "description": "Videos per status, all (every video that is not deleted), needs_attention (any status) and duplicates (videos with an open duplicate group, any status)",
             "content": {
               "application/json": {
                 "schema": {

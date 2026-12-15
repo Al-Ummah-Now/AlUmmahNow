@@ -1,17 +1,17 @@
 import { MAX_BULK_SELECTION, parseVideosQuery, rowActions, studioVideoTitle, videosQueryString } from '../videos';
 
 describe('parseVideosQuery', () => {
-  it('defaults to Published, newest', () => {
-    expect(parseVideosQuery(new URLSearchParams())).toMatchObject({ status: 'published', sort: 'newest', visibility: 'all', type: 'all', duration: 'all', q: '' });
+  it('defaults to All (every video, owner 2026-12-15), newest', () => {
+    expect(parseVideosQuery(new URLSearchParams())).toMatchObject({ status: 'all', sort: 'newest', visibility: 'all', type: 'all', duration: 'all', q: '' });
   });
 
   it('reads valid values', () => {
     expect(parseVideosQuery(new URLSearchParams('status=drafts&sort=views&visibility=private&type=shorts&duration=long&q=hi&category=tafsir&language=ar')))
-      .toEqual({ status: 'drafts', sort: 'views', visibility: 'private', type: 'shorts', duration: 'long', q: 'hi', category: 'tafsir', language: 'ar', view: 'list', calendarView: 'month' });
+      .toEqual({ status: 'drafts', sort: 'views', visibility: 'private', type: 'shorts', duration: 'long', q: 'hi', category: 'tafsir', language: 'ar', uploaded: 'all', view: 'list', calendarView: 'month' });
   });
 
   it('ignores values it does not know', () => {
-    expect(parseVideosQuery(new URLSearchParams('status=nope&sort=x&type=live'))).toMatchObject({ status: 'published', sort: 'newest', type: 'all' });
+    expect(parseVideosQuery(new URLSearchParams('status=nope&sort=x&type=live'))).toMatchObject({ status: 'all', sort: 'newest', type: 'all' });
   });
 
   it('keeps the calendar settings', () => {

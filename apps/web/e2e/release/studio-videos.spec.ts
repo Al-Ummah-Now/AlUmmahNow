@@ -1,6 +1,6 @@
 /** The Studio Videos tab (docs/specs/CREATOR-STUDIO.md §4.4.1). */
 import { expect, test } from '@playwright/test';
-import { skipUntilStudioDeployed, studioOwner } from './studio';
+import { pickStudioStatus, skipUntilStudioDeployed, studioOwner, studioStatusMenu } from './studio';
 import { target } from './targets';
 import { expectHydrated } from './web-session';
 
@@ -18,13 +18,12 @@ test.describe('Release: Studio Videos tab', () => {
     await expect(page.getByTestId('studio-videos-empty')).toBeVisible();
 
     // Clicks and typing before React has hydrated the controls are lost (WebKit)
-    await expectHydrated(page.getByTestId('studio-status-failed'));
-    await page.getByTestId('studio-status-failed').click();
+    await pickStudioStatus(page, 'failed');
     await expect(page).toHaveURL(`${url}?status=failed`);
     await expect(page.getByTestId('studio-videos-empty')).toContainText('No failed uploads');
 
     await page.reload();
-    await expect(page.getByTestId('studio-status-failed')).toHaveAttribute('aria-pressed', 'true');
+    await expect(studioStatusMenu(page)).toHaveAttribute('data-status', 'failed');
     await expect(page.getByTestId('studio-videos-empty')).toBeVisible();
 
     const search = page.getByTestId('studio-videos-search');

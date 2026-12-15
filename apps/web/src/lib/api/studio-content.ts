@@ -1,12 +1,13 @@
 'use server';
 
-import type { StudioVideoStatus } from '@al-ummah/shared-types';
+import type { StudioAttentionReason, StudioVideoStatus } from '@al-ummah/shared-types';
 import type { VideoObject } from '@/interfaces';
 import { parseLimitRefusal, type LimitRefusal } from '@/lib/studio/limits';
 import { apiRequestServer, buildApiUrl } from './api-client';
 import { getServerAuthContext } from './server-auth';
 
-export type StudioVideo = VideoObject & { studioStatus: StudioVideoStatus; captionTitleReady?: boolean; isDraft: boolean; failureKind?: 'upload' | 'publish' | null; premiere?: { streamId: string; startsAt: string | null } };
+/** attention: why the video needs the creator (api-videos, shared-types studio-attention.ts); empty when nothing does */
+export type StudioVideo = VideoObject & { studioStatus: StudioVideoStatus; attention?: StudioAttentionReason[]; duplicateGroupId?: string; captionTitleReady?: boolean; isDraft: boolean; failureKind?: 'upload' | 'publish' | null; premiere?: { streamId: string; startsAt: string | null } };
 
 export interface ChannelContentParams {
   status: StudioVideoStatus;
@@ -15,6 +16,7 @@ export interface ChannelContentParams {
   visibility?: string;
   type?: string;
   duration?: string;
+  uploaded?: string;
   category?: string;
   language?: string;
   cursor?: string;
