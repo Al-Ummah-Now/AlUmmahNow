@@ -9,6 +9,7 @@ import * as React from 'react';
 import { dropBubbles, renderStatic as renderToStaticMarkup } from './support/render';
 import { createTranslator } from '../src/i18n/translate';
 import type { AdminVideoR2 } from '../src/lib/api/content-types';
+import { PREBUILT_REJECTIONS } from '@al-ummah/shared-types';
 
 (globalThis as { React?: unknown }).React = React;
 // CI resolves two copies of @types/react: render through a plain FC cast
@@ -182,16 +183,25 @@ describe('R2 extras', () => {
     const failed = withPre({ used: false, reason: 'error', rung: '1080p', at: '1080p/stream.mp4', detail: 'staged 1080p/stream.mp4 HTTP 503' });
     const html = renderToStaticMarkup(h(pm.R2Extras, { r2: failed, t: en, locale: 'en' }));
     const t = text(html);
-    assert.ok(t.includes('Studio pre-encode Not used (error, 1080p); encoded here instead'), t);
+    assert.ok(t.includes('Studio pre-encode Not used (check failed, 1080p); encoded here instead'), t);
     assert.ok(t.includes('Where 1080p/stream.mp4'), t);
     assert.ok(t.includes('Message staged 1080p/stream.mp4 HTTP 503'), t);
     assert.match(html, /data-r2-extra="prebuilt" class="sm:col-span-3 min-w-0">/);
     assert.match(html, /data-r2-extra="prebuilt-detail" class="sm:col-span-3 min-w-0"><dt[^>]*>Message<\/dt><dd[^>]*><bdi>staged/);
     assert.match(html, /data-r2-extra="prebuilt-at" class="sm:col-span-3 min-w-0"><dt[^>]*>Where<\/dt><dd[^>]*><span dir="ltr">1080p\/stream.mp4<\/span>/);
     const a = text(renderToStaticMarkup(h(pm.R2Extras, { r2: failed, t: ar, locale: 'ar' })));
-    assert.ok(a.includes('الترميز المسبق في الاستوديو') && a.includes('لم يُستخدم (error، 1080p)') && a.includes('الموضع') && a.includes('الرسالة'), a);
+    assert.ok(a.includes('الترميز المسبق في الاستوديو') && a.includes('لم يُستخدم (تعذّر الفحص، 1080p)') && a.includes('الموضع') && a.includes('الرسالة'), a);
     const noRung = text(renderToStaticMarkup(h(pm.R2Extras, { r2: withPre({ used: false, reason: 'rungs_mismatch' }), t: en, locale: 'en' })));
-    assert.ok(noRung.includes('Not used (rungs_mismatch); encoded here instead') && !noRung.includes('Where'), noRung);
+    assert.ok(noRung.includes('Not used (renditions differ from the plan); encoded here instead') && !noRung.includes('Where'), noRung);
+    // Every rejection reason has a name in both languages, never the raw code
+    for (const reason of PREBUILT_REJECTIONS) {
+      const key = `mediaDelivery.prebuiltReasons.${reason}` as Parameters<typeof en>[0];
+      assert.notEqual(en(key), key, `en ${reason}`);
+      assert.notEqual(ar(key), key, `ar ${reason}`);
+      assert.notEqual(ar(key), en(key), `ar ${reason} is the English name`);
+      const out = text(renderToStaticMarkup(h(pm.R2Extras, { r2: withPre({ used: false, reason }), t: ar, locale: 'ar' })));
+      assert.ok(!out.includes(`(${reason})`), `ar ${reason}: ${out}`);
+    }
   });
 });
 

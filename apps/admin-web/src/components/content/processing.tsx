@@ -11,7 +11,7 @@
  */
 import { numberFormat, sanitizeRungs, sortByResolution, type AdminLiveEvent, type R2RungState, metaSeparator } from '@al-ummah/shared-types';
 import type { AdminVideoR2 } from '@/lib/api/content-types';
-import type { Translator } from '@/i18n/translate';
+import { translateDynamic, type Translator } from '@/i18n/translate';
 import { deliveryFormats } from '@/app/(protected)/media/format';
 import { ISSUE_LABEL } from '@/app/(protected)/media/processing/labels';
 import { Sep } from '@/components/Sep';
@@ -328,7 +328,7 @@ export function R2Extras({ r2, t, locale }: { r2: AdminVideoR2; t: Translator; l
   // Studio's pre-encoded renditions: used, or why not, where and the message (#2557)
   const pre = r2.result?.prebuilt;
   if (pre) {
-    const reason = pre.reason ?? 'error';
+    const reason = translateDynamic(t, 'mediaDelivery.prebuiltReasons', pre.reason ?? 'error');
     rows.push({
       key: 'prebuilt',
       label: t('mediaDelivery.r2Prebuilt'),
