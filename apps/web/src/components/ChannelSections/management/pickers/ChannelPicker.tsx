@@ -5,6 +5,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { Autocomplete, type AutocompleteOption, type AutocompletePage } from '@/components/ui/Autocomplete';
 import { useLanguage } from '@/hooks/useLanguage';
+import { ComposerAvatar } from '@/components/comments-shared/ComposerAvatar';
 import { fetchInitialSuggestions, fetchSuggestions, suggestionLabel } from '@/lib/search/suggest-client';
 import type { SearchSuggestion } from '@al-ummah/shared-types';
 import { SelectedList, type PickedItem } from './SelectedList';
@@ -45,6 +46,8 @@ export function ChannelPicker({ channelId, value, onChange, max, testId, label }
     keywords: [s.handle, s.text],
     thumbnailUrl: s.thumbnailUrl,
     thumbnailShape: 'round' as const,
+    // no picture: the first letter of the name shown
+    icon: <ComposerAvatar name={suggestionLabel(s, lang)} as="channel" className="h-8 w-8" testId="suggestion-letter" />,
     value: { id: s.id!, label: suggestionLabel(s, lang), thumbnailUrl: s.thumbnailUrl, round: true } satisfies PickedItem,
   }), [lang]);
 
