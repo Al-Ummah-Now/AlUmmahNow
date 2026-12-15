@@ -21,7 +21,7 @@ import { AuthenticatedRoute, type AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { logger } from '../../lib/logger';
 import { editableVideo } from '../captions/captionDrafts';
-import { AudioTrackError, addTrack, completeUpload, deleteTrack, requestProbe, retryTrack, studioTrack, studioView, updateTrack } from '../../lib/audio-tracks/service';
+import { AudioTrackError, addTrack, completeUpload, deleteTrack, requestProbe, retryTrack, studioTrack, studioView, updateTrack, withBunnyState } from '../../lib/audio-tracks/service';
 import { enforceCreatorTerms } from '../../middleware/upload-limits';
 
 const language = z.string().regex(AUDIO_TRACK_LANGUAGE_PATTERN)
@@ -98,7 +98,9 @@ export class AudioTracksList extends AuthenticatedRoute {
 		const access = await editableVideo(c, params.videoId, userId);
 		if ('response' in access) return access.response;
 		try {
-			return c.json({ success: true, data: await studioView(c.env as never, access.video as never, userId, rolesOf(c)) });
+			// Bunny's state now, not the check loop's last look (minutes behind): ready as soon as the video plays
+			const video = await withBunnyState(c.env as never, access.video as never);
+			return c.json({ success: true, data: await studioView(c.env as never, video, userId, rolesOf(c)) });
 		} catch (error) {
 			return failure(c, error);
 		}
@@ -155,7 +157,8 @@ export class AudioTrackCreate extends AuthenticatedRoute {
 		const termsRefused = await enforceCreatorTerms(c, userId);
 		if (termsRefused) return termsRefused;
 		try {
-			const { track } = await addTrack(c.env as never, ctxOf(c), { video: access.video as never, userId, roles: rolesOf(c), body: body as never });
+			const video = await withBunnyState(c.env as never, access.video as never);
+			const { track } = await addTrack(c.env as never, ctxOf(c), { video, userId, roles: rolesOf(c), body: body as never });
 			const uploadUrl = track.source.type === 'upload' ? `/api/videos/${encodeURIComponent(params.videoId)}/audio-tracks/${track.id}/upload` : undefined;
 			return c.json({ success: true, data: { track: studioTrack(track, track.source.type === 'upload' ? 0 : undefined), ...(uploadUrl ? { uploadUrl } : {}) } }, 201);
 		} catch (error) {

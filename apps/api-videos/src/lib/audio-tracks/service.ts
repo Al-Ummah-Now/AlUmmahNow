@@ -56,6 +56,7 @@ import {
 	type CreatorTierVia,
 } from '@al-ummah/shared-types';
 import { emitPackageJob, emitTrackJob } from './job-events';
+import { isTooLongRefused, usableBunnyRef } from '../media/source-changed';
 import R2Repository from '../r2Repo';
 import { logger } from '../logger';
 import { isSuperAdmin, resolveCreator } from '../creatorTiers';
@@ -192,6 +193,33 @@ export function packageView(video: Video): { status: 'none' | 'building' | 'read
 		...(pkg.attempts ? { attempts: pkg.attempts } : {}),
 		...(pkg.error ? { error: scrubMediaText(pkg.error) } : {}),
 	};
+}
+
+/** Syncs one video's record from Bunny's live state (lib/processing/loop.ts syncVideoFromBunny). */
+export type BunnySync = (env: AudioTracksEnv, videoId: string) => Promise<unknown>;
+
+const syncFromBunny: BunnySync = async (env, videoId) => {
+	const { syncVideoFromBunny } = await import('../processing/loop');
+	return syncVideoFromBunny(env as never, videoId);
+};
+
+/**
+ * The video as Bunny has it now, for Studio's "can tracks be added" (ready) and the add-track check. The stored
+ * status follows Bunny through the check loop (lib/processing/loop.ts), one check every 1 to 5 minutes, so it can
+ * say processing for minutes after Bunny finished. A video not ready yet that Bunny holds a copy of is synced
+ * first, the way the uploader's status poll does it (videoUploadStatus.ts): ready, announced and published by
+ * the same shared sync. A ready video, one Bunny holds no copy of (R2 makes it ready), or one refused as too long
+ * is answered as stored. Never throws: a failed sync answers the stored record.
+ */
+export async function withBunnyState<V extends VideoObject>(env: AudioTracksEnv, video: V, sync: BunnySync = syncFromBunny): Promise<V> {
+	if (video.uploadStatus === 'ready' || isTooLongRefused(video) || !usableBunnyRef(video)) return video;
+	try {
+		await sync(env, video.id);
+		return ((await new R2Repository<V>(env.videos).getObject(video.id)) ?? video) as V;
+	} catch (error) {
+		logger.warn('[AudioTracks] Could not sync the video from Bunny', { videoId: video.id, error: error instanceof Error ? error.message : String(error) });
+		return video;
+	}
 }
 
 export async function studioView(env: AudioTracksEnv, video: Video, userId: string, roles?: readonly string[] | null) {

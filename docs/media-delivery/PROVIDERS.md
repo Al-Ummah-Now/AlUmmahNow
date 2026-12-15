@@ -199,6 +199,14 @@ planIngest(channel) ─► ingestTargets(settings, channel override)
   (`announceAndRecordProcessingResult`). A final transcode failure fails the video
   (`processingIssue: encode_failed`), and the Errors page item offers Retry. `media.providers.<p>.status`
   mirrors each provider (Bunny in the processing sync, R2 in the job events).
+- **Readiness from Bunny, asked live:** the check loop (`lib/processing/loop.ts`) looks at Bunny every
+  15 s to 5 min, so the stored status can say processing for minutes after Bunny's copy plays. Pages
+  that wait on it ask Bunny themselves with the same shared sync (`syncVideoFromBunny`): the owner's
+  `GET /api/videos/:id/upload-status`, and Studio's audio tracks (`GET` and `POST
+  /api/videos/:id/audio-tracks`, `withBunnyState` in `lib/audio-tracks/service.ts`), only for a video
+  not ready yet that Bunny holds a copy of. Studio's Audio tracks panel checks back every 8 s while the
+  video processes. Release v2026.12.15.2 failed on this lag: Bunny finished between two loop checks and
+  Studio still said "not ready" when the test's wait ran out.
 - **Both targeted, Bunny fails:** the video does not fail while another copy is pending or ready
   (`planSync` with `otherCopy`). R2's copy is promoted when ready.
 
