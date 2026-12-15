@@ -549,6 +549,9 @@ async function computeConfiguredFeatures(
   features.studioDuplicates = duplicatesAvailable && (scope
     ? roleHasStudioDuplicates(scope.role)
     : await hasManagedDuplicateChannel(env, db, userId));
+	// Suggested playlists (wiki AUN-PLAYLIST-SUGGEST D13, D15): the switch, and playlist.manage on the active channel or on any
+	features.playlistSuggestions = !pending && !!env.ADMIN_JOBS_QUEUE && (await featureGate(env, 'playlistSuggestions')).on &&
+		!(await cachedBan(db, userId)) && (scope ? can(scope.role, 'playlist.manage') : await hasManagedDuplicateChannel(env, db, userId));
 	features.siteDomains = siteDomains;
 	features.socialAutopost = config.social.ready && enabled('socialAutopost', config.social.enabled) && roleMay(scope, 'channel.edit');
 	features.youtubeImport = youtube;

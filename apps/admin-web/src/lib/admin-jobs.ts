@@ -59,6 +59,7 @@ export const JOB_KIND_LABEL: Record<AdminJobKind, MessageKey> = {
   'duplicates.remove': 'adminJobs.kinds.duplicatesRemove',
   'duplicates.bulk-remove': 'adminJobs.kinds.duplicatesBulkRemove',
   'duplicates.restore': 'adminJobs.kinds.duplicatesRestore',
+  'playlist-suggest.scan': 'adminJobs.kinds.playlistSuggestScan',
 };
 
 export const JOB_STATUS_LABEL: Record<AdminJobStatus, MessageKey> = {

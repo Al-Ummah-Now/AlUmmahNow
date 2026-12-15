@@ -1699,6 +1699,7 @@ const ar: Messages = {
       duplicatesRemove: 'إزالة المرئيات المكرّرة',
       duplicatesBulkRemove: 'إزالة نسخ المرئيات المطابقة',
       duplicatesRestore: 'استعادة مرئي مكرّر',
+      playlistSuggestScan: 'البحث عن قوائم تشغيل مقترحة',
       searchRepairObjects: 'إصلاح عناصر الفهرس',
       searchReconcile: 'فحص فهرس البحث',
       livePurgeStreams: 'إزالة محادثات البث المحذوف',
