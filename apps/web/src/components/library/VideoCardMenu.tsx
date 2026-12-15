@@ -4,6 +4,7 @@ import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Ban, Clock, EllipsisVertical, Link2, ListPlus } from 'lucide-react';
 import { useAuth } from '@/components/AuthProvider/authContext';
 import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
+import type { BlockNames } from '@/lib/viewer-blocks/store';
 import { useLanguage } from '@/hooks/useLanguage';
 import { MenuButton } from '@/components/common/MenuButton';
 import { LibraryService } from '@/services/api/library';
@@ -20,7 +21,7 @@ interface VideoCardMenuProps {
   videoId: string;
   title: string;
   /** The video's channel: "Block channel" is offered unless it is the viewer's own */
-  channel?: { id: string; name: string; ownerId?: string };
+  channel?: { id: string; name: string; names?: BlockNames; ownerId?: string };
   className?: string;
 }
 
@@ -106,7 +107,7 @@ export function VideoCardMenu({ videoId, title, channel, className = '' }: Video
                 label: blockText.blockChannel,
                 icon: <Ban className="h-4 w-4" />,
                 testId: 'video-card-block-channel',
-                onSelect: () => void requestBlock({ kind: 'channel', id: channel!.id, name: channel!.name }),
+                onSelect: () => void requestBlock({ kind: 'channel', id: channel!.id, name: channel!.name, names: channel!.names }),
               }]
             : []),
         ]}

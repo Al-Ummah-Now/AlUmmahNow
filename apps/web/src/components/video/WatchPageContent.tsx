@@ -33,6 +33,7 @@ import { fetchVideoById } from "@/lib/api/videos";
 import { useRelatedVideos } from "@/hooks/useRelatedVideos";
 import { useAuth } from "@/components/AuthProvider/authContext";
 import { useViewerBlocks } from "@/components/viewer-blocks/ViewerBlocksProvider";
+import { blockNames } from "@/lib/viewer-blocks/store";
 import { WatchSources } from "./WatchSources";
 import { ShortSourceAttribution } from "./ShortSourceAttribution";
 import { useFeatures } from "@/hooks/useFeatures";
@@ -406,7 +407,7 @@ export default function WatchPageContent({ videoId, skeleton }: { videoId: strin
                           label: blockText.blockChannel,
                           icon: <Ban className="h-4 w-4" />,
                           testId: 'watch-more-block-channel',
-                          onSelect: () => void requestBlock({ kind: 'channel', id: videoDetails.channelId!, name: detailsChannelName || channelLabel(videoDetails, lang) }),
+                          onSelect: () => void requestBlock({ kind: 'channel', id: videoDetails.channelId!, name: detailsChannelName || channelLabel(videoDetails, lang), names: blockNames(videoDetails.channelName, videoDetails.channelNameLocalized) }),
                         }] : []),
                       ]}
                     >

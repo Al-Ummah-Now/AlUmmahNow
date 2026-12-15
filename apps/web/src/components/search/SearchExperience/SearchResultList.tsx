@@ -23,6 +23,7 @@ import { channelLabel } from '@/lib/channel-name';
 
 import { metaSeparator } from '@/lib/i18n/meta-separator';
 import { keepLastWordsTogether } from '@/lib/format/titleWrap';
+import { avatarInitial } from '@/lib/avatar-initial';
 function PostResultCard({ post }: { post: SearchPostPayload }) {
   const { t, lang } = useLanguage();
   const date = post.createdAt ? new Date(post.createdAt) : null;
@@ -38,7 +39,7 @@ function PostResultCard({ post }: { post: SearchPostPayload }) {
             <Image src={resolveUrl(post.channelAvatar)} alt="" fill sizes="36px" className="object-cover" />
           ) : (
             <span className="text-sm font-semibold text-[var(--fanous-color-text-secondary)]" aria-hidden="true" data-testid="post-avatar-letter">
-              {Array.from(channelLabel(post, lang).trim())[0]?.toUpperCase() ?? ''}
+              {avatarInitial(channelLabel(post, lang))}
             </span>
           )}
         </div>

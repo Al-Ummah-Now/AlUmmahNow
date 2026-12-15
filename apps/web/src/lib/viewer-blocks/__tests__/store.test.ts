@@ -6,6 +6,8 @@ import {
   GUEST_STORAGE_KEY,
   MAX_LOCAL_BLOCKS,
   addEntry,
+  blockNames,
+  entryName,
   filterBlocked,
   indexEntries,
   isSubjectBlocked,
@@ -74,5 +76,32 @@ describe('viewer blocks store', () => {
     expect(filterBlocked(index, items, (i) => ({ channelId: i.channelId })).map((i) => i.id)).toEqual([2]);
     // Nothing blocked: the same array comes back
     expect(filterBlocked(indexEntries([]), items, (i) => ({ channelId: i.channelId }))).toBe(items);
+  });
+});
+
+describe('names in each language', () => {
+  it('blockNames: the own name in each language, else the main name', () => {
+    expect(blockNames('Tafsir Reflections', { ar: 'تأملات في التفسير' })).toEqual({ en: 'Tafsir Reflections', ar: 'تأملات في التفسير' });
+    expect(blockNames('Seerah', null)).toEqual({ en: 'Seerah', ar: 'Seerah' });
+    expect(blockNames(undefined, { ar: ' ' })).toEqual({});
+  });
+
+  it('entryName: the page language, else the saved name', () => {
+    const e = { name: 'Tafsir Reflections', names: { ar: 'تأملات في التفسير' } };
+    expect(entryName(e, 'ar')).toBe('تأملات في التفسير');
+    expect(entryName(e, 'en')).toBe('Tafsir Reflections');
+  });
+
+  it('reads names back from storage, dropping other languages and non-strings', () => {
+    const storage = new Map<string, string>();
+    const s = { getItem: (k: string) => storage.get(k) ?? null };
+    storage.set(GUEST_STORAGE_KEY, JSON.stringify([{ kind: 'channel', id: 'c1', blockedAt: at, name: 'A', names: { en: 'A', ar: 'أ', fr: 'x', de: 3 } }, { kind: 'channel', id: 'c2', blockedAt: at, names: 'nope' }]));
+    expect(readEntries(s, GUEST_STORAGE_KEY)).toEqual([{ kind: 'channel', id: 'c1', blockedAt: at, name: 'A', names: { en: 'A', ar: 'أ' } }, { kind: 'channel', id: 'c2', blockedAt: at }]);
+  });
+
+  it("withKnownNames keeps this device's names for the server's entries", () => {
+    const known: BlockEntry[] = [{ ...ch('c1', 'A'), names: { ar: 'أ' } }];
+    expect(withKnownNames([ch('c1')], known)).toEqual([{ ...ch('c1', 'A'), names: { ar: 'أ' } }]);
+    expect(withKnownNames([{ ...ch('c1', 'B'), names: { en: 'B' } }], known)).toEqual([{ ...ch('c1', 'B'), names: { ar: 'أ', en: 'B' } }]);
   });
 });

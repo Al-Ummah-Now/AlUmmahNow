@@ -5,6 +5,7 @@
 import { decodeViewerBlocks } from '@al-ummah/shared-types';
 import { GUEST_BLOCKS_SYNC_SCRIPT } from '../guest-sync-script';
 import { GUEST_STORAGE_KEY } from '../store';
+import { GUEST_COOKIE_MIRROR_KEY } from '../cookie';
 
 function clearCookies() {
   for (const c of document.cookie.split('; ')) {
@@ -39,10 +40,57 @@ it('writes the cookie from localStorage, hides the page and reloads once', () =>
   expect(run()).not.toHaveBeenCalled();
 });
 
-it('does nothing without blocks, or when the cookie is already there', () => {
+const cookieValue = () => document.cookie.split('; ').find((c) => c.startsWith('aun_vb='))?.slice('aun_vb='.length) ?? null;
+const ONE = JSON.stringify([{ kind: 'channel', id: 'ch-synthetic-1', blockedAt: '' }]);
+
+it('never reloads a visitor with no blocks, with or without a cookie', () => {
   expect(run()).not.toHaveBeenCalled();
-  localStorage.setItem(GUEST_STORAGE_KEY, JSON.stringify([{ kind: 'channel', id: 'ch-synthetic-1', blockedAt: '' }]));
-  document.cookie = 'aun_vb=cch-synthetic-1; Path=/';
+  localStorage.setItem(GUEST_STORAGE_KEY, '[]');
+  expect(run()).not.toHaveBeenCalled();
+  document.cookie = 'aun_vb=cch-old; Path=/';
+  localStorage.setItem(GUEST_COOKIE_MIRROR_KEY, 'cch-other');
+  expect(run()).not.toHaveBeenCalled();
+  localStorage.setItem(GUEST_STORAGE_KEY, 'not json');
   expect(run()).not.toHaveBeenCalled();
   expect(document.documentElement.style.visibility).toBe('');
+});
+
+it('does nothing when the cookie is in step with what the site last wrote', () => {
+  localStorage.setItem(GUEST_STORAGE_KEY, ONE);
+  document.cookie = 'aun_vb=Cpacked; Path=/';
+  localStorage.setItem(GUEST_COOKIE_MIRROR_KEY, 'Cpacked');
+  expect(run()).not.toHaveBeenCalled();
+  expect(cookieValue()).toBe('Cpacked');
+});
+
+it('a cookie from before the mirror existed is taken as in step, and recorded', () => {
+  localStorage.setItem(GUEST_STORAGE_KEY, ONE);
+  document.cookie = 'aun_vb=Cpacked; Path=/';
+  expect(run()).not.toHaveBeenCalled();
+  expect(localStorage.getItem(GUEST_COOKIE_MIRROR_KEY)).toBe('Cpacked');
+});
+
+it('a stale cookie (changed outside the site) is rewritten from localStorage, with one reload', () => {
+  localStorage.setItem(GUEST_STORAGE_KEY, ONE);
+  document.cookie = 'aun_vb=cch-someone-else; Path=/';
+  localStorage.setItem(GUEST_COOKIE_MIRROR_KEY, 'Cpacked');
+  expect(run()).toHaveBeenCalledTimes(1);
+  expect(cookieValue()).toBe('cch-synthetic-1');
+  expect(localStorage.getItem(GUEST_COOKIE_MIRROR_KEY)).toBe('cch-synthetic-1');
+  // The next load is in step: no second reload
+  document.documentElement.style.visibility = '';
+  expect(run()).not.toHaveBeenCalled();
+});
+
+it('never reloads when cookies are blocked (it could not fix the render, and must not loop)', () => {
+  localStorage.setItem(GUEST_STORAGE_KEY, ONE);
+  const desc = Object.getOwnPropertyDescriptor(Document.prototype, 'cookie')!;
+  Object.defineProperty(document, 'cookie', { configurable: true, get: () => '', set: () => undefined });
+  try {
+    expect(run()).not.toHaveBeenCalled();
+    expect(document.documentElement.style.visibility).toBe('');
+  } finally {
+    Object.defineProperty(document, 'cookie', desc);
+    delete (document as unknown as Record<string, unknown>).cookie;
+  }
 });

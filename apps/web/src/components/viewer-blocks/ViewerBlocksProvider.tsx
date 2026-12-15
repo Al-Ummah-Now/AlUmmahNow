@@ -25,7 +25,7 @@ import { browserStorage } from '@/lib/home/sign-in-banner';
 import { logger } from '@/lib/logger-client';
 import { showUndoToast } from '@/lib/undo-toast';
 import { addBlock, fetchBlocks, mergeBlocks, removeBlock } from '@/lib/viewer-blocks/api';
-import { GUEST_BLOCKS_COOKIE, MAX_GUEST_BLOCKS, blocksCookie, encodeGuestBlocks } from '@/lib/viewer-blocks/cookie';
+import { GUEST_BLOCKS_COOKIE, GUEST_COOKIE_MIRROR_KEY, MAX_GUEST_BLOCKS, blocksCookie, encodeGuestBlocks } from '@/lib/viewer-blocks/cookie';
 import type { InitialViewerBlocks } from '@/lib/viewer-blocks/server';
 import { useViewerBlocksText } from '@/components/viewer-blocks/useViewerBlocksText';
 import {
@@ -40,7 +40,9 @@ import {
   removeEntry,
   withKnownNames,
   writeEntries,
+  entryName,
   type BlockEntry,
+  type BlockNames,
   type BlockIndex,
   type BlockKind,
   type BlockSubject,
@@ -49,8 +51,10 @@ import {
 export interface BlockTarget {
   kind: BlockKind;
   id: string;
-  /** Shown in the dialog and kept for Settings */
+  /** Shown in the dialog and kept for Settings: the name as the page shows it */
   name: string;
+  /** Its name in each language, when the page knows them (blockNames), so Settings reads right in the other language */
+  names?: BlockNames;
 }
 
 export interface ViewerBlocksContextValue {
@@ -87,11 +91,16 @@ export function useViewerBlocks(): ViewerBlocksContextValue {
 }
 
 /** Mirrors this device's signed-out list into the cookie the server renders from. */
+/** The cookie the server renders from, and its mirror the head script checks it against */
 function writeGuestCookie(entries: BlockEntry[]): void {
   try {
-    document.cookie = blocksCookie(GUEST_BLOCKS_COOKIE, encodeGuestBlocks(entries));
+    const value = encodeGuestBlocks(entries);
+    document.cookie = blocksCookie(GUEST_BLOCKS_COOKIE, value);
+    const storage = browserStorage();
+    if (value) storage?.setItem(GUEST_COOKIE_MIRROR_KEY, value);
+    else storage?.removeItem(GUEST_COOKIE_MIRROR_KEY);
   } catch {
-    // Cookies blocked: the list still holds in this browser
+    // Cookies or storage blocked: the list still holds in this browser
   }
 }
 
@@ -180,7 +189,8 @@ export function ViewerBlocksProvider({ children, initial }: { children: ReactNod
       notice(fillTemplate(lang, text.guestLimitReached, { count: MAX_GUEST_BLOCKS }));
       return null;
     }
-    save(addEntry(before, { kind: target.kind, id: target.id, name: target.name, blockedAt: new Date().toISOString() }));
+    const names: BlockNames = { ...target.names, ...(target.name && (lang === 'en' || lang === 'ar') ? { [lang]: target.name } : {}) };
+    save(addEntry(before, { kind: target.kind, id: target.id, name: target.name, ...(Object.keys(names).length ? { names } : {}), blockedAt: new Date().toISOString() }));
     if (!userId) return [];
     const result = await addBlock(target.kind, target.id);
     if (result.ok) return result.unsubscribed ?? [];
@@ -204,7 +214,8 @@ export function ViewerBlocksProvider({ children, initial }: { children: ReactNod
   }, [save, userId]);
 
   const unblock = useCallback(async (kind: BlockKind, id: string, name?: string): Promise<boolean> => {
-    const known = entriesRef.current.find((e) => e.kind === kind && e.id === id)?.name;
+    const entry = entriesRef.current.find((e) => e.kind === kind && e.id === id);
+    const known = entry ? entryName(entry, lang) : undefined;
     const done = await quietUnblock(kind, id);
     notice(done ? fillTemplate(lang, text.unblocked, { name: name || known || text.unknownName }) : text.unblockFailed);
     return done;

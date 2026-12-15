@@ -21,6 +21,7 @@ import { useFeatures } from '@/hooks/useFeatures';
 import { useLanguage } from '@/hooks/useLanguage';
 import { SettingsTabNav, type SettingsTabItem } from '@/components/settings/SettingsTabNav';
 import { useViewerBlocksText } from '@/components/viewer-blocks/useViewerBlocksText';
+import { avatarInitial } from '@/lib/avatar-initial';
 
 export type AccountSettingsSection =
   | 'account'
@@ -106,7 +107,7 @@ export function AccountSettingsHeader({ current }: { current: AccountSettingsSec
               <img src={avatarUrl} alt="" className="w-full h-full object-cover" />
             ) : (
               <span className="w-full h-full flex items-center justify-center text-2xl font-bold text-muted-foreground" aria-hidden="true">
-                {name.charAt(0).toUpperCase()}
+                {avatarInitial(name)}
               </span>
             )}
           </div>

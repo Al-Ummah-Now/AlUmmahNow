@@ -21,6 +21,7 @@ import { MenuButton, type MenuButtonItem } from '@/components/common/MenuButton'
 import ReportContentButton from '@/components/moderation/ReportContentButton';
 import { useOptionalAuth } from '@/components/AuthProvider/authContext';
 import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
+import { blockNames } from '@/lib/viewer-blocks/store';
 import { deletePostWithUndo } from '@/lib/community/delete-post';
 import { copyText } from '@/lib/share/copy';
 import { shareLink } from '@/lib/share/short-link';
@@ -40,7 +41,7 @@ export function postLink(post: Pick<CommunityPost, 'id'>, locale: string): strin
 }
 
 interface PostActionsMenuProps {
-  post: Pick<CommunityPost, 'id' | 'channelId' | 'userId' | 'content'>;
+  post: Pick<CommunityPost, 'id' | 'channelId' | 'userId' | 'content'> & Partial<Pick<CommunityPost, 'channelName' | 'channelNameLocalized'>>;
   /** The channel's name in the page's language, for Block channel */
   channelName?: string;
   /** The viewer acts as the post's channel (owner, or a member with post.manage) */
@@ -85,7 +86,7 @@ export default function PostActionsMenu({ post, channelName, canManage = false, 
       label: blockText.blockChannel,
       icon: <Ban className="h-4 w-4" />,
       testId: 'post-action-block-channel',
-      onSelect: () => void requestBlock({ kind: 'channel', id: post.channelId, name: channelName || '' }),
+      onSelect: () => void requestBlock({ kind: 'channel', id: post.channelId, name: channelName || '', names: blockNames(post.channelName, post.channelNameLocalized) }),
     });
   }
   if (canManage) {

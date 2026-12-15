@@ -3,9 +3,10 @@
 /**
  * Settings › Blocked channels (wiki AUN-VIEWER-BLOCKS): the channels and people the viewer blocked, newest
  * first, each with Unblock. Signed in, the names and pictures are read from the account's list; signed
- * out, the list is this device's and says so.
+ * out, the list is this device's and says so, and the names and pictures are read from the public channel
+ * and profile data, so each shows in the page's language (the letter avatar follows the shown name).
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ban } from 'lucide-react';
 import { fillTemplate } from '@al-ummah/shared-types';
 import Link from '@/components/common/AppLink';
@@ -13,8 +14,8 @@ import { Button } from '@/components/ui/button';
 import { useLanguage } from '@/hooks/useLanguage';
 import { avatarInitial } from '@/lib/avatar-initial';
 import { normalizeImageUrl } from '@/components/media/ProfileImages';
-import { fetchBlocks, type DetailedBlockEntry } from '@/lib/viewer-blocks/api';
-import { entryKey } from '@/lib/viewer-blocks/store';
+import { fetchBlockDetails, fetchBlocks, type DetailedBlockEntry } from '@/lib/viewer-blocks/api';
+import { entryKey, entryName } from '@/lib/viewer-blocks/store';
 import { useViewerBlocks } from './ViewerBlocksProvider';
 import { useViewerBlocksText } from '@/components/viewer-blocks/useViewerBlocksText';
 
@@ -45,9 +46,29 @@ export function BlockedChannelsSettings() {
     else setLoad('ready');
   }, [read, signedIn]);
 
+  // Signed out: the list shows at once with the names it was saved with, then each takes its current name
+  // in this language (a channel blocked on /en reads in Arabic on /ar). Read again only when the list changes.
+  const guestKeys = signedIn ? '' : entries.map((e) => entryKey(e.kind, e.id)).join('|');
+  const entriesRef = useRef(entries);
+  entriesRef.current = entries;
+  useEffect(() => {
+    if (!guestKeys) return;
+    let cancelled = false;
+    void fetchBlockDetails(entriesRef.current, lang).then((list) => {
+      if (!cancelled && list) setDetails(new Map(list.map((e) => [entryKey(e.kind, e.id), e])));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [guestKeys, lang]);
+
   const rows = useMemo(
-    () => entries.map((e) => ({ ...e, ...details.get(entryKey(e.kind, e.id)), name: details.get(entryKey(e.kind, e.id))?.name || e.name })),
-    [details, entries],
+    () =>
+      entries.map((e) => {
+        const detail = details.get(entryKey(e.kind, e.id));
+        return { ...e, ...detail, name: detail?.name || entryName(e, lang) };
+      }),
+    [details, entries, lang],
   );
 
   const onUnblock = async (row: (typeof rows)[number]) => {
@@ -90,7 +111,7 @@ export function BlockedChannelsSettings() {
                 const avatar = row.avatarUrl ? normalizeImageUrl(row.avatarUrl) : null;
                 return (
                   <li key={key} className="c flex items-center gap-3 p-3" data-testid="blocked-channel" data-kind={row.kind} data-id={row.id}>
-                    <span className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-full bg-muted text-sm font-semibold text-muted-foreground" aria-hidden="true">
+                    <span className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-full bg-muted text-sm font-semibold text-muted-foreground" aria-hidden="true" data-testid="blocked-channel-avatar">
                       {/* eslint-disable-next-line @next/next/no-img-element -- small avatar from the image CDN, sized by CSS */}
                       {avatar ? <img src={avatar} alt="" className="h-full w-full object-cover" /> : avatarInitial(name)}
                     </span>
