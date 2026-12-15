@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { ENCODE_LADDER, PREBUILT_AUDIO_RENDITION, PREBUILT_LIMITS, PREBUILT_SINGLE_FILE } from '@al-ummah/shared-types';
 import { createHash } from 'node:crypto';
 import { colourPlan, cubeText } from '../container/colour.mjs';
-import { AUDIO_GROUP, AUDIO_RENDITION, RUNGS, SEGMENT_SECONDS, GOP_SECONDS, SHARED_AUDIO_BITRATE, SINGLE_FILE_MAX_BYTES, STREAM_FILE, ffmpegArgs, ladderFor } from '../container/ladder.mjs';
+import { AUDIO_GROUP, AUDIO_RENDITION, RUNGS, SEGMENT_SECONDS, GOP_SECONDS, SHARED_AUDIO_BITRATE, STREAM_FILE, STREAM_FILE_MAX_BYTES, ffmpegArgs, ladderFor } from '../container/ladder.mjs';
 import { byteRangeProblem, parseMediaPlaylist } from '../container/prebuilt.mjs';
 
 describe('ENCODE_LADDER matches the container', () => {
@@ -51,9 +51,9 @@ describe('ENCODE_LADDER matches the container', () => {
 
 	it('describes the single-file and shared-audio packaging the server writes and an upload may send', () => {
 		const h = ENCODE_LADDER.hls;
-		assert.deepEqual(h.singleFile, { file: STREAM_FILE, maxBytes: SINGLE_FILE_MAX_BYTES });
+		assert.deepEqual(h.singleFile, { file: STREAM_FILE, maxBytes: STREAM_FILE_MAX_BYTES });
 		assert.deepEqual(h.sharedAudio, { rendition: AUDIO_RENDITION, group: AUDIO_GROUP, bitrate: SHARED_AUDIO_BITRATE });
-		assert.equal(PREBUILT_LIMITS.maxSingleFileBytes, SINGLE_FILE_MAX_BYTES);
+		assert.equal(PREBUILT_LIMITS.maxSingleFileBytes, STREAM_FILE_MAX_BYTES);
 		assert.equal(PREBUILT_AUDIO_RENDITION, AUDIO_RENDITION);
 		assert.equal(PREBUILT_SINGLE_FILE, STREAM_FILE);
 		const args = ffmpegArgs({ input: 'i', out: 'o', rungs: ladderFor({ width: 1280, height: 720 }), hasAudio: true }).join(' ');

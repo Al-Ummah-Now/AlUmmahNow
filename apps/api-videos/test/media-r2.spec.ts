@@ -927,6 +927,21 @@ describe('failure details', () => {
 		assert.ok(Object.keys(d.extra).length <= 12, 'Errors page keeps at most 12 extra keys');
 	});
 
+	it('says where an upload in parts stopped, on the Errors page item', async () => {
+		const { failureDetails, multipartLine } = await import('../src/lib/media/r2-delivery');
+		const { sanitizeFailure } = await import('@al-ummah/shared-types');
+		const multipart = { file: '1080p/stream.mp4', state: 'aborted', bytes: 4_600_000_000, partBytes: 512 * 1024 ** 2, parts: 9, partsDone: 3, failedPart: 4, uploadId: 'abc' } as const;
+		const failure = sanitizeFailure({ stage: 'upload', error: 'multipart part 4 HTTP 503', attempt: 2, elapsedMs: 1000, at: '2026-12-15T10:00:00.000Z', multipart: { ...multipart } });
+		assert.deepEqual(failure.multipart, multipart);
+		assert.equal(multipartLine(failure.multipart!), '1080p/stream.mp4 (4.6 GB): 3 of 9 parts of 512 MiB, part 4 failed, aborted');
+		const d = failureDetails({ videoId: ID, jobId: 'j', attempt: 2, error: 'multipart part 4 HTTP 503' }, failure);
+		assert.match(d.error.stack!, /upload in parts: 1080p\/stream\.mp4 \(4\.6 GB\): 3 of 9 parts of 512 MiB, part 4 failed, aborted/);
+		// Malformed states are dropped, never trusted as sent
+		for (const bad of [{ ...multipart, state: 'lost' }, { ...multipart, partsDone: 10 }, { ...multipart, parts: 10_001 }, { ...multipart, bytes: -1 }, null, 'x']) {
+			assert.equal(sanitizeFailure({ stage: 'upload', error: 'e', attempt: 1, elapsedMs: 0, at: 'x', multipart: bad as never }).multipart, undefined, JSON.stringify(bad));
+		}
+	});
+
 	const SHA = 'ab'.repeat(32);
 	const AUDIO = { bytes: 13_654_915, container: 'mp4', zeroStartPercent: 1.2, zeroEndPercent: 0, sha256: SHA, format: 'mov,mp4,m4a', streams: [{ kind: 'audio', codec: 'aac' }, { kind: 'cover', codec: 'mjpeg' }], durationSeconds: 812 } as const;
 

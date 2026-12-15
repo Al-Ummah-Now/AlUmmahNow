@@ -37,7 +37,8 @@ function track(dir: string, store: Map<string, Buffer>) {
 
 /**
  * A rendition as the transcoder writes it now: video-only rungs and one shared audio rendition, each
- * one byte-range file, or (`singleFile: false`, a long video) init_<n>.mp4 + segment files.
+ * one byte-range file, or (`singleFile: false`: how long videos were written before multipart uploads,
+ * still served) init_<n>.mp4 + segment files.
  */
 function sharedFixtures(dir: string, singleFile = true): Map<string, Buffer> {
 	const store = new Map<string, Buffer>();
@@ -46,7 +47,11 @@ function sharedFixtures(dir: string, singleFile = true): Map<string, Buffer> {
 	const out = join(dir, 'rendition');
 	const rungs = ladderFor({ width: 1280, height: 720 });
 	for (const n of [...rungs.map((r) => r.name), 'audio']) mkdirSync(join(out, n), { recursive: true });
-	execFileSync('ffmpeg', ffmpegArgs({ input: src, out, rungs, hasAudio: true, singleFile, preset: 'ultrafast' }).filter((a, i, all) => a !== '-progress' && all[i - 1] !== '-progress' && a !== '-stats_period' && all[i - 1] !== '-stats_period'));
+	const args: string[] = ffmpegArgs({ input: src, out, rungs, hasAudio: true, preset: 'ultrafast' });
+	const at = args.indexOf('-hls_flags');
+	// The encode's arguments with its former segment-file packaging flags
+	const packaged = singleFile ? args : [...args.slice(0, at), '-hls_fmp4_init_filename', 'init.mp4', '-hls_flags', 'independent_segments', '-hls_segment_filename', `${out}/%v/seg_%05d.m4s`, ...args.slice(at + 4)];
+	execFileSync('ffmpeg', packaged.filter((a, i, all) => a !== '-progress' && all[i - 1] !== '-progress' && a !== '-stats_period' && all[i - 1] !== '-stats_period'));
 	store.set(`${PREFIX}/master.m3u8`, Buffer.from(publishedMaster(readFileSync(join(out, 'master.m3u8'), 'utf8'), { hasAudio: true })));
 	for (const n of [...rungs.map((r) => r.name), 'audio']) for (const f of readdirSync(join(out, n))) store.set(`${PREFIX}/${n}/${f}`, readFileSync(join(out, n, f)));
 	track(dir, store);

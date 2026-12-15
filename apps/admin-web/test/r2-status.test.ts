@@ -117,6 +117,24 @@ describe('R2 status on the video page', () => {
     }
   });
 
+  it('an upload in parts that failed says where it stopped and that its parts were removed, en and ar', () => {
+    const multipart = { file: '1080p/stream.mp4', state: 'aborted', bytes: 4_600_000_000, partBytes: 512 * 1024 * 1024, parts: 9, partsDone: 3, failedPart: 4 } as const;
+    const withParts: TranscodeFailure = { stage: 'upload', error: 'multipart part 4 HTTP 503', attempt: 2, elapsedMs: 60_000, at: '2026-12-15T10:00:00Z', multipart };
+    const row = (t = en, locale = 'en') => {
+      const html = render({ ...base, status: 'failed', error: 'multipart part 4 HTTP 503', failure: withParts }, t, locale);
+      const m = html.match(/<div data-failure="multipart">([\s\S]*?)<\/div>/);
+      assert.ok(m, 'the multipart row');
+      return text(m[1]!);
+    };
+    const enRow = row();
+    for (const want of ['Upload in parts', '1080p/stream.mp4', '3 of 9 parts', 'cancelled, no parts left in storage', 'Part 4 failed.']) assert.ok(enRow.includes(want), `missing ${want}: ${enRow}`);
+    const arRow = row(ar, 'ar');
+    assert.match(arRow, ARABIC);
+    assert.ok(arRow.includes('1080p/stream.mp4') && arRow.includes('الرفع على أجزاء'), arRow);
+    // No row without a multipart upload
+    assert.doesNotMatch(render({ ...base, status: 'failed', error: 'x', failure }), /data-failure="multipart"/);
+  });
+
   it('a retry under way still shows the earlier attempt\'s failure, as the last failure', () => {
     const html = render({ ...base, status: 'queued', readyAt: undefined, failure });
     assert.match(text(html), /Details of the last failure/);

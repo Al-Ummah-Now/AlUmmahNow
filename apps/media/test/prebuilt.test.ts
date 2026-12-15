@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { hasSharedAudio, ladderFor, masterVariants, SINGLE_FILE_MAX_BYTES } from '../container/ladder.mjs';
+import { hasSharedAudio, ladderFor, masterVariants, STREAM_FILE_MAX_BYTES } from '../container/ladder.mjs';
 import { audioMatches, avcCodec, bestCorrelation, byteRangeProblem, contentMatches, fileNamesProblem, correlation, envelope, frameDistance, masterPlaylist, matchTimes, mediaPlaylist, offeredRungs, parseMediaPlaylist, renditionBitrates, renditionFiles, segmentBytes, sharedAudioMaster, stagedPathAllowed, verifyRenditions } from '../container/prebuilt.mjs';
 
 function playlist(segs: number[], extra = '') {
@@ -261,9 +261,18 @@ describe('byteRangeProblem (single-file renditions tile their file exactly)', ()
 		// A playlist of segment files has no ranges at all, and that is fine
 		assert.equal(byteRangeProblem(parseMediaPlaylist(playlist([6, 6])) as any, {}), null);
 	});
-	it('refuses a file above one R2 PUT (the bound the server\'s own encode keeps)', () => {
+	it('takes a file past 4 GiB and 5 GiB (it goes to R2 in parts), with offsets past 32 bits', () => {
+		const GiB = 1024 ** 3;
+		const { text, size } = singlePlaylist([6, 6, 6], [2 * GiB, 2 * GiB, GiB + 12_345]);
+		const pl = parse(text);
+		assert.ok(size > 5 * GiB);
+		assert.equal(pl.segments[2]!.range!.offset, 800 + 4 * GiB, 'an offset past 2^32, read exactly');
+		assert.equal(byteRangeProblem(pl, { 'stream.mp4': size }), null);
+		assert.equal(byteRangeProblem(pl, { 'stream.mp4': size + 1 }), 'byte_ranges');
+	});
+	it('refuses a file above the pre-encoded bound (PREBUILT_LIMITS.maxSingleFileBytes)', () => {
 		const { text } = singlePlaylist([6], [1000]);
-		assert.equal(byteRangeProblem(parse(text), { 'stream.mp4': SINGLE_FILE_MAX_BYTES + 1 }), 'file_too_large');
+		assert.equal(byteRangeProblem(parse(text), { 'stream.mp4': STREAM_FILE_MAX_BYTES + 1 }), 'file_too_large');
 	});
 });
 
@@ -350,7 +359,7 @@ describe('verifyRenditions (single-file, shared audio)', () => {
 		o.rungs[1]!.sizes['stream.mp4'] += 1;
 		assert.deepEqual(verifyRenditions(o), { ok: false, reason: 'byte_ranges', rung: LADDER[1].name });
 		const big = shared();
-		big.rungs[0]!.sizes['stream.mp4'] = SINGLE_FILE_MAX_BYTES + 1;
+		big.rungs[0]!.sizes['stream.mp4'] = STREAM_FILE_MAX_BYTES + 1;
 		assert.deepEqual(verifyRenditions(big), { ok: false, reason: 'file_too_large', rung: LADDER[0].name });
 	});
 });

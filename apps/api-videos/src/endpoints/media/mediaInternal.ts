@@ -36,7 +36,7 @@ import { z } from 'zod';
 import { RecordId } from '../../validation/identifiers';
 import { IntegerQuery, ObjectKey } from '../../validation/legacy-request';
 import { Hono } from 'hono';
-import { isMediaRev, isMediaVideoId, isThumbnailChoicesJob, reportNeedsAction, resolveNeedsAction, scrubMediaText, THUMBNAIL_CHOICE_COUNT, THUMBNAIL_CHOICE_FILE, settingsProblems, PREBUILT_AUDIO_RENDITION, PREBUILT_REJECTIONS, R2_RUNG_STATES, SOURCE_COLOUR_KINDS, sanitizeSourceFacts, sanitizeStartup, type ErrorReporterEnv, type ExecutionContextLike } from '@al-ummah/shared-types';
+import { isMediaRev, isMediaVideoId, isThumbnailChoicesJob, reportNeedsAction, resolveNeedsAction, scrubMediaText, THUMBNAIL_CHOICE_COUNT, THUMBNAIL_CHOICE_FILE, settingsProblems, PREBUILT_AUDIO_RENDITION, PREBUILT_REJECTIONS, R2_RUNG_STATES, SOURCE_COLOUR_KINDS, sanitizeMultipartState, sanitizeSourceFacts, sanitizeStartup, type ErrorReporterEnv, type ExecutionContextLike } from '@al-ummah/shared-types';
 import R2Repository from '../../lib/r2Repo';
 import { pushMediaLive, type MediaVideo } from '../../lib/media/r2-delivery';
 import { readQoeLive } from '../../lib/media/qoe-live';
@@ -148,6 +148,7 @@ const Failure = z.object({
 	source: z.object({ file: FileName.optional(), bytes: Count.optional() }).optional(),
 	exitCode: z.number().int().optional(), stopReason: z.string().max(200).optional(), instanceId: Label.optional(),
 	stderrTail: z.array(z.string().max(1000)).max(20).optional(),
+	multipart: z.unknown().transform((value) => sanitizeMultipartState(value)).optional(),
 });
 const Event = z.object({
 	videoId: VideoId, jobId: RecordId, at: At, attempt: Count,

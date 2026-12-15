@@ -31,12 +31,13 @@ import { pipeline } from 'node:stream/promises';
 import { pathToFileURL } from 'node:url';
 import { openOriginalInput, originalBytes } from './original-input.mjs';
 import { colourOf, colourPlan, cubeText, hasHdrData, SDR_TAGS, toSdrFilters } from './colour.mjs';
-import { AUDIO_RENDITION, bandwidthOf, displaySize, ffmpegArgs, hasSharedAudio, ladderFor, MP4_FILE, mp4Args, mp4Rung, playlistFiles, progressSeconds, publishedMaster, segmentCount, singleFileFits, stillsArgs, stillWithFallbacks } from './ladder.mjs';
+import { AUDIO_RENDITION, bandwidthOf, displaySize, ffmpegArgs, hasSharedAudio, ladderFor, MP4_FILE, mp4Args, mp4Rung, playlistFiles, progressSeconds, publishedMaster, segmentCount, stillsArgs, stillWithFallbacks } from './ladder.mjs';
 import { noVideoStreamError, SourceFacts, sourceChanged, streamFacts } from './source-facts.mjs';
 import { RungTracker, uploadByPlan, uploadPlan } from './rungs.mjs';
 import { ENVELOPE_RATE, MATCH_FRAME_SIZE, audioMatches, avcCodec, byteRangeProblem, contentMatches, envelope, frameDistance, masterPlaylist, matchFilters, matchTimes, mediaPlaylist, offeredRungs, parseMediaPlaylist, renditionBitrates, renditionFiles, sharedAudioMaster, stagedPathAllowed, verifyRenditions } from './prebuilt.mjs';
 import { audioFailure, audioStreams, folderUploadOrder, masterVariants, normaliseArgs, packageMaster, splitRungArgs, TRACK_FILE, trackHlsArgs } from './audio.mjs';
 import { writeThumbnailChoices } from './thumbnail-choices.mjs';
+import { MULTIPART_ABOVE, PART_BYTES, putMultipart, usesMultipart } from './multipart.mjs';
 import { audioProfileArgs, buildAudioProfile, concatList, createProfileCollector, profileDuration } from './audio-profile.mjs';
 import { audioArgs, captionAudioManifestFor, frameInterval, frameTimes, framesArgs, manifestFor, reviewVariant, thinFrames } from './review.mjs';
 
@@ -56,6 +57,12 @@ let stage = { name: 'start', detail: undefined };
 let sourceBytesSoFar = 0;
 /** What the current job's source is (source-facts.mjs); null until it is downloaded */
 let sourceFacts = null;
+/**
+ * The multipart upload a failure report shows (TranscodeFailure.multipart): the one that failed, else
+ * the last one to change. Null while no file of the job went up in parts.
+ * @type {import('./multipart.mjs').MultipartState | null}
+ */
+let multipartState = null;
 /** Per-rung state of the current job (null before the probe) */
 let tracker = null;
 let stderr = '';
@@ -64,6 +71,7 @@ function diagnostics() {
 	return {
 		stage: stage.name,
 		...(stage.detail ? { stageDetail: stage.detail } : {}),
+		...(multipartState ? { multipart: multipartState } : {}),
 		source: { ...(sourceFile ? { file: sourceFile } : {}), bytes: sourceBytesSoFar },
 		stderrTail: stderrLines(),
 	};
@@ -74,13 +82,14 @@ function setStage(name, detail) {
 
 const log = (msg, extra = {}) => process.stdout.write(JSON.stringify({ at: new Date().toISOString(), msg, jobId: current?.jobId, ...extra }) + '\n');
 
-async function retrying(what, fn, tries = 5, backoffMs = null) {
+async function retrying(what, fn, tries = 5, backoffMs = null, { stopOnFatal = false } = {}) {
 	let last;
 	for (let i = 0; i < tries; i++) {
 		try {
 			return await fn();
 		} catch (error) {
 			last = error;
+			if (stopOnFatal && error?.fatal) throw error;
 			log(`${what} failed, retrying`, { attempt: i + 1, error: String(error?.message || error) });
 			await new Promise((r) => setTimeout(r, backoffMs ?? 1000 * 2 ** i));
 		}
@@ -413,9 +422,35 @@ async function walk(dir) {
 
 /** Files above this go up as a stream (the progressive MP4 of a long video is hundreds of MB). */
 const STREAM_ABOVE = 32 * 1024 * 1024;
+/** Tests shrink the multipart threshold and part size (the defaults are multipart.mjs's) */
+const multipartAbove = Number(process.env.TRANSCODER_MULTIPART_ABOVE) || MULTIPART_ABOVE;
+const multipartPartBytes = Number(process.env.TRANSCODER_MULTIPART_PART_BYTES) || PART_BYTES;
+/** Tests skip the waits between multipart retries (null: 1 s, 2 s, 4 s …) */
+const multipartBackoffMs = process.env.TRANSCODER_MULTIPART_BACKOFF_MS ? Number(process.env.TRANSCODER_MULTIPART_BACKOFF_MS) : null;
+/** The hosts that take a file in parts (multipart.ts on the Worker side) */
+const MULTIPART_HOSTS = new Set(['media.internal', 'mp4.internal']);
 
+/**
+ * One file into R2 through the outbound handler `host`. Above multipartAbove it goes in parts (one
+ * R2 PUT holds at most 5 GiB, and a single-file rendition of a long video is larger); each part is
+ * retried on its own and a failed upload is aborted. Only MULTIPART_HOSTS take parts.
+ */
 async function put(key, file, host = 'media.internal') {
 	const size = (await stat(file)).size;
+	if (MULTIPART_HOSTS.has(host) && usesMultipart(size, { above: multipartAbove })) {
+		log('multipart upload', { key, size, partBytes: multipartPartBytes });
+		await putMultipart({
+			host, key, file, size, partBytes: multipartPartBytes, log,
+			label: key.split('/').slice(-2).join('/'),
+			retrying: (what, fn) => retrying(what, fn, 5, multipartBackoffMs, { stopOnFatal: true }),
+			onState: (s) => {
+				// The failed one stays in the report: a later upload's progress does not replace it
+				if (multipartState && ['aborted', 'abort_failed', 'create_failed'].includes(multipartState.state)) return;
+				multipartState = s;
+			},
+		});
+		return size;
+	}
 	await retrying(`put ${key}`, async () => {
 		const stream = size > STREAM_ABOVE;
 		const body = stream ? Readable.toWeb(createReadStream(file)) : await readFile(file);
@@ -810,10 +845,9 @@ async function runTranscode(job, openRemote) {
 		// One pass encodes every rung: all 'encoding' with the shared %
 		tracker.setAll('encoding', 0);
 		if (tracker.due(Date.now())) await progressEvent();
-		// One file per rendition while each surely fits in one R2 PUT; a very long video gets segment files
-		const singleFile = singleFileFits(info.durationSeconds, rungs);
-		log('packaging', { singleFile, durationSeconds: info.durationSeconds });
-		await run('ffmpeg', ffmpegArgs({ input: src, out, rungs, hasAudio: info.hasAudio, singleFile, fps: info.fps, plan: info.plan, cube: info.cube }), (line) => {
+		// One file per rendition whatever the length: a file above one R2 PUT goes up in parts (multipart.mjs)
+		log('packaging', { durationSeconds: info.durationSeconds });
+		await run('ffmpeg', ffmpegArgs({ input: src, out, rungs, hasAudio: info.hasAudio, fps: info.fps, plan: info.plan, cube: info.cube }), (line) => {
 			const s = progressSeconds(line);
 			if (s === null || !(info.durationSeconds > 0)) return;
 			current.progress = Math.min(0.99, s / info.durationSeconds);
@@ -1156,6 +1190,7 @@ const server = createServer(async (req, res) => {
 		sourceBytesSoFar = 0;
 		sourceFacts = null;
 		tracker = null;
+		multipartState = null;
 		send(202, publicState(current));
 		void runJob(job).then(async (result) => {
 			// Read the result before committing the ready state. Exceptions in completion are

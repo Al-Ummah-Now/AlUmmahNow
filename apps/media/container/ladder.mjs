@@ -31,26 +31,11 @@ export const GOP_SECONDS = 2;
  */
 export const STREAM_FILE = 'stream.mp4';
 /**
- * A single-file rendition goes to R2 in one PUT, and one PUT holds at most 5 GiB. Single files are
- * used only while the largest one is surely below this; a longer video gets a file per segment.
+ * The largest single-file rendition a creator may hand in pre-encoded (prebuilt.mjs byteRangeProblem;
+ * PREBUILT_LIMITS.maxSingleFileBytes). The server's own encode has no such bound: a file above one R2
+ * PUT goes up in parts (multipart.mjs), so every video is one file per rendition whatever its length.
  */
-export const SINGLE_FILE_MAX_BYTES = 4 * 1024 ** 3;
-/** fMP4 boxes (moof, trun, sidx) on top of the coded bits, generously. */
-const MUX_OVERHEAD = 1.05;
-
-/**
- * Whether every rendition of this ladder fits in one file of at most SINGLE_FILE_MAX_BYTES. The bound
- * is the top rung's VBV limit: no stretch of a CRF encode capped at maxrate with bufsize = 2 × maxrate
- * carries more than maxrate × t + bufsize bits. An unknown duration never takes the risk.
- * @param {number} durationSeconds
- * @param {{ maxrate: number }[]} rungs
- */
-export function singleFileFits(durationSeconds, rungs) {
-	if (!(durationSeconds > 0) || !rungs.length) return false;
-	const top = Math.max(...rungs.map((r) => r.maxrate), SHARED_AUDIO_BITRATE);
-	const bound = ((top * durationSeconds + top * 2) / 8) * MUX_OVERHEAD;
-	return bound <= SINGLE_FILE_MAX_BYTES;
-}
+export const STREAM_FILE_MAX_BYTES = 40 * 1024 ** 3;
 
 /** The audio rendition every rung shares (EXT-X-MEDIA TYPE=AUDIO): `<out>/audio/index.m3u8`. */
 export const AUDIO_RENDITION = 'audio';
@@ -95,15 +80,13 @@ export function ladderFor(src) {
  *   <out>/<rung>/index.m3u8 + stream.mp4     video only, byte ranges into one file
  *   <out>/audio/index.m3u8 + stream.mp4      the audio, encoded once (when the source has sound)
  *   <out>/master.m3u8                        FFmpeg's; replaced by publishedMaster() before upload
- * Without `singleFile` (a video too long for one file per rendition, singleFileFits) each rendition
- * is init_<n>.mp4 + seg_00000.m4s … instead (FFmpeg suffixes the init with the variant's index and
- * numbers segments from 0); the rungs are video only and share the audio all the same.
+ * Every video is written this way whatever its length (files above one R2 PUT go up in parts). Older
+ * renditions with a file per segment (init_<n>.mp4 + seg_00000.m4s …) are still read and served.
  * Every rung is SDR BT.709 and tagged so (colour.mjs); `plan` says what the source needs for that, `cube`
  * is the tone-mapping table of an HDR one.
- * @param {{ input: string, out: string, rungs: ReturnType<typeof ladderFor>, hasAudio: boolean, singleFile?: boolean, fps?: number, preset?: string, plan?: SdrPlan, cube?: string }} o
+ * @param {{ input: string, out: string, rungs: ReturnType<typeof ladderFor>, hasAudio: boolean, fps?: number, preset?: string, plan?: SdrPlan, cube?: string }} o
  */
 export function ffmpegArgs(o) {
-	const single = o.singleFile !== false;
 	const n = o.rungs.length;
 	const top = o.rungs[n - 1];
 	const sdr = o.plan ? toSdrFilters(o.plan, { cube: o.cube, size: { width: top.width, height: top.height } }) : '';
@@ -130,9 +113,8 @@ export function ffmpegArgs(o) {
 		'-hls_time', String(SEGMENT_SECONDS),
 		'-hls_playlist_type', 'vod',
 		'-hls_segment_type', 'fmp4',
-		...(single
-			? ['-hls_flags', 'single_file+independent_segments', '-hls_segment_filename', `${o.out}/%v/${STREAM_FILE}`]
-			: ['-hls_fmp4_init_filename', 'init.mp4', '-hls_flags', 'independent_segments', '-hls_segment_filename', `${o.out}/%v/seg_%05d.m4s`]),
+		'-hls_flags', 'single_file+independent_segments',
+		'-hls_segment_filename', `${o.out}/%v/${STREAM_FILE}`,
 		'-master_pl_name', 'master.m3u8',
 		'-var_stream_map', streams.join(' '),
 		'-progress', 'pipe:1',
