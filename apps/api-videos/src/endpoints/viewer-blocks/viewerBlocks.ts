@@ -7,6 +7,8 @@
  *   POST   /api/blocked-channels                 { kind?: 'channel' | 'user', id }
  *   POST   /api/blocked-channels/merge           { items: [{ kind, id }] } a signed-out device's list
  *   DELETE /api/blocked-channels/:kind/:id
+ *   POST   /api/blocked-channels/details         { items: [{ kind, id }] } names and avatars, no sign-in:
+ *                                                a signed-out device's list (its Settings page)
  *
  * Silent: the blocked side is never told and nothing changes for anyone else. Clients hide what the
  * blocked side published or wrote. A channel the viewer is on the team of, and the viewer themselves,
@@ -14,7 +16,7 @@
  */
 import { z } from 'zod';
 import { channelRoleOf, type SearchDb } from '@al-ummah/shared-types';
-import { AuthenticatedRoute, type AppContext } from '../../base';
+import { AuthenticatedRoute, OptionalAuthRoute, type AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { apiError } from '../../lib/api-error';
 import { logger } from '../../lib/logger';
@@ -132,7 +134,7 @@ async function resubscribe(c: AppContext, userId: string, channelId: string, ide
 	return restored;
 }
 
-async function withDetails(c: AppContext, rows: ViewerBlockRow[]) {
+async function withDetails<R extends { kind: ViewerBlockKind; id: string }>(c: AppContext, rows: R[]) {
 	const subjects = rows.map((r) => (r.kind === 'channel' ? { userId: '', channelId: r.id } : { userId: r.id, channelId: null }));
 	const authorOf = await resolveCommentAuthors(c.env as never, subjects, { step: 'viewer-blocks' });
 	return rows.map((r, i) => {
@@ -289,5 +291,41 @@ export class ViewerBlockRemove extends AuthenticatedRoute {
 		const resubscribed = await resubscribe(c, userId, params.id, identities);
 		logger.debug('[ViewerBlocks] Unblocked', { userId, kind: params.kind, targetId: params.id, removed, resubscribed: resubscribed.length });
 		return c.json({ success: true as const, removed, resubscribed });
+	}
+}
+
+/** Most entries one details call reads (a signed-out device keeps up to MAX_GUEST_VIEWER_BLOCKS in the cookie, more on the device). */
+export const MAX_DETAILS_ITEMS = 100;
+
+export class ViewerBlocksDetails extends OptionalAuthRoute {
+	schema = {
+		tags: ['Viewer blocks'],
+		summary: 'Names and avatars of channels and people, for a signed-out device\'s blocked list',
+		description:
+			'Public: returns only what a channel page or public profile already shows (name, localized names, avatar). ' +
+			'A signed-out viewer keeps their blocks on the device; their Settings list reads the names here, in the page language. ' +
+			`At most ${MAX_DETAILS_ITEMS} items; unknown ids come back without a name.`,
+		request: {
+			body: {
+				content: {
+					'application/json': {
+						schema: z.object({ items: z.array(z.object({ kind: Kind, id: z.string().regex(BLOCK_TARGET_ID) })).max(MAX_DETAILS_ITEMS) }),
+					},
+				},
+			},
+		},
+		responses: {
+			'200': {
+				description: 'The same items with their names and avatars',
+				content: { 'application/json': { schema: z.object({ success: z.literal(true), items: z.array(Item.omit({ blockedAt: true })) }) } },
+			},
+		},
+	};
+
+	async handle(c: AppContext) {
+		const { body } = await this.getValidatedData<typeof this.schema>();
+		const items = await withDetails(c, body.items.map((i) => ({ kind: i.kind as ViewerBlockKind, id: i.id })));
+		c.header('Cache-Control', 'private, no-store');
+		return c.json({ success: true as const, items });
 	}
 }

@@ -2914,6 +2914,113 @@
         }
       }
     },
+    "/api/v1/blocked-channels/details": {
+      "post": {
+        "tags": [
+          "Viewer blocks"
+        ],
+        "summary": "Names and avatars of channels and people, for a signed-out device's blocked list",
+        "description": "Public: returns only what a channel page or public profile already shows (name, localized names, avatar). A signed-out viewer keeps their blocks on the device; their Settings list reads the names here, in the page language. At most 100 items; unknown ids come back without a name.",
+        "operationId": "post_ViewerBlocksDetails",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "channel",
+                            "user"
+                          ]
+                        },
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "id"
+                      ]
+                    },
+                    "maxItems": 100
+                  }
+                },
+                "required": [
+                  "items"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The same items with their names and avatars",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "channel",
+                              "user"
+                            ]
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "displayName": {
+                            "type": "string",
+                            "description": "With details=true: the channel name, or the person's name"
+                          },
+                          "displayNameLocalized": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": "string"
+                            }
+                          },
+                          "avatarUrl": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "id"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "items"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/blocked-channels/merge": {
       "post": {
         "tags": [
