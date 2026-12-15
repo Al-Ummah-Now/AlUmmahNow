@@ -672,7 +672,7 @@ const UploadPage: React.FC = () => {
               <p className="text-sm mt-2 font-medium break-words" data-testid="upload-reupload-look-for" data-kind={resumeLookFor.kind}>
                 {(resumeLookFor.kind === 'file' ? t.upload.reuploadLookFor : t.upload.reuploadLookForTitle)
                   .split('{name}')
-                  .flatMap((part, i) => (i === 0 ? [part] : [<bdi key={i} dir="auto" className="font-semibold">{resumeLookFor.text}</bdi>, part]))}
+                  .flatMap((part, i) => (i === 0 ? [part] : [<bdi key={i} dir="auto" className={resumeLookFor.kind === 'file' ? 'inline-block max-w-full break-all align-bottom font-semibold' : 'font-semibold'}>{resumeLookFor.text}</bdi>, part]))}
                 {resumeFileSize ? (
                   <span className="block text-muted-foreground font-normal" data-testid="upload-reupload-look-for-size">
                     {t.upload.reuploadLookForSize.replace('{size}', formatBytes(lang, resumeFileSize, { minimumFractionDigits: 2, maximumFractionDigits: 2 }))}
