@@ -910,6 +910,74 @@ describe('help sync', () => {
 		assert.ok(String(failed.lastError).length <= 2001, String(String(failed.lastError).length));
 	});
 
+	it('a Retry of a run that failed its check on an older wiki commit checks what help-dist publishes now', async () => {
+		const used = ADMIN_HELP_USED_IDS['videos-admin'] ?? [];
+		const { queue, bucket, env } = setup();
+		let live = build('b'.repeat(40), { dropId: used[0] }).files;
+		serve(() => live);
+		const job = await only(env);
+		await drain(env, queue);
+		await settle();
+		const failed = (await getJob(env as never, job.id))!;
+		assert.equal(failed.status, 'failed');
+		assert.match(String(failed.lastError), /the wiki copy at bbbbbbb failed its check/);
+		assert.equal(opened().length, 1);
+		// The wiki is fixed and help-dist publishes the newer build: Retry reads it, never the failed commit
+		live = build('c'.repeat(40)).files;
+		await retryJob(env as never, job.id);
+		await drain(env, queue);
+		await settle();
+		const retried = (await getJob(env as never, job.id))!;
+		assert.equal(retried.status, 'succeeded', String(retried.lastError));
+		assert.equal((retried.result as unknown as AdminHelpSyncProgress).commit, 'c'.repeat(40));
+		assert.equal((bucket.json(keys.current) as AdminHelpPointer).commit, 'c'.repeat(40));
+		assert.ok(closed().length >= 1, 'the Errors item closes');
+		// The superseded copy is cleaned up by the switch
+		assert.ok(![...bucket.objects.keys()].some((k) => k.startsWith(`${keys.copyPrefix}${'b'.repeat(40)}/`)));
+	});
+
+	it('a resumed run (legacy help-dist pin) whose copy fails its check after the wiki moved on reads the wiki again instead of failing', async () => {
+		const used = ADMIN_HELP_USED_IDS['videos-admin'] ?? [];
+		const { queue, bucket, env, sql } = setup();
+		let live = build('b'.repeat(40), { dropId: used[0] }).files;
+		serve(() => live);
+		// A run of the broken build b leaves its manifest and bundles in storage
+		const first = await only(env);
+		await drain(env, queue);
+		assert.equal((await getJob(env as never, first.id))!.status, 'failed');
+		assert.ok(bucket.objects.has(`${keys.copyPrefix}${'b'.repeat(40)}/manifest.json`));
+		await settle();
+		ingest = [];
+		// The wiki moves on; a run queued before the switch to branch reads resumes at the check of b, pinned to an
+		// old help-dist commit, and still holding its lease
+		live = build('c'.repeat(40)).files;
+		const id = crypto.randomUUID();
+		setLease(sql, id);
+		await createJob(env as never, { id, kind: HELP_SYNC_JOB, targetKind: HELP_SYNC_TARGET.kind, targetId: HELP_SYNC_TARGET.id, params: { step: 'check', commit: 'b'.repeat(40), head: '0'.repeat(40), since: new Date().toISOString() }, actorId: 'system' });
+		await drain(env, queue);
+		await settle();
+		const done = (await getJob(env as never, id))!;
+		assert.equal(done.status, 'succeeded', String(done.lastError));
+		assert.equal(done.params.head, undefined, 'the pin is dropped');
+		const progress = done.result as unknown as AdminHelpSyncProgress;
+		assert.ok(progress.log.some((l) => /moved on from bbbbbbb to ccccccc/.test(l.text)), JSON.stringify(progress.log));
+		assert.equal((bucket.json(keys.current) as AdminHelpPointer).commit, 'c'.repeat(40));
+		assert.equal(opened().length, 0, 'a superseded copy is not flagged');
+	});
+
+	it('a copy that fails its check while help-dist still publishes it fails (the wiki has to be fixed)', async () => {
+		const used = ADMIN_HELP_USED_IDS['videos-admin'] ?? [];
+		const { queue, env } = setup();
+		serve(() => build('b'.repeat(40), { dropId: used[0] }).files);
+		const job = await only(env);
+		await drain(env, queue);
+		await settle();
+		const failed = (await getJob(env as never, job.id))!;
+		assert.equal(failed.status, 'failed');
+		assert.deepEqual(failed.params, { step: 'manifest', force: true }, 'its Retry reads the manifest again');
+		assert.equal(opened()[0]?.action?.title, 'The admin guide from the wiki failed its check');
+	});
+
 	it('runs on every 5-minute tick, and every fifth minute of the 1-minute cron', () => {
 		assert.equal(helpCheckDue('*/5 * * * *', Date.parse('2026-12-09T10:03:00Z')), true);
 		assert.equal(helpCheckDue('* * * * *', Date.parse('2026-12-09T10:05:00Z')), true);
