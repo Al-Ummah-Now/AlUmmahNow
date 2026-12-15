@@ -94,6 +94,50 @@ describe('GET /og/<kind>/<id>.jpg', () => {
     expect(plain.headers.get('cache-control')).toBe('public, max-age=300, s-maxage=300');
   });
 
+  it('says what it answered in X-Share-Card: made, then stored; site for a channel without pictures; fallback when a card was due', async () => {
+    channel.mockResolvedValue({ id: 'c1', avatarUrl: 'https://images.alummahnow.net/a.jpg' });
+    expect((await call('c', 'c1.jpg')).headers.get('x-share-card')).toBe('made');
+    expect((await call('c', 'c1.jpg')).headers.get('x-share-card')).toBe('stored');
+    channel.mockResolvedValue({ id: 'c2' });
+    expect((await call('c', 'c2.jpg')).headers.get('x-share-card')).toBe('site');
+    channel.mockResolvedValue({ id: 'c3', avatarUrl: 'https://images.alummahnow.net/x.jpg' });
+    fetchMock.mockResolvedValue(new Response('nope', { status: 500 }));
+    const failed = await call('c', 'c3.jpg');
+    expect(failed.headers.get('x-share-card')).toBe('fallback');
+    expect(new Uint8Array(await failed.arrayBuffer())).toEqual(BRAND);
+  });
+
+  it('?v= (the pictures\' version) is part of the edge-cache key; a warm request (the processor) skips the edge copy and fills R2', async () => {
+    const cached = new Map<string, Response>();
+    const edge = {
+      match: jest.fn(async (r: Request) => cached.get(r.url)?.clone()),
+      put: jest.fn(async (r: Request, res: Response) => { cached.set(r.url, res); }),
+    };
+    (globalThis as unknown as { caches: unknown }).caches = { default: edge };
+    try {
+      channel.mockResolvedValue({ id: 'c1', avatarUrl: 'https://images.alummahnow.net/a.jpg' });
+      // a fresh picture body on every fetch (the mocked Response can be read once)
+      fetchMock.mockImplementation(async () => new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'image/jpeg' } }));
+      const get = (query: string, headers: Record<string, string> = {}) =>
+        GET(new Request(`${HOST}/og/c/c1.jpg${query}`, { headers }), { params: Promise.resolve({ kind: 'c', file: 'c1.jpg' }) });
+      await get('?v=aaa&lang=ar');
+      expect([...cached.keys()]).toEqual([`${HOST}/og/c/c1.jpg?v=aaa&lang=ar`]);
+      // a new version (new avatar) is not served the old edge copy
+      await get('?v=bbb');
+      expect([...cached.keys()]).toContain(`${HOST}/og/c/c1.jpg?v=bbb`);
+      // a malformed version is ignored (one key for it)
+      await get('?v=../../x');
+      expect([...cached.keys()]).toContain(`${HOST}/og/c/c1.jpg`);
+      // warm: no edge read; the stored card answers
+      edge.match.mockClear();
+      const warm = await get('', { 'X-Share-Card-Warm': '1' });
+      expect(edge.match).not.toHaveBeenCalled();
+      expect(warm.headers.get('x-share-card')).toBe('stored');
+    } finally {
+      delete (globalThis as unknown as { caches?: unknown }).caches;
+    }
+  });
+
   it('/og/i: only our public image hosts, never a signed URL or another site', async () => {
     const ok = imageCardUrl(HOST, 'https://images.alummahnow.net/post/1.jpg');
     const file = new URL(ok).pathname.split('/').pop() as string;

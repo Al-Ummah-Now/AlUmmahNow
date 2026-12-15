@@ -135,6 +135,8 @@
 		"WEBSOCKET_URL": "https://realtime.alummahnow.net",
 		// Scholar post reference outbox (src/handlers/scholar-refs.ts): the CMS's /internal/refs
 		"CMS_INTERNAL_URL": "https://cms.alummahnow.net",
+		// Share card pre-renders after a channel changes (src/handlers/share-card.ts)
+		"SITE_ORIGIN": "https://videos.alummahnow.net",
 		// Epic 28: env kill switch ("false" = no AI calls) and default daily cap; D1 moderation_config
 		// must ALSO enable it (off until an Admin turns it on in admin-web).
 		"AI_MODERATION_ENABLED": "true",
@@ -291,6 +293,7 @@
 				"LOG_LEVEL": "warn",
 				"WEBSOCKET_URL": "https://realtime.stage.alummahnow.net",
 				"CMS_INTERNAL_URL": "https://cms.stage.alummahnow.net",
+				"SITE_ORIGIN": "https://videos.stage.alummahnow.net",
 				// Owner 2026-11-13 (VR13, #1242): AI moderation is production-only; never on stage
 				"AI_MODERATION_ENABLED": "false",
 				"AI_CATEGORIZE_ENABLED": "true",

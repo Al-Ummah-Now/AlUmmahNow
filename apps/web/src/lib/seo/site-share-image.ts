@@ -27,3 +27,14 @@ export function ogImages(card: string | null | undefined, alt?: string): OgImage
 export function twitterImages(card: string | null | undefined): string[] {
   return [card || SITE_SHARE_IMAGE.url];
 }
+
+/** The site's X account: a page that sets its own `twitter` object replaces the root's twitter:site */
+export const TWITTER_SITE = '@alummahnow';
+
+/**
+ * og:locale and og:locale:alternate for a page in `locale` (Facebook, LinkedIn and Telegram read
+ * them; the watch page always had them). A page that sets `openGraph` replaces the root's.
+ */
+export function ogLocale(locale: string): { locale: string; alternateLocale: string[] } {
+  return locale === 'ar' ? { locale: 'ar_AR', alternateLocale: ['en_US'] } : { locale: 'en_US', alternateLocale: ['ar_AR'] };
+}

@@ -60,10 +60,8 @@ Unknown params are ignored. Invalid values fall back to the default.
   when the frame itself is narrow. The "Watch on" link sits in the frame's top corner, outside the video when there
   is room beside it, and shows its icon alone (its label kept as the link's name) in frames under 480px wide and
   wherever the full label would cover the picture.
-- **Social cards:** the watch page declares the video's own ratio to link-preview bots (`og:video:width/height`,
-  `twitter:player:width/height`, oEmbed `width/height`; a Short is 405x720), for sites that size their
-  player from it. X draws its player card in a landscape box whatever the declared size (checked 2026-11-12: a Short
-  declared 413x720 shows in a ~16:9 card), so on X a Short is pillarboxed inside the card.
+- **Social cards:** oEmbed declares the video's own ratio (`width/height`; a Short is 405x720) for sites that size
+  their player from it. Link previews use the 1200x630 card instead (see Social previews below).
 - **Unavailable video:** a clean "This video is unavailable" frame with a link to Al Ummah Now. The same frame is
   shown for private, scheduled (not yet published), deleted, moderation-hidden, still-processing and non-existent
   videos, so the frame never reveals which one it is. The HTTP status is 200 either way (so the host page shows the
@@ -170,17 +168,33 @@ Watch pages advertise the endpoint for discovery:
 ### Social previews
 
 Watch pages (`/{locale}/video/{id}` and `/{locale}/shorts/{id}`) of public and unlisted videos render Open Graph and
-Twitter Player Card tags server side: `og:type` `video.other`, `og:title`, `og:description`, `og:image` (the stable
-1200×630 card `/og/v/{id}.jpg`, or the site brand card when a video has no thumbnail), `og:url`, `twitter:card=player`,
-`twitter:image` (1200×630 fallback), `twitter:player` (absolute HTTPS embed URL), integer `twitter:player:width` /
-`height`, `hreflang` alternates for `en` / `ar`, and the oEmbed `<link>`. `og:video` is intentionally omitted so chat
-apps render the large preview card.
+X card tags server side: `og:type` `video.other`, `og:title`, `og:description`, `og:image` (the 1200×630 card
+`/og/v/{id}.jpg?v=<thumbnail version>`, or the site brand card when a video has no thumbnail) with its type, size,
+`secure_url` and alt, `og:url`, `og:locale` / `og:locale:alternate`, `twitter:card=summary_large_image`,
+`twitter:site`, `twitter:image`, `hreflang` alternates for `en` / `ar`, and the oEmbed `<link>`. `og:video` is
+intentionally omitted so chat apps render the large preview card.
 
-When a public video has a ready progressive MP4 on the public media host (`/pub/{videoId}/{rev}/video.mp4`, D-SEO-11),
-the watch page also emits `twitter:player:stream` pointing at that unsigned MP4 URL and
-`twitter:player:stream:content_type=video/mp4` so X's mobile apps play the video inline natively. Unlisted videos and
-public videos without a ready public R2 MP4 (for example Bunny-only videos) omit both stream tags and keep the iframe
-player card. Private, not-ready, hidden, deleted, or missing videos get no player card (`noindex` / site defaults).
+**No X player card (2026-12-15).** Video links previewed badly in X direct messages, where most sharing happens: X
+draws a player card only for player domains it has approved, and not in DMs. The large image card renders the same in
+posts and DMs. `twitter:player` and `twitter:player:stream` are no longer emitted; the embed player stays available
+through oEmbed and the share dialog.
+
+**Card URLs are versioned.** Every page's card URL carries `?v=`, a short hash of the pictures it is made from (a
+video's thumbnail; a channel's avatar and banner, without their signatures; `channelCardVersion` in
+`apps/web/src/lib/share-card/layout.ts`). WhatsApp, Facebook, X, Telegram, LinkedIn and Slack keep an `og:image` by URL
+for days, so a new thumbnail or avatar is a new URL. The `/og` route keys its edge cache on it and answers
+`X-Share-Card: stored | made | site | fallback`.
+
+**Channel cards are pre-rendered.** When a channel changes (api-videos `ChannelUpdate`, including an avatar or banner
+that passes image review), the processor asks for its English and Arabic cards with `X-Share-Card-Warm: 1`
+(`apps/processor/src/handlers/share-card.ts`), so the first crawler fetch is served from R2, not composed. A card that
+could not be made throws: the queue retries, then the DLQ and the admin Errors page.
+
+**Channel, playlist and post pages** carry the same tags (`og:type` `profile` / `website` / `article`). A post's link
+preview title is the channel that posted it, with the post's words as the description (not the same text twice).
+Playlist pages have the oEmbed `<link>` too. Short links go straight to the page: `/c/<id>` to the channel's
+`@handle`, `/p/<id>` to the post's own page (`/post/<id>`), not its channel's Community tab. The release spec
+`apps/web/e2e/release/link-previews.spec.ts` fetches them all with each crawler's user agent on stage.
 
 ## 4. Sharing links
 

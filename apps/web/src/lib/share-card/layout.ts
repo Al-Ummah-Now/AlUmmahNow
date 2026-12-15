@@ -9,6 +9,7 @@
  * (app/og/[kind]/[file]/route.ts). This file is the pure part: which kind of card a source makes.
  */
 
+import { stableSourceKey } from './source-key';
 import fanousTokens from '../../../../../packages/fanous-tokens/tokens/fanous.tokens.json';
 
 export const CARD_WIDTH = 1200;
@@ -99,10 +100,37 @@ export function parseCardPath(pathname: string): { kind: CardKind; id: string } 
 
 const trimOrigin = (origin: string) => origin.replace(/\/+$/, '');
 
-export const videoCardUrl = (origin: string, videoId: string) => `${trimOrigin(origin)}/og/v/${encodeURIComponent(videoId)}.jpg`;
-/** A channel's card; Arabic pages mirror it (the logo at the right), so the language is part of the URL */
-export const channelCardUrl = (origin: string, channelId: string, lang?: string | null) =>
-  `${trimOrigin(origin)}/og/c/${encodeURIComponent(channelId)}.jpg${lang === 'ar' ? '?lang=ar' : ''}`;
+/** A video's card; `version` (channelCardVersion of its thumbnail) changes the URL when the thumbnail changes */
+export const videoCardUrl = (origin: string, videoId: string, version?: string | null) =>
+  `${trimOrigin(origin)}/og/v/${encodeURIComponent(videoId)}.jpg${version && CARD_VERSION.test(version) ? `?v=${version}` : ''}`;
+/** What a card version may look like (`?v=`): short lowercase base36 */
+export const CARD_VERSION = /^[0-9a-z]{1,13}$/;
+
+/**
+ * A short, stable version of the pictures a channel card is made from (avatar and banner, without
+ * their signatures). It goes in the card URL (`?v=`), so a new avatar or banner is a new URL:
+ * WhatsApp, Facebook, Telegram, LinkedIn and Slack keep an og:image by URL for days or weeks and
+ * would otherwise go on showing the old card (or a brand card cached while the card was not ready).
+ * FNV-1a, base36: synchronous, so page metadata can use it.
+ */
+export function channelCardVersion(...sources: Array<string | null | undefined>): string {
+  const text = sources.map((s) => (s ? stableSourceKey(s) : '')).join('|');
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(36);
+}
+
+/**
+ * A channel's card; Arabic pages mirror it (the logo at the right), so the language is part of the URL.
+ * `version` (channelCardVersion) changes the URL when the pictures change.
+ */
+export const channelCardUrl = (origin: string, channelId: string, lang?: string | null, version?: string | null) => {
+  const query = [version && CARD_VERSION.test(version) ? `v=${version}` : '', lang === 'ar' ? 'lang=ar' : ''].filter(Boolean).join('&');
+  return `${trimOrigin(origin)}/og/c/${encodeURIComponent(channelId)}.jpg${query ? `?${query}` : ''}`;
+};
 
 function base64Url(text: string): string {
   const bytes = new TextEncoder().encode(text);

@@ -42,6 +42,7 @@ function fakeApi(overrides: Record<string, { status: number; body?: unknown }> =
     [`/api/videos/${SHORT}`]: { status: 200, body: { id: SHORT, title: 'A short', isShort: true } },
     [`/api/videos/${PRIVATE}`]: { status: 404, body: { success: false, error: 'Object not found' } },
     '/api/channels/ch_1': { status: 200, body: { success: true, result: { id: 'ch_1', name: 'Chan' } } },
+    '/api/channels/ch_h': { status: 200, body: { success: true, result: { id: 'ch_h', name: 'Handled', handle: 'Scholar.One' } } },
     '/api/channels/by-handle/scholar.one': { status: 200, body: { success: true, result: { id: 'ch_1', handle: 'Scholar.One' } } },
     '/api/playlists/pl_1': { status: 200, body: { success: true, result: { id: 'pl_1' } } },
     '/api/playlists/pl_private': { status: 404, body: { success: false, error: 'Playlist not found' } },
@@ -171,6 +172,8 @@ describe('redirects', () => {
 
   it('channel by id and by handle, playlist, live event, post, home', async () => {
     assert.equal((await run('/c/ch_1')).res.headers.get('location'), 'https://videos.alummahnow.net/channels/ch_1');
+    // a channel with a handle: straight to its @handle page (no 308 from /channels/<id> on the way)
+    assert.equal((await run('/c/ch_h?lang=ar')).res.headers.get('location'), 'https://videos.alummahnow.net/ar/@Scholar.One');
     assert.equal((await run('/@scholar.one?lang=ar')).res.headers.get('location'), 'https://videos.alummahnow.net/ar/@Scholar.One');
     assert.equal((await run('/l/pl_1')).res.headers.get('location'), 'https://videos.alummahnow.net/playlist/pl_1');
     const liveRun = await run('/e/ls_1?lang=ar');
@@ -178,7 +181,7 @@ describe('redirects', () => {
     assert.deepEqual(liveRun.clicks[0].events, [{ type: 'live', source: 'direct' }]);
     assert.equal(
       (await run('/p/post_1?lang=en')).res.headers.get('location'),
-      'https://videos.alummahnow.net/en/channels/ch_1?tab=community&post=post_1#post-post_1',
+      'https://videos.alummahnow.net/en/post/post_1',
     );
     assert.equal((await run('/')).res.headers.get('location'), 'https://www.alummahnow.net/');
     assert.equal((await run('/?lang=ar')).res.headers.get('location'), 'https://www.alummahnow.net/ar/');

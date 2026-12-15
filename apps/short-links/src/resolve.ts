@@ -74,7 +74,10 @@ export async function lookupTarget(target: ShortLinkTarget, env: ResolveEnv, fet
     }
     case 'channel': {
       const channel = await apiJson(env, fetchImpl, `/api/channels/${enc(target.id)}`);
-      return { path: channel ? `/channels/${enc(target.id)}` : null, type: 'channel' };
+      // Straight to the @handle page when it has one: /channels/<id> answers 308 to it, one more hop
+      // for link-preview crawlers (WhatsApp, X, Telegram) on every share
+      const handle = typeof channel?.handle === 'string' ? channel.handle.replace(/^@/, '') : '';
+      return { path: channel ? (handle ? `/@${enc(handle)}` : `/channels/${enc(target.id)}`) : null, type: 'channel' };
     }
     case 'handle': {
       const channel = await apiJson(env, fetchImpl, `/api/channels/by-handle/${enc(target.handle)}`);
@@ -91,12 +94,10 @@ export async function lookupTarget(target: ShortLinkTarget, env: ResolveEnv, fet
       return { path: stream && !hidden ? `/live/${enc(target.id)}` : null, type: 'live' };
     }
     case 'post': {
+      // The post's own page (/post/<id>): its link preview is the post (text, picture). It used to be
+      // its channel's Community tab, whose preview was the channel's, three redirects away.
       const post = await apiJson(env, fetchImpl, `/api/community/posts/${enc(target.id)}`);
-      const channelId = typeof post?.channelId === 'string' ? post.channelId : null;
-      return {
-        path: channelId ? `/channels/${enc(channelId)}?tab=community&post=${enc(target.id)}#post-${enc(target.id)}` : null,
-        type: 'post',
-      };
+      return { path: post && typeof post.id === 'string' ? `/post/${enc(target.id)}` : null, type: 'post' };
     }
   }
 }

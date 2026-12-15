@@ -49,6 +49,17 @@ describe('post permalink page', () => {
     expect(text.openGraph).toMatchObject({ siteName: 'الأمة الآن', images: [{ width: 1200, height: 630 }] });
   });
 
+  it('link preview: the title is the channel that posted it, the text is the description (not the same text twice)', async () => {
+    load.mockResolvedValue(post({ channelNameLocalized: { ar: 'نور' } }));
+    const ar = await generateMetadata(params('ar'));
+    expect(ar.openGraph).toMatchObject({ title: 'نور', description: 'Eid prayer times At 7:30 in the park.', locale: 'ar_AR', alternateLocale: ['en_US'], type: 'article' });
+    expect(ar.twitter).toMatchObject({ title: 'نور', site: '@alummahnow', description: 'Eid prayer times At 7:30 in the park.' });
+    // the page title (search results, the tab) stays the post's first line
+    expect(ar.title).toBe('Eid prayer times');
+    const en = await generateMetadata(params('en'));
+    expect(en.openGraph).toMatchObject({ title: 'Noor', locale: 'en_US' });
+  });
+
   it('metadata: title, description, self-canonical with the en/ar pair and x-default', async () => {
     load.mockResolvedValue(post());
     const meta = await generateMetadata(params('ar'));

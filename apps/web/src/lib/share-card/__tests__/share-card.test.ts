@@ -4,7 +4,7 @@
  * Large link previews (2026-11-15): the pure card rules, the source key and the composition calls
  * made on the Images binding (mocked; the real binding is exercised by the local preview renders).
  */
-import { avatarLayout, cardLayout, CHANNEL_LOGO_SIZE, CHANNEL_MARGIN, channelLayout, fromBase64Url, imageCardUrl, parseCardPath, videoCardUrl, channelCardUrl } from '../layout';
+import { avatarLayout, cardLayout, CHANNEL_LOGO_SIZE, CHANNEL_MARGIN, channelLayout, fromBase64Url, imageCardUrl, parseCardPath, videoCardUrl, channelCardUrl, channelCardVersion } from '../layout';
 
 describe('channelLayout (owner pick V3: banner covers the card, large logo at the bottom-start corner)', () => {
   const shapes: [string, number, number][] = [['6:1', 3000, 500], ['4:1 (Al Ummah Now)', 2560, 640], ['16:9', 1920, 1080], ['square', 800, 800], ['portrait 9:16', 720, 1280], ['unknown size', 0, 0]];
@@ -36,6 +36,18 @@ describe('channelLayout (owner pick V3: banner covers the card, large logo at th
   it('the card URL carries the language only for Arabic', () => {
     expect(channelCardUrl('https://videos.alummahnow.net', 'c1', 'ar')).toBe('https://videos.alummahnow.net/og/c/c1.jpg?lang=ar');
     expect(channelCardUrl('https://videos.alummahnow.net', 'c1', 'en')).toBe('https://videos.alummahnow.net/og/c/c1.jpg');
+    // the pictures' version first; a malformed one is dropped
+    expect(channelCardUrl('https://videos.alummahnow.net', 'c1', 'ar', 'k3x9')).toBe('https://videos.alummahnow.net/og/c/c1.jpg?v=k3x9&lang=ar');
+    expect(channelCardUrl('https://videos.alummahnow.net', 'c1', 'en', 'bad version')).toBe('https://videos.alummahnow.net/og/c/c1.jpg');
+    expect(videoCardUrl('https://videos.alummahnow.net', 'v1', 'abc')).toBe('https://videos.alummahnow.net/og/v/v1.jpg?v=abc');
+  });
+
+  it('channelCardVersion: short base36, the same for a re-signed picture, new for a new picture', () => {
+    const v = channelCardVersion('https://vz.b-cdn.net/a.jpg?token=1&expires=2', 'https://images.alummahnow.net/b.jpg');
+    expect(v).toMatch(/^[0-9a-z]{1,7}$/);
+    expect(channelCardVersion('https://vz.b-cdn.net/a.jpg?token=9&expires=9', 'https://images.alummahnow.net/b.jpg')).toBe(v);
+    expect(channelCardVersion('https://vz.b-cdn.net/a2.jpg', 'https://images.alummahnow.net/b.jpg')).not.toBe(v);
+    expect(channelCardVersion(undefined, 'https://images.alummahnow.net/b.jpg')).not.toBe(channelCardVersion('https://images.alummahnow.net/b.jpg', undefined));
   });
 });
 import { stableSourceKey } from '../source-key';

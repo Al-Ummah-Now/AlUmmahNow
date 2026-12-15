@@ -112,6 +112,13 @@ describe('channel oEmbed', () => {
     expect(loaders.loadChannelByHandle).toHaveBeenCalledWith('noor');
   });
 
+  it('GET /oembed for an Arabic channel page: its Arabic name, the /ar URL and the mirrored, versioned card', async () => {
+    loaders.loadChannelByHandle.mockResolvedValue({ id: 'ch1', name: 'Noor', nameLocalized: { ar: 'نور' }, handle: 'noor', avatarUrl: 'https://x.b-cdn.net/a.jpg' });
+    const body = await (await call(`https://${HOST}/ar/@noor`)).json();
+    expect(body).toMatchObject({ title: 'نور', author_name: 'نور', author_url: `https://${HOST}/ar/@noor` });
+    expect(body.thumbnail_url).toMatch(new RegExp(`^https://${HOST.replace(/\./g, '\\.')}/og/c/ch1\\.jpg\\?v=[0-9a-z]+&lang=ar$`));
+  });
+
   it('GET /oembed 404s for hidden, private and unknown channels', async () => {
     loaders.loadChannelById.mockResolvedValueOnce({ id: 'ch1', name: 'N', isHidden: true }).mockResolvedValueOnce({ id: 'ch1', name: 'N', isPrivate: true }).mockResolvedValueOnce(null);
     for (let i = 0; i < 3; i++) expect((await call(`https://${HOST}/en/channels/ch1`)).status).toBe(404);
