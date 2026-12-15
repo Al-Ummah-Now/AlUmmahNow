@@ -107,6 +107,10 @@ export const COMPONENT_LABEL: Record<Component, string> = {
 	requests: 'Workers requests + queues',
 };
 
+/** Short names for the table's columns. */
+export const PATH_SHORT: Record<UploadPath, string> = { 'youtube-import': 'YouTube import', 'social-import': 'Social import', 'link-pull': 'Link pull', backfill: 'Backfill', upload: 'Upload' };
+export const COMPONENT_SHORT: Record<Component, string> = { container: 'Containers', r2ClassA: 'R2 writes', r2ClassB: 'R2 reads', r2Storage: 'R2 storage', bunny: 'Bunny', ai: 'AI', requests: 'Requests' };
+
 export interface VideoInput {
 	id: string;
 	job?: { status: string; attempts: number; queued_at: string; ready_at?: string | null; duration_seconds?: number | null; bytes?: number | null; objects?: number | null; rungs?: string | null; container_seconds?: number | null; instance_type?: string | null };
@@ -480,7 +484,7 @@ export function renderHtml(r: { env: EnvName; days: number; since: string; until
 				.map((id) => byId.get(id)!)
 				.map(
 					(v) => `<tr class="v"><td><div class="t">${esc(v.title || '(untitled)')}</div><div class="id">${esc(v.id)} · ${esc(v.arrivedAt.slice(0, 16).replace('T', ' '))}Z</div></td>
-<td>${esc(PATH_LABEL[v.path])}${v.network && v.path === 'social-import' ? ` (${esc(v.network)})` : ''}</td><td class="n">${esc(hms(v.durationSeconds))}</td><td>${esc(v.renditions || '–')}</td>
+<td class="nw">${esc(PATH_SHORT[v.path])}${v.network && v.path === 'social-import' ? ` (${esc(v.network)})` : ''}</td><td class="n">${esc(hms(v.durationSeconds))}</td><td>${esc(v.renditions || '–')}</td>
 <td class="n">${esc(fmt(v.objectsWritten))}</td><td class="n">${esc(gb(v.bytesWritten))}</td><td class="n">${esc(fmt(v.classBReads))}</td><td class="n">${esc(hms(v.containerSeconds))}${v.attempts > 1 ? ` <small>×${v.attempts}</small>` : ''}</td>
 ${COMPONENTS.map((k) => `<td class="n">${esc(usd(v.usd[k]))}</td>`).join('')}<td class="n b">${esc(usd(v.total))}</td></tr>`,
 				)
@@ -507,7 +511,7 @@ table{border-collapse:collapse;width:100%;background:var(--card);border:1px soli
 th,td{padding:5px 8px;border-bottom:1px solid var(--ln);text-align:left;vertical-align:top}.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.b{font-weight:600}
 thead th{position:sticky;top:0;background:var(--card);z-index:1;font-size:11.5px;color:var(--tx2)}tr.ch th{background:color-mix(in srgb,var(--card) 90%,var(--tx) 10%);font-size:13px}
 tr.ch th span{font-weight:700}tr.ch small,.id{color:var(--tx2);font-size:11px}.t{max-width:380px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-svg.bar{vertical-align:middle;margin-left:10px}.wrap{overflow-x:auto}ul.notes{color:var(--tx2)}`;
+svg.bar{vertical-align:middle;margin-left:10px}.nw{white-space:nowrap}.wrap{overflow-x:auto}ul.notes{color:var(--tx2)}`;
 	const chart = `<svg width="100%" viewBox="0 0 900 28" role="img" aria-label="Share by component">${(() => {
 		let x = 0;
 		return COMPONENTS.map((c, i) => {
@@ -533,7 +537,7 @@ svg.bar{vertical-align:middle;margin-left:10px}.wrap{overflow-x:auto}ul.notes{co
 </tbody></table><p class="sub">${esc(rec.note)}</p>
 ${cfRows ? `<details><summary>Cloudflare lines</summary><table><thead><tr><th>Product</th><th>Resource</th><th>Usage</th><th class="n">USD</th></tr></thead><tbody>${cfRows}</tbody></table></details>` : ''}
 <h2>Per channel, then per video (newest first)</h2>
-<div class="wrap"><table><thead><tr><th>Video</th><th>Path</th><th class="n">Length</th><th>Renditions</th><th class="n">Objects written</th><th class="n">Bytes written</th><th class="n">Class B reads</th><th class="n">Container</th>${COMPONENTS.map((c) => `<th class="n">${esc(COMPONENT_LABEL[c])}</th>`).join('')}<th class="n">Total</th></tr></thead>
+<div class="wrap"><table><thead><tr><th>Video</th><th>Path</th><th class="n">Length</th><th>Renditions</th><th class="n">Objects written</th><th class="n">Bytes written</th><th class="n">Class B reads</th><th class="n">Container</th>${COMPONENTS.map((c) => `<th class="n" title="${esc(COMPONENT_LABEL[c])}">${esc(COMPONENT_SHORT[c])}</th>`).join('')}<th class="n">Total</th></tr></thead>
 ${channelRows}
 <tfoot><tr class="ch"><th colspan="8">Grand total · ${s.videos} videos</th>${COMPONENTS.map((k) => `<th class="n">${esc(usd(s.usd[k]))}</th>`).join('')}<th class="n b">${esc(usd(s.total))}</th></tr></tfoot></table></div>
 <h2>How each figure is made</h2><ul class="notes">
