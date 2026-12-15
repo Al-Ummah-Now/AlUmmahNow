@@ -1,7 +1,7 @@
 'use client';
 
-import { useId, useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   MOBILE_APP_ROLES,
   MobileAppsSettingsSchema,
@@ -26,6 +26,18 @@ import { LocalTime } from '@/components/LocalTime';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
+import { PriorityTabs } from '@/components/PriorityTabs';
+import { PAGE_TAB_CLASSES } from '@/components/PageTabs';
+import { MOBILE_APPS_TABS, changedTabs, errorTabToShow, tabFromLocation, tabHref, tabsWithProblems, type MobileAppsTab } from './tabs';
+
+const TAB_LABEL: Record<MobileAppsTab, MessageKey> = {
+  apple: 'mobileApps.tabApple',
+  android: 'mobileApps.tabAndroid',
+  attestation: 'mobileApps.tabAttestation',
+  files: 'mobileApps.tabFiles',
+  history: 'mobileApps.tabHistory',
+};
+
 const ROLE_LABEL: Record<MobileAppRole, MessageKey> = {
   viewer: 'mobileApps.roleViewer',
   studio: 'mobileApps.roleStudio',
@@ -115,6 +127,44 @@ export function MobileAppsForm({
   const [notice, setNotice] = useState<string | null>(null);
   const [showProblems, setShowProblems] = useState(false);
 
+  // The tab is in the URL (?tab=, or the section a ?focus= / #hash names), so it is a link and back/forward move
+  // between tabs. A tab press pushes a history entry without a navigation: the page and the draft stay as they are.
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const search = searchParams.toString();
+  const [hash, setHash] = useState('');
+  useEffect(() => {
+    const read = () => setHash(window.location.hash);
+    read();
+    window.addEventListener('hashchange', read);
+    window.addEventListener('popstate', read);
+    return () => {
+      window.removeEventListener('hashchange', read);
+      window.removeEventListener('popstate', read);
+    };
+  }, []);
+  const tab = tabFromLocation(search, hash);
+  const goTo = useCallback(
+    (next: MobileAppsTab) => {
+      if (next === tabFromLocation(window.location.search, window.location.hash)) return;
+      logger.debug('[mobile-apps] Tab', { from: tab, to: next });
+      window.history.pushState(null, '', tabHref(pathname, window.location.search, next));
+      setHash('');
+    },
+    [pathname, tab],
+  );
+  const panelRef = useRef<HTMLDivElement>(null);
+  /**
+   * Set by a save with problems to the tab it opened: once that tab shows, its first marked field takes the focus
+   * (once; later tab changes leave the focus alone)
+   */
+  const [focusProblemOn, setFocusProblemOn] = useState<MobileAppsTab | null>(null);
+  useEffect(() => {
+    if (!focusProblemOn || focusProblemOn !== tab) return;
+    setFocusProblemOn(null);
+    panelRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [focusProblemOn, tab]);
+
   const settings = useMemo(() => toSettings(draft), [draft]);
   const problems = useMemo(() => problemsOf(settings), [settings]);
   const aasa = useMemo(() => (problems.size ? null : appleAppSiteAssociation(settings)), [settings, problems]);
@@ -122,7 +172,10 @@ export function MobileAppsForm({
   const shortAasa = useMemo(() => (problems.size ? null : shortLinksAppleAppSiteAssociation(settings)), [settings, problems]);
   const shortLinks = useMemo(() => (problems.size ? null : shortLinksAssetLinks(settings)), [settings, problems]);
   const attestation = useMemo(() => publicAttestationConfig(settings), [settings]);
-  const dirty = JSON.stringify(settings) !== JSON.stringify(toSettings(toDraft(state.settings)));
+  const saved = useMemo(() => toSettings(toDraft(state.settings)), [state.settings]);
+  const dirty = JSON.stringify(settings) !== JSON.stringify(saved);
+  const unsavedTabs = changedTabs(saved, settings);
+  const problemTabs = showProblems ? tabsWithProblems(problems.keys()) : [];
   const disabled = !canEdit || busy;
 
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
@@ -141,6 +194,13 @@ export function MobileAppsForm({
     setNotice(null);
     if (problems.size) {
       setError(t('mobileApps.fixProblems'));
+      // The first problem may be on another tab: show it (the current tab first, when it has one)
+      const target = errorTabToShow(tab, problems.keys());
+      logger.debug('[mobile-apps] Save blocked by problems', { tabs: tabsWithProblems(problems.keys()), target });
+      if (target) {
+        goTo(target);
+        setFocusProblemOn(target);
+      }
       return;
     }
     setBusy(true);
@@ -179,297 +239,355 @@ export function MobileAppsForm({
 
   return (
     <form data-unsaved-changes={dirty} onSubmit={save} noValidate className="space-y-6" data-testid="mobile-apps-form" data-default={state.isDefault}>
-      {/* Apple */}
-      <HelpCard help="mobile-apps.apple" id={settingAnchorId('mobile-apps-apple')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-apple`}>
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-          <h2 id={`${ids}-apple`} className="text-lg font-semibold text-fg">{t('mobileApps.appleTitle')}</h2>
-          {served(!!aasa, 'mobile-apps-aasa-status')}
-        </div>
-        <fieldset disabled={disabled} className="space-y-5">
-          <div className="max-w-sm">
-            <label htmlFor={`${ids}-team`} className={label}>{t('mobileApps.teamId')}</label>
-            <input
-              id={`${ids}-team`}
-              className={`${fieldClass} w-full font-mono uppercase`}
-              value={draft.teamId}
-              onChange={(e) => set({ teamId: e.target.value })}
-              maxLength={10}
-              autoComplete="off"
-              spellCheck={false}
-              dir="ltr"
-              placeholder="ABCDE12345"
-              aria-describedby={`${ids}-team-hint ${ids}-team-error`}
-              aria-invalid={!!problem('apple.teamId')}
-              data-testid="mobile-apps-team-id"
-            />
-            <span id={`${ids}-team-hint`} className={hint}>{t('mobileApps.teamIdHint')}</span>
-            {problem('apple.teamId') && <span id={`${ids}-team-error`} className={errorText}>{t('mobileApps.teamIdInvalid')}</span>}
-          </div>
+      {/* One row of tabs (PriorityTabs: the tabs that fit, the rest under More, so a phone never scrolls sideways) */}
+      <PriorityTabs
+        label={t('mobileApps.tabsLabel')}
+        testId="mobile-apps-tabs"
+        tabTestIdPrefix="mobile-apps-tab-"
+        {...PAGE_TAB_CLASSES}
+        className="border-b border-border"
+        onSelect={(id) => goTo(id as MobileAppsTab)}
+        currentButtons
+        tabs={MOBILE_APPS_TABS.map((id) => {
+          const mark = problemTabs.includes(id) ? 'problem' : unsavedTabs.includes(id) ? 'unsaved' : null;
+          return {
+            id,
+            label: t(TAB_LABEL[id]),
+            current: id === tab,
+            extraKey: mark ?? '',
+            extra:
+              mark === 'problem' ? (
+                <span role="img" aria-label={t('mobileApps.tabProblem')} data-testid={`mobile-apps-problem-${id}`} data-help-exempt="inside a tab button, named Values to fix; the save error says it too" data-pill="danger" className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-danger-bg px-1.5 text-xs font-bold text-danger-fg">!</span>
+              ) : mark === 'unsaved' ? (
+                <span role="img" aria-label={t('mobileApps.tabUnsaved')} data-testid={`mobile-apps-unsaved-${id}`} data-help-exempt="inside a tab button, named Unsaved changes; Save says it too" className="inline-block h-2 w-2 rounded-full bg-accent" />
+              ) : undefined,
+          };
+        })}
+      />
 
-          <div>
-            <p className={label} id={`${ids}-bundles`}>{t('mobileApps.bundleIds')}</p>
-            <ul className="space-y-2" aria-labelledby={`${ids}-bundles`} data-testid="mobile-apps-bundle-list">
-              {draft.apple.map((app, i) => (
-                <li key={i} className="flex flex-wrap items-start gap-2">
-                  <Select
-                    className={`${fieldClass} min-w-0 flex-1 sm:flex-none sm:w-40`}
-                    value={app.role}
-                    aria-label={t('mobileApps.appRole')}
-                    onChange={(e) => set({ apple: draft.apple.map((a, j) => (j === i ? { ...a, role: e.target.value as MobileAppRole } : a)) })}
-                  >
-                    {MOBILE_APP_ROLES.map((r) => (
-                      <option key={r} value={r}>{t(ROLE_LABEL[r])}</option>
-                    ))}
-                  </Select>
-                  <div className="min-w-0 basis-full order-last sm:order-none sm:basis-0 sm:flex-1">
-                    <input
-                      className={`${fieldClass} w-full font-mono`}
-                      value={app.bundleId}
+      <div ref={panelRef} role="region" aria-label={t(TAB_LABEL[tab])} className="space-y-6" data-testid="mobile-apps-panel" data-tab={tab}>
+        {/* Apple */}
+        {tab === 'apple' && (
+          <HelpCard help="mobile-apps.apple" id={settingAnchorId('mobile-apps-apple')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-apple`}>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <h2 id={`${ids}-apple`} className="text-lg font-semibold text-fg">{t('mobileApps.appleTitle')}</h2>
+              {served(!!aasa, 'mobile-apps-aasa-status')}
+            </div>
+            <fieldset disabled={disabled} className="space-y-5">
+              <div className="max-w-sm">
+                <label htmlFor={`${ids}-team`} className={label}>{t('mobileApps.teamId')}</label>
+                <input
+                  id={`${ids}-team`}
+                  className={`${fieldClass} w-full font-mono uppercase`}
+                  value={draft.teamId}
+                  onChange={(e) => set({ teamId: e.target.value })}
+                  maxLength={10}
+                  autoComplete="off"
+                  spellCheck={false}
+                  dir="ltr"
+                  placeholder="ABCDE12345"
+                  aria-describedby={`${ids}-team-hint ${ids}-team-error`}
+                  aria-invalid={!!problem('apple.teamId')}
+                  data-testid="mobile-apps-team-id"
+                />
+                <span id={`${ids}-team-hint`} className={hint}>{t('mobileApps.teamIdHint')}</span>
+                {problem('apple.teamId') && <span id={`${ids}-team-error`} className={errorText}>{t('mobileApps.teamIdInvalid')}</span>}
+              </div>
+
+              <div>
+                <p className={label} id={`${ids}-bundles`}>{t('mobileApps.bundleIds')}</p>
+                <ul className="space-y-2" aria-labelledby={`${ids}-bundles`} data-testid="mobile-apps-bundle-list">
+                  {draft.apple.map((app, i) => (
+                    <li key={i} className="flex flex-wrap items-start gap-2">
+                      <Select
+                        className={`${fieldClass} min-w-0 flex-1 sm:flex-none sm:w-40`}
+                        value={app.role}
+                        aria-label={t('mobileApps.appRole')}
+                        onChange={(e) => set({ apple: draft.apple.map((a, j) => (j === i ? { ...a, role: e.target.value as MobileAppRole } : a)) })}
+                      >
+                        {MOBILE_APP_ROLES.map((r) => (
+                          <option key={r} value={r}>{t(ROLE_LABEL[r])}</option>
+                        ))}
+                      </Select>
+                      <div className="min-w-0 basis-full order-last sm:order-none sm:basis-0 sm:flex-1">
+                        <input
+                          className={`${fieldClass} w-full font-mono`}
+                          value={app.bundleId}
+                          dir="ltr"
+                          spellCheck={false}
+                          aria-label={t('mobileApps.bundleIdLabel', { n: i + 1 })}
+                          aria-invalid={!!problem(`apple.apps.${i}.bundleId`)}
+                          onChange={(e) => set({ apple: draft.apple.map((a, j) => (j === i ? { ...a, bundleId: e.target.value } : a)) })}
+                          data-testid={`mobile-apps-bundle-${i}`}
+                        />
+                        {problem(`apple.apps.${i}.bundleId`) && <span className={errorText}>{t('mobileApps.bundleIdInvalid')}</span>}
+                      </div>
+                      <button type="button" className={smallButton} onClick={() => set({ apple: draft.apple.filter((_, j) => j !== i) })} aria-label={t('mobileApps.removeRow', { n: i + 1 })}>
+                        {t('mobileApps.remove')}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {problem('apple.apps') && <span className={errorText}>{t('mobileApps.duplicate')}</span>}
+                <button type="button" className={`${smallButton} mt-2`} onClick={() => set({ apple: [...draft.apple, { role: 'viewer', bundleId: '' }] })} data-testid="mobile-apps-add-bundle">
+                  {t('mobileApps.addBundle')}
+                </button>
+              </div>
+
+              <div className="max-w-md">
+                <label htmlFor={`${ids}-app-clip`} className={label}>{t('mobileApps.appClipBundleId')}</label>
+                <input
+                  id={`${ids}-app-clip`}
+                  className={`${fieldClass} w-full font-mono`}
+                  value={draft.appClipBundleId}
+                  onChange={(e) => set({ appClipBundleId: e.target.value })}
+                  autoComplete="off"
+                  spellCheck={false}
+                  dir="ltr"
+                  placeholder="net.alummahnow.viewer.clip"
+                  aria-describedby={`${ids}-app-clip-hint ${ids}-app-clip-error`}
+                  aria-invalid={!!problem('apple.appClipBundleId')}
+                  data-testid="mobile-apps-app-clip-bundle"
+                />
+                <span id={`${ids}-app-clip-hint`} className={hint}>{t('mobileApps.appClipHint')}</span>
+                {problem('apple.appClipBundleId') && (
+                  <span id={`${ids}-app-clip-error`} className={errorText}>
+                    {draft.apple.some((a) => a.bundleId.trim() && a.bundleId.trim() === draft.appClipBundleId.trim())
+                      ? t('mobileApps.duplicate')
+                      : t('mobileApps.bundleIdInvalid')}
+                  </span>
+                )}
+              </div>
+
+              <div className="rounded border border-border p-4 space-y-3">
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input type="checkbox" className={check} checked={draft.appAttest} onChange={(e) => set({ appAttest: e.target.checked })} aria-describedby={`${ids}-attest-hint`} data-testid="mobile-apps-app-attest" />
+                  <span>
+                    <span className="block text-fg font-medium">{t('mobileApps.appAttest')}</span>
+                    <span id={`${ids}-attest-hint`} className="block text-sm text-fg-muted">{t('mobileApps.appAttestHint')}</span>
+                  </span>
+                </label>
+                {problem('apple.appAttest.enabled') && <span className={errorText}>{t('mobileApps.appAttestNeeds')}</span>}
+                <fieldset className="flex flex-wrap gap-4" disabled={disabled || !draft.appAttest}>
+                  <legend className="sr-only">{t('mobileApps.appAttestEnvironment')}</legend>
+                  {(['production', 'development'] as const).map((env) => (
+                    <label key={env} className="flex items-center gap-2 text-sm text-fg cursor-pointer">
+                      <input type="radio" name="appAttestEnvironment" className={check} checked={draft.appAttestEnvironment === env} onChange={() => set({ appAttestEnvironment: env })} />
+                      {t(env === 'production' ? 'mobileApps.envProduction' : 'mobileApps.envDevelopment')}
+                    </label>
+                  ))}
+                </fieldset>
+              </div>
+            </fieldset>
+            <RelatedSettings settingId="mobile-apps-apple" />
+          </HelpCard>
+        )}
+
+        {/* Android */}
+        {tab === 'android' && (
+          <HelpCard help="mobile-apps.android" id={settingAnchorId('mobile-apps-android')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-android`}>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <h2 id={`${ids}-android`} className="text-lg font-semibold text-fg">{t('mobileApps.androidTitle')}</h2>
+              {served(!!links, 'mobile-apps-assetlinks-status')}
+            </div>
+            <fieldset disabled={disabled} className="space-y-5">
+              <ul className="space-y-4" data-testid="mobile-apps-package-list">
+                {draft.android.map((app, i) => (
+                  <li key={i} className="rounded border border-border p-4">
+                    <div className="flex flex-wrap items-start gap-2">
+                      <Select
+                        className={`${fieldClass} min-w-0 flex-1 sm:flex-none sm:w-40`}
+                        value={app.role}
+                        aria-label={t('mobileApps.appRole')}
+                        onChange={(e) => set({ android: draft.android.map((a, j) => (j === i ? { ...a, role: e.target.value as MobileAppRole } : a)) })}
+                      >
+                        {MOBILE_APP_ROLES.map((r) => (
+                          <option key={r} value={r}>{t(ROLE_LABEL[r])}</option>
+                        ))}
+                      </Select>
+                      <input
+                        className={`${fieldClass} min-w-0 basis-full order-last sm:order-none sm:basis-0 sm:flex-1 font-mono`}
+                        value={app.packageName}
+                        dir="ltr"
+                        spellCheck={false}
+                        aria-label={t('mobileApps.packageLabel', { n: i + 1 })}
+                        onChange={(e) => set({ android: draft.android.map((a, j) => (j === i ? { ...a, packageName: e.target.value } : a)) })}
+                        data-testid={`mobile-apps-package-${i}`}
+                      />
+                      <button type="button" className={smallButton} onClick={() => set({ android: draft.android.filter((_, j) => j !== i) })} aria-label={t('mobileApps.removeRow', { n: i + 1 })}>
+                        {t('mobileApps.remove')}
+                      </button>
+                    </div>
+                    <label htmlFor={`${ids}-fp-${i}`} className={`${label} mt-3`}>{t('mobileApps.fingerprints')}</label>
+                    <textarea
+                      id={`${ids}-fp-${i}`}
+                      className={`${fieldClass} w-full font-mono text-xs`}
+                      rows={3}
                       dir="ltr"
                       spellCheck={false}
-                      aria-label={t('mobileApps.bundleIdLabel', { n: i + 1 })}
-                      aria-invalid={!!problem(`apple.apps.${i}.bundleId`)}
-                      onChange={(e) => set({ apple: draft.apple.map((a, j) => (j === i ? { ...a, bundleId: e.target.value } : a)) })}
-                      data-testid={`mobile-apps-bundle-${i}`}
+                      value={app.fingerprints}
+                      placeholder="AA:BB:CC:…"
+                      aria-describedby={`${ids}-fp-hint`}
+                      aria-invalid={!!androidProblem(i)}
+                      onChange={(e) => set({ android: draft.android.map((a, j) => (j === i ? { ...a, fingerprints: e.target.value } : a)) })}
+                      data-testid={`mobile-apps-fingerprints-${i}`}
                     />
-                    {problem(`apple.apps.${i}.bundleId`) && <span className={errorText}>{t('mobileApps.bundleIdInvalid')}</span>}
-                  </div>
-                  <button type="button" className={smallButton} onClick={() => set({ apple: draft.apple.filter((_, j) => j !== i) })} aria-label={t('mobileApps.removeRow', { n: i + 1 })}>
-                    {t('mobileApps.remove')}
-                  </button>
-                </li>
-              ))}
-            </ul>
-            {problem('apple.apps') && <span className={errorText}>{t('mobileApps.duplicate')}</span>}
-            <button type="button" className={`${smallButton} mt-2`} onClick={() => set({ apple: [...draft.apple, { role: 'viewer', bundleId: '' }] })} data-testid="mobile-apps-add-bundle">
-              {t('mobileApps.addBundle')}
-            </button>
-          </div>
+                    {androidProblem(i) && <span className={errorText}>{t('mobileApps.packageInvalid')}</span>}
+                  </li>
+                ))}
+              </ul>
+              <span id={`${ids}-fp-hint`} className={hint}>{t('mobileApps.fingerprintsHint')}</span>
+              {problem('android.apps') && <span className={errorText}>{t('mobileApps.duplicate')}</span>}
+              <button type="button" className={smallButton} onClick={() => set({ android: [...draft.android, { role: 'viewer', packageName: '', fingerprints: '' }] })} data-testid="mobile-apps-add-package">
+                {t('mobileApps.addPackage')}
+              </button>
 
-          <div className="max-w-md">
-            <label htmlFor={`${ids}-app-clip`} className={label}>{t('mobileApps.appClipBundleId')}</label>
-            <input
-              id={`${ids}-app-clip`}
-              className={`${fieldClass} w-full font-mono`}
-              value={draft.appClipBundleId}
-              onChange={(e) => set({ appClipBundleId: e.target.value })}
-              autoComplete="off"
-              spellCheck={false}
-              dir="ltr"
-              placeholder="net.alummahnow.viewer.clip"
-              aria-describedby={`${ids}-app-clip-hint ${ids}-app-clip-error`}
-              aria-invalid={!!problem('apple.appClipBundleId')}
-              data-testid="mobile-apps-app-clip-bundle"
-            />
-            <span id={`${ids}-app-clip-hint`} className={hint}>{t('mobileApps.appClipHint')}</span>
-            {problem('apple.appClipBundleId') && (
-              <span id={`${ids}-app-clip-error`} className={errorText}>
-                {draft.apple.some((a) => a.bundleId.trim() && a.bundleId.trim() === draft.appClipBundleId.trim())
-                  ? t('mobileApps.duplicate')
-                  : t('mobileApps.bundleIdInvalid')}
-              </span>
-            )}
-          </div>
-
-          <div className="rounded border border-border p-4 space-y-3">
-            <label className="flex items-start gap-2 cursor-pointer">
-              <input type="checkbox" className={check} checked={draft.appAttest} onChange={(e) => set({ appAttest: e.target.checked })} aria-describedby={`${ids}-attest-hint`} data-testid="mobile-apps-app-attest" />
-              <span>
-                <span className="block text-fg font-medium">{t('mobileApps.appAttest')}</span>
-                <span id={`${ids}-attest-hint`} className="block text-sm text-fg-muted">{t('mobileApps.appAttestHint')}</span>
-              </span>
-            </label>
-            {problem('apple.appAttest.enabled') && <span className={errorText}>{t('mobileApps.appAttestNeeds')}</span>}
-            <fieldset className="flex flex-wrap gap-4" disabled={disabled || !draft.appAttest}>
-              <legend className="sr-only">{t('mobileApps.appAttestEnvironment')}</legend>
-              {(['production', 'development'] as const).map((env) => (
-                <label key={env} className="flex items-center gap-2 text-sm text-fg cursor-pointer">
-                  <input type="radio" name="appAttestEnvironment" className={check} checked={draft.appAttestEnvironment === env} onChange={() => set({ appAttestEnvironment: env })} />
-                  {t(env === 'production' ? 'mobileApps.envProduction' : 'mobileApps.envDevelopment')}
+              <div className="rounded border border-border p-4 space-y-3">
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input type="checkbox" className={check} checked={draft.playIntegrity} onChange={(e) => set({ playIntegrity: e.target.checked })} aria-describedby={`${ids}-pi-hint`} data-testid="mobile-apps-play-integrity" />
+                  <span>
+                    <span className="block text-fg font-medium">{t('mobileApps.playIntegrity')}</span>
+                    <span id={`${ids}-pi-hint`} className="block text-sm text-fg-muted">{t('mobileApps.playIntegrityHint')}</span>
+                  </span>
                 </label>
-              ))}
-            </fieldset>
-          </div>
-        </fieldset>
-        <RelatedSettings settingId="mobile-apps-apple" />
-      </HelpCard>
-
-      {/* Android */}
-      <HelpCard help="mobile-apps.android" id={settingAnchorId('mobile-apps-android')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-android`}>
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-          <h2 id={`${ids}-android`} className="text-lg font-semibold text-fg">{t('mobileApps.androidTitle')}</h2>
-          {served(!!links, 'mobile-apps-assetlinks-status')}
-        </div>
-        <fieldset disabled={disabled} className="space-y-5">
-          <ul className="space-y-4" data-testid="mobile-apps-package-list">
-            {draft.android.map((app, i) => (
-              <li key={i} className="rounded border border-border p-4">
-                <div className="flex flex-wrap items-start gap-2">
-                  <Select
-                    className={`${fieldClass} min-w-0 flex-1 sm:flex-none sm:w-40`}
-                    value={app.role}
-                    aria-label={t('mobileApps.appRole')}
-                    onChange={(e) => set({ android: draft.android.map((a, j) => (j === i ? { ...a, role: e.target.value as MobileAppRole } : a)) })}
-                  >
-                    {MOBILE_APP_ROLES.map((r) => (
-                      <option key={r} value={r}>{t(ROLE_LABEL[r])}</option>
-                    ))}
-                  </Select>
+                <div className="max-w-sm">
+                  <label htmlFor={`${ids}-project`} className={label}>{t('mobileApps.cloudProject')}</label>
                   <input
-                    className={`${fieldClass} min-w-0 basis-full order-last sm:order-none sm:basis-0 sm:flex-1 font-mono`}
-                    value={app.packageName}
+                    id={`${ids}-project`}
+                    className={`${fieldClass} w-full font-mono`}
+                    inputMode="numeric"
                     dir="ltr"
-                    spellCheck={false}
-                    aria-label={t('mobileApps.packageLabel', { n: i + 1 })}
-                    onChange={(e) => set({ android: draft.android.map((a, j) => (j === i ? { ...a, packageName: e.target.value } : a)) })}
-                    data-testid={`mobile-apps-package-${i}`}
+                    value={draft.cloudProjectNumber}
+                    onChange={(e) => set({ cloudProjectNumber: e.target.value })}
+                    aria-invalid={!!problem('android.playIntegrity.cloudProjectNumber')}
+                    data-testid="mobile-apps-cloud-project"
                   />
-                  <button type="button" className={smallButton} onClick={() => set({ android: draft.android.filter((_, j) => j !== i) })} aria-label={t('mobileApps.removeRow', { n: i + 1 })}>
-                    {t('mobileApps.remove')}
-                  </button>
+                  {problem('android.playIntegrity.cloudProjectNumber') && <span className={errorText}>{t('mobileApps.cloudProjectInvalid')}</span>}
+                  {problem('android.playIntegrity.enabled') && <span className={errorText}>{t('mobileApps.playIntegrityNeeds')}</span>}
                 </div>
-                <label htmlFor={`${ids}-fp-${i}`} className={`${label} mt-3`}>{t('mobileApps.fingerprints')}</label>
-                <textarea
-                  id={`${ids}-fp-${i}`}
-                  className={`${fieldClass} w-full font-mono text-xs`}
-                  rows={3}
-                  dir="ltr"
-                  spellCheck={false}
-                  value={app.fingerprints}
-                  placeholder="AA:BB:CC:…"
-                  aria-describedby={`${ids}-fp-hint`}
-                  aria-invalid={!!androidProblem(i)}
-                  onChange={(e) => set({ android: draft.android.map((a, j) => (j === i ? { ...a, fingerprints: e.target.value } : a)) })}
-                  data-testid={`mobile-apps-fingerprints-${i}`}
-                />
-                {androidProblem(i) && <span className={errorText}>{t('mobileApps.packageInvalid')}</span>}
-              </li>
-            ))}
-          </ul>
-          <span id={`${ids}-fp-hint`} className={hint}>{t('mobileApps.fingerprintsHint')}</span>
-          {problem('android.apps') && <span className={errorText}>{t('mobileApps.duplicate')}</span>}
-          <button type="button" className={smallButton} onClick={() => set({ android: [...draft.android, { role: 'viewer', packageName: '', fingerprints: '' }] })} data-testid="mobile-apps-add-package">
-            {t('mobileApps.addPackage')}
-          </button>
-
-          <div className="rounded border border-border p-4 space-y-3">
-            <label className="flex items-start gap-2 cursor-pointer">
-              <input type="checkbox" className={check} checked={draft.playIntegrity} onChange={(e) => set({ playIntegrity: e.target.checked })} aria-describedby={`${ids}-pi-hint`} data-testid="mobile-apps-play-integrity" />
-              <span>
-                <span className="block text-fg font-medium">{t('mobileApps.playIntegrity')}</span>
-                <span id={`${ids}-pi-hint`} className="block text-sm text-fg-muted">{t('mobileApps.playIntegrityHint')}</span>
-              </span>
-            </label>
-            <div className="max-w-sm">
-              <label htmlFor={`${ids}-project`} className={label}>{t('mobileApps.cloudProject')}</label>
-              <input
-                id={`${ids}-project`}
-                className={`${fieldClass} w-full font-mono`}
-                inputMode="numeric"
-                dir="ltr"
-                value={draft.cloudProjectNumber}
-                onChange={(e) => set({ cloudProjectNumber: e.target.value })}
-                aria-invalid={!!problem('android.playIntegrity.cloudProjectNumber')}
-                data-testid="mobile-apps-cloud-project"
-              />
-              {problem('android.playIntegrity.cloudProjectNumber') && <span className={errorText}>{t('mobileApps.cloudProjectInvalid')}</span>}
-              {problem('android.playIntegrity.enabled') && <span className={errorText}>{t('mobileApps.playIntegrityNeeds')}</span>}
-            </div>
-          </div>
-        </fieldset>
-        <RelatedSettings settingId="mobile-apps-android" />
-      </HelpCard>
-
-      {/* Requiring a proof */}
-      <HelpCard help="mobile-apps.enforce" id={settingAnchorId('mobile-apps-enforce')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-enforce`}>
-        <h2 id={`${ids}-enforce`} className="text-lg font-semibold text-fg mb-2">{t('mobileApps.enforceTitle')}</h2>
-        <p className="text-sm text-fg-muted mb-3">{t('mobileApps.enforceHint')}</p>
-        <fieldset disabled={disabled}>
-          <label htmlFor={`${ids}-clients`} className={label}>{t('mobileApps.enforceClients')}</label>
-          <textarea
-            id={`${ids}-clients`}
-            className={`${fieldClass} w-full font-mono text-xs`}
-            rows={3}
-            dir="ltr"
-            spellCheck={false}
-            value={draft.enforceClientIds}
-            onChange={(e) => set({ enforceClientIds: e.target.value })}
-            data-testid="mobile-apps-enforce-clients"
-          />
-        </fieldset>
-        <p className="text-sm text-fg mt-3" data-testid="mobile-apps-attestation-summary">
-          {t('mobileApps.attestationSummary', {
-            apple: attestation.apple.enabled ? t('mobileApps.on') : t('mobileApps.off'),
-            android: attestation.android.enabled ? t('mobileApps.on') : t('mobileApps.off'),
-          })}
-        </p>
-        <RelatedSettings settingId="mobile-apps-enforce" />
-      </HelpCard>
-
-      {/* What the site serves */}
-      <HelpCard help="mobile-apps.files" className={cardClass} aria-labelledby={`${ids}-files`}>
-        <h2 id={`${ids}-files`} className="text-lg font-semibold text-fg mb-2">{t('mobileApps.filesTitle')}</h2>
-        <p className="text-sm text-fg-muted mb-4">{t('mobileApps.filesHint')}</p>
-        <div className="grid gap-4 lg:grid-cols-2">
-          {[
-            { name: 'apple-app-site-association', doc: aasa, testId: 'mobile-apps-preview-aasa' },
-            { name: 'assetlinks.json', doc: links, testId: 'mobile-apps-preview-assetlinks' },
-          ].map((file) => (
-            <div key={file.name} className="min-w-0">
-              <p className="text-sm font-medium text-fg mb-1" dir="ltr">
-                {siteUrl ? (
-                  <a className={linkClass} href={`${siteUrl}/.well-known/${file.name}`} target="_blank" rel="noreferrer">
-                    /.well-known/{file.name}
-                  </a>
-                ) : (
-                  <>/.well-known/{file.name}</>
-                )}
-              </p>
-              {file.doc ? (
-                <pre data-help-exempt="a file's contents, inside its card" className="max-h-72 overflow-auto rounded border border-border bg-surface-2 p-3 text-xs text-fg" dir="ltr" tabIndex={0} data-testid={file.testId}>
-                  {JSON.stringify(file.doc, null, 2)}
-                </pre>
-              ) : (
-                <p className="rounded border border-dashed border-border p-3 text-sm text-fg-muted" data-testid={file.testId}>{t('mobileApps.fileEmpty')}</p>
-              )}
-            </div>
-          ))}
-        </div>
-      </HelpCard>
-
-      {/* What the short-link domain serves (alummahnow.link) */}
-      <HelpCard help="mobile-apps.short-links" className={cardClass} aria-labelledby={`${ids}-short-files`} data-testid="mobile-apps-short-links-files">
-        <h2 id={`${ids}-short-files`} className="text-lg font-semibold text-fg mb-2">{t('mobileApps.shortLinksFilesTitle')}</h2>
-        <p className="text-sm text-fg-muted mb-4">{t('mobileApps.shortLinksFilesHint')}</p>
-        <div className="grid gap-4 lg:grid-cols-2">
-          {[
-            { name: 'apple-app-site-association', doc: shortAasa, testId: 'mobile-apps-preview-short-aasa', statusTestId: 'mobile-apps-short-aasa-status' },
-            { name: 'assetlinks.json', doc: shortLinks, testId: 'mobile-apps-preview-short-assetlinks', statusTestId: 'mobile-apps-short-assetlinks-status' },
-          ].map((file) => (
-            <div key={file.name} className="min-w-0">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
-                <p className="text-sm font-medium text-fg" dir="ltr">
-                  {shortLinkUrl ? (
-                    <a className={linkClass} href={`${shortLinkUrl}/.well-known/${file.name}`} target="_blank" rel="noreferrer">
-                      /.well-known/{file.name}
-                    </a>
-                  ) : (
-                    <>/.well-known/{file.name}</>
-                  )}
-                </p>
-                {served(!!file.doc, file.statusTestId)}
               </div>
-              {file.doc ? (
-                <pre data-help-exempt="a file's contents, inside its card" className="max-h-72 overflow-auto rounded border border-border bg-surface-2 p-3 text-xs text-fg" dir="ltr" tabIndex={0} data-testid={file.testId}>
-                  {JSON.stringify(file.doc, null, 2)}
-                </pre>
-              ) : (
-                <p className="rounded border border-dashed border-border p-3 text-sm text-fg-muted" data-testid={file.testId}>{t('mobileApps.fileEmpty')}</p>
-              )}
-            </div>
-          ))}
-        </div>
-      </HelpCard>
+            </fieldset>
+            <RelatedSettings settingId="mobile-apps-android" />
+          </HelpCard>
+        )}
+
+        {/* Requiring a proof */}
+        {tab === 'attestation' && (
+          <HelpCard help="mobile-apps.enforce" id={settingAnchorId('mobile-apps-enforce')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-enforce`}>
+            <h2 id={`${ids}-enforce`} className="text-lg font-semibold text-fg mb-2">{t('mobileApps.enforceTitle')}</h2>
+            <p className="text-sm text-fg-muted mb-3">{t('mobileApps.enforceHint')}</p>
+            <fieldset disabled={disabled}>
+              <label htmlFor={`${ids}-clients`} className={label}>{t('mobileApps.enforceClients')}</label>
+              <textarea
+                id={`${ids}-clients`}
+                className={`${fieldClass} w-full font-mono text-xs`}
+                rows={3}
+                dir="ltr"
+                spellCheck={false}
+                value={draft.enforceClientIds}
+                onChange={(e) => set({ enforceClientIds: e.target.value })}
+                data-testid="mobile-apps-enforce-clients"
+              />
+            </fieldset>
+            <p className="text-sm text-fg mt-3" data-testid="mobile-apps-attestation-summary">
+              {t('mobileApps.attestationSummary', {
+                apple: attestation.apple.enabled ? t('mobileApps.on') : t('mobileApps.off'),
+                android: attestation.android.enabled ? t('mobileApps.on') : t('mobileApps.off'),
+              })}
+            </p>
+            <RelatedSettings settingId="mobile-apps-enforce" />
+          </HelpCard>
+        )}
+
+        {/* What the site serves, on both domains */}
+        {tab === 'files' && (
+          <>
+            <HelpCard help="mobile-apps.files" className={cardClass} aria-labelledby={`${ids}-files`}>
+              <h2 id={`${ids}-files`} className="text-lg font-semibold text-fg mb-2">{t('mobileApps.filesTitle')}</h2>
+              <p className="text-sm text-fg-muted mb-4">{t('mobileApps.filesHint')}</p>
+              <div className="grid gap-4 lg:grid-cols-2">
+                {[
+                  { name: 'apple-app-site-association', doc: aasa, testId: 'mobile-apps-preview-aasa', statusTestId: 'mobile-apps-files-aasa-status' },
+                  { name: 'assetlinks.json', doc: links, testId: 'mobile-apps-preview-assetlinks', statusTestId: 'mobile-apps-files-assetlinks-status' },
+                ].map((file) => (
+                  <div key={file.name} className="min-w-0">
+                    {/* Served or not beside each file, as on the short-link domain (the Apple and Android tabs say it too) */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                      <p className="text-sm font-medium text-fg" dir="ltr">
+                        {siteUrl ? (
+                          <a className={linkClass} href={`${siteUrl}/.well-known/${file.name}`} target="_blank" rel="noreferrer">
+                            /.well-known/{file.name}
+                          </a>
+                        ) : (
+                          <>/.well-known/{file.name}</>
+                        )}
+                      </p>
+                      {served(!!file.doc, file.statusTestId)}
+                    </div>
+                    {file.doc ? (
+                      <pre data-help-exempt="a file's contents, inside its card" className="max-h-72 overflow-auto rounded border border-border bg-surface-2 p-3 text-xs text-fg" dir="ltr" tabIndex={0} data-testid={file.testId}>
+                        {JSON.stringify(file.doc, null, 2)}
+                      </pre>
+                    ) : (
+                      <p className="rounded border border-dashed border-border p-3 text-sm text-fg-muted" data-testid={file.testId}>{t('mobileApps.fileEmpty')}</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </HelpCard>
+
+            {/* What the short-link domain serves (alummahnow.link) */}
+            <HelpCard help="mobile-apps.short-links" className={cardClass} aria-labelledby={`${ids}-short-files`} data-testid="mobile-apps-short-links-files">
+              <h2 id={`${ids}-short-files`} className="text-lg font-semibold text-fg mb-2">{t('mobileApps.shortLinksFilesTitle')}</h2>
+              <p className="text-sm text-fg-muted mb-4">{t('mobileApps.shortLinksFilesHint')}</p>
+              <div className="grid gap-4 lg:grid-cols-2">
+                {[
+                  { name: 'apple-app-site-association', doc: shortAasa, testId: 'mobile-apps-preview-short-aasa', statusTestId: 'mobile-apps-short-aasa-status' },
+                  { name: 'assetlinks.json', doc: shortLinks, testId: 'mobile-apps-preview-short-assetlinks', statusTestId: 'mobile-apps-short-assetlinks-status' },
+                ].map((file) => (
+                  <div key={file.name} className="min-w-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                      <p className="text-sm font-medium text-fg" dir="ltr">
+                        {shortLinkUrl ? (
+                          <a className={linkClass} href={`${shortLinkUrl}/.well-known/${file.name}`} target="_blank" rel="noreferrer">
+                            /.well-known/{file.name}
+                          </a>
+                        ) : (
+                          <>/.well-known/{file.name}</>
+                        )}
+                      </p>
+                      {served(!!file.doc, file.statusTestId)}
+                    </div>
+                    {file.doc ? (
+                      <pre data-help-exempt="a file's contents, inside its card" className="max-h-72 overflow-auto rounded border border-border bg-surface-2 p-3 text-xs text-fg" dir="ltr" tabIndex={0} data-testid={file.testId}>
+                        {JSON.stringify(file.doc, null, 2)}
+                      </pre>
+                    ) : (
+                      <p className="rounded border border-dashed border-border p-3 text-sm text-fg-muted" data-testid={file.testId}>{t('mobileApps.fileEmpty')}</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </HelpCard>
+
+          </>
+        )}
+
+        {tab === 'history' && (
+          <HelpCard help="mobile-apps.history" className={cardClass} aria-labelledby={`${ids}-history`}>
+            <h2 id={`${ids}-history`} className="text-lg font-semibold text-fg mb-2">{t('mobileApps.historyTitle')}</h2>
+            {history.length === 0 ? (
+              <p className="text-sm text-fg-muted">{t('mobileApps.historyEmpty')}</p>
+            ) : (
+              <ul className="space-y-1 text-sm text-fg-muted" data-testid="mobile-apps-history">
+                {history.map((h) => (
+                  <li key={h.id}>{fillNodes(t('mobileApps.historyEntry', { summary: changeSummary(h, t, locale) }), { date: <LocalTime value={h.createdAt} withTime />, actor: <UserName id={h.actorId} showEmail={false} /> })}</li>
+                ))}
+              </ul>
+            )}
+          </HelpCard>
+        )}
+      </div>
 
       <div className="space-y-3">
         <p className="text-sm text-fg-muted" data-testid="mobile-apps-last-changed">
@@ -501,19 +619,6 @@ export function MobileAppsForm({
         {error && <ErrorAlert testId="mobile-apps-save-error">{error}</ErrorAlert>}
         <p role="status" className="text-sm text-fg" data-testid="mobile-apps-saved">{notice}</p>
       </div>
-
-      <HelpCard help="mobile-apps.history" className={cardClass} aria-labelledby={`${ids}-history`}>
-        <h2 id={`${ids}-history`} className="text-lg font-semibold text-fg mb-2">{t('mobileApps.historyTitle')}</h2>
-        {history.length === 0 ? (
-          <p className="text-sm text-fg-muted">{t('mobileApps.historyEmpty')}</p>
-        ) : (
-          <ul className="space-y-1 text-sm text-fg-muted" data-testid="mobile-apps-history">
-            {history.map((h) => (
-              <li key={h.id}>{fillNodes(t('mobileApps.historyEntry', { summary: changeSummary(h, t, locale) }), { date: <LocalTime value={h.createdAt} withTime />, actor: <UserName id={h.actorId} showEmail={false} /> })}</li>
-            ))}
-          </ul>
-        )}
-      </HelpCard>
     </form>
   );
 }

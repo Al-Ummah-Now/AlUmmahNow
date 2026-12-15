@@ -2,7 +2,7 @@
  * Admin tab rows are one row (owner, #1669; components/PriorityTabs): as many tabs as fit, the rest
  * under "More ▾" / «المزيد ▾» at the row's end, the current tab always in the row, nothing cut at
  * an edge and nothing wrapped. At 360 and 390 px, English and Arabic: Payments, Operations, Media
- * pipeline, Analytics, Costs, Newsletter, Tier requests and App config. Choosing a tab under More opens it, and it is in the row. Read-only: it opens the pages as a super admin and changes nothing.
+ * pipeline, Analytics, Costs, Newsletter, Tier requests, App config and Mobile apps. Choosing a tab under More opens it, and it is in the row. Read-only: it opens the pages as a super admin and changes nothing.
  */
 import type { Page } from '@playwright/test';
 import { test, expect } from './support/fixtures';
@@ -28,6 +28,8 @@ const STRIPS = [
   { path: '/tier-requests', nav: 'tier-requests-tabs', prefix: 'tier-requests-tab-', ids: ['pending', 'approved', 'declined', 'all'] },
   // Buttons, not links: the current document's tab is pressed
   { path: '/app-config', nav: 'app-config-tabs', prefix: 'app-config-tab-', ids: ['releases', 'flags', 'config', 'versions'] },
+  // Buttons that keep the tab in the URL (?tab=): the current one says aria-current
+  { path: '/mobile-apps', nav: 'mobile-apps-tabs', prefix: 'mobile-apps-tab-', ids: ['apple', 'android', 'attestation', 'files', 'history'] },
 ] as const;
 
 /** The row's tabs (id + box), the More button's box and the menu's ids; the menu is closed again */
@@ -69,7 +71,7 @@ test.describe('tab rows on phones', () => {
 
   for (const vp of VIEWPORTS) {
     for (const locale of ['en', 'ar'] as const) {
-      test(`TABS-VP ${vp.width}px ${locale}: Payments, Operations, Media pipeline, Analytics, Costs, Newsletter, Tier requests, App config`, async ({ page }) => {
+      test(`TABS-VP ${vp.width}px ${locale}: Payments, Operations, Media pipeline, Analytics, Costs, Newsletter, Tier requests, App config, Mobile apps`, async ({ page }) => {
         await page.setViewportSize(vp);
         await setPreferences(page, { locale });
         for (const { path, nav, prefix, ids } of STRIPS) {
