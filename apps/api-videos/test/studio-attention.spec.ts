@@ -11,6 +11,7 @@ import { ATTENTION_EXT_SQL, OWNERSHIP_ADMIN_COLS_VERSION, STUDIO_STUCK_AFTER_MS,
 import { ChannelContentList, ChannelContentSummary } from '../src/endpoints/channel/channelContent';
 import { MemoryBucket, buildApp, videoFixture } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
+import { NEEDS_ATTENTION_COUNT_SQL } from '../src/lib/search/ownership';
 
 const OWNER = { userId: 'owner' };
 const HOUR = 3_600_000;
@@ -177,8 +178,8 @@ describe('GET /api/channels/:id/content?status=needs_attention', () => {
 	it('reads the index through its own indexes, not a scan of the table', async () => {
 		const { db } = await setup(SAMPLE);
 		const plan = (sql: string) => (db as any).db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all('c1', 'c1', 0).map((r: any) => r.detail).join(' | ');
-		const detail = plan(`SELECT id FROM content_ownership INDEXED BY idx_content_ownership_attention WHERE kind = 'video' AND channel_id = ? AND is_deleted = 0 AND (attention <> 0 OR attention_ext <> 0)
-			UNION SELECT id FROM content_ownership WHERE kind = 'video' AND channel_id = ? AND is_deleted = 0 AND studio_status = 'processing' AND processing_since < ?`);
+		// The query the summary runs, not a copy of it
+		const detail = plan(NEEDS_ATTENTION_COUNT_SQL);
 		assert.match(detail, /idx_content_ownership_attention/);
 		assert.match(detail, /idx_content_ownership_channel_status/);
 		assert.doesNotMatch(detail, /SCAN content_ownership(?! USING)/);

@@ -1422,12 +1422,16 @@ const LONG_MIN_SECONDS = 1200;
  * The rows that need attention in a channel: flagged ones (the partial index
  * idx_content_ownership_attention, named with INDEXED BY so a large channel reads only its flagged
  * rows; its WHERE must imply the index's) and processing ones started
- * before the stuck cut-off (idx_content_ownership_channel_status).
+ * before the stuck cut-off (idx_content_ownership_channel_status, named too: left to itself SQLite
+ * may take idx_content_ownership_video_duplicate_scan and test every row of the channel).
  */
 const ATTENTION_FLAGGED = `kind = 'video' AND channel_id = ? AND is_deleted = 0 AND (attention <> 0 OR attention_ext <> 0)`;
 /** attention_ext's duplicate bit (triggers keep it current from duplicate_groups / _members / pair decisions) */
 const HAS_DUPLICATES = `(attention_ext & ${ATTENTION_BITS.duplicate}) <> 0`;
 const ATTENTION_STUCK = `kind = 'video' AND channel_id = ? AND is_deleted = 0 AND studio_status = 'processing' AND processing_since < ?`;
+/** How many videos of a channel need attention: binds channel, channel, the stuck cut-off. */
+export const NEEDS_ATTENTION_COUNT_SQL = `SELECT COUNT(*) AS total FROM (SELECT id FROM ${OWNERSHIP_TABLE} INDEXED BY idx_content_ownership_attention WHERE ${ATTENTION_FLAGGED}
+           UNION SELECT id FROM ${OWNERSHIP_TABLE} INDEXED BY idx_content_ownership_channel_status WHERE ${ATTENTION_STUCK})`;
 
 /** The filters every view shares, as SQL terms and their values (the status/attention part apart). */
 function contentFilters(query: ChannelContentQuery, now: number): { where: string[]; values: unknown[] } {
@@ -1461,7 +1465,7 @@ export function channelContentIds(env: OwnershipEnv, query: ChannelContentQuery)
       const { results } = await db.prepare(
         `SELECT id FROM (
            SELECT id, created_at, views, admin_title FROM ${OWNERSHIP_TABLE} INDEXED BY idx_content_ownership_attention WHERE ${ATTENTION_FLAGGED}${extra}
-           UNION SELECT id, created_at, views, admin_title FROM ${OWNERSHIP_TABLE} WHERE ${ATTENTION_STUCK}${extra}
+           UNION SELECT id, created_at, views, admin_title FROM ${OWNERSHIP_TABLE} INDEXED BY idx_content_ownership_channel_status WHERE ${ATTENTION_STUCK}${extra}
          ) ORDER BY ${order} LIMIT ? OFFSET ?`,
       ).bind(query.channelId, ...filters.values, query.channelId, now - STUDIO_STUCK_AFTER_MS, ...filters.values, query.limit, query.offset).all<{ id: string }>();
       return (results ?? []).map(r => r.id);
@@ -1487,10 +1491,7 @@ export function channelContentCounts(env: OwnershipEnv, channelId: string, now =
         `SELECT studio_status AS status, COUNT(*) AS total FROM ${OWNERSHIP_TABLE}
          WHERE kind = 'video' AND channel_id = ? AND is_deleted = 0 GROUP BY studio_status`,
       ).bind(channelId).all<{ status: StudioVideoStatus; total: number }>(),
-      db.prepare(
-        `SELECT COUNT(*) AS total FROM (SELECT id FROM ${OWNERSHIP_TABLE} INDEXED BY idx_content_ownership_attention WHERE ${ATTENTION_FLAGGED}
-           UNION SELECT id FROM ${OWNERSHIP_TABLE} WHERE ${ATTENTION_STUCK})`,
-      ).bind(channelId, channelId, now - STUDIO_STUCK_AFTER_MS).first<{ total: number }>(),
+      db.prepare(NEEDS_ATTENTION_COUNT_SQL).bind(channelId, channelId, now - STUDIO_STUCK_AFTER_MS).first<{ total: number }>(),
       db.prepare(
         `SELECT COUNT(*) AS total FROM ${OWNERSHIP_TABLE} INDEXED BY idx_content_ownership_attention WHERE ${ATTENTION_FLAGGED} AND ${HAS_DUPLICATES}`,
       ).bind(channelId).first<{ total: number }>(),
