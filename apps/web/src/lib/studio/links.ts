@@ -1,3 +1,5 @@
+import { setReuploadFileParams } from '@/lib/dashboard/reupload';
+
 /** Links from Studio to pages outside it. */
 
 /** The upload page with this channel chosen (its channel picker reads ?channel=). */
@@ -6,9 +8,9 @@ export function studioUploadHref(locale: string, channelId: string): string {
 }
 
 /** Re-upload into a failed video, on its channel (lib/dashboard/reupload.ts). */
-export function studioReuploadHref(locale: string, channelId: string, video: { id: string; title?: string }): string {
+export function studioReuploadHref(locale: string, channelId: string, video: { id: string; title?: string; originalFilename?: string | null; fileSize?: number | null }): string {
   const params = new URLSearchParams({ resume: video.id });
-  if (video.title) params.set('title', video.title);
+  setReuploadFileParams(params, video);
   params.set('channel', channelId);
   return `/${locale}/upload?${params.toString()}`;
 }

@@ -1,6 +1,7 @@
 import { AR_TRANSLATIONS, EN_TRANSLATIONS, UPLOAD_ISSUE_CODES } from '@al-ummah/shared-types';
 import { canReupload, needsReupload, reuploadHref, uploadIssueText } from '../reupload';
 import type { VideoObject } from '@/interfaces';
+import { studioReuploadHref } from '@/lib/studio/links';
 
 const video = (v: Partial<VideoObject>) => ({ id: 'v1', title: 'Talk', ...v }) as VideoObject;
 
@@ -18,6 +19,15 @@ describe('studio re-upload action', () => {
       `/ar/upload?resume=a+b&title=${encodeURIComponent('محاضرة').replace(/%20/g, '+')}+%26+Q`,
     );
     expect(reuploadHref('en', video({ title: '' }))).toBe('/en/upload?resume=v1');
+  });
+
+  it('carries the original file name and size, so the upload page can say which file to look for', () => {
+    expect(reuploadHref('en', video({ originalFilename: 'C:\\clips\\seerah ep11.mp4', fileSize: 5000 }))).toBe(
+      '/en/upload?resume=v1&title=Talk&file=seerah+ep11.mp4&size=5000',
+    );
+    // A size that is not a whole positive number of bytes is left out
+    expect(reuploadHref('en', video({ fileSize: -1 }))).toBe('/en/upload?resume=v1&title=Talk');
+    expect(studioReuploadHref('en', 'c1', { id: 'v1', originalFilename: 'a.mov', fileSize: 7 })).toBe('/en/upload?resume=v1&file=a.mov&size=7&channel=c1');
   });
 
   it('says why in the page language, by code, else by kind; the stored English reason is never shown', () => {

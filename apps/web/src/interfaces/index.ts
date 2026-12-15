@@ -16,6 +16,10 @@ export interface VideoObject {
     thumbnailChoices?: string[];
     selectedThumbnailChoice?: number;
     videoUrl: string;
+    /** The file name it was uploaded with, for its owner (re-upload "Look for"); not on public lists */
+    originalFilename?: string;
+    /** The uploaded file's size in bytes, for its owner (re-upload size check) */
+    fileSize?: number;
     playUrl?: string; // HLS streaming URL (e.g., https://vz-xxx.b-cdn.net/{videoGuid}/playlist.m3u8)
     /** Public progressive R2 video.mp4 URL when ready (used for SEO & Web Download eligibility) */
     contentUrl?: string;
