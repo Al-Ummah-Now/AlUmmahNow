@@ -17,11 +17,14 @@ export interface ViewerBlocksTranslations {
   /** Confirm dialog; {name} is the channel's or the person's name */
   confirmTitle: string;
   confirmChannelBody: string;
+  /** Signed in: blocking also ends the viewer's subscriptions to the channel */
+  confirmChannelBodySignedIn: string;
   confirmPersonBody: string;
   confirm: string;
   cancel: string;
   /** Toast after blocking */
   blockedChannel: string;
+  blockedChannelUnsubscribed: string;
   blockedPerson: string;
   undo: string;
   /** Undo while it runs */
@@ -34,6 +37,8 @@ export interface ViewerBlocksTranslations {
   unblockFailed: string;
   /** Past the most an account keeps */
   limitReached: string;
+  /** Signed out: {count} is the most a device keeps */
+  guestLimitReached: string;
   /** The channel page of a blocked channel */
   channelPageTitle: string;
   channelPageBody: string;
@@ -64,10 +69,12 @@ export const VIEWER_BLOCKS_EN: ViewerBlocksTranslations = {
   unblock: 'Unblock',
   confirmTitle: 'Block {name}?',
   confirmChannelBody: 'You won’t see this channel’s videos, Shorts, posts or comments anywhere on Al Ummah Now. The channel isn’t told. You can unblock it in Settings.',
+  confirmChannelBodySignedIn: 'You won’t see this channel’s videos, Shorts, posts or comments anywhere on Al Ummah Now, and if you’re subscribed, you’ll be unsubscribed. The channel isn’t told. You can unblock it in Settings.',
   confirmPersonBody: 'You won’t see this person’s comments or live chat messages. They aren’t told. You can unblock them in Settings.',
   confirm: 'Block',
   cancel: 'Cancel',
   blockedChannel: 'Channel blocked',
+  blockedChannelUnsubscribed: 'Channel blocked and unsubscribed',
   blockedPerson: 'Person blocked',
   undo: 'Undo',
   undoing: 'Undoing…',
@@ -76,6 +83,7 @@ export const VIEWER_BLOCKS_EN: ViewerBlocksTranslations = {
   failed: 'Couldn’t block. Try again.',
   unblockFailed: 'Couldn’t unblock. Try again.',
   limitReached: 'Your blocked list is full. Unblock someone to block more.',
+  guestLimitReached: 'You can block up to {count} on this device. Sign in to block more.',
   channelPageTitle: 'You blocked this channel',
   channelPageBody: 'Its videos, Shorts and posts are hidden for you.',
   settingsTitle: 'Blocked channels',
@@ -99,10 +107,12 @@ export const VIEWER_BLOCKS_AR: ViewerBlocksTranslations = {
   unblock: 'إلغاء الحظر',
   confirmTitle: 'هل تريد حظر {name}؟',
   confirmChannelBody: 'لن ترى مرئيات هذه القناة ولا مقاطعها القصيرة ولا منشوراتها ولا تعليقاتها في أي مكان على الأمة الآن، ولن تُبلَّغ القناة بذلك. يمكنك إلغاء الحظر من الإعدادات.',
+  confirmChannelBodySignedIn: 'لن ترى مرئيات هذه القناة ولا مقاطعها القصيرة ولا منشوراتها ولا تعليقاتها في أي مكان على الأمة الآن، وإن كنت مشتركًا فيها فسيُلغى اشتراكك. لن تُبلَّغ القناة بذلك، ويمكنك إلغاء الحظر من الإعدادات.',
   confirmPersonBody: 'لن ترى تعليقات هذا الشخص ولا رسائله في الدردشة المباشرة، ولن يُبلَّغ بذلك. يمكنك إلغاء الحظر من الإعدادات.',
   confirm: 'حظر',
   cancel: 'إلغاء',
   blockedChannel: 'حُظرت القناة',
+  blockedChannelUnsubscribed: 'حُظرت القناة وأُلغي اشتراكك فيها',
   blockedPerson: 'حُظر هذا الشخص',
   undo: 'تراجع',
   undoing: 'جارٍ التراجع…',
@@ -111,6 +121,7 @@ export const VIEWER_BLOCKS_AR: ViewerBlocksTranslations = {
   failed: 'تعذّر الحظر، حاول مرة أخرى.',
   unblockFailed: 'تعذّر إلغاء الحظر، حاول مرة أخرى.',
   limitReached: 'قائمة المحظورين ممتلئة، ألغِ حظر أحدهم لتتمكن من حظر غيره.',
+  guestLimitReached: 'يمكنك أن تحظر {count} على الأكثر على هذا الجهاز، سجّل الدخول لتحظر أكثر.',
   channelPageTitle: 'لقد حظرت هذه القناة',
   channelPageBody: 'مرئياتها ومقاطعها القصيرة ومنشوراتها مخفية عنك.',
   settingsTitle: 'القنوات المحظورة',

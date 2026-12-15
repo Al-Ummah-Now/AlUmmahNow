@@ -1,13 +1,15 @@
 /**
  * Viewer blocks applied by the API (lib/viewer-block-filter.ts, wiki AUN-VIEWER-BLOCKS): a signed-in viewer's
  * lists leave out what blocked channels published and what blocked people wrote, before the answer leaves the
- * API, so no client (server rendering included) ever gets them. Blocking a channel also ends the viewer's
+ * API, so no client (server rendering included) ever gets them; signed out, the same for the list the web's
+ * server sends as X-Viewer-Blocks. Blocking a channel also ends the viewer's
  * subscriptions to it; Undo subscribes them again.
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
-import { isBlockedItem, isFilteredRoute, stripBlocked, viewerBlockFilter } from '../src/lib/viewer-block-filter';
+import { encodeViewerBlocks, VIEWER_BLOCKS_HEADER } from '@al-ummah/shared-types';
+import { guestBlockSet, isBlockedItem, isFilteredRoute, stripBlocked, viewerBlockFilter } from '../src/lib/viewer-block-filter';
 import { addViewerBlock } from '../src/lib/viewerBlocks';
 import { ViewerBlockAdd, ViewerBlockRemove, ViewerBlocksMerge } from '../src/endpoints/viewer-blocks/viewerBlocks';
 import { SubscriptionCreate } from '../src/endpoints/channel/SubscriptionCreate';
@@ -97,6 +99,16 @@ describe('viewer block filter: the middleware', () => {
 		assert.equal(((await other.json()) as any).results.length, 2);
 		const single = await filteredApp('u1', { id: 'v1', channelId: 'ch-bad' }).request('/api/videos/v1', {}, { SEARCH_DB: db } as never);
 		assert.equal(((await single.json()) as any).id, 'v1', 'a video opened directly is not a list');
+	});
+
+	it("leaves a signed-out device's list (X-Viewer-Blocks, from the web's server) out, private and not cached", async () => {
+		const header = encodeViewerBlocks([{ kind: 'channel', id: 'ch-bad' }]);
+		const res = await filteredApp(null, answer).request('/api/search?q=x', { headers: { [VIEWER_BLOCKS_HEADER]: header } }, {} as never);
+		assert.deepEqual(((await res.json()) as any).results.map((r: any) => r.id), ['v2']);
+		assert.equal(res.headers.get('cache-control'), 'private, no-store');
+		assert.match(res.headers.get('vary') ?? '', /X-Viewer-Blocks/);
+		assert.equal(guestBlockSet('not a list!'), null, 'nonsense is ignored');
+		assert.equal(guestBlockSet(undefined), null);
 	});
 });
 

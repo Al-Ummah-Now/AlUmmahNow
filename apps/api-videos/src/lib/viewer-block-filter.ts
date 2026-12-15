@@ -6,11 +6,14 @@
  * API. Every client gets the same: the web's server rendering (it sends the viewer's token), the browser and
  * the native apps. One indexed D1 read per such request, read while the list is built.
  *
- * The answers it changed are `private, no-store`, and every answer to a signed-in viewer here varies on
- * Authorization, so no cache hands one viewer's list to another.
+ * Signed out, the web's server sends the device's list (its `aun_vb` cookie) as X-Viewer-Blocks and gets the
+ * same treatment, so a guest's server-rendered page leaves it out too.
+ *
+ * The answers it changed are `private, no-store`, and every answer here varies on Authorization and
+ * X-Viewer-Blocks, so no cache hands one viewer's list to another.
  */
 import type { MiddlewareHandler } from 'hono';
-import type { SearchDb } from '@al-ummah/shared-types';
+import { decodeViewerBlocks, MAX_GUEST_VIEWER_BLOCKS, VIEWER_BLOCKS_HEADER, type SearchDb } from '@al-ummah/shared-types';
 import { logger } from './logger';
 import { viewerBlockSet, type ViewerBlockSet } from './viewerBlocks';
 
@@ -88,18 +91,36 @@ export function stripBlocked(value: Json, blocks: ViewerBlockSet): { value: Json
 }
 
 /** Hono middleware: see the file comment. Registered after the optional auth middleware. */
+/** A signed-out viewer's list from the X-Viewer-Blocks header; null when absent or empty. */
+export function guestBlockSet(header: string | undefined): ViewerBlockSet | null {
+	if (!header) return null;
+	const channels = new Set<string>();
+	const users = new Set<string>();
+	for (const { kind, id } of decodeViewerBlocks(header).slice(0, MAX_GUEST_VIEWER_BLOCKS)) {
+		(kind === 'channel' ? channels : users).add(id);
+	}
+	return channels.size || users.size ? { channels, users } : null;
+}
+
 export const viewerBlockFilter: MiddlewareHandler = async (c, next) => {
 	if (c.req.method !== 'GET' || !isFilteredRoute(c.req.path)) return next();
 	const userId = c.get('userId' as never) as string | undefined;
 	const db = (c.env as { SEARCH_DB?: SearchDb }).SEARCH_DB;
-	if (!userId || !db) return next();
-	// Read while the list is built
-	const pending = viewerBlockSet(db, userId).catch((error) => {
-		logger.error('[ViewerBlocks] Could not read the viewer\'s blocks; list served unfiltered', { userId, path: c.req.path, error: error instanceof Error ? error.message : String(error) });
-		return null;
-	});
+	let pending: Promise<ViewerBlockSet | null>;
+	if (userId && db) {
+		// Read while the list is built
+		pending = viewerBlockSet(db, userId).catch((error) => {
+			logger.error('[ViewerBlocks] Could not read the viewer\'s blocks; list served unfiltered', { userId, path: c.req.path, error: error instanceof Error ? error.message : String(error) });
+			return null;
+		});
+	} else if (!userId) {
+		// Signed out: the web's server sends this device's list (its cookie) so the page renders without it
+		pending = Promise.resolve(guestBlockSet(c.req.header(VIEWER_BLOCKS_HEADER)));
+	} else {
+		return next();
+	}
 	await next();
-	c.header('Vary', 'Authorization', { append: true });
+	c.header('Vary', `Authorization, ${VIEWER_BLOCKS_HEADER}`, { append: true });
 	const blocks = await pending;
 	if (!blocks || (blocks.channels.size === 0 && blocks.users.size === 0)) return;
 	const res = c.res;
