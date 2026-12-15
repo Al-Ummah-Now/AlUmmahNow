@@ -197,7 +197,8 @@ test.describe('Suggested playlists on the local stack', () => {
       const playlistUrl = CONTROL + '/__stack/r2/playlists/' + encodeURIComponent(playlistId);
       await expect.poll(async () => (await fetch(playlistUrl).then((r) => r.json())).videos, LANDS).toEqual(videos.slice(0, 3));
       const stored = await fetch(playlistUrl).then((r) => r.json());
-      expect(stored).toMatchObject({ visibility: 'unlisted', titleLocalized: { en: 'Purification', ar: 'الطهارة' } });
+      // Stored as flags (lib/playlists.ts playlistVisibilityFlags): unlisted = not public, unlisted
+      expect(stored).toMatchObject({ isPublic: false, isUnlisted: true, titleLocalized: { en: 'Purification', ar: 'الطهارة' } });
 
       // The editor's picker suggests Lesson 4 as next in the series; one tap adds it
       for (const locale of ['en', 'ar'] as const) {
@@ -211,7 +212,8 @@ test.describe('Suggested playlists on the local stack', () => {
             await expect(next).toHaveAttribute('data-video-id', videos[3]);
             await expect(next).toHaveAttribute('data-reason', 'next_in_series');
             await capture(page, shots, `picker-suggested-${locale}-${layout}`);
-            if (locale === 'en' && layout === 'desktop') {
+            // Last pass only: once added, Lesson 4 is in the playlist and no longer suggested
+            if (locale === 'ar' && layout === 'phone') {
               await next.click();
               await expect(next.getByTestId('picker-suggested-add')).toBeChecked();
               await page.getByTestId('playlist-add-submit').click();
