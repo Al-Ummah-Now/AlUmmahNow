@@ -128,9 +128,11 @@ past 10,000 parts). The Worker side is `apps/media/src/multipart.ts`:
 - The failure report carries `failure.multipart`: the file, its size, the part size, parts sent of all, the part
   that failed, and whether it was aborted. The Delivery panel's failure details show it as "Upload in parts", and
   the Errors page item has the same line.
-- Class A per 2-hour 1080p video: before, the segment layout meant one PUT per 6 s segment per rendition
-  (≈ 1,200 × 4 + 4 playlists + master + stills ≈ 4,810). Now it is 3 to 5 operations for each rung file above
-  1 GiB, and one PUT for every other file (≈ 20 in all). Measured on the synthetic run in the PR.
+- Class A per 2-hour 1080p video, measured through the container job server on a 2-hour 1080p source (#2554).
+  Before (main): 4,818 PUTs (1,202 objects per rung, 1,203 for the audio, plus the master and stills) in the segment
+  layout. After: 17 PUTs (playlist + `stream.mp4` per rendition, plus the master and stills). A real talk near the
+  bitrate caps has a 1080p `stream.mp4` of up to ~4.6 GB (9 parts, 11 operations) and a 720p one of up to ~2.5 GB
+  (5 parts, 7 operations), so at most about 33.
 
 For a 1-hour pre-encoded video (3 rungs), that is about 9 objects (4 renditions × 2, plus the master) instead
 of about 1,810 (600 segments + init + playlist per rung, plus the master), and the sound is stored once
