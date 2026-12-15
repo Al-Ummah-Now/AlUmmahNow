@@ -13,10 +13,10 @@ import { copyText } from '@/lib/share/copy';
 import { shareLink } from '@/lib/share/short-link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
-import Image from 'next/image';
+import VideoThumbnail from '@/components/VideoThumbnail';
 import Link from '@/components/common/AppLink';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { AlertTriangle, MoreVertical, UploadCloud } from 'lucide-react';
+import { AlertTriangle, MoreVertical, Play, UploadCloud } from 'lucide-react';
 import type { View } from 'react-big-calendar';
 import { BULK_CAPTION_TITLE_LIMIT, hasOnlyPlaceholderTitles, type CreatorReviewView, type StudioReprocessOutcome, type StudioVideoStatus, dateTimeFormat, numberFormat, fillTemplate, formatNumber } from '@al-ummah/shared-types';
 import { BulkEditPanel, type BulkPanelVideo } from '@/components/bulkEdit/BulkEditPanel';
@@ -528,9 +528,9 @@ export function VideosTab({ locale, channelId, role }: Props) {
                     </td>
                     <td className="block md:table-cell md:p-2">
                       <div className="flex items-center gap-3">
-                        <div className="relative h-14 w-24 shrink-0 overflow-hidden rounded bg-muted">
-                          {video.thumbnailUrl?.trim() ? <Image src={video.thumbnailUrl} alt="" fill sizes="96px" className="object-cover" unoptimized /> : null}
-                        </div>
+                        {/* No thumbnail, or one that fails to load: the placeholder tile, never the browser's broken image */}
+                        <VideoThumbnail src={video.thumbnailUrl?.trim() || null} alt="" sizes="96px" className="h-14 w-24 shrink-0 rounded"
+                          placeholder={<Play aria-hidden className="size-5 text-muted-foreground" />} />
                         <div className="min-w-0 flex-1">
                           {edit && actions.includes('edit') ? (
                             <Link href={edit} onClick={() => rememberListUrl(channelId, edit)} onMouseEnter={() => router.prefetch(edit)} onFocus={() => router.prefetch(edit)} dir="auto" className="line-clamp-2 w-fit max-w-full font-medium text-foreground [overflow-wrap:anywhere] hover:underline" data-testid="studio-video-title">{studioVideoTitle(video, locale)}</Link>

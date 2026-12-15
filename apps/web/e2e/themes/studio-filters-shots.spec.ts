@@ -22,6 +22,8 @@ interface Case {
   desktopOnly?: boolean;
   /** A menu is open in the frame: keep the pointer and focus where act left them, or it closes */
   menuOpen?: boolean;
+  /** A desktop width other than the project's (the narrowest desktop is 768 px) */
+  width?: number;
   /** Features the mock's GET /api/me/features turns on for this case */
   features?: Record<string, boolean>;
   /** Clicks that set a filter after load (filters kept in component state, not the URL) */
@@ -70,6 +72,8 @@ const CASES: Case[] = [
   { id: 'videos-filters-set', path: '/studio/c1/content/videos?visibility=public&type=videos&duration=medium&language=ar&uploaded=30d&sort=views&hasTitleSuggestion=true', region: '[data-testid=studio-videos]' },
   // The owner's two layout frames: three chips (status + two filters) on one line, and nothing set
   { id: 'videos-filters-three', path: '/studio/c1/content/videos?status=drafts&visibility=public&uploaded=30d', region: '[data-testid=studio-videos]' },
+  // The same three at the narrowest desktop width: the bar may wrap there, the search placeholder never clips
+  { id: 'videos-filters-three-768', path: '/studio/c1/content/videos?status=drafts&visibility=public&uploaded=30d', region: '[data-testid=studio-videos]', desktopOnly: true, width: 768 },
   // Has duplicates: its chip, and each row's reason chips with the link to its group's comparison
   { id: 'videos-duplicates', path: '/studio/c1/content/videos?duplicates=true', region: '[data-testid=studio-videos]' },
   // Nothing set: every select at "Any", so a set one is told apart
@@ -121,6 +125,7 @@ for (const c of CASES) for (const lang of LANGS) {
     if (c.features) await context.request.post(`${MOCK_API}/__fixtures/features`, { data: c.features, headers: { connection: 'close' } });
     await signIn(context, baseURL!, { channel: true });
     await mockApi(page);
+    if (c.width) await page.setViewportSize({ width: c.width, height: page.viewportSize()?.height ?? 800 });
     await page.goto(`/${lang}${c.path}`);
     await page.waitForLoadState('networkidle').catch(() => {});
     await expect(page.locator('#page-content')).toBeVisible();
@@ -132,7 +137,18 @@ for (const c of CASES) for (const lang of LANGS) {
     // The owner's layout rule (docs/studio/VIDEO-FILTERS.md): on desktop the Videos bar is one line with
     // up to three active chips: every visible control of the bar starts on the same row
     const bar = page.getByTestId('studio-videos-filter-bar');
-    if (info.project.name !== 'phone' && c.path.includes('/content/videos') && await bar.locator('[data-testid^=studio-filter-chip-]').count() <= 3) {
+    // The placeholder fits the search box (a clipped "Search your…" reads as broken), at every width
+    const search = page.getByTestId('studio-videos-search');
+    if (c.path.includes('/content/videos') && await search.isVisible()) {
+      const fit = await search.evaluate((el) => {
+        const input = el as HTMLInputElement; const cs = getComputedStyle(input);
+        const ctx = document.createElement('canvas').getContext('2d')!; ctx.font = cs.font;
+        const room = input.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+        return { text: input.placeholder, need: Math.ceil(ctx.measureText(input.placeholder).width), room: Math.floor(room) };
+      });
+      expect(fit.need, `${c.id} (${lang}): placeholder "${fit.text}" needs ${fit.need}px, has ${fit.room}px`).toBeLessThanOrEqual(fit.room);
+    }
+    if (info.project.name !== 'phone' && !c.width && c.path.includes('/content/videos') && await bar.locator('[data-testid^=studio-filter-chip-]').count() <= 3) {
       const boxes = await bar.locator(':scope > div > *, :scope > div > .md\\:contents > *')
         .evaluateAll((els) => els.map((el) => ({ r: el.getBoundingClientRect(), id: el.getAttribute('data-testid') || el.className.slice(0, 24) }))
           .filter((b) => b.r.width > 0).map((b) => ({ mid: Math.round(b.r.top + b.r.height / 2), w: Math.round(b.r.width), id: b.id })));

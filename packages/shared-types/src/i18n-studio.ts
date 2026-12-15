@@ -732,6 +732,8 @@ export const STUDIO_EN = {
       add: 'Filter',
       addMore: 'Add a filter',
       clearAll: 'Clear all',
+      /** The bar's search box placeholder: short so it never clips beside chips (the box's name stays searchPlaceholder) */
+      search: 'Search',
       remove: 'Remove filter: {filter}',
       change: 'Change filter: {filter}',
       chip: '{filter}: {value}',
@@ -1695,6 +1697,7 @@ export const STUDIO_AR: StudioTranslations = {
       add: 'تصفية',
       addMore: 'إضافة عامل تصفية',
       clearAll: 'مسح الكل',
+      search: 'ابحث',
       remove: 'إزالة عامل التصفية: {filter}',
       change: 'تغيير عامل التصفية: {filter}',
       chip: '{filter}: {value}',

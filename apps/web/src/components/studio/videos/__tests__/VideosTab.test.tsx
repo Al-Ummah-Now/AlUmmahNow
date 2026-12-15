@@ -19,7 +19,9 @@ jest.mock('next/dynamic', () => function mockDynamic() {
     return <div data-testid="calendar" />;
   };
 });
-jest.mock('next/image', () => ({ __esModule: true, default: () => <span /> }));
+// A real <img> that reports a failed load, so the thumbnail fallback can be seen
+// eslint-disable-next-line @next/next/no-img-element
+jest.mock('next/image', () => ({ __esModule: true, default: ({ src, alt, onError }: { src: string; alt: string; onError?: () => void }) => <img src={src} alt={alt} onError={onError} data-testid="thumb-img" /> }));
 jest.mock('@/lib/studio/retention-client', () => ({ useRestoreDays: () => 30 }));
 jest.mock('@/hooks/useLanguage', () => ({ useLanguage: () => ({ t: { studio: mockStudio, bulkEdit: mockBulkEdit, common: { cancel: 'Cancel' } }, lang: 'en', isRTL: false }) }));
 jest.mock('@/lib/studio/content-client', () => ({
@@ -101,6 +103,26 @@ describe('VideosTab', () => {
     await waitFor(() => expect(within(sheet).getByTestId('studio-sheet-status-published')).toHaveTextContent('Published (2)'));
     expect(within(sheet).getByTestId('studio-sheet-status-drafts')).toHaveAttribute('aria-pressed', 'true');
     expect(within(sheet).getByTestId('studio-sheet-status-all')).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('the search box shows a short placeholder that never clips, and keeps the full name', async () => {
+    renderTab();
+    const box = await screen.findByTestId('studio-videos-search');
+    expect(box).toHaveAttribute('placeholder', 'Search');
+    expect(box).toHaveAccessibleName('Search your videos');
+  });
+
+  it('a thumbnail that fails to load shows the placeholder tile, never a broken image', async () => {
+    list.mockResolvedValue({ items: [video('a', { thumbnailUrl: 'https://img.example/a.jpg' }), video('b', { thumbnailUrl: '' })], cursor: null });
+    renderTab();
+    const [loaded, none] = await screen.findAllByTestId('studio-video-row');
+    expect(within(none).getByTestId('video-thumbnail-placeholder')).toHaveAttribute('aria-hidden', 'true');
+    const img = within(loaded).getByTestId('thumb-img');
+    fireEvent.error(img);
+    await waitFor(() => expect(within(loaded).queryByTestId('thumb-img')).not.toBeInTheDocument());
+    // Decorative (the title is beside it): no unnamed image for screen readers
+    expect(within(loaded).getByTestId('video-thumbnail-placeholder')).toHaveAttribute('aria-hidden', 'true');
+    expect(within(loaded).getByTestId('video-thumbnail-placeholder')).not.toHaveAttribute('role');
   });
 
   it('All is the default: every video, each row with its own status, and its count', async () => {

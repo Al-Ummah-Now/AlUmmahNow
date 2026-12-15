@@ -75,8 +75,8 @@ const VideoThumbnail: React.FC<VideoThumbnailProps> = ({
         <div
           className="absolute inset-0 flex items-center justify-center"
           data-testid="video-thumbnail-placeholder"
-          role="img"
-          aria-label={alt}
+          // A decorative thumbnail (alt="", its title is beside it) stays decorative: no unnamed image
+          {...(alt ? { role: "img", "aria-label": alt } : { "aria-hidden": true })}
         >
           {placeholder ?? (
             <svg

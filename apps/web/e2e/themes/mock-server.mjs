@@ -13,9 +13,9 @@ const iso = (h) => new Date(now - h * 3600_000).toISOString();
 const thumb = (i) => `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${(i * 47) % 360} 60% ${i % 2 ? 80 : 25}%)"/><stop offset="1" stop-color="hsl(${(i * 47 + 90) % 360} 50% ${i % 2 ? 95 : 10}%)"/></linearGradient></defs><rect width="640" height="360" fill="url(#g)"/></svg>`;
 
 const video = (i) => ({
-  id: `v${i}`, title: i % 2 ? `درس في التفسير ${i}` : `Lecture on patience, part ${i}`, description: 'Sweep video',
+  id: `v${i}`, title: i % 2 ? `تأملات في التفسير ${i}` : `Patience in hardship, part ${i}`, description: 'Sweep video',
   thumbnailUrl: `https://img.example.test/thumb/${i}.svg`, videoUrl: '', userId: 'u2', channel: 'c1', channelId: 'c1',
-  channelAvatarUrl: `https://img.example.test/avatar/${i + 7}.svg`, channelName: i % 2 ? 'قناة الدروس' : 'Lectures Channel', channelIsVerified: i % 3 === 0,
+  channelAvatarUrl: `https://img.example.test/avatar/${i + 7}.svg`, channelName: i % 2 ? 'قناة نور' : 'Noor Channel', channelIsVerified: i % 3 === 0,
   dateCreated: iso(i * 20), dateModified: iso(i * 20), createdAt: iso(i * 20), duration: 125 + i * 600, views: 1000 * i + 7,
   likesCount: 3, dislikesCount: 0, commentsCount: 2, isPublic: true, isLive: i === 3, width: 1920, height: 1080, status: 'ready',
 });
@@ -34,8 +34,8 @@ const HISTORY = VIDEOS.slice(0, 10).map((v, i) => {
 const PROFILE = { id: USER, userId: USER, email: 'sweep@example.test', firstName: 'Theme', lastName: 'Sweep', displayName: 'Theme Sweep', dateCreated: iso(1000) };
 // The sweep user's own channel: the channel page and the Studio pages (owner role) render it
 const CHANNEL = {
-  id: 'c1', userId: USER, name: 'Lectures Channel', nameLocalized: { ar: 'قناة الدروس' }, handle: 'lectures',
-  description: 'Weekly lectures on patience, gratitude and the Quran.', avatarUrl: `${base}/thumb/7.svg`, bannerUrl: `${base}/thumb/8.svg`,
+  id: 'c1', userId: USER, name: 'Noor Channel', nameLocalized: { ar: 'قناة نور' }, handle: 'noor',
+  description: 'Weekly videos on patience, gratitude and the Quran.', avatarUrl: `${base}/thumb/7.svg`, bannerUrl: `${base}/thumb/8.svg`,
   isVerified: true, isMain: true, subscriberCount: 1250, subscribersCount: 1250, videoCount: 12, videosCount: 12,
   dateCreated: iso(2000), dateModified: iso(20), createdAt: iso(2000),
 };
@@ -47,14 +47,14 @@ const LONG_CHANNEL = {
 };
 // channel-design-render.spec.ts's own copy of CHANNEL: only c2 and c3 carry the design, so specs running beside it
 // (pages.spec.ts on c1) never see it
-const DESIGN_CHANNEL = { ...CHANNEL, id: 'c3', handle: 'lectures-design' };
+const DESIGN_CHANNEL = { ...CHANNEL, id: 'c3', handle: 'noor-design' };
 // The channels' published design (channel-design-render.spec.ts sets it; null: none)
 let DESIGN = null;
 const designSummary = (d) => d && { version: d.version, themeId: d.themeRef ? d.themeRef.split('@')[0] : null, modes: d.modes, accent: d.accent, font: d.font, layout: d.layout ?? null, derivedFor: d.derivedFor, tokens: d.tokens };
 const withDesign = (channel) => ({ ...channel, design: designSummary(DESIGN) });
 // channel-design-v2-render.spec.ts's own channel and design: its own state, so the v1 spec running in a parallel
 // worker (which sets and clears DESIGN) never changes it mid-test. Another owner: the page as a visitor sees it.
-const DESIGN_V2_CHANNEL = { ...CHANNEL, id: 'c4', userId: 'u-design-v2', handle: 'lectures-designed' };
+const DESIGN_V2_CHANNEL = { ...CHANNEL, id: 'c4', userId: 'u-design-v2', handle: 'noor-designed' };
 let DESIGN_V2 = null;
 const STUDIO_ROWS = VIDEOS.slice(0, 6).map((v, i) => ({
   ...v, channelId: 'c1', userId: USER, isDraft: i === 4, isPublic: i !== 2,
@@ -73,7 +73,7 @@ const DUPLICATE_ROWS = [
   { ...STUDIO_ROWS[1], id: 'dup2', attention: ['placeholder_title', 'duplicate'], duplicateGroupId: 'g1' },
 ];
 const COMMENTS = [
-  { text: 'JazakAllahu khayran, a very clear lecture.', author: { displayName: 'Viewer One', avatarUrl: `${base}/thumb/9.svg` }, h: 3, edited: false },
+  { text: 'JazakAllahu khayran, a very clear video.', author: { displayName: 'Viewer One', avatarUrl: `${base}/thumb/9.svg` }, h: 3, edited: false },
   { text: 'بارك الله فيكم، درس نافع', author: { displayName: 'مشاهد', avatarUrl: `${base}/thumb/10.svg` }, h: 30, edited: true },
 ].map((c, i) => ({
   id: `cm${i}`, userId: `u${i + 3}`, channelId: `ch${i + 3}`, videoId: 'v1', text: c.text, dateCreated: iso(c.h), dateModified: iso(c.h),
@@ -109,7 +109,7 @@ export const CHANNEL_FIXTURES = {
     refuseCreate: tier({ canCreateChannel: false, channelsOwned: 2, maxChannels: 2 }),
   },
   // Owns c1 (CHANNEL): its settings pages open (photo-picker.spec.ts)
-  'c1-owner': { channels: [ch('c1', USER, 'Lectures Channel', 'قناة الدروس', 'owner', true, 7)], creator: tier() },
+  'c1-owner': { channels: [ch('c1', USER, 'Noor Channel', 'قناة نور', 'owner', true, 7)], creator: tier() },
   // A viewer: no channel, no creator tier (uploads and channels are by invitation)
   'nav-viewer': {
     channels: [],
@@ -159,7 +159,7 @@ function answer(path, params = new URLSearchParams()) {
   if (path === '/api/notifications') return { success: true, result: { items: NOTIFS, nextCursor: null, unreadCount: 2, unseenCount: 2, menuOpen: 'seen' } };
   if (path === '/api/search/suggestions') return { data: [
     { text: 'quran recitation', type: 'query' },
-    { text: 'Lectures Channel', type: 'channel', id: 'c1', subtitle: '@lectures', verified: true, thumbnailUrl: `${base}/thumb/3.svg` },
+    { text: 'Noor Channel', type: 'channel', id: 'c1', subtitle: '@noor', verified: true, thumbnailUrl: `${base}/thumb/3.svg` },
     ...VIDEOS.slice(0, 4).map((v) => ({ text: v.title, type: 'video', id: v.id, subtitle: v.channelName, thumbnailUrl: v.thumbnailUrl })),
     { text: 'Tafsir', type: 'category', count: 12 },
   ] };

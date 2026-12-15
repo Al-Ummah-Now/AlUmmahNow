@@ -128,7 +128,7 @@ test('channel: Change answers while a photo uploads, and the last photo picked i
     together = Math.max(together, open);
     await new Promise<void>((resolve) => answers.push(resolve));
     open--;
-    return route.fulfill({ status: 200, headers: cors, json: { id: 'c1', name: 'Lectures Channel', avatarUrl: `${baseURL}/avatar.png?photo=${sent}`, coverUrl: '' } });
+    return route.fulfill({ status: 200, headers: cors, json: { id: 'c1', name: 'Noor Channel', avatarUrl: `${baseURL}/avatar.png?photo=${sent}`, coverUrl: '' } });
   });
   await page.goto('/en/studio/c1/customisation/profile');
   await waitForApp(page);
