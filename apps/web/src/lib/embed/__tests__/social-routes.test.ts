@@ -33,6 +33,17 @@ const captionsRoute = require('@/app/studio-download/captions/[videoId]/[source]
 const serverAuth = require('@/lib/api/server-auth') as { getServerAuthContext: jest.Mock };
 
 const HOST = 'videos.qa.alummahnow.net';
+
+/** A versioned share card URL: that origin and path, `v` a cache key, and only the given other params (parsed, not a regex built from a host). */
+function expectCardUrl(url: string, origin: string, pathname: string, params: Record<string, string> = {}, exact = true) {
+  const u = new URL(url);
+  expect(u.origin).toBe(origin);
+  expect(u.pathname).toBe(pathname);
+  if (!exact) return;
+  expect(u.searchParams.get('v')).toMatch(/^[0-9a-z]+$/);
+  expect(Object.fromEntries([...u.searchParams].filter(([k]) => k !== 'v'))).toEqual(params);
+}
+
 const realFetch = global.fetch;
 let fetchMock: jest.Mock;
 
@@ -116,7 +127,7 @@ describe('channel oEmbed', () => {
     loaders.loadChannelByHandle.mockResolvedValue({ id: 'ch1', name: 'Noor', nameLocalized: { ar: 'نور' }, handle: 'noor', avatarUrl: 'https://x.b-cdn.net/a.jpg' });
     const body = await (await call(`https://${HOST}/ar/@noor`)).json();
     expect(body).toMatchObject({ title: 'نور', author_name: 'نور', author_url: `https://${HOST}/ar/@noor` });
-    expect(body.thumbnail_url).toMatch(new RegExp(`^https://${HOST.replace(/\./g, '\\.')}/og/c/ch1\\.jpg\\?v=[0-9a-z]+&lang=ar$`));
+    expectCardUrl(body.thumbnail_url, `https://${HOST}`, '/og/c/ch1.jpg', { lang: 'ar' });
   });
 
   it('GET /oembed 404s for hidden, private and unknown channels', async () => {

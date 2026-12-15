@@ -30,6 +30,17 @@ import { embedStrings, fill } from '../strings';
 
 const HOST = 'https://videos.qa.alummahnow.net';
 
+/** A versioned share card URL: that origin and path, `v` a cache key, and only the given other params (parsed, not a regex built from a host). */
+function expectCardUrl(url: string, origin: string, pathname: string, params: Record<string, string> = {}, exact = true) {
+  const u = new URL(url);
+  expect(u.origin).toBe(origin);
+  expect(u.pathname).toBe(pathname);
+  if (!exact) return;
+  expect(u.searchParams.get('v')).toMatch(/^[0-9a-z]+$/);
+  expect(Object.fromEntries([...u.searchParams].filter(([k]) => k !== 'v'))).toEqual(params);
+}
+
+
 describe('parseTime', () => {
   it.each([
     ['754', 754],
@@ -363,7 +374,7 @@ describe('buildWatchMetadata', () => {
     });
     const card = (meta.openGraph?.images as Array<{ url: string }>)[0].url;
     // the card URL is versioned by the thumbnail, so link-preview caches fetch a new one when it changes
-    expect(card).toMatch(new RegExp(`^${HOST}/og/v/v1\\.jpg\\?v=[0-9a-z]+$`));
+    expectCardUrl(card, HOST, '/og/v/v1.jpg');
     expect(meta.openGraph).toMatchObject({ type: 'video.other', locale: 'ar_AR', alternateLocale: ['en_US'], images: [{ url: card, width: 1200, height: 630 }] });
     // no og:video: chat apps can't play our HTML player and show a small video-link preview when it is there (2026-11-15)
     expect(meta.openGraph).not.toHaveProperty('videos');
@@ -447,7 +458,7 @@ describe('buildWatchMetadata', () => {
     const short = toEmbedVideo({ id: 's3', title: 'Short', playUrl: 'https://vz/t/s3/playlist.m3u8', isPublic: true, width: 720, height: 1280, isShort: true, contentUrl: PUBLIC_MP4 });
     const meta = buildXPlayerMetadata(short, 'en', HOST);
     expect(meta.twitter).toMatchObject({ card: 'player', players: [{ playerUrl: `${HOST}/embed/v/s3?autoplay=1`, width: 405, height: 720 }] });
-    expect((meta.twitter as { images: string[] }).images[0]).toMatch(new RegExp(`^${HOST}/og/v/s3\\.jpg`));
+    expectCardUrl((meta.twitter as { images: string[] }).images[0], HOST, '/og/v/s3.jpg', {}, false);
     expect(buildXPlayerMetadata(null, 'en', HOST)).toEqual({});
   });
 
@@ -469,7 +480,7 @@ describe('buildWatchMetadata', () => {
     const short = toEmbedVideo({ id: 's2', title: 'Short', playUrl: 'https://vz/t/s2/playlist.m3u8', isPublic: true, width: 720, height: 1256, isShort: true, contentUrl: PUBLIC_MP4 });
     const meta = buildWatchMetadata(short, 'ar', HOST);
     expect(meta.openGraph).toMatchObject({ images: [{ width: 1200, height: 630, type: 'image/jpeg' }] });
-    expect((meta.openGraph?.images as Array<{ url: string }>)[0].url).toMatch(new RegExp(`^${HOST}/og/v/s2\\.jpg`));
+    expectCardUrl((meta.openGraph?.images as Array<{ url: string }>)[0].url, HOST, '/og/v/s2.jpg', {}, false);
     expect(fitSize(null, null, 720 / 1256)).toEqual({ width: 367, height: 640 });
   });
 });
@@ -500,7 +511,7 @@ describe('share images', () => {
       const images = JSON.stringify([meta.openGraph?.images, meta.twitter?.images]);
       expect(images).not.toMatch(/bcdn_token|token=/);
       const url = (meta.openGraph?.images as Array<{ url: string }>)[0].url;
-      expect(url).toMatch(new RegExp(`^${HOST}/og/v/v1\\.jpg\\?v=[0-9a-z]+$`));
+      expectCardUrl(url, HOST, '/og/v/v1.jpg');
       expect(meta.openGraph?.images).toEqual([expect.objectContaining({ url, width: 1200, height: 630 })]);
       expect(meta.twitter?.images).toEqual([url]);
       versions.add(url);

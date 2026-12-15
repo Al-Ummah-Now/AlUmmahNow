@@ -91,20 +91,20 @@ test.describe('short links', () => {
       await expect(page.getByTestId('channel-header')).toBeVisible();
       expect(new URL(page.url()).pathname.startsWith(`/${locale}/`)).toBe(true);
 
-      // Community post: the post id alone finds its channel once the post is indexed
+      // Community post: the short link opens the post's own page (/post/<id>, its canonical permalink and
+      // link preview), in one redirect, once the post is indexed
       await expect
         .poll(async () => (await fetch(`${target().api}/api/community/posts/${postId}`, { cache: 'no-store' })).status, { timeout: 60000 })
         .toBe(200);
       const postLink = `${short}/p/${postId}${lang}`;
       const landed = new URL(await follow(page, postLink));
-      // /channels/{id} 308s to the channel's @handle URL when it has one (handle history PR)
-      expect(landed.pathname).toBe(handle ? `/${locale}/@${handle}` : `/${locale}/channels/${channelId}`);
-      expect(landed.searchParams.get('tab')).toBe('community');
-      expect(landed.searchParams.get('post')).toBe(postId);
-      await expect(page.locator(`#post-${postId}`)).toBeVisible({ timeout: 30000 });
+      expect(landed.pathname).toBe(`/${locale}/post/${postId}`);
+      const postCard = page.locator(`#post-${postId}`);
+      await expect(postCard).toBeVisible({ timeout: 30000 });
+      await expect(postCard).toContainText(`Short link post ${locale}`);
       // The post's own Share copies the same short link
-      await page.locator(`#post-${postId}`).getByTestId('post-share-button').click();
-      await page.locator(`#post-${postId}`).getByTestId('post-share-copy-link').click();
+      await postCard.getByTestId('post-share-button').click();
+      await postCard.getByTestId('post-share-copy-link').click();
       await expect.poll(() => lastCopied(page)).toBe(postLink);
     });
   }
