@@ -3,9 +3,9 @@
 /**
  * The account's viewer blocks (api-videos /api/blocked-channels, wiki AUN-VIEWER-BLOCKS):
  * - GET    /api/blocked-channels[?details=true]
- * - POST   /api/blocked-channels            { kind, id }
+ * - POST   /api/blocked-channels            { kind, id } → { added, unsubscribed }
  * - POST   /api/blocked-channels/merge      { items: [{ kind, id }] }
- * - DELETE /api/blocked-channels/:kind/:id
+ * - DELETE /api/blocked-channels/:kind/:id[?resubscribe=me,<channelId>]
  */
 import { logger } from '@/lib/logger-client';
 import { getApiUrl } from '@/lib/runtime-config';
@@ -25,7 +25,8 @@ export interface DetailedBlockEntry extends BlockEntry {
   avatarUrl?: string;
 }
 
-export type BlockResult = { ok: true } | { ok: false; error: 'limit' | 'failed' };
+/** `unsubscribed`: the identities the block unsubscribed from the channel (`me`, or the viewer's channel ids), for Undo */
+export type BlockResult = { ok: true; unsubscribed: string[] } | { ok: false; error: 'limit' | 'failed' };
 
 function toEntry(item: ServerItem, lang?: string): DetailedBlockEntry {
   const name = (lang && item.displayNameLocalized?.[lang]) || item.displayName || undefined;
@@ -62,16 +63,20 @@ export async function addBlock(kind: BlockKind, id: string): Promise<BlockResult
       logger.warn('[ViewerBlocks] Block failed', { kind, id, status: response.status });
       return { ok: false, error: 'failed' };
     }
-    return { ok: true };
+    const body = (await response.json().catch(() => null)) as { unsubscribed?: unknown } | null;
+    const unsubscribed = Array.isArray(body?.unsubscribed) ? body.unsubscribed.filter((v): v is string => typeof v === 'string') : [];
+    return { ok: true, unsubscribed };
   } catch (error) {
     logger.warn('[ViewerBlocks] Block error', { kind, id, error: error instanceof Error ? error.message : String(error) });
     return { ok: false, error: 'failed' };
   }
 }
 
-export async function removeBlock(kind: BlockKind, id: string): Promise<boolean> {
+/** `resubscribe`: Undo right after a block subscribes these identities again (the block's `unsubscribed`). */
+export async function removeBlock(kind: BlockKind, id: string, resubscribe: string[] = []): Promise<boolean> {
   try {
-    const response = await send(`/${kind}/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    const query = resubscribe.length ? `?resubscribe=${encodeURIComponent(resubscribe.join(','))}` : '';
+    const response = await send(`/${kind}/${encodeURIComponent(id)}${query}`, { method: 'DELETE' });
     if (!response.ok) logger.warn('[ViewerBlocks] Unblock failed', { kind, id, status: response.status });
     return response.ok;
   } catch (error) {

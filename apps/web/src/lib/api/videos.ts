@@ -22,6 +22,7 @@ import { apiRequestServer, apiRequestServerResult, buildApiUrl } from "./api-cli
 import { apiSegment } from "@/lib/security/safe-input";
 import { getServerAuthContext } from "./server-auth";
 import { logger } from '@/lib/logger-server';
+import { guestBlockHeaders, viewerBlockHeaders } from '@/lib/viewer-blocks/server';
 
 /**
  * List Videos
@@ -666,7 +667,7 @@ export async function searchVideos(
     const requestHeaders: Record<string, string> = {
       'Content-Type': 'application/json',
       ...(headers?.channelId && { 'channelId': headers.channelId }),
-      ...(accessToken && { 'Authorization': `Bearer ${accessToken}` }),
+      ...(accessToken ? { 'Authorization': `Bearer ${accessToken}` } : await guestBlockHeaders()),
     };
 
     logger.debug('[searchVideos] Making request:', {
@@ -710,11 +711,8 @@ export async function searchVideos(
 }
 
 async function discoveryHeaders(): Promise<Record<string, string>> {
-  const accessToken = (await getServerAuthContext())?.accessToken;
-  return {
-    'Content-Type': 'application/json',
-    ...(accessToken && { 'Authorization': `Bearer ${accessToken}` }),
-  };
+  // The token, or a guest's blocks: api-videos leaves blocked channels out (wiki AUN-VIEWER-BLOCKS)
+  return { 'Content-Type': 'application/json', ...(await viewerBlockHeaders()) };
 }
 
 /**
@@ -753,7 +751,7 @@ async function requestTrendingVideos(
 
     const response = await fetch(
       buildApiUrl(`/api/trending?${queryParams.toString()}`),
-      { method: 'GET', headers: { 'Content-Type': 'application/json' } }
+      { method: 'GET', headers: await discoveryHeaders() }
     );
 
     if (!response.ok) {
@@ -782,7 +780,7 @@ export async function getTrendingRail(
   try {
     const query = new URLSearchParams({ period, limit: String(limit) });
     if (language) query.append('language', language);
-    const response = await fetch(buildApiUrl(`/api/trending?${query.toString()}`), { method: 'GET', headers: { 'Content-Type': 'application/json' } });
+    const response = await fetch(buildApiUrl(`/api/trending?${query.toString()}`), { method: 'GET', headers: await discoveryHeaders() });
     if (!response.ok) {
       logger.warn('[getTrendingRail] API error', { status: response.status });
       return { videos: [], label: null };

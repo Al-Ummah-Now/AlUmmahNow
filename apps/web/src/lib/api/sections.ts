@@ -3,6 +3,7 @@
 import { VideoObject, VideoCategory, CATEGORY_SLUG_PATTERN } from "@al-ummah/shared-types";
 import { getApiUrl } from "@/lib/runtime-config";
 import { logger } from '@/lib/logger-server';
+import { viewerBlockHeaders } from '@/lib/viewer-blocks/server';
 
 const baseUrl = getApiUrl();
 
@@ -136,6 +137,7 @@ export async function getRecentVideos(
       method: 'GET',
       headers: {
         'Content-Type': 'application/json',
+        ...(await viewerBlockHeaders()),
         ...(headers?.channelId && { 'channelId': headers.channelId }),
         ...(headers?.userId && { 'userId': headers.userId }),
       },
@@ -181,6 +183,7 @@ export async function getPopularVideos(
       method: 'GET',
       headers: {
         'Content-Type': 'application/json',
+        ...(await viewerBlockHeaders()),
         ...(headers?.channelId && { 'channelId': headers.channelId }),
         ...(headers?.userId && { 'userId': headers.userId }),
       },
@@ -227,6 +230,7 @@ export async function getTrendingVideos(
       method: 'GET',
       headers: {
         'Content-Type': 'application/json',
+        ...(await viewerBlockHeaders()),
         ...(headers?.channelId && { 'channelId': headers.channelId }),
         ...(headers?.userId && { 'userId': headers.userId }),
       },
@@ -272,6 +276,7 @@ export async function getRecommendedVideos(
       method: 'GET',
       headers: {
         'Content-Type': 'application/json',
+        ...(await viewerBlockHeaders()),
         ...(headers?.channelId && { 'channelId': headers.channelId }),
       },
     });
@@ -325,6 +330,7 @@ export async function getCategoryVideos(
       method: 'GET',
       headers: {
         'Content-Type': 'application/json',
+        ...(await viewerBlockHeaders()),
         ...(headers?.channelId && { 'channelId': headers.channelId }),
         ...(headers?.userId && { 'userId': headers.userId }),
       },

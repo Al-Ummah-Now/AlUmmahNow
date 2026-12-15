@@ -4,6 +4,7 @@
  * state; Settings › Blocked channels with Unblock; en and ar.
  */
 import React from 'react';
+import { renderToString } from 'react-dom/server';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { VIEWER_BLOCKS_AR, VIEWER_BLOCKS_EN } from '@al-ummah/shared-types';
 import { ViewerBlocksProvider, useViewerBlocks } from '../ViewerBlocksProvider';
@@ -11,6 +12,7 @@ import { BlockedChannelGate } from '../BlockedChannelGate';
 import { BlockedChannelsSettings } from '../BlockedChannelsSettings';
 import UndoToastHost from '@/components/common/UndoToastHost';
 import { GUEST_STORAGE_KEY, accountStorageKey } from '@/lib/viewer-blocks/store';
+import { MAX_GUEST_BLOCKS } from '@/lib/viewer-blocks/cookie';
 
 const mockAuth: { user: { id: string } | null } = { user: null };
 const mockLang = { lang: 'en' as 'en' | 'ar' };
@@ -71,6 +73,7 @@ async function confirmBlock() {
 beforeEach(() => {
   jest.clearAllMocks();
   window.localStorage.clear();
+  document.cookie = 'aun_vb=; Max-Age=0; Path=/';
   mockAuth.user = null;
   mockLang.lang = 'en';
   api.fetchBlocks.mockResolvedValue([]);
@@ -116,7 +119,7 @@ describe('ViewerBlocksProvider', () => {
     expect(JSON.parse(window.localStorage.getItem(accountStorageKey('me'))!)[0].id).toBe('ch-a');
 
     await act(async () => { fireEvent.click(screen.getByTestId('block-toast-undo')); });
-    await waitFor(() => expect(api.removeBlock).toHaveBeenCalledWith('channel', 'ch-a'));
+    await waitFor(() => expect(api.removeBlock).toHaveBeenCalledWith('channel', 'ch-a', []));
 
     api.addBlock.mockResolvedValueOnce({ ok: false, error: 'limit' });
     fireEvent.click(screen.getByText('block a'));
@@ -143,6 +146,65 @@ describe('ViewerBlocksProvider', () => {
     mockAuth.user = { id: 'me' };
     show(<Feed />);
     await waitFor(() => expect(items()).toEqual(['v2']));
+  });
+});
+
+describe('ViewerBlocksProvider: nothing blocked is ever painted', () => {
+  const guestList = { userId: null, entries: [{ kind: 'channel' as const, id: 'ch-a', blockedAt: '' }] };
+
+  it('the server renders without what the viewer blocked (signed out: the device cookie; signed in: the account list)', () => {
+    expect(renderToString(<ViewerBlocksProvider initial={guestList}><Feed /></ViewerBlocksProvider>)).not.toContain('v1');
+    mockAuth.user = { id: 'me' };
+    const html = renderToString(<ViewerBlocksProvider initial={{ userId: 'me', entries: [{ kind: 'channel', id: 'ch-a', blockedAt: AT }] }}><Feed /></ViewerBlocksProvider>);
+    expect(html).not.toContain('v1');
+    expect(html).toContain('v2');
+    // Someone else's list (another account signed in since) is never used
+    expect(renderToString(<ViewerBlocksProvider initial={{ userId: 'other', entries: [{ kind: 'channel', id: 'ch-a', blockedAt: AT }] }}><Feed /></ViewerBlocksProvider>)).toContain('v1');
+  });
+
+  it('the first client render uses the same list, and the account list is not read again', async () => {
+    mockAuth.user = { id: 'me' };
+    const seen: string[][] = [];
+    function Spy() {
+      const { filter } = useViewerBlocks();
+      seen.push(filter([{ id: 'v1', channelId: 'ch-a' }, { id: 'v2', channelId: 'ch-b' }], (v) => ({ channelId: v.channelId })).map((v) => v.id));
+      return null;
+    }
+    render(<ViewerBlocksProvider initial={{ userId: 'me', entries: [{ kind: 'channel', id: 'ch-a', blockedAt: AT }] }}><Spy /></ViewerBlocksProvider>);
+    await waitFor(() => expect(window.localStorage.getItem(accountStorageKey('me'))).not.toBeNull());
+    expect(seen.every((ids) => ids.join() === 'v2')).toBe(true);
+    expect(api.fetchBlocks).not.toHaveBeenCalled();
+  });
+
+  it('signed out: mirrors the device list in the cookie the server renders from, and keeps at most what fits', async () => {
+    const first = show(<Feed />);
+    fireEvent.click(screen.getByText('block a'));
+    await confirmBlock();
+    await waitFor(() => expect(document.cookie).toContain('aun_vb=cch-a'));
+    first.unmount();
+
+    const full = Array.from({ length: MAX_GUEST_BLOCKS }, (_, i) => ({ kind: 'channel', id: `full-${i}`, blockedAt: AT }));
+    window.localStorage.setItem(GUEST_STORAGE_KEY, JSON.stringify(full));
+    document.cookie = 'aun_vb=; Max-Age=0; Path=/';
+    show(<Feed />);
+    fireEvent.click(screen.getByText('block a'));
+    await confirmBlock();
+    await waitFor(() => expect(screen.getByTestId('block-toast')).toHaveTextContent('You can block up to 50 on this device. Sign in to block more.'));
+  });
+});
+
+describe('ViewerBlocksProvider: subscriptions', () => {
+  it('signed in: says the block ends a subscription, and Undo subscribes again as the same identities', async () => {
+    mockAuth.user = { id: 'me' };
+    api.addBlock.mockResolvedValue({ ok: true, unsubscribed: ['me', 'my-channel'] });
+    show(<Feed />);
+    fireEvent.click(screen.getByText('block a'));
+    expect(await screen.findByText(VIEWER_BLOCKS_EN.confirmChannelBodySignedIn)).toBeInTheDocument();
+    await confirmBlock();
+    await waitFor(() => expect(screen.getByTestId('block-toast')).toHaveTextContent(VIEWER_BLOCKS_EN.blockedChannelUnsubscribed));
+    await act(async () => { fireEvent.click(screen.getByTestId('block-toast-undo')); });
+    await waitFor(() => expect(api.removeBlock).toHaveBeenCalledWith('channel', 'ch-a', ['me', 'my-channel']));
+    await waitFor(() => expect(items()).toEqual(['v1', 'v2']));
   });
 });
 
@@ -177,7 +239,7 @@ describe('Settings › Blocked channels', () => {
     expect(screen.queryByTestId('blocked-channels-device-note')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Unblock Channel A' }));
     await waitFor(() => expect(screen.getAllByTestId('blocked-channel')).toHaveLength(1));
-    expect(api.removeBlock).toHaveBeenCalledWith('channel', 'ch-a');
+    expect(api.removeBlock).toHaveBeenCalledWith('channel', 'ch-a', []);
   });
 
   it('signed out (ar): the device’s list, saying it is on this device only, and the empty state', async () => {

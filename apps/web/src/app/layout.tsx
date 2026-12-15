@@ -33,6 +33,7 @@ import { CookieSizeMonitor } from "@/components/CookieSizeMonitor";
 import { ActiveChannelWrapper } from "@/components/ActiveChannelWrapper";
 import { QueryProvider } from "@/providers/QueryProvider";
 import { ViewerBlocksProvider } from "@/components/viewer-blocks/ViewerBlocksProvider";
+import { initialViewerBlocks } from "@/lib/viewer-blocks/server";
 import { NONCE_HEADER } from "@/lib/security/nonce-header";
 import { PICKER_BEFORE_HYDRATION_SCRIPT } from "@/lib/forms/picker-before-hydration";
 import { TYPED_RECORDER_SCRIPT } from "@/lib/forms/keep-typed-before-hydration";
@@ -51,6 +52,7 @@ import { defaultSiteTheme, getSiteTheme } from "@/lib/theme/site-theme";
 import { CHANNEL_ROUTE_HEADER } from "@/lib/channel-url";
 import { channelBackdrop, channelDesignForRoute, type ChannelDesignForPage } from "@/lib/channel-design/server";
 import { forcedModeScript } from "@/lib/channel-design/render";
+import { GUEST_BLOCKS_SYNC_SCRIPT } from "@/lib/viewer-blocks/guest-sync-script";
 import { STATIC_FILE_HEADER } from "@/lib/http/static-file";
 import { MODE_MIGRATE_SCRIPT } from "@/lib/theme/color-mode";
 // The lantern street's tile variant, picked per request on the server (shared street module)
@@ -251,6 +253,8 @@ export default async function RootLayout({ children, }: Readonly<{ children: Rea
   const subject = await authenticated()
   const user = subject ? subject.properties : null;
   const reporting = await errorReportingContext();
+  // What the viewer blocked, so the page renders without it from the first paint (wiki AUN-VIEWER-BLOCKS)
+  const viewerBlocks = await initialViewerBlocks(user?.id ?? null);
   // A first visit (no valid choice stored) gets the consent bar in the server HTML, not after hydration (#1205)
   const consentPending = parseConsent((await cookies()).get(CONSENT_COOKIE)?.value) === null;
   // Lantern street: one of the theme's tile variants at random per request, in the server HTML so it
@@ -274,6 +278,8 @@ export default async function RootLayout({ children, }: Readonly<{ children: Rea
       data-fanous-street-variant={streetVariant}
       suppressHydrationWarning>
       <head>
+        {/* Signed out: blocks only in localStorage reach the cookie before anything paints (lib/viewer-blocks/guest-sync-script.ts) */}
+        {!user && <script nonce={nonce} dangerouslySetInnerHTML={{ __html: GUEST_BLOCKS_SYNC_SCRIPT }} />}
         {/* Light / Dark: an old saved "system" becomes the device's mode once (src/lib/theme/color-mode.ts) */}
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: MODE_MIGRATE_SCRIPT }} />
         {/* No third-party stylesheet or script in the critical path (wiki AUN-SEO, phase 4): icons are
@@ -312,7 +318,7 @@ export default async function RootLayout({ children, }: Readonly<{ children: Rea
               {channelDesign?.forcedMode && <script nonce={nonce} dangerouslySetInnerHTML={{ __html: forcedModeScript(channelDesign.forcedMode) }} />}
               <MultiAccountProvider>
                 <AuthProvider>
-                  <ViewerBlocksProvider>
+                  <ViewerBlocksProvider initial={viewerBlocks}>
                   <ActiveChannelWrapper>
                     <WebSocketProvider user={user}>
                       <TranslationSyncProvider>
