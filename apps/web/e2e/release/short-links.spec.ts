@@ -102,8 +102,11 @@ test.describe('short links', () => {
       const postCard = page.locator(`#post-${postId}`);
       await expect(postCard).toBeVisible({ timeout: 30000 });
       await expect(postCard).toContainText(`Short link post ${locale}`);
-      // The post's own Share copies the same short link
-      await postCard.getByTestId('post-share-button').click();
+      // The post's own Share copies the same short link. It is disabled until the page has hydrated
+      // (a click before that did nothing): wait for that, the real readiness signal, then press it
+      const postShare = postCard.getByTestId('post-share-button');
+      await expect(postShare).toBeEnabled({ timeout: 30000 });
+      await postShare.click();
       await postCard.getByTestId('post-share-copy-link').click();
       await expect.poll(() => lastCopied(page)).toBe(postLink);
     });

@@ -31,6 +31,14 @@ on:
         description: 'Regenerate the web visual snapshot baselines (apps/web/e2e/visual) and upload them as an artifact to commit'
         type: boolean
         default: false
+      repeat_spec:
+        description: 'Prove a flake fixed: run only this release spec (e2e/release/<name>.spec.ts) in the release suite jobs, repeat_each times, no retries'
+        type: string
+        default: ''
+      repeat_each:
+        description: 'How many times to run repeat_spec (1-50)'
+        type: string
+        default: '20'
   workflow_call:
 
 permissions:
@@ -186,6 +194,14 @@ jobs:
           export E2E_RUN_USERS_FILE="$RUNNER_TEMP/run-users.txt" E2E_RUN_USER_IDS_FILE="$RUNNER_TEMP/run-user-ids.txt"
           # The PR's own code runs here: none of the "not deployed on QA yet" pull-request skips apply
           export GITHUB_EVENT_NAME=local-stack
+          # workflow_dispatch repeat_spec/repeat_each: only that spec, N times, no retries (a shard
+          # or project without it passes); inputs come in through env and are checked first
+          REPEAT=()
+          if [ -n "$E2E_REPEAT_SPEC" ]; then
+            [[ "$E2E_REPEAT_SPEC" =~ ^e2e/release/[A-Za-z0-9._-]+\.spec\.ts$ ]] || { echo "::error::repeat_spec must be e2e/release/<name>.spec.ts"; exit 1; }
+            [[ "$E2E_REPEAT_EACH" =~ ^[0-9]+$ ]] && [ "$E2E_REPEAT_EACH" -ge 1 ] && [ "$E2E_REPEAT_EACH" -le 50 ] || { echo "::error::repeat_each must be 1-50"; exit 1; }
+            REPEAT=("$E2E_REPEAT_SPEC" --repeat-each="$E2E_REPEAT_EACH" --retries=0 --pass-with-no-tests)
+          fi
           if [ "${{ matrix.project }}" = "webkit" ]; then
             # WebKit runs from a standalone, newer Playwright (only its browser build changes; every
             # other project stays on apps/web's pinned version): Playwright 1.56.1's WebKit
@@ -201,15 +217,17 @@ jobs:
             cp playwright.release.config.ts "$SUITE/"
             (cd "$SUITE" && npm init -y > /dev/null && npm install --no-audit --no-fund "@playwright/test@$PLAYWRIGHT_WEBKIT_VERSION" && npx playwright install --with-deps webkit)
             code=0
-            (cd "$SUITE" && npx playwright test -c playwright.release.config.ts --project=webkit --shard="${{ matrix.shard }}") || code=$?
+            (cd "$SUITE" && npx playwright test -c playwright.release.config.ts --project=webkit --shard="${{ matrix.shard }}" "${REPEAT[@]}") || code=$?
             rm -rf test-results release-report
             cp -R "$SUITE/test-results" test-results 2>/dev/null || true
             cp -R "$SUITE/release-report" release-report 2>/dev/null || true
             exit $code
           fi
-          pnpm exec playwright test -c playwright.release.config.ts --project="${{ matrix.project }}" --shard="${{ matrix.shard }}"
+          pnpm exec playwright test -c playwright.release.config.ts --project="${{ matrix.project }}" --shard="${{ matrix.shard }}" "${REPEAT[@]}"
         env:
           CI: 'true'
+          E2E_REPEAT_SPEC: ${{ github.event_name == 'workflow_dispatch' && inputs.repeat_spec || '' }}
+          E2E_REPEAT_EACH: ${{ github.event_name == 'workflow_dispatch' && inputs.repeat_each || '' }}
           E2E_ENV: local
           # The stack listens on 127.0.0.1: never let Node try ::1 for "localhost" first
           NODE_OPTIONS: --dns-result-order=ipv4first
