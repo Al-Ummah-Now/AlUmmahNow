@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { htmlImages, jpegSize, jsonImageUrls, jsonLdImages, judge, metaImages, sharedCacheable, signedUrlsInHtml, stableShareKind, thumbnailCheck, tokenOf } from '../thumbnail-check.ts';
+import { readFileSync } from 'node:fs';
+import { CARD_VERSION, CRAWLER_UA, htmlImages, jpegSize, jsonImageUrls, jsonLdImages, judge, metaImages, sharedCacheable, signedUrlsInHtml, stableShareKind, thumbnailCheck, tokenOf } from '../thumbnail-check.ts';
 
 const ID = '0174501b-cbc9-41b4-b386-93f9bb8429a7';
 const NOW = 1_794_500_000;
@@ -87,11 +88,36 @@ describe('share cards (#1442): /og/v|c|i on the web origin are stable share imag
 		assert.equal(stableShareKind(file(NOW + 3600), WEB), null);
 		assert.equal(stableShareKind('not a url', WEB), null);
 	});
+
+	it('accepts the card version the web puts on its cards (#2561), and nothing else in the query', () => {
+		assert.equal(stableShareKind(`${WEB}/og/v/${ID}.jpg?v=ngs7fm`, WEB), 'card');
+		assert.equal(stableShareKind(`${WEB}/og/c/c1.jpg?v=1a2b3c&lang=ar`, WEB), 'card');
+		assert.equal(stableShareKind(`${WEB}/og/c/c1.jpg?lang=ar&v=1a2b3c`, WEB), 'card');
+		// Not a version: too long, upper case, empty, a token or anything else
+		assert.equal(stableShareKind(`${WEB}/og/v/${ID}.jpg?v=abcdefghijklmn`, WEB), null);
+		assert.equal(stableShareKind(`${WEB}/og/v/${ID}.jpg?v=ABC`, WEB), null);
+		assert.equal(stableShareKind(`${WEB}/og/v/${ID}.jpg?v=`, WEB), null);
+		assert.equal(stableShareKind(`${WEB}/og/v/${ID}.jpg?v=a&v=b`, WEB), null);
+		assert.equal(stableShareKind(`${WEB}/og/v/${ID}.jpg?v=abc&token=t`, WEB), null);
+		assert.equal(stableShareKind(`${WEB}/og/v/${ID}.jpg?v=abc&expires=1`, WEB), null);
+		assert.equal(stableShareKind(`${WEB}/og/v/${ID}.jpg?lang=en`, WEB), null);
+		// The picture card has no version; /thumb takes no query
+		assert.equal(stableShareKind(`${WEB}/og/i/aHR0cHM6Ly9h.jpg?v=abc`, WEB), null);
+		assert.equal(stableShareKind(`${WEB}/thumb/${ID}.jpg?v=abc`, WEB), null);
+	});
+
+	it("keeps the web's card version pattern (apps/web/src/lib/share-card/layout.ts)", () => {
+		const layout = readFileSync(new URL('../../../apps/web/src/lib/share-card/layout.ts', import.meta.url), 'utf8');
+		const web = /export const CARD_VERSION = (\/.+\/);/.exec(layout)?.[1];
+		assert.equal(web, String(CARD_VERSION), 'the web changed its card version; update CARD_VERSION in thumbnail-check.ts');
+		assert.match(layout, /\?v=\$\{version\}/, 'the video card URL still carries ?v=');
+	});
 });
 
 describe('thumbnail check: end to end with a fake site', () => {
 	const stable = `https://videos.alummahnow.net/thumb/${ID}.jpg`;
-	const card = `https://videos.alummahnow.net/og/v/${ID}.jpg`;
+	// As the web shares it since #2561: versioned, so previewers fetch a new card when the thumbnail changes
+	const card = `https://videos.alummahnow.net/og/v/${ID}.jpg?v=ngs7fm`;
 	const site = (overrides: Record<string, () => Response> = {}) =>
 		(async (input: string | URL | Request) => {
 			const url = String(input);
@@ -130,11 +156,12 @@ describe('thumbnail check: end to end with a fake site', () => {
 		const seen: string[] = [];
 		const base = site();
 		const spy = (async (input: string | URL | Request, init?: RequestInit) => {
-			if (String(input).includes('/og/')) seen.push(new Headers(init?.headers).get('user-agent') ?? '');
+			if (String(input).includes('/og/')) seen.push(`${String(input)} ${new Headers(init?.headers).get('user-agent') ?? ''}`);
 			return base(input, init);
 		}) as typeof fetch;
 		await thumbnailCheck('production', { fetch: spy, now: () => NOW * 1000 }, { strictStored: false });
-		assert.ok(seen.length >= 1 && seen.every((ua) => ua.startsWith('facebookexternalhit')));
+		// The card is fetched as shared, version included, as a crawler
+		assert.deepEqual(seen, [`${card} ${CRAWLER_UA}`]);
 		for (const bad of [
 			() => new Response(jpeg(1280, 720), { status: 200, headers: { 'content-type': 'image/jpeg' } }),
 			() => new Response('png', { status: 200, headers: { 'content-type': 'image/png' } }),
