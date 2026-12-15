@@ -18,6 +18,11 @@ import {
 	retryDelayMs,
 	layoutOf,
 	containerUsage,
+	ladderMaxrates,
+	todayRow,
+	todayCounts,
+	todayPublic,
+	renderTodayHtml,
 	singleFileFits,
 	singleFileLimitSeconds,
 	uploadListOps,
@@ -238,4 +243,39 @@ test('containers: Cloudflare usage gives awake seconds (memory over 12 GiB) and 
 	assert.ok(Math.abs(u.usd - expected) < 1e-12);
 	assert.ok(Math.abs(u.ratePerSecond - expected / 3600) < 1e-15);
 	assert.equal(containerUsage([], [], { vcpuS: 1, gibS: 1, gbDiskS: 1, egressGb: 1 }), null);
+});
+
+test("today: ladder by the source's short side, as ladder.mjs ladderFor", () => {
+	assert.deepEqual(ladderMaxrates(1920, 1080), [800_000, 2_800_000, 5_000_000]);
+	assert.deepEqual(ladderMaxrates(1916, 1076), [800_000, 2_800_000, 5_000_000]);
+	assert.deepEqual(ladderMaxrates(1280, 720), [800_000, 2_800_000]);
+	assert.deepEqual(ladderMaxrates(720, 1280), [800_000, 2_800_000]);
+	assert.deepEqual(ladderMaxrates(320, 240), [800_000]);
+	assert.deepEqual(ladderMaxrates(0, 0), []);
+});
+
+test("today: state, path and layout (final once done, the ladder's rule before), counts and a cursor", () => {
+	const rungs = [{ name: '360p', maxrate: 800_000, segments: 1300, bytes: 1e8 }, { name: '1080p', maxrate: 5_000_000, segments: 1300, bytes: 3e9 }];
+	const at = '2026-12-15T12:00:00Z';
+	const done = { id: 'vid-done-1', job: { status: 'ready', attempts: 1, queued_at: at, objects: 2610, duration_seconds: 7800 }, original: { bytes: 1, parts: 3, completed_at: at }, record: { title: 'SECRET-TITLE', r2: { status: 'ready', result: { objects: 2610, durationSeconds: 7800, rungs, source: { width: 1920, height: 1080 } } } } };
+	const pre = { id: 'p', job: { status: 'transcoding', attempts: 1, queued_at: at }, record: { duration: 600, r2: { status: 'transcoding', prebuilt: { stagingId: 's', rungs: ['360p', '720p'] } } } };
+	const up = { id: 'u', record: { duration: 0 } };
+	const long = { id: 'l', job: { status: 'queued', attempts: 1, queued_at: at }, record: { duration: 9000, r2: { status: 'queued', result: { source: { width: 1920, height: 1080 } } } } };
+	const failed = { id: 'f', job: { status: 'failed', attempts: 2, queued_at: at }, record: { r2: { status: 'failed', error: 'decode error' } } };
+	const rows = [done, pre, up, long, failed].map((v) => todayRow(v as any, cost(v as any), at));
+	const [d, p, u, l, f] = rows;
+	assert.deepEqual([d!.state, d!.layout, d!.layoutFinal, d!.path, d!.sourceHeight, d!.topRung], ['done', 'segments', true, 'transcode', 1080, '1080p']);
+	assert.deepEqual([p!.state, p!.path, p!.layout, p!.layoutFinal, p!.topRung], ['running', 'pre-encoded, verifying', 'single-file', false, '720p']);
+	assert.deepEqual([u!.state, u!.path, u!.layout], ['uploading', 'not started', 'unknown']);
+	assert.deepEqual([l!.state, l!.layout], ['queued', 'segments']);
+	assert.deepEqual([f!.state, f!.error, f!.attempts], ['failed', 'decode error', 2]);
+	assert.equal(d!.classAPuts, 2610 + 4 + uploadListOps(3));
+	const c = todayCounts(rows);
+	assert.deepEqual([c.videos, c.singleFile, c.segments, c.processing, c.failed, c.expectedSingleFile, c.expectedSegments, c.expectedUnknown, c.preEncoded], [5, 0, 1, 3, 1, 1, 1, 1, 1]);
+	const t = { since: '2026-12-14T12:00:00.000Z', until: '2026-12-15T13:00:00.000Z', nextSince: at, counts: c, rows };
+	const pub = todayPublic(t);
+	assert.ok(pub.includes('single-file: 0') && pub.includes('segments: 1') && pub.includes('still processing: 3'));
+	assert.ok(!pub.includes('SECRET') && !pub.includes('vid-done-1'));
+	const html = renderTodayHtml('production', { ...t, rows: [{ ...d!, title: '<script>alert(1)</script>' }] }, []);
+	assert.ok(!html.includes('<script>alert') && html.includes('--since 2026-12-15T12:00:00Z'));
 });

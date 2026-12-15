@@ -3,7 +3,11 @@
  * channel, and how much of Cloudflare's own media bill that explains.
  *
  *   CLOUDFLARE_API_TOKEN=… CLOUDFLARE_ACCOUNT_ID=… node --experimental-strip-types scripts/ops/upload-costs.ts \
- *     --env production [--days 30] [--out <folder>]
+ *     --env production [--days 30] [--out <folder>] [--since <ISO time>] [--only today]
+ *
+ * Today's uploads: every video created (search_videos.created_at), queued or uploaded since --since (default the
+ * last 24 h) with its state, path, layout and Class A so far; the report gives the next --since, so a re-run lists
+ * only later uploads. --only today reads just that (minutes, not the full window) into today.*.sealed.json.
  *
  * Videos in the window: every media_jobs row queued in it (idx_media_jobs_queued) and every kept original
  * completed in it (idx_media_originals_due), plus the items of Bunny → R2 backfill runs touched in it. Per video:
@@ -81,7 +85,12 @@ export const BATCH_SQL = {
 	search: (m: string) => `SELECT id AS video_id, channel_id, json_extract(payload, '$.title') AS title FROM search_videos WHERE id IN (${m}) LIMIT 200`,
 };
 
-export const ALL_SQL = [JOBS_IN_WINDOW_SQL, ORIGINALS_IN_WINDOW_SQL, ORIGINALS_DELETED_IN_WINDOW_SQL, BACKFILL_RUNS_SQL, BACKFILL_ITEMS_SQL, DELIVERY_DAILY_SQL, ...Object.values(BATCH_SQL).map((f) => f('?1'))];
+/** Today's uploads: every video created, queued or uploaded since the cursor (search created_at is ms; indexed columns only). */
+export const TODAY_CREATED_SQL = `SELECT id AS video_id, created_at FROM search_videos WHERE created_at >= ?1 ORDER BY created_at DESC LIMIT 5000`;
+export const TODAY_JOBS_SQL = `SELECT video_id, queued_at FROM media_jobs WHERE queued_at >= ?1 ORDER BY queued_at DESC LIMIT 5000`;
+export const TODAY_ORIGINALS_SQL = `SELECT video_id, completed_at FROM media_originals WHERE completed_at >= ?1 LIMIT 5000`;
+
+export const ALL_SQL = [TODAY_CREATED_SQL, TODAY_JOBS_SQL, TODAY_ORIGINALS_SQL, JOBS_IN_WINDOW_SQL, ORIGINALS_IN_WINDOW_SQL, ORIGINALS_DELETED_IN_WINDOW_SQL, BACKFILL_RUNS_SQL, BACKFILL_ITEMS_SQL, DELIVERY_DAILY_SQL, ...Object.values(BATCH_SQL).map((f) => f('?1'))];
 
 // ---------------------------------------------------------------------------
 // The model (pure, tested)
@@ -132,6 +141,10 @@ export interface VideoInput {
 export interface RecordR2 {
 	status?: string;
 	readyAt?: string;
+	queuedAt?: string;
+	error?: string;
+	/** Rung progress of the running attempt */
+	rungs?: { name: string; state?: string }[];
 	/** The pre-encoded upload the job carried (D11), while staged */
 	prebuilt?: { stagingId?: string; rungs?: string[] };
 	result?: {
@@ -140,6 +153,7 @@ export interface RecordR2 {
 		durationSeconds?: number;
 		rungs?: { name: string; maxrate?: number; bytes?: number; segments?: number }[];
 		prebuilt?: { used: boolean; reason?: string };
+		source?: { width?: number; height?: number; durationSeconds?: number };
 	};
 }
 
@@ -671,6 +685,20 @@ export const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({
 const SERIES_LIGHT = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2'];
 const SERIES_DARK = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef'];
 
+/** The report pages' styles (light and dark). */
+const PAGE_CSS = `:root{color-scheme:light;--bg:#fafafa;--card:#fff;--tx:#191919;--tx2:#666;--ln:#e4e4e4;${SERIES_LIGHT.map((c, i) => `--s${i + 1}:${c}`).join(';')}}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#111;--card:#191919;--tx:#efefef;--tx2:#9c9c9c;--ln:#2c2c2c;${SERIES_DARK.map((c, i) => `--s${i + 1}:${c}`).join(';')}}}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1500px;margin:0 auto;padding:24px}h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:28px 0 8px}
+.sub{color:var(--tx2);margin:0 0 18px}.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.tile{background:var(--card);border:1px solid var(--ln);border-radius:10px;padding:12px 14px}.tile .l{color:var(--tx2);font-size:12px}.tile .v{font-size:24px;font-weight:600}.tile .d{color:var(--tx2);font-size:12px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;margin:10px 0}.key{display:inline-flex;align-items:center;gap:6px}.key i{width:12px;height:12px;border-radius:3px;display:inline-block}.key small{color:var(--tx2)}
+table{border-collapse:collapse;width:100%;background:var(--card);border:1px solid var(--ln);border-radius:10px;font-size:12.5px}
+th,td{padding:5px 8px;border-bottom:1px solid var(--ln);text-align:left;vertical-align:top}.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.b{font-weight:600}
+thead th{position:sticky;top:0;background:var(--card);z-index:1;font-size:11.5px;color:var(--tx2)}tr.ch th{background:color-mix(in srgb,var(--card) 90%,var(--tx) 10%);font-size:13px}
+tr.ch th span{font-weight:700}tr.ch small,.id{color:var(--tx2);font-size:11px}.t{max-width:380px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+svg.bar{vertical-align:middle;margin-left:10px}.nw{white-space:nowrap}.wrap{overflow-x:auto}ul.notes{color:var(--tx2)}`;
+
 /** One stacked horizontal bar (components of `parts`), widths against `max`. */
 function stackedBar(parts: Record<Component, number>, max: number, width = 420): string {
 	let x = 0;
@@ -760,7 +788,7 @@ ${rows.map((x) => `<tr><td class="nw">${esc(x.bucket)}</td><td>${esc(x.env)}</td
 </tbody></table></div>`;
 }
 
-export function renderHtml(r: { env: EnvName; days: number; since: string; until: string; generatedAt: string; summary: Summary; channels: ChannelTotal[]; videos: VideoCost[]; reconciliation: Reconciliation; ratesSource: string; errors: string[]; layout?: LayoutStats; r2Ops?: R2OpsRow[] | null; mediaBuckets?: string[]; classAPerMillion?: number }): string {
+export function renderHtml(r: { env: EnvName; days: number; since: string; until: string; generatedAt: string; summary: Summary; channels: ChannelTotal[]; videos: VideoCost[]; reconciliation: Reconciliation; ratesSource: string; errors: string[]; layout?: LayoutStats; r2Ops?: R2OpsRow[] | null; mediaBuckets?: string[]; classAPerMillion?: number; today?: TodayReport | null }): string {
 	const s = r.summary;
 	const maxChannel = r.channels.reduce((m, c) => Math.max(m, c.total), 0);
 	const byId = new Map(r.videos.map((v) => [v.id, v]));
@@ -796,18 +824,7 @@ ${vids}</tbody>`;
 	const cfRows = cf
 		? cf.lines.map((l) => `<tr><td>${esc(l.product)}</td><td>${esc(l.resource)}</td><td>${esc(l.usage)}</td><td class="n">${esc(usd(l.usd))}</td></tr>`).join('')
 		: '';
-	const css = `:root{color-scheme:light;--bg:#fafafa;--card:#fff;--tx:#191919;--tx2:#666;--ln:#e4e4e4;${SERIES_LIGHT.map((c, i) => `--s${i + 1}:${c}`).join(';')}}
-@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#111;--card:#191919;--tx:#efefef;--tx2:#9c9c9c;--ln:#2c2c2c;${SERIES_DARK.map((c, i) => `--s${i + 1}:${c}`).join(';')}}}
-body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
-main{max-width:1500px;margin:0 auto;padding:24px}h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:28px 0 8px}
-.sub{color:var(--tx2);margin:0 0 18px}.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
-.tile{background:var(--card);border:1px solid var(--ln);border-radius:10px;padding:12px 14px}.tile .l{color:var(--tx2);font-size:12px}.tile .v{font-size:24px;font-weight:600}.tile .d{color:var(--tx2);font-size:12px}
-.legend{display:flex;flex-wrap:wrap;gap:6px 18px;margin:10px 0}.key{display:inline-flex;align-items:center;gap:6px}.key i{width:12px;height:12px;border-radius:3px;display:inline-block}.key small{color:var(--tx2)}
-table{border-collapse:collapse;width:100%;background:var(--card);border:1px solid var(--ln);border-radius:10px;font-size:12.5px}
-th,td{padding:5px 8px;border-bottom:1px solid var(--ln);text-align:left;vertical-align:top}.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.b{font-weight:600}
-thead th{position:sticky;top:0;background:var(--card);z-index:1;font-size:11.5px;color:var(--tx2)}tr.ch th{background:color-mix(in srgb,var(--card) 90%,var(--tx) 10%);font-size:13px}
-tr.ch th span{font-weight:700}tr.ch small,.id{color:var(--tx2);font-size:11px}.t{max-width:380px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-svg.bar{vertical-align:middle;margin-left:10px}.nw{white-space:nowrap}.wrap{overflow-x:auto}ul.notes{color:var(--tx2)}`;
+	const css = PAGE_CSS;
 	const chart = `<svg width="100%" viewBox="0 0 900 28" role="img" aria-label="Share by component">${(() => {
 		let x = 0;
 		return COMPONENTS.map((c, i) => {
@@ -837,6 +854,7 @@ ${rec.containers ? `<tr><td>Containers, Cloudflare (${esc(rec.containers.usage.a
 </tbody></table><p class="sub">${esc(rec.note)}</p>
 ${cfRows ? `<details><summary>Cloudflare lines</summary><table><thead><tr><th>Product</th><th>Resource</th><th>Usage</th><th class="n">USD</th></tr></thead><tbody>${cfRows}</tbody></table></details>` : ''}
 ${r.layout ? classASection({ videos: r.videos, layout: r.layout, r2Ops: r.r2Ops ?? null, env: r.env, mediaBuckets: r.mediaBuckets ?? bucketsFor(r.env).media, classAPerMillion: r.classAPerMillion ?? 4.5 }) : ''}
+${r.today ? todaySection(r.today) : ''}
 ${r.layout ? layoutSection(r.layout, (n) => (n / 1e6) * (r.classAPerMillion ?? 4.5)) : ''}
 ${notUploadsSection(r.r2Ops ?? null, r.mediaBuckets ?? bucketsFor(r.env).media, r.classAPerMillion ?? 4.5)}
 <h2>Per channel, then per video (newest first)</h2>
@@ -879,6 +897,191 @@ export function publicSummary(r: { env: EnvName; days: number; summary: Summary;
 		`- ${r.sealed ? 'per-video report sealed in the artifact (open with scripts/ops/open-report.ts)' : 'no --out: per-video report dropped'}`,
 	];
 	return out.join('\n') + '\n';
+}
+
+// ---------------------------------------------------------------------------
+// Today's uploads (videos created since a cursor, default the last 24 h)
+// ---------------------------------------------------------------------------
+
+/** ladder.mjs RUNGS (name, short side, maxrate). */
+export const LADDER = [
+	{ name: '360p', short: 360, maxrate: 800_000 },
+	{ name: '720p', short: 720, maxrate: 2_800_000 },
+	{ name: '1080p', short: 1080, maxrate: 5_000_000 },
+];
+/** Maxrates of the ladder a source of this size gets (by its short side). */
+export function ladderMaxrates(width: number, height: number): number[] {
+	if (!(width > 0 && height > 0)) return [];
+	// ladder.mjs ladderFor: rungs up to the short side, a few pixels tolerated; 360p at least
+	const fit = LADDER.filter((r) => r.short <= Math.min(width, height) + 8);
+	return (fit.length ? fit : [LADDER[0]!]).map((r) => r.maxrate);
+}
+const maxrateOfRung = (name: string) => LADDER.find((r) => r.name === name)?.maxrate ?? 0;
+
+export type TodayState = 'uploading' | 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
+export type TodayPath = 'transcode' | 'pre-encoded' | 'pre-encoded, verifying' | 'transcode (pre-encode rejected)' | 'not started';
+
+export interface TodayRow {
+	id: string;
+	title: string;
+	channelName: string;
+	createdAt: string;
+	durationSeconds: number;
+	sourceHeight: number;
+	sourceWidth: number;
+	path: TodayPath;
+	prebuiltReason: string;
+	state: TodayState;
+	/** Published layout once done; while processing the layout the ladder's rule will pick (when the size is known) */
+	layout: Layout;
+	layoutFinal: boolean;
+	topRung: string;
+	objects: number;
+	classAPuts: number;
+	attempts: number;
+	error: string;
+}
+
+export function todayState(v: VideoInput): TodayState {
+	const st = v.job?.status ?? v.record?.r2?.status ?? '';
+	if (st === 'ready') return 'done';
+	if (st === 'failed') return 'failed';
+	if (st === 'cancelled') return 'cancelled';
+	if (st === 'transcoding' || st === 'running') return 'running';
+	if (st === 'queued') return 'queued';
+	return 'uploading';
+}
+
+export function todayRow(v: VideoInput, cost: VideoCost, createdAt: string): TodayRow {
+	const r2 = v.record?.r2;
+	const src = r2?.result?.source;
+	const state = todayState(v);
+	const pre = r2?.result?.prebuilt;
+	const path: TodayPath = pre ? (pre.used ? 'pre-encoded' : 'transcode (pre-encode rejected)') : r2?.prebuilt ? (state === 'done' ? 'pre-encoded' : 'pre-encoded, verifying') : state === 'uploading' ? 'not started' : 'transcode';
+	const width = num(src?.width);
+	const height = num(src?.height);
+	let layout: Layout = cost.layout;
+	let topRung = (r2?.result?.rungs ?? []).map((x) => x.name).sort((a, b) => maxrateOfRung(b) - maxrateOfRung(a))[0] ?? '';
+	const layoutFinal = state === 'done' && layout !== 'unknown';
+	if (!layoutFinal) {
+		// Not published yet: the ladder's rule for the staged rungs (pre-encoded) or the source size, else unknown
+		const staged = (r2?.prebuilt?.rungs ?? []).map(maxrateOfRung).filter((x) => x > 0);
+		const maxrates = staged.length ? staged : ladderMaxrates(width, height);
+		const d = cost.durationSeconds || num(src?.durationSeconds);
+		layout = maxrates.length && d > 0 ? (singleFileFits(d, maxrates) ? 'single-file' : 'segments') : 'unknown';
+		if (maxrates.length) topRung = LADDER.find((x) => x.maxrate === Math.max(...maxrates))?.name ?? topRung;
+	}
+	const failure = r2?.error ?? '';
+	return {
+		id: v.id,
+		title: cost.title,
+		channelName: cost.channelName,
+		createdAt,
+		durationSeconds: cost.durationSeconds || num(src?.durationSeconds),
+		sourceHeight: height,
+		sourceWidth: width,
+		path,
+		prebuiltReason: pre && !pre.used ? String(pre.reason ?? '') : '',
+		state,
+		layout,
+		layoutFinal,
+		topRung,
+		objects: num(v.job?.objects) || num(r2?.result?.objects),
+		classAPuts: cost.objectsWritten,
+		attempts: cost.attempts,
+		error: state === 'failed' ? String(failure).slice(0, 200) : '',
+	};
+}
+
+export interface TodayCounts {
+	videos: number;
+	singleFile: number;
+	segments: number;
+	processing: number;
+	failed: number;
+	/** Of the processing ones, what the ladder's rule will pick */
+	expectedSingleFile: number;
+	expectedSegments: number;
+	expectedUnknown: number;
+	preEncoded: number;
+	classAPuts: number;
+}
+
+export function todayCounts(rows: TodayRow[]): TodayCounts {
+	const done = rows.filter((r) => r.state === 'done');
+	const processing = rows.filter((r) => r.state === 'uploading' || r.state === 'queued' || r.state === 'running');
+	return {
+		videos: rows.length,
+		singleFile: done.filter((r) => r.layout === 'single-file').length,
+		segments: done.filter((r) => r.layout === 'segments').length,
+		processing: processing.length,
+		failed: rows.filter((r) => r.state === 'failed' || r.state === 'cancelled').length,
+		expectedSingleFile: processing.filter((r) => r.layout === 'single-file').length,
+		expectedSegments: processing.filter((r) => r.layout === 'segments').length,
+		expectedUnknown: processing.filter((r) => r.layout === 'unknown').length,
+		preEncoded: rows.filter((r) => r.path.startsWith('pre-encoded')).length,
+		classAPuts: rows.reduce((n, r) => n + r.classAPuts, 0),
+	};
+}
+
+export interface TodayReport {
+	since: string;
+	until: string;
+	/** Pass as --since on the next run to list only later uploads */
+	nextSince: string;
+	counts: TodayCounts;
+	rows: TodayRow[];
+}
+
+/** The public lines (counts only, no ids or titles). */
+export function todayPublic(t: TodayReport): string {
+	const c = t.counts;
+	return [
+		`# Today's uploads since ${t.since}`,
+		'',
+		`- videos: ${c.videos}`,
+		`- single-file: ${c.singleFile}`,
+		`- segments: ${c.segments}`,
+		`- still processing: ${c.processing} (expected: ${c.expectedSingleFile} single-file, ${c.expectedSegments} segments, ${c.expectedUnknown} not known yet)`,
+		`- failed or cancelled: ${c.failed}`,
+		`- pre-encoded (Studio): ${c.preEncoded}`,
+		`- Class A PUTs so far: ${c.classAPuts}`,
+		`- next cursor (--since): ${t.nextSince}`,
+	].join('\n') + '\n';
+}
+
+export function todaySection(t: TodayReport): string {
+	const c = t.counts;
+	const order: Record<TodayState, number> = { running: 0, queued: 1, uploading: 2, failed: 3, cancelled: 4, done: 5 };
+	const rows = [...t.rows].sort((a, b) => order[a.state] - order[b.state] || b.createdAt.localeCompare(a.createdAt));
+	const tiles = [
+		['Single file', String(c.singleFile), 'done, one stream.mp4 per rendition'],
+		['Segments', String(c.segments), 'done, init_* + seg_* per rendition'],
+		['Still processing', String(c.processing), `expected ${c.expectedSingleFile} single-file · ${c.expectedSegments} segments · ${c.expectedUnknown} not known yet`],
+		['Failed', String(c.failed), `${c.videos} videos in all · ${fmt(c.classAPuts)} Class A PUTs so far`],
+	];
+	const body = rows
+		.map((r) => `<tr><td><div class="t">${esc(r.title || '(untitled)')}</div><div class="id">${esc(r.id)} · ${esc(r.channelName)} · ${esc(r.createdAt.slice(0, 16).replace('T', ' '))}Z</div></td>
+<td class="n">${r.durationSeconds ? esc(hms(r.durationSeconds)) : '–'}</td><td class="n">${r.sourceHeight ? `${r.sourceWidth}×${r.sourceHeight}` : '–'}</td>
+<td class="nw">${esc(r.path)}${r.prebuiltReason ? `<div class="id">${esc(r.prebuiltReason)}</div>` : ''}</td>
+<td class="nw">${r.layout === 'unknown' ? '–' : esc(r.layout === 'single-file' ? 'single file (stream.mp4)' : 'segments (init_*/seg_*)')}${r.layoutFinal || r.layout === 'unknown' ? '' : ' <small>(expected)</small>'}${r.topRung ? `<div class="id">top ${esc(r.topRung)}</div>` : ''}</td>
+<td class="n">${esc(fmt(r.objects))}</td><td class="n">${esc(fmt(r.classAPuts))}</td>
+<td class="nw b">${esc(r.state)}${r.attempts > 1 ? ` <small>×${r.attempts}</small>` : ''}${r.error ? `<div class="id">${esc(r.error)}</div>` : ''}</td></tr>`)
+		.join('\n');
+	return `<h2>Today's uploads (created since ${esc(t.since.slice(0, 16).replace('T', ' '))}Z)</h2>
+<section class="tiles">${tiles.map(([l, v, d]) => `<div class="tile"><div class="l">${esc(l)}</div><div class="v">${esc(v)}</div><div class="d">${esc(d)}</div></div>`).join('')}</section>
+<p class="sub" style="margin-top:8px">Next run: pass <code>--since ${esc(t.nextSince)}</code> (workflow input <code>since</code>) to list only later uploads. "Expected" is the ladder's rule (ladder.mjs singleFileFits) for the source size or the staged pre-encoded rungs; the layout is final once done.</p>
+<div class="wrap"><table><thead><tr><th>Video</th><th class="n">Length</th><th class="n">Source</th><th>Path</th><th>Layout</th><th class="n">Objects</th><th class="n">Class A PUTs so far</th><th>State</th></tr></thead>
+<tbody>${body || '<tr><td colspan="8">No uploads in this window.</td></tr>'}</tbody></table></div>`;
+}
+
+export function renderTodayHtml(env: EnvName, t: TodayReport, errors: string[]): string {
+	return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Today's uploads, ${esc(env)}</title><style>${PAGE_CSS}</style></head><body><main>
+<h1>Today's uploads, ${esc(env)}</h1><p class="sub">Generated ${esc(t.until)} · read only, sealed</p>
+${todaySection(t)}
+${errors.length ? `<h2>Reads that failed</h2><ul class="notes">${errors.map((e) => `<li>${esc(e)}</li>`).join('')}</ul>` : ''}
+</main></body></html>
+`;
 }
 
 // ---------------------------------------------------------------------------
@@ -974,6 +1177,73 @@ async function main() {
 			return null;
 		}
 	};
+
+	// Today's uploads: every video created, queued or uploaded since the cursor (default the last 24 h)
+	const pool = async <T>(items: T[], n: number, f: (x: T) => Promise<void>) => {
+		let i = 0;
+		await Promise.all(Array.from({ length: n }, async () => {
+			while (i < items.length) await f(items[i++]!);
+		}));
+	};
+	const sinceArg = arg('since', '');
+	if (sinceArg && !Number.isFinite(Date.parse(sinceArg))) throw new Error('--since must be an ISO time');
+	const todaySince = sinceArg ? new Date(Date.parse(sinceArg)) : new Date(until.getTime() - DAY_MS);
+	const collectToday = async (): Promise<TodayReport> => {
+		const created = new Map<string, string>();
+		const iso = todaySince.toISOString();
+		const note = (id: string, raw: unknown) => {
+			const ms = typeof raw === 'number' ? raw : Date.parse(String(raw ?? ''));
+			const at = Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : iso;
+			const prev = created.get(id);
+			if (!prev || at < prev) created.set(id, at);
+		};
+		for (const r of await safe('today: created', () => d1(TODAY_CREATED_SQL, [todaySince.getTime()]), [])) note(String(r.video_id), num(r.created_at));
+		for (const r of await safe('today: queued', () => d1(TODAY_JOBS_SQL, [iso]), [])) note(String(r.video_id), r.queued_at);
+		for (const r of await safe('today: uploaded', () => d1(TODAY_ORIGINALS_SQL, [iso]), [])) note(String(r.video_id), r.completed_at);
+		const vs = [...created.keys()].map((id) => ({ id }) as VideoInput);
+		const byId = new Map(vs.map((v) => [v.id, v]));
+		for (const batch of chunk([...created.keys()], 90)) {
+			const m = marks(batch.length);
+			const q = (label: string, sql: string) => safe(`today: ${label}`, () => d1(sql, batch), [] as any[]);
+			for (const r of await q('media_jobs', BATCH_SQL.jobs(m))) byId.get(r.video_id)!.job = r;
+			for (const r of await q('media_originals', BATCH_SQL.originals(m))) byId.get(r.video_id)!.original = r;
+			for (const r of await q('provider refs', BATCH_SQL.refs(m))) if (r.provider === 'bunny') byId.get(r.video_id)!.bunnyRef = true;
+			for (const r of await q('search', BATCH_SQL.search(m))) {
+				byId.get(r.video_id)!.searchChannelId = r.channel_id;
+				if (typeof r.title === 'string') byId.get(r.video_id)!.searchTitle = r.title;
+			}
+		}
+		let failures = 0;
+		await pool(vs, 8, async (v) => {
+			try {
+				v.record = await r2Json(buckets.videos, v.id);
+			} catch {
+				failures++;
+			}
+		});
+		if (failures) errors.push(`today: ${failures} video records could not be read`);
+		const names = new Map<string, string>();
+		const chIds = new Set(vs.map((v) => v.record?.channelId || v.searchChannelId || '').filter(Boolean));
+		await pool([...chIds], 8, async (id) => {
+			const c = await r2Json(buckets.channels, id).catch(() => null);
+			if (c) names.set(id, String(c.name ?? c.title ?? c.handle ?? id));
+		});
+		const win = { since: todaySince.getTime(), until: until.getTime() };
+		const rows = vs.map((v) => todayRow(v, videoCost(v, win, (day) => ratesOn(day, null), { channel: (id) => names.get(id) ?? `channel ${id}` }), created.get(v.id)!));
+		const latest = rows.reduce((m, r) => (r.createdAt > m ? r.createdAt : m), '');
+		// The next run starts at the latest upload seen, so nothing created after this one is missed
+		return { since: iso, until: until.toISOString(), nextSince: latest || iso, counts: todayCounts(rows), rows };
+	};
+	if (arg('only', '') === 'today') {
+		const t = await collectToday();
+		if (outDir) {
+			mkdirSync(outDir, { recursive: true });
+			writeFileSync(join(outDir, 'today.json.sealed.json'), JSON.stringify(seal(JSON.stringify({ env, ...t, errors }, null, 1))));
+			writeFileSync(join(outDir, 'today.html.sealed.json'), JSON.stringify(seal(renderTodayHtml(env, t, errors))));
+		}
+		process.stdout.write(todayPublic(t) + `- reads that failed: ${errors.length}\n`);
+		return;
+	}
 
 	// First, while the API budget is fresh: Cloudflare's own figures for the same window (usage-report.ts), and the collector's
 	const cloudflare = await safe('cloudflare usage', async () => {
@@ -1075,12 +1345,6 @@ async function main() {
 	}
 
 	// Records (title, channel, size, length) and channel names: R2 GETs, a few at a time
-	const pool = async <T>(items: T[], n: number, f: (x: T) => Promise<void>) => {
-		let i = 0;
-		await Promise.all(Array.from({ length: n }, async () => {
-			while (i < items.length) await f(items[i++]!);
-		}));
-	};
 	let recordFailures = 0;
 	await pool([...inputs.values()], 8, async (v) => {
 		try {
@@ -1146,14 +1410,15 @@ async function main() {
 	const layout = layoutStats(videos);
 	const classAPerMillion = rates(until.toISOString().slice(0, 10)).r2ClassAPerMillion;
 
-	const report = { env, days, since: sinceIso, until: until.toISOString(), generatedAt: new Date().toISOString(), ratesSource, summary, reconciliation, layout, r2Ops, mediaBuckets: buckets.media, classAPerMillion, channels, videos, errors };
+	const today = await safe('today', collectToday, null);
+	const report = { env, days, since: sinceIso, until: until.toISOString(), generatedAt: new Date().toISOString(), ratesSource, summary, reconciliation, layout, r2Ops, mediaBuckets: buckets.media, classAPerMillion, today, channels, videos, errors };
 	if (outDir) {
 		mkdirSync(outDir, { recursive: true });
 		writeFileSync(join(outDir, 'report.json.sealed.json'), JSON.stringify(seal(JSON.stringify(report, null, 1))));
 		writeFileSync(join(outDir, 'report.html.sealed.json'), JSON.stringify(seal(renderHtml(report))));
 		writeFileSync(join(outDir, 'report.csv.sealed.json'), JSON.stringify(seal(toCsv(videos))));
 	}
-	process.stdout.write(publicSummary({ env, days, summary, reconciliation, errors: errors.length, sealed: !!outDir, layout }));
+	process.stdout.write(publicSummary({ env, days, summary, reconciliation, errors: errors.length, sealed: !!outDir, layout }) + (today ? '\n' + todayPublic(today) : ''));
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {

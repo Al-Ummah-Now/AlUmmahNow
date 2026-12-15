@@ -9,7 +9,8 @@ name: Upload costs
 # The log and the summary are public: counts and totals only. The per-video report (JSON, HTML, CSV) holds titles
 # and channel names, so it is the artifact, encrypted on the runner (scripts/ops/seal.ts); scripts/ops/open-report.ts
 # opens each file with the private key, which is in no repository and on no runner. A pull request reads stage,
-# public part only.
+# public part only. Today's uploads (videos created since a cursor, default the last 24 h) are in every report;
+# only=today reads just those, in minutes.
 on:
   workflow_dispatch:
     inputs:
@@ -22,6 +23,15 @@ on:
         description: Days back (1-31)
         type: string
         default: '30'
+      only:
+        description: "today = only Today's uploads (fast); full = the whole report, Today's uploads included"
+        type: choice
+        options: [full, today]
+        default: full
+      since:
+        description: "Today's uploads from this ISO time (the last report's next cursor); empty = the last 24 h"
+        type: string
+        default: ''
   pull_request:
     paths:
       - scripts/ops/upload-costs.ts
@@ -35,7 +45,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: upload-costs-${{ github.ref }}
+  # A quick Today's uploads run does not queue behind a full report
+  group: upload-costs-${{ github.ref }}-${{ inputs.only || 'full' }}
   cancel-in-progress: false
 
 jobs:
@@ -67,12 +78,17 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           ENV_NAME: ${{ inputs.env }}
           DAYS: ${{ inputs.days }}
+          ONLY: ${{ inputs.only }}
+          SINCE: ${{ inputs.since }}
         run: |
           set -o pipefail
-          node --experimental-strip-types --no-warnings scripts/ops/upload-costs.ts --env "$ENV_NAME" --days "$DAYS" --out sealed | tee "$GITHUB_STEP_SUMMARY"
+          args=(--env "$ENV_NAME" --days "$DAYS" --out sealed)
+          if [ "$ONLY" = today ]; then args+=(--only today); fi
+          if [ -n "$SINCE" ]; then args+=(--since "$SINCE"); fi
+          node --experimental-strip-types --no-warnings scripts/ops/upload-costs.ts "${args[@]}" | tee "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
         with:
-          name: upload-costs-${{ inputs.env }}
+          name: upload-costs-${{ inputs.env }}${{ inputs.only == 'today' && '-today' || '' }}
           path: sealed/
           retention-days: 7
