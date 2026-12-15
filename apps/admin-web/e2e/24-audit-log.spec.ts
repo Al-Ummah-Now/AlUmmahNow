@@ -11,7 +11,7 @@ import crypto from 'node:crypto';
 import { test, expect } from './support/fixtures';
 import { adminApi, readTokens } from './support/api';
 import { E2E_ENTITY_PREFIX, LOCAL_STACK } from './support/env';
-import { stackR2, stackSql } from './support/local-stack';
+import { OWNERSHIP_ADMIN_COLS, stackR2, stackSql } from './support/local-stack';
 import { horizontalOverflow, setPreferences } from './support/ui';
 
 const REPORTS = 'al-ummah-now-reports';
@@ -44,12 +44,12 @@ test.describe('audit log', () => {
     expect((await stackR2('PUT', 'profiles', actorId, { id: actorId, displayName: actorName, email: `${hex}@e2e.example`, dateCreated: now })).ok).toBe(true);
     expect((await stackR2('PUT', 'videos', videoId, { id: videoId, title: videoTitle, userId: actorId, channelId, dateCreated: now, dateModified: now, comments: [], likes: [] })).ok).toBe(true);
     const ms = Date.now();
-    // admin_cols = OWNERSHIP_ADMIN_COLS_VERSION (shared-types search/ownership.ts): an older value
+    // admin_cols = OWNERSHIP_ADMIN_COLS (shared-types' OWNERSHIP_ADMIN_COLS_VERSION): an older value
     // would mark the whole admin index stale for every spec running beside this one
     await stackSql(
       SEARCH,
       `INSERT OR REPLACE INTO content_ownership (kind, id, owner_id, channel_id, title, admin_title, admin_cols, created_at, updated_at, indexed_at)
-       VALUES ('video', '${videoId}', '${actorId}', '${channelId}', '${videoTitle}', '${videoTitle}', 1, ${ms}, ${ms}, ${ms})`,
+       VALUES ('video', '${videoId}', '${actorId}', '${channelId}', '${videoTitle}', '${videoTitle}', ${OWNERSHIP_ADMIN_COLS}, ${ms}, ${ms}, ${ms})`,
     );
     await stackSql(
       REPORTS,

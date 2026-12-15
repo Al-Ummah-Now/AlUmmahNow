@@ -302,6 +302,7 @@ export const SPEC_PLACEMENT: Record<string, SpecPlacement> = {
   'apps/web/e2e/themes/channel-design-studio.spec.ts': { placement: 'local', reason: 'already local: next dev + mock-server.mjs + cookie signIn (Studio › Customisation › Design: editor, publish, not in the tier, RTL)' },
   'apps/web/e2e/themes/channel-design-v2-render.spec.ts': { placement: 'local', reason: 'already local: next dev + mock-server.mjs (design v2 on a channel page: palette, page look, background image, image blocks, every theme, RTL, axe)' },
   'apps/web/e2e/themes/channel-design-v2-studio.spec.ts': { placement: 'local', reason: 'already local: next dev + cookie signIn + an in-page design API (Studio › Design v2: palette, look, background image, image library, every theme, RTL, axe)' },
+  'apps/web/e2e/themes/studio-filters-shots.spec.ts': { placement: 'local', reason: 'owner review screenshots of the Studio filter bar (SHOTS=1 only): mock-server.mjs + cookie signIn, axe, 3:1 selected edge, one-line bar' },
   'apps/web/e2e/themes/composer-shots.spec.ts': { placement: 'local', reason: 'owner review screenshots of the comment composer avatar (SHOTS=1 only): next dev + mock-server.mjs' },
   'apps/web/e2e/themes/channel-layer.spec.ts': { placement: 'local', reason: 'already local: next dev + mock-server.mjs per-token channel fixtures (docs/design/NAV.md context slot)' },
   'apps/web/e2e/themes/account-menu.spec.ts': { placement: 'local', reason: 'already local: next dev + mock-server.mjs + cookie signIn (shared nav, docs/design/NAV.md)' },

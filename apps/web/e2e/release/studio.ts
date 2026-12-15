@@ -75,11 +75,46 @@ export function studioStatusMenu(page: Page) {
   return page.getByTestId('studio-videos-filter-bar');
 }
 
-/** Opens Filter → Status and returns one status item (it shows its count). */
+/**
+ * Desktop holds the filters in the Filter menu; a phone (< 768 px) in one Filters sheet. Waits for
+ * hydration of the control it found, and answers which one it is.
+ */
+async function filterControl(page: Page): Promise<'menu' | 'sheet'> {
+  const add = page.getByTestId('studio-filter-add');
+  const toggle = page.getByTestId('studio-videos-filters-toggle');
+  await expect(add.or(toggle).first()).toBeVisible({ timeout: 30_000 });
+  if (await add.isVisible()) {
+    await expectHydrated(add);
+    return 'menu';
+  }
+  await expectHydrated(toggle);
+  return 'sheet';
+}
+
+/** Opens the phone's Filters sheet (once). */
+async function openSheet(page: Page): Promise<void> {
+  const sheet = page.getByTestId('studio-videos-filter-sheet');
+  if (await sheet.isVisible()) return;
+  await page.getByTestId('studio-videos-filters-toggle').click();
+  await expect(sheet).toBeVisible();
+}
+
+/** Closes the phone's Filters sheet with its "Show videos" button. */
+async function closeSheet(page: Page): Promise<void> {
+  await page.getByTestId('studio-sheet-done').click();
+  await expect(page.getByTestId('studio-videos-filter-sheet')).toBeHidden();
+}
+
+/**
+ * Opens the statuses and returns one status (it shows its count): Filter → Status on desktop, the
+ * Filters sheet's Status group on a phone (the sheet stays open).
+ */
 export async function openStudioStatus(page: Page, status: string) {
-  const filter = page.getByTestId('studio-filter-add');
-  await expectHydrated(filter);
-  await filter.click();
+  if ((await filterControl(page)) === 'sheet') {
+    await openSheet(page);
+    return page.getByTestId(`studio-sheet-status-${status}`);
+  }
+  await page.getByTestId('studio-filter-add').click();
   await page.getByTestId('studio-filter-status').click();
   return page.getByTestId(`studio-status-${status}`);
 }
@@ -87,16 +122,37 @@ export async function openStudioStatus(page: Page, status: string) {
 /** Shows one status (picking the one already shown would turn it off, so it is skipped). */
 export async function pickStudioStatus(page: Page, status: string): Promise<void> {
   const bar = studioStatusMenu(page);
-  await expectHydrated(page.getByTestId('studio-filter-add'));
+  const control = await filterControl(page);
   if ((await bar.getAttribute('data-status')) === status) return;
   await (await openStudioStatus(page, status)).click();
+  if (control === 'sheet') await closeSheet(page);
   await expect(bar).toHaveAttribute('data-status', status);
 }
 
-/** Adds the "Has title suggestion" filter from the Filter menu. */
+/** Sets or clears the "Has title suggestion" filter: the Filter menu or its chip's ×, or the phone's sheet. */
+async function setTitleSuggestionFilter(page: Page, on: boolean): Promise<void> {
+  if ((await filterControl(page)) === 'sheet') {
+    await openSheet(page);
+    const choice = page.getByTestId('studio-sheet-hasTitleSuggestion');
+    if ((await choice.getAttribute('aria-pressed')) !== String(on)) await choice.click();
+    await expect(choice).toHaveAttribute('aria-pressed', String(on));
+    await closeSheet(page);
+    return;
+  }
+  if (on) {
+    await page.getByTestId('studio-filter-add').click();
+    await page.getByTestId('studio-has-caption-title').click();
+  } else {
+    await page.getByTestId('studio-filter-remove-hasTitleSuggestion').click();
+  }
+}
+
+/** Adds the "Has title suggestion" filter. */
 export async function addTitleSuggestionFilter(page: Page): Promise<void> {
-  const add = page.getByTestId('studio-filter-add');
-  await expectHydrated(add);
-  await add.click();
-  await page.getByTestId('studio-has-caption-title').click();
+  await setTitleSuggestionFilter(page, true);
+}
+
+/** Removes the "Has title suggestion" filter. */
+export async function removeTitleSuggestionFilter(page: Page): Promise<void> {
+  await setTitleSuggestionFilter(page, false);
 }

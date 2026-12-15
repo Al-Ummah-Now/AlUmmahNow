@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import { test } from './builders';
 import { CONTROL } from './media-providers';
-import { addTitleSuggestionFilter, skipUntilStudioDeployed } from './studio';
+import { addTitleSuggestionFilter, removeTitleSuggestionFilter, skipUntilStudioDeployed } from './studio';
 import { target } from './targets';
 import { apiFetch } from './web-session';
 
@@ -61,7 +61,7 @@ test.describe('Studio bulk caption titles', () => {
         await page.getByTestId('studio-select-caption-titles').click();
         const bar = page.getByTestId('studio-bulk-bar');
         await expect(bar).toContainText(locale === 'ar' ? '٢' : '2');
-        await page.getByTestId('studio-filter-remove-hasTitleSuggestion').click();
+        await removeTitleSuggestionFilter(page);
         await expect(row(missing[locale])).toBeVisible();
         await expect(bar).toBeHidden();
         for (const title of [placeholder[locale], hand[locale], missing[locale]]) await row(title).getByRole('checkbox').check();

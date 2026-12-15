@@ -538,7 +538,7 @@ export function VideosTab({ locale, channelId, role }: Props) {
                             <span dir="auto" className="line-clamp-2 w-fit max-w-full font-medium text-foreground [overflow-wrap:anywhere]" data-testid="studio-video-title">{studioVideoTitle(video, locale)}</span>
                           )}
                           <span className="mt-1 flex flex-wrap gap-1 text-xs text-muted-foreground">
-                            {mixedView && <span className="rounded bg-muted px-1" data-testid="studio-video-status">{text.statuses[video.studioStatus]}</span>}
+                            {mixedView && <span className="rounded bg-muted px-1 font-medium text-foreground" data-testid="studio-video-status">{text.statuses[video.studioStatus]}</span>}
                             {video.premiere && <Link href={studioLiveHref(locale, channelId, video.premiere.streamId)} className="rounded bg-muted px-1 underline" data-testid="studio-video-premiere">{video.premiere.startsAt ? t.studio.live.apps.premiereOn.replace('{date}', dateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(video.premiere.startsAt))) : t.studio.live.apps.premiere}</Link>}
                             {!video.premiere && video.isPublic === false && <span className="rounded bg-muted px-1" data-testid="studio-video-visibility">{video.isUnlisted ? text.badges.unlisted : text.badges.private}</span>}
                             {video.isLive && <span className="rounded bg-muted px-1">{text.badges.live}</span>}

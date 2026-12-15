@@ -21,7 +21,7 @@ import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { test, expect } from './support/fixtures';
 import { ADMIN_WEB_URL, LOCAL_STACK, STACK_CONTROL_URL, storageStatePath } from './support/env';
-import { stackR2, stackSql } from './support/local-stack';
+import { OWNERSHIP_ADMIN_COLS, stackR2, stackSql } from './support/local-stack';
 import { pickOption, setPreferences } from './support/ui';
 
 const SEARCH = 'al-ummah-now-search';
@@ -90,11 +90,11 @@ test.describe('Videos admin live jobs dashboard', () => {
       id: id(name), channel_id: channel, owner_id: id('owner'), video_id: id(`v-${name}`), requested_by: id('owner'), trigger: 'manual', status: 'analyzing', attempt: 1, created_at: ago(minutes), updated_at: ago(minutes),
     });
     const titles = [['ready', 'Gardens of Andalusia'], ['failed', 'The night sky'], ['working', 'A moment of reflection'], ['captions', 'Ink and paper']] as const;
-    // As the ownership index writes a row: seen now, admin_cols = OWNERSHIP_ADMIN_COLS_VERSION (shared-types
+    // As the ownership index writes a row: seen now, admin_cols = OWNERSHIP_ADMIN_COLS (OWNERSHIP_ADMIN_COLS_VERSION in shared-types
     // search/ownership.ts). An older value marks the whole admin index stale, so the next admin list rebuilds it
     const indexed = (kind: 'video' | 'channel', itemId: string, text: string) => {
       const ms = Date.now();
-      return `INSERT OR REPLACE INTO content_ownership (kind, id, owner_id, channel_id, admin_title, admin_cols, created_at, updated_at, indexed_at) VALUES (${[kind, itemId, id('owner'), channel, text, 1, ms, ms, ms].map(q).join(', ')})`;
+      return `INSERT OR REPLACE INTO content_ownership (kind, id, owner_id, channel_id, admin_title, admin_cols, created_at, updated_at, indexed_at) VALUES (${[kind, itemId, id('owner'), channel, text, OWNERSHIP_ADMIN_COLS, ms, ms, ms].map(q).join(', ')})`;
     };
     const row = (name: string, src = 'short_run') => page.locator(`[data-testid="job-row"][data-job="${src}:${id(name)}"]`);
     try {
