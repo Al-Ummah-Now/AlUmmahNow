@@ -172,7 +172,7 @@ test.describe('Video Upload Flow', () => {
 
     await selectVideo(page, await helpers.createTestVideo('large-video.mp4', 16));
 
-    await expect(ui.details).toContainText('3.00 GB');
+    await expect(ui.details).toContainText('3 GB');
     await expect(ui.pageError).toBeHidden();
     await expect(ui.submit).toBeEnabled();
   });
