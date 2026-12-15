@@ -16,6 +16,8 @@ import { r2ThumbnailPrefix } from '../thumbnail/store';
 import { isR2FrameOf } from '../thumbnail/shape';
 import { isStale as isPrebuiltStale } from './prebuilt';
 import {
+	PREBUILT_AT_MAX,
+	PREBUILT_DETAIL_MAX,
 	PREBUILT_REJECTIONS,
 	sanitizeStartup,
 	type PrebuiltRejection,
@@ -827,12 +829,16 @@ export async function promoteR2Copy(env: MediaEnv, videoId: string): Promise<boo
 
 /** The container's word on pre-encoded renditions, kept only in the shape Studio reads (D11). */
 export function withPrebuiltOutcome(result: TranscodeResult): TranscodeResult {
-	const p = (result as { prebuilt?: { used?: unknown; reason?: unknown; rung?: unknown } }).prebuilt;
+	const p = (result as { prebuilt?: { used?: unknown; reason?: unknown; rung?: unknown; at?: unknown; detail?: unknown } }).prebuilt;
 	const { prebuilt: _drop, ...rest } = result as TranscodeResult & { prebuilt?: unknown };
 	if (!p || typeof p !== 'object') return rest as TranscodeResult;
+	if (p.used === true) return { ...rest, prebuilt: { used: true } } as TranscodeResult;
 	const reason = typeof p.reason === 'string' && (PREBUILT_REJECTIONS as readonly string[]).includes(p.reason) ? (p.reason as PrebuiltRejection) : undefined;
 	const rung = typeof p.rung === 'string' && /^[A-Za-z0-9_-]{1,16}$/.test(p.rung) ? p.rung : undefined;
-	return { ...rest, prebuilt: { used: p.used === true, ...(p.used === true ? {} : { reason: reason ?? 'error' }), ...(rung && p.used !== true ? { rung } : {}) } } as TranscodeResult;
+	// Where and why, for the admin (#2557): scrubbed like every other container text kept on the record
+	const at = typeof p.at === 'string' && p.at.trim() ? scrubMediaText(p.at.trim(), PREBUILT_AT_MAX) : undefined;
+	const detail = typeof p.detail === 'string' && p.detail.trim() ? scrubMediaText(p.detail.trim(), PREBUILT_DETAIL_MAX) : undefined;
+	return { ...rest, prebuilt: { used: false, reason: reason ?? 'error', ...(rung ? { rung } : {}), ...(at ? { at } : {}), ...(detail ? { detail } : {}) } } as TranscodeResult;
 }
 
 export async function applyJobEvent(

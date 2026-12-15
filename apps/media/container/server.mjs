@@ -34,7 +34,7 @@ import { colourOf, colourPlan, cubeText, hasHdrData, SDR_TAGS, toSdrFilters } fr
 import { AUDIO_RENDITION, bandwidthOf, displaySize, ffmpegArgs, hasSharedAudio, ladderFor, MP4_FILE, mp4Args, mp4Rung, playlistFiles, progressSeconds, publishedMaster, segmentCount, stillsArgs, stillWithFallbacks } from './ladder.mjs';
 import { noVideoStreamError, SourceFacts, sourceChanged, streamFacts } from './source-facts.mjs';
 import { RungTracker, uploadByPlan, uploadPlan } from './rungs.mjs';
-import { ENVELOPE_RATE, MATCH_FRAME_SIZE, audioMatches, avcCodec, byteRangeProblem, contentMatches, envelope, frameDistance, masterPlaylist, matchFilters, matchTimes, mediaPlaylist, offeredRungs, parseMediaPlaylist, renditionBitrates, renditionFiles, sharedAudioMaster, stagedPathAllowed, verifyRenditions } from './prebuilt.mjs';
+import { ENVELOPE_RATE, MATCH_FRAME_SIZE, audioMatches, avcCodec, byteRangeProblem, contentMatches, envelope, frameDistance, masterPlaylist, matchFilters, matchTimes, mediaPlaylist, offeredRungs, parseMediaPlaylist, renditionBitrates, prebuiltError, renditionFiles, sharedAudioMaster, stagedPathAllowed, verifyRenditions } from './prebuilt.mjs';
 import { audioFailure, audioStreams, folderUploadOrder, masterVariants, normaliseArgs, packageMaster, splitRungArgs, TRACK_FILE, trackHlsArgs } from './audio.mjs';
 import { writeThumbnailChoices } from './thumbnail-choices.mjs';
 import { MULTIPART_ABOVE, PART_BYTES, putMultipart, usesMultipart } from './multipart.mjs';
@@ -645,6 +645,12 @@ async function compareRungs(src, playlists, info, audioPlaylist) {
  */
 async function usePrebuilt(job, src, info, rungs, out) {
 	const names = rungs.map((r) => r.name);
+	// Where the check was, for an unexpected failure: the staged file being read, or the rung and step
+	let step = '';
+	const staged = (rel, dest) =>
+		fetchStaged(rel, dest).catch((error) => {
+			throw Object.assign(error instanceof Error ? error : new Error(String(error)), { prebuiltFile: rel });
+		});
 	const cleanup = async () => {
 		for (const n of new Set([...names, ...job.prebuilt.rungs, AUDIO_RENDITION])) await rm(join(out, n), { recursive: true, force: true }).catch(() => undefined);
 		await rm(join(out, 'master.m3u8'), { force: true }).catch(() => undefined);
@@ -657,9 +663,10 @@ async function usePrebuilt(job, src, info, rungs, out) {
 		const allowed = [...names, ...(sharedAudio ? [AUDIO_RENDITION] : [])];
 		/** One rendition's playlist and files into out/<name>, then its probe. Null when its playlist is missing. */
 		const fetchOne = async (name) => {
+			step = `${name}/index.m3u8`;
 			const dir = join(out, name);
 			await mkdir(dir, { recursive: true });
-			if (!(await fetchStaged(`${name}/index.m3u8`, join(dir, 'index.m3u8')))) return null;
+			if (!(await staged(`${name}/index.m3u8`, join(dir, 'index.m3u8')))) return null;
 			const playlist = parseMediaPlaylist(await readFile(join(dir, 'index.m3u8'), 'utf8'), { byteRange: true });
 			const sizes = {};
 			let probed = null;
@@ -668,11 +675,12 @@ async function usePrebuilt(job, src, info, rungs, out) {
 				for (let i = 0; i < files.length; i += UPLOAD_CONCURRENCY) {
 					await Promise.all(
 						files.slice(i, i + UPLOAD_CONCURRENCY).map(async (f) => {
-							if (await fetchStaged(`${name}/${f}`, join(dir, f))) sizes[f] = (await stat(join(dir, f))).size;
+							if (await staged(`${name}/${f}`, join(dir, f))) sizes[f] = (await stat(join(dir, f))).size;
 						}),
 					);
 				}
 				// Probed only when its files are there and its byte ranges are sound (verifyRenditions says which)
+				step = `${name}: probe`;
 				if (sizes[playlist.init] && sizes[playlist.segments[0].file] && !byteRangeProblem(playlist, sizes)) probed = await probeRendition(dir, playlist);
 			}
 			return { name, playlist, sizes, probe: probed };
@@ -682,7 +690,7 @@ async function usePrebuilt(job, src, info, rungs, out) {
 			const c = await fetchOne(name);
 			if (!c) {
 				await cleanup();
-				return { used: false, reason: 'file_missing', rung: name };
+				return { used: false, reason: 'file_missing', rung: name, at: `${name}/index.m3u8` };
 			}
 			checks.push(c);
 		}
@@ -691,9 +699,10 @@ async function usePrebuilt(job, src, info, rungs, out) {
 			audio = await fetchOne(AUDIO_RENDITION);
 			if (!audio) {
 				await cleanup();
-				return { used: false, reason: 'file_missing', rung: AUDIO_RENDITION };
+				return { used: false, reason: 'file_missing', rung: AUDIO_RENDITION, at: `${AUDIO_RENDITION}/index.m3u8` };
 			}
 		}
+		step = 'verify';
 		const verdict = verifyRenditions({ ladder: rungs, source: info, rungs: checks, audio });
 		if (!verdict.ok) {
 			await cleanup();
@@ -704,6 +713,7 @@ async function usePrebuilt(job, src, info, rungs, out) {
 		for (const c of all) await writeFile(join(out, c.name, 'index.m3u8'), mediaPlaylist(c.playlist));
 		// Every segment of every rendition decodes end to end: any decoder error fails it
 		for (const c of all) {
+			step = `${c.name}: decode`;
 			try {
 				await run('ffmpeg', ['-hide_banner', '-nostdin', '-v', 'error', '-xerror', '-i', join(out, c.name, 'index.m3u8'), '-f', 'null', '-']);
 			} catch {
@@ -713,11 +723,13 @@ async function usePrebuilt(job, src, info, rungs, out) {
 		}
 		// Every rung shows and sounds like the source the server probed (review and stills then run
 		// on the top rung, the one viewers get at full size)
+		step = 'compare';
 		const match = await compareRungs(src, Object.fromEntries(checks.map((c) => [c.name, join(out, c.name, 'index.m3u8')])), info, audio ? join(out, AUDIO_RENDITION, 'index.m3u8') : undefined);
 		if (!match.ok) {
 			await cleanup();
 			return { used: false, reason: match.reason, rung: match.rung };
 		}
+		step = 'master';
 		const top = rungs[rungs.length - 1].name;
 		const master = checks.map((c) => {
 			const r = rungs.find((x) => x.name === c.name);
@@ -734,9 +746,10 @@ async function usePrebuilt(job, src, info, rungs, out) {
 		return { used: true, top: join(out, top, 'index.m3u8'), sharedAudio: !!audio };
 	} catch (error) {
 		await cleanup();
-		return { used: false, reason: 'error', detail: String(error?.message || error).slice(0, 120) };
+		return prebuiltError(error, step, [...names, AUDIO_RENDITION]);
 	}
 }
+
 
 /** One rendition folder of the ready rendition (its playlist and every file it names) into `dir`. */
 async function fetchFolder(folder, dir) {
@@ -943,7 +956,7 @@ async function runTranscode(job, openRemote) {
 		...(preview ? { preview } : {}),
 		...(mp4 ? { mp4 } : {}),
 		...(review ? { review } : {}),
-		...(prebuilt ? { prebuilt: { used: prebuilt.used, ...(prebuilt.reason ? { reason: prebuilt.reason } : {}), ...(prebuilt.rung ? { rung: prebuilt.rung } : {}) } } : {}),
+		...(prebuilt ? { prebuilt: { used: prebuilt.used, ...(prebuilt.reason ? { reason: prebuilt.reason } : {}), ...(prebuilt.rung ? { rung: prebuilt.rung } : {}), ...(prebuilt.detail ? { detail: prebuilt.detail } : {}), ...(prebuilt.at ? { at: prebuilt.at } : {}) } } : {}),
 	};
 	result.bytes = bytes;
 	await rm(WORK, { recursive: true, force: true });

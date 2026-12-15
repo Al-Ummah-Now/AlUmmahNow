@@ -140,7 +140,11 @@ const Result = z.object({
 	thumbnail: FileName, thumbnailChoices: z.array(z.string().regex(THUMBNAIL_CHOICE_FILE)).length(THUMBNAIL_CHOICE_COUNT).optional(), preview: FileName.optional(), mp4: Mp4.optional(),
 	review: z.object({ manifestKey: ObjectKey.optional(), failed: z.boolean().optional() }).optional(),
 	// `rung` names the rendition refused: a rung, or the shared audio rendition
-	prebuilt: z.object({ used: z.boolean(), reason: z.enum(PREBUILT_REJECTIONS).optional(), rung: z.union([RungName, z.literal(PREBUILT_AUDIO_RENDITION)]).optional() }).optional(),
+	// `at` and `detail`: where an unexpected failure was and its message (#2557); scrubbed and cut where they are kept
+	prebuilt: z.object({
+		used: z.boolean(), reason: z.enum(PREBUILT_REJECTIONS).optional(), rung: z.union([RungName, z.literal(PREBUILT_AUDIO_RENDITION)]).optional(),
+		at: z.string().max(500).optional(), detail: z.string().max(1000).optional(),
+	}).optional(),
 });
 const Failure = z.object({
 	stage: z.enum(['start', 'fetch_source', 'probe', 'encode', 'stills', 'upload', 'container']),

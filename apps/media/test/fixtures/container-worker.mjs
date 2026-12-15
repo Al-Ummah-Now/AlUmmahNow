@@ -100,6 +100,8 @@ globalThis.fetch = async (input, init) => {
 			const rel = decodeURIComponent(url.pathname.slice(1));
 			const file = process.env.TEST_STAGING ? join(process.env.TEST_STAGING, rel) : '';
 			stagedReads.push(rel);
+			// A staged file the Worker fails to serve (the CPU limit of #2547): 503 every time
+			if (rel === process.env.TEST_STAGING_FAIL) return new Response('Worker exceeded CPU time limit.', { status: 503 });
 			if (!file || !existsSync(file)) return new Response('missing', { status: 404 });
 			return new Response(Readable.toWeb(createReadStream(file)), { headers: { 'content-length': String(statSync(file).size) } });
 		}

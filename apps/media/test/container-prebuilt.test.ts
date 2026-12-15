@@ -19,7 +19,7 @@ import { colourPlan } from '../container/colour.mjs';
 import { ffmpegArgs, hasSharedAudio, ladderFor } from '../container/ladder.mjs';
 
 interface Completion {
-	event: { type: 'ready' | 'failed'; error?: string; result?: { prebuilt?: { used: boolean; reason?: string; rung?: string }; objects: number; mp4?: { file: string } } };
+	event: { type: 'ready' | 'failed'; error?: string; result?: { prebuilt?: { used: boolean; reason?: string; rung?: string; detail?: string; at?: string }; objects: number; mp4?: { file: string } } };
 	uploadedKeys: string[];
 	stagedReads: string[];
 	playlists: Record<string, string>;
@@ -29,10 +29,10 @@ function ffmpeg(args: string[]) {
 	execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', ...args]);
 }
 
-async function runJob(dir: string, name: string, source: string, staging: string, rungs: string[]): Promise<Completion> {
+async function runJob(dir: string, name: string, source: string, staging: string, rungs: string[], extraEnv: Record<string, string> = {}): Promise<Completion> {
 	const server = fork(fileURLToPath(new URL('../container/server.mjs', import.meta.url)), [], {
 		execArgv: ['--import', fileURLToPath(new URL('./fixtures/container-worker.mjs', import.meta.url))],
-		env: { ...process.env, TEST_SOURCE: source, TEST_STAGING: staging, TEST_MISSING_ORIGINAL: '0', TEST_FAIL_ORIGINAL_AFTER_SHA: '0', TRANSCODER_PORT: '0', TRANSCODER_WORK_DIR: join(dir, `work-${name}`) },
+		env: { ...process.env, TEST_SOURCE: source, TEST_STAGING: staging, TEST_MISSING_ORIGINAL: '0', TEST_FAIL_ORIGINAL_AFTER_SHA: '0', TRANSCODER_PORT: '0', TRANSCODER_WORK_DIR: join(dir, `work-${name}`), ...extraEnv },
 		silent: true,
 	});
 	const closed = once(server, 'close');
@@ -62,7 +62,7 @@ async function runJob(dir: string, name: string, source: string, staging: string
 	}
 }
 
-it('publishes pre-encoded renditions in either layout, and refuses bad byte ranges', { timeout: 240_000 }, async (t) => {
+it('publishes pre-encoded renditions in either layout, and refuses bad byte ranges', { timeout: 300_000 }, async (t) => {
 	const dir = mkdtempSync(join(tmpdir(), 'media-prebuilt-'));
 	t.after(() => rmSync(dir, { recursive: true, force: true }));
 	const source = join(dir, 'source.mp4');
@@ -118,6 +118,13 @@ it('publishes pre-encoded renditions in either layout, and refuses bad byte rang
 		const done = await runJob(dir, 'bad', source, bad, ['360p', 'audio']);
 		assert.equal(done.event.type, 'ready', done.event.error);
 		assert.deepEqual(done.event.result?.prebuilt, { used: false, reason: 'byte_ranges', rung: '360p' });
+		assert.ok(done.uploadedKeys.includes('priv/v1/abcd/360p/stream.mp4'), 'the server encoded it instead');
+	});
+
+	await t.test('a staged file that cannot be read: reason error with its message and the file, and the server encodes (#2557)', async () => {
+		const done = await runJob(dir, 'unreadable', source, single, ['360p', 'audio'], { TEST_STAGING_FAIL: '360p/stream.mp4' });
+		assert.equal(done.event.type, 'ready', done.event.error);
+		assert.deepEqual(done.event.result?.prebuilt, { used: false, reason: 'error', rung: '360p', at: '360p/stream.mp4', detail: 'staged 360p/stream.mp4 HTTP 503' });
 		assert.ok(done.uploadedKeys.includes('priv/v1/abcd/360p/stream.mp4'), 'the server encoded it instead');
 	});
 

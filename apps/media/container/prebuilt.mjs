@@ -466,3 +466,20 @@ export function stagedPathAllowed(rel, rungNames) {
 	const m = /^([A-Za-z0-9_-]{1,16})\/([A-Za-z0-9._-]{1,64})$/.exec(rel);
 	return !!m && rungNames.includes(m[1]) && m[2] !== '.' && m[2] !== '..';
 }
+
+/**
+ * An unexpected failure while checking pre-encoded renditions: its message, the staged file being read
+ * (`at`: a staged file such as 720p/stream.mp4, or a rung and step such as "720p: decode") and the
+ * rendition it belongs to, so the video record says what went wrong (#2557).
+ */
+export function prebuiltError(error, step, renditions) {
+	const at = String(error?.prebuiltFile || step || '').slice(0, 120);
+	const head = at.split(/[/:]/)[0];
+	return {
+		used: false,
+		reason: 'error',
+		detail: String(error?.message || error).slice(0, 200),
+		...(at ? { at } : {}),
+		...(renditions.includes(head) ? { rung: head } : {}),
+	};
+}
