@@ -225,8 +225,14 @@ test('search: the videos header\'s pill, sizes and tokens, in the bar from 1024p
   assert.match(input, /font-size: 0\.9375rem;/);
   assert.match(input, /color: var\(--fanous-c-nav-search-text\);/);
   assert.match(css, /\.aun-search-input::placeholder,\n\.aun-search-launch \.aun-search-input \{\n  color: var\(--fanous-c-nav-search-placeholder\);/);
-  // typed text stops before the clear button (AUDIT frames 2026-11-22: long Arabic query under the ✕)
-  assert.match(css, /\.aun-search-field:has\(\.aun-search-clear\) \.aun-search-input \{\n  padding-inline-end: 2\.5rem;/);
+  // typed text stops before the clear button (AUDIT frames 2026-11-22 and 2026-12-15: a long query
+  // under the ✕): the ✕ is a flex item after the input, never laid over it, in either direction
+  const clear = rule('.aun-search-clear');
+  assert.match(clear, /position: static;/);
+  assert.match(clear, /flex: none;/);
+  assert.match(clear, /margin-inline-end: 6px;/);
+  assert.doesNotMatch(clear, /position: absolute;/);
+  assert.doesNotMatch(css, /\.aun-search-field:has\(\.aun-search-clear\) \.aun-search-input/);
   // the launcher's ⌘K hint keeps its gap in Arabic too: on the segment, never on the dir=ltr hint
   assert.match(css, /\.aun-search-kbd \+ \.aun-search-submit \{\n  margin-inline-start: var\(--fanous-spacing-sm, 8px\);/);
   assert.doesNotMatch(rule('.aun-search-kbd'), /margin-inline/);
