@@ -1211,12 +1211,15 @@ export interface Operations {
 			kind: "channel" | "user";
 			id: string;
 		};
-		query: never;
+		query: {
+			resubscribe?: string;
+		};
 		headers: never;
 		body: never;
 		response: {
 			success: true;
 			removed: boolean;
+			resubscribed: string[];
 		};
 	};
 	/** DELETE /api/v1/library/watch-later/{videoId} — Remove a video from Watch later (idempotent) */
@@ -11657,6 +11660,7 @@ export interface Operations {
 		response: {
 			success: true;
 			added: boolean;
+			unsubscribed: string[];
 		};
 	};
 	/** POST /api/v1/blocked-channels/merge — Add a signed-out device's blocks to the account */

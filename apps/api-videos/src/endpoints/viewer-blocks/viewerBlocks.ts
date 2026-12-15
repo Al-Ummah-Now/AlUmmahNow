@@ -20,6 +20,8 @@ import { apiError } from '../../lib/api-error';
 import { logger } from '../../lib/logger';
 import { loadChannelRecord } from '../../lib/channelAccess';
 import { resolveCommentAuthors } from '../../lib/commentAuthors';
+import { changeSubscription, memberSubscribers, type Subscriber } from '../../lib/subscription-store';
+import Queue, { MessageType } from '../../lib/queue';
 import {
 	BLOCK_TARGET_ID,
 	MAX_VIEWER_BLOCKS,
@@ -54,17 +56,80 @@ function noStore(c: AppContext) {
 }
 
 type Refusal = 'not_found' | 'own_channel' | 'self';
+type ChannelRecord = NonNullable<Awaited<ReturnType<typeof loadChannelRecord>>>;
 
-/** Why this target can't be blocked by `userId`, or null when it can. */
-async function refusal(c: AppContext, userId: string, kind: ViewerBlockKind, id: string): Promise<Refusal | null> {
+/** Why this target can't be blocked by `userId` (null when it can), and the channel record when it is one. */
+async function check(c: AppContext, userId: string, kind: ViewerBlockKind, id: string): Promise<{ refused: Refusal | null; channel?: ChannelRecord }> {
 	if (kind === 'user') {
-		if (id === userId) return 'self';
-		return (await c.env.profiles.head(id)) ? null : 'not_found';
+		if (id === userId) return { refused: 'self' };
+		return { refused: (await c.env.profiles.head(id)) ? null : 'not_found' };
 	}
 	const channel = await loadChannelRecord(c.env as never, id);
-	if (!channel) return 'not_found';
+	if (!channel) return { refused: 'not_found' };
 	// The viewer's own channel, or one they help run
-	return channelRoleOf(channel, userId) ? 'own_channel' : null;
+	return { refused: channelRoleOf(channel, userId) ? 'own_channel' : null, channel };
+}
+
+/** `me` stands for the viewer's own subscription (as themselves, not as one of their channels). */
+const SELF_IDENTITY = 'me';
+
+/**
+ * Blocking a channel ends the viewer's subscriptions to it, as themselves and as each of their channels: a
+ * blocked channel's uploads and live streams must not reach them as notifications either. Answers the
+ * identities it unsubscribed, which Undo passes back to subscribe them again.
+ */
+async function unsubscribeAll(c: AppContext, userId: string, channel: ChannelRecord, channelId: string): Promise<string[]> {
+	const target = { ...channel, id: channelId } as never;
+	const subscribers = await memberSubscribers(c.env.NOTIFICATIONS_DB, target, userId);
+	const queue = new Queue(c.env.queue);
+	const removed: string[] = [];
+	for (const subscriber of subscribers) {
+		const change = await changeSubscription(c.env as never, target, subscriber, 'remove');
+		if (!change?.changed) continue;
+		removed.push(subscriber.channelId ?? SELF_IDENTITY);
+		await queue.send(MessageType.Unsubscribe, {
+			subscriptionId: change.subscriptionId,
+			targetChannelId: channelId,
+			subscriberChannelId: subscriber.channelId ?? null,
+			subscriberType: subscriber.channelId ? 'channel' : 'user',
+			userId,
+			timestamp: new Date().toISOString(),
+		});
+	}
+	return removed;
+}
+
+/** Undo of a block: subscribes again the identities the block unsubscribed, each still the viewer's to act as. */
+async function resubscribe(c: AppContext, userId: string, channelId: string, identities: string[]): Promise<string[]> {
+	if (!identities.length) return [];
+	const channel = await loadChannelRecord(c.env as never, channelId);
+	if (!channel) return [];
+	const target = { ...channel, id: channelId } as never;
+	const queue = new Queue(c.env.queue);
+	const restored: string[] = [];
+	for (const identity of identities) {
+		let subscriber: Subscriber;
+		if (identity === SELF_IDENTITY) subscriber = { userId, channelId: null };
+		else {
+			if (identity === channelId || !BLOCK_TARGET_ID.test(identity)) continue;
+			const own = await loadChannelRecord(c.env as never, identity);
+			if (!own || !channelRoleOf(own, userId)) continue;
+			subscriber = { userId, channelId: identity };
+		}
+		const change = await changeSubscription(c.env as never, target, subscriber, 'add');
+		if (!change) continue;
+		restored.push(identity);
+		if (!change.changed) continue;
+		await queue.send(MessageType.Subscribe, {
+			subscriptionId: change.subscriptionId,
+			targetChannelId: channelId,
+			subscriberChannelId: subscriber.channelId ?? null,
+			subscriberType: subscriber.channelId ? 'channel' : 'user',
+			userId,
+			timestamp: new Date().toISOString(),
+		});
+	}
+	return restored;
 }
 
 async function withDetails(c: AppContext, rows: ViewerBlockRow[]) {
@@ -109,12 +174,12 @@ export class ViewerBlockAdd extends AuthenticatedRoute {
 	schema = addAuthToSchema({
 		tags: ['Viewer blocks'],
 		summary: 'Block a channel or a person for the viewer',
-		description: "Silent and only for this viewer. Blocking again changes nothing. 400 `own_channel` for a channel the viewer is on the team of, 400 `self` for the viewer's own account, 404 `not_found` for an unknown channel or account, 409 `limit_reached` past the most an account keeps.",
+		description: "Silent and only for this viewer. Blocking a channel also ends the viewer's subscriptions to it (as themselves and as each of their channels); `unsubscribed` lists those identities (`me` for their own) for Undo to restore. Blocking again changes nothing. 400 `own_channel` for a channel the viewer is on the team of, 400 `self` for the viewer's own account, 404 `not_found` for an unknown channel or account, 409 `limit_reached` past the most an account keeps.",
 		request: {
 			body: { content: { 'application/json': { schema: z.object({ kind: Kind.default('channel'), id: z.string().regex(BLOCK_TARGET_ID) }) } } },
 		},
 		responses: {
-			'200': { description: 'Blocked', content: { 'application/json': { schema: z.object({ success: z.literal(true), added: z.boolean() }) } } },
+			'200': { description: 'Blocked', content: { 'application/json': { schema: z.object({ success: z.literal(true), added: z.boolean(), unsubscribed: z.array(z.string()).describe("Identities unsubscribed by the block: `me`, or the viewer's channel ids") }) } } },
 			'400': { description: 'The viewer\'s own channel or account', content: Err },
 			'404': { description: 'No such channel or account', content: Err },
 			'409': { description: 'The list is full', content: Err },
@@ -128,14 +193,15 @@ export class ViewerBlockAdd extends AuthenticatedRoute {
 		const store = db(c);
 		if (!store) return apiError(c, 503, 'index_unavailable');
 		const kind = (body.kind ?? 'channel') as ViewerBlockKind;
-		if (await hasViewerBlock(store, userId, kind, body.id)) return c.json({ success: true as const, added: false });
-		const refused = await refusal(c, userId, kind, body.id);
+		if (await hasViewerBlock(store, userId, kind, body.id)) return c.json({ success: true as const, added: false, unsubscribed: [] as string[] });
+		const { refused, channel } = await check(c, userId, kind, body.id);
 		if (refused === 'not_found') return apiError(c, 404, 'not_found');
 		if (refused) return apiError(c, 400, refused);
 		if ((await countViewerBlocks(store, userId)) >= MAX_VIEWER_BLOCKS) return apiError(c, 409, 'limit_reached', { max: MAX_VIEWER_BLOCKS } as never);
 		const added = await addViewerBlock(store, userId, kind, body.id);
-		logger.debug('[ViewerBlocks] Blocked', { userId, kind, targetId: body.id, added });
-		return c.json({ success: true as const, added });
+		const unsubscribed = added && channel ? await unsubscribeAll(c, userId, channel, body.id) : [];
+		logger.debug('[ViewerBlocks] Blocked', { userId, kind, targetId: body.id, added, unsubscribed: unsubscribed.length });
+		return c.json({ success: true as const, added, unsubscribed });
 	}
 }
 
@@ -143,7 +209,7 @@ export class ViewerBlocksMerge extends AuthenticatedRoute {
 	schema = addAuthToSchema({
 		tags: ['Viewer blocks'],
 		summary: "Add a signed-out device's blocks to the account",
-		description: 'Used once at sign-in with what the device kept while signed out. Entries that cannot be blocked (unknown, the viewer\'s own) and entries past the limit are skipped. Answers the whole list afterwards.',
+		description: 'Used once at sign-in with what the device kept while signed out. Channels blocked here end the viewer\'s subscriptions to them, as a block does. Entries that cannot be blocked (unknown, the viewer\'s own) and entries past the limit are skipped. Answers the whole list afterwards.',
 		request: {
 			body: {
 				content: {
@@ -180,7 +246,8 @@ export class ViewerBlocksMerge extends AuthenticatedRoute {
 		const now = Date.now();
 		let step = 0;
 		for (const { kind, id } of wanted.values()) {
-			if (room === 0 || (await refusal(c, userId, kind, id))) {
+			const checked = room === 0 ? null : await check(c, userId, kind, id);
+			if (!checked || checked.refused) {
 				skipped++;
 				continue;
 			}
@@ -188,6 +255,8 @@ export class ViewerBlocksMerge extends AuthenticatedRoute {
 			if (await addViewerBlock(store, userId, kind, id, new Date(now - step++))) {
 				added++;
 				room--;
+				// The same as a block made signed in: no subscription to the channel stays
+				if (checked.channel) await unsubscribeAll(c, userId, checked.channel, id);
 			}
 		}
 		logger.debug('[ViewerBlocks] Merged', { userId, added, skipped });
@@ -199,20 +268,26 @@ export class ViewerBlockRemove extends AuthenticatedRoute {
 	schema = addAuthToSchema({
 		tags: ['Viewer blocks'],
 		summary: 'Unblock a channel or a person',
-		request: { params: z.object({ kind: Kind, id: z.string().regex(BLOCK_TARGET_ID) }) },
+		description: 'With `resubscribe` (Undo right after a block): subscribes again the identities the block unsubscribed, each only while the viewer may still act as it.',
+		request: {
+			params: z.object({ kind: Kind, id: z.string().regex(BLOCK_TARGET_ID) }),
+			query: z.object({ resubscribe: z.string().max(2048).optional().describe("Comma-separated identities from the block's `unsubscribed`: `me` or the viewer's channel ids") }),
+		},
 		responses: {
-			'200': { description: 'Unblocked (or was not blocked)', content: { 'application/json': { schema: z.object({ success: z.literal(true), removed: z.boolean() }) } } },
+			'200': { description: 'Unblocked (or was not blocked)', content: { 'application/json': { schema: z.object({ success: z.literal(true), removed: z.boolean(), resubscribed: z.array(z.string()) }) } } },
 			'503': { description: 'The index is not available', content: Err },
 		},
 	}, 'required');
 
 	async handle(c: AppContext) {
-		const { params } = await this.getValidatedData<typeof this.schema>();
+		const { params, query } = await this.getValidatedData<typeof this.schema>();
 		const userId = this.getUserId(c);
 		const store = db(c);
 		if (!store) return apiError(c, 503, 'index_unavailable');
 		const removed = await removeViewerBlock(store, userId, params.kind as ViewerBlockKind, params.id);
-		logger.debug('[ViewerBlocks] Unblocked', { userId, kind: params.kind, targetId: params.id, removed });
-		return c.json({ success: true as const, removed });
+		const identities: string[] = params.kind === 'channel' ? [...new Set<string>(String(query?.resubscribe ?? '').split(',').map((s) => s.trim()).filter(Boolean))].slice(0, 20) : [];
+		const resubscribed = await resubscribe(c, userId, params.id, identities);
+		logger.debug('[ViewerBlocks] Unblocked', { userId, kind: params.kind, targetId: params.id, removed, resubscribed: resubscribed.length });
+		return c.json({ success: true as const, removed, resubscribed });
 	}
 }

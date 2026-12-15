@@ -2729,7 +2729,7 @@
           "Viewer blocks"
         ],
         "summary": "Block a channel or a person for the viewer",
-        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\nSilent and only for this viewer. Blocking again changes nothing. 400 `own_channel` for a channel the viewer is on the team of, 400 `self` for the viewer's own account, 404 `not_found` for an unknown channel or account, 409 `limit_reached` past the most an account keeps.",
+        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\nSilent and only for this viewer. Blocking a channel also ends the viewer's subscriptions to it (as themselves and as each of their channels); `unsubscribed` lists those identities (`me` for their own) for Undo to restore. Blocking again changes nothing. 400 `own_channel` for a channel the viewer is on the team of, 400 `self` for the viewer's own account, 404 `not_found` for an unknown channel or account, 409 `limit_reached` past the most an account keeps.",
         "operationId": "post_ViewerBlockAdd",
         "requestBody": {
           "content": {
@@ -2773,11 +2773,19 @@
                     },
                     "added": {
                       "type": "boolean"
+                    },
+                    "unsubscribed": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Identities unsubscribed by the block: `me`, or the viewer's channel ids"
                     }
                   },
                   "required": [
                     "success",
-                    "added"
+                    "added",
+                    "unsubscribed"
                   ]
                 }
               }
@@ -2912,7 +2920,7 @@
           "Viewer blocks"
         ],
         "summary": "Add a signed-out device's blocks to the account",
-        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\nUsed once at sign-in with what the device kept while signed out. Entries that cannot be blocked (unknown, the viewer's own) and entries past the limit are skipped. Answers the whole list afterwards.",
+        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\nUsed once at sign-in with what the device kept while signed out. Channels blocked here end the viewer's subscriptions to them, as a block does. Entries that cannot be blocked (unknown, the viewer's own) and entries past the limit are skipped. Answers the whole list afterwards.",
         "operationId": "post_ViewerBlocksMerge",
         "requestBody": {
           "content": {
@@ -3080,7 +3088,7 @@
           "Viewer blocks"
         ],
         "summary": "Unblock a channel or a person",
-        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).",
+        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\nWith `resubscribe` (Undo right after a block): subscribes again the identities the block unsubscribed, each only while the viewer may still act as it.",
         "operationId": "delete_ViewerBlockRemove",
         "parameters": [
           {
@@ -3103,6 +3111,17 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 2048,
+              "description": "Comma-separated identities from the block's `unsubscribed`: `me` or the viewer's channel ids"
+            },
+            "required": false,
+            "description": "Comma-separated identities from the block's `unsubscribed`: `me` or the viewer's channel ids",
+            "name": "resubscribe",
+            "in": "query"
           }
         ],
         "responses": {
@@ -3121,11 +3140,18 @@
                     },
                     "removed": {
                       "type": "boolean"
+                    },
+                    "resubscribed": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [
                     "success",
-                    "removed"
+                    "removed",
+                    "resubscribed"
                   ]
                 }
               }

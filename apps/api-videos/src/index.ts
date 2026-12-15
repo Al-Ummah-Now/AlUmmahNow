@@ -81,6 +81,7 @@ import { pruneLiveData } from "./lib/live/qoe";
 import { purgeRemovedChat } from './lib/live/chat';
 import { loggingMiddleware } from "./middleware/logging";
 import { videoListInvalidation } from './lib/videoListCache';
+import { viewerBlockFilter } from './lib/viewer-block-filter';
 import { withLogging } from "@al-ummah/logger";
 import { errorHandler } from "./middleware/error-handler";
 import { pruneRateLimits, rateLimitMiddleware } from "./middleware/rate-limit";
@@ -291,6 +292,8 @@ app.use('/api/*', videosPendingDeletionMiddleware);
 // This middleware verifies that the channelId belongs to the authenticated user
 // It must run after auth middleware so the user context is available
 app.use('/api/*', channelIdMiddleware);
+// Viewer blocks (wiki AUN-VIEWER-BLOCKS): a signed-in viewer's lists leave out the channels and people they blocked
+app.use('/api/*', viewerBlockFilter);
 
 // Sign Bunny Stream URLs in responses for CDN token authentication
 // (no-op unless BUNNY_SIGN_URLS is "true"; see middleware/bunny-signing.ts)

@@ -67,3 +67,21 @@ export async function eraseViewerBlocks(db: SearchDb, userId: string): Promise<n
 	const changes = (r: unknown) => Number((r as { meta?: { changes?: number } } | null)?.meta?.changes ?? 0);
 	return changes(own) + changes(named);
 }
+
+/** The viewer's blocked ids by kind: what lists leave out for them (lib/viewer-block-filter.ts). */
+export interface ViewerBlockSet {
+	channels: ReadonlySet<string>;
+	users: ReadonlySet<string>;
+}
+
+/** One indexed read of the viewer's blocks (the primary key's user_id prefix), as sets. */
+export async function viewerBlockSet(db: SearchDb, userId: string): Promise<ViewerBlockSet> {
+	const { results } = await db
+		.prepare('SELECT kind, target_id FROM viewer_blocks WHERE user_id = ? LIMIT ?')
+		.bind(userId, MAX_VIEWER_BLOCKS)
+		.all<{ kind: ViewerBlockKind; target_id: string }>();
+	const channels = new Set<string>();
+	const users = new Set<string>();
+	for (const row of results ?? []) (row.kind === 'channel' ? channels : users).add(row.target_id);
+	return { channels, users };
+}
