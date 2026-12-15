@@ -207,7 +207,8 @@ describe('VideosTab', () => {
     expect(screen.getByTestId('studio-filter-chip-uploaded')).toHaveTextContent('Uploaded: Last 30 days');
     expect(screen.queryByTestId('studio-filter-chip-type')).not.toBeInTheDocument();
     // Sort is apart from the filters: never a chip, kept by Clear all
-    expect(screen.getByTestId('studio-filter-sort')).toHaveTextContent('Sort by:Most viewed');
+    expect(screen.getByTestId('studio-filter-sort')).toHaveAccessibleName('Sort by: Most viewed');
+    expect(screen.getByTestId('studio-filter-sort')).toHaveTextContent('Most viewed');
     fireEvent.click(screen.getByRole('button', { name: 'Remove filter: Uploaded: Last 30 days' }));
     expect(replace).toHaveBeenLastCalledWith('/en/studio/c1/content/videos?status=drafts&q=patience&sort=views&visibility=private', { scroll: false });
     // Three chips: the status and two filters; the remove button names the chip
