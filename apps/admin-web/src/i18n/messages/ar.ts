@@ -6728,6 +6728,8 @@ const ar: Messages = {
     r2PrebuiltRejectedRung: 'لم يُستخدم ({reason}، {rung})، فرُمِّز هنا بدلًا منه',
     r2PrebuiltAt: 'الموضع',
     r2PrebuiltDetail: 'الرسالة',
+    r2PrebuiltAtStep: '{step} في {rung}',
+    r2PrebuiltAtFile: 'الملف {file}',
     failureDetails: 'التفاصيل',
     failureLastDetails: 'تفاصيل آخر إخفاق',
     failureStage: 'المرحلة',
@@ -9392,6 +9394,14 @@ const ar: Messages = {
       subscriptions: 'الاشتراكات',
       payments: 'الدفعات',
     },
+  },
+  /** The steps of the pre-encode check (PREBUILT_STEPS), in "Where" on the video page's Delivery panel */
+  prebuiltSteps: {
+    probe: 'قراءة خصائص الملف',
+    decode: 'فك الترميز',
+    verify: 'فحص الترميزات',
+    compare: 'المقارنة بالأصل',
+    master: 'قائمة التشغيل الرئيسة',
   },
   /** Why Studio's pre-encode was not used (PREBUILT_REJECTIONS), on the video page's Delivery panel */
   prebuiltReasons: {

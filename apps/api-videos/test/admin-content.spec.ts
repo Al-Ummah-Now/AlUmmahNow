@@ -3302,6 +3302,19 @@ describe('channel actions', () => {
 });
 
 describe('video actions', () => {
+	it('the detail names the owner: display name, then first + last, then email, never the id (#2563)', async () => {
+		const named = await setup({ profiles: { [OWNER]: profile(OWNER, { channels: ['ch1'], displayName: 'Bilal Ahmed' }), [OTHER]: profile(OTHER) } });
+		const detail = (await named.call('GET', '/videos/v1')).body.result;
+		assert.deepEqual([detail.ownerId, detail.ownerName], [OWNER, 'Bilal Ahmed']);
+		const parts = await setup({ profiles: { [OWNER]: profile(OWNER, { channels: ['ch1'], displayName: '', firstName: 'Amina', lastName: 'Yusuf' }), [OTHER]: profile(OTHER) } });
+		assert.equal((await parts.call('GET', '/videos/v1')).body.result.ownerName, 'Amina Yusuf');
+		const emailOnly = await setup({ profiles: { [OWNER]: profile(OWNER, { channels: ['ch1'], displayName: '', email: 'owner@alummahnow.net' }), [OTHER]: profile(OTHER) } });
+		assert.equal((await emailOnly.call('GET', '/videos/v1')).body.result.ownerName, 'owner@alummahnow.net');
+		const gone = await setup({ profiles: { [OTHER]: profile(OTHER) } });
+		const noProfile = (await gone.call('GET', '/videos/v1')).body.result;
+		assert.deepEqual([noProfile.ownerId, noProfile.ownerName], [OWNER, null], 'a deleted profile keeps the id and no name');
+	});
+
 	it('edit, move, unpublish/republish and delete', async () => {
 		const { env, raw, call, purgeNow } = await setup({
 			channels: { ch1: channel('ch1'), ch2: channel('ch2', { userId: OTHER, isMain: true }) },

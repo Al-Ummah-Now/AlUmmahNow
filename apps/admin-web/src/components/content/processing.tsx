@@ -9,12 +9,11 @@
  * failed is red with the reason in a tooltip reachable by keyboard and screen
  * reader (aria-describedby on a focusable chip, plus title for the mouse).
  */
-import { numberFormat, sanitizeRungs, sortByResolution, type AdminLiveEvent, type R2RungState, metaSeparator } from '@al-ummah/shared-types';
+import { PREBUILT_STEPS, localizeDigits, numberFormat, type PrebuiltStep, sanitizeRungs, sortByResolution, type AdminLiveEvent, type R2RungState, metaSeparator } from '@al-ummah/shared-types';
 import type { AdminVideoR2 } from '@/lib/api/content-types';
 import { translateDynamic, type Translator } from '@/i18n/translate';
 import { deliveryFormats } from '@/app/(protected)/media/format';
 import { ISSUE_LABEL } from '@/app/(protected)/media/processing/labels';
-import { Sep } from '@/components/Sep';
 import { Tip } from '@/components/help/Tip';
 
 export { sortByResolution };
@@ -136,15 +135,22 @@ export function r2InProgress(r2: AdminVideoR2 | null | undefined): boolean {
 }
 
 /** "Original (1920×1080)", "Bunny MP4 1080p", or the file as sent. Null before a result. */
-export function r2SourceText(r2: AdminVideoR2 | null | undefined, t: Translator): string | null {
+export function r2SourceText(r2: AdminVideoR2 | null | undefined, t: Translator, locale = 'en'): string | null {
   const src = r2?.result?.source;
   if (!src) return null;
-  const size = src.width && src.height ? `${src.width}×${src.height}` : '';
+  const ltrIsolate = (text: string) => (locale === 'ar' ? isolateLtr(text) : text);
+  const size = src.width && src.height ? localizeDigits(locale === 'ar' ? 'ar' : 'en', `${src.width}×${src.height}`) : '';
   const file = src.file ?? '';
   if (!file || file === 'original') return t('mediaDelivery.r2SourceOriginal', { size: size || '?' });
   const mp4 = /^play_(\d{3,4}p)\.mp4$/.exec(file);
-  if (mp4) return t('mediaDelivery.r2SourceBunny', { resolution: mp4[1]! });
-  return size ? t('mediaDelivery.r2SourceOther', { file, size }) : file;
+  if (mp4) return t('mediaDelivery.r2SourceBunny', { resolution: ltrIsolate(mp4[1]!) });
+  // The file name is isolated left to right, so in Arabic it stays where the sentence puts it (#2564)
+  return size ? t('mediaDelivery.r2SourceOther', { file: ltrIsolate(file), size }) : file;
+}
+
+/** Text isolated left to right inside a line of either direction (LRI … PDI): a file name or rung in an Arabic sentence. */
+export function isolateLtr(text: string): string {
+  return `\u2066${text}\u2069`;
 }
 
 /** Seconds from queued to ready, or null. */
@@ -223,16 +229,15 @@ export function ResolutionChip({ chip, t, locale, idPrefix }: { chip: Resolution
     typeof chip.bandwidth === 'number' && chip.bandwidth > 0 ? bitrateText(chip.bandwidth, locale) : null,
     typeof chip.bytes === 'number' && chip.bytes > 0 ? sizeText(chip.bytes, locale) : null,
   ].filter(Boolean) as string[];
+  // One run of text with one separator throughout («360p، ٩٠٠ كيلوبت/ث، ٥٨٫٦ م.ب»): separate flex items would add the
+  // chip's gap before the first separator. The rung name is isolated left to right.
+  const sep = metaSeparator(locale);
   const inner = (
-    <>
-      <span dir="ltr">{chip.name}</span>
-      {chip.state === 'done' ? (
-        <span className="sr-only">{state}</span>
-      ) : (
-        <span><Sep />{state}</span>
-      )}
-      {extras.length > 0 && <span className="opacity-90"><Sep />{extras.join(metaSeparator(locale))}</span>}
-    </>
+    <span data-chip-text>
+      <bdi dir="ltr">{chip.name}</bdi>
+      {chip.state === 'done' ? <span className="sr-only">{sep}{state}</span> : <>{sep}{state}</>}
+      {extras.length > 0 && <span className="opacity-90">{sep}{extras.join(sep)}</span>}
+    </span>
   );
   const data = { 'data-resolution': chip.name, 'data-state': chip.state, 'data-testid': 'resolution-chip' };
   if (chip.state === 'failed') {
@@ -313,13 +318,30 @@ export function BunnySource({ processing, issue, fallbackResolutions, copy, t, l
   );
 }
 
+/**
+ * Where a pre-encode check stopped, in the reader's language (#2557): the container writes a staged file
+ * (`720p/index.m3u8`), a rung and a step (`720p: decode`) or a step (`verify`); see PREBUILT_STEPS.
+ * File names and rungs stay as written, isolated left to right in Arabic. Anything else is shown as it came.
+ */
+export function prebuiltPlaceText(at: string, t: Translator, locale: string): string {
+  const iso = (text: string) => (locale === 'ar' ? isolateLtr(text) : text);
+  const step = (name: string) => ((PREBUILT_STEPS as readonly string[]).includes(name) ? t(`prebuiltSteps.${name as PrebuiltStep}`) : null);
+  const bare = step(at);
+  if (bare) return bare;
+  const pair = /^([^/:\s]+): (\w+)$/.exec(at);
+  const named = pair ? step(pair[2]!) : null;
+  if (pair && named) return t('mediaDelivery.r2PrebuiltAtStep', { rung: iso(pair[1]!), step: named });
+  if (/^[^\s:]+\/[^\s]+$/.test(at)) return t('mediaDelivery.r2PrebuiltAtFile', { file: iso(at) });
+  return iso(at);
+}
+
 /** R2Extras rows that take a whole line of the grid (#2557). */
 const WIDE_ROWS = new Set(['prebuilt', 'prebuilt-at', 'prebuilt-detail']);
 
 /** R2's extras for the status block: chips, source used, time to ready, container time. */
 export function R2Extras({ r2, t, locale }: { r2: AdminVideoR2; t: Translator; locale: string }) {
   const f = deliveryFormats(locale);
-  const source = r2SourceText(r2, t);
+  const source = r2SourceText(r2, t, locale);
   const ready = r2TimeToReadySeconds(r2);
   const rows: { key: string; label: string; value: string }[] = [];
   if (source) rows.push({ key: 'source', label: t('mediaDelivery.r2Source'), value: source });
@@ -334,7 +356,7 @@ export function R2Extras({ r2, t, locale }: { r2: AdminVideoR2; t: Translator; l
       label: t('mediaDelivery.r2Prebuilt'),
       value: pre.used ? t('mediaDelivery.r2PrebuiltUsed') : pre.rung ? t('mediaDelivery.r2PrebuiltRejectedRung', { reason, rung: pre.rung }) : t('mediaDelivery.r2PrebuiltRejected', { reason }),
     });
-    if (!pre.used && pre.at) rows.push({ key: 'prebuilt-at', label: t('mediaDelivery.r2PrebuiltAt'), value: pre.at });
+    if (!pre.used && pre.at) rows.push({ key: 'prebuilt-at', label: t('mediaDelivery.r2PrebuiltAt'), value: prebuiltPlaceText(pre.at, t, locale) });
     if (!pre.used && pre.detail) rows.push({ key: 'prebuilt-detail', label: t('mediaDelivery.r2PrebuiltDetail'), value: pre.detail });
   }
   return (
@@ -345,11 +367,11 @@ export function R2Extras({ r2, t, locale }: { r2: AdminVideoR2; t: Translator; l
         <dl className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
           {rows.map((row) => (
             // The pre-encode rows can be long: they take the whole row and wrap anywhere (paths have no spaces).
-            // They stay aligned with the page; the place is a path (left to right) and the message reads in its own direction.
+            // They stay aligned with the page; names inside them are isolated, and the message reads in its own direction.
             <div key={row.key} data-r2-extra={row.key} className={WIDE_ROWS.has(row.key) ? 'sm:col-span-3 min-w-0' : undefined}>
               <dt className="text-fg-muted">{row.label}</dt>
-              <dd className={`text-fg tabular-nums${WIDE_ROWS.has(row.key) ? ' [overflow-wrap:anywhere]' : ''}`} dir={row.key === 'source' ? 'auto' : undefined}>
-                {row.key === 'prebuilt-at' ? <span dir="ltr">{row.value}</span> : row.key === 'prebuilt-detail' ? <bdi>{row.value}</bdi> : row.value}
+              <dd className={`text-fg tabular-nums${WIDE_ROWS.has(row.key) ? ' [overflow-wrap:anywhere]' : ''}`}>
+                {row.key === 'prebuilt-detail' ? <bdi>{row.value}</bdi> : row.value}
               </dd>
             </div>
           ))}

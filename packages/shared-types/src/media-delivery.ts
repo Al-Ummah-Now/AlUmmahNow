@@ -180,6 +180,13 @@ export const PREBUILT_REJECTIONS = [
 ] as const;
 export type PrebuiltRejection = (typeof PREBUILT_REJECTIONS)[number];
 
+/**
+ * The steps of the pre-encode check the container names in `PrebuiltOutcome.at` (apps/media/container/server.mjs
+ * usePrebuilt): alone (`verify`) or after a rung (`720p: decode`). A staged file is named by its path instead.
+ */
+export const PREBUILT_STEPS = ['probe', 'decode', 'verify', 'compare', 'master'] as const;
+export type PrebuiltStep = (typeof PREBUILT_STEPS)[number];
+
 /** Where a transcode attempt was when it failed. */
 export type TranscodeStage = 'start' | 'fetch_source' | 'probe' | 'encode' | 'stills' | 'upload' | 'container';
 

@@ -9,7 +9,7 @@ import * as React from 'react';
 import { dropBubbles, renderStatic as renderToStaticMarkup } from './support/render';
 import { createTranslator } from '../src/i18n/translate';
 import type { AdminVideoR2 } from '../src/lib/api/content-types';
-import { PREBUILT_REJECTIONS } from '@al-ummah/shared-types';
+import { PREBUILT_REJECTIONS, PREBUILT_STEPS } from '@al-ummah/shared-types';
 
 (globalThis as { React?: unknown }).React = React;
 // CI resolves two copies of @types/react: render through a plain FC cast
@@ -109,6 +109,19 @@ describe('R2 chips', () => {
     assert.ok(t.includes('Done'), 'done says so in words (screen readers)');
   });
 
+  it('one separator throughout a chip, with no space before the Arabic comma', () => {
+    // What a sighted reader sees: the chip's text run without its screen-reader-only state
+    const seen = (html: string) => [...dropBubbles(html).matchAll(/<span data-chip-text[^>]*>([\s\S]*?)<\/span><\/span>/g)]
+      .map((m) => m[1]!.replace(/<span class="sr-only">[\s\S]*?<\/span>/g, '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&'));
+    const arChips = seen(renderToStaticMarkup(h(pm.R2Extras, { r2: ready, t: ar, locale: 'ar' })));
+    assert.equal(arChips.length, 4, String(arChips));
+    for (const c of arChips) {
+      assert.match(c, /^\d+p، [^،]+، [^،]+$/, c);
+      assert.ok(!/ ،|•|·/.test(c), c);
+    }
+    for (const c of seen(renderToStaticMarkup(h(pm.R2Extras, { r2: ready, t: en, locale: 'en' })))) assert.match(c, /^\d+p • [^•]+ • [^•]+$/, c);
+  });
+
   it('while it uploads: done, uploading with its %, waiting', () => {
     const r2: AdminVideoR2 = { ...ready, status: 'transcoding', readyAt: undefined, result: undefined, rungs: [{ name: '720p', state: 'uploading', progress: 0.4 }, { name: '360p', state: 'done' }, { name: '1080p', state: 'pending' }, { name: '480p', state: 'done' }] };
     const html = renderToStaticMarkup(h(pm.R2Extras, { r2, t: en, locale: 'en' }));
@@ -184,11 +197,11 @@ describe('R2 extras', () => {
     const html = renderToStaticMarkup(h(pm.R2Extras, { r2: failed, t: en, locale: 'en' }));
     const t = text(html);
     assert.ok(t.includes('Studio pre-encode Not used (check failed, 1080p); encoded here instead'), t);
-    assert.ok(t.includes('Where 1080p/stream.mp4'), t);
+    assert.ok(t.includes('Where File 1080p/stream.mp4'), t);
     assert.ok(t.includes('Message staged 1080p/stream.mp4 HTTP 503'), t);
     assert.match(html, /data-r2-extra="prebuilt" class="sm:col-span-3 min-w-0">/);
     assert.match(html, /data-r2-extra="prebuilt-detail" class="sm:col-span-3 min-w-0"><dt[^>]*>Message<\/dt><dd[^>]*><bdi>staged/);
-    assert.match(html, /data-r2-extra="prebuilt-at" class="sm:col-span-3 min-w-0"><dt[^>]*>Where<\/dt><dd[^>]*><span dir="ltr">1080p\/stream.mp4<\/span>/);
+    assert.match(html, /data-r2-extra="prebuilt-at" class="sm:col-span-3 min-w-0"><dt[^>]*>Where<\/dt><dd[^>]*>File 1080p\/stream.mp4<\/dd>/);
     const a = text(renderToStaticMarkup(h(pm.R2Extras, { r2: failed, t: ar, locale: 'ar' })));
     assert.ok(a.includes('الترميز المسبق في الاستوديو') && a.includes('لم يُستخدم (تعذّر الفحص، 1080p)') && a.includes('الموضع') && a.includes('الرسالة'), a);
     const noRung = text(renderToStaticMarkup(h(pm.R2Extras, { r2: withPre({ used: false, reason: 'rungs_mismatch' }), t: en, locale: 'en' })));
@@ -202,6 +215,37 @@ describe('R2 extras', () => {
       const out = text(renderToStaticMarkup(h(pm.R2Extras, { r2: withPre({ used: false, reason }), t: ar, locale: 'ar' })));
       assert.ok(!out.includes(`(${reason})`), `ar ${reason}: ${out}`);
     }
+  });
+});
+
+describe('pre-encode place and source in Arabic (#2559, #2564)', () => {
+  const LRI = '\u2066', PDI = '\u2069';
+  it('names every step of the check in both languages, never the raw word', () => {
+    for (const step of PREBUILT_STEPS) {
+      const key = `prebuiltSteps.${step}` as Parameters<typeof en>[0];
+      assert.notEqual(en(key), key, `en ${step}`);
+      assert.notEqual(ar(key), key, `ar ${step}`);
+      assert.match(ar(key), ARABIC, `ar ${step}`);
+      assert.ok(!/[A-Za-z]/.test(ar(key)), `ar ${step} has no Latin letters: ${ar(key)}`);
+      // Alone and after a rung, as the container writes them
+      assert.equal(pm.prebuiltPlaceText(step, ar, 'ar'), ar(key));
+      const withRung = pm.prebuiltPlaceText(`720p: ${step}`, ar, 'ar');
+      assert.equal(withRung, `${ar(key)} في ${LRI}720p${PDI}`);
+      assert.ok(!withRung.includes(step), withRung);
+    }
+    assert.equal(pm.prebuiltPlaceText('720p: decode', en, 'en'), '720p: decoding');
+  });
+  it('a staged file keeps its path, isolated left to right in Arabic; anything else is shown as it came', () => {
+    assert.equal(pm.prebuiltPlaceText('1080p/stream.mp4', ar, 'ar'), `الملف ${LRI}1080p/stream.mp4${PDI}`);
+    assert.equal(pm.prebuiltPlaceText('1080p/stream.mp4', en, 'en'), 'File 1080p/stream.mp4');
+    assert.equal(pm.prebuiltPlaceText('720p: someday', ar, 'ar'), `${LRI}720p: someday${PDI}`);
+  });
+  it('Source used: the file name is isolated and the size in Arabic digits', () => {
+    const other = { ...ready, result: { ...ready.result!, source: { width: 1920, height: 1080, file: 'original.mp4' } } };
+    assert.equal(pm.r2SourceText(other, ar, 'ar'), `الملف ${LRI}original.mp4${PDI} (١٩٢٠×١٠٨٠)`);
+    assert.equal(pm.r2SourceText(other, en, 'en'), 'original.mp4 (1920×1080)');
+    const html = renderToStaticMarkup(h(pm.R2Extras, { r2: other, t: ar, locale: 'ar' }));
+    assert.match(html, /data-r2-extra="source"><dt[^>]*>[^<]*<\/dt><dd class="[^"]*">/, 'the cell follows the page direction (no dir=auto)');
   });
 });
 
