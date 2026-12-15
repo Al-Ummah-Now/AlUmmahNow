@@ -13,6 +13,7 @@ import { generateTUSConfig, createTusProxySession, TUS_PROXY_SESSION_TTL_SECONDS
 import { buildTusUploadId, type VideoTusUpload } from '../../endpoints/video/tus/tusProxy';
 import { isSourceChanged, isTooLongRefused, usableBunnyRef } from '../media/source-changed';
 import type { ReuseVerdict } from './initiateOnce';
+import { R2_TUS_CHUNK_BYTES } from '../media/r2-tus';
 
 export interface PlaceholderRecord {
 	id: string;
@@ -107,7 +108,7 @@ export interface IssuedSession {
 /** A new TUS proxy session for `video` (and, when reused, its earlier upload). */
 export async function issueTusSession(
 	kv: KVNamespace,
-	opts: { libraryId: number; bunnyKey: string; userId: string; channelId: string; videoId: string; video?: PlaceholderRecord | null; adminImport?: boolean; /** false: the earlier upload is another uploader's, so it starts from byte 0 */ resume?: boolean },
+	opts: { libraryId: number; bunnyKey: string; userId: string; channelId: string; videoId: string; video?: PlaceholderRecord | null; adminImport?: boolean; /** false: the earlier upload is another uploader's, so it starts from byte 0 */ resume?: boolean; /** The bytes go to our own target, not Bunny (ingest.ts uploadsToBunny): bigger chunks, fewer R2 writes */ toR2?: boolean },
 ): Promise<IssuedSession> {
 	const tusConfig = await generateTUSConfig(opts.libraryId, opts.bunnyKey, opts.videoId, 1);
 	const tusSessionId = await createTusProxySession(kv, {
@@ -130,7 +131,7 @@ export async function issueTusSession(
 		tusSessionId,
 		...(tusUploadId ? { tusUploadId } : {}),
 		expiresAt: new Date(Date.now() + TUS_PROXY_SESSION_TTL_SECONDS * 1000).toISOString(),
-		chunkSize: tusConfig.chunkSize,
+		chunkSize: opts.toR2 ? R2_TUS_CHUNK_BYTES : tusConfig.chunkSize,
 		resumable: tusConfig.resumable,
 	};
 }

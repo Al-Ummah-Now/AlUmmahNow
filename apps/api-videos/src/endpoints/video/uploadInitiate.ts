@@ -27,7 +27,7 @@ import { scanInBackground, videoScanText } from '../../lib/moderation-scan';
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { VIDEO_VISIBILITIES } from '@al-ummah/shared-types';
 import { uploadVisibility } from '../../lib/visibility';
-import { planIngest } from "../../lib/media/ingest";
+import { planIngest, uploadsToBunny } from "../../lib/media/ingest";
 import { storeCustomThumbnail } from "../../lib/thumbnail/store";
 import { bunnyRef } from "../../lib/media/providers";
 import { prepareImportUpload, recordImportUpload, youtubeItemClaimKey, YtHttpError, type ImportUpload, type YtEnv } from "../../lib/youtube-import/service";
@@ -518,6 +518,7 @@ export async function initiateUpload(c: AppContext, who: UploadWho, input: Initi
 			videoId,
 			video: reused ? stored : null,
 			resume: sameUploader,
+			toR2: !uploadsToBunny(stored as never),
 			...(who.adminImport ? { adminImport: true } : {}),
 		});
 
