@@ -27,6 +27,7 @@ import {
   responsiveSnippet,
   shareTargets,
   watchPageUrl,
+  xPlayerUrl,
 } from '@/lib/embed/snippets';
 
 export interface ShareDialogProps {
@@ -53,6 +54,9 @@ export default function ShareDialog({ videoId, title, lang, getCurrentTime, list
   const start = atTime && time >= 1 ? Math.floor(time) : 0;
   // The short link (alummahnow.link/v/<id>) where this environment has one; the page's own URL otherwise
   const link = origin ? shareLink({ kind: 'video', id: videoId }, watchPageUrl(origin, lang, videoId, start, list), { t: start, list, locale: lang }) : '';
+  // "Share to X" sends the page's player-card variant (inline play in posts, no redirect hop); the
+  // copied link and every other app keep the plain link's large image card, which X DMs show
+  const xLink = origin ? xPlayerUrl(watchPageUrl(origin, lang, videoId, start, list)) : '';
   const snippet = useMemo(() => {
     if (!origin) return '';
     const src = embedUrl(origin, 'video', videoId, { start, lang });
@@ -133,7 +137,7 @@ export default function ShareDialog({ videoId, title, lang, getCurrentTime, list
 
           <section aria-label={s.shareVia}>
             <ul className="flex flex-wrap gap-2">
-              {shareTargets(link, title).map((target) => (
+              {shareTargets(link, title, xLink).map((target) => (
                 <li key={target.id}>
                   <a
                     href={target.href}

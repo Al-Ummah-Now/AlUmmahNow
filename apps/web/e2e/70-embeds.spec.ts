@@ -244,23 +244,29 @@ test.describe('oEmbed and social previews', () => {
     expect((await request.get(`${origin}/oembed?url=x&format=xml`)).status()).toBe(501);
   });
 
-  test('EMBED-008 the watch page advertises oEmbed and a Twitter player card', async ({ request }, testInfo) => {
+  test('EMBED-008 the watch page advertises oEmbed; its ?card=player variant has the X player card', async ({ request }, testInfo) => {
     const origin = baseOrigin(testInfo);
     const video = await ownLecture();
     const html = await (await request.get(`${origin}${watchUrl(video.id)}`)).text();
     expect(html).toMatch(/<link[^>]+rel="alternate"[^>]+type="application\/json\+oembed"/);
     // No og:video (#1450): chat apps can't play our HTML player and show a small video-link preview
-    // when it is there; the large 1200x630 card is the share image. X still plays it via twitter:player.
+    // when it is there; the large 1200x630 card is the share image. The plain URL has X's large image
+    // card (X DMs show it); Share to X posts ?card=player, which plays inline (docs/embeds "Social previews").
     expect(html).not.toContain('property="og:video');
-    expect(html).toContain(`<meta property="og:image" content="${origin}/og/v/${video.id}.jpg"`);
-    expect(html).toContain(`<meta name="twitter:image" content="${origin}/og/v/${video.id}.jpg"`);
-    expect(html).toContain('<meta name="twitter:card" content="player"');
-    expect(html).toContain(`<meta name="twitter:player" content="${origin}/embed/v/${video.id}"`);
-    expect(html).toMatch(/<meta name="twitter:player:width" content="\d+"/);
-    expect(html).toMatch(/<meta name="twitter:player:height" content="\d+"/);
+    expect(html).toContain(`<meta property="og:image" content="${origin}/og/v/${video.id}.jpg`);
+    expect(html).toContain(`<meta name="twitter:image" content="${origin}/og/v/${video.id}.jpg`);
+    expect(html).toContain('<meta name="twitter:card" content="summary_large_image"');
+    expect(html).not.toContain('name="twitter:player"');
+    const separator = watchUrl(video.id).includes('?') ? '&' : '?';
+    const xHtml = await (await request.get(`${origin}${watchUrl(video.id)}${separator}card=player`)).text();
+    expect(xHtml).toContain('<meta name="twitter:card" content="player"');
+    expect(xHtml).toContain(`<meta name="twitter:player" content="${origin}/embed/v/${video.id}?autoplay=1"`);
+    expect(xHtml).toMatch(/<meta name="twitter:player:width" content="\d+"/);
+    expect(xHtml).toMatch(/<meta name="twitter:player:height" content="\d+"/);
+    expect(xHtml).toContain(`<meta name="twitter:image" content="${origin}/og/v/${video.id}.jpg`);
     // twitter:player:stream is the direct public R2 MP4 (never the HTML embed page), or omitted when none exists
-    const streamMatch = /<meta name="twitter:player:stream" content="([^"]*)"/.exec(html);
-    const contentTypeMatch = /<meta name="twitter:player:stream:content_type" content="([^"]*)"/.exec(html);
+    const streamMatch = /<meta name="twitter:player:stream" content="([^"]*)"/.exec(xHtml);
+    const contentTypeMatch = /<meta name="twitter:player:stream:content_type" content="([^"]*)"/.exec(xHtml);
     if (streamMatch) {
       const streamUrl = new URL(streamMatch[1]);
       expect(streamUrl.protocol).toBe('https:');

@@ -140,8 +140,9 @@ export function parseShortLinkPath(pathname: string): ShortLinkTarget | null {
 }
 
 /**
- * The query string a short link passes on: t, list, index and utm_* only, with ids and numbers
- * checked so a short link cannot carry anything else to the page. `lang` is read separately.
+ * The query string a short link passes on: t, list, index, utm_* and `card=player` (the X player-card
+ * variant of a watch page) only, with ids and numbers checked so a short link cannot carry anything
+ * else to the page. `lang` is read separately.
  */
 export function keptShortLinkParams(params: URLSearchParams): URLSearchParams {
   const out = new URLSearchParams();
@@ -153,6 +154,7 @@ export function keptShortLinkParams(params: URLSearchParams): URLSearchParams {
     const index = params.get('index');
     if (index && /^\d{1,5}$/.test(index)) out.set('index', index);
   }
+  if (params.get('card') === 'player') out.set('card', 'player');
   for (const [key, value] of params) {
     if (UTM_PARAM.test(key) && value.length <= 200 && !out.has(key)) out.set(key, value);
   }

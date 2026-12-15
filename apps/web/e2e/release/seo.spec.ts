@@ -220,25 +220,35 @@ test.describe.serial('SEO: what crawlers see', () => {
     handle = channel.result?.handle ?? channel.handle;
   });
 
-  test('watch page: canonical, hreflang, description, VideoObject, player card', async () => {
+  test('watch page: canonical, hreflang, description, VideoObject, large card and the ?card=player X player card', async () => {
     const pages = await expectReciprocal(`/video/${video.id}`, 'watch');
     for (const locale of LOCALES) {
       const { html } = pages[locale];
       const description = metas(html, 'name', 'description')[0];
       // The long description is clipped at a word with an ellipsis, not cut mid-word
       expect(description.endsWith('…'), `watch (${locale}): clipped description "${description}"`).toBe(true);
-      expect(metas(html, 'name', 'twitter:card')[0], `watch (${locale}): twitter:card`).toBe('player');
+      // The plain URL: the large image card (X DMs show it); the player card is on ?card=player, what
+      // Share to X posts (docs/embeds/README.md "Social previews"), with the plain page's canonical
+      expect(metas(html, 'name', 'twitter:card')[0], `watch (${locale}): twitter:card`).toBe('summary_large_image');
+      expect(metas(html, 'name', 'twitter:player'), `watch (${locale}): no twitter:player on the plain URL`).toEqual([]);
       const webOrigin = new URL(target().web).origin;
-      const expectedPlayer = `${webOrigin}/embed/v/${video.id}${locale === 'ar' ? '?lang=ar' : ''}`;
-      expect(metas(html, 'name', 'twitter:player'), `watch (${locale}): twitter:player`).toEqual([expectedPlayer]);
-      expect(metas(html, 'name', 'twitter:player:width')[0], `watch (${locale}): integer twitter:player:width`).toMatch(/^[1-9]\d*$/);
-      expect(metas(html, 'name', 'twitter:player:height')[0], `watch (${locale}): integer twitter:player:height`).toMatch(/^[1-9]\d*$/);
-      expect(metas(html, 'name', 'twitter:image')[0], `watch (${locale}): twitter:image`).toBe(`${webOrigin}/og/v/${video.id}.jpg`);
+      const image = metas(html, 'name', 'twitter:image')[0] ?? '';
+      expect(image.startsWith(`${webOrigin}/og/v/${video.id}.jpg`), `watch (${locale}): twitter:image ${image}`).toBe(true);
+      const xRes = await crawl(`${target().web}/${locale}/video/${video.id}?card=player`);
+      expect(xRes.status, `watch ?card=player (${locale})`).toBe(200);
+      const xHtml = await xRes.text();
+      expect(metas(xHtml, 'name', 'twitter:card')[0], `watch ?card=player (${locale}): twitter:card`).toBe('player');
+      const expectedPlayer = `${webOrigin}/embed/v/${video.id}?autoplay=1${locale === 'ar' ? '&lang=ar' : ''}`;
+      expect(metas(xHtml, 'name', 'twitter:player'), `watch ?card=player (${locale}): twitter:player`).toEqual([expectedPlayer]);
+      expect(metas(xHtml, 'name', 'twitter:player:width')[0], `watch (${locale}): integer twitter:player:width`).toMatch(/^[1-9]\d*$/);
+      expect(metas(xHtml, 'name', 'twitter:player:height')[0], `watch (${locale}): integer twitter:player:height`).toMatch(/^[1-9]\d*$/);
+      expect(metas(xHtml, 'name', 'twitter:image')[0], `watch ?card=player (${locale}): the same twitter:image`).toBe(image);
+      expect(metas(xHtml, 'property', 'og:url'), `watch ?card=player (${locale}): og:url is the plain page`).toEqual(metas(html, 'property', 'og:url'));
 
       const videoNode = jsonLd(html).find((n) => n['@type'] === 'VideoObject');
       expect(videoNode, `watch (${locale}): VideoObject`).toBeTruthy();
-      const streams = metas(html, 'name', 'twitter:player:stream');
-      const streamTypes = metas(html, 'name', 'twitter:player:stream:content_type');
+      const streams = metas(xHtml, 'name', 'twitter:player:stream');
+      const streamTypes = metas(xHtml, 'name', 'twitter:player:stream:content_type');
       if (typeof videoNode?.contentUrl === 'string') {
         expect(streams, `watch (${locale}): twitter:player:stream matches public MP4`).toEqual([videoNode.contentUrl]);
         expect(new URL(streams[0]).protocol, `watch (${locale}): twitter:player:stream is https`).toBe('https:');

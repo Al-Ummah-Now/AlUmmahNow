@@ -32,6 +32,12 @@ export function twitterImages(card: string | null | undefined): string[] {
 export const TWITTER_SITE = '@alummahnow';
 
 /**
+ * The root layout's `other` tags. A page that sets `other` replaces them (Next merges metadata
+ * one key deep), so it spreads these first.
+ */
+export const SITE_OTHER_META = { referrer: 'origin' } as const;
+
+/**
  * og:locale and og:locale:alternate for a page in `locale` (Facebook, LinkedIn and Telegram read
  * them; the watch page always had them). A page that sets `openGraph` replaces the root's.
  */

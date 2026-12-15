@@ -105,9 +105,14 @@ export async function lookupTarget(target: ShortLinkTarget, env: ResolveEnv, fet
 /**
  * The full redirect URL: the site's page with the language (only when the link asks for one with
  * ?lang=; otherwise the site's own default applies) and the kept query parameters.
+ *
+ * `crawler`: a link previewer (WhatsApp, X, Telegram...) fetching a link without ?lang= goes
+ * straight to the English page. It has no language cookie, so the site would send it to /en anyway,
+ * one more redirect for a crawler that gives up after a few seconds. People keep the site's choice
+ * (their language cookie is on the site, not here).
  */
-export function redirectUrl(lookup: Lookup & { path: string }, requestUrl: URL, env: ResolveEnv): string {
-  const lang = shortLinkLang(requestUrl.searchParams);
+export function redirectUrl(lookup: Lookup & { path: string }, requestUrl: URL, env: ResolveEnv, crawler = false): string {
+  const lang = shortLinkLang(requestUrl.searchParams) ?? (crawler && lookup.type !== 'home' ? 'en' : null);
   const origin = trim(lookup.type === 'home' ? env.WWW_ORIGIN : env.SITE_ORIGIN);
   const [pathAndQuery, hash] = lookup.path.split('#') as [string, string | undefined];
   const [path, query] = pathAndQuery.split('?') as [string, string | undefined];

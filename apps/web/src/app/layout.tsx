@@ -60,7 +60,7 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { appIcons } from "@/lib/favicon";
 import { WebVitalsBeacon } from "@/components/analytics/WebVitalsBeacon";
 import { originFromHost } from '@/lib/embed/request-origin';
-import { LARGE_CARD, SITE_SHARE_IMAGE } from '@/lib/seo/site-share-image';
+import { LARGE_CARD, SITE_OTHER_META, SITE_SHARE_IMAGE } from '@/lib/seo/site-share-image';
 
 /** Worker version id and environment for client error reports (admin Errors page). */
 async function errorReportingContext(): Promise<{ workerVersion?: string; environment?: string }> {
@@ -114,9 +114,7 @@ function siteMetadata(locale: string): Metadata {
       creator: '@alummahnow',
     },
     manifest: '/site.webmanifest',
-    other: {
-      referrer: 'origin',
-    },
+    other: { ...SITE_OTHER_META },
   };
 }
 

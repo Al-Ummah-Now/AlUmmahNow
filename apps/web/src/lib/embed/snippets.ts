@@ -113,13 +113,38 @@ export interface ShareTarget {
   href: string;
 }
 
-export function shareTargets(url: string, title: string): ShareTarget[] {
+/**
+ * The query that asks a watch or Shorts page for X's player card (`?card=player`). X keeps one card
+ * per URL, so the page's plain URL (copy link, short link, every other app) keeps the large image
+ * card, which X direct messages show, and only "Share to X" sends this one, whose card plays the
+ * video inline in posts. Canonical and og:url stay the plain page.
+ */
+export const X_PLAYER_PARAM = 'card';
+export const X_PLAYER_VALUE = 'player';
+
+/** `pageUrl` (a watch or Shorts page) as the X player-card variant: the same page, `?card=player`. */
+export function xPlayerUrl(pageUrl: string): string {
+  const url = new URL(pageUrl);
+  url.searchParams.set(X_PLAYER_PARAM, X_PLAYER_VALUE);
+  return url.toString();
+}
+
+/** Whether a page's query asks for the X player card. */
+export function isXPlayerQuery(query: Record<string, string | string[] | undefined>): boolean {
+  return query[X_PLAYER_PARAM] === X_PLAYER_VALUE;
+}
+
+/**
+ * Share buttons for `url`. `xUrl`: what the X button shares instead, the player-card variant of a
+ * video (xPlayerUrl); every other target shares `url`.
+ */
+export function shareTargets(url: string, title: string, xUrl: string = url): ShareTarget[] {
   const u = encodeURIComponent(url);
   const t = encodeURIComponent(title);
   return [
     { id: 'whatsapp', href: `https://wa.me/?text=${encodeURIComponent(`${title} ${url}`)}` },
     { id: 'telegram', href: `https://t.me/share/url?url=${u}&text=${t}` },
-    { id: 'x', href: `https://x.com/intent/post?url=${u}&text=${t}` },
+    { id: 'x', href: `https://x.com/intent/post?url=${encodeURIComponent(xUrl)}&text=${t}` },
     { id: 'facebook', href: `https://www.facebook.com/sharer/sharer.php?u=${u}` },
     { id: 'email', href: `mailto:?subject=${t}&body=${u}` },
   ];

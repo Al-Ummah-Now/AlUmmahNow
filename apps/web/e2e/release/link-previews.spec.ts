@@ -6,11 +6,12 @@
  * user agent (WhatsApp, facebookexternalhit, Twitterbot, TelegramBot, Discordbot, Slackbot,
  * LinkedInBot, Applebot / iMessage) the spec fetches what the apps share:
  *
- *   - the short link (alummahnow.link/@handle, /c/<id>, /p/<id>, /l/<id>) in at most two redirects
+ *   - the short link (alummahnow.link/@handle, /c/<id>, /p/<id>, /l/<id>) in one redirect
  *     to the right page: a post's link opens the post, not its channel's Community tab
  *   - the page: 200 within the crawler budget, og:title/description/url/site_name/type/locale,
- *     og:image absolute https with width/height/type/alt, twitter:card summary_large_image (never the
- *     player card: X shows the large card in posts and DMs alike) and twitter:site
+ *     og:image absolute https with width/height/type/alt, twitter:card summary_large_image (X shows the
+ *     large card in posts and DMs alike; the player card is only on a video's ?card=player URL,
+ *     x-player-card.spec.ts) and twitter:site
  *   - the og:image: 200 image/jpeg with a Content-Length under WhatsApp's ~300 KB, within the
  *     budget, the channel's own card (X-Share-Card made/stored, never the fallback), its URL
  *     versioned by the avatar (?v=)
@@ -45,7 +46,8 @@ const CRAWLERS: Record<string, string> = {
 const PAGE_BUDGET_MS = 4000;
 const IMAGE_BUDGET_MS = 4000;
 const IMAGE_MAX_BYTES = 300 * 1024;
-const MAX_HOPS = 2;
+/** A crawler goes straight to the localized page: no language hop (short-links resolve.ts) */
+const MAX_HOPS = 1;
 
 const IMAGE = path.join(__dirname, '..', 'test-fixtures', 'e2e-thumbnail.jpg');
 
@@ -144,7 +146,7 @@ test.describe('Release: link previews', () => {
     const playlistTitle = `Link preview playlist ${ns()}`;
     const playlistId = await scope.createPlaylist(user, channelId, { title: playlistTitle });
 
-    // Short links: one or two hops (301 to the page, and the language redirect without ?lang), to the right page
+    // Short links: one hop for a crawler (301 to the localized page, /en without ?lang), to the right page
     const shortChecks: Array<[string, RegExp]> = [
       [`${t.shortLinks}/@${handle}`, new RegExp(`/en/@${handle}$`, 'i')],
       [`${t.shortLinks}/c/${channelId}?lang=ar`, new RegExp(`/ar/@${handle}$`, 'i')],

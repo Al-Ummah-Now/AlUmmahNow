@@ -1,4 +1,13 @@
 import { WatchSkeletonSlot } from '@/components/video/WatchSkeletonSlot';
+import { xPlayerPageMetadata } from '@/lib/embed/x-player-page';
+
+/** The X player card on the ?card=player variant ("Share to X"); the layout has the rest. */
+export function generateMetadata({ params, searchParams }: {
+  params: Promise<{ id: string; locale: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  return xPlayerPageMetadata(params, searchParams);
+}
 
 /**
  * The Short's server placeholder, shown until its details load (the viewer is in the shorts layout).
