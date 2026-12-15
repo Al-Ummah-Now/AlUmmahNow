@@ -1,5 +1,7 @@
 /**
- * Start or read a public MP4 backfill run (#1182, api-videos lib/media/mp4-backfill.ts).
+ * Start or read a public MP4 backfill run (#1182, api-videos lib/media/mp4-backfill.ts). QA and stage only:
+ * nobody runs scripts against production by hand. On production a super admin presses "Make missing MP4s
+ * (most viewed first)" on the videos admin's Media › Progressive MP4s tab (api-videos lib/media/mp4-missing.ts).
  *
  *   node --experimental-strip-types scripts/release/mp4-backfill.ts start --env qa            # dry run: lists candidates
  *   node --experimental-strip-types scripts/release/mp4-backfill.ts start --env qa --apply    # queues remux-only jobs
@@ -21,7 +23,6 @@ const ACCOUNT = process.env.CLOUDFLARE_ACCOUNT_ID ?? 'a07e4399d69a72b0953f1c71ee
 const ENVS = {
   qa: { queue: 'al-ummah-now-processing-check-qa', bucket: 'global-settings-qa' },
   stage: { queue: 'al-ummah-now-processing-check-stage', bucket: 'global-settings-stage' },
-  production: { queue: 'al-ummah-now-processing-check', bucket: 'global-settings' },
 } as const;
 type EnvName = keyof typeof ENVS;
 
@@ -99,7 +100,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  throw new Error('usage: mp4-backfill.ts start|status --env qa|stage|production [--apply] [--by-views] [--run <id>]');
+  throw new Error('usage: mp4-backfill.ts start|status --env qa|stage [--apply] [--by-views] [--run <id>]');
 }
 
 main().catch((error: unknown) => {

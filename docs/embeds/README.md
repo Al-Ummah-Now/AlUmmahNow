@@ -215,11 +215,11 @@ one URL that never expires. It is the public R2 MP4 (`contentUrl`) when the vide
 
 The bytes never pass through the web Worker. A 302 elsewhere than Bunny's CDN or our own hosts is refused (no open
 redirect). When a video with an R2 rendition but no MP4 is asked for (Bunny's answer or the 404), the remux-only job
-is queued at most once every 6 h per video (mark `ops/x-stream-remux/{id}.json` in `global_settings`), so a video
+is queued at most once every 6 h per video (claim `ops/mp4-remux/{id}.json` in `global_settings`, shared with the admin run and Retry), so a video
 shared to X gets its stable R2 MP4 first. A remux that fails after the media queue's retries is an Errors page item
 ("Progressive MP4 not made") with **Make the MP4 again** (`POST /internal/media/mp4/retry`); it closes itself when the
-MP4 lands. The rest are made by the views-ordered backfill (`mp4-backfill.ts start --by-views`,
-docs/media-delivery/RUNBOOK.md).
+MP4 lands. The rest are made by **Make missing MP4s (most viewed first)**, a super admin's button on the videos
+admin's Media › Progressive MP4s tab (docs/media-delivery/RUNBOOK.md); nobody runs a script against production.
 
 **Card URLs are versioned.** Every page's card URL carries `?v=`, a short hash of the pictures it is made from (a
 video's thumbnail; a channel's avatar and banner, without their signatures; `channelCardVersion` in

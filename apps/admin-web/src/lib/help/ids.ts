@@ -356,6 +356,7 @@ export const HELP_REGISTRY = {
     troubleshooting: card,
     'hdr-check': card,
     'hdr-now': badge,
+    'mp4-missing': card,
     providers: card,
     'provider-health': badge,
     'r2-limit': card,

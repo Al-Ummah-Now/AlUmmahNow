@@ -13,7 +13,7 @@
  *      freshly signed, cached a few minutes only
  *   3. nothing yet (404): an R2 rendition without its MP4 (transcoded before the transcoder made one) is
  *      sent to the transcode queue for the remux-only job (apps/media Transcoder.remuxMp4), at most
- *      once every few hours per video, and the answer is 404 until it lands. The same job is
+ *      once every few hours per video (claimMp4Remux), and the answer is 404 until it lands. The same job is
  *      queued when Bunny answers (2) for a video that also has such an R2 rendition, so it moves to the
  *      stable R2 file
  *
@@ -24,6 +24,7 @@ import { bunnyLibraryForVideo } from '../bunny/libraries';
 import { bunnyDirectoryToken, signedBunnyUrl, tokenExpiry } from '../bunny-signing';
 import { logger } from '../logger';
 import { mp4JobFor } from './mp4-backfill';
+import { claimMp4Remux, MP4_CLAIM_WINDOW_MS, sendClaimedMp4Job } from './mp4-missing';
 import { bunnyRef } from './providers';
 import { loadPlayable, PlayLookups, type PlayVideo, type PublicPlayEnv } from './public-play';
 import { publicMp4Url } from './r2-delivery';
@@ -33,8 +34,7 @@ export const X_STREAM_MP4_ORDER = ['720p', '480p', '360p', '240p'] as const;
 /** When the record lists no resolutions: Bunny writes 360p for any source of 360p or more. */
 export const X_STREAM_MP4_UNKNOWN = '360p';
 /** One remux request per video in this window (the job itself retries in the media queue). */
-export const X_STREAM_REMUX_EVERY_MS = 6 * 60 * 60 * 1000;
-const REMUX_MARK_PREFIX = 'ops/x-stream-remux/';
+export const X_STREAM_REMUX_EVERY_MS = MP4_CLAIM_WINDOW_MS;
 
 /** Seconds each answer may be reused. A signed Bunny URL lives 6 to 7 hours: a few minutes is safe. */
 export const X_STREAM_MAX_AGE = { r2: 3600, bunny: 300, none: 60 } as const;
@@ -79,19 +79,14 @@ export function xStreamCacheControl(target: XStreamTarget, nowSeconds = Math.flo
 }
 
 /**
- * Queues the remux-only job for a video's R2 rendition, unless one was asked for within
- * X_STREAM_REMUX_EVERY_MS (a mark in global_settings). True when a job was sent.
+ * Queues the remux-only job for a video's R2 rendition, unless one was asked for within the claim window
+ * (claimMp4Remux, shared with the admin's "Make missing MP4s" run and Retry). True when a job was sent.
  */
 export async function queueXStreamRemux(env: PublicPlayEnv, video: PlayVideo, now = new Date()): Promise<boolean> {
 	if (!env.TRANSCODE_QUEUE || !env.global_settings) return false;
-	const job = mp4JobFor(video as never, 'x-stream', now);
+	const { job } = await claimMp4Remux(env, video as never, 'x-stream', now);
 	if (!job) return false;
-	const key = `${REMUX_MARK_PREFIX}${video.id}.json`;
-	const mark = await env.global_settings.get(key).then((o) => (o ? o.json<{ at?: string }>() : null)).catch(() => null);
-	if (mark?.at && now.getTime() - Date.parse(mark.at) < X_STREAM_REMUX_EVERY_MS) return false;
-	// The mark first: a second request meanwhile does not queue a second job
-	await env.global_settings.put(key, JSON.stringify({ at: now.toISOString(), jobId: job.jobId, rev: job.rev }), { httpMetadata: { contentType: 'application/json' } });
-	await env.TRANSCODE_QUEUE.send(job);
+	await sendClaimedMp4Job(env, env.TRANSCODE_QUEUE, job);
 	logger.info('[XStream] Remux queued for a video without its MP4', { videoId: video.id, jobId: job.jobId, rev: job.rev });
 	return true;
 }

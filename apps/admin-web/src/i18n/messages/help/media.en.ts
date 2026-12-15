@@ -90,6 +90,11 @@ const media = {
       tip: 'Finds videos whose colors can look washed out or blown out, and re-encodes the ones you choose.',
       body: 'The check only reads; it changes nothing. Re-encoding makes the chosen videos again from their kept originals, in standard color. Videos that were deleted or are already encoding again cannot be chosen.',
     },
+    'mp4-missing': {
+      label: 'Make missing MP4s',
+      tip: 'Makes the single MP4 file X and search engines need, for public videos that do not have one yet, most viewed first.',
+      body: 'Super admins only. Each video gets one background job that copies its existing video into an MP4 (no new encode). Safe to press twice: a run that is going is shown instead, and no video is queued twice. Done, Failed and Waiting count the jobs as they finish; each failure is an Errors page item with Retry.',
+    },
     'hdr-now': {
       label: 'Since the check',
       tip: 'What happened to this video since the check: encoding, encoded again or deleted.',

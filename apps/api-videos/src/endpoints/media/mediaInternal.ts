@@ -9,6 +9,8 @@
  *   POST /internal/media/retry             { ids: string[] } → transcode again
  *   GET  /internal/media/hdr-check?live=1  the latest HDR check (lib/media/hdr-check.ts), or null; live: figures only
  *   POST /internal/media/hdr-check         { actorId } → starts one (read only); started: false while one runs
+ *   GET  /internal/media/mp4-missing       the latest "Make missing MP4s" run with its outcomes (lib/media/mp4-missing.ts), or null
+ *   POST /internal/media/mp4-missing       { actorId } → starts one; started: false while one runs (safe to press twice)
  *   GET  /internal/media/jobs?status=&ids=&limit=  recent jobs (media_jobs), or the jobs of these videos
  *   GET  /internal/media/summary?days=     time to playable and cost inputs per source, plus `live`
  *                                          (transcoding now, waiting, max concurrent, oldest wait);
@@ -52,6 +54,7 @@ import { readTroubleshootJobs, type TroubleshootEnv } from '../../lib/media/trou
 import { createJob, getJob, retryJob, type JobEnv } from '../../lib/admin/jobs';
 import { activeThumbnailChoicesJob, applyThumbnailChoicesReport, queueThumbnailChoices, readThumbnailChoicesStatus, startThumbnailChoicesScan } from '../../lib/media/thumbnail-choices-backfill';
 import { readHdrCheck, startHdrCheck } from '../../lib/media/hdr-check';
+import { readMp4Missing, startMp4Missing } from '../../lib/media/mp4-missing';
 import { readStartTimes, type StartTimeStats } from '../../lib/media/start-times';
 import { STORAGE_BUSY_RETRY_AFTER_S, TransientStorageError, transcodeCeilingOf } from '@al-ummah/shared-types';
 import { effectiveTranscodes, readTranscodeLimitView, saveTranscodeLimit, TranscodeLimitError } from '../../lib/media/transcode-limit';
@@ -292,6 +295,14 @@ export function createMediaInternalRouter() {
 		const parsed = Actor.safeParse(await c.req.json().catch(() => null));
 		if (!parsed.success) return apiError(c, 400, 'bad_request', { error: 'actorId is required' });
 		return c.json({ success: true, result: await startHdrCheck(c.env, parsed.data.actorId) });
+	});
+
+	app.get('/mp4-missing', async (c) => c.json({ success: true, result: { run: await readMp4Missing(c.env) } }));
+
+	app.post('/mp4-missing', async (c) => {
+		const parsed = Actor.safeParse(await c.req.json().catch(() => null));
+		if (!parsed.success) return apiError(c, 400, 'bad_request', { error: 'actorId is required' });
+		return c.json({ success: true, result: await startMp4Missing(c.env, parsed.data.actorId) });
 	});
 
 	app.get('/jobs', async (c) => {
