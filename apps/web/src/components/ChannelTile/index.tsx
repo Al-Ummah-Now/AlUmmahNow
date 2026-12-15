@@ -13,6 +13,7 @@ import { formatSubscribers, formatVideoCount } from '@/lib/format/videoMeta';
 
 import { MetaSep } from '@/components/ui/MetaSep';
 import { avatarInitial } from '@/lib/avatar-initial';
+import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
 interface ChannelTileProps {
   channel: ChannelSummary;
   /** 'card' for grids, 'compact' for horizontal section rows */
@@ -26,6 +27,8 @@ interface ChannelTileProps {
  */
 export function ChannelTile({ channel, variant = 'card', className = '' }: ChannelTileProps) {
   const { t, lang, locale, dir } = useLanguage();
+  // A channel the viewer blocked is not listed (wiki AUN-VIEWER-BLOCKS)
+  const { isChannelBlocked } = useViewerBlocks();
 
   const name = getLocalizedValue(channel.nameLocalized, channel.name, lang) || channel.name;
   const description = getLocalizedValue(channel.descriptionLocalized, channel.description, lang);
@@ -33,6 +36,7 @@ export function ChannelTile({ channel, variant = 'card', className = '' }: Chann
   const subscribers = formatSubscribers(channel.subscribersCount || 0, lang);
   const videos = formatVideoCount(channel.videosCount, lang, { compact: true });
   const avatarSize = variant === 'compact' ? 'w-20 h-20' : 'w-24 h-24';
+  if (isChannelBlocked(channel.id)) return null;
 
   return (
     <Link

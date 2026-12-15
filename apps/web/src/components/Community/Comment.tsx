@@ -26,8 +26,10 @@ import { useConfirm } from '@/components/ui/confirm-dialog';
 import { channelLabel } from '@/lib/channel-name';
 import { MenuButton } from '@/components/common/MenuButton';
 import ReportContentButton from '@/components/moderation/ReportContentButton';
-import { Flag, MoreVertical, Pencil, Pin, Trash2 } from 'lucide-react';
+import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
+import { Ban, Flag, MoreVertical, Pencil, Pin, Trash2 } from 'lucide-react';
 import { avatarInitial } from '@/lib/avatar-initial';
+import { useViewerBlocksText } from '@/components/viewer-blocks/useViewerBlocksText';
 
 interface CommentProps {
   comment: PostComment;
@@ -63,6 +65,9 @@ export default function Comment({
   viewerName = '',
 }: CommentProps) {
   const { t, lang } = useLanguage();
+  const blockText = useViewerBlocksText();
+  const { isBlocked, requestBlock } = useViewerBlocks();
+  const blockedAuthor = !comment.deletedAt && isBlocked({ channelId: comment.channelId, userId: comment.userId });
   // The only way to a user's profile: their name on a comment they posted as themselves
   const authorHref = comment.userHandle && !comment.deletedAt ? userProfilePath(lang, comment.userHandle) : undefined;
   // The page language's name when the channel has one (#1610)
@@ -247,6 +252,9 @@ export default function Comment({
     return null;
   }
 
+  // Written by a channel or a person the viewer blocked: not shown, replies included (wiki AUN-VIEWER-BLOCKS)
+  if (!isOwner && blockedAuthor) return null;
+
   return (
     <div className={cn('flex gap-3')}>
       {confirmDialog}
@@ -328,6 +336,16 @@ export default function Comment({
                     : []),
                   ...(userId && !isOwner
                     ? [{ id: 'report', label: t.reportContent.report, icon: <Flag className="w-4 h-4" />, testId: 'comment-report', onSelect: () => setReportOpen(true) }]
+                    : []),
+                  // Posted as a channel: block the channel; posted as themselves: block the person
+                  ...(userId && !isOwner
+                    ? [{
+                        id: 'block',
+                        label: comment.channelId ? blockText.blockChannel : blockText.blockPerson,
+                        icon: <Ban className="w-4 h-4" />,
+                        testId: 'comment-block',
+                        onSelect: () => void requestBlock(comment.channelId ? { kind: 'channel', id: comment.channelId, name: authorName } : { kind: 'user', id: comment.userId, name: authorName }),
+                      }]
                     : []),
                 ]}
               >

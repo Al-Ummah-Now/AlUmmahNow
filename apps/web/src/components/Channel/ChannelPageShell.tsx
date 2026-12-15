@@ -2,6 +2,8 @@ import type { Channel } from '@al-ummah/shared-types';
 import { ChannelHeader } from '@/components/Channel/ChannelHeader';
 import { ChannelTabBar } from '@/components/ChannelTabs';
 import { ChannelViewerProvider } from '@/components/Channel/ChannelViewerContext';
+import { BlockedChannelGate } from '@/components/viewer-blocks/BlockedChannelGate';
+import { channelOwnName } from '@/lib/channel-name';
 import { getTranslations } from '@/lib/i18n';
 import { scholarSlugForChannel } from '@/lib/scholars/lookup';
 import { deriveWwwUrl, scholarPageUrl } from '@/lib/scholars/sites';
@@ -41,13 +43,16 @@ export async function ChannelPageShell({ channel, locale, isOwner, children }: C
         </div>
       ) : null}
 
-      {/* Channel Tabs - Query param-based with database config */}
-      <ChannelTabBar channelId={channel.id} isOwner={isOwner} />
+      {/* A channel the viewer blocked shows "You blocked this channel" instead (wiki AUN-VIEWER-BLOCKS) */}
+      <BlockedChannelGate channelId={channel.id} name={channelOwnName(channel, locale) || channel.name || ''}>
+        {/* Channel Tabs - Query param-based with database config */}
+        <ChannelTabBar channelId={channel.id} isOwner={isOwner} />
 
-      {/* Tab Content */}
-      <div className="container mx-auto px-4 py-6">
-        <ChannelViewerProvider channelId={channel.id} isOwner={isOwner}>{children}</ChannelViewerProvider>
-      </div>
+        {/* Tab Content */}
+        <div className="container mx-auto px-4 py-6">
+          <ChannelViewerProvider channelId={channel.id} isOwner={isOwner}>{children}</ChannelViewerProvider>
+        </div>
+      </BlockedChannelGate>
     </div>
   );
 }

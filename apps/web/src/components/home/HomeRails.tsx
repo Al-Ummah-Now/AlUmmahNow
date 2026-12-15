@@ -14,6 +14,7 @@ import VideoCardLTR from '@/components/videoCard/index';
 import VideoCardRTL from '@/components/videoCard/rtl/index';
 import { useLanguage } from '@/hooks/useLanguage';
 import { homeRailHeading, homeRailHref, type HomeRail } from '@/lib/discovery/home-rails';
+import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
 import '@/theme/home-rails.css';
 
 const MODE_ICONS: Record<string, LucideIcon> = {
@@ -110,9 +111,12 @@ function HomeRailRow({ rail, heading, index }: { rail: HomeRail; heading: string
 
 export function HomeRails({ rails }: { rails: HomeRail[] }) {
   const { t, lang } = useLanguage();
+  // Without the channels the viewer blocked; a rail left empty is not shown (wiki AUN-VIEWER-BLOCKS)
+  const { filter } = useViewerBlocks();
   const shown = rails.flatMap((rail) => {
     const heading = homeRailHeading(rail, t.rails, lang);
-    return heading ? [{ rail, heading }] : [];
+    const data = filter(rail.data, (v) => ({ channelId: v.channelId }));
+    return heading && data.length ? [{ rail: data === rail.data ? rail : { ...rail, data }, heading }] : [];
   });
   if (shown.length === 0) return null;
   return (

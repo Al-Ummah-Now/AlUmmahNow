@@ -8,6 +8,8 @@ import CommentLTR, { CommentProps } from "@/components/comment";
 import { userProfilePath } from "@/lib/user-url";
 import CommentRTL from "@/components/comment/rtl";
 import ReportContentButton from "@/components/moderation/ReportContentButton";
+import { BlockAuthorButton } from "@/components/viewer-blocks/BlockAuthorButton";
+import { useViewerBlocks } from "@/components/viewer-blocks/ViewerBlocksProvider";
 import { Comments } from "@/interfaces";
 import { useRealTimeComments, CommentSort, AddCommentResult } from "@/hooks/useRealTimeComments";
 import { Button } from "@/components/ui/button";
@@ -62,6 +64,9 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({
   const channelId = activeChannel?.id || '';
   const canInteract = !!user;
   const isVideoOwner = !!user && !!videoOwnerId && videoOwnerId === user.id;
+  // Comments by a channel or a person the viewer blocked are not shown (wiki AUN-VIEWER-BLOCKS)
+  const { isBlocked } = useViewerBlocks();
+  const shown = (comment: Comments) => (!!user && comment.userId === user.id) || !isBlocked({ channelId: comment.author?.channelId, userId: comment.userId });
 
   const {
     comments,
@@ -173,7 +178,11 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({
         : undefined,
       onApprove: isVideoOwner && comment.isHeld ? () => handleApprove(comment.id) : undefined,
       actions: !isOwnComment ? (
-        <ReportContentButton contentType="comment" contentId={comment.id} contentTitle={comment.text} compact />
+        <>
+          <ReportContentButton contentType="comment" contentId={comment.id} contentTitle={comment.text} compact />
+          {/* Posted as a channel: block the channel; as themselves: block the person */}
+          <BlockAuthorButton target={comment.author?.channelId ? { kind: 'channel', id: comment.author.channelId, name: authorName } : { kind: 'user', id: comment.userId, name: authorName }} />
+        </>
       ) : undefined,
     };
   };
@@ -239,7 +248,7 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({
         )}
         {thread?.open && (
           <div className="mt-3 space-y-3 border-s-2 border-gray-200 dark:border-gray-700 ps-4" data-testid="comment-replies">
-            {thread.items.map((reply) => (
+            {thread.items.filter(shown).map((reply) => (
               <Comment key={reply.id} {...toCommentProps(reply, true)} />
             ))}
             {thread.loading && <p className="text-sm text-gray-500 dark:text-gray-400" role="status">{t.comments.loading}</p>}
@@ -383,7 +392,7 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({
               {t.comments.noComments}
             </p>
           ) : (
-            comments.map((comment) => (
+            comments.filter(shown).map((comment) => (
               <Comment key={comment.id} {...toCommentProps(comment, false)}>
                 {renderThread(comment)}
               </Comment>

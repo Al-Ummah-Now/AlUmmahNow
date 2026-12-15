@@ -14,7 +14,7 @@ import React from 'react';
 import Image from 'next/image';
 import { ExternalLink, ImagePlus } from 'lucide-react';
 import { VerifiedBadge } from '@/components/VerifiedBadge';
-import type { Channel, ChannelRole } from '@al-ummah/shared-types';
+import { viewerBlocksTranslations, type Channel, type ChannelRole } from '@al-ummah/shared-types';
 import { useMultiAccount } from '@/hooks/useMultiAccount';
 import { useChannelSubscription } from '@/hooks/useChannelSubscription';
 import { cn } from '@/lib/utils';
@@ -26,6 +26,7 @@ import { ChannelBellMenu } from '@/components/notifications/ChannelBellMenu';
 import { ChannelOwnerActions } from '@/components/Channel/ChannelOwnerActions';
 import { ShareLinkButton } from '@/components/share/ShareLinkButton';
 import ReportContentButton from '@/components/moderation/ReportContentButton';
+import { BlockChannelButton } from '@/components/viewer-blocks/BlockChannelButton';
 import { formatHandle, HANDLE_MAX_LENGTH, channelPath } from '@/lib/channel-url';
 import { channelOwnName } from '@/lib/channel-name';
 import { avatarInitial } from '@/lib/avatar-initial';
@@ -400,6 +401,8 @@ export function ChannelHeader({
                 {user && !owner && (
                   <ReportContentButton contentType="channel" contentId={channel.id} contentTitle={displayName} />
                 )}
+                {/* Signed out too (kept on this device); never on a channel the viewer helps run */}
+                {!owner && !manageRole && !authLoading && <BlockChannelButton channelId={channel.id} name={displayName} label={viewerBlocksTranslations(locale).blockChannel} />}
               </div>
             )}
 

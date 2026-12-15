@@ -12,6 +12,7 @@ import { createPortal } from 'react-dom';
 import { usePathname, useRouter } from 'next/navigation';
 import { useLanguage } from '@/hooks/useLanguage';
 import { getApiUrl } from '@/lib/runtime-config';
+import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
 import { logger } from '@/lib/logger-client';
 import { VIDEO_PLAYER_ID } from '@/components/SkipLinks/SkipLinksBase';
 
@@ -19,13 +20,33 @@ const SHORT_PATH = /^\/(en|ar)\/shorts\/([^/?#]+)\/?$/;
 const SWIPE_MIN_PX = 80;
 const SWIPE_MAX_MS = 700;
 
-/** The next Short after `id` in the public feed, or null at the end. */
-export async function nextShortId(api: string, id: string, fetcher: typeof fetch = fetch): Promise<string | null> {
-  const res = await fetcher(`${api.replace(/\/$/, '')}/api/v1/shorts?after=${encodeURIComponent(id)}&limit=5`, { credentials: 'omit' });
-  if (!res.ok) return null;
-  const body = (await res.json()) as { items?: { id?: unknown }[] };
-  const next = (body.items ?? []).map((i) => i.id).find((v): v is string => typeof v === 'string' && v !== id);
-  return next ?? null;
+const SHORTS_PAGE = 5;
+/** Pages read past Shorts of blocked channels before giving up (a viewer who blocked a lot) */
+const SKIP_PAGES = 4;
+
+/**
+ * The next Short after `id` in the public feed, or null at the end. Shorts of channels the viewer
+ * blocked are skipped (wiki AUN-VIEWER-BLOCKS), reading on a few pages when a whole page is theirs.
+ */
+export async function nextShortId(
+  api: string,
+  id: string,
+  fetcher: typeof fetch = fetch,
+  isChannelBlocked: (channelId: string | null | undefined) => boolean = () => false,
+): Promise<string | null> {
+  let after = id;
+  for (let page = 0; page < SKIP_PAGES; page++) {
+    const res = await fetcher(`${api.replace(/\/$/, '')}/api/v1/shorts?after=${encodeURIComponent(after)}&limit=${SHORTS_PAGE}`, { credentials: 'omit' });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { items?: { id?: unknown; channelId?: unknown }[] };
+    const items = body.items ?? [];
+    const next = items.find((i): i is { id: string; channelId?: unknown } => typeof i.id === 'string' && i.id !== id && !isChannelBlocked(typeof i.channelId === 'string' ? i.channelId : null));
+    if (next) return next.id;
+    const last = items.at(-1)?.id;
+    if (items.length < SHORTS_PAGE || typeof last !== 'string' || last === after) return null;
+    after = last;
+  }
+  return null;
 }
 
 const typing = (el: Element | null) => !!el && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || (el as HTMLElement).isContentEditable);
@@ -34,6 +55,7 @@ export function ShortsNav() {
   const pathname = usePathname();
   const router = useRouter();
   const { t, locale } = useLanguage();
+  const { isChannelBlocked } = useViewerBlocks();
   const match = pathname ? SHORT_PATH.exec(pathname) : null;
   const id = match ? decodeURIComponent(match[2]) : null;
   /** Shorts this tab moved through, so "previous" can go back (state, not a ref: the buttons follow it) */
@@ -60,7 +82,7 @@ export function ShortsNav() {
     if (!id || busy) return;
     setBusy(true);
     try {
-      const nextId = await nextShortId(getApiUrl(), id);
+      const nextId = await nextShortId(getApiUrl(), id, fetch, isChannelBlocked);
       if (nextId) router.push(`/${locale}/shorts/${encodeURIComponent(nextId)}`);
       else setAtEnd(true);
     } catch (error) {
@@ -68,7 +90,7 @@ export function ShortsNav() {
     } finally {
       setBusy(false);
     }
-  }, [busy, id, locale, router]);
+  }, [busy, id, isChannelBlocked, locale, router]);
 
   const previous = useCallback(() => {
     if (canGoBack) router.back();

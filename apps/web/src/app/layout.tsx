@@ -32,6 +32,7 @@ import { MultiAccountProvider } from "@/hooks/useMultiAccount";
 import { CookieSizeMonitor } from "@/components/CookieSizeMonitor";
 import { ActiveChannelWrapper } from "@/components/ActiveChannelWrapper";
 import { QueryProvider } from "@/providers/QueryProvider";
+import { ViewerBlocksProvider } from "@/components/viewer-blocks/ViewerBlocksProvider";
 import { NONCE_HEADER } from "@/lib/security/nonce-header";
 import { PICKER_BEFORE_HYDRATION_SCRIPT } from "@/lib/forms/picker-before-hydration";
 import { TYPED_RECORDER_SCRIPT } from "@/lib/forms/keep-typed-before-hydration";
@@ -311,6 +312,7 @@ export default async function RootLayout({ children, }: Readonly<{ children: Rea
               {channelDesign?.forcedMode && <script nonce={nonce} dangerouslySetInnerHTML={{ __html: forcedModeScript(channelDesign.forcedMode) }} />}
               <MultiAccountProvider>
                 <AuthProvider>
+                  <ViewerBlocksProvider>
                   <ActiveChannelWrapper>
                     <WebSocketProvider user={user}>
                       <TranslationSyncProvider>
@@ -340,6 +342,7 @@ export default async function RootLayout({ children, }: Readonly<{ children: Rea
                       </TranslationSyncProvider>
                     </WebSocketProvider>
                   </ActiveChannelWrapper>
+                  </ViewerBlocksProvider>
                 </AuthProvider>
                 {/* Cookie size monitor (dev mode only) */}
                 <CookieSizeMonitor />

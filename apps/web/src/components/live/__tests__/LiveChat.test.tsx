@@ -5,6 +5,7 @@ import { LiveApiError, type LiveChatView } from '@/lib/live/api';
 import { LiveChatPanel, LiveChatReplay } from '../LiveChatPanel';
 import { byTime, pollDelay, useLiveChat, withLatest, withMessage } from '../useLiveChat';
 import { readWindow } from '../useChatReplay';
+import { ViewerBlocksProvider } from '@/components/viewer-blocks/ViewerBlocksProvider';
 
 const readChat = jest.fn();
 const postChat = jest.fn();
@@ -16,7 +17,14 @@ let mockUser: { id: string } | null = { id: 'me' };
 const ensureHuman = jest.fn(async (..._a: unknown[]) => ({ ok: true, token: 'human' }) as { ok: boolean; token?: string });
 
 jest.mock('@/hooks/useLanguage', () => ({ useLanguage: () => ({ t: { liveWatch: mockText }, lang: mockLang, isRTL: mockLang === 'ar' }) }));
-jest.mock('@/components/AuthProvider/authContext', () => ({ useAuth: () => ({ user: mockUser }) }));
+jest.mock('@/components/AuthProvider/authContext', () => ({ useAuth: () => ({ user: mockUser }), useOptionalAuth: () => ({ user: mockUser }) }));
+const addBlock = jest.fn(async (..._a: unknown[]) => ({ ok: true }));
+jest.mock('@/lib/viewer-blocks/api', () => ({
+  fetchBlocks: async () => [],
+  mergeBlocks: async () => [],
+  addBlock: (...a: unknown[]) => addBlock(...a),
+  removeBlock: async () => true,
+}));
 jest.mock('@/hooks/useMultiAccount', () => ({ useMultiAccount: () => ({ user: { channel: mockActiveChannel } }) }));
 jest.mock('@/hooks/useProfile', () => ({ useProfile: () => ({ profile: { displayName: 'Maryam', avatarUrl: null } }) }));
 jest.mock('@/hooks/useHumanCheck', () => ({ useHumanCheck: () => ({ ensureHuman: (...a: unknown[]) => ensureHuman(...a), checking: false, messages: { failed: 'human failed' } }) }));
@@ -240,12 +248,16 @@ describe('writing', () => {
     await waitFor(() => expect(screen.queryByTestId('live-chat-send')?.getAttribute('aria-busy') ?? 'false').toBe('false'));
   };
 
-  it('signed out: a way to sign in, no menus', async () => {
+  it('signed out: a way to sign in, and only “Hide messages from this person” in the menus', async () => {
     mockUser = null;
+    readChat.mockResolvedValue(page([msg(1)]));
     await show();
     expect(screen.getByTestId('live-chat-sign-in')).toBeInTheDocument();
     expect(screen.queryByTestId('live-chat-input')).toBeNull();
-    expect(screen.queryByTestId('live-chat-menu')).toBeNull();
+    await userEvent.click(screen.getByTestId('live-chat-menu'));
+    expect(await screen.findByTestId('live-chat-hide_author')).toBeInTheDocument();
+    expect(screen.queryByTestId('live-chat-report')).toBeNull();
+    expect(screen.queryByTestId('live-chat-block_author')).toBeNull();
   });
 
   it('not open yet: says when', async () => {
@@ -338,6 +350,26 @@ describe('moderating', () => {
     moderateChat.mockResolvedValue(undefined);
     await userEvent.click(screen.getByTestId('live-chat-held-remove'));
     await waitFor(() => expect(screen.queryByTestId('live-chat-held-bar')).toBeNull());
+  });
+
+  it('a viewer hides a person for themselves, after asking: only their messages go, for this viewer', async () => {
+    readChat.mockResolvedValue(page([msg(1), msg(2), msg(3, { userId: 'u1' })]));
+    render(<ViewerBlocksProvider><LiveChatPanel streamId="s1" mode="live" chat={CHAT} canModerate={false} onChanged={onChanged} /></ViewerBlocksProvider>);
+    await waitFor(() => expect(texts()).toEqual(['message 1', 'message 2', 'message 3']));
+    await menu('m1', 'hide_author');
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Block Person 1?' }));
+    expect(addBlock).toHaveBeenCalledWith('user', 'u1');
+    await waitFor(() => expect(texts()).toEqual(['message 2']));
+    // The chat itself is not moderated
+    expect(moderateChat).not.toHaveBeenCalled();
+  });
+
+  it('moderators get their own Block, not the personal hide', async () => {
+    readChat.mockResolvedValue(page([msg(1)]));
+    await show({ canModerate: true });
+    await userEvent.click(screen.getByTestId('live-chat-menu'));
+    expect(await screen.findByTestId('live-chat-block_author')).toBeInTheDocument();
+    expect(screen.queryByTestId('live-chat-hide_author')).toBeNull();
   });
 
   it('a viewer may report others and remove their own, after asking', async () => {

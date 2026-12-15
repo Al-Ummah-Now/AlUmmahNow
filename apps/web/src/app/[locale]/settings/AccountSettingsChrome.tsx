@@ -11,6 +11,7 @@ const ACCOUNT_SECTIONS = new Set<AccountSettingsSection>([
   'tier',
   'billing',
   'privacy',
+  'blocked-channels',
 ]);
 
 /**

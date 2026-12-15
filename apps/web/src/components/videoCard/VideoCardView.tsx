@@ -11,6 +11,7 @@ import { channelLabel } from "@/lib/channel-name";
 import { VideoDate, ViewCount } from "@/components/VideoDate";
 import { metaSeparator } from "@/lib/i18n/meta-separator";
 import type { MetaLang } from "@/lib/format/videoMeta";
+import { useViewerBlocks } from "@/components/viewer-blocks/ViewerBlocksProvider";
 
 export type VideoCardProps = VideoObject & { imageLoading?: ImageLoading };
 
@@ -30,6 +31,9 @@ interface VideoCardViewProps {
 export function VideoCardView({ video, imageLoading, href, locale, dir }: VideoCardViewProps) {
     const title = getLocalizedValue(video.titleLocalized, video.title, locale);
     const cleanTitle = removeUnwantedChars(title);
+    // A channel the viewer blocked: its videos are not shown anywhere (wiki AUN-VIEWER-BLOCKS)
+    const { isChannelBlocked } = useViewerBlocks();
+    if (isChannelBlocked(video.channelId)) return null;
 
     // A real link (not an onClick redirect) so cards are keyboard focusable,
     // can be opened in a new tab and are announced as links
@@ -69,6 +73,7 @@ export function VideoCardView({ video, imageLoading, href, locale, dir }: VideoC
             <VideoCardMenu
                 videoId={video.id}
                 title={cleanTitle}
+                channel={video.channelId ? { id: video.channelId, name: channelLabel(video, locale), ownerId: video.userId } : undefined}
                 className="video-card-menu absolute end-1.5 top-[calc(var(--vc-thumb-h,12rem)+10px)] z-10"
             />
         </div>
