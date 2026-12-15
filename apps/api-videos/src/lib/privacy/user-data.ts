@@ -1708,13 +1708,17 @@ export async function eraseUserData(
 			}
 		},
 
-		// Creator Terms acceptance (search migration 0125) — own resumable phase so the final phase budget stays unchanged
+		// Creator Terms acceptance (search migration 0125) and viewer blocks — own resumable phase so the final phase budget stays unchanged
 		async (ctx) => {
 			if (!db) return;
 			ctx.budget.spend();
 			await eraseCreatorTermsAcceptance(db as unknown as D1Database, userId);
 			ctx.budget.spend();
 			await anonymizeStudioRetries(db as unknown as D1Database, userId);
+			// Viewer blocks: the account's own, and other viewers' blocks of this person (search migration 0164).
+			// Here, not in the final phase: one more spend there makes it too big for a small pass budget.
+			ctx.budget.spend();
+			bump(summary.deleted, 'viewerBlocks', await eraseViewerBlocks(db as unknown as SearchDb, userId));
 		},
 
 		// Subscriptions in D1 (SCALABILITY-AUDIT AV-4), the footprints, then the profile
@@ -1754,9 +1758,6 @@ export async function eraseUserData(
 				ctx.budget.spend();
 				const notes = await (db as unknown as D1Database).prepare('DELETE FROM video_notes WHERE user_id = ?').bind(userId).run();
 				bump(summary.deleted, 'videoNotes', Number(notes.meta?.changes ?? 0));
-				// Viewer blocks: the account's own, and other viewers' blocks of this person (search migration 0164)
-				ctx.budget.spend();
-				bump(summary.deleted, 'viewerBlocks', await eraseViewerBlocks(db as unknown as SearchDb, userId));
 			}
 			const profiles = asBucket(env.profiles);
 			ctx.budget.spend();
