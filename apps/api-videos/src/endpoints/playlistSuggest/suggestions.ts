@@ -64,9 +64,16 @@ export function toSuggestJob(job: AdminJob, locale: ApiErrorLang): PlaylistSugge
 
 const ACTIVE = new Set(['queued', 'running', 'retrying']);
 
-async function activeJob(env: SuggestEnv, channelId: string): Promise<AdminJob | null> {
+/**
+ * The scan that is moving now. A system regroup still waiting out its batching window (queued after
+ * uploads, up to ten minutes ahead) is not one: "Find suggestions" starts a full scan at once rather
+ * than handing back a job that sits queued until the window ends.
+ */
+async function activeJob(env: SuggestEnv, channelId: string, now = Date.now()): Promise<AdminJob | null> {
   const jobs = await listJobs(env, { kind: PLAYLIST_SUGGEST_SCAN, targetKind: 'channel', targetId: channelId, limit: 10 });
-  return jobs.find((j) => ACTIVE.has(j.status)) ?? null;
+  const waiting = (j: AdminJob) => j.status === 'queued' && j.actorId === SUGGEST_SYSTEM_ACTOR &&
+    !!j.nextRunAt && Date.parse(j.nextRunAt) > now;
+  return jobs.find((j) => ACTIVE.has(j.status) && !waiting(j)) ?? null;
 }
 
 interface GroupRow {

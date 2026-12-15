@@ -187,6 +187,18 @@ test('someone without playlist.manage gets not_found, and a video write regroups
     const job = await db.prepare('SELECT kind, params FROM admin_jobs').first<{ kind: string; params: string }>();
     assert.equal(job?.kind, PLAYLIST_SUGGEST_SCAN);
     assert.equal(JSON.parse(job!.params).phase, 'playlists');
+    // The regroup waits out its batching window: Find suggestions starts a scan now instead of
+    // handing back that waiting job (the 2026-12-15 Local E2E run sat on it for ten minutes)
+    await seedOwnership(db, channelId, ['v1', 'v2', 'v3']);
+    const owner = buildApp((r) => r.route('/api/playlist-suggestions', playlistSuggestionsRouter), { userId: 'creator' });
+    const find = await owner.request('/api/playlist-suggestions/scans', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'find-1' }, body: JSON.stringify({ channelId }),
+    }, env as never);
+    assert.equal(find.status, 202);
+    const found = await find.json() as { data: { id: string; status: string } };
+    const regroup = await db.prepare("SELECT id FROM admin_jobs WHERE actor_id = 'playlist-suggest-system'").first<{ id: string }>();
+    assert.notEqual(found.data.id, regroup?.id);
+    assert.equal(found.data.status, 'queued');
     await drainJobs(env as never);
     const n = await db.prepare('SELECT COUNT(*) AS n FROM playlist_suggest_groups').first<{ n: number }>();
     assert.equal(n?.n, 1);
