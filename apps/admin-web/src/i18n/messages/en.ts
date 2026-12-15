@@ -6737,6 +6737,8 @@ const en = {
     r2PrebuiltRejectedRung: 'Not used ({reason}, {rung}); encoded here instead',
     r2PrebuiltAt: 'Where',
     r2PrebuiltDetail: 'Message',
+    r2PrebuiltAtStep: '{rung}: {step}',
+    r2PrebuiltAtFile: 'File {file}',
     failureDetails: 'Details',
     failureLastDetails: 'Details of the last failure',
     failureStage: 'Stage',
@@ -9402,6 +9404,14 @@ const en = {
       subscriptions: 'Subscriptions',
       payments: 'Payments',
     },
+  },
+  /** The steps of the pre-encode check (PREBUILT_STEPS), in "Where" on the video page's Delivery panel */
+  prebuiltSteps: {
+    probe: 'reading the file',
+    decode: 'decoding',
+    verify: 'checking the renditions',
+    compare: 'comparing with the original',
+    master: 'master playlist',
   },
   /** Why Studio's pre-encode was not used (PREBUILT_REJECTIONS), on the video page's Delivery panel */
   prebuiltReasons: {

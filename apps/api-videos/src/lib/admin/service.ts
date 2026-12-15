@@ -1807,7 +1807,11 @@ async function purgeChannel(env: AdminServiceEnv, job: AdminJob): Promise<JobOut
 export async function videoDetail(env: AdminServiceEnv, id: string): Promise<AdminVideoDetail> {
 	const video = await repo(env.videos).getObject(id);
 	if (!video || id.includes(':')) throw new AdminError(404, 'video_not_found');
-	const channel = video.channelId ? await repo(env.channels).getObject(video.channelId) : null;
+	const [channel, ownerProfile] = await Promise.all([
+		video.channelId ? repo(env.channels).getObject(video.channelId) : Promise.resolve(null),
+		// The owner's name for the Details card (#2563): a missing profile only loses the name
+		video.userId ? repo(env.profiles).getObject(video.userId).catch(() => null) : Promise.resolve(null),
+	]);
 	let processing: AdminVideoDetail['processing'] = null;
 	const bunnyId = bunnyRef(video as never);
 	const b = bunnyId ? await bunny(env, video) : null;
@@ -1843,6 +1847,8 @@ export async function videoDetail(env: AdminServiceEnv, id: string): Promise<Adm
 		channelId: video.channelId ?? null,
 		channelName: channel?.name ?? null,
 		ownerId: video.userId ?? null,
+		// The display-name rule: name, else first + last, else the account's email; never the id
+		ownerName: resolveDisplayName(ownerProfile as NameFields | null) || ((ownerProfile?.email as string | undefined) ?? null),
 		status: video.uploadStatus ?? null,
 		isPublic: video.isPublic !== false,
 		isHidden: video.isHidden === true,

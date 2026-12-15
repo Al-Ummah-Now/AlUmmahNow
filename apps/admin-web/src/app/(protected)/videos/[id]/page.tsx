@@ -191,7 +191,12 @@ export default async function VideoPage({ params, searchParams }: { params: Prom
               <div>
                 <dt className="text-fg-muted">{t('content.owner')}</dt>
                 <dd>
-                  {v.ownerId ? <Link href={`/users/${encodeURIComponent(v.ownerId)}`} className={`${linkClass} break-all`} dir="ltr">{v.ownerId}</Link> : t('content.none')}
+                  {/* The owner's name (the display-name rule, #2563); the id only when no name is known, one hover away otherwise */}
+                  {v.ownerId ? (
+                    <Link href={`/users/${encodeURIComponent(v.ownerId)}`} className={`${linkClass} ${v.ownerName ? 'break-words' : 'break-all'}`} dir={v.ownerName ? 'auto' : 'ltr'} title={v.ownerName ? v.ownerId : undefined} data-testid="video-owner-link">
+                      {v.ownerName || v.ownerId}
+                    </Link>
+                  ) : t('content.none')}
                 </dd>
               </div>
               <div><dt className="text-fg-muted">{t('content.created')}</dt><dd className="text-fg">{v.createdAt ? <LocalTime value={v.createdAt} withTime /> : t('content.none')}</dd></div>

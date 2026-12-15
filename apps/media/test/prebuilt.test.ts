@@ -427,3 +427,19 @@ describe('prebuiltError (#2557)', () => {
 		assert.equal(r.at?.length, 120);
 	});
 });
+
+describe('pre-encode check steps (#2559)', () => {
+	it('every step the container writes in `at` is a PREBUILT_STEPS name the admin can translate', async () => {
+		const { readFileSync } = await import('node:fs');
+		const { PREBUILT_STEPS } = await import('@al-ummah/shared-types');
+		const source = readFileSync(new URL('../container/server.mjs', import.meta.url), 'utf8');
+		const written = [...source.matchAll(/\bstep = [`']([^`']+)[`']/g)].map((m) => m[1]!);
+		assert.ok(written.length >= 5, written.join(', '));
+		for (const value of written) {
+			// A staged file is named by its path; a step stands alone or after a rung ("${name}: decode")
+			if (/\/[\w.]+$/.test(value)) continue;
+			const step = value.replace(/^\$\{[^}]+\}: /, '');
+			assert.ok((PREBUILT_STEPS as readonly string[]).includes(step), `'${value}' is not in PREBUILT_STEPS`);
+		}
+	});
+});
