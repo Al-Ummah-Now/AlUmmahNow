@@ -42,8 +42,12 @@ describe('the ?card=player variant ("Share to X")', () => {
   it('a Short on /shorts/{id}: a 9:16 player', async () => {
     load.mockResolvedValue(toEmbedVideo({ id: 'sh1', title: 'S', playUrl: 'https://vz/t/sh1/playlist.m3u8', isPublic: true, isShort: true, width: 720, height: 1280 }));
     const meta = await shortMetadata(args('sh1', { card: 'player' }));
-    expect(meta.twitter).toMatchObject({ card: 'player', players: [] });
-    expect(meta.other).toMatchObject({ 'twitter:player': 'https://videos.alummahnow.net/embed/v/sh1?autoplay=1', 'twitter:player:width': 405, 'twitter:player:height': 720 });
+    // no public MP4 yet: the stream is our stable /media/v/<id>.mp4
+    expect(meta.twitter).toMatchObject({
+      card: 'player',
+      players: [{ playerUrl: 'https://videos.alummahnow.net/embed/v/sh1?autoplay=1', streamUrl: 'https://videos.alummahnow.net/media/v/sh1.mp4', width: 405, height: 720 }],
+    });
+    expect(meta.other).toMatchObject({ 'twitter:player:stream:content_type': 'video/mp4' });
   });
 
   it('the plain URL, another card value, a bad id or a video nobody may see: nothing', async () => {

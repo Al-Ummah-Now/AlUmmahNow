@@ -58,10 +58,16 @@ test.describe('X: the plain link keeps the large card, "Share to X" gets the pla
     expect(Number(player.tags.get('twitter:player:width'))).toBe(1280);
     expect(Number(player.tags.get('twitter:player:height'))).toBeGreaterThan(0);
     expect(player.tags.get('twitter:image'), 'the same twitter:image, X\'s fallback').toBe(plain.tags.get('twitter:image'));
-    const stream = player.tags.get('twitter:player:stream');
-    if (stream) {
-      expect(stream, 'stream: the public MP4').toMatch(/\/pub\/.+\.mp4$/);
-      expect(player.tags.get('twitter:player:stream:content_type')).toBe('video/mp4');
+    // The stream: the public R2 MP4, else our stable /media/v/<id>.mp4 (a redirect to the file that plays now)
+    const stream = player.tags.get('twitter:player:stream') ?? '';
+    expect(player.tags.get('twitter:player:stream:content_type')).toBe('video/mp4');
+    if (!/\/pub\/.+\.mp4$/.test(stream)) {
+      expect(stream, 'stream: the stable MP4 on our domain').toBe(`${t.web}/media/v/${video.id}.mp4`);
+      const media = await fetch(stream, { headers: { 'User-Agent': TWITTERBOT }, redirect: 'manual' });
+      // 302 to the R2 or freshly signed Bunny MP4; 404 while the MP4 is still being made
+      expect([302, 404], 'the stable MP4 redirects or is not made yet').toContain(media.status);
+      if (media.status === 302) expect(media.headers.get('location') ?? '').toMatch(/\.mp4(\?|$)/);
+      expect(media.headers.get('cache-control') ?? '').toMatch(/max-age=\d+/);
     }
 
     // One page for search and analytics: canonical, og:url and og:image are the plain page's

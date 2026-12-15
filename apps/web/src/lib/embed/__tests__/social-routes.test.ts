@@ -5,7 +5,8 @@
 import { NextRequest } from 'next/server';
 import { middleware } from '@/middleware';
 import { buildChannelOEmbed, parseChannelUrl, parseContentUrl } from '../oembed';
-import { isFeedPath, isStudioDownloadPath } from '../routes';
+import { isFeedPath, isStudioDownloadPath, isXStreamPath } from '../routes';
+import { parseXStreamFile, xStreamUrl } from '../x-stream';
 
 jest.mock('react', () => ({ ...jest.requireActual('react'), cache: <T,>(fn: T) => fn }));
 jest.mock('@/lib/logger-server', () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
@@ -243,5 +244,58 @@ describe('GET /studio-download/captions/<videoId>/<track|draft>/<lang>.<vtt|srt>
     expect((await call('v1', 'track', 'ar.vtt')).status).toBe(502);
     fetchMock.mockRejectedValueOnce(new Error('down'));
     expect((await call('v1', 'track', 'ar.vtt')).status).toBe(502);
+  });
+});
+
+describe('GET /media/v/<videoId>.mp4 (X stable MP4)', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const streamRoute = require('@/app/media/v/[file]/route') as typeof import('@/app/media/v/[file]/route');
+  const call = (file: string, method = 'GET') =>
+    streamRoute.GET(new Request(`https://${HOST}/media/v/${file}`, { method }), { params: Promise.resolve({ file }) });
+  const OLD_API = process.env.API_URL;
+  beforeAll(() => { process.env.API_URL = 'https://api.test/'; });
+  afterAll(() => { process.env.API_URL = OLD_API; });
+
+  it('is a path the middleware leaves alone', async () => {
+    expect(isXStreamPath('/media/v/v1.mp4')).toBe(true);
+    for (const p of ['/media/v/v1.mov', '/media/v/a/b.mp4', '/en/media/v/v1.mp4', '/media/v/..%2Fx.mp4']) expect(isXStreamPath(p)).toBe(false);
+    const response = await middleware(new NextRequest(new URL(`https://${HOST}/media/v/v1.mp4`)));
+    expect(response.headers.get('location')).toBeNull();
+    expect(response.status).toBe(200);
+  });
+
+  it("forwards the API's redirect to the R2 or freshly signed Bunny MP4 with its short cache", async () => {
+    const signed = 'https://vz-1.b-cdn.net/bcdn_token=T&expires=9/v1/play_720p.mp4';
+    fetchMock.mockResolvedValue(new Response(null, { status: 302, headers: { location: signed, 'cache-control': 'public, max-age=300' } }));
+    const response = await call('v1.mp4');
+    expect(response.status).toBe(302);
+    expect(response.headers.get('location')).toBe(signed);
+    expect(response.headers.get('cache-control')).toBe('public, max-age=300');
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.test/api/videos/v1/x-stream');
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ redirect: 'manual', cache: 'no-store' });
+    fetchMock.mockResolvedValue(new Response(null, { status: 302, headers: { location: 'https://media.alummahnow.net/pub/v1/r/video.mp4', 'cache-control': 'public, max-age=3600' } }));
+    expect((await call('v1.mp4', 'HEAD')).headers.get('location')).toBe('https://media.alummahnow.net/pub/v1/r/video.mp4');
+  });
+
+  it('404 for private or not-yet-made MP4s (short cache), never an open redirect, bad names never reach the API', async () => {
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 404, headers: { 'cache-control': 'public, max-age=60' } }));
+    const nf = await call('v1.mp4');
+    expect(nf.status).toBe(404);
+    expect(nf.headers.get('cache-control')).toBe('public, max-age=60');
+    for (const evil of ['https://evil.example/x.mp4', 'http://media.alummahnow.net/x.mp4', 'https://media.alummahnow.net/x.m3u8', 'https://u:p@vz-1.b-cdn.net/x.mp4']) {
+      fetchMock.mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: evil } }));
+      const r = await call('v1.mp4');
+      expect(r.status).toBe(404);
+      expect(r.headers.get('location')).toBeNull();
+    }
+    fetchMock.mockResolvedValueOnce(new Response('x', { status: 500 }));
+    expect((await call('v1.mp4')).status).toBe(503);
+    fetchMock.mockRejectedValueOnce(new Error('down'));
+    expect((await call('v1.mp4')).status).toBe(503);
+    fetchMock.mockClear();
+    for (const bad of ['v1.mov', 'v 1.mp4', '.mp4', `${'a'.repeat(129)}.mp4`]) expect((await call(bad)).status).toBe(404);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(parseXStreamFile('v1.mp4')).toBe('v1');
+    expect(xStreamUrl('https://h.example/', 'v1')).toBe('https://h.example/media/v/v1.mp4');
   });
 });

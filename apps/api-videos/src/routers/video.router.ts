@@ -6,6 +6,7 @@ import { VideoPlayback } from "../endpoints/video/videoPlayback";
 import { VideoAudio } from "../endpoints/video/videoAudio";
 import { VideoDownloadCreate } from "../endpoints/downloads/downloads";
 import { VideoPublicPlay } from "../endpoints/video/publicPlay";
+import { VideoXStream } from "../endpoints/video/xStream";
 import { Hono } from 'hono';
 import { fromHono } from 'chanfana';
 
@@ -340,6 +341,8 @@ videoRouter.get('/:id/audio', VideoAudio);
 videoRouter.post('/:id/downloads', VideoDownloadCreate);
 // Signed MP4/HLS of a public video for other sites' players (the www timeline; lib/media/public-play.ts)
 videoRouter.get('/:id/play', VideoPublicPlay);
+// The MP4 behind X's twitter:player:stream, by redirect (lib/media/x-stream.ts)
+videoRouter.get('/:id/x-stream', VideoXStream);
 videoRouter.post('/:id/retention', VideoRetention);
 
 // Export as default and named export

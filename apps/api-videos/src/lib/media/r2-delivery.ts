@@ -90,6 +90,7 @@ import R2Repository from '../r2Repo';
 import { initialMedia } from './refs';
 import { bunnyRef } from './providers';
 import { bunnyDirectoryToken, signedBunnyUrl, tokenExpiry } from '../bunny-signing';
+import { mp4JobFor } from './mp4-backfill';
 
 type SecretLike = { get(): Promise<string> } | { text(): Promise<string> } | string;
 
@@ -1136,9 +1137,27 @@ export function publicMp4Url(env: Pick<MediaEnv, 'MEDIA_PUBLIC_HOST'>, video: Me
  * A remux-only job's end (apps/media, the public MP4 backfill #1182). The MP4 is recorded only on
  * the served rendition it was made from: same rev and access, with no MP4 already recorded.
  */
-export async function applyMp4Event(env: Pick<MediaEnv, 'videos'>, ev: Mp4JobEvent): Promise<{ applied: boolean; why?: string }> {
+export async function applyMp4Event(
+	env: Pick<MediaEnv, 'videos'> & ErrorReporterEnv,
+	ev: Mp4JobEvent,
+	ctx?: ExecutionContextLike,
+): Promise<{ applied: boolean; why?: string }> {
 	if (ev.type === 'failed') {
-		logger.warn('[Media] MP4 remux failed', { videoId: ev.videoId, jobId: ev.jobId, rev: ev.rev, error: scrubMediaText(ev.error ?? 'failed', 300) });
+		// The media queue retried it and gave up: an admin can make it again from the Errors page
+		const error = scrubMediaText(ev.error ?? 'failed', 300);
+		logger.warn('[Media] MP4 remux failed', { videoId: ev.videoId, jobId: ev.jobId, rev: ev.rev, error });
+		reportNeedsAction('api-videos', env, ctx, {
+			key: mp4NeedsActionKey(ev.videoId),
+			source: 'processing',
+			title: 'Progressive MP4 not made (search and X play it; the video still plays here)',
+			message: `The remux of rendition ${ev.rev} to an MP4 failed after its retries.`,
+			error,
+			itemType: 'video',
+			itemId: ev.videoId,
+			itemUrl: `/media/troubleshooting?video=${encodeURIComponent(ev.videoId)}`,
+			retry: { kind: 'service' as const, service: 'api-videos', path: MP4_RETRY_PATH, body: { videoId: ev.videoId } },
+			retryLabel: 'Make the MP4 again',
+		});
 		return { applied: false, why: 'failed' };
 	}
 	const mp4 = sanitizeMp4(ev.mp4);
@@ -1163,7 +1182,38 @@ export async function applyMp4Event(env: Pick<MediaEnv, 'videos'>, ev: Mp4JobEve
 		return true;
 	});
 	if (!saved) return { applied: false, why: 'video not found' };
-	return why ? { applied: false, why } : { applied: true };
+	if (why) return { applied: false, why };
+	resolveNeedsAction(env, ctx, mp4NeedsActionKey(ev.videoId));
+	return { applied: true };
+}
+
+/** The Errors page item of a video whose MP4 could not be made (applyMp4Event). */
+export const mp4NeedsActionKey = (videoId: string) => `media-mp4:${videoId}`;
+/** Its Retry: POST /internal/media/mp4/retry { videoId } (admin-api errors-actions.ts) */
+export const MP4_RETRY_PATH = '/internal/media/mp4/retry';
+
+/**
+ * Queues the remux-only job for a video's served R2 rendition again (the Errors page Retry). Not
+ * queued when it has its MP4 now (the item is closed) or has no ready rendition.
+ */
+export async function retryMp4(
+	env: Pick<MediaEnv, 'videos' | 'TRANSCODE_QUEUE'> & ErrorReporterEnv,
+	videoId: string,
+	ctx?: ExecutionContextLike,
+	now = new Date(),
+): Promise<{ queued: boolean; why?: string; jobId?: string }> {
+	if (!env.TRANSCODE_QUEUE) return { queued: false, why: 'no transcode queue' };
+	const video = await repo(env as MediaEnv).getObject(videoId);
+	if (!video) return { queued: false, why: 'video not found' };
+	if (shownR2(video)?.result?.mp4) {
+		resolveNeedsAction(env, ctx, mp4NeedsActionKey(videoId));
+		return { queued: false, why: 'already has an MP4' };
+	}
+	const job = mp4JobFor({ ...(video as object), id: videoId, r2: shownR2(video) ?? undefined } as never, 'retry', now);
+	if (!job) return { queued: false, why: 'no ready rendition' };
+	await env.TRANSCODE_QUEUE.send(job);
+	logger.info('[Media] MP4 remux queued again', { videoId, jobId: job.jobId, rev: job.rev });
+	return { queued: true, jobId: job.jobId };
 }
 
 /**

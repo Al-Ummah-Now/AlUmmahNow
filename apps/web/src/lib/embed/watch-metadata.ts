@@ -8,6 +8,7 @@
 import type { Metadata } from 'next';
 import { isPublicMp4Url, videoAspect, type EmbedVideo } from './content';
 import { canonicalWatchUrl, embedUrl, oembedEndpointUrl } from './snippets';
+import { xStreamUrl } from './x-stream';
 import { cardOgImages, channelCardVersion, SITE_CARD_PATH, videoCardUrl } from '@/lib/share-card/layout';
 import { LARGE_CARD, ogLocale, SITE_OTHER_META, TWITTER_SITE } from '@/lib/seo/site-share-image';
 import { watchFallbackDescription } from '@/lib/seo/structured-data';
@@ -52,6 +53,17 @@ function playerOrigin(origin: string): string {
 export function publicStreamUrl(video: Pick<EmbedVideo, 'contentUrl' | 'isUnlisted'>): string | undefined {
   if (video.isUnlisted || !isPublicMp4Url(video.contentUrl)) return undefined;
   return video.contentUrl;
+}
+
+/**
+ * The `twitter:player:stream` of the `?card=player` page: the public R2 MP4 when there is one, else
+ * our stable `/media/v/<id>.mp4` (lib/embed/x-stream.ts), which redirects to a freshly signed Bunny
+ * MP4 or, once made, the R2 one. So videos without a direct MP4 (Bunny-only, not yet backfilled)
+ * play natively in X too. Never for unlisted videos (X would make them findable).
+ */
+export function xPlayerStreamUrl(video: Pick<EmbedVideo, 'id' | 'contentUrl' | 'isUnlisted'>, origin: string): string | undefined {
+  if (video.isUnlisted) return undefined;
+  return publicStreamUrl(video) ?? xStreamUrl(playerOrigin(origin), video.id);
 }
 
 /**
@@ -115,7 +127,7 @@ export function buildWatchMetadata(video: EmbedVideo | null, locale: string, ori
 /**
  * The X player card for a watch or Shorts page's `?card=player` variant (the URL "Share to X" sends):
  * `twitter:player` (our /embed/v page, https, framable by X, muted autoplay), its size at the video's ratio, the
- * public MP4 as `twitter:player:stream` when there is one (X's apps play it natively), and the same
+ * MP4 as `twitter:player:stream` (xPlayerStreamUrl: X's apps play it natively), and the same
  * 1200x630 twitter:image, which X shows wherever it does not play the player. Only the twitter tags
  * change: the page layout's canonical, og:url and og:image stay the plain page's, so search and
  * analytics see one page. Private or missing videos: nothing (the layout's answer stands).
@@ -130,7 +142,7 @@ export function buildXPlayerMetadata(video: EmbedVideo | null, locale: string, o
   // with "Tap to unmute" (X's rule for players that play by themselves), instead of a second tap
   const player = embedUrl(playerOrigin(origin), 'video', video.id, { lang, autoplay: true });
   const size = declaredPlayerSize(video);
-  const stream = publicStreamUrl(video);
+  const stream = xPlayerStreamUrl(video, origin);
   const image = watchCardImage(video, origin);
   return {
     twitter: {

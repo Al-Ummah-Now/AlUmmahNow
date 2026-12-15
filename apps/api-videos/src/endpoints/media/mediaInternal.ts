@@ -56,7 +56,7 @@ import { readStartTimes, type StartTimeStats } from '../../lib/media/start-times
 import { STORAGE_BUSY_RETRY_AFTER_S, TransientStorageError, transcodeCeilingOf } from '@al-ummah/shared-types';
 import { effectiveTranscodes, readTranscodeLimitView, saveTranscodeLimit, TranscodeLimitError } from '../../lib/media/transcode-limit';
 import { OriginalsRetentionError, readOriginalsRetentionView, saveOriginalsRetention } from '../../lib/media/originals-retention';
-import { applyJobEvent, applyMp4Event, enqueueTranscode, readDeliverySettings, sourceCandidates, writeDeliverySettings, type MediaEnv } from '../../lib/media/r2-delivery';
+import { applyJobEvent, applyMp4Event, enqueueTranscode, retryMp4, readDeliverySettings, sourceCandidates, writeDeliverySettings, type MediaEnv } from '../../lib/media/r2-delivery';
 import { isInternalVideoKey, VIDEO_FAILURES_MAX } from '@al-ummah/shared-types';
 
 const MAX_IDS = 50;
@@ -254,7 +254,14 @@ export function createMediaInternalRouter() {
 		if (!parsed.success) return c.json({ success: false, error: 'bad event' }, 400);
 		const body = parsed.data;
 		// Stale or duplicate: not an error for the sender
-		return c.json({ success: true, result: await applyMp4Event(c.env, body) });
+		return c.json({ success: true, result: await applyMp4Event(c.env as never, body, c.executionCtx as never) });
+	});
+
+	// The Errors page Retry of an MP4 that could not be made (r2-delivery.ts applyMp4Event)
+	app.post('/mp4/retry', async (c) => {
+		const parsed = z.object({ videoId: z.string().min(1).max(64) }).strict().safeParse(await c.req.json().catch(() => null));
+		if (!parsed.success) return apiError(c, 400, 'bad_request');
+		return c.json({ success: true, result: await retryMp4(c.env as never, parsed.data.videoId, c.executionCtx as never) });
 	});
 
 	app.post('/retry', async (c) => {

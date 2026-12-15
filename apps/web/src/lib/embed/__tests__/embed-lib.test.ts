@@ -23,7 +23,7 @@ import {
 import { buildEvent, embedderOrigin, parseCommand, resolvePartnerOrigin } from '../messaging';
 import { buildOEmbed, fitSize, parseContentUrl } from '../oembed';
 import { viewContextFromBatch } from '../view-context';
-import { buildWatchMetadata, buildXPlayerMetadata, declaredPlayerSize, publicStreamUrl } from '../watch-metadata';
+import { buildWatchMetadata, buildXPlayerMetadata, declaredPlayerSize, publicStreamUrl, xPlayerStreamUrl } from '../watch-metadata';
 import { firstPublished, isPublicMp4Url, posterFor, toEmbedVideo, videoAspect } from '../content';
 import { isEmbedPath, isOEmbedPath } from '../routes';
 import { embedStrings, fill } from '../strings';
@@ -443,15 +443,23 @@ describe('buildWatchMetadata', () => {
     expect(meta.other).toEqual({ referrer: 'origin', 'twitter:player:stream:content_type': 'video/mp4' });
   });
 
-  it('?card=player without a public MP4 (Bunny-only, unlisted): the iframe player and its size, no stream tags', () => {
+  it('?card=player without a public MP4 (Bunny-only, not backfilled): our stable /media/v/<id>.mp4 as the stream', () => {
+    const meta = buildXPlayerMetadata(video, 'en', 'http://videos.example');
+    expect(meta.twitter).toMatchObject({
+      card: 'player',
+      players: [{ playerUrl: 'https://videos.example/embed/v/v1?autoplay=1', streamUrl: 'https://videos.example/media/v/v1.mp4', width: 1280, height: 720 }],
+    });
+    expect(meta.other).toEqual({ referrer: 'origin', 'twitter:player:stream:content_type': 'video/mp4' });
+    expect(xPlayerStreamUrl({ id: 'v1', contentUrl: PUBLIC_MP4 }, HOST)).toBe(PUBLIC_MP4);
+    expect(xPlayerStreamUrl({ id: 'v1' }, 'http://localhost:3001')).toBe('http://localhost:3001/media/v/v1.mp4');
+  });
+
+  it('?card=player for an unlisted video: the iframe player and its size, no stream tags', () => {
     const unlisted = toEmbedVideo({ id: 'u1', title: 'U', playUrl: 'https://vz/t/u1/playlist.m3u8', isPublic: false, isUnlisted: true, contentUrl: PUBLIC_MP4 });
-    for (const v of [video, unlisted]) {
-      const meta = buildXPlayerMetadata(v, 'en', 'http://videos.example');
-      expect(meta.twitter).toMatchObject({ card: 'player', players: [] });
-      expect(meta.other).toEqual({ referrer: 'origin', 'twitter:player': `https://videos.example/embed/v/${v!.id}?autoplay=1`, 'twitter:player:width': 1280, 'twitter:player:height': 720 });
-    }
-    // local stacks keep http on loopback
-    expect(buildXPlayerMetadata(video, 'en', 'http://localhost:3001').other).toMatchObject({ 'twitter:player': 'http://localhost:3001/embed/v/v1?autoplay=1' });
+    const meta = buildXPlayerMetadata(unlisted, 'en', 'http://videos.example');
+    expect(meta.twitter).toMatchObject({ card: 'player', players: [] });
+    expect(meta.other).toEqual({ referrer: 'origin', 'twitter:player': 'https://videos.example/embed/v/u1?autoplay=1', 'twitter:player:width': 1280, 'twitter:player:height': 720 });
+    expect(xPlayerStreamUrl(unlisted!, HOST)).toBeUndefined();
   });
 
   it('?card=player for a Short: a 9:16 player (405x720) over the landscape twitter:image', () => {
