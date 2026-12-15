@@ -5951,6 +5951,7 @@ export interface Operations {
 				title: string;
 				channelName: string;
 				channelHandle: string | null;
+				channelId: string | null;
 				width: number | null;
 				height: number | null;
 				durationSeconds: number | null;
@@ -7012,6 +7013,7 @@ export interface Operations {
 			title: string;
 			channelName: string;
 			channelHandle: string | null;
+			channelId: string | null;
 			width: number | null;
 			height: number | null;
 			durationSeconds: number | null;

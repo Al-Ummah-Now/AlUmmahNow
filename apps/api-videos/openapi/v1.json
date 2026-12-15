@@ -52996,6 +52996,13 @@
                             ],
                             "description": "The channel's @handle without the @, or null"
                           },
+                          "channelId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "The channel's id, for a viewer's blocked channels (wiki AUN-VIEWER-BLOCKS), or null"
+                          },
                           "width": {
                             "type": [
                               "number",
@@ -53074,6 +53081,7 @@
                           "title",
                           "channelName",
                           "channelHandle",
+                          "channelId",
                           "width",
                           "height",
                           "durationSeconds",
@@ -78371,6 +78379,13 @@
                       ],
                       "description": "The channel's @handle without the @, or null"
                     },
+                    "channelId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "The channel's id, for a viewer's blocked channels (wiki AUN-VIEWER-BLOCKS), or null"
+                    },
                     "width": {
                       "type": [
                         "number",
@@ -78449,6 +78464,7 @@
                     "title",
                     "channelName",
                     "channelHandle",
+                    "channelId",
                     "width",
                     "height",
                     "durationSeconds",

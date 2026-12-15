@@ -142,6 +142,7 @@ describe('the play item', () => {
 				title: `Short ${ID}`,
 				channelName: 'Quran Daily',
 				channelHandle: 'qurandaily',
+				channelId: 'ch1',
 				width: 1080,
 				height: 1920,
 				durationSeconds: 42,
