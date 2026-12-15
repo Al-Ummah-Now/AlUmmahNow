@@ -30,6 +30,18 @@ describe('studio re-upload action', () => {
     expect(studioReuploadHref('en', 'c1', { id: 'v1', originalFilename: 'a.mov', fileSize: 7 })).toBe('/en/upload?resume=v1&file=a.mov&size=7&channel=c1');
   });
 
+  it('carries each language\'s title, so the form fills each tab with its own', () => {
+    const href = reuploadHref('ar', video({ titleLocalized: { en: 'The Makkan years, episode 11', ar: 'السيرة المكية، الحلقة ١١' } }));
+    const params = new URL(href, 'https://x.test').searchParams;
+    expect(params.get('titleEn')).toBe('The Makkan years, episode 11');
+    expect(params.get('titleAr')).toBe('السيرة المكية، الحلقة ١١');
+    // An empty language is left out
+    expect(reuploadHref('en', video({ titleLocalized: { en: 'Talk', ar: '  ' } }))).toBe('/en/upload?resume=v1&title=Talk&titleEn=Talk');
+    expect(studioReuploadHref('en', 'c1', { id: 'v1', title: 'Talk', titleLocalized: { ar: 'درس' } })).toBe(
+      '/en/upload?resume=v1&title=Talk&titleAr=%D8%AF%D8%B1%D8%B3&channel=c1',
+    );
+  });
+
   it('says why in the page language, by code, else by kind; the stored English reason is never shown', () => {
     for (const { issue } of [EN_TRANSLATIONS.upload, AR_TRANSLATIONS.upload]) {
       for (const code of UPLOAD_ISSUE_CODES) {

@@ -6,6 +6,7 @@
  * (أ إ آ ٱ → ا, ى ی ئ → ي, ة → ه, ؤ → و, ک → ك), Arabic and Persian digits as 0–9, and every run of punctuation,
  * symbols and spaces as one space.
  */
+import { formatBytes } from '@al-ummah/shared-types';
 
 /** The file the video was first uploaded with, as the server kept it (each part optional). */
 export interface ReuploadExpected {
@@ -93,4 +94,39 @@ export function parseFileSize(value: string | null | undefined): number | undefi
   if (!value || !/^\d{1,15}$/.test(value)) return undefined;
   const n = Number(value);
   return n > 0 ? n : undefined;
+}
+
+/** The video's title per language tab, and the tab to open on. */
+export interface ReuploadTitles {
+  en: string;
+  ar: string;
+  tab: 'en' | 'ar';
+}
+
+const ARABIC_LETTER = /[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-﻿]/;
+
+/**
+ * Each language tab gets the video's stored title in that language. A video that has only its main title puts it
+ * on the tab of its script. The form opens on the page language's tab when that title exists, else on the other.
+ */
+export function reuploadTitles(
+  input: { title?: string | null; titleEn?: string | null; titleAr?: string | null },
+  pageLang: string,
+): ReuploadTitles | null {
+  let en = input.titleEn?.trim() ?? '';
+  let ar = input.titleAr?.trim() ?? '';
+  const title = input.title?.trim() ?? '';
+  if (!en && !ar && title) {
+    if (ARABIC_LETTER.test(title)) ar = title;
+    else en = title;
+  }
+  if (!en && !ar) return null;
+  const own = pageLang === 'ar' ? 'ar' : 'en';
+  const tab = (own === 'ar' ? ar : en) ? own : own === 'ar' ? 'en' : 'ar';
+  return { en, ar, tab };
+}
+
+/** A file size the way Studio shows it ("700 MB", "1.4 GB", «٧٠٠ ميغابايت»): no trailing zeros. */
+export function reuploadSizeText(lang: string, bytes: number): string {
+  return formatBytes(lang === 'ar' ? 'ar' : 'en', bytes);
 }

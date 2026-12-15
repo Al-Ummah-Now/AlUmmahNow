@@ -8,7 +8,7 @@ export function studioUploadHref(locale: string, channelId: string): string {
 }
 
 /** Re-upload into a failed video, on its channel (lib/dashboard/reupload.ts). */
-export function studioReuploadHref(locale: string, channelId: string, video: { id: string; title?: string; originalFilename?: string | null; fileSize?: number | null }): string {
+export function studioReuploadHref(locale: string, channelId: string, video: { id: string; title?: string; titleLocalized?: Record<string, string | null | undefined> | null; originalFilename?: string | null; fileSize?: number | null }): string {
   const params = new URLSearchParams({ resume: video.id });
   setReuploadFileParams(params, video);
   params.set('channel', channelId);

@@ -7,18 +7,26 @@ export function needsReupload(video: VideoObject): boolean {
 }
 
 /** Upload page in re-upload mode for this video (same video, details kept) */
-export function reuploadHref(lang: string, video: Pick<VideoObject, 'id' | 'title' | 'originalFilename' | 'fileSize'>): string {
+export function reuploadHref(lang: string, video: Pick<VideoObject, 'id' | 'title' | 'titleLocalized' | 'originalFilename' | 'fileSize'>): string {
   const params = new URLSearchParams({ resume: video.id });
   setReuploadFileParams(params, video);
   return `/${lang}/upload?${params.toString()}`;
 }
 
 /**
- * The title, the file name it was first uploaded with and its size, so the upload page can say which file to look
+ * The title (and each language's), the file name it was first uploaded with and its size, so the upload page can say which file to look
  * for and check the one picked (lib/upload/reupload-match.ts).
  */
-export function setReuploadFileParams(params: URLSearchParams, video: { title?: string | null; originalFilename?: string | null; fileSize?: number | null }): void {
+export function setReuploadFileParams(
+  params: URLSearchParams,
+  video: { title?: string | null; titleLocalized?: Record<string, string | null | undefined> | null; originalFilename?: string | null; fileSize?: number | null },
+): void {
   if (video.title) params.set('title', video.title);
+  // Each language's title, so the form fills each tab with its own (lib/upload/reupload-match.ts reuploadTitles)
+  const en = video.titleLocalized?.en?.trim();
+  const ar = video.titleLocalized?.ar?.trim();
+  if (en) params.set('titleEn', en);
+  if (ar) params.set('titleAr', ar);
   const file = video.originalFilename?.split(/[\\/]/).pop()?.trim();
   if (file) params.set('file', file.slice(0, 255));
   if (typeof video.fileSize === 'number' && Number.isSafeInteger(video.fileSize) && video.fileSize > 0) params.set('size', String(video.fileSize));

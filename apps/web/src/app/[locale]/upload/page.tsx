@@ -1,7 +1,7 @@
 'use client';
 
 import { CaptionTitleSuggestion } from '@/components/videoEdit/CaptionTitleSuggestion';
-import { fillTemplate, formatBytes, formatNumber, isolateText, UPLOAD_BATCH_FILES_CEILING as MAX_BATCH_FILES_CEILING } from '@al-ummah/shared-types';
+import { fillTemplate, formatNumber, isolateText, UPLOAD_BATCH_FILES_CEILING as MAX_BATCH_FILES_CEILING } from '@al-ummah/shared-types';
 import { HelpLink } from '@/components/help/HelpLink';
 import { logger } from '@/lib/logger-client';
 import React, { useState, useCallback, useRef, useMemo, useEffect } from "react";
@@ -59,7 +59,7 @@ import {
   type RememberedUploadChannel,
 } from "@/lib/upload/upload-channel";
 import { useBatchSetValues, useSetValuesSeed } from "@/components/videoUpload/useBatchSetValues";
-import { parseFileSize, reuploadLookFor } from "@/lib/upload/reupload-match";
+import { parseFileSize, reuploadLookFor, reuploadSizeText, reuploadTitles } from "@/lib/upload/reupload-match";
 
 
 const UploadPage: React.FC = () => {
@@ -73,9 +73,19 @@ const UploadPage: React.FC = () => {
   // The file it was first uploaded with and its size (lib/upload/reupload-match.ts): which file to look for
   const resumeFileName = searchParams?.get('file') || undefined;
   const resumeFileSize = parseFileSize(searchParams?.get('size'));
+  const resumeTitleEn = searchParams?.get('titleEn') || undefined;
+  const resumeTitleAr = searchParams?.get('titleAr') || undefined;
+  // Each language tab gets the video's own title in that language; the page's language shows first
+  const resumeTitles = useMemo(
+    () => (resumeVideoId ? reuploadTitles({ title: resumeTitle, titleEn: resumeTitleEn, titleAr: resumeTitleAr }, lang) : null),
+    [resumeVideoId, resumeTitle, resumeTitleEn, resumeTitleAr, lang],
+  );
+  const resumeShownTitle = resumeTitles ? resumeTitles[resumeTitles.tab] : resumeTitle;
   const resumeExpected = useMemo(
-    () => (resumeVideoId ? { fileName: resumeFileName, fileSize: resumeFileSize, title: resumeTitle } : undefined),
-    [resumeVideoId, resumeFileName, resumeFileSize, resumeTitle],
+    () => (resumeVideoId
+      ? { fileName: resumeFileName, fileSize: resumeFileSize, title: resumeShownTitle, titleLocalized: resumeTitles ? { en: resumeTitles.en, ar: resumeTitles.ar } : null }
+      : undefined),
+    [resumeVideoId, resumeFileName, resumeFileSize, resumeShownTitle, resumeTitles],
   );
   const resumeLookFor = resumeExpected ? reuploadLookFor(resumeExpected) : null;
   const { activeChannel } = useActiveChannel();
@@ -666,7 +676,7 @@ const UploadPage: React.FC = () => {
             data-testid="upload-reupload-banner"
             data-video-id={resumeVideoId}
           >
-            <p className="font-medium">{resumeTitle ? `${t.upload.reupload}: ${resumeTitle}` : t.upload.reupload}</p>
+            <p className="font-medium">{resumeShownTitle ? `${t.upload.reupload}: ${resumeShownTitle}` : t.upload.reupload}</p>
             <p className="text-sm mt-1 text-muted-foreground">{t.upload.reuploadBanner}</p>
             {resumeLookFor && (
               <p className="text-sm mt-2 font-medium break-words" data-testid="upload-reupload-look-for" data-kind={resumeLookFor.kind}>
@@ -675,7 +685,7 @@ const UploadPage: React.FC = () => {
                   .flatMap((part, i) => (i === 0 ? [part] : [<bdi key={i} dir="auto" className={resumeLookFor.kind === 'file' ? 'inline-block max-w-full break-all align-bottom font-semibold' : 'font-semibold'}>{resumeLookFor.text}</bdi>, part]))}
                 {resumeFileSize ? (
                   <span className="block text-muted-foreground font-normal" data-testid="upload-reupload-look-for-size">
-                    {t.upload.reuploadLookForSize.replace('{size}', formatBytes(lang, resumeFileSize, { minimumFractionDigits: 2, maximumFractionDigits: 2 }))}
+                    {t.upload.reuploadLookForSize.replace('{size}', reuploadSizeText(lang, resumeFileSize))}
                   </span>
                 ) : null}
               </p>
@@ -806,7 +816,8 @@ const UploadPage: React.FC = () => {
                 className="w-full"
                 uploadLimits={uploadLimits}
                 resumeVideoId={resumeVideoId}
-                resumeTitle={resumeTitle}
+                resumeTitle={resumeShownTitle}
+                resumeTitles={resumeTitles}
                 resumeExpected={resumeExpected}
                 playlists={singlePlaylists}
                 onVideoReady={handleSingleVideoReady}

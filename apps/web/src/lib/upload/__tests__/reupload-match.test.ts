@@ -1,4 +1,4 @@
-import { checkReuploadFile, fileStem, parseFileSize, reuploadLookFor, reuploadNameKey } from '../reupload-match';
+import { checkReuploadFile, fileStem, parseFileSize, reuploadLookFor, reuploadNameKey, reuploadSizeText, reuploadTitles } from '../reupload-match';
 
 describe('reuploadNameKey', () => {
   it.each([
@@ -73,5 +73,40 @@ describe('parseFileSize', () => {
     expect(parseFileSize('1e9')).toBeUndefined();
     expect(parseFileSize(null)).toBeUndefined();
     expect(parseFileSize('9'.repeat(20))).toBeUndefined();
+  });
+});
+
+describe('reuploadTitles', () => {
+  const both = { title: 'The Makkan years, episode 11', titleEn: 'The Makkan years, episode 11', titleAr: 'السيرة المكية، الحلقة ١١' };
+
+  it('fills each tab with its own language and opens on the page language', () => {
+    expect(reuploadTitles(both, 'ar')).toEqual({ en: 'The Makkan years, episode 11', ar: 'السيرة المكية، الحلقة ١١', tab: 'ar' });
+    expect(reuploadTitles(both, 'en')).toEqual({ en: 'The Makkan years, episode 11', ar: 'السيرة المكية، الحلقة ١١', tab: 'en' });
+  });
+
+  it('opens on the other tab when the page language has no title', () => {
+    expect(reuploadTitles({ titleEn: 'Talk' }, 'ar')).toEqual({ en: 'Talk', ar: '', tab: 'en' });
+    expect(reuploadTitles({ titleAr: 'درس' }, 'en')).toEqual({ en: '', ar: 'درس', tab: 'ar' });
+  });
+
+  it('puts a main title alone on the tab of its script, never an Arabic title under English', () => {
+    expect(reuploadTitles({ title: 'السيرة المكية، الحلقة ١١' }, 'ar')).toEqual({ en: '', ar: 'السيرة المكية، الحلقة ١١', tab: 'ar' });
+    expect(reuploadTitles({ title: 'السيرة المكية' }, 'en')).toEqual({ en: '', ar: 'السيرة المكية', tab: 'ar' });
+    expect(reuploadTitles({ title: 'Seerah ep 11' }, 'ar')).toEqual({ en: 'Seerah ep 11', ar: '', tab: 'en' });
+  });
+
+  it('is null with no title at all', () => {
+    expect(reuploadTitles({ title: '  ', titleEn: '', titleAr: null }, 'en')).toBeNull();
+  });
+});
+
+describe('reuploadSizeText', () => {
+  it('shows sizes the way Studio does: no trailing zeros, one decimal only when it counts', () => {
+    expect(reuploadSizeText('en', 734003200)).toBe('700 MB');
+    expect(reuploadSizeText('en', 641728512)).toBe('612 MB');
+    expect(reuploadSizeText('en', Math.round(1.4 * 1024 ** 3))).toBe('1.4 GB');
+    expect(reuploadSizeText('en', 2 * 1024 ** 3)).toBe('2 GB');
+    expect(reuploadSizeText('ar', 734003200)).toBe('٧٠٠ ميغابايت');
+    expect(reuploadSizeText('ar', Math.round(1.4 * 1024 ** 3))).toBe('١٫٤ غيغابايت');
   });
 });

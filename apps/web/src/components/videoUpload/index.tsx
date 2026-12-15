@@ -39,7 +39,7 @@ import { useFeatures } from "@/hooks/useFeatures";
 import type { ProcessedMetadata } from "@/lib/upload/template-variables";
 import { getApiUrl } from "@/lib/runtime-config";
 import { formatPlayerTime } from '@/lib/video/player-time';
-import { checkReuploadFile, reuploadLookFor, type ReuploadExpected } from '@/lib/upload/reupload-match';
+import { checkReuploadFile, reuploadLookFor, type ReuploadExpected, type ReuploadTitles } from '@/lib/upload/reupload-match';
 
 
 interface VideoUploadProps {
@@ -56,6 +56,8 @@ interface VideoUploadProps {
   resumeTitle?: string;
   /** That video's original file name and size: the picked file is checked against them (a warning, never a block) */
   resumeExpected?: ReuploadExpected;
+  /** A re-upload's title per language tab, and the tab to open on (lib/upload/reupload-match.ts) */
+  resumeTitles?: ReuploadTitles | null;
   /** The channel's playlists (the page loads them once for both upload modes); no picker without them */
   playlists?: {
     list: PlaylistWithVideos[];
@@ -122,6 +124,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
   resumeVideoId,
   resumeTitle,
   resumeExpected,
+  resumeTitles,
   playlists,
   onVideoReady,
   channel,
@@ -267,16 +270,26 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
         if (picked.kind === 'uploaded' && pickedFileRef.current === file) setAlreadyUploaded({ videoId: picked.videoId });
       });
     }
-    // A re-upload keeps its video's title; a new upload starts from the file name
-    const defaultTitle = resumeTitle || file.name.replace(/\.[^/.]+$/, "");
-    setMetadata(prev => ({
-      ...prev,
-      title: defaultTitle,
-      titleEn: defaultTitle,
-      titleAr: ''
-    }));
+    // A re-upload keeps its video's title in each language; a new upload starts from the file name
+    if (resumeTitles) {
+      setMetadata(prev => ({
+        ...prev,
+        title: primaryText({ en: resumeTitles.en, ar: resumeTitles.ar }),
+        titleEn: resumeTitles.en,
+        titleAr: resumeTitles.ar,
+      }));
+      setActiveTab(resumeTitles.tab);
+    } else {
+      const defaultTitle = resumeTitle || file.name.replace(/\.[^/.]+$/, "");
+      setMetadata(prev => ({
+        ...prev,
+        title: defaultTitle,
+        titleEn: defaultTitle,
+        titleAr: ''
+      }));
+    }
     setShowMetadataForm(true);
-  }, [onError, validateFile, resumeTitle, resumeVideoId, activeChannel, uploadLimits, t, lang]);
+  }, [onError, validateFile, resumeTitle, resumeTitles, resumeVideoId, activeChannel, uploadLimits, t, lang]);
 
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -296,7 +309,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
     }
   };
 
-  const formatSize = (bytes: number): string => formatBytes(lang, bytes, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const formatSize = (bytes: number): string => formatBytes(lang, bytes);
 
   // A re-upload's picked file looks like another one: said, never blocked (the person may have renamed it)
   const reuploadCheck = resumeVideoId && resumeExpected && selectedFile ? checkReuploadFile(selectedFile, resumeExpected) : null;
