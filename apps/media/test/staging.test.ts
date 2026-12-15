@@ -4,7 +4,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { exactly, joinedBodies, stagedParts, stagedResponse } from '../src/staging';
+import { fixedLength, joinedBody, stagedParts, stagedResponse } from '../src/staging';
 
 class Bucket {
 	store = new Map<string, Uint8Array>();
@@ -77,17 +77,41 @@ describe('staged files', () => {
 		const res = await stagedResponse(b as never, PREFIX, `${PREFIX}720p/stream.mp4`);
 		assert.equal(res.headers.get('content-length'), '11');
 		await assert.rejects(res.arrayBuffer(), /longer/);
-		const chunk = (n: number) => new ReadableStream<Uint8Array>({ start: (c) => (c.enqueue(bytes(n, 0)), c.close()) });
-		await assert.rejects(new Response(exactly(chunk(3), 4)).arrayBuffer(), /shorter/);
-		assert.equal((await new Response(exactly(chunk(4), 4)).arrayBuffer()).byteLength, 4);
+		const short = new Bucket();
+		short.store.set('p1', bytes(3, 0));
+		await assert.rejects(new Response(joinedBody(short as never, ['p1'], 4)).arrayBuffer(), /shorter/);
+		assert.equal((await new Response(joinedBody(short as never, ['p1'], 3)).arrayBuffer()).byteLength, 3);
+		await assert.rejects(new Response(joinedBody(short as never, ['p1', 'gone'], 3)).arrayBuffer(), /missing|longer/);
 	});
 
 	it('reads one part at a time, as the stream is read', async () => {
 		const b = new Bucket();
 		for (let i = 1; i <= 3; i++) b.store.set(`${PREFIX}_parts/a/stream.mp4/0000${i}`, bytes(4, i));
-		const reader = joinedBodies(b as never, [1, 2, 3].map((i) => `${PREFIX}_parts/a/stream.mp4/0000${i}`)).getReader();
+		const reader = joinedBody(b as never, [1, 2, 3].map((i) => `${PREFIX}_parts/a/stream.mp4/0000${i}`), 12).getReader();
 		await reader.read();
 		assert.equal(b.gets, 1);
 		await reader.cancel();
+	});
+
+	it('pipes each part body into the fixed-length writable, never through a JS pull loop', async () => {
+		// The Workers runtime pumps a native R2 body into a native FixedLengthStream outside JavaScript;
+		// the join must hand each body to pipeTo (preventClose) and close the writable once, at the end.
+		const b = new Bucket();
+		for (let i = 1; i <= 3; i++) b.store.set(`k${i}`, bytes(4, i));
+		const piped: Array<{ preventClose?: boolean }> = [];
+		const get = b.get.bind(b);
+		b.get = async (key: string) => {
+			const obj = await get(key);
+			if (!obj) return obj;
+			const pipeTo = obj.body.pipeTo.bind(obj.body);
+			obj.body.pipeTo = (dest: WritableStream<Uint8Array>, options?: StreamPipeOptions) => {
+				piped.push({ preventClose: options?.preventClose });
+				return pipeTo(dest, options);
+			};
+			return obj;
+		};
+		const out = new Uint8Array(await new Response(joinedBody(b as never, ['k1', 'k2', 'k3'], 12, fixedLength(12))).arrayBuffer());
+		assert.deepEqual(out, Uint8Array.from([...bytes(4, 1), ...bytes(4, 2), ...bytes(4, 3)]));
+		assert.deepEqual(piped, [{ preventClose: true }, { preventClose: true }, { preventClose: true }]);
 	});
 });
