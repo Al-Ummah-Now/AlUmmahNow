@@ -15,6 +15,7 @@ import {
 	publicSummary,
 	ratesOn,
 	reconcile,
+	retryDelayMs,
 	renderHtml,
 	summarize,
 	toCsv,
@@ -138,6 +139,8 @@ test('reconciliation: unattributed share of Cloudflare media figure, never negat
 	assert.ok(Math.abs(reconcile(s, cf(4), null).unattributedShare! - 0.75) < 1e-9);
 	assert.equal(reconcile(s, cf(0.5), null).unattributedShare, 0);
 	assert.equal(reconcile(s, null, null).unattributedShare, null);
+	assert.equal(reconcile(s, cf(0), null).unattributedShare, null);
+	assert.match(reconcile(s, null, null).note, /not available/);
 });
 
 test('the public summary carries no ids, titles or channel names', () => {
@@ -173,4 +176,17 @@ test('rates come from the shared cost rates (standard-4 instance-second, R2 per 
 test('batches of at most 90 parameters', () => {
 	assert.deepEqual(chunk([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]]);
 	assert.equal(marks(3), '?1, ?2, ?3');
+});
+
+test('a rate-limited call waits for Retry-After, else backs off, never past 5 minutes', () => {
+	assert.equal(retryDelayMs('12', 0), 12_000);
+	assert.equal(retryDelayMs(null, 0), 30_000);
+	assert.equal(retryDelayMs(null, 1), 60_000);
+	assert.equal(retryDelayMs('9999', 0), 300_000);
+	assert.equal(retryDelayMs(null, 20), 300_000);
+});
+
+test('a video without a readable record keeps its search title', () => {
+	assert.equal(cost({ id: 'x', searchTitle: 'From search' }).title, 'From search');
+	assert.equal(cost({ id: 'x', searchTitle: 'From search', record: { title: 'Record' } }).title, 'Record');
 });

@@ -77,7 +77,7 @@ export const BATCH_SQL = {
 	pulls: (m: string) => `SELECT video_id, channel_id, bytes FROM video_pull_jobs WHERE video_id IN (${m}) LIMIT 200`,
 	captions: (m: string) => `SELECT video_id, COUNT(*) AS jobs, COALESCE(SUM(cost_usd), 0) AS usd FROM caption_jobs WHERE video_id IN (${m}) GROUP BY video_id LIMIT 200`,
 	categories: (m: string) => `SELECT subject_id AS video_id, attempts FROM category_suggestions WHERE subject_id IN (${m}) LIMIT 200`,
-	search: (m: string) => `SELECT id AS video_id, channel_id FROM search_videos WHERE id IN (${m}) LIMIT 200`,
+	search: (m: string) => `SELECT id AS video_id, channel_id, json_extract(payload, '$.title') AS title FROM search_videos WHERE id IN (${m}) LIMIT 200`,
 };
 
 export const ALL_SQL = [JOBS_IN_WINDOW_SQL, ORIGINALS_IN_WINDOW_SQL, ORIGINALS_DELETED_IN_WINDOW_SQL, BACKFILL_RUNS_SQL, BACKFILL_ITEMS_SQL, DELIVERY_DAILY_SQL, ...Object.values(BATCH_SQL).map((f) => f('?1'))];
@@ -123,6 +123,7 @@ export interface VideoInput {
 	captions?: { jobs: number; usd: number };
 	categoryCalls?: number;
 	searchChannelId?: string | null;
+	searchTitle?: string;
 	record?: { title?: string; channelId?: string; duration?: number; fileSize?: number; dateCreated?: string; importedFrom?: { platform?: string } | null; isDeleted?: boolean } | null;
 }
 
@@ -271,7 +272,7 @@ export function videoCost(v: VideoInput, window: { since: number; until: number 
 		id: v.id,
 		channelId,
 		channelName: channelId ? names.channel(channelId) : '(no channel recorded)',
-		title: v.record?.title ?? '',
+		title: v.record?.title ?? v.searchTitle ?? '',
 		path,
 		network,
 		arrivedAt,
@@ -391,13 +392,15 @@ export interface Reconciliation {
 export function reconcile(s: Summary, cloudflare: Reconciliation['cloudflare'], collector: Reconciliation['collector']): Reconciliation {
 	const attributedCloudflare = s.usd.container + s.usd.r2ClassA + s.usd.r2ClassB + s.usd.r2Storage;
 	const unattributedShare = cloudflare && cloudflare.total > 0 ? Math.max(0, cloudflare.total - attributedCloudflare) / cloudflare.total : null;
-	const over = cloudflare && attributedCloudflare > cloudflare.total;
+	const over = cloudflare && cloudflare.total > 0 && attributedCloudflare > cloudflare.total;
 	return {
 		cloudflare,
 		collector,
 		attributedCloudflare,
 		unattributedShare,
-		note: over
+		note: unattributedShare === null
+			? "Cloudflare's own figures were not available for this run: no share is computed."
+			: over
 			? 'Attributed exceeds Cloudflare: container seconds are priced per instance-second at full vCPU (an upper bound); Cloudflare bills CPU only as used.'
 			: 'Unattributed = Cloudflare media figure − what these videos explain: playback reads, storage of older videos, retries not on a current job row, backfill verification, free-allowance effects.',
 	};
@@ -582,6 +585,22 @@ function arg(name: string, fallback: string): string {
 	return i > 0 && process.argv[i + 1] ? process.argv[i + 1]! : fallback;
 }
 
+/** Between two Cloudflare API calls: 4 a second, under the 1,200 per 5 minutes limit with room for collect(). */
+export const PACE_MS = 260;
+const MAX_RETRIES = 6;
+/** After collect(): its burst ages out of the 5-minute window before the per-video reads start. */
+const COOLDOWN_MS = 60_000;
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** Retry-After (seconds or a date), else 30 s, 60 s, … capped at 5 min. */
+export function retryDelayMs(retryAfter: string | null, attempt: number): number {
+	if (retryAfter) {
+		const ms = /^\d+$/.test(retryAfter) ? Number(retryAfter) * 1000 : Date.parse(retryAfter) - Date.now();
+		if (Number.isFinite(ms) && ms > 0) return Math.min(ms, 300_000);
+	}
+	return Math.min(30_000 * (attempt + 1), 300_000);
+}
+
 export function chunk<T>(xs: T[], n: number): T[][] {
 	const out: T[][] = [];
 	for (let i = 0; i < xs.length; i += n) out.push(xs.slice(i, i + n));
@@ -604,19 +623,31 @@ async function main() {
 	const buckets = bucketsFor(env);
 	const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
 	const errors: string[] = [];
+	const sinceIso = since.toISOString();
 
-	const d1 = async (sql: string, params: unknown[]): Promise<any[]> => {
-		if (!/^\s*SELECT\b/i.test(sql)) throw new Error('SELECT only');
+	// The Cloudflare API allows 1,200 requests per 5 minutes per user: every call here is paced under that and a
+	// 429 waits for the window (Retry-After) before it is tried again
+	let nextAt = 0;
+	const paced = async (url: string, init: RequestInit): Promise<Response> => {
 		for (let attempt = 0; ; attempt++) {
-			const res = await fetch(`${API}/accounts/${account}/d1/database/${db}/query`, { method: 'POST', headers, body: JSON.stringify({ sql, params }) });
-			const body: any = await res.json().catch(() => null);
-			if (res.ok && body?.success !== false) return body?.result?.[0]?.results ?? [];
-			if (attempt < 2 && (res.status === 429 || res.status >= 500)) {
-				await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+			const wait = nextAt - Date.now();
+			nextAt = Math.max(Date.now(), nextAt) + PACE_MS;
+			if (wait > 0) await sleep(wait);
+			const res = await fetch(url, init);
+			if ((res.status === 429 || res.status >= 500) && attempt < MAX_RETRIES) {
+				await res.body?.cancel().catch(() => undefined);
+				await sleep(retryDelayMs(res.headers.get('retry-after'), attempt));
 				continue;
 			}
-			throw new Error(`D1 HTTP ${res.status} ${scrub(JSON.stringify(body?.errors ?? body)).slice(0, 300)}`);
+			return res;
 		}
+	};
+	const d1 = async (sql: string, params: unknown[]): Promise<any[]> => {
+		if (!/^\s*SELECT\b/i.test(sql)) throw new Error('SELECT only');
+		const res = await paced(`${API}/accounts/${account}/d1/database/${db}/query`, { method: 'POST', headers, body: JSON.stringify({ sql, params }) });
+		const body: any = await res.json().catch(() => null);
+		if (res.ok && body?.success !== false) return body?.result?.[0]?.results ?? [];
+		throw new Error(`D1 HTTP ${res.status} ${scrub(JSON.stringify(body?.errors ?? body)).slice(0, 300)}`);
 	};
 	const safe = async <T>(label: string, f: () => Promise<T>, fallback: T): Promise<T> => {
 		try {
@@ -628,7 +659,7 @@ async function main() {
 	};
 	/** An R2 object as JSON (GET only); null when absent. */
 	const r2Json = async (bucket: string, key: string): Promise<any | null> => {
-		const res = await fetch(`${API}/accounts/${account}/r2/buckets/${bucket}/objects/${encodeURIComponent(key)}`, { headers: { authorization: `Bearer ${token}` } });
+		const res = await paced(`${API}/accounts/${account}/r2/buckets/${bucket}/objects/${encodeURIComponent(key)}`, { headers: { authorization: `Bearer ${token}` } });
 		if (res.status === 404) return null;
 		if (!res.ok) throw new Error(`R2 ${bucket} HTTP ${res.status}`);
 		const text = await res.text();
@@ -638,6 +669,33 @@ async function main() {
 			return null;
 		}
 	};
+
+	// First, while the API budget is fresh: Cloudflare's own figures for the same window (usage-report.ts), and the collector's
+	const cloudflare = await safe('cloudflare usage', async () => {
+		const { collect } = await import('./usage-report.ts');
+		const rep = await collect(token, account, since, until);
+		// Every list refused (a rate limit) is no figure, not a zero one
+		if (!rep.lines.length) throw new Error(`no Cloudflare lines: ${scrub(rep.errors.slice(0, 3).join('; ')).slice(0, 300)}`);
+		const envLines = rep.lines.filter((l) => l.env === env);
+		const media = envLines.filter((l) => (l.product.startsWith('R2') && buckets.media.includes(l.resource)) || l.product === 'Containers');
+		const sum = (f: (l: (typeof media)[number]) => boolean) => media.filter(f).reduce((s, l) => s + l.usd, 0);
+		return {
+			r2Ops: sum((l) => l.product === 'R2 ops'),
+			r2Storage: sum((l) => l.product === 'R2 storage'),
+			containers: sum((l) => l.product === 'Containers'),
+			total: media.reduce((s, l) => s + l.usd, 0),
+			envTotal: envLines.reduce((s, l) => s + l.usd, 0),
+			lines: media.map((l) => ({ product: l.product, resource: l.resource, usd: l.usd, usage: l.usage })),
+			errors: rep.errors.slice(0, 20).map((e) => scrub(e).slice(0, 200)),
+		};
+	}, null);
+	const collector = await safe('delivery_cost_daily', async () => {
+		const rows = await d1(DELIVERY_DAILY_SQL, [sinceIso.slice(0, 10), until.toISOString().slice(0, 10)]);
+		const cost = rows.filter((r) => r.metric === 'cost_usd');
+		return { r2: cost.filter((r) => r.provider === 'r2').reduce((s, r) => s + num(r.value), 0), bunny: cost.filter((r) => r.provider === 'bunny').reduce((s, r) => s + num(r.value), 0), days: new Set(cost.map((r) => r.day)).size };
+	}, null);
+	// Let the 5-minute API window that collect used pass its peak before the per-video reads
+	nextAt = Date.now() + COOLDOWN_MS;
 
 	// Rates: the admin Cost rates mirror, else the built-in schedule
 	let setting: CostRatesSetting | null = null;
@@ -651,7 +709,6 @@ async function main() {
 	const rates = (day: string) => rateCache.get(day) ?? (rateCache.set(day, ratesOn(day, setting)), rateCache.get(day)!);
 
 	// The videos of the window
-	const sinceIso = since.toISOString();
 	const ids = new Set<string>();
 	for (const sql of [JOBS_IN_WINDOW_SQL, ORIGINALS_IN_WINDOW_SQL, ORIGINALS_DELETED_IN_WINDOW_SQL]) {
 		for (const row of await safe('window', () => d1(sql, [sinceIso]), [])) ids.add(String(row.video_id));
@@ -679,7 +736,10 @@ async function main() {
 		for (const r of await q('link pulls', BATCH_SQL.pulls(m))) get(r.video_id).pull = r;
 		for (const r of await q('captions', BATCH_SQL.captions(m))) get(r.video_id).captions = { jobs: num(r.jobs), usd: num(r.usd) };
 		for (const r of await q('categories', BATCH_SQL.categories(m))) get(r.video_id).categoryCalls = Math.max(1, num(r.attempts));
-		for (const r of await q('search', BATCH_SQL.search(m))) get(r.video_id).searchChannelId = r.channel_id;
+		for (const r of await q('search', BATCH_SQL.search(m))) {
+			get(r.video_id).searchChannelId = r.channel_id;
+			if (typeof r.title === 'string') get(r.video_id).searchTitle = r.title;
+		}
 	}
 
 	// Records (title, channel, size, length) and channel names: R2 GETs, a few at a time
@@ -720,28 +780,6 @@ async function main() {
 	const summary = summarize(videos);
 	const channels = byChannel(videos);
 
-	// Cloudflare's own figures for the same window (usage-report.ts), and the collector's
-	const cloudflare = await safe('cloudflare usage', async () => {
-		const { collect } = await import('./usage-report.ts');
-		const rep = await collect(token, account, since, until);
-		const envLines = rep.lines.filter((l) => l.env === env);
-		const media = envLines.filter((l) => (l.product.startsWith('R2') && buckets.media.includes(l.resource)) || l.product === 'Containers');
-		const sum = (f: (l: (typeof media)[number]) => boolean) => media.filter(f).reduce((s, l) => s + l.usd, 0);
-		return {
-			r2Ops: sum((l) => l.product === 'R2 ops'),
-			r2Storage: sum((l) => l.product === 'R2 storage'),
-			containers: sum((l) => l.product === 'Containers'),
-			total: media.reduce((s, l) => s + l.usd, 0),
-			envTotal: envLines.reduce((s, l) => s + l.usd, 0),
-			lines: media.map((l) => ({ product: l.product, resource: l.resource, usd: l.usd, usage: l.usage })),
-			errors: rep.errors.slice(0, 20).map((e) => scrub(e).slice(0, 200)),
-		};
-	}, null);
-	const collector = await safe('delivery_cost_daily', async () => {
-		const rows = await d1(DELIVERY_DAILY_SQL, [sinceIso.slice(0, 10), until.toISOString().slice(0, 10)]);
-		const cost = rows.filter((r) => r.metric === 'cost_usd');
-		return { r2: cost.filter((r) => r.provider === 'r2').reduce((s, r) => s + num(r.value), 0), bunny: cost.filter((r) => r.provider === 'bunny').reduce((s, r) => s + num(r.value), 0), days: new Set(cost.map((r) => r.day)).size };
-	}, null);
 	const reconciliation = reconcile(summary, cloudflare, collector);
 
 	const report = { env, days, since: sinceIso, until: until.toISOString(), generatedAt: new Date().toISOString(), ratesSource, summary, reconciliation, channels, videos, errors };
