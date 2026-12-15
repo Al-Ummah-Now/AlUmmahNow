@@ -37,6 +37,8 @@ export interface PublicPlayItem {
 	title: string;
 	channelName: string;
 	channelHandle: string | null;
+	/** The channel's id, so a viewer's blocks (wiki AUN-VIEWER-BLOCKS) can leave it out; null without one */
+	channelId: string | null;
 	width: number | null;
 	height: number | null;
 	durationSeconds: number | null;
@@ -213,6 +215,7 @@ export async function buildPublicPlay(
 		title: video.title ?? '',
 		...channelNameFields(channel),
 		channelHandle: channel?.handle ? channel.handle : null,
+		channelId: video.channelId || null,
 		width: positive(video.width),
 		height: positive(video.height),
 		durationSeconds: positive(video.duration),
