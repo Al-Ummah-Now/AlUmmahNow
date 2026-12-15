@@ -97,7 +97,7 @@ for (const lang of LANGS) {
         await publish(page, design(theme, 'both', '#1f8a70', 'kufi'));
         for (const mode of theme === 'fawanees' ? (['dark', 'light'] as const) : (['dark'] as const)) {
           await viewerMode(page, mode);
-          await open(page, `/${lang}/@lectures-design`);
+          await open(page, `/${lang}/@noor-design`);
           expect(await html(page)).toEqual({ theme, dark: mode === 'dark', accent: true, mode: 'both' });
           await reviewChecks(page, lang);
           await shoot(page, `channel-design-${theme}-both-${lang}-${info.project.name}-${mode}.png`, info);
@@ -114,7 +114,7 @@ for (const lang of LANGS) {
           (window as unknown as { firstMode: string }).firstMode = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
         });
       });
-      await open(page, `/${lang}/@lectures-design`);
+      await open(page, `/${lang}/@noor-design`);
       expect(await page.evaluate(() => (window as unknown as { firstMode: string }).firstMode)).toBe('light');
       expect(await html(page)).toEqual({ theme: 'nahas', dark: false, accent: true, mode: 'light' });
       // The viewer's stored choice is theirs still, and the header's control says why it does not toggle
@@ -151,7 +151,7 @@ for (const lang of LANGS) {
       ];
       await publish(page, { ...design('nahas', 'both', '#1f8a70', 'naskh'), layout });
       await viewerMode(page, 'dark');
-      await open(page, `/${lang}/@lectures-design`);
+      await open(page, `/${lang}/@noor-design`);
       const blocks = page.getByTestId('channel-layout-blocks');
       // A run of blocks is one chunk; the missing section between them splits it and is left out
       await expect(blocks).toHaveCount(2);
@@ -166,7 +166,7 @@ for (const lang of LANGS) {
     test('no design (the tier does not include it): the site design', async ({ page }, info) => {
       await publish(page, null);
       await viewerMode(page, 'dark');
-      await open(page, `/${lang}/@lectures-design`);
+      await open(page, `/${lang}/@noor-design`);
       expect(await html(page)).toEqual({ theme: 'fawanees', dark: true, accent: false, mode: null });
       await reviewChecks(page, lang);
       await shoot(page, `channel-design-none-${lang}-${info.project.name}-fawanees-dark.png`, info);

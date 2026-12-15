@@ -12,7 +12,7 @@ export const USER_ID = 'theme-sweep-user';
 /** A local signed-in session (SessionManager reads the cookie as is; nothing is verified or sent anywhere). */
 export async function signIn(context: BrowserContext, baseURL: string, opts: { channel?: boolean } = {}) {
   // With `channel`, the account owns the mock API's channel c1 (Studio pages)
-  const channels = opts.channel ? [{ id: 'c1', name: 'Lectures Channel', handle: 'lectures', isMain: true, userId: USER_ID }] : [];
+  const channels = opts.channel ? [{ id: 'c1', name: 'Noor Channel', handle: 'noor', isMain: true, userId: USER_ID }] : [];
   const session = {
     activeUserId: USER_ID,
     activeChannelId: channels[0]?.id ?? null,

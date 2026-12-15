@@ -189,7 +189,7 @@ test.describe.serial('channel design v2', () => {
       for (const theme of THEMES) {
         const d = design(theme, lang);
         await publish(page, d);
-        await page.goto(`/${lang}/@lectures-designed`, { timeout: 90_000 });
+        await page.goto(`/${lang}/@noor-designed`, { timeout: 90_000 });
         await waitForApp(page);
         await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
         await page.evaluate(() => document.fonts.ready);
@@ -263,7 +263,7 @@ test.describe.serial('channel design v2', () => {
     await page.route('**/api/session/cookie-size', (route) => route.fulfill({ status: 204 }));
     await publish(page, null);
     for (const lang of LANGS) {
-      await page.goto(`/${lang}/@lectures-designed`, { timeout: 90_000 });
+      await page.goto(`/${lang}/@noor-designed`, { timeout: 90_000 });
       await waitForApp(page);
       await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
       await page.evaluate(() => document.fonts.ready);
@@ -285,7 +285,7 @@ test.describe.serial('channel design v2', () => {
     await publish(page, design('nahas', 'en'));
     // Dark: the mode this design's image is readable in
     await page.addInitScript(() => { try { localStorage.setItem('theme', 'dark'); } catch { /* blocked */ } });
-    await page.goto('/en/@lectures-designed', { timeout: 90_000 });
+    await page.goto('/en/@noor-designed', { timeout: 90_000 });
     await waitForApp(page);
     await expect(page.getByTestId('channel-image-backdrop')).toBeVisible();
     await page.locator('a[href$="/en"], a[href="/en/"]').first().click();

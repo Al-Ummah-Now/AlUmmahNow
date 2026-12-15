@@ -229,7 +229,8 @@ export function VideosFilterBar({ locale, query, update, counts, search, onSearc
       dir={search ? 'auto' : undefined}
       value={search}
       onChange={(event) => onSearch(event.target.value)}
-      placeholder={text.searchPlaceholder}
+      // Short, so it never clips when chips narrow the box; the full wording is its name
+      placeholder={f.search}
       aria-label={text.searchPlaceholder}
       data-testid="studio-videos-search"
       className="min-h-11 w-full"
