@@ -79,6 +79,7 @@ export const FEATURE_KEYS = [
   'audioTracks',
   'shortsExtract',
   'duplicates',
+  'playlistSuggestions',
   'shortsSuggest',
   'shortsSuggestAuto',
   'live',
@@ -260,6 +261,25 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = Object.freeze([
     confirm: 'never',
     requires: [],
     userFeatureKeys: ['duplicates', 'studioDuplicates'],
+    offline: 'lastKnownElseHidden',
+  },
+  {
+    key: 'playlistSuggestions',
+    group: 'create',
+    name: { en: 'Suggested playlists', ar: 'قوائم التشغيل المقترحة' },
+    help: {
+      en: 'Studio suggests playlists from numbered series and shared topics in a channel’s videos, and suggests videos while a playlist is edited.',
+      ar: 'يقترح الاستوديو قوائم تشغيل من السلاسل المرقّمة والمواضيع المشتركة في مرئيات القناة، ويقترح مرئيات عند تعديل قائمة تشغيل.',
+    },
+    offMessage: {
+      en: 'Playlist suggestions are unavailable right now.',
+      ar: 'اقتراحات قوائم التشغيل غير متاحة الآن.',
+    },
+    default: true,
+    toggle: 'admin',
+    confirm: 'never',
+    requires: [],
+    userFeatureKeys: ['playlistSuggestions'],
     offline: 'lastKnownElseHidden',
   },
   {

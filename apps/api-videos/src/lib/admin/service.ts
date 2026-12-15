@@ -2980,6 +2980,7 @@ export const ADMIN_JOB_HANDLERS: Record<Exclude<AdminJobKind, 'card.publish'>, J
 	'duplicates.bulk-remove': async (env, job) => (await import('../duplicates/removal-job')).runDuplicateRemovalStep(env as never, job),
 	'duplicates.restore': async (env, job) => (await import('../duplicates/removal-job')).runDuplicateRestoreStep(env as never, job),
 	'duplicates.scan': async (env, job) => (await import('../duplicates/scan-job')).runDuplicateScanStep(env as never, job),
+	'playlist-suggest.scan': async (env, job) => (await import('../playlistSuggest/scan-job')).runPlaylistSuggestScanStep(env as never, job),
 	'channel.design-publish': (env, job) => runChannelDesignPublish(env as DesignEnv, job),
 	'channel.sync-holds': (env, job) => syncChannelHolds(env as AdminServiceEnv, job),
 	'channel.purge': (env, job) => purgeChannel(env as AdminServiceEnv, job),

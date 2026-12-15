@@ -1702,6 +1702,7 @@ const en = {
       duplicatesRemove: 'Remove duplicate videos',
       duplicatesBulkRemove: 'Remove exact duplicate videos',
       duplicatesRestore: 'Restore a duplicate video',
+      playlistSuggestScan: 'Find suggested playlists',
       searchRepairObjects: 'Repair index entries',
       searchReconcile: 'Check the search index',
       livePurgeStreams: 'Remove deleted live streams’ chat',

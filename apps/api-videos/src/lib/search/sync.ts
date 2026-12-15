@@ -23,6 +23,7 @@
  */
 
 import { onVideoWritten } from '../media/r2-delivery';
+import { onSuggestVideoWritten } from '../playlistSuggest/store';
 import { queueDuplicateScanForVideo } from '../duplicates/scan-job';
 import {
   COMMUNITY_POST_KEY,
@@ -487,6 +488,7 @@ export function withSearchSync<E extends object>(env: E, ctx: Pick<ExecutionCont
         await Promise.all([
           (env as { MEDIA?: unknown }).MEDIA ? onVideoWritten(env as never, decoded) : undefined,
           queueDuplicateScanForVideo(env as never, decoded),
+          onSuggestVideoWritten(env as never, decoded),
         ]);
       } : undefined;
       const onVideoComments = type === 'video' ? channelCommentsSync(env, db, ctx) : undefined;

@@ -51,6 +51,7 @@ export const ADMIN_JOB_PIPELINES: Readonly<Record<AdminJobKind, JobPipeline>> = 
   'duplicates.remove': 'duplicates',
   'duplicates.bulk-remove': 'duplicates',
   'duplicates.restore': 'duplicates',
+  'playlist-suggest.scan': 'admin',
   'support.webhook': 'admin',
   'support.release': 'admin',
   'support.reconcile': 'admin',

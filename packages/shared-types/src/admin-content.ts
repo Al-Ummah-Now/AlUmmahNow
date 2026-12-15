@@ -778,6 +778,8 @@ export const ADMIN_JOB_KINDS = [
   'duplicates.remove',
   'duplicates.bulk-remove',
   'duplicates.restore',
+  /** Suggested playlists (wiki AUN-PLAYLIST-SUGGEST): one channel's keys backfill, playlist memberships and grouping. Target kind 'channel'. */
+  'playlist-suggest.scan',
   /**
    * Creator support (wiki AUN-MEMBERS §9.4; api-videos lib/support/jobs.ts). Target kind 'support':
    * a vendor event id, a payee id or the day. Every job is idempotent; the ledger posts once per key.
@@ -888,6 +890,7 @@ export const ADMIN_JOB_PERMISSIONS: Readonly<Record<AdminJobKind, readonly Admin
   'duplicates.remove': ['videos:manage', 'content:delete'],
   'duplicates.bulk-remove': ['videos:manage', 'content:delete'],
   'duplicates.restore': ['videos:manage', 'content:delete'],
+  'playlist-suggest.scan': ['videos:manage'],
   'channel.sync-holds': ['channels:manage'],
   'channel.purge': ['content:delete'],
   'channel.transfer': ['channels:transfer'],
