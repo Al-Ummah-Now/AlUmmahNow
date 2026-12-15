@@ -227,6 +227,13 @@ export function MobileAppsForm({
   const errorText = 'block text-sm text-danger-fg mt-1';
   const check = 'mt-1 h-4 w-4 shrink-0 accent-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
   const smallButton = 'text-sm px-3 py-1.5 rounded border border-border bg-surface-2 hover:bg-surface-hover text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-focus aun-disabled-secondary';
+  /** A tab's mark (and More's, for the tabs in its menu): a red "!" for a value to fix, else a dot for unsaved changes */
+  const tabMark = (mark: 'problem' | 'unsaved' | null, id: string) =>
+    mark === 'problem' ? (
+      <span role="img" aria-label={t('mobileApps.tabProblem')} data-testid={`mobile-apps-problem-${id}`} data-pill="danger" data-help-exempt="inside a tab button, named Values to fix; the save error says it too" className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-danger-bg px-1.5 text-xs font-bold text-danger-fg">!</span>
+    ) : mark === 'unsaved' ? (
+      <span role="img" aria-label={t('mobileApps.tabUnsaved')} data-testid={`mobile-apps-unsaved-${id}`} data-help-exempt="inside a tab button, named Unsaved changes; Save says it too" className="inline-block h-2 w-2 rounded-full bg-accent" />
+    ) : undefined;
   const served = (on: boolean, testId: string) => (
     <Tip help="mobile-apps.served"
       data-testid={testId}
@@ -248,6 +255,7 @@ export function MobileAppsForm({
         className="border-b border-border"
         onSelect={(id) => goTo(id as MobileAppsTab)}
         currentButtons
+        moreExtra={(hidden) => tabMark(hidden.some((id) => problemTabs.includes(id as MobileAppsTab)) ? 'problem' : hidden.some((id) => unsavedTabs.includes(id as MobileAppsTab)) ? 'unsaved' : null, 'more')}
         tabs={MOBILE_APPS_TABS.map((id) => {
           const mark = problemTabs.includes(id) ? 'problem' : unsavedTabs.includes(id) ? 'unsaved' : null;
           return {
@@ -255,12 +263,7 @@ export function MobileAppsForm({
             label: t(TAB_LABEL[id]),
             current: id === tab,
             extraKey: mark ?? '',
-            extra:
-              mark === 'problem' ? (
-                <span role="img" aria-label={t('mobileApps.tabProblem')} data-testid={`mobile-apps-problem-${id}`} data-help-exempt="inside a tab button, named Values to fix; the save error says it too" data-pill="danger" className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-danger-bg px-1.5 text-xs font-bold text-danger-fg">!</span>
-              ) : mark === 'unsaved' ? (
-                <span role="img" aria-label={t('mobileApps.tabUnsaved')} data-testid={`mobile-apps-unsaved-${id}`} data-help-exempt="inside a tab button, named Unsaved changes; Save says it too" className="inline-block h-2 w-2 rounded-full bg-accent" />
-              ) : undefined,
+            extra: tabMark(mark, id),
           };
         })}
       />
