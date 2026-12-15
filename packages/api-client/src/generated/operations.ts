@@ -56,6 +56,7 @@ export const OPERATIONS = {
 	delete_VideoDelete: { method: "DELETE", path: "/api/v1/videos/{id}" },
 	delete_VideoPermanentDelete: { method: "DELETE", path: "/api/v1/videos/{id}/permanent" },
 	delete_VideoScheduleDelete: { method: "DELETE", path: "/api/v1/videos/{id}/schedule" },
+	delete_ViewerBlockRemove: { method: "DELETE", path: "/api/v1/blocked-channels/{kind}/{id}" },
 	delete_WatchLaterRemove: { method: "DELETE", path: "/api/v1/library/watch-later/{videoId}" },
 	get_AnalyticsChannelGet: { method: "GET", path: "/api/v1/analytics/channels/{channelId}" },
 	get_AnalyticsGet: { method: "GET", path: "/api/v1/analytics" },
@@ -239,6 +240,7 @@ export const OPERATIONS = {
 	get_VideoUploadStatus: { method: "GET", path: "/api/v1/videos/{id}/upload-status" },
 	get_VideoXStream: { method: "GET", path: "/api/v1/videos/{id}/x-stream" },
 	get_VideosList: { method: "GET", path: "/api/v1/videos" },
+	get_ViewerBlocksList: { method: "GET", path: "/api/v1/blocked-channels" },
 	get_WatchHistoryList: { method: "GET", path: "/api/v1/profiles/watch-history" },
 	get_WatchLaterList: { method: "GET", path: "/api/v1/library/watch-later" },
 	get_WatchLaterStatus: { method: "GET", path: "/api/v1/library/watch-later/{videoId}" },
@@ -387,6 +389,8 @@ export const OPERATIONS = {
 	post_VideoUpload: { method: "POST", path: "/api/v1/videos/upload" },
 	post_VideoView: { method: "POST", path: "/api/v1/videos/{id}/view" },
 	post_VideoWatchTime: { method: "POST", path: "/api/v1/videos/{id}/watch-time" },
+	post_ViewerBlockAdd: { method: "POST", path: "/api/v1/blocked-channels" },
+	post_ViewerBlocksMerge: { method: "POST", path: "/api/v1/blocked-channels/merge" },
 	post_VoteOnPoll: { method: "POST", path: "/api/v1/community/channels/{channelId}/posts/{postId}/vote" },
 	post_WatchHistoryAdd: { method: "POST", path: "/api/v1/profiles/watch-history" },
 	post_WatchLaterAdd: { method: "POST", path: "/api/v1/library/watch-later" },
@@ -1199,6 +1203,20 @@ export interface Operations {
 				status: "cancelled";
 				message: string;
 			};
+		};
+	};
+	/** DELETE /api/v1/blocked-channels/{kind}/{id} — Unblock a channel or a person */
+	delete_ViewerBlockRemove: {
+		path: {
+			kind: "channel" | "user";
+			id: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: true;
+			removed: boolean;
 		};
 	};
 	/** DELETE /api/v1/library/watch-later/{videoId} — Remove a video from Watch later (idempotent) */
@@ -7445,6 +7463,27 @@ export interface Operations {
 			})[];
 		};
 	};
+	/** GET /api/v1/blocked-channels — List the channels and people the viewer blocked */
+	get_ViewerBlocksList: {
+		path: never;
+		query: {
+			details?: "true" | "false";
+		};
+		headers: never;
+		body: never;
+		response: {
+			success: true;
+			items: ({
+				kind: "channel" | "user";
+				id: string;
+				blockedAt: string;
+				displayName?: string;
+				displayNameLocalized?: Record<string, string>;
+				avatarUrl?: string;
+			})[];
+			max: number;
+		};
+	};
 	/** GET /api/v1/profiles/watch-history — Get Watch History */
 	get_WatchHistoryList: {
 		path: never;
@@ -11602,6 +11641,46 @@ export interface Operations {
 		};
 		response: {
 			success: boolean;
+		};
+	};
+	/** POST /api/v1/blocked-channels — Block a channel or a person for the viewer */
+	post_ViewerBlockAdd: {
+		path: never;
+		query: never;
+		headers: never;
+		body: {
+			kind?: "channel" | "user";
+			id: string;
+		};
+		response: {
+			success: true;
+			added: boolean;
+		};
+	};
+	/** POST /api/v1/blocked-channels/merge — Add a signed-out device's blocks to the account */
+	post_ViewerBlocksMerge: {
+		path: never;
+		query: never;
+		headers: never;
+		body: {
+			items: ({
+				kind: "channel" | "user";
+				id: string;
+			})[];
+		};
+		response: {
+			success: true;
+			items: ({
+				kind: "channel" | "user";
+				id: string;
+				blockedAt: string;
+				displayName?: string;
+				displayNameLocalized?: Record<string, string>;
+				avatarUrl?: string;
+			})[];
+			max: number;
+			added: number;
+			skipped: number;
 		};
 	};
 	/** POST /api/v1/community/channels/{channelId}/posts/{postId}/vote — Vote on a community poll */
