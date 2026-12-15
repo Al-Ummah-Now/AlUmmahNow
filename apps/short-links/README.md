@@ -10,7 +10,7 @@ pages, and nothing on this host is indexed.
 | `/s/<videoId>` | the Short |
 | `/@<handle>` | the channel by handle |
 | `/c/<channelId>` | the channel |
-| `/p/<postId>` | the post on its channel's Community tab (`?tab=community&post=<id>#post-<id>`) |
+| `/p/<postId>` | the post's own page (`/post/<id>`, its permalink and link preview) |
 | `/l/<playlistId>` | the playlist |
 | `/` | the www home |
 
