@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, wr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { bandwidthOf, displaySize, ffmpegArgs, hasSharedAudio, ladderFor, MP4_FILE, mp4Args, mp4Rung, isNoFrameFailure, playlistFiles, posterTime, progressSeconds, publishedMaster, RUNGS, segmentCount, SINGLE_FILE_MAX_BYTES, singleFileFits, stillWithFallbacks, stillsArgs } from '../container/ladder.mjs';
+import { bandwidthOf, displaySize, ffmpegArgs, hasSharedAudio, ladderFor, MP4_FILE, mp4Args, mp4Rung, isNoFrameFailure, playlistFiles, posterTime, progressSeconds, publishedMaster, RUNGS, segmentCount, STREAM_FILE_MAX_BYTES, stillWithFallbacks, stillsArgs } from '../container/ladder.mjs';
 
 describe('ladderFor', () => {
 	it('gives a 1080p landscape source all three rungs at 16:9', () => {
@@ -68,12 +68,11 @@ describe('ffmpegArgs', () => {
 		assert.equal(args[args.indexOf('-var_stream_map') + 1], 'v:0,name:360p v:1,name:720p');
 		assert.equal(args[args.indexOf('-r:v:0') + 1], '30');
 	});
-	it('falls back to init + segment files when asked (a video too long for one file per rendition)', () => {
-		const args: string[] = ffmpegArgs({ input: '/w/src', out: '/w/out', rungs, hasAudio: true, singleFile: false });
-		assert.equal(args[args.indexOf('-hls_flags') + 1], 'independent_segments');
-		assert.equal(args[args.indexOf('-hls_fmp4_init_filename') + 1], 'init.mp4');
-		assert.equal(args[args.indexOf('-hls_segment_filename') + 1], '/w/out/%v/seg_%05d.m4s');
-		assert.equal(args[args.indexOf('-var_stream_map') + 1], 'a:0,agroup:aud,name:audio v:0,agroup:aud,name:360p v:1,agroup:aud,name:720p', 'the audio is still shared');
+	it('writes one byte-range file per rendition whatever the options (no segment-file layout any more)', () => {
+		const args: string[] = ffmpegArgs({ input: '/w/src', out: '/w/out', rungs, hasAudio: true, singleFile: false } as never);
+		assert.equal(args[args.indexOf('-hls_flags') + 1], 'single_file+independent_segments');
+		assert.equal(args[args.indexOf('-hls_segment_filename') + 1], '/w/out/%v/stream.mp4');
+		assert.ok(!args.includes('-hls_fmp4_init_filename'));
 	});
 	it('forces a keyframe every 2 s so 6 s segments cut cleanly', () => {
 		const args: string[] = ffmpegArgs({ input: 'i', out: 'o', rungs, hasAudio: true });
@@ -104,32 +103,22 @@ describe('stills and progress', () => {
 	});
 });
 
-describe('singleFileFits (one R2 PUT holds at most 5 GiB)', () => {
-	const full = ladderFor({ width: 1920, height: 1080 });
-	it('keeps every rendition of a lecture in one file well below the limit', () => {
-		assert.equal(singleFileFits(3600, full), true);
-		assert.equal(singleFileFits(6000, full), true);
-		assert.ok(SINGLE_FILE_MAX_BYTES < 5 * 1024 ** 3);
+describe('every video is one file per rendition (multipart uploads lift the 5 GiB PUT bound)', () => {
+	it('has no length cut-off in the ladder any more', async () => {
+		const ladder = await import('../container/ladder.mjs');
+		assert.equal('singleFileFits' in ladder, false);
+		assert.equal('SINGLE_FILE_MAX_BYTES' in ladder, false);
 	});
-	it('falls back for a video whose top rung could reach the limit, and for an unknown length', () => {
-		// 1080p at 5 Mbit/s: (5e6 × (d + 2) / 8) × 1.05 > 4 GiB past about 1 h 49 min
-		assert.equal(singleFileFits(6600, full), false);
-		assert.equal(singleFileFits(6 * 3600, full), false);
-		assert.equal(singleFileFits(0, full), false);
-		assert.equal(singleFileFits(Number.NaN, full), false);
-		assert.equal(singleFileFits(3600, []), false);
+	it('writes single files for a 6-hour 1080p video and for one of unknown length', () => {
+		const full = ladderFor({ width: 1920, height: 1080 });
+		const args: string[] = ffmpegArgs({ input: 'i', out: 'o', rungs: full, hasAudio: true });
+		assert.equal(args[args.indexOf('-hls_flags') + 1], 'single_file+independent_segments');
+		assert.ok(args.every((a) => !a.includes('seg_')));
 	});
-	it('lets a smaller ladder stay single-file for longer', () => {
-		const small = ladderFor({ width: 640, height: 360 });
-		assert.equal(singleFileFits(6 * 3600, small), true);
-		assert.equal(singleFileFits(3 * 3600, ladderFor({ width: 1280, height: 720 })), true);
-		assert.equal(singleFileFits(4 * 3600, ladderFor({ width: 1280, height: 720 })), false);
-	});
-	it('bounds the bytes by the VBV limit with room to spare', () => {
-		for (const d of [60, 3600, 6500]) {
-			const bound = ((5_000_000 * (d + 2)) / 8) * 1.05;
-			assert.equal(singleFileFits(d, full), bound <= SINGLE_FILE_MAX_BYTES, `${d} s`);
-		}
+	it('bounds only what a creator may hand in pre-encoded, far above a 1080p video at its cap', () => {
+		// 1080p at its 5 Mbit/s cap for 12 h is ~27 GB: under the bound
+		assert.ok(((5_000_000 * 12 * 3600) / 8) * 1.05 < STREAM_FILE_MAX_BYTES);
+		assert.equal(STREAM_FILE_MAX_BYTES, 40 * 1024 ** 3);
 	});
 });
 
@@ -386,9 +375,9 @@ describe('the encode with real ffmpeg: single-file rungs and one shared audio re
 	});
 });
 
-describe('the encode with real ffmpeg: the segment-file fallback of a long video', () => {
+describe('renditions from before multipart: init + segment files still read and remux', () => {
 	const haveFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0;
-	it('writes init + segments per rendition, still shares the audio, and remuxes an MP4 with sound', { skip: !haveFfmpeg && 'ffmpeg is not installed' }, () => {
+	it('reads init + segments per rendition (written as the server used to for long videos) and remuxes an MP4 with sound', { skip: !haveFfmpeg && 'ffmpeg is not installed' }, () => {
 		const dir = mkdtempSync(join(tmpdir(), 'ladder-segments-'));
 		try {
 			const src = join(dir, 'src.mp4');
@@ -397,7 +386,10 @@ describe('the encode with real ffmpeg: the segment-file fallback of a long video
 			const out = join(dir, 'out');
 			const rungs = ladderFor({ width: 640, height: 360 });
 			for (const n of ['360p', 'audio']) mkdirSync(join(out, n), { recursive: true });
-			const args: string[] = ffmpegArgs({ input: src, out, rungs, hasAudio: true, singleFile: false, preset: 'ultrafast' });
+			// The old segment-file layout: the encode's own arguments with its former packaging flags
+			const single: string[] = ffmpegArgs({ input: src, out, rungs, hasAudio: true, preset: 'ultrafast' });
+			const at = single.indexOf('-hls_flags');
+			const args = [...single.slice(0, at), '-hls_fmp4_init_filename', 'init.mp4', '-hls_flags', 'independent_segments', '-hls_segment_filename', `${out}/%v/seg_%05d.m4s`, ...single.slice(at + 4)];
 			const enc = spawnSync('ffmpeg', args.filter((a, i) => !['-progress', '-stats_period'].includes(a) && !['-progress', '-stats_period'].includes(args[i - 1]!)));
 			assert.equal(enc.status, 0, String(enc.stderr).slice(-800));
 			writeFileSync(join(out, 'master.m3u8'), publishedMaster(readFileSync(join(out, 'master.m3u8'), 'utf8'), { hasAudio: true }));

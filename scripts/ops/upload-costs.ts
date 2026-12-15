@@ -157,11 +157,15 @@ export interface RecordR2 {
 	};
 }
 
-/** ladder.mjs: one rendition file while the top rung's VBV bound stays under one R2 PUT. */
+/**
+ * ladder.mjs until multipart uploads: one rendition file while the top rung's VBV bound stayed under one
+ * R2 PUT. Videos transcoded since then are single-file at any length (container/multipart.mjs), so a
+ * segment-layout video the rule does not explain after that is a regression to look at.
+ */
 export const SINGLE_FILE_MAX_BYTES = 4 * 1024 ** 3;
 const SHARED_AUDIO_BITRATE = 128_000;
 const MUX_OVERHEAD = 1.05;
-/** The same rule as apps/media/container/ladder.mjs singleFileFits. */
+/** The rule apps/media/container/ladder.mjs singleFileFits applied before multipart uploads. */
 export function singleFileFits(durationSeconds: number, maxrates: number[]): boolean {
 	if (!(durationSeconds > 0) || !maxrates.length) return false;
 	const top = Math.max(...maxrates, SHARED_AUDIO_BITRATE);

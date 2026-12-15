@@ -59,6 +59,7 @@ import {
 	type Mp4JobEvent,
 	sanitizeMp4,
 	type TranscodeFailure,
+	type TranscodeMultipartState,
 	type TranscodeJobEvent,
 	type TranscodeResult,
 	type TranscodeSourceFacts,
@@ -642,6 +643,13 @@ export function sourceFactsLine(f: Omit<TranscodeSourceFacts, 'sha256'>): string
 	return `${sourceVerdict(f)}; ${f.format ?? f.container}: ${streams}${f.durationSeconds ? `; ${f.durationSeconds} s` : ''}; zeros ${f.zeroStartPercent}% at the start, ${f.zeroEndPercent}% at the end`;
 }
 
+/** A multipart upload's state in one line: "1080p/stream.mp4 (4.6 GB): 3 of 9 parts of 512 MiB, part 4 failed, aborted". */
+export function multipartLine(m: TranscodeMultipartState): string {
+	const gb = (m.bytes / 1e9).toFixed(1);
+	const part = `${Math.round(m.partBytes / 1048576)} MiB`;
+	return `${m.file} (${gb} GB): ${m.partsDone} of ${m.parts} parts of ${part}${m.failedPart ? `, part ${m.failedPart} failed` : ''}, ${m.state.replace('_', ' ')}`;
+}
+
 /** Errors-page text for a final failure: one summary line, a details block (shown as the item's stack), and small keys. */
 export function failureDetails(ev: Pick<TranscodeJobEvent, 'videoId' | 'jobId' | 'attempt' | 'error' | 'sourceFacts'>, f: TranscodeFailure | undefined): { summary: string; error: Error; extra: Record<string, string | number | boolean | null> } {
 	const err = scrubMediaText(ev.error ?? 'failed', 200);
@@ -669,6 +677,7 @@ export function failureDetails(ev: Pick<TranscodeJobEvent, 'videoId' | 'jobId' |
 		...(f?.exitCode !== undefined ? [`exit code: ${f.exitCode}`] : []),
 		...(f?.stopReason ? [`stop reason: ${f.stopReason}`] : []),
 		...(f?.instanceId ? [`instance: ${f.instanceId}`] : []),
+		...(f?.multipart ? [`upload in parts: ${multipartLine(f.multipart)}`] : []),
 		`job: ${ev.jobId}`,
 		...(f?.stderrTail?.length ? ['', 'ffmpeg (last lines):', ...f.stderrTail] : []),
 	];

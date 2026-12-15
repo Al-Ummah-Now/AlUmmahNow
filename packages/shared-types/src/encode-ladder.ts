@@ -51,8 +51,9 @@ export interface EncodeLadder {
 	 * - `singleFile` + `sharedAudio` (what the server's own encode writes, and what an encoder should
 	 *   send): each rung video only, one byte-range fMP4 `<rung>/stream.mp4` (init at byte 0, then
 	 *   every segment, EXT-X-BYTERANGE tiling the file to its last byte), plus the audio encoded once
-	 *   into `audio/index.m3u8` + `audio/stream.mp4`. Two objects per rendition. A rendition whose file
-	 *   would pass `singleFile.maxBytes` uses `init` + `segment` files instead, still video only.
+	 *   into `audio/index.m3u8` + `audio/stream.mp4`. Two objects per rendition, whatever the length: the
+	 *   media container publishes a file above one R2 PUT in parts. `singleFile.maxBytes` is the largest
+	 *   `stream.mp4` an upload may send (PREBUILT_LIMITS.maxSingleFileBytes).
 	 * - the older layout: `init` + `segment` files per rung, audio muxed into every rung (`audio` bitrate
 	 *   per rung). Clients already out there send it; it keeps working.
 	 */
@@ -65,7 +66,7 @@ export interface EncodeLadder {
 		/** printf pattern of the segment files inside each rung folder */
 		segment: 'seg_%05d.m4s';
 		independentSegments: true;
-		/** One byte-range file per rendition (`-hls_flags single_file`), at most maxBytes (one R2 PUT). */
+		/** One byte-range file per rendition (`-hls_flags single_file`), at most maxBytes when pre-encoded. */
 		singleFile: { file: 'stream.mp4'; maxBytes: number };
 		/** The audio rendition every video-only rung shares (EXT-X-MEDIA TYPE=AUDIO, GROUP-ID `group`). */
 		sharedAudio: { rendition: 'audio'; group: 'aud'; bitrate: number };
@@ -107,7 +108,7 @@ export const ENCODE_LADDER: EncodeLadder = {
 		init: 'init.mp4',
 		segment: 'seg_%05d.m4s',
 		independentSegments: true,
-		singleFile: { file: 'stream.mp4', maxBytes: 4 * 1024 ** 3 },
+		singleFile: { file: 'stream.mp4', maxBytes: 40 * 1024 ** 3 },
 		sharedAudio: { rendition: 'audio', group: 'aud', bitrate: 128_000 },
 	},
 };

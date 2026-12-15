@@ -19,6 +19,7 @@ import { bucketFor, errorText, log, type Env } from './env';
 import { startupTimes, describeContainerStop, cancelledJob, containerSeconds, hasWatchdogDue, jobView, startFailureNote, isInfraFailure, keyAllowed, selfTestDue, selfTestRuns, startFailureReason, type SelfTestResult, liveReviewPrefix, liveVodSource, fetchLiveVod, newJob, onFailure, onMessage, onProgressEvent, stagedKey, watchdogVerdict, resumeNote, WATCHDOG_SECONDS, type JobState, renditionObject } from './jobs';
 import { reportAudioPackage, reportAudioProbe, reportAudioProfile, reportAudioTrack, reportCaptionAudio, reportEvent, reportLiveReviewMedia, reportMp4Event } from './videos-api';
 import { answerUpload } from './uploads';
+import { abortOpenUploads, answerMultipart, isMultipartRequest, type MultipartTracker, type OpenUpload } from './multipart';
 import { stagedResponse } from './staging';
 import { packageKeyAllowed, serveAudioUpload } from './audio';
 import { LEASE_MS, slotsOf } from './slot-state';
@@ -54,6 +55,23 @@ export async function deletePrefix(bucket: R2Bucket, prefix: string): Promise<nu
 	} while (cursor);
 	return deleted;
 }
+
+/**
+ * The job's open multipart uploads live in its Durable Object (by video id), so an upload a dead
+ * container never completed or aborted is aborted when the attempt ends. No video id: not recorded
+ * (R2 still drops it after 7 days).
+ */
+function multipartTracker(env: Env, videoId: string | undefined): MultipartTracker | undefined {
+	if (!videoId) return undefined;
+	const stub = () => env.TRANSCODER.get(env.TRANSCODER.idFromName(videoId));
+	return {
+		opened: (key, uploadId) => stub().multipartOpened(key, uploadId),
+		closed: (key, uploadId) => stub().multipartClosed(key, uploadId),
+	};
+}
+
+/** Open uploads kept per video, newest last; more than this means something is wrong, oldest go first. */
+const MAX_OPEN_UPLOADS = 64;
 
 export class Transcoder extends Container<Env> {
 	override defaultPort = 8080;
@@ -110,11 +128,16 @@ export class Transcoder extends Container<Env> {
 			return new Response('outside the export', { status: 403 });
 		},
 
-		/** PUT http://media.internal/<key> → R2, only under this job's prefix */
-		async media(req: Request, env: Env, ctx: OutboundHandlerContext<{ prefix: string }>): Promise<Response> {
-			const key = decodeURIComponent(new URL(req.url).pathname.slice(1));
-			if (req.method !== 'PUT') return new Response('method', { status: 405 });
+		/**
+		 * PUT http://media.internal/<key> → R2, only under this job's prefix. A file above one PUT goes in
+		 * parts (?uploads, ?uploadId=…&partNumber=n, ?uploadId=…: multipart.ts), each recorded with the job.
+		 */
+		async media(req: Request, env: Env, ctx: OutboundHandlerContext<{ prefix: string; videoId?: string }>): Promise<Response> {
+			const url = new URL(req.url);
+			const key = decodeURIComponent(url.pathname.slice(1));
 			if (!keyAllowed(ctx.params.prefix, key)) return new Response('key outside the job', { status: 403 });
+			if (isMultipartRequest(url)) return answerMultipart(bucketFor(env, key), key, req, multipartTracker(env, ctx.params.videoId));
+			if (req.method !== 'PUT') return new Response('method', { status: 405 });
 			return answerUpload(bucketFor(env, key), key, req);
 		},
 		/** PUT http://review.internal/<key> → MEDIA_PRIVATE, only under this job's review/<videoId>/<rev>/ prefix */
@@ -152,10 +175,12 @@ export class Transcoder extends Container<Env> {
 			return answerUpload(env.MEDIA_PRIVATE, key, req);
 		},
 		/** PUT http://mp4.internal/<prefix>/video.mp4 → R2: the one object a remux-only job may write */
-		async mp4(req: Request, env: Env, ctx: OutboundHandlerContext<{ prefix: string }>): Promise<Response> {
-			const key = decodeURIComponent(new URL(req.url).pathname.slice(1));
-			if (req.method !== 'PUT') return new Response('method', { status: 405 });
+		async mp4(req: Request, env: Env, ctx: OutboundHandlerContext<{ prefix: string; videoId?: string }>): Promise<Response> {
+			const url = new URL(req.url);
+			const key = decodeURIComponent(url.pathname.slice(1));
 			if (key !== `${ctx.params.prefix}/${MEDIA_MP4}`) return new Response('key outside the job', { status: 403 });
+			if (isMultipartRequest(url)) return answerMultipart(bucketFor(env, key), key, req, multipartTracker(env, ctx.params.videoId));
+			if (req.method !== 'PUT') return new Response('method', { status: 405 });
 			return answerUpload(bucketFor(env, key), key, req);
 		},
 		/**
@@ -212,6 +237,31 @@ export class Transcoder extends Container<Env> {
 		},
 	};
 
+	/** media.internal / mp4.internal: the container opened a multipart upload (multipart.ts). */
+	async multipartOpened(key: string, uploadId: string): Promise<void> {
+		const open = (await this.ctx.storage.get<OpenUpload[]>('multipart')) ?? [];
+		open.push({ key, uploadId, at: Date.now() });
+		await this.ctx.storage.put('multipart', open.slice(-MAX_OPEN_UPLOADS));
+	}
+
+	/** The container completed or aborted it. */
+	async multipartClosed(key: string, uploadId: string): Promise<void> {
+		const open = (await this.ctx.storage.get<OpenUpload[]>('multipart')) ?? [];
+		const left = open.filter((u) => !(u.key === key && u.uploadId === uploadId));
+		if (left.length === open.length) return;
+		if (left.length) await this.ctx.storage.put('multipart', left);
+		else await this.ctx.storage.delete('multipart');
+	}
+
+	/** Abort what the attempt left open (no orphan parts), then forget them. */
+	private async abortOpenUploads(videoId: string): Promise<void> {
+		const open = await this.ctx.storage.get<OpenUpload[]>('multipart');
+		if (!open?.length) return;
+		const aborted = await abortOpenUploads((key) => bucketFor(this.env, key), open);
+		await this.ctx.storage.delete('multipart');
+		log.warn('[Transcoder] Aborted multipart uploads the attempt left open', { videoId, open: open.length, aborted });
+	}
+
 	private async job(): Promise<JobState | undefined> {
 		return this.ctx.storage.get<JobState>('job');
 	}
@@ -236,6 +286,7 @@ export class Transcoder extends Container<Env> {
 		if (action === 'supersede' && current) {
 			log.warn('[Transcoder] Newer job supersedes a running one', { videoId: msg.videoId, old: current.jobId, new: msg.jobId });
 			await this.destroy().catch(() => undefined);
+			await this.abortOpenUploads(current.videoId).catch(() => undefined);
 			await deletePrefix(bucketFor(this.env, current.prefix), `${current.prefix}/`).catch(() => undefined);
 			// The old job's staged renditions, unless the new job is handed the same ones
 			if (current.prebuilt && current.prebuilt.stagingId !== msg.prebuilt?.stagingId) await this.dropStaging(current);
@@ -266,7 +317,7 @@ export class Transcoder extends Container<Env> {
 		const cold = !this.ctx.container?.running;
 		await this.setOutboundByHosts({
 			'source.internal': { method: 'source', params: { videoId: job.videoId, ...(job.studioSource ? { edit: job.studioSource } : {}) } },
-			'media.internal': { method: 'media', params: { prefix: job.prefix } },
+			'media.internal': { method: 'media', params: { prefix: job.prefix, videoId: job.videoId } },
 			'control.internal': { method: 'control', params: { videoId: job.videoId, jobId: job.jobId } },
 			...(job.reviewPrefix ? { 'review.internal': { method: 'review', params: { prefix: job.reviewPrefix } } } : {}),
 			...(job.prebuilt ? { 'staging.internal': { method: 'staging', params: { prefix: job.prebuilt.prefix, rungs: job.prebuilt.rungs.join(',') } } } : {}),
@@ -334,6 +385,8 @@ export class Transcoder extends Container<Env> {
 		job.rungs = result.rungs.map((r) => ({ name: r.name, state: 'done' }));
 		job.finishedAt = now;
 		await this.save(job);
+		// Every file completed; an upload left open is a stray (a create whose answer was lost)
+		await this.abortOpenUploads(job.videoId).catch((e) => log.warn('[Transcoder] Multipart cleanup failed', { videoId: job.videoId, error: errorText(e) }));
 		await this.dropStaging(job);
 		await this.report(job, { type: 'ready', result });
 		await this.freeSlot(job);
@@ -365,6 +418,8 @@ export class Transcoder extends Container<Env> {
 		await deletePrefix(bucketFor(this.env, job.prefix), `${job.prefix}/`).catch((e) => log.warn('[Transcoder] Cleanup failed', { videoId: job.videoId, error: errorText(e) }));
 		if (job.reviewPrefix) await deletePrefix(this.env.MEDIA_PRIVATE, job.reviewPrefix).catch(() => undefined);
 		await this.destroy().catch(() => undefined);
+		// After destroy(): a container still running could open another upload in between
+		await this.abortOpenUploads(job.videoId).catch((e) => log.warn('[Transcoder] Multipart cleanup failed', { videoId: job.videoId, error: errorText(e) }));
 		const infra = isInfraFailure(error, parts.exitCode);
 		const next = onFailure(job, error, fatal, infra);
 		if (next.retry) {
@@ -513,7 +568,7 @@ export class Transcoder extends Container<Env> {
 		try {
 			await this.setOutboundByHosts({
 				'rendition.internal': { method: 'rendition', params: { prefix } },
-				'mp4.internal': { method: 'mp4', params: { prefix } },
+				'mp4.internal': { method: 'mp4', params: { prefix, videoId: msg.videoId } },
 			});
 			await this.startAndWaitForPorts();
 			const res = await this.containerFetch('http://container/remux', {
@@ -529,6 +584,7 @@ export class Transcoder extends Container<Env> {
 			result = { outcome: 'ready' };
 		} catch (error) {
 			result = { outcome: 'failed', error: errorText(error).slice(0, 300), fatal: !!(error as { fatal?: boolean })?.fatal };
+			await this.abortOpenUploads(msg.videoId).catch(() => undefined);
 		} finally {
 			await this.stop().catch(() => undefined);
 		}
@@ -642,6 +698,7 @@ export class Transcoder extends Container<Env> {
 			result = { outcome: 'ready' };
 		} catch (error) {
 			result = { outcome: 'failed', error: errorText(error).slice(0, 300), fatal: !!(error as { fatal?: boolean })?.fatal };
+			await this.abortOpenUploads(msg.videoId).catch(() => undefined);
 		} finally {
 			await this.stop().catch(() => undefined);
 		}
@@ -681,6 +738,7 @@ export class Transcoder extends Container<Env> {
 			result = { outcome: 'ready' };
 		} catch (error) {
 			result = { outcome: 'failed', error: errorText(error).slice(0, 300), fatal: !!(error as { fatal?: boolean })?.fatal };
+			await this.abortOpenUploads(msg.videoId).catch(() => undefined);
 		} finally {
 			if (!busy) await this.stop().catch(() => undefined);
 		}
@@ -850,6 +908,7 @@ export class Transcoder extends Container<Env> {
 			result = { outcome: 'ready' };
 		} catch (error) {
 			result = { outcome: 'failed', error: errorText(error).slice(0, 300), fatal: !!(error as { fatal?: boolean })?.fatal };
+			await this.abortOpenUploads(msg.videoId).catch(() => undefined);
 		} finally {
 			await this.stop().catch(() => undefined);
 		}
@@ -909,6 +968,7 @@ export class Transcoder extends Container<Env> {
 			result = { outcome: 'ready' };
 		} catch (error) {
 			result = { outcome: 'failed', error: errorText(error).slice(0, 300), fatal: !!(error as { fatal?: boolean })?.fatal };
+			await this.abortOpenUploads(msg.videoId).catch(() => undefined);
 		} finally {
 			await this.stop().catch(() => undefined);
 		}
@@ -958,6 +1018,7 @@ export class Transcoder extends Container<Env> {
 			delete current.nextRetryAt;
 			await this.save(current);
 			await this.destroy().catch(() => undefined);
+			await this.abortOpenUploads(current.videoId).catch(() => undefined);
 			await deletePrefix(bucketFor(this.env, current.prefix), `${current.prefix}/`).catch((e) => log.warn('[Transcoder] Cancel cleanup failed', { videoId: current.videoId, error: errorText(e) }));
 			if (current.reviewPrefix) await deletePrefix(this.env.MEDIA_PRIVATE, current.reviewPrefix).catch(() => undefined);
 			await this.dropStaging(current);

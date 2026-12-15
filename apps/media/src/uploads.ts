@@ -15,9 +15,11 @@ export const UPLOAD_RETRY_AFTER_SECONDS = 1;
 const COPY_GRACE_MS = 5_000;
 
 const inFlight = new Map<string, { until: number }>();
-class UploadBusy extends Error {}
+export class UploadBusy extends Error {
+	override name = 'UploadBusy';
+}
 
-async function oneAtATime<T>(key: string, fn: () => Promise<T>): Promise<T> {
+export async function oneAtATime<T>(key: string, fn: () => Promise<T>): Promise<T> {
 	const deadline = Date.now() + COPY_GRACE_MS;
 	let active = inFlight.get(key);
 	while (active && active.until > Date.now()) {
@@ -35,6 +37,11 @@ async function oneAtATime<T>(key: string, fn: () => Promise<T>): Promise<T> {
 	}
 }
 
+/** What every container upload is stored with: its content type and cache policy. */
+export function uploadOptions(key: string): { httpMetadata: { contentType: string; cacheControl: string } } {
+	return { httpMetadata: { contentType: mediaContentType(key), cacheControl: mediaCacheControl(key) } };
+}
+
 /**
  * Store a container upload. A body with a Content-Length is streamed into R2 (a Worker holds 128 MB,
  * and the progressive MP4 of a long video is larger); without one it is read whole. It returns only
@@ -42,7 +49,7 @@ async function oneAtATime<T>(key: string, fn: () => Promise<T>): Promise<T> {
  */
 export async function storeUpload(bucket: R2Bucket, key: string, req: Request): Promise<void> {
 	return oneAtATime(key, async () => {
-		const options = { httpMetadata: { contentType: mediaContentType(key), cacheControl: mediaCacheControl(key) } };
+		const options = uploadOptions(key);
 		const length = Number(req.headers.get('content-length'));
 		if (req.body && Number.isSafeInteger(length) && length > 0) {
 			const { readable, writable } = new FixedLengthStream(length);

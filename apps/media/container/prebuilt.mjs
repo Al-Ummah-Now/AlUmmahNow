@@ -12,7 +12,7 @@
 // Pure (unit-tested in apps/media/test/prebuilt.test.ts); server.mjs does the I/O and ffprobe.
 
 import { isHdrColour, WIDE } from './colour.mjs';
-import { AUDIO_RENDITION, GOP_SECONDS, LEGACY_RUNGS, SEGMENT_SECONDS, SHARED_AUDIO_BITRATE, SINGLE_FILE_MAX_BYTES, STREAM_FILE, playlistFiles, publishedMaster } from './ladder.mjs';
+import { AUDIO_RENDITION, GOP_SECONDS, LEGACY_RUNGS, SEGMENT_SECONDS, SHARED_AUDIO_BITRATE, STREAM_FILE, STREAM_FILE_MAX_BYTES, playlistFiles, publishedMaster } from './ladder.mjs';
 
 /** A segment may run this much past SEGMENT_SECONDS (keyframes land on GOP boundaries). */
 export const SEGMENT_SLACK_SECONDS = 1;
@@ -121,7 +121,7 @@ export function renditionFiles(pl) {
  * What is wrong with a playlist's byte ranges against the files' sizes, or null. A single-file
  * rendition is exactly what `-hls_flags single_file` writes: the init at byte 0 of one file, then every
  * segment in that same file, each starting where the one before ended, the last ending at the file's
- * last byte (nothing hidden between or after), and the file at most SINGLE_FILE_MAX_BYTES (one R2 PUT).
+ * last byte (nothing hidden between or after), and the file at most STREAM_FILE_MAX_BYTES (it goes to R2 in parts).
  * A playlist without ranges must have none at all.
  * @param {ReturnType<typeof parseMediaPlaylist> & { ok: true }} pl
  * @param {Record<string, number>} sizes
@@ -132,7 +132,7 @@ export function byteRangeProblem(pl, sizes) {
 	if (!pl.initRange) return ranged === 0 ? null : 'byte_ranges';
 	if (ranged !== pl.segments.length || pl.segments.some((s) => s.file !== pl.init)) return 'byte_ranges';
 	const size = sizes[pl.init];
-	if (size > SINGLE_FILE_MAX_BYTES) return 'file_too_large';
+	if (size > STREAM_FILE_MAX_BYTES) return 'file_too_large';
 	if (pl.initRange.offset !== 0 || !(pl.initRange.length > 0)) return 'byte_ranges';
 	let at = pl.initRange.length;
 	for (const s of pl.segments) {

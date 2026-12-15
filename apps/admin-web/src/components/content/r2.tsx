@@ -71,6 +71,16 @@ const STAGE_LABEL: Record<TranscodeStage, MessageKey> = {
   container: 'mediaDelivery.stageContainer',
 };
 
+const MULTIPART_STATE_LABEL: Record<NonNullable<TranscodeFailure['multipart']>['state'], MessageKey> = {
+  creating: 'mediaDelivery.multipartStateCreating',
+  create_failed: 'mediaDelivery.multipartStateCreateFailed',
+  uploading: 'mediaDelivery.multipartStateUploading',
+  completing: 'mediaDelivery.multipartStateCompleting',
+  complete: 'mediaDelivery.multipartStateComplete',
+  aborted: 'mediaDelivery.multipartStateAborted',
+  abort_failed: 'mediaDelivery.multipartStateAbortFailed',
+};
+
 export function stageText(stage: string, t: Translator): string {
   return Object.hasOwn(STAGE_LABEL, stage) ? t(STAGE_LABEL[stage as TranscodeStage]) : stage;
 }
@@ -104,6 +114,19 @@ export function R2FailureDetails({ failure, error, t, locale, last = false }: { 
   if (typeof failure.exitCode === 'number') rows.push({ key: 'exitCode', label: t('mediaDelivery.failureExitCode'), value: String(failure.exitCode), ltr: true });
   if (failure.stopReason) rows.push({ key: 'stopReason', label: t('mediaDelivery.failureStopReason'), value: failure.stopReason, ltr: true });
   if (failure.instanceId) rows.push({ key: 'instance', label: t('mediaDelivery.failureInstance'), value: failure.instanceId, ltr: true });
+  const m = failure.multipart;
+  if (m) {
+    // Where an upload in parts (a file above one R2 PUT) stopped, and whether its parts were removed
+    const value = t('mediaDelivery.failureMultipartValue', {
+      file: m.file,
+      size: bytesText(m.bytes, locale),
+      done: f.integer(m.partsDone),
+      parts: f.integer(m.parts),
+      partSize: bytesText(m.partBytes, locale),
+      state: t(MULTIPART_STATE_LABEL[m.state] ?? 'mediaDelivery.multipartStateUploading'),
+    });
+    rows.push({ key: 'multipart', label: t('mediaDelivery.failureMultipart'), value: m.failedPart ? `${value} ${t('mediaDelivery.failureMultipartPart', { part: f.integer(m.failedPart) })}` : value });
+  }
   const tail = failure.stderrTail?.filter((line) => typeof line === 'string') ?? [];
   return <FailureDetailsBox rows={rows} tail={tail} t={t} last={last} />;
 }

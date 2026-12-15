@@ -86,8 +86,10 @@ pub/<videoId>/<rev>/master.m3u8     (al-ummah-now-media[-env]; priv/… in al-um
                     /thumb.jpg, thumb_640.jpg, preview.webp
 ```
 
-Each rendition is one byte-range file (`EXT-X-BYTERANGE`). A rung over 4 GiB (one R2 PUT) falls back to
-`init_<n>.mp4` + `seg_00000.m4s …`. Every rung points at the one audio rendition (`#EXT-X-MEDIA TYPE=AUDIO,
+Each rendition is one byte-range file (`EXT-X-BYTERANGE`), whatever the video's length. A file above
+1 GiB goes to R2 as a multipart upload in 512 MiB parts (one R2 PUT holds at most 5 GiB): see
+[Multipart uploads](#multipart-uploads). Videos transcoded before that and longer than about 1 h 49 min
+(1080p) were written as `init_<n>.mp4` + `seg_00000.m4s …`; they are served as they are. Every rung points at the one audio rendition (`#EXT-X-MEDIA TYPE=AUDIO,
 GROUP-ID="aud"`), and each rung's `BANDWIDTH` includes the audio's. Renditions from before ENCODE_LADDER v3
 (init + segments, sound in every rung, 480p) keep playing as they are.
 
@@ -95,7 +97,7 @@ Renditions encoded on a computer (D11, `apps/media/container/prebuilt.mjs`) are 
 or in the older one. The single-file layout is checked as strictly as segments are:
 
 - the byte ranges start at 0, leave no gap or overlap, and end at the file's last byte;
-- no file is over 4 GiB;
+- no file is over 40 GiB (`PREBUILT_LIMITS.maxSingleFileBytes`, the same as the whole upload's 40 GiB);
 - the rungs are video only, and the audio rendition is AAC stereo within its bitrate;
 - the codecs, durations, keyframes, bitrates, colours and the ladder match;
 - the pictures and the sound match the original.
@@ -103,6 +105,32 @@ or in the older one. The single-file layout is checked as strictly as segments a
 A `stream.mp4` over one Worker request (32 MiB) is staged in parts (`?part=n`, at
 `staging/<video>/<staging>/_parts/<rung>/<file>/00001…`). `staging.internal` serves the parts to the container
 as one file.
+
+### Multipart uploads
+
+The container (`apps/media/container/multipart.mjs`) sends a file above `MULTIPART_ABOVE` (1 GiB) through
+`media.internal` (or `mp4.internal`) in parts of `PART_BYTES` (512 MiB, the last one shorter; larger only
+past 10,000 parts). The Worker side is `apps/media/src/multipart.ts`:
+
+| Step | Request | R2 binding |
+| --- | --- | --- |
+| create | `POST <key>?uploads` → `{ uploadId }` | `createMultipartUpload` (Class A) |
+| part | `PUT <key>?uploadId=…&partNumber=n`, Content-Length known | `resumeMultipartUpload().uploadPart` through a `FixedLengthStream` (Class A) |
+| complete | `POST <key>?uploadId=…` `{ parts, size }` | `complete` (Class A) |
+| abort | `DELETE <key>?uploadId=…` | `abort` (free) |
+
+- Each step is retried on its own (`retrying`, 5 tries with backoff). A failed part is sent again alone, not the whole file.
+- When the upload finally fails, the container aborts it. The Transcoder Durable Object also records every upload
+  it opens and aborts any still open when the attempt ends (failed, cancelled, superseded, or a stray one after
+  ready). So an upload a dead container leaves behind is aborted too, and R2 drops anything else after 7 days.
+- A complete sent again after its answer was lost is accepted when the object is there with the expected size.
+- Job retries start a new upload: a transcode attempt always encodes again, so there is nothing to resume.
+- The failure report carries `failure.multipart`: the file, its size, the part size, parts sent of all, the part
+  that failed, and whether it was aborted. The Delivery panel's failure details show it as "Upload in parts", and
+  the Errors page item has the same line.
+- Class A per 2-hour 1080p video: before, the segment layout meant one PUT per 6 s segment per rendition
+  (≈ 1,200 × 4 + 4 playlists + master + stills ≈ 4,810). Now it is 3 to 5 operations for each rung file above
+  1 GiB, and one PUT for every other file (≈ 20 in all). Measured on the synthetic run in the PR.
 
 For a 1-hour pre-encoded video (3 rungs), that is about 9 objects (4 renditions × 2, plus the master) instead
 of about 1,810 (600 segments + init + playlist per rung, plus the master), and the sound is stored once

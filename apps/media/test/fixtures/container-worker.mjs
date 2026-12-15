@@ -20,6 +20,9 @@ let localDownloads = 0;
 const uploadedKeys = [];
 const stagedReads = [];
 const masters = {};
+/** Multipart uploads (TRANSCODER_MULTIPART_ABOVE): keys completed in parts, parts sent, uploads aborted */
+const multipart = { completed: [], parts: 0, aborted: 0, open: new Map() };
+let nextUpload = 0;
 
 globalThis.fetch = async (input, init) => {
 	const url = new URL(input);
@@ -52,6 +55,39 @@ globalThis.fetch = async (input, init) => {
 			});
 		}
 		case 'media.internal': {
+			if (url.searchParams.has('uploads') || url.searchParams.has('uploadId')) {
+				const key = decodeURIComponent(url.pathname.slice(1));
+				const id = url.searchParams.get('uploadId');
+				if (init.method === 'POST' && url.searchParams.has('uploads')) {
+					const uploadId = `u${++nextUpload}`;
+					multipart.open.set(uploadId, { key, parts: new Map() });
+					return Response.json({ uploadId });
+				}
+				const upload = multipart.open.get(id);
+				if (init.method === 'DELETE') {
+					multipart.open.delete(id);
+					multipart.aborted++;
+					return new Response(null, { status: 204 });
+				}
+				assert.ok(upload && upload.key === key, 'a known upload of this key');
+				if (init.method === 'PUT') {
+					const n = Number(url.searchParams.get('partNumber'));
+					const body = Buffer.from(await new Response(init.body).arrayBuffer());
+					assert.equal(body.length, Number(init.headers['content-length']));
+					if (String(n) === process.env.TEST_MULTIPART_FAIL_PART) return new Response('storage_busy', { status: 503 });
+					multipart.parts++;
+					upload.parts.set(n, body);
+					return Response.json({ partNumber: n, etag: `e${n}` });
+				}
+				const { parts, size } = JSON.parse(init.body);
+				const joined = Buffer.concat(parts.map((p) => upload.parts.get(p.partNumber)));
+				assert.equal(joined.length, size);
+				multipart.open.delete(id);
+				multipart.completed.push(key);
+				uploadedBytes += size;
+				uploadedKeys.push(key);
+				return Response.json({ size }, { status: 201 });
+			}
 			assert.equal(init.method, 'PUT');
 			const body = await new Response(init.body).arrayBuffer();
 			uploadedBytes += body.byteLength;
@@ -70,7 +106,7 @@ globalThis.fetch = async (input, init) => {
 		case 'control.internal': {
 			const event = JSON.parse(init.body);
 			if (event.type === 'ready' || event.type === 'failed') {
-				process.send({ event, uploadedBytes, remoteReads, localDownloads, uploadedKeys, stagedReads, playlists: masters });
+				process.send({ event, uploadedBytes, remoteReads, localDownloads, uploadedKeys, stagedReads, playlists: masters, multipart: { completed: multipart.completed, parts: multipart.parts, aborted: multipart.aborted, open: multipart.open.size } });
 			}
 			return new Response(null, { status: 204 });
 		}

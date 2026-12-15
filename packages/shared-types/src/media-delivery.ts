@@ -140,7 +140,7 @@ export const PREBUILT_REJECTIONS = [
 	'playlist_empty',
 	'playlist_duplicates',
 	// Single-file renditions: byte ranges that do not tile the file from byte 0 to its end, or a file
-	// above PREBUILT_LIMITS.maxSingleFileBytes (one R2 PUT)
+	// above PREBUILT_LIMITS.maxSingleFileBytes
 	'playlist_byterange',
 	'byte_ranges',
 	'file_too_large',
@@ -185,6 +185,47 @@ export interface TranscodeFailure {
 	instanceId?: string;
 	/** Last ≤ 20 FFmpeg stderr lines, tokens and URLs stripped */
 	stderrTail?: string[];
+	/** A file that went to R2 in parts (above one PUT) and failed or was going up: where it stopped */
+	multipart?: TranscodeMultipartState;
+}
+
+export const MULTIPART_STATES = ['creating', 'create_failed', 'uploading', 'completing', 'complete', 'aborted', 'abort_failed'] as const;
+
+/**
+ * A multipart upload of the container (apps/media/container/multipart.mjs): the file (e.g.
+ * "1080p/stream.mp4"), its size, the part size, parts sent of all, the part that failed, and the state:
+ * aborted (no parts left in R2), abort_failed (the Worker aborts it when the attempt ends) or the step
+ * it was on.
+ */
+export interface TranscodeMultipartState {
+	file: string;
+	state: (typeof MULTIPART_STATES)[number];
+	bytes: number;
+	partBytes: number;
+	parts: number;
+	partsDone: number;
+	failedPart?: number;
+	uploadId?: string;
+}
+
+/** A multipart state as reported, or undefined when malformed (never trusted as is). */
+export function sanitizeMultipartState(raw: unknown): TranscodeMultipartState | undefined {
+	const m = raw as Partial<TranscodeMultipartState> | null;
+	if (!m || typeof m !== 'object' || typeof m.file !== 'string' || !(MULTIPART_STATES as readonly string[]).includes(String(m.state))) return undefined;
+	const count = (v: unknown, max: number) => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v <= max ? v : undefined);
+	const bytes = count(m.bytes, Number.MAX_SAFE_INTEGER);
+	const partBytes = count(m.partBytes, 5 * 1024 ** 3);
+	const parts = count(m.parts, 10_000);
+	const partsDone = count(m.partsDone, 10_000);
+	if (bytes === undefined || partBytes === undefined || parts === undefined || partsDone === undefined || partsDone > parts) return undefined;
+	const failedPart = count(m.failedPart, 10_000);
+	return {
+		file: scrubMediaText(m.file, 80),
+		state: m.state as TranscodeMultipartState['state'],
+		bytes, partBytes, parts, partsDone,
+		...(failedPart ? { failedPart } : {}),
+		...(typeof m.uploadId === 'string' && m.uploadId ? { uploadId: scrubMediaText(m.uploadId, 200) } : {}),
+	};
 }
 
 export const SOURCE_CONTAINERS = ['mp4', 'matroska', 'avi', 'wav', 'ogg', 'flac', 'mp3_aac', 'mpegts', 'zeros', 'too_short', 'unknown'] as const;
@@ -272,6 +313,7 @@ export function sanitizeFailure(f: TranscodeFailure): TranscodeFailure {
 		...(f.stopReason ? { stopReason: scrubMediaText(f.stopReason, 120) } : {}),
 		...(f.instanceId ? { instanceId: scrubMediaText(f.instanceId, 80) } : {}),
 		...(Array.isArray(f.stderrTail) && f.stderrTail.length ? { stderrTail: f.stderrTail.slice(-20).map((l) => scrubMediaText(String(l), 240)) } : {}),
+		...(sanitizeMultipartState(f.multipart) ? { multipart: sanitizeMultipartState(f.multipart) } : {}),
 	};
 }
 
@@ -615,10 +657,11 @@ export const PREBUILT_LIMITS = {
 	maxFileBytes: 32 * 1024 * 1024,
 	/**
 	 * A single-file rendition's `stream.mp4` (every segment of the rung in one byte-range file) may be
-	 * this large: what the server's own encode allows in one R2 PUT (ladder.mjs SINGLE_FILE_MAX_BYTES).
-	 * Above maxFileBytes it is uploaded in parts of partBytes (`?part=1` …), the last one shorter.
+	 * this large (ladder.mjs STREAM_FILE_MAX_BYTES): any length the total allows, since the container
+	 * publishes a file above one R2 PUT in parts (multipart.mjs). Above maxFileBytes it is staged in
+	 * parts of partBytes (`?part=1` …), the last one shorter.
 	 */
-	maxSingleFileBytes: 4 * 1024 * 1024 * 1024,
+	maxSingleFileBytes: 40 * 1024 * 1024 * 1024,
 	partBytes: 32 * 1024 * 1024,
 	/** All files together */
 	maxTotalBytes: 40 * 1024 * 1024 * 1024,

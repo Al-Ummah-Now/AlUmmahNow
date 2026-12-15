@@ -81,7 +81,7 @@ it('publishes pre-encoded renditions in either layout, and refuses bad byte rang
 		const out = join(dir, name);
 		mkdirSync(join(out, '360p'), { recursive: true });
 		mkdirSync(join(out, 'audio'), { recursive: true });
-		ffmpeg(ffmpegArgs({ input, out, rungs, hasAudio: true, singleFile: true, plan }).filter((a, i, all) => a !== '-progress' && all[i - 1] !== '-progress' && a !== '-stats_period' && all[i - 1] !== '-stats_period').slice(3));
+		ffmpeg(ffmpegArgs({ input, out, rungs, hasAudio: true, plan }).filter((a, i, all) => a !== '-progress' && all[i - 1] !== '-progress' && a !== '-stats_period' && all[i - 1] !== '-stats_period').slice(3));
 		rmSync(join(out, 'master.m3u8'));
 		return out;
 	};
