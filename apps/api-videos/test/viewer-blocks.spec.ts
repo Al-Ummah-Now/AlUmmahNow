@@ -5,7 +5,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { ViewerBlockAdd, ViewerBlockRemove, ViewerBlocksList, ViewerBlocksMerge } from '../src/endpoints/viewer-blocks/viewerBlocks';
+import { MAX_DETAILS_ITEMS, ViewerBlockAdd, ViewerBlockRemove, ViewerBlocksDetails, ViewerBlocksList, ViewerBlocksMerge } from '../src/endpoints/viewer-blocks/viewerBlocks';
 import { MAX_VIEWER_BLOCKS, addViewerBlock } from '../src/lib/viewerBlocks';
 import { collectUserData, eraseUserData } from '../src/lib/privacy/user-data';
 import { OperationBudget } from '../src/lib/privacy/scan';
@@ -16,6 +16,7 @@ const ROUTES = (router: any) => {
 	router.get('/api/blocked-channels', ViewerBlocksList);
 	router.post('/api/blocked-channels', ViewerBlockAdd);
 	router.post('/api/blocked-channels/merge', ViewerBlocksMerge);
+	router.post('/api/blocked-channels/details', ViewerBlocksDetails);
 	router.delete('/api/blocked-channels/:kind/:id', ViewerBlockRemove);
 };
 
@@ -24,7 +25,7 @@ function env() {
 		SEARCH_DB: new SqliteD1() as unknown as D1Database,
 		channels: new MemoryBucket({
 			'ch-a': { id: 'ch-a', name: 'Channel A', userId: 'owner-a', avatarUrl: 'https://images.example.test/a.jpg' },
-			'ch-b': { id: 'ch-b', name: 'Channel B', userId: 'owner-b' },
+			'ch-b': { id: 'ch-b', name: 'Channel B', nameLocalized: { ar: 'القناة ب' }, userId: 'owner-b' },
 			'ch-mine': { id: 'ch-mine', name: 'Mine', userId: 'u1' },
 			'ch-team': { id: 'ch-team', name: 'Team', userId: 'owner-t', members: [{ userId: 'u1', role: 'moderator' }] },
 		}),
@@ -80,6 +81,20 @@ describe('viewer blocks', () => {
 		assert.equal(byId['ch-a'].displayName, 'Channel A');
 		assert.equal(byId['ch-a'].avatarUrl, 'https://images.example.test/a.jpg');
 		assert.equal(byId.chatty.displayName, 'Chat Person');
+	});
+
+	it('gives a signed-out device the names of its list, localized, with no sign-in', async () => {
+		const e = env();
+		const res = await call(e, null, 'POST', '/api/blocked-channels/details', { items: [{ kind: 'channel', id: 'ch-b' }, { kind: 'user', id: 'chatty' }, { kind: 'channel', id: 'ch-a' }] });
+		assert.equal(res.status, 200);
+		assert.equal(res.headers.get('cache-control'), 'private, no-store');
+		assert.deepEqual(res.body.items.map((i: any) => [i.kind, i.id, i.displayName]), [['channel', 'ch-b', 'Channel B'], ['user', 'chatty', 'Chat Person'], ['channel', 'ch-a', 'Channel A']]);
+		assert.equal(res.body.items[0].displayNameLocalized?.ar, 'القناة ب');
+		assert.equal(res.body.items[2].avatarUrl, 'https://images.example.test/a.jpg');
+		// Bounded and validated
+		const tooMany = Array.from({ length: MAX_DETAILS_ITEMS + 1 }, (_, i) => ({ kind: 'channel', id: `c${i}` }));
+		assert.equal((await call(e, null, 'POST', '/api/blocked-channels/details', { items: tooMany })).status, 400);
+		assert.equal((await call(e, null, 'POST', '/api/blocked-channels/details', { items: [{ kind: 'channel', id: '../x' }] })).status, 400);
 	});
 
 	it("refuses the viewer's own channel, a channel they help run, themselves, and unknown targets", async () => {

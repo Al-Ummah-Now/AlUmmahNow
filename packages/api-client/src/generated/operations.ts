@@ -390,6 +390,7 @@ export const OPERATIONS = {
 	post_VideoView: { method: "POST", path: "/api/v1/videos/{id}/view" },
 	post_VideoWatchTime: { method: "POST", path: "/api/v1/videos/{id}/watch-time" },
 	post_ViewerBlockAdd: { method: "POST", path: "/api/v1/blocked-channels" },
+	post_ViewerBlocksDetails: { method: "POST", path: "/api/v1/blocked-channels/details" },
 	post_ViewerBlocksMerge: { method: "POST", path: "/api/v1/blocked-channels/merge" },
 	post_VoteOnPoll: { method: "POST", path: "/api/v1/community/channels/{channelId}/posts/{postId}/vote" },
 	post_WatchHistoryAdd: { method: "POST", path: "/api/v1/profiles/watch-history" },
@@ -11661,6 +11662,28 @@ export interface Operations {
 			success: true;
 			added: boolean;
 			unsubscribed: string[];
+		};
+	};
+	/** POST /api/v1/blocked-channels/details — Names and avatars of channels and people, for a signed-out device's blocked list */
+	post_ViewerBlocksDetails: {
+		path: never;
+		query: never;
+		headers: never;
+		body: {
+			items: ({
+				kind: "channel" | "user";
+				id: string;
+			})[];
+		};
+		response: {
+			success: true;
+			items: ({
+				kind: "channel" | "user";
+				id: string;
+				displayName?: string;
+				displayNameLocalized?: Record<string, string>;
+				avatarUrl?: string;
+			})[];
 		};
 	};
 	/** POST /api/v1/blocked-channels/merge — Add a signed-out device's blocks to the account */
