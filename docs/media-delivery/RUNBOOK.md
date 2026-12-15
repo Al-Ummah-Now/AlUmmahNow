@@ -336,3 +336,16 @@ Private and unlisted videos have it too, under `priv/`, and never expose it.
 
 All three appear on the admin Delivery comparison page. For unit-cost projections at scale, see the cost
 model in the plan.
+
+**What each video cost to bring in:** Actions → **Upload costs** (`.github/workflows/upload-costs.yml`,
+`scripts/ops/upload-costs.ts`; env and days, default 30). Read-only. Per video, grouped by channel, newest
+first: upload path (Move from YouTube, social import, link pull, backfill copy, upload), length, renditions,
+objects and bytes written to R2 (original parts + manifest, rendition objects incl. segments), Class B reads
+of the transcode (estimated: source parts × attempts), container seconds (every attempt), requests, Bunny
+storage of a Bunny copy (estimated from the source size) and a backfill's Bunny egress, and AI captions,
+each priced with the Cost rates of its day; channel subtotals, a grand total, and the share of Cloudflare's
+own media figure for the window (`usage-report.ts`: media buckets + containers) the videos do not explain.
+The log shows totals only; the per-video JSON, HTML and CSV are sealed in the artifact
+(`gh run download <run> -n upload-costs-production -D <folder>`, then
+`node --experimental-strip-types scripts/ops/open-report.ts <folder>/report.html.sealed.json > report.html`;
+delete the opened copies when done). Web, Studio and app uploads are one path: the record does not keep the client.

@@ -1,0 +1,78 @@
+name: Upload costs
+
+# Read-only: what each video that arrived in the last N days cost to bring in, per video and per channel
+# (scripts/ops/upload-costs.ts): upload path, renditions, R2 objects and bytes written, Class B reads of the
+# transcode, container seconds, requests, Bunny and AI captions, priced with the Cost rates, then set against
+# Cloudflare's own figures for the same window (scripts/ops/usage-report.ts) with the unattributed share.
+# D1 SELECTs on keys and indexes, R2 object GETs and the GraphQL Analytics read only; nothing is changed.
+#
+# The log and the summary are public: counts and totals only. The per-video report (JSON, HTML, CSV) holds titles
+# and channel names, so it is the artifact, encrypted on the runner (scripts/ops/seal.ts); scripts/ops/open-report.ts
+# opens each file with the private key, which is in no repository and on no runner. A pull request reads stage,
+# public part only.
+on:
+  workflow_dispatch:
+    inputs:
+      env:
+        description: Environment
+        type: choice
+        options: [production, stage]
+        default: production
+      days:
+        description: Days back (1-31)
+        type: string
+        default: '30'
+  pull_request:
+    paths:
+      - scripts/ops/upload-costs.ts
+      - scripts/ops/usage-report.ts
+      - scripts/ops/seal.ts
+      - scripts/ops/scrub.ts
+      - scripts/ops/__tests__/upload-costs.test.ts
+      - .github/workflows/upload-costs.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upload-costs-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  report:
+    # Fork PRs get no secrets
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Tests
+        run: node --experimental-strip-types --no-warnings --test scripts/ops/__tests__/upload-costs.test.ts scripts/ops/__tests__/seal.test.ts scripts/ops/__tests__/scrub.test.ts
+      - name: Report (stage, public part)
+        # Dependabot PRs get no repository secrets; the Tests step above still runs
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -o pipefail
+          node --experimental-strip-types --no-warnings scripts/ops/upload-costs.ts --env stage --days 7 | tee "$GITHUB_STEP_SUMMARY"
+      - name: Report
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ENV_NAME: ${{ inputs.env }}
+          DAYS: ${{ inputs.days }}
+        run: |
+          set -o pipefail
+          node --experimental-strip-types --no-warnings scripts/ops/upload-costs.ts --env "$ENV_NAME" --days "$DAYS" --out sealed | tee "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
+        with:
+          name: upload-costs-${{ inputs.env }}
+          path: sealed/
+          retention-days: 7
