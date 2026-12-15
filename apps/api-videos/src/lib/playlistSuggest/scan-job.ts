@@ -177,6 +177,9 @@ async function clearChannel(db: D1Database, channelId: string): Promise<void> {
     db.prepare('DELETE FROM playlist_suggest_videos WHERE channel_id = ?').bind(channelId),
     db.prepare('DELETE FROM playlist_suggest_memberships WHERE channel_id = ?').bind(channelId),
     db.prepare('DELETE FROM playlist_suggest_groups WHERE channel_id = ?').bind(channelId),
+    // A gone channel keeps no decisions (who dismissed what) and no scan state either
+    db.prepare('DELETE FROM playlist_suggest_decisions WHERE channel_id = ?').bind(channelId),
+    db.prepare('DELETE FROM playlist_suggest_state WHERE channel_id = ?').bind(channelId),
   ]);
 }
 

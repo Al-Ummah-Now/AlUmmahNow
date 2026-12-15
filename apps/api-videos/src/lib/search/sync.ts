@@ -23,7 +23,8 @@
  */
 
 import { onVideoWritten } from '../media/r2-delivery';
-import { onSuggestVideoWritten } from '../playlistSuggest/store';
+import { onSuggestPlaylistWritten, onSuggestVideoRemoved, onSuggestVideoWritten } from '../playlistSuggest/store';
+import { isSystemPlaylist } from '../library';
 import { queueDuplicateScanForVideo } from '../duplicates/scan-job';
 import {
   COMMUNITY_POST_KEY,
@@ -275,6 +276,8 @@ function wrapBucket(
   onVideo?: (decoded: unknown) => Promise<void>,
   onVideoComments?: (id: string, decoded: unknown) => Promise<void>,
   onPremiereRemoved?: (decoded: unknown) => Promise<void>,
+  /** After the response: an object of this bucket written (decoded) or deleted (null). */
+  onChanged?: (id: string, decoded: unknown) => Promise<void>,
 ): R2Bucket {
   const { db, waitUntil } = ctx;
   const tracksOwnership = ownershipKindFor(type) !== null;
@@ -318,6 +321,7 @@ function wrapBucket(
             if (onVideoComments && decoded && typeof decoded === 'object') await onVideoComments(id, decoded);
             // R2 renditions follow the video's visibility (lib/media/r2-delivery.ts)
             if (type === 'video' && decoded && onVideo) waitUntil(onVideo(decoded));
+            if (onChanged && decoded !== undefined) waitUntil(onChanged(id, decoded));
             // A removed video's premiere is off (lib/live/premieres.ts)
             if (type === 'video' && onPremiereRemoved && (decoded as { premiereHold?: unknown } | null | undefined)?.premiereHold && isVideoRemoved(decoded as never)) waitUntil(onPremiereRemoved(decoded));
             queue.enqueue(type, id, decoded !== undefined
@@ -345,6 +349,7 @@ function wrapBucket(
             if (tracksOwnership) await syncOwnershipInline(ctx, type, id, null, version);
             if (tracksComments) waitUntil(syncCommentIndex(db, id, null));
             if (onVideoComments) await onVideoComments(id, null);
+            if (onChanged) waitUntil(onChanged(id, null));
             queue.enqueue(type, id, async () => null, version, key);
           }
         };
@@ -494,7 +499,13 @@ export function withSearchSync<E extends object>(env: E, ctx: Pick<ExecutionCont
       const onVideoComments = type === 'video' ? channelCommentsSync(env, db, ctx) : undefined;
       // Writes the stream and the video: through a wrapper of their own, so both are indexed
       const onPremiereRemoved = type === 'video' ? (decoded: unknown) => onHeldVideoRemoved(withSearchSync(env, ctx) as never, decoded as never).catch(error => logger.warn('[Premiere] Not cancelled after its video was removed; the start check will', { error: error instanceof Error ? error.message : String(error) })) : undefined;
-      wrapped[binding] = wrapBucket(bucket, type, queue, repair, onVideo, onVideoComments, onPremiereRemoved);
+      // Suggested playlists (lib/playlistSuggest/store.ts): rows follow deletes and playlist changes
+      const onChanged = type === 'video'
+        ? async (id: string, decoded: unknown) => { if (decoded === null) await onSuggestVideoRemoved(env as never, id); }
+        : type === 'playlist'
+          ? (id: string, decoded: unknown) => onSuggestPlaylistWritten(env as never, id, (decoded ?? null) as never, (p) => !isSystemPlaylist(p as never))
+          : undefined;
+      wrapped[binding] = wrapBucket(bucket, type, queue, repair, onVideo, onVideoComments, onPremiereRemoved, onChanged);
     }
   }
   const profiles = wrapped.profiles as R2Bucket | undefined;

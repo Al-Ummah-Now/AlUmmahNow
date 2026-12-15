@@ -450,8 +450,9 @@ describe('search index sync on R2 writes', () => {
 		await flush();
 		// The ownership upsert, the search lookup, recording the newer version (PR-8), the
 		// admin comment signature read, the privacy footprint signature read and the Studio
-		// comment signature read (#771; comments and reactions unchanged): no index rewrite
-		assert.equal(db.queries - before, 6, 'no search row, full-text, comment or footprint rewrite');
+		// comment signature read (#771; comments and reactions unchanged) and the suggested-playlists
+		// revision read (AUN-PLAYLIST-SUGGEST; title, tags and channel unchanged): no index rewrite
+		assert.equal(db.queries - before, 7, 'no search row, full-text, comment or footprint rewrite');
 	});
 
 	it('returns env untouched without SEARCH_DB', () => {
