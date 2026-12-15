@@ -96,3 +96,16 @@ export function suggestionHref(suggestion: SearchSuggestion, locale: string): st
       return null;
   }
 }
+
+/**
+ * The name a suggestion shows: the page language's title (a video's or playlist's title, a channel's
+ * name), else the matched text. Cards and channel pages show the same name.
+ */
+export function suggestionLabel(suggestion: SearchSuggestion, lang: string): string {
+  return suggestion.titleLocalized?.[lang] || suggestion.text;
+}
+
+/** A suggestion's second line: the channel's name in the page language for videos and playlists, else as sent. */
+export function suggestionSubtitle(suggestion: SearchSuggestion, lang: string): string | undefined {
+  return suggestion.subtitleLocalized?.[lang] || suggestion.subtitle;
+}

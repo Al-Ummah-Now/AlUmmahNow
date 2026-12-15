@@ -34,6 +34,7 @@ const Message = z.object({
 	streamId: z.string(),
 	userId: z.string(),
 	authorName: z.string(),
+	authorNameLocalized: z.record(z.string(), z.string()).optional().describe("The author's name per language (e.g. { en, ar }) when they posted as a channel with localized names: show the page language's, else authorName"),
 	authorHandle: z.string().nullable(),
 	authorAvatar: z.string().nullable(),
 	authorRole: z.enum(['owner', 'moderator']).nullable(),
@@ -185,7 +186,7 @@ export class LiveChatPost extends AuthenticatedRoute {
 		const result = await postMessage(
 			db,
 			stream,
-			{ userId, authorChannelId: channelId, authorName: author.displayName, authorHandle: author.handle ?? null, authorAvatar: author.avatarUrl ?? null, authorRole: role.isOwner ? 'owner' : role.moderates ? 'moderator' : null, text: checked.text, held },
+			{ userId, authorChannelId: channelId, authorName: author.displayName, authorNameLocalized: author.displayNameLocalized, authorHandle: author.handle ?? null, authorAvatar: author.avatarUrl ?? null, authorRole: role.isOwner ? 'owner' : role.moderates ? 'moderator' : null, text: checked.text, held },
 			now,
 		);
 		if (result.ok === false) return apiError(c, 429, result.code, { retryAfter: result.retryAfter }, { 'Retry-After': String(result.retryAfter) });

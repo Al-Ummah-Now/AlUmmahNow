@@ -99,7 +99,7 @@ export interface SearchQueryParams {
 export interface SearchSuggestion {
   /** Fallback text (also searched when there is no item to open) */
   text: string;
-  /** Video or playlist title per language, when available. */
+  /** Title per language, when available: a video's or playlist's title, a channel's name. */
   titleLocalized?: Record<string, string>;
   type: 'query' | 'channel' | 'category' | 'video' | 'playlist';
   /** Id of the video, channel or playlist to open */
@@ -108,6 +108,8 @@ export interface SearchSuggestion {
   thumbnailUrl?: string;
   /** Secondary line: channel name for videos and playlists, @handle for channels */
   subtitle?: string;
+  /** The channel's name per language, for a video's or playlist's secondary line. */
+  subtitleLocalized?: Record<string, string>;
   /** Channel @handle (channels only) */
   handle?: string;
   verified?: boolean;

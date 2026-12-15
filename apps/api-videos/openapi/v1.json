@@ -36726,6 +36726,13 @@
                               "authorName": {
                                 "type": "string"
                               },
+                              "authorNameLocalized": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "string"
+                                },
+                                "description": "The author's name per language (e.g. { en, ar }) when they posted as a channel with localized names: show the page language's, else authorName"
+                              },
                               "authorHandle": {
                                 "type": [
                                   "string",
@@ -36794,6 +36801,13 @@
                             },
                             "authorName": {
                               "type": "string"
+                            },
+                            "authorNameLocalized": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "string"
+                              },
+                              "description": "The author's name per language (e.g. { en, ar }) when they posted as a channel with localized names: show the page language's, else authorName"
                             },
                             "authorHandle": {
                               "type": [
@@ -36981,6 +36995,13 @@
                             },
                             "authorName": {
                               "type": "string"
+                            },
+                            "authorNameLocalized": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "string"
+                              },
+                              "description": "The author's name per language (e.g. { en, ar }) when they posted as a channel with localized names: show the page language's, else authorName"
                             },
                             "authorHandle": {
                               "type": [
@@ -37219,6 +37240,13 @@
                               },
                               "authorName": {
                                 "type": "string"
+                              },
+                              "authorNameLocalized": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "string"
+                                },
+                                "description": "The author's name per language (e.g. { en, ar }) when they posted as a channel with localized names: show the page language's, else authorName"
                               },
                               "authorHandle": {
                                 "type": [
@@ -52968,7 +52996,7 @@
                         "additionalProperties": {
                           "type": "string"
                         },
-                        "description": "Video or playlist title per language (e.g. { en, ar }); fall back to text"
+                        "description": "Video or playlist title, or channel name, per language (e.g. { en, ar }); fall back to text"
                       },
                       "type": {
                         "type": "string",
@@ -52988,6 +53016,13 @@
                       },
                       "subtitle": {
                         "type": "string"
+                      },
+                      "subtitleLocalized": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string"
+                        },
+                        "description": "A video's or playlist's channel name per language (e.g. { en, ar }); fall back to subtitle"
                       },
                       "handle": {
                         "type": "string"

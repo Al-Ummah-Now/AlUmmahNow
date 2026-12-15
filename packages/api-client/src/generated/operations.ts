@@ -4341,6 +4341,7 @@ export interface Operations {
 					streamId: string;
 					userId: string;
 					authorName: string;
+					authorNameLocalized?: Record<string, string>;
 					authorHandle: string | null;
 					authorAvatar: string | null;
 					authorRole: "owner" | "moderator" | null;
@@ -4374,6 +4375,7 @@ export interface Operations {
 					streamId: string;
 					userId: string;
 					authorName: string;
+					authorNameLocalized?: Record<string, string>;
 					authorHandle: string | null;
 					authorAvatar: string | null;
 					authorRole: "owner" | "moderator" | null;
@@ -4387,6 +4389,7 @@ export interface Operations {
 					streamId: string;
 					userId: string;
 					authorName: string;
+					authorNameLocalized?: Record<string, string>;
 					authorHandle: string | null;
 					authorAvatar: string | null;
 					authorRole: "owner" | "moderator" | null;
@@ -5816,6 +5819,7 @@ export interface Operations {
 			id?: string;
 			thumbnailUrl?: string;
 			subtitle?: string;
+			subtitleLocalized?: Record<string, string>;
 			handle?: string;
 			verified?: boolean;
 			count?: number;
@@ -9475,6 +9479,7 @@ export interface Operations {
 					streamId: string;
 					userId: string;
 					authorName: string;
+					authorNameLocalized?: Record<string, string>;
 					authorHandle: string | null;
 					authorAvatar: string | null;
 					authorRole: "owner" | "moderator" | null;

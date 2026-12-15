@@ -5,6 +5,7 @@ import { memo } from 'react';
 import { formatClock, type LiveChatMessage } from '@al-ummah/shared-types';
 import { Ban, EyeOff, Flag, MoreVertical, Pin, PinOff, Trash2 } from 'lucide-react';
 import { ComposerAvatar } from '@/components/comments-shared/ComposerAvatar';
+import { chatAuthorName } from './chat-author';
 import { Badge } from '@/components/ui/badge';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -31,6 +32,9 @@ export const LiveChatMessageRow = memo(function LiveChatMessageRow({ message, us
   const blockText = useViewerBlocksText();
   const text = t.liveWatch;
   const own = !!userId && message.userId === userId;
+  // The page language's name when the author posted as a channel with names per language, else as
+  // sent; the avatar's letter comes from this same name
+  const authorName = chatAuthorName(message, lang);
   const items: Array<{ action: ChatRowAction; label: string; icon: typeof Pin; danger?: boolean }> = [];
   if (onAction && userId) {
     if (canModerate) items.push(pinned ? { action: 'unpin', label: text.chatUnpin, icon: PinOff } : { action: 'pin', label: text.chatPin, icon: Pin });
@@ -43,11 +47,11 @@ export const LiveChatMessageRow = memo(function LiveChatMessageRow({ message, us
   if (onAction && userId && !own) items.push({ action: 'report', label: text.chatReport, icon: Flag });
   return (
     <li className="group flex items-start gap-2 rounded-md px-2 py-1.5 hover:bg-muted/50 focus-within:bg-muted/50" data-testid="live-chat-message" data-message-id={message.id}>
-      <ComposerAvatar src={message.authorAvatar} name={message.authorName} as="member" className="mt-0.5 h-6 w-6" testId="live-chat-avatar" />
+      <ComposerAvatar src={message.authorAvatar} name={authorName} as="member" className="mt-0.5 h-6 w-6" testId="live-chat-avatar" />
       <div className="min-w-0 flex-1 text-sm">
         <span className="me-1.5 inline-flex max-w-full flex-wrap items-center gap-1 align-baseline">
           {showTime && <span className="text-xs tabular-nums text-muted-foreground">{formatClock(lang, Math.floor(Math.max(0, message.offsetMs) / 1000))}</span>}
-          <span className="max-w-full break-words font-semibold text-muted-foreground" dir="auto">{message.authorName}</span>
+          <span className="max-w-full break-words font-semibold text-muted-foreground" dir="auto" data-testid="live-chat-author">{authorName}</span>
           {message.authorRole && (
             <Badge variant={message.authorRole === 'owner' ? 'default' : 'outline'} className="px-1.5 py-0 text-xs" data-testid="live-chat-role">
               {message.authorRole === 'owner' ? text.chatOwner : text.chatModerator}
@@ -60,7 +64,7 @@ export const LiveChatMessageRow = memo(function LiveChatMessageRow({ message, us
         <DropdownMenu>
           <DropdownMenuTrigger
             className="flex h-6 w-6 flex-none items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
-            aria-label={text.chatActions.replace('{name}', message.authorName)}
+            aria-label={text.chatActions.replace('{name}', authorName)}
             data-testid="live-chat-menu"
           >
             <MoreVertical aria-hidden="true" className="h-4 w-4" />

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { LiveChatMessage } from '@al-ummah/shared-types';
 import { Button } from '@/components/ui/button';
 import { useLanguage } from '@/hooks/useLanguage';
+import { chatAuthorName } from './chat-author';
 import { LiveApiError, heldChat, moderateChat } from '@/lib/live/api';
 import { logger } from '@/lib/logger-client';
 
@@ -55,7 +56,7 @@ export function useHeldMessages(streamId: string, active: boolean) {
 }
 
 export function HeldList({ messages, onDecide }: { messages: LiveChatMessage[]; onDecide: (message: LiveChatMessage, action: 'restore' | 'remove') => Promise<boolean> }) {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const text = t.liveWatch;
   const [failed, setFailed] = useState(false);
   // Being decided: a second press would be refused as a conflict
@@ -76,7 +77,7 @@ export function HeldList({ messages, onDecide }: { messages: LiveChatMessage[]; 
         {messages.map((m) => (
           <li key={m.id} className="py-2 text-sm" data-testid="live-chat-held" data-message-id={m.id}>
             <p className="[overflow-wrap:anywhere]">
-              <span className="me-1.5 font-semibold text-muted-foreground" dir="auto">{m.authorName}</span>
+              <span className="me-1.5 font-semibold text-muted-foreground" dir="auto">{chatAuthorName(m, lang)}</span>
               <span className="text-foreground" dir="auto">{m.text}</span>
             </p>
             <div className="mt-1 flex flex-wrap gap-2">

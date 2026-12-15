@@ -33,7 +33,7 @@ import {
   scoreSuggestionMatch,
   tokenizeSearchText,
 } from '@al-ummah/shared-types';
-import { channelNameFields } from '../channelName';
+import { channelNameFields, localizedChannelNames } from '../channelName';
 
 export const SEARCH_MAX_LIMIT = 50;
 export const SEARCH_MAX_OFFSET = 500;
@@ -395,12 +395,19 @@ function bestText(base: string, localized: Record<string, string> | undefined, q
 
 type RankedSuggestion = IndexSuggestion & { alt?: string[] };
 
+/** `{ [key]: names }` when there is at least one name, else nothing (the answer stays as before). */
+function localizedField<K extends 'titleLocalized' | 'subtitleLocalized'>(key: K, names: Record<string, string> | undefined): Partial<Record<K, Record<string, string>>> {
+  return names && Object.keys(names).length ? ({ [key]: names } as Partial<Record<K, Record<string, string>>>) : {};
+}
+
 function channelSuggestion(row: IndexRow, q: string, lang: string | undefined): RankedSuggestion[] {
   const channel = parseJson<SearchChannelPayload>(row.payload);
   if (!channel?.id) return [];
   const handle = channel.handle?.replace(/^@+/, '') || undefined;
   return [{
     text: q ? bestText(channel.name, channel.nameLocalized, q, lang) : channel.name,
+    // every language's name, so the list shows the page's language like the channel page does
+    ...localizedField('titleLocalized', localizedChannelNames(channel)),
     type: 'channel' as const,
     id: channel.id,
     thumbnailUrl: channel.avatarUrl,
@@ -424,6 +431,7 @@ function videoSuggestion(row: IndexRow, q: string, lang: string | undefined): Ra
     id: video.id,
     thumbnailUrl: video.thumbnailUrl,
     subtitle: channel?.name ?? video.channelName,
+    ...localizedField('subtitleLocalized', channel ? localizedChannelNames(channel) : video.channelNameLocalized),
     verified: channel?.isVerified === true,
     metadata: { videoId: video.id, channelId: video.channelId, isShort: video.isShort === true, duration: video.duration },
   }];
@@ -441,6 +449,7 @@ function playlistSuggestion(row: IndexRow, q = '', lang?: string): RankedSuggest
     id: playlist.id,
     thumbnailUrl: playlist.thumbnailUrl ?? playlist.cover?.thumbnailUrl,
     subtitle: channel?.name,
+    ...localizedField('subtitleLocalized', localizedChannelNames(channel)),
     count: playlist.videosCount,
     metadata: { playlistId: playlist.id, channelId: playlist.channelId },
   }];

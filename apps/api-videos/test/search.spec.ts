@@ -318,6 +318,23 @@ describe('searchIndex (D1 FTS5)', () => {
 		assert.ok(capped.some(s => s.type === 'video'), 'videos keep at least one slot');
 	});
 
+	it('suggestions carry the channel\'s name in every language, for the page to show its own', async () => {
+		const db = seededDb();
+		await seed(db);
+		const [channel] = await suggestFromIndex(db, 'hadith', 5, { types: ['channel'], now: NOW });
+		assert.equal(channel.id, 'ch-ar');
+		assert.deepEqual(channel.titleLocalized, { en: 'Hadith Channel' });
+		const video = (await suggestFromIndex(db, 'شرح', 5, { types: ['video'], now: NOW })).find(s => s.id === 'v-hadith')!;
+		assert.equal(video.subtitle, 'قناة الحديث');
+		assert.deepEqual(video.subtitleLocalized, { en: 'Hadith Channel' });
+		// a channel with one name adds nothing
+		const all = await suggestFromIndex(db, 'seer', 8, { types: ['video', 'channel', 'playlist'], now: NOW });
+		for (const s of all) {
+			if (s.type === 'channel') assert.equal(s.titleLocalized, undefined, s.text);
+			assert.equal(s.subtitleLocalized, undefined, s.text);
+		}
+	});
+
 	it('limits suggestions to one channel and never suggests hidden content', async () => {
 		const db = seededDb();
 		await seed(db);

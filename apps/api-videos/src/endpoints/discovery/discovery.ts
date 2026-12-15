@@ -37,11 +37,12 @@ const ErrorSchema = z.object({ success: z.boolean(), error: z.string() });
 
 const SuggestionSchema = z.object({
   text: z.string(),
-  titleLocalized: z.record(z.string(), z.string()).optional().describe("Video or playlist title per language (e.g. { en, ar }); fall back to text"),
+  titleLocalized: z.record(z.string(), z.string()).optional().describe("Video or playlist title, or channel name, per language (e.g. { en, ar }); fall back to text"),
   type: z.enum(["query", "channel", "category", "video", "playlist"]),
   id: z.string().optional(),
   thumbnailUrl: z.string().optional(),
   subtitle: z.string().optional(),
+  subtitleLocalized: z.record(z.string(), z.string()).optional().describe("A video's or playlist's channel name per language (e.g. { en, ar }); fall back to subtitle"),
   handle: z.string().optional(),
   verified: z.boolean().optional(),
   count: z.number().optional(),

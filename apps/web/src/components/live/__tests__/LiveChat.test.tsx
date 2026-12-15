@@ -248,6 +248,24 @@ describe('writing', () => {
     await waitFor(() => expect(screen.queryByTestId('live-chat-send')?.getAttribute('aria-busy') ?? 'false').toBe('false'));
   };
 
+  it.each([
+    { lang: 'ar' as const, name: 'تأملات في التفسير', letter: 'ت' },
+    { lang: 'en' as const, name: 'Tafsir Reflections', letter: 'T' },
+  ])('shows the page language’s name and its letter ($lang); a name sent in one language keeps its own letter', async ({ lang, name, letter }) => {
+    mockLang = lang;
+    readChat.mockResolvedValue(page([
+      msg(1, { authorName: 'Tafsir Reflections', authorNameLocalized: { en: 'Tafsir Reflections', ar: 'تأملات في التفسير' }, authorRole: 'owner' }),
+      msg(2, { authorName: 'Yusuf Rahman' }),
+      msg(3, { authorName: 'مشاهد' }),
+    ], { pinned: msg(1, { authorName: 'Tafsir Reflections', authorNameLocalized: { en: 'Tafsir Reflections', ar: 'تأملات في التفسير' }, isPinned: true }) }));
+    await show();
+    const authors = screen.getAllByTestId('live-chat-author').map((el) => el.textContent);
+    const letters = screen.getAllByTestId('live-chat-avatar').map((el) => el.textContent);
+    expect(authors).toEqual([name, 'Yusuf Rahman', 'مشاهد']);
+    expect(letters).toEqual([letter, 'Y', 'م']);
+    expect(screen.getByTestId('live-chat-pinned')).toHaveTextContent(name);
+  });
+
   it('signed out: a way to sign in, and only “Hide messages from this person” in the menus', async () => {
     mockUser = null;
     readChat.mockResolvedValue(page([msg(1)]));

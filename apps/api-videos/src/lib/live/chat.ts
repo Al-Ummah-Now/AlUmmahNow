@@ -73,6 +73,8 @@ interface MessageRow {
 	stream_id: string;
 	user_id: string;
 	author_name: string;
+	/** JSON { lang: name }, or NULL (0166) */
+	author_name_localized: string | null;
 	author_handle: string | null;
 	author_avatar: string | null;
 	author_role: 'owner' | 'moderator' | null;
@@ -83,13 +85,27 @@ interface MessageRow {
 	created_at: number;
 }
 
-const COLUMNS = 'id, stream_id, user_id, author_name, author_handle, author_avatar, author_role, text, offset_ms, status, is_pinned, created_at';
+const COLUMNS = 'id, stream_id, user_id, author_name, author_name_localized, author_handle, author_avatar, author_role, text, offset_ms, status, is_pinned, created_at';
+
+/** `{ authorNameLocalized }` from the stored JSON when it holds any name, else nothing. */
+function authorNames(raw: string | null): { authorNameLocalized?: Record<string, string> } {
+	if (!raw) return {};
+	try {
+		const parsed: unknown = JSON.parse(raw);
+		if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+		const names = Object.fromEntries(Object.entries(parsed).filter((e): e is [string, string] => typeof e[1] === 'string' && e[1].trim() !== ''));
+		return Object.keys(names).length ? { authorNameLocalized: names } : {};
+	} catch {
+		return {};
+	}
+}
 
 const toMessage = (r: MessageRow): LiveChatMessage => ({
 	id: r.id,
 	streamId: r.stream_id,
 	userId: r.user_id,
 	authorName: r.author_name,
+	...authorNames(r.author_name_localized),
 	authorHandle: r.author_handle,
 	authorAvatar: r.author_avatar,
 	authorRole: r.author_role,
@@ -313,6 +329,8 @@ export interface NewMessage {
 	userId: string;
 	authorChannelId: string | null;
 	authorName: string;
+	/** The name per language, when posting as a channel that has localized names */
+	authorNameLocalized?: Record<string, string>;
 	authorHandle: string | null;
 	authorAvatar: string | null;
 	authorRole: 'owner' | 'moderator' | null;
@@ -335,6 +353,7 @@ export async function postMessage(db: D1Database, stream: ChatStream, input: New
 		stream_id: stream.id,
 		user_id: input.userId,
 		author_name: input.authorName,
+		author_name_localized: input.authorNameLocalized && Object.keys(input.authorNameLocalized).length ? JSON.stringify(input.authorNameLocalized) : null,
 		author_handle: input.authorHandle,
 		author_avatar: input.authorAvatar,
 		author_role: input.authorRole,
@@ -346,12 +365,12 @@ export async function postMessage(db: D1Database, stream: ChatStream, input: New
 	};
 	const result = await db
 		.prepare(
-			`INSERT INTO live_chat_messages (id, stream_id, user_id, author_channel_id, author_name, author_handle, author_avatar, author_role, text, offset_ms, status, held_by, created_at, updated_at)
-			 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13
+			`INSERT INTO live_chat_messages (id, stream_id, user_id, author_channel_id, author_name, author_handle, author_avatar, author_role, text, offset_ms, status, held_by, created_at, updated_at, author_name_localized)
+			 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?16
 			 WHERE NOT EXISTS (SELECT 1 FROM live_chat_messages WHERE stream_id = ?2 AND user_id = ?3 AND created_at > ?14)
 			   AND NOT EXISTS (SELECT 1 FROM live_chat_messages WHERE stream_id = ?2 AND user_id = ?3 AND created_at > ?15 AND text = ?9)`,
 		)
-		.bind(row.id, row.stream_id, row.user_id, input.authorChannelId, row.author_name, row.author_handle, row.author_avatar, row.author_role, row.text, row.offset_ms, row.status, input.held ? 'channel_block' : null, now, now - cooldown, now - LIVE_CHAT_DUPLICATE_WINDOW_MS)
+		.bind(row.id, row.stream_id, row.user_id, input.authorChannelId, row.author_name, row.author_handle, row.author_avatar, row.author_role, row.text, row.offset_ms, row.status, input.held ? 'channel_block' : null, now, now - cooldown, now - LIVE_CHAT_DUPLICATE_WINDOW_MS, row.author_name_localized)
 		.run();
 	if (Number(result.meta?.changes) > 0) return { ok: true, message: toMessage(row) };
 	const last = await db.prepare('SELECT created_at FROM live_chat_messages WHERE stream_id = ? AND user_id = ? ORDER BY created_at DESC LIMIT 1').bind(stream.id, input.userId).first<{ created_at: number }>();

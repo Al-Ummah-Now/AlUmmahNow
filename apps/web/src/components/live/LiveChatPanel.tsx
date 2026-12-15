@@ -16,9 +16,11 @@ import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider
 import { useLanguage } from '@/hooks/useLanguage';
 import { moderateChat, type LiveChatView } from '@/lib/live/api';
 import { logger } from '@/lib/logger-client';
+import { blockNames } from '@/lib/viewer-blocks/store';
 import { HeldList, useHeldMessages } from './HeldMessages';
 import { LiveChatComposer } from './LiveChatComposer';
 import { LiveChatMessageRow, type ChatRowAction } from './LiveChatMessageRow';
+import { chatAuthorName } from './chat-author';
 import { useChatReplay } from './useChatReplay';
 import { useLiveChat } from './useLiveChat';
 
@@ -121,12 +123,12 @@ export function LiveChatPanel({ streamId, mode, chat, canModerate, onChanged }: 
       return;
     }
     if (action === 'hide_author') {
-      await requestBlock({ kind: 'user', id: message.userId, name: message.authorName });
+      await requestBlock({ kind: 'user', id: message.userId, name: chatAuthorName(message, lang), names: blockNames(message.authorName, message.authorNameLocalized) });
       return;
     }
     const own = message.userId === userId;
     if (action === 'remove' && own && !(await confirm({ title: text.chatRemoveOwnTitle, description: text.chatRemoveOwnBody, confirmLabel: text.chatRemove, testId: 'live-chat-remove-own' }))) return;
-    if (action === 'block_author' && !(await confirm({ title: text.chatBlockTitle.replace('{name}', message.authorName), description: text.chatBlockBody, confirmLabel: text.chatBlock, testId: 'live-chat-block-dialog' }))) return;
+    if (action === 'block_author' && !(await confirm({ title: text.chatBlockTitle.replace('{name}', chatAuthorName(message, lang)), description: text.chatBlockBody, confirmLabel: text.chatBlock, testId: 'live-chat-block-dialog' }))) return;
     try {
       await moderateChat(streamId, message.id, action);
       if (action === 'remove') {
@@ -141,7 +143,7 @@ export function LiveChatPanel({ streamId, mode, chat, canModerate, onChanged }: 
       setNotice({ text: text.chatActionFailed });
       reload();
     }
-  }, [confirm, drop, pin, reload, requestBlock, streamId, text, userId]);
+  }, [confirm, drop, lang, pin, reload, requestBlock, streamId, text, userId]);
 
   // One function for the rows, whatever this render made
   const actRef = useRef(act);
@@ -166,7 +168,7 @@ export function LiveChatPanel({ streamId, mode, chat, canModerate, onChanged }: 
           <Pin aria-hidden="true" className="mt-0.5 h-4 w-4 flex-none text-muted-foreground" />
           <p className="min-w-0 flex-1">
             <span className="sr-only">{text.chatPinned}: </span>
-            <span className="me-1.5 font-semibold text-muted-foreground" dir="auto">{pinned.authorName}</span>
+            <span className="me-1.5 font-semibold text-muted-foreground" dir="auto">{chatAuthorName(pinned, lang)}</span>
             <span className="[overflow-wrap:anywhere]" dir="auto">{pinned.text}</span>
           </p>
           {canModerate && <Button variant="ghost" size="sm" onClick={() => void act('unpin', pinned)} data-testid="live-chat-unpin-banner">{text.chatUnpin}</Button>}

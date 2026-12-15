@@ -192,6 +192,8 @@ export interface LiveChatMessage {
   streamId: string;
   userId: string;
   authorName: string;
+  /** The name per language when posted as a channel with localized names: show the page language's, else authorName */
+  authorNameLocalized?: Record<string, string>;
   authorHandle: string | null;
   authorAvatar: string | null;
   authorRole: 'owner' | 'moderator' | null;

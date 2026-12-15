@@ -26,7 +26,7 @@ jest.mock('@/hooks/useLanguage', () => ({
 }));
 jest.mock('@/lib/api/channels', () => ({ getChannelVideos: jest.fn(), getChannelPlaylists: jest.fn() }));
 jest.mock('@/lib/api/videos', () => ({ getVideoById: jest.fn() }));
-jest.mock('@/lib/search/suggest-client', () => ({ fetchSuggestions: jest.fn() }));
+jest.mock('@/lib/search/suggest-client', () => ({ ...jest.requireActual('@/lib/search/suggest-client'), fetchSuggestions: jest.fn() }));
 
 const mockVideos = getChannelVideos as jest.MockedFunction<typeof getChannelVideos>;
 const mockPlaylists = getChannelPlaylists as jest.MockedFunction<typeof getChannelPlaylists>;
@@ -245,6 +245,18 @@ describe('SectionForm payloads', () => {
     fireEvent.click(options.querySelector('[data-option-id="c2"]')!);
     submit();
     expect(onSubmit).toHaveBeenCalledWith({ type: 'featured_channels', title: 'Our scholars', channelIds: ['c2'] });
+  });
+
+  it('featured channels show their name in the page language, found by either name', async () => {
+    mockSuggest.mockResolvedValue([
+      // matched on its Arabic name; this page is in English
+      { type: 'channel', id: 'c2', text: 'تأملات في التفسير', handle: 'tafsir', subtitle: '@tafsir', titleLocalized: { en: 'Tafsir Reflections', ar: 'تأملات في التفسير' } },
+    ]);
+    renderForm({ sectionType: 'featured_channels' });
+    fireEvent.change(screen.getByTestId('channel-picker-search'), { target: { value: 'تأملات' } });
+    const options = await screen.findByTestId('channel-picker-options', {}, { timeout: 2000 });
+    await waitFor(() => expect(options.querySelector('[data-option-id="c2"]')).not.toBeNull());
+    expect(options.querySelector('[data-option-id="c2"]')).toHaveTextContent('Tafsir Reflections');
   });
 
   it('Shorts send their order and community posts their mode', () => {
