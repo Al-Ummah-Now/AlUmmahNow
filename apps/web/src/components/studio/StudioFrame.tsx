@@ -48,10 +48,12 @@ interface Props {
 }
 
 // Filled like the post card and header avatars: a muted circle vanished on the drawer's own surface
+// A failed image falls back to the initial: never the browser's broken-image icon
 function Avatar({ url, name }: { url?: string; name: string }) {
-  if (url) return <Image src={url} alt="" width={32} height={32} className="h-8 w-8 shrink-0 rounded-full object-cover" unoptimized />;
+  const [failed, setFailed] = useState<string | null>(null);
+  if (url && failed !== url) return <Image src={url} alt="" width={32} height={32} className="h-8 w-8 shrink-0 rounded-full object-cover" unoptimized onError={() => setFailed(url)} />;
   return (
-    <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--aun-btn-filled-bg)] text-sm font-bold text-[var(--aun-btn-filled-fg)]">
+    <span aria-hidden="true" data-testid="studio-channel-avatar-initial" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--aun-btn-filled-bg)] text-sm font-bold text-[var(--aun-btn-filled-fg)]">
       {avatarInitial(name)}
     </span>
   );

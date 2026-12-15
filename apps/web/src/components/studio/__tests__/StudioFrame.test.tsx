@@ -14,7 +14,10 @@ jest.mock('next/navigation', () => ({
   usePathname: () => pathname,
   useRouter: () => ({ push: mockPush }),
 }));
-jest.mock('next/image', () => ({ __esModule: true, default: (props: { alt: string }) => <span>{props.alt}</span> }));
+jest.mock('next/image', () => ({ __esModule: true, default: (props: { alt: string; src: string; onError?: () => void }) => (
+  // eslint-disable-next-line @next/next/no-img-element
+  <><span>{props.alt}</span><img src={props.src} alt="" onError={props.onError} data-testid="next-img" /></>
+) }));
 jest.mock('@/hooks/useLanguage', () => ({ useLanguage: () => ({ t: mockT, lang: 'en', isRTL: false }) }));
 jest.mock('@/hooks/useMultiAccount', () => ({ useMultiAccount: () => ({ user: { id: 'u1', channels: [] }, switchToChannel: jest.fn(), reloadChannels: mockReload }) }));
 jest.mock('@/components/AuthProvider/authContext', () => ({ useOptionalAuth: () => ({ user: { id: 'u1', roles: mockRoles } }) }));
@@ -197,5 +200,18 @@ describe('StudioFrame', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: STUDIO_EN.switcher.leaveConfirm }));
     expect((await screen.findAllByTestId('studio-leave-error'))[0]).toHaveTextContent(STUDIO_EN.switcher.leaveFailed);
     expect(mockPush).not.toHaveBeenCalled();
+  });
+});
+
+describe('StudioFrame channel avatar', () => {
+  it('a channel avatar that fails to load falls back to the initial, never a broken image', async () => {
+    const { fireEvent } = await import('@testing-library/react');
+    frame('owner', { avatarUrl: 'https://img.example.test/broken.svg' } as Partial<typeof channel>);
+    const imgs = screen.getAllByTestId('next-img').filter((el) => el.getAttribute('src') === 'https://img.example.test/broken.svg');
+    expect(imgs.length).toBeGreaterThan(0);
+    expect(screen.queryByTestId('studio-channel-avatar-initial')).not.toBeInTheDocument();
+    imgs.forEach((img) => fireEvent.error(img));
+    await waitFor(() => expect(screen.getAllByTestId('studio-channel-avatar-initial')[0]).toHaveTextContent('M'));
+    expect(screen.queryAllByTestId('next-img').filter((el) => el.getAttribute('src') === 'https://img.example.test/broken.svg')).toHaveLength(0);
   });
 });

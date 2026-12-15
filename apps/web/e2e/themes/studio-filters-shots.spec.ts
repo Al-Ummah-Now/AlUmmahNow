@@ -125,6 +125,12 @@ for (const c of CASES) for (const lang of LANGS) {
     if (c.features) await context.request.post(`${MOCK_API}/__fixtures/features`, { data: c.features, headers: { connection: 'close' } });
     await signIn(context, baseURL!, { channel: true });
     await mockApi(page);
+    // Fixture thumbnails live on a fake host; serve them from the mock so rows show real art.
+    await page.route('https://img.example.test/**', async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      const res = await context.request.get(`${MOCK_API}${path.replace(/^\/avatar\//, '/thumb/')}`);
+      return route.fulfill({ status: res.status(), contentType: 'image/svg+xml', body: await res.body() });
+    });
     if (c.width) await page.setViewportSize({ width: c.width, height: page.viewportSize()?.height ?? 800 });
     await page.goto(`/${lang}${c.path}`);
     await page.waitForLoadState('networkidle').catch(() => {});
@@ -137,6 +143,17 @@ for (const c of CASES) for (const lang of LANGS) {
     // The owner's layout rule (docs/studio/VIDEO-FILTERS.md): on desktop the Videos bar is one line with
     // up to three active chips: every visible control of the bar starts on the same row
     const bar = page.getByTestId('studio-videos-filter-bar');
+    // Row thumbnails keep their 96px box (a w-full thumbnail ate the title and widened the RTL page)
+    const thumbs = await page.getByTestId('studio-video-thumb').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().width)));
+    expect(thumbs.filter((w) => w !== 96), `${c.id} (${lang}): row thumbnail widths ${thumbs.join(',')}`).toEqual([]);
+    // The title beside the thumbnail keeps room for words (768px once squeezed it to "Patien / ce in…")
+    const titles = await page.getByTestId('studio-video-thumb').evaluateAll((els) => els.map((el) => Math.round((el.nextElementSibling as HTMLElement).getBoundingClientRect().width)));
+    expect(titles.filter((w) => w < 160), `${c.id} (${lang}): row title widths ${titles.join(',')}`).toEqual([]);
+    // No browser broken-image icon anywhere in the frame (a failed image must show its fallback)
+    const broken = await page.locator('img').evaluateAll((els) => (els as HTMLImageElement[]).filter((e) => e.complete && e.naturalWidth === 0 && e.getBoundingClientRect().width > 0).map((e) => e.src));
+    expect(broken, `${c.id} (${lang}): broken images`).toEqual([]);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow, `${c.id} (${lang}): page scrolls sideways by ${overflow}px`).toBeLessThanOrEqual(0);
     // The placeholder fits the search box (a clipped "Search your…" reads as broken), at every width
     const search = page.getByTestId('studio-videos-search');
     if (c.path.includes('/content/videos') && await search.isVisible()) {
