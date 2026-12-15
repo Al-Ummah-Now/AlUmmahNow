@@ -48,10 +48,14 @@ test('a video’s keys come from every title language and its tags, once', () =>
 });
 
 test('the title draft drops the series number, in digits or words', () => {
-  assert.equal(titleWithoutNumber('Lesson 1 – Fiqh of Salah', 1), 'Lesson – Fiqh of Salah');
-  assert.equal(titleWithoutNumber('شرح الأربعين - الدرس ١', 1), 'شرح الأربعين - الدرس');
-  assert.equal(titleWithoutNumber('الحلقة الأولى: الطهارة', 1), 'الحلقة: الطهارة');
+  assert.equal(titleWithoutNumber('Lesson 1 – Fiqh of Salah', 1), 'Fiqh of Salah');
+  assert.equal(titleWithoutNumber('شرح الأربعين - الدرس ١', 1), 'شرح الأربعين');
+  assert.equal(titleWithoutNumber('الحلقة الأولى: الطهارة', 1), 'الطهارة');
+  assert.equal(titleWithoutNumber('Fiqh of Purification — Lesson 12', 12), 'Fiqh of Purification');
+  // Only the numbering word goes, and only when a name with letters is left
   assert.equal(titleWithoutNumber('Part 2 – 2024', 2), 'Part – 2024');
+  assert.equal(titleWithoutNumber('Tafsir Lesson 3 of Surah Yasin', 3), 'Tafsir Lesson of Surah Yasin');
+  assert.equal(titleWithoutNumber('Lesson 4', 4), 'Lesson');
 });
 
 const row = (key: string, videoId: string, num: number | null, createdAt = 0): KeyRow => ({ key, videoId, num, createdAt });
@@ -135,8 +139,8 @@ test('the scan job backfills keys, groups the channel and the routes list, show,
     await queueSuggestScan(env as never, channelId, 'creator', 'k1');
     await drainJobs(env as never);
     const groups = await db.prepare('SELECT kind, title, title_ar, member_ids FROM playlist_suggest_groups').all<Record<string, string>>();
-    assert.deepEqual(groups.results.map((g) => [g.kind, g.title, JSON.parse(g.member_ids)]), [['series', 'Lesson – Fiqh', ['v1', 'v2', 'v3']]]);
-    assert.equal(groups.results[0].title_ar, 'الدرس - الفقه');
+    assert.deepEqual(groups.results.map((g) => [g.kind, g.title, JSON.parse(g.member_ids)]), [['series', 'Fiqh', ['v1', 'v2', 'v3']]]);
+    assert.equal(groups.results[0].title_ar, 'الفقه');
 
     const app = buildApp((r) => r.route('/api/playlist-suggestions', playlistSuggestionsRouter), { userId: 'creator' });
     const get = async (path: string) => app.request(path, {}, env as never);
