@@ -17,6 +17,7 @@ import i18nRouter from './i18n.router';
 import discoveryRouter from './discovery.router';
 import privacyRouter from './privacy.router';
 import libraryRouter from './library.router';
+import viewerBlocksRouter from './viewer-blocks.router';
 import prayerRouter from './prayer.router';
 import usersRouter from './users.router';
 import notificationsRouter from './notifications.router';
@@ -114,6 +115,9 @@ export function registerAllRouters(openapi: any) {
 
   // Library domain - Watch later, liked videos, saved posts (Story 29.6)
   openapi.route('/api/library', libraryRouter);
+
+  // Channels and people the viewer blocked for themselves (wiki AUN-VIEWER-BLOCKS)
+  openapi.route('/api/blocked-channels', viewerBlocksRouter);
 
   // Public profiles by @handle (Story 29.5)
   openapi.route('/api/users', usersRouter);

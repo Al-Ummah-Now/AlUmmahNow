@@ -116,6 +116,7 @@
 --   apps/api-videos/migrations/search/0162_admin_jobs_resends.sql
 --   apps/api-videos/migrations/search/0163_playlist_suggestions.sql
 --   apps/api-videos/migrations/search/0164_studio_attention.sql
+--   apps/api-videos/migrations/search/0165_viewer_blocks.sql
 
 CREATE TABLE account_event_status (id INTEGER PRIMARY KEY CHECK (id = 1), last_valid_at INTEGER NOT NULL);
 CREATE TABLE account_event_users (user_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, jti TEXT NOT NULL, type TEXT NOT NULL, purged INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, lease TEXT, lease_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL) WITHOUT ROWID;
@@ -328,6 +329,7 @@ CREATE TABLE video_categories (value TEXT PRIMARY KEY, label_en TEXT NOT NULL, l
 CREATE TABLE video_notes (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, video_id TEXT NOT NULL, start_ms INTEGER NOT NULL, end_ms INTEGER, body TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT);
 CREATE TABLE video_pull_jobs (video_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, channel_id TEXT NOT NULL, client_id TEXT, source_url TEXT, source_host TEXT NOT NULL, upload_key TEXT NOT NULL, bytes INTEGER NOT NULL, stored INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL CHECK (status IN ('queued', 'pulling', 'done', 'failed')), attempts INTEGER NOT NULL DEFAULT 0, error_code TEXT, error_detail TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE videos_bans (user_id TEXT PRIMARY KEY, reason TEXT, banned_by TEXT NOT NULL, banned_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE viewer_blocks (user_id TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('channel', 'user')), target_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (user_id, kind, target_id)) WITHOUT ROWID;
 CREATE TABLE workflow_inbox (user_id TEXT NOT NULL, request_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (user_id, request_id)) WITHOUT ROWID;
 CREATE TABLE workflow_note_erasures (actor TEXT PRIMARY KEY CHECK (actor <> '' AND actor <> 'system')) WITHOUT ROWID;
 CREATE TABLE workflow_requests (id TEXT PRIMARY KEY, action_type TEXT NOT NULL, scope TEXT NOT NULL DEFAULT '', domain TEXT NOT NULL CHECK (domain IN ('money', 'platform', 'people', 'governance')), rule_id TEXT, rule TEXT NOT NULL, target_kind TEXT NOT NULL, target_id TEXT NOT NULL, open_key TEXT, subject_user_id TEXT, payload TEXT NOT NULL, diff TEXT NOT NULL, base_version TEXT NOT NULL, reason TEXT NOT NULL, proposed_by TEXT NOT NULL, proposed_at TEXT NOT NULL, expires_at TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'applying', 'applied', 'failed', 'rejected', 'withdrawn', 'expired', 'stale')), approvals_needed INTEGER NOT NULL CHECK (approvals_needed >= 0), approvals_count INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 1, applied_at TEXT, result TEXT, error TEXT, updated_at TEXT NOT NULL) WITHOUT ROWID;
@@ -648,6 +650,8 @@ CREATE INDEX idx_video_notes_user_video ON video_notes (user_id, video_id, start
 CREATE INDEX idx_video_pull_jobs_status ON video_pull_jobs (status, updated_at);
 CREATE INDEX idx_video_pull_jobs_updated ON video_pull_jobs (updated_at);
 CREATE INDEX idx_video_pull_jobs_user ON video_pull_jobs (user_id);
+CREATE INDEX idx_viewer_blocks_target ON viewer_blocks (kind, target_id);
+CREATE INDEX idx_viewer_blocks_user_created ON viewer_blocks (user_id, created_at);
 CREATE INDEX idx_workflow_inbox_request ON workflow_inbox (request_id);
 CREATE INDEX idx_workflow_inbox_user ON workflow_inbox (user_id, created_at);
 CREATE INDEX idx_workflow_requests_action ON workflow_requests (action_type, proposed_at);

@@ -60,6 +60,7 @@ import { ResumeUnavailableError, openResume, sealResume, type ResumeEnv, type Re
 import { isOwnershipComplete } from '../search/ownership';
 import { logger } from '../logger';
 import { isInternalVideoKey, type SearchDb } from '@al-ummah/shared-types';
+import { eraseViewerBlocks, listViewerBlocks } from '../viewerBlocks';
 import { postLocationKey } from '../community-posts';
 import { eraseChannelHandleHistory } from './handle-history';
 import { footprintTargets, footprintsComplete, footprintsOf, forgetFootprints } from './footprints';
@@ -456,6 +457,8 @@ export interface UserDataExport {
 	videoNotes: Json[];
 	/** Channel move offers sent to or by the account (SEARCH_DB channel_move_offers, wiki AUN-CHANNEL-CLAIM). */
 	channelMoveOffers: Json[];
+	/** Channels and people the account blocked for itself (SEARCH_DB viewer_blocks, wiki AUN-VIEWER-BLOCKS). */
+	viewerBlocks: Json[];
 }
 
 /** Array sections of the export; partial exports are merged by concatenating these. */
@@ -486,6 +489,7 @@ export const EXPORT_LIST_FIELDS = [
 	'liveReminders',
 	'videoNotes',
 	'channelMoveOffers',
+	'viewerBlocks',
 ] as const;
 
 const EXPORT_NOTES = [
@@ -919,6 +923,14 @@ export async function collectUserData(
 				for (const row of results ?? []) {
 					out.videoNotes.push({ id: row.id, videoId: row.video_id, startMs: row.start_ms, endMs: row.end_ms ?? null, text: row.body, createdAt: row.created_at, updatedAt: row.updated_at });
 				}
+			}),
+		// Channels and people the account blocked for itself, newest first (idx_viewer_blocks_user_created)
+		(ctx) =>
+			atomically(async () => {
+				const sdb = env.SEARCH_DB as unknown as SearchDb | undefined;
+				if (!sdb) return;
+				ctx.budget.spend();
+				for (const row of await listViewerBlocks(sdb, userId)) out.viewerBlocks.push({ kind: row.kind, id: row.id, blockedAt: row.blockedAt });
 			}),
 		// Notification preferences and the menu-seen time (D1, one row each)
 		(ctx) =>
@@ -1742,6 +1754,9 @@ export async function eraseUserData(
 				ctx.budget.spend();
 				const notes = await (db as unknown as D1Database).prepare('DELETE FROM video_notes WHERE user_id = ?').bind(userId).run();
 				bump(summary.deleted, 'videoNotes', Number(notes.meta?.changes ?? 0));
+				// Viewer blocks: the account's own, and other viewers' blocks of this person (search migration 0164)
+				ctx.budget.spend();
+				bump(summary.deleted, 'viewerBlocks', await eraseViewerBlocks(db as unknown as SearchDb, userId));
 			}
 			const profiles = asBucket(env.profiles);
 			ctx.budget.spend();
