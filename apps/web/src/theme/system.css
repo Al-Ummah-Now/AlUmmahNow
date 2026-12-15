@@ -95,9 +95,9 @@ html[data-rail=open] .nv-panel{width:264px}html[data-rail=open] .nv{flex-directi
    A pressed choice (aria-pressed=true) is filled like a primary button; a filter that holds a value (data-active=true: a select off "Any", the phone Filters button
    while any are set) keeps its own surface with a 2px primary edge, a light accent tint and semibold text. Pressed keeps
    its weight so a label never rewraps when tapped. primary-edge is each theme's 3:1 edge colour in both modes. */
-.aun-filter[aria-pressed=true]{background:var(--aun-btn-filled-bg)!important;color:var(--aun-btn-filled-fg)!important;border:1px solid var(--fanous-color-primary-edge)!important;box-shadow:none!important}
-@media(hover:hover){.aun-filter[aria-pressed=true]:not(:disabled):hover{background:color-mix(in srgb,var(--aun-btn-filled-fg) var(--aun-state-hover),var(--aun-btn-filled-bg))!important}}
-.aun-filter[data-active=true]{border:1px solid var(--fanous-color-primary-edge)!important;box-shadow:inset 0 0 0 1px var(--fanous-color-primary-edge)!important;background:linear-gradient(color-mix(in srgb,var(--aun-btn-filled-bg) 14%,transparent),color-mix(in srgb,var(--aun-btn-filled-bg) 14%,transparent)),var(--m-control)!important;font-weight:600}
+.aun-filter[aria-pressed=true]:not(#_){background:var(--aun-btn-filled-bg)!important;color:var(--aun-btn-filled-fg)!important;border:1px solid var(--fanous-color-primary-edge)!important;box-shadow:none!important}
+@media(hover:hover){.aun-filter[aria-pressed=true]:not(:disabled):hover:not(#_){background:color-mix(in srgb,var(--aun-btn-filled-fg) var(--aun-state-hover),var(--aun-btn-filled-bg))!important}}
+.aun-filter[data-active=true]:not(#_){border:1px solid var(--fanous-color-primary-edge)!important;box-shadow:inset 0 0 0 1px var(--fanous-color-primary-edge)!important;background:linear-gradient(color-mix(in srgb,var(--aun-btn-filled-bg) 14%,transparent),color-mix(in srgb,var(--aun-btn-filled-bg) 14%,transparent)),var(--m-control)!important;font-weight:600}
 select.aun-filter option{font-weight:400}
 .bdg{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:var(--r-sm);font-size:12px;font-weight:600}.bdg-live{background:var(--fanous-c-badge-live-bg);color:var(--fanous-c-badge-live-text)}.bdg-dur{background:rgb(9 21 30/.84);color:#fff}.bdg-ok{background:var(--fanous-c-badge-status-bg);color:var(--fanous-c-badge-status-text)}
 /* Video cards: the lite glass (no blur: they fill long, scrolling grids), the thumbnail inset in it */

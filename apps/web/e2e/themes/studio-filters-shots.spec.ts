@@ -30,7 +30,8 @@ interface Case {
 
 /**
  * WCAG 1.4.11: the edge that marks a selected filter must reach 3:1 against what is around it. Read
- * from the frame's pixels: the strongest of the first two device pixels inside the start edge, at
+ * from the frame's pixels: the strongest pixel within the first CSS pixel inside the start edge (a box that
+ * starts mid device pixel puts its first sample on the page and the next on the antialiased one), at
  * mid height (clear of the rounded corners), against the pixel 3 px outside it.
  */
 async function edgeContrast(page: Page, png: Buffer, region: string): Promise<string[]> {
@@ -47,10 +48,20 @@ async function edgeContrast(page: Page, png: Buffer, region: string): Promise<st
   for (const b of boxes) {
     if (b.y < 0 || b.y * dpr >= info.height) continue;
     const outside = px(b.x * dpr - 3 * dpr, b.y);
-    const best = Math.max(...[0, 1].map((d) => ratio(px(b.x * dpr + d, b.y), outside)));
+    const best = Math.max(...Array.from({ length: Math.ceil(dpr) + 1 }, (_, i) => ratio(px(b.x * dpr + i, b.y), outside)));
     if (best < 3) out.push(`edge ${best.toFixed(2)}:1 "${b.label}"`);
   }
   return out;
+}
+
+/** The submenu item is really shown: the point at its centre hits it (not clipped by, or under, its parent menu). */
+async function expectOnTop(page: Page, testId: string) {
+  const hit = await page.getByTestId(testId).evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return !!top && (top === el || el.contains(top));
+  });
+  expect(hit, `${testId} is clipped or covered`).toBe(true);
 }
 
 const CASES: Case[] = [
@@ -72,7 +83,9 @@ const CASES: Case[] = [
     await page.getByTestId('studio-filter-add').click();
     await page.getByTestId('studio-filter-status').hover();
     await expect(page.getByTestId('studio-status-drafts')).toHaveAttribute('aria-checked', 'true');
-    await page.getByTestId('studio-status-drafts').hover();
+    // Focused the way Radix does (preventScroll), so no menu scrolls under the frame
+    await page.getByTestId('studio-status-drafts').evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }));
+    await expectOnTop(page, 'studio-status-drafts');
   } },
   // "Filter" open on Visibility: the one place every filter is added from
   { id: 'videos-filter-menu', path: '/studio/c1/content/videos?visibility=public', region: 'body', desktopOnly: true, menuOpen: true, act: async (page) => {
@@ -80,7 +93,9 @@ const CASES: Case[] = [
     const sub = page.getByTestId('studio-filter-visibility');
     await sub.hover();
     await expect(page.getByTestId('studio-filter-visibility-public')).toBeVisible();
-    await page.getByTestId('studio-filter-visibility-public').hover();
+    // Focused the way Radix does (preventScroll), so no menu scrolls under the frame
+    await page.getByTestId('studio-filter-visibility-public').evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }));
+    await expectOnTop(page, 'studio-filter-visibility-public');
   } },
   // Phone: the one Filters sheet, with its count and every choice pressed or not
   { id: 'videos-filter-sheet', path: '/studio/c1/content/videos?type=shorts&uploaded=7d&language=en', region: '[data-testid=studio-videos-filter-sheet]', phoneOnly: true, act: async (page) => {
@@ -114,6 +129,16 @@ for (const c of CASES) for (const lang of LANGS) {
     await expect(page.locator('header').getByText(/^(Sign in|تسجيل الدخول)$/)).toHaveCount(0);
     await page.addStyleTag({ content: '*,*::before,*::after{transition:none!important;animation-duration:0s!important;animation-delay:0s!important;caret-color:transparent!important}' });
     if (c.act) await c.act(page);
+    // The owner's layout rule (docs/studio/VIDEO-FILTERS.md): on desktop the Videos bar is one line with
+    // up to three active chips: every visible control of the bar starts on the same row
+    const bar = page.getByTestId('studio-videos-filter-bar');
+    if (info.project.name !== 'phone' && c.path.includes('/content/videos') && await bar.locator('[data-testid^=studio-filter-chip-]').count() <= 3) {
+      const boxes = await bar.locator(':scope > div > *, :scope > div > .md\\:contents > *')
+        .evaluateAll((els) => els.map((el) => ({ r: el.getBoundingClientRect(), id: el.getAttribute('data-testid') || el.className.slice(0, 24) }))
+          .filter((b) => b.r.width > 0).map((b) => ({ mid: Math.round(b.r.top + b.r.height / 2), w: Math.round(b.r.width), id: b.id })));
+      const mids = boxes.map((b) => b.mid);
+      expect(Math.max(...mids) - Math.min(...mids), `${c.id} (${lang}): the filter bar wraps ${JSON.stringify(boxes)} in ${await bar.evaluate((el) => el.clientWidth)}px`).toBeLessThanOrEqual(4);
+    }
     const findings: string[] = [];
     for (const mode of ['dark', 'light'] as const satisfies readonly (typeof MODES)[number][]) for (const theme of THEMES) {
       await applyTheme(page, theme, mode);

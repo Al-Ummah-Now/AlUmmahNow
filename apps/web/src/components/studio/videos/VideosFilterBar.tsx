@@ -15,7 +15,7 @@
  * menu item is checked.
  */
 
-import { Check, ChevronDown, ListFilter, X } from 'lucide-react';
+import { ArrowUpDown, Check, ListFilter, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { DURATION_FILTER_MINUTES, fillTemplate, numberFormat, type StudioVideoStatus } from '@al-ummah/shared-types';
 import { Button } from '@/components/ui/button';
@@ -24,6 +24,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuPortal,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
@@ -155,7 +156,7 @@ export function VideosFilterBar({ locale, query, update, counts, search, onSearc
   const subTrigger = 'min-h-11 gap-2 rtl:[&>svg:last-child]:rotate-180';
 
   const filterMenu = (
-    <DropdownMenu>
+    <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
         <Button variant="outline" className="min-h-11 gap-1.5 whitespace-nowrap" data-testid="studio-filter-add" aria-label={f.addMore}>
           <ListFilter aria-hidden className="size-4" />
@@ -168,7 +169,7 @@ export function VideosFilterBar({ locale, query, update, counts, search, onSearc
             <span className="flex-1">{f.status}</span>
             {statusSet && <span className="text-xs text-muted-foreground">{statusLabel(query.status)}</span>}
           </DropdownMenuSubTrigger>
-          <DropdownMenuSubContent className="max-h-96 min-w-56 overflow-y-auto">{statusItems}</DropdownMenuSubContent>
+          <DropdownMenuPortal><DropdownMenuSubContent className="max-h-96 min-w-56 overflow-y-auto">{statusItems}</DropdownMenuSubContent></DropdownMenuPortal>
         </DropdownMenuSub>
         <DropdownMenuSeparator />
         {CHOICE_KEYS.map((key) => (
@@ -177,7 +178,7 @@ export function VideosFilterBar({ locale, query, update, counts, search, onSearc
               <span className="flex-1">{f[key]}</span>
               {query[key] !== options[key][0].value && <span className="text-xs text-muted-foreground">{valueLabel(key)}</span>}
             </DropdownMenuSubTrigger>
-            <DropdownMenuSubContent className="max-h-80 min-w-48 overflow-y-auto">{valueItems(key)}</DropdownMenuSubContent>
+            <DropdownMenuPortal><DropdownMenuSubContent className="max-h-80 min-w-48 overflow-y-auto">{valueItems(key)}</DropdownMenuSubContent></DropdownMenuPortal>
           </DropdownMenuSub>
         ))}
         <DropdownMenuSeparator />
@@ -196,21 +197,20 @@ export function VideosFilterBar({ locale, query, update, counts, search, onSearc
   const chip = (id: string, label: string, onRemove: () => void, menu?: ReactNode) => (
     <span key={id} {...filterValue(true, 'inline-flex min-h-9 items-center rounded-full ps-1 text-sm')} data-testid={`studio-filter-chip-${id}`}>
       {menu ? (
-        <DropdownMenu>
+        <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
-            <button type="button" aria-label={fillTemplate(locale, f.change, { filter: label })} className={cn('inline-flex min-h-9 items-center gap-1 rounded-full ps-2', focusRing)}>
+            <button type="button" aria-label={fillTemplate(locale, f.change, { filter: label })} className={cn('inline-flex min-h-9 items-center whitespace-nowrap rounded-full ps-2', focusRing)}>
               {label}
-              <ChevronDown aria-hidden className="size-3.5" />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="max-h-80 min-w-48">{menu}</DropdownMenuContent>
         </DropdownMenu>
       ) : (
-        <span className="ps-2">{label}</span>
+        <span className="whitespace-nowrap ps-2">{label}</span>
       )}
       <button type="button" aria-label={fillTemplate(locale, f.remove, { filter: label })} data-testid={`studio-filter-remove-${id}`}
-        onClick={onRemove} className={cn('grid size-9 place-items-center rounded-full hover:bg-[var(--m-hover)]', focusRing)}>
-        <X aria-hidden className="size-4" />
+        onClick={onRemove} className={cn('grid size-8 place-items-center rounded-full hover:bg-[var(--m-hover)]', focusRing)}>
+        <X aria-hidden className="size-3.5" />
       </button>
     </span>
   );
@@ -232,17 +232,17 @@ export function VideosFilterBar({ locale, query, update, counts, search, onSearc
       placeholder={text.searchPlaceholder}
       aria-label={text.searchPlaceholder}
       data-testid="studio-videos-search"
-      className="min-h-11 w-full md:w-56"
+      className="min-h-11 w-full"
     />
   );
 
   const sortMenu = (
-    <DropdownMenu>
+    <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" className="min-h-11 gap-1.5 whitespace-nowrap" data-testid="studio-filter-sort" data-sort={query.sort}>
-          <span className="text-muted-foreground">{f.sort}:</span>
+        <Button variant="ghost" className="min-h-11 gap-1.5 whitespace-nowrap px-3" data-testid="studio-filter-sort" data-sort={query.sort}
+          aria-label={`${f.sort}: ${f[query.sort]}`} title={`${f.sort}: ${f[query.sort]}`}>
+          <ArrowUpDown aria-hidden className="size-4" />
           <span>{f[query.sort]}</span>
-          <ChevronDown aria-hidden className="size-4" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-48">
@@ -275,13 +275,13 @@ export function VideosFilterBar({ locale, query, update, counts, search, onSearc
     <div role="search" aria-label={f.bar} className="mb-4" data-testid="studio-videos-filter-bar" data-status={query.status}>
       {/* Desktop: Filter, search, chips, Clear all … Sort, one line with up to three chips.
           Phone: the search and one Filters (n) button; the rest is in the sheet. */}
-      <div className="flex items-center gap-2 md:flex-wrap">
+      <div className="flex items-center gap-2 md:flex-wrap md:gap-1.5">
         <div className="hidden md:contents">{filterMenu}</div>
-        <div className="min-w-0 flex-1 md:w-auto md:flex-none">{searchBox}</div>
+        <div className="min-w-0 flex-1 md:min-w-24 md:max-w-64">{searchBox}</div>
         <div className="hidden md:contents">
           {chips}
-          {anythingToClear && <Button variant="ghost" onClick={clearAll} className="min-h-11" data-testid="studio-filter-clear">{f.clearAll}</Button>}
-          <div className="ms-auto">{sortMenu}</div>
+          {anythingToClear && <Button variant="ghost" onClick={clearAll} className="min-h-11 px-2.5" data-testid="studio-filter-clear">{f.clearAll}</Button>}
+          <div className="ms-auto shrink-0">{sortMenu}</div>
         </div>
         <Button variant="outline" {...filterValue(activeCount > 0, 'min-h-11 shrink-0 gap-1.5 md:hidden')} onClick={() => setSheetOpen(true)}
           aria-haspopup="dialog" data-testid="studio-videos-filters-toggle">

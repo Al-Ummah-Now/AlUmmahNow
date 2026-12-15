@@ -18,7 +18,7 @@ anything is set. **Sort** is a separate, small control.
 
 | Width | Bar |
 |---|---|
-| Desktop / tablet (≥ 768 px) | `[Filter ▾] [Search…] [chip ×] [chip ×] … [Clear all]` on the start side, `[Sort: Newest ▾]` on the end side. It fits on one line with 0–3 chips and wraps only past that. |
+| Desktop / tablet (≥ 768 px) | `[Filter] [Search…] [chip ×] [chip ×] … [Clear all]` on the start side, `[⇅ Newest]` on the end side. It fits on one line with 0–3 chips at 1280 px and wraps only past that: the search box shrinks first (to about 96 px, growing back into any free room), chips have no chevron, and sort shows its icon and the current order only (its accessible name is the full "Sort by: Newest"). |
 | Phone (< 768 px) | `[Search…] [Filters (n)]` and nothing else. Status, every filter and sort are inside one **Filters** sheet. Chips are not shown on the page. |
 
 - There is no row of dropdowns and no row of always-visible toggles. Status is not a separate
@@ -26,6 +26,7 @@ anything is set. **Sort** is a separate, small control.
 - A filter that is set is a chip: `Visibility: Public ×`, `Status: Drafts ×`, `Has duplicates ×`.
   Status shows as a chip only when it is not All. Tapping the chip text reopens that filter's choices.
   Tapping × removes only that filter (status goes back to All).
+- Submenus open beside the Filter menu (the end side; the start side in Arabic), never inside or over it.
 - Picking the chosen value again, in the menu or in the sheet, turns that filter off, just as × does.
   Sort is the exception: there is always one order.
 - **Clear all** is shown only while at least one chip is set (or the search has text). It removes
