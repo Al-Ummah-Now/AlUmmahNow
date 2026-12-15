@@ -158,6 +158,25 @@ describe('probes', () => {
     assert.equal((await httpProbe({ fetch: f }, 'n', 'https://down/', { status: [200] })).ok, false);
   });
 
+  it('reads a page to the end instead of cancelling it, and times only the answer', async () => {
+    // Cancelling a still-streaming page made the site log each probe as "Network connection lost."
+    let pulled = 0;
+    let cancelled = false;
+    let t = 0;
+    const now = () => t;
+    const page = () => new Response(new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled++;
+        t += 3000; // each chunk arrives later: the body must not count towards the latency
+        if (pulled > 3) controller.close();
+        else controller.enqueue(new Uint8Array(8));
+      },
+      cancel() { cancelled = true; },
+    }));
+    const r = await httpProbe({ fetch: fakeFetch({ 'https://a/en': page }), now }, 'videos home', 'https://a/en', { status: [200] });
+    assert.deepEqual([r.ok, r.degraded, cancelled, pulled >= 4], [true, false, false, true]);
+  });
+
   it('marks a slow answer degraded', async () => {
     let t = 0;
     const now = () => (t += 5000);
