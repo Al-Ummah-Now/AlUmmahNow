@@ -21,13 +21,14 @@
  * works at a time (a lease in search_meta). A failed check stops the run at once (retrying cannot fix the
  * wiki's content) and the admin keeps showing the last good copy. A wiki that cannot be read is retried by
  * the queue, then flagged on the Errors page with "Sync now"; an Errors item closes itself once the admin
- * shows what the wiki has. The wiki is public input: nothing here sends a token, and everything read from it
+ * shows what the wiki has. A check that fails on a commit the wiki has since moved on from is not a failure:
+ * the run reads the wiki's manifest again and checks the newer build (a Retry or a resumed run never keeps
+ * re-checking a superseded copy). The wiki is public input: nothing here sends a token, and everything read from it
  * is checked (sizes, hashes, the format, links and routes) before it is stored or shown.
  */
 import {
 	ADMIN_HELP_LOCALES,
 	adminHelpDistUrl,
-	adminHelpDistUrlAt,
 	adminHelpKeys,
 	checkHelpBundles,
 	checkHelpManifest,
@@ -100,7 +101,10 @@ interface SyncParams {
 	/** "Sync now": copy the wiki again even when this admin shows its commit */
 	force?: boolean;
 	commit?: string;
-	/** A pinned build for jobs that were already queued before the switch to branch reads. */
+	/**
+	 * Legacy: the help-dist commit runs queued before 2026-12-12 read their files at. Never read now (help-dist is
+	 * one commit, force-pushed; a pinned commit is gone or superseded): dropped when a run carrying it resumes.
+	 */
 	head?: string;
 	/** When this run read the manifest: a copy switched to after that by another run is not replaced */
 	since?: string;
@@ -142,10 +146,24 @@ function fetchGithub(url: string, headers: Record<string, string> = {}): Promise
 	return fetch(url, { headers: { 'user-agent': USER_AGENT, ...headers }, cache: 'no-store', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) } as RequestInit);
 }
 
-/** Read queued jobs' existing pins until they finish. New manifests and jobs use the public branch. */
-function distUrl(env: HelpSyncEnv, file: string, head?: string): string {
-	if (env.HELP_DIST_URL) return adminHelpDistUrl(APP, file, env.HELP_DIST_URL);
-	return head ? adminHelpDistUrlAt(head, APP, file) : adminHelpDistUrl(APP, file);
+/**
+ * A help-dist file on the public branch (the only copy help-dist keeps). Files are matched to the manifest by
+ * their SHA-256, so a run never needs an older help-dist commit, and a pin to one would only ever read a
+ * superseded build.
+ */
+function distUrl(env: HelpSyncEnv, file: string): string {
+	return env.HELP_DIST_URL ? adminHelpDistUrl(APP, file, env.HELP_DIST_URL) : adminHelpDistUrl(APP, file);
+}
+
+/** The commit help-dist publishes now, or null when the manifest cannot be read or names none. Never throws. */
+async function wikiCommitNow(env: HelpSyncEnv): Promise<string | null> {
+	try {
+		const body = await readBody(await fetchGithub(distUrl(env, 'manifest.json')), MAX_MANIFEST_BYTES, 'the guide’s manifest');
+		const found = (JSON.parse(new TextDecoder().decode(body)) as { commit?: unknown } | null)?.commit;
+		return isHelpCommit(found) ? found : null;
+	} catch {
+		return null;
+	}
 }
 
 /** The body, read as a stream and given up on as soon as it is more than `max` bytes. */
@@ -297,7 +315,7 @@ function note(p: AdminHelpSyncProgress, text: string): void {
 
 const asResult = (p: AdminHelpSyncProgress) => p as unknown as Record<string, unknown>;
 const short = (sha: string | null | undefined) => (sha ? sha.slice(0, 7) : 'none');
-/** The next step's params: everything the run carries (force, commit, head, since, tries) and what changes. */
+/** The next step's params: everything the run carries (force, commit, since, tries) and what changes. */
 const next = (params: SyncParams, step: AdminHelpSyncStep, extra: Partial<SyncParams> = {}): Record<string, unknown> => {
 	const { pictures: _pictures, ...carried } = params;
 	return { ...carried, step, ...extra };
@@ -310,6 +328,11 @@ const FRESH: Record<string, unknown> = { step: 'manifest', force: true };
 export async function runHelpSyncJob(env: HelpSyncEnv & ErrorReporterEnv, job: AdminJob): Promise<JobOutcome> {
 	const bucket = bucketOf(env);
 	let params = { step: 'manifest', ...(job.params as Partial<SyncParams>) } as SyncParams;
+	// A legacy help-dist pin (runs queued before branch reads): never read again
+	if (params.head !== undefined) {
+		const { head: _head, ...rest } = params;
+		params = rest;
+	}
 	const claim = await claimLease(env, job.id);
 	// Another run is at work (a Retry on Jobs beside a check's run): this one waits for it, then runs
 	if (claim === 'busy') return { later: LEASE_WAIT_SECONDS };
@@ -335,6 +358,18 @@ export async function runHelpSyncJob(env: HelpSyncEnv & ErrorReporterEnv, job: A
 				restart(progress);
 				note(progress, `${message}; the run starts again from the manifest in a minute (${tries} of ${CACHE_WAIT_TRIES})`);
 				return { done: false, params: { step: 'manifest', force: params.force, tries }, result: asResult(progress), delaySeconds: CACHE_WAIT_SECONDS, note: 'Waiting for GitHub to show one build' };
+			}
+		}
+		// A copy that failed its check, of a commit the wiki has moved on from (a Retry or a resumed run of an
+		// older build): not this admin's problem any more. The run reads the wiki's manifest again and checks
+		// what help-dist publishes now; the superseded copy is removed by the next switch.
+		if (error instanceof HelpCheckFailed && params.step !== 'manifest' && params.commit) {
+			const now = await wikiCommitNow(env);
+			if (now && now !== params.commit) {
+				restart(progress);
+				note(progress, `${message}. The wiki has moved on from ${short(params.commit)} to ${short(now)}: the run checks that instead`);
+				logger.info('[HelpSync] Superseded copy failed its check; reading the wiki again', { jobId: job.id, from: params.commit, to: now });
+				return { done: false, params: { step: 'manifest', force: params.force }, result: asResult(progress), note: null };
 			}
 		}
 		mark(progress, params.step, 'failed', message);
@@ -397,7 +432,7 @@ async function stepManifest(env: HelpSyncEnv & ErrorReporterEnv, bucket: R2Bucke
 	await bucket.put(`${keys.copyPrefix}${manifest.commit}/manifest.json`, JSON.stringify(manifest), { httpMetadata: { contentType: 'application/json' } });
 	mark(progress, 'manifest', 'done', `${short(manifest.commit)}, ${manifest.pages} pages`);
 	note(progress, `The wiki is at ${short(manifest.commit)} (${manifest.commitDate}); this admin shows ${short(pointer?.commit)}`);
-	return { done: false, params: next(params, 'download', { commit: manifest.commit, head: undefined, since: new Date().toISOString() }), result: asResult(progress), note: null };
+	return { done: false, params: next(params, 'download', { commit: manifest.commit, since: new Date().toISOString() }), result: asResult(progress), note: null };
 }
 
 async function manifestOf(bucket: R2Bucket, commit: string | undefined): Promise<AdminHelpManifest> {
@@ -418,7 +453,7 @@ async function stepDownload(env: HelpSyncEnv, bucket: R2Bucket, params: SyncPara
 			sizes.push(`${locale} ${Math.round(want.bytes / 1024)} KB (already here)`);
 			continue;
 		}
-		const body = await readBody(await fetchGithub(distUrl(env, `bundle.${locale}.json`, params.head)), MAX_BUNDLE_BYTES, `the ${locale} guide`);
+		const body = await readBody(await fetchGithub(distUrl(env, `bundle.${locale}.json`)), MAX_BUNDLE_BYTES, `the ${locale} guide`);
 		const sha = await sha256Hex(body);
 		if (sha !== want.sha256) throw new HelpRestart(`the ${locale} guide does not match the manifest`);
 		await bucket.put(key, body, { httpMetadata: { contentType: 'application/json' }, customMetadata: { sha256: sha } });
@@ -450,7 +485,7 @@ async function stepPictures(env: HelpSyncEnv, bucket: R2Bucket, params: SyncPara
 		const hash = manifest.pictures[name]!;
 		const key = keys.picture(hash);
 		if (await bucket.head(key)) continue;
-		const body = await readBody(await fetchGithub(distUrl(env, `pictures/${name}`, params.head)), MAX_PICTURE_BYTES, `the picture ${name}`);
+		const body = await readBody(await fetchGithub(distUrl(env, `pictures/${name}`)), MAX_PICTURE_BYTES, `the picture ${name}`);
 		if ((await sha256Hex(body)).slice(0, 16) !== hash) throw new HelpRestart(`the picture ${name} does not match the manifest`);
 		if (!isWebp(body)) throw new HelpCheckFailed(`the picture ${name} is not a WebP image`);
 		await bucket.put(key, body, { httpMetadata: { contentType: 'image/webp', cacheControl: 'public, max-age=31536000, immutable' } });

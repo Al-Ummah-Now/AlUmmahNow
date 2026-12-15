@@ -85,6 +85,9 @@ describe('jobs on the Jobs page', () => {
       ['R2 put failed', 'storage'],
       ['D1_ERROR: UNIQUE constraint failed', 'database'],
       ['Video v1 not found', 'notFound'],
+      // The help sync's failed check names missing help ids: the copy failed its check, nothing is gone
+      ['the wiki copy at e402b97 failed its check: help ids this admin uses are missing from the wiki: discovery.channels', 'check'],
+      ['the wiki copy at e402b97 failed its check: the en bundle has no pages', 'check'],
       ['fetch failed', 'service'],
       ['403 Forbidden', 'denied'],
       ['hidden', 'hidden'],

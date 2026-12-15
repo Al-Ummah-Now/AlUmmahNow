@@ -30,6 +30,9 @@ export const canCancelStatus = (job: Pick<AdminJob, 'status' | 'kind'>) => ACTIV
  */
 const ERROR_WORDS: Array<[RegExp, MessageKey]> = [
   [/^hidden$/, 'jobs.errorWords.hidden'],
+  // A content check the job ran (the admin guide's copy from the wiki): its problems may say "missing" or
+  // "not found", which is not something deleted or moved
+  [/failed (its|the) check/i, 'jobs.errorWords.check'],
   [/could not queue the job/i, 'jobs.errorWords.queue'],
   [/no handler for/i, 'jobs.errorWords.noHandler'],
   [/is not bound|binding/i, 'jobs.errorWords.binding'],

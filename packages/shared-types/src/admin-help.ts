@@ -24,8 +24,6 @@ export const ADMIN_HELP_SCHEMA = 1;
 export const ADMIN_HELP_REPO = 'Al-Ummah-Now/AlUmmahNowWiki';
 export const ADMIN_HELP_DIST_URL = `https://raw.githubusercontent.com/${ADMIN_HELP_REPO}/help-dist`;
 export const adminHelpDistUrl = (app: AdminHelpApp, file: string, base = ADMIN_HELP_DIST_URL) => `${base.replace(/\/$/, '')}/${app}/${file}`;
-/** A help-dist file at one commit of the help-dist branch: never cached stale, never two builds mixed. */
-export const adminHelpDistUrlAt = (head: string, app: AdminHelpApp, file: string) => `https://raw.githubusercontent.com/${ADMIN_HELP_REPO}/${head}/${app}/${file}`;
 /** "Edit on GitHub" for a page: its file on the wiki's main branch. */
 export const adminHelpEditUrl = (path: string) => `https://github.com/${ADMIN_HELP_REPO}/edit/main/${path}`;
 export const adminHelpPrUrl = (pr: number) => `https://github.com/${ADMIN_HELP_REPO}/pull/${pr}`;

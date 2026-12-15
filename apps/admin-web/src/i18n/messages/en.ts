@@ -3984,6 +3984,7 @@ const en = {
       timeout: 'A service took too long to answer.',
       bunny: 'Bunny, the video host, refused the request or failed.',
       denied: 'A service refused the job’s request (no permission).',
+      check: 'What the job read failed its check, so nothing was changed. The technical details list the problems.',
       notFound: 'Something the job needs is gone: deleted or moved.',
       database: 'The database did not take the change.',
       storage: 'The file storage did not answer.',
