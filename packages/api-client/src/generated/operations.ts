@@ -237,6 +237,7 @@ export const OPERATIONS = {
 	get_VideoSearch: { method: "GET", path: "/api/v1/videos/search" },
 	get_VideoTranslatedMetadataGet: { method: "GET", path: "/api/v1/videos/{videoId}/translated-metadata" },
 	get_VideoUploadStatus: { method: "GET", path: "/api/v1/videos/{id}/upload-status" },
+	get_VideoXStream: { method: "GET", path: "/api/v1/videos/{id}/x-stream" },
 	get_VideosList: { method: "GET", path: "/api/v1/videos" },
 	get_WatchHistoryList: { method: "GET", path: "/api/v1/profiles/watch-history" },
 	get_WatchLaterList: { method: "GET", path: "/api/v1/library/watch-later" },
@@ -7306,6 +7307,16 @@ export interface Operations {
 				};
 			};
 		};
+	};
+	/** GET /api/v1/videos/{id}/x-stream — Progressive MP4 of a public video (redirect) */
+	get_VideoXStream: {
+		path: {
+			id: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: unknown;
 	};
 	/** GET /api/v1/videos — List Videos */
 	get_VideosList: {
