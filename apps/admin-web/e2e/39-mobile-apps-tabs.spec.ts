@@ -5,7 +5,8 @@
  * - a related-settings link to a section (?tab=&focus=&#anchor) opens the tab holding it, and the section shows;
  * - an edit on one tab survives a trip to other tabs, and its tab carries the unsaved mark;
  * - Save from another tab with a value to fix opens the tab with the problem, marks it and focuses the field;
- *   nothing is saved (Discard puts the draft back).
+ *   nothing is saved (Discard puts the draft back);
+ * - Published files: long lines wrap inside each file's box and Served sits beside every path, on desktop and phone.
  * en and ar. It never saves, so it needs no shared state.
  */
 import type { Page } from '@playwright/test';
@@ -103,6 +104,34 @@ for (const locale of ['en', 'ar'] as const) {
       await expect(team).toHaveValue(before);
       await expect(page.getByTestId('mobile-apps-problem-apple')).toHaveCount(0);
       await expect(page.getByTestId('mobile-apps-unsaved-apple')).toHaveCount(0);
+      await expect(page.locator('[data-testid^="mobile-apps-unsaved-"]')).toHaveCount(0);
+    });
+
+    test(`MAT-04 ${locale}: published files wrap inside their boxes, each with Served beside its path`, async ({ page }) => {
+      await page.goto('/mobile-apps');
+      await expect(page.getByTestId('mobile-apps-tabs')).not.toHaveAttribute('data-measuring', /.*/);
+      // Values that fill every file (the previews follow the draft; nothing is saved)
+      await page.getByTestId('mobile-apps-team-id').fill('K7Q2M9XW4D');
+      await pressTab(page, 'android');
+      const fingerprint = (seed: number) => Array.from({ length: 32 }, (_, i) => ((i * 7 + seed) % 256).toString(16).padStart(2, '0').toUpperCase()).join(':');
+      await page.getByTestId('mobile-apps-fingerprints-0').fill(`${fingerprint(3)}\n${fingerprint(91)}`);
+      await pressTab(page, 'files');
+      for (const id of ['preview-aasa', 'preview-assetlinks', 'preview-short-aasa', 'preview-short-assetlinks']) {
+        const block = page.getByTestId(`mobile-apps-${id}`);
+        await expect(block).toBeVisible();
+        // A fingerprint or URL longer than the box wraps inside it: nothing is cut at the edge
+        expect(await block.evaluate((el) => el.scrollWidth - el.clientWidth), id).toBeLessThanOrEqual(1);
+      }
+      // Served sits beside its path on every row, never under it
+      for (const id of ['files-aasa-status', 'files-assetlinks-status', 'short-aasa-status', 'short-assetlinks-status']) {
+        const badge = await page.getByTestId(`mobile-apps-${id}`).boundingBox();
+        const path = await page.getByTestId(`mobile-apps-${id}-path`).boundingBox();
+        expect(badge && path, id).toBeTruthy();
+        expect(Math.abs(badge!.y - path!.y), id).toBeLessThan(12);
+      }
+      // The page itself never scrolls sideways
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+      await page.getByRole('button', { name: locale === 'ar' ? 'تجاهل التغييرات' : 'Discard changes' }).click();
       await expect(page.locator('[data-testid^="mobile-apps-unsaved-"]')).toHaveCount(0);
     });
   });

@@ -244,6 +244,37 @@ export function MobileAppsForm({
     </Tip>
   );
 
+  /**
+   * One published file: its path with Served or Not served always beside it (the path wraps on its own
+   * hyphens, the badge never moves under it), then its contents. Long lines (fingerprints, URLs) wrap
+   * inside the box (pre-wrap + break-all keeps the indentation), so nothing is cut at the edge and the
+   * page never scrolls sideways.
+   */
+  type PublishedFile = { name: string; doc: unknown; testId: string; statusTestId: string };
+  const fileBlock = (baseUrl: string | null | undefined, file: PublishedFile) => (
+    <div key={file.name} className="min-w-0">
+      <div className="flex items-start justify-between gap-2 mb-1">
+        <p className="min-w-0 text-sm font-medium text-fg [overflow-wrap:anywhere]" dir="ltr" data-testid={`${file.statusTestId}-path`}>
+          {baseUrl ? (
+            <a className={linkClass} href={`${baseUrl}/.well-known/${file.name}`} target="_blank" rel="noreferrer">
+              /.well-known/{file.name}
+            </a>
+          ) : (
+            <>/.well-known/{file.name}</>
+          )}
+        </p>
+        <span className="shrink-0">{served(!!file.doc, file.statusTestId)}</span>
+      </div>
+      {file.doc ? (
+        <pre data-help-exempt="a file's contents, inside its card" className="max-h-72 overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-all rounded border border-border bg-surface-2 p-3 text-xs text-fg" dir="ltr" tabIndex={0} data-testid={file.testId}>
+          {JSON.stringify(file.doc, null, 2)}
+        </pre>
+      ) : (
+        <p className="rounded border border-dashed border-border p-3 text-sm text-fg-muted" data-testid={file.testId}>{t('mobileApps.fileEmpty')}</p>
+      )}
+    </div>
+  );
+
   return (
     <form data-unsaved-changes={dirty} onSubmit={save} noValidate className="space-y-6" data-testid="mobile-apps-form" data-default={state.isDefault}>
       {/* One row of tabs (PriorityTabs: the tabs that fit, the rest under More, so a phone never scrolls sideways) */}
@@ -512,30 +543,7 @@ export function MobileAppsForm({
                 {[
                   { name: 'apple-app-site-association', doc: aasa, testId: 'mobile-apps-preview-aasa', statusTestId: 'mobile-apps-files-aasa-status' },
                   { name: 'assetlinks.json', doc: links, testId: 'mobile-apps-preview-assetlinks', statusTestId: 'mobile-apps-files-assetlinks-status' },
-                ].map((file) => (
-                  <div key={file.name} className="min-w-0">
-                    {/* Served or not beside each file, as on the short-link domain (the Apple and Android tabs say it too) */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
-                      <p className="text-sm font-medium text-fg" dir="ltr">
-                        {siteUrl ? (
-                          <a className={linkClass} href={`${siteUrl}/.well-known/${file.name}`} target="_blank" rel="noreferrer">
-                            /.well-known/{file.name}
-                          </a>
-                        ) : (
-                          <>/.well-known/{file.name}</>
-                        )}
-                      </p>
-                      {served(!!file.doc, file.statusTestId)}
-                    </div>
-                    {file.doc ? (
-                      <pre data-help-exempt="a file's contents, inside its card" className="max-h-72 overflow-auto rounded border border-border bg-surface-2 p-3 text-xs text-fg" dir="ltr" tabIndex={0} data-testid={file.testId}>
-                        {JSON.stringify(file.doc, null, 2)}
-                      </pre>
-                    ) : (
-                      <p className="rounded border border-dashed border-border p-3 text-sm text-fg-muted" data-testid={file.testId}>{t('mobileApps.fileEmpty')}</p>
-                    )}
-                  </div>
-                ))}
+                ].map((file) => fileBlock(siteUrl, file))}
               </div>
             </HelpCard>
 
@@ -547,29 +555,7 @@ export function MobileAppsForm({
                 {[
                   { name: 'apple-app-site-association', doc: shortAasa, testId: 'mobile-apps-preview-short-aasa', statusTestId: 'mobile-apps-short-aasa-status' },
                   { name: 'assetlinks.json', doc: shortLinks, testId: 'mobile-apps-preview-short-assetlinks', statusTestId: 'mobile-apps-short-assetlinks-status' },
-                ].map((file) => (
-                  <div key={file.name} className="min-w-0">
-                    <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
-                      <p className="text-sm font-medium text-fg" dir="ltr">
-                        {shortLinkUrl ? (
-                          <a className={linkClass} href={`${shortLinkUrl}/.well-known/${file.name}`} target="_blank" rel="noreferrer">
-                            /.well-known/{file.name}
-                          </a>
-                        ) : (
-                          <>/.well-known/{file.name}</>
-                        )}
-                      </p>
-                      {served(!!file.doc, file.statusTestId)}
-                    </div>
-                    {file.doc ? (
-                      <pre data-help-exempt="a file's contents, inside its card" className="max-h-72 overflow-auto rounded border border-border bg-surface-2 p-3 text-xs text-fg" dir="ltr" tabIndex={0} data-testid={file.testId}>
-                        {JSON.stringify(file.doc, null, 2)}
-                      </pre>
-                    ) : (
-                      <p className="rounded border border-dashed border-border p-3 text-sm text-fg-muted" data-testid={file.testId}>{t('mobileApps.fileEmpty')}</p>
-                    )}
-                  </div>
-                ))}
+                ].map((file) => fileBlock(shortLinkUrl, file))}
               </div>
             </HelpCard>
 
