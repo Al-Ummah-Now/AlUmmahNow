@@ -75,8 +75,9 @@ test.describe('Settings - no channel', () => {
     await page.goto('/en/settings');
     // Channel invitations is for anyone: a user without a channel can be invited to a team
     await expect(page.getByTestId('settings-section').filter({ hasText: 'Profile settings' })).toBeVisible();
-    // Hidden when off: a Free account uploads nothing, so no Upload defaults; Tier and Public profile are listed, Billing only while payments are on or the account has billing records (wiki "Hidden when off")
-    await expect(page.getByTestId('settings-section')).toHaveCount(6);
+    // Hidden when off: a Free account uploads nothing, so no Upload defaults; Tier and Public profile are listed, Billing only while payments are on or the account has billing records (wiki "Hidden when off"); Blocked channels is for every viewer
+    await expect(page.getByTestId('settings-section')).toHaveCount(7);
+    await expect(page.getByTestId('settings-section').filter({ hasText: 'Blocked channels' })).toHaveAttribute('href', '/en/settings/blocked-channels');
     await expect(page.getByTestId('settings-section').filter({ hasText: 'Upload defaults' })).toHaveCount(0);
     await expect(page.getByTestId('settings-section').filter({ hasText: 'Public profile' })).toHaveAttribute('href', '/en/settings/public-profile');
     await expect(page.getByTestId('settings-section').filter({ hasText: 'Channel Settings' })).toHaveCount(0);

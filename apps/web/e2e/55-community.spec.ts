@@ -593,7 +593,7 @@ test.describe('Community tab - engagement', () => {
       const actions = postCard(page, marker).getByRole('button', { name: 'Post actions' });
       await expectHydrated(actions);
       await clickUntil(actions, async () => expect(page.getByRole('menuitem', { name: 'Report' })).toBeVisible({ timeout: 3000 }));
-      await expect(page.getByRole('menuitem')).toHaveText(['Copy link', 'Report']);
+      await expect(page.getByRole('menuitem')).toHaveText(['Copy link', 'Report', 'Block channel']);
       await page.getByRole('menuitem', { name: 'Report' }).click();
       await expect(page.getByRole('dialog')).toBeVisible();
       await page.keyboard.press('Escape');
@@ -635,7 +635,8 @@ test.describe('Community tab - visitor', () => {
     const actions = card.getByRole('button', { name: 'Post actions' });
     await expectHydrated(actions);
     await clickUntil(actions, async () => expect(page.getByRole('menuitem', { name: 'Copy link' })).toBeVisible({ timeout: 3000 }));
-    await expect(page.getByRole('menuitem')).toHaveText(['Copy link']);
+    // Signed out: no Report, but blocking works on this device (wiki AUN-VIEWER-BLOCKS)
+    await expect(page.getByRole('menuitem')).toHaveText(['Copy link', 'Block channel']);
     await page.keyboard.press('Escape');
     // Comments open to read; signed out there is no comment box, only the way to sign in (#1622)
     await clickUntil(card.getByRole('button', { name: 'Comments' }), async () =>
