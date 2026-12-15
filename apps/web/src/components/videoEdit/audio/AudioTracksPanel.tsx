@@ -89,10 +89,12 @@ export default function AudioTracksPanel({ videoId, spokenLanguage, channelId }:
     };
   }, []);
 
-  // Check back while something is on its way (processing, review, the package, a file check)
+  // Check back while something is on its way (the video itself, processing, review, the package, a file check).
+  // A video still processing turns ready as soon as Bunny's copy plays: the API asks Bunny on each check
   const waiting =
     !!view &&
-    (view.detecting ||
+    (!view.ready ||
+      view.detecting ||
       view.package.status === 'building' ||
       view.tracks.some((tr) => tr.state === 'processing' || tr.state === 'checking' || (tr.state === 'uploading' && uploads[tr.id] && !uploads[tr.id]!.failed)));
   useEffect(() => {

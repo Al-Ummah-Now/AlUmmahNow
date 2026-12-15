@@ -171,6 +171,25 @@ describe('AudioTracksPanel', () => {
     expect(screen.queryByTestId('audio-tracks-empty')).not.toBeInTheDocument();
   });
 
+  it('checks back while the video processes, and offers Add once it is ready', async () => {
+    jest.useFakeTimers();
+    try {
+      listAudioTracks.mockResolvedValue(ok(view({ tracks: [], ready: false, limit: { allowed: 3, used: 0, unlimited: false } })));
+      render(<AudioTracksPanel videoId="v1" />);
+      expect(await screen.findByTestId('audio-tracks-limit')).toHaveTextContent('finished processing');
+      const before = listAudioTracks.mock.calls.length;
+      listAudioTracks.mockResolvedValue(ok(view({ tracks: [], ready: true, limit: { allowed: 3, used: 0, unlimited: false } })));
+      await act(async () => {
+        jest.advanceTimersByTime(8000);
+      });
+      expect(listAudioTracks.mock.calls.length).toBeGreaterThan(before);
+      expect(await screen.findByTestId('audio-tracks-empty')).toBeInTheDocument();
+      expect(screen.getByTestId('audio-track-add')).toBeEnabled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('off for the channel with no tracks: no panel at all', async () => {
     mockFeatures = {};
     listAudioTracks.mockResolvedValue(ok(view({ tracks: [], limit: { allowed: 0, used: 0, unlimited: false } })));

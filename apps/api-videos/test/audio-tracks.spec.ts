@@ -37,6 +37,7 @@ import {
 	retryAudio,
 	studioView,
 	updateTrack,
+	withBunnyState,
 	writeChunk,
 	type AudioTracksEnv,
 } from '../src/lib/audio-tracks/service';
@@ -283,6 +284,56 @@ describe('adding a track', () => {
 		await addTrack(t.asEnv, undefined, { video: t.read(), userId: 'alice', body: { language: 'en', kind: 'dub', source: { type: 'source_stream', streamIndex: 1 } } }, NOW);
 		const job = t.sent<AudioTrackJobMessage>('audio_track')[0]!;
 		assert.deepEqual(job.source, { type: 'source_stream', streamIndex: 1 });
+	});
+});
+
+describe('Studio asks Bunny before it says "not ready" (release v2026.12.15.2)', () => {
+	// Dual write (R2 beside Bunny): the record turns ready when Bunny's copy plays, which the check loop sees
+	// up to minutes later. R2 is ready already.
+	const dual = { uploadStatus: 'processing', duration: undefined, media: { providers: { bunny: { ref: 'guid-1', status: 'processing' }, r2: { status: 'ready' } } } };
+	/** Bunny's shared sync, as it lands when Bunny's copy plays: the record turns ready with Bunny's length. */
+	const bunnyDone = (t: Awaited<ReturnType<typeof setup>>, calls: string[] = []) => async (_env: unknown, id: string) => {
+		calls.push(id);
+		t.env.videos.store.set(id, JSON.stringify({ ...t.read(), uploadStatus: 'ready', duration: 4 }));
+	};
+
+	it('a video Bunny finished is ready in Studio now, and a dub can be added, without waiting for the loop', async () => {
+		const t = await setup({ video: dual as never });
+		assert.equal((await studioView(t.asEnv, t.read(), 'alice')).ready, false, 'the stored record still says processing');
+		const calls: string[] = [];
+		const video = await withBunnyState(t.asEnv, t.read(), bunnyDone(t, calls));
+		assert.deepEqual(calls, ['v1']);
+		assert.equal(video.uploadStatus, 'ready');
+		assert.equal((await studioView(t.asEnv, video, 'alice')).ready, true);
+		const { track } = await addTrack(t.asEnv, undefined, { video, userId: 'alice', body: upload() }, NOW);
+		assert.equal(track.status, 'uploading');
+	});
+
+	it('Bunny still encoding: still not ready, and the dub is refused as before', async () => {
+		const t = await setup({ video: dual as never });
+		const video = await withBunnyState(t.asEnv, t.read(), async () => undefined);
+		assert.equal((await studioView(t.asEnv, video, 'alice')).ready, false);
+		await assert.rejects(addTrack(t.asEnv, undefined, { video, userId: 'alice', body: upload() }, NOW), (e: AudioTrackError) => e.code === 'video_not_ready');
+	});
+
+	it('asks Bunny only for a video not ready that Bunny holds a copy of', async () => {
+		const calls: string[] = [];
+		const ready = await setup();
+		await withBunnyState(ready.asEnv, ready.read(), bunnyDone(ready, calls));
+		const r2Only = await setup({ video: { uploadStatus: 'processing', media: { providers: { r2: { status: 'processing' } } } } as never });
+		await withBunnyState(r2Only.asEnv, r2Only.read(), bunnyDone(r2Only, calls));
+		const removed = await setup({ video: { ...dual, bunnyRemoved: true } as never });
+		await withBunnyState(removed.asEnv, removed.read(), bunnyDone(removed, calls));
+		assert.deepEqual(calls, [], 'ready, R2 only (R2 makes it ready) and removed from Bunny are answered as stored');
+	});
+
+	it('a failed Bunny call answers the stored record (Studio still loads)', async () => {
+		const t = await setup({ video: dual as never });
+		const video = await withBunnyState(t.asEnv, t.read(), async () => {
+			throw new Error('Bunny 503');
+		});
+		assert.equal(video.uploadStatus, 'processing');
+		assert.equal((await studioView(t.asEnv, video, 'alice')).ready, false);
 	});
 });
 
