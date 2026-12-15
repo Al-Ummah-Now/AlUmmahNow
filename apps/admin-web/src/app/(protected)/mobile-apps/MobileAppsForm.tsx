@@ -222,6 +222,12 @@ export function MobileAppsForm({
     }
   }
 
+  /**
+   * Lists (fingerprints, client ids) grow with their lines so no value is cut at the box's edge
+   * (field-sizing: content; a browser without it gets rows for the lines it has, and scrolls past that).
+   */
+  const growClass = '[field-sizing:content] min-h-[4.5rem]';
+  const growRows = (value: string) => Math.max(3, value.split('\n').length + 1);
   const label = 'block text-sm font-medium text-fg mb-1';
   const hint = 'block text-sm text-fg-muted mt-1';
   const errorText = 'block text-sm text-danger-fg mt-1';
@@ -455,8 +461,8 @@ export function MobileAppsForm({
                     <label htmlFor={`${ids}-fp-${i}`} className={`${label} mt-3`}>{t('mobileApps.fingerprints')}</label>
                     <textarea
                       id={`${ids}-fp-${i}`}
-                      className={`${fieldClass} w-full font-mono text-xs`}
-                      rows={3}
+                      className={`${fieldClass} w-full font-mono text-xs ${growClass}`}
+                      rows={growRows(app.fingerprints)}
                       dir="ltr"
                       spellCheck={false}
                       value={app.fingerprints}
@@ -514,8 +520,8 @@ export function MobileAppsForm({
               <label htmlFor={`${ids}-clients`} className={label}>{t('mobileApps.enforceClients')}</label>
               <textarea
                 id={`${ids}-clients`}
-                className={`${fieldClass} w-full font-mono text-xs`}
-                rows={3}
+                className={`${fieldClass} w-full font-mono text-xs ${growClass}`}
+                rows={growRows(draft.enforceClientIds)}
                 dir="ltr"
                 spellCheck={false}
                 value={draft.enforceClientIds}
