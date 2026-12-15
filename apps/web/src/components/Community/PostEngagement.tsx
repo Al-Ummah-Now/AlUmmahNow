@@ -8,6 +8,7 @@ import LikeButton from './LikeButton';
 import CommentButton from './CommentButton';
 import { SavePostButton } from '@/components/library/SavePostButton';
 import { useState } from 'react';
+import { useHydrated } from '@/hooks/useHydrated';
 import { channelLabel } from '@/lib/channel-name';
 
 interface PostEngagementProps {
@@ -32,6 +33,9 @@ export default function PostEngagement({
   locale = 'en',
 }: PostEngagementProps) {
   const [showShareMenu, setShowShareMenu] = useState(false);
+  // The server-rendered button has no click handler until React hydrates, so an early tap did
+  // nothing and was lost. It stays disabled (looks it, says it) until it works.
+  const hydrated = useHydrated();
   // The short link (alummahnow.link/p/<id>, wiki AUN-SHORT-LINKS) opens the post's own page; without a
   // short link host, that page itself. Its link preview is the post (text, picture), not its channel.
   const getShareUrl = () =>
@@ -101,10 +105,12 @@ export default function PostEngagement({
         <div className="relative">
           <button
             onClick={handleShare}
+            disabled={!hydrated}
             data-testid="post-share-button"
             className={cn(
               'flex items-center gap-1.5 px-3 py-2 sm:gap-2 sm:px-4 rounded-full transition-all group',
               'hover:bg-gray-100 dark:hover:bg-gray-700',
+              'disabled:cursor-wait disabled:opacity-60 disabled:hover:bg-transparent',
               'flex-row'
             )}
           >
