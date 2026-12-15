@@ -14,7 +14,7 @@
  * list going back to the network, which takes seconds).
  */
 import { expect, test, type Page } from '@playwright/test';
-import { skipUntilStudioDeployed, studioOwner } from './studio';
+import { skipUntilStudioDeployed, studioOwner, studioStatusMenu } from './studio';
 import { target } from './targets';
 import { expectHydrated } from './web-session';
 
@@ -73,7 +73,7 @@ test.describe('Release: Studio list speed', { tag: '@load' }, () => {
       const ms = await timeBackToList(page);
       // Same list as it was: status and sort
       await expect(page).toHaveURL(list);
-      await expect(page.getByTestId('studio-status-drafts')).toHaveAttribute('aria-pressed', 'true');
+      await expect(studioStatusMenu(page)).toHaveAttribute('data-status', 'drafts');
       return ms;
     };
     // Warm once (first Dashboard visit compiles and caches its own code and data)

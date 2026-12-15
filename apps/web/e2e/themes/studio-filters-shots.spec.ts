@@ -1,0 +1,126 @@
+import { test, expect, type Page } from '@playwright/test';
+import { AxeBuilder } from '@axe-core/playwright';
+import sharp from 'sharp';
+import { applyTheme, LANGS, localGet, MODES, mockApi, signIn, THEMES } from './harness';
+
+/**
+ * Owner review shots of the Studio list filters' selected state (local only: SHOTS=1): every
+ * built-in theme, dark and light, English and Arabic, desktop and phone. Each frame also runs axe
+ * (WCAG 2.2 AA) on the filter bar, so a selected filter that reads but fails contrast is a failure.
+ */
+test.skip(!process.env.SHOTS, 'review shots only');
+/** The local mock API (playwright.themes.config.ts MOCK_API) */
+const MOCK_API = `http://127.0.0.1:${process.env.MOCK_API_PORT || 3158}`;
+const OUT = process.env.SHOTS_DIR || 'test-results-themes/studio-filters';
+
+interface Case {
+  id: string;
+  path: string;
+  /** The filter bar axe checks */
+  region: string;
+  phoneOnly?: boolean;
+  desktopOnly?: boolean;
+  /** A menu is open in the frame: keep the pointer and focus where act left them, or it closes */
+  menuOpen?: boolean;
+  /** Features the mock's GET /api/me/features turns on for this case */
+  features?: Record<string, boolean>;
+  /** Clicks that set a filter after load (filters kept in component state, not the URL) */
+  act?: (page: Page) => Promise<void>;
+}
+
+/**
+ * WCAG 1.4.11: the edge that marks a selected filter must reach 3:1 against what is around it. Read
+ * from the frame's pixels: the strongest of the first two device pixels inside the start edge, at
+ * mid height (clear of the rounded corners), against the pixel 3 px outside it.
+ */
+async function edgeContrast(page: Page, png: Buffer, region: string): Promise<string[]> {
+  const boxes = await page.locator(`${region} .aun-filter:is([aria-pressed=true],[data-active=true])`).evaluateAll((els) => els
+    .filter((el) => (el as HTMLElement).offsetParent !== null)
+    .map((el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top + r.height / 2, w: r.width, label: (el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 40) }; }));
+  const dpr = await page.evaluate(() => devicePixelRatio);
+  const { data, info } = await sharp(png).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const px = (x: number, y: number) => { const i = (Math.round(y * dpr) * info.width + Math.round(x)) * 3; return [data[i], data[i + 1], data[i + 2]]; };
+  const lin = (v: number) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  const lum = (c: number[]) => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+  const ratio = (a: number[], b: number[]) => { const [hi, lo] = [lum(a), lum(b)].sort((p, q) => q - p); return (hi + 0.05) / (lo + 0.05); };
+  const out: string[] = [];
+  for (const b of boxes) {
+    if (b.y < 0 || b.y * dpr >= info.height) continue;
+    const outside = px(b.x * dpr - 3 * dpr, b.y);
+    const best = Math.max(...[0, 1].map((d) => ratio(px(b.x * dpr + d, b.y), outside)));
+    if (best < 3) out.push(`edge ${best.toFixed(2)}:1 "${b.label}"`);
+  }
+  return out;
+}
+
+const CASES: Case[] = [
+  // Published selected, filters set (visibility, type, duration, language; category stays Any), sort off Newest
+  // and the caption-title toggle on; uploaded=30d is the new date filter (the old build ignores it)
+  { id: 'videos-filters-set', path: '/studio/c1/content/videos?visibility=public&type=videos&duration=medium&language=ar&uploaded=30d&sort=views&hasTitleSuggestion=true', region: '[data-testid=studio-videos]' },
+  // Nothing set: every select at "Any", so a set one is told apart
+  { id: 'videos-filters-none', path: '/studio/c1/content/videos', region: '[data-testid=studio-videos]' },
+  // Processing tab on a phone: the filters collapse behind "Filters", which counts the ones set
+  { id: 'videos-processing-collapsed', path: '/studio/c1/content/videos?status=processing&visibility=public&type=videos', region: '[data-testid=studio-videos]', phoneOnly: true },
+  // The new Needs attention list: mixed statuses, a reason chip per problem, each a link to its fix
+  { id: 'videos-needs-attention', path: '/studio/c1/content/videos?status=needs_attention', region: '[data-testid=studio-videos]' },
+  // The status menu open: every status with its count, the chosen one checked
+  { id: 'videos-status-menu', path: '/studio/c1/content/videos?status=drafts', region: '[role=menu]', desktopOnly: true, menuOpen: true, act: async (page) => {
+    await page.getByTestId('studio-status-menu').click();
+    await expect(page.getByTestId('studio-status-drafts')).toHaveAttribute('aria-checked', 'true');
+  } },
+  // "Filter" open on Visibility: the one place every filter is added from
+  { id: 'videos-filter-menu', path: '/studio/c1/content/videos?visibility=public', region: 'body', desktopOnly: true, menuOpen: true, act: async (page) => {
+    await page.getByTestId('studio-filter-add').click();
+    const sub = page.getByTestId('studio-filter-visibility');
+    await sub.hover();
+    await expect(page.getByTestId('studio-filter-visibility-public')).toBeVisible();
+    await page.getByTestId('studio-filter-visibility-public').hover();
+  } },
+  // Phone: the one Filters sheet, with its count and every choice pressed or not
+  { id: 'videos-filter-sheet', path: '/studio/c1/content/videos?type=shorts&uploaded=7d&language=en', region: '[data-testid=studio-videos-filter-sheet]', phoneOnly: true, act: async (page) => {
+    await page.getByTestId('studio-videos-filters-toggle').click();
+    await expect(page.getByTestId('studio-videos-filter-sheet')).toBeVisible();
+  } },
+  { id: 'shorts-suggestions-chips', path: '/studio/c1/content/shorts-suggestions', region: 'main', features: { shortsSuggest: true }, act: async (page) => {
+    await page.getByTestId('short-suggestions-length-short').click();
+    await expect(page.getByTestId('short-suggestions-length-short')).toHaveAttribute('aria-pressed', 'true');
+  } },
+  { id: 'comments-filter-on', path: '/studio/c1/comments', region: 'main', act: async (page) => {
+    await page.getByTestId('studio-comments-filter-noreply').click();
+    await expect(page.getByTestId('studio-comments-filter-noreply')).toHaveAttribute('aria-pressed', 'true');
+  } },
+];
+
+for (const c of CASES) for (const lang of LANGS) {
+  test(`${c.id} ${lang}`, async ({ page, context, baseURL }, info) => {
+    test.skip(!!c.phoneOnly && info.project.name !== 'phone', 'phone only');
+    test.skip(!!c.desktopOnly && info.project.name === 'phone', 'desktop only');
+    test.setTimeout(300_000);
+    await localGet(context.request, `${MOCK_API}/__fixtures/reset`);
+    if (c.features) await context.request.post(`${MOCK_API}/__fixtures/features`, { data: c.features, headers: { connection: 'close' } });
+    await signIn(context, baseURL!, { channel: true });
+    await mockApi(page);
+    await page.goto(`/${lang}${c.path}`);
+    await page.waitForLoadState('networkidle').catch(() => {});
+    await expect(page.locator('#page-content')).toBeVisible();
+    // Signed in, no environment pill: a Studio frame never shows a signed-out header
+    await expect(page.locator('.aun-env')).toHaveCount(0);
+    await expect(page.locator('header').getByText(/^(Sign in|تسجيل الدخول)$/)).toHaveCount(0);
+    await page.addStyleTag({ content: '*,*::before,*::after{transition:none!important;animation-duration:0s!important;animation-delay:0s!important;caret-color:transparent!important}' });
+    if (c.act) await c.act(page);
+    const findings: string[] = [];
+    for (const mode of ['dark', 'light'] as const satisfies readonly (typeof MODES)[number][]) for (const theme of THEMES) {
+      await applyTheme(page, theme, mode);
+      if (!c.menuOpen) {
+        await page.mouse.move(0, 0);
+        await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      }
+      await page.waitForTimeout(250);
+      const png = await page.screenshot({ path: `${OUT}/${c.id}-${theme}-${mode}-${lang}-${info.project.name}.png` });
+      if (process.env.SHOTS_EDGES) for (const f of await edgeContrast(page, png, c.region)) findings.push(`${theme} ${mode}: ${f}`);
+      const axe = await new AxeBuilder({ page }).include(c.region).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+      for (const v of axe.violations) for (const n of v.nodes) findings.push(`${theme} ${mode}: ${v.id} ${n.target.join(' ')}`);
+    }
+    expect(findings, `axe on ${c.id} (${lang}):\n${findings.join('\n')}`).toEqual([]);
+  });
+}

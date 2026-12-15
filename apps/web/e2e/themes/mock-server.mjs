@@ -60,6 +60,18 @@ const STUDIO_ROWS = VIDEOS.slice(0, 6).map((v, i) => ({
   ...v, channelId: 'c1', userId: USER, isDraft: i === 4, isPublic: i !== 2,
   studioStatus: ['published', 'published', 'published', 'scheduled', 'drafts', 'processing'][i], failureKind: null,
 }));
+// Studio's Needs attention list: rows of mixed statuses, each with the reasons the API gives
+const ATTENTION_ROWS = [
+  { ...STUDIO_ROWS[0], id: 'att1', studioStatus: 'published', attention: ['caption_failed', 'thumbnail_mismatch'] },
+  { ...STUDIO_ROWS[1], id: 'att2', studioStatus: 'not_approved', attention: ['not_approved'] },
+  { ...STUDIO_ROWS[2], id: 'att3', studioStatus: 'published', attention: ['placeholder_title', 'duplicate'] },
+  { ...STUDIO_ROWS[5], id: 'att4', studioStatus: 'processing', attention: ['stuck'] },
+];
+// Has duplicates: two rows of one open group
+const DUPLICATE_ROWS = [
+  { ...STUDIO_ROWS[0], id: 'dup1', attention: ['duplicate'], duplicateGroupId: 'g1' },
+  { ...STUDIO_ROWS[1], id: 'dup2', attention: ['placeholder_title', 'duplicate'], duplicateGroupId: 'g1' },
+];
 const COMMENTS = [
   { text: 'JazakAllahu khayran, a very clear lecture.', author: { displayName: 'Viewer One', avatarUrl: `${base}/thumb/9.svg` }, h: 3, edited: false },
   { text: 'بارك الله فيكم، درس نافع', author: { displayName: 'مشاهد', avatarUrl: `${base}/thumb/10.svg` }, h: 30, edited: true },
@@ -105,11 +117,15 @@ export const CHANNEL_FIXTURES = {
   },
 };
 
+/** Features GET /api/me/features turns on (studio-filters-shots: shortsSuggest); none by default and after a reset */
+let FEATURES = {};
+
 const FIXTURE_START = JSON.stringify(CHANNEL_FIXTURES);
 /** Back to the start (each test that changes a fixture resets it first). */
 function resetFixtures() {
   const start = JSON.parse(FIXTURE_START);
   for (const key of Object.keys(CHANNEL_FIXTURES)) CHANNEL_FIXTURES[key] = start[key];
+  FEATURES = {};
   // Do NOT clear DESIGN here: DESIGN only serves c2/c3 (owned exclusively by
   // channel-design-render.spec.ts, which resets it via POST /__fixtures/design).
   // Parallel workers in composer-shots / channel-layer call /__fixtures/reset in
@@ -130,9 +146,12 @@ function fixtureAnswer(path, token, method) {
   return undefined;
 }
 
-function answer(path) {
+function answer(path, params = new URLSearchParams()) {
   if (path.startsWith('/thumb/')) return null;
   if (path === '/api/profile' || path === '/api/profiles/me') return PROFILE;
+  if (path === '/api/me/features') return { success: true, features: FEATURES };
+  // Studio Content > Shorts suggestions (studio-filters-shots): none yet, its empty board
+  if (path === '/api/studio/short-suggestions' || /^\/api\/channels\/[^/]+\/short-suggestions$/.test(path)) return { success: true, data: { items: [], nextCursor: null } };
   // The default account owns channel c1 (Studio and upload pages) and holds a creator tier: /upload is
   // an uploader's page, and without a tier it is the not-found page (wiki "Product rules → Hidden when off")
   if (path === '/api/me/creator') return { success: true, result: tier() };
@@ -154,8 +173,12 @@ function answer(path) {
   if (path === '/api/channels/c3' || path === `/api/channels/by-handle/${DESIGN_CHANNEL.handle}`) return withDesign(DESIGN_CHANNEL);
   if (/^\/api\/channels\/c1(\/owner)?$/.test(path)) return CHANNEL;
   // Studio Content > Videos: one row per status, and the tab counts
-  if (path === '/api/channels/c1/content') return { success: true, result: { items: STUDIO_ROWS, cursor: null } };
-  if (path === '/api/channels/c1/content/summary') return { success: true, result: { counts: { published: 9, scheduled: 1, drafts: 1, processing: 1, failed: 0 } } };
+  if (path === '/api/channels/c1/content') {
+    if (params.get('status') === 'needs_attention') return { success: true, result: { items: ATTENTION_ROWS, cursor: null } };
+    if (params.get('duplicates') === 'true') return { success: true, result: { items: DUPLICATE_ROWS, cursor: null } };
+    return { success: true, result: { items: STUDIO_ROWS, cursor: null } };
+  }
+  if (path === '/api/channels/c1/content/summary') return { success: true, result: { counts: { all: 13, published: 9, scheduled: 1, drafts: 1, processing: 1, in_review: 0, not_approved: 1, failed: 0, needs_attention: ATTENTION_ROWS.length, duplicates: DUPLICATE_ROWS.length } } };
   if (/^\/api\/videos\/[^/]+\/comments$/.test(path)) return { success: true, result: { comments: COMMENTS, nextCursor: null, total: COMMENTS.length, sort: 'newest', commentSettings: 'on' } };
   if (/^\/api\/videos\/[^/]+$/.test(path)) return { ...VIDEOS[0], id: path.split('/').pop() };
   if (path === '/api/watch-history/settings') return { paused: false };
@@ -168,11 +191,17 @@ function answer(path) {
 }
 
 createServer((req, res) => {
-  const path = new URL(req.url, base).pathname;
+  const { pathname: path, searchParams } = new URL(req.url, base);
   const cors = { 'access-control-allow-origin': siteOrigin, 'access-control-allow-credentials': 'true', 'access-control-allow-headers': 'authorization, content-type, x-channel-id', 'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS', vary: 'Origin' };
   if (req.method === 'OPTIONS') { res.writeHead(204, cors); return res.end(); }
   if (path.startsWith('/thumb/')) { res.writeHead(200, { ...cors, 'content-type': 'image/svg+xml' }); return res.end(thumb(parseInt(path.slice(7), 10) || 1)); }
   if (path === '/__fixtures/reset') { resetFixtures(); res.writeHead(204, cors); return res.end(); }
+  if (path === '/__fixtures/features' && req.method === 'POST') {
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () => { FEATURES = body ? JSON.parse(body) : {}; res.writeHead(204, cors); res.end(); });
+    return;
+  }
   if (path === '/__fixtures/design-v2' && req.method === 'POST') {
     let body = '';
     req.on('data', (chunk) => { body += chunk; });
@@ -192,5 +221,5 @@ createServer((req, res) => {
     return res.end(JSON.stringify(fixture.body));
   }
   res.writeHead(200, { ...cors, 'content-type': 'application/json' });
-  res.end(JSON.stringify(answer(path)));
+  res.end(JSON.stringify(answer(path, searchParams)));
 }).listen(port, '127.0.0.1', () => console.log(`mock api on ${base}`));

@@ -1,4 +1,5 @@
 'use client';
+import { filterToggle } from '@/lib/studio/filter-state';
 
 /**
  * Studio → Content → Live (issue #771): the channel's live streams and the
@@ -151,7 +152,7 @@ export function LiveTab({ locale, channelId, role, offers = STREAMS_ONLY }: Prop
       {canManage && offers.streams && offers.premieres && (
         <div role="group" aria-label={text.apps.kindLabel} className="mb-4 flex flex-wrap gap-2" data-testid="studio-live-kind">
           {(['live', 'premiere'] as const).map((k) => (
-            <Button key={k} type="button" variant={kind === k ? 'default' : 'outline'} aria-pressed={kind === k} className="min-h-11" onClick={() => setKind(k)} data-testid={`studio-live-kind-${k}`}>
+            <Button key={k} type="button" variant="outline" {...filterToggle(kind === k, 'min-h-11')} onClick={() => setKind(k)} data-testid={`studio-live-kind-${k}`}>
               {k === 'live' ? text.newStream : text.apps.newPremiere}
             </Button>
           ))}

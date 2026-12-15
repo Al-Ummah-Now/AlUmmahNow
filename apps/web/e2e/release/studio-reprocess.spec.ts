@@ -1,6 +1,7 @@
 import { expect, type Browser, type BrowserContext, type Page, type TestInfo } from '@playwright/test';
 import { onLocalStack, test } from './builders';
 import { CONTROL, internal, readSettings, removeChannelOverride, writeSettings } from './media-providers';
+import { openStudioStatus, pickStudioStatus } from './studio';
 import { target } from './targets';
 import { apiFetch, expectHydrated, signInAgain, type WebUser } from './web-session';
 
@@ -175,7 +176,7 @@ test('recover a failed video from Studio, honor retry limits, and queue the rest
     const admin = await internal('/retry', { method: 'POST', body: JSON.stringify({ ids: [first.id], onlyFailed: true }) });
     expect(await admin.json()).toMatchObject({ result: { results: [{ videoId: first.id, queued: true }] } });
     await expect(rowFor(page, first.title)).toHaveCount(0, { timeout: 30_000 });
-    await expect(page.getByTestId('studio-status-failed')).toHaveText('Failed (2)');
+    await expect(await openStudioStatus(page, 'failed')).toHaveText('Failed (2)');
     await page.getByTestId('studio-status-processing').click();
     const queued = rowFor(page, first.title);
     await expect(queued.getByTestId('studio-video-transcode')).toHaveText(failedText.queued);
@@ -228,7 +229,7 @@ test('recover a failed video from Studio, honor retry limits, and queue the rest
     await expect(rowFor(page, missing.title)).toBeVisible();
     const succeeded = await fetch(`${CONTROL}/__fake/media/transcode/${second.id}`, { method: 'POST' });
     expect(succeeded.ok, await succeeded.clone().text()).toBe(true);
-    await page.getByTestId('studio-status-published').click();
+    await pickStudioStatus(page, 'published');
     await expect(rowFor(page, second.title)).toBeVisible();
     const staffRetry = await internal('/retry', { method: 'POST', body: JSON.stringify(flaggedRetry?.body) });
     expect(await staffRetry.json()).toMatchObject({ result: { results: [{ videoId: first.id, queued: true }] } });

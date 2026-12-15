@@ -1,6 +1,6 @@
 /** Shared helpers for the Studio release specs. */
 import { expect, test } from '@playwright/test';
-import { apiFetch, createProfile, menuTrigger, signUpOnWeb, type Locale, type WebUser } from './web-session';
+import { apiFetch, createProfile, expectHydrated, menuTrigger, signUpOnWeb, type Locale, type WebUser } from './web-session';
 import { target } from './targets';
 import { grantCreatorTier } from './creator-tier';
 import type { Page } from '@playwright/test';
@@ -64,4 +64,39 @@ export async function studioDraftRecord(user: WebUser, channelId: string, title:
   const id = (JSON.parse(text) as { result?: { videoId?: string } }).result?.videoId;
   expect(id, 'upload initiate returned no video id').toBeTruthy();
   return id as string;
+}
+
+/**
+ * Studio Videos' one filter bar (2026-12-15, docs/studio/VIDEO-FILTERS.md): one Filter menu holds the
+ * status (All by default) and every filter; the bar's data-status is the list shown. Waits for
+ * hydration first: a click before React attaches the menu is lost (WebKit).
+ */
+export function studioStatusMenu(page: Page) {
+  return page.getByTestId('studio-videos-filter-bar');
+}
+
+/** Opens Filter → Status and returns one status item (it shows its count). */
+export async function openStudioStatus(page: Page, status: string) {
+  const filter = page.getByTestId('studio-filter-add');
+  await expectHydrated(filter);
+  await filter.click();
+  await page.getByTestId('studio-filter-status').click();
+  return page.getByTestId(`studio-status-${status}`);
+}
+
+/** Shows one status (picking the one already shown would turn it off, so it is skipped). */
+export async function pickStudioStatus(page: Page, status: string): Promise<void> {
+  const bar = studioStatusMenu(page);
+  await expectHydrated(page.getByTestId('studio-filter-add'));
+  if ((await bar.getAttribute('data-status')) === status) return;
+  await (await openStudioStatus(page, status)).click();
+  await expect(bar).toHaveAttribute('data-status', status);
+}
+
+/** Adds the "Has title suggestion" filter from the Filter menu. */
+export async function addTitleSuggestionFilter(page: Page): Promise<void> {
+  const add = page.getByTestId('studio-filter-add');
+  await expectHydrated(add);
+  await add.click();
+  await page.getByTestId('studio-has-caption-title').click();
 }

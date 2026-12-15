@@ -8,14 +8,19 @@ export const MAX_BULK_SELECTION = 50;
 /** Edit runs in batches (PATCH /api/videos/bulk), so it takes a larger selection. */
 export const MAX_BULK_EDIT_SELECTION = 500;
 
-/** 'deleted' is Recently deleted (soft deletes, restorable for 30 days). */
-const STATUSES = ['published', 'scheduled', 'drafts', 'processing', 'in_review', 'not_approved', 'failed', 'deleted'] as const;
+/**
+ * 'deleted' is Recently deleted (soft deletes, restorable for 30 days). 'needs_attention' is every
+ * video with a problem the creator can act on, whatever its own status (shared-types studio-attention.ts).
+ */
+const STATUSES = ['all', 'published', 'scheduled', 'drafts', 'processing', 'in_review', 'not_approved', 'failed', 'needs_attention', 'deleted'] as const;
 
-export type VideosStatus = StudioVideoStatus | 'deleted';
-const SORTS = ['newest', 'oldest', 'views', 'title'] as const;
-const VISIBILITY = ['all', 'public', 'private'] as const;
-const TYPES = ['all', 'videos', 'shorts'] as const;
-const DURATIONS = ['all', 'short', 'medium', 'long'] as const;
+export type VideosStatus = 'all' | StudioVideoStatus | 'deleted' | 'needs_attention';
+export const SORTS = ['newest', 'oldest', 'views', 'title'] as const;
+export const VISIBILITY = ['all', 'public', 'private'] as const;
+export const TYPES = ['all', 'videos', 'shorts'] as const;
+export const DURATIONS = ['all', 'short', 'medium', 'long'] as const;
+/** Uploaded within the last N days (api-videos UPLOADED_WITHIN_DAYS) */
+export const UPLOADED = ['all', '7d', '30d', '90d', '365d'] as const;
 const VIEWS = ['list', 'calendar'] as const;
 const CALENDAR_VIEWS = ['month', 'week', 'day'] as const;
 
@@ -26,9 +31,12 @@ export interface VideosQuery {
   visibility: (typeof VISIBILITY)[number];
   type: (typeof TYPES)[number];
   duration: (typeof DURATIONS)[number];
+  uploaded: (typeof UPLOADED)[number];
   category: string;
   language: string;
   hasTitleSuggestion?: 'true' | undefined;
+  /** Only videos with an open duplicate group (api-videos duplicates=true) */
+  duplicates?: 'true' | undefined;
   view: (typeof VIEWS)[number];
   calendarView: (typeof CALENDAR_VIEWS)[number];
 }
@@ -45,9 +53,11 @@ export function parseVideosQuery(params: URLSearchParams): VideosQuery {
     visibility: oneOf(params.get('visibility'), VISIBILITY),
     type: oneOf(params.get('type'), TYPES),
     duration: oneOf(params.get('duration'), DURATIONS),
+    uploaded: oneOf(params.get('uploaded'), UPLOADED),
     category: params.get('category') ?? '',
     language: params.get('language') ?? '',
     ...(params.get('hasTitleSuggestion') === 'true' ? { hasTitleSuggestion: 'true' as const } : {}),
+    ...(params.get('duplicates') === 'true' ? { duplicates: 'true' as const } : {}),
     view: oneOf(params.get('view'), VIEWS),
     calendarView: oneOf(params.get('calendarView'), CALENDAR_VIEWS),
   };
@@ -62,6 +72,7 @@ export function videosQueryString(query: VideosQuery): string {
     if (value !== undefined && value !== DEFAULTS[key]) params.set(key, value);
   }
   if (query.hasTitleSuggestion) params.set('hasTitleSuggestion', query.hasTitleSuggestion);
+  if (query.duplicates) params.set('duplicates', query.duplicates);
   return params.toString();
 }
 
@@ -99,8 +110,11 @@ export function rowActions(status: VideosStatus, role: StudioRole, isPublic = fa
       return [...edit, ...remove];
     case 'not_approved':
       return [...edit, ...(can(role, 'video.edit') ? ['resubmit' as const, ...(appealUsed ? [] : ['appeal' as const])] : []), ...remove];
+    // Restore and Delete permanently live in Recently deleted's own rows. All and Needs attention are
+    // not statuses of their own: VideosTab passes each row's studioStatus instead.
     case 'deleted':
-      // Restore and Delete permanently live in Recently deleted's own rows
+    case 'all':
+    case 'needs_attention':
       return [];
   }
 }

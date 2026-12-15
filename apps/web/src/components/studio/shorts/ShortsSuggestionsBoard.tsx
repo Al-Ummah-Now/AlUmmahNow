@@ -1,4 +1,5 @@
 'use client';
+import { filterToggle } from '@/lib/studio/filter-state';
 
 /**
  * Studio → Content → Short suggestions (wiki AUN-SHORTS-SUGGEST §9.3–§9.4): the channel's suggested
@@ -53,13 +54,9 @@ function Chips<T extends string>({ label, value, options, labels, onChange, test
         <button
           key={option}
           type="button"
-          aria-pressed={value === option}
+          {...filterToggle(value === option, 'min-h-11 rounded-full border border-border bg-background px-3 text-sm text-foreground hover:bg-muted')}
           onClick={() => onChange(option)}
           data-testid={`${testId}-${option}`}
-          className={cn(
-            'min-h-11 rounded-full border px-3 text-sm',
-            value === option ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background text-foreground hover:bg-muted',
-          )}
         >
           {labels[option]}
         </button>

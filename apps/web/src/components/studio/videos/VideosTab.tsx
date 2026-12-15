@@ -6,6 +6,9 @@ import { captionTitleText } from '@/lib/caption-title-text';
 import { refreshFeatures, useFeatures } from '@/hooks/useFeatures';
 import { useVideoCategories } from '@/hooks/useVideoCategories';
 import { pickerCategories } from '@/lib/api/categories';
+import { activeVideoFilterCount, clearAllVideoFilters } from '@/lib/studio/filter-state';
+import { VideosFilterBar } from './VideosFilterBar';
+import { attentionHref } from '@/lib/studio/attention';
 import { copyText } from '@/lib/share/copy';
 import { shareLink } from '@/lib/share/short-link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -13,9 +16,9 @@ import dynamic from 'next/dynamic';
 import Image from 'next/image';
 import Link from '@/components/common/AppLink';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { MoreVertical, UploadCloud } from 'lucide-react';
+import { AlertTriangle, MoreVertical, UploadCloud } from 'lucide-react';
 import type { View } from 'react-big-calendar';
-import { BULK_CAPTION_TITLE_LIMIT, hasOnlyPlaceholderTitles, type CreatorReviewView, type StudioReprocessOutcome, type StudioVideoStatus, dateTimeFormat, numberFormat, fillTemplate, DURATION_FILTER_MINUTES, formatNumber } from '@al-ummah/shared-types';
+import { BULK_CAPTION_TITLE_LIMIT, hasOnlyPlaceholderTitles, type CreatorReviewView, type StudioReprocessOutcome, type StudioVideoStatus, dateTimeFormat, numberFormat, fillTemplate, formatNumber } from '@al-ummah/shared-types';
 import { BulkEditPanel, type BulkPanelVideo } from '@/components/bulkEdit/BulkEditPanel';
 import { useChannelPlaylists } from '@/hooks/useChannelPlaylists';
 import { useMultiAccount } from '@/hooks/useMultiAccount';
@@ -29,7 +32,6 @@ import AddToPlaylistDialog from '@/components/playlists/AddToPlaylistDialog';
 import { toPicked } from '@/components/playlists/VideoPicker';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useCreatorTermsPrompt } from '@/components/legal/useCreatorTermsPrompt';
@@ -58,10 +60,8 @@ const ScheduledVideoCalendar = dynamic(
   { ssr: false },
 );
 
-const STATUSES: StudioVideoStatus[] = ['published', 'scheduled', 'drafts', 'processing', 'in_review', 'not_approved', 'failed'];
 const PAGE = 30;
 const CALENDAR_PAGE = 100;
-const selectClass = 'min-h-11 rounded-md border border-input bg-background px-2 text-sm text-foreground';
 
 interface Props {
   locale: string;
@@ -87,7 +87,6 @@ export function VideosTab({ locale, channelId, role }: Props) {
   const [notice, setNotice] = useState('');
   const [reprocessBusy, setReprocessBusy] = useState(false);
   const [confirmReprocess, setConfirmReprocess] = useState(false);
-  const [showMobileFilters, setShowMobileFilters] = useState(false);
   const terms = useCreatorTermsPrompt<{ work: () => Promise<unknown>; success: string }>(({ work, success }) => run(work, success));
   const [pendingDelete, setPendingDelete] = useState<Pending>(null);
   const [bulkEditOpen, setBulkEditOpen] = useState(false);
@@ -108,6 +107,11 @@ export function VideosTab({ locale, channelId, role }: Props) {
 
   const showingCalendar = query.status === 'scheduled' && query.view === 'calendar';
   const showingDeleted = query.status === 'deleted';
+  const attentionView = query.status === 'needs_attention';
+  /** All and Needs attention mix statuses: each row shows and acts as its own */
+  const mixedView = attentionView || query.status === 'all';
+  /** Rows list their reasons where the list is about problems: Needs attention and Has duplicates */
+  const showReasons = attentionView || !!query.duplicates;
   const recoveryTab = query.status === 'failed' || query.status === 'processing';
 
   // Rows and counts from the API, cached (lib/studio/content-client.ts): a return to the
@@ -354,10 +358,10 @@ export function VideosTab({ locale, channelId, role }: Props) {
     return null;
   };
 
-  const filtered = Boolean(query.hasTitleSuggestion || query.q || query.category || query.language || query.visibility !== 'all' || query.type !== 'all' || query.duration !== 'all');
+  const filtered = Boolean(query.q) || activeVideoFilterCount(query) > 0;
   const clearFilters = () => {
     setSearch('');
-    update({ q: '', category: '', hasTitleSuggestion: undefined, language: '', visibility: 'all', type: 'all', duration: 'all' });
+    update(clearAllVideoFilters());
   };
   const dateFormat = dateTimeFormat(locale, { dateStyle: 'medium' });
   const numberFmt = numberFormat(locale);
@@ -374,101 +378,28 @@ export function VideosTab({ locale, channelId, role }: Props) {
         {terms.reviewLink('studio-videos-review-terms')}
       </div>
 
-      <div role="group" aria-label={text.statusLabel} className="mb-4 flex flex-wrap gap-2">
-        {STATUSES.map((status) => (
-          <Button
-            key={status}
-            variant={query.status === status ? 'default' : 'outline'}
-            aria-pressed={query.status === status}
-            onClick={() => update({ status })}
-            data-testid={`studio-status-${status}`}
-            className="min-h-11 whitespace-nowrap"
-          >
-            {text.statuses[status]}{counts ? ` (${numberFmt.format(counts[status])})` : ''}
-          </Button>
-        ))}
-        {canBulkDelete && (
-          <Button
-            variant={showingDeleted ? 'default' : 'outline'}
-            aria-pressed={showingDeleted}
-            onClick={() => update({ status: 'deleted' })}
-            data-testid="studio-status-deleted"
-            className="min-h-11 whitespace-nowrap"
-          >
-            {text.trash.tab}
-          </Button>
-        )}
-      </div>
+      <VideosFilterBar
+        locale={locale}
+        query={query}
+        update={update}
+        counts={counts}
+        search={search}
+        onSearch={setSearch}
+        categories={pickerCategories(allCategories, query.category).map((category) => ({ value: category.value, label: category.label[locale === 'ar' ? 'ar' : 'en'] }))}
+        canSeeTrash={canBulkDelete}
+        canFilterTitleSuggestion={canBulkEdit && !showingCalendar}
+      />
 
       {showingDeleted ? (
         <DeletedVideos locale={locale} channelId={channelId} onChanged={() => void load()} />
       ) : (
       <>
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Input
-          type="search"
-          // auto only once there is text: an empty box follows the page, so the Arabic placeholder
-          // sits at the start (right), not on the left (auto resolves an empty value to left to right)
-          dir={search ? 'auto' : undefined}
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder={text.searchPlaceholder}
-          aria-label={text.searchPlaceholder}
-          data-testid="studio-videos-search"
-          className="min-h-11 w-full md:w-64"
-        />
-        {recoveryTab && (
-          <Button variant="outline" className="min-h-11 md:hidden" aria-expanded={showMobileFilters} aria-controls="studio-video-filters"
-            onClick={() => setShowMobileFilters((shown) => !shown)}>
-            {text.filters.expand}
-          </Button>
-        )}
-        <div id="studio-video-filters" className={recoveryTab && !showMobileFilters ? 'hidden md:contents' : 'contents'}>
-          <select aria-label={text.filters.visibility} className={selectClass} value={query.visibility} onChange={(e) => update({ visibility: e.target.value as VideosQuery['visibility'] })}>
-            <option value="all">{text.filters.visibility}: {text.filters.any}</option>
-            <option value="public">{text.filters.public}</option>
-            <option value="private">{text.filters.private}</option>
-          </select>
-          <select aria-label={text.filters.type} className={selectClass} value={query.type} onChange={(e) => update({ type: e.target.value as VideosQuery['type'] })}>
-            <option value="all">{text.filters.type}: {text.filters.any}</option>
-            <option value="videos">{text.filters.videos}</option>
-            <option value="shorts">{text.filters.shorts}</option>
-          </select>
-          <select aria-label={text.filters.duration} className={selectClass} value={query.duration} onChange={(e) => update({ duration: e.target.value as VideosQuery['duration'] })}>
-            <option value="all">{text.filters.duration}: {text.filters.any}</option>
-            <option value="short">{fillTemplate(locale, text.filters.short, { max: DURATION_FILTER_MINUTES.medium })}</option>
-            <option value="medium">{fillTemplate(locale, text.filters.medium, { min: DURATION_FILTER_MINUTES.medium, max: DURATION_FILTER_MINUTES.long })}</option>
-            <option value="long">{fillTemplate(locale, text.filters.long, { min: DURATION_FILTER_MINUTES.long })}</option>
-          </select>
-          <select aria-label={text.filters.category} className={selectClass} value={query.category} onChange={(e) => update({ category: e.target.value })}>
-            <option value="">{text.filters.category}: {text.filters.any}</option>
-            {pickerCategories(allCategories, query.category).map((category) => (
-              <option key={category.value} value={category.value}>{category.label[locale === 'ar' ? 'ar' : 'en']}</option>
-            ))}
-          </select>
-          <select aria-label={text.filters.language} className={selectClass} value={query.language} onChange={(e) => update({ language: e.target.value })}>
-            <option value="">{text.filters.language}: {text.filters.any}</option>
-            <option value="ar">العربية</option>
-            <option value="en">English</option>
-            <option value="ur">اردو</option>
-            <option value="fr">Français</option>
-          </select>
-          <select aria-label={text.filters.sort} className={selectClass} value={query.sort} onChange={(e) => update({ sort: e.target.value as VideosQuery['sort'] })}>
-            {(['newest', 'oldest', 'views', 'title'] as const).map((sort) => (
-              <option key={sort} value={sort}>{text.filters[sort]}</option>
-            ))}
-          </select>
-          {canBulkEdit && !showingCalendar && (
-            <Button variant="outline" aria-pressed={!!query.hasTitleSuggestion} className="min-h-11" data-testid="studio-has-caption-title"
-              onClick={() => update({ hasTitleSuggestion: query.hasTitleSuggestion ? undefined : 'true' })}>{captionText.filter}</Button>
-          )}
-          {canBulkEdit && !showingCalendar && (
-            <Button variant="outline" className="min-h-11" disabled={selectingAll} data-testid="studio-select-caption-titles"
-              onClick={() => void selectAllMatching(true)}>{selectingAll ? captionText.loading : captionText.select}</Button>
-          )}
-          {filtered && <Button variant="ghost" onClick={clearFilters} className="min-h-11">{text.filters.clear}</Button>}
+      {canBulkEdit && !showingCalendar && query.hasTitleSuggestion && (
+        <div className="mb-4">
+          <Button variant="outline" className="min-h-11" disabled={selectingAll} data-testid="studio-select-caption-titles"
+            onClick={() => void selectAllMatching(true)}>{selectingAll ? captionText.loading : captionText.select}</Button>
         </div>
-      </div>
+      )}
 
       {query.status === 'scheduled' && (
         <div className="mb-4 space-y-3">
@@ -530,14 +461,14 @@ export function VideosTab({ locale, channelId, role }: Props) {
       ) : items.length === 0 ? (
         <div className="py-12 text-center" data-testid="studio-videos-empty">
           <p className="mb-3 text-muted-foreground">
-            {filtered ? text.empty.filtered : query.status === 'scheduled' && !uploadOn ? text.empty.scheduledNoUpload : text.empty[query.status as StudioVideoStatus]}
+            {filtered ? text.empty.filtered : query.status === 'scheduled' && !uploadOn ? text.empty.scheduledNoUpload : text.empty[query.status as StudioVideoStatus | 'all' | 'needs_attention']}
           </p>
           {filtered ? (
             <div className="flex flex-wrap justify-center gap-2">
               {cursor && <Button variant="outline" onClick={() => void load(cursor)}>{text.loadMore}</Button>}
               <Button variant="outline" onClick={clearFilters}>{text.filters.clear}</Button>
             </div>
-          ) : query.status === 'published' && uploadOn && can(role, 'video.upload') ? (
+          ) : (query.status === 'published' || query.status === 'all') && uploadOn && can(role, 'video.upload') ? (
             <Button asChild>
               <Link href={studioUploadHref(locale, channelId)}>
                 <UploadCloud aria-hidden="true" className="me-2 h-4 w-4" />
@@ -573,13 +504,15 @@ export function VideosTab({ locale, channelId, role }: Props) {
             </thead>
             <tbody className="block md:table-row-group">
               {items.map((video) => {
-                const actions = rowActions(query.status, role, video.isPublic !== false, video.failureKind ?? null, (video as StudioVideo & { review?: CreatorReviewView }).review?.appealUsed === true, uploadOn, !!video.premiere, video.processingFailure?.recovery);
-                const issue = query.status === 'failed'
+                // All and Needs attention mix statuses: each row acts as the list its own status lives in
+                const rowStatus = mixedView ? video.studioStatus : query.status;
+                const actions = rowActions(rowStatus, role, video.isPublic !== false, video.failureKind ?? null, (video as StudioVideo & { review?: CreatorReviewView }).review?.appealUsed === true, uploadOn, !!video.premiere, video.processingFailure?.recovery);
+                const issue = rowStatus === 'failed'
                   ? (video.processingFailure ? text.reprocess.reasons[video.processingFailure.reason] : uploadIssueText(video, t.upload.issue))
                   : null;
                 const menuActions = actions.filter((action) => action !== 'processAgain' && action !== 'retryUpload');
                 const edit = actionHref('edit', video);
-                const shown = video.scheduledPublishDate && query.status === 'scheduled' ? video.scheduledPublishDate : video.dateCreated;
+                const shown = video.scheduledPublishDate && rowStatus === 'scheduled' ? video.scheduledPublishDate : video.dateCreated;
                 return (
                   <tr key={video.id} data-testid="studio-video-row" className="mb-3 block rounded-md border border-border p-2 md:mb-0 md:table-row md:rounded-none md:border-0 md:border-b md:p-0">
                     <td className="block md:table-cell md:p-2">
@@ -605,6 +538,7 @@ export function VideosTab({ locale, channelId, role }: Props) {
                             <span dir="auto" className="line-clamp-2 w-fit max-w-full font-medium text-foreground [overflow-wrap:anywhere]" data-testid="studio-video-title">{studioVideoTitle(video, locale)}</span>
                           )}
                           <span className="mt-1 flex flex-wrap gap-1 text-xs text-muted-foreground">
+                            {mixedView && <span className="rounded bg-muted px-1" data-testid="studio-video-status">{text.statuses[video.studioStatus]}</span>}
                             {video.premiere && <Link href={studioLiveHref(locale, channelId, video.premiere.streamId)} className="rounded bg-muted px-1 underline" data-testid="studio-video-premiere">{video.premiere.startsAt ? t.studio.live.apps.premiereOn.replace('{date}', dateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(video.premiere.startsAt))) : t.studio.live.apps.premiere}</Link>}
                             {!video.premiere && video.isPublic === false && <span className="rounded bg-muted px-1" data-testid="studio-video-visibility">{video.isUnlisted ? text.badges.unlisted : text.badges.private}</span>}
                             {video.isLive && <span className="rounded bg-muted px-1">{text.badges.live}</span>}
@@ -613,8 +547,21 @@ export function VideosTab({ locale, channelId, role }: Props) {
                           {actions.includes('edit') && video.captionTitleReady && (
                             <span className="mt-1 block text-xs text-muted-foreground" data-testid="studio-title-ready">{hasOnlyPlaceholderTitles(video.title, video.titleLocalized) ? captionTitleText(locale).ready : captionText.bulkReady}</span>
                           )}
+                          {showReasons && video.attention && video.attention.length > 0 && (
+                            <ul aria-label={text.attention.label} className="mt-1.5 flex flex-wrap gap-1.5" data-testid="studio-video-attention">
+                              {video.attention.map((reason) => (
+                                <li key={reason}>
+                                  <Link href={attentionHref(reason, locale, channelId, video.id, video.duplicateGroupId)} data-reason={reason}
+                                    className="inline-flex min-h-6 items-center gap-1 rounded-full border border-[var(--fanous-color-primary-edge)] bg-[var(--m-control)] px-2 text-xs font-medium text-foreground hover:underline">
+                                    <AlertTriangle aria-hidden className="size-3.5 shrink-0" />
+                                    {text.attention[reason]}
+                                  </Link>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
                           {issue && <span className="mt-1 block max-w-md text-xs text-muted-foreground" data-testid="studio-video-issue">{issue}</span>}
-                          {query.status === 'processing' && video.studioTranscode && (
+                          {rowStatus === 'processing' && video.studioTranscode && (
                             <span className="mt-1 block text-xs text-muted-foreground" data-testid="studio-video-transcode">
                               {text.reprocess[video.studioTranscode]}
                             </span>
@@ -623,7 +570,7 @@ export function VideosTab({ locale, channelId, role }: Props) {
                         </div>
                       </div>
                     </td>
-                    <td className="block text-sm text-muted-foreground md:table-cell md:p-2">{video.scheduledPublishDate && query.status === 'scheduled' ? dateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(shown)) : dateFormat.format(new Date(shown))}</td>
+                    <td className="block text-sm text-muted-foreground md:table-cell md:p-2">{video.scheduledPublishDate && rowStatus === 'scheduled' ? dateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(shown)) : dateFormat.format(new Date(shown))}</td>
                     <td className="inline-block pe-3 text-sm md:table-cell md:p-2 md:text-end"><span className="md:sr-only">{text.columns.views}: </span>{numberFmt.format(video.views ?? 0)}</td>
                     <td className="inline-block pe-3 text-sm md:table-cell md:p-2 md:text-end"><span className="md:sr-only">{text.columns.comments}: </span>{numberFmt.format(video.commentsCount ?? 0)}</td>
                     <td className="inline-block pe-3 text-sm md:table-cell md:p-2 md:text-end"><span className="md:sr-only">{text.columns.likes}: </span>{numberFmt.format(video.likesCount ?? 0)}</td>

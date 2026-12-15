@@ -43,6 +43,10 @@ import {
   projectOwnership,
   STUDIO_VIDEO_STATUSES,
   StudioVideoStatus,
+  OWNERSHIP_ADMIN_COLS_VERSION,
+  NEEDS_ATTENTION_STATUS,
+  ATTENTION_BITS,
+  STUDIO_STUCK_AFTER_MS,
   INDEX_REPAIRS_TABLE,
   indexRepairStatement,
   ownershipObjectKey,
@@ -1373,9 +1377,25 @@ export async function ownershipStats(db: SearchDb): Promise<Record<OwnershipKind
 // Studio Videos tab
 // ---------------------------------------------------------------------------
 
+/**
+ * A Studio Videos list: every video of the channel ('all', owner 2026-12-15: the creator could never
+ * see all their videos at once), one status, or every video that needs attention (studio-attention.ts).
+ */
+export const ALL_CONTENT_STATUS = 'all' as const;
+export type ChannelContentView = typeof ALL_CONTENT_STATUS | StudioVideoStatus | typeof NEEDS_ATTENTION_STATUS;
+
+/** "Uploaded" filter: within the last N days (created_at: published, else uploaded). */
+export const UPLOADED_WITHIN_DAYS = { '7d': 7, '30d': 30, '90d': 90, '365d': 365 } as const;
+export type UploadedWithin = 'all' | keyof typeof UPLOADED_WITHIN_DAYS;
+
 export interface ChannelContentQuery {
   channelId: string;
-  status: StudioVideoStatus;
+  status: ChannelContentView;
+  uploaded?: UploadedWithin;
+  /** Only videos with an open duplicate group in the channel's Studio scope (the DUP epic's tables, via attention_ext) */
+  duplicates?: boolean;
+  /** Clock for "stuck" and "uploaded" (tests pass one) */
+  now?: number;
   q?: string;
   visibility?: 'all' | 'public' | 'private';
   type?: 'all' | 'videos' | 'shorts';
@@ -1398,40 +1418,122 @@ const CONTENT_ORDER: Record<NonNullable<ChannelContentQuery['sort']>, string> = 
 const MEDIUM_MIN_SECONDS = 240;
 const LONG_MIN_SECONDS = 1200;
 
-/** Ids of one page of a channel's videos in a status, or null while the index isn't usable. */
+/**
+ * The rows that need attention in a channel: flagged ones (the partial index
+ * idx_content_ownership_attention, named with INDEXED BY so a large channel reads only its flagged
+ * rows; its WHERE must imply the index's) and processing ones started
+ * before the stuck cut-off (idx_content_ownership_channel_status).
+ */
+const ATTENTION_FLAGGED = `kind = 'video' AND channel_id = ? AND is_deleted = 0 AND (attention <> 0 OR attention_ext <> 0)`;
+/** attention_ext's duplicate bit (triggers keep it current from duplicate_groups / _members / pair decisions) */
+const HAS_DUPLICATES = `(attention_ext & ${ATTENTION_BITS.duplicate}) <> 0`;
+const ATTENTION_STUCK = `kind = 'video' AND channel_id = ? AND is_deleted = 0 AND studio_status = 'processing' AND processing_since < ?`;
+
+/** The filters every view shares, as SQL terms and their values (the status/attention part apart). */
+function contentFilters(query: ChannelContentQuery, now: number): { where: string[]; values: unknown[] } {
+  const where: string[] = [];
+  const values: unknown[] = [];
+  if (query.q) { where.push('instr(lower(admin_title), ?) > 0'); values.push(query.q.toLowerCase()); }
+  if (query.visibility === 'public') where.push('is_public = 1');
+  if (query.visibility === 'private') where.push('is_public = 0');
+  // The one Short rule (video-format.ts), as the is_short column holds it
+  if (query.type === 'shorts') where.push('is_short = 1');
+  if (query.type === 'videos') where.push('is_short = 0');
+  if (query.duration === 'short') { where.push('duration < ?'); values.push(MEDIUM_MIN_SECONDS); }
+  if (query.duration === 'medium') { where.push('duration >= ? AND duration <= ?'); values.push(MEDIUM_MIN_SECONDS, LONG_MIN_SECONDS); }
+  if (query.duration === 'long') { where.push('duration > ?'); values.push(LONG_MIN_SECONDS); }
+  if (query.category) { where.push('category = ?'); values.push(query.category); }
+  if (query.language) { where.push('language = ?'); values.push(query.language); }
+  if (query.duplicates) where.push(HAS_DUPLICATES);
+  if (query.uploaded && query.uploaded !== 'all') { where.push('created_at >= ?'); values.push(now - UPLOADED_WITHIN_DAYS[query.uploaded] * 86_400_000); }
+  return { where, values };
+}
+
+/** Ids of one page of a channel's videos in a view, or null while the index isn't usable. */
 export function channelContentIds(env: OwnershipEnv, query: ChannelContentQuery): Promise<IndexRead<string[]> | null> {
   return fromIndex(env, 'video', async db => {
-    const where = [`kind = 'video'`, 'channel_id = ?', 'is_deleted = 0', 'studio_status = ?'];
-    const values: unknown[] = [query.channelId, query.status];
-    if (query.q) { where.push('instr(lower(admin_title), ?) > 0'); values.push(query.q.toLowerCase()); }
-    if (query.visibility === 'public') where.push('is_public = 1');
-    if (query.visibility === 'private') where.push('is_public = 0');
-    // The one Short rule (video-format.ts), as the is_short column holds it
-    if (query.type === 'shorts') where.push('is_short = 1');
-    if (query.type === 'videos') where.push('is_short = 0');
-    if (query.duration === 'short') { where.push('duration < ?'); values.push(MEDIUM_MIN_SECONDS); }
-    if (query.duration === 'medium') { where.push('duration >= ? AND duration <= ?'); values.push(MEDIUM_MIN_SECONDS, LONG_MIN_SECONDS); }
-    if (query.duration === 'long') { where.push('duration > ?'); values.push(LONG_MIN_SECONDS); }
-    if (query.category) { where.push('category = ?'); values.push(query.category); }
-    if (query.language) { where.push('language = ?'); values.push(query.language); }
+    const now = query.now ?? Date.now();
+    const filters = contentFilters(query, now);
+    const order = CONTENT_ORDER[query.sort ?? 'newest'];
+    if (query.status === NEEDS_ATTENTION_STATUS) {
+      // Two indexed branches; UNION drops a row that is both flagged and stuck
+      const extra = filters.where.map(term => ` AND ${term}`).join('');
+      const { results } = await db.prepare(
+        `SELECT id FROM (
+           SELECT id, created_at, views, admin_title FROM ${OWNERSHIP_TABLE} INDEXED BY idx_content_ownership_attention WHERE ${ATTENTION_FLAGGED}${extra}
+           UNION SELECT id, created_at, views, admin_title FROM ${OWNERSHIP_TABLE} WHERE ${ATTENTION_STUCK}${extra}
+         ) ORDER BY ${order} LIMIT ? OFFSET ?`,
+      ).bind(query.channelId, ...filters.values, query.channelId, now - STUDIO_STUCK_AFTER_MS, ...filters.values, query.limit, query.offset).all<{ id: string }>();
+      return (results ?? []).map(r => r.id);
+    }
+    // All: every video of the channel that is not deleted (Recently deleted has its own list)
+    const all = query.status === ALL_CONTENT_STATUS;
+    const where = [`kind = 'video'`, 'channel_id = ?', 'is_deleted = 0', ...(all ? [] : ['studio_status = ?']), ...filters.where];
     const { results } = await db.prepare(
-      `SELECT id FROM ${OWNERSHIP_TABLE} WHERE ${where.join(' AND ')} ORDER BY ${CONTENT_ORDER[query.sort ?? 'newest']} LIMIT ? OFFSET ?`,
-    ).bind(...values, query.limit, query.offset).all<{ id: string }>();
+      `SELECT id FROM ${OWNERSHIP_TABLE} WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ? OFFSET ?`,
+    ).bind(query.channelId, ...(all ? [] : [query.status]), ...filters.values, query.limit, query.offset).all<{ id: string }>();
     return (results ?? []).map(r => r.id);
   });
 }
 
-/** Videos per status in a channel, zero for empty ones (complete: false while the index is being healed), or null when D1 can't be read. */
-export function channelContentCounts(env: OwnershipEnv, channelId: string): Promise<IndexRead<Record<StudioVideoStatus, number>> | null> {
+/** The summary's keys: each status, needs_attention, and duplicates (videos with an open duplicate group, any status). */
+export type ChannelContentCountKey = ChannelContentView | 'duplicates';
+
+/** Videos per status in a channel, how many need attention and how many have duplicates; zero for empty ones (complete: false while the index is being healed), or null when D1 can't be read. */
+export function channelContentCounts(env: OwnershipEnv, channelId: string, now = Date.now()): Promise<IndexRead<Record<ChannelContentCountKey, number>> | null> {
   return fromIndex(env, 'video', async db => {
-    const { results } = await db.prepare(
-      `SELECT studio_status AS status, COUNT(*) AS total FROM ${OWNERSHIP_TABLE}
-       WHERE kind = 'video' AND channel_id = ? AND is_deleted = 0 GROUP BY studio_status`,
-    ).bind(channelId).all<{ status: StudioVideoStatus; total: number }>();
-    const counts = Object.fromEntries(STUDIO_VIDEO_STATUSES.map(status => [status, 0])) as Record<StudioVideoStatus, number>;
-    for (const row of results ?? []) if (row.status in counts) counts[row.status] = row.total;
+    const [statuses, attention, duplicates] = await Promise.all([
+      db.prepare(
+        `SELECT studio_status AS status, COUNT(*) AS total FROM ${OWNERSHIP_TABLE}
+         WHERE kind = 'video' AND channel_id = ? AND is_deleted = 0 GROUP BY studio_status`,
+      ).bind(channelId).all<{ status: StudioVideoStatus; total: number }>(),
+      db.prepare(
+        `SELECT COUNT(*) AS total FROM (SELECT id FROM ${OWNERSHIP_TABLE} INDEXED BY idx_content_ownership_attention WHERE ${ATTENTION_FLAGGED}
+           UNION SELECT id FROM ${OWNERSHIP_TABLE} WHERE ${ATTENTION_STUCK})`,
+      ).bind(channelId, channelId, now - STUDIO_STUCK_AFTER_MS).first<{ total: number }>(),
+      db.prepare(
+        `SELECT COUNT(*) AS total FROM ${OWNERSHIP_TABLE} INDEXED BY idx_content_ownership_attention WHERE ${ATTENTION_FLAGGED} AND ${HAS_DUPLICATES}`,
+      ).bind(channelId).first<{ total: number }>(),
+    ]);
+    const counts = Object.fromEntries([ALL_CONTENT_STATUS, ...STUDIO_VIDEO_STATUSES, NEEDS_ATTENTION_STATUS, 'duplicates'].map(key => [key, 0])) as Record<ChannelContentCountKey, number>;
+    for (const row of statuses.results ?? []) {
+      if (row.status in counts) counts[row.status] = row.total;
+      // All counts every video that is not deleted, whatever its status
+      counts[ALL_CONTENT_STATUS] += Number(row.total) || 0;
+    }
+    counts[NEEDS_ATTENTION_STATUS] = Number(attention?.total) || 0;
+    counts.duplicates = Number(duplicates?.total) || 0;
     return counts;
   });
+}
+
+/** The attention columns of these videos' rows (the list's reason chips read them with the object). */
+export async function channelContentAttention(env: OwnershipEnv, ids: string[]): Promise<Map<string, { attention: number; attentionExt: number; processingSince: number | null }>> {
+  const out = new Map<string, { attention: number; attentionExt: number; processingSince: number | null }>();
+  const db = dbOf(env);
+  if (!db || ids.length === 0) return out;
+  const { results } = await db.prepare(
+    `SELECT id, attention, attention_ext, processing_since FROM ${OWNERSHIP_TABLE} WHERE kind = 'video' AND id IN (${ids.map(() => '?').join(', ')})`,
+  ).bind(...ids).all<{ id: string; attention: number; attention_ext: number; processing_since: number | null }>();
+  for (const row of results ?? []) out.set(row.id, { attention: Number(row.attention) || 0, attentionExt: Number(row.attention_ext) || 0, processingSince: row.processing_since ?? null });
+  return out;
+}
+
+/**
+ * The open duplicate group (Studio scope of the channel) each of these videos is in, so a row links
+ * to that group's compare view. Only asked for rows whose duplicate bit is set.
+ */
+export async function channelDuplicateGroups(env: OwnershipEnv, channelId: string, ids: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const db = dbOf(env);
+  if (!db || ids.length === 0) return out;
+  const { results } = await db.prepare(
+    `SELECT me.video_id AS video_id, MIN(me.group_id) AS group_id FROM duplicate_group_members me
+       JOIN duplicate_groups g ON g.id = me.group_id AND g.member_count >= 2 AND g.scope_key = ?
+     WHERE me.video_id IN (${ids.map(() => '?').join(', ')}) GROUP BY me.video_id`,
+  ).bind(`studio:${channelId}`, ...ids).all<{ video_id: string; group_id: string }>();
+  for (const row of results ?? []) out.set(row.video_id, row.group_id);
+  return out;
 }
 
 /** Rows one request may fill, within a Worker's subrequest limit. */
@@ -1450,22 +1552,26 @@ export async function healChannelContentRows(
   const db = dbOf(env);
   if (!db) return false;
   try {
-    const select = `SELECT id FROM ${OWNERSHIP_TABLE} WHERE kind = 'video' AND channel_id = ? AND studio_status IS NULL LIMIT ?`;
-    const { results } = await db.prepare(select).bind(channelId, CONTENT_HEAL_LIMIT).all<{ id: string }>();
+    // Rows from before the Studio columns, or from admin columns version 1 (before attention, 0164).
+    // Version 0 rows (no admin columns at all) are the admin rebuild's to rewrite.
+    const select = `SELECT id FROM ${OWNERSHIP_TABLE} WHERE kind = 'video' AND channel_id = ? AND (studio_status IS NULL OR (admin_cols >= 1 AND admin_cols < ?)) LIMIT ?`;
+    const { results } = await db.prepare(select).bind(channelId, OWNERSHIP_ADMIN_COLS_VERSION, CONTENT_HEAL_LIMIT).all<{ id: string }>();
     await Promise.all((results ?? []).map(async ({ id }) => {
       const object = await load(id);
       const row = object == null ? null : projectOwnership('video', id, object);
-      // Only the Studio columns, only while still empty: a newer write or the
-      // ownership pass owns the rest of the row (and its version)
+      // Only the Studio columns, only while still stale: a newer write or the ownership pass owns
+      // the rest of the row (and its version). Version 2 added only the attention columns, so a
+      // version 1 row is current once they are written; a version 0 row keeps 0 for the rebuild.
       await (row?.studioStatus
         ? db.prepare(
-            `UPDATE ${OWNERSHIP_TABLE} SET studio_status = ?, category = ?, language = ?
-             WHERE kind = 'video' AND id = ? AND studio_status IS NULL`,
-          ).bind(row.studioStatus, row.category, row.language, id)
+            `UPDATE ${OWNERSHIP_TABLE} SET studio_status = ?, category = ?, language = ?, attention = ?, processing_since = ?,
+               admin_cols = CASE WHEN admin_cols >= 1 THEN max(admin_cols, ?) ELSE admin_cols END
+             WHERE kind = 'video' AND id = ? AND (studio_status IS NULL OR (admin_cols >= 1 AND admin_cols < ?))`,
+          ).bind(row.studioStatus, row.category, row.language, row.attention ?? 0, row.processingSince ?? null, OWNERSHIP_ADMIN_COLS_VERSION, id, OWNERSHIP_ADMIN_COLS_VERSION)
         : db.prepare(`DELETE FROM ${OWNERSHIP_TABLE} WHERE kind = 'video' AND id = ? AND studio_status IS NULL`).bind(id)
       ).run();
     }));
-    const left = await db.prepare(select).bind(channelId, 1).all<{ id: string }>();
+    const left = await db.prepare(select).bind(channelId, OWNERSHIP_ADMIN_COLS_VERSION, 1).all<{ id: string }>();
     return (left.results ?? []).length === 0;
   } catch (error) {
     logger.warn('[Ownership] Could not fill Studio columns', { channelId, error: errorText(error) });

@@ -53,10 +53,11 @@ export function ownershipObjectKey(kind: OwnershipKind, id: string): string {
 
 /**
  * Version of the admin columns (title, handle, email, verified, suspended,
- * subscribers). Rows written before 0005 have admin_cols = 0 until the next
+ * subscribers). 2: Studio "Needs attention" columns (attention, processing_since; migration 0164),
+ * so rows written before them are re-projected (admin rebuild, and per channel in Studio). Rows written before 0005 have admin_cols = 0 until the next
  * ownership pass rewrites them; admin lists rebuild while any remain.
  */
-export const OWNERSHIP_ADMIN_COLS_VERSION = 1;
+export const OWNERSHIP_ADMIN_COLS_VERSION = 2;
 
 export const OWNERSHIP_TABLE = 'content_ownership';
 
@@ -126,6 +127,7 @@ export function ownershipInvalidatedKey(kind: OwnershipKind): string {
 }
 
 import { studioVideoStatus, type StudioVideoStatus } from '../studio-status';
+import { videoAttentionBits, videoProcessingSince } from '../studio-attention';
 export { STUDIO_VIDEO_STATUSES, studioFailureKind, studioTranscodeState, studioVideoStatus, type StudioVideoStatus } from '../studio-status';
 
 export interface OwnershipRow {
@@ -148,6 +150,10 @@ export interface OwnershipRow {
   studioStatus: StudioVideoStatus | null;
   category: string | null;
   language: string | null;
+  /** Studio "Needs attention" bits the object shows (studio-attention.ts ATTENTION_BITS); videos only, 0 otherwise. */
+  attention?: number;
+  /** While processing: when the current attempt started (epoch ms), for "stuck"; null otherwise. */
+  processingSince?: number | null;
   /** Live stream status: scheduled | live | ended | cancelled (kind 'stream'; migration 0070). */
   status?: string | null;
   views: number;
@@ -344,6 +350,8 @@ export function projectOwnership(kind: OwnershipKind, id: string, raw: unknown):
     scheduleStatus: text(obj.scheduledPublishStatus),
     uploadStatus: text(obj.uploadStatus),
     studioStatus: studioVideoStatus(obj),
+    attention: videoAttentionBits(obj as never),
+    processingSince: videoProcessingSince(obj as never),
     category: text(obj.category),
     language: text(obj.language),
     title: text(obj.title),
@@ -381,6 +389,7 @@ const OWNERSHIP_CHANGED = `(${[
   'owner_id', 'channel_id', 'is_public', 'is_hidden', 'is_deleted', 'is_live', 'duration', 'schedule_status', 'upload_status',
   'views', 'created_at', 'updated_at', 'admin_title', 'handle', 'email', 'is_verified', 'is_suspended', 'subscribers',
   'admin_cols', 'is_short', 'needs_format', 'studio_status', 'category', 'language', 'status', 'search_text',
+  'attention', 'processing_since',
 ].map((c) => `${OWNERSHIP_TABLE}.${c} IS NOT excluded.${c}`).join(' OR ')})`;
 
 export function ownershipUpsertStatement(db: SearchDb, row: OwnershipRow, now: number, version = now): SearchStatement {
@@ -389,8 +398,8 @@ export function ownershipUpsertStatement(db: SearchDb, row: OwnershipRow, now: n
   return db.prepare(
     `INSERT INTO ${OWNERSHIP_TABLE} (kind, id, owner_id, channel_id, is_public, is_hidden, is_deleted, is_live, duration, schedule_status, upload_status, views, created_at, updated_at, indexed_at, source_version,
        admin_title, handle, email, is_verified, is_suspended, subscribers, admin_cols, is_short, needs_format,
-       studio_status, category, language, status, search_text)
-     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+       studio_status, category, language, status, search_text, attention, processing_since)
+     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
      WHERE ${NOT_TOMBSTONED}
      ON CONFLICT(kind, id) DO UPDATE SET
        owner_id = excluded.owner_id, channel_id = excluded.channel_id, is_public = excluded.is_public,
@@ -401,7 +410,7 @@ export function ownershipUpsertStatement(db: SearchDb, row: OwnershipRow, now: n
        admin_title = excluded.admin_title, handle = excluded.handle, email = excluded.email, is_verified = excluded.is_verified,
        is_suspended = excluded.is_suspended, subscribers = excluded.subscribers, admin_cols = excluded.admin_cols, is_short = excluded.is_short, needs_format = excluded.needs_format,
        studio_status = excluded.studio_status, category = excluded.category, language = excluded.language, status = excluded.status,
-       search_text = excluded.search_text,
+       search_text = excluded.search_text, attention = excluded.attention, processing_since = excluded.processing_since,
        views = max(excluded.views, ${OWNERSHIP_TABLE}.views)
      WHERE excluded.source_version >= ${OWNERSHIP_TABLE}.source_version
        AND (excluded.source_version > ${OWNERSHIP_TABLE}.source_version OR ${OWNERSHIP_CHANGED})`,
@@ -411,6 +420,7 @@ export function ownershipUpsertStatement(db: SearchDb, row: OwnershipRow, now: n
     row.title ?? null, row.handle ?? null, row.email ?? null, int(row.isVerified === true), int(row.isSuspended === true),
     row.subscribers ?? 0, OWNERSHIP_ADMIN_COLS_VERSION, int(row.isShort), int(row.needsFormat),
     row.studioStatus, row.category, row.language, row.status ?? null, row.searchText ?? null,
+    row.attention ?? 0, row.processingSince ?? null,
     ownershipTombstone(row.kind), row.id, version,
   );
 }

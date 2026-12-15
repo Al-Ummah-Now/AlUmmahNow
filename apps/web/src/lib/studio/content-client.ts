@@ -91,13 +91,17 @@ export function resubmitVideoReview(videoId: string): Promise<boolean> {
 export function fetchContentPage(channelId: string, params: Record<string, string | number | undefined>, signal?: AbortSignal): Promise<ContentPage> {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== '' && value !== 'all') query.set(key, String(value));
+    // status=all is sent: an omitted status is Published for the API (clients from before All)
+    if (value !== undefined && value !== '' && (value !== 'all' || key === 'status')) query.set(key, String(value));
   }
   return getJson<{ result: ContentPage }>(`/api/channels/${encodeURIComponent(channelId)}/content?${query}`, signal).then((body) => body.result);
 }
 
-export function fetchContentCounts(channelId: string, signal?: AbortSignal): Promise<Record<StudioVideoStatus, number>> {
-  return getJson<{ result: { counts: Record<StudioVideoStatus, number> } }>(`/api/channels/${encodeURIComponent(channelId)}/content/summary`, signal).then((body) => body.result.counts);
+/** Per-status counts plus needs_attention (a video can be in both its status and needs attention). */
+export type StudioCounts = Record<StudioVideoStatus, number> & { needs_attention?: number };
+
+export function fetchContentCounts(channelId: string, signal?: AbortSignal): Promise<StudioCounts> {
+  return getJson<{ result: { counts: StudioCounts } }>(`/api/channels/${encodeURIComponent(channelId)}/content/summary`, signal).then((body) => body.result.counts);
 }
 
 /** Every cached list and count of a channel lives under this key. */

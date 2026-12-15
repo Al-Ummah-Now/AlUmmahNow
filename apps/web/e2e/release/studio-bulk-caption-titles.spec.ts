@@ -1,9 +1,9 @@
 import { expect } from '@playwright/test';
 import { test } from './builders';
 import { CONTROL } from './media-providers';
-import { skipUntilStudioDeployed } from './studio';
+import { addTitleSuggestionFilter, skipUntilStudioDeployed } from './studio';
 import { target } from './targets';
-import { apiFetch, expectHydrated } from './web-session';
+import { apiFetch } from './web-session';
 
 test.use({ trace: 'off', video: 'off' });
 
@@ -55,15 +55,13 @@ test.describe('Studio bulk caption titles', () => {
         const row = (title: string) => page.getByTestId('studio-video-row').filter({ has: page.getByTestId('studio-video-title').filter({ hasText: title }) });
         await expect(row(placeholder[locale]).getByTestId('studio-title-ready')).toBeVisible();
         await expect(row(hand[locale]).getByTestId('studio-title-ready')).toBeVisible();
-        const filter = page.getByTestId('studio-has-caption-title');
-        await expectHydrated(filter);
-        await filter.click();
+        await addTitleSuggestionFilter(page);
         await expect(page).toHaveURL(/hasTitleSuggestion=true/);
         await expect(page.getByTestId('studio-video-row')).toHaveCount(2);
         await page.getByTestId('studio-select-caption-titles').click();
         const bar = page.getByTestId('studio-bulk-bar');
         await expect(bar).toContainText(locale === 'ar' ? '٢' : '2');
-        await filter.click();
+        await page.getByTestId('studio-filter-remove-hasTitleSuggestion').click();
         await expect(row(missing[locale])).toBeVisible();
         await expect(bar).toBeHidden();
         for (const title of [placeholder[locale], hand[locale], missing[locale]]) await row(title).getByRole('checkbox').check();

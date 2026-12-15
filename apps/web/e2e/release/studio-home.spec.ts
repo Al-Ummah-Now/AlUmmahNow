@@ -4,7 +4,7 @@
  * (Recently deleted: restore, or queue for permanent deletion).
  */
 import { expect, test } from '@playwright/test';
-import { skipUntilStudioDeployed, studioDraftRecord, studioOwner } from './studio';
+import { pickStudioStatus, skipUntilStudioDeployed, studioDraftRecord, studioOwner } from './studio';
 import { apiFetch } from './web-session';
 import { target } from './targets';
 import { fetchRetry } from './net';
@@ -67,7 +67,7 @@ test.describe('Release: Studio is the creator home', () => {
     await page.getByTestId('studio-confirm-delete-confirm').click();
     await expect(page.getByRole('status').filter({ hasText: 'moved to Recently deleted' })).toBeVisible();
 
-    await page.getByTestId('studio-status-deleted').click();
+    await pickStudioStatus(page, 'deleted');
     const deleted = page.getByTestId('studio-deleted-row').filter({ hasText: title });
     await expect(deleted).toHaveCount(1);
     await expect(deleted.getByTestId('studio-deleted-status')).toContainText('Deleted permanently in');

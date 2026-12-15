@@ -5,14 +5,14 @@ import { studioProcessingFailures } from '../../lib/media/studio-reprocess';
 import { loadChannelRecord } from '../../lib/channelAccess';
 import { Num, Str } from "../../lib/chanfana-params";
 import { z } from "zod";
-import { can, channelRoleOf, hasOnlyPlaceholderTitles, isUploadIssueCode, readReviewQueueMinutes, STUDIO_VIDEO_STATUSES, studioFailureKind, studioTranscodeState, studioVideoStatus, type StudioVideoStatus } from "@al-ummah/shared-types";
+import { ATTENTION_BITS, attentionReasons, videoAttentionBits, videoProcessingSince, can, channelRoleOf, hasOnlyPlaceholderTitles, NEEDS_ATTENTION_STATUS, isUploadIssueCode, readReviewQueueMinutes, STUDIO_VIDEO_STATUSES, studioFailureKind, studioTranscodeState, studioVideoStatus, type StudioVideoStatus } from "@al-ummah/shared-types";
 import { AuthenticatedRoute, AppContext } from "../../base";
 import { Channel as BusinessChannel, ResponseError, Video as BusinessVideo } from "../../lib/types";
 import R2Repository from "../../lib/r2Repo";
 import { logger } from "../../lib/logger";
 import { transformVideoToView } from "../../lib/transformations";
 import { premiereTimes } from "../../lib/live/premieres";
-import { channelContentCounts, channelContentIds, healChannelContentRows, scheduleOwnershipHeal, waitUntilOf } from "../../lib/search/ownership";
+import { ALL_CONTENT_STATUS, type ChannelContentView, channelContentAttention, channelContentCounts, channelDuplicateGroups, channelContentIds, healChannelContentRows, UPLOADED_WITHIN_DAYS, scheduleOwnershipHeal, waitUntilOf } from "../../lib/search/ownership";
 
 const MAX_PAGE = 100;
 
@@ -87,7 +87,10 @@ export class ChannelContentList extends AuthenticatedRoute {
 		request: {
 			params: z.object({ id: Str({ description: "Channel id" }) }),
 			query: z.object({
-				status: z.enum(STUDIO_VIDEO_STATUSES as [StudioVideoStatus, ...StudioVideoStatus[]]).optional().default("published"),
+				// all (every video that is not deleted), a video status, or needs_attention: every video with a
+				// problem the creator can act on (studio-attention.ts). Omitted is published, as older clients expect.
+				status: z.enum([ALL_CONTENT_STATUS, ...STUDIO_VIDEO_STATUSES, NEEDS_ATTENTION_STATUS] as unknown as [ChannelContentView, ...ChannelContentView[]]).optional().default("published"),
+				uploaded: z.enum(["all", ...Object.keys(UPLOADED_WITHIN_DAYS)] as ["all", ...(keyof typeof UPLOADED_WITHIN_DAYS)[]]).optional().default("all"),
 				q: z.string().trim().max(200).optional(),
 				visibility: z.enum(["all", "public", "private"]).optional().default("all"),
 				type: z.enum(["all", "videos", "shorts"]).optional().default("all"),
@@ -98,6 +101,8 @@ export class ChannelContentList extends AuthenticatedRoute {
 				limit: Num({ required: false, default: 30 }),
 				cursor: z.string().regex(/^\d+$/).optional(),
 				hasTitleSuggestion: z.literal('true').optional(),
+				// Only videos with an open duplicate group in the channel (the DUP tables, kept on attention_ext)
+				duplicates: z.literal('true').optional(),
 			}),
 		},
 		responses: {
@@ -122,7 +127,7 @@ export class ChannelContentList extends AuthenticatedRoute {
 		const limit = Math.min(Math.max(1, query.limit ?? 30), MAX_PAGE);
 		const offset = Number(query.cursor ?? 0);
 		// One extra row tells whether there's a next page
-		const read = await channelContentIds(c.env as never, { ...query, status: query.status ?? "published", channelId: params.id, limit: limit + 1, offset });
+		const read = await channelContentIds(c.env as never, { ...query, duplicates: query.duplicates === 'true', status: query.status ?? "published", channelId: params.id, limit: limit + 1, offset });
 		timer.mark("index", "page of ids (D1)");
 		if (!read) return rebuilding(c);
 		const ids = read.value;
@@ -135,13 +140,25 @@ export class ChannelContentList extends AuthenticatedRoute {
 		const loaded = await Promise.all(page.map((id) => repository.getObject(id)));
 		timer.mark("r2", `${page.length} video records, in parallel`);
 		const videos = loaded.filter((video): video is VideoType => !!video && !video.isDeleted && video.channelId === params.id);
-		const [premieres, failures] = await Promise.all([
+		const now = Date.now();
+		const [premieres, failures, attention] = await Promise.all([
 			premiereTimes(c.env as never, loaded),
 			studioProcessingFailures(c.env, videos).catch((error) => {
 				logger.warn("[ChannelContent] Could not read processing failures", { channelId: params.id, error: String(error) });
 				return new Map();
 			}),
+			// Every list shows a row's reasons (the attention view lists only rows that have one)
+			channelContentAttention(c.env as never, videos.map((video) => video.id)).catch((error) => {
+				logger.warn("[ChannelContent] Could not read attention flags", { channelId: params.id, error: String(error) });
+				return new Map();
+			}),
 		]);
+		// The group each duplicate row belongs to, so the row opens its compare view
+		const duplicateIds = videos.filter((video) => ((attention.get(video.id)?.attentionExt ?? 0) & ATTENTION_BITS.duplicate) !== 0).map((video) => video.id);
+		const duplicateGroups = duplicateIds.length === 0 ? new Map<string, string>() : await channelDuplicateGroups(c.env as never, params.id, duplicateIds).catch((error) => {
+			logger.warn("[ChannelContent] Could not read duplicate groups", { channelId: params.id, error: String(error) });
+			return new Map<string, string>();
+		});
 		const items = videos.map((video) => {
 			const status = studioVideoStatus(video);
 			const premiere = premieres.get(video.id);
@@ -158,6 +175,10 @@ export class ChannelContentList extends AuthenticatedRoute {
 					...(isUploadIssueCode(video.processingIssue.code) ? { code: video.processingIssue.code } : {}),
 				} } : {}),
 				...(premiere ? { premiere } : {}),
+				// The object's own problems from the record just read (the index row may lag a write);
+				// failed captions and open duplicates from the index (other tables keep them)
+				...(duplicateGroups.has(video.id) ? { duplicateGroupId: duplicateGroups.get(video.id) } : {}),
+				attention: attentionReasons({ attention: videoAttentionBits(video as never), attentionExt: attention.get(video.id)?.attentionExt ?? 0, processingSince: videoProcessingSince(video as never) }, now),
 			};
 		});
 
@@ -199,7 +220,7 @@ export class ChannelContentSummary extends AuthenticatedRoute {
 		request: { params: z.object({ id: Str({ description: "Channel id" }) }) },
 		responses: {
 			"200": {
-				description: "Videos per status",
+				description: "Videos per status, all (every video that is not deleted), needs_attention (any status) and duplicates (videos with an open duplicate group, any status)",
 				content: { "application/json": { schema: z.object({ success: z.boolean(), result: z.object({ counts: z.record(z.string(), z.number()) }) }) } },
 			},
 			...errors,
