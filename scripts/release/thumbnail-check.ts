@@ -176,9 +176,19 @@ export function jpegSize(bytes: Uint8Array): { width: number; height: number } |
 }
 
 /**
+ * The card version a share card URL may carry (`?v=`): the web's CARD_VERSION
+ * (apps/web/src/lib/share-card/layout.ts), an unsigned hash of the pictures the card is made from.
+ * It changes the URL when they change, so link previewers fetch the new card (#2561). A test
+ * checks that this stays the web's pattern.
+ */
+export const CARD_VERSION = /^[0-9a-z]{1,13}$/;
+
+/**
  * A stable share image of a watch page (#1442, 2026-11-15): the 1200x630 card `/og/v|c|i/<x>.jpg`
- * (optional `?lang=ar`) or the older `/thumb/<id>.jpg`, both on the web origin itself and unsigned.
- * Returns the kind, or null for anything else (another host, a CDN URL, a signed URL).
+ * or the older `/thumb/<id>.jpg`, both on the web origin itself and unsigned. A card may carry only
+ * a version (`v`, video and channel cards) and `lang=ar`, each at most once; nothing else (no
+ * token, expiry or other parameter). Returns the kind, or null for anything else (another host,
+ * a CDN URL, a signed URL).
  */
 export function stableShareKind(url: string, web: string): 'card' | 'thumb' | null {
 	let u: URL;
@@ -188,10 +198,17 @@ export function stableShareKind(url: string, web: string): 'card' | 'thumb' | nu
 		return null;
 	}
 	if (u.origin !== new URL(web).origin || tokenOf(url).form) return null;
-	const query = u.search === '' || u.search === '?lang=ar';
-	if (query && /^\/og\/[vci]\/[A-Za-z0-9_-]+\.jpg$/.test(u.pathname)) return 'card';
 	if (u.search === '' && /^\/thumb\/[A-Za-z0-9_-]+\.jpg$/.test(u.pathname)) return 'thumb';
-	return null;
+	const card = /^\/og\/([vci])\/[A-Za-z0-9_-]+\.jpg$/.exec(u.pathname);
+	if (!card) return null;
+	const keys = [...u.searchParams.keys()];
+	if (new Set(keys).size !== keys.length) return null;
+	for (const [key, value] of u.searchParams) {
+		if (key === 'lang' && value === 'ar') continue;
+		if (key === 'v' && card[1] !== 'i' && CARD_VERSION.test(value)) continue;
+		return null;
+	}
+	return 'card';
 }
 
 /** The User-Agent the share-card fetch uses: a real link-preview crawler, as WhatsApp/Facebook fetch it */
