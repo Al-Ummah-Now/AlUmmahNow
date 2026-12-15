@@ -13,6 +13,8 @@ import { listVideos } from '@/lib/api/videos';
 import { reportError } from '@/lib/errors/reporter';
 import { video } from './testUtils';
 
+// Suggested playlists (AUN-PLAYLIST-SUGGEST) off: these tests cover the tools without them
+jest.mock('@/hooks/useFeatures', () => ({ useFeatures: () => ({ ready: true, features: {} }), refreshFeatures: jest.fn() }));
 jest.mock('@/components/duplicates/PlaylistDuplicates', () => ({
   PlaylistDuplicates: () => null,
 }));

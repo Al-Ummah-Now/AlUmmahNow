@@ -592,7 +592,7 @@ export default function PlaylistEditor({ channelId, playlistId, initialJobId }: 
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
-              <VideoPicker channelId={channelId} selected={picked} onChange={setPicked} excludeIds={inPlaylist} idPrefix="playlist-add" />
+              <VideoPicker channelId={channelId} selected={picked} onChange={setPicked} excludeIds={inPlaylist} idPrefix="playlist-add" suggestions={{ playlistId }} />
               <div className="flex flex-wrap justify-end gap-2">
                 <button type="button" className="b b-secondary" onClick={() => { setPicking(false); setPicked([]); }} disabled={adding}>{t.playlist.upload.cancel}</button>
                 <button type="button" className="b b-primary" onClick={() => void addPicked()} disabled={adding || picked.length === 0} data-testid="playlist-add-submit">

@@ -15,6 +15,8 @@ import { Autocomplete, Highlight, type AutocompleteOption } from '@/components/u
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Search, X, Film, Check } from 'lucide-react';
 import { useLanguage } from '@/hooks/useLanguage';
+import { useFeatures } from '@/hooks/useFeatures';
+import { SuggestedVideosRow } from './suggest/SuggestedVideosRow';
 import { listVideos } from '@/lib/api/videos';
 import { reportError } from '@/lib/errors/reporter';
 import type { VideoObject } from '@/interfaces';
@@ -46,6 +48,8 @@ interface Props {
   idPrefix?: string;
   /** The caller shows the selection itself (the create form's reorderable list) */
   hideTray?: boolean;
+  /** Show the Suggested row (wiki AUN-PLAYLIST-SUGGEST): seeded by this playlist and the videos ticked so far. */
+  suggestions?: { playlistId?: string };
 }
 
 /** Fetches per page at most, while a title search keeps coming back short. */
@@ -64,8 +68,9 @@ export function toPicked(video: Pick<VideoObject, 'id' | 'title' | 'titleLocaliz
   };
 }
 
-export default function VideoPicker({ channelId, selected, onChange, excludeIds, pageSize = 24, idPrefix = 'picker', hideTray }: Props) {
+export default function VideoPicker({ channelId, selected, onChange, excludeIds, pageSize = 24, idPrefix = 'picker', hideTray, suggestions }: Props) {
   const { t, lang, isRTL } = useLanguage();
+  const { features } = useFeatures(channelId);
   const p = t.playlistTools;
   const [query, setQuery] = useState('');
   const [debounced, setDebounced] = useState('');
@@ -180,6 +185,10 @@ export default function VideoPicker({ channelId, selected, onChange, excludeIds,
   return (
     <div className="pl-picker @container space-y-3" data-testid="video-picker">
       <p className={`text-sm ${MUTED}`}>{p.pickerHelp}</p>
+
+      {suggestions && features.playlistSuggestions && (
+        <SuggestedVideosRow channelId={channelId} playlistId={suggestions.playlistId} selected={selected} onChange={onChange} idPrefix={idPrefix} />
+      )}
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         {/* The standard live autocomplete: suggestions as you type (tick one to select it), and the

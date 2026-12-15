@@ -8,6 +8,8 @@ import PlaylistManager from '../index';
 import { listPlaylists } from '@/lib/api/playlists';
 import { manyPlaylists, pagedList } from '@/components/playlists/__tests__/manyPlaylists';
 
+// Suggested playlists (AUN-PLAYLIST-SUGGEST) off: these tests cover the tools without them
+jest.mock('@/hooks/useFeatures', () => ({ useFeatures: () => ({ ready: true, features: {} }), refreshFeatures: jest.fn() }));
 jest.mock('@/hooks/useLanguage', () => ({
   useLanguage: () => ({ t: jest.requireActual('@/lib/i18n/translations/en').EN_TRANSLATIONS, isRTL: false, lang: 'en' }),
 }));
