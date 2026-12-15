@@ -5,6 +5,7 @@
  * GET /api/search, GET /api/explore
  */
 
+import { viewerBlockHeaders } from '@/lib/viewer-blocks/server';
 import type { ExploreResponse, SearchQuery, SearchResponse } from '@al-ummah/shared-types';
 import { buildApiUrl } from './api-client';
 import { logger } from '@/lib/logger-server';
@@ -30,14 +31,15 @@ function toParams(query: SearchQuery): URLSearchParams {
 }
 
 /**
- * Search the index. Public endpoint: no auth header is sent so results are cacheable.
+ * Search the index. Public endpoint; a signed-in viewer reads as themselves, so the API leaves the channels
+ * they blocked out (wiki AUN-VIEWER-BLOCKS).
  */
 export async function searchContent(query: SearchQuery): Promise<SearchResult> {
   const params = toParams(query);
   try {
     const response = await fetch(buildApiUrl(`/api/search?${params.toString()}`), {
       method: 'GET',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(await viewerBlockHeaders()) },
     });
     if (!response.ok) {
       logger.warn('[searchContent] API error', { status: response.status, params: params.toString() });
@@ -61,7 +63,7 @@ export async function getExploreData(language?: string): Promise<ExploreResponse
   try {
     const response = await fetch(buildApiUrl(`/api/explore${params.size ? `?${params}` : ''}`), {
       method: 'GET',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(await viewerBlockHeaders()) },
     });
     if (!response.ok) {
       logger.warn('[getExploreData] API error', { status: response.status, language });

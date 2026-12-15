@@ -1,5 +1,6 @@
 'use client';
 
+import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
 import { useEffect, useState, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import { Bell } from 'lucide-react';
@@ -39,9 +40,11 @@ export function WatchChannelMeta({ channelId, name, viewerId, authLoading, owner
   useEffect(() => {
     setSearch(window.location.search);
   }, [pathname]);
+  // A channel the viewer blocked: no Subscribe (blocking ended the subscriptions)
+  const blocked = useViewerBlocks().isChannelBlocked(channelId);
   const { isSubscribed, subscriberCount, isChecking, isUpdating, error, toggle } = useChannelSubscription({
     channelId,
-    enabled: true,
+    enabled: !blocked,
     initialSubscriberCount: initialCount,
   });
   useEffect(() => {
@@ -50,8 +53,8 @@ export function WatchChannelMeta({ channelId, name, viewerId, authLoading, owner
   const isOwner = !!viewerId && !!ownerUserId && viewerId === ownerUserId;
 
   let action: ReactNode = null;
-  if (isOwner) {
-    // No subscribing to your own channel (the channel page hides it too)
+  if (isOwner || blocked) {
+    // No subscribing to your own channel (the channel page hides it too), nor to one you blocked
   } else if (!authLoading && !viewerId) {
     // A plain link, not a button or next/link: a full navigation to the login
     // route, which starts sign-in and comes back to this video

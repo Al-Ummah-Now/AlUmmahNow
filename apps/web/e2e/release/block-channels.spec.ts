@@ -3,10 +3,14 @@
  *
  * A new creator uploads a video with a title nobody else uses. A viewer opens it, picks ⋯ › Block channel
  * and confirms: the channel's video is gone from search and from the home page for that viewer, and the
- * channel page says "You blocked this channel". Unblocking in Settings › Blocked channels brings it back.
+ * channel page says "You blocked this channel" with no Subscribe button. Unblocking in Settings › Blocked
+ * channels brings it back. The blocked video is never in the page at all: not in the server's HTML (or the data
+ * embedded in it) and never added to the DOM, not even before hydration (a recorder runs from the first byte).
  *
- * - Signed out (en, ar): the list is kept on the device.
- * - Signed in (en): the list is the account's (/api/blocked-channels) and follows a new browser session.
+ * - Signed out (en, ar): the list is kept on the device (localStorage, mirrored in the aun_vb cookie the server
+ *   renders from and sends api-videos as X-Viewer-Blocks).
+ * - Signed in (en): the list is the account's (/api/blocked-channels), applied by api-videos to every list, and
+ *   follows a new browser session.
  *
  * Everything is this spec's own, removed by the data scope afterwards.
  */
@@ -58,16 +62,46 @@ async function blockFromWatchPage(page: Page, locale: Locale, videoId: string): 
   await expect(page.getByTestId('block-toast')).toContainText(BLOCKED_TOAST[locale]);
 }
 
-async function expectHidden(page: Page, locale: Locale, word: string, videoId: string, channelId: string): Promise<void> {
-  await gotoSettled(page, `${target().web}/${locale}/search?q=${encodeURIComponent(word)}`);
+/**
+ * Records, from before the first byte is parsed, every element of the blocked video that enters the page
+ * (server HTML, hydration or later): it must never be there, not even for a frame.
+ */
+async function watchFirstPaint(page: Page, videoId: string): Promise<void> {
+  await page.addInitScript((id: string) => {
+    const w = window as unknown as { __blockedSeen?: string[] };
+    if (w.__blockedSeen) return;
+    w.__blockedSeen = [];
+    const selector = `[data-video-id="${id}"], [data-result-id="${id}"], a[href*="${id}"]`;
+    const check = (node: Node) => {
+      if (!(node instanceof Element)) return;
+      if (node.matches(selector) || node.querySelector(selector)) w.__blockedSeen!.push(`${location.pathname}: ${node.outerHTML.slice(0, 160)}`);
+    };
+    new MutationObserver((records) => records.forEach((r) => r.addedNodes.forEach(check))).observe(document, { childList: true, subtree: true });
+  }, videoId);
+}
+
+async function expectNeverPainted(page: Page, url: string, videoId: string): Promise<void> {
+  // The server's HTML (with this browser's cookies) carries no trace of it: not painted, not in the data
+  const html = await (await page.context().request.get(url)).text();
+  expect(html.includes(videoId), `${url}: the server HTML holds the blocked video`).toBe(false);
+  await gotoSettled(page, url);
   // The page has drawn its results (or its empty state) before the absence is checked
   await page.waitForLoadState('networkidle').catch(() => undefined);
+  const seen = await page.evaluate(() => (window as unknown as { __blockedSeen?: string[] }).__blockedSeen ?? null);
+  expect(seen, 'the first-paint recorder ran').not.toBeNull();
+  expect(seen, `${url}: the blocked video entered the page`).toEqual([]);
+}
+
+async function expectHidden(page: Page, locale: Locale, word: string, videoId: string, channelId: string): Promise<void> {
+  await watchFirstPaint(page, videoId);
+  await expectNeverPainted(page, `${target().web}/${locale}/search?q=${encodeURIComponent(word)}`, videoId);
   await expect(searchResult(page, videoId)).toHaveCount(0);
-  await gotoSettled(page, `${target().web}/${locale}`);
-  await page.waitForLoadState('networkidle').catch(() => undefined);
+  await expectNeverPainted(page, `${target().web}/${locale}`, videoId);
   await expect(page.locator(`[data-testid="video-card"][data-video-id="${videoId}"]`)).toHaveCount(0);
   await gotoSettled(page, `${target().web}/${locale}/channels/${encodeURIComponent(channelId)}`);
   await expect(page.getByTestId('channel-blocked')).toContainText(CHANNEL_BLOCKED[locale]);
+  // A blocked channel offers no Subscribe and no bell, only Unblock
+  await expect(page.getByTestId('channel-subscribe-button')).toHaveCount(0);
 }
 
 async function unblockInSettings(page: Page, locale: Locale, channelId: string): Promise<void> {

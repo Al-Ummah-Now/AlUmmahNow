@@ -244,6 +244,23 @@ export const refreshAuthAfterUnauthorized: UnauthorizedHandler = async (authCont
 };
 
 /**
+ * A signed-out read from the server carries this device's blocks (X-Viewer-Blocks, from the `aun_vb` cookie),
+ * so api-videos leaves blocked channels out of the list before the page renders (wiki AUN-VIEWER-BLOCKS).
+ * Signed in, the token already does it.
+ */
+async function withGuestBlocks(options: ApiRequestOptions, authContext: AuthContext | null): Promise<ApiRequestOptions> {
+  if (options.method !== 'GET' || authContext?.accessToken) return options;
+  try {
+    // Imported lazily: it reads next/headers, which only the server has
+    const { guestBlockHeaders } = await import('../viewer-blocks/server');
+    const extra = await guestBlockHeaders();
+    return Object.keys(extra).length ? { ...options, headers: { ...options.headers, ...extra } } : options;
+  } catch {
+    return options;
+  }
+}
+
+/**
  * Make an authenticated API request using server-side cookies
  * This requires 'use server' and must be called from server actions
  *
@@ -279,7 +296,7 @@ export async function apiRequestServerResult<T>(
     return { data: null, status: 401 };
   }
 
-  const first = await sendApiRequest<T>(options, authContext || undefined);
+  const first = await sendApiRequest<T>(await withGuestBlocks(options, authContext), authContext || undefined);
   if (first.status !== 401 || !authContext?.accessToken) {
     return first;
   }

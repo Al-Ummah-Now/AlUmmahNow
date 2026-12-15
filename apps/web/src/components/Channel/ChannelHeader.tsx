@@ -27,6 +27,7 @@ import { ChannelOwnerActions } from '@/components/Channel/ChannelOwnerActions';
 import { ShareLinkButton } from '@/components/share/ShareLinkButton';
 import ReportContentButton from '@/components/moderation/ReportContentButton';
 import { BlockChannelButton } from '@/components/viewer-blocks/BlockChannelButton';
+import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
 import { formatHandle, HANDLE_MAX_LENGTH, channelPath } from '@/lib/channel-url';
 import { channelOwnName } from '@/lib/channel-name';
 import { avatarInitial } from '@/lib/avatar-initial';
@@ -133,6 +134,9 @@ export function ChannelHeader({
   const handleCanEdit = editing?.handleEditable !== false;
   const nameRequired = editing?.nameRequired ?? editing?.textDir !== 'rtl';
 
+  // A channel the viewer blocked: no Subscribe or bell (blocking ended the subscriptions), Unblock is on the page
+  const blocked = useViewerBlocks().isChannelBlocked(channel.id);
+
   const {
     isSubscribed,
     subscriberCount,
@@ -142,7 +146,7 @@ export function ChannelHeader({
     toggle,
   } = useChannelSubscription({
     channelId: channel.id,
-    enabled: !!user && !owner && !settings && !editing,
+    enabled: !!user && !owner && !settings && !editing && !blocked,
     initialSubscriberCount: channel.subscribersCount,
   });
 
@@ -294,8 +298,8 @@ export function ChannelHeader({
                 {channel.isVerified && <VerifiedBadge size="md" />}
               </div>
 
-              {/* Subscribe Button (+ per-channel bell) — visitors only */}
-              {!owner && !manageRole && !settings && !editing && (
+              {/* Subscribe Button (+ per-channel bell) — visitors only, and never on a channel they blocked */}
+              {!owner && !manageRole && !settings && !editing && !blocked && (
                 <div className="flex items-center gap-2 flex-shrink-0">
                   {user && isSubscribed && !isLoading && <ChannelBellMenu channelId={channel.id} />}
                   <button
@@ -402,7 +406,7 @@ export function ChannelHeader({
                   <ReportContentButton contentType="channel" contentId={channel.id} contentTitle={displayName} />
                 )}
                 {/* Signed out too (kept on this device); never on a channel the viewer helps run */}
-                {!owner && !manageRole && !authLoading && <BlockChannelButton channelId={channel.id} name={displayName} label={viewerBlocksTranslations(locale).blockChannel} />}
+                {!owner && !manageRole && !authLoading && !blocked && <BlockChannelButton channelId={channel.id} name={displayName} label={viewerBlocksTranslations(locale).blockChannel} />}
               </div>
             )}
 
