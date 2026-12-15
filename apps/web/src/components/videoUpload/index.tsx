@@ -304,7 +304,10 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
   const reuploadWarning = !reuploadCheck?.warn ? null
     : reuploadCheck.warn === 'size' && resumeExpected?.fileSize && selectedFile
       ? t.upload.reuploadSizeDiffers.replace('{picked}', formatSize(selectedFile.size)).replace('{expected}', formatSize(resumeExpected.fileSize))
-      : reuploadLook ? t.upload.reuploadNameDiffers.replace('{name}', isolateText(reuploadLook.text)) : null;
+      : reuploadLook
+        // The name keeps to one line unless it is wider than the line (a file name broken at its hyphen reads as two)
+        ? t.upload.reuploadNameDiffers.split('{name}').flatMap((part, i) => (i === 0 ? [part] : [<bdi key={i} dir="auto" className="inline-block max-w-full break-all align-bottom font-medium">{reuploadLook.text}</bdi>, part]))
+        : null;
 
   const formatTime = (seconds: number): string => {
     if (!isFinite(seconds) || seconds < 0) return '--:--';
