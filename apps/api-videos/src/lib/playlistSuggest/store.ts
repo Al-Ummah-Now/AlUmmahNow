@@ -72,20 +72,33 @@ function createdMs(video: SuggestVideo): number {
 /** D1 allows 100 bound parameters a statement; rows of 5 values go 15 at a time. */
 const INSERT_CHUNK = 15;
 
+type IndexedRow = { input_revision: string; channel_id: string } | null;
+
+const readIndexed = (db: D1Database, videoId: string) =>
+  db.prepare('SELECT input_revision, channel_id FROM playlist_suggest_videos WHERE video_id = ?').bind(videoId).first<NonNullable<IndexedRow>>();
+
 /**
  * Refreshes one video's keys when its input changed. Returns true when its channel's groups may have
  * changed (keys written or removed).
+ *
+ * `touch` marks an unchanged row as seen at `now`: the backfill needs it (rows it never touched are
+ * swept as gone). The write hook passes false, so a save that changed nothing here writes nothing,
+ * and passes the row it already read.
  */
-export async function indexSuggestVideo(db: D1Database, video: SuggestVideo | null, videoId: string, now = Date.now()): Promise<boolean> {
-  if (!eligibleSuggestVideo(video)) return removeSuggestVideo(db, videoId);
+export async function indexSuggestVideo(
+  db: D1Database, video: SuggestVideo | null, videoId: string, now = Date.now(),
+  opts: { touch?: boolean; existing?: IndexedRow } = {},
+): Promise<boolean> {
+  if (!eligibleSuggestVideo(video)) return opts.existing === null ? false : removeSuggestVideo(db, videoId);
   const preview = previewOf(video);
   const keys = keysOf(video);
   const created = createdMs(video);
   const revision = hex(await sha256(JSON.stringify([video.channelId, preview, keys, created])));
-  const existing = await db.prepare('SELECT input_revision, channel_id FROM playlist_suggest_videos WHERE video_id = ?')
-    .bind(video.id).first<{ input_revision: string; channel_id: string }>();
+  const existing = opts.existing !== undefined ? opts.existing : await readIndexed(db, video.id);
   if (existing?.input_revision === revision) {
-    await db.prepare('UPDATE playlist_suggest_videos SET indexed_at = ? WHERE video_id = ?').bind(now, video.id).run();
+    if (opts.touch !== false) {
+      await db.prepare('UPDATE playlist_suggest_videos SET indexed_at = ? WHERE video_id = ?').bind(now, video.id).run();
+    }
     return false;
   }
   const statements: D1PreparedStatement[] = [
@@ -112,8 +125,79 @@ export async function removeSuggestVideo(db: D1Database, videoId: string): Promi
   await db.batch([
     db.prepare('DELETE FROM playlist_suggest_keys WHERE video_id = ?').bind(videoId),
     db.prepare('DELETE FROM playlist_suggest_videos WHERE video_id = ?').bind(videoId),
+    db.prepare('DELETE FROM playlist_suggest_memberships WHERE video_id = ?').bind(videoId),
   ]);
   return true;
+}
+
+/**
+ * The delete hook (lib/search/sync.ts): a video object removed from the bucket. Its rows go whether
+ * or not the switch is on, so nothing outlives the video. Never throws.
+ */
+export async function onSuggestVideoRemoved(env: Pick<SuggestEnv, 'SEARCH_DB'>, videoId: string): Promise<void> {
+  if (!env.SEARCH_DB || !videoId || isInternalVideoKey(videoId)) return;
+  try {
+    const row = await env.SEARCH_DB.prepare('SELECT channel_id FROM playlist_suggest_videos WHERE video_id = ?').bind(videoId).first<{ channel_id: string }>();
+    await env.SEARCH_DB.batch([
+      env.SEARCH_DB.prepare('DELETE FROM playlist_suggest_keys WHERE video_id = ?').bind(videoId),
+      env.SEARCH_DB.prepare('DELETE FROM playlist_suggest_videos WHERE video_id = ?').bind(videoId),
+      env.SEARCH_DB.prepare('DELETE FROM playlist_suggest_memberships WHERE video_id = ?').bind(videoId),
+    ]);
+    if (row?.channel_id) await queueRegroup(env as SuggestEnv, row.channel_id);
+  } catch (error) {
+    logger.warn('[PlaylistSuggest] Could not remove a video', { videoId, error });
+  }
+}
+
+/** A playlist as the membership rows see it (D8: a group a playlist already holds is hidden). */
+export interface SuggestPlaylist {
+  id?: string;
+  channelId?: string;
+  title?: string;
+  videos?: unknown[];
+  isDeleted?: boolean;
+  isHidden?: boolean;
+  type?: string;
+}
+
+const MEMBERSHIP_CHUNK = 20;
+
+/**
+ * The playlist hook (lib/search/sync.ts): keeps the playlist's membership rows equal to the playlist,
+ * so a deleted, hidden or emptied playlist leaves none behind and the channel regroups on a change.
+ * `playlist` is null when the object was deleted. `isListed` says whether it counts (not a system
+ * playlist). One read when nothing changed. Never throws.
+ */
+export async function onSuggestPlaylistWritten(
+  env: SuggestEnv, playlistId: string, playlist: SuggestPlaylist | null, isListed: (p: SuggestPlaylist) => boolean,
+): Promise<void> {
+  if (!env.SEARCH_DB || !playlistId) return;
+  try {
+    const db = env.SEARCH_DB;
+    const { results } = await db.prepare('SELECT channel_id, video_id, title FROM playlist_suggest_memberships WHERE playlist_id = ?')
+      .bind(playlistId).all<{ channel_id: string; video_id: string; title: string }>();
+    const had = results ?? [];
+    const counts = !!playlist?.channelId && !playlist.isDeleted && !playlist.isHidden && isListed(playlist) &&
+      (await featureGate(env, 'playlistSuggestions')).on;
+    const title = (playlist?.title ?? '').slice(0, 200);
+    const videoIds = counts ? [...new Set((playlist!.videos ?? []).filter((v): v is string => typeof v === 'string'))] : [];
+    const channelId = counts ? playlist!.channelId! : null;
+    const same = had.length === videoIds.length && had.every((r) => r.channel_id === channelId && r.title === title) &&
+      new Set(had.map((r) => r.video_id)).size === videoIds.length && videoIds.every((v) => had.some((r) => r.video_id === v));
+    if (same) return;
+    const statements: D1PreparedStatement[] = [db.prepare('DELETE FROM playlist_suggest_memberships WHERE playlist_id = ?').bind(playlistId)];
+    for (let i = 0; i < videoIds.length; i += MEMBERSHIP_CHUNK) {
+      const chunk = videoIds.slice(i, i + MEMBERSHIP_CHUNK);
+      statements.push(db.prepare(
+        `INSERT OR REPLACE INTO playlist_suggest_memberships (channel_id, video_id, playlist_id, title) VALUES ${chunk.map(() => '(?, ?, ?, ?)').join(', ')}`,
+      ).bind(...chunk.flatMap((v) => [channelId, v, playlistId, title])));
+    }
+    await db.batch(statements);
+    const channels = new Set([...had.map((r) => r.channel_id), channelId].filter((c): c is string => !!c));
+    if ((await featureGate(env, 'playlistSuggestions')).on) for (const c of channels) await queueRegroup(env, c);
+  } catch (error) {
+    logger.warn('[PlaylistSuggest] Could not update a playlist\'s rows', { playlistId, error });
+  }
 }
 
 /** Regroups wait this long, so a batch upload is one job (the id is per window). */
@@ -131,9 +215,9 @@ export async function onSuggestVideoWritten(env: SuggestEnv, raw: unknown): Prom
   if (!env.SEARCH_DB || !video?.id || isInternalVideoKey(video.id)) return;
   try {
     if (!(await featureGate(env, 'playlistSuggestions')).on) return;
-    const before = await env.SEARCH_DB.prepare('SELECT channel_id FROM playlist_suggest_videos WHERE video_id = ?')
-      .bind(video.id).first<{ channel_id: string }>();
-    if (!(await indexSuggestVideo(env.SEARCH_DB, video, video.id))) return;
+    // One read on an unchanged save; the backfill, not this hook, marks rows as seen
+    const before = await readIndexed(env.SEARCH_DB, video.id);
+    if (!(await indexSuggestVideo(env.SEARCH_DB, video, video.id, Date.now(), { touch: false, existing: before }))) return;
     const channels = new Set([before?.channel_id, video.channelId].filter((c): c is string => !!c));
     for (const channelId of channels) await queueRegroup(env, channelId);
   } catch (error) {

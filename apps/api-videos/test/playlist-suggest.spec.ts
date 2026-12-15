@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { PLAYLIST_SUGGEST_SCAN, type SearchDb } from '@al-ummah/shared-types';
 import { numberWordsToDigits, segmentKeys, seriesKeys, tagKey, titleWithoutNumber, videoKeys } from '../src/lib/playlistSuggest/keys';
 import { buildGroups, draftTitles, rankSuggestedVideos, type KeyRow } from '../src/lib/playlistSuggest/group';
-import { indexSuggestVideo, onSuggestVideoWritten } from '../src/lib/playlistSuggest/store';
+import { indexSuggestVideo, onSuggestPlaylistWritten, onSuggestVideoRemoved, onSuggestVideoWritten } from '../src/lib/playlistSuggest/store';
 import { queueSuggestScan } from '../src/lib/playlistSuggest/scan-job';
 import { normalizeTitle } from '../src/lib/series';
 import playlistSuggestionsRouter from '../src/routers/playlist-suggestions.router';
@@ -215,6 +215,53 @@ test('the switch off answers feature_off and the job parks', async () => {
     const outcome = await runPlaylistSuggestScanStep(offEnv as never, { params: { channelId }, actorId: 'creator' } as never);
     assert.equal((outcome as { done: boolean }).done, false);
     void (db as unknown as SearchDb);
+  } finally {
+    db.db.close();
+  }
+});
+
+test('rows follow deletes: a playlist\'s memberships, a removed video and a gone channel leave nothing behind', async () => {
+  const { db, env, channelId } = scanEnv();
+  try {
+    await seedOwnership(db, channelId, ['v1', 'v2', 'v3', 'v4', 'v5']);
+    await queueSuggestScan(env as never, channelId, 'creator', 'k1');
+    await drainJobs(env as never);
+    const count = async (sql: string, ...binds: unknown[]) => (await db.prepare(sql).bind(...binds).first<{ n: number }>())?.n ?? 0;
+    const listed = () => true;
+
+    await onSuggestPlaylistWritten(env as never, 'pl1', { channelId, title: 'Fiqh', videos: ['v1', 'v2', 'v2'] }, listed);
+    assert.equal(await count("SELECT COUNT(*) AS n FROM playlist_suggest_memberships WHERE playlist_id = 'pl1'"), 2);
+    // Renamed and one video taken out: the rows follow
+    await onSuggestPlaylistWritten(env as never, 'pl1', { channelId, title: 'Fiqh 2', videos: ['v2'] }, listed);
+    assert.equal(await count("SELECT COUNT(*) AS n FROM playlist_suggest_memberships WHERE playlist_id = 'pl1' AND title = 'Fiqh 2'"), 1);
+    // A system or hidden playlist counts for nothing; a deleted one (null) leaves no row
+    await onSuggestPlaylistWritten(env as never, 'pl1', { channelId, title: 'Fiqh 2', videos: ['v2'], isHidden: true }, listed);
+    assert.equal(await count("SELECT COUNT(*) AS n FROM playlist_suggest_memberships WHERE playlist_id = 'pl1'"), 0);
+    await onSuggestPlaylistWritten(env as never, 'pl2', { channelId, title: 'Later', videos: ['v1'] }, () => false);
+    assert.equal(await count("SELECT COUNT(*) AS n FROM playlist_suggest_memberships WHERE playlist_id = 'pl2'"), 0);
+    await onSuggestPlaylistWritten(env as never, 'pl3', { channelId, title: 'Gone', videos: ['v1', 'v2'] }, listed);
+    await onSuggestPlaylistWritten(env as never, 'pl3', null, listed);
+    assert.equal(await count("SELECT COUNT(*) AS n FROM playlist_suggest_memberships WHERE playlist_id = 'pl3'"), 0);
+
+    // A video deleted from the bucket takes its keys, row and memberships with it
+    await onSuggestPlaylistWritten(env as never, 'pl4', { channelId, title: 'Keep', videos: ['v1', 'v2'] }, listed);
+    assert.ok(await count("SELECT COUNT(*) AS n FROM playlist_suggest_keys WHERE video_id = 'v1'") > 0);
+    await onSuggestVideoRemoved(env as never, 'v1');
+    for (const table of ['playlist_suggest_keys', 'playlist_suggest_videos', 'playlist_suggest_memberships']) {
+      assert.equal(await count(`SELECT COUNT(*) AS n FROM ${table} WHERE video_id = 'v1'`), 0, table);
+    }
+    assert.equal(await count("SELECT COUNT(*) AS n FROM playlist_suggest_memberships WHERE video_id = 'v2'"), 1);
+
+    // A channel that is gone: its next scan step clears every table, decisions and state included
+    await db.prepare(`INSERT INTO playlist_suggest_decisions (channel_id, group_key, state, playlist_id, actor_id, decided_at)
+      VALUES (?, 'series:fiqh', 'dismissed', NULL, 'creator', ?)`).bind(channelId, new Date().toISOString()).run();
+    await env.channels.delete(channelId);
+    const { runPlaylistSuggestScanStep } = await import('../src/lib/playlistSuggest/scan-job');
+    await runPlaylistSuggestScanStep(env as never, { params: { channelId }, actorId: 'creator' } as never);
+    for (const table of ['playlist_suggest_keys', 'playlist_suggest_videos', 'playlist_suggest_memberships', 'playlist_suggest_groups',
+      'playlist_suggest_decisions', 'playlist_suggest_state']) {
+      assert.equal(await count(`SELECT COUNT(*) AS n FROM ${table} WHERE channel_id = ?`, channelId), 0, table);
+    }
   } finally {
     db.db.close();
   }
