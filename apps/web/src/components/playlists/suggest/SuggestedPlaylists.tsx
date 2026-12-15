@@ -349,7 +349,7 @@ export function SuggestedPlaylists({ channelId }: { channelId: string }) {
         <div className="min-w-0">
           <h1 className={`text-2xl font-bold ${TEXT}`}>{t.title}</h1>
           <p className={`mt-1 max-w-prose ${MUTED}`}>{t.intro}</p>
-          <p className={`mt-1 text-sm ${MUTED}`} data-testid="suggestions-last-checked">{searching ? t.searching : checked}</p>
+          {!off && <p className={`mt-1 text-sm ${MUTED}`} data-testid="suggestions-last-checked">{searching ? t.searching : checked}</p>}
         </div>
         {!off && <button type="button" className="b b-secondary flex-none self-start" disabled={busy || searching} data-testid="suggestions-find"
           onClick={() => void act(async () => { setJob(await suggestRequest<PlaylistSuggestJob>(locale, '/scans', { channelId })); })}>
@@ -368,7 +368,7 @@ export function SuggestedPlaylists({ channelId }: { channelId: string }) {
       {failedJob && <p role="alert" className={`rounded-[var(--r-md)] px-4 py-3 text-sm ${NOTICE.error}`}>{job?.error?.message ?? t.scanFailed}</p>}
       {created && (
         <div role="status" className={`flex flex-wrap items-center justify-between gap-3 rounded-[var(--r-md)] px-4 py-3 text-sm ${NOTICE.success}`} data-testid="suggestion-created">
-          <span className="min-w-0"><span className="font-semibold">{t.created}</span> <bdi>{created.title}</bdi></span>
+          <span className="min-w-0 font-semibold">{fill(t.created, { name: '\u2068' + created.title + '\u2069' })}</span>
           <Link href={studioPlaylistsHref(lang, channelId, created.id)} className="b b-secondary b-sm">{t.openPlaylist}</Link>
         </div>
       )}
