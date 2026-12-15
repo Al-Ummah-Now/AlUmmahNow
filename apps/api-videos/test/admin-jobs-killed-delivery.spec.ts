@@ -129,37 +129,97 @@ describe('admin job deliveries killed mid-step', () => {
 });
 
 describe('duplicate scan over a video whose media kills the worker', () => {
-	it('the next delivery indexes it without its media, and the scan reaches the other videos', async () => {
-		const { env, onFailed, status } = await setup();
+	async function scanSetup() {
+		const base = await setup();
+		const { env } = base;
 		const at = new Date().toISOString();
 		const video = (id: string) => videoFixture({ id, channelId: 'ch', visibility: 'public', status: 'ready', isReady: true, duration: 60, uploadFingerprint: `fp-${id}` });
 		for (const id of ['video-a', 'video-b']) {
 			await env.SEARCH_DB.prepare("INSERT INTO content_ownership (kind, id, channel_id, updated_at) VALUES ('video', ?, 'ch', ?)").bind(id, at).run();
 		}
-		let reached!: () => void;
-		let mediaReads = 0;
+		const media = { reached: (() => undefined) as () => void, reads: 0, killsVideoA: true };
 		const scanEnv = Object.assign(env, {
 			videos: new MemoryBucket({ 'video-a': video('video-a'), 'video-b': video('video-b') }),
 			channels: new MemoryBucket({ ch: { id: 'ch', userId: 'creator' } }),
-			// Reading video-a's original never returns: the invocation is killed while it waits
-			MEDIA_ORIGINALS: { get: (key: string) => (mediaReads++, key.includes('video-a') ? (reached(), new Promise(() => undefined)) : Promise.resolve(null)) },
+			// Reading video-a's original never returns while killsVideoA: the invocation is killed while it waits
+			MEDIA_ORIGINALS: {
+				get: (key: string) => (media.reads++, key.includes('video-a') && media.killsVideoA ? (media.reached(), new Promise(() => undefined)) : Promise.resolve(null)),
+			},
 		});
 		await env.SEARCH_DB.prepare("INSERT OR REPLACE INTO feature_switches (key, enabled, version, updated_by, updated_at) VALUES ('duplicates', 1, 1, 'test', ?)").bind(at).run();
 		const step = (attempts: number, body: unknown) => {
-			const killed = new Promise<'killed'>((resolve) => { reached = () => resolve('killed'); });
-			return Promise.race([killed, deliver(scanEnv, body, attempts, runDuplicateScanStep as never, onFailed)]);
+			const killed = new Promise<'killed'>((resolve) => { media.reached = () => resolve('killed'); });
+			return Promise.race([killed, deliver(scanEnv, body, attempts, runDuplicateScanStep as never, base.onFailed)]);
 		};
-		const first = env.ADMIN_JOBS_QUEUE.sent.shift()!.body;
-		assert.equal(await step(1, first), 'killed');
-		assert.equal(await step(2, first), 'ack');
-		for (let i = 0; i < 5 && env.ADMIN_JOBS_QUEUE.sent.length; i++) assert.equal(await step(1, env.ADMIN_JOBS_QUEUE.sent.shift()!.body), 'ack');
+		const jobOf = (body: unknown) => (body as { payload: { jobId: string } }).payload.jobId;
+		/** The reconciliation: video-a's first delivery is killed, the next leaves its media out; then video-b. */
+		const reconcile = async () => {
+			const first = env.ADMIN_JOBS_QUEUE.sent.shift()!.body;
+			assert.equal(await step(1, first), 'killed');
+			assert.equal(await step(2, first), 'ack');
+			const others: unknown[] = [];
+			for (let i = 0; i < 5 && env.ADMIN_JOBS_QUEUE.sent.length; i++) {
+				const body = env.ADMIN_JOBS_QUEUE.sent.shift()!.body;
+				if (jobOf(body) === base.job.id) assert.equal(await step(1, body), 'ack');
+				else others.push(body);
+			}
+			return others;
+		};
+		const evidence = async () => {
+			const { results } = await env.SEARCH_DB.prepare('SELECT video_id, fingerprint, evidence_json FROM duplicate_evidence ORDER BY video_id').all<{ video_id: string; fingerprint: string; evidence_json: string }>();
+			return results.map((r) => [r.video_id, r.fingerprint, 'visualRevision' in JSON.parse(r.evidence_json)]);
+		};
+		return { ...base, media, step, jobOf, reconcile, evidence };
+	}
 
+	it('the next delivery indexes it without its media, and the scan reaches the other videos', async () => {
+		const { status, media, reconcile, evidence } = await scanSetup();
+		const others = await reconcile();
 		assert.deepEqual([(await status()).status, (await status()).result?.processed], ['succeeded', 2]);
-		assert.equal(mediaReads, 2, 'each original was opened once');
-		const { results } = await env.SEARCH_DB.prepare('SELECT video_id, fingerprint, evidence_json FROM duplicate_evidence ORDER BY video_id').all<{ video_id: string; fingerprint: string; evidence_json: string }>();
-		assert.deepEqual(results.map((r) => [r.video_id, r.fingerprint, 'visualRevision' in JSON.parse(r.evidence_json)]), [
-			['video-a', 'fp-video-a', false], // not marked as read, so a later scan tries its media again
+		assert.equal(media.reads, 2, 'each original was opened once');
+		assert.deepEqual(await evidence(), [
+			['video-a', 'fp-video-a', false], // not marked as read: its own job reads it
 			['video-b', 'fp-video-b', true],
 		]);
+		assert.equal(others.length, 1, "video-a's media read is queued as a job of its own");
+	});
+
+	it("the video's own job reads the media again after a backoff and completes the evidence", async () => {
+		const { env, media, step, jobOf, reconcile, evidence } = await scanSetup();
+		const [body] = await reconcile();
+		const own = (await getJob(env as never, jobOf(body)))!;
+		assert.deepEqual([own.kind, own.targetId, own.params], [KIND, 'video-a', { videoId: 'video-a' }]);
+		// Its first delivery is killed too; the next one does not leave the media out: it retries with backoff
+		assert.equal(await step(1, body), 'killed');
+		assert.equal(await step(2, body), 'retry');
+		const retrying = (await getJob(env as never, own.id))!;
+		assert.equal(retrying.status, 'retrying');
+		assert.match(retrying.lastError ?? '', /cut off/);
+		// The read completes on a later delivery
+		media.killsVideoA = false;
+		assert.equal(await step(3, body), 'ack');
+		assert.equal((await getJob(env as never, own.id))!.status, 'succeeded');
+		assert.deepEqual(await evidence(), [
+			['video-a', 'fp-video-a', true],
+			['video-b', 'fp-video-b', true],
+		]);
+	});
+
+	it('a media read that is cut off every time ends failed once, on the Errors page with Retry; the scan is not held up', async () => {
+		const { env, flagged, step, jobOf, reconcile } = await scanSetup();
+		const [body] = await reconcile();
+		const outcomes: string[] = [];
+		for (let attempts = 1; attempts <= ADMIN_JOB_MAX_ATTEMPTS; attempts++) {
+			const outcome = await step(attempts, body);
+			outcomes.push(outcome);
+			if (outcome === 'ack') break;
+		}
+		assert.equal(outcomes.at(-1), 'ack', 'the last delivery records the failure instead of dead-lettering');
+		const own = (await getJob(env as never, jobOf(body)))!;
+		assert.equal(own.status, 'failed');
+		assert.deepEqual(flagged.map(([id]) => id), [own.id]);
+		// The same inputs never queue a second media job: the failed one keeps its Retry
+		const again = await createJob(env as never, { id: own.id, kind: KIND, targetKind: 'duplicates', targetId: 'video-a', actorId: 'duplicates-system', params: { videoId: 'video-a' } });
+		assert.equal(again.status, 'failed');
 	});
 });

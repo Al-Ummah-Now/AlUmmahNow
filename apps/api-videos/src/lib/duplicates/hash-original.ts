@@ -12,6 +12,28 @@ interface OriginalHash {
 type DigestStream = WritableStream<Uint8Array> & { digest: Promise<ArrayBuffer> };
 type DigestStreamConstructor = new (algorithm: string) => DigestStream;
 
+/**
+ * A pass-through that fails unless exactly `length` bytes go through it. In Workers it is the native
+ * FixedLengthStream, so R2 → length check → DigestStream is piped by the runtime outside JavaScript: a
+ * JS TransformStream here ran code for every chunk of a multi-gigabyte original, CPU the hash itself
+ * does not need. Elsewhere (Node tests) a counting TransformStream does the same check.
+ */
+export function exactLength(length: number): TransformStream<Uint8Array, Uint8Array> {
+  const Fixed = (globalThis as { FixedLengthStream?: new (length: number) => TransformStream<Uint8Array, Uint8Array> }).FixedLengthStream;
+  if (typeof Fixed === 'function') return new Fixed(length);
+  let read = 0;
+  return new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      read += chunk.byteLength;
+      if (read > length) throw new Error('Original part length changed');
+      controller.enqueue(chunk);
+    },
+    flush() {
+      if (read !== length) throw new Error('Original part length changed');
+    },
+  });
+}
+
 /** Read the same byte ranges the media worker serves, hashing overlaps exactly once. */
 export async function hashStoredOriginal(
   bucket: R2Bucket,
@@ -51,15 +73,7 @@ export async function hashStoredOriginal(
         range: { offset: range.from, length },
       }));
       if (!part) throw new Error('Original part is missing');
-      let read = 0;
-      const measure = new TransformStream<Uint8Array, Uint8Array>({
-        transform(chunk, controller) {
-          read += chunk.byteLength;
-          controller.enqueue(chunk);
-        },
-      });
-      await part.body.pipeThrough(measure).pipeTo(stream, { preventClose: true });
-      if (read !== length) throw new Error('Original part length changed');
+      await part.body.pipeThrough(exactLength(length)).pipeTo(stream, { preventClose: true });
     }
     await stream.close();
     const digest = await stream.digest;
