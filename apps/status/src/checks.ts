@@ -79,9 +79,12 @@ export async function httpProbe(deps: CheckDeps, name: string, url: string, expe
       headers: { 'user-agent': UA, 'cache-control': 'no-cache', ...(init.headers as Record<string, string> | undefined) },
     });
     const text = expect.body ? await res.text() : '';
-    if (!expect.body) await res.body?.cancel();
     return { res, text };
   });
+  // A probe that needs no body still reads it to the end, as a browser does, after its latency (the time to the
+  // answer) is taken. Cancelling it cut the connection while the page was still streaming, and the site logged
+  // each probe as "Network connection lost." (production 2026-12-14/15: every 2 minutes on GET /en)
+  if (r.value && !expect.body) await r.value.res.arrayBuffer().catch(() => undefined);
   if (!r.value) return { name, ok: false, latencyMs: r.ms, detail: errorText(r.error) };
   const { res, text } = r.value;
   if (!expect.status.includes(res.status)) return { name, ok: false, latencyMs: r.ms, detail: `HTTP ${res.status}` };
