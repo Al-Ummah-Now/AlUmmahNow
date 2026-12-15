@@ -265,6 +265,29 @@ test.describe('Header search', () => {
     await expect(page).toHaveURL(/type=video/);
     await expect(page).toHaveURL(/q=adhan/);
   });
+
+  // The clear button sits beside the query, never over it: on /ar a Latin query is left to right inside a
+  // right-to-left field (and an Arabic one the other way round on /en), long enough to fill the box
+  for (const lang of ['en', 'ar'] as const) {
+    test(`SEARCH-HDR-004 (${lang}) the clear button never covers the query, Latin or Arabic, short or long`, async ({ page, isMobile }) => {
+      test.skip(isMobile, 'Desktop header');
+      await page.goto(`/${lang}/explore`);
+      const input = page.locator('[data-testid="header-search-input"][data-ready="true"]:visible');
+      const clear = page.locator('[data-testid="header-search-clear"]:visible');
+      for (const query of ['tafsir', 'tafsir surah yusuf reflections for the heart weekly episode one two three four five', 'تفسير', 'تأملات في تفسير سورة يوسف للقلب الحلقة الأسبوعية الأولى والثانية والثالثة والرابعة']) {
+        await input.fill(query);
+        await expect(clear).toBeVisible();
+        const [box, x] = [await input.boundingBox(), await clear.boundingBox()];
+        expect(box && x, query).toBeTruthy();
+        // Side by side in the field: no horizontal overlap between the input (where text can be) and the button
+        const overlap = Math.min(box!.x + box!.width, x!.x + x!.width) - Math.max(box!.x, x!.x);
+        expect(overlap, `${lang}: "${query}"`).toBeLessThanOrEqual(0);
+        // And on the field's end side: right on /en, left on /ar
+        if (lang === 'ar') expect(x!.x).toBeLessThan(box!.x);
+        else expect(x!.x).toBeGreaterThanOrEqual(box!.x + box!.width);
+      }
+    });
+  }
 });
 
 test.describe('Autocomplete', () => {

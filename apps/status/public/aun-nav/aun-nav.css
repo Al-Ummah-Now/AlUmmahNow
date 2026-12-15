@@ -374,18 +374,21 @@ html[data-theme='fawanees'],html:not([data-theme]){--aun-header-band:linear-grad
   -webkit-appearance: none;
   appearance: none;
 }
-/* the clear button an app adds inside .aun-search-field once there is text */
+/* the clear button an app adds inside .aun-search-field once there is text. A flex item after the input,
+   not laid over it: the input ends where the button starts, so text never runs under it whatever the
+   query's direction (a Latin query on /ar is left to right inside a right-to-left field, which put an
+   input-side padding on the wrong side) */
 .aun-search-clear {
-  position: absolute;
-  inset-block-start: 50%;
-  inset-inline-end: 6px;
+  position: static;
+  flex: none;
+  align-self: center;
   display: grid;
   place-items: center;
   width: 1.75rem;
   height: 1.75rem;
   margin: 0;
+  margin-inline-end: 6px;
   padding: 0;
-  transform: translateY(-50%);
   border: 0;
   border-radius: var(--fanous-radius-full, 999px);
   background: transparent;
@@ -395,10 +398,6 @@ html[data-theme='fawanees'],html:not([data-theme]){--aun-header-band:linear-grad
 .aun-search-clear svg {
   width: 1rem;
   height: 1rem;
-}
-/* text never runs under the clear button: the field keeps its room (28px + 6px + a gap) */
-.aun-search-field:has(.aun-search-clear) .aun-search-input {
-  padding-inline-end: 2.5rem;
 }
 /* the end segment: the search icon behind a divider */
 .aun-search-submit {

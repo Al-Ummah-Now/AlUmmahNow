@@ -8,6 +8,7 @@ import { VideoObject, getLocalizedValue } from "@al-ummah/shared-types";
 import { removeUnwantedChars } from "@/lib/utility";
 import { VideoCardMenu } from "@/components/library/VideoCardMenu";
 import { channelLabel } from "@/lib/channel-name";
+import { blockNames } from '@/lib/viewer-blocks/store';
 import { VideoDate, ViewCount } from "@/components/VideoDate";
 import { metaSeparator } from "@/lib/i18n/meta-separator";
 import type { MetaLang } from "@/lib/format/videoMeta";
@@ -73,7 +74,7 @@ export function VideoCardView({ video, imageLoading, href, locale, dir }: VideoC
             <VideoCardMenu
                 videoId={video.id}
                 title={cleanTitle}
-                channel={video.channelId ? { id: video.channelId, name: channelLabel(video, locale), ownerId: video.userId } : undefined}
+                channel={video.channelId ? { id: video.channelId, name: channelLabel(video, locale), names: blockNames(video.channelName, video.channelNameLocalized), ownerId: video.userId } : undefined}
                 className="video-card-menu absolute end-1.5 top-[calc(var(--vc-thumb-h,12rem)+10px)] z-10"
             />
         </div>

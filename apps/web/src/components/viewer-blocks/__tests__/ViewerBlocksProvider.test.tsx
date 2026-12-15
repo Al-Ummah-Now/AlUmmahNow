@@ -12,7 +12,7 @@ import { BlockedChannelGate } from '../BlockedChannelGate';
 import { BlockedChannelsSettings } from '../BlockedChannelsSettings';
 import UndoToastHost from '@/components/common/UndoToastHost';
 import { GUEST_STORAGE_KEY, accountStorageKey } from '@/lib/viewer-blocks/store';
-import { MAX_GUEST_BLOCKS } from '@/lib/viewer-blocks/cookie';
+import { GUEST_COOKIE_MIRROR_KEY, MAX_GUEST_BLOCKS } from '@/lib/viewer-blocks/cookie';
 
 const mockAuth: { user: { id: string } | null } = { user: null };
 const mockLang = { lang: 'en' as 'en' | 'ar' };
@@ -38,12 +38,14 @@ const api = {
   mergeBlocks: jest.fn(),
   addBlock: jest.fn(),
   removeBlock: jest.fn(),
+  fetchBlockDetails: jest.fn(),
 };
 jest.mock('@/lib/viewer-blocks/api', () => ({
   fetchBlocks: (...a: unknown[]) => api.fetchBlocks(...a),
   mergeBlocks: (...a: unknown[]) => api.mergeBlocks(...a),
   addBlock: (...a: unknown[]) => api.addBlock(...a),
   removeBlock: (...a: unknown[]) => api.removeBlock(...a),
+  fetchBlockDetails: (...a: unknown[]) => api.fetchBlockDetails(...a),
 }));
 
 const AT = '2026-12-01T00:00:00.000Z';
@@ -78,6 +80,7 @@ beforeEach(() => {
   mockLang.lang = 'en';
   api.fetchBlocks.mockResolvedValue([]);
   api.mergeBlocks.mockResolvedValue([]);
+  api.fetchBlockDetails.mockResolvedValue(null);
   api.addBlock.mockResolvedValue({ ok: true });
   api.removeBlock.mockResolvedValue(true);
 });
@@ -181,6 +184,8 @@ describe('ViewerBlocksProvider: nothing blocked is ever painted', () => {
     fireEvent.click(screen.getByText('block a'));
     await confirmBlock();
     await waitFor(() => expect(document.cookie).toContain('aun_vb=cch-a'));
+    // What the head script checks the cookie against (stale or in step)
+    expect(window.localStorage.getItem(GUEST_COOKIE_MIRROR_KEY)).toBe('cch-a');
     first.unmount();
 
     const full = Array.from({ length: MAX_GUEST_BLOCKS }, (_, i) => ({ kind: 'channel', id: `full-${i}`, blockedAt: AT }));
@@ -247,6 +252,51 @@ describe('Settings › Blocked channels', () => {
     show(<BlockedChannelsSettings />);
     expect(await screen.findByTestId('blocked-channels-empty')).toHaveTextContent(VIEWER_BLOCKS_AR.settingsEmpty);
     expect(screen.getByTestId('blocked-channels-device-note')).toHaveTextContent(VIEWER_BLOCKS_AR.signedOutNote);
+    expect(api.fetchBlocks).not.toHaveBeenCalled();
+  });
+});
+
+describe('names in the page language', () => {
+  const rowsOf = () => screen.getAllByTestId('blocked-channel').map((row) => [
+    row.querySelector('bdi')?.textContent,
+    row.querySelector('[data-testid="blocked-channel-avatar"]')?.textContent,
+  ]);
+
+  it('blocking on /en keeps the name in both languages, so /ar lists it in Arabic with its Arabic letter', async () => {
+    function BlockTafsir() {
+      const { requestBlock } = useViewerBlocks();
+      return <button type="button" onClick={() => void requestBlock({ kind: 'channel', id: 'ch-t', name: 'Tafsir Reflections', names: { en: 'Tafsir Reflections', ar: 'تأملات في التفسير' } })}>block</button>;
+    }
+    show(<BlockTafsir />);
+    fireEvent.click(screen.getByText('block'));
+    await confirmBlock();
+    await waitFor(() => expect(JSON.parse(window.localStorage.getItem(GUEST_STORAGE_KEY) ?? '[]')).toHaveLength(1));
+    expect(JSON.parse(window.localStorage.getItem(GUEST_STORAGE_KEY)!)[0].names).toEqual({ en: 'Tafsir Reflections', ar: 'تأملات في التفسير' });
+
+    mockLang.lang = 'ar';
+    render(<ViewerBlocksProvider><BlockedChannelsSettings /></ViewerBlocksProvider>);
+    await waitFor(() => expect(screen.getAllByTestId('blocked-channel')).toHaveLength(1));
+    expect(rowsOf()).toEqual([['تأملات في التفسير', 'ت']]);
+  });
+
+  it('signed out (ar): entries saved with an English name only take their Arabic names from the public details, letters too', async () => {
+    mockLang.lang = 'ar';
+    window.localStorage.setItem(GUEST_STORAGE_KEY, JSON.stringify([
+      { kind: 'channel', id: 'ch-t', name: 'Tafsir Reflections', blockedAt: AT },
+      { kind: 'user', id: 'u7', name: 'Yusuf Rahman', blockedAt: AT },
+    ]));
+    let answer: (v: unknown) => void = () => {};
+    api.fetchBlockDetails.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    render(<ViewerBlocksProvider><BlockedChannelsSettings /></ViewerBlocksProvider>);
+    // At once, with the names the device kept
+    await waitFor(() => expect(screen.getAllByTestId('blocked-channel')).toHaveLength(2));
+    expect(rowsOf()).toEqual([['Tafsir Reflections', 'T'], ['Yusuf Rahman', 'Y']]);
+    expect(api.fetchBlockDetails).toHaveBeenCalledWith([expect.objectContaining({ id: 'ch-t' }), expect.objectContaining({ id: 'u7' })], 'ar');
+    await act(async () => answer([
+      { kind: 'channel', id: 'ch-t', blockedAt: AT, name: 'تأملات في التفسير' },
+      { kind: 'user', id: 'u7', blockedAt: AT, name: 'يوسف رحمن' },
+    ]));
+    expect(rowsOf()).toEqual([['تأملات في التفسير', 'ت'], ['يوسف رحمن', 'ي']]);
     expect(api.fetchBlocks).not.toHaveBeenCalled();
   });
 });

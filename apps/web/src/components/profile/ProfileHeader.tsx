@@ -14,6 +14,7 @@ import { InlineEditField } from '@/components/inlineEdit/InlineEditField';
 import { EditableImage } from '@/components/inlineEdit/EditableImage';
 import { AvatarImage, CoverImage } from '@/components/media/ProfileImages';
 import { cn } from '@/lib/utils';
+import { avatarInitial } from '@/lib/avatar-initial';
 
 const hasImage = (url?: string | null) => !!url?.trim();
 /** The stock silhouette new profiles were created with (profile/create): shown as "no photo" */
@@ -129,7 +130,7 @@ export function ProfileHeader({ heading, coverUrl, avatarUrl, editing, action, c
                 aria-hidden="true"
                 data-testid="profile-avatar-initial"
               >
-                {Array.from(heading.trim())[0]?.toUpperCase() ?? ''}
+                {avatarInitial(heading)}
               </span>
             )}
           </div>

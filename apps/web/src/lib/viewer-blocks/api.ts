@@ -6,11 +6,12 @@
  * - POST   /api/blocked-channels            { kind, id } → { added, unsubscribed }
  * - POST   /api/blocked-channels/merge      { items: [{ kind, id }] }
  * - DELETE /api/blocked-channels/:kind/:id[?resubscribe=me,<channelId>]
+ * - POST   /api/blocked-channels/details    { items: [{ kind, id }] } names, no sign-in (a signed-out device's list)
  */
 import { logger } from '@/lib/logger-client';
 import { getApiUrl } from '@/lib/runtime-config';
 import { getClientAuthHeaders } from '@/lib/auth/client-token';
-import type { BlockEntry, BlockKind } from './store';
+import { blockNames, type BlockEntry, type BlockKind } from './store';
 
 interface ServerItem {
   kind: BlockKind;
@@ -30,7 +31,47 @@ export type BlockResult = { ok: true; unsubscribed: string[] } | { ok: false; er
 
 function toEntry(item: ServerItem, lang?: string): DetailedBlockEntry {
   const name = (lang && item.displayNameLocalized?.[lang]) || item.displayName || undefined;
-  return { kind: item.kind, id: item.id, blockedAt: item.blockedAt, ...(name ? { name } : {}), ...(item.avatarUrl ? { avatarUrl: item.avatarUrl } : {}) };
+  const names = item.displayName || item.displayNameLocalized ? blockNames(item.displayName, item.displayNameLocalized) : {};
+  return {
+    kind: item.kind,
+    id: item.id,
+    blockedAt: item.blockedAt,
+    ...(name ? { name } : {}),
+    ...(Object.keys(names).length ? { names } : {}),
+    ...(item.avatarUrl ? { avatarUrl: item.avatarUrl } : {}),
+  };
+}
+
+/** Most entries one details call reads (api MAX_DETAILS_ITEMS). */
+const DETAILS_BATCH = 100;
+
+/**
+ * Names (in `lang`, and in every language) and avatars for a signed-out device's list, read from the public
+ * channel and profile data; null when they couldn't be read (the list then shows the names it was saved with).
+ */
+export async function fetchBlockDetails(entries: BlockEntry[], lang: string): Promise<DetailedBlockEntry[] | null> {
+  try {
+    const out: DetailedBlockEntry[] = [];
+    for (let i = 0; i < entries.length; i += DETAILS_BATCH) {
+      const batch = entries.slice(i, i + DETAILS_BATCH);
+      const response = await fetch(`${getApiUrl()}/api/blocked-channels/details`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: batch.map(({ kind, id }) => ({ kind, id })) }),
+      });
+      if (!response.ok) {
+        logger.warn('[ViewerBlocks] Details failed', { status: response.status, count: batch.length });
+        return null;
+      }
+      const body = (await response.json()) as { items?: Omit<ServerItem, 'blockedAt'>[] };
+      const blockedAt = new Map(batch.map((e) => [`${e.kind}:${e.id}`, e.blockedAt]));
+      for (const item of body.items ?? []) out.push(toEntry({ ...item, blockedAt: blockedAt.get(`${item.kind}:${item.id}`) ?? '' }, lang));
+    }
+    return out;
+  } catch (error) {
+    logger.warn('[ViewerBlocks] Details error', { error: error instanceof Error ? error.message : String(error) });
+    return null;
+  }
 }
 
 async function send(path: string, init: RequestInit = {}): Promise<Response> {

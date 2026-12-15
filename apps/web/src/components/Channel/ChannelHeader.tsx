@@ -28,6 +28,7 @@ import { ShareLinkButton } from '@/components/share/ShareLinkButton';
 import ReportContentButton from '@/components/moderation/ReportContentButton';
 import { BlockChannelButton } from '@/components/viewer-blocks/BlockChannelButton';
 import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
+import { blockNames } from '@/lib/viewer-blocks/store';
 import { formatHandle, HANDLE_MAX_LENGTH, channelPath } from '@/lib/channel-url';
 import { channelOwnName } from '@/lib/channel-name';
 import { avatarInitial } from '@/lib/avatar-initial';
@@ -127,9 +128,8 @@ export function ChannelHeader({
   const handle = editing ? editing.handle : channel.handle || '';
   const coverUrl = normalizeImageUrl(editing ? editing.coverUrl : channel.coverUrl);
   const avatarUrl = normalizeImageUrl(editing ? editing.avatarUrl : channel.avatarUrl);
-  const initial = editing
-    ? (displayName || ownName || channel.handle || '?').charAt(0).toUpperCase()
-    : avatarInitial(ownName, channel.handle);
+  // The letter of the name the header shows (in the page's language), never another language's
+  const initial = editing ? avatarInitial(displayName, ownName, channel.handle) : avatarInitial(ownName, channel.handle);
   const label = (base: string) => (editing?.fieldSuffix ? `${base} (${editing.fieldSuffix})` : base);
   const handleCanEdit = editing?.handleEditable !== false;
   const nameRequired = editing?.nameRequired ?? editing?.textDir !== 'rtl';
@@ -406,7 +406,7 @@ export function ChannelHeader({
                   <ReportContentButton contentType="channel" contentId={channel.id} contentTitle={displayName} />
                 )}
                 {/* Signed out too (kept on this device); never on a channel the viewer helps run */}
-                {!owner && !manageRole && !authLoading && !blocked && <BlockChannelButton channelId={channel.id} name={displayName} label={viewerBlocksTranslations(locale).blockChannel} />}
+                {!owner && !manageRole && !authLoading && !blocked && <BlockChannelButton channelId={channel.id} name={displayName} names={blockNames(channel.name, channel.nameLocalized)} label={viewerBlocksTranslations(locale).blockChannel} />}
               </div>
             )}
 

@@ -15,6 +15,12 @@ export const MAX_GUEST_BLOCKS = MAX_GUEST_VIEWER_BLOCKS;
 /** A year: the list is the viewer's own choice, not a session */
 export const BLOCKS_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 
+/**
+ * localStorage copy of the last `aun_vb` value this site wrote. The head script (guest-sync-script.ts) compares
+ * it with the cookie: a cookie that differs (missing, expired, cleared or changed outside the site) is stale.
+ */
+export const GUEST_COOKIE_MIRROR_KEY = 'aun:viewer-blocks:cookie';
+
 export const encodeGuestBlocks = encodeViewerBlocks;
 export const decodeGuestBlocks = decodeViewerBlocks;
 

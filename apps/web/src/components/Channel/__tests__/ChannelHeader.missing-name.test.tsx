@@ -53,6 +53,12 @@ describe.each(headers)('ChannelHeader (%s)', (locale, Header) => {
     expect(title()).toHaveTextContent('مُحمد للمرئيات');
   });
 
+  it("takes the letter from the name it shows: the page language's name, not the main (English) one", () => {
+    render(<Header channel={channel({ name: 'Tafsir Reflections', nameLocalized: { ar: 'تأملات في التفسير' } })} locale={locale} />);
+    expect(avatar().textContent).toBe(locale === 'ar' ? 'ت' : 'T');
+    expect(title()).toHaveTextContent(locale === 'ar' ? 'تأملات في التفسير' : 'Tafsir Reflections');
+  });
+
   it('renders a named channel as before: its name, initial and handle line', () => {
     render(<Header channel={channel({ handle: 'salam' })} locale={locale} />);
     expect(title()).toHaveTextContent('Salam Channel');
