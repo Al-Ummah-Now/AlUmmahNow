@@ -7,6 +7,8 @@ import { render, screen, waitFor } from '@testing-library/react';
 import PlaylistView from '../index';
 import { getPlaylistById } from '@/lib/api/playlists';
 
+// Suggested playlists (AUN-PLAYLIST-SUGGEST) off: the editor's picker reads the switches
+jest.mock('@/hooks/useFeatures', () => ({ useFeatures: () => ({ ready: true, features: {} }), refreshFeatures: jest.fn() }));
 jest.mock('@/components/duplicates/PlaylistDuplicates', () => ({
   PlaylistDuplicates: () => null,
 }));

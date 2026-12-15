@@ -13,6 +13,8 @@ import Link from '@/components/common/AppLink';
 import { AlertTriangle, ArrowDownUp, ExternalLink, ListVideo, Lock, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { playlistSortOf } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
+import { useFeatures } from '@/hooks/useFeatures';
+import { SuggestedPlaylistsBanner } from '@/components/playlists/suggest/SuggestedPlaylists';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { reportError } from '@/lib/errors/reporter';
 import { PlaylistCover } from '@/components/PlaylistCover';
@@ -40,6 +42,7 @@ export function managePlaylistsHref(lang: string, channelId: string, playlistId?
 export default function PlaylistManager({ channelId }: PlaylistManagerProps) {
   const { t, lang, isRTL } = useLanguage();
   const { confirm, dialog: confirmDialog } = useConfirm();
+  const { features } = useFeatures(channelId || null);
   const p = t.playlistTools;
   const [error, setError] = useState<{ message: string; ref?: string; retry?: () => void } | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -103,6 +106,8 @@ export default function PlaylistManager({ channelId }: PlaylistManagerProps) {
           {t.playlist.newPlaylist}
         </Link>
       </div>
+
+      {channelId && features.playlistSuggestions && <SuggestedPlaylistsBanner channelId={channelId} />}
 
       {error && (
         <div role="alert" className={`flex items-start gap-3 rounded-[var(--r-md)] px-4 py-3 text-sm ${NOTICE.error}`}>

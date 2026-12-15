@@ -138,7 +138,7 @@ export default function CreatePlaylistForm({ channelId, initialVideos, fixedVide
         ) : (
           <>
             <h3 id={`${idPrefix}-videos-label`} className={LABEL}>{p.addVideosOptional}</h3>
-            <VideoPicker channelId={channelId} selected={videos} onChange={setVideos} idPrefix={`${idPrefix}-picker`} pageSize={compact ? 12 : 24} hideTray={videos.length > 0} />
+            <VideoPicker channelId={channelId} selected={videos} onChange={setVideos} idPrefix={`${idPrefix}-picker`} pageSize={compact ? 12 : 24} hideTray={videos.length > 0} suggestions={{}} />
             {videos.length > 0 && (
               <div className="pl-tray space-y-2 rounded-[var(--r-md)] p-3" data-testid="picker-tray">
                 <div className="flex items-center justify-between gap-2">
