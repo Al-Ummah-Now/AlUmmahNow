@@ -232,6 +232,12 @@ test.describe('Header search', () => {
     const input = page.locator('[data-testid="header-search-input"][data-ready="true"]:visible');
     await input.pressSequentially(TOKEN, { delay: 20 });
     await expect(page.getByTestId('search-suggestion').filter({ hasText: TOKEN }).first()).toBeVisible();
+    // The matched words are bold in the option's own colour, never the browser's black <mark> (the header's
+    // popover colour reset once reverted it)
+    const mark = page.getByTestId('autocomplete-mark').first();
+    await expect(mark).toBeVisible();
+    const [markColor, textColor] = await mark.evaluate((m) => [getComputedStyle(m).color, getComputedStyle(m.parentElement!).color]);
+    expect(markColor).toBe(textColor);
     // Enter without choosing a suggestion runs the full search
     await input.press('Enter');
     await expect(page).toHaveURL(new RegExp(`/en/search\\?.*q=${TOKEN}`));

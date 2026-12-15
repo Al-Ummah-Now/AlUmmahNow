@@ -24,7 +24,8 @@ html[lang=ar] :is(h1,h2,h3) [dir=auto]:dir(ltr){letter-spacing:-.01em}:is(h1,h2,
 /* Popovers opened from the header (notifications, menus, listboxes) sit on the dialog/menu surface, not the night bar:
    the nav colours above must not reach inside them. revert-layer hands colour back to the component's own classes
    (or inheritance from the popover's token colour). */
-.ah :is([data-popover],[role=dialog],[role=menu],[role=listbox]) :is(*,button):not(.aun-menu *){color:revert-layer}
+/* Not the search matches (.ac-mark): reverted, a <mark> takes the browser's black */
+.ah :is([data-popover],[role=dialog],[role=menu],[role=listbox]) :is(*,button):not(.aun-menu *):not(.ac-mark){color:revert-layer}
 @media(hover:hover){.ah :is([data-popover],[role=dialog],[role=menu],[role=listbox]) button:not(.aun-menu *):hover{background:revert-layer}}
 /* Navigation */
 .nv-panel{position:fixed;z-index:45;inset-block:0;inset-inline-start:0;width:var(--rail);padding-block-start:64px;display:flex;flex-direction:column;background:var(--m-rail);box-shadow:var(--m-rail-edge);-webkit-backdrop-filter:var(--m-blur);backdrop-filter:var(--m-blur)}html[data-rail-moving] .nv-panel{transition:width 220ms cubic-bezier(.2,0,0,1)}
