@@ -23,6 +23,8 @@ import {
 	todayCounts,
 	todayPublic,
 	renderTodayHtml,
+	prebuiltWhy,
+	prebuiltSection,
 	singleFileFits,
 	singleFileLimitSeconds,
 	uploadListOps,
@@ -278,4 +280,23 @@ test("today: state, path and layout (final once done, the ladder's rule before),
 	assert.ok(!pub.includes('SECRET') && !pub.includes('vid-done-1'));
 	const html = renderTodayHtml('production', { ...t, rows: [{ ...d!, title: '<script>alert(1)</script>' }] }, []);
 	assert.ok(!html.includes('<script>alert') && html.includes('--since 2026-12-15T12:00:00Z'));
+});
+
+test('a pre-encode not used: why, which rendition, where and the message, in the report, the CSV and Today (#2557)', () => {
+	assert.equal(prebuiltWhy({ reason: 'error', rung: '1080p', at: '1080p/stream.mp4', detail: 'staged 1080p/stream.mp4 HTTP 503' }), 'error (1080p) at 1080p/stream.mp4: staged 1080p/stream.mp4 HTTP 503');
+	assert.equal(prebuiltWhy({ reason: 'content_mismatch', rung: '360p' }), 'content_mismatch (360p)');
+	const at = '2026-12-15T13:20:00Z';
+	const v = cost({ id: 'vid-pre-1', job: { status: 'ready', attempts: 1, queued_at: at, objects: 14 }, record: { title: '<b>T</b>', r2: { result: { objects: 14, prebuilt: { used: false, reason: 'error', rung: '1080p', at: '1080p/stream.mp4', detail: 'staged 1080p/stream.mp4 HTTP 503' } } } } });
+	assert.deepEqual(v.prebuiltRejection, { reason: 'error', rung: '1080p', at: '1080p/stream.mp4', detail: 'staged 1080p/stream.mp4 HTTP 503' });
+	assert.equal(v.prebuilt, 'rejected: error');
+	const html = prebuiltSection([v, cost({ id: 'vid-used', record: { r2: { result: { prebuilt: { used: true } } } } })]);
+	assert.ok(html.includes('Pre-encodes not used') && html.includes('ترميزات مسبقة لم تُستخدم') && html.includes('(1)'));
+	assert.ok(html.includes('1080p/stream.mp4') && html.includes('HTTP 503') && html.includes('&lt;b&gt;T&lt;/b&gt;') && !html.includes('vid-used'));
+	assert.equal(prebuiltSection([]), '');
+	const csv = toCsv([v]);
+	assert.ok(csv.split('\n')[0]!.includes('prebuilt_rung,prebuilt_at,prebuilt_detail'));
+	assert.ok(csv.includes('"1080p","1080p/stream.mp4","staged 1080p/stream.mp4 HTTP 503"'));
+	const row = todayRow({ id: 'vid-pre-1', job: { status: 'ready', attempts: 1, queued_at: at }, record: { r2: { status: 'ready', result: { prebuilt: { used: false, reason: 'error', rung: '1080p', at: '1080p/stream.mp4', detail: 'boom' } } } } } as never, v, at);
+	assert.equal(row.path, 'transcode (pre-encode rejected)');
+	assert.equal(row.prebuiltReason, 'error (1080p) at 1080p/stream.mp4: boom');
 });

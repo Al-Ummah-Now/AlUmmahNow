@@ -173,6 +173,24 @@ describe('R2 extras', () => {
     assert.match(text(html), /المصدر المستخدم/);
     assert.match(html, /aria-label="دقات R2"/);
   });
+
+  it('Studio pre-encode: used, or not used with the reason, where and the message, en and ar (#2557)', () => {
+    const withPre = (prebuilt: NonNullable<AdminVideoR2['result']>['prebuilt']): AdminVideoR2 => ({ ...ready, result: { ...ready.result!, prebuilt } });
+    const used = text(renderToStaticMarkup(h(pm.R2Extras, { r2: withPre({ used: true }), t: en, locale: 'en' })));
+    assert.ok(used.includes('Studio pre-encode Used as uploaded'), used);
+    assert.ok(!used.includes('Message'), used);
+    const failed = withPre({ used: false, reason: 'error', rung: '1080p', at: '1080p/stream.mp4', detail: 'staged 1080p/stream.mp4 HTTP 503' });
+    const html = renderToStaticMarkup(h(pm.R2Extras, { r2: failed, t: en, locale: 'en' }));
+    const t = text(html);
+    assert.ok(t.includes('Studio pre-encode Not used (error, 1080p); encoded here instead'), t);
+    assert.ok(t.includes('Where 1080p/stream.mp4'), t);
+    assert.ok(t.includes('Message staged 1080p/stream.mp4 HTTP 503'), t);
+    assert.match(html, /data-r2-extra="prebuilt-detail"/);
+    const a = text(renderToStaticMarkup(h(pm.R2Extras, { r2: failed, t: ar, locale: 'ar' })));
+    assert.ok(a.includes('الترميز المسبق في الاستوديو') && a.includes('لم يُستخدم (error، 1080p)') && a.includes('الموضع') && a.includes('الرسالة'), a);
+    const noRung = text(renderToStaticMarkup(h(pm.R2Extras, { r2: withPre({ used: false, reason: 'rungs_mismatch' }), t: en, locale: 'en' })));
+    assert.ok(noRung.includes('Not used (rungs_mismatch); encoded here instead') && !noRung.includes('Where'), noRung);
+  });
 });
 
 describe('live job events', () => {

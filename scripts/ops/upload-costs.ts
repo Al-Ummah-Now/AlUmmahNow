@@ -152,7 +152,8 @@ export interface RecordR2 {
 		bytes?: number;
 		durationSeconds?: number;
 		rungs?: { name: string; maxrate?: number; bytes?: number; segments?: number }[];
-		prebuilt?: { used: boolean; reason?: string };
+		/** at: where an unexpected failure was (a staged file, or a rung and step); detail: its message (#2557) */
+		prebuilt?: { used: boolean; reason?: string; rung?: string; at?: string; detail?: string };
 		source?: { width?: number; height?: number; durationSeconds?: number };
 	};
 }
@@ -275,6 +276,8 @@ export interface VideoCost {
 	topMaxrate: number;
 	largestRenditionBytes: number;
 	prebuilt: string;
+	/** A pre-encode the server did not use: why, which rendition, where and the message */
+	prebuiltRejection?: { reason: string; rung: string; at: string; detail: string };
 	classA: { originalPuts: number; uploadLists: number; renditionPuts: number; prebuiltStaging: number };
 	readyAt: string;
 }
@@ -358,6 +361,7 @@ export function videoCost(v: VideoInput, window: { since: number; until: number 
 	const largestRenditionBytes = (recR2?.result?.rungs ?? []).reduce((m, x) => Math.max(m, num(x.bytes)), 0);
 	const pre = recR2?.result?.prebuilt;
 	const prebuilt = pre ? (pre.used ? 'used' : `rejected: ${pre.reason ?? 'unknown'}`) : recR2?.prebuilt ? 'staged' : '';
+	const prebuiltRejection = pre && !pre.used ? { reason: String(pre.reason ?? 'unknown'), rung: String(pre.rung ?? ''), at: String(pre.at ?? ''), detail: String(pre.detail ?? '') } : undefined;
 	const uploadLists = v.original && !v.bunnyRef ? uploadListOps(originalParts) : 0;
 	if (uploadLists) estimated.push('upload listing = one ListObjects per PATCH');
 	const staging = pre || recR2?.prebuilt ? prebuiltStagingPuts(recR2, layout) : 0;
@@ -409,6 +413,7 @@ export function videoCost(v: VideoInput, window: { since: number; until: number 
 		topMaxrate,
 		largestRenditionBytes,
 		prebuilt,
+		...(prebuiltRejection ? { prebuiltRejection } : {}),
 		classA,
 		readyAt: v.job?.ready_at ?? recR2?.readyAt ?? '',
 	};
@@ -661,7 +666,7 @@ export const CSV_COLUMNS = [
 	'objects_written', 'original_parts', 'rendition_objects', 'bytes_written', 'class_b_reads', 'container_s', 'workers_requests', 'queue_ops',
 	'bunny_copy', 'bunny_stored_bytes', 'bunny_egress_bytes', 'caption_jobs', 'category_calls', 'storage_gb_days',
 	...COMPONENTS.map((c) => `usd_${c}`), 'usd_total', 'estimated',
-	'layout', 'layout_rule', 'top_maxrate', 'largest_rendition_bytes', 'prebuilt', 'ready_at',
+	'layout', 'layout_rule', 'top_maxrate', 'largest_rendition_bytes', 'prebuilt', 'prebuilt_rung', 'prebuilt_at', 'prebuilt_detail', 'ready_at',
 	'class_a_original_puts', 'class_a_upload_lists', 'class_a_rendition_puts', 'class_a_prebuilt_staging',
 ] as const;
 
@@ -675,7 +680,7 @@ export function toCsv(videos: VideoCost[]): string {
 				v.objectsWritten, v.originalParts, v.renditionObjects, v.bytesWritten, v.classBReads, v.containerSeconds, v.workersRequests, v.queueOps,
 				v.bunnyCopy ? 1 : 0, v.bunnyStoredBytes, v.bunnyEgressBytes, v.captionJobs, v.categoryCalls, v.storageGbDays,
 				...COMPONENTS.map((k) => v.usd[k]), v.total, v.estimated.join('; '),
-				v.layout, v.layoutRule, v.topMaxrate, v.largestRenditionBytes, v.prebuilt, v.readyAt,
+				v.layout, v.layoutRule, v.topMaxrate, v.largestRenditionBytes, v.prebuilt, v.prebuiltRejection?.rung ?? '', v.prebuiltRejection?.at ?? '', v.prebuiltRejection?.detail ?? '', v.readyAt,
 				v.classA.originalPuts, v.classA.uploadLists, v.classA.renditionPuts, v.classA.prebuiltStaging,
 			].map(csvField).join(','));
 		}
@@ -758,6 +763,29 @@ function layoutSection(l: LayoutStats, classAUsd: (n: number) => number): string
 <tr><td>Largest single rendition actually stored</td><td class="n b">${big ? `${esc(gb(big.bytes))} (${esc(hms(big.durationSeconds))} video; ${esc(pct(big.bytes / SINGLE_FILE_MAX_BYTES))} of the 4 GiB bound)` : '–'}</td></tr>
 <tr><td>Pre-encoded (Studio) renditions</td><td class="n">${pre}</td></tr>
 </tbody></table>`;
+}
+
+/** One line for a pre-encode the server did not use: reason (rendition) at where: message. */
+export function prebuiltWhy(p: { reason?: string; rung?: string; at?: string; detail?: string }): string {
+	const head = `${p.reason ?? 'unknown'}${p.rung ? ` (${p.rung})` : ''}`;
+	const at = p.at && p.at !== p.rung ? ` at ${p.at}` : '';
+	return `${head}${at}${p.detail ? `: ${p.detail}` : ''}`;
+}
+
+/** Pre-encodes the server did not use, with why, where and the message (#2557). Labels in English and Arabic. */
+export function prebuiltSection(videos: VideoCost[]): string {
+	const rejected = videos.filter((v) => v.prebuiltRejection).sort((a, b) => (b.readyAt || b.arrivedAt).localeCompare(a.readyAt || a.arrivedAt));
+	if (!rejected.length) return '';
+	const rows = rejected
+		.map((v) => {
+			const r = v.prebuiltRejection!;
+			return `<tr><td><div class="t">${esc(v.title || '(untitled)')}</div><div class="id">${esc(v.id)} · ${esc(v.channelName)} · ${esc((v.readyAt || v.arrivedAt).slice(0, 16).replace('T', ' '))}Z</div></td>
+<td class="nw">${esc(r.reason)}</td><td class="nw">${esc(r.rung || '–')}</td><td class="nw" dir="ltr">${esc(r.at || '–')}</td><td dir="ltr">${esc(r.detail || '–')}</td></tr>`;
+		})
+		.join('\n');
+	return `<h2>Pre-encodes not used · <span lang="ar" dir="rtl">ترميزات مسبقة لم تُستخدم</span> (${rejected.length})</h2>
+<div class="wrap"><table><thead><tr><th>Video · <span lang="ar">المرئي</span></th><th>Reason · <span lang="ar">السبب</span></th><th>Rendition · <span lang="ar">الدقة</span></th><th>Where · <span lang="ar">الموضع</span></th><th>Message · <span lang="ar">الرسالة</span></th></tr></thead>
+<tbody>${rows}</tbody></table></div>`;
 }
 
 function classASection(r: { videos: VideoCost[]; layout: LayoutStats; r2Ops: R2OpsRow[] | null; env: EnvName; mediaBuckets: string[]; classAPerMillion: number }): string {
@@ -860,6 +888,7 @@ ${cfRows ? `<details><summary>Cloudflare lines</summary><table><thead><tr><th>Pr
 ${r.layout ? classASection({ videos: r.videos, layout: r.layout, r2Ops: r.r2Ops ?? null, env: r.env, mediaBuckets: r.mediaBuckets ?? bucketsFor(r.env).media, classAPerMillion: r.classAPerMillion ?? 4.5 }) : ''}
 ${r.today ? todaySection(r.today) : ''}
 ${r.layout ? layoutSection(r.layout, (n) => (n / 1e6) * (r.classAPerMillion ?? 4.5)) : ''}
+${prebuiltSection(r.videos)}
 ${notUploadsSection(r.r2Ops ?? null, r.mediaBuckets ?? bucketsFor(r.env).media, r.classAPerMillion ?? 4.5)}
 <h2>Per channel, then per video (newest first)</h2>
 <div class="wrap"><table><thead><tr><th>Video</th><th>Path</th><th class="n">Length</th><th>Renditions</th><th class="n">Objects written</th><th class="n">Bytes written</th><th class="n">Class B reads</th><th class="n">Container</th>${COMPONENTS.map((c) => `<th class="n" title="${esc(COMPONENT_LABEL[c])}">${esc(COMPONENT_SHORT[c])}</th>`).join('')}<th class="n">Total</th></tr></thead>
@@ -985,7 +1014,7 @@ export function todayRow(v: VideoInput, cost: VideoCost, createdAt: string): Tod
 		sourceHeight: height,
 		sourceWidth: width,
 		path,
-		prebuiltReason: pre && !pre.used ? String(pre.reason ?? '') : '',
+		prebuiltReason: pre && !pre.used ? prebuiltWhy(pre) : '',
 		state,
 		layout,
 		layoutFinal,
@@ -1067,7 +1096,7 @@ export function todaySection(t: TodayReport): string {
 	const body = rows
 		.map((r) => `<tr><td><div class="t">${esc(r.title || '(untitled)')}</div><div class="id">${esc(r.id)} · ${esc(r.channelName)} · ${esc(r.createdAt.slice(0, 16).replace('T', ' '))}Z</div></td>
 <td class="n">${r.durationSeconds ? esc(hms(r.durationSeconds)) : '–'}</td><td class="n">${r.sourceHeight ? `${r.sourceWidth}×${r.sourceHeight}` : '–'}</td>
-<td class="nw">${esc(r.path)}${r.prebuiltReason ? `<div class="id">${esc(r.prebuiltReason)}</div>` : ''}</td>
+<td>${esc(r.path)}${r.prebuiltReason ? `<div class="id" dir="ltr">${esc(r.prebuiltReason)}</div>` : ''}</td>
 <td class="nw">${r.layout === 'unknown' ? '–' : esc(r.layout === 'single-file' ? 'single file (stream.mp4)' : 'segments (init_*/seg_*)')}${r.layoutFinal || r.layout === 'unknown' ? '' : ' <small>(expected)</small>'}${r.topRung ? `<div class="id">top ${esc(r.topRung)}</div>` : ''}</td>
 <td class="n">${esc(fmt(r.objects))}</td><td class="n">${esc(fmt(r.classAPuts))}</td>
 <td class="nw b">${esc(r.state)}${r.attempts > 1 ? ` <small>×${r.attempts}</small>` : ''}${r.error ? `<div class="id">${esc(r.error)}</div>` : ''}</td></tr>`)

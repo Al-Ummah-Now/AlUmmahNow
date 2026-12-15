@@ -13,7 +13,7 @@
 import { daysUntil, isSoftDeleteDue, restorableUntil, softDeleteDaysFor } from './retention';
 import type { CreatorTierAssignment, CreatorTierOrigin } from './creator-tiers';
 import { normalizeRole } from './roles';
-import type { MediaRung, TranscodeResult, VideoR2State } from './media-delivery';
+import type { MediaRung, PrebuiltOutcome, TranscodeResult, VideoR2State } from './media-delivery';
 import type { MediaOverride, MediaProviderId, PlaybackRules, ProviderMediaStatus } from './media-providers';
 import type { AuditViaOrigin } from './agent-copy';
 
@@ -314,6 +314,8 @@ export interface AdminVideoR2Result {
   rungs: Pick<MediaRung, 'name' | 'width' | 'height' | 'bandwidth' | 'bytes'>[];
   source: Pick<TranscodeResult['source'], 'width' | 'height' | 'file'>;
   timings?: TranscodeResult['timings'];
+  /** Studio's pre-encoded renditions: used, or why the server encoded instead (with where and the message) */
+  prebuilt?: PrebuiltOutcome;
 }
 
 /** The R2 side of a video for the admin video page (the record's `r2`, the transcode result summarised). */

@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { hasSharedAudio, ladderFor, masterVariants, STREAM_FILE_MAX_BYTES } from '../container/ladder.mjs';
-import { audioMatches, avcCodec, bestCorrelation, byteRangeProblem, contentMatches, fileNamesProblem, correlation, envelope, frameDistance, masterPlaylist, matchTimes, mediaPlaylist, offeredRungs, parseMediaPlaylist, renditionBitrates, renditionFiles, segmentBytes, sharedAudioMaster, stagedPathAllowed, verifyRenditions } from '../container/prebuilt.mjs';
+import { audioMatches, avcCodec, bestCorrelation, byteRangeProblem, contentMatches, fileNamesProblem, correlation, envelope, frameDistance, masterPlaylist, matchTimes, mediaPlaylist, offeredRungs, parseMediaPlaylist, renditionBitrates, prebuiltError, renditionFiles, segmentBytes, sharedAudioMaster, stagedPathAllowed, verifyRenditions } from '../container/prebuilt.mjs';
 
 function playlist(segs: number[], extra = '') {
 	return ['#EXTM3U', '#EXT-X-VERSION:7', '#EXT-X-TARGETDURATION:6', '#EXT-X-PLAYLIST-TYPE:VOD', '#EXT-X-MAP:URI="init.mp4"', ...segs.flatMap((s, i) => [`#EXTINF:${s},`, `seg_${String(i + 1).padStart(5, '0')}.m4s`]), extra, '#EXT-X-ENDLIST'].filter(Boolean).join('\n');
@@ -407,5 +407,23 @@ describe('publishing a shared-audio upload', () => {
 	it('the audio rendition may be fetched from staging beside the rungs', () => {
 		assert.equal(stagedPathAllowed('audio/stream.mp4', ['720p', 'audio']), true);
 		assert.equal(stagedPathAllowed('audio/stream.mp4', ['720p']), false);
+	});
+});
+
+describe('prebuiltError (#2557)', () => {
+	const names = ['360p', '720p', 'audio'];
+	it('names the staged file being read and its rendition', () => {
+		const error = Object.assign(new Error('staged 720p/stream.mp4 HTTP 503'), { prebuiltFile: '720p/stream.mp4' });
+		assert.deepEqual(prebuiltError(error, 'verify', names), { used: false, reason: 'error', detail: 'staged 720p/stream.mp4 HTTP 503', at: '720p/stream.mp4', rung: '720p' });
+	});
+	it('falls back to the step, with the rung when the step names one', () => {
+		assert.deepEqual(prebuiltError(new Error('ffprobe died'), 'audio: probe', names), { used: false, reason: 'error', detail: 'ffprobe died', at: 'audio: probe', rung: 'audio' });
+		assert.deepEqual(prebuiltError('ENOSPC', 'compare', names), { used: false, reason: 'error', detail: 'ENOSPC', at: 'compare' });
+		assert.deepEqual(prebuiltError(new Error('x'), '', names), { used: false, reason: 'error', detail: 'x' });
+	});
+	it('keeps the message and the place short', () => {
+		const r = prebuiltError(new Error('m'.repeat(500)), 's'.repeat(500), names);
+		assert.equal(r.detail.length, 200);
+		assert.equal(r.at?.length, 120);
 	});
 });

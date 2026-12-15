@@ -322,6 +322,18 @@ export function R2Extras({ r2, t, locale }: { r2: AdminVideoR2; t: Translator; l
   if (source) rows.push({ key: 'source', label: t('mediaDelivery.r2Source'), value: source });
   if (ready !== null) rows.push({ key: 'ready', label: t('mediaDelivery.r2TimeToReady'), value: f.duration(ready) });
   if (typeof r2.containerSeconds === 'number') rows.push({ key: 'container', label: t('mediaDelivery.r2ContainerTime'), value: f.duration(r2.containerSeconds) });
+  // Studio's pre-encoded renditions: used, or why not, where and the message (#2557)
+  const pre = r2.result?.prebuilt;
+  if (pre) {
+    const reason = pre.reason ?? 'error';
+    rows.push({
+      key: 'prebuilt',
+      label: t('mediaDelivery.r2Prebuilt'),
+      value: pre.used ? t('mediaDelivery.r2PrebuiltUsed') : pre.rung ? t('mediaDelivery.r2PrebuiltRejectedRung', { reason, rung: pre.rung }) : t('mediaDelivery.r2PrebuiltRejected', { reason }),
+    });
+    if (!pre.used && pre.at) rows.push({ key: 'prebuilt-at', label: t('mediaDelivery.r2PrebuiltAt'), value: pre.at });
+    if (!pre.used && pre.detail) rows.push({ key: 'prebuilt-detail', label: t('mediaDelivery.r2PrebuiltDetail'), value: pre.detail });
+  }
   return (
     <div className="mt-3" data-testid="r2-extras">
       <p className="text-sm text-fg-muted mb-1">{t('videos.resolutions')}</p>
@@ -331,7 +343,7 @@ export function R2Extras({ r2, t, locale }: { r2: AdminVideoR2; t: Translator; l
           {rows.map((row) => (
             <div key={row.key} data-r2-extra={row.key}>
               <dt className="text-fg-muted">{row.label}</dt>
-              <dd className="text-fg tabular-nums" dir={row.key === 'source' ? 'auto' : undefined}>{row.value}</dd>
+              <dd className={`text-fg tabular-nums${row.key.startsWith('prebuilt-') ? ' break-words' : ''}`} dir={row.key === 'source' ? 'auto' : row.key.startsWith('prebuilt-') ? 'ltr' : undefined}>{row.value}</dd>
             </div>
           ))}
         </dl>

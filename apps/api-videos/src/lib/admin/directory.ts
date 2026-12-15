@@ -10,7 +10,7 @@
  * public readers' completeness marker is never touched), answers from the
  * rows it has, and reports `indexComplete: false`.
  */
-import { NO_CREATOR_TIER, containsPattern } from '@al-ummah/shared-types';
+import { NO_CREATOR_TIER, PREBUILT_AT_MAX, PREBUILT_DETAIL_MAX, containsPattern, type PrebuiltOutcome } from '@al-ummah/shared-types';
 import {
 	OWNERSHIP_ADMIN_COLS_VERSION,
 	OWNERSHIP_TABLE,
@@ -72,6 +72,19 @@ export function adminR2Badge(video: Row | null | undefined): AdminVideoR2Badge |
 	};
 }
 
+/** Studio's pre-encoded renditions as stored (withPrebuiltOutcome): used, or why not, where and the message (#2557). */
+function adminPrebuilt(p: unknown): PrebuiltOutcome | undefined {
+	if (!p || typeof p !== 'object') return undefined;
+	const o = p as Row;
+	if (o.used === true) return { used: true };
+	const text = (v: unknown, max: number) => (typeof v === 'string' && v ? v.slice(0, max) : undefined);
+	const reason = text(o.reason, 40);
+	const rung = text(o.rung, 16);
+	const at = text(o.at, PREBUILT_AT_MAX);
+	const detail = text(o.detail, PREBUILT_DETAIL_MAX);
+	return { used: false, ...(reason ? { reason: reason as PrebuiltOutcome['reason'] } : {}), ...(rung ? { rung } : {}), ...(at ? { at } : {}), ...(detail ? { detail } : {}) };
+}
+
 /** The video page's Processing card: the record's `r2` with the transcode result summarised (rungs, source, timings), without the move/previous bookkeeping. */
 export function adminR2Detail(video: Row | null | undefined): AdminVideoR2 | null {
 	const r2 = r2Of(video);
@@ -100,6 +113,7 @@ export function adminR2Detail(video: Row | null | undefined): AdminVideoR2 | nul
 				...(typeof result.source?.file === 'string' && result.source.file ? { file: result.source.file.slice(0, 60) } : {}),
 			},
 			...(result.timings && typeof result.timings === 'object' ? { timings: result.timings } : {}),
+			...(adminPrebuilt(result.prebuilt) ? { prebuilt: adminPrebuilt(result.prebuilt) } : {}),
 		};
 		out.result = summary;
 	}

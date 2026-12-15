@@ -111,8 +111,24 @@ export interface TranscodeResult {
 	 * D11: the job had renditions the creator encoded in desktop Studio. `used` when they passed every
 	 * check and were published as they are; otherwise the server encoded and `reason` says why.
 	 */
-	prebuilt?: { used: boolean; reason?: PrebuiltRejection; rung?: string };
+	prebuilt?: PrebuiltOutcome;
 }
+
+/**
+ * The container's word on pre-encoded renditions. Refused: `reason`, the rendition (`rung`) and, when it
+ * is known, where (`at`: a staged file such as 720p/stream.mp4, or a rung and step such as "720p: decode").
+ * An unexpected failure (`error`) also keeps its message (`detail`, scrubbed) (#2557).
+ */
+export interface PrebuiltOutcome {
+	used: boolean;
+	reason?: PrebuiltRejection;
+	rung?: string;
+	at?: string;
+	detail?: string;
+}
+/** Longest `detail` and `at` kept on the record. */
+export const PREBUILT_DETAIL_MAX = 200;
+export const PREBUILT_AT_MAX = 120;
 
 /**
  * A source's colours as its file says them, and what the transcode did: `as_is` (SDR BT.709 already),

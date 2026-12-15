@@ -442,6 +442,18 @@ describe('plan checks', () => {
 		assert.deepEqual(withPrebuiltOutcome({ ...base, prebuilt: { used: false, reason: 'byte_ranges', rung: 'audio' } } as never).prebuilt, { used: false, reason: 'byte_ranges', rung: 'audio' });
 		assert.equal(withPrebuiltOutcome(base as never).prebuilt, undefined);
 	});
+
+	it('an unexpected failure keeps where it was and its message, scrubbed and cut (#2557)', () => {
+		const base = { rungs: [], objects: 0, bytes: 0, durationSeconds: 0, source: { width: 1, height: 1, durationSeconds: 0, bytes: 0, hasAudio: false }, timings: { downloadMs: 0, transcodeMs: 0, uploadMs: 0, totalMs: 0 }, thumbnail: 't' };
+		const kept = withPrebuiltOutcome({ ...base, prebuilt: { used: false, reason: 'error', rung: '1080p', at: '1080p/stream.mp4', detail: 'staged 1080p/stream.mp4 HTTP 503 from https://staging.internal/x?token=secret' } } as never).prebuilt;
+		assert.deepEqual(kept, { used: false, reason: 'error', rung: '1080p', at: '1080p/stream.mp4', detail: 'staged 1080p/stream.mp4 HTTP 503 from https://staging.internal/…' });
+		const long = withPrebuiltOutcome({ ...base, prebuilt: { used: false, reason: 'error', at: 'a'.repeat(400), detail: 'd'.repeat(900) } } as never).prebuilt!;
+		assert.equal(long.at!.length, 120);
+		assert.equal(long.detail!.length, 200);
+		// Used: nothing else is kept; blank texts are dropped
+		assert.deepEqual(withPrebuiltOutcome({ ...base, prebuilt: { used: true, detail: 'x', at: 'y' } } as never).prebuilt, { used: true });
+		assert.deepEqual(withPrebuiltOutcome({ ...base, prebuilt: { used: false, reason: 'decode', rung: '720p', at: '  ', detail: '' } } as never).prebuilt, { used: false, reason: 'decode', rung: '720p' });
+	});
 });
 
 describe('staging sweep', () => {

@@ -690,6 +690,18 @@ describe('/internal/media', () => {
 		assert.equal(bad.status, 400);
 	});
 
+	it('a ready event keeps where a pre-encode check failed and its message on the record (#2557)', async () => {
+		const { env, raw, videos } = setup();
+		await enqueueTranscode(env, ID, 'upload');
+		const job = raw.TRANSCODE_QUEUE.messages[0] as TranscodeJobMessage;
+		const app = createMediaInternalRouter();
+		const ctx = { waitUntil() {}, passThroughOnException() {}, props: {} };
+		const prebuilt = { used: false, reason: 'error', rung: '1080p', at: '1080p/stream.mp4', detail: 'staged 1080p/stream.mp4 HTTP 503' };
+		const res = await app.request('/events', { method: 'POST', body: JSON.stringify(ev(job, { type: 'ready', result: { ...RESULT, prebuilt } })), headers: { 'content-type': 'application/json' } }, env as never, ctx as never);
+		assert.equal(res.status, 200, await res.clone().text());
+		assert.deepEqual(videos.read(ID).r2.result.prebuilt, prebuilt);
+	});
+
 	it('requires an actor to change the delivery switch', async () => {
 		const { env } = setup();
 		const app = createMediaInternalRouter();
@@ -788,6 +800,14 @@ describe('R2 state on the admin video views', () => {
 			result: { rungs: [{ name: '360p', width: 640, height: 360, bytes: 10 }], source: { width: 640, height: 360, file: 'play_720p.mp4' }, timings: RESULT.timings },
 		});
 		assert.equal(adminR2Detail({ r2: null }), null);
+	});
+
+	it('the detail shows what became of Studio\'s pre-encoded renditions: used, or why not, where and the message (#2557)', () => {
+		const at = (prebuilt: unknown) => adminR2Detail({ r2: { status: 'ready', jobId: 'j', rev: 'r', access: 'pub', attempts: 1, queuedAt: 'q', result: { ...RESULT, prebuilt } } })!.result!.prebuilt;
+		assert.deepEqual(at({ used: true }), { used: true });
+		assert.deepEqual(at({ used: false, reason: 'error', rung: '1080p', at: '1080p/stream.mp4', detail: 'staged 1080p/stream.mp4 HTTP 503' }), { used: false, reason: 'error', rung: '1080p', at: '1080p/stream.mp4', detail: 'staged 1080p/stream.mp4 HTTP 503' });
+		assert.deepEqual(at({ used: false, reason: 'content_mismatch', rung: '360p' }), { used: false, reason: 'content_mismatch', rung: '360p' });
+		assert.equal(at(undefined), undefined);
 	});
 });
 
