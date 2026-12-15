@@ -313,6 +313,9 @@ export function BunnySource({ processing, issue, fallbackResolutions, copy, t, l
   );
 }
 
+/** R2Extras rows that take a whole line of the grid (#2557). */
+const WIDE_ROWS = new Set(['prebuilt-at', 'prebuilt-detail']);
+
 /** R2's extras for the status block: chips, source used, time to ready, container time. */
 export function R2Extras({ r2, t, locale }: { r2: AdminVideoR2; t: Translator; locale: string }) {
   const f = deliveryFormats(locale);
@@ -341,9 +344,16 @@ export function R2Extras({ r2, t, locale }: { r2: AdminVideoR2; t: Translator; l
       {rows.length > 0 && (
         <dl className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
           {rows.map((row) => (
-            <div key={row.key} data-r2-extra={row.key}>
+            // Where and the message can be long: they take the whole row and wrap anywhere (paths have no spaces).
+            // The place is a path (left to right); the message reads in its own direction.
+            <div key={row.key} data-r2-extra={row.key} className={WIDE_ROWS.has(row.key) ? 'sm:col-span-3 min-w-0' : undefined}>
               <dt className="text-fg-muted">{row.label}</dt>
-              <dd className={`text-fg tabular-nums${row.key.startsWith('prebuilt-') ? ' break-words' : ''}`} dir={row.key === 'source' ? 'auto' : row.key.startsWith('prebuilt-') ? 'ltr' : undefined}>{row.value}</dd>
+              <dd
+                className={`text-fg tabular-nums${WIDE_ROWS.has(row.key) ? ' [overflow-wrap:anywhere]' : ''}`}
+                dir={row.key === 'source' || row.key === 'prebuilt-detail' ? 'auto' : row.key === 'prebuilt-at' ? 'ltr' : undefined}
+              >
+                {row.value}
+              </dd>
             </div>
           ))}
         </dl>

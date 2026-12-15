@@ -185,7 +185,8 @@ describe('R2 extras', () => {
     assert.ok(t.includes('Studio pre-encode Not used (error, 1080p); encoded here instead'), t);
     assert.ok(t.includes('Where 1080p/stream.mp4'), t);
     assert.ok(t.includes('Message staged 1080p/stream.mp4 HTTP 503'), t);
-    assert.match(html, /data-r2-extra="prebuilt-detail"/);
+    assert.match(html, /data-r2-extra="prebuilt-detail" class="sm:col-span-3 min-w-0"><dt[^>]*>Message<\/dt><dd[^>]*dir="auto"/);
+    assert.match(html, /data-r2-extra="prebuilt-at" class="sm:col-span-3 min-w-0"><dt[^>]*>Where<\/dt><dd[^>]*dir="ltr"/);
     const a = text(renderToStaticMarkup(h(pm.R2Extras, { r2: failed, t: ar, locale: 'ar' })));
     assert.ok(a.includes('الترميز المسبق في الاستوديو') && a.includes('لم يُستخدم (error، 1080p)') && a.includes('الموضع') && a.includes('الرسالة'), a);
     const noRung = text(renderToStaticMarkup(h(pm.R2Extras, { r2: withPre({ used: false, reason: 'rungs_mismatch' }), t: en, locale: 'en' })));
