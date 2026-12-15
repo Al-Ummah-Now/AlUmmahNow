@@ -1,0 +1,158 @@
+/**
+ * Release regression: a viewer blocks a channel (wiki AUN-VIEWER-BLOCKS), en and ar.
+ *
+ * A new creator uploads a video with a title nobody else uses. A viewer opens it, picks ⋯ › Block channel
+ * and confirms: the channel's video is gone from search and from the home page for that viewer, and the
+ * channel page says "You blocked this channel". Unblocking in Settings › Blocked channels brings it back.
+ *
+ * - Signed out (en, ar): the list is kept on the device.
+ * - Signed in (en): the list is the account's (/api/blocked-channels) and follows a new browser session.
+ *
+ * Everything is this spec's own, removed by the data scope afterwards.
+ */
+import { expect, type Page } from '@playwright/test';
+import { test, ns } from './builders';
+import { target } from './targets';
+import { apiFetch, gotoSettled, type Locale } from './web-session';
+import { watchUrl } from './videos';
+
+// Signs users up through the auth server: traces would hold the password and code
+test.use({ trace: 'off' });
+
+const LOCALES: Locale[] = ['en', 'ar'];
+const CHANNEL_BLOCKED: Record<Locale, string> = { en: 'You blocked this channel', ar: 'لقد حظرت هذه القناة' };
+const BLOCKED_TOAST: Record<Locale, string> = { en: 'Channel blocked', ar: 'حُظرت القناة' };
+
+/** Letters only: one word the index keeps whole, unique to this run */
+function uniqueWord(prefix: string): string {
+  return `${prefix}${Date.now().toString(36).replace(/[0-9]/g, (d) => 'abcdefghij'[Number(d)]!)}`;
+}
+
+async function answerConsent(page: Page): Promise<void> {
+  await page.context().addCookies([{ name: 'aun_consent', value: `v1.a0.e0.p0.${Date.now()}`, url: target().web, sameSite: 'Lax' }]);
+}
+
+/** The search API lists the video (the indexer has caught up) */
+async function waitIndexed(word: string, videoId: string): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        const res = await fetch(`${target().api}/api/search?q=${encodeURIComponent(word)}&type=video`);
+        const body = (await res.json().catch(() => ({}))) as { results?: Array<{ type: string; id: string }> };
+        return (body.results ?? []).some((r) => r.type === 'video' && r.id === videoId);
+      },
+      { timeout: 90000, intervals: [2000] },
+    )
+    .toBe(true);
+}
+
+function searchResult(page: Page, videoId: string) {
+  return page.locator(`[data-testid="search-result"][data-result-id="${videoId}"]`);
+}
+
+async function blockFromWatchPage(page: Page, locale: Locale, videoId: string): Promise<void> {
+  await gotoSettled(page, watchUrl(videoId, locale));
+  await page.getByTestId('watch-more-button').click();
+  await page.getByTestId('watch-more-block-channel').click();
+  await page.getByTestId('block-confirm-confirm').click();
+  await expect(page.getByTestId('block-toast')).toContainText(BLOCKED_TOAST[locale]);
+}
+
+async function expectHidden(page: Page, locale: Locale, word: string, videoId: string, channelId: string): Promise<void> {
+  await gotoSettled(page, `${target().web}/${locale}/search?q=${encodeURIComponent(word)}`);
+  // The page has drawn its results (or its empty state) before the absence is checked
+  await page.waitForLoadState('networkidle').catch(() => undefined);
+  await expect(searchResult(page, videoId)).toHaveCount(0);
+  await gotoSettled(page, `${target().web}/${locale}`);
+  await page.waitForLoadState('networkidle').catch(() => undefined);
+  await expect(page.locator(`[data-testid="video-card"][data-video-id="${videoId}"]`)).toHaveCount(0);
+  await gotoSettled(page, `${target().web}/${locale}/channels/${encodeURIComponent(channelId)}`);
+  await expect(page.getByTestId('channel-blocked')).toContainText(CHANNEL_BLOCKED[locale]);
+}
+
+async function unblockInSettings(page: Page, locale: Locale, channelId: string): Promise<void> {
+  await gotoSettled(page, `${target().web}/${locale}/settings/blocked-channels`);
+  const row = page.locator(`[data-testid="blocked-channel"][data-kind="channel"][data-id="${channelId}"]`);
+  await expect(row).toBeVisible({ timeout: 30000 });
+  await row.getByTestId('blocked-channel-unblock').click();
+  await expect(row).toHaveCount(0);
+}
+
+test.describe('Release: blocking a channel', () => {
+  for (const locale of LOCALES) {
+    test(`signed out: block from the watch page hides the channel from search and home; unblock restores (${locale})`, async ({ browser, ownData }) => {
+      test.setTimeout(420000);
+      const creator = await ownData.createCreator(browser, `blk-${locale}`);
+      const channelId = creator.channelIds[0]!;
+      const word = uniqueWord('blockable');
+      const video = await ownData.createVideo(creator.user, channelId, { title: `${word} ${ns()}` });
+      await waitIndexed(word, video.id);
+
+      const context = await browser.newContext();
+      const page = await context.newPage();
+      try {
+        await page.setViewportSize({ width: 1280, height: 900 });
+        await answerConsent(page);
+        // Before: search shows the video
+        await gotoSettled(page, `${target().web}/${locale}/search?q=${encodeURIComponent(word)}`);
+        await expect(searchResult(page, video.id)).toBeVisible({ timeout: 30000 });
+
+        await blockFromWatchPage(page, locale, video.id);
+        await expectHidden(page, locale, word, video.id, channelId);
+
+        await unblockInSettings(page, locale, channelId);
+        await gotoSettled(page, `${target().web}/${locale}/search?q=${encodeURIComponent(word)}`);
+        await expect(searchResult(page, video.id)).toBeVisible({ timeout: 30000 });
+        await gotoSettled(page, `${target().web}/${locale}/channels/${encodeURIComponent(channelId)}`);
+        await expect(page.getByTestId('channel-blocked')).toHaveCount(0);
+      } finally {
+        await context.close();
+      }
+    });
+  }
+
+  test('signed in: the block is the account’s and follows a new browser session (en)', async ({ browser, ownData }) => {
+    test.setTimeout(420000);
+    const creator = await ownData.createCreator(browser, 'blk-acct');
+    const channelId = creator.channelIds[0]!;
+    const word = uniqueWord('blockacct');
+    const video = await ownData.createVideo(creator.user, channelId, { title: `${word} ${ns()}` });
+    await waitIndexed(word, video.id);
+
+    const first = await browser.newContext();
+    let state: Awaited<ReturnType<typeof first.storageState>>;
+    let viewer: Awaited<ReturnType<typeof ownData.createUser>>;
+    try {
+      const page = await first.newPage();
+      await page.setViewportSize({ width: 1280, height: 900 });
+      viewer = await ownData.createUser(page, 'blk-viewer');
+      await answerConsent(page);
+      await blockFromWatchPage(page, 'en', video.id);
+      // Saved on the account
+      await expect
+        .poll(async () => {
+          const res = await apiFetch(viewer, '/api/blocked-channels');
+          const body = (await res.json().catch(() => ({}))) as { items?: Array<{ kind: string; id: string }> };
+          return (body.items ?? []).some((i) => i.kind === 'channel' && i.id === channelId);
+        }, { timeout: 15000 })
+        .toBe(true);
+      state = await first.storageState();
+    } finally {
+      await first.close();
+    }
+
+    // A new session of the same account, with nothing kept on the device
+    const second = await browser.newContext({ storageState: { cookies: state!.cookies, origins: [] } });
+    try {
+      const page = await second.newPage();
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await expectHidden(page, 'en', word, video.id, channelId);
+      await unblockInSettings(page, 'en', channelId);
+      const res = await apiFetch(viewer!, '/api/blocked-channels');
+      const body = (await res.json()) as { items?: Array<{ id: string }> };
+      expect((body.items ?? []).map((i) => i.id)).not.toContain(channelId);
+    } finally {
+      await second.close();
+    }
+  });
+});

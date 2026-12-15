@@ -23,6 +23,7 @@ import { MetaSep } from '@/components/ui/MetaSep';
 import { fromSourceShortText, fromSourceText, sourceOrigin } from '@/components/VideoDate';
 import { PostStatus } from '@al-ummah/shared-types';
 import PostActionsMenu from './PostActionsMenu';
+import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
 import { formatScheduledAt } from './management/PostSchedulePicker';
 
 interface PostCardProps {
@@ -74,6 +75,10 @@ export default function PostCard({
   const origin = sourceOrigin(post.importedFrom);
   const lang = locale === 'ar' ? 'ar' : 'en';
   const dateLabels = t.video?.dateLabel as unknown as Record<string, string> | undefined;
+  // A channel the viewer blocked: its posts are not shown (wiki AUN-VIEWER-BLOCKS)
+  const { isChannelBlocked } = useViewerBlocks();
+
+  if (!canManage && isChannelBlocked(post.channelId)) return null;
 
   const handleToggleComments = () => {
     setShowComments((prev) => !prev);
@@ -185,7 +190,7 @@ export default function PostCard({
         </div>
 
         {/* ⋮ for everyone: Copy link and Report; the post's channel also gets Edit and Delete (#1515) */}
-        <PostActionsMenu post={post} canManage={canManage} onDeleted={onDeleted} onRestored={onRestored} />
+        <PostActionsMenu post={post} channelName={channelLabel(post, lang)} canManage={canManage} onDeleted={onDeleted} onRestored={onRestored} />
       </div>
 
       {/* Post Content */}

@@ -35,4 +35,14 @@ describe('nextShortId', () => {
     expect(await nextShortId('https://api.test', 's1', answer({ items: [] }))).toBeNull();
     expect(await nextShortId('https://api.test', 's1', answer({}, 500))).toBeNull();
   });
+
+  it('skips Shorts of channels the viewer blocked, reading on when a whole page is theirs', async () => {
+    const pages: Record<string, unknown> = {
+      s1: { items: [{ id: 's2', channelId: 'bad' }, { id: 's3', channelId: 'bad' }, { id: 's4', channelId: 'bad' }, { id: 's5', channelId: 'bad' }, { id: 's6', channelId: 'bad' }] },
+      s6: { items: [{ id: 's7', channelId: 'bad' }, { id: 's8', channelId: 'good' }] },
+    };
+    const fetcher = (async (url: string) => new Response(JSON.stringify(pages[new URL(url).searchParams.get('after')!] ?? { items: [] }))) as unknown as typeof fetch;
+    expect(await nextShortId('https://api.test', 's1', fetcher, (id) => id === 'bad')).toBe('s8');
+    expect(await nextShortId('https://api.test', 's1', fetcher, () => true)).toBeNull();
+  });
 });

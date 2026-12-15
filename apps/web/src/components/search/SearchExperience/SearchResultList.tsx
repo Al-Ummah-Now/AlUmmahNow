@@ -5,6 +5,7 @@
  * community post cards.
  */
 
+import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
 import { playlistDescription, playlistName } from '@/lib/playlists/playlist-names';
 import React from 'react';
 import Link from '@/components/common/AppLink';
@@ -97,11 +98,27 @@ export function SearchResultCard({ item }: { item: SearchResultItem }) {
   }
 }
 
+/** The channel a result belongs to: results of channels the viewer blocked are left out (wiki AUN-VIEWER-BLOCKS). */
+export function resultChannelId(item: SearchResultItem): string | undefined {
+  switch (item.type) {
+    case 'video':
+      return item.video.channelId ?? item.channel?.id;
+    case 'channel':
+      return item.channel.id;
+    case 'playlist':
+      return item.playlist.channelId;
+    case 'post':
+      return item.post.channelId;
+  }
+}
+
 export function SearchResultList({ results }: { results: SearchResultItem[] }) {
   const { t } = useLanguage();
+  const { filter } = useViewerBlocks();
+  const shown = filter(results, (item) => ({ channelId: resultChannelId(item) }));
   return (
     <ul aria-label={t.search.resultsLabel} className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-      {results.map(item => (
+      {shown.map(item => (
         <li key={`${item.type}-${item.id}`} data-testid="search-result" data-result-type={item.type} data-result-id={item.id}>
           <SearchResultCard item={item} />
         </li>

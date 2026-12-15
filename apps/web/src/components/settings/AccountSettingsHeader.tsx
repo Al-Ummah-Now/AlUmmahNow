@@ -20,6 +20,7 @@ import { useMultiAccount } from '@/hooks/useMultiAccount';
 import { useFeatures } from '@/hooks/useFeatures';
 import { useLanguage } from '@/hooks/useLanguage';
 import { SettingsTabNav, type SettingsTabItem } from '@/components/settings/SettingsTabNav';
+import { useViewerBlocksText } from '@/components/viewer-blocks/useViewerBlocksText';
 
 export type AccountSettingsSection =
   | 'account'
@@ -29,10 +30,12 @@ export type AccountSettingsSection =
   | 'channel-invites'
   | 'tier'
   | 'billing'
-  | 'privacy';
+  | 'privacy'
+  | 'blocked-channels';
 
 export function useAccountSettingsTabs(): SettingsTabItem[] {
   const { t, lang } = useLanguage();
+  const blockText = useViewerBlocksText();
   const { features } = useFeatures();
 
   const items: Array<SettingsTabItem | false> = [
@@ -52,6 +55,7 @@ export function useAccountSettingsTabs(): SettingsTabItem[] {
     { key: 'tier', label: t.upgrade.settingsTier.title, href: `/${lang}/settings/tier` },
     features.billing && { key: 'billing', label: t.billing.settings.title, href: `/${lang}/settings/billing` },
     { key: 'privacy', label: t.inlineEdit.privacy, href: `/${lang}/settings/privacy` },
+    { key: 'blocked-channels', label: blockText.settingsTitle, href: `/${lang}/settings/blocked-channels` },
   ];
 
   return items.filter((item): item is SettingsTabItem => Boolean(item));

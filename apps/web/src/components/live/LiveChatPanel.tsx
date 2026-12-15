@@ -4,7 +4,7 @@
  * The chat beside a live stream (wiki E17 §5.2), and beside its recording (the replay). Shown only when the
  * server says this stream has one for this viewer; with the feature off nothing of it is on the page.
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Player } from 'video.js';
 import { ArrowDown, Pin, ShieldAlert } from 'lucide-react';
 import { fillTemplate, type LiveChatMessage, type LiveChatSettings } from '@al-ummah/shared-types';
@@ -12,6 +12,7 @@ import { useAuth } from '@/components/AuthProvider/authContext';
 import ReportContentButton from '@/components/moderation/ReportContentButton';
 import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm-dialog';
+import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
 import { useLanguage } from '@/hooks/useLanguage';
 import { moderateChat, type LiveChatView } from '@/lib/live/api';
 import { logger } from '@/lib/logger-client';
@@ -80,7 +81,15 @@ export function LiveChatPanel({ streamId, mode, chat, canModerate, onChanged }: 
   const { user } = useAuth();
   const userId = user?.id ?? null;
   const { confirm, dialog } = useConfirm();
-  const { status, messages, pinned, realtime, hasMore, loadOlder, reload, add, drop, pin } = useLiveChat(streamId, mode, { settings: onChanged, closed: () => onChanged() });
+  const { status, messages: allMessages, pinned: pinnedMessage, realtime, hasMore, loadOlder, reload, add, drop, pin } = useLiveChat(streamId, mode, { settings: onChanged, closed: () => onChanged() });
+  // People the viewer blocked for themselves: their messages are not shown (wiki AUN-VIEWER-BLOCKS)
+  const { isBlocked, index: blockIndex, requestBlock } = useViewerBlocks();
+  const messages = useMemo(
+    () => (blockIndex.users.size ? allMessages.filter((m) => m.userId === userId || !isBlocked({ userId: m.userId })) : allMessages),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- blockIndex stands for isBlocked
+    [allMessages, blockIndex, userId],
+  );
+  const pinned = pinnedMessage && pinnedMessage.userId !== userId && isBlocked({ userId: pinnedMessage.userId }) ? null : pinnedMessage;
   const { box, onScroll, behind, toEnd } = useFollow(messages.at(-1)?.id);
   const [notice, setNotice] = useState<{ text: string; undo?: LiveChatMessage } | null>(null);
   const [reporting, setReporting] = useState<LiveChatMessage | null>(null);
@@ -111,6 +120,10 @@ export function LiveChatPanel({ streamId, mode, chat, canModerate, onChanged }: 
       setReporting(message);
       return;
     }
+    if (action === 'hide_author') {
+      await requestBlock({ kind: 'user', id: message.userId, name: message.authorName });
+      return;
+    }
     const own = message.userId === userId;
     if (action === 'remove' && own && !(await confirm({ title: text.chatRemoveOwnTitle, description: text.chatRemoveOwnBody, confirmLabel: text.chatRemove, testId: 'live-chat-remove-own' }))) return;
     if (action === 'block_author' && !(await confirm({ title: text.chatBlockTitle.replace('{name}', message.authorName), description: text.chatBlockBody, confirmLabel: text.chatBlock, testId: 'live-chat-block-dialog' }))) return;
@@ -128,7 +141,7 @@ export function LiveChatPanel({ streamId, mode, chat, canModerate, onChanged }: 
       setNotice({ text: text.chatActionFailed });
       reload();
     }
-  }, [confirm, drop, pin, reload, streamId, text, userId]);
+  }, [confirm, drop, pin, reload, requestBlock, streamId, text, userId]);
 
   // One function for the rows, whatever this render made
   const actRef = useRef(act);
@@ -219,7 +232,11 @@ export function LiveChatPanel({ streamId, mode, chat, canModerate, onChanged }: 
 export function LiveChatReplay({ streamId, player }: { streamId: string; player: Player | null }) {
   const { t } = useLanguage();
   const text = t.liveWatch;
-  const { messages, started, off, loading } = useChatReplay(streamId, player);
+  const { messages: replayed, started, off, loading } = useChatReplay(streamId, player);
+  // Without the people the viewer blocked (wiki AUN-VIEWER-BLOCKS)
+  const { filter, index: blockIndex } = useViewerBlocks();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- blockIndex stands for filter
+  const messages = useMemo(() => filter(replayed, (m) => ({ userId: m.userId })), [replayed, blockIndex]);
   const { box, onScroll, behind, toEnd } = useFollow(messages.at(-1)?.id);
   if (off) return null;
   return (

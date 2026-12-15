@@ -11,6 +11,7 @@ import type { LiveStream } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useLiveStreams } from '@/hooks/useLiveStreams';
 import { EXPLORE_LANGUAGES, ExploreModel } from '@/hooks/useExplore';
+import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
 import {
   CategoryGrid,
   LiveNowSection,
@@ -22,6 +23,8 @@ import {
 } from './ExploreSections';
 
 export function ExploreBody({ model, renderLiveCard }: { model: ExploreModel; renderLiveCard: (stream: LiveStream) => React.ReactNode }) {
+  // Channels the viewer blocked: their live streams are left out (wiki AUN-VIEWER-BLOCKS)
+  const { isChannelBlocked } = useViewerBlocks();
   const { t } = useLanguage();
   const live = useLiveStreams({ status: 'live', limit: 8 });
   const { trending, explore, language } = model;
@@ -73,7 +76,7 @@ export function ExploreBody({ model, renderLiveCard }: { model: ExploreModel; re
         loading={live.isLoading}
         error={live.isError}
         onRetry={() => live.refetch()}
-        renderCard={renderLiveCard}
+        renderCard={(stream: LiveStream) => (isChannelBlocked(stream.channel?.id) ? null : renderLiveCard(stream))}
       />
 
       {explore.status === 'ready' && <NewChannelsSection channels={explore.data.newChannels} />}

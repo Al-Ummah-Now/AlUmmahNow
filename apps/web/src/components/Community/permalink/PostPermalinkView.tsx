@@ -9,6 +9,7 @@ import { useMultiAccount } from '@/hooks/useMultiAccount';
 import { useProfile } from '@/hooks/useProfile';
 import { userDisplayName } from '@/lib/display-name';
 import PostCard from '../PostCard';
+import { BlockedChannelGate } from '@/components/viewer-blocks/BlockedChannelGate';
 import { usePathname, useRouter } from 'next/navigation';
 
 interface PostPermalinkViewProps {
@@ -53,6 +54,8 @@ export default function PostPermalinkView({ post, locale, channelHref, channelNa
         </Link>
       </nav>
       <h1 className="street-plate mb-4 text-xl font-semibold text-[var(--fanous-color-text-primary)] [text-wrap:balance]">{fill(t.community.postFrom)}</h1>
+      {/* A blocked channel's post: "You blocked this channel" with Unblock (wiki AUN-VIEWER-BLOCKS) */}
+      <BlockedChannelGate channelId={post.channelId} name={channelName}>
       <PostCard
         post={post}
         isRTL={isRTL}
@@ -68,6 +71,7 @@ export default function PostPermalinkView({ post, locale, channelHref, channelNa
         onDeleted={() => router.replace(postsHref)}
         onRestored={() => router.replace(postHref)}
       />
+      </BlockedChannelGate>
     </div>
   );
 }

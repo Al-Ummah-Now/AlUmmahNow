@@ -1,14 +1,16 @@
 'use client';
 
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
-import { Clock, EllipsisVertical, Link2, ListPlus } from 'lucide-react';
+import { Ban, Clock, EllipsisVertical, Link2, ListPlus } from 'lucide-react';
 import { useAuth } from '@/components/AuthProvider/authContext';
+import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
 import { useLanguage } from '@/hooks/useLanguage';
 import { MenuButton } from '@/components/common/MenuButton';
 import { LibraryService } from '@/services/api/library';
 import { fillTemplate } from '@/lib/i18n/translations/library-notifications';
 import { copyText } from '@/lib/share/copy';
 import { shareLink } from '@/lib/share/short-link';
+import { useViewerBlocksText } from '@/components/viewer-blocks/useViewerBlocksText';
 
 // Loaded only when "Save to playlist" is chosen: the dialog's playlist calls are
 // server actions (next/headers), which must not load with every video card
@@ -17,6 +19,8 @@ const SaveToPlaylist = lazy(() => import('@/components/SaveToPlaylist'));
 interface VideoCardMenuProps {
   videoId: string;
   title: string;
+  /** The video's channel: "Block channel" is offered unless it is the viewer's own */
+  channel?: { id: string; name: string; ownerId?: string };
   className?: string;
 }
 
@@ -26,9 +30,12 @@ interface VideoCardMenuProps {
  * channel), for signed-in users; "Copy link" (the short link, wiki AUN-SHORT-LINKS) for
  * everyone. Keyboard accessible (menu button pattern).
  */
-export function VideoCardMenu({ videoId, title, className = '' }: VideoCardMenuProps) {
+export function VideoCardMenu({ videoId, title, channel, className = '' }: VideoCardMenuProps) {
   const { user } = useAuth();
+  const { requestBlock } = useViewerBlocks();
+  const canBlock = !!channel && (!user || channel.ownerId !== user.id);
   const { t, locale } = useLanguage();
+  const blockText = useViewerBlocksText();
   const texts = t.library;
   const [status, setStatus] = useState<string | null>(null);
   const [savingToPlaylist, setSavingToPlaylist] = useState(false);
@@ -93,6 +100,15 @@ export function VideoCardMenu({ videoId, title, className = '' }: VideoCardMenuP
             testId: 'video-card-copy-link',
             onSelect: copyLink,
           },
+          ...(canBlock
+            ? [{
+                id: 'block-channel',
+                label: blockText.blockChannel,
+                icon: <Ban className="h-4 w-4" />,
+                testId: 'video-card-block-channel',
+                onSelect: () => void requestBlock({ kind: 'channel', id: channel!.id, name: channel!.name }),
+              }]
+            : []),
         ]}
       >
         <EllipsisVertical className="h-5 w-5" aria-hidden="true" />

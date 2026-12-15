@@ -65,21 +65,21 @@ describe('post card owner menu', () => {
 
   const names = () => screen.getAllByRole('menuitem').map((i) => i.textContent);
 
-  it('gives a signed-out visitor Copy link only, which copies the post link', async () => {
+  it('gives a signed-out visitor Copy link and Block channel (kept on the device), and copies the post link', async () => {
     withToast(<PostCard post={post} />);
     expect(screen.queryByRole('button', { name: 'More options' })).toBeNull();
     await openMenu();
-    expect(names()).toEqual(['Copy link']);
+    expect(names()).toEqual(['Copy link', 'Block channel']);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Copy link' }));
     await waitFor(() => expect(copyText).toHaveBeenCalledWith(expect.stringMatching(/\/en\/post\/p1$/)));
     expect(await screen.findByTestId('post-link-toast')).toHaveTextContent('Link copied');
   });
 
-  it('gives a signed-in viewer Copy link and Report, which opens the shared report dialog for the post', async () => {
+  it('gives a signed-in viewer Copy link, Report and Block channel; Report opens the shared report dialog for the post', async () => {
     viewer = { id: 'someone' };
     render(<PostCard post={post} />);
     await openMenu();
-    expect(names()).toEqual(['Copy link', 'Report']);
+    expect(names()).toEqual(['Copy link', 'Report', 'Block channel']);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Report' }));
     expect(await screen.findByTestId('report-dialog')).toHaveTextContent('post:p1');
   });

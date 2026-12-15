@@ -6,6 +6,7 @@
  *
  * - everyone: Copy link (the short link the share button copies);
  * - signed in, not the post's own channel: Report (the shared report dialog, kind `post`);
+ * - not the post's own channel, signed in or out: Block channel (wiki AUN-VIEWER-BLOCKS);
  * - the post's channel (owner or a member with post.manage): Edit and Delete. Delete has no
  *   confirm: it is a 30-day soft delete with an Undo toast (lib/community/delete-post.ts).
  *
@@ -15,15 +16,17 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { CommunityPost } from '@al-ummah/shared-types';
-import { Flag, Link2, MoreVertical, Pencil, Trash2 } from 'lucide-react';
+import { Ban, Flag, Link2, MoreVertical, Pencil, Trash2 } from 'lucide-react';
 import { MenuButton, type MenuButtonItem } from '@/components/common/MenuButton';
 import ReportContentButton from '@/components/moderation/ReportContentButton';
 import { useOptionalAuth } from '@/components/AuthProvider/authContext';
+import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
 import { deletePostWithUndo } from '@/lib/community/delete-post';
 import { copyText } from '@/lib/share/copy';
 import { shareLink } from '@/lib/share/short-link';
 import { showUndoToast } from '@/lib/undo-toast';
 import { useLanguage } from '@/hooks/useLanguage';
+import { useViewerBlocksText } from '@/components/viewer-blocks/useViewerBlocksText';
 
 /** The post editor's address. */
 export function editPostHref(locale: string, post: Pick<CommunityPost, 'id' | 'channelId'>): string {
@@ -38,6 +41,8 @@ export function postLink(post: Pick<CommunityPost, 'id'>, locale: string): strin
 
 interface PostActionsMenuProps {
   post: Pick<CommunityPost, 'id' | 'channelId' | 'userId' | 'content'>;
+  /** The channel's name in the page's language, for Block channel */
+  channelName?: string;
   /** The viewer acts as the post's channel (owner, or a member with post.manage) */
   canManage?: boolean;
   /** The post was deleted: take it off the page */
@@ -46,8 +51,10 @@ interface PostActionsMenuProps {
   onRestored?: (postId: string) => void | Promise<void>;
 }
 
-export default function PostActionsMenu({ post, canManage = false, onDeleted, onRestored }: PostActionsMenuProps) {
+export default function PostActionsMenu({ post, channelName, canManage = false, onDeleted, onRestored }: PostActionsMenuProps) {
+  const { requestBlock } = useViewerBlocks();
   const { t, lang } = useLanguage();
+  const blockText = useViewerBlocksText();
   const texts = t.community;
   const router = useRouter();
   // Optional: post cards also render where nobody is signed in and there is no auth provider
@@ -71,6 +78,15 @@ export default function PostActionsMenu({ post, canManage = false, onDeleted, on
   ];
   if (canReport) {
     items.push({ id: 'report', label: texts.reportPost, icon: <Flag className="h-4 w-4" />, testId: 'post-action-report', onSelect: () => setReportOpen(true) });
+  }
+  if (!canManage && post.channelId && post.userId !== user?.id) {
+    items.push({
+      id: 'block-channel',
+      label: blockText.blockChannel,
+      icon: <Ban className="h-4 w-4" />,
+      testId: 'post-action-block-channel',
+      onSelect: () => void requestBlock({ kind: 'channel', id: post.channelId, name: channelName || '' }),
+    });
   }
   if (canManage) {
     items.push(

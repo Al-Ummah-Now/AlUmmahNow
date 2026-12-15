@@ -20,6 +20,7 @@ import { SignInBanner } from "@/components/home/SignInBanner";
 import { HomeRails } from "@/components/home/HomeRails";
 import { getHomeRails } from "@/lib/api/discovery-home";
 import { getFeatured } from "@/lib/api/featured";
+import { useViewerBlocks } from "@/components/viewer-blocks/ViewerBlocksProvider";
 import type { HomeRail } from "@/lib/discovery/home-rails";
 import Link from "@/components/common/AppLink";
 import { AlertCircle, Compass, Film } from "lucide-react";
@@ -197,7 +198,10 @@ const VideosPage: React.FC<HomePageClientProps> = ({
   }, [lang, viewerKey, initialFeatured, session?.loading]);
 
   // The admin's pin or the automatic pick; when the API failed, a ready landscape video from the list (lib/video/hero.ts)
-  const featured = featuredVideo ?? (featuredFailed && !session?.loading ? pickHomeFeatured(actingChannelId ? videos.filter(v => v.channelId !== actingChannelId) : videos) : undefined);
+  // A blocked channel's video is never the hero (wiki AUN-VIEWER-BLOCKS): the grid's pick takes its place
+  const { isChannelBlocked, filter: filterBlocked } = useViewerBlocks();
+  const pinned = featuredVideo && isChannelBlocked(featuredVideo.channelId) ? null : featuredVideo;
+  const featured = pinned ?? ((featuredFailed || featuredVideo) && !session?.loading ? pickHomeFeatured(filterBlocked(actingChannelId ? videos.filter(v => v.channelId !== actingChannelId) : videos, (v) => ({ channelId: v.channelId }))) : undefined);
   const featuredPending = featuredVideo === undefined && !featuredFailed;
 
   const handleNextPage = () => {

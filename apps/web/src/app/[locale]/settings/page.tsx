@@ -18,6 +18,7 @@ import Link from '@/components/common/AppLink';
 import { ACCOUNT_MENU_PATHS } from '@/lib/navigation/destinations';
 import { InviteWelcome } from '@/components/onboarding/InviteWelcome';
 import { NotificationSettingsPanel } from '@/components/notifications/NotificationSettingsPanel';
+import { useViewerBlocksText } from '@/components/viewer-blocks/useViewerBlocksText';
 import {
   Settings,
   Video,
@@ -30,10 +31,12 @@ import {
   CreditCard,
   AtSign,
   ArrowRightLeft,
+  Ban,
 } from 'lucide-react';
 
 export default function SettingsPage() {
   const { t, lang } = useLanguage();
+  const blockText = useViewerBlocksText();
   const { user } = useAuth();
   const { features } = useFeatures();
 
@@ -71,6 +74,12 @@ export default function SettingsPage() {
       description: t.privacy.settingsDescription,
       icon: Shield,
       href: `/${lang}/settings/privacy`,
+    },
+    {
+      title: blockText.settingsTitle,
+      description: blockText.settingsDescription,
+      icon: Ban,
+      href: `/${lang}/settings/blocked-channels`,
     },
     {
       title: t.channelRoles.invitationsTitle,

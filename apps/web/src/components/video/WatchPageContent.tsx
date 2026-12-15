@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExtern
 import { useRouter, useSearchParams } from "next/navigation";
 import type { Player } from "video.js";
 import Link from '@/components/common/AppLink';
-import { Edit, Flag, MoreHorizontal, VideoOff } from "lucide-react";
+import { Ban, Edit, Flag, MoreHorizontal, VideoOff } from "lucide-react";
 import { logger } from '@/lib/logger-client';
 import { keepDocumentTitle } from '@/lib/seo/document-title';
 import VideoPlayer from "@/components/VideoPagePlayer/index";
@@ -32,6 +32,7 @@ import { removeUnwantedChars } from "@/lib/utility";
 import { fetchVideoById } from "@/lib/api/videos";
 import { useRelatedVideos } from "@/hooks/useRelatedVideos";
 import { useAuth } from "@/components/AuthProvider/authContext";
+import { useViewerBlocks } from "@/components/viewer-blocks/ViewerBlocksProvider";
 import { WatchSources } from "./WatchSources";
 import { ShortSourceAttribution } from "./ShortSourceAttribution";
 import { useFeatures } from "@/hooks/useFeatures";
@@ -50,6 +51,7 @@ import { useAutoplaySetting } from "@/hooks/useAutoplaySetting";
 import { navigateOrLoad } from "@/lib/navigation/navigate-or-load";
 import { channelLabel } from '@/lib/channel-name';
 import { WatchMetaDetail, WatchMetaSummary } from '@/components/VideoDate';
+import { useViewerBlocksText } from '@/components/viewer-blocks/useViewerBlocksText';
 
 /** The list a share link carries: public playlists only, never the viewer's WL / LL (spec 2.4) */
 function shareListOf(list: string | null, index: number | null): { id: string; index: number | null } | null {
@@ -90,9 +92,14 @@ type VideoState =
 export default function WatchPageContent({ videoId, skeleton }: { videoId: string; skeleton?: React.ReactNode }) {
   const [state, setState] = useState<VideoState>({ status: 'loading' });
   // Started alongside the video details, not after them
-  const { videos: relatedVideos, status: relatedStatus, retry: retryRelated } = useRelatedVideos(videoId);
+  const { videos: fetchedRelated, status: relatedStatus, retry: retryRelated } = useRelatedVideos(videoId);
   const { user } = useAuth();
+  // Blocked channels never come up next nor in the list beside the player (wiki AUN-VIEWER-BLOCKS)
+  const { filter: filterBlocked, index: blockIndex, requestBlock } = useViewerBlocks();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- blockIndex stands for filterBlocked
+  const relatedVideos = useMemo(() => filterBlocked(fetchedRelated, (v) => ({ channelId: v.channelId })), [fetchedRelated, blockIndex]);
   const { t, lang, isRTL } = useLanguage();
+  const blockText = useViewerBlocksText();
   // ?t=754 / ?t=12m34s starts the video there (share links "at current time")
   const searchParams = useSearchParams();
   const startTime = parseTime(searchParams?.get('t')) ?? undefined;
@@ -381,17 +388,27 @@ export default function WatchPageContent({ videoId, skeleton }: { videoId: strin
                       <span className="wa-label">{t.video.editVideo}</span>
                     </Link>
                   )}
-                  {user && !isOwnVideo && (
+                  {!isOwnVideo && (user || videoDetails.channelId) && (
                     <MenuButton
                       label={t.a11y.moreVideoActions}
                       testId="watch-more-button"
-                      items={[{
-                        id: 'report',
-                        label: t.reportContent.report,
-                        icon: <Flag className="h-4 w-4" />,
-                        testId: 'watch-more-report',
-                        onSelect: () => setReportOpen(true),
-                      }]}
+                      items={[
+                        ...(user ? [{
+                          id: 'report',
+                          label: t.reportContent.report,
+                          icon: <Flag className="h-4 w-4" />,
+                          testId: 'watch-more-report',
+                          onSelect: () => setReportOpen(true),
+                        }] : []),
+                        // Signed out too: the list is kept on this device until sign-in
+                        ...(videoDetails.channelId ? [{
+                          id: 'block-channel',
+                          label: blockText.blockChannel,
+                          icon: <Ban className="h-4 w-4" />,
+                          testId: 'watch-more-block-channel',
+                          onSelect: () => void requestBlock({ kind: 'channel', id: videoDetails.channelId!, name: detailsChannelName || channelLabel(videoDetails, lang) }),
+                        }] : []),
+                      ]}
                     >
                       <MoreHorizontal aria-hidden="true" />
                     </MenuButton>

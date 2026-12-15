@@ -26,6 +26,7 @@ import { AlertCircle, Radio } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { logger } from '@/lib/logger-client';
 import { keepLastWordsTogether } from '@/lib/format/titleWrap';
+import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
 
 /**
  * Grid layout component for live stream cards (RTL)
@@ -171,6 +172,8 @@ export function formatStreamCount(count: number): string {
 export function LivePageClientRTL() {
   const router = useRouter();
   const { t } = useLanguage();
+  // Streams of channels the viewer blocked are not listed (wiki AUN-VIEWER-BLOCKS)
+  const { filter: filterBlocked } = useViewerBlocks();
 
   const { enabled: eventsOn, eventType, choose } = useLiveEventFilter();
 
@@ -235,7 +238,7 @@ export function LivePageClientRTL() {
             )}
 
             <StreamGrid>
-              {streams.map((stream, index) => (
+              {filterBlocked(streams, (s) => ({ channelId: s.channel?.id })).map((stream, index) => (
                 <LiveStreamCardRTL
                   key={stream.id}
                   stream={stream}

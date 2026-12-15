@@ -3,13 +3,15 @@
 /** One live chat message (wiki E17 §5.2): who, what, and what the viewer may do about it. */
 import { memo } from 'react';
 import { formatClock, type LiveChatMessage } from '@al-ummah/shared-types';
-import { Ban, Flag, MoreVertical, Pin, PinOff, Trash2 } from 'lucide-react';
+import { Ban, EyeOff, Flag, MoreVertical, Pin, PinOff, Trash2 } from 'lucide-react';
 import { ComposerAvatar } from '@/components/comments-shared/ComposerAvatar';
 import { Badge } from '@/components/ui/badge';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useLanguage } from '@/hooks/useLanguage';
+import { useViewerBlocksText } from '@/components/viewer-blocks/useViewerBlocksText';
 
-export type ChatRowAction = 'pin' | 'unpin' | 'remove' | 'block_author' | 'report';
+/** `hide_author`: the viewer's own block of the person (wiki AUN-VIEWER-BLOCKS), for viewers who don't moderate */
+export type ChatRowAction = 'pin' | 'unpin' | 'remove' | 'block_author' | 'hide_author' | 'report';
 
 export interface LiveChatMessageRowProps {
   message: LiveChatMessage;
@@ -26,6 +28,7 @@ export interface LiveChatMessageRowProps {
 /** Drawn again only when it changed: a busy chat adds a message every second, over hundreds of rows. */
 export const LiveChatMessageRow = memo(function LiveChatMessageRow({ message, userId, canModerate, pinned, showTime = false, onAction }: LiveChatMessageRowProps) {
   const { t, lang } = useLanguage();
+  const blockText = useViewerBlocksText();
   const text = t.liveWatch;
   const own = !!userId && message.userId === userId;
   const items: Array<{ action: ChatRowAction; label: string; icon: typeof Pin; danger?: boolean }> = [];
@@ -34,8 +37,10 @@ export const LiveChatMessageRow = memo(function LiveChatMessageRow({ message, us
     if (canModerate || own) items.push({ action: 'remove', label: text.chatRemove, icon: Trash2, danger: true });
     // The team is never blocked (the server refuses it)
     if (canModerate && !own && !message.authorRole) items.push({ action: 'block_author', label: text.chatBlock, icon: Ban, danger: true });
-    if (!own) items.push({ action: 'report', label: text.chatReport, icon: Flag });
   }
+  // Anyone else hides the person for themselves, signed out too (kept on this device until sign-in)
+  if (onAction && !canModerate && !own && !message.authorRole && message.userId) items.push({ action: 'hide_author', label: blockText.hideChatAuthor, icon: EyeOff });
+  if (onAction && userId && !own) items.push({ action: 'report', label: text.chatReport, icon: Flag });
   return (
     <li className="group flex items-start gap-2 rounded-md px-2 py-1.5 hover:bg-muted/50 focus-within:bg-muted/50" data-testid="live-chat-message" data-message-id={message.id}>
       <ComposerAvatar src={message.authorAvatar} name={message.authorName} as="member" className="mt-0.5 h-6 w-6" testId="live-chat-avatar" />
