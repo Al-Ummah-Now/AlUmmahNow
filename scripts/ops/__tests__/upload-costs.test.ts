@@ -16,6 +16,12 @@ import {
 	ratesOn,
 	reconcile,
 	retryDelayMs,
+	layoutOf,
+	containerUsage,
+	singleFileFits,
+	singleFileLimitSeconds,
+	uploadListOps,
+	prebuiltStagingPuts,
 	renderHtml,
 	summarize,
 	toCsv,
@@ -76,13 +82,15 @@ test('a transcoded upload: writes, reads, containers, storage and requests price
 		record: { title: 'T', channelId: 'c1' },
 	});
 	assert.equal(v.path, 'upload');
-	assert.equal(v.objectsWritten, 201 + 400);
+	// 200 parts + manifest, one listing per PATCH + the completion's, 400 rendition objects
+	assert.equal(v.objectsWritten, 201 + 201 + 400);
+	assert.deepEqual(v.classA, { originalPuts: 201, uploadLists: 201, renditionPuts: 400, prebuiltStaging: 0 });
 	assert.equal(v.classBReads, 201 * 2);
 	assert.equal(v.workersRequests, 206);
 	assert.equal(v.queueOps, 6);
 	assert.equal(v.bytesWritten, 3 * GB);
 	assert.ok(Math.abs(v.usd.container - 0.03) < 1e-12);
-	assert.ok(Math.abs(v.usd.r2ClassA - (601 / 1e6) * 4.5) < 1e-12);
+	assert.ok(Math.abs(v.usd.r2ClassA - (802 / 1e6) * 4.5) < 1e-12);
 	assert.ok(Math.abs(v.usd.r2ClassB - (402 / 1e6) * 0.36) < 1e-12);
 	// One day held: 3 GB × 1 day at 0.015/GB-month
 	assert.ok(Math.abs(v.storageGbDays - 3) < 1e-9);
@@ -189,4 +197,45 @@ test('a rate-limited call waits for Retry-After, else backs off, never past 5 mi
 test('a video without a readable record keeps its search title', () => {
 	assert.equal(cost({ id: 'x', searchTitle: 'From search' }).title, 'From search');
 	assert.equal(cost({ id: 'x', searchTitle: 'From search', record: { title: 'Record' } }).title, 'Record');
+});
+
+test('single files up to the ladder bound: ~1 h 49 min with a 1080p top rung, ~3 h 15 min 720p, ~11 h 360p', () => {
+	assert.equal(Math.round(singleFileLimitSeconds(5_000_000) / 60), 109);
+	assert.equal(Math.round(singleFileLimitSeconds(2_800_000) / 60), 195);
+	assert.equal(Math.round(singleFileLimitSeconds(800_000) / 3600), 11);
+	assert.equal(singleFileFits(6000, [800_000, 2_800_000, 5_000_000]), true);
+	assert.equal(singleFileFits(7000, [800_000, 2_800_000, 5_000_000]), false);
+	assert.equal(singleFileFits(0, [800_000]), false);
+});
+
+test('layout: objects reaching the segment count mean segment files; otherwise single files; else the rule', () => {
+	const rungs = [{ name: '360p', maxrate: 800_000, segments: 600, bytes: 1e8 }, { name: '1080p', maxrate: 5_000_000, segments: 600, bytes: 2e9 }];
+	assert.equal(layoutOf({ result: { objects: 1210, rungs, durationSeconds: 3600 } }, 3600).layout, 'segments');
+	assert.equal(layoutOf({ result: { objects: 14, rungs, durationSeconds: 3600 } }, 3600).layout, 'single-file');
+	assert.equal(layoutOf({ result: { rungs: [{ name: '1080p', maxrate: 5_000_000 }], durationSeconds: 8000 } }, 8000).layout, 'segments');
+	assert.equal(layoutOf(undefined, 100).layout, 'unknown');
+	const v = cost({ id: 'p', original: { bytes: 1, parts: 1, completed_at: '2026-12-10T00:00:00Z' }, bunnyRef: true, record: { r2: { result: { objects: 14, rungs, durationSeconds: 3600, prebuilt: { used: true } } } } });
+	assert.equal(v.prebuilt, 'used');
+	assert.equal(v.classA.uploadLists, 0);
+	assert.equal(v.largestRenditionBytes, 2e9);
+	assert.equal(v.layout, 'single-file');
+});
+
+test('upload listing: one ListObjects per PATCH while under 1,000 parts, more past it; staging PUTs per 32 MiB part', () => {
+	assert.equal(uploadListOps(0), 0);
+	assert.equal(uploadListOps(3), 4);
+	assert.equal(uploadListOps(1001), 1000 + 2 + 2);
+	const r2 = { result: { rungs: [{ name: '720p', bytes: 100 * 1024 * 1024, segments: 10 }] } };
+	assert.equal(prebuiltStagingPuts(r2, 'single-file'), 4 + 1 + 1);
+	assert.equal(prebuiltStagingPuts(r2, 'segments'), 11 + 1 + 1);
+});
+
+test('containers: Cloudflare usage gives awake seconds (memory over 12 GiB) and a cost per awake second', () => {
+	const GiB = 1024 ** 3;
+	const u = containerUsage([{ sum: { cpuTimeSec: 1000, allocatedMemory: 12 * GiB * 3600, allocatedDisk: 20e9 * 3600, txBytes: 2e9 } }], ['al-ummah-now-media-transcoder'], { vcpuS: 0.00002, gibS: 0.0000025, gbDiskS: 0.00000007, egressGb: 0.025 })!;
+	assert.equal(u.awakeSeconds, 3600);
+	const expected = 1000 * 0.00002 + 12 * 3600 * 0.0000025 + 20 * 3600 * 0.00000007 + 2 * 0.025;
+	assert.ok(Math.abs(u.usd - expected) < 1e-12);
+	assert.ok(Math.abs(u.ratePerSecond - expected / 3600) < 1e-15);
+	assert.equal(containerUsage([], [], { vcpuS: 1, gibS: 1, gbDiskS: 1, egressGb: 1 }), null);
 });
