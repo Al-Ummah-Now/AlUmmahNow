@@ -19,6 +19,17 @@ const playlist = loadPublicPlaylistResult as jest.Mock;
 const video = loadPublicVideo as jest.Mock;
 const P = '01e1db63-2666-4ed8-ad92-659a9620b152';
 const O = 'https://videos.alummahnow.net';
+
+/** A versioned share card URL: that origin and path, `v` a cache key, and only the given other params (parsed, not a regex built from a host). */
+function expectCardUrl(url: string, origin: string, pathname: string, params: Record<string, string> = {}, exact = true) {
+  const u = new URL(url);
+  expect(u.origin).toBe(origin);
+  expect(u.pathname).toBe(pathname);
+  if (!exact) return;
+  expect(u.searchParams.get('v')).toMatch(/^[0-9a-z]+$/);
+  expect(Object.fromEntries([...u.searchParams].filter(([k]) => k !== 'v'))).toEqual(params);
+}
+
 const params = (locale: string) => ({ params: Promise.resolve({ locale, id: P }) });
 
 describe('playlist share card', () => {
@@ -39,7 +50,7 @@ describe('playlist share card', () => {
     playlist.mockResolvedValue({ status: 200, data: { title: 'List', channelId: 'c1', videos: ['v1'] } });
     video.mockResolvedValue({ id: 'v1', poster: '/thumb/v1.jpg', thumbnailSource: 'https://vz-1.b-cdn.net/v1/thumbnail.jpg?token=a&expires=1' });
     const meta = await generateMetadata(params('en'));
-    expect((meta.twitter?.images as string[])[0]).toMatch(new RegExp(`^${O}/og/v/v1\\.jpg\\?v=[0-9a-z]+$`));
+    expectCardUrl((meta.twitter?.images as string[])[0], O, '/og/v/v1.jpg');
   });
 
   it('first video not public: the channel\'s card', async () => {
