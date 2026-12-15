@@ -328,7 +328,7 @@ export function R2Extras({ r2, t, locale }: { r2: AdminVideoR2; t: Translator; l
   // Studio's pre-encoded renditions: used, or why not, where and the message (#2557)
   const pre = r2.result?.prebuilt;
   if (pre) {
-    const reason = translateDynamic(t, 'mediaDelivery.prebuiltReasons', pre.reason ?? 'error');
+    const reason = translateDynamic(t, 'prebuiltReasons', pre.reason ?? 'error');
     rows.push({
       key: 'prebuilt',
       label: t('mediaDelivery.r2Prebuilt'),

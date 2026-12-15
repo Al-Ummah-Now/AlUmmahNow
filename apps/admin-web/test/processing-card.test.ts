@@ -195,7 +195,7 @@ describe('R2 extras', () => {
     assert.ok(noRung.includes('Not used (renditions differ from the plan); encoded here instead') && !noRung.includes('Where'), noRung);
     // Every rejection reason has a name in both languages, never the raw code
     for (const reason of PREBUILT_REJECTIONS) {
-      const key = `mediaDelivery.prebuiltReasons.${reason}` as Parameters<typeof en>[0];
+      const key = `prebuiltReasons.${reason}` as Parameters<typeof en>[0];
       assert.notEqual(en(key), key, `en ${reason}`);
       assert.notEqual(ar(key), key, `ar ${reason}`);
       assert.notEqual(ar(key), en(key), `ar ${reason} is the English name`);
