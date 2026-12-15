@@ -2202,7 +2202,8 @@ export interface Operations {
 			id: string;
 		};
 		query: {
-			status?: "published" | "scheduled" | "drafts" | "processing" | "in_review" | "not_approved" | "failed";
+			status?: "all" | "published" | "scheduled" | "drafts" | "processing" | "in_review" | "not_approved" | "failed" | "needs_attention";
+			uploaded?: "all" | "7d" | "30d" | "90d" | "365d";
 			q?: string;
 			visibility?: "all" | "public" | "private";
 			type?: "all" | "videos" | "shorts";
@@ -2213,6 +2214,7 @@ export interface Operations {
 			limit?: number;
 			cursor?: string;
 			hasTitleSuggestion?: "true";
+			duplicates?: "true";
 		};
 		headers: never;
 		body: never;

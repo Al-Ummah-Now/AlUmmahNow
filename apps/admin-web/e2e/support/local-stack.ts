@@ -65,6 +65,14 @@ export async function runCron(app: 'api-videos' | 'admin-api', cron: string, tim
 export const USER_DATA_ERASED = 68;
 
 /**
+ * OWNERSHIP_ADMIN_COLS_VERSION (shared-types search/ownership.ts): a content_ownership row a spec writes
+ * by hand carries it, or the whole admin index reads as stale and the next list rebuilds it for every
+ * spec running beside this one (and indexes their R2-only objects). test/e2e-message-types.test.ts
+ * fails when the shared value moves.
+ */
+export const OWNERSHIP_ADMIN_COLS = 2;
+
+/**
  * Queues the processor's account-erasure step (UserDataErased) for a user, as the product does when
  * an erasure completes (idempotent). For a run account the GDPR delete cannot reach: one that never
  * had a password (an invited creator) cannot sign in to erase itself.

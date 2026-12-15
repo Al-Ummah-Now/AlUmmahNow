@@ -11,7 +11,7 @@ import crypto from 'node:crypto';
 import type { Page } from '@playwright/test';
 import { test, expect } from './support/fixtures';
 import { E2E_ENTITY_PREFIX, LOCAL_STACK } from './support/env';
-import { stackR2, stackSql } from './support/local-stack';
+import { OWNERSHIP_ADMIN_COLS, stackR2, stackSql } from './support/local-stack';
 import { horizontalOverflow, setPreferences } from './support/ui';
 
 const SEARCH = 'al-ummah-now-search';
@@ -55,10 +55,10 @@ test.describe('videos list titles', () => {
       const object = { id: v.id, title: v.title, ...(v.titleLocalized ? { titleLocalized: v.titleLocalized } : {}), userId: ownerId, channelId, isPublic: s.isPublic, uploadStatus: s.upload, dateCreated: now, dateModified: now, comments: [], likes: [] };
       expect((await stackR2('PUT', 'videos', v.id, object)).ok).toBe(true);
     }
-    // admin_cols = OWNERSHIP_ADMIN_COLS_VERSION (shared-types search/ownership.ts): an older value
+    // admin_cols = OWNERSHIP_ADMIN_COLS (shared-types' OWNERSHIP_ADMIN_COLS_VERSION): an older value
     // would mark the whole admin index stale for every spec running beside this one
     const row = (kind: string, id: string, channel: string | null, title: string, upload: string | null, isPublic = true) =>
-      `('${kind}', '${id}', '${ownerId}', ${channel ? `'${channel}'` : 'NULL'}, '${q(title)}', ${upload ? `'${upload}'` : 'NULL'}, ${isPublic ? 1 : 0}, 1, ${ms}, ${ms}, ${ms})`;
+      `('${kind}', '${id}', '${ownerId}', ${channel ? `'${channel}'` : 'NULL'}, '${q(title)}', ${upload ? `'${upload}'` : 'NULL'}, ${isPublic ? 1 : 0}, ${OWNERSHIP_ADMIN_COLS}, ${ms}, ${ms}, ${ms})`;
     const rows = [
       row('channel', channelId, null, `E2E titles channel ${hex}`, null),
       row('profile', ownerId, null, `E2E Titles Owner ${hex}`, null),
