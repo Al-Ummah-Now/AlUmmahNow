@@ -107,6 +107,8 @@ describe('SearchBar', () => {
     expect(playlist).toHaveTextContent(sub);
     expect(plain).toHaveTextContent('Seerah Weekly');
     if (lang === 'ar') for (const row of [channelRow, video, playlist]) expect(row).not.toHaveTextContent('Tafsir Reflections');
+    // no picture: the letter of the name shown
+    expect(within(channelRow).getByTestId('suggestion-letter')).toHaveTextContent(lang === 'ar' ? 'ت' : 'T');
   });
 
   it.each([
