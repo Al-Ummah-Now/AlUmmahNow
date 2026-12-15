@@ -162,6 +162,12 @@ export function videoKeys(source: KeySource): SuggestKey[] {
   return [...byKey].map(([key, num]) => ({ key, num }));
 }
 
+/** Words that announce a number in a series title (left over once the number is taken out). */
+const NUMBERING_WORDS = [
+  'lesson', 'lessons', 'episode', 'ep', 'part', 'pt', 'lecture', 'session', 'class', 'chapter', 'no', 'number', 'day', 'night',
+  'الدرس', 'درس', 'الحلقة', 'حلقة', 'الجزء', 'جزء', 'المحاضرة', 'محاضرة', 'المجلس', 'مجلس', 'الفصل', 'فصل', 'رقم', 'اليوم', 'الليلة',
+].join('|');
+
 /**
  * The title draft of a series (D12): `title` with the occurrence of `num` taken out (a digit run of
  * that value in any script, or its number word), spaces and dangling separators tidied.
@@ -192,9 +198,19 @@ export function titleWithoutNumber(title: string, num: number): string {
     }
     out = words.join('');
   }
-  return out
+  const tidy = (t: string) => t
     .replace(/\s+/g, ' ')
     .replace(/\s+([,،:|.])/g, '$1')
     .replace(/^[\s\-–—|:،,#.]+|[\s\-–—|:،,#.]+$/g, '')
     .trim();
+  out = tidy(out);
+  // The numbering word the number belonged to, left at an end beside a separator ("Fiqh — Lesson",
+  // «الدرس: الطهارة»), goes too, as long as a name with letters remains
+  const end = new RegExp(`\\s*[-–—|:،,]\\s*(?:${NUMBERING_WORDS})$`, 'iu');
+  const start = new RegExp(`^(?:${NUMBERING_WORDS})\\s*[-–—|:،,]\\s*`, 'iu');
+  for (const pattern of [end, start]) {
+    const trimmed = tidy(out.replace(pattern, ''));
+    if (trimmed !== out && /\p{L}{2}/u.test(trimmed)) out = trimmed;
+  }
+  return out;
 }
