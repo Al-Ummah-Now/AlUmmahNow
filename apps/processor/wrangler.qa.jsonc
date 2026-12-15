@@ -126,6 +126,7 @@
     "LOG_LEVEL": "warn",
     "WEBSOCKET_URL": "https://realtime.qa.alummahnow.net",
     "CMS_INTERNAL_URL": "https://cms.qa.alummahnow.net",
+    "SITE_ORIGIN": "https://videos.qa.alummahnow.net",
     // Owner 2026-11-13 (VR13, #1242): AI moderation is production-only; never on QA
     "AI_MODERATION_ENABLED": "false",
     "AI_CATEGORIZE_ENABLED": "true",

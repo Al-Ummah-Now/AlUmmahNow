@@ -62,6 +62,11 @@ describe('results', () => {
 		const ch = e.channels.read('ch1');
 		assert.equal(ch.avatarUrl, 'https://images.alummahnow.net/new.jpg');
 		assert.equal(ch.pendingImages, undefined);
+		// the processor is told, so it makes the channel's share cards with the new avatar (link previews)
+		const update = e.queue.messages.find((m: any) => m.type === MessageType.ChannelUpdate);
+		assert.ok(update, 'a ChannelUpdate is queued');
+		assert.equal(update.payload.channelId, 'ch1');
+		assert.equal(update.payload.userId, 'u1');
 	});
 	it('an NSFW avatar stays pending for a person, then a rejection drops it', async () => {
 		const e = env();

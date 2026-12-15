@@ -1,4 +1,5 @@
 import { syncScholarRef } from './handlers/scholar-refs';
+import { warmChannelShareCards } from './handlers/share-card';
 import { notifySubscribersOfPost } from './handlers/post-notify';
 import { AlUmmahMessage, ProcessingResult, MessageType, QueueEnvironment } from './types';
 import { Logger } from '@al-ummah/logger';
@@ -176,7 +177,7 @@ export class MessageProcessor {
       case MessageType.ChannelUpdate:
       case MessageType.ChannelDelete:
       case MessageType.ChannelView:
-        await this.processChannelMessage(message);
+        await this.processChannelMessage(message, env);
         break;
 
       // Subscription messages
@@ -398,7 +399,7 @@ export class MessageProcessor {
     }
   }
 
-  private async processChannelMessage(message: AlUmmahMessage): Promise<void> {
+  private async processChannelMessage(message: AlUmmahMessage, env: QueueEnvironment): Promise<void> {
     this.logger.debug(`Processing channel message: ${MessageType[message.type]}`, message.payload);
 
     const { channelId, userId } = message.payload as { channelId: string; userId: string };
@@ -413,9 +414,14 @@ export class MessageProcessor {
       case MessageType.ChannelCreate:
         this.logger.debug(`Channel ${channelId} created by user ${userId}`);
         break;
-      case MessageType.ChannelUpdate:
+      case MessageType.ChannelUpdate: {
         this.logger.debug(`Channel ${channelId} updated by user ${userId}`);
+        // Its share cards are made now (a new avatar, banner or design), not by the first link-preview
+        // fetch; a failure throws, so the queue retries, then the DLQ and the admin Errors page
+        const action = (message.payload as { action?: string }).action;
+        if (action !== 'deleted' && action !== 'suspended') await warmChannelShareCards(env, channelId, this.logger);
         break;
+      }
       case MessageType.ChannelDelete:
         this.logger.debug(`Channel ${channelId} deleted by user ${userId}`);
         break;

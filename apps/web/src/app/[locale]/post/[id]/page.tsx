@@ -10,8 +10,8 @@ import { originFromHost } from '@/lib/embed/request-origin';
 import { ContentUnavailableError } from '@/lib/seo/availability';
 import { breadcrumbLd, siteName } from '@/lib/seo/structured-data';
 import { loadSiteLink, sitePostCanonical } from '@/lib/seo/site-link';
-import { LARGE_CARD, ogImages, twitterImages } from '@/lib/seo/site-share-image';
-import { isIndexablePost, postChannelName, postDescription, postHeadline, postCardUrl, postPermalink, socialMediaPostingLd } from '@/lib/seo/post';
+import { LARGE_CARD, ogImages, ogLocale, TWITTER_SITE, twitterImages } from '@/lib/seo/site-share-image';
+import { isIndexablePost, postChannelName, postDescription, postHeadline, postCardUrl, postPermalink, postShareTitle, socialMediaPostingLd } from '@/lib/seo/post';
 import { notFoundMetadata } from '@/lib/seo/not-found-metadata';
 
 interface PostPageProps {
@@ -39,6 +39,8 @@ export async function generateMetadata({ params }: PostPageProps): Promise<Metad
   const { post } = read;
   const title = postHeadline(post, lang);
   const description = postDescription(post, lang);
+  // The link preview's title is who posted it: with the headline it repeated the text above the description
+  const shareTitle = postShareTitle(post, lang);
   const host = (await headers()).get('host');
   const image = host ? postCardUrl(post, originFromHost(host), lang) : undefined;
   const url = (l: string) => (host ? postPermalink(originFromHost(host), l, id) : `/${l}/post/${encodeURIComponent(id)}`);
@@ -49,8 +51,8 @@ export async function generateMetadata({ params }: PostPageProps): Promise<Metad
     title,
     description,
     alternates: { canonical, languages: onSite?.languages ?? { en: url('en'), ar: url('ar'), 'x-default': url('en') } },
-    openGraph: { type: 'article', siteName: siteName(lang), url: canonical, title, description, images: ogImages(image, title), ...(post.createdAt ? { publishedTime: post.createdAt } : {}) },
-    twitter: { card: LARGE_CARD, title, description, images: twitterImages(image) },
+    openGraph: { type: 'article', siteName: siteName(lang), ...ogLocale(lang), url: canonical, title: shareTitle, description, images: ogImages(image, title), ...(post.createdAt ? { publishedTime: post.createdAt } : {}) },
+    twitter: { card: LARGE_CARD, site: TWITTER_SITE, title: shareTitle, description, images: twitterImages(image) },
     ...(isIndexablePost(post) ? {} : { robots: { index: false, follow: false } }),
   };
 }

@@ -32,14 +32,10 @@ export default function PostEngagement({
   locale = 'en',
 }: PostEngagementProps) {
   const [showShareMenu, setShowShareMenu] = useState(false);
-  // The short link (alummahnow.link/p/<id>, wiki AUN-SHORT-LINKS) opens the post on its channel's
-  // Community tab; without a short link host, the tab itself (there is no standalone post route)
+  // The short link (alummahnow.link/p/<id>, wiki AUN-SHORT-LINKS) opens the post's own page; without a
+  // short link host, that page itself. Its link preview is the post (text, picture), not its channel.
   const getShareUrl = () =>
-    shareLink(
-      { kind: 'post', id: post.id },
-      `${window.location.origin}/${locale}/channels/${post.channelId}?tab=community&post=${encodeURIComponent(post.id)}#post-${encodeURIComponent(post.id)}`,
-      { locale },
-    );
+    shareLink({ kind: 'post', id: post.id }, `${window.location.origin}/${locale === 'ar' ? 'ar' : 'en'}/post/${encodeURIComponent(post.id)}`, { locale });
 
   const formatCount = (count: number) => formatCompact(isRTL ? 'ar' : 'en', count);
 

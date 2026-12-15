@@ -33,6 +33,16 @@ export function postHeadline(post: PermalinkPost, locale: string): string {
   return locale === 'ar' ? `منشور من ${postChannelName(post, locale)}` : `Post from ${postChannelName(post, locale)}`;
 }
 
+/**
+ * The link preview's title (og:title, twitter:title): the channel that posted it. The post's words
+ * are the description under it; with the headline as title, WhatsApp, Telegram and iMessage showed
+ * the same text twice. The page's <title> stays the headline.
+ */
+export function postShareTitle(post: PermalinkPost, locale: string): string {
+  // og:site_name already names the site under or beside it
+  return postChannelName(post, locale);
+}
+
 export function postDescription(post: PermalinkPost, locale: string): string {
   const text = postText(post);
   if (text) return clip(text, 160);

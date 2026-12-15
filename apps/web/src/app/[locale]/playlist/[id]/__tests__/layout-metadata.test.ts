@@ -29,7 +29,17 @@ describe('playlist share card', () => {
     video.mockResolvedValue({ id: 'v1', poster: '/thumb/v1.jpg' });
     const meta = await generateMetadata(params('ar'));
     expect(meta.openGraph).toMatchObject({ title: 'متى ينصر اهل غزة', images: [{ url: `${O}/og/v/v1.jpg`, width: 1200, height: 630, type: 'image/jpeg', alt: 'متى ينصر اهل غزة' }] });
-    expect(meta.twitter).toMatchObject({ card: 'summary_large_image', images: [`${O}/og/v/v1.jpg`] });
+    expect(meta.twitter).toMatchObject({ card: 'summary_large_image', site: '@alummahnow', images: [`${O}/og/v/v1.jpg`] });
+    expect(meta.openGraph).toMatchObject({ locale: 'ar_AR', alternateLocale: ['en_US'] });
+    // oEmbed discovery, like the watch and channel pages (the endpoint answers playlists)
+    expect(meta.alternates?.types).toEqual({ 'application/json+oembed': [{ url: `${O}/oembed?url=${encodeURIComponent(`${O}/ar/playlist/${P}`)}&format=json`, title: 'متى ينصر اهل غزة' }] });
+  });
+
+  it('the first video\'s card URL is versioned by its thumbnail (link-preview caches refetch a new one)', async () => {
+    playlist.mockResolvedValue({ status: 200, data: { title: 'List', channelId: 'c1', videos: ['v1'] } });
+    video.mockResolvedValue({ id: 'v1', poster: '/thumb/v1.jpg', thumbnailSource: 'https://vz-1.b-cdn.net/v1/thumbnail.jpg?token=a&expires=1' });
+    const meta = await generateMetadata(params('en'));
+    expect((meta.twitter?.images as string[])[0]).toMatch(new RegExp(`^${O}/og/v/v1\\.jpg\\?v=[0-9a-z]+$`));
   });
 
   it('first video not public: the channel\'s card', async () => {

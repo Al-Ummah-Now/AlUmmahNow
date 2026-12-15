@@ -3,7 +3,7 @@
  * (docs/embeds/README.md §3, spec 25.3). Public data, CORS *, no credentials.
  */
 
-import { channelCardUrl } from '@/lib/share-card/layout';
+import { channelCardUrl, channelCardVersion } from '@/lib/share-card/layout';
 import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger-server';
 import { loadPublicPlaylist, loadPublicVideo, localizedTitle, videoAspect } from '@/lib/embed/content';
@@ -30,6 +30,15 @@ function json(body: unknown, status: number, cacheSeconds = 0): NextResponse {
   });
 }
 
+/** `ar` for an /ar/ page URL, else `en` */
+function channelUrlLang(raw: string): 'en' | 'ar' {
+  try {
+    return /^\/ar(?:\/|$)/.test(new URL(raw).pathname) ? 'ar' : 'en';
+  } catch {
+    return 'en';
+  }
+}
+
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const { searchParams } = request.nextUrl;
   const format = searchParams.get('format');
@@ -46,12 +55,14 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     if (!channelRef) return json({ error: 'URL not recognized' }, 404);
     const channel = 'handle' in channelRef ? await loadChannelByHandle(channelRef.handle) : await loadChannelById(channelRef.id);
     if (!channel?.id || (channel as { isHidden?: boolean }).isHidden || (channel as { isPrivate?: boolean }).isPrivate) return json({ error: 'Not found' }, 404);
+    // The language of the page asked about: an Arabic channel page gets its Arabic name, URL and mirrored card
+    const lang = channelUrlLang(url);
     return json(
       buildChannelOEmbed(origin, channel.id, {
-        title: channel.nameLocalized?.en || channel.name,
-        url: `${origin}${channelPath('en', { id: channel.id, handle: channel.handle ?? undefined })}`,
-        // The channel's 1200x630 card (avatar on its cover banner), like its page's og:image
-        thumbnailUrl: channel.avatarUrl || channel.coverUrl ? channelCardUrl(origin, channel.id) : undefined,
+        title: channel.nameLocalized?.[lang] || channel.name,
+        url: `${origin}${channelPath(lang, { id: channel.id, handle: channel.handle ?? undefined })}`,
+        // The channel's 1200x630 card (avatar on its cover banner), the same URL as its page's og:image
+        thumbnailUrl: channel.avatarUrl || channel.coverUrl ? channelCardUrl(origin, channel.id, lang, channelCardVersion(channel.avatarUrl, channel.coverUrl)) : undefined,
       }),
       200,
       300,

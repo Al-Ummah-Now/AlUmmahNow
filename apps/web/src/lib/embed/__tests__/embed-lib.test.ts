@@ -333,7 +333,7 @@ describe('buildWatchMetadata', () => {
     playUrl: 'https://vz/t/v1/playlist.m3u8', isPublic: true, contentUrl: PUBLIC_MP4,
   });
 
-  it('emits twitter:player:stream (direct public MP4) and video/mp4 content_type when a public R2 MP4 exists', () => {
+  it('a large image card for X (posts and DMs), never the player card; og image, locale and oEmbed discovery (2026-12-15)', () => {
     const meta = buildWatchMetadata(videoWithMp4, 'ar', HOST);
     expect(meta.title).toBe('العنوان');
     expect((meta.description as string).length).toBeLessThanOrEqual(160);
@@ -342,37 +342,25 @@ describe('buildWatchMetadata', () => {
     expect(meta.alternates?.types).toEqual({
       'application/json+oembed': [{ url: oembedEndpointUrl(HOST, `${HOST}/ar/video/v1`), title: 'العنوان' }],
     });
-    expect(meta.openGraph).toMatchObject({ type: 'video.other', images: [{ url: `${HOST}/og/v/v1.jpg`, width: 1200, height: 630 }] });
+    const card = (meta.openGraph?.images as Array<{ url: string }>)[0].url;
+    // the card URL is versioned by the thumbnail, so link-preview caches fetch a new one when it changes
+    expect(card).toMatch(new RegExp(`^${HOST}/og/v/v1\\.jpg\\?v=[0-9a-z]+$`));
+    expect(meta.openGraph).toMatchObject({ type: 'video.other', locale: 'ar_AR', alternateLocale: ['en_US'], images: [{ url: card, width: 1200, height: 630 }] });
     // no og:video: chat apps can't play our HTML player and show a small video-link preview when it is there (2026-11-15)
     expect(meta.openGraph).not.toHaveProperty('videos');
-    expect(meta.twitter).toMatchObject({
-      card: 'player',
-      images: [`${HOST}/og/v/v1.jpg`],
-      players: [{ playerUrl: `${HOST}/embed/v/v1?lang=ar`, streamUrl: PUBLIC_MP4, width: 1280, height: 720 }],
-    });
-    expect(meta.other).toEqual({ 'twitter:player:stream:content_type': 'video/mp4' });
+    expect(meta.twitter).toEqual({ card: 'summary_large_image', site: '@alummahnow', title: 'العنوان', description: meta.description, images: [card] });
+    expect(meta.other ?? {}).not.toHaveProperty('twitter:player');
+    expect(meta.other ?? {}).not.toHaveProperty('twitter:player:stream:content_type');
   });
 
-  it('omits stream tags and keeps the iframe player card when a video has no public MP4 (Bunny-only, unlisted)', () => {
-    const meta = buildWatchMetadata(video, 'ar', HOST);
-    expect(meta.twitter).toMatchObject({ card: 'player', images: [`${HOST}/og/v/v1.jpg`], players: [] });
-    expect(meta.other).toEqual({
-      'twitter:player': `${HOST}/embed/v/v1?lang=ar`,
-      'twitter:player:width': 1280,
-      'twitter:player:height': 720,
-    });
-    expect(meta.other).not.toHaveProperty('twitter:player:stream');
-    expect(meta.other).not.toHaveProperty('twitter:player:stream:content_type');
-
-    // Unlisted videos never emit twitter:player:stream even if a contentUrl is forced onto the object
-    const unlisted = toEmbedVideo({ id: 'u1', title: 'Unlisted', playUrl: 'https://vz/t/u1/playlist.m3u8', isPublic: false, isUnlisted: true, contentUrl: PUBLIC_MP4 });
-    const unlistedMeta = buildWatchMetadata({ ...unlisted!, contentUrl: PUBLIC_MP4 }, 'en', HOST);
-    expect(unlistedMeta.twitter).toMatchObject({ card: 'player', players: [] });
-    expect(unlistedMeta.other).toEqual({
-      'twitter:player': `${HOST}/embed/v/u1`,
-      'twitter:player:width': 1280,
-      'twitter:player:height': 720,
-    });
+  it('a Short and a video without a public MP4 get the same large image card', () => {
+    const short = toEmbedVideo({ id: 's1', title: 'Short', playUrl: 'https://vz/t/s1/playlist.m3u8', isPublic: true, width: 720, height: 1280, isShort: true });
+    for (const v of [short, video]) {
+      const meta = buildWatchMetadata(v, 'en', HOST);
+      expect(meta.twitter).toMatchObject({ card: 'summary_large_image', site: '@alummahnow' });
+      expect(meta.twitter).not.toHaveProperty('players');
+      expect(meta.other ?? {}).not.toHaveProperty('twitter:player');
+    }
   });
 
   it('rejects signed, expiring, private, non-https and non-mp4 stream URLs', () => {
@@ -387,20 +375,7 @@ describe('buildWatchMetadata', () => {
     ]) {
       expect(isPublicMp4Url(bad)).toBe(false);
       expect(publicStreamUrl({ contentUrl: bad })).toBeUndefined();
-      const meta = buildWatchMetadata({ ...video!, contentUrl: bad }, 'en', HOST);
-      expect(meta.twitter).toMatchObject({ card: 'player', players: [] });
-      expect(meta.other).not.toHaveProperty('twitter:player:stream');
-      expect(meta.other).not.toHaveProperty('twitter:player:stream:content_type');
     }
-  });
-
-  it('keeps twitter:player absolute https on public hosts and preserves http on localhost', () => {
-    const upgraded = buildWatchMetadata(videoWithMp4, 'en', 'http://videos.alummahnow.net');
-    expect(upgraded.twitter).toMatchObject({
-      players: [{ playerUrl: 'https://videos.alummahnow.net/embed/v/v1', streamUrl: PUBLIC_MP4, width: 1280, height: 720 }],
-    });
-    const local = buildWatchMetadata(video, 'en', 'http://localhost:3001');
-    expect(local.other).toMatchObject({ 'twitter:player': 'http://localhost:3001/embed/v/v1' });
   });
 
   it('falls back to the 1200x630 site card image when a video has no poster', () => {
@@ -421,15 +396,11 @@ describe('buildWatchMetadata', () => {
     expect(meta.alternates?.canonical).toBe('https://scholar.example/ar/watch/v1/');
     expect(meta.alternates?.languages).toEqual({ ar: 'https://scholar.example/ar/watch/v1/' });
     expect(meta.openGraph).toMatchObject({ url: 'https://scholar.example/ar/watch/v1/' });
-    expect(meta.twitter).toMatchObject({ players: [{ playerUrl: `${HOST}/embed/v/v1?lang=ar`, streamUrl: PUBLIC_MP4 }] });
+    expect(meta.twitter).toMatchObject({ card: 'summary_large_image' });
     expect(meta.alternates?.types).toEqual({ 'application/json+oembed': [{ url: oembedEndpointUrl(HOST, `${HOST}/ar/video/v1`), title: 'العنوان' }] });
   });
 
-  it("declares the video's own ratio as positive integers: a Short is 9:16, so X gives it a tall card (2026-11-12)", () => {
-    const short = toEmbedVideo({ id: 's1', title: 'Short', playUrl: 'https://vz/t/s1/playlist.m3u8', isPublic: true, width: 720, height: 1280, isShort: true });
-    const meta = buildWatchMetadata(short, 'en', HOST);
-    expect(meta.twitter).toMatchObject({ card: 'player', players: [] });
-    expect(meta.other).toEqual({ 'twitter:player': `${HOST}/embed/v/s1`, 'twitter:player:width': 405, 'twitter:player:height': 720 });
+  it("declaredPlayerSize: the video's own ratio as positive integers (a Short is 9:16)", () => {
     // a Short flag with no size is still 9:16; a square is square; unknown stays 1280x720; extreme ratios stay >= 1 integers
     expect(declaredPlayerSize({ isShort: true })).toEqual({ width: 405, height: 720 });
     expect(declaredPlayerSize({ width: 1080, height: 1080 })).toEqual({ width: 720, height: 720 });
@@ -443,17 +414,12 @@ describe('buildWatchMetadata', () => {
     }
   });
 
-  it('declares the encoded size, not a fixed 9:16: production Short 720x1256 → 413x720, oEmbed 367x640 (2026-11-12 Twitterbot fetch)', () => {
+  it('a Short (720x1256): its frame centred on the 1200x630 card, the large preview; oEmbed keeps its ratio (367x640)', () => {
     const short = toEmbedVideo({ id: 's2', title: 'Short', playUrl: 'https://vz/t/s2/playlist.m3u8', isPublic: true, width: 720, height: 1256, isShort: true, contentUrl: PUBLIC_MP4 });
     const meta = buildWatchMetadata(short, 'ar', HOST);
-    expect(meta.twitter).toMatchObject({ players: [{ width: 413, height: 720, streamUrl: PUBLIC_MP4 }] });
-    expect(meta.other).toEqual({ 'twitter:player:stream:content_type': 'video/mp4' });
-    // the player keeps the Short's ratio; the share image is the 1200x630 card (its frame centred) for the large preview
-    expect(meta.openGraph).toMatchObject({ images: [{ url: `${HOST}/og/v/s2.jpg`, width: 1200, height: 630, type: 'image/jpeg' }] });
+    expect(meta.openGraph).toMatchObject({ images: [{ width: 1200, height: 630, type: 'image/jpeg' }] });
+    expect((meta.openGraph?.images as Array<{ url: string }>)[0].url).toMatch(new RegExp(`^${HOST}/og/v/s2\\.jpg`));
     expect(fitSize(null, null, 720 / 1256)).toEqual({ width: 367, height: 640 });
-    // a landscape video keeps a 16:9 card
-    const wide = toEmbedVideo({ id: 'w1', title: 'Wide', playUrl: 'https://vz/t/w1/playlist.m3u8', isPublic: true, width: 1920, height: 1080 });
-    expect(buildWatchMetadata(wide, 'en', HOST).other).toMatchObject({ 'twitter:player:width': 1280, 'twitter:player:height': 720 });
   });
 });
 
@@ -469,9 +435,11 @@ describe('player box ratio', () => {
 describe('share images', () => {
   // 2026-11-12: crawlers cache og:image / twitter:image; a signed Bunny URL breaks once its token expires
   it('og:image and twitter:image are the stable 1200x630 card URL, never a signed CDN URL', () => {
+    const versions = new Set<string>();
     for (const thumbnailUrl of [
       'https://vz-215a1ffd-a5a.b-cdn.net/bcdn_token=T&expires=1794459600&token_path=%2Fv1%2F/v1/thumbnail_1.jpg',
       'https://vz-215a1ffd-a5a.b-cdn.net/v1/thumbnail.jpg?token=T&expires=1794459600',
+      'https://vz-215a1ffd-a5a.b-cdn.net/v1/thumbnail.jpg?token=U&expires=1794999999',
     ]) {
       const signed = toEmbedVideo({
         id: 'v1', title: 'T', isPublic: true, thumbnailUrl,
@@ -480,9 +448,15 @@ describe('share images', () => {
       const meta = buildWatchMetadata(signed, 'en', HOST);
       const images = JSON.stringify([meta.openGraph?.images, meta.twitter?.images]);
       expect(images).not.toMatch(/bcdn_token|token=/);
-      expect(meta.openGraph?.images).toEqual([expect.objectContaining({ url: `${HOST}/og/v/v1.jpg`, width: 1200, height: 630 })]);
-      expect(meta.twitter?.images).toEqual([`${HOST}/og/v/v1.jpg`]);
+      const url = (meta.openGraph?.images as Array<{ url: string }>)[0].url;
+      expect(url).toMatch(new RegExp(`^${HOST}/og/v/v1\\.jpg\\?v=[0-9a-z]+$`));
+      expect(meta.openGraph?.images).toEqual([expect.objectContaining({ url, width: 1200, height: 630 })]);
+      expect(meta.twitter?.images).toEqual([url]);
+      versions.add(url);
     }
+    // a fresh signature on the same picture is the same card URL (link-preview caches keep it)
+    // (the first is another picture, thumbnail_1.jpg: its own version)
+    expect(versions.size).toBe(2);
   });
 });
 

@@ -392,7 +392,7 @@ export function ChannelHeader({
               <div className="mb-3 flex flex-wrap items-center gap-2">
                 <ShareLinkButton
                   target={channel.handle ? { kind: 'handle', handle: channel.handle } : { kind: 'channel', id: channel.id }}
-                  fallbackPath={`/${locale}/channels/${encodeURIComponent(channel.id)}`}
+                  fallbackPath={channelPath(locale, { id: channel.id, handle: channel.handle })}
                   title={displayName}
                   className="px-3 py-1"
                   testId="channel-share"

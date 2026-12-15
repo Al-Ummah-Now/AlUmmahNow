@@ -108,11 +108,14 @@ async function updateRecord(bucket: R2Bucket | undefined, id: string, mutate: (r
 async function applyToPendingImage(env: ImageReviewEnv, req: ImageReviewResultRequest): Promise<ImageApply> {
 	const subject = req.subject as Exclude<ImageReviewSubject, 'post' | 'channel_design'>;
 	const field = IMAGE_SUBJECT_FIELD[subject];
-	const bucket = subject === 'avatar' || subject === 'banner' ? env.channels : env.profiles;
-	return updateRecord(bucket, req.subjectId, (r) => {
+	const channel = subject === 'avatar' || subject === 'banner';
+	const bucket = channel ? env.channels : env.profiles;
+	let ownerId = null as string | null;
+	const res = await updateRecord(bucket, req.subjectId, (r) => {
 		const pending = r.pendingImages?.[field] as PendingImage | undefined;
 		if (!pending || pending.reviewId !== req.reviewId) return 'refuse';
 		if (req.result === 'approve') {
+			ownerId = typeof r.userId === 'string' ? r.userId : null;
 			r[field] = pending.url;
 			delete r.pendingImages[field];
 		} else if (req.result === 'hold') {
@@ -123,6 +126,12 @@ async function applyToPendingImage(env: ImageReviewEnv, req: ImageReviewResultRe
 		if (r.pendingImages && Object.keys(r.pendingImages).length === 0) delete r.pendingImages;
 		return true;
 	});
+	// A channel's new avatar or banner is live: the processor makes its share cards now (link previews),
+	// as after any other channel change. Best effort: the image is applied either way.
+	if (res.applied && channel && ownerId) {
+		await new Queue(env.queue as never).send(MessageType.ChannelUpdate, { channelId: req.subjectId, userId: ownerId, action: 'image-approved', timestamp: new Date().toISOString() }).catch(() => undefined);
+	}
+	return res;
 }
 
 /** A post: approve publishes it (and its subscribers are told), hold waits for a person, reject keeps it from everyone else. */

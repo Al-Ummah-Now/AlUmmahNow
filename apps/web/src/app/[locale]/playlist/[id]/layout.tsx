@@ -6,8 +6,9 @@ import { loadPublicPlaylistResult, loadPublicVideo } from '@/lib/embed/content';
 import { playlistFallbackDescription, siteName } from '@/lib/seo/structured-data';
 import { isValidContentId } from '@/lib/embed/params';
 import { metaDescription } from '@/lib/seo/description';
-import { LARGE_CARD, ogImages, twitterImages } from '@/lib/seo/site-share-image';
-import { channelCardUrl, videoCardUrl } from '@/lib/share-card/layout';
+import { LARGE_CARD, ogImages, ogLocale, TWITTER_SITE, twitterImages } from '@/lib/seo/site-share-image';
+import { oembedEndpointUrl } from '@/lib/embed/snippets';
+import { channelCardUrl, channelCardVersion, videoCardUrl } from '@/lib/share-card/layout';
 import { ContentUnavailableError } from '@/lib/seo/availability';
 import { playlistAvailability } from '@/lib/seo/availability-server';
 import { notFoundMetadata } from '@/lib/seo/not-found-metadata';
@@ -44,17 +45,19 @@ export async function generateMetadata({ params }: Pick<PlaylistLayoutProps, 'pa
   // The first video's 1200x630 card (large previews) when it is public, else the channel's
   const first = Array.isArray(data.videos) && typeof data.videos[0] === 'string' ? await loadPublicVideo(data.videos[0]) : null;
   const origin = originFromHost(host);
-  const image = first?.poster ? videoCardUrl(origin, first.id) : data.channelId ? channelCardUrl(origin, data.channelId, lang) : null;
+  const image = first?.poster ? videoCardUrl(origin, first.id, first.thumbnailSource ? channelCardVersion(first.thumbnailSource) : null) : data.channelId ? channelCardUrl(origin, data.channelId, lang) : null;
   return {
     ...(title ? { title } : {}),
     ...(description ? { description } : {}),
     alternates: {
       canonical: url(lang),
       languages: { en: url('en'), ar: url('ar'), 'x-default': url('en') },
+      // oEmbed discovery (the playlist player), like the watch and channel pages'
+      types: { 'application/json+oembed': [{ url: oembedEndpointUrl(origin, url(lang)), ...(title ? { title } : {}) }] },
     },
     // Replaces the root layout's openGraph, so it names its image itself
-    openGraph: { type: 'website', siteName: siteName(lang), url: url(lang), ...(title ? { title } : {}), ...(description ? { description } : {}), images: ogImages(image, title || undefined) },
-    twitter: { card: LARGE_CARD, ...(title ? { title } : {}), ...(description ? { description } : {}), images: twitterImages(image) },
+    openGraph: { type: 'website', siteName: siteName(lang), ...ogLocale(lang), url: url(lang), ...(title ? { title } : {}), ...(description ? { description } : {}), images: ogImages(image, title || undefined) },
+    twitter: { card: LARGE_CARD, site: TWITTER_SITE, ...(title ? { title } : {}), ...(description ? { description } : {}), images: twitterImages(image) },
   };
 }
 
