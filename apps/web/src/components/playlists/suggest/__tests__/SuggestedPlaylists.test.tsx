@@ -90,7 +90,7 @@ it('creates the playlist in order without the unticked video, then records it an
     titleLocalized: { en: 'Lesson: Purification', ar: 'الدرس: الطهارة' },
   }), { channelId: 'ch' });
   expect(request).toHaveBeenCalledWith('en', '/s1/accept', { channelId: 'ch', playlistId: 'pl-new' });
-  expect(await screen.findByTestId('suggestion-created')).toHaveTextContent('Playlist created');
+  expect(await screen.findByTestId('suggestion-created')).toHaveTextContent('Created “\u2068Lesson: Purification\u2069”');
   expect(screen.getByRole('link', { name: 'Open playlist' })).toHaveAttribute('href', '/en/studio/ch/playlists/pl-new');
   expect(screen.queryByTestId('suggestion-card')).not.toBeInTheDocument();
 });
@@ -148,6 +148,7 @@ it('switched off: the API message, and nothing to press', async () => {
   render(<SuggestedPlaylists channelId="ch" />);
   expect(await screen.findByRole('alert')).toHaveTextContent('Suggested playlists are turned off.');
   expect(screen.queryByTestId('suggestions-find')).not.toBeInTheDocument();
+  expect(screen.queryByTestId('suggestions-last-checked')).not.toBeInTheDocument();
   expect(screen.queryByTestId('suggestions-filter-open')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
 });
