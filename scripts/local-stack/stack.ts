@@ -246,6 +246,9 @@ export const WORKERS: StackWorker[] = [
       // The scholar post reference outbox (handlers/scholar-refs.ts) calls the local CMS; boot.ts
       // empties it when the CMS is not in the stack (no bundle), so nothing retries against nothing
       CMS_INTERNAL_URL: url('cms'),
+      // No channel share-card pre-render (handlers/share-card.ts skips without an origin): the local
+      // web has no Images binding, so every card would be the fallback and the queue would retry it
+      SITE_ORIGIN: '',
       // Never paid AI in tests: the Workers AI binding is dropped and the AI steps are off
       AI_MODERATION_ENABLED: 'false',
       AI_CATEGORIZE_ENABLED: 'false',
