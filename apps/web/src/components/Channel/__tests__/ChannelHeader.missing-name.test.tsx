@@ -59,6 +59,13 @@ describe.each(headers)('ChannelHeader (%s)', (locale, Header) => {
     expect(title()).toHaveTextContent(locale === 'ar' ? 'تأملات في التفسير' : 'Tafsir Reflections');
   });
 
+  it('a long name wraps in balanced lines beside Subscribe, never cut off with an ellipsis', () => {
+    render(<Header channel={channel({ name: 'Seerah Weekly with Shaykh Abdullah, a long channel name' })} locale={locale} />);
+    expect(title()).toHaveClass('break-words', '[text-wrap:balance]', 'min-w-0');
+    expect(title()).not.toHaveClass('truncate');
+    expect(screen.getByTestId('channel-subscribe-button')).toHaveClass('flex-shrink-0');
+  });
+
   it('renders a named channel as before: its name, initial and handle line', () => {
     render(<Header channel={channel({ handle: 'salam' })} locale={locale} />);
     expect(title()).toHaveTextContent('Salam Channel');

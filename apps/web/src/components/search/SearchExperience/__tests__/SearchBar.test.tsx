@@ -85,6 +85,31 @@ describe('SearchBar', () => {
   });
 
   it.each([
+    { lang: 'ar' as const, channel: 'تأملات في التفسير', sub: 'تأملات في التفسير' },
+    { lang: 'en' as const, channel: 'Tafsir Reflections', sub: 'Tafsir Reflections' },
+  ])('shows channel names in the page language ($lang), in the channel row and under videos and playlists', async ({ lang, channel, sub }) => {
+    mockLang = lang;
+    const names = { en: 'Tafsir Reflections', ar: 'تأملات في التفسير' };
+    mockFetch.mockResolvedValue([
+      { type: 'channel', text: 'Tafsir Reflections', id: 'c1', handle: 'tafsir', subtitle: '@tafsir', titleLocalized: names },
+      { type: 'video', text: 'Tafsir of Surah Maryam', id: 'v1', titleLocalized: { ar: 'تفسير سورة مريم' }, subtitle: 'Tafsir Reflections', subtitleLocalized: names },
+      { type: 'playlist', text: 'Tafsir series', id: 'p1', subtitle: 'Tafsir Reflections', subtitleLocalized: names },
+      // nothing localized: the names as sent
+      { type: 'video', text: 'Weekly talk', id: 'v2', subtitle: 'Seerah Weekly' },
+    ]);
+    render(<Harness />);
+    await type('tafsir');
+    const [channelRow, video, plain, playlist] = screen.getAllByTestId('search-suggestion');
+    expect(channelRow).toHaveTextContent(channel);
+    expect(channelRow).toHaveTextContent('@tafsir');
+    expect(video).toHaveTextContent(lang === 'ar' ? 'تفسير سورة مريم' : 'Tafsir of Surah Maryam');
+    expect(video).toHaveTextContent(sub);
+    expect(playlist).toHaveTextContent(sub);
+    expect(plain).toHaveTextContent('Seerah Weekly');
+    if (lang === 'ar') for (const row of [channelRow, video, playlist]) expect(row).not.toHaveTextContent('Tafsir Reflections');
+  });
+
+  it.each([
     { surface: 'header', search: () => <Harness /> },
     { surface: 'channel', search: () => <ChannelSearch channelId="ch1" /> },
   ])('refreshes cached $surface suggestions for the same query on a language switch', async ({ surface, search }) => {

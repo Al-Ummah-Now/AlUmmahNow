@@ -39,7 +39,8 @@ export function VideoCardView({ video, imageLoading, href, locale, dir }: VideoC
     // A real link (not an onClick redirect) so cards are keyboard focusable,
     // can be opened in a new tab and are announced as links
     return (
-        <div className="video-card-wrap relative" dir={dir}>
+        // A size container: the thumbnail is 16:9 of the card's width, and the menu sits just below it
+        <div className="video-card-wrap relative [container-type:inline-size]" dir={dir}>
             <Link
                 href={href}
                 data-testid="video-card"
@@ -47,11 +48,12 @@ export function VideoCardView({ video, imageLoading, href, locale, dir }: VideoC
                 className="video-card cursor-pointer bg-[var(--fanous-color-surface)] text-[var(--fanous-color-text-primary)] flex flex-col rounded-lg shadow-md overflow-hidden"
                 dir={dir}
             >
-                {/* Thumbnail (always :first-child of .video-card; ProcessingBadge sits inside it) */}
+                {/* Thumbnail (always :first-child of .video-card; ProcessingBadge sits inside it): a 16:9 box at
+                    every width, so a 16:9 image fills it (a fixed height letterboxed narrow phone cards) */}
                 <VideoThumbnail
                     src={video.thumbnailUrl}
                     alt={title.replace(/⧸/g, ".")}
-                    className="h-48"
+                    className="aspect-video"
                     videoWidth={video.width}
                     videoHeight={video.height}
                     loading={imageLoading}
@@ -75,7 +77,7 @@ export function VideoCardView({ video, imageLoading, href, locale, dir }: VideoC
                 videoId={video.id}
                 title={cleanTitle}
                 channel={video.channelId ? { id: video.channelId, name: channelLabel(video, locale), names: blockNames(video.channelName, video.channelNameLocalized), ownerId: video.userId } : undefined}
-                className="video-card-menu absolute end-1.5 top-[calc(var(--vc-thumb-h,12rem)+10px)] z-10"
+                className="video-card-menu absolute end-1.5 top-[calc(var(--vc-thumb-h,56.25cqw)+10px)] z-10"
             />
         </div>
     );

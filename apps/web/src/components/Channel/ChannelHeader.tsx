@@ -291,7 +291,8 @@ export function ChannelHeader({
                     inputTestId="channel-name-input"
                   />
                 ) : (
-                  <NameHeading className={cn('text-2xl md:text-3xl font-bold text-foreground', settings ? 'break-words sm:truncate' : 'truncate')}>
+                  // A long name wraps in balanced lines, never cut off: Subscribe keeps its size beside it
+                  <NameHeading data-testid="channel-header-name" className={cn('min-w-0 text-2xl md:text-3xl font-bold text-foreground', settings ? 'break-words sm:truncate' : 'break-words [text-wrap:balance]')}>
                     {titleIsHandle ? <span dir="ltr">{displayName}</span> : displayName}
                   </NameHeading>
                 )}

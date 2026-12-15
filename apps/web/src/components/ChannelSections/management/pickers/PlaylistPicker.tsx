@@ -9,7 +9,7 @@ import { playlistName } from '@/lib/playlists/playlist-names';
 import { getPlaylistCoverUrl } from '@/lib/playlists/playlist-utils';
 import { useLanguage } from '@/hooks/useLanguage';
 import { Autocomplete, type AutocompleteOption, type AutocompletePage } from '@/components/ui/Autocomplete';
-import { fetchSuggestions } from '@/lib/search/suggest-client';
+import { fetchSuggestions, suggestionLabel } from '@/lib/search/suggest-client';
 import { SelectedList, type PickedItem } from './SelectedList';
 import { formatVideoCount } from '@/lib/format/videoMeta';
 
@@ -71,9 +71,9 @@ export function PlaylistPicker({ channelId, value, onChange, max, testId, label 
   const loadMore = useCallback(async (q: string, signal: AbortSignal): Promise<AutocompleteOption[]> => {
     const found = await fetchSuggestions(q, { types: ['playlist'], channelId, limit: 10, signal });
     return found.filter((s) => s.id).map((s) => ({
-      id: s.id!, label: s.text, thumbnailUrl: s.thumbnailUrl, thumbnailShape: 'wide' as const,
+      id: s.id!, label: suggestionLabel(s, locale), keywords: [s.text], thumbnailUrl: s.thumbnailUrl, thumbnailShape: 'wide' as const,
       subtitle: s.count !== undefined ? formatVideoCount(s.count, locale) : undefined,
-      value: { id: s.id!, label: s.text, thumbnailUrl: s.thumbnailUrl } satisfies PickedItem,
+      value: { id: s.id!, label: suggestionLabel(s, locale), thumbnailUrl: s.thumbnailUrl } satisfies PickedItem,
     }));
   }, [channelId, locale]);
 

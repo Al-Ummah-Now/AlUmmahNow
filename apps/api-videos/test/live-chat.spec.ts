@@ -81,6 +81,26 @@ describe('posting', () => {
 		assert.deepEqual([scan.surface, scan.subjectId, scan.parentId, scan.event], ['live_chat', r.json.result.message.id, 's1', 'create']);
 	});
 
+	it('as a channel with names per language, the message carries them; a person and a one-name channel do not', async () => {
+		const t = await setup();
+		await t.env.channels.put('ch1', JSON.stringify({ id: 'ch1', userId: 'owner', name: 'Tafsir Reflections', nameLocalized: { en: 'Tafsir Reflections', ar: 'تأملات في التفسير' }, members: [{ userId: 'mod', role: 'moderator' }] }));
+		const r = await t.call('owner', 'POST', 's1/chat', { text: 'We start soon' }, { channelId: 'ch1' });
+		assert.equal(r.status, 201, JSON.stringify(r.json));
+		assert.equal(r.json.result.message.authorName, 'Tafsir Reflections');
+		assert.deepEqual(r.json.result.message.authorNameLocalized, { en: 'Tafsir Reflections', ar: 'تأملات في التفسير' });
+		// stored: the list and the realtime event carry them too
+		const [listed] = (await t.read(null)).json.result.messages;
+		assert.deepEqual(listed.authorNameLocalized, { en: 'Tafsir Reflections', ar: 'تأملات في التفسير' });
+		assert.deepEqual(t.sent.find((e) => e.type === 'live_chat_message')!.message.authorNameLocalized, { ar: 'تأملات في التفسير', en: 'Tafsir Reflections' });
+		const person = await t.post('ali', 'Salaam');
+		assert.equal(person.json.result.message.authorNameLocalized, undefined);
+		assert.equal(person.json.result.message.authorName, 'ALI');
+		// bad stored JSON reads as no names
+		t.db.db.exec("UPDATE live_chat_messages SET author_name_localized = 'not json' WHERE user_id = 'owner'");
+		const again = (await t.read(null)).json.result.messages.find((m: Json) => m.userId === 'owner');
+		assert.equal(again.authorNameLocalized, undefined);
+	});
+
 	it('refuses text the filter refuses; links only from the team', async () => {
 		const t = await setup();
 		assert.equal((await t.post('ali', '  ')).json.code, 'live_chat_empty');

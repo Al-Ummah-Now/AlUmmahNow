@@ -82,18 +82,20 @@ describe('video card menu placement and accessibility', () => {
     expect(menuWrap).not.toBeNull();
     expect(menuWrap?.className).not.toContain('bottom-2');
     expect(menuWrap?.className).toContain('end-1.5');
-    expect(menuWrap?.className).toContain('top-[calc(var(--vc-thumb-h,12rem)+10px)]');
+    // just below the 16:9 thumbnail: 56.25% of the card's width (the wrap is a size container)
+    expect(menuWrap?.className).toContain('top-[calc(var(--vc-thumb-h,56.25cqw)+10px)]');
+    expect(link.parentElement?.className).toContain('[container-type:inline-size]');
   });
 
   it('keeps the thumbnail as the first child of .video-card even when processing or failed', () => {
     mockLang = 'ar';
     const { rerender } = render(<VideoCardRTL {...sampleVideo({ uploadStatus: 'processing' })} />);
     const link = screen.getByTestId('video-card');
-    expect(link.firstElementChild).toHaveClass('h-48');
+    expect(link.firstElementChild).toHaveClass('aspect-video');
     expect(link.firstElementChild?.contains(screen.getByTestId('video-card-processing'))).toBe(true);
 
     rerender(<VideoCardRTL {...sampleVideo({ uploadStatus: 'failed' })} />);
-    expect(link.firstElementChild).toHaveClass('h-48');
+    expect(link.firstElementChild).toHaveClass('aspect-video');
     expect(link.firstElementChild?.contains(screen.getByTestId('video-card-processing'))).toBe(true);
   });
 

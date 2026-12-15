@@ -5,7 +5,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { Autocomplete, type AutocompleteOption, type AutocompletePage } from '@/components/ui/Autocomplete';
 import { useLanguage } from '@/hooks/useLanguage';
-import { fetchInitialSuggestions, fetchSuggestions } from '@/lib/search/suggest-client';
+import { fetchInitialSuggestions, fetchSuggestions, suggestionLabel } from '@/lib/search/suggest-client';
 import type { SearchSuggestion } from '@al-ummah/shared-types';
 import { SelectedList, type PickedItem } from './SelectedList';
 
@@ -40,13 +40,13 @@ export function ChannelPicker({ channelId, value, onChange, max, testId, label }
 
   const toOption = useCallback((s: SearchSuggestion): AutocompleteOption => ({
     id: s.id!,
-    label: s.text,
+    label: suggestionLabel(s, lang),
     subtitle: s.subtitle,
-    keywords: [s.handle],
+    keywords: [s.handle, s.text],
     thumbnailUrl: s.thumbnailUrl,
     thumbnailShape: 'round' as const,
-    value: { id: s.id!, label: s.text, thumbnailUrl: s.thumbnailUrl, round: true } satisfies PickedItem,
-  }), []);
+    value: { id: s.id!, label: suggestionLabel(s, lang), thumbnailUrl: s.thumbnailUrl, round: true } satisfies PickedItem,
+  }), [lang]);
 
   const load = useCallback(async (q: string, signal: AbortSignal): Promise<AutocompleteOption[]> => {
     const found = await fetchSuggestions(q.replace(/^@+/, ''), { types: ['channel'], limit: 10, signal });

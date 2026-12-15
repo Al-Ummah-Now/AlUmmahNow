@@ -7,7 +7,7 @@ import { getChannelVideos } from '@/lib/api/channels';
 import { getVideoById } from '@/lib/api/videos';
 import { Input } from '@/components/ui/input';
 import { Autocomplete, type AutocompleteOption, type AutocompletePage } from '@/components/ui/Autocomplete';
-import { fetchSuggestions } from '@/lib/search/suggest-client';
+import { fetchSuggestions, suggestionLabel, suggestionSubtitle } from '@/lib/search/suggest-client';
 import { Button } from '@/components/ui/button';
 import { useLanguage } from '@/hooks/useLanguage';
 import { SelectedList, type PickedItem } from './SelectedList';
@@ -68,10 +68,11 @@ export function VideoPicker({ channelId, value, onChange, max, anyChannel = fals
   const loadMore = useCallback(async (q: string, signal: AbortSignal): Promise<AutocompleteOption[]> => {
     const found = await fetchSuggestions(q, { types: ['video'], channelId: anyChannel ? undefined : channelId, limit: 10, signal });
     return found.filter((s) => s.id).map((s) => ({
-      id: s.id!, label: s.text, subtitle: anyChannel ? s.subtitle : undefined, thumbnailUrl: s.thumbnailUrl, thumbnailShape: 'wide' as const,
-      value: { id: s.id!, label: s.text, thumbnailUrl: s.thumbnailUrl } satisfies PickedItem,
+      id: s.id!, label: suggestionLabel(s, lang), keywords: [s.text], subtitle: anyChannel ? suggestionSubtitle(s, lang) : undefined,
+      thumbnailUrl: s.thumbnailUrl, thumbnailShape: 'wide' as const,
+      value: { id: s.id!, label: suggestionLabel(s, lang), thumbnailUrl: s.thumbnailUrl } satisfies PickedItem,
     }));
-  }, [anyChannel, channelId]);
+  }, [anyChannel, channelId, lang]);
 
   const toggle = (item: PickedItem) => {
     if (selectedIds.has(item.id)) {
