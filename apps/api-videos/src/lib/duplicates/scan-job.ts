@@ -63,6 +63,25 @@ export async function queueDuplicateScanForVideo(env: DuplicateScanEnv, raw: unk
   }
 }
 
+/** Why a video's own scan job retries: the delivery before it was cut off while reading the media. */
+export const MEDIA_CUT_OFF = 'Reading the video\'s media was cut off (a CPU, memory or time limit); trying again';
+
+/**
+ * The media read of one video, as a job of its own (a scan over many videos left it out after a cut-off delivery).
+ * Idempotent: one job per video and input revision, so a rescan of the same inputs never queues a second one, and a
+ * failed one stays failed until an admin presses Retry on the Errors page.
+ */
+export async function queueDuplicateMediaRead(env: DuplicateScanEnv, videoId: string, inputRevision: string): Promise<void> {
+  if (!env.ADMIN_JOBS_QUEUE) return;
+  const id = hex(await sha256(JSON.stringify([DUPLICATE_SCAN, 'media', videoId, inputRevision])));
+  try {
+    await createJob(env, { id, kind: DUPLICATE_SCAN, targetKind: 'duplicates', targetId: videoId, actorId: SYSTEM_ACTOR, params: { videoId } });
+  } catch (error) {
+    // The scan goes on; the next reconciliation queues it again
+    logger.warn('[Duplicates] Could not queue the media read of a video', { videoId, error: error instanceof Error ? error.message : String(error) });
+  }
+}
+
 export async function duplicateInputRevision(video: EvidenceVideo): Promise<string> {
   return hex(await sha256(JSON.stringify(scanInputs(video))));
 }
@@ -123,11 +142,22 @@ export async function runDuplicateScanStep(env: DuplicateScanEnv, job: AdminJob)
       await removeDuplicateEvidence(env.SEARCH_DB, videoId);
     }
   } else {
-    // Status 'running': the delivery before this one was cut off here. Hashing a large original or reading frames can
-    // exceed a worker's limits every time, so this one leaves the media out and the scan moves on to the next video
-    const readMedia = job.status !== 'running';
-    if (!active && !readMedia) logger.warn('[Duplicates] Video indexed without its media: the delivery reading it was cut off', { jobId: job.id, videoId });
-    const evidence = active || await indexDuplicateEvidence(env, video, await duplicateInputRevision(video), readMedia);
+    // Status 'running': the delivery before this one was cut off here (CPU, memory or time limit), with nothing recorded
+    const cutOff = !active && job.status === 'running';
+    const inputRevision = await duplicateInputRevision(video);
+    if (cutOff && requestedVideo) {
+      // One video's own job: its media is the whole point, so it is read again after a backoff. The job's last
+      // delivery ends failed with the reason, and the Errors page item has Retry (admin jobs framework).
+      logger.warn('[Duplicates] Reading the video\'s media was cut off; trying again', { jobId: job.id, videoId, claimedAt: job.updatedAt, attempt: job.attempts });
+      return { retryError: MEDIA_CUT_OFF, params: job.params, result: job.result ?? {} };
+    }
+    if (cutOff) {
+      // A scan over many videos moves on (one video must not hold the rest back) and hands this video's media to a
+      // job of its own: queued once per input revision, read with backoff, and flagged with Retry if it never completes
+      logger.warn('[Duplicates] Video indexed without its media: the delivery reading it was cut off; its media is read in a job of its own', { jobId: job.id, videoId, claimedAt: job.updatedAt });
+      await queueDuplicateMediaRead(env, videoId, inputRevision);
+    }
+    const evidence = active || await indexDuplicateEvidence(env, video, inputRevision, !cutOff);
     if (evidence) {
       const cursor = typeof params.candidate === 'string' ? params.candidate : '';
       const page = await scanDuplicateEvidencePage(env.SEARCH_DB, videoId, cursor);
