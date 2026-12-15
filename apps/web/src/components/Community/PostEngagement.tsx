@@ -110,7 +110,7 @@ export default function PostEngagement({
             className={cn(
               'flex items-center gap-1.5 px-3 py-2 sm:gap-2 sm:px-4 rounded-full transition-all group',
               'hover:bg-gray-100 dark:hover:bg-gray-700',
-              'disabled:cursor-wait disabled:opacity-60 disabled:hover:bg-transparent',
+              'aun-disabled-ghost disabled:cursor-wait',
               'flex-row'
             )}
           >
