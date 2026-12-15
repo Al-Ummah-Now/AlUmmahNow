@@ -1,0 +1,176 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import {
+	ALL_SQL,
+	SEARCH_D1,
+	bucketsFor,
+	byChannel,
+	chunk,
+	classifyPath,
+	csvField,
+	marks,
+	median,
+	partsCount,
+	publicSummary,
+	ratesOn,
+	reconcile,
+	renderHtml,
+	summarize,
+	toCsv,
+	videoCost,
+	type Rates,
+	type VideoInput,
+} from '../upload-costs.ts';
+
+const RATES: Rates = {
+	containerInstanceSecond: 0.0001,
+	r2GbMonth: 0.015,
+	r2ClassAPerMillion: 4.5,
+	r2ClassBPerMillion: 0.36,
+	bunnyStorageGbMonthPerRegion: 0.01,
+	bunnyRegions: 2,
+	bunnyEgressGb: 0.01,
+	workersRequestsPerMillion: 0.3,
+	queueOpsPerMillion: 0.4,
+};
+const GB = 1024 ** 3;
+const until = Date.parse('2026-12-15T00:00:00Z');
+const window = { since: until - 30 * 86_400_000, until };
+const names = { channel: (id: string) => `Name of ${id}` };
+const cost = (v: VideoInput) => videoCost(v, window, () => RATES, names);
+
+test('every statement is a bounded SELECT, no writes, no LIKE', () => {
+	for (const sql of ALL_SQL) {
+		assert.match(sql, /^\s*SELECT\b/i);
+		assert.match(sql, /\bLIMIT \d+/);
+		assert.doesNotMatch(sql, /\bLIKE\b|\b(INSERT|UPDATE|DELETE|DROP|ALTER|REPLACE|PRAGMA)\b/i);
+	}
+});
+
+test('reads the api-videos search D1 and the record buckets of production and stage only', () => {
+	assert.deepEqual(Object.keys(SEARCH_D1).sort(), ['production', 'stage']);
+	const wrangler = readFileSync(new URL('../../../apps/api-videos/wrangler.jsonc', import.meta.url), 'utf8');
+	for (const id of Object.values(SEARCH_D1)) assert.ok(wrangler.includes(id), id);
+	assert.equal(bucketsFor('production').videos, 'videos');
+	assert.equal(bucketsFor('stage').channels, 'channels-stage');
+	assert.deepEqual(bucketsFor('production').media, ['al-ummah-now-media', 'al-ummah-now-media-private', 'al-ummah-now-media-originals']);
+});
+
+test('path: explicit import rows win, then the record mark, then backfill, else upload', () => {
+	assert.equal(classifyPath({ id: 'a', yt: {} }).path, 'youtube-import');
+	assert.deepEqual(classifyPath({ id: 'a', social: { network: 'telegram' } }), { path: 'social-import', network: 'telegram' });
+	assert.equal(classifyPath({ id: 'a', pull: {} }).path, 'link-pull');
+	assert.equal(classifyPath({ id: 'a', record: { importedFrom: { platform: 'youtube' } } }).path, 'youtube-import');
+	assert.equal(classifyPath({ id: 'a', backfill: { updated_at: '2026-12-01T00:00:00Z' } }).path, 'backfill');
+	assert.equal(classifyPath({ id: 'a' }).path, 'upload');
+});
+
+test('a transcoded upload: writes, reads, containers, storage and requests priced per component', () => {
+	const v = cost({
+		id: 'v1',
+		job: { status: 'ready', attempts: 2, queued_at: '2026-12-14T00:00:00Z', duration_seconds: 600, bytes: 2 * GB, objects: 400, rungs: '360p,720p', container_seconds: 300 },
+		original: { bytes: GB, parts: 200, completed_at: '2026-12-14T00:00:00Z' },
+		captions: { jobs: 1, usd: 0.05 },
+		record: { title: 'T', channelId: 'c1' },
+	});
+	assert.equal(v.path, 'upload');
+	assert.equal(v.objectsWritten, 201 + 400);
+	assert.equal(v.classBReads, 201 * 2);
+	assert.equal(v.workersRequests, 206);
+	assert.equal(v.queueOps, 6);
+	assert.equal(v.bytesWritten, 3 * GB);
+	assert.ok(Math.abs(v.usd.container - 0.03) < 1e-12);
+	assert.ok(Math.abs(v.usd.r2ClassA - (601 / 1e6) * 4.5) < 1e-12);
+	assert.ok(Math.abs(v.usd.r2ClassB - (402 / 1e6) * 0.36) < 1e-12);
+	// One day held: 3 GB × 1 day at 0.015/GB-month
+	assert.ok(Math.abs(v.storageGbDays - 3) < 1e-9);
+	assert.ok(Math.abs(v.usd.r2Storage - (3 * 0.015) / 30) < 1e-12);
+	assert.equal(v.usd.ai, 0.05);
+	assert.equal(v.usd.bunny, 0);
+	assert.ok(Math.abs(v.total - Object.values(v.usd).reduce((a, b) => a + b, 0)) < 1e-12);
+	assert.equal(v.channelName, 'Name of c1');
+});
+
+test('a deleted original stops counting storage at its deletion; Bunny copy stored in every region', () => {
+	const v = cost({
+		id: 'v2',
+		original: { bytes: GB, parts: 10, completed_at: '2026-12-10T00:00:00Z', deleted_at: '2026-12-12T00:00:00Z' },
+		bunnyRef: true,
+		record: { fileSize: GB },
+	});
+	assert.ok(Math.abs(v.storageGbDays - 2) < 1e-9);
+	assert.ok(Math.abs(v.usd.bunny - (1 * 5 * 0.01 * 2) / 30) < 1e-12);
+	assert.equal(v.channelName, '(no channel recorded)');
+});
+
+test('a backfill copy without an originals row: parts from the item, Bunny egress priced', () => {
+	assert.equal(partsCount('[1,2,3]'), 3);
+	assert.equal(partsCount('{"count":4}'), 4);
+	assert.equal(partsCount('nope'), 0);
+	const v = cost({ id: 'v3', backfill: { updated_at: '2026-12-01T00:00:00Z', parts: '[1,2]', egress_bytes: 2 * GB, copied_bytes: 2 * GB, channel_id: 'c9' } });
+	assert.equal(v.path, 'backfill');
+	assert.equal(v.objectsWritten, 3);
+	assert.ok(Math.abs(v.usd.bunny - 0.02) < 1e-12);
+	assert.equal(v.channelId, 'c9');
+});
+
+test('channels by total with videos newest first; summary median, max and top component', () => {
+	const a = cost({ id: 'a', job: { status: 'ready', attempts: 1, queued_at: '2026-12-01T00:00:00Z', container_seconds: 1000 }, record: { channelId: 'x' } });
+	const b = cost({ id: 'b', job: { status: 'ready', attempts: 1, queued_at: '2026-12-05T00:00:00Z', container_seconds: 100 }, record: { channelId: 'x' } });
+	const c = cost({ id: 'c', job: { status: 'ready', attempts: 1, queued_at: '2026-12-03T00:00:00Z', container_seconds: 10 }, record: { channelId: 'y' } });
+	const channels = byChannel([a, b, c]);
+	assert.equal(channels[0]!.channelId, 'x');
+	assert.deepEqual(channels[0]!.videoIds, ['b', 'a']);
+	const s = summarize([a, b, c]);
+	assert.equal(s.videos, 3);
+	assert.equal(s.channels, 2);
+	assert.equal(s.topComponent, 'container');
+	assert.equal(s.maxPerVideo, a.total);
+	assert.equal(s.medianPerVideo, b.total);
+	assert.equal(median([1, 2, 3, 4]), 2.5);
+	assert.equal(median([]), 0);
+});
+
+test('reconciliation: unattributed share of Cloudflare media figure, never negative', () => {
+	const s = summarize([cost({ id: 'a', job: { status: 'ready', attempts: 1, queued_at: '2026-12-01T00:00:00Z', container_seconds: 10_000 } })]);
+	const cf = (total: number) => ({ r2Ops: 0, r2Storage: 0, containers: total, total, envTotal: total * 2, lines: [], errors: [] });
+	assert.ok(Math.abs(reconcile(s, cf(4), null).unattributedShare! - 0.75) < 1e-9);
+	assert.equal(reconcile(s, cf(0.5), null).unattributedShare, 0);
+	assert.equal(reconcile(s, null, null).unattributedShare, null);
+});
+
+test('the public summary carries no ids, titles or channel names', () => {
+	const v = cost({ id: 'secret-video-id', job: { status: 'ready', attempts: 1, queued_at: '2026-12-01T00:00:00Z', container_seconds: 60 }, record: { title: 'Secret title', channelId: 'secret-channel' } });
+	const s = summarize([v]);
+	const out = publicSummary({ env: 'production', days: 30, summary: s, reconciliation: reconcile(s, null, null), errors: 0, sealed: true });
+	assert.doesNotMatch(out, /secret/i);
+	assert.match(out, /videos: 1 in 1 channels/);
+});
+
+test('HTML escapes user text and is self-contained; CSV neutralises formulas', () => {
+	const v = cost({ id: 'v', job: { status: 'ready', attempts: 1, queued_at: '2026-12-01T00:00:00Z', container_seconds: 60 }, record: { title: '<script>alert(1)</script>', channelId: 'c' } });
+	const s = summarize([v]);
+	const html = renderHtml({ env: 'stage', days: 30, since: '2026-11-15T00:00:00Z', until: '2026-12-15T00:00:00Z', generatedAt: '2026-12-15T00:00:00Z', summary: s, channels: byChannel([v]), videos: [v], reconciliation: reconcile(s, null, null), ratesSource: 'built-in', errors: [] });
+	assert.doesNotMatch(html, /<script>/);
+	assert.match(html, /&lt;script&gt;/);
+	assert.doesNotMatch(html, /<link |src="http/);
+	assert.equal(csvField('=SUM(A1)'), `"'=SUM(A1)"`);
+	assert.equal(csvField('a"b'), '"a""b"');
+	const csv = toCsv([v]).split('\n');
+	assert.match(csv[0]!, /^channel_id,channel,video_id/);
+	assert.equal(csv.length, 3);
+});
+
+test('rates come from the shared cost rates (standard-4 instance-second, R2 per million)', () => {
+	const r = ratesOn('2026-12-01', null);
+	assert.ok(r.containerInstanceSecond > 0);
+	assert.equal(r.r2ClassAPerMillion, 4.5);
+	assert.equal(r.r2ClassBPerMillion, 0.36);
+	assert.equal(r.workersRequestsPerMillion, 0.3);
+});
+
+test('batches of at most 90 parameters', () => {
+	assert.deepEqual(chunk([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]]);
+	assert.equal(marks(3), '?1, ?2, ?3');
+});
