@@ -10,6 +10,7 @@ import { logger } from '../logger';
 import R2Repository from '../r2Repo';
 import { eligibleDuplicateVideo, indexDuplicateEvidence, removeDuplicateEvidence, type EvidenceVideo } from './index-evidence';
 import { scanDuplicateEvidencePage } from './scan-evidence';
+import { MediaReadPending, mediaProgressFor, SlicedMedia } from './scan-media';
 
 export const DUPLICATE_SCAN = 'duplicates.scan';
 const SYSTEM_ACTOR = 'duplicates-system';
@@ -118,7 +119,7 @@ export async function runDuplicateScanStep(env: DuplicateScanEnv, job: AdminJob)
   if (channelId && !channelMayScan(await loadChannelRecord(env, channelId), authority)) {
     if (allManaged) {
       return {
-        done: false, params: { ...job.params, activeChannel: undefined, after: undefined, active: undefined, candidate: undefined, afterChannel: channelId }, result: { processed: Number(job.result?.processed ?? 0) },
+        done: false, params: { ...job.params, activeChannel: undefined, after: undefined, active: undefined, candidate: undefined, media: undefined, afterChannel: channelId }, result: { processed: Number(job.result?.processed ?? 0) },
       };
     }
     return { done: true, result: { code: 'forbidden', processed: 0 } };
@@ -130,7 +131,7 @@ export async function runDuplicateScanStep(env: DuplicateScanEnv, job: AdminJob)
   let processed = Number(job.result?.processed ?? 0);
   if (!videoId) {
     if (channelId) await recordDuplicateScan(env.SEARCH_DB, channelId);
-    if (allManaged) return { done: false, params: { ...job.params, activeChannel: undefined, after: undefined, active: undefined, candidate: undefined, afterChannel: channelId }, result: { processed } };
+    if (allManaged) return { done: false, params: { ...job.params, activeChannel: undefined, after: undefined, active: undefined, candidate: undefined, media: undefined, afterChannel: channelId }, result: { processed } };
     return { done: true, result: { processed } };
   }
 
@@ -143,21 +144,43 @@ export async function runDuplicateScanStep(env: DuplicateScanEnv, job: AdminJob)
     }
   } else {
     // Status 'running': the delivery before this one was cut off here (CPU, memory or time limit), with nothing recorded
+    // after the last step it finished. The media read keeps its progress in params.media, one bounded slice per delivery
     const cutOff = !active && job.status === 'running';
     const inputRevision = await duplicateInputRevision(video);
+    const progress = mediaProgressFor(params.media, videoId, inputRevision);
     if (cutOff && requestedVideo) {
-      // One video's own job: its media is the whole point, so it is read again after a backoff. The job's last
-      // delivery ends failed with the reason, and the Errors page item has Retry (admin jobs framework).
-      logger.warn('[Duplicates] Reading the video\'s media was cut off; trying again', { jobId: job.id, videoId, claimedAt: job.updatedAt, attempt: job.attempts });
-      return { retryError: MEDIA_CUT_OFF, params: job.params, result: job.result ?? {} };
+      // One video's own job: its media is the whole point, so it is read on after a backoff, from the last slice it
+      // finished. The job's last delivery ends failed with the reason, and the Errors page item has Retry, which
+      // continues from that slice too (admin jobs framework).
+      logger.warn('[Duplicates] Reading the video\'s media was cut off; trying again', { jobId: job.id, videoId, claimedAt: job.updatedAt, attempt: job.attempts, offset: progress.original?.offset ?? progress.renditionHash?.offset ?? 0 });
+      return { retryError: MEDIA_CUT_OFF, params: { ...params, media: progress }, result: job.result ?? {} };
     }
+    let skipMedia = false;
     if (cutOff) {
-      // A scan over many videos moves on (one video must not hold the rest back) and hands this video's media to a
-      // job of its own: queued once per input revision, read with backoff, and flagged with Retry if it never completes
+      const cutOffs = (progress.cutOffs ?? 0) + 1;
+      if (cutOffs < 2) {
+        // A slice is bounded, so one cut-off is usually the platform's: the next delivery reads on from the last slice
+        logger.warn('[Duplicates] A media read was cut off; reading on from its last slice', { jobId: job.id, videoId, claimedAt: job.updatedAt, offset: progress.original?.offset ?? progress.renditionHash?.offset ?? 0 });
+        return { done: false, params: { ...params, media: { ...progress, cutOffs } }, result: { processed } };
+      }
+      // Cut off again at the same point: a scan over many videos moves on (one video must not hold the rest back) and
+      // hands this video's media to a job of its own: queued once per input revision, read with backoff, and flagged
+      // with Retry if it never completes
       logger.warn('[Duplicates] Video indexed without its media: the delivery reading it was cut off; its media is read in a job of its own', { jobId: job.id, videoId, claimedAt: job.updatedAt });
       await queueDuplicateMediaRead(env, videoId, inputRevision);
+      skipMedia = true;
     }
-    const evidence = active || await indexDuplicateEvidence(env, video, inputRevision, !cutOff);
+    let evidence: unknown = active;
+    if (!evidence) {
+      try {
+        evidence = await indexDuplicateEvidence(env, video, inputRevision, skipMedia ? null : new SlicedMedia(env, video, progress));
+      } catch (error) {
+        if (!(error instanceof MediaReadPending)) throw error;
+        // This delivery's read is done; the next one continues it
+        return { done: false, params: { ...params, media: { ...error.progress, cutOffs: 0 } }, result: { processed } };
+      }
+      delete params.media;
+    }
     if (evidence) {
       const cursor = typeof params.candidate === 'string' ? params.candidate : '';
       const page = await scanDuplicateEvidencePage(env.SEARCH_DB, videoId, cursor);
@@ -173,6 +196,7 @@ export async function runDuplicateScanStep(env: DuplicateScanEnv, job: AdminJob)
   }
   delete params.active;
   delete params.candidate;
+  delete params.media;
   return { done: false, params: { ...params, after: videoId }, result: { processed } };
 }
 
