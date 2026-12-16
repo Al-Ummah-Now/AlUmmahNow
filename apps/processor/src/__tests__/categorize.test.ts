@@ -58,6 +58,8 @@ describe('category mapping', () => {
       { category: VideoCategory.HADITH_STUDIES, confidence: 0.7 },
       { category: VideoCategory.FIQH, confidence: 0.2 },
     ]);
+    const answer = JSON.stringify({ top: [{ category: 'fiqh', confidence: 0.9 }], explanation: 'A "}" in text' });
+    expect(parseCategoryResponse({ response: answer + '\n' + answer })).toEqual([{ category: 'fiqh', confidence: 0.9 }]);
     expect(parseCategoryResponse({ response: { category: 'ramadan', confidence: 150 } })).toEqual([{ category: VideoCategory.RAMADAN, confidence: 1 }]);
     expect(parseCategoryResponse({ response: '{"top":[{"category":"ramadan","confidence":"85%"}]}' })[0].confidence).toBe(0.85);
   });
