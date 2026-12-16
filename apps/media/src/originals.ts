@@ -3,7 +3,7 @@
  * the container's Range requests by virtual concatenation of the per-PATCH parts. Nothing is copied.
  */
 import { originalManifestKey, originalPrefix, partsCover, partsFromKeys, planOriginalRange, withStorageRetry, type OriginalManifest, type OriginalPart } from '@al-ummah/shared-types';
-import type { Env } from './env';
+import { log, type Env } from './env';
 
 /** Parts by upload (a finished upload's parts never change; a re-upload is another upload id). */
 type OriginalIndex = { uploadId: string; size: number; parts: OriginalPart[] };
@@ -53,8 +53,13 @@ export function parseRange(header: string | null, size: number): { start: number
 	return start <= end && start < size ? { start, end } : null;
 }
 
+export function logOriginalFailure(rangeRead: boolean, signal: AbortSignal | undefined, stage: 'manifest' | 'part' | 'stream') {
+	const clientAborted = signal?.aborted === true;
+	log[clientAborted ? 'warn' : 'error']('[Transcoder] Kept original read failed', { rangeRead, clientAborted, stage });
+}
+
 /** 206 (or 200 for no Range) streaming the requested bytes from the parts in order. */
-export async function serveOriginal(env: Pick<Env, 'MEDIA_ORIGINALS'>, videoId: string, rangeHeader: string | null, uploadId?: string): Promise<Response | null> {
+export async function serveOriginal(env: Pick<Env, 'MEDIA_ORIGINALS'>, videoId: string, rangeHeader: string | null, uploadId?: string, signal?: AbortSignal): Promise<Response | null> {
 	const idx = await originalIndex(env, videoId, uploadId);
 	if (!idx) return null;
 	const range = parseRange(rangeHeader, idx.size);
@@ -65,14 +70,18 @@ export async function serveOriginal(env: Pick<Env, 'MEDIA_ORIGINALS'>, videoId: 
 	const bucket = env.MEDIA_ORIGINALS!;
 	const { readable, writable } = new FixedLengthStream(planned);
 	(async () => {
+		let stage: 'part' | 'stream' = 'part';
 		try {
 			for (const p of plan) {
+				stage = 'part';
 				const obj = await withStorageRetry('get', () => bucket.get(p.key, { range: { offset: p.from, length: p.to - p.from + 1 } }));
 				if (!obj) throw new Error(`part ${p.key} vanished`);
+				stage = 'stream';
 				await obj.body.pipeTo(writable, { preventClose: true });
 			}
 			await writable.close();
 		} catch (error) {
+			logOriginalFailure(rangeHeader !== null, signal, stage);
 			await writable.abort(error).catch(() => undefined);
 		}
 	})();

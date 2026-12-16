@@ -82,6 +82,7 @@ import { bodyLimit } from 'hono/body-limit';
  *                                 no Retry actions, no "test" in production; the same per-client minute limit as
  *                                 browser reports. Queued like every report (ERRORS_QUEUE, retried, then its DLQ).
  */
+import { noteUpstream } from '@al-ummah/shared-types/error-trail';
 import { Hono, type Context } from 'hono';
 import {
   ADMIN_IMPORT_PAGE_SIZE,
@@ -120,7 +121,20 @@ const app = new Hono<Env>();
 
 const auth = (c: C) => c.get('auth');
 const actorOf = (c: C) => auth(c)?.userId ?? 'unknown';
-const videos = <T>(c: C, path: string, call: VideosCall = {}) => callVideos<T>(c.env, path, { actorId: actorOf(c), ...call });
+async function importUpstream<T>(response: Promise<T>): Promise<T> {
+  try {
+    return await response;
+  } catch (error) {
+    if (error instanceof VideosError && error.status === 503) noteUpstream(error.failureHop ?? 'api-videos', error.status);
+    if (error instanceof Error && error.name === 'TimeoutError') {
+      noteUpstream('timeout');
+      throw new VideosError(503, 'busy', 'The videos service timed out');
+    }
+    throw error;
+  }
+}
+const videos = <T>(c: C, path: string, call: VideosCall = {}) =>
+  importUpstream(callVideos<T>(c.env, path, { actorId: actorOf(c), ...call }));
 const fail = (c: C, status: 400 | 403 | 404, code: string, error: string) => c.json({ success: false, code, error }, status);
 
 app.use('*', async (c, next) => {
@@ -199,7 +213,8 @@ app.get('/encoding', async (c) => {
 // The Quran matcher's index (TA-13), passed through as api-videos sends it (about a megabyte: not parsed here).
 // The app keeps it in memory until `expiresAt` (the copy's 7 days, QF terms) and holds no QF credentials.
 app.get('/quran-index', async (c) => {
-  const res = await fetchVideosRaw(c.env, '/import/quran-index', { actorId: actorOf(c) });
+  const res = await importUpstream(fetchVideosRaw(c.env, '/import/quran-index', { actorId: actorOf(c) }));
+  if (res.status === 503) noteUpstream('api-videos', res.status);
   return new Response(res.body, { status: res.status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' } });
 });
 

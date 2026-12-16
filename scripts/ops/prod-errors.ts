@@ -27,6 +27,7 @@ import { resolve } from 'node:path';
 import { publicErrors, publicSummary, type ErrorsData } from './public-report.ts';
 import { type LeftOut, leftOutLine, messageTemplate, placed, placeLog, requestPath, restrictedPath, unrestricted } from './restricted.ts';
 import { clip, scrub } from './scrub.ts';
+import { safeReleaseReason } from '../../apps/admin-api/src/lib/release-notes-reason.ts';
 import { seal } from './seal.ts';
 
 const API = 'https://api.cloudflare.com/client/v4';
@@ -80,10 +81,26 @@ export const GROUPS_SQL = `SELECT id, app, kind, name, message, culprit, route, 
 /** The latest sample of one group (idx_error_events_group). */
 export const LATEST_EVENT_SQL = `SELECT occurred_at, release, worker_version, route, method, status, request_id, name, message,
  substr(coalesce(symbolicated_stack, stack), 1, 1500) AS stack, substr(extra_json, 1, 800) AS extra,
- json_extract(context_json, '$.origin') AS origin FROM error_events
+ json_extract(context_json, '$.origin') AS origin,
+ CASE WHEN status = 503 AND route GLOB '/api/admin/import/*'
+ AND json_extract(context_json, '$.upstream.service') IN ('api-videos', 'r2', 'timeout')
+ THEN json_extract(context_json, '$.upstream.service') END AS import_hop,
+ json_extract(context_json, '$.upstream.status') AS upstream_status FROM error_events
  WHERE group_id = ?1 ORDER BY occurred_at DESC LIMIT 1`;
 
 const ERROR_REF_PATTERN = /^ERR-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;
+
+/** Recover the most recent exhausted delivery even when the group has an older sample.
+ * A later retry or successful recovery must not replace the failed delivery's attempts.
+ */
+export const RELEASE_ATTEMPTS_SQL = `SELECT l.attempt, l.reason FROM release_notes_job_log l
+ JOIN (SELECT f.job_id, f.seq FROM error_actions a JOIN release_notes_job_log f ON f.job_id = a.item_id
+   WHERE a.group_id = ?1 AND a.app = 'admin-api' AND a.item_type = 'release-notes'
+   AND f.state = 'failed' AND f.created_at >= ?2 ORDER BY f.seq DESC LIMIT 1) failed
+ ON failed.job_id = l.job_id WHERE l.state = 'retrying' AND l.seq < failed.seq
+ AND l.seq > COALESCE((SELECT MAX(seq) FROM release_notes_job_log
+   WHERE job_id = failed.job_id AND seq < failed.seq AND state = 'running' AND attempt = 1), 0)
+ ORDER BY l.seq DESC LIMIT 5`;
 
 /** References are retained even when the event was not sampled (idx_error_refs_group). */
 export const RECENT_REFS_SQL = `SELECT r.ref, e.route, e.message, e.stack, e.symbolicated_stack, e.extra_json, e.context_json
@@ -108,7 +125,7 @@ export const GROUPS_LEFT_OUT_SQL = `SELECT COUNT(*) AS n FROM error_groups g WHE
 export const ACTIONS_LEFT_OUT_SQL = `SELECT COUNT(*) AS n FROM error_actions cs WHERE status = 'open' AND updated_at >= ?1 AND environment = ?2 AND (${SUPER_ADMINS_ONLY}) LIMIT 1`;
 
 /** Every statement this script sends: SELECT only. */
-export const ALL_SQL = [GROUPS_SQL, GROUPS_LEFT_OUT_SQL, ACTIONS_LEFT_OUT_SQL, LATEST_EVENT_SQL, RECENT_REFS_SQL, ERROR_REF_SQL, ACTIONS_SQL, COLLECTOR_RUNS_SQL, COST_JOB_RUNS_SQL];
+export const ALL_SQL = [GROUPS_SQL, GROUPS_LEFT_OUT_SQL, ACTIONS_LEFT_OUT_SQL, LATEST_EVENT_SQL, RELEASE_ATTEMPTS_SQL, RECENT_REFS_SQL, ERROR_REF_SQL, ACTIONS_SQL, COLLECTOR_RUNS_SQL, COST_JOB_RUNS_SQL];
 
 function arg(name: string, fallback: string): string {
 	const i = process.argv.indexOf(`--${name}`);
@@ -222,9 +239,17 @@ async function groups(env: EnvName, since: Date): Promise<void> {
 			row.http_status = ev.status;
 			p(`- latest: ${ev.occurred_at} ${ev.method ?? ''} ${ev.route ?? ''} → ${ev.status ?? '–'}, release ${ev.release ?? '–'}, version ${ev.worker_version ?? '–'}, request ${ev.request_id ?? '–'}`);
 			if (ev.message && ev.message !== row.message) p(`- latest message: ${clip(ev.message, 400)}`);
+			if (row.app === 'admin-api' && ev.import_hop) p(`- import upstream: ${ev.import_hop}, ${ev.upstream_status ?? 'no HTTP response'}`);
 			if (ev.origin) p(`- origin: ${originLine(ev.origin)}`);
 			for (const f of topFrames(ev.stack)) p(`  - ${clip(f, 240)}`);
 			if (ev.extra) p(`- extra: ${ev.extra}`);
+		}
+		if (row.app === 'admin-api' && row.culprit === 'dlq · release-notes') {
+			const history = await d1(env, RELEASE_ATTEMPTS_SQL, [row.id, since.toISOString()]);
+			if (history.ok && history.rows.length) {
+				const reasons = history.rows.reverse().map(r => `${Number(r.attempt)} ${safeReleaseReason(r.reason)}`);
+				p(`- latest exhausted indexing job: ${reasons.join(', ')}`);
+			}
 		}
 		if (row.app === 'admin-web' && (row.kind === 'boundary' || row.kind === 'caught')) {
 			const refs = await d1(env, RECENT_REFS_SQL, [row.id, since.toISOString()]);

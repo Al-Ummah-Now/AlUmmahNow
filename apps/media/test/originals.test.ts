@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { originalManifestKey, originalPartKey, partsCover, partsFromKeys, planOriginalRange } from '@al-ummah/shared-types';
 import { parseRange, serveOriginal } from '../src/originals';
+import { log } from '../src/env';
 import { handleSourceRequest } from '../src/source-handler';
 
 const VID = '0b3c2a1e-1111-2222-3333-444455556666';
@@ -67,6 +68,26 @@ describe('serving a kept original', () => {
 		// Resumed at 6: overlaps "gh"
 		[originalPartKey(VID, 'up1', 6)]: 'ghijkl',
 	};
+	for (const aborted of [false, true]) {
+		it(`logs a failed range stream with client disconnect = ${aborted}`, async (t) => {
+			const store = bucket(objects);
+			const read = store.get;
+			const controller = new AbortController();
+			store.get = async (key, opts) => {
+				if (opts?.range) {
+					if (aborted) controller.abort();
+					throw new Error('broken part');
+				}
+				return read(key, opts);
+			};
+			const capture = t.mock.method(log, aborted ? 'warn' : 'error', () => {});
+			const response = await handleSourceRequest(new Request('https://media.test/original', {
+				headers: { range: 'bytes=0-2', 'x-original-upload': 'up1' }, signal: controller.signal,
+			}), { MEDIA_ORIGINALS: store } as never, VID);
+			await assert.rejects(response.text());
+			assert.deepEqual(capture.mock.calls[0]?.arguments[1], { rangeRead: true, clientAborted: aborted, stage: 'part' });
+		});
+	}
 	it('streams a range across parts with the right headers', async () => {
 		const res = await serveOriginal({ MEDIA_ORIGINALS: bucket(objects) as never }, VID, 'bytes=4-11');
 		assert.equal(res!.status, 206);

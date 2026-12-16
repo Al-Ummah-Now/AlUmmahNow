@@ -555,6 +555,28 @@ describe('/api/admin/import: a busy store is a 503 with Retry-After, never a 500
     });
   }
 
+  it('records only the failing upstream hop and status for an import refusal', async () => {
+    const { runWithErrorTrail, currentErrorContext } = await import('@al-ummah/shared-types/error-trail');
+    for (const [header, expected] of [['r2', 'r2'], ['timeout', 'timeout'], ['untrusted', 'api-videos']]) {
+      const request = await itemApp(() => new Response(null, { status: 503, headers: { 'X-Import-Failure-Hop': header } }));
+      await runWithErrorTrail({}, async () => {
+        assert.equal((await request('sidecars', { chapters: '0:00 Intro' })).status, 503);
+        assert.deepEqual(currentErrorContext()?.upstream, { service: expected, status: 503 });
+      });
+    }
+  });
+
+  it('records a timeout with no upstream HTTP status when the binding never answered', async () => {
+    const { runWithErrorTrail, currentErrorContext } = await import('@al-ummah/shared-types/error-trail');
+    const request = await itemApp(() => { throw new DOMException('fixture', 'TimeoutError'); });
+    await runWithErrorTrail({}, async () => {
+      const response = await request('sidecars', { chapters: '0:00 Intro' });
+      assert.equal(response.status, 503);
+      assert.ok(response.headers.get('Retry-After'));
+      assert.deepEqual(currentErrorContext()?.upstream, { service: 'timeout' });
+    });
+  });
+
   it('its own store failing for a moment (D1) is a 503 busy too', async () => {
     const res = await (await itemApp(() => new Response('{}'), /INSERT INTO site_settings_log/))('sidecars', { chapters: '0:00 Intro' });
     assert.equal(res.status, 503);

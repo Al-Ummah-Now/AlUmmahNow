@@ -1,8 +1,9 @@
+import { safeReleaseReason } from './release-notes-reason';
 import { newErrorRef, scrubEvent, type AppReleaseNotes } from '@al-ummah/shared-types';
 import type { AdminBindings } from '../base/types';
 import { publishNotificationChange } from './admin-notifications';
 import { backoffSeconds, type QueueMessageLike } from './contact-mail-queue';
-import { callVideosInternal } from './processing/videosProcessing';
+import { callVideosInternal, ProcessingApiError } from './processing/videosProcessing';
 import { resolveActionItems } from './errors-store';
 import legacy from './release-notes-legacy';
 import { historicalReleaseCopy } from './release-notes-history';
@@ -31,6 +32,22 @@ const actionKey = (id: string) => `release-notes:${id}`;
 type Work = { id: string; revision: string };
 type Job = { id: string; revision: string; state: string; attempt: number; reason: string | null; source: string | null };
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+
+type Stage = 'fetch' | 'assets' | 'validate' | 'db';
+
+class ReleaseFailure extends Error {
+  constructor(stage: Stage, cause: unknown) {
+    const message = cause instanceof Error ? cause.message : '';
+    const status = cause instanceof ProcessingApiError ? cause.status : Number(/^GitHub returned HTTP ([1-5]\d{2})$/.exec(message)?.[1]);
+    const name = stage === 'db' && message.startsWith('D1_ERROR:') ? 'D1Error' : cause instanceof Error && ['SyntaxError', 'TypeError', 'TimeoutError', 'AbortError', 'RangeError', 'ZodError'].includes(cause.name)
+      ? cause.name : 'Error';
+    super(`${stage} ${status >= 100 && status <= 599 ? 'HTTP ' + status : name}`, { cause });
+  }
+}
+
+async function atStage<T>(stage: Stage, run: () => Promise<T> | T): Promise<T> {
+  try { return await run(); } catch (error) { throw new ReleaseFailure(stage, error); }
+}
 
 async function logState(env: AdminBindings, job: Work, state: string, attempt: number, reason: string | null = null, retryAt: string | null = null) {
   const db = env.REPORTS_DB;
@@ -100,7 +117,7 @@ async function olderReleases(env: AdminBindings, repo: ReleaseRepo, newest: Rele
     .first<{ page: number; after_tag: string | null }>();
   if (cursor?.page === 0) return null;
   const after = cursor?.after_tag ?? newest.tags.at(-1);
-  const older = newest.full && after ? await releasePage(repo, after) : null;
+  const older = newest.full && after ? await atStage('fetch', () => releasePage(repo, after)) : null;
   const repeated = Boolean(older?.tags.length && older.tags[0] === newest.tags[0]);
   if (repeated) logger.warn('[ReleaseNotes] GitHub ignored the feed position; older releases are not read', { repo, after });
   const more = Boolean(older?.full) && !repeated;
@@ -160,7 +177,7 @@ async function discover(env: AdminBindings) {
       ON CONFLICT (repo) DO UPDATE SET page = excluded.page`).bind(legacyKey, Math.min(start + 8, legacy.length)).run();
   }
   for (const repo of releaseRepos) {
-    const newest = await releasePage(repo);
+    const newest = await atStage('fetch', () => releasePage(repo));
     const older = await olderReleases(env, repo, newest);
     for (const entry of [...newest.releases, ...(older?.releases ?? [])]) {
       const prior = await db.prepare('SELECT source FROM release_notes_jobs WHERE id = ?').bind(idFor(entry)).first<{ source: string | null }>();
@@ -196,15 +213,16 @@ async function indexRelease(env: AdminBindings, source: ReleaseSource) {
   let status = /rolled back/i.test(source.body) ? 'rolled-back' : source.prerelease ? 'superseded' : 'live';
   const pulls = async () => {
     const listed = releasePulls(repo, source.body);
-    return listed.length || !compareRef ? listed : releasePulls(repo, await releaseSubjects(`${base}/compare/${compareRef}.patch`), true);
+    return listed.length || !compareRef ? listed : releasePulls(repo, await atStage('fetch', () => releaseSubjects(`${base}/compare/${compareRef}.patch`)), true);
   };
   const blank = { summary: missing, highlights: [], migrations: [], deployed: [] };
 
   if (repo === 'AlUmmahNow') {
-    const asset = await releaseText(`${base}/releases/download/${encodeURIComponent(tag)}/release-notes.json`);
+    const asset = await atStage('assets', () => releaseText(`${base}/releases/download/${encodeURIComponent(tag)}/release-notes.json`));
     if (asset !== null) {
-      const parsed = releaseAsset.safeParse(JSON.parse(asset));
-      if (!parsed.success || parsed.data.tag !== tag) throw new Error('Release notes asset does not match the schema or tag');
+      const parsed = await atStage('validate', () => releaseAsset.safeParse(JSON.parse(asset)));
+      if (!parsed.success) throw new ReleaseFailure('validate', parsed.error);
+      if (parsed.data.tag !== tag) throw new ReleaseFailure('validate', new Error());
       ({ products, publishedAt, compareUrl, rollbackUrl, rollbackReason } = parsed.data);
       status = parsed.data.status ?? status;
     } else {
@@ -214,11 +232,11 @@ async function indexRelease(env: AdminBindings, source: ReleaseSource) {
     }
     products = products.map((item) => ({ ...item, ...historicalReleaseCopy(tag, item.product) }));
   } else {
-    const verified = await callVideosInternal<{ notes: AppReleaseNotes; platforms: { app: string; platform: string }[] } | null>(
+    const verified = await atStage('fetch', () => callVideosInternal<{ notes: AppReleaseNotes; platforms: { app: string; platform: string }[] } | null>(
       env, '/internal/app-config/releases/notes', { query: { repo, tag } },
-    );
+    ));
     // The feed also lists bare tags. Every published app release carries its checksums.
-    if (!verified && !source.published && !(await releaseHasFile(repo, tag, 'SHA256SUMS.txt'))) return;
+    if (!verified && !source.published && !(await atStage('assets', () => releaseHasFile(repo, tag, 'SHA256SUMS.txt')))) return;
     const groups = new Map<string, string[]>();
     for (const entry of verified?.platforms ?? []) {
       groups.set(entry.app, [...new Set([...(groups.get(entry.app) ?? []), entry.platform])]);
@@ -271,12 +289,18 @@ export async function consumeReleaseNotes(batch: { queue: string; messages: read
       continue;
     }
     if (batch.queue.startsWith(queueName + '-dlq')) {
-      const reason = job.reason ?? 'The job reached its retry limit';
+      const history = await env.REPORTS_DB.prepare(`SELECT attempt, reason FROM release_notes_job_log
+        WHERE job_id = ?1 AND state = 'retrying' AND seq > COALESCE((SELECT MAX(seq) FROM release_notes_job_log
+          WHERE job_id = ?1 AND state = 'running' AND attempt = 1), 0)
+        ORDER BY seq DESC LIMIT 5`).bind(job.id).all<{ attempt: number; reason: string | null }>();
+      const attempts = history.results.reverse().map(row => `${row.attempt} ${safeReleaseReason(row.reason)}`);
+      const reason = safeReleaseReason(job.reason);
+      const summary = attempts.length ? attempts.join(', ') : `${job.attempt} ${reason}`;
       await logState(env, work, 'failed', job.attempt, reason);
       const occurredAt = new Date().toISOString();
       const event = scrubEvent({
         app: 'admin-api', kind: 'action', ref: newErrorRef(),
-        message: 'A release could not be indexed. See the job logs for details.',
+        message: `Release indexing attempts: ${summary}`, extra: { attempts: summary },
         environment: env.ENVIRONMENT, occurredAt,
         action: {
           key: actionKey(job.id), title: 'Release notes could not be indexed', source: 'dlq', version: occurredAt,
@@ -293,16 +317,16 @@ export async function consumeReleaseNotes(batch: { queue: string; messages: read
     }
     try {
       await logState(env, work, 'running', message.attempts);
-      if (job.source) await indexRelease(env, JSON.parse(job.source) as ReleaseSource);
+      if (job.source) await indexRelease(env, await atStage('validate', () => JSON.parse(job.source!) as ReleaseSource));
       else await discover(env);
       await logState(env, work, 'succeeded', message.attempts);
       const now = new Date();
       await resolveActionItems(env.REPORTS_DB, env.ENVIRONMENT || 'development', [{ key: actionKey(job.id), version: now.toISOString() }], now);
       message.ack();
     } catch (error) {
-      const reason = error instanceof Error ? error.message.slice(0, 250) : 'Indexing failed';
-      logger.warn('[ReleaseNotes] Index attempt failed', { jobId: job.id, attempt: message.attempts, error });
-      const delaySeconds = retryDelay(error, message.attempts);
+      const reason = (error instanceof ReleaseFailure ? error : new ReleaseFailure('db', error)).message;
+      logger.warn('[ReleaseNotes] Index attempt failed', { attempt: message.attempts, reason });
+      const delaySeconds = retryDelay(error instanceof ReleaseFailure ? error.cause : error, message.attempts);
       await logState(env, work, 'retrying', message.attempts, reason, new Date(Date.now() + delaySeconds * 1000).toISOString());
       message.retry({ delaySeconds });
     }

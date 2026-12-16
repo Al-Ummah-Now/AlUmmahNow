@@ -1,6 +1,6 @@
 import { isTransientStorageError } from '@al-ummah/shared-types';
 import { errorText, log, type Env } from './env';
-import { serveOriginal } from './originals';
+import { logOriginalFailure, serveOriginal } from './originals';
 import { sourceCandidates } from './videos-api';
 
 export type SourceHandlerDeps = {
@@ -32,15 +32,15 @@ export async function handleSourceRequest(
 		const uploadId = req.headers.get('x-original-upload');
 		if (!uploadId || !range || !/^bytes=\d+-\d+$/.test(range)) return new Response('range_required', { status: 400 });
 		try {
-			return (await serve(env, videoId, range, uploadId)) ?? new Response('original_unavailable', { status: 503 });
+			return (await serve(env, videoId, range, uploadId, req.signal)) ?? new Response('original_unavailable', { status: 503 });
 		} catch (error) {
-			log.warn('[Transcoder] Kept original range read failed', { videoId, error: errorText(error) });
+			logOriginalFailure(true, req.signal, 'manifest');
 			return new Response('original_unavailable', { status: isTransientStorageError(error) ? 503 : 500 });
 		}
 	}
 	// Our own kept original first (docs/media-delivery/ORIGINALS.md): no wait for Bunny, full quality
 	let originalError: unknown = null;
-	const own = await serve(env, videoId, req.headers.get('range')).catch((error) => {
+	const own = await serve(env, videoId, req.headers.get('range'), undefined, req.signal).catch((error) => {
 		originalError = error;
 		log.warn('[Transcoder] Kept original unreadable; using Bunny', { videoId, error: errorText(error) });
 		return null;
