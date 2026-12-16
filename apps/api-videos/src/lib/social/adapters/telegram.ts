@@ -4,6 +4,12 @@
  * go as native video (the cloud Bot API's upload limit); a link post gets Telegram's large link preview. A post with
  * images (a cards post's cards) goes as photo albums of up to 10 in order (sendMediaGroup; one photo: sendPhoto),
  * the text as the first album's caption, or, longer than a caption's 1,024 characters, as a reply after the albums.
+ *
+ * A link post with a cover (a video's or Short's thumbnail, a post's picture, a live stream's channel card) goes as
+ * that picture (sendPhoto) with the text and link as its caption, the same caption/reply split as the albums. Telegram's
+ * link preview is its own crawl of our page, cached on first sight: when it failed or caught the page too early the
+ * post went out with no picture. The preview is now only the fallback, when no cover can be downloaded as a JPEG or
+ * PNG or Telegram refuses the photo; the delivery keeps the reason (PostResult.note).
  */
 import { SOCIAL_NETWORK_RULES, measureText, planSocialImages } from '@al-ummah/shared-types';
 import { call, download, downloadImage, imageFileName, NetworkError, publishParts, type Adapter, type AdapterContext, type PostRequest, type PostResult, type PublishedPart } from './types';
@@ -68,6 +74,86 @@ const part = (ctx: AdapterContext, msg: TgMessage): PublishedPart => {
 	return { id: String(msg.message_id), ...(url ? { url } : {}) };
 };
 
+/** What Telegram reliably shows as a photo: JPEG or PNG, by their bytes (a declared type can be wrong). */
+export function photoType(bytes: Uint8Array): 'image/jpeg' | 'image/png' | null {
+	if (bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+	if (bytes.length > 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png';
+	return null;
+}
+
+/** Telegram refused the picture itself (not the chat, not the bot): the post can still go out as a link. */
+const PHOTO_REFUSED = /PHOTO_|IMAGE_PROCESS_FAILED|wrong type of the web page content|failed to get HTTP URL content|wrong file/i;
+
+type Photo = { bytes: Uint8Array; type: 'image/jpeg' | 'image/png' };
+
+/** The first cover that downloads as a JPEG or PNG within Telegram's size limit, else why none did. */
+async function downloadCover(ctx: AdapterContext, urls: string[]): Promise<{ photo: Photo } | { reason: string }> {
+	const rules = SOCIAL_NETWORK_RULES.telegram;
+	const reasons: string[] = [];
+	for (let i = 0; i < urls.length; i++) {
+		try {
+			const img = await downloadImage(ctx.fetch, { url: urls[i]! }, i, rules.maxImageBytes, 'Telegram');
+			const type = photoType(img.bytes);
+			if (type) return { photo: { bytes: img.bytes, type } };
+			reasons.push(`cover ${i + 1} is not a JPEG or PNG`);
+		} catch (error) {
+			reasons.push(`cover ${i + 1}: ${error instanceof Error ? error.message : String(error)}`);
+		}
+	}
+	return { reason: reasons.join('; ') || 'no cover' };
+}
+
+/**
+ * The cover as the post's photo: the text (with its link) as the caption, or, longer than a caption, the photo first
+ * and the text as a reply to it. `refused` when Telegram refused the picture before anything went out.
+ */
+async function publishCover(ctx: AdapterContext, creds: TelegramCredentials, chatId: string, post: PostRequest, photo: Photo | null): Promise<PostResult | { refused: string }> {
+	const rules = SOCIAL_NETWORK_RULES.telegram;
+	const text = post.text.trim();
+	const fits = measureText(rules, text) <= rules.maxCaption;
+	const steps: Array<(done: PublishedPart[]) => Promise<PublishedPart>> = [
+		async () => {
+			if (!photo) throw new NetworkError('Telegram sendPhoto: the cover is missing', 'retry');
+			const form = new FormData();
+			form.append('chat_id', chatId);
+			form.append('photo', new Blob([photo.bytes], { type: photo.type }), imageFileName(0, photo.type));
+			if (fits && text) form.append('caption', text);
+			return part(ctx, await tgCall<TgMessage>(ctx.fetch, creds.botToken, 'sendPhoto', form));
+		},
+	];
+	if (!fits) {
+		steps.push(async (done) =>
+			part(
+				ctx,
+				await tgCall<TgMessage>(ctx.fetch, creds.botToken, 'sendMessage', {
+					chat_id: chatId,
+					text,
+					reply_parameters: { message_id: Number(done[0]!.id), allow_sending_without_reply: true },
+					// The photo above already shows the cover; the link stays a link
+					link_preview_options: { is_disabled: true },
+				}),
+			),
+		);
+	}
+	try {
+		const parts = await publishParts(ctx, steps);
+		return { remoteId: parts[0]!.id, ...(parts[0]!.url ? { url: parts[0]!.url } : {}) };
+	} catch (error) {
+		const nothingSent = !ctx.progress?.parts.length;
+		if (nothingSent && error instanceof NetworkError && error.kind === 'fatal' && PHOTO_REFUSED.test(error.message)) return { refused: error.message };
+		throw error;
+	}
+}
+
+/** A text post; its link (if any) as Telegram's large link preview. */
+async function publishLink(ctx: AdapterContext, creds: TelegramCredentials, chatId: string, post: PostRequest): Promise<TgMessage> {
+	return tgCall<TgMessage>(ctx.fetch, creds.botToken, 'sendMessage', {
+		chat_id: chatId,
+		text: post.text,
+		...(post.link ? { link_preview_options: { url: post.link, prefer_large_media: true, show_above_text: false } } : {}),
+	});
+}
+
 /** The post's images as albums, in order; the text as the first caption or as a reply after the albums. */
 async function publishImages(ctx: AdapterContext, creds: TelegramCredentials, chatId: string, post: PostRequest): Promise<PostResult> {
 	const rules = SOCIAL_NETWORK_RULES.telegram;
@@ -116,6 +202,19 @@ export function telegramAdapter(creds: TelegramCredentials): Adapter {
 		async publish(ctx, post): Promise<PostResult> {
 			const chatId = ctx.tokens.chatId || ctx.account.remoteId;
 			if (!post.video && post.images?.length) return publishImages(ctx, creds, chatId, post);
+			let note: string | undefined;
+			if (!post.video && post.cover?.urls.length) {
+				// A retry after the photo went out carries on with the reply; it needs no download
+				const resumed = !!ctx.progress?.parts.length;
+				const got = resumed ? null : await downloadCover(ctx, post.cover.urls);
+				if (resumed || (got && 'photo' in got)) {
+					const sent = await publishCover(ctx, creds, chatId, post, got && 'photo' in got ? got.photo : null);
+					if (!('refused' in sent)) return sent;
+					note = `cover_not_sent: Telegram refused the photo (${sent.refused}); sent with its link preview`;
+				} else if (got && 'reason' in got) {
+					note = `cover_not_sent: ${got.reason}; sent with Telegram's link preview`;
+				}
+			}
 			let msg: TgMessage;
 			if (post.video) {
 				const rules = SOCIAL_NETWORK_RULES.telegram;
@@ -133,14 +232,10 @@ export function telegramAdapter(creds: TelegramCredentials): Adapter {
 				form.append('video', new Blob([file.bytes], { type: 'video/mp4' }), 'video.mp4');
 				msg = await tgCall<TgMessage>(ctx.fetch, creds.botToken, 'sendVideo', form);
 			} else {
-				msg = await tgCall<TgMessage>(ctx.fetch, creds.botToken, 'sendMessage', {
-					chat_id: chatId,
-					text: post.text,
-					...(post.link ? { link_preview_options: { url: post.link, prefer_large_media: true, show_above_text: false } } : {}),
-				});
+				msg = await publishLink(ctx, creds, chatId, post);
 			}
 			const url = messageUrl(ctx, msg);
-			return { remoteId: String(msg.message_id), ...(url ? { url } : {}) };
+			return { remoteId: String(msg.message_id), ...(url ? { url } : {}), ...(note ? { note } : {}) };
 		},
 	};
 }

@@ -327,13 +327,18 @@ export const blueskyAdapter: Adapter = {
 				...(post.video.width && post.video.height ? { aspectRatio: { width: post.video.width, height: post.video.height } } : {}),
 			};
 		} else if (post.link && post.card) {
+			// The card's picture is uploaded by us (Bluesky never fetches it): the cover candidates in order, so a
+			// thumbnail that cannot be used (too big, gone) falls to the next (a live stream's channel card, a video's
+			// 1200x630 share card) instead of a card with no picture
 			let thumb: unknown;
-			if (post.card.imageUrl) {
+			const candidates = post.cover?.urls.length ? post.cover.urls : post.card.imageUrl ? [post.card.imageUrl] : [];
+			for (const url of candidates) {
 				try {
 					// Our share image, scaled so it fits Bluesky's 1 MB blob limit
-					const src = post.card.imageUrl.includes('/thumb/') ? `${post.card.imageUrl}${post.card.imageUrl.includes('?') ? '&' : '?'}w=640` : post.card.imageUrl;
+					const src = url.includes('/thumb/') ? `${url}${url.includes('?') ? '&' : '?'}w=640` : url;
 					const img = await download(ctx.fetch, src, 1_000_000, 'Bluesky');
 					thumb = await uploadBlob(ctx, nonces, img.bytes, img.type.startsWith('image/') ? img.type : 'image/jpeg');
+					break;
 				} catch (error) {
 					if (error instanceof NetworkError && error.kind === 'auth') throw error;
 					thumb = undefined;

@@ -62,6 +62,14 @@ export interface SocialContent {
 	url: Record<SocialLanguage, string>;
 	canonicalUrl: Record<SocialLanguage, string>;
 	thumbnailUrl?: string;
+	/**
+	 * The picture a post about this goes out with, best first (wiki AUN-SOCIAL, cover on social): a video's or Short's
+	 * own thumbnail (custom or legacy, never replaced), then its 1200x630 share card (always a JPEG); a post's first
+	 * picture or its shared video's thumbnail; a live stream's channel card (a stream has no cover of its own). The
+	 * networks that upload the picture themselves (Telegram's photo, Bluesky's link card) try them in order, so the
+	 * post never depends on the network's crawler reading our page. Absent: nothing to show, a text post.
+	 */
+	coverUrls?: string[];
 	video?: { url: string; durationSeconds: number; width: number | null; height: number | null };
 	/** A community post's images, in order: its cards (a cards post) or its photos (an image post) */
 	images?: SocialImage[];
@@ -153,6 +161,7 @@ export async function loadSocialContent(env: SocialContentEnv, channelId: string
 			title: both(titles.en || title, titles.ar || title),
 			...links(env, (lang) => `${origin}/${lang}/${path}/${encodeURIComponent(entityId)}`, { kind: short ? 'short' : 'video', id: entityId }),
 			thumbnailUrl: `${origin}/thumb/${encodeURIComponent(entityId)}.jpg`,
+			coverUrls: [`${origin}/thumb/${encodeURIComponent(entityId)}.jpg`, `${origin}/og/v/${encodeURIComponent(entityId)}.jpg`],
 			...(play?.mp4?.url ? { video: { url: play.mp4.url, durationSeconds: Number(video.duration) || 0, width: play.width, height: play.height } } : {}),
 			durationSeconds: Number(video.duration) || undefined,
 			publishedAt: (video as { publishedAt?: string }).publishedAt || video.dateCreated,
@@ -166,6 +175,7 @@ export async function loadSocialContent(env: SocialContentEnv, channelId: string
 			...base,
 			title: both(stream.title || ''),
 			...links(env, (lang) => `${origin}/${lang}/live/${encodeURIComponent(entityId)}`, null),
+			coverUrls: [`${origin}/og/c/${encodeURIComponent(channelId)}.jpg`],
 			publishedAt: stream.actualStartTime,
 		};
 	}
@@ -189,6 +199,9 @@ export async function loadSocialContent(env: SocialContentEnv, channelId: string
 	const text = (post.content ?? '').trim() || (post as { article?: { title?: string } }).article?.title || '';
 	const images = postImages(post);
 	const thumbnailUrl = post.images?.[0]?.url || images[0]?.url;
+	// A post that shares a video shows that video's cover, like its page's link preview
+	const sharedVideo = post.videoId ? encodeURIComponent(post.videoId) : null;
+	const coverUrls = thumbnailUrl ? [thumbnailUrl] : sharedVideo ? [`${origin}/thumb/${sharedVideo}.jpg`, `${origin}/og/v/${sharedVideo}.jpg`] : [];
 	// A cards post has its own title; other posts are named by their first line
 	const title = (post.title ?? '').trim() || text.split('\n')[0]!.slice(0, 120);
 	const onlyFor = post.translationKey && isPostLocale(post.locale) ? post.locale : undefined;
@@ -199,6 +212,7 @@ export async function loadSocialContent(env: SocialContentEnv, channelId: string
 		...(onlyFor ? { onlyFor } : {}),
 		...links(env, (lang) => `${origin}/${lang}/post/${encodeURIComponent(entityId)}`, { kind: 'post', id: entityId }),
 		...(thumbnailUrl ? { thumbnailUrl } : {}),
+		...(coverUrls.length ? { coverUrls } : {}),
 		...(images.length ? { images } : {}),
 		...(imagesPending ? { imagesPending } : {}),
 		publishedAt: post.scheduledAt || post.createdAt,
