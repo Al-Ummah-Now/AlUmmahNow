@@ -12,6 +12,7 @@ import { LocalTime } from '@/components/LocalTime';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
 import { RestoreAction } from './RestoreAction';
+import { SignalCards } from './SignalCards';
 export const dynamic = 'force-dynamic';
 
 const PAGE_SIZE = 25;
@@ -150,8 +151,10 @@ export default async function AiModerationPage({ searchParams }: PageProps) {
         </div>
       )}
 
+      {data && data.signals.length > 0 && <SignalCards signals={data.signals} t={t} locale={locale} restore={(id) => <RestoreAction signalId={id} fullWidth />} />}
+
       {data && data.signals.length > 0 && (
-        <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
+        <div className="relative hidden sm:block bg-surface border border-border rounded-lg overflow-x-auto">
           <table className="w-full" data-testid="ai-table">
             <caption className="sr-only">{t('ai.tableCaption')}</caption>
             <thead className="bg-surface-2">

@@ -11,11 +11,15 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as React from 'react';
-import { DEFAULT_MODERATION_POLICIES, LLAMA_GUARD_CATEGORIES } from '@al-ummah/shared-types';
+import { DEFAULT_MODERATION_POLICIES, LLAMA_GUARD_CATEGORIES, type ModerationSignal } from '@al-ummah/shared-types';
 import { I18nProvider } from '../src/i18n/I18nProvider';
 import { PolicyGroups } from '../src/app/(protected)/moderation/ai/settings/PolicyGroups';
 import { POLICY_GROUPS, bulkPatches, changedFields, effectivePolicy, summarize, type Policies } from '../src/app/(protected)/moderation/ai/settings/policy-groups';
 import { RestoreButton } from '../src/app/(protected)/moderation/ai/RestoreButton';
+import { SignalCards } from '../src/app/(protected)/moderation/ai/SignalCards';
+import { createTranslator } from '../src/i18n/translate';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
 
@@ -222,5 +226,65 @@ describe('interacting', () => {
     await r.click('[data-testid="ai-row-restore"]');
     assert.ok(r.container.textContent!.includes(en.ai.actionFailed) && r.q('[data-testid="ai-row-restore"]'));
     await r.unmount();
+  });
+});
+
+describe('signals list on phones (stacked cards)', () => {
+  const signal = (id: string, extra: Partial<ModerationSignal>): ModerationSignal => ({
+    id, subject_type: 'comment', subject_id: `c-${id}`, parent_id: 'v1', surface: 'video_comment', author_id: 'u1', channel_id: null, language: 'en',
+    categories: {}, top_category: 'spam', top_score: 0.97, models: 'm', prompt_version: 'p', decision: 'hide', skip_reason: null, priority: 1,
+    review_status: 'pending', reviewer_id: null, reviewer_decision: null, reviewed_at: null, translation: null, created_at: '2026-12-15T12:00:00.000Z', ...extra,
+  });
+  const signals = [
+    signal('hidden-1', { translation: 'Send money to this account for the orphans' }),
+    signal('flag-1', { decision: 'flag', top_category: 'harassment', top_score: 0.82, language: 'ar' }),
+    signal('restored-1', { handled_action: 'restore' }),
+  ];
+  const cards = (locale: 'en' | 'ar') =>
+    JSDOM.fragment(
+      html(
+        React.createElement(SignalCards, {
+          signals,
+          t: createTranslator(locale),
+          locale,
+          restore: (id: string) => React.createElement('button', { 'data-testid': 'ai-row-restore', 'data-for': id }),
+        }),
+        locale
+      )
+    );
+
+  it('one card per signal, only below sm; the table only from sm up', () => {
+    const doc = cards('en');
+    const list = doc.querySelector('[data-testid="ai-cards"]')!;
+    assert.match(list.className, /\bsm:hidden\b/);
+    assert.equal(doc.querySelectorAll('[data-testid="ai-card"]').length, 3);
+    const page = readFileSync(join(__dirname, '../src/app/(protected)/moderation/ai/page.tsx'), 'utf8');
+    assert.match(page, /className="relative hidden sm:block [^"]*overflow-x-auto"[\s\S]{0,80}data-testid="ai-table"/);
+  });
+
+  it('category and score, then decision and language, then the excerpt and time, then the buttons', () => {
+    for (const [locale, m] of [['en', en], ['ar', ar]] as const) {
+      const card = cards(locale).querySelector('[data-signal-id="flag-1"]')!;
+      const [first, second] = [...card.children];
+      assert.ok(first!.textContent!.includes(m.aiCategory.harassment) && card.querySelector('[data-testid="ai-card-score"]')!.textContent!.length > 0);
+      assert.ok(second!.textContent!.includes(m.aiDecision.flag) && second!.textContent!.includes(m.aiLanguage.ar));
+      assert.ok(card.querySelector('time, [datetime]') || card.textContent!.includes(m.aiSurface.video_comment));
+      assert.equal(card.lastElementChild!.querySelector('[data-testid="ai-card-review"]')!.getAttribute('href'), '/moderation/ai/flag-1');
+      assert.match(card.querySelector('[data-testid="ai-card-review"]')!.className, /\bw-full\b/);
+    }
+    const hidden = cards('en').querySelector('[data-signal-id="hidden-1"]')!;
+    assert.equal(hidden.querySelector('[data-testid="ai-card-excerpt"]')!.textContent, 'Send money to this account for the orphans');
+    assert.ok(hidden.querySelector('[data-testid="ai-row-auto-hidden"]'));
+  });
+
+  it('Restore only on what the AI hid and nobody restored yet, inside the card', () => {
+    const doc = cards('ar');
+    assert.deepEqual([...doc.querySelectorAll('[data-testid="ai-row-restore"]')].map((b) => b.getAttribute('data-for')), ['hidden-1']);
+    assert.ok(doc.querySelector('[data-signal-id="hidden-1"] [data-testid="ai-row-restore"]'));
+  });
+
+  it('the full-width Restore spans the card', () => {
+    const doc = JSDOM.fragment(html(React.createElement(RestoreButton, { signalId: 'abc', restoreItem: async () => ({ ok: true }), fullWidth: true })));
+    assert.match(doc.querySelector('[data-testid="ai-row-restore"]')!.className, /\bw-full\b/);
   });
 });

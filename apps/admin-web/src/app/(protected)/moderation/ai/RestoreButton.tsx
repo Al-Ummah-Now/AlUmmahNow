@@ -11,7 +11,7 @@ import { secondaryButtonClass } from '@/components/ui';
 import { logger } from '@/lib/logger-client';
 import { reportError } from '@/lib/errors/reporter';
 
-export function RestoreButton({ signalId, restoreItem }: { signalId: string; restoreItem: (id: string) => Promise<{ ok: boolean; status?: number }> }) {
+export function RestoreButton({ signalId, restoreItem, fullWidth = false }: { signalId: string; restoreItem: (id: string) => Promise<{ ok: boolean; status?: number }>; /** Phone cards: the button spans the card */ fullWidth?: boolean }) {
   const router = useRouter();
   const { t } = useLanguage();
   const [state, setState] = useState<'idle' | 'busy' | 'done' | 'failed'>('idle');
@@ -35,14 +35,14 @@ export function RestoreButton({ signalId, restoreItem }: { signalId: string; res
 
   if (state === 'done') return <span role="status" className="text-sm text-fg-muted" data-testid="ai-row-restored">{t('ai.restoredRow')}</span>;
   return (
-    <span className="inline-flex flex-col items-start gap-1">
+    <span className={fullWidth ? 'flex w-full flex-col items-stretch gap-1' : 'inline-flex flex-col items-start gap-1'}>
       <button
         type="button"
         onClick={restore}
         disabled={state === 'busy'}
         aria-busy={state === 'busy'}
         aria-label={t('ai.restoreRowLabel', { id: signalId.slice(0, 8) })}
-        className={`${secondaryButtonClass} py-1.5 px-3 text-sm`}
+        className={fullWidth ? `${secondaryButtonClass} w-full justify-center text-center` : `${secondaryButtonClass} py-1.5 px-3 text-sm`}
         data-testid="ai-row-restore"
       >
         {state === 'busy' ? t('ai.working') : t('ai.restoreRow')}
