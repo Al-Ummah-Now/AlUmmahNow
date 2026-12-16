@@ -90,6 +90,38 @@ describe('policy groups (rendered)', () => {
     assert.ok(doc.querySelector('[data-group="spam"] [data-testid="ai-policy-group-changed"]'));
   });
 
+  it('the S-code is its own isolated chip, apart from the name, in en and ar', () => {
+    for (const locale of ['en', 'ar'] as const) {
+      const doc = JSDOM.fragment(html(groups({ initialOpen: ['safety'] }), locale));
+      const row = doc.querySelector('[data-category="S13"]')!;
+      const chip = row.querySelector('[data-testid="ai-policy-code"]')!;
+      // Isolated from the name's direction (dir and unicode-bidi: isolate), with a tooltip saying what it is
+      assert.equal(chip.getAttribute('dir'), 'ltr');
+      assert.match(chip.className, /\[unicode-bidi:isolate\]/);
+      assert.equal(chip.getAttribute('data-tip-help'), 'moderation.ai-category-code');
+      assert.equal(chip.textContent, 'S13');
+      // The name and the code sit in a flex row with a gap, never in one text run
+      assert.match(chip.parentElement!.className, /\bgap-x-2\b/);
+      assert.ok(!chip.parentElement!.firstElementChild!.textContent!.includes('S13'));
+    }
+  });
+
+  it("each Default hint states that row's own default, never the group setter's wording", () => {
+    const policies: Policies = { S13: { enabled: false, mode: 'enforce', threshold: 0.6, action: 'none' }, religious_authenticity: { enabled: true } };
+    for (const [locale, m] of [['en', en], ['ar', ar]] as const) {
+      const doc = JSDOM.fragment(html(groups({ policies, initialOpen: ['safety', 'community'] }), locale));
+      const hint = (category: string, field: string) => doc.querySelector(`[data-category="${category}"] [data-testid="ai-policy-default"][data-field="${field}"]`)!.textContent;
+      const def = (value: string) => m.ai.defaultIs.replace('{value}', value);
+      assert.equal(hint('S13', 'enabled'), def(m.ai.defaultOn));
+      assert.equal(hint('S13', 'mode'), def(m.aiMode.shadow));
+      assert.equal(hint('S13', 'action'), def(m.aiAction.flag));
+      assert.equal(hint('religious_authenticity', 'enabled'), def(m.ai.defaultOff));
+      const all = [...doc.querySelectorAll('[data-testid="ai-policy-default"]')].map((d) => d.textContent!);
+      assert.ok(all.length >= 5);
+      for (const text of all) assert.ok(!text.includes(m.ai.bulkOn) && !text.includes(m.ai.bulkOff), text);
+    }
+  });
+
   it('read only: no bulk setter and no reset', () => {
     const doc = JSDOM.fragment(html(groups({ readOnly: true, policies: { S1: { enabled: false } }, initialOpen: ['safety'] })));
     assert.ok(!doc.querySelector('[data-testid="ai-bulk"]') && !doc.querySelector('[data-testid="ai-policy-reset"]'));

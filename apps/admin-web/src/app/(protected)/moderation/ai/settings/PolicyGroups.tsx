@@ -190,7 +190,7 @@ function PolicyRow({ category, policy, readOnly, onChange }: { category: Moderat
       <span className="mt-0.5 block text-xs text-fg-subtle" data-testid="ai-policy-default" data-field={field}>
         {t('ai.defaultIs', {
           value:
-            field === 'threshold' ? formatFixed(locale, base.threshold, 2) : field === 'enabled' ? (base.enabled ? t('ai.bulkOn') : t('ai.bulkOff')) : translateDynamic(t, field === 'mode' ? 'aiMode' : 'aiAction', base[field]),
+            field === 'threshold' ? formatFixed(locale, base.threshold, 2) : field === 'enabled' ? (base.enabled ? t('ai.defaultOn') : t('ai.defaultOff')) : translateDynamic(t, field === 'mode' ? 'aiMode' : 'aiAction', base[field]),
         })}
       </span>
     ) : null;
@@ -203,11 +203,16 @@ function PolicyRow({ category, policy, readOnly, onChange }: { category: Moderat
       data-category={category}
       data-changed={String(changed.length > 0)}
     >
-      <div className="min-w-0">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <span className="font-medium text-fg">{name}</span>
-        {isCode(category) && <span className="ms-2 font-mono text-xs text-fg-subtle" dir="ltr">{category}</span>}
+        {/* The code is its own chip, isolated so an Arabic name and the Latin code never run together */}
+        {isCode(category) && (
+          <Tip help="moderation.ai-category-code" dir="ltr" className="rounded border border-border px-1.5 py-px font-mono text-xs text-fg-subtle [unicode-bidi:isolate]" data-testid="ai-policy-code">
+            {category}
+          </Tip>
+        )}
         {changed.length > 0 && (
-          <Tip help="moderation.ai-policy-changed" className="ms-2 text-xs font-medium text-accent" data-testid="ai-policy-changed">
+          <Tip help="moderation.ai-policy-changed" className="text-xs font-medium text-accent" data-testid="ai-policy-changed">
             {t('ai.changed')}
           </Tip>
         )}

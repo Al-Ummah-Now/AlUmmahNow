@@ -172,6 +172,7 @@ export const HELP_REGISTRY = {
     'ai-policies': card,
     'ai-policy-changed': badge,
     'ai-auto-hidden': badge,
+    'ai-category-code': badge,
     'review-queue': card,
     'review-escalated': badge,
     'review-appeal': badge,

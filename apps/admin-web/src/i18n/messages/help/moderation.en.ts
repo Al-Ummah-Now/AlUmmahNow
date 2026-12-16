@@ -88,6 +88,11 @@ const moderation = {
       tip: 'This category has a value that differs from its default. Reset puts the default back.',
       body: 'A category marked Changed has an on/off, mode, threshold or action that is not the seed default. The default is shown under the changed value; Reset brings all of them back (save to keep it).',
     },
+    'ai-category-code': {
+      label: 'Safety category code',
+      tip: 'The code of this category in the safety model (Llama Guard), as it appears in signals and logs.',
+      body: 'S1 to S14 are the general safety categories of the Llama Guard model. The code is the same in English and Arabic, so a signal, a log line and this page can be matched.',
+    },
     'ai-auto-hidden': {
       label: 'Hidden by AI',
       tip: 'The AI hid this item automatically as spam or a charity scam. Restore shows it again.',
