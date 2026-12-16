@@ -58,10 +58,20 @@ describe('category mapping', () => {
       { category: VideoCategory.HADITH_STUDIES, confidence: 0.7 },
       { category: VideoCategory.FIQH, confidence: 0.2 },
     ]);
-    const answer = JSON.stringify({ top: [{ category: 'fiqh', confidence: 0.9 }], explanation: 'A "}" in text' });
-    expect(parseCategoryResponse({ response: answer + '\n' + answer })).toEqual([{ category: 'fiqh', confidence: 0.9 }]);
     expect(parseCategoryResponse({ response: { category: 'ramadan', confidence: 150 } })).toEqual([{ category: VideoCategory.RAMADAN, confidence: 1 }]);
     expect(parseCategoryResponse({ response: '{"top":[{"category":"ramadan","confidence":"85%"}]}' })[0].confidence).toBe(0.85);
+  });
+
+  it('uses the first complete answer and rejects ambiguous or incomplete input', () => {
+    const first = { category: 'fiqh', confidence: 0.9 };
+    const second = { category: 'ramadan', confidence: 0.95 };
+    const answer = JSON.stringify({ ...first, explanation: 'A "}" and a trailing backslash \\' });
+    expect(parseCategoryResponse(answer)).toEqual([first]);
+    expect(parseCategoryResponse(answer + '\n' + JSON.stringify(second))).toEqual([first]);
+    expect(() => parseCategoryResponse('{}\n' + answer)).toThrow(/no known category/);
+    expect(() => parseCategoryResponse(JSON.stringify([first, second]))).toThrow('Category model returned no JSON');
+    expect(() => parseCategoryResponse('Example: ' + JSON.stringify(second) + '\n' + answer)).toThrow('Category model returned no JSON');
+    expect(() => parseCategoryResponse(answer.slice(0, -1))).toThrow('Category model returned no JSON');
   });
 
   it('refuses an answer with no known category (the job retries)', () => {

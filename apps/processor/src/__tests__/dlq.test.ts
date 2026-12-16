@@ -21,6 +21,12 @@ it.each(['processing-check', 'yt-list', 'account-event', 'status-confirm'])('ide
   expect(record.type_name).toBe(kind);
 });
 
+it.each([[{ type: '', kind: 'processing-check' }, 'processing-check'], [{ type: '' }, 'unknown']] as const)(
+  'falls back when the message type is empty', (body, expected) => {
+    expect(toDeadLetterRecord({ queueMessageId: 'delivery', dlq: 'shared-dlq', attempts: 1, body }, 1).type_name).toBe(expected);
+  },
+);
+
 describe('isDeadLetterQueue', () => {
   it.each([
     ['al-ummah-now-dlq', true],
