@@ -8,7 +8,7 @@ import { buildGroups, draftTitles, rankSuggestedVideos, type KeyRow } from '../s
 import {
   indexSuggestVideo, onSuggestChannelChanged, onSuggestPlaylistWritten, onSuggestVideoRemoved, onSuggestVideoWritten, SUGGEST_SYSTEM_ACTOR,
 } from '../src/lib/playlistSuggest/store';
-import { groupChannel, queueSuggestScan, runPlaylistSuggestScanStep } from '../src/lib/playlistSuggest/scan-job';
+import { groupChannel, INDEX_WAIT_SECONDS, queueSuggestScan, runPlaylistSuggestScanStep } from '../src/lib/playlistSuggest/scan-job';
 import { normalizeTitle } from '../src/lib/series';
 import playlistSuggestionsRouter from '../src/routers/playlist-suggestions.router';
 import { buildApp, drainJobs, JobsQueue, MemoryBucket, videoFixture } from './helpers';
@@ -249,6 +249,20 @@ async function seedOwnership(db: SqliteD1, channelId: string, ids: string[]) {
   }
   await db.prepare(`INSERT INTO content_ownership (kind, id, owner_id, channel_id) VALUES ('channel', ?, 'creator', ?)`).bind(channelId, channelId).run();
 }
+
+test('on an incomplete playlist index the scan waits seconds for the rebuild it queued, not minutes', async () => {
+  const { db, env, channelId } = scanEnv();
+  try {
+    // No ownership marker: the playlist index is still being built (a fresh environment)
+    const outcome = await runPlaylistSuggestScanStep(env as never, { params: { channelId, phase: 'playlists' }, actorId: 'creator' } as never);
+    assert.ok('delaySeconds' in outcome && 'params' in outcome);
+    assert.equal(outcome.delaySeconds, INDEX_WAIT_SECONDS);
+    assert.ok(INDEX_WAIT_SECONDS <= 30);
+    assert.equal(outcome.params.phase, 'playlists');
+  } finally {
+    db.close?.();
+  }
+});
 
 test('the scan job backfills keys, groups the channel and the routes list, show, dismiss and restore', async () => {
   const { db, env, channelId } = scanEnv();
