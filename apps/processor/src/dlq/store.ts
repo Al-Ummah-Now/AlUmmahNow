@@ -79,12 +79,14 @@ export function toDeadLetterRecord(input: DeadLetterInput, now: number): DeadLet
   }
   const truncated = json.length > DEAD_LETTER_MAX_BODY;
   const transcode = input.dlq.includes('transcode-dlq');
-  const kind = transcode ? (input.body as { kind?: unknown } | null)?.kind : undefined;
+  const kind = (input.body as { kind?: unknown } | null)?.kind;
+  const kindName = typeof kind === 'string' && kind ? kind.slice(0, 60) : 'unknown';
+  const typeName = type !== null ? (MessageType[type] ?? String(type)) : typeof message.type === 'string' ? message.type : kindName;
   return {
     id: input.queueMessageId,
     message_id: typeof message.id === 'string' ? message.id : null,
     message_type: type,
-    type_name: typeof kind === 'string' ? kind.slice(0, 60) : type !== null ? (MessageType[type] ?? String(type)) : typeof message.type === 'string' ? message.type : 'unknown',
+    type_name: transcode && kindName !== 'unknown' ? kindName : typeName,
     source: transcode ? 'transcode' : type === MessageType.ModerationScan ? 'moderation' : type === MessageType.AdminJob ? 'admin-jobs' : type === MessageType.ReviewAlert ? 'review-alerts' : 'videos',
     dlq: input.dlq,
     attempts: input.attempts,
