@@ -1,5 +1,5 @@
 import { composePostText, fitText, formatNumber, renderTemplate, SOCIAL_NETWORK_RULES, type SocialAccountView, type SocialPreview } from '@al-ummah/shared-types';
-import { previewTargets, previewText, previewValues } from '../social-preview';
+import { previewShape, previewTargets, previewText, previewValues } from '../social-preview';
 
 const account = (network: SocialAccountView['network'], format: 'video' | 'link', includeLink = false): SocialAccountView => ({
   id: network, channelId: 'ch', network, handle: 'h', displayName: 'H', language: 'en', status: 'active', connectedAt: '2026-11-01T00:00:00Z',
@@ -69,5 +69,42 @@ describe('Studio post preview', () => {
   it('counts in Arabic digits in Arabic', () => {
     const r = previewText('{title}', 'video', { network: 'bluesky', format: 'link', includeLink: false }, { title: 'x'.repeat(280), channel: '', url: '', text: '' });
     expect(`${formatNumber('ar', r.length)}/${formatNumber('ar', r.limit)}`).toBe('٢٨٠/٣٠٠');
+  });
+});
+
+describe('previewShape: the picture each network shows (#2590)', () => {
+  const p: SocialPreview = {
+    channel: { en: 'Noor', ar: 'نور' },
+    channelUrl: { en: 'https://v.example/en/@noor', ar: 'https://v.example/ar/@noor' },
+    channelCard: { en: 'https://v.example/og/c/c1.jpg', ar: 'https://v.example/og/c/c1.jpg?lang=ar' },
+    items: {
+      post: {
+        title: { en: 'Eid', ar: 'العيد' },
+        url: { en: 'https://s.example/p/1', ar: 'https://s.example/p/1?lang=ar' },
+        card: { en: 'https://v.example/og/c/c1.jpg', ar: 'https://v.example/og/c/c1.jpg?lang=ar' },
+        byLanguage: { ar: { cover: 'https://img.example/ar.jpg', card: { en: 'https://v.example/og/i/x.jpg', ar: 'https://v.example/og/i/x.jpg' } } },
+      },
+    },
+  };
+  const shape = (network: 'x' | 'telegram' | 'bluesky' | 'mastodon', lang: 'en' | 'ar', text: string, over: Partial<Parameters<typeof previewShape>[0]> = {}) =>
+    previewShape({ target: { network, format: 'link', includeLink: false }, event: 'post', lang, text, url: p.items.post!.url[lang], preview: p, fromSample: false, imageCount: 0, ...over });
+
+  it('a text post (no cover): Telegram and X show the page card when the text has the link; nothing without it', () => {
+    expect(shape('telegram', 'en', 'Eid https://s.example/p/1')).toEqual({ kind: 'pageCard', image: 'https://v.example/og/c/c1.jpg' });
+    expect(shape('x', 'en', 'Eid https://s.example/p/1')).toEqual({ kind: 'pageCard', image: 'https://v.example/og/c/c1.jpg' });
+    expect(shape('bluesky', 'en', 'Eid https://s.example/p/1')).toEqual({ kind: 'uploadedCard' });
+    expect(shape('telegram', 'en', 'Eid')).toEqual({ kind: 'none' });
+  });
+
+  it("each language's copy: the Arabic post's own cover and card", () => {
+    expect(shape('telegram', 'ar', 'العيد https://s.example/p/1?lang=ar')).toEqual({ kind: 'photo', image: 'https://img.example/ar.jpg', reply: false, captionLength: 35, captionLimit: 1024 });
+    expect(shape('mastodon', 'ar', 'العيد https://s.example/p/1?lang=ar')).toEqual({ kind: 'pageCard', image: 'https://v.example/og/i/x.jpg' });
+    // Telegram sends the photo even when the text has no link
+    expect(shape('telegram', 'ar', 'العيد').kind).toBe('photo');
+  });
+
+  it('a post with images goes as images; a native video is the video', () => {
+    expect(shape('x', 'ar', 'x', { imageCount: 3 })).toEqual({ kind: 'images', image: 'https://img.example/ar.jpg' });
+    expect(previewShape({ target: { network: 'telegram', format: 'video', includeLink: false }, event: 'short', lang: 'en', text: '', url: '', preview: p, fromSample: false, imageCount: 0 })).toEqual({ kind: 'video' });
   });
 });

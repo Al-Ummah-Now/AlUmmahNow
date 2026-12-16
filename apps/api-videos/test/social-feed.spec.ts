@@ -121,6 +121,24 @@ describe('channel feeds', () => {
 		assert.equal(await previewItems(env, 'gone'), null);
 	});
 
+	it("tells the preview the picture each network gets: the post's cover and its page's card (#2590)", async () => {
+		const { env } = setup();
+		const p = (await previewItems(env, 'ch1'))!;
+		const video = p.items.video!;
+		const sent = (await loadSocialContent(env, 'ch1', 'video', 'v2', { playable: false }))!;
+		// The cover is the first one the sender tries (Telegram's photo, Bluesky's card); the card is the page's og:image
+		assert.equal(video.cover, sent.coverUrls?.[0]);
+		assert.match(video.cover!, /\/thumb\/v2\.jpg$/);
+		assert.deepEqual(video.card, { en: `${WEB}/og/v/v2.jpg`, ar: `${WEB}/og/v/v2.jpg` });
+		// A live stream has no cover of its own: its channel's card, both ways
+		assert.equal(p.items.live?.cover, `${WEB}/og/c/ch1.jpg`);
+		assert.deepEqual(p.items.live?.card, { en: `${WEB}/og/c/ch1.jpg`, ar: `${WEB}/og/c/ch1.jpg?lang=ar` });
+		// A text post: no cover; its page shows the channel's card
+		assert.equal(p.items.post?.cover, undefined);
+		assert.deepEqual(p.items.post?.card, { en: `${WEB}/og/c/ch1.jpg`, ar: `${WEB}/og/c/ch1.jpg?lang=ar` });
+		assert.deepEqual(p.channelCard, { en: `${WEB}/og/c/ch1.jpg`, ar: `${WEB}/og/c/ch1.jpg?lang=ar` });
+	});
+
 	it("the live preview's link and text are exactly what a live post would send (#1594)", async () => {
 		const { env } = setup();
 		const p = (await previewItems(env, 'ch1'))!;

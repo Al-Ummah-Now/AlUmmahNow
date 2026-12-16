@@ -547,7 +547,13 @@ describe('a cards post published in English and Arabic (scholar publishing: one 
 		assert.deepEqual(post.title, { en: 'Ten sayings on patience', ar: 'عشرة أقوال في الصبر' });
 		assert.equal(post.text, 'Ten sayings on patience, one on each card.');
 		assert.equal(post.images, 3);
-		assert.deepEqual(post.byLanguage, { ar: { text: 'عشرة أقوال في الصبر، في كل بطاقة قول ومصدره.', images: 4 } });
+		const ar = post.byLanguage?.ar;
+		assert.equal(ar?.text, 'عشرة أقوال في الصبر، في كل بطاقة قول ومصدره.');
+		assert.equal(ar?.images, 4);
+		// The picture each network shows (#2590): the Arabic copy's first card, and its page's card (the channel's)
+		assert.ok(ar?.cover && isCard(ar.cover), 'the Arabic copy carries its own first card');
+		assert.deepEqual(ar?.card, { en: `${WEB}/og/c/ch1.jpg`, ar: `${WEB}/og/c/ch1.jpg?lang=ar` });
+		assert.deepEqual(p.channelCard, { en: `${WEB}/og/c/ch1.jpg`, ar: `${WEB}/og/c/ch1.jpg?lang=ar` });
 		assert.equal(post.url.ar, `${WEB}/ar/post/p2`);
 	});
 
