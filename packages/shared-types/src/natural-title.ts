@@ -182,6 +182,13 @@ function englishNumber(w: readonly string[], i: number): [number, number] | null
 
 /** Word runs (letters and their marks). */
 const WORD = /[\p{L}\p{M}]+/gu;
+/**
+ * Slashes are separators, like a space (owner 2026-12-16): «الزاد/المجلس الثاني», "Part 2/Lesson
+ * 10", "1\2". Never inside a number or a word, never joining two number words, and written as a
+ * space in the key, so "A/B", "A\B" and "A B" compare equal. "/" and "\" plus their
+ * full-width, division and fraction forms (Arabic titles use the same "/").
+ */
+const SLASHES = /[\/\\\uFF0F\uFF3C\u2215\u2044\u29F5]/g;
 /** What may sit between the words of one number: spaces, a hyphen (twenty-first). */
 const JOINER = /^[\s ‏‎-]*$/;
 
@@ -194,7 +201,7 @@ const JOINER = /^[\s ‏‎-]*$/;
 export function naturalTitleKey(title: string): string {
   const text = toLatinDigits(title);
   const found = [...text.matchAll(WORD)].map((m) => ({ start: m.index!, end: m.index! + m[0].length, norm: normalizeWord(m[0]) }));
-  if (found.length === 0) return text;
+  if (found.length === 0) return text.replace(SLASHES, ' ');
   let out = '';
   let cursor = 0;
   let i = 0;
@@ -212,7 +219,7 @@ export function naturalTitleKey(title: string): string {
     cursor = found[i + used - 1].end;
     i += used;
   }
-  return out + text.slice(cursor);
+  return (out + text.slice(cursor)).replace(SLASHES, ' ');
 }
 
 const collators = new Map<string, Intl.Collator>();

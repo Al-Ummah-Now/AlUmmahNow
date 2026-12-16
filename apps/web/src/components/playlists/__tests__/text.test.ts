@@ -1,6 +1,13 @@
-import { counted, fill, formatDuration, localTitle } from '../text';
+import { counted, fill, formatDuration, formatPosition, localTitle } from '../text';
 
 describe('playlist text helpers', () => {
+  it('writes list positions in the page language\'s digits (Eastern Arabic in Arabic)', () => {
+    expect(formatPosition(1, 'en')).toBe('1');
+    expect(formatPosition(12, 'en')).toBe('12');
+    expect(formatPosition(1, 'ar')).toBe('١');
+    expect(formatPosition(12, 'ar')).toBe('١٢');
+  });
+
   it('fills placeholders and leaves unknown ones', () => {
     expect(fill('Added {count} videos to {title}.', { count: 3, title: 'Tafsir' })).toBe('Added 3 videos to Tafsir.');
     expect(fill('Hi {name}', {})).toBe('Hi {name}');

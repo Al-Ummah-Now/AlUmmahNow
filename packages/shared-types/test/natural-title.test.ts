@@ -105,6 +105,28 @@ describe('title order', () => {
     assert.deepEqual(sortPlaylistVideoIds(ids, { sortMode: 'auto', sortField: 'title', sortDirection: 'asc' }, (id) => ({ title: titleOf[id] })), ['a', 'b']);
   });
 
+  it('treats / and \\ as separators, like a space (owner 2026-12-16)', () => {
+    // Numbers and number words on either side keep their own values
+    assert.deepEqual(playlistOrder(['شرح الزاد/المجلس العاشر', 'شرح الزاد/المجلس الثاني']), ['شرح الزاد/المجلس الثاني', 'شرح الزاد/المجلس العاشر']);
+    assert.deepEqual(playlistOrder(['Part 2/Lesson 11', 'Part 2/Lesson 10', 'Part 10/Lesson 1']), ['Part 2/Lesson 10', 'Part 2/Lesson 11', 'Part 10/Lesson 1']);
+    assert.deepEqual(playlistOrder(['1\\10', '1\\2']), ['1\\2', '1\\10']);
+    assert.deepEqual(sorted(['1\\10', '1\\2', '1/9'], 'en'), ['1\\2', '1/9', '1\\10']);
+    // A slash never joins two number words or splits one
+    assert.equal(naturalTitleKey('الحادي/عشر'), '1 10');
+    assert.equal(naturalTitleKey('Part twenty/one'), 'Part 20 1');
+    // Only the separator differs: equal, and the stored order is kept, in both collations
+    for (const locale of ['en', 'ar', 'mixed'] as const) {
+      assert.equal(compareTitles('A/B', 'A B', locale), 0, locale);
+      assert.equal(compareTitles('A\\B', 'A/B', locale), 0, locale);
+      assert.equal(compareTitles('الدرس/الأول', 'الدرس الأول', locale), 0, locale);
+    }
+    assert.deepEqual(playlistOrder(['A\\B', 'A B', 'A/B']), ['A\\B', 'A B', 'A/B']);
+    assert.deepEqual(playlistOrder(['A/B', 'A\\B', 'A B']), ['A/B', 'A\\B', 'A B']);
+    // Full-width and division slashes count too
+    assert.equal(naturalTitleKey('الجزء ١／الدرس ٢'), 'الجزء 1 الدرس 2');
+    assert.equal(naturalTitleKey('Part 1∕2'), 'Part 1 2');
+  });
+
   it('is what the bulk rename order uses too', () => {
     assert.ok(naturalCompare('المجلس الثاني', 'المجلس العاشر', 'ar') < 0);
     assert.ok(naturalCompare('Lesson Two', 'Lesson ten') < 0);

@@ -40,7 +40,13 @@
 
 /* A playlist row's title is shown whole: long series titles differ only at
    their end («… المجلس العاشر»), so it wraps instead of being clamped */
-.pl-title{overflow-wrap:anywhere;word-break:normal;line-height:1.45}
+.pl-title{overflow-wrap:anywhere;word-break:normal;line-height:1.45;text-align:match-parent}
+/* dir="auto" keeps an Arabic title right to left in the English UI (and an English one left to
+   right in the Arabic UI); match-parent aligns it to the page's start, beside its thumbnail */
+
+/* A row control that can't be used (↑ on the first row, ↓ on the last): a dimmed icon, no fill, so
+   it never reads as pressed. Wins over the theme's ghost-disabled fill (system.css) */
+.pl-row .b-ghost:disabled{background:transparent!important;box-shadow:none!important;opacity:.4;cursor:default}
 
 /* Phones and touch screens: the row's controls are 44px targets */
 @media (max-width:639.98px),(pointer:coarse){
@@ -48,9 +54,9 @@
   .pl-handle{inline-size:44px}
 }
 
-/* The editor's list status keeps its line while empty, so the rows under it
-   don't move when a save starts ("Order saved" cleared) or ends */
-.pl-status-slot{min-block-size:2.25rem}
+/* The editor's list status sits beside "Add videos" on the heading's line, so showing and clearing
+   it ("Order saved") never moves the rows; its height is one compact pill, under the button's */
+.pl-status-slot{min-block-size:1.75rem}
 
 /* Background add progress */
 .pl-progress{block-size:6px;border-radius:999px;overflow:hidden;background:color-mix(in srgb,var(--fanous-color-text-muted) 22%,transparent)}
