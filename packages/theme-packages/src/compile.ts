@@ -148,17 +148,22 @@ ${modeBlock('light')}
 /**
  * The street's tiles (raster, so never inlined): a built-in theme's are served by every app at
  * /fanous/street/<file>; an uploaded package's comes from its own asset URL. image-set(… 2x) shows
- * the 2x tile at its CSS size, with no background-size.
+ * the 2x tile at its CSS size, with no background-size. With a 1x drawing of the tile, a 1x screen
+ * takes that instead (image-set picks one by resolution and fetches only it): the 2x tile is a
+ * 3840x3120 image, about 48 MB decoded, scaled down again on every raster of the page; under load
+ * that held frames long enough that a click waited 15 s for one (SOCIAL-01, #2582).
  */
 function tileTokens(street: NonNullable<ThemePackage['street']>, mode: Mode, opts: CompileOptions): string[] {
   const url = (p: string) => (opts.assetUrl ? opts.assetUrl(p) : `/fanous/street/${p.split('/').pop()}`);
   const files = street.tile?.[mode] ?? [];
-  const tile = (file: string) => `image-set(url("${url(file)}") 2x)`;
+  const files1x = street.tile1x?.[mode] ?? [];
+  const tile = (file: string, i: number) =>
+    files1x[i] ? `image-set(url("${url(files1x[i])}") 1x, url("${url(file)}") 2x)` : `image-set(url("${url(file)}") 2x)`;
   return [
     // The first variant is the default; --fanous-street-tile-<n> are the variants the page picks
     // from (fanous-street.css). An unused custom property never fetches its image.
-    `  --fanous-street-tile: ${files[0] ? tile(files[0]) : 'none'};`,
-    ...files.map((file, i) => `  --fanous-street-tile-${i + 1}: ${tile(file)};`),
+    `  --fanous-street-tile: ${files[0] ? tile(files[0], 0) : 'none'};`,
+    ...files.map((file, i) => `  --fanous-street-tile-${i + 1}: ${tile(file, i)};`),
     `  --fanous-street-faint: ${street.faint?.[mode] ?? 1};`,
     `  --fanous-street-lights-opacity: ${street.lightsOpacity?.[mode] ?? 1};`,
   ];

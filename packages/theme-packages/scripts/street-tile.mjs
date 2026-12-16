@@ -1,7 +1,9 @@
 // Draws the Fawanees street tile: one wide image of lantern strings that repeats in both directions
 // with no seam, painted behind the whole page (centred, repeat). Run once when the art changes;
 // the WebP files are committed:
-//   node packages/theme-packages/scripts/street-tile.mjs   -> street-tile[-dark]-<n>.webp (needs @playwright/test and cwebp)
+//   node packages/theme-packages/scripts/street-tile.mjs   -> street-tile[-dark]-<n>.webp and
+//     street-tile[-dark]-1x-<n>.webp (needs @playwright/test and cwebp); copy them to every app's
+//     public/fanous/street/ (web, admin-web, mcp)
 // - Every row is one string from the tile's left edge to its right edge, tied at uneven hang
 //   points; the string leaves the right edge at the height it enters on the left, so rows run on
 //   across tiles. Row spacing is uneven and adds up to the tile height, and every row is drawn
@@ -11,7 +13,9 @@
 //   posts and cards simply cover whatever is behind them.
 // - VARIANTS tiles per mode (each its own street); the server picks one at random per response
 //   (fanous-street.js pickStreetVariant, <html data-fanous-street-variant>), and only that one downloads.
-// - Drawn at 2x, shown at its CSS size by image-set(… 2x): never stretched.
+// - Drawn at 2x, shown at its CSS size by image-set(… 2x): never stretched. Each also comes at 1x
+//   (the same drawing scaled down, theme.json street.tile1x) for screens at 1x: a quarter of the
+//   pixels to decode and no downscale on every raster (the 2x tile held frames under load, #2582).
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -162,6 +166,10 @@ for (let v = 1; v <= VARIANTS; v++) {
     } while (statSync(out).size > MAX_BYTES && q >= 60);
     if (statSync(out).size > MAX_BYTES) throw new Error(`${name} is over ${MAX_BYTES} bytes even at q60`);
     console.log(name, `q${q + 5}`, statSync(out).size);
+    // The 1x tile: the same picture at its CSS size, at the 2x tile's quality (a quarter of the bytes)
+    const name1x = `street-tile${mode === 'dark' ? '-dark' : ''}-1x-${v}.webp`;
+    execFileSync('cwebp', ['-quiet', '-q', String(q + 5), '-alpha_q', '100', '-m', '6', '-resize', String(W), String(H), png, '-o', join(OUT, name1x)]);
+    console.log(name1x, statSync(join(OUT, name1x)).size);
   }
 }
 await browser.close();

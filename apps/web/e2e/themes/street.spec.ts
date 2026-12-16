@@ -8,6 +8,8 @@ import { applyTheme, mockApi, signIn, THEMES, type Mode } from './harness';
  * CSS. In Fawanees light and dark, English and Arabic, desktop and phone:
  *   - the server picked one of the theme's tile variants (in the HTML), the street shows that
  *     variant, and no other variant is fetched;
+ *   - a 1x screen (desktop here) fetches the variant's 1x drawing and a 2x or 3x screen (phone) the 2x
+ *     one, never both (the 2x tile scaled down on every raster held frames under load, #2582);
  *   - the street's layers are there, repeated, centred and never stretched, and the tile loads;
  *   - this app keeps the street at the theme's faint opacity (its content spans the page, so the
  *     lanterns lie behind text);
@@ -19,7 +21,7 @@ import { applyTheme, mockApi, signIn, THEMES, type Mode } from './harness';
 const MODES: Mode[] = ['light', 'dark'];
 const LANGS = ['en', 'ar'];
 const DEPTHS = [0, 900, 1800];
-const TILE = /street-tile(-dark)?-[1-4]\.webp/;
+const TILE = /street-tile(-dark)?(-1x)?-[1-4]\.webp/;
 // Transitions and time-based animations off
 const STILL = '*,*::before,*::after{transition:none!important;animation-duration:0s!important;animation-delay:0s!important}';
 
@@ -67,6 +69,7 @@ async function layers(page: Page) {
     const css = getComputedStyle(document.documentElement);
     return {
       variant: document.documentElement.getAttribute('data-fanous-street-variant'),
+      dpr: devicePixelRatio,
       lights: before.content !== 'none' ? before.backgroundImage : 'none',
       street: after.content !== 'none' ? after.backgroundImage : 'none',
       repeat: after.backgroundRepeat,
@@ -87,7 +90,8 @@ for (const lang of LANGS) {
     await signIn(context, baseURL!);
     await mockApi(page);
     const fetched = new Set<string>();
-    page.on('request', (req) => { const m = req.url().match(/street-tile(?:-dark)?-(\d)\.webp/); if (m) fetched.add(m[1]); });
+    const fetched1x = new Set<boolean>();
+    page.on('request', (req) => { const m = req.url().match(/street-tile(?:-dark)?(-1x)?-(\d)\.webp/); if (m) { fetched.add(m[2]); fetched1x.add(!!m[1]); } });
     const served = new Map<string, { status: number; type: string }>();
     page.on('response', (res) => {
       const { pathname } = new URL(res.url());
@@ -115,10 +119,11 @@ for (const lang of LANGS) {
       expect(l.position, `${mode}: scrolls with the page`).toBe('absolute');
       expect(l.covers, `${mode}: down the whole page`).toBe(true);
       expect(Number(l.opacity), `${mode}: faint where it lies behind text`).toBeCloseTo(Number(l.faint), 2);
-      // The tile files themselves are served: the answers the page itself got
-      for (const url of l.street.match(/\/fanous\/street\/[\w-]+\.webp/g) ?? []) {
-        await expect.poll(() => served.get(url), { message: url }).toEqual({ status: 200, type: 'image/webp' });
-      }
+      // The tile the screen's resolution picks (image-set fetches only that one) is served: the answer the page itself got
+      const wanted = l.dpr > 1 ? /\/fanous\/street\/street-tile(?:-dark)?-\d\.webp/ : /\/fanous\/street\/street-tile(?:-dark)?-1x-\d\.webp/;
+      const url = l.street.match(wanted)?.[0];
+      expect(url, `${mode}: a ${l.dpr > 1 ? '2x' : '1x'} tile for a ${l.dpr}x screen in ${l.street}`).toBeTruthy();
+      await expect.poll(() => served.get(url!), { message: url }).toEqual({ status: 200, type: 'image/webp' });
       const maxY = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
       for (const depth of DEPTHS.filter((d) => d <= maxY)) {
         await page.evaluate((y) => window.scrollTo(0, y), depth);
@@ -129,6 +134,7 @@ for (const lang of LANGS) {
     }
     const variant = await page.locator('html').getAttribute('data-fanous-street-variant');
     expect([...fetched], 'only the picked variant downloads').toEqual([variant]);
+    expect([...fetched1x], 'one resolution of it: 1x on a 1x screen, 2x otherwise').toEqual([await page.evaluate(() => devicePixelRatio === 1)]);
     expect([...served].filter(([, r]) => r.status >= 400), 'street files that failed').toEqual([]);
     expect(problems, problems.join('\n')).toEqual([]);
   });

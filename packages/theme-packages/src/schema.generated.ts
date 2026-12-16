@@ -2047,6 +2047,29 @@ export const SCHEMA: Record<string, any> = {
             "light",
             "dark"
           ]
+        },
+        "tile1x": {
+          "type": "object",
+          "description": "The same tiles drawn at 1x (half the size; the tile at the same position in tile), for screens at 1x: they decode a quarter of the pixels and need no downscale. Optional: without them every screen gets the 2x tile.",
+          "properties": {
+            "light": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/imageAsset" },
+              "minItems": 1,
+              "maxItems": 4
+            },
+            "dark": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/imageAsset" },
+              "minItems": 1,
+              "maxItems": 4
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "light",
+            "dark"
+          ]
         }
       },
       "additionalProperties": false,
