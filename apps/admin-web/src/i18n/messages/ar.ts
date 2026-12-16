@@ -8521,6 +8521,8 @@ const ar: Messages = {
       video_too_long: 'المرئي أطول مما تقبله هذه الشبكة.',
       video_too_large: 'ملف المرئي أكبر مما تقبله هذه الشبكة.',
       video_not_available: 'لم يكن ملف المرئي جاهزًا.',
+      image_too_large: 'كانت إحدى صور المنشور أكبر مما تقبله الشبكة.',
+      card_images_pending: 'كانت صور البطاقات قيد الإعداد.',
       network_not_configured: 'هذه الشبكة غير مُعدّة هنا.',
       generic: 'رفضت الشبكة المنشور.',
     },
