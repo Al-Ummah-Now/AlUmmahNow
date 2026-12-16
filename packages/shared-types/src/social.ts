@@ -600,6 +600,18 @@ export type SocialFailureReason = (typeof SOCIAL_FAILURE_REASONS)[number];
  * A delivery's stored error (`<code>: <detail>` from our own checks, or the adapter's `<network> <step>: HTTP <status> <reason>`
  * and `media is <n> MB; ...`) → the reason it is explained with. The raw text stays available for admins.
  */
+/**
+ * A thread or set of albums that failed part way: how many of its posts went out. deliver.ts writes
+ * " (N of M posts went out; …)" into the error, and Retry carries on from post N+1.
+ */
+export function socialPartialProgress(error: string | null | undefined): { done: number; total: number } | null {
+	const m = error?.match(/\((\d+) of (\d+) posts went out;/);
+	if (!m) return null;
+	const done = Number(m[1]);
+	const total = Number(m[2]);
+	return done > 0 && total > done ? { done, total } : null;
+}
+
 export function socialFailureReason(error: string | null | undefined): SocialFailureReason {
 	if (!error) return 'generic';
 	const head = error.split(':')[0]!.trim();
