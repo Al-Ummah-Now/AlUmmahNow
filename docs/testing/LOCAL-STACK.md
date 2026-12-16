@@ -241,8 +241,8 @@ through the proxy. Against QA or stage it runs only the `deployed` ones.
   cause (`scripts/ci/check-quarantine.ts`). Fix it in a small follow-up and lift the fixme.
 - **Proving a flake fixed.** Run Local E2E by hand on the branch with `repeat_spec` and
   `repeat_each` (1-50). A release spec (`e2e/release/<name>.spec.ts`) runs alone in every release
-  suite job, an admin spec (`apps/admin-web/e2e/<name>.spec.ts`) in every admin suite job, that many
-  times, with no retries; the other suite's jobs match nothing and pass (`gh workflow run
+  suite job, an admin spec (`apps/admin-web/e2e/<name>.spec.ts`) in every admin suite job (one at a
+  time: admin specs change global state, such as a feature switch), that many times, with no retries; the other suite's jobs match nothing and pass (`gh workflow run
   local-e2e.yml --ref <branch> -f repeat_spec=e2e/release/short-links.spec.ts -f repeat_each=20`).
   Prove it in CI, not with local loops.
 
