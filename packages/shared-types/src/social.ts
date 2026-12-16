@@ -589,6 +589,8 @@ export const SOCIAL_FAILURE_REASONS = [
 	'video_too_long',
 	'video_too_large',
 	'video_not_available',
+	'image_too_large',
+	'card_images_pending',
 	'network_not_configured',
 	'generic',
 ] as const;

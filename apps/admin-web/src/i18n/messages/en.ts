@@ -8498,6 +8498,8 @@ const en = {
       video_too_long: 'The video is too long for this network.',
       video_too_large: 'The video file is too large for this network.',
       video_not_available: 'The video file was not ready.',
+      image_too_large: 'An image of the post was larger than the network takes.',
+      card_images_pending: 'The card pictures were still being made.',
       network_not_configured: 'This network is not set up here.',
       generic: 'The network refused the post.',
     },
