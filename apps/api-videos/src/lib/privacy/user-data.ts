@@ -1715,7 +1715,7 @@ export async function eraseUserData(
 			await eraseCreatorTermsAcceptance(db as unknown as D1Database, userId);
 			ctx.budget.spend();
 			await anonymizeStudioRetries(db as unknown as D1Database, userId);
-			// Viewer blocks: the account's own, and other viewers' blocks of this person (search migration 0164).
+			// Viewer blocks: the account's own, and other viewers' blocks of this person (search migration 0165).
 			// Here, not in the final phase: one more spend there makes it too big for a small pass budget.
 			ctx.budget.spend();
 			bump(summary.deleted, 'viewerBlocks', await eraseViewerBlocks(db as unknown as SearchDb, userId));
