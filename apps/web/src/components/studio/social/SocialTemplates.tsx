@@ -335,7 +335,12 @@ function LinkCard({ image, url, title, description, lang, testId }: { image?: st
     <div className="mt-2 overflow-hidden rounded-lg border border-border bg-[var(--fanous-color-surface)]" data-testid={testId}>
       {image ? <PreviewImage src={image} alt="" className="aspect-[1200/630] w-full object-cover" /> : null}
       <div className="px-3 py-2" dir={lang === 'ar' ? 'rtl' : 'ltr'} lang={lang}>
-        {host ? <p className="text-xs text-[var(--fanous-color-text-secondary)]" dir="ltr">{host}</p> : null}
+        {host ? (
+          // The host reads left to right but sits at the card's start (the right on an Arabic card)
+          <p className="text-start text-xs text-[var(--fanous-color-text-secondary)]">
+            <bdi dir="ltr">{host}</bdi>
+          </p>
+        ) : null}
         <p className="line-clamp-2 text-sm font-medium [unicode-bidi:plaintext]">{title}</p>
         {description ? <p className="line-clamp-1 text-xs text-[var(--fanous-color-text-secondary)] [unicode-bidi:plaintext]">{description}</p> : null}
       </div>
