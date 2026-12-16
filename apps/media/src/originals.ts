@@ -71,11 +71,11 @@ export async function serveOriginal(env: Pick<Env, 'MEDIA_ORIGINALS'>, videoId: 
 	const { readable, writable } = new FixedLengthStream(planned);
 	(async () => {
 		let stage: 'part' | 'stream' = 'part';
-		let disconnectLogged = false;
+		let failureLogged = false;
 		const onAbort = () => {
-			if (stage === 'stream' && !disconnectLogged) {
+			if (stage === 'stream' && !failureLogged) {
+				failureLogged = true;
 				logOriginalFailure(rangeHeader !== null, signal, stage);
-				disconnectLogged = true;
 			}
 		};
 		signal?.addEventListener('abort', onAbort, { once: true });
@@ -86,14 +86,19 @@ export async function serveOriginal(env: Pick<Env, 'MEDIA_ORIGINALS'>, videoId: 
 				if (!obj) throw new Error(`part ${p.key} vanished`);
 				stage = 'stream';
 				if (signal?.aborted) onAbort();
-				await obj.body.pipeTo(writable, { preventClose: true, signal });
+				await obj.body.pipeTo(writable, { preventClose: true, preventAbort: true, signal });
 			}
-			await writable.close();
-		} catch (error) {
-			if (stage !== 'stream' || !disconnectLogged) logOriginalFailure(rangeHeader !== null, signal, stage);
-			await writable.abort(error).catch(() => undefined);
-		} finally {
+			// The consumer can observe EOF before the close promise resumes this pump.
+			const closed = writable.close();
 			signal?.removeEventListener('abort', onAbort);
+			await closed;
+		} catch (error) {
+			signal?.removeEventListener('abort', onAbort);
+			if (stage !== 'stream' || !failureLogged) {
+				failureLogged = true;
+				logOriginalFailure(rangeHeader !== null, signal, stage);
+			}
+			await writable.abort(error).catch(() => undefined);
 		}
 	})();
 	const headers = new Headers({ 'content-type': 'application/octet-stream', 'content-length': String(planned), 'x-media-source': 'original', 'x-original-upload': idx.uploadId });

@@ -239,7 +239,7 @@ async function groups(env: EnvName, since: Date): Promise<void> {
 			row.http_status = ev.status;
 			p(`- latest: ${ev.occurred_at} ${ev.method ?? ''} ${ev.route ?? ''} → ${ev.status ?? '–'}, release ${ev.release ?? '–'}, version ${ev.worker_version ?? '–'}, request ${ev.request_id ?? '–'}`);
 			if (ev.message && ev.message !== row.message) p(`- latest message: ${clip(ev.message, 400)}`);
-			if (row.app === 'admin-api' && ev.import_hop) p(`- import upstream: ${ev.import_hop}, ${ev.upstream_status ?? 'no HTTP response'}`);
+			if (row.app === 'admin-api' && ev.import_hop) p(`- import upstream: ${ev.import_hop}, ${Number.isInteger(ev.upstream_status) ? ev.upstream_status : 'no HTTP response'}`);
 			if (ev.origin) p(`- origin: ${originLine(ev.origin)}`);
 			for (const f of topFrames(ev.stack)) p(`  - ${clip(f, 240)}`);
 			if (ev.extra) p(`- extra: ${ev.extra}`);

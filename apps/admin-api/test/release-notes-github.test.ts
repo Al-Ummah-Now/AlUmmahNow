@@ -228,7 +228,7 @@ test('the admin sees the real next retry time', async () => {
   assert.equal(result.jobs[0].failureKind, 'rateLimit');
   for (const [reason, kind] of [
     ['assets TypeError', 'upstream'], ['assets AbortError', 'upstream'], ['assets Error', 'upstream'],
-    ['validate SyntaxError', 'invalidNotes'], ['db D1Error', 'unknown'], ['assets HTTP 429', 'rateLimit'],
+    ['validate SyntaxError', 'invalidNotes'], ['db D1Error', 'unknown'], ['db TimeoutError', 'unknown'], ['assets HTTP 429', 'rateLimit'],
   ]) {
     await db.prepare("UPDATE release_notes_jobs SET reason = ? WHERE id = 'scan'").bind(reason).run();
     const reply = await app.request('/', {}, { REPORTS_DB: db });
