@@ -4,6 +4,8 @@ import { getAdminSession } from '@/lib/auth';
 import { canManagePlatformSettings } from '@/lib/roles';
 import { getI18n } from '@/i18n/server';
 import { ErrorAlert } from '@/components/ui';
+import { HelpTips } from '@/components/help/HelpTips';
+import { tipsFor } from '@/lib/help/content';
 import { logger } from '@/lib/logger';
 import { MobileAppsForm } from './MobileAppsForm';
 
@@ -28,7 +30,7 @@ function videosSiteUrl(apiUrl: string | undefined): string | null {
  * change it; each change is audited in admin-api.
  */
 export default async function MobileAppsPage() {
-  const { t } = await getI18n();
+  const { t, locale } = await getI18n();
   const session = await getAdminSession();
   const [stateResult, historyResult] = await Promise.allSettled([getMobileApps(), getMobileAppsHistory()]);
   if (stateResult.status === 'rejected') logger.error('[mobile-apps] Could not load the settings', { error: String(stateResult.reason) });
@@ -36,6 +38,8 @@ export default async function MobileAppsPage() {
   const history = historyResult.status === 'fulfilled' ? historyResult.value : [];
 
   return (
+    // Each field's "?" reads its text from the Mobile apps help (packages/admin-help/content/videos-admin/mobile-apps.json)
+    <HelpTips tips={tipsFor(locale, 'mobile-apps')}>
     <div>
       <div className="mb-6 max-w-3xl">
         <h1 className="text-3xl font-bold text-fg">{t('mobileApps.title')}</h1>
@@ -53,5 +57,6 @@ export default async function MobileAppsPage() {
         <ErrorAlert testId="mobile-apps-error">{t('mobileApps.loadFailed')}</ErrorAlert>
       )}
     </div>
+    </HelpTips>
   );
 }

@@ -26,6 +26,7 @@ import { LocalTime } from '@/components/LocalTime';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
+import { HelpTip } from '@/components/help/HelpTip';
 import { PriorityTabs } from '@/components/PriorityTabs';
 import { PAGE_TAB_CLASSES } from '@/components/PageTabs';
 import { MOBILE_APPS_TABS, changedTabs, errorTabToShow, tabFromLocation, tabHref, tabsWithProblems, type MobileAppsTab } from './tabs';
@@ -231,6 +232,25 @@ export function MobileAppsForm({
   const growClass = '[field-sizing:content] [contain:inline-size] min-h-[4.5rem]';
   const growRows = (value: string) => Math.max(3, value.split('\n').length + 1);
   const label = 'block text-sm font-medium text-fg mb-1';
+  /** A field's label with its "?" beside it (the "?" stays outside the <label>, see HelpTip) */
+  const labelRow = 'flex items-center mb-1';
+  const labelText = 'text-sm font-medium text-fg';
+  /**
+   * The columns of an app list, each with its "?": the App picker and the id beside it. On a phone the id
+   * wraps under the picker, so the two names sit side by side above the rows.
+   */
+  const listHeader = (platform: 'apple' | 'android', idColumn: MessageKey) => (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mb-2 text-sm text-fg-muted" data-testid={`mobile-apps-${platform}-columns`}>
+      <span className="inline-flex items-center sm:w-40">
+        {t('mobileApps.appRole')}
+        {platform === 'apple' ? <HelpTip id="mobile.apple.appRole" /> : <HelpTip id="mobile.android.appRole" />}
+      </span>
+      <span className="inline-flex items-center">
+        {t(idColumn)}
+        {platform === 'apple' ? <HelpTip id="mobile.apple.bundleId" /> : <HelpTip id="mobile.android.packageName" />}
+      </span>
+    </div>
+  );
   const hint = 'block text-sm text-fg-muted mt-1';
   const errorText = 'block text-sm text-danger-fg mt-1';
   const check = 'mt-1 h-4 w-4 shrink-0 accent-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
@@ -317,9 +337,13 @@ export function MobileAppsForm({
             </div>
             <fieldset disabled={disabled} className="space-y-5">
               <div className="max-w-sm">
-                <label htmlFor={`${ids}-team`} className={label}>{t('mobileApps.teamId')}</label>
+                <div className={labelRow}>
+                  <label htmlFor={`${ids}-team`} className={labelText}>{t('mobileApps.teamId')}</label>
+                  <HelpTip id="mobile.apple.teamId" />
+                </div>
                 <input
                   id={`${ids}-team`}
+                  data-help="mobile.apple.teamId"
                   className={`${fieldClass} w-full font-mono uppercase`}
                   value={draft.teamId}
                   onChange={(e) => set({ teamId: e.target.value })}
@@ -338,6 +362,7 @@ export function MobileAppsForm({
 
               <div>
                 <p className={label} id={`${ids}-bundles`}>{t('mobileApps.bundleIds')}</p>
+                {listHeader('apple', 'mobileApps.bundleIdColumn')}
                 <ul className="space-y-2" aria-labelledby={`${ids}-bundles`} data-testid="mobile-apps-bundle-list">
                   {draft.apple.map((app, i) => (
                     <li key={i} className="flex flex-wrap items-start gap-2">
@@ -345,6 +370,7 @@ export function MobileAppsForm({
                         className={`${fieldClass} min-w-0 flex-1 sm:flex-none sm:w-40`}
                         value={app.role}
                         aria-label={t('mobileApps.appRole')}
+                        data-help="mobile.apple.appRole"
                         onChange={(e) => set({ apple: draft.apple.map((a, j) => (j === i ? { ...a, role: e.target.value as MobileAppRole } : a)) })}
                       >
                         {MOBILE_APP_ROLES.map((r) => (
@@ -358,6 +384,7 @@ export function MobileAppsForm({
                           dir="ltr"
                           spellCheck={false}
                           aria-label={t('mobileApps.bundleIdLabel', { n: i + 1 })}
+                          data-help="mobile.apple.bundleId"
                           aria-invalid={!!problem(`apple.apps.${i}.bundleId`)}
                           onChange={(e) => set({ apple: draft.apple.map((a, j) => (j === i ? { ...a, bundleId: e.target.value } : a)) })}
                           data-testid={`mobile-apps-bundle-${i}`}
@@ -377,9 +404,13 @@ export function MobileAppsForm({
               </div>
 
               <div className="max-w-md">
-                <label htmlFor={`${ids}-app-clip`} className={label}>{t('mobileApps.appClipBundleId')}</label>
+                <div className={labelRow}>
+                  <label htmlFor={`${ids}-app-clip`} className={labelText}>{t('mobileApps.appClipBundleId')}</label>
+                  <HelpTip id="mobile.apple.appClipBundleId" />
+                </div>
                 <input
                   id={`${ids}-app-clip`}
+                  data-help="mobile.apple.appClipBundleId"
                   className={`${fieldClass} w-full font-mono`}
                   value={draft.appClipBundleId}
                   onChange={(e) => set({ appClipBundleId: e.target.value })}
@@ -402,19 +433,26 @@ export function MobileAppsForm({
               </div>
 
               <div className="rounded border border-border p-4 space-y-3">
-                <label className="flex items-start gap-2 cursor-pointer">
-                  <input type="checkbox" className={check} checked={draft.appAttest} onChange={(e) => set({ appAttest: e.target.checked })} aria-describedby={`${ids}-attest-hint`} data-testid="mobile-apps-app-attest" />
-                  <span>
-                    <span className="block text-fg font-medium">{t('mobileApps.appAttest')}</span>
-                    <span id={`${ids}-attest-hint`} className="block text-sm text-fg-muted">{t('mobileApps.appAttestHint')}</span>
-                  </span>
-                </label>
+                <div className="flex items-start gap-1">
+                  <label className="flex items-start gap-2 cursor-pointer">
+                    <input type="checkbox" data-help="mobile.apple.appAttest" className={check} checked={draft.appAttest} onChange={(e) => set({ appAttest: e.target.checked })} aria-describedby={`${ids}-attest-hint`} data-testid="mobile-apps-app-attest" />
+                    <span>
+                      <span className="block text-fg font-medium">{t('mobileApps.appAttest')}</span>
+                      <span id={`${ids}-attest-hint`} className="block text-sm text-fg-muted">{t('mobileApps.appAttestHint')}</span>
+                    </span>
+                  </label>
+                  <HelpTip id="mobile.apple.appAttest" />
+                </div>
                 {problem('apple.appAttest.enabled') && <span className={errorText}>{t('mobileApps.appAttestNeeds')}</span>}
                 <fieldset className="flex flex-wrap gap-4" disabled={disabled || !draft.appAttest}>
-                  <legend className="sr-only">{t('mobileApps.appAttestEnvironment')}</legend>
+                  {/* The "?" sits in the legend, which a disabled fieldset leaves enabled (read-only admins still read the help) */}
+                  <legend className="flex items-center text-sm font-medium text-fg mb-2">
+                    {t('mobileApps.appAttestEnvironment')}
+                    <HelpTip id="mobile.apple.appAttestEnvironment" />
+                  </legend>
                   {(['production', 'development'] as const).map((env) => (
                     <label key={env} className="flex items-center gap-2 text-sm text-fg cursor-pointer">
-                      <input type="radio" name="appAttestEnvironment" className={check} checked={draft.appAttestEnvironment === env} onChange={() => set({ appAttestEnvironment: env })} />
+                      <input type="radio" name="appAttestEnvironment" data-help="mobile.apple.appAttestEnvironment" className={check} checked={draft.appAttestEnvironment === env} onChange={() => set({ appAttestEnvironment: env })} />
                       {t(env === 'production' ? 'mobileApps.envProduction' : 'mobileApps.envDevelopment')}
                     </label>
                   ))}
@@ -433,6 +471,7 @@ export function MobileAppsForm({
               {served(!!links, 'mobile-apps-assetlinks-status')}
             </div>
             <fieldset disabled={disabled} className="space-y-5">
+              {listHeader('android', 'mobileApps.packageColumn')}
               <ul className="space-y-4" data-testid="mobile-apps-package-list">
                 {draft.android.map((app, i) => (
                   <li key={i} className="rounded border border-border p-4">
@@ -441,6 +480,7 @@ export function MobileAppsForm({
                         className={`${fieldClass} min-w-0 flex-1 sm:flex-none sm:w-40`}
                         value={app.role}
                         aria-label={t('mobileApps.appRole')}
+                        data-help="mobile.android.appRole"
                         onChange={(e) => set({ android: draft.android.map((a, j) => (j === i ? { ...a, role: e.target.value as MobileAppRole } : a)) })}
                       >
                         {MOBILE_APP_ROLES.map((r) => (
@@ -453,6 +493,7 @@ export function MobileAppsForm({
                         dir="ltr"
                         spellCheck={false}
                         aria-label={t('mobileApps.packageLabel', { n: i + 1 })}
+                        data-help="mobile.android.packageName"
                         onChange={(e) => set({ android: draft.android.map((a, j) => (j === i ? { ...a, packageName: e.target.value } : a)) })}
                         data-testid={`mobile-apps-package-${i}`}
                       />
@@ -460,9 +501,13 @@ export function MobileAppsForm({
                         {t('mobileApps.remove')}
                       </button>
                     </div>
-                    <label htmlFor={`${ids}-fp-${i}`} className={`${label} mt-3`}>{t('mobileApps.fingerprints')}</label>
+                    <div className={`${labelRow} mt-3`}>
+                      <label htmlFor={`${ids}-fp-${i}`} className={labelText}>{t('mobileApps.fingerprints')}</label>
+                      <HelpTip id="mobile.android.sha256Fingerprints" context={t('mobileApps.packageLabel', { n: i + 1 })} />
+                    </div>
                     <textarea
                       id={`${ids}-fp-${i}`}
+                      data-help="mobile.android.sha256Fingerprints"
                       className={`${fieldClass} w-full font-mono text-xs ${growClass}`}
                       rows={growRows(app.fingerprints)}
                       dir="ltr"
@@ -485,17 +530,24 @@ export function MobileAppsForm({
               </button>
 
               <div className="rounded border border-border p-4 space-y-3">
-                <label className="flex items-start gap-2 cursor-pointer">
-                  <input type="checkbox" className={check} checked={draft.playIntegrity} onChange={(e) => set({ playIntegrity: e.target.checked })} aria-describedby={`${ids}-pi-hint`} data-testid="mobile-apps-play-integrity" />
-                  <span>
-                    <span className="block text-fg font-medium">{t('mobileApps.playIntegrity')}</span>
-                    <span id={`${ids}-pi-hint`} className="block text-sm text-fg-muted">{t('mobileApps.playIntegrityHint')}</span>
-                  </span>
-                </label>
+                <div className="flex items-start gap-1">
+                  <label className="flex items-start gap-2 cursor-pointer">
+                    <input type="checkbox" data-help="mobile.android.playIntegrity" className={check} checked={draft.playIntegrity} onChange={(e) => set({ playIntegrity: e.target.checked })} aria-describedby={`${ids}-pi-hint`} data-testid="mobile-apps-play-integrity" />
+                    <span>
+                      <span className="block text-fg font-medium">{t('mobileApps.playIntegrity')}</span>
+                      <span id={`${ids}-pi-hint`} className="block text-sm text-fg-muted">{t('mobileApps.playIntegrityHint')}</span>
+                    </span>
+                  </label>
+                  <HelpTip id="mobile.android.playIntegrity" />
+                </div>
                 <div className="max-w-sm">
-                  <label htmlFor={`${ids}-project`} className={label}>{t('mobileApps.cloudProject')}</label>
+                  <div className={labelRow}>
+                    <label htmlFor={`${ids}-project`} className={labelText}>{t('mobileApps.cloudProject')}</label>
+                    <HelpTip id="mobile.android.cloudProjectNumber" />
+                  </div>
                   <input
                     id={`${ids}-project`}
+                    data-help="mobile.android.cloudProjectNumber"
                     className={`${fieldClass} w-full font-mono`}
                     inputMode="numeric"
                     dir="ltr"
@@ -519,9 +571,13 @@ export function MobileAppsForm({
             <h2 id={`${ids}-enforce`} className="text-lg font-semibold text-fg mb-2">{t('mobileApps.enforceTitle')}</h2>
             <p className="text-sm text-fg-muted mb-3">{t('mobileApps.enforceHint')}</p>
             <fieldset disabled={disabled}>
-              <label htmlFor={`${ids}-clients`} className={label}>{t('mobileApps.enforceClients')}</label>
+              <div className={labelRow}>
+                <label htmlFor={`${ids}-clients`} className={labelText}>{t('mobileApps.enforceClients')}</label>
+                <HelpTip id="mobile.attestation.enforceClientIds" />
+              </div>
               <textarea
                 id={`${ids}-clients`}
+                data-help="mobile.attestation.enforceClientIds"
                 className={`${fieldClass} w-full font-mono text-xs ${growClass}`}
                 rows={growRows(draft.enforceClientIds)}
                 dir="ltr"

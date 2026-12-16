@@ -1,0 +1,364 @@
+{
+  "area": "mobile-apps",
+  "route": "/mobile-apps",
+  "title": {
+    "en": "Mobile apps",
+    "ar": "تطبيقات الجوّال"
+  },
+  "intro": {
+    "en": "What the store releases of the native apps need from this site: the Apple and Android ids that build the link files (universal links, App Links and passkeys in the apps), and app attestation (App Attest, Play Integrity). Every value here is public: it is published in those files. Empty values publish nothing. Every admin role can read the page; admins and super admins change it, and each save is in the audit log.",
+    "ar": "ما تحتاجه إصدارات التطبيقات في المتاجر من هذا الموقع: معرّفات آبل وأندرويد التي تُبنى منها ملفات الروابط (الروابط العامة وروابط التطبيقات ومفاتيح المرور داخل التطبيقات)، والتحقق من أصالة التطبيق (App Attest وPlay Integrity). كل قيمة هنا عامة، إذ تُنشر في تلك الملفات. والقيم الفارغة لا تنشر شيئًا. يقرأ الصفحةَ كلُّ أدوار الإدارة، ويغيّرها المشرفون والمشرفون العامّون، وكل حفظ يُسجَّل في سجل التدقيق."
+  },
+  "settings": [
+    {
+      "id": "mobile.apple.teamId",
+      "anchor": "apple-team-id",
+      "label": { "en": "Apple Team ID", "ar": "معرّف فريق آبل" },
+      "summary": {
+        "en": "The {#10}-character id of the Apple Developer account that signs the apps. Find it at developer.apple.com/account → Membership details → Team ID.",
+        "ar": "المعرّف ذو {#10} خانات لحساب Apple Developer الذي يوقّع التطبيقات. تجده في developer.apple.com/account ← Membership details ← Team ID."
+      },
+      "tipCaution": {
+        "en": "Empty: no Apple file is served. Wrong: links open in the browser and App Attest refuses every app.",
+        "ar": "فارغ: لا يُقدَّم ملف آبل. خاطئ: تُفتح الروابط في المتصفح ويرفض App Attest كل تطبيق."
+      },
+      "what": {
+        "en": "Every Apple app id is the Team ID, a dot and the bundle id (`ABCDE12345.net.alummahnow.viewer`). The site writes those ids into apple-app-site-association, so iPhone, iPad and Mac open the site's links in the apps and offer the site's passkeys in Studio and Admin. App Attest checks the same app id. Steps: 1. Sign in at developer.apple.com/account with the account that publishes the apps. 2. Open Membership details. 3. Copy Team ID: {#10} capital letters or digits.",
+        "ar": "معرّف كل تطبيق لدى آبل هو معرّف الفريق ثم نقطة ثم معرّف الحزمة (`ABCDE12345.net.alummahnow.viewer`). يكتب الموقع هذه المعرّفات في ملف apple-app-site-association، فيفتح آيفون وآيباد وماك روابط الموقع في التطبيقات، ويعرض مفاتيح مرور الموقع في Studio وAdmin. ويتحقق App Attest من معرّف التطبيق نفسه. الخطوات: {#1}. سجّل الدخول في developer.apple.com/account بالحساب الذي ينشر التطبيقات. {#2}. افتح Membership details. {#3}. انسخ Team ID، وهو {#10} حروف إنجليزية كبيرة أو أرقام."
+      },
+      "changes": {
+        "en": "The videos site and the short-link domain serve the new file within a few minutes. Apple's CDN fetches the file within {#24} hours, and devices that already have an app check for an update about once a week.",
+        "ar": "يقدّم موقع المرئيات ونطاق الروابط القصيرة الملف الجديد خلال دقائق. وتجلب شبكة توزيع آبل الملف خلال {#24} ساعة، والأجهزة التي فيها التطبيق تبحث عن تحديثه نحو مرة في الأسبوع."
+      },
+      "default": { "en": "Empty: nothing is published for Apple.", "ar": "فارغ: لا يُنشر شيء لآبل." },
+      "cautions": [
+        { "en": "A Team ID from another account lists app ids that do not exist: links open in the browser, the apps cannot use the site's passkeys, and App Attest refuses every proof.", "ar": "معرّف فريق من حساب آخر يُدرج معرّفات تطبيقات غير موجودة، فتُفتح الروابط في المتصفح، ولا تستطيع التطبيقات استعمال مفاتيح مرور الموقع، ويرفض App Attest كل إثبات." },
+        { "en": "App Attest cannot be on while the Team ID is empty: Save shows the problem.", "ar": "لا يمكن تشغيل App Attest ومعرّف الفريق فارغ، ويعرض زر الحفظ المشكلة." }
+      ],
+      "rules": [
+        { "en": "Apple: where to find the Team ID.", "ar": "آبل: أين تجد معرّف الفريق.", "source": "https://developer.apple.com/help/account/manage-your-team/locate-your-team-id/" },
+        { "en": "Apple: associated domains and the apple-app-site-association file, including how Apple's CDN fetches it.", "ar": "آبل: النطاقات المرتبطة وملف apple-app-site-association، ومنها كيف تجلبه شبكة توزيع آبل.", "source": "https://developer.apple.com/documentation/xcode/supporting-associated-domains" }
+      ],
+      "sources": ["apps/admin-web/src/app/(protected)/mobile-apps/MobileAppsForm.tsx", "packages/shared-types/src/mobile-apps.ts"]
+    },
+    {
+      "id": "mobile.apple.appRole",
+      "anchor": "apple-app-role",
+      "label": { "en": "App (Apple)", "ar": "التطبيق (آبل)" },
+      "summary": {
+        "en": "Which of the three apps this bundle id is: Viewer opens watch, Shorts, playlist, post and channel links; Studio opens Studio links and uses passkeys; Admin uses passkeys only.",
+        "ar": "أيّ التطبيقات الثلاثة هو معرّف الحزمة هذا: Viewer يفتح روابط المشاهدة والمقاطع القصيرة وقوائم التشغيل والمنشورات والقنوات، وStudio يفتح روابط Studio ويستعمل مفاتيح المرور، وAdmin لمفاتيح المرور فقط."
+      },
+      "what": {
+        "en": "The role decides what the file lists for the bundle id beside it. Viewer: the site's watch, Shorts, playlist, post and channel links (and on alummahnow.link, every short link), and the App Clip is listed only when there is a Viewer. Studio: /studio links and passkeys (webcredentials). Admin: passkeys only; it opens no web links. Pick the app the bundle id was built as: the iPhone and the Mac build of one app are two rows with the same role.",
+        "ar": "يحدّد الدور ما يُدرجه الملف لمعرّف الحزمة المجاور. Viewer: روابط المشاهدة والمقاطع القصيرة وقوائم التشغيل والمنشورات والقنوات (وعلى alummahnow.link كل رابط قصير)، ولا يُدرج App Clip إلا إن وُجد Viewer. Studio: روابط /studio ومفاتيح المرور (webcredentials). Admin: مفاتيح المرور فقط، ولا يفتح روابط ويب. اختر التطبيق الذي بُني به معرّف الحزمة، فنسخة آيفون ونسخة ماك من التطبيق نفسه صفّان بالدور نفسه."
+      },
+      "changes": {
+        "en": "The apple-app-site-association files change within a few minutes; devices pick them up as described under Apple Team ID.",
+        "ar": "يتغيّر ملفا apple-app-site-association خلال دقائق، وتلتقطهما الأجهزة كما ورد في معرّف فريق آبل."
+      },
+      "options": [
+        { "value": "viewer", "label": { "en": "Viewer", "ar": "Viewer" }, "text": { "en": "Opens the site's video, Shorts, playlist, post and channel links, and short links.", "ar": "يفتح روابط المرئيات والمقاطع القصيرة وقوائم التشغيل والمنشورات والقنوات في الموقع، والروابط القصيرة." }, "default": true },
+        { "value": "studio", "label": { "en": "Studio", "ar": "Studio" }, "text": { "en": "Opens Studio links and signs in with the site's passkeys.", "ar": "يفتح روابط Studio ويسجّل الدخول بمفاتيح مرور الموقع." } },
+        { "value": "admin", "label": { "en": "Admin", "ar": "Admin" }, "text": { "en": "Signs in with the site's passkeys; opens no links.", "ar": "يسجّل الدخول بمفاتيح مرور الموقع، ولا يفتح روابط." } }
+      ],
+      "cautions": [
+        { "en": "A wrong role sends links to the wrong app, or leaves Studio or Admin without the site's passkeys.", "ar": "الدور الخاطئ يرسل الروابط إلى تطبيق آخر، أو يترك Studio أو Admin بلا مفاتيح مرور الموقع." }
+      ],
+      "rules": [],
+      "sources": ["apps/admin-web/src/app/(protected)/mobile-apps/MobileAppsForm.tsx", "packages/shared-types/src/mobile-apps.ts"]
+    },
+    {
+      "id": "mobile.apple.bundleId",
+      "anchor": "apple-bundle-ids",
+      "label": { "en": "Bundle id", "ar": "معرّف الحزمة" },
+      "summary": {
+        "en": "The bundle identifier the app is built with, like net.alummahnow.viewer. In App Store Connect: Apps → the app → App Information → Bundle ID.",
+        "ar": "معرّف الحزمة الذي بُني به التطبيق، مثل net.alummahnow.viewer. في App Store Connect: Apps ← التطبيق ← App Information ← Bundle ID."
+      },
+      "tipCaution": {
+        "en": "A typo leaves that app out: its links open in the browser and its App Attest proofs are refused.",
+        "ar": "خطأ في الكتابة يُخرج ذلك التطبيق، فتُفتح روابطه في المتصفح ويُرفض إثباته من App Attest."
+      },
+      "what": {
+        "en": "One row per Apple app build: iPhone and iPad share one, the Mac app has its own. The defaults are the ids the apps are built with; QA builds end in `.qa`. Steps: 1. Open App Store Connect → Apps and select the app. 2. Open App Information (under General). 3. Copy Bundle ID exactly, including capitals. The same id is in Xcode (the target → General → Bundle Identifier) and under Certificates, Identifiers & Profiles → Identifiers in the developer account.",
+        "ar": "صفّ لكل نسخة من تطبيقات آبل: آيفون وآيباد يشتركان في واحد، ولتطبيق ماك معرّفه. القيم الافتراضية هي المعرّفات التي تُبنى بها التطبيقات، وتنتهي نسخ QA بـ `.qa`. الخطوات: {#1}. افتح App Store Connect ← Apps واختر التطبيق. {#2}. افتح App Information (تحت General). {#3}. انسخ Bundle ID كما هو، بالأحرف الكبيرة. والمعرّف نفسه في Xcode (الهدف ← General ← Bundle Identifier)، وفي Certificates, Identifiers & Profiles ← Identifiers في حساب المطوّر."
+      },
+      "changes": {
+        "en": "The files change within a few minutes. App Attest reads the list within a minute.",
+        "ar": "يتغيّر الملفان خلال دقائق، ويقرأ App Attest القائمة خلال دقيقة."
+      },
+      "default": {
+        "en": "The six Apple builds: Viewer, Studio and Admin, each for iPhone and iPad and for Mac.",
+        "ar": "نسخ آبل الست: Viewer وStudio وAdmin، كلٌّ لآيفون وآيباد ولماك."
+      },
+      "range": { "en": "Up to {#20} rows; each id at most once.", "ar": "حتى {#20} صفًّا، وكل معرّف مرة واحدة." },
+      "cautions": [
+        { "en": "Removing a row removes that app's links and passkeys from the files, and App Attest then refuses that app.", "ar": "حذف صفّ يحذف روابط ذلك التطبيق ومفاتيح مروره من الملفين، ثم يرفضه App Attest." }
+      ],
+      "rules": [
+        { "en": "Apple: registering an App ID (the bundle id).", "ar": "آبل: تسجيل App ID (معرّف الحزمة).", "source": "https://developer.apple.com/help/account/identifiers/register-an-app-id/" }
+      ],
+      "sources": ["apps/admin-web/src/app/(protected)/mobile-apps/MobileAppsForm.tsx", "packages/shared-types/src/mobile-apps.ts"]
+    },
+    {
+      "id": "mobile.apple.appClipBundleId",
+      "anchor": "apple-app-clip",
+      "label": { "en": "App Clip bundle id", "ar": "معرّف حزمة App Clip" },
+      "summary": {
+        "en": "The bundle id of the Viewer's App Clip, which plays a shared video or live link without installing the app. Leave empty to turn App Clips off.",
+        "ar": "معرّف حزمة App Clip الخاص بـ Viewer، الذي يشغّل رابط مرئي أو بث مباشر مشترك دون تثبيت التطبيق. اتركه فارغًا لإيقاف App Clips."
+      },
+      "what": {
+        "en": "Listed as appclips in both apple-app-site-association files, only when a Viewer bundle id is listed too. Apple requires the App Clip's bundle id to start with the Viewer's bundle id and a dot. Steps: 1. Open App Store Connect → Apps → the Viewer app. 2. Find the App Clip section of the version, or open the App Clip target in Xcode → General → Bundle Identifier. 3. Copy it exactly.",
+        "ar": "يُدرج باسم appclips في ملفَي apple-app-site-association، ولا يُدرج إلا مع معرّف حزمة لـ Viewer. وتشترط آبل أن يبدأ معرّف حزمة App Clip بمعرّف حزمة Viewer ثم نقطة. الخطوات: {#1}. افتح App Store Connect ← Apps ← تطبيق Viewer. {#2}. اعثر على قسم App Clip في الإصدار، أو افتح هدف App Clip في Xcode ← General ← Bundle Identifier. {#3}. انسخه كما هو."
+      },
+      "changes": {
+        "en": "The files change within a few minutes; Apple's CDN and devices pick it up as for the Team ID.",
+        "ar": "يتغيّر الملفان خلال دقائق، وتلتقطه شبكة آبل والأجهزة كما في معرّف الفريق."
+      },
+      "default": { "en": "`net.alummahnow.viewer.clip` (QA: `net.alummahnow.viewer.clip.qa`).", "ar": "`net.alummahnow.viewer.clip` (وفي QA: `net.alummahnow.viewer.clip.qa`)." },
+      "cautions": [
+        { "en": "A wrong id means no App Clip card appears for shared links; they open in the browser.", "ar": "المعرّف الخاطئ يعني ألا تظهر بطاقة App Clip للروابط المشتركة، فتُفتح في المتصفح." },
+        { "en": "It cannot be the same as a bundle id in the list above.", "ar": "لا يكون مطابقًا لمعرّف حزمة في القائمة أعلاه." }
+      ],
+      "rules": [
+        { "en": "Apple: associating an App Clip with a website.", "ar": "آبل: ربط App Clip بموقع ويب.", "source": "https://developer.apple.com/documentation/appclip/associating-your-app-clip-with-your-website" }
+      ],
+      "sources": ["apps/admin-web/src/app/(protected)/mobile-apps/MobileAppsForm.tsx", "packages/shared-types/src/mobile-apps.ts"]
+    },
+    {
+      "id": "mobile.apple.appAttest",
+      "anchor": "apple-app-attest",
+      "label": { "en": "App Attest", "ar": "App Attest" },
+      "summary": {
+        "en": "When on, the iPhone, iPad and Mac apps prove to the server that they are the genuine signed app before they post. Needs the Team ID and at least one bundle id.",
+        "ar": "عند تشغيله تثبت تطبيقات آيفون وآيباد وماك للخادم أنها التطبيق الأصلي الموقَّع قبل أن تنشر. يحتاج معرّف الفريق ومعرّف حزمة واحدًا على الأقل."
+      },
+      "tipCaution": {
+        "en": "Turn it on only for builds with the App Attest capability, or their proofs fail.",
+        "ar": "شغّله فقط لنسخ فيها قدرة App Attest، وإلا فشل إثباتها."
+      },
+      "what": {
+        "en": "Apple's App Attest lets an app prove it is the unmodified app signed by the Team ID. The apps read this switch from the videos API; when it is on they attest once, then send a proof with comments, posts and reports, and the server accepts the proof in place of the human check. Steps before turning it on: 1. In Xcode, add the App Attest capability to each app target (Signing & Capabilities). 2. Ship those builds. 3. Fill the Team ID and bundle ids, then turn this on.",
+        "ar": "تتيح App Attest من آبل للتطبيق أن يثبت أنه التطبيق غير المعدَّل الموقَّع بمعرّف الفريق. تقرأ التطبيقات هذا المفتاح من واجهة المرئيات، فإذا كان مشغّلًا أثبتت مرة ثم أرسلت إثباتًا مع التعليقات والمنشورات والبلاغات، ويقبل الخادم الإثبات بدل التحقق البشري. الخطوات قبل تشغيله: {#1}. في Xcode أضف قدرة App Attest لكل هدف تطبيق (Signing & Capabilities). {#2}. انشر تلك النسخ. {#3}. املأ معرّف الفريق ومعرّفات الحزم، ثم شغّله."
+      },
+      "changes": {
+        "en": "The videos API reads it within a minute. Nothing is required until a client id is listed under Attestation → Require a proof.",
+        "ar": "تقرأه واجهة المرئيات خلال دقيقة. ولا يُشترط شيء حتى يُدرج معرّف عميل تحت التحقق ← اشتراط الإثبات."
+      },
+      "default": { "en": "Off.", "ar": "متوقف." },
+      "cautions": [
+        { "en": "Off while a client id is required under Attestation: that app can no longer comment, post or report.", "ar": "إيقافه ومعرّف العميل مشروط تحت التحقق يعني أن ذلك التطبيق لا يستطيع التعليق أو النشر أو الإبلاغ." }
+      ],
+      "rules": [
+        { "en": "Apple: establishing your app's integrity with App Attest.", "ar": "آبل: إثبات أصالة التطبيق بـ App Attest.", "source": "https://developer.apple.com/documentation/devicecheck/establishing-your-app-s-integrity" }
+      ],
+      "sources": ["apps/admin-web/src/app/(protected)/mobile-apps/MobileAppsForm.tsx", "apps/api-videos/src/lib/attestation/service.ts"]
+    },
+    {
+      "id": "mobile.apple.appAttestEnvironment",
+      "anchor": "apple-app-attest-environment",
+      "label": { "en": "App Attest environment", "ar": "بيئة App Attest" },
+      "summary": {
+        "en": "Production for TestFlight and App Store builds; Development only while testing builds run from Xcode. The server refuses proofs from the other environment.",
+        "ar": "Production لنسخ TestFlight وApp Store، وDevelopment فقط أثناء اختبار نسخ تُشغَّل من Xcode. ويرفض الخادم إثباتات البيئة الأخرى."
+      },
+      "what": {
+        "en": "Apple issues App Attest keys in one of two environments, and the server checks the key came from the environment chosen here. Apple always uses production for TestFlight and App Store builds; a build run from Xcode uses development unless its entitlement says otherwise.",
+        "ar": "تصدر آبل مفاتيح App Attest في إحدى بيئتين، ويتحقق الخادم أن المفتاح من البيئة المختارة هنا. وتستعمل آبل دائمًا بيئة الإنتاج لنسخ TestFlight وApp Store، أما النسخة المشغَّلة من Xcode فتستعمل بيئة التطوير ما لم تنصّ صلاحيتها على غير ذلك."
+      },
+      "changes": {
+        "en": "The videos API reads it within a minute. Keys made in the other environment are refused from then on, and those apps attest again.",
+        "ar": "تقرأها واجهة المرئيات خلال دقيقة. وتُرفض بعدها المفاتيح المصنوعة في البيئة الأخرى، فتثبت تلك التطبيقات من جديد."
+      },
+      "options": [
+        { "value": "production", "label": { "en": "Production", "ar": "Production" }, "text": { "en": "TestFlight and App Store builds.", "ar": "نسخ TestFlight وApp Store." }, "default": true },
+        { "value": "development", "label": { "en": "Development", "ar": "Development" }, "text": { "en": "Builds run from Xcode, for testing.", "ar": "نسخ تُشغَّل من Xcode، للاختبار." } }
+      ],
+      "cautions": [
+        { "en": "Development on production refuses every proof from store builds.", "ar": "اختيار Development في الإنتاج يرفض كل إثبات من نسخ المتجر." }
+      ],
+      "rules": [
+        { "en": "Apple: the App Attest environment entitlement.", "ar": "آبل: صلاحية بيئة App Attest.", "source": "https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.devicecheck.appattest-environment" }
+      ],
+      "sources": ["apps/admin-web/src/app/(protected)/mobile-apps/MobileAppsForm.tsx", "apps/api-videos/src/lib/attestation/apple.ts"]
+    },
+    {
+      "id": "mobile.android.appRole",
+      "anchor": "android-app-role",
+      "label": { "en": "App (Android)", "ar": "التطبيق (أندرويد)" },
+      "summary": {
+        "en": "Which of the three apps this package is: Viewer opens the site's links; Studio opens Studio links and uses passkeys; Admin uses passkeys only.",
+        "ar": "أيّ التطبيقات الثلاثة هي هذه الحزمة: Viewer يفتح روابط الموقع، وStudio يفتح روابط Studio ويستعمل مفاتيح المرور، وAdmin لمفاتيح المرور فقط."
+      },
+      "what": {
+        "en": "The role decides what assetlinks.json grants the package. Viewer: handle_all_urls (the site's links, and every short link on alummahnow.link). Studio: handle_all_urls and get_login_creds (passkeys). Admin: get_login_creds only.",
+        "ar": "يحدّد الدور ما يمنحه ملف assetlinks.json للحزمة. Viewer: handle_all_urls (روابط الموقع، وكل رابط قصير على alummahnow.link). Studio: handle_all_urls وget_login_creds (مفاتيح المرور). Admin: get_login_creds فقط."
+      },
+      "changes": {
+        "en": "assetlinks.json changes within a few minutes. Android checks it when the app is installed or updated.",
+        "ar": "يتغيّر ملف assetlinks.json خلال دقائق، ويفحصه أندرويد عند تثبيت التطبيق أو تحديثه."
+      },
+      "options": [
+        { "value": "viewer", "label": { "en": "Viewer", "ar": "Viewer" }, "text": { "en": "Opens the site's links and short links.", "ar": "يفتح روابط الموقع والروابط القصيرة." }, "default": true },
+        { "value": "studio", "label": { "en": "Studio", "ar": "Studio" }, "text": { "en": "Opens Studio links and signs in with the site's passkeys.", "ar": "يفتح روابط Studio ويسجّل الدخول بمفاتيح مرور الموقع." } },
+        { "value": "admin", "label": { "en": "Admin", "ar": "Admin" }, "text": { "en": "Signs in with the site's passkeys; opens no links.", "ar": "يسجّل الدخول بمفاتيح مرور الموقع، ولا يفتح روابط." } }
+      ],
+      "cautions": [
+        { "en": "A wrong role sends links to the wrong app, or leaves Studio or Admin without the site's passkeys.", "ar": "الدور الخاطئ يرسل الروابط إلى تطبيق آخر، أو يترك Studio أو Admin بلا مفاتيح مرور الموقع." }
+      ],
+      "rules": [],
+      "sources": ["apps/admin-web/src/app/(protected)/mobile-apps/MobileAppsForm.tsx", "packages/shared-types/src/mobile-apps.ts"]
+    },
+    {
+      "id": "mobile.android.packageName",
+      "anchor": "android-package-name",
+      "label": { "en": "Package name", "ar": "اسم الحزمة" },
+      "summary": {
+        "en": "The Android application id, like net.alummahnow.app. Play Console shows it under the app's name in All apps; it is applicationId in the app's build.gradle.",
+        "ar": "معرّف تطبيق أندرويد، مثل net.alummahnow.app. يعرضه Play Console تحت اسم التطبيق في All apps، وهو applicationId في ملف build.gradle للتطبيق."
+      },
+      "tipCaution": {
+        "en": "A typo leaves the app out of assetlinks.json and makes Play Integrity refuse it.",
+        "ar": "خطأ في الكتابة يُخرج التطبيق من assetlinks.json ويجعل Play Integrity يرفضه."
+      },
+      "what": {
+        "en": "One row per Android app. The defaults are the ids the apps are built with; QA builds end in `.qa`. Steps: 1. Open Play Console → All apps. 2. The package name is the grey line under the app's name (it is also on the app's Dashboard). 3. Copy it exactly. In the source it is applicationId in app/build.gradle.kts.",
+        "ar": "صفّ لكل تطبيق أندرويد. القيم الافتراضية هي المعرّفات التي تُبنى بها التطبيقات، وتنتهي نسخ QA بـ `.qa`. الخطوات: {#1}. افتح Play Console ← All apps. {#2}. اسم الحزمة هو السطر الرمادي تحت اسم التطبيق (وهو أيضًا في Dashboard التطبيق). {#3}. انسخه كما هو. وفي الشيفرة هو applicationId في app/build.gradle.kts."
+      },
+      "changes": {
+        "en": "assetlinks.json changes within a few minutes; Play Integrity reads the list within a minute.",
+        "ar": "يتغيّر ملف assetlinks.json خلال دقائق، ويقرأ Play Integrity القائمة خلال دقيقة."
+      },
+      "default": { "en": "`net.alummahnow.app`, `net.alummahnow.studio` and `net.alummahnow.admin` (QA adds `.qa`).", "ar": "`net.alummahnow.app` و`net.alummahnow.studio` و`net.alummahnow.admin` (وتضيف QA `.qa`)." },
+      "range": { "en": "Up to {#20} packages; each at most once.", "ar": "حتى {#20} حزمة، وكل حزمة مرة واحدة." },
+      "cautions": [
+        { "en": "Removing a package removes its links and passkeys, and Play Integrity then refuses it.", "ar": "حذف حزمة يحذف روابطها ومفاتيح مرورها، ثم يرفضها Play Integrity." }
+      ],
+      "rules": [
+        { "en": "Android: the application id.", "ar": "أندرويد: معرّف التطبيق.", "source": "https://developer.android.com/build/configure-app-module#set-application-id" }
+      ],
+      "sources": ["apps/admin-web/src/app/(protected)/mobile-apps/MobileAppsForm.tsx", "packages/shared-types/src/mobile-apps.ts"]
+    },
+    {
+      "id": "mobile.android.sha256Fingerprints",
+      "anchor": "android-fingerprints",
+      "label": { "en": "SHA-256 signing certificate fingerprints", "ar": "بصمات SHA-256 لشهادات التوقيع" },
+      "summary": {
+        "en": "Play Console → the app → Test and release → App integrity → App signing: copy the SHA-256 of the App signing key certificate, and of the Upload key certificate. One per line.",
+        "ar": "Play Console ← التطبيق ← Test and release ← App integrity ← App signing: انسخ SHA-256 من App signing key certificate، ومن Upload key certificate. واحدة في كل سطر."
+      },
+      "tipCaution": {
+        "en": "No fingerprint: the package is left out, so links open in the browser and passkeys are not offered.",
+        "ar": "بلا بصمة تُترك الحزمة خارج الملف، فتُفتح الروابط في المتصفح ولا تُعرض مفاتيح المرور."
+      },
+      "what": {
+        "en": "Android opens the site's links in an app, and offers the site's passkeys in it, only when assetlinks.json lists the package with the fingerprint of the certificate the installed app is signed with. Play Console shows two: the app signing key certificate (Google signs every copy installed from Play with it) and the upload key certificate (you sign what you upload, and builds installed outside Play, with it). Add both. Steps: 1. Open Play Console and select the app. 2. Open Test and release → App integrity. 3. Open App signing. 4. Under App signing key certificate, copy SHA-256. 5. Under Upload key certificate, copy SHA-256. 6. Paste each on its own line. Colons and lower case are fine; the site stores them as AA:BB:…",
+        "ar": "يفتح أندرويد روابط الموقع في التطبيق، ويعرض فيه مفاتيح مرور الموقع، فقط حين يُدرج ملف assetlinks.json الحزمة مع بصمة الشهادة التي وُقّع بها التطبيق المثبَّت. يعرض Play Console اثنتين: شهادة مفتاح توقيع التطبيق (App signing key certificate، توقّع بها Google كل نسخة تُثبَّت من Play)، وشهادة مفتاح الرفع (Upload key certificate، توقّع بها ما ترفعه والنسخ المثبَّتة من خارج Play). أضف الاثنتين. الخطوات: {#1}. افتح Play Console واختر التطبيق. {#2}. افتح Test and release ← App integrity. {#3}. افتح App signing. {#4}. تحت App signing key certificate انسخ SHA-256. {#5}. تحت Upload key certificate انسخ SHA-256. {#6}. الصق كل واحدة في سطر. لا بأس بالنقطتين الرأسيتين والأحرف الصغيرة، ويحفظها الموقع بصيغة AA:BB:…"
+      },
+      "changes": {
+        "en": "assetlinks.json changes within a few minutes. Android verifies links when the app is installed or updated, so a phone that already has the app may need the next update.",
+        "ar": "يتغيّر ملف assetlinks.json خلال دقائق. ويتحقق أندرويد من الروابط عند تثبيت التطبيق أو تحديثه، فقد يحتاج هاتف فيه التطبيق إلى التحديث التالي."
+      },
+      "default": { "en": "Empty: the package is not listed.", "ar": "فارغ: لا تُدرج الحزمة." },
+      "range": { "en": "Up to {#10} per package; each is {#64} hex digits (SHA-256, never SHA-1).", "ar": "حتى {#10} لكل حزمة، وكل بصمة {#64} خانة ست عشرية (SHA-256، لا SHA-1)." },
+      "cautions": [
+        { "en": "With only the upload key, copies installed from Play do not open links in the app. With only the app signing key, builds you install yourself do not.", "ar": "بمفتاح الرفع وحده لا تفتح النسخ المثبَّتة من Play الروابط في التطبيق، وبمفتاح توقيع التطبيق وحده لا تفتحها النسخ التي تثبّتها بنفسك." },
+        { "en": "A debug build is signed with a debug key: add its SHA-256 (from `./gradlew signingReport`) only on QA.", "ar": "نسخة التصحيح موقَّعة بمفتاح تصحيح، فأضف بصمة SHA-256 الخاصة به (من `./gradlew signingReport`) في QA فقط." }
+      ],
+      "rules": [
+        { "en": "Google Play: Play App Signing, the app signing key and the upload key.", "ar": "Google Play: Play App Signing، ومفتاح توقيع التطبيق ومفتاح الرفع.", "source": "https://support.google.com/googleplay/android-developer/answer/9842756" },
+        { "en": "Android: verifying App Links with assetlinks.json.", "ar": "أندرويد: التحقق من روابط التطبيقات بملف assetlinks.json.", "source": "https://developer.android.com/training/app-links/verify-android-applinks" }
+      ],
+      "sources": ["apps/admin-web/src/app/(protected)/mobile-apps/MobileAppsForm.tsx", "packages/shared-types/src/mobile-apps.ts"]
+    },
+    {
+      "id": "mobile.android.playIntegrity",
+      "anchor": "android-play-integrity",
+      "label": { "en": "Play Integrity", "ar": "Play Integrity" },
+      "summary": {
+        "en": "When on, the Android apps installed from Google Play prove they are the genuine app before they post. Needs the Cloud project number and at least one package.",
+        "ar": "عند تشغيله تثبت تطبيقات أندرويد المثبَّتة من Google Play أنها التطبيق الأصلي قبل أن تنشر. يحتاج رقم مشروع Cloud وحزمة واحدة على الأقل."
+      },
+      "tipCaution": {
+        "en": "Also needs the Google service account key, set on the server by a developer; without it every proof fails.",
+        "ar": "يحتاج أيضًا مفتاح حساب خدمة Google، يضبطه مطوّر على الخادم، ودونه يفشل كل إثبات."
+      },
+      "what": {
+        "en": "The apps ask Google Play for an integrity token and the server decodes it with Google, accepting only a Play-recognised copy of a listed package. Steps before turning it on: 1. In Play Console, open the app → Test and release → App integrity → Play Integrity API, and link a Google Cloud project. 2. In that Google Cloud project, make sure the Play Integrity API is on. 3. Ask a developer to set the service account key secret on the videos API. 4. Enter the project number below, then turn this on.",
+        "ar": "تطلب التطبيقات من Google Play رمز سلامة، ويفكّه الخادم عبر Google، ولا يقبل إلا نسخة يعرفها Play من حزمة مدرجة. الخطوات قبل تشغيله: {#1}. في Play Console افتح التطبيق ← Test and release ← App integrity ← Play Integrity API، واربط مشروع Google Cloud. {#2}. في مشروع Google Cloud ذاك تأكد أن Play Integrity API مفعّل. {#3}. اطلب من مطوّر ضبط سرّ مفتاح حساب الخدمة في واجهة المرئيات. {#4}. أدخل رقم المشروع أدناه، ثم شغّله."
+      },
+      "changes": {
+        "en": "The videos API reads it within a minute. Nothing is required until a client id is listed under Attestation → Require a proof.",
+        "ar": "تقرأه واجهة المرئيات خلال دقيقة. ولا يُشترط شيء حتى يُدرج معرّف عميل تحت التحقق ← اشتراط الإثبات."
+      },
+      "default": { "en": "Off.", "ar": "متوقف." },
+      "cautions": [
+        { "en": "Copies not installed from Google Play (sideloaded or debug builds) never pass.", "ar": "النسخ غير المثبَّتة من Google Play (المثبَّتة يدويًا أو نسخ التصحيح) لا تجتاز أبدًا." }
+      ],
+      "rules": [
+        { "en": "Android: setting up the Play Integrity API.", "ar": "أندرويد: إعداد Play Integrity API.", "source": "https://developer.android.com/google/play/integrity/setup" }
+      ],
+      "sources": ["apps/admin-web/src/app/(protected)/mobile-apps/MobileAppsForm.tsx", "apps/api-videos/src/lib/attestation/android.ts"]
+    },
+    {
+      "id": "mobile.android.cloudProjectNumber",
+      "anchor": "android-cloud-project-number",
+      "label": { "en": "Google Cloud project number", "ar": "رقم مشروع Google Cloud" },
+      "summary": {
+        "en": "The number (digits only, not the project ID) of the Google Cloud project linked in Play Console. Google Cloud console → the project → Dashboard → Project info → Project number.",
+        "ar": "رقم مشروع Google Cloud المربوط في Play Console (أرقام فقط، لا معرّف المشروع). Google Cloud console ← المشروع ← Dashboard ← Project info ← Project number."
+      },
+      "tipCaution": {
+        "en": "A wrong number makes the apps' integrity requests fail, so they send no proof.",
+        "ar": "الرقم الخاطئ يُفشل طلبات السلامة في التطبيقات، فلا ترسل إثباتًا."
+      },
+      "what": {
+        "en": "The apps send it with each Play Integrity request. Steps: 1. In Play Console, open the app → Test and release → App integrity → Play Integrity API and note the linked project. 2. Open console.cloud.google.com and select that project. 3. On the Dashboard, the Project info card shows Project number. 4. Copy the digits. The project ID (a name with hyphens) does not work here.",
+        "ar": "ترسله التطبيقات مع كل طلب Play Integrity. الخطوات: {#1}. في Play Console افتح التطبيق ← Test and release ← App integrity ← Play Integrity API ولاحظ المشروع المربوط. {#2}. افتح console.cloud.google.com واختر ذلك المشروع. {#3}. في Dashboard تعرض بطاقة Project info الحقل Project number. {#4}. انسخ الأرقام. أما معرّف المشروع (اسم فيه شَرطات) فلا يصلح هنا."
+      },
+      "changes": {
+        "en": "The apps read it from the videos API within a minute while Play Integrity is on.",
+        "ar": "تقرؤه التطبيقات من واجهة المرئيات خلال دقيقة ما دام Play Integrity مشغّلًا."
+      },
+      "default": { "en": "Empty.", "ar": "فارغ." },
+      "range": { "en": "{#6} to {#20} digits.", "ar": "من {#6} إلى {#20} رقمًا." },
+      "cautions": [
+        { "en": "Play Integrity cannot be on while this is empty: Save shows the problem.", "ar": "لا يمكن تشغيل Play Integrity وهذا فارغ، ويعرض زر الحفظ المشكلة." }
+      ],
+      "rules": [
+        { "en": "Google Cloud: identifying projects (name, ID and number).", "ar": "Google Cloud: تمييز المشاريع (الاسم والمعرّف والرقم).", "source": "https://cloud.google.com/resource-manager/docs/creating-managing-projects#identifying_projects" }
+      ],
+      "sources": ["apps/admin-web/src/app/(protected)/mobile-apps/MobileAppsForm.tsx", "packages/shared-types/src/mobile-apps.ts"]
+    },
+    {
+      "id": "mobile.attestation.enforceClientIds",
+      "anchor": "attestation-enforce-client-ids",
+      "label": { "en": "Client ids that must send a proof", "ar": "معرّفات العملاء التي يجب أن ترسل إثباتًا" },
+      "summary": {
+        "en": "OAuth client ids of native apps whose comments, posts and reports are refused without an App Attest or Play Integrity proof. Find them in the Auth admin → OAuth Clients.",
+        "ar": "معرّفات عملاء OAuth لتطبيقات أصلية تُرفض تعليقاتها ومنشوراتها وبلاغاتها دون إثبات من App Attest أو Play Integrity. تجدها في إدارة Auth ← OAuth Clients."
+      },
+      "tipCaution": {
+        "en": "Listing an app before its proof works stops everyone using it from commenting, posting or reporting.",
+        "ar": "إدراج تطبيق قبل أن يعمل إثباته يمنع كل من يستعمله من التعليق والنشر والإبلاغ."
+      },
+      "what": {
+        "en": "Each native app signs in with its own OAuth client. A request from a listed client without a valid proof is refused (native_proof_required); unlisted clients may send a proof but need none. Steps: 1. Turn on App Attest or Play Integrity and check the apps send proofs. 2. Open the Auth admin → OAuth Clients and open the native app. 3. Copy its Client ID. 4. Paste it here, one per line.",
+        "ar": "يسجّل كل تطبيق أصلي الدخول بعميل OAuth خاص به. يُرفض طلب العميل المدرج إن خلا من إثبات صالح (native_proof_required)، أما العملاء غير المدرجين فيجوز أن يرسلوا إثباتًا ولا يُشترط. الخطوات: {#1}. شغّل App Attest أو Play Integrity وتأكد أن التطبيقات ترسل الإثبات. {#2}. افتح إدارة Auth ← OAuth Clients وافتح التطبيق الأصلي. {#3}. انسخ Client ID. {#4}. الصقه هنا، واحدًا في كل سطر."
+      },
+      "changes": {
+        "en": "The videos API applies it within a minute, to every account using that app.",
+        "ar": "تطبّقه واجهة المرئيات خلال دقيقة، على كل حساب يستعمل ذلك التطبيق."
+      },
+      "default": { "en": "Empty: proofs are accepted when sent, never required.", "ar": "فارغ: يُقبل الإثبات إن أُرسل، ولا يُشترط." },
+      "range": { "en": "Up to {#20} client ids.", "ar": "حتى {#20} معرّف عميل." },
+      "cautions": [
+        { "en": "Requiring a proof from an app also needs its platform's check on: an iPhone app needs App Attest, an Android app Play Integrity.", "ar": "اشتراط الإثبات من تطبيق يحتاج أيضًا تشغيل فحص منصته: تطبيق آيفون يحتاج App Attest، وتطبيق أندرويد يحتاج Play Integrity." }
+      ],
+      "rules": [],
+      "sources": ["apps/admin-web/src/app/(protected)/mobile-apps/MobileAppsForm.tsx", "apps/api-videos/src/middleware/bot-protection.ts"]
+    }
+  ]
+}
