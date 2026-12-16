@@ -33,7 +33,7 @@ export interface BunnyDeleteMessage {
 	at: string;
 }
 
-type QueueLike = { send(body: unknown, options?: { delaySeconds?: number }): Promise<void> };
+type QueueLike = { send(body: unknown, options?: { delaySeconds?: number }): Promise<unknown> };
 export type BunnyDeleteEnv = Pick<ReaperEnv, 'videos' | 'bunny-stream-key' | 'bunny_stream_library_id'>;
 
 const BunnyDeleteBody = z.object({

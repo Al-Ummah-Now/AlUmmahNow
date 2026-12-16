@@ -22,7 +22,7 @@ import { reportNeedsAction, withStorageRetry, type ErrorReporterEnv, type Search
 import { logger } from '../logger';
 
 export interface JobQueue {
-	send(message: unknown, options?: { delaySeconds?: number }): Promise<void>;
+	send(message: unknown, options?: { delaySeconds?: number }): Promise<unknown>;
 }
 
 export interface JobEnv extends AdminLiveEnv {

@@ -30,7 +30,7 @@ import type { AlertPush, PushApp, PushProviderName, PushProviders, PushTarget } 
 import { alertedUsers, getReviewAlert, readReviewAlertSettings, recordAlertStep, recordReviewerEvent, startReviewAlert, type ReviewAlertRow } from './store';
 
 export interface ReviewAlertQueue {
-  send(message: AlUmmahMessage, options?: { delaySeconds?: number }): Promise<void>;
+  send(message: AlUmmahMessage, options?: { delaySeconds?: number }): Promise<unknown>;
 }
 
 export interface ReviewAlertEnv {
