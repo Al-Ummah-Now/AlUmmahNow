@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect, type Browser, type BrowserContextOptions, type Page } from '@playwright/test';
+import { expect, type Browser, type BrowserContextOptions, type Locator, type Page } from '@playwright/test';
 import { ns, onLocalStack, test } from './builders';
 import { target } from './targets';
 import { apiFetch } from './web-session';
@@ -35,8 +35,11 @@ async function setSwitch(enabled: boolean) {
   `);
 }
 
-async function capture(page: Page, directory: string | undefined, name: string) {
+async function capture(page: Page, directory: string | undefined, name: string, focus?: Locator) {
   if (!directory) return;
+  // A frame shows the page as it settles, never its loading skeletons (lists mark them aria-busy)
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0, { timeout: 30_000 });
+  await focus?.scrollIntoViewIfNeeded();
   for (const colorScheme of ['dark', 'light'] as const) {
     await page.emulateMedia({ colorScheme });
     await expect(page.locator('html')).toHaveClass(new RegExp('(?:^| )' + colorScheme + '(?: |$)'));
@@ -216,7 +219,7 @@ test.describe('Suggested playlists on the local stack', () => {
             const next = row.getByTestId('picker-suggested-video').first();
             await expect(next).toHaveAttribute('data-video-id', videos[3]);
             await expect(next).toHaveAttribute('data-reason', 'next_in_series');
-            await capture(page, shots, `picker-suggested-${locale}-${layout}`);
+            await capture(page, shots, `picker-suggested-${locale}-${layout}`, row);
             // Last pass only: once added, Lesson 4 is in the playlist and no longer suggested
             if (locale === 'ar' && layout === 'phone') {
               await next.click();
