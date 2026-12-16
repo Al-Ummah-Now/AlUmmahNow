@@ -54,7 +54,6 @@ export async function writeCommunityPost(
 	c: WaitUntilContext & { env: WritePostEnv },
 	post: CommunityPost,
 	actor: { userId: string; channelId?: string },
-	options: { skipSocial?: boolean } = {},
 ): Promise<CommunityPost> {
 	const env = c.env;
 	const channelId = post.channelId;
@@ -83,7 +82,6 @@ export async function writeCommunityPost(
 			channelId,
 			actor,
 			timestamp: post.createdAt,
-			...(options.skipSocial ? { skipSocial: true } : {}),
 		});
 	}
 	scanInBackground(c as never, { surface: 'community_post', event: 'create', subjectId: post.id, authorId: actor.userId, channelId, text: communityPostScanText(post) });

@@ -91,6 +91,8 @@ export interface DeliveryRow {
 	created_at: number;
 	updated_at: number;
 	sent_at: number | null;
+	/** JSON PublishProgress: the posts a multi-post delivery already made (migration search 0168) */
+	progress?: string | null;
 }
 
 export interface WebhookRow {
@@ -371,11 +373,23 @@ export async function finishDelivery(
 		.run();
 }
 
-/** Puts a failed or blocked delivery back in the queue (Studio's Retry, the admin's Retry). */
+/** Records the posts a multi-post delivery has made so far (a retry carries on after them). */
+export async function saveDeliveryProgress(env: SocialDbEnv, id: string, progress: unknown, now = Date.now()): Promise<void> {
+	await socialDb(env).prepare('UPDATE social_deliveries SET progress = ?, updated_at = ? WHERE id = ?').bind(JSON.stringify(progress), now, id).run();
+}
+
+/**
+ * Puts a failed or blocked delivery back in the queue (Studio's Retry, the admin's Retry). The posts it already
+ * made stay recorded, so the retry carries on after them; switching its format starts it over.
+ */
 export async function requeueDelivery(env: SocialDbEnv, id: string, patch: { format?: SocialFormat } = {}, now = Date.now()): Promise<boolean> {
+	const format = patch.format ?? null;
 	const r = await socialDb(env)
-		.prepare(`UPDATE social_deliveries SET status = 'queued', attempts = 0, last_error = NULL, format = COALESCE(?, format), updated_at = ? WHERE id = ? AND status IN ('failed', 'blocked')`)
-		.bind(patch.format ?? null, now, id)
+		.prepare(
+			`UPDATE social_deliveries SET status = 'queued', attempts = 0, last_error = NULL, progress = CASE WHEN ? IS NOT NULL AND ? != format THEN NULL ELSE progress END,
+			 format = COALESCE(?, format), updated_at = ? WHERE id = ? AND status IN ('failed', 'blocked')`,
+		)
+		.bind(format, format, format, now, id)
 		.run();
 	return changes(r) > 0;
 }
@@ -513,22 +527,22 @@ export async function readSpend(env: SocialDbEnv, network: SocialNetwork, month 
  * Reserves a paid post's cost against the cap in one conditional write, so parallel deliveries can't overshoot it.
  * Returns false when the post doesn't fit.
  */
-export async function reserveSpend(env: SocialDbEnv, network: SocialNetwork, costMicros: number, capMicros: number, linkPauseMicros: number, month = spendMonth()): Promise<boolean> {
+export async function reserveSpend(env: SocialDbEnv, network: SocialNetwork, costMicros: number, capMicros: number, linkPauseMicros: number, month = spendMonth(), posts = 1): Promise<boolean> {
 	const db = socialDb(env);
 	await db.prepare('INSERT INTO social_spend (month, network, cost_micros, posts) VALUES (?, ?, 0, 0) ON CONFLICT (month, network) DO NOTHING').bind(month, network).run();
 	const limit = Math.min(capMicros, linkPauseMicros);
 	const r = await db
-		.prepare('UPDATE social_spend SET cost_micros = cost_micros + ?, posts = posts + 1 WHERE month = ? AND network = ? AND cost_micros + ? <= ?')
-		.bind(costMicros, month, network, costMicros, limit)
+		.prepare('UPDATE social_spend SET cost_micros = cost_micros + ?, posts = posts + ? WHERE month = ? AND network = ? AND cost_micros + ? <= ?')
+		.bind(costMicros, posts, month, network, costMicros, limit)
 		.run();
 	return changes(r) > 0;
 }
 
-/** Gives a reservation back (the post was not made). */
-export async function releaseSpend(env: SocialDbEnv, network: SocialNetwork, costMicros: number, month = spendMonth()): Promise<void> {
+/** Gives a reservation back (the posts were not made; a thread that stopped part way gives back the rest). */
+export async function releaseSpend(env: SocialDbEnv, network: SocialNetwork, costMicros: number, month = spendMonth(), posts = 1): Promise<void> {
 	await socialDb(env)
-		.prepare('UPDATE social_spend SET cost_micros = MAX(0, cost_micros - ?), posts = MAX(0, posts - 1) WHERE month = ? AND network = ?')
-		.bind(costMicros, month, network)
+		.prepare('UPDATE social_spend SET cost_micros = MAX(0, cost_micros - ?), posts = MAX(0, posts - ?) WHERE month = ? AND network = ?')
+		.bind(costMicros, posts, month, network)
 		.run();
 }
 

@@ -5,6 +5,7 @@
  */
 import {
 	PostStatus,
+	PostType,
 	PostVisibility,
 	isPostHeldByReview,
 	isShort,
@@ -55,8 +56,36 @@ export interface SocialContent {
 	canonicalUrl: Record<SocialLanguage, string>;
 	thumbnailUrl?: string;
 	video?: { url: string; durationSeconds: number; width: number | null; height: number | null };
+	/** A community post's images, in order: its cards (a cards post) or its photos (an image post) */
+	images?: SocialImage[];
+	/** A Quran card whose images for the current Quran copy are still being drawn: try again shortly */
+	imagesPending?: boolean;
 	durationSeconds?: number;
 	publishedAt?: string;
+}
+
+export interface SocialImage {
+	url: string;
+	width: number | null;
+	height: number | null;
+	/** What the image says (a card's text and source), for the networks that take alt text */
+	alt: string | null;
+}
+
+/** The images a post takes to social: its cards in card order, else an image post's photos. */
+export function postImages(post: Pick<CommunityPost, 'type' | 'slides' | 'images'>): SocialImage[] {
+	if (post.slides?.length) {
+		return post.slides
+			.filter((s) => !!s.image?.url)
+			.map((s) => ({
+				url: s.image.url,
+				width: s.image.width ?? null,
+				height: s.image.height ?? null,
+				alt: s.image.alt?.trim() || [s.heading, s.body].filter(Boolean).join('\n\n').trim() || null,
+			}));
+	}
+	if (post.type !== PostType.IMAGE) return [];
+	return (post.images ?? []).filter((i) => !!i.url).map((i) => ({ url: i.url, width: i.width || null, height: i.height || null, alt: i.caption?.trim() || null }));
 }
 
 export function webOrigin(env: Pick<SocialContentEnv, 'VIDEOS_WEB_URL'>): string {
@@ -138,17 +167,29 @@ export async function loadSocialContent(env: SocialContentEnv, channelId: string
 	if (!env.community_posts) return null;
 	const obj = await env.community_posts.get(`posts/${channelId}/${entityId}.json`);
 	if (!obj) return null;
-	const post = (await obj.json()) as CommunityPost;
+	let post = (await obj.json()) as CommunityPost;
 	if (post.status !== PostStatus.PUBLISHED && post.status !== PostStatus.SCHEDULED) return null;
 	if (post.visibility && post.visibility !== PostVisibility.PUBLIC) return null;
 	if (isUpcoming(post) || isPostHeldByReview(post as never) || (post as { isDeleted?: boolean }).isDeleted || (post as { isHidden?: boolean }).isHidden) return null;
+	// A Quran card keeps its verse in Content Sync: its text and the images of the current copy are filled in the way
+	// readers get them (feeds and previews skip it, like the playback lookup)
+	let imagesPending = false;
+	if (post.designedCard?.quran && opts.playable !== false) {
+		const { hydrateDesignedCard } = await import('../cards/publish');
+		post = await hydrateDesignedCard(env as never, post);
+		imagesPending = !post.slides?.length;
+	}
 	const text = (post.content ?? '').trim() || (post as { article?: { title?: string } }).article?.title || '';
+	const images = postImages(post);
+	const thumbnailUrl = post.images?.[0]?.url || images[0]?.url;
 	return {
 		...base,
 		title: both(text.split('\n')[0]!.slice(0, 120)),
 		text,
 		...links(env, (lang) => `${origin}/${lang}/post/${encodeURIComponent(entityId)}`, { kind: 'post', id: entityId }),
-		...(post.images?.[0]?.url ? { thumbnailUrl: post.images[0].url } : {}),
+		...(thumbnailUrl ? { thumbnailUrl } : {}),
+		...(images.length ? { images } : {}),
+		...(imagesPending ? { imagesPending } : {}),
 		publishedAt: post.scheduledAt || post.createdAt,
 	};
 }

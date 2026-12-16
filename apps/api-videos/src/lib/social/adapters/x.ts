@@ -1,9 +1,12 @@
 /**
  * X (spec §5.3, §6.3): OAuth 2.0 with PKCE (confidential client), tokens 2 h with rotating refresh tokens,
  * posts through POST /2/tweets, video through the v2 chunked media upload (5 MB segments, then processing).
- * Pay-per-use: the caller reserves the cost against the admin's cap before calling publish.
+ * Images (a cards post's cards) go through the one-request upload (tweet_image) with their alt text, 4 to a post;
+ * more continue as replies, each a post of its own. Pay-per-use: the caller reserves the cost of every post against
+ * the admin's cap before calling publish.
  */
-import { call, failure, NetworkError, type Adapter, type AdapterContext, type PostRequest, type PostResult, type TokenSet } from './types';
+import { SOCIAL_NETWORK_RULES, planSocialImages } from '@al-ummah/shared-types';
+import { altText, call, downloadImage, failure, imageFileName, NetworkError, publishParts, type Adapter, type AdapterContext, type PostImage, type PostRequest, type PostResult, type TokenSet } from './types';
 
 export const X_AUTHORIZE = 'https://x.com/i/oauth2/authorize';
 export const X_API = 'https://api.x.com';
@@ -124,17 +127,67 @@ async function uploadVideo(ctx: AdapterContext, token: string, video: NonNullabl
 	return id;
 }
 
+/** One image through the one-request upload, then its alt text. */
+async function uploadImage(ctx: AdapterContext, token: string, image: PostImage, index: number): Promise<string> {
+	const rules = SOCIAL_NETWORK_RULES.x;
+	const auth = { Authorization: `Bearer ${token}` };
+	const file = await downloadImage(ctx.fetch, image, index, rules.maxImageBytes, 'X');
+	const form = new FormData();
+	form.append('media_category', 'tweet_image');
+	form.append('media', new Blob([file.bytes], { type: file.type }), imageFileName(index, file.type));
+	const up = await call(ctx.fetch, `${X_API}/2/media/upload`, { method: 'POST', headers: auth, body: form }, 'X', 'image upload');
+	if (!up.ok) throw await failure('X', up, 'image upload');
+	const id = ((await up.json()) as { data?: { id?: string } }).data?.id;
+	if (!id) throw new NetworkError('X image upload: no media id came back', 'retry');
+	const alt = altText(image.alt, rules.maxAltText);
+	if (alt) {
+		const meta = await call(
+			ctx.fetch,
+			`${X_API}/2/media/metadata`,
+			{ method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ id, metadata: { alt_text: { text: alt } } }) },
+			'X',
+			'image alt text',
+		);
+		if (!meta.ok) throw await failure('X', meta, 'image alt text');
+	}
+	return id;
+}
+
+async function createPost(ctx: AdapterContext, token: string, body: Record<string, unknown>): Promise<{ id: string; url: string }> {
+	const res = await call(ctx.fetch, `${X_API}/2/tweets`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, 'X', 'post');
+	if (!res.ok) throw await failure('X', res, 'post');
+	const id = ((await res.json()) as { data: { id: string } }).data.id;
+	return { id, url: `https://x.com/${encodeURIComponent(ctx.account.handle.replace(/^@/, '') || 'i')}/status/${id}` };
+}
+
+/** The post's images 4 to a post: the first carries the text, the rest reply to the one before, in order. */
+async function publishImages(ctx: AdapterContext, token: string, post: PostRequest): Promise<PostResult> {
+	const images = post.images ?? [];
+	const text = post.text.trim();
+	const plan = planSocialImages('x', images.length, { textLength: text.length });
+	const steps = plan.parts.map((p, n) => async (done: Array<{ id: string }>) => {
+		const mediaIds: string[] = [];
+		for (let i = p.first; i < p.first + p.count; i++) mediaIds.push(await uploadImage(ctx, token, images[i]!, i));
+		return createPost(ctx, token, {
+			...(p.withText ? { text } : {}),
+			media: { media_ids: mediaIds },
+			...(n > 0 ? { reply: { in_reply_to_tweet_id: done[n - 1]!.id } } : {}),
+		});
+	});
+	const parts = await publishParts(ctx, steps);
+	return { remoteId: parts[0]!.id, ...(parts[0]!.url ? { url: parts[0]!.url } : {}) };
+}
+
 export const xAdapter: Adapter = {
 	network: 'x',
 	async publish(ctx, post): Promise<PostResult> {
 		const token = ctx.tokens.accessToken;
 		if (!token) throw new NetworkError('X: not connected', 'auth');
+		if (!post.video && post.images?.length) return publishImages(ctx, token, post);
 		const body: Record<string, unknown> = { text: post.text };
 		if (post.video) body.media = { media_ids: [await uploadVideo(ctx, token, post.video)] };
-		const res = await call(ctx.fetch, `${X_API}/2/tweets`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, 'X', 'post');
-		if (!res.ok) throw await failure('X', res, 'post');
-		const id = ((await res.json()) as { data: { id: string } }).data.id;
-		return { remoteId: id, url: `https://x.com/${encodeURIComponent(ctx.account.handle.replace(/^@/, '') || 'i')}/status/${id}` };
+		const { id, url } = await createPost(ctx, token, body);
+		return { remoteId: id, url };
 	},
 };
 

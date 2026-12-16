@@ -8,9 +8,12 @@
 import { useRef, useState } from 'react';
 import {
   SOCIAL_EVENTS,
+  SOCIAL_NETWORK_RULES,
   STUDIO_AR,
   STUDIO_EN,
   defaultTemplate,
+  measureText,
+  planSocialImages,
   renderTemplate,
   templateProblems,
   type SocialAccountView,
@@ -186,6 +189,9 @@ function PostPreview({ event, lang, locale, template, accounts, preview, sampleT
   const composed = target ? previewText(template, event, target, values) : null;
   const text = composed ? composed.text : renderTemplate(template, values);
   const id = `pv-${event}-${lang}`;
+  // The newest post's cards or photos (never a sample's): split as the sender splits them
+  const imageCount = event === 'post' && !fromSample ? (preview?.items.post?.images ?? 0) : 0;
+  const imagePlan = target && imageCount ? planSocialImages(target.network, imageCount, { textLength: measureText(SOCIAL_NETWORK_RULES[target.network], text.trim()) }) : null;
 
   return (
     <div className="rounded-lg border border-border bg-[var(--fanous-color-surface-raised)] p-3" data-testid={`social-preview-${event}-${lang}`} data-network={target?.network ?? ''}>
@@ -232,6 +238,15 @@ function PostPreview({ event, lang, locale, template, accounts, preview, sampleT
           </span>
         ) : null}
       </div>
+      {imagePlan && target ? (
+        // A post with cards or photos: how its images go out on this network, in order
+        <p className="mt-1 text-xs text-[var(--fanous-color-text-secondary)]" data-testid={`social-preview-images-${event}-${lang}`}>
+          <bdi>
+            {fill(target.network === 'telegram' ? p.images.album : p.images.reply, { images: imageCount, parts: imagePlan.parts.map((x) => fill('{n}', { n: x.count }, locale)).join(' + ') }, locale)}
+            {imagePlan.textAfter ? ` ${p.images.textAfter}` : ''}
+          </bdi>
+        </p>
+      ) : null}
       {composed?.cut && target ? (
         <p className="mt-1 text-xs text-[var(--fanous-color-error-text)]" data-testid={`social-preview-cut-${event}-${lang}`}>
           <bdi>{fill(p.cut, { network: s.networks[target.network], full: composed.fullLength, limit: composed.limit }, locale)}</bdi>

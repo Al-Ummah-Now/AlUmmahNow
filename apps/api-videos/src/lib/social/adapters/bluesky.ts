@@ -3,11 +3,14 @@
  * are served by api-videos (/api/social/bluesky/client-metadata.json, /jwks.json) and the token endpoint is
  * called with a private_key_jwt assertion, so sessions last (a public client's end after two weeks). Requests are
  * PAR + PKCE, and every token is DPoP-bound: each session has its own P-256 key, stored encrypted with the tokens.
- * App passwords are never accepted (full account access, no scope).
+ * App passwords are never accepted (full account access, no scope). A post with images (a cards post's cards) embeds
+ * them 4 to a post with their alt text (app.bsky.embed.images, each image at most 1,000,000 bytes); more continue as
+ * replies in a thread, in order.
  */
+import { SOCIAL_NETWORK_RULES, planSocialImages } from '@al-ummah/shared-types';
 import { checkUrl } from '../../link-preview';
 import { base64url, pkceChallenge, randomToken } from '../crypto';
-import { call, download, failure, NetworkError, type Adapter, type AdapterContext, type PostResult, type TokenSet } from './types';
+import { altText, call, download, downloadImage, failure, NetworkError, publishParts, type Adapter, type AdapterContext, type PostRequest, type PostResult, type PublishedPart, type TokenSet } from './types';
 
 export const BLUESKY_SCOPE = 'atproto transition:generic';
 export const BSKY_RESOLVER = 'https://public.api.bsky.app';
@@ -240,12 +243,71 @@ async function uploadBlob(ctx: AdapterContext, nonces: Map<string, string>, byte
 	return ((await res.json()) as { blob: unknown }).blob;
 }
 
+async function createPost(ctx: AdapterContext, nonces: Map<string, string>, record: Record<string, unknown>): Promise<PublishedPart> {
+	const { pds, dpopJwk, accessToken } = ctx.tokens;
+	const res = await dpopFetch(
+		ctx.fetch,
+		dpopJwk!,
+		nonces,
+		`${pds}/xrpc/com.atproto.repo.createRecord`,
+		{ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ repo: ctx.account.remoteId, collection: 'app.bsky.feed.post', record }) },
+		'post',
+		accessToken,
+	);
+	if (!res.ok) throw await failure('Bluesky', res, 'post');
+	const { uri, cid } = (await res.json()) as { uri: string; cid?: string };
+	const rkey = uri.split('/').pop() ?? '';
+	return { id: uri, ...(cid ? { cid } : {}), url: `https://bsky.app/profile/${encodeURIComponent(ctx.account.handle || ctx.account.remoteId)}/post/${encodeURIComponent(rkey)}` };
+}
+
+/** The post's images 4 to a post with alt text: the first carries the text, the rest reply in a thread, in order. */
+async function publishImages(ctx: AdapterContext, nonces: Map<string, string>, post: PostRequest): Promise<PostResult> {
+	const rules = SOCIAL_NETWORK_RULES.bluesky;
+	const images = post.images ?? [];
+	const text = post.text.trim();
+	const plan = planSocialImages('bluesky', images.length, { textLength: text.length });
+	const steps = plan.parts.map((p, n) => async (done: PublishedPart[]) => {
+		const embedded: unknown[] = [];
+		for (let i = p.first; i < p.first + p.count; i++) {
+			const image = images[i]!;
+			const file = await downloadImage(ctx.fetch, image, i, rules.maxImageBytes, 'Bluesky');
+			const blob = await uploadBlob(ctx, nonces, file.bytes, file.type);
+			embedded.push({
+				image: blob,
+				alt: altText(image.alt, rules.maxAltText) ?? '',
+				...(image.width && image.height ? { aspectRatio: { width: image.width, height: image.height } } : {}),
+			});
+		}
+		const record: Record<string, unknown> = {
+			$type: 'app.bsky.feed.post',
+			text: p.withText ? text : '',
+			createdAt: new Date().toISOString(),
+			langs: [post.lang],
+			embed: { $type: 'app.bsky.embed.images', images: embedded },
+		};
+		if (p.withText && post.link) {
+			const facets = utf8Facet(text, post.link);
+			if (facets.length) record.facets = facets;
+		}
+		if (n > 0) {
+			const root = done[0]!;
+			const parent = done[n - 1]!;
+			if (!root.cid || !parent.cid) throw new NetworkError('Bluesky: the thread lost its first post; it cannot be continued', 'fatal');
+			record.reply = { root: { uri: root.id, cid: root.cid }, parent: { uri: parent.id, cid: parent.cid } };
+		}
+		return createPost(ctx, nonces, record);
+	});
+	const parts = await publishParts(ctx, steps);
+	return { remoteId: parts[0]!.id, ...(parts[0]!.url ? { url: parts[0]!.url } : {}) };
+}
+
 export const blueskyAdapter: Adapter = {
 	network: 'bluesky',
 	async publish(ctx, post): Promise<PostResult> {
 		const { pds, dpopJwk, accessToken } = ctx.tokens;
 		if (!pds || !dpopJwk || !accessToken) throw new NetworkError('Bluesky: not connected', 'auth');
 		const nonces = new Map<string, string>();
+		if (!post.video && post.images?.length) return publishImages(ctx, nonces, post);
 		const record: Record<string, unknown> = {
 			$type: 'app.bsky.feed.post',
 			text: post.text,
@@ -279,19 +341,8 @@ export const blueskyAdapter: Adapter = {
 			}
 			record.embed = { $type: 'app.bsky.embed.external', external: { uri: post.link, title: post.card.title.slice(0, 300), description: (post.card.description ?? '').slice(0, 1000), ...(thumb ? { thumb } : {}) } };
 		}
-		const res = await dpopFetch(
-			ctx.fetch,
-			dpopJwk,
-			nonces,
-			`${pds}/xrpc/com.atproto.repo.createRecord`,
-			{ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ repo: ctx.account.remoteId, collection: 'app.bsky.feed.post', record }) },
-			'post',
-			accessToken,
-		);
-		if (!res.ok) throw await failure('Bluesky', res, 'post');
-		const { uri } = (await res.json()) as { uri: string };
-		const rkey = uri.split('/').pop() ?? '';
-		return { remoteId: uri, url: `https://bsky.app/profile/${encodeURIComponent(ctx.account.handle || ctx.account.remoteId)}/post/${encodeURIComponent(rkey)}` };
+		const { id, url } = await createPost(ctx, nonces, record);
+		return { remoteId: id, ...(url ? { url } : {}) };
 	},
 };
 

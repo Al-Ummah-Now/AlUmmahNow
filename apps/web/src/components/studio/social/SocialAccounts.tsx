@@ -10,6 +10,7 @@ import { ExternalLink } from 'lucide-react';
 import {
   SOCIAL_EVENTS,
   SOCIAL_NETWORKS,
+  SOCIAL_NETWORK_RULES,
   formatsFor,
   type SocialAccountView,
   type SocialEvent,
@@ -281,6 +282,20 @@ export function SocialAccounts({ channelId, locale, accounts, networks, onAccoun
                             ))}
                           </ThemedSelectField>
                         </div>
+                      ) : null}
+                      {event === 'post' && rule?.enabled ? (
+                        // How a post's cards or photos go out on this network (shared-types SOCIAL_NETWORK_RULES)
+                        <p className="w-full text-xs text-[var(--fanous-color-text-secondary)]" data-testid="social-rule-post-images">
+                          {fill(
+                            a.imagesNote[account.network],
+                            {
+                              max: SOCIAL_NETWORK_RULES[account.network].maxImages,
+                              caption: SOCIAL_NETWORK_RULES.telegram.maxCaption,
+                              mb: Math.round(SOCIAL_NETWORK_RULES.bluesky.maxImageBytes / 1_000_000),
+                            },
+                            locale,
+                          )}
+                        </p>
                       ) : null}
                       {account.network === 'x' && rule?.enabled && rule.format === 'video' ? (
                         <label className="flex min-h-11 w-full items-center gap-2 text-sm sm:min-h-9">
