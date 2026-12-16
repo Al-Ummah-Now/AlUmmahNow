@@ -1,4 +1,5 @@
 import { syncScholarRef } from './handlers/scholar-refs';
+import { applyAutoHide, isAutoHidePayload, type AutoHideEnv } from './moderation/auto-hide';
 import { warmChannelShareCards } from './handlers/share-card';
 import { notifySubscribersOfPost } from './handlers/post-notify';
 import { AlUmmahMessage, ProcessingResult, MessageType, QueueEnvironment } from './types';
@@ -344,6 +345,13 @@ export class MessageProcessor {
       case MessageType.ArchiveTitlesErase:
         await this.processArchiveTitlesErase(message, env);
         break;
+
+      // Enforced AI hide of spam or a charity scam (moderation/auto-hide.ts); a throw retries, then the DLQ
+      case MessageType.ModerationAutoHide: {
+        if (!isAutoHidePayload(message.payload)) throw new Error('ModerationAutoHide message has an invalid payload');
+        await applyAutoHide(env as unknown as AutoHideEnv, message.payload, this.logger);
+        break;
+      }
 
       // Search index (Story 29.9): content written outside api-videos
       case MessageType.SearchIndexSync:

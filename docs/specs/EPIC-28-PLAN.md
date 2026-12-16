@@ -113,8 +113,19 @@ signals (and the AI's audit rows) older than 12 months. User erasure (story 1.3)
 
 The decision engine refuses `hide` for any category other than `spam` and `charity_scam`, whatever
 the config says (unit-tested). Queue priority = severity × confidence (reach weighting is Phase C).
-"Low trust" in Phase A = account younger than 7 days or no prior approved content; until the trust
-score (28.2) exists, the engine treats every author as *not* low trust, so `charity_scam` can only flag.
+"Low trust" = not a member of the channel the text was written on, **and** an account younger than
+7 days or no prior approved content (a published comment or live chat message), read from the search
+index (`apps/processor/src/moderation/trust.ts`). When it cannot be read the author is *not* low trust,
+so the scam is flagged for a person. The fuller trust score (28.2) can replace this rule later.
+
+**Automatic hide** (enforce mode only): the scan records the `hide` as an AI action (category, score)
+and queues `ModerationAutoHide` on the videos queue (retry, then the DLQ and the admin Errors page with
+Retry). It applies the same reversible hold a reviewer's Hide does: video comments get `status: 'held'`,
+`heldBy: 'moderation'`; live chat messages are removed through api-videos' `/internal/admin/live-moderation`
+as the actor `ai-moderation`. Posts, post comments and video titles cannot be hidden and restored yet, so
+an enforced hide there is a `flag`. A hide that a person has restored or disagreed with is never applied
+by a late retry. The signals list marks these rows "Hidden by AI" with a one-click Restore, and the
+settings page says that only spam and charity scams can be hidden automatically.
 
 ## 4. Kill switch, budget and usage logging
 

@@ -1,0 +1,194 @@
+/**
+ * AI moderation settings (owner 2026-12-15: "the categories list is too long"; "why spam has hide others
+ * dont"): the categories in three folding groups with a summary each, a bulk setter per group, changed
+ * values marked against the defaults, the auto-hide limit explained in en and ar, and the signals list's
+ * one-click Restore of what the AI hid.
+ */
+import './support/next-navigation-stub';
+import { routerCalls } from './support/next-navigation-stub';
+import { after, before, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
+import { renderToStaticMarkup } from 'react-dom/server';
+import * as React from 'react';
+import { DEFAULT_MODERATION_POLICIES, LLAMA_GUARD_CATEGORIES } from '@al-ummah/shared-types';
+import { I18nProvider } from '../src/i18n/I18nProvider';
+import { PolicyGroups } from '../src/app/(protected)/moderation/ai/settings/PolicyGroups';
+import { POLICY_GROUPS, bulkPatches, changedFields, effectivePolicy, summarize, type Policies } from '../src/app/(protected)/moderation/ai/settings/policy-groups';
+import { RestoreButton } from '../src/app/(protected)/moderation/ai/RestoreButton';
+import en from '../src/i18n/messages/en';
+import ar from '../src/i18n/messages/ar';
+
+(globalThis as unknown as { React: unknown }).React = React;
+
+const Provider = I18nProvider as unknown as React.FC<{ locale: string; theme: string; children?: React.ReactNode }>;
+const html = (node: React.ReactElement, locale: 'en' | 'ar' = 'en') => renderToStaticMarkup(React.createElement(Provider, { locale, theme: 'dark' }, node) as never);
+const groups = (props: Partial<React.ComponentProps<typeof PolicyGroups>> = {}) => React.createElement(PolicyGroups, { policies: {}, readOnly: false, onChange: () => undefined, ...props });
+
+describe('policy groups (logic)', () => {
+  it('every category is in exactly one group', () => {
+    const all = POLICY_GROUPS.flatMap((g) => g.categories).sort();
+    assert.deepEqual(all, Object.keys(DEFAULT_MODERATION_POLICIES).sort());
+    assert.deepEqual(POLICY_GROUPS[0]!.categories, Object.keys(LLAMA_GUARD_CATEGORIES));
+  });
+
+  it('a group sums up how many are on, their mode and action, and how many changed', () => {
+    const [safety, , spam] = POLICY_GROUPS;
+    assert.deepEqual(summarize(safety!, {}), { total: 14, on: 14, mode: 'shadow', action: 'flag', changed: 0 });
+    const stored: Policies = { S1: { enabled: false }, S2: { mode: 'enforce' } };
+    assert.deepEqual(summarize(safety!, stored), { total: 14, on: 13, mode: 'mixed', action: 'flag', changed: 2 });
+    assert.deepEqual(summarize(spam!, { spam: { enabled: false }, charity_scam: { enabled: false } }), { total: 2, on: 0, mode: null, action: null, changed: 2 });
+  });
+
+  it('changed means different from the default, whatever was stored', () => {
+    assert.deepEqual(changedFields('spam', effectivePolicy('spam', { spam: { threshold: 0.9, mode: 'shadow' } })), []);
+    assert.deepEqual(changedFields('spam', effectivePolicy('spam', { spam: { threshold: 0.8, mode: 'enforce' } })), ['mode', 'threshold']);
+  });
+
+  it('a bulk hide reaches only the categories that may be hidden', () => {
+    const community = POLICY_GROUPS[1]!;
+    for (const patch of Object.values(bulkPatches(community, { action: 'hide' }))) assert.equal(patch.action, 'flag');
+    assert.deepEqual(bulkPatches(POLICY_GROUPS[2]!, { action: 'hide', mode: 'enforce' }), { spam: { action: 'hide', mode: 'enforce' }, charity_scam: { action: 'hide', mode: 'enforce' } });
+  });
+});
+
+describe('policy groups (rendered)', () => {
+  for (const [locale, m] of [['en', en], ['ar', ar]] as const) {
+    it(`explains why only spam and charity scams can be hidden (${locale})`, () => {
+      const doc = JSDOM.fragment(html(groups(), locale));
+      const explain = doc.querySelector('[data-testid="ai-auto-hide-explain"]')!;
+      assert.ok(explain.textContent!.includes(m.ai.autoHideExplain));
+      // Collapsed by default: three short headers with their summary, no rows
+      const summaries = [...doc.querySelectorAll('[data-testid="ai-policy-group"]')];
+      assert.deepEqual(summaries.map((g) => g.getAttribute('data-group')), ['safety', 'community', 'spam']);
+      assert.ok(summaries.every((g) => !g.hasAttribute('open')));
+      const state = doc.querySelector('[data-group="safety"] [data-testid="ai-policy-group-state"]')!.textContent!;
+      assert.ok(state.includes(m.aiMode.shadow) && state.includes(m.aiAction.flag));
+      if (locale === 'ar') assert.ok(!/[0-9]/.test(state), `Arabic digits: ${state}`);
+    });
+  }
+
+  it('rows show human names with the S-code beside, and Hide only for spam and charity scams', () => {
+    const doc = JSDOM.fragment(html(groups({ initialOpen: ['safety', 'community', 'spam'] })));
+    const row = doc.querySelector('[data-category="S10"]')!;
+    assert.ok(row.textContent!.includes(en.aiCategory.S10) && row.textContent!.includes('S10'));
+    const hideOptions = [...doc.querySelectorAll('[data-testid="ai-policy-action-list"] [role="option"][data-value="hide"]')].map((o) => o.closest('[data-testid="ai-policy-row"]')!.getAttribute('data-category'));
+    assert.deepEqual(hideOptions, ['spam', 'charity_scam']);
+    // Bulk Hide is offered only in the spam group
+    assert.equal(doc.querySelectorAll('[data-testid="ai-bulk-action-list"] [role="option"][data-value="hide"]').length, 1);
+    assert.ok(doc.querySelector('[data-testid="ai-bulk"][data-group="spam"] [data-value="hide"]'));
+  });
+
+  it('a value that differs from the default stands out, shows the default and can be reset', () => {
+    const doc = JSDOM.fragment(html(groups({ policies: { spam: { mode: 'enforce', threshold: 0.95 } }, initialOpen: ['spam'] })));
+    const spam = doc.querySelector('[data-category="spam"]')!;
+    assert.equal(spam.getAttribute('data-changed'), 'true');
+    assert.ok(spam.querySelector('[data-testid="ai-policy-changed"]'));
+    assert.deepEqual([...spam.querySelectorAll('[data-testid="ai-policy-default"]')].map((d) => d.getAttribute('data-field')), ['mode', 'threshold']);
+    assert.ok(spam.querySelector('[data-testid="ai-policy-reset"]'));
+    assert.equal(doc.querySelector('[data-category="charity_scam"]')!.getAttribute('data-changed'), 'false');
+    assert.ok(doc.querySelector('[data-group="spam"] [data-testid="ai-policy-group-changed"]'));
+  });
+
+  it('read only: no bulk setter and no reset', () => {
+    const doc = JSDOM.fragment(html(groups({ readOnly: true, policies: { S1: { enabled: false } }, initialOpen: ['safety'] })));
+    assert.ok(!doc.querySelector('[data-testid="ai-bulk"]') && !doc.querySelector('[data-testid="ai-policy-reset"]'));
+  });
+});
+
+describe('interacting', () => {
+  let dom: JSDOM;
+  before(() => {
+    dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/' });
+    const g = globalThis as Record<string, unknown>;
+    for (const k of ['window', 'document', 'navigator', 'HTMLElement', 'HTMLDetailsElement', 'Node', 'Event', 'MouseEvent', 'KeyboardEvent', 'HTMLInputElement', 'getComputedStyle'])
+      Object.defineProperty(g, k, { value: (dom.window as unknown as Record<string, unknown>)[k], configurable: true, writable: true });
+    g.IS_REACT_ACT_ENVIRONMENT = true;
+  });
+  after(() => dom.window.close());
+
+  async function mount(node: () => React.ReactElement) {
+    const { createRoot } = await import('react-dom/client');
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await React.act(async () => root.render(React.createElement(Provider, { locale: 'en', theme: 'dark' }, node())));
+    const q = (sel: string) => container.querySelector<HTMLElement>(sel);
+    const click = (sel: string) => React.act(async () => void q(sel)!.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true })));
+    return { container, q, click, unmount: () => React.act(async () => root.unmount()) };
+  }
+
+  /** PolicyGroups with the form's state: patches are applied as SettingsForm applies them. */
+  function Stateful({ log }: { log: Record<string, unknown>[] }) {
+    const [policies, setPolicies] = React.useState<Policies>({});
+    return React.createElement(PolicyGroups, {
+      policies,
+      readOnly: false,
+      onChange: (patches) => {
+        log.push(patches);
+        setPolicies((p) => {
+          const next = { ...p };
+          for (const [c, patch] of Object.entries(patches)) next[c] = { ...p[c], ...patch };
+          return next;
+        });
+      },
+    });
+  }
+
+  it('groups expand and collapse, one at a time or all at once', async () => {
+    const r = await mount(() => React.createElement(Stateful, { log: [] }));
+    const isOpen = (key: string) => r.q(`[data-testid="ai-policy-group"][data-group="${key}"]`)!.getAttribute('data-open') === 'true';
+    assert.ok(!isOpen('safety') && !r.q('[data-category="S1"]')?.offsetParent);
+    await r.click('[data-testid="ai-groups-toggle-all"]');
+    assert.ok(isOpen('safety') && isOpen('community') && isOpen('spam'));
+    assert.equal(r.q('[data-testid="ai-groups-toggle-all"]')!.textContent, en.ai.collapseAll);
+    await r.click('[data-testid="ai-groups-toggle-all"]');
+    assert.ok(!isOpen('safety') && !isOpen('spam'));
+    // One group by its header
+    await React.act(async () => {
+      const details = r.q('[data-group="spam"]') as HTMLDetailsElement;
+      details.open = true;
+      details.dispatchEvent(new dom.window.Event('toggle'));
+    });
+    assert.ok(isOpen('spam') && !isOpen('safety'));
+    await r.unmount();
+  });
+
+  it('the bulk setter changes every category of the group and the summary follows', async () => {
+    const log: Record<string, unknown>[] = [];
+    const r = await mount(() => React.createElement(Stateful, { log }));
+    await r.click('[data-testid="ai-groups-toggle-all"]');
+    await r.click('[data-testid="ai-bulk"][data-group="safety"] [data-testid="ai-bulk-mode-list"] [role="option"][data-value="enforce"]');
+    assert.equal(log.length, 1);
+    assert.deepEqual(Object.keys(log[0]!), Object.keys(LLAMA_GUARD_CATEGORIES));
+    assert.ok(Object.values(log[0]!).every((p) => (p as { mode: string }).mode === 'enforce'));
+    const state = r.q('[data-group="safety"] [data-testid="ai-policy-group-state"]')!.textContent!;
+    assert.ok(state.includes(en.aiMode.enforce), state);
+    assert.ok(r.q('[data-group="safety"] [data-testid="ai-policy-group-changed"]')!.textContent!.includes('14'));
+    // Turning the group off
+    await r.click('[data-testid="ai-bulk"][data-group="community"] [data-testid="ai-bulk-enabled-list"] [role="option"][data-value="off"]');
+    assert.equal(r.q('[data-group="community"] [data-testid="ai-policy-group-state"]')!.textContent, en.ai.groupAllOff);
+    // Reset puts a category back to its default
+    await r.click('[data-category="S1"] [data-testid="ai-policy-reset"]');
+    assert.equal(r.q('[data-category="S1"]')!.getAttribute('data-changed'), 'false');
+    await r.unmount();
+  });
+
+  it('Restore shows the hidden item again in one click', async () => {
+    const calls: string[] = [];
+    routerCalls.splice(0);
+    const r = await mount(() => React.createElement(RestoreButton, { signalId: 'sig_12345678', restoreItem: async (id: string) => (calls.push(id), { ok: true }) }));
+    await r.click('[data-testid="ai-row-restore"]');
+    assert.deepEqual(calls, ['sig_12345678']);
+    assert.ok(r.q('[data-testid="ai-row-restored"]')!.textContent!.includes(en.ai.restoredRow));
+    assert.ok(routerCalls.includes('refresh'));
+    await r.unmount();
+  });
+
+  it('a failed Restore says so and can be tried again', async () => {
+    const r = await mount(() => React.createElement(RestoreButton, { signalId: 'sig_1', restoreItem: async () => ({ ok: false, status: 500 }) }));
+    await r.click('[data-testid="ai-row-restore"]');
+    assert.ok(r.container.textContent!.includes(en.ai.actionFailed) && r.q('[data-testid="ai-row-restore"]'));
+    await r.unmount();
+  });
+});

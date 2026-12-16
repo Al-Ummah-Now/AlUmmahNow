@@ -11,6 +11,7 @@ import { Select } from '@/components/select/Select';
 import { LocalTime } from '@/components/LocalTime';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
+import { RestoreAction } from './RestoreAction';
 export const dynamic = 'force-dynamic';
 
 const PAGE_SIZE = 25;
@@ -138,6 +139,7 @@ export default async function AiModerationPage({ searchParams }: PageProps) {
         {select('surface', t('ai.filterSurface'), surface, SURFACES, 'aiSurface')}
         <button type="submit" className={primaryButtonClass}>{t('ai.applyFilters')}</button>
         <Link href="/moderation/ai" className={linkClass}>{t('ai.clearFilters')}</Link>
+        <Link href="/moderation/ai?review_status=any&decision=hide" className={linkClass} data-testid="ai-filter-auto-hidden">{t('ai.autoHiddenFilter')}</Link>
       </form>
 
       <p className="text-sm text-fg-subtle mb-3">{t('ai.shadowHint')}</p>
@@ -170,7 +172,13 @@ export default async function AiModerationPage({ searchParams }: PageProps) {
                   <td className="px-4 py-3 text-fg">{s.top_category ? translateDynamic(t, 'aiCategory', s.top_category) : '—'}</td>
                   <td className="px-4 py-3 text-fg-muted" dir="ltr">{s.top_score === null ? '—' : formatFixed(locale, s.top_score, 2)}</td>
                   <td className="px-4 py-3 text-fg-muted">
-                    {translateDynamic(t, 'aiDecision', s.decision)}
+                    {s.decision === 'hide' ? (
+                      <Tip help="moderation.ai-auto-hidden" className="font-medium text-fg" data-testid="ai-row-auto-hidden">
+                        {t('ai.autoHidden')}
+                      </Tip>
+                    ) : (
+                      translateDynamic(t, 'aiDecision', s.decision)
+                    )}
                     {s.skip_reason && <span className="block text-xs text-fg-subtle">{translateDynamic(t, 'aiSkip', s.skip_reason)}</span>}
                   </td>
                   <td className="px-4 py-3 text-fg-muted">{s.language ? translateDynamic(t, 'aiLanguage', s.language) : '—'}</td>
@@ -180,9 +188,13 @@ export default async function AiModerationPage({ searchParams }: PageProps) {
                     <LocalTime value={s.created_at} withTime />
                   </td>
                   <td className="px-4 py-3">
-                    <Link href={`/moderation/ai/${encodeURIComponent(s.id)}`} className={linkClass} aria-label={t('ai.viewSignal', { id: s.id.slice(0, 8) })}>
-                      {t('ai.view')}
-                    </Link>
+                    <span className="flex flex-wrap items-center gap-3">
+                      <Link href={`/moderation/ai/${encodeURIComponent(s.id)}`} className={linkClass} aria-label={t('ai.viewSignal', { id: s.id.slice(0, 8) })}>
+                        {t('ai.view')}
+                      </Link>
+                      {/* What the AI hid by itself: one click shows it again (spec M2, reversible) */}
+                      {s.decision === 'hide' && s.handled_action !== 'restore' && <RestoreAction signalId={s.id} />}
+                    </span>
                   </td>
                 </tr>
               ))}
