@@ -14,7 +14,7 @@ router.get('/', async (c) => c.json({ success: true, result: await readQafSettin
 router.put('/', async (c) => {
   const body = await c.req.json().catch(() => null);
   const result = await saveQafSettings(c.env, body);
-  if (body.key !== undefined) {
+  if (body !== null && typeof body === 'object' && 'key' in body && body.key !== undefined) {
     resolveNeedsAction(c.env, c.executionCtx, [qafActionKey('invalid_keys'), qafActionKey('week')]);
   }
   return c.json({ success: true, result });

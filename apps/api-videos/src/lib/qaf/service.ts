@@ -66,7 +66,7 @@ export async function readQafSettings(env: QafEnv): Promise<QafSettings> {
   };
 }
 
-export async function saveQafSettings(env: QafEnv, input: z.input<typeof qafSettingsPatch>): Promise<QafSettings> {
+export async function saveQafSettings(env: QafEnv, input: unknown): Promise<QafSettings> {
   const body = qafSettingsPatch.safeParse(input);
   if (!body.success) throw new QafError(400, 'invalid_request');
   const { key, userMinute, globalMinute, userWeek, globalWeek } = body.data;
