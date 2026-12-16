@@ -6,7 +6,9 @@
  * Links to other help pages carry data-help-id/data-help-anchor: the panel opens them in place, the
  * article follows them. External links open in a new tab and say so to screen readers.
  */
+import { Fragment } from 'react';
 import Link from '@/components/AppLink';
+import { isolateLatin } from './bidi';
 import { formatNumber } from '@/i18n/translate';
 import type { Locale } from '@/i18n/config';
 import type { AdminHelpKind, AdminHelpTipKind } from '@al-ummah/shared-types';
@@ -57,7 +59,8 @@ function Text({ nodes, props }: { nodes: HelpText[]; props: HelpContentProps }) 
   return (
     <>
       {nodes.map((n, i) => {
-        if (typeof n === 'string') return n;
+        // Arabic articles: each Latin run (SHA-256, a console name) is an unbroken left-to-right isolate (bidi.tsx)
+        if (typeof n === 'string') return props.locale === 'ar' ? <Fragment key={i}>{isolateLatin(n, true)}</Fragment> : n;
         switch (n.t) {
           case 'b':
             return <strong key={i} className="font-semibold"><Text nodes={n.c} props={props} /></strong>;

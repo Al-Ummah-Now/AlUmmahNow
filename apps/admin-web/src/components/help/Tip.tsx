@@ -18,6 +18,7 @@
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useLanguage } from '@/i18n/I18nProvider';
+import { isolateLatin } from './bidi';
 import { helpHref, helpText, type HelpId } from '@/lib/help/ids';
 import { bubblePlacement, nextMarkIndex, nextTipMode, type TipEvent, type TipMode } from './tip-model';
 
@@ -176,9 +177,9 @@ function Bubble({
       className="aun-help-pop aun-tip-pop"
       data-testid={testId}
     >
-      {title && <span className="aun-help-title" id={`${id}-title`}>{title}</span>}
+      {title && <span className="aun-help-title" id={`${id}-title`}>{isolateLatin(title)}</span>}
       <span className="aun-help-text" id={`${id}-text`}>
-        {text && <span className="block">{text}</span>}
+        {text && <span className="block">{isolateLatin(text)}</span>}
         {detail?.map((line, i) => (
           <span key={i} className="aun-tip-detail" data-testid="tip-detail">{line}</span>
         ))}

@@ -22,6 +22,7 @@ import { useLanguage } from '@/i18n/I18nProvider';
 import { logger } from '@/lib/logger-client';
 import { useHelpTip } from './HelpTips';
 import { RichText, plainText } from './RichText';
+import { isolateLatin } from './bidi';
 
 const OPEN_EVENT = 'aun-help-open';
 const PREVIEW_DELAY_MS = 400;
@@ -198,7 +199,7 @@ export function HelpTip({ id, className = '', context }: { id: string; className
         data-testid="help-tip-popover"
       >
         <p className="aun-help-title" id={titleId}>
-          {tip.label}
+          {isolateLatin(tip.label)}
         </p>
         <p className="aun-help-text" id={textId}>
           <RichText text={tip.summary} />
