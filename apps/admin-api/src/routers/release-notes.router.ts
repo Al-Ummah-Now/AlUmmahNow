@@ -25,7 +25,7 @@ function failureKind(reason: string | null) {
   if (!reason) return 'unknown';
   if (/HTTP (?:403|429)/i.test(reason)) return 'rateLimit';
   if (/HTTP|network|fetch|timeout/i.test(reason)) return 'upstream';
-  if (/asset|schema|invalid/i.test(reason)) return 'invalidNotes';
+  if (/asset|schema|invalid|validate/i.test(reason)) return 'invalidNotes';
   if (/queue/i.test(reason)) return 'queue';
   return 'unknown';
 }

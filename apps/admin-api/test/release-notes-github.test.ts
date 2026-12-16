@@ -9,6 +9,8 @@ import legacy from '../src/lib/release-notes-legacy';
 import { consumeReleaseNotes, requestReleaseScan, retryReleaseJob } from '../src/lib/release-notes-index';
 import { GitHubLimitError, releaseFetch, releaseSubjects, releaseText } from '../src/lib/release-notes-source';
 import { consumeErrorQueue, type ErrorIngestMessage } from '../src/endpoints/errors/ErrorsIngest';
+import { RELEASE_ATTEMPTS_SQL } from '../../../scripts/ops/prod-errors';
+import { safeReleaseReason } from '../src/lib/release-notes-reason';
 import { sqliteD1 } from './d1-sqlite';
 
 type Env = Parameters<typeof consumeReleaseNotes>[1];
@@ -191,7 +193,7 @@ test('a rate limit waits for GitHub instead of using up the retries in minutes',
   assert.deepEqual(await scan(), { delaySeconds: 3000 });
   const waiting = await job('scan');
   assert.equal(waiting?.state, 'retrying');
-  assert.equal(waiting?.reason, 'GitHub returned HTTP 403');
+  assert.equal(waiting?.reason, 'fetch HTTP 403');
   assert.equal(waiting?.retry_at, new Date(NOW + 3000_000).toISOString());
   assert.equal(calls.length, 1, 'the scan stops at the first refusal');
 
@@ -294,4 +296,38 @@ test('requests to GitHub carry no credentials', async () => {
   answer = (_url, init) => { headers = new Headers(init?.headers); return new Response(''); };
   await releaseFetch(`${org}/AlUmmahNow/releases.atom`);
   assert.equal(headers?.get('authorization'), null);
+});
+
+test('the DLQ alert reports the classification of each failed attempt', async () => {
+  answer = () => limited({}, 429);
+  await scan();
+  const work = { id: 'scan', revision: (await job('scan'))!.revision };
+  answer = () => { throw new TypeError('private fixture detail'); };
+  await deliver(work, 2);
+  await deliver(work, 1, QUEUE + '-dlq');
+  await consumeErrorQueue({ queue: 'al-ummah-now-errors', messages: [{ id: '1', body: ingested[0], attempts: 1, ack() {}, retry() { assert.fail(); } }] } as never, env);
+  const action = await db.prepare('SELECT detail FROM error_actions').first<{ detail: string }>();
+  assert.match(action!.detail, /1 fetch HTTP 429.*2 fetch TypeError/);
+  assert.doesNotMatch(action!.detail, /private fixture detail/);
+  assert.equal((await db.prepare('SELECT message FROM error_events').first())?.message, action!.detail);
+  const group = await db.prepare('SELECT id FROM error_groups').first<{ id: string }>();
+  const attempts = await db.prepare(RELEASE_ATTEMPTS_SQL).bind(group!.id, new Date(NOW - 1000).toISOString()).all<{ reason: string }>();
+  assert.deepEqual(attempts.results.map(r => safeReleaseReason(r.reason)), ['fetch TypeError', 'fetch HTTP 429']);
+  assert.equal(safeReleaseReason('GitHub returned HTTP 502'), 'fetch HTTP 502');
+  assert.equal(safeReleaseReason('private fixture detail'), 'unclassified Error');
+});
+
+test('asset reads and invalid JSON have distinct safe job reasons', async () => {
+  const id = 'AlUmmahNow:v1';
+  await addJob(id, 'queued', new Date(NOW).toISOString());
+  const work = { id, revision: 'legacy' };
+  answer = () => new Response(null, { status: 502 });
+  await deliver(work);
+  assert.equal((await job(id))?.reason, 'assets HTTP 502');
+  answer = () => new Response('private fixture detail');
+  await deliver(work, 2);
+  assert.equal((await job(id))?.reason, 'validate SyntaxError');
+  answer = () => Response.json({});
+  await deliver(work, 3);
+  assert.equal((await job(id))?.reason, 'validate ZodError');
 });

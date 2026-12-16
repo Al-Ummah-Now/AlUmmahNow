@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { ALL_SQL, ERROR_REF_SQL, RECENT_REFS_SQL, REPORTS_D1, adminWebRefsLine, errorRefLookupLine, originLine, scriptsFor, topFrames, uaFamily } from '../prod-errors.ts';
+import { ALL_SQL, LATEST_EVENT_SQL, ERROR_REF_SQL, RECENT_REFS_SQL, REPORTS_D1, adminWebRefsLine, errorRefLookupLine, originLine, scriptsFor, topFrames, uaFamily } from '../prod-errors.ts';
 import { pathOf } from '../restricted.ts';
 
 test('every statement is a bounded SELECT on indexed columns, no LIKE', () => {
@@ -68,6 +68,22 @@ test('a stored Delivery boundary reference is searchable in the sealed report wi
 		assert.equal(errorRefLookupLine(match.get('ERR-P5J8-RT66', 'stage')), null);
 		db.exec("UPDATE error_groups SET route = '/api/csam/private'");
 		assert.equal(errorRefLookupLine(match.get('ERR-P5J8-RT66', 'production')), null);
+	} finally {
+		db.close();
+	}
+});
+
+test('the sealed report reads the upstream hop from the stored import error sample', () => {
+	const db = new DatabaseSync(':memory:');
+	try {
+		db.exec(readFileSync(new URL('../../../apps/admin-api/migrations.schema.snapshot.sql', import.meta.url), 'utf8'));
+		db.exec("PRAGMA foreign_keys = OFF");
+		db.prepare(`INSERT INTO error_events (id, group_id, ref, kind, occurred_at, received_at, message, route, status, context_json)
+			VALUES ('sample', 'group', 'ref', 'http', 'now', 'now', 'HTTP 503', '/api/admin/import/items/item', 503, ?)`)
+			.run(JSON.stringify({ upstream: { service: 'r2', status: 503 } }));
+		const row = db.prepare(LATEST_EVENT_SQL).get('group');
+		assert.equal(row?.import_hop, 'r2');
+		assert.equal(row?.upstream_status, 503);
 	} finally {
 		db.close();
 	}

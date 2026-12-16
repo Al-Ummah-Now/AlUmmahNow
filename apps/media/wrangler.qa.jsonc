@@ -4,7 +4,7 @@
   "name": "al-ummah-now-media-qa",
   "main": "src/index.ts",
   "compatibility_date": "2025-10-01",
-  "compatibility_flags": ["nodejs_compat", "enable_ctx_exports"],
+  "compatibility_flags": ["nodejs_compat", "enable_ctx_exports", "enable_request_signal"],
   "workers_dev": false,
   "preview_urls": false,
   // Logging policy (docs/operations/logging.md): every invocation kept, no invocation log, LOG_LEVEL warn
