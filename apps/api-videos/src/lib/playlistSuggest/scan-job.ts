@@ -110,6 +110,9 @@ async function backfillStep(env: SuggestScanEnv, channelId: string, params: Reco
   return { done: false, params: { channelId, phase: 'playlists', full: true }, result: { processed: next } };
 }
 
+/** How long the playlists step waits for an incomplete playlist ownership index. */
+export const INDEX_WAIT_SECONDS = 15;
+
 async function playlistsStep(env: SuggestScanEnv, channelId: string, params: Record<string, unknown>, processed: number): Promise<JobOutcome> {
   const db = env.SEARCH_DB;
   let ids: string[];
@@ -117,7 +120,9 @@ async function playlistsStep(env: SuggestScanEnv, channelId: string, params: Rec
     ids = await channelPlaylistIds(env, channelId);
   } catch (error) {
     if (error instanceof PlaylistIndexIncomplete) {
-      return { done: false, params, result: { processed }, delaySeconds: 300, note: 'Waiting for the playlist index rebuild' };
+      // The read above queued the rebuild, which takes seconds on a channel's playlists: look again soon,
+      // so a "Find suggestions" on a fresh index doesn't sit five minutes behind it
+      return { done: false, params, result: { processed }, delaySeconds: INDEX_WAIT_SECONDS, note: 'Waiting for the playlist index rebuild' };
     }
     throw error;
   }
