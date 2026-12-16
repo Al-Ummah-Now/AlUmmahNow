@@ -4,6 +4,6 @@
 import { setAiSignalVisibility } from '@/lib/api/admin';
 import { RestoreButton } from './RestoreButton';
 
-export function RestoreAction({ signalId }: { signalId: string }) {
-  return <RestoreButton signalId={signalId} restoreItem={(id) => setAiSignalVisibility(id, false)} />;
+export function RestoreAction({ signalId, fullWidth }: { signalId: string; fullWidth?: boolean }) {
+  return <RestoreButton signalId={signalId} restoreItem={(id) => setAiSignalVisibility(id, false)} fullWidth={fullWidth} />;
 }
