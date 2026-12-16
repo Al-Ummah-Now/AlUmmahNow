@@ -235,6 +235,30 @@ export const loadPublicVideoResult = cache((videoId: string): Promise<AnonymousR
 export const loadPublicPlaylistResult = cache((playlistId: string): Promise<AnonymousResult<unknown>> =>
   anonymousGetResult<unknown>(`/api/playlists/${encodeURIComponent(playlistId)}`));
 
+/** The public facts of a live stream a link preview needs (wiki AUN-SOCIAL: the live page's share card). */
+export interface PublicLiveStream {
+  id: string;
+  title: string;
+  channelId: string | null;
+  status: string | null;
+}
+
+/**
+ * A live stream as anyone sees it (GET /api/live-streams/:id, anonymous: private, test and cancelled
+ * streams are 404 there), per request memoised; null when it is not public or the API does not answer.
+ */
+export const loadPublicLiveStream = cache(async (streamId: string): Promise<PublicLiveStream | null> => {
+  const data = await anonymousGet<{ result?: { stream?: Record<string, unknown> } }>(`/api/live-streams/${encodeURIComponent(streamId)}`);
+  const stream = data?.result?.stream;
+  if (!stream || typeof stream.id !== 'string') return null;
+  return {
+    id: stream.id,
+    title: typeof stream.title === 'string' ? stream.title : '',
+    channelId: typeof stream.channelId === 'string' && stream.channelId ? stream.channelId : null,
+    status: typeof stream.status === 'string' ? stream.status : null,
+  };
+});
+
 /** Per-request memoised: metadata and page share one API call. */
 export const loadPublicVideo = cache(async (videoId: string): Promise<EmbedVideo | null> =>
   toEmbedVideo((await loadPublicVideoResult(videoId)).data as ApiVideo | null));
