@@ -16,7 +16,7 @@
  * Body: { events?: [...] (≤ 20), resolved?: [{ key }] }, at most 64 KB.
  * Without a queue binding (local dev) the batch is written inline.
  */
-import { publishAdminLive } from '@al-ummah/shared-types';
+import { publishAdminLive, type AdminLiveEnv } from '@al-ummah/shared-types';
 import { errorLiveEvents } from '../../lib/admin-live';
 import type { Context } from 'hono';
 import { ACTION_KEY, ACTION_VERSION, ERROR_LIMITS, USER_ID, buildServerEvent, originOf, normalizeRouteForOrigin, requestOriginFor, type RequestOrigin, parseUserAgent, scrubEvent, type ErrorApp, type ErrorEventInput, type StackFrame } from '@al-ummah/shared-types';
@@ -26,6 +26,9 @@ import { allowClientEvents, ingestErrorEvents, resolveActionItems, type IngestOu
 import { addAdminNotifications, type NotificationInput } from '../../lib/admin-notifications';
 import { symbolicateFrames } from '../../lib/sourcemaps';
 import { logger } from '../../lib/logger';
+import type { SafetyMailEnv } from '../../lib/moderation/safetyMail';
+
+export type ErrorIngestEnv = SafetyMailEnv & AdminLiveEnv & Pick<AdminBindings, 'ERRORS_QUEUE' | 'SOURCEMAPS'>;
 
 const BROWSER_APPS: readonly ErrorApp[] = ['web', 'admin-web'];
 /** A browser event may fold at most this many repeats into one report */
@@ -115,14 +118,14 @@ async function resolveKey(binding: AdminBindings['INTERNAL_API_KEY']): Promise<s
 }
 
 /** Symbolicator for browser events when the release's source maps are in R2. */
-export function symbolicatorFor(env: AdminBindings) {
+export function symbolicatorFor(env: Pick<AdminBindings, 'SOURCEMAPS'>) {
   if (!env.SOURCEMAPS) return undefined;
   return (e: ErrorEventInput, frames: StackFrame[]) =>
     e.app === 'web' || e.app === 'admin-web' ? symbolicateFrames(env.SOURCEMAPS, e.app, e.release, frames) : Promise.resolve(null);
 }
 
 /** Writes one queued batch to D1 and sends the alerts it earned. Throws on D1 failure (the queue retries). */
-export async function processIngestMessage(env: AdminBindings, msg: ErrorIngestMessage): Promise<IngestOutcome> {
+export async function processIngestMessage(env: ErrorIngestEnv, msg: ErrorIngestMessage): Promise<IngestOutcome> {
   const now = new Date();
   const environment = env.ENVIRONMENT || 'development';
   const ua = parseUserAgent(msg.userAgent);
@@ -148,7 +151,7 @@ export async function processIngestMessage(env: AdminBindings, msg: ErrorIngestM
   await addAdminNotifications(env, notifications, now);
   if (outcome.safety.length) {
     const { sendSafetyAlerts } = await import('../../lib/moderation/safetyMail');
-    await sendSafetyAlerts(env as never, outcome.safety, now);
+    await sendSafetyAlerts(env, outcome.safety, now);
   }
   // Open Errors pages refresh (never throws; a queue consumer has no waitUntil, so it is awaited, 3 s at most)
   const live = errorLiveEvents(outcome, msg.resolved.length);
@@ -157,7 +160,7 @@ export async function processIngestMessage(env: AdminBindings, msg: ErrorIngestM
 }
 
 /** Queues the batch, or writes it inline when no queue is bound (local dev, tests). */
-export async function enqueueIngest(env: AdminBindings, msg: ErrorIngestMessage): Promise<'queued' | 'written'> {
+export async function enqueueIngest(env: ErrorIngestEnv, msg: ErrorIngestMessage): Promise<'queued' | 'written'> {
   if (env.ERRORS_QUEUE) {
     await env.ERRORS_QUEUE.send(msg, { contentType: 'json' });
     return 'queued';
@@ -327,6 +330,6 @@ export function reportAdminApiError(
 }
 
 /** Queues events admin-api itself produced (its own errors, contact delivery failures). */
-export async function ingestAndAlert(env: AdminBindings, events: ErrorEventInput[]): Promise<void> {
+export async function ingestAndAlert(env: ErrorIngestEnv, events: ErrorEventInput[]): Promise<void> {
   await enqueueIngest(env, { v: 1, events, resolved: [], trustedRetry: true, receivedAt: new Date().toISOString() });
 }

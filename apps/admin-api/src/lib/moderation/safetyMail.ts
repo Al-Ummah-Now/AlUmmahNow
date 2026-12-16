@@ -12,7 +12,7 @@ import type { AccountEmailContact } from '@al-ummah/shared-types';
 import type { AdminBindings } from '../../base/types';
 import { listActiveStaff } from '../admin-staff';
 import { callVideos, VideosError, type VideosClientEnv } from '../content/videosClient';
-import { sendContactEmail, type RenderedEmail } from '../contact-email';
+import { sendContactEmail, type MailerEnv, type RenderedEmail } from '../contact-email';
 import type { QueueMessageLike } from '../contact-mail-queue';
 import { renderEmail, type EmailLocale } from '../email/layout';
 import { bumpRate, recordAlert } from '../errors-store';
@@ -43,7 +43,7 @@ export interface SafetyMailJob {
   path: string;
 }
 
-export type SafetyMailEnv = AdminBindings & VideosClientEnv;
+export type SafetyMailEnv = Pick<AdminBindings, 'REPORTS_DB' | 'CONTACT_MAIL_QUEUE' | 'ADMIN_WEB_URL'> & VideosClientEnv & MailerEnv;
 
 export const isSafetyMailJob = (body: unknown): body is SafetyMailJob => (body as { kind?: unknown } | null | undefined)?.kind === 'safety_alert';
 
@@ -142,7 +142,7 @@ export async function processSafetyMailJob(env: SafetyMailEnv, msg: QueueMessage
         const to = contact?.email?.trim();
         if (!to || !to.includes('@')) continue;
         const email = renderSafetyEmail({ to, locale: contact!.locale === 'ar' ? 'ar' : 'en', topic: job.topic, path: job.path, adminUrl: env.ADMIN_WEB_URL });
-        const result = await sendContactEmail(env as never, email, { idempotencyKey: `safety-alert-${job.id}-${person.user_id}`, fetchImpl: opts.fetchImpl });
+        const result = await sendContactEmail(env, email, { idempotencyKey: `safety-alert-${job.id}-${person.user_id}`, fetchImpl: opts.fetchImpl });
         if (result.status !== 'failed') sent++;
         else if (result.retryable) later++;
         else refused++;

@@ -25,6 +25,7 @@
  */
 import { newErrorRef, purgeCutoff, scrubEvent, type AdminChannelDetail, type AdminJob, type AdminJobStatus } from '@al-ummah/shared-types';
 import type { AdminBindings } from '../base/types';
+import type { ErrorIngestEnv } from '../endpoints/errors/ErrorsIngest';
 import { auditKey, writeAudit } from './content/audit';
 import { callVideos, VideosError, type VideosClientEnv } from './content/videosClient';
 import { AuthInviteClient, INVITE_RETENTION_DAYS, type InviteChannel, type InviteQueueEnv, type InviteRow } from './invites';
@@ -40,7 +41,7 @@ export interface VideosErase {
 /** How long auth may still hold an invite past the cutoff before the admin is told (its cleanup runs hourly). */
 export const AUTH_GRACE_MS = 2 * 24 * 60 * 60 * 1000;
 
-export type InviteEraseEnv = Pick<AdminBindings, 'REPORTS_DB'> & VideosClientEnv & InviteQueueEnv & { ENVIRONMENT?: string };
+export type InviteEraseEnv = InviteQueueEnv & ErrorIngestEnv;
 
 export interface InviteEraseDeps {
   /** Which of these invites auth still holds */
@@ -168,8 +169,8 @@ export async function settleRevokedInvites(env: InviteEraseEnv, rows: InviteRow[
   const out: RevokedInviteSettle = { purged: [], erased: [], waiting: [], failed: [] };
   const now = deps.now ?? Date.now();
   const erase = deps.erase ?? ((row: InviteRow) => eraseInviteVideosData(env, row));
-  const flag = deps.flag ?? ((row: InviteRow, reason: string) => flagInviteEraseFailure(env as AdminBindings, row, reason));
-  const resolve = deps.resolve ?? ((row: InviteRow) => resolveInviteEraseItem(env as AdminBindings, row));
+  const flag = deps.flag ?? ((row: InviteRow, reason: string) => flagInviteEraseFailure(env, row, reason));
+  const resolve = deps.resolve ?? ((row: InviteRow) => resolveInviteEraseItem(env, row));
   const channelOps = {
     channelOwner:
       deps.channelOwner ??
@@ -264,7 +265,7 @@ export async function settleRevokedInvites(env: InviteEraseEnv, rows: InviteRow[
 }
 
 /** Flags one invite whose erase could not finish on the Errors page, with Retry. Never throws. */
-async function flagInviteEraseFailure(env: AdminBindings, row: InviteRow, reason: string): Promise<void> {
+async function flagInviteEraseFailure(env: ErrorIngestEnv, row: InviteRow, reason: string): Promise<void> {
   const event = scrubEvent({
     app: 'admin-api',
     kind: 'action',
@@ -294,7 +295,7 @@ async function flagInviteEraseFailure(env: AdminBindings, row: InviteRow, reason
 }
 
 /** Closes the invite's item once its erase went through. Never throws. */
-async function resolveInviteEraseItem(env: AdminBindings, row: InviteRow): Promise<void> {
+async function resolveInviteEraseItem(env: ErrorIngestEnv, row: InviteRow): Promise<void> {
   try {
     const { enqueueIngest } = await import('../endpoints/errors/ErrorsIngest');
     await enqueueIngest(env, { v: 1, events: [], resolved: [inviteEraseItemKey(row.id)], trustedRetry: true, receivedAt: new Date().toISOString() });
