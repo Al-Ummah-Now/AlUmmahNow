@@ -1,6 +1,7 @@
 'use client';
 // Prototype only: appearance and language as two segmented controls in the navigation drawer.
-import { Moon, Sun } from 'lucide-react';
+import { Sun } from 'lucide-react';
+import { Moon } from '@/components/ui/lucide-legacy-icons';
 
 interface NavPrefsProps {
   theme?: string;

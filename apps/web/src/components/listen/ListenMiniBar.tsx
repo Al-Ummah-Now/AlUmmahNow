@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Headphones, ListMusic, Moon, Pause, Play, RotateCcw, RotateCw, Trash2, X } from 'lucide-react';
+import { Headphones, ListMusic, Pause, Play, RotateCcw, RotateCw, X } from 'lucide-react';
+import { Moon, Trash2 } from '@/components/ui/lucide-legacy-icons';
 import { localizeDigits, metaSeparator } from '@al-ummah/shared-types';
 import Link from '@/components/common/AppLink';
 import { useLanguage } from '@/hooks/useLanguage';

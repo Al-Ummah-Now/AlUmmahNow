@@ -2,7 +2,8 @@
 
 import React from 'react';
 import Link from '@/components/common/AppLink';
-import { BadgeCheck, Bell, MessageCircle, MessageSquareText, Radio, Trash2, UserPlus, Video, AlertCircle, Check, Mail, ShieldAlert, Users, Import } from 'lucide-react';
+import { BadgeCheck, Bell, MessageCircle, MessageSquareText, Radio, UserPlus, Video, AlertCircle, Check, Mail, ShieldAlert, Users, Import } from 'lucide-react';
+import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import type { NotificationItem } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
 import { localizeActionUrl, relativeTime, renderNotification } from '@/lib/notifications/render';

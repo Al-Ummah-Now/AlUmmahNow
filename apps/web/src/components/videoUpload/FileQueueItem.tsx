@@ -3,7 +3,6 @@
 import React from 'react';
 import { UploadQueueItem, UploadStatus, formatBytes, formatPercent } from '@al-ummah/shared-types';
 import {
-  FileVideo,
   Pause,
   Play,
   X,
@@ -11,8 +10,9 @@ import {
   CheckCircle,
   AlertCircle,
   Clock,
-  Loader2
+  Loader2,
 } from 'lucide-react';
+import { FileVideo } from '@/components/ui/lucide-legacy-icons';
 import Link from '@/components/common/AppLink';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useUploadResult } from '@/lib/notifications/upload-results';

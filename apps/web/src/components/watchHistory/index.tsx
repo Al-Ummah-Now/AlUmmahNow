@@ -15,7 +15,8 @@
 import { formatNumber } from '@al-ummah/shared-types';
 import React, { useState } from 'react';
 import Link from '@/components/common/AppLink';
-import { History, Trash2, X, RefreshCw, PauseCircle, PlayCircle, Search } from 'lucide-react';
+import { History, X, RefreshCw, PauseCircle, PlayCircle, Search } from 'lucide-react';
+import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import { Button } from '@/components/ui/button';
 import VideoThumbnail, { THUMBNAIL_16_9 } from '@/components/VideoThumbnail';
 import { useAuth } from '@/components/AuthProvider/authContext';

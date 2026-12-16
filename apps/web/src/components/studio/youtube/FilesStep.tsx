@@ -1,7 +1,8 @@
 'use client';
 
 import { forwardRef, useId, useRef } from 'react';
-import { AlertTriangle, ExternalLink, FileArchive, FileVideo, FolderOpen, Loader2, X } from 'lucide-react';
+import { AlertTriangle, ExternalLink, FileArchive, FolderOpen, Loader2, X } from 'lucide-react';
+import { FileVideo } from '@/components/ui/lucide-legacy-icons';
 import { Button } from '@/components/ui/button';
 import { useLanguage } from '@/hooks/useLanguage';
 import type { TakeoutSet } from '@/lib/youtube-import/takeout';

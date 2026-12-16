@@ -15,12 +15,12 @@ import {
   Plus,
   Star,
   Edit2,
-  Trash2,
   MoreVertical,
   FileText,
   AlertCircle,
   Loader2,
 } from 'lucide-react';
+import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import { UploadTemplate } from '@al-ummah/shared-types';
 import { useVideoCategories } from '@/hooks/useVideoCategories';
 import { listTemplates, deleteTemplate, setDefaultTemplate } from '@/lib/api/upload-defaults';

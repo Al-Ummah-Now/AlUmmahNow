@@ -10,7 +10,8 @@
 
 import React, { useState } from 'react';
 import Link from '@/components/common/AppLink';
-import { MoreVertical, Pencil, Settings, Trash2, Video } from 'lucide-react';
+import { MoreVertical, Pencil, Settings, Video } from 'lucide-react';
+import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import {
   DropdownMenu,
   DropdownMenuContent,

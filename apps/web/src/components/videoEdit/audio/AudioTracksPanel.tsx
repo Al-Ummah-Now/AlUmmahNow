@@ -9,7 +9,8 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { audioTrackLanguageMeta, type AudioTracksTranslations, formatNumber, formatCountNoun } from '@al-ummah/shared-types';
-import { AlertTriangle, AudioLines, Loader2, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { AlertTriangle, AudioLines, Loader2, Pencil, Plus, RotateCcw } from 'lucide-react';
+import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useFeatures } from '@/hooks/useFeatures';
 import { useConfirm } from '@/components/ui/confirm-dialog';

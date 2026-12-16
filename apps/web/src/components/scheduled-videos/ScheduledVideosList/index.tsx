@@ -18,7 +18,8 @@ import { useCreatorTermsPrompt } from '@/components/legal/useCreatorTermsPrompt'
 import { cancelSchedule, publishNow } from '@/lib/api/scheduling';
 import type { VideoObject } from '@/interfaces';
 import type { ScheduledPublishStatus } from '@al-ummah/shared-types';
-import { Calendar, Clock, Edit, Trash2, PlayCircle, AlertCircle, Loader } from 'lucide-react';
+import { Calendar, Clock, Edit, PlayCircle, AlertCircle, Loader } from 'lucide-react';
+import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import Link from '@/components/common/AppLink';
 import { FitImage } from '@/components/VideoThumbnail/FitImage';
 import { usePathname } from 'next/navigation';

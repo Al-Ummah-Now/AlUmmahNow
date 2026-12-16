@@ -2,7 +2,8 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import Link from '@/components/common/AppLink';
-import { FileCheck2, ExternalLink } from 'lucide-react';
+import { ExternalLink } from 'lucide-react';
+import { FileCheck2 } from '@/components/ui/lucide-legacy-icons';
 import { CREATOR_ERROR_CODES, CURRENT_CREATOR_TERMS_VERSION } from '@al-ummah/shared-types';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useLanguage } from '@/hooks/useLanguage';

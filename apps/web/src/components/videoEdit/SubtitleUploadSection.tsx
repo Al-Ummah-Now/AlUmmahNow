@@ -2,7 +2,8 @@ import { dateTimeFormat, fillTemplate, formatBytes, type PendingSubtitle } from 
 import { logger } from '@/lib/logger-client';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { Plus, Trash2, Star, Languages, FileText, Calendar, HardDrive, Loader2 } from 'lucide-react';
+import { Plus, Star, Languages, FileText, Calendar, HardDrive, Loader2 } from 'lucide-react';
+import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import { useLanguage } from '@/hooks/useLanguage';
 import {
   listSubtitles,

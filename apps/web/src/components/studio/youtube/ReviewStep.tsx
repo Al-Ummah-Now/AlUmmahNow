@@ -1,7 +1,8 @@
 'use client';
 
 import { forwardRef, useId } from 'react';
-import { CheckCircle2, CircleHelp, FileX2, Hand } from 'lucide-react';
+import { CheckCircle2, Hand } from 'lucide-react';
+import { CircleHelp, FileX2 } from '@/components/ui/lucide-legacy-icons';
 import { formatBytes, type TakeoutFile, type YtFileMatch, type YtImportItem } from '@al-ummah/shared-types';
 import { Button } from '@/components/ui/button';
 import { useLanguage } from '@/hooks/useLanguage';
