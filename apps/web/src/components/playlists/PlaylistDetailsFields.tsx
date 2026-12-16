@@ -175,6 +175,12 @@ export default function PlaylistDetailsFields({ value, onChange, idPrefix, compa
   // out in that box's direction, so English in the Arabic box read "What is this playlist ?about"
   const descriptionPlaceholder = (language: 'en' | 'ar') =>
     (language === lang ? t : getTranslations(language)).playlist.descriptionPlaceholder;
+  // The name boxes follow the same rule: the Arabic box asks in Arabic even
+  // when the page is in English, and the English box asks in English.
+  const namePlaceholder = (language: 'en' | 'ar') => {
+    const own = (language === lang ? t : getTranslations(language)).playlistTools;
+    return language === 'en' ? own.namePlaceholderEnglish : own.namePlaceholderArabic;
+  };
   const set = (patch: Partial<PlaylistDetailsValue>) => onChange({ ...value, ...patch });
   return (
     <div className="@container space-y-4">
@@ -196,7 +202,7 @@ export default function PlaylistDetailsFields({ value, onChange, idPrefix, compa
             maxLength={PLAYLIST_TITLE_MAX}
             disabled={disabled}
             onChange={(e) => set(language === 'en' ? { titleEn: e.target.value } : { titleAr: e.target.value })}
-            placeholder={language === 'en' ? p.namePlaceholderEnglish : p.namePlaceholderArabic}
+            placeholder={namePlaceholder(language)}
             aria-labelledby={heading}
             aria-describedby={`${idPrefix}-title-help`}
             dir={language === 'ar' ? 'rtl' : 'ltr'}

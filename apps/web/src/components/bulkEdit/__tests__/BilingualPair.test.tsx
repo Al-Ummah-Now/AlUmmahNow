@@ -60,6 +60,21 @@ describe('BilingualPair', () => {
     expect(screen.getByTestId('field-ar')).toHaveValue('الدرس');
   });
 
+  // #2581: ghost buttons are bare text when enabled and filled when disabled, so the two
+  // Translate buttons looked like different controls. Both are the same pill now.
+  it('draws Translate as the same pill whether or not there is text to translate', () => {
+    render(<Titles />);
+    act(() => registerTranslator(async (text) => text));
+    const enabled = screen.getByTestId('pair-translate-ar');
+    const disabled = screen.getByTestId('pair-translate-en');
+    expect(enabled).toBeEnabled();
+    expect(disabled).toBeDisabled();
+    for (const button of [enabled, disabled]) {
+      expect(button).toHaveClass('b', 'b-secondary', 'b-sm');
+      expect(button).not.toHaveClass('b-ghost');
+    }
+  });
+
   it('passes what is translated, and says to review it', async () => {
     const translator = jest.fn(async () => 'الدرس');
     render(<Titles />);

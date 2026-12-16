@@ -5,6 +5,7 @@ import { inputClass } from '@/components/bulkEdit/RenameFields';
 import { TagAutocomplete } from '@/components/ui/TagAutocomplete';
 import { useChannelTags } from '@/hooks/useChannelTags';
 import { logger } from '@/lib/logger-client';
+import { getTranslations } from '@/lib/i18n';
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { X, Plus, FileText, Edit3, ArrowLeft } from 'lucide-react';
@@ -92,6 +93,9 @@ export default function VideoEdit({
   studio,
 }: VideoEditProps) {
   const { t, lang, isRTL } = useLanguage();
+  // Each en/ar box asks in its own language (#2579): the Arabic title box
+  // shows an Arabic placeholder even when the page is in English.
+  const boxText = (box: 'en' | 'ar') => (box === lang ? t : getTranslations(box)).video;
   const { confirm: confirmDiscard, dialog: discardDialog } = useConfirm();
   // The channel's own tags, suggested as you type a new one
   const knownTags = useChannelTags([video.channelId || channelId]);
@@ -495,7 +499,7 @@ export default function VideoEdit({
                       lang={lang}
                       onChange={(e) => handleInputChange(lang === 'en' ? 'titleEn' : 'titleAr', e.target.value)}
                       className={inputClass}
-                      placeholder={lang === 'en' ? t.video.enterTitleEnglish : t.video.enterTitleArabic}
+                      placeholder={lang === 'en' ? boxText('en').enterTitleEnglish : boxText('ar').enterTitleArabic}
                     />
                     {suggestion?.[lang] && (
                       <div className="rounded-md bg-muted px-3 py-2 text-sm">
@@ -528,7 +532,7 @@ export default function VideoEdit({
                 onChange={(e) => handleInputChange(lang === 'en' ? 'descriptionEn' : 'descriptionAr', e.target.value)}
                 rows={6}
                 className={`${inputClass} resize-y py-2`}
-                placeholder={lang === 'en' ? t.video.enterDescriptionEnglish : t.video.enterDescriptionArabic}
+                placeholder={lang === 'en' ? boxText('en').enterDescriptionEnglish : boxText('ar').enterDescriptionArabic}
               />
             )}
           </BilingualPair>
