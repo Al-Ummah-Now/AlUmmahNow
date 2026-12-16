@@ -201,15 +201,33 @@ describe('posting', () => {
 		assert.equal(body.language, 'ar');
 	});
 
-	it('Telegram: the bot sends the message with a large link preview', async () => {
+	it("Telegram: the bot sends the video's cover as the photo, the text and link as its caption", async () => {
 		await writeCredentials(t.env, 'telegram', { botToken: '123:abc', botUsername: 'aun_bot', webhookSecret: 's' } as never, 'admin');
 		const { deliveryId } = await planned('telegram');
-		const net = fakeFetch([['https://api.telegram.org/bot123:abc/sendMessage', () => json({ ok: true, result: { message_id: 55, chat: { id: -100123, username: 'noorchan' } } })]]);
+		const net = fakeFetch([
+			[`${WEB}/thumb/v1.jpg`, () => new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16]), { status: 200, headers: { 'content-type': 'image/jpeg' } })],
+			['https://api.telegram.org/bot123:abc/sendPhoto', () => json({ ok: true, result: { message_id: 55, chat: { id: -100123, username: 'noorchan' } } })],
+		]);
 		assert.deepEqual(await attemptPost(t.env, deliveryId, net.f), { outcome: 'sent' });
-		const body = JSON.parse(net.calls[0].body);
+		assert.deepEqual(net.calls.map((c) => c.url), [`${WEB}/thumb/v1.jpg`, 'https://api.telegram.org/bot123:abc/sendPhoto']);
+		const row = (await readDelivery(t.env, deliveryId))!;
+		assert.equal(row.remote_url, 'https://t.me/noorchan/55');
+		assert.equal(row.last_error, null);
+	});
+
+	it('Telegram: no cover to download falls back to the large link preview, and the sent delivery says why', async () => {
+		await writeCredentials(t.env, 'telegram', { botToken: '123:abc', botUsername: 'aun_bot', webhookSecret: 's' } as never, 'admin');
+		const { deliveryId } = await planned('telegram');
+		const net = fakeFetch([['https://api.telegram.org/bot123:abc/sendMessage', () => json({ ok: true, result: { message_id: 56, chat: { id: -100123, username: 'noorchan' } } })]]);
+		assert.deepEqual(await attemptPost(t.env, deliveryId, net.f), { outcome: 'sent' });
+		assert.deepEqual(net.calls.map((c) => c.url), [`${WEB}/thumb/v1.jpg`, `${WEB}/og/v/v1.jpg`, 'https://api.telegram.org/bot123:abc/sendMessage']);
+		const body = JSON.parse(net.calls[2]!.body);
 		assert.equal(body.chat_id, '-100123');
 		assert.equal(body.link_preview_options.prefer_large_media, true);
-		assert.equal((await readDelivery(t.env, deliveryId))!.remote_url, 'https://t.me/noorchan/55');
+		const row = (await readDelivery(t.env, deliveryId))!;
+		assert.equal(row.status, 'sent');
+		assert.equal(row.remote_url, 'https://t.me/noorchan/56');
+		assert.match(row.last_error ?? '', /^cover_not_sent: cover 1: .*HTTP 599; cover 2: .*HTTP 599; sent with Telegram's link preview$/);
 	});
 
 	it('Telegram: a bot that lost its rights marks the connection for reconnecting', async () => {

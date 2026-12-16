@@ -41,6 +41,11 @@ export interface PostRequest {
 	link?: string;
 	/** Link card / photo */
 	card?: { title: string; description?: string; imageUrl?: string };
+	/**
+	 * The picture of what the post points to, best first (SocialContent.coverUrls): Telegram sends it as the post's
+	 * photo and Bluesky as its link card's thumb, trying the next when one cannot be used. Never sent with `images`.
+	 */
+	cover?: { urls: string[]; alt?: string };
 	video?: PostMedia;
 	/**
 	 * The post's images (a cards post's cards, an image post's photos), in order. They go out as images, split as
@@ -54,6 +59,11 @@ export interface PostRequest {
 export interface PostResult {
 	remoteId: string;
 	url?: string;
+	/**
+	 * Why the post went out in a lesser shape (e.g. `cover_not_sent: …`, the link preview instead of the cover photo).
+	 * Kept on the sent delivery for troubleshooting; the channel's Studio list shows reasons for failures only.
+	 */
+	note?: string;
 }
 
 export interface TokenSet {

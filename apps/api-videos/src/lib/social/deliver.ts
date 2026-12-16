@@ -175,6 +175,7 @@ export async function composePost(
 			lang: language,
 			...(text.includes(url) ? { link: url } : {}),
 			card: { title: content.title[language], description: content.channel.name[language], ...(content.thumbnailUrl ? { imageUrl: content.thumbnailUrl } : {}) },
+			...(!video && !images.length && content.coverUrls?.length ? { cover: { urls: content.coverUrls, alt: content.title[language] } } : {}),
 			...(video ? { video } : {}),
 			...(images.length ? { images: images.map((i) => ({ url: i.url, width: i.width, height: i.height, alt: i.alt })) } : {}),
 			idempotencyKey: delivery.id,
@@ -294,7 +295,8 @@ export async function attemptPost(env: SocialEnv, deliveryId: string, f: typeof 
 			},
 			composed.request,
 		);
-		await finishDelivery(env, d.id, { status: 'sent', error: null, remoteId: result.remoteId, remoteUrl: result.url ?? null, costMicros: reserved });
+		if (result.note) logger.warn('[Social] Posted without its cover', { deliveryId, network: d.network, note: short(result.note) });
+		await finishDelivery(env, d.id, { status: 'sent', error: result.note ? short(result.note) : null, remoteId: result.remoteId, remoteUrl: result.url ?? null, costMicros: reserved });
 		return { outcome: 'sent' };
 	} catch (error) {
 		// Posts of a thread that went out are billed and stay recorded; only the rest of the reservation is released
