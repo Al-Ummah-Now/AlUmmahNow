@@ -190,6 +190,27 @@ describe('admin import renditions (TA-12)', () => {
 		return r.request(`/internal/admin/import${path}`, { method, headers, body }, e as never);
 	};
 
+	for (const fault of ['missing storage', 'timeout', 'transient video read', 'transient staging read']) {
+		it(`identifies the failing rendition hop for ${fault}`, async () => {
+			const e = env();
+			const staged = await admin(e, 'POST', `/videos/${ID}/renditions`, { json: PLAN });
+			const { result } = await staged.json() as { result: { stagingId: string } };
+			if (fault === 'missing storage') Reflect.deleteProperty(e, 'MEDIA_PRIVATE');
+			else if (fault === 'timeout') e.MEDIA_PRIVATE.get = async () => { throw new DOMException('fixture', 'TimeoutError'); };
+			else {
+				const bucket = fault === 'transient video read' ? e.videos : e.MEDIA_PRIVATE;
+				bucket.get = async () => { throw new Error('Network connection lost.'); };
+			}
+			const response = await admin(e, 'PUT', `/videos/${ID}/renditions/${result.stagingId}/files/360p/index.m3u8`, { bytes: 4 });
+			assert.equal(response.status, 503);
+			assert.equal(response.headers.get('X-Import-Failure-Hop'), fault === 'timeout' ? 'timeout' : 'r2');
+			if (fault !== 'missing storage') {
+				assert.equal(response.headers.get('X-Error-Expected'), 'busy');
+				assert.ok(Number(response.headers.get('Retry-After')) > 0);
+			}
+		});
+	}
+
 	it('stages for a video the admin does not own, takes the files, completes; the first transcode carries it', async () => {
 		const e = env();
 		assert.notEqual(e.videos.read(ID).userId, ADMIN);

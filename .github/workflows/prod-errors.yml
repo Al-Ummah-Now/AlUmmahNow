@@ -31,6 +31,7 @@ on:
         default: ''
   pull_request:
     paths:
+      - apps/admin-api/src/lib/release-notes-reason.ts
       - scripts/ops/prod-errors.ts
       - scripts/ops/public-report.ts
       - scripts/ops/seal.ts

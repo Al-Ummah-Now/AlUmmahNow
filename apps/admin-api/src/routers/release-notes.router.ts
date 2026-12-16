@@ -23,9 +23,12 @@ const jobProducts: Record<string, string> = {
 
 function failureKind(reason: string | null) {
   if (!reason) return 'unknown';
+  const stage = reason.split(' ', 1)[0];
+  if (stage === 'validate') return 'invalidNotes';
+  if (stage === 'db') return 'unknown';
   if (/HTTP (?:403|429)/i.test(reason)) return 'rateLimit';
-  if (/HTTP|network|fetch|timeout/i.test(reason)) return 'upstream';
-  if (/asset|schema|invalid|validate/i.test(reason)) return 'invalidNotes';
+  if (stage === 'assets' || stage === 'fetch' || /HTTP|network|fetch|timeout|AbortError|TypeError/i.test(reason)) return 'upstream';
+  if (/schema|invalid/i.test(reason)) return 'invalidNotes';
   if (/queue/i.test(reason)) return 'queue';
   return 'unknown';
 }

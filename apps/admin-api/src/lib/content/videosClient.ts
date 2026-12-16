@@ -15,10 +15,15 @@ export interface VideosClientEnv {
 export class VideosError extends Error {
   /** api-videos' Retry-After on a 503 (seconds), passed on to the admin */
   retryAfter?: string;
-  failureHop?: 'r2' | 'timeout';
+  failureHop?: ReturnType<typeof importFailureHop>;
   constructor(readonly status: number, readonly code: string, message: string, readonly details?: Record<string, unknown>) {
     super(message);
   }
+}
+
+export function importFailureHop(headers: Headers): 'r2' | 'timeout' | 'api-videos' {
+  const hop = headers.get('X-Import-Failure-Hop');
+  return hop === 'r2' || hop === 'timeout' ? hop : 'api-videos';
 }
 
 export interface VideosCall {
@@ -103,8 +108,7 @@ export async function callVideos<T>(env: VideosClientEnv, path: string, call: Vi
       payload?.error ?? `api-videos answered ${response.status}`,
       Object.keys(details).length ? details : undefined,
     );
-    const hop = response.headers.get('X-Import-Failure-Hop');
-    if (hop === 'r2' || hop === 'timeout') error.failureHop = hop;
+    if (response.status === 503) error.failureHop = importFailureHop(response.headers);
     const retryAfter = response.headers.get('Retry-After');
     if (retryAfter && /^\d{1,4}$/.test(retryAfter)) error.retryAfter = retryAfter;
     throw error;

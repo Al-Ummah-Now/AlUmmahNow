@@ -96,10 +96,14 @@ describe('/api/admin/import', () => {
     const app = new Hono();
     app.use('*', async (c, next) => { c.set('auth' as never, { userId: ADMIN, roles: ['Admin'] } as never); await next(); });
     app.route('/api/admin/import', adminImportRouter);
-    const env = { INTERNAL_API_KEY: 'k', VIDEOS: { fetch: async () => new Response(JSON.stringify({ success: false, code: 'quran_index_unavailable', error: 'x' }), { status: 503 }) } };
-    const res = await app.request('/api/admin/import/quran-index', {}, env as never);
-    assert.equal(res.status, 503);
-    assert.equal((await res.json()).code, 'quran_index_unavailable');
+    const env = { INTERNAL_API_KEY: 'k', VIDEOS: { fetch: async () => new Response(JSON.stringify({ success: false, code: 'quran_index_unavailable', error: 'x' }), { status: 503, headers: { 'X-Import-Failure-Hop': 'r2' } }) } };
+    const { runWithErrorTrail, currentErrorContext } = await import('@al-ummah/shared-types/error-trail');
+    await runWithErrorTrail({}, async () => {
+      const res = await app.request('/api/admin/import/quran-index', {}, env as never);
+      assert.equal(res.status, 503);
+      assert.equal((await res.json()).code, 'quran_index_unavailable');
+      assert.deepEqual(currentErrorContext()?.upstream, { service: 'r2', status: 503 });
+    });
   });
 
   it('POST /channels makes a channel for a chosen owner, audited under the channel id', async () => {
@@ -577,6 +581,16 @@ describe('/api/admin/import: a busy store is a 503 with Retry-After, never a 500
     });
   });
 
+  for (const message of ['Network connection lost.', 'timed out']) {
+    it(`attributes a binding drop before headers: ${message}`, async () => {
+      const { runWithErrorTrail, currentErrorContext } = await import('@al-ummah/shared-types/error-trail');
+      const request = await itemApp(() => { throw new Error(message); });
+      await runWithErrorTrail({}, async () => {
+        assert.equal((await request('sidecars', { chapters: '0:00 Intro' })).status, 503);
+        assert.deepEqual(currentErrorContext()?.upstream, { service: 'api-videos' });
+      });
+    });
+  }
   it('its own store failing for a moment (D1) is a 503 busy too', async () => {
     const res = await (await itemApp(() => new Response('{}'), /INSERT INTO site_settings_log/))('sidecars', { chapters: '0:00 Intro' });
     assert.equal(res.status, 503);
