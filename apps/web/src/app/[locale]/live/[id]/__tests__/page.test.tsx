@@ -33,7 +33,9 @@ describe('live page metadata', () => {
     expect(og.url).toBe(`${O}/en/live/${ID}`);
     expect(og.title).toBe('Friday khutbah');
     expect(og.images?.[0]).toMatchObject({ width: 1200, height: 630 });
-    expect(og.images?.[0]?.url).toMatch(new RegExp(`^${O}/og/c/c1\\.jpg\\?v=[0-9a-z]+$`));
+    const card = og.images?.[0]?.url ?? '';
+    expect(card.startsWith(`${O}/og/c/c1.jpg?v=`)).toBe(true);
+    expect(card.slice(`${O}/og/c/c1.jpg?v=`.length)).toMatch(/^[0-9a-z]+$/);
     expect(meta.twitter).toMatchObject({ card: 'summary_large_image', images: [og.images?.[0]?.url] });
     expect(meta.description).toBe('Live · Noor');
   });
@@ -44,7 +46,9 @@ describe('live page metadata', () => {
     const meta = await generateMetadata(params('ar'));
     const og = meta.openGraph as { url?: string; images?: Array<{ url: string }> };
     expect(og.url).toBe(`${O}/ar/live/${ID}`);
-    expect(og.images?.[0]?.url).toMatch(new RegExp(`^${O}/og/c/c1\\.jpg\\?v=[0-9a-z]+&lang=ar$`));
+    const card = og.images?.[0]?.url ?? '';
+    expect(card.startsWith(`${O}/og/c/c1.jpg?v=`)).toBe(true);
+    expect(card.slice(`${O}/og/c/c1.jpg?v=`.length)).toMatch(/^[0-9a-z]+&lang=ar$/);
     expect(meta.description).toContain('نور');
   });
 
