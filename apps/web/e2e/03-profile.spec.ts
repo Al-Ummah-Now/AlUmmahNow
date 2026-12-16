@@ -87,18 +87,20 @@ test.describe('Profile Pages - signed in without a profile', () => {
     await expect(page).toHaveURL(/\/en\/profile\/create$/);
   });
 
-  test('profile create asks for a first name in either language when both are empty', async ({ page }) => {
+  // 2026-12-16 owner: "why user profile says first name required?" (a red * and "Required" on
+  // first sign-in). No name is required in any language; a blank form saves
+  test('profile create saves with every name left blank and marks nothing as required', async ({ page }) => {
     await page.goto('/en/profile/create');
 
     const firstName = page.locator('input[name="firstNameEn"]');
     await expect(firstName).toBeVisible();
-    // No browser-only "required" on one language: user content needs one language only
     await expect(firstName).not.toHaveAttribute('required', /.*/);
+    // No required marker on any label of the form
+    for (const text of await profileForm(page).locator('label').allTextContents()) expect(text).not.toContain('*');
     const posts = captureCreateProfile(page);
     await profileForm(page).locator('button[type="submit"]').click();
-    await expect(profileForm(page).getByText(/required/i).first()).toBeVisible();
-    expect(posts).toHaveLength(0);
-    await expect(page).toHaveURL(/\/en\/profile\/create/);
+    // The save goes out (stopped before it reaches the API, so nothing is created)
+    await expect.poll(() => posts.length).toBeGreaterThan(0);
   });
 
   // 2026-11-19 prod report: "filled everything in Arabic, pressed Save: this field is required"
@@ -106,13 +108,13 @@ test.describe('Profile Pages - signed in without a profile', () => {
     test(`profile create saves with only the ${only === 'ar' ? 'Arabic' : 'English'} tab filled`, async ({ page }) => {
       await page.goto(`/${only}/profile/create`);
       const name = only === 'ar' ? 'محمد' : 'Muhammad';
-      if (only === 'ar') await profileForm(page).getByRole('button', { name: /^(Arabic|العربية)$/ }).click();
+      if (only === 'ar') await profileForm(page).getByRole('radio', { name: /^(Arabic|العربية)$/ }).click();
       const field = page.locator(`input[name="firstName${only === 'ar' ? 'Ar' : 'En'}"]`);
       await expect(field).toBeVisible();
       await field.fill(name);
       // Switch tabs and back: the typed name stays (both tabs stay mounted)
-      await profileForm(page).getByRole('button', { name: only === 'ar' ? /^(English|الإنجليزية|الانجليزية)$/ : /^(Arabic|العربية)$/ }).click();
-      await profileForm(page).getByRole('button', { name: only === 'ar' ? /^(Arabic|العربية)$/ : /^(English|الإنجليزية|الانجليزية)$/ }).click();
+      await profileForm(page).getByRole('radio', { name: only === 'ar' ? /^(English|الإنجليزية|الانجليزية)$/ : /^(Arabic|العربية)$/ }).click();
+      await profileForm(page).getByRole('radio', { name: only === 'ar' ? /^(Arabic|العربية)$/ : /^(English|الإنجليزية|الانجليزية)$/ }).click();
       await expect(field).toHaveValue(name);
       const posts = captureCreateProfile(page);
       await profileForm(page).locator('button[type="submit"]').click();

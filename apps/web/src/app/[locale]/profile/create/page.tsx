@@ -12,7 +12,8 @@ import { login } from '@/lib/actions';
 import { useLanguage } from '@/hooks/useLanguage';
 import { getBrowserTimezone, COMMON_TIMEZONES, localizedTimezoneRegion, timezoneOptionLabel, getTimezoneDisplayName, isListedTimezone } from '@/utils/timezoneUtils';
 import SaveButton, { SaveButtonState } from '@/components/SaveButton';
-import { hasAnyLanguage, primaryText, tabForMissing, trimPair } from '@/lib/localized-input';
+import { primaryText, trimPair } from '@/lib/localized-input';
+import { LanguageTabs } from '@/components/ui/LanguageTabs';
 import { postProfileCreateDestination } from '@/lib/auth/silent-sign-in';
 
 const ProfileCreatePage = () => {
@@ -64,15 +65,10 @@ const ProfileCreatePage = () => {
     const bioEn = (formData.get('bioEn') as string) || '';
     const bioAr = (formData.get('bioAr') as string) || '';
 
-    // A person's own name needs one language only (owner rule: user content
-    // is exempt from en + ar); the first name in either tab is enough
+    // Every name is optional (owner, 2026-12-16): a first sign-in saves with no name at all, and a
+    // name given in one language is enough. Others see the display name, else the full name, else
+    // the @handle (resolveDisplayName); the API never requires a name either (ProfileInput)
     const firstNames = trimPair({ en: firstNameEn, ar: firstNameAr });
-    if (!hasAnyLanguage(firstNames)) {
-      setSaveState('error');
-      setErrorMessage(t.validation.required);
-      setActiveTab(tabForMissing(locale));
-      return;
-    }
     const lastNames = trimPair({ en: lastNameEn, ar: lastNameAr });
     const displayNames = trimPair({ en: displayNameEn, ar: displayNameAr });
     const bios = trimPair({ en: bioEn, ar: bioAr });
@@ -157,36 +153,13 @@ const ProfileCreatePage = () => {
               <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">{t.profile.emailCannotBeChanged}</p>
             </div>
 
-            {/* Language Tabs - Controls all localized fields */}
-            <div className="flex gap-2 mb-4">
-              <button
-                type="button"
-                onClick={() => setActiveTab('en')}
-                className={`px-4 py-2 text-sm font-medium rounded-t-md transition-colors ${
-                  activeTab === 'en'
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-300 dark:hover:bg-gray-600'
-                }`}
-              >
-                {t.languages.english}
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('ar')}
-                className={`px-4 py-2 text-sm font-medium rounded-t-md transition-colors ${
-                  activeTab === 'ar'
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-300 dark:hover:bg-gray-600'
-                }`}
-              >
-                {t.languages.arabic}
-              </button>
-            </div>
+            {/* Which language the name and bio fields edit; one language is enough */}
+            <LanguageTabs value={activeTab} onChange={setActiveTab} label={t.inlineEdit.editingLanguage} testIdPrefix="create-language" className="mb-4" />
 
             {/* First Name with Language Tabs */}
             <div>
               <label htmlFor={activeTab === 'ar' ? 'profile-firstName-ar' : 'profile-firstName'} className="block text-gray-700 dark:text-gray-300 font-medium mb-2">
-                {t.profile.firstName} <span className="text-red-500 dark:text-red-400">*</span>
+                {t.profile.firstName}
               </label>
               <input
                   hidden={activeTab !== 'en'}

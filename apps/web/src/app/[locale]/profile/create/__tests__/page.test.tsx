@@ -93,3 +93,65 @@ describe('ProfileCreatePage return destination (#721)', () => {
     expect(mockPush).toHaveBeenCalledWith('/en/');
   });
 });
+
+// Owner, 2026-12-16: "why user profile says first name required?" and "its required in TWO
+// LANGUAGES". No name is required, and where one is given one language is enough.
+describe('ProfileCreatePage: every name is optional', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockLocale = 'en';
+    mockCreateProfile.mockResolvedValue({ id: 'u1', email: 'new@example.test' });
+    window.history.replaceState({}, '', '/en/profile/create');
+  });
+
+  const form = () => screen.getByTestId('create-language-en').closest('form')!;
+
+  it('saves a profile with no name at all', async () => {
+    render(<ProfileCreatePage />);
+    await screen.findByTestId('create-language-en');
+    fireEvent.submit(form());
+    await waitFor(() => expect(mockCreateProfile).toHaveBeenCalledTimes(1));
+    expect(mockCreateProfile.mock.calls[0][0]).toMatchObject({ firstName: '', firstNameLocalized: { en: '', ar: '' } });
+    expect(screen.queryByText(EN_REQUIRED)).not.toBeInTheDocument();
+  });
+
+  it('saves an English name only', async () => {
+    render(<ProfileCreatePage />);
+    fireEvent.change(await screen.findByPlaceholderText(/your first name/i), { target: { value: 'Noor' } });
+    fireEvent.submit(form());
+    await waitFor(() => expect(mockCreateProfile).toHaveBeenCalledTimes(1));
+    expect(mockCreateProfile.mock.calls[0][0]).toMatchObject({ firstName: 'Noor', firstNameLocalized: { en: 'Noor', ar: '' } });
+  });
+
+  it('saves an Arabic name only', async () => {
+    render(<ProfileCreatePage />);
+    fireEvent.click(await screen.findByTestId('create-language-ar'));
+    const arabic = document.querySelector('input[name="firstNameAr"]') as HTMLInputElement;
+    fireEvent.change(arabic, { target: { value: 'نور' } });
+    fireEvent.submit(form());
+    await waitFor(() => expect(mockCreateProfile).toHaveBeenCalledTimes(1));
+    expect(mockCreateProfile.mock.calls[0][0]).toMatchObject({ firstName: 'نور', firstNameLocalized: { en: '', ar: 'نور' } });
+  });
+
+  it('marks no field as required: no asterisk, no required attribute', async () => {
+    render(<ProfileCreatePage />);
+    await screen.findByTestId('create-language-en');
+    const f = form();
+    for (const label of Array.from(f.querySelectorAll('label'))) expect(label.textContent).not.toMatch(/\*/);
+    expect(f.querySelectorAll('[required], [aria-required="true"]')).toHaveLength(0);
+  });
+
+  it('the language tabs keep one shape: selected shows by state, not by a pill', async () => {
+    render(<ProfileCreatePage />);
+    const en = await screen.findByTestId('create-language-en');
+    const ar = screen.getByTestId('create-language-ar');
+    expect(en).toHaveAttribute('aria-checked', 'true');
+    expect(en.className).toBe(ar.className);
+    expect(en.className).not.toMatch(/rounded/);
+    fireEvent.click(ar);
+    expect(ar).toHaveAttribute('aria-checked', 'true');
+    expect(en.className).toBe(ar.className);
+  });
+});
+
+const EN_REQUIRED = jest.requireActual('@/lib/i18n/translations/en').EN_TRANSLATIONS.validation.required as string;
