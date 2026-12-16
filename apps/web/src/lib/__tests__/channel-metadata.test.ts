@@ -8,7 +8,7 @@ jest.mock('next/headers', () => ({
 
 import type { Channel } from '@al-ummah/shared-types';
 import { buildChannelMetadata } from '../channel-metadata';
-import { channelCardVersion } from '@/lib/share-card/layout';
+import { channelPicturesVersion } from '@/lib/share-card/layout';
 
 const channel = (extra: Partial<Channel> = {}) => ({ id: 'ch_1', name: 'Test Channel', handle: 'testchannel', description: '', ...extra }) as unknown as Channel;
 
@@ -27,7 +27,7 @@ describe('buildChannelMetadata', () => {
   it('an avatar: the channel\'s 1200x630 card (never the square avatar, which gets the small side preview), versioned by its pictures', async () => {
     const meta = await buildChannelMetadata(channel({ avatarUrl: 'https://cdn.example/a.jpg' } as Partial<Channel>), 'ar');
     // the Arabic page's card is mirrored (logo at the right); ?v= changes with the avatar or banner
-    const card = `http://localhost:3001/og/c/ch_1.jpg?v=${channelCardVersion('https://cdn.example/a.jpg', undefined)}&lang=ar`;
+    const card = `http://localhost:3001/og/c/ch_1.jpg?v=${channelPicturesVersion('https://cdn.example/a.jpg', undefined)}&lang=ar`;
     expect(meta.openGraph?.images).toEqual([{ url: card, secureUrl: card, width: 1200, height: 630, type: 'image/jpeg', alt: 'Test Channel' }]);
     expect(meta.twitter).toMatchObject({ card: 'summary_large_image', site: '@alummahnow', images: [card] });
     expect(meta.openGraph).toMatchObject({ type: 'profile', locale: 'ar_AR', alternateLocale: ['en_US'] });
@@ -43,6 +43,6 @@ describe('buildChannelMetadata', () => {
 
   it('only a cover banner: still the channel\'s card', async () => {
     const meta = await buildChannelMetadata(channel({ coverUrl: 'https://cdn.example/c.jpg' } as Partial<Channel>), 'en');
-    expect(meta.twitter?.images).toEqual([`http://localhost:3001/og/c/ch_1.jpg?v=${channelCardVersion(undefined, 'https://cdn.example/c.jpg')}`]);
+    expect(meta.twitter?.images).toEqual([`http://localhost:3001/og/c/ch_1.jpg?v=${channelPicturesVersion(undefined, 'https://cdn.example/c.jpg')}`]);
   });
 });

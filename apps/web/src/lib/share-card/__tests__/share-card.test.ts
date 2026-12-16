@@ -4,7 +4,7 @@
  * Large link previews (2026-11-15): the pure card rules, the source key and the composition calls
  * made on the Images binding (mocked; the real binding is exercised by the local preview renders).
  */
-import { avatarLayout, cardLayout, CHANNEL_LOGO_SIZE, CHANNEL_MARGIN, channelLayout, fromBase64Url, imageCardUrl, parseCardPath, videoCardUrl, channelCardUrl, channelCardVersion } from '../layout';
+import { avatarLayout, cardLayout, CHANNEL_LOGO_SIZE, CHANNEL_MARGIN, channelLayout, fromBase64Url, imageCardUrl, parseCardPath, videoCardUrl, channelCardUrl, channelCardVersion, channelPicturesVersion, CHANNEL_CARD_REVISION, CARD_VERSION } from '../layout';
 
 describe('channelLayout (owner pick V3: banner covers the card, large logo at the bottom-start corner)', () => {
   const shapes: [string, number, number][] = [['6:1', 3000, 500], ['4:1 (Al Ummah Now)', 2560, 640], ['16:9', 1920, 1080], ['square', 800, 800], ['portrait 9:16', 720, 1280], ['unknown size', 0, 0]];
@@ -212,5 +212,16 @@ describe('compose', () => {
       ['in1', 'output', { format: 'image/jpeg', quality: 82 }],
     ]);
     await expect(composeChannelCard(c.images, null, null)).rejects.toThrow();
+  });
+});
+
+describe('channelPicturesVersion', () => {
+  it('is the pictures\' version for this card build: a new build gives every channel a new card URL', () => {
+    const a = 'https://images.alummahnow.net/a.jpg';
+    const c = 'https://images.alummahnow.net/c.jpg';
+    expect(channelPicturesVersion(a, c)).toMatch(CARD_VERSION);
+    expect(channelPicturesVersion(a, c)).toBe(channelCardVersion(CHANNEL_CARD_REVISION, a, c));
+    expect(channelPicturesVersion(a, c)).not.toBe(channelCardVersion(a, c));
+    expect(channelPicturesVersion(a, undefined)).not.toBe(channelPicturesVersion(a, c));
   });
 });

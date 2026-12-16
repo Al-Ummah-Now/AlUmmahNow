@@ -28,6 +28,8 @@ describe('warmChannelShareCards', () => {
 
   it('throws (the queue retries, then the DLQ and the Errors page) when the card could not be made or the site fails', async () => {
     await expect(warmChannelShareCards({ SITE_ORIGIN: 'https://v.example' }, 'ch_1', log, jest.fn().mockResolvedValue(card('fallback')))).rejects.toThrow(/fallback/);
+    // the banner (or avatar) did not load: the card was not kept, so retry until it does
+    await expect(warmChannelShareCards({ SITE_ORIGIN: 'https://v.example' }, 'ch_1', log, jest.fn().mockResolvedValue(card('partial')))).rejects.toThrow(/partial/);
     await expect(warmChannelShareCards({ SITE_ORIGIN: 'https://v.example' }, 'ch_1', log, jest.fn().mockResolvedValue(card(null, 503)))).rejects.toThrow(/503/);
     await expect(warmChannelShareCards({ SITE_ORIGIN: 'https://v.example' }, 'ch_1', log, jest.fn().mockRejectedValue(new Error('timeout')))).rejects.toThrow('timeout');
   });

@@ -8,6 +8,7 @@
  * (same-site hosts such as www.alummahnow.net).
  */
 
+import { normalizeImageUrl } from '@/lib/image-url';
 import { cache } from 'react';
 import { logger } from '@/lib/logger-server';
 import { playbackSourcesOf } from '@/lib/video/delivery';
@@ -403,7 +404,11 @@ export interface PublicChannelImages {
 export const loadPublicChannelImages = cache(async (channelId: string): Promise<PublicChannelImages | null> => {
   const data = await anonymousGet<{ id?: string; avatarUrl?: unknown; coverUrl?: unknown; isDeleted?: unknown; design?: ChannelDesignSummary | null }>(`/api/channels/${encodeURIComponent(channelId)}`);
   if (!data?.id || data.isDeleted === true) return null;
-  const https = (v: unknown) => (typeof v === 'string' && /^https:\/\//.test(v) ? v : undefined);
+  // The URL the channel page loads (normalizeImageUrl): an imported `host//key` banner is fetched as `host/key`
+  const https = (v: unknown) => {
+    const url = typeof v === 'string' ? normalizeImageUrl(v) : undefined;
+    return url && /^https:\/\//.test(url) ? url : undefined;
+  };
   const pageColour = channelCardColour(data.design) ?? undefined;
   return { id: data.id, avatarUrl: https(data.avatarUrl), coverUrl: https(data.coverUrl), ...(pageColour ? { pageColour } : {}), design: data.design ?? null };
 });

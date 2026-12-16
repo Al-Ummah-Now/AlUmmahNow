@@ -8,9 +8,10 @@
  * GET {SITE_ORIGIN}/og/c/<channelId>.jpg and ?lang=ar (the mirrored Arabic card) with
  * `X-Share-Card-Warm: 1`: the web route skips its edge cache and makes the card into R2 when it is
  * not there yet (apps/web/src/app/og/[kind]/[file]/route.ts). Its `X-Share-Card` answer says what
- * happened: `stored` / `made` / `site` (nothing to make) are done; `fallback` (a card was due but
- * could not be made) and any 5xx throw, so the queue retries with backoff, then the DLQ and the admin
- * Errors page. A 404 (the channel is not public, or was deleted) is done: there is no card to make.
+ * happened: `stored` / `made` / `site` (nothing to make) are done; `partial` (the channel's banner or
+ * avatar did not load, as when it was just uploaded: the card was not kept), `fallback` (a card was due
+ * but could not be made) and any 5xx throw, so the queue retries with backoff, then the DLQ and the
+ * admin Errors page. A 404 (the channel is not public, or was deleted) is done: there is no card to make.
  */
 
 export interface ShareCardEnv {
