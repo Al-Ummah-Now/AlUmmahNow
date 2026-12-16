@@ -15332,6 +15332,9 @@
                           "orderRefreshedAt": {
                             "type": "string"
                           },
+                          "orderVersion": {
+                            "type": "number"
+                          },
                           "coverVideoId": {
                             "type": "string"
                           },
@@ -44752,6 +44755,9 @@
                           "orderRefreshedAt": {
                             "type": "string"
                           },
+                          "orderVersion": {
+                            "type": "number"
+                          },
                           "coverVideoId": {
                             "type": "string"
                           },
@@ -45639,6 +45645,9 @@
                     },
                     "orderRefreshedAt": {
                       "type": "string"
+                    },
+                    "orderVersion": {
+                      "type": "number"
                     },
                     "coverVideoId": {
                       "type": "string"

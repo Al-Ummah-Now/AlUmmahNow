@@ -2862,6 +2862,7 @@ export interface Operations {
 				sortDirection?: "asc" | "desc";
 				videoAddedAt?: Record<string, string>;
 				orderRefreshedAt?: string;
+				orderVersion?: number;
 				coverVideoId?: string;
 				isDeleted?: boolean;
 				deletedAt?: string;
@@ -4795,6 +4796,7 @@ export interface Operations {
 			sortDirection?: "asc" | "desc";
 			videoAddedAt?: Record<string, string>;
 			orderRefreshedAt?: string;
+			orderVersion?: number;
 			coverVideoId?: string;
 			isDeleted?: boolean;
 			deletedAt?: string;
@@ -5079,6 +5081,7 @@ export interface Operations {
 				sortDirection?: "asc" | "desc";
 				videoAddedAt?: Record<string, string>;
 				orderRefreshedAt?: string;
+				orderVersion?: number;
 				coverVideoId?: string;
 				isDeleted?: boolean;
 				deletedAt?: string;
