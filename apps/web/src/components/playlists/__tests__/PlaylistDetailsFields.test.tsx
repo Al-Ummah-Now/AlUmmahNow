@@ -73,6 +73,18 @@ it.each(['en', 'ar'] as const)('each description box asks in its own language (U
   expect(ar.getAttribute('placeholder')).not.toMatch(/[A-Za-z]/);
 });
 
+// #2581: the name boxes follow the same rule; the Arabic one read "Playlist name in Arabic" on the
+// English page.
+it.each(['en', 'ar'] as const)('each name box asks in its own language (UI %s)', (lang) => {
+  mockLang = lang;
+  render(<Harness onValue={jest.fn()} />);
+  const en = screen.getByTestId('t-title-pair').querySelector('#t-title-en')!;
+  const ar = screen.getByTestId('t-title-pair').querySelector('#t-title-ar')!;
+  expect(en).toHaveAttribute('placeholder', 'Playlist name in English');
+  expect(ar).toHaveAttribute('placeholder', 'اسم القائمة بالعربية');
+  expect(ar.getAttribute('placeholder')).not.toMatch(/[A-Za-z]/);
+});
+
 it('the name and description pairs go side by side by their own width, not the screen\'s (#2579)', () => {
   render(<Harness onValue={jest.fn()} />);
   for (const pair of ['t-title-pair', 't-description-pair']) {

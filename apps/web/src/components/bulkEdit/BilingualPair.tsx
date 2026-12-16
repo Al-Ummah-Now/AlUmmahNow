@@ -129,7 +129,11 @@ export function BilingualPair({ legend, labels, children, ticked, onTick, tickLa
                 {translator && textOf && onTranslated && on && (
                   <button
                     type="button"
-                    className="b b-ghost b-sm"
+                    // One pill in both states (#2581): ghost buttons are bare text
+                    // when enabled but filled when disabled, so the two boxes
+                    // looked like different controls. Secondary keeps the pill
+                    // outline and dims it when there is nothing to translate yet.
+                    className="b b-secondary b-sm"
                     onClick={() => void translate(language)}
                     disabled={busy !== null || !textOf(language === 'en' ? 'ar' : 'en').trim()}
                     data-testid={testId ? `${testId}-translate-${language}` : undefined}
