@@ -71,6 +71,14 @@ updates:
           - "minor"
           - "patch"
     ignore:
+      # The Next 16 flat preset enables new React Compiler lint rules.
+      # Migrate the reported components in web and admin-web before upgrading.
+      - dependency-name: "eslint-config-next"
+        versions: [">=16.0.0 <17.0.0"]
+      # The current Next 15 lint preset uses a compatibility patch that
+      # cannot load under ESLint 10. Revisit after the Next preset migration.
+      - dependency-name: "eslint"
+        versions: [">=10.0.0 <11.0.0"]
       # TypeScript 7 (the native compiler) ships no JS compiler API:
       # require("typescript") only exposes the version. typescript-eslint
       # (peer typescript <6.1), ts-jest (peer <7) and Next's build-time type
