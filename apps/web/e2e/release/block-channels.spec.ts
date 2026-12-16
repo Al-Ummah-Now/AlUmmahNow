@@ -104,11 +104,19 @@ async function expectHidden(page: Page, locale: Locale, word: string, videoId: s
   await expect(page.getByTestId('channel-subscribe-button')).toHaveCount(0);
 }
 
-async function unblockInSettings(page: Page, locale: Locale, channelId: string): Promise<void> {
+async function unblockInSettings(page: Page, locale: Locale, channelId: string, opts: { signedIn?: boolean } = {}): Promise<void> {
   await gotoSettled(page, `${target().web}/${locale}/settings/blocked-channels`);
   const row = page.locator(`[data-testid="blocked-channel"][data-kind="channel"][data-id="${channelId}"]`);
   await expect(row).toBeVisible({ timeout: 30000 });
+  // Signed in, the row goes at once and the account's list changes when the DELETE answers: wait for it
+  const removed = opts.signedIn
+    ? page.waitForResponse(
+        (r) => r.request().method() === 'DELETE' && r.url().includes(`/api/blocked-channels/channel/${encodeURIComponent(channelId)}`),
+        { timeout: 30000 },
+      )
+    : null;
   await row.getByTestId('blocked-channel-unblock').click();
+  if (removed) expect((await removed).ok()).toBe(true);
   await expect(row).toHaveCount(0);
 }
 
@@ -181,10 +189,14 @@ test.describe('Release: blocking a channel', () => {
       const page = await second.newPage();
       await page.setViewportSize({ width: 1280, height: 900 });
       await expectHidden(page, 'en', word, video.id, channelId);
-      await unblockInSettings(page, 'en', channelId);
-      const res = await apiFetch(viewer!, '/api/blocked-channels');
-      const body = (await res.json()) as { items?: Array<{ id: string }> };
-      expect((body.items ?? []).map((i) => i.id)).not.toContain(channelId);
+      await unblockInSettings(page, 'en', channelId, { signedIn: true });
+      await expect
+        .poll(async () => {
+          const res = await apiFetch(viewer!, '/api/blocked-channels');
+          const body = (await res.json().catch(() => ({}))) as { items?: Array<{ id: string }> };
+          return (body.items ?? []).map((i) => i.id);
+        }, { timeout: 15000 })
+        .not.toContain(channelId);
     } finally {
       await second.close();
     }
