@@ -81,10 +81,13 @@ describe('serving a kept original', () => {
 				return read(key, opts);
 			};
 			const capture = t.mock.method(log, 'error', () => {});
+			const warn = t.mock.method(log, 'warn', () => {});
 			const response = await handleSourceRequest(new Request('https://media.test/original', {
 				headers: { range: 'bytes=0-2', 'x-original-upload': 'up1' }, signal: controller.signal,
 			}), { MEDIA_ORIGINALS: store } as never, VID);
 			await assert.rejects(response.text());
+			assert.equal(capture.mock.callCount(), 1);
+			assert.equal(warn.mock.callCount(), 0);
 			assert.deepEqual(capture.mock.calls[0]?.arguments[1], { rangeRead: true, clientAborted: aborted, stage: 'part' });
 		});
 	}
@@ -115,6 +118,51 @@ describe('serving a kept original', () => {
 		assert.deepEqual(warn.mock.calls[0]?.arguments[1], { rangeRead: true, clientAborted: true, stage: 'stream' });
 		await assert.rejects(reader.read());
 		assert.equal(warn.mock.callCount(), 1);
+		assert.equal(error.mock.callCount(), 0);
+	});
+	for (const disconnect of ['never', 'when the consumer sees the error', 'during writable abort']) {
+		it(`logs one error for a broken R2 body; disconnect: ${disconnect}`, async (t) => {
+			const controller = new AbortController();
+			const warn = t.mock.method(log, 'warn', () => {});
+			const error = t.mock.method(log, 'error', () => {});
+			if (disconnect === 'during writable abort') {
+				const abort = WritableStream.prototype.abort;
+				t.mock.method(WritableStream.prototype, 'abort', function (this: WritableStream, reason: unknown) {
+					controller.abort();
+					return abort.call(this, reason);
+				});
+			}
+			const store = bucket(objects);
+			const get = store.get;
+			store.get = async (key, opts) => {
+				const part = await get(key, opts);
+				if (part && opts?.range) {
+					part.body = new ReadableStream({
+						start(c) { c.enqueue(new Uint8Array([1])); },
+						pull(c) { c.error(new Error('R2 body failed')); },
+					});
+				}
+				return part;
+			};
+			const response = await serveOriginal({ MEDIA_ORIGINALS: store as never }, VID, 'bytes=0-2', 'up1', controller.signal);
+			await assert.rejects(response!.text().catch(reason => {
+				if (disconnect === 'when the consumer sees the error') controller.abort();
+				throw reason;
+			}), /R2 body failed/);
+			await new Promise(resolve => setImmediate(resolve));
+			assert.equal(controller.signal.aborted, disconnect !== 'never');
+			assert.equal(error.mock.callCount(), 1);
+			assert.equal(warn.mock.callCount(), 0);
+		});
+	}
+	it('ignores a disconnect after successful completion', async (t) => {
+		const controller = new AbortController();
+		const warn = t.mock.method(log, 'warn', () => {});
+		const error = t.mock.method(log, 'error', () => {});
+		const response = await serveOriginal({ MEDIA_ORIGINALS: bucket(objects) as never }, VID, 'bytes=0-2', 'up1', controller.signal);
+		assert.equal(await response!.text(), 'abc');
+		controller.abort();
+		assert.equal(warn.mock.callCount(), 0);
 		assert.equal(error.mock.callCount(), 0);
 	});
 	it('streams a range across parts with the right headers', async () => {
