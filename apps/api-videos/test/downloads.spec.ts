@@ -379,7 +379,9 @@ describe('E14-S3a: POST /api/videos/:id/downloads & POST /api/downloads/sync', (
 		]);
 	});
 
-	it('rate-limits POST /downloads/sync per user (429) and fails closed (503) without SEARCH_DB', async () => {
+	it('rate-limits POST /downloads/sync per user (429) and fails closed (503) without SEARCH_DB', async (t) => {
+		// All 61 requests must fall in the same fixed minute regardless of wall time.
+		t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 16, 12, 0, 30) });
 		const { env } = await seedEnv();
 		const app = buildTestApp(() => ({ userId: 'viewer-sync-rl' }));
 
@@ -406,8 +408,16 @@ describe('E14-S3a: POST /api/videos/:id/downloads & POST /api/downloads/sync', (
 			env,
 		);
 		assert.equal(limited.status, 429);
-		assert.ok(Number(limited.headers.get('retry-after')) >= 1);
+		assert.equal(limited.headers.get('retry-after'), '30');
 		assert.equal(((await limited.json()) as { code: string }).code, 'download_rate_limited');
+
+		t.mock.timers.tick(30_000);
+		const nextWindow = await app.request(
+			'/api/downloads/sync',
+			{ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ videoIds: [VID_PUB] }) },
+			env,
+		);
+		assert.equal(nextWindow.status, 200);
 	});
 
 	it('fails closed on creator opt-out when the channel R2 lookup throws', async () => {
