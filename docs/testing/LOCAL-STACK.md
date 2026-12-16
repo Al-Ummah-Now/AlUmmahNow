@@ -239,10 +239,12 @@ through the proxy. Against QA or stage it runs only the `deployed` ones.
 - **Quarantine.** A spec still red on the stack gets
   `test.fixme(releaseEnv() === 'local', 'quarantined: #<issue> @<owner> ...')`, with one issue per
   cause (`scripts/ci/check-quarantine.ts`). Fix it in a small follow-up and lift the fixme.
-- **Proving a flake fixed.** Run Local E2E by hand on the branch with `repeat_spec` (a release spec,
-  `e2e/release/<name>.spec.ts`) and `repeat_each` (1-50): every release suite job runs only that
-  spec, that many times, with no retries (`gh workflow run local-e2e.yml --ref <branch> -f
-  repeat_spec=e2e/release/short-links.spec.ts -f repeat_each=20`). Prove it in CI, not with local loops.
+- **Proving a flake fixed.** Run Local E2E by hand on the branch with `repeat_spec` and
+  `repeat_each` (1-50). A release spec (`e2e/release/<name>.spec.ts`) runs alone in every release
+  suite job, an admin spec (`apps/admin-web/e2e/<name>.spec.ts`) in every admin suite job, that many
+  times, with no retries; the other suite's jobs match nothing and pass (`gh workflow run
+  local-e2e.yml --ref <branch> -f repeat_spec=e2e/release/short-links.spec.ts -f repeat_each=20`).
+  Prove it in CI, not with local loops.
 
 ### A busy runner: waits and idle connections (#1941)
 
@@ -257,13 +259,15 @@ follow for specs and for the stack:
   `noWaitAfter` and then waits for the page it signs in to (or the form's own error), and a link
   click is followed by `page.waitForURL` (45 s, `navigationTimeout`) instead of a 15 s
   `toHaveURL`. AUTH-16 and OPS-05 hold the answer back for 17 s to keep that true.
-- **Idle connections.** workerd closes an idle keep-alive connection after about 4.7 s and Node's
+- **Idle connections.** workerd closes an idle keep-alive connection after 5 s, and so does Node's
   HTTP server after 5 s. A process that was descheduled for a few seconds sends its next request on a
   connection the other side has already closed (`fetch failed`, `SocketError: other side closed`,
   ECONNRESET), although nothing is wrong with the stack. The stack's own Node servers (control API,
   fake CDN, browser proxy) keep idle connections for 65 s (`IDLE_CONNECTION_MS` in `stack.ts`), and
-  the admin suite's `fetch` keeps its own for 1 s (`e2e/support/keep-alive.ts`), so it closes them
-  before workerd can.
+  the admin suite's `fetch` and Playwright API requests (`page.request`, whose own `http.Agent` had
+  no idle limit) keep theirs for 1 s (`e2e/support/keep-alive.ts`), so they close them before
+  workerd can. Without that, a spec polling every 5 s sent its next request just as workerd closed
+  the socket: `apiRequestContext.get: socket hang up (ECONNRESET)` (34-video-duplicates).
 
 ### The admin suite's WebKit project (#1941)
 
