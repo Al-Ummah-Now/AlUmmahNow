@@ -118,6 +118,7 @@
 --   apps/api-videos/migrations/search/0164_studio_attention.sql
 --   apps/api-videos/migrations/search/0165_viewer_blocks.sql
 --   apps/api-videos/migrations/search/0166_live_chat_author_names.sql
+--   apps/api-videos/migrations/search/0167_playlist_suggest_full_scan.sql
 
 CREATE TABLE account_event_status (id INTEGER PRIMARY KEY CHECK (id = 1), last_valid_at INTEGER NOT NULL);
 CREATE TABLE account_event_users (user_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, jti TEXT NOT NULL, type TEXT NOT NULL, purged INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, lease TEXT, lease_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL) WITHOUT ROWID;
@@ -232,7 +233,7 @@ CREATE TABLE playlist_suggest_decisions (channel_id TEXT NOT NULL, group_key TEX
 CREATE TABLE playlist_suggest_groups (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, group_key TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('series', 'topic')), revision TEXT NOT NULL, title TEXT NOT NULL, title_en TEXT, title_ar TEXT, member_ids TEXT NOT NULL, numbers TEXT NOT NULL DEFAULT '[]', member_count INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE (channel_id, group_key)) WITHOUT ROWID;
 CREATE TABLE playlist_suggest_keys (channel_id TEXT NOT NULL, key TEXT NOT NULL, video_id TEXT NOT NULL, num INTEGER, created_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (channel_id, key, video_id)) WITHOUT ROWID;
 CREATE TABLE playlist_suggest_memberships (channel_id TEXT NOT NULL, video_id TEXT NOT NULL, playlist_id TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', PRIMARY KEY (channel_id, video_id, playlist_id)) WITHOUT ROWID;
-CREATE TABLE playlist_suggest_state (channel_id TEXT PRIMARY KEY, last_scanned_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE playlist_suggest_state (channel_id TEXT PRIMARY KEY, last_scanned_at TEXT NOT NULL, full_scan_version INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
 CREATE TABLE playlist_suggest_videos (video_id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, input_revision TEXT NOT NULL, preview_json TEXT NOT NULL, created_at INTEGER NOT NULL DEFAULT 0, indexed_at INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE prayer_fetch_leases (cache_key TEXT PRIMARY KEY, lease_id TEXT NOT NULL, expires_at_ms INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE prayer_provider_gate (provider TEXT PRIMARY KEY, window_start_ms INTEGER NOT NULL DEFAULT 0, window_count INTEGER NOT NULL DEFAULT 0, failures INTEGER NOT NULL DEFAULT 0, open_until_ms INTEGER NOT NULL DEFAULT 0, probe_until_ms INTEGER NOT NULL DEFAULT 0, next_allowed_ms INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL) WITHOUT ROWID;

@@ -21,7 +21,7 @@ import { addAuthToSchema } from '../../lib/openapi-auth';
 import { rankSuggestedVideos } from '../../lib/playlistSuggest/group';
 import { queueSuggestScan } from '../../lib/playlistSuggest/scan-job';
 import {
-  lastScannedAt, readMemberships, readPreviews, readRowsForVideos, SUGGEST_SYSTEM_ACTOR, toMember, type SuggestEnv,
+  needsFullScan, readMemberships, scanState, readPreviews, readRowsForVideos, SUGGEST_SYSTEM_ACTOR, toMember, type SuggestEnv,
 } from '../../lib/playlistSuggest/store';
 import R2Repository from '../../lib/r2Repo';
 
@@ -152,14 +152,9 @@ export class PlaylistSuggestionsList extends AuthenticatedRoute {
     const rows = results ?? [];
     const page = rows.slice(0, query.limit);
     const last = page[page.length - 1];
-    const scanned = await lastScannedAt(db, query.channelId);
-    let job = await activeJob(env, query.channelId);
-    const stale = !scanned || Date.now() - Date.parse(scanned) > PLAYLIST_SUGGEST_STALE_DAYS * 86_400_000;
-    if (!job && stale && env.ADMIN_JOBS_QUEUE) {
-      // One automatic search per channel a day, whoever visits
-      job = await queueSuggestScan(env, query.channelId, SUGGEST_SYSTEM_ACTOR, `visit:${new Date().toISOString().slice(0, 10)}`);
-      if (!ACTIVE.has(job.status)) job = null;
-    }
+    const state = await scanState(db, query.channelId);
+    const scanned = state?.lastScannedAt ?? null;
+    const job = await visitScan(env, query.channelId, state);
     return c.json({
       success: true,
       data: {
@@ -170,6 +165,18 @@ export class PlaylistSuggestionsList extends AuthenticatedRoute {
       },
     }, 200, privateHeaders);
   }
+}
+
+/**
+ * The scan a Studio visit starts: a channel never fully scanned (its videos from before the feature, or
+ * only regroups after uploads), scanned with older keys, or last scanned over a week ago gets one full
+ * scan, at most one a day whoever visits. Returns the scan that is moving, if any.
+ */
+async function visitScan(env: SuggestEnv, channelId: string, state: Awaited<ReturnType<typeof scanState>>): Promise<AdminJob | null> {
+  const job = await activeJob(env, channelId);
+  if (job || !needsFullScan(state, PLAYLIST_SUGGEST_STALE_DAYS) || !env.ADMIN_JOBS_QUEUE) return job;
+  const queued = await queueSuggestScan(env, channelId, SUGGEST_SYSTEM_ACTOR, `visit:${new Date().toISOString().slice(0, 10)}`);
+  return ACTIVE.has(queued.status) ? queued : null;
 }
 
 async function readGroup(db: D1Database, channelId: string, id: string): Promise<GroupRow | null> {
@@ -341,6 +348,9 @@ export class SuggestedVideosList extends AuthenticatedRoute {
       if (!playlist || playlist.channelId !== query.channelId || playlist.isDeleted) return apiError(c, 404, 'not_found');
       inPlaylist = (playlist.videos ?? []).filter((v): v is string => typeof v === 'string');
     }
+    // A channel never fully scanned has no keys for its older videos yet: start the scan (the picker shows
+    // what is indexed meanwhile)
+    await visitScan(env, query.channelId, await scanState(db, query.channelId));
     const exclude = new Set([...inPlaylist, ...seed]);
     const basis = [...new Set([...inPlaylist.slice(-PLAYLIST_SEED_MAX), ...seed])];
     const { own, channel } = await readRowsForVideos(db, query.channelId, basis);

@@ -104,10 +104,65 @@ export function seriesKeys(title: string): SuggestKey[] {
   return keys;
 }
 
-/** Separators between a title's parts ("Tafsir Al-Kahf | Sheikh X", «شرح الأربعين – الحديث ٣»). Not a bare "-", which joins names. */
-const SEGMENT_SPLIT = /\s[-–—]\s|[|｜:：·•/«»()[\]【】]|\s[–—]|[–—]\s/u;
+/**
+ * `s:` keys of a title's numbered part (D17, owner 2026-12-15): `s:<series part> | <numbered part with #>`.
+ * «أبجديات الثقافة للجيل ｜ البخاري ｜ شخصيات وقدوات ٢» and «… ｜ الزبير بن العوام ｜ شخصيات وقدوات ٥» share
+ * one, though the name between differs; whole-title keys (seriesKeys) still come first when grouping,
+ * so seasons with a subtitle («… ｜ السيرة النبوية ｜ الحلقة ٣») keep their own series.
+ */
+export function segmentSeriesKeys(title: string): SuggestKey[] {
+  const parts = seriesParts(title);
+  if (parts.length < 2) return [];
+  const head = segmentText(parts[0].text);
+  if (!head) return [];
+  const keys: SuggestKey[] = [];
+  for (let k = 1; k < parts.length; k++) {
+    const pattern = numberedPartPattern(parts[k].text);
+    if (pattern) keys.push({ key: 's:' + head + SEASON_JOIN + pattern.text, num: pattern.num });
+  }
+  return keys;
+}
 
-/** `t:` keys of one title (D5): each part of a title with separators, numbers left out. */
+/** A title part with exactly one number: its text with the number left open (`شخصيات #`), and the number. */
+export function numberedPartPattern(part: string): { text: string; num: number } | null {
+  const parsed = parseTitle(numberWordsToDigits(normalizeTitle(part)));
+  if (parsed.nums.length !== 1 || parsed.nums[0] > MAX_SERIES_NUMBER) return null;
+  const text = (patternText(parsed.texts[0]) + '#' + patternText(parsed.texts[1])).replace(/\s+/g, ' ').trim();
+  return letterCount(text) >= 2 ? { text, num: parsed.nums[0] } : null;
+}
+
+/**
+ * A title's parts for series keys: a part that is only a number («العلوم الإسلامية (١)», «Part [2]»)
+ * belongs to the part before it.
+ */
+export function seriesParts(title: string): { text: string; after: string }[] {
+  const out: { text: string; after: string }[] = [];
+  for (const part of titlePartsWithSeparators(title)) {
+    const prev = out[out.length - 1];
+    if (prev && letterCount(part.text) === 0 && /\p{N}/u.test(part.text)) {
+      prev.text = prev.text + prev.after + part.text;
+      prev.after = part.after;
+    } else {
+      out.push({ ...part });
+    }
+  }
+  return out;
+}
+
+/** Separators between a title's parts ("Tafsir Al-Kahf | Sheikh X", «شرح الأربعين – الحديث ٣»). Not a bare "-", which joins names. */
+const SEGMENT_SPLIT = /\s[-–—]\s|[|｜│¦:：·•/«»()[\]【】]|\s[–—]|[–—]\s/u;
+
+/**
+ * Between the two parts of a season key: `t:<series> | <subtitle>`. segmentText never returns a "|",
+ * so a key with it is always a season key.
+ */
+export const SEASON_JOIN = ' | ';
+
+/**
+ * `t:` keys of one title (D5): each part of a title with separators, numbers left out; and, when the
+ * title has two named parts, its season: the first two together (D15, owner 2026-12-15: «أبجديات
+ * الثقافة ｜ النبي ﷺ في مكة» and «أبجديات الثقافة ｜ السيرة النبوية» are two playlists, not one).
+ */
 export function segmentKeys(title: string): SuggestKey[] {
   const parts = title.split(SEGMENT_SPLIT).map((p) => p.trim()).filter(Boolean);
   if (parts.length < 2) return [];
@@ -116,7 +171,45 @@ export function segmentKeys(title: string): SuggestKey[] {
     const text = segmentText(part);
     if (text) keys.push({ key: 't:' + text, num: null });
   }
+  const season = seasonText(title);
+  if (season) keys.push({ key: 't:' + season, num: null });
   return keys;
+}
+
+/** The season of a title (D15): its first two named parts as `<series> | <subtitle>`, else null. */
+export function seasonText(title: string): string | null {
+  const named = title.split(SEGMENT_SPLIT).map((p) => segmentText(p.trim())).filter((t): t is string => !!t);
+  return named.length >= 2 && named[0] !== named[1] ? named[0] + SEASON_JOIN + named[1] : null;
+}
+
+/** What a playlist's title names (D15): its season when it has one, else its whole title. */
+export function playlistNameText(title: string): string | null {
+  return seasonText(title) ?? segmentText(title);
+}
+
+/**
+ * The parts of a title with the separator text that follows each one, as written (spaces included),
+ * so a draft can join two parts the way the creator did.
+ */
+export function titlePartsWithSeparators(title: string): { text: string; after: string }[] {
+  const out: { text: string; after: string }[] = [];
+  const split = new RegExp(SEGMENT_SPLIT.source, 'gu');
+  let gap = '';
+  let last = 0;
+  const piece = (raw: string, sep: string) => {
+    const text = raw.trim();
+    if (!text) { gap += raw + sep; return; }
+    const lead = raw.slice(0, raw.length - raw.trimStart().length);
+    if (out.length) out[out.length - 1].after = gap + lead;
+    out.push({ text, after: '' });
+    gap = raw.slice(raw.trimEnd().length) + sep;
+  };
+  for (const m of title.matchAll(split)) {
+    piece(title.slice(last, m.index), m[0]);
+    last = (m.index ?? 0) + m[0].length;
+  }
+  piece(title.slice(last), '');
+  return out;
 }
 
 /** The key text of one title part: normalized, numbers and the Arabic article left out; null when too short (D5). */
@@ -153,6 +246,7 @@ export function videoKeys(source: KeySource): SuggestKey[] {
   };
   for (const title of new Set(source.titles.filter((t) => typeof t === 'string' && t.trim()))) {
     seriesKeys(title).forEach(add);
+    segmentSeriesKeys(title).forEach(add);
     segmentKeys(title).forEach(add);
   }
   for (const tag of new Set((source.tags ?? []).filter((t) => typeof t === 'string'))) {
@@ -200,14 +294,14 @@ export function titleWithoutNumber(title: string, num: number): string {
   }
   const tidy = (t: string) => t
     .replace(/\s+/g, ' ')
-    .replace(/\s+([,،:|.])/g, '$1')
-    .replace(/^[\s\-–—|:،,#.]+|[\s\-–—|:،,#.]+$/g, '')
+    .replace(/\s+([,،:.])/g, '$1')
+    .replace(/^[\s\-–—|｜│:،,#.]+|[\s\-–—|｜│:،,#.]+$/g, '')
     .trim();
   out = tidy(out);
   // The numbering word the number belonged to, left at an end beside a separator ("Fiqh — Lesson",
   // «الدرس: الطهارة»), goes too, as long as a name with letters remains
-  const end = new RegExp(`\\s*[-–—|:،,]\\s*(?:${NUMBERING_WORDS})$`, 'iu');
-  const start = new RegExp(`^(?:${NUMBERING_WORDS})\\s*[-–—|:،,]\\s*`, 'iu');
+  const end = new RegExp(`\\s*[-–—|｜│:،,]\\s*(?:${NUMBERING_WORDS})$`, 'iu');
+  const start = new RegExp(`^(?:${NUMBERING_WORDS})\\s*[-–—|｜│:،,]\\s*`, 'iu');
   for (const pattern of [end, start]) {
     const trimmed = tidy(out.replace(pattern, ''));
     if (trimmed !== out && /\p{L}{2}/u.test(trimmed)) out = trimmed;

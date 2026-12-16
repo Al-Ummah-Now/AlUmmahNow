@@ -167,17 +167,49 @@ it('Arabic: Arabic copy, Arabic-Indic digits and the Arabic name first', async (
   expect(meta).not.toMatch(/[0-9]/);
 });
 
-it('the banner counts open suggestions and links to them; none, no banner', async () => {
+it('the banner counts open suggestions and links to them', async () => {
   routes();
-  const { unmount } = render(<SuggestedPlaylistsBanner channelId="ch" />);
-  const banner = await screen.findByTestId('suggested-playlists-banner');
-  expect(banner).toHaveTextContent('1 suggested playlist');
-  expect(within(banner).getByRole('link')).toHaveAttribute('href', '/en/studio/ch/playlists/suggested');
-  unmount();
-  routes({ '?': { items: [], nextCursor: null, lastScannedAt: null, activeJob: null } });
   render(<SuggestedPlaylistsBanner channelId="ch" />);
-  await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
-  expect(screen.queryByTestId('suggested-playlists-banner')).not.toBeInTheDocument();
+  const banner = await screen.findByTestId('suggested-playlists-banner');
+  await waitFor(() => expect(banner).toHaveTextContent('1 suggested playlist'));
+  expect(within(banner).getByRole('link')).toHaveAttribute('href', '/en/studio/ch/playlists/suggested');
+});
+
+it('an older channel never searched still gets the entry: Find suggestions starts a search and shows it', async () => {
+  routes({
+    '?': { items: [], nextCursor: null, lastScannedAt: null, activeJob: null },
+    '/scans': { id: 'job-1', status: 'queued', createdAt: '2026-12-15T10:00:00.000Z', finishedAt: null, processed: 0, error: null },
+  });
+  render(<SuggestedPlaylistsBanner channelId="ch" />);
+  const banner = await screen.findByTestId('suggested-playlists-banner');
+  await waitFor(() => expect(banner).toHaveTextContent('No suggested playlists yet'));
+  expect(banner).toHaveTextContent('Not checked yet');
+  expect(within(banner).getByTestId('suggested-playlists-open')).toHaveAttribute('href', '/en/studio/ch/playlists/suggested');
+  await act(async () => { fireEvent.click(within(banner).getByTestId('suggested-playlists-find')); });
+  expect(request).toHaveBeenCalledWith('en', '/scans', { channelId: 'ch' });
+  expect(banner).toHaveAttribute('data-state', 'searching');
+  expect(banner).toHaveTextContent('Looking through your videos…');
+  expect(within(banner).getByTestId('suggested-playlists-find')).toBeDisabled();
+});
+
+it('the banner shows a search the visit started (Arabic)', async () => {
+  mockLang = 'ar';
+  routes({ '?': { items: [], nextCursor: null, lastScannedAt: null, activeJob: { id: 'j', status: 'running', createdAt: '2026-12-15T10:00:00.000Z', finishedAt: null, processed: 50, error: null } } });
+  render(<SuggestedPlaylistsBanner channelId="ch" />);
+  const banner = await screen.findByTestId('suggested-playlists-banner');
+  await waitFor(() => expect(banner).toHaveTextContent('نبحث في مرئياتك…'));
+  expect(within(banner).getByTestId('suggested-playlists-open')).toHaveAttribute('href', '/ar/studio/ch/playlists/suggested');
+});
+
+it('the draft puts each name in the field of its script: an Arabic-only series fills the Arabic name, never the English', async () => {
+  const arabic: PlaylistSuggestion = {
+    ...detail, title: 'أبجديات الثقافة ｜ النبي ﷺ في مكة', titleEn: null, titleAr: null,
+  };
+  routes({ '/s1?': arabic });
+  render(<SuggestedPlaylists channelId="ch" />);
+  fireEvent.click(await screen.findByTestId('suggestion-review-toggle'));
+  expect(await screen.findByTestId('suggestion-title-ar')).toHaveValue('أبجديات الثقافة ｜ النبي ﷺ في مكة');
+  expect(screen.getByTestId('suggestion-title-en')).toHaveValue('');
 });
 
 describe('SuggestedVideosRow', () => {
