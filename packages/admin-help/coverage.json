@@ -4,7 +4,7 @@
     "videos-admin": {
       "content": "packages/admin-help/content/videos-admin",
       "root": "apps/admin-web/src",
-      "covered": ["app/(protected)/platform-settings"]
+      "covered": ["app/(protected)/platform-settings", "app/(protected)/mobile-apps"]
     }
   }
 }
