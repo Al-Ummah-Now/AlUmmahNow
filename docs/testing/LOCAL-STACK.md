@@ -268,6 +268,19 @@ follow for specs and for the stack:
   no idle limit) keep theirs for 1 s (`e2e/support/keep-alive.ts`), so they close them before
   workerd can. Without that, a spec polling every 5 s sent its next request just as workerd closed
   the socket: `apiRequestContext.get: socket hang up (ECONNRESET)` (34-video-duplicates).
+- **Frames, not only requests.** The browser can be the slow part. A click waits for the next main
+  frame, so a renderer that stops putting frames on screen hangs a click in "performing click
+  action" while `fill()` still works (SOCIAL-01, #2582). The cause was the Fawanees street's 2x tile
+  (3840x3120, about 48 MB decoded), scaled down on every raster on the suite's 1x screens. On a CI
+  runner with 4 workers and 8 busy threads, 29 of 1050 Save clicks took over 1 s with it (p95 up to
+  1 s) and none of 600 with the street off. The theme now ships a 1x drawing of each tile, which 1x
+  screens take instead: 0 of 750 over 1 s, p95 under 0.41 s.
+  When an admin test fails in Chromium, its attempt also gets the browser's own diagnostics, read
+  while the page is still in the failed state (`e2e/support/browser-diagnostics.ts`):
+  `browser-frames.json` (does the main thread answer, how long until the next requestAnimationFrame
+  and the next compositor frame, the scroll position, Chrome's `Performance.getMetrics`) and
+  `chromium-trace.json`, 3 s of Chromium tracing (compositor scheduler, raster, GPU, input, frame
+  screenshots; open it in ui.perfetto.dev), which shows which stage holds the frame.
 
 ### The admin suite's WebKit project (#1941)
 

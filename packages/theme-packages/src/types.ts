@@ -32,6 +32,12 @@ export interface StreetSection {
    * 4 variants per mode, one picked at random per page load (index i is the same street in both modes).
    */
   tile?: ByMode<string[]>;
+  /**
+   * The same tiles drawn at 1x (index i is tile[i] at half the size), for screens at 1x: they
+   * decode a quarter of the pixels and need no downscale on every raster. Without them every
+   * screen gets the 2x tile.
+   */
+  tile1x?: ByMode<string[]>;
   /** Opacity of the street where its lanterns lie behind text (every text colour keeps 4.5:1), 0–1. */
   faint?: ByMode<number>;
   /** Opacity of the distant lights layer, 0–1 (default 1). */

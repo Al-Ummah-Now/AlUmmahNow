@@ -260,22 +260,29 @@ test('street: tokens per mode, the lights inlined when asked, otherwise by URL; 
   assert.doesNotMatch(compilePackage(none).tokens, /--fanous-street-line/);
 });
 
-test('street tile: built-in variants served by the apps at /fanous/street/, an uploaded package by its asset URL, shown at 2x (no stretch)', () => {
+test('street tile: built-in variants served by the apps at /fanous/street/, an uploaded package by its asset URL, shown at 2x, 1x screens get the 1x drawing (no stretch)', () => {
   const { theme } = fawanees();
   const builtIn = compilePackage(theme).tokens;
   const dark = builtIn.slice(0, builtIn.indexOf(':not(.dark) {'));
   const light = builtIn.slice(builtIn.indexOf(':not(.dark) {'));
-  assert.match(dark, /--fanous-street-tile: image-set\(url\("\/fanous\/street\/street-tile-dark-1\.webp"\) 2x\);/);
-  assert.match(light, /--fanous-street-tile: image-set\(url\("\/fanous\/street\/street-tile-1\.webp"\) 2x\);/);
+  assert.match(dark, /--fanous-street-tile: image-set\(url\("\/fanous\/street\/street-tile-dark-1x-1\.webp"\) 1x, url\("\/fanous\/street\/street-tile-dark-1\.webp"\) 2x\);/);
+  assert.match(light, /--fanous-street-tile: image-set\(url\("\/fanous\/street\/street-tile-1x-1\.webp"\) 1x, url\("\/fanous\/street\/street-tile-1\.webp"\) 2x\);/);
   // Every variant has its own token for the page to pick from
   for (let n = 1; n <= 4; n++) {
-    assert.match(dark, new RegExp(`--fanous-street-tile-${n}: image-set\\(url\\("/fanous/street/street-tile-dark-${n}\\.webp"\\) 2x\\);`));
-    assert.match(light, new RegExp(`--fanous-street-tile-${n}: image-set\\(url\\("/fanous/street/street-tile-${n}\\.webp"\\) 2x\\);`));
+    assert.match(dark, new RegExp(`--fanous-street-tile-${n}: image-set\\(url\\("/fanous/street/street-tile-dark-1x-${n}\\.webp"\\) 1x, url\\("/fanous/street/street-tile-dark-${n}\\.webp"\\) 2x\\);`));
+    assert.match(light, new RegExp(`--fanous-street-tile-${n}: image-set\\(url\\("/fanous/street/street-tile-1x-${n}\\.webp"\\) 1x, url\\("/fanous/street/street-tile-${n}\\.webp"\\) 2x\\);`));
   }
   assert.match(dark, /--fanous-street-faint: 0\.35;/);
   assert.match(light, /--fanous-street-faint: 1;/);
   const uploaded = compilePackage(theme, { assetUrl: (p) => `/t/${p}` }).tokens;
-  assert.match(uploaded, /--fanous-street-tile-3: image-set\(url\("\/t\/assets\/street-tile-dark-3\.webp"\) 2x\);/);
+  assert.match(uploaded, /--fanous-street-tile-3: image-set\(url\("\/t\/assets\/street-tile-dark-1x-3\.webp"\) 1x, url\("\/t\/assets\/street-tile-dark-3\.webp"\) 2x\);/);
+  // A package without 1x drawings (or with fewer of them) gives the 2x tile to every screen
+  const only2x = clone(theme); delete only2x.street!.tile1x;
+  assert.match(compilePackage(only2x).tokens, /--fanous-street-tile-2: image-set\(url\("\/fanous\/street\/street-tile-dark-2\.webp"\) 2x\);/);
+  const fewer = clone(theme); fewer.street!.tile1x = { light: ['assets/street-tile-1x-1.webp'], dark: ['assets/street-tile-dark-1x-1.webp'] };
+  const fewerTokens = compilePackage(fewer).tokens;
+  assert.match(fewerTokens, /--fanous-street-tile-1: image-set\(url\("\/fanous\/street\/street-tile-dark-1x-1\.webp"\) 1x, /);
+  assert.match(fewerTokens, /--fanous-street-tile-4: image-set\(url\("\/fanous\/street\/street-tile-dark-4\.webp"\) 2x\);/);
   const plain = clone(theme); delete plain.street!.tile;
   assert.match(compilePackage(plain).tokens, /--fanous-street-tile: none;/);
 });
