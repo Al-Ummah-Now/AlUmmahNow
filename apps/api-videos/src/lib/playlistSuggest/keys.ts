@@ -105,7 +105,7 @@ export function seriesKeys(title: string): SuggestKey[] {
 }
 
 /**
- * `s:` keys of a title's numbered part (D17, owner 2026-12-15): `s:<series part> | <numbered part with #>`.
+ * `s:` keys of a title's numbered part (D18, owner 2026-12-15): `s:<series part> | <numbered part with #>`.
  * «أبجديات الثقافة للجيل ｜ البخاري ｜ شخصيات وقدوات ٢» and «… ｜ الزبير بن العوام ｜ شخصيات وقدوات ٥» share
  * one, though the name between differs; whole-title keys (seriesKeys) still come first when grouping,
  * so seasons with a subtitle («… ｜ السيرة النبوية ｜ الحلقة ٣») keep their own series.
@@ -160,7 +160,7 @@ export const SEASON_JOIN = ' | ';
 
 /**
  * `t:` keys of one title (D5): each part of a title with separators, numbers left out; and, when the
- * title has two named parts, its season: the first two together (D15, owner 2026-12-15: «أبجديات
+ * title has two named parts, its season: the first two together (D17, owner 2026-12-15: «أبجديات
  * الثقافة ｜ النبي ﷺ في مكة» and «أبجديات الثقافة ｜ السيرة النبوية» are two playlists, not one).
  */
 export function segmentKeys(title: string): SuggestKey[] {
@@ -176,13 +176,13 @@ export function segmentKeys(title: string): SuggestKey[] {
   return keys;
 }
 
-/** The season of a title (D15): its first two named parts as `<series> | <subtitle>`, else null. */
+/** The season of a title (D17): its first two named parts as `<series> | <subtitle>`, else null. */
 export function seasonText(title: string): string | null {
   const named = title.split(SEGMENT_SPLIT).map((p) => segmentText(p.trim())).filter((t): t is string => !!t);
   return named.length >= 2 && named[0] !== named[1] ? named[0] + SEASON_JOIN + named[1] : null;
 }
 
-/** What a playlist's title names (D15): its season when it has one, else its whole title. */
+/** What a playlist's title names (D17): its season when it has one, else its whole title. */
 export function playlistNameText(title: string): string | null {
   return seasonText(title) ?? segmentText(title);
 }

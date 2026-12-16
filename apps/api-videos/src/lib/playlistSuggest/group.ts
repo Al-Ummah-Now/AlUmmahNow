@@ -66,9 +66,9 @@ function seasonOf(key: string): { series: string; subtitle: string } | null {
  * The channel's suggestions: series first, then topics, largest first; a video joins one at most
  * (D6); a group one playlist already covers is left out (D8).
  * `memberships`: video id → the ids of the channel playlists it is in.
- * `playlistTitles`: the titles of the channel's playlists (D15).
+ * `playlistTitles`: the titles of the channel's playlists (D17).
  *
- * Seasons (D15, owner 2026-12-15): titles «<series> ｜ <subtitle> …» give a season key per video. A
+ * Seasons (D17, owner 2026-12-15): titles «<series> ｜ <subtitle> …» give a season key per video. A
  * series part that two or more seasons share (from the videos or the playlists' titles) is an umbrella:
  * it never gathers the seasons' videos into one suggestion, only videos with no subtitle of their own.
  * A group an existing playlist already names (its season, or its whole title) is that playlist's:
@@ -121,7 +121,7 @@ export function buildGroups(
     !(channelVideoCount >= PLAYLIST_SUGGEST_MIN_MEMBERS * 2 && c.members.size > channelVideoCount * BRANDING_SHARE));
   const bySize = (a: Candidate, b: Candidate) => b.members.size - a.members.size || (a.key < b.key ? -1 : 1);
   // Whole-title patterns first: a season's own numbering («… ｜ السيرة النبوية ｜ الحلقة #») before a
-  // series part's numbering that skips the parts between («… ｜ شخصيات وقدوات #», D17)
+  // series part's numbering that skips the parts between («… ｜ شخصيات وقدوات #», D18)
   const partKey = (c: Candidate) => c.key.includes(SEASON_JOIN);
   series.sort((a, b) => Number(partKey(a)) - Number(partKey(b)) || bySize(a, b));
   topics.sort(bySize);
@@ -147,7 +147,7 @@ export function buildGroups(
     for (const c of list) {
       const free = new Map([...c.members].filter(([id]) => !assigned.has(id)));
       if (!qualifies(kind, free)) continue;
-      // A series part's numbering that repeats a number mixes seasons that each start at 1 (D17)
+      // A series part's numbering that repeats a number mixes seasons that each start at 1 (D18)
       if (kind === 'series' && c.key.includes(SEASON_JOIN) && distinctNumbers(free) < free.size) continue;
       const ordered = [...free].sort(([idA, a], [idB, b]) =>
         (kind === 'series' ? (a.num ?? 0) - (b.num ?? 0) : 0) || a.createdAt - b.createdAt || (idA < idB ? -1 : 1));
@@ -156,7 +156,7 @@ export function buildGroups(
       const perPlaylist = new Map<string, number>();
       for (const id of ids) for (const p of memberships.get(id) ?? []) perPlaylist.set(p, (perPlaylist.get(p) ?? 0) + 1);
       const covered = [...perPlaylist.values()].some((n) => n >= ids.length * PLAYLIST_SUGGEST_COVERED_SHARE);
-      // D15: a playlist of this name exists (a season's playlist with some of its videos still out of it)
+      // D17: a playlist of this name exists (a season's playlist with some of its videos still out of it)
       const name = nameOf(c.key, ids);
       if (covered || (name !== null && named.has(name))) {
         // Covered videos still leave the pool: they shouldn't seed a weaker copy of the same group
@@ -213,7 +213,7 @@ export function topicPart(title: string | null, text: string): string | null {
 }
 
 /**
- * The draft of a series part's numbering (D17): the series part and the numbered part without its number,
+ * The draft of a series part's numbering (D18): the series part and the numbered part without its number,
  * joined as the creator wrote them («أبجديات الثقافة للجيل ｜ شخصيات وقدوات»). Null when `title` has no such parts.
  */
 export function seriesPartDraft(title: string, keyText: string, num: number): string | null {
@@ -230,7 +230,7 @@ export function seriesPartDraft(title: string, keyText: string, num: number): st
 
 /**
  * The draft titles of a group (D12), from its first member: each language's name in its own field, by
- * script (owner 2026-12-15: an Arabic name never goes in the English field; suggestionTitlesByScript).
+ * script (D19, owner 2026-12-15: an Arabic name never goes in the English field; suggestionTitlesByScript).
  */
 export function draftTitles(group: SuggestGroup, first: TitleSource): { title: string; titleEn: string | null; titleAr: string | null } {
   const raw = rawDraftTitles(group, first);
