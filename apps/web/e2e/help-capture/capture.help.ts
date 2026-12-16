@@ -891,6 +891,11 @@ async function mark(page: Page, lang: Lang, targets: Locator[], note: (msg: stri
       for (let d = 4; d <= o.w / 2; d += 4) bareCands.push([rtl ? o.x + d : o.x + o.w - S - d, midY]);
       for (let d = 4; d <= o.w / 2; d += 4) bareCands.push([rtl ? o.x + o.w - S - d : o.x + d, midY]);
       bareCands.push([rtl ? o.x - S - 4 : o.x + o.w + 4, midY], [rtl ? o.x + o.w + 4 : o.x - S - 4, midY]);
+      // ...and just far enough out to keep its halo CLEAR px from a control whose box is its text (4 px
+      // out suits a padded button, but its halo then sits 2 px from a bare link's letters): Studio's title,
+      // number-only since the row's status badge sits 4 px under it (Help pictures failed on v2026.12.15.7)
+      const besideOff = 2 + CLEAR + 1;
+      for (const k of [0, 4, 8]) bareCands.push([rtl ? o.x - S - besideOff - k : o.x + o.w + besideOff + k, midY], [rtl ? o.x + o.w + besideOff + k : o.x - S - besideOff - k, midY]);
       // A header control: under it, centred, hanging from the header (no room beside it)
       if (homeBar) bareCands.push([o.x + o.w / 2 - S / 2, o.y + o.h + 2]);
       let spot = bare[i] ? bareCands.find(ok) : cands.filter(touches).find(ok);
