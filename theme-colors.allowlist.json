@@ -8,7 +8,7 @@
   "apps/web/src/app/[locale]/dev/player/PlayerHarness.tsx": 2,
   "apps/web/src/app/[locale]/playlist/[id]/page.tsx": 2,
   "apps/web/src/app/[locale]/profile/ProfilePageClient.tsx": 27,
-  "apps/web/src/app/[locale]/profile/create/page.tsx": 173,
+  "apps/web/src/app/[locale]/profile/create/page.tsx": 155,
   "apps/web/src/app/[locale]/scheduled-videos/page.tsx": 12,
   "apps/web/src/app/[locale]/sections/page.tsx": 6,
   "apps/web/src/app/[locale]/settings/upload-defaults/page.tsx": 41,
