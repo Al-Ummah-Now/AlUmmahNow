@@ -7,6 +7,7 @@
  */
 
 import { useCallback, useMemo, useState } from 'react';
+import { useHydrated } from '@/hooks/useHydrated';
 import { Check, Copy, Share2 } from 'lucide-react';
 import {
   Dialog,
@@ -79,6 +80,9 @@ export default function ShareDialog({ videoId, title, lang, getCurrentTime, list
     if (ok) setCopied(what);
   }, [link, snippet]);
 
+  // Server-rendered, the Share button has no click handler until React hydrates: an early tap did
+  // nothing and was lost. It stays disabled (looks it, says it) until it works.
+  const hydrated = useHydrated();
   const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
   return (
@@ -86,9 +90,10 @@ export default function ShareDialog({ videoId, title, lang, getCurrentTime, list
       <DialogTrigger asChild>
         <button
           type="button"
+          disabled={!hydrated}
           data-testid="share-button"
           title={s.share}
-          className="inline-flex items-center gap-2 px-4 py-2 border dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors dark:text-white"
+          className="inline-flex items-center gap-2 px-4 py-2 border dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors dark:text-white aun-disabled-secondary disabled:cursor-wait"
         >
           <Share2 size={20} aria-hidden="true" />
           <span className="wa-label">{s.share}</span>
