@@ -61,6 +61,32 @@ describe('skew check', () => {
 		assert.equal(dplCalls, 1);
 	});
 
+	it('a timeout on the chunk without ?dpl is noted, never thrown (v2026.12.15.9)', async () => {
+		const slow = (async (url: string | URL) => {
+			if (!String(url).includes('dpl=')) throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+			return new Response('x', { status: 200 });
+		}) as unknown as typeof fetch;
+		const r = await checkOldBuildServed(before, slow, 8, noWait);
+		assert.equal(r.ok, true, r.detail);
+		assert.match(r.detail, /not counted \(information only\): \/_next\/static\/chunks\/webpack-1\.js without \?dpl: The operation was aborted due to timeout/);
+	});
+
+	it('a timeout on the old chunk becomes a FAIL naming the URL, the build and the error', async () => {
+		const timeout = (async (url: string | URL) => {
+			if (String(url).includes('dpl=')) throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+			return new Response('x', { status: 200 });
+		}) as unknown as typeof fetch;
+		const r = await checkOldBuildServed(before, timeout, 8, noWait);
+		assert.equal(r.ok, false);
+		assert.match(r.detail, /https:\/\/videos\.stage\.alummahnow\.net\/_next\/static\/chunks\/webpack-1\.js\?dpl=abc-1-1 answered The operation was aborted due to timeout \(after 3 tries\)/);
+	});
+
+	it('anything else that throws becomes a FAIL, never an exception', async () => {
+		const r = await checkOldBuildServed({ ...before, url: 'not a url' }, fakeFetch(() => 200), 8, noWait);
+		assert.equal(r.ok, false);
+		assert.match(r.detail, /old build abc-1-1 on not a url: the check stopped: /);
+	});
+
 	it('has nothing to check for a build from before skew protection', async () => {
 		const r = await checkOldBuildServed({ ...before, deploymentId: null }, fakeFetch(() => 500));
 		assert.equal(r.ok, true);
