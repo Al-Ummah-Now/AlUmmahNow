@@ -81,7 +81,7 @@ export function toDeadLetterRecord(input: DeadLetterInput, now: number): DeadLet
   const transcode = input.dlq.includes('transcode-dlq');
   const kind = (input.body as { kind?: unknown } | null)?.kind;
   const kindName = typeof kind === 'string' && kind ? kind.slice(0, 60) : 'unknown';
-  const typeName = type !== null ? (MessageType[type] ?? String(type)) : typeof message.type === 'string' ? message.type : kindName;
+  const typeName = type !== null ? (MessageType[type] ?? String(type)) : typeof message.type === 'string' && message.type ? message.type : kindName;
   return {
     id: input.queueMessageId,
     message_id: typeof message.id === 'string' ? message.id : null,

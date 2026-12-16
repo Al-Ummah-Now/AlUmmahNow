@@ -213,7 +213,8 @@ export function parseCategoryResponse(result: unknown): CategoryScore[] {
   if (typeof response === 'string') {
     // Some models repeat their answer. Read one complete object, respecting braces inside JSON strings.
     const start = response.indexOf('{');
-    if (start < 0) throw new Error('Category model returned no JSON');
+    const prefix = response.slice(0, start).trim();
+    if (start < 0 || (prefix && !/^```(?:json)?$/i.test(prefix))) throw new Error('Category model returned no JSON');
     let depth = 0;
     let quoted = false;
     let end = start;
@@ -224,6 +225,7 @@ export function parseCategoryResponse(result: unknown): CategoryScore[] {
       else if (!quoted && char === '{') depth++;
       else if (!quoted && char === '}' && --depth === 0) break;
     }
+    if (depth !== 0) throw new Error('Category model returned no JSON');
     response = JSON.parse(response.slice(start, end + 1));
   }
   const r = response as { top?: unknown; category?: unknown; confidence?: unknown } | null;
