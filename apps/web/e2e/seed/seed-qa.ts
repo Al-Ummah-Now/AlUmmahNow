@@ -50,6 +50,7 @@ import {
   COMMUNITY_TEXT_POST,
   COMMUNITY_POLL,
   VIEWER_COMMENTS,
+  FORMER_COMMUNITY_POSTS,
   VIEWER_LIKED_VIDEO_SLUG,
   VIEWER_WATCHED_VIDEO_SLUG,
   SAMPLE_WEBVTT_EN,
@@ -159,7 +160,7 @@ interface VideoRecord {
   scheduledPublishStatus?: string;
   scheduledPublishDate?: string;
   likes?: Array<{ channelId?: string; userId?: string }>;
-  comments?: Array<{ text?: string; channelId?: string }>;
+  comments?: Array<{ id?: string; text?: string; channelId?: string }>;
 }
 
 interface PlaylistRecord {
@@ -371,7 +372,7 @@ async function listOwnChannels(session: SessionTokens): Promise<ChannelRecord[]>
 async function ensureChannel(
   session: SessionTokens,
   existing: ChannelRecord[],
-  def: { name: string; nameAr: string; description: string; descriptionAr: string; isMain: boolean },
+  def: { name: string; nameAr: string; description: string; descriptionAr: string; isMain: boolean; formerNames?: readonly string[] },
 ): Promise<ChannelRecord | undefined> {
   if (MODE !== 'check') {
     const accessRes = await api
@@ -386,6 +387,26 @@ async function ensureChannel(
   if (found) {
     record('channel', def.name, 'exists', `id=${found.id}`);
     return found;
+  }
+  // Seeded under an earlier name: rename it in place, so its videos, playlist and subscribers stay with it
+  const former = existing.find((c) => def.formerNames?.includes(c.name));
+  if (former) {
+    if (MODE === 'check') {
+      record('channel', def.name, 'missing', `still named "${former.name}" id=${former.id}`);
+      return former;
+    }
+    await api.put(
+      `/api/channels/${former.id}`,
+      {
+        name: def.name,
+        nameLocalized: { en: def.name, ar: def.nameAr },
+        description: def.description,
+        descriptionLocalized: { en: def.description, ar: def.descriptionAr },
+      },
+      { token: session.accessToken, channelId: former.id },
+    );
+    record('channel', def.name, 'updated', `renamed from "${former.name}" id=${former.id}`);
+    return { ...former, name: def.name };
   }
   if (MODE === 'check') {
     record('channel', def.name, 'missing');
@@ -494,6 +515,7 @@ function sameRecord(a: Record<string, string> | undefined, b: Record<string, str
 
 async function ensureVideoMetadata(session: SessionTokens, video: VideoRecord, def: SeedVideo): Promise<void> {
   const desired = {
+    title: def.title,
     description: def.description,
     titleLocalized: { en: def.title, ar: def.titleAr },
     descriptionLocalized: { en: def.description, ar: def.descriptionAr },
@@ -502,6 +524,7 @@ async function ensureVideoMetadata(session: SessionTokens, video: VideoRecord, d
     language: def.language,
   };
   const upToDate =
+    video.title === desired.title &&
     video.description === desired.description &&
     sameRecord(video.titleLocalized, desired.titleLocalized) &&
     sameRecord(video.descriptionLocalized, desired.descriptionLocalized) &&
@@ -514,7 +537,7 @@ async function ensureVideoMetadata(session: SessionTokens, video: VideoRecord, d
     return;
   }
   await api.put(`/api/videos/${video.id}`, desired, { token: session.accessToken, channelId: video.channelId });
-  record('video-metadata', def.title, 'updated', 'titleLocalized/descriptionLocalized/category/tags/language');
+  record('video-metadata', def.title, 'updated', 'title/titleLocalized/descriptionLocalized/category/tags/language');
 }
 
 interface SeededVideo {
@@ -522,21 +545,24 @@ interface SeededVideo {
   video: VideoRecord;
   channelId: string;
   fresh: boolean;
+  /** Found under a former title this run: its sample subtitles are uploaded again with the current text */
+  renamed?: boolean;
 }
 
 async function ensureVideos(session: SessionTokens, channelId: string, defs: SeedVideo[]): Promise<SeededVideo[]> {
   const existing = await listChannelVideos(session, channelId);
   const seeded: SeededVideo[] = [];
   for (const def of defs) {
-    let video = existing.find((v) => v.title === def.title);
+    let video = existing.find((v) => v.title === def.title) ?? existing.find((v) => def.formerTitles?.includes(v.title));
+    const renamed = !!video && video.title !== def.title;
     if (video) {
       const age = Date.now() - new Date(video.dateCreated || 0).getTime();
       const status = await getUploadStatus(session, video);
       const gone = MODE === 'apply' && REPLACE_TITLES.has(def.title) ? 'asked to replace (SEED_REPLACE_TITLES)' : status === 'ready' ? await servedMediaGone(session, video) : undefined;
       const stale = status === 'failed' || status === 'deleted' || (status === 'uploading' && age > STALE_UPLOAD_MS) || !!gone;
       if (!stale) {
-        record('video', def.title, 'exists', `id=${video.id} status=${status}`);
-        seeded.push({ def, video, channelId, fresh: false });
+        record('video', def.title, 'exists', `id=${video.id} status=${status}${renamed ? ` (was "${video.title}")` : ''}`);
+        seeded.push({ def, video, channelId, fresh: false, renamed: renamed && MODE !== 'check' });
         await ensureVideoMetadata(session, video, def);
         continue;
       }
@@ -612,7 +638,7 @@ async function ensureChaptersAndSubtitles(session: SessionTokens, v: SeededVideo
     { language: 'ar', label: 'العربية', vtt: SAMPLE_WEBVTT_AR, isDefault: false },
   ];
   for (const track of tracks) {
-    if (have.has(track.language)) {
+    if (have.has(track.language) && !v.renamed) {
       record('subtitles', `${v.def.title} [${track.language}]`, 'exists');
       continue;
     }
@@ -658,9 +684,33 @@ async function ensureSchedule(session: SessionTokens, v: SeededVideo): Promise<v
   record('schedule', v.def.title, 'created', `publishes at ${when.toISOString()}`);
 }
 
-async function ensurePlaylist(session: SessionTokens, channelId: string, title: string, description: string, videoIds: string[]): Promise<void> {
+async function ensurePlaylist(
+  session: SessionTokens,
+  channelId: string,
+  title: string,
+  description: string,
+  videoIds: string[],
+  formerTitles: readonly string[] = [],
+): Promise<void> {
   const all = await api.listAll<PlaylistRecord>('/api/playlists', { token: session.accessToken });
-  const found = all.find((p) => p.title === title && p.userId === session.userId && p.channelId === channelId && !p.isDeleted);
+  const own = (p: PlaylistRecord) => p.userId === session.userId && p.channelId === channelId && !p.isDeleted;
+  let found = all.find((p) => p.title === title && own(p));
+  // Seeded under an earlier title: rename it in place
+  const former = found ? undefined : all.find((p) => formerTitles.includes(p.title) && own(p));
+  if (former) {
+    if (MODE === 'check') {
+      record('playlist', title, 'missing', `still titled "${former.title}" id=${former.id}`);
+      return;
+    }
+    await api.request(`/api/playlists/${former.id}`, {
+      method: 'PATCH',
+      token: session.accessToken,
+      channelId,
+      json: { title, description },
+    });
+    record('playlist', title, 'updated', `renamed from "${former.title}" id=${former.id}`);
+    found = { ...former, title };
+  }
   if (!found) {
     if (MODE === 'check') {
       record('playlist', title, 'missing');
@@ -693,7 +743,21 @@ async function ensureCommunityPosts(session: SessionTokens, channelId: string): 
   const res = await api.get<{ posts?: CommunityPostRecord[] }>(`/api/community/channels/${channelId}/posts?limit=50`, {
     token: session.accessToken,
   });
-  const posts = res.data.posts || [];
+  let posts = res.data.posts || [];
+
+  // Posts with an earlier seed's text go; the current text is posted below
+  const outdated = posts.filter((p) => FORMER_COMMUNITY_POSTS.includes(p.content ?? '') || FORMER_COMMUNITY_POSTS.includes(p.poll?.question ?? ''));
+  for (const post of outdated) {
+    if (MODE === 'check') {
+      record('community', `former post ${post.id}`, 'missing', 'earlier seed text still posted');
+      continue;
+    }
+    await soft('community', `delete former post ${post.id}`, async () => {
+      await api.request(`/api/community/channels/${channelId}/posts/${post.id}`, { method: 'DELETE', token: session.accessToken, channelId });
+      record('community', `former post ${post.id}`, 'updated', 'deleted');
+    });
+  }
+  if (MODE !== 'check') posts = posts.filter((p) => !outdated.includes(p));
 
   const textExists = posts.some((p) => p.type === 'text' && p.content === COMMUNITY_TEXT_POST);
   if (textExists) record('community', 'text post', 'exists');
@@ -770,8 +834,16 @@ async function viewerInteractions(viewer: SessionTokens, viewerChannelId: string
     const target = bySlug.get(c.videoSlug);
     if (!target) continue;
     const video = await fetchVideo(viewer, target.video.id);
-    const already = (video.comments || []).some((x) => x.text === c.text && x.channelId === viewerChannelId);
+    const mine = (video.comments || []).filter((x) => x.channelId === viewerChannelId);
+    const already = mine.some((x) => x.text === c.text);
+    // A comment with an earlier seed's text is edited to the current text
+    const former = already ? undefined : mine.find((x) => x.id && c.formerTexts?.includes(x.text ?? ''));
     if (already) record('comment', target.def.title, 'exists');
+    else if (former && MODE === 'check') record('comment', target.def.title, 'missing', 'earlier seed text');
+    else if (former) {
+      await api.put(`/api/videos/${target.video.id}/comments/${former.id}`, { text: c.text }, { token: viewer.accessToken, channelId: viewerChannelId });
+      record('comment', target.def.title, 'updated', 'text');
+    }
     else if (MODE === 'check') record('comment', target.def.title, 'missing');
     else {
       await api.post(`/api/videos/${target.video.id}/comments`, { text: c.text }, { token: viewer.accessToken, channelId: viewerChannelId });
@@ -947,7 +1019,7 @@ async function main(): Promise<void> {
     const ch = channelByKey.get(def.key);
     if (!ch) continue;
     const ids = allVideos.filter((v) => v.channelId === ch.id && !v.def.scheduled).map((v) => v.video.id);
-    await ensurePlaylist(creator, ch.id, def.playlistTitle, def.playlistDescription, ids);
+    await ensurePlaylist(creator, ch.id, def.playlistTitle, def.playlistDescription, ids, def.formerPlaylistTitles);
   }
   log.groupEnd();
 

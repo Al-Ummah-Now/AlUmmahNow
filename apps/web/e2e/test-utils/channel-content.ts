@@ -10,7 +10,7 @@ import { runId } from './run-users';
  * owned by the E2E users, through api-videos with the stored access token.
  *
  * Writes only ever target the E2E users' own channels. qa-creator's seeded
- * channels ("Al Ummah Now QA — Lectures") are read-only fixtures.
+ * channels ("Al Ummah Now QA — Videos") are read-only fixtures.
  */
 
 export const API_URL = (process.env.API_URL || 'https://videos.api.qa.alummahnow.net').replace(/\/$/, '');

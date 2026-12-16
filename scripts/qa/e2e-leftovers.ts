@@ -8,7 +8,7 @@
  * What counts as a fixture (kept):
  * - everything the QA seed creates (apps/web/e2e/seed/seed-config.ts): the
  *   qa-admin / qa-moderator / qa-creator / qa-viewer accounts, their channels,
- *   the "QA Lecture …" / "QA Nasheed …" videos, playlists and posts;
+ *   the "QA Video …" / "QA Nasheed …" videos, playlists and posts (and their former names);
  * - the pinned E2E users of .github/workflows/e2e-tests.yml
  *   (test-{single,multi,none,scratch}-<E2E_USERS_TIMESTAMP>@e2e.alummahnow.net)
  *   with their channels and "E2E Seed …" videos (apps/web/e2e/test-utils/e2e-videos.ts);
@@ -68,9 +68,10 @@ const TEST_CHANNEL_NAME = /^(E2E |Release |Probe ch$|#\d+ chunks |Mobile Edit \d
 export const DISPOSABLE_CHANNEL_PREFIXES: readonly string[] = ['E2E Temp Channel', 'قناة اختبار', 'E2E transfer '];
 
 const SEED_EMAILS: ReadonlySet<string> = new Set(SEED_ACCOUNTS.map((a) => a.email.toLowerCase()));
-const SEED_VIDEO_TITLES: ReadonlySet<string> = new Set(SEED_CHANNELS.flatMap((c) => c.videos.map((v) => v.title)));
-const SEED_CHANNEL_NAMES: ReadonlySet<string> = new Set([...SEED_CHANNELS.map((c) => c.name), VIEWER_CHANNEL.name]);
-const SEED_PLAYLIST_TITLES: ReadonlySet<string> = new Set(SEED_CHANNELS.map((c) => c.playlistTitle));
+// Former names count too: until the next seed run renames them in place, they are still the seed's
+const SEED_VIDEO_TITLES: ReadonlySet<string> = new Set(SEED_CHANNELS.flatMap((c) => c.videos.flatMap((v) => [v.title, ...(v.formerTitles ?? [])])));
+const SEED_CHANNEL_NAMES: ReadonlySet<string> = new Set([...SEED_CHANNELS.flatMap((c) => [c.name, ...(c.formerNames ?? [])]), VIEWER_CHANNEL.name]);
+const SEED_PLAYLIST_TITLES: ReadonlySet<string> = new Set(SEED_CHANNELS.flatMap((c) => [c.playlistTitle, ...(c.formerPlaylistTitles ?? [])]));
 
 const PINNED_E2E_EMAIL = new RegExp(
 	`^test-(single|multi|none|scratch)-(${PINNED_E2E_USER_TIMESTAMPS.join('|')})@e2e\\.alummahnow\\.net$`,

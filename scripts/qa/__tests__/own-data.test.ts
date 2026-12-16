@@ -25,7 +25,7 @@ const DIRS = ['apps/web/e2e', 'apps/admin-web/e2e'];
 const EXEMPT = [/\/e2e\/seed\//, /\/e2e\/themes\/(mock-server|harness)/, /\/e2e\/release\/builders\.ts$/];
 
 export const FORBIDDEN: { name: string; pattern: RegExp }[] = [
-  { name: 'seed title', pattern: /QA (Lecture|Nasheed)\b|FIXTURE_TITLES/ },
+  { name: 'seed title', pattern: /QA Video \d|QA (Lecture|Nasheed)\b|FIXTURE_TITLES/ },
   { name: 'seed lookup', pattern: /\b(fixtureVideo|findSeedVideo|ensureSeedVideos|qaLecture|findQaLecturesChannel|QA_LECTURES_CHANNEL_NAME)\b|\bseeded\(\)/ },
   { name: 'seed account', pattern: /\bqa-(superadmin|admin|moderator|creator|viewer|sso[\w-]*)@|QA_SEED_PASSWORD|SEED_ACCOUNTS|SEED_CHANNELS|seed\/seed-config/ },
   { name: 'hard-coded video id', pattern: /E2E_PLAYBACK_VIDEO_ID|443418c1|\/(v|embed\/v|watch|videos)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[?&]v=[0-9a-f]{8}-[0-9a-f]{4}/i },
@@ -73,7 +73,7 @@ describe('specs seed their own data', () => {
   });
 
   it('recognises each forbidden kind', () => {
-    assert.deepEqual(violations("findSeedVideo('QA Lecture 1 — Introduction to Tafsir')"), ['seed title', 'seed lookup']);
+    assert.deepEqual(violations("findSeedVideo('QA Video 1 — Introduction to Tafsir')"), ['seed title', 'seed lookup']);
     assert.deepEqual(violations('qa-creator@e2e.alummahnow.net'), ['seed account']);
     assert.deepEqual(violations('`/embed/v/443418c1-0000-4000-8000-000000000000`'), ['hard-coded video id']);
     assert.deepEqual(violations('await findPlayableVideo(8)'), ['newest public video']);

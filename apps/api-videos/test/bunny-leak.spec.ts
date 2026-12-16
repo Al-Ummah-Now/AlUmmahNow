@@ -559,7 +559,7 @@ describe('test-library purge run', () => {
 
 describe('test-library purge: the record store must vouch (2026-12-06 stale deployment)', () => {
 	const base = { prefix: '[stage] ', now: NOW.getTime(), hasRecord: false, liveStreamRef: false };
-	const video = (o: Record<string, unknown> = {}) => ({ guid: uuid(1), title: '[stage] QA Lecture 1', status: 4, dateUploaded: ago(2 * H), ...o });
+	const video = (o: Record<string, unknown> = {}) => ({ guid: uuid(1), title: '[stage] QA Video 1', status: 4, dateUploaded: ago(2 * H), ...o });
 
 	it('keeps a recordless video when the store cannot vouch, or vouches only for older times', () => {
 		assert.deepEqual(decidePurge({ ...base, vouchedAt: null, video: video() }), { action: 'keep', reason: 'store-unverified' });
@@ -585,7 +585,7 @@ describe('test-library purge: the record store must vouch (2026-12-06 stale depl
 
 	const seedLibrary = () => {
 		const bunny = bunnyStub();
-		for (let i = 1; i <= 8; i++) bunny.videos.push({ guid: uuid(i), title: `[stage] QA Lecture ${i}`, status: 4, dateUploaded: new Date(Date.now() - 70 * 60 * 1000 - i * 1000).toISOString() });
+		for (let i = 1; i <= 8; i++) bunny.videos.push({ guid: uuid(i), title: `[stage] QA Video ${i}`, status: 4, dateUploaded: new Date(Date.now() - 70 * 60 * 1000 - i * 1000).toISOString() });
 		return bunny;
 	};
 
