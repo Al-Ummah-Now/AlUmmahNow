@@ -191,7 +191,7 @@ export async function previewItems(env: FeedEnv, channelId: string): Promise<Soc
 			for (const { id } of rows) {
 				const content = await loadSocialContent(env, channelId, event, id, { playable: false });
 				if (!content) continue;
-				preview.items[event] = { title: content.title, url: content.url, ...(content.text ? { text: content.text } : {}) };
+				preview.items[event] = { title: content.title, url: content.url, ...(content.text ? { text: content.text } : {}), ...(content.images?.length ? { images: content.images.length } : {}) };
 				return;
 			}
 		}),

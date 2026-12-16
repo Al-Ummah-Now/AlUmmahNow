@@ -145,7 +145,7 @@ export async function runCardPublish(env: AppBindings, job: AdminJob, ctx: Pick<
     await rememberPostLocation(env.community_posts, params.id, channelId);
     await addToChannelIndex(env.community_posts, channelId, params.id);
     await new Queue(env.queue as never).send(MessageType.CommunityPostCreated, {
-      postId: params.id, channelId, actor: { userId: job.actorId }, timestamp: job.createdAt, skipSocial: true,
+      postId: params.id, channelId, actor: { userId: job.actorId }, timestamp: job.createdAt,
     });
     return { done: true, result: { postId: params.id } };
   }
@@ -169,7 +169,8 @@ export async function runCardPublish(env: AppBindings, job: AdminJob, ctx: Pick<
     visibility: PostVisibility.PUBLIC, commentsEnabled: true,
     ...channelNameFields(channel), channelAvatar: channel.avatarUrl, channelVerified: channel.isVerified || false,
   };
-  await writeCommunityPost({ env: env as unknown as WritePostEnv, executionCtx: ctx }, post, { userId: job.actorId }, { skipSocial: true });
+  // Announced to social like any post: the cards go out as images (lib/social, wiki AUN-SOCIAL)
+  await writeCommunityPost({ env: env as unknown as WritePostEnv, executionCtx: ctx }, post, { userId: job.actorId });
   return { done: true, result: { postId: params.id } };
 }
 

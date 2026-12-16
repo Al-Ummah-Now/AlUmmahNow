@@ -28,7 +28,8 @@ export function isSocialEvent(value: unknown): value is SocialEvent {
 /**
  * What is posted (owner decisions 2 and 3, spec §6.1.1): the video itself natively, or a link post. Both are
  * offered as equal choices and a failed video post never falls back to a link by itself. A live stream has no
- * file yet and a community post is text: both are always `link`.
+ * file yet: always `link`. A community post is `link` too; one with images or cards takes them along as images
+ * wherever the network takes images (planSocialImages).
  */
 export const SOCIAL_FORMATS = ['video', 'link'] as const;
 export type SocialFormat = (typeof SOCIAL_FORMATS)[number];
@@ -151,6 +152,17 @@ export interface SocialNetworkRules {
   maxVideoSeconds: number;
   /** Needs a paid API (spend cap applies) */
   paid: boolean;
+  /**
+   * Images in one post (a Telegram album). A post with more images (a long cards post) goes out as several, in
+   * order: more albums on Telegram, a thread of replies elsewhere.
+   */
+  maxImages: number;
+  /** Largest image the network takes, bytes */
+  maxImageBytes: number;
+  /** Longest alt text of an image; null where the network has no alt text (Telegram) */
+  maxAltText: number | null;
+  /** How images past `maxImages` continue: another album, or a reply to the post before */
+  moreImages: 'album' | 'reply';
 }
 
 const MB = 1024 * 1024;
@@ -158,14 +170,58 @@ const MB = 1024 * 1024;
 export const SOCIAL_NETWORK_RULES: Record<SocialNetwork, SocialNetworkRules> = {
   // tweet_video: 0.5 s–20 min for every account (spec §6.3). The adapter uploads in 5 MB chunks; 512 MB keeps one
   // upload inside a queue delivery.
-  x: { network: 'x', count: 'x-weighted', maxText: 280, maxCaption: 280, maxVideoBytes: 512 * MB, maxVideoSeconds: 20 * 60, paid: true },
-  // Cloud Bot API: uploads up to 50 MB; caption 1,024
-  telegram: { network: 'telegram', count: 'chars', maxText: 4096, maxCaption: 1024, maxVideoBytes: 50 * MB, maxVideoSeconds: 24 * 3600, paid: false },
-  // 300 graphemes; video blob ≤ 100 MB and ≤ 3 minutes
-  bluesky: { network: 'bluesky', count: 'graphemes', maxText: 300, maxCaption: 300, maxVideoBytes: 100 * MB, maxVideoSeconds: 180, paid: false },
-  // Instance defaults (500 characters, URL = 23; 99 MB video); the adapter reads the instance's own limits
-  mastodon: { network: 'mastodon', count: 'chars-url23', maxText: 500, maxCaption: 500, maxVideoBytes: 99 * MB, maxVideoSeconds: 24 * 3600, paid: false },
+  // Images (checked 2026-12-15): up to 4 photos a post, tweet_image up to 5 MB, alt text up to 1,000 characters
+  x: { network: 'x', count: 'x-weighted', maxText: 280, maxCaption: 280, maxVideoBytes: 512 * MB, maxVideoSeconds: 20 * 60, paid: true, maxImages: 4, maxImageBytes: 5 * MB, maxAltText: 1000, moreImages: 'reply' },
+  // Cloud Bot API: uploads up to 50 MB; caption 1,024. sendMediaGroup: albums of 2–10, photos uploaded up to 10 MB, no alt text
+  telegram: { network: 'telegram', count: 'chars', maxText: 4096, maxCaption: 1024, maxVideoBytes: 50 * MB, maxVideoSeconds: 24 * 3600, paid: false, maxImages: 10, maxImageBytes: 10 * MB, maxAltText: null, moreImages: 'album' },
+  // 300 graphemes; video blob ≤ 100 MB and ≤ 3 minutes; app.bsky.embed.images: 4 images, each ≤ 1,000,000 bytes, with alt text
+  bluesky: { network: 'bluesky', count: 'graphemes', maxText: 300, maxCaption: 300, maxVideoBytes: 100 * MB, maxVideoSeconds: 180, paid: false, maxImages: 4, maxImageBytes: 1_000_000, maxAltText: 2000, moreImages: 'reply' },
+  // Instance defaults (500 characters, URL = 23; 99 MB video; 4 media, 16 MB images, 1,500-character descriptions);
+  // the adapter reads the instance's own limits
+  mastodon: { network: 'mastodon', count: 'chars-url23', maxText: 500, maxCaption: 500, maxVideoBytes: 99 * MB, maxVideoSeconds: 24 * 3600, paid: false, maxImages: 4, maxImageBytes: 16 * MB, maxAltText: 1500, moreImages: 'reply' },
 };
+
+/** One post of an image plan: which images it carries (indexes into the post's images, in order) and whether the text goes with it. */
+export interface SocialImagePart {
+  first: number;
+  count: number;
+  withText: boolean;
+}
+
+export interface SocialImagePlan {
+  parts: SocialImagePart[];
+  /** Telegram: the text was longer than a caption, so it follows the albums as a reply to the first */
+  textAfter: boolean;
+}
+
+/**
+ * How a post with images goes out (wiki AUN-SOCIAL, cards to social): the images in order, split into as few posts
+ * as the network allows and as evenly as possible (11 cards on Telegram: albums of 6 and 5, never 10 and a lone 1).
+ * The text rides on the first post; a Telegram text longer than a caption follows the albums as a reply instead.
+ */
+export function planSocialImages(network: SocialNetwork, imageCount: number, opts: { textLength: number; maxImages?: number | null }): SocialImagePlan {
+  const rules = SOCIAL_NETWORK_RULES[network];
+  const per = Math.max(1, Math.floor(opts.maxImages && opts.maxImages > 0 ? opts.maxImages : rules.maxImages));
+  const total = Math.max(0, Math.floor(imageCount));
+  const textAfter = network === 'telegram' && opts.textLength > rules.maxCaption;
+  if (!total) return { parts: [], textAfter: false };
+  const n = Math.ceil(total / per);
+  const base = Math.floor(total / n);
+  const extra = total % n;
+  const parts: SocialImagePart[] = [];
+  let first = 0;
+  for (let i = 0; i < n; i++) {
+    const count = base + (i < extra ? 1 : 0);
+    parts.push({ first, count, withText: i === 0 && !textAfter && opts.textLength > 0 });
+    first += count;
+  }
+  return { parts, textAfter: textAfter && opts.textLength > 0 };
+}
+
+/** How many posts a plan makes on the network (Telegram: albums plus the text reply). */
+export function socialPlanPosts(plan: SocialImagePlan): number {
+  return plan.parts.length + (plan.textAfter ? 1 : 0);
+}
 
 /** X pay-per-use prices (spec §18): a post, and a post that contains a URL. Micro-dollars. */
 export const X_POST_COST_MICROS = 15_000;
@@ -251,6 +307,8 @@ export function fitText(rules: Pick<SocialNetworkRules, 'count'>, text: string, 
 export interface SocialPreviewItem {
   title: Record<SocialLanguage, string>;
   text?: string;
+  /** A community post's images or cards, which go out with it as images */
+  images?: number;
   url: Record<SocialLanguage, string>;
 }
 

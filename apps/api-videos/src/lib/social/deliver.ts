@@ -10,7 +10,11 @@ import {
 	MessageType,
 	SOCIAL_NETWORK_RULES,
 	X_LINK_POST_COST_MICROS,
+	X_POST_COST_MICROS,
 	composePostText,
+	measureText,
+	planSocialImages,
+	socialPlanPosts,
 	signWebhook,
 	webhookEventFor,
 	xPostCostMicros,
@@ -34,6 +38,7 @@ import {
 	readWebhook,
 	releaseSpend,
 	reserveSpend,
+	saveDeliveryProgress,
 	setAccountStatus,
 	socialDb,
 	takeRefreshLease,
@@ -46,7 +51,7 @@ import { loadSocialContent, webhookData, type SocialContent } from './content';
 import { mastodonCharLimit } from './limits';
 import { blueskyClient, readCredentials, socialWebhookUrlProblem, type SocialEnv } from './platform';
 import { tokenBound } from './connect';
-import { mediaSize, NetworkError, type Adapter, type PostRequest, type TokenSet } from './adapters/types';
+import { mediaSize, NetworkError, type Adapter, type PostRequest, type PublishProgress, type TokenSet } from './adapters/types';
 import { xAdapter, xRefresh } from './adapters/x';
 import { telegramAdapter } from './adapters/telegram';
 import { blueskyAdapter, blueskyRefresh } from './adapters/bluesky';
@@ -111,6 +116,8 @@ export interface ComposedPost {
 	request: PostRequest;
 	/** X: whether the text carries a URL (billed at the link price) */
 	hasUrl: boolean;
+	/** How many posts the delivery makes: 1, or a post with many images split into albums or a thread */
+	posts: number;
 }
 
 /** The text and media of one delivery. Pure apart from the media size lookup. */
@@ -150,15 +157,23 @@ export async function composePost(
 		}
 		video = { url: content.video.url, bytes, durationSeconds: seconds, width: content.video.width, height: content.video.height };
 	}
+	// A community post's images (its cards, its photos) go along as images, in order (wiki AUN-SOCIAL, cards to social)
+	if (delivery.event === 'post' && content.imagesPending) {
+		throw new NetworkError('card_images_pending: the card pictures for the current Quran text are still being drawn', 'retry', 60);
+	}
+	const images = delivery.event === 'post' && !video ? (content.images ?? []) : [];
 	const hasUrl = /https?:\/\//.test(text);
+	const posts = images.length ? socialPlanPosts(planSocialImages(delivery.network, images.length, { textLength: measureText(rules, text.trim()) })) : 1;
 	return {
 		hasUrl,
+		posts,
 		request: {
 			text,
 			lang: language,
 			...(text.includes(url) ? { link: url } : {}),
 			card: { title: content.title[language], description: content.channel.name[language], ...(content.thumbnailUrl ? { imageUrl: content.thumbnailUrl } : {}) },
 			...(video ? { video } : {}),
+			...(images.length ? { images: images.map((i) => ({ url: i.url, width: i.width, height: i.height, alt: i.alt })) } : {}),
 			idempotencyKey: delivery.id,
 		},
 	};
@@ -231,6 +246,12 @@ export async function attemptPost(env: SocialEnv, deliveryId: string, f: typeof 
 	}
 
 	let reserved = 0;
+	let posts = 1;
+	const progress = readProgress(d.progress);
+	const already = progress.parts.length;
+	let sentNow = 0;
+	// X bills every post: the first at the link price when its text has a URL, each reply of a thread as a post
+	let costOf = (_i: number) => 0;
 	try {
 		const templates = await listTemplates(env, d.channel_id);
 		const lang = account.language === 'ar' ? 'ar' : 'en';
@@ -238,12 +259,16 @@ export async function attemptPost(env: SocialEnv, deliveryId: string, f: typeof 
 		const limit = d.network === 'mastodon' ? await mastodonCharLimit(env, account.instance, f) : null;
 		const composed = await composePost(content, d, lang, template, (u) => mediaSize(f, u), limit);
 
+		posts = composed.posts;
+
 		if (d.network === 'x') {
 			if (!(await readCredentials(env, 'x'))) throw new NetworkError('network_not_configured', 'fatal');
-			const cost = xPostCostMicros(composed.hasUrl);
+			costOf = (i) => (i === 0 ? xPostCostMicros(composed.hasUrl) : X_POST_COST_MICROS);
+			let cost = 0;
+			for (let i = already; i < posts; i++) cost += costOf(i);
 			const cap = Math.round(settings.xMonthlyCapUsd * 1_000_000);
 			const limit = cost >= X_LINK_POST_COST_MICROS ? Math.floor(cap * 0.9) : cap;
-			if (!(await reserveSpend(env, 'x', cost, cap, limit))) {
+			if (!(await reserveSpend(env, 'x', cost, cap, limit, undefined, posts - already))) {
 				await finishDelivery(env, d.id, { status: 'blocked', error: 'x_budget_reached' });
 				return { outcome: 'blocked', error: 'x_budget_reached', flagAdmin: true };
 			}
@@ -258,30 +283,51 @@ export async function attemptPost(env: SocialEnv, deliveryId: string, f: typeof 
 				account: { id: account.id, network: account.network, remoteId: account.remote_id, handle: account.handle, instance: account.instance },
 				tokens,
 				saveTokens: async (t) => updateAccountTokens(env, account.id, await sealJson(env, t, tokenBound(account.id)), t.expiresAt ?? null),
+				progress,
+				saveProgress: async (p) => {
+					sentNow = p.parts.length - already;
+					await saveDeliveryProgress(env, d.id, p);
+				},
 			},
 			composed.request,
 		);
 		await finishDelivery(env, d.id, { status: 'sent', error: null, remoteId: result.remoteId, remoteUrl: result.url ?? null, costMicros: reserved });
 		return { outcome: 'sent' };
 	} catch (error) {
-		if (reserved) await releaseSpend(env, 'x', reserved).catch(() => undefined);
-		const message = short(error instanceof Error ? error.message : String(error));
+		// Posts of a thread that went out are billed and stay recorded; only the rest of the reservation is released
+		let spent = 0;
+		for (let i = already; i < already + sentNow; i++) spent += costOf(i);
+		spent = Math.min(spent, reserved);
+		if (reserved && reserved > spent) await releaseSpend(env, 'x', reserved - spent, undefined, Math.max(0, posts - already - sentNow)).catch(() => undefined);
+		const done = already + sentNow;
+		const partial = done > 0 && posts > 1 ? ` (${done} of ${posts} posts went out; Retry carries on from there)` : '';
+		const message = short(`${error instanceof Error ? error.message : String(error)}${partial}`);
 		if (error instanceof NetworkError) {
 			if (error.kind === 'auth') {
 				await setAccountStatus(env, account.id, 'needs_reconnect', message);
-				await finishDelivery(env, d.id, { status: 'failed', error: `reconnect_needed: ${message}` });
+				await finishDelivery(env, d.id, { status: 'failed', error: `reconnect_needed: ${message}`, costMicros: spent });
 				return { outcome: 'failed', error: `reconnect_needed: ${message}` };
 			}
 			if (error.kind === 'retry') {
-				await finishDelivery(env, d.id, { status: 'failed', error: message });
+				await finishDelivery(env, d.id, { status: 'failed', error: message, costMicros: spent });
 				return { outcome: 'retry', error: message, ...(error.retryAfterSeconds ? { retryAfterSeconds: error.retryAfterSeconds } : {}) };
 			}
-			await finishDelivery(env, d.id, { status: 'failed', error: message });
+			await finishDelivery(env, d.id, { status: 'failed', error: message, costMicros: spent });
 			return { outcome: 'failed', error: message, ...(message.startsWith('network_not_configured') ? { flagAdmin: true } : {}) };
 		}
 		logger.error('[Social] Post attempt crashed', { deliveryId, network: d.network, error: message });
-		await finishDelivery(env, d.id, { status: 'failed', error: 'internal_error' });
+		await finishDelivery(env, d.id, { status: 'failed', error: 'internal_error', costMicros: spent });
 		return { outcome: 'retry', error: 'internal_error' };
+	}
+}
+
+function readProgress(raw: string | null | undefined): PublishProgress {
+	if (!raw) return { parts: [] };
+	try {
+		const p = JSON.parse(raw) as PublishProgress;
+		return Array.isArray(p?.parts) ? { parts: p.parts.filter((x) => typeof x?.id === 'string') } : { parts: [] };
+	} catch {
+		return { parts: [] };
 	}
 }
 
