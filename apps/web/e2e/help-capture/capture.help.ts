@@ -641,7 +641,9 @@ async function mark(page: Page, lang: Lang, targets: Locator[], note: (msg: stri
     // end was refused, moved beside the title and left the title's own number no spot)
     const drawnSides = new WeakMap<Element, { t: boolean; b: boolean; l: boolean; r: boolean }>();
     const edgeBoxes: Box[] = [...document.querySelectorAll<HTMLElement>('body *')].filter((el) => {
-      if (el.closest('[data-help-marker]') || !visible(el)) return false;
+      // A line no one sees holds nothing back: a screen-reader-only table head (Studio's on a phone, 1 px
+      // and clipped) still measures its row's 312 px and draws its border-b across the first video's title
+      if (el.closest('[data-help-marker]') || !visible(el) || srOnly(el)) return false;
       const b = el.getBoundingClientRect();
       // A page-wide container (its line is the page's edge, not a frame round a control) never counts
       if (b.width < 40 || b.height < 24 || b.width >= innerWidth * 0.95 || b.bottom < 0 || b.top > innerHeight) return false;
