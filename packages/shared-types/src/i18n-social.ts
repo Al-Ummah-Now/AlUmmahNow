@@ -255,7 +255,7 @@ export const SOCIAL_STUDIO_AR: SocialStudioTranslations = {
     shape: {
       photo: 'يُرسَل الغلاف صورةً، والنص تعليقٌ عليها.',
       photoThenReply: 'النص أطول من تعليق الصورة ({limit})، فيُرسَل بعدها ردًّا.',
-      captionCount: 'التعليق: {length}/{limit}',
+      captionCount: 'نص الصورة: {length}/{limit}',
       uploadedCard: 'بطاقة رابط بالغلاف، تُرفَع مع المنشور.',
       pageCard: 'يصنع {network} هذه البطاقة من معاينة رابط الصفحة.',
       linkPreview: 'معاينة تيليجرام لرابط الصفحة: لا غلاف يُرسَل.',

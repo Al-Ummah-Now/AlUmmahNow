@@ -1,8 +1,10 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { STUDIO_EN, type SocialAccountView, type SocialPreview } from '@al-ummah/shared-types';
+import { STUDIO_AR, STUDIO_EN, type SocialAccountView, type SocialPreview } from '@al-ummah/shared-types';
 import { SocialTemplates } from '../SocialTemplates';
 
-jest.mock('@/hooks/useLanguage', () => ({ useLanguage: () => ({ t: { studio: STUDIO_EN } }) }));
+let mockUiStudio: typeof STUDIO_EN = STUDIO_EN;
+jest.mock('@/hooks/useLanguage', () => ({ useLanguage: () => ({ t: { studio: mockUiStudio } }) }));
+afterEach(() => { mockUiStudio = STUDIO_EN; });
 jest.mock('@/lib/studio/social-client', () => ({ socialClient: {} }));
 
 const account = (network: SocialAccountView['network']): SocialAccountView => ({
@@ -96,6 +98,16 @@ describe('Post text preview, the cover each network gets (#2590)', () => {
     expect(within(photo).queryByTestId('social-preview-text-video-en')).toBeNull();
     expect(within(box().getByTestId('social-preview-reply-video-en')).getByTestId('social-preview-text-video-en').textContent).toContain('a'.repeat(1100));
     expect(box().getByTestId('social-preview-shape-video-en').textContent).toBe('The text is longer than a photo caption (1,024), so it follows the photo as a reply.');
+  });
+
+  it('Arabic Studio: the count names the photo text, not a comment, in Arabic digits without grouping', () => {
+    mockUiStudio = STUDIO_AR as typeof STUDIO_EN;
+    render(<SocialTemplates channelId="c1" locale="ar" templates={[]} accounts={[videoAccount('telegram')]} preview={withVideo()} onTemplates={() => {}} />);
+    const count = box('ar').getByTestId('social-preview-count-video-ar').textContent ?? '';
+    expect(count.startsWith('نص الصورة: ')).toBe(true);
+    expect(count).not.toContain('التعليق');
+    expect(count).toMatch(/\/١٠٢٤$/);
+    expect(count).not.toMatch(/[0-9]/);
   });
 
   it("X and Mastodon: the page's own card; Bluesky: a card with the cover, uploaded", () => {
