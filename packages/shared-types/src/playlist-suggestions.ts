@@ -142,7 +142,7 @@ export function isArabicScriptText(text: string | null | undefined): boolean {
 }
 
 /**
- * The English and Arabic names of a drafted title (AUN-PLAYLIST-SUGGEST D12; owner 2026-12-15:
+ * The English and Arabic names of a drafted title (AUN-PLAYLIST-SUGGEST D12, D19; owner 2026-12-15:
  * "the suggestion puts the arabic title in the english name"): each language's own title stays where it
  * is; a name in the wrong script moves to the empty field of its script; the main title fills the empty
  * field of its script. Arabic text never ends up in the English field. Text is kept as written.

@@ -39,7 +39,7 @@ test('number words count as numbers (Arabic ordinals, English ordinals, cardinal
 });
 
 test('segments and tags become topic keys; bare hyphens inside names do not split', () => {
-  // Two named parts also give the title's season (D15)
+  // Two named parts also give the title's season (D17)
   assert.deepEqual(segmentKeys('Tafsir Al-Kahf | Sheikh Ahmad Ali').map((k) => k.key), ['t:tafsir al kahf', 't:sheikh ahmad ali', 't:tafsir al kahf | sheikh ahmad ali']);
   assert.deepEqual(segmentKeys('Tafsir Al-Kahf'), []);
   assert.deepEqual(segmentKeys('شرح الأربعين النووية – الحديث ٣').map((k) => k.key), ['t:شرح اربعين نووية']);
@@ -108,7 +108,7 @@ test('suggested videos: next numbers, then gaps, then related; never what is alr
   assert.equal(rankSuggestedVideos(own, channel, new Set(['l1', 'l3']), 2).length, 2);
 });
 
-// --- Seasons and series parts (D15–D17, owner 2026-12-15) -------------------------------------------
+// --- Seasons and series parts (D17, D18, owner 2026-12-15) -------------------------------------------
 
 /** The owner's three season playlists, as written (U+FF5C between the parts, ﷺ kept). */
 const SEASON_PLAYLISTS = [

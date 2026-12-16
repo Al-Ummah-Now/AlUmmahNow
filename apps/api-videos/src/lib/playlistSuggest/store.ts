@@ -282,7 +282,7 @@ const GROUP_KEYS_MAX = 200;
 const GROUP_ROWS_MAX = 50_000;
 
 export async function readCandidateRows(db: D1Database, channelId: string): Promise<KeyRow[]> {
-  // Season keys (`t:<series> | <subtitle>`, D15) come even below the minimum: one video of a season
+  // Season keys (`t:<series> | <subtitle>`, D17) come even below the minimum: one video of a season
   // is enough to say its series part is shared by several seasons
   const keys = await db.prepare(`
     SELECT key FROM playlist_suggest_keys WHERE channel_id = ?
@@ -368,7 +368,7 @@ export async function lastScannedAt(db: D1Database, channelId: string): Promise<
 /**
  * The version of the keys a full scan (backfill) writes. A channel whose last full scan wrote an older
  * one, or that never had one, gets a full scan at its next Studio visit (migration 0167). 2: season keys
- * (D15) and full-scan tracking, 2026-12-15.
+ * (D17, D18) and full-scan tracking (D20), 2026-12-15.
  */
 export const SUGGEST_KEYS_VERSION = 2;
 
