@@ -1082,7 +1082,7 @@ const en = {
   },
   ai: {
     title: 'AI moderation',
-    subtitle: 'Signals from automated checks. AI only flags; people decide. Nothing is deleted.',
+    subtitle: 'Signals from automated checks. AI flags items for people to decide, and may hide only spam and charity scams, which you can restore. Nothing is deleted.',
     settingsLink: 'Settings',
     queueLink: 'Signals',
     totalCount: '{count, plural, one {# signal} other {# signals}}',

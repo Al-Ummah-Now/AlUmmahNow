@@ -198,12 +198,12 @@ function PolicyRow({ category, policy, readOnly, onChange }: { category: Moderat
 
   return (
     <li
-      className={`grid grid-cols-3 items-start gap-x-3 gap-y-2 rounded px-3 py-2 md:grid-cols-[minmax(0,1fr)_4rem_8rem_6rem_9rem_5rem] md:items-center ${changed.length ? 'border-s-4 border-accent bg-surface-2' : 'border-s-4 border-transparent'} ${policy.enabled ? '' : 'opacity-70'}`}
+      className={`grid grid-cols-2 items-start gap-x-3 gap-y-2 rounded px-3 py-2 md:grid-cols-[minmax(0,1fr)_4rem_8rem_6rem_9rem_5rem] md:items-center ${changed.length ? 'border-s-4 border-accent bg-surface-2' : 'border-s-4 border-transparent'} ${policy.enabled ? '' : 'opacity-70'}`}
       data-testid="ai-policy-row"
       data-category={category}
       data-changed={String(changed.length > 0)}
     >
-      <div className="col-span-2 min-w-0 md:col-span-1">
+      <div className="min-w-0">
         <span className="font-medium text-fg">{name}</span>
         {isCode(category) && <span className="ms-2 font-mono text-xs text-fg-subtle" dir="ltr">{category}</span>}
         {changed.length > 0 && (
@@ -255,7 +255,7 @@ function PolicyRow({ category, policy, readOnly, onChange }: { category: Moderat
         </Select>
         {defaultOf('action')}
       </div>
-      <div className="col-span-3 flex justify-end md:col-span-1">
+      <div className="flex items-end justify-end self-stretch md:self-auto">
         {changed.length > 0 && !readOnly && (
           <button type="button" className="text-sm text-link hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded px-1" aria-label={t('ai.resetDefaultLabel', { category: name })} onClick={() => set({ ...base })} data-testid="ai-policy-reset">
             {t('ai.resetDefault')}

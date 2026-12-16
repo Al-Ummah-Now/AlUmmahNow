@@ -60,7 +60,7 @@ const moderation = {
     },
     'ai-signal': {
       label: 'AI signal',
-      tip: 'What the AI read and how it scored it. The AI only flags; a person decides.',
+      tip: 'What the AI read and how it scored it. The AI flags, and may hide only spam and charity scams; a person decides.',
       body: 'The original text, an English machine translation for reviewers (kept for a limited time), the score per category, the decision the AI would take, the models and prompt version, the author and the item. In shadow mode nothing was done: the decision was only recorded.',
     },
     'ai-audit': {
