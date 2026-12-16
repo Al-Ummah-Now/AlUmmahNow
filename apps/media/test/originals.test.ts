@@ -69,7 +69,7 @@ describe('serving a kept original', () => {
 		[originalPartKey(VID, 'up1', 6)]: 'ghijkl',
 	};
 	for (const aborted of [false, true]) {
-		it(`logs a failed range stream with client disconnect = ${aborted}`, async (t) => {
+		it(`logs a failed part as an error with client disconnect = ${aborted}`, async (t) => {
 			const store = bucket(objects);
 			const read = store.get;
 			const controller = new AbortController();
@@ -80,7 +80,7 @@ describe('serving a kept original', () => {
 				}
 				return read(key, opts);
 			};
-			const capture = t.mock.method(log, aborted ? 'warn' : 'error', () => {});
+			const capture = t.mock.method(log, 'error', () => {});
 			const response = await handleSourceRequest(new Request('https://media.test/original', {
 				headers: { range: 'bytes=0-2', 'x-original-upload': 'up1' }, signal: controller.signal,
 			}), { MEDIA_ORIGINALS: store } as never, VID);
@@ -88,6 +88,35 @@ describe('serving a kept original', () => {
 			assert.deepEqual(capture.mock.calls[0]?.arguments[1], { rangeRead: true, clientAborted: aborted, stage: 'part' });
 		});
 	}
+	it('keeps a manifest failure at error level after disconnect', async (t) => {
+		const controller = new AbortController();
+		const error = t.mock.method(log, 'error', () => {});
+		const response = await handleSourceRequest(new Request('https://media.test/original', {
+			headers: { range: 'bytes=0-2', 'x-original-upload': 'up1' }, signal: controller.signal,
+		}), {} as never, VID, { serveOriginal: async () => { controller.abort(); throw new Error('broken manifest'); } });
+		assert.equal(response.status, 500);
+		assert.deepEqual(error.mock.calls[0]?.arguments[1], { rangeRead: true, clientAborted: true, stage: 'manifest' });
+	});
+	it('logs a mid-stream disconnect synchronously and only once', async (t) => {
+		const controller = new AbortController();
+		const warn = t.mock.method(log, 'warn', () => {});
+		const error = t.mock.method(log, 'error', () => {});
+		const store = bucket(objects);
+		const get = store.get;
+		store.get = async (key, opts) => {
+			const part = await get(key, opts);
+			if (part && opts?.range) part.body = new ReadableStream({ start(c) { c.enqueue(new Uint8Array([1])); } });
+			return part;
+		};
+		const response = await serveOriginal({ MEDIA_ORIGINALS: store as never }, VID, 'bytes=0-2', 'up1', controller.signal);
+		const reader = response!.body!.getReader();
+		await reader.read();
+		controller.abort();
+		assert.deepEqual(warn.mock.calls[0]?.arguments[1], { rangeRead: true, clientAborted: true, stage: 'stream' });
+		await assert.rejects(reader.read());
+		assert.equal(warn.mock.callCount(), 1);
+		assert.equal(error.mock.callCount(), 0);
+	});
 	it('streams a range across parts with the right headers', async () => {
 		const res = await serveOriginal({ MEDIA_ORIGINALS: bucket(objects) as never }, VID, 'bytes=4-11');
 		assert.equal(res!.status, 206);

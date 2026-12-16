@@ -95,7 +95,7 @@ const ERROR_REF_PATTERN = /^ERR-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;
  */
 export const RELEASE_ATTEMPTS_SQL = `SELECT l.attempt, l.reason FROM release_notes_job_log l
  JOIN (SELECT f.job_id, f.seq FROM error_actions a JOIN release_notes_job_log f ON f.job_id = a.item_id
-   WHERE a.group_id = ?1 AND a.app = 'admin-api' AND a.item_type = 'release-notes'
+   WHERE a.group_id = ?1 AND a.item_type = 'release-notes'
    AND f.state = 'failed' AND f.created_at >= ?2 ORDER BY f.seq DESC LIMIT 1) failed
  ON failed.job_id = l.job_id WHERE l.state = 'retrying' AND l.seq < failed.seq
  AND l.seq > COALESCE((SELECT MAX(seq) FROM release_notes_job_log

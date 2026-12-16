@@ -798,14 +798,14 @@ app.post('/import/videos/:videoId/renditions', async (c) => {
 	return importReply(c, await stageRenditions(prebuiltEnv(c), video, parse(ImportRenditions, await body(c)) as StagePlan, adminId));
 });
 app.put('/import/videos/:videoId/renditions/:stagingId/files/:rung/:file', async (c) => {
-	const video = (await importVideo(c)) as WithPrebuilt;
 	try {
+		const video = (await importVideo(c)) as WithPrebuilt;
 		const result = await putRenditionFile(prebuiltEnv(c), video, { stagingId: c.req.param('stagingId'), rung: c.req.param('rung'), name: c.req.param('file'), part: c.req.query('part'), contentLength: c.req.header('content-length'), body: c.req.raw.body });
 		if ('error' in result && result.error === 'storage_unavailable') c.header('X-Import-Failure-Hop', 'r2');
 		return importReply(c, result);
 	} catch (error) {
 		if (error instanceof Error && error.name === 'TimeoutError') {
-			return apiError(c, 503, 'busy', undefined, { 'X-Import-Failure-Hop': 'timeout', 'Retry-After': String(STORAGE_BUSY_RETRY_AFTER_S) });
+			return apiError(c, 503, 'busy', undefined, { 'X-Import-Failure-Hop': 'timeout', 'X-Error-Expected': 'busy', 'Retry-After': String(STORAGE_BUSY_RETRY_AFTER_S) });
 		}
 		if (isTransientStorageError(error)) c.header('X-Import-Failure-Hop', 'r2');
 		throw error;

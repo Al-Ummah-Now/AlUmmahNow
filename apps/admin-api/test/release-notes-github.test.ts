@@ -226,6 +226,14 @@ test('the admin sees the real next retry time', async () => {
   const { result } = await response.json();
   assert.equal(result.jobs[0].nextRetryAt, new Date(NOW + 1200_000).toISOString());
   assert.equal(result.jobs[0].failureKind, 'rateLimit');
+  for (const [reason, kind] of [
+    ['assets TypeError', 'upstream'], ['assets AbortError', 'upstream'], ['assets Error', 'upstream'],
+    ['validate SyntaxError', 'invalidNotes'], ['db D1Error', 'unknown'], ['assets HTTP 429', 'rateLimit'],
+  ]) {
+    await db.prepare("UPDATE release_notes_jobs SET reason = ? WHERE id = 'scan'").bind(reason).run();
+    const reply = await app.request('/', {}, { REPORTS_DB: db });
+    assert.equal((await reply.json()).result.jobs[0].failureKind, kind, reason);
+  }
 });
 
 test('an exhausted job opens an Errors item, and a later success resolves it', async () => {
@@ -311,6 +319,8 @@ test('the DLQ alert reports the classification of each failed attempt', async ()
   assert.doesNotMatch(action!.detail, /private fixture detail/);
   assert.equal((await db.prepare('SELECT message FROM error_events').first())?.message, action!.detail);
   const group = await db.prepare('SELECT id FROM error_groups').first<{ id: string }>();
+  const plan = await db.prepare('EXPLAIN QUERY PLAN ' + RELEASE_ATTEMPTS_SQL).bind(group!.id, new Date(NOW).toISOString()).all<{ detail: string }>();
+  assert.ok(plan.results.some(row => row.detail.includes('idx_error_actions_group')));
   const attempts = await db.prepare(RELEASE_ATTEMPTS_SQL).bind(group!.id, new Date(NOW - 1000).toISOString()).all<{ reason: string }>();
   assert.deepEqual(attempts.results.map(r => safeReleaseReason(r.reason)), ['fetch TypeError', 'fetch HTTP 429']);
   assert.equal(safeReleaseReason('GitHub returned HTTP 502'), 'fetch HTTP 502');

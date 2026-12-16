@@ -55,7 +55,7 @@ export function parseRange(header: string | null, size: number): { start: number
 
 export function logOriginalFailure(rangeRead: boolean, signal: AbortSignal | undefined, stage: 'manifest' | 'part' | 'stream') {
 	const clientAborted = signal?.aborted === true;
-	log[clientAborted ? 'warn' : 'error']('[Transcoder] Kept original read failed', { rangeRead, clientAborted, stage });
+	log[stage === 'stream' && clientAborted ? 'warn' : 'error']('[Transcoder] Kept original read failed', { rangeRead, clientAborted, stage });
 }
 
 /** 206 (or 200 for no Range) streaming the requested bytes from the parts in order. */
@@ -71,18 +71,29 @@ export async function serveOriginal(env: Pick<Env, 'MEDIA_ORIGINALS'>, videoId: 
 	const { readable, writable } = new FixedLengthStream(planned);
 	(async () => {
 		let stage: 'part' | 'stream' = 'part';
+		let disconnectLogged = false;
+		const onAbort = () => {
+			if (stage === 'stream' && !disconnectLogged) {
+				logOriginalFailure(rangeHeader !== null, signal, stage);
+				disconnectLogged = true;
+			}
+		};
+		signal?.addEventListener('abort', onAbort, { once: true });
 		try {
 			for (const p of plan) {
 				stage = 'part';
 				const obj = await withStorageRetry('get', () => bucket.get(p.key, { range: { offset: p.from, length: p.to - p.from + 1 } }));
 				if (!obj) throw new Error(`part ${p.key} vanished`);
 				stage = 'stream';
-				await obj.body.pipeTo(writable, { preventClose: true });
+				if (signal?.aborted) onAbort();
+				await obj.body.pipeTo(writable, { preventClose: true, signal });
 			}
 			await writable.close();
 		} catch (error) {
-			logOriginalFailure(rangeHeader !== null, signal, stage);
+			if (stage !== 'stream' || !disconnectLogged) logOriginalFailure(rangeHeader !== null, signal, stage);
 			await writable.abort(error).catch(() => undefined);
+		} finally {
+			signal?.removeEventListener('abort', onAbort);
 		}
 	})();
 	const headers = new Headers({ 'content-type': 'application/octet-stream', 'content-length': String(planned), 'x-media-source': 'original', 'x-original-upload': idx.uploadId });

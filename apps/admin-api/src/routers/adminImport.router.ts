@@ -109,7 +109,7 @@ import { apiError } from '../lib/api-error';
 import { DIAGNOSTIC_MAX_BYTES, DiagnosticRefConflictError, readBoundedText, storeErrorDiagnostic } from '../lib/error-diagnostics';
 import { hashIp } from '../lib/contact';
 import { hasPermission, normalizeRoles, permissionsFor } from '../lib/roles';
-import { callVideos, fetchVideosRaw, VideosError, type VideosCall, type VideosClientEnv } from '../lib/content/videosClient';
+import { callVideos, fetchVideosRaw, importFailureHop, VideosError, type VideosCall, type VideosClientEnv } from '../lib/content/videosClient';
 import { dropAudit, setAuditSubject, writeAudit } from '../lib/content/audit';
 import { logger } from '../lib/logger';
 import type { AdminBindings, AuthContext } from '../base/types';
@@ -130,6 +130,7 @@ async function importUpstream<T>(response: Promise<T>): Promise<T> {
       noteUpstream('timeout');
       throw new VideosError(503, 'busy', 'The videos service timed out');
     }
+    if (!(error instanceof VideosError) && isTransientStorageError(error)) noteUpstream('api-videos');
     throw error;
   }
 }
@@ -214,7 +215,7 @@ app.get('/encoding', async (c) => {
 // The app keeps it in memory until `expiresAt` (the copy's 7 days, QF terms) and holds no QF credentials.
 app.get('/quran-index', async (c) => {
   const res = await importUpstream(fetchVideosRaw(c.env, '/import/quran-index', { actorId: actorOf(c) }));
-  if (res.status === 503) noteUpstream('api-videos', res.status);
+  if (res.status === 503) noteUpstream(importFailureHop(res.headers), res.status);
   return new Response(res.body, { status: res.status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' } });
 });
 
