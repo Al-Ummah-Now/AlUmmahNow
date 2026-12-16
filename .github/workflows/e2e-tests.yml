@@ -618,7 +618,7 @@ jobs:
         run: |
           # The channel comes from the seed video: QA holds hundreds of E2E channels, and the seed
           # channel fell off the first page of /api/channels (Lighthouse then audited /en/channels/)
-          SEED=$(curl -fsS "$API_URL/api/videos?limit=100" | jq -c '[.data[] | select(.title | startswith("QA Lecture"))][0] // {}')
+          SEED=$(curl -fsS "$API_URL/api/videos?limit=100" | jq -c '[.data[] | select(.title | (startswith("QA Video ") or startswith("QA Lecture ")))][0] // {}')
           VIDEO=$(echo "$SEED" | jq -r '.id // empty')
           CHANNEL=$(echo "$SEED" | jq -r '.channelId // empty')
           if [ -z "$VIDEO" ] || [ -z "$CHANNEL" ]; then

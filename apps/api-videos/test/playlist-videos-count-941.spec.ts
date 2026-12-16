@@ -35,7 +35,7 @@ function fixtureEnv(withIndex: boolean) {
 	// Mirrors the exact QA #941 playlist: 7 stored IDs, only 3 public & ready
 	const playlist = {
 		id: PLAYLIST_ID,
-		title: 'QA Lectures — Starter Playlist',
+		title: 'QA Videos — Starter Playlist',
 		userId: 'qa-creator',
 		channelId: CHANNEL_ID,
 		isPublic: true,

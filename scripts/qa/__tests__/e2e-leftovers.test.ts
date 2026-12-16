@@ -81,6 +81,8 @@ describe('classifyVideo', () => {
 	});
 
 	it('keeps the QA seed fixtures and other seed-account content', () => {
+		assert.equal(classifyVideo(video('seed', 'QA Video 1 — Introduction to Tafsir'), owner).reason, 'QA seed fixture');
+		// Under its former title until the next seed run renames it
 		assert.equal(classifyVideo(video('seed', 'QA Lecture 1 — Introduction to Tafsir'), owner).reason, 'QA seed fixture');
 		assert.equal(classifyVideo(video('seed', 'QA Nasheed Short — Vertical Clip'), owner).action, 'keep');
 		assert.equal(classifyVideo(video('seed', 'Something new'), owner).action, 'keep');
@@ -127,7 +129,7 @@ describe('junkCommentIds', () => {
 				{ id: 'a', text: 'ws probe 1794035449099' },
 				{ id: 'b', text: 'tres', replies: [{ id: 'b1', text: 'release live comment 1794167488544' }, { id: 'b2', text: 'thanks' }] },
 				{ id: 'c', text: 'E2E Temp Comment keep mw64dvrddqer' },
-				{ id: 'd', text: 'JazakAllahu khairan for this QA lecture! [qa-seed]' },
+				{ id: 'd', text: 'JazakAllahu khairan for this QA video! [qa-seed]' },
 				{ id: 'e', text: 'a ws probe 1' },
 				{ id: 'f', text: 'ws probe' },
 			],
@@ -205,6 +207,7 @@ describe('posts, playlists, sections', () => {
 		assert.equal(classifyPost(undefined, undefined).action, 'keep');
 	});
 	it('keeps the seed playlists', () => {
+		assert.equal(classifyPlaylist({ title: 'QA Videos — Starter Playlist' }, 'delete').action, 'keep');
 		assert.equal(classifyPlaylist({ title: 'QA Lectures — Starter Playlist' }, 'delete').action, 'keep');
 		assert.equal(classifyPlaylist({ title: 'E2E Temp playlist x' }, 'keep').action, 'delete');
 		assert.equal(classifyPlaylist({ title: 'Mine' }, 'delete').action, 'delete');
