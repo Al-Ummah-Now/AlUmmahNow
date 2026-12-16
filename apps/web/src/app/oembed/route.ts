@@ -3,7 +3,7 @@
  * (docs/embeds/README.md §3, spec 25.3). Public data, CORS *, no credentials.
  */
 
-import { channelCardUrl, channelCardVersion } from '@/lib/share-card/layout';
+import { channelCardUrl, channelPicturesVersion } from '@/lib/share-card/layout';
 import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger-server';
 import { loadPublicPlaylist, loadPublicVideo, localizedTitle, videoAspect } from '@/lib/embed/content';
@@ -62,7 +62,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         title: channel.nameLocalized?.[lang] || channel.name,
         url: `${origin}${channelPath(lang, { id: channel.id, handle: channel.handle ?? undefined })}`,
         // The channel's 1200x630 card (avatar on its cover banner), the same URL as its page's og:image
-        thumbnailUrl: channel.avatarUrl || channel.coverUrl ? channelCardUrl(origin, channel.id, lang, channelCardVersion(channel.avatarUrl, channel.coverUrl)) : undefined,
+        thumbnailUrl: channel.avatarUrl || channel.coverUrl ? channelCardUrl(origin, channel.id, lang, channelPicturesVersion(channel.avatarUrl, channel.coverUrl)) : undefined,
       }),
       200,
       300,

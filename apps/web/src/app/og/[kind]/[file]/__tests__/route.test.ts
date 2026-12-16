@@ -25,8 +25,13 @@ const BRAND = new Uint8Array([0xff, 0xd8, 0x01]);
 const call = (kind: string, file: string) => GET(new Request(`${HOST}/og/${kind}/${file}`), { params: Promise.resolve({ kind, file }) });
 
 function fakeImages(size = { width: 720, height: 1280 }) {
-  // `rgba` (the channel logo's pixels, 420x420) gives raw pixels; anything else the finished card
-  const t = { transform: () => t, draw: () => t, output: async (o: { format: string }) => ({ image: () => new Response(o.format === 'rgba' ? new Uint8Array(420 * 420 * 4) : CARD).body }) };
+  // `rgba` (the channel logo's pixels, at the size last asked for) gives raw pixels; anything else the finished card
+  let side = 420;
+  const t = {
+    transform: (o: { width?: number }) => { if (o.width) side = o.width; return t; },
+    draw: () => t,
+    output: async (o: { format: string }) => ({ image: () => new Response(o.format === 'rgba' ? new Uint8Array(side * side * 4) : CARD).body }),
+  };
   return { info: jest.fn(async () => size), input: jest.fn(() => t) };
 }
 
@@ -105,6 +110,36 @@ describe('GET /og/<kind>/<id>.jpg', () => {
     const failed = await call('c', 'c3.jpg');
     expect(failed.headers.get('x-share-card')).toBe('fallback');
     expect(new Uint8Array(await failed.arrayBuffer())).toEqual(BRAND);
+  });
+
+  it('a banner that does not load: the logo alone, answered as partial, short-cached and never kept; once it loads, the whole card is made and stored', async () => {
+    const cached = new Map<string, Response>();
+    const edge = { match: jest.fn(async (r: Request) => cached.get(r.url)?.clone()), put: jest.fn(async (r: Request, res: Response) => { cached.set(r.url, res); }) };
+    (globalThis as unknown as { caches: unknown }).caches = { default: edge };
+    try {
+      channel.mockResolvedValue({ id: 'c1', avatarUrl: 'https://images.alummahnow.net/a.jpg', coverUrl: 'https://images.alummahnow.net/c.jpg' });
+      // the banner was just uploaded: the image host does not have it yet
+      let bannerReady = false;
+      fetchMock.mockImplementation(async (url: string) =>
+        url.endsWith('/c.jpg') && !bannerReady
+          ? new Response('not found', { status: 404 })
+          : new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'image/jpeg' } }));
+      const partial = await call('c', 'c1.jpg');
+      expect(partial.status).toBe(200);
+      expect(partial.headers.get('x-share-card')).toBe('partial');
+      expect(partial.headers.get('cache-control')).toBe('public, max-age=300, s-maxage=300');
+      expect(store.size).toBe(0);
+      expect(edge.put).not.toHaveBeenCalled();
+
+      bannerReady = true;
+      const whole = await call('c', 'c1.jpg');
+      expect(whole.headers.get('x-share-card')).toBe('made');
+      expect([...store.keys()]).toEqual([expect.stringMatching(/^share-cards\/v4\/c\/[0-9a-f]{24}\/[0-9a-f]{24}\.jpg$/)]);
+      // only the whole card is edge-cached
+      expect(edge.put).toHaveBeenCalledTimes(1);
+    } finally {
+      delete (globalThis as unknown as { caches?: unknown }).caches;
+    }
   });
 
   it('?v= (the pictures\' version) is part of the edge-cache key; a warm request (the processor) skips the edge copy and fills R2', async () => {

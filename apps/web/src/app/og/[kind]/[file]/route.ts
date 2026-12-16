@@ -15,7 +15,9 @@
  * processor pre-renders a channel's cards when it changes (apps/processor share-card warm, which
  * sends `X-Share-Card-Warm: 1`: the edge cache is skipped, R2 is filled). Every answer says what it
  * is in `X-Share-Card`: `stored` (from R2), `made` (composed now), `site` (nothing to make: the brand
- * card) or `fallback` (a card was due but could not be made: the brand card, short-cached).
+ * card), `partial` (a channel card without a picture it has, the logo alone when the banner did not
+ * load: short-cached, never stored, so the pre-render retries) or `fallback` (a card was due but could
+ * not be made: the brand card, short-cached).
  */
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { logger } from '@/lib/logger-server';
@@ -32,6 +34,10 @@ const IMAGE_TYPE = /^image\/(jpeg|png|webp|gif|avif)$/;
 // v3 (2026-11-15): the channel card is the owner's pick (banner covers the card, logo at its corner);
 // every stored card is rebuilt
 const R2_PREFIX = 'share-cards/v3';
+// Channel cards only, v4 (2026-12-15, owner: "i see the avatar, but not the cover in the preview"): a
+// banner that failed to load once (just uploaded, a transient error) was stored as a logo-only card
+// under the banner's own key and served from then on. Those are rebuilt; a partial card is no longer stored.
+const CHANNEL_R2_PREFIX = 'share-cards/v4';
 
 type EdgeCache = { match(req: Request): Promise<Response | undefined>; put(req: Request, res: Response): Promise<void> };
 type R2Like = {
@@ -61,7 +67,7 @@ async function cardEnv(): Promise<CardEnv> {
 const notFound = () =>
   new Response('Not found', { status: 404, headers: { 'Cache-Control': 'public, max-age=300', 'X-Content-Type-Options': 'nosniff' } });
 
-type CardState = 'stored' | 'made' | 'site' | 'fallback';
+type CardState = 'stored' | 'made' | 'site' | 'partial' | 'fallback';
 
 function jpeg(body: ArrayBuffer, maxAge: number, state: CardState): Response {
   return new Response(body, {
@@ -162,7 +168,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ kind
 
   // A channel's design colour is part of what the card is made from: a new design makes a new card
   const sources = what.kind === 'image' ? [what.source] : [what.avatar as string, what.cover ?? '', ...(what.pageColour ? [what.pageColour] : [])];
-  const key = `${R2_PREFIX}/${parsed.kind}/${await sha(`${parsed.kind}:${parsed.id}`)}/${await sha(sources.map(stableSourceKey).join('|'))}${rtl ? '-ar' : ''}.jpg`;
+  const key = `${parsed.kind === 'c' ? CHANNEL_R2_PREFIX : R2_PREFIX}/${parsed.kind}/${await sha(`${parsed.kind}:${parsed.id}`)}/${await sha(sources.map(stableSourceKey).join('|'))}${rtl ? '-ar' : ''}.jpg`;
   // A card made from an /og/i URL never changes (the URL is the source): browsers keep it a week
   const maxAge = parsed.kind === 'i' ? 604800 : EDGE_SECONDS;
 
@@ -174,6 +180,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ kind
   }
 
   let card: ArrayBuffer;
+  // A channel picture it has that did not load (a banner just uploaded, a transient error)
+  let missing: string[] = [];
   try {
     if (what.kind === 'image') {
       const bytes = await fetchImage(what.source);
@@ -183,11 +191,19 @@ export async function GET(request: Request, { params }: { params: Promise<{ kind
       // The logo in front of the banner; either alone when the other does not load
       const [avatar, cover] = await Promise.all([fetchImage(what.avatar as string), what.cover ? fetchImage(what.cover) : Promise.resolve(null)]);
       if (!avatar && !cover) return siteCard(request, env, 'fallback');
+      missing = [what.avatar && !avatar ? 'avatar' : '', what.cover && !cover ? 'banner' : ''].filter(Boolean);
       card = await composeChannelCard(env.IMAGES, avatar, cover, rtl, what.pageColour);
     }
   } catch (error) {
     logger.warn('[og] Share card failed', { kind: parsed.kind, id: parsed.id.slice(0, 64), error: error instanceof Error ? error.message : String(error) });
     return siteCard(request, env, 'fallback');
+  }
+
+  if (missing.length) {
+    // Shown for now (better than the brand card), never kept: the next fetch, or the processor's
+    // pre-render retrying on `partial`, makes the whole card once the picture loads
+    logger.warn('[og] Channel card made without a picture', { id: parsed.id.slice(0, 64), missing });
+    return jpeg(card, 300, 'partial');
   }
 
   await env.videos?.put(key, card, { httpMetadata: { contentType: CARD_TYPE } }).catch((error: unknown) => {

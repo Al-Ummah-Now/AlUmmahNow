@@ -6,7 +6,7 @@ import { channelPath } from '@/lib/channel-url';
 import { originFromHost } from '@/lib/embed/request-origin';
 import { oembedEndpointUrl } from '@/lib/embed/snippets';
 import { LARGE_CARD, ogImages, ogLocale, TWITTER_SITE, twitterImages } from '@/lib/seo/site-share-image';
-import { channelCardUrl, channelCardVersion } from '@/lib/share-card/layout';
+import { channelCardUrl, channelPicturesVersion } from '@/lib/share-card/layout';
 import { channelFallbackDescription, channelLd, siteName } from '@/lib/seo/structured-data';
 
 /** Absolute origin of the current request (canonical links need absolute URLs). */
@@ -38,7 +38,7 @@ export async function buildChannelMetadata(channel: Channel | null, locale: stri
   const otherLocale = locale === 'ar' ? 'en' : 'ar';
   // The channel's 1200x630 card (avatar on its cover banner); the site's card without either picture.
   // Its URL carries the pictures' version: a new avatar or banner is a new URL for link-preview caches.
-  const image = origin && (channel.avatarUrl || channel.coverUrl) ? channelCardUrl(origin, channel.id, locale, channelCardVersion(channel.avatarUrl, channel.coverUrl)) : undefined;
+  const image = origin && (channel.avatarUrl || channel.coverUrl) ? channelCardUrl(origin, channel.id, locale, channelPicturesVersion(channel.avatarUrl, channel.coverUrl)) : undefined;
   return {
     title,
     description,

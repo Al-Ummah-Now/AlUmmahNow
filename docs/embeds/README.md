@@ -222,15 +222,20 @@ MP4 lands. The rest are made by **Make missing MP4s (most viewed first)**, a sup
 admin's Media › Progressive MP4s tab (docs/media-delivery/RUNBOOK.md); nobody runs a script against production.
 
 **Card URLs are versioned.** Every page's card URL carries `?v=`, a short hash of the pictures it is made from (a
-video's thumbnail; a channel's avatar and banner, without their signatures; `channelCardVersion` in
-`apps/web/src/lib/share-card/layout.ts`). WhatsApp, Facebook, X, Telegram, LinkedIn and Slack keep an `og:image` by URL
-for days, so a new thumbnail or avatar is a new URL. The `/og` route keys its edge cache on it and answers
-`X-Share-Card: stored | made | site | fallback`.
+video's thumbnail; a channel's avatar and banner, without their signatures, and the channel card build
+`CHANNEL_CARD_REVISION`; `channelCardVersion` / `channelPicturesVersion` in `apps/web/src/lib/share-card/layout.ts`).
+WhatsApp, Facebook, X, Telegram, LinkedIn and Slack keep an `og:image` by URL for days, so a new thumbnail or avatar is
+a new URL, and a new card build (bump `CHANNEL_CARD_REVISION`) is a new URL for every channel. The `/og` route keys its
+edge cache on it and answers `X-Share-Card: stored | made | site | partial | fallback`. `partial` is a channel card
+missing a picture the channel has (its banner or avatar did not load, as just after an upload): shown, short-cached and
+never stored, so a later fetch or the pre-render's retry makes the whole card (2026-12-15: banners that failed once had
+been stored as logo-only cards; channel cards moved to `share-cards/v4`). Stored banner and avatar URLs are read the way
+the channel page loads them (`normalizeImageUrl`: an imported `host//key` becomes `host/key`).
 
 **Channel cards are pre-rendered.** When a channel changes (api-videos `ChannelUpdate`, including an avatar or banner
 that passes image review), the processor asks for its English and Arabic cards with `X-Share-Card-Warm: 1`
 (`apps/processor/src/handlers/share-card.ts`), so the first crawler fetch is served from R2, not composed. A card that
-could not be made throws: the queue retries, then the DLQ and the admin Errors page.
+could not be made, or only partly (`partial`), throws: the queue retries, then the DLQ and the admin Errors page.
 
 **Channel, playlist and post pages** carry the same tags (`og:type` `profile` / `website` / `article`). A post's link
 preview title is the channel that posted it, with the post's words as the description (not the same text twice).

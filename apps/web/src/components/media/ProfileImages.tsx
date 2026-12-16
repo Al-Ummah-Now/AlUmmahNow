@@ -11,17 +11,10 @@
 import React, { useEffect, useState } from 'react';
 import { Camera, Trash2 } from 'lucide-react';
 import { openFilePicker } from '@/lib/forms/picker-before-hydration';
+import { normalizeImageUrl } from '@/lib/image-url';
 
-/**
- * Stored image URLs as the page should load them: empty/whitespace means none,
- * and a doubled slash after the host (old uploads saved `host//key`) is
- * collapsed so it matches the canonical URL.
- */
-export function normalizeImageUrl(url: string | null | undefined): string | undefined {
-  const trimmed = url?.trim();
-  if (!trimmed) return undefined;
-  return trimmed.replace(/^(https?:\/\/[^/]+)\/{2,}/i, '$1/');
-}
+/** Stored image URLs as the page should load them (lib/image-url) */
+export { normalizeImageUrl };
 
 /** An <img> that disappears (leaving the placeholder behind it) when it fails to load. */
 function FillImage({ src, alt, className, testId }: { src?: string; alt: string; className: string; testId?: string }) {

@@ -124,8 +124,19 @@ export function channelCardVersion(...sources: Array<string | null | undefined>)
 }
 
 /**
+ * Which channel card build a URL asks for. Part of every channel card version, so changing it gives
+ * every channel a new card URL and link-preview caches fetch it again. c4 (2026-12-15): cards that
+ * had lost their banner (stored logo-only after a failed banner load) are rebuilt with it.
+ */
+export const CHANNEL_CARD_REVISION = 'c4';
+
+/** The version (`?v=`) of a channel's card: its avatar and banner, and the card build */
+export const channelPicturesVersion = (avatarUrl?: string | null, coverUrl?: string | null): string =>
+  channelCardVersion(CHANNEL_CARD_REVISION, avatarUrl, coverUrl);
+
+/**
  * A channel's card; Arabic pages mirror it (the logo at the right), so the language is part of the URL.
- * `version` (channelCardVersion) changes the URL when the pictures change.
+ * `version` (channelPicturesVersion) changes the URL when the pictures change.
  */
 export const channelCardUrl = (origin: string, channelId: string, lang?: string | null, version?: string | null) => {
   const query = [version && CARD_VERSION.test(version) ? `v=${version}` : '', lang === 'ar' ? 'lang=ar' : ''].filter(Boolean).join('&');
