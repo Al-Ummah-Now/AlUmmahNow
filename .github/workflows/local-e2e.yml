@@ -32,7 +32,7 @@ on:
         type: boolean
         default: false
       repeat_spec:
-        description: 'Prove a flake fixed: run only this release spec (e2e/release/<name>.spec.ts) in the release suite jobs, repeat_each times, no retries'
+        description: 'Prove a flake fixed: run only this spec repeat_each times, no retries: a release spec (e2e/release/<name>.spec.ts) in the release suite jobs, or an admin spec (apps/admin-web/e2e/<name>.spec.ts) in the admin suite jobs'
         type: string
         default: ''
       repeat_each:
@@ -195,10 +195,11 @@ jobs:
           # The PR's own code runs here: none of the "not deployed on QA yet" pull-request skips apply
           export GITHUB_EVENT_NAME=local-stack
           # workflow_dispatch repeat_spec/repeat_each: only that spec, N times, no retries (a shard
-          # or project without it passes); inputs come in through env and are checked first
+          # or project without it passes, and so does this job for an admin spec, which matches no
+          # file here); inputs come in through env and are checked first
           REPEAT=()
           if [ -n "$E2E_REPEAT_SPEC" ]; then
-            [[ "$E2E_REPEAT_SPEC" =~ ^e2e/release/[A-Za-z0-9._-]+\.spec\.ts$ ]] || { echo "::error::repeat_spec must be e2e/release/<name>.spec.ts"; exit 1; }
+            [[ "$E2E_REPEAT_SPEC" =~ ^(e2e/release|apps/admin-web/e2e)/[A-Za-z0-9._-]+\.spec\.ts$ ]] || { echo "::error::repeat_spec must be e2e/release/<name>.spec.ts or apps/admin-web/e2e/<name>.spec.ts"; exit 1; }
             [[ "$E2E_REPEAT_EACH" =~ ^[0-9]+$ ]] && [ "$E2E_REPEAT_EACH" -ge 1 ] && [ "$E2E_REPEAT_EACH" -le 50 ] || { echo "::error::repeat_each must be 1-50"; exit 1; }
             REPEAT=("$E2E_REPEAT_SPEC" --repeat-each="$E2E_REPEAT_EACH" --retries=0 --pass-with-no-tests)
           fi
@@ -367,6 +368,14 @@ jobs:
           E2E_RUN_USER_PASSWORD="Adm-$(openssl rand -base64 18 | tr '+/' '-_' | tr -d '=')-1!"
           echo "::add-mask::$E2E_RUN_USER_PASSWORD"
           export E2E_RUN_USER_PASSWORD
+          # workflow_dispatch repeat_spec/repeat_each (see the release job): an admin spec runs alone,
+          # N times, no retries; a release spec matches no file here, so this job runs nothing
+          REPEAT=()
+          if [ -n "$E2E_REPEAT_SPEC" ]; then
+            [[ "$E2E_REPEAT_SPEC" =~ ^(e2e/release|apps/admin-web/e2e)/[A-Za-z0-9._-]+\.spec\.ts$ ]] || { echo "::error::repeat_spec must be e2e/release/<name>.spec.ts or apps/admin-web/e2e/<name>.spec.ts"; exit 1; }
+            [[ "$E2E_REPEAT_EACH" =~ ^[0-9]+$ ]] && [ "$E2E_REPEAT_EACH" -ge 1 ] && [ "$E2E_REPEAT_EACH" -le 50 ] || { echo "::error::repeat_each must be 1-50"; exit 1; }
+            REPEAT=("$E2E_REPEAT_SPEC" --repeat-each="$E2E_REPEAT_EACH" --retries=0 --pass-with-no-tests)
+          fi
           if [ "${{ matrix.project }}" = "webkit" ]; then
             # WebKit runs from a standalone, newer Playwright (the release suite's split, above): 1.56.1's
             # WebKit build (webkit-2215) lost its browser mid-run on this stack while it kept answering
@@ -387,15 +396,17 @@ jobs:
             AXE_VERSION=$(node -p "require('../../node_modules/@axe-core/playwright/package.json').version")
             (cd "$SUITE" && npm init -y > /dev/null && npm install --no-audit --no-fund "@playwright/test@$PLAYWRIGHT_WEBKIT_VERSION" "@axe-core/playwright@$AXE_VERSION" && npx playwright install --with-deps chromium webkit)
             code=0
-            (cd "$SUITE/apps/admin-web" && npx playwright test --project=webkit --shard="${{ matrix.shard }}") || code=$?
+            (cd "$SUITE/apps/admin-web" && npx playwright test --project=webkit --shard="${{ matrix.shard }}" "${REPEAT[@]}") || code=$?
             rm -rf playwright-report test-results
             cp -R "$SUITE/apps/admin-web/playwright-report" playwright-report 2>/dev/null || true
             cp -R "$SUITE/apps/admin-web/test-results" test-results 2>/dev/null || true
             exit $code
           fi
-          pnpm exec playwright test --project="${{ matrix.project }}" --shard="${{ matrix.shard }}"
+          pnpm exec playwright test --project="${{ matrix.project }}" --shard="${{ matrix.shard }}" "${REPEAT[@]}"
         env:
           CI: 'true'
+          E2E_REPEAT_SPEC: ${{ github.event_name == 'workflow_dispatch' && inputs.repeat_spec || '' }}
+          E2E_REPEAT_EACH: ${{ github.event_name == 'workflow_dispatch' && inputs.repeat_each || '' }}
           E2E_ENV: local
           E2E_ADMIN_PROJECT: ${{ matrix.project }}
           E2E_CAPTURE_CRE01: ${{ (github.head_ref == 'fix/cre01' || github.head_ref == 'fix/admin-users-phone') && matrix.project == 'chromium' }}
