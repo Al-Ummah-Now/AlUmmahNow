@@ -211,10 +211,19 @@ function toNumber(value: unknown): number {
 export function parseCategoryResponse(result: unknown): CategoryScore[] {
   let response = (result as { response?: unknown } | null)?.response ?? result;
   if (typeof response === 'string') {
-    // The outermost {...}: fenced or with prose around it (indexOf/lastIndexOf, linear)
+    // Some models repeat their answer. Read one complete object, respecting braces inside JSON strings.
     const start = response.indexOf('{');
-    const end = response.lastIndexOf('}');
-    if (start < 0 || end <= start) throw new Error('Category model returned no JSON');
+    if (start < 0) throw new Error('Category model returned no JSON');
+    let depth = 0;
+    let quoted = false;
+    let end = start;
+    for (; end < response.length; end++) {
+      const char = response[end];
+      if (quoted && char === '\\') end++;
+      else if (char === '"') quoted = !quoted;
+      else if (!quoted && char === '{') depth++;
+      else if (!quoted && char === '}' && --depth === 0) break;
+    }
     response = JSON.parse(response.slice(start, end + 1));
   }
   const r = response as { top?: unknown; category?: unknown; confidence?: unknown } | null;
