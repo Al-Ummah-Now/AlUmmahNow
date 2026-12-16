@@ -183,7 +183,7 @@ export const CreateChannelDialog: React.FC<CreateChannelDialogProps> = ({
                 htmlFor={`channel-name-${activeTab}`}
                 className="text-sm font-medium text-gray-900 dark:text-white"
               >
-                {t.channelName} {activeTab === 'en' && <span className="text-red-500">*</span>}
+                {t.channelName} <span className="text-red-500" aria-hidden="true">*</span>
               </label>
               {activeTab === 'en' && (
                 <Input

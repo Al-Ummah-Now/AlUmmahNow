@@ -15,6 +15,7 @@
  * and refuses a handle change from an admin.
  */
 
+import { LanguageTabs } from '@/components/ui/LanguageTabs';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { useRouter } from 'next/navigation';
@@ -253,25 +254,7 @@ export function ProfileTab({ channelId, role }: { channelId: string; role: Chann
   const toolbar = (
     <div className="inline-edit-toolbar" dir={dir}>
       <EditModeToggle on={editMode} onChange={setEditMode} description={t.inlineEdit.editModeHelp} />
-      <div role="radiogroup" aria-label={t.inlineEdit.editingLanguage} className="inline-flex rounded-full border border-border p-0.5">
-        {(['en', 'ar'] as const).map((l) => (
-          <button
-            key={l}
-            type="button"
-            role="radio"
-            aria-checked={editLang === l}
-            onClick={() => setEditLang(l)}
-            className={cn(
-              'min-h-10 px-3 rounded-full text-sm font-medium',
-              editLang === l ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground'
-            )}
-            lang={l}
-            data-testid={`edit-language-${l}`}
-          >
-            {l === 'en' ? 'English' : 'العربية'}
-          </button>
-        ))}
-      </div>
+      <LanguageTabs value={editLang} onChange={setEditLang} label={t.inlineEdit.editingLanguage} testIdPrefix="edit-language" />
       <Link
         href={publicHref}
         className="inline-flex items-center gap-1.5 min-h-11 px-3 rounded-full text-sm font-medium text-muted-foreground hover:text-foreground"
