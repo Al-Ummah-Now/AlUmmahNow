@@ -1,5 +1,7 @@
 /**
- * An English/Arabic field pair, side by side (stacked on phones): each
+ * An English/Arabic field pair, side by side when the pair has room for two
+ * columns (a container query, so a narrow card stacks them even on a wide
+ * screen; #2579), stacked otherwise: each
  * language in its own column with its own label, direction and `lang`, and
  * optionally its own "change this" tick. When a translator is registered
  * (lib/i18n/translate-text.ts, signed in) each column offers "Translate from …"
@@ -94,7 +96,9 @@ export function BilingualPair({ legend, labels, children, ticked, onTick, tickLa
   return (
     <fieldset className="min-w-0" data-testid={testId}>
       <legend className="sr-only">{legend}</legend>
-      <div className="grid gap-4 md:grid-cols-2">
+      {/* The pair's own width decides, not the screen's: in the playlist editor's Details card two columns were 140 px each at 1440 px (#2579) */}
+      <div className="@container">
+      <div className="grid gap-4 @lg:grid-cols-2" data-testid={testId ? `${testId}-grid` : undefined}>
         {PAIR_LANGUAGES.map((language) => {
           const heading = `${idPrefix}-${language}-heading`;
           const on = ticked ? ticked[language] : true;
@@ -149,6 +153,7 @@ export function BilingualPair({ legend, labels, children, ticked, onTick, tickLa
             </div>
           );
         })}
+      </div>
       </div>
       {dialog}
     </fieldset>

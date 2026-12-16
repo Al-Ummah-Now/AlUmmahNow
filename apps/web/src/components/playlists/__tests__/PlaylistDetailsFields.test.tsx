@@ -2,9 +2,14 @@ import React, { useState } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import PlaylistDetailsFields, { EMPTY_PLAYLIST_DETAILS, PlaylistSortFields, type PlaylistDetailsValue } from '../PlaylistDetailsFields';
 
+let mockLang: 'en' | 'ar' = 'en';
 jest.mock('@/hooks/useLanguage', () => ({
-  useLanguage: () => ({ t: jest.requireActual('@/lib/i18n/translations/en').EN_TRANSLATIONS, lang: 'en', isRTL: false }),
+  useLanguage: () => mockLang === 'ar'
+    ? { t: jest.requireActual('@/lib/i18n/translations/ar').AR_TRANSLATIONS, lang: 'ar', isRTL: true }
+    : { t: jest.requireActual('@/lib/i18n/translations/en').EN_TRANSLATIONS, lang: 'en', isRTL: false },
 }));
+
+afterEach(() => { mockLang = 'en'; });
 
 function Harness({ onValue, sortOnly }: { onValue: (v: PlaylistDetailsValue) => void; sortOnly?: boolean }) {
   const [value, setValue] = useState(EMPTY_PLAYLIST_DETAILS);
@@ -51,4 +56,29 @@ it('back to manual hides the field controls', () => {
   fireEvent.click(screen.getByRole('radio', { name: /Manual/ }));
   expect(onValue).toHaveBeenLastCalledWith(expect.objectContaining({ sortMode: 'manual' }));
   expect(screen.queryByTestId('sort-field')).toBeNull();
+});
+
+// #2579: the UI's question was put in both boxes, so in the Arabic box (dir=rtl) the English one read
+// "What is this playlist ?about". Each box now asks in its own language, whatever the UI language.
+it.each(['en', 'ar'] as const)('each description box asks in its own language (UI %s)', (lang) => {
+  mockLang = lang;
+  render(<Harness onValue={jest.fn()} />);
+  const en = screen.getByTestId('t-description-en');
+  const ar = screen.getByTestId('t-description-ar');
+  expect(en).toHaveAttribute('placeholder', 'What is this playlist about?');
+  expect(en).toHaveAttribute('dir', 'ltr');
+  expect(ar).toHaveAttribute('placeholder', 'عمّ تتحدث قائمة التشغيل هذه؟');
+  expect(ar).toHaveAttribute('dir', 'rtl');
+  // The Arabic box's question has no Latin letters to be laid out right to left
+  expect(ar.getAttribute('placeholder')).not.toMatch(/[A-Za-z]/);
+});
+
+it('the name and description pairs go side by side by their own width, not the screen\'s (#2579)', () => {
+  render(<Harness onValue={jest.fn()} />);
+  for (const pair of ['t-title-pair', 't-description-pair']) {
+    const grid = screen.getByTestId(`${pair}-grid`);
+    expect(grid.className).toContain('@lg:grid-cols-2');
+    expect(grid.className).not.toMatch(/(^|\s)md:grid-cols-2/);
+    expect(grid.parentElement).toHaveClass('@container');
+  }
 });
