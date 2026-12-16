@@ -2,7 +2,7 @@
  * Viewer blocks (wiki AUN-VIEWER-BLOCKS): channels and people one viewer chose not to see. Per viewer and
  * silent: nothing changes for anyone else and the blocked side is never told. Clients hide the blocked
  * side's videos, Shorts, posts, comments and live chat messages; the list follows the account across
- * devices (web, Android, Apple). Rows live in SEARCH_DB.viewer_blocks (search migration 0164).
+ * devices (web, Android, Apple). Rows live in SEARCH_DB.viewer_blocks (search migration 0165).
  *
  * - `channel`: a channel id. Hides everything the channel published and comments posted as it.
  * - `user`: a person's account id. Hides their comments and live chat messages posted as themselves.
