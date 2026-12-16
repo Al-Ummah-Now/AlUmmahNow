@@ -158,7 +158,7 @@ function Row({ video, index, total, manual, removable, disabled, testId, onMove,
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       onKeyDown={onKeyDown}
-      className="pl-row flex flex-wrap items-center gap-2 p-1.5 @md:flex-nowrap"
+      className="pl-row aun-start-text flex flex-wrap items-center gap-2 p-1.5 @md:flex-nowrap"
       data-dragging={isDragging || undefined}
       data-testid={`${testId}-row`}
       data-video-id={video.id}

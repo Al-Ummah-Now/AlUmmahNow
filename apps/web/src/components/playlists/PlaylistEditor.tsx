@@ -246,7 +246,7 @@ function PlaylistItemRow({ item, index, total, manual, busy, onMove, onRemove }:
         )}
         {duration && <span className="pl-dur">{duration}</span>}
       </span>
-      <span className="min-w-0 flex-1">
+      <span className="aun-start-text min-w-0 flex-1">
         {/* The whole title, never clamped: a series differs only at its end («… المجلس العاشر») */}
         <span className={`pl-title block text-sm font-medium ${TEXT}`} dir="auto" data-testid="playlist-item-title">{title}</span>
         {video ? (

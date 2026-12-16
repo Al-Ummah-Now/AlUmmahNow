@@ -40,9 +40,10 @@
 
 /* A playlist row's title is shown whole: long series titles differ only at
    their end («… المجلس العاشر»), so it wraps instead of being clamped */
-.pl-title{overflow-wrap:anywhere;word-break:normal;line-height:1.45;text-align:match-parent}
+.pl-title{overflow-wrap:anywhere;word-break:normal;line-height:1.45}
 /* dir="auto" keeps an Arabic title right to left in the English UI (and an English one left to
-   right in the Arabic UI); match-parent aligns it to the page's start, beside its thumbnail */
+   right in the Arabic UI); its wrapper's .aun-start-text (system.css) aligns it to the page's
+   start, beside its thumbnail */
 
 /* A row control that can't be used (↑ on the first row, ↓ on the last): a dimmed icon, no fill, so
    it never reads as pressed. Wins over the theme's ghost-disabled fill (system.css) */
