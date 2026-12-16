@@ -74,7 +74,8 @@ describe('admin times: local with the zone, UTC on hover', () => {
     // The server has no viewer zone: it renders UTC, named, and the browser switches to local
     // The text keeps the date and the time each whole (no-break spaces inside, one plain break between)
     assert.match(en, />Nov\u00A021,\u00A02026, 2:41\u00A0PM\u00A0UTC<\/time>/);
-    assert.match(render('ar'), /<span class="block">٢١ نوفمبر ٢٠٢٦، ٢:٤١ م UTC<\/span>/);
+    // In Arabic the Latin «UTC» is isolated left-to-right (help/bidi.tsx), so it stays after the time
+    assert.match(render('ar'), /<span class="block">٢١ نوفمبر ٢٠٢٦، ٢:٤١ م <bdi dir="ltr" data-latin-run="" class="whitespace-nowrap">UTC<\/bdi><\/span>/);
   });
 
   it('no admin page formats a time in UTC or on its own', () => {
