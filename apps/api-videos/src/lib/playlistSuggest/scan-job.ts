@@ -21,7 +21,7 @@ import { logger } from '../logger';
 import R2Repository from '../r2Repo';
 import { buildGroups, draftTitles } from './group';
 import {
-  channelSuggestVideoCount, clearSuggestChannel, groupIdFor, indexSuggestVideo, readCandidateRows, readMemberships, readPreviews,
+  channelSuggestVideoCount, clearSuggestChannel, groupIdFor, SUGGEST_KEYS_VERSION, indexSuggestVideo, readCandidateRows, readMemberships, readPreviews,
   SUGGEST_SYSTEM_ACTOR, type SuggestEnv, type SuggestVideo,
 } from './store';
 
@@ -62,7 +62,10 @@ export async function runPlaylistSuggestScanStep(env: SuggestScanEnv, job: Admin
   if (phase === 'playlists') return playlistsStep(env, channelId, params, processed);
   // The channel read above may be minutes old by the write (a regroup waits out its window): read it again
   // just before, so a channel deleted meanwhile gets no group back (see groupChannel's fences)
-  const written = await groupChannel(env, channelId, Date.now(), async () => !!(await readDuplicateChannel(env as never, channelId)));
+  const written = await groupChannel(env, channelId, Date.now(), async () => !!(await readDuplicateChannel(env as never, channelId)), {
+    // Only a scan that went through the backfill records its keys version (a regroup indexed only new writes)
+    fullScan: params.full === true,
+  });
   if (written === null) {
     await clearSuggestChannel(db, channelId);
     return { done: true, result: { code: 'not_found', processed } };
@@ -104,7 +107,7 @@ async function backfillStep(env: SuggestScanEnv, channelId: string, params: Reco
     ]);
     if (ids.length === 500) return { done: false, params: { ...params, startedAt, afterCreated, afterId }, result: { processed: next } };
   }
-  return { done: false, params: { channelId, phase: 'playlists' }, result: { processed: next } };
+  return { done: false, params: { channelId, phase: 'playlists', full: true }, result: { processed: next } };
 }
 
 async function playlistsStep(env: SuggestScanEnv, channelId: string, params: Record<string, unknown>, processed: number): Promise<JobOutcome> {
@@ -137,7 +140,7 @@ async function playlistsStep(env: SuggestScanEnv, channelId: string, params: Rec
   if (offset + PLAYLIST_PAGE < ids.length) {
     return { done: false, params: { ...params, playlistOffset: offset + PLAYLIST_PAGE }, result: { processed } };
   }
-  return { done: false, params: { channelId, phase: 'group' }, result: { processed } };
+  return { done: false, params: { channelId, phase: 'group', ...(params.full === true ? { full: true } : {}) }, result: { processed } };
 }
 
 /**
@@ -151,13 +154,14 @@ async function playlistsStep(env: SuggestScanEnv, channelId: string, params: Rec
  * delete that lands before the batch leaves no group or state behind, and one after it removes them.
  */
 export async function groupChannel(
-  env: SuggestEnv, channelId: string, now = Date.now(), stillThere?: () => Promise<boolean>,
+  env: SuggestEnv, channelId: string, now = Date.now(), stillThere?: () => Promise<boolean>, opts: { fullScan?: boolean } = {},
 ): Promise<number | null> {
   const db = env.SEARCH_DB;
   const [rows, count, memberships] = await Promise.all([
     readCandidateRows(db, channelId), channelSuggestVideoCount(db, channelId), readMemberships(db, channelId),
   ]);
-  const groups = buildGroups(rows, count, new Map([...memberships].map(([v, ps]) => [v, ps.map((p) => p.id)])));
+  const playlistTitles = [...new Set([...memberships.values()].flatMap((ps) => ps.map((p) => p.title)).filter(Boolean))];
+  const groups = buildGroups(rows, count, new Map([...memberships].map(([v, ps]) => [v, ps.map((p) => p.id)])), playlistTitles);
   const firsts = await readPreviews(db, channelId, groups.map((g) => g.members[0].videoId));
   const statements: D1PreparedStatement[] = [];
   const keep: string[] = [];
@@ -183,9 +187,13 @@ export async function groupChannel(
   }
   statements.push(db.prepare('DELETE FROM playlist_suggest_groups WHERE channel_id = ? AND id NOT IN (SELECT value FROM json_each(?))')
     .bind(channelId, JSON.stringify(keep)));
-  statements.push(db.prepare(`INSERT INTO playlist_suggest_state (channel_id, last_scanned_at)
-    SELECT ?, ? WHERE ? = 0 OR EXISTS (SELECT 1 FROM playlist_suggest_videos WHERE channel_id = ?)
-    ON CONFLICT(channel_id) DO UPDATE SET last_scanned_at = excluded.last_scanned_at`).bind(channelId, new Date(now).toISOString(), count, channelId));
+  // A regroup keeps the full-scan version it finds (0 on a channel never fully scanned), so the channel's
+  // next Studio visit still starts the full scan that indexes the videos stored before (needsFullScan)
+  statements.push(db.prepare(`INSERT INTO playlist_suggest_state (channel_id, last_scanned_at, full_scan_version)
+    SELECT ?, ?, ? WHERE ? = 0 OR EXISTS (SELECT 1 FROM playlist_suggest_videos WHERE channel_id = ?)
+    ON CONFLICT(channel_id) DO UPDATE SET last_scanned_at = excluded.last_scanned_at,
+      full_scan_version = CASE WHEN excluded.full_scan_version > 0 THEN excluded.full_scan_version ELSE full_scan_version END`)
+    .bind(channelId, new Date(now).toISOString(), opts.fullScan ? SUGGEST_KEYS_VERSION : 0, count, channelId));
   if (stillThere && !(await stillThere())) return null;
   await db.batch(statements);
   logger.debug('[PlaylistSuggest] Grouped a channel', { channelId, groups: keep.length });

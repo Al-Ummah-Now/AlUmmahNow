@@ -11,7 +11,7 @@ import Link from '@/components/common/AppLink';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Film, ListVideo, RefreshCw, Sparkles } from 'lucide-react';
 import {
-  formatInteger,
+  formatInteger, suggestionTitlesByScript,
   type PlaylistSuggestion, type PlaylistSuggestionMember, type PlaylistSuggestionsPage, type PlaylistSuggestionSummary,
   type PlaylistSuggestJob,
 } from '@al-ummah/shared-types';
@@ -88,8 +88,10 @@ interface ReviewProps {
 function SuggestionReview({ locale, channelId, suggestion, onCreated }: ReviewProps) {
   const t = suggestStrings[locale];
   const [ticked, setTicked] = useState<Set<string>>(() => new Set(suggestion.members.map((m) => m.id)));
-  const [titleEn, setTitleEn] = useState(suggestion.titleEn ?? (suggestion.titleAr ? '' : suggestion.title));
-  const [titleAr, setTitleAr] = useState(suggestion.titleAr ?? '');
+  // Each name in the field of its own script: an Arabic draft never fills the English field (owner 2026-12-15)
+  const [drafted] = useState(() => suggestionTitlesByScript(suggestion));
+  const [titleEn, setTitleEn] = useState(drafted.en);
+  const [titleAr, setTitleAr] = useState(drafted.ar);
   const [visibility, setVisibility] = useState<Visibility>('public');
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -418,28 +420,86 @@ export function SuggestedPlaylists({ channelId }: { channelId: string }) {
   );
 }
 
-/** Studio › Playlists: "3 suggested playlists · Review" above the list, when there are any. */
+/**
+ * Studio › Playlists: the way into Suggested, always there for whoever may manage the channel's playlists
+ * (owner 2026-12-15: an older channel, never searched, showed nothing). "3 suggested playlists · Review"
+ * when there are some; while a search runs, its progress; else "Find suggestions", which starts one.
+ */
 export function SuggestedPlaylistsBanner({ channelId }: { channelId: string }) {
   const { lang } = useLanguage();
   const locale: SuggestLocale = lang === 'ar' ? 'ar' : 'en';
   const t = suggestStrings[locale];
-  const [count, setCount] = useState(0);
+  const [page, setPage] = useState<PlaylistSuggestionsPage | null>(null);
+  const [job, setJob] = useState<PlaylistSuggestJob | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [version, refresh] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     suggestRequest<PlaylistSuggestionsPage>(locale, '?' + new URLSearchParams({ channelId, limit: '50' }), undefined, controller.signal)
-      .then((page) => setCount(page.items.length))
-      // The banner is a shortcut: a failure leaves it out, the page itself reports
-      .catch((error) => { if (!controller.signal.aborted) reportError(error, { extra: { step: 'playlist-suggestions-banner', channelId } }); });
+      .then((next) => { setPage(next); setJob(next.activeJob); setLoaded(true); })
+      // The entry stays (Find suggestions, the link); the Suggested page itself reports a failed load
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        setLoaded(true);
+        reportError(error, { extra: { step: 'playlist-suggestions-banner', channelId } });
+      });
     return () => controller.abort();
-  }, [channelId, locale]);
-  if (!count) return null;
+  }, [channelId, locale, version]);
+  const onJob = useCallback((next: PlaylistSuggestJob) => {
+    setJob(next);
+    if (!suggestJobActive(next)) {
+      if (next.status === 'failed') setProblem(next.error?.message ?? t.scanFailed);
+      refresh((v) => v + 1);
+    }
+  }, [t.scanFailed]);
+  const onJobError = useCallback((error: unknown) => reportError(error, { extra: { step: 'playlist-suggestions-banner-job', channelId } }), [channelId]);
+  useSuggestJob(locale, channelId, job, onJob, onJobError);
+
+  const find = async () => {
+    setStarting(true);
+    setProblem(null);
+    try {
+      setJob(await suggestRequest<PlaylistSuggestJob>(locale, '/scans', { channelId }));
+    } catch (error) {
+      reportError(error, { shown: true, extra: { step: 'playlist-suggestions-banner-find', channelId } });
+      setProblem(error instanceof SuggestApiError ? error.message : t.scanFailed);
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const count = page?.items.length ?? 0;
+  const searching = suggestJobActive(job);
+  const label = count ? countLabel(count, locale, t) : searching ? t.searching : loaded ? t.bannerNone : t.title;
+  const href = `${studioPlaylistsHref(lang, channelId)}/suggested`;
   return (
-    <div className={`flex flex-wrap items-center justify-between gap-3 rounded-[var(--r-md)] px-4 py-3 ${NOTICE.info}`} data-testid="suggested-playlists-banner">
-      <span className="inline-flex min-w-0 items-center gap-2 font-medium">
-        <Sparkles className="h-4 w-4 flex-none" aria-hidden="true" />
-        {countLabel(count, locale, t)}
+    <div className={`flex flex-wrap items-center justify-between gap-3 rounded-[var(--r-md)] px-4 py-3 ${NOTICE.info}`} data-testid="suggested-playlists-banner"
+      data-state={count ? 'ready' : searching ? 'searching' : 'none'}>
+      <span className="inline-flex min-w-0 flex-col gap-0.5">
+        <span className="inline-flex min-w-0 items-center gap-2 font-medium">
+          {searching
+            ? <RefreshCw className="h-4 w-4 flex-none animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            : <Sparkles className="h-4 w-4 flex-none" aria-hidden="true" />}
+          <span role="status" aria-live="polite">{label}</span>
+        </span>
+        {!count && !searching && page && !page.lastScannedAt && <span className="text-sm">{t.neverChecked}</span>}
+        {problem && <span role="alert" className="text-sm" data-testid="suggested-playlists-banner-problem">{problem}</span>}
       </span>
-      <Link href={`${studioPlaylistsHref(lang, channelId)}/suggested`} className="b b-secondary b-sm" data-testid="suggested-playlists-review">{t.review}</Link>
+      <span className="flex flex-wrap items-center gap-2">
+        {count > 0 ? (
+          <Link href={href} className="b b-secondary b-sm" data-testid="suggested-playlists-review">{t.review}</Link>
+        ) : (
+          <>
+            <button type="button" className="b b-secondary b-sm" disabled={!loaded || starting || searching} onClick={() => void find()} data-testid="suggested-playlists-find">
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              {t.find}
+            </button>
+            <Link href={href} className="b b-ghost b-sm" data-testid="suggested-playlists-open">{t.seeSuggestions}</Link>
+          </>
+        )}
+      </span>
     </div>
   );
 }

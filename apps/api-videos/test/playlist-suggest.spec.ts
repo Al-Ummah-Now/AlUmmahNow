@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PLAYLIST_SUGGEST_SCAN, type SearchDb } from '@al-ummah/shared-types';
-import { numberWordsToDigits, segmentKeys, seriesKeys, tagKey, titleWithoutNumber, videoKeys } from '../src/lib/playlistSuggest/keys';
+import { PLAYLIST_SUGGEST_SCAN, suggestionTitlesByScript, type SearchDb } from '@al-ummah/shared-types';
+import {
+  numberWordsToDigits, playlistNameText, seasonText, segmentKeys, segmentSeriesKeys, seriesKeys, tagKey, titlePartsWithSeparators, titleWithoutNumber, videoKeys,
+} from '../src/lib/playlistSuggest/keys';
 import { buildGroups, draftTitles, rankSuggestedVideos, type KeyRow } from '../src/lib/playlistSuggest/group';
 import {
   indexSuggestVideo, onSuggestChannelChanged, onSuggestPlaylistWritten, onSuggestVideoRemoved, onSuggestVideoWritten, SUGGEST_SYSTEM_ACTOR,
@@ -37,7 +39,8 @@ test('number words count as numbers (Arabic ordinals, English ordinals, cardinal
 });
 
 test('segments and tags become topic keys; bare hyphens inside names do not split', () => {
-  assert.deepEqual(segmentKeys('Tafsir Al-Kahf | Sheikh Ahmad Ali').map((k) => k.key), ['t:tafsir al kahf', 't:sheikh ahmad ali']);
+  // Two named parts also give the title's season (D15)
+  assert.deepEqual(segmentKeys('Tafsir Al-Kahf | Sheikh Ahmad Ali').map((k) => k.key), ['t:tafsir al kahf', 't:sheikh ahmad ali', 't:tafsir al kahf | sheikh ahmad ali']);
   assert.deepEqual(segmentKeys('Tafsir Al-Kahf'), []);
   assert.deepEqual(segmentKeys('شرح الأربعين النووية – الحديث ٣').map((k) => k.key), ['t:شرح اربعين نووية']);
   assert.equal(tagKey('Seerah')?.key, 'g:seerah');
@@ -103,6 +106,119 @@ test('suggested videos: next numbers, then gaps, then related; never what is alr
     ['l4', 'next_in_series'], ['l5', 'next_in_series'], ['l2', 'missing_in_series'], ['other', 'related'], ['older', 'related'],
   ]);
   assert.equal(rankSuggestedVideos(own, channel, new Set(['l1', 'l3']), 2).length, 2);
+});
+
+// --- Seasons and series parts (D15–D17, owner 2026-12-15) -------------------------------------------
+
+/** The owner's three season playlists, as written (U+FF5C between the parts, ﷺ kept). */
+const SEASON_PLAYLISTS = [
+  'أبجديات الثقافة ｜ النبي ﷺ في مكة',
+  'أبجديات الثقافة ｜ السيرة النبوية',
+  'أبجديات الثقافة ｜ الخلفاء الراشدون',
+];
+
+/** The owner's ten videos of one channel (2026-12-15), as written, numbered 1–10 as in the report. */
+const OWNER_TEN = [
+  'أبجديات الثقافة للجيل ｜ البخاري ｜ شخصيات وقدوات ٢',
+  'أبجديات الثقافة للجيل ｜ الزبير بن العوام ｜ شخصيات وقدوات ٥',
+  'أبجديات الثقافة للجيل ｜ العلوم الإسلامية (١) ｜ نظرة عامة',
+  'أبجديات الثقافة للجيل｜ سعد بن معاذ ｜ شخصيات وقدوات ٤',
+  'أبجديات الثقافة للجيل ｜ شخصيات ٠١ ｜ المهاجرون والأنصار ｜ أحمد السيد',
+  'أبجديات الثقافة للجيل ｜ شخصيات ٠٢ ｜ سعد بن أبي وقاص ｜ أحمد السيد',
+  'أبجديات الثقافة للجيل ｜ شخصيات ٠٣ ｜ سعيد بن المسيب ｜ أحمد السيد',
+  'أبجديات الثقافة للجيل ｜ شخصيات ٠٤ ｜ زين العابدين علي بن الحسين ｜ أحمد السيد',
+  'أبجديات الثقافة للجيل ｜ شخصيات ٠٥ ｜ الإمام الزهري ｜ أحمد السيد',
+  'أبجديات الثقافة للجيل ｜ عبد الله بن المبارك ｜ شخصيات وقدوات ١',
+];
+
+/** Key rows of titles, as the index stores them (video id → its titles). */
+function rowsOf(titles: Record<string, string>): KeyRow[] {
+  return Object.entries(titles).flatMap(([id, title], i) => videoKeys({ titles: [title] }).map((k) => row(k.key, id, k.num, i)));
+}
+
+test('｜ and the other separators split titles with or without spaces; a season is the first two named parts', () => {
+  for (const sep of ['｜', ' ｜ ', '|', ' | ', '│', ' - ', ' – ', ' — ', ': ', ' «']) {
+    assert.equal(seasonText(`أبجديات الثقافة${sep}السيرة النبوية`), 'ابجديات ثقافة | سيرة نبوية', JSON.stringify(sep));
+  }
+  assert.equal(seasonText('أبجديات الثقافة ｜ النبي ﷺ في مكة'), 'ابجديات ثقافة | نبي صلي له عليه وسلم في مكة');
+  assert.equal(seasonText('Tafsir Al-Kahf'), null);
+  // A playlist's title names its season, or its whole title
+  assert.equal(playlistNameText('أبجديات الثقافة ｜ السيرة النبوية'), 'ابجديات ثقافة | سيرة نبوية');
+  assert.equal(playlistNameText('Tafsir Al-Kahf'), 'tafsir al kahf');
+  assert.deepEqual(titlePartsWithSeparators('أبجديات الثقافة للجيل｜ سعد بن معاذ ｜ شخصيات وقدوات ٤'), [
+    { text: 'أبجديات الثقافة للجيل', after: '｜ ' }, { text: 'سعد بن معاذ', after: ' ｜ ' }, { text: 'شخصيات وقدوات ٤', after: '' },
+  ]);
+});
+
+test('a numbered part gives a series key with the series part, skipping the parts between; numbers in (), ٠١ and words count', () => {
+  const keys = (t: string) => segmentSeriesKeys(t).map((k) => [k.key, k.num]);
+  assert.deepEqual(keys(OWNER_TEN[0]), [['s:ابجديات ثقافة للجيل | شخصيات وقدوات #', 2]]);
+  assert.deepEqual(keys(OWNER_TEN[3]), [['s:ابجديات ثقافة للجيل | شخصيات وقدوات #', 4]]);
+  assert.deepEqual(keys(OWNER_TEN[4]), [['s:ابجديات ثقافة للجيل | شخصيات #', 1]]);
+  assert.deepEqual(keys(OWNER_TEN[2]), [['s:ابجديات ثقافة للجيل | علوم اسلامية #', 1]]);
+  assert.deepEqual(keys('أبجديات الثقافة ｜ السيرة النبوية ｜ الحلقة الثالثة'), [['s:ابجديات ثقافة | حلقة #', 3]]);
+  assert.deepEqual(keys('Lesson 3'), []);
+});
+
+test('seasons: three season playlists exist, so their videos never merge into one «أبجديات الثقافة» suggestion; a new season is its own', () => {
+  const titles: Record<string, string> = {
+    // In their seasons' playlists
+    m1: 'أبجديات الثقافة ｜ النبي ﷺ في مكة ｜ الحلقة ١', m2: 'أبجديات الثقافة ｜ النبي ﷺ في مكة ｜ الحلقة ٢', m3: 'أبجديات الثقافة ｜ النبي ﷺ في مكة ｜ الحلقة ٣',
+    s1: 'أبجديات الثقافة ｜ السيرة النبوية ｜ الحلقة ١', s2: 'أبجديات الثقافة ｜ السيرة النبوية ｜ الحلقة ٢',
+    // Not added to their season's playlist yet
+    s3: 'أبجديات الثقافة ｜ السيرة النبوية ｜ الحلقة ٣', s4: 'أبجديات الثقافة ｜ السيرة النبوية ｜ الحلقة ٤', s5: 'أبجديات الثقافة ｜ السيرة النبوية ｜ الحلقة ٥',
+    k1: 'أبجديات الثقافة ｜ الخلفاء الراشدون ١', k2: 'أبجديات الثقافة ｜ الخلفاء الراشدون ٢', k3: 'أبجديات الثقافة ｜ الخلفاء الراشدون ٣',
+    // A season with no playlist yet, its parts unnumbered
+    q1: 'أبجديات الثقافة ｜ قصص القرآن ｜ يوسف', q2: 'أبجديات الثقافة ｜ قصص القرآن ｜ موسى', q3: 'أبجديات الثقافة ｜ قصص القرآن ｜ نوح',
+  };
+  const playlists: Record<string, string[]> = { 'pl-m': ['m1', 'm2', 'm3'], 'pl-s': ['s1', 's2'], 'pl-k': ['k1', 'k2'] };
+  const memberships = new Map<string, string[]>();
+  for (const [pl, ids] of Object.entries(playlists)) for (const id of ids) memberships.set(id, [...(memberships.get(id) ?? []), pl]);
+  const groups = buildGroups(rowsOf(titles), 40, memberships, SEASON_PLAYLISTS);
+  // No umbrella group, nothing for the seasons that have their playlist (s3–s5 are «… ｜ السيرة النبوية»'s: the
+  // picker suggests them for that playlist), and the new season with its full name
+  assert.deepEqual(groups.map((g) => [g.key, g.members.map((m) => m.videoId)]), [['t:ابجديات ثقافة | قصص قران', ['q1', 'q2', 'q3']]]);
+  assert.equal(draftTitles(groups[0], { title: titles.q1, titleEn: null, titleAr: null }).titleAr, 'أبجديات الثقافة ｜ قصص القرآن');
+
+  // With no playlists at all, each season is its own series, named in full, ﷺ kept
+  const fresh = buildGroups(rowsOf(titles), 40);
+  const named = fresh.map((g) => draftTitles(g, { title: titles[g.members[0].videoId], titleEn: null, titleAr: null }).title);
+  assert.deepEqual(named.sort(), [
+    'أبجديات الثقافة ｜ الخلفاء الراشدون', 'أبجديات الثقافة ｜ السيرة النبوية', 'أبجديات الثقافة ｜ النبي ﷺ في مكة', 'أبجديات الثقافة ｜ قصص القرآن',
+  ].sort());
+  assert.ok(fresh.every((g) => g.key !== 't:ابجديات ثقافة'));
+});
+
+test('the owner’s ten videos: two series by their numbered part, in number order, with a gap kept; the umbrella is no group', () => {
+  const titles = Object.fromEntries(OWNER_TEN.map((t, i) => [`v${i + 1}`, t]));
+  const other = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`x${i}`, `Talk ${String.fromCharCode(65 + i)}${String.fromCharCode(97 + i)}`]));
+  const groups = buildGroups(rowsOf({ ...titles, ...other }), 30);
+  const seen = groups.map((g) => [g.key, g.members.map((m) => `${m.videoId}:${m.num}`),
+    draftTitles(g, { title: titles[g.members[0].videoId], titleEn: null, titleAr: null })]);
+  assert.deepEqual(seen, [
+    ['s:ابجديات ثقافة للجيل | شخصيات #', ['v5:1', 'v6:2', 'v7:3', 'v8:4', 'v9:5'],
+      { title: 'أبجديات الثقافة للجيل ｜ شخصيات', titleEn: null, titleAr: 'أبجديات الثقافة للجيل ｜ شخصيات' }],
+    ['s:ابجديات ثقافة للجيل | شخصيات وقدوات #', ['v10:1', 'v1:2', 'v4:4', 'v2:5'],
+      { title: 'أبجديات الثقافة للجيل ｜ شخصيات وقدوات', titleEn: null, titleAr: 'أبجديات الثقافة للجيل ｜ شخصيات وقدوات' }],
+  ]);
+  // On a channel of just these ten, the shared prefix is the channel's brand: still no umbrella group
+  assert.ok(buildGroups(rowsOf(titles), 10).every((g) => !g.key.startsWith('t:')));
+  // A playlist already named for one series takes it; the other is still suggested
+  const left = buildGroups(rowsOf({ ...titles, ...other }), 30, new Map(), ['أبجديات الثقافة للجيل ｜ شخصيات وقدوات']);
+  assert.deepEqual(left.map((g) => g.key), ['s:ابجديات ثقافة للجيل | شخصيات #']);
+});
+
+test('draft names go to the field of their script: Arabic-only, English-only and bilingual series', () => {
+  const [group] = buildGroups([1, 2, 3].map((n) => row('s:lesson #', `v${n}`, n)), 20);
+  // Arabic-only video: the main title is Arabic, no translations
+  assert.deepEqual(draftTitles(group, { title: 'الدرس ١', titleEn: null, titleAr: null }), { title: 'الدرس', titleEn: null, titleAr: 'الدرس' });
+  // English-only
+  assert.deepEqual(draftTitles(group, { title: 'Lesson 1', titleEn: null, titleAr: null }), { title: 'Lesson', titleEn: 'Lesson', titleAr: null });
+  // Bilingual: each stays
+  assert.deepEqual(draftTitles(group, { title: 'Lesson 1', titleEn: 'Lesson 1', titleAr: 'الدرس ١' }), { title: 'Lesson', titleEn: 'Lesson', titleAr: 'الدرس' });
+  // Arabic stored in the English translation moves to the Arabic field
+  assert.deepEqual(suggestionTitlesByScript({ title: 'الدرس', titleEn: 'الدرس', titleAr: null }), { en: '', ar: 'الدرس' });
+  assert.deepEqual(suggestionTitlesByScript({ title: 'Fiqh', titleEn: null, titleAr: 'الفقه' }), { en: 'Fiqh', ar: 'الفقه' });
 });
 
 function scanEnv() {
@@ -386,6 +502,53 @@ test('race: a member deleted after the regroup read its rows is fenced out in th
     // A channel with nothing indexed still records its scan
     await groupChannel(env as never, channelId);
     assert.equal(await count('SELECT COUNT(*) AS n FROM playlist_suggest_state WHERE channel_id = ?', channelId), 1);
+  } finally {
+    db.db.close();
+  }
+});
+
+test('an older channel: videos from before the feature and a regroup after one upload, then the first Studio visit backfills everything', async () => {
+  const db = new SqliteD1();
+  const channelId = 'ch-old';
+  const videos: Record<string, unknown> = {};
+  const titles = [
+    ...SEASON_PLAYLISTS.slice(0, 2).flatMap((season, s) => [1, 2, 3].map((n) => [`o${s}${n}`, `${season} ｜ الحلقة ${'٠١٢٣٤٥٦٧٨٩'[n]}`])),
+    ...['يوسف', 'موسى', 'نوح'].map((name, i) => [`q${i}`, `أبجديات الثقافة ｜ قصص القرآن ｜ ${name}`]),
+  ];
+  titles.forEach(([id, title], i) => {
+    videos[id] = videoFixture({ id, title, channelId, userId: 'creator', createdAt: `2025-0${1 + (i % 9)}-01T00:00:00.000Z` });
+  });
+  const playlists = { 'pl-old': { id: 'pl-old', channelId, title: SEASON_PLAYLISTS[0], videos: ['o01', 'o02', 'o03'] } };
+  const env = {
+    ENVIRONMENT: 'test', SEARCH_DB: db, ADMIN_JOBS_QUEUE: new JobsQueue(),
+    videos: new MemoryBucket(videos), playlists: new MemoryBucket(playlists),
+    channels: new MemoryBucket({ [channelId]: { id: channelId, userId: 'creator', name: 'Older channel' } }),
+  };
+  try {
+    await seedOwnership(db, channelId, titles.map(([id]) => id));
+    await db.prepare(`INSERT INTO content_ownership (kind, id, owner_id, channel_id) VALUES ('playlist', 'pl-old', 'creator', ?)`).bind(channelId).run();
+    // After the feature shipped, only one video was written (an edit or an upload): its regroup ran
+    await onSuggestVideoWritten(env as never, videos.q0);
+    await drainJobs(env as never);
+    const state = await db.prepare('SELECT full_scan_version FROM playlist_suggest_state WHERE channel_id = ?').bind(channelId).first<{ full_scan_version: number }>();
+    assert.equal(state?.full_scan_version, 0, 'a regroup never counts as a full scan');
+    const indexed = async () => (await db.prepare('SELECT COUNT(*) AS n FROM playlist_suggest_videos WHERE channel_id = ?').bind(channelId).first<{ n: number }>())?.n;
+    assert.equal(await indexed(), 1, 'only the written video is indexed before the backfill');
+
+    // The owner opens Studio › Playlists: the list starts the full scan though a regroup set lastScannedAt
+    const app = buildApp((r) => r.route('/api/playlist-suggestions', playlistSuggestionsRouter), { userId: 'creator' });
+    const first = await (await app.request(`/api/playlist-suggestions?channelId=${channelId}`, {}, env as never)).json() as { data: { items: unknown[]; activeJob: { status: string } | null } };
+    assert.deepEqual([first.data.items.length, first.data.activeJob?.status], [0, 'queued']);
+    await drainJobs(env as never);
+    assert.equal(await indexed(), titles.length);
+    const after = await (await app.request(`/api/playlist-suggestions?channelId=${channelId}`, {}, env as never)).json() as { data: { items: Array<{ title: string; titleEn: string | null; titleAr: string | null }>; activeJob: unknown } };
+    // The season with its playlist is not suggested again; the other season and the new one are, by full name, in Arabic
+    assert.deepEqual(after.data.items.map((i) => [i.titleAr, i.titleEn]).sort(), [
+      ['أبجديات الثقافة ｜ السيرة النبوية', null], ['أبجديات الثقافة ｜ قصص القرآن', null],
+    ]);
+    assert.equal(after.data.activeJob, null, 'scanned with the current keys: no second scan');
+    const done = await db.prepare('SELECT full_scan_version FROM playlist_suggest_state WHERE channel_id = ?').bind(channelId).first<{ full_scan_version: number }>();
+    assert.ok((done?.full_scan_version ?? 0) >= 2);
   } finally {
     db.db.close();
   }

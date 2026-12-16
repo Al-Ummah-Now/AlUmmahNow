@@ -8,8 +8,10 @@ import { apiFetch } from './web-session';
 /**
  * Suggested playlists (wiki AUN-PLAYLIST-SUGGEST): a creator's numbered series becomes a playlist
  * draft; Review, untick, create in order; the editor's picker suggests the next number; "Not now"
- * and "Show again"; the switch off answers feature_off. Own creator and videos, seeded through the
- * stack's R2 control (no uploads), removed afterwards.
+ * and "Show again"; the switch off answers feature_off. And an older channel (videos stored before the
+ * feature, never searched, one season already a playlist, Arabic-only titles): the entry shows, the first
+ * visit backfills, seasons and series parts are separate suggestions with Arabic names (owner 2026-12-15).
+ * Own creator and videos, seeded through the stack's R2 control (no uploads), removed afterwards.
  */
 
 const CONTROL = process.env.LOCAL_STACK_CONTROL_URL || 'http://127.0.0.1:3190';
@@ -56,6 +58,8 @@ test.use({ trace: 'off', video: 'off' });
 
 test.describe('Suggested playlists on the local stack', () => {
   test.skip(!onLocalStack(), 'Seeds ready videos through the loopback stack');
+  // Both tests turn the site switch: one at a time
+  test.describe.configure({ mode: 'serial' });
 
   test('series → draft → playlist in order; the picker suggests the next; Not now; switch off', async ({ browser, ownData }) => {
     test.setTimeout(300_000);
@@ -103,6 +107,7 @@ test.describe('Suggested playlists on the local stack', () => {
           await expect(page.getByTestId('suggestions-find')).toHaveCount(0);
           await page.goto(studio('en'));
           await expect(page.getByTestId('new-playlist-link')).toBeVisible();
+          // Off is the one case with no entry (the feature list leaves it out)
           await expect(page.getByTestId('suggested-playlists-banner')).toHaveCount(0);
         } finally {
           await context.close();
@@ -219,6 +224,112 @@ test.describe('Suggested playlists on the local stack', () => {
               await page.getByTestId('playlist-add-submit').click();
               await expect.poll(async () => (await fetch(playlistUrl).then((r) => r.json())).videos, LANDS).toEqual(videos.slice(0, 4));
             }
+          } finally {
+            await context.close();
+          }
+        }
+      }
+    } finally {
+      await sql(`
+        DELETE FROM playlist_suggest_groups WHERE channel_id = ${idSql(channel)};
+        DELETE FROM playlist_suggest_decisions WHERE channel_id = ${idSql(channel)};
+        DELETE FROM playlist_suggest_keys WHERE channel_id = ${idSql(channel)} OR video_id IN (${ids});
+        DELETE FROM playlist_suggest_memberships WHERE channel_id = ${idSql(channel)};
+        DELETE FROM playlist_suggest_videos WHERE channel_id = ${idSql(channel)} OR video_id IN (${ids});
+        DELETE FROM playlist_suggest_state WHERE channel_id = ${idSql(channel)};
+        DELETE FROM admin_jobs WHERE kind = 'playlist-suggest.scan' AND target_id = ${idSql(channel)};
+        DELETE FROM feature_switches WHERE key = 'playlistSuggestions' AND updated_by = 'e2e-playlist-suggest';
+      `);
+    }
+  });
+  test('an older channel with seasons: no scan before, a season playlist, Arabic-only titles → separate series, Arabic names', async ({ browser, ownData }) => {
+    test.setTimeout(300_000);
+    const creator = await ownData.createCreator(browser, 'plseasons-' + ns());
+    const channel = creator.channelIds[0];
+    // The owner's report (2026-12-15), as written: ｜ (U+FF5C), ﷺ, Arabic-Indic digits, a part in (), no space before ｜
+    const seasonOne = [1, 2, 3].map((n) => `أبجديات الثقافة ｜ النبي ﷺ في مكة ｜ الحلقة ${arabic(n)}`);
+    const seasonTwo = [1, 2, 3].map((n) => `أبجديات الثقافة ｜ السيرة النبوية ｜ الحلقة ${arabic(n)}`);
+    const ten = [
+      'أبجديات الثقافة للجيل ｜ البخاري ｜ شخصيات وقدوات ٢',
+      'أبجديات الثقافة للجيل ｜ الزبير بن العوام ｜ شخصيات وقدوات ٥',
+      'أبجديات الثقافة للجيل ｜ العلوم الإسلامية (١) ｜ نظرة عامة',
+      'أبجديات الثقافة للجيل｜ سعد بن معاذ ｜ شخصيات وقدوات ٤',
+      'أبجديات الثقافة للجيل ｜ شخصيات ٠١ ｜ المهاجرون والأنصار ｜ أحمد السيد',
+      'أبجديات الثقافة للجيل ｜ شخصيات ٠٢ ｜ سعد بن أبي وقاص ｜ أحمد السيد',
+      'أبجديات الثقافة للجيل ｜ شخصيات ٠٣ ｜ سعيد بن المسيب ｜ أحمد السيد',
+      'أبجديات الثقافة للجيل ｜ شخصيات ٠٤ ｜ زين العابدين علي بن الحسين ｜ أحمد السيد',
+      'أبجديات الثقافة للجيل ｜ شخصيات ٠٥ ｜ الإمام الزهري ｜ أحمد السيد',
+      'أبجديات الثقافة للجيل ｜ عبد الله بن المبارك ｜ شخصيات وقدوات ١',
+    ];
+    const titles = [...seasonOne, ...seasonTwo, ...ten];
+    const videos: string[] = [];
+    for (const [index] of titles.entries()) videos.push((await ownData.initiateVideo(creator.user, channel, { title: `Seed ${index}`, size: 1024, isPublic: true })).id);
+    const ids = videos.map(idSql).join(',');
+    const shots = process.env.PLAYLIST_SUGGEST_REVIEW_SHOTS;
+    if (shots) await mkdir(shots, { recursive: true });
+    const studio = (locale: string, path = '') => `${target().web}/${locale}/studio/${channel}/playlists${path}`;
+    try {
+      await setSwitch(true);
+      // Stored before suggestions existed: written straight to the bucket (no write hook, no scan), each with
+      // only its Arabic main title, as older uploads are
+      for (const [index, id] of videos.entries()) {
+        const url = CONTROL + '/__stack/r2/videos/' + encodeURIComponent(id);
+        const record = await (await fetch(url)).json();
+        const seeded = await fetch(url, {
+          method: 'PUT', body: JSON.stringify({
+            ...record, uploadStatus: 'ready', isDraft: false, duration: 900 + index, title: titles[index], titleLocalized: {},
+          }),
+        });
+        expect(seeded.ok, await seeded.text()).toBe(true);
+      }
+      // Season one already has its playlist
+      await ownData.createPlaylist(creator.user, channel, { title: 'أبجديات الثقافة ｜ النبي ﷺ في مكة', videoIds: videos.slice(0, 3) });
+      await sql(`DELETE FROM playlist_suggest_state WHERE channel_id = ${idSql(channel)}`);
+
+      // Studio › Playlists: the entry is there before any search, and the visit starts the full scan
+      const expected = ['أبجديات الثقافة ｜ السيرة النبوية', 'أبجديات الثقافة للجيل ｜ شخصيات', 'أبجديات الثقافة للجيل ｜ شخصيات وقدوات'];
+      {
+        const { context, page } = await studioPage(browser, creator.state, 'desktop');
+        try {
+          expect((await page.goto(studio('en')))?.status()).toBe(200);
+          const banner = page.getByTestId('suggested-playlists-banner');
+          await expect(banner).toBeVisible();
+          await capture(page, shots, 'older-channel-banner-first-visit-en-desktop');
+          await expect(banner).toHaveAttribute('data-state', 'ready', LANDS);
+          await expect(banner).toHaveText(/3 suggested playlists/);
+        } finally {
+          await context.close();
+        }
+      }
+      const listed = await (await apiFetch(creator.user, '/api/v1/playlist-suggestions?channelId=' + channel)).json();
+      const items = listed.data.items as Array<{ id: string; kind: string; title: string; titleEn: string | null; titleAr: string | null; memberCount: number; numbers: unknown }>;
+      expect(items.map((i) => i.titleAr).sort()).toEqual(expected);
+      expect(items.every((i) => i.kind === 'series' && i.titleEn === null)).toBe(true);
+      const byName = Object.fromEntries(items.map((i) => [i.titleAr, i]));
+      expect(byName[expected[1]]).toMatchObject({ memberCount: 5, numbers: { first: 1, last: 5 } });
+      expect(byName[expected[2]]).toMatchObject({ memberCount: 4, numbers: { first: 1, last: 5 } });
+      // In number order, the gap (3) left as it is
+      const detail = await (await apiFetch(creator.user, `/api/v1/playlist-suggestions/${byName[expected[2]].id}?channelId=${channel}`)).json();
+      expect(detail.data.members.map((m: { id: string }) => m.id)).toEqual([videos[6 + 9], videos[6 + 0], videos[6 + 3], videos[6 + 1]]);
+      expect(detail.data.members.map((m: { number: number }) => m.number)).toEqual([1, 2, 4, 5]);
+
+      for (const locale of ['en', 'ar'] as const) {
+        for (const layout of ['desktop', 'phone'] as const) {
+          const { context, page } = await studioPage(browser, creator.state, layout);
+          try {
+            expect((await page.goto(studio(locale)))?.status()).toBe(200);
+            await expect(page.getByTestId('suggested-playlists-banner')).toHaveAttribute('data-state', 'ready');
+            await capture(page, shots, `older-channel-playlists-${locale}-${layout}`);
+            await page.goto(studio(locale, '/suggested'));
+            await expect(page.getByTestId('suggestion-card')).toHaveCount(3);
+            await capture(page, shots, `older-channel-suggested-${locale}-${layout}`);
+            const card = page.getByTestId('suggestion-card').filter({ hasText: 'شخصيات وقدوات' });
+            await card.getByTestId('suggestion-review-toggle').click();
+            // The Arabic name in the Arabic field, the English field left empty
+            await expect(card.getByTestId('suggestion-title-ar')).toHaveValue(expected[2]);
+            await expect(card.getByTestId('suggestion-title-en')).toHaveValue('');
+            await expect(card.getByTestId('suggestion-member')).toHaveCount(4);
+            await capture(page, shots, `older-channel-create-form-${locale}-${layout}`);
           } finally {
             await context.close();
           }

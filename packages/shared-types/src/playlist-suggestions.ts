@@ -128,3 +128,36 @@ export type SuggestedVideo = z.infer<typeof suggestedVideoSchema>;
 
 export const suggestedVideosSchema = z.object({ items: z.array(suggestedVideoSchema) });
 export type SuggestedVideos = z.infer<typeof suggestedVideosSchema>;
+
+/** An Arabic-script letter (Arabic, its supplements and presentation forms, ﷺ included). */
+const ARABIC_SCRIPT_LETTER = /[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-﻿]/u;
+const LATIN_LETTER = /[A-Za-zÀ-ɏ]/u;
+
+/** True when the text is written in Arabic script: it has Arabic letters and more of them than Latin ones. */
+export function isArabicScriptText(text: string | null | undefined): boolean {
+  if (!text) return false;
+  const arabic = [...text].filter((c) => ARABIC_SCRIPT_LETTER.test(c)).length;
+  const latin = [...text].filter((c) => LATIN_LETTER.test(c)).length;
+  return arabic > 0 && arabic >= latin;
+}
+
+/**
+ * The English and Arabic names of a drafted title (AUN-PLAYLIST-SUGGEST D12; owner 2026-12-15:
+ * "the suggestion puts the arabic title in the english name"): each language's own title stays where it
+ * is; a name in the wrong script moves to the empty field of its script; the main title fills the empty
+ * field of its script. Arabic text never ends up in the English field. Text is kept as written.
+ */
+export function suggestionTitlesByScript(input: { title?: string | null; titleEn?: string | null; titleAr?: string | null }): { en: string; ar: string } {
+  let en = input.titleEn?.trim() ?? '';
+  let ar = input.titleAr?.trim() ?? '';
+  if (en && isArabicScriptText(en)) {
+    if (!ar) ar = en;
+    en = '';
+  }
+  const title = input.title?.trim() ?? '';
+  if (title) {
+    if (isArabicScriptText(title)) { if (!ar) ar = title; }
+    else if (!en && title !== ar) en = title;
+  }
+  return { en, ar };
+}

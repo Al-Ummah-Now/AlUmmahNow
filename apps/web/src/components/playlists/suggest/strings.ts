@@ -57,6 +57,8 @@ export const suggestStrings = {
     reasonRelated: 'Related',
     addVideo: 'Add {title}',
     removeVideo: 'Remove {title}',
+    bannerNone: 'No suggested playlists yet',
+    seeSuggestions: 'See suggestions',
   },
   ar: {
     title: 'قوائم تشغيل مقترحة',
@@ -115,6 +117,8 @@ export const suggestStrings = {
     reasonRelated: 'ذو صلة',
     addVideo: 'أضِف {title}',
     removeVideo: 'أزِل {title}',
+    bannerNone: 'لا قوائم تشغيل مقترحة بعد',
+    seeSuggestions: 'عرض الاقتراحات',
   },
 } as const;
 

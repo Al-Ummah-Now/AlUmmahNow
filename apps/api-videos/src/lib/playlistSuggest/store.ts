@@ -282,9 +282,11 @@ const GROUP_KEYS_MAX = 200;
 const GROUP_ROWS_MAX = 50_000;
 
 export async function readCandidateRows(db: D1Database, channelId: string): Promise<KeyRow[]> {
+  // Season keys (`t:<series> | <subtitle>`, D15) come even below the minimum: one video of a season
+  // is enough to say its series part is shared by several seasons
   const keys = await db.prepare(`
     SELECT key FROM playlist_suggest_keys WHERE channel_id = ?
-    GROUP BY key HAVING COUNT(*) >= ? ORDER BY COUNT(*) DESC, key LIMIT ?
+    GROUP BY key HAVING COUNT(*) >= ? OR (key LIKE 't:%' AND instr(key, ' | ') > 0) ORDER BY COUNT(*) DESC, key LIMIT ?
   `).bind(channelId, PLAYLIST_SUGGEST_MIN_MEMBERS, GROUP_KEYS_MAX).all<{ key: string }>();
   const list = (keys.results ?? []).map((r) => r.key);
   if (!list.length) return [];
@@ -360,6 +362,30 @@ export async function groupIdFor(channelId: string, groupKey: string): Promise<s
 }
 
 export async function lastScannedAt(db: D1Database, channelId: string): Promise<string | null> {
-  const row = await db.prepare('SELECT last_scanned_at FROM playlist_suggest_state WHERE channel_id = ?').bind(channelId).first<{ last_scanned_at: string }>();
-  return row?.last_scanned_at ?? null;
+  return (await scanState(db, channelId))?.lastScannedAt ?? null;
+}
+
+/**
+ * The version of the keys a full scan (backfill) writes. A channel whose last full scan wrote an older
+ * one, or that never had one, gets a full scan at its next Studio visit (migration 0167). 2: season keys
+ * (D15) and full-scan tracking, 2026-12-15.
+ */
+export const SUGGEST_KEYS_VERSION = 2;
+
+export interface ScanState {
+  lastScannedAt: string;
+  /** 0: no full scan yet (only regroups after uploads, which index only the videos they wrote) */
+  fullScanVersion: number;
+}
+
+export async function scanState(db: D1Database, channelId: string): Promise<ScanState | null> {
+  const row = await db.prepare('SELECT last_scanned_at, full_scan_version FROM playlist_suggest_state WHERE channel_id = ?')
+    .bind(channelId).first<{ last_scanned_at: string; full_scan_version: number | null }>();
+  return row ? { lastScannedAt: row.last_scanned_at, fullScanVersion: Number(row.full_scan_version ?? 0) } : null;
+}
+
+/** Whether a Studio visit should start a full scan: never fully scanned, scanned with older keys, or stale. */
+export function needsFullScan(state: ScanState | null, staleDays: number, now = Date.now()): boolean {
+  if (!state || state.fullScanVersion < SUGGEST_KEYS_VERSION) return true;
+  return now - Date.parse(state.lastScannedAt) > staleDays * 86_400_000;
 }
