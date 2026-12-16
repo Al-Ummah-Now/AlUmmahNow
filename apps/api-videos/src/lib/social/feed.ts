@@ -7,7 +7,7 @@
  * Items come from the search index (public rows of the channel, one indexed query) and are then read like a
  * post would be (loadSocialContent), so anything made private since it was indexed is left out.
  */
-import { metaSeparator, type SocialEvent, type SocialFeedKind, type SocialLanguage, type SocialPreview } from '@al-ummah/shared-types';
+import { SOCIAL_LANGUAGES, metaSeparator, type SocialEvent, type SocialFeedKind, type SocialLanguage, type SocialPreview } from '@al-ummah/shared-types';
 import R2Repository from '../r2Repo';
 import { logger } from '../logger';
 import { loadSocialContent, webOrigin, type SocialContent, type SocialContentEnv } from './content';
@@ -188,12 +188,25 @@ export async function previewItems(env: FeedEnv, channelId: string): Promise<Soc
 	];
 	await Promise.all(
 		lists.map(async ([event, rows]) => {
+			// Per language, the newest item its accounts would receive: a post with a copy in the other language
+			// goes only to accounts that post in its own language (planEvent), so each side can be a different post
+			const newest: Partial<Record<SocialLanguage, SocialContent>> = {};
 			for (const { id } of rows) {
 				const content = await loadSocialContent(env, channelId, event, id, { playable: false });
 				if (!content) continue;
-				preview.items[event] = { title: content.title, url: content.url, ...(content.text ? { text: content.text } : {}), ...(content.images?.length ? { images: content.images.length } : {}) };
-				return;
+				for (const lang of SOCIAL_LANGUAGES) if (!newest[lang] && (!content.onlyFor || content.onlyFor === lang)) newest[lang] = content;
+				if (newest.en && newest.ar) break;
 			}
+			const main = newest.en ?? newest.ar;
+			if (!main) return;
+			const side = (c: SocialContent) => ({ ...(c.text ? { text: c.text } : {}), ...(c.images?.length ? { images: c.images.length } : {}) });
+			const pick = (lang: SocialLanguage) => newest[lang] ?? main;
+			preview.items[event] = {
+				title: { en: pick('en').title.en, ar: pick('ar').title.ar },
+				url: { en: pick('en').url.en, ar: pick('ar').url.ar },
+				...side(main),
+				...(newest.ar && newest.ar !== main ? { byLanguage: { ar: side(newest.ar) } } : {}),
+			};
 		}),
 	);
 	return preview;

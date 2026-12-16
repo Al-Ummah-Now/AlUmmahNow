@@ -8,6 +8,7 @@ import {
 	PostType,
 	PostVisibility,
 	isPostHeldByReview,
+	isPostLocale,
 	isShort,
 	isVideoPubliclyVisible,
 	localizedChannelNames,
@@ -51,6 +52,12 @@ export interface SocialContent {
 	title: Record<SocialLanguage, string>;
 	/** Community post text */
 	text?: string;
+	/**
+	 * A community post with a copy in the other language (scholar publishing links the copies with a translationKey):
+	 * it goes only to accounts that post in its own language, so a channel posting in Arabic gets the Arabic copy
+	 * and not both. A post without a copy goes to every account, in whatever language it is written.
+	 */
+	onlyFor?: SocialLanguage;
 	/** The page, per language (a short link where the environment has one: it counts clicks) */
 	url: Record<SocialLanguage, string>;
 	canonicalUrl: Record<SocialLanguage, string>;
@@ -182,10 +189,14 @@ export async function loadSocialContent(env: SocialContentEnv, channelId: string
 	const text = (post.content ?? '').trim() || (post as { article?: { title?: string } }).article?.title || '';
 	const images = postImages(post);
 	const thumbnailUrl = post.images?.[0]?.url || images[0]?.url;
+	// A cards post has its own title; other posts are named by their first line
+	const title = (post.title ?? '').trim() || text.split('\n')[0]!.slice(0, 120);
+	const onlyFor = post.translationKey && isPostLocale(post.locale) ? post.locale : undefined;
 	return {
 		...base,
-		title: both(text.split('\n')[0]!.slice(0, 120)),
-		text,
+		title: both(title),
+		text: text || title,
+		...(onlyFor ? { onlyFor } : {}),
 		...links(env, (lang) => `${origin}/${lang}/post/${encodeURIComponent(entityId)}`, { kind: 'post', id: entityId }),
 		...(thumbnailUrl ? { thumbnailUrl } : {}),
 		...(images.length ? { images } : {}),

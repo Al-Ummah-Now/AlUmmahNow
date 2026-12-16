@@ -190,7 +190,7 @@ function PostPreview({ event, lang, locale, template, accounts, preview, sampleT
   const text = composed ? composed.text : renderTemplate(template, values);
   const id = `pv-${event}-${lang}`;
   // The newest post's cards or photos (never a sample's): split as the sender splits them
-  const imageCount = event === 'post' && !fromSample ? (preview?.items.post?.images ?? 0) : 0;
+  const imageCount = event === 'post' && !fromSample ? (preview?.items.post?.byLanguage?.[lang]?.images ?? preview?.items.post?.images ?? 0) : 0;
   const imagePlan = target && imageCount ? planSocialImages(target.network, imageCount, { textLength: measureText(SOCIAL_NETWORK_RULES[target.network], text.trim()) }) : null;
 
   return (
