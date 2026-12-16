@@ -1,7 +1,7 @@
 import { createLogger } from '@al-ummah/logger';
 import worker, { handleDeadLetterRequest, jobSourcesOf, runScheduled } from '../index';
 import { isDeadLetterQueue, processDeadLetterBatch } from '../dlq/consumer';
-import { DEAD_LETTER_MAX_BODY, DEAD_LETTER_RETENTION_MS, listDeadLetters, replayDeadLetter } from '../dlq/store';
+import { DEAD_LETTER_MAX_BODY, DEAD_LETTER_RETENTION_MS, listDeadLetters, replayDeadLetter, toDeadLetterRecord } from '../dlq/store';
 import { MessageType, type AlUmmahMessage, type QueueEnvironment } from '../types';
 import type { JobsQueueMessage } from '@al-ummah/shared-types';
 import { createSqliteD1 } from './sqlite-d1';
@@ -15,6 +15,11 @@ function queueMessage(id: string, body: unknown, attempts = 1) {
 function videoMessage(overrides: Partial<AlUmmahMessage> = {}): AlUmmahMessage {
   return { id: 'm-1', type: MessageType.ChannelTabUpdate, timestamp: 1_700_000_000_000, payload: { channelId: 'c1' }, ...overrides };
 }
+
+it.each(['processing-check', 'yt-list', 'account-event', 'status-confirm'])('identifies %s on the shared DLQ', (kind) => {
+  const record = toDeadLetterRecord({ queueMessageId: 'delivery', dlq: 'shared-dlq', attempts: 1, body: { kind } }, 1);
+  expect(record.type_name).toBe(kind);
+});
 
 describe('isDeadLetterQueue', () => {
   it.each([
