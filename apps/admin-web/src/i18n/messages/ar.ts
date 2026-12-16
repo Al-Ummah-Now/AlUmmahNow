@@ -7676,7 +7676,7 @@ const ar: Messages = {
     packageLabel: 'الحزمة {n}',
     packageInvalid: 'تحقّق من اسم الحزمة والبصمات: كل بصمة SHA-256 من {#64} رقمًا ستة عشريًا.',
     fingerprints: 'بصمات SHA-256 لشهادات التوقيع، بصمة في كل سطر',
-    fingerprintsHint: 'من Play Console ← التطبيق ← Test and release ← App integrity ← App signing: بصمة SHA-256 لشهادة مفتاح توقيع التطبيق ولشهادة مفتاح الرفع، واحدة في كل سطر. الحزمة التي بلا بصمة لا تُذكر في assetlinks.json.',
+    fingerprintsHint: 'من Play Console‏ ← التطبيق‏ ← Test and release‏ ← App integrity‏ ← App signing: بصمة SHA-256 لشهادة مفتاح توقيع التطبيق ولشهادة مفتاح الرفع، واحدة في كل سطر. الحزمة التي بلا بصمة لا تُذكر في assetlinks.json.',
     addPackage: 'إضافة حزمة',
     playIntegrity: 'Play Integrity',
     playIntegrityHint: 'تثبت تطبيقات أندرويد المثبّتة من Google Play أنها التطبيق الأصلي قبل النشر. تحتاج أيضًا مفتاح حساب خدمة Google Cloud، ويُضبط سرًّا على الخادم لا هنا.',
