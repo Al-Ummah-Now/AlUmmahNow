@@ -182,11 +182,12 @@ describe('BulkEditPanel (Studio "Edit selected")', () => {
       render(<BulkEditPanel open onOpenChange={jest.fn()} videos={videos} />);
       renameLessons();
       expect(rowIds()).toEqual(['v1', 'v2', 'v3']);
+      // Number words count by value (natural-title.ts): clip one, clip two, clip three
       fireEvent.change(screen.getByTestId('bulk-edit-preview-order-key'), { target: { value: 'title' } });
-      expect(rowIds()).toEqual(['v1', 'v3', 'v2']);
+      expect(rowIds()).toEqual(['v1', 'v2', 'v3']);
       expect(afterTexts()).toEqual(['Lesson 1', 'Lesson 2', 'Lesson 3']);
       fireEvent.click(screen.getByTestId('bulk-edit-preview-order-dir'));
-      expect(rowIds()).toEqual(['v2', 'v3', 'v1']);
+      expect(rowIds()).toEqual(['v3', 'v2', 'v1']);
     });
 
     it('the direction button re-sorts at once, flips its icon and label, even when the values tie or are missing', () => {
@@ -239,11 +240,11 @@ describe('BulkEditPanel (Studio "Edit selected")', () => {
       fireEvent.change(screen.getByTestId('bulk-edit-preview-order-key'), { target: { value: 'title' } });
       expect(screen.queryByTestId('bulk-edit-preview-order-manual')).toBeNull();
       fireEvent.click(screen.getAllByTestId('bulk-edit-preview-up')[2]);
-      expect(rowIds()).toEqual(['v1', 'v2', 'v3']);
+      expect(rowIds()).toEqual(['v1', 'v3', 'v2']);
       expect(screen.getByTestId('bulk-edit-preview-order-manual')).toHaveTextContent('You moved rows by hand');
       expect(screen.getByTestId('bulk-edit-preview-order-dir')).toHaveAttribute('aria-describedby', 'bulk-edit-preview-order-manual');
       fireEvent.click(screen.getByTestId('bulk-edit-preview-order-dir'));
-      expect(rowIds()).toEqual(['v2', 'v3', 'v1']);
+      expect(rowIds()).toEqual(['v3', 'v2', 'v1']);
       expect(screen.getByTestId('bulk-edit-preview-order-key')).toHaveValue('title');
       expect(screen.queryByTestId('bulk-edit-preview-order-manual')).toBeNull();
     });
