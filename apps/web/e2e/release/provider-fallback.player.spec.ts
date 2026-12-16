@@ -17,7 +17,7 @@ import { apiFetch, createProfile, signUpOnWeb } from './web-session';
 import { grantCreatorTier } from './creator-tier';
 import { onLocalStack } from './builders';
 import { playFor, watchUrl } from './videos';
-import { CONTROL, MEDIA_HOST, createChannelInMenu, freshClip, internal, readSettings, removeChannelOverride, writeSettings } from './media-providers';
+import { CONTROL, MEDIA_HOST, createChannelInMenu, freshClip, internal, removeChannelOverride, setChannelOverride, uniqueName } from './media-providers';
 
 test.use({ trace: 'off', video: 'off' });
 
@@ -57,14 +57,13 @@ test.describe('Media providers: playback falls back to the next provider', () =>
     const user = await signUpOnWeb(page, 'rel-fallback');
     await createProfile(user);
     await grantCreatorTier(user);
-    const channelId = await createChannelInMenu(page, user, `Release E2E fallback ${Date.now().toString(36)}`);
-    const title = `Release E2E fallback ${Date.now().toString(36)}`;
+    const channelId = await createChannelInMenu(page, user, uniqueName('Release E2E fallback channel'));
+    const title = uniqueName('Release E2E fallback');
 
-    const before = await readSettings();
     let videoId = '';
     try {
       // This channel only: uploads to both providers, plays R2 first
-      await writeSettings({ ...before, channels: { ...(before.channels ?? {}), [channelId]: { ingest: ['bunny', 'r2'], strategy: 'priority', order: ['r2', 'bunny'], note: 'e2e fallback' } } });
+      await setChannelOverride(channelId, { ingest: ['bunny', 'r2'], strategy: 'priority', order: ['r2', 'bunny'], note: 'e2e fallback' });
 
       await page.goto(`${target().web}/en/upload?channel=${encodeURIComponent(channelId)}`);
       await expect(page.getByTestId('upload-dropzone')).toBeVisible({ timeout: 30000 });
