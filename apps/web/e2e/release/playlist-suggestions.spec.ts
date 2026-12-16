@@ -39,7 +39,8 @@ async function capture(page: Page, directory: string | undefined, name: string, 
   if (!directory) return;
   // A frame shows the page as it settles, never its loading skeletons (lists mark them aria-busy)
   await expect(page.locator('[aria-busy="true"]')).toHaveCount(0, { timeout: 30_000 });
-  await focus?.scrollIntoViewIfNeeded();
+  // Centred, so a block already half on screen is shown whole in a viewport frame
+  await focus?.evaluate((element) => element.scrollIntoView({ block: 'center' }));
   for (const colorScheme of ['dark', 'light'] as const) {
     await page.emulateMedia({ colorScheme });
     await expect(page.locator('html')).toHaveClass(new RegExp('(?:^| )' + colorScheme + '(?: |$)'));
