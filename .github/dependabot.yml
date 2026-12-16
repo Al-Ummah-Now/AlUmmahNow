@@ -71,6 +71,10 @@ updates:
           - "minor"
           - "patch"
     ignore:
+      # OpenAuth 1.2.4 requires Hono 4 and imports hono/aws-lambda,
+      # which Hono 5 removed. Revisit after an OpenAuth release supports v5.
+      - dependency-name: "hono"
+        versions: [">=5.0.0 <6.0.0"]
       # The Next 16 flat preset enables new React Compiler lint rules.
       # Migrate the reported components in web and admin-web before upgrading.
       - dependency-name: "eslint-config-next"
