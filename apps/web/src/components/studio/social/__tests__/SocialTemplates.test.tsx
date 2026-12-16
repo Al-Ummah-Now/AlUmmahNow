@@ -41,4 +41,25 @@ describe('Post text preview, a post with cards (owner 2026-12-15)', () => {
     render(<SocialTemplates channelId="c1" locale="en" templates={[]} accounts={[account('telegram')]} preview={preview()} onTemplates={() => {}} />);
     expect(screen.queryByTestId('social-preview-images-post-en')).toBeNull();
   });
+
+  it('the Arabic template previews the Arabic copy of a post published in both languages', () => {
+    const both: SocialPreview = {
+      ...preview(12, 'Ten sayings on patience.'),
+      items: {
+        post: {
+          title: { en: 'Ten sayings on patience', ar: 'عشرة أقوال في الصبر' },
+          text: 'Ten sayings on patience.',
+          images: 12,
+          url: { en: 'https://s.example/p/1', ar: 'https://s.example/p/2?lang=ar' },
+          byLanguage: { ar: { text: 'عشرة أقوال في الصبر، في كل بطاقة قول.', images: 4 } },
+        },
+      },
+    };
+    render(<SocialTemplates channelId="c1" locale="en" templates={[]} accounts={[account('telegram')]} preview={both} onTemplates={() => {}} />);
+    expect(screen.getByTestId('social-preview-text-post-ar').textContent).toContain('عشرة أقوال في الصبر، في كل بطاقة قول.');
+    expect(screen.getByTestId('social-preview-text-post-ar').textContent).not.toContain('Ten sayings');
+    expect(screen.getByTestId('social-preview-images-post-ar').textContent).toBe('Images: 4. Albums, in order: 4.');
+    expect(screen.getByTestId('social-preview-text-post-en').textContent).toContain('Ten sayings on patience.');
+    expect(screen.getByTestId('social-preview-images-post-en').textContent).toBe('Images: 12. Albums, in order: 6 + 6.');
+  });
 });

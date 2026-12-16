@@ -40,7 +40,7 @@ export function previewValues(event: SocialEvent, lang: SocialLanguage, preview:
   const item = preview?.items[event];
   const channel = preview?.channel[lang] ?? '';
   if (item) {
-    return { values: { title: item.title[lang], channel, url: item.url[lang], text: item.text ?? item.title[lang] }, fromSample: false };
+    return { values: { title: item.title[lang], channel, url: item.url[lang], text: item.byLanguage?.[lang]?.text ?? item.text ?? item.title[lang] }, fromSample: false };
   }
   return { values: { title: sampleTitle, channel, url: preview?.channelUrl[lang] ?? '', text: sampleTitle }, fromSample: true };
 }

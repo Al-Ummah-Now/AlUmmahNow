@@ -310,6 +310,12 @@ export interface SocialPreviewItem {
   /** A community post's images or cards, which go out with it as images */
   images?: number;
   url: Record<SocialLanguage, string>;
+  /**
+   * Community posts: the newest post each language's accounts would receive, when it is not the same post for
+   * both (a post with a copy in the other language goes only to accounts that post in its own language).
+   * Missing for a language: use `text` and `images`.
+   */
+  byLanguage?: Partial<Record<SocialLanguage, { text?: string; images?: number }>>;
 }
 
 export interface SocialPreview {

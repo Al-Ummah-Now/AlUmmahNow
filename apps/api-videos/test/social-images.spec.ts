@@ -13,7 +13,8 @@ import { MemoryBucket, MemoryQueue } from './helpers';
 import { sealJson } from '../src/lib/social/crypto';
 import { readDelivery, readSpend, requeueDelivery, saveRule, saveTemplate, upsertAccount, writeSetting } from '../src/lib/social/store';
 import { attemptPost, composePost, planEvent } from '../src/lib/social/deliver';
-import { postImages, type SocialContent } from '../src/lib/social/content';
+import { loadSocialContent, postImages, type SocialContent } from '../src/lib/social/content';
+import { previewItems } from '../src/lib/social/feed';
 import { tokenBound } from '../src/lib/social/connect';
 import { writeCredentials, type SocialEnv } from '../src/lib/social/platform';
 
@@ -496,5 +497,68 @@ describe('Mastodon: as many images as the instance allows, with descriptions', (
 		await t.env.SEARCH_DB!.prepare("UPDATE social_deliveries SET status = 'failed' WHERE id = ?").bind(deliveryId).run();
 		assert.equal(await requeueDelivery(t.env, deliveryId, { format: 'video' }), true);
 		assert.equal((await readDelivery(t.env, deliveryId))!.progress, null);
+	});
+});
+
+describe('a cards post published in English and Arabic (scholar publishing: one copy per language)', () => {
+	const copies = () => {
+		const en = { ...cardsPost(3, 'Ten sayings on patience, one on each card.'), title: 'Ten sayings on patience', locale: 'en', translationKey: 'patience-10' };
+		const ar = {
+			...cardsPost(4, 'عشرة أقوال في الصبر، في كل بطاقة قول ومصدره.'),
+			id: 'p2',
+			title: 'عشرة أقوال في الصبر',
+			locale: 'ar',
+			translationKey: 'patience-10',
+			createdAt: '2026-12-15T10:00:01.000Z',
+		};
+		const t = makeEnv(en);
+		(t.env as unknown as { community_posts: MemoryBucket }).community_posts = new MemoryBucket({ 'posts/ch1/p1.json': en, 'posts/ch1/p2.json': ar });
+		const row = (id: string, at: string) =>
+			(t.db as unknown as { db: { prepare: (s: string) => { run: (...a: unknown[]) => void } } }).db
+				.prepare(`INSERT INTO search_posts (id, channel_id, visible, created_at, payload, is_short) VALUES (?, 'ch1', 1, ?, '{}', 0)`)
+				.run(id, Date.parse(at));
+		row('p1', '2026-12-15T10:00:00Z');
+		row('p2', '2026-12-15T10:00:01Z');
+		return t;
+	};
+	const account = async (env: SocialEnv, network: 'telegram' | 'bluesky', language: 'en' | 'ar') => {
+		const a = await upsertAccount(env, {
+			channelId: 'ch1', network, remoteId: `${network}-${language}`, handle: `noor-${language}`, displayName: 'Noor',
+			instance: null, language, tokenCiphertext: null, tokenExpiresAt: null, connectedBy: 'owner',
+		});
+		await saveRule(env, a.id, { event: 'post', enabled: true, format: 'link', includeLink: false });
+		return a;
+	};
+
+	it('each copy goes only to the accounts that post in its language', async () => {
+		const t = copies();
+		const arTelegram = await account(t.env, 'telegram', 'ar');
+		const enBluesky = await account(t.env, 'bluesky', 'en');
+		assert.deepEqual(await planEvent(t.env, 'ch1', 'post', 'p1'), { posts: 1, webhooks: 0 });
+		assert.deepEqual(await planEvent(t.env, 'ch1', 'post', 'p2'), { posts: 1, webhooks: 0 });
+		const rows = (await t.db.prepare('SELECT account_id, entity_id FROM social_deliveries ORDER BY entity_id').all<{ account_id: string; entity_id: string }>()).results;
+		assert.deepEqual(rows.map((r) => `${r.entity_id}:${r.account_id}`), [`p1:${enBluesky.id}`, `p2:${arTelegram.id}`]);
+	});
+
+	it("Studio's Arabic preview uses the Arabic copy: its title, text and cards", async () => {
+		const t = copies();
+		const p = (await previewItems(t.env as never, 'ch1'))!;
+		const post = p.items.post!;
+		assert.deepEqual(post.title, { en: 'Ten sayings on patience', ar: 'عشرة أقوال في الصبر' });
+		assert.equal(post.text, 'Ten sayings on patience, one on each card.');
+		assert.equal(post.images, 3);
+		assert.deepEqual(post.byLanguage, { ar: { text: 'عشرة أقوال في الصبر، في كل بطاقة قول ومصدره.', images: 4 } });
+		assert.equal(post.url.ar, `${WEB}/ar/post/p2`);
+	});
+
+	it('a post written in one language only goes to every account and fills both previews', async () => {
+		const solo = { ...cardsPost(2, 'عشرة أقوال في الصبر'), title: 'عشرة أقوال في الصبر', locale: 'ar' };
+		const t = makeEnv(solo);
+		await account(t.env, 'telegram', 'ar');
+		await account(t.env, 'bluesky', 'en');
+		assert.deepEqual(await planEvent(t.env, 'ch1', 'post', 'p1'), { posts: 2, webhooks: 0 });
+		const c = (await loadSocialContent(t.env as never, 'ch1', 'post', 'p1'))!;
+		assert.deepEqual(c.title, { en: 'عشرة أقوال في الصبر', ar: 'عشرة أقوال في الصبر' });
+		assert.equal(c.onlyFor, undefined);
 	});
 });

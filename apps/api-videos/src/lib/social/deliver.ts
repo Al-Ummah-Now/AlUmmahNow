@@ -84,10 +84,13 @@ export async function planEvent(env: SocialEnv, channelId: string, event: Social
 	// Nothing is planned for content that isn't public (a private upload, a members-only post)
 	const content = await loadSocialContent(env, channelId, event, entityId);
 	if (!content) return { posts: 0, webhooks: 0 };
+	// A post with a copy in the other language goes only to the accounts that post in its own language
+	const languageOf = (r: { account_id: string }) => accounts!.find((x) => x.id === r.account_id)!.language;
+	const wantedRules = content.onlyFor ? rules.filter((r) => languageOf(r) === content.onlyFor) : rules;
 
 	const postIds = await insertDeliveries(
 		env,
-		rules.map((r) => {
+		wantedRules.map((r) => {
 			const a = accounts!.find((x) => x.id === r.account_id)!;
 			return { channel_id: channelId, account_id: a.id, network: a.network, event, entity_id: entityId, entity_title: content.title.en.slice(0, 200), format: r.format, include_link: r.include_link };
 		}),
