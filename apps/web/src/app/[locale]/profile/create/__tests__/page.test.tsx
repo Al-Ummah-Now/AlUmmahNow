@@ -155,3 +155,13 @@ describe('ProfileCreatePage: every name is optional', () => {
 });
 
 const EN_REQUIRED = jest.requireActual('@/lib/i18n/translations/en').EN_TRANSLATIONS.validation.required as string;
+
+describe('ProfileCreatePage: starts on the page language', () => {
+  it('the Arabic page opens on the Arabic tab', async () => {
+    mockLocale = 'ar';
+    window.history.replaceState({}, '', '/ar/profile/create');
+    render(<ProfileCreatePage />);
+    expect(await screen.findByTestId('create-language-ar')).toHaveAttribute('aria-checked', 'true');
+    mockLocale = 'en';
+  });
+});

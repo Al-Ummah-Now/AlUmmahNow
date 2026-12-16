@@ -23,7 +23,8 @@ const ProfileCreatePage = () => {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [saveState, setSaveState] = useState<SaveButtonState>('idle');
   const [errorMessage, setErrorMessage] = useState<string>('');
-  const [activeTab, setActiveTab] = useState<'en' | 'ar'>('en');
+  // Starts on the page's language, as the edit page does
+  const [activeTab, setActiveTab] = useState<'en' | 'ar'>(locale === 'ar' ? 'ar' : 'en');
   const [timezone, setTimezone] = useState<string>('');
   const auth = useAuth();
   const router = useRouter();
