@@ -31,7 +31,7 @@ import { ArrowDown, ArrowUp, Film, GripVertical, X } from 'lucide-react';
 import { useLanguage } from '@/hooks/useLanguage';
 import '@/theme/playlist-tools.css';
 import type { PickedVideo } from './VideoPicker';
-import { fill, localTitle } from './text';
+import { fill, formatPosition, localTitle } from './text';
 import { MUTED, TEXT } from './styles';
 
 interface Props {
@@ -180,7 +180,7 @@ function Row({ video, index, total, manual, removable, disabled, testId, onMove,
           <GripVertical className="h-5 w-5" aria-hidden="true" />
         </button>
       )}
-      <span className="pl-pos flex-none" data-testid={`${testId}-position`}>{index + 1}</span>
+      <span className="pl-pos flex-none" data-testid={`${testId}-position`}>{formatPosition(index + 1, lang)}</span>
       <span className={`pl-thumb flex-none ${video.isShort ? 'pl-thumb-short' : ''}`}>
         {video.thumbnailUrl ? (
           // eslint-disable-next-line @next/next/no-img-element

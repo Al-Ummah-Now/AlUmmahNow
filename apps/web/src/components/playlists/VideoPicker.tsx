@@ -21,7 +21,7 @@ import { listVideos } from '@/lib/api/videos';
 import { reportError } from '@/lib/errors/reporter';
 import type { VideoObject } from '@/interfaces';
 import '@/theme/playlist-tools.css';
-import { counted, fill, formatDuration, localTitle } from './text';
+import { counted, fill, formatDuration, formatPosition, localTitle } from './text';
 import { FAINT, MUTED, NOTICE, TEXT } from './styles';
 
 import { joinMeta } from '@/lib/i18n/meta-separator';
@@ -297,7 +297,7 @@ export default function VideoPicker({ channelId, selected, onChange, excludeIds,
                     aria-label={fill(p.selectVideo, { title }, lang)}
                   />
                   <span className="ck pl-ck flex-none" data-on={checked || inPlaylist || undefined} aria-hidden="true">
-                    {position > 0 ? <span className="pl-ck-num">{position}</span> : inPlaylist ? <Check /> : null}
+                    {position > 0 ? <span className="pl-ck-num">{formatPosition(position, lang)}</span> : inPlaylist ? <Check /> : null}
                   </span>
                   <span className={`pl-thumb flex-none ${video.isShort ? 'pl-thumb-short' : ''}`}>
                     {video.thumbnailUrl ? (
@@ -347,7 +347,7 @@ export default function VideoPicker({ channelId, selected, onChange, excludeIds,
               const title = localTitle(video, lang);
               return (
                 <li key={video.id} className="pl-pill inline-flex max-w-full items-center gap-1.5 ps-2.5" data-testid="picker-tray-item">
-                  <span className={`text-xs font-semibold ${MUTED}`}>{i + 1}</span>
+                  <span className={`text-xs font-semibold ${MUTED}`}>{formatPosition(i + 1, lang)}</span>
                   <span className={`max-w-[14rem] truncate text-sm ${TEXT}`}>{title}</span>
                   <button type="button" className="pl-pill-x" onClick={() => onChange(selected.filter((v) => v.id !== video.id))} aria-label={fill(p.unselect, { title }, lang)}>
                     <X className="h-3.5 w-3.5" aria-hidden="true" />

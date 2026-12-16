@@ -2,11 +2,16 @@
  * Small text helpers for the playlist tools (pure, unit-tested). Numbers go through
  * locale-format, so Arabic shows Eastern Arabic (Hindi) numerals ٠–٩.
  */
-import { fillTemplate, formatClock } from '@al-ummah/shared-types';
+import { fillTemplate, formatClock, formatInteger } from '@al-ummah/shared-types';
 
 /** Replaces `{name}` placeholders; numbers in the page language's digits. */
 export function fill(template: string, vars: Record<string, string | number>, lang = 'en'): string {
   return fillTemplate(lang, template, vars);
+}
+
+/** A list position (1, 2, 3 …) in the page language's digits: ١، ٢، ٣ in Arabic. */
+export function formatPosition(position: number, lang = 'en'): string {
+  return formatInteger(lang, position);
 }
 
 /** The one/other form of a counted string (`{count}` filled in). */

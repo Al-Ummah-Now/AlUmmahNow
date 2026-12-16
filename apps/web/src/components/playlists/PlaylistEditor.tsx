@@ -57,7 +57,7 @@ import '@/theme/playlist-tools.css';
 import BulkAddNotice, { type BulkAddOutcome } from './BulkAddNotice';
 import PlaylistDetailsFields, { PlaylistSortFields, detailsVisibility, type PlaylistDetailsValue } from './PlaylistDetailsFields';
 import VideoPicker, { type PickedVideo } from './VideoPicker';
-import { counted, fill, formatDuration, localTitle } from './text';
+import { counted, fill, formatDuration, formatPosition, localTitle } from './text';
 import { LABEL, MUTED, NOTICE, TEXT } from './styles';
 import { managePlaylistsHref } from '@/components/PlaylistManager';
 import { formatVideoCount } from '@/lib/format/videoMeta';
@@ -101,9 +101,20 @@ function queuedOutcome(jobId: string): BulkAddOutcome {
   return { kind: 'result', result };
 }
 
-function StatusLine({ status }: { status: Status }) {
+function StatusLine({ status, compact = false }: { status: Status; compact?: boolean }) {
   const { t, lang } = useLanguage();
   if (!status) return null;
+  if (compact) {
+    // One line beside "Add videos": it never adds a band above the list. Errors may wrap (they
+    // carry a reference); the full text stays in the live region and the tooltip.
+    const full = status.ref ? `${status.message} ${fill(t.playlistTools.errorRef, { ref: status.ref }, lang)}` : status.message;
+    return (
+      <span role={status.tone === 'error' ? 'alert' : 'status'} title={full} className={`pl-status inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-[var(--r-pill)] px-2.5 py-1 text-xs font-medium ${NOTICE[status.tone]}`}>
+        {status.tone === 'error' ? <AlertTriangle className="h-3.5 w-3.5 flex-none" aria-hidden="true" /> : <CheckCircle2 className="h-3.5 w-3.5 flex-none" aria-hidden="true" />}
+        <span className={status.tone === 'error' ? 'min-w-0' : 'min-w-0 truncate'}>{full}</span>
+      </span>
+    );
+  }
   return (
     <div role={status.tone === 'error' ? 'alert' : 'status'} className={`flex items-start gap-2 rounded-[var(--r-md)] px-3 py-2 text-sm ${NOTICE[status.tone]}`}>
       {status.tone === 'error' ? <AlertTriangle className="h-4 w-4 flex-none" aria-hidden="true" /> : <CheckCircle2 className="h-4 w-4 flex-none" aria-hidden="true" />}
@@ -225,7 +236,7 @@ function PlaylistItemRow({ item, index, total, manual, busy, onMove, onRemove }:
           <GripVertical className="h-5 w-5" aria-hidden="true" />
         </button>
       )}
-      <span className="pl-pos flex-none" aria-hidden="true">{index + 1}</span>
+      <span className="pl-pos flex-none" aria-hidden="true">{formatPosition(index + 1, lang)}</span>
       <span className={`pl-thumb flex-none ${video?.isShort ? 'pl-thumb-short' : ''}`}>
         {video?.thumbnailUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -248,14 +259,15 @@ function PlaylistItemRow({ item, index, total, manual, busy, onMove, onRemove }:
           <span className={`mt-0.5 block text-xs ${MUTED}`}>{p.unavailableHelp}</span>
         )}
       </span>
-      {/* Phones: the actions wrap onto their own line so the title keeps the row's width */}
-      <span className="pl-acts flex w-full flex-none items-center justify-end sm:w-auto">
+      {/* Phones, manual order: the three controls wrap onto their own line so the title keeps the
+          row's width. Automatic order has only Remove, which stays at the row's end */}
+      <span className={`pl-acts flex flex-none items-center justify-end ${manual ? 'w-full sm:w-auto' : ''}`}>
         {manual && (
           <>
-            <button type="button" className="b b-ghost b-icon" onClick={guard(() => onMove(index, index - 1, 'up'))} disabled={index === 0} aria-disabled={busy || undefined} aria-label={fill(p.moveUpTitle, { title }, lang)} title={fill(p.moveUpTitle, { title }, lang)} data-testid="playlist-item-up">
+            <button type="button" className="b b-ghost b-icon" onClick={guard(() => onMove(index, index - 1, 'up'))} disabled={index === 0} aria-disabled={busy || index === 0 || undefined} aria-label={fill(p.moveUpTitle, { title }, lang)} title={fill(p.moveUpTitle, { title }, lang)} data-testid="playlist-item-up">
               <ArrowUp className="h-4 w-4" aria-hidden="true" />
             </button>
-            <button type="button" className="b b-ghost b-icon" onClick={guard(() => onMove(index, index + 1, 'down'))} disabled={index === total - 1} aria-disabled={busy || undefined} aria-label={fill(p.moveDownTitle, { title }, lang)} title={fill(p.moveDownTitle, { title }, lang)} data-testid="playlist-item-down">
+            <button type="button" className="b b-ghost b-icon" onClick={guard(() => onMove(index, index + 1, 'down'))} disabled={index === total - 1} aria-disabled={busy || index === total - 1 || undefined} aria-label={fill(p.moveDownTitle, { title }, lang)} title={fill(p.moveDownTitle, { title }, lang)} data-testid="playlist-item-down">
               <ArrowDown className="h-4 w-4" aria-hidden="true" />
             </button>
           </>
@@ -660,17 +672,25 @@ export default function PlaylistEditor({ channelId, playlistId, initialJobId }: 
 
         {/* Order and videos */}
         <section className="c space-y-5" aria-labelledby="playlist-videos-heading">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 id="playlist-videos-heading" className={`text-lg font-semibold ${TEXT}`}>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <h2 id="playlist-videos-heading" className={`text-lg font-semibold max-sm:basis-full ${TEXT}`}>
               {p.videosHeading}
               <span className={`ms-2 text-sm font-normal ${MUTED}`} data-testid="playlist-item-count">{formatVideoCount(items.length, lang)}</span>
             </h2>
-            {!picking && !personal && (
-              <button type="button" ref={addButtonRef} className="b b-primary b-sm" onClick={() => setPicking(true)} data-testid="playlist-add-videos">
-                <ListPlus className="h-4 w-4" aria-hidden="true" />
-                {p.addVideos}
-              </button>
-            )}
+            {/* "Add videos" and the list's status share one line: the status appears and goes beside
+                the button (after it on phones, before it at the end on wider screens), so neither the
+                button nor the rows move */}
+            <div className="flex min-w-0 flex-1 items-center gap-2 sm:flex-row-reverse">
+              {!picking && !personal && (
+                <button type="button" ref={addButtonRef} className="b b-primary b-sm flex-none" onClick={() => setPicking(true)} data-testid="playlist-add-videos">
+                  <ListPlus className="h-4 w-4" aria-hidden="true" />
+                  {p.addVideos}
+                </button>
+              )}
+              <div className="pl-status-slot flex min-w-0 items-center" data-testid="playlist-list-status">
+                <StatusLine status={listStatus} compact />
+              </div>
+            </div>
           </div>
 
           <PlaylistSortFields value={details} onChange={(next) => void changeSort(next)} idPrefix="playlist-order" disabled={savingSort || busy} />
@@ -711,11 +731,6 @@ export default function PlaylistEditor({ channelId, playlistId, initialJobId }: 
               </div>
             </div>
           )}
-
-          {/* Its space is kept while it is empty: the rows below never jump when a save starts or ends */}
-          <div className="pl-status-slot" data-testid="playlist-list-status">
-            <StatusLine status={listStatus} />
-          </div>
 
           {items.length === 0 ? (
             <div className="empty">
