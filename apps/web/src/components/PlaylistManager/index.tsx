@@ -10,7 +10,8 @@
 import { playlistName } from '@/lib/playlists/playlist-names';
 import React, { useEffect, useState } from 'react';
 import Link from '@/components/common/AppLink';
-import { AlertTriangle, ArrowDownUp, ExternalLink, ListVideo, Lock, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowDownUp, ExternalLink, ListVideo, Lock, Pencil, Plus, Search } from 'lucide-react';
+import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import { playlistSortOf } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useFeatures } from '@/hooks/useFeatures';

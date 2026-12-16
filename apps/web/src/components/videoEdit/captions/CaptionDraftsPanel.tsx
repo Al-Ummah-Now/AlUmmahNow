@@ -12,7 +12,8 @@
  */
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { isCaptionJobActive, formatNumber } from '@al-ummah/shared-types';
-import { AlertTriangle, AudioLines, BookOpen, FilePenLine, Languages, Loader2, Trash2, UploadCloud } from 'lucide-react';
+import { AlertTriangle, AudioLines, BookOpen, FilePenLine, Languages, Loader2, UploadCloud } from 'lucide-react';
+import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { refreshFeatures, useFeatures } from '@/hooks/useFeatures';

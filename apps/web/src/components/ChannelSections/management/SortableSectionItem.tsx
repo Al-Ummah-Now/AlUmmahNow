@@ -3,7 +3,8 @@
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { getLocalizedValue, formatNumber } from '@al-ummah/shared-types';
-import { EyeOff, GripVertical, Pencil, Pin, Star, Trash2 } from 'lucide-react';
+import { EyeOff, GripVertical, Pencil, Pin, Star } from 'lucide-react';
+import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import { Button } from '@/components/ui/button';
 import { useLanguage } from '@/hooks/useLanguage';
 import type { AppTranslations } from '@/lib/i18n/types';

@@ -18,7 +18,6 @@ import {
   AlertCircle,
   BookOpen,
   CheckCircle2,
-  Copyright,
   Handshake,
   Link2,
   Lock,
@@ -30,6 +29,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
+import { Copyright } from '@/components/ui/lucide-legacy-icons';
 import type { ContactTopicKey } from '@al-ummah/shared-types';
 import { errorScreenStrings, parseErrorRef, formatNumber } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';

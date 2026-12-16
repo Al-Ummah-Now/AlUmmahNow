@@ -1,7 +1,7 @@
 'use client';
 /** A small link to a Help page, for empty states and messages about channels. */
 import Link from '@/components/common/AppLink';
-import { CircleHelp } from 'lucide-react';
+import { CircleHelp } from '@/components/ui/lucide-legacy-icons';
 import type { HelpTopicId } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
 import { helpHref } from '@/lib/help/content';

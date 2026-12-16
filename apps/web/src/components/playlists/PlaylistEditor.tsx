@@ -38,7 +38,8 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, CheckCircle2, ExternalLink, Film, GripVertical, ListPlus, Trash2, X } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, CheckCircle2, ExternalLink, Film, GripVertical, ListPlus, X } from 'lucide-react';
+import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import type { PlaylistBulkAddResult, PlaylistManageItem } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useConfirm } from '@/components/ui/confirm-dialog';

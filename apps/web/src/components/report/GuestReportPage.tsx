@@ -13,7 +13,6 @@ import {
   AlertCircle,
   BookOpen,
   CheckCircle2,
-  Copyright,
   Flag,
   Info,
   Lock,
@@ -24,6 +23,7 @@ import {
   UserX,
   type LucideIcon,
 } from 'lucide-react';
+import { Copyright } from '@/components/ui/lucide-legacy-icons';
 import { formatNumber } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useAuth } from '@/components/AuthProvider/authContext';

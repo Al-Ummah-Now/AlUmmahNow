@@ -16,7 +16,8 @@
 
 import { BodyPortal } from '@/components/ui/BodyPortal';
 import React, { useEffect, useRef } from 'react';
-import { X, HelpCircle, Play, SkipBack, SkipForward, Volume2, Maximize, PictureInPicture, RotateCw } from 'lucide-react';
+import { X, Play, SkipBack, SkipForward, Volume2, Maximize, PictureInPicture, RotateCw } from 'lucide-react';
+import { HelpCircle } from '@/components/ui/lucide-legacy-icons';
 
 interface VideoKeyboardHelpProps {
   isOpen: boolean;

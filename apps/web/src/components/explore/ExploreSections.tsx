@@ -20,8 +20,6 @@ import {
   MapPin,
   Megaphone,
   Mic,
-  Moon,
-  Music,
   Newspaper,
   Radio,
   Scale,
@@ -30,6 +28,7 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react';
+import { Moon, Music } from '@/components/ui/lucide-legacy-icons';
 import type { ExploreCategory, LiveStream, SearchChannelPayload, SeasonalRail, VideoObject } from '@al-ummah/shared-types';
 import VideoCard from '@/components/videoCard/index';
 import { ChannelTile } from '@/components/ChannelTile';

@@ -8,7 +8,8 @@
  */
 
 import React, { useId, useRef, useState } from 'react';
-import { Trash2, Upload } from 'lucide-react';
+import { Upload } from 'lucide-react';
+import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import {
   CHANNEL_DESIGN_IMAGE_ALT_MAX, CHANNEL_DESIGN_IMAGE_MAX_BYTES, CHANNEL_DESIGN_IMAGE_TYPES, CHANNEL_DESIGN_MAX_IMAGES, formatInteger, type DesignStudioTranslations,
 } from '@al-ummah/shared-types';

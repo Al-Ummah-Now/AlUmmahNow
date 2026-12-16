@@ -14,7 +14,8 @@
  */
 
 import React, { useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Copy, GripVertical, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Copy, GripVertical, Pencil, Plus } from 'lucide-react';
+import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import {
   DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent,
 } from '@dnd-kit/core';

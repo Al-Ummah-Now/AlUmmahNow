@@ -17,12 +17,12 @@ import {
   MoreVertical,
   Eye,
   Edit,
-  Trash2,
   Pin,
   Calendar,
   ThumbsUp,
-  MessageSquare
+  MessageSquare,
 } from 'lucide-react';
+import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import { formatScheduledAt } from './PostSchedulePicker';
 
 interface PostCardProps {

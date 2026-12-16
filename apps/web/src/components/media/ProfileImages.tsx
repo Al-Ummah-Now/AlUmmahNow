@@ -9,7 +9,8 @@
  * check that it actually loaded (naturalWidth > 0).
  */
 import React, { useEffect, useState } from 'react';
-import { Camera, Trash2 } from 'lucide-react';
+import { Camera } from 'lucide-react';
+import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import { openFilePicker } from '@/lib/forms/picker-before-hydration';
 import { normalizeImageUrl } from '@/lib/image-url';
 

@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { ChevronDown, Download, Plus, Trash2 } from 'lucide-react';
+import { ChevronDown, Download, Plus } from 'lucide-react';
+import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import { formatBytes, formatInteger, joinMeta, STUDIO_AR, STUDIO_EN, studioTitleLines, type StudioTranslations } from '@al-ummah/shared-types';
 import { StudioTitleOverlay } from '@/components/studio/overlay/StudioTitleOverlay';
 import { Button, buttonVariants } from '@/components/ui/button';

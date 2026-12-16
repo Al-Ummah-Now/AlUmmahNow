@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useEffect, useId, useMemo, useState } from 'react';
-import { Bell, Moon } from 'lucide-react';
+import { Bell } from 'lucide-react';
+import { Moon } from '@/components/ui/lucide-legacy-icons';
 import {
   DEFAULT_NOTIFICATION_QUIET_HOURS,
   NOTIFICATION_EMAIL_LOCALES,

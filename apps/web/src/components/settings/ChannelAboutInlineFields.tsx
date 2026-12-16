@@ -11,7 +11,8 @@
 
 import React, { useRef, useState } from 'react';
 import { formatInteger } from '@al-ummah/shared-types';
-import { Link2, Mail, MapPin, Pencil, Plus, Trash2, Check, X } from 'lucide-react';
+import { Link2, Mail, MapPin, Pencil, Plus, Check, X } from 'lucide-react';
+import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import { useLanguage } from '@/hooks/useLanguage';
 import type { ChannelLink } from '@/lib/api/channel-profile';
 import { InlineEditField } from '@/components/inlineEdit/InlineEditField';

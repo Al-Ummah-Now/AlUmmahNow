@@ -3,7 +3,8 @@
 /** One live chat message (wiki E17 §5.2): who, what, and what the viewer may do about it. */
 import { memo } from 'react';
 import { formatClock, type LiveChatMessage } from '@al-ummah/shared-types';
-import { Ban, EyeOff, Flag, MoreVertical, Pin, PinOff, Trash2 } from 'lucide-react';
+import { Ban, EyeOff, Flag, MoreVertical, Pin, PinOff } from 'lucide-react';
+import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import { ComposerAvatar } from '@/components/comments-shared/ComposerAvatar';
 import { chatAuthorName } from './chat-author';
 import { Badge } from '@/components/ui/badge';

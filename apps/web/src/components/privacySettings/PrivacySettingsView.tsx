@@ -7,7 +7,8 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { Download, ExternalLink, Shield, Smartphone, Trash2, Clock } from 'lucide-react';
+import { Download, ExternalLink, Shield, Smartphone, Clock } from 'lucide-react';
+import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import { MAIN_CONTENT_ID } from '@/components/SkipLinks';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useConfirm } from '@/components/ui/confirm-dialog';

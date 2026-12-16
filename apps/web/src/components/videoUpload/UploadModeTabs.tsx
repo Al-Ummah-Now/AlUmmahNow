@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useRef } from 'react';
-import { FileStack, FileVideo, type LucideIcon } from 'lucide-react';
+import { FileStack, type LucideIcon } from 'lucide-react';
+import { FileVideo } from '@/components/ui/lucide-legacy-icons';
 
 export type UploadMode = 'single' | 'batch';
 

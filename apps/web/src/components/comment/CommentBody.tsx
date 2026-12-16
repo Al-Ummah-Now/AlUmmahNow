@@ -9,7 +9,8 @@
 
 import { formatNumber } from '@al-ummah/shared-types';
 import React, { useId, useState } from "react";
-import { ThumbsUp, Trash2, Pencil, MessageSquare, Check } from "lucide-react";
+import { ThumbsUp, Pencil, MessageSquare, Check } from "lucide-react";
+import { Trash2 } from "@/components/ui/lucide-legacy-icons";
 import Link from "@/components/common/AppLink";
 import { useLanguage } from "@/hooks/useLanguage";
 import { dispatchPlayerSeek, parseCommentTimestamps } from "@/lib/video/comment-timestamps";

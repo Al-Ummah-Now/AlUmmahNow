@@ -6,7 +6,8 @@
  * version, and Publish. Drafts are never shown to viewers until published.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, CheckCheck, ChevronsLeft, ChevronsRight, Loader2, Merge, Play, Redo2, Replace, Scissors, Search, Trash2, Undo2 } from 'lucide-react';
+import { AlertTriangle, CheckCheck, ChevronsLeft, ChevronsRight, Loader2, Merge, Play, Redo2, Replace, Scissors, Search, Undo2 } from 'lucide-react';
+import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import { RTL_CAPTION_LANGUAGES, type CaptionCue, fillTemplate, formatNumber } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useFeatures } from '@/hooks/useFeatures';

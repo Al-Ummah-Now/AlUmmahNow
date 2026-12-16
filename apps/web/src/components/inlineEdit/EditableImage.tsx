@@ -15,7 +15,8 @@
  */
 
 import React, { useId, useRef, useState } from 'react';
-import { Camera, ChevronDown, Loader2, Trash2 } from 'lucide-react';
+import { Camera, ChevronDown, Loader2 } from 'lucide-react';
+import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import ImageCropDialog from '@/components/ImageCropDialog';
 import {
   DropdownMenu,

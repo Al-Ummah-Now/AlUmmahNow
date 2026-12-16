@@ -27,7 +27,8 @@ import { channelLabel } from '@/lib/channel-name';
 import { MenuButton } from '@/components/common/MenuButton';
 import ReportContentButton from '@/components/moderation/ReportContentButton';
 import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
-import { Ban, Flag, MoreVertical, Pencil, Pin, Trash2 } from 'lucide-react';
+import { Ban, Flag, MoreVertical, Pencil, Pin } from 'lucide-react';
+import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import { avatarInitial } from '@/lib/avatar-initial';
 import { useViewerBlocksText } from '@/components/viewer-blocks/useViewerBlocksText';
 

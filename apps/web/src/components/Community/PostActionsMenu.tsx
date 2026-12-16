@@ -16,7 +16,8 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { CommunityPost } from '@al-ummah/shared-types';
-import { Ban, Flag, Link2, MoreVertical, Pencil, Trash2 } from 'lucide-react';
+import { Ban, Flag, Link2, MoreVertical, Pencil } from 'lucide-react';
+import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import { MenuButton, type MenuButtonItem } from '@/components/common/MenuButton';
 import ReportContentButton from '@/components/moderation/ReportContentButton';
 import { useOptionalAuth } from '@/components/AuthProvider/authContext';
