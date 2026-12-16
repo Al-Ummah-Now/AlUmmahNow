@@ -16,6 +16,7 @@ import {
   type PlaylistSortMode,
 } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
+import { getTranslations } from '@/lib/i18n';
 import { OptionCard } from '@/components/ui/OptionCard';
 import { BilingualPair } from '@/components/bulkEdit/BilingualPair';
 import { FIELD, LABEL, MUTED } from './styles';
@@ -168,8 +169,12 @@ export function PlaylistSortFields({ value, onChange, idPrefix, disabled }: Omit
 }
 
 export default function PlaylistDetailsFields({ value, onChange, idPrefix, compact, hideSort, disabled }: Props) {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const p = t.playlistTools;
+  // Each description box asks in its own language (#2579): the UI's question in the other box was laid
+  // out in that box's direction, so English in the Arabic box read "What is this playlist ?about"
+  const descriptionPlaceholder = (language: 'en' | 'ar') =>
+    (language === lang ? t : getTranslations(language)).playlist.descriptionPlaceholder;
   const set = (patch: Partial<PlaylistDetailsValue>) => onChange({ ...value, ...patch });
   return (
     <div className="@container space-y-4">
@@ -221,7 +226,7 @@ export default function PlaylistDetailsFields({ value, onChange, idPrefix, compa
               maxLength={PLAYLIST_DESCRIPTION_MAX}
               disabled={disabled}
               onChange={(e) => set(language === 'en' ? { descriptionEn: e.target.value } : { descriptionAr: e.target.value })}
-              placeholder={t.playlist.descriptionPlaceholder}
+              placeholder={descriptionPlaceholder(language)}
               aria-labelledby={heading}
               dir={language === 'ar' ? 'rtl' : 'ltr'}
               lang={language}
