@@ -10,6 +10,8 @@ import { Hono } from 'hono';
 import { fromHono } from 'chanfana';
 import { ADMIN_JOB_MAX_RETRIES, PLAYLIST_BULK_SYNC_MAX, mergePlaylistOrder, playlistSortOf, sortPlaylistVideoIds, uniqueVideoIds, type PlaylistSort } from '@al-ummah/shared-types';
 import { deliverScheduledJobs, MemoryBucket, MemoryQueue, SlowBucket, buildApp, videoFixture } from './helpers';
+import { orderOf } from '../src/lib/playlistOrder';
+import type { VideoType } from '../src/lib/playlists';
 import { runOwnershipPass } from '../src/lib/search/ownership';
 import { SqliteD1 } from './search-sqlite-d1';
 import { type JobMessage } from '../src/lib/admin/jobs';
@@ -508,6 +510,17 @@ describe('playlist order: manual or automatic', () => {
 		assert.deepEqual(sort('duration', 'desc'), ['d', 'a', 'b', 'c', 'gone']);
 	});
 
+	it('title order reads number words (2026-12-16: «المجلس الأول» … «العاشر» came out alphabetically)', () => {
+		const book = 'شرح كتاب زاد المستقنع المجلس';
+		// The stored order the owner saw: plain alphabetical
+		const words = ['الأول', 'التاسع', 'الثالث', 'الثامن', 'الخامس', 'الرابع', 'السابع', 'السادس', 'العاشر'];
+		const videos = new Map(words.map((w, i) => [`v${i}`, { id: `v${i}`, title: `${book} ${w}`, dateCreated: '2026-01-01T00:00:00.000Z', views: 0 } as unknown as VideoType]));
+		const titles = (ids: string[]) => ids.map((id) => videos.get(id)!.title.slice(book.length + 1));
+		const playlist = { videos: [...videos.keys()] };
+		assert.deepEqual(titles(orderOf(playlist, videos, { sortMode: 'auto', sortField: 'title', sortDirection: 'asc' })), ['الأول', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع', 'العاشر']);
+		assert.deepEqual(titles(orderOf(playlist, videos, { sortMode: 'auto', sortField: 'title', sortDirection: 'desc' })), ['العاشر', 'التاسع', 'الثامن', 'السابع', 'السادس', 'الخامس', 'الرابع', 'الثالث', 'الأول']);
+	});
+
 	it('ids added before dates were recorded count as the oldest, in stored order', () => {
 		const order = sortPlaylistVideoIds(['old1', 'old2', 'new'], { sortMode: 'auto', sortField: 'added', sortDirection: 'asc' }, () => ({ title: 'x' }), { new: '2026-02-01T00:00:00.000Z' });
 		assert.deepEqual(order, ['old1', 'old2', 'new']);
@@ -620,6 +633,52 @@ describe('playlist order: manual or automatic', () => {
 		const moved = await call(env, 'ed', 'PUT', '/api/playlists/pl/videos/order', { videoIds: ['s1', 's3', 's2', 's0'] });
 		assert.equal(moved.status, 200);
 		assert.deepEqual(env.playlists.read('pl').videos, ['s1', 's3', 's2', 's0']);
+	});
+
+	// Owner 2026-12-16: "auto is good for all but one video, when i switch to manual, dont change order"
+	it('auto by Arabic ordinals → manual keeps the exact order shown; one move moves one video', async () => {
+		const book = 'شرح كتاب زاد المستقنع المجلس';
+		const words = ['الأول', 'التاسع', 'الثالث', 'الثامن', 'الخامس', 'الرابع', 'السابع', 'السادس', 'العاشر'];
+		const extra: Record<string, unknown> = {};
+		// Views out of title order, so a fresh sort by anything else would differ
+		words.forEach((w, i) => { extra[`m${i}`] = videoFixture({ id: `m${i}`, title: `${book} ${w}`, userId: OWNER, channelId: 'ch', views: (i * 7) % 5, duration: 100 + i, dateCreated: `2026-01-0${i + 1}T00:00:00.000Z` }); });
+		const env = setup({ videos: 0, playlists: {}, extraVideos: extra });
+		const ids = words.map((_, i) => `m${i}`);
+		env.playlists.store.set('pl', JSON.stringify(playlist('pl', { videos: ids })));
+		const byTitle = ['m0', 'm2', 'm5', 'm4', 'm7', 'm6', 'm3', 'm1', 'm8']; // الأول … العاشر
+		assert.equal((await call(env, 'ed', 'PATCH', '/api/playlists/pl', { sortMode: 'auto', sortField: 'title', sortDirection: 'asc' }, { channelId: 'ch' })).status, 200);
+		const shown = (await call(env, 'ed', 'GET', '/api/playlists/pl/items?offset=0&limit=50')).body.result.items.map((i: any) => i.id);
+		assert.deepEqual(shown, byTitle);
+
+		// A title changes after the sort: the stored order is what the editor shows, and what manual starts from
+		env.videos.store.set('m8', JSON.stringify({ ...env.videos.read('m8'), title: `${book} الأول مكرر` }));
+		assert.equal((await call(env, 'ed', 'PATCH', '/api/playlists/pl', { sortMode: 'manual' }, { channelId: 'ch' })).status, 200);
+		assert.deepEqual(env.playlists.read('pl').videos, byTitle, 'manual starts from the order shown');
+		const items = (await call(env, 'ed', 'GET', '/api/playlists/pl/items?offset=0&limit=50')).body.result;
+		assert.equal(items.playlist.sortMode, 'manual');
+		assert.deepEqual(items.items.map((i: any) => i.id), byTitle);
+
+		// Move just one video: nothing else moves
+		const one = [...byTitle];
+		one.splice(one.indexOf('m8'), 1);
+		one.splice(1, 0, 'm8');
+		assert.equal((await call(env, 'ed', 'PUT', '/api/playlists/pl/videos/order', { videoIds: one })).status, 200);
+		assert.deepEqual(env.playlists.read('pl').videos, one);
+
+		// manual → auto → manual: the latest automatic order is kept
+		assert.equal((await call(env, 'ed', 'PATCH', '/api/playlists/pl', { sortMode: 'auto', sortField: 'title', sortDirection: 'desc' }, { channelId: 'ch' })).status, 200);
+		const latest = env.playlists.read('pl').videos;
+		assert.equal((await call(env, 'ed', 'PATCH', '/api/playlists/pl', { sortMode: 'manual' }, { channelId: 'ch' })).status, 200);
+		assert.deepEqual(env.playlists.read('pl').videos, latest);
+	});
+
+	it('an automatic order stored with older sort rules re-sorts on its next read', async () => {
+		const env = sortEnv(3);
+		// Sorted a minute ago, by the rules before number words (no orderVersion)
+		env.playlists.store.set('pl', JSON.stringify(playlist('pl', { videos: ['s1', 's0', 's2'], sortMode: 'auto', sortField: 'title', sortDirection: 'asc', orderRefreshedAt: new Date(Date.now() - 60_000).toISOString() })));
+		const fetched = await call(env, OWNER, 'GET', '/api/playlists/pl');
+		assert.deepEqual(fetched.body.videos, ['s2', 's1', 's0']); // Lesson 1, 2, 3
+		assert.equal(fetched.body.orderVersion, undefined, 'internal');
 	});
 
 	it('rejects an unknown sort value', async () => {

@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import PlaylistEditor from '../PlaylistEditor';
 import {
   addVideosToPlaylist,
@@ -182,4 +182,156 @@ it('a playlist that cannot be loaded: friendly error with Try again', async () =
   expect(await screen.findByTestId('playlist-editor-error')).toHaveTextContent("Could not load the playlist’s videos");
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
   expect(await screen.findByTestId('playlist-editor')).toBeInTheDocument();
+});
+
+// ── Jumps and flicker (owner 2026-12-16: "jump flicker on order change", "also jump on adding videos") ──
+
+const deferred = <T,>() => {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => { resolve = r; });
+  return { promise, resolve };
+};
+
+/** Every state the list goes through: order, status line, dimmed, handles, whether the status slot is there. */
+function recordTimeline() {
+  const frames: { order: string; status: string; dim: boolean; handles: number; slot: boolean }[] = [];
+  const snap = () => {
+    const list = document.querySelector('[data-testid="playlist-items"]');
+    const frame = {
+      order: [...document.querySelectorAll('[data-testid="playlist-item"]')].map((el) => el.getAttribute('data-video-id')).join(','),
+      status: document.querySelector('[data-testid="playlist-list-status"]')?.textContent ?? '',
+      dim: Boolean(list?.className.includes('opacity')),
+      handles: document.querySelectorAll('[data-testid="playlist-item-handle"]').length,
+      slot: Boolean(document.querySelector('[data-testid="playlist-list-status"]')),
+    };
+    const last = frames.at(-1);
+    if (!last || JSON.stringify(last) !== JSON.stringify(frame)) frames.push(frame);
+  };
+  snap();
+  const observer = new MutationObserver(snap);
+  observer.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+  return { frames, stop: () => { snap(); observer.disconnect(); } };
+}
+
+it('a move never shows the old order again and keeps the status line in its place', async () => {
+  await renderEditor();
+  const timeline = recordTimeline();
+  for (const expected of [['b', 'a', 'gone'], ['b', 'gone', 'a']]) {
+    const save = deferred<unknown>();
+    (reorderPlaylistVideos as jest.Mock).mockReturnValueOnce(save.promise);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Move Lesson a down' })); });
+    expect(order()).toEqual(expected);
+    await act(async () => { save.resolve({ ok: true, data: { videos: expected } }); });
+  }
+  timeline.stop();
+  const orders = timeline.frames.map((f) => f.order);
+  // a,b,gone → b,a,gone → b,gone,a and never back
+  expect(orders.filter((o, i) => o !== orders[i - 1])).toEqual(['a,b,gone', 'b,a,gone', 'b,gone,a']);
+  expect(timeline.frames.every((f) => f.slot && !f.dim)).toBe(true);
+});
+
+it('a moved row keeps the focus (the partner button at the bottom)', async () => {
+  await renderEditor();
+  (reorderPlaylistVideos as jest.Mock).mockResolvedValueOnce({ ok: true, data: { videos: ['b', 'a', 'gone'] } });
+  const down = screen.getByRole('button', { name: 'Move Lesson a down' });
+  down.focus();
+  await act(async () => { fireEvent.click(down); });
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Move Lesson a down' })));
+  // While saving the buttons refuse clicks without being disabled (a disabled button drops the focus)
+  const save = deferred<unknown>();
+  (reorderPlaylistVideos as jest.Mock).mockReturnValueOnce(save.promise);
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Move Lesson a down' })); });
+  const last = screen.getByRole('button', { name: 'Move Lesson a down' });
+  expect(last).toBeDisabled(); // now the bottom row
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Move Lesson a up' })));
+  expect(screen.getByRole('button', { name: 'Move Lesson a up' })).toHaveAttribute('aria-disabled', 'true');
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Move Lesson a up' })); });
+  expect(reorderPlaylistVideos).toHaveBeenCalledTimes(2);
+  await act(async () => { save.resolve({ ok: true, data: { videos: ['b', 'gone', 'a'] } }); });
+});
+
+it('a reload already on its way cannot put the old order back', async () => {
+  (getPlaylistManageItems as jest.Mock).mockResolvedValueOnce(page([item('a', 0), item('b', 1)], null));
+  (getPlaylistAddJob as jest.Mock).mockResolvedValue({ ok: true, data: { id: 'j1', playlistId: 'pl', status: 'succeeded', total: 1, processed: 1, added: 1, notInChannel: 0, updatedAt: '' } });
+  const stale = deferred<unknown>();
+  (getPlaylistManageItems as jest.Mock).mockReturnValueOnce(stale.promise);
+  render(<PlaylistEditor channelId="ch" playlistId="pl" initialJobId="j1" />);
+  await screen.findByTestId('playlist-editor');
+  // The finished job's reload is on its way when the creator moves a row
+  await waitFor(() => expect(getPlaylistManageItems).toHaveBeenCalledTimes(2));
+  // Saved before the job's video reached the stored list
+  (reorderPlaylistVideos as jest.Mock).mockResolvedValueOnce({ ok: true, data: { videos: ['b', 'a'] } });
+  (getPlaylistManageItems as jest.Mock).mockResolvedValueOnce(page([item('b', 0), item('a', 1), item('c', 2)], null));
+  const timeline = recordTimeline();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Move Lesson a down' })); });
+  // The reload read before the move answers late, with the old order
+  await act(async () => { stale.resolve(page([item('a', 0), item('b', 1), item('c', 2)], null)); });
+  await waitFor(() => expect(order()).toEqual(['b', 'a', 'c']));
+  timeline.stop();
+  const moved = timeline.frames.findIndex((f) => f.order.startsWith('b,a'));
+  expect(moved).toBeGreaterThan(-1);
+  expect(timeline.frames.slice(moved).some((f) => f.order.startsWith('a,b'))).toBe(false);
+});
+
+it('switching to automatic changes the order, the controls and the status in one update, without dimming', async () => {
+  await renderEditor();
+  const timeline = recordTimeline();
+  const saved = deferred<unknown>();
+  const reloaded = deferred<unknown>();
+  (savePlaylist as jest.Mock).mockReturnValueOnce(saved.promise);
+  (getPlaylistManageItems as jest.Mock).mockReturnValueOnce(reloaded.promise);
+  await act(async () => { fireEvent.click(screen.getByRole('radio', { name: /Automatic/ })); });
+  await act(async () => { saved.resolve({ ok: true, data: { playlist: {} } }); });
+  await act(async () => { reloaded.resolve(page([item('b', 0), item('a', 1)], null, { sortMode: 'auto' })); });
+  timeline.stop();
+  const settled = timeline.frames.at(-1)!;
+  expect(settled).toMatchObject({ order: 'b,a', status: 'Order updated', handles: 0 });
+  // Never "Order updated" over the old rows, never the new rows with handles, never dimmed
+  expect(timeline.frames.filter((f) => f.status === 'Order updated').every((f) => f.order === 'b,a' && f.handles === 0)).toBe(true);
+  expect(timeline.frames.some((f) => f.dim)).toBe(false);
+});
+
+it('adding videos: the new row lands at the end in one update and the focus returns to Add videos', async () => {
+  await renderEditor();
+  (addVideosToPlaylist as jest.Mock).mockResolvedValue({ ok: true, data: { status: 'done', added: 1, alreadyInPlaylist: 0, notInChannel: 0, pending: 0, videosCount: 4 } });
+  const reloaded = deferred<unknown>();
+  (getPlaylistManageItems as jest.Mock).mockReturnValueOnce(reloaded.promise);
+  fireEvent.click(screen.getByTestId('playlist-add-videos'));
+  const panel = await screen.findByTestId('playlist-add-panel');
+  const rows = await within(panel).findAllByTestId('picker-video');
+  fireEvent.click(within(rows[1]).getByRole('checkbox'));
+  const timeline = recordTimeline();
+  await act(async () => { fireEvent.click(screen.getByTestId('playlist-add-submit')); });
+  expect(document.activeElement).toBe(screen.getByTestId('playlist-add-videos'));
+  await act(async () => { reloaded.resolve(page([item('a', 0), item('b', 1), item('gone', 2, null), item('d', 3)], null)); });
+  timeline.stop();
+  const orders = timeline.frames.map((f) => f.order).filter((o, i, all) => o !== all[i - 1]);
+  expect(orders).toEqual(['a,b,gone', 'a,b,gone,d']);
+  expect(timeline.frames.some((f) => f.dim)).toBe(false);
+});
+
+it('titles are never clamped: a long series title is shown whole', async () => {
+  const long = 'شرح كتاب زاد المستقنع المجلس العاشر';
+  (getPlaylistManageItems as jest.Mock).mockResolvedValueOnce(page([item('a', 0, { title: long })], null));
+  render(<PlaylistEditor channelId="ch" playlistId="pl" />);
+  const title = await screen.findByTestId('playlist-item-title');
+  expect(title).toHaveTextContent(long);
+  expect(title.className).not.toMatch(/line-clamp|truncate/);
+});
+
+it('automatic → manual keeps the order shown: no other order appears while the switch is saved', async () => {
+  await renderEditor({ sortMode: 'auto', sortField: 'title', sortDirection: 'asc' });
+  expect(order()).toEqual(['a', 'b', 'gone']);
+  const timeline = recordTimeline();
+  const saved = deferred<unknown>();
+  const reloaded = deferred<unknown>();
+  (savePlaylist as jest.Mock).mockReturnValueOnce(saved.promise);
+  (getPlaylistManageItems as jest.Mock).mockReturnValueOnce(reloaded.promise);
+  await act(async () => { fireEvent.click(screen.getByRole('radio', { name: /Manual/ })); });
+  await act(async () => { saved.resolve({ ok: true, data: { playlist: {} } }); });
+  await act(async () => { reloaded.resolve(page([item('a', 0), item('b', 1), item('gone', 2, null)], null)); });
+  timeline.stop();
+  expect(new Set(timeline.frames.map((f) => f.order))).toEqual(new Set(['a,b,gone']));
+  expect(savePlaylist).toHaveBeenCalledWith('pl', expect.objectContaining({ sortMode: 'manual' }), { channelId: 'ch' });
+  expect(timeline.frames.at(-1)).toMatchObject({ handles: 3, status: 'Order updated' });
 });

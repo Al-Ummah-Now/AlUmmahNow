@@ -38,6 +38,20 @@
 @media(hover:hover){.pl-handle:hover{background:var(--m-hover);color:var(--fanous-color-text-primary)}}
 .pl-pos{min-inline-size:2ch;text-align:center;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--fanous-color-text-muted)}
 
+/* A playlist row's title is shown whole: long series titles differ only at
+   their end («… المجلس العاشر»), so it wraps instead of being clamped */
+.pl-title{overflow-wrap:anywhere;word-break:normal;line-height:1.45}
+
+/* Phones and touch screens: the row's controls are 44px targets */
+@media (max-width:639.98px),(pointer:coarse){
+  .pl-acts .b-icon{inline-size:44px;block-size:44px;min-height:44px}
+  .pl-handle{inline-size:44px}
+}
+
+/* The editor's list status keeps its line while empty, so the rows under it
+   don't move when a save starts ("Order saved" cleared) or ends */
+.pl-status-slot{min-block-size:2.25rem}
+
 /* Background add progress */
 .pl-progress{block-size:6px;border-radius:999px;overflow:hidden;background:color-mix(in srgb,var(--fanous-color-text-muted) 22%,transparent)}
 .pl-progress span{display:block;block-size:100%;border-radius:inherit;background:var(--m-primary);transition:inline-size 300ms}

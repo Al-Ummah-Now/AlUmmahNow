@@ -238,6 +238,8 @@ export const Playlist = z.object({
     videoAddedAt: z.record(z.string(), z.string()).optional(),
     /** When the automatic order was last sorted from fresh video data (ISO) */
     orderRefreshedAt: Str().optional(),
+    /** The sort rules the stored automatic order was made with (lib/playlistOrder.ts ORDER_VERSION) */
+    orderVersion: z.number().optional(),
     /** Cover: this video's thumbnail when the viewer can see it (lib/playlistCovers.ts) */
     coverVideoId: Str().optional(),
     // Soft delete and moderation fields

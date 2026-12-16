@@ -6,37 +6,19 @@
  * values" (where it is also the upload order).
  */
 import type { RenameSubject, TitleLanguage } from './bulk-rename';
+import { compareTitles, toLatinDigits } from './natural-title.ts';
 
 export type OrderKey = 'list' | 'title' | 'filename' | 'uploaded' | 'published' | 'duration';
 export const ORDER_KEYS: readonly OrderKey[] = ['list', 'title', 'filename', 'uploaded', 'published', 'duration'];
 export type OrderDirection = 'asc' | 'desc';
 
-const ARABIC_INDIC = /[٠-٩]/g;
-const EXTENDED_ARABIC_INDIC = /[۰-۹]/g;
-
-/** Arabic-Indic (٠-٩) and extended (۰-۹) digits as Latin, for comparing and parsing only. */
-export function toLatinDigits(text: string): string {
-  return text
-    .replace(ARABIC_INDIC, (d) => String(d.charCodeAt(0) - 0x0660))
-    .replace(EXTENDED_ARABIC_INDIC, (d) => String(d.charCodeAt(0) - 0x06f0));
-}
-
-const collators = new Map<string, Intl.Collator>();
-function collator(locale: string): Intl.Collator {
-  let c = collators.get(locale);
-  if (!c) {
-    c = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' });
-    collators.set(locale, c);
-  }
-  return c;
-}
-
 /**
- * Natural order: "Lesson 2" before "Lesson 10", whatever digits the title
- * uses (٢ = 2), letters compared the way the language sorts them.
+ * Natural order: "Lesson 2" before "Lesson 10", «الثاني» before «العاشر»,
+ * whatever digits the title uses (٢ = 2), letters compared the way the
+ * language sorts them (natural-title.ts).
  */
 export function naturalCompare(a: string, b: string, locale: string = 'en'): number {
-  return collator(locale === 'ar' ? 'ar' : 'en').compare(toLatinDigits(a), toLatinDigits(b));
+  return compareTitles(a, b, locale === 'ar' ? 'ar' : 'en');
 }
 
 function timeOf(value: string | Date | null | undefined): number | null {
