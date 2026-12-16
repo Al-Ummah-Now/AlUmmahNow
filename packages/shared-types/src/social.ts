@@ -311,17 +311,29 @@ export interface SocialPreviewItem {
   images?: number;
   url: Record<SocialLanguage, string>;
   /**
+   * The picture the post itself carries (wiki AUN-SOCIAL, cover on social): Telegram's photo and Bluesky's link card
+   * picture, both uploaded by the sender (the first of SocialContent.coverUrls), or a post's first image. Absent: none.
+   */
+  cover?: string;
+  /**
+   * The page's own link-preview image (its og:image, 1200x630) per language: what X and Mastodon build their card
+   * from, and Telegram's link preview when the post has no cover.
+   */
+  card?: Record<SocialLanguage, string>;
+  /**
    * Community posts: the newest post each language's accounts would receive, when it is not the same post for
    * both (a post with a copy in the other language goes only to accounts that post in its own language).
-   * Missing for a language: use `text` and `images`.
+   * Missing for a language: use `text`, `images`, `cover` and `card`.
    */
-  byLanguage?: Partial<Record<SocialLanguage, { text?: string; images?: number }>>;
+  byLanguage?: Partial<Record<SocialLanguage, { text?: string; images?: number; cover?: string; card?: Record<SocialLanguage, string> }>>;
 }
 
 export interface SocialPreview {
   channel: Record<SocialLanguage, string>;
   /** The channel's page: the link in the sample used for a kind the channel has nothing of yet */
   channelUrl: Record<SocialLanguage, string>;
+  /** The channel page's link-preview image per language: the sample's card (the sample links to the channel page) */
+  channelCard?: Record<SocialLanguage, string>;
   items: Partial<Record<SocialEvent, SocialPreviewItem>>;
 }
 

@@ -10,7 +10,7 @@
 import { SOCIAL_LANGUAGES, metaSeparator, type SocialEvent, type SocialFeedKind, type SocialLanguage, type SocialPreview } from '@al-ummah/shared-types';
 import R2Repository from '../r2Repo';
 import { logger } from '../logger';
-import { loadSocialContent, webOrigin, type SocialContent, type SocialContentEnv } from './content';
+import { channelCardUrls, loadSocialContent, webOrigin, type SocialContent, type SocialContentEnv } from './content';
 
 export const FEED_ITEMS = 30;
 /** Scheduler tools poll every 15–60 minutes; a feed may be that stale */
@@ -155,7 +155,7 @@ export async function previewItems(env: FeedEnv, channelId: string): Promise<Soc
 	const names = channel.nameLocalized ?? {};
 	const name = channel.name?.trim() || names.en || '';
 	const page = (lang: SocialLanguage) => (channel.handle ? `${origin}/${lang}/@${channel.handle}` : `${origin}/${lang}/channels/${encodeURIComponent(channelId)}`);
-	const preview: SocialPreview = { channel: { en: names.en || name, ar: names.ar || name }, channelUrl: { en: page('en'), ar: page('ar') }, items: {} };
+	const preview: SocialPreview = { channel: { en: names.en || name, ar: names.ar || name }, channelUrl: { en: page('en'), ar: page('ar') }, channelCard: channelCardUrls(origin, channelId), items: {} };
 	const db = env.SEARCH_DB as D1Database | undefined;
 	if (!db) return preview;
 	const videoIds = (filter: string) =>
@@ -199,7 +199,13 @@ export async function previewItems(env: FeedEnv, channelId: string): Promise<Soc
 			}
 			const main = newest.en ?? newest.ar;
 			if (!main) return;
-			const side = (c: SocialContent) => ({ ...(c.text ? { text: c.text } : {}), ...(c.images?.length ? { images: c.images.length } : {}) });
+			// The picture the post carries (Telegram's photo, Bluesky's card) and the page's own link-preview image
+			const side = (c: SocialContent) => ({
+				...(c.text ? { text: c.text } : {}),
+				...(c.images?.length ? { images: c.images.length } : {}),
+				...(c.coverUrls?.[0] ? { cover: c.coverUrls[0] } : {}),
+				...(c.shareCardUrl ? { card: c.shareCardUrl } : {}),
+			});
 			const pick = (lang: SocialLanguage) => newest[lang] ?? main;
 			preview.items[event] = {
 				title: { en: pick('en').title.en, ar: pick('ar').title.ar },

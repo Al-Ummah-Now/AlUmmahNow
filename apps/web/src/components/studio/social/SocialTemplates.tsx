@@ -28,7 +28,7 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { useLanguage } from '@/hooks/useLanguage';
 import { socialClient } from '@/lib/studio/social-client';
-import { previewTargets, previewText, previewValues, type PreviewTarget } from '@/lib/studio/social-preview';
+import { previewShape, previewTargets, previewText, previewValues, type PreviewShape, type PreviewTarget } from '@/lib/studio/social-preview';
 import { cn } from '@/lib/utils';
 import { Notice, Section, fill } from './shared';
 
@@ -192,6 +192,22 @@ function PostPreview({ event, lang, locale, template, accounts, preview, sampleT
   // The newest post's cards or photos (never a sample's): split as the sender splits them
   const imageCount = event === 'post' && !fromSample ? (preview?.items.post?.byLanguage?.[lang]?.images ?? preview?.items.post?.images ?? 0) : 0;
   const imagePlan = target && imageCount ? planSocialImages(target.network, imageCount, { textLength: measureText(SOCIAL_NETWORK_RULES[target.network], text.trim()) }) : null;
+  // The picture this network shows with the post, where it shows it (lib/studio/social-preview.ts previewShape)
+  const shape: PreviewShape | null = target ? previewShape({ target, event, lang, text, url: values.url, preview, fromSample, imageCount }) : null;
+  const photo = shape?.kind === 'photo' ? shape : null;
+  const textBlock = (
+    <p
+      dir={lang === 'ar' ? 'rtl' : 'ltr'}
+      lang={lang}
+      // Each paragraph takes its own direction (an English post in the Arabic column still reads left to right)
+      className="whitespace-pre-wrap break-words text-start text-sm [unicode-bidi:plaintext]"
+      aria-labelledby={`${id}-h`}
+      aria-live="polite"
+      data-testid={`social-preview-text-${event}-${lang}`}
+    >
+      {text}
+    </p>
+  );
 
   return (
     <div className="rounded-lg border border-border bg-[var(--fanous-color-surface-raised)] p-3" data-testid={`social-preview-${event}-${lang}`} data-network={target?.network ?? ''}>
@@ -219,25 +235,47 @@ function PostPreview({ event, lang, locale, template, accounts, preview, sampleT
           <span className="text-xs text-[var(--fanous-color-text-secondary)]">{s.networks[target.network]}</span>
         ) : null}
       </div>
-      <p
-        dir={lang === 'ar' ? 'rtl' : 'ltr'}
-        lang={lang}
-        // Each paragraph takes its own direction (an English post in the Arabic column still reads left to right)
-        className="whitespace-pre-wrap break-words text-start text-sm [unicode-bidi:plaintext]"
-        aria-labelledby={`${id}-h`}
-        aria-live="polite"
-        data-testid={`social-preview-text-${event}-${lang}`}
-      >
-        {text}
-      </p>
+      {photo ? (
+        // Telegram: the cover is the post's photo; the text is its caption, or a reply after it when too long
+        <div className="overflow-hidden rounded-lg border border-border bg-[var(--fanous-color-surface)]" data-testid={`social-preview-photo-${event}-${lang}`}>
+          <PreviewImage src={photo.image} alt={p.shape.cover} className="max-h-72 w-full object-contain" />
+          {photo.reply ? null : <div className="p-2">{textBlock}</div>}
+        </div>
+      ) : (
+        textBlock
+      )}
+      {photo?.reply ? (
+        <div className="mt-2 rounded-lg border border-border bg-[var(--fanous-color-surface)] p-2" data-testid={`social-preview-reply-${event}-${lang}`}>
+          <p className="mb-1 border-s-2 border-current ps-2 text-xs text-[var(--fanous-color-text-secondary)]">{p.shape.reply}</p>
+          {textBlock}
+        </div>
+      ) : null}
+      {shape && (shape.kind === 'pageCard' || shape.kind === 'uploadedCard') ? (
+        <LinkCard image={shape.image} url={values.url} title={values.title} description={values.channel} lang={lang} testId={`social-preview-card-${event}-${lang}`} />
+      ) : null}
+      {shape?.kind === 'images' && shape.image ? (
+        <div className="mt-2 overflow-hidden rounded-lg border border-border" data-testid={`social-preview-first-image-${event}-${lang}`}>
+          <PreviewImage src={shape.image} alt="" className="max-h-72 w-full object-contain" />
+        </div>
+      ) : null}
       <div className="mt-2 flex flex-wrap items-start justify-between gap-x-3 gap-y-1 text-xs text-[var(--fanous-color-text-secondary)]">
         <span>{fromSample ? p.fromSample : p.fromLatest}</span>
-        {composed ? (
+        {photo ? (
+          // A photo's caption has its own limit (1,024); a longer text is not cut, it follows as a reply
+          <span data-testid={`social-preview-count-${event}-${lang}`}>
+            <bdi>{fill(p.shape.captionCount, { length: photo.captionLength, limit: photo.captionLimit }, locale)}</bdi>
+          </span>
+        ) : composed ? (
           <span dir="ltr" className={composed.cut ? 'text-[var(--fanous-color-error-text)]' : undefined} data-testid={`social-preview-count-${event}-${lang}`}>
             {fill(p.count, { length: composed.length, limit: composed.limit }, locale)}
           </span>
         ) : null}
       </div>
+      {shape && target ? (
+        <p className="mt-1 text-xs text-[var(--fanous-color-text-secondary)]" data-testid={`social-preview-shape-${event}-${lang}`} data-shape={shape.kind}>
+          <bdi>{shapeNote(shape, target.network, s.networks[target.network], p.shape, locale)}</bdi>
+        </p>
+      ) : null}
       {imagePlan && target ? (
         // A post with cards or photos: how its images go out on this network, in order
         <p className="mt-1 text-xs text-[var(--fanous-color-text-secondary)]" data-testid={`social-preview-images-${event}-${lang}`}>
@@ -252,6 +290,55 @@ function PostPreview({ event, lang, locale, template, accounts, preview, sampleT
           <bdi>{fill(p.cut, { network: s.networks[target.network], full: composed.fullLength, limit: composed.limit }, locale)}</bdi>
         </p>
       ) : null}
+    </div>
+  );
+}
+
+type ShapeStrings = (typeof STUDIO_EN)['social']['templates']['shape'];
+
+/** One line under the preview: how this network carries the picture. */
+function shapeNote(shape: PreviewShape, networkId: SocialNetwork, network: string, t: ShapeStrings, locale: SocialLanguage): string {
+  switch (shape.kind) {
+    case 'video':
+      return fill(t.asVideo, { network }, locale);
+    case 'images':
+      return t.images;
+    case 'photo':
+      return shape.reply ? fill(t.photoThenReply, { limit: shape.captionLimit }, locale) : t.photo;
+    case 'uploadedCard':
+      return t.uploadedCard;
+    case 'pageCard':
+      return networkId === 'telegram' ? t.linkPreview : fill(t.pageCard, { network }, locale);
+    case 'none':
+      return t.noLink;
+  }
+}
+
+/** A preview picture; hidden when it does not load (a cover still being made), so no broken image shows. */
+function PreviewImage({ src, alt, className }: { src: string; alt: string; className?: string }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  if (failed === src) return null;
+  // Our own thumbnails and share cards, shown as the networks show them (no Next image optimisation)
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={src} alt={alt} loading="lazy" decoding="async" className={className} onError={() => setFailed(src)} data-testid="social-preview-image" />;
+}
+
+/** A link card the way X, Mastodon, Bluesky and Telegram's link preview show one: picture, site, title, channel. */
+function LinkCard({ image, url, title, description, lang, testId }: { image?: string; url: string; title: string; description: string; lang: SocialLanguage; testId: string }) {
+  let host = '';
+  try {
+    host = new URL(url).host;
+  } catch {
+    host = '';
+  }
+  return (
+    <div className="mt-2 overflow-hidden rounded-lg border border-border bg-[var(--fanous-color-surface)]" data-testid={testId}>
+      {image ? <PreviewImage src={image} alt="" className="aspect-[1200/630] w-full object-cover" /> : null}
+      <div className="px-3 py-2" dir={lang === 'ar' ? 'rtl' : 'ltr'} lang={lang}>
+        {host ? <p className="text-xs text-[var(--fanous-color-text-secondary)]" dir="ltr">{host}</p> : null}
+        <p className="line-clamp-2 text-sm font-medium [unicode-bidi:plaintext]">{title}</p>
+        {description ? <p className="line-clamp-1 text-xs text-[var(--fanous-color-text-secondary)] [unicode-bidi:plaintext]">{description}</p> : null}
+      </div>
     </div>
   );
 }

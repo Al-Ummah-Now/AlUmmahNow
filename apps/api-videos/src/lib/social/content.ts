@@ -70,6 +70,12 @@ export interface SocialContent {
 	 * post never depends on the network's crawler reading our page. Absent: nothing to show, a text post.
 	 */
 	coverUrls?: string[];
+	/**
+	 * The page's own link-preview image (og:image, 1200x630) per language, as the web page sets it (apps/web: watch
+	 * page videoCardUrl, live page and channel channelCardUrl, post page postCardUrl): what X and Mastodon build their
+	 * card from. Studio's post preview shows it.
+	 */
+	shareCardUrl?: Record<SocialLanguage, string>;
 	video?: { url: string; durationSeconds: number; width: number | null; height: number | null };
 	/** A community post's images, in order: its cards (a cards post) or its photos (an image post) */
 	images?: SocialImage[];
@@ -101,6 +107,20 @@ export function postImages(post: Pick<CommunityPost, 'type' | 'slides' | 'images
 	}
 	if (post.type !== PostType.IMAGE) return [];
 	return (post.images ?? []).filter((i) => !!i.url).map((i) => ({ url: i.url, width: i.width || null, height: i.height || null, alt: i.caption?.trim() || null }));
+}
+
+/** Base64url of a string (the /og/i/<image URL>.jpg card path), as the web's share-card layout encodes it. */
+function base64Url(value: string): string {
+	const bytes = new TextEncoder().encode(value);
+	let bin = '';
+	for (const b of bytes) bin += String.fromCharCode(b);
+	return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/** The channel page's link-preview image: its 1200x630 card, mirrored on Arabic pages. */
+export function channelCardUrls(origin: string, channelId: string): Record<SocialLanguage, string> {
+	const base = `${origin}/og/c/${encodeURIComponent(channelId)}.jpg`;
+	return { en: base, ar: `${base}?lang=ar` };
 }
 
 export function webOrigin(env: Pick<SocialContentEnv, 'VIDEOS_WEB_URL'>): string {
@@ -162,6 +182,7 @@ export async function loadSocialContent(env: SocialContentEnv, channelId: string
 			...links(env, (lang) => `${origin}/${lang}/${path}/${encodeURIComponent(entityId)}`, { kind: short ? 'short' : 'video', id: entityId }),
 			thumbnailUrl: `${origin}/thumb/${encodeURIComponent(entityId)}.jpg`,
 			coverUrls: [`${origin}/thumb/${encodeURIComponent(entityId)}.jpg`, `${origin}/og/v/${encodeURIComponent(entityId)}.jpg`],
+			shareCardUrl: { en: `${origin}/og/v/${encodeURIComponent(entityId)}.jpg`, ar: `${origin}/og/v/${encodeURIComponent(entityId)}.jpg` },
 			...(play?.mp4?.url ? { video: { url: play.mp4.url, durationSeconds: Number(video.duration) || 0, width: play.width, height: play.height } } : {}),
 			durationSeconds: Number(video.duration) || undefined,
 			publishedAt: (video as { publishedAt?: string }).publishedAt || video.dateCreated,
@@ -176,6 +197,7 @@ export async function loadSocialContent(env: SocialContentEnv, channelId: string
 			title: both(stream.title || ''),
 			...links(env, (lang) => `${origin}/${lang}/live/${encodeURIComponent(entityId)}`, null),
 			coverUrls: [`${origin}/og/c/${encodeURIComponent(channelId)}.jpg`],
+			shareCardUrl: channelCardUrls(origin, channelId),
 			publishedAt: stream.actualStartTime,
 		};
 	}
@@ -199,9 +221,18 @@ export async function loadSocialContent(env: SocialContentEnv, channelId: string
 	const text = (post.content ?? '').trim() || (post as { article?: { title?: string } }).article?.title || '';
 	const images = postImages(post);
 	const thumbnailUrl = post.images?.[0]?.url || images[0]?.url;
-	// A post that shares a video shows that video's cover, like its page's link preview
+	// A post that shares a video shows that video's cover, like its page's link preview; an article its cover
 	const sharedVideo = post.videoId ? encodeURIComponent(post.videoId) : null;
-	const coverUrls = thumbnailUrl ? [thumbnailUrl] : sharedVideo ? [`${origin}/thumb/${sharedVideo}.jpg`, `${origin}/og/v/${sharedVideo}.jpg`] : [];
+	const articleCover = (post as { article?: { coverUrl?: string | null } }).article?.coverUrl;
+	const picture = thumbnailUrl || (articleCover && /^https:\/\//.test(articleCover) ? articleCover : undefined);
+	const coverUrls = picture ? [picture] : sharedVideo ? [`${origin}/thumb/${sharedVideo}.jpg`, `${origin}/og/v/${sharedVideo}.jpg`] : [];
+	// The post page's og:image (apps/web lib/seo/post.ts postCardUrl): its picture, else its video, else its channel
+	const pagePicture = [post.images?.[0]?.url, articleCover, (post as { gif?: { url?: string } }).gif?.url].find((u): u is string => typeof u === 'string' && /^https:\/\//.test(u));
+	const shareCardUrl: Record<SocialLanguage, string> = pagePicture
+		? { en: `${origin}/og/i/${base64Url(pagePicture)}.jpg`, ar: `${origin}/og/i/${base64Url(pagePicture)}.jpg` }
+		: sharedVideo
+			? { en: `${origin}/og/v/${sharedVideo}.jpg`, ar: `${origin}/og/v/${sharedVideo}.jpg` }
+			: channelCardUrls(origin, channelId);
 	// A cards post has its own title; other posts are named by their first line
 	const title = (post.title ?? '').trim() || text.split('\n')[0]!.slice(0, 120);
 	const onlyFor = post.translationKey && isPostLocale(post.locale) ? post.locale : undefined;
@@ -213,6 +244,7 @@ export async function loadSocialContent(env: SocialContentEnv, channelId: string
 		...links(env, (lang) => `${origin}/${lang}/post/${encodeURIComponent(entityId)}`, { kind: 'post', id: entityId }),
 		...(thumbnailUrl ? { thumbnailUrl } : {}),
 		...(coverUrls.length ? { coverUrls } : {}),
+		shareCardUrl,
 		...(images.length ? { images } : {}),
 		...(imagesPending ? { imagesPending } : {}),
 		publishedAt: post.scheduledAt || post.createdAt,
