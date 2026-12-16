@@ -1,4 +1,4 @@
-import { publishAdminLive } from '@al-ummah/shared-types';
+import { publishAdminLive, type AdminLiveEnv } from '@al-ummah/shared-types';
 import type { AdminBindings } from '../base/types';
 import { hasModeratorRole, hasPermission } from './roles';
 import { logger } from './logger';
@@ -29,11 +29,11 @@ export interface NotificationInput {
   legacyEmail?: boolean;
 }
 
-export async function publishNotificationChange(env: AdminBindings) {
+export async function publishNotificationChange(env: AdminLiveEnv) {
   await publishAdminLive(env, 'notifications', { kind: 'changed', key: 'changed' });
 }
 
-export async function addAdminNotifications(env: AdminBindings, items: NotificationInput[], now = new Date()) {
+export async function addAdminNotifications(env: Pick<AdminBindings, 'REPORTS_DB'> & AdminLiveEnv, items: NotificationInput[], now = new Date()) {
   if (!items.length) return;
   try {
     const results = await env.REPORTS_DB.batch(items.map((item) => env.REPORTS_DB.prepare(
