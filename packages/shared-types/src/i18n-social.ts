@@ -82,6 +82,7 @@ export const SOCIAL_STUDIO_EN = {
     retry: 'Try again',
     retryAsLink: 'Post as a link instead',
     retried: 'Queued again',
+    partial: '{done} of {total} posts went out. Try again carries on from the next one.',
     status: { queued: 'Waiting', sending: 'Posting', sent: 'Posted', failed: 'Failed', blocked: 'Paused', cancelled: 'Not posted' },
     reasons: {
       paused_by_admin: 'Posting to this network is paused by the site.',
@@ -256,6 +257,7 @@ export const SOCIAL_STUDIO_AR: SocialStudioTranslations = {
     retry: 'إعادة المحاولة',
     retryAsLink: 'النشر رابطًا بدلًا من ذلك',
     retried: 'أُعيد إلى قائمة الانتظار',
+    partial: 'نُشر {done} من {total}. إعادة المحاولة تكمل من التالي.',
     status: { queued: 'في الانتظار', sending: 'جارٍ النشر', sent: 'نُشر', failed: 'فشل', blocked: 'متوقف مؤقتًا', cancelled: 'لم يُنشر' },
     reasons: {
       paused_by_admin: 'أوقف الموقع النشر على هذه الشبكة مؤقتًا.',

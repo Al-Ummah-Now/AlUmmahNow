@@ -3,12 +3,12 @@
 /** Studio → Social → Recent posts: what went out, what failed and why, with Try again (or post as a link). */
 import { useState } from 'react';
 import { ExternalLink } from 'lucide-react';
-import type { SocialDeliveryView } from '@al-ummah/shared-types';
+import { socialPartialProgress, type SocialDeliveryView } from '@al-ummah/shared-types';
 import { Button } from '@/components/ui/button';
 import { useLanguage } from '@/hooks/useLanguage';
 import { linkFixes, reasonKey, socialClient } from '@/lib/studio/social-client';
 import { safeHttpUrl } from '@/lib/security/safe-input';
-import { NetworkMark, Notice, Pill, Section } from './shared';
+import { NetworkMark, Notice, Pill, Section, fill } from './shared';
 import { RelativeDate } from '@/components/RelativeDate';
 
 import { MetaSep } from '@/components/ui/MetaSep';
@@ -54,6 +54,10 @@ export function SocialDeliveries({ channelId, locale, deliveries, onDeliveries }
                       <RelativeDate value={item.updatedAt} lang={locale} />
                     </p>
                     {failed && item.error ? <p className="mt-1 text-xs text-[var(--fanous-color-error-text)]" data-testid="social-delivery-reason">{(d.reasons as Record<string, string>)[reasonKey(item.error)]}</p> : null}
+                    {(() => {
+                      const part = failed ? socialPartialProgress(item.error) : null;
+                      return part ? <p className="mt-1 text-xs text-[var(--fanous-color-text-secondary)]" data-testid="social-delivery-partial">{fill(d.partial, part, locale)}</p> : null;
+                    })()}
                   </div>
                   <span className="shrink-0"><Pill tone={TONE[item.status]}>{d.status[item.status]}</Pill></span>
                 </div>

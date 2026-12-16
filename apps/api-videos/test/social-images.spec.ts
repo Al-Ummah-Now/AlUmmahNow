@@ -7,7 +7,7 @@
  */
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { PostStatus, PostType, PostVisibility, X_LINK_POST_COST_MICROS, X_POST_COST_MICROS, normalizeSocialSettings, planSocialImages, socialPlanPosts } from '@al-ummah/shared-types';
+import { PostStatus, PostType, PostVisibility, X_LINK_POST_COST_MICROS, X_POST_COST_MICROS, normalizeSocialSettings, planSocialImages, socialPartialProgress, socialPlanPosts } from '@al-ummah/shared-types';
 import { SqliteD1 } from './search-sqlite-d1';
 import { MemoryBucket, MemoryQueue } from './helpers';
 import { sealJson } from '../src/lib/social/crypto';
@@ -379,6 +379,9 @@ describe('X: 4 images a post, the rest as replies', () => {
 		const r = await attemptPost(t.env, deliveryId, failing.f);
 		assert.equal(r.outcome, 'retry');
 		assert.match(r.error!, /1 of 3 posts went out/);
+		// Studio reads the same count back to say how far the thread got
+		assert.deepEqual(socialPartialProgress(r.error), { done: 1, total: 3 });
+		assert.equal(socialPartialProgress('rate_limited: X refused the post'), null);
 		assert.deepEqual(await readSpend(t.env, 'x'), { costMicros: X_LINK_POST_COST_MICROS, posts: 1 });
 		assert.equal((await readDelivery(t.env, deliveryId))!.cost_micros, X_LINK_POST_COST_MICROS);
 
