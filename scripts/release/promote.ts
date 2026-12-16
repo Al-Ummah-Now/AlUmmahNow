@@ -341,7 +341,8 @@ export async function promote(apps: ReleaseApp[], env: ReleaseEnv, message: stri
 		// Pages opened before the promote must keep loading the old build's chunks.
 		// Stage gates production, so there it fails the release; in production the
 		// new version works for everyone who reloads, so it is a loud warning.
-		const skew = await skewFailures();
+		// A probe error is a failure like any other: never a rollback in production (v2026.12.15.9)
+		const skew = await skewFailures().catch((error: unknown) => [`the check stopped: ${error instanceof Error ? error.message : String(error)}`]);
 		if (skew.length && env === 'stage') throw new Error(`skew protection check failed: ${skew.join('; ')}`);
 		if (skew.length) log(`::warning::skew protection check failed in production (no rollback): ${skew.join('; ')}`);
 	} catch (error) {

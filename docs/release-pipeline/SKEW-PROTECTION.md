@@ -117,3 +117,10 @@ then checked twice:
 1. **At 0%, through the version override.** The candidate must serve those chunks with `?dpl=<old id>` by fetching them
    from the old version. A failure rolls back before anyone moves, in stage and in production.
 2. **At 100%, again.** A failure rolls back stage. In production it raises a warning.
+
+A probe error (a timeout or a network error) is a failed check with the URL, the build and the error, never an
+exception: release v2026.12.15.9 rolled production back after every smoke check passed, because one request timed out
+after the promote. Each chunk is also fetched once without `?dpl=`, only to count the chunks that only the old build
+has. The new version does not have those, so the request goes through the Worker to Next's 404 page, which can be
+slow while the new version's isolates start. That request has a 10 s timeout and is never counted as a failure. Its
+error is printed in the detail.

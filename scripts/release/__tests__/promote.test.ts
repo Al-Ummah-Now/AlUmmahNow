@@ -867,6 +867,33 @@ describe('promote: skew protection check', () => {
 		assert.ok(lines.some((l) => l.includes('PASS  skew protection (web) (candidate at 0%)')));
 	});
 
+	const timeoutAt100 = async (_e: unknown, _s: unknown, overrides?: Record<string, string>) => {
+		if (overrides) return result(true);
+		throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+	};
+
+	it('in production a skew check that throws after the promote is a warning, not a rollback (v2026.12.15.9)', async () => {
+		const { run, calls } = fakeRun({ 'api-videos': V(1), web: V(2) });
+		const lines: string[] = [];
+		const released = await promote(twoApps('production'), 'production', 'r', {
+			...deps(run),
+			log: (l) => lines.push(l),
+			captureBuilds: async () => [snap],
+			checkSkew: timeoutAt100,
+		});
+		assert.equal(released.length, 2);
+		assert.ok(lines.some((l) => l === '::warning::skew protection check failed in production (no rollback): the check stopped: The operation was aborted due to timeout'), lines.join('\n'));
+		assert.ok(!lines.some((l) => l.startsWith('Rolling back')));
+		assert.equal(calls.filter((c) => c.args[0] === 'rollback').length, 0);
+	});
+
+	it('on stage a skew check that throws after the promote fails the release', async () => {
+		const { run } = fakeRun({ 'api-videos': V(1), web: V(2) });
+		const err = await promote(twoApps('stage'), 'stage', 'r', { ...deps(run), captureBuilds: async () => [snap], checkSkew: timeoutAt100 }).catch((e) => e);
+		assert.ok(err instanceof ReleaseError && err.rolledBack, String(err));
+		assert.match(err.message, /skew protection check failed: the check stopped: The operation was aborted due to timeout/);
+	});
+
 	it('prints every smoke result, passes included, at 0% and at 100%', async () => {
 		const { run } = fakeRun({ 'api-videos': V(1), web: V(2) });
 		const lines: string[] = [];

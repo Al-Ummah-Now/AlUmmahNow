@@ -85,6 +85,33 @@ export async function checkOldBuildServed(
 	retry: RetryOptions = OLD_BUILD_RETRY,
 	headers: Record<string, string> = {}
 ): Promise<CheckResult> {
+	// A probe never throws: promote.ts treats a throw as a failed release and rolls
+	// back, even where a skew failure is only a warning (v2026.12.15.9).
+	try {
+		return await checkSnapshot(before, fetchImpl, limit, retry, headers);
+	} catch (error) {
+		return { name: `skew protection (${before.app})`, ok: false, detail: `old build ${before.deploymentId} on ${before.url}: the check stopped: ${errorText(error)}` };
+	}
+}
+
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/**
+ * The chunk without ?dpl is information only: the serving version does not have
+ * an old-only chunk, so the request misses the static assets and the Next worker
+ * renders its 404 page (1-2 s on a warm stage). Right after the 100% switch,
+ * probably on cold isolates, v2026.12.15.9's request hit the 20 s timeout. It gets a
+ * shorter timeout of its own, and an error only shows up in the detail.
+ */
+const PLAIN_TIMEOUT_MS = 10_000;
+
+async function checkSnapshot(
+	before: BuildSnapshot,
+	fetchImpl: Fetch,
+	limit: number,
+	retry: RetryOptions,
+	headers: Record<string, string>
+): Promise<CheckResult> {
 	const name = `skew protection (${before.app})`;
 	if (!before.deploymentId) {
 		return { name, ok: true, detail: 'the previous build has no deployment id (built before skew protection); nothing to check' };
@@ -92,20 +119,26 @@ export async function checkOldBuildServed(
 	if (before.chunks.length === 0) return { name, ok: false, detail: `no script chunks found on ${before.url} before the promote` };
 	const origin = new URL(before.url).origin;
 	let onlyOld = 0;
+	const unanswered: string[] = [];
 	for (const chunk of before.chunks.slice(0, limit)) {
 		const status = await fetchOldChunk(`${origin}${chunk}?dpl=${encodeURIComponent(before.deploymentId)}`, fetchImpl, retry, headers);
 		if (status !== 200) {
 			const tries = typeof status === 'number' && status < 500 ? '' : ` (after ${retry.attempts} tries)`;
-			return { name, ok: false, detail: `${chunk}?dpl=${before.deploymentId} answered ${status}${tries}: pages opened before the promote would break` };
+			return { name, ok: false, detail: `${origin}${chunk}?dpl=${before.deploymentId} answered ${status}${tries}: pages opened before the promote would break` };
 		}
-		const plain = await fetchImpl(`${origin}${chunk}`, { headers: { ...UA, ...headers }, signal: AbortSignal.timeout(20_000) });
-		await plain.body?.cancel();
 		// Only printed, so asked once: what another version answers is not counted
-		if (plain.status === 404 && !notTheCandidate(headers, plain)) onlyOld++;
+		try {
+			const plain = await fetchImpl(`${origin}${chunk}`, { headers: { ...UA, ...headers }, signal: AbortSignal.timeout(PLAIN_TIMEOUT_MS) });
+			await plain.body?.cancel();
+			if (plain.status === 404 && !notTheCandidate(headers, plain)) onlyOld++;
+		} catch (error) {
+			unanswered.push(`${chunk} without ?dpl: ${errorText(error)}`);
+		}
 	}
+	const notAsked = unanswered.length ? `; not counted (information only): ${unanswered.join('; ')}` : '';
 	return {
 		name,
 		ok: true,
-		detail: `old build ${before.deploymentId}: ${Math.min(limit, before.chunks.length)} chunk(s) served, ${onlyOld} of them only through skew protection`,
+		detail: `old build ${before.deploymentId}: ${Math.min(limit, before.chunks.length)} chunk(s) served, ${onlyOld} of them only through skew protection${notAsked}`,
 	};
 }
