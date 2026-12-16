@@ -1,6 +1,6 @@
 import { expect, type Browser, type BrowserContext, type Page, type TestInfo } from '@playwright/test';
 import { onLocalStack, test } from './builders';
-import { CONTROL, internal, readSettings, removeChannelOverride, writeSettings } from './media-providers';
+import { CONTROL, internal, removeChannelOverride, setChannelOverride } from './media-providers';
 import { openStudioStatus, pickStudioStatus } from './studio';
 import { target } from './targets';
 import { apiFetch, expectHydrated, signInAgain, type WebUser } from './web-session';
@@ -134,9 +134,8 @@ test('recover a failed video from Studio, honor retry limits, and queue the rest
   const page = await context.newPage();
   const user = await signInAgain(page, owner.email);
 
-  const before = await readSettings();
   try {
-    await writeSettings({ ...before, channels: { ...before.channels, [channelId]: { ingest: ['r2'], strategy: 'priority', order: ['r2'] } } });
+    await setChannelOverride(channelId, { ingest: ['r2'], strategy: 'priority', order: ['r2'] });
     const upload = (title: string) => ownData.createVideo(user, channelId, { title, isPublic: false, waitReady: false });
     const first = await upload('Evening reflections');
     const second = await upload('The Friday lesson');

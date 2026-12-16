@@ -19,7 +19,7 @@ import { apiFetch, createProfile, signUpOnWeb } from './web-session';
 import { grantCreatorTier } from './creator-tier';
 import { onLocalStack } from './builders';
 import { playFor, watchUrl } from './videos';
-import { CONTROL, MEDIA_HOST, createChannelInMenu, freshClip, readSettings, removeChannelOverride, writeSettings } from './media-providers';
+import { CONTROL, MEDIA_HOST, createChannelInMenu, freshClip, readSettings, removeChannelOverride, setChannelOverride, uniqueName } from './media-providers';
 
 test.use({ trace: 'off', video: 'off' });
 
@@ -35,15 +35,14 @@ test.describe('Media providers: an R2-only upload', () => {
       const user = await signUpOnWeb(page, 'rel-r2-only');
       await createProfile(user);
       await grantCreatorTier(user);
-      const channelId = await createChannelInMenu(page, user, `Release E2E R2 only ${Date.now().toString(36)}`);
-      const title = `Release E2E R2 only ${Date.now().toString(36)}`;
+      const channelId = await createChannelInMenu(page, user, uniqueName('Release E2E R2 only channel'));
+      const title = uniqueName('Release E2E R2 only');
 
-      const before = await readSettings();
       let videoId = '';
       const clip = freshClip(portrait ? 'e2e-sample-vertical.mp4' : undefined);
       try {
         // This channel only: uploads to R2 alone, played from R2 first
-        await writeSettings({ ...before, channels: { ...(before.channels ?? {}), [channelId]: { ingest: ['r2'], strategy: 'priority', order: ['r2', 'bunny'], note: 'e2e r2-only' } } });
+        await setChannelOverride(channelId, { ingest: ['r2'], strategy: 'priority', order: ['r2', 'bunny'], note: 'e2e r2-only' });
 
         await page.goto(`${target().web}/en/upload?channel=${encodeURIComponent(channelId)}`);
         await expect(page.getByTestId('upload-dropzone')).toBeVisible({ timeout: 30000 });
@@ -61,6 +60,10 @@ test.describe('Media providers: an R2-only upload', () => {
             return videoId;
           }, { message: 'the owner\'s channel list has the upload', timeout: 60000 })
           .not.toBe('');
+
+        // The rule the upload was made under was still in place (another worker's settings write
+        // dropped it once: run 49757207342)
+        expect((await readSettings()).channels?.[channelId], 'this spec\'s R2-only override is still set').toMatchObject({ ingest: ['r2'] });
 
         // Bunny never got a video for it
         const fakeBunny = (await (await fetch(`${CONTROL}/__fake/bunny/videos`)).json()) as Array<{ title: string }>;
