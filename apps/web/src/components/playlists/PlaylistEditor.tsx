@@ -18,7 +18,7 @@ import { PlaylistDuplicates } from '@/components/duplicates/PlaylistDuplicates';
  * Every failure shows a friendly message and goes to the error reporter.
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Link from '@/components/common/AppLink';
 import {
   DndContext,
@@ -121,8 +121,64 @@ interface RowProps {
   total: number;
   manual: boolean;
   busy: boolean;
-  onMove: (from: number, to: number) => void;
+  onMove: (from: number, to: number, focus: MoveFocus) => void;
   onRemove: (item: PlaylistManageItem) => void;
+}
+
+/** Which control of the moved row keeps the focus after a move. */
+type MoveFocus = 'up' | 'down' | 'handle';
+
+/**
+ * Puts the focus back on the moved row once it is in its new place. React
+ * moves the row's node, and a moved node loses the focus; at the top or the
+ * bottom the button pressed is disabled, so its partner (or the handle)
+ * takes it.
+ */
+function focusRow(id: string, focus: MoveFocus) {
+  const row = document.querySelector<HTMLElement>(`[data-testid="playlist-item"][data-video-id="${id.replace(/["\\]/g, '\\$&')}"]`);
+  if (!row) return;
+  const order: MoveFocus[] = focus === 'up' ? ['up', 'down', 'handle'] : focus === 'down' ? ['down', 'up', 'handle'] : ['handle'];
+  for (const which of order) {
+    const el = row.querySelector<HTMLButtonElement>(`[data-testid="playlist-item-${which}"]`);
+    if (el && !el.disabled) {
+      el.focus({ preventScroll: true });
+      return;
+    }
+  }
+}
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+/**
+ * FLIP: rows that change place slide from where they were instead of
+ * jumping (moves, automatic re-sorts, added videos landing in their sorted
+ * place). Skipped right after a drag (the row is already where it was
+ * dropped) and with reduced motion.
+ */
+function useRowFlip(list: React.RefObject<HTMLOListElement | null>, order: string, skip: React.RefObject<boolean>) {
+  const tops = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    const rows = [...el.querySelectorAll<HTMLElement>('[data-testid="playlist-item"]')];
+    const before = tops.current;
+    const animate = !skip.current && !prefersReducedMotion();
+    skip.current = false;
+    const next = new Map<string, number>();
+    for (const row of rows) {
+      const id = row.dataset.videoId ?? '';
+      const top = row.getBoundingClientRect().top;
+      next.set(id, top);
+      const was = before.get(id);
+      if (!animate || was === undefined || typeof row.animate !== 'function') continue;
+      const delta = was - top;
+      if (Math.abs(delta) < 1) continue;
+      row.animate([{ transform: `translateY(${delta}px)` }, { transform: 'translateY(0)' }], { duration: 180, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+    }
+    tops.current = next;
+  }, [list, order, skip]);
 }
 
 function PlaylistItemRow({ item, index, total, manual, busy, onMove, onRemove }: RowProps) {
@@ -138,8 +194,12 @@ function PlaylistItemRow({ item, index, total, manual, busy, onMove, onRemove }:
     event.preventDefault();
     const to = event.key === 'ArrowUp' ? index - 1 : index + 1;
     if (to < 0 || to >= total) return;
-    onMove(index, to);
-    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-testid="playlist-item"][data-video-id="${item.id.replace(/["\\]/g, '\\$&')}"] [data-testid="playlist-item-handle"]`)?.focus());
+    onMove(index, to, 'handle');
+  };
+  // While a save runs the controls refuse clicks but stay enabled: disabling
+  // a focused button drops the focus to the page
+  const guard = (run: () => void) => () => {
+    if (!busy) run();
   };
   return (
     <li
@@ -158,7 +218,6 @@ function PlaylistItemRow({ item, index, total, manual, busy, onMove, onRemove }:
           ref={setActivatorNodeRef}
           className="pl-handle flex-none"
           aria-label={fill(p.dragHandle, { title }, lang)}
-          disabled={busy}
           data-testid="playlist-item-handle"
           {...attributes}
           {...listeners}
@@ -177,7 +236,8 @@ function PlaylistItemRow({ item, index, total, manual, busy, onMove, onRemove }:
         {duration && <span className="pl-dur">{duration}</span>}
       </span>
       <span className="min-w-0 flex-1">
-        <span className={`line-clamp-2 text-sm font-medium ${TEXT}`}>{title}</span>
+        {/* The whole title, never clamped: a series differs only at its end («… المجلس العاشر») */}
+        <span className={`pl-title block text-sm font-medium ${TEXT}`} dir="auto" data-testid="playlist-item-title">{title}</span>
         {video ? (
           <span className="mt-1 flex flex-wrap gap-1">
             {video.isShort && <span className="bdg bdg-ok">{p.shortBadge}</span>}
@@ -189,18 +249,18 @@ function PlaylistItemRow({ item, index, total, manual, busy, onMove, onRemove }:
         )}
       </span>
       {/* Phones: the actions wrap onto their own line so the title keeps the row's width */}
-      <span className="flex w-full flex-none items-center justify-end sm:w-auto">
+      <span className="pl-acts flex w-full flex-none items-center justify-end sm:w-auto">
         {manual && (
           <>
-            <button type="button" className="b b-ghost b-icon" onClick={() => onMove(index, index - 1)} disabled={busy || index === 0} aria-label={fill(p.moveUpTitle, { title }, lang)} title={fill(p.moveUpTitle, { title }, lang)} data-testid="playlist-item-up">
+            <button type="button" className="b b-ghost b-icon" onClick={guard(() => onMove(index, index - 1, 'up'))} disabled={index === 0} aria-disabled={busy || undefined} aria-label={fill(p.moveUpTitle, { title }, lang)} title={fill(p.moveUpTitle, { title }, lang)} data-testid="playlist-item-up">
               <ArrowUp className="h-4 w-4" aria-hidden="true" />
             </button>
-            <button type="button" className="b b-ghost b-icon" onClick={() => onMove(index, index + 1)} disabled={busy || index === total - 1} aria-label={fill(p.moveDownTitle, { title }, lang)} title={fill(p.moveDownTitle, { title }, lang)} data-testid="playlist-item-down">
+            <button type="button" className="b b-ghost b-icon" onClick={guard(() => onMove(index, index + 1, 'down'))} disabled={index === total - 1} aria-disabled={busy || undefined} aria-label={fill(p.moveDownTitle, { title }, lang)} title={fill(p.moveDownTitle, { title }, lang)} data-testid="playlist-item-down">
               <ArrowDown className="h-4 w-4" aria-hidden="true" />
             </button>
           </>
         )}
-        <button type="button" className="b b-ghost b-icon text-[var(--fanous-color-error-text)]" onClick={() => onRemove(item)} disabled={busy} aria-label={fill(p.removeTitle, { title }, lang)} title={fill(p.removeTitle, { title }, lang)} data-testid="playlist-item-remove">
+        <button type="button" className="b b-ghost b-icon text-[var(--fanous-color-error-text)]" onClick={guard(() => onRemove(item))} aria-disabled={busy || undefined} aria-label={fill(p.removeTitle, { title }, lang)} title={fill(p.removeTitle, { title }, lang)} data-testid="playlist-item-remove">
           <Trash2 className="h-4 w-4" aria-hidden="true" />
         </button>
       </span>
@@ -228,10 +288,23 @@ export default function PlaylistEditor({ channelId, playlistId, initialJobId }: 
   const [adding, setAdding] = useState(false);
   const [notices, setNotices] = useState<Notice[]>(() => (initialJobId ? [{ key: `job-${initialJobId}`, outcome: queuedOutcome(initialJobId), videoIds: [], justCreated: true }] : []));
   const loadId = useRef(0);
+  // A reload after an edit runs in the background: the rows stay as they are
+  // (no dimming) until the answer replaces them in one update
+  const [reloading, setReloading] = useState(false);
+  const listRef = useRef<HTMLOListElement>(null);
+  const skipFlip = useRef(false);
+  const addButtonRef = useRef<HTMLButtonElement>(null);
+  const focusAddButton = useRef(false);
 
-  const load = useCallback(async (keepDetails = false) => {
+  /**
+   * Reloads the rows. `keepDetails` (a reload after an edit): the typed
+   * details stay, the rows are not dimmed, and `status` is shown in the same
+   * update as the new rows, so the list changes once.
+   */
+  const load = useCallback(async (keepDetails = false, status?: Status) => {
     const id = ++loadId.current;
-    setLoading(true);
+    if (keepDetails) setReloading(true);
+    else setLoading(true);
     try {
       const all: PlaylistManageItem[] = [];
       let offset: number | null = 0;
@@ -250,6 +323,7 @@ export default function PlaylistEditor({ channelId, playlistId, initialJobId }: 
       }
       setLoadError(null);
       setItems(all);
+      if (status !== undefined) setListStatus(status);
       if (latest) {
         setMeta(latest);
         if (!keepDetails) {
@@ -264,15 +338,44 @@ export default function PlaylistEditor({ channelId, playlistId, initialJobId }: 
       if (id !== loadId.current) return;
       setLoadError({ status: null, ref: reportError(error, { shown: true, extra: { step: 'playlist-editor-load', playlistId } }) });
     } finally {
-      if (id === loadId.current) setLoading(false);
+      if (id === loadId.current) {
+        setLoading(false);
+        setReloading(false);
+      }
     }
   }, [playlistId, channelId]);
+
+  /**
+   * Drops a reload still on its way: its rows were read before this edit and
+   * would put the old order (or a removed video) back. True when one was
+   * dropped, so the edit reloads once it is saved.
+   */
+  const dropPendingLoad = () => {
+    const pending = loading || reloading;
+    loadId.current += 1;
+    setLoading(false);
+    setReloading(false);
+    return pending;
+  };
 
   useEffect(() => {
     void load();
   }, [load]);
 
   const manual = meta?.sortMode !== 'auto';
+  useRowFlip(listRef, items.map((item) => item.id).join('\n'), skipFlip);
+
+  // The picker closed: the focus goes back to "Add videos" (its button had it)
+  useEffect(() => {
+    if (picking || !focusAddButton.current) return;
+    focusAddButton.current = false;
+    addButtonRef.current?.focus({ preventScroll: true });
+  }, [picking]);
+  const closePicker = () => {
+    focusAddButton.current = true;
+    setPicking(false);
+    setPicked([]);
+  };
   const inPlaylist = useMemo(() => new Set(items.map((item) => item.id)), [items]);
   const titleOf = (item: PlaylistManageItem) => (item.video ? localTitle(item.video, lang) : p.unavailable);
   const playlistTitle = meta ? playlistName(meta, lang) : '';
@@ -323,6 +426,7 @@ export default function PlaylistEditor({ channelId, playlistId, initialJobId }: 
     if (next.sortMode === previous.sortMode && next.sortField === previous.sortField && next.sortDirection === previous.sortDirection) return;
     setSavingSort(true);
     setListStatus(null);
+    dropPendingLoad();
     try {
       const answer = await savePlaylist(playlistId, { sortMode: next.sortMode, sortField: next.sortField, sortDirection: next.sortDirection }, { channelId });
       if (!answer.ok) {
@@ -330,8 +434,8 @@ export default function PlaylistEditor({ channelId, playlistId, initialJobId }: 
         setListStatus({ tone: 'error', message: p.sortFailed, ref: reportError(new Error('Changing the playlist order failed'), { shown: true, status: answer.status ?? undefined, extra: { step: 'playlist-sort-save', playlistId, sortMode: next.sortMode, sortField: next.sortField } }) });
         return;
       }
-      setListStatus({ tone: 'success', message: p.sortSaved });
-      await load(true);
+      // The new order, the mode's controls and "Order updated" arrive together
+      await load(true, { tone: 'success', message: p.sortSaved });
     } catch (error) {
       setDetails(previous);
       setListStatus({ tone: 'error', message: p.sortFailed, ref: reportError(error, { shown: true, extra: { step: 'playlist-sort-save', playlistId } }) });
@@ -340,8 +444,10 @@ export default function PlaylistEditor({ channelId, playlistId, initialJobId }: 
     }
   };
 
-  const saveOrder = async (next: PlaylistManageItem[], previous: PlaylistManageItem[]) => {
+  const saveOrder = async (next: PlaylistManageItem[], previous: PlaylistManageItem[], focus?: { id: string; on: MoveFocus }) => {
+    const hadPending = dropPendingLoad();
     setItems(next);
+    if (focus) requestAnimationFrame(() => focusRow(focus.id, focus.on));
     setBusy(true);
     // "Order saved" speaks for this save only: the last one's message must not stand while this
     // one is still being saved (#1116: it read as saved while the rows were still locked)
@@ -352,9 +458,11 @@ export default function PlaylistEditor({ channelId, playlistId, initialJobId }: 
         // The stored order wins (someone may have added a video meanwhile)
         const byId = new Map(next.map((item) => [item.id, item]));
         const stored = answer.data.videos.map((id, position) => ({ ...(byId.get(id) ?? { id, video: null }), position }));
-        setItems(stored);
+        // Same order as shown (the usual case): React keeps every row as it is
+        const same = stored.length === next.length && stored.every((item, i) => item.id === next[i].id);
+        if (!same) setItems(stored);
         setListStatus({ tone: 'success', message: p.orderSaved });
-        if (stored.some((item) => !byId.has(item.id))) void load(true);
+        if (hadPending || stored.some((item) => !byId.has(item.id))) void load(true);
         return;
       }
       setItems(previous);
@@ -371,9 +479,9 @@ export default function PlaylistEditor({ channelId, playlistId, initialJobId }: 
     }
   };
 
-  const move = (from: number, to: number) => {
+  const move = (from: number, to: number, focus?: MoveFocus) => {
     if (to < 0 || to >= items.length || from === to) return;
-    void saveOrder(arrayMove(items, from, to), items);
+    void saveOrder(arrayMove(items, from, to), items, focus ? { id: items[from].id, on: focus } : undefined);
   };
 
   const sensors = useSensors(
@@ -385,7 +493,10 @@ export default function PlaylistEditor({ channelId, playlistId, initialJobId }: 
     if (!over || active.id === over.id) return;
     const from = items.findIndex((item) => item.id === active.id);
     const to = items.findIndex((item) => item.id === over.id);
-    if (from >= 0 && to >= 0) move(from, to);
+    if (from < 0 || to < 0) return;
+    // dnd-kit already shows the row where it was dropped: no slide
+    skipFlip.current = true;
+    move(from, to, 'handle');
   };
 
   const positionOf = (id: string | number) => items.findIndex((item) => item.id === id) + 1;
@@ -411,6 +522,7 @@ export default function PlaylistEditor({ channelId, playlistId, initialJobId }: 
       testId: 'playlist-editor-remove-dialog',
     });
     if (!confirmed) return;
+    const hadPending = dropPendingLoad();
     setItems(items.filter((entry) => entry.id !== item.id));
     setBusy(true);
     try {
@@ -418,6 +530,7 @@ export default function PlaylistEditor({ channelId, playlistId, initialJobId }: 
       if (answer.ok) {
         if (cover === item.id) setCover(null);
         setListStatus({ tone: 'success', message: fill(p.removedOne, { title }, lang) });
+        if (hadPending) void load(true);
         return;
       }
       setItems(previous);
@@ -450,10 +563,7 @@ export default function PlaylistEditor({ channelId, playlistId, initialJobId }: 
     }
     setNotices((prev) => [{ key: `add-${Date.now()}`, outcome, videoIds }, ...prev]);
     setAdding(false);
-    if (outcome.kind === 'result') {
-      setPicked([]);
-      setPicking(false);
-    }
+    if (outcome.kind === 'result') closePicker();
   };
 
   // ── Render ────────────────────────────────────────────────────────────
@@ -556,7 +666,7 @@ export default function PlaylistEditor({ channelId, playlistId, initialJobId }: 
               <span className={`ms-2 text-sm font-normal ${MUTED}`} data-testid="playlist-item-count">{formatVideoCount(items.length, lang)}</span>
             </h2>
             {!picking && !personal && (
-              <button type="button" className="b b-primary b-sm" onClick={() => setPicking(true)} data-testid="playlist-add-videos">
+              <button type="button" ref={addButtonRef} className="b b-primary b-sm" onClick={() => setPicking(true)} data-testid="playlist-add-videos">
                 <ListPlus className="h-4 w-4" aria-hidden="true" />
                 {p.addVideos}
               </button>
@@ -588,13 +698,13 @@ export default function PlaylistEditor({ channelId, playlistId, initialJobId }: 
             <div className="pl-tray space-y-3 rounded-[var(--r-lg)] p-4" data-testid="playlist-add-panel">
               <div className="flex items-center justify-between gap-2">
                 <h3 className={`font-semibold ${TEXT}`}>{p.pickerTitle}</h3>
-                <button type="button" className="b b-ghost b-icon" onClick={() => { setPicking(false); setPicked([]); }} aria-label={t.playlist.upload.cancel}>
+                <button type="button" className="b b-ghost b-icon" onClick={closePicker} aria-label={t.playlist.upload.cancel}>
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
               <VideoPicker channelId={channelId} selected={picked} onChange={setPicked} excludeIds={inPlaylist} idPrefix="playlist-add" suggestions={{ playlistId }} />
               <div className="flex flex-wrap justify-end gap-2">
-                <button type="button" className="b b-secondary" onClick={() => { setPicking(false); setPicked([]); }} disabled={adding}>{t.playlist.upload.cancel}</button>
+                <button type="button" className="b b-secondary" onClick={closePicker} disabled={adding}>{t.playlist.upload.cancel}</button>
                 <button type="button" className="b b-primary" onClick={() => void addPicked()} disabled={adding || picked.length === 0} data-testid="playlist-add-submit">
                   {adding ? p.adding : picked.length > 0 ? counted(picked.length, p.addSelectedOne, p.addSelectedOther, {}, lang) : p.addVideos}
                 </button>
@@ -602,7 +712,10 @@ export default function PlaylistEditor({ channelId, playlistId, initialJobId }: 
             </div>
           )}
 
-          <StatusLine status={listStatus} />
+          {/* Its space is kept while it is empty: the rows below never jump when a save starts or ends */}
+          <div className="pl-status-slot" data-testid="playlist-list-status">
+            <StatusLine status={listStatus} />
+          </div>
 
           {items.length === 0 ? (
             <div className="empty">
@@ -619,7 +732,7 @@ export default function PlaylistEditor({ channelId, playlistId, initialJobId }: 
                 accessibility={{ announcements, screenReaderInstructions: { draggable: p.reorderHint } }}
               >
                 <SortableContext items={items.map((item) => item.id)} strategy={verticalListSortingStrategy}>
-                  <ol className={`space-y-1 ${loading ? 'opacity-70' : ''}`} aria-busy={loading || busy} data-testid="playlist-items">
+                  <ol ref={listRef} className={`space-y-1 ${loading ? 'opacity-70' : ''}`} aria-busy={loading || reloading || busy} data-testid="playlist-items">
                     {items.map((item, index) => (
                       <PlaylistItemRow key={item.id} item={item} index={index} total={items.length} manual={manual} busy={busy || savingSort} onMove={move} onRemove={(entry) => void remove(entry)} />
                     ))}

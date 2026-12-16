@@ -12,7 +12,7 @@ import Queue, { MessageType } from "../../lib/queue";
 import { AuthenticatedRoute, AppContext } from "../../base";
 import { PLAYLIST_DESCRIPTION_MAX, PLAYLIST_TITLE_MAX, isSameVideoSet, playlistVisibilityFlags } from "../../lib/playlists";
 import { canManagePlaylist } from "../../lib/playlistBulk";
-import { loadPlaylistVideos, orderOf, persistAutoOrder } from "../../lib/playlistOrder";
+import { isOrderStale, loadPlaylistVideos, markOrderRefreshed, orderOf, persistAutoOrder } from "../../lib/playlistOrder";
 import { normalizePlaylistLocalized, playlistSortOf } from "@al-ummah/shared-types";
 
 export class PlaylistUpdate extends AuthenticatedRoute {
@@ -170,8 +170,11 @@ export class PlaylistUpdate extends AuthenticatedRoute {
             else if (coverVideoId) fresh.coverVideoId = coverVideoId;
             if (sortChange) {
                 if (target.sortMode === 'auto') fresh.videos = orderOf(fresh, known, target);
-                else if (freshBefore.sortMode === 'auto') fresh.videos = orderOf(fresh, known, freshBefore);
-                if (target.sortMode === 'auto') fresh.orderRefreshedAt = new Date().toISOString();
+                // Automatic → manual starts from the order the editor shows: the
+                // stored order while it is current (what every read serves), a
+                // fresh sort only when a read would have re-sorted it too
+                else if (freshBefore.sortMode === 'auto' && isOrderStale(fresh)) fresh.videos = orderOf(fresh, known, freshBefore);
+                if (target.sortMode === 'auto') markOrderRefreshed(fresh);
                 fresh.sortMode = target.sortMode;
                 fresh.sortField = target.sortField;
                 fresh.sortDirection = target.sortDirection;

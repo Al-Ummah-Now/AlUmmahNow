@@ -17,6 +17,19 @@ import type { PlaylistType, VideoType } from './playlists';
 /** How long a stored automatic order is used before a read re-sorts it. */
 export const ORDER_REFRESH_MS = 10 * 60 * 1000;
 
+/**
+ * The sort rules' version. A stored automatic order made with older rules
+ * is stale at once, so the next read re-sorts it (2: titles read number
+ * words, «المجلس الثاني» before «المجلس العاشر», 2026-12-16).
+ */
+export const ORDER_VERSION = 2;
+
+/** Marks a playlist's stored automatic order as sorted now, with today's rules. */
+export function markOrderRefreshed(playlist: { orderRefreshedAt?: string; orderVersion?: number }, at = new Date().toISOString()): void {
+	playlist.orderRefreshedAt = at;
+	playlist.orderVersion = ORDER_VERSION;
+}
+
 /** Object reads run at once. */
 const READ_CONCURRENCY = 25;
 
@@ -51,7 +64,8 @@ export function orderOf(playlist: Pick<PlaylistType, 'videos'> & { videoAddedAt?
 }
 
 /** Whether an automatic order is due for a re-sort from fresh video data. */
-export function isOrderStale(playlist: { orderRefreshedAt?: string }, now = Date.now()): boolean {
+export function isOrderStale(playlist: { orderRefreshedAt?: string; orderVersion?: number }, now = Date.now()): boolean {
+	if ((playlist.orderVersion ?? 1) < ORDER_VERSION) return true;
 	const at = playlist.orderRefreshedAt ? Date.parse(playlist.orderRefreshedAt) : NaN;
 	return !Number.isFinite(at) || now - at >= ORDER_REFRESH_MS;
 }
@@ -89,7 +103,7 @@ export async function persistAutoOrder(env: { playlists: R2Bucket; videos: R2Buc
 		// Unchanged and refreshed recently: nothing to write
 		if (sameOrder(next, fresh.videos || []) && !isOrderStale(fresh)) return false;
 		fresh.videos = next;
-		fresh.orderRefreshedAt = new Date().toISOString();
+		markOrderRefreshed(fresh);
 		return true;
 	});
 	return stored ? stored.videos || [] : null;

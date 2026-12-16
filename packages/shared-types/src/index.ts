@@ -99,6 +99,7 @@ export * from './i18n-studio';
 export * from './i18n-live';
 export * from './bulk-rename';
 export * from './bulk-order';
+export * from './natural-title';
 export * from './i18n-community-guidelines';
 export * from './i18n-contact';
 export * from './i18n-human-check';

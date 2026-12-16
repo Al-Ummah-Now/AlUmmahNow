@@ -189,7 +189,7 @@ function Row({ video, index, total, manual, removable, disabled, testId, onMove,
           <Film className="h-5 w-5" aria-hidden="true" />
         )}
       </span>
-      <span className={`order-last min-w-0 basis-full line-clamp-2 text-sm font-medium @md:order-none @md:basis-auto @md:flex-1 ${TEXT}`} dir="auto" data-testid={`${testId}-title`}>{title}</span>
+      <span className={`order-last min-w-0 basis-full pl-title text-sm font-medium @md:order-none @md:basis-auto @md:flex-1 ${TEXT}`} dir="auto" data-testid={`${testId}-title`}>{title}</span>
       <span className="ms-auto flex flex-none items-center">
         {manual && (
           <>

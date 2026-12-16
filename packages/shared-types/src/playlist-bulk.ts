@@ -5,6 +5,7 @@
  * Shared so the web pages and the API agree on the caps and on the answer
  * the web turns into a friendly notice.
  */
+import { compareTitleKeys, naturalTitleKey } from './natural-title.ts';
 
 /** Ids one request adds inline. Above it the add runs as a queued job. */
 export const PLAYLIST_BULK_SYNC_MAX = 200;
@@ -152,13 +153,13 @@ export interface PlaylistSortVideo {
   duration?: number | null;
 }
 
-/**
- * Arabic and English titles in one list, the same for every viewer (the
- * server sorts once): Arabic script first, then Latin (the ar collation),
- * base letters only (case and diacritics ignored), numbers by value
- * ("Part 2" before "Part 10").
+/*
+ * Titles compare as natural keys (natural-title.ts): Arabic and English
+ * titles in one list, the same for every viewer (the server sorts once):
+ * Arabic script first, then Latin, base letters only, numbers by value
+ * whether written as digits or words ("Part 2" before "Part 10",
+ * «الثاني» before «العاشر»).
  */
-const TITLE_COLLATOR = new Intl.Collator(['ar', 'en'], { sensitivity: 'base', numeric: true, ignorePunctuation: true });
 
 /** Before any real date: undated adds sort as the oldest. */
 const UNDATED_ADD_BASE = -1e15;
@@ -176,7 +177,7 @@ function sortKey(field: PlaylistSortField, video: PlaylistSortVideo | null | und
       return Number.isFinite(ms) ? ms : null;
     }
     case 'title':
-      return video?.title?.trim() ? video.title.trim() : null;
+      return video?.title?.trim() ? naturalTitleKey(video.title.trim()) : null;
     case 'views':
       return typeof video?.views === 'number' && Number.isFinite(video.views) ? video.views : video ? 0 : null;
     case 'duration':
@@ -207,7 +208,7 @@ export function sortPlaylistVideoIds(
       return a.key === null ? 1 : -1;
     }
     const diff = typeof a.key === 'string' && typeof b.key === 'string'
-      ? TITLE_COLLATOR.compare(a.key, b.key)
+      ? compareTitleKeys(a.key, b.key, 'mixed')
       : (a.key as number) - (b.key as number);
     return diff !== 0 ? sign * diff : a.index - b.index;
   });

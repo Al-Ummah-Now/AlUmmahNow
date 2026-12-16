@@ -1,6 +1,6 @@
 import { playlistSortOf } from '@al-ummah/shared-types';
 import { isSystemPlaylist, type WatchLaterPlaylist } from '../library';
-import { loadPlaylistVideos, orderOf } from '../playlistOrder';
+import { loadPlaylistVideos, markOrderRefreshed, orderOf } from '../playlistOrder';
 import R2Repository from '../r2Repo';
 
 interface TransferEnv {
@@ -37,7 +37,7 @@ function writeFields(playlist: WatchLaterPlaylist, state: PlaylistState) {
   if (state.coverVideoId) playlist.coverVideoId = state.coverVideoId;
   else delete playlist.coverVideoId;
   playlist.dateModified = new Date().toISOString();
-  if (playlistSortOf(playlist).sortMode === 'auto') playlist.orderRefreshedAt = playlist.dateModified;
+  if (playlistSortOf(playlist).sortMode === 'auto') markOrderRefreshed(playlist, playlist.dateModified);
 }
 
 interface JournalRow { before_json: string; after_json: string }
