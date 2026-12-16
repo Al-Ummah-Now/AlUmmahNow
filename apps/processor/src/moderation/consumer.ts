@@ -5,10 +5,14 @@
  * Fail safe: an AI failure never touches the content. Transient errors are retried by
  * the queue; on the last attempt the error is logged and the message acked. Live chat
  * persists signals only for policy matches or scores eligible for a creator-configured hold.
+ *
+ * Enforced hide (spec M2): spam, and charity scams from low-trust authors (./trust.ts), on video comments
+ * and live chat. The decision is recorded as an AI action (category, score), then the hide is queued on
+ * the videos queue (./auto-hide.ts) and applied as a reviewer's Hide is, so Restore undoes it.
  */
 import type { Logger } from '@al-ummah/logger';
-import type { D1Database, ModerationScanPayload } from '@al-ummah/shared-types';
-import { DEFAULT_LIVE_CHAT_SHARE, MODERATION_MAX_TEXT, MODERATION_SURFACES } from '@al-ummah/shared-types';
+import type { D1Database, ModerationCategoryPolicy, ModerationScanPayload } from '@al-ummah/shared-types';
+import { AI_AUTO_HIDE_SURFACES, DEFAULT_LIVE_CHAT_SHARE, MODERATION_MAX_TEXT, MODERATION_SURFACES } from '@al-ummah/shared-types';
 import { AiBinding, AiContext, runExtensions, runGuard, translateToEnglish } from './ai';
 import { loadConfig, PROMPT_VERSION } from './config';
 import { decide } from './decide';
@@ -17,8 +21,10 @@ import { MODELS } from './pricing';
 import { writeSignal } from './store';
 import { arabicLetterCount, detectLanguage, latinLetterCount, normalizeText } from './text';
 import { estimateScanNeurons, reserveBudget, settleBudget } from './budget';
+import { queueAutoHide, type AutoHideEnv } from './auto-hide';
+import { authorIsLowTrust, type TrustEnv } from './trust';
 
-export interface ModerationConsumerEnv extends LiveChatHoldEnv {
+export interface ModerationConsumerEnv extends LiveChatHoldEnv, Omit<AutoHideEnv, 'REPORTS_DB' | 'INTERNAL_API_KEY'>, TrustEnv {
   REPORTS_DB: D1Database;
   AI?: AiBinding | undefined;
   AI_MODERATION_ENABLED?: string | undefined;
@@ -133,9 +139,16 @@ export async function handleModerationScan(
 
   await settle(ctx.spent);
 
-  // Trust score arrives with story 28.2; until then nobody is "low trust", so charity_scam can only flag.
-  const result = decide(scores, config.policies, { lowTrust: false, autoHideAvailable: false });
-  const level = chat && payload.parentId ? holdLevel(scores, config.policies) : null;
+  // The author's trust is read only when it decides something: a charity scam that would be hidden.
+  const scam: ModerationCategoryPolicy | undefined = config.policies.charity_scam;
+  const scamHide = !!scam && scam.enabled && scam.action === 'hide' && (scores.charity_scam ?? 0) >= scam.threshold;
+  const lowTrust = scamHide
+    ? await authorIsLowTrust(env, payload, now, (error) => logger.warn('[Moderation] Author trust unreadable, treated as not low trust', { subjectId: payload.subjectId, error: error instanceof Error ? error.message : String(error) }))
+    : false;
+  const autoHideAvailable = (AI_AUTO_HIDE_SURFACES as readonly string[]).includes(payload.surface) && !!payload.parentId;
+  const result = decide(scores, config.policies, { lowTrust, autoHideAvailable });
+  // An enforced hide takes the message off screen for everyone; no creator-configured hold on top of it
+  const level = chat && payload.parentId && result.decision !== 'hide' ? holdLevel(scores, config.policies) : null;
   // Keep an audit signal for strict hold candidates even below the policy's flag threshold.
   const signalId = !chat || result.decision !== 'none' || level
     ? await writeSignal(
@@ -155,6 +168,15 @@ export async function handleModerationScan(
         now
       )
     : undefined;
+  let autoHide: string | undefined;
+  if (result.decision === 'hide' && signalId) {
+    autoHide = await queueAutoHide(
+      env as AutoHideEnv,
+      { signalId, surface: payload.surface as 'video_comment' | 'live_chat', subjectId: payload.subjectId, parentId: payload.parentId! },
+      logger,
+      now
+    );
+  }
   // The signal stays available for review if a hold fails.
   if (level) {
     try {
@@ -173,6 +195,8 @@ export async function handleModerationScan(
     topScore: result.topScore,
     neurons: Math.round(ctx.spent * 1000) / 1000,
     signalId,
+    lowTrust,
+    autoHide,
   });
   return { status: 'done', ...(signalId ? { signalId } : {}), decision: result.decision };
 }

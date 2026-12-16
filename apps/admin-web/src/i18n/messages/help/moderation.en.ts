@@ -71,7 +71,7 @@ const moderation = {
     'ai-review': {
       label: 'Your review',
       tip: 'Say whether the AI was right, and hide or restore the comment if needed. Hiding can always be undone.',
-      body: 'Agreeing or disagreeing records your judgement on the signal, with your note, in its audit trail. Hiding keeps the comment stored, so it can be restored. Hide and restore work on video comments.',
+      body: 'Agreeing or disagreeing records your judgement on the signal, with your note, in its audit trail. Hiding keeps the comment stored, so it can be restored, including what the AI hid by itself. Hide and restore work on video comments and live chat messages.',
     },
     'ai-caps': {
       label: 'AI moderation switches and budget',
@@ -81,7 +81,17 @@ const moderation = {
     'ai-policies': {
       label: 'Categories',
       tip: 'For each category: whether it is on, the score that counts as a hit, and what happens on a hit.',
-      body: 'Each category has a mode, a threshold from {#0} to {#1} and an action. Shadow only records what would have happened. Enforcing modes act on the content, so check a category in shadow mode before you enforce it.',
+      body: 'The categories are in three groups: Safety (the Llama Guard categories S1 to S14), Community (hate, extremism, harassment, health misinformation and other platform categories) and Spam and scams. Each group’s header sums it up: how many categories are on, their mode and their action; open a group to change its categories one by one, or set the mode, action or on/off for the whole group at once. Each category has a mode, a threshold from {#0} to {#1} and an action. Shadow only records what would have happened; Enforce acts. Only spam and charity scams can be hidden automatically: the AI never deletes, and every other category always goes to a person for review. A charity scam is hidden only when its author is not a member of the channel and is new or has no approved comments yet. Hidden items stay stored and can be restored from the signals list. Check a category in shadow mode before you enforce it.',
+    },
+    'ai-policy-changed': {
+      label: 'Changed',
+      tip: 'This category has a value that differs from its default. Reset puts the default back.',
+      body: 'A category marked Changed has an on/off, mode, threshold or action that is not the seed default. The default is shown under the changed value; Reset brings all of them back (save to keep it).',
+    },
+    'ai-auto-hidden': {
+      label: 'Hidden by AI',
+      tip: 'The AI hid this item automatically as spam or a charity scam. Restore shows it again.',
+      body: 'In Enforce mode, spam and charity scams above their threshold are hidden on video comments and live chat messages, the same way a reviewer hides them. The item stays stored and the signal waits for review; Restore shows it again and records who restored it.',
     },
     'review-queue': {
       label: 'Review queue',

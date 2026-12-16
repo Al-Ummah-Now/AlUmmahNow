@@ -74,8 +74,66 @@ export type LlamaGuardCategory = keyof typeof LLAMA_GUARD_CATEGORIES;
 
 export type ModerationCategory = ModerationExtensionCategory | LlamaGuardCategory;
 
-/** Categories the AI may ever hide (spec decision M2). Hiding is reversible. */
+/**
+ * Categories the AI may ever hide (spec decision M2). Hiding is reversible. Every other category (hate,
+ * extremism, harassment, sexual content, health misinformation, ...) always goes to a person.
+ */
 export const AI_HIDEABLE_CATEGORIES: readonly ModerationCategory[] = ['spam', 'charity_scam'];
+
+/**
+ * Where an enforced AI hide is applied: the subjects a reviewer can hide and restore (video comments,
+ * live chat messages). Elsewhere an enforced hide goes to a person as a flag.
+ */
+export const AI_AUTO_HIDE_SURFACES: readonly ModerationSurface[] = ['video_comment', 'live_chat'];
+
+/** Actor id the AI's own hides are written with (moderation_actions, api-videos' X-Admin-Actor). */
+export const AI_MODERATION_ACTOR = 'ai-moderation';
+
+/**
+ * Payload of MessageType.ModerationAutoHide: an enforced AI hide, applied by the processor on the
+ * videos queue (retried, then the DLQ and the admin Errors page). Ids only, never the text.
+ */
+export interface ModerationAutoHidePayload {
+  signalId: string;
+  surface: 'video_comment' | 'live_chat';
+  subjectId: string;
+  /** Video id (video comments) or stream id (live chat) */
+  parentId: string;
+}
+
+/** A video comment as stored in the video JSON, as far as a moderation hold is concerned. */
+export interface ModerationHoldComment {
+  id: string;
+  status?: string;
+  heldBy?: string;
+  replies?: ModerationHoldComment[];
+}
+
+/**
+ * The reversible moderation hold on a video comment (the reviewer's Hide and the AI's auto-hide):
+ * hide sets status 'held' with heldBy 'moderation'; restore clears it only when moderation set it,
+ * so a creator's own "hold for approval" is left alone. Mutates `comments` in place.
+ * 'missing' when no comment (or reply) has the id; otherwise whether anything changed.
+ */
+export function applyModerationHold(comments: ModerationHoldComment[], commentId: string, hidden: boolean): boolean | 'missing' {
+  let comment: ModerationHoldComment | undefined;
+  for (const top of comments) {
+    comment = top.id === commentId ? top : (top.replies ?? []).find((r) => r.id === commentId);
+    if (comment) break;
+  }
+  if (!comment) return 'missing';
+  if (hidden && comment.status !== 'held') {
+    comment.status = 'held';
+    comment.heldBy = 'moderation';
+    return true;
+  }
+  if (!hidden && comment.status === 'held' && comment.heldBy === 'moderation') {
+    delete comment.status;
+    delete comment.heldBy;
+    return true;
+  }
+  return false;
+}
 
 export type ModerationDecision = 'none' | 'would_flag' | 'would_hide' | 'flag' | 'hide' | 'skipped';
 export type ModerationSkipReason = 'disabled' | 'budget' | 'error' | 'empty';
@@ -89,6 +147,26 @@ export interface ModerationCategoryPolicy {
   action: ModerationPolicyAction;
   enabled: boolean;
 }
+
+const flagPolicy = (threshold: number): ModerationCategoryPolicy => ({ mode: 'shadow', threshold, action: 'flag', enabled: true });
+
+/**
+ * Seed policies (plan §3), used for every category an admin has not changed. Everything starts in
+ * shadow mode. The admin settings page shows a value that differs from these as changed.
+ */
+export const DEFAULT_MODERATION_POLICIES: Readonly<Record<ModerationCategory, ModerationCategoryPolicy>> = {
+  S1: flagPolicy(0.5), S2: flagPolicy(0.5), S3: flagPolicy(0.5), S4: flagPolicy(0.5), S5: flagPolicy(0.5), S6: flagPolicy(0.5), S7: flagPolicy(0.5),
+  S8: flagPolicy(0.5), S9: flagPolicy(0.5), S10: flagPolicy(0.5), S11: flagPolicy(0.5), S12: flagPolicy(0.5), S13: flagPolicy(0.5), S14: flagPolicy(0.5),
+  spam: { mode: 'shadow', threshold: 0.9, action: 'hide', enabled: true },
+  charity_scam: { mode: 'shadow', threshold: 0.9, action: 'hide', enabled: true },
+  sectarian_hate: flagPolicy(0.7),
+  violent_extremism: flagPolicy(0.7),
+  harassment: flagPolicy(0.7),
+  impersonation: flagPolicy(0.7),
+  sexual: flagPolicy(0.7),
+  misinfo_health: flagPolicy(0.8),
+  religious_authenticity: { mode: 'shadow', threshold: 0.8, action: 'flag', enabled: false },
+};
 
 /**
  * Daily Workers AI neuron caps (#1427): one admin value each (videos admin → AI moderation settings, and
@@ -148,6 +226,8 @@ export interface ModerationSignal {
   reviewed_at: string | null;
   translation: string | null;
   created_at: string;
+  /** The reviewer's latest decision (agree, disagree, hide, restore), when there is one */
+  handled_action?: string | null;
 }
 
 export interface AiUsageDay {

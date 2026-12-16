@@ -141,6 +141,9 @@ export enum MessageType {
   VideoReviewAppeal = 233,
   // Pre-publication review of images (VR16; payload: ImageReviewScanPayload): posts, avatars, banners, profile pictures.
   ImageReviewScan = 234,
+  // An enforced AI hide of spam or a charity scam (payload: ModerationAutoHidePayload, ai-moderation.ts):
+  // queued by the moderation consumer on the videos queue, applied by the processor (retry, then the DLQ).
+  ModerationAutoHide = 235,
 
   // Admin content job (api-videos lib/admin/jobs.ts), on the admin-jobs queue. Payload: { jobId }.
   AdminJob = 240,

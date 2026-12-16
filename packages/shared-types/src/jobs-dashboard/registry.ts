@@ -148,6 +148,7 @@ export const MESSAGE_PIPELINES: Readonly<Record<keyof typeof MessageType, JobPip
   VideoReviewScan: 'review',
   VideoReviewAppeal: 'review',
   ImageReviewScan: 'review',
+  ModerationAutoHide: 'review',
   AdminJob: 'admin',
   ReviewAlert: 'review',
   ContactDataErase: 'admin',

@@ -18,7 +18,7 @@ import {
   type ModerationCategoryPolicy,
   type ModerationSignal,
 } from '@al-ummah/shared-types';
-import { DEFAULT_MODERATION_DAILY_NEURON_CAP, isInternalVideoKey, neuronCapProblem, storedNeuronCap } from '@al-ummah/shared-types';
+import { applyModerationHold, DEFAULT_MODERATION_DAILY_NEURON_CAP, isInternalVideoKey, neuronCapProblem, storedNeuronCap } from '@al-ummah/shared-types';
 
 export interface D1StatementLike {
   bind(...values: unknown[]): D1StatementLike;
@@ -272,20 +272,11 @@ export async function setCommentHidden(
   } else {
     if (isInternalVideoKey(row.parent_id)) return { ok: false, error: 'subject_missing' };
     const result = await updateJson<{ comments?: StoredComment[] } & Record<string, unknown>>(videos, row.parent_id!, (video) => {
-      changed = false;
-      const comment = video ? findComment(video.comments ?? [], row.subject_id) : null;
-      missing = !video || !comment;
-      if (!video || !comment) return undefined;
-      if (hidden && comment.status !== 'held') {
-        comment.status = 'held';
-        comment.heldBy = 'moderation';
-        changed = true;
-      } else if (!hidden && comment.status === 'held' && comment.heldBy === 'moderation') {
-        delete comment.status;
-        delete comment.heldBy;
-        changed = true;
-      }
-      return changed ? video : undefined;
+      // The same hold the processor's AI auto-hide applies (shared-types applyModerationHold)
+      const outcome = video ? applyModerationHold(video.comments ?? [], row.subject_id, hidden) : 'missing';
+      missing = outcome === 'missing';
+      changed = outcome === true;
+      return changed ? video! : undefined;
     });
     if (missing || !result) return { ok: false, error: 'subject_missing' };
   }

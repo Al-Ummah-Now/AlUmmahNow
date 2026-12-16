@@ -5,7 +5,8 @@
  *  - AI never deletes. The strongest outcome is `hide`, which is reversible.
  *  - `hide` only for AI_HIDEABLE_CATEGORIES (spam, charity_scam); charity_scam also needs a low-trust author.
  *  - shadow mode records `would_*` and takes no action.
- *  - while automatic hide is not available (Phase A), an enforced hide becomes `flag` (human review).
+ *  - where automatic hide is not available (a surface a reviewer cannot hide and restore: posts, post
+ *    comments, video titles), an enforced hide becomes `flag` (human review).
  */
 import type { ModerationCategory, ModerationCategoryPolicy, ModerationDecision } from '@al-ummah/shared-types';
 import { AI_HIDEABLE_CATEGORIES } from '@al-ummah/shared-types';
@@ -32,7 +33,9 @@ const DEFAULT_SEVERITY = 30;
 const ESCALATE = new Set(['S4', 'violent_extremism']);
 
 export interface DecisionContext {
+  /** The author is low trust (./trust.ts); charity_scam hides only then. */
   lowTrust: boolean;
+  /** The subject can be hidden and restored (shared-types AI_AUTO_HIDE_SURFACES). */
   autoHideAvailable: boolean;
 }
 
@@ -75,7 +78,7 @@ export function decide(
     }
     if (action === 'hide' && policy.mode === 'enforce' && !ctx.autoHideAvailable) {
       action = 'flag';
-      note = 'automatic hide not enabled yet; sent to human review';
+      note = 'automatic hide is not available for this kind of content; sent to human review';
     }
     if (ESCALATE.has(category)) escalate = true;
 
