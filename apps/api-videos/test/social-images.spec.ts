@@ -20,6 +20,8 @@ import { writeCredentials, type SocialEnv } from '../src/lib/social/platform';
 const KEK = `1:${Buffer.alloc(32, 7).toString('base64')}`;
 const WEB = 'https://videos.example.test';
 const CARDS = 'https://cards.example.test';
+/** A card image request: compared by origin, not by prefix */
+const isCard = (url: string) => new URL(url).origin === CARDS;
 const TG = 'https://api.telegram.org/bot123:abc';
 
 interface Call {
@@ -210,7 +212,7 @@ describe('Telegram: albums', () => {
 		t = makeEnv(cardsPost(3));
 		await telegram();
 		const { deliveryId } = await plannedPost(t.env, t.queue, 'telegram');
-		const net = fakeFetch((c) => (c.url.startsWith(CARDS) ? png() : c.url === `${TG}/sendMediaGroup` ? json({ ok: true, result: [msg(70), msg(71), msg(72)] }) : json({ ok: false }, 599)));
+		const net = fakeFetch((c) => (isCard(c.url) ? png() : c.url === `${TG}/sendMediaGroup` ? json({ ok: true, result: [msg(70), msg(71), msg(72)] }) : json({ ok: false }, 599)));
 		assert.deepEqual(await attemptPost(t.env, deliveryId, net.f), { outcome: 'sent' });
 		const sends = net.calls.filter((c) => c.url.startsWith(TG));
 		assert.equal(sends.length, 1);
@@ -223,7 +225,7 @@ describe('Telegram: albums', () => {
 		assert.equal(media[1]!.caption, undefined);
 		assert.deepEqual(uploads(form), ['image-1.png', 'image-2.png', 'image-3.png']);
 		// The cards were fetched in order
-		assert.deepEqual(net.calls.filter((c) => c.url.startsWith(CARDS)).map((c) => c.url), [cardUrl(1), cardUrl(2), cardUrl(3)]);
+		assert.deepEqual(net.calls.filter((c) => isCard(c.url)).map((c) => c.url), [cardUrl(1), cardUrl(2), cardUrl(3)]);
 		const d = (await readDelivery(t.env, deliveryId))!;
 		assert.equal(d.status, 'sent');
 		assert.equal(d.remote_url, 'https://t.me/noorchan/70');
@@ -233,7 +235,7 @@ describe('Telegram: albums', () => {
 		t = makeEnv(cardsPost(1));
 		await telegram();
 		const { deliveryId } = await plannedPost(t.env, t.queue, 'telegram');
-		const net = fakeFetch((c) => (c.url.startsWith(CARDS) ? png() : c.url === `${TG}/sendPhoto` ? json({ ok: true, result: msg(9) }) : json({ ok: false }, 599)));
+		const net = fakeFetch((c) => (isCard(c.url) ? png() : c.url === `${TG}/sendPhoto` ? json({ ok: true, result: msg(9) }) : json({ ok: false }, 599)));
 		assert.deepEqual(await attemptPost(t.env, deliveryId, net.f), { outcome: 'sent' });
 		const form = net.calls.find((c) => c.url === `${TG}/sendPhoto`)!.form!;
 		assert.deepEqual(uploads(form), ['image-1.png']);
@@ -246,7 +248,7 @@ describe('Telegram: albums', () => {
 		const { deliveryId } = await plannedPost(t.env, t.queue, 'telegram');
 		let next = 100;
 		const net = fakeFetch((c) => {
-			if (c.url.startsWith(CARDS)) return png();
+			if (isCard(c.url)) return png();
 			if (c.url === `${TG}/sendMediaGroup`) {
 				const n = JSON.parse(String(c.form!.get('media'))).length as number;
 				const first = next;
@@ -276,7 +278,7 @@ describe('Telegram: albums', () => {
 		const { deliveryId } = await plannedPost(t.env, t.queue, 'telegram');
 		let albums = 0;
 		const limited = fakeFetch((c) => {
-			if (c.url.startsWith(CARDS)) return png();
+			if (isCard(c.url)) return png();
 			if (c.url === `${TG}/sendMediaGroup`) {
 				albums++;
 				return albums === 1 ? json({ ok: true, result: [msg(1), msg(2)] }) : json({ ok: false, error_code: 429, description: 'Too Many Requests: retry after 31', parameters: { retry_after: 31 } }, 429);
@@ -291,13 +293,13 @@ describe('Telegram: albums', () => {
 		assert.equal(failed.status, 'failed');
 		assert.deepEqual(JSON.parse(failed.progress!), { parts: [{ id: '1', url: 'https://t.me/noorchan/1' }] });
 
-		const ok = fakeFetch((c) => (c.url.startsWith(CARDS) ? png() : c.url === `${TG}/sendMediaGroup` ? json({ ok: true, result: [msg(7), msg(8)] }) : json({ ok: false }, 599)));
+		const ok = fakeFetch((c) => (isCard(c.url) ? png() : c.url === `${TG}/sendMediaGroup` ? json({ ok: true, result: [msg(7), msg(8)] }) : json({ ok: false }, 599)));
 		assert.deepEqual(await attemptPost(t.env, deliveryId, ok.f), { outcome: 'sent' });
 		const sent = ok.calls.filter((c) => c.url === `${TG}/sendMediaGroup`);
 		assert.equal(sent.length, 1, 'only the second album');
 		assert.deepEqual(uploads(sent[0]!.form), ['image-7.png', 'image-8.png', 'image-9.png', 'image-10.png', 'image-11.png', 'image-12.png']);
 		// Only the second album's cards were downloaded again
-		assert.deepEqual(ok.calls.filter((c) => c.url.startsWith(CARDS)).map((c) => c.url), [7, 8, 9, 10, 11, 12].map(cardUrl));
+		assert.deepEqual(ok.calls.filter((c) => isCard(c.url)).map((c) => c.url), [7, 8, 9, 10, 11, 12].map(cardUrl));
 		assert.equal((await readDelivery(t.env, deliveryId))!.remote_url, 'https://t.me/noorchan/1');
 	});
 
@@ -305,7 +307,7 @@ describe('Telegram: albums', () => {
 		t = makeEnv(cardsPost(3));
 		await telegram();
 		const { deliveryId } = await plannedPost(t.env, t.queue, 'telegram');
-		const net = fakeFetch((c) => (c.url.startsWith(CARDS) ? png() : json({ ok: false, error_code: 403, description: 'Forbidden: bot is not a member of the channel chat' }, 403)));
+		const net = fakeFetch((c) => (isCard(c.url) ? png() : json({ ok: false, error_code: 403, description: 'Forbidden: bot is not a member of the channel chat' }, 403)));
 		const r = await attemptPost(t.env, deliveryId, net.f);
 		assert.equal(r.outcome, 'failed');
 		assert.match(r.error!, /^reconnect_needed: Telegram sendMediaGroup: 403/);
@@ -315,7 +317,7 @@ describe('Telegram: albums', () => {
 		t = makeEnv(cardsPost(2));
 		await telegram();
 		const { deliveryId } = await plannedPost(t.env, t.queue, 'telegram');
-		const net = fakeFetch((c) => (c.url === cardUrl(2) ? png(11 * 1024 * 1024) : c.url.startsWith(CARDS) ? png() : json({ ok: false }, 599)));
+		const net = fakeFetch((c) => (c.url === cardUrl(2) ? png(11 * 1024 * 1024) : isCard(c.url) ? png() : json({ ok: false }, 599)));
 		const r = await attemptPost(t.env, deliveryId, net.f);
 		assert.equal(r.outcome, 'failed');
 		assert.match(r.error!, /^image_too_large: image 2 is 11\.5 MB; Telegram takes images up to 10\.5 MB/);
@@ -339,7 +341,7 @@ describe('X: 4 images a post, the rest as replies', () => {
 		let media = 0;
 		let posts = 0;
 		const net = fakeFetch((c) => {
-			if (c.url.startsWith(CARDS)) return png();
+			if (isCard(c.url)) return png();
 			if (c.url === 'https://api.x.com/2/media/upload') return json({ data: { id: String(++media) } });
 			if (c.url === 'https://api.x.com/2/media/metadata') return json({ data: { associated_metadata: true } });
 			if (c.url === 'https://api.x.com/2/tweets') return json({ data: { id: `t${++posts}` } }, 201);
@@ -370,7 +372,7 @@ describe('X: 4 images a post, the rest as replies', () => {
 		const { deliveryId } = await xReady(9);
 		let posts = 0;
 		const failing = fakeFetch((c) => {
-			if (c.url.startsWith(CARDS)) return png();
+			if (isCard(c.url)) return png();
 			if (c.url.endsWith('/media/upload')) return json({ data: { id: 'm' } });
 			if (c.url.endsWith('/media/metadata')) return json({ data: {} });
 			if (c.url.endsWith('/2/tweets')) return ++posts === 1 ? json({ data: { id: 't1' } }) : json({ title: 'Service Unavailable' }, 503);
@@ -387,7 +389,7 @@ describe('X: 4 images a post, the rest as replies', () => {
 
 		let n = 1;
 		const ok = fakeFetch((c) => {
-			if (c.url.startsWith(CARDS)) return png();
+			if (isCard(c.url)) return png();
 			if (c.url.endsWith('/media/upload')) return json({ data: { id: 'm' } });
 			if (c.url.endsWith('/media/metadata')) return json({ data: {} });
 			if (c.url.endsWith('/2/tweets')) return json({ data: { id: `t${++n}` } });
@@ -423,7 +425,7 @@ describe('Bluesky: 4 images a post with alt text, the rest as replies', () => {
 		let blob = 0;
 		let rec = 0;
 		const net = fakeFetch((c) => {
-			if (c.url.startsWith(CARDS)) return png();
+			if (isCard(c.url)) return png();
 			if (c.url.endsWith('com.atproto.repo.uploadBlob')) return json({ blob: { $type: 'blob', ref: { $link: `b${++blob}` }, mimeType: 'image/png', size: 64 } });
 			if (c.url.endsWith('com.atproto.repo.createRecord')) {
 				rec++;
@@ -449,7 +451,7 @@ describe('Bluesky: 4 images a post with alt text, the rest as replies', () => {
 
 	it('an image over 1,000,000 bytes is refused with the reason, before any post', async () => {
 		const { deliveryId } = await bskyReady(2);
-		const net = fakeFetch((c) => (c.url === cardUrl(1) ? png(1_200_000) : c.url.startsWith(CARDS) ? png() : json({}, 599)));
+		const net = fakeFetch((c) => (c.url === cardUrl(1) ? png(1_200_000) : isCard(c.url) ? png() : json({}, 599)));
 		const r = await attemptPost(t.env, deliveryId, net.f);
 		assert.equal(r.outcome, 'failed');
 		assert.match(r.error!, /^image_too_large: image 1 is 1\.2 MB; Bluesky takes images up to 1\.0 MB/);
@@ -464,7 +466,7 @@ describe('Mastodon: as many images as the instance allows, with descriptions', (
 		let media = 0;
 		let status = 0;
 		const net = fakeFetch((c) => {
-			if (c.url.startsWith(CARDS)) return png();
+			if (isCard(c.url)) return png();
 			if (c.url === 'https://masto.example/api/v2/instance') return json({ configuration: { statuses: { max_characters: 500, max_media_attachments: 4 }, media_attachments: { image_size_limit: 16777216, description_limit: 1500 } } });
 			if (c.url === 'https://masto.example/api/v2/media') return json({ id: `m${++media}`, url: 'https://files.example/x.png' });
 			if (c.url === 'https://masto.example/api/v1/statuses') return json({ id: `s${++status}`, url: `https://masto.example/@noor/s${status}` });
