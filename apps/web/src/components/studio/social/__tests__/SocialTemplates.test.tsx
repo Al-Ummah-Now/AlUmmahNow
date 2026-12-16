@@ -100,7 +100,7 @@ describe('Post text preview, the cover each network gets (#2590)', () => {
     expect(box().getByTestId('social-preview-shape-video-en').textContent).toBe('The text is longer than a photo caption (1,024), so it follows the photo as a reply.');
   });
 
-  it('Arabic Studio: the count names the photo text, not a comment, in Arabic digits without grouping', () => {
+  it('Arabic Studio: the count and note name the photo text, not a comment, in Arabic digits without grouping', () => {
     mockUiStudio = STUDIO_AR as typeof STUDIO_EN;
     render(<SocialTemplates channelId="c1" locale="ar" templates={[]} accounts={[videoAccount('telegram')]} preview={withVideo()} onTemplates={() => {}} />);
     const count = box('ar').getByTestId('social-preview-count-video-ar').textContent ?? '';
@@ -108,6 +108,7 @@ describe('Post text preview, the cover each network gets (#2590)', () => {
     expect(count).not.toContain('التعليق');
     expect(count).toMatch(/\/١٠٢٤$/);
     expect(count).not.toMatch(/[0-9]/);
+    expect(box('ar').getByTestId('social-preview-shape-video-ar').textContent).toBe('يُرسَل الغلاف صورةً، والنص مكتوبًا تحتها.');
   });
 
   it("X and Mastodon: the page's own card; Bluesky: a card with the cover, uploaded", () => {

@@ -250,11 +250,11 @@ export const SOCIAL_STUDIO_AR: SocialStudioTranslations = {
     images: {
       album: 'الصور: {images}. الألبومات بالترتيب: {parts}.',
       reply: 'الصور: {images}. المنشورات في السلسلة بالترتيب: {parts}.',
-      textAfter: 'النص أطول من التعليق، فيُرسَل بعد الألبومات ردًّا.',
+      textAfter: 'النص أطول من حد نص الصورة، فيُرسَل بعد الألبومات ردًّا.',
     },
     shape: {
-      photo: 'يُرسَل الغلاف صورةً، والنص تعليقٌ عليها.',
-      photoThenReply: 'النص أطول من تعليق الصورة ({limit})، فيُرسَل بعدها ردًّا.',
+      photo: 'يُرسَل الغلاف صورةً، والنص مكتوبًا تحتها.',
+      photoThenReply: 'النص أطول من حد نص الصورة ({limit})، فيُرسَل بعدها ردًّا.',
       captionCount: 'نص الصورة: {length}/{limit}',
       uploadedCard: 'بطاقة رابط بالغلاف، تُرفَع مع المنشور.',
       pageCard: 'يصنع {network} هذه البطاقة من معاينة رابط الصفحة.',
