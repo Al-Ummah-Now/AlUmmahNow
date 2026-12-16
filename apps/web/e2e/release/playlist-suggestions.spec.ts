@@ -303,7 +303,7 @@ test.describe('Suggested playlists on the local stack', () => {
       }
       const listed = await (await apiFetch(creator.user, '/api/v1/playlist-suggestions?channelId=' + channel)).json();
       const items = listed.data.items as Array<{ id: string; kind: string; title: string; titleEn: string | null; titleAr: string | null; memberCount: number; numbers: unknown }>;
-      expect(items.map((i) => i.titleAr).sort()).toEqual(expected);
+      expect(items.map((i) => i.titleAr).sort()).toEqual([...expected].sort());
       expect(items.every((i) => i.kind === 'series' && i.titleEn === null)).toBe(true);
       const byName = Object.fromEntries(items.map((i) => [i.titleAr, i]));
       expect(byName[expected[1]]).toMatchObject({ memberCount: 5, numbers: { first: 1, last: 5 } });
