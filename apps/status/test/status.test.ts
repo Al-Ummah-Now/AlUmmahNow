@@ -193,6 +193,22 @@ describe('probes', () => {
     assert.equal((await statuspageProbe({ fetch: fakeFetch({}) }, 'R', 'https://s/')).skipped, true);
   });
 
+  it('statuspage probe with components: only those count, the page indicator when none is listed', async () => {
+    const summary = (indicator: string, components: Record<string, string>) =>
+      fakeFetch({ 'https://s/': () => json({ status: { indicator }, components: Object.entries(components).map(([name, status]) => ({ name, status })) }) });
+    const sending = ['Single Email', 'General API'];
+    // Inbound mail down (the 2026-12-16 incidents): sending is fine, so email is up
+    const inbound = await statuspageProbe({ fetch: summary('critical', { 'Single Email': 'operational', 'General API': 'operational', Inboxes: 'major_outage' }) }, 'Resend', 'https://s/', sending);
+    assert.equal(inbound.ok, true);
+    assert.equal(inbound.degraded, false);
+    const down = await statuspageProbe({ fetch: summary('major', { 'Single Email': 'major_outage', 'General API': 'operational' }) }, 'Resend', 'https://s/', sending);
+    assert.equal(down.ok, false);
+    assert.match(down.detail, /Single Email/);
+    assert.equal((await statuspageProbe({ fetch: summary('minor', { 'Single Email': 'partial_outage' }) }, 'Resend', 'https://s/', sending)).degraded, true);
+    // Renamed components: the page's indicator decides
+    assert.equal((await statuspageProbe({ fetch: summary('major', { Sending: 'major_outage' }) }, 'Resend', 'https://s/', sending)).ok, false);
+  });
+
   it('websocket probe needs a 101', async () => {
     assert.equal((await wsProbe({ fetch: fakeFetch({ 'https://r/ws': () => new Response('upgrade', { status: 426 }) }) }, 'ws', 'https://r/ws')).ok, false);
   });

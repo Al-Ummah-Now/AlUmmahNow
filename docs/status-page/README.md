@@ -39,7 +39,7 @@ The public page never shows check details or internal hostnames.
 | Live streaming | yes | `/api/live-streams?limit=1` and the live edge host answering |
 | Notifications & realtime | yes | `realtime/health` and a WebSocket handshake to `/ws` (101, closed at once) |
 | Search | yes | `/api/search?q=a&limit=1` (JSON) |
-| Email | no | Resend's status page (`resend-status.com`): none → operational, minor → degraded, major/critical → down |
+| Email | no | Resend's status page (`resend-status.com/api/v2/summary.json`), only the components we send through (Single Email, General API): major outage → down, partial outage, degraded performance or maintenance → degraded. Inbound email and Resend's other products do not count. When neither component is listed, the page's indicator decides (none → operational, minor → degraded, major/critical → down) |
 
 **Result of one run** (`src/checks.ts classify`): every check passed → operational (degraded if one took
 over 4 s or a provider reports a minor problem); some failed → partial outage; all failed → major

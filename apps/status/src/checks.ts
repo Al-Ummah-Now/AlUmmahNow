@@ -120,21 +120,47 @@ export async function wsProbe(deps: CheckDeps, name: string, url: string): Promi
   return { name, ok: true, degraded: r.ms > SLOW_MS, latencyMs: r.ms, detail: 'handshake ok' };
 }
 
-/** A third party's Atlassian Statuspage (`/api/v2/status.json`): none → ok, minor → degraded, major/critical → down. */
-export async function statuspageProbe(deps: CheckDeps, name: string, url: string): Promise<ProbeResult> {
+/**
+ * A third party's Atlassian Statuspage: none → ok, minor → degraded, major/critical → down.
+ *
+ * With `components` (the url is then `/api/v2/summary.json`), only those components count: the page's
+ * own indicator covers every product the vendor runs. Production 2026-12-16: Resend's inbound email
+ * incidents (we only send) set the page to major/critical, and the status page said "Email is down"
+ * twice while sending worked. A named component in major_outage → down; partial_outage,
+ * degraded_performance or under_maintenance → degraded. When none of them is on the page (renamed),
+ * the page's indicator decides, as before.
+ */
+export async function statuspageProbe(deps: CheckDeps, name: string, url: string, components: readonly string[] = []): Promise<ProbeResult> {
   let indicator = '';
+  let listed: { name: string; status: string }[] = [];
   const p = await httpProbe(deps, name, url, {
     status: [200],
     body: (b) => {
       indicator = String((b as { status?: { indicator?: string } })?.status?.indicator ?? '');
+      const all = (b as { components?: unknown })?.components;
+      if (Array.isArray(all)) {
+        listed = all
+          .map((c) => ({ name: String((c as { name?: unknown })?.name ?? ''), status: String((c as { status?: unknown })?.status ?? '') }))
+          .filter((c) => components.includes(c.name));
+      }
       return ['none', 'minor', 'major', 'critical'].includes(indicator);
     },
   });
   if (!p.ok) return { ...p, skipped: true, detail: `status page unavailable (${p.detail})` };
+  if (components.length && listed.length) {
+    const down = listed.filter((c) => c.status === 'major_outage');
+    if (down.length) return { ...p, ok: false, detail: `${name} reports a major outage of ${down.map((c) => c.name).join(', ')}` };
+    const weak = listed.filter((c) => c.status !== 'operational');
+    if (weak.length) return { ...p, degraded: true, detail: `${name} reports a problem with ${weak.map((c) => c.name).join(', ')}` };
+    return { ...p, degraded: false, detail: `${name} operational (${listed.map((c) => c.name).join(', ')})` };
+  }
   if (indicator === 'major' || indicator === 'critical') return { ...p, ok: false, detail: `${name} reports a ${indicator} outage` };
   if (indicator === 'minor') return { ...p, degraded: true, detail: `${name} reports a minor problem` };
   return { ...p, degraded: false, detail: `${name} operational` };
 }
+
+/** Resend's components our email depends on: we only send, one message per call (api.resend.com/emails). */
+export const RESEND_SENDING_COMPONENTS = ['Single Email', 'General API'] as const;
 
 const isM3u8 = (_b: unknown, text: string) => text.trimStart().startsWith('#EXTM3U');
 
@@ -229,7 +255,7 @@ export function componentChecks(env: StatusEnvName, list = (deps: CheckDeps) => 
       (d) => wsProbe(d, 'WebSocket handshake', `${host(env, 'realtime')}/ws`),
     ),
     search: all((d) => httpProbe(d, 'search', `${api}/api/search?q=a&limit=1`, { status: [200], body: isJson })),
-    email: all((d) => statuspageProbe(d, 'Resend', 'https://resend-status.com/api/v2/status.json')),
+    email: all((d) => statuspageProbe(d, 'Resend', 'https://resend-status.com/api/v2/summary.json', RESEND_SENDING_COMPONENTS)),
   };
 }
 
