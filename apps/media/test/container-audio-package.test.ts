@@ -86,7 +86,7 @@ const tracks = [
 ];
 
 /** The real container server against a stand-in Worker over `store`; returns build(version) and what pkg.internal refused. */
-async function packager(t: import('node:test').TestContext, dir: string, store: Map<string, Buffer>) {
+async function packager(t: import('node:test').TestContext, dir: string, store: Map<string, Buffer>, holdCleanup = false) {
 	const refused: string[] = [];
 
 	const worker = createServer(async (req, res) => {
@@ -127,6 +127,7 @@ async function packager(t: import('node:test').TestContext, dir: string, store: 
 			...process.env,
 			TEST_WORKER_URL: `http://127.0.0.1:${(worker.address() as AddressInfo).port}/`,
 			TRANSCODER_PORT: '0',
+			...(holdCleanup ? { TEST_HOLD_PACKAGE_CLEANUP: '1' } : {}),
 			TRANSCODER_WORK_DIR: join(dir, 'work'),
 		},
 		silent: true,
@@ -156,7 +157,7 @@ async function packager(t: import('node:test').TestContext, dir: string, store: 
 		});
 		return { status: res.status, body: await res.json() as { master?: string; trackIds?: string[]; error?: string } };
 	};
-	return { build, refused };
+	return { build, refused, server };
 }
 
 function haveFfmpeg(t: import('node:test').TestContext) {
@@ -235,3 +236,22 @@ for (const singleFile of [true, false]) {
 		assert.deepEqual(refused, []);
 	});
 }
+
+// Keep cleanup in flight to exercise the boundary between two consecutive builds without timing guesses.
+it('keeps the package busy until its working directory is removed', { timeout: 120_000 }, async (t) => {
+	if (!haveFfmpeg(t)) return;
+	const dir = mkdtempSync(join(tmpdir(), 'media-audio-pkg-cleanup-'));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const { build, server } = await packager(t, dir, fixtures(dir), true);
+	const held = once(server, 'message');
+	const first = build(1);
+	await held;
+	try {
+		const concurrent = await build(2);
+		assert.equal(concurrent.status, 409);
+	} finally {
+		server.send('release');
+	}
+	assert.equal((await first).status, 200);
+	assert.equal((await build(2)).status, 200);
+});

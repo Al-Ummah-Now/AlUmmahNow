@@ -13,3 +13,19 @@ globalThis.fetch = async (input, init = {}) => {
 	const to = new URL(`${url.pathname}${url.search}`, workerUrl);
 	return fetchLoopback(to, { ...init, headers: { ...(init.headers ?? {}), 'x-internal-host': url.hostname } });
 };
+
+// Hold the first post-build cleanup until the test releases it. Patch before server.mjs imports rm.
+if (process.env.TEST_HOLD_PACKAGE_CLEANUP) {
+	const { syncBuiltinESMExports } = await import('node:module');
+	const promises = (await import('node:fs/promises')).default;
+	const originalRm = promises.rm;
+	let packageRemovals = 0;
+	promises.rm = async (path, options) => {
+		if (String(path).endsWith('/audio-package') && ++packageRemovals === 2) {
+			process.send('cleanup-held');
+			await new Promise((resolve) => process.once('message', resolve));
+		}
+		return originalRm(path, options);
+	};
+	syncBuiltinESMExports();
+}

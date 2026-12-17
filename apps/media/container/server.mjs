@@ -1430,17 +1430,20 @@ const server = createServer(async (req, res) => {
 		if (busy()) return send(409, { error: 'busy' });
 		reviewing = true;
 		const t0 = Date.now();
+		let status, result;
 		try {
-			const out = await runAudioPackage(job);
-			log('audio package', { jobId: job.jobId, tracks: out.trackIds.length, ms: Date.now() - t0 });
-			return send(200, out);
+			result = await runAudioPackage(job);
+			status = 200;
+			log('audio package', { jobId: job.jobId, tracks: result.trackIds.length, ms: Date.now() - t0 });
 		} catch (error) {
 			log('audio package failed', { jobId: job.jobId, error: String(error?.message || error), stack: error?.stack });
-			return send(500, audioFailure(error));
+			status = 500;
+			result = audioFailure(error);
 		} finally {
-			reviewing = false;
 			await rm(join(WORK, 'audio-package'), { recursive: true, force: true }).catch(() => undefined);
+			reviewing = false;
 		}
+		return send(status, result);
 	}
 	send(404, { error: 'not found' });
 });
