@@ -22,7 +22,8 @@ export class ChannelAccessError extends Error {
 /**
  * Channels the signed-in account owns or holds a channel role on, each with
  * its role. `expectedUserId` guards against a token cached for another
- * account right after a switch. Throws ChannelAccessError (already reported).
+ * account right after a switch. Throws ChannelAccessError (reported, except signed-out and
+ * account-mismatch, which are answers).
  */
 export async function fetchChannelAccess(expectedUserId: string, signal?: AbortSignal): Promise<AccessibleChannel[]> {
   let auth = await fetchClientAuthInfo();
@@ -61,7 +62,8 @@ export async function fetchChannelAccess(expectedUserId: string, signal?: AbortS
 }
 
 function report(error: ChannelAccessError): ChannelAccessError {
-  // Signed out is an answer, not a failure
-  if (error.reason !== 'signed-out') reportChannelListFailure({ reason: error.reason, status: error.status });
+  // Signed out is an answer, not a failure. So is another account: the session changed in another
+  // tab after this page loaded (production 2026-12-16, Studio); the caller loads the session again
+  if (error.reason !== 'signed-out' && error.reason !== 'account-mismatch') reportChannelListFailure({ reason: error.reason, status: error.status });
   return error;
 }

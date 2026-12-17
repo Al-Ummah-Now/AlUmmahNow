@@ -162,6 +162,29 @@ export function useDeliveryPlayback(
         void player.play()?.catch(() => undefined);
       });
     };
+    /** Sources (by index) already reloaded once after a decode error */
+    const decodeRetried = new Set<number>();
+    /**
+     * A decode error (MEDIA_ERR_DECODE, code 3) is often the browser's decoder, not the file: the
+     * same source loaded again plays (hls.js's recoverMediaError does the same). Production
+     * 2026-11-19 → 12-16: 7 decode errors on the shorts page reached the error screen with no
+     * other provider to try. Each source gets one reload, a second past where it failed, before
+     * it counts as failed.
+     */
+    const retryAfterDecodeError = (current: PlaybackSourceView): boolean => {
+      if (decodeRetried.has(index)) return false;
+      decodeRetried.add(index);
+      clearStall();
+      const at = player.currentTime() || 0;
+      const vjs = player as unknown as { error(e: null): void; src(s: { src: string; type: string }): void };
+      vjs.error(null);
+      vjs.src({ src: current.src, type: sourceTypeFor(current.src, current.type) });
+      player.one('loadedmetadata', () => {
+        if (at > 0) player.currentTime(at + 1);
+        void player.play()?.catch(() => undefined);
+      });
+      return true;
+    };
     /** Moves on from the current source; true while that is under way (switched, or asking the API) */
     const fallBack = (reason: PlaybackFallbackReason): boolean => {
       if (disposed) return false;
@@ -169,6 +192,7 @@ export function useDeliveryPlayback(
       if (browserCannotPlay(player, reason)) return false;
       const current = sources[index];
       if (!current || failed.includes(current.provider)) return false;
+      if (reason === 'decode' && retryAfterDecodeError(current)) return true;
       failed.push(current.provider);
       clearStall();
       const at = player.currentTime() || 0;

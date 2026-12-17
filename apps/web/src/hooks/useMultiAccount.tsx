@@ -222,6 +222,9 @@ export function MultiAccountProvider({ children }: { children: ReactNode }) {
 
   const liveInFlight = useRef<AbortController | null>(null);
   const lastLiveAt = useRef(0);
+  /** loadSessionData, for refreshLiveChannels (defined before it) */
+  const loadSessionRef = useRef<(() => Promise<void>) | null>(null);
+  const lastResyncAt = useRef(0);
 
   /**
    * Load the live channel list (owned + channels with a role) straight from
@@ -266,6 +269,16 @@ export function MultiAccountProvider({ children }: { children: ReactNode }) {
       }
     } catch (err) {
       if ((err as { name?: string })?.name === 'AbortError') return;
+      // The session is another account's now (switched or signed in another tab): this page still
+      // shows the old one, so it loads the session again (at most once a minute), not an error
+      if (err instanceof ChannelAccessError && err.reason === 'account-mismatch') {
+        if (Date.now() - lastResyncAt.current >= 60_000) {
+          lastResyncAt.current = Date.now();
+          logger.info('[MultiAccountProvider] The session changed account elsewhere; loading it again');
+          void loadSessionRef.current?.();
+        }
+        return;
+      }
       // Already reported (lib/channels/report.ts); the cached list stays
       if (!(err instanceof ChannelAccessError)) logger.error('[MultiAccountProvider] Live channel list failed:', err);
     } finally {
@@ -414,6 +427,8 @@ export function MultiAccountProvider({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [refreshLiveChannels]);
+
+  loadSessionRef.current = loadSessionData;
 
   // Load data on mount
   useEffect(() => {

@@ -131,6 +131,24 @@ describe.each([
     expect(player.srcs).toEqual([]);
   });
 
+  it('a decode error reloads the same source once, a second on, before it counts as failed', async () => {
+    fetchFallbackPlayback.mockResolvedValue({ id: ID, delivery: { source: 'bunny' }, sources: [] });
+    render(<Player options={options(R2, R2_THUMB, 'r2', [{ provider: 'r2', src: R2 }, { provider: 'bunny', src: BUNNY }])} />);
+    const seek = jest.spyOn(player, 'currentTime');
+    player.err = { code: 3 };
+    act(() => player.emit('error'));
+    expect(player.srcs).toEqual([{ src: R2, type: HLS }]);
+    expect(player.err).toBeNull();
+    expect(fetchFallbackPlayback).not.toHaveBeenCalled();
+    act(() => player.emit('loadedmetadata'));
+    expect(seek).toHaveBeenLastCalledWith(13);
+    // It fails again: now the next provider, and R2 is reported
+    player.err = { code: 3 };
+    act(() => player.emit('error'));
+    expect(player.srcs).toEqual([{ src: R2, type: HLS }, { src: BUNNY, type: HLS }]);
+    expect(fetchFallbackPlayback).toHaveBeenLastCalledWith(ID, 'decode', false, ['r2']);
+  });
+
   it('an older response (playUrl only): an R2 error asks the API once and plays the Bunny URL it returns', async () => {
     fetchFallbackPlayback.mockResolvedValue({ playUrl: BUNNY, delivery: { source: 'bunny' } });
     render(<Player options={options(R2, R2_THUMB, 'r2')} />);
