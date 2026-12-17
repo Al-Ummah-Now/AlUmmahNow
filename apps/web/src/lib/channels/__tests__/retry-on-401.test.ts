@@ -60,3 +60,13 @@ describe('a 401 for a token the server could not check is retried once, with the
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('another account in the session (switched in another tab)', () => {
+  it('is an answer, not a reported failure, and asks the API nothing', async () => {
+    mockAuthInfo.mockResolvedValue({ ...TOKEN, userId: 'usr_2' });
+    await expect(fetchChannelAccess('usr_1')).rejects.toMatchObject({ reason: 'account-mismatch' });
+    expect(mockAuthInfo).toHaveBeenLastCalledWith(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(mockReport).not.toHaveBeenCalled();
+  });
+});
