@@ -17,3 +17,8 @@ export function apiError(
 ): Response {
   return c.json(apiErrorBody(code, extra), status, headers);
 }
+
+/** A 503 the handler marked as expected and transient (X-Error-Expected, with Retry-After): not an error group. */
+export function isExpected503(res: Response): boolean {
+  return res.status === 503 && res.headers.has('X-Error-Expected');
+}

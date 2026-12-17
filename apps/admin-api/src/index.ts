@@ -99,7 +99,7 @@ import { purgeE2eReports } from './lib/report-stats';
 import { errorEnvelope } from './middleware/error-envelope';
 import featuresRouter from './routers/features.router';
 import { applyFeatureGates } from './middleware/require-feature';
-import { apiError } from './lib/api-error';
+import { apiError, isExpected503 } from './lib/api-error';
 
 // ==========================================
 // APP SETUP
@@ -136,10 +136,12 @@ app.use('*', async (c, next) => {
 // Registered before every route (the /internal routes come before the auth block below).
 applyFeatureGates(app, 'admin-api');
 
-// 5xx answers that did not throw are recorded too
+// 5xx answers that did not throw are recorded too, except an expected, transient one: a 503 that
+// says so (X-Error-Expected, with Retry-After: storage busy, maintenance), as withErrorReporting does.
+// Before, the import's busy 503 (the caller tries again after Retry-After) made an error group.
 app.use('*', async (c, next) => {
   await next();
-  if (c.res.status >= 500 && !c.res.headers.has('X-Error-Ref')) {
+  if (c.res.status >= 500 && !c.res.headers.has('X-Error-Ref') && !isExpected503(c.res)) {
     const reference = reportAdminApiError(c as never, null, c.res.status);
     try {
       if (reference) c.res.headers.set('X-Error-Ref', reference);
