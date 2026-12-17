@@ -54,7 +54,8 @@ export interface GroupRow {
 	id?: unknown; app?: unknown; kind?: unknown; name?: unknown; route?: unknown; status?: unknown; http_status?: unknown; occurrences?: unknown; first_seen?: unknown; last_seen?: unknown; test?: unknown;
 }
 export interface ActionRow { app?: unknown; source?: unknown; item_type?: unknown; updated_at?: unknown }
-export interface LogCount { app: string; warn: number; error: number; readable: boolean }
+/** dropped: GET/HEAD responses the client stopped reading (prod-errors isDroppedConnection), not errors */
+export interface LogCount { app: string; warn: number; error: number; dropped?: number; readable: boolean }
 
 export interface ErrorsData {
 	env: unknown;
@@ -110,7 +111,7 @@ export function publicErrors(d: ErrorsData): string[] {
 	}
 	out.push('', '## Cost collector', d.collectorFailures === null ? 'not readable' : `${publicCount(d.collectorFailures)} failed runs`);
 	out.push('', '## Logs (events)');
-	for (const l of d.logs) out.push(l.readable ? `- ${publicApp(l.app)} warn ${publicCount(l.warn)} error ${publicCount(l.error)}` : `- ${publicApp(l.app)} not readable`);
+	for (const l of d.logs) out.push(l.readable ? `- ${publicApp(l.app)} warn ${publicCount(l.warn)} error ${publicCount(l.error)}${l.dropped ? ` dropped ${publicCount(l.dropped)}` : ''}` : `- ${publicApp(l.app)} not readable`);
 	return out;
 }
 

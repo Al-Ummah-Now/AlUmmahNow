@@ -397,12 +397,30 @@ async function logs(app: string, script: string, since: Date, until: Date): Prom
 	const r2 = logLines(all);
 	left.lines += r2.leftOut;
 	for (const line of r2.lines) p(line);
-	data.logs.push({ app, warn: r2.warn, error: r2.error, readable: true });
+	data.logs.push({ app, warn: r2.warn, error: r2.error, dropped: r2.dropped, readable: true });
 	p();
 }
 
+/**
+ * The runtime's own record of a response the client stopped reading: the Worker logged nothing
+ * itself, the request was a GET or HEAD, and the only text is "Network connection lost.". The
+ * Worker's code never sees it (the invocation ends with the connection), so no error group exists.
+ * Production 2026-12-16/17: 154 on media GET /original, the transcoder's FFmpeg seeking (its
+ * loopback reader drops the 64 MiB slice it was reading, apps/media/container/original-input.mjs),
+ * and 4 on web GET /api/build-version (VersionUpdateBar aborts its check when the page goes).
+ * Counted as `dropped`, never as errors.
+ */
+export function isDroppedConnection(e: any): boolean {
+	const text = String(e.$metadata?.message ?? e.$metadata?.error ?? (typeof e.source === 'object' ? e.source?.message : '') ?? '').trim();
+	if (text !== 'Network connection lost.') return false;
+	const method = String(e.$workers?.event?.request?.method ?? '').toUpperCase();
+	if (method !== 'GET' && method !== 'HEAD') return false;
+	// A line the Worker wrote itself (logger JSON) carries its app; the runtime's record does not
+	return !(typeof e.source === 'object' && e.source && ('app' in e.source || 'msg' in e.source));
+}
+
 /** The warn and error lines of one Worker, repeats collapsed. Pure. */
-export function logLines(all: any[]): { lines: string[]; leftOut: number; warn: number; error: number } {
+export function logLines(all: any[]): { lines: string[]; leftOut: number; warn: number; error: number; dropped: number } {
 	const level = (e: any) => String(e.$metadata?.level ?? e.source?.level ?? '');
 	const wanted = all.filter((e) => /warn|error/i.test(level(e)) || e.$workers?.outcome === 'exception');
 	const ids = new Set(wanted.map((e) => e.$workers?.requestId).filter(Boolean));
@@ -410,12 +428,13 @@ export function logLines(all: any[]): { lines: string[]; leftOut: number; warn: 
 	const may = new Set(placed(all.filter((e) => wanted.includes(e) || ids.has(e.$workers?.requestId))).map((x) => x.e));
 	const events = wanted.filter((e) => may.has(e));
 	const warn = events.filter((e) => /warn/i.test(level(e))).length;
-	const lines = [`${events.length} warn/error events (of ${all.length} read)`];
+	const dropped = events.filter((e) => !/warn/i.test(level(e)) && isDroppedConnection(e)).length;
+	const lines = [`${events.length} warn/error events (of ${all.length} read)${dropped ? `, ${dropped} of them connections the client dropped (not errors)` : ''}`];
 	// Collapse repeats: same level + message → one line with a count and the latest time
 	const seen = new Map<string, { n: number; last: string; sample: string }>();
 	for (const e of events) {
 		const t = new Date(e.timestamp ?? e.$metadata?.timestamp ?? 0).toISOString();
-		const mark = e.$metadata?.level ?? e.source?.level ?? e.$workers?.outcome ?? '';
+		const mark = isDroppedConnection(e) ? 'dropped' : e.$metadata?.level ?? e.source?.level ?? e.$workers?.outcome ?? '';
 		const text = e.$metadata?.message ?? e.source?.message ?? e.$metadata?.error;
 		const template = placeLog(e, requestPath(e)) === 'template';
 		const msg = template ? messageTemplate(text) : clip(text, 300);
@@ -430,7 +449,7 @@ export function logLines(all: any[]): { lines: string[]; leftOut: number; warn: 
 		} else seen.set(key, { n: 1, last: `${t}`, sample: `[${mark}] ${where} ${msg} ${sample}` });
 	}
 	for (const v of [...seen.values()].sort((a, b) => b.n - a.n).slice(0, 60)) lines.push(`- ×${v.n} last ${v.last} ${v.sample}`);
-	return { lines, leftOut: wanted.length - events.length, warn, error: events.length - warn };
+	return { lines, leftOut: wanted.length - events.length, warn, error: events.length - warn - dropped, dropped };
 }
 
 async function main(): Promise<void> {

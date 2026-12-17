@@ -18,7 +18,7 @@ const LINE = [
 	/^(not readable|– failed runs)$/,
 	/^- (eg_[0-9a-f]{16}|–) [a-z-]+ [a-z]+ [A-Za-z0-9]+ (–|(\/(:other|:id|:locale|[a-z-]+))+) status (\d{3}|–) count (\d+|–) first (\d{4}-\d\d-\d\dT\d\d:\d\dZ|–) last (\d{4}-\d\d-\d\dT\d\d:\d\dZ|–)( test)?$/,
 	/^- [a-z-]+ [a-z-]+ [a-z-]+ count \d+$/,
-	/^- (logs )?[a-z-]+ (warn (\d+|–) error (\d+|–)|not readable)$/,
+	/^- (logs )?[a-z-]+ (warn (\d+|–) error (\d+|–)( dropped (\d+|–))?|not readable)$/,
 	/^- (deployments read|transcode queue backlog|transcode dead letters|container applications) (\d+|–|not readable)$/,
 	/^- transcode starts (\(30 days\) \d+, p50 \d+ ms, p95 \d+ ms|not readable)$/,
 ];
@@ -43,7 +43,7 @@ test('a nasty fixture prints nothing but the allow list', () => {
 				groups: [{ id: v, app: v, kind: v, name: v, route: v, status: v, http_status: v, occurrences: v, first_seen: v, last_seen: v, test: 0, message: v, culprit: v } as never],
 				actions: [{ app: v, source: v, item_type: v, updated_at: v, title: v, detail: v, item_id: v } as never],
 				collectorFailures: v,
-				logs: [{ app: v, warn: v, error: v, readable: true }, { app: v, warn: 0, error: 0, readable: false }],
+				logs: [{ app: v, warn: v, error: v, dropped: v, readable: true }, { app: v, warn: 0, error: 0, readable: false }],
 			}),
 		);
 		const summary = publicSummary({ groups: [{ id: v, app: v, kind: v, name: v, route: v, http_status: v, occurrences: v, test: 0 }, { id: 'eg_fedcba9876543210', app: v, kind: v, name: v, route: v, http_status: v, occurrences: v, test: 0 }], actions: [{ app: v, source: v, item_type: v }] });
