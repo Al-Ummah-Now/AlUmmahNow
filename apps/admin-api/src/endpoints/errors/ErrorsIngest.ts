@@ -19,7 +19,7 @@
 import { publishAdminLive, type AdminLiveEnv } from '@al-ummah/shared-types';
 import { errorLiveEvents } from '../../lib/admin-live';
 import type { Context } from 'hono';
-import { ACTION_KEY, ACTION_VERSION, ERROR_LIMITS, USER_ID, buildServerEvent, originOf, normalizeRouteForOrigin, requestOriginFor, type RequestOrigin, parseUserAgent, scrubEvent, type ErrorApp, type ErrorEventInput, type StackFrame } from '@al-ummah/shared-types';
+import { ACTION_KEY, ACTION_VERSION, ERROR_LIMITS, USER_ID, buildServerEvent, isNetworkError, originOf, normalizeRouteForOrigin, requestOriginFor, type RequestOrigin, parseUserAgent, scrubEvent, type ErrorApp, type ErrorEventInput, type StackFrame } from '@al-ummah/shared-types';
 import type { AdminBindings } from '../../base/types';
 import { hashIp, safeEqual } from '../../lib/contact';
 import { allowClientEvents, ingestErrorEvents, resolveActionItems, type IngestOutcome } from '../../lib/errors-store';
@@ -93,6 +93,21 @@ export function browserOrigin(header: (name: string) => string | undefined): Req
   const origin = originOf(new Request(page, { headers }), { app, entry: hasPage ? normalizeRouteForOrigin(path) : undefined, embed: app === 'web' && path.startsWith('/embed') });
   // The page posted to its own site: a same-site "referrer" says nothing about where the visit came from
   return origin.source === 'platform' ? { ...origin, source: 'direct', referrerHost: undefined } : origin;
+}
+
+/** Next's Server Action call got an answer that is not its own (an HTML challenge, a proxy's page) */
+const UNEXPECTED_ACTION_RESPONSE = /^An unexpected response was received from the server\.?$/;
+
+/**
+ * A crawler's page that lost a request: "Failed to fetch" and the like, or a Server Action answered
+ * by something else. Crawlers cut requests short and get challenge pages; no viewer saw anything.
+ * Production 2026-12-16: the watch and shorts pages' related shelf and Server Actions, all "bot".
+ * Other errors from crawlers are kept (a page that cannot render for them is a real problem).
+ */
+export function isCrawlerNetworkNoise(e: ErrorEventInput, origin: RequestOrigin | undefined): boolean {
+  if (origin?.surface !== 'bot') return false;
+  const message = String(e.message ?? '');
+  return isNetworkError(message) || isNetworkError(`${e.name ?? ''}: ${message}`) || UNEXPECTED_ACTION_RESPONSE.test(message);
 }
 
 /** What goes on the queue: everything already validated and scrubbed. */
@@ -265,6 +280,12 @@ export async function errorsIngest(c: Context<{ Bindings: AdminBindings }>): Pro
     // The page's own claims are dropped: the origin is what the proxy saw of the browser
     const origin = browserOrigin((name) => c.req.header(name));
     if (origin) events = events.map((e) => ({ ...e, context: { ...(e.context ?? {}), origin } }));
+    const fromPeople = events.filter((e) => !isCrawlerNetworkNoise(e, origin));
+    if (fromPeople.length < events.length) {
+      logger.info('[Errors] Crawler network failures not recorded', { dropped: events.length - fromPeople.length });
+      events = fromPeople;
+      if (events.length === 0 && resolved.length === 0) return c.json({ success: true, result: { accepted: 0, resolved: 0, crawler: true } }, 202);
+    }
     if (events.length === 0) return c.json({ success: false, error: 'no valid events' }, 400);
   }
   const userAgent = c.req.header('X-Client-User-Agent') || undefined;
