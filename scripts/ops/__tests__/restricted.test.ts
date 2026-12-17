@@ -155,3 +155,18 @@ test('newestKeepingFailures: oldest first, failures kept, the rest newest', () =
 	const kept = newestKeepingFailures([at(5, 200), at(1, 500), at(4, 200), at(3, 200)], 2);
 	assert.deepEqual(kept.map((x) => x.e.timestamp), [1, 5]);
 });
+
+test('a GET the client stopped reading is counted as dropped, not as an error', () => {
+	const lost = (method: string, source: object) => ({
+		timestamp: 1_800_000_000_000,
+		source: { message: 'Network connection lost.', ...source },
+		$metadata: { message: 'Network connection lost.', level: 'error' },
+		$workers: { requestId: `d${n++}`, event: { request: { method, url: 'https://x.example/original' } } },
+	});
+	const runtime = { exception: { name: 'Error', timestamp: 1 } };
+	const logs = logLines([lost('GET', runtime), lost('HEAD', runtime), lost('POST', runtime), lost('GET', { app: 'media', msg: 'Network connection lost.' }), line('[Api] Real failure', {}, '/x')]);
+	assert.equal(logs.dropped, 2);
+	assert.equal(logs.error, 3, 'a POST, a line the Worker wrote itself and a real failure stay errors');
+	assert.match(logs.lines[0]!, /2 of them connections the client dropped/);
+	assert.match(logs.lines.join('\n'), /\[dropped\] GET \/original Network connection lost\./);
+});
