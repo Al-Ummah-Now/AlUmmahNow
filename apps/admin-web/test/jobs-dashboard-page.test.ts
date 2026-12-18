@@ -206,14 +206,18 @@ describe('the jobs dashboard', () => {
     assert.match(page.text('jobs-behind')!, /Not read for a while: costs database\./);
   });
 
-  it('filters live in the address; a count drills down; clear takes them away', async () => {
+  it('filters live in the address; a count drills down; clear takes them away', async (t) => {
+    // The list reports NOW as its server time even when the browser clock runs ahead.
+    let browserNow = NOW + 60_000;
+    t.mock.method(Date, 'now', () => browserNow);
     const page = await opened();
     await page.click(page.q('jobs-count-captions-failed'));
     assert.equal(dom.window.location.search, '?pipeline=captions&state=failed');
     assert.deepEqual([asked('list').at(-1)!.query.get('pipeline'), asked('list').at(-1)!.query.get('state')], ['captions', 'failed']);
+    browserNow += 2_000;
     await page.choose('jobs-filter-hours', '1');
     const from = Number(asked('list').at(-1)!.query.get('from'));
-    assert.ok(Math.abs(from - (Date.now() - 3_600_000)) < 5000);
+    assert.equal(from, NOW + 2_000 - 3_600_000);
     await page.click(page.q('jobs-filters-clear'));
     assert.equal(dom.window.location.search, '');
     assert.equal(asked('list').at(-1)!.query.get('pipeline'), null);
