@@ -51,7 +51,7 @@ export function checkPlayIntegrityKey(value: unknown): PlayIntegrityKeyProblem |
   const o = parsed as Record<string, unknown>;
   if (o.type !== undefined && o.type !== 'service_account') return 'not_service_account';
   if (typeof o.client_email !== 'string' || !SERVICE_ACCOUNT_EMAIL.test(o.client_email)) return 'no_client_email';
-  if (typeof o.private_key !== 'string' || !/-----BEGIN PRIVATE KEY-----[\s\S]+-----END PRIVATE KEY-----/.test(o.private_key)) return 'no_private_key';
+  if (typeof o.private_key !== 'string' || !/-----BEGIN PRIVATE KEY-----[\s\S]+-----END PRIVATE KEY-----/.test(o.private_key)) return 'no_private_key'; // secret-scan:allow (the PEM marker a key must have, not a key)
   return null;
 }
 

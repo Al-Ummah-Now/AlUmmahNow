@@ -28,8 +28,7 @@ async function serviceAccountJson(clientEmail = EMAIL): Promise<string> {
   const pair = (await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify'])) as CryptoKeyPair;
   const pkcs8 = new Uint8Array(await crypto.subtle.exportKey('pkcs8', pair.privateKey));
   const body = Buffer.from(pkcs8).toString('base64').replace(/(.{64})/g, '$1\n');
-  // secret-scan:allow (a key generated at test time)
-  return JSON.stringify({ type: 'service_account', project_id: 'project-1', private_key_id: 'abc123', private_key: `-----BEGIN PRIVATE KEY-----\n${body}\n-----END PRIVATE KEY-----\n`, client_email: clientEmail }, null, 2);
+  return JSON.stringify({ type: 'service_account', project_id: 'project-1', private_key_id: 'abc123', private_key: `-----BEGIN PRIVATE KEY-----\n${body}\n-----END PRIVATE KEY-----\n`, client_email: clientEmail }, null, 2); // secret-scan:allow (a key generated at test time)
 }
 
 /** SEARCH_DB with service_credentials (api-videos migrations/search 0169, 0170). */
@@ -105,7 +104,7 @@ describe('mintGoogleAccessToken (Test)', () => {
     }) as unknown as typeof fetch;
     assert.deepEqual(await mintGoogleAccessToken(account, PLAY_INTEGRITY_SCOPE, down), { ok: false, code: 'unreachable', status: 0 });
     const never = (async () => assert.fail('a damaged key is never sent')) as unknown as typeof fetch;
-    const damaged = { ...account, private_key: '-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----' };
+    const damaged = { ...account, private_key: '-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----' }; // secret-scan:allow (a deliberately broken key)
     assert.deepEqual(await mintGoogleAccessToken(damaged, PLAY_INTEGRITY_SCOPE, never), { ok: false, code: 'bad_private_key', status: 0 });
     assert.equal(googleTokenCodeForStatus(403), 'refused');
   });

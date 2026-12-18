@@ -1105,6 +1105,8 @@ export interface MobileAppsView {
     assetLinks: import('@al-ummah/shared-types').AssetLinkStatement[] | null;
     attestation: import('@al-ummah/shared-types').PublicAttestationConfig;
   };
+  /** The Google service account key Play Integrity uses (never the key itself); null when its state could not be read */
+  playIntegrityKey?: import('@al-ummah/shared-types').PlayIntegrityKeyView | null;
 }
 
 export interface MobileAppsChange {
@@ -1125,6 +1127,27 @@ export async function getMobileAppsHistory(): Promise<MobileAppsChange[]> {
 
 export async function saveMobileApps(settings: import('@al-ummah/shared-types').MobileAppsSettings): Promise<ActionResult<MobileAppsView>> {
   return mutate('/api/site-settings/mobile-apps', 'PUT', { settings });
+}
+
+/**
+ * The Google service account key Play Integrity uses (super admins). The JSON key passes through
+ * here once, to admin-api, which seals and tests it: it is never logged, returned or kept.
+ */
+export interface PlayIntegrityKeyResult {
+  playIntegrityKey: import('@al-ummah/shared-types').PlayIntegrityKeyView;
+  test?: { ok: boolean; code: import('@al-ummah/shared-types').PlayIntegrityTestCode; status: number };
+}
+
+export async function savePlayIntegrityKey(value: string): Promise<ActionResult<PlayIntegrityKeyResult>> {
+  return mutate('/api/site-settings/mobile-apps/play-integrity-key', 'PUT', { value });
+}
+
+export async function testPlayIntegrityKey(): Promise<ActionResult<PlayIntegrityKeyResult>> {
+  return mutate('/api/site-settings/mobile-apps/play-integrity-key/test', 'POST', {});
+}
+
+export async function removePlayIntegrityKey(): Promise<ActionResult<PlayIntegrityKeyResult>> {
+  return mutate('/api/site-settings/mobile-apps/play-integrity-key', 'DELETE', {});
 }
 
 // YouTube import (wiki AUN-YT-IMPORT; admin-api /api/youtube-import/settings, media:manage, audited

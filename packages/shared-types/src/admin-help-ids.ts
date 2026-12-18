@@ -33,6 +33,7 @@ export const ADMIN_HELP_USED_IDS: Record<string, readonly string[]> = {
     'mobile.android.cloudProjectNumber',
     'mobile.android.packageName',
     'mobile.android.playIntegrity',
+    'mobile.android.playIntegrityKey',
     'mobile.android.sha256Fingerprints',
     'mobile.apple.appAttest',
     'mobile.apple.appAttestEnvironment',

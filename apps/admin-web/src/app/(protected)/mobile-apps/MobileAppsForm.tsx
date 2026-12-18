@@ -4,7 +4,8 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   MOBILE_APP_ROLES,
-  MobileAppsSettingsSchema,
+  PLAY_INTEGRITY_KEY_PROBLEM_PATH,
+  mobileAppsSaveSchema,
   appleAppSiteAssociation,
   assetLinks,
   publicAttestationConfig,
@@ -29,6 +30,7 @@ import { Tip } from '@/components/help/Tip';
 import { HelpTip } from '@/components/help/HelpTip';
 import { PriorityTabs } from '@/components/PriorityTabs';
 import { PAGE_TAB_CLASSES } from '@/components/PageTabs';
+import { PLAY_INTEGRITY_KEY_ANCHOR, PlayIntegrityKeyPanel } from './PlayIntegrityKeyPanel';
 import { MOBILE_APPS_TABS, changedTabs, errorTabToShow, tabFromLocation, tabHref, tabsWithProblems, type MobileAppsTab } from './tabs';
 
 const TAB_LABEL: Record<MobileAppsTab, MessageKey> = {
@@ -94,9 +96,12 @@ function toSettings(d: Draft): MobileAppsSettings {
   };
 }
 
-/** Field path ("apple.teamId", "android.apps.0.sha256Fingerprints.1") → the first problem on it. */
-function problemsOf(settings: MobileAppsSettings): Map<string, string> {
-  const parsed = MobileAppsSettingsSchema.safeParse(settings);
+/**
+ * Field path ("apple.teamId", "android.apps.0.sha256Fingerprints.1") → the first problem on it.
+ * `playIntegrityKey`: Play Integrity has a key it can use (admin-api checks it again on save).
+ */
+function problemsOf(settings: MobileAppsSettings, playIntegrityKey: boolean): Map<string, string> {
+  const parsed = mobileAppsSaveSchema({ playIntegrityKey }).safeParse(settings);
   const out = new Map<string, string>();
   if (parsed.success) return out;
   for (const issue of parsed.error.issues) {
@@ -112,12 +117,15 @@ export function MobileAppsForm({
   canEdit,
   siteUrl,
   shortLinkUrl = null,
+  canManageKey = false,
 }: {
   state: MobileAppsView;
   history: MobileAppsChange[];
   canEdit: boolean;
   siteUrl: string | null;
   shortLinkUrl?: string | null;
+  /** Super admins set, test and remove the Play Integrity key */
+  canManageKey?: boolean;
 }) {
   const { t, locale } = useLanguage();
   const router = useRouter();
@@ -167,7 +175,9 @@ export function MobileAppsForm({
   }, [focusProblemOn, tab]);
 
   const settings = useMemo(() => toSettings(draft), [draft]);
-  const problems = useMemo(() => problemsOf(settings), [settings]);
+  // Unknown key state (it could not be read): admin-api decides on save
+  const keyUsable = state.playIntegrityKey ? state.playIntegrityKey.source !== null : true;
+  const problems = useMemo(() => problemsOf(settings, keyUsable), [settings, keyUsable]);
   const aasa = useMemo(() => (problems.size ? null : appleAppSiteAssociation(settings)), [settings, problems]);
   const links = useMemo(() => (problems.size ? null : assetLinks(settings)), [settings, problems]);
   const shortAasa = useMemo(() => (problems.size ? null : shortLinksAppleAppSiteAssociation(settings)), [settings, problems]);
@@ -463,8 +473,9 @@ export function MobileAppsForm({
           </HelpCard>
         )}
 
-        {/* Android */}
+        {/* Android, then the key Play Integrity uses (its own card: it is saved on its own, never by Save) */}
         {tab === 'android' && (
+          <>
           <HelpCard help="mobile-apps.android" id={settingAnchorId('mobile-apps-android')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-android`}>
             <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
               <h2 id={`${ids}-android`} className="text-lg font-semibold text-fg">{t('mobileApps.androidTitle')}</h2>
@@ -558,11 +569,24 @@ export function MobileAppsForm({
                   />
                   {problem('android.playIntegrity.cloudProjectNumber') && <span className={errorText}>{t('mobileApps.cloudProjectInvalid')}</span>}
                   {problem('android.playIntegrity.enabled') && <span className={errorText}>{t('mobileApps.playIntegrityNeeds')}</span>}
+                  {problem(PLAY_INTEGRITY_KEY_PROBLEM_PATH) && (
+                    <span className={errorText} data-testid="mobile-apps-play-integrity-needs-key">
+                      {fillNodes(t('mobileApps.playIntegrityNeedsKey'), {
+                        link: (
+                          <a href={`#${PLAY_INTEGRITY_KEY_ANCHOR}`} className={`${linkClass} underline`}>
+                            {t('mobileApps.playIntegrityKey.title')}
+                          </a>
+                        ),
+                      })}
+                    </span>
+                  )}
                 </div>
               </div>
             </fieldset>
             <RelatedSettings settingId="mobile-apps-android" />
           </HelpCard>
+          <PlayIntegrityKeyPanel view={state.playIntegrityKey} canManage={canManageKey} keyProblem={!!problem(PLAY_INTEGRITY_KEY_PROBLEM_PATH)} />
+          </>
         )}
 
         {/* Requiring a proof */}
