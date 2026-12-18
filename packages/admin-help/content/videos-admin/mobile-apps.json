@@ -514,16 +514,16 @@
         "ar": "Play Integrity"
       },
       "summary": {
-        "en": "When on, the Android apps installed from Google Play prove they are the genuine app before they post. Needs the Cloud project number and at least one package.",
-        "ar": "عند تشغيله تثبت تطبيقات أندرويد المثبَّتة من Google Play أنها التطبيق الأصلي قبل أن تنشر. يحتاج رقم مشروع Cloud وحزمة واحدة على الأقل."
+        "en": "When on, the Android apps installed from Google Play prove they are the genuine app before they post. Needs the Cloud project number, at least one package and the Google service account key.",
+        "ar": "عند تشغيله تثبت تطبيقات أندرويد المثبَّتة من Google Play أنها التطبيق الأصلي قبل أن تنشر. يحتاج رقم مشروع Cloud وحزمة واحدة على الأقل ومفتاح حساب خدمة Google."
       },
       "tipCaution": {
-        "en": "Also needs the Google service account key, set on the server by a developer; without it every proof fails.",
-        "ar": "يحتاج أيضًا مفتاح حساب خدمة Google، يضبطه مطوّر على الخادم، ودونه يفشل كل إثبات."
+        "en": "Also needs the Google service account key, set in its card on this tab; it cannot be turned on without it.",
+        "ar": "يحتاج أيضًا مفتاح حساب خدمة Google، ويُعيَّن في بطاقته في هذا التبويب، ولا يمكن تشغيله دونه."
       },
       "what": {
-        "en": "The apps ask Google Play for an integrity token and the server decodes it with Google, accepting only a Play-recognised copy of a listed package. Steps before turning it on: 1. In Play Console, open the app → Test and release → App integrity → Play Integrity API, and link a Google Cloud project. 2. In that Google Cloud project, make sure the Play Integrity API is on. 3. Ask a developer to set the service account key secret on the videos API. 4. Enter the project number below, then turn this on.",
-        "ar": "تطلب التطبيقات من Google Play رمز سلامة، ويفكّه الخادم عبر Google، ولا يقبل إلا نسخة يعرفها Play من حزمة مدرجة. الخطوات قبل تشغيله: {#1}. في Play Console افتح التطبيق‏ ← Test and release‏ ← App integrity‏ ← Play Integrity API، واربط مشروع Google Cloud. {#2}. في مشروع Google Cloud ذاك تأكد أن Play Integrity API مفعّل. {#3}. اطلب من مطوّر ضبط سرّ مفتاح حساب الخدمة في واجهة المرئيات. {#4}. أدخل رقم المشروع أدناه، ثم شغّله."
+        "en": "The apps ask Google Play for an integrity token and the server decodes it with Google, accepting only a Play-recognised copy of a listed package. Steps before turning it on: 1. In Play Console, open the app → Test and release → App integrity → Play Integrity API, and link a Google Cloud project. 2. In that Google Cloud project, make sure the Play Integrity API is on. 3. Set the project's service account key in the Google service account key card below, and test it. 4. Enter the project number below, then turn this on.",
+        "ar": "تطلب التطبيقات من Google Play رمز سلامة، ويفكّه الخادم عبر Google، ولا يقبل إلا نسخة يعرفها Play من حزمة مدرجة. الخطوات قبل تشغيله: {#1}. في Play Console افتح التطبيق‏ ← Test and release‏ ← App integrity‏ ← Play Integrity API، واربط مشروع Google Cloud. {#2}. في مشروع Google Cloud ذاك تأكد أن Play Integrity API مفعّل. {#3}. عيّن مفتاح حساب الخدمة للمشروع في بطاقة «مفتاح حساب خدمة Google» أدناه واختبره. {#4}. أدخل رقم المشروع أدناه، ثم شغّله."
       },
       "changes": {
         "en": "The videos API reads it within a minute. Nothing is required until a client id is listed under Attestation → Require a proof.",
@@ -537,6 +537,10 @@
         {
           "en": "Copies not installed from Google Play (sideloaded or debug builds) never pass.",
           "ar": "النسخ غير المثبَّتة من Google Play (المثبَّتة يدويًا أو نسخ التصحيح) لا تجتاز أبدًا."
+        },
+        {
+          "en": "Save refuses to turn it on until the key is set and the Cloud project number is filled in.",
+          "ar": "يرفض الحفظ تشغيله إلى أن يُعيَّن المفتاح ويُملأ رقم مشروع Cloud."
         }
       ],
       "rules": [
@@ -548,7 +552,67 @@
       ],
       "sources": [
         "apps/admin-web/src/app/(protected)/mobile-apps/MobileAppsForm.tsx",
-        "apps/api-videos/src/lib/attestation/android.ts"
+        "apps/api-videos/src/lib/attestation/android.ts",
+        "packages/shared-types/src/mobile-apps.ts"
+      ]
+    },
+    {
+      "id": "mobile.android.playIntegrityKey",
+      "anchor": "android-play-integrity-key",
+      "label": {
+        "en": "Google service account key",
+        "ar": "مفتاح حساب خدمة Google"
+      },
+      "summary": {
+        "en": "The JSON key of a service account in the Google Cloud project linked in Play Console. The videos API signs in to Google with it to check the Android apps' integrity tokens.",
+        "ar": "مفتاح JSON لحساب خدمة في مشروع Google Cloud المربوط في Play Console. تسجّل به واجهة المرئيات الدخول إلى Google لتتحقق من رموز السلامة في تطبيقات أندرويد."
+      },
+      "tipCaution": {
+        "en": "Write-only: once saved it is never shown again, only the service account's email. Only super admins set, test or remove it.",
+        "ar": "للكتابة فقط: بعد حفظه لا يُعرض مرة أخرى، بل بريد حساب الخدمة فقط. ولا يعيّنه أو يختبره أو يزيله إلا المشرفون العامّون."
+      },
+      "what": {
+        "en": "Steps: 1. Open console.cloud.google.com and select the project linked in Play Console. 2. IAM & Admin → Service accounts: pick the account (or create one). 3. Keys → Add key → Create new key → JSON: a file downloads. 4. On this page, paste the file's contents or choose the file, then Save key. 5. The key is tested at once: Test key asks Google for a sign-in token with the Play Integrity scope, which reads and changes nothing. A failed test says why (refused, damaged file, Google busy or unreachable).",
+        "ar": "الخطوات: {#1}. افتح console.cloud.google.com واختر المشروع المربوط في Play Console. {#2}. IAM & Admin‏ ← Service accounts: اختر الحساب (أو أنشئ واحدًا). {#3}. Keys‏ ← Add key‏ ← Create new key‏ ← JSON: يُنزَّل ملف. {#4}. في هذه الصفحة الصق محتوى الملف أو اختره، ثم «حفظ المفتاح». {#5}. يُختبر المفتاح فورًا: يطلب «اختبار المفتاح» من Google رمز دخول بنطاق Play Integrity، ولا يقرأ شيئًا ولا يغيّر شيئًا. والاختبار الفاشل يذكر السبب (مرفوض، أو ملف تالف، أو Google مشغولة أو لا يمكن الوصول إليها)."
+      },
+      "changes": {
+        "en": "The videos API uses the new key from its next check. Saving it is audited with the service account's email only.",
+        "ar": "تستخدم واجهة المرئيات المفتاح الجديد من الفحص التالي. ويُسجَّل حفظه في سجل التدقيق بالبريد الإلكتروني لحساب الخدمة فقط."
+      },
+      "default": {
+        "en": "Not set. Until one is set here, a key set up with the deployment is used, if there is one.",
+        "ar": "غير مُعيَّن. وإلى أن يُعيَّن هنا، يُستخدم المفتاح المُعدّ مع البيئة إن وُجد."
+      },
+      "cautions": [
+        {
+          "en": "It cannot be removed while Play Integrity is on and relies on it: turn Play Integrity off and save first.",
+          "ar": "لا يمكن إزالته ما دام Play Integrity مشغّلًا ويعتمد عليه: أوقف Play Integrity واحفظ أولًا."
+        },
+        {
+          "en": "Setting, replacing or removing it asks you to confirm it is you.",
+          "ar": "يطلب تعيينه أو استبداله أو إزالته أن تؤكد هويتك."
+        },
+        {
+          "en": "A passing test proves Google accepts the key, not that its project is linked in Play Console: the apps' first check shows that.",
+          "ar": "نجاح الاختبار يثبت أن Google تقبل المفتاح، لا أن مشروعه مربوط في Play Console، ويظهر ذلك في أول فحص من التطبيقات."
+        }
+      ],
+      "rules": [
+        {
+          "en": "Google Cloud: create and delete service account keys.",
+          "ar": "Google Cloud: إنشاء مفاتيح حسابات الخدمة وحذفها.",
+          "source": "https://cloud.google.com/iam/docs/keys-create-delete"
+        },
+        {
+          "en": "Android: setting up the Play Integrity API.",
+          "ar": "أندرويد: إعداد Play Integrity API.",
+          "source": "https://developer.android.com/google/play/integrity/setup"
+        }
+      ],
+      "sources": [
+        "apps/admin-web/src/app/(protected)/mobile-apps/PlayIntegrityKeyPanel.tsx",
+        "apps/admin-api/src/lib/play-integrity-key.ts",
+        "packages/shared-types/src/play-integrity-key.ts"
       ]
     },
     {

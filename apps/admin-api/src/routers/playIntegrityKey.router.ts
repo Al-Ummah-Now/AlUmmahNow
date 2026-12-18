@@ -124,7 +124,7 @@ app.delete('/', async (c) => {
 
 app.onError((error, c) => {
   logger.error('[MobileApps] Play Integrity key request failed', { path: c.req.path, error: error instanceof Error ? error.message : String(error) });
-  return c.json({ success: false, code: 'internal_error', error: 'Internal error' }, 500);
+  return apiError(c, 500, 'internal_error', { error: 'Internal error' });
 });
 
 export default app;

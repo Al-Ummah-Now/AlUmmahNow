@@ -1,7 +1,7 @@
 import { shortLinkOriginFor } from '@al-ummah/shared-types';
 import { getMobileApps, getMobileAppsHistory } from '@/lib/api/admin';
 import { getAdminSession } from '@/lib/auth';
-import { canManagePlatformSettings } from '@/lib/roles';
+import { canManagePlatformSettings, isSuperAdmin } from '@/lib/roles';
 import { getI18n } from '@/i18n/server';
 import { ErrorAlert } from '@/components/ui';
 import { HelpTips } from '@/components/help/HelpTips';
@@ -27,7 +27,8 @@ function videosSiteUrl(apiUrl: string | undefined): string | null {
  * Mobile apps (NAT-REL): the values the native apps' store releases need on the server side. The
  * videos site serves its universal links / App Links files from them (nothing until they are filled
  * in), and api-videos reads the attestation switches. Every admin role reads; admins and super admins
- * change it; each change is audited in admin-api.
+ * change it; each change is audited in admin-api. Super admins also set the Google service account key
+ * Play Integrity uses (PlayIntegrityKeyPanel: write-only, sealed in admin-api).
  */
 export default async function MobileAppsPage() {
   const { t, locale } = await getI18n();
@@ -52,6 +53,7 @@ export default async function MobileAppsPage() {
           canEdit={canManagePlatformSettings(session?.user.role)}
           siteUrl={videosSiteUrl(process.env.API_URL)}
           shortLinkUrl={shortLinkOriginFor(videosSiteUrl(process.env.API_URL))}
+          canManageKey={isSuperAdmin(session?.user.role)}
         />
       ) : (
         <ErrorAlert testId="mobile-apps-error">{t('mobileApps.loadFailed')}</ErrorAlert>

@@ -586,6 +586,8 @@ export const HELP_REGISTRY = {
   'mobile-apps': {
     apple: card,
     android: card,
+    'play-integrity-key': card,
+    'play-integrity-key-status': badge,
     served: badge,
     enforce: card,
     files: card,

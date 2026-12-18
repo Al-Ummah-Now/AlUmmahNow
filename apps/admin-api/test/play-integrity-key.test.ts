@@ -24,8 +24,7 @@ const BASE = '/api/site-settings/mobile-apps';
 async function serviceAccountJson(clientEmail = EMAIL): Promise<string> {
   const pair = (await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify'])) as CryptoKeyPair;
   const pkcs8 = Buffer.from(new Uint8Array(await crypto.subtle.exportKey('pkcs8', pair.privateKey))).toString('base64');
-  // secret-scan:allow (a key generated at test time)
-  return JSON.stringify({ type: 'service_account', project_id: 'project-1', private_key_id: 'abc123', private_key: `-----BEGIN PRIVATE KEY-----\n${pkcs8}\n-----END PRIVATE KEY-----\n`, client_email: clientEmail });
+  return JSON.stringify({ type: 'service_account', project_id: 'project-1', private_key_id: 'abc123', private_key: `-----BEGIN PRIVATE KEY-----\n${pkcs8}\n-----END PRIVATE KEY-----\n`, client_email: clientEmail }); // secret-scan:allow (a key generated at test time)
 }
 
 /** SEARCH_DB with service_credentials (api-videos migrations/search 0169, 0170). */

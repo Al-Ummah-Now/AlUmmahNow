@@ -64,6 +64,8 @@ describe('Mobile apps: a "?" for every field', () => {
       history: [],
       canEdit: true,
       siteUrl: 'https://videos.qa.alummahnow.net',
+      // A super admin: the Play Integrity key field is shown too
+      canManageKey: true,
     });
     const html = renderToStaticMarkup(
       React.createElement(I18nProvider, { locale, theme: null } as never, React.createElement(HelpTips, { tips: tipsFor(locale, 'mobile-apps') } as never, form)) as never,
