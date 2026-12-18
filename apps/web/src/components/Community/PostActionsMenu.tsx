@@ -20,7 +20,7 @@ import { Ban, Flag, Link2, MoreVertical, Pencil } from 'lucide-react';
 import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import { MenuButton, type MenuButtonItem } from '@/components/common/MenuButton';
 import ReportContentButton from '@/components/moderation/ReportContentButton';
-import { useOptionalMultiAccount } from '@/hooks/useMultiAccount';
+import { useAccountContext } from '@/hooks/multiAccountContext';
 import { isOwnContent } from '@/lib/own-content';
 import { useOptionalAuth } from '@/components/AuthProvider/authContext';
 import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
@@ -66,7 +66,7 @@ export default function PostActionsMenu({ post, channelName, canManage = false, 
   const [reportOpen, setReportOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   // Its own channel never reports or blocks its post, whoever on the channel wrote it (lib/own-content)
-  const viewerChannels = useOptionalMultiAccount()?.user?.channels;
+  const viewerChannels = useAccountContext()?.user?.channels;
   const own = isOwnContent({ id: user?.id, channels: viewerChannels }, { userId: post.userId, channelId: post.channelId });
   const canReport = Boolean(user?.id) && !canManage && !own;
 

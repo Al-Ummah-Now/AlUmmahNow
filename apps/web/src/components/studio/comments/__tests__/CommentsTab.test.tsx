@@ -16,7 +16,7 @@ const postReply = jest.fn();
 jest.mock('@/hooks/useLanguage', () => ({ useLanguage: () => ({ t: mockT }) }));
 jest.mock('@/lib/logger-client', () => ({ logger: { error: jest.fn(), warn: jest.fn() } }));
 // The signed-in person manages ch1 and wrote comment "mine"
-jest.mock('@/hooks/useMultiAccount', () => ({ useOptionalMultiAccount: () => ({ user: { id: 'u-mine', channels: [{ id: 'ch1' }] } }) }));
+jest.mock('@/hooks/multiAccountContext', () => ({ useAccountContext: () => ({ user: { id: 'u-mine', channels: [{ id: 'ch1' }] } }) }));
 jest.mock('@/components/moderation/ReportContentButton', () => ({ __esModule: true, default: (p: { contentId: string }) => <div data-testid="report-dialog">{p.contentId}</div> }));
 jest.mock('@/lib/api/studio-comments', () => ({
   listChannelComments: (...a: unknown[]) => list(...a),

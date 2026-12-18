@@ -7,7 +7,8 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, createContext, useContext, ReactNode, useRef, useMemo } from 'react';
+import { useState, useEffect, useCallback, useContext, ReactNode, useRef, useMemo } from 'react';
+import { MultiAccountContext } from './multiAccountContext';
 import { useRouter } from 'next/navigation';
 import {
   addUserAccount,
@@ -99,7 +100,7 @@ interface AccountInfo {
   hasLocalSession?: boolean;
 }
 
-interface MultiAccountContextValue {
+export interface MultiAccountContextValue {
   // State
   user: UserInfo | null;
   accounts: AccountInfo[];
@@ -123,8 +124,7 @@ interface MultiAccountContextValue {
   refresh: () => Promise<void>;
 }
 
-// Context
-const MultiAccountContext = createContext<MultiAccountContextValue | null>(null);
+// Context: in its own module (multiAccountContext.ts), for components that only read it
 
 /** The page's locale: the first path segment (/ar/...), en otherwise. */
 function currentLocale(): 'en' | 'ar' {

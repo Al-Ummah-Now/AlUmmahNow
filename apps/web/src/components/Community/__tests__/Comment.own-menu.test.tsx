@@ -10,8 +10,8 @@ import Comment from '../Comment';
 jest.mock('@/hooks/useLanguage', () => ({
   useLanguage: () => ({ t: jest.requireActual('@/lib/i18n/translations/en').EN_TRANSLATIONS, lang: 'en', isRTL: false }),
 }));
-jest.mock('@/hooks/useMultiAccount', () => ({
-  useOptionalMultiAccount: () => ({ user: { id: 'u-salma', channels: [{ id: 'ch-noor' }] } }),
+jest.mock('@/hooks/multiAccountContext', () => ({
+  useAccountContext: () => ({ user: { id: 'u-salma', channels: [{ id: 'ch-noor' }] } }),
 }));
 jest.mock('@/lib/api/post-comments', () => ({ listCommentReplies: jest.fn().mockResolvedValue({ success: true, comments: [] }) }));
 jest.mock('@/components/ui/confirm-dialog', () => ({ useConfirm: () => ({ confirm: jest.fn(), confirmDialog: null }) }));

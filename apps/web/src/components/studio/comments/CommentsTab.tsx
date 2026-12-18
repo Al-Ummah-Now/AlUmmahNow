@@ -39,7 +39,7 @@ import { logger } from '@/lib/logger-client';
 import { can, type StudioRole } from '@/lib/studio/permissions';
 import { COMMENT_TABS, MAX_COMMENT_SELECTION } from '@/lib/studio/params';
 import { cn } from '@/lib/utils';
-import { useOptionalMultiAccount } from '@/hooks/useMultiAccount';
+import { useAccountContext } from '@/hooks/multiAccountContext';
 import { isOwnContent } from '@/lib/own-content';
 import { OnTitle } from './OnTitle';
 
@@ -395,7 +395,7 @@ interface RowProps {
 }
 
 function CommentRow({ locale, lang, comment, tab, base, channel, canSpeak, selected, onToggle, busy, replying, onReply, onReplied, onApprove, onRemove, onRestore, onHold, onFlag, onReport, onBlock }: RowProps) {
-  const own = isOwnContent(useOptionalMultiAccount()?.user, comment.author);
+  const own = isOwnContent(useAccountContext()?.user, comment.author);
   const { t } = useLanguage();
   const text = t.studio.commentsPage;
   const heldByModeration = comment.heldBy === 'moderation';

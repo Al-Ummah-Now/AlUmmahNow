@@ -26,7 +26,7 @@ import { useConfirm } from '@/components/ui/confirm-dialog';
 import { channelLabel } from '@/lib/channel-name';
 import { MenuButton } from '@/components/common/MenuButton';
 import ReportContentButton from '@/components/moderation/ReportContentButton';
-import { useOptionalMultiAccount } from '@/hooks/useMultiAccount';
+import { useAccountContext } from '@/hooks/multiAccountContext';
 import { isOwnContent } from '@/lib/own-content';
 import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
 import { Ban, Flag, MoreVertical, Pencil, Pin } from 'lucide-react';
@@ -98,7 +98,7 @@ export default function Comment({
 
   const isOwner = userId === comment.userId;
   // The viewer's own: theirs, or written by a channel they manage. No Report or Block on it (lib/own-content)
-  const viewerChannels = useOptionalMultiAccount()?.user?.channels;
+  const viewerChannels = useAccountContext()?.user?.channels;
   const isOwn = isOwner || isOwnContent({ id: userId, channels: viewerChannels }, { userId: comment.userId, channelId: comment.channelId });
   // The shared relative time, like the post card above it («قبل ساعتين», "2 hours ago")
   const timeAgo = formatRelativeTime(comment.createdAt, isRTL ? 'ar' : 'en');
