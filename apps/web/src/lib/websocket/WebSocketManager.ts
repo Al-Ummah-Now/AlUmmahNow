@@ -26,6 +26,7 @@ export class WebSocketManager {
   private config: WebSocketConfig;
   private state: WebSocketConnectionState;
   private subscriptions: Map<string, WebSocketSubscription[]> = new Map();
+  private active = false;
   private reconnectTimer: NodeJS.Timeout | null = null;
   private heartbeatTimer: NodeJS.Timeout | null = null;
   /** Asks for the credential again after a temporary failure (one per socket at a time). */
@@ -73,6 +74,11 @@ export class WebSocketManager {
         return;
       }
 
+      this.active = true;
+      if (typeof window !== 'undefined') {
+        window.addEventListener('online', this.resume);
+        document.addEventListener('visibilitychange', this.resume);
+      }
       this.state.status = 'connecting';
 
       try {
@@ -87,6 +93,7 @@ export class WebSocketManager {
         this.ws = socket;
 
         this.ws.onopen = () => {
+          if (this.ws !== socket) return;
           logger.debug('✅ WebSocket connected');
           this.state.status = 'connected';
           this.authenticated = false;
@@ -108,6 +115,7 @@ export class WebSocketManager {
         };
 
         this.ws.onmessage = (event) => {
+          if (this.ws !== socket) return;
           try {
             // Story 1.2 AC 5: sanitize before the message is dispatched to handlers
             // (drops prototype-pollution keys, non-JSON values, control characters,
@@ -131,6 +139,7 @@ export class WebSocketManager {
         };
 
         this.ws.onclose = (event) => {
+          if (this.ws !== socket) return;
           this.clearCredentialRetry();
           this.authenticated = false;
           this.anonymousReady = false;
@@ -150,6 +159,7 @@ export class WebSocketManager {
         };
 
         this.ws.onerror = (error) => {
+          if (this.ws !== socket) return;
           // A dropped connection (network change, sleeping tab) is normal; it reconnects
           logger.warn('WebSocket error (will reconnect):', error);
           this.state.status = 'error';
@@ -169,6 +179,12 @@ export class WebSocketManager {
    * Disconnect from WebSocket server
    */
   disconnect(): void {
+    this.active = false;
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('online', this.resume);
+      document.removeEventListener('visibilitychange', this.resume);
+    }
+    this.state.reconnectAttempts = 0;
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -177,7 +193,10 @@ export class WebSocketManager {
     this.stopHeartbeat();
     this.clearCredentialRetry();
 
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+    this.authenticated = false;
+    this.anonymousReady = false;
+    [...this.joined].forEach((channel) => this.setJoined(channel, false));
+    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       this.ws.close(1000, 'Client disconnect');
     }
 
@@ -474,8 +493,21 @@ export class WebSocketManager {
     }
   }
 
+  private canRetry(): boolean {
+    return this.active && (typeof document === 'undefined' || !document.hidden)
+      && (typeof navigator === 'undefined' || navigator.onLine !== false);
+  }
+
+  private resume = (): void => {
+    if (!this.canRetry() || this.state.status === 'connected' || this.state.status === 'connecting') return;
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    this.state.reconnectAttempts = 0;
+    this.retryConnection();
+  };
+
   private scheduleReconnect(): void {
-    if (this.reconnectTimer) {
+    if (!this.canRetry() || this.reconnectTimer) {
       return;
     }
 
@@ -489,15 +521,21 @@ export class WebSocketManager {
 
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
-      this.connect().catch(error => {
-        if (this.state.reconnectAttempts < this.config.maxReconnectAttempts) {
-          logger.warn('Reconnect failed, retrying:', error);
-          this.scheduleReconnect();
-        } else {
-          logger.error('Realtime connection gave up after all reconnect attempts', { attempts: this.state.reconnectAttempts, error });
-        }
-      });
+      if (this.canRetry()) this.retryConnection();
     }, delay);
+  }
+
+  private retryConnection(): void {
+    const pending = this.connect();
+    const socket = this.ws;
+    pending.catch(error => {
+      if (!this.canRetry() || this.ws !== socket || this.reconnectTimer) return;
+      if (this.state.reconnectAttempts < this.config.maxReconnectAttempts) {
+        this.scheduleReconnect();
+      } else {
+        logger.error('Realtime connection gave up after all reconnect attempts', { attempts: this.state.reconnectAttempts, error });
+      }
+    });
   }
 
   private startHeartbeat(): void {

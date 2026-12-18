@@ -68,6 +68,13 @@ describe('home with no videos (#1629)', () => {
     expect(empty.textContent).not.toMatch(/upload|ارفع|رفع/i);
   });
 
+  it('retries a non-Flight response once for the same page', async () => {
+    mockFetchVideos.mockRejectedValueOnce(new Error('An unexpected response was received from the server.')).mockResolvedValueOnce(EMPTY);
+    render(<VideosPage />);
+    expect(await screen.findByTestId('home-empty')).toBeInTheDocument();
+    expect(mockFetchVideos.mock.calls).toEqual([[null], [null]]);
+  });
+
   it('shows the empty state once a client-side first page comes back empty', async () => {
     mockFetchVideos.mockResolvedValueOnce(EMPTY);
     render(<VideosPage />);
