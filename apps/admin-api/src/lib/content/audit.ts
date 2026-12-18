@@ -37,6 +37,8 @@ export type ContentKind =
   | 'category'
   /** Captions & translation settings (id 'settings') and the platform Quran editions (id = language; AUN-CAPTIONS). */
   | 'captions-settings'
+  /** Mobile apps: the Google service account key Play Integrity uses (id 'play-integrity-key'; the service account email only, never the key). */
+  | 'mobile-apps'
   /** A transcription or translation job (id = job id; 'duplicates' for the bulk Cancel duplicates). */
   | 'caption-job'
   /** A background job on Operations → Jobs (id = its projection id): its log exported, or retried or cancelled there. */

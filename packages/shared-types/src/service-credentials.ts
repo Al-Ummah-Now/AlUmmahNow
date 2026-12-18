@@ -1,6 +1,7 @@
 /**
  * Service keys a super admin sets in the videos admin, sealed at rest (AUN-CAPTIONS DEEPL-KEY).
- * Today: the DeepL API key on Caption settings.
+ * Today: the DeepL API key on Caption settings, and the Google service account key Play Integrity
+ * uses on Mobile apps (play-integrity-key.ts).
  *
  * Same scheme as the Costs page's Connections (cost-credentials.ts, which reuses these helpers):
  *
@@ -83,13 +84,13 @@ export function deeplLast4(value: string): string {
 // Service credentials (SEARCH_DB service_credentials)
 // ---------------------------------------------------------------------------------------------
 
-export const SERVICE_CREDENTIAL_PROVIDERS = ['deepl'] as const;
+export const SERVICE_CREDENTIAL_PROVIDERS = ['deepl', 'play_integrity'] as const;
 export type ServiceCredentialProvider = (typeof SERVICE_CREDENTIAL_PROVIDERS)[number];
 
 /** Additional data of a service credential: never the same as a cost provider's. */
 const serviceAad = (provider: ServiceCredentialProvider) => `service:${provider}`;
 
-/** One row of service_credentials (SEARCH_DB, api-videos migrations/search 0069). */
+/** One row of service_credentials (SEARCH_DB, api-videos migrations/search 0169, 0170). */
 export interface ServiceCredentialRow {
   provider: ServiceCredentialProvider;
   ciphertext: string;
@@ -98,6 +99,8 @@ export interface ServiceCredentialRow {
   last4: string;
   /** DeepL: 'free' (key ends in ':fx') or 'pro' */
   plan: string | null;
+  /** The key's public name shown in place of last4 (Play Integrity: the service account email); null on older rows */
+  label?: string | null;
   updated_by: string;
   updated_by_name: string | null;
   updated_at: string;
@@ -118,7 +121,9 @@ export class ServiceCredentialError extends Error {}
 export async function sealServiceCredential(provider: ServiceCredentialProvider, value: string, internalApiKey: string | null | undefined): Promise<SealedValue & { last4: string }> {
   const master = serviceMasterSecret(internalApiKey);
   if (!master) throw new ServiceCredentialError('No key to encrypt credentials with (INTERNAL_API_KEY is not bound)');
-  return { ...(await sealSecretValue(serviceAad(provider), value, master)), last4: provider === 'deepl' ? deeplLast4(value) : credentialLast4(value) };
+  // A Play Integrity key is a whole JSON document: the page names it by its service account, never its last characters
+  const last4 = provider === 'deepl' ? deeplLast4(value) : provider === 'play_integrity' ? '' : credentialLast4(value);
+  return { ...(await sealSecretValue(serviceAad(provider), value, master)), last4 };
 }
 
 export async function openServiceCredential(row: Pick<ServiceCredentialRow, 'provider' | 'ciphertext' | 'iv' | 'key_id'>, internalApiKey: string | null | undefined): Promise<string | null> {

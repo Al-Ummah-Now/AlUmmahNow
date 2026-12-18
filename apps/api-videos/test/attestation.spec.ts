@@ -9,7 +9,10 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
-import { defaultMobileAppsSettings, type MobileAppsSettings } from '@al-ummah/shared-types';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { defaultMobileAppsSettings, sealServiceCredential, type MobileAppsSettings } from '@al-ummah/shared-types';
 import { verifyAppleAssertion, verifyAppleAttestation } from '../src/lib/attestation/apple';
 import { resetPlayIntegrityToken, verifyPlayIntegrity } from '../src/lib/attestation/android';
 import { decodeCbor, hex, parseCertificate, sha256 } from '../src/lib/attestation/encoding';
@@ -202,10 +205,10 @@ describe('App Attest assertion', () => {
 
 // ---------------------------------------------------------------------------
 
-async function serviceAccount() {
+async function serviceAccount(clientEmail = 'integrity@project.iam.gserviceaccount.com') {
 	const pair = (await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify'])) as CryptoKeyPair;
 	const pkcs8 = new Uint8Array(await crypto.subtle.exportKey('pkcs8', pair.privateKey));
-	return JSON.stringify({ client_email: 'integrity@project.iam.gserviceaccount.com', private_key: `-----BEGIN PRIVATE KEY-----\n${b64(pkcs8)}\n-----END PRIVATE KEY-----\n` }); // secret-scan:allow (a key generated at test time)
+	return JSON.stringify({ type: 'service_account', client_email: clientEmail, private_key: `-----BEGIN PRIVATE KEY-----\n${b64(pkcs8)}\n-----END PRIVATE KEY-----\n` }); // secret-scan:allow (a key generated at test time)
 }
 
 function google(payload: (hash: string) => unknown) {
@@ -263,6 +266,25 @@ describe('Play Integrity', () => {
 });
 
 // ---------------------------------------------------------------------------
+
+/** SEARCH_DB with service_credentials (migrations/search 0169, 0170) on node:sqlite. */
+async function searchDb(): Promise<D1Database> {
+	const db = new DatabaseSync(':memory:');
+	for (const file of ['0169_service_credentials.sql', '0170_service_credentials_play_integrity.sql']) db.exec(readFileSync(join(import.meta.dirname, '..', 'migrations', 'search', file), 'utf8'));
+	const run = (sql: string, args: unknown[]) => {
+		const stmt = db.prepare(sql);
+		const p = args.map((a) => (a === undefined ? null : a)) as never[];
+		if (/^\s*SELECT/i.test(sql)) return { results: stmt.all(...p), success: true, meta: { changes: 0 } };
+		return { results: [], success: true, meta: { changes: Number(stmt.run(...p).changes) } };
+	};
+	const st = (sql: string, args: unknown[] = []) => ({
+		bind: (...n: unknown[]) => st(sql, n),
+		first: async <T>() => (run(sql, args).results[0] as T) ?? null,
+		all: async () => run(sql, args),
+		run: async () => run(sql, args),
+	});
+	return { prepare: (sql: string) => st(sql) } as unknown as D1Database;
+}
 
 function kv() {
 	const store = new Map<string, string>();
@@ -348,6 +370,54 @@ describe('attestation endpoints', () => {
 		assert.equal(((await again.json()) as { code: string }).code, 'bad_challenge');
 		const unknown = await call('/api/apps/attestation/android', { method: 'POST', body: JSON.stringify({ token: 't', challenge: CHALLENGE, packageName: 'com.other' }) });
 		assert.equal(((await unknown.json()) as { code: string }).code, 'unknown_app');
+	});
+
+	it('Android: the key set on Mobile apps is used first, then the worker secret', async () => {
+		const settings = defaultMobileAppsSettings('production');
+		settings.android.playIntegrity = { enabled: true, cloudProjectNumber: '123456789012' };
+		const MASTER = 'internal-api-key-for-tests-0123456789';
+		const SEARCH_DB = await searchDb();
+		const secret = await serviceAccount('from-secret@project.iam.gserviceaccount.com');
+		// Which service account signed each token request (the JWT's issuer)
+		const signedBy: string[] = [];
+		const decode = google((h) => verdict(h, { requestDetails: { requestPackageName: 'net.alummahnow.studio', requestHash: h, timestampMillis: String(Date.now()) } }));
+		const admin = adminApi(settings);
+		globalThis.fetch = (async (url: string, init?: RequestInit) => {
+			if (new URL(url).host === 'admin.api.test') return admin(url);
+			if (url === 'https://oauth2.googleapis.com/token') {
+				const jwt = new URLSearchParams(String(init?.body)).get('assertion')!;
+				const claims = JSON.parse(Buffer.from(jwt.split('.')[1]!, 'base64url').toString()) as { iss: string; scope: string };
+				assert.equal(claims.scope, 'https://www.googleapis.com/auth/playintegrity');
+				signedBy.push(claims.iss);
+			}
+			return decode.fetcher(url, init);
+		}) as typeof fetch;
+		const attest = async (extra: Record<string, unknown>) => {
+			resetPlayIntegrityToken();
+			const { call, HUMAN_VERIFIED } = server(settings, { SEARCH_DB, INTERNAL_API_KEY: MASTER, PLAY_INTEGRITY_SERVICE_ACCOUNT: secret, ...extra });
+			await HUMAN_VERIFIED.put(`att:c:${CHALLENGE}`, '1');
+			return call('/api/apps/attestation/android', { method: 'POST', body: JSON.stringify({ token: 'tok', challenge: CHALLENGE, packageName: 'net.alummahnow.studio' }) });
+		};
+
+		// Nothing set on the page: the worker secret, as before
+		assert.equal((await attest({})).status, 200);
+		assert.deepEqual(signedBy, ['from-secret@project.iam.gserviceaccount.com']);
+
+		// A key set on the page wins over the secret
+		const sealed = await sealServiceCredential('play_integrity', await serviceAccount('set-in-admin@project.iam.gserviceaccount.com'), MASTER);
+		await SEARCH_DB.prepare("INSERT INTO service_credentials (provider, ciphertext, iv, key_id, last4, label, updated_by, updated_at) VALUES ('play_integrity', ?, ?, ?, ?, ?, 'super-1', ?)")
+			.bind(sealed.ciphertext, sealed.iv, sealed.key_id, sealed.last4, 'set-in-admin@project.iam.gserviceaccount.com', new Date().toISOString())
+			.run();
+		assert.equal((await attest({})).status, 200);
+		assert.equal(signedBy.at(-1), 'set-in-admin@project.iam.gserviceaccount.com');
+
+		// A stored key that no longer opens (INTERNAL_API_KEY rotated) falls back to the secret
+		assert.equal((await attest({ INTERNAL_API_KEY: 'rotated-internal-api-key-000000' })).status, 200);
+		assert.equal(signedBy.at(-1), 'from-secret@project.iam.gserviceaccount.com');
+
+		// Only the page's key: still works without the secret
+		assert.equal((await attest({ PLAY_INTEGRITY_SERVICE_ACCOUNT: undefined })).status, 200);
+		assert.equal(signedBy.at(-1), 'set-in-admin@project.iam.gserviceaccount.com');
 	});
 
 	it('Android without the service account secret: 503 not_configured, never a proof', async () => {

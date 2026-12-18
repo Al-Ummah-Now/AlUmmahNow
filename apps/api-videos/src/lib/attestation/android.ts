@@ -3,13 +3,15 @@
  *
  * The app asks Play for a token with requestHash = lowercase hex SHA-256 of the UTF-8 challenge it
  * got from us (NAT-REL contract). We decode it with Google (`decodeIntegrityToken`), signed in as
- * the owner's Google Cloud service account (worker secret PLAY_INTEGRITY_SERVICE_ACCOUNT, the
- * whole JSON key; unset → Play Integrity answers `not_configured`), and accept it when:
+ * the owner's Google Cloud service account (the JSON key a super admin sets on Mobile apps, else the
+ * older PLAY_INTEGRITY_SERVICE_ACCOUNT worker secret; service.ts picks it; none → Play Integrity
+ * answers `not_configured`), and accept it when:
  *   - it was made for this package and this challenge, in the last 10 minutes,
  *   - Play recognises the app (installed from Play, our signing key),
  *   - the device meets device integrity.
  */
-import { base64url, bytesFromBase64, hex, sha256 } from './encoding';
+import { PLAY_INTEGRITY_SCOPE, mintGoogleAccessToken } from '@al-ummah/shared-types';
+import { hex, sha256 } from './encoding';
 
 export type AndroidFailure =
   | 'not_configured'
@@ -21,8 +23,6 @@ export type AndroidFailure =
   | 'unrecognized_app'
   | 'device_integrity';
 
-const TOKEN_URL = 'https://oauth2.googleapis.com/token';
-const SCOPE = 'https://www.googleapis.com/auth/playintegrity';
 const MAX_AGE_MS = 10 * 60_000;
 
 interface ServiceAccount {
@@ -50,29 +50,13 @@ export function parseServiceAccount(json: string | undefined): ServiceAccount | 
   }
 }
 
+/** A Google access token for the account, minted once and kept until a minute before it expires. */
 async function googleAccessToken(account: ServiceAccount, fetcher: Fetch, now: number): Promise<string | null> {
   if (accessToken && accessToken.email === account.client_email && accessToken.expiresAt - 60_000 > now) return accessToken.token;
-  const iat = Math.floor(now / 1000);
-  const enc = (v: unknown) => base64url(new TextEncoder().encode(JSON.stringify(v)));
-  const unsigned = `${enc({ alg: 'RS256', typ: 'JWT' })}.${enc({ iss: account.client_email, scope: SCOPE, aud: TOKEN_URL, iat, exp: iat + 3600 })}`;
-  const key = await crypto.subtle.importKey(
-    'pkcs8',
-    bytesFromBase64(account.private_key.replace(/-----(BEGIN|END) PRIVATE KEY-----/g, '')),
-    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
-    false,
-    ['sign']
-  );
-  const signature = new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(unsigned)));
-  const response = await fetcher(TOKEN_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${unsigned}.${base64url(signature)}` }).toString(),
-  });
-  if (!response.ok) return null;
-  const body = (await response.json()) as { access_token?: string; expires_in?: number };
-  if (!body.access_token) return null;
-  accessToken = { email: account.client_email, token: body.access_token, expiresAt: now + (body.expires_in ?? 3600) * 1000 };
-  return body.access_token;
+  const minted = await mintGoogleAccessToken(account, PLAY_INTEGRITY_SCOPE, fetcher as typeof fetch, now);
+  if (!minted.ok) return null;
+  accessToken = { email: account.client_email, token: minted.token, expiresAt: minted.expiresAt };
+  return minted.token;
 }
 
 interface IntegrityPayload {

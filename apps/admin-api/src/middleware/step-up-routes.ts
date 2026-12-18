@@ -100,6 +100,9 @@ export const STEP_UP_ROUTES: readonly { method: Method; path: string; what: stri
   // reads DeepL's usage with the stored key, so it needs no step-up
   { method: 'PUT', path: '/api/content/captions/deepl-key', what: 'DeepL API key' },
   { method: 'DELETE', path: '/api/content/captions/deepl-key', what: 'Remove the DeepL API key' },
+  // The Google service account key Play Integrity uses (Mobile apps): its test only mints a token, so it needs no step-up
+  { method: 'PUT', path: '/api/site-settings/mobile-apps/play-integrity-key', what: 'Google service account key for Play Integrity' },
+  { method: 'DELETE', path: '/api/site-settings/mobile-apps/play-integrity-key', what: 'Remove the Google service account key for Play Integrity' },
 ];
 
 export function registerStepUpRoutes(app: Hono): void {

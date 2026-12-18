@@ -190,6 +190,8 @@ describe('step-up routes', () => {
       'POST /api/review/:id/decision',
       'PUT /api/content/captions/deepl-key',
       'DELETE /api/content/captions/deepl-key',
+      'PUT /api/site-settings/mobile-apps/play-integrity-key',
+      'DELETE /api/site-settings/mobile-apps/play-integrity-key',
     ]) assert.ok(paths.includes(p), p);
   });
 

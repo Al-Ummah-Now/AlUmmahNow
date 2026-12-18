@@ -9,11 +9,13 @@
  *   - native app attestation in api-videos (App Attest / Play Integrity, AlUmmahNow#1274).
  *
  * Every value here is public by nature (it is published in those files), so the whole document is
- * served at admin-api `/public/mobile-apps`. Nothing secret belongs in it.
+ * served at admin-api `/public/mobile-apps`. Nothing secret belongs in it: the Google service account
+ * key Play Integrity needs is set on the same page but sealed apart (play-integrity-key.ts).
  *
  * Empty means off: no Team ID → no Apple entries; an Android app without a fingerprint → not
  * listed; a file with nothing in it is not served at all (404), and attestation stays off until it
- * is switched on here with the values it needs.
+ * is switched on here with the values it needs (Play Integrity: the Cloud project number, a package
+ * and the service account key, mobileAppsSaveSchema).
  */
 import { z } from './zod.ts';
 
@@ -102,6 +104,31 @@ export const MobileAppsSettingsSchema = z
   });
 
 export type MobileAppsSettings = z.infer<typeof MobileAppsSettingsSchema>;
+
+/** What a save is checked against besides the document itself. */
+export interface MobileAppsSaveContext {
+  /**
+   * A Google service account key Play Integrity can use: the one set on this page (sealed, see
+   * play-integrity-key.ts) or a PLAY_INTEGRITY_SERVICE_ACCOUNT worker secret on the videos API.
+   */
+  playIntegrityKey: boolean;
+}
+
+/** The problem path a missing Play Integrity key is reported on (the page shows it under the key card). */
+export const PLAY_INTEGRITY_KEY_PROBLEM_PATH = 'android.playIntegrity.key';
+
+/**
+ * The rules for a save: the document's own, and Play Integrity may be on only with its key. Stored
+ * values are read with MobileAppsSettingsSchema alone, so removing a key never makes a saved
+ * document unreadable.
+ */
+export function mobileAppsSaveSchema(context: MobileAppsSaveContext) {
+  return MobileAppsSettingsSchema.superRefine((s, ctx) => {
+    if (s.android.playIntegrity.enabled && !context.playIntegrityKey) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: PLAY_INTEGRITY_KEY_PROBLEM_PATH.split('.'), message: 'Play Integrity needs the Google service account key' });
+    }
+  });
+}
 
 export type MobileAppsEnvironment = 'production' | 'stage' | 'qa' | 'local';
 
