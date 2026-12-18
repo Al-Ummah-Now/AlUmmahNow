@@ -33,7 +33,7 @@ type Work = { id: string; revision: string };
 type Job = { id: string; revision: string; state: string; attempt: number; reason: string | null; source: string | null };
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 
-type Stage = 'fetch' | 'assets' | 'validate' | 'db';
+type Stage = 'GitHub feed' | 'GitHub compare patch' | 'api-videos notes' | 'assets' | 'validate' | 'db';
 
 class ReleaseFailure extends Error {
   constructor(stage: Stage, cause: unknown) {
@@ -117,7 +117,7 @@ async function olderReleases(env: AdminBindings, repo: ReleaseRepo, newest: Rele
     .first<{ page: number; after_tag: string | null }>();
   if (cursor?.page === 0) return null;
   const after = cursor?.after_tag ?? newest.tags.at(-1);
-  const older = newest.full && after ? await atStage('fetch', () => releasePage(repo, after)) : null;
+  const older = newest.full && after ? await atStage('GitHub feed', () => releasePage(repo, after)) : null;
   const repeated = Boolean(older?.tags.length && older.tags[0] === newest.tags[0]);
   if (repeated) logger.warn('[ReleaseNotes] GitHub ignored the feed position; older releases are not read', { repo, after });
   const more = Boolean(older?.full) && !repeated;
@@ -177,7 +177,7 @@ async function discover(env: AdminBindings) {
       ON CONFLICT (repo) DO UPDATE SET page = excluded.page`).bind(legacyKey, Math.min(start + 8, legacy.length)).run();
   }
   for (const repo of releaseRepos) {
-    const newest = await atStage('fetch', () => releasePage(repo));
+    const newest = await atStage('GitHub feed', () => releasePage(repo));
     const older = await olderReleases(env, repo, newest);
     for (const entry of [...newest.releases, ...(older?.releases ?? [])]) {
       const prior = await db.prepare('SELECT source FROM release_notes_jobs WHERE id = ?').bind(idFor(entry)).first<{ source: string | null }>();
@@ -211,9 +211,20 @@ async function indexRelease(env: AdminBindings, source: ReleaseSource) {
   let rollbackUrl: string | undefined;
   let rollbackReason: string | undefined;
   let status = /rolled back/i.test(source.body) ? 'rolled-back' : source.prerelease ? 'superseded' : 'live';
+  let warning: string | null = null;
   const pulls = async () => {
     const listed = releasePulls(repo, source.body);
-    return listed.length || !compareRef ? listed : releasePulls(repo, await atStage('fetch', () => releaseSubjects(`${base}/compare/${compareRef}.patch`)), true);
+    if (listed.length || !compareRef) return listed;
+    try {
+      const subjects = await atStage('GitHub compare patch', () => releaseSubjects(`${base}/compare/${compareRef}.patch`));
+      return releasePulls(repo, subjects, true);
+    } catch (error) {
+      // GitHub can fail to generate a large patch before there is a body to stream.
+      // Only the optional PR list depends on it. Keep the compare link and the release.
+      if (!(error instanceof ReleaseFailure) || !/ HTTP (502|504)$/.test(error.message)) throw error;
+      warning = error.message + ' (PR list unavailable)';
+      return [];
+    }
   };
   const blank = { summary: missing, highlights: [], migrations: [], deployed: [] };
 
@@ -226,17 +237,17 @@ async function indexRelease(env: AdminBindings, source: ReleaseSource) {
       ({ products, publishedAt, compareUrl, rollbackUrl, rollbackReason } = parsed.data);
       status = parsed.data.status ?? status;
     } else {
-      if (!source.published) return;
+      if (!source.published) return null;
       const technical = await pulls();
       products = ['site', 'admin'].map((product) => ({ ...blank, product, technical }));
     }
     products = products.map((item) => ({ ...item, ...historicalReleaseCopy(tag, item.product) }));
   } else {
-    const verified = await atStage('fetch', () => callVideosInternal<{ notes: AppReleaseNotes; platforms: { app: string; platform: string }[] } | null>(
+    const verified = await atStage('api-videos notes', () => callVideosInternal<{ notes: AppReleaseNotes; platforms: { app: string; platform: string }[] } | null>(
       env, '/internal/app-config/releases/notes', { query: { repo, tag } },
     ));
     // The feed also lists bare tags. Every published app release carries its checksums.
-    if (!verified && !source.published && !(await atStage('assets', () => releaseHasFile(repo, tag, 'SHA256SUMS.txt')))) return;
+    if (!verified && !source.published && !(await atStage('assets', () => releaseHasFile(repo, tag, 'SHA256SUMS.txt')))) return null;
     const groups = new Map<string, string[]>();
     for (const entry of verified?.platforms ?? []) {
       groups.set(entry.app, [...new Set([...(groups.get(entry.app) ?? []), entry.platform])]);
@@ -264,6 +275,7 @@ async function indexRelease(env: AdminBindings, source: ReleaseSource) {
   if (announce && results.some((result, index) => index % 2 === 0 && (result.meta as { changes?: number } | undefined)?.changes)) {
     await publishNotificationChange(env);
   }
+  return warning;
 }
 
 /**
@@ -317,9 +329,10 @@ export async function consumeReleaseNotes(batch: { queue: string; messages: read
     }
     try {
       await logState(env, work, 'running', message.attempts);
-      if (job.source) await indexRelease(env, await atStage('validate', () => JSON.parse(job.source!) as ReleaseSource));
-      else await discover(env);
-      await logState(env, work, 'succeeded', message.attempts);
+      const warning = job.source
+        ? await indexRelease(env, await atStage('validate', () => JSON.parse(job.source!) as ReleaseSource))
+        : await discover(env);
+      await logState(env, work, 'succeeded', message.attempts, warning || null);
       const now = new Date();
       await resolveActionItems(env.REPORTS_DB, env.ENVIRONMENT || 'development', [{ key: actionKey(job.id), version: now.toISOString() }], now);
       message.ack();
