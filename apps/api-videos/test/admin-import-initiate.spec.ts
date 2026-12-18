@@ -56,7 +56,7 @@ function harness() {
 		const headers: Record<string, string> = { 'Content-Type': 'application/json' };
 		if (actor) headers['X-Admin-Actor'] = actor;
 		const res = await app.request('/internal/admin/import/initiate', { method: 'POST', headers, body: JSON.stringify({ title: 'Lesson 1', fileSize: FP.size, mimeType: 'video/mp4', channelId: 'ch1', ...body }) }, env);
-		return { status: res.status, body: (await res.json()) as any };
+		return { status: res.status, headers: res.headers, body: (await res.json()) as any };
 	};
 	return { env, initiate };
 }
@@ -68,6 +68,17 @@ describe('/internal/admin/import/initiate', () => {
 	});
 	afterEach(() => {
 		globalThis.fetch = realFetch;
+	});
+
+	it('returns retryable busy when storage fails inside upload initiation', async () => {
+		const h = harness();
+		await h.env.channels.put('ch1', JSON.stringify({ id: 'ch1', userId: OWNER }));
+		h.env.TUS_SESSIONS.put = async () => { throw new Error('KV PUT failed: Please try again (10001)'); };
+		const res = await h.initiate({ fingerprint: FP });
+		assert.equal(res.status, 503);
+		assert.equal(res.body.code, 'busy');
+		assert.ok(res.headers.get('Retry-After'));
+		assert.equal(res.headers.get('X-Error-Expected'), 'busy');
 	});
 
 	it('creates the video for the channel owner, uploaded by the admin, with an admin-import TUS session', async () => {
@@ -232,7 +243,7 @@ describe('/internal/admin/import/videos/:videoId/sidecars', () => {
 		app.route('/internal/admin', adminInternalRouter as never);
 		const send = async (videoId: string, body: unknown) => {
 			const res = await app.request(`/internal/admin/import/videos/${videoId}/sidecars`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Admin-Actor': ADMIN }, body: JSON.stringify(body) }, h.env);
-			return { status: res.status, body: (await res.json()) as any };
+			return { status: res.status, headers: res.headers, body: (await res.json()) as any };
 		};
 		assert.equal((await send('nope', { chapters: '0:00 Intro' })).body.code, 'video_not_found');
 		await h.env.videos.put('vid-1', JSON.stringify({ id: 'vid-1', userId: OWNER }));

@@ -2,7 +2,7 @@ import { recordImageOwner } from '../../lib/csam/imageOwners';
 import { apiError } from '../../lib/api-error';
 import { uploadIdentity } from "../../lib/channelAccess";
 import { categoryRefusal } from "../../lib/categories";
-import { reportServerError, CATEGORY_SLUG_PATTERN } from "@al-ummah/shared-types";
+import { reportServerError, isTransientStorageError, CATEGORY_SLUG_PATTERN } from "@al-ummah/shared-types";
 import { Str, Num } from "../../lib/chanfana-params";
 import { createUploadRecord } from '../../lib/upload/uploadRecord';
 import { checkThumbnailShape, imageSize, videoSizeOf } from '../../lib/thumbnail/shape';
@@ -543,6 +543,8 @@ export async function initiateUpload(c: AppContext, who: UploadWho, input: Initi
 		});
 
 	} catch (error) {
+		// The admin router translates transient storage failures to busy with Retry-After.
+		if (who.adminImport && isTransientStorageError(error)) throw error;
 		if (error instanceof UploadClaimBusyError) {
 			c.header('Retry-After', '3');
 			return c.json({ success: false, error: error.message, retryable: true }, 503);
