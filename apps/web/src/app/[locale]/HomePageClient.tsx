@@ -107,7 +107,12 @@ const VideosPage: React.FC<HomePageClientProps> = ({
     setLoading(true);
     setFailed(false);
     try {
-      const data = await fetchVideosWithPagination(cursor);
+      // A non-Flight response can be a transient gateway page. Retry only this read,
+      // once, with the same cursor. Missing action IDs have a separate skew signal.
+      const data = await fetchVideosWithPagination(cursor).catch((error: unknown) => {
+        if (!(error instanceof Error) || error.message !== 'An unexpected response was received from the server.') throw error;
+        return fetchVideosWithPagination(cursor);
+      });
 
       if (!data) {
         logger.error("Failed to fetch videos");

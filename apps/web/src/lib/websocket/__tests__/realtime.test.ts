@@ -270,7 +270,7 @@ describe('WebSocketManager subscriptions', () => {
       const manager = make();
       const sockets: Array<{ onopen: () => void; onclose: (e: object) => void; readyState: number; send: () => void }> = [];
       const real = globalThis.WebSocket;
-      globalThis.WebSocket = class { static OPEN = 1; readyState = 1; onopen = () => undefined; onclose = () => undefined; send = () => undefined; constructor() { sockets.push(this as never); } } as never;
+      globalThis.WebSocket = class { static OPEN = 1; readyState = 1; onopen = () => undefined; onclose = () => undefined; send = () => undefined; close = jest.fn(); constructor() { sockets.push(this as never); } } as never;
       try {
         void manager.connect();
         sockets[0].onopen();
@@ -280,6 +280,7 @@ describe('WebSocketManager subscriptions', () => {
         sockets[0].onclose({ wasClean: true, code: 1006, reason: '' });
         expect(onFrame.mock.calls.map(([f]) => f.type)).toEqual(['realtime_joined', 'realtime_left']);
       } finally {
+        manager.disconnect();
         globalThis.WebSocket = real;
       }
     });
@@ -504,5 +505,70 @@ describe('WebSocketManager subscriptions', () => {
       deliver(manager, { type: 'authenticated', data: { userId: 'u1' } });
       expect(sent.filter((m) => m.type === 'subscribe' && m.channel === 'notifications')).toHaveLength(2);
     });
+  });
+});
+
+describe('realtime recovery', () => {
+  const original = globalThis.WebSocket;
+  const sockets: WebSocket[] = [];
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.clearAllMocks();
+    sockets.length = 0;
+    globalThis.WebSocket = class {
+      static CONNECTING = 0;
+      readyState = 0;
+      close = jest.fn();
+      constructor() { sockets.push(this as unknown as WebSocket); }
+    } as unknown as typeof WebSocket;
+  });
+  afterEach(() => {
+    globalThis.WebSocket = original;
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+  });
+
+  it('parks a scheduled retry while hidden and resumes only after connectivity returns', () => {
+    const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const online = jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    const manager = new WebSocketManager({ url: 'wss://example/ws', reconnectInterval: 100, maxReconnectAttempts: 1, heartbeatInterval: 30000 });
+    void manager.connect();
+    sockets[0].onclose!(new CloseEvent('close', { wasClean: false }));
+    hidden.mockReturnValue(true);
+    jest.advanceTimersByTime(100);
+    expect(sockets).toHaveLength(1);
+    hidden.mockReturnValue(false);
+    online.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(sockets).toHaveLength(1);
+    online.mockReturnValue(true);
+    window.dispatchEvent(new Event('online'));
+    expect(sockets).toHaveLength(2);
+    manager.disconnect();
+  });
+
+  it.each(['hidden', 'offline', 'foreground'])('handles the last failure while %s', async mode => {
+    const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const online = jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    const manager = new WebSocketManager({ url: 'wss://example/ws', reconnectInterval: 100, maxReconnectAttempts: 1, heartbeatInterval: 30000 });
+    void manager.connect().catch(() => {});
+    sockets[0].onclose!(new CloseEvent('close', { wasClean: false }));
+    jest.advanceTimersByTime(100);
+    hidden.mockReturnValue(mode === 'hidden');
+    online.mockReturnValue(mode !== 'offline');
+    sockets[1].onerror!(new Event('error'));
+    sockets[1].onclose!(new CloseEvent('close', { wasClean: false }));
+    await Promise.resolve();
+    expect(logger.error).toHaveBeenCalledTimes(mode === 'foreground' ? 1 : 0);
+    hidden.mockReturnValue(false);
+    online.mockReturnValue(true);
+    const resume = () => mode === 'offline' ? window.dispatchEvent(new Event('online')) : document.dispatchEvent(new Event('visibilitychange'));
+    resume();
+    resume();
+    expect(sockets).toHaveLength(3);
+    expect(manager.getState().reconnectAttempts).toBe(0);
+    manager.disconnect();
+    resume();
+    expect(sockets).toHaveLength(3);
   });
 });
