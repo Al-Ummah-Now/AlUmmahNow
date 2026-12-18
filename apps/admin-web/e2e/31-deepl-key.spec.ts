@@ -145,7 +145,7 @@ test.describe('DeepL key (super admin)', () => {
   test('DEEPL-06 Arabic is right to left, fits a phone, and passes axe in both languages', async ({ page }) => {
     skipUnlessReady();
     await page.setViewportSize({ width: 375, height: 812 });
-    await page.goto('/captions-settings');
+    // The language cookie before the first load: a goto that only adds a #hash stays on the same document
     await setPreferences(page, { locale: 'ar' });
     await page.goto('/captions-settings#deepl-key');
     await expectDirection(page, 'ar');
@@ -155,7 +155,7 @@ test.describe('DeepL key (super admin)', () => {
     await expectNoAxeViolations(page, '/captions-settings (ar)');
     await setPreferences(page, { locale: 'en' });
     await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto('/captions-settings#deepl-key');
+    await page.reload();
     await expectDirection(page, 'en');
     await expectNoAxeViolations(page, '/captions-settings');
   });
