@@ -6,6 +6,7 @@
  * only the renditions of that height; Auto enables them all and lets VHS adapt.
  */
 import type { FormatLocale } from '@al-ummah/shared-types';
+import { localizeDigits } from '@al-ummah/shared-types';
 import { formatPlaybackRate } from './player-time';
 
 export type PanelId = 'root' | 'quality' | 'speed' | 'captions' | 'audio';
@@ -51,10 +52,10 @@ export function qualityHeights(levels: ArrayLike<QualityLevelLike> | null | unde
 }
 
 /** Menu options for quality, or none when the stream exposes no renditions (Safari native HLS). */
-export function qualityOptions(levels: ArrayLike<QualityLevelLike> | null | undefined, autoLabel: string): MenuOption[] {
+export function qualityOptions(levels: ArrayLike<QualityLevelLike> | null | undefined, autoLabel: string, locale: FormatLocale = 'en'): MenuOption[] {
   const heights = qualityHeights(levels);
   if (heights.length === 0) return [];
-  return [{ id: AUTO, label: autoLabel }, ...heights.map((h) => ({ id: String(h), label: `${h}p` }))];
+  return [{ id: AUTO, label: autoLabel }, ...heights.map((h) => ({ id: String(h), label: `${localizeDigits(locale, h)}p` }))];
 }
 
 /** "auto" while every rendition is enabled, otherwise the enabled height. */
@@ -70,9 +71,9 @@ export function selectQuality(levels: ArrayLike<QualityLevelLike> | null | undef
 }
 
 /** The value shown on the Quality row: "Auto (720p)" while adapting, or the chosen height. */
-export function qualityValue(currentId: string, playingHeight: number | undefined, autoLabel: string): string {
-  if (currentId !== AUTO) return `${currentId}p`;
-  return playingHeight ? `${autoLabel} (${playingHeight}p)` : autoLabel;
+export function qualityValue(currentId: string, playingHeight: number | undefined, autoLabel: string, locale: FormatLocale = 'en'): string {
+  if (currentId !== AUTO) return `${localizeDigits(locale, currentId)}p`;
+  return playingHeight ? `${autoLabel} (${localizeDigits(locale, playingHeight)}p)` : autoLabel;
 }
 
 /** "1.5×" / «١٫٥×»; normal speed is the word. */
