@@ -102,12 +102,12 @@ const ROW_ICONS: Record<'quality' | 'speed' | 'captions' | 'audio' | 'shortcuts'
 };
 
 /**
- * A value as text, with any Latin run in brackets ("Auto (720p)") isolated left to right: in an
+ * A value as text, with any Latin run in brackets ("Auto (720p)", «تلقائي (٧٢٠p)») isolated left to right: in an
  * Arabic row the brackets otherwise resolve right to left and some fonts mirror only one of them,
  * which drew "(720p( تلقائي".
  */
 function valueText(value: string) {
-  const m = value.match(/^(.*?)(\s*)(\([\x20-\x7E]*\))$/);
+  const m = value.match(/^(.*?)(\s*)(\([\x20-\x7E\u0660-\u0669]*\))$/);
   if (!m) return value;
   return <>{m[1]}{m[2]}<bdi dir="ltr">{m[3]}</bdi></>;
 }
