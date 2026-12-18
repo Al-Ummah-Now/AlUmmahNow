@@ -32,7 +32,8 @@ import type { ActionResult } from '@/lib/api/errors';
 import { reportError } from '@/lib/errors/reporter';
 import { logger } from '@/lib/logger-client';
 
-type Feedback = { kind: 'ok' | 'error'; text: string } | null;
+/** ok: done; failed: done, but Google refused (the result above says why); error: the request itself failed */
+type Feedback = { kind: 'ok' | 'failed' | 'error'; text: string } | null;
 type State = 'set' | 'unset' | 'binding' | 'unreadable' | 'refused';
 type Test = { ok: boolean; code: PlayIntegrityTestCode };
 const KNOWN_CODES = ['forbidden', 'not_set', 'invalid_key', 'not_configured', 'in_use'] as const;
@@ -84,7 +85,7 @@ export function PlayIntegrityKeyPanel({ view, canManage, keyProblem = false }: {
       setFeedback({ kind: 'error', text: describe(result, action) });
       return null;
     }
-    setFeedback({ kind: 'ok', text: success(result.data) });
+    setFeedback({ kind: result.data.test && !result.data.test.ok ? 'failed' : 'ok', text: success(result.data) });
     router.refresh();
     return result.data;
   }
@@ -138,7 +139,7 @@ export function PlayIntegrityKeyPanel({ view, canManage, keyProblem = false }: {
         ? t(k('status.binding'))
         : state === 'unreadable'
           ? t(k('status.unreadable'))
-          : t(k(`status.${state}`), { email: key.clientEmail ?? '—' });
+          : t(k(`status.${state}`), { email: '{email}' });
   const tone = state === 'set' || state === 'binding' ? 'text-success-fg' : state === 'unset' ? 'text-fg-muted' : 'text-danger-fg';
   const who: React.ReactNode = key.updatedByName || (key.updatedBy ? <UserName id={key.updatedBy} showEmail={false} /> : null);
   const problemText = problem ? t(k(`keyErrors.${problem}`)) : null;
@@ -152,7 +153,12 @@ export function PlayIntegrityKeyPanel({ view, canManage, keyProblem = false }: {
 
         <Tip as="p" help="mobile-apps.play-integrity-key-status" className="mt-4 inline-flex max-w-full items-center gap-2 rounded-full border border-border px-3 py-1 text-sm text-fg" data-testid="play-integrity-key-status-pill">
           <span aria-hidden="true" className={`text-base leading-none ${tone}`}>●</span>
-          <span dir="auto" className="min-w-0 [overflow-wrap:anywhere]" data-testid="play-integrity-key-status">{statusText}</span>
+          <span dir="auto" className="min-w-0" data-testid="play-integrity-key-status">
+            {/* The email moves to its own line whole (never split at its hyphens), and breaks only when longer than the line */}
+            {statusText.includes('{email}')
+              ? fillNodes(statusText, { email: <bdi dir="ltr" className="inline-block max-w-full break-all">{key.clientEmail ?? '—'}</bdi> })
+              : statusText}
+          </span>
         </Tip>
         {keyProblem && state !== 'set' && state !== 'binding' && (
           <p className="mt-2 text-sm text-danger-fg" data-testid="play-integrity-key-needed">{t(k('neededToTurnOn'))}</p>
@@ -190,7 +196,8 @@ export function PlayIntegrityKeyPanel({ view, canManage, keyProblem = false }: {
                 autoComplete="off"
                 spellCheck={false}
                 autoCapitalize="off"
-                dir="ltr"
+                // JSON is left to right; the empty field keeps the page's direction so an Arabic placeholder reads right
+                dir={value ? 'ltr' : undefined}
                 rows={4}
                 value={value}
                 placeholder={t(k('keyPlaceholder'))}
@@ -201,7 +208,7 @@ export function PlayIntegrityKeyPanel({ view, canManage, keyProblem = false }: {
                 aria-invalid={problem ? true : undefined}
                 aria-describedby={`${ids}-help${problem ? ` ${ids}-error` : ''}`}
                 // Typed characters are hidden as dots where the browser can: a private key is on screen otherwise
-                className={`${fieldClass} mt-1 block w-full max-w-xl font-mono text-xs [-webkit-text-security:disc] ${problem ? 'border-danger-border' : ''}`}
+                className={`${fieldClass} mt-1 block w-full max-w-xl font-mono text-xs placeholder:font-sans placeholder:text-sm [-webkit-text-security:disc] ${problem ? 'border-danger-border' : ''}`}
                 data-testid="play-integrity-key-input"
               />
               <span id={`${ids}-help`} className="mt-1 block max-w-xl text-xs text-fg-muted">{t(key.set ? k('keyHelp') : k('keyHelpFirst'))}</span>
@@ -239,6 +246,7 @@ export function PlayIntegrityKeyPanel({ view, canManage, keyProblem = false }: {
             <p role="alert" className="rounded border border-danger-border bg-danger-bg px-3 py-2 text-sm text-danger-fg" data-testid="play-integrity-key-feedback-error">{feedback.text}</p>
           )}
           {feedback?.kind === 'ok' && <p className="text-sm text-success-fg" data-testid="play-integrity-key-feedback-ok">{feedback.text}</p>}
+          {feedback?.kind === 'failed' && <p className="text-sm text-danger-fg" data-testid="play-integrity-key-feedback-failed">{feedback.text}</p>}
         </div>
       </HelpCard>
       {confirming &&
