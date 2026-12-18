@@ -8,6 +8,7 @@ import CommentLTR, { CommentProps } from "@/components/comment";
 import { userProfilePath } from "@/lib/user-url";
 import CommentRTL from "@/components/comment/rtl";
 import ReportContentButton from "@/components/moderation/ReportContentButton";
+import { isOwnContent } from "@/lib/own-content";
 import { BlockAuthorButton } from "@/components/viewer-blocks/BlockAuthorButton";
 import { useViewerBlocks } from "@/components/viewer-blocks/ViewerBlocksProvider";
 import { Comments } from "@/interfaces";
@@ -148,6 +149,8 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({
   // Map the API comment (with its own author) to the presentational props
   const toCommentProps = (comment: Comments, isReply: boolean): CommentProps => {
     const isOwnComment = !!user && comment.userId === user.id;
+    // Also a channel the viewer manages wrote it: no Report or Block (lib/own-content)
+    const isOwn = isOwnContent({ id: user?.id, channels: account?.channels }, { userId: comment.userId, channelId: comment.author?.channelId });
     // The page language's name when the author has one (#1610: a channel's English name showed on /ar)
     const authorName = channelLabel({ channelName: comment.author?.displayName, channelNameLocalized: comment.author?.displayNameLocalized }, lang)
       || (isOwnComment ? (channelLabel({ channelName: activeChannel?.name, channelNameLocalized: (activeChannel as { nameLocalized?: Record<string, string> } | null)?.nameLocalized }, lang) || userDisplayName(profile, lang)) : '')
@@ -177,7 +180,7 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({
         ? () => { setReplyingTo(comment.id); setReplyText(""); }
         : undefined,
       onApprove: isVideoOwner && comment.isHeld ? () => handleApprove(comment.id) : undefined,
-      actions: !isOwnComment ? (
+      actions: !isOwn ? (
         <>
           <ReportContentButton contentType="comment" contentId={comment.id} contentTitle={comment.text} compact />
           {/* Posted as a channel: block the channel; as themselves: block the person */}

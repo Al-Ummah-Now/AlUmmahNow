@@ -20,6 +20,8 @@ import { Ban, Flag, Link2, MoreVertical, Pencil } from 'lucide-react';
 import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import { MenuButton, type MenuButtonItem } from '@/components/common/MenuButton';
 import ReportContentButton from '@/components/moderation/ReportContentButton';
+import { useOptionalMultiAccount } from '@/hooks/useMultiAccount';
+import { isOwnContent } from '@/lib/own-content';
 import { useOptionalAuth } from '@/components/AuthProvider/authContext';
 import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
 import { blockNames } from '@/lib/viewer-blocks/store';
@@ -63,8 +65,10 @@ export default function PostActionsMenu({ post, channelName, canManage = false, 
   const { user } = useOptionalAuth();
   const [reportOpen, setReportOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  // Its own channel never reports its post
-  const canReport = Boolean(user?.id) && !canManage && post.userId !== user?.id;
+  // Its own channel never reports or blocks its post, whoever on the channel wrote it (lib/own-content)
+  const viewerChannels = useOptionalMultiAccount()?.user?.channels;
+  const own = isOwnContent({ id: user?.id, channels: viewerChannels }, { userId: post.userId, channelId: post.channelId });
+  const canReport = Boolean(user?.id) && !canManage && !own;
 
   const items: MenuButtonItem[] = [
     {
@@ -81,7 +85,7 @@ export default function PostActionsMenu({ post, channelName, canManage = false, 
   if (canReport) {
     items.push({ id: 'report', label: texts.reportPost, icon: <Flag className="h-4 w-4" />, testId: 'post-action-report', onSelect: () => setReportOpen(true) });
   }
-  if (!canManage && post.channelId && post.userId !== user?.id) {
+  if (!canManage && post.channelId && !own) {
     items.push({
       id: 'block-channel',
       label: blockText.blockChannel,
