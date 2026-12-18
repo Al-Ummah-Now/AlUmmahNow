@@ -1283,7 +1283,7 @@ const DEEPL_KEY_ERRORS: Record<NonNullable<ReturnType<typeof validateDeeplKey>>,
   spaces: 'A key has no spaces or line breaks',
   shape: 'That does not look like a DeepL key',
 };
-const deeplUnavailable = (c: C) => c.json({ success: false, code: 'not_configured', error: 'The DeepL key cannot be stored here (SEARCH_DB is not bound)' }, 503);
+const deeplUnavailable = (c: C) => apiError(c, 503, 'not_configured', { error: 'The DeepL key cannot be stored here (SEARCH_DB is not bound)' });
 
 app.get('/captions/deepl-key', async (c) => {
   if (!c.env.SEARCH_DB) return deeplUnavailable(c);
@@ -1296,7 +1296,7 @@ app.put('/captions/deepl-key', async (c) => {
   if (!c.env.SEARCH_DB) return deeplUnavailable(c);
   const value = (await body(c)).value;
   const problem = validateDeeplKey(value);
-  if (problem) return c.json({ success: false, code: 'invalid_key', reason: problem, error: DEEPL_KEY_ERRORS[problem] }, 400);
+  if (problem) return apiError(c, 400, 'invalid_key', { reason: problem, error: DEEPL_KEY_ERRORS[problem] });
   const before = await deeplKeyView(c.env);
   const plan = deeplPlanOf(String(value));
   const last4 = deeplLast4(String(value));
@@ -1310,7 +1310,7 @@ app.post('/captions/deepl-key/test', async (c) => {
   needSuperAdmin(c);
   if (!c.env.SEARCH_DB) return deeplUnavailable(c);
   const out = await testDeeplKey(c.env, deeplActor(c));
-  if (!out) return c.json({ success: false, code: 'not_set', error: 'No DeepL key is set' }, 404);
+  if (!out) return apiError(c, 404, 'not_set', { error: 'No DeepL key is set' });
   await writeAudit(c.env.REPORTS_DB, { kind: 'captions-settings', id: 'deepl-key', action: 'deepl-key-test', actorId: actorOf(c), details: { last4: out.last4, ok: out.test.ok, code: out.test.code } });
   return ok(c, { deeplKey: out.view, test: out.test });
 });
@@ -1319,7 +1319,7 @@ app.delete('/captions/deepl-key', async (c) => {
   needSuperAdmin(c);
   if (!c.env.SEARCH_DB) return deeplUnavailable(c);
   const before = await deeplKeyView(c.env);
-  if (!before.set) return c.json({ success: false, code: 'not_set', error: 'No DeepL key is set' }, 404);
+  if (!before.set) return apiError(c, 404, 'not_set', { error: 'No DeepL key is set' });
   await audited(c, { kind: 'captions-settings', id: 'deepl-key', action: 'deepl-key-remove', details: { last4: before.last4 }, previous: { last4: before.last4, plan: before.plan } }, () => removeDeeplKey(c.env, deeplActor(c)));
   const current = await videos<CaptionSettingsView>(c, '/captions/settings');
   return ok(c, { deeplKey: await deeplKeyView(deeplEnv(c, current)) });
