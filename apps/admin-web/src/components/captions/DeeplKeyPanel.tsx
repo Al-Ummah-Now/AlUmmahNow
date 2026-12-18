@@ -130,9 +130,9 @@ export function DeeplKeyPanel({ view, canManage }: { view: DeeplKeyView | null |
       </div>
       <p className="mt-1 max-w-3xl text-sm text-fg-muted">{t('captionSettings.deeplKey.intro')}</p>
 
-      <p className="mt-4 inline-flex items-center gap-2 rounded-full border border-border px-3 py-1 text-sm text-fg" data-testid="deepl-key-status">
+      <p className="mt-4 inline-flex items-center gap-2 rounded-full border border-border px-3 py-1 text-sm text-fg" data-testid="deepl-key-status-pill">
         <span aria-hidden="true" className={`text-base leading-none ${tone}`}>●</span>
-        <span dir="auto">{statusText}</span>
+        <span dir="auto" data-testid="deepl-key-status">{statusText}</span>
       </p>
       {key.source === 'binding' && <p className="mt-2 text-sm text-fg-muted" data-testid="deepl-key-binding">{t('captionSettings.deeplKey.sourceBinding')}</p>}
 
