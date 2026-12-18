@@ -200,6 +200,7 @@ export * from './app-config';
 export * from './app-updates';
 export * from './app-downloads';
 export * from './cost-credentials';
+export * from './service-credentials';
 // Concurrent R2 transcodes: the autoscaling min–max range up to Cloudflare's limit (Video providers → Cloudflare R2 settings)
 export * from './transcode-limit';
 export * from './originals-retention';

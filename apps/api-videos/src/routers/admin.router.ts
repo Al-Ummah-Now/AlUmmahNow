@@ -75,7 +75,7 @@ import { readStream, streamEnd, type LiveStreamRecord } from '../lib/live/stream
 import { bulkAssignTier, limitHitsSince, listCreators, tierCounts, withCreatorInfo } from '../lib/admin/creators';
 import { createChannelFor, lookupAccount, provisionProfile } from '../lib/admin/invites';
 import { invalidateQuranCreditsCache } from '../endpoints/quran/quranCredits';
-import { readCaptionSettings, readCaptionSettingsWithSources, writeCaptionSettings } from '../lib/captions/jobs';
+import { deeplKeySource, readCaptionSettings, readCaptionSettingsWithSources, writeCaptionSettings } from '../lib/captions/jobs';
 import { listTranslationEditions } from '../lib/quran/translations';
 import { readQuranIndex } from '../lib/quran/copy';
 import { platformEditions } from '../endpoints/quran/quranTranslations';
@@ -1182,9 +1182,10 @@ app.post('/users/:id/caption-minutes/grants/:grantId/revoke', async (c) =>
 );
 
 // Captions & translation settings (AUN-CAPTIONS §10, O2, O4, O5, O6, O7); admin-api audits each change
-const deeplKeyBound = async (c: Context<Env>) => {
-	const v = (c.env as { AI_KEY_DEEPL?: string | { get(): Promise<string> } }).AI_KEY_DEEPL;
-	return !!v && !!(typeof v === 'string' ? v : await v.get().catch(() => ''));
+// DeepL: the key a super admin set on Caption settings (sealed, SEARCH_DB), else a bound AI_KEY_DEEPL secret
+const deeplState = async (c: Context<Env>) => {
+	const source = await deeplKeySource(c.env as never);
+	return { deeplKeyBound: source !== null, deeplKeySource: source };
 };
 // Features page (FEAT-4, wiki AUN-FEATURES §5.3): old settings and set-up state; admin-api owns the switches
 app.get('/features/state', async (c) => ok(c, await featureSwitchState(c.env as never)));
@@ -1204,13 +1205,13 @@ app.get('/captions/settings', async (c) => {
 			)
 			.first<{ n: number | null; translate: number | null; oldest: string | null; failed: number | null }>(),
 	]);
-	const deepl = await deeplKeyBound(c);
+	const deepl = await deeplState(c);
 	return ok(c, {
 		settings,
 		sources,
-		deeplKeyBound: deepl,
+		...deepl,
 		// Values the admin cannot change here: read from the environment or fixed in code (the page says which)
-		environment: { deeplKey: deepl ? 'bound' : 'missing', environment: (c.env as { ENVIRONMENT?: string }).ENVIRONMENT ?? 'development' },
+		environment: { deeplKey: deepl.deeplKeyBound ? 'bound' : 'missing', environment: (c.env as { ENVIRONMENT?: string }).ENVIRONMENT ?? 'development' },
 		waitingBudget: { total: Number(waiting?.n ?? 0), translate: Number(waiting?.translate ?? 0), oldest: waiting?.oldest ?? null },
 		failedJobs: { total: Number(waiting?.failed ?? 0) },
 		// The code defaults for this environment, so the page can say "Default ($100 a month), not set"
@@ -1231,7 +1232,7 @@ app.put('/captions/settings', async (c) => {
 		throw error;
 	}
 	forgetFeatureSettings();
-	return ok(c, { settings, deeplKeyBound: await deeplKeyBound(c) });
+	return ok(c, { settings, ...(await deeplState(c)) });
 });
 // Captions jobs view (videos admin): transcription and translation jobs by state; admin-api checks
 // creators:manage for the actions and audits each one

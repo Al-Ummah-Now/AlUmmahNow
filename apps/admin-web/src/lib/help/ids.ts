@@ -404,6 +404,8 @@ export const HELP_REGISTRY = {
     usage: card,
     history: card,
     quran: card,
+    'deepl-key': card,
+    'deepl-key-plan': badge,
   },
   categories: {
     list: card,

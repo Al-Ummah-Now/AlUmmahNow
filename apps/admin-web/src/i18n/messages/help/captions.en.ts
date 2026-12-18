@@ -40,6 +40,16 @@ const captions = {
       tip: 'Which Quran Foundation edition translated caption tracks use for Quran, per language.',
       body: 'Translated captions show Quran from Quran Foundation in this edition, unless the channel picked its own, and the edition’s name is shown with each passage. Pick a language, show its editions, then use one; Use the default goes back to the default edition.',
     },
+    'deepl-key': {
+      label: 'DeepL API key',
+      tip: 'The key transcript and title translation use when Use DeepL is on. Only super admins set, test or remove it.',
+      body: 'The key is encrypted when it is saved and is never shown again: the card shows only its last four characters, the plan, who set it and when, and the last test. Test key asks DeepL for this billing period’s usage. A refused key or used-up characters also show on the Errors page; translations use Workers AI until DeepL works again. Replacing or removing the key asks you to confirm it is you.',
+    },
+    'deepl-key-plan': {
+      label: 'DeepL plan',
+      tip: 'DeepL API Free for keys that end in “:fx”, DeepL API Pro for any other key.',
+      body: 'Free keys have a monthly character allowance at no charge; Pro keys are billed per character. The plan is read from the key itself.',
+    },
   },
 };
 

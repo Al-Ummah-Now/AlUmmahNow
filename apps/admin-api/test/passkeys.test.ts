@@ -188,6 +188,8 @@ describe('step-up routes', () => {
       'POST /api/invites/:id/purge',
       'POST /api/review/:id/reveal',
       'POST /api/review/:id/decision',
+      'PUT /api/content/captions/deepl-key',
+      'DELETE /api/content/captions/deepl-key',
     ]) assert.ok(paths.includes(p), p);
   });
 
