@@ -193,7 +193,7 @@ test('a rate limit waits for GitHub instead of using up the retries in minutes',
   assert.deepEqual(await scan(), { delaySeconds: 3000 });
   const waiting = await job('scan');
   assert.equal(waiting?.state, 'retrying');
-  assert.equal(waiting?.reason, 'fetch HTTP 403');
+  assert.equal(waiting?.reason, 'GitHub feed HTTP 403');
   assert.equal(waiting?.retry_at, new Date(NOW + 3000_000).toISOString());
   assert.equal(calls.length, 1, 'the scan stops at the first refusal');
 
@@ -315,14 +315,14 @@ test('the DLQ alert reports the classification of each failed attempt', async ()
   await deliver(work, 1, QUEUE + '-dlq');
   await consumeErrorQueue({ queue: 'al-ummah-now-errors', messages: [{ id: '1', body: ingested[0], attempts: 1, ack() {}, retry() { assert.fail(); } }] } as never, env);
   const action = await db.prepare('SELECT detail FROM error_actions').first<{ detail: string }>();
-  assert.match(action!.detail, /1 fetch HTTP 429.*2 fetch TypeError/);
+  assert.match(action!.detail, /1 GitHub feed HTTP 429.*2 GitHub feed TypeError/);
   assert.doesNotMatch(action!.detail, /private fixture detail/);
   assert.equal((await db.prepare('SELECT message FROM error_events').first())?.message, action!.detail);
   const group = await db.prepare('SELECT id FROM error_groups').first<{ id: string }>();
   const plan = await db.prepare('EXPLAIN QUERY PLAN ' + RELEASE_ATTEMPTS_SQL).bind(group!.id, new Date(NOW).toISOString()).all<{ detail: string }>();
   assert.ok(plan.results.some(row => row.detail.includes('idx_error_actions_group')));
   const attempts = await db.prepare(RELEASE_ATTEMPTS_SQL).bind(group!.id, new Date(NOW - 1000).toISOString()).all<{ reason: string }>();
-  assert.deepEqual(attempts.results.map(r => safeReleaseReason(r.reason)), ['fetch TypeError', 'fetch HTTP 429']);
+  assert.deepEqual(attempts.results.map(r => safeReleaseReason(r.reason)), ['GitHub feed TypeError', 'GitHub feed HTTP 429']);
   assert.equal(safeReleaseReason('GitHub returned HTTP 502'), 'fetch HTTP 502');
   assert.equal(safeReleaseReason('private fixture detail'), 'unclassified Error');
 });
@@ -340,4 +340,27 @@ test('asset reads and invalid JSON have distinct safe job reasons', async () => 
   answer = () => Response.json({});
   await deliver(work, 3);
   assert.equal((await job(id))?.reason, 'validate ZodError');
+});
+
+test('a compare gateway failure leaves verified notes and a compare link, with a reason in the job log', async () => {
+  tags = { AlUmmahNowAndroid: ['v2', 'v1'] };
+  verified = { notes: { en: 'Faster', ar: 'أسرع' }, platforms: [{ app: 'studio', platform: 'android' }] };
+  await scan();
+  answer = url => url.endsWith('/compare/v1...v2.patch') ? new Response(null, { status: 502 }) : undefined;
+  const work = sent.find(item => item.id === 'AlUmmahNowAndroid:v2')!;
+  assert.equal(await deliver(work), 'ack');
+  const row = await db.prepare("SELECT payload FROM release_notes WHERE tag = 'v2'").first<{ payload: string }>();
+  const payload = JSON.parse(row!.payload);
+  assert.equal(payload.summary.en, 'Faster');
+  assert.deepEqual(payload.technical, []);
+  assert.match(payload.compareUrl, /compare\/v1\.\.\.v2$/);
+  assert.equal((await job(work.id))?.reason, 'GitHub compare patch HTTP 502 (PR list unavailable)');
+});
+
+test('a required notes service failure still retries and identifies the service', async () => {
+  tags = { AlUmmahNowAndroid: ['v1'] };
+  await scan();
+  env.VIDEOS!.fetch = async () => new Response(null, { status: 502 });
+  assert.deepEqual(await deliver(sent[0]), { delaySeconds: 30 });
+  assert.equal(safeReleaseReason((await job(sent[0].id))?.reason), 'api-videos notes HTTP 502');
 });
