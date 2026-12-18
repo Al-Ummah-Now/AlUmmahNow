@@ -1187,6 +1187,13 @@ const deeplState = async (c: Context<Env>) => {
 	const source = await deeplKeySource(c.env as never);
 	return { deeplKeyBound: source !== null, deeplKeySource: source };
 };
+// Mobile apps → Play Integrity: whether the older PLAY_INTEGRITY_SERVICE_ACCOUNT worker secret is bound
+// (only that it is; never any of it). admin-api shows it as the key in use when none is set on the page
+app.get('/attestation/play-integrity-key', async (c) => {
+	const v = (c.env as { PLAY_INTEGRITY_SERVICE_ACCOUNT?: string | { get(): Promise<string> } }).PLAY_INTEGRITY_SERVICE_ACCOUNT;
+	const bound = !!v && !!(typeof v === 'string' ? v.trim() : (await v.get().catch(() => '')).trim());
+	return ok(c, { bound });
+});
 // Features page (FEAT-4, wiki AUN-FEATURES §5.3): old settings and set-up state; admin-api owns the switches
 app.get('/features/state', async (c) => ok(c, await featureSwitchState(c.env as never)));
 

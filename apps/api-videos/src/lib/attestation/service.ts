@@ -6,7 +6,8 @@
  *
  * Off until configured: the switches, Team ID, bundle ids, packages and Cloud project number come
  * from the Mobile apps settings (admin-api `/public/mobile-apps`, read once a minute per isolate);
- * Play Integrity also needs the worker secret PLAY_INTEGRITY_SERVICE_ACCOUNT.
+ * Play Integrity also needs a Google service account key: the one a super admin sets on that page
+ * (sealed in SEARCH_DB service_credentials), else the older PLAY_INTEGRITY_SERVICE_ACCOUNT secret.
  *
  * State lives in KV HUMAN_VERIFIED under its own prefixes (no new namespace):
  *   att:c:<challenge>   one-time challenge, 5 min
@@ -17,7 +18,7 @@
  * registered native client, only while that platform's check is on, and only for the account that
  * first used it (acceptProof).
  */
-import { parseMobileAppsSettings, publicAttestationConfig, type MobileAppsEnvironment, type MobileAppsSettings, type PublicAttestationConfig } from '@al-ummah/shared-types';
+import { parseMobileAppsSettings, publicAttestationConfig, resolvePlayIntegrityKey, type MobileAppsEnvironment, type MobileAppsSettings, type PublicAttestationConfig } from '@al-ummah/shared-types';
 import { logger } from '../logger';
 import { verifyAppleAssertion, verifyAppleAttestation, type AttestedKey } from './apple';
 import { verifyPlayIntegrity } from './android';
@@ -33,7 +34,10 @@ export interface AttestationEnv {
   ADMIN_API_URL?: string;
   ENVIRONMENT?: string;
   HUMAN_VERIFIED?: KVNamespace;
-  /** Worker secret: the Google Cloud service account JSON key with the Play Integrity API */
+  /** The key set on Mobile apps is sealed here (service_credentials), under INTERNAL_API_KEY */
+  SEARCH_DB?: D1Database;
+  INTERNAL_API_KEY?: string | { get(): Promise<string> };
+  /** Worker secret, the older way: the Google Cloud service account JSON key (used when none is set on Mobile apps) */
   PLAY_INTEGRITY_SERVICE_ACCOUNT?: string;
 }
 
@@ -247,11 +251,16 @@ export async function verifyAndroid(
   }
   if (typeof body.token !== 'string' || body.token.length > 20_000) return { ok: false, status: 400, code: 'invalid_request' };
   if (!(await consumeChallenge(kv, body.challenge))) return { ok: false, status: 403, code: 'bad_challenge' };
+  // The key set on Mobile apps first, then the worker secret; opened in memory for this check only
+  const key = await resolvePlayIntegrityKey(env as never).catch((error) => {
+    logger.warn('[attestation] Play Integrity key could not be read', { error: error instanceof Error ? error.message : String(error) });
+    return null;
+  });
   const result = await verifyPlayIntegrity({
     token: body.token,
     challenge: body.challenge as string,
     packageName: body.packageName,
-    serviceAccountJson: env.PLAY_INTEGRITY_SERVICE_ACCOUNT,
+    serviceAccountJson: key?.json,
     fetcher,
     now,
   });
