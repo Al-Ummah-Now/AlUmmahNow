@@ -162,7 +162,13 @@ test('resolved SVGs carry no CSS variables, and every one converts to a VectorDr
   assert.equal(vectors.length, svgs.length);
   for (const [path, xml] of vectors) {
     assert.match(path, /^native\/android\/drawable\/fanous_[a-z]+_[a-z_]+_(light|dark)\.xml$/);
-    assert.doesNotThrow(() => parseXml(xml.replace(/<\?xml[^>]*>|<!--[^>]*-->/g, '').replace('<vector', '<svg').replace('</vector>', '</svg>')), path);
+    // Strip the prolog and comments until none is left (one pass could join a new `<!--` from the pieces)
+    let body = xml;
+    for (let prev = ''; prev !== body; ) {
+      prev = body;
+      body = body.replace(/<\?xml[^>]*>|<!--[\s\S]*?-->/g, '');
+    }
+    assert.doesNotThrow(() => parseXml(body.replace('<vector', '<svg').replace('</vector>', '</svg>')), path);
   }
 });
 
