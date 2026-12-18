@@ -25,7 +25,7 @@ import {
 import { listQuranEditions, resetQuranEdition, saveCaptionSettings, setQuranEdition, type CaptionSettings, type CaptionSettingsView as View } from '@/lib/api/captions';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { formatNumber, type MessageKey } from '@/i18n/translate';
-import { ErrorAlert, cardClass, fieldClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
+import { ErrorAlert, cardClass, fieldClass, linkClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
 import { logger } from '@/lib/logger-client';
 import { UserName } from '@/components/audit/UserName';
 import { fillNodes } from '@/components/audit/fill';
@@ -37,6 +37,7 @@ import { LocalTime } from '@/components/LocalTime';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { SettingSource } from './SettingSource';
 import { TargetLanguages, languageName } from './TargetLanguages';
+import { DEEPL_KEY_ANCHOR, DeeplKeyPanel } from './DeeplKeyPanel';
 
 import { HelpCard } from '@/components/help/HelpCard';
 const checkbox = 'mt-1 h-4 w-4 shrink-0 accent-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
@@ -55,7 +56,7 @@ const nextUtcMonth = (now = new Date()) => new Date(Date.UTC(now.getUTCFullYear(
  * the budgets with today's allowance and spend, the jobs waiting for the budget, and links to the
  * related settings elsewhere. Every admin reads it; creators:manage changes it (audited in admin-api).
  */
-export function CaptionSettingsView({ view, canManage, features = {} }: { view: View; canManage: boolean; features?: FeatureStates }) {
+export function CaptionSettingsView({ view, canManage, features = {}, canManageDeeplKey = false }: { view: View; canManage: boolean; features?: FeatureStates; canManageDeeplKey?: boolean }) {
   const { t, locale } = useLanguage();
   const router = useRouter();
   const ids = useId();
@@ -322,13 +323,23 @@ export function CaptionSettingsView({ view, canManage, features = {} }: { view: 
                 <span>
                   <span className="block text-fg">{t('captionSettings.deepl')}</span>
                   <span className="block text-sm text-fg" data-testid="translation-deepl-price">{t('captionSettings.deeplPrice', { price: usd(DEEPL_USD_PER_M_CHARS) })}</span>
-                  <span id={`${ids}-deepl-hint`} className="block text-sm text-fg-muted">{deeplBound ? t('captionSettings.deeplHint') : t('captionSettings.deeplNoKey')}</span>
+                  <span id={`${ids}-deepl-hint`} className="block text-sm text-fg-muted">
+                    {deeplBound
+                      ? t('captionSettings.deeplHint')
+                      : fillNodes(t('captionSettings.deeplNoKey'), {
+                          link: (
+                            <a href={`#${DEEPL_KEY_ANCHOR}`} className={`${linkClass} underline`} data-testid="deepl-no-key-link">
+                              {t('captionSettings.deeplKey.title')}
+                            </a>
+                          ),
+                        })}
+                  </span>
                 </span>
               </label>
               {src('translation.deepl')}
               <p className="mt-2 text-sm text-fg" data-testid="translation-deepl-key" data-bound={String(deeplBound)}>
                 {t(deeplBound ? 'captionSettings.deeplKeyBound' : 'captionSettings.deeplKeyMissing')}
-                <SettingSource source={{ kind: 'environment', name: 'AI_KEY_DEEPL' }} />
+                {view.deeplKeySource !== 'admin' && <SettingSource source={{ kind: 'environment', name: 'AI_KEY_DEEPL' }} />}
               </p>
               <label className={`mt-3 ${label}`} htmlFor={`${ids}-deepl-langs`}>{t('captionSettings.deeplLanguages')}</label>
               <input id={`${ids}-deepl-langs`} className={`${fieldClass} mt-1 w-full sm:w-96`} dir="ltr" value={deeplLanguages} onChange={(e) => setDeeplLanguages(e.target.value)} placeholder="en, fr, de" aria-describedby={`${ids}-deepl-langs-hint`} data-testid="translation-deepl-languages" />
@@ -384,6 +395,8 @@ export function CaptionSettingsView({ view, canManage, features = {} }: { view: 
         {error && <ErrorAlert testId="caption-settings-error">{error}</ErrorAlert>}
         <p role="status" className="text-sm text-fg" data-testid="caption-settings-saved">{notice}</p>
       </form>
+
+      <DeeplKeyPanel view={view.deeplKey} canManage={canManageDeeplKey} />
 
       <QuranEditions editions={view.editions} canManage={canManage} />
 

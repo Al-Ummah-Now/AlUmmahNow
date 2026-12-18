@@ -96,6 +96,10 @@ export const STEP_UP_ROUTES: readonly { method: Method; path: string; what: stri
   { method: 'POST', path: '/api/content/creator-tiers', what: 'Add a tier (when its approval rule asks for a step-up)', when: tierProposalNeedsStepUp('tiers') },
   { method: 'PUT', path: '/api/content/creator-tiers/:id', what: 'Edit or reorder tiers, or change the default tier (when its approval rule asks for a step-up)', when: tierProposalNeedsStepUp((c) => (c.req.param('id') === 'default' ? 'default' : 'tiers')) },
   { method: 'DELETE', path: '/api/content/creator-tiers/:id', what: 'Delete a tier (when its approval rule asks for a step-up)', when: tierProposalNeedsStepUp('tiers') },
+  // Provider keys (AUN-CAPTIONS DEEPL-KEY): replacing or removing the DeepL API key. Its test only
+  // reads DeepL's usage with the stored key, so it needs no step-up
+  { method: 'PUT', path: '/api/content/captions/deepl-key', what: 'DeepL API key' },
+  { method: 'DELETE', path: '/api/content/captions/deepl-key', what: 'Remove the DeepL API key' },
 ];
 
 export function registerStepUpRoutes(app: Hono): void {

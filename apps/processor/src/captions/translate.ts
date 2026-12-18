@@ -71,7 +71,7 @@ import { reportJobCost } from './cost-report';
 import { ProviderError, type Usage } from '../review/provider';
 import { CAPTIONS_FEATURE, CAPTION_JOB_LAST_ATTEMPT, budgetWaitSeconds, jobRetryDelaySeconds, captionJobNeedsActionKey } from './job';
 import { takeModelSlot } from './model-pace';
-import { translatorFor, type Translator, type TranslatorEnv } from './translator';
+import { DeeplError, flagDeeplFailure, translatorFor, withoutDeepl, type Translator, type TranslatorEnv } from './translator';
 
 /** Workers AI steps caption translation starts per minute across all consumers (one slot covers a step of up to MAX_BATCH_MODEL_CALLS calls). */
 export const CAPTION_TRANSLATE_STEPS_PER_MINUTE = 20;
@@ -172,7 +172,6 @@ const withoutWaits = (p: CaptionTranslatePayload): CaptionTranslatePayload => {
 export const captionTranslateMessage = (payload: CaptionTranslatePayload, now = Date.now()) => ({ id: crypto.randomUUID(), type: MessageType.CaptionTranslate, payload, timestamp: now });
 
 class Stopped extends Error {}
-const withoutDeepl = (env: CaptionTranslateEnv): TranslatorEnv => ({ ...env, AI_KEY_DEEPL: '' });
 class Retryable extends Error {}
 
 class TranslationQualityError extends ProviderError {}
@@ -333,6 +332,7 @@ async function translateBatch(
   fallbackTranslator: Translator | undefined,
   /** Cues that passed their check, filled as they pass: the caller keeps them even when a later call throws. */
   validatedTexts: Map<string, string>,
+  ctx?: ExecutionContextLike,
 ): Promise<{
   texts: Map<string, string>;
   validatedTexts: Map<string, string>;
@@ -341,7 +341,7 @@ async function translateBatch(
   reviewCueIds: string[];
   pacedDelaySeconds?: number;
 }> {
-  const ctx = { ...(p.context?.title ? { title: p.context.title } : {}), ...(p.context?.channel ? { channel: p.context.channel } : {}) };
+  const prompt = { ...(p.context?.title ? { title: p.context.title } : {}), ...(p.context?.channel ? { channel: p.context.channel } : {}) };
   let pending = initialPending;
   // Cues that failed a check at least once, and their latest failure: one summary line per batch
   const failedOnce = new Map<string, { reason: string; srcLen: number; outLen: number | null; ratio: number | null }>();
@@ -351,6 +351,8 @@ async function translateBatch(
   let usedProvider = translator.provider;
   let lastModel = p.model;
   let calls = 0;
+  // DeepL refused or failed (wrong key, characters used up, outage): flagged once, the rest goes to Workers AI
+  let deeplDown = false;
 
   const canCallMore = () => calls < MAX_BATCH_MODEL_CALLS && usageNeurons(usage) < stepNeuronCap;
 
@@ -364,10 +366,19 @@ async function translateBatch(
       const slot = await takeSlot();
       if (!slot.ok) return { pending: chunk, pacedDelaySeconds: slot.delaySeconds };
     }
+    if (deeplDown && provider.provider === 'deepl') return { pending: chunk };
     calls++;
     lastModel = model;
     usedProvider = provider.provider;
-    const answer = await provider.translate({ items: chunk, context: contextForChunk(batch, chunk), retry }, p.sourceLanguage, p.language, ctx, model, usage);
+    let answer: unknown[] | null;
+    try {
+      answer = await provider.translate({ items: chunk, context: contextForChunk(batch, chunk), retry }, p.sourceLanguage, p.language, prompt, model, usage);
+    } catch (error) {
+      if (!(error instanceof DeeplError)) throw error;
+      flagDeeplFailure(env, ctx, logger, error, { jobId: p.jobId });
+      deeplDown = true;
+      return { pending: chunk };
+    }
     const checked = inspectTranslatedBatch(chunk, answer, p.language, p.sourceLanguage);
     for (const [id, text] of checked.texts) validatedTexts.set(id, text);
     for (const [id, { reason, srcLen, outLen, ratio, lengthOnly }] of checked.failures) {
@@ -421,7 +432,8 @@ async function translateBatch(
   const shouldSplit = pending.length >= SPLIT_BATCH_MIN_CUES;
 
   // Pass 2: primary retry on unresolved cues only, split in halves when the rejected set is large.
-  if (canCallMore()) {
+  // Skipped when DeepL is down: Workers AI takes the whole batch in pass 3.
+  if (canCallMore() && !deeplDown) {
     const primaryChunks = shouldSplit ? splitIntoChunks(pending, 2) : [pending];
     const nextPending: MaskedCue[] = [];
     for (let i = 0; i < primaryChunks.length; i++) {
@@ -449,7 +461,7 @@ async function translateBatch(
     // DeepL falls back to Workers AI only if cues still need translation (slot taken lazily inside runChunk).
     const fallbackProvider = translator.provider === 'deepl' ? (fallbackTranslator ?? (await translatorFor(withoutDeepl(env), 'workers-ai'))) : translator;
     const remainingCalls = Math.max(1, MAX_BATCH_MODEL_CALLS - calls);
-    const fallbackChunks = shouldSplit ? splitIntoChunks(pending, remainingCalls) : [pending];
+    const fallbackChunks = shouldSplit && !deeplDown ? splitIntoChunks(pending, remainingCalls) : [pending];
     const nextPending: MaskedCue[] = [];
     for (let i = 0; i < fallbackChunks.length; i++) {
       const chunk = fallbackChunks[i]!;
@@ -480,7 +492,7 @@ async function translateBatch(
 }
 
 /** One delivery's step. Throws to retry (Stopped: stop). */
-export async function runTranslateStep(env: CaptionTranslateEnv, p: CaptionTranslatePayload, deps: TranslateDeps, logger: Logger): Promise<Outcome> {
+export async function runTranslateStep(env: CaptionTranslateEnv, p: CaptionTranslatePayload, deps: TranslateDeps, logger: Logger, ctx?: ExecutionContextLike): Promise<Outcome> {
   const media = env.REVIEW_MEDIA;
   const subtitles = env.subtitles as Bucket | undefined;
   if (!media || !subtitles) throw new Retryable('buckets not bound');
@@ -595,6 +607,7 @@ export async function runTranslateStep(env: CaptionTranslateEnv, p: CaptionTrans
         ensureWorkersAiSlot,
         deps.fallbackTranslator,
         validated,
+        ctx,
       );
     } catch (error) {
       await saveValidated();
@@ -705,7 +718,7 @@ export async function processCaptionTranslateMessages(messages: CaptionTranslate
     const attempts = message.attempts ?? 1;
     const startedAt = Date.now();
     try {
-      const outcome = await runTranslateStep(env, p, deps, logger);
+      const outcome = await runTranslateStep(env, p, deps, logger, ctx);
       if (outcome.status === 'next' || outcome.status === 'waiting_budget' || outcome.status === 'paced') {
         if (!env.MESSAGE_QUEUE) throw new Retryable('MESSAGE_QUEUE binding missing');
         // A new batch starts with its own rate-limit allowance

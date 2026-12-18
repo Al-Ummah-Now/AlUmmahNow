@@ -4,7 +4,7 @@
  * Captions & translation settings (admin-api /api/content/captions/*, AUN-CAPTIONS §10, O2, O4–O7).
  * Videos-side settings: admin-api checks creators:manage and audits every change.
  */
-import type { AdminAuditEntry, CaptionSettings, CaptionSettingPath, CaptionSettingSource } from '@al-ummah/shared-types';
+import type { AdminAuditEntry, CaptionSettings, CaptionSettingPath, CaptionSettingSource, DeeplKeyView, DeeplUsageResult } from '@al-ummah/shared-types';
 import { AdminApiError, type ActionResult } from './errors';
 import { requestAdmin, navigateForPasskey } from './request';
 
@@ -21,7 +21,11 @@ export interface CaptionSettingsView {
   settings: CaptionSettings;
   /** Where each value comes from: default, an admin (who, when), the old settings file, the Features page */
   sources: Record<CaptionSettingPath, CaptionSettingSource>;
+  /** A DeepL key is usable now (the admin's or a bound deployment secret) */
   deeplKeyBound: boolean;
+  deeplKeySource?: 'admin' | 'binding' | null;
+  /** The DeepL key set on this page (never the key itself); null when its state could not be read */
+  deeplKey?: DeeplKeyView | null;
   /** Read-only values from the environment */
   environment?: { deeplKey: 'bound' | 'missing'; environment: string };
   /** Caption jobs waiting for the caption budget */
@@ -72,4 +76,25 @@ export async function setQuranEdition(language: string, id: number): Promise<Act
 
 export async function resetQuranEdition(language: string): Promise<ActionResult<{ editions: QuranEdition[] }>> {
   return mutate(`/api/content/captions/quran-translations/${encodeURIComponent(language)}`, 'DELETE');
+}
+
+/**
+ * The DeepL API key (super admins; AUN-CAPTIONS DEEPL-KEY). The key passes through here once, to
+ * admin-api, which seals and tests it: it is never logged, returned or kept.
+ */
+export interface DeeplKeyResult {
+  deeplKey: DeeplKeyView;
+  test?: DeeplUsageResult;
+}
+
+export async function saveDeeplKey(value: string): Promise<ActionResult<DeeplKeyResult>> {
+  return mutate('/api/content/captions/deepl-key', 'PUT', { value });
+}
+
+export async function testDeeplKey(): Promise<ActionResult<DeeplKeyResult>> {
+  return mutate('/api/content/captions/deepl-key/test', 'POST');
+}
+
+export async function removeDeeplKey(): Promise<ActionResult<DeeplKeyResult>> {
+  return mutate('/api/content/captions/deepl-key', 'DELETE');
 }
