@@ -11,7 +11,7 @@ import { useId, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { validateDeeplKey, type DeeplKeyView, type DeeplTestCode, type DeeplUsageResult } from '@al-ummah/shared-types';
 import { useLanguage } from '@/i18n/I18nProvider';
-import type { MessageKey } from '@/i18n/translate';
+import { formatNumber, type MessageKey } from '@/i18n/translate';
 import { opsFormats } from '@/app/(protected)/operations/model';
 import { keepTimeTogether } from '@/i18n/time-together';
 import { ConfirmButton } from '@/components/content/actions';
@@ -48,9 +48,10 @@ export function DeeplKeyPanel({ view, canManage }: { view: DeeplKeyView | null |
   const test: { ok: boolean; code: DeeplTestCode; characterCount: number | null; characterLimit: number | null } | null = fresh ?? key.test;
   // A key DeepL refused, or whose characters are used up, is shown as that, never as a healthy "Set"
   const state: State = !key.set ? 'unset' : key.unreadable ? 'unreadable' : test?.code === 'invalid' ? 'refused' : test?.code === 'quota' ? 'quota' : 'set';
-  // The admin's shared formats, the same as the Costs page's DeepL line (compact counts, admin times)
+  // The admin's shared time format
   const f = opsFormats(locale);
-  const n = (v: number) => f.count(v);
+  // Exact characters (DeepL bills each one), not the compact 1.2K the ops pages use
+  const n = (v: number) => formatNumber(v, locale);
   const when = (iso: string) => keepTimeTogether(f.time(iso));
 
   function describe(result: Extract<ActionResult<unknown>, { ok: false }>, action: string): string {
