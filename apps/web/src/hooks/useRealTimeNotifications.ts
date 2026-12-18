@@ -41,11 +41,13 @@ export function useRealTimeNotifications(
 ): UseRealTimeNotificationsReturn {
   const {  maxNotifications = 50, autoRemoveAfter } = options;
   const [notifications, setNotifications] = useState<Notification[]>([]);
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const translationsRef = useRef(t);
+  const langRef = useRef(lang);
   useEffect(() => {
     translationsRef.current = t;
-  }, [t]);
+    langRef.current = lang;
+  }, [t, lang]);
 
   // Remove specific notification
   const removeNotification = useCallback((notificationId: string) => {
@@ -85,10 +87,10 @@ export function useRealTimeNotifications(
     }
 
     const event = eventData as NotificationEvent;
-    logger.info('📥 Real-time notification:', event);
+    logger.debug('📥 Real-time notification:', event);
 
     if (event.type === 'notification') {
-      const { title, message } = resolveNotificationText(event, translationsRef.current);
+      const { title, message } = resolveNotificationText(event, translationsRef.current, langRef.current);
       const notification: Notification = {
         id: event.notificationId,
         title,
@@ -125,7 +127,7 @@ export function useRealTimeNotifications(
       if ('Notification' in window && Notification.permission === 'granted') {
         new Notification(notification.title, {
           body: notification.message,
-          icon: '/logo.png',
+          icon: '/icon-192.png',
           tag: notification.id
         });
       }
@@ -195,7 +197,7 @@ export function useRealTimeNotifications(
     if (typeof window === 'undefined' || !('Notification' in window)) return null;
     if (Notification.permission !== 'default') return Notification.permission;
     const permission = await Notification.requestPermission();
-    logger.info('Notification permission:', permission);
+    logger.debug('Notification permission:', permission);
     return permission;
   }, []);
   

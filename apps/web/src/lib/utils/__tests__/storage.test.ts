@@ -5,6 +5,7 @@
  */
 
 import { StorageManager, monitorStorage } from '../storage';
+import { logger } from '@/lib/logger-server';
 
 // Mock localStorage for testing
 const localStorageMock = (() => {
@@ -61,19 +62,19 @@ const localStorageMock = (() => {
   return mock;
 })();
 
-// Replace global localStorage with mock
+// Replace localStorage with mock on global and window (jsdom window is non-configurable)
 if (typeof global !== 'undefined') {
   Object.defineProperty(global, 'localStorage', {
     value: localStorageMock,
     writable: true,
+    configurable: true,
   });
-  
-  // Also add window object for browser environment simulation
-  Object.defineProperty(global, 'window', {
-    value: {
-      localStorage: localStorageMock,
-    },
+}
+if (typeof window !== 'undefined') {
+  Object.defineProperty(window, 'localStorage', {
+    value: localStorageMock,
     writable: true,
+    configurable: true,
   });
 }
 
@@ -184,16 +185,17 @@ describe('StorageManager', () => {
       const largeData = 'x'.repeat(45000); // Almost fill the 100KB test limit
       localStorage.setItem('large', largeData);
 
-      // Mock console methods to test logging
-      const consoleSpy = jest.spyOn(console, 'warn').mockImplementation();
+      // Spy on logger.warn to test logging regardless of LOG_LEVEL
+      const loggerWarnSpy = jest.spyOn(logger, 'warn').mockImplementation();
+      try {
+        // Try to store more data (should trigger cleanup)
+        StorageManager.safeSetItem('overflow', largeData);
 
-      // Try to store more data (should trigger cleanup)
-      StorageManager.safeSetItem('overflow', largeData);
-
-      // Should log warning about quota
-      expect(consoleSpy).toHaveBeenCalled();
-
-      consoleSpy.mockRestore();
+        // Should log warning about quota
+        expect(loggerWarnSpy).toHaveBeenCalled();
+      } finally {
+        loggerWarnSpy.mockRestore();
+      }
     });
 
     it('should attempt cleanup when approaching quota', () => {
@@ -382,33 +384,23 @@ describe('StorageManager', () => {
 
 describe('Storage Monitoring', () => {
   it('should provide helpful monitoring in development', () => {
-    // Set NODE_ENV to development
     const originalEnv = process.env.NODE_ENV;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Test requires modifying process.env
-    (process.env as any).NODE_ENV = 'development';
+    const loggerDebugSpy = jest.spyOn(logger, 'debug').mockImplementation();
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Test requires modifying process.env
+      (process.env as any).NODE_ENV = 'development';
 
-    // Mock console.group methods
-    const consoleGroupSpy = jest.spyOn(console, 'group').mockImplementation();
-    const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation();
-    const consoleGroupEndSpy = jest.spyOn(console, 'groupEnd').mockImplementation();
+      // Add some test data
+      localStorage.setItem('test1', 'x'.repeat(100));
+      localStorage.setItem('test2', 'x'.repeat(200));
 
-    // Add some test data
-    localStorage.setItem('test1', 'x'.repeat(100));
-    localStorage.setItem('test2', 'x'.repeat(200));
+      monitorStorage();
 
-    // Call monitorStorage (already imported at top)
-    monitorStorage();
-
-    // Should have called console methods
-    expect(consoleGroupSpy).toHaveBeenCalled();
-    expect(consoleLogSpy).toHaveBeenCalled();
-    expect(consoleGroupEndSpy).toHaveBeenCalled();
-
-    // Restore
-    consoleGroupSpy.mockRestore();
-    consoleLogSpy.mockRestore();
-    consoleGroupEndSpy.mockRestore();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Test requires modifying process.env
-    (process.env as any).NODE_ENV = originalEnv;
+      expect(loggerDebugSpy).toHaveBeenCalled();
+    } finally {
+      loggerDebugSpy.mockRestore();
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Test requires modifying process.env
+      (process.env as any).NODE_ENV = originalEnv;
+    }
   });
 });

@@ -5,22 +5,29 @@
  *
  * The image is stored in the same Bunny.net image storage zone used for
  * profile/channel avatars and covers, and the video's thumbnailUrl is updated.
+ * It must have the video's shape (lib/thumbnail/shape.ts): the studio crops
+ * to it first; anything else is refused with 422 `thumbnail_shape`.
  */
 
-import { Str } from "chanfana";
+import { recordImageOwner } from '../../lib/csam/imageOwners';
+import { canOnVideo } from "../../lib/channelAccess";
+import { Str } from "../../lib/chanfana-params";
 import { z } from "zod";
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { Video as BusinessVideo, ResponseError } from "../../lib/types";
-import R2Repository from "../../lib/r2Repo";
-import BunnyStorageClient from "../../lib/bunny/storage";
+import R2Repository, { rethrowBusy } from "../../lib/r2Repo";
+import { patchVideo } from '../../lib/videoWrites';
+import { storeCustomThumbnail, type StoredThumbnail } from "../../lib/thumbnail/store";
+import { bunnyRef } from "../../lib/media/providers";
 import { validateImageBuffer, detectMimeType } from "../../lib/thumbnail/validator";
+import { checkThumbnailShape, imageSize, resolveVideoSize } from "../../lib/thumbnail/shape";
+import { fetchBunnyVideo } from "../../lib/processing/loop";
 import { thumbnailProcessor } from "../../lib/thumbnail/processor";
 import { requireSecret, requireEnvVar } from "../../lib/env-helpers";
 import { addAuthToSchema } from "../../lib/openapi-auth";
 import Queue, { MessageType } from "../../lib/queue";
 import { logger } from '../../lib/logger';
 
-const IMAGE_CDN_BASE_URL = 'https://images.alummahnow.net';
 
 const EXTENSIONS: Record<string, string> = {
 	'image/jpeg': 'jpg',
@@ -50,7 +57,7 @@ export class VideoThumbnailUpload extends AuthenticatedRoute {
 							success: z.boolean(),
 							result: z.object({
 								thumbnailUrl: z.string(),
-								thumbnailSizes: z.record(z.string()),
+								thumbnailSizes: z.record(z.string(), z.string()),
 							}),
 						}),
 					},
@@ -60,6 +67,7 @@ export class VideoThumbnailUpload extends AuthenticatedRoute {
 			"401": { description: "Unauthorized", content: { "application/json": { schema: ResponseError } } },
 			"403": { description: "Not the video owner", content: { "application/json": { schema: ResponseError } } },
 			"404": { description: "Video not found", content: { "application/json": { schema: ResponseError } } },
+			"422": { description: "The image does not have the video's shape (code thumbnail_shape, with expected and actual sizes): crop it first", content: { "application/json": { schema: ResponseError } } },
 			"500": { description: "Internal server error", content: { "application/json": { schema: ResponseError } } },
 		},
 	}, 'required');
@@ -78,7 +86,7 @@ export class VideoThumbnailUpload extends AuthenticatedRoute {
 				return c.json({ success: false, error: "Video not found" }, 404);
 			}
 
-			if (video.userId !== userId) {
+			if (!(await canOnVideo(c.env as never, video, userId, 'video.edit'))) {
 				return c.json({ success: false, error: "Forbidden - you can only update your own videos" }, 403);
 			}
 
@@ -95,40 +103,46 @@ export class VideoThumbnailUpload extends AuthenticatedRoute {
 				return c.json({ success: false, error: validation.error || "Invalid image" }, 400);
 			}
 
+			// Never a thumbnail of another shape than the video's (cards would crop or letterbox it)
+			// Bunny's copy (new videos: its own GUID) tells the size when the record does not; no copy, the record's size
+			const bunnyId = bunnyRef(video as never);
+			const videoSize = await resolveVideoSize(video, async () => (bunnyId ? fetchBunnyVideo(c.env as never, bunnyId, video as never) : null));
+			const shape = checkThumbnailShape(imageSize(new Uint8Array(buffer)), videoSize);
+			if (!shape.ok) {
+				logger.info('[VideoThumbnailUpload] Refused: wrong shape', { videoId: id, expected: shape.expected, actual: shape.actual });
+				return c.json({ success: false, code: shape.code, error: shape.error, expected: shape.expected, actual: shape.actual }, 422);
+			}
+
 			// Use the sniffed type (magic bytes), not the client-declared one
 			const mimeType = detectMimeType(new Uint8Array(buffer)) || 'image/jpeg';
 			const extension = EXTENSIONS[mimeType] || 'jpg';
 
-			// Unique path per upload so CDN caches never serve a stale image
-			const path = `/thumbnails/${id}/${crypto.randomUUID()}.${extension}`;
-
-			const storageKey = await requireSecret(c.env.image_storage_key, 'image_storage_key');
-			const zone = requireEnvVar(c.env, 'ZONE');
-			const storage = new BunnyStorageClient(zone, storageKey);
-
-			const stream = new ReadableStream({
-				start(controller) {
-					controller.enqueue(new Uint8Array(buffer));
-					controller.close();
-				},
-			});
-
-			const uploaded = await storage.putFile(path, stream);
-			if (!uploaded) {
-				logger.error('[VideoThumbnailUpload] Bunny storage upload failed', { videoId: id, path });
+			// Where the Delivery settings store custom thumbnails (lib/thumbnail/store.ts); a unique path per upload
+			let stored: StoredThumbnail;
+			try {
+				stored = await storeCustomThumbnail(c.env as never, id, buffer, { type: mimeType, extension });
+			} catch (error) {
+				logger.error('[VideoThumbnailUpload] Thumbnail storage failed', { videoId: id, error: error instanceof Error ? error.message : String(error) });
 				return c.json({ success: false, error: "Failed to store thumbnail" }, 500);
 			}
+			const { thumbnailUrl, thumbnailSizes } = stored;
 
-			const baseUrl = `${IMAGE_CDN_BASE_URL}${path}`;
-			const thumbnailSizes = thumbnailProcessor.generateBunnyUrls(baseUrl);
-			const thumbnailUrl = thumbnailSizes.hd || baseUrl;
+			// Conditional write on the fresh video (SCALABILITY-AUDIT AV-3)
+			const saved = await patchVideo(repository, id, (fresh) => {
+				if (fresh.isDeleted) return false;
+				// A new thumbnail ends any shape flag on the old one
+				delete (fresh as { thumbnailCheck?: unknown }).thumbnailCheck;
+				return { thumbnailUrl, thumbnailType: 'custom' as const, thumbnailSizes, dateModified: new Date().toISOString() };
+			}, { ownerId: video.userId });
+			if (saved.status === 'forbidden') {
+				return c.json({ success: false, error: "Forbidden - you can only update your own videos" }, 403);
+			}
+			if (saved.status === 'missing' || !saved.changed) {
+				return c.json({ success: false, error: "Video not found" }, 404);
+			}
 
-			await repository.putObject(id, {
-				...video,
-				thumbnailUrl,
-				thumbnailType: 'custom',
-				thumbnailSizes,
-				dateModified: new Date().toISOString(),
+			await recordImageOwner(c.env.SEARCH_DB, thumbnailUrl, {
+				kind: 'video_thumbnail', ownerId: userId, mediaHost: c.env.MEDIA_PUBLIC_HOST,
 			});
 
 			const queue = new Queue(c.env.queue);
@@ -140,7 +154,7 @@ export class VideoThumbnailUpload extends AuthenticatedRoute {
 				action: 'thumbnail_upload',
 			});
 
-			logger.info('[VideoThumbnailUpload] Thumbnail updated', {
+			logger.debug('[VideoThumbnailUpload] Thumbnail updated', {
 				videoId: id,
 				userId,
 				thumbnailUrl,
@@ -152,6 +166,7 @@ export class VideoThumbnailUpload extends AuthenticatedRoute {
 				result: { thumbnailUrl, thumbnailSizes },
 			});
 		} catch (error) {
+			rethrowBusy(error);
 			logger.error('[VideoThumbnailUpload] Failed', {
 				videoId: id,
 				userId,

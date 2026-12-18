@@ -1,4 +1,6 @@
-import { Bool } from "chanfana";
+import { apiError } from '../../lib/api-error';
+import { invalidImageField } from '../../lib/image-write-urls';
+import { Bool } from "../../lib/chanfana-params";
 import { z } from "zod";
 import { Channel as BusinessChannel, Profile as BusinessProfile, ResponseError } from "../../lib/types";
 import { ChannelInput } from "../../lib/model/input";
@@ -14,7 +16,9 @@ import { ownerContentIds, scheduleOwnershipHeal, waitUntilOf } from "../../lib/s
 type StoredChannel = z.infer<typeof BusinessChannel>;
 
 /** Pages of the bucket scan used while the ownership index is incomplete. */
-const DUPLICATE_SCAN_MAX_PAGES = 50;
+// A uniqueness guard, so it gets more of the budget than other fallbacks; still
+// bounded below the subrequest limit (SCALABILITY-AUDIT AV-16)
+const DUPLICATE_SCAN_MAX_PAGES = 8;
 
 function sameName(channel: StoredChannel | null, userId: string, wantedName: string): boolean {
 	return !!channel && channel.userId === userId && !channel.isDeleted
@@ -106,8 +110,11 @@ export class ChannelCreate extends AuthenticatedRoute {
 		// Retrieve the validated request body
 		const channelInput = request.body;
 		const userId = this.getUserId(c);
+		const invalidImage = await invalidImageField(c.env, userId, channelInput);
+		if (invalidImage) return apiError(c, 400, 'invalid_request', { field: invalidImage });
 
-		// Get user's email from profile
+
+		// The user must have a profile
 		const profileBucket = c.env.profiles;
 		type ProfileType = z.infer<typeof BusinessProfile>;
 		const profileRepository = new R2Repository<ProfileType>(profileBucket);
@@ -136,7 +143,6 @@ export class ChannelCreate extends AuthenticatedRoute {
 		const businessChannel = {
 			...entityDefaults,
 			userId: userId,
-			email: userProfile.email,
 			name: channelInput.name,
 			nameLocalized: channelInput.nameLocalized,
 			description: channelInput.description,
@@ -144,6 +150,7 @@ export class ChannelCreate extends AuthenticatedRoute {
 			isMain: channelInput.isMain || false,
 			avatarUrl: channelInput.avatarUrl,
 			coverUrl: channelInput.coverUrl,
+			defaultAllowDownloads: channelInput.defaultAllowDownloads,
 			playlists: [],
 			videos: [],
 			subscribers: [],

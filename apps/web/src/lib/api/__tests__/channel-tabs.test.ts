@@ -30,6 +30,7 @@ jest.mock('../channels', () => ({
 jest.mock('@/lib/logger', () => ({
   logger: {
     info: jest.fn(),
+    debug: jest.fn(),
     warn: jest.fn(),
     error: jest.fn(),
   },
@@ -48,7 +49,7 @@ const createMockTabConfig = (overrides?: Partial<ChannelTabConfig>): ChannelTabC
   dateModified: '2024-01-01T00:00:00Z',
   tabs: [
     { id: 'home', name: 'Home', nameLocalized: { en: 'Home', ar: 'الرئيسية' }, type: 'system', visible: true, position: 0 },
-    { id: 'videos', name: 'Videos', nameLocalized: { en: 'Videos', ar: 'الفيديوهات' }, type: 'system', visible: true, position: 1 },
+    { id: 'videos', name: 'Videos', nameLocalized: { en: 'Videos', ar: 'المرئيات' }, type: 'system', visible: true, position: 1 },
   ],
   ...overrides,
 });
@@ -56,7 +57,6 @@ const createMockTabConfig = (overrides?: Partial<ChannelTabConfig>): ChannelTabC
 const createMockChannel = (overrides?: Partial<Channel>): Channel => ({
   id: 'test-channel-id',
   userId: 'user-123',
-  email: 'test@example.com',
   name: 'Test Channel',
   description: 'Test description',
   avatarUrl: 'https://example.com/avatar.jpg',
@@ -86,6 +86,7 @@ describe('getChannelTabConfig', () => {
         method: 'GET',
         url: 'https://api.example.com/api/channels/test-channel-id/tabs',
         functionName: 'getChannelTabConfig',
+        expectedStatuses: [404],
       },
       getServerAuthContext,
       false
@@ -175,7 +176,7 @@ describe('updateChannelTabConfig', () => {
 
     await updateChannelTabConfig('test-channel-id', updateData);
 
-    expect(logger.info).toHaveBeenCalledWith(
+    expect(logger.debug).toHaveBeenCalledWith(
       'updateChannelTabConfig: Request',
       {
         channelId: 'test-channel-id',
@@ -256,8 +257,7 @@ describe('verifyChannelOwnership', () => {
     jest.clearAllMocks();
   });
 
-  // Quarantined: fails on main, tracked in #206.
-  it.skip('should return true when user owns the channel', async () => {
+  it('should return true when user owns the channel', async () => {
     const mockChannel = createMockChannel({ userId: 'user-123' });
     mockGetServerAuthContext.mockResolvedValue({ userId: 'user-123', channelId: 'channel-456' });
     mockGetChannelById.mockResolvedValue(mockChannel);
@@ -265,18 +265,16 @@ describe('verifyChannelOwnership', () => {
     const result = await verifyChannelOwnership('test-channel-id');
 
     expect(result).toBe(true);
-    expect(logger.info).toHaveBeenCalledWith(
+    expect(logger.debug).toHaveBeenCalledWith(
       'verifyChannelOwnership: Ownership verified',
       {
         channelId: 'test-channel-id',
-        userId: 'user-123',
         isOwner: true,
       }
     );
   });
 
-  // Quarantined: fails on main, tracked in #206.
-  it.skip('should return false when user does not own the channel', async () => {
+  it('should return false when user does not own the channel', async () => {
     const mockChannel = createMockChannel({ userId: 'other-user' });
     mockGetServerAuthContext.mockResolvedValue({ userId: 'user-123', channelId: 'channel-456' });
     mockGetChannelById.mockResolvedValue(mockChannel);
@@ -284,11 +282,10 @@ describe('verifyChannelOwnership', () => {
     const result = await verifyChannelOwnership('test-channel-id');
 
     expect(result).toBe(false);
-    expect(logger.info).toHaveBeenCalledWith(
+    expect(logger.debug).toHaveBeenCalledWith(
       'verifyChannelOwnership: Ownership verified',
       {
         channelId: 'test-channel-id',
-        userId: 'user-123',
         isOwner: false,
       }
     );
@@ -300,7 +297,7 @@ describe('verifyChannelOwnership', () => {
     const result = await verifyChannelOwnership('test-channel-id');
 
     expect(result).toBe(false);
-    expect(logger.warn).toHaveBeenCalledWith(
+    expect(logger.debug).toHaveBeenCalledWith(
       'verifyChannelOwnership: No authenticated user',
       { channelId: 'test-channel-id' }
     );
@@ -322,7 +319,7 @@ describe('verifyChannelOwnership', () => {
     const result = await verifyChannelOwnership('test-channel-id');
 
     expect(result).toBe(false);
-    expect(logger.warn).toHaveBeenCalledWith(
+    expect(logger.debug).toHaveBeenCalledWith(
       'verifyChannelOwnership: Channel not found',
       { channelId: 'test-channel-id' }
     );
@@ -448,7 +445,7 @@ describe('Edge Cases', () => {
     const result = await updateChannelTabConfig('test-channel-id', {});
 
     expect(result).toBeTruthy();
-    expect(logger.info).toHaveBeenCalledWith(
+    expect(logger.debug).toHaveBeenCalledWith(
       'updateChannelTabConfig: Request',
       expect.objectContaining({
         tabsCount: undefined,

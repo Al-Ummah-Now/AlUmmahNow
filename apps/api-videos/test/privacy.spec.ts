@@ -2,11 +2,15 @@
  * Story 1.3 AC 2, 3, 5: GDPR export, erasure/anonymisation, consent audit
  * trail and retention enforcement.
  */
-import { describe, it, beforeEach } from 'node:test';
+import { describe, it, beforeEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { MemoryBucket, MemoryQueue, buildApp, commentFixture, videoFixture } from './helpers';
+import { SqliteD1 } from './search-sqlite-d1';
 import { PrivacyConsentGet, PrivacyConsentPut, PrivacyErase, PrivacyExport, appendConsentRecord, CONSENT_HISTORY_LIMIT } from '../src/endpoints/privacy/privacy';
+import { ReportCreate } from '../src/endpoints/moderation/reportCreate';
 import { collectUserData, eraseUserData, DELETED_USER_ID, EXPORT_LIST_FIELDS } from '../src/lib/privacy/user-data';
+import { backupKey, backupPointerKey } from '../src/lib/admin/legacy-restore';
+import { createSqliteD1 } from './sqlite-d1';
 import { OperationBudget } from '../src/lib/privacy/scan';
 import {
 	archiveKeyDate,
@@ -82,7 +86,15 @@ function seed() {
 			[`report:v-mine:r2:${OTHER}`]: { id: 'r2', reporterId: OTHER, entityId: 'v-mine', reason: 'spam' },
 		}),
 		subtitles: new MemoryBucket({ 'v-mine/original/en.vtt': { x: 1 }, 'v-other/original/en.vtt': { x: 1 } }),
+		ADMIN_BACKUPS: new MemoryBucket({
+			[backupKey('job-1', ME, 'v1')]: { id: ME, email: 'me@test.local', firstName: 'Me' },
+			[backupPointerKey(ME, 'job-1', 'v1')]: '',
+			[backupKey('job-1', OTHER, 'v1')]: { id: OTHER, email: 'other@test.local' },
+			[backupPointerKey(OTHER, 'job-1', 'v1')]: '',
+		}),
 		queue: new MemoryQueue(),
+		ADMIN_JOBS_QUEUE: new MemoryQueue(),
+		INTERNAL_API_KEY: 'k'.repeat(40),
 	};
 }
 
@@ -99,6 +111,53 @@ describe('collectUserData (export)', () => {
 	let env: Env;
 	beforeEach(() => {
 		env = seed();
+	});
+
+	it('has every report the person filed, from the dialog or /report, once and as they filed it, with what became of it (#1940)', async () => {
+		const queue = new MemoryQueue();
+		const reports = new MemoryBucket({});
+		const file = (userId: string, body: Record<string, unknown>) =>
+			buildApp((r: any) => r.post('/api/reports', ReportCreate), { userId }).request('/api/reports', { method: 'POST', headers: { 'Content-Type': 'application/json', channelId: 'ch' }, body: JSON.stringify(body) }, { ...env, reports, queue });
+		// Both places send a signed-in person's report here; one may be raised to child safety
+		assert.equal((await file(ME, { entityType: 'video', entityId: 'v-other', reason: 'spam', description: 'my words' })).status, 200);
+		assert.equal((await file(ME, { entityType: 'video', entityId: 'v-other', reason: 'child_safety' })).status, 200);
+		assert.equal((await file(ME, { entityType: 'channel', entityId: 'ch-other', reason: 'other' })).status, 200);
+		assert.equal((await file('someone-else', { entityType: 'video', entityId: 'v-other', reason: 'spam' })).status, 200);
+		const sent: Array<{ url: string; key: string | null; body: { reporterId: string; ids: string[] } }> = [];
+		const stored = (entityId: string, reason: string) => JSON.parse([...reports.store.entries()].find(([k, v]) => k.startsWith(`report:${entityId}:`) && k.endsWith(`:${ME}`) && JSON.parse(v).reason === reason)![1]).id as string;
+		const answer = () => ({
+			outcomes: [
+				{ id: stored('v-other', 'spam'), outcome: 'dismissed', decidedAt: '2026-11-24T10:00:00.000Z', moderatorId: 'mod', notes: 'n' },
+				{ id: stored('v-other', 'child_safety'), outcome: 'action_taken', decidedAt: '2026-11-25T10:00:00.000Z' },
+			],
+		});
+		const exported = async (respond: () => Response) => {
+			const fetched = mock.method(globalThis, 'fetch', async (url: RequestInfo | URL, init?: RequestInit) => {
+				sent.push({ url: String(url), key: new Headers(init?.headers).get('X-API-Key'), body: JSON.parse(String(init?.body)) });
+				return respond();
+			});
+			try {
+				return (await collectUserData({ ...env, reports, ADMIN_API_URL: 'https://admin.example.org/', INTERNAL_API_KEY: 'key' } as never, ME, new OperationBudget(10_000))).reportsFiled;
+			} finally {
+				fetched.mock.restore();
+			}
+		};
+		const reportsFiled = await exported(() => Response.json({ success: true, result: answer() }));
+		assert.deepEqual(sent.map((r) => [r.url, r.key, r.body.reporterId, r.body.ids.length]), [['https://admin.example.org/internal/report-outcomes', 'key', ME, 3]]);
+		assert.deepEqual(reportsFiled.map((r) => [r.entityId, r.reason, r.outcome, r.decidedAt]).sort(), [
+			['ch-other', 'other', 'open', null],
+			['v-other', 'child_safety', 'action_taken', '2026-11-25T10:00:00.000Z'],
+			['v-other', 'spam', 'dismissed', '2026-11-24T10:00:00.000Z'],
+		]);
+		// Admin-api down, refusing or not configured: the reports are there, and the file says the outcome is not
+		for (const respond of [() => new Response('', { status: 503 }), () => new Response('not json'), () => { throw new Error('down'); }]) {
+			assert.deepEqual((await exported(respond)).map((r) => [r.outcome, r.decidedAt]), [['unavailable', null], ['unavailable', null], ['unavailable', null]]);
+		}
+		assert.equal((await collectUserData({ ...env, reports } as never, ME, new OperationBudget(10_000))).reportsFiled[0].outcome, 'unavailable');
+		assert.deepEqual(reportsFiled.map((r) => [r.entityId, r.reason, r.description ?? null]).sort(), [['ch-other', 'other', null], ['v-other', 'child_safety', null], ['v-other', 'spam', 'my words']]);
+		assert.equal(new Set(reportsFiled.map((r) => r.id)).size, 3);
+		const own = ['id', 'entityType', 'entityId', 'reason', 'description', 'reporterId', 'reporterChannelId', 'dateCreated', 'outcome', 'decidedAt'];
+		for (const r of reportsFiled) assert.deepEqual(Object.keys(r).filter((k) => !own.includes(k)), []);
 	});
 
 	it('gathers everything stored about the user across buckets', async () => {
@@ -130,6 +189,27 @@ describe('collectUserData (export)', () => {
 		assert.deepEqual(data.uploadDefaults.map((t) => t.id), ['t1']);
 		assert.deepEqual(data.reportsFiled.map((r) => r.id), ['r1']);
 		assert.ok(data.notes.length > 0);
+	});
+
+	it('exports notificationState including quietHours when NOTIFICATIONS_DB is bound', async () => {
+		const ndb = createSqliteD1();
+		ndb.raw
+			.prepare(
+				`INSERT INTO notification_quiet_hours (user_id, enabled, timezone, start_minute, end_minute, prayer_quiet_enabled, prayer_windows_json, updated_at)
+				 VALUES (?, 1, 'Asia/Riyadh', 1320, 360, 1, '[{"startMinute":310,"endMinute":335}]', 100)`,
+			)
+			.run(ME);
+		const data = await collectUserData({ ...env, NOTIFICATIONS_DB: ndb as unknown as D1Database }, ME, new OperationBudget(10_000));
+		assert.equal(data.notificationState.length, 1);
+		assert.deepEqual(data.notificationState[0]?.quietHours, {
+			enabled: true,
+			timezone: 'Asia/Riyadh',
+			startMinute: 1320,
+			endMinute: 360,
+			prayerQuietEnabled: true,
+			prayerWindows: [{ startMinute: 310, endMinute: 335 }],
+			prayerWindowsUpdatedAt: null,
+		});
 	});
 
 	it('never includes another user\'s private data', async () => {
@@ -188,7 +268,7 @@ describe('eraseUserData (erasure)', () => {
 		assert.equal(env.channel_sections.read('ch-me/sec1'), null);
 		assert.equal(env.channel_tabs.read('channel-tabs/ch-me'), null);
 		assert.equal(env.videos.read('v-mine'), null);
-		assert.equal(env.subtitles.read('v-mine/original/en.vtt'), null);
+		assert.ok(env.subtitles.read('v-mine/original/en.vtt'), 'with the rest of its media, the hook\'s');
 		assert.deepEqual(deletedMedia, ['v-mine']);
 		assert.equal(env.watch_history.read(`${ME}:v-other`), null);
 		assert.equal(env.playlists.read('pl-mine'), null);
@@ -199,6 +279,8 @@ describe('eraseUserData (erasure)', () => {
 		assert.equal(env.community_posts.read(`likes/p-other/${ME}.json`), null);
 		assert.equal(env.community_posts.read(`votes/p-other/${ME}.json`), null);
 		assert.equal(env.community_posts.read(`comment-likes/p-other/pc-x/${ME}.json`), null);
+		assert.equal(env.ADMIN_BACKUPS.read(backupKey('job-1', ME, 'v1')), null);
+		assert.equal(env.ADMIN_BACKUPS.store.has(backupPointerKey(ME, 'job-1', 'v1')), false);
 
 		// Subscriptions and reactions removed from other people's objects
 		const otherChannel = env.channels.read('ch-other');
@@ -231,6 +313,8 @@ describe('eraseUserData (erasure)', () => {
 		assert.ok(env.community_posts.read('posts/ch-other/p-other.json'));
 		assert.ok(env.reports.read(`report:v-mine:r2:${OTHER}`));
 		assert.ok(env.subtitles.read('v-other/original/en.vtt'));
+		assert.ok(env.ADMIN_BACKUPS.read(backupKey('job-1', OTHER, 'v1')));
+		assert.equal(env.ADMIN_BACKUPS.store.has(backupPointerKey(OTHER, 'job-1', 'v1')), true);
 		assert.ok(env.videos.read('index:recent-videos'));
 
 		// Nothing identifying the user is left
@@ -311,7 +395,20 @@ describe('privacy endpoints', () => {
 
 	it('DELETE /api/privacy/data erases and queues follow-up messages', async () => {
 		const app = buildApp(privacyRoutes, { userId: ME });
-		const env = seed();
+		const env = { ...seed(), SEARCH_DB: new SqliteD1() };
+		const seedWorkflow = env.SEARCH_DB.db.prepare(`INSERT INTO workflow_requests
+			(id, action_type, domain, rule, target_kind, target_id, payload, diff, base_version, reason, proposed_by,
+			 proposed_at, expires_at, status, approvals_needed, updated_at)
+			VALUES (?, 'features.set', 'platform', '{}', 'feature', 'test', '{}', '{}', '0', 'private reason', ?,
+			        '2026-01-01', '2026-01-02', 'applied', 0, '2026-01-02')`);
+		seedWorkflow.run('mine', ME);
+		seedWorkflow.run('theirs', 'other-admin');
+		const step = env.SEARCH_DB.db.prepare(`INSERT INTO workflow_steps (request_id, seq, actor, kind, note, step_up, origin, at)
+			VALUES (?, ?, ?, 'comment', ?, 1, '{}', '2026-01-02')`);
+		step.run('mine', 1, ME, 'private note');
+		step.run('mine', 2, 'other-admin', 'another note');
+		step.run('theirs', 1, ME, 'my note on another request');
+		step.run('theirs', 2, ME, null);
 		const res = await app.request(
 			'/api/privacy/data',
 			{ method: 'DELETE', body: JSON.stringify({ confirm: 'DELETE' }), headers: { 'content-type': 'application/json' } },
@@ -321,6 +418,18 @@ describe('privacy endpoints', () => {
 		const body = await res.json();
 		assert.equal(body.complete, true);
 		assert.equal(env.profiles.read(ME), null);
+		const requests = env.SEARCH_DB.db.prepare('SELECT id, reason, proposed_by, version FROM workflow_requests ORDER BY id').all();
+		assert.deepEqual(requests.map(Object.values), [
+			['mine', 'Removed', ME, 1],
+			['theirs', 'private reason', 'other-admin', 1],
+		]);
+		const steps = env.SEARCH_DB.db.prepare('SELECT request_id, seq, actor, kind, note, step_up, origin, at FROM workflow_steps ORDER BY request_id, seq').all();
+		assert.deepEqual(steps.map(Object.values), [
+			['mine', 1, ME, 'comment', 'Removed', 1, '{}', '2026-01-02'],
+			['mine', 2, 'other-admin', 'comment', 'another note', 1, '{}', '2026-01-02'],
+			['theirs', 1, ME, 'comment', 'Removed', 1, '{}', '2026-01-02'],
+			['theirs', 2, ME, 'comment', null, 1, '{}', '2026-01-02'],
+		]);
 		const types = env.queue.messages.map((m: any) => m.type);
 		assert.ok(types.includes(MessageType.UserDataErased));
 		assert.ok(types.includes(MessageType.VideoDelete));

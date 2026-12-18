@@ -30,11 +30,13 @@ const BINDING_KEYS = [
 const INHERITABLE_KEYS = [
 	'name',
 	'main',
+	'migrations',
 	'compatibility_date',
 	'compatibility_flags',
 	'routes',
 	'route',
 	'workers_dev',
+	'preview_urls',
 	'triggers',
 	'assets',
 	'tail_consumers',
@@ -137,6 +139,13 @@ export interface EnvRule {
 	 * attached as custom domains in the Cloudflare dashboard rather than in config.
 	 */
 	requireRoutes?: boolean;
+	/**
+	 * Where the Worker answers; nothing else may reach it:
+	 * - none: service bindings, queues and crons only
+	 * - own-hosts: its own hostnames (routes in the config, or custom domains attached to it)
+	 * - own-hosts-and-versions: the same, and its versions' preview URLs (skew protection)
+	 */
+	addresses: 'none' | 'own-hosts' | 'own-hosts-and-versions';
 	/** Binding or var names that must NOT appear (test-only material). */
 	forbiddenNames?: (string | RegExp)[];
 	/** Values that must not appear anywhere in the deployed config (e.g. QA hosts). */
@@ -170,6 +179,8 @@ export interface AppRule {
 	production: EnvRule;
 	/** Stage rule; enforced (with prod parity) only once env.stage exists. */
 	stage?: EnvRule;
+	/** QA wrangler file (deployed from PR heads), checked against the QA logging policy. */
+	qaConfigPath?: string;
 	accepted?: AcceptedFinding[];
 }
 
@@ -191,6 +202,16 @@ function walkStrings(value: unknown, path: string, visit: (path: string, s: stri
 	else if (value && typeof value === 'object') {
 		for (const [k, v] of Object.entries(value)) walkStrings(v, path ? `${path}.${k}` : k, visit);
 	}
+}
+
+/** workers.dev is always off; preview URLs only for skew protection. wrangler's defaults would turn them on. */
+export function checkAddresses(where: string, resolved: ResolvedEnv, addresses: EnvRule['addresses']): string[] {
+	const errors: string[] = [];
+	const previews = addresses === 'own-hosts-and-versions';
+	if (addresses === 'none' && resolved.hosts.length) errors.push(`${where}: must have no routes`);
+	if (resolved.config.workers_dev !== false) errors.push(`${where}: workers_dev must be false`);
+	if (resolved.config.preview_urls !== previews) errors.push(`${where}: preview_urls must be ${previews}`);
+	return errors;
 }
 
 export function checkEnv(app: string, resolved: ResolvedEnv, rule: EnvRule): string[] {
@@ -217,6 +238,7 @@ export function checkEnv(app: string, resolved: ResolvedEnv, rule: EnvRule): str
 	if (rule.requireRoutes && resolved.hosts.length === 0) {
 		errors.push(`${where}: no routes; a deployed env must declare its hostnames`);
 	}
+	errors.push(...checkAddresses(where, resolved, rule.addresses));
 	for (const host of resolved.hosts) {
 		if (!hostAllowed(host, rule.allowedHosts)) {
 			errors.push(`${where}: route ${host} is not an allowed host (${rule.allowedHosts.join(', ') || 'none'})`);
@@ -262,6 +284,55 @@ export function checkParity(app: string, prod: ResolvedEnv, stage: ResolvedEnv):
 	return errors;
 }
 
+/**
+ * Logging policy (docs/operations/logging.md): which LOG_LEVEL values each tier may
+ * deploy. Production defaults to warn (error is allowed; anything chattier needs an
+ * accepted finding, e.g. info during an incident); debug/trace never ship there.
+ */
+export type LogTier = 'production' | 'stage' | 'qa';
+export const LOG_LEVEL_POLICY: Record<LogTier, { default: string; allowed: string[] }> = {
+	production: { default: 'warn', allowed: ['warn', 'error'] },
+	stage: { default: 'warn', allowed: ['info', 'warn', 'error'] },
+	qa: { default: 'warn', allowed: ['trace', 'debug', 'info', 'warn', 'error'] },
+};
+
+/**
+ * LOG_LEVEL is set and allowed for the tier, and every tier samples every
+ * invocation (head sampling is decided before the outcome, so a lower rate drops
+ * error lines too; volume is controlled by levels and invocation_logs instead).
+ * QA and stage also turn the per-invocation log off: under E2E load it was most
+ * of the account's Workers Logs bill (2026-11-11).
+ */
+export function checkLogPolicy(app: string, resolved: ResolvedEnv, tier: LogTier): string[] {
+	const where = `${app} (${tier === 'qa' ? 'QA config' : resolved.envName === null ? 'top level' : `env.${resolved.envName}`})`;
+	const errors: string[] = [];
+	const policy = LOG_LEVEL_POLICY[tier];
+	const level = resolved.vars.LOG_LEVEL;
+	if (level === undefined) {
+		errors.push(`${where}: vars.LOG_LEVEL is not set (logging policy: ${tier} uses ${JSON.stringify(policy.default)})`);
+	} else if (typeof level !== 'string' || !policy.allowed.includes(level)) {
+		errors.push(`${where}: vars.LOG_LEVEL ${JSON.stringify(level)} is not allowed in ${tier} (allowed: ${policy.allowed.join(', ')}; default ${policy.default})`);
+	}
+	const obs = resolved.config.observability as
+		| { enabled?: boolean; head_sampling_rate?: number; logs?: { enabled?: boolean; head_sampling_rate?: number; invocation_logs?: boolean } }
+		| undefined;
+	if (!obs?.enabled && !obs?.logs?.enabled) {
+		errors.push(`${where}: observability logs are off; warn/error lines would be lost`);
+	} else {
+		const rates = [obs.head_sampling_rate, obs.logs?.head_sampling_rate].filter((r): r is number => typeof r === 'number');
+		if (rates.some((r) => r < 1)) {
+			errors.push(`${where}: head_sampling_rate must be 1 so no error line is dropped (found ${rates.join(', ')}); cut volume with LOG_LEVEL / invocation_logs`);
+		}
+		if (tier !== 'production' && obs.logs?.invocation_logs !== false) {
+			errors.push(`${where}: logs.invocation_logs must be false on ${tier} (one log line per request; the request summary covers slow and failed ones)`);
+		}
+	}
+	if (tier !== 'production' && resolved.config.logpush === true) {
+		errors.push(`${where}: logpush must be off on ${tier}: no Logpush job reads it and every request is billed (Workers Logs has the lines)`);
+	}
+	return errors;
+}
+
 /** Every problem in one app's deployed config, before accepted findings are applied. */
 export function checkApp(rule: AppRule, config: WranglerConfig): string[] {
 	const errors: string[] = [];
@@ -269,12 +340,14 @@ export function checkApp(rule: AppRule, config: WranglerConfig): string[] {
 	try {
 		prod = resolveEnv(config, rule.production.env);
 		errors.push(...checkEnv(rule.app, prod, rule.production));
+		errors.push(...checkLogPolicy(rule.app, prod, 'production'));
 	} catch (error) {
 		errors.push(`${rule.app}: ${(error as Error).message}`);
 	}
 	if (rule.stage && rule.stage.env && config.env?.[rule.stage.env]) {
 		const stage = resolveEnv(config, rule.stage.env);
 		errors.push(...checkEnv(rule.app, stage, rule.stage));
+		errors.push(...checkLogPolicy(rule.app, stage, 'stage'));
 		if (prod) errors.push(...checkParity(rule.app, prod, stage));
 	}
 	return errors;

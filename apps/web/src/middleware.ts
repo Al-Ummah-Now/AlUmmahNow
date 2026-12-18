@@ -13,8 +13,11 @@
  * - Access-token refresh ahead of expiry (see lib/auth/middleware-refresh.ts)
  */
 
+import { staleDeploymentResponse } from '@al-ummah/shared-types';
+import { rootLocaleRedirect } from '@/lib/seo/root-locale';
 import { NextResponse } from 'next/server';
-import type { NextRequest } from 'next/server';
+import type { NextFetchEvent, NextRequest } from 'next/server';
+import { recordServerVisit } from '@/lib/analytics/site-visit';
 import {
   getValidLocale,
   getTextDirection,
@@ -29,28 +32,32 @@ import {
   generateNonce,
   SECURITY_HEADERS,
 } from '@/lib/security/csp';
-import { EMBED_REQUEST_HEADER, isEmbedPath, isOEmbedPath } from '@/lib/embed/routes';
+import { EMBED_REQUEST_HEADER, isEmbedPath, isFeedPath, isOEmbedPath, isShareImagePath, isStudioDownloadPath, isXStreamPath } from '@/lib/embed/routes';
 import { parseEmbedLang } from '@/lib/embed/params';
 import { NONCE_HEADER } from '@/lib/security/nonce-header';
-import { handleRewritePath } from '@/lib/channel-url';
+import { CHANNEL_ROUTE_HEADER, channelRouteOf, handleRewritePath, legacyHandlePath } from '@/lib/channel-url';
+import { PROFILE_X_ROBOTS, legacyUserProfilePath, userProfileRewritePath } from '@/lib/user-url';
 import { refreshSessionCookie } from '@/lib/auth/middleware-refresh';
-import { presentSessionCookieNames, writeSessionValue } from '@/lib/auth/session-cookie';
+import { applyCookieChanges, sessionCookieOptions } from '@/lib/auth/session-cookie';
+import { isProductionDeployment, legacyWatchRedirect, robotsHeaderFor } from '@/lib/seo/robots';
 
 /**
  * Build the CSP for this request. In production a fresh nonce is generated per
  * request; Next.js reads it from the request's Content-Security-Policy header
  * and applies it to every script it renders.
  */
-function createCsp(isDevelopment: boolean, embed = false): { csp: string; nonce?: string } {
+function createCsp(isDevelopment: boolean, embed = false, insecureOrigin = false): { csp: string; nonce?: string } {
   const nonce = isDevelopment ? undefined : generateNonce();
   const csp = buildContentSecurityPolicy({
     isDevelopment,
+    insecureOrigin,
     nonce,
     frameAncestors: embed ? '*' : "'none'",
     env: {
       apiUrl: process.env.API_URL || process.env.NEXT_PUBLIC_API_URL,
       websocketUrl: process.env.WEBSOCKET_URL || process.env.NEXT_PUBLIC_WEBSOCKET_URL,
       bunnyPullZone: process.env.NEXT_PUBLIC_BUNNY_PULL_ZONE_URL,
+      mediaHost: process.env.MEDIA_PUBLIC_HOST,
       authUrl: process.env.OPENAUTH_ISSUER || process.env.Issuer,
     },
   });
@@ -62,7 +69,7 @@ function createCsp(isDevelopment: boolean, embed = false): { csp: string; nonce?
  * and attach CSP + security headers to the response.
  */
 function nextWithSecurityHeaders(request: NextRequest, isDevelopment: boolean, locale?: string, rewriteTo?: URL, embed = false): NextResponse {
-  const { csp, nonce } = createCsp(isDevelopment, embed);
+  const { csp, nonce } = createCsp(isDevelopment, embed, request.nextUrl.protocol === 'http:');
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set('Content-Security-Policy', csp);
   if (nonce) requestHeaders.set(NONCE_HEADER, nonce);
@@ -72,6 +79,10 @@ function nextWithSecurityHeaders(request: NextRequest, isDevelopment: boolean, l
   else requestHeaders.delete(EMBED_REQUEST_HEADER);
   // Forward the locale so the root layout can render <html lang dir> for it
   if (locale) requestHeaders.set(LOCALE_REQUEST_HEADER, locale);
+  // The channel this page renders, so the first HTML is in the channel's design (never from the client)
+  const channelRoute = channelRouteOf((rewriteTo ?? request.nextUrl).pathname);
+  if (channelRoute) requestHeaders.set(CHANNEL_ROUTE_HEADER, channelRoute);
+  else requestHeaders.delete(CHANNEL_ROUTE_HEADER);
 
   const response = rewriteTo
     ? NextResponse.rewrite(rewriteTo, { request: { headers: requestHeaders } })
@@ -104,13 +115,19 @@ function getLanguagePreferenceFromCookie(request: NextRequest): string | null {
  * refreshSessionCookie, before routeRequest copies the request headers) so this
  * render uses the new token, and on the response so the browser keeps it.
  */
-export async function middleware(request: NextRequest) {
-  // The browser's session cookies, before the refresh rewrites the request's
-  const browserSessionCookies = presentSessionCookieNames(request.cookies);
+export async function middleware(request: NextRequest, event?: NextFetchEvent) {
+  const stale = staleDeploymentResponse(request, process.env.NEXT_DEPLOYMENT_ID);
+  if (stale) return new NextResponse(stale.body, stale);
+  // Where a visit starts and where it came from, counted here (cookieless, D-SEO-9; lib/analytics/site-visit.ts)
+  if (event) recordServerVisit(request, (p) => event.waitUntil(p));
   const refreshedSession = await refreshSessionCookie(request);
   const response = routeRequest(request);
+  // Crawler rules (lib/seo/robots.ts): every page of a non-production deployment, and the
+  // viewer-only pages of production, are noindex
+  const robots = robotsHeaderFor(request.nextUrl.pathname, isProductionDeployment(process.env.NEXTJS_ENV, request.headers.get('host')));
+  if (robots) response.headers.set('X-Robots-Tag', robots);
   if (refreshedSession) {
-    writeSessionValue(response.cookies, refreshedSession, browserSessionCookies);
+    applyCookieChanges(response.cookies, refreshedSession, sessionCookieOptions(request.headers.get('host')));
   }
   return response;
 }
@@ -124,14 +141,32 @@ function routeRequest(request: NextRequest): NextResponse {
   // Determine environment
   const isDevelopment = process.env.NODE_ENV === 'development';
 
-  // Handle root path - redirect to preferred locale or default
-  if (pathname === '/') {
-    const preferredLocale = getLanguagePreferenceFromCookie(request) || DEFAULT_LOCALE;
-    return NextResponse.redirect(new URL(`/${preferredLocale}`, request.url));
+  // Root path: deployed, worker.ts answers it before Next runs; this covers `next dev` and `next start`
+  // with the same rule. Next's middleware wants an absolute Location (a relative one throws "Invalid URL"
+  // there and the visitor stays on a blank `/`), so it is resolved against the request here.
+  const root = rootLocaleRedirect(request);
+  if (root) {
+    const redirect = NextResponse.redirect(new URL(root.headers.get('Location') ?? `/${DEFAULT_LOCALE}`, request.url), root.status);
+    for (const name of ['Cache-Control', 'Vary']) {
+      const value = root.headers.get(name);
+      if (value) redirect.headers.set(name, value);
+    }
+    return redirect;
+  }
+
+  // The old watch URL (/<locale>/video?vid=<id>) moved for good to /<locale>/video/<id>
+  const legacyWatch = legacyWatchRedirect(pathname, request.nextUrl.searchParams, getLanguagePreferenceFromCookie(request) || DEFAULT_LOCALE);
+  if (legacyWatch) {
+    return NextResponse.redirect(new URL(legacyWatch, request.url), 301);
   }
 
   // oEmbed endpoint (route handler with its own CORS/caching headers): no locale redirect
   if (isOEmbedPath(pathname)) {
+    return NextResponse.next();
+  }
+
+  // Stable share images (route handler with its own caching headers): no locale redirect
+  if (isShareImagePath(pathname) || isFeedPath(pathname) || isStudioDownloadPath(pathname) || isXStreamPath(pathname)) {
     return NextResponse.next();
   }
 
@@ -141,6 +176,37 @@ function routeRequest(request: NextRequest): NextResponse {
     const response = nextWithSecurityHeaders(request, isDevelopment, locale, undefined, true);
     response.headers.set('X-Locale', locale);
     response.headers.set('X-Text-Direction', getTextDirection(locale));
+    return response;
+  }
+
+  // /{locale}/c/{handle} opened directly: the channel's URL is /{locale}/@{handle} (the @ form is
+  // rewritten to /c/ below, internally, so this only sees direct requests)
+  const legacyHandle = legacyHandlePath(pathname);
+  if (legacyHandle) {
+    const target = new URL(legacyHandle, request.url);
+    target.search = request.nextUrl.search;
+    return NextResponse.redirect(target, 301);
+  }
+
+  // Public profiles (Story 29.5): /{locale}/u/{handle} opened directly 301s to /{locale}/u/@{handle};
+  // the @ form is rewritten to /u/{handle} (handles may contain `.`, so before the static-file check).
+  // Never indexed (owner, 2026-11-14: "searching users? nope"), on the page and on the redirect
+  const legacyProfile = legacyUserProfilePath(pathname);
+  if (legacyProfile) {
+    const target = new URL(legacyProfile, request.url);
+    target.search = request.nextUrl.search;
+    const redirect = NextResponse.redirect(target, 301);
+    redirect.headers.set('X-Robots-Tag', PROFILE_X_ROBOTS);
+    return redirect;
+  }
+  const profileRoute = userProfileRewritePath(pathname);
+  if (profileRoute && getSupportedLocaleCodes().includes(profileRoute.locale)) {
+    const target = request.nextUrl.clone();
+    target.pathname = profileRoute.path;
+    const response = nextWithSecurityHeaders(request, isDevelopment, profileRoute.locale, target);
+    response.headers.set('X-Locale', profileRoute.locale);
+    response.headers.set('X-Text-Direction', getTextDirection(profileRoute.locale));
+    response.headers.set('X-Robots-Tag', PROFILE_X_ROBOTS);
     return response;
   }
 

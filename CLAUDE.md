@@ -4,22 +4,29 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-**Al Ummah Now** is an Islamic content platform monorepo with 8 applications across `apps/` and 3 shared packages in `packages/`.
+**Al Ummah Now** is an Islamic content platform monorepo with 13 applications across `apps/` and 5 shared packages in `packages/`.
 
-**Applications (8):**
+**Applications (13):**
 1. **web** - Next.js 16 user-facing frontend with bilingual support (English/Arabic, RTL)
 2. **api-videos** - Hono API backend with OpenAPI 3.1 (chanfana)
 3. **processor** - Queue consumer for message processing and analytics
 4. **websocket-server** - Real-time WebSocket server with Durable Objects
 5. **admin-api** - Hono admin API backend (content moderation, D1 database)
 6. **admin-web** - Next.js 16 admin frontend (OpenNext on Cloudflare Workers)
-7. **scheduler** - Cron worker for automated scheduled video publishing (not in CI)
-8. **log-service** - Local-development-only HTTP log aggregator (not deployed)
+7. **scheduler** - Cron worker for automated scheduled video publishing
+8. **cost-monitor** - Cron worker that collects platform analytics for the admin Operations page
+9. **media** - R2 video delivery: transcoder (Containers) and private-rendition edge
+10. **short-links** - Short share links on alummahnow.link: redirects to the real pages
+11. **status** - Public status page (status.alummahnow.net): synthetic checks, uptime, incidents
+12. **mcp** - Agent connector: remote MCP server (mcp.alummahnow.net/mcp) for AI assistants and the `aun` CLI
+13. **log-service** - Local-development-only HTTP log aggregator (not deployed)
 
-**Packages (3):**
+**Packages (5):**
 - `@al-ummah/shared-types` - Shared TypeScript types used by all apps
 - `@al-ummah/logger` - Shared logging utility (console + file output)
 - `@al-ummah/mcp-log-server` - MCP server for watching logs via AI tools
+- `@al-ummah/api-client` - Typed api-videos client generated from the OpenAPI contract (MCP server, `aun` CLI)
+- `@al-ummah/cli` - `aun`, the command line: Studio from a terminal or an agent, and the `aun mcp` stdio bridge
 
 **Repository**: https://github.com/meywd/AlUmmahNow
 
@@ -50,8 +57,9 @@ This file contains the mandatory 10-step development workflow that MUST be follo
 2. **QA follows `main`.** Every push to `main` deploys QA (`deploy.yml` → `deploy-qa`). Merging is not a production release.
 3. **A tag releases production.** Pushing a tag `vYYYY.MM.DD` (a second release that day: `vYYYY.MM.DD.2`, and so on) on a commit that is on `main` starts `.github/workflows/release.yml`. It builds once, deploys stage, runs smoke and the release E2E suite on stage, then promotes production (0% → smoke → 100%, auto-rollback). The release refuses a tag whose commit is not on `main`.
    ```bash
-   git fetch origin && git tag -a v2026.11.08 origin/main -m "Release v2026.11.08" && git push origin v2026.11.08
+   git fetch origin --tags && TAG=$(pnpm -s release:tag next) && git tag -a "$TAG" origin/main -m "Release $TAG" && git push origin "$TAG"
    ```
+   The date is the **US Eastern date (America/New_York)**, never UTC: at 20:58 ET on 12 Nov (01:58 UTC on 13 Nov) the next tag is `v2026.11.12.N`, not `v2026.11.13`. `pnpm release:tag next` prints the next free tag (`scripts/release/release-tag.ts`).
    Tag a commit only after its `deploy.yml` run on `main` and its QA deploy are green. Tags are never moved or deleted: to undo a release, run `.github/workflows/rollback.yml`, then fix forward on `main` and tag again. To retry a release that failed for a transient reason, re-run that tag's workflow run. Running `release.yml` by hand (Actions → Release → Run workflow on `main`) deploys **stage only** and never touches production. Releases queue one at a time, and GitHub keeps only the newest pending run, so if two tags are pushed while a release is running, only the later one is released.
 4. **No hand deploys to production.** Do not run `wrangler deploy`, `pnpm deploy:all`, `pnpm *:deploy` or `pnpm *:deploy:production` against production. The commands in [Deployment](#deployment) exist for CI and for an emergency only. An emergency deploy needs the owner's explicit go-ahead, comes from a clean checkout of a commit on `main`, and is followed by a tagged release of the same commit, so that CI is again the source of truth.
 5. **If CI is the blocker, fix CI.** A failing check, a missing secret or a broken workflow is fixed in a PR to `main`. It is never a reason to deploy by hand or to add `continue-on-error`.
@@ -118,6 +126,12 @@ function fetchData() {
 **CRITICAL**: Use ONLY the centralized logger libraries. NEVER use `console.log`, `console.error`, or other console methods.
 
 **Rationale**: Centralized logging provides structured log aggregation, filtering, and viewing through the log service. Console logging bypasses this system and creates maintenance issues.
+
+**Volume policy** (docs/operations/logging.md; production logs are billed per line):
+- Levels: `warn` on production, stage and QA (local dev `debug`), set by `LOG_LEVEL` in each wrangler env; every tier logs with `head_sampling_rate: 1`, and stage/QA with `invocation_logs: false` and `logpush: false` (all checked by `pnpm check:config`). debug/trace never reach production.
+- `info` is for the one summary line per request or job (`logger.request()` / `logger.job()`); per-step progress and object dumps are `debug`.
+- `warn`/`error` only for real problems, with ids, step, status and the Error. Not found, hidden content, expired tokens, anonymous visitors and other 4xx outcomes are not warnings.
+- Never log secrets, tokens, emails or bodies; the logger redacts, but don't pass them. `no-console` (warn/error allowed) is a lint error in production sources.
 
 #### Server-Side Logging (API, Processor, WebSocket)
 
@@ -206,11 +220,23 @@ logger.error('Authentication failed', { error, userId, attempt });
 logger.warn('Deprecated API endpoint accessed', { endpoint, userId });
 ```
 
+### Errors and needs-action items
+
+Users never see raw errors, and failures that need a person go to the videos admin **Errors** page. Use the shared reporter (`@al-ummah/shared-types`), never a bespoke log-and-forget:
+
+- Workers: wrap fetch handlers with `withErrorReporting(app, handler)`; report handled failures with `reportServerError`; when a job gives up (last queue retry, DLQ, email not sent, AI step or admin job failed) call `reportNeedsAction` with a stable `key`, a link to the item and, where possible, a `retry` spec registered in `apps/admin-api/src/lib/errors-actions.ts`; call `resolveNeedsAction` when it later succeeds.
+- Browser (web, admin-web): every UI error must reach the server. `logger.error()` in the browser is forwarded automatically; for failures the user sees, call `reportError(error, { shown: true, status, extra })` from `@/lib/errors/reporter` (uploads: `reportUploadError(step, error, ctx)`) and show `FriendlyError` (or your own copy) with the reference, never `error.message`.
+- Ingestion is asynchronous (queue + retry + DLQ). Full guide: `docs/features/error-reporting.md`.
+
 ### Internationalization (i18n) Standards
 
 **CRITICAL**: Always use i18n for all user-facing text. NEVER hardcode strings.
 
 **Rationale**: The platform supports bilingual content (English/Arabic) with RTL support. All text must be translatable.
+
+**Arabic word for "video"**: always «مرئي» (plural «مرئيات», definite «المرئي / المرئيات», dual «مرئيان / مرئيين»), never «فيديو / فيديوهات / مقاطع الفيديو». Counts: «مرئي واحد»، «مرئيان»، «٣ مرئيات»، «١١ مرئيًا»، «١٠٠ مرئي», or «{count} من المرئيات» when the string has no plural forms. «مقطع قصير / المقاطع القصيرة» stays for Shorts, and «مقطع» stays for live-stream segments. See the wiki page "Arabic glossary".
+
+**UI copy tone (en + ar)**: Al Ummah Now is a content-sharing site, not a lectures library. Describe it the way YouTube's interface does: videos, Shorts, live streams, posts, playlists, channels, creators, viewers, the community; verbs watch, upload, share, subscribe (never "follow" a channel), save, explore, go live. Never describe the platform as lessons, lectures, courses, a library, "beneficial knowledge" or "keep learning" («دروس، محاضرات، مكتبة، العلم النافع، واصل التعلّم»), and no entertainment or hype words either. A creator's own titles and the content categories keep their words. Keep "Islamic" factual (SEO descriptions, Community Guidelines rules). Full rules with examples: wiki page "Copy Tone Guide".
 
 #### Server-Side i18n (API Responses)
 
@@ -284,12 +310,12 @@ Organize translation keys by feature:
     "delete": "حذف"
   },
   "video": {
-    "title": "عنوان الفيديو",
+    "title": "عنوان المرئي",
     "description": "الوصف",
-    "upload": "رفع فيديو"
+    "upload": "رفع مرئي"
   },
   "errors": {
-    "video_not_found": "الفيديو غير موجود",
+    "video_not_found": "المرئي غير موجود",
     "unauthorized": "غير مصرح لك"
   }
 }
@@ -319,7 +345,7 @@ return c.json({ error: t('errors.video_not_found') });
 **Dynamic content with placeholders:**
 ```typescript
 // English: "Video {title} was created by {author}"
-// Arabic: "تم إنشاء الفيديو {title} بواسطة {author}"
+// Arabic: "تم إنشاء المرئي {title} بواسطة {author}"
 t('video.created_by', { title: video.title, author: video.author })
 ```
 
@@ -353,11 +379,18 @@ al-ummah-now/
 │   ├── processor/        Queue consumer (Cloudflare Workers + R2)
 │   ├── websocket-server/ WebSocket server (Cloudflare Durable Objects + KV)
 │   ├── scheduler/        Cron worker for scheduled video publishing (Cloudflare Workers)
+│   ├── cost-monitor/     Cron worker collecting platform analytics (Cloudflare Workers + D1)
+│   ├── media/            R2 video delivery: transcoder + private edge (Workers + Containers)
+│   ├── short-links/      Short share links on alummahnow.link (redirects, click counters)
+│   ├── status/           Public status page: checks, uptime, incidents (Workers + D1)
+│   ├── mcp/              Agent connector: remote MCP server for AI assistants (Workers + KV)
 │   └── log-service/      Local-dev HTTP log aggregator (NOT deployed)
 ├── packages/
 │   ├── shared-types/     Shared TypeScript types (@al-ummah/shared-types)
 │   ├── logger/           Shared logging utility (@al-ummah/logger)
-│   └── mcp-log-server/   MCP server for log watching (@al-ummah/mcp-log-server)
+│   ├── mcp-log-server/   MCP server for log watching (@al-ummah/mcp-log-server)
+│   ├── api-client/       Typed api-videos client (@al-ummah/api-client)
+│   └── cli/              aun, the command line and aun mcp bridge (@al-ummah/cli)
 ├── package.json          Root workspace config
 ├── pnpm-workspace.yaml   pnpm workspaces
 ├── turbo.json            Turborepo orchestration
@@ -439,14 +472,14 @@ cd apps/processor && pnpm lint:fix
 | **Authentication** | OpenAuth (JWT/OAuth2) via auth.alummahnow.net |
 | **Storage** | Cloudflare R2 (object storage), D1 (admin DB), KV (key-value) |
 | **CDN** | Bunny.net (video streaming + image storage) |
-| **Deployment** | Cloudflare Workers (6 apps; scheduler + log-service excluded from CI) |
+| **Deployment** | Cloudflare Workers (10 apps; log-service is local-only) |
 | **Package Manager** | pnpm v9.15.4 with workspaces |
 | **Build System** | Turborepo v2 with caching |
 
 ### App Responsibilities
 
 **apps/web** - User-facing frontend
-- Next.js 15 with App Router deployed via @opennextjs/cloudflare
+- Next.js 16 with App Router deployed via @opennextjs/cloudflare
 - Bilingual routes: `/en/*` (LTR) and `/ar/*` (RTL)
 - OpenAuth authentication with JWT tokens
 - Video.js player with quality selection
@@ -499,8 +532,37 @@ cd apps/processor && pnpm lint:fix
 - Reads scheduling metadata from R2 (`SCHEDULED_VIDEOS`), updates video status in `VIDEOS`
 - Distributed locking via KV (`SCHEDULER_LOCKS`), metrics in KV (`SCHEDULER_METRICS`)
 - Retry logic (exponential backoff, up to 4 attempts); queue-based event logging
-- NOT included in CI/CD pipeline — deploy manually via `cd apps/scheduler && pnpm deploy`
+- Type-checked and tested in the `test` job; deployed to QA by `deploy-qa` (`wrangler.qa.jsonc`); released to stage and production by `release.yml` (one of the seven promoted workers, `scripts/release/apps.ts`). No PR preview.
 - See: `apps/scheduler/README.md`
+
+**apps/cost-monitor** - Platform analytics collector
+- Cron-only Worker (no route): collects Cloudflare analytics hourly into D1 `al-ummah-now-costs[-qa|-stage]`, read by admin-api `/api/ops/*` for the admin Operations page; crossed thresholds become admin needs-action items
+- Deployed to QA by `deploy-qa`; released by `release.yml` with `wrangler deploy` after the promote (no smoke)
+- See: `apps/cost-monitor/README.md`, `docs/admin/LIVE_OPS.md`
+
+**apps/media** - R2 video delivery (epic #687)
+- Transcoder Container (FFmpeg) fed by the transcode queue, plus the Worker serving private renditions on `media.<env>.alummahnow.net/priv/*` (token checked); public renditions are served by the R2 custom domain
+- Deployed to QA by `deploy-qa-media`; released by `release.yml` with `wrangler deploy` (Containers take no versions upload) after the promote, then smoke-tested with auto-rollback
+- See: `docs/media-delivery/`
+
+**apps/short-links** - Short share links (wiki AUN-SHORT-LINKS)
+- `alummahnow.link/v|s|c|p|l/<id>` and `/@<handle>` 301 to the real page (`?lang=`, `t`, `list`, `utm_*`, `card=player` kept; crawlers go straight to `/en/` without `?lang=`; Shorts to `/shorts/<id>`); unknown/private ids get a bilingual 404; everything noindex; aggregate click counters (no ids)
+- Every share button copies the short link (`shareLink()` in `apps/web/src/lib/share/short-link.ts`); OG/canonical stay on the real pages
+- Deployed to QA by `deploy-qa` (`qa.alummahnow.link`); released by `release.yml` with `wrangler deploy` after the promote, then smoke-tested (`scripts/release/short-links-smoke.ts`) with auto-rollback. Hosts are Workers Custom Domains on the `alummahnow.link` zone
+- See: `apps/short-links/README.md`
+
+**apps/status** - Public status page (`status[.qa|.stage].alummahnow.net`)
+- Its own Worker and D1 (`al-ummah-now-status[-qa|-stage]`) so it stays up when the services it watches are down; a cron checks 15 components (2 min production, 5 min QA/stage; 9 user-facing ones are public, the rest admin-only), debounced over two runs; outages become Errors page needs-action items
+- Incidents and maintenance (en + ar) are posted from the videos admin **Status** page (admin-api `/api/status`, `STATUS_DB`)
+- Subscriptions: public email sign-up (double opt-in, en or ar, one-click unsubscribe) and admin webhooks (HMAC-signed); incident posts and updates fan out on `al-ummah-now-status-notify[-env]`, consumed by admin-api (`lib/status-notify.ts`) with retry, DLQ and Errors page Retry
+- Deployed to QA by `deploy-qa`; released by `release.yml` with `wrangler deploy` after the promote, smoke-tested (`scripts/release/status-smoke.ts`) with auto-rollback
+- See: `docs/status-page/README.md`
+
+**apps/mcp** - Agent connector (wiki AUN-AGENTS)
+- Remote MCP server at `mcp[.qa|.stage].alummahnow.net/mcp`: MCP 2026-07-28 (stateless) and the 2025-11-25 handshake; tools for channels and uploads, filtered by the token's scopes, en + ar
+- Accepts only tokens issued for its own resource; each tool call exchanges the person's token at Auth (RFC 8693, client `aun-mcp-gateway`) for a short-lived videos API token and calls api-videos through the `API_VIDEOS` service binding, so the API's agent gate applies
+- Deployed to QA by `deploy-qa`; released by `release.yml` with `wrangler deploy` after the promote, smoke-tested (`scripts/release/mcp-smoke.ts`) with auto-rollback
+- See: `apps/mcp/README.md`
 
 **apps/log-service** - Local development log aggregator
 - Node.js HTTP server (Hono + @hono/node-server) that receives structured logs from all apps
@@ -524,6 +586,11 @@ cd apps/processor && pnpm lint:fix
 - Provides `get_logs`, `list_log_apps`, `search_logs`, `watch_logs` MCP tools
 - Used via Claude Code's MCP integration; not imported by application code
 
+**packages/cli** - `aun`, the command line (wiki AUN-AGENTS §4.4)
+- `@al-ummah/cli` — browser sign-in (PKCE, loopback) with tokens in the OS credential store, Studio commands for channels, team, uploads (resumable TUS) and thumbnails, and `aun mcp`, the stdio bridge to `apps/mcp`
+- Bundled to one file with `pnpm --filter @al-ummah/cli build` (`dist/aun.mjs`, Node 22+); not deployed
+- See: `packages/cli/README.md`
+
 ## CI/CD Pipeline
 
 ### GitHub Actions Workflow (`.github/workflows/deploy.yml`)
@@ -543,29 +610,23 @@ cd apps/processor && pnpm lint:fix
    - `validate-admin-api`: Type check + dry-run deployment
    - `build-admin-web`: Build Next.js admin app
 
-Note: **scheduler** and **log-service** have no CI validation or deployment jobs.
+Note: **scheduler**, **cost-monitor** and **media** have no dedicated validate job; their type check and tests run in `test`. **log-service** is local-only and is never deployed.
 
 **Pull Request Previews** (opt-in only):
 - **Disabled by default** - preview deployments only run when requested
 - **To deploy previews**: Add `deploy-preview` label to your PR
-- **Workers deployed** (when label is present) — all 6 CI-managed apps:
-  - **Web**: preview worker on workers.dev
-  - **API**: preview worker on workers.dev (with Swagger UI)
-  - **Processor**: preview worker (development env)
-  - **WebSocket**: preview worker on workers.dev
-  - **Admin API**: preview worker on workers.dev
-  - **Admin Web**: preview worker on workers.dev
-- Each app posts separate PR comment with deployment info
-- Auto-cleanup when PR closes
+- **Worker deployed** (when label is present): **web only**, `al-ummah-web-pr-<N>` on workers.dev with `wrangler.preview.jsonc` (it talks to the real APIs). The api, processor, websocket, admin-api and admin-web previews were dropped on 2026-11-14: nothing used them, admin-web's did not build, and on `wrangler.qa.jsonc` they tried to consume QA's queues (a queue has one consumer) and run QA's crons (run 43572945300)
+- A preview never consumes queues or runs crons: `pnpm check:config` fails when a `*-pr-*` deploy uses anything but a `wrangler.preview.jsonc`, or a preview config has queue consumers or crons (`scripts/release/preview-config.ts`)
+- Deleted when the PR closes; a daily sweep (`cleanup-pr-previews.yml`) deletes web previews of closed PRs and any other al-ummah `*-pr-<N>` Worker at once
 - **Rationale**: Reduces unnecessary deployments, saves Cloudflare Workers quota
 
 **QA Deployment** (`deploy-qa` job): runs on every push to `main` (and by `workflow_dispatch` on `main`).
-- All 6 apps deployed in a single `deploy-qa` job after validation
+- web, api-videos, processor, websocket-server, cost-monitor, admin-api, admin-web, scheduler, short-links and mcp deployed in a single `deploy-qa` job after validation; media in its own `deploy-qa-media` job (skipped with a notice if the token lacks Containers access)
 - QA URLs: `qa.alummahnow.net`, `videos.qa.api.alummahnow.net`, `ws.qa.alummahnow.net`, `admin.qa.alummahnow.net`, `admin.qa.api.alummahnow.net`
 - Web and admin-web use `wrangler.qa.jsonc`; others use per-app `wrangler.qa.jsonc`
 
 **Production Deployment** (`.github/workflows/release.yml`, triggered by pushing a `v*` tag on `main`; see [Deploy Rules](#deploy-rules)):
-- build once → stage (migrate, deploy, smoke, seed) → release E2E on stage + live secrets check of stage and production (`secrets-check.yml`, `pnpm check:secrets`; names only, never values; manifest `scripts/release/secrets-manifest.ts`) → production (migrate, candidates at 0%, smoke through the version override, 100%, smoke, auto-rollback) → rollback dry run
+- build once → stage (migrate, promote the seven workers web, admin-web, api-videos, processor, websocket-server, admin-api and scheduler; deploy cost-monitor, media, short-links and mcp; smoke, seed) → release E2E on stage + live secrets check of stage and production (`secrets-check.yml`, `pnpm check:secrets`; names only, never values; manifest `scripts/release/secrets-manifest.ts`) → production (migrate, candidates at 0%, smoke through the version override, 100%, smoke, auto-rollback) → rollback dry run
 - The production job checks that the tagged commit is on `main`. Later merges to `main` do not affect a running release, because the release deploys the tag.
 - Rollback: `.github/workflows/rollback.yml` (start with `dry_run`) or `pnpm release:rollback --env production`. Code only; D1 migrations are expand-only.
 - `deploy.yml`'s old `deploy-production` job is superseded by the release workflow and is not used.
@@ -587,6 +648,33 @@ Required checks on every PR (`deploy.yml` jobs `test` and `release-checks`). Scr
 | `pnpm check:tokens` | a Fanous theme colour pair is under WCAG 2.1 AA, or `packages/fanous-tokens/generated/` is out of date | Fix the colour in `packages/fanous-tokens/tokens/fanous.tokens.json`, run `pnpm tokens:generate` and commit the result. Never edit `generated/` by hand. |
 | `pnpm test:scripts` | the release scripts' own tests fail | Fix the script or its test in `scripts/release/__tests__/`. |
 
+### Where E2E tests run
+
+Most E2E specs run on a **local stack** that each CI job boots for itself (every worker in one
+Miniflare, the real Auth issuer from its released bundle, fake Bunny and Resend, mocked AI). They
+never touch QA, so they run in parallel and shard. Only the specs that need a real deployment stay
+**deployed** (stage in every release): real Bunny encodes, R2/media delivery, real domains and
+cookies. **Nothing tests the deployed QA on a pull request, a push to `main` or a schedule** (owner
+2026-11-13: tests run against QA only on numbered releases; QA's D1 read volume). QA is still
+deployed on every push to `main`. `apps/web/e2e/test-utils/placement.ts` lists every spec with its placement, and a test fails
+on a spec missing from it.
+
+| Check | Runs | Target |
+|---|---|---|
+| **Local E2E** (`local-e2e.yml`) | every PR, every push to `main`, nightly, every release | local stack (`E2E_ENV=local`) |
+| **Player E2E** (`player-e2e.yml`) | PRs touching the player, resume storage, the lockfile or the web's next config; every push to `main`; every release (gates production) | local `next dev` with the player harness and HLS fixtures, Chrome, Firefox, WebKit, phones |
+| Release → `stage-e2e` (`release-e2e.yml`) | every release | stage, deployed specs only |
+| Legacy E2E (`e2e-tests.yml`) | once after every release tag's Release run (`workflow_run`), by hand | QA, specs not yet on the local stack; never gates |
+| Upload formats (`upload-formats-qa.yml`) | by hand only, on `main`: real uploads of every video format (10 Bunny uploads and R2 transcodes), result table in the job summary | QA only; waits for any release, takes a `qa-encode` slot; never gates |
+
+Every Local E2E job (admin, web, release) ends with a gating leftover check: anything the run
+created that is still on its stack fails the job, apart from revocations and search tombstones
+(`scripts/local-stack/leftovers.ts`, teardown in `scripts/local-stack/run-teardown.ts`).
+
+A release promotes production only when Local E2E, Player E2E and the stage run pass. How the stack
+works, how to run it and its specs, the own-data and cleanup rules and the quarantine format are in
+`docs/testing/LOCAL-STACK.md`.
+
 ### Release regressions
 
 The release E2E suite is the gate: `apps/web/e2e/release/` with
@@ -594,16 +682,18 @@ The release E2E suite is the gate: `apps/web/e2e/release/` with
 
 | Where | When | Target | Secrets |
 |---|---|---|---|
-| PR check `Release regressions (qa)` | every PR into `main` | QA (`E2E_ENV=qa`) | `E2E_CODE_SINK_SECRET_QA`, `TEST_PROMOTE_SECRET_QA` |
 | `workflow_call` from the release workflow | every release | stage (`env: stage`) | caller passes `E2E_CODE_SINK_SECRET` and `TEST_PROMOTE_SECRET` (stage values) |
 | `workflow_dispatch` | by hand | `qa` or `stage` | `*_QA` / `*_STAGE` repo secrets |
+
+It has no pull request, push or schedule trigger: pull requests rely on Local E2E, and the release
+does not run it against QA too (stage runs the same specs on the same code).
 
 Never production: the specs create accounts, channels and videos. Each spec
 registers its own user with an `@e2e.alummahnow.net` address (the auth
 server's code sink stores its verification code instead of emailing it; QA and
 stage only) and creates the data it needs; there are no seeded users and no
-global setup. Passwords are random per run, so the accounts left behind
-(including promoted admins) cannot be signed into later.
+global setup. Passwords are random per run. In CI the addresses are run
+accounts (see [Per-run E2E accounts](#per-run-e2e-accounts)), deleted when the run ends.
 
 | Spec | Covers |
 |---|---|
@@ -612,25 +702,96 @@ global setup. Passwords are random per run, so the accounts left behind
 | `profile-signin.spec.ts` | the auth server's profile app (`profile.auth.*`) sign-up and sign-in |
 | `admin-signin.spec.ts` | admin-web refuses a user without an admin role (`/access-denied`); a user promoted with the auth server's `/test/promote` (`TEST_PROMOTE_SECRET`) reaches `/dashboard`. The admin case skips when the secret is missing |
 | `single-sign-out.spec.ts` | the videos header's "Sign out" (#291) and admin-web's "Log out" (#295) go through the auth server's `/logout`: after a reload the site is still signed out, the profile app is signed out, and the next sign-in shows the password form (no silent SSO) |
+| `sso-journey.spec.ts` | the SSO journey (2026-11-10 audit), en and ar: a creator-admin opens a studio deep link signed out, signs in once and lands back on it; admin-web (dashboard), the CMS (admin role), www and profile then open signed in without a password; signing out in the videos header signs out of every app, the videos and admin refresh tokens are revoked and a copied CMS session cookie is refused. Checks whose fix is not on QA yet are skipped on PRs (annotation) |
 | `player.spec.ts` | an anonymous watch page really plays (media `currentTime` advances), en and ar |
+| `theatre.player.spec.ts` | on a landscape video at 768/1000/1024/1280/1440px, en and ar, the theatre button makes the player at least 95% of `<main>`'s width with the related videos below it, clicking again restores the normal layout (related column beside the player from 1024px), and a reload keeps theatre on |
 | `watch-history.player.spec.ts` | a signed-in watch reaches `GET /api/watch-history` and the `/history` page (#234) |
 | `watch-history-periodic.player.spec.ts` | a watch is saved while it plays without pausing; a watched video reopens at the saved time with the "Start from beginning" pill, which goes back to 0; a video opened (even at `?t=`) but never played saves nothing and shows no pill (#242) |
+| `link-previews.spec.ts` | link previews as chat and social apps fetch them (2026-12-15): a run creator's channel with an avatar, a public post and playlist; short links reach the right page in one redirect for a crawler (a post's link opens the post); with the WhatsApp, Facebook, X, Telegram, Discord, Slack, LinkedIn, iMessage and Applebot user agents each page answers 200 within 4 s with og/twitter tags (`summary_large_image`, `twitter:site`, `og:locale`), and its card is a 1200x630 JPEG under 300 KB within 4 s, versioned (`?v=`) and, for the channel, its own card (`X-Share-Card` made/stored); Arabic pages too |
+| `x-player-card.spec.ts` | (local stack) two URLs for one video on X (2026-12-15): as Twitterbot, the plain watch and Shorts pages keep `summary_large_image`, their `?card=player` variant (what Share to X posts) has the player card (`twitter:player` on `/embed/v/{id}?autoplay=1`, the video's ratio, the same `twitter:image`) with the plain page's canonical, og:url and og:image, and `twitter:player:stream` the public MP4 or the stable `/media/v/{id}.mp4` (302 to the R2 or freshly signed Bunny MP4, or 404 while it is made); the embed is framable; a Short's `/video/{id}?card=player` 308s to `/shorts/{id}?card=player`; a short link keeps `card=player` |
 | `uploads.spec.ts` | profile and channel avatar uploads store a served image (#229); a channel created in the account menu, then a video uploaded on `/upload` (TUS through the api-videos proxy), is listed in the owner's search and dashboard, then deleted. Encoding is not awaited |
+| `channel-roles.spec.ts` | channel roles end to end (docs/specs/CHANNEL-ROLES.md §15; the 2026-11-10 "Mostafa's channel isn't under my channels" report): two new users with a channel each; the owner invites the other by email as Editor on the Team page (pending, no role yet); the other account's menu shows "Channel invitations (1)", they accept on `/settings/channel-invites`, and without signing in again the channel is under "Channels you manage" (Editor badge, `data-role`) and switching to it works; as editor they create and edit a video on it but cannot delete the channel; changed to Channel moderator, the edit is refused; the Arabic Activity tab lists invite, accept and change newest first, right to left; removed, it leaves the menu and the session moves off it. Skips while the QA build predates `GET /api/channels/:id/audit` |
+| `processing.player.spec.ts` | the 2026-11-10 upload incident: a new user uploads a 40 s clip on `/upload` and leaves; while it processes the watch page shows "Processing, ready soon" (never a player error); with nobody polling the owner's status endpoint the processing-check loop makes it ready; its studio thumbnail loads (`naturalWidth > 0`) and the watch page plays it. Deleted afterwards |
+| `media-delivery.spec.ts` | R2 delivery end to end (epic #687, #960): a run account named `…-media-gate` (the only run account api-videos transcodes) uploads a 3 s private clip; the owner's `upload-status` shows `r2` go queued/transcoding → ready with `startedAt`, `readyAt` and the renditions (transcode queue → apps/media consumer → Containers → job events); the signed `/priv/` master playlist, a rendition playlist and its first segments are served by the media Worker on `media.<env>.alummahnow.net` (200, HLS/segment content types, `x-media-cache`, CORS) and a tampered token gets 403. A slow transcode skips with #929; skipped on production (no media host) and where `upload-status` has no `r2`. Deleted afterwards |
+| `audio-tracks.player.spec.ts` | multiple audio tracks (wiki AUN-MULTI-AUDIO): a `…-media-gate` run account on the Unlimited tier uploads the 3 s clip; once its R2 rendition is ready it adds an English dub through the Studio API (chunk upload, complete); the container normalises it and writes the demuxed package; viewers get both tracks and a `master_a<n>.m3u8` play URL; on `/en` the dub loads first, the player's Audio menu switches to the original (its `a/orig/` rendition loads, playback continues); deleting the dub gives viewers the original alone. QA and stage only; slow encodes skip with #929; deleted afterwards |
+| `upload-modes.spec.ts` | single and bulk uploads behave the same (2026-11-10): one clip uploaded in each mode; a signed-out visitor sees neither on the channel until it is ready, then both; the owner sees both all along; no thumbnail URL before ready. Deleted afterwards |
+| `upload-channel.spec.ts` | the upload page's channel picker (2026-11-10 "no channel selection"): a user with two channels switches to the first in the header and uploads on `/upload`; initiate's `channelId` header and the stored video are on that channel (annotation `nav-switch`). Then the picker starts on the header's channel, picking the other uploads there, the pick is remembered, `?channel=` preselects, and changing channel with a file queued asks in the in-app dialog. Picker steps skip while the QA build predates it |
+| `bulk-rename-edit.spec.ts` | bulk rename and edit (2026-11-10): a new creator queues 3 files on `/upload`, uses "Set values" with a numbered title pattern (a hand-typed Arabic title on one row is kept), uploads, and the 3 videos carry those titles; in Studio Content → Videos "Edit" on all 3 changes the category and adds them to a playlist through `PATCH /api/videos/bulk` ("3 updated, 0 failed"). Deleted afterwards; skips while the build has no "Set values" |
+| `bulk-rename-order.spec.ts` | bulk rename order (2026-11-11 "i can't order the videos … for proper renaming with numbers"): a new creator's 4 videos titled …10, …2, …1, …3 (created with upload initiate, no file) are selected in Studio, Edit → `Lesson {n}`, the direction button reverses the order by upload date and by title (numbers follow, label says the direction) and a sort with no values (duration) is disabled, ordered by title (natural: 1, 2, 3, 10), "10" moved up with Alt+↑ (announced "Moved to position 3 of 4"); the preview and the stored titles follow that order; with a rule per language the Arabic title gets `الدرس {n}` in the same pass and the same numbers. Deleted afterwards; skips while the build has no order control |
+| `studio-redirects.spec.ts` | the old channel settings pages moved into Studio (#772): every `/settings/channel/:id/*` URL answers 301 to its Studio page (dashboard, customisation profile and layout views, playlists, posts, permissions), en and ar, keeping the query string; account settings pages don't move. Static redirects, no account |
+| `studio-posts.spec.ts` | Studio pages moved in #772, as a run account with its own channel, en and ar: Content → Posts creates a text post, edits it on `content/posts/{id}/edit` and deletes it through the in-app confirm (each step checked through the API); Customisation → Profile saves in place; Layout switches between Sections and Tabs; Settings → General shows ownership and the danger zone; Settings → Permissions opens. Its post is deleted afterwards |
+| `studio-comments.spec.ts` | Studio Comments (#771), en and ar: a run account's channel gets a public text post through the API and a second run account comments on it; the owner sees it in Inbox, replies as the channel, removes it through the in-app confirm, finds it under Removed with who removed it, restores it back to Inbox, blocks the commenter and unblocks them in Blocked people, and the Dashboard lists it under Recent comments. A moderator (invited through `POST /api/channels/:id/invites` and accepted) opens Comments; an editor gets the no-access page. The post and its comments are deleted afterwards; skips while the build has no comments API (`GET /api/channels/:id/comments` is 404) |
+| `live-go-live.spec.ts` | Studio Live (#771, D3): a new creator creates a live stream in Content → Live, the Go live page shows the encoder settings (server URL, masked key with Reveal, ffmpeg command; RTMP or HTTPS HLS push, whichever provider was assigned), Go live waits for the encoder, End stream asks in the in-app dialog (no browser prompt), the watch page shows it ended, and Delete (in-app confirm) removes it. Never streams video; skips while the build has no Studio Live or no live provider may take a stream |
+| `live-stream.player.spec.ts` | a real live stream (D3): a new creator creates a stream in Studio, copies the encoder settings from the Go live page, presses Go live and pushes real video with ffmpeg (test pattern + tone; HTTPS HLS to the self-hosted edge, or RTMP when Bunny was assigned); Studio shows Live, the API reports it receiving, a signed-out viewer's `/live/{id}` plays it (`currentTime` advances); End stream (in-app confirm) leaves a finished recording (VOD playlist with `#EXT-X-ENDLIST` and the streamed segments) that the watch page plays. A slow Bunny recording encode skips with #929 |
+| `load-hot-paths.spec.ts` | the two hottest write paths under parallel load: a new user's new private video (created with `POST /api/videos/upload/initiate`, no file) takes 200 parallel `POST /api/videos/:id/view` and 120 parallel watch-time reports; the video JSON's `views` reaches exactly 200 within the view counter's flush window and stays there (#504), and `GET /api/analytics` (the processor's `analytics_daily` D1 counters) reports exactly 200 views and 600 s of watch time (#505). The video is deleted afterwards; about 330 writes per run |
+| `playlist-playback.player.spec.ts` | playlist playback (2026-11-11 "play all … shouldnt it auto play" / "play them as ORDERED IN PLAYLIST"): a new creator's playlist of the seed's three videos, reordered through the API; `GET /api/playlists/:id/queue` follows the saved order; the playlist page's Play all opens `/video/{id}?list=&index=0` and it plays on its own; the pane lists the saved order with the first item highlighted; when the video ends the next item in that order plays and the highlight moves; after the last item the list stops (loop off), and with loop on the first item follows; the Arabic pane is right to left in the same order. The playlist is deleted afterwards; skips while the build has no queue API |
+| `up-next-series.player.spec.ts` | numbered series continue in order (2026-11-11 "not 1 leading to 11"): a run creator uploads "Lesson 1", "Lesson 11" and "Lesson 2" of one series (in that order); once the search index has them, `GET /api/recommendations?videoId=<Lesson 1>` lists Lesson 2 first with `seriesNext`, the watch page shows it first in Up next, and when Lesson 1 ends Lesson 2 plays. Its own data, removed afterwards; skips while the build predates the rule |
+| `watch-actions.spec.ts` | the watch page action row: every action (like, comments, share, watch later, save, more) is one pill style (height, radius, fill, border, icon size); there is no dislike control (dislikes turned off 2026-11-11; that check skips on PRs while QA's API predates it); one line from 320 to 1920px (labels drop to icons, then the comment pill goes); report is reachable through the "more" menu. en and ar, Fawanees and Nahas, light and dark |
+| `agent-mcp.spec.ts` | an agent connects through the MCP gateway (wiki AUN-AGENTS), QA and stage: an admin allows a run account to use agents; it signs in as `aun-cli` for the gateway's resource (PKCE, loopback redirect, Auth's consent screen); `aun_whoami` through `mcp.<env>/mcp` answers for that account and app (the gateway's token exchange at Auth and the videos API's agent gate); after **Sign out of all devices** the gateway answers the same call 401 within 90 s and the refresh token fails. While the site's `agentAccess` switch is off, `aun_whoami` must come back as the videos API gate's 404 `feature_off` instead (the exchanged token still reached it). A manual QA run (`release-e2e.yml` dispatched with `env=qa`) gets the seeded QA super admin: it turns the switch on for the run, checks the full `aun_whoami` answer and `aun_list_channels`, and puts the switch back as it was; stage and release runs never get it. The override and the account are removed afterwards |
 
 Playback specs (`*player.spec.ts`) run in the `player` project on branded
 Chrome (`channel: 'chrome'`): Playwright's bundled Chromium cannot decode the
-H.264 HLS streams. They pick a public, encoded video from `GET /api/videos`
-and skip with a reason when the environment has none (seed stage with at
-least one public video of 8s or more).
+H.264 HLS streams.
+
+**Reliability rules** (a red run must mean a real bug):
+- **Data.** A spec creates everything it reads or changes (its own run account, channel,
+  videos) with the builders in `e2e/release/builders.ts` and `own-videos.ts`, and deletes it
+  afterwards. It never reads seed or demo data, "the newest public video" or `limit=1` of a
+  shared list: that is another spec's upload, still encoding or about to be deleted.
+  `scripts/qa/__tests__/own-data.test.ts` enforces this.
+- **Waits.** No sleeps for readiness: wait for the thing itself. Sign-in helpers in
+  `web-session.ts` end only when the app is done redirecting (`settleSignIn`: no
+  `session_updated`, `/profile/create` included); the header menu is opened with
+  `openMenuUntil`, channels made with `submitNewChannelInMenu` (`account-menu.ts`),
+  `expectHydrated(locator)` waits until React has attached a control's handlers, and
+  `fillSecret` waits for the field first. Fixed waits remain only as observation windows
+  ("nothing else happens for N s").
+- **Encodes.** Specs that upload to Bunny and wait for it (on QA/stage: `uploads`,
+  `upload-reuse`, `processing.player`, `embed-frame-sound`, `media-delivery`) share the QA/stage
+  library's encode queue with every other run. CI runs them in the run's `encode` part, a job
+  parallel to the main specs with its own run accounts (`E2E_ENCODE=only`), under a 2-slot
+  cross-run lock (`qa-lock.ts --slots 2`, `<env>-encode`), so an encode wait never adds onto the
+  main specs; a release waits for the slower part. A new encode-waiting spec goes in
+  `ENCODE_SPECS` in `playwright.release.config.ts` (#838). The shared-state step takes the
+  `<env>-global` lock only when the target has shared-state specs to run.
+- **Bunny upload cap.** Real uploads on QA/stage are capped at 10 per run part (the workflow's
+  "Bunny upload cap" step counts `video` lines in `E2E_RUN_RESOURCES_FILE`; ~8 per release). Specs
+  that upload through the upload page (`uploads`, `upload-reuse`, `processing.player`,
+  `media-delivery`) run in one Chromium project only, with `retries: 0`, and record each upload
+  (`trackRunUploads`). A spec that only needs a ready video uses the run's shared clips
+  (`runVideo()` in `e2e/release/run-videos.ts`, uploaded once in the global setup when
+  `E2E_SHARED_RUN_VIDEOS=1` and deleted at the end), never its own upload.
+- **Functional gates, load does not.** Specs that assert speed, latency budgets or behaviour under
+  parallel load carry the tag `@load` (studio-list-speed, load-hot-paths, the recommendations
+  budget, 07-performance). Every run leaves them out (`grepInvert`); `E2E_LOAD=only` runs just them
+  in a non-blocking step (`continue-on-error`, job summary) by hand and in releases, never
+  on PRs. A spec whose only failure mode is a slow third-party encode skips with #929 instead of
+  failing (`untilEncoded` in `e2e/release/encode.ts`, `skipSlowEncode` in the legacy helpers);
+  wrong behaviour once the encode finished still fails.
+- **Vendor faults don't block, ours do** (owner 2026-12-14). When Bunny itself (asked live through
+  `upload-status`) still has the video queued/processing at the end of a wait, or keeps losing a
+  just-created upload after our retries, the test is annotated `vendor-degraded` and skipped
+  (`e2e/release/vendor-rules.ts`): the reporter lists it under "Vendor degraded (not blocking)",
+  warns, and the `vendor-report` job keeps the "Bunny <env> encode degraded" issue up to date. An
+  unproven slow encode (`encode-timeout`), our API errors, our proxy's 5xx and anything after the
+  encode still fail. Details: `docs/media-delivery/PROVIDERS.md`.
+- **Retries stay at one.** A test that needed its retry is listed as flaky in the job
+  summary and as a warning (`e2e/release/outcome-reporter.ts`). `release-e2e-nightly.yml`
+  (by hand only since 2026-11-13) runs the suite 3x on QA with no retries and keeps one issue
+  (label `e2e-flaky-nightly`) listing every test that was not 3/3. Quarantine (`test.fixme`) needs
+  `quarantined: #<issue> @<owner>` in the call (`scripts/ci/check-quarantine.ts`, run by
+  the job).
 
 The suite needs only `@playwright/test` (no monorepo install), so keep its
-imports inside `e2e/release/`, `e2e/test-utils/code-sink.ts` and
-`e2e/test-fixtures/`. Run it locally the way CI does:
+imports inside `e2e/release/`, `e2e/test-utils/{code-sink,run-users,placement,browser-session,digits}.ts`,
+`src/lib/auth/{session-cookie,own-account}.ts` and `e2e/test-fixtures/` (guarded by
+`scripts/qa/__tests__/standalone-release-suite.test.ts`). Run it locally the way CI does:
 
 ```bash
-SUITE=$(mktemp -d) && mkdir -p $SUITE/e2e/test-utils
+SUITE=$(mktemp -d) && mkdir -p $SUITE/e2e/test-utils $SUITE/src/lib/auth
 cp -R apps/web/e2e/release apps/web/e2e/test-fixtures $SUITE/e2e/
-cp apps/web/e2e/test-utils/code-sink.ts $SUITE/e2e/test-utils/
+cp apps/web/e2e/test-utils/code-sink.ts apps/web/e2e/test-utils/run-users.ts apps/web/e2e/test-utils/placement.ts apps/web/e2e/test-utils/browser-session.ts apps/web/e2e/test-utils/digits.ts $SUITE/e2e/test-utils/
+cp apps/web/src/lib/auth/session-cookie.ts apps/web/src/lib/auth/own-account.ts $SUITE/src/lib/auth/
 cp apps/web/playwright.release.config.ts $SUITE/
 cd $SUITE && npm init -y >/dev/null && npm i @playwright/test@1.56.1 && npx playwright install chromium chrome
 E2E_ENV=qa E2E_CODE_SINK_SECRET=... TEST_PROMOTE_SECRET=... npx playwright test -c playwright.release.config.ts
@@ -641,14 +802,53 @@ E2E_ENV=qa E2E_CODE_SINK_SECRET=... TEST_PROMOTE_SECRET=... npx playwright test 
 The suite tests the deployed environment, not the PR's code: a fix only turns
 its spec green after it is deployed to QA (merge to `main`).
 
+#### Production test data
+
+Only throwaway `test-<purpose>-<ms>[-<hex>]@delivered.resend.dev` accounts may
+touch production, and every one is deleted from every store when its run ends,
+pass or fail: list the address in a file before registering it and run
+`scripts/release/delete-test-user.ts <file>` in an `always()` step or an exit
+trap (`scripts/e2e/token-revocation.sh prod` does this). It removes the auth
+user, sessions, roles and KV entries, the videos profile, watch history and
+channels with their search rows (`scripts/release/prod-test-data.ts`), and
+refuses accounts that own videos or playlists (those go through
+`DELETE /api/privacy/data` as the user). `scripts/release/check-prod-test-data.ts`
+fails when anything is left; it runs after every production test run and daily
+(`prod-test-data.yml`, which also deletes what it finds). Never create
+channels, uploads or other content on production from a probe script.
+
 #### Legacy E2E suite
 
-`.github/workflows/e2e-tests.yml` (`apps/web/playwright.config.ts`, every other
-spec under `apps/web/e2e/`) is not a release gate. Its specs share pinned users
-and seeded data and are known to be flaky; fix them when touching their area,
-but gate on the release suite. Its `Auth Setup` job registers users with
-code-sink addresses (`E2E_CODE_SINK_SECRET` from `E2E_CODE_SINK_SECRET_QA`,
-#185), no longer through Resend.
+`.github/workflows/e2e-tests.yml` (`apps/web/playwright.config.ts`) runs against QA **once after
+each release tag's Release run** (`workflow_run`, a run of its own, so it never turns the release
+red) **and by hand**, never per PR, per push or on a schedule, and only for the web specs still placed on QA: the
+config leaves out every spec moved to the local stack (`e2e/test-utils/local-web-specs.ts`), which
+Local E2E runs on every PR, push to main, nightly and in every release. No spec may stop running:
+a spec leaves this run only by moving to the local list. Nothing gates on it; a red run is a
+report to act on. `07-performance` (`@load`) stays here as a non-blocking load step. Use
+`workflow_dispatch` for a one-off QA run or to update the visual baselines (`update_snapshots`).
+Each job registers its own run accounts in global setup (`auth.setup.ts`, code-sink addresses,
+`E2E_CODE_SINK_SECRET` from `E2E_CODE_SINK_SECRET_QA`).
+
+#### Per-run E2E accounts
+
+E2E Tests, Admin E2E and Release regressions never share test accounts between
+runs, so they run in parallel with no queue (GitHub keeps one pending job per
+concurrency group, which used to cancel most PR runs before they started):
+
+- **Accounts.** `E2E_RUN_ID=<run id>-<attempt>` turns run mode on. Every account is
+  `e2e+<run>-<attempt>-<name>@e2e.alummahnow.net` (`apps/web/e2e/test-utils/run-users.ts`),
+  listed in `E2E_RUN_USERS_FILE` before it is registered. Registration marks it as a
+  run account on the auth server (QA/stage only).
+- **Teardown.** An `always()` step erases the content (web: `cleanup-test-content.ts --run-users`),
+  then `scripts/e2e/teardown-run-users.ts` deletes the accounts. It uses the auth server's
+  QA/stage-only `POST /test/run-users/delete/:email` (soft delete, then immediate purge).
+  `e2e-run-users-sweep.yml` deletes run accounts older than 24 h that a dead runner left.
+- **Global state.** The few specs that change state no run owns (site theme, shared
+  translations, seed-video likes and comments, the shared error group) are in a
+  `shared-state` project per suite. It runs once per run under the `qa-global` lock
+  (`scripts/ci/qa-lock.ts`, a compare-and-swap git ref), which waits its turn rather
+  than replacing queued runs. Add a spec there only if it writes or asserts global state.
 
 
 ## Development Workflow
@@ -890,9 +1090,10 @@ Note: If modifying `packages/logger`, rebuild it too: `pnpm --filter @al-ummah/l
 Merge to `main` (QA deploys automatically), check QA, then tag the release. Never deploy production by hand (see [Deploy Rules](#deploy-rules)).
 
 ```bash
-git fetch origin
-git tag -a v2026.11.08 origin/main -m "Release v2026.11.08"   # second release that day: v2026.11.08.2
-git push origin v2026.11.08                                    # starts release.yml: stage → E2E → production
+git fetch origin --tags
+TAG=$(pnpm -s release:tag next)          # today in America/New_York, next free number: v2026.11.08, then v2026.11.08.2, ...
+git tag -a "$TAG" origin/main -m "Release $TAG"
+git push origin "$TAG"                   # starts release.yml: stage → E2E → production
 gh run watch "$(gh run list --workflow release.yml --limit 1 --json databaseId -q '.[0].databaseId')"
 ```
 
@@ -976,7 +1177,7 @@ These system agents are optimized for Al Ummah Now's specific tech stack and sho
 
 #### Frontend Development
 - **frontend-mobile-development:frontend-developer** ⭐
-  - Next.js 15, React 19, Tailwind CSS
+  - Next.js 16, React 19, Tailwind CSS
   - Bilingual support (EN/AR with RTL)
   - OpenNext on Cloudflare Workers
   - Use for: Component development, routing, state management
@@ -1085,7 +1286,7 @@ Agent: documentation-generation:api-documenter
 - You need deep expertise in specific technologies
 - Implementing complex features
 - Performing specialized tasks (security audits, performance optimization)
-- Working with cutting-edge frameworks (Next.js 15, React 19)
+- Working with cutting-edge frameworks (Next.js 16, React 19)
 
 **Best Practice:** Combine both! Use custom agents for project-specific tasks and system agents for specialized deep work.
 
@@ -1138,3 +1339,12 @@ For current information, always refer to:
   - I will never use killall on generic process names
   - I will always use targeted approaches (ports or PIDs) when stopping
   services
+
+### Pull request release notes
+
+When a PR touches `apps/**` or `packages/**`, include these two plain-text lines in its body:
+
+- `Release note: <plain English>`
+- `Release note (ar): <Arabic>`
+
+Describe the change users will see. The Arabic line must contain Arabic text and cannot contain Latin letters, ASCII digits, or middle dots. For purely internal changes (CI, tests, docs), use `Release note: none`. Dependabot has an implicit `none`.

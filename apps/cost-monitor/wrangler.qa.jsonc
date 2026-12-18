@@ -1,0 +1,37 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Platform analytics collector, QA (docs/admin/LIVE_OPS.md Part A): collects QA's own resources
+  "name": "al-ummah-cost-monitor-qa",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "version_metadata": { "binding": "CF_VERSION_METADATA" },
+  "observability": { "enabled": true, "head_sampling_rate": 1, "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": false } },
+  "triggers": { "crons": ["10 * * * *", "30 3 * * *"] },
+  "queues": {
+    "producers": [{ "binding": "COST_JOBS_QUEUE", "queue": "al-ummah-cost-jobs-qa" }],
+    "consumers": [
+      // Cost jobs (src/jobs.ts): MAX_ATTEMPTS = max_retries + 1; the job retries with its own backoff
+      { "queue": "al-ummah-cost-jobs-qa", "max_batch_size": 5, "max_batch_timeout": 5, "max_retries": 5, "retry_delay": 60, "dead_letter_queue": "al-ummah-cost-jobs-dlq-qa" },
+      // Backstop: a job the consumer itself could not handle is flagged on the Errors page
+      { "queue": "al-ummah-cost-jobs-dlq-qa", "max_batch_size": 10, "max_batch_timeout": 5, "max_retries": 2 }
+    ]
+  },
+  "d1_databases": [
+    { "binding": "COSTS_DB", "database_name": "al-ummah-now-costs-qa", "database_id": "e7a54c33-2f1b-4125-8d0b-30db4ea47ecf", "migrations_dir": "migrations" }
+  ],
+  "secrets_store_secrets": [
+    { "binding": "CF_ANALYTICS_TOKEN", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "media-cdn-api-token" },
+    { "binding": "INTERNAL_API_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "internal-api-key-qa" }
+  ],
+  "vars": {
+    "ENVIRONMENT": "qa",
+    "LOG_LEVEL": "warn",
+    "CLOUDFLARE_ACCOUNT_ID": "a07e4399d69a72b0953f1c71eee97359",
+    "COLLECT_ENVS": "qa",
+    "CF_MOVED_FROM": "0e4b6e7f9faf280c3c9bf95995edc64f@2026-12-05",
+    "ERRORS_INGEST_URL": "https://admin.api.qa.alummahnow.net/internal/errors"
+  }
+}

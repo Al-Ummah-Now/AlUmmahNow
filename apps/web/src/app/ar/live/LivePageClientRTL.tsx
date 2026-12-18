@@ -14,15 +14,19 @@
 
 'use client';
 
+import { numberFormat, pluralCategory } from '@al-ummah/shared-types';
 import React, { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLiveStreams } from '@/hooks/useLiveStreams';
 import { useLanguage } from '@/hooks/useLanguage';
 import { LiveStreamCardRTL } from '@/components/live-streaming/LiveStreamCard/rtl';
 import { LiveStreamCardSkeleton } from '@/components/live-streaming/LiveStreamCard/Skeleton';
+import { LiveEventFilter, UpcomingLive, useLiveEventFilter } from '@/components/live/LiveBrowse';
 import { AlertCircle, Radio } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { logger } from '@/lib/logger-client';
+import { keepLastWordsTogether } from '@/lib/format/titleWrap';
+import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
 
 /**
  * Grid layout component for live stream cards (RTL)
@@ -119,8 +123,8 @@ function PageHeader({ t }: { t: ReturnType<typeof useLanguage>['t'] }) {
       <h1 className="text-3xl md:text-4xl font-bold text-gray-900 dark:text-white mb-2 text-right">
         {t.live?.liveStreams || 'البث المباشر'}
       </h1>
-      <p className="text-gray-600 dark:text-gray-400 text-sm md:text-base text-right">
-        {t.live?.liveStreamsDescription || 'شاهد المحاضرات الإسلامية المباشرة والنقاشات والمحتوى التعليمي'}
+      <p className="text-gray-600 dark:text-gray-400 text-sm md:text-base text-right text-balance">
+        {keepLastWordsTogether(t.live?.liveStreamsDescription || 'شاهد البث المباشر من قنوات المجتمع')}
       </p>
     </div>
   );
@@ -138,14 +142,17 @@ function PageHeader({ t }: { t: ReturnType<typeof useLanguage>['t'] }) {
  * Note: Arabic pluralization is hardcoded here because it requires
  * grammatical case changes that can't be handled by simple interpolation.
  */
-function formatStreamCount(count: number): string {
-  const formattedCount = new Intl.NumberFormat('ar-SA').format(count);
+export function formatStreamCount(count: number): string {
+  const formattedCount = numberFormat('ar').format(count);
 
   if (count === 0) return 'لا توجد بثوث';
-  if (count === 1) return 'بث واحد مباشر';
+  if (count === 1) return 'بث مباشر واحد';
   if (count === 2) return 'بثان مباشران';
-  if (count <= 10) return `${formattedCount} بثوث مباشرة`;
-  return `${formattedCount} بثًا مباشرًا`;
+  // CLDR: 3–10 plural, 11–99 accusative singular, 100+ genitive singular (#1666)
+  const form = pluralCategory('ar', count);
+  if (form === 'few') return `${formattedCount} بثوث مباشرة`;
+  if (form === 'many') return `${formattedCount} بثًا مباشرًا`;
+  return `${formattedCount} بث مباشر`;
 }
 
 /**
@@ -158,13 +165,17 @@ function formatStreamCount(count: number): string {
  * - dir="rtl" on all containers
  * - text-right alignment
  * - Arabic translations for all UI text
- * - Arabic numerals via Intl.NumberFormat('ar-SA')
+ * - Eastern Arabic (Hindi) numerals ٠–٩ via locale-format
  * - RTL LiveStreamCard variant
  * - Mirrored loading indicators
  */
 export function LivePageClientRTL() {
   const router = useRouter();
   const { t } = useLanguage();
+  // Streams of channels the viewer blocked are not listed (wiki AUN-VIEWER-BLOCKS)
+  const { filter: filterBlocked } = useViewerBlocks();
+
+  const { enabled: eventsOn, eventType, choose } = useLiveEventFilter();
 
   // Fetch live streams with automatic refetching every 30 seconds
   const {
@@ -176,6 +187,7 @@ export function LivePageClientRTL() {
     isFetching,
   } = useLiveStreams({
     status: 'live',
+    eventType,
     limit: 12,
     refetchInterval: 30000, // 30 seconds
   });
@@ -195,6 +207,7 @@ export function LivePageClientRTL() {
     <main className="flex-1 bg-gray-50 dark:bg-gray-900">
       <div className="container mx-auto px-4 py-6 md:py-8 max-w-7xl">
         <PageHeader t={t} />
+        {eventsOn && <LiveEventFilter value={eventType} onChange={choose} />}
 
         {/* Loading State */}
         {isLoading && (
@@ -225,7 +238,7 @@ export function LivePageClientRTL() {
             )}
 
             <StreamGrid>
-              {streams.map((stream, index) => (
+              {filterBlocked(streams, (s) => ({ channelId: s.channel?.id })).map((stream, index) => (
                 <LiveStreamCardRTL
                   key={stream.id}
                   stream={stream}
@@ -241,6 +254,8 @@ export function LivePageClientRTL() {
             </div>
           </>
         )}
+
+        <UpcomingLive eventType={eventType} card={LiveStreamCardRTL} grid={StreamGrid} onOpen={handleStreamClick} />
       </div>
     </main>
   );

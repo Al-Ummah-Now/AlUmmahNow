@@ -1,9 +1,13 @@
-import { Str } from 'chanfana';
+import { Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import { addAuthToSchema } from '../../lib/openapi-auth';
+import { changeSectionOrder } from '../../lib/channelSectionOrder';
 import R2Repository from '../../lib/r2Repo';
 import { Channel, ChannelSection } from '@al-ummah/shared-types';
 import { MessageType, queueChannelSectionEvent } from '../../lib/queue';
+import { canEditChannelLayout } from '../../lib/channelSectionAccess';
+import { purgeSectionsCache } from '../../lib/channelSectionCache';
+import { waitUntilOf } from '../../lib/search/ownership';
 import { logger } from '../../lib/logger';
 import { AuthenticatedRoute, AppContext } from '../../base';
 
@@ -79,14 +83,14 @@ export class ChannelSectionDelete extends AuthenticatedRoute {
 
     const userId = this.getUserId(c);
 
-    logger.info(`Deleting section ${sectionId} for channel ${channelId} by user ${userId}`);
+    logger.debug(`Deleting section ${sectionId} for channel ${channelId} by user ${userId}`);
 
     // Verify channel exists and ownership
     const channelRepo = new R2Repository<Channel>(c.env.channels);
     const channel = await channelRepo.getObject(channelId);
 
     if (!channel) {
-      logger.warn(`Channel not found: ${channelId}`);
+      logger.debug(`Channel not found: ${channelId}`);
       return c.json(
         {
           success: false,
@@ -96,15 +100,9 @@ export class ChannelSectionDelete extends AuthenticatedRoute {
       );
     }
 
-    if (channel.userId !== userId) {
+    if (!canEditChannelLayout(channel, userId)) {
       logger.warn(`User ${userId} attempted to delete section for channel ${channelId} owned by ${channel.userId}`);
-      return c.json(
-        {
-          success: false,
-          error: 'You can only delete sections for your own channel',
-        },
-        403
-      );
+      return c.json({ success: false, code: 'forbidden', error: 'You can only delete sections for your own channel' }, 403);
     }
 
     // Get existing section
@@ -112,7 +110,7 @@ export class ChannelSectionDelete extends AuthenticatedRoute {
     const section = await sectionsRepo.getObject(`${channelId}/${sectionId}`);
 
     if (!section) {
-      logger.warn(`Section not found: ${sectionId} in channel ${channelId}`);
+      logger.debug(`Section not found: ${sectionId} in channel ${channelId}`);
       return c.json(
         {
           success: false,
@@ -122,36 +120,15 @@ export class ChannelSectionDelete extends AuthenticatedRoute {
       );
     }
 
-    const deletedPosition = section.position;
-
-    // Delete the section
+    // Delete the section, then take it out of the channel's order document
+    // with one conditional write (SCALABILITY-AUDIT AV-20). The remaining
+    // sections' positions follow from the order; no section is rewritten.
     await sectionsRepo.deleteObject(`${channelId}/${sectionId}`);
+    await changeSectionOrder<never>(c.env.channel_sections, channelId, (ids) =>
+      ids.includes(sectionId) ? ids.filter((id) => id !== sectionId) : false,
+    );
 
-    // Update positions of remaining sections
-    const listResult = await c.env.channel_sections.list({
-      prefix: `${channelId}/`,
-      limit: 1000,
-    });
-
-    // Fetch and update positions for sections that were after the deleted one
-    const updatePromises: Promise<void>[] = [];
-
-    for (const obj of listResult.objects) {
-      const remainingSection = await sectionsRepo.getObject(obj.key);
-      if (remainingSection && remainingSection.position > deletedPosition) {
-        const updatedSection: ChannelSection = {
-          ...remainingSection,
-          position: remainingSection.position - 1,
-          dateModified: new Date().toISOString(),
-        };
-        updatePromises.push(
-          sectionsRepo.putObject(obj.key, updatedSection)
-        );
-      }
-    }
-
-    // Wait for all position updates
-    await Promise.all(updatePromises);
+    purgeSectionsCache(c.req.url, channelId, waitUntilOf(c as never));
 
     // Queue analytics event
     await queueChannelSectionEvent(c.env.queue, MessageType.ChannelSectionDelete, {
@@ -161,7 +138,7 @@ export class ChannelSectionDelete extends AuthenticatedRoute {
       timestamp: new Date().toISOString(),
     });
 
-    logger.info(`Successfully deleted section ${sectionId} from channel ${channelId}`);
+    logger.debug(`Successfully deleted section ${sectionId} from channel ${channelId}`);
 
     return c.json({
       success: true,

@@ -6,7 +6,6 @@ export interface VideoMetrics {
   videoId: string;
   viewCount: number;
   likesCount: number;
-  dislikesCount: number;
   commentsCount: number;
   liveViewers: number;
   lastUpdated: Date;
@@ -34,14 +33,13 @@ export function useRealTimeVideoMetrics(
     videoId,
     viewCount: 0,
     likesCount: 0,
-    dislikesCount: 0,
     commentsCount: 0,
     liveViewers: 0,
     lastUpdated: new Date(),
     ...initialMetrics
   });
 
-  // Use the anonymous video WebSocket (works without authentication)
+  // Subscribe to video updates on the shared realtime connection
   const { viewerCount, liveCounts, isConnected } = useVideoWebSocket({
     videoId,
     userId, // Optional - can be undefined for anonymous users
@@ -56,12 +54,11 @@ export function useRealTimeVideoMetrics(
       const next = { ...prev };
       if (liveCounts.viewCount !== undefined) next.viewCount = liveCounts.viewCount;
       if (liveCounts.likesCount !== undefined) next.likesCount = liveCounts.likesCount;
-      if (liveCounts.dislikesCount !== undefined) next.dislikesCount = liveCounts.dislikesCount;
       if (liveCounts.commentsAdded !== undefined) {
         next.commentsCount = commentsBaseRef.current + liveCounts.commentsAdded;
       }
       if (next.viewCount === prev.viewCount && next.likesCount === prev.likesCount &&
-        next.dislikesCount === prev.dislikesCount && next.commentsCount === prev.commentsCount) {
+        next.commentsCount === prev.commentsCount) {
         return prev;
       }
       return { ...next, lastUpdated: new Date() };
@@ -126,7 +123,7 @@ export function useRealTimeVideoMetrics(
 
 // Hook for tracking presence in a video/channel
 export function useRealTimePresence(channelId: string) {
-  // Use the anonymous video WebSocket for presence tracking
+  // Subscribe to presence updates on the shared realtime connection
   const { viewerCount, isConnected } = useVideoWebSocket({
     videoId: channelId,
     autoConnect: true

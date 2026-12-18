@@ -6,8 +6,17 @@
  */
 import { test, expect } from '@playwright/test';
 import { target } from './targets';
-import { findPlayableVideo, HISTORY_MIN_SECONDS, NO_PLAYABLE_VIDEO, pause, playFor, watchUrl } from './videos';
+import { NO_PLAYABLE_VIDEO, pause, playFor, watchUrl } from './videos';
 import { apiFetch, createProfile, signUpOnWeb } from './web-session';
+import { fetchRetry } from './net';
+import { useOwnVideos } from './own-videos';
+
+// This spec's own videos (created in beforeAll, deleted in afterAll): never the seed's or the newest public one
+const own = useOwnVideos(test);
+
+// This file signs users in through the auth server: its traces would hold the
+// typed password and email code (fillSecret args, form POST bodies). Trace off.
+test.use({ trace: 'off' });
 
 interface HistoryEntry {
   videoId: string;
@@ -18,7 +27,7 @@ interface HistoryEntry {
 /** The channel's display name, or null for a video without a (still existing) channel. */
 async function channelName(channelId: string | undefined): Promise<string | null> {
   if (!channelId) return null;
-  const res = await fetch(`${target().api}/api/channels/${encodeURIComponent(channelId)}`);
+  const res = await fetchRetry(`${target().api}/api/channels/${encodeURIComponent(channelId)}`);
   if (!res.ok) return null;
   const body = (await res.json()) as { result?: { name?: string }; name?: string };
   return (body.result ?? body).name || null;
@@ -26,7 +35,7 @@ async function channelName(channelId: string | undefined): Promise<string | null
 
 test.describe('Release: watch history', () => {
   test('a signed-in watch is listed in the user\'s history', async ({ page }) => {
-    const video = await findPlayableVideo(HISTORY_MIN_SECONDS);
+    const video = await own('landscape');
     test.skip(!video, NO_PLAYABLE_VIDEO);
 
     const user = await signUpOnWeb(page, 'rel-history');
@@ -61,10 +70,11 @@ test.describe('Release: watch history', () => {
     await page.goto(`${target().web}/en/history`);
     await expect(page.getByText(video!.title, { exact: false }).first()).toBeVisible({ timeout: 30000 });
 
-    // Continue watching shows the picture: a loaded image can still sit in a
-    // zero-height box (aspect-video produces no CSS), so the rendered size counts.
+    // Continue watching is one card (owner 2026-11-21) with the newest unfinished video's picture:
+    // a loaded image can still sit in a zero-height box (aspect-video produces no CSS), so the
+    // rendered size counts.
     await page.goto(`${target().web}/en`);
-    const tile = page.locator(`[data-testid="continue-watching-video"][data-video-id="${video!.id}"]`);
+    const tile = page.locator(`[data-testid="continue-watching"][data-video-id="${video!.id}"]`);
     await expect(tile).toBeVisible({ timeout: 30000 });
     await tile.scrollIntoViewIfNeeded();
     await expect
@@ -79,8 +89,15 @@ test.describe('Release: watch history', () => {
             if (!img) return 'placeholder';
             return img.complete && img.naturalWidth > 0 ? 'loaded' : `image did not load: ${img.currentSrc}`;
           }),
-        { message: 'Continue watching tile shows its thumbnail', timeout: 20000 },
+        { message: 'Continue watching card shows its thumbnail', timeout: 20000 },
       )
       .toBe(video!.thumbnailUrl ? 'loaded' : 'placeholder');
+    await expect(tile.getByTestId('continue-watching-resume')).toHaveAttribute('href', `/en/video/${video!.id}`);
+
+    // The card opens the Continue watching view of the history page, which lists the video
+    await tile.getByTestId('continue-watching-card').click();
+    await expect(page).toHaveURL(/\/en\/history\?view=continue$/);
+    await expect(page.getByTestId('watch-history-page')).toHaveAttribute('data-view', 'continue');
+    await expect(page.getByText(video!.title, { exact: false }).first()).toBeVisible({ timeout: 30000 });
   });
 });

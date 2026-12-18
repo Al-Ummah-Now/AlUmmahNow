@@ -3,24 +3,31 @@
  * (ar) translate → Llama Guard → (opt) extension classifier → decide → signal + audit.
  *
  * Fail safe: an AI failure never touches the content. Transient errors are retried by
- * the queue; on the last attempt a `skipped:error` signal is written and the message acked.
+ * the queue; on the last attempt the error is logged and the message acked. Live chat
+ * persists signals only for policy matches or scores eligible for a creator-configured hold.
+ *
+ * Enforced hide (spec M2): spam, and charity scams from low-trust authors (./trust.ts), on video comments
+ * and live chat. The decision is recorded as an AI action (category, score), then the hide is queued on
+ * the videos queue (./auto-hide.ts) and applied as a reviewer's Hide is, so Restore undoes it.
  */
 import type { Logger } from '@al-ummah/logger';
-import type { D1Database, ModerationScanPayload } from '@al-ummah/shared-types';
-import { MODERATION_MAX_TEXT } from '@al-ummah/shared-types';
+import type { D1Database, ModerationCategoryPolicy, ModerationScanPayload } from '@al-ummah/shared-types';
+import { AI_AUTO_HIDE_SURFACES, DEFAULT_LIVE_CHAT_SHARE, MODERATION_MAX_TEXT, MODERATION_SURFACES } from '@al-ummah/shared-types';
 import { AiBinding, AiContext, runExtensions, runGuard, translateToEnglish } from './ai';
 import { loadConfig, PROMPT_VERSION } from './config';
 import { decide } from './decide';
+import { holdLevel, holdLiveChatMessage, type LiveChatHoldEnv } from './live-chat';
 import { MODELS } from './pricing';
 import { writeSignal } from './store';
 import { arabicLetterCount, detectLanguage, latinLetterCount, normalizeText } from './text';
-import { neuronsUsedToday } from './usage';
+import { estimateScanNeurons, reserveBudget, settleBudget } from './budget';
+import { queueAutoHide, type AutoHideEnv } from './auto-hide';
+import { authorIsLowTrust, type TrustEnv } from './trust';
 
-export interface ModerationConsumerEnv {
+export interface ModerationConsumerEnv extends LiveChatHoldEnv, Omit<AutoHideEnv, 'REPORTS_DB' | 'INTERNAL_API_KEY'>, TrustEnv {
   REPORTS_DB: D1Database;
   AI?: AiBinding | undefined;
   AI_MODERATION_ENABLED?: string | undefined;
-  AI_MODERATION_DAILY_NEURON_CAP?: string | undefined;
   AI_GATEWAY_ID?: string | undefined;
 }
 
@@ -28,7 +35,10 @@ export type ScanOutcome =
   | { status: 'done'; signalId?: string; decision: string }
   | { status: 'retry'; error: string };
 
-const SURFACES = new Set(['video_comment', 'community_post', 'post_comment', 'video_metadata']);
+/** ai_budget_daily row of live chat's share */
+export const LIVE_CHAT_FEATURE = 'live_chat';
+
+const SURFACES = new Set<string>(MODERATION_SURFACES);
 
 export function isScanPayload(value: unknown): value is ModerationScanPayload {
   const p = value as ModerationScanPayload | null;
@@ -61,13 +71,27 @@ export async function handleModerationScan(
     return { status: 'done', decision: 'skipped:empty' };
   }
 
-  const used = await neuronsUsedToday(db, now);
-  if (config.dailyNeuronCap !== null && used >= config.dailyNeuronCap) {
-    logger.warn('[Moderation] Daily neuron cap reached, scan skipped', { used, cap: config.dailyNeuronCap, subjectId: payload.subjectId });
+  // Reserve the scan's worst case before any AI call (PR-9): concurrent scans
+  // cannot all pass a check that only counts finished ones.
+  const arabic = arabicLetterCount(text);
+  const latin = latinLetterCount(text);
+  const estimate = estimateScanNeurons(text, { arabic: arabic > 0, latin: latin > 0, extensions: config.extensionsEnabled });
+  // Live chat draws on its own share first, so one busy stream cannot use up the site's day (wiki E17-D4)
+  const chat = payload.surface === 'live_chat';
+  const chatCap = chat && config.dailyNeuronCap !== null ? Math.floor(config.dailyNeuronCap * (config.liveChatShare ?? DEFAULT_LIVE_CHAT_SHARE)) : null;
+  const chatReserved = chat && (await reserveBudget(db, chatCap, estimate, now, LIVE_CHAT_FEATURE));
+  if ((chat && !chatReserved) || !(await reserveBudget(db, config.dailyNeuronCap, estimate, now))) {
+    if (chatReserved) await settleBudget(db, estimate, 0, now, LIVE_CHAT_FEATURE);
+    logger.warn('[Moderation] Daily neuron cap reached, scan skipped', { cap: config.dailyNeuronCap, surface: payload.surface, subjectId: payload.subjectId });
+    if (chat) return { status: 'done', decision: 'skipped:budget' };
     const signalId = await writeSignal(db, { ...base, decision: 'skipped', skipReason: 'budget' }, now);
     return { status: 'done', signalId, decision: 'skipped:budget' };
   }
 
+  const settle = async (spent: number) => {
+    await settleBudget(db, estimate, spent, now);
+    if (chatReserved) await settleBudget(db, estimate, spent, now, LIVE_CHAT_FEATURE);
+  };
   const ctx: AiContext = { ai: env.AI, db, logger, gatewayId: env.AI_GATEWAY_ID || undefined, surface: payload.surface, spent: 0, now };
   const models: string[] = [];
   let translation: string | undefined;
@@ -78,8 +102,6 @@ export async function handleModerationScan(
     // Llama Guard does not list Arabic, so any Arabic is translated (not only Arabic-majority
     // text: otherwise a few English words could carry Arabic abuse past it). Mixed text is also
     // checked as-is; the stricter verdict wins.
-    const arabic = arabicLetterCount(text);
-    const latin = latinLetterCount(text);
     const guardInputs: string[] = [];
     if (arabic > 0) {
       translation = await translateToEnglish(ctx, text);
@@ -103,34 +125,67 @@ export async function handleModerationScan(
       models.push(MODELS.extensions);
     }
   } catch (error) {
+    await settle(ctx.spent);
     const message = error instanceof Error ? error.message : String(error);
     if (!opts.lastAttempt) {
       logger.warn('[Moderation] AI call failed, will retry', { subjectId: payload.subjectId, error: message });
       return { status: 'retry', error: message };
     }
     logger.error('[Moderation] AI call failed on last attempt, scan skipped', { subjectId: payload.subjectId, error: message });
+    if (chat) return { status: 'done', decision: 'skipped:error' };
     const signalId = await writeSignal(db, { ...base, models, decision: 'skipped', skipReason: 'error' }, now);
     return { status: 'done', signalId, decision: 'skipped:error' };
   }
 
-  // Trust score arrives with story 28.2; until then nobody is "low trust", so charity_scam can only flag.
-  const result = decide(scores, config.policies, { lowTrust: false, autoHideAvailable: false });
-  const signalId = await writeSignal(
-    db,
-    {
-      ...base,
-      scores,
-      topCategory: result.topCategory,
-      topScore: result.topScore,
-      models,
-      decision: result.decision,
-      priority: result.priority,
-      translation,
-      rationale,
-      note: result.note,
-    },
-    now
-  );
+  await settle(ctx.spent);
+
+  // The author's trust is read only when it decides something: a charity scam that would be hidden.
+  const scam: ModerationCategoryPolicy | undefined = config.policies.charity_scam;
+  const scamHide = !!scam && scam.enabled && scam.action === 'hide' && (scores.charity_scam ?? 0) >= scam.threshold;
+  const lowTrust = scamHide
+    ? await authorIsLowTrust(env, payload, now, (error) => logger.warn('[Moderation] Author trust unreadable, treated as not low trust', { subjectId: payload.subjectId, error: error instanceof Error ? error.message : String(error) }))
+    : false;
+  const autoHideAvailable = (AI_AUTO_HIDE_SURFACES as readonly string[]).includes(payload.surface) && !!payload.parentId;
+  const result = decide(scores, config.policies, { lowTrust, autoHideAvailable });
+  // An enforced hide takes the message off screen for everyone; no creator-configured hold on top of it
+  const level = chat && payload.parentId && result.decision !== 'hide' ? holdLevel(scores, config.policies) : null;
+  // Keep an audit signal for strict hold candidates even below the policy's flag threshold.
+  const signalId = !chat || result.decision !== 'none' || level
+    ? await writeSignal(
+        db,
+        {
+          ...base,
+          scores,
+          topCategory: result.topCategory,
+          topScore: result.topScore,
+          models,
+          decision: result.decision,
+          priority: result.priority,
+          translation,
+          rationale,
+          note: result.note,
+        },
+        now
+      )
+    : undefined;
+  let autoHide: string | undefined;
+  if (result.decision === 'hide' && signalId) {
+    autoHide = await queueAutoHide(
+      env as AutoHideEnv,
+      { signalId, surface: payload.surface as 'video_comment' | 'live_chat', subjectId: payload.subjectId, parentId: payload.parentId! },
+      logger,
+      now
+    );
+  }
+  // The signal stays available for review if a hold fails.
+  if (level) {
+    try {
+      const held = await holdLiveChatMessage(env, payload.subjectId, payload.parentId!, level, now);
+      logger.info('[Moderation] Live chat hold', { subjectId: payload.subjectId, streamId: payload.parentId, level, held });
+    } catch (error) {
+      logger.error('[Moderation] Live chat message could not be held', { subjectId: payload.subjectId, streamId: payload.parentId, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
   logger.info('[Moderation] Scan complete', {
     surface: payload.surface,
     subjectId: payload.subjectId,
@@ -140,6 +195,8 @@ export async function handleModerationScan(
     topScore: result.topScore,
     neurons: Math.round(ctx.spent * 1000) / 1000,
     signalId,
+    lowTrust,
+    autoHide,
   });
-  return { status: 'done', signalId, decision: result.decision };
+  return { status: 'done', ...(signalId ? { signalId } : {}), decision: result.decision };
 }

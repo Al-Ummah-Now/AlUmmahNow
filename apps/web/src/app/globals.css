@@ -1,6 +1,11 @@
 @import 'tailwindcss';
 @import "tw-animate-css";
-@import "../../../../packages/fanous-tokens/generated/lantern/web/tokens.css";
+@import "../theme/site-themes.css";
+/* Header account button and menus: the shared nav contract (docs/design/NAV.md) */
+@import "../../../../packages/fanous-tokens/nav/aun-nav.css";
+/* Cards, panels, menus and buttons: frosted glass with the golden edge, flat Material everything else */
+@import "../../../../packages/fanous-tokens/surfaces/aun-surfaces.css";
+@import "../../../../packages/fanous-tokens/street/fanous-street.css";
 /*
   ---break---
 */
@@ -47,6 +52,29 @@
   .scrollbar-hide::-webkit-scrollbar {
     display: none;  /* Chrome, Safari, and Opera */
   }
+
+  /*
+   * Two lines at most, the second fading out toward its end edge (RTL-aware) instead of an
+   * ellipsis. The mask's first layer keeps line 1 whole; the second covers line 2 only, so text
+   * that fits on one line is never faded. Used for comment, post and notification previews.
+   */
+  .clamp-2 {
+    max-height: 2lh;
+    overflow: hidden;
+    overflow-wrap: break-word;
+    --clamp-fade: linear-gradient(to right, currentColor calc(100% - 3em), transparent);
+    -webkit-mask-image: linear-gradient(currentColor, currentColor), var(--clamp-fade);
+    mask-image: linear-gradient(currentColor, currentColor), var(--clamp-fade);
+    -webkit-mask-size: 100% 1lh, 100% 1lh;
+    mask-size: 100% 1lh, 100% 1lh;
+    -webkit-mask-position: 0 0, 0 1lh;
+    mask-position: 0 0, 0 1lh;
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+  }
+  .clamp-2:dir(rtl) {
+    --clamp-fade: linear-gradient(to left, currentColor calc(100% - 3em), transparent);
+  }
 }
 
 @layer utilities {
@@ -72,6 +100,12 @@
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
+  --color-brand: var(--fanous-color-primary);
+  --color-brand-ink: var(--fanous-color-link);
+  --color-brand-hover: var(--fanous-color-primary-hover);
+  --color-brand-edge: var(--fanous-color-primary-edge);
+  --color-brand-soft: color-mix(in srgb, var(--fanous-color-primary) 16%, transparent);
+  --color-on-brand: var(--fanous-color-on-primary);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
@@ -264,3 +298,410 @@
   border-radius: 0.5rem;
   text-decoration: underline;
 }
+
+/*
+ * Tab rows. Fixed height, and the bar is an inset shadow, so nothing moves in
+ * any state. Selected and hover are one rule, so a tab can only show one bar.
+ */
+.tab-item {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+  height: 3rem;
+  padding: 0 1.5rem;
+  border: 0;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  background: transparent;
+  color: var(--fanous-c-tabs-text, var(--fanous-color-text-secondary));
+  transition: background-color 120ms, box-shadow 120ms, color 120ms;
+}
+/* A light tint only: the active text is checked against tabs.bg, and a stronger tint dropped it under AA (Zujaj light) */
+.tab-item[aria-selected='true'],
+.tab-item[data-state='active'],
+.tab-item[data-active='true'] {
+  box-shadow: inset 0 -2px 0 var(--fanous-c-tabs-indicator, var(--fanous-color-primary));
+  background-color: color-mix(in srgb, var(--fanous-c-tabs-indicator, var(--fanous-color-primary)) 6%, transparent);
+  color: var(--fanous-c-tabs-active-text, var(--fanous-color-text-primary));
+}
+@media (hover: hover) {
+  .tab-item:hover:not(:disabled) {
+    box-shadow: inset 0 -2px 0 var(--fanous-c-tabs-indicator, var(--fanous-color-primary));
+    background-color: color-mix(in srgb, var(--fanous-c-tabs-indicator, var(--fanous-color-primary)) 6%, transparent);
+    color: var(--fanous-c-tabs-active-text, var(--fanous-color-text-primary));
+  }
+}
+.tab-item:focus-visible {
+  outline: 2px solid var(--fanous-color-focus-ring, currentColor);
+  outline-offset: -2px;
+}
+/* One-row tab strips with a "More" menu (components/ui/PriorityStrip, #1669): narrower sides on
+   phones, so more tabs fit before "More"; tablet and desktop keep the full width */
+@media (max-width: 639.98px) {
+  .tab-strip > .tab-item,
+  .tab-item.tab-more {
+    padding: 0 0.875rem;
+  }
+}
+
+/* Upload page mode tabs (single video / batch). Page-level underline tabs on the tabs.* parts:
+   no fill or outline, so they read as views of the page, not as actions. */
+.upload-mode-tabs {
+  display: flex;
+  gap: 0.25rem;
+  margin-block-end: 1.5rem;
+  border-block-end: 1px solid var(--fanous-c-tabs-border);
+}
+.upload-mode-tab {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 3rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.625rem;
+  padding: 0.625rem 0.75rem 0.75rem;
+  border: 0;
+  border-start-start-radius: var(--fanous-radius-md, 8px);
+  border-start-end-radius: var(--fanous-radius-md, 8px);
+  background: transparent;
+  color: var(--fanous-c-tabs-text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 150ms ease, background-color 150ms ease;
+}
+.upload-mode-tab::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0.75rem;
+  inset-block-end: -1px;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--fanous-c-tabs-indicator);
+  transform: scaleX(0);
+  transition: transform 200ms ease, opacity 150ms ease;
+}
+.upload-mode-tab__icon {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+.upload-mode-tab__text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+.upload-mode-tab__label {
+  font-size: 0.9375rem;
+  font-weight: 500;
+  line-height: 1.3;
+}
+.upload-mode-tab__hint {
+  display: none;
+  margin-block-start: 0.125rem;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  color: var(--fanous-c-tabs-text);
+}
+.upload-mode-tab[aria-selected='true'] {
+  color: var(--fanous-c-tabs-active-text);
+  cursor: default;
+}
+.upload-mode-tab[aria-selected='true'] .upload-mode-tab__label {
+  font-weight: 700;
+}
+.upload-mode-tab[aria-selected='true'] .upload-mode-tab__icon {
+  color: var(--fanous-c-tabs-indicator);
+}
+.upload-mode-tab[aria-selected='true']::after {
+  transform: scaleX(1);
+}
+@media (hover: hover) {
+  .upload-mode-tab[aria-selected='false']:hover {
+    color: var(--fanous-color-text-primary);
+    background-color: color-mix(in srgb, var(--fanous-c-tabs-indicator) 7%, transparent);
+  }
+  .upload-mode-tab[aria-selected='false']:hover::after {
+    transform: scaleX(1);
+    opacity: 0.35;
+  }
+}
+.upload-mode-tab[aria-selected='false']:active {
+  background-color: color-mix(in srgb, var(--fanous-c-tabs-indicator) 14%, transparent);
+}
+/* The tabs sit on the page background, where the theme focus ring is contrast-checked, so the
+   global two-tone halo (meant for coloured surfaces) is dropped: it boxed the tab like a button. */
+.upload-mode-tab:focus-visible {
+  outline: 2px solid var(--fanous-color-focus-ring, currentColor);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+@media (min-width: 640px) {
+  .upload-mode-tabs {
+    gap: 0.5rem;
+  }
+  .upload-mode-tab {
+    flex: 0 1 auto;
+    min-width: 13.5rem;
+    justify-content: flex-start;
+    gap: 0.75rem;
+    padding: 0.75rem 1.25rem 0.875rem;
+  }
+  .upload-mode-tab::after {
+    inset-inline: 1rem;
+  }
+  .upload-mode-tab__hint {
+    display: block;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .upload-mode-tab,
+  .upload-mode-tab::after {
+    transition: none;
+  }
+}
+
+/* Upload: the first app action in the header's tools (docs/design/NAV.md "Header"): a header control like
+   every other (aun-nav.css): 40px tall, fully round, 1px nav border, 15px/500, 18px icon; icon only below 1024px
+   (theme/system.css), where the label stays its accessible name. */
+.upload-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--fanous-spacing-sm, 8px);
+  box-sizing: border-box;
+  min-height: 2.5rem;
+  min-width: 2.5rem;
+  padding-block: 0;
+  padding-inline: var(--fanous-spacing-sm, 8px) var(--fanous-spacing-md, 12px);
+  border: 1px solid var(--fanous-c-nav-search-border);
+  border-radius: var(--fanous-radius-full, 999px);
+  background: transparent;
+  color: var(--fanous-c-nav-text);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-decoration: none;
+  transition: background-color 120ms;
+}
+.upload-action svg { width: 1.125rem; height: 1.125rem; flex: none; }
+@media (hover: hover) { .upload-action:not([aria-disabled='true']):hover { background: var(--fanous-c-nav-hover); } }
+.upload-action:not([aria-disabled='true']):active { background: var(--fanous-c-nav-hover); }
+.upload-action:focus-visible { outline: 2px solid var(--fanous-c-nav-active-text); outline-offset: 2px; }
+.upload-action[aria-disabled='true'] { background: var(--fanous-c-upload-disabled-bg); color: var(--fanous-c-upload-disabled-text); border-color: var(--fanous-c-divider-line); cursor: not-allowed; }
+@media (prefers-reduced-motion: reduce) { .upload-action { transition: none; } }
+
+/*
+  Font Awesome's all.min.css (a CDN link in app/layout.tsx until 2026-11-13, AUN-SEO phase 4)
+  defined its own .sr-only, outside any cascade layer. An unlayered rule beats every rule in Tailwind's
+  @layer utilities, so `sr-only md:not-sr-only` stayed hidden on desktop: Studio's
+  Videos table had no column headers and its "Select all on this page" checkbox
+  was a 1px clipped box under the first row (release E2E bulk-rename-order,
+  2026-11-11). Unlayered too, with two classes, so it wins whichever sheet loads
+  first.
+*/
+@media (min-width: 48rem) {
+  .md\:not-sr-only.md\:not-sr-only {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+    clip: auto;
+    clip-path: none;
+    white-space: normal;
+  }
+}
+
+/* The lantern street: this app's content spans the page width (no margins), so the street's
+   lanterns lie behind text and the street stays at the theme's faint opacity (every text colour
+   keeps 4.5:1 over it). */
+html.fanous-street { --fanous-street-opacity: var(--fanous-street-faint); }
+/* html and body are height: 100% here and the page scrolls past the body, so the street's layers
+   (absolute, inset 0 on their host) would end after the first screen. They hang on the page wrapper
+   instead, which grows with the content; the body keeps its height (full-height layouts). */
+html.fanous-street body::before,
+html.fanous-street body::after { content: none; }
+html.fanous-street .demo-layer { position: relative; isolation: isolate; }
+html.fanous-street .demo-layer::before,
+html.fanous-street .demo-layer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  /* -2 so ::after (last child in tree order) still paints behind .street-plate::before at -1 */
+  z-index: -2;
+  pointer-events: none;
+}
+html.fanous-street .demo-layer::before {
+  background: var(--fanous-street-lights) 0 0 repeat;
+  opacity: var(--fanous-street-lights-opacity, 1);
+}
+html.fanous-street .demo-layer::after {
+  background: var(--fanous-street-tile-pick, var(--fanous-street-tile)) 50% 0 repeat;
+  opacity: var(--fanous-street-opacity, 1);
+}
+
+/* The tab strips' More menu (components/ui/PriorityStrip, #1669 audit): an opaque menu surface, so
+   the chips and tabs under it never read through its entries (the theme's glass panel stays on
+   other menus). Specific enough to win over the theme's [role=menu] glass rule */
+html [role=menu].aun-strip-menu.aun-strip-menu.aun-strip-menu[data-slot] {
+  background: var(--fanous-c-menu-bg, var(--popover)) !important;
+}
+
+/* A tab or chip focused after a pointer pick from More (PriorityStrip focusQuietly): no keyboard
+   ring, its active style shows the choice; the ring comes back on the next key press */
+[data-pointer-focus]:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+/* ScrollBox (a table wider than its box on a phone): the fade runs towards the inline end, and a
+   thin scrollbar stays visible where the platform draws one */
+[dir=rtl] .scroll-box { --scrollbox-end: left; }
+.scroll-box-scrolls { scrollbar-width: thin; }
+.scroll-box-scrolls:focus-visible { outline: 2px solid var(--fanous-color-focus-ring, currentColor); outline-offset: 2px; }
+
+/*
+  In-place editing on settings pages (inline fields, banner/avatar pickers,
+  unsaved-changes bar). Colours come from the Fanous tokens.
+*/
+:root {
+  --inline-edit-ring: var(--fanous-color-accent);
+  --inline-edit-glow: color-mix(in srgb, var(--fanous-color-focus-glow) 24%, transparent);
+  --inline-edit-hint: color-mix(in srgb, var(--fanous-color-accent) 32%, transparent);
+  --inline-edit-error: var(--fanous-color-error-text);
+  --inline-edit-success: var(--fanous-color-success-text);
+}
+
+/* Toolbar beside an inline-edited header: avoids `.flex-wrap` so channel-header
+   metadata colour overrides (`system.css`) don't repaint the toggle or pills */
+.inline-edit-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* The pencil beside an in-place field: the ring stays inside its circle. The base 6px halo
+   spilled over the field's outline and its last letter (focus comes back here after Enter) */
+.inline-edit-pencil:focus-visible {
+  outline: 2px solid var(--fanous-color-focus-ring, var(--a11y-focus-ring));
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
+.inline-edit-target {
+  border-radius: 0.5rem;
+  outline: 1px dashed transparent;
+  outline-offset: 4px;
+}
+
+/* Fields scrolled into view (focus, validation) stay clear of the sticky
+   unsaved-changes bar at the bottom and the header at the top */
+.inline-edit-target,
+.inline-edit-target :is(input, textarea, select) {
+  scroll-margin-block: 5rem 9rem;
+}
+
+/* The channel @handle sits under Studio Profile's page tabs. When focus scrolls it up to the top,
+   this margin is too small to bring the tabs into view, so they scroll fully out of sight. When focus
+   scrolls it up from below, its 9rem bottom margin leaves the tabs whole. They are never left
+   half under the sticky header (frames: tabs 98-118px above the viewport on desktop and phone) */
+.channel-handle-field .inline-edit-target,
+.channel-handle-field .inline-edit-target :is(input, textarea) {
+  scroll-margin-top: calc(var(--aun-header-height, 3.5rem) + 22rem);
+}
+
+[data-edit-mode='on'] .inline-edit-target {
+  outline-color: var(--inline-edit-hint);
+}
+
+/* Hover only where there is a pointer that hovers: after a tap, touch screens keep :hover on the last
+   field, which would look like a second open field */
+.inline-edit-target[data-editing='true'] {
+  outline-style: solid;
+  outline-color: var(--inline-edit-ring);
+  box-shadow: 0 0 0 6px var(--inline-edit-glow);
+}
+
+@media (hover: hover) {
+  [data-edit-mode='on'] .inline-edit-target:hover {
+    outline-style: solid;
+    outline-color: var(--inline-edit-ring);
+    box-shadow: 0 0 0 6px var(--inline-edit-glow);
+  }
+}
+
+.inline-edit-target[data-invalid='true'] {
+  outline-style: solid;
+  outline-color: var(--inline-edit-error);
+}
+
+/* One field: the outlined target is the box, with the input inside it. The theme's form-input rule
+   (theme/system.css and bridge.css: input:not(...) x4, !important) frames every input; this outranks it,
+   so the input has no border, background or focus ring of its own and the target shows focus */
+.inline-edit-target[data-editing='true'] :is(input, textarea).inline-edit-input.inline-edit-input.inline-edit-input {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  color: inherit !important;
+}
+
+.inline-edit-target[data-editing='true'] input.inline-edit-input.inline-edit-input.inline-edit-input {
+  min-height: 0;
+}
+
+.inline-edit-target[data-editing='true'] :is(input, textarea).inline-edit-input.inline-edit-input.inline-edit-input:is(:focus, :focus-visible) {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.inline-edit-target[data-editing='true']:focus-within {
+  outline-width: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .inline-edit-target {
+    transition: outline-color 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  .unsaved-bar-enter {
+    animation: unsaved-bar-rise 0.22s ease-out;
+  }
+}
+
+@keyframes unsaved-bar-rise {
+  from { transform: translateY(100%); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+/* Channel design (wiki AUN-CHANNEL-DESIGN §6, components/Channel/ChannelDesignScope.tsx): the channel
+   theme's backdrop replaces the site's while its page is shown, under the page's content; switching
+   into or out of a channel cross-fades its colours (never with reduced motion, set in the scope). */
+html[data-channel-backdrop] .theme-bg:not(.channel-backdrop) { display: none; }
+.theme-bg.channel-backdrop { z-index: -1; }
+/* The channel's own background image (lib/channel-design/render.ts): hidden until the channel's style shows it
+   in a mode, at the strength its text was checked against (over the page colour, the theme's street hidden).
+   Never under forced colours, where the system's colours win (CD-D6). */
+.channel-image-backdrop { display: none; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: var(--aun-channel-backdrop-opacity, 0); }
+@media (forced-colors: active) { .channel-image-backdrop { display: none !important; } }
+html[data-channel-swap],
+html[data-channel-swap] body,
+html[data-channel-swap] body * {
+  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease !important;
+}
+/* A channel with its own colour: the banner's lower edge in the derived indicator (wiki AUN-CHANNEL-DESIGN §10) */
+html[data-channel-accent] [data-channel-design] .channel-banner { border-block-end: 3px solid var(--fanous-c-tabs-indicator); }
+@media (forced-colors: active) { html[data-channel-accent] [data-channel-design] .channel-banner { border-block-end-color: CanvasText; } }

@@ -64,12 +64,13 @@ describe('accountKind', () => {
 	it('pins only the current CI user timestamps (the old delivered.resend.dev users are retired)', () => {
 		assert.equal(accountKind('test-single-1795000000001@delivered.resend.dev'), 'throwaway');
 		assert.equal(accountKind('test-single-1795000000006@e2e.alummahnow.net'), 'throwaway');
+		assert.equal(accountKind('e2e+42887909300-1-web-chromium-single@e2e.alummahnow.net'), 'throwaway');
 	});
 
-	it('matches the users pinned in .github/workflows/e2e-tests.yml', () => {
+	it('lists the retired pinned users; no workflow pins users any more (per-run accounts, #732; retire them: #737)', () => {
 		const workflow = readFileSync(join(ROOT, '.github/workflows/e2e-tests.yml'), 'utf8');
-		const pinned = [...new Set([...workflow.matchAll(/"users":"(\d+)"/g)].map((m) => m[1]))].sort();
-		assert.deepEqual(pinned, [...PINNED_E2E_USER_TIMESTAMPS].sort());
+		assert.equal([...workflow.matchAll(/"users":"(\d+)"/g)].length, 0);
+		assert.deepEqual([...PINNED_E2E_USER_TIMESTAMPS].sort(), ['1795000000001', '1795000000002', '1795000000003', '1795000000004', '1795000000005']);
 	});
 });
 
@@ -80,6 +81,8 @@ describe('classifyVideo', () => {
 	});
 
 	it('keeps the QA seed fixtures and other seed-account content', () => {
+		assert.equal(classifyVideo(video('seed', 'QA Video 1 — Introduction to Tafsir'), owner).reason, 'QA seed fixture');
+		// Under its former title until the next seed run renames it
 		assert.equal(classifyVideo(video('seed', 'QA Lecture 1 — Introduction to Tafsir'), owner).reason, 'QA seed fixture');
 		assert.equal(classifyVideo(video('seed', 'QA Nasheed Short — Vertical Clip'), owner).action, 'keep');
 		assert.equal(classifyVideo(video('seed', 'Something new'), owner).action, 'keep');
@@ -126,7 +129,7 @@ describe('junkCommentIds', () => {
 				{ id: 'a', text: 'ws probe 1794035449099' },
 				{ id: 'b', text: 'tres', replies: [{ id: 'b1', text: 'release live comment 1794167488544' }, { id: 'b2', text: 'thanks' }] },
 				{ id: 'c', text: 'E2E Temp Comment keep mw64dvrddqer' },
-				{ id: 'd', text: 'JazakAllahu khairan for this QA lecture! [qa-seed]' },
+				{ id: 'd', text: 'JazakAllahu khairan for this QA video! [qa-seed]' },
 				{ id: 'e', text: 'a ws probe 1' },
 				{ id: 'f', text: 'ws probe' },
 			],
@@ -149,6 +152,13 @@ describe('classifyChannel', () => {
 		assert.equal(classifyChannel({ id: 'c', name: 'E2E Single Channel' }).action, 'keep');
 	});
 
+	it('deletes a throwaway channel a spec left on a seed account, never its fixtures or main channel (#2294)', () => {
+		assert.equal(classifyChannel(ch(EMAILS.seed, 'E2E transfer keys mwc57f2q', false)).action, 'delete');
+		assert.equal(classifyChannel(ch(EMAILS.seed, 'E2E Temp Channel x', false)).action, 'delete');
+		assert.equal(classifyChannel(ch(EMAILS.seed, 'E2E transfer keys mwc57f2q', true)).action, 'keep');
+		assert.equal(classifyChannel(ch(EMAILS.seed, 'QA Nasheeds', false)).action, 'keep');
+	});
+
 	it('deletes the channels of retired throwaway accounts', () => {
 		for (const [e, n] of [
 			[EMAILS.oldRun, 'E2E Multi Channel Two'],
@@ -165,6 +175,8 @@ describe('classifyChannel', () => {
 		assert.equal(classifyChannel(ch(EMAILS.pinned, 'E2E Temp Channel abc', false)).action, 'delete');
 		assert.equal(classifyChannel(ch(EMAILS.pinned, 'قناة اختبار 1', false)).action, 'delete');
 		assert.equal(classifyChannel(ch(EMAILS.pinned, 'E2E Temp Channel abc', true)).action, 'keep');
+		// The admin channel-transfer spec's channels (#2294)
+		assert.equal(classifyChannel(ch(EMAILS.pinned, 'E2E transfer keys e2e-123 mwc57f2q', false)).action, 'delete');
 	});
 
 	it('is unsure about throwaway channels with a realistic name', () => {
@@ -195,6 +207,7 @@ describe('posts, playlists, sections', () => {
 		assert.equal(classifyPost(undefined, undefined).action, 'keep');
 	});
 	it('keeps the seed playlists', () => {
+		assert.equal(classifyPlaylist({ title: 'QA Videos — Starter Playlist' }, 'delete').action, 'keep');
 		assert.equal(classifyPlaylist({ title: 'QA Lectures — Starter Playlist' }, 'delete').action, 'keep');
 		assert.equal(classifyPlaylist({ title: 'E2E Temp playlist x' }, 'keep').action, 'delete');
 		assert.equal(classifyPlaylist({ title: 'Mine' }, 'delete').action, 'delete');

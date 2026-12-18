@@ -2,9 +2,12 @@ import { logger } from '@/lib/logger-client';
 
 import { useState, useRef, useEffect } from 'react';
 import { cn } from '@/lib/utils';
-import Image from 'next/image';
+import { ComposerAvatar } from '@/components/comments-shared/ComposerAvatar';
 import { createPostComment } from '@/lib/api/post-comments';
 import { PostComment } from '@al-ummah/shared-types';
+import { charactersLeft, charactersMax, charactersOver } from '@/lib/format/characters';
+import { useLanguage } from '@/hooks/useLanguage';
+import { useHumanCheck } from '@/hooks/useHumanCheck';
 
 const MAX_COMMENT_LENGTH = 10000;
 const SHOW_COUNTER_THRESHOLD = 500;
@@ -35,6 +38,8 @@ export default function CommentForm({
   onCancel,
   autoFocus = false,
 }: CommentFormProps) {
+  const { t } = useLanguage();
+  const { ensureHuman } = useHumanCheck();
   const [content, setContent] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -55,32 +60,40 @@ export default function CommentForm({
     setError('');
 
     if (!content.trim()) {
-      setError(isRTL ? 'الرجاء إدخال تعليق' : 'Please enter a comment');
+      setError(t.comments.enterComment);
       return;
     }
 
     if (content.length > MAX_COMMENT_LENGTH) {
       setError(
         isRTL
-          ? `التعليق طويل جداً (${MAX_COMMENT_LENGTH} حرف كحد أقصى)`
+          ? `التعليق طويل جدًا (${charactersMax(true, MAX_COMMENT_LENGTH)})`
           : `Comment is too long (${MAX_COMMENT_LENGTH} characters max)`
       );
       return;
     }
 
-    if (!channelId || !userId) {
-      setError(isRTL ? 'يجب تسجيل الدخول للتعليق' : 'You must be logged in to comment');
+    // No active channel: the member comments as themselves (the API reads no header as no channel)
+    if (!userId) {
+      setError(t.comments.signInToComment);
       return;
     }
 
     setLoading(true);
 
     try {
+      // An account's first comment needs the Turnstile check (normally invisible)
+      const human = await ensureHuman('comment');
+      if (!human.ok) {
+        setError(t.humanCheck.failed);
+        return;
+      }
       const result = await createPostComment(
         postChannelId,
         postId,
         { content: content.trim() },
-        { channelId }
+        { channelId },
+        human.token
       );
 
       if (result?.success && result.comment) {
@@ -90,11 +103,11 @@ export default function CommentForm({
           onCommentCreated(result.comment);
         }
       } else {
-        setError(isRTL ? 'فشل نشر التعليق' : 'Failed to post comment');
+        setError(t.comments.postFailed);
       }
     } catch (err) {
       logger.error('Failed to create comment:', err);
-      setError(isRTL ? 'حدث خطأ أثناء نشر التعليق' : 'An error occurred while posting your comment');
+      setError(t.comments.postFailed);
     } finally {
       setLoading(false);
     }
@@ -120,23 +133,10 @@ export default function CommentForm({
   return (
     <form
       onSubmit={handleSubmit}
-      className={cn('flex gap-3', isRTL && 'flex-row-reverse')}
+      className="flex gap-3"
     >
-      {/* User Avatar */}
-      <div className="relative w-10 h-10 flex-shrink-0">
-        {userAvatar ? (
-          <Image
-            src={userAvatar}
-            alt={userDisplayName}
-            fill
-            className="rounded-full object-cover"
-          />
-        ) : (
-          <div className="w-full h-full rounded-full bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center text-white font-bold text-sm">
-            {userDisplayName.charAt(0).toUpperCase()}
-          </div>
-        )}
-      </div>
+      {/* The identity you act as (header Acting as menu): its avatar only, named for screen readers */}
+      <ComposerAvatar src={userAvatar} name={userDisplayName} as={channelId ? 'channel' : 'member'} className="w-10 h-10" />
 
       {/* Input Area */}
       <div className="flex-1">
@@ -146,22 +146,11 @@ export default function CommentForm({
             value={content}
             onChange={handleTextareaChange}
             onFocus={() => setIsFocused(true)}
-            placeholder={
-              isRTL
-                ? 'أضف تعليقاً عاماً...'
-                : 'Add a public comment...'
-            }
-            className={cn(
-              'w-full px-4 py-2 rounded-lg resize-none transition-all',
-              'border-b-2 bg-transparent',
-              'focus:outline-none',
-              isFocused
-                ? 'border-gray-900 dark:border-gray-100'
-                : 'border-gray-300 dark:border-gray-600',
-              'text-gray-900 dark:text-gray-100',
-              'placeholder:text-gray-500 dark:placeholder:text-gray-400',
-              isRTL && 'text-right'
-            )}
+            placeholder={t.comments.addPublicComment}
+            // The shared field (theme/system.css .f-input: the theme's control surface, edge and
+            // focus ring), not a fill or underline of its own
+            className="f-input w-full resize-none py-2 text-start"
+            data-testid="post-comment-input"
             rows={isFocused ? 4 : 1}
             disabled={loading}
           />
@@ -174,17 +163,17 @@ export default function CommentForm({
                 remainingChars < 0
                   ? 'text-red-600 dark:text-red-400'
                   : remainingChars < 100
-                  ? 'text-yellow-600 dark:text-yellow-400'
+                  ? 'text-brand-ink dark:text-brand-ink'
                   : 'text-gray-500 dark:text-gray-400',
                 isRTL ? 'left-0' : 'right-0'
               )}
             >
               {remainingChars < 0 ? (
                 <span className="font-semibold">
-                  {isRTL ? `${Math.abs(remainingChars)} حرف زيادة` : `${Math.abs(remainingChars)} characters over`}
+                  {charactersOver(isRTL, Math.abs(remainingChars))}
                 </span>
               ) : (
-                `${remainingChars} ${isRTL ? 'حرف متبقي' : 'characters remaining'}`
+                charactersLeft(isRTL, remainingChars)
               )}
             </div>
           )}
@@ -194,8 +183,7 @@ export default function CommentForm({
         {error && (
           <div
             className={cn(
-              'mt-2 text-sm text-red-600 dark:text-red-400',
-              isRTL && 'text-right'
+              'mt-2 text-sm text-red-600 dark:text-red-400'
             )}
           >
             {error}
@@ -206,8 +194,7 @@ export default function CommentForm({
         {isFocused && (
           <div
             className={cn(
-              'flex items-center gap-2 mt-4',
-              isRTL && 'flex-row-reverse'
+              'flex items-center gap-2 mt-4'
             )}
           >
             <button
@@ -218,29 +205,23 @@ export default function CommentForm({
                 'px-4 py-2 rounded-full text-sm font-medium transition-colors',
                 'text-gray-700 dark:text-gray-300',
                 'hover:bg-gray-100 dark:hover:bg-gray-700',
-                'disabled:opacity-50 disabled:cursor-not-allowed'
+                'aun-disabled-ghost disabled:cursor-not-allowed'
               )}
             >
-              {isRTL ? 'إلغاء' : 'Cancel'}
+              {t.comments.cancel}
             </button>
 
             <button
               type="submit"
-              disabled={loading || !content.trim() || remainingChars < 0 || !channelId || !userId}
+              disabled={loading || !content.trim() || remainingChars < 0 || !userId}
               className={cn(
                 'px-4 py-2 rounded-full text-sm font-medium transition-colors',
                 'bg-blue-600 text-white',
                 'hover:bg-blue-700',
-                'disabled:opacity-50 disabled:cursor-not-allowed'
+                'aun-disabled-primary disabled:cursor-not-allowed'
               )}
             >
-              {loading
-                ? isRTL
-                  ? 'جارٍ النشر...'
-                  : 'Posting...'
-                : isRTL
-                ? 'تعليق'
-                : 'Comment'}
+              {loading ? t.comments.commenting : t.comments.comment}
             </button>
           </div>
         )}

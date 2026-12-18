@@ -1,13 +1,17 @@
-import { Str } from "chanfana";
+import { ownerSeesSuspendedChannel } from "../../lib/visibility";
+import { Str } from "../../lib/chanfana-params";
 import { z } from "zod";
 import { Channel as BusinessChannel, ResponseError } from "../../lib/types";
 import { ChannelView } from "../../lib/model/view";
+import { withIndexedVideoCount } from "../../lib/public-views";
+import { subscriberCounts } from "../../lib/subscription-store";
 import { transformChannelToView } from "../../lib/transformations";
 import { isAdminRole } from "../../lib/public-access";
 import R2Repository from "../../lib/r2Repo";
 import { AuthenticatedRoute, AppContext } from "../../base";
+import { can, channelRoleOf } from "@al-ummah/shared-types";
 
-/** The full channel record, for its owner or an admin (channel settings). */
+/** The full channel record, for its owner, a channel admin, or a site admin (channel settings). */
 export class ChannelOwnerFetch extends AuthenticatedRoute {
 	schema = {
 		tags: ["Channels"],
@@ -31,13 +35,14 @@ export class ChannelOwnerFetch extends AuthenticatedRoute {
 
 		const channel = await new R2Repository<z.infer<typeof BusinessChannel>>(c.env.channels).getObject(id);
 		const isAdmin = isAdminRole(auth.payload?.roles);
-		if (!channel || channel.isDeleted || (channel.isHidden && !isAdmin)) {
+		if (!channel || channel.isDeleted || (channel.isHidden && !isAdmin && !ownerSeesSuspendedChannel(channel as never, auth.userId))) {
 			return c.json({ success: false, error: "Channel not found" }, 404);
 		}
-		if (channel.userId !== auth.userId && !isAdmin) {
+		if (!can(channelRoleOf(channel, auth.userId), 'channel.view_private') && !isAdmin) {
 			return c.json({ success: false, error: "You do not have permission to view this channel's private fields" }, 403);
 		}
 
-		return c.json(transformChannelToView(channel), 200, { "Cache-Control": "private, no-store" });
+		const subCounts = await subscriberCounts(c.env.NOTIFICATIONS_DB, [{ ...channel, id }]);
+		return c.json(await withIndexedVideoCount(c.env as never, transformChannelToView(channel, subCounts.get(id))), 200, { "Cache-Control": "private, no-store" });
 	}
 }

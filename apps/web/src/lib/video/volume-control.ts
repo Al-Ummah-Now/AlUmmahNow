@@ -10,9 +10,11 @@
  * - Mobile-optimized touch controls
  */
 
+import { formatNumber, formatPercent } from '@al-ummah/shared-types';
 import type { Player } from 'video.js';
 import type { ExtendedPlayer } from './videojs';
 import { logger } from '@/lib/logger-client';
+import { hasPlaybackTech, whenPlaybackTech } from './playback-support';
 import { getTranslations } from '@/lib/video/i18n/utils/getTranslations';
 import type { SupportedLanguage, VideoPlayerTranslations } from '@/lib/video/i18n/types';
 
@@ -24,14 +26,29 @@ const INDICATOR_DURATION = 800;
 /** Pending hide per indicator, so a rapid series of changes keeps it visible once. */
 const indicatorHideTimers = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
 
-function volumeText(translations: VideoPlayerTranslations, percentage: number, muted: boolean): string {
+function volumeText(translations: VideoPlayerTranslations, percentage: number, muted: boolean, lang = 'en'): string {
   const { muted: mutedText, volume } = translations.accessibility.announcements;
-  return muted ? mutedText : volume.replace('{volume}', String(percentage));
+  return muted ? mutedText : volume.replace('{volume}', formatNumber(lang, percentage));
 }
 
 export interface VolumeState {
   volume: number;
   muted: boolean;
+}
+
+/**
+ * Players muted by the page rather than by the viewer (autoplay's muted fallback, embed autoplay).
+ * Their mute is never saved, so the viewer's remembered volume survives a muted start.
+ */
+const autoMuted = new WeakSet<object>();
+
+export function markAutoMuted(player: object, on: boolean): void {
+  if (on) autoMuted.add(player);
+  else autoMuted.delete(player);
+}
+
+export function isAutoMuted(player: object): boolean {
+  return autoMuted.has(player);
 }
 
 /**
@@ -90,17 +107,25 @@ export function loadVolumeState(): VolumeState | null {
 }
 
 /**
- * Apply saved volume state to player with fallback
+ * Apply saved volume state to player with fallback.
+ *
+ * Only on a player with a playback tech: Video.js fires `ready` without one when it found no
+ * source it could play (code 4), and volume() then throws "reading 'setVolume'". Such a player
+ * has no sound to set; initializeVolumeControls applies the volume once a tech loads.
  */
 export function applySavedVolume(player: Player | ExtendedPlayer): void {
   const extPlayer = player as ExtendedPlayer;
+  if (!hasPlaybackTech(player)) {
+    logger.debug('[VolumeControl] No playback tech yet; volume not applied');
+    return;
+  }
 
   try {
     const savedState = loadVolumeState();
     if (savedState) {
       extPlayer.volume(savedState.volume);
       extPlayer.muted(savedState.muted);
-      logger.info('[VolumeControl] Restored volume:', savedState);
+      logger.debug('[VolumeControl] Restored volume:', savedState);
     } else {
       // Fallback: Set reasonable defaults if no saved state
       const fallbackVolume = 0.7; // 70% volume as reasonable default
@@ -109,7 +134,7 @@ export function applySavedVolume(player: Player | ExtendedPlayer): void {
       extPlayer.volume(fallbackVolume);
       extPlayer.muted(fallbackMuted);
 
-      logger.info('[VolumeControl] Applied fallback volume:', { volume: fallbackVolume, muted: fallbackMuted });
+      logger.debug('[VolumeControl] Applied fallback volume:', { volume: fallbackVolume, muted: fallbackMuted });
 
       // Save the fallback state for future use
       saveVolumeState(fallbackVolume, fallbackMuted);
@@ -166,7 +191,7 @@ export function showVolumeIndicator(
     ? '<svg class="vjs-volume-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6"/></svg>'
     : '<svg class="vjs-volume-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5L6 9H2v6h4l5 4V5zM19.07 4.93a10 10 0 010 14.14M15.54 8.46a5 5 0 010 7.07"/></svg>';
 
-  const text = muted ? getTranslations(lang).accessibility.announcements.muted : `${percentage}%`;
+  const text = muted ? getTranslations(lang).accessibility.announcements.muted : formatPercent(lang, percentage / 100);
   indicator.innerHTML = `${iconHtml}<span class="vjs-volume-text">${text}</span>`;
 
   // Trigger animation
@@ -240,7 +265,7 @@ export function setupScrollWheelControl(player: Player | ExtendedPlayer): () => 
       extPlayer.muted(false);
     }
 
-    logger.info('[VolumeControl] Scroll wheel:', { currentVolume, newVolume, muted: extPlayer.muted() });
+    logger.debug('[VolumeControl] Scroll wheel:', { currentVolume, newVolume, muted: extPlayer.muted() });
   };
 
   // Add event listener with passive: false to allow preventDefault
@@ -292,7 +317,7 @@ export function setupKeyboardAccessibility(
     const percentage = Math.round(volume * 100);
     
     volumeBar.setAttribute('aria-valuenow', muted ? '0' : percentage.toString());
-    volumeBar.setAttribute('aria-valuetext', volumeText(translations, percentage, muted));
+    volumeBar.setAttribute('aria-valuetext', volumeText(translations, percentage, muted, lang));
   };
 
   // Initial ARIA setup
@@ -352,7 +377,7 @@ export function setupKeyboardAccessibility(
     // Update ARIA values
     updateAriaValues();
 
-    logger.info('[VolumeControl] Keyboard control:', { 
+    logger.debug('[VolumeControl] Keyboard control:', { 
       key: event.key, 
       newVolume, 
       newMuted 
@@ -402,22 +427,32 @@ export function setupVolumeChangeListener(
   lang: SupportedLanguage = 'en'
 ): () => void {
   const extPlayer = player as ExtendedPlayer;
+  // The indicator answers the viewer, so the remembered volume applied on load stays silent:
+  // it shows once playback has started or the viewer has pressed a key or the pointer in the player
+  let interacted = false;
+  const markInteracted = (): void => { interacted = true; };
+  const root = (player as { el?: () => Element | null }).el?.() ?? null;
+  root?.addEventListener('keydown', markInteracted, true);
+  root?.addEventListener('pointerdown', markInteracted, true);
 
   const handleVolumeChange = (): void => {
     const volume = extPlayer.volume();
     const muted = extPlayer.muted();
 
-    // Save to localStorage (synchronous now)
+    // Unmuted: the page's muted start is over
+    if (!muted) markAutoMuted(player, false);
+    // Save to localStorage (synchronous now), except a mute the page made
     try {
-      saveVolumeState(volume, muted);
+      if (!isAutoMuted(player)) saveVolumeState(volume, muted);
     } catch (error) {
       logger.error('[VolumeControl] Failed to save volume state:', error);
     }
 
     // Show visual feedback
-    showVolumeIndicator(player, volume, muted, lang);
+    const started = typeof (player as { hasStarted?: () => boolean }).hasStarted === 'function' ? (player as { hasStarted: () => boolean }).hasStarted() : true;
+    if (interacted || started) showVolumeIndicator(player, volume, muted, lang);
 
-    logger.info('[VolumeControl] Volume changed:', { volume, muted });
+    logger.debug('[VolumeControl] Volume changed:', { volume, muted });
   };
 
   player.on('volumechange', handleVolumeChange);
@@ -425,6 +460,8 @@ export function setupVolumeChangeListener(
   // Return cleanup function
   return () => {
     player.off('volumechange', handleVolumeChange);
+    root?.removeEventListener('keydown', markInteracted, true);
+    root?.removeEventListener('pointerdown', markInteracted, true);
   };
 }
 
@@ -437,16 +474,18 @@ export function initializeVolumeControls(
 ): () => void {
   const cleanupFunctions: Array<() => void> = [];
 
-  // Apply saved volume state (synchronous now)
-  try {
-    applySavedVolume(player);
-  } catch (error) {
-    logger.error('[VolumeControl] Failed to apply saved volume:', error);
-  }
+  // Apply saved volume state: now, or once a tech loads (a player that found no source it
+  // could play is ready without one)
+  cleanupFunctions.push(whenPlaybackTech(player as unknown as Parameters<typeof whenPlaybackTech>[0], () => {
+    try {
+      applySavedVolume(player);
+    } catch (error) {
+      logger.error('[VolumeControl] Failed to apply saved volume:', error);
+    }
+  }));
 
-  // Setup scroll wheel control
-  const cleanupScrollWheel = setupScrollWheelControl(player);
-  cleanupFunctions.push(cleanupScrollWheel);
+  // No scroll-wheel volume: scrolling the page over the player must scroll
+  // the page, never change the volume (owner, 2026-11-11).
 
   // Setup volume change listener
   const cleanupVolumeChange = setupVolumeChangeListener(player, lang);

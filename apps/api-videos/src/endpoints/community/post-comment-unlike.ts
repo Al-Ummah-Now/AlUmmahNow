@@ -1,4 +1,6 @@
-import { Str } from 'chanfana';
+import { findPostComment } from './post-comment-helpers';
+import { recountCommentLikes } from '../../lib/community-comments';
+import { Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
@@ -16,7 +18,7 @@ const unlikeCommentSchema = {
       commentId: Str({ description: 'Comment ID' }),
     }),
     headers: z.object({
-      channelId: z.string().optional().describe('Actor channel ID (the channel removing the like)'),
+      channelId: z.string().optional().nullable().describe('Actor channel ID (the channel removing the like)'),
     }),
   },
   responses: {
@@ -54,12 +56,12 @@ export class UnlikePostComment extends AuthenticatedRoute {
 
     const { channelId: postChannelId, postId, commentId } = c.req.param();
     const request: any = await this.getValidatedData<typeof this.schema>();
-    const userChannelId = request.headers?.channelId;
+    const userChannelId = request.headers?.channelId ?? undefined;
 
     const bucket = c.env.community_posts;
 
     // 1. Find comment
-    const { comment, commentKey } = await this.findComment(bucket, postId, commentId);
+    const { comment, commentKey } = await findPostComment(bucket, postId, commentId);
 
     if (!comment) {
       return c.json(
@@ -75,6 +77,15 @@ export class UnlikePostComment extends AuthenticatedRoute {
     const likeKey = `comment-likes/${postId}/${commentId}/${userId}.json`;
     const existingLike = await bucket.get(likeKey);
 
+    // 3. Delete the like record, then store the total recounted from the
+    // records with a conditional write of the comment (SCALABILITY-AUDIT
+    // AV-11): two unlikes at once cannot both subtract
+    if (existingLike) {
+      await bucket.delete(likeKey);
+    }
+    const totalLikes = await recountCommentLikes(bucket, postId, commentId, commentKey);
+    comment.likes = totalLikes ?? comment.likes;
+
     if (!existingLike) {
       // Not liked - return current state
       return c.json({
@@ -83,13 +94,6 @@ export class UnlikePostComment extends AuthenticatedRoute {
         totalLikes: comment.likes,
       });
     }
-
-    // 3. Delete like record
-    await bucket.delete(likeKey);
-
-    // 4. Decrement comment's likes count
-    comment.likes = Math.max(0, comment.likes - 1);
-    await bucket.put(commentKey, JSON.stringify(comment));
 
     // 5. Send queue event
     const queue = new Queue(c.env.queue);
@@ -111,34 +115,5 @@ export class UnlikePostComment extends AuthenticatedRoute {
     };
 
     return c.json(response);
-  }
-
-  private async findComment(
-    bucket: R2Bucket,
-    postId: string,
-    commentId: string
-  ): Promise<{ comment: PostComment | null; commentKey: string }> {
-    // Try top-level first
-    let commentKey = `comments/${postId}/top-level/${commentId}.json`;
-    let commentObj = await bucket.get(commentKey);
-
-    if (commentObj) {
-      const comment: PostComment = await commentObj.json();
-      return { comment, commentKey };
-    }
-
-    // Search in replies
-    const repliesList = await bucket.list({ prefix: `comments/${postId}/replies/` });
-    for (const object of repliesList.objects) {
-      if (object.key.endsWith(`/${commentId}.json`)) {
-        commentObj = await bucket.get(object.key);
-        if (commentObj) {
-          const comment: PostComment = await commentObj.json();
-          return { comment, commentKey: object.key };
-        }
-      }
-    }
-
-    return { comment: null, commentKey: '' };
   }
 }

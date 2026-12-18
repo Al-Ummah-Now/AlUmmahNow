@@ -11,8 +11,13 @@
  * `visible = false` so its videos, playlists and posts are filtered out too.
  */
 
-import { VIDEO_CATEGORIES } from '../upload-defaults';
+import { isVideoPubliclyVisible, type VideoVisibilityFields } from '../video-visibility';
+import { isPostHeldByReview } from '../video-review';
+import { findVideoCategory } from '../video-categories';
+import { isShort, type VideoFormatInput } from '../video-format';
+import { isAgeRestricted, isMadeForKids, type ContentFlagFields } from '../content-flags';
 import { buildIndexText, detectTextLanguage } from './normalize';
+import { publicMp4Path } from '../media-delivery';
 
 export type SearchEntityType = 'video' | 'channel' | 'playlist' | 'post';
 
@@ -35,14 +40,29 @@ export interface SearchVideoPayload {
   duration?: number;
   views: number;
   likesCount: number;
+  commentsCount: number;
+  dislikesCount: number;
   category?: string;
   language?: string;
   tags: string[];
   isLive: boolean;
+  /** Short or video (video-format.ts). */
+  isShort?: boolean;
+  /** Content flags (content-flags.ts), only when set */
+  ageRestricted?: true;
+  madeForKids?: true;
   channelId: string;
   channelName?: string;
+  /** The channel's name per language ('en', 'ar'), set on search responses */
+  channelNameLocalized?: Record<string, string>;
   channelAvatarUrl?: string;
   dateCreated?: string;
+  /** When the video arrived on the platform (its record's dateCreated); `dateCreated` above is its original publish date when it has one (imports). Discovery ranking's freshness. */
+  addedAt?: string;
+  /** Has captions/subtitles (discovery ranking's completeness) */
+  hasCaptions?: boolean;
+  /** R2 key of the public MP4 (`pub/<id>/<rev>/video.mp4`, media-delivery publicMp4Path) for the video sitemap's content_loc */
+  mp4Path?: string;
 }
 
 export interface SearchChannelPayload {
@@ -53,6 +73,8 @@ export interface SearchChannelPayload {
   descriptionLocalized?: Record<string, string>;
   avatarUrl?: string;
   coverUrl?: string;
+  /** Public @handle, without the @ */
+  handle?: string;
   isVerified: boolean;
   subscribersCount: number;
   videosCount: number;
@@ -63,7 +85,10 @@ export interface SearchChannelPayload {
 export interface SearchPlaylistPayload {
   id: string;
   name: string;
+  /** Per-language names ('en', 'ar'); a language without one shows `name` */
+  titleLocalized?: Record<string, string>;
   description?: string;
+  descriptionLocalized?: Record<string, string>;
   thumbnailUrl?: string;
   /** Set on search responses when there is no custom thumbnailUrl */
   cover?: { videoId: string; thumbnailUrl: string };
@@ -79,6 +104,8 @@ export interface SearchPostPayload {
   id: string;
   channelId: string;
   channelName?: string;
+  /** The channel's name per language ('en', 'ar'), set on search responses */
+  channelNameLocalized?: Record<string, string>;
   channelAvatar?: string;
   channelVerified: boolean;
   postType?: string;
@@ -109,6 +136,8 @@ export interface SearchRow<T extends SearchEntityType = SearchEntityType> {
   duration: number | null;
   isVerified: boolean;
   isLive: boolean;
+  /** Short (videos only; see video-format.ts). */
+  isShort: boolean;
   views: number;
   /** Epoch milliseconds the item was published/created. */
   createdAt: number | null;
@@ -154,6 +183,11 @@ function localized(value: unknown): Record<string, string> | undefined {
   return Object.keys(out).length ? out : undefined;
 }
 
+function truncateLocalized(map: Record<string, string> | undefined): Record<string, string> | undefined {
+  if (!map) return undefined;
+  return Object.fromEntries(Object.entries(map).map(([lang, text]) => [lang, truncate(text, DESCRIPTION_LIMIT) ?? text]));
+}
+
 function truncate(text: string | undefined, max: number): string | undefined {
   if (!text) return undefined;
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
@@ -177,9 +211,15 @@ function round(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
+/** A channel's ranking weight from its subscriber and video counts (also used when only the subscriber count changes). */
+export function channelPopularity(subscribersCount: number, videosCount: number): number {
+  return round(log10p(subscribersCount) * 0.4 + log10p(videosCount) * 0.2);
+}
+
 function categoryLabels(category: string | undefined): string[] {
   if (!category) return [];
-  const def = VIDEO_CATEGORIES.find(c => c.value === category);
+  // The live list this isolate loaded (video-categories.ts); a rename re-syncs the rows (processor category relabel)
+  const def = findVideoCategory(category);
   return def ? [def.label.en, def.label.ar] : [category.replace(/_/g, ' ')];
 }
 
@@ -195,15 +235,10 @@ function isRemoved(obj: Raw): boolean {
   return obj.isDeleted === true || obj.isHidden === true || obj.markedForDeletion === true;
 }
 
-/** Same rules as api-videos `isDiscoverable` (lib/discovery.ts). */
+/** The shared public listing rule (video-visibility.ts), plus a title; same as api-videos `isDiscoverable`. */
 export function isVideoSearchable(obj: Raw): boolean {
-  const id = str(obj.id);
-  if (!id || id.startsWith('index:') || id.startsWith('livestream:') || id.startsWith('metadata:')) return false;
-  if (typeof obj.title !== 'string') return false;
-  if (obj.isPublic === false || isRemoved(obj)) return false;
-  if (typeof obj.uploadStatus === 'string' && obj.uploadStatus !== 'ready') return false;
-  if (obj.scheduledPublishStatus === 'scheduled' || obj.scheduledPublishStatus === 'publishing') return false;
-  return true;
+  if (!str(obj.id) || typeof obj.title !== 'string') return false;
+  return isVideoPubliclyVisible(obj as VideoVisibilityFields);
 }
 
 export function projectVideo(raw: unknown): SearchRow<'video'> | null {
@@ -220,6 +255,7 @@ export function projectVideo(raw: unknown): SearchRow<'video'> | null {
   const likesCount = countOf(obj.likes, obj.likesCount);
   const language = str(obj.language) ?? detectTextLanguage(`${title} ${description ?? ''}`) ?? null;
   const duration = num(obj.duration) > 0 ? Math.round(num(obj.duration)) : null;
+  const short = isShort(obj as VideoFormatInput);
 
   return {
     type: 'video',
@@ -231,6 +267,7 @@ export function projectVideo(raw: unknown): SearchRow<'video'> | null {
     duration,
     isVerified: false,
     isLive: obj.isLive === true,
+    isShort: short,
     views,
     createdAt: timeOf(obj.publishedAt, obj.dateCreated, obj.createdAt),
     popularity: round(log10p(views) * 0.3 + log10p(likesCount) * 0.3),
@@ -246,18 +283,28 @@ export function projectVideo(raw: unknown): SearchRow<'video'> | null {
       title,
       titleLocalized,
       description: truncate(description, DESCRIPTION_LIMIT),
-      thumbnailUrl: str(obj.thumbnailUrl),
+      // Bunny's auto thumbnail not made yet (api-videos lib/processing): no URL that 404s
+      thumbnailUrl: obj.thumbnailPending === true && obj.thumbnailType !== 'custom' ? undefined : str(obj.thumbnailUrl),
       duration: duration ?? undefined,
       views,
       likesCount,
+      // Counters the home sections' trending score uses (api-videos lib/sections/sectionIndex.ts)
+      commentsCount: countOf(obj.comments, obj.commentsCount),
+      dislikesCount: countOf(obj.dislikes, obj.dislikesCount),
       category,
       language: language ?? undefined,
       tags: tags.slice(0, 10),
       isLive: obj.isLive === true,
+      isShort: short,
+      ...(isAgeRestricted(obj as ContentFlagFields) ? { ageRestricted: true as const } : {}),
+      ...(isMadeForKids(obj as ContentFlagFields) ? { madeForKids: true as const } : {}),
       channelId: str(obj.channelId) ?? '',
       channelName: str(obj.channelName) ?? str(obj.channel),
       channelAvatarUrl: str(obj.channelAvatarUrl),
       dateCreated: str(obj.publishedAt) ?? str(obj.dateCreated),
+      addedAt: str(obj.dateCreated) ?? str(obj.createdAt),
+      hasCaptions: obj.hasSubtitles === true || (Array.isArray(obj.subtitleLanguages) && obj.subtitleLanguages.length > 0) || (Array.isArray(obj.subtitles) && obj.subtitles.length > 0),
+      mp4Path: publicMp4Path(obj) ?? undefined,
     },
   };
 }
@@ -272,7 +319,9 @@ export function projectChannel(raw: unknown): SearchRow<'channel'> | null {
   const description = str(obj.description);
   const tags = stringTags(obj.tags);
   const category = str(obj.category);
-  const subscribersCount = countOf(obj.subscribers, obj.subscribersCount);
+  const subscribersCount = Array.isArray(obj.subscriptions) && obj.subscriptions.length > 0
+    ? new Set(obj.subscriptions.map((s) => (s && typeof s === 'object' ? (s as Record<string, unknown>).channelId : s)).filter(Boolean)).size
+    : countOf(obj.subscribers, obj.subscribersCount);
   const videosCount = Math.max(num(obj.videosCount), 0);
   const visible = !isRemoved(obj) && obj.isPrivate !== true;
 
@@ -286,9 +335,10 @@ export function projectChannel(raw: unknown): SearchRow<'channel'> | null {
     duration: null,
     isVerified: obj.isVerified === true,
     isLive: false,
+    isShort: false,
     views: Math.max(num(obj.totalViews), 0),
     createdAt: timeOf(obj.dateCreated, obj.createdAt),
-    popularity: round(log10p(subscribersCount) * 0.4 + log10p(videosCount) * 0.2),
+    popularity: channelPopularity(subscribersCount, videosCount),
     titleText: buildIndexText(name, Object.values(nameLocalized ?? {}), str(obj.handle)),
     bodyText: limitBody(buildIndexText(description, Object.values(descriptionLocalized ?? {}), tags, categoryLabels(category))),
     payload: {
@@ -299,6 +349,7 @@ export function projectChannel(raw: unknown): SearchRow<'channel'> | null {
       descriptionLocalized,
       avatarUrl: str(obj.avatarUrl),
       coverUrl: str(obj.coverUrl),
+      handle: str(obj.handle),
       isVerified: obj.isVerified === true,
       subscribersCount,
       videosCount,
@@ -311,6 +362,13 @@ export function projectChannel(raw: unknown): SearchRow<'channel'> | null {
 /** Matches COVER_CANDIDATES in api-videos lib/playlistCovers.ts */
 const COVER_VIDEO_IDS = 5;
 
+/** Cover candidates: the managers' chosen cover video first (while it is in the playlist), then the order. */
+function coverCandidates(videos: unknown[], chosen: unknown): string[] {
+  const ids = videos.filter((video): video is string => typeof video === 'string');
+  const first = typeof chosen === 'string' && ids.includes(chosen) ? chosen : null;
+  return (first ? [first, ...ids.filter((id) => id !== first)] : ids).slice(0, COVER_VIDEO_IDS);
+}
+
 export function projectPlaylist(raw: unknown): SearchRow<'playlist'> | null {
   const obj = asRecord(raw);
   const id = obj && str(obj.id);
@@ -321,6 +379,8 @@ export function projectPlaylist(raw: unknown): SearchRow<'playlist'> | null {
   if (obj.isPublic !== true || isRemoved(obj)) return null;
   if (obj.isSystem === true || str(obj.systemType) || (str(obj.visibility) && obj.visibility !== 'public')) return null;
   const description = str(obj.description);
+  const titleLocalized = localized(obj.titleLocalized);
+  const descriptionLocalized = localized(obj.descriptionLocalized);
   const videosCount = countOf(obj.videos, obj.videosCount);
   if (videosCount === 0) return null;
   const views = Math.max(num(obj.viewsCount), 0);
@@ -335,19 +395,20 @@ export function projectPlaylist(raw: unknown): SearchRow<'playlist'> | null {
     duration: null,
     isVerified: false,
     isLive: false,
+    isShort: false,
     views,
     createdAt: timeOf(obj.dateCreated, obj.createdAt),
     popularity: round(log10p(views) * 0.3 + log10p(videosCount) * 0.2),
-    titleText: buildIndexText(name),
-    bodyText: limitBody(buildIndexText(description)),
+    titleText: buildIndexText(name, Object.values(titleLocalized ?? {})),
+    bodyText: limitBody(buildIndexText(description, Object.values(descriptionLocalized ?? {}))),
     payload: {
       id,
       name,
+      titleLocalized,
       description: truncate(description, DESCRIPTION_LIMIT),
+      descriptionLocalized: truncateLocalized(descriptionLocalized),
       thumbnailUrl: str(obj.thumbnailUrl),
-      coverVideoIds: Array.isArray(obj.videos)
-        ? obj.videos.filter((video): video is string => typeof video === 'string').slice(0, COVER_VIDEO_IDS)
-        : undefined,
+      coverVideoIds: Array.isArray(obj.videos) ? coverCandidates(obj.videos, obj.coverVideoId) : undefined,
       videosCount,
       channelId: str(obj.channelId),
       userId: str(obj.userId),
@@ -366,6 +427,8 @@ export function projectPost(raw: unknown): SearchRow<'post'> | null {
   if (!obj || !id || !channelId || isRemoved(obj)) return null;
   if (obj.status && obj.status !== 'published') return null;
   if (obj.visibility && obj.visibility !== 'public') return null;
+  // Held by pre-publication review (VR16): not searchable until it clears
+  if (isPostHeldByReview(obj as { review?: { status?: string } })) return null;
   const content = typeof obj.content === 'string' ? obj.content : '';
   const poll = asRecord(obj.poll);
   const pollQuestion = poll ? str(poll.question) : undefined;
@@ -387,6 +450,7 @@ export function projectPost(raw: unknown): SearchRow<'post'> | null {
     duration: null,
     isVerified: obj.channelVerified === true,
     isLive: false,
+    isShort: false,
     views: Math.max(num(obj.views), 0),
     createdAt: timeOf(obj.createdAt, obj.updatedAt),
     popularity: round(log10p(likes) * 0.3 + log10p(comments) * 0.3),
@@ -417,11 +481,17 @@ export function projectSearchDocument(type: SearchEntityType, raw: unknown): Sea
   }
 }
 
-/** Stable content hash (FNV-1a, 32-bit) used to skip writes when nothing indexed changed. */
+/**
+ * Stable content hash (FNV-1a, 32-bit) of what the full-text entry and the
+ * filter columns depend on. Counters (views, likes → popularity) and the
+ * display payload are left out: when only they change, upsertSearchRow
+ * updates the base row in place instead of rewriting the full-text entry
+ * (SCALABILITY-AUDIT AV-17).
+ */
 export function searchRowHash(row: SearchRow): string {
   const text = JSON.stringify([
     row.channelId, row.visible, row.language, row.category, row.duration, row.isVerified, row.isLive,
-    row.createdAt, row.popularity, row.titleText, row.bodyText, row.payload,
+    row.createdAt, row.titleText, row.isShort, row.bodyText,
   ]);
   let hash = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {

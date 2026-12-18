@@ -570,7 +570,7 @@ namespace AlUmmahNow.Fanous
                 OnErrorFill = C(0xFFFFFF),
                 Live = C(0xFFC46B),
                 OnLive = C(0x093041),
-                Accent = C(0xA85600),
+                Accent = C(0x8A4900),
                 FocusRing = C(0x93612A),
                 FocusGlow = C(0xA85600),
                 VerifiedIcon = C(0x166534),
@@ -660,9 +660,9 @@ namespace AlUmmahNow.Fanous
                 FormFocusRing = C(0x93612A),
                 FormError = C(0xB00020),
                 FormSuccess = C(0x166534),
-                FormCheckOn = C(0xA85600),
+                FormCheckOn = C(0x8A4900),
                 FormCheckMark = C(0xFBF5E9),
-                FormSwitchOn = C(0xA85600),
+                FormSwitchOn = C(0x8A4900),
                 FormSwitchOff = C(0x7C6B52),
                 FormSwitchThumb = C(0xFBF5E9),
                 CardVideoBg = C(0xFBF5E9),
@@ -675,7 +675,7 @@ namespace AlUmmahNow.Fanous
                 TabsBg = C(0xFBF5E9),
                 TabsText = C(0x2A4654),
                 TabsActiveText = C(0x7A3F08),
-                TabsIndicator = C(0xA85600),
+                TabsIndicator = C(0x8A4900),
                 TabsBorder = C(0xD3C0A0),
                 SegmentBg = C(0xFFFDF8),
                 SegmentText = C(0x0E2B3D),
@@ -703,7 +703,7 @@ namespace AlUmmahNow.Fanous
                 BadgeStatusText = C(0xFFFFFF),
                 PlayerControl = C(0x0E2B3D),
                 PlayerControlBg = C(0xFBF5E9),
-                PlayerProgress = C(0xA85600),
+                PlayerProgress = C(0x8A4900),
                 PlayerBuffered = C(0x7C6B52),
                 PlayerTrack = C(0xFFFDF8),
                 FooterBg = C(0xFBF5E9),
@@ -1172,15 +1172,11 @@ namespace AlUmmahNow.Fanous
         private static FanousPlayerTokens LanternPlayer() => new FanousPlayerTokens
         {
             Bar = new[] {
-                FanousFill.Radial(false, FanousExtent.Radii, 0.7, 1.5, 0.12, 1, false, new[] {
-                    new FanousStop(C(0xE8B477, 0.26), 0),
-                    new FanousStop(C(0xE8B477, 0), 0.7),
-                }),
                 FanousFill.Linear(0, false, new[] {
-                    new FanousStop(C(0x1A0F05, 0.96), 0),
-                    new FanousStop(C(0x261708, 0.86), 0.62),
-                    new FanousStop(C(0x261708, 0.42), 0.82),
-                    new FanousStop(C(0x261708, 0), 1),
+                    new FanousStop(C(0x000000, 0.82), 0),
+                    new FanousStop(C(0x000000, 0.72), 0.7),
+                    new FanousStop(C(0x000000, 0.62), 0.82),
+                    new FanousStop(C(0x000000, 0), 1),
                 }),
             },
             Track = new[] {
@@ -1218,7 +1214,7 @@ namespace AlUmmahNow.Fanous
                 }),
             },
             MenuHover = new[] {
-                FanousFill.Solid(C(0xF5CF92, 0.18)),
+                FanousFill.Solid(C(0xF5CF92, 0.08)),
             },
             MenuSelected = new[] {
                 FanousFill.Solid(C(0xF5CF92, 0.22)),
@@ -1259,12 +1255,9 @@ namespace AlUmmahNow.Fanous
                 new FanousBoxShadow(true, 0, 1, 2, 0, C(0x000000, 0.3)),
                 new FanousBoxShadow(false, 0, 0, 0, 1, C(0x1A0F05, 0.45)),
             },
-            Glow = new[] {
-                new FanousBoxShadow(false, 0, 0, 12, 0, C(0xF5CF92, 0.75)),
-            },
+            Glow = new FanousBoxShadow[0],
             HandleEdge = new[] {
                 new FanousBoxShadow(false, 0, 0, 0, 2, C(0x261708, 0.9)),
-                new FanousBoxShadow(false, 0, 0, 12, 0, C(0xF5CF92, 0.8)),
             },
             TipEdge = new[] {
                 new FanousBoxShadow(false, 0, 4, 12, 0, C(0x1A0F05, 0.45)),
@@ -1274,11 +1267,10 @@ namespace AlUmmahNow.Fanous
                 new FanousBoxShadow(false, 0, 0, 40, -14, C(0xE8B477, 0.5)),
             },
             BigEdge = new[] {
-                new FanousBoxShadow(false, 0, 0, 0, 6, C(0xE8B477, 0.26)),
-                new FanousBoxShadow(false, 0, 0, 34, 0, C(0xF5CF92, 0.6)),
+                new FanousBoxShadow(false, 0, 0, 0, 6, C(0x000000, 0.28)),
                 new FanousBoxShadow(false, 0, 8, 22, 0, C(0x1A0F05, 0.5)),
             },
-            BarPad = new FanousInsets(44, 12, 6, 12),
+            BarPad = new FanousInsets(20, 12, 6, 12),
             BarInset = 0,
             BarRadius = 0,
             Shape = -1,
@@ -1633,7 +1625,7 @@ namespace AlUmmahNow.Fanous
                 OnErrorFill = C(0xFFFFFF),
                 Live = C(0xE8B477),
                 OnLive = C(0x09151E),
-                Accent = C(0x5CC4D4),
+                Accent = C(0x7BE0EF),
                 FocusRing = C(0xF5CF92),
                 FocusGlow = C(0xF5CF92),
                 VerifiedIcon = C(0x86EFAC),
@@ -1649,7 +1641,7 @@ namespace AlUmmahNow.Fanous
                 NavHover = C(0x106270),
                 NavActiveBg = C(0x106270),
                 NavActiveText = C(0xBFEAEE),
-                NavIndicator = C(0x5CC4D4),
+                NavIndicator = C(0x7BE0EF),
                 NavSearchBg = C(0x0A4F58),
                 NavSearchBorder = C(0x8FC0C6),
                 NavSearchText = C(0xEFF8F7),
@@ -1723,9 +1715,9 @@ namespace AlUmmahNow.Fanous
                 FormFocusRing = C(0xF5CF92),
                 FormError = C(0xFFC6C0),
                 FormSuccess = C(0x86EFAC),
-                FormCheckOn = C(0x5CC4D4),
+                FormCheckOn = C(0x7BE0EF),
                 FormCheckMark = C(0x0C5560),
-                FormSwitchOn = C(0x5CC4D4),
+                FormSwitchOn = C(0x7BE0EF),
                 FormSwitchOff = C(0x8FC0C6),
                 FormSwitchThumb = C(0x0C5560),
                 CardVideoBg = C(0x0C5560),
@@ -1738,7 +1730,7 @@ namespace AlUmmahNow.Fanous
                 TabsBg = C(0x0C5560),
                 TabsText = C(0xD4EBEB),
                 TabsActiveText = C(0xBFEAEE),
-                TabsIndicator = C(0x5CC4D4),
+                TabsIndicator = C(0x7BE0EF),
                 TabsBorder = C(0x237A84),
                 SegmentBg = C(0x106270),
                 SegmentText = C(0xEFF8F7),
@@ -1766,7 +1758,7 @@ namespace AlUmmahNow.Fanous
                 BadgeStatusText = C(0xFFFFFF),
                 PlayerControl = C(0xEFF8F7),
                 PlayerControlBg = C(0x0C5560),
-                PlayerProgress = C(0x5CC4D4),
+                PlayerProgress = C(0x7BE0EF),
                 PlayerBuffered = C(0x8FC0C6),
                 PlayerTrack = C(0x106270),
                 FooterBg = C(0x0C5560),
@@ -1960,7 +1952,7 @@ namespace AlUmmahNow.Fanous
                 FanousFill.Solid(C(0x083A45, 0.92)),
             },
             MenuHover = new[] {
-                FanousFill.Solid(C(0xE2F8FB, 0.18)),
+                FanousFill.Solid(C(0xE2F8FB, 0.06)),
             },
             MenuSelected = new[] {
                 FanousFill.Solid(C(0xE2F8FB, 0.12)),
@@ -2005,9 +1997,7 @@ namespace AlUmmahNow.Fanous
                 new FanousBoxShadow(true, 0, 1, 2, 0, C(0x031E24, 0.3)),
                 new FanousBoxShadow(false, 0, 0, 0, 1, C(0x031E24, 0.4)),
             },
-            Glow = new[] {
-                new FanousBoxShadow(false, 0, 0, 10, 0, C(0x5CC4D4, 0.8)),
-            },
+            Glow = new FanousBoxShadow[0],
             HandleEdge = new[] {
                 new FanousBoxShadow(false, 0, 0, 0, 1, C(0x083A45, 0.7)),
                 new FanousBoxShadow(false, 0, 2, 6, 0, C(0x031E24, 0.5)),
@@ -2065,7 +2055,7 @@ namespace AlUmmahNow.Fanous
                 OnErrorFill = C(0xFFFFFF),
                 Live = C(0xFFA037),
                 OnLive = C(0x290D06),
-                Accent = C(0xA85600),
+                Accent = C(0x7B3F00),
                 FocusRing = C(0x824825),
                 FocusGlow = C(0x824825),
                 VerifiedIcon = C(0x0F5A2C),
@@ -2155,9 +2145,9 @@ namespace AlUmmahNow.Fanous
                 FormFocusRing = C(0x824825),
                 FormError = C(0x930019),
                 FormSuccess = C(0x0F5A2C),
-                FormCheckOn = C(0xA85600),
+                FormCheckOn = C(0x7B3F00),
                 FormCheckMark = C(0xFDEEDB),
-                FormSwitchOn = C(0xA85600),
+                FormSwitchOn = C(0x7B3F00),
                 FormSwitchOff = C(0x83593A),
                 FormSwitchThumb = C(0xFDEEDB),
                 CardVideoBg = C(0xFDEEDB),
@@ -2170,7 +2160,7 @@ namespace AlUmmahNow.Fanous
                 TabsBg = C(0xFDEEDB),
                 TabsText = C(0x4F260F),
                 TabsActiveText = C(0x6D3412),
-                TabsIndicator = C(0xA85600),
+                TabsIndicator = C(0x7B3F00),
                 TabsBorder = C(0xDCA877),
                 SegmentBg = C(0xFFF7EC),
                 SegmentText = C(0x2E1206),
@@ -2198,7 +2188,7 @@ namespace AlUmmahNow.Fanous
                 BadgeStatusText = C(0xFFFFFF),
                 PlayerControl = C(0x2E1206),
                 PlayerControlBg = C(0xFDEEDB),
-                PlayerProgress = C(0xA85600),
+                PlayerProgress = C(0x7B3F00),
                 PlayerBuffered = C(0x83593A),
                 PlayerTrack = C(0xFFF7EC),
                 FooterBg = C(0xFDEEDB),
@@ -2736,7 +2726,7 @@ namespace AlUmmahNow.Fanous
                 }),
             },
             MenuHover = new[] {
-                FanousFill.Solid(C(0xFFB058, 0.2)),
+                FanousFill.Solid(C(0xFFB058, 0.08)),
             },
             MenuSelected = new[] {
                 FanousFill.Solid(C(0xFFB058, 0.24)),
@@ -3433,15 +3423,11 @@ namespace AlUmmahNow.Fanous
         private static FanousPlayerTokens FawaneesPlayer() => new FanousPlayerTokens
         {
             Bar = new[] {
-                FanousFill.Radial(false, FanousExtent.Radii, 0.45, 1.7, 0.5, 1.18, false, new[] {
-                    new FanousStop(C(0xF4AE3A, 0.32), 0),
-                    new FanousStop(C(0xF4AE3A, 0), 0.72),
-                }),
                 FanousFill.Linear(0, false, new[] {
-                    new FanousStop(C(0x050C14, 0.97), 0),
-                    new FanousStop(C(0x09151E, 0.88), 0.62),
-                    new FanousStop(C(0x09151E, 0.44), 0.82),
-                    new FanousStop(C(0x09151E, 0), 1),
+                    new FanousStop(C(0x000000, 0.82), 0),
+                    new FanousStop(C(0x000000, 0.72), 0.7),
+                    new FanousStop(C(0x000000, 0.62), 0.82),
+                    new FanousStop(C(0x000000, 0), 1),
                 }),
             },
             Track = new[] {
@@ -3479,7 +3465,7 @@ namespace AlUmmahNow.Fanous
                 }),
             },
             MenuHover = new[] {
-                FanousFill.Solid(C(0xFBC661, 0.16)),
+                FanousFill.Solid(C(0xFBC661, 0.07)),
             },
             MenuSelected = new[] {
                 FanousFill.Solid(C(0xFBC661, 0.2)),
@@ -3520,12 +3506,9 @@ namespace AlUmmahNow.Fanous
                 new FanousBoxShadow(true, 0, 1, 2, 0, C(0x000000, 0.3)),
                 new FanousBoxShadow(false, 0, 0, 0, 1, C(0x050C14, 0.5)),
             },
-            Glow = new[] {
-                new FanousBoxShadow(false, 0, 0, 14, 0, C(0xF4AE3A, 0.9)),
-            },
+            Glow = new FanousBoxShadow[0],
             HandleEdge = new[] {
                 new FanousBoxShadow(false, 0, 0, 0, 2, C(0x09151E)),
-                new FanousBoxShadow(false, 0, 0, 14, 0, C(0xF4AE3A, 0.9)),
             },
             TipEdge = new[] {
                 new FanousBoxShadow(false, 0, 4, 14, 0, C(0x050C14, 0.55)),
@@ -3535,11 +3518,10 @@ namespace AlUmmahNow.Fanous
                 new FanousBoxShadow(false, 0, 0, 46, -12, C(0xF4AE3A, 0.6)),
             },
             BigEdge = new[] {
-                new FanousBoxShadow(false, 0, 0, 0, 7, C(0xF4AE3A, 0.24)),
-                new FanousBoxShadow(false, 0, 0, 44, 0, C(0xF4AE3A, 0.72)),
+                new FanousBoxShadow(false, 0, 0, 0, 7, C(0x000000, 0.28)),
                 new FanousBoxShadow(false, 0, 8, 24, 0, C(0x050C14, 0.55)),
             },
-            BarPad = new FanousInsets(44, 12, 6, 12),
+            BarPad = new FanousInsets(20, 12, 6, 12),
             BarInset = 0,
             BarRadius = 0,
             Shape = -1,

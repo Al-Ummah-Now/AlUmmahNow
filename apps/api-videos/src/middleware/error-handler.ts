@@ -1,5 +1,9 @@
+import { DuplicateVideoBusy } from '../lib/duplicates/leases';
+import { apiError } from '../lib/api-error';
 import { Context } from 'hono';
+import { reportServerError, requestIdOf } from '@al-ummah/shared-types';
 import { logger } from '../lib/logger';
+import { markErrorLogged } from './logging';
 
 /**
  * Detect if we're running in development mode
@@ -11,8 +15,14 @@ import { logger } from '../lib/logger';
  */
 export function isDevelopmentMode(c: Context): boolean {
 	// Check 1: URL-based detection (wrangler dev runs on localhost)
-	const url = c.req.url;
-	if (url.includes('localhost') || url.includes('127.0.0.1')) {
+	// The parsed hostname, compared exactly: a path or query naming localhost must not count
+	let hostname = '';
+	try {
+		hostname = new URL(c.req.url).hostname;
+	} catch {
+		hostname = '';
+	}
+	if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]') {
 		return true;
 	}
 
@@ -140,19 +150,45 @@ export function getErrorStatusCode(error: any): number {
  * app.onError(errorHandler);
  */
 export function errorHandler(err: Error, c: Context) {
+	if (err instanceof DuplicateVideoBusy) return apiError(c, 409, 'job_in_progress');
 	const isDev = isDevelopmentMode(c);
 	const statusCode = getErrorStatusCode(err);
 
-	// Log the error
-	logger.error(`[ERROR HANDLER] ${err.name}: ${err.message}`, {
-		error: getErrorDetails(err),
-		statusCode,
-		method: c.req.method,
-		path: c.req.path,
-		isDevelopment: isDev,
-	});
+	// 5xx: one error line with the stack (the request summary then stays quiet).
+	// 4xx thrown as errors (not found, validation) are expected: debug only.
+	const context = { error: err, statusCode, method: c.req.method, path: c.req.path, ray: c.req.header('cf-ray') || undefined };
+	if (statusCode >= 500) {
+		logger.error(`[ERROR HANDLER] ${err.name}: ${err.message}`, context);
+		markErrorLogged(c);
+	} else {
+		logger.debug(`[ERROR HANDLER] ${err.name}: ${err.message}`, context);
+	}
 
-	// Format and return error response
-	const response = formatErrorResponse(err, isDev);
-	return c.json(response, statusCode as any);
+	// Transient errors (a lost write race, ConcurrentUpdateError) say when to retry
+	const retryAfter = (err as { retryAfterSeconds?: unknown })?.retryAfterSeconds;
+	if (typeof retryAfter === 'number' && retryAfter > 0) c.header('Retry-After', String(retryAfter));
+
+	// Server errors go to the admin Errors page; the client gets only a reference (X-Error-Ref)
+	let reference: string | undefined;
+	if (statusCode >= 500) {
+		let ctx: { waitUntil(p: Promise<unknown>): void } | undefined;
+		try {
+			ctx = c.executionCtx;
+		} catch {
+			ctx = undefined;
+		}
+		reference = reportServerError('api-videos', (c.env ?? {}) as never, ctx, err, {
+			route: c.req.path,
+			method: c.req.method,
+			status: statusCode,
+			requestId: requestIdOf(c.req.raw),
+		});
+		c.header('X-Error-Ref', reference);
+	}
+
+	// Format and return error response. A 5xx never carries the exception's text outside
+	// development: the envelope gives the person a catalogue message and the reference.
+	const formatted = formatErrorResponse(err, isDev);
+	const response = statusCode >= 500 && !isDev ? { ...formatted, error: 'Internal server error' } : formatted;
+	return c.json(reference ? { ...response, reference } : response, statusCode as any);
 }

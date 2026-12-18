@@ -1,4 +1,7 @@
-import type { Channel, CommunityPost, PostComment } from '@al-ummah/shared-types';
+import { can, channelRoleOf, localizedDisplayNames, resolveDisplayName, type Channel, type CommunityPost, type NameFields, type PostComment } from '@al-ummah/shared-types';
+import R2Repository from '../../lib/r2Repo';
+import { linkableUserHandle } from '../../lib/userHandles';
+import { channelNamesByIds } from '../../lib/channelNames';
 
 /**
  * Shared helpers for community post comment endpoints.
@@ -9,6 +12,7 @@ import type { Channel, CommunityPost, PostComment } from '@al-ummah/shared-types
  * - comments/{postId}/top-level/index.json                   top-level index (newest first)
  * - comments/{postId}/replies/{parentId}/{replyId}.json      reply
  * - comments/{postId}/replies/{parentId}/index.json          replies index (chronological)
+ * - comments/{postId}/reply-parents/{replyId}.json           { parentCommentId } of a reply
  * - comments/{postId}/pinned.json                            { commentId } of the pinned comment
  * - comment-likes/{postId}/{commentId}/{userId}.json         like record
  */
@@ -30,6 +34,19 @@ export function repliesIndexKey(postId: string, parentCommentId: string): string
   return `comments/${postId}/replies/${parentCommentId}/index.json`;
 }
 
+/** Where a reply's parent is recorded, so a reply is found without listing (SCALABILITY-AUDIT AV-16). */
+export function replyParentKey(postId: string, replyId: string): string {
+  return `comments/${postId}/reply-parents/${replyId}.json`;
+}
+
+/** Records a reply's parent (create-only: a reply's parent never changes). */
+export async function recordReplyParent(bucket: R2Bucket, postId: string, replyId: string, parentCommentId: string): Promise<void> {
+  await bucket.put(replyParentKey(postId, replyId), JSON.stringify({ parentCommentId }), {
+    httpMetadata: { contentType: 'application/json' },
+    onlyIf: { etagDoesNotMatch: '*' },
+  });
+}
+
 export function pinnedPointerKey(postId: string): string {
   return `comments/${postId}/pinned.json`;
 }
@@ -39,7 +56,10 @@ export function commentLikeKey(postId: string, commentId: string, userId: string
 }
 
 /**
- * Find a comment by ID, checking top-level comments first and then replies.
+ * Find a comment by ID: the top-level key, then the reply's parent pointer
+ * (two or three gets; SCALABILITY-AUDIT AV-16). Replies created before the
+ * pointers existed are found once by listing the post's replies (every page),
+ * and the pointer is written then, so the next lookup is direct.
  */
 export async function findPostComment(
   bucket: R2Bucket,
@@ -52,6 +72,16 @@ export async function findPostComment(
     return { comment: await topObj.json<PostComment>(), commentKey: topKey };
   }
 
+  const pointer = await bucket.get(replyParentKey(postId, commentId));
+  if (pointer) {
+    const { parentCommentId } = await pointer.json<{ parentCommentId?: string }>();
+    if (parentCommentId) {
+      const key = replyCommentKey(postId, parentCommentId, commentId);
+      const replyObj = await bucket.get(key);
+      return replyObj ? { comment: await replyObj.json<PostComment>(), commentKey: key } : { comment: null, commentKey: '' };
+    }
+  }
+
   let cursor: string | undefined;
   do {
     const listed = await bucket.list({ prefix: `comments/${postId}/replies/`, cursor });
@@ -59,6 +89,8 @@ export async function findPostComment(
     if (match) {
       const replyObj = await bucket.get(match.key);
       if (replyObj) {
+        const parentCommentId = match.key.slice(`comments/${postId}/replies/`.length).split('/')[0];
+        await recordReplyParent(bucket, postId, commentId, parentCommentId).catch(() => undefined);
         return { comment: await replyObj.json<PostComment>(), commentKey: match.key };
       }
     }
@@ -73,10 +105,11 @@ export type PostOwnerCheck =
   | { ok: false; status: 403 | 404; error: string };
 
 /**
- * Load a post and verify the user owns the channel the post belongs to.
- * Ownership is resolved from the channel object in the channels bucket.
+ * Load a post and verify the user may moderate its comments: the channel's
+ * owner, or a member whose channel role grants `comment.moderate` (owner,
+ * admin, moderator). Roles come from the channel record, never site roles.
  */
-export async function loadPostForChannelOwner(
+export async function loadPostForModeration(
   env: { community_posts: R2Bucket; channels: R2Bucket },
   postChannelId: string,
   postId: string,
@@ -94,11 +127,11 @@ export async function loadPostForChannelOwner(
   }
   const channel = await channelObj.json<Channel>();
 
-  if (channel.userId !== userId) {
+  if (!can(channelRoleOf(channel as never, userId), 'comment.moderate')) {
     return {
       ok: false,
       status: 403,
-      error: 'Only the channel owner can perform this action',
+      error: 'You may not moderate comments on this channel',
     };
   }
 
@@ -110,8 +143,16 @@ export async function loadPostForChannelOwner(
  * deleted comments without replies, masks deleted comments that still have
  * replies, and normalises status flags that older records may lack.
  */
-export function presentComment(comment: PostComment): PostComment | null {
+export function presentComment(comment: PostComment, viewerUserId?: string): PostComment | null {
   if (comment.isHidden) {
+    return null;
+  }
+  // Removed by the channel: gone for everyone, its author included (restorable from Studio, #771)
+  if (comment.removedBy === 'channel' && !comment.deletedAt) {
+    return null;
+  }
+  // Held (for review, or silently for a channel block): only its author sees it
+  if (comment.status === 'held' && !comment.deletedAt && (!viewerUserId || viewerUserId !== comment.userId)) {
     return null;
   }
 
@@ -120,8 +161,10 @@ export function presentComment(comment: PostComment): PostComment | null {
     return null;
   }
 
+  // Moderation bookkeeping stays server side; a held comment shows as a normal one to its author
+  const { status: _status, heldBy: _heldBy, removedBy: _removedBy, removedAt: _removedAt, removedByUserId: _removedByUserId, removedCount: _removedCount, moderation: _moderation, ...visible } = comment;
   const normalised: PostComment = {
-    ...comment,
+    ...visible,
     likes: comment.likes || 0,
     repliesCount: comment.repliesCount || 0,
     isPinned: Boolean(comment.isPinned),
@@ -139,6 +182,47 @@ export function presentComment(comment: PostComment): PostComment | null {
   }
 
   return normalised;
+}
+
+/**
+ * The author's current names on post comments, per language (#1610, #1618). `userDisplayName` is the
+ * stored copy from when the comment was written; this replaces it with the current default name and
+ * adds `userDisplayNameLocalized` (en, ar) so an Arabic page shows the Arabic name:
+ * - posted as a channel: the channel's names;
+ * - posted as a person (channelId is the user id, or none): their names by the display-name rule.
+ * A deleted comment keeps what it has, and so does an author that can't be read.
+ */
+export async function withAuthorNames(
+  env: { channels?: R2Bucket; profiles?: R2Bucket },
+  comments: PostComment[],
+): Promise<PostComment[]> {
+  const live = comments.filter((comment) => !comment.isDeleted && !comment.deletedAt);
+  const asPerson = (comment: PostComment) => !comment.channelId || comment.channelId === comment.userId;
+  const channelNames = await channelNamesByIds(env.channels, live.filter((comment) => !asPerson(comment)).map((comment) => comment.channelId));
+  const people = new Map<string, NameFields | null>();
+  if (env.profiles) {
+    const repo = new R2Repository<NameFields>(env.profiles);
+    await Promise.all([...new Set(live.filter(asPerson).map((comment) => comment.userId))].map(async (userId) => {
+      people.set(userId, await repo.getObject(userId).catch(() => null));
+    }));
+  }
+  return comments.map((comment) => {
+    if (!live.includes(comment)) return comment;
+    if (asPerson(comment)) {
+      const profile = people.get(comment.userId);
+      const name = profile ? resolveDisplayName(profile) : '';
+      if (!name) return comment;
+      const localized = localizedDisplayNames(profile);
+      return { ...comment, userDisplayName: name, ...(Object.keys(localized).length ? { userDisplayNameLocalized: localized } : {}) };
+    }
+    const named = channelNames.get(comment.channelId!);
+    if (!named) return comment;
+    return {
+      ...comment,
+      userDisplayName: named.channelName || comment.userDisplayName,
+      ...(named.channelNameLocalized ? { userDisplayNameLocalized: named.channelNameLocalized } : {}),
+    };
+  });
 }
 
 /**
@@ -168,4 +252,25 @@ export async function withViewerLikes(
 export async function getChannelObject(bucket: R2Bucket, channelId: string): Promise<R2ObjectBody | null> {
   if (!channelId) return null;
   return (await bucket.get(channelId)) ?? (await bucket.get(`${channelId}/channel.json`));
+}
+
+/**
+ * Adds `userHandle` (never stored) to comments the member posted as themselves (channelId is their
+ * user id), so their name and avatar link to their public profile. Each distinct author's profile is
+ * read once; a missing or unreadable profile just means no link.
+ */
+export async function withAuthorHandles<T extends PostComment>(profiles: R2Bucket | undefined, comments: T[]): Promise<T[]> {
+  if (!profiles) return comments;
+  const memberIds = [...new Set(comments.filter((cm) => cm.userId && cm.channelId === cm.userId && !cm.deletedAt).map((cm) => cm.userId))];
+  if (memberIds.length === 0) return comments;
+  const handles = new Map<string, string | undefined>();
+  await Promise.all(memberIds.map(async (uid) => {
+    const obj = await profiles.get(uid).catch(() => null);
+    const profile = obj ? ((await obj.json().catch(() => null)) as { handle?: string; adminDeletion?: unknown } | null) : null;
+    handles.set(uid, linkableUserHandle(profile));
+  }));
+  return comments.map((cm) => {
+    const handle = cm.channelId === cm.userId && !cm.deletedAt ? handles.get(cm.userId) : undefined;
+    return handle ? { ...cm, userHandle: handle } : cm;
+  });
 }

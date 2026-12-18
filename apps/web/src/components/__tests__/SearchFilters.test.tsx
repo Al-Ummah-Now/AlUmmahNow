@@ -3,8 +3,14 @@
  */
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SearchFilters } from '@/components/search/SearchFilters/index';
 import { SearchFilters as SearchFiltersType } from '@/lib/api/types';
+
+function renderWithQuery(ui: React.ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+}
 
 describe('SearchFilters', () => {
   const mockFilters: SearchFiltersType = {
@@ -23,7 +29,7 @@ describe('SearchFilters', () => {
   });
 
   it('should render filter toggle button', () => {
-    render(
+    renderWithQuery(
       <SearchFilters
         filters={mockFilters}
         onFiltersChange={mockOnFiltersChange}
@@ -38,7 +44,7 @@ describe('SearchFilters', () => {
   });
 
   it('should call onToggle when filter button is clicked', () => {
-    render(
+    renderWithQuery(
       <SearchFilters
         filters={mockFilters}
         onFiltersChange={mockOnFiltersChange}
@@ -62,7 +68,7 @@ describe('SearchFilters', () => {
       sortBy: 'date',
     };
 
-    render(
+    renderWithQuery(
       <SearchFilters
         filters={activeFilters}
         onFiltersChange={mockOnFiltersChange}
@@ -77,7 +83,7 @@ describe('SearchFilters', () => {
   });
 
   it('should not show active indicator when no filters are applied', () => {
-    render(
+    renderWithQuery(
       <SearchFilters
         filters={mockFilters}
         onFiltersChange={mockOnFiltersChange}
@@ -92,7 +98,7 @@ describe('SearchFilters', () => {
   });
 
   it('should show filter panel when isOpen is true', () => {
-    render(
+    renderWithQuery(
       <SearchFilters
         filters={mockFilters}
         onFiltersChange={mockOnFiltersChange}
@@ -104,11 +110,11 @@ describe('SearchFilters', () => {
     );
 
     // Filter panel should be visible with category options
-    expect(screen.getByText('All Categories')).toBeInTheDocument();
+    expect(screen.getAllByText('All Categories').length).toBeGreaterThan(0);
   });
 
   it('should hide filter panel when isOpen is false', () => {
-    render(
+    renderWithQuery(
       <SearchFilters
         filters={mockFilters}
         onFiltersChange={mockOnFiltersChange}
@@ -124,7 +130,7 @@ describe('SearchFilters', () => {
   });
 
   it('should call onFiltersChange when filter is updated', () => {
-    render(
+    const { container } = renderWithQuery(
       <SearchFilters
         filters={mockFilters}
         onFiltersChange={mockOnFiltersChange}
@@ -135,8 +141,8 @@ describe('SearchFilters', () => {
       />
     );
 
-    // Find all select elements
-    const selects = screen.getAllByRole('combobox');
+    // ThemedSelectField renders a native select alongside its menu trigger
+    const selects = container.querySelectorAll('select');
     const categorySelect = selects[0]; // First select is category
     fireEvent.change(categorySelect, { target: { value: 'islamic-lectures' } });
 
@@ -148,7 +154,7 @@ describe('SearchFilters', () => {
   });
 
   it('should call onApplyFilters when apply button is clicked', () => {
-    render(
+    renderWithQuery(
       <SearchFilters
         filters={mockFilters}
         onFiltersChange={mockOnFiltersChange}
@@ -166,7 +172,7 @@ describe('SearchFilters', () => {
   });
 
   it('should call onClearFilters when clear button is clicked', () => {
-    render(
+    renderWithQuery(
       <SearchFilters
         filters={mockFilters}
         onFiltersChange={mockOnFiltersChange}

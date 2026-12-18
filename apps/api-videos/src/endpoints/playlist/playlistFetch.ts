@@ -1,15 +1,96 @@
-import { Str } from "chanfana";
+import { Str } from "../../lib/chanfana-params";
+import { withPlayback } from '../../lib/media/playback';
+import type { ProviderVideo } from '../../lib/media/providers';
 import { z } from "zod";
 import { Playlist, Channel as BusinessChannel, ResponseError } from "../../lib/types";
 import R2Repository from "../../lib/r2Repo";
 import { OptionalAuthRoute, AppContext } from "../../base";
 import { transformVideoToView } from "../../lib/transformations";
-import { toPlaylistResponse, canViewPlaylist, canViewVideo, PlaylistType, VideoType } from "../../lib/playlists";
-import { resolvePlaylistCovers, type PlaylistCover } from "../../lib/playlistCovers";
+import { toPlaylistResponse, canOpenPlaylist, PlaylistType, VideoType } from "../../lib/playlists";
+import { resolvePlaylistCovers, resolveViewableVideoIds, type PlaylistCover, type VideoReadCache } from "../../lib/playlistCovers";
 import { logger } from "../../lib/logger";
+import { canManagePlaylist } from "../../lib/playlistBulk";
+import { videoViewer, visibleVideos } from "../../lib/videoViewer";
+import { isSystemPlaylist } from "../../lib/library";
+import { orderedPlaylist, refreshStoredOrder } from "../../lib/playlistOrder";
+import { waitUntilOf } from "../../lib/search/ownership";
+import { playlistSortOf } from "@al-ummah/shared-types";
+import { channelNameFields } from "../../lib/channelName";
+import { GONE_BODY, isPurged } from '../../lib/gone';
+import { privateAnswer } from '../../lib/private-answer';
+import { edgeCacheUrl, readEdgeCache, writeEdgeCache } from '../../lib/edge-cache';
 
 // Upper bound on videos resolved for a single playlist page
 const MAX_EXPANDED_VIDEOS = 200;
+
+/**
+ * An anonymous expanded playlist is reused on the edge this long (per colo, lib/edge-cache.ts), like
+ * the anonymous first page of GET /api/videos: its R2 reads (playlist, channel, every video) are most
+ * of the playlist page's time to first byte. Signed-in viewers (owners included) always read fresh,
+ * so an edit is seen at once by its author and by everyone else within the TTL. Only the R2 data is
+ * kept: the playback choice (R2 or Bunny, signing) still runs for each request.
+ */
+export const EXPANDED_PLAYLIST_TTL_SECONDS = 30;
+
+type PlaylistView = ReturnType<typeof transformVideoToView>;
+type PlaylistBody = ReturnType<typeof toPlaylistResponse> & {
+    channelName?: string;
+    channelNameLocalized?: Record<string, string>;
+    cover?: PlaylistCover;
+    videoItems?: PlaylistView[];
+};
+/** What the anonymous edge entry holds: the response before playback, and each item's view + R2 state */
+interface ExpandedEntry {
+    /** The playlist's dateModified when the entry was built: another version is a miss */
+    version: string;
+    body: PlaylistBody;
+    items: { view: PlaylistView; video: ProviderVideo }[];
+    hasOwnThumbnail: boolean;
+}
+
+/** Each item gets the one URL its player plays (lib/media/playback.ts), then the cover if the playlist has none */
+function playbackFields(video: VideoType): ExpandedEntry['items'][number]['video'] {
+    const v = video as VideoType & ProviderVideo;
+    return {
+        id: v.id,
+        userId: v.userId,
+        channelId: v.channelId,
+        uploadStatus: v.uploadStatus,
+        playUrl: v.playUrl,
+        thumbnailUrl: v.thumbnailUrl,
+        thumbnailType: v.thumbnailType,
+        thumbnailSource: v.thumbnailSource,
+        availableResolutions: v.availableResolutions,
+        bunnyLibraryId: v.bunnyLibraryId,
+        isPublic: v.isPublic,
+        isUnlisted: v.isUnlisted,
+        isDeleted: v.isDeleted,
+        isHidden: v.isHidden,
+        isDraft: v.isDraft,
+        markedForDeletion: v.markedForDeletion,
+        scheduledPublishStatus: v.scheduledPublishStatus,
+        premiereHold: v.premiereHold,
+        review: v.review && { status: v.review.status },
+        suspensionHolds: Array.isArray(v.suspensionHolds) && v.suspensionHolds.length ? [true] : undefined,
+        csamTakedown: !!v.csamTakedown,
+        r2: v.r2,
+        media: v.media,
+        mediaOverride: v.mediaOverride,
+        readyAt: v.readyAt,
+        playableAt: v.playableAt,
+        bunnyRemoved: v.bunnyRemoved,
+        audioTracks: v.audioTracks,
+        audioPackage: v.audioPackage,
+    } satisfies ProviderVideo & Record<keyof ProviderVideo, unknown>;
+}
+
+async function finishExpanded(env: never, entry: ExpandedEntry): Promise<PlaylistBody> {
+    const body: PlaylistBody = { ...entry.body };
+    body.videoItems = await Promise.all(entry.items.map(({ view, video }) => withPlayback(env, video, { ...view }, 'playlist')));
+    const first = entry.hasOwnThumbnail ? undefined : body.videoItems.find((video) => video.thumbnailUrl);
+    if (first?.thumbnailUrl) body.cover = { videoId: first.id, thumbnailUrl: first.thumbnailUrl };
+    return body;
+}
 
 export class PlaylistFetch extends OptionalAuthRoute {
     schema = {
@@ -72,52 +153,96 @@ export class PlaylistFetch extends OptionalAuthRoute {
         const repository = new R2Repository<PlaylistType>(c.env.playlists);
         const playlist = await repository.getObject(id);
 
-        // Deleted, hidden and other users' private playlists all look "not found"
-        if (!playlist || !canViewPlaylist(playlist, userId)) {
+        // Deleted, hidden and other users' private playlists all look "not found".
+        // A private channel playlist is also shown to the channel's playlist
+        // managers (owner, admins, editors: playlist.manage).
+        const visible = !!playlist && (canOpenPlaylist(playlist, userId)
+            || (!playlist.isDeleted && !playlist.isHidden && playlist.isPublic === false && !isSystemPlaylist(playlist) && await canManagePlaylist(c.env as never, playlist, userId)));
+        if (!playlist || !visible) {
+            // Purged (deleted, then removed for good): 410 (lib/gone.ts)
+            if (!playlist && await isPurged(c.env as never, 'playlist', id)) return c.json(GONE_BODY, 410);
             return c.json({ success: false, error: "Playlist not found" }, 404);
         }
 
-        const response: ReturnType<typeof toPlaylistResponse> & {
-            channelName?: string;
-            cover?: PlaylistCover;
-            videoItems?: ReturnType<typeof transformVideoToView>[];
-        } = toPlaylistResponse(playlist);
+        // Anonymous expanded reads (the playlist page's server render) may reuse the list built for this
+        // exact version of the playlist. The playlist is read and its visibility checked first, so a
+        // suspension, deletion or private switch applies at once; the cached videos are at most
+        // EXPANDED_PLAYLIST_TTL_SECONDS old (the video list cache's window).
+        // Its items' playUrls are signed for this request
+        if (includeVideos) privateAnswer(c);
+        const cacheUrl = !userId && includeVideos ? edgeCacheUrl(c.req.url, `playlist-expanded-v3/${encodeURIComponent(id)}`) : null;
+        const version = String(playlist.dateModified ?? playlist.dateCreated ?? '');
+        if (cacheUrl) {
+            const hit = await readEdgeCache<ExpandedEntry>(cacheUrl);
+            if (hit && hit.version === version) return finishExpanded(c.env as never, hit);
+        }
 
-        if (playlist.channelId) {
-            try {
-                const channelRepo = new R2Repository<z.infer<typeof BusinessChannel>>(c.env.channels);
-                const channel = await channelRepo.getObject(playlist.channelId);
-                response.channelName = channel?.name || "";
-            } catch (error) {
+        const response: PlaylistBody = toPlaylistResponse(playlist);
+
+        // A system playlist (Watch later) belongs to its user, not to a channel. Read alongside the
+        // order and the videos below, not before them: it is one R2 round trip off the critical path.
+        const channelRead = playlist.channelId && !isSystemPlaylist(playlist)
+            ? new R2Repository<z.infer<typeof BusinessChannel>>(c.env.channels).getObject(playlist.channelId).catch((error) => {
                 logger.warn("[PlaylistFetch] Failed to load channel", {
                     playlistId: id,
                     channelId: playlist.channelId,
                     error: error instanceof Error ? error.message : String(error),
                 });
-            }
-        }
+                return null;
+            })
+            : Promise.resolve(null);
+
+        // The playlist's order, applied before anything is cut (automatic
+        // orders sort from fresh video data; a changed order is stored back)
+        const ordered = await orderedPlaylist(c.env as never, playlist);
+        response.videos = ordered.ids;
+        Object.assign(response, playlistSortOf(playlist));
+        refreshStoredOrder(c.env as never, playlist, ordered.ids, ordered.videos, waitUntilOf(c as never));
 
         if (includeVideos) {
             const videoRepo = new R2Repository<VideoType>(c.env.videos);
-            const ids = (playlist.videos || []).slice(0, MAX_EXPANDED_VIDEOS);
-            const videos = await Promise.all(ids.map((videoId) => videoRepo.getObject(videoId)));
-            response.videoItems = videos
-                .filter((video): video is VideoType => !!video && canViewVideo(video, userId))
-                .map((video) => transformVideoToView(video));
-
-            logger.info("[PlaylistFetch] Expanded playlist videos", {
-                playlistId: id,
-                requested: ids.length,
-                returned: response.videoItems.length,
-            });
-
-            // The expanded list is already filtered for this viewer
-            const first = playlist.thumbnailUrl ? undefined : response.videoItems.find((video) => video.thumbnailUrl);
-            if (first?.thumbnailUrl) response.cover = { videoId: first.id, thumbnailUrl: first.thumbnailUrl };
-        } else {
-            const cover = (await resolvePlaylistCovers(c.env, [playlist], userId)).get(id);
-            if (cover) response.cover = cover;
+            const ids = ordered.ids.slice(0, MAX_EXPANDED_VIDEOS);
+            const tailIds = ordered.ids.slice(MAX_EXPANDED_VIDEOS);
+            const [videos, channel, viewableTail] = await Promise.all([
+                Promise.all(ids.map((videoId) => ordered.videos.get(videoId) ?? videoRepo.getObject(videoId))),
+                channelRead,
+                tailIds.length > 0 ? resolveViewableVideoIds(c.env, tailIds, userId) : Promise.resolve(new Set<string>()),
+            ]);
+            // Every language's name (lib/channelName.ts)
+            if (channel) Object.assign(response, channelNameFields(channel));
+            const sees = videoViewer({ channels: c.env.channels }, userId);
+            const visibleItems = (await visibleVideos(videos, (video) => video as never, sees))
+                .map((video) => ({ view: transformVideoToView(video), video: playbackFields(video) }));
+            const tailVisible = viewableTail ? tailIds.filter((vid) => viewableTail.has(vid)) : tailIds;
+            const visibleIds = [...visibleItems.map(({ view }) => view.id), ...tailVisible];
+            response.videos = visibleIds;
+            response.videosCount = visibleIds.length;
+            const entry: ExpandedEntry = {
+                version,
+                body: response,
+                items: visibleItems,
+                // The expanded list is already filtered for this viewer
+                hasOwnThumbnail: !!playlist.thumbnailUrl,
+            };
+            logger.debug("[PlaylistFetch] Expanded playlist videos", { playlistId: id, requested: ids.length, returned: entry.items.length });
+            // Stored before playback, so each later request still makes its own choice and signs its own URLs
+            if (cacheUrl) writeEdgeCache(cacheUrl, entry, EXPANDED_PLAYLIST_TTL_SECONDS, waitUntilOf(c as never));
+            return finishExpanded(c.env as never, entry);
         }
+
+        const videoCache: VideoReadCache = new Map([...ordered.videos].map(([vid, video]) => [vid, Promise.resolve(video)]));
+        const [channel, covers, viewable] = await Promise.all([
+            channelRead,
+            resolvePlaylistCovers(c.env, [{ ...playlist, videos: ordered.ids }], userId, videoCache),
+            resolveViewableVideoIds(c.env, ordered.ids, userId, videoCache),
+        ]);
+        if (channel) Object.assign(response, channelNameFields(channel));
+        if (viewable !== null) {
+            response.videos = ordered.ids.filter((vid) => viewable.has(vid));
+            response.videosCount = response.videos.length;
+        }
+        const cover = covers.get(id);
+        if (cover) response.cover = cover;
 
         return response;
     }

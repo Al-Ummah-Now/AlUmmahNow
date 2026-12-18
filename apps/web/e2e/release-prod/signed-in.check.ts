@@ -13,6 +13,23 @@ import { test, expect, type Page } from '@playwright/test';
 import { appendFileSync } from 'fs';
 import { randomBytes } from 'crypto';
 
+/**
+ * Starts sign-in from the videos header's solid Sign in button (the signed-out header has no
+ * account menu since the unified header, v2026.11.15.2). A click before React hydrates the form
+ * is dropped, so it is retried until the browser reaches Auth.
+ */
+async function headerSignIn(page: Page): Promise<void> {
+  const signIn = page.locator('[data-testid="header-sign-in"]:visible').first();
+  await expect(signIn).toBeVisible({ timeout: 30000 });
+  await expect(async () => {
+    if (!page.url().startsWith(H.auth)) await signIn.click({ timeout: 5000 });
+    await expect(page).toHaveURL((url) => url.href.startsWith(H.auth), { timeout: 10000 });
+  }).toPass({ timeout: 45000 });
+}
+
+/** A host as a literal inside a RegExp (its dots match only dots) */
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 const H = {
   web: 'https://videos.alummahnow.net',
   auth: 'https://auth.alummahnow.net',
@@ -44,43 +61,64 @@ async function resendCode(email: string, after: number): Promise<string> {
   throw new Error(`no verification email for ${email} in Resend`);
 }
 
+/**
+ * Submits auth's password form. The click must not own the cross-site redirect chain that
+ * follows (POST -> app callback -> code exchange -> app page): with the 15 s action timeout a
+ * slow chain right after a promote failed the release (v2026.11.11.3) with no way to tell where
+ * it stopped. The caller's toHaveURL waits for where it ends, and `chain()` says how it got there.
+ */
 async function password(page: Page) {
   await page.fill('input[name="email"]', EMAIL);
   await page.fill('input[name="password"]', PASSWORD);
-  await page.click('button[data-component="button"]');
+  await page.click('button[data-component="button"]:not([type="button"])', { noWaitAfter: true });
+}
+
+/** Every main-frame navigation request with its time since the test started (redirect hops included). */
+const navLog: string[] = [];
+const t0 = Date.now();
+const chain = () => navLog.slice(-12).join(' -> ');
+
+/** toHaveURL that reports the navigation chain (read when it fails) instead of only "timeout". */
+async function landsOn(page: Page, url: string, what: string, timeout = 30000) {
+  try {
+    await expect(page).toHaveURL(url, { timeout });
+  } catch (error) {
+    throw new Error(`${what}: did not reach ${url} (now ${page.url()}). Chain: ${chain()}\n${String(error).split('\n')[0]}`);
+  }
 }
 
 test('production: sign-up, sign-in on web, profile sign-in, admin refuses', async ({ page, context }) => {
   test.setTimeout(240000);
   const hops: string[] = [];
   page.on('framenavigated', (f) => f === page.mainFrame() && hops.push(f.url()));
+  page.on('request', (r) => {
+    if (!r.isNavigationRequest() || r.frame() !== page.mainFrame()) return;
+    const u = new URL(r.url());
+    navLog.push(`${((Date.now() - t0) / 1000).toFixed(1)}s ${r.method()} ${u.origin}${u.pathname}`);
+  });
 
   // Web: register through the real sign-in menu
   await page.goto(`${H.web}/en`);
-  await page.locator('button[aria-haspopup="menu"]').first().click();
-  await page.locator('[role="menu"] form button[type="submit"]').first().click();
-  await expect(page).toHaveURL(new RegExp(`^${H.auth}`), { timeout: 30000 });
+  await headerSignIn(page);
   await page.click('a:has-text("Register")');
   await page.fill('input[name="email"]', EMAIL);
   await page.fill('input[name="password"]', PASSWORD);
   await page.fill('input[name="repeat"]', PASSWORD);
   const sentAfter = Date.now();
-  await page.click('button[data-component="button"]');
+  await page.click('button[data-component="button"]:not([type="button"])');
   await expect(page.locator('input[name="code"]')).toBeVisible({ timeout: 20000 });
   await page.fill('input[name="code"]', await resendCode(EMAIL, sentAfter));
-  await page.click('button[data-component="button"]');
-  await expect(page).toHaveURL(new RegExp(`^${H.web}/en(/|\\?|$)`), { timeout: 30000 });
+  await page.click('button[data-component="button"]:not([type="button"])');
+  await expect(page).toHaveURL(new RegExp(`^${esc(H.web)}/en(/|\\?|$)`), { timeout: 30000 });
   const token = await page.evaluate(async () => (await (await fetch('/api/auth/token')).json()) as { accessToken?: string });
   expect(token.accessToken, 'web session has an access token').toBeTruthy();
 
   // Web: sign in again from a fresh session (password)
   await context.clearCookies();
   await page.goto(`${H.web}/en`);
-  await page.locator('button[aria-haspopup="menu"]').first().click();
-  await page.locator('[role="menu"] form button[type="submit"]').first().click();
-  await expect(page).toHaveURL(new RegExp(`^${H.auth}`), { timeout: 30000 });
+  await headerSignIn(page);
   await password(page);
-  await expect(page).toHaveURL(new RegExp(`^${H.web}/en(/|\\?|$)`), { timeout: 30000 });
+  await expect(page).toHaveURL(new RegExp(`^${esc(H.web)}/en(/|\\?|$)`), { timeout: 30000 });
 
   // Profile app (separate OAuth client)
   await context.clearCookies();
@@ -91,7 +129,7 @@ test('production: sign-up, sign-in on web, profile sign-in, admin refuses', asyn
   const landingSignIn = page.locator('#loggedOutView button:has-text("Sign In")').filter({ visible: true });
   await expect(landingSignIn.or(page.locator('input[name="email"]').filter({ visible: true })).first()).toBeVisible({ timeout: 30000 });
   if (await landingSignIn.isVisible()) await landingSignIn.click();
-  await expect(page).toHaveURL(new RegExp(`^${H.auth}`), { timeout: 30000 });
+  await expect(page).toHaveURL(new RegExp(`^${esc(H.auth)}`), { timeout: 30000 });
   await password(page);
   await expect(page.locator('#loggedInView')).toBeVisible({ timeout: 30000 });
   await expect(page.locator('#loggedInView')).toContainText(EMAIL);
@@ -99,11 +137,11 @@ test('production: sign-up, sign-in on web, profile sign-in, admin refuses', asyn
   // Admin-web: a user without the admin role is refused
   await context.clearCookies();
   await page.goto(`${H.adminWeb}/login`);
-  await expect(page).toHaveURL(new RegExp(`^${H.auth}`), { timeout: 30000 });
+  await expect(page).toHaveURL(new RegExp(`^${esc(H.auth)}`), { timeout: 30000 });
   await password(page);
-  await expect(page).toHaveURL(`${H.adminWeb}/access-denied`, { timeout: 30000 });
+  await landsOn(page, `${H.adminWeb}/access-denied`, 'admin-web sign-in of a non-admin', 45000);
   await page.goto(`${H.adminWeb}/dashboard`);
-  await expect(page).toHaveURL(`${H.adminWeb}/access-denied`, { timeout: 30000 });
+  await landsOn(page, `${H.adminWeb}/access-denied`, 'admin-web dashboard for a non-admin');
   expect((await context.cookies()).some((c) => c.name === 'admin_session')).toBe(false);
 
   const bad = hops.filter((u) => /[?&]error=|\/auth\/error\b/.test(u));

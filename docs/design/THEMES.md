@@ -4,18 +4,53 @@ A theme is a full skin for every Al Ummah Now app: a rebrand, a Ramadan or Eid e
 look to switch to. It changes look and assets only. Layout, features and content structure are the
 same in every theme.
 
-Status: spec, 2026-11-08. Lantern is the first theme and the one deployed.
+Status: spec, 2026-11-08; decisions updated 2026-11-12 to match the code. Lantern was the first theme;
+the site default is now Fawanees.
+
+> **Videos site, 2026-11-09:** the web themes are now theme packages (`docs/themes/README.md`):
+> `packages/theme-packages/themes/<id>/` compiles to the stylesheets the site imports, and the site
+> theme switches at runtime from the admin. The fanous-tokens themes below remain the source for
+> the native platforms; a test keeps the two equal.
+
+> **Fawanees, 2026-11-13 (owner-approved):** light mode is a warm off-white page (#f3eee5) with ivory
+> cards, ink text and gold only as accents (primary actions, the active marker, focus, links, hints);
+> depth comes from hairlines and warm shadows, never gradient backgrounds. Both modes show the lantern
+> street on every site (theme package `street`, shared module `packages/fanous-tokens/street`). Design
+> record: [FAWANEES-STREET.md](FAWANEES-STREET.md).
 
 ## Decisions
 
 | Topic | Decision |
 |---|---|
-| When a theme changes | With a deploy. One config value per app and environment: `ACTIVE_THEME`. |
+| When a theme changes | At runtime, no deploy. An admin picks the site theme on the videos admin's **Site theme** page (`admin-web` `/site-theme`, #492). It is stored as the `site.theme` setting (admin-api, D1 `site_settings`, audited in `site_settings_log`) and the web apps read it from `GET /public/site-theme`, so a change reaches visitors within about 30 s. The value is a built-in id or a custom theme package `<id>@<version>` made in the admin theme builder (#575; files in R2 `theme-packages`, metadata in D1, see [`docs/themes/README.md`](../themes/README.md)). Unset or invalid falls back to **Fawanees** (`DEFAULT_SITE_THEME` in `@al-ummah/shared-types`). A build-time `NEXT_PUBLIC_ACTIVE_THEME` pins one theme and is used only by demo and test builds. |
 | User choice of theme | None. No picker, no per-user preference, no profile sync. |
-| Date-based switching | None. An event theme goes live and comes down through a deploy. |
-| Light and dark | Every surface supports both, in every theme, unless listed under exceptions. Mode follows the system preference, and an existing toggle stays. |
-| What ships | Only the active theme's CSS and assets, resolved at build time. |
+| Date-based switching | None. An admin switches an event theme on and off on the Site theme page. |
+| Light and dark | Every surface supports both, in every theme, unless listed under exceptions. The control is **Light / Dark only, never "System"** (owner, 2026-11-13): a first visit follows the device (`prefers-color-scheme`) before paint; from the first click on, the visitor's last choice is remembered per device. A "system" saved by an older release is resolved once to the device's mode. See [Light / Dark](#light--dark) below. |
+| What ships | Every web app (`apps/web`, `apps/admin-web`) ships all four built-in themes (Lantern, Zujaj, Nahas, Fawanees) in one stylesheet, `apps/web/src/theme/site-themes.css`, generated from the built-in theme packages and scoped by `html[data-theme='<id>']`. The server renders the active id into `data-theme`; a custom package's compiled CSS is fetched and inlined. Native apps still build one theme from the fanous-tokens output (see below). |
 | Page code | Refers to semantic tokens and named slots, never to a theme's files. |
+
+## Light / Dark
+
+Owner decisions, 2026-11-13. Every app with a mode control:
+
+| Rule | How |
+|---|---|
+| No "System" option | The control is a Light / Dark toggle or two pressed-state buttons. |
+| First visit follows the device | Nothing saved: the page follows `prefers-color-scheme`, set before first paint (no flash). |
+| Remember the last choice | A click saves `light` or `dark` per device; the device setting no longer changes it. |
+| Old "system" values | Resolved once to the device's mode and saved as that (CMS: the old cookie is cleared, the device decides until the next click). |
+| Accessible | Named control (`aria-pressed`, or a link named for the mode it switches to), keyboard reachable, focus kept. |
+
+| App | Saved in | Before paint |
+|---|---|---|
+| Videos web | localStorage `theme` (next-themes; `defaultTheme="system"` is internal, no control offers it) | next-themes' script; `MODE_MIGRATE_SCRIPT` (`src/lib/theme/color-mode.ts`) resolves an old `system` first |
+| Videos admin | cookie `admin_theme` | `MODE_SCRIPT` (`src/lib/color-mode.ts`) |
+| www | localStorage `aun_mode` | `MODE_SCRIPT` (CSP hash, `src/lib/theme-mode.ts`) |
+| CMS | cookie `cms_mode` (server-rendered) | `MODE_SCRIPT` in `src/admin/ui/layout.tsx` |
+| Profile, auth, accounts admin | no control: profile and sign-in follow the device; the accounts admin is always dark | CSS only |
+
+Menus opened from any of these controls, and every other popup, stay inside the viewport
+(docs/design/NAV.md, "Menus never leave the screen").
 
 ## Theme model
 
@@ -35,8 +70,13 @@ themes/
 ```
 
 The shared scales stay global: spacing, type sizes, the motion scale, focus widths and TV metrics.
-`data-fanous-theme` keeps its current meaning, which is the **mode** (`light` or `dark`). There is no
-runtime attribute for the theme, because a build contains only one.
+`data-fanous-theme` keeps its current meaning, which is the **mode** (`light` or `dark`). On the web
+the theme is the `data-theme` attribute on `<html>`, because every build contains all themes.
+
+`registry.json`'s `default` (`fawanees`, the same as the site default) is the theme
+`fanous-tokens build` emits when neither `--theme` nor `ACTIVE_THEME` is given, and the theme the
+theme-packages base data (shared scales) is read from. It does not choose the site theme, which is
+the admin setting above.
 
 ### Parents and standalone themes
 
@@ -137,7 +177,11 @@ CI checks every part pair for contrast in every theme and mode, holds text on th
 buttons to 7:1, and applies the logo-hue rule to overrides. Part colours reach the web output today.
 Native outputs follow when those apps adopt them.
 
-## Build-time selection
+## Build-time selection (native apps)
+
+The web apps no longer select a theme at build time (see [Decisions](#decisions)); this section and
+the `ACTIVE_THEME` column below describe the native and cross-repo surfaces, and the original plan for
+the web ones.
 
 `fanous-tokens build --theme <id> --app <app> --out <dir>` validates the theme, resolves its chain and
 writes the flat output into a gitignored directory. Apps import from that directory. Every
@@ -148,8 +192,8 @@ release. The CI matrix overrides it with the `ACTIVE_THEME` environment variable
 
 | App | Repo | Stack | `ACTIVE_THEME` set in | Consumes tokens through | Light and dark today |
 |---|---|---|---|---|---|
-| Videos | AlUmmahNow `apps/web` | Next, OpenNext | `vars` in `wrangler.{qa,staging,production,preview}.jsonc` | prebuild output imported by `globals.css`, shadcn variables mapped to tokens | system default, toggle in the left navigation, `.dark` class |
-| Admin | AlUmmahNow `apps/admin-web` | Next, OpenNext | `vars` in `wrangler.{qa,production}.jsonc` | same as Videos | `admin_theme` cookie, `data-theme`, system fallback |
+| Videos | AlUmmahNow `apps/web` | Next, OpenNext | `vars` in `wrangler.{qa,staging,production,preview}.jsonc` | prebuild output imported by `globals.css`, shadcn variables mapped to tokens | device on first visit, then the drawer's Light / Dark toggle (next-themes localStorage `theme`), `.dark` class |
+| Admin | AlUmmahNow `apps/admin-web` | Next, OpenNext | `vars` in `wrangler.{qa,production}.jsonc` | same as Videos | device on first visit, then Light / Dark buttons in the nav (`admin_theme` cookie), `data-color-mode` + `.dark` |
 | Auth | AlUmmahNowAuth `apps/auth` | Worker, openauth | `vars` in `wrangler.{qa,}.json` | generated module passed to the openauth `theme`, and to `src/ui` and `email-templates.ts` | openauth light and dark. Custom pages have no mode handling. |
 | Profile | AlUmmahNowAuth `apps/profile` | Worker, HTML strings | `vars` in `wrangler.{qa,}.json` | generated CSS module | no mode handling found |
 | Auth admin | AlUmmahNowAuth `apps/admin` | React Router, Tailwind | `vars` in `wrangler.{qa,}.json`, read by the prebuild | prebuild CSS | no mode handling found |
@@ -273,22 +317,24 @@ and nightly on `main`.
 
 ## Runbooks
 
-**Start an event theme**
+**Start an event theme (web)**
 
-1. Add the theme with `extends` set to the theme it layers on, and merge it once the matrix is green.
+1. Make the theme in the admin theme builder (or add a built-in package and merge it once CI is green), and publish it.
 2. Get owner approval of the before and after screenshots.
-3. Change `ACTIVE_THEME` for QA, deploy and check it.
-4. Change `ACTIVE_THEME` for production and ship it through the normal tag release.
+3. Pick it on the QA admin's Site theme page and check it.
+4. Pick it on the production admin's Site theme page. No deploy or release is needed.
 
-**End an event theme**
+**End an event theme (web)**
 
-1. Set `ACTIVE_THEME` back to its previous value and ship through the normal tag release.
-2. Keep the theme registered for next year, so CI goes on proving it builds.
+1. Pick the previous theme on the Site theme page.
+2. Keep the theme for next year.
+
+Native apps still change theme through their `ACTIVE_THEME`-style build setting and an app release.
 
 Purge the CDN for the favicon, the manifest and the OG image after either change. Social networks cache
 share images on their own schedule, so an old image can linger there.
 
-**QA and production show whatever their config says.** Neither moves to a new theme without owner
+**QA and production show whatever their Site theme setting says.** Neither moves to a new theme without owner
 approval of the screenshots.
 
 ## Delivery order

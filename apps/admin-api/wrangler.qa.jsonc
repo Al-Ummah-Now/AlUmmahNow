@@ -1,21 +1,41 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "al-ummah-admin-api-qa",
+  // Served on its own hostnames only (custom domains)
+  "workers_dev": false,
+  "preview_urls": false,
   "main": "src/index.ts",
   "compatibility_date": "2024-09-01",
   "compatibility_flags": ["nodejs_compat"],
-
   "d1_databases": [
     {
       "binding": "REPORTS_DB",
       "database_name": "al-ummah-now-reports-qa",
-      "database_id": "eed66c4a-af26-4e07-9f9a-36f1e4ada555",
+      "database_id": "b00c1a91-4351-48ff-b9f0-2dc75a7928bc",
       "migrations_dir": "migrations"
+    },
+    {
+      // Search index (read only; migrations in apps/api-videos): section index rebuild (SCALABILITY-AUDIT AA-4)
+      "binding": "SEARCH_DB",
+      "database_name": "al-ummah-now-search-qa",
+      "database_id": "170ebcdf-7304-4495-be30-4900b66d2892"
+    },
+    {
+      // Platform analytics rollups (migrations in apps/cost-monitor)
+      "binding": "COSTS_DB",
+      "database_name": "al-ummah-now-costs-qa",
+      "database_id": "e7a54c33-2f1b-4125-8d0b-30db4ea47ecf"
+    },
+    {
+      // Public status page incidents (migrations in apps/status)
+      "binding": "STATUS_DB",
+      "database_name": "al-ummah-now-status-qa",
+      "database_id": "bf38ded1-f547-4750-9939-01686111b9f7"
     }
   ],
 
   // Token revocation list written by the auth worker (#437)
-	"kv_namespaces": [{ "binding": "TOKEN_REVOCATIONS", "id": "e6e662fc9cd9420797ddfa8060eb6956" }],
+	"kv_namespaces": [ { "binding": "APP_CONFIG", "id": "9bed83e154874d68a20edf4b36ac6fdf" },{ "binding": "TOKEN_REVOCATIONS", "id": "d38fca051cbe4bbc9b0601dbade72ec0" }],
 	"r2_buckets": [
     {
       "binding": "videos",
@@ -38,8 +58,26 @@
       "bucket_name": "global-settings-qa"
     },
     {
+      "binding": "REVIEW_MEDIA",
+      "bucket_name": "al-ummah-now-media-private-qa"
+    },
+    {
       "binding": "community_posts",
       "bucket_name": "community-posts-qa"
+    },
+    {
+      "binding": "theme_packages",
+      "bucket_name": "theme-packages-qa"
+    },
+    {
+      // Private source maps (deploy.yml uploads them for QA builds)
+      "binding": "SOURCEMAPS",
+      "bucket_name": "al-ummah-now-sourcemaps-qa"
+    },
+    {
+      // Opt-in scrubbed diagnostic log bundles (30-day R2 expiry)
+      "binding": "DIAGNOSTICS",
+      "bucket_name": "al-ummah-now-diagnostics-qa"
     }
   ],
 
@@ -48,24 +86,130 @@
       {
         "binding": "queue",
         "queue": "al-ummah-now-videos-qa"
+      },
+      // Contact us mail jobs (lib/contact-mail-queue.ts), consumed below
+      { "binding": "CONTACT_MAIL_QUEUE", "queue": "al-ummah-now-contact-mail-qa" },
+      // Status page subscriptions: confirmation mail, incident fan-out and deliveries (lib/status-notify.ts), consumed below
+      { "binding": "STATUS_NOTIFY_QUEUE", "queue": "al-ummah-now-status-notify-qa" },
+      // cost-monitor jobs: the Errors page "Run again" of a failed cost job (COST-1)
+      { "binding": "COST_JOBS_QUEUE", "queue": "al-ummah-cost-jobs-qa" },
+      // Final mail failures → platform DLQ (processor stores them in dead_letters)
+      { "binding": "ERRORS_DLQ", "queue": "al-ummah-now-dlq-qa" },
+      // Requests to auth: sends, answers and status reads, with retries (src/lib/authModerationQueue.ts)
+      { "binding": "AUTH_REQUESTS_QUEUE", "queue": "auth-moderation-requests-qa" },
+      { "binding": "RELEASE_NOTES_QUEUE", "queue": "al-ummah-now-release-notes-qa" },
+      // The jobs dashboard (docs/admin/JOBS-DASHBOARD.md): its own reads, actions and daily sweep, consumed below
+      { "binding": "JOBS_QUEUE", "queue": "al-ummah-now-jobs-qa" },
+      {
+        // Error ingest (endpoints/errors/ErrorsIngest.ts): /internal/errors enqueues, this Worker writes D1
+        "binding": "ERRORS_QUEUE",
+        "queue": "al-ummah-now-errors-qa"
+      },
+      // Short/video format backfill runs on api-videos' processing-check queue (apps/api-videos/src/lib/video-format/job.ts)
+      { "binding": "PROCESSING_CHECK_QUEUE", "queue": "al-ummah-now-processing-check-qa" }
+    ],
+    "consumers": [
+      {
+        // Retries back off in code (msg.retry delaySeconds); keep max_retries = MAX_ATTEMPTS - 1
+        "queue": "al-ummah-now-contact-mail-qa",
+        "max_batch_size": 10,
+        "max_batch_timeout": 5,
+        "max_retries": 5,
+        "dead_letter_queue": "al-ummah-now-dlq-qa"
+      },
+      {
+        // Retries back off in code (lib/status-notify.ts backoffSeconds); keep max_retries = STATUS_MAX_ATTEMPTS - 1
+        "queue": "al-ummah-now-status-notify-qa",
+        "max_batch_size": 10,
+        "max_batch_timeout": 5,
+        "max_retries": 5,
+        "dead_letter_queue": "al-ummah-now-dlq-qa"
+      },
+      { "queue": "auth-moderation-requests-qa", "max_batch_size": 10, "max_batch_timeout": 5, "max_retries": 6, "retry_delay": 30, "dead_letter_queue": "auth-moderation-requests-dlq-qa" },
+      { "queue": "auth-moderation-requests-dlq-qa", "max_batch_size": 10, "max_batch_timeout": 5, "max_retries": 3 },
+      { "queue": "al-ummah-now-release-notes-qa", "max_batch_size": 1, "max_batch_timeout": 1, "max_retries": 4, "dead_letter_queue": "al-ummah-now-release-notes-dlq-qa" },
+      { "queue": "al-ummah-now-release-notes-dlq-qa", "max_batch_size": 1, "max_batch_timeout": 1 },
+      // One delivery at a time: changes of jobs are applied in order (lib/jobs-dashboard/queue.ts)
+      { "queue": "al-ummah-now-jobs-qa", "max_batch_size": 50, "max_batch_timeout": 1, "max_retries": 5, "max_concurrency": 1, "dead_letter_queue": "al-ummah-now-jobs-dlq-qa" },
+      { "queue": "al-ummah-now-jobs-dlq-qa", "max_batch_size": 10, "max_batch_timeout": 5, "max_retries": 10 },
+      {
+        "queue": "al-ummah-now-errors-qa",
+        "max_batch_size": 10,
+        "max_batch_timeout": 5,
+        "max_retries": 5,
+        "dead_letter_queue": "al-ummah-now-errors-dlq-qa"
+      },
+      {
+        // Batches that failed 5 times: retried every 15 minutes, no DLQ of its own
+        "queue": "al-ummah-now-errors-dlq-qa",
+        "max_batch_size": 10,
+        "max_batch_timeout": 30,
+        "max_retries": 10
       }
     ]
   },
+  // Guest content reports per network, before anything else (POST /internal/guest-reports)
+  "ratelimits": [{ "name": "GUEST_REPORT_LIMITER", "namespace_id": "2363", "simple": { "limit": 10, "period": 60 } }],
+  // Every 5 minutes: status reads of open requests to auth; 03:17 UTC: error data retention
+  "triggers": { "crons": ["*/5 * * * *", "17 3 * * *"] },
+  // Private source maps uploaded by the release (lib/sourcemaps.ts) are in r2_buckets as SOURCEMAPS.
+  // VIDEOS: api-videos owns the content data: /internal/* (processing health, content management)
+  // PROCESSOR, SCHEDULER: Retry actions on the Errors page (lib/errors-actions.ts): dead letters, failed scheduled publishes
+  "services": [
+    { "binding": "VIDEOS", "service": "videos-qa" },
+    { "binding": "PROCESSOR", "service": "al-ummah-now-processor-qa" },
+    { "binding": "SCHEDULER", "service": "al-ummah-scheduler-qa" }
+  ],
 
   "vars": {
+
+    // Pre-publication video review (wiki AUN-VIDEO-REVIEW): production only, never QA
+
+    "VIDEO_REVIEW_ALLOWED": "false",
     "ENVIRONMENT": "qa",
-    "LOG_LEVEL": "debug",
+    // Creator support's test collector and test rail exist here (Features page precondition; wiki AUN-MEMBERS); never production or stage
+    "SUPPORT_TEST_PROVIDERS": "1",
+    // Bot protection (lib/bot-guard.ts): Turnstile on Contact us; off | monitor | enforce
+    "TURNSTILE_MODE": "enforce",
+    "TURNSTILE_SITE_KEY": "1x00000000000000000000AA",
+    // Abuse panel (/api/abuse): Analytics Engine SQL API account
+    "CLOUDFLARE_ACCOUNT_ID": "a07e4399d69a72b0953f1c71eee97359",
+    // Payments credentials are written here from the admin (lib/billing-secrets.ts)
+    "PAYMENTS_SECRETS_STORE_ID": "985716794e4f441c9fea0474e9601aa1",
+    // Logging policy (docs/operations/logging.md): warn on production, stage and QA (only warnings, errors, slow requests); debug locally
+    "LOG_LEVEL": "warn",
     "WEBSOCKET_URL": "https://realtime.qa.alummahnow.net",
     "Issuer": "https://auth.qa.alummahnow.net",
-    // Shown in admin when D1 has no cap; keep equal to the processor's value
-    "AI_MODERATION_DAILY_NEURON_CAP": "10000"
+    // Moderation requests to auth: this app's auth client (secret: worker secret
+    // AUTH_MODERATION_CLIENT_SECRET) and the admin web for evidence links
+    "AUTH_MODERATION_CLIENT_ID": "d7464de8-363d-4fc1-b1af-7c71653f0afc",
+    "ADMIN_WEB_URL": "https://admin.qa.alummahnow.net",
+    // Newsletter (lib/newsletter.ts): www origin of the confirm and unsubscribe links
+    "NEWSLETTER_SITE_URL": "https://www.qa.alummahnow.net"
   },
 
+  // Abuse counters (Turnstile outcomes on Contact us, rate-limit hits; no personal data)
+
+  "analytics_engine_datasets": [{ "binding": "ABUSE_EVENTS", "dataset": "al_ummah_now_abuse_qa" }],
+
   "secrets_store_secrets": [
+
+    { "binding": "TURNSTILE_SECRET", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "turnstile-secret-test" },
+
+    // Account Analytics Read (shared with apps/cost-monitor): the Abuse panel reads Analytics Engine
+
+    { "binding": "CF_ANALYTICS_TOKEN", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "media-cdn-api-token" },
+    { "binding": "CF_TOKEN_MANAGER", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "cloudflare-token-manager" },
+    { "binding": "SITES_SAAS_TOKEN", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "sites-saas-token" },
     {
       "binding": "INTERNAL_API_KEY",
-      "store_id": "f8eddc9944d041919ed8dc7d08d32308",
+      "store_id": "985716794e4f441c9fea0474e9601aa1",
       "secret_name": "internal-api-key-qa"
+    },
+    {
+      "binding": "RESEND_API_KEY",
+      "store_id": "985716794e4f441c9fea0474e9601aa1",
+      "secret_name": "RESEND_API_KEY"
     }
   ],
 
@@ -73,11 +217,13 @@
 
     "enabled": true,
 
-    // Workers Logs bills per line: log 10% of invocations (sampling drops errors too)
+    // Workers Logs bills per line (docs/operations/logging.md): keep every invocation
+    // (head sampling would drop errors too), no automatic per-invocation log, and
+    // LOG_LEVEL warn below, so only warnings, errors and slow requests are written
 
-    "head_sampling_rate": 0.1,
+    "head_sampling_rate": 1,
 
-    "logs": { "enabled": true, "head_sampling_rate": 0.1 }
+    "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": false }
 
   },
 

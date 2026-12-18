@@ -21,11 +21,15 @@
  *                          whose codes come from the auth server's E2E sink, needs E2E_CODE_SINK_SECRET)
  *   SEED_MODE              "apply" (default) or "check" (read-only: logins, D1 lookups, API reads)
  *   SEED_SKIP_ROLES        "true" to skip the D1 role assignment
+ *   SEED_REPLACE_TITLES    apply only: seed video titles (separated by "|") to delete permanently and upload
+ *                          again even though they look fine, e.g. when their media was deleted behind the
+ *                          record and a CDN edge still serves cached copies, so the 404 check cannot see it
  *   SEED_STRICT            "true" to fail the run on soft failures too
  *   SEED_MEDIA_DIR         where generated mp4s are cached (default: $TMPDIR/seed-qa-media)
  *   SEED_PROCESSING_TIMEOUT_SECONDS  max wait for Bunny encoding (default 900)
  *   OPENAUTH_URL / WEB_APP_URL / API_URL / OPENAUTH_CLIENT_ID  target environment (defaults: QA)
  *   D1_DATABASE_NAME / D1_DATABASE_ID  OpenAuth D1 database (defaults: QA)
+ *   SEARCH_D1_DATABASE_NAME / SEARCH_D1_DATABASE_ID  videos search D1 (creator tiers; defaults: QA)
  *   WRANGLER_BIN           wrangler executable (default: npx --yes wrangler)
  */
 
@@ -36,7 +40,8 @@ import * as path from 'path';
 import { ResendTestClient } from '../test-utils/resend-client';
 import { readSinkCode, SINK_DOMAIN } from '../test-utils/code-sink';
 import { ApiClient, ApiError } from './seed-api';
-import { loginWithPassword, registerAccount, decodeJwtPayload, type AuthConfig, type SessionTokens } from './seed-auth';
+import { EmailTakenError, loginWithPassword, registerAccount, resetPassword, decodeJwtPayload, warmSignIn, type AuthConfig, type SessionTokens } from './seed-auth';
+import { passwordResetRefusal } from './seed-reset-guard';
 import {
   SEED_ACCOUNTS,
   SEED_EMAIL_DOMAIN,
@@ -45,6 +50,7 @@ import {
   COMMUNITY_TEXT_POST,
   COMMUNITY_POLL,
   VIEWER_COMMENTS,
+  FORMER_COMMUNITY_POSTS,
   VIEWER_LIKED_VIDEO_SLUG,
   VIEWER_WATCHED_VIDEO_SLUG,
   SAMPLE_WEBVTT_EN,
@@ -63,6 +69,7 @@ import { seedLogger as log, maskSecret } from './seed-logger';
 // ---------------------------------------------------------------------------
 
 const MODE = (process.env.SEED_MODE || 'apply').toLowerCase() === 'check' ? 'check' : 'apply';
+const REPLACE_TITLES = new Set((process.env.SEED_REPLACE_TITLES || '').split('|').map((t) => t.trim()).filter(Boolean));
 const STRICT = process.env.SEED_STRICT === 'true';
 const SKIP_ROLES = process.env.SEED_SKIP_ROLES === 'true';
 const PASSWORD = process.env.QA_SEED_PASSWORD || '';
@@ -78,7 +85,9 @@ const authConfig: AuthConfig = {
 };
 const API_URL = (process.env.API_URL || 'https://videos.api.qa.alummahnow.net').replace(/\/$/, '');
 const D1_NAME = process.env.D1_DATABASE_NAME || 'al-ummah-now-d1-qa';
-const D1_ID = process.env.D1_DATABASE_ID || '28590f3c-dd92-4c26-a803-d73a9bbe2b58';
+const D1_ID = process.env.D1_DATABASE_ID || '1773bd02-84a8-4e07-9c6f-ebdf1f573afa';
+const SEARCH_D1_NAME = process.env.SEARCH_D1_DATABASE_NAME || 'al-ummah-now-search-qa';
+const SEARCH_D1_ID = process.env.SEARCH_D1_DATABASE_ID || '170ebcdf-7304-4495-be30-4900b66d2892';
 
 const api = new ApiClient(API_URL);
 
@@ -86,7 +95,7 @@ const api = new ApiClient(API_URL);
 // Summary bookkeeping
 // ---------------------------------------------------------------------------
 
-type Status = 'created' | 'exists' | 'updated' | 'skipped' | 'missing' | 'failed-soft' | 'failed';
+type Status = 'created' | 'exists' | 'password reset' | 'updated' | 'skipped' | 'missing' | 'failed-soft' | 'failed';
 
 interface SummaryRow {
   area: string;
@@ -146,10 +155,12 @@ interface VideoRecord {
   tags?: string[];
   language?: string;
   duration?: number;
+  /** As the list serves it (signed when the CDN needs it) */
+  thumbnailUrl?: string;
   scheduledPublishStatus?: string;
   scheduledPublishDate?: string;
   likes?: Array<{ channelId?: string; userId?: string }>;
-  comments?: Array<{ text?: string; channelId?: string }>;
+  comments?: Array<{ id?: string; text?: string; channelId?: string }>;
 }
 
 interface PlaylistRecord {
@@ -217,9 +228,24 @@ async function ensureAccounts(browser: Browser): Promise<Sessions> {
       );
     }
     log.info('Login rejected; registering account', { email: account.email });
-    const session = await registerAccount(browser, authConfig, account.email, PASSWORD, readCode);
+    let session: SessionTokens;
+    try {
+      session = await registerAccount(browser, authConfig, account.email, PASSWORD, readCode);
+      record('account', account.email, 'created', `userId=${session.userId}`);
+    } catch (error) {
+      if (!(error instanceof EmailTakenError)) throw error;
+      // The account exists with another password (rotated seed secret): reset it,
+      // keeping its id and roles. Only the seed's own sink accounts on QA/stage.
+      const refusal = passwordResetRefusal(authConfig.issuerUrl, account.email, SEED_ACCOUNTS.map((a) => a.email));
+      if (refusal) throw new Error(`${account.email} exists with another password and cannot be reset: ${refusal}`);
+      log.info('Account exists with another password; resetting it through forgot-password', { email: account.email });
+      await resetPassword(browser, authConfig, account.email, PASSWORD, readCode);
+      const relogin = await loginWithPassword(browser, authConfig, account.email, PASSWORD);
+      if (!relogin.ok) throw new Error(`Login for ${account.email} still fails after the password reset: ${relogin.message}`);
+      session = relogin.session;
+      record('account', account.email, 'password reset', `userId=${session.userId}`);
+    }
     sessions.set(account.key, session);
-    record('account', account.email, 'created', `userId=${session.userId}`);
     await sleep(2000);
   }
   log.groupEnd();
@@ -295,6 +321,32 @@ async function ensureProfiles(sessions: Sessions): Promise<void> {
   log.groupEnd();
 }
 
+/** Public profiles (Story 29.5): the accounts with `publicProfile` get their @handle and toggles. */
+async function ensurePublicProfiles(sessions: Sessions): Promise<void> {
+  log.group('Public profiles');
+  for (const account of SEED_ACCOUNTS) {
+    const session = sessions.get(account.key);
+    if (!session || !account.publicProfile) continue;
+    const want = account.publicProfile;
+    const res = await api.get<{ result?: { profile?: { handle?: string; publicProfile?: Record<string, boolean> } } }>('/api/profile', { token: session.accessToken, allowStatus: [404] });
+    const current = res.status === 404 ? undefined : res.data?.result?.profile;
+    const same = current?.handle === want.handle
+      && current?.publicProfile?.showSubscriptions === want.showSubscriptions
+      && current?.publicProfile?.showPlaylists === want.showPlaylists;
+    if (same) {
+      record('public-profile', `${account.email} @${want.handle}`, 'exists');
+      continue;
+    }
+    if (MODE === 'check') {
+      record('public-profile', `${account.email} @${want.handle}`, 'missing');
+      continue;
+    }
+    await api.put('/api/profile/public', want, { token: session.accessToken });
+    record('public-profile', `${account.email} @${want.handle}`, current?.handle ? 'updated' : 'created');
+  }
+  log.groupEnd();
+}
+
 function profileInput(account: SeedAccount) {
   return {
     email: account.email,
@@ -320,12 +372,41 @@ async function listOwnChannels(session: SessionTokens): Promise<ChannelRecord[]>
 async function ensureChannel(
   session: SessionTokens,
   existing: ChannelRecord[],
-  def: { name: string; nameAr: string; description: string; descriptionAr: string; isMain: boolean },
+  def: { name: string; nameAr: string; description: string; descriptionAr: string; isMain: boolean; formerNames?: readonly string[] },
 ): Promise<ChannelRecord | undefined> {
+  if (MODE !== 'check') {
+    const accessRes = await api
+      .get<{ result?: { termsVersion?: string } }>('/api/me/creator', { token: session.accessToken })
+      .catch(() => null);
+    const termsVersion = accessRes?.data?.result?.termsVersion;
+    if (termsVersion) {
+      await api.post('/api/me/creator/terms', { version: termsVersion }, { token: session.accessToken, allowStatus: [404] });
+    }
+  }
   const found = existing.find((c) => c.name === def.name);
   if (found) {
     record('channel', def.name, 'exists', `id=${found.id}`);
     return found;
+  }
+  // Seeded under an earlier name: rename it in place, so its videos, playlist and subscribers stay with it
+  const former = existing.find((c) => def.formerNames?.includes(c.name));
+  if (former) {
+    if (MODE === 'check') {
+      record('channel', def.name, 'missing', `still named "${former.name}" id=${former.id}`);
+      return former;
+    }
+    await api.put(
+      `/api/channels/${former.id}`,
+      {
+        name: def.name,
+        nameLocalized: { en: def.name, ar: def.nameAr },
+        description: def.description,
+        descriptionLocalized: { en: def.description, ar: def.descriptionAr },
+      },
+      { token: session.accessToken, channelId: former.id },
+    );
+    record('channel', def.name, 'updated', `renamed from "${former.name}" id=${former.id}`);
+    return { ...former, name: def.name };
   }
   if (MODE === 'check') {
     record('channel', def.name, 'missing');
@@ -364,6 +445,43 @@ async function getUploadStatus(session: SessionTokens, video: { id: string; chan
   return res.data.result?.status || 'unknown';
 }
 
+/**
+ * A ready seed video whose served media is gone (404/410): deleted behind the record's back, so the
+ * record still says ready (2026-12-06: a stale deployment's test-library purge deleted the stage
+ * seed's Bunny copies; lists kept serving their 404 thumbnails and the release's thumbnail check
+ * failed). Checked: the owner's served thumbnail and the first picker frame (Bunny's thumbnail_1,
+ * which every ready Bunny copy has). Undefined when it cannot tell (no URL, network error, other
+ * status): never replace on a guess.
+ */
+async function servedMediaGone(session: SessionTokens, video: VideoRecord): Promise<string | undefined> {
+  let detail: { thumbnailUrl?: string; thumbnailChoices?: string[] } | undefined;
+  try {
+    const res = await api.get<{ thumbnailUrl?: string; thumbnailChoices?: string[] }>(`/api/videos/${encodeURIComponent(video.id)}?for=edit`, {
+      token: session.accessToken,
+      channelId: video.channelId,
+      allowStatus: [404],
+    });
+    detail = res.status === 404 ? undefined : res.data;
+  } catch {
+    detail = undefined;
+  }
+  const urls: [string, string | undefined][] = [
+    ['thumbnail', detail?.thumbnailUrl ?? video.thumbnailUrl],
+    ['first picker frame', detail?.thumbnailChoices?.[0]],
+  ];
+  for (const [what, url] of urls) {
+    if (!url || !/^https:\/\//.test(url)) continue;
+    try {
+      const res = await fetch(url, { method: 'GET', headers: { Range: 'bytes=0-0' }, signal: AbortSignal.timeout(15_000) });
+      await res.body?.cancel().catch(() => undefined);
+      if (res.status === 404 || res.status === 410) return `served ${what} answers HTTP ${res.status}`;
+    } catch {
+      // Cannot tell: keep
+    }
+  }
+  return undefined;
+}
+
 async function uploadVideo(session: SessionTokens, channelId: string, def: SeedVideo): Promise<VideoRecord> {
   const filePath = generateVideo(def, MEDIA_DIR);
   const fileSize = fs.statSync(filePath).size;
@@ -397,6 +515,7 @@ function sameRecord(a: Record<string, string> | undefined, b: Record<string, str
 
 async function ensureVideoMetadata(session: SessionTokens, video: VideoRecord, def: SeedVideo): Promise<void> {
   const desired = {
+    title: def.title,
     description: def.description,
     titleLocalized: { en: def.title, ar: def.titleAr },
     descriptionLocalized: { en: def.description, ar: def.descriptionAr },
@@ -405,6 +524,7 @@ async function ensureVideoMetadata(session: SessionTokens, video: VideoRecord, d
     language: def.language,
   };
   const upToDate =
+    video.title === desired.title &&
     video.description === desired.description &&
     sameRecord(video.titleLocalized, desired.titleLocalized) &&
     sameRecord(video.descriptionLocalized, desired.descriptionLocalized) &&
@@ -417,7 +537,7 @@ async function ensureVideoMetadata(session: SessionTokens, video: VideoRecord, d
     return;
   }
   await api.put(`/api/videos/${video.id}`, desired, { token: session.accessToken, channelId: video.channelId });
-  record('video-metadata', def.title, 'updated', 'titleLocalized/descriptionLocalized/category/tags/language');
+  record('video-metadata', def.title, 'updated', 'title/titleLocalized/descriptionLocalized/category/tags/language');
 }
 
 interface SeededVideo {
@@ -425,29 +545,33 @@ interface SeededVideo {
   video: VideoRecord;
   channelId: string;
   fresh: boolean;
+  /** Found under a former title this run: its sample subtitles are uploaded again with the current text */
+  renamed?: boolean;
 }
 
 async function ensureVideos(session: SessionTokens, channelId: string, defs: SeedVideo[]): Promise<SeededVideo[]> {
   const existing = await listChannelVideos(session, channelId);
   const seeded: SeededVideo[] = [];
   for (const def of defs) {
-    let video = existing.find((v) => v.title === def.title);
+    let video = existing.find((v) => v.title === def.title) ?? existing.find((v) => def.formerTitles?.includes(v.title));
+    const renamed = !!video && video.title !== def.title;
     if (video) {
       const age = Date.now() - new Date(video.dateCreated || 0).getTime();
       const status = await getUploadStatus(session, video);
-      const stale = status === 'failed' || status === 'deleted' || (status === 'uploading' && age > STALE_UPLOAD_MS);
+      const gone = MODE === 'apply' && REPLACE_TITLES.has(def.title) ? 'asked to replace (SEED_REPLACE_TITLES)' : status === 'ready' ? await servedMediaGone(session, video) : undefined;
+      const stale = status === 'failed' || status === 'deleted' || (status === 'uploading' && age > STALE_UPLOAD_MS) || !!gone;
       if (!stale) {
-        record('video', def.title, 'exists', `id=${video.id} status=${status}`);
-        seeded.push({ def, video, channelId, fresh: false });
+        record('video', def.title, 'exists', `id=${video.id} status=${status}${renamed ? ` (was "${video.title}")` : ''}`);
+        seeded.push({ def, video, channelId, fresh: false, renamed: renamed && MODE !== 'check' });
         await ensureVideoMetadata(session, video, def);
         continue;
       }
       if (MODE === 'check') {
-        record('video', def.title, 'missing', `stale upload id=${video.id} status=${status}`);
+        record('video', def.title, 'missing', `stale upload id=${video.id} status=${status}${gone ? ` (${gone})` : ''}`);
         continue;
       }
-      log.warn('Replacing stale seed upload', { title: def.title, videoId: video.id, status });
-      await api.request(`/api/videos/${video.id}`, { method: 'DELETE', token: session.accessToken, channelId });
+      log.warn('Replacing stale seed upload', { title: def.title, videoId: video.id, status, ...(gone ? { gone } : {}) });
+      await api.request(`/api/videos/${video.id}/permanent`, { method: 'DELETE', token: session.accessToken, channelId });
     } else if (MODE === 'check') {
       record('video', def.title, 'missing');
       continue;
@@ -514,7 +638,7 @@ async function ensureChaptersAndSubtitles(session: SessionTokens, v: SeededVideo
     { language: 'ar', label: 'العربية', vtt: SAMPLE_WEBVTT_AR, isDefault: false },
   ];
   for (const track of tracks) {
-    if (have.has(track.language)) {
+    if (have.has(track.language) && !v.renamed) {
       record('subtitles', `${v.def.title} [${track.language}]`, 'exists');
       continue;
     }
@@ -560,9 +684,33 @@ async function ensureSchedule(session: SessionTokens, v: SeededVideo): Promise<v
   record('schedule', v.def.title, 'created', `publishes at ${when.toISOString()}`);
 }
 
-async function ensurePlaylist(session: SessionTokens, channelId: string, title: string, description: string, videoIds: string[]): Promise<void> {
+async function ensurePlaylist(
+  session: SessionTokens,
+  channelId: string,
+  title: string,
+  description: string,
+  videoIds: string[],
+  formerTitles: readonly string[] = [],
+): Promise<void> {
   const all = await api.listAll<PlaylistRecord>('/api/playlists', { token: session.accessToken });
-  const found = all.find((p) => p.title === title && p.userId === session.userId && p.channelId === channelId && !p.isDeleted);
+  const own = (p: PlaylistRecord) => p.userId === session.userId && p.channelId === channelId && !p.isDeleted;
+  let found = all.find((p) => p.title === title && own(p));
+  // Seeded under an earlier title: rename it in place
+  const former = found ? undefined : all.find((p) => formerTitles.includes(p.title) && own(p));
+  if (former) {
+    if (MODE === 'check') {
+      record('playlist', title, 'missing', `still titled "${former.title}" id=${former.id}`);
+      return;
+    }
+    await api.request(`/api/playlists/${former.id}`, {
+      method: 'PATCH',
+      token: session.accessToken,
+      channelId,
+      json: { title, description },
+    });
+    record('playlist', title, 'updated', `renamed from "${former.title}" id=${former.id}`);
+    found = { ...former, title };
+  }
   if (!found) {
     if (MODE === 'check') {
       record('playlist', title, 'missing');
@@ -595,7 +743,21 @@ async function ensureCommunityPosts(session: SessionTokens, channelId: string): 
   const res = await api.get<{ posts?: CommunityPostRecord[] }>(`/api/community/channels/${channelId}/posts?limit=50`, {
     token: session.accessToken,
   });
-  const posts = res.data.posts || [];
+  let posts = res.data.posts || [];
+
+  // Posts with an earlier seed's text go; the current text is posted below
+  const outdated = posts.filter((p) => FORMER_COMMUNITY_POSTS.includes(p.content ?? '') || FORMER_COMMUNITY_POSTS.includes(p.poll?.question ?? ''));
+  for (const post of outdated) {
+    if (MODE === 'check') {
+      record('community', `former post ${post.id}`, 'missing', 'earlier seed text still posted');
+      continue;
+    }
+    await soft('community', `delete former post ${post.id}`, async () => {
+      await api.request(`/api/community/channels/${channelId}/posts/${post.id}`, { method: 'DELETE', token: session.accessToken, channelId });
+      record('community', `former post ${post.id}`, 'updated', 'deleted');
+    });
+  }
+  if (MODE !== 'check') posts = posts.filter((p) => !outdated.includes(p));
 
   const textExists = posts.some((p) => p.type === 'text' && p.content === COMMUNITY_TEXT_POST);
   if (textExists) record('community', 'text post', 'exists');
@@ -672,8 +834,16 @@ async function viewerInteractions(viewer: SessionTokens, viewerChannelId: string
     const target = bySlug.get(c.videoSlug);
     if (!target) continue;
     const video = await fetchVideo(viewer, target.video.id);
-    const already = (video.comments || []).some((x) => x.text === c.text && x.channelId === viewerChannelId);
+    const mine = (video.comments || []).filter((x) => x.channelId === viewerChannelId);
+    const already = mine.some((x) => x.text === c.text);
+    // A comment with an earlier seed's text is edited to the current text
+    const former = already ? undefined : mine.find((x) => x.id && c.formerTexts?.includes(x.text ?? ''));
     if (already) record('comment', target.def.title, 'exists');
+    else if (former && MODE === 'check') record('comment', target.def.title, 'missing', 'earlier seed text');
+    else if (former) {
+      await api.put(`/api/videos/${target.video.id}/comments/${former.id}`, { text: c.text }, { token: viewer.accessToken, channelId: viewerChannelId });
+      record('comment', target.def.title, 'updated', 'text');
+    }
     else if (MODE === 'check') record('comment', target.def.title, 'missing');
     else {
       await api.post(`/api/videos/${target.video.id}/comments`, { text: c.text }, { token: viewer.accessToken, channelId: viewerChannelId });
@@ -731,7 +901,8 @@ function printSummary(fatal?: unknown): void {
 
   const stepSummary = process.env.GITHUB_STEP_SUMMARY;
   if (stepSummary) {
-    const esc = (s: string) => s.replace(/\|/g, '\\|');
+    // Markdown table cell: escape backslashes first, then the column separator
+    const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
     const lines = [
       `## QA seed (${MODE})`,
       '',
@@ -767,6 +938,8 @@ async function main(): Promise<void> {
   const browser = await chromium.launch({ headless: true });
   let sessions: Sessions;
   try {
+    // A cold stack builds the sign-in page on its first load: warm it before the first sign-in
+    await warmSignIn(browser, authConfig);
     sessions = await ensureAccounts(browser);
     await ensureRoles(browser, sessions);
   } finally {
@@ -774,6 +947,7 @@ async function main(): Promise<void> {
   }
 
   await ensureProfiles(sessions);
+  await ensurePublicProfiles(sessions);
 
   const creator = sessions.get('creator');
   const viewer = sessions.get('viewer');
@@ -783,6 +957,25 @@ async function main(): Promise<void> {
     return;
   }
   log.info('Creator token', { userId: creator.userId, exp: decodeJwtPayload(creator.accessToken).exp });
+
+  // Uploading and creating channels are by invitation (creator tiers): the
+  // accounts that seed channels and videos hold the Creator tier
+  log.group('Creator tiers');
+  const videosD1 = new D1Client({ databaseName: SEARCH_D1_NAME, databaseId: SEARCH_D1_ID });
+  for (const [key, session] of [['creator', creator], ['viewer', viewer]] as const) {
+    if (!session) continue;
+    if (MODE === 'check') {
+      record('tier', `${key} -> creator`, 'skipped', 'check mode');
+      continue;
+    }
+    try {
+      record('tier', `${key} -> creator`, videosD1.ensureCreatorTier(session.userId, 'creator'));
+    } catch (error) {
+      record('tier', `${key} -> creator`, 'failed', error instanceof Error ? error.message : String(error));
+      throw error;
+    }
+  }
+  log.groupEnd();
 
   log.group('Channels');
   const creatorExisting = await listOwnChannels(creator);
@@ -826,7 +1019,7 @@ async function main(): Promise<void> {
     const ch = channelByKey.get(def.key);
     if (!ch) continue;
     const ids = allVideos.filter((v) => v.channelId === ch.id && !v.def.scheduled).map((v) => v.video.id);
-    await ensurePlaylist(creator, ch.id, def.playlistTitle, def.playlistDescription, ids);
+    await ensurePlaylist(creator, ch.id, def.playlistTitle, def.playlistDescription, ids, def.formerPlaylistTitles);
   }
   log.groupEnd();
 

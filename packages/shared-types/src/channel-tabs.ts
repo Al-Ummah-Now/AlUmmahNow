@@ -8,7 +8,7 @@
 export interface ChannelTab {
   id: string; // Tab identifier (e.g., "home", "videos", "shorts", etc.)
   name: string; // Default display name
-  nameLocalized?: Record<string, string>; // Multi-language names {"en": "Videos", "ar": "فيديوهات"}
+  nameLocalized?: Record<string, string>; // Multi-language names {"en": "Videos", "ar": "مرئيات"}
   icon?: string; // Optional icon identifier
   type: 'system' | 'custom'; // System tabs vs future custom tabs
   visible: boolean; // Show/hide toggle
@@ -20,8 +20,27 @@ export interface ChannelTab {
 /**
  * Channel tabs configuration
  */
+/**
+ * What each content tab holds for a visitor (GET /api/channels/:id/tabs, #1669): public,
+ * published items only. The channel page hides an empty Shorts, Live, Playlists, Community
+ * or Channels tab from visitors (no hollow pages); its owner still sees every tab.
+ */
+export interface ChannelTabCounts {
+  videos: number; // Long-form videos
+  shorts: number;
+  live: number; // Live streams (live, upcoming and past)
+  playlists: number; // Public playlists
+  community: number; // Public posts
+  channels: number; // Channels on the Channels tab (featured, plus 1 for public subscriptions)
+}
+
+/** Tabs that are hidden from visitors while empty (Home, Videos and About always show) */
+export const HIDE_WHEN_EMPTY_TABS: ReadonlyArray<keyof ChannelTabCounts> = ['shorts', 'live', 'playlists', 'community', 'channels'];
+
 export interface ChannelTabConfig {
   channelId: string; // Channel this config belongs to
+  /** Read only (GET): what each tab holds for a visitor; absent when it could not be read */
+  counts?: ChannelTabCounts;
   defaultTab: string; // Default tab ID when visiting channel
   tabs: ChannelTab[]; // Ordered list of tabs
   version: number; // Config version for migration support
@@ -47,7 +66,7 @@ export const DEFAULT_CHANNEL_TABS: ChannelTab[] = [
   {
     id: 'videos',
     name: 'Videos',
-    nameLocalized: { en: 'Videos', ar: 'الفيديوهات' },
+    nameLocalized: { en: 'Videos', ar: 'المرئيات' },
     type: 'system',
     visible: true,
     position: 1
@@ -63,7 +82,7 @@ export const DEFAULT_CHANNEL_TABS: ChannelTab[] = [
   {
     id: 'live',
     name: 'Live',
-    nameLocalized: { en: 'Live', ar: 'بث مباشر' },
+    nameLocalized: { en: 'Live', ar: 'البث المباشر' },
     type: 'system',
     visible: true,
     position: 3

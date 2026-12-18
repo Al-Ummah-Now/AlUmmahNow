@@ -1,15 +1,22 @@
-import { Str } from 'chanfana';
+import { findPostComment } from './post-comment-helpers';
+import { addToCommentIndex, patchComment, removeFromCommentIndex } from '../../lib/community-comments';
+import { bumpPostComments } from '../../lib/community-posts';
+import { Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import Queue, { MessageType } from '../../lib/queue';
-import type { PostComment, CommunityPost, PostCommentIndex } from '@al-ummah/shared-types';
+import { can, type PostComment, type CommunityPost } from '@al-ummah/shared-types';
+import { mayDeleteOwn, roleOnChannel } from '../../lib/channelAccess';
+import { executionCtxOf, indexPostComment } from '../../lib/channelComments';
+import { moderatePostComment, moderationStatus } from '../../lib/channelComments/moderation';
+import { logger } from '../../lib/logger';
 
 const deleteCommentSchema = {
   tags: ['Community Posts - Comments'],
   summary: 'Delete a comment',
   description:
-    'Soft delete a comment. Comment author or post owner can delete. Comments with replies show [deleted] instead of being removed.',
+    "The author deletes their own comment (one with replies shows [deleted]). A comment moderator of the post's channel removes it instead: hidden with its replies and restorable from Studio for 90 days (`removed: true`).",
   request: {
     params: z.object({
       channelId: Str({ description: 'Channel ID that owns the post' }),
@@ -17,7 +24,7 @@ const deleteCommentSchema = {
       commentId: Str({ description: 'Comment ID' }),
     }),
     headers: z.object({
-      channelId: z.string().optional().describe('Actor channel ID (for authorization check)'),
+      channelId: z.string().optional().nullable().describe('Actor channel ID (for authorization check); none: the comment author deletes their own comment'),
     }),
   },
   responses: {
@@ -28,6 +35,7 @@ const deleteCommentSchema = {
           schema: z.object({
             success: z.boolean(),
             message: z.string(),
+            removed: z.boolean().optional(),
           }),
         },
       },
@@ -65,7 +73,8 @@ export class DeletePostComment extends AuthenticatedRoute {
 
     const { channelId: postChannelId, postId, commentId } = c.req.param();
     const request: any = await this.getValidatedData<typeof this.schema>();
-    const userChannelId = request.headers?.channelId;
+    // A missing header reaches the schema as null
+    const userChannelId = request.headers?.channelId ?? undefined;
 
     const bucket = c.env.community_posts;
 
@@ -85,7 +94,7 @@ export class DeletePostComment extends AuthenticatedRoute {
     const post: CommunityPost = await postObj.json();
 
     // 2. Find comment
-    const { comment, commentKey } = await this.findComment(bucket, postId, commentId);
+    const { comment, commentKey } = await findPostComment(bucket, postId, commentId);
 
     if (!comment) {
       return c.json(
@@ -97,18 +106,31 @@ export class DeletePostComment extends AuthenticatedRoute {
       );
     }
 
-    // 3. Check authorization (comment author OR post owner)
-    const isCommentAuthor = comment.userId === userId;
-    const isPostOwner = post.channelId === userChannelId;
-
-    if (!isCommentAuthor && !isPostOwner) {
-      return c.json(
-        {
-          success: false,
-          error: 'You can only delete your own comments or comments on your posts',
-        },
-        403
-      );
+    // 3. Authorization: the author deletes their own comment (a hard delete,
+    // shown as [deleted] while it has replies). One written as a channel is the
+    // channel's: only while they may speak as it, or it is gone and was never
+    // anyone else's. Anyone else needs
+    // `comment.moderate` on the post's channel (channel roles, never site
+    // roles), and their delete is the channel's soft removal (#771): restorable
+    // from Studio for 90 days, its replies hidden with it.
+    const isCommentAuthor = comment.userId === userId && (await mayDeleteOwn(c.env as never, comment.channelId, userId));
+    if (!isCommentAuthor) {
+      const role = await roleOnChannel(c.env as never, post.channelId || postChannelId, userId).catch(() => null);
+      if (!can(role, 'comment.moderate')) {
+        return c.json(
+          {
+            success: false,
+            error: 'You can only delete your own comments or comments on your channel\'s posts',
+          },
+          403
+        );
+      }
+      const outcome = await moderatePostComment(c as never, postChannelId, postId, commentId, 'remove', userId, new Date(), comment.parentCommentId ?? null);
+      if (outcome.ok === false) {
+        return c.json({ success: false, error: outcome.error }, moderationStatus(outcome.error));
+      }
+      logger.info('[DeletePostComment] Removed by the channel', { postId, commentId, actorUserId: userId, changed: outcome.changed });
+      return c.json({ success: true, message: 'Comment removed', removed: true });
     }
 
     // 4. Already deleted?
@@ -121,29 +143,50 @@ export class DeletePostComment extends AuthenticatedRoute {
       );
     }
 
-    // 5. Soft delete
-    comment.deletedAt = new Date().toISOString();
+    // 5. Soft delete on the fresh comment with a conditional write
+    // (SCALABILITY-AUDIT AV-11). Only the request that sets deletedAt goes on
+    // to adjust indexes and counters, so two deletes at once count once.
+    const deletedAt = new Date().toISOString();
+    // Only a public comment is in the post's count: a held or channel-removed one was already out of it
+    let wasCounted = true;
+    const { data: deleted, rejected } = await patchComment<'already'>(bucket, commentKey, (fresh) => {
+      if (fresh.deletedAt) return { reject: 'already' };
+      wasCounted = fresh.status !== 'held' && fresh.removedBy !== 'channel';
+      fresh.deletedAt = deletedAt;
+      return true;
+    });
+    if (!deleted || rejected) {
+      return c.json(
+        {
+          success: true,
+          message: 'Comment already deleted',
+        }
+      );
+    }
+    comment.deletedAt = deletedAt;
 
-    // If has replies, keep the comment but mask content
-    if (comment.repliesCount > 0) {
-      await bucket.put(commentKey, JSON.stringify(comment));
-    } else {
-      // No replies: mark as deleted but also remove from index
-      await bucket.put(commentKey, JSON.stringify(comment));
-
-      // Remove from index
+    // A comment with replies stays listed (shown as [deleted]); one without is
+    // taken out of its index. A reply that lands meanwhile re-adds it (see
+    // post-comment-create), and this re-check covers the other order.
+    if ((deleted.repliesCount || 0) === 0) {
       if (comment.parentCommentId) {
-        // Remove from replies index
-        await this.removeFromRepliesIndex(bucket, postId, comment.parentCommentId, commentId);
+        await removeFromCommentIndex(bucket, `comments/${postId}/replies/${comment.parentCommentId}/index.json`, commentId);
       } else {
-        // Remove from top-level index
-        await this.removeFromTopLevelIndex(bucket, postId, commentId);
+        const indexKey = `comments/${postId}/top-level/index.json`;
+        await removeFromCommentIndex(bucket, indexKey, commentId);
+        const after = await bucket.get(commentKey);
+        if (after && ((await after.json<PostComment>()).repliesCount || 0) > 0) {
+          await addToCommentIndex(bucket, indexKey, postId, commentId, 'start');
+        }
       }
     }
 
+    // Studio's comment list drops it (lib/channelComments)
+    await indexPostComment(c.env as never, executionCtxOf(c as never), postId, postChannelId, deleted);
+
     // 6. Decrement post's comments count
-    post.comments = Math.max(0, post.comments - 1);
-    await bucket.put(postKey, JSON.stringify(post));
+    // Conditional write of the counter only (SCALABILITY-AUDIT AV-9)
+    if (wasCounted) await bumpPostComments(bucket, postKey, -1);
 
     // 7. Send queue event
     const queue = new Queue(c.env.queue);
@@ -162,69 +205,5 @@ export class DeletePostComment extends AuthenticatedRoute {
       success: true,
       message: 'Comment deleted successfully',
     });
-  }
-
-  private async findComment(
-    bucket: R2Bucket,
-    postId: string,
-    commentId: string
-  ): Promise<{ comment: PostComment | null; commentKey: string }> {
-    // Try top-level first
-    let commentKey = `comments/${postId}/top-level/${commentId}.json`;
-    let commentObj = await bucket.get(commentKey);
-
-    if (commentObj) {
-      const comment: PostComment = await commentObj.json();
-      return { comment, commentKey };
-    }
-
-    // Search in replies
-    const repliesList = await bucket.list({ prefix: `comments/${postId}/replies/` });
-    for (const object of repliesList.objects) {
-      if (object.key.endsWith(`/${commentId}.json`)) {
-        commentObj = await bucket.get(object.key);
-        if (commentObj) {
-          const comment: PostComment = await commentObj.json();
-          return { comment, commentKey: object.key };
-        }
-      }
-    }
-
-    return { comment: null, commentKey: '' };
-  }
-
-  private async removeFromTopLevelIndex(
-    bucket: R2Bucket,
-    postId: string,
-    commentId: string
-  ): Promise<void> {
-    const indexKey = `comments/${postId}/top-level/index.json`;
-    const existing = await bucket.get(indexKey);
-
-    if (!existing) return;
-
-    const index: PostCommentIndex = await existing.json();
-    index.commentIds = index.commentIds.filter((id) => id !== commentId);
-    index.lastUpdated = new Date().toISOString();
-
-    await bucket.put(indexKey, JSON.stringify(index));
-  }
-
-  private async removeFromRepliesIndex(
-    bucket: R2Bucket,
-    postId: string,
-    parentCommentId: string,
-    commentId: string
-  ): Promise<void> {
-    const indexKey = `comments/${postId}/replies/${parentCommentId}/index.json`;
-    const existing = await bucket.get(indexKey);
-
-    if (!existing) return;
-
-    const index: PostCommentIndex = await existing.json();
-    index.commentIds = index.commentIds.filter((id) => id !== commentId);
-    index.lastUpdated = new Date().toISOString();
-
-    await bucket.put(indexKey, JSON.stringify(index));
   }
 }

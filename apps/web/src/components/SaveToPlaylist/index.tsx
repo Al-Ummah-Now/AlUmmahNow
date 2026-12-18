@@ -1,16 +1,19 @@
 'use client';
 
 /**
- * "Save to playlist" control for the watch page.
+ * "Save to playlist" control for the watch page and the video cards' menu.
  *
- * Shown to logged-in users with an active channel. Lists that channel's
- * playlists with a checkbox per playlist (checked = video is in it) and lets
- * the user create a new playlist that the video is added to immediately.
+ * Shown to signed-in users. With a channel active it lists that channel's
+ * playlists; without one, the user's personal playlists (no channel needed).
+ * A checkbox per playlist (checked = video is in it), and a new playlist the
+ * video is added to immediately. It opens with the first page of playlists;
+ * "Show more playlists" pages on and the search box searches every playlist
+ * on the server (hooks/usePlaylistPages.ts).
  */
 
-import { pickLanguage } from '@/lib/format/pick-language';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ListPlus, Lock, Plus, X } from 'lucide-react';
+import { playlistName } from '@/lib/playlists/playlist-names';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ListPlus, Lock, Plus, Search, X } from 'lucide-react';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useAuth } from '@/components/AuthProvider/authContext';
 import { useCurrentChannel } from '@/hooks/useMultiAccount';
@@ -18,55 +21,100 @@ import { logger } from '@/lib/logger-client';
 import {
   addVideoToPlaylist,
   createPlaylist,
-  listPlaylists,
   removeVideoFromPlaylist,
   type PlaylistWithVideos,
 } from '@/lib/api/playlists';
+import { usePlaylistPages } from '@/hooks/usePlaylistPages';
 import { normalizePlaylistTitle } from '@/lib/playlists/playlist-utils';
+import { menuShift } from './menu-shift';
 
 interface SaveToPlaylistProps {
   videoId: string;
+  /** The channel whose playlists to use. Defaults to the active channel; without one, the user's personal playlists */
+  channelId?: string;
   className?: string;
+  actionLabel?: string;
+  /** Controlled: the dialog is opened from elsewhere (the card menu) and there is no button of its own */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }
 
-const MAX_PLAYLISTS = 50;
-
-export default function SaveToPlaylist({ videoId, className = '' }: SaveToPlaylistProps) {
+export default function SaveToPlaylist({ videoId, channelId: channelIdProp, className = '', actionLabel, open: openProp, onOpenChange }: SaveToPlaylistProps) {
   const { t, isRTL } = useLanguage();
   const { user } = useAuth();
   const channel = useCurrentChannel();
-  const channelId = channel?.id;
+  const channelId = channelIdProp ?? channel?.id;
 
-  const [open, setOpen] = useState(false);
-  const [playlists, setPlaylists] = useState<PlaylistWithVideos[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [openState, setOpenState] = useState(false);
+  const controlled = openProp !== undefined;
+  const open = controlled ? openProp : openState;
+  const setOpen = useCallback((next: boolean | ((was: boolean) => boolean)) => {
+    const value = typeof next === 'function' ? next(open) : next;
+    if (!controlled) setOpenState(value);
+    onOpenChange?.(value);
+  }, [controlled, onOpenChange, open]);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [newTitle, setNewTitle] = useState('');
   const [newIsPublic, setNewIsPublic] = useState(true);
   const [creating, setCreating] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
-  const loadPlaylists = useCallback(async () => {
-    if (!channelId) return;
-    setLoading(true);
-    try {
-      const result = await listPlaylists({ channelId, limit: MAX_PLAYLISTS });
-      setPlaylists(result?.data || []);
-    } catch (error) {
-      logger.error('[SaveToPlaylist] Failed to load playlists', { channelId, error });
-      setMessage({ type: 'error', text: t.playlist.loadFailed });
-    } finally {
-      setLoading(false);
-    }
-  }, [channelId, t]);
+  // The menu hangs from the button's start edge, which can leave it partly
+  // off-screen (e.g. Safari at x = -183 when the button sits near the far edge
+  // of a wrapped row). Measure it once open and slide it back into view.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const place = () => {
+      const menu = menuRef.current;
+      if (!menu) return;
+      menu.style.transform = '';
+      const rect = menu.getBoundingClientRect();
+      const shift = menuShift(rect.left, rect.right, document.documentElement.clientWidth);
+      menu.style.transform = shift ? `translateX(${Math.round(shift)}px)` : '';
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [open]);
 
-  useEffect(() => {
+  // Playlists created in this dialog: a list load that started before them (it can take seconds,
+  // #909) must not drop them when it lands
+  const [createdHere, setCreatedHere] = useState<PlaylistWithVideos[]>([]);
+  // The video's membership after a toggle here (the loaded pages predate it)
+  const [videosOf, setVideosOf] = useState<Map<string, string[]>>(() => new Map());
+  const [search, setSearch] = useState('');
+  // Each opening starts afresh and reads the list again (set while rendering, so it is read once)
+  const [openings, setOpenings] = useState(open ? 1 : 0);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
     if (open) {
       setMessage(null);
-      loadPlaylists();
+      setSearch('');
+      setVideosOf(new Map());
+      setOpenings((n) => n + 1);
     }
-  }, [open, loadPlaylists]);
+  }
+
+  // The active channel's playlists, or (no channel) the user's personal ones, a page at a time
+  const pages = usePlaylistPages(channelId, { enabled: open, query: search, reloadKey: openings });
+
+  useEffect(() => {
+    if (pages.failed) logger.warn('[SaveToPlaylist] Playlists not loaded', { channelId });
+  }, [pages.failed, channelId]);
+
+  const playlists = useMemo(() => {
+    const loadedIds = new Set(pages.items.map((p) => p.id));
+    // While searching, the server's matches only; otherwise the new ones first, then every loaded page
+    const created = pages.searched ? [] : createdHere.filter((p) => !loadedIds.has(p.id));
+    return [...created, ...pages.items].map((p) => {
+      const videos = videosOf.get(p.id);
+      return videos ? { ...p, videos } : p;
+    });
+  }, [pages.items, pages.searched, createdHere, videosOf]);
+  const loading = pages.loading;
 
   // Close on outside click / Escape
   useEffect(() => {
@@ -83,20 +131,20 @@ export default function SaveToPlaylist({ videoId, className = '' }: SaveToPlayli
       document.removeEventListener('mousedown', onPointer);
       document.removeEventListener('keydown', onKey);
     };
-  }, [open]);
+  }, [open, setOpen]);
 
   if (!user) return null;
 
   const toggle = async (playlist: PlaylistWithVideos) => {
-    if (!channelId || pendingId) return;
+    if (pendingId) return;
     const contains = (playlist.videos || []).includes(videoId);
-    const title = playlist.name || playlist.title;
+    const title = playlistName(playlist, isRTL ? 'ar' : 'en');
     setPendingId(playlist.id);
     setMessage(null);
 
     const result = contains
-      ? await removeVideoFromPlaylist(playlist.id, videoId, { channelId: playlist.channelId || channelId })
-      : await addVideoToPlaylist(playlist.id, { videoId }, { channelId: playlist.channelId || channelId });
+      ? await removeVideoFromPlaylist(playlist.id, videoId, { channelId: playlist.channelId || channelId || '' })
+      : await addVideoToPlaylist(playlist.id, { videoId }, { channelId: playlist.channelId || channelId || '' });
 
     setPendingId(null);
 
@@ -106,10 +154,10 @@ export default function SaveToPlaylist({ videoId, className = '' }: SaveToPlayli
       return;
     }
 
-    setPlaylists((prev) => prev.map((p) => p.id !== playlist.id ? p : {
-      ...p,
-      videos: contains ? (p.videos || []).filter((id) => id !== videoId) : [...(p.videos || []), videoId],
-    }));
+    setVideosOf((prev) => new Map(prev).set(
+      playlist.id,
+      contains ? (playlist.videos || []).filter((id) => id !== videoId) : [...(playlist.videos || []), videoId],
+    ));
     setMessage({
       type: 'success',
       text: (contains ? t.playlist.removedFrom : t.playlist.addedTo).replace('{title}', title),
@@ -118,7 +166,7 @@ export default function SaveToPlaylist({ videoId, className = '' }: SaveToPlayli
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!channelId || creating) return;
+    if (creating) return;
     const title = normalizePlaylistTitle(newTitle);
     if (!title) {
       setMessage({ type: 'error', text: t.playlist.nameRequired });
@@ -127,7 +175,8 @@ export default function SaveToPlaylist({ videoId, className = '' }: SaveToPlayli
 
     setCreating(true);
     setMessage(null);
-    const created = await createPlaylist({ name: title, isPublic: newIsPublic }, { channelId });
+    // No channel header without an active channel: a personal playlist, the user's own
+    const created = await createPlaylist({ name: title, isPublic: newIsPublic }, { channelId: channelId || '' });
     const playlist = created?.result?.playlist;
 
     if (!created?.success || !playlist) {
@@ -137,7 +186,7 @@ export default function SaveToPlaylist({ videoId, className = '' }: SaveToPlayli
       return;
     }
 
-    const added = await addVideoToPlaylist(playlist.id, { videoId }, { channelId });
+    const added = await addVideoToPlaylist(playlist.id, { videoId }, { channelId: channelId || '' });
     setCreating(false);
     setNewTitle('');
 
@@ -147,7 +196,8 @@ export default function SaveToPlaylist({ videoId, className = '' }: SaveToPlayli
       title: playlist.title || title,
       videos: added?.success ? [videoId] : [],
     };
-    setPlaylists((prev) => [entry, ...prev]);
+    setCreatedHere((prev) => [entry, ...prev.filter((p) => p.id !== entry.id)]);
+    setVideosOf((prev) => new Map(prev).set(entry.id, entry.videos || []));
     setMessage(added?.success
       ? { type: 'success', text: t.playlist.addedTo.replace('{title}', title) }
       : { type: 'error', text: t.playlist.saveFailed });
@@ -155,25 +205,30 @@ export default function SaveToPlaylist({ videoId, className = '' }: SaveToPlayli
 
   return (
     <div ref={containerRef} className={`relative inline-block ${className}`} dir={isRTL ? 'rtl' : 'ltr'}>
-      <button
+      {!controlled && <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="dialog"
         aria-expanded={open}
+        data-testid="save-to-playlist-button"
+        title={actionLabel ?? t.playlist.saveToPlaylist}
         className="inline-flex items-center gap-2 px-4 py-2 border dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors dark:text-white"
       >
         <ListPlus size={20} />
-        <span>{t.playlist.saveToPlaylist}</span>
-      </button>
+        <span className="wa-label">{actionLabel ?? t.playlist.saveToPlaylist}</span>
+      </button>}
 
       {open && (
         <div
+          ref={menuRef}
           role="dialog"
-          aria-label={t.playlist.saveToPlaylistTitle}
-          className={`absolute z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] ${isRTL ? 'right-0' : 'left-0'} bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg shadow-xl`}
+          data-testid="save-to-playlist-menu"
+          aria-label={actionLabel ?? t.playlist.saveToPlaylistTitle}
+          data-popover=""
+          className={`absolute z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] start-0 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg shadow-xl`}
         >
           <div className="flex items-center justify-between px-4 py-3 border-b dark:border-gray-700">
-            <h2 className="font-semibold text-gray-900 dark:text-white">{t.playlist.saveToPlaylistTitle}</h2>
+            <h2 className="font-semibold text-gray-900 dark:text-white">{actionLabel ?? t.playlist.saveToPlaylistTitle}</h2>
             <button
               type="button"
               onClick={() => setOpen(false)}
@@ -184,21 +239,41 @@ export default function SaveToPlaylist({ videoId, className = '' }: SaveToPlayli
             </button>
           </div>
 
-          {!channelId ? (
-            <p className="px-4 py-4 text-sm text-gray-600 dark:text-gray-400">{t.playlist.channelRequired}</p>
-          ) : (
+          {(
             <>
-              <div className="max-h-64 overflow-y-auto py-2">
-                {loading ? (
+              <div className="px-3 pt-3" role="search">
+                <label className="sr-only" htmlFor={`playlist-search-${videoId}`}>{t.playlist.searchYourPlaylists}</label>
+                <div className="relative">
+                  <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--fanous-color-text-muted)]" aria-hidden="true" />
+                  <input
+                    id={`playlist-search-${videoId}`}
+                    type="search"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder={t.playlist.searchYourPlaylists}
+                    autoComplete="off"
+                    data-testid="save-to-playlist-search"
+                    className="f-input f-icon-start w-full py-1.5 text-sm"
+                  />
+                </div>
+              </div>
+              <div className="max-h-64 overflow-y-auto py-2" aria-busy={loading || pages.loadingMore}>
+                {loading && playlists.length === 0 ? (
                   <p className="px-4 py-2 text-sm text-gray-500">{t.common.loading}</p>
+                ) : pages.failed && playlists.length === 0 ? (
+                  <p role="alert" className="px-4 py-2 text-sm text-[var(--fanous-color-error-text)]">
+                    {t.playlist.loadFailed}{' '}
+                    <button type="button" className="underline" onClick={pages.retry}>{t.playlistTools.tryAgain}</button>
+                  </p>
                 ) : playlists.length === 0 ? (
-                  <p className="px-4 py-2 text-sm text-gray-500">{t.playlist.noPlaylists}</p>
+                  <p className="px-4 py-2 text-sm text-[var(--fanous-color-text-muted)]">{pages.searched ? t.playlist.noMatchingPlaylists : t.playlist.noPlaylists}</p>
                 ) : (
                   playlists.map((playlist) => {
                     const checked = (playlist.videos || []).includes(videoId);
                     return (
                       <label
                         key={playlist.id}
+                        data-playlist-id={playlist.id}
                         className="flex items-center gap-3 px-4 py-2 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800"
                       >
                         <input
@@ -209,7 +284,7 @@ export default function SaveToPlaylist({ videoId, className = '' }: SaveToPlayli
                           onChange={() => toggle(playlist)}
                         />
                         <span className="flex-1 min-w-0 truncate text-sm text-gray-900 dark:text-white">
-                          {pickLanguage(playlist.name || playlist.title || '', isRTL ? 'ar' : 'en')}
+                          {playlistName(playlist, isRTL ? 'ar' : 'en')}
                         </span>
                         {playlist.isPublic === false && (
                           <Lock className="w-3.5 h-3.5 text-gray-400" aria-label={t.playlist.privateLabel} />
@@ -218,9 +293,23 @@ export default function SaveToPlaylist({ videoId, className = '' }: SaveToPlayli
                     );
                   })
                 )}
+                {!loading && (pages.hasMore || pages.moreFailed) && (
+                  <div className="px-4 pt-1">
+                    {pages.moreFailed && <p role="alert" className="text-xs text-[var(--fanous-color-error-text)]">{t.playlist.morePlaylistsFailed}</p>}
+                    <button
+                      type="button"
+                      onClick={pages.loadMore}
+                      disabled={pages.loadingMore}
+                      data-testid="save-to-playlist-more"
+                      className="b b-ghost b-sm"
+                    >
+                      {pages.loadingMore ? t.common.loading : t.playlist.showMorePlaylists}
+                    </button>
+                  </div>
+                )}
               </div>
 
-              <form onSubmit={handleCreate} className="border-t dark:border-gray-700 p-3 space-y-2">
+              <form onSubmit={handleCreate} className="border-t dark:border-gray-700 p-3 space-y-2" data-testid="save-to-playlist-create">
                 <label className="sr-only" htmlFor={`new-playlist-${videoId}`}>{t.playlist.nameLabel}</label>
                 <input
                   id={`new-playlist-${videoId}`}
@@ -243,7 +332,7 @@ export default function SaveToPlaylist({ videoId, className = '' }: SaveToPlayli
                   <button
                     type="submit"
                     disabled={creating}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 text-sm rounded-lg bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-sm rounded-lg bg-blue-600 hover:bg-blue-700 text-white aun-disabled-primary"
                   >
                     <Plus size={14} />
                     {creating ? t.common.saving : t.playlist.createAndAdd}

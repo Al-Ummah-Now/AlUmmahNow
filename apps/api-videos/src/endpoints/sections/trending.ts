@@ -1,6 +1,8 @@
+import { CATEGORY_SLUG_PATTERN } from "@al-ummah/shared-types";
 import { PublicRoute, AppContext } from "../../base";
+import { publicVideoFields } from '../../lib/transformations';
 import { isVideoPubliclyVisible } from "../../lib/visibility";
-import { Num, Str } from "chanfana";
+import { Num, Str } from "../../lib/chanfana-params";
 import { z } from "zod";
 import { VideoObject, VideoCategory } from "@al-ummah/shared-types";
 import R2Repository from "../../lib/r2Repo";
@@ -8,6 +10,9 @@ import { IndexManager, INDEX_STALENESS_THRESHOLD } from "../../lib/indexManager"
 import { processTrendingVideos, processTimeWindowTrendingVideos, processCategoryTrendingVideos } from "../../lib/trendingAlgorithm";
 import { logger } from "../../lib/logger";
 import { emptyShelf } from "../../lib/shelf";
+import { sectionFromIndex, decodeOffset, encodeOffset } from "../../lib/sections/sectionIndex";
+import { FeedVideoFields, RailInfoSchema, feedItem, railItems, readRail } from "../../lib/ranking/sectionResponse";
+import { railLabelFields, railScope } from "../../lib/ranking/serve";
 
 const TrendingMetadataSchema = z.object({
   rank: z.number(),
@@ -18,23 +23,8 @@ const TrendingMetadataSchema = z.object({
 });
 
 const TrendingVideoResponseSchema = z.object({
-  id: z.string(),
-  title: z.string(),
-  description: z.string().optional(),
-  thumbnailUrl: z.string().optional(),
-  videoUrl: z.string().optional(),
-  channelId: z.string(),
-  channelName: z.string().optional(),
-  channelAvatarUrl: z.string().optional(),
-  dateCreated: z.string(),
-  views: z.number(),
-  likesCount: z.number(),
-  dislikesCount: z.number(),
-  commentsCount: z.number(),
-  duration: z.number().optional(),
-  category: z.nativeEnum(VideoCategory).optional(),
-  isPublic: z.boolean().optional(),
-  trendingMetadata: TrendingMetadataSchema,
+  ...FeedVideoFields,
+  trendingMetadata: TrendingMetadataSchema.optional(),
 });
 
 const TrendingVideosResponseSchema = z.object({
@@ -46,6 +36,7 @@ const TrendingVideosResponseSchema = z.object({
     lastCalculated: z.string(),
     nextUpdate: z.string(),
     fromIndex: z.boolean(),
+    rail: RailInfoSchema.optional(),
   }),
 });
 
@@ -64,8 +55,10 @@ export class TrendingVideosSection extends PublicRoute {
           description: "Pagination cursor from previous response",
         }).optional(),
         algorithm: z.enum(['velocity', 'engagement', 'hybrid']).optional().default('hybrid').describe("Trending algorithm to use"),
-        timeWindow: z.enum(['6h', '12h', '24h', '48h']).optional().default('24h').describe("Time window for trending calculation"),
-        category: z.nativeEnum(VideoCategory).optional().describe("Filter by video category"),
+        window: z.enum(['day', 'week', 'month']).optional().describe("Trending window (discovery ranking): today, this week or this month. Overrides timeWindow"),
+        timeWindow: z.enum(['6h', '12h', '24h', '48h']).optional().default('24h').describe("Older clients: any value means the day window"),
+        language: z.enum(['ar', 'en']).optional().describe("Viewer's language: its videos rank higher (others stay)"),
+        category: z.string().regex(CATEGORY_SLUG_PATTERN).optional().describe("Filter by video category"),
         region: Str({
           description: "Geographic region for trending (future enhancement)",
         }).optional(),
@@ -109,7 +102,26 @@ export class TrendingVideosSection extends PublicRoute {
     // Validation stays outside the try: invalid input is a 400 from chanfana
     const data = await this.getValidatedData<typeof this.schema>();
     try {
-      const { limit, cursor, algorithm = 'hybrid', timeWindow = '24h', category, region } = data.query;
+      const { limit, cursor, algorithm = 'hybrid', timeWindow = '24h', category, region, window, language } = data.query;
+
+      // Ranked rails (wiki E07 "Discovery ranking"): the whole library, keyset pages, relabelled when signal is thin
+      const ranked = await readRail(c, { rail: `trending:${window ?? 'day'}`, scope: railScope({ category, language }), limit, cursor });
+      if (ranked) {
+        return c.json({
+          success: true,
+          data: railItems(ranked, (entry) => ({
+            trendingMetadata: { rank: entry.position, score: entry.score, viewsVelocity: 0, percentageIncrease: 0, peakTime: undefined },
+          })),
+          cursor: ranked.nextCursor,
+          metadata: {
+            algorithmVersion: "2.0.0",
+            lastCalculated: ranked.meta.computedAt,
+            nextUpdate: new Date(Date.parse(ranked.meta.computedAt) + 60 * 60 * 1000).toISOString(),
+            fromIndex: true,
+            rail: railLabelFields(ranked.meta),
+          },
+        });
+      }
 
       // Parse time window to hours
       const timeWindowHours = parseTimeWindow(timeWindow);
@@ -119,14 +131,50 @@ export class TrendingVideosSection extends PublicRoute {
       const indexManager = new IndexManager(videoBucket);
       const videoRepo = new R2Repository<VideoObject>(videoBucket);
 
-      // Try to get from index first
+      // From the D1 search index when it is bound (SCALABILITY-AUDIT AV-15)
+      const page = await sectionFromIndex(c.env, {
+        sort: 'trending',
+        algorithm,
+        limit,
+        offset: decodeOffset(cursor),
+        category,
+        since: timeWindow !== '24h' ? Date.now() - timeWindowHours * 60 * 60 * 1000 : undefined,
+      });
+      if (page) {
+        return c.json({
+          success: true,
+          data: page.videos.map((video) => {
+            const t = page.trending?.get(video.id);
+            return transformTrendingVideoForResponse({
+              ...publicVideoFields(video),
+              trendingMetadata: t && {
+                rank: t.rank,
+                score: t.score,
+                viewsVelocity: t.viewsVelocity,
+                percentageIncrease: t.viewsVelocity > 0 ? Math.min(100, Math.round(t.viewsVelocity * 10)) : 0,
+                peakTime: undefined,
+              },
+            });
+          }),
+          cursor: page.nextOffset !== undefined ? encodeOffset(page.nextOffset) : undefined,
+          metadata: {
+            algorithmVersion: "1.0.0",
+            lastCalculated: new Date().toISOString(),
+            nextUpdate: new Date(Date.now() + INDEX_STALENESS_THRESHOLD.trending * 60 * 1000).toISOString(),
+            fromIndex: true,
+          },
+        });
+      }
+
+      // Without it: the stored R2 index even when stale, else one page of the bucket;
+      // never a rebuild on the request path
       const trendingIndex = await indexManager.getTrendingVideosIndex();
       let trendingVideos: any[] = [];
       let fromIndex = false;
 
-      if (trendingIndex && !indexManager.isIndexStale(trendingIndex.lastUpdated, INDEX_STALENESS_THRESHOLD.trending)) {
+      if (trendingIndex) {
         // Use index data
-        logger.info("Using trending videos index", { algorithm: trendingIndex.algorithm, indexVideos: trendingIndex.videos.length });
+        logger.debug("Using trending videos index", { algorithm: trendingIndex.algorithm, indexVideos: trendingIndex.videos.length });
         fromIndex = true;
 
         // Handle cursor-based pagination
@@ -136,7 +184,7 @@ export class TrendingVideosSection extends PublicRoute {
             const decodedCursor = JSON.parse(atob(cursor));
             startIndex = decodedCursor.offset || 0;
           } catch (e) {
-            logger.warn("Invalid cursor provided", { cursor });
+            logger.debug("Invalid cursor provided", { cursor });
           }
         }
 
@@ -153,7 +201,7 @@ export class TrendingVideosSection extends PublicRoute {
             if (category && video.category !== category) return null;
 
             return {
-              ...video,
+              ...publicVideoFields(video),
               trendingMetadata: {
                 rank: startIndex + index + 1,
                 score: trendingVideo.trendingScore,
@@ -185,7 +233,7 @@ export class TrendingVideosSection extends PublicRoute {
         });
       } else {
         // Fall back to direct calculation
-        logger.info("Index stale or not found, calculating trending videos", { algorithm, timeWindow });
+        logger.debug("Index stale or not found, calculating trending videos", { algorithm, timeWindow });
         fromIndex = false;
 
         // Fetch videos for trending calculation
@@ -193,7 +241,7 @@ export class TrendingVideosSection extends PublicRoute {
         let fetchCursor: string | undefined;
         let iterations = 0;
 
-        while (iterations < 10) { // Limit iterations
+        while (iterations < 1) { // One page: a bounded fallback while the search index is unavailable
           const result = await videoRepo.listObjects(100, fetchCursor);
           allVideos.push(...(result.items || []));
 
@@ -219,7 +267,7 @@ export class TrendingVideosSection extends PublicRoute {
             if (!isVideoPubliclyVisible(video)) return null;
 
             return {
-              ...video,
+              ...publicVideoFields(video),
               trendingMetadata: {
                 rank: trending.rank || 0,
                 score: trending.trendingScore,
@@ -231,12 +279,6 @@ export class TrendingVideosSection extends PublicRoute {
           })
         ).then(results => results.filter(v => isVideoPubliclyVisible(v)));
 
-        // Trigger index rebuild in background (fire and forget)
-        c.executionCtx.waitUntil(
-          rebuildTrendingIndex(videoBucket, allVideos, algorithm).catch(err =>
-            logger.error("Failed to rebuild trending index", { error: err })
-          )
-        );
 
         const nextUpdateTime = new Date(Date.now() + INDEX_STALENESS_THRESHOLD.trending * 60 * 1000).toISOString();
 
@@ -275,59 +317,5 @@ function parseTimeWindow(timeWindow: string): number {
  * Transform trending video for response
  */
 function transformTrendingVideoForResponse(video: any) {
-  return {
-    id: video.id,
-    title: video.title || '',
-    description: video.description,
-    thumbnailUrl: video.thumbnailUrl,
-    videoUrl: video.videoUrl,
-    channelId: video.channelId || '',
-    channelName: video.channelName,
-    channelAvatarUrl: video.channelAvatarUrl,
-    dateCreated: video.dateCreated || new Date().toISOString(),
-    views: video.views || 0,
-    likesCount: video.likesCount || 0,
-    dislikesCount: video.dislikesCount || 0,
-    commentsCount: video.commentsCount || 0,
-    duration: video.duration,
-    category: video.category,
-    isPublic: video.isPublic !== false,
-    trendingMetadata: video.trendingMetadata,
-  };
-}
-
-/**
- * Rebuild trending videos index
- */
-async function rebuildTrendingIndex(
-  videoBucket: R2Bucket,
-  videos: VideoObject[],
-  algorithm: 'velocity' | 'engagement' | 'hybrid'
-): Promise<void> {
-  logger.info("Starting trending index rebuild", { algorithm });
-
-  const indexManager = new IndexManager(videoBucket);
-  const trendingData = processTrendingVideos(videos, algorithm, 100);
-
-  // Convert to index format
-  const index = {
-    id: 'index:trending-videos' as const,
-    lastUpdated: new Date().toISOString(),
-    algorithm,
-    videos: trendingData.map(t => ({
-      videoId: t.videoId,
-      trendingScore: t.trendingScore,
-      viewsVelocity: t.viewsVelocity,
-      engagementVelocity: t.engagementVelocity,
-      dateCreated: t.dateCreated,
-      title: t.title,
-      thumbnailUrl: t.thumbnailUrl,
-      channelId: t.channelId,
-      views: t.views,
-      likesCount: t.likesCount,
-    })),
-  };
-
-  await indexManager.saveIndex(index);
-  logger.info("Trending index rebuilt", { totalVideos: trendingData.length });
+  return { ...feedItem(video), trendingMetadata: video.trendingMetadata };
 }

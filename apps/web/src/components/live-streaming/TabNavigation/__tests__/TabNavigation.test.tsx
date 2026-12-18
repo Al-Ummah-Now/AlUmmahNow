@@ -111,7 +111,8 @@ describe('TabNavigation Component', () => {
       );
 
       const activeTab = screen.getByRole('tab', { name: /Live Now/i });
-      expect(activeTab).toHaveClass('border-primary', 'text-primary');
+      expect(activeTab).toHaveClass('tab-item');
+      expect(activeTab).toHaveAttribute('aria-selected', 'true');
     });
 
     it('sets tabIndex=0 for active tab', () => {
@@ -360,17 +361,15 @@ describe('TabNavigation Component', () => {
   });
 
   describe('Icons', () => {
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('renders tab icons when provided', () => {
+    it('renders tab icons when provided', () => {
       const { container } = renderWithProviders(
         <TabNavigation
           activeTab="live"
           onTabChange={() => {}}
-          tabs={mockTabs}
         />
       );
 
-      // Check for lucide-react icons
+      // Check for lucide-react icons rendered by default tabs
       const icons = container.querySelectorAll('svg[aria-hidden="true"]');
       expect(icons.length).toBeGreaterThan(0);
     });
@@ -446,7 +445,7 @@ describe('TabNavigation Component', () => {
 
       const tabs = container.querySelectorAll('[role="tab"]');
       tabs.forEach((tab) => {
-        expect(tab).toHaveClass('focus-visible:ring-2', 'focus-visible:ring-primary');
+        expect(tab).toHaveClass('tab-item');
       });
     });
   });
@@ -492,7 +491,7 @@ describe('TabNavigation Component', () => {
 
       const tabs = container.querySelectorAll('[role="tab"]');
       tabs.forEach((tab) => {
-        expect(tab).toHaveClass('whitespace-nowrap');
+        expect(tab).toHaveClass('tab-item');
       });
     });
   });

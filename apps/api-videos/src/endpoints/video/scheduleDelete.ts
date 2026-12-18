@@ -1,9 +1,12 @@
+import { apiError } from '../../lib/api-error';
+import { DuplicateVideoBusy, withDuplicateVideoLeases } from '../../lib/duplicates/leases';
+import { canOnVideo } from "../../lib/channelAccess";
 import { AuthenticatedRoute, AppContext } from '../../base';
-import { Str } from 'chanfana';
+import { Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { ResponseError } from '../../lib/types';
-import R2Repository from '../../lib/r2Repo';
+import R2Repository, { rethrowBusy } from '../../lib/r2Repo';
 import Queue, { MessageType } from '../../lib/queue';
 import type { VideoObject } from '@al-ummah/shared-types';
 import { logger } from '../../lib/logger';
@@ -30,7 +33,7 @@ export class VideoScheduleDelete extends AuthenticatedRoute {
       },
       responses: {
         '200': {
-          description: 'Schedule cancelled successfully',
+          description: 'Schedule canceled successfully',
           content: {
             'application/json': {
               schema: z.object({
@@ -116,7 +119,7 @@ export class VideoScheduleDelete extends AuthenticatedRoute {
       }
 
       // Check if user owns the video
-      if (video.userId !== userId) {
+      if (!(await canOnVideo(c.env as never, video, userId, 'video.schedule'))) {
         return c.json(
           {
             success: false,
@@ -148,12 +151,30 @@ export class VideoScheduleDelete extends AuthenticatedRoute {
         );
       }
 
-      const previousSchedule = video.scheduledPublishDate;
-
-      // Update video status
-      video.scheduledPublishStatus = 'cancelled';
-
-      await videoRepo.putObject(videoId, video);
+      // Cancel on the fresh video with a conditional write (SCALABILITY-AUDIT
+      // AV-3), re-checking that the scheduler has not published it meanwhile
+      let previousSchedule = video.scheduledPublishDate;
+      const mutate = () => videoRepo.updateObjectOrReject<{ status: 403 | 404 | 409; error: string }>(videoId, (fresh) => {
+        if (fresh.userId !== video.userId) return { reject: { status: 403, error: 'Forbidden - you do not own this video' } };
+        if (!fresh.scheduledPublishStatus || fresh.scheduledPublishStatus === 'cancelled') {
+          return { reject: { status: 404, error: 'Video is not scheduled for publication' } };
+        }
+        if (fresh.scheduledPublishStatus === 'published') {
+          return { reject: { status: 409, error: 'Cannot cancel - video has already been published' } };
+        }
+        previousSchedule = fresh.scheduledPublishDate;
+        fresh.scheduledPublishStatus = 'cancelled';
+        // Back to being unpublished work (docs/specs/CREATOR-STUDIO.md §4.4.1)
+        fresh.isDraft = true;
+        return true;
+      });
+      const { data: saved, rejected } = await (c.env.SEARCH_DB ? withDuplicateVideoLeases(c.env.SEARCH_DB, [videoId], mutate) : mutate());
+      if (!saved) {
+        return c.json({ success: false, error: 'Video not found' }, 404);
+      }
+      if (rejected) {
+        return c.json({ success: false, error: rejected.error }, rejected.status);
+      }
 
       // Remove from scheduled bucket
       if (previousSchedule) {
@@ -162,11 +183,11 @@ export class VideoScheduleDelete extends AuthenticatedRoute {
           const scheduledDate = new Date(previousSchedule);
           const key = buildScheduleKey(scheduledDate, videoId);
           await scheduledBucket.delete(key);
-          logger.info(`Removed scheduled entry for video ${videoId}: ${key}`);
+          logger.debug(`Removed scheduled entry for video ${videoId}: ${key}`);
         }
       }
 
-      logger.info(`Cancelled schedule for video ${videoId}`);
+      logger.debug(`Cancelled schedule for video ${videoId}`);
 
       // Send queue message for schedule cancellation
       const queue = new Queue(c.env.queue);
@@ -183,10 +204,12 @@ export class VideoScheduleDelete extends AuthenticatedRoute {
         result: {
           videoId: video.id,
           status: 'cancelled',
-          message: 'Scheduled publication cancelled',
+          message: 'Scheduled publication canceled',
         },
       });
     } catch (error) {
+      if (error instanceof DuplicateVideoBusy) return apiError(c, 409, 'job_in_progress');
+      rethrowBusy(error);
       logger.error('Failed to cancel video schedule:', error);
       return c.json(
         {

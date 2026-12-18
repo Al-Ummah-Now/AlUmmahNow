@@ -1,12 +1,23 @@
-import { Str } from "chanfana";
+import { Str } from "../../lib/chanfana-params";
+import { attachDesignSummary } from '../../lib/channel-design/service';
 import { z } from "zod";
 import { Channel as BusinessChannel, ResponseError } from "../../lib/types";
 import { PublicChannelView } from "../../lib/model/view";
-import { toPublicChannel } from "../../lib/public-views";
+import { toPublicChannels } from "../../lib/public-views";
 import R2Repository from "../../lib/r2Repo";
 import { OptionalAuthRoute, AppContext } from "../../base";
-import { channelTotalsFromIndex } from "../../lib/search/ownership";
-import { logger } from "../../lib/logger";
+import { GONE_BODY, isPurged } from '../../lib/gone';
+import { edgeCacheUrl, readEdgeCache, writeEdgeCache } from '../../lib/edge-cache';
+import { waitUntilOf } from '../../lib/search/ownership';
+
+/**
+ * Anonymous channel reads (every channel page's server render) reuse the built view for this long:
+ * it saves the D1 count queries, not the R2 read. The channel itself is read and its visibility
+ * checked on every request, so a suspension, deletion or private switch applies at once; a cached
+ * view is used only while the stored channel's dateModified still matches. Signed-in viewers always
+ * build it fresh.
+ */
+export const CHANNEL_VIEW_TTL_SECONDS = 30;
 
 export class ChannelFetch extends OptionalAuthRoute {
 	schema = {
@@ -74,6 +85,8 @@ export class ChannelFetch extends OptionalAuthRoute {
 			const exists = channel !== null;
 
 			if (!exists) {
+				// Purged (deleted, then removed for good): 410 (lib/gone.ts)
+				if (await isPurged(c.env as never, 'channel', id)) return c.json(GONE_BODY, 410);
 				return c.json(
 					{
 						success: false,
@@ -116,21 +129,27 @@ export class ChannelFetch extends OptionalAuthRoute {
 				);
 			}
 
-			// Transform to view model for response
-			const channelView = toPublicChannel(channel);
+			// Anonymous: reuse the view built for this exact version of the channel (saves the D1 counts)
+			const cacheUrl = userId ? null : edgeCacheUrl(c.req.url, `channel-view/${encodeURIComponent(id)}`);
+			const version = String(channel.dateModified ?? channel.dateCreated ?? '');
+			if (cacheUrl) {
+				const hit = await readEdgeCache<{ version: string; view: z.infer<typeof PublicChannelView> }>(cacheUrl);
+				if (hit && hit.version === version && hit.view) return hit.view;
+			}
 
-			// Uploads don't append to channel.videos, so count from the ownership
-			// index (public, published videos; same rule as /about). Index
-			// unavailable or incomplete: keep the stored count.
-			const totals = await channelTotalsFromIndex(c.env as never, channel.id).catch((error) => {
-				logger.warn('[ChannelFetch] Video count from index failed', { channelId: channel.id, error: error instanceof Error ? error.message : String(error) });
-				return null;
-			});
-			if (totals) channelView.videosCount = totals.videosCount;
+			// Transform to view model for response
+			const [channelView] = await toPublicChannels(c.env.NOTIFICATIONS_DB, [channel], c.env as never);
+			// Channel design (wiki AUN-CHANNEL-DESIGN §12): the short form for the apps' first paint, while the owner's tier includes it
+			await attachDesignSummary(c.env as never, channel as never, channelView);
+
+			// videosCount comes from the ownership index (toPublicChannels): uploads
+			// don't append to channel.videos.
 
 			// No queue message per channel read: the processor only logged it (and
 			// rejected anonymous ones), at the cost of queue operations per page load.
 
+			// Only a channel everyone may see gets here (deleted, hidden and private ones returned 404 above)
+			if (cacheUrl && channelView) writeEdgeCache(cacheUrl, { version, view: channelView }, CHANNEL_VIEW_TTL_SECONDS, waitUntilOf(c as never));
 			return channelView;
 		} catch (error) {
 			// Add context to error before re-throwing

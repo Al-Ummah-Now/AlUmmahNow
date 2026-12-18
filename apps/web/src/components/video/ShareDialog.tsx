@@ -2,11 +2,12 @@
 
 /**
  * Watch page share dialog (spec 25.1, docs/embeds/README.md §4):
- * copy link, optionally at the current time, social targets / device share
+ * copy the short link (alummahnow.link, wiki AUN-SHORT-LINKS), optionally at the current time, social targets / device share
  * sheet, and the embed code in the standard sizes or responsive.
  */
 
 import { useCallback, useMemo, useState } from 'react';
+import { useHydrated } from '@/hooks/useHydrated';
 import { Check, Copy, Share2 } from 'lucide-react';
 import {
   Dialog,
@@ -16,7 +17,8 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import { logger } from '@/lib/logger-client';
+import { copyText } from '@/lib/share/copy';
+import { shareLink } from '@/lib/share/short-link';
 import { embedStrings, fill } from '@/lib/embed/strings';
 import {
   EMBED_SIZES,
@@ -26,6 +28,7 @@ import {
   responsiveSnippet,
   shareTargets,
   watchPageUrl,
+  xPlayerUrl,
 } from '@/lib/embed/snippets';
 
 export interface ShareDialogProps {
@@ -34,37 +37,13 @@ export interface ShareDialogProps {
   lang: 'en' | 'ar';
   /** Current playback position in seconds (read when the dialog opens) */
   getCurrentTime: () => number;
+  /** The public playlist playing (shared with the link); never the viewer's WL / LL */
+  list?: { id: string; index: number | null } | null;
 }
 
 type SizeChoice = number | 'responsive';
 
-async function copyText(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch (error) {
-    logger.debug('[ShareDialog] Clipboard API failed, using fallback', { error });
-  }
-  try {
-    const area = document.createElement('textarea');
-    area.value = text;
-    area.setAttribute('readonly', '');
-    area.style.position = 'fixed';
-    area.style.opacity = '0';
-    document.body.appendChild(area);
-    area.select();
-    const ok = document.execCommand('copy');
-    document.body.removeChild(area);
-    return ok;
-  } catch (error) {
-    logger.warn('[ShareDialog] Copy failed', { error });
-    return false;
-  }
-}
-
-export default function ShareDialog({ videoId, title, lang, getCurrentTime }: ShareDialogProps) {
+export default function ShareDialog({ videoId, title, lang, getCurrentTime, list }: ShareDialogProps) {
   const s = embedStrings(lang);
   const [open, setOpen] = useState(false);
   const [time, setTime] = useState(0);
@@ -74,7 +53,11 @@ export default function ShareDialog({ videoId, title, lang, getCurrentTime }: Sh
 
   const origin = typeof window === 'undefined' ? '' : window.location.origin;
   const start = atTime && time >= 1 ? Math.floor(time) : 0;
-  const link = origin ? watchPageUrl(origin, lang, videoId, start) : '';
+  // The short link (alummahnow.link/v/<id>) where this environment has one; the page's own URL otherwise
+  const link = origin ? shareLink({ kind: 'video', id: videoId }, watchPageUrl(origin, lang, videoId, start, list), { t: start, list, locale: lang }) : '';
+  // "Share to X" sends the page's player-card variant (inline play in posts, no redirect hop); the
+  // copied link and every other app keep the plain link's large image card, which X DMs show
+  const xLink = origin ? xPlayerUrl(watchPageUrl(origin, lang, videoId, start, list)) : '';
   const snippet = useMemo(() => {
     if (!origin) return '';
     const src = embedUrl(origin, 'video', videoId, { start, lang });
@@ -97,6 +80,9 @@ export default function ShareDialog({ videoId, title, lang, getCurrentTime }: Sh
     if (ok) setCopied(what);
   }, [link, snippet]);
 
+  // Server-rendered, the Share button has no click handler until React hydrates: an early tap did
+  // nothing and was lost. It stays disabled (looks it, says it) until it works.
+  const hydrated = useHydrated();
   const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
   return (
@@ -104,11 +90,13 @@ export default function ShareDialog({ videoId, title, lang, getCurrentTime }: Sh
       <DialogTrigger asChild>
         <button
           type="button"
+          disabled={!hydrated}
           data-testid="share-button"
-          className="inline-flex items-center gap-2 px-4 py-2 border dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors dark:text-white"
+          title={s.share}
+          className="inline-flex items-center gap-2 px-4 py-2 border dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors dark:text-white aun-disabled-secondary disabled:cursor-wait"
         >
           <Share2 size={20} aria-hidden="true" />
-          <span>{s.share}</span>
+          <span className="wa-label">{s.share}</span>
         </button>
       </DialogTrigger>
       <DialogContent dir={lang === 'ar' ? 'rtl' : 'ltr'} className="max-w-lg" data-testid="share-dialog">
@@ -147,14 +135,14 @@ export default function ShareDialog({ videoId, title, lang, getCurrentTime }: Sh
                   onChange={(e) => setAtTime(e.currentTarget.checked)}
                   data-testid="share-at-time"
                 />
-                <span>{fill(s.startAt, { time: formatTimestamp(time) })}</span>
+                <span>{fill(s.startAt, { time: formatTimestamp(time, lang) })}</span>
               </label>
             )}
           </section>
 
           <section aria-label={s.shareVia}>
             <ul className="flex flex-wrap gap-2">
-              {shareTargets(link, title).map((target) => (
+              {shareTargets(link, title, xLink).map((target) => (
                 <li key={target.id}>
                   <a
                     href={target.href}

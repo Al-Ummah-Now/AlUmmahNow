@@ -4,7 +4,8 @@ import { logger } from '@/lib/logger-client';
 
 import { useState } from 'react';
 import Image from 'next/image';
-import { CommunityPost, PollOption } from '@al-ummah/shared-types';
+import { CommunityPost, PollOption, formatDate, formatPercent, fillTemplate } from '@al-ummah/shared-types';
+import { safeImageUrl } from '@/lib/security/safe-input';
 import { cn } from '@/lib/utils';
 import { voteOnPoll } from '@/lib/api/community-posts';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -34,7 +35,7 @@ export default function PollPost({ post, isRTL = false, locale = 'en', channelId
   const { question, multipleChoice, votingEndsAt } = post.poll;
 
   const isVotingEnded = Boolean(votingEndsAt && new Date(votingEndsAt) < new Date());
-  const canVote = Boolean(userId && channelId);
+  const canVote = Boolean(userId);
 
   const handleOptionClick = (optionId: string) => {
     if (hasVoted || isVotingEnded || voting || !canVote) return;
@@ -51,7 +52,7 @@ export default function PollPost({ post, isRTL = false, locale = 'en', channelId
   };
 
   const handleVote = async () => {
-    if (selectedOptions.length === 0 || voting || !channelId || !userId) return;
+    if (selectedOptions.length === 0 || voting || !userId) return;
 
     setVoting(true);
     setVoteError(false);
@@ -89,13 +90,13 @@ export default function PollPost({ post, isRTL = false, locale = 'en', channelId
 
   const voteCountLabel = totalVotes === 1
     ? t.community.voteCountOne
-    : t.community.voteCountMany.replace('{count}', totalVotes.toLocaleString(locale));
+    : fillTemplate(locale, t.community.voteCountMany, { count: totalVotes });
 
   return (
     <div className="space-y-4">
       {/* Text content */}
       {post.content && (
-        <p className={cn(
+        <p dir="auto" className={cn(
           'text-gray-900 dark:text-gray-100 whitespace-pre-wrap break-words',
           isRTL && 'text-right'
         )}>
@@ -125,7 +126,7 @@ export default function PollPost({ post, isRTL = false, locale = 'en', channelId
               onClick={() => handleOptionClick(option.id)}
               disabled={hasVoted || isVotingEnded || voting || !canVote}
               aria-pressed={isSelected}
-              aria-label={showResults ? `${optionLabel} ${percentage.toFixed(1)}%` : optionLabel}
+              aria-label={showResults ? `${optionLabel} ${formatPercent(locale, percentage / 100, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}` : optionLabel}
               className={cn(
                 'w-full relative rounded-lg border-2 transition-all text-left',
                 isRTL && 'text-right',
@@ -153,8 +154,7 @@ export default function PollPost({ post, isRTL = false, locale = 'en', channelId
 
               {/* Option Content */}
               <div className={cn(
-                'relative p-4 flex items-center gap-3',
-                isRTL && 'flex-row-reverse'
+                'relative p-4 flex items-center gap-3'
               )}>
                 {/* Checkbox/Radio */}
                 <div className={cn(
@@ -172,28 +172,31 @@ export default function PollPost({ post, isRTL = false, locale = 'en', channelId
                 </div>
 
                 {/* Option Text/Image */}
-                {option.image ? (
-                  <div className="flex-1 min-w-0">
-                    <div className="relative w-full h-32">
-                      <Image
-                        src={option.image.url}
-                        alt={optionLabel}
-                        fill
-                        className="object-cover rounded"
-                        sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
-                      />
+                {(() => {
+                  const safeImg = option.image ? safeImageUrl(option.image.url) : null;
+                  return safeImg ? (
+                    <div className="flex-1 min-w-0">
+                      <div className="relative w-full h-32">
+                        <Image
+                          src={safeImg}
+                          alt={optionLabel}
+                          fill
+                          className="object-cover rounded"
+                          sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
+                        />
+                      </div>
+                      {option.image?.caption && (
+                        <p className="mt-2 text-sm text-gray-700 dark:text-gray-300">
+                          {option.image.caption}
+                        </p>
+                      )}
                     </div>
-                    {option.image.caption && (
-                      <p className="mt-2 text-sm text-gray-700 dark:text-gray-300">
-                        {option.image.caption}
-                      </p>
-                    )}
-                  </div>
-                ) : (
-                  <span className="flex-1 text-gray-900 dark:text-gray-100">
-                    {option.text}
-                  </span>
-                )}
+                  ) : (
+                    <span className="flex-1 text-gray-900 dark:text-gray-100">
+                      {option.text}
+                    </span>
+                  );
+                })()}
 
                 {/* Percentage */}
                 {showResults && (
@@ -201,7 +204,7 @@ export default function PollPost({ post, isRTL = false, locale = 'en', channelId
                     'font-semibold text-gray-700 dark:text-gray-300',
                     isRTL ? 'mr-auto' : 'ml-auto'
                   )}>
-                    {percentage.toFixed(1)}%
+                    {formatPercent(locale, percentage / 100, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
                   </span>
                 )}
               </div>
@@ -240,8 +243,7 @@ export default function PollPost({ post, isRTL = false, locale = 'en', channelId
 
       {/* Poll Info */}
       <div className={cn(
-        'flex items-center gap-4 text-sm text-gray-500 dark:text-gray-400',
-        isRTL && 'flex-row-reverse'
+        'flex items-center gap-4 text-sm text-gray-500 dark:text-gray-400'
       )}>
         <span>
           {voteCountLabel}
@@ -250,7 +252,7 @@ export default function PollPost({ post, isRTL = false, locale = 'en', channelId
           <span>
             {isVotingEnded
               ? t.community.votingEnded
-              : t.community.votingEnds.replace('{date}', new Date(votingEndsAt).toLocaleDateString(locale))}
+              : t.community.votingEnds.replace('{date}', formatDate(locale, new Date(votingEndsAt), {}))}
           </span>
         )}
       </div>

@@ -31,18 +31,34 @@ export function isSystemPlaylist(playlist: { systemType?: unknown; id?: string }
 	return !!playlist && (typeof playlist.systemType === 'string' || (typeof playlist.id === 'string' && playlist.id.startsWith('watch-later-')));
 }
 
-export function newWatchLater(userId: string, channelId: string | undefined, now = new Date().toISOString()): WatchLaterPlaylist {
+/**
+ * A new Watch later list. It belongs to the user, never to a channel: its
+ * `channelId` is always empty, so it is the same whichever channel is active
+ * and never shows in a channel's playlists (lists made before this fix carried
+ * the channel active at the first save; see clearWatchLaterChannel).
+ */
+export function newWatchLater(userId: string, now = new Date().toISOString()): WatchLaterPlaylist {
 	return {
 		id: watchLaterId(userId),
 		title: 'Watch later',
 		userId,
-		channelId: channelId || '',
+		channelId: '',
 		dateCreated: now,
 		dateModified: now,
 		videos: [],
 		isPublic: false,
 		systemType: WATCH_LATER_SYSTEM_TYPE,
 	} as WatchLaterPlaylist;
+}
+
+/**
+ * Clears the channel a Watch later list made before the fix carried. True when
+ * it changed (callers write it back). Idempotent.
+ */
+export function clearWatchLaterChannel(playlist: { channelId?: string | null }): boolean {
+	if (!playlist.channelId) return false;
+	playlist.channelId = '';
+	return true;
 }
 
 /** Add a video (newest first). Idempotent: returns false when already present. */
@@ -137,6 +153,18 @@ export async function listLikedIds(
 		nextCursor: rows.length > limit && last ? encodeCursor(last.liked_at, last.video_id) : null,
 		total: Number(total || 0),
 	};
+}
+
+/**
+ * Every liked video id, newest like first, for the playback queue (`list=LL`).
+ * Bounded like Watch later.
+ */
+export async function listAllLikedIds(db: D1Database, userId: string, max = WATCH_LATER_MAX_ITEMS): Promise<string[]> {
+	const { results } = await db
+		.prepare('SELECT video_id FROM liked_videos WHERE user_id = ? ORDER BY liked_at DESC, video_id DESC LIMIT ?')
+		.bind(userId, max)
+		.all<{ video_id: string }>();
+	return (results || []).map((r) => r.video_id);
 }
 
 // ---------------------------------------------------------------------------

@@ -6,7 +6,8 @@ import {
   ChannelSectionUpdateInput,
   ChannelSectionReorderInput,
 } from '@al-ummah/shared-types';
-import { apiRequestServer, buildApiUrl } from './api-client';
+import { apiRequestServer, apiRequestServerResult, buildApiUrl, type ApiResult } from './api-client';
+import { apiSegment } from '@/lib/security/safe-input';
 import { getServerAuthContext } from './server-auth';
 import { logger } from '@/lib/logger';
 
@@ -18,7 +19,7 @@ export async function listChannelSections(
   channelId: string
 ): Promise<ChannelSection[] | null> {
   try {
-    logger.info('listChannelSections: Starting request', { channelId });
+    logger.debug('listChannelSections: Starting request', { channelId });
 
     const response = await apiRequestServer<{
       success: boolean;
@@ -28,11 +29,11 @@ export async function listChannelSections(
       }
     }>({
       method: 'GET',
-      url: buildApiUrl(`/api/channels/${channelId}/sections`),
+      url: buildApiUrl(`/api/channels/${apiSegment(channelId)}/sections`),
       functionName: 'listChannelSections'
     }, getServerAuthContext, false);
 
-    logger.info('listChannelSections: Response received', {
+    logger.debug('listChannelSections: Response received', {
       channelId,
       hasResponse: !!response,
       responseType: typeof response,
@@ -63,7 +64,7 @@ export async function listChannelSectionsPopulated(
   channelId: string
 ): Promise<ChannelSection[] | null> {
   try {
-    logger.info('listChannelSectionsPopulated: Starting request', { channelId });
+    logger.debug('listChannelSectionsPopulated: Starting request', { channelId });
 
     const response = await apiRequestServer<{
       success: boolean;
@@ -73,11 +74,12 @@ export async function listChannelSectionsPopulated(
       }
     }>({
       method: 'GET',
-      url: buildApiUrl(`/api/channels/${channelId}/sections/populated`),
-      functionName: 'listChannelSectionsPopulated'
+      url: buildApiUrl(`/api/channels/${apiSegment(channelId)}/sections/populated`),
+      functionName: 'listChannelSectionsPopulated',
+      expectedStatuses: [404],
     }, getServerAuthContext, false);
 
-    logger.info('listChannelSectionsPopulated: Response received', {
+    logger.debug('listChannelSectionsPopulated: Response received', {
       channelId,
       hasResponse: !!response,
       responseType: typeof response,
@@ -87,7 +89,8 @@ export async function listChannelSectionsPopulated(
       sectionsCount: response?.result?.sections?.length || 0
     });
 
-    if (!response || !response.success || !response.result) {
+    if (!response) return null;
+    if (!response.success || !response.result) {
       logger.warn('listChannelSectionsPopulated: Invalid response', { channelId, response });
       return null;
     }
@@ -113,7 +116,7 @@ export async function getChannelSection(
     result: { section: ChannelSection };
   }>({
     method: 'GET',
-    url: buildApiUrl(`/api/channels/${channelId}/sections/${sectionId}`),
+    url: buildApiUrl(`/api/channels/${apiSegment(channelId)}/sections/${apiSegment(sectionId)}`),
     functionName: 'getChannelSection'
   }, getServerAuthContext, false);
 
@@ -125,28 +128,37 @@ export async function getChannelSection(
 }
 
 /**
+ * Outcome of a section write: the saved section, or the API's stable error
+ * code (docs/specs/CHANNEL-SECTIONS.md §8.2) for the page to localize.
+ */
+export type SectionWriteResult =
+  | { ok: true; section: ChannelSection }
+  | { ok: false; code: string };
+
+function toWriteResult(result: ApiResult<{ success: boolean; result?: { section: ChannelSection } }>): SectionWriteResult {
+  if (result.data?.success && result.data.result?.section) {
+    return { ok: true, section: result.data.result.section };
+  }
+  const body = result.errorBody as { code?: unknown } | undefined;
+  const code = typeof body?.code === 'string' ? body.code : result.status === 403 ? 'forbidden' : 'generic';
+  logger.warn('Channel section write rejected', { status: result.status, code });
+  return { ok: false, code };
+}
+
+/**
  * Create a new section
  * POST /api/channels/{channelId}/sections
  */
 export async function createChannelSection(
   channelId: string,
   data: ChannelSectionCreateInput
-): Promise<ChannelSection | null> {
-  const response = await apiRequestServer<{
-    success: boolean;
-    result: { section: ChannelSection };
-  }>({
+): Promise<SectionWriteResult> {
+  return toWriteResult(await apiRequestServerResult<{ success: boolean; result?: { section: ChannelSection } }>({
     method: 'POST',
-    url: buildApiUrl(`/api/channels/${channelId}/sections`),
+    url: buildApiUrl(`/api/channels/${apiSegment(channelId)}/sections`),
     body: data,
     functionName: 'createChannelSection'
-  }, getServerAuthContext, true);
-
-  if (!response || !response.success || !response.result) {
-    return null;
-  }
-
-  return response.result.section;
+  }, getServerAuthContext, true));
 }
 
 /**
@@ -157,22 +169,13 @@ export async function updateChannelSection(
   channelId: string,
   sectionId: string,
   data: ChannelSectionUpdateInput
-): Promise<{ section: ChannelSection } | null> {
-  const response = await apiRequestServer<{
-    success: boolean;
-    result: { section: ChannelSection };
-  }>({
+): Promise<SectionWriteResult> {
+  return toWriteResult(await apiRequestServerResult<{ success: boolean; result?: { section: ChannelSection } }>({
     method: 'PUT',
-    url: buildApiUrl(`/api/channels/${channelId}/sections/${sectionId}`),
+    url: buildApiUrl(`/api/channels/${apiSegment(channelId)}/sections/${apiSegment(sectionId)}`),
     body: data,
     functionName: 'updateChannelSection'
-  }, getServerAuthContext, true);
-
-  if (!response || !response.success) {
-    return null;
-  }
-
-  return { section: response.result.section };
+  }, getServerAuthContext, true));
 }
 
 /**
@@ -188,7 +191,7 @@ export async function deleteChannelSection(
     result?: { message: string };
   }>({
     method: 'DELETE',
-    url: buildApiUrl(`/api/channels/${channelId}/sections/${sectionId}`),
+    url: buildApiUrl(`/api/channels/${apiSegment(channelId)}/sections/${apiSegment(sectionId)}`),
     functionName: 'deleteChannelSection'
   }, getServerAuthContext, true);
 
@@ -212,7 +215,7 @@ export async function reorderChannelSections(
     result: { sections: ChannelSection[] };
   }>({
     method: 'PATCH',
-    url: buildApiUrl(`/api/channels/${channelId}/sections/reorder`),
+    url: buildApiUrl(`/api/channels/${apiSegment(channelId)}/sections/reorder`),
     body: data,
     functionName: 'reorderChannelSections'
   }, getServerAuthContext, true);

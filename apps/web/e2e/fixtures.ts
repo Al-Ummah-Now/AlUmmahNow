@@ -7,6 +7,7 @@ import path from 'path';
 import fs from 'fs';
 import { createTestFile, expectUploadSuccess, selectVideo, uploadUi } from './test-utils/upload';
 import { consentCookie } from './test-utils/consent';
+import { ensureFreshSessions } from './test-utils/fresh-session';
 
 /**
  * Test fixtures for Al Ummah Now E2E tests
@@ -32,11 +33,23 @@ type TestFixtures = {
     description: string;
     duration: number;
   };
+  /** Keeps the stored E2E sessions signed in (see test-utils/fresh-session.ts) */
+  freshSessions: void;
 };
 
 export { consentCookie };
 
 export const test = base.extend<TestFixtures>({
+  // Auto fixtures are set up before the test's own fixtures, so the stored
+  // session a context (storageState) or an API helper reads is never stale.
+  freshSessions: [
+    async ({}, use) => {
+      await ensureFreshSessions();
+      await use();
+    },
+    { auto: true },
+  ],
+
   context: async ({ context, baseURL }, use) => {
     if (baseURL) await context.addCookies([consentCookie(baseURL)]);
     await use(context);
@@ -46,11 +59,21 @@ export const test = base.extend<TestFixtures>({
   // about:blank swaps browsing-context groups and Playwright's focus emulation is
   // lost (document.hasFocus() === false, toBeFocused() reports "inactive").
   // Re-focus the page after every goto so keyboard tests see a focused window.
-  page: async ({ page }, use) => {
+  // Firefox loses the context's colour-scheme emulation the same way: every
+  // `colorScheme: 'dark'` spec saw prefers-color-scheme: light (html.light)
+  // there, never in Chromium or WebKit. Re-apply it on the page when the
+  // document does not match, so "system" theme specs test the real path.
+  page: async ({ page, browserName, colorScheme }, use) => {
     const goto = page.goto.bind(page);
     page.goto = async (...args: Parameters<typeof page.goto>) => {
       const response = await goto(...args);
       await page.bringToFront();
+      if (browserName === 'firefox' && (colorScheme === 'dark' || colorScheme === 'light')) {
+        const matches = await page
+          .evaluate((scheme) => window.matchMedia(`(prefers-color-scheme: ${scheme})`).matches, colorScheme)
+          .catch(() => true);
+        if (!matches) await page.emulateMedia({ colorScheme });
+      }
       return response;
     };
     await use(page);

@@ -1,0 +1,707 @@
+name: Local E2E
+
+# E2E specs placed `local` (apps/web/e2e/test-utils/placement.ts; table: scripts/e2e/placement-doc.ts)
+# run here, on a local stack each job boots for itself (docs/testing/LOCAL-STACK.md): this PR's
+# code, the Auth repo's last released bundle, fakes for Bunny/images/Resend, mocked AI, seeded data.
+# No QA, no shared data, no locks: every job is isolated, so the matrix runs fully in parallel.
+# The deployed specs keep running against QA/stage (release-e2e.yml); see the placement table in the build job's summary.
+
+# The Auth repo comes as its released local-stack bundle (scripts/local-stack/fetch-auth.ts),
+# never as a checkout, so these jobs run in default-branch contexts (push, schedule, release) too
+# without CodeQL's cache-poisoning finding.
+# Every pull request (local E2E is the PR suite: fast, isolated, no QA), every push to main and
+# nightly, so main always has its own result; release.yml calls it for every release tag, and
+# production waits for it next to the deployed suite on stage (release-e2e.yml).
+on:
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+  schedule:
+    - cron: '45 3 * * *'
+  workflow_dispatch:
+    inputs:
+      update_visual:
+        description: 'Regenerate the web visual snapshot baselines (apps/web/e2e/visual) and upload them as an artifact to commit'
+        type: boolean
+        default: false
+      repeat_spec:
+        description: 'Prove a flake fixed: run only this spec repeat_each times, no retries: a release spec (e2e/release/<name>.spec.ts) in the release suite jobs, or an admin spec (apps/admin-web/e2e/<name>.spec.ts) in the admin suite jobs'
+        type: string
+        default: ''
+      repeat_each:
+        description: 'How many times to run repeat_spec (1-50)'
+        type: string
+        default: '20'
+  workflow_call:
+
+permissions:
+  contents: read
+  packages: read
+
+# Pull requests: cancel superseded runs for the same PR. Push to main, schedule, workflow_dispatch
+# and workflow_call (releases): unique per-run group with literal workflow prefix so main runs never
+# drop/cancel each other and parallel workflow_call jobs in release.yml never share a group.
+concurrency:
+  group: local-e2e-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Test selection (scripts/ci/select, wiki "CI test selection"). Enforced on PRs: it works out
+  # which suites this change can reach through the dependency graph and skips unreachable suites.
+  # Push, schedule, release and dispatch runs always plan "all", and any selector failure fails open.
+  select:
+    name: Test selection
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Plan
+        id: plan
+        env:
+          SELECT_MODE: enforce
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: >-
+          node --experimental-strip-types --no-warnings scripts/ci/select/select.ts
+          --event "$EVENT" --base "$BASE" --head "$HEAD" --labels "$LABELS" --out "$RUNNER_TEMP/test-selection.json"
+
+      - name: Upload plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-selection
+          path: ${{ runner.temp }}/test-selection.json
+          retention-days: 7
+          if-no-files-found: ignore
+
+  build:
+    name: Build local stack
+    needs: select
+    if: ${{ !cancelled() && (needs.select.result != 'success' || needs.select.outputs.plan == '' || fromJSON(needs.select.outputs.plan).jobs.build != false) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 9.15.4
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Cache Next.js builds
+        uses: actions/cache@v6
+        with:
+          path: |
+            apps/web/.next/cache
+            apps/admin-web/.next/cache
+          key: ${{ runner.os }}-next-local-stack-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/web/src/**', 'apps/admin-web/src/**', 'packages/*/src/**') }}
+          restore-keys: |
+            ${{ runner.os }}-next-local-stack-${{ hashFiles('pnpm-lock.yaml') }}-
+            ${{ runner.os }}-next-local-stack-
+
+      - name: Placement table
+        run: node --experimental-strip-types --no-warnings scripts/e2e/placement-doc.ts >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build
+        run: |
+          pnpm --filter @al-ummah/shared-types build
+          pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/theme-packages build
+          pnpm --filter @al-ummah/web build
+          (cd apps/web && pnpm opennextjs-cloudflare build)
+          pnpm --filter @al-ummah/admin-web build
+          (cd apps/admin-web && pnpm opennextjs-cloudflare build)
+
+      - name: Upload builds
+        uses: actions/upload-artifact@v4
+        with:
+          name: local-stack-build
+          path: |
+            packages/*/dist
+            apps/web/.open-next
+            apps/admin-web/.open-next
+          include-hidden-files: true
+          retention-days: 2
+          if-no-files-found: error
+
+  release:
+    name: Local release suite - ${{ matrix.name }}
+    needs: [select, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.select.result != 'success' || needs.select.outputs.plan == '' || fromJSON(needs.select.outputs.plan).jobs.release != false) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      # Run mode: every account is e2e+<run>-…, every builder name starts with the run id, so the
+      # leftover check can find whatever the run did not remove (each job has its own stack)
+      E2E_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # PRs run the Chromium/Chrome projects (full spec coverage); main, nightly and releases add Firefox and WebKit.
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"name":"auth-flows 1/3","project":"auth-flows","shard":"1/3","browsers":"chromium"},{"name":"auth-flows 2/3","project":"auth-flows","shard":"2/3","browsers":"chromium"},{"name":"auth-flows 3/3","project":"auth-flows","shard":"3/3","browsers":"chromium"},{"name":"player","project":"player","shard":"1/1","browsers":"chrome"},{"name":"chrome","project":"chrome","shard":"1/1","browsers":"chrome"}]' || '[{"name":"auth-flows 1/3","project":"auth-flows","shard":"1/3","browsers":"chromium"},{"name":"auth-flows 2/3","project":"auth-flows","shard":"2/3","browsers":"chromium"},{"name":"auth-flows 3/3","project":"auth-flows","shard":"3/3","browsers":"chromium"},{"name":"player","project":"player","shard":"1/1","browsers":"chrome"},{"name":"chrome","project":"chrome","shard":"1/1","browsers":"chrome"},{"name":"firefox","project":"firefox","shard":"1/1","browsers":"firefox"},{"name":"webkit","project":"webkit","shard":"1/1","browsers":"webkit"}]') }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/local-stack-up
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      # local-stack-up already installs chromium; only install other browsers here
+      - uses: ./.github/actions/playwright-install
+        if: matrix.browsers != 'chromium'
+        with:
+          browsers: ${{ matrix.browsers }}
+          working-directory: apps/web
+
+      # Diagnostic while WebKit's load event never fires on the stack: what is it still waiting on
+      - name: Pending requests (WebKit)
+        if: matrix.project == 'webkit'
+        continue-on-error: true
+        timeout-minutes: 3
+        run: node scripts/local-stack/pending-requests.mjs webkit http://localhost:3001/en
+
+      - name: Run
+        working-directory: apps/web
+        run: |
+          echo "E2E_RUN_USERS_FILE=$RUNNER_TEMP/run-users.txt" >> "$GITHUB_ENV"
+          echo "E2E_RUN_USER_IDS_FILE=$RUNNER_TEMP/run-user-ids.txt" >> "$GITHUB_ENV"
+          export E2E_RUN_USERS_FILE="$RUNNER_TEMP/run-users.txt" E2E_RUN_USER_IDS_FILE="$RUNNER_TEMP/run-user-ids.txt"
+          # The PR's own code runs here: none of the "not deployed on QA yet" pull-request skips apply
+          export GITHUB_EVENT_NAME=local-stack
+          # workflow_dispatch repeat_spec/repeat_each: only that spec, N times, no retries (a shard
+          # or project without it passes, and so does this job for an admin spec, which matches no
+          # file here); inputs come in through env and are checked first
+          REPEAT=()
+          if [ -n "$E2E_REPEAT_SPEC" ]; then
+            [[ "$E2E_REPEAT_SPEC" =~ ^(e2e/release|apps/admin-web/e2e)/[A-Za-z0-9._-]+\.spec\.ts$ ]] || { echo "::error::repeat_spec must be e2e/release/<name>.spec.ts or apps/admin-web/e2e/<name>.spec.ts"; exit 1; }
+            [[ "$E2E_REPEAT_EACH" =~ ^[0-9]+$ ]] && [ "$E2E_REPEAT_EACH" -ge 1 ] && [ "$E2E_REPEAT_EACH" -le 50 ] || { echo "::error::repeat_each must be 1-50"; exit 1; }
+            REPEAT=("$E2E_REPEAT_SPEC" --repeat-each="$E2E_REPEAT_EACH" --retries=0 --pass-with-no-tests)
+          fi
+          if [ "${{ matrix.project }}" = "webkit" ]; then
+            # WebKit runs from a standalone, newer Playwright (only its browser build changes; every
+            # other project stays on apps/web's pinned version): Playwright 1.56.1's WebKit
+            # (webkit-2215) aborts its web process on the Studio Comments flow (libstdc++ assertion
+            # on an empty std::optional<size_t> while rendering), 8 of 36 runs; 1.65.1's
+            # (webkit-2388) 0 of 36, same batch (#1382, run 43804810243). Same layout as
+            # release-e2e.yml's suite; results are copied back for the steps below.
+            SUITE="$RUNNER_TEMP/webkit-suite"
+            mkdir -p "$SUITE/e2e/test-utils" "$SUITE/src/lib/auth"
+            cp -R e2e/release e2e/test-fixtures "$SUITE/e2e/"
+            cp e2e/test-utils/code-sink.ts e2e/test-utils/run-users.ts e2e/test-utils/placement.ts e2e/test-utils/browser-session.ts e2e/test-utils/digits.ts "$SUITE/e2e/test-utils/"
+            cp src/lib/auth/session-cookie.ts src/lib/auth/own-account.ts "$SUITE/src/lib/auth/"
+            cp playwright.release.config.ts "$SUITE/"
+            (cd "$SUITE" && npm init -y > /dev/null && npm install --no-audit --no-fund "@playwright/test@$PLAYWRIGHT_WEBKIT_VERSION" && npx playwright install --with-deps webkit)
+            code=0
+            (cd "$SUITE" && npx playwright test -c playwright.release.config.ts --project=webkit --shard="${{ matrix.shard }}" "${REPEAT[@]}") || code=$?
+            rm -rf test-results release-report
+            cp -R "$SUITE/test-results" test-results 2>/dev/null || true
+            cp -R "$SUITE/release-report" release-report 2>/dev/null || true
+            exit $code
+          fi
+          pnpm exec playwright test -c playwright.release.config.ts --project="${{ matrix.project }}" --shard="${{ matrix.shard }}" "${REPEAT[@]}"
+        env:
+          CI: 'true'
+          E2E_REPEAT_SPEC: ${{ github.event_name == 'workflow_dispatch' && inputs.repeat_spec || '' }}
+          E2E_REPEAT_EACH: ${{ github.event_name == 'workflow_dispatch' && inputs.repeat_each || '' }}
+          E2E_ENV: local
+          # The stack listens on 127.0.0.1: never let Node try ::1 for "localhost" first
+          NODE_OPTIONS: --dns-result-order=ipv4first
+          E2E_CODE_SINK_SECRET: local-stack-sink-secret
+          TEST_PROMOTE_SECRET: local-stack-promote-secret
+          # The WebKit release project's Playwright (see Run); Firefox and the rest stay on apps/web's
+          PLAYWRIGHT_WEBKIT_VERSION: 1.65.1
+
+      # What ran, pass or fail (as the web suite, #1089): skipped tests and their reasons in the job
+      # summary, and every test's status as an artifact
+      - name: Test outcomes
+        if: always()
+        working-directory: apps/web
+        run: |
+          if [ ! -f test-results/test-results.json ]; then echo "no results file"; exit 0; fi
+          node --experimental-strip-types --no-warnings ../../scripts/ci/playwright-outcomes.ts test-results/test-results.json "Release suite ${{ matrix.name }}" --list > "$RUNNER_TEMP/outcomes.txt"
+          grep -v $'\t' "$RUNNER_TEMP/outcomes.txt" >> "$GITHUB_STEP_SUMMARY"
+          grep $'\t' "$RUNNER_TEMP/outcomes.txt" > test-results/outcomes.tsv || true
+          echo "passed: $(grep -c $'^passed\t' test-results/outcomes.tsv || true)"; grep $'^skipped\t' test-results/outcomes.tsv || true
+
+      - name: Upload test outcomes
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: local-release-outcomes-${{ strategy.job-index }}
+          path: |
+            apps/web/test-results/test-results.json
+            apps/web/test-results/outcomes.tsv
+            apps/web/test-results/**/caption-preview-*.png
+          if-no-files-found: ignore
+          retention-days: 7
+
+      # The run's accounts, as on QA (auth soft delete + immediate purge through the test route)
+      - name: Delete the run accounts
+        if: always()
+        run: |
+          if [ ! -s "${E2E_RUN_USERS_FILE:-}" ]; then echo "No run accounts were generated"; exit 0; fi
+          node --experimental-strip-types --no-warnings scripts/e2e/teardown-run-users.ts --auth-url http://localhost:3301 --file "$E2E_RUN_USERS_FILE"
+        env:
+          E2E_CODE_SINK_SECRET: local-stack-sink-secret
+          TEST_PROMOTE_SECRET: local-stack-promote-secret
+
+      # The deployed environments' crons (run-account sweep, purges), a wait for the erasures' queued
+      # steps, then the run's rows in the stores kept as history (scripts/local-stack/run-teardown.ts)
+      - name: Run teardown
+        if: always()
+        timeout-minutes: 6
+        run: pnpm exec tsx scripts/local-stack/run-teardown.ts --marker "$E2E_RUN_ID"
+
+      # Owner rule: nothing the job created may be left on its stack. This gates. Allowed, none of them
+      # personal: revocations (auth user_revocations, TOKEN_REVOCATIONS u:<id>), kept on purpose to
+      # outlive the tokens, user id only, never the email (AlUmmahNowAuth#326); search tombstones
+      # (entity + id + version), kept so a late index write cannot bring a deleted item back.
+      - name: Leftovers
+        if: always()
+        run: >-
+          node --experimental-strip-types --no-warnings scripts/local-stack/leftovers.ts --marker "$E2E_RUN_ID"
+          --allow d1:al-ummah-now-d1:user_revocations --allow kv:TOKEN_REVOCATIONS
+          --allow d1:al-ummah-now-search:search_tombstones
+
+      # Every hit, allowed or not, with the row it is (leftovers.ts --out): to trace what wrote it
+      - name: Upload leftovers
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: local-release-leftovers-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/leftovers.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Stack log
+        if: always()
+        run: |
+          if [ -n "${STACK_PID:-}" ] && kill -0 "$STACK_PID" 2>/dev/null; then kill "$STACK_PID"; fi
+          grep -h "refused" "$RUNNER_TEMP/stack.log" | sort | uniq -c | sort -rn | head -30 || true
+
+      - name: Upload report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: local-release-${{ strategy.job-index }}
+          path: |
+            apps/web/release-report
+            apps/web/test-results
+            ${{ runner.temp }}/stack.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # The admin suite (apps/admin-web/e2e): every account it signs in with (admin, moderator, super
+  # admin, viewer) is this job's own, its role granted in the stack's database (global-setup.ts);
+  # specs create and delete their data and the global teardown erases the accounts
+  # (support/cleanup.ts), so the leftover check gates here.
+  admin:
+    name: Local admin suite - ${{ matrix.name }}
+    needs: [select, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.select.result != 'success' || needs.select.outputs.plan == '' || fromJSON(needs.select.outputs.plan).jobs.admin != false) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      E2E_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # PRs run Chromium, mobile and shared-state; main, nightly and releases add WebKit.
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"name":"chromium 1/2","project":"chromium","shard":"1/2","browsers":"chromium"},{"name":"chromium 2/2","project":"chromium","shard":"2/2","browsers":"chromium"},{"name":"mobile","project":"mobile","shard":"1/1","browsers":"chromium"},{"name":"shared-state","project":"shared-state","shard":"1/1","browsers":"chromium"}]' || '[{"name":"chromium 1/2","project":"chromium","shard":"1/2","browsers":"chromium"},{"name":"chromium 2/2","project":"chromium","shard":"2/2","browsers":"chromium"},{"name":"webkit","project":"webkit","shard":"1/1","browsers":"webkit"},{"name":"mobile","project":"mobile","shard":"1/1","browsers":"chromium"},{"name":"shared-state","project":"shared-state","shard":"1/1","browsers":"chromium"}]') }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/local-stack-up
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      # local-stack-up already installs chromium (same Playwright 1.56.1); only install webkit here
+      - uses: ./.github/actions/playwright-install
+        if: matrix.browsers != 'chromium'
+        with:
+          browsers: ${{ matrix.browsers }}
+          working-directory: apps/admin-web
+
+      # Diagnostic for #1020: what a WebKit page load on admin-web and on the issuer's sign-in waits on
+      - name: Pending requests (WebKit)
+        if: matrix.project == 'webkit'
+        continue-on-error: true
+        timeout-minutes: 4
+        run: |
+          node scripts/local-stack/pending-requests.mjs webkit http://localhost:3091/login
+          node scripts/local-stack/pending-requests.mjs webkit http://localhost:3091/access-denied
+
+      - name: Run
+        working-directory: apps/admin-web
+        run: |
+          echo "E2E_RUN_USERS_FILE=$RUNNER_TEMP/run-users.txt" >> "$GITHUB_ENV"
+          echo "E2E_RUN_USER_IDS_FILE=$RUNNER_TEMP/run-user-ids.txt" >> "$GITHUB_ENV"
+          export E2E_RUN_USERS_FILE="$RUNNER_TEMP/run-users.txt" E2E_RUN_USER_IDS_FILE="$RUNNER_TEMP/run-user-ids.txt"
+          # The PR's own code runs here: none of the "not deployed on QA yet" pull-request skips apply
+          export GITHUB_EVENT_NAME=local-stack
+          E2E_RUN_USER_PASSWORD="Adm-$(openssl rand -base64 18 | tr '+/' '-_' | tr -d '=')-1!"
+          echo "::add-mask::$E2E_RUN_USER_PASSWORD"
+          export E2E_RUN_USER_PASSWORD
+          # workflow_dispatch repeat_spec/repeat_each (see the release job): an admin spec runs alone,
+          # N times, no retries, one at a time (admin specs change global state such as a feature
+          # switch: copies side by side would see each other's, which the suite never does); a
+          # release spec matches no file here, so this job runs nothing
+          REPEAT=()
+          if [ -n "$E2E_REPEAT_SPEC" ]; then
+            [[ "$E2E_REPEAT_SPEC" =~ ^(e2e/release|apps/admin-web/e2e)/[A-Za-z0-9._-]+\.spec\.ts$ ]] || { echo "::error::repeat_spec must be e2e/release/<name>.spec.ts or apps/admin-web/e2e/<name>.spec.ts"; exit 1; }
+            [[ "$E2E_REPEAT_EACH" =~ ^[0-9]+$ ]] && [ "$E2E_REPEAT_EACH" -ge 1 ] && [ "$E2E_REPEAT_EACH" -le 50 ] || { echo "::error::repeat_each must be 1-50"; exit 1; }
+            REPEAT=("$E2E_REPEAT_SPEC" --repeat-each="$E2E_REPEAT_EACH" --retries=0 --workers=1 --pass-with-no-tests)
+          fi
+          if [ "${{ matrix.project }}" = "webkit" ]; then
+            # WebKit runs from a standalone, newer Playwright (the release suite's split, above): 1.56.1's
+            # WebKit build (webkit-2215) lost its browser mid-run on this stack while it kept answering
+            # (`page.goto: Connection terminated unexpectedly`, run 45553082083 A11Y-01), and aborted
+            # its web process in the Studio Comments flow (#1382); 1.65.1's (webkit-2388) does neither.
+            # Only the files the suite reads are copied, in the same layout: the specs, the config, the
+            # run-account and placement modules of apps/web, the processor's wrangler config. Chromium
+            # (the global setup) comes from the same install. apps/admin-web's own pinned Playwright
+            # stays for every other project, its type check and apps/web's axe types (two Playwright
+            # versions in one hoisted install break `AxeBuilder({ page })`).
+            SUITE="$RUNNER_TEMP/admin-webkit-suite"
+            mkdir -p "$SUITE/apps/admin-web/src/i18n" "$SUITE/apps/web/e2e/test-utils" "$SUITE/apps/web/e2e/test-fixtures" "$SUITE/apps/processor"
+            cp -R e2e playwright.config.ts "$SUITE/apps/admin-web/"
+            cp src/i18n/config.ts "$SUITE/apps/admin-web/src/i18n/"
+            cp ../web/e2e/test-utils/run-users.ts ../web/e2e/test-utils/placement.ts "$SUITE/apps/web/e2e/test-utils/"
+            cp ../web/e2e/test-fixtures/e2e-thumbnail.jpg "$SUITE/apps/web/e2e/test-fixtures/"
+            cp ../processor/wrangler.jsonc "$SUITE/apps/processor/"
+            AXE_VERSION=$(node -p "require('../../node_modules/@axe-core/playwright/package.json').version")
+            (cd "$SUITE" && npm init -y > /dev/null && npm install --no-audit --no-fund "@playwright/test@$PLAYWRIGHT_WEBKIT_VERSION" "@axe-core/playwright@$AXE_VERSION" && npx playwright install --with-deps chromium webkit)
+            code=0
+            (cd "$SUITE/apps/admin-web" && npx playwright test --project=webkit --shard="${{ matrix.shard }}" "${REPEAT[@]}") || code=$?
+            rm -rf playwright-report test-results
+            cp -R "$SUITE/apps/admin-web/playwright-report" playwright-report 2>/dev/null || true
+            cp -R "$SUITE/apps/admin-web/test-results" test-results 2>/dev/null || true
+            exit $code
+          fi
+          pnpm exec playwright test --project="${{ matrix.project }}" --shard="${{ matrix.shard }}" "${REPEAT[@]}"
+        env:
+          CI: 'true'
+          E2E_REPEAT_SPEC: ${{ github.event_name == 'workflow_dispatch' && inputs.repeat_spec || '' }}
+          E2E_REPEAT_EACH: ${{ github.event_name == 'workflow_dispatch' && inputs.repeat_each || '' }}
+          E2E_ENV: local
+          E2E_ADMIN_PROJECT: ${{ matrix.project }}
+          E2E_CAPTURE_CRE01: ${{ (github.head_ref == 'fix/cre01' || github.head_ref == 'fix/admin-users-phone') && matrix.project == 'chromium' }}
+          # The WebKit project's Playwright (see Run); every other project stays on apps/admin-web's
+          PLAYWRIGHT_WEBKIT_VERSION: 1.65.1
+          NODE_OPTIONS: --dns-result-order=ipv4first
+          E2E_CODE_SINK_SECRET: local-stack-sink-secret
+          TEST_PROMOTE_SECRET: local-stack-promote-secret
+          INTERNAL_API_KEY: local-stack-internal-key
+
+      - name: Upload CRE-01 review frames
+        if: always() && (github.head_ref == 'fix/cre01' || github.head_ref == 'fix/admin-users-phone') && matrix.project == 'chromium'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cre01-review-${{ strategy.job-index }}
+          path: apps/admin-web/test-results/cre01-review/*.png
+          retention-days: 7
+          if-no-files-found: ignore
+
+      # The global teardown already erased and deleted them; this is the safety net if it crashed
+      - name: Delete the run accounts
+        if: always()
+        run: |
+          if [ ! -s "${E2E_RUN_USERS_FILE:-}" ]; then echo "No run accounts were generated"; exit 0; fi
+          node --experimental-strip-types --no-warnings scripts/e2e/teardown-run-users.ts --auth-url http://localhost:3301 --file "$E2E_RUN_USERS_FILE"
+        env:
+          E2E_CODE_SINK_SECRET: local-stack-sink-secret
+          TEST_PROMOTE_SECRET: local-stack-promote-secret
+
+      # Owner rule: nothing the job created may be left on its stack. This gates. Allowed: revocations
+      # (auth user_revocations, TOKEN_REVOCATIONS u:<id>), kept on purpose to outlive the tokens; they
+      # hold the user id only, never the email (AlUmmahNowAuth#326).
+      - name: Leftovers
+        if: always()
+        run: >-
+          node --experimental-strip-types --no-warnings scripts/local-stack/leftovers.ts --marker "$E2E_RUN_ID"
+          --allow d1:al-ummah-now-d1:user_revocations --allow kv:TOKEN_REVOCATIONS
+
+      # Every hit, allowed or not, with the row it is (leftovers.ts --out): to trace what wrote it
+      - name: Upload leftovers
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: local-admin-leftovers-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/leftovers.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+      # Teardown, pass or fail (owner rule: test sets clean up every resource they use): the run
+      # accounts' content goes (videos with their media, then the GDPR erase of profile, channels,
+      # playlists, history), then the accounts themselves on the local issuer
+      - name: Erase the run accounts' content
+        if: always()
+        timeout-minutes: 10
+        working-directory: apps/web
+        run: |
+          if [ ! -s "$E2E_RUN_USERS_FILE" ]; then echo "No run accounts were generated"; exit 0; fi
+          pnpm exec tsx e2e/cleanup-test-content.ts --run-users
+        env:
+          E2E_ENV: local
+          E2E_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+          E2E_RUN_USERS_FILE: ${{ runner.temp }}/run-users.txt
+          E2E_CODE_SINK_SECRET: local-stack-sink-secret
+          OPENAUTH_URL: http://localhost:3301
+          WEB_APP_URL: http://localhost:3001
+          API_URL: http://localhost:3086
+          OPENAUTH_CLIENT_ID: f0de3c30-0304-4ac4-86d6-1e185dec0439
+
+      - name: Delete the run accounts
+        if: always()
+        timeout-minutes: 5
+        run: >-
+          if [ ! -s "$E2E_RUN_USERS_FILE" ]; then echo "No run accounts were generated"; exit 0; fi;
+          node --experimental-strip-types --no-warnings scripts/e2e/teardown-run-users.ts
+          --auth-url http://localhost:3301 --file "$E2E_RUN_USERS_FILE"
+        env:
+          E2E_RUN_USERS_FILE: ${{ runner.temp }}/run-users.txt
+          E2E_CODE_SINK_SECRET: local-stack-sink-secret
+          TEST_PROMOTE_SECRET: local-stack-promote-secret
+
+      - name: Stack log
+        if: always()
+        run: |
+          if [ -n "${STACK_PID:-}" ] && kill -0 "$STACK_PID" 2>/dev/null; then kill "$STACK_PID"; fi
+          grep -h "refused" "$RUNNER_TEMP/stack.log" | sort | uniq -c | sort -rn | head -30 || true
+
+      - name: Upload report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: local-admin-${{ strategy.job-index }}
+          path: |
+            apps/admin-web/playwright-report
+            apps/admin-web/test-results
+            ${{ runner.temp }}/stack.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # The web suite (apps/web/playwright.config.ts), 5 shards: the specs moved to the local stack so
+  # far (e2e/test-utils/local-web-specs.ts; e2e-tests.yml no longer runs them against QA). Global
+  # setup registers this shard's own accounts on the local issuer; the specs make their own
+  # channels and videos (release/builders.ts) and delete them. Each shard boots and seeds its own
+  # stack, erases and deletes its run accounts, then checks that nothing of the run is left.
+  web:
+    name: Local web suite - ${{ matrix.shard }}
+    needs: [select, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.select.result != 'success' || needs.select.outputs.plan == '' || fromJSON(needs.select.outputs.plan).jobs.web != false) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      # Run mode: every account is e2e+<run>-…, every name the specs make carries the run id, so
+      # the leftover check can find whatever the run did not remove (each job has its own stack)
+      E2E_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+      E2E_ENV: local
+      E2E_CODE_SINK_SECRET: local-stack-sink-secret
+      TEST_PROMOTE_SECRET: local-stack-promote-secret
+      OPENAUTH_URL: http://localhost:3301
+      WEB_APP_URL: http://localhost:3001
+      API_URL: http://localhost:3086
+      OPENAUTH_CLIENT_ID: f0de3c30-0304-4ac4-86d6-1e185dec0439
+      # The stack listens on 127.0.0.1: never let Node try ::1 for "localhost" first
+      NODE_OPTIONS: --dns-result-order=ipv4first
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/5, 2/5, 3/5, 4/5, 5/5]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/local-stack-up
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run
+        working-directory: apps/web
+        run: |
+          echo "E2E_RUN_USERS_FILE=$RUNNER_TEMP/run-users.txt" >> "$GITHUB_ENV"
+          echo "E2E_RUN_USER_IDS_FILE=$RUNNER_TEMP/run-user-ids.txt" >> "$GITHUB_ENV"
+          export E2E_RUN_USERS_FILE="$RUNNER_TEMP/run-users.txt" E2E_RUN_USER_IDS_FILE="$RUNNER_TEMP/run-user-ids.txt"
+          # The run accounts' password: random per job (the stack dies with it), shared with the teardown
+          E2E_USER_PASSWORD="Aa1!$(openssl rand -hex 16)"
+          echo "::add-mask::$E2E_USER_PASSWORD"
+          echo "E2E_USER_PASSWORD=$E2E_USER_PASSWORD" >> "$GITHUB_ENV"
+          export E2E_USER_PASSWORD
+          # The PR's own code runs here: none of the "not deployed on QA yet" pull-request skips apply
+          export GITHUB_EVENT_NAME=local-stack
+          # Global setup's accounts: e2e+<run>-<attempt>-web-local-<shard>-<role>
+          export E2E_PROJECT="local-${SHARD%%/*}"
+          code=0
+          # Visual baselines are made here (Linux, the stack's own data): workflow_dispatch update_visual=true
+          update=()
+          if [ "${UPDATE_VISUAL:-}" = "true" ]; then update=(--update-snapshots=all); fi
+          pnpm exec playwright test --project=chromium --project=shared-state --project=a11y --project=visual --shard="$SHARD" "${update[@]}" || code=$?
+          # A shard that ran nothing is a broken split, never a pass (Playwright exits 0 on an empty shard)
+          ran=$(node -e 'const s=require("./test-results/test-results.json").stats||{};console.log((s.expected||0)+(s.unexpected||0)+(s.flaky||0))' 2>/dev/null || echo 0)
+          echo "Shard $SHARD ran $ran test(s)"
+          if [ "$ran" -eq 0 ]; then echo "::error::shard $SHARD ran no tests"; exit 1; fi
+          exit "$code"
+        env:
+          CI: 'true'
+          SHARD: ${{ matrix.shard }}
+          UPDATE_VISUAL: ${{ github.event_name == 'workflow_dispatch' && inputs.update_visual }}
+          E2E_WORKERS: '2'
+          # The shard's own stack: see every failure, not the first five (QA runs keep the cap)
+          E2E_MAX_FAILURES: '1000'
+
+      # What ran, pass or fail: a green shard still shows every skipped test and why (a skip is not a
+      # pass), and keeps its per-test results (names + status) as an artifact
+      - name: Test outcomes
+        if: always()
+        working-directory: apps/web
+        run: |
+          if [ ! -f test-results/test-results.json ]; then echo "no results file"; exit 0; fi
+          node --experimental-strip-types --no-warnings ../../scripts/ci/playwright-outcomes.ts test-results/test-results.json "Web shard ${{ matrix.shard }}" --list > "$RUNNER_TEMP/outcomes.txt"
+          grep -v $'\t' "$RUNNER_TEMP/outcomes.txt" >> "$GITHUB_STEP_SUMMARY"
+          grep $'\t' "$RUNNER_TEMP/outcomes.txt" > test-results/outcomes.tsv || true
+          echo "passed: $(grep -c $'^passed\t' test-results/outcomes.tsv || true)"; grep $'^skipped\t' test-results/outcomes.tsv || true
+
+      - name: Upload test outcomes
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: local-web-outcomes-${{ strategy.job-index }}
+          path: |
+            apps/web/test-results/test-results.json
+            apps/web/test-results/outcomes.tsv
+          if-no-files-found: ignore
+          retention-days: 7
+
+      # Teardown, pass or fail (owner rule: test sets clean up every resource they use): the run
+      # accounts' content goes (videos with their media, then the GDPR erase of profile, channels,
+      # playlists, history), then the accounts themselves on the local issuer
+      - name: Erase the run accounts' content
+        if: always()
+        timeout-minutes: 10
+        working-directory: apps/web
+        run: |
+          if [ ! -s "${E2E_RUN_USERS_FILE:-}" ]; then echo "No run accounts were generated"; exit 0; fi
+          pnpm exec tsx e2e/cleanup-test-content.ts --run-users
+
+      - name: Delete the run accounts
+        if: always()
+        timeout-minutes: 5
+        run: |
+          if [ ! -s "${E2E_RUN_USERS_FILE:-}" ]; then echo "No run accounts were generated"; exit 0; fi
+          node --experimental-strip-types --no-warnings scripts/e2e/teardown-run-users.ts --auth-url http://localhost:3301 --file "$E2E_RUN_USERS_FILE"
+
+      # The deployed environments' crons (run-account sweep, purges), a wait for the erasures' queued
+      # steps, then the run's rows in the stores kept as history (scripts/local-stack/run-teardown.ts)
+      - name: Run teardown
+        if: always()
+        timeout-minutes: 6
+        run: pnpm exec tsx scripts/local-stack/run-teardown.ts --marker "$E2E_RUN_ID"
+
+      # Owner rule: nothing the job created may be left on its stack. This gates. Allowed, none of them
+      # personal: revocations (auth user_revocations, TOKEN_REVOCATIONS u:<id>), kept on purpose to
+      # outlive the tokens, user id only, never the email (AlUmmahNowAuth#326); search tombstones
+      # (entity + id + version), kept so a late index write cannot bring a deleted item back.
+      - name: Leftovers
+        if: always()
+        run: >-
+          node --experimental-strip-types --no-warnings scripts/local-stack/leftovers.ts --marker "$E2E_RUN_ID"
+          --allow d1:al-ummah-now-d1:user_revocations --allow kv:TOKEN_REVOCATIONS
+          --allow d1:al-ummah-now-search:search_tombstones
+
+      # Every hit, allowed or not, with the row it is (leftovers.ts --out): to trace what wrote it
+      - name: Upload leftovers
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: local-web-leftovers-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/leftovers.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Stack log
+        if: always()
+        run: |
+          if [ -n "${STACK_PID:-}" ] && kill -0 "$STACK_PID" 2>/dev/null; then kill "$STACK_PID"; fi
+          grep -h "refused" "$RUNNER_TEMP/stack.log" | sort | uniq -c | sort -rn | head -30 || true
+
+      - name: Upload visual baselines
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.update_visual
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-baselines-${{ strategy.job-index }}
+          path: apps/web/e2e/visual/__screenshots__
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Upload report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: local-web-${{ strategy.job-index }}
+          path: |
+            apps/web/playwright-report
+            apps/web/test-results
+            apps/web/e2e/.auth/error-*.png
+            ${{ runner.temp }}/stack.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # One check for the whole run: fails when a job failed or was cancelled, or when a job the plan
+  # selected did not run; a job the plan left out is skipped. It also records the selection audit
+  # (job, selected, result) that shadow-report.ts reads back: on full runs (main, nightly) a "miss" is a
+  # job the selector would have skipped on a PR that failed.
+  gate:
+    name: CI gate
+    needs: [select, build, release, admin, web]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/ci/select
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Gate
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          SELECT_MODE: enforce
+        run: node --experimental-strip-types --no-warnings scripts/ci/select/gate.ts --out "$RUNNER_TEMP/selection-audit.json"
+
+      - name: Upload audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selection-audit
+          path: ${{ runner.temp }}/selection-audit.json
+          retention-days: 7
+          if-no-files-found: ignore

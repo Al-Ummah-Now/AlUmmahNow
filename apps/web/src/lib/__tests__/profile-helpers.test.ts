@@ -3,9 +3,19 @@
  */
 import { shouldRedirectToProfileCreation, getProfileCreationPath } from '../profile-helpers';
 import { checkProfileExists } from '@/lib/api/profiles-client';
+import { logger } from '@/lib/logger-server';
 
-jest.mock('@/lib/api/profiles', () => ({
+jest.mock('@/lib/api/profiles-client', () => ({
   checkProfileExists: jest.fn(),
+}));
+
+jest.mock('@/lib/logger-server', () => ({
+  logger: {
+    error: jest.fn(),
+    warn: jest.fn(),
+    info: jest.fn(),
+    debug: jest.fn(),
+  },
 }));
 
 const mockCheckProfileExists = checkProfileExists as jest.MockedFunction<typeof checkProfileExists>;
@@ -23,19 +33,17 @@ describe('Profile Helpers', () => {
       expect(result.redirectPath).toBeNull();
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should redirect when profile does not exist', async () => {
+    it('should redirect when profile does not exist', async () => {
       const user = { id: 'user-123', email: 'test@example.com' };
       mockCheckProfileExists.mockResolvedValue(false);
 
       const result = await shouldRedirectToProfileCreation(user);
 
       expect(result.shouldRedirect).toBe(true);
-      expect(result.redirectPath).toBe('/en/profile/create');
+      expect(result.redirectPath).toBe('/ar/profile/create');
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should not redirect when profile exists', async () => {
+    it('should not redirect when profile exists', async () => {
       const user = { id: 'user-123', email: 'test@example.com' };
       mockCheckProfileExists.mockResolvedValue(true);
 
@@ -45,30 +53,24 @@ describe('Profile Helpers', () => {
       expect(result.redirectPath).toBeNull();
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should not redirect on error', async () => {
+    it('should not redirect on error', async () => {
       const user = { id: 'user-123', email: 'test@example.com' };
       mockCheckProfileExists.mockRejectedValue(new Error('Network error'));
-
-      const consoleSpy = jest.spyOn(console, 'error').mockImplementation();
 
       const result = await shouldRedirectToProfileCreation(user);
 
       expect(result.shouldRedirect).toBe(false);
       expect(result.redirectPath).toBeNull();
-      expect(consoleSpy).toHaveBeenCalledWith(
+      expect(logger.error).toHaveBeenCalledWith(
         'Error checking profile status:',
         expect.any(Error)
       );
-
-      consoleSpy.mockRestore();
     });
   });
 
   describe('getProfileCreationPath', () => {
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should return English profile creation path by default', () => {
-      expect(getProfileCreationPath()).toBe('/en/profile/create');
+    it('should return Arabic profile creation path by default', () => {
+      expect(getProfileCreationPath()).toBe('/ar/profile/create');
     });
 
     it('should return English profile creation path when en is specified', () => {

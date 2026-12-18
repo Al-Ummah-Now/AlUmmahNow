@@ -1,10 +1,11 @@
-import { Num, Str } from "chanfana";
+import { Num, Str } from "../../lib/chanfana-params";
 import { z } from "zod";
 import type { SearchDb, SearchQuery } from "@al-ummah/shared-types";
 import { OptionalAuthRoute, AppContext } from "../../base";
 import { logger } from "../../lib/logger";
 import { SEARCH_MAX_LIMIT, searchIndex } from "../../lib/search/query";
 import { attachSearchPlaylistCovers } from "../../lib/search/playlistCovers";
+import { attachLiveChannelVideoCounts, channelCards } from "../../lib/search/channelCounts";
 
 const ErrorSchema = z.object({ success: z.boolean(), error: z.string(), message: z.string().optional() });
 
@@ -22,10 +23,20 @@ const ResultSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("post"), id: z.string(), score: z.number(), post: z.object({ id: z.string(), content: z.string() }).passthrough(), channel: ChannelInfoSchema }),
 ]);
 
+const TranscriptMatchSchema = z.object({
+  videoId: z.string(),
+  language: z.string(),
+  startMs: z.number().int(),
+  text: z.string(),
+  video: z.object({ id: z.string(), title: z.string() }).passthrough(),
+  channel: ChannelInfoSchema,
+});
+
 export const SearchQuerySchema = z.object({
-  q: Str({ description: "Search text (Arabic and English; diacritics, alef/hamza forms, taa marbuta and digits are normalised)" }).max(200).optional(),
+  q: Str({ description: "Search text (Arabic and English; diacritics, alef/hamza forms, taa marbuta and digits are normalized)" }).max(200).optional(),
   type: z.enum(["video", "channel", "playlist", "post"]).optional().describe("Restrict to one result type (default: all types)"),
   duration: z.enum(["short", "medium", "long"]).optional().describe("Videos only: short < 4 min, medium 4-20 min, long > 20 min"),
+  format: z.enum(["short", "video"]).optional().describe("Videos only: Shorts (≤ 3 min and vertical or square, or chosen by the uploader) or long-form videos"),
   date: z.enum(["hour", "today", "week", "month", "year"]).optional().describe("Published within the period"),
   language: Str({ description: "Content language code, e.g. en or ar" }).regex(/^[a-z]{2,3}$/).optional(),
   category: Str({ description: "Video/channel category value (VideoCategory, e.g. quran_tafsir)" }).regex(/^[a-z0-9_]{1,40}$/).optional(),
@@ -41,6 +52,7 @@ export function toSearchQuery(query: z.infer<typeof SearchQuerySchema>): SearchQ
     q: query.q?.trim() || undefined,
     type: query.type,
     duration: query.duration,
+    format: query.format,
     date: query.date,
     language: query.language,
     category: query.category,
@@ -60,7 +72,7 @@ export class SearchGet extends OptionalAuthRoute {
   schema = {
     tags: ["Search"],
     summary: "Search (v2)",
-    description: "🔓 Public. Ranked search across videos, channels, playlists and community posts using the search index. Filters: type, duration, date, language, category, verified, channelId (search within a channel). Without `q`, returns the newest items matching the filters. When no result contains every word, results containing any word are returned with `relaxed: true`.",
+    description: "🔓 Public. Ranked search across videos, channels, playlists and community posts using the search index. Filters: type, duration, format (short | video), date, language, category, verified, channelId (search within a channel). Without `q`, returns the newest items matching the filters. When no result contains every word, results containing any word are returned with `relaxed: true`. On the first page of a text search that includes videos, `transcripts` lists up to 6 videos whose published captions say every word, each with the best passage and where it starts (`startMs`; open the watch page at `?t=` seconds). Only visible videos of visible channels; Quran recitation is never indexed.",
     request: { query: SearchQuerySchema },
     responses: {
       "200": {
@@ -75,6 +87,7 @@ export class SearchGet extends OptionalAuthRoute {
               nextCursor: z.string().nullable(),
               hasMore: z.boolean(),
               relaxed: z.boolean(),
+              transcripts: z.array(TranscriptMatchSchema).optional(),
               searchTime: z.number(),
             }),
           },
@@ -95,7 +108,7 @@ export class SearchGet extends OptionalAuthRoute {
       logger.error("[Search] SEARCH_DB binding missing");
       return c.json({ success: false, error: "search_unavailable", message: "Search index is not configured" }, 503);
     }
-    const hasFilter = !!(search.type || search.duration || search.date || search.language || search.category || search.verified || search.channelId);
+    const hasFilter = !!(search.type || search.duration || search.format || search.date || search.language || search.category || search.verified || search.channelId);
     if (!search.q && !hasFilter) {
       return c.json({ success: false, error: "query_required", message: "Provide q or at least one filter" }, 400);
     }
@@ -103,11 +116,12 @@ export class SearchGet extends OptionalAuthRoute {
     try {
       const result = await searchIndex(db, search);
       await attachSearchPlaylistCovers(c.env, result.results);
+      await attachLiveChannelVideoCounts(c.env as never, channelCards(result.results));
       const searchTime = Date.now() - started;
-      logger.info("[Search] Served search", {
+      logger.debug("[Search] Served search", {
         q: search.q,
         type: search.type ?? "all",
-        filters: { duration: search.duration, date: search.date, language: search.language, category: search.category, verified: search.verified, channelId: search.channelId },
+        filters: { duration: search.duration, format: search.format, date: search.date, language: search.language, category: search.category, verified: search.verified, channelId: search.channelId },
         count: result.results.length,
         relaxed: result.relaxed,
         searchTime,

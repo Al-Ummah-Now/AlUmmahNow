@@ -1,18 +1,31 @@
 // Community Posts Types - YouTube-style channel community tab
 
 import { SoftDelete, Moderation } from './common';
+import type { PostV2Fields, PostMedia } from './post-schema';
 
-export interface CommunityPost extends SoftDelete, Moderation {
+/**
+ * A community post. Its PostV2 fields (locale, slug, translationKey, title, slides, link, a full
+ * article, www) are in post-schema.ts, the one post format shared with the CMS and www.
+ */
+export interface CommunityPost extends SoftDelete, Moderation, Omit<PostV2Fields, 'article'> {
   id: string;                        // UUID
   channelId: string;                 // Channel that created the post
-  userId: string;                    // User ID of the post creator
+  userId: string;                    // The channel owner (whoever wrote it; docs/specs/CHANNEL-ROLES.md §7)
+  /** The channel member who wrote it, when not the owner. Never in public views. */
+  authorId?: string;
   type: PostType;                    // text, image, poll, quiz, video, gif
   content?: string;                  // Text content (optional for image-only posts)
+
+  /** A generated card. Quran content stays in Content Sync and is hydrated for readers. */
+  designedCard?: { quran?: { surah: number; ayah: number }; design?: { template: string; palette: number; format: string } };
 
   // Media attachments
   images?: PostImage[];              // Up to 10 images
   videoId?: string;                  // For video link posts
   gif?: PostGif;                     // For GIF posts
+
+  /** ARTICLE posts: the article (written in Studio, or a CMS mirror from before PostV2). */
+  article?: CommunityArticle;
 
   // Poll/Quiz specific
   poll?: PollData;                   // Poll configuration and options
@@ -38,12 +51,36 @@ export interface CommunityPost extends SoftDelete, Moderation {
 
   // Channel info (denormalized for performance)
   channelName: string;
+  /** The channel's name per language ('en', 'ar'); pages show their own language's */
+  channelNameLocalized?: Record<string, string>;
   channelAvatar?: string;
   channelVerified: boolean;
+
+  /** Imported from a social source (wiki TOOLS-ADMIN TA-9): the original's link and publish time */
+  importedFrom?: import('./import-sources').SourceImportedFrom;
 
   // Viewer state (computed per request when authenticated, never stored)
   viewerHasLiked?: boolean;
   viewerPollVote?: string[];          // Option IDs the viewer voted for
+}
+
+/**
+ * An article post (post-schema.ts PostArticle). Older posts are link-only mirrors of a www article
+ * (no `body`); PostV2 articles carry their markdown body and are shown in full.
+ */
+export interface CommunityArticle {
+  title: string;
+  excerpt: string | null;
+  /** Markdown (PostV2). HTML is never rendered. */
+  body?: string;
+  cover?: PostMedia | null;
+  /** https image (the cover), or null. */
+  coverUrl: string | null;
+  /** The article on www (https), once www has it. */
+  url?: string;
+  locale: 'en' | 'ar';
+  /** The CMS's key for an article it wrote (`cms-<id>`): the same article is always the same post. */
+  externalId?: string;
 }
 
 export interface PostImage {
@@ -100,7 +137,13 @@ export enum PostType {
   POLL = 'poll',
   QUIZ = 'quiz',
   VIDEO = 'video',
-  GIF = 'gif'
+  GIF = 'gif',
+  /** An article: title, cover and a markdown body (post-schema.ts). */
+  ARTICLE = 'article',
+  /** Cards: up to 40 images with overlay text (post-schema.ts). */
+  CARDS = 'cards',
+  /** A link to an outside page with an optional preview (post-schema.ts). */
+  LINK = 'link'
 }
 
 export enum PostStatus {
@@ -142,7 +185,20 @@ export interface VoteResults {
 export interface CreateCommunityPostRequest {
   type: PostType;
   content?: string;                   // Text content (max 5000 chars)
-  images?: Omit<PostImage, 'url'>[];  // Images to upload
+  /** Uploaded first (POST /api/community/media/upload/images); `url` is the upload's answer. */
+  images?: (Omit<PostImage, 'url'> & { url?: string })[];
+  /** PostV2 (post-schema.ts): every kind */
+  locale?: 'en' | 'ar';
+  translationKey?: string;
+  slug?: string;
+  /** cards (required), link (optional) */
+  title?: string;
+  /** article: title, excerpt, markdown body, cover */
+  article?: { title: string; excerpt?: string | null; body: string; cover?: PostMedia | null };
+  /** cards: 1–40 cards, each with an uploaded image and its alt text */
+  slides?: { id?: string; image: PostMedia; heading?: string | null; body?: string | null; position?: 'top' | 'middle' | 'bottom' }[];
+  /** link */
+  link?: { url: string; title?: string | null; siteName?: string | null; description?: string | null; image?: PostMedia | null };
   videoId?: string;
   gif?: Omit<PostGif, 'url'>;
   poll?: {
@@ -170,9 +226,20 @@ export interface CreateCommunityPostRequest {
 
 export interface UpdateCommunityPostRequest {
   content?: string;
+  /** PostV2 edits (article, cards and link posts): the same fields as on create, replaced whole. */
+  locale?: 'en' | 'ar';
+  translationKey?: string;
+  slug?: string;
+  title?: string;
+  article?: CreateCommunityPostRequest['article'];
+  slides?: CreateCommunityPostRequest['slides'];
+  link?: CreateCommunityPostRequest['link'];
   visibility?: PostVisibility;
   commentsEnabled?: boolean;
+  /** A scheduled post only: its new time (ISO, 5 minutes to a year ahead). */
   scheduledAt?: string;
+  /** A scheduled post only: publish it at once (Story 29.4). */
+  publishNow?: boolean;
   pinned?: boolean;
 }
 

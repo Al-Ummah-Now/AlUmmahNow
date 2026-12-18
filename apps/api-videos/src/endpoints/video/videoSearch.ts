@@ -1,4 +1,7 @@
-import { Num, OpenAPIRoute, Str } from "chanfana";
+import { isShort } from "@al-ummah/shared-types";
+import { OpenAPIRoute } from "chanfana";
+import { Num, Str } from "../../lib/chanfana-params";
+import { publicVideoFields, uploaderProcessingIssue } from '../../lib/transformations';
 import { OptionalAuthRoute, AppContext } from '../../base';
 import { string, z } from "zod";
 import { Video as BusinessVideo, Channel as BusinessChannel, PaginationResponse, ResponseError } from "../../lib/types";
@@ -7,7 +10,16 @@ import R2Repository from "../../lib/r2Repo";
 import { Channel } from "@al-ummah/shared-types";
 import { logger } from "../../lib/logger";
 import { isVideoRemoved } from "../../lib/visibility";
-import { channelsVideoIds, scheduleOwnershipHeal, waitUntilOf } from "../../lib/search/ownership";
+import { channelsVideoIds, ownVideoIds, scheduleOwnershipHeal, waitUntilOf } from "../../lib/search/ownership";
+import { publicSearchCandidateIds } from "../../lib/feedIndex";
+import { FALLBACK_SCAN_OBJECTS } from "../../lib/scanBudget";
+import { PUBLIC_DISLIKES_COUNT } from "../../lib/reactions";
+import { channelNameFields } from '../../lib/channelName';
+import { publicCommentsCount } from '../../lib/comments';
+import { memoChannels, ownsRecord } from '../../lib/channelAccess';
+
+/** Videos loaded for a channel or owner search (one R2 get each, below the subrequest limit). */
+const INDEXED_CANDIDATES = 500;
 
 export class VideoSearch extends OptionalAuthRoute {
 	schema = {
@@ -24,15 +36,13 @@ export class VideoSearch extends OptionalAuthRoute {
 					description: "Limit the number of videos to return",
 					default: 9,
 				}),
-				cursor: string({
-					description: "The last cursor returned from the previous request",
-				}).optional(),
+				cursor: string().describe("The last cursor returned from the previous request").optional(),
 				sort: z.enum(["relevance", "date", "views", "title"]).optional().default("relevance").describe("Sort order for search results"),
 				filter: z.enum(["all", "public", "private"]).optional().default("all").describe("Filter by video privacy"),
 				channelIds: Str({
 					description: "Comma-separated channel IDs to filter by",
 				}).optional(),
-				durationFilter: z.enum(["all", "short", "standard", "live"]).optional().default("all").describe("Filter videos by duration - short (≤3min), standard (>3min), live, or all"),
+				durationFilter: z.enum(["all", "short", "standard", "live"]).optional().default("all").describe("Filter videos by format - short (Shorts: ≤ 3 min and vertical or square, or chosen by the uploader), standard (other videos), live, or all"),
 				scheduleFilter: z.enum(["all", "scheduled", "published"]).optional().default("all").describe("Filter by scheduled publish status - scheduled/publishing, published, or all"),
 				isOwner: z.boolean().optional().default(false).describe("When true, validates that the user owns all specified channels"),
 			}),
@@ -152,24 +162,35 @@ export class VideoSearch extends OptionalAuthRoute {
 
 		// With channelIds, the ownership index lists the channels' videos
 		// (O(their videos)); the objects are then loaded and go through the same
-		// filtering, scoring and sorting as before. Without channelIds, or while
-		// the index is incomplete, every R2 page is scanned (bounded). The
+		// filtering, scoring and sorting as before. The
 		// response `cursor` is an offset into the filtered, sorted results (see
 		// pagination below), not an R2 continuation token.
-		const indexedIds = channelIdList.length > 0 ? await channelsVideoIds(c.env as never, channelIdList) : null;
+		// SCALABILITY-AUDIT AV-16: candidates come from D1 (the channels' videos,
+		// the owner's videos, or the best public matches); a bounded scan only
+		// while those indexes are unavailable. Each candidate is one R2 get, so
+		// channel and owner searches cover the newest INDEXED_CANDIDATES videos.
+		const channelRows = channelIdList.length > 0 ? await channelsVideoIds(c.env as never, channelIdList, INDEXED_CANDIDATES) : null;
+		if (channelRows?.incomplete) scheduleOwnershipHeal(c.env as never, waitUntilOf(c as never), 'video');
+		const indexedIds = channelIdList.length > 0
+			? channelRows?.ids ?? null
+			: isOwner && userId
+				? await ownVideoIds(c.env as never, userId, { newest: INDEXED_CANDIDATES })
+				: await publicSearchCandidateIds(c.env, query);
 		let videos: { cursor: string; items: VideoType[] };
 		if (indexedIds) {
 			const loaded = await Promise.all(indexedIds.map(id => repository.getObject(id)));
 			videos = { cursor: "", items: loaded.filter((video): video is VideoType => video !== null) };
 		} else {
-			if (channelIdList.length > 0) scheduleOwnershipHeal(c.env as never, waitUntilOf(c as never), 'video');
-			const MAX_PAGES = 20;
-			videos = await repository.listObjects(1000);
+			if (channelIdList.length > 0 || isOwner) scheduleOwnershipHeal(c.env as never, waitUntilOf(c as never), 'video');
+			if (channelIdList.length === 0 && isOwner) scheduleOwnershipHeal(c.env as never, waitUntilOf(c as never), 'channel');
+			const PAGE = 100;
+			const MAX_PAGES = FALLBACK_SCAN_OBJECTS / PAGE;
+			videos = await repository.listObjects(PAGE);
 			const collected = [...(videos.items || [])];
 			let next = videos.cursor;
 			let pages = 1;
 			while (next && pages < MAX_PAGES) {
-				const page = await repository.listObjects(1000, next);
+				const page = await repository.listObjects(PAGE, next);
 				collected.push(...(page.items || []));
 				next = page.cursor;
 				pages++;
@@ -181,6 +202,13 @@ export class VideoSearch extends OptionalAuthRoute {
 		// Prepare for search scoring
 		const searchTerms = query ? query.toLowerCase().trim().split(/\s+/) : [];
 		const queryLower = query ? query.toLowerCase() : "";
+
+		// Whose private videos (and, with isOwner, whose videos at all) these are: the owner of the channel now
+		const channelsNow = memoChannels(c.env as never);
+		const theirs = new Set<string>();
+		await Promise.all((videos.items || []).map(async (video) => {
+			if ((isOwner || video.isPublic === false) && !isVideoRemoved(video) && await ownsRecord(channelsNow, video, userId)) theirs.add(video.id);
+		}));
 
 		// Filter and score videos
 		const scoredVideos = (videos.items || [])
@@ -199,11 +227,11 @@ export class VideoSearch extends OptionalAuthRoute {
 				if (filter === "public" && video.isPublic === false) return false;
 				if (filter === "private" && video.isPublic !== false) return false;
 
-				// Duration filter
-				if (durationFilter === "short" && (video.duration === undefined || video.duration > 180)) {
+				// Format filter (shared rule: ≤ 3 min and vertical/square, or the uploader's choice)
+				if (durationFilter === "short" && !isShort(video)) {
 					return false;
 				}
-				if (durationFilter === "standard" && (video.duration === undefined || video.duration <= 180 || video.isLive)) {
+				if (durationFilter === "standard" && (isShort(video) || video.isLive)) {
 					return false;
 				}
 				if (durationFilter === "live" && !video.isLive) {
@@ -230,9 +258,9 @@ export class VideoSearch extends OptionalAuthRoute {
 					}
 				}
 
-				// If video is private, only show if user owns it
-				if (video.isPublic === false) {
-					return userId && video.userId === userId;
+				// Private videos, and every video of an owner's own search, only to whom they belong
+				if (isOwner || video.isPublic === false) {
+					return theirs.has(video.id);
 				}
 
 				return true;
@@ -326,12 +354,14 @@ export class VideoSearch extends OptionalAuthRoute {
 		const transformToView = (video: VideoType) => {
 			const channel = video.channelId ? channelMap.get(video.channelId) : undefined;
 			return {
-				...video,
-				channelName: channel?.name || "",
+				...publicVideoFields(video),
+				...uploaderProcessingIssue(video, channel, userId),
+				...channelNameFields(channel),
 				channelAvatarUrl: channel?.avatarUrl,
 				likesCount: video.likes?.length || 0,
-				dislikesCount: video.dislikes?.length || 0,
-				commentsCount: video.comments?.length || 0,
+				dislikesCount: PUBLIC_DISLIKES_COUNT,
+				isShort: isShort(video),
+				commentsCount: publicCommentsCount(video.comments),
 			};
 		};
 

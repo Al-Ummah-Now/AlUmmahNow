@@ -1,4 +1,5 @@
 'use client';
+import { formatCountNoun } from '@al-ummah/shared-types';
 import { logger } from '@/lib/logger-client';
 
 import React, { useState, useRef, useEffect } from "react";
@@ -7,6 +8,7 @@ import { Channel } from "@al-ummah/shared-types";
 import { useActiveChannel } from "@/contexts/ActiveChannelContext";
 import { ChevronDown, Check } from "lucide-react";
 import { useLanguage } from "@/hooks/useLanguage";
+import { useFitToViewport } from '@/hooks/useFitToViewport';
 
 interface ChannelSwitcherProps {
   channels: Channel[];
@@ -14,6 +16,7 @@ interface ChannelSwitcherProps {
 
 const ChannelSwitcher: React.FC<ChannelSwitcherProps> = ({ channels }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const menuRef = useFitToViewport<HTMLDivElement>(isOpen);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const { activeChannel, setActiveChannel } = useActiveChannel();
   const { t, lang } = useLanguage();
@@ -81,7 +84,7 @@ const ChannelSwitcher: React.FC<ChannelSwitcherProps> = ({ channels }) => {
           </span>
           {channel.subscribersCount !== undefined && (
             <span className="text-xs text-gray-500 dark:text-gray-400">
-              {channel.subscribersCount.toLocaleString()} {t.channel.subscribers.toLowerCase()}
+              {formatCountNoun(lang, channel.subscribersCount, 'subscriber', { zeroAsNumber: true, compact: true })}
             </span>
           )}
         </div>
@@ -99,7 +102,7 @@ const ChannelSwitcher: React.FC<ChannelSwitcherProps> = ({ channels }) => {
       {/* Trigger Button */}
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center gap-2 px-3 py-2 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-[#ffa037] focus:ring-offset-2 dark:focus:ring-offset-gray-900"
+        className="flex items-center gap-2 px-3 py-2 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-[var(--fanous-color-accent)] focus:ring-offset-2 dark:focus:ring-offset-gray-900"
         aria-label="Select Channel"
         aria-expanded={isOpen}
         aria-haspopup="true"
@@ -118,7 +121,7 @@ const ChannelSwitcher: React.FC<ChannelSwitcherProps> = ({ channels }) => {
           </span>
           {currentChannel.subscribersCount !== undefined && (
             <span className="text-xs text-gray-500 dark:text-gray-400">
-              {currentChannel.subscribersCount.toLocaleString()} {t.channel.subscribers.toLowerCase()}
+              {formatCountNoun(lang, currentChannel.subscribersCount, 'subscriber', { zeroAsNumber: true, compact: true })}
             </span>
           )}
         </div>
@@ -132,7 +135,9 @@ const ChannelSwitcher: React.FC<ChannelSwitcherProps> = ({ channels }) => {
       {/* Dropdown Menu */}
       {isOpen && (
         <div
-          className="absolute top-full right-0 mt-2 w-72 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 z-50 max-h-96 overflow-y-auto"
+          ref={menuRef}
+          data-popover=""
+          className="absolute top-full end-0 mt-2 w-72 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 z-50 max-h-96 overflow-y-auto"
           role="menu"
           aria-orientation="vertical"
           aria-labelledby="channel-switcher-menu"
@@ -170,19 +175,19 @@ const ChannelSwitcher: React.FC<ChannelSwitcherProps> = ({ channels }) => {
                     <span className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate w-full">
                       {channel.name}
                       {channel.isMain && (
-                        <span className="ml-2 text-xs text-[#ffa037] font-normal">
+                        <span className="ml-2 text-xs text-[var(--fanous-color-accent)] font-normal">
                           ({t.channel.mainChannel})
                         </span>
                       )}
                     </span>
                     {channel.subscribersCount !== undefined && (
                       <span className="text-xs text-gray-500 dark:text-gray-400">
-                        {channel.subscribersCount.toLocaleString()} {t.channel.subscribers.toLowerCase()}
+                        {formatCountNoun(lang, channel.subscribersCount, 'subscriber', { zeroAsNumber: true, compact: true })}
                       </span>
                     )}
                   </div>
                   {isActive && (
-                    <Check className="w-5 h-5 text-[#ffa037] flex-shrink-0" />
+                    <Check className="w-5 h-5 text-[var(--fanous-color-accent)] flex-shrink-0" />
                   )}
                 </button>
               );
@@ -193,7 +198,7 @@ const ChannelSwitcher: React.FC<ChannelSwitcherProps> = ({ channels }) => {
           <div className="px-4 py-3 border-t border-gray-200 dark:border-gray-700">
             <a
               href={`/${lang}/profile`}
-              className="text-sm text-[#ffa037] hover:text-[#ff8c1a] transition-colors duration-150"
+              className="text-sm text-[var(--fanous-color-accent)] hover:text-[#ff8c1a] transition-colors duration-150"
               onClick={() => setIsOpen(false)}
             >
               {t.channel.manageChannels}

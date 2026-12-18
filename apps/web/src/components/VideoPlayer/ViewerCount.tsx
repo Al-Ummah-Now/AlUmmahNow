@@ -16,6 +16,7 @@
 
 'use client';
 
+import { formatCompact, formatCountNoun, formatNumber } from '@al-ummah/shared-types';
 import { useEffect, useState } from 'react';
 
 export interface ViewerCountProps {
@@ -31,19 +32,15 @@ export interface ViewerCountProps {
  * Format number with locale-specific formatting
  */
 function formatViewerCount(count: number, lang: 'en' | 'ar'): string {
-  const locale = lang === 'ar' ? 'ar-SA' : 'en-US';
+  const locale = lang === 'ar' ? 'ar' : 'en-US';
 
   // For large numbers, use compact notation
   if (count >= 1000) {
-    return new Intl.NumberFormat(locale, {
-      notation: 'compact',
-      compactDisplay: 'short',
-      maximumFractionDigits: 1
-    }).format(count);
+    return formatCompact(locale, count);
   }
 
   // For smaller numbers, use standard formatting
-  return count.toLocaleString(locale);
+  return formatNumber(locale, count);
 }
 
 /**
@@ -56,7 +53,7 @@ export function ViewerCount({
   lang = 'en',
   showWhenDisconnected = false,
   className = ''
-}: ViewerCountProps): JSX.Element | null {
+}: ViewerCountProps): React.JSX.Element | null {
   const [displayCount, setDisplayCount] = useState(count);
   const [isAnimating, setIsAnimating] = useState(false);
 
@@ -89,9 +86,14 @@ export function ViewerCount({
   const liveText = lang === 'ar' ? 'مباشر' : 'LIVE';
   const watchingText = lang === 'ar' ? 'يشاهدون الآن' : 'watching now';
 
+  // The noun agrees with the count through the shared formatter («ألف مشاهد», «ألفا مشاهد»,
+  // «٣ آلاف مشاهد», «٣ مشاهدين»); English keeps "N viewers".
+  const viewersPhrase = formatCountNoun(lang, displayCount, 'viewer', { compact: true });
   const ariaLabel = lang === 'ar'
-    ? `${formattedCount} ${isLive ? 'مشاهد مباشر' : 'مشاهد'}`
+    ? `${viewersPhrase}${isLive ? ' مباشر' : ''}`
     : `${formattedCount} ${isLive ? 'live viewers' : 'viewers'}`;
+  // Arabic without the live label shows the counted noun whole; otherwise number + label.
+  const arabicPhrase = lang === 'ar' && !isLive;
 
   return (
     <div
@@ -114,10 +116,12 @@ export function ViewerCount({
         className={`vjs-viewer-count-text ${isAnimating ? 'vjs-viewer-count-animating' : ''}`}
         aria-label={ariaLabel}
       >
-        <span className="vjs-viewer-count-number">{formattedCount}</span>
-        <span className="vjs-viewer-count-label">
-          {isLive ? watchingText : viewersText}
-        </span>
+        <span className="vjs-viewer-count-number">{arabicPhrase ? viewersPhrase : formattedCount}</span>
+        {!arabicPhrase && (
+          <span className="vjs-viewer-count-label">
+            {isLive ? watchingText : viewersText}
+          </span>
+        )}
       </span>
 
       {/* Connection status indicator (subtle, only shown when disconnected) */}

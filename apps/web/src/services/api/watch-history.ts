@@ -23,6 +23,7 @@ import { logger } from '@/lib/logger-client';
 import { EncryptedStorage } from '@/lib/storage/EncryptedStorage';
 import { getApiUrl } from '@/lib/runtime-config';
 import { getClientAuthHeaders } from '@/lib/auth/client-token';
+import { parseWatchHistoryPage } from '@/lib/watch-history/parse-page';
 
 /** Resolved per call: runtime config is injected after module evaluation. */
 const apiBase = (): string => getApiUrl();
@@ -35,10 +36,14 @@ export interface WatchHistoryItem {
   userId: string;
   videoId: string;
   videoTitle: string;
+  /** The video's current title per language (the list API reads it from the video); show it before videoTitle */
+  videoTitleLocalized?: Record<string, string>;
   videoThumbnail?: string;
   videoDuration: number;
   channelId: string;
   channelName: string;
+  /** The channel's name per language (lib/channel-name.ts) */
+  channelNameLocalized?: Record<string, string>;
   firstWatchedAt: string;
   lastWatchedAt: string;
   watchCount: number;
@@ -52,6 +57,8 @@ export interface WatchHistoryPage {
   total: number;
   hasMore: boolean;
   cursor?: string;
+  /** A search (`q`): how many of the newest entries it covered (the API searches at most 200) */
+  searched?: number;
 }
 
 /**
@@ -72,6 +79,27 @@ export interface WatchProgress {
  * legacy plaintext location that is migrated and removed on first access.
  */
 const STORAGE_KEY = 'watchProgress';
+
+let warnedMalformedPage = false;
+
+/**
+ * A history page whose `entries` is not an array (an older API, a proxy error
+ * body, a test mock) is read as an empty page instead of crashing every
+ * caller that maps over it. Warned once per page load, not on every call.
+ */
+export function toWatchHistoryPage(body: unknown): WatchHistoryPage {
+  const { page, malformed, entriesType } = parseWatchHistoryPage(body);
+  if (malformed && !warnedMalformedPage) {
+    warnedMalformedPage = true;
+    logger.warn('[WatchHistoryService] History page without an entries array; showing none', { entriesType });
+  }
+  return page;
+}
+
+/** Test hook: lets the once-per-load warning fire again. */
+export function resetWatchHistoryPageWarning(): void {
+  warnedMalformedPage = false;
+}
 
 /** Retention for on-device watch progress (see docs/compliance/GDPR.md). */
 export const LOCAL_PROGRESS_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
@@ -108,18 +136,48 @@ export function applyLocalProgressRetention(
   );
 }
 
-/** Read and delete the pre-encryption plaintext entry, if any. */
+/**
+ * Read the pre-encryption plaintext entry, if any. It stays on the device until
+ * its encrypted copy is written (removeLegacyPlaintextProgress), so a read cut
+ * short mid-migration never loses it.
+ */
 function readLegacyPlaintextProgress(): Record<string, WatchProgress> | null {
   try {
     if (typeof localStorage === 'undefined') return null;
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw === null) return null;
-    localStorage.removeItem(STORAGE_KEY);
     const parsed = JSON.parse(raw);
-    return typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, WatchProgress>) : null;
+    if (typeof parsed === 'object' && parsed !== null) return parsed as Record<string, WatchProgress>;
   } catch {
-    return null;
+    // unreadable: dropped below
   }
+  removeLegacyPlaintextProgress();
+  return null;
+}
+
+function removeLegacyPlaintextProgress(): void {
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // storage unavailable: nothing to remove
+  }
+}
+
+/**
+ * On-device progress is read, changed and written back asynchronously (the
+ * encryption is async), so two operations at once would each start from the
+ * same stored value: the later write drops the earlier one's change, and a
+ * second read during the legacy migration found neither the plaintext nor the
+ * not-yet-written encrypted copy. React Strict Mode runs the player's load
+ * effect twice at once, which lost the saved position that way (#1696). Every
+ * operation on it therefore runs one after another.
+ */
+let localProgressQueue: Promise<unknown> = Promise.resolve();
+
+function withLocalProgress<T>(operation: () => Promise<T>): Promise<T> {
+  const run = localProgressQueue.then(operation, operation);
+  localProgressQueue = run.catch(() => undefined);
+  return run;
 }
 
 /**
@@ -147,13 +205,15 @@ export class WatchHistoryService {
         duration: progress.duration,
       });
 
-      // Update the existing entry; create it on first save (404)
+      // Update the existing entry; the API says recorded: false on the first save
       let response = await fetch(
         `${apiBase()}/api/watch-history/${encodeURIComponent(progress.videoId)}/progress`,
         { method: 'POST', headers, body }
       );
 
-      if (response.status === 404) {
+      const saved = response.ok ? await response.json().catch(() => null) : null;
+      // 404 is the previous API's answer, for the window while the two deploy
+      if (response.status === 404 || saved?.recorded === false) {
         response = await fetch(`${apiBase()}/api/watch-history`, {
           method: 'POST',
           headers,
@@ -214,11 +274,12 @@ export class WatchHistoryService {
 
       const data: {
         videoId: string;
-        progress: number;
+        progress: number | null;
         duration: number;
         completed: boolean;
         lastWatchedAt?: string;
       } = await response.json();
+      if (data.progress === null) return null;
       return {
         videoId: data.videoId || videoId,
         currentTime: data.progress || 0,
@@ -243,9 +304,11 @@ export class WatchHistoryService {
    */
   static async saveLocal(progress: WatchProgress): Promise<void> {
     try {
-      const stored = await this.getStoredProgress();
-      stored[progress.videoId] = minimizeLocalProgress(progress);
-      await this.writeStoredProgress(stored);
+      await withLocalProgress(async () => {
+        const stored = await this.getStoredProgress();
+        stored[progress.videoId] = minimizeLocalProgress(progress);
+        await this.writeStoredProgress(stored);
+      });
       if (process.env.NODE_ENV === 'development') {
         logger.debug('[WatchHistoryService] Saved progress locally (encrypted)', { videoId: progress.videoId });
       }
@@ -262,7 +325,7 @@ export class WatchHistoryService {
    */
   static async getLocal(videoId: string): Promise<WatchProgress | null> {
     try {
-      const stored = await this.getStoredProgress();
+      const stored = await withLocalProgress(() => this.getStoredProgress());
       return stored[videoId] || null;
     } catch (error) {
       logger.error('[WatchHistoryService] Failed to get local progress:', error);
@@ -283,6 +346,7 @@ export class WatchHistoryService {
     if (legacy || Object.keys(pruned).length !== Object.keys(encrypted).length) {
       await this.writeStoredProgress(pruned);
     }
+    if (legacy) removeLegacyPlaintextProgress();
     return pruned;
   }
 
@@ -306,8 +370,9 @@ export class WatchHistoryService {
     authToken: string
   ): Promise<{ synced: number; failed: number }> {
     try {
-      const stored = await this.getStoredProgress();
-      const remainingProgress: Record<string, WatchProgress> = { ...stored };
+      // The API calls run outside the queue so a slow network never holds up resume reads
+      const stored = await withLocalProgress(() => this.getStoredProgress());
+      const syncedEntries = new Map<string, WatchProgress>();
 
       let synced = 0;
       let failed = 0;
@@ -316,7 +381,7 @@ export class WatchHistoryService {
         const result = await this.saveProgress({ ...progress }, authToken);
         if (result.success) {
           synced++;
-          delete remainingProgress[videoId];
+          syncedEntries.set(videoId, progress);
         } else {
           failed++;
         }
@@ -326,7 +391,14 @@ export class WatchHistoryService {
         logger.debug(`[WatchHistoryService] Synced ${synced} items from device storage to API`);
       }
 
-      await this.writeStoredProgress(remainingProgress);
+      // Remove what was synced, keeping any entry saved again on this device meanwhile
+      await withLocalProgress(async () => {
+        const current = await this.getStoredProgress();
+        for (const [videoId, progress] of syncedEntries) {
+          if (current[videoId]?.timestamp === progress.timestamp) delete current[videoId];
+        }
+        await this.writeStoredProgress(current);
+      });
       return { synced, failed };
     } catch (error) {
       logger.error('[WatchHistoryService] Failed to sync local progress to API:', error);
@@ -354,9 +426,11 @@ export class WatchHistoryService {
         );
       }
 
-      const stored = await this.getStoredProgress();
-      delete stored[videoId];
-      await this.writeStoredProgress(stored);
+      await withLocalProgress(async () => {
+        const stored = await this.getStoredProgress();
+        delete stored[videoId];
+        await this.writeStoredProgress(stored);
+      });
     } catch (error) {
       logger.error('[WatchHistoryService] Failed to clear progress:', error);
     }
@@ -364,24 +438,26 @@ export class WatchHistoryService {
 
   /** Remove all watch progress stored on this device. */
   static clearLocal(): void {
-    EncryptedStorage.removeItem(STORAGE_KEY);
-    try {
-      localStorage.removeItem(STORAGE_KEY);
-    } catch {
-      // storage unavailable: nothing to clear
-    }
+    const clear = async () => {
+      EncryptedStorage.removeItem(STORAGE_KEY);
+      removeLegacyPlaintextProgress();
+    };
+    void clear();
+    // A save already under way would write its entries back: clear again once it is done
+    void withLocalProgress(clear);
   }
   /**
    * List the active account's watch history (newest first).
    * Uses the browser auth token (cookies are httpOnly).
    */
   static async list(
-    params: { limit?: number; cursor?: string; completed?: boolean } = {}
+    params: { limit?: number; cursor?: string; completed?: boolean; q?: string } = {}
   ): Promise<WatchHistoryPage | null> {
     try {
       const query = new URLSearchParams({ sort: 'newest', limit: String(params.limit ?? 20) });
       if (params.cursor) query.set('cursor', params.cursor);
       if (params.completed !== undefined) query.set('completed', String(params.completed));
+      if (params.q && params.q.trim()) query.set('q', params.q.trim());
       const response = await fetch(`${apiBase()}/api/watch-history?${query.toString()}`, {
         headers: await getClientAuthHeaders(),
       });
@@ -389,7 +465,7 @@ export class WatchHistoryService {
         logger.warn('[WatchHistoryService] List failed', { status: response.status });
         return null;
       }
-      return (await response.json()) as WatchHistoryPage;
+      return toWatchHistoryPage(await response.json());
     } catch (error) {
       logger.error('[WatchHistoryService] Failed to list history:', error);
       return null;
@@ -401,9 +477,11 @@ export class WatchHistoryService {
    */
   static async remove(videoId: string): Promise<boolean> {
     try {
+      // keepalive: a remove made final as the page is left (the undo toast's time cut short) still reaches the API
       const response = await fetch(`${apiBase()}/api/watch-history/${encodeURIComponent(videoId)}`, {
         method: 'DELETE',
         headers: await getClientAuthHeaders(),
+        keepalive: true,
       });
       if (!response.ok) {
         logger.warn('[WatchHistoryService] Remove failed', { videoId, status: response.status });
@@ -498,4 +576,9 @@ export class WatchHistoryService {
     const COMPLETION_THRESHOLD = 0.9; // 90%
     return currentTime / duration >= COMPLETION_THRESHOLD;
   }
+}
+
+/** The entry's title in the page language: the video's localized title, else the stored one. */
+export function entryTitle(entry: Pick<WatchHistoryItem, 'videoTitle' | 'videoTitleLocalized'>, lang: string): string {
+  return entry.videoTitleLocalized?.[lang] || entry.videoTitle;
 }

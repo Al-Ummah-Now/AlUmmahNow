@@ -14,31 +14,194 @@
  * - Can inject metadata and modify requests as needed
  */
 
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { z } from 'zod';
+import { configureLogging } from '@al-ummah/logger';
+import { can, withDiscoveryVisibilityWrites, isTransientStorageError, requestIdOf } from '@al-ummah/shared-types';
+import { breadcrumb, noteUpstream } from '@al-ummah/shared-types/error-trail';
+import { roleOnRecord } from '../../../lib/channelAccess';
+import { markExpectedRetry } from '../../../middleware/logging';
+import { clearTusRetryTracker, recordTusTransientRetry, resetTusTransientRetries } from './retryTracker';
 import { getAuthContext } from '../../../middleware/auth';
-import { requireSecret } from '../../../lib/env-helpers';
-import { generateTUSSignature } from '../../../lib/bunny/tus';
-import R2Repository from '../../../lib/r2Repo';
+import { bunnyUploadMetadata, bunnyTusRequestHeaders, getTusSessionKey, parseTusMetadata, tusUploadIndexKey, type TusProxySession } from '../../../lib/bunny/tus';
+import { markUploadComplete } from '../../../lib/uploads/lifecycle';
+import { teePatch } from '../../../lib/media/originals';
+import { uploadsToBunny } from '../../../lib/media/ingest';
+import { isUploadClosed } from '../../../lib/media/source-changed';
+import { deleteR2Upload, MAX_R2_PATCH_BYTES, R2PartConflict, r2PartEndsAt, r2UploadOffset, writeR2Part } from '../../../lib/media/r2-tus';
+import type { VideoMediaProviders } from '@al-ummah/shared-types';
+import R2Repository, { rethrowBusy } from '../../../lib/r2Repo';
 import { Video as BusinessVideo } from '../../../lib/types';
 import Queue, { MessageType } from '../../../lib/queue';
 import { logger } from '../../../lib/logger';
+import { apiError } from '../../../lib/api-error';
 
 // TUS Protocol Constants
 const TUS_VERSION = '1.0.0';
 const TUS_EXTENSIONS = ['creation', 'creation-with-upload', 'termination', 'concatenation'];
 const BUNNY_TUS_ENDPOINT = 'https://video.bunnycdn.com/tusupload';
+/** Creates tried at Bunny for one client create, when Bunny does not have the upload it just created. */
+const BUNNY_CREATE_ATTEMPTS = 3;
+/** The check after a create is a safety net: it may not hold the upload up for long. */
+const BUNNY_CREATE_CHECK_TIMEOUT_MS = 5_000;
 
-// Upload metadata stored in KV for session management
+function bunnyUploadLocation(location: string | null): string | undefined {
+  if (!location) return undefined;
+  const url = URL.parse(location, BUNNY_TUS_ENDPOINT);
+  if (url?.origin === new URL(BUNNY_TUS_ENDPOINT).origin && !url.username && !url.password &&
+      url.pathname.startsWith('/tusupload/') && !url.hash) return url.href;
+  return undefined;
+}
+
+
+// The Workers runtime supports manual redirects. Reject the response before any TUS state changes.
+async function fetchBunnyUpload(url: string, init: RequestInit): Promise<Response> {
+  const response = await fetch(url, { ...init, redirect: 'manual' });
+  if (response.status >= 300 && response.status < 400) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new Error('Unexpected upload service redirect');
+  }
+  return response;
+}
+
+/**
+ * How long a proxy upload session lives. It is written once (POST) and only
+ * read afterwards, so a long life costs nothing; 1 hour made a big file (or a
+ * bulk queue) outlive its session, and every later HEAD/PATCH got 404.
+ */
+export const TUS_UPLOAD_SESSION_TTL_SECONDS = 7 * 24 * 3600;
+
+/** Seconds a client should wait before retrying a transient failure. */
+const RETRY_AFTER_SECONDS = 5;
+
+// Upload metadata stored in KV for session management: written once by POST,
+// then only read (SCALABILITY-AUDIT AV-24). `uploadOffset` is the offset at
+// creation; the live offset is always Bunny's.
 interface TusUploadSession {
   videoId: string;
   userId: string;
   bunnyUploadUrl?: string;
+  /** 'r2': our own TUS target writes the bytes into the originals bucket (lib/media/r2-tus.ts) */
+  target?: 'bunny' | 'r2';
   fileSize: number;
   uploadOffset: number;
   createdAt: string;
   expiresAt: string;
   metadata?: Record<string, string>;
+  /** An admin's import: see TusProxySession.adminImport */
+  adminImport?: true;
+  /** The video's uploadRound when this upload was created */
+  uploadRound?: number;
+}
+
+interface UploadRecord {
+  userId?: string | null;
+  channelId?: string | null;
+  uploadStatus?: string;
+  abandoned?: unknown;
+  isDeleted?: boolean;
+  media?: VideoMediaProviders;
+  fileSize?: number;
+  processingIssue?: unknown;
+  uploadRound?: number;
+}
+
+/** Whether an upload may go on: `gone` answers like an unknown upload, `closed` is 410 (the file is sent again in a new one), `unavailable` is retried. */
+type LiveUpload = { kind: 'open'; record: UploadRecord } | { kind: 'gone' } | { kind: 'closed' } | { kind: 'unavailable' };
+
+// The durable copy of the session on the video record (R2) lets HEAD and
+// PATCH answer from Bunny while KV is unavailable or the KV entry is gone, and
+// uploadResume hand the same Bunny upload back. Cleared on completion.
+export type { VideoTusUpload } from '../../../lib/uploads/lifecycle';
+import type { VideoTusUpload } from '../../../lib/uploads/lifecycle';
+
+/**
+ * Proxy upload ids are `<uploadKey>.<videoId>`: uploadKey is new for every
+ * created upload (KV `tus:upload:<uploadKey>`), and the video id lets the proxy
+ * find the durable copy of the session without KV. Older ids (the initiate
+ * session id alone) still resolve through KV.
+ */
+export function buildTusUploadId(sessionId: string, videoId: string): string {
+  return `${sessionId}.${videoId}`;
+}
+
+export function parseTusUploadId(uploadId: string): { sessionId: string; videoId?: string } | null {
+  if (!/^[A-Za-z0-9-]{1,64}(\.[A-Za-z0-9-]{1,64})?$/.test(uploadId)) return null;
+  const [sessionId, videoId] = uploadId.split('.');
+  return { sessionId, videoId };
+}
+
+/**
+ * Per-isolate cache of sessions already read. A miss (cold isolate, a new
+ * Worker version after a deploy) only costs a KV read: nothing an upload needs
+ * lives only in memory.
+ */
+const SESSION_CACHE_MAX = 500;
+const SESSION_CACHE_MS = 10 * 60 * 1000;
+const sessionCache = new Map<string, { session: TusUploadSession; at: number }>();
+
+function cacheSession(sessionId: string, session: TusUploadSession): void {
+  if (sessionCache.size >= SESSION_CACHE_MAX) {
+    const oldest = sessionCache.keys().next().value;
+    if (oldest !== undefined) sessionCache.delete(oldest);
+  }
+  sessionCache.set(sessionId, { session, at: Date.now() });
+}
+
+function cachedSession(sessionId: string): TusUploadSession | null {
+  const hit = sessionCache.get(sessionId);
+  if (!hit) return null;
+  if (Date.now() - hit.at > SESSION_CACHE_MS) {
+    sessionCache.delete(sessionId);
+    return null;
+  }
+  return hit.session;
+}
+
+/** Test hook: forget every cached session and tracked retry window. */
+export function clearTusSessionCache(): void {
+  sessionCache.clear();
+  clearTusRetryTracker();
+}
+
+export { clearTusRetryTracker };
+
+type SessionLookup =
+  | { kind: 'found'; session: TusUploadSession }
+  /** `why`: where the session was looked for and what was there (categories only; for the server log, never the answer: #1957) */
+  | { kind: 'missing'; why: string }
+  | { kind: 'unavailable' };
+
+/**
+ * A transient failure (Bunny 5xx/429/408, a network error, KV or R2 unavailable):
+ * the client must retry, never start the upload over.
+ */
+function isTransientUpstreamStatus(status: number): boolean {
+  return status >= 500 || status === 429 || status === 408;
+}
+
+/**
+ * Bunny 401/403 are credential/configuration failures, not transient blips:
+ * still answer 503 + Retry-After so in-progress uploads can resume once fixed,
+ * but report immediately to the Errors page rather than suppressing via transientRetry (#868).
+ */
+function isUpstreamAuthFailure(status: number): boolean {
+  return status === 401 || status === 403;
+}
+
+/**
+ * Internal headers carrying error-trail metadata from TusUploadGate (Durable Object,
+ * where the Worker's AsyncLocalStorage trail is absent) back to `callGate()`, which
+ * records them on the Worker trail and strips them before returning to the client (#868).
+ */
+const TUS_INTERNAL_CAUSE_HEADER = 'X-Tus-Retry-Cause';
+const TUS_INTERNAL_UPSTREAM_STATUS_HEADER = 'X-Tus-Upstream-Status';
+const TUS_INTERNAL_DETAIL_HEADER = 'X-Tus-Retry-Detail';
+
+interface RetryTrailMeta {
+  cause: string;
+  upstreamStatus?: number;
+  detail?: string;
 }
 
 /**
@@ -48,10 +211,12 @@ interface TusUploadSession {
 export class TusProxy {
   private env: any;
   private authContext: any;
+  private insideGate: boolean;
 
-  constructor(env: any, authContext: any) {
+  constructor(env: any, authContext: any, insideGate = false) {
     this.env = env;
     this.authContext = authContext;
+    this.insideGate = insideGate;
   }
 
   /**
@@ -64,53 +229,352 @@ export class TusProxy {
   /**
    * Generate session key for KV storage
    */
-  private getSessionKey(uploadId: string): string {
-    return `tus:upload:${uploadId}`;
+  private getSessionKey(sessionId: string): string {
+    return `tus:upload:${sessionId}`;
   }
 
   /**
-   * Create Bunny.net authorization headers
+   * Create Bunny.net authorization headers (a fresh signature per request, so
+   * nothing signed at initiate time can expire under a long upload).
    */
   private async createBunnyHeaders(videoId: string): Promise<Record<string, string>> {
-    const bunnyKey = await requireSecret(this.env["bunny-stream-key"], 'bunny-stream-key');
-    const libraryIdRaw = await requireSecret(this.env.bunny_stream_library_id, 'bunny_stream_library_id');
-    const libraryId = parseInt(libraryIdRaw, 10);
+    return bunnyTusRequestHeaders(this.env, videoId);
+  }
 
-    // Generate signature with 1 hour expiration
-    const expirationTime = Math.floor(Date.now() / 1000) + 3600;
-    const signature = await generateTUSSignature(
-      libraryId,
-      bunnyKey,
-      expirationTime,
-      videoId
-    );
+  /**
+   * Whether Bunny says it has no upload at the URL it just gave. Only its 404/410 counts: a check that
+   * fails or times out proves nothing, and the upload goes ahead.
+   */
+  private async bunnyLostUpload(url: string, videoId: string): Promise<boolean> {
+    try {
+      const response = await fetchBunnyUpload(url, {
+        method: 'HEAD',
+        headers: { ...(await this.createBunnyHeaders(videoId)), 'Tus-Resumable': TUS_VERSION },
+        signal: AbortSignal.timeout(BUNNY_CREATE_CHECK_TIMEOUT_MS),
+      });
+      return response.status === 404 || response.status === 410;
+    } catch (error) {
+      logger.debug('[TUS Proxy] Could not check the created upload', { videoId, error: error instanceof Error ? error.message : String(error) });
+      return false;
+    }
+  }
 
-    return {
-      'AuthorizationSignature': signature,
-      'AuthorizationExpire': expirationTime.toString(),
-      'LibraryId': libraryId.toString(),
-      'VideoId': videoId,
-    };
+  /** 503 + Retry-After: tus-js-client retries PATCH/POST on any 5xx. */
+  retryLater(message: string, expected = false, trail?: RetryTrailMeta): Response {
+    const internalHeaders: Record<string, string> = {};
+    if (this.insideGate && !expected && trail) {
+      internalHeaders[TUS_INTERNAL_CAUSE_HEADER] = trail.cause;
+      if (trail.upstreamStatus !== undefined) {
+        internalHeaders[TUS_INTERNAL_UPSTREAM_STATUS_HEADER] = String(trail.upstreamStatus);
+      }
+      if (trail.detail) {
+        internalHeaders[TUS_INTERNAL_DETAIL_HEADER] = trail.detail;
+      }
+    }
+    return new Response(JSON.stringify({ error: message, retryable: true }), {
+      status: 503,
+      headers: {
+        'Content-Type': 'application/json',
+        'Retry-After': String(RETRY_AFTER_SECONDS),
+        ...(expected ? { 'X-Error-Expected': 'busy' } : {}),
+        ...internalHeaders,
+        'Tus-Resumable': TUS_VERSION,
+        'Cache-Control': 'no-store',
+      },
+    });
+  }
+
+  /**
+   * Designed-retry 503 + Retry-After (#868): single transient failures log a warning
+   * with the underlying cause and carry X-Error-Expected so the error reporter does not
+   * file an Errors-page entry. Escalates to a reported error once an upload hits repeated
+   * consecutive retries or the global transient retry rate crosses the outage threshold.
+   */
+  private transientRetry(
+    c: Context,
+    retryKey: string,
+    message: string,
+    cause: string,
+    detail: Record<string, unknown> = {},
+    upstreamStatus?: number,
+  ): Response {
+    const decision = recordTusTransientRetry(retryKey);
+    if (!decision.escalate) {
+      markExpectedRetry(c);
+      logger.warn('[TUS Proxy] Transient failure; client retries', {
+        cause,
+        retryCount: decision.count,
+        ...detail,
+      });
+      return this.retryLater(message, true);
+    }
+    const crumb = `${cause} (${decision.reason}: ${decision.count}/${decision.globalCount})`;
+    noteUpstream(cause, upstreamStatus);
+    breadcrumb('tus-retry', crumb);
+    logger.error('[TUS Proxy] Repeated transient failures; escalating', {
+      cause,
+      escalationReason: decision.reason,
+      retryCount: decision.count,
+      globalRetryCount: decision.globalCount,
+      ...detail,
+    });
+    return this.retryLater(message, false, { cause, upstreamStatus, detail: crumb });
+  }
+
+  /**
+   * 423 + Retry-After for HEAD. tus-js-client treats any other non-2xx HEAD
+   * answer as "upload gone" and creates a NEW upload from byte 0; a 423 is the
+   * one status it retries (same upload URL, same offset).
+   */
+  headRetryLater(): Response {
+    return new Response(null, {
+      status: 423,
+      headers: {
+        'Retry-After': String(RETRY_AFTER_SECONDS),
+        'Tus-Resumable': TUS_VERSION,
+        'Cache-Control': 'no-store',
+      },
+    });
+  }
+
+  /**
+   * Find the session for a proxy upload id: isolate cache, then KV, then the
+   * durable copy on the video record. `unavailable` when a store failed and
+   * nothing was found, so callers answer "retry" instead of "gone".
+   */
+  private async resolveSession(uploadId: string): Promise<SessionLookup> {
+    const parsed = parseTusUploadId(uploadId);
+    if (!parsed) return { kind: 'missing', why: 'upload id is not session.video' };
+    const { sessionId, videoId } = parsed;
+
+    const cached = cachedSession(sessionId);
+    if (cached && (!videoId || cached.videoId === videoId)) return { kind: 'found', session: cached };
+
+    let storeFailed = false;
+    // What each store held, for the server log of a PATCH that finds no session (#1957: a PATCH answered 404 right after its upload was created)
+    let kvState = 'not read';
+    let recordState = videoId ? 'not read' : 'no video id in the upload id';
+    try {
+      const raw = await this.getSessionStore().get(this.getSessionKey(sessionId));
+      kvState = raw ? 'found' : 'empty';
+      if (raw) {
+        const session: TusUploadSession = JSON.parse(raw);
+        if (!videoId || session.videoId === videoId) {
+          cacheSession(sessionId, session);
+          return { kind: 'found', session };
+        }
+        kvState = 'for another video';
+      }
+    } catch (error) {
+      storeFailed = true;
+      kvState = 'failed';
+      logger.warn('[TUS Proxy] KV session read failed, trying the video record', {
+        uploadId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+
+    if (videoId) {
+      try {
+        // Read the bucket directly: R2Repository.getObject turns an R2 error
+        // into "missing", and a missing session would restart the upload.
+        const object = await this.env.videos.get(videoId);
+        const video = object ? await object.json() as (z.infer<typeof BusinessVideo> & { tusUpload?: VideoTusUpload }) : null;
+        const durable = video?.tusUpload;
+        recordState = !video ? 'no video record' : !durable ? 'no session on the record' : durable.sessionId !== sessionId ? 'another session on the record' : !(durable.bunnyUploadUrl || durable.target === 'r2') ? 'session without a target' : 'found';
+        if (video && durable && durable.sessionId === sessionId && (durable.bunnyUploadUrl || durable.target === 'r2')) {
+          const session: TusUploadSession = {
+            videoId,
+            // The uploader: a channel member's upload is owned by the channel owner
+            userId: video.uploadedBy ?? video.userId,
+            bunnyUploadUrl: durable.bunnyUploadUrl,
+            ...(durable.target === 'r2' ? { target: 'r2' as const } : {}),
+            fileSize: durable.fileSize,
+            uploadOffset: 0,
+            createdAt: durable.createdAt,
+            expiresAt: durable.createdAt,
+            ...(durable.adminImport ? { adminImport: true as const } : {}),
+            ...(durable.uploadRound ? { uploadRound: durable.uploadRound } : {}),
+          };
+          cacheSession(sessionId, session);
+          return { kind: 'found', session };
+        }
+      } catch (error) {
+        storeFailed = true;
+        recordState = 'failed';
+        logger.warn('[TUS Proxy] Video record read failed', {
+          uploadId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+
+    return storeFailed ? { kind: 'unavailable' } : { kind: 'missing', why: `session store: ${kvState}; video record: ${recordState}` };
+  }
+
+  /**
+   * Whether the upload may go on now, read again on every step: the video is still there and not
+   * abandoned, and the uploader may upload to its channel today (lib/channelAccess.ts: the live
+   * channel decides, so a channel that moved or a role that was taken away stops the upload). An
+   * admin's import needs no role on the channel. A store that cannot be read is `unavailable`.
+   */
+  private async liveUpload(session: Pick<TusUploadSession, 'videoId' | 'userId' | 'adminImport' | 'metadata' | 'uploadRound'>): Promise<LiveUpload> {
+    try {
+      const object = await this.env.videos.get(session.videoId);
+      if (!object) return { kind: 'gone' };
+      const record = (await object.json()) as UploadRecord;
+      if (record.abandoned || record.isDeleted) return { kind: 'gone' };
+      if (can(await roleOnRecord(this.env, record, session.userId), 'video.upload') || (await this.isAdminImport(session))) {
+        // Its bytes were not the file, it was refused as too long (uploads/too-long.ts), or it was opened again
+        // since (uploads/placeholder.ts reuseFields)
+        const closed = isUploadClosed(record) || (session.uploadRound ?? 0) !== (record.uploadRound ?? 0);
+        return closed ? { kind: 'closed' } : { kind: 'open', record };
+      }
+      logger.info('[TUS Proxy] The uploader may not upload to this channel (any more)', { videoId: session.videoId, channelId: record.channelId });
+      return { kind: 'gone' };
+    } catch (error) {
+      logger.warn('[TUS Proxy] Video or channel record unavailable', { videoId: session.videoId, error: error instanceof Error ? error.message : String(error) });
+      return { kind: 'unavailable' };
+    }
+  }
+
+  /** An admin's import: marked on the upload, or (uploads from before the mark) on the session it was created with. */
+  private async isAdminImport(session: Pick<TusUploadSession, 'userId' | 'adminImport' | 'metadata'>): Promise<boolean> {
+    if (session.adminImport) return true;
+    const id = session.metadata?.tusSessionId;
+    if (!id) return false;
+    const raw = await this.getSessionStore().get(getTusSessionKey(id));
+    const stored = raw ? (JSON.parse(raw) as Partial<TusProxySession>) : null;
+    return stored?.adminImport === true && stored.userId === session.userId;
+  }
+
+  /**
+   * Our own target holds the only copy of the bytes: they may change only while the upload is
+   * unfinished (the same rule as POST).
+   */
+  private ownTargetFinished(record: UploadRecord): boolean {
+    return !(record.uploadStatus === 'initiated' || record.uploadStatus === 'uploading' || !record.uploadStatus);
+  }
+
+  /** Our own target: the offset is what the originals bucket holds from byte 0. */
+  private async headR2(session: TusUploadSession, uploadId: string): Promise<Response> {
+    let offset: number;
+    try {
+      offset = await r2UploadOffset(this.env, session.videoId, parseTusUploadId(uploadId)?.sessionId ?? uploadId);
+    } catch (error) {
+      logger.warn('[TUS Proxy] Originals bucket unavailable on HEAD; client retries', { uploadId, error: error instanceof Error ? error.message : String(error) });
+      return this.headRetryLater();
+    }
+    if (session.fileSize > 0 && offset >= session.fileSize) await this.markUploaded(session, uploadId);
+    return new Response(null, {
+      status: 200,
+      headers: {
+        'Upload-Offset': String(Math.min(offset, session.fileSize || offset)),
+        'Upload-Length': String(session.fileSize),
+        'Tus-Resumable': TUS_VERSION,
+        'Cache-Control': 'no-store',
+        'Access-Control-Expose-Headers': 'Upload-Offset, Upload-Length, Tus-Resumable',
+      },
+    });
+  }
+
+  /** 409 with where the stored bytes end: the client resumes from there. */
+  private offsetMismatch(stored: number): Response {
+    return new Response(JSON.stringify({ error: 'Offset mismatch' }), { status: 409, headers: { 'Content-Type': 'application/json', 'Tus-Resumable': TUS_VERSION, 'Upload-Offset': String(stored) } });
+  }
+
+  /**
+   * Our own target: one PATCH is one part at its offset. The offset must be where the stored bytes
+   * end (409 otherwise: the client asks HEAD and resumes); the length must be known (411).
+   */
+  private async patchR2(c: any, session: TusUploadSession, uploadId: string, record: UploadRecord): Promise<Response> {
+    const uploadKey = parseTusUploadId(uploadId)?.sessionId ?? uploadId;
+    const offsetHeader = c.req.header('Upload-Offset');
+    const lengthHeader = c.req.header('Content-Length');
+    if (!offsetHeader || !/^\d+$/.test(offsetHeader)) return c.json({ error: 'Upload-Offset is required' }, 400);
+    if (!lengthHeader || !/^\d+$/.test(lengthHeader)) return c.json({ error: 'Content-Length is required' }, 411);
+    const offset = parseInt(offsetHeader, 10);
+    const length = parseInt(lengthHeader, 10);
+    if (length > MAX_R2_PATCH_BYTES) return c.json({ error: 'Chunk too large' }, 413);
+    if (!Number.isSafeInteger(offset) || length > session.fileSize - offset) return c.json({ error: 'Chunk goes past Upload-Length' }, 400);
+    const body = c.req.raw.body as ReadableStream<Uint8Array> | null;
+    if (!body && length > 0) return c.json({ error: 'No request body' }, 400);
+    if (this.ownTargetFinished(record)) return c.json({ error: 'Upload already completed' }, 409);
+    // The part just before this offset proves the bytes before it (a HEAD); only when it is not there
+    // (a resume, the short last chunk, a skipped or repeated offset) are the parts listed
+    try {
+      if (!(await r2PartEndsAt(this.env, session.videoId, uploadKey, offset, length))) {
+        const stored = await r2UploadOffset(this.env, session.videoId, uploadKey);
+        if (offset !== stored) return this.offsetMismatch(stored);
+      }
+    } catch (error) {
+      return this.transientRetry(c, uploadId, 'Upload storage unavailable, retry', 'originals_store_unavailable', {
+        uploadId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+    if (length > 0) {
+      try {
+        await writeR2Part(this.env, { videoId: session.videoId, uploadKey, offset, length, body: body!, createOnly: true });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        // A part already at this offset (a repeated PATCH after it landed): where the stored bytes end now
+        if (error instanceof R2PartConflict) {
+          const stored = await r2UploadOffset(this.env, session.videoId, uploadKey).catch(() => null);
+          if (stored !== null && stored > offset) return this.offsetMismatch(stored);
+        }
+        if (error instanceof R2PartConflict || /\(10058\)|Reduce your concurrent request rate for the same object/i.test(message)) {
+          markExpectedRetry(c);
+          logger.warn('[TUS Proxy] Chunk write contended; client retries', { uploadId, offset, length, error: message });
+          return this.retryLater('Upload storage busy, retry', true);
+        }
+        logger.warn('[TUS Proxy] Could not store a chunk; client retries', { uploadId, offset, length, error: message });
+        return this.retryLater('Upload storage unavailable, retry');
+      }
+    }
+    const newOffset = offset + length;
+    if (newOffset >= session.fileSize && !(await this.markUploaded(session, uploadId))) return c.json({ error: 'Upload not found' }, 404);
+    resetTusTransientRetries(uploadId);
+    return new Response(null, {
+      status: 204,
+      headers: {
+        'Upload-Offset': String(newOffset),
+        'Tus-Resumable': TUS_VERSION,
+        'Access-Control-Expose-Headers': 'Upload-Offset, Tus-Resumable',
+      },
+    });
+  }
+
+  /**
+   * Every byte is stored (Bunny or our own target): lib/uploads/lifecycle.ts (idempotent, never
+   * throws). Checked once more first: the channel can move while the last chunk is on its way. False
+   * when the upload may not finish; when the stores cannot say, the next HEAD or the sweep marks it.
+   */
+  private async markUploaded(session: TusUploadSession, uploadId: string): Promise<boolean> {
+    const live = await this.liveUpload(session);
+    if (live.kind === 'gone' || live.kind === 'closed') return false;
+    if (live.kind === 'unavailable') return true;
+    await markUploadComplete(this.env, { videoId: session.videoId, userId: session.userId, fileSize: session.fileSize, uploadId, uploadKey: parseTusUploadId(uploadId)?.sessionId });
+    return true;
   }
 
   /**
    * OPTIONS - Handle CORS preflight and TUS capabilities
    */
   async handleOptions(c: any): Promise<Response> {
-    logger.info('[TUS Proxy] OPTIONS request');
+    logger.debug('[TUS Proxy] OPTIONS request');
 
     return new Response(null, {
       status: 204,
       headers: {
         'Tus-Resumable': TUS_VERSION,
         'Tus-Version': TUS_VERSION,
-        'Tus-Max-Size': '5368709120', // 5GB max
         'Tus-Extension': TUS_EXTENSIONS.join(','),
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'POST, HEAD, PATCH, DELETE, OPTIONS',
         'Access-Control-Allow-Headers': 'Content-Type, Upload-Length, Upload-Offset, Tus-Resumable, Upload-Metadata, Upload-Defer-Length, Upload-Concat',
         'Access-Control-Max-Age': '86400',
-        'Access-Control-Expose-Headers': 'Upload-Offset, Location, Tus-Resumable, Tus-Version, Tus-Max-Size, Tus-Extension, Upload-Length, Upload-Metadata',
+        'Access-Control-Expose-Headers': 'Upload-Offset, Location, Tus-Resumable, Tus-Version, Tus-Max-Size, Tus-Extension, Upload-Length, Upload-Metadata, Retry-After',
       },
     });
   }
@@ -128,29 +592,32 @@ export class TusProxy {
       // Parse TUS headers
       const uploadLength = c.req.header('Upload-Length');
       const uploadMetadata = c.req.header('Upload-Metadata');
-      const uploadDeferLength = c.req.header('Upload-Defer-Length');
 
-      logger.info('[TUS Proxy] POST - Create upload', {
-        userId,
-        uploadLength,
-        uploadMetadata,
-        uploadDeferLength,
-      });
+      logger.debug('[TUS Proxy] POST - Create upload', { userId, uploadLength });
 
       // Parse metadata (base64 encoded key-value pairs)
       const metadata = this.parseUploadMetadata(uploadMetadata || '');
+      if (!metadata) return c.json({ error: 'Invalid Upload-Metadata' }, 400);
       const tusSessionId = metadata.tusSessionId;
 
-      if (!tusSessionId) {
+      if (!tusSessionId || !/^[A-Za-z0-9-]{1,64}$/.test(tusSessionId)) {
         return c.json({ error: 'tusSessionId required in metadata' }, 400);
       }
 
-      // Retrieve TUS session from KV (created during initiate)
+      // Retrieve TUS session from KV (created during initiate or resume)
       const kv = this.getSessionStore();
-      const sessionKey = `tus:session:${tusSessionId}`;
-      const sessionData = await kv.get(sessionKey);
+      let sessionData: string | null;
+      try {
+        sessionData = await kv.get(`tus:session:${tusSessionId}`);
+      } catch (error) {
+        return this.transientRetry(c, `post:${tusSessionId}`, 'Session store unavailable, retry', 'kv_unavailable', {
+          tusSessionId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
 
       if (!sessionData) {
+        // The client asks uploadResume for a new session for the same video.
         return c.json({ error: 'TUS session not found or expired' }, 404);
       }
 
@@ -162,154 +629,262 @@ export class TusProxy {
         return c.json({ error: 'Unauthorized' }, 403);
       }
 
-      logger.info('[TUS Proxy] Retrieved TUS session', {
-        tusSessionId,
-        videoId,
-        userId,
-      });
-
-      // Build headers for Bunny.net request
-      // IMPORTANT: Upload-Length and Upload-Defer-Length are mutually exclusive
-      const requestHeaders: Record<string, string> = {
-        ...storedSession.tusHeaders,
-        'Tus-Resumable': TUS_VERSION,
-        'Upload-Metadata': uploadMetadata || '',
-      };
-
-      // Only include Upload-Length OR Upload-Defer-Length, never both
-      if (uploadLength) {
-        requestHeaders['Upload-Length'] = uploadLength;
-      } else if (uploadDeferLength) {
-        requestHeaders['Upload-Defer-Length'] = uploadDeferLength;
+      // Only an unfinished video takes a new upload: a long-lived session
+      // must not let anyone replace a finished video's content at Bunny.
+      const adminImport = storedSession.adminImport === true;
+      const uploadRound: number | undefined = storedSession.uploadRound;
+      const live = await this.liveUpload({ videoId, userId, uploadRound, ...(adminImport ? { adminImport: true as const } : {}) });
+      if (live.kind === 'unavailable') {
+        return this.transientRetry(c, `post:${videoId}`, 'Video store unavailable, retry', 'video_store_unavailable', { videoId });
+      }
+      // Removed, abandoned by the upload reaper (deleted at Bunny), or on a channel the uploader may not upload to: gone
+      if (live.kind === 'gone') return c.json({ error: 'Video not found' }, 404);
+      if (live.kind === 'closed') return c.json({ error: 'Upload closed' }, 410);
+      const declaredSize = live.record.fileSize;
+      // Bunny takes the bytes only when it holds this video (lib/media/ingest.ts); otherwise our own target does
+      const toBunny = uploadsToBunny(live.record);
+      const videoStatus = live.record.uploadStatus;
+      if (videoStatus === 'ready' || videoStatus === 'processing') {
+        return c.json({ error: 'Upload already completed' }, 409);
       }
 
-      logger.info('[TUS Proxy] Forwarding POST to Bunny.net', {
-        endpoint: storedSession.tusEndpoint,
-        headers: requestHeaders,
-        storedHeaders: storedSession.tusHeaders,
-      });
+      // Every target needs the total size up front (#1429): a deferred length, even beside Upload-Length, is refused
+      if (c.req.header('Upload-Defer-Length') !== undefined) {
+        return c.json({ error: 'Upload-Defer-Length is not supported: send Upload-Length' }, 400);
+      }
+      const fileSize = uploadLength === undefined ? 0 : Number(uploadLength);
+      if (uploadLength !== undefined && (!/^\d+$/.test(uploadLength) || !Number.isSafeInteger(fileSize) || fileSize <= 0)) {
+        return c.json({ error: 'Invalid Upload-Length' }, 400);
+      }
+      // Every target needs the total size up front (#1429): it is what the plan's size limit checks, and a
+      // deferred length would let the bytes run past it. Upload-Defer-Length is refused.
+      if (fileSize === 0) {
+        return c.json({ error: 'Upload-Length is required' }, 400);
+      }
+      // The file announced at initiate (the claim, the plan checks): the same size or nothing
+      if (declaredSize && fileSize !== declaredSize) return c.json({ error: 'Upload-Length does not match the file started at initiate' }, 400);
+      let bunnyUploadUrl = '';
+      if (toBunny) {
+        // Bunny can answer 201 for an upload it then does not have: every HEAD and PATCH on it is 404 for good
+        // (about 1 create in 7 on 2026-12-14). Another create for the same video gives one that works.
+        for (let attempt = 1; ; attempt++) {
+          // Fresh Bunny signature: the one stored at initiate expires after an
+          // hour, and a queued file in a bulk batch can start later than that.
+          const requestHeaders: Record<string, string> = {
+            ...(await this.createBunnyHeaders(videoId)),
+            'Tus-Resumable': TUS_VERSION,
+            'Upload-Metadata': bunnyUploadMetadata(metadata),
+          };
 
-      // Forward POST to Bunny.net using stored TUS headers
-      const bunnyResponse = await fetch(storedSession.tusEndpoint, {
-        method: 'POST',
-        headers: requestHeaders,
-      });
+          requestHeaders['Upload-Length'] = String(fileSize);
 
-      if (!bunnyResponse.ok) {
-        // Try to get error details from response body
-        let errorBody = null;
-        try {
-          errorBody = await bunnyResponse.text();
-        } catch (e) {
-          // Ignore if can't read body
+          let bunnyResponse: Response;
+          try {
+            bunnyResponse = await fetchBunnyUpload(BUNNY_TUS_ENDPOINT, {
+              method: 'POST',
+              headers: requestHeaders,
+            });
+          } catch (error) {
+            return this.transientRetry(c, `post:${videoId}`, 'Upload service unreachable, retry', 'bunny_network', {
+              videoId,
+              error: error instanceof Error ? error.message : String(error),
+            });
+          }
+
+          if (!bunnyResponse.ok) {
+            let errorBody: string | null = null;
+            try {
+              errorBody = await bunnyResponse.text();
+            } catch {
+              // Ignore if can't read body
+            }
+
+            if (isTransientUpstreamStatus(bunnyResponse.status)) {
+              return this.transientRetry(c, `post:${videoId}`, 'Upload service busy, retry', 'bunny_http', {
+                status: bunnyResponse.status,
+                statusText: bunnyResponse.statusText,
+                videoId,
+              }, bunnyResponse.status);
+            }
+            if (isUpstreamAuthFailure(bunnyResponse.status)) {
+              const detail = `bunny_http (auth_failure: ${bunnyResponse.status})`;
+              noteUpstream('bunny_http', bunnyResponse.status);
+              breadcrumb('tus-retry', detail);
+              logger.error('[TUS Proxy] Bunny.net POST rejected credentials', {
+                status: bunnyResponse.status,
+                statusText: bunnyResponse.statusText,
+                responseBody: errorBody,
+                videoId,
+              });
+              return this.retryLater('Upload service unavailable, retry', false, {
+                cause: 'bunny_http',
+                upstreamStatus: bunnyResponse.status,
+                detail,
+              });
+            }
+            logger.error('[TUS Proxy] Bunny.net POST failed', {
+              status: bunnyResponse.status,
+              statusText: bunnyResponse.statusText,
+              responseBody: errorBody,
+              videoId,
+            });
+            return c.json({ error: 'Upload creation failed', details: errorBody }, bunnyResponse.status);
+          }
+
+          const location = bunnyUploadLocation(bunnyResponse.headers.get('Location'));
+          if (!location) {
+            logger.error('[TUS Proxy] Invalid Location header from Bunny', { videoId });
+            return this.retryLater('Upload service gave no upload URL, retry');
+          }
+          if (!(await this.bunnyLostUpload(location, videoId))) {
+            bunnyUploadUrl = location;
+            break;
+          }
+          logger.warn('[TUS Proxy] Bunny does not have the upload it just created', { videoId, attempt, attempts: BUNNY_CREATE_ATTEMPTS });
+          if (attempt >= BUNNY_CREATE_ATTEMPTS) {
+            return this.transientRetry(c, `post:${videoId}`, 'Upload service lost the upload, retry', 'bunny_lost_create', { videoId }, 404);
+          }
         }
-
-        logger.error('[TUS Proxy] Bunny.net POST failed', {
-          status: bunnyResponse.status,
-          statusText: bunnyResponse.statusText,
-          responseBody: errorBody,
-          requestEndpoint: storedSession.tusEndpoint,
-          requestHeaders: requestHeaders,
-        });
-        return c.json({ error: 'Upload creation failed', details: errorBody }, bunnyResponse.status);
       }
 
-      // Get the Location header from Bunny's response
-      const bunnyLocation = bunnyResponse.headers.get('Location');
-      if (!bunnyLocation) {
-        throw new Error('No Location header in Bunny response');
-      }
-
-      // Convert relative URL to absolute URL if needed
-      let bunnyUploadUrl = bunnyLocation;
-      if (bunnyLocation.startsWith('/')) {
-        // Relative URL - prepend Bunny.net base URL
-        bunnyUploadUrl = `https://video.bunnycdn.com${bunnyLocation}`;
-        logger.info('[TUS Proxy] Converted relative Location to absolute', {
-          relative: bunnyLocation,
-          absolute: bunnyUploadUrl,
-        });
-      }
-
-      // Store session in KV for subsequent PATCH requests
+      // A new key per created upload: a session is never overwritten, so no
+      // location (or isolate cache) can read an old Bunny URL for it.
+      const uploadKey = crypto.randomUUID();
+      const createdAt = new Date().toISOString();
       const session: TusUploadSession = {
         videoId,
         userId,
         bunnyUploadUrl,
-        fileSize: parseInt(uploadLength || '0', 10),
+        ...(toBunny ? {} : { target: 'r2' as const }),
+        fileSize,
         uploadOffset: 0,
-        createdAt: new Date().toISOString(),
-        expiresAt: storedSession.expiresAt,
+        createdAt,
+        expiresAt: new Date(Date.now() + TUS_UPLOAD_SESSION_TTL_SECONDS * 1000).toISOString(),
         metadata,
+        ...(adminImport ? { adminImport: true as const } : {}),
+        ...(uploadRound ? { uploadRound } : {}),
       };
 
-      await kv.put(this.getSessionKey(tusSessionId), JSON.stringify(session), {
-        expirationTtl: 3600, // 1 hour TTL
-      });
+      // Two copies, each written once per upload: KV (fast path) and the video
+      // record (survives KV trouble and an expired KV entry). One is enough.
+      const [kvWrite, durableWrite] = await Promise.allSettled([
+        kv.put(this.getSessionKey(uploadKey), JSON.stringify(session), {
+          expirationTtl: TUS_UPLOAD_SESSION_TTL_SECONDS,
+        }).then(() =>
+          // The per-user index an account erasure finds the session through (lib/privacy/upload-traces.ts)
+          userId
+            ? kv.put(tusUploadIndexKey(userId, uploadKey), '1', { expirationTtl: TUS_UPLOAD_SESSION_TTL_SECONDS })
+            : undefined,
+        ),
+        new R2Repository<z.infer<typeof BusinessVideo> & { tusUpload?: VideoTusUpload }>(this.env.videos)
+          .updateObject(videoId, (video) => {
+            if (video.uploadStatus === 'ready' || video.uploadStatus === 'processing' || (video as UploadRecord).abandoned || (video as UploadRecord).isDeleted) return false;
+            if (((video as UploadRecord).uploadRound ?? 0) !== (uploadRound ?? 0)) return false;
+            video.tusUpload = { sessionId: uploadKey, bunnyUploadUrl, ...(toBunny ? {} : { target: 'r2' as const }), fileSize, createdAt, ...(adminImport ? { adminImport: true as const } : {}), ...(uploadRound ? { uploadRound } : {}) };
+            return true;
+          }),
+      ]);
+      if (kvWrite.status === 'rejected' && durableWrite.status === 'rejected') {
+        logger.error('[TUS Proxy] Could not store the upload session anywhere', {
+          videoId,
+          kv: String(kvWrite.reason),
+          r2: String(durableWrite.reason),
+        });
+        return this.retryLater('Session store unavailable, retry');
+      }
+      if (kvWrite.status === 'rejected') logger.warn('[TUS Proxy] KV session write failed; the video record holds it', { videoId, error: String(kvWrite.reason) });
+      if (durableWrite.status === 'rejected') logger.warn('[TUS Proxy] Video record session write failed; KV holds it', { videoId, error: String(durableWrite.reason) });
+      cacheSession(uploadKey, session);
+      resetTusTransientRetries(`post:${tusSessionId}`);
+      resetTusTransientRetries(`post:${videoId}`);
 
-      // Return proxy location using tusSessionId
-      const proxyLocation = `${c.req.url}/${tusSessionId}`;
+      // Return proxy location: session id + video id (see buildTusUploadId)
+      const proxyLocation = new URL(c.req.url);
+      proxyLocation.pathname = `${proxyLocation.pathname.replace(/\/+$/, '')}/${buildTusUploadId(uploadKey, videoId)}`;
+      proxyLocation.search = '';
 
       return new Response(null, {
         status: 201,
         headers: {
-          'Location': proxyLocation,
+          'Location': proxyLocation.href,
           'Tus-Resumable': TUS_VERSION,
           'Access-Control-Expose-Headers': 'Location, Tus-Resumable',
         },
       });
 
     } catch (error) {
+      rethrowBusy(error);
       logger.error('[TUS Proxy] POST error', error);
-      return c.json({ error: 'Failed to create upload' }, 500);
+      return this.retryLater('Failed to create upload, retry');
     }
   }
 
   /**
-   * HEAD - Get upload offset
+   * HEAD - Get upload offset. Answers from Bunny; every failure that is not
+   * "this upload is gone" is a 423 so the client retries the same upload.
    */
   async handleHead(c: any, uploadId: string): Promise<Response> {
     try {
-      logger.info('[TUS Proxy] HEAD - Get offset', { uploadId });
-
-      // Get session from KV
-      const kv = this.getSessionStore();
-      const sessionData = await kv.get(this.getSessionKey(uploadId));
-
-      if (!sessionData) {
-        return new Response(null, { status: 404 });
-      }
-
-      const session: TusUploadSession = JSON.parse(sessionData);
+      const lookup = await this.resolveSession(uploadId);
+      if (lookup.kind === 'unavailable') return this.headRetryLater();
+      if (lookup.kind === 'missing') return new Response(null, { status: 404, headers: { 'Tus-Resumable': TUS_VERSION, 'Cache-Control': 'no-store' } });
+      const session = lookup.session;
 
       // Verify ownership
       if (session.userId !== this.authContext?.userId) {
         return new Response(null, { status: 403 });
       }
+      const live = await this.liveUpload(session);
+      if (live.kind === 'unavailable') return this.headRetryLater();
+      if (live.kind === 'gone') return new Response(null, { status: 404, headers: { 'Tus-Resumable': TUS_VERSION, 'Cache-Control': 'no-store' } });
+      if (live.kind === 'closed') return new Response(null, { status: 410, headers: { 'Tus-Resumable': TUS_VERSION, 'Cache-Control': 'no-store' } });
+      if (session.target === 'r2') return await this.headR2(session, uploadId);
+      const upstream = bunnyUploadLocation(session.bunnyUploadUrl ?? null);
+      if (!upstream) {
+        return new Response(null, { status: 404, headers: { 'Tus-Resumable': TUS_VERSION, 'Cache-Control': 'no-store' } });
+      }
 
       // Forward HEAD to Bunny.net
-      const bunnyHeaders = await this.createBunnyHeaders(session.videoId);
-      const bunnyResponse = await fetch(session.bunnyUploadUrl!, {
-        method: 'HEAD',
-        headers: {
-          ...bunnyHeaders,
-          'Tus-Resumable': TUS_VERSION,
-        },
-      });
+      let bunnyResponse: Response;
+      try {
+        const bunnyHeaders = await this.createBunnyHeaders(session.videoId);
+        bunnyResponse = await fetchBunnyUpload(upstream, {
+          method: 'HEAD',
+          headers: {
+            ...bunnyHeaders,
+            'Tus-Resumable': TUS_VERSION,
+          },
+        });
+      } catch (error) {
+        logger.warn('[TUS Proxy] Bunny.net HEAD failed', { uploadId, error: error instanceof Error ? error.message : String(error) });
+        return this.headRetryLater();
+      }
 
       if (!bunnyResponse.ok) {
-        return new Response(null, { status: bunnyResponse.status });
+        // Only Bunny saying the upload is gone means the bytes are gone.
+        if (bunnyResponse.status === 404 || bunnyResponse.status === 410) {
+          logger.warn('[TUS Proxy] Bunny no longer has the upload', { uploadId, status: bunnyResponse.status });
+          return new Response(null, { status: bunnyResponse.status, headers: { 'Tus-Resumable': TUS_VERSION, 'Cache-Control': 'no-store' } });
+        }
+        logger.warn('[TUS Proxy] Bunny.net HEAD answered an error; client retries', { uploadId, status: bunnyResponse.status });
+        return this.headRetryLater();
       }
 
       // Get current offset from Bunny
-      const uploadOffset = bunnyResponse.headers.get('Upload-Offset') || '0';
+      const uploadOffset = bunnyResponse.headers.get('Upload-Offset');
+      if (uploadOffset === null || !/^\d+$/.test(uploadOffset) || Number(uploadOffset) > session.fileSize) {
+        logger.warn('[TUS Proxy] Bunny.net HEAD did not confirm the offset', { uploadId });
+        return this.headRetryLater();
+      }
       const uploadLength = bunnyResponse.headers.get('Upload-Length') || session.fileSize.toString();
 
-      // Update session with current offset
-      session.uploadOffset = parseInt(uploadOffset, 10);
-      await kv.put(this.getSessionKey(uploadId), JSON.stringify(session), {
-        expirationTtl: 3600,
-      });
+      // The session is written once, by POST (SCALABILITY-AUDIT AV-24): the
+      // offset always comes from Bunny, so nothing is written back here. A
+      // complete upload whose final PATCH could not mark the video is marked
+      // now (idempotent).
+      if (session.fileSize > 0 && parseInt(uploadOffset, 10) >= session.fileSize) {
+        await this.markUploaded(session, uploadId);
+      }
 
       return new Response(null, {
         status: 200,
@@ -323,8 +898,8 @@ export class TusProxy {
       });
 
     } catch (error) {
-      logger.error('[TUS Proxy] HEAD error', { uploadId, error });
-      return new Response(null, { status: 500 });
+      logger.error('[TUS Proxy] HEAD error', { uploadId, error: error instanceof Error ? error.message : String(error) });
+      return this.headRetryLater();
     }
   }
 
@@ -338,44 +913,43 @@ export class TusProxy {
       const uploadOffset = c.req.header('Upload-Offset');
       const contentType = c.req.header('Content-Type');
 
-      logger.info('[TUS Proxy] PATCH - Upload chunk', {
-        uploadId,
-        uploadOffset,
-        contentType,
-      });
-
       // Validate content type
       if (contentType !== 'application/offset+octet-stream') {
         return c.json({ error: 'Invalid Content-Type' }, 415);
       }
 
-      // Get session from KV
-      const kv = this.getSessionStore();
-      const sessionData = await kv.get(this.getSessionKey(uploadId));
-
-      if (!sessionData) {
+      const lookup = await this.resolveSession(uploadId);
+      if (lookup.kind === 'unavailable') {
+        return this.transientRetry(c, uploadId, 'Session store unavailable, retry', 'session_store_unavailable', { uploadId });
+      }
+      if (lookup.kind === 'missing') {
+        // The answer stays "Upload not found": a reason would tell a caller who has not been checked as the owner
+        // whether a record exists. The cause goes to the log with the request's ray id, which the caller's response
+        // also carries (cf-ray), so a PATCH that fails right after its create can be traced (#1957).
+        logger.warn('[TUS Proxy] PATCH found no session for the upload', { uploadId, why: lookup.why, ray: requestIdOf(c.req.raw) });
         return c.json({ error: 'Upload not found' }, 404);
       }
-
-      const session: TusUploadSession = JSON.parse(sessionData);
+      const session = lookup.session;
 
       // Verify ownership
       if (session.userId !== this.authContext?.userId) {
         return c.json({ error: 'Unauthorized' }, 403);
       }
 
-      // Check if bunnyUploadUrl exists
-      if (!session.bunnyUploadUrl) {
-        logger.error('[TUS Proxy] No bunnyUploadUrl in session', {
-          uploadId,
-          sessionKeys: Object.keys(session),
-          session: JSON.stringify(session),
-        });
-        return c.json({ error: 'Upload session incomplete - bunnyUploadUrl missing' }, 500);
+      const live = await this.liveUpload(session);
+      if (live.kind === 'unavailable') {
+        return this.transientRetry(c, uploadId, 'Video store unavailable, retry', 'video_store_unavailable', { uploadId, videoId: session.videoId });
       }
+      if (live.kind === 'gone') return c.json({ error: 'Upload not found' }, 404);
+      if (live.kind === 'closed') return c.json({ error: 'Upload closed' }, 410);
 
-      // Create Bunny.net headers
-      const bunnyHeaders = await this.createBunnyHeaders(session.videoId);
+      if (session.target === 'r2') return await this.patchR2(c, session, uploadId, live.record);
+
+      const upstream = bunnyUploadLocation(session.bunnyUploadUrl ?? null);
+      if (!upstream) {
+        logger.error('[TUS Proxy] No bunnyUploadUrl in session', { uploadId });
+        return c.json({ error: 'Upload not found' }, 404);
+      }
 
       // IMPORTANT: Stream the request body directly to Bunny.net
       // Don't buffer the entire file in memory!
@@ -385,22 +959,106 @@ export class TusProxy {
         return c.json({ error: 'No request body' }, 400);
       }
 
-      // Forward PATCH to Bunny.net with streaming
-      const bunnyResponse = await fetch(session.bunnyUploadUrl!, {
-        method: 'PATCH',
-        headers: {
-          ...bunnyHeaders,
-          'Content-Type': 'application/offset+octet-stream',
-          'Upload-Offset': uploadOffset || '0',
-          'Tus-Resumable': TUS_VERSION,
-        },
-        body: requestBody, // Stream directly
-        // @ts-ignore - Cloudflare Workers specific
-        duplex: 'half', // Required for streaming in Workers
+      // Never more bytes than the file announced at create (#1429: the plan's size limit checked that
+      // length): refused before anything is forwarded, and a body without a length is cut at the end
+      const lengthHeader = c.req.header('Content-Length');
+      const offsetAt = uploadOffset === undefined ? 0 : Number(uploadOffset);
+      if (!/^\d+$/.test(uploadOffset ?? '0') || !Number.isSafeInteger(offsetAt)) return apiError(c, 400, 'invalid_request', { error: 'Invalid Upload-Offset' });
+      const declaredLength = lengthHeader !== undefined && /^\d+$/.test(lengthHeader) ? Number(lengthHeader) : null;
+      const room = session.fileSize - offsetAt;
+      if (!(session.fileSize > 0) || room < 0 || (declaredLength !== null && declaredLength > room)) {
+        logger.warn('[TUS Proxy] PATCH past the announced length refused', { uploadId, fileSize: session.fileSize, offset: offsetAt, length: declaredLength });
+        return apiError(c, 413, 'payload_too_large', { error: 'This chunk goes past the length announced when the upload was created' });
+      }
+      // A chunk without Content-Length that runs past the length is cut there and answered 413, not "retry"
+      let overflowed = false;
+      const boundedBody = declaredLength === null ? capStream(requestBody, room, () => { overflowed = true; }) : requestBody;
+      const pastLength = () => {
+        logger.warn('[TUS Proxy] PATCH body ran past the announced length', { uploadId, fileSize: session.fileSize, offset: offsetAt });
+        return apiError(c, 413, 'payload_too_large', { error: 'This chunk goes past the length announced when the upload was created' });
+      };
+
+      // Our own copy of the upload (docs/media-delivery/ORIGINALS.md): stream one branch to
+      // Bunny exactly as before, one to R2 keyed by this PATCH's offset. Bunny's answer is the response.
+      const copy = teePatch(this.env, boundedBody, {
+        videoId: session.videoId,
+        uploadId: parseTusUploadId(uploadId)?.sessionId ?? uploadId,
+        offset: offsetAt,
+        length: declaredLength,
       });
 
+      let bunnyResponse: Response | undefined;
+      try {
+        const bunnyHeaders = await this.createBunnyHeaders(session.videoId);
+        // Forward PATCH to Bunny.net with streaming
+        bunnyResponse = await fetchBunnyUpload(upstream, {
+          method: 'PATCH',
+          headers: {
+            ...bunnyHeaders,
+            'Content-Type': 'application/offset+octet-stream',
+            'Upload-Offset': uploadOffset || '0',
+            'Tus-Resumable': TUS_VERSION,
+          },
+          body: copy.body, // Stream directly (the other tee branch goes to R2)
+          // @ts-ignore - Cloudflare Workers specific
+          duplex: 'half', // Required for streaming in Workers
+        });
+      } catch (error) {
+        copy.stop?.(error);
+        // (the finally below waits for the R2 branch either way)
+        if (overflowed) return pastLength();
+        return this.transientRetry(c, uploadId, 'Upload service unreachable, retry', 'bunny_network', {
+          uploadId,
+          videoId: session.videoId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      } finally {
+        if (bunnyResponse && !bunnyResponse.ok) copy.stop?.();
+        // The R2 branch can still be writing after a failed upstream response.
+        await copy.stored;
+      }
+
+      if (overflowed) return pastLength();
       if (!bunnyResponse.ok) {
+        // 409 (offset mismatch) is retried by the client after a HEAD; 404/410
+        // mean the upload is gone. Everything transient becomes a 503.
+        if (bunnyResponse.status === 409 || bunnyResponse.status === 404 || bunnyResponse.status === 410) {
+          logger.warn('[TUS Proxy] Bunny.net PATCH rejected', {
+            uploadId,
+            status: bunnyResponse.status,
+            statusText: bunnyResponse.statusText,
+          });
+          return new Response(JSON.stringify({ error: 'Upload failed' }), {
+            status: bunnyResponse.status,
+            headers: { 'Content-Type': 'application/json', 'Tus-Resumable': TUS_VERSION },
+          });
+        }
+        if (isTransientUpstreamStatus(bunnyResponse.status)) {
+          return this.transientRetry(c, uploadId, 'Upload service busy, retry', 'bunny_http', {
+            uploadId,
+            videoId: session.videoId,
+            status: bunnyResponse.status,
+            statusText: bunnyResponse.statusText,
+          }, bunnyResponse.status);
+        }
+        if (isUpstreamAuthFailure(bunnyResponse.status)) {
+          const detail = `bunny_http (auth_failure: ${bunnyResponse.status})`;
+          noteUpstream('bunny_http', bunnyResponse.status);
+          breadcrumb('tus-retry', detail);
+          logger.error('[TUS Proxy] Bunny.net PATCH rejected credentials', {
+            uploadId,
+            videoId: session.videoId,
+            status: bunnyResponse.status,
+            statusText: bunnyResponse.statusText,
+          });
+          return this.retryLater('Upload service unavailable, retry', false, {
+            cause: 'bunny_http',
+            upstreamStatus: bunnyResponse.status,
+            detail,
+          });
+        }
         logger.error('[TUS Proxy] Bunny.net PATCH failed', {
+          uploadId,
           status: bunnyResponse.status,
           statusText: bunnyResponse.statusText,
         });
@@ -408,47 +1066,27 @@ export class TusProxy {
       }
 
       // Get updated offset from Bunny
-      const newOffset = bunnyResponse.headers.get('Upload-Offset') || uploadOffset;
-
-      // Update session
-      session.uploadOffset = parseInt(newOffset || '0', 10);
-      await kv.put(this.getSessionKey(uploadId), JSON.stringify(session), {
-        expirationTtl: 3600,
-      });
-
-      // Check if upload is complete
-      if (session.uploadOffset >= session.fileSize) {
-        // Update video status in R2
-        const bucket = this.env.videos;
-        const repository = new R2Repository<z.infer<typeof BusinessVideo>>(bucket);
-        const video = await repository.getObject(session.videoId);
-
-        if (video) {
-          video.uploadStatus = 'processing';
-          await repository.putObject(session.videoId, video);
-        }
-
-        // Track upload completion
-        const queue = new Queue(this.env.queue);
-        await queue.send(MessageType.VideoUploadCompleted, {
-          videoId: session.videoId,
-          userId: session.userId,
-          uploadId,
-          fileSize: session.fileSize,
-          timestamp: new Date().toISOString(),
-        });
-
-        logger.info('[TUS Proxy] Upload completed', {
-          uploadId,
-          videoId: session.videoId,
-          fileSize: session.fileSize,
-        });
+      const newOffset = bunnyResponse.headers.get('Upload-Offset');
+      const offsetNow = Number(newOffset);
+      const offsetBefore = Number(uploadOffset || '0');
+      if (newOffset === null || !/^\d+$/.test(newOffset) || offsetNow < offsetBefore ||
+          (offsetNow === offsetBefore && lengthHeader !== '0') || offsetNow > session.fileSize) {
+        logger.warn('[TUS Proxy] Bunny.net PATCH did not confirm the offset', { uploadId });
+        return this.retryLater('Upload service did not confirm the offset, retry');
       }
+
+      // No session write per chunk (SCALABILITY-AUDIT AV-24): the stored offset
+      // was never read, and a KV write per chunk ran into KV's one write per
+      // second per key (a 500 mid-upload) and left other locations reading a
+      // stale copy. The session stays as POST wrote it.
+      // Upload complete: mark it (never fails the chunk Bunny already took)
+      if (offsetNow >= session.fileSize && !(await this.markUploaded(session, uploadId))) return c.json({ error: 'Upload not found' }, 404);
+      resetTusTransientRetries(uploadId);
 
       return new Response(null, {
         status: 204,
         headers: {
-          'Upload-Offset': newOffset || uploadOffset || '0',
+          'Upload-Offset': newOffset,
           'Tus-Resumable': TUS_VERSION,
           'Access-Control-Expose-Headers': 'Upload-Offset, Tus-Resumable',
         },
@@ -458,13 +1096,9 @@ export class TusProxy {
       logger.error('[TUS Proxy] PATCH error', {
         uploadId,
         errorMessage: error instanceof Error ? error.message : String(error),
-        errorStack: error instanceof Error ? error.stack : undefined,
         errorName: error instanceof Error ? error.name : undefined,
       });
-      return c.json({
-        error: 'Upload failed',
-        details: error instanceof Error ? error.message : String(error)
-      }, 500);
+      return this.retryLater('Upload failed, retry');
     }
   }
 
@@ -473,35 +1107,51 @@ export class TusProxy {
    */
   async handleDelete(c: any, uploadId: string): Promise<Response> {
     try {
-      logger.info('[TUS Proxy] DELETE - Terminate upload', { uploadId });
+      logger.debug('[TUS Proxy] DELETE - Terminate upload', { uploadId });
 
-      // Get session from KV
-      const kv = this.getSessionStore();
-      const sessionData = await kv.get(this.getSessionKey(uploadId));
-
-      if (!sessionData) {
-        return new Response(null, { status: 404 });
+      const lookup = await this.resolveSession(uploadId);
+      if (lookup.kind === 'unavailable') {
+        return this.transientRetry(c, uploadId, 'Session store unavailable, retry', 'session_store_unavailable', { uploadId });
       }
-
-      const session: TusUploadSession = JSON.parse(sessionData);
+      if (lookup.kind === 'missing') return new Response(null, { status: 404 });
+      const session = lookup.session;
 
       // Verify ownership
       if (session.userId !== this.authContext?.userId) {
         return new Response(null, { status: 403 });
       }
 
-      // Forward DELETE to Bunny.net
-      const bunnyHeaders = await this.createBunnyHeaders(session.videoId);
-      await fetch(session.bunnyUploadUrl!, {
-        method: 'DELETE',
-        headers: {
-          ...bunnyHeaders,
-          'Tus-Resumable': TUS_VERSION,
-        },
-      });
+      const live = await this.liveUpload(session);
+      if (live.kind === 'unavailable') {
+        return this.transientRetry(c, uploadId, 'Video store unavailable, retry', 'video_store_unavailable', { uploadId, videoId: session.videoId });
+      }
+      if (live.kind === 'gone') return new Response(null, { status: 404 });
+      if (live.kind === 'closed') return new Response(null, { status: 410 });
+
+      if (session.target === 'r2') {
+        // Never the bytes of a finished upload: they are the video's only copy
+        if (this.ownTargetFinished(live.record)) return c.json({ error: 'Upload already completed' }, 409);
+        await deleteR2Upload(this.env, session.videoId, parseTusUploadId(uploadId)?.sessionId ?? uploadId);
+      } else {
+        // Forward DELETE to Bunny.net
+        const upstream = bunnyUploadLocation(session.bunnyUploadUrl ?? null);
+        if (!upstream) return new Response(null, { status: 404 });
+        const bunnyHeaders = await this.createBunnyHeaders(session.videoId);
+        await fetchBunnyUpload(upstream, {
+          method: 'DELETE',
+          headers: {
+            ...bunnyHeaders,
+            'Tus-Resumable': TUS_VERSION,
+          },
+        });
+      }
 
       // Delete session from KV
-      await kv.delete(this.getSessionKey(uploadId));
+      const parsed = parseTusUploadId(uploadId);
+      if (parsed) {
+        sessionCache.delete(parsed.sessionId);
+        await this.getSessionStore().delete(this.getSessionKey(parsed.sessionId));
+      }
 
       // Track upload cancellation
       const queue = new Queue(this.env.queue);
@@ -512,6 +1162,8 @@ export class TusProxy {
         timestamp: new Date().toISOString(),
       });
 
+      resetTusTransientRetries(uploadId);
+
       return new Response(null, {
         status: 204,
         headers: {
@@ -520,8 +1172,9 @@ export class TusProxy {
       });
 
     } catch (error) {
+      rethrowBusy(error);
       logger.error('[TUS Proxy] DELETE error', { uploadId, error });
-      return new Response(null, { status: 500 });
+      return this.retryLater('Failed to terminate upload, retry');
     }
   }
 
@@ -529,32 +1182,150 @@ export class TusProxy {
    * Parse TUS Upload-Metadata header
    * Format: key1 base64value1,key2 base64value2
    */
-  private parseUploadMetadata(metadataHeader: string): Record<string, string> {
-    const metadata: Record<string, string> = {};
-
-    if (!metadataHeader) return metadata;
-
-    const pairs = metadataHeader.split(',');
-    for (const pair of pairs) {
-      const [key, base64Value] = pair.trim().split(' ');
-      if (key && base64Value) {
-        try {
-          // Decode base64 value
-          const value = atob(base64Value);
-          metadata[key] = value;
-        } catch (e) {
-          logger.warn('[TUS Proxy] Failed to decode metadata', { key, base64Value });
-        }
-      }
-    }
-
-    return metadata;
+  private parseUploadMetadata(metadataHeader: string): Record<string, string> | null {
+    return parseTusMetadata(metadataHeader);
   }
 }
 
+const TUS_GATE_USER = 'X-Tus-Gate-User';
+
 /**
- * Create Hono router for TUS endpoints
+ * One object per upload key across Worker isolates. Hold the gate through the storage write
+ * and finalization. HEAD must not answer with the previous offset while a PATCH is committing.
  */
+export class TusUploadGate {
+  private busy = false;
+  private readonly router = new Hono();
+
+  constructor(private readonly state: DurableObjectState, env: ConstructorParameters<typeof TusProxy>[0]) {
+    configureLogging(env);
+    env = withDiscoveryVisibilityWrites(env);
+    this.router.all('*', async (c) => {
+      const userId = c.req.header(TUS_GATE_USER);
+      if (!userId) return apiError(c, 403, 'forbidden');
+      if (this.busy) return apiError(c, 423, 'busy', undefined, {
+        'Retry-After': String(RETRY_AFTER_SECONDS),
+        'Tus-Resumable': TUS_VERSION,
+        'Cache-Control': 'no-store',
+      });
+
+      this.busy = true;
+      try {
+        const uploadId = decodeURIComponent(c.req.path.split('/').pop()!);
+        const proxy = new TusProxy(env, { userId }, true);
+        switch (c.req.method) {
+          case 'HEAD': return await proxy.handleHead(c, uploadId);
+          case 'PATCH': return await proxy.handlePatch(c, uploadId);
+          case 'DELETE': return await proxy.handleDelete(c, uploadId);
+          default: return apiError(c, 405, 'method_not_allowed');
+        }
+      } finally {
+        this.busy = false;
+      }
+    });
+  }
+
+  fetch(request: Request): Promise<Response> {
+    const response = Promise.resolve(this.router.fetch(request));
+    // If the client drops the connection after the body arrived, finish the storage operation.
+    this.state.waitUntil(response);
+    return response;
+  }
+}
+
+/** Wait before asking the gate again after a lost connection (HEAD only: it has no body to resend). */
+export const GATE_HEAD_RETRY_DELAYS_MS = [200] as const;
+
+function gatedUpload(c: Context, uploadId: string, userId: string | undefined): Promise<Response> | undefined {
+  const gate = c.env.TUS_UPLOAD_GATE as DurableObjectNamespace | undefined;
+  const uploadKey = parseTusUploadId(uploadId)?.sessionId;
+  if (!gate || !uploadKey || !userId) return undefined;
+  // This binding is internal. Forward the authenticated identity, overwriting any client header.
+  const headers = new Headers(c.req.raw.headers);
+  headers.delete('Authorization');
+  headers.set(TUS_GATE_USER, userId);
+  return callGate(c, gate, uploadKey, uploadId, headers);
+}
+
+/**
+ * Copies error-trail metadata passed back from TusUploadGate onto the Worker's
+ * AsyncLocalStorage trail and strips the internal headers before the client sees the response.
+ */
+function absorbGateTrailHeaders(res: Response): Response {
+  const cause = res.headers.get(TUS_INTERNAL_CAUSE_HEADER);
+  const statusHeader = res.headers.get(TUS_INTERNAL_UPSTREAM_STATUS_HEADER);
+  const detail = res.headers.get(TUS_INTERNAL_DETAIL_HEADER);
+  if (!cause && !statusHeader && !detail) return res;
+
+  if (cause) {
+    const parsedStatus = statusHeader && /^\d+$/.test(statusHeader) ? Number(statusHeader) : undefined;
+    noteUpstream(cause, parsedStatus);
+    breadcrumb('tus-retry', detail || cause);
+  }
+  const cleanHeaders = new Headers(res.headers);
+  cleanHeaders.delete(TUS_INTERNAL_CAUSE_HEADER);
+  cleanHeaders.delete(TUS_INTERNAL_UPSTREAM_STATUS_HEADER);
+  cleanHeaders.delete(TUS_INTERNAL_DETAIL_HEADER);
+  return new Response(res.body, {
+    status: res.status,
+    statusText: res.statusText,
+    headers: cleanHeaders,
+  });
+}
+
+/**
+ * The call into the upload's gate object. When the connection to it is lost ("Network connection
+ * lost.", the object reset by a deploy) the call threw out of the route as an unhandled 500 (#2201).
+ * A HEAD is asked again once; a PATCH's body is already spent, so it answers 503 + Retry-After and
+ * tus-js-client sends the chunk again after a HEAD, like every other transient path (#868).
+ */
+async function callGate(c: Context, gate: DurableObjectNamespace, uploadKey: string, uploadId: string, headers: Headers): Promise<Response> {
+  const method = c.req.method;
+  const retries = method === 'HEAD' ? GATE_HEAD_RETRY_DELAYS_MS : [];
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const response = await gate.get(gate.idFromName(uploadKey)).fetch(new Request(c.req.raw, { headers }));
+      return absorbGateTrailHeaders(response);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const transient = isTransientStorageError(error) || (error as { retryable?: unknown } | null)?.retryable === true;
+      if (transient && attempt < retries.length) {
+        await new Promise((resolve) => setTimeout(resolve, retries[attempt]));
+        continue;
+      }
+      // Not a lost connection: a real fault the Errors page must show (the client still retries)
+      const proxy = new TusProxy(c.env, undefined);
+      if (!transient) {
+        logger.error('[TUS Proxy] Upload gate call failed', { uploadId, method, error: message });
+        return method === 'HEAD' ? proxy.headRetryLater() : proxy.retryLater('Upload service unreachable, retry', false);
+      }
+      if (method === 'HEAD') {
+        logger.warn('[TUS Proxy] Upload gate unreachable; client retries', { uploadId, method, attempts: attempt + 1, error: message });
+        return proxy.headRetryLater();
+      }
+      const decision = recordTusTransientRetry(uploadId);
+      if (!decision.escalate) {
+        markExpectedRetry(c);
+        logger.warn('[TUS Proxy] Upload gate unreachable; client retries', { uploadId, method, attempts: attempt + 1, retryCount: decision.count, error: message });
+        return proxy.retryLater('Upload service unreachable, retry', true);
+      }
+      noteUpstream('tus_gate_unreachable');
+      breadcrumb('tus-retry', `tus_gate_unreachable (${decision.reason}: ${decision.count}/${decision.globalCount})`);
+      logger.error('[TUS Proxy] Upload gate repeatedly unreachable; escalating', {
+        uploadId,
+        method,
+        attempts: attempt + 1,
+        escalationReason: decision.reason,
+        retryCount: decision.count,
+        globalRetryCount: decision.globalCount,
+        error: message,
+      });
+      return proxy.retryLater('Upload service unreachable, retry', false);
+    }
+  }
+}
+
+/** Create the Hono router for TUS endpoints. */
 export function createTusRouter(): Hono {
   const router = new Hono();
 
@@ -589,7 +1360,7 @@ export function createTusRouter(): Hono {
     const authContext = getAuthContext(c);
     const uploadId = c.req.param('uploadId');
     const proxy = new TusProxy(c.env, authContext);
-    return proxy.handleHead(c, uploadId);
+    return gatedUpload(c, uploadId, authContext?.userId) ?? proxy.handleHead(c, uploadId);
   });
 
   // PATCH - Upload chunk
@@ -597,7 +1368,7 @@ export function createTusRouter(): Hono {
     const authContext = getAuthContext(c);
     const uploadId = c.req.param('uploadId');
     const proxy = new TusProxy(c.env, authContext);
-    return proxy.handlePatch(c, uploadId);
+    return gatedUpload(c, uploadId, authContext?.userId) ?? proxy.handlePatch(c, uploadId);
   });
 
   // DELETE - Terminate upload
@@ -605,8 +1376,24 @@ export function createTusRouter(): Hono {
     const authContext = getAuthContext(c);
     const uploadId = c.req.param('uploadId');
     const proxy = new TusProxy(c.env, authContext);
-    return proxy.handleDelete(c, uploadId);
+    return gatedUpload(c, uploadId, authContext?.userId) ?? proxy.handleDelete(c, uploadId);
   });
 
   return router;
+}
+
+/** The body, failing once it carries more than `max` bytes (a PATCH without Content-Length); `onOverflow` says so. */
+export function capStream(body: ReadableStream<Uint8Array>, max: number, onOverflow?: () => void): ReadableStream<Uint8Array> {
+  let seen = 0;
+  return body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        seen += chunk.byteLength;
+        if (seen > max) {
+          onOverflow?.();
+          controller.error(new Error('Upload chunk is longer than the announced upload length'));
+        } else controller.enqueue(chunk);
+      },
+    }),
+  );
 }

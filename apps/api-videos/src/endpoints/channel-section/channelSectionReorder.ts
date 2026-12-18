@@ -1,6 +1,7 @@
-import { Str } from 'chanfana';
+import { Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import { addAuthToSchema } from '../../lib/openapi-auth';
+import { applySectionOrder, changeSectionOrder } from '../../lib/channelSectionOrder';
 import R2Repository from '../../lib/r2Repo';
 import {
   Channel,
@@ -9,6 +10,10 @@ import {
   CHANNEL_SECTION_CONSTRAINTS
 } from '@al-ummah/shared-types';
 import { transformChannelSectionsToView } from '../../lib/transformations';
+import { canEditChannelLayout } from '../../lib/channelSectionAccess';
+import { spotlightFirst } from '../../lib/channelSectionRules';
+import { purgeSectionsCache } from '../../lib/channelSectionCache';
+import { waitUntilOf } from '../../lib/search/ownership';
 import { MessageType, queueChannelSectionEvent } from '../../lib/queue';
 import { logger } from '../../lib/logger';
 import { AuthenticatedRoute, AppContext } from '../../base';
@@ -123,7 +128,7 @@ export class ChannelSectionReorder extends AuthenticatedRoute {
 
     const userId = this.getUserId(c);
 
-    logger.info(`Reordering sections for channel ${channelId} by user ${userId}`, {
+    logger.debug(`Reordering sections for channel ${channelId} by user ${userId}`, {
       sectionCount: sectionIds.length,
     });
 
@@ -132,7 +137,7 @@ export class ChannelSectionReorder extends AuthenticatedRoute {
     const channel = await channelRepo.getObject(channelId);
 
     if (!channel) {
-      logger.warn(`Channel not found: ${channelId}`);
+      logger.debug(`Channel not found: ${channelId}`);
       return c.json(
         {
           success: false,
@@ -142,15 +147,9 @@ export class ChannelSectionReorder extends AuthenticatedRoute {
       );
     }
 
-    if (channel.userId !== userId) {
+    if (!canEditChannelLayout(channel, userId)) {
       logger.warn(`User ${userId} attempted to reorder sections for channel ${channelId} owned by ${channel.userId}`);
-      return c.json(
-        {
-          success: false,
-          error: 'You can only reorder sections for your own channel',
-        },
-        403
-      );
+      return c.json({ success: false, code: 'forbidden', error: 'You can only reorder sections for your own channel' }, 403);
     }
 
     // Fetch all existing sections
@@ -175,7 +174,7 @@ export class ChannelSectionReorder extends AuthenticatedRoute {
       const missing = [...existingIds].filter((id) => !providedIds.has(id));
       const extra = [...providedIds].filter((id) => !existingIds.has(id));
 
-      logger.warn('Section count mismatch in reorder', {
+      logger.debug('Section count mismatch in reorder', {
         expected: filteredSections.length,
         provided: sectionIds.length,
         missing,
@@ -200,7 +199,7 @@ export class ChannelSectionReorder extends AuthenticatedRoute {
     // Validate: no duplicates
     const uniqueIds = new Set(sectionIds);
     if (uniqueIds.size !== sectionIds.length) {
-      logger.warn('Duplicate section IDs in reorder request');
+      logger.debug('Duplicate section IDs in reorder request');
       return c.json(
         {
           success: false,
@@ -214,7 +213,7 @@ export class ChannelSectionReorder extends AuthenticatedRoute {
     const existingIds = new Set(filteredSections.map((s) => s.id));
     const invalidIds = sectionIds.filter((id) => !existingIds.has(id));
     if (invalidIds.length > 0) {
-      logger.warn('Invalid section IDs in reorder', { invalidIds });
+      logger.debug('Invalid section IDs in reorder', { invalidIds });
       return c.json(
         {
           success: false,
@@ -227,25 +226,19 @@ export class ChannelSectionReorder extends AuthenticatedRoute {
       );
     }
 
-    // Update positions
-    const updatedSections: ChannelSection[] = [];
-    for (let i = 0; i < sectionIds.length; i++) {
-      const section = filteredSections.find((s) => s.id === sectionIds[i])!;
-      const updatedSection = {
-        ...section,
-        position: i,
-        dateModified: new Date().toISOString(),
-      };
-      updatedSections.push(updatedSection);
-    }
+    const spotlightIds = new Set(filteredSections.filter((s) => s.type === 'channel_spotlight').map((s) => s.id));
 
-    // Save all sections (atomic operation)
+    // Store the new order with one conditional write (SCALABILITY-AUDIT
+    // AV-20). A section created meanwhile (in the fresh order but not in the
+    // list this request validated against) keeps its place at the end.
+    let updatedSections: ChannelSection[];
     try {
-      await Promise.all(
-        updatedSections.map((section) =>
-          sectionsRepo.putObject(`${channelId}/${section.id}`, section)
-        )
-      );
+      const { order } = await changeSectionOrder<never>(c.env.channel_sections, channelId, (ids) => {
+        const requested = new Set(sectionIds);
+        // The spotlight always leads (spec §5), whatever order the client sent
+        return spotlightFirst([...sectionIds, ...ids.filter((id) => !requested.has(id) && !existingIds.has(id))], spotlightIds);
+      });
+      updatedSections = applySectionOrder(filteredSections, order);
     } catch (error) {
       logger.error('Failed to save reordered sections', { error });
       return c.json(
@@ -257,8 +250,8 @@ export class ChannelSectionReorder extends AuthenticatedRoute {
       );
     }
 
-    // Sort by new position for response
-    updatedSections.sort((a, b) => a.position - b.position);
+
+    purgeSectionsCache(c.req.url, channelId, waitUntilOf(c as never));
 
     // Queue analytics event
     await queueChannelSectionEvent(c.env.queue, MessageType.ChannelSectionReorder, {
@@ -269,9 +262,9 @@ export class ChannelSectionReorder extends AuthenticatedRoute {
     });
 
     // Transform to view models
-    const sectionViews = transformChannelSectionsToView(updatedSections);
+    const sectionViews = transformChannelSectionsToView(updatedSections, channel);
 
-    logger.info(`Successfully reordered ${updatedSections.length} sections for channel ${channelId}`);
+    logger.debug(`Successfully reordered ${updatedSections.length} sections for channel ${channelId}`);
 
     return c.json({
       success: true,

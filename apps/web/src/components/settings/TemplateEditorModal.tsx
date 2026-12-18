@@ -7,6 +7,15 @@
  * Supports bilingual fields (EN/AR) and template variables.
  */
 
+import { useVideoCategories } from '@/hooks/useVideoCategories';
+import { hasAnyLanguage, primaryText, trimPair } from '@/lib/localized-input';
+import { pickerCategories } from '@/lib/api/categories';
+import { TagAutocomplete } from '@/components/ui/TagAutocomplete';
+import { useChannelTags } from '@/hooks/useChannelTags';
+import { useMultiAccount } from '@/hooks/useMultiAccount';
+import { splitTagList } from '@/lib/search/tags';
+import { BodyPortal } from '@/components/ui/BodyPortal';
+import { ThemedSelectField } from '@/components/ui/ThemedSelectField';
 import { useState, useEffect } from 'react';
 import { X, Save, AlertCircle } from 'lucide-react';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -15,7 +24,6 @@ import {
   CreateTemplateRequest,
   UpdateTemplateRequest,
   VideoCategory,
-  VIDEO_CATEGORIES,
 } from '@al-ummah/shared-types';
 import { VariableGuide } from './VariableGuide';
 import { createTemplate, updateTemplate } from '@/lib/api/upload-defaults';
@@ -36,6 +44,7 @@ export function TemplateEditorModal({
   mode,
 }: TemplateEditorModalProps) {
   const { t, isRTL, lang } = useLanguage();
+  const { all: allCategories } = useVideoCategories();
 
   // Form state
   const [nameEn, setNameEn] = useState('');
@@ -46,6 +55,9 @@ export function TemplateEditorModal({
   const [descriptionEn, setDescriptionEn] = useState('');
   const [descriptionAr, setDescriptionAr] = useState('');
   const [tags, setTags] = useState('');
+  // Tags from the creator's channels, suggested as they type
+  const { user: account } = useMultiAccount();
+  const knownTags = useChannelTags((account?.channels ?? []).map((c) => c.id));
   const [category, setCategory] = useState<VideoCategory | ''>('');
   const [visibility, setVisibility] = useState<'public' | 'private' | 'unlisted'>('public');
   const [language, setLanguage] = useState<'en' | 'ar'>('en');
@@ -132,33 +144,31 @@ export function TemplateEditorModal({
 
     try {
       // Validation
-      if (!nameEn.trim()) {
+      // A template is the creator's own text: one language is enough (either tab)
+      if (!hasAnyLanguage({ en: nameEn, ar: nameAr })) {
         setError(isRTL ? 'اسم القالب مطلوب' : 'Template name is required');
         setSaving(false);
         return;
       }
 
-      if (!titleEn.trim()) {
+      if (!hasAnyLanguage({ en: titleEn, ar: titleAr })) {
         setError(isRTL ? 'العنوان مطلوب' : 'Title is required');
         setSaving(false);
         return;
       }
 
       // Parse tags
-      const tagArray = tags
-        .split(',')
-        .map((tag) => tag.trim())
-        .filter((tag) => tag.length > 0);
+      const tagArray = splitTagList(tags);
 
       // Build request
       const templateData: CreateTemplateRequest | UpdateTemplateRequest = {
-        name: nameEn,
-        nameLocalized: nameAr ? { en: nameEn, ar: nameAr } : undefined,
+        name: primaryText({ en: nameEn, ar: nameAr }),
+        nameLocalized: nameAr.trim() ? trimPair({ en: nameEn, ar: nameAr }) : undefined,
         description: description || undefined,
         isDefault,
         template: {
-          title: titleEn,
-          titleLocalized: titleAr ? { en: titleEn, ar: titleAr } : undefined,
+          title: primaryText({ en: titleEn, ar: titleAr }),
+          titleLocalized: titleAr.trim() ? trimPair({ en: titleEn, ar: titleAr }) : undefined,
           description: descriptionEn || undefined,
           descriptionLocalized: descriptionAr ? { en: descriptionEn, ar: descriptionAr } : undefined,
           tags: tagArray.length > 0 ? tagArray : undefined,
@@ -192,8 +202,8 @@ export function TemplateEditorModal({
   if (!isOpen) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50"
+    <BodyPortal><div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--aun-scrim)]"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -203,6 +213,7 @@ export function TemplateEditorModal({
         aria-modal="true"
         aria-labelledby="template-editor-title"
         data-testid="template-editor"
+        data-slot="dialog-content"
         className="
           relative
           w-full
@@ -285,7 +296,7 @@ export function TemplateEditorModal({
                       focus:ring-primary
                       focus:border-transparent
                     "
-                    placeholder={isRTL ? 'مثال: قالب المحاضرات' : 'e.g., Lecture Template'}
+                    placeholder={isRTL ? 'مثال: الرفع الأسبوعي' : 'e.g., Weekly upload'}
                   />
                 </div>
 
@@ -315,7 +326,7 @@ export function TemplateEditorModal({
                       focus:ring-primary
                       focus:border-transparent
                     "
-                    placeholder="مثال: قالب المحاضرات"
+                    placeholder="مثال: الرفع الأسبوعي"
                     dir="rtl"
                   />
                 </div>
@@ -373,7 +384,7 @@ export function TemplateEditorModal({
             {/* Video Metadata */}
             <div className="space-y-4">
               <h3 className="text-lg font-medium text-gray-900 dark:text-gray-100">
-                {isRTL ? 'بيانات الفيديو' : 'Video Metadata'}
+                {isRTL ? 'بيانات المرئي' : 'Video Metadata'}
               </h3>
 
               {/* Title */}
@@ -514,32 +525,19 @@ export function TemplateEditorModal({
                 <label htmlFor="template-tags" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                   {isRTL ? 'الوسوم' : 'Tags'}
                 </label>
-                <input
-                  type="text"
-                  id="template-tags"
-                  data-testid="template-tags"
+                <TagAutocomplete
+                  mode="list"
+                  inputId="template-tags"
+                  testId="template-tags"
                   value={tags}
-                  onChange={(e) => setTags(e.target.value)}
-                  className="
-                    w-full
-                    px-4
-                    py-2
-                    border
-                    border-gray-300
-                    dark:border-gray-600
-                    rounded-lg
-                    bg-white
-                    dark:bg-gray-800
-                    text-gray-900
-                    dark:text-gray-100
-                    focus:ring-2
-                    focus:ring-primary
-                    focus:border-transparent
-                  "
+                  onValueChange={setTags}
+                  tags={knownTags}
+                  label={isRTL ? 'الوسوم' : 'Tags'}
                   placeholder={isRTL ? 'افصل الوسوم بفواصل' : 'Separate tags with commas'}
+                  inputClassName="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-primary focus:border-transparent"
                 />
                 <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                  {isRTL ? 'مثال: إسلام، محاضرة، قرآن' : 'e.g., Islamic, Lecture, Quran'}
+                  {isRTL ? 'مثال: قرآن، رمضان، أسئلة وأجوبة' : 'e.g., Quran, Ramadan, Q&A'}
                 </p>
               </div>
 
@@ -549,7 +547,7 @@ export function TemplateEditorModal({
                   <label htmlFor="template-category" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                     {isRTL ? 'التصنيف' : 'Category'}
                   </label>
-                  <select
+                  <ThemedSelectField
                     id="template-category"
                     data-testid="template-category"
                     value={category}
@@ -572,19 +570,19 @@ export function TemplateEditorModal({
                     "
                   >
                     <option value="">{isRTL ? 'اختر التصنيف' : 'Select category'}</option>
-                    {VIDEO_CATEGORIES.map((cat) => (
+                    {pickerCategories(allCategories, category).map((cat) => (
                       <option key={cat.value} value={cat.value}>
                         {cat.label[lang]}
                       </option>
                     ))}
-                  </select>
+                  </ThemedSelectField>
                 </div>
 
                 <div>
                   <label htmlFor="template-visibility" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                     {isRTL ? 'الخصوصية' : 'Visibility'}
                   </label>
-                  <select
+                  <ThemedSelectField
                     id="template-visibility"
                     data-testid="template-visibility"
                     value={visibility}
@@ -609,14 +607,14 @@ export function TemplateEditorModal({
                     <option value="public">{isRTL ? 'عام' : 'Public'}</option>
                     <option value="private">{isRTL ? 'خاص' : 'Private'}</option>
                     <option value="unlisted">{isRTL ? 'غير مدرج' : 'Unlisted'}</option>
-                  </select>
+                  </ThemedSelectField>
                 </div>
 
                 <div>
                   <label htmlFor="template-language" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                     {isRTL ? 'اللغة' : 'Language'}
                   </label>
-                  <select
+                  <ThemedSelectField
                     id="template-language"
                     data-testid="template-language"
                     value={language}
@@ -640,7 +638,7 @@ export function TemplateEditorModal({
                   >
                     <option value="en">{isRTL ? 'إنجليزي' : 'English'}</option>
                     <option value="ar">{isRTL ? 'عربي' : 'Arabic'}</option>
-                  </select>
+                  </ThemedSelectField>
                 </div>
               </div>
             </div>
@@ -689,7 +687,7 @@ export function TemplateEditorModal({
                 hover:bg-primary/90
                 rounded-lg
                 transition-colors
-                disabled:opacity-50
+                aun-disabled-primary
                 disabled:cursor-not-allowed
               "
             >
@@ -699,6 +697,6 @@ export function TemplateEditorModal({
           </div>
         </form>
       </div>
-    </div>
+    </div></BodyPortal>
   );
 }

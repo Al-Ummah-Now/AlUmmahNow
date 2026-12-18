@@ -41,7 +41,7 @@ Account: Al Ummah Now Production
     - `playlists` - Playlist data
     - `reports` - Moderation reports
   - **KV Namespaces:**
-    - `TUS_SESSIONS` (ID: a7f78b8bf0984994a2cd2f4c92169ae1)
+    - `TUS_SESSIONS` (ID: 93aac1671c7c43a89d13f1abd57374ea)
     - `RATE_LIMIT_KV` (ID: 4771816fd0cc469383de67257280c516)
   - **Queue Producers:**
     - `al-ummah-now-videos` queue
@@ -163,7 +163,7 @@ Account: Al Ummah Now Production
 
 | Namespace | ID | Purpose | DELETE PROTECTION |
 |-----------|-----|---------|-------------------|
-| `TUS_SESSIONS` | a7f78b8bf0984994a2cd2f4c92169ae1 | Resumable upload sessions | ⚠️ Temporary data |
+| `TUS_SESSIONS` | 93aac1671c7c43a89d13f1abd57374ea | Resumable upload sessions | ⚠️ Temporary data |
 | `TUS_SESSIONS` (preview) | 56c4fbe8aec04166b9256bf951655c3a | TUS (preview) | ⚠️ Safe to delete (dev only) |
 | `RATE_LIMIT_KV` | 4771816fd0cc469383de67257280c516 | Rate limiting state | ⚠️ Recoverable |
 | `RATE_LIMIT_KV` (preview) | 0464af73f01045dc82dd2a1c25c3daa4 | Rate limit (preview) | ⚠️ Safe to delete (dev only) |
@@ -187,9 +187,9 @@ Account: Al Ummah Now Production
 
 | Secret Name | Store ID | Purpose | DELETE PROTECTION |
 |-------------|----------|---------|-------------------|
-| `al-ummah-now-images-key` | f8eddc9944d041919ed8dc7d08d32308 | Bunny.net storage | ⛔ **NEVER DELETE** |
-| `bunny-stream-key` | f8eddc9944d041919ed8dc7d08d32308 | Bunny.net streaming API | ⛔ **NEVER DELETE** |
-| `bunny_stream_library_id` | f8eddc9944d041919ed8dc7d08d32308 | Bunny.net library | ⛔ **NEVER DELETE** |
+| `al-ummah-now-images-key` | 985716794e4f441c9fea0474e9601aa1 | Bunny.net storage | ⛔ **NEVER DELETE** |
+| `bunny-stream-key` | 985716794e4f441c9fea0474e9601aa1 | Bunny.net streaming API | ⛔ **NEVER DELETE** |
+| `bunny_stream_library_id` | 985716794e4f441c9fea0474e9601aa1 | Bunny.net library | ⛔ **NEVER DELETE** |
 | `INTERNAL_API_KEY` | - | Server-to-server auth | ⛔ **NEVER DELETE** |
 
 ---
@@ -256,7 +256,7 @@ Account: Al Ummah Now Production
    - `web-assets`
 
 3. **Production KV Namespaces:**
-   - `TUS_SESSIONS` (ID: a7f78b8bf0984994a2cd2f4c92169ae1)
+   - `TUS_SESSIONS` (ID: 93aac1671c7c43a89d13f1abd57374ea)
    - `RATE_LIMIT_KV` (ID: 4771816fd0cc469383de67257280c516)
    - `PRESENCE_KV` (ID: a3dbf9b2b80c4a3ea101281e19fd8407)
 
@@ -268,7 +268,7 @@ Account: Al Ummah Now Production
    - `WebSocketDurableObject` class
 
 6. **Secrets:**
-   - All secrets in store f8eddc9944d041919ed8dc7d08d32308
+   - All secrets in store 985716794e4f441c9fea0474e9601aa1
    - `INTERNAL_API_KEY`
 
 ### ⚠️ Safe to Delete (With Caution)

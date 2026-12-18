@@ -1,12 +1,16 @@
+import { CardAvailability, CardPreview, CardImage, CardPublishStatus, PublishCard } from '../endpoints/community/cards';
+import { QafAvailability, QafCatalogLookup, QafReadPassage, QafSearch } from '../endpoints/community/qaf';
 import { Hono } from 'hono';
 import { fromHono } from 'chanfana';
 
 // Community Posts - Core Operations
 import { ListCommunityPosts } from '../endpoints/community/list-posts';
 import { GetCommunityPost } from '../endpoints/community/get-post';
+import { LocateCommunityPost } from '../endpoints/community/locate-post';
 import { CreateCommunityPost } from '../endpoints/community/create-post';
 import { UpdateCommunityPost } from '../endpoints/community/update-post';
 import { DeleteCommunityPost } from '../endpoints/community/delete-post';
+import { RestoreCommunityPost } from '../endpoints/community/restore-post';
 
 // Community Posts - Interactions
 import { LikeCommunityPost } from '../endpoints/community/like-post';
@@ -27,20 +31,29 @@ import { HeartPostComment, UnheartPostComment } from '../endpoints/community/pos
 
 // Community Posts - Media Upload
 import { UploadCommunityPostImages } from '../endpoints/community/upload-images';
+import { CommunityLinkPreview } from '../endpoints/community/link-preview';
 import { UploadCommunityPostGif } from '../endpoints/community/upload-gif';
 
 const app = new Hono();
 
-export const communityRouter = fromHono(app, { base: '/api/community' });
+export const communityRouter = fromHono(app);
 
 // Posts - List and Get (public)
 communityRouter.get('/channels/:channelId/posts', ListCommunityPosts);
 communityRouter.get('/channels/:channelId/posts/:postId', GetCommunityPost);
+// A post's channel by its id alone (short links alummahnow.link/p/<id>)
+communityRouter.get('/posts/:postId', LocateCommunityPost);
 
 // Posts - Create, Update, Delete (auth required)
 communityRouter.post('/channels/:channelId/posts', CreateCommunityPost);
+communityRouter.get('/channels/:channelId/cards', CardAvailability);
+communityRouter.post('/channels/:channelId/cards', PublishCard);
+communityRouter.post('/channels/:channelId/cards/preview', CardPreview);
+communityRouter.get('/channels/:channelId/cards/jobs/:jobId', CardPublishStatus);
+communityRouter.get('/channels/:channelId/cards/:cardId/image', CardImage);
 communityRouter.put('/channels/:channelId/posts/:postId', UpdateCommunityPost);
 communityRouter.delete('/channels/:channelId/posts/:postId', DeleteCommunityPost);
+communityRouter.post('/channels/:channelId/posts/:postId/restore', RestoreCommunityPost);
 
 // Posts - Interactions (auth required)
 communityRouter.post('/channels/:channelId/posts/:postId/like', LikeCommunityPost);
@@ -65,7 +78,7 @@ communityRouter.delete('/channels/:channelId/posts/:postId/comments/:commentId/l
 // Comments - Replies (public list; create via POST /comments with parentCommentId)
 communityRouter.get('/channels/:channelId/posts/:postId/comments/:commentId/replies', ListPostCommentReplies);
 
-// Comments - Creator moderation (auth required, channel owner only)
+// Comments - Creator moderation (auth required; comment.moderate channel role)
 communityRouter.post('/channels/:channelId/posts/:postId/comments/:commentId/pin', PinPostComment);
 communityRouter.delete('/channels/:channelId/posts/:postId/comments/:commentId/pin', UnpinPostComment);
 communityRouter.post('/channels/:channelId/posts/:postId/comments/:commentId/heart', HeartPostComment);
@@ -74,6 +87,13 @@ communityRouter.delete('/channels/:channelId/posts/:postId/comments/:commentId/h
 // Media Upload (auth required)
 communityRouter.post('/media/upload/images', UploadCommunityPostImages);
 communityRouter.post('/media/upload/gif', UploadCommunityPostGif);
+communityRouter.post('/media/link-preview', CommunityLinkPreview);
+
+// Source helper for the channel composer
+communityRouter.get('/channels/:channelId/sources', QafAvailability);
+communityRouter.post('/channels/:channelId/sources/search', QafSearch);
+communityRouter.get('/channels/:channelId/sources/passages/:id', QafReadPassage);
+communityRouter.get('/channels/:channelId/sources/catalog', QafCatalogLookup);
 
 // Default export
 export default communityRouter;

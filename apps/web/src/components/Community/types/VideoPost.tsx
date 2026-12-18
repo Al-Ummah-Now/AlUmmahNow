@@ -2,7 +2,7 @@
 
 import { CommunityPost } from '@al-ummah/shared-types';
 import { cn } from '@/lib/utils';
-import Link from 'next/link';
+import Link from '@/components/common/AppLink';
 
 interface VideoPostProps {
   post: CommunityPost;
@@ -16,10 +16,7 @@ export default function VideoPost({ post, isRTL = false }: VideoPostProps) {
     <div className="space-y-3">
       {/* Text content */}
       {post.content && (
-        <p className={cn(
-          'text-gray-900 dark:text-gray-100 whitespace-pre-wrap break-words',
-          isRTL && 'text-right'
-        )}>
+        <p className="text-gray-900 dark:text-gray-100 whitespace-pre-wrap break-words text-start" dir="auto">
           {post.content}
         </p>
       )}
@@ -48,7 +45,7 @@ export default function VideoPost({ post, isRTL = false }: VideoPostProps) {
               <path d="M2 6a2 2 0 012-2h6a2 2 0 012 2v8a2 2 0 01-2 2H4a2 2 0 01-2-2V6zM14.553 7.106A1 1 0 0014 8v4a1 1 0 00.553.894l2 1A1 1 0 0018 13V7a1 1 0 00-1.447-.894l-2 1z" />
             </svg>
             <span className="font-medium">
-              {isRTL ? 'مشاهدة الفيديو' : 'Watch Video'}
+              {isRTL ? 'مشاهدة المرئي' : 'Watch Video'}
             </span>
           </div>
         </div>

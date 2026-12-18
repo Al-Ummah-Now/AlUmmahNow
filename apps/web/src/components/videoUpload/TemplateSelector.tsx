@@ -7,10 +7,12 @@
  * Pre-fills metadata fields when a template is selected.
  */
 
+import { BodyPortal } from '@/components/ui/BodyPortal';
+import { ThemedSelectField } from '@/components/ui/ThemedSelectField';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useLanguage } from '@/hooks/useLanguage';
 import { FileText, ChevronDown, AlertCircle } from 'lucide-react';
-import { UploadTemplate } from '@al-ummah/shared-types';
+import { UploadTemplate, formatDate } from '@al-ummah/shared-types';
 import { listTemplates } from '@/lib/api/upload-defaults';
 import { parseTemplateListResponse } from '@/lib/upload/template-list';
 import { processTemplateVariables, type VariableContext, type ProcessedMetadata } from '@/lib/upload/template-variables';
@@ -68,7 +70,7 @@ export function TemplateSelector({
     const context: VariableContext = {
       channelName,
       uploaderName,
-      uploadDate: new Date().toLocaleDateString(),
+      uploadDate: formatDate('en-US', new Date(), {}),
     };
 
     const metadata = processTemplateVariables(template, context);
@@ -149,7 +151,7 @@ export function TemplateSelector({
     const context: VariableContext = {
       channelName,
       uploaderName,
-      uploadDate: new Date().toLocaleDateString(),
+      uploadDate: formatDate('en-US', new Date(), {}),
       ...variableContext,
     };
 
@@ -194,7 +196,7 @@ export function TemplateSelector({
         </label>
 
         <div className="relative">
-          <select
+          <ThemedSelectField
             id="upload-template-select"
             data-testid="upload-template-select"
             value={selectedTemplateId}
@@ -204,9 +206,7 @@ export function TemplateSelector({
               w-full
               px-4
               py-2
-              pr-10
-              rtl:pl-10
-              rtl:pr-4
+              pe-10
               border
               border-gray-300
               dark:border-gray-600
@@ -218,7 +218,7 @@ export function TemplateSelector({
               focus:ring-2
               focus:ring-primary
               focus:border-transparent
-              disabled:opacity-50
+              aun-disabled-field
               disabled:cursor-not-allowed
               appearance-none
             "
@@ -235,7 +235,7 @@ export function TemplateSelector({
                 {template.id === defaultTemplateId && ` ${isRTL ? '(افتراضي)' : '(Default)'}`}
               </option>
             ))}
-          </select>
+          </ThemedSelectField>
 
           <ChevronDown className="absolute right-3 rtl:left-3 rtl:right-auto top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 pointer-events-none" />
         </div>
@@ -261,8 +261,8 @@ export function TemplateSelector({
 
       {/* Variable Input Modal */}
       {showVariablePrompt && pendingTemplate && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50"
+        <BodyPortal><div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--aun-scrim)]"
           onClick={(e) => {
             if (e.target === e.currentTarget) {
               setShowVariablePrompt(false);
@@ -276,6 +276,7 @@ export function TemplateSelector({
             aria-modal="true"
             aria-labelledby="template-variables-title"
             data-testid="template-variables-dialog"
+            data-slot="dialog-content"
             className="
               relative
               w-full
@@ -433,7 +434,7 @@ export function TemplateSelector({
               </button>
             </div>
           </div>
-        </div>
+        </div></BodyPortal>
       )}
     </>
   );

@@ -1,5 +1,8 @@
+import { browserSessionValue } from '../test-utils/browser-session';
 import type { Browser, Page } from '@playwright/test';
 import { seedLogger as log, maskSecret } from './seed-logger';
+import { fillSecret } from '../release/secret-fill';
+import { navigateToSignIn, sanitizeAuthUrl, SIGN_IN_EMAIL_SELECTOR, type NavigateToSignInOptions } from './seed-signin-retry';
 
 /**
  * Browser-driven OpenAuth login / registration for the QA seed.
@@ -9,6 +12,7 @@ import { seedLogger as log, maskSecret } from './seed-logger';
  *   → /password/authorize form (email, password)          [login]
  *   → /password/register form (email, password, repeat)   [register]
  *     → emailed code form (code), code read via Resend API
+ *   → /password/change (forgot password: email → code → new password)  [reset, seed accounts only]
  *   → {web}/api/callback sets the `al_ummah_session` cookie
  *     (URL-encoded JSON: { activeUserId, accounts: { [id]: { accessToken, … } } })
  */
@@ -47,22 +51,77 @@ function directAuthorizeUrl(cfg: AuthConfig): string {
   return `${cfg.issuerUrl}/authorize?client_id=${encodeURIComponent(cfg.clientId)}&redirect_uri=${encodeURIComponent(redirect)}&response_type=code`;
 }
 
+const FIRST_SIGN_IN_TIMEOUT_MS = 60_000;
+let firstSignIn = true;
+
+export type GotoSignInOptions = Omit<NavigateToSignInOptions, 'timeout' | 'log'>;
+
 /**
  * Opens the sign-in form. It starts on the web app (/api/auth/login), which
- * binds the OAuth state to this browser (auth_state cookie) before sending it
+ * binds the OAuth attempt to this browser before sending it
  * to {issuer}/authorize: the callback refuses a direct authorize URL. Builds
  * without that route (404) still take the direct URL.
+ *
+ * Checks res.ok() and that the email input rendered, logs the landed URL, HTTP
+ * status and start of the page on failure, and retries up to 3 times with
+ * exponential backoff.
  */
-export async function gotoSignIn(page: Page, cfg: AuthConfig): Promise<void> {
-  const res = await page.goto(`${cfg.webUrl}/api/auth/login?locale=en`, { waitUntil: 'domcontentloaded' });
-  if (res?.status() === 404) await page.goto(directAuthorizeUrl(cfg), { waitUntil: 'domcontentloaded' });
+export async function gotoSignIn(page: Page, cfg: AuthConfig, options: GotoSignInOptions = {}): Promise<void> {
+  // The first sign-in of a run gets 60 s: a backstop behind warmSignIn, for a stack still compiling
+  const timeout = firstSignIn ? FIRST_SIGN_IN_TIMEOUT_MS : undefined;
+  firstSignIn = false;
+  await navigateToSignIn(
+    page,
+    { loginUrl: `${cfg.webUrl}/api/auth/login?locale=en`, fallbackUrl: directAuthorizeUrl(cfg) },
+    { ...options, timeout, log },
+  );
+}
+
+/**
+ * Loads the sign-in page once, as the browser will (/api/auth/login, the redirect to the issuer's
+ * form, and that page's scripts and styles), retrying until it answers 200 or `budgetMs` runs out.
+ * A freshly booted stack compiles and caches these on the first request, which took longer than a
+ * navigation timeout (the seed's first sign-in timed out at 30 s on CI while the route itself
+ * answered in milliseconds). Returns how long it took; never throws (the sign-ins report failures).
+ */
+export async function warmSignIn(browser: Browser, cfg: AuthConfig, budgetMs = 120_000): Promise<number> {
+  const started = Date.now();
+  let attempt = 0;
+  let last = '';
+  while (Date.now() - started < budgetMs) {
+    attempt++;
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      const timeout = Math.max(1_000, budgetMs - (Date.now() - started));
+      let res = await page.goto(`${cfg.webUrl}/api/auth/login?locale=en`, { waitUntil: 'load', timeout });
+      if (res?.status() === 404) res = await page.goto(directAuthorizeUrl(cfg), { waitUntil: 'load', timeout });
+      if (res?.ok() && (await page.$(SIGN_IN_EMAIL_SELECTOR)) !== null) {
+        const ms = Date.now() - started;
+        log.info('Sign-in page warm', { ms, attempts: attempt, url: new URL(page.url()).origin });
+        return ms;
+      }
+      last = res?.ok()
+        ? `sign-in form missing at ${sanitizeAuthUrl(page.url())}`
+        : `HTTP ${res?.status() ?? 'no response'} at ${sanitizeAuthUrl(page.url())}`;
+    } catch (error) {
+      last = error instanceof Error ? error.message.split('\n')[0] : String(error);
+    } finally {
+      await context.close();
+    }
+    log.warn('Sign-in page not ready yet', { attempt, ms: Date.now() - started, last });
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+  }
+  const ms = Date.now() - started;
+  log.warn('Sign-in page still not ready; signing in anyway', { ms, attempts: attempt, last });
+  return ms;
 }
 
 /** Submits the current OpenAuth form and waits for the resulting navigation. */
 async function submitForm(page: Page): Promise<void> {
   await Promise.all([
     page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 45000 }),
-    page.click('button[data-component="button"]'),
+    page.click('button[data-component="button"]:not([type="button"])'),
   ]);
 }
 
@@ -96,14 +155,8 @@ export async function extractSession(page: Page, cfg: Pick<AuthConfig, 'webUrl'>
   const deadline = Date.now() + 20000;
   while (Date.now() < deadline) {
     const cookies = await page.context().cookies(cfg.webUrl);
-    const cookie = cookies.find((c) => c.name === SESSION_COOKIE);
-    if (cookie) {
-      let raw = cookie.value;
-      try {
-        raw = decodeURIComponent(raw);
-      } catch {
-        // value was not URI-encoded
-      }
+    const raw = browserSessionValue(cookies);
+    if (raw) {
       const data = JSON.parse(raw) as { activeUserId?: string; accounts?: Record<string, { accessToken?: string }> };
       const accountId = data.activeUserId || Object.keys(data.accounts || {})[0];
       const accessToken = accountId ? data.accounts?.[accountId]?.accessToken : undefined;
@@ -132,7 +185,7 @@ export async function loginOnPage(page: Page, cfg: AuthConfig, email: string, pa
   await gotoSignIn(page, cfg);
   await page.waitForSelector('input[name="email"]', { timeout: 30000 });
   await page.fill('input[name="email"]', email);
-  await page.fill('input[name="password"]', password);
+  await fillSecret(page.locator('input[name="password"]'), password);
   await submitForm(page);
   const step = await waitForAuthStep(page, cfg);
   if (step === 'web') {
@@ -150,6 +203,63 @@ export async function loginWithPassword(browser: Browser, cfg: AuthConfig, email
   const context = await browser.newContext();
   try {
     return await loginOnPage(await context.newPage(), cfg, email, password);
+  } finally {
+    await context.close();
+  }
+}
+
+/** auth's "There is already an account with this email." (en and ar). */
+const EMAIL_TAKEN = /already an account|already taken|يوجد حساب/i;
+
+/** Registration refused because the email already has an account (its password differs). */
+export class EmailTakenError extends Error {
+  constructor(readonly email: string) {
+    super(`An account already exists for ${email}`);
+    this.name = 'EmailTakenError';
+  }
+}
+
+/**
+ * Sets a new password on an EXISTING account through auth's forgot-password
+ * flow (sign-in page → "Forgot password?" → email → emailed code → new
+ * password twice). The account keeps its id, roles and data. The caller must
+ * check passwordResetRefusal() first: this is for the seed's own accounts on
+ * QA/stage only. Never logs the password or the code.
+ */
+export async function resetPassword(
+  browser: Browser,
+  cfg: AuthConfig,
+  email: string,
+  password: string,
+  readCode: (email: string) => Promise<string | null>,
+): Promise<void> {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  try {
+    await gotoSignIn(page, cfg);
+    const forgot = await page.waitForSelector('a[href*="change"]', { timeout: 30000 });
+    await forgot.click();
+    await page.waitForSelector('input[name="email"]', { timeout: 30000 });
+    await page.fill('input[name="email"]', email);
+    await submitForm(page);
+    for (let attempt = 1; ; attempt++) {
+      await page.waitForSelector(CODE_INPUT_SELECTOR, { timeout: 30000 });
+      log.info('Password reset requires an emailed code; reading it', { email, attempt });
+      const code = await readCode(email);
+      if (!code) throw new Error(`No password reset code received for ${email}`);
+      maskSecret(code);
+      await fillSecret(page.locator(CODE_INPUT_SELECTOR).first(), code);
+      await submitForm(page);
+      if (await page.locator('input[name="password"]').first().isVisible().catch(() => false)) break;
+      if (attempt === 3) throw new Error(`Password reset code was not accepted for ${email}: ${await readAlert(page)}`);
+      log.warn('Password reset code rejected, retrying with a fresh code lookup', { email });
+      await page.waitForTimeout(5000);
+    }
+    await fillSecret(page.locator('input[name="password"]'), password);
+    await fillSecret(page.locator('input[name="repeat"]'), password);
+    await submitForm(page);
+    const message = await readAlert(page);
+    if (message) throw new Error(`Password reset rejected for ${email}: ${message}`);
   } finally {
     await context.close();
   }
@@ -175,13 +285,14 @@ export async function registerAccount(
     await registerLink.click();
     await page.waitForSelector('input[name="repeat"]', { timeout: 30000 });
     await page.fill('input[name="email"]', email);
-    await page.fill('input[name="password"]', password);
-    await page.fill('input[name="repeat"]', password);
+    await fillSecret(page.locator('input[name="password"]'), password);
+    await fillSecret(page.locator('input[name="repeat"]'), password);
     await submitForm(page);
 
     let step = await waitForAuthStep(page, cfg);
     if (step === 'alert') {
       const message = await readAlert(page);
+      if (EMAIL_TAKEN.test(message)) throw new EmailTakenError(email);
       throw new Error(`Registration rejected for ${email}: ${message}`);
     }
 
@@ -198,6 +309,7 @@ export async function registerAccount(
       step = await waitForAuthStep(page, cfg);
       if (step === 'alert') {
         const message = await readAlert(page);
+        if (EMAIL_TAKEN.test(message)) throw new EmailTakenError(email);
         if (!/code/i.test(message) || attempt === 3) {
           throw new Error(`Verification failed for ${email}: ${message}`);
         }

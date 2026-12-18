@@ -1,14 +1,20 @@
+import { DuplicateVideoBusy, withDuplicateVideoLeases } from '../../lib/duplicates/leases';
+import { canOnVideo } from "../../lib/channelAccess";
 import { AuthenticatedRoute, AppContext } from '../../base';
-import { Str } from 'chanfana';
+import { Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { ResponseError } from '../../lib/types';
-import R2Repository from '../../lib/r2Repo';
+import R2Repository, { rethrowBusy } from '../../lib/r2Repo';
+import { heldForPremiere } from '../../lib/live/premieres';
+import { apiError } from '../../lib/api-error';
 import Queue, { MessageType } from '../../lib/queue';
 import type { VideoObject } from '@al-ummah/shared-types';
 import { logger } from '../../lib/logger';
 import { inBackground } from "../../lib/websocket-notify";
 import { announceNewVideo } from "../../lib/notification-events";
+import { markPublished } from '../../lib/published';
+import { enforceCreatorTerms } from '../../middleware/upload-limits';
 
 export class VideoSchedulePublishNow extends AuthenticatedRoute {
   schema = addAuthToSchema(
@@ -83,14 +89,14 @@ export class VideoSchedulePublishNow extends AuthenticatedRoute {
     const { channelId } = data.headers;
     const userId = this.getUserId(c);
 
-    logger.info('[VideoSchedulePublishNow] Publishing video immediately', { videoId: id, userId, channelId });
+    logger.debug('[VideoSchedulePublishNow] Publishing video immediately', { videoId: id, userId, channelId });
 
     try {
       const videoRepository = new R2Repository<VideoObject>(c.env.videos);
       const video = await videoRepository.getObject(id);
 
       if (!video) {
-        logger.warn('[VideoSchedulePublishNow] Video not found', { videoId: id });
+        logger.debug('[VideoSchedulePublishNow] Video not found', { videoId: id });
         return c.json(
           {
             success: false,
@@ -101,8 +107,8 @@ export class VideoSchedulePublishNow extends AuthenticatedRoute {
       }
 
       // Authorization check - user must own the video
-      if (video.userId !== userId) {
-        logger.warn('[VideoSchedulePublishNow] Unauthorized - user does not own video', {
+      if (!(await canOnVideo(c.env as never, video, userId, 'video.schedule'))) {
+        logger.debug('[VideoSchedulePublishNow] Unauthorized - user does not own video', {
           videoId: id,
           videoOwner: video.userId,
           requestUser: userId,
@@ -118,7 +124,7 @@ export class VideoSchedulePublishNow extends AuthenticatedRoute {
 
       // Check if video is already public
       if (video.isPublic === true) {
-        logger.info('[VideoSchedulePublishNow] Video is already public', { videoId: id });
+        logger.debug('[VideoSchedulePublishNow] Video is already public', { videoId: id });
         return c.json(
           {
             success: false,
@@ -128,26 +134,46 @@ export class VideoSchedulePublishNow extends AuthenticatedRoute {
         );
       }
 
-      // Update video to be public
-      const now = new Date().toISOString();
-      const updatedVideo: VideoObject = {
-        ...video,
-        isPublic: true,
-        dateModified: now,
-        // Update scheduling status if video was scheduled
-        ...(video.scheduledPublishStatus && {
-          scheduledPublishStatus: 'published' as const,
-          publishedViaSchedule: false, // Published manually, not via scheduler
-        }),
-      };
+      const termsRefused = await enforceCreatorTerms(c, userId);
+      if (termsRefused) return termsRefused;
 
-      await videoRepository.putObject(id, updatedVideo);
+      // Publish on the fresh video with a conditional write (SCALABILITY-AUDIT AV-3)
+      const now = new Date().toISOString();
+      let previousStatus = video.scheduledPublishStatus;
+      // Waiting for its premiere (wiki E17): cancel that first. A premiere that is gone lets go of the video
+      if (video.premiereHold && (await heldForPremiere(c.env as never, { ...video, id }))) return apiError(c, 409, 'premiere_scheduled');
+      const mutate = () => videoRepository.updateObjectOrReject<{ status: 403 | 409; error: string }>(id, (fresh) => {
+        if (fresh.userId !== video.userId) return { reject: { status: 403, error: 'Not authorized to publish this video' } };
+        if (fresh.isPublic === true) return { reject: { status: 409, error: 'Video is already public' } };
+        if (fresh.premiereHold) return { reject: { status: 409, error: 'This video is waiting for its premiere. Cancel the premiere first.' } };
+        previousStatus = fresh.scheduledPublishStatus;
+        const before = { ...fresh };
+        fresh.isPublic = true;
+        fresh.isDraft = false;
+        fresh.dateModified = now;
+        // Published now, once (lib/published.ts)
+        markPublished(before, fresh, now);
+        // Update scheduling status if video was scheduled
+        if (fresh.scheduledPublishStatus) {
+          fresh.scheduledPublishStatus = 'published';
+          fresh.publishedViaSchedule = false; // Published manually, not via scheduler
+        }
+        return true;
+      });
+      const { data: updatedVideo, rejected } = await (c.env.SEARCH_DB ? withDuplicateVideoLeases(c.env.SEARCH_DB, [id], mutate) : mutate());
+      if (!updatedVideo) {
+        return c.json({ success: false, error: 'Video not found' }, 404);
+      }
+      if (rejected) {
+        return c.json({ success: false, error: rejected.error }, rejected.status);
+      }
+
       inBackground(c, 'video-published', () => announceNewVideo(c.env, { ...updatedVideo, id } as Parameters<typeof announceNewVideo>[1]));
 
-      logger.info('[VideoSchedulePublishNow] Video published successfully', {
+      logger.debug('[VideoSchedulePublishNow] Video published successfully', {
         videoId: id,
-        wasScheduled: !!video.scheduledPublishStatus,
-        previousStatus: video.scheduledPublishStatus,
+        wasScheduled: !!previousStatus,
+        previousStatus,
       });
 
       // Queue notification event (using VideoEdit to track the visibility change)
@@ -175,6 +201,8 @@ export class VideoSchedulePublishNow extends AuthenticatedRoute {
         },
       });
     } catch (error) {
+      if (error instanceof DuplicateVideoBusy) return apiError(c, 409, 'job_in_progress');
+      rethrowBusy(error);
       logger.error('[VideoSchedulePublishNow] Error publishing video', {
         error: error instanceof Error ? error.message : String(error),
         videoId: id,

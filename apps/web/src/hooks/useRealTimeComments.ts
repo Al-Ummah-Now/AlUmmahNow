@@ -8,6 +8,7 @@
  * - Per-video comment settings (on / held / off) reported by the list API
  */
 
+import { useHumanCheck } from './useHumanCheck';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Comments } from '@/interfaces';
 import { useWebSocketSubscription } from '@/lib/websocket/WebSocketProvider';
@@ -17,8 +18,6 @@ import {
   deleteVideoComment,
   likeVideoComment,
   unlikeVideoComment,
-  dislikeVideoComment,
-  removeVideoCommentDislike,
   CommentReactionResponse,
 } from '@/lib/api/videos';
 import {
@@ -33,7 +32,6 @@ import {
 const COMMENTS_PAGE_SIZE = 20;
 const REPLIES_PAGE_SIZE = 20;
 
-export type CommentReaction = 'like' | 'dislike';
 export type { CommentSort, CommentSettings };
 
 export interface ReplyThread {
@@ -44,7 +42,7 @@ export interface ReplyThread {
   loaded: boolean;
 }
 
-export type AddCommentResult = { ok: true; held: boolean } | { ok: false; error: 'comments_disabled' | 'not_found' | 'failed' };
+export type AddCommentResult = { ok: true; held: boolean } | { ok: false; error: 'comments_disabled' | 'not_found' | 'failed' | 'human_check' | 'rate_limited' };
 
 export interface UseRealTimeCommentsOptions {
   videoId: string;
@@ -63,11 +61,14 @@ export interface UseRealTimeCommentsReturn {
   setSort: (sort: CommentSort) => void;
   commentSettings: CommentSettings;
   addComment: (text: string) => Promise<AddCommentResult>;
+  /** The Turnstile check before a first comment is running */
+  humanChecking: boolean;
   addReply: (parentId: string, text: string) => Promise<AddCommentResult>;
   updateComment: (commentId: string, text: string) => Promise<boolean>;
   deleteComment: (commentId: string) => Promise<boolean>;
   approveComment: (commentId: string) => Promise<boolean>;
-  toggleReaction: (commentId: string, reaction: CommentReaction) => Promise<boolean>;
+  /** Like or unlike (comment dislikes are turned off, 2026-11-12; liking clears an old one server-side) */
+  toggleLike: (commentId: string) => Promise<boolean>;
   toggleReplies: (parentId: string) => Promise<void>;
   loadMoreReplies: (parentId: string) => Promise<void>;
   loadMore: () => Promise<void>;
@@ -104,6 +105,7 @@ export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRea
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [sort, setSortState] = useState<CommentSort>('newest');
   const [commentSettings, setCommentSettings] = useState<CommentSettings>('on');
+  const { ensureHuman, checking: humanChecking } = useHumanCheck();
   const [isLoading, setIsLoading] = useState<boolean>(loadFromApi);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -111,6 +113,8 @@ export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRea
   // Latest state for callbacks that must not be re-created on every change
   const commentsRef = useRef(comments);
   const repliesRef = useRef(replies);
+  // Realtime events that arrive while the initial/sort listComments request is in flight (#1021)
+  const pendingRealtimeRef = useRef<CommentRealtimeEvent[] | null>(null);
   useEffect(() => { commentsRef.current = comments; }, [comments]);
   useEffect(() => { repliesRef.current = replies; }, [replies]);
 
@@ -176,6 +180,7 @@ export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRea
   // Live updates for other viewers
   const handleRealtime = useCallback((data: unknown) => {
     if (!isCommentEvent(data) || data.videoId !== videoId) return;
+    if (pendingRealtimeRef.current) pendingRealtimeRef.current.push(data);
     logger.debug('[useRealTimeComments] Realtime event', { type: data.type, commentId: data.commentId, parentCommentId: data.parentCommentId });
 
     if (data.type === 'comment_added' && data.comment) {
@@ -209,31 +214,97 @@ export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRea
   useEffect(() => {
     if (!loadFromApi || !videoId) return;
     let cancelled = false;
+    pendingRealtimeRef.current = [];
     (async () => {
       setIsLoading(true);
       setLoadError(false);
       try {
         const page = await listComments(videoId, { limit: COMMENTS_PAGE_SIZE, sort });
         if (cancelled) return;
+        const buffered = pendingRealtimeRef.current ?? [];
+        pendingRealtimeRef.current = null;
         if (!page) {
           logger.warn('[useRealTimeComments] Failed to load comments', { videoId, sort });
           setLoadError(true);
           return;
         }
-        setComments(page.comments);
-        setReplies({});
-        setTotal(page.total);
+        // Replay realtime events received while listComments was in flight so a stale
+        // snapshot never wipes out a live comment that arrived first (#1021).
+        let mergedComments = [...page.comments];
+        let mergedTotal = page.total;
+        const mergedReplies: Record<string, ReplyThread> = {};
+        for (const event of buffered) {
+          if (event.type === 'comment_added' && event.comment) {
+            const incoming = event.comment as Comments;
+            if (event.parentCommentId) {
+              const current = mergedReplies[event.parentCommentId] || EMPTY_THREAD;
+              if (!current.items.some((r) => r.id === incoming.id)) {
+                mergedReplies[event.parentCommentId] = { ...current, items: [...current.items, incoming] };
+              }
+            } else if (!mergedComments.some((c) => c.id === incoming.id)) {
+              const pinned = mergedComments.filter((c) => c.isPinned);
+              const rest = mergedComments.filter((c) => !c.isPinned);
+              mergedComments = [...pinned, incoming, ...rest];
+              mergedTotal += 1;
+            }
+          } else if (event.type === 'comment_updated' && event.comment) {
+            const update = event.comment;
+            mergedComments = mergedComments.map((c) => (c.id === event.commentId ? { ...c, ...update, author: c.author } : c));
+            for (const [parentId, thread] of Object.entries(mergedReplies)) {
+              if (thread.items.some((r) => r.id === event.commentId)) {
+                mergedReplies[parentId] = {
+                  ...thread,
+                  items: thread.items.map((r) => (r.id === event.commentId ? { ...r, ...update, author: r.author } : r)),
+                };
+              }
+            }
+          } else if (event.type === 'comment_deleted') {
+            const beforeLen = mergedComments.length;
+            mergedComments = mergedComments.filter((c) => c.id !== event.commentId);
+            if (mergedComments.length < beforeLen) {
+              mergedTotal = Math.max(0, mergedTotal - 1);
+              delete mergedReplies[event.commentId];
+            } else {
+              const owningParent = event.parentCommentId
+                || Object.entries(mergedReplies).find(([, thread]) => thread.items.some((r) => r.id === event.commentId))?.[0]
+                || null;
+              if (owningParent && mergedReplies[owningParent]) {
+                const prevItems = mergedReplies[owningParent].items;
+                const nextItems = prevItems.filter((r) => r.id !== event.commentId);
+                if (nextItems.length < prevItems.length) {
+                  mergedReplies[owningParent] = { ...mergedReplies[owningParent], items: nextItems };
+                }
+              }
+            }
+          }
+        }
+        // The resolved listComments snapshot may already count replayed replies in repliesCount,
+        // so ensure each parent's count is at least the buffered reply items without double-counting.
+        if (Object.keys(mergedReplies).length > 0) {
+          mergedComments = mergedComments.map((c) => {
+            const thread = mergedReplies[c.id];
+            if (!thread) return c;
+            return { ...c, repliesCount: Math.max(c.repliesCount || 0, thread.items.length) };
+          });
+        }
+        setComments(mergedComments);
+        setReplies(mergedReplies);
+        setTotal(mergedTotal);
         setNextCursor(page.nextCursor);
         setCommentSettings(page.commentSettings);
       } catch (error) {
         logger.error('[useRealTimeComments] Error loading comments', { videoId, error });
         if (!cancelled) setLoadError(true);
       } finally {
-        if (!cancelled) setIsLoading(false);
+        if (!cancelled) {
+          pendingRealtimeRef.current = null;
+          setIsLoading(false);
+        }
       }
     })();
     return () => {
       cancelled = true;
+      pendingRealtimeRef.current = null;
     };
   }, [videoId, loadFromApi, sort]);
 
@@ -308,7 +379,10 @@ export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRea
   }, [fetchReplies]);
 
   const addComment = useCallback(async (text: string): Promise<AddCommentResult> => {
-    const result = await createComment(videoId, text, channelId);
+    // An account's first comment needs the Turnstile check (normally invisible)
+    const human = await ensureHuman('comment');
+    if (!human.ok) return { ok: false, error: 'human_check' };
+    const result = await createComment(videoId, text, channelId, undefined, human.token);
     if (result.ok === false) {
       if (result.error === 'comments_disabled') setCommentSettings('off');
       return result;
@@ -321,12 +395,14 @@ export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRea
       return [...pinned, saved, ...rest];
     });
     if (!commentsRef.current.some((c) => c.id === saved.id)) setTotal((n) => n + 1);
-    logger.info('[useRealTimeComments] Comment added', { videoId, commentId: saved.id, held: !!saved.isHeld });
+    logger.debug('[useRealTimeComments] Comment added', { videoId, commentId: saved.id, held: !!saved.isHeld });
     return { ok: true, held: !!saved.isHeld };
-  }, [videoId, channelId]);
+  }, [videoId, channelId, ensureHuman]);
 
   const addReply = useCallback(async (parentId: string, text: string): Promise<AddCommentResult> => {
-    const result = await createComment(videoId, text, channelId, parentId);
+    const human = await ensureHuman('comment');
+    if (!human.ok) return { ok: false, error: 'human_check' };
+    const result = await createComment(videoId, text, channelId, parentId, human.token);
     if (result.ok === false) {
       if (result.error === 'comments_disabled') setCommentSettings('off');
       return result;
@@ -348,7 +424,7 @@ export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRea
       setReplies((prev) => ({ ...prev, [parentId]: { ...(prev[parentId] || EMPTY_THREAD), open: true } }));
     }
     return { ok: true, held: !!result.comment.isHeld };
-  }, [videoId, channelId, fetchReplies, insertReply]);
+  }, [videoId, channelId, fetchReplies, insertReply, ensureHuman]);
 
   const findComment = useCallback((commentId: string): Comments | undefined => {
     const top = commentsRef.current.find((c) => c.id === commentId);
@@ -360,35 +436,29 @@ export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRea
     return undefined;
   }, []);
 
-  // Like/dislike toggle; the API keeps a channel's reaction exclusive
-  const toggleReaction = useCallback(async (commentId: string, reaction: CommentReaction): Promise<boolean> => {
+  // Like toggle. Comment dislikes are turned off (owner decision 2026-11-12)
+  const toggleLike = useCallback(async (commentId: string): Promise<boolean> => {
     const current = findComment(commentId);
     if (!current) return false;
-    const active = reaction === 'like' ? current.isLiked : current.isDisliked;
+    const liked = !!current.isLiked;
 
     let response: CommentReactionResponse | null = null;
     try {
-      if (reaction === 'like') {
-        response = active
-          ? await unlikeVideoComment(videoId, commentId, { channelId })
-          : await likeVideoComment(videoId, commentId, { channelId });
-      } else {
-        response = active
-          ? await removeVideoCommentDislike(videoId, commentId, { channelId })
-          : await dislikeVideoComment(videoId, commentId, { channelId });
-      }
+      response = liked
+        ? await unlikeVideoComment(videoId, commentId, { channelId })
+        : await likeVideoComment(videoId, commentId, { channelId });
     } catch (error) {
-      logger.error('[useRealTimeComments] Reaction failed', { videoId, commentId, reaction, error });
+      logger.error('[useRealTimeComments] Like failed', { videoId, commentId, liked, error });
       return false;
     }
 
     if (!response?.success || !response.result) {
-      logger.warn('[useRealTimeComments] Reaction rejected', { videoId, commentId, reaction, error: response?.error });
+      logger.warn('[useRealTimeComments] Like rejected', { videoId, commentId, liked, error: response?.error });
       return false;
     }
 
     const r = response.result;
-    patchEverywhere(commentId, (c) => ({ ...c, likesCount: r.likesCount, dislikesCount: r.dislikesCount, isLiked: r.isLiked, isDisliked: r.isDisliked }));
+    patchEverywhere(commentId, (c) => ({ ...c, likesCount: r.likesCount, isLiked: r.isLiked }));
     return true;
   }, [videoId, channelId, findComment, patchEverywhere]);
 
@@ -438,7 +508,7 @@ export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRea
     updateComment,
     deleteComment,
     approveComment,
-    toggleReaction,
+    toggleLike,
     toggleReplies,
     loadMoreReplies,
     loadMore,
@@ -448,5 +518,6 @@ export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRea
     loadError,
     isConnected,
     commentsCount: Math.max(total, comments.length),
+    humanChecking,
   };
 }

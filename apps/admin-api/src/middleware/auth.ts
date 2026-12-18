@@ -1,9 +1,16 @@
+import { recordStaffToken } from '../lib/admin-staff';
+import { resolveNames } from '../lib/queue/names';
+import type { D1Database } from '../lib/types';
 import { Context, Next } from 'hono';
 import { AUTH_CONFIG, getAuthConfig } from './auth-config';
 import { getClient } from '../lib/openauth-client';
 import { logger } from '../lib/logger';
+import { audienceMode, checkAudience } from '@al-ummah/shared-types';
 import { normalizeRoles, hasAdminRole, hasModeratorRole } from '../lib/roles';
-import { decodeVerifiedClaims, isTokenRevoked } from '../lib/token-revocation';
+import { isReviewer } from '@al-ummah/shared-types';
+import { decodeVerifiedClaims, isLegacyLongLivedToken, isTokenRevoked } from '../lib/token-revocation';
+import { decodeJwtPayload, passkeyClaimsFromPayload } from '@al-ummah/shared-types';
+import { apiError } from '../lib/api-error';
 
 interface AuthPayload {
   sub: string;
@@ -13,6 +20,21 @@ interface AuthPayload {
   exp: number;
   aud?: string;
   iss?: string;
+  /** How the user signed in ("pwd", "otp", "passkey", "fed"); absent on old tokens (wiki AUTH-PASSKEYS). */
+  amr?: string[];
+  /** Last real sign-in, epoch seconds (step-up, middleware/passkeys.ts). */
+  auth_time?: number;
+  /** properties.passkey_deadline: staff must sign in with a passkey from then on (middleware/passkeys.ts). */
+  passkey_deadline?: number;
+}
+
+/**
+ * The passkey claims of a verified token. Read from the raw payload: the
+ * OpenAuth client's verify drops what the subject schema does not list.
+ */
+function passkeyFields(token: string, payload?: unknown): Pick<AuthPayload, 'amr' | 'auth_time' | 'passkey_deadline'> {
+  const claims = passkeyClaimsFromPayload(payload ?? decodeJwtPayload(token));
+  return { amr: claims.amr as string[] | undefined, auth_time: claims.authTime, passkey_deadline: claims.passkeyDeadline };
 }
 
 /**
@@ -47,33 +69,21 @@ export async function authMiddleware(c: Context, next: Next) {
     const authHeader = c.req.header('Authorization');
 
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return c.json({
-        success: false,
-        error: 'Missing or invalid Authorization header. Expected: Bearer <token>'
-      }, 401);
+      return apiError(c, 401, 'authentication_required', { error: 'Missing or invalid Authorization header. Expected: Bearer <token>' });
     }
 
     const token = authHeader.substring(7);
 
     if (!token) {
-      return c.json({
-        success: false,
-        error: 'Missing authentication token'
-      }, 401);
+      return apiError(c, 401, 'authentication_required', { error: 'Missing authentication token' });
     }
 
-    // Get dynamic auth config based on environment
-    const authConfig = getAuthConfig(c.env);
-
-    const payload = authConfig.VERIFY_JWT_SIGNATURE
-      ? await validateJWTWithSignature(token, c.env)
-      : await validateJWTBasic(token);
+    // Always the issuer's signature, iss, exp, token type and revocation: there is no unverified
+    // mode, in any environment (a forged or tampered token is a 401)
+    const payload = await validateJWTWithSignature(token, c.env, `${c.req.method} ${c.req.path}`);
 
     if (!payload) {
-      return c.json({
-        success: false,
-        error: 'Invalid or expired authentication token'
-      }, 401);
+      return apiError(c, 401, 'unauthorized', { error: 'Invalid or expired authentication token' });
     }
 
     // Log non-sensitive token data only
@@ -100,10 +110,7 @@ export async function authMiddleware(c: Context, next: Next) {
     return await next();
   } catch (error) {
     logger.error('Auth middleware error:', error);
-    return c.json({
-      success: false,
-      error: 'Authentication failed'
-    }, 401);
+    return apiError(c, 401, 'unauthorized', { error: 'Authentication failed' });
   }
 }
 
@@ -117,10 +124,7 @@ export async function adminMiddleware(c: Context, next: Next) {
     const auth = c.get('auth') as AuthContext | undefined;
 
     if (!auth) {
-      return c.json({
-        success: false,
-        error: 'Authentication required'
-      }, 401);
+      return apiError(c, 401, 'authentication_required', { error: 'Authentication required' });
     }
 
     // Get roles from auth context (populated from token)
@@ -137,16 +141,19 @@ export async function adminMiddleware(c: Context, next: Next) {
       isModerator
     });
 
-    if (!isAdmin && !isModerator) {
+    // The videos admin's own staff list (lib/admin-staff.ts): recorded from this token's claims,
+    // after the response, at most once per user per few minutes; no staff role makes the row inactive
+    noteStaffToken(c, auth);
+
+    // Pre-publication review (VR7): content and senior reviewers reach the review queue only
+    const reviewQueueOnly = !isAdmin && !isModerator && (c.req.path === '/api/review' || c.req.path.startsWith('/api/review/')) && isReviewer(roles);
+    if (!isAdmin && !isModerator && !reviewQueueOnly) {
       logger.warn(`User ${auth.userId} attempted admin access without proper role`, {
         roles,
         email: maskEmail(auth.email),
         payloadRoles: auth.payload?.roles
       });
-      return c.json({
-        success: false,
-        error: 'Admin or moderator role required'
-      }, 403);
+      return apiError(c, 403, 'forbidden', { error: 'Admin or moderator role required' });
     }
 
     logger.debug(`Admin access granted for user ${auth.userId}`, { roles, isAdmin, isModerator });
@@ -154,45 +161,25 @@ export async function adminMiddleware(c: Context, next: Next) {
     return await next();
   } catch (error) {
     logger.error('Admin middleware error:', error);
-    return c.json({
-      success: false,
-      error: 'Failed to verify admin permissions'
-    }, 500);
+    return apiError(c, 500, 'server_error', { error: 'Failed to verify admin permissions' });
   }
 }
 
-async function validateJWTBasic(token: string): Promise<AuthPayload | null> {
+function noteStaffToken(c: Context, auth: AuthContext): void {
+  const env = c.env as { REPORTS_DB?: D1Database; SEARCH_DB?: D1Database } | undefined;
+  if (!env?.REPORTS_DB || !auth.userId) return;
+  const db = env.REPORTS_DB;
+  const task = recordStaffToken(db, { userId: auth.userId, roles: auth.roles, email: auth.email }, new Date(), async (userId) =>
+    (await resolveNames(env.SEARCH_DB, { profiles: [userId] })).profiles.get(userId) ?? null,
+  ).catch((error: unknown) => logger.warn('[Staff] Staff list not updated', { userId: auth.userId, error: error instanceof Error ? error.message : String(error) }));
   try {
-    const parts = token.split('.');
-    if (parts.length !== 3) {
-      return null;
-    }
-
-    const payload = JSON.parse(atob(parts[1])) as AuthPayload;
-
-    // Log non-sensitive JWT data only
-    logger.debug('JWT basic validation', {
-      userId: payload.sub,
-      email: maskEmail(payload.email),
-      roles: payload.roles,
-      iat: payload.iat,
-      exp: payload.exp
-    });
-
-    const now = Math.floor(Date.now() / 1000);
-    if (payload.exp && payload.exp < now) {
-      logger.warn('JWT token expired', { exp: payload.exp, now });
-      return null;
-    }
-
-    return payload;
-  } catch (error) {
-    logger.error('JWT validation error:', error);
-    return null;
+    c.executionCtx.waitUntil(task);
+  } catch {
+    // No execution context (tests): the task runs on its own
   }
 }
 
-async function validateJWTWithSignature(token: string, env?: any): Promise<AuthPayload | null> {
+async function validateJWTWithSignature(token: string, env?: any, route?: string): Promise<AuthPayload | null> {
   try {
     if (!env) {
       logger.error('Environment not provided for JWT signature validation');
@@ -211,13 +198,24 @@ async function validateJWTWithSignature(token: string, env?: any): Promise<AuthP
     });
 
     if ('subject' in result && result.subject) {
+      // aud = the client the token was issued to: only this service's clients (AUD_MODE log|enforce|off)
+      const audience = checkAudience({ service: 'admin-api', aud: (result as { aud?: unknown }).aud, issuer: authConfig.JWT.ISSUER, mode: audienceMode(env.AUD_MODE), route });
+      if (audience.log) logger.warn('Access token audience is not one of this service\'s clients', audience.log);
+      if (!audience.ok) return null;
+
       const openAuthPayload = result.subject.properties as { id?: string; email?: string; roles?: string[] };
       // The token's own times (signature already verified above)
       const claims = decodeVerifiedClaims(token);
       const userId = openAuthPayload.id || '';
 
-      // Signed out everywhere / account deleted / suspended since this sign-in (#437)
-      if (await isTokenRevoked(env.TOKEN_REVOCATIONS, { userId, authTime: claims.auth_time, iat: claims.iat })) {
+      // A legacy 30-day token carries the roles from its issue: 401, the client refreshes (#663)
+      if (isLegacyLongLivedToken(claims)) {
+        logger.debug('Rejected a legacy long-lived token', { userId });
+        return null;
+      }
+
+      // Signed out everywhere / account deleted / suspended / single sign-out (#437, #762)
+      if (await isTokenRevoked(env.TOKEN_REVOCATIONS, { userId, sid: claims.sid, authTime: claims.auth_time, iat: claims.iat, token, clientId: claims.clientId })) {
         logger.debug('Rejected a revoked token', { userId });
         return null;
       }
@@ -230,6 +228,7 @@ async function validateJWTWithSignature(token: string, env?: any): Promise<AuthP
         iat: claims.iat ?? 0,
         aud: authConfig.JWT.AUDIENCE,
         iss: authConfig.JWT.ISSUER,
+        ...passkeyFields(token),
       };
 
       logger.debug('Extracted auth payload from token', {
@@ -242,7 +241,7 @@ async function validateJWTWithSignature(token: string, env?: any): Promise<AuthP
     }
 
     if ('error' in result) {
-      logger.error('OpenAuth verification error:', result.error);
+      logger.debug('OpenAuth verification rejected the token', { error: result.error });
     }
 
     return null;
@@ -250,6 +249,15 @@ async function validateJWTWithSignature(token: string, env?: any): Promise<AuthP
     logger.error('JWT signature validation error:', error);
     return null;
   }
+}
+
+/**
+ * Verifies an access token the same way the middleware does (signature and
+ * revocation). Used by routes outside /api that accept an
+ * optional user token. Returns null when the token is not valid.
+ */
+export async function verifyAccessToken(token: string, env: unknown, route?: string): Promise<AuthPayload | null> {
+  return validateJWTWithSignature(token, env, route);
 }
 
 export function getAuthContext(c: Context): AuthContext | null {

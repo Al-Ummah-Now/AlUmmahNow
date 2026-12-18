@@ -7,6 +7,7 @@
 
 'use client';
 
+import { formatDateTime } from '@al-ummah/shared-types';
 import React, { useState } from 'react';
 import { VideoError } from '@/lib/video/error-handler';
 import { useVideoPlayerI18n, mapErrorTypeToI18n } from '@/lib/video/i18n';
@@ -18,7 +19,9 @@ export interface ErrorDisplayProps {
   onFallback?: () => void;
   showDetails?: boolean;
   className?: string;
-  /** Regional format for dates, e.g. 'ar-EG' or 'en-GB'. Defaults to ar-SA / en-US. */
+  /** Opens the page's report flow; the button is hidden without it */
+  onReport?: () => void;
+  /** Locale for dates, e.g. 'en-GB'. Defaults to the page language; Arabic always uses ٠–٩ (locale-format). */
   locale?: string;
 }
 
@@ -35,22 +38,22 @@ export function ErrorDisplay({
   showDetails = false,
   className = '',
   locale,
-}: ErrorDisplayProps): JSX.Element {
+  onReport,
+}: ErrorDisplayProps): React.JSX.Element {
   const [isDetailsExpanded, setIsDetailsExpanded] = useState(false);
   const { t, isRTL, dir } = useVideoPlayerI18n(lang);
   const errorTypeKey = mapErrorTypeToI18n(error.type);
 
   const baseClasses = `
     flex flex-col items-center justify-center
-    w-full h-full min-h-[400px]
-    bg-gray-900 bg-opacity-95
-    text-white p-8
+    w-full h-full
+    vjs-fanous-error p-8
     ${isRTL ? 'text-right' : 'text-left'}
   `;
 
   const errorIcon = (
     <svg
-      className="w-16 h-16 mb-4 text-red-500"
+      className="vjs-fanous-error-icon w-16 h-16 mb-4"
       fill="none"
       stroke="currentColor"
       viewBox="0 0 24 24"
@@ -73,7 +76,7 @@ export function ErrorDisplay({
         {t.errors.title[errorTypeKey]}
       </h2>
 
-      <p className="text-gray-300 mb-6 text-center max-w-md">
+      <p className="vjs-fanous-error-text mb-6 text-center max-w-md">
         {t.errors.description[errorTypeKey]}
       </p>
 
@@ -81,14 +84,7 @@ export function ErrorDisplay({
         {onRetry && error.retryable && (
           <button
             onClick={onRetry}
-            className="
-              px-6 py-3
-              bg-blue-600 hover:bg-blue-700
-              text-white font-semibold
-              rounded-lg
-              transition-colors duration-200
-              flex items-center gap-2
-            "
+            className="vjs-fanous-btn vjs-fanous-btn-primary"
             aria-label={t.errors.retryButton}
           >
             <svg
@@ -111,14 +107,7 @@ export function ErrorDisplay({
         {onFallback && error.fallbackAvailable && (
           <button
             onClick={onFallback}
-            className="
-              px-6 py-3
-              bg-gray-700 hover:bg-gray-600
-              text-white font-semibold
-              rounded-lg
-              transition-colors duration-200
-              flex items-center gap-2
-            "
+            className="vjs-fanous-btn"
             aria-label={t.errors.fallbackButton[errorTypeKey]}
           >
             <svg
@@ -135,6 +124,12 @@ export function ErrorDisplay({
               />
             </svg>
             {t.errors.fallbackButton[errorTypeKey]}
+          </button>
+        )}
+
+        {onReport && (
+          <button type="button" onClick={onReport} className="vjs-fanous-btn vjs-fanous-btn-ghost">
+            {t.chrome.reportProblem}
           </button>
         )}
       </div>
@@ -202,18 +197,8 @@ export function ErrorDisplay({
                 <span className="font-semibold text-gray-200">
                   {t.errors.detailLabels.time}
                 </span>{' '}
-                {/*
-                  Design Decision: Using ar-SA for Arabic and en-US for English as representative locales.
-                  This provides consistent date/time formatting across the platform.
-
-                  Rationale:
-                  - ar-SA chosen as the most widely recognized Arabic locale format
-                  - en-US provides 12-hour format familiar to English speakers
-                  - Browser's toLocaleString() handles proper formatting for each locale
-
-                  Callers needing a regional variant pass the `locale` prop.
-                */}
-                {new Date(error.timestamp).toLocaleString(locale ?? (lang === 'ar' ? 'ar-SA' : 'en-US'))}
+                {/* locale-format: Arabic ٠–٩ (owner decision 2026-11-15), English 0–9 with en-US's 12-hour clock */}
+                {formatDateTime(locale ?? (lang === 'ar' ? 'ar' : 'en-US'), new Date(error.timestamp), { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' })}
               </div>
 
               <div className="pt-2 mt-2 border-t border-gray-700">
@@ -235,7 +220,7 @@ export function CompactErrorDisplay({
   lang,
   onRetry,
   className = '',
-}: Omit<ErrorDisplayProps, 'onFallback' | 'showDetails'>): JSX.Element {
+}: Omit<ErrorDisplayProps, 'onFallback' | 'showDetails'>): React.JSX.Element {
   const { t, isRTL, dir } = useVideoPlayerI18n(lang);
   const errorTypeKey = mapErrorTypeToI18n(error.type);
 

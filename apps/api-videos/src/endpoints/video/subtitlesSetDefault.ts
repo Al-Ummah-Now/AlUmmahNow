@@ -4,14 +4,17 @@
  * PUT /api/videos/:videoId/subtitles/:language/default
  */
 
+import { RecordId, SubtitleLanguage, SubtitleTrackParam } from '../../validation/identifiers';
+import { canOnVideo } from "../../lib/channelAccess";
 import { AuthenticatedRoute, AppContext } from '../../base';
-import { Str } from 'chanfana';
+import { Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import { addAuthToSchema } from '../../lib/openapi-auth';
-import R2Repository from '../../lib/r2Repo';
+import R2Repository, { rethrowBusy } from '../../lib/r2Repo';
+import { patchVideo } from '../../lib/videoWrites';
 import { SubtitleService } from '../../lib/subtitles';
 import Queue, { MessageType } from '../../lib/queue';
-import { VideoObject, SubtitleMetadata } from '@al-ummah/shared-types';
+import { findSubtitleTrack, preferredSubtitleTrack, VideoObject, SubtitleMetadata } from '@al-ummah/shared-types';
 import { logger } from '../../lib/logger';
 
 const ErrorSchema = z.object({ success: z.boolean(), error: z.string() });
@@ -27,9 +30,10 @@ export class SubtitlesSetDefault extends AuthenticatedRoute {
           channelId: z.string().optional().nullable(),
         }),
         params: z.object({
-          videoId: Str({ description: 'Video ID' }),
-          language: Str({ description: 'ISO 639-1 language code of the track to make default' }),
+          videoId: RecordId.describe('Video ID'),
+          language: SubtitleLanguage.describe('ISO 639-1 language code of the track to make default'),
         }),
+        query: z.object({ track: SubtitleTrackParam }),
       },
       responses: {
         '200': {
@@ -58,6 +62,7 @@ export class SubtitlesSetDefault extends AuthenticatedRoute {
     const userId = this.getUserId(c);
     const request = await this.getValidatedData<typeof this.schema>();
     const { videoId, language } = request.params;
+    const { track: source } = request.query;
 
     try {
       const subtitleService = new SubtitleService();
@@ -69,32 +74,28 @@ export class SubtitlesSetDefault extends AuthenticatedRoute {
         return c.json({ success: false, error: 'Video not found' }, 404);
       }
 
-      if (video.userId !== userId) {
+      if (!(await canOnVideo(c.env as never, video, userId, 'video.edit'))) {
         return c.json({ success: false, error: 'You do not have permission to modify this video' }, 403);
       }
 
+      // Conditional writes (SCALABILITY-AUDIT AV-3)
       const metadataKey = `${videoId}/metadata.json`;
-      const metadataObject = await subtitleBucket.get(metadataKey);
-      if (!metadataObject) {
+      const { data: updatedMetadata, rejected } = await new R2Repository<SubtitleMetadata>(subtitleBucket).updateObjectOrReject<true>(metadataKey, (current) => {
+        if (!(source ? findSubtitleTrack(current.tracks, language, source) : preferredSubtitleTrack(current.tracks, language))) return { reject: true };
+        Object.assign(current, subtitleService.setDefaultTrack(current, language, source));
+        return true;
+      });
+      if (!updatedMetadata) {
         return c.json({ success: false, error: 'No subtitles found for this video' }, 404);
       }
-
-      const metadata = (await metadataObject.json()) as SubtitleMetadata;
-      if (!metadata.tracks.some((t) => t.language === language)) {
+      if (rejected) {
         return c.json({ success: false, error: `No subtitle found for language: ${language}` }, 404);
       }
 
-      const updatedMetadata = subtitleService.setDefaultTrack(metadata, language);
-
-      await subtitleBucket.put(metadataKey, JSON.stringify(updatedMetadata), {
-        httpMetadata: { contentType: 'application/json' },
-      });
-
-      await videoRepo.putObject(videoId, {
-        ...video,
+      await patchVideo(videoRepo, videoId, {
         subtitles: updatedMetadata.tracks,
         dateModified: new Date().toISOString(),
-      });
+      }, { ownerId: video.userId });
 
       const queue = new Queue(c.env.queue);
       await queue.send(MessageType.VideoEdit, {
@@ -106,7 +107,7 @@ export class SubtitlesSetDefault extends AuthenticatedRoute {
         language,
       });
 
-      logger.info('[SubtitlesSetDefault] Default subtitle updated', { videoId, language, userId });
+      logger.debug('[SubtitlesSetDefault] Default subtitle updated', { videoId, language, userId });
 
       return c.json({
         success: true,
@@ -116,6 +117,7 @@ export class SubtitlesSetDefault extends AuthenticatedRoute {
         },
       });
     } catch (error) {
+      rethrowBusy(error);
       logger.error('[SubtitlesSetDefault] Failed', {
         videoId,
         language,

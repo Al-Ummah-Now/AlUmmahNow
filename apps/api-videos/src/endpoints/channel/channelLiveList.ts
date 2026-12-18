@@ -1,18 +1,25 @@
-import { Num, Str } from "chanfana";
+import { can, channelRoleOf, isShort } from "@al-ummah/shared-types";
+import { isVideoPubliclyVisible } from "../../lib/visibility";
+import { Num, Str } from "../../lib/chanfana-params";
+import { publicVideoFields } from '../../lib/transformations';
 import { string, z } from "zod";
 import { Video as BusinessVideo, Channel as BusinessChannel, PaginationResponse, ResponseError } from "../../lib/types";
 import { VideoView } from "../../lib/model/view";
-import R2Repository from "../../lib/r2Repo";
+import R2Repository, { rethrowBusy } from "../../lib/r2Repo";
 import { logger } from '../../lib/logger';
 import { OptionalAuthRoute, AppContext } from "../../base";
 import { waitUntilOf } from "../../lib/search/ownership";
-import { channelVideosFromIndex } from "../../lib/search/channelVideoIndex";
+import { channelVideosFromIndex, isIndexCursor } from "../../lib/search/channelVideoIndex";
+import { scanFill } from "../../lib/listFill";
+import { PUBLIC_DISLIKES_COUNT } from "../../lib/reactions";
+import { channelNameFields } from '../../lib/channelName';
+import { publicCommentsCount } from '../../lib/comments';
 
 export class ChannelLiveList extends OptionalAuthRoute {
 	schema = {
 		tags: ["Channels"],
 		summary: "List Channel Live Streams",
-		description: "🔓 **Authentication Optional**: Get all live streams from a specific channel. Returns additional private streams when authenticated as the channel owner.",
+		description: "🔓 **Authentication Optional**: Get all live streams from a specific channel. Returns additional private streams for channel roles with permission to view them.",
 		request: {
 			params: z.object({
 				id: Str({
@@ -25,9 +32,7 @@ export class ChannelLiveList extends OptionalAuthRoute {
 					description: "Limit the number of live streams to return",
 					default: 12,
 				}),
-				cursor: string({
-					description: "The last cursor returned from the previous request for pagination",
-				}).optional(),
+				cursor: string().describe("The last cursor returned from the previous request for pagination").optional(),
 				active: z.boolean().optional().describe("If true, only return currently active live streams"),
 			}),
 			headers: z.object({
@@ -79,7 +84,7 @@ export class ChannelLiveList extends OptionalAuthRoute {
 		const { limit, cursor, active } = request.query;
 		const userId = this.getUserId(c);
 
-		logger.info('Fetching channel live streams', {
+		logger.debug('Fetching channel live streams', {
 			channelId,
 			limit,
 			cursor,
@@ -96,16 +101,17 @@ export class ChannelLiveList extends OptionalAuthRoute {
 			const channel = await channelRepo.getObject(channelId);
 
 			if (!channel) {
-				logger.warn('Channel not found', { channelId });
+				logger.debug('Channel not found', { channelId });
 				return c.json({
 					success: false,
 					error: `Channel ${channelId} not found`
 				}, 404);
 			}
 
+			const role = channelRoleOf(channel, userId);
 			// Same channel visibility rules as the Videos and Shorts tabs
-			if (channel.isDeleted || channel.isHidden || (channel.isPrivate && channel.userId !== userId)) {
-				logger.warn('Channel not listable', { channelId, isDeleted: !!channel.isDeleted, isHidden: !!channel.isHidden });
+			if (channel.isDeleted || channel.isHidden || (channel.isPrivate && !can(role, 'channel.view_private'))) {
+				logger.debug('Channel not listable', { channelId, isDeleted: !!channel.isDeleted, isHidden: !!channel.isHidden });
 				return c.json({
 					success: false,
 					error: 'Channel not found'
@@ -115,7 +121,7 @@ export class ChannelLiveList extends OptionalAuthRoute {
 			const bucket = c.env.videos;
 			type VideoType = z.infer<typeof BusinessVideo>;
 			const repository = new R2Repository<VideoType>(bucket);
-			const isOwner = Boolean(userId && channel.userId === userId);
+			const canViewPrivate = can(role, 'video.view_private');
 
 			// `active` is accepted for compatibility: there is no live status field,
 			// so every isLive video counts as active.
@@ -124,8 +130,7 @@ export class ChannelLiveList extends OptionalAuthRoute {
 				if (video.channelId !== channelId) return false;
 				if (video.isDeleted || video.isHidden) return false;
 				if (!video.isLive) return false;
-				if (video.isPublic === false) return isOwner;
-				return true;
+				return canViewPrivate || isVideoPubliclyVisible(video);
 			};
 
 			let limitedStreams: VideoType[];
@@ -137,7 +142,7 @@ export class ChannelLiveList extends OptionalAuthRoute {
 				channelId,
 				cursor,
 				limit,
-				query: { sort: "latest", privateFor: isOwner, liveOnly: true },
+				query: { sort: "latest", privateFor: canViewPrivate, liveOnly: true },
 				load: id => repository.getObject(id),
 				isListed,
 				waitUntil: waitUntilOf(c as never),
@@ -148,21 +153,29 @@ export class ChannelLiveList extends OptionalAuthRoute {
 				limitedStreams = page.videos;
 				nextCursor = page.cursor;
 			} else {
-				const videos = await repository.listObjects(limit * 10, cursor);
-				const channelLiveStreams = (videos.items || []).filter(isListed).sort((a, b) =>
+				// Without an index (a local run): a bounded bucket scan that fills the page (lib/listFill.ts, #694)
+				const scan = await scanFill<VideoType>({
+					bucket: c.env.videos,
+					cursor: isIndexCursor(cursor) ? null : cursor,
+					limit,
+					load: key => repository.getObject(key),
+					isListed,
+					label: 'ChannelLiveList',
+				});
+				limitedStreams = scan.items.sort((a, b) =>
 					new Date(b.dateCreated || 0).getTime() - new Date(a.dateCreated || 0).getTime());
-				limitedStreams = channelLiveStreams.slice(0, limit);
-				nextCursor = channelLiveStreams.length > limit ? (videos.cursor || "") : "";
+				nextCursor = scan.cursor;
 			}
 
 			// Transform business videos to view models
 			const transformToView = (video: VideoType) => ({
-				...video,
-				channelName: channel.name || "",
+				...publicVideoFields(video),
+				...channelNameFields(channel),
 				channelAvatarUrl: channel.avatarUrl || undefined,
 				likesCount: video.likes?.length || 0,
-				dislikesCount: video.dislikes?.length || 0,
-				commentsCount: video.comments?.length || 0,
+				dislikesCount: PUBLIC_DISLIKES_COUNT,
+				isShort: isShort(video),
+				commentsCount: publicCommentsCount(video.comments),
 			});
 
 			const response: PaginationResponse<ReturnType<typeof transformToView>> = {
@@ -172,7 +185,7 @@ export class ChannelLiveList extends OptionalAuthRoute {
 			};
 
 			const duration = Date.now() - startTime;
-			logger.info('Successfully fetched channel live streams', {
+			logger.debug('Successfully fetched channel live streams', {
 				channelId,
 				streamsCount: limitedStreams.length,
 				hasMore: Boolean(nextCursor),
@@ -182,6 +195,7 @@ export class ChannelLiveList extends OptionalAuthRoute {
 
 			return response;
 		} catch (error) {
+			rethrowBusy(error);
 			logger.error('Error fetching channel live streams', {
 				channelId,
 				error: error instanceof Error ? error.message : 'Unknown error'

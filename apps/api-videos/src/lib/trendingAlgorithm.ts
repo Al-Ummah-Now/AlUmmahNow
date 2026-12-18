@@ -4,6 +4,7 @@
  */
 
 import { VideoObject } from '@al-ummah/shared-types';
+import { publicVideoFields } from './transformations';
 import { logger } from './logger';
 import { isVideoPubliclyVisible } from './visibility';
 
@@ -204,7 +205,7 @@ export function processTrendingVideos(
   algorithm: 'velocity' | 'engagement' | 'hybrid' = 'hybrid',
   limit: number = 100
 ): TrendingVideo[] {
-  logger.info(`Processing ${videos.length} videos for trending with ${algorithm} algorithm`);
+  logger.debug(`Processing ${videos.length} videos for trending with ${algorithm} algorithm`);
 
   // Calculate trending scores for all videos
   const trendingVideos = videos
@@ -239,11 +240,11 @@ export function processTrendingVideos(
 
   // Add rank and limit results
   const rankedVideos = trendingVideos.slice(0, limit).map((video, index) => ({
-    ...video,
+    ...publicVideoFields(video),
     rank: index + 1,
   }));
 
-  logger.info(`Found ${rankedVideos.length} trending videos`);
+  logger.debug(`Found ${rankedVideos.length} trending videos`);
 
   return rankedVideos;
 }

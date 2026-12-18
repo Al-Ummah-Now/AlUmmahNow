@@ -121,6 +121,39 @@ export const EN_TRANSLATIONS: VideoPlayerTranslations = {
     volume: 'Volume',
   },
 
+  chrome: {
+    next: 'Next video',
+    theatre: 'Theater mode',
+    exitTheatre: 'Exit theater mode',
+    off: 'Off',
+    back: 'Back',
+    audioTrack: 'Audio track',
+    audioKinds: { original: 'Original', dub: 'Dubbed', commentary: 'Commentary', description: 'Audio description' },
+    shortcuts: 'Keyboard shortcuts',
+    captionStyle: 'Caption style',
+    downloadCaptions: 'Download captions',
+    live: 'Live',
+    goToLive: 'Go to live',
+    behind: '{time} behind',
+    upNext: 'Up next',
+    playNow: 'Play now',
+    watchAgain: 'Watch again',
+    cancel: 'Cancel',
+    autoAdvance: 'Next video in {seconds, plural, one {# second} other {# seconds}}',
+    playTitle: 'Play {title}',
+    closeMiniPlayer: 'Close mini player',
+    backToVideo: 'Back to video',
+    reportProblem: 'Report a problem',
+    seekValue: '{current} of {total}',
+    tapToUnmute: 'Tap to unmute',
+    autoplayNext: 'Autoplay next',
+    autoplay: 'Autoplay',
+    autoplayOn: 'Autoplay is on',
+    autoplayOff: 'Autoplay is off',
+    moreVideos: 'More videos',
+    replayPlaylist: 'Replay playlist',
+  },
+
   quality: {
     auto: 'Auto',
     high: 'High',
@@ -239,6 +272,18 @@ export const EN_TRANSLATIONS: VideoPlayerTranslations = {
         keys: 'Esc',
         description: 'Close menus and dialogs',
       },
+      captions: {
+        keys: 'C',
+        description: 'Turn captions on or off',
+      },
+      theatre: {
+        keys: 'T',
+        description: 'Theater mode',
+      },
+      next: {
+        keys: 'N',
+        description: 'Next video',
+      },
     },
     closeButton: 'Close',
   },
@@ -246,6 +291,7 @@ export const EN_TRANSLATIONS: VideoPlayerTranslations = {
   resume: {
     startOverButton: 'Start from beginning',
     resumingAt: 'Resuming at {time}',
+    resumeAtButton: 'Resume at {time}',
   },
 
   pluralization: {

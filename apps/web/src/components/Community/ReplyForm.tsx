@@ -1,10 +1,13 @@
+import { charactersLeft, charactersMax, charactersOver } from '@/lib/format/characters';
 import { logger } from '@/lib/logger-client';
 import { PostComment } from "@al-ummah/shared-types";
 
 import { useState, useRef, useEffect } from 'react';
 import { cn } from '@/lib/utils';
-import Image from 'next/image';
+import { ComposerAvatar } from '@/components/comments-shared/ComposerAvatar';
 import { createPostComment } from '@/lib/api/post-comments';
+import { useLanguage } from '@/hooks/useLanguage';
+import { useHumanCheck } from '@/hooks/useHumanCheck';
 
 const MAX_COMMENT_LENGTH = 10000;
 const SHOW_COUNTER_THRESHOLD = 500;
@@ -37,6 +40,8 @@ export default function ReplyForm({
   onReplyCreated,
   onCancel,
 }: ReplyFormProps) {
+  const { t } = useLanguage();
+  const { ensureHuman } = useHumanCheck();
   const [content, setContent] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -63,13 +68,13 @@ export default function ReplyForm({
     if (content.length > MAX_COMMENT_LENGTH) {
       setError(
         isRTL
-          ? `الرد طويل جداً (${MAX_COMMENT_LENGTH} حرف كحد أقصى)`
+          ? `الرد طويل جدًا (${charactersMax(true, MAX_COMMENT_LENGTH)})`
           : `Reply is too long (${MAX_COMMENT_LENGTH} characters max)`
       );
       return;
     }
 
-    if (!channelId || !userId) {
+    if (!userId) {
       setError(isRTL ? 'يجب تسجيل الدخول للرد' : 'You must be logged in to reply');
       return;
     }
@@ -77,6 +82,12 @@ export default function ReplyForm({
     setLoading(true);
 
     try {
+      // An account's first comment needs the Turnstile check (normally invisible)
+      const human = await ensureHuman('comment');
+      if (!human.ok) {
+        setError(t.humanCheck.failed);
+        return;
+      }
       const result = await createPostComment(
         postChannelId,
         postId,
@@ -84,7 +95,8 @@ export default function ReplyForm({
           content: content.trim(),
           parentCommentId,
         },
-        { channelId }
+        { channelId },
+        human.token
       );
 
       if (result?.success && result.comment) {
@@ -122,31 +134,17 @@ export default function ReplyForm({
   return (
     <form
       onSubmit={handleSubmit}
-      className={cn(
-        'flex gap-3 mt-4 p-4 bg-gray-50 dark:bg-gray-900 rounded-lg',
-        isRTL && 'flex-row-reverse'
-      )}
+      // No slab of its own: it sits on the card's shared surface (owner review); the page's dir
+      // already mirrors the row, so no flex-row-reverse on top of it (that put the avatar at the end)
+      className="mt-4 flex gap-3 rounded-lg border border-[var(--fanous-color-divider)] p-4"
     >
-      {/* User Avatar */}
-      <div className="relative w-8 h-8 flex-shrink-0">
-        {userAvatar ? (
-          <Image
-            src={userAvatar}
-            alt={userDisplayName}
-            fill
-            className="rounded-full object-cover"
-          />
-        ) : (
-          <div className="w-full h-full rounded-full bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center text-white font-bold text-xs">
-            {userDisplayName.charAt(0).toUpperCase()}
-          </div>
-        )}
-      </div>
+      {/* The identity you act as (header Acting as menu): its avatar only, named for screen readers */}
+      <ComposerAvatar src={userAvatar} name={userDisplayName} as={channelId ? 'channel' : 'member'} />
 
       {/* Input Area */}
       <div className="flex-1">
         {/* Reply To Indicator */}
-        <div className={cn('mb-2 text-sm text-gray-600 dark:text-gray-400', isRTL && 'text-right')}>
+        <div className={cn('mb-2 text-sm text-gray-600 dark:text-gray-400')}>
           {isRTL ? (
             <>
               رد على <span className="font-medium text-blue-600 dark:text-blue-400">@{replyToUsername}</span>
@@ -164,15 +162,8 @@ export default function ReplyForm({
             value={content}
             onChange={handleTextareaChange}
             placeholder={isRTL ? 'اكتب ردك...' : 'Write your reply...'}
-            className={cn(
-              'w-full px-3 py-2 rounded-lg resize-none transition-all',
-              'border border-gray-300 dark:border-gray-600',
-              'bg-white dark:bg-gray-800',
-              'focus:outline-none focus:ring-2 focus:ring-blue-500',
-              'text-gray-900 dark:text-gray-100',
-              'placeholder:text-gray-500 dark:placeholder:text-gray-400',
-              isRTL && 'text-right'
-            )}
+            // The shared field (theme/system.css .f-input)
+            className="f-input w-full resize-none py-2 text-start"
             rows={3}
             disabled={loading}
           />
@@ -185,17 +176,17 @@ export default function ReplyForm({
                 remainingChars < 0
                   ? 'text-red-600 dark:text-red-400'
                   : remainingChars < 100
-                  ? 'text-yellow-600 dark:text-yellow-400'
+                  ? 'text-brand-ink dark:text-brand-ink'
                   : 'text-gray-500 dark:text-gray-400',
                 isRTL ? 'left-0' : 'right-0'
               )}
             >
               {remainingChars < 0 ? (
                 <span className="font-semibold">
-                  {isRTL ? `${Math.abs(remainingChars)} حرف زيادة` : `${Math.abs(remainingChars)} characters over`}
+                  {charactersOver(isRTL, Math.abs(remainingChars))}
                 </span>
               ) : (
-                `${remainingChars} ${isRTL ? 'حرف متبقي' : 'characters remaining'}`
+                charactersLeft(isRTL, remainingChars)
               )}
             </div>
           )}
@@ -203,13 +194,13 @@ export default function ReplyForm({
 
         {/* Error Message */}
         {error && (
-          <div className={cn('mt-2 text-sm text-red-600 dark:text-red-400', isRTL && 'text-right')}>
+          <div className={cn('mt-2 text-sm text-red-600 dark:text-red-400')}>
             {error}
           </div>
         )}
 
         {/* Action Buttons */}
-        <div className={cn('flex items-center gap-2 mt-3', isRTL && 'flex-row-reverse')}>
+        <div className="mt-3 flex items-center gap-2">
           <button
             type="button"
             onClick={handleCancel}
@@ -218,7 +209,7 @@ export default function ReplyForm({
               'px-3 py-1.5 rounded-full text-sm font-medium transition-colors',
               'text-gray-700 dark:text-gray-300',
               'hover:bg-gray-200 dark:hover:bg-gray-700',
-              'disabled:opacity-50 disabled:cursor-not-allowed'
+              'aun-disabled-ghost disabled:cursor-not-allowed'
             )}
           >
             {isRTL ? 'إلغاء' : 'Cancel'}
@@ -226,12 +217,12 @@ export default function ReplyForm({
 
           <button
             type="submit"
-            disabled={loading || !content.trim() || remainingChars < 0 || !channelId || !userId}
+            disabled={loading || !content.trim() || remainingChars < 0 || !userId}
             className={cn(
               'px-3 py-1.5 rounded-full text-sm font-medium transition-colors',
               'bg-blue-600 text-white',
               'hover:bg-blue-700',
-              'disabled:opacity-50 disabled:cursor-not-allowed'
+              'aun-disabled-primary disabled:cursor-not-allowed'
             )}
           >
             {loading ? (isRTL ? 'جارٍ النشر...' : 'Posting...') : isRTL ? 'رد' : 'Reply'}

@@ -1,6 +1,7 @@
 /**
  * Release regression (Epic 6.3): the community guidelines page exists in
  * English and Arabic (RTL) and is linked from the side navigation.
+ * Its section boxes (frosted glass): static-pages-glass.spec.ts.
  */
 import { test, expect } from '@playwright/test';
 import { target } from './targets';

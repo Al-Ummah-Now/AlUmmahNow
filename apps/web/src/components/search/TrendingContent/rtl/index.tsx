@@ -74,13 +74,13 @@ export const TrendingContent: React.FC<TrendingContentProps> = ({
 
   return (
     <div className={className} dir="rtl">
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
         <h2 className="text-2xl font-bold text-gray-900 dark:text-white">
           🔥 {t.search.trendingVideos}
         </h2>
 
         {/* Period Selector */}
-        <div className="flex bg-gray-100 dark:bg-gray-700 rounded-lg p-1">
+        <div className="flex flex-wrap bg-gray-100 dark:bg-gray-700 rounded-lg p-1">
           {(Object.keys(periodLabels) as Array<keyof typeof periodLabels>).map((key) => (
             <button
               key={key}

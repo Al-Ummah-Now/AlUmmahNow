@@ -8,7 +8,10 @@ import { useLanguage } from '@/hooks/useLanguage';
 import { useCurrentChannel } from '@/hooks/useMultiAccount';
 import { SignInPrompt } from '@/components/common/SignInPrompt';
 import type { Profile } from '@/interfaces';
+import { Pencil } from 'lucide-react';
+import { ProfileHeader } from '@/components/profile/ProfileHeader';
 import type { Channel } from '@al-ummah/shared-types';
+import { userDisplayName } from '@/lib/display-name';
 
 interface ProfilePageClientProps {
   /** Loaded on the server with the page request (no client round trips) */
@@ -19,37 +22,18 @@ interface ProfilePageClientProps {
 const ProfilePageClient = ({ initialProfile, initialChannels }: ProfilePageClientProps) => {
   const params = useParams();
   const locale = params.locale as string;
-  const { t, isRTL } = useLanguage();
+  const { t } = useLanguage();
   const auth = useAuth();
   const router = useRouter();
   const { profile, isLoading, error } = useProfile(auth?.user || null, initialProfile);
   const currentChannel = useCurrentChannel();
-  // Playlists belong to channels and are managed in channel settings
+  // Playlists belong to channels and are managed in Studio
   const playlistsHref = currentChannel
-    ? `/${locale}/settings/channel/${currentChannel.id}/playlists`
+    ? `/${locale}/studio/${encodeURIComponent(currentChannel.id)}/playlists`
     : `/${locale}/settings`;
 
-  // Get localized name or fall back to default
-  const getLocalizedName = (
-    defaultValue: string | undefined,
-    localizedValues: Record<string, string> | undefined
-  ): string => {
-    if (localizedValues && localizedValues[locale]) {
-      return localizedValues[locale];
-    }
-    return defaultValue || '';
-  };
-
-  const displayFirstName = getLocalizedName(profile?.firstName, profile?.firstNameLocalized);
-  const displayLastName = getLocalizedName(profile?.lastName, profile?.lastNameLocalized);
-  // Profiles may have only a display name (first/last are optional), so fall
-  // back to it, then the email, instead of rendering an empty heading
-  const displayHeading =
-    `${displayFirstName} ${displayLastName}`.trim() ||
-    getLocalizedName(profile?.displayName, profile?.displayNameLocalized) ||
-    profile?.email ||
-    auth?.user?.email ||
-    '';
+  // Display name, else first + last; the email only as the last resort
+  const displayHeading = userDisplayName(profile, locale, profile?.email || auth?.user?.email);
 
   // A server-loaded profile means the visitor is signed in; the client auth
   // state may simply not have loaded yet
@@ -58,7 +42,7 @@ const ProfilePageClient = ({ initialProfile, initialChannels }: ProfilePageClien
   }
 
   return (
-    <div className="profile-page flex flex-col min-h-screen bg-gray-100 dark:bg-gray-900">
+    <div className="profile-page flex flex-col min-h-screen bg-background">
       {/* Main Content */}
       <main className="main-content flex-1 p-6">
         {isLoading ? (
@@ -79,60 +63,31 @@ const ProfilePageClient = ({ initialProfile, initialChannels }: ProfilePageClien
           </div>
         ) : (
           <>
-            {/* Name Section */}
-            <section id="name" className="section mb-8">
-              <div className="relative">
-                {/* Cover Photo */}
-                <div
-                  className="cover-photo h-48 bg-gray-300 dark:bg-gray-600 rounded-md overflow-hidden relative"
-                  style={{
-                    backgroundImage: profile?.coverUrl ? `url(${profile.coverUrl})` : 'none',
-                    backgroundSize: 'cover',
-                    backgroundPosition: 'center',
-                  }}
+            {/* Name Section: the same header the profile editor edits in place */}
+            <ProfileHeader
+              className="mb-8"
+              heading={displayHeading}
+              coverUrl={profile?.coverUrl}
+              avatarUrl={profile?.avatarUrl}
+              action={
+                <button
+                  type="button"
+                  data-testid="profile-edit-button"
+                  onClick={() => router.push(`/${locale}/profile/edit`)}
+                  className="inline-flex items-center justify-center gap-2 min-h-11 px-4 rounded-full text-sm font-semibold bg-[var(--aun-glass-panel-surface,var(--popover))] text-foreground shadow-lg backdrop-blur-md ring-1 ring-border hover:border-[var(--inline-edit-ring)] transition-colors cursor-pointer"
                 >
-                  {/* Edit Button - Always visible */}
-                  <button
-                    data-testid="profile-edit-button"
-                    onClick={() => router.push(`/${locale}/profile/edit`)}
-                    className={`absolute top-4 ${isRTL ? 'left-4' : 'right-4'} inline-flex items-center gap-2 px-4 py-2 bg-white/90 dark:bg-gray-800/90 hover:bg-white dark:hover:bg-gray-800 text-gray-900 dark:text-white rounded-lg font-medium transition-colors shadow-lg`}
-                  >
-                    <svg
-                      className="w-4 h-4"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth={2}
-                        d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"
-                      />
-                    </svg>
-                    {t.common.edit}
-                  </button>
-                </div>
-
-                {/* Profile Photo */}
-                <div
-                  className={`profile-photo w-24 h-24 rounded-full bg-gray-300 dark:bg-gray-600 border-4 border-white dark:border-gray-800 absolute bottom-[-24px] ${isRTL ? 'right-4' : 'left-4'} overflow-hidden`}
-                  style={{
-                    backgroundImage: profile?.avatarUrl ? `url(${profile.avatarUrl})` : `url(/avatar.png)`,
-                    backgroundSize: 'cover',
-                    backgroundPosition: 'center',
-                  }}
-                />
-              </div>
-              <h1 data-testid="profile-heading" className="text-3xl font-bold text-gray-800 dark:text-white mt-12">{displayHeading}</h1>
-            </section>
+                  <Pencil className="w-4 h-4" aria-hidden="true" />
+                  {t.common.edit}
+                </button>
+              }
+            />
 
             {/* Channel Management Section */}
             <ChannelManagementSection initialChannels={initialChannels} />
 
             {/* Playlists Section */}
             <section id="playlists" className="section mb-8">
-              <div className="flex items-center justify-between mb-6">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
                 <div>
                   <h2 className="text-2xl font-semibold text-gray-800 dark:text-white">
                     {t.profile.myPlaylists || 'My Playlists'}
@@ -174,9 +129,9 @@ const ProfilePageClient = ({ initialProfile, initialChannels }: ProfilePageClien
                       d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
                     />
                   </svg>
-                  <p className="text-gray-600 dark:text-gray-400 text-lg font-medium mb-2">
-                    {t.common.noResults}
-                  </p>
+                  <h3 className="text-gray-600 dark:text-gray-400 text-lg font-medium mb-2">
+                    {t.profile.noPlaylistsYet}
+                  </h3>
                   <p className="text-gray-500 dark:text-gray-400 text-sm mb-4">
                     {t.profile.firstPlaylistMessage || 'Create your first playlist to organize your videos'}
                   </p>

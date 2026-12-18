@@ -1,9 +1,12 @@
+import { apiError } from '../../lib/api-error';
+import { DuplicateVideoBusy, withDuplicateVideoLeases } from '../../lib/duplicates/leases';
+import { canOnVideo } from "../../lib/channelAccess";
 import { AuthenticatedRoute, AppContext } from '../../base';
-import { Str, Bool } from 'chanfana';
+import { Str, Bool } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { ResponseError } from '../../lib/types';
-import R2Repository from '../../lib/r2Repo';
+import R2Repository, { rethrowBusy } from '../../lib/r2Repo';
 import Queue, { MessageType } from '../../lib/queue';
 import type { VideoObject, ScheduledVideoMetadata } from '@al-ummah/shared-types';
 import { logger } from '../../lib/logger';
@@ -137,7 +140,7 @@ export class VideoScheduleUpdate extends AuthenticatedRoute {
       }
 
       // Check if user owns the video
-      if (video.userId !== userId) {
+      if (!(await canOnVideo(c.env as never, video, userId, 'video.schedule'))) {
         return c.json(
           {
             success: false,
@@ -169,7 +172,7 @@ export class VideoScheduleUpdate extends AuthenticatedRoute {
         );
       }
 
-      const previousSchedule = video.scheduledPublishDate;
+      let previousSchedule = video.scheduledPublishDate;
 
       // Update scheduling information
       if (scheduledPublishDate) {
@@ -206,8 +209,30 @@ export class VideoScheduleUpdate extends AuthenticatedRoute {
         video.scheduledPublishTimezone = timezone;
       }
 
-      // Save updated video
-      await videoRepo.putObject(videoId, video);
+      // Save the new schedule on the fresh video with a conditional write
+      // (SCALABILITY-AUDIT AV-3), re-checking the schedule state there: the
+      // scheduler may have started publishing meanwhile.
+      const newSchedule = { date: video.scheduledPublishDate, timezone: video.scheduledPublishTimezone };
+      const mutate = () => videoRepo.updateObjectOrReject<{ status: 403 | 404 | 409; error: string }>(videoId, (fresh) => {
+        if (fresh.userId !== video.userId) return { reject: { status: 403, error: 'Forbidden - you do not own this video' } };
+        if (!fresh.scheduledPublishStatus || fresh.scheduledPublishStatus === 'cancelled') {
+          return { reject: { status: 404, error: 'Video is not scheduled for publication' } };
+        }
+        if (fresh.scheduledPublishStatus === 'publishing' || fresh.scheduledPublishStatus === 'published') {
+          return { reject: { status: 409, error: 'Cannot update schedule - video is already publishing or published' } };
+        }
+        previousSchedule = fresh.scheduledPublishDate;
+        fresh.scheduledPublishDate = newSchedule.date;
+        fresh.scheduledPublishTimezone = newSchedule.timezone;
+        return true;
+      });
+      const { data: saved, rejected } = await (c.env.SEARCH_DB ? withDuplicateVideoLeases(c.env.SEARCH_DB, [videoId], mutate) : mutate());
+      if (!saved) {
+        return c.json({ success: false, error: 'Video not found' }, 404);
+      }
+      if (rejected) {
+        return c.json({ success: false, error: rejected.error }, rejected.status);
+      }
 
       // Update scheduled metadata in bucket
       const scheduledBucket = c.env.SCHEDULED_VIDEOS || c.env['scheduled-videos'];
@@ -262,7 +287,7 @@ export class VideoScheduleUpdate extends AuthenticatedRoute {
         },
       });
 
-      logger.info(`Rescheduled video ${videoId} from ${previousSchedule} to ${video.scheduledPublishDate}`);
+      logger.debug(`Rescheduled video ${videoId} from ${previousSchedule} to ${video.scheduledPublishDate}`);
 
       // Send queue message for schedule update
       const queue = new Queue(c.env.queue);
@@ -286,6 +311,8 @@ export class VideoScheduleUpdate extends AuthenticatedRoute {
         },
       });
     } catch (error) {
+      if (error instanceof DuplicateVideoBusy) return apiError(c, 409, 'job_in_progress');
+      rethrowBusy(error);
       logger.error('Failed to update video schedule:', error);
       return c.json(
         {
@@ -309,6 +336,7 @@ function buildScheduleKey(date: Date, videoId: string): string {
 
 function formatLocalDate(date: Date, timezone: string): string {
   try {
+    // locale-format: machine (API field localScheduledDate, en-US in the video's zone; pages format scheduledAt themselves)
     return date.toLocaleString('en-US', { timeZone: timezone });
   } catch {
     return date.toISOString();

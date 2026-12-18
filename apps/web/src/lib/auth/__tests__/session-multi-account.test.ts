@@ -33,11 +33,12 @@ jest.mock('../../api/api-client', () => ({
 }));
 jest.mock('../openauth-client', () => ({ getOpenAuthClient: jest.fn() }));
 jest.mock('../../auth', () => ({ subjects: {} }));
-jest.mock('../revoke-on-sign-out', () => ({ revokeTokensOnSignOut: jest.fn(async () => undefined) }));
-jest.mock('@/lib/logger-server', () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
+const revokeTokensOnSignOut = jest.fn(async () => true);
+jest.mock('../revoke-on-sign-out', () => ({ revokeTokensOnSignOut: (...args: unknown[]) => revokeTokensOnSignOut(...(args as [])) }));
+jest.mock('@/lib/logger-server', () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn(), trace: jest.fn() } }));
 
 import { SessionManager } from '../session-manager';
-import { BROWSER_COOKIE_LIMIT, SESSION_COOKIE_NAME } from '../session-cookie';
+import { BROWSER_COOKIE_LIMIT } from '../session-cookie';
 
 /** A token shaped like the issuer's: a ~700 character JWT. */
 function jwt(sub: string): string {
@@ -83,6 +84,7 @@ function wireSizes(): Record<string, number> {
 beforeEach(() => {
   jar.clear();
   apiRequestServer.mockReset();
+  revokeTokensOnSignOut.mockReset().mockResolvedValue(true);
   serveApi();
 });
 
@@ -104,13 +106,15 @@ describe('session cookie with several accounts', () => {
     for (let i = 0; i < 10; i++) await signIn(`usr_${i}`);
 
     expect(Math.max(...Object.values(wireSizes()))).toBeLessThanOrEqual(BROWSER_COOKIE_LIMIT);
+    expect(jar.size).toBe(30);
+    expect(Object.values(wireSizes()).reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(12 * 3900);
     expect((await SessionManager.getAllSessions()).length).toBe(10);
   });
 
-  it('keeps a single account in the one cookie it always used', async () => {
+  it('keeps a single account and its selection in bounded cookies', async () => {
     await signIn('usr_a');
 
-    expect([...jar.keys()]).toEqual([SESSION_COOKIE_NAME]);
+    expect(jar.size).toBe(3);
   });
 
   it('switching accounts works, and signing out of one keeps the other', async () => {
@@ -124,16 +128,53 @@ describe('session cookie with several accounts', () => {
     const left = await SessionManager.getAllSessions();
     expect(left.map((a) => a.userId)).toEqual(['usr_b']);
     expect(left[0].isActive).toBe(true);
-    // Back to one cookie: the extra chunks are gone
-    expect([...jar.keys()]).toEqual([SESSION_COOKIE_NAME]);
+    // One grant, its payload and the active selection remain.
+    expect(jar.size).toBe(3);
+  });
+
+  it('refuses prototype keys as account ids without touching Object.prototype', async () => {
+    await signIn('usr_a');
+
+    for (const id of ['__proto__', 'constructor', 'toString']) {
+      await expect(SessionManager.setActiveAccount(id)).rejects.toThrow('Account not found');
+      await expect(SessionManager.loadUserChannels(id)).rejects.toThrow('User session not found');
+      await SessionManager.loadUserProfile(id);
+      expect(await SessionManager.getSessionForUser(id)).toBeNull();
+      expect((await SessionManager.refreshAccount(id)).result).toBe('missing');
+      await SessionManager.removeAccount(id);
+    }
+    await expect(signIn('__proto__')).rejects.toThrow('Invalid user id');
+
+    const probe: Record<string, unknown> = {};
+    for (const key of ['activeChannelId', 'lastActivity', 'displayName', 'avatarUrl', 'channels']) {
+      expect(probe[key]).toBeUndefined();
+    }
+    expect((await SessionManager.getActiveSession())?.userId).toBe('usr_a');
+    expect((await SessionManager.getAllSessions()).map((a) => a.userId)).toEqual(['usr_a']);
   });
 
   it('signing out of every account clears every chunk', async () => {
     await signIn('usr_a');
     await signIn('usr_b');
 
-    await SessionManager.clearAllSessions();
+    await expect(SessionManager.clearAllSessions()).resolves.toBe(true);
 
     expect(jar.size).toBe(0);
+  });
+
+  it('keeps the session and cookies untouched when revokeTokensOnSignOut returns false on removeAccount or clearAllSessions', async () => {
+    await signIn('usr_a');
+    await signIn('usr_b');
+    const beforeCookies = new Map(jar);
+
+    revokeTokensOnSignOut.mockResolvedValueOnce(false);
+    await expect(SessionManager.removeAccount('usr_a')).resolves.toBe(false);
+    expect((await SessionManager.getAllSessions()).map((a) => a.userId).sort()).toEqual(['usr_a', 'usr_b']);
+    expect([...jar.entries()]).toEqual([...beforeCookies.entries()]);
+
+    revokeTokensOnSignOut.mockResolvedValueOnce(false);
+    await expect(SessionManager.clearAllSessions()).resolves.toBe(false);
+    expect((await SessionManager.getAllSessions()).map((a) => a.userId).sort()).toEqual(['usr_a', 'usr_b']);
+    expect([...jar.entries()]).toEqual([...beforeCookies.entries()]);
   });
 });

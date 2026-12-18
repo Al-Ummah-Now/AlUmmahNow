@@ -1,4 +1,6 @@
 'use client';
+import { formatTime, formatNumber } from '@al-ummah/shared-types';
+import { HelpLink } from '@/components/help/HelpLink';
 import { logger } from '@/lib/logger-client';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
@@ -9,6 +11,7 @@ import VideoCardRTL from '@/components/videoCard/rtl';
 import { Button } from '@/components/ui/button';
 import { RefreshCw, Users } from 'lucide-react';
 import { useLanguage } from '@/hooks/useLanguage';
+import Link from '@/components/common/AppLink';
 import { getSubscriptionFeed } from '@/lib/api/channels';
 import { SignInPrompt } from '@/components/common/SignInPrompt';
 
@@ -94,18 +97,19 @@ export const SubscriptionFeed: React.FC<SubscriptionFeedProps> = ({
 
   return (
     <div className={`max-w-7xl mx-auto p-6 ${className}`} dir={isRTL ? 'rtl' : 'ltr'}>
-      <div className="flex justify-between items-center mb-6">
-        <div>
+      <div className="flex flex-wrap justify-between items-center gap-3 mb-6">
+        <div className="min-w-0">
           <h1 className="text-3xl font-bold">{t.subscriptions.subscriptionFeed}</h1>
+          <Link href={`/${lang}/subscriptions/manage`} data-testid="subscriptions-manage-link" className="text-sm font-medium text-blue-700 hover:underline dark:text-blue-300">{t.subscriptions.manage}</Link>
           <p className="text-gray-600 dark:text-gray-400 mt-1">
             {t.subscriptions.latestVideos}
           </p>
         </div>
 
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-4">
           {lastRefresh && (
             <span className="text-sm text-gray-500 dark:text-gray-400" data-testid="feed-last-updated">
-              {t.subscriptions.lastUpdated} {lastRefresh.toLocaleTimeString(lang === 'ar' ? 'ar' : 'en-US')}
+              {t.subscriptions.lastUpdated} {formatTime(lang === 'ar' ? 'ar' : 'en-US', lastRefresh, { timeStyle: 'medium' })}
             </span>
           )}
           <Button
@@ -142,6 +146,7 @@ export const SubscriptionFeed: React.FC<SubscriptionFeedProps> = ({
           <p className="text-gray-600 dark:text-gray-400 mb-4">
             {t.subscriptions.subscribeToSeeVideos}
           </p>
+          <p className="mb-4 mt-2"><HelpLink topic="identity" section="what-you-can-do" /></p>
           <Button variant="outline" onClick={() => router.push(`/${lang}`)}>
             {t.subscriptions.discoverChannels}
           </Button>
@@ -167,7 +172,7 @@ export const SubscriptionFeed: React.FC<SubscriptionFeedProps> = ({
       {videos.length > 0 && (
         <div className="mt-8 p-4 bg-gray-50 dark:bg-gray-800 rounded-lg text-center">
           <p className="text-sm text-gray-600 dark:text-gray-400">
-            {t.subscriptions.showingVideosFrom.replace('{count}', videos.length.toString())}{' '}
+            {t.subscriptions.showingVideosFrom.replace('{count}', formatNumber(lang, videos.length))}{' '}
             <span className="font-medium">
               {t.subscriptions.wantMore}
             </span>

@@ -30,6 +30,10 @@ on:
         description: 'Skip D1 role assignment (admin / moderator)'
         type: boolean
         default: false
+      replace_titles:
+        description: 'apply only: seed video titles to delete and upload again, separated by | (media deleted behind the record while a CDN edge still serves cached copies)'
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -64,7 +68,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
 
@@ -80,7 +84,7 @@ jobs:
           echo "STORE_PATH=$(pnpm store path)" >> $GITHUB_OUTPUT
 
       - name: Setup pnpm cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
           key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
@@ -96,16 +100,21 @@ jobs:
         run: |
           pnpm --filter @al-ummah/shared-types build
           pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/theme-packages build
 
       - name: Install Playwright (chromium only)
-        working-directory: apps/web
-        run: pnpm exec playwright install --with-deps chromium
+        uses: ./.github/actions/playwright-install
+        with:
+          working-directory: apps/web
+          browsers: chromium
 
       - name: Install ffmpeg and fonts
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
-          ffmpeg -hide_banner -version | head -1
+        uses: ./.github/actions/apt-install
+        with:
+          packages: ffmpeg fonts-dejavu-core
+
+      - name: ffmpeg version
+        run: ffmpeg -hide_banner -version | head -1
 
       - name: Run QA seed
         working-directory: apps/web
@@ -119,6 +128,7 @@ jobs:
           SEED_MODE: ${{ inputs.mode }}
           SEED_STRICT: ${{ inputs.strict }}
           SEED_SKIP_ROLES: ${{ inputs.skip_roles }}
+          SEED_REPLACE_TITLES: ${{ inputs.replace_titles }}
           SEED_MEDIA_DIR: ${{ runner.temp }}/seed-qa-media
           TARGET: ${{ inputs.target }}
           STAGE_SEED_PASSWORD: ${{ secrets.STAGE_SEED_PASSWORD }}
@@ -135,4 +145,7 @@ jobs:
           # Stage mirrors prod's client ids; QA has its own
           OPENAUTH_CLIENT_ID: ${{ inputs.target == 'stage' && 'f0de3c30-0304-4ac4-86d6-1e185dec0439' || 'e0de3c30-0304-4ac4-86d6-1e185dec0439' }}
           D1_DATABASE_NAME: al-ummah-now-d1-${{ inputs.target }}
-          D1_DATABASE_ID: ${{ inputs.target == 'stage' && 'c7886ef6-c70b-4b7f-a65b-3df9f9aba9e2' || '28590f3c-dd92-4c26-a803-d73a9bbe2b58' }}
+          D1_DATABASE_ID: ${{ inputs.target == 'stage' && '7652453b-c44d-4e6a-876f-7d772b02f3db' || '1773bd02-84a8-4e07-9c6f-ebdf1f573afa' }}
+          # Videos search D1: the seed accounts' creator tiers (uploading is by invitation)
+          SEARCH_D1_DATABASE_NAME: al-ummah-now-search-${{ inputs.target }}
+          SEARCH_D1_DATABASE_ID: ${{ inputs.target == 'stage' && 'f5640ddc-f35e-4b96-9abd-bfa5c541777b' || '170ebcdf-7304-4495-be30-4900b66d2892' }}

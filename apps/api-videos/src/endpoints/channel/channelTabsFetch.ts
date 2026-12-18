@@ -1,15 +1,19 @@
-import { Str } from "chanfana";
+import { Str } from "../../lib/chanfana-params";
 import { z } from "zod";
 import { ChannelTabConfig as BusinessChannelTabConfig, Channel as BusinessChannel, ResponseError } from "../../lib/types";
 import R2Repository from "../../lib/r2Repo";
-import { DEFAULT_CHANNEL_TABS } from '@al-ummah/shared-types';
+import { channelRoleOf, DEFAULT_CHANNEL_TABS } from '@al-ummah/shared-types';
 import { OptionalAuthRoute, AppContext } from "../../base";
+import { ownerSeesSuspendedChannel } from "../../lib/visibility";
+import { edgeCacheUrl } from "../../lib/edge-cache";
+import { waitUntilOf } from "../../lib/search/ownership";
+import { channelTabCounts } from "../../lib/channelTabCounts";
 
 export class ChannelTabsFetch extends OptionalAuthRoute {
 	schema = {
 		tags: ["Channels"],
 		summary: "Get channel tabs configuration",
-		description: "Retrieves the tabs configuration for a channel including visibility, order, and default tab. Returns ephemeral default if none exists (not persisted).",
+		description: "Retrieves the tabs configuration for a channel including visibility, order, and default tab, plus `counts`: public items per content tab (indexed reads), so the page can hide empty tabs from visitors. Returns ephemeral default if none exists (not persisted).",
 		request: {
 			params: z.object({
 				id: Str({ description: "Channel ID" }),
@@ -54,13 +58,26 @@ export class ChannelTabsFetch extends OptionalAuthRoute {
 			// Retrieve the validated id
 			const { id } = request.params;
 
-			// Verify channel exists
-			const channelsBucket = c.env.channels;
-			type ChannelType = z.infer<typeof BusinessChannel>;
-			const channelRepository = new R2Repository<ChannelType>(channelsBucket);
-			const channel = await channelRepository.getObject(id);
+			// The channel (it must exist) and its tab configuration, read together
+			type ChannelType = z.infer<typeof BusinessChannel> & { isSuspended?: boolean };
+			type ChannelTabConfigType = z.infer<typeof BusinessChannelTabConfig>;
+			const channelRepository = new R2Repository<ChannelType>(c.env.channels);
+			const tabsRepository = new R2Repository<ChannelTabConfigType>(c.env.channel_tabs);
+			// Counts (indexed reads) alongside the two objects: the page hides empty tabs from visitors (#1669)
+			const [channel, stored, counts] = await Promise.all([
+				channelRepository.getObject(id),
+				tabsRepository.getObject(`channel-tabs/${id}`),
+				channelTabCounts(c.env as never, id, {
+					url: edgeCacheUrl(c.req.url, `featured-channel-count/${encodeURIComponent(id)}`),
+					waitUntil: waitUntilOf(c as never),
+				}),
+			]);
+			let config = stored;
 
-			if (!channel) {
+			const viewer = this.getUserId(c);
+			if (!channel || channel.isDeleted ||
+				((channel.isHidden || channel.isSuspended) && !ownerSeesSuspendedChannel(channel, viewer)) ||
+				(channel.isPrivate && !channelRoleOf(channel, viewer))) {
 				return c.json(
 					{
 						success: false,
@@ -69,12 +86,6 @@ export class ChannelTabsFetch extends OptionalAuthRoute {
 					404
 				);
 			}
-
-			// Fetch tab configuration
-			const tabsBucket = c.env.channel_tabs;
-			type ChannelTabConfigType = z.infer<typeof BusinessChannelTabConfig>;
-			const tabsRepository = new R2Repository<ChannelTabConfigType>(tabsBucket);
-			let config = await tabsRepository.getObject(`channel-tabs/${id}`);
 
 			// If no config exists, return ephemeral default (don't save to R2 on GET)
 			// This prevents side effects on GET requests (P1 fix)
@@ -90,7 +101,8 @@ export class ChannelTabsFetch extends OptionalAuthRoute {
 				};
 			}
 
-			return config;
+			// Counts are never stored with the config (PUT keeps its own fields)
+			return counts ? { ...config, counts } : config;
 		} catch (error) {
 			// Add context to error before re-throwing
 			const enrichedError = error instanceof Error ? error : new Error(String(error));

@@ -17,7 +17,7 @@ describe('API contract (openapi/v1.json)', () => {
 	it('matches the routes: run `pnpm --filter @al-ummah/api-videos openapi:generate` and commit the file', async () => {
 		const generated = serializeContract(await getContractDocument());
 		const committed = readFileSync(CONTRACT_FILE, 'utf8');
-		assert.ok(generated === committed, 'openapi/v1.json is out of date with the routes. Regenerate it with `pnpm --filter @al-ummah/api-videos openapi:generate`.');
+		assert.ok(generated === committed, 'openapi/v1.json is out of date with the routes. Regenerate it with `pnpm --filter @al-ummah/api-videos openapi:generate`, then the shared client with `pnpm --filter @al-ummah/api-client generate`.');
 	});
 
 	it('documents only operations Hono really serves', async () => {

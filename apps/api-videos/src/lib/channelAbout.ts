@@ -2,9 +2,11 @@
  * Channel visibility and About-tab helpers (Story 29.1).
  */
 
+import { FALLBACK_SCAN_OBJECTS } from './scanBudget';
 import { logger } from './logger';
 import { isVideoPubliclyVisible } from './visibility';
 import { countSubscribers } from './subscriptions';
+import { isVideoObjectKey } from './discovery';
 
 export interface VisibleChannelFields {
 	userId?: string;
@@ -24,7 +26,7 @@ export function isChannelVisibleTo(channel: VisibleChannelFields | null | undefi
 export interface ChannelTotals {
 	totalViews: number;
 	videosCount: number;
-	/** True when the scan stopped at its bound (totals are a lower bound). */
+	/** The totals may miss some: the index waits for a repair (or, without an index, the scan stopped at its bound). */
 	partial: boolean;
 }
 
@@ -42,7 +44,7 @@ interface ScannedVideo {
  * video id and channels don't keep a reliable list of their videos, so this
  * scans the videos bucket (bounded by `maxObjects`).
  */
-export async function computeChannelTotals(videosBucket: R2Bucket, channelId: string, maxObjects = 3000): Promise<ChannelTotals> {
+export async function computeChannelTotals(videosBucket: R2Bucket, channelId: string, maxObjects = FALLBACK_SCAN_OBJECTS): Promise<ChannelTotals> {
 	let totalViews = 0;
 	let videosCount = 0;
 	let scanned = 0;
@@ -53,7 +55,7 @@ export async function computeChannelTotals(videosBucket: R2Bucket, channelId: st
 		const page = await videosBucket.list({ limit: 100, cursor });
 		const objects = page.objects.slice(0, Math.max(0, maxObjects - scanned));
 		scanned += objects.length;
-		const videos = await Promise.all(objects.map(async (o) => {
+		const videos = await Promise.all(objects.filter((o) => isVideoObjectKey(o.key)).map(async (o) => {
 			try {
 				const obj = await videosBucket.get(o.key);
 				return obj ? await obj.json<ScannedVideo>() : null;
@@ -88,7 +90,7 @@ export interface ChannelAboutSource {
 	contactEmail?: string;
 	location?: string;
 	dateCreated?: string;
-	subscribers?: Array<{ channelId?: string }>;
+	subscriptions?: Array<{ channelId?: string }>;
 }
 
 /** Only http(s) links are ever returned (older records are filtered defensively). */
@@ -98,7 +100,7 @@ export function safeChannelLinks(links: ChannelAboutSource['links']): Array<{ ti
 		.map((l) => ({ title: l.title as string, url: l.url as string }));
 }
 
-export function buildChannelAbout(channel: ChannelAboutSource, totals: ChannelTotals) {
+export function buildChannelAbout(channel: ChannelAboutSource, totals: ChannelTotals, subscribersCount?: number) {
 	return {
 		channelId: channel.id,
 		handle: channel.handle || null,
@@ -110,7 +112,7 @@ export function buildChannelAbout(channel: ChannelAboutSource, totals: ChannelTo
 		joinedDate: channel.dateCreated,
 		totalViews: totals.totalViews,
 		videosCount: totals.videosCount,
-		subscribersCount: countSubscribers(channel.subscribers as never),
+		subscribersCount: subscribersCount ?? countSubscribers(channel.subscriptions),
 		statsPartial: totals.partial,
 	};
 }

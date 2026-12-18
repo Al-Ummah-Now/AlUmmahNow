@@ -1,12 +1,13 @@
-import { Str } from "chanfana";
+import { Str } from "../../lib/chanfana-params";
 import { z } from "zod";
-import { Channel, Profile, ResponseError } from "../../lib/types";
+import { Channel, ResponseError } from "../../lib/types";
 import R2Repository from "../../lib/r2Repo";
 import Queue, { MessageType } from "../../lib/queue";
 import { logger } from '../../lib/logger';
 import { inBackground, notifyUser } from '../../lib/websocket-notify';
 import { AuthenticatedRoute, AppContext } from "../../base";
-import { countSubscribers } from "../../lib/subscriptions";
+import { changeSubscription } from "../../lib/subscription-store";
+import { channelNameParams } from "../../lib/channelName";
 
 const SubscriptionStatusResponse = z.object({
 	success: z.boolean(),
@@ -20,13 +21,15 @@ const SubscriptionStatusResponse = z.object({
 export class SubscriptionCreate extends AuthenticatedRoute {
 	schema = {
 		tags: ["Subscriptions"],
-		summary: "Subscripe to a channel",
+		summary: "Subscribe to a channel",
+		description: "Subscribes the caller's current identity: the channel in the channelId header when one is active, otherwise the member themselves (no channel needed). Idempotent: 200 when already subscribed, 201 when created.",
 		request: {
 			params: z.object({
 				id: Str({ description: "Channel ID" }),
 			}),
 			headers: z.object({
-				channelId: Str({ description: "Channel ID" }),
+				// A missing header reaches the schema as null (#1139)
+				channelId: Str({ description: "The caller's active channel to subscribe as; omit to subscribe as yourself (no channel needed)" }).optional().nullable(),
 			}),
 		},
 		responses: {
@@ -40,6 +43,14 @@ export class SubscriptionCreate extends AuthenticatedRoute {
 			},
 			"404": {
 				description: "Profile not found",
+				content: {
+					"application/json": {
+						schema: ResponseError,
+					},
+				},
+			},
+			"403": {
+				description: "The channelId header is not one of the caller's channels",
 				content: {
 					"application/json": {
 						schema: ResponseError,
@@ -66,142 +77,75 @@ export class SubscriptionCreate extends AuthenticatedRoute {
 	};
 
 	async handle(c: AppContext) {
-		// Get validated data
 		const data = await this.getValidatedData<typeof this.schema>();
-
-		// Extract channel ID and subscriber ID
 		const { id } = data.params;
 		const userId = this.getUserId(c);
-		const { channelId } = data.headers;
+		const channelId = data.headers.channelId || null;
+		type ChannelType = z.infer<typeof Channel>;
 
-		// Implement your own object insertion here
 		try {
-			const bucket = c.env.channels;
-			type ChannelType = z.infer<typeof Channel>;
-			const repository = new R2Repository<ChannelType>(bucket);
-			// Load the TARGET channel (route param), not the subscriber's channel (header)
-			let channel = await repository.getObject(id);
-
-			const exists = channel !== null;
-	
-			if (!exists) {
-				return c.json(
-					{
-						success: false,
-						error: "Object not found",
-					},
-					404
-				);
-			}
+		// Load the TARGET channel (route param), not the subscriber's channel (header)
+		const repository = new R2Repository<ChannelType>(c.env.channels);
+		const channel = await repository.getObject(id);
+		if (!channel) {
+			return c.json({ success: false, error: "Object not found" }, 404);
+		}
 
 			if (id === channelId) {
-				return c.json(
-					{
-						success: false,
-						error: "Cannot subscribe to your own channel",
-					},
-					400
-				);
+				return c.json({ success: false, error: "Cannot subscribe to your own channel" }, 400);
 			}
 
-			if (!channel.subscriptions) {
-				channel.subscriptions = [];
+			// A member never subscribes to their own channel (as themselves or as another of their channels)
+			if (!channelId && channel.userId === userId) {
+				return c.json({ success: false, error: "Cannot subscribe to your own channel" }, 400);
 			}
 
-			// Add the subscription to the channel
-			const subscription = {
-				id: crypto.randomUUID(),
-				userId: userId,
-				channelId: channelId,
-				entityId: id,
-				dateCreated: new Date().toISOString(),
-			};
-
-			// Check if the user has already subscribed to the channel
-			const alreadySubscribed = channel.subscriptions.find((s) => s.channelId === subscription.channelId);
-			if (alreadySubscribed) {
-				return c.json(
-					{
-						success: true,
-						result: {
-							channelId: id,
-							isSubscribed: true,
-							subscriberCount: countSubscribers(channel.subscriptions),
-						},
-					},
-					200
-				);
+			// With a channel active, a member subscribes as that channel (one of their own, never
+			// someone else's); without one, as themselves, like an account-level subscription
+			if (channelId) {
+				const subscriberChannel = await repository.getObject(channelId);
+				if (!subscriberChannel || subscriberChannel.userId !== userId) {
+					return c.json({ success: false, error: "You can only subscribe as one of your own channels" }, 403);
+				}
 			}
 
-			channel.subscriptions.push(subscription);
-			await repository.putObject(id, channel);
+			logger.debug('[SubscriptionCreate] Subscribing', { targetChannelId: id, userId, as: channelId ? 'channel' : 'user', subscriberChannelId: channelId });
+			// Atomic in D1 (SCALABILITY-AUDIT AV-4): concurrent subscribers all count
+			const change = await changeSubscription(c.env, { ...channel, id }, { userId, channelId }, 'add');
+			if (!change) {
+				return c.json({ success: false, error: "Object not found" }, 404);
+			}
+			const result = { channelId: id, isSubscribed: true, subscriberCount: change.subscribers };
+			if (!change.changed) {
+				return c.json({ success: true, result }, 200);
+			}
 
 			const queue = new Queue(c.env.queue);
 			await queue.send(MessageType.Subscribe, {
-				subscriptionId: subscription.id,
+				subscriptionId: change.subscriptionId,
 				targetChannelId: id,
 				subscriberChannelId: channelId,
+				subscriberType: channelId ? 'channel' : 'user',
 				userId: userId,
 				timestamp: new Date().toISOString(),
 			});
 
-			// Realtime: tell the subscribed-to channel's owner (looked up after the response)
+			// Realtime: tell the subscribed-to channel's owner (after the response)
 			inBackground(c, 'new-subscriber', async () => {
-				const target = await repository.getObject(id);
-				if (target?.userId && target.userId !== userId) {
-					await notifyUser(c.env, target.userId, {
+				if (channel.userId && channel.userId !== userId) {
+					await notifyUser(c.env, channel.userId, {
 						notificationType: 'subscription',
 						notificationKey: 'newSubscriber',
-						params: { channelName: target.name || '' },
+						params: channelNameParams(channel),
 						actionUrl: `/channel/${id}`,
 					});
 				}
 			});
 
-			// Update reverse index on subscriber's profile
-			try {
-				const profileBucket = c.env.profiles;
-				type ProfileType = z.infer<typeof Profile>;
-				const profileRepository = new R2Repository<ProfileType>(profileBucket);
-				const profile = await profileRepository.getObject(userId);
-
-				if (profile) {
-					if (!profile.subscribedTo) {
-						profile.subscribedTo = [];
-					}
-					// Add target channel to subscribedTo if not already there
-					if (!profile.subscribedTo.includes(id)) {
-						profile.subscribedTo.push(id);
-						await profileRepository.putObject(userId, profile);
-						logger.debug('Updated profile subscribedTo reverse index', { userId, targetChannelId: id });
-					}
-				}
-			} catch (profileError) {
-				// Log but don't fail the subscription - reverse index is for optimization
-				logger.warn('Failed to update profile subscribedTo index:', profileError);
-			}
-
-			return c.json(
-				{
-					success: true,
-					result: {
-						channelId: id,
-						isSubscribed: true,
-						subscriberCount: countSubscribers(channel.subscriptions),
-					},
-				},
-				201
-			);
-		}
-		catch (error) {
-			logger.error("Error fetching Channel:", error);
-			return c.json(
-				{
-					success: false,
-					error: "Error creating Subscription",
-				},
-				500
-			);
+			return c.json({ success: true, result }, 201);
+		} catch (error) {
+			logger.error("Error creating Subscription:", error);
+			return c.json({ success: false, error: "Error creating Subscription" }, 500);
 		}
 	}
 }

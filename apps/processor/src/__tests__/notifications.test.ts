@@ -1,7 +1,7 @@
 import { createLogger } from '@al-ummah/logger';
 import { MessageProcessor } from '../messageProcessor';
 import { AlUmmahMessage, MessageType, QueueEnvironment } from '../types';
-import { runScheduled } from '../index';
+import worker, { runScheduled } from '../index';
 import { bellLevelsFor, fanoutNotification, insertNotification, purgeExpiredNotifications } from '../lib/notifications-store';
 import { createSqliteD1 } from './sqlite-d1';
 
@@ -50,6 +50,8 @@ describe('notification center (processor)', () => {
   function pushedTo(): string[] {
     return fetchMock.mock.calls
       .map(([, init]) => JSON.parse((init as RequestInit).body as string))
+      // A body is one event or a batch of them ({ items })
+      .flatMap((b) => (Array.isArray(b.items) ? b.items : [b]))
       .filter((b) => b.message.type === 'notification')
       .map((b) => b.channel);
   }
@@ -62,6 +64,32 @@ describe('notification center (processor)', () => {
 
     await p.processMessage(message(MessageType.Unsubscribe, { targetChannelId: 'ch1', userId: 'u1' }), env());
     expect(rows('SELECT * FROM channel_subscribers')).toEqual([]);
+  });
+
+  it('follows the stored subscriptions of an imported channel, whatever order events arrive in', async () => {
+    const p = processor();
+    // api-videos imported the channel; u1 subscribed, then unsubscribed (row gone)
+    db.raw.prepare("INSERT INTO channel_subscription_imports VALUES ('ch1', 0, 0)").run();
+    await p.processMessage(message(MessageType.Unsubscribe, { targetChannelId: 'ch1', userId: 'u1' }), env());
+    // The Subscribe event arrives late: it must not bring u1 back
+    await p.processMessage(message(MessageType.Subscribe, { targetChannelId: 'ch1', userId: 'u1' }), env());
+    expect(rows('SELECT * FROM channel_subscribers')).toEqual([]);
+
+    // u2 subscribed (row present); a late Unsubscribe from an earlier change must not drop them
+    db.raw.prepare("INSERT INTO channel_subscriptions VALUES ('ch1', 'u2-ch', 'u2', 's2', 0)").run();
+    await p.processMessage(message(MessageType.Unsubscribe, { targetChannelId: 'ch1', userId: 'u2' }), env());
+    expect(rows('SELECT user_id FROM channel_subscribers')).toEqual([{ user_id: 'u2' }]);
+  });
+
+  it('erasing a user removes their subscriptions and keeps channel counts exact', async () => {
+    db.raw.exec(`INSERT INTO channel_subscriptions VALUES ('a', 'gone-ch', 'gone', 's1', 0), ('a', 'x-ch', 'x', 's2', 0), ('b', 'gone-ch2', 'gone', 's3', 0);
+      INSERT INTO channel_subscriber_counts VALUES ('a', 2), ('b', 1);`);
+    await processor().processMessage(message(MessageType.UserDataErased, { userId: 'gone' }), env());
+    expect(rows('SELECT channel_id, subscriber_channel_id FROM channel_subscriptions')).toEqual([{ channel_id: 'a', subscriber_channel_id: 'x-ch' }]);
+    expect(rows('SELECT channel_id, subscribers FROM channel_subscriber_counts ORDER BY channel_id')).toEqual([
+      { channel_id: 'a', subscribers: 1 },
+      { channel_id: 'b', subscribers: 0 },
+    ]);
   });
 
   it('stores a NotificationCreate once (dedupe) and pushes it with the stored id', async () => {
@@ -85,6 +113,27 @@ describe('notification center (processor)', () => {
     expect(pushedTo()).toEqual(['user:owner']);
   });
 
+  it('names and titles are one line without direction controls, stored, in realtime and in pushes', async () => {
+    const bad = (text: string) => `\u202e${text}\u2069\n\u2067x`;
+    const clean = (text: string) => `${text} x`;
+    await processor().processMessage(
+      message(MessageType.NotificationCreate, { notificationId: 'n1', recipientUserId: 'owner', notificationKey: 'channelMovedIn', params: { channel: bad('Corner'), channel_ar: bad('الركن'), count: 2 } }),
+      env(),
+    );
+    await processor().processMessage(message(MessageType.VideoProcessingCompleted, { videoId: 'v2', userId: 'up', title: bad('T') }), env());
+    const texts = [
+      ...rows('SELECT params_json FROM notifications').map((r) => JSON.parse(r.params_json as string)),
+      ...fetchMock.mock.calls
+        .map(([, init]) => JSON.parse((init as RequestInit).body as string))
+        .flatMap((b) => (Array.isArray(b.items) ? b.items : [b]))
+        .filter((b) => b.message.type === 'notification')
+        .map((b) => b.message.data.params),
+    ];
+    for (const params of texts) expect(JSON.stringify(params)).not.toMatch(/[\u202a-\u202e\u2066-\u2069]|\\n/);
+    expect(texts).toContainEqual({ channel: clean('Corner'), channel_ar: clean('الركن'), count: 2 });
+    expect(texts.filter((p) => p.videoTitle === clean('T'))).toHaveLength(2);
+  });
+
   it('does not push again when the producer already sent the realtime event', async () => {
     await processor().processMessage(
       message(MessageType.NotificationCreate, { notificationId: 'n1', recipientUserId: 'u', notificationKey: 'newSubscriber', realtimeSent: true }),
@@ -99,6 +148,23 @@ describe('notification center (processor)', () => {
     const stored = await insertNotification(db, { notificationId: 'x', recipientUserId: 'u', notificationKey: 'newComment' });
     expect(stored).toBeNull();
     expect(rows('SELECT * FROM notifications')).toEqual([]);
+  });
+
+  it('always stores account warnings, even when a row turns the account category off', async () => {
+    // Settings never write it, but a stray row must not silence an account notice
+    db.raw.prepare("INSERT INTO notification_settings VALUES ('u', 'account', 0, 0)").run();
+    const stored = await insertNotification(db, {
+      notificationId: 'w1',
+      recipientUserId: 'u',
+      notificationKey: 'accountWarning',
+      params: { reason: 'spam', count: 2 },
+      actionUrl: '/community-guidelines',
+      dedupeKey: 'warning:wrn_1',
+    });
+    expect(stored).toEqual({ id: 'w1', user_id: 'u' });
+    expect(rows('SELECT category, notification_type, notification_key, params_json, action_url FROM notifications')).toEqual([
+      { category: 'account', notification_type: 'system', notification_key: 'accountWarning', params_json: '{"reason":"spam","count":2}', action_url: '/community-guidelines' },
+    ]);
   });
 
   it('rejects malformed NotificationCreate without retrying', async () => {
@@ -142,10 +208,66 @@ describe('notification center (processor)', () => {
       expect(pushedTo().sort()).toEqual(['user:all-user', 'user:hl-user']);
     });
 
+    it('delivers and acknowledges fanout when the archive bucket rejects the write', async () => {
+      const dlq = { send: jest.fn() };
+      const e = env({ DLQ: dlq });
+      (e.MESSAGES_BUCKET.put as jest.Mock).mockRejectedValue(new Error('put: We encountered an internal error. Please try again. (10001)'));
+      const body = message(MessageType.NotificationFanout, { kind: 'new_video', channelId: 'ch1', entityId: 'v1', isHighlight: true, actorUserId: 'owner' });
+      const delivery = { body, attempts: 8, ack: jest.fn(), retry: jest.fn() };
+      await worker.queue({ queue: 'al-ummah-now-videos', messages: [delivery] } as never, e);
+
+      expect(e.MESSAGES_BUCKET.put).toHaveBeenCalled();
+      expect(pushedTo().sort()).toEqual(['user:all-user', 'user:hl-user']);
+      expect(delivery.ack).toHaveBeenCalledTimes(1);
+      expect(delivery.retry).not.toHaveBeenCalled();
+      expect(dlq.send).not.toHaveBeenCalled();
+    });
+
+    it('names and titles are one line without direction controls, stored and in realtime', async () => {
+      await processor().processMessage(
+        message(MessageType.NotificationFanout, { kind: 'new_video', channelId: 'ch1', entityId: 'v1', isHighlight: true, actorUserId: 'owner', params: { channelName: '\u202eC\u2069\nx', videoTitle: 'V' }, actionUrl: '/video/v1' }),
+        env(),
+      );
+      const stored = rows('SELECT params_json FROM notifications').map((r) => JSON.parse(r.params_json as string));
+      const pushed = fetchMock.mock.calls
+        .map(([, init]) => JSON.parse((init as RequestInit).body as string))
+        .flatMap((b) => (Array.isArray(b.items) ? b.items : [b]))
+        .filter((b) => b.message.type === 'notification')
+        .map((b) => b.message.data.params);
+      expect([...stored, ...pushed]).toEqual(Array(4).fill({ channelName: 'C x', videoTitle: 'V' }));
+    });
+
     it('delivers shorts only to bell = all, once per video', async () => {
       const payload = { kind: 'new_video' as const, channelId: 'ch1', entityId: 'short1', isHighlight: false, actorUserId: 'owner' };
       expect((await fanoutNotification(db, payload)).map((r) => r.user_id)).toEqual(['all-user']);
       expect(await fanoutNotification(db, payload)).toEqual([]);
+    });
+
+    it('tells the uploader once that the video is ready, and never sends them the subscriber notification', async () => {
+      // The uploader ("owner") is subscribed to their own channel with bell = all
+      const ready = message(MessageType.VideoProcessingCompleted, { videoId: 'v9', userId: 'owner', title: 'Tafsir 9' });
+      await processor().processMessage(ready, env());
+      await processor().processMessage({ ...ready, id: 'retry' }, env());
+      await processor().processMessage(
+        message(MessageType.NotificationFanout, {
+          kind: 'new_video',
+          channelId: 'ch1',
+          entityId: 'v9',
+          isHighlight: true,
+          actorUserId: 'owner',
+          params: { channelName: 'C', videoTitle: 'Tafsir 9' },
+          actionUrl: '/video/v9',
+        }),
+        env(),
+      );
+      expect(rows("SELECT notification_key, action_url, params_json FROM notifications WHERE user_id = 'owner'")).toEqual([
+        { notification_key: 'uploadReady', action_url: '/video/v9', params_json: JSON.stringify({ videoTitle: 'Tafsir 9' }) },
+      ]);
+      expect(rows("SELECT user_id FROM notifications WHERE notification_key = 'uploadReady'")).toEqual([{ user_id: 'owner' }]);
+      expect(rows("SELECT user_id FROM notifications WHERE notification_key = 'newVideo' ORDER BY user_id").map((r) => r.user_id)).toEqual([
+        'all-user',
+        'hl-user',
+      ]);
     });
 
     it('stores live-started notifications in the live category', async () => {
@@ -165,10 +287,36 @@ describe('notification center (processor)', () => {
 
     const notificationBodies = fetchMock.mock.calls
       .map(([, init]) => JSON.parse((init as RequestInit).body as string))
+      .flatMap((b) => (Array.isArray(b.items) ? b.items : [b]))
       .filter((b) => b.message.type === 'notification');
     expect(notificationBodies[0].message.data.notificationId).toBe(stored[0].id);
     // the duplicate status event is not stored and therefore not pushed as a notification
     expect(notificationBodies).toHaveLength(1);
+  });
+
+  it('links a failed upload to the video in the studio, in the store and in the realtime event', async () => {
+    await processor().processMessage(message(MessageType.VideoUploadFailed, { videoId: 'v2', userId: 'up', title: 'Broken' }), env());
+    expect(rows("SELECT notification_key, action_url FROM notifications WHERE user_id = 'up'")).toEqual([
+      { notification_key: 'uploadFailed', action_url: '/video/v2/edit' },
+    ]);
+    const realtime = fetchMock.mock.calls
+      .map(([, init]) => JSON.parse((init as RequestInit).body as string))
+      .flatMap((b) => (Array.isArray(b.items) ? b.items : [b]))
+      .filter((b) => b.message.type === 'notification');
+    expect(realtime).toHaveLength(1);
+    expect(realtime[0].channel).toBe('user:up');
+    expect(realtime[0].message.data).toMatchObject({ notificationKey: 'uploadFailed', actionUrl: '/video/v2/edit', params: { videoTitle: 'Broken' } });
+  });
+
+  it('stores one result per processing attempt: redelivery deduped, a failure after a retry still lands', async () => {
+    const failed = (attempt: string) => message(MessageType.VideoUploadFailed, { videoId: 'v3', userId: 'up', title: 'Lesson', attempt });
+    await processor().processMessage(failed('loop:a1'), env());
+    await processor().processMessage(failed('loop:a1'), env()); // queue redelivery
+    await processor().processMessage(failed('loop:a2'), env()); // the admin retry failed too
+    expect(rows("SELECT dedupe_key FROM notifications WHERE user_id = 'up' ORDER BY dedupe_key")).toEqual([
+      { dedupe_key: 'upload:failed:v3:loop:a1' },
+      { dedupe_key: 'upload:failed:v3:loop:a2' },
+    ]);
   });
 
   it('keeps the legacy realtime notification when no store is bound', async () => {
@@ -197,5 +345,19 @@ describe('notification center (processor)', () => {
     expect(rows('SELECT id FROM notifications')).toEqual([{ id: 'new' }]);
     expect(await purgeExpiredNotifications(db, now)).toBe(0);
     expect(await runScheduled(env({ NOTIFICATIONS_DB: undefined }), now)).toBe(0);
+  });
+});
+
+describe('eraseUserNotifications', () => {
+  it('erases the menu-seen time, email preferences, and quiet hours with the rest', async () => {
+    const { eraseUserNotifications } = await import('../lib/notifications-store');
+    const db = createSqliteD1();
+    db.raw.prepare("INSERT INTO notification_seen (user_id, seen_at) VALUES ('gone', 1), ('kept', 2)").run();
+    db.raw.prepare("INSERT INTO notification_email_prefs (user_id, account_email, updated_at) VALUES ('gone', 0, 1), ('kept', 1, 1)").run();
+    db.raw.prepare("INSERT INTO notification_quiet_hours (user_id, enabled, updated_at) VALUES ('gone', 1, 1), ('kept', 1, 1)").run();
+    await eraseUserNotifications(db as unknown as D1Database, 'gone');
+    expect(db.raw.prepare('SELECT user_id FROM notification_seen').all()).toEqual([{ user_id: 'kept' }]);
+    expect(db.raw.prepare('SELECT user_id FROM notification_email_prefs').all()).toEqual([{ user_id: 'kept' }]);
+    expect(db.raw.prepare('SELECT user_id FROM notification_quiet_hours').all()).toEqual([{ user_id: 'kept' }]);
   });
 });

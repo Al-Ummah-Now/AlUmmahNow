@@ -96,7 +96,7 @@ pnpm wrangler deploy --config wrangler.production.jsonc
 "kv_namespaces": [
   {
     "binding": "TUS_SESSIONS",
-    "id": "a7f78b8bf0984994a2cd2f4c92169ae1",
+    "id": "93aac1671c7c43a89d13f1abd57374ea",
     "preview_id": "56c4fbe8aec04166b9256bf951655c3a"
   },
   {
@@ -121,17 +121,17 @@ pnpm wrangler deploy --config wrangler.production.jsonc
 "secrets_store_secrets": [
   {
     "binding": "image_storage_key",
-    "store_id": "f8eddc9944d041919ed8dc7d08d32308",
+    "store_id": "985716794e4f441c9fea0474e9601aa1",
     "secret_name": "al-ummah-now-images-key"
   },
   {
     "binding": "bunny-stream-key",
-    "store_id": "f8eddc9944d041919ed8dc7d08d32308",
+    "store_id": "985716794e4f441c9fea0474e9601aa1",
     "secret_name": "bunny-stream-key"
   },
   {
     "binding": "bunny_stream_library_id",
-    "store_id": "f8eddc9944d041919ed8dc7d08d32308",
+    "store_id": "985716794e4f441c9fea0474e9601aa1",
     "secret_name": "bunny_stream_library_id"
   }
 ]
@@ -330,7 +330,7 @@ const list = await bucket.list({
 
 | Namespace | ID | Purpose | TTL | Used By |
 |-----------|-----|---------|-----|---------|
-| `TUS_SESSIONS` | a7f78b8bf0984994a2cd2f4c92169ae1 | Resumable upload sessions | 1 hour | API (videos) |
+| `TUS_SESSIONS` | 93aac1671c7c43a89d13f1abd57374ea | Resumable upload sessions | 1 hour | API (videos) |
 | `RATE_LIMIT_KV` | 4771816fd0cc469383de67257280c516 | Rate limiting state | Variable | API (videos) |
 | `PRESENCE_KV` | a3dbf9b2b80c4a3ea101281e19fd8407 | User online/offline status | 15 min | WebSocket (comms) |
 
@@ -528,7 +528,7 @@ const id = env.WEBSOCKET_DO.idFromName('websocket-instance');
 
 ### Secrets Store
 
-**Store ID:** `f8eddc9944d041919ed8dc7d08d32308`
+**Store ID:** `985716794e4f441c9fea0474e9601aa1`
 
 | Secret Name | Purpose | Used By | Rotation |
 |-------------|---------|---------|----------|
@@ -792,12 +792,12 @@ wrangler queues list
 ### Resource IDs Quick Lookup
 
 **KV Namespaces:**
-- TUS_SESSIONS: `a7f78b8bf0984994a2cd2f4c92169ae1`
+- TUS_SESSIONS: `93aac1671c7c43a89d13f1abd57374ea`
 - RATE_LIMIT_KV: `4771816fd0cc469383de67257280c516`
 - PRESENCE_KV: `a3dbf9b2b80c4a3ea101281e19fd8407`
 
 **Secrets Store:**
-- Store ID: `f8eddc9944d041919ed8dc7d08d32308`
+- Store ID: `985716794e4f441c9fea0474e9601aa1`
 
 **Queues:**
 - al-ummah-now-videos (producer: API, consumer: Processor)

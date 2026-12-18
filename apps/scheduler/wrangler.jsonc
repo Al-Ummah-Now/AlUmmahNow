@@ -1,8 +1,19 @@
 {
 	"name": "al-ummah-scheduler",
+	// No public route: reached through service bindings, queues and crons only
+	"workers_dev": false,
+	"preview_urls": false,
 	"main": "src/index.ts",
 	"compatibility_date": "2025-01-20",
 	"compatibility_flags": ["nodejs_compat"],
+	// Logging policy (docs/operations/logging.md): the cron runs every minute, so the
+	// automatic per-invocation log is off; a tick logs only when it fails or is slow.
+	// Every invocation is sampled so no error line is dropped.
+	"observability": {
+		"enabled": true,
+		"head_sampling_rate": 1,
+		"logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": false }
+	},
 
 	// Run every minute
 	"triggers": {
@@ -22,12 +33,21 @@
 			"bucket_name": "scheduled-videos",
 			"preview_bucket_name": "scheduled-videos-preview",
 			"remote": true
+		},
+		{
+			// Read only: the channel's name in the subscribers' "new video" notification (#1240)
+			"binding": "CHANNELS",
+			"bucket_name": "channels",
+			"preview_bucket_name": "channels-preview",
+			"remote": true
 		}
 	],
 
 	// Queue for events
 	"queues": {
 		"producers": [
+			// The jobs dashboard (docs/admin/JOBS-DASHBOARD.md), consumed by admin-api
+			{ "binding": "JOBS_QUEUE", "queue": "al-ummah-now-jobs" },
 			{
 				"queue": "al-ummah-now-videos",
 				"binding": "QUEUE"
@@ -39,13 +59,13 @@
 	"kv_namespaces": [
 		{
 			"binding": "SCHEDULER_LOCKS",
-			"id": "d254593e8a0e4fc48598e95936780a70",
+			"id": "714dcdb7612c463ea37aaca7c18fb2dc",
 			"preview_id": "b8f39eddc46f4613831fcfdc514d5eb0",
 			"remote": true
 		},
 		{
 			"binding": "SCHEDULER_METRICS",
-			"id": "9ccbc2f12cb5497c9fcc64ecf9de7b96",
+			"id": "326dea6a220f4fd8819ec2cf42d5573c",
 			"preview_id": "fb45dee7ba9a423aa7c5645fb9545c0f",
 			"remote": true
 		}
@@ -64,7 +84,7 @@
 	"migrations": [
 		{
 			"tag": "v1",
-			"new_classes": ["SchedulerLock"]
+			"new_sqlite_classes": ["SchedulerLock"]
 		}
 	],
 
@@ -73,13 +93,18 @@
 	"secrets_store_secrets": [
 		{
 			"binding": "INTERNAL_API_KEY",
-			"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+			"store_id": "985716794e4f441c9fea0474e9601aa1",
 			"secret_name": "internal-api-key"
 		}
 	],
 
 	// Environment variables
 	"vars": {
+		// Error reports to the admin Errors page (docs/features/error-reporting.md)
+		"ERRORS_INGEST_URL": "https://admin.api.alummahnow.net/internal/errors",
+		// Logging policy (docs/operations/logging.md): warn on production, stage and QA (only warnings, errors, slow requests); debug locally
+		"LOG_LEVEL": "warn",
+		"ENVIRONMENT": "production",
 		"MAX_RETRIES": "3",
 		"BATCH_SIZE": "50",
 		"LOCK_TTL": "120",
@@ -96,6 +121,11 @@
 		// Stage slot (docs/release-pipeline): same bindings as production, stage resources and hosts.
 		"stage": {
 			"name": "al-ummah-scheduler-stage",
+			// No public route: reached through service bindings, queues and crons only
+			"workers_dev": false,
+			"preview_urls": false,
+			// Every 5 minutes, not every minute: each tick lists scheduled-videos and writes a KV lock
+			"triggers": { "crons": ["*/5 * * * *"] },
 			"r2_buckets": [
 				{
 					"binding": "VIDEOS",
@@ -104,10 +134,16 @@
 				{
 					"binding": "SCHEDULED_VIDEOS",
 					"bucket_name": "scheduled-videos-stage"
+				},
+				{
+					"binding": "CHANNELS",
+					"bucket_name": "channels-stage"
 				}
 			],
 			"queues": {
 				"producers": [
+					// The jobs dashboard (docs/admin/JOBS-DASHBOARD.md), consumed by admin-api
+					{ "binding": "JOBS_QUEUE", "queue": "al-ummah-now-jobs-stage" },
 					{
 						"queue": "al-ummah-now-videos-stage",
 						"binding": "QUEUE"
@@ -117,11 +153,11 @@
 			"kv_namespaces": [
 				{
 					"binding": "SCHEDULER_LOCKS",
-					"id": "900ce7c520d34c39a0c5dd6fe3db1357"
+					"id": "e061b555fbd14450aa25894bc4b1dfe7"
 				},
 				{
 					"binding": "SCHEDULER_METRICS",
-					"id": "ca609f05ff684939ab6595e40cbc5090"
+					"id": "f0fc99ebcc494da49d37ef1d7b819204"
 				}
 			],
 			"durable_objects": {
@@ -135,11 +171,16 @@
 			"secrets_store_secrets": [
 				{
 					"binding": "INTERNAL_API_KEY",
-					"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
 					"secret_name": "internal-api-key-stage"
 				}
 			],
 			"vars": {
+				// Error reports to the admin Errors page (docs/features/error-reporting.md)
+				"ERRORS_INGEST_URL": "https://admin.api.stage.alummahnow.net/internal/errors",
+				// Logging policy (docs/operations/logging.md): warn on production, stage and QA (only warnings, errors, slow requests); debug locally
+				"LOG_LEVEL": "warn",
+				"ENVIRONMENT": "stage",
 				"MAX_RETRIES": "3",
 				"BATCH_SIZE": "50",
 				"LOCK_TTL": "120",

@@ -41,6 +41,8 @@ export type ProgressCallback = (progress: BatchProgress) => void;
  * Called once a file has been fully uploaded through TUS
  */
 export type UploadSuccessCallback = (item: UploadQueueItem) => void;
+/** A file failed for good: step is where (start, retry, or the TUS transfer itself). */
+export type UploadErrorCallback = (item: UploadQueueItem, error: unknown, step: 'start' | 'retry' | 'tus') => void;
 
 /**
  * A file paired with the video record and TUS config created for it by the API
@@ -61,6 +63,7 @@ export class BatchUploadManager {
   private statusCallbacks: Map<string, Set<StatusChangeCallback>>;
   private progressCallbacks: Set<ProgressCallback>;
   private successCallbacks: Set<UploadSuccessCallback> = new Set();
+  private errorCallbacks: Set<UploadErrorCallback> = new Set();
   private uploadSpeeds: Map<string, number[]>; // Track upload speeds for ETA
 
   constructor(concurrentLimit: number = 3) {
@@ -83,6 +86,8 @@ export class BatchUploadManager {
     entries: BatchUploadEntry[],
     sharedMetadata: Partial<VideoUploadMetadata>
   ): Promise<void> {
+    // Every picked file may already be uploaded or queued: nothing to add
+    if (entries.length === 0) return;
     for (const config of entries) {
       const { file } = config;
       const id = this.generateId();
@@ -117,6 +122,71 @@ export class BatchUploadManager {
   }
 
   /**
+   * Show a file picked again after it was uploaded as "already uploaded"
+   * (its existing row, or a new finished row when it was uploaded before a
+   * reload). Nothing is uploaded and no video is created.
+   */
+  markAlreadyUploaded(rowId: string): void {
+    const item = this.queue.get(rowId);
+    if (!item) return;
+    item.alreadyUploaded = true;
+    this.queue.set(rowId, item);
+    this.notifyProgressUpdate();
+  }
+
+  addAlreadyUploaded(file: File, videoId: string, sharedMetadata: Partial<VideoUploadMetadata>): string {
+    const id = this.generateId();
+    this.queue.set(id, {
+      id,
+      file,
+      videoId,
+      metadata: { title: file.name, ...sharedMetadata } as VideoUploadMetadata,
+      status: 'completed',
+      progress: 100,
+      bytesUploaded: file.size,
+      bytesTotal: file.size,
+      retryCount: 0,
+      alreadyUploaded: true,
+      completedAt: new Date(),
+    });
+    this.notifyProgressUpdate();
+    return id;
+  }
+
+  /**
+   * Remove completed and cancelled rows ("Clear finished"). Pending, running,
+   * paused and failed rows stay.
+   */
+  clearFinished(): void {
+    let removed = false;
+    for (const [id, item] of this.queue.entries()) {
+      if (item.status === 'completed' || item.status === 'cancelled') {
+        this.tusManager.cancel(id);
+        this.queue.delete(id);
+        this.statusCallbacks.delete(id);
+        this.uploadSpeeds.delete(id);
+        removed = true;
+      }
+    }
+    if (removed) this.notifyProgressUpdate();
+  }
+
+  /**
+   * Put the queue in this order (ids first, any others after, as they were).
+   * Uploads start in queue order, so this is also the upload order.
+   */
+  reorder(ids: readonly string[]): void {
+    const next = new Map<string, UploadQueueItem>();
+    for (const id of ids) {
+      const item = this.queue.get(id);
+      if (item) next.set(id, item);
+    }
+    for (const [id, item] of this.queue) if (!next.has(id)) next.set(id, item);
+    this.queue = next;
+    this.notifyProgressUpdate();
+  }
+
+  /**
    * Start all uploads in the queue
    */
   async startUploads(): Promise<void> {
@@ -129,12 +199,12 @@ export class BatchUploadManager {
         await this.tusManager.start(item.id);
         this.updateStatus(item.id, 'uploading');
       } catch (error) {
-        logger.error(`Failed to start upload ${item.id}:`, error);
         this.updateStatus(item.id, 'failed');
         const queueItem = this.queue.get(item.id);
         if (queueItem) {
           queueItem.error = error instanceof Error ? error.message : 'Upload failed';
         }
+        this.notifyError(queueItem ?? item, error, 'start');
       }
     }
   }
@@ -177,7 +247,8 @@ export class BatchUploadManager {
   }
 
   /**
-   * Retry a failed upload
+   * Retry a failed upload. It resumes at the server's offset (same video, same
+   * upload), so the progress bar keeps what was already uploaded.
    */
   async retryUpload(videoId: string): Promise<void> {
     const item = this.queue.get(videoId);
@@ -186,8 +257,7 @@ export class BatchUploadManager {
     item.retryCount++;
     item.status = 'pending';
     item.error = undefined;
-    item.progress = 0;
-    item.bytesUploaded = 0;
+    item.reconnecting = false;
 
     this.queue.set(videoId, item);
 
@@ -195,9 +265,9 @@ export class BatchUploadManager {
       await this.tusManager.start(videoId);
       this.updateStatus(videoId, 'uploading');
     } catch (error) {
-      logger.error(`Retry failed for ${videoId}:`, error);
       this.updateStatus(videoId, 'failed');
       item.error = error instanceof Error ? error.message : 'Retry failed';
+      this.notifyError(item, error, 'retry');
     }
   }
 
@@ -299,6 +369,32 @@ export class BatchUploadManager {
   }
 
   /**
+   * Register a callback fired when a file fails (useBatchUpload reports it to
+   * the admin Errors page and shows the user a message with its reference).
+   * Without a callback the failure is still logged, which reports it too.
+   */
+  onUploadError(callback: UploadErrorCallback): () => void {
+    this.errorCallbacks.add(callback);
+    return () => {
+      this.errorCallbacks.delete(callback);
+    };
+  }
+
+  private notifyError(item: UploadQueueItem | undefined, error: unknown, step: 'start' | 'retry' | 'tus'): void {
+    if (!item || this.errorCallbacks.size === 0) {
+      logger.error(`[BatchUploadManager] Upload ${step} failed`, { id: item?.id, error });
+      return;
+    }
+    this.errorCallbacks.forEach((callback) => {
+      try {
+        callback(item, error, step);
+      } catch (callbackError) {
+        logger.error('[BatchUploadManager] Upload error callback failed', { id: item.id, error: callbackError });
+      }
+    });
+  }
+
+  /**
    * Register a status change callback for a specific video
    */
   onStatusChange(videoId: string, callback: StatusChangeCallback): () => void {
@@ -387,10 +483,19 @@ export class BatchUploadManager {
         this.notifyProgressUpdate();
       },
 
+      onReconnecting: (_, reconnecting) => {
+        const item = this.queue.get(id);
+        if (!item || item.reconnecting === reconnecting) return;
+        item.reconnecting = reconnecting;
+        this.queue.set(id, item);
+        this.notifyProgressUpdate();
+      },
+
       onSuccess: () => {
         this.updateStatus(id, 'completed');
         const item = this.queue.get(id);
         if (item) {
+          item.reconnecting = false;
           item.completedAt = new Date();
           item.progress = 100;
           item.bytesUploaded = item.bytesTotal;
@@ -410,9 +515,13 @@ export class BatchUploadManager {
         const item = this.queue.get(id);
         if (!item) return;
 
+        // The raw text is reported (notifyError); the row shows a friendly message
         item.error = error.message;
+        item.reconnecting = false;
         this.updateStatus(id, 'failed');
         this.queue.set(id, item);
+        // Before the update, so the row shows the friendly message the callback sets
+        this.notifyError(item, error, 'tus');
         this.notifyProgressUpdate();
       },
     };

@@ -6,17 +6,22 @@
  */
 
 'use client';
+import { formatCountNoun, formatDateTime } from '@al-ummah/shared-types';
+import { ThemedSelectField } from '@/components/ui/ThemedSelectField';
 import { logger } from '@/lib/logger-client';
 
 import React, { useState } from 'react';
 import { useLanguage } from '@/hooks/useLanguage';
+import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useAuth } from '@/components/AuthProvider/authContext';
+import { useCreatorTermsPrompt } from '@/components/legal/useCreatorTermsPrompt';
 import { cancelSchedule, publishNow } from '@/lib/api/scheduling';
 import type { VideoObject } from '@/interfaces';
 import type { ScheduledPublishStatus } from '@al-ummah/shared-types';
-import { Calendar, Clock, Edit, Trash2, PlayCircle, AlertCircle, Loader } from 'lucide-react';
-import Link from 'next/link';
-import Image from 'next/image';
+import { Calendar, Clock, Edit, PlayCircle, AlertCircle, Loader } from 'lucide-react';
+import { Trash2 } from '@/components/ui/lucide-legacy-icons';
+import Link from '@/components/common/AppLink';
+import { FitImage } from '@/components/VideoThumbnail/FitImage';
 import { usePathname } from 'next/navigation';
 
 export interface ScheduledVideosListProps {
@@ -38,10 +43,14 @@ export function ScheduledVideosList({
 }: ScheduledVideosListProps) {
   const pathname = usePathname();
   const locale = pathname?.startsWith('/ar') ? 'ar' : 'en';
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const auth = useAuth();
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [filterStatus, setFilterStatus] = useState<ScheduledPublishStatus | 'all'>('all');
+  // A failed cancel / publish-now, shown inline
+  const [actionError, setActionError] = useState<string | null>(null);
+  const terms = useCreatorTermsPrompt<string>((videoId) => publish(videoId));
+  const { confirm, dialog: confirmDialog } = useConfirm();
 
   // Filter videos by status
   const filteredVideos = React.useMemo(() => {
@@ -58,7 +67,15 @@ export function ScheduledVideosList({
   // Handle cancel schedule
   const handleCancelSchedule = async (videoId: string) => {
     if (!auth.user) return;
-    if (!confirm(t.schedule?.confirmCancelSchedule ?? 'Are you sure?')) return;
+    terms.clear();
+    setActionError(null);
+    const confirmed = await confirm({
+      title: t.confirmDialog.cancelScheduleTitle,
+      description: t.schedule?.confirmCancelSchedule,
+      confirmLabel: t.schedule?.cancelSchedule ?? t.common.confirm,
+      testId: 'cancel-schedule-dialog',
+    });
+    if (!confirmed) return;
 
     // Find the video to get its channel ID
     const video = videos.find(v => v.id === videoId);
@@ -75,11 +92,11 @@ export function ScheduledVideosList({
         // Refresh the list
         onRefresh?.();
       } else {
-        alert(result?.error || t.schedule?.scheduleFailed || 'Schedule operation failed');
+        setActionError(t.schedule?.scheduleFailed || t.errors.genericError);
       }
     } catch (err) {
       logger.error('Error canceling schedule:', err);
-      alert(t.errors.genericError);
+      setActionError(t.errors.genericError);
     } finally {
       setActionLoading(null);
     }
@@ -88,8 +105,20 @@ export function ScheduledVideosList({
   // Handle publish now
   const handlePublishNow = async (videoId: string) => {
     if (!auth.user) return;
-    if (!confirm(t.schedule?.confirmPublishNow ?? 'Are you sure?')) return;
+    terms.clear();
+    setActionError(null);
+    const confirmed = await confirm({
+      title: t.confirmDialog.publishNowTitle,
+      description: t.schedule?.confirmPublishNow,
+      confirmLabel: t.schedule?.publishNow ?? t.common.confirm,
+      danger: false,
+      testId: 'publish-now-dialog',
+    });
+    if (confirmed) await publish(videoId);
+  };
 
+  const publish = async (videoId: string) => {
+    setActionError(null);
     // Find the video to get its channel ID
     const video = videos.find(v => v.id === videoId);
     if (!video?.channelId) return;
@@ -104,12 +133,15 @@ export function ScheduledVideosList({
       if (result?.success) {
         // Refresh the list
         onRefresh?.();
+      } else if (result?.code === 'terms_required') {
+        setActionError(t.creator.termsRequired);
+        terms.refused(videoId);
       } else {
-        alert(result?.error || t.errors.genericError);
+        setActionError(t.errors.genericError);
       }
     } catch (err) {
       logger.error('Error publishing video:', err);
-      alert(t.errors.genericError);
+      setActionError(t.errors.genericError);
     } finally {
       setActionLoading(null);
     }
@@ -127,9 +159,11 @@ export function ScheduledVideosList({
     const hours = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
     const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
 
-    if (days > 0) return `${days} ${t.schedule?.days ?? 'days'}, ${hours} ${t.schedule?.hours ?? 'hours'}`;
-    if (hours > 0) return `${hours} ${t.schedule?.hours ?? 'hours'}, ${minutes} ${t.schedule?.minutes ?? 'minutes'}`;
-    return `${minutes} ${t.schedule?.minutes ?? 'minutes'}`;
+    // The noun agrees with each count in both languages (#1666): «يومان، ٣ ساعات», "1 day, 2 hours"
+    const c = (count: number, noun: 'day' | 'hour' | 'minute') => formatCountNoun(lang, count, noun, { zeroAsNumber: true });
+    if (days > 0) return `${c(days, 'day')}${lang === 'ar' ? '، ' : ', '}${c(hours, 'hour')}`;
+    if (hours > 0) return `${c(hours, 'hour')}${lang === 'ar' ? '، ' : ', '}${c(minutes, 'minute')}`;
+    return c(minutes, 'minute');
   };
 
   // Get status badge color
@@ -138,7 +172,7 @@ export function ScheduledVideosList({
       case 'scheduled':
         return 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200';
       case 'publishing':
-        return 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200';
+        return 'bg-brand-soft text-brand-ink dark:bg-brand-soft dark:text-brand-ink';
       case 'published':
         return 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200';
       case 'failed':
@@ -152,12 +186,20 @@ export function ScheduledVideosList({
 
   return (
     <div className={className}>
+      {confirmDialog}
+      {actionError && (
+        <div role="alert" data-testid="scheduled-videos-action-error" data-code={terms.needed ? 'terms_required' : undefined} className="mb-4 flex flex-wrap items-center gap-2 rounded-lg p-3 text-sm border border-[color-mix(in_srgb,var(--fanous-color-error-fill)_40%,transparent)] bg-[color-mix(in_srgb,var(--fanous-color-error-fill)_14%,var(--fanous-color-surface))] text-[var(--fanous-color-error-text)]">
+          <span>{actionError}</span>
+          {terms.reviewLink('scheduled-videos-review-terms')}
+        </div>
+      )}
+      {terms.dialog}
       {/* Filters */}
       <div className="mb-6 flex items-center gap-4">
         <label htmlFor="scheduled-status-filter" className="text-sm font-medium text-gray-700 dark:text-gray-300">
           {t.schedule?.filterByStatus ?? 'Filter by status'}:
         </label>
-        <select
+        <ThemedSelectField
           id="scheduled-status-filter"
           data-testid="scheduled-status-filter"
           value={filterStatus}
@@ -169,8 +211,8 @@ export function ScheduledVideosList({
           <option value="publishing">{t.schedule?.statusPublishing || 'Publishing'}</option>
           <option value="published">{t.schedule?.statusPublished || 'Published'}</option>
           <option value="failed">{t.schedule?.statusFailed || 'Failed'}</option>
-          <option value="cancelled">{t.schedule?.statusCancelled || 'Cancelled'}</option>
-        </select>
+          <option value="cancelled">{t.schedule?.statusCancelled || 'Canceled'}</option>
+        </ThemedSelectField>
       </div>
 
       {/* Loading State */}
@@ -228,11 +270,12 @@ export function ScheduledVideosList({
                   <div className="flex-shrink-0">
                     <div className="relative w-full md:w-64 aspect-video bg-gray-200 dark:bg-gray-700 rounded-md overflow-hidden">
                       {video.thumbnailUrl ? (
-                        <Image
+                        <FitImage
                           src={video.thumbnailUrl}
                           alt={video.title}
-                          fill
-                          className="object-cover"
+                          sizes="256px"
+                          videoWidth={video.width}
+                          videoHeight={video.height}
                         />
                       ) : (
                         <div className="flex items-center justify-center h-full">
@@ -264,7 +307,7 @@ export function ScheduledVideosList({
                           <div className="flex items-center gap-2">
                             <Calendar size={16} />
                             <span data-testid="scheduled-video-date">
-                              {t.schedule?.scheduledFor || 'Scheduled for'}: {new Date(scheduledPublishDate).toLocaleString(locale)}
+                              {t.schedule?.scheduledFor || 'Scheduled for'}: {formatDateTime(locale, new Date(scheduledPublishDate), { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' })}
                             </span>
                           </div>
                           {scheduleStatus === 'scheduled' && (
@@ -283,7 +326,7 @@ export function ScheduledVideosList({
                     <div className="mt-4 flex flex-wrap gap-2">
                       {canEdit && (
                         <Link
-                          href={`/${locale}/video/${video.id}/edit`}
+                          href={`/${locale}/studio/video/${video.id}/edit`}
                           data-testid="scheduled-video-edit"
                           className="inline-flex items-center px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 rounded-md hover:bg-gray-200 dark:hover:bg-gray-600"
                         >
@@ -297,7 +340,7 @@ export function ScheduledVideosList({
                           data-testid="scheduled-video-publish-now"
                           onClick={() => handlePublishNow(video.id)}
                           disabled={actionLoading === video.id}
-                          className="inline-flex items-center px-3 py-2 text-sm font-medium text-white bg-green-700 rounded-md hover:bg-green-800 disabled:opacity-50 disabled:cursor-not-allowed"
+                          className="inline-flex items-center px-3 py-2 text-sm font-medium text-white bg-green-700 rounded-md hover:bg-green-800 aun-disabled-ghost disabled:cursor-not-allowed"
                         >
                           {actionLoading === video.id ? (
                             <Loader size={16} className="me-1.5 animate-spin" />
@@ -313,7 +356,7 @@ export function ScheduledVideosList({
                           data-testid="scheduled-video-cancel"
                           onClick={() => handleCancelSchedule(video.id)}
                           disabled={actionLoading === video.id}
-                          className="inline-flex items-center px-3 py-2 text-sm font-medium text-white bg-red-600 rounded-md hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                          className="inline-flex items-center px-3 py-2 text-sm font-medium text-white bg-red-600 rounded-md hover:bg-red-700 aun-disabled-destructive disabled:cursor-not-allowed"
                         >
                           {actionLoading === video.id ? (
                             <Loader size={16} className="me-1.5 animate-spin" />

@@ -1,8 +1,9 @@
 import { createLogger } from '@al-ummah/logger';
-import worker, { handleDeadLetterRequest, runScheduled } from '../index';
+import worker, { handleDeadLetterRequest, jobSourcesOf, runScheduled } from '../index';
 import { isDeadLetterQueue, processDeadLetterBatch } from '../dlq/consumer';
-import { DEAD_LETTER_MAX_BODY, DEAD_LETTER_RETENTION_MS, listDeadLetters, replayDeadLetter } from '../dlq/store';
+import { DEAD_LETTER_MAX_BODY, DEAD_LETTER_RETENTION_MS, listDeadLetters, replayDeadLetter, toDeadLetterRecord } from '../dlq/store';
 import { MessageType, type AlUmmahMessage, type QueueEnvironment } from '../types';
+import type { JobsQueueMessage } from '@al-ummah/shared-types';
 import { createSqliteD1 } from './sqlite-d1';
 
 const logger = createLogger('dlq-test', { logLevel: 'error' });
@@ -15,6 +16,17 @@ function videoMessage(overrides: Partial<AlUmmahMessage> = {}): AlUmmahMessage {
   return { id: 'm-1', type: MessageType.ChannelTabUpdate, timestamp: 1_700_000_000_000, payload: { channelId: 'c1' }, ...overrides };
 }
 
+it.each(['processing-check', 'yt-list', 'account-event', 'status-confirm'])('identifies %s on the shared DLQ', (kind) => {
+  const record = toDeadLetterRecord({ queueMessageId: 'delivery', dlq: 'shared-dlq', attempts: 1, body: { kind } }, 1);
+  expect(record.type_name).toBe(kind);
+});
+
+it.each([[{ type: '', kind: 'processing-check' }, 'processing-check'], [{ type: '' }, 'unknown']] as const)(
+  'falls back when the message type is empty', (body, expected) => {
+    expect(toDeadLetterRecord({ queueMessageId: 'delivery', dlq: 'shared-dlq', attempts: 1, body }, 1).type_name).toBe(expected);
+  },
+);
+
 describe('isDeadLetterQueue', () => {
   it.each([
     ['al-ummah-now-dlq', true],
@@ -22,6 +34,7 @@ describe('isDeadLetterQueue', () => {
     ['al-ummah-now-dlq-stage', true],
     ['al-ummah-now-videos-qa', false],
     ['al-ummah-now-moderation', false],
+    ['al-ummah-now-transcode-dlq-stage', true],
     [undefined, false],
   ])('%s -> %s', (queue, expected) => {
     expect(isDeadLetterQueue(queue)).toBe(expected);
@@ -50,10 +63,12 @@ describe('processDeadLetterBatch', () => {
     const scan = queueMessage('q-2', { id: 's-1', type: MessageType.ModerationScan, timestamp: 1, payload: {} });
     const legacy = queueMessage('q-3', { type: 'SCHEDULER_METRICS', processed: 1 });
     const junk = queueMessage('q-4', 'not an object');
-    await processDeadLetterBatch({ queue: 'al-ummah-now-dlq', messages: [scan, legacy, junk] }, { NOTIFICATIONS_DB: db, ENVIRONMENT: 'production' }, logger, 5);
+    const job = queueMessage('q-5', { id: 'j-1', type: MessageType.AdminJob, timestamp: 1, payload: { jobId: 'job_1' } });
+    await processDeadLetterBatch({ queue: 'al-ummah-now-dlq', messages: [scan, legacy, junk, job] }, { NOTIFICATIONS_DB: db, ENVIRONMENT: 'production' }, logger, 5);
     const rows = await listDeadLetters(db);
     const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
     expect(byId['q-2']).toEqual(expect.objectContaining({ source: 'moderation', type_name: 'ModerationScan' }));
+    expect(byId['q-5']).toEqual(expect.objectContaining({ source: 'admin-jobs', type_name: 'AdminJob' }));
     expect(byId['q-3']).toEqual(expect.objectContaining({ source: 'videos', type_name: 'SCHEDULER_METRICS', message_type: null }));
     expect(byId['q-4']).toEqual(expect.objectContaining({ type_name: 'unknown', body_json: '"not an object"' }));
   });
@@ -122,6 +137,9 @@ describe('replayDeadLetter', () => {
     const scanDb = await seeded({ id: 's', type: MessageType.ModerationScan, timestamp: 1, payload: {} });
     expect((await replayDeadLetter(scanDb, queue, 'q-1')).status).toBe('not_replayable');
     expect((await replayDeadLetter(scanDb, queue, 'nope')).status).toBe('not_found');
+    // Admin jobs are retried from admin (the job's Retry), which resets the job row too
+    const jobDb = await seeded({ id: 'j', type: MessageType.AdminJob, timestamp: 1, payload: { jobId: 'job_1' } });
+    expect((await replayDeadLetter(jobDb, queue, 'q-1')).status).toBe('not_replayable');
     const legacyDb = await seeded({ type: 'SCHEDULER_METRICS' });
     expect((await replayDeadLetter(legacyDb, queue, 'q-1')).status).toBe('not_replayable');
     expect(queue.send).not.toHaveBeenCalled();
@@ -174,6 +192,29 @@ describe('processor worker DLQ wiring', () => {
     expect((await call('/dlq/replay', { method: 'POST', headers: { 'X-API-Key': 'secret' }, body: '{}' })).status).toBe(400);
   });
 
+  it('describes dead letters for the admin-api sweep: the admin job and whether it was replayed (#2198)', async () => {
+    const db = createSqliteD1();
+    const e = env(db);
+    const job = queueMessage('q-j', { id: 'd-1', type: MessageType.AdminJob, timestamp: 1, payload: { jobId: 'job_abc' } });
+    await worker.queue({ queue: 'al-ummah-now-dlq-qa', messages: [queueMessage('q-1', videoMessage()), job] } as never, e);
+    const call = (body: unknown, key = 'secret') =>
+      handleDeadLetterRequest(new Request('https://p/dlq/describe', { method: 'POST', headers: { 'X-API-Key': key }, body: JSON.stringify(body) }), new URL('https://p/dlq/describe'), e, logger);
+    expect((await call({ ids: ['q-1'] }, 'wrong!')).status).toBe(401);
+    expect((await call({})).status).toBe(400);
+    expect((await call({ ids: Array.from({ length: 101 }, (_, i) => `q-${i}`) })).status).toBe(400);
+    await replayDeadLetter(db, e.MESSAGE_QUEUE, 'q-1');
+    const res = await call({ ids: ['q-1', 'q-j', 'q-gone'] });
+    expect(res.status).toBe(200);
+    const { deadLetters } = (await res.json()) as { deadLetters: unknown[] };
+    expect(deadLetters).toEqual(
+      expect.arrayContaining([
+        { id: 'q-1', source: 'videos', jobId: null, replayed: true },
+        { id: 'q-j', source: 'admin-jobs', jobId: 'job_abc', replayed: false },
+      ])
+    );
+    expect(deadLetters).toHaveLength(2);
+  });
+
   it('purges dead letters past retention on the daily cron', async () => {
     const db = createSqliteD1();
     const now = 100 * DEAD_LETTER_RETENTION_MS;
@@ -181,5 +222,219 @@ describe('processor worker DLQ wiring', () => {
     await processDeadLetterBatch({ queue: 'al-ummah-now-dlq-qa', messages: [queueMessage('new', videoMessage())] }, { NOTIFICATIONS_DB: db, ENVIRONMENT: 'qa' }, logger, now - 1000);
     await runScheduled(env(db), now);
     expect((await listDeadLetters(db)).map((r) => r.id)).toEqual(['new']);
+  });
+});
+
+describe('dead letters on the jobs dashboard', () => {
+  const realFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = realFetch;
+  });
+
+  function setup() {
+    const posts: Array<{ events?: Array<{ action?: Record<string, unknown> }> }> = [];
+    global.fetch = jest.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      posts.push(JSON.parse(String(init?.body)));
+      return new Response(null, { status: 202 });
+    }) as typeof fetch;
+    const jobs: JobsQueueMessage[] = [];
+    const pending: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (p: Promise<unknown>) => void pending.push(p) };
+    const env = {
+      MESSAGE_QUEUE: { send: jest.fn().mockResolvedValue(undefined) },
+      JOBS_QUEUE: { send: async (m: JobsQueueMessage) => void jobs.push(m) },
+      NOTIFICATIONS_DB: createSqliteD1(),
+      ENVIRONMENT: 'qa',
+      LOG_LEVEL: 'error',
+      INTERNAL_API_KEY: 'secret',
+      ERRORS_INGEST_URL: 'https://admin.api.qa.example/internal/errors',
+    } as unknown as QueueEnvironment;
+    const die = async (queue: string, id: string, body: unknown) => {
+      await worker.queue({ queue, messages: [queueMessage(id, body)] } as never, env, ctx);
+      await Promise.all(pending);
+    };
+    const sent = () => jobs.flatMap((m) => (m.type === 'event' ? [m.event.job] : []));
+    return { env, ctx, pending, posts, die, sent, jobs };
+  }
+
+  it('is a DLQ job with the message to replay, closed once it is replayed', async () => {
+    const t = setup();
+    await t.die('al-ummah-now-dlq-qa', 'q-1', videoMessage({ failureReason: 'someone@example.com refused' }));
+    expect(t.sent()).toEqual([expect.objectContaining({ id: 'dead_letter:q-1', pipeline: 'events', state: 'dlq', reason: 'gave_up', ref: { id: 'q-1' } })]);
+    expect(JSON.stringify(t.jobs)).not.toContain('someone@example.com');
+    await handleDeadLetterRequest(new Request('https://p/dlq/replay', { method: 'POST', headers: { 'X-API-Key': 'secret' }, body: JSON.stringify({ id: 'q-1' }) }), new URL('https://p/dlq/replay'), t.env, logger, t.ctx);
+    expect(t.sent()[1]).toEqual(expect.objectContaining({ id: 'dead_letter:q-1', state: 'skipped', reason: 'replayed' }));
+  });
+
+  it('takes the transcode queue’s dead letters: the video, its pipeline, and Transcode again as the retry', async () => {
+    const t = setup();
+    await t.die('al-ummah-now-transcode-dlq-qa', 'q-t', { kind: 'transcode', videoId: 'v1', jobId: 'j1', source: 'https://storage.example/secret?token=abc' });
+    await t.die('al-ummah-now-transcode-dlq-qa', 'q-a', { kind: 'audio_track', videoId: 'v2', trackId: 't1', jobId: 'j2' });
+    const rows = await listDeadLetters(t.env.NOTIFICATIONS_DB!);
+    expect(rows.map((r) => [r.source, r.type_name]).sort()).toEqual([['transcode', 'audio_track'], ['transcode', 'transcode']]);
+    expect(t.sent()).toEqual([
+      expect.objectContaining({ id: 'dead_letter:q-t', pipeline: 'media', item: { kind: 'video', id: 'v1' }, ref: { videoId: 'v1' } }),
+      expect.objectContaining({ id: 'dead_letter:q-a', pipeline: 'dub', item: { kind: 'video', id: 'v2' }, ref: {} }),
+    ]);
+    const actions = t.posts.flatMap((p) => p.events ?? []).map((e) => e.action!);
+    expect(actions[0]).toEqual(expect.objectContaining({ key: 'dlq:q-t', itemUrl: '/videos/v1', retry: { kind: 'service', service: 'api-videos', path: '/internal/media/retry', body: { videoId: 'v1' } } }));
+    expect(actions[1]).not.toHaveProperty('retry');
+    expect(JSON.stringify([t.jobs, t.posts])).not.toContain('token=abc');
+    expect(await replayDeadLetter(t.env.NOTIFICATIONS_DB!, t.env.MESSAGE_QUEUE, 'q-t')).toEqual(expect.objectContaining({ status: 'not_replayable' }));
+  });
+
+  it('leaves out a Contact us email: its own page counts it', async () => {
+    const t = setup();
+    await t.die('al-ummah-now-dlq-qa', 'q-c', { id: 'contact-ack-1', type: 'contact_mail', job: { messageId: 'cm1' } });
+    expect(t.sent()).toEqual([]);
+  });
+
+  it('reads the job tables a batch changes, and none for views and likes', () => {
+    const of = (...types: MessageType[]) => jobSourcesOf({ queue: 'al-ummah-now-videos', messages: types.map((type) => ({ body: { type } })) });
+    expect(of(MessageType.VideoView)).toEqual([]);
+    expect(of(MessageType.CaptionJob, MessageType.VideoView)).toEqual(['search']);
+    expect(of(MessageType.ModerationScan, MessageType.SocialDelivery).sort()).toEqual(['reports', 'search']);
+    expect(jobSourcesOf({ queue: 'al-ummah-now-dlq', messages: [{ body: { type: MessageType.ModerationScan } }] })).toEqual([]);
+  });
+});
+
+describe('dead letters flag the admin Errors page', () => {
+  const realFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = realFetch;
+  });
+
+  it('reports a needs-action item with a Replay action, and resolves it when replayed', async () => {
+    const posts: Array<{ url: string; key: string | null; body: { events?: Array<{ kind: string; action?: Record<string, unknown> }>; resolved?: Array<{ key: string }> } }> = [];
+    global.fetch = jest.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      posts.push({ url: String(url), key: new Headers(init?.headers).get('X-API-Key'), body: JSON.parse(String(init?.body)) });
+      return new Response(null, { status: 202 });
+    }) as typeof fetch;
+    const pending: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (p: Promise<unknown>) => void pending.push(p) };
+    const db = createSqliteD1();
+    const e = {
+      MESSAGE_QUEUE: { send: jest.fn().mockResolvedValue(undefined) },
+      NOTIFICATIONS_DB: db,
+      ENVIRONMENT: 'qa',
+      LOG_LEVEL: 'error',
+      INTERNAL_API_KEY: 'secret',
+      ERRORS_INGEST_URL: 'https://admin.api.qa.example/internal/errors',
+    } as unknown as QueueEnvironment;
+
+    await worker.queue({ queue: 'al-ummah-now-dlq-qa', messages: [queueMessage('q-9', videoMessage({ failureReason: 'D1 down' }), 4)] } as never, e, ctx);
+    await Promise.all(pending);
+    expect(posts).toHaveLength(1);
+    expect(posts[0].url).toBe('https://admin.api.qa.example/internal/errors');
+    expect(posts[0].key).toBe('secret');
+    const event = posts[0].body.events![0];
+    expect(event.kind).toBe('action');
+    expect(event.action).toEqual(
+      expect.objectContaining({
+        key: 'dlq:q-9',
+        source: 'dlq',
+        retry: { kind: 'service', service: 'processor', path: '/dlq/replay', body: { id: 'q-9' } },
+        retryLabel: 'Replay message',
+      })
+    );
+
+    const res = await handleDeadLetterRequest(
+      new Request('https://p/dlq/replay', { method: 'POST', headers: { 'X-API-Key': 'secret' }, body: JSON.stringify({ id: 'q-9' }) }),
+      new URL('https://p/dlq/replay'),
+      e,
+      logger,
+      ctx
+    );
+    expect(res.status).toBe(200);
+    await Promise.all(pending);
+    expect(posts[1].body.resolved).toEqual([{ key: 'dlq:q-9' }]);
+  });
+
+  it('flags an admin job dead letter with a link to the job, never a Replay that cannot run it', async () => {
+    const posts: Array<{ events?: Array<{ message?: string; action?: Record<string, unknown> }> }> = [];
+    global.fetch = jest.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      posts.push(JSON.parse(String(init?.body)));
+      return new Response(null, { status: 202 });
+    }) as typeof fetch;
+    const pending: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (p: Promise<unknown>) => void pending.push(p) };
+    const e = {
+      NOTIFICATIONS_DB: createSqliteD1(),
+      ENVIRONMENT: 'qa',
+      LOG_LEVEL: 'error',
+      INTERNAL_API_KEY: 'secret',
+      ERRORS_INGEST_URL: 'https://admin.api.qa.example/internal/errors',
+    } as unknown as QueueEnvironment;
+    const body = { id: 'm-job', type: MessageType.AdminJob, timestamp: 1, payload: { jobId: 'job-123' } };
+    await worker.queue({ queue: 'al-ummah-now-dlq-qa', messages: [queueMessage('q-j1', body as never, 1)] } as never, e, ctx);
+    await Promise.all(pending);
+    expect(posts).toHaveLength(1);
+    const event = posts[0].events![0];
+    expect(event.action).toEqual(expect.objectContaining({ key: 'dlq:q-j1', itemType: 'admin-job', itemId: 'job-123', itemUrl: '/jobs/job-123' }));
+    expect(event.action).not.toHaveProperty('retry');
+    // The DLQ delivery's own count (1) is not how often the job ran
+    expect(event.message).not.toMatch(/Gave up after 1 attempts/);
+  });
+
+  it('stores a Contact us mail failure without a second item (admin-api flags it with its own Retry)', async () => {
+    const fetchMock = jest.fn(async () => new Response(null, { status: 202 }));
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const pending: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (p: Promise<unknown>) => void pending.push(p) };
+    const e = {
+      NOTIFICATIONS_DB: createSqliteD1(),
+      ENVIRONMENT: 'qa',
+      LOG_LEVEL: 'error',
+      INTERNAL_API_KEY: 'secret',
+      ERRORS_INGEST_URL: 'https://admin.api.qa.example/internal/errors',
+    } as unknown as QueueEnvironment;
+    const body = { id: 'contact-ack-cm1', type: 'contact_mail', failureReason: 'refused', job: { v: 1, kind: 'ack', messageId: 'cm1' } };
+    await worker.queue({ queue: 'al-ummah-now-dlq-qa', messages: [queueMessage('q-c1', body as never, 1)] } as never, e, ctx);
+    await Promise.all(pending);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('stores a playlist-add dead letter without a second item (api-videos flags it with its own Retry)', async () => {
+    const fetchMock = jest.fn(async () => new Response(null, { status: 202 }));
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const pending: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (p: Promise<unknown>) => void pending.push(p) };
+    const db = createSqliteD1();
+    const e = {
+      NOTIFICATIONS_DB: db,
+      ENVIRONMENT: 'qa',
+      LOG_LEVEL: 'error',
+      INTERNAL_API_KEY: 'secret',
+      ERRORS_INGEST_URL: 'https://admin.api.qa.example/internal/errors',
+    } as unknown as QueueEnvironment;
+    const body = { kind: 'playlist-add', videoId: 'v1', playlistId: 'p1', loopId: 'l1' };
+    await worker.queue({ queue: 'al-ummah-now-dlq-qa', messages: [queueMessage('q-pa1', body as never, 6)] } as never, e, ctx);
+    await Promise.all(pending);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('answers only /health without the internal key', async () => {
+    const e = { ENVIRONMENT: 'qa', LOG_LEVEL: 'error', INTERNAL_API_KEY: 'secret' } as unknown as QueueEnvironment;
+    const get = async (path: string, key?: string) => (await worker.fetch(new Request(`https://p${path}`, { headers: key ? { 'X-API-Key': key } : {} }), e, { waitUntil: () => undefined })).status;
+    const post = async (path: string) => (await worker.fetch(new Request(`https://p${path}`, { method: 'POST', body: '{}' }), e, { waitUntil: () => undefined })).status;
+    for (const path of ['/', '/queue/status', '/dlq', '/anything']) {
+      expect([path, await get(path)]).toEqual([path, 401]);
+      expect([path, await get(path, 'wrong1')]).toEqual([path, 401]);
+    }
+    for (const path of ['/dlq/replay', '/internal/quran/sync', '/internal/review-alerts/x', '/internal/push-devices', '/internal/translate', '/internal/captions/claim', '/internal/search/transcript']) {
+      expect([path, await post(path)]).toEqual([path, 401]);
+    }
+    expect(await get('/queue/status', 'secret')).toBe(200);
+    expect(await get('/anything', 'secret')).toBe(404);
+    expect(await get('/health')).not.toBe(401);
+  });
+
+  it('answers a crash of the fetch handler with a reference, not the error', async () => {
+    global.fetch = jest.fn(async () => new Response(null, { status: 202 })) as typeof fetch;
+    const res = await worker.fetch(new Request('https://p/health'), null as unknown as QueueEnvironment, { waitUntil: () => undefined });
+    expect(res.status).toBe(500);
+    const body = (await res.json()) as { reference: string; error: string };
+    expect(body.reference).toMatch(/^ERR-/);
+    expect(JSON.stringify(body)).not.toMatch(/TypeError|Cannot read/);
   });
 });

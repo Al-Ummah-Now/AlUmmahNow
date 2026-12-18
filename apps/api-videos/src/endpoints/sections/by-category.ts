@@ -1,30 +1,19 @@
+import { CATEGORY_SLUG_PATTERN, findVideoCategory } from "@al-ummah/shared-types";
 import { PublicRoute, AppContext } from "../../base";
 import { isVideoPubliclyVisible } from "../../lib/visibility";
-import { Num, Str } from "chanfana";
+import { Num, Str } from "../../lib/chanfana-params";
 import { z } from "zod";
 import { VideoObject, VideoCategory } from "@al-ummah/shared-types";
 import R2Repository from "../../lib/r2Repo";
-import { IndexManager, INDEX_STALENESS_THRESHOLD } from "../../lib/indexManager";
+import { IndexManager } from "../../lib/indexManager";
 import { logger } from "../../lib/logger";
 import { emptyShelf } from "../../lib/shelf";
+import { sectionFromIndex, decodeOffset, encodeOffset } from "../../lib/sections/sectionIndex";
+import { FeedVideoFields, RailInfoSchema, feedItem, railItems, readRail } from "../../lib/ranking/sectionResponse";
+import { railLabelFields, railScope } from "../../lib/ranking/serve";
 
 const VideoResponseSchema = z.object({
-  id: z.string(),
-  title: z.string(),
-  description: z.string().optional(),
-  thumbnailUrl: z.string().optional(),
-  videoUrl: z.string().optional(),
-  channelId: z.string(),
-  channelName: z.string().optional(),
-  channelAvatarUrl: z.string().optional(),
-  dateCreated: z.string(),
-  views: z.number(),
-  likesCount: z.number(),
-  dislikesCount: z.number(),
-  commentsCount: z.number(),
-  duration: z.number().optional(),
-  category: z.nativeEnum(VideoCategory).optional(),
-  isPublic: z.boolean().optional(),
+  ...FeedVideoFields,
 });
 
 const CategoryVideosResponseSchema = z.object({
@@ -32,11 +21,12 @@ const CategoryVideosResponseSchema = z.object({
   data: z.array(VideoResponseSchema),
   cursor: z.string().optional(),
   metadata: z.object({
-    category: z.nativeEnum(VideoCategory),
+    category: z.string().regex(CATEGORY_SLUG_PATTERN),
     totalCount: z.number().optional(),
     lastUpdated: z.string(),
-    sortBy: z.enum(['recent', 'popular', 'trending']),
+    sortBy: z.enum(['top', 'recent', 'popular', 'trending']),
     fromIndex: z.boolean(),
+    rail: RailInfoSchema.optional(),
   }),
 });
 
@@ -47,7 +37,7 @@ export class CategoryVideosSection extends PublicRoute {
     description: "Get videos filtered by a specific category with various sorting options.",
     request: {
       params: z.object({
-        category: z.nativeEnum(VideoCategory).describe("Video category to filter by"),
+        category: z.string().regex(CATEGORY_SLUG_PATTERN).describe("Video category to filter by"),
       }),
       query: z.object({
         limit: Num({
@@ -57,7 +47,7 @@ export class CategoryVideosSection extends PublicRoute {
         cursor: Str({
           description: "Pagination cursor from previous response",
         }).optional(),
-        sort: z.enum(['recent', 'popular', 'trending']).optional().default('recent').describe("Sort order for videos"),
+        sort: z.enum(['top', 'recent', 'popular', 'trending']).optional().default('top').describe("Sort order: top (discovery ranking: quality, freshness, admin picks, and viewer signal as it builds), recent (new arrivals), popular, trending (this week)"),
         subCategory: Str({
           description: "Sub-category for more granular filtering (future enhancement)",
         }).optional(),
@@ -113,10 +103,10 @@ export class CategoryVideosSection extends PublicRoute {
     const data = await this.getValidatedData<typeof this.schema>();
     try {
       const { category } = data.params;
-      const { limit, cursor, sort = 'recent', subCategory } = data.query;
+      const { limit, cursor, sort = 'top', subCategory } = data.query;
 
-      // Validate category exists in enum
-      if (!Object.values(VideoCategory).includes(category)) {
+      // A category of the admin-managed list (retired ones keep their pages)
+      if (!findVideoCategory(category)) {
         return c.json(
           {
             success: false,
@@ -126,19 +116,45 @@ export class CategoryVideosSection extends PublicRoute {
         );
       }
 
+      // Ranked rails (wiki E07 "Discovery ranking"): the category's top, new and this week's trending lists
+      const rail = sort === 'recent' ? 'new' : sort === 'trending' ? 'trending:week' : 'top';
+      const ranked = await readRail(c, { rail, scope: railScope({ category }), limit, cursor });
+      if (ranked) {
+        return c.json({
+          success: true,
+          data: railItems(ranked),
+          cursor: ranked.nextCursor,
+          metadata: { category, totalCount: ranked.meta.items, lastUpdated: ranked.meta.computedAt, sortBy: sort, fromIndex: true, rail: railLabelFields(ranked.meta) },
+        });
+      }
+      // Before the first ranking run: the old index query ('top' reads as popular there)
+      const indexSort = sort === 'top' ? 'popular' : sort;
+
       // Initialize managers
       const videoBucket = c.env.videos;
       const indexManager = new IndexManager(videoBucket);
       const videoRepo = new R2Repository<VideoObject>(videoBucket);
 
-      // Try to get from category index first
+      // From the D1 search index when it is bound (SCALABILITY-AUDIT AV-15)
+      const page = await sectionFromIndex(c.env, { sort: indexSort, limit, offset: decodeOffset(cursor), category });
+      if (page) {
+        return c.json({
+          success: true,
+          data: page.videos.map(transformVideoForResponse),
+          cursor: page.nextOffset !== undefined ? encodeOffset(page.nextOffset) : undefined,
+          metadata: { category, totalCount: page.total, lastUpdated: new Date().toISOString(), sortBy: sort, fromIndex: true },
+        });
+      }
+
+      // Without it: the stored R2 index even when stale, else one page of the bucket;
+      // never a rebuild on the request path
       const categoryIndex = await indexManager.getCategoryVideosIndex(category);
       let videos: VideoObject[] = [];
       let fromIndex = false;
 
-      if (categoryIndex && !indexManager.isIndexStale(categoryIndex.lastUpdated, INDEX_STALENESS_THRESHOLD.category)) {
+      if (categoryIndex) {
         // Use index data
-        logger.info("Using category videos index", { category, indexVideos: categoryIndex.videos.length });
+        logger.debug("Using category videos index", { category, indexVideos: categoryIndex.videos.length });
         fromIndex = true;
 
         // Sort index data based on sort parameter
@@ -173,7 +189,7 @@ export class CategoryVideosSection extends PublicRoute {
             const decodedCursor = JSON.parse(atob(cursor));
             startIndex = decodedCursor.offset || 0;
           } catch (e) {
-            logger.warn("Invalid cursor provided", { cursor });
+            logger.debug("Invalid cursor provided", { cursor });
           }
         }
 
@@ -206,7 +222,7 @@ export class CategoryVideosSection extends PublicRoute {
         }
       } else {
         // Fall back to direct R2 query
-        logger.info("Category index stale or not found, using direct R2 query", { category });
+        logger.debug("Category index stale or not found, using direct R2 query", { category });
         fromIndex = false;
 
         // List videos and filter by category
@@ -214,7 +230,7 @@ export class CategoryVideosSection extends PublicRoute {
         let fetchCursor: string | undefined;
         let iterations = 0;
 
-        while (iterations < 5 && allVideos.length < 200) { // Limit iterations and results
+        while (iterations < 1) { // One page: a bounded fallback while the search index is unavailable
           const result = await videoRepo.listObjects(100, fetchCursor);
           const categoryVideos = (result.items || []).filter(v =>
             v.category === category && isVideoPubliclyVisible(v)
@@ -251,12 +267,6 @@ export class CategoryVideosSection extends PublicRoute {
         // Apply pagination
         videos = allVideos.slice(0, limit);
 
-        // Trigger index rebuild in background (fire and forget)
-        c.executionCtx.waitUntil(
-          rebuildCategoryIndex(videoBucket, category).catch(err =>
-            logger.error("Failed to rebuild category index", { error: err, category })
-          )
-        );
       }
 
       return c.json({
@@ -310,53 +320,5 @@ function calculateFullTrendingScore(video: VideoObject): number {
  * Transform video object for response
  */
 function transformVideoForResponse(video: VideoObject) {
-  return {
-    id: video.id,
-    title: video.title || '',
-    description: video.description,
-    thumbnailUrl: video.thumbnailUrl,
-    videoUrl: video.videoUrl,
-    channelId: video.channelId || '',
-    channelName: video.channelName,
-    channelAvatarUrl: video.channelAvatarUrl,
-    dateCreated: video.dateCreated || new Date().toISOString(),
-    views: video.views || 0,
-    likesCount: video.likesCount || 0,
-    dislikesCount: video.dislikesCount || 0,
-    commentsCount: video.commentsCount || 0,
-    duration: video.duration,
-    category: video.category,
-    isPublic: video.isPublic !== false,
-  };
-}
-
-/**
- * Rebuild category videos index
- */
-async function rebuildCategoryIndex(videoBucket: R2Bucket, category: string): Promise<void> {
-  logger.info("Starting category index rebuild", { category });
-
-  const indexManager = new IndexManager(videoBucket);
-  const videoRepo = new R2Repository<VideoObject>(videoBucket);
-
-  // Fetch all videos in the category
-  const categoryVideos: VideoObject[] = [];
-  let cursor: string | undefined;
-  let iterations = 0;
-
-  while (iterations < 10) { // Limit iterations
-    const result = await videoRepo.listObjects(100, cursor);
-    const filtered = (result.items || []).filter(v =>
-      v.category === category && isVideoPubliclyVisible(v)
-    );
-    categoryVideos.push(...filtered);
-
-    if (!result.cursor || categoryVideos.length >= 100) break;
-    cursor = result.cursor;
-    iterations++;
-  }
-
-  // Update the index
-  await indexManager.updateCategoryVideosIndex(categoryVideos, category);
-  logger.info("Category index rebuilt", { category, totalVideos: categoryVideos.length });
+  return feedItem(video as never);
 }

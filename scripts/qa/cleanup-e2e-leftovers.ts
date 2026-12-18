@@ -12,6 +12,17 @@
  * The selection rules live in ./e2e-leftovers.ts (unit-tested); "unsure" items are
  * reported and never deleted.
  *
+ * A run is bounded and resumes where the last one stopped (./cleanup-inventory.ts): it lists every
+ * key, reads only records the state does not have yet (by etag) until its time is up, deletes what
+ * it knows enough about, and leaves the rest for the next run. It ends red only when it got nowhere.
+ * The state is a private R2 object on QA (STATE_KEY in the admin backups bucket), written only by
+ * --apply; a dry run writes nothing at all. What a run prints or uploads has no title, name, handle,
+ * text or address: this repo is public.
+ *
+ * An object is deleted only while it is the version that was judged: its etag is compared right
+ * before the delete (R2 has no conditional delete, so a write in that last moment can still be lost).
+ * Records that are kept are changed with conditional writes only (R2Repository.updateObject).
+ *
  * How it deletes: the leftovers belong to hundreds of throwaway test accounts
  * that only a browser flow can sign in to, so instead of calling the API as each
  * owner, this runs api-videos' own delete code in-process against QA's real
@@ -39,36 +50,36 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { getPlatformProxy } from 'wrangler';
 import { parseJsonc } from '../release/jsonc.ts';
+import { assertQaTarget, DEFAULT_MIN_AGE_MS, QA_TARGET } from './e2e-leftovers.ts';
 import {
-	type Action,
-	type ChannelLike,
-	type Verdict,
-	type VideoLike,
-	accountKind,
-	applyMinAge,
-	assertQaTarget,
-	DEFAULT_MIN_AGE_MS,
-	blockChannelDeletion,
-	classifyChannel,
-	classifyHandleEntry,
-	classifyTabsConfig,
-	classifyPlaylist,
-	classifyPost,
-	classifyScheduleEntry,
-	classifySection,
-	classifyVideo,
-	junkCommentIds,
-	scheduleEntryVideoId,
-	staleProfileChannels,
-	QA_TARGET,
-} from './e2e-leftovers.ts';
+	type ChannelEntry,
+	type Inventory,
+	type InventoryItem,
+	type Listing,
+	type Outcome,
+	type Pending,
+	type State,
+	type Store,
+	buildInventory,
+	DEADLINES_MIN,
+	emptyState,
+	mapUntil,
+	parseState,
+	pendingReads,
+	prune,
+	publicItems,
+	push,
+	shorten,
+	stalled,
+	summarize,
+} from './cleanup-inventory.ts';
 import R2Repository from '../../apps/api-videos/src/lib/r2Repo';
 import { withSearchSync } from '../../apps/api-videos/src/lib/search/sync';
 import { reconcileSearchIndex } from '../../apps/api-videos/src/lib/search/backfill';
 import { reconcileOwnershipIndex } from '../../apps/api-videos/src/lib/search/ownership';
 import { removeStoredComment, type StoredComment } from '../../apps/api-videos/src/lib/comments';
 import { releaseHandle } from '../../apps/api-videos/src/lib/channelHandles';
-import { pickNewMainChannel, removeChannelContent } from '../../apps/api-videos/src/lib/channelDeletion';
+import { pickNewMainChannel, removeChannelPostsAndSections } from '../../apps/api-videos/src/lib/channelDeletion';
 
 // Run with tsx, which loads this file (and api-videos) as CommonJS
 const ROOT = resolve(__dirname, '../..');
@@ -76,10 +87,12 @@ const QA_CONFIG = join(ROOT, 'apps/api-videos/wrangler.qa.jsonc');
 /** Bindings the cleanup needs, by binding name. */
 const READ_CONCURRENCY = 8;
 /** Kept low: each call is a local proxy connection, and too many exhaust the local ports. */
-const WRITE_CONCURRENCY = 2;
-const R2_BINDINGS = ['videos', 'channels', 'playlists', 'community_posts', 'channel_sections', 'channel_tabs', 'profiles', 'SCHEDULED_VIDEOS'] as const;
+const WRITE_CONCURRENCY = 4;
+const R2_BINDINGS = ['videos', 'channels', 'playlists', 'community_posts', 'channel_sections', 'channel_tabs', 'profiles', 'SCHEDULED_VIDEOS', 'ADMIN_BACKUPS'] as const;
+/** What earlier runs read: a private object, no text in it (cleanup-inventory.ts). */
+export const STATE_KEY = 'qa-cleanup/state.json';
 
-type Env = Record<(typeof R2_BINDINGS)[number], R2Bucket> & { SEARCH_DB: D1Database };
+export type Env = Record<(typeof R2_BINDINGS)[number], R2Bucket> & { SEARCH_DB: D1Database };
 
 interface Args {
 	apply: boolean;
@@ -144,411 +157,422 @@ function writeQaProxyConfig(apiUrl: string): { path: string; dispose: () => void
 	return { path, dispose: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
-/** The remote-binding proxy now and then fails a call with "internal error"; retry those. */
-async function retry<T>(fn: () => Promise<T>, attempts = 5): Promise<T> {
+/** One call of the remote-binding proxy may take this long; a hung one must not hold the run. */
+const CALL_TIMEOUT_MS = 30_000;
+/** A delete step is several calls. */
+const WRITE_TIMEOUT_MS = 120_000;
+
+async function withTimeout<T>(fn: () => Promise<T>, ms = CALL_TIMEOUT_MS): Promise<T> {
+	let timer: NodeJS.Timeout | undefined;
+	try {
+		return await Promise.race([
+			fn(),
+			new Promise<never>((_, reject) => {
+				timer = setTimeout(() => reject(new Error(`no answer in ${Math.round(ms / 1000)} s`)), ms);
+			}),
+		]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+/** The remote-binding proxy now and then fails a call with "internal error"; retry those, not past `until`. */
+async function retry<T>(fn: () => Promise<T>, attempts = 5, until = Infinity, timeoutMs = CALL_TIMEOUT_MS, backoffMs = 1000): Promise<T> {
 	for (let i = 1; ; i++) {
 		try {
-			return await fn();
+			return await withTimeout(fn, timeoutMs);
 		} catch (error) {
-			if (i >= attempts) throw error;
-			await new Promise((r) => setTimeout(r, 500 * 2 ** i));
+			if (i >= attempts || Date.now() >= until) throw error;
+			await new Promise((r) => setTimeout(r, backoffMs * 2 ** (i - 1)));
 		}
 	}
 }
 
-async function listKeys(bucket: R2Bucket, prefix?: string): Promise<string[]> {
-	const keys: string[] = [];
+/** Bucket calls made, retries included (printed at the end of the read phase). */
+const calls = { list: 0, get: 0 };
+
+/** Every object under `prefix` (top level only with `flat`): key → etag. */
+async function listObjects(bucket: R2Bucket, until: number, options: { prefix?: string; flat?: boolean } = {}): Promise<Map<string, string>> {
+	const out = new Map<string, string>();
 	let cursor: string | undefined;
 	do {
-		const page = await retry(() => bucket.list({ prefix, cursor, limit: 1000 }));
-		keys.push(...page.objects.map((o) => o.key));
+		if (Date.now() >= until) throw new Error(`listing a bucket did not finish in ${DEADLINES_MIN.list} minutes`);
+		const page = await retry(() => (calls.list++, bucket.list({ prefix: options.prefix, cursor, limit: 1000, ...(options.flat ? { delimiter: '/' } : {}) })), 5, until);
+		for (const o of page.objects) out.set(o.key, o.etag);
 		cursor = page.truncated ? page.cursor : undefined;
 	} while (cursor);
-	return keys;
-}
-
-async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-	const out: R[] = new Array(items.length);
-	let next = 0;
-	await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
-		while (next < items.length) {
-			const i = next++;
-			out[i] = await fn(items[i]);
-		}
-	}));
 	return out;
 }
 
-async function readJson<T>(bucket: R2Bucket, key: string): Promise<T | null> {
-	const text = await retry(async () => (await bucket.get(key))?.text() ?? null);
-	if (text === null) return null;
+const only = (objects: Map<string, string>, keep: (key: string) => boolean) => new Map([...objects].filter(([key]) => keep(key)));
+
+/** An object's etag and JSON (null when it is not JSON); null when it is gone. */
+async function readObject(bucket: R2Bucket, key: string, attempts: number, until: number): Promise<{ etag: string; value: Record<string, unknown> | null } | null> {
+	const read = await retry(async () => {
+		calls.get++;
+		const object = await bucket.get(key);
+		return object ? { etag: object.etag, text: await object.text() } : null;
+	}, attempts, until);
+	if (!read) return null;
 	try {
-		return JSON.parse(text) as T;
+		return { etag: read.etag, value: JSON.parse(read.text) as Record<string, unknown> };
 	} catch {
-		return null;
+		return { etag: read.etag, value: null };
 	}
 }
 
-interface VideoRecord extends VideoLike {
-	isPublic?: boolean;
-	isDeleted?: boolean;
-	uploadStatus?: string;
-	scheduledPublishStatus?: string;
-	scheduledPublishDate?: string;
-	dateCreated?: string;
-	comments?: CommentRecord[];
+interface VideoRecord {
+	id: string;
+	comments?: StoredComment[];
 }
-type CommentRecord = StoredComment & { text?: string; dateCreated?: string };
-interface ChannelRecord extends ChannelLike {
+interface ChannelRecord {
+	id: string;
+	userId?: string;
 	handle?: string;
-	dateCreated?: string;
+	isMain?: boolean;
 	isDeleted?: boolean;
+	dateModified?: string;
 }
 interface ProfileRecord {
 	id: string;
-	email?: string;
 	channels?: string[];
 }
-interface PostRecord {
-	id: string;
-	channelId: string;
-	content?: string;
-	status?: string;
-	userId?: string;
-	createdAt?: string;
-}
 
-export interface InventoryItem {
-	kind: 'video' | 'comment' | 'channel' | 'playlist' | 'post' | 'post-comment' | 'section' | 'schedule-entry' | 'profile-ref' | 'handle' | 'tabs';
-	id: string;
-	title?: string;
-	owner?: string;
-	parent?: string;
-	action: Action;
-	reason: string;
-	detail?: Record<string, unknown>;
-}
-
-/** Owner label for the inventory: test accounts by address, anyone else only by kind. */
-function ownerLabel(email: string | undefined, userId: string | undefined): string {
-	const kind = accountKind(email);
-	if (kind === 'other') return `non-test account ${userId ?? ''}`.trim();
-	return email ?? `unknown (${userId ?? 'no user id'})`;
-}
-
-async function buildInventory(env: Env, minAgeMs: number) {
-	const now = Date.now();
-	say('[cleanup] reading QA buckets…');
-	const videoKeys = await listKeys(env.videos);
-	const channelKeys = await listKeys(env.channels);
-	const playlistKeys = await listKeys(env.playlists);
-	const postKeys = await listKeys(env.community_posts);
-	const sectionKeys = await listKeys(env.channel_sections);
-	const scheduleKeys = await listKeys(env.SCHEDULED_VIDEOS);
-	const profileKeys = await listKeys(env.profiles);
-	const handleKeys = await listKeys(env.channel_tabs, 'channel-handles/');
-	const tabKeys = await listKeys(env.channel_tabs, 'channel-tabs/');
-	const videos = (await mapLimit(videoKeys.filter((k) => !k.includes(':') && !k.includes('/')), READ_CONCURRENCY, (k) => readJson<VideoRecord>(env.videos, k)))
-		.filter((v): v is VideoRecord => !!v?.id);
-	const channels = (await mapLimit(channelKeys.filter((k) => !k.includes('/')), READ_CONCURRENCY, (k) => readJson<ChannelRecord>(env.channels, k)))
-		.filter((c): c is ChannelRecord => !!c?.id);
-	const playlists = (await mapLimit(playlistKeys.filter((k) => !k.startsWith('watch-later-')), READ_CONCURRENCY, (k) => readJson<{ id: string; title?: string; channelId?: string; userId?: string }>(env.playlists, k)))
-		.filter((p): p is { id: string; title?: string; channelId?: string; userId?: string } => !!p?.id);
-	const postObjectKeys = postKeys.filter((k) => /^posts\/[^/]+\/[^/]+\.json$/.test(k) && !k.endsWith('/index.json'));
-	const posts = (await mapLimit(postObjectKeys, READ_CONCURRENCY, (k) => readJson<PostRecord>(env.community_posts, k))).filter((p): p is PostRecord => !!p?.id);
-	const sections = await mapLimit(sectionKeys, 8, async (k) => ({ key: k, record: await readJson<{ title?: string }>(env.channel_sections, k) }));
-	const profiles = (await mapLimit(profileKeys.filter((k) => !k.includes('/')), READ_CONCURRENCY, (k) => readJson<ProfileRecord>(env.profiles, k)))
-		.filter((p): p is ProfileRecord => !!p?.id);
-	say(`[cleanup] read ${videos.length} videos, ${channels.length} channels, ${playlists.length} playlists, ${posts.length} posts, ${sections.length} sections, ${scheduleKeys.length} schedule entries, ${profiles.length} profiles`);
-
-	// Owner address of a user id: from the profile, else from one of the user's channels
-	const emailByUser = new Map<string, string>();
-	for (const p of profiles) if (p.email) emailByUser.set(p.id, p.email);
-	for (const c of channels) if (c.userId && c.email && !emailByUser.has(c.userId)) emailByUser.set(c.userId, c.email);
-	const ownerEmail = (userId: string | undefined) => (userId ? emailByUser.get(userId) : undefined);
-
-	const items: InventoryItem[] = [];
-	const videoAction = new Map<string, Action>();
-	for (const v of videos) {
-		const verdict = applyMinAge(classifyVideo(v, ownerEmail), v.dateCreated, now, minAgeMs);
-		videoAction.set(v.id, verdict.action);
-		items.push({
-			kind: 'video', id: v.id, title: v.title, owner: ownerLabel(ownerEmail(v.userId), v.userId), parent: v.channelId, ...verdict,
-			detail: { isPublic: v.isPublic ?? null, isDeleted: v.isDeleted ?? false, uploadStatus: v.uploadStatus ?? null, created: v.dateCreated ?? null },
-		});
-		if (verdict.action !== 'delete') {
-			for (const cid of junkCommentIds(v)) {
-				const c = findComment(v.comments, cid);
-				const cv = applyMinAge({ action: 'delete', reason: 'test probe comment' }, c?.dateCreated, now, minAgeMs);
-				items.push({ kind: 'comment', id: cid, title: c?.text, owner: ownerLabel(ownerEmail(c?.userId), c?.userId), parent: v.id, ...cv });
-			}
-		}
-	}
-
-	const remainingByChannel = new Map<string, Action[]>();
-	for (const v of videos) {
-		if (!v.channelId) continue;
-		remainingByChannel.set(v.channelId, [...(remainingByChannel.get(v.channelId) ?? []), videoAction.get(v.id) ?? 'keep']);
-	}
-	const channelAction = new Map<string, Action>();
-	for (const c of channels) {
-		const verdict: Verdict = blockChannelDeletion(applyMinAge(classifyChannel(c), c.dateCreated, now, minAgeMs), remainingByChannel.get(c.id) ?? []);
-		channelAction.set(c.id, verdict.action);
-		items.push({ kind: 'channel', id: c.id, title: c.name, owner: ownerLabel(c.email, c.userId), ...verdict, detail: { isMain: c.isMain ?? false, handle: c.handle ?? null } });
-	}
-	for (const p of playlists) {
-		items.push({ kind: 'playlist', id: p.id, title: p.title, owner: ownerLabel(ownerEmail(p.userId), p.userId), parent: p.channelId, ...classifyPlaylist(p, p.channelId ? channelAction.get(p.channelId) : undefined) });
-	}
-	const deletedPosts = new Set<string>();
-	for (const p of posts) {
-		const verdict = applyMinAge(classifyPost(p.content, channelAction.get(p.channelId), p.channelId), p.createdAt, now, minAgeMs);
-		if (verdict.action === 'delete') deletedPosts.add(p.id);
-		items.push({ kind: 'post', id: p.id, title: p.content?.slice(0, 120), owner: ownerLabel(ownerEmail(p.userId), p.userId), parent: p.channelId, ...verdict, detail: { status: p.status ?? null } });
-	}
-	for (const k of postKeys) {
-		const m = /^comments\/([^/]+)\//.exec(k);
-		if (m && deletedPosts.has(m[1])) items.push({ kind: 'post-comment', id: k, parent: m[1], action: 'delete', reason: 'comment object of a deleted post' });
-	}
-	for (const s of sections) {
-		const channelId = s.key.split('/')[0];
-		items.push({ kind: 'section', id: s.key, title: s.record?.title, parent: channelId, ...classifySection(s.record?.title, channelAction.get(channelId), channelId) });
-	}
-	for (const k of scheduleKeys) {
-		const vid = scheduleEntryVideoId(k);
-		const verdict = classifyScheduleEntry(k, vid ? (videoAction.get(vid) ?? 'missing') : 'keep');
-		items.push({ kind: 'schedule-entry', id: k, parent: vid ?? undefined, ...verdict });
-	}
-	const existingChannels = new Set(channels.map((c) => c.id));
-	const deletingChannels = new Set(channels.filter((c) => channelAction.get(c.id) === 'delete').map((c) => c.id));
-	for (const p of profiles) {
-		const stale = staleProfileChannels(p, existingChannels, deletingChannels);
-		if (stale.length > 0) {
-			items.push({ kind: 'profile-ref', id: p.id, owner: p.email, action: 'delete', reason: 'profile lists channels that are deleted', detail: { channels: stale } });
-		}
-	}
-	const handles = await mapLimit(handleKeys, READ_CONCURRENCY, async (k) => ({ key: k, entry: await readJson<{ channelId?: string; userId?: string; handle?: string }>(env.channel_tabs, k) }));
-	for (const h of handles) {
-		const verdict = classifyHandleEntry(h.entry, ownerEmail(h.entry?.userId), existingChannels, deletingChannels);
-		if (verdict.action !== 'keep') items.push({ kind: 'handle', id: h.key, title: h.entry?.handle, owner: ownerLabel(ownerEmail(h.entry?.userId), h.entry?.userId), parent: h.entry?.channelId, ...verdict });
-	}
-	for (const k of tabKeys) {
-		const verdict = classifyTabsConfig(k, existingChannels, deletingChannels);
-		if (verdict.action !== 'keep') items.push({ kind: 'tabs', id: k, ...verdict });
-	}
-	return { items, videos, channels, posts };
-}
-
-function findComment(list: CommentRecord[] | undefined, id: string): CommentRecord | undefined {
-	for (const c of list ?? []) {
-		if (c.id === id) return c;
-		const r = findComment(c.replies as CommentRecord[] | undefined, id);
-		if (r) return r;
-	}
-	return undefined;
-}
-
-function summarize(items: InventoryItem[]): Record<string, Record<Action, number>> {
-	const out: Record<string, Record<Action, number>> = {};
-	for (const i of items) {
-		out[i.kind] ??= { delete: 0, keep: 0, unsure: 0 };
-		out[i.kind][i.action]++;
-	}
-	return out;
-}
-
-/** content_ownership / search_* rows that point at the records marked for deletion. */
-async function indexRows(db: D1Database, items: InventoryItem[]): Promise<Record<string, number>> {
-	const ids = (kind: InventoryItem['kind']) => items.filter((i) => i.kind === kind && i.action === 'delete').map((i) => i.id);
-	const count = async (sql: string, list: string[]) => {
-		let n = 0;
-		for (let i = 0; i < list.length; i += 90) {
-			const chunk = list.slice(i, i + 90);
-			const row = await retry(() => db.prepare(sql.replace('(?)', `(${chunk.map(() => '?').join(',')})`)).bind(...chunk).first<{ n: number }>());
-			n += row?.n ?? 0;
-		}
-		return n;
-	};
+export async function listEverything(env: Env, until: number): Promise<{ listing: Listing; keys: { schedule: Map<string, string>; tabs: Map<string, string> } }> {
+	const flat = (key: string) => !key.includes('/');
+	const [videos, channels, profiles, playlists, posts, sections, schedule, handles, tabs] = await Promise.all([
+		listObjects(env.videos, until, { flat: true }),
+		listObjects(env.channels, until, { flat: true }),
+		listObjects(env.profiles, until, { flat: true }),
+		listObjects(env.playlists, until),
+		listObjects(env.community_posts, until, { prefix: 'posts/' }),
+		listObjects(env.channel_sections, until),
+		listObjects(env.SCHEDULED_VIDEOS, until),
+		listObjects(env.channel_tabs, until, { prefix: 'channel-handles/' }),
+		listObjects(env.channel_tabs, until, { prefix: 'channel-tabs/' }),
+	]);
 	return {
-		ownership_videos: await count(`SELECT count(*) AS n FROM content_ownership WHERE kind = 'video' AND id IN (?)`, ids('video')),
-		ownership_channels: await count(`SELECT count(*) AS n FROM content_ownership WHERE kind = 'channel' AND id IN (?)`, ids('channel')),
-		search_videos: await count('SELECT count(*) AS n FROM search_videos WHERE id IN (?)', ids('video')),
-		search_channels: await count('SELECT count(*) AS n FROM search_channels WHERE id IN (?)', ids('channel')),
-		search_posts: await count('SELECT count(*) AS n FROM search_posts WHERE id IN (?)', ids('post')),
+		listing: {
+			videos: only(videos, (k) => flat(k) && !k.includes(':')),
+			channels: only(channels, flat),
+			profiles: only(profiles, flat),
+			playlists: only(playlists, (k) => !k.startsWith('watch-later-')),
+			posts: only(posts, (k) => /^posts\/[^/]+\/[^/]+\.json$/.test(k) && !k.endsWith('/index.json')),
+			// `_order/<channel>` is a channel's section order, not a section
+			sections: only(sections, (k) => !k.startsWith('_order/')),
+			handles,
+		},
+		keys: { schedule, tabs },
 	};
 }
 
-async function apply(env: Env, inv: Awaited<ReturnType<typeof buildInventory>>, items: InventoryItem[]) {
-	const del = (kind: InventoryItem['kind']) => items.filter((i) => i.kind === kind && i.action === 'delete');
-	const videoRepo = new R2Repository<VideoRecord>(env.videos);
-	const failures: string[] = [];
-	// Every step is idempotent (deletes, or writes recomputed from a fresh read), so retry it
-	const guard = async (label: string, fn: () => Promise<unknown>): Promise<boolean> => {
+const BUCKET: Record<Store, Exclude<keyof Env, 'SEARCH_DB'>> = {
+	videos: 'videos', channels: 'channels', profiles: 'profiles', playlists: 'playlists', posts: 'community_posts', sections: 'channel_sections', handles: 'channel_tabs',
+};
+/** This many reads failing in a row: the connection is gone, keep what was read. */
+const MAX_READ_FAILURES = 40;
+
+/** Reads what the state does not have yet, until the deadline. */
+export async function readPending(env: Env, state: State, pending: Pending[], deadline: number) {
+	return mapUntil(pending, READ_CONCURRENCY, async ({ store, key }) => {
 		try {
-			await retry(fn);
-			return true;
+			const read = await readObject(env[BUCKET[store]], key, 3, deadline);
+			// The etag of what was read, which may be newer than the listing's
+			if (read) (state.stores[store] as Record<string, unknown>)[key] = [read.etag, shorten(store, read.value)];
+			return 'done';
+		} catch {
+			return 'failed';
+		}
+	}, { deadline, maxFailuresInRow: MAX_READ_FAILURES });
+}
+
+/** Deletes the object if it is still the version with this etag; gone already counts as done. */
+async function deleteUnchanged(bucket: R2Bucket, key: string, etag: string | undefined): Promise<Outcome> {
+	const head = await bucket.head(key);
+	if (!head) return 'done';
+	if (!etag || head.etag !== etag) return 'skipped';
+	await bucket.delete(key);
+	return 'done';
+}
+
+export interface ApplyOptions {
+	/** Nothing new starts after these */
+	channelsUntil: number;
+	until: number;
+	/** Waits for the index writes a delete queued (withSearchSync), so they are as bounded as the deletes */
+	settle: () => Promise<unknown>;
+	/** First pause between attempts (tests) */
+	backoffMs?: number;
+}
+
+export async function apply(env: Env, inv: Inventory, options: ApplyOptions) {
+	const { until } = options;
+	const del = (kind: InventoryItem['kind']) => inv.items.filter((i) => i.kind === kind && i.action === 'delete');
+	const failures: string[] = [];
+	const total = { planned: 0, done: 0, skipped: 0, left: 0 };
+	// Every step is idempotent (deletes of one version, or conditional writes recomputed from a fresh read), so retry it
+	const guard = async (label: string, fn: () => Promise<Outcome>): Promise<Outcome> => {
+		try {
+			return await retry(async () => {
+				const outcome = await fn();
+				await options.settle();
+				return outcome;
+			}, 3, until, WRITE_TIMEOUT_MS, options.backoffMs);
 		} catch (error) {
 			failures.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
-			return false;
+			return 'failed';
 		}
 	};
-	const count = (results: boolean[]) => results.filter(Boolean).length;
+	const step = async <T>(what: string, items: T[], label: (item: T) => string, fn: (item: T) => Promise<Outcome>, deadline = until): Promise<void> => {
+		const r = await mapUntil(items, WRITE_CONCURRENCY, (item) => guard(label(item), () => fn(item)), { deadline });
+		total.planned += items.length;
+		total.done += r.done;
+		total.skipped += r.skipped;
+		total.left += r.left;
+		say(`[cleanup] ${what}: ${r.done}/${items.length} done${r.skipped ? `, ${r.skipped} changed meanwhile` : ''}${r.failed ? `, ${r.failed} failed` : ''}${r.left ? `, ${r.left} left for the next run` : ''}`);
+	};
+	/** Deletes one judged version and remembers what is gone. */
+	const remove = (bucket: R2Bucket, gone: Set<string>) => async (item: InventoryItem): Promise<Outcome> => {
+		const outcome = await deleteUnchanged(bucket, item.key, item.etag);
+		if (outcome === 'done') gone.add(item.id);
+		return outcome;
+	};
+	const gone = { videos: new Set<string>(), playlists: new Set<string>(), posts: new Set<string>(), sections: new Set<string>() };
 
-	// 1. Probe comments on kept videos (CommentDelete: removeStoredComment, then one write per video)
+	// 1. Probe comments on kept videos (CommentDelete: removeStoredComment, one conditional write per video)
 	const commentsByVideo = new Map<string, string[]>();
-	for (const c of del('comment')) commentsByVideo.set(c.parent!, [...(commentsByVideo.get(c.parent!) ?? []), c.id]);
-	const commentVideosDone = count(await mapLimit([...commentsByVideo], WRITE_CONCURRENCY, ([videoId, ids]) => guard(`comments of ${videoId}`, async () => {
-		const video = await readJson<VideoRecord>(env.videos, videoId);
-		if (!video) return;
-		let comments = (video.comments ?? []) as StoredComment[];
-		for (const id of ids) comments = removeStoredComment(comments, id).comments;
-		await videoRepo.putObject(videoId, { ...video, comments });
-	})));
-	say(`[cleanup] removed the probe comments from ${commentVideosDone}/${commentsByVideo.size} video(s) (${del('comment').length} comment(s))`);
+	for (const c of del('comment')) push(commentsByVideo, c.key, c.id);
+	const videoRepo = new R2Repository<VideoRecord>(env.videos);
+	await step('videos with probe comments', [...commentsByVideo], ([key]) => `comments of ${key}`, async ([key, ids]) => {
+		await videoRepo.updateObject(key, (video) => {
+			const before = JSON.stringify(video.comments ?? []);
+			let comments = (video.comments ?? []) as StoredComment[];
+			for (const id of ids) comments = removeStoredComment(comments, id).comments;
+			if (JSON.stringify(comments) === before) return false;
+			video.comments = comments;
+			return true;
+		});
+		return 'done';
+	});
 
 	// 2. Videos (VideoBulkDelete). Their schedule entries go in step 7.
-	const videosDone = count(await mapLimit(del('video'), WRITE_CONCURRENCY, (item) => guard(`video ${item.id}`, () => videoRepo.deleteObject(item.id))));
-	say(`[cleanup] deleted ${videosDone}/${del('video').length} video record(s)`);
+	await step('video records', del('video'), (v) => `video ${v.id}`, remove(env.videos, gone.videos));
 
-	// 3. Community posts: the post object is removed outright (as removeChannelContent does; the
-	//    DeleteCommunityPost endpoint only marks it deleted, which is what left ~2,000 records
-	//    behind), its id leaves the channel post index (DeleteCommunityPost), then the comment
-	//    objects of those posts go too.
-	const postsByChannel = new Map<string, string[]>();
-	for (const p of del('post')) postsByChannel.set(p.parent!, [...(postsByChannel.get(p.parent!) ?? []), p.id]);
-	const postsDone = count(await mapLimit(del('post'), WRITE_CONCURRENCY, (p) => guard(`post ${p.id}`, () => env.community_posts.delete(`posts/${p.parent}/${p.id}.json`))));
-	type PostIndex = { postIds: string[]; lastUpdated: string };
-	const postIndexRepo = new R2Repository<PostIndex>(env.community_posts);
-	await mapLimit([...postsByChannel], WRITE_CONCURRENCY, ([channelId, ids]) => guard(`post index of ${channelId}`, async () => {
-		const gone = new Set(ids);
-		await postIndexRepo.updateObject(`posts/${channelId}/index.json`, (index) => {
-			if (!index.postIds?.some((id) => gone.has(id))) return false;
-			index.postIds = index.postIds.filter((id) => !gone.has(id));
+	// 3. Community posts: the id leaves the channel post index (DeleteCommunityPost), then the comment
+	//    objects go, then the post object itself (as removeChannelContent does; the endpoint only marks
+	//    it deleted, which is what left ~2,000 records behind).
+	const postIndexRepo = new R2Repository<{ postIds: string[]; lastUpdated: string }>(env.community_posts);
+	await step('posts', del('post'), (p) => `post ${p.id}`, async (p) => {
+		const head = await env.community_posts.head(p.key);
+		if (head && head.etag !== p.etag) return 'skipped';
+		await postIndexRepo.updateObject(`posts/${p.parent}/index.json`, (index) => {
+			if (!index.postIds?.includes(p.id)) return false;
+			index.postIds = index.postIds.filter((id) => id !== p.id);
 			index.lastUpdated = new Date().toISOString();
 			return true;
 		});
-	}));
-	const commentKeys = del('post-comment').map((c) => c.id);
-	let postCommentsDone = 0;
-	for (let i = 0; i < commentKeys.length; i += 500) {
-		const batch = commentKeys.slice(i, i + 500);
-		if (await guard(`post comments batch ${i}`, () => env.community_posts.delete(batch))) postCommentsDone += batch.length;
-	}
-	say(`[cleanup] deleted ${postsDone}/${del('post').length} post(s) and ${postCommentsDone}/${commentKeys.length} post comment object(s)`);
+		for (;;) {
+			const page = await env.community_posts.list({ prefix: `comments/${p.id}/`, limit: 1000 });
+			if (page.objects.length > 0) await env.community_posts.delete(page.objects.map((o) => o.key));
+			if (!page.truncated) break;
+		}
+		return remove(env.community_posts, gone.posts)(p);
+	});
 
-	// 4. Sections of kept channels (ChannelSectionDelete); deleted channels lose theirs in step 6
-	for (const s of del('section')) await guard(`section ${s.id}`, () => env.channel_sections.delete(s.id));
+	// 4. Sections (ChannelSectionDelete)
+	await step('sections', del('section'), (s) => `section ${s.id}`, remove(env.channel_sections, gone.sections));
 
 	// 5. Playlists (PlaylistDelete)
-	const playlistRepo = new R2Repository<unknown>(env.playlists);
-	for (const p of del('playlist')) await guard(`playlist ${p.id}`, () => playlistRepo.deleteObject(p.id));
+	await step('playlists', del('playlist'), (p) => `playlist ${p.id}`, remove(env.playlists, gone.playlists));
 
-	// 6. Channels (ChannelDelete), one owner at a time so main-channel updates never race.
-	//    The owner's profile is updated afterwards, once (step 6b).
+	// 6. Channels (ChannelDelete), one owner at a time so main-channel updates never race. A channel goes
+	//    only when all that was on it is really gone (a step above may have stopped, failed or skipped)
+	//    and nothing new is on it. The owner's profile is updated afterwards, once (step 6b).
 	const channelRepo = new R2Repository<ChannelRecord>(env.channels);
 	const profileRepo = new R2Repository<ProfileRecord>(env.profiles);
-	const deleting = new Set(del('channel').map((c) => c.id));
-	const byOwner = new Map<string, ChannelRecord[]>();
-	for (const c of inv.channels) if (c.userId) byOwner.set(c.userId, [...(byOwner.get(c.userId) ?? []), c]);
-	const owners = [...byOwner].filter(([, list]) => list.some((c) => deleting.has(c.id)));
-	let channelsDone = 0;
-	await mapLimit(owners, WRITE_CONCURRENCY, async ([, owned]) => {
-		const kept = owned.filter((c) => !deleting.has(c.id));
-		for (const channel of owned.filter((c) => deleting.has(c.id))) {
-			if (await guard(`channel ${channel.id}`, async () => {
-				if (channel.isMain && kept.length > 0) {
-					const next = pickNewMainChannel([...kept, channel] as never[], channel.id) as ChannelRecord | null;
-					if (next && !next.isMain) {
-						const fresh = await readJson<ChannelRecord>(env.channels, next.id);
-						if (fresh) await channelRepo.putObject(next.id, { ...fresh, isMain: true, dateModified: new Date().toISOString() } as ChannelRecord);
-					}
-				}
-				await channelRepo.deleteObject(channel.id);
-				await releaseHandle(env.channel_tabs, channel.handle, channel.id);
-				await env.channel_tabs.delete(`channel-tabs/${channel.id}`);
-				// The channel's videos were hard-deleted in step 2 and nothing kept points at it
-				// (blockChannelDeletion), so skip the soft-delete scan of videos and playlists
-				// (maxObjects 0) and let it remove the channel's posts and sections.
-				await removeChannelContent(env, channel.id, 0);
-			})) channelsDone++;
-		}
+	const items = new Map(del('channel').map((c) => [c.id, c]));
+	const emptied = (id: string) => {
+		const on = inv.onChannel.get(id);
+		return !on || (['videos', 'playlists', 'posts', 'sections'] as const).every((what) => on[what].every((x) => gone[what].has(x)));
+	};
+	const channelsGone = new Set<string>();
+	const byOwner = new Map<string, ChannelEntry[]>();
+	for (const c of inv.channels) push(byOwner, c.userId ?? `channel ${c.id}`, c);
+	const work = [...byOwner.values()].flatMap((owned) => {
+		// The main one last: none of the others has to become main on the way
+		const ready = owned.filter((c) => items.has(c.id) && emptied(c.id)).sort((a, b) => Number(a.isMain ?? false) - Number(b.isMain ?? false));
+		return ready.length > 0 ? [{ owned, ready }] : [];
 	});
-	say(`[cleanup] deleted ${channelsDone}/${deleting.size} channel(s)`);
+	const blockedCount = items.size - work.reduce((n, w) => n + w.ready.length, 0);
+	if (blockedCount > 0) say(`[cleanup] ${blockedCount} channel(s) wait: something on them is still there`);
+	const deleteChannel = async (channel: ChannelEntry, owned: ChannelEntry[]): Promise<Outcome> => {
+		const item = items.get(channel.id)!;
+		const stored = await env.channels.get(item.key);
+		if (stored) {
+			if (stored.etag !== item.etag) return 'skipped';
+			if (await holdsSomething(env, channel.id)) return 'skipped';
+			const record = await stored.json<ChannelRecord>();
+			if (channel.isMain) {
+				const rest = owned.filter((c) => c.id !== channel.id && !channelsGone.has(c.id));
+				// One that stays, if there is one; else one that is still there for now
+				const kept = rest.filter((c) => !items.has(c.id));
+				const next = pickNewMainChannel((kept.some((c) => !c.isDeleted) ? kept : rest).map((c) => ({ ...c, userId: c.userId ?? '' })), channel.id);
+				if (next) {
+					await channelRepo.updateObject(next.id, (fresh) => {
+						if (fresh.isMain || fresh.isDeleted || fresh.userId !== channel.userId) return false;
+						fresh.isMain = true;
+						fresh.dateModified = new Date().toISOString();
+						return true;
+					});
+				}
+			}
+			const outcome = await deleteUnchanged(env.channels, item.key, item.etag);
+			if (outcome !== 'done') return outcome;
+			// Both check for themselves that they are this channel's
+			await releaseHandle(env.channel_tabs, record.handle, channel.id);
+		}
+		await env.channel_tabs.delete(`channel-tabs/${channel.id}`);
+		// What is left of them: the post index and the section order
+		await removeChannelPostsAndSections(env, channel.id);
+		channelsGone.add(channel.id);
+		return 'done';
+	};
+	await step('owners of channels to delete', work, ({ ready }) => `channels with ${ready[0].id}`, async ({ owned, ready }) => {
+		let outcome: Outcome = 'done';
+		for (const channel of ready) {
+			if (channelsGone.has(channel.id)) continue;
+			if (Date.now() >= options.channelsUntil) break;
+			if ((await deleteChannel(channel, owned)) === 'skipped') outcome = 'skipped';
+		}
+		return outcome;
+	}, options.channelsUntil);
+	say(`[cleanup] channels: ${channelsGone.size}/${items.size} deleted`);
 
-	// 6b. Profiles of test accounts: drop the ids of deleted channels (ChannelDelete does this per channel)
-	const refsDone = count(await mapLimit(del('profile-ref'), WRITE_CONCURRENCY, (item) => guard(`profile ${item.id}`, async () => {
-		const gone = new Set((item.detail?.channels as string[]) ?? []);
-		const profile = await readJson<ProfileRecord>(env.profiles, item.id);
-		if (!profile?.channels?.some((id) => gone.has(id))) return;
-		await profileRepo.putObject(item.id, { ...profile, channels: profile.channels.filter((id) => !gone.has(id)) });
-	})));
-	say(`[cleanup] updated ${refsDone}/${del('profile-ref').length} profile(s)`);
+	// 6b. Profiles of test accounts: drop the ids of channels that are gone (ChannelDelete does this per channel)
+	const stillThere = new Set([...items.keys()].filter((id) => !channelsGone.has(id)));
+	const refs = del('profile-ref').flatMap((item) => {
+		const dead = (item.channels ?? []).filter((id) => !stillThere.has(id));
+		return dead.length > 0 ? [{ item, dead }] : [];
+	});
+	await step('profiles with dead channels', refs, ({ item }) => `profile ${item.id}`, async ({ item, dead }) => {
+		// Listed as missing: still so now?
+		const missing = new Set<string>();
+		for (const id of dead) if (channelsGone.has(id) || !(await env.channels.head(id))) missing.add(id);
+		if (missing.size === 0) return 'skipped';
+		await profileRepo.updateObject(item.key, (profile) => {
+			if (!profile.channels?.some((id) => missing.has(id))) return false;
+			profile.channels = profile.channels.filter((id) => !missing.has(id));
+			return true;
+		});
+		return 'done';
+	});
 
-	// 6c. Handles and tab configs of channels that are gone (ChannelDelete's releaseHandle and
-	//     tabs delete, for deletes that stopped half-way). Runs after step 6, so the handles of
-	//     channels deleted in this run are already released and these keys are the leftovers.
-	const deadKeys = [...del('handle'), ...del('tabs')].map((i) => i.id);
-	const deadDone = count(await mapLimit(deadKeys, WRITE_CONCURRENCY, (k) => guard(`channel-tabs ${k}`, () => env.channel_tabs.delete(k))));
-	say(`[cleanup] removed ${deadDone}/${deadKeys.length} handle / tab config object(s) of deleted channels`);
+	// 6c. Handles and tab configs of channels that were gone before this run (ChannelDelete's
+	//     releaseHandle and tabs delete, for deletes that stopped half-way). Step 6 did its own.
+	const dead = [...del('handle'), ...del('tabs')].filter((i) => !stillThere.has(i.parent ?? '') && !channelsGone.has(i.parent ?? ''));
+	await step('handles and tab configs of deleted channels', dead, (i) => `a ${i.kind} object of channel ${i.parent}`, async (i) => {
+		if (!i.parent || (await env.channels.head(i.parent))) return 'skipped';
+		return deleteUnchanged(env.channel_tabs, i.key, i.etag);
+	});
 
 	// 7. Schedule entries of deleted or missing videos
-	const entries = del('schedule-entry').map((e) => e.id);
-	let entriesDone = 0;
-	for (let i = 0; i < entries.length; i += 500) {
-		const batch = entries.slice(i, i + 500);
-		if (await guard(`schedule batch ${i}`, () => env.SCHEDULED_VIDEOS.delete(batch))) entriesDone += batch.length;
+	const entries = del('schedule-entry');
+	const planned = new Set(del('video').map((v) => v.id));
+	await step('schedule entries', entries.filter((e) => !planned.has(e.parent ?? '') || gone.videos.has(e.parent ?? '')), (e) => `schedule entry of ${e.parent}`, async (e) => {
+		if (!e.parent || (await env.videos.head(e.parent))) return 'skipped';
+		return deleteUnchanged(env.SCHEDULED_VIDEOS, e.key, e.etag);
+	});
+	return { failures, ...total };
+}
+
+/** Whether anything is on a channel now: a video or playlist of the index, a post or a section (made while this run was reading). */
+async function holdsSomething(env: Env, channelId: string): Promise<boolean> {
+	for (const kind of ['video', 'playlist']) {
+		const row = await env.SEARCH_DB.prepare('SELECT 1 AS n FROM content_ownership WHERE kind = ? AND channel_id = ? AND is_deleted = 0 LIMIT 1').bind(kind, channelId).first();
+		if (row) return true;
 	}
-	say(`[cleanup] deleted ${entriesDone}/${entries.length} schedule entries`);
-	return failures;
+	const posts = await env.community_posts.list({ prefix: `posts/${channelId}/`, limit: 2 });
+	if (posts.objects.some((o) => !o.key.endsWith('/index.json'))) return true;
+	const sections = await env.channel_sections.list({ prefix: `${channelId}/`, limit: 1 });
+	return sections.objects.length > 0;
+}
+
+async function readState(env: Env): Promise<State> {
+	try {
+		return parseState(await retry(async () => (await env.ADMIN_BACKUPS.get(STATE_KEY))?.text() ?? null, 3, Infinity, WRITE_TIMEOUT_MS));
+	} catch (error) {
+		say(`[cleanup] the state could not be read, everything is read again: ${error instanceof Error ? error.message : String(error)}`);
+		return emptyState();
+	}
 }
 
 async function main(): Promise<void> {
+	const started = Date.now();
+	const until = (minutes: number) => started + minutes * 60_000;
 	const args = parseArgs(process.argv.slice(2));
 	const config = writeQaProxyConfig(args.apiUrl);
 	const proxy = await getPlatformProxy<Env>({ configPath: config.path, remoteBindings: true });
 	const pending: Promise<unknown>[] = [];
+	const settle = () => Promise.allSettled(pending.splice(0));
 	const env = withSearchSync(proxy.env as unknown as Env, { waitUntil: (p: Promise<unknown>) => void pending.push(p) });
 	try {
-		const inv = await buildInventory(env, args.minAgeMs);
+		say('[cleanup] listing QA buckets…');
+		const { listing, keys } = await listEverything(env, until(DEADLINES_MIN.list));
+		const state = await readState(env);
+		prune(state, listing);
+		const toRead = pendingReads(state, listing);
+		for (const [store, objects] of Object.entries(listing)) say(`  ${store.padEnd(10)} ${objects.size} listed, ${objects.size - Object.keys(state.stores[store as Store]).length} to read`);
+		say(`[cleanup] listed in ${Math.round((Date.now() - started) / 1000)} s`);
+		const read = await readPending(env, state, toRead, until(DEADLINES_MIN.read));
+		if (args.apply) await retry(() => env.ADMIN_BACKUPS.put(STATE_KEY, JSON.stringify(state), { httpMetadata: { contentType: 'application/json' } }), 5, Infinity, WRITE_TIMEOUT_MS);
+		const unread = read.left + read.failed;
+		say(`[cleanup] read ${read.done}/${toRead.length} new or changed record(s)${read.failed ? `, ${read.failed} failed` : ''}${unread ? `; ${unread} left for the next run` : ''}`);
+		say(`[cleanup] R2 calls so far: ${calls.list} list, ${calls.get} get; ${Math.round((Date.now() - started) / 1000)} s`);
+
+		const inv = buildInventory(state, listing, keys, { now: Date.now(), minAgeMs: args.minAgeMs });
 		const summary = summarize(inv.items);
-		const index = await indexRows(proxy.env.SEARCH_DB, inv.items);
-		writeFileSync(args.out, JSON.stringify({ generatedAt: new Date().toISOString(), mode: args.apply ? 'apply' : 'dry-run', summary, indexRowsOfDeletedRecords: index, items: inv.items }, null, 2));
+		writeFileSync(args.out, JSON.stringify({ generatedAt: new Date().toISOString(), mode: args.apply ? 'apply' : 'dry-run', unread, summary, items: publicItems(inv.items) }, null, 2));
 		say(`[cleanup] inventory: ${args.out}`);
-		for (const [kind, counts] of Object.entries(summary)) say(`  ${kind.padEnd(15)} delete ${counts.delete}  keep ${counts.keep}  unsure ${counts.unsure}`);
-		say(`  index rows of records to delete: ${JSON.stringify(index)}`);
-		for (const u of inv.items.filter((i) => i.action === 'unsure')) say(`  unsure ${u.kind} ${u.id} ${JSON.stringify(u.title ?? '')} (${u.owner ?? ''}): ${u.reason}`);
+		for (const [kind, counts] of Object.entries(summary)) say(`  ${kind.padEnd(15)} delete ${counts.delete}  keep ${counts.keep}  unsure ${counts.unsure}  wait ${counts.wait}`);
+		for (const u of publicItems(inv.items).filter((i) => i.action === 'unsure')) say(`  unsure ${u.kind} ${u.id} (${u.owner ?? 'no owner'}): ${u.reason}`);
+		let result = { failures: [] as string[], planned: 0, done: 0, skipped: 0, left: 0 };
 		if (!args.apply) {
 			say('[cleanup] dry run: nothing changed (pass --apply to delete)');
-			return;
-		}
-		const failures = await apply(env, inv, inv.items);
-		await Promise.allSettled(pending.splice(0));
-		const after = await indexRows(proxy.env.SEARCH_DB, inv.items);
-		say(`[cleanup] index rows of deleted records left: ${JSON.stringify(after)}`);
-		if (args.reconcile) {
-			say('[cleanup] running the search and ownership reconcile passes…');
-			try {
-				say(`  search: ${JSON.stringify(await reconcileSearchIndex(proxy.env as never, { pagesPerEntity: 100 }))}`);
-				say(`  ownership: ${JSON.stringify(await reconcileOwnershipIndex(proxy.env as never, { pagesPerKind: 100 }))}`);
-			} catch (error) {
-				// The daily cron finishes the pass; a re-run of --apply --reconcile resumes it too
-				say(`  reconcile stopped: ${error instanceof Error ? error.message : String(error)}`);
-				process.exitCode = 1;
+		} else {
+			result = await apply(env, inv, { channelsUntil: until(DEADLINES_MIN.channels), until: until(DEADLINES_MIN.write), settle });
+			if (args.reconcile && Date.now() < until(DEADLINES_MIN.reconcile)) {
+				// A bounded step of the passes the daily cron finishes; each resumes where the last stopped
+				say('[cleanup] running a step of the search and ownership reconcile passes…');
+				try {
+					await withTimeout(async () => {
+						say(`  search: ${JSON.stringify(await reconcileSearchIndex(proxy.env as never, { pagesPerEntity: 2 }))}`);
+						say(`  ownership: ${JSON.stringify(await reconcileOwnershipIndex(proxy.env as never, { pagesPerKind: 2 }))}`);
+					}, until(DEADLINES_MIN.reconcile) - Date.now());
+				} catch (error) {
+					say(`  reconcile stopped, the daily cron goes on: ${error instanceof Error ? error.message : String(error)}`);
+				}
 			}
+			for (const f of result.failures) say(`  failed, the next run tries again: ${f}`);
+			if (result.left) say(`[cleanup] ${result.left} leftover(s) not reached this time`);
 		}
-		if (failures.length > 0) {
-			for (const f of failures) say(`  failed: ${f}`);
+		const stuck = stalled({ toRead: toRead.length, read: read.done, toDelete: result.planned, deleted: result.done, skipped: result.skipped });
+		if (stuck) {
+			say(`[cleanup] no progress: ${stuck}`);
 			process.exitCode = 1;
 		}
 	} finally {
-		await Promise.allSettled(pending);
-		await proxy.dispose();
+		await withTimeout(settle).catch(() => undefined);
+		await withTimeout(() => proxy.dispose()).catch(() => undefined);
 		config.dispose();
 	}
 }
 
 if (require.main === module) {
-	main().catch((error) => {
-		process.stderr.write(`[cleanup] ${error instanceof Error ? error.message : String(error)}\n`);
-		process.exit(1);
-	});
+	main()
+		.catch((error) => {
+			process.stderr.write(`[cleanup] ${error instanceof Error ? error.message : String(error)}\n`);
+			process.exitCode = 1;
+		})
+		// A call the proxy never answered would keep the process alive
+		.finally(() => process.exit());
 }

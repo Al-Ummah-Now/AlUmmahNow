@@ -7,6 +7,7 @@
  * parent (aun:v1:resize) so the widget can size the iframe.
  */
 
+import { dateTimeFormat } from '@al-ummah/shared-types';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MessageSquare, Pin, ThumbsUp } from 'lucide-react';
 import { logger } from '@/lib/logger-client';
@@ -14,6 +15,7 @@ import { readAncestorOrigins, resolvePartnerOrigin, RESIZE_TYPE } from '@/lib/em
 import type { EmbedLang } from '@/lib/embed/params';
 import { embedStrings, fill } from '@/lib/embed/strings';
 import type { EmbedComment } from '@/lib/embed/content';
+import { channelLabel } from '@/lib/channel-name';
 
 interface CommentsFrameProps {
   videoId: string;
@@ -30,7 +32,7 @@ interface RuntimeConfigWindow extends Window {
 function formatDate(iso: string, lang: EmbedLang): string {
   const date = new Date(iso);
   if (!Number.isFinite(date.getTime())) return '';
-  return new Intl.DateTimeFormat(lang === 'ar' ? 'ar' : 'en', { dateStyle: 'medium' }).format(date);
+  return dateTimeFormat(lang === 'ar' ? 'ar' : 'en', { dateStyle: 'medium' }).format(date);
 }
 
 export default function CommentsFrame({ videoId, videoTitle, lang, origin, initial }: CommentsFrameProps) {
@@ -72,6 +74,7 @@ export default function CommentsFrame({ videoId, videoTitle, lang, origin, initi
           repliesCount: Number(c.repliesCount) || 0,
           isPinned: !!c.isPinned,
           authorName: String((c.author as { displayName?: string } | undefined)?.displayName || ''),
+          authorNameLocalized: (c.author as { displayNameLocalized?: Record<string, string> } | undefined)?.displayNameLocalized,
           authorAvatar: (c.author as { avatarUrl?: string } | undefined)?.avatarUrl,
         }));
       setComments((prev) => [...prev, ...more.filter((m) => !prev.some((p) => p.id === m.id))]);
@@ -93,8 +96,8 @@ export default function CommentsFrame({ videoId, videoTitle, lang, origin, initi
       data-testid="embed-comments"
       className="bg-white p-4 text-gray-900 dark:bg-gray-900 dark:text-gray-100"
     >
-      <header className="mb-3 flex items-center justify-between gap-3">
-        <h1 className="flex items-center gap-2 text-base font-semibold">
+      <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h1 className="flex min-w-0 items-center gap-2 text-base font-semibold">
           <MessageSquare className="h-5 w-5" aria-hidden="true" />
           <span>{s.comments}</span>
           <span className="text-sm font-normal text-gray-500">({initial.total})</span>
@@ -123,7 +126,7 @@ export default function CommentsFrame({ videoId, videoTitle, lang, origin, initi
               )}
               <div className="min-w-0 flex-1">
                 <p className="flex flex-wrap items-center gap-2 text-xs text-gray-500">
-                  <span className="font-semibold text-gray-800 dark:text-gray-200">{comment.authorName}</span>
+                  <span className="font-semibold text-gray-800 dark:text-gray-200"><bdi>{channelLabel({ channelName: comment.authorName, channelNameLocalized: comment.authorNameLocalized }, lang)}</bdi></span>
                   <time dateTime={comment.dateCreated}>{formatDate(comment.dateCreated, lang)}</time>
                   {comment.isPinned && (
                     <span className="inline-flex items-center gap-1"><Pin className="h-3 w-3" aria-hidden="true" />{s.pinned}</span>
@@ -134,7 +137,7 @@ export default function CommentsFrame({ videoId, videoTitle, lang, origin, initi
                   {comment.likesCount > 0 && (
                     <span className="inline-flex items-center gap-1"><ThumbsUp className="h-3 w-3" aria-hidden="true" />{comment.likesCount}</span>
                   )}
-                  {comment.repliesCount > 0 && <span>{fill(s.replies, { count: comment.repliesCount })}</span>}
+                  {comment.repliesCount > 0 && <span>{fill(s.replies, { count: comment.repliesCount }, lang)}</span>}
                 </p>
               </div>
             </li>
@@ -146,7 +149,7 @@ export default function CommentsFrame({ videoId, videoTitle, lang, origin, initi
           type="button"
           onClick={loadMore}
           disabled={loading}
-          className="mt-4 w-full rounded border border-gray-300 py-2 text-sm hover:bg-gray-50 disabled:opacity-60 dark:border-gray-700 dark:hover:bg-gray-800"
+          className="mt-4 w-full rounded border border-gray-300 py-2 text-sm hover:bg-gray-50 aun-disabled-secondary dark:border-gray-700 dark:hover:bg-gray-800"
         >
           {s.loadMore}
         </button>

@@ -34,7 +34,7 @@ export function VideosPageClient() {
   const loadPage = useCallback(async (cursor: string | null) => {
     setLoading(true);
     setError(false);
-    logger.info('VideosPage: Fetching videos', { cursor: cursor || 'initial' });
+    logger.debug('VideosPage: Fetching videos', { cursor: cursor || 'initial' });
     try {
       const page = await fetchVideosWithPagination(cursor);
       if (!page) {
@@ -48,7 +48,7 @@ export function VideosPageClient() {
         return [...prev, ...pageVideos.filter((v) => !seen.has(v.id))];
       });
       setNextCursor(getNextVideosCursor(page));
-      logger.info('VideosPage: Videos loaded', { count: pageVideos.length });
+      logger.debug('VideosPage: Videos loaded', { count: pageVideos.length });
     } catch (err) {
       logger.error('VideosPage: Failed to fetch videos', { error: err });
       setError(true);
@@ -105,7 +105,7 @@ export function VideosPageClient() {
               type="button"
               onClick={() => loadPage(nextCursor)}
               disabled={loading}
-              className="px-4 py-2 rounded-lg bg-gray-700 hover:bg-gray-800 text-white disabled:opacity-50"
+              className="px-4 py-2 rounded-lg bg-gray-700 hover:bg-gray-800 text-white aun-disabled-primary"
             >
               {loading ? t.common.loading : t.common.loadMore || t.common.viewAll}
             </button>

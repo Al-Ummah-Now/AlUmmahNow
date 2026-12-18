@@ -1,24 +1,47 @@
+import { syncScholarRef } from './handlers/scholar-refs';
+import { applyAutoHide, isAutoHidePayload, type AutoHideEnv } from './moderation/auto-hide';
+import { warmChannelShareCards } from './handlers/share-card';
+import { notifySubscribersOfPost } from './handlers/post-notify';
 import { AlUmmahMessage, ProcessingResult, MessageType, QueueEnvironment } from './types';
 import { Logger } from '@al-ummah/logger';
 import { handleChannelSectionEvent } from './handlers/channel-section';
 import { handlePollVoteEvent } from './handlers/poll-vote';
 import { handlePostLikeEvent } from './handlers/post-like';
-import { applyModerationToSearchIndex, handleSearchIndexSync } from './handlers/search-index';
-import { recordViewRollup, recordWatchTimeRollup } from './lib/analytics-rollup';
-import { notifyLiveStream, notifyVideoProcessing, ProcessingStatus } from './lib/websocket-notify';
+import { eraseUserPostInteractions } from './lib/post-counters';
+import { applyModerationToSearchIndex, handleSearchIndexSync, refreshChannelSearchSubscribers } from './handlers/search-index';
+import { handleCategoryRelabel } from './handlers/category-relabel';
+import { retentionIncrements, viewIncrements, watchTimeIncrements } from './lib/analytics-rollup';
+import { CounterBatch, type CounterIncrement } from './lib/analytics-counters';
+import { RankViewerBatch, rankViewerRow } from './lib/discovery-viewers';
+import { notifyLiveStream, notifyVideoProcessing, ProcessingStatus, uploadResultActionUrl, uploadResultDedupeKey } from './lib/websocket-notify';
 import {
   eraseUserNotifications,
-  fanoutNotification,
+  fanoutKey,
+  fanoutNotificationPage,
+  markPushed,
+  unpushedNotification,
   insertNotification,
   isNotificationKey,
   pushStoredNotifications,
-  removeChannelSubscriber,
-  upsertChannelSubscriber,
+  reconcileChannelSubscriber,
 } from './lib/notifications-store';
+import { reminderMaySend } from './lib/live-reminders';
 import { eraseUserModerationData } from './moderation/store';
-import type { NotificationCreatePayload, NotificationFanoutPayload, PushDispatchPayload } from '@al-ummah/shared-types';
+import { eraseUserContactData } from './contact/erase';
+import { eraseUserTraces } from './erasure/user-traces';
+import { eraseArchiveSubject } from './erasure/archive-subjects';
+import { recordEraseTombstone } from './erasure/tombstones';
+import { eraseReportedOwner, storeReport } from './erasure/reports';
+import { warnArchivePutFailure, archiveTitlesEraseMessage, eraseArchiveTitlesPage, writeArchiveEntry } from './erasure/archive-titles';
+import { ARCHIVE_PRIVACY_VERSION, ARCHIVE_TITLES_VERSION, archiveSubjectKey } from '@al-ummah/shared-types';
+import type { NotificationCreatePayload, NotificationFanoutPayload, PushDispatchPayload, PushRetryDevice, ReportSubject, SocialEventPayload } from '@al-ummah/shared-types';
+import { featureGate, lineParams, PUSH_RETRY_DELAYS_SECONDS } from '@al-ummah/shared-types';
+import { socialEventMessage } from './social/consumer';
+import { publishAdminLive, isNotificationFanoutKind } from '@al-ummah/shared-types';
 import { dispatchPush, enqueuePush } from './push/dispatch';
 import { resolvePushProviders, type PushProviders } from './push/provider';
+import { shortLinkIncrements, visitIncrements } from './lib/site-visits';
+import { isValidEnvelope } from './lib/envelope';
 
 /** Tombstone replacing a user id after GDPR erasure (matches api-videos lib/privacy/user-data.ts). */
 export const DELETED_USER_ID = 'deleted-user';
@@ -28,32 +51,96 @@ export const DELETED_USER_ID = 'deleted-user';
 export class MessageProcessor {
   private logger: Logger;
 
-  /** Push providers per service; injectable for tests. */
-  private readonly pushProviders: PushProviders;
+  /** Push providers per service; injectable for tests. Otherwise resolved from the env's secrets per batch. */
+  private readonly injectedPushProviders: PushProviders | undefined;
+  private envPushProviders: PushProviders | undefined;
 
-  constructor(logger: Logger, pushProviders: PushProviders = resolvePushProviders()) {
+  /**
+   * Analytics increments of the messages processed by this instance. The queue
+   * handler creates one processor per batch and flushes once at the end
+   * (`batchCounters`), so a batch costs one D1 write transaction; otherwise
+   * each message flushes its own.
+   */
+  // A refused increment is a bug (an unknown entity type silently dropped every site counter, #1476)
+  private readonly counters = new CounterBatch((inc, reason) =>
+    this.logger.error('Analytics increment refused', { reason, entityType: inc.entityType, entityId: inc.entityId, metric: inc.metric, day: inc.day })
+  );
+  /** Unique qualified viewers for discovery ranking (lib/discovery-viewers.ts), written with the counters */
+  private readonly rankViewers = new RankViewerBatch();
+  /** Message ids whose counters/viewers are queued and must not be acked until flushCounters commits. */
+  private readonly pendingFlushMessageIds = new Set<string>();
+  private readonly batchCounters: boolean;
+
+  constructor(logger: Logger, pushProviders?: PushProviders, opts: { batchCounters?: boolean } = {}) {
     this.logger = logger;
-    this.pushProviders = pushProviders;
+    this.injectedPushProviders = pushProviders;
+    this.batchCounters = opts.batchCounters ?? false;
+  }
+
+  /** True when this message has analytics counters or viewers waiting for flushCounters(). */
+  isPendingCounterFlush(messageId: string): boolean {
+    return this.pendingFlushMessageIds.has(messageId);
+  }
+
+  private recordMessageCounters(messageId: string, increments: CounterIncrement[], messageTimestamp?: number | string): boolean {
+    if (this.counters.hasMessage(messageId)) {
+      this.pendingFlushMessageIds.add(messageId);
+      return false;
+    }
+    const added = this.counters.addForMessage(messageId, increments, messageTimestamp);
+    if (added) this.pendingFlushMessageIds.add(messageId);
+    return added;
+  }
+
+  /**
+   * Writes the queued analytics increments, per-message dedupe markers and
+   * discovery viewers in one atomic D1 batch transaction (#1921). Throws on
+   * failure so the queue handler retries the affected messages instead of
+   * acknowledging and dropping their counts.
+   */
+  async flushCounters(env: QueueEnvironment, now = Date.now()): Promise<void> {
+    const rows = this.counters.size;
+    const viewers = this.rankViewers.size;
+    if (rows === 0 && viewers === 0) {
+      this.pendingFlushMessageIds.clear();
+      return;
+    }
+    if (!env.NOTIFICATIONS_DB) {
+      this.logger.warn('NOTIFICATIONS_DB not bound; analytics increments dropped', { rows, viewers });
+      this.counters.clear();
+      this.rankViewers.clear();
+      this.pendingFlushMessageIds.clear();
+      return;
+    }
+    const extraStatements = this.rankViewers.drainStatements(env.NOTIFICATIONS_DB);
+    try {
+      await this.counters.flush(env.NOTIFICATIONS_DB, 3, { now, extraStatements });
+      this.pendingFlushMessageIds.clear();
+      this.logger.debug('Analytics counters written', { rows, viewers });
+    } catch (error) {
+      this.pendingFlushMessageIds.clear();
+      this.logger.error('Failed to write analytics counters', { rows, viewers, error });
+      throw error;
+    }
   }
 
   async processMessage(message: AlUmmahMessage, env: QueueEnvironment): Promise<ProcessingResult> {
     const startTime = Date.now();
-    this.logger.info(`Processing message ${message.id} of type ${message.type}`);
+    if (!this.validateMessage(message)) {
+      return { success: false, error: 'Invalid message structure', shouldRetry: false, processedAt: new Date().toISOString() };
+    }
 
+    this.logger.debug('Processing message', { messageId: message.id, type: message.type });
     try {
-      // Validate message structure
-      if (!this.validateMessage(message)) {
-        throw new Error('Invalid message structure');
-      }
-
-      // Save message to R2 bucket first
-      await this.saveMessageToR2(message, env);
+      // Archive the message to R2 first (MESSAGE_ARCHIVE decides which types)
+      if (Object.hasOwn(MessageType, message.type) && shouldArchiveMessage(message.type, env.MESSAGE_ARCHIVE)) await this.saveMessageToR2(message, env);
 
       // Process based on message type
       await this.processByType(message, env);
+      if (!this.batchCounters) await this.flushCounters(env);
 
       const processingTime = Date.now() - startTime;
-      this.logger.info(`Successfully processed message ${message.id} in ${processingTime}ms`);
+      this.logger.debug(`Successfully processed message ${message.id} in ${processingTime}ms`);
       
       return {
         success: true,
@@ -73,13 +160,7 @@ export class MessageProcessor {
   }
 
   private validateMessage(message: AlUmmahMessage): boolean {
-    return !!(
-      message.id &&
-      message.type !== undefined && message.type !== null &&
-      message.timestamp &&
-      message.payload &&
-      typeof message.payload === 'object'
-    );
+    return isValidEnvelope(message);
   }
 
   private async processByType(message: AlUmmahMessage, env: QueueEnvironment): Promise<void> {
@@ -97,7 +178,7 @@ export class MessageProcessor {
       case MessageType.ChannelUpdate:
       case MessageType.ChannelDelete:
       case MessageType.ChannelView:
-        await this.processChannelMessage(message);
+        await this.processChannelMessage(message, env);
         break;
 
       // Subscription messages
@@ -125,6 +206,11 @@ export class MessageProcessor {
       // Analytics: played seconds (#235)
       case MessageType.VideoWatchTime:
         await this.processVideoWatchTimeMessage(message, env);
+        break;
+
+      // Analytics: retention buckets (docs/specs/CREATOR-STUDIO.md §8.4)
+      case MessageType.VideoRetention:
+        this.processVideoRetentionMessage(message);
         break;
 
       case MessageType.VideoCreate:
@@ -178,7 +264,7 @@ export class MessageProcessor {
       case MessageType.CommunityPostCreated:
       case MessageType.CommunityPostUpdated:
       case MessageType.CommunityPostDeleted:
-        await this.processCommunityPostMessage(message);
+        await this.processCommunityPostMessage(message, env);
         break;
 
       // Post like/unlike events - handled separately for like count calculation
@@ -220,9 +306,19 @@ export class MessageProcessor {
         break;
 
       // Client-side telemetry (A/B test exposures, web vitals, player performance).
-      // Persisted by saveMessageToR2; nothing else to do.
+      // Persisted by saveMessageToR2 (kept with MESSAGE_ARCHIVE=client-analytics); nothing else to do.
       case MessageType.ClientAnalyticsEvent:
-        this.logger.info('Client analytics batch stored', {
+        // Site visits (D-SEO-9): landing pages and sources as daily site counters
+        if ((message.payload as { kind?: string }).kind === 'visit') {
+          const payload = message.payload as { events?: unknown[]; receivedAt?: string };
+          this.recordMessageCounters(message.id, visitIncrements(Array.isArray(payload.events) ? payload.events : [], String(payload.receivedAt ?? message.timestamp ?? '')), message.timestamp);
+        }
+        // Short link clicks (alummahnow.link): link type and source as daily site counters
+        if ((message.payload as { kind?: string }).kind === 'short_link') {
+          const payload = message.payload as { events?: unknown[]; receivedAt?: string };
+          this.recordMessageCounters(message.id, shortLinkIncrements(Array.isArray(payload.events) ? payload.events : [], String(payload.receivedAt ?? message.timestamp ?? '')), message.timestamp);
+        }
+        this.logger.debug('Client analytics batch stored', {
           kind: (message.payload as { kind?: string }).kind,
           eventCount: Array.isArray((message.payload as { events?: unknown[] }).events)
             ? (message.payload as { events: unknown[] }).events.length
@@ -241,9 +337,30 @@ export class MessageProcessor {
         await this.processUserDataErased(message, env);
         break;
 
+      // Account erasure, Contact us step (#616): queued by processUserDataErased
+      case MessageType.ContactDataErase:
+        await this.processContactDataErase(message, env);
+        break;
+      // Account erasure, archive titles step (#1254): one page of the archive per delivery
+      case MessageType.ArchiveTitlesErase:
+        await this.processArchiveTitlesErase(message, env);
+        break;
+
+      // Enforced AI hide of spam or a charity scam (moderation/auto-hide.ts); a throw retries, then the DLQ
+      case MessageType.ModerationAutoHide: {
+        if (!isAutoHidePayload(message.payload)) throw new Error('ModerationAutoHide message has an invalid payload');
+        await applyAutoHide(env as unknown as AutoHideEnv, message.payload, this.logger);
+        break;
+      }
+
       // Search index (Story 29.9): content written outside api-videos
       case MessageType.SearchIndexSync:
         await handleSearchIndexSync(message, env, this.logger);
+        break;
+
+      // Admin renamed a video category: its labels in the search index text
+      case MessageType.CategoryRelabel:
+        await handleCategoryRelabel(message, env, this.logger);
         break;
 
       // Channel tab events: tabs are frontend-only, there is no backend processing.
@@ -276,21 +393,21 @@ export class MessageProcessor {
     // Process profile-related actions
     switch (message.type) {
       case MessageType.ProfileCreate:
-        this.logger.info(`Profile created for user ${userId}`);
+        this.logger.debug(`Profile created for user ${userId}`);
         break;
       case MessageType.ProfileUpdate:
-        this.logger.info(`Profile updated for user ${userId}`);
+        this.logger.debug(`Profile updated for user ${userId}`);
         break;
       case MessageType.ProfileDelete:
-        this.logger.info(`Profile deleted for user ${userId}`);
+        this.logger.debug(`Profile deleted for user ${userId}`);
         break;
       case MessageType.ProfileView:
-        this.logger.info(`Profile viewed by ${userId || 'anonymous'}`);
+        this.logger.debug(`Profile viewed by ${userId || 'anonymous'}`);
         break;
     }
   }
 
-  private async processChannelMessage(message: AlUmmahMessage): Promise<void> {
+  private async processChannelMessage(message: AlUmmahMessage, env: QueueEnvironment): Promise<void> {
     this.logger.debug(`Processing channel message: ${MessageType[message.type]}`, message.payload);
 
     const { channelId, userId } = message.payload as { channelId: string; userId: string };
@@ -303,16 +420,21 @@ export class MessageProcessor {
     // Process channel-related actions
     switch (message.type) {
       case MessageType.ChannelCreate:
-        this.logger.info(`Channel ${channelId} created by user ${userId}`);
+        this.logger.debug(`Channel ${channelId} created by user ${userId}`);
         break;
-      case MessageType.ChannelUpdate:
-        this.logger.info(`Channel ${channelId} updated by user ${userId}`);
+      case MessageType.ChannelUpdate: {
+        this.logger.debug(`Channel ${channelId} updated by user ${userId}`);
+        // Its share cards are made now (a new avatar, banner or design), not by the first link-preview
+        // fetch; a failure throws, so the queue retries, then the DLQ and the admin Errors page
+        const action = (message.payload as { action?: string }).action;
+        if (action !== 'deleted' && action !== 'suspended') await warmChannelShareCards(env, channelId, this.logger);
         break;
+      }
       case MessageType.ChannelDelete:
-        this.logger.info(`Channel ${channelId} deleted by user ${userId}`);
+        this.logger.debug(`Channel ${channelId} deleted by user ${userId}`);
         break;
       case MessageType.ChannelView:
-        this.logger.info(`Channel ${channelId} viewed by ${userId || 'anonymous'}`);
+        this.logger.debug(`Channel ${channelId} viewed by ${userId || 'anonymous'}`);
         break;
     }
   }
@@ -329,22 +451,24 @@ export class MessageProcessor {
       throw new Error('Subscription message missing required fields: userId, channelId');
     }
 
-    // Subscriber index used for notification fan-out (per-channel bell lives on the row)
+    // Subscriber index used for notification fan-out (per-channel bell lives
+    // on the row). api-videos keeps it in step with the subscription in the
+    // same transaction; this re-syncs it from the stored state, so it is
+    // correct whatever order the events arrive in.
     if (env.NOTIFICATIONS_DB) {
-      if (message.type === MessageType.Subscribe) {
-        await upsertChannelSubscriber(env.NOTIFICATIONS_DB, channelId, userId);
-      } else {
-        await removeChannelSubscriber(env.NOTIFICATIONS_DB, channelId, userId);
-      }
+      await reconcileChannelSubscriber(env.NOTIFICATIONS_DB, channelId, userId, message.type === MessageType.Subscribe ? 'subscribe' : 'unsubscribe');
     }
+
+    // The search index's count (Explore, search, suggestions, channel popularity) follows the live one (#1633)
+    await refreshChannelSearchSubscribers(env, channelId, this.logger);
 
     // Process subscription actions
     switch (message.type) {
       case MessageType.Subscribe:
-        this.logger.info(`User ${userId} subscribed to channel ${channelId}`);
+        this.logger.debug(`User ${userId} subscribed to channel ${channelId}`);
         break;
       case MessageType.Unsubscribe:
-        this.logger.info(`User ${userId} unsubscribed from channel ${channelId}`);
+        this.logger.debug(`User ${userId} unsubscribed from channel ${channelId}`);
         break;
     }
   }
@@ -364,67 +488,78 @@ export class MessageProcessor {
     // Process video-related actions
     switch (message.type) {
       case MessageType.VideoCreate:
-        this.logger.info(`Video ${videoId} created by user ${actualUserId || 'unknown'}`);
+        this.logger.debug(`Video ${videoId} created by user ${actualUserId || 'unknown'}`);
         break;
       case MessageType.VideoEdit:
-        this.logger.info(`Video ${videoId} edited by user ${actualUserId || 'unknown'}`);
+        this.logger.debug(`Video ${videoId} edited by user ${actualUserId || 'unknown'}`);
         break;
       case MessageType.VideoDelete:
-        this.logger.info(`Video ${videoId} deleted by user ${actualUserId || 'unknown'}`);
+        this.logger.debug(`Video ${videoId} deleted by user ${actualUserId || 'unknown'}`);
         break;
       case MessageType.VideoView:
-        this.logger.info(`Video ${videoId} viewed by user ${actualUserId || 'anonymous'}`);
+        this.logger.debug(`Video ${videoId} viewed by user ${actualUserId || 'anonymous'}`);
         break;
       case MessageType.VideoLike:
-        this.logger.info(`Video ${videoId} liked by user ${actualUserId || 'unknown'}`);
+        this.logger.debug(`Video ${videoId} liked by user ${actualUserId || 'unknown'}`);
         break;
       case MessageType.VideoUnlike:
-        this.logger.info(`Video ${videoId} unliked by user ${actualUserId || 'unknown'}`);
+        this.logger.debug(`Video ${videoId} unliked by user ${actualUserId || 'unknown'}`);
         break;
       case MessageType.VideoDislike:
-        this.logger.info(`Video ${videoId} disliked by user ${actualUserId || 'unknown'}`);
+        // Dislikes are turned off (owner decision 2026-11-11): the API no longer
+        // sends this; one still in the queue is acknowledged and not counted.
+        // Stored dislikes stay as they are.
+        this.logger.debug(`Video ${videoId} dislike ignored: dislikes are turned off`, { userId: actualUserId });
         break;
       case MessageType.VideoUndislike:
-        this.logger.info(`Video ${videoId} undisliked by user ${actualUserId || 'unknown'}`);
+        this.logger.debug(`Video ${videoId} undisliked by user ${actualUserId || 'unknown'}`);
         break;
     }
   }
 
-  private async processVideoViewMessage(message: AlUmmahMessage, env: QueueEnvironment): Promise<void> {
+  private async processVideoViewMessage(message: AlUmmahMessage, _env: QueueEnvironment): Promise<void> {
     const payload = message.payload as { videoId?: string; searchQuery?: string };
 
     // Search telemetry is published with the VideoView type but has no videoId.
     if (!payload.videoId && payload.searchQuery !== undefined) {
-      this.logger.info('Search event recorded', { query: payload.searchQuery });
+      this.logger.debug('Search event recorded', { query: payload.searchQuery });
       return;
     }
 
     await this.processVideoMessage(message);
 
-    try {
-      const recorded = await recordViewRollup(env.MESSAGES_BUCKET, message.payload, message.timestamp);
-      if (recorded) {
-        this.logger.debug('View rollup updated', { videoId: payload.videoId });
-      }
-    } catch (error) {
-      // Rollups are derived data; never fail (and retry) the message because of them.
-      this.logger.warn('Failed to update view rollup', { videoId: payload.videoId, error });
+    const increments = viewIncrements(message.payload, message.timestamp);
+    if (increments && this.recordMessageCounters(message.id, increments, message.timestamp)) {
+      this.logger.debug('View rollup queued', { videoId: payload.videoId });
+    }
+    const viewer = rankViewerRow(message.payload, message.timestamp);
+    if (viewer) {
+      this.rankViewers.add(viewer);
+      this.pendingFlushMessageIds.add(message.id);
     }
   }
 
-  private async processVideoWatchTimeMessage(message: AlUmmahMessage, env: QueueEnvironment): Promise<void> {
+  private async processVideoWatchTimeMessage(message: AlUmmahMessage, _env: QueueEnvironment): Promise<void> {
     const payload = message.payload as { videoId?: string };
-    try {
-      const recorded = await recordWatchTimeRollup(env.MESSAGES_BUCKET, message.payload, message.timestamp);
-      if (!recorded) this.logger.warn('Invalid watch-time message ignored', { videoId: payload.videoId });
-    } catch (error) {
-      // Rollups are derived data; never fail (and retry) the message because of them.
-      this.logger.warn('Failed to update watch-time rollup', { videoId: payload.videoId, error });
+    const increments = watchTimeIncrements(message.payload, message.timestamp);
+    if (!increments) {
+      this.logger.warn('Invalid watch-time message ignored', { videoId: payload.videoId });
+      return;
     }
+    this.recordMessageCounters(message.id, increments, message.timestamp);
+  }
+
+  private processVideoRetentionMessage(message: AlUmmahMessage): void {
+    const increments = retentionIncrements(message.payload, message.timestamp);
+    if (!increments) {
+      this.logger.warn('Invalid retention message ignored', { videoId: (message.payload as { videoId?: string }).videoId });
+      return;
+    }
+    this.recordMessageCounters(message.id, increments, message.timestamp);
   }
 
   private async processUploadLifecycleMessage(message: AlUmmahMessage, env: QueueEnvironment): Promise<void> {
-    const payload = message.payload as { videoId?: string; userId?: string; title?: string; error?: string; duration?: number };
+    const payload = message.payload as { videoId?: string; userId?: string; title?: string; error?: string; duration?: number; attempt?: unknown };
     if (!payload.videoId) {
       throw new Error('Upload message missing required field: videoId');
     }
@@ -437,7 +572,7 @@ export class MessageProcessor {
       [MessageType.VideoUploadCancelled]: 'cancelled',
     };
     const status = statusByType[message.type] as ProcessingStatus;
-    this.logger.info(`Video ${payload.videoId} upload status: ${status}`, { userId: payload.userId });
+    this.logger.debug(`Video ${payload.videoId} upload status: ${status}`, { userId: payload.userId });
 
     // Terminal states are stored in the uploader's notification center first so
     // the realtime event carries the stored id (or is skipped when opted out).
@@ -447,10 +582,10 @@ export class MessageProcessor {
         notificationId: crypto.randomUUID(),
         recipientUserId: payload.userId,
         notificationKey: status === 'ready' ? 'uploadReady' : 'uploadFailed',
-        params: { videoTitle: payload.title || '' },
-        actionUrl: `/video/${payload.videoId}`,
+        params: lineParams({ videoTitle: payload.title || '' }),
+        actionUrl: uploadResultActionUrl(payload.videoId, status),
         entityId: payload.videoId,
-        dedupeKey: `upload:${status}:${payload.videoId}`,
+        dedupeKey: uploadResultDedupeKey(payload.videoId, status, payload.attempt),
       });
       notificationId = stored ? stored.id : null;
     }
@@ -475,45 +610,106 @@ export class MessageProcessor {
       this.logger.warn('NOTIFICATIONS_DB not bound; notification not stored', { key: payload.notificationKey });
       return;
     }
+    payload.params = lineParams(payload.params);
     const stored = await insertNotification(env.NOTIFICATIONS_DB, payload);
-    this.logger.info('Notification stored', {
+    // Push the row unless it was already pushed: a retry after a failure
+    // between store and push still pushes it (SCALABILITY-AUDIT PR-10)
+    const pending = await unpushedNotification(env.NOTIFICATIONS_DB, payload);
+    this.logger.debug('Notification stored', {
       userId: payload.recipientUserId,
       key: payload.notificationKey,
       stored: !!stored,
+      pending: !!pending,
     });
-    if (stored && !payload.realtimeSent) {
-      await pushStoredNotifications(env, [stored], payload);
-    }
-    if (stored) {
-      await enqueuePush(env, [stored], payload);
+    if (pending) {
+      if (!payload.realtimeSent) await pushStoredNotifications(env, [pending], payload);
+      await enqueuePush(env, [pending], payload);
+      await markPushed(env.NOTIFICATIONS_DB, [pending]);
     }
   }
 
-  /** Fan a new-video / live-started notification out to the channel's subscribers. */
+  /**
+   * Queues a SocialEvent (AUN-SOCIAL). Its own message, so planning retries on its own and never repeats the
+   * subscriber fan-out; a queue failure here fails this message, which retries (planning is idempotent).
+   */
+  private async announceToSocial(env: QueueEnvironment, payload: SocialEventPayload): Promise<void> {
+    if (!env.MESSAGE_QUEUE) {
+      this.logger.warn('MESSAGE_QUEUE not bound; social event not queued', payload as unknown as Record<string, unknown>);
+      return;
+    }
+    await env.MESSAGE_QUEUE.send(socialEventMessage(payload));
+  }
+
+  /** Fan a new-video / live-started / new-post notification out to the channel's subscribers. */
   private async processNotificationFanout(message: AlUmmahMessage, env: QueueEnvironment): Promise<void> {
     const payload = message.payload as unknown as NotificationFanoutPayload;
-    if (!payload.channelId || !payload.entityId || (payload.kind !== 'new_video' && payload.kind !== 'live_started')) {
+    if (!payload.channelId || !payload.entityId || !isNotificationFanoutKind(payload.kind)) {
       throw new Error('Notification fan-out message missing required fields: kind, channelId, entityId');
     }
     if (!env.NOTIFICATIONS_DB) {
       this.logger.warn('NOTIFICATIONS_DB not bound; fan-out skipped', { kind: payload.kind, channelId: payload.channelId });
       return;
     }
-    const rows = await fanoutNotification(env.NOTIFICATIONS_DB, payload);
+    const reminders = payload.audience === 'reminders';
+    if (reminders && !(await reminderMaySend(env, payload))) {
+      this.logger.debug('Reminder fan-out skipped', { kind: payload.kind, entityId: payload.entityId });
+      return;
+    }
+    payload.params = lineParams(payload.params);
     const data = {
-      notificationKey: payload.kind === 'live_started' ? ('liveStarted' as const) : ('newVideo' as const),
+      notificationKey: fanoutKey(payload.kind),
       params: payload.params,
       actionUrl: payload.actionUrl,
     };
-    const pushed = await pushStoredNotifications(env, rows, data);
-    await enqueuePush(env, rows, data);
-    this.logger.info('Notification fan-out finished', {
+    // Made for kids: nobody is notified, social still hears about it (wiki E20 §5.5). An unreadable switch retries, before anything went out
+    const quiet = payload.madeForKids === true && (await featureGate(env as never, 'ageRules')).on;
+    // The first page also tells social (auto-posts, webhooks): once per event, whatever the subscriber count
+    if (!payload.afterUserId && !reminders) await this.announceToSocial(env, { channelId: payload.channelId, event: payload.kind === 'live_started' ? 'live' : payload.isHighlight ? 'video' : 'short', entityId: payload.entityId });
+    if (quiet) {
+      this.logger.debug('Made for kids; subscribers not notified', { entityId: payload.entityId });
+      return;
+    }
+    // One page of subscribers per message (SCALABILITY-AUDIT PR-5): the next
+    // page is queued first, so a failure below retries only this page
+    const page = await fanoutNotificationPage(env.NOTIFICATIONS_DB, payload);
+    let nextQueued = false;
+    if (page.more && page.lastUserId) {
+      const next: NotificationFanoutPayload = { ...payload, afterUserId: page.lastUserId };
+      if (env.MESSAGE_QUEUE) {
+        await env.MESSAGE_QUEUE.send({
+          id: `${message.id}:${page.lastUserId}`,
+          type: MessageType.NotificationFanout,
+          timestamp: Date.now(),
+          payload: next as unknown as Record<string, unknown>,
+        });
+        nextQueued = true;
+      }
+    }
+    // Realtime: one batched call; push: one queue batch; then mark them pushed (PR-6, PR-7, PR-10)
+    const pushed = await pushStoredNotifications(env, page.rows, data);
+    await enqueuePush(env, page.rows, data);
+    await markPushed(env.NOTIFICATIONS_DB, page.rows);
+    // A live start then goes to those who asked to be reminded. After the subscribers, never beside them: both
+    // use the dedupe key live:<id>, and two fan-outs in flight could push the same row twice
+    if (payload.kind === 'live_started' && !reminders && !page.more) {
+      const { afterUserId: _done, ...rest } = payload;
+      const next: AlUmmahMessage = { id: `${message.id}:reminders`, type: MessageType.NotificationFanout, timestamp: Date.now(), payload: { ...rest, audience: 'reminders' } as unknown as Record<string, unknown> };
+      if (env.MESSAGE_QUEUE) await env.MESSAGE_QUEUE.send(next);
+      else await this.processNotificationFanout(next, env);
+    }
+    this.logger.debug('Notification fan-out page finished', {
       kind: payload.kind,
       channelId: payload.channelId,
       entityId: payload.entityId,
-      recipients: rows.length,
+      afterUserId: page.afterUserId,
+      recipients: page.rows.length,
       pushed,
+      nextQueued,
     });
+    if (page.more && page.lastUserId && !nextQueued) {
+      // No queue to page through: carry on in this invocation
+      await this.processNotificationFanout({ ...message, payload: { ...payload, afterUserId: page.lastUserId } as unknown as Record<string, unknown> }, env);
+    }
   }
 
   /** Deliver stored notifications to the recipients' push devices (Epic 9.4). */
@@ -526,8 +722,62 @@ export class MessageProcessor {
       this.logger.warn('NOTIFICATIONS_DB not bound; push skipped', { key: payload.notificationKey });
       return;
     }
-    const summary = await dispatchPush(env.NOTIFICATIONS_DB, payload, this.pushProviders);
-    this.logger.info('Push dispatch finished', { key: payload.notificationKey, recipients: payload.recipients.length, ...summary });
+    const providers = this.injectedPushProviders ?? (this.envPushProviders ??= resolvePushProviders(env));
+    const quietHoursEnabled = await featureGate(env, 'quietHours')
+      .then((gate) => gate.on)
+      .catch((error) => {
+        this.logger.warn('quietHours feature gate read failed; treating as off', { error: String(error) });
+        return false;
+      });
+    const { retry, retryErrors, ...summary } = await dispatchPush(env.NOTIFICATIONS_DB, payload, providers, Date.now(), { quietHoursEnabled });
+    this.logger.debug('Push dispatch finished', { key: payload.notificationKey, recipients: payload.recipients.length, attempt: payload.attempt ?? 0, retry: retry.length, ...summary });
+    if (retry.length > 0) await this.retryPush(message, payload, retry, retryErrors, env);
+  }
+
+  /**
+   * Devices that failed transiently get the push again later: a delayed PushDispatch for just
+   * those installs. When the retries run out it goes to the DLQ, which stores it and flags it on
+   * the admin Errors page with Replay (dlq/consumer.ts); a Replay starts the retries over.
+   */
+  private async retryPush(
+    message: AlUmmahMessage,
+    payload: PushDispatchPayload,
+    devices: PushRetryDevice[],
+    errors: Partial<Record<string, string>>,
+    env: QueueEnvironment,
+  ): Promise<void> {
+    const attempt = payload.attempt ?? 0;
+    const next: PushDispatchPayload = {
+      recipients: [],
+      notificationKey: payload.notificationKey,
+      ...(payload.params ? { params: payload.params } : {}),
+      ...(payload.actionUrl ? { actionUrl: payload.actionUrl } : {}),
+      devices,
+    };
+    const delaySeconds = PUSH_RETRY_DELAYS_SECONDS[attempt];
+    if (delaySeconds !== undefined && env.MESSAGE_QUEUE) {
+      await env.MESSAGE_QUEUE.send(
+        { id: `${message.id}-r${attempt + 1}`, type: MessageType.PushDispatch, timestamp: Date.now(), payload: { ...next, attempt: attempt + 1 } as unknown as Record<string, unknown> },
+        { delaySeconds },
+      );
+      return;
+    }
+    const reason = `Push not delivered to ${devices.length} device(s) after ${attempt + 1} attempt(s): ${Object.entries(errors).map(([provider, error]) => `${provider} ${error}`).join('; ')}`.slice(0, 500);
+    if (!env.DLQ) {
+      this.logger.error('[Push] Retries exhausted and no DLQ bound; push dropped', { messageId: message.id, devices: devices.length, reason });
+      return;
+    }
+    this.logger.error('[Push] Retries exhausted; sending to DLQ', { messageId: message.id, devices: devices.length, attempt });
+    // attempt 0: a Replay from the Errors page gets the full set of retries again
+    await env.DLQ.send({
+      id: `${message.id}-dlq`,
+      type: MessageType.PushDispatch,
+      timestamp: Date.now(),
+      payload: { ...next, attempt: 0 } as unknown as Record<string, unknown>,
+      retryCount: attempt + 1,
+      failureReason: reason,
+      failedAt: new Date().toISOString(),
+    } as AlUmmahMessage);
   }
 
   private async processLiveStreamMessage(message: AlUmmahMessage, env: QueueEnvironment): Promise<void> {
@@ -535,7 +785,7 @@ export class MessageProcessor {
     if (!payload.liveStreamId) {
       throw new Error('Live stream message missing required field: liveStreamId');
     }
-    this.logger.info(`Live stream ${payload.liveStreamId} event ${MessageType[message.type]}`, { status: payload.status });
+    this.logger.debug(`Live stream ${payload.liveStreamId} event ${MessageType[message.type]}`, { status: payload.status });
 
     if (message.type === MessageType.LiveStreamView) return;
 
@@ -560,25 +810,28 @@ export class MessageProcessor {
     // Process comment-related actions
     switch (message.type) {
       case MessageType.CommentCreate:
-        this.logger.info(`Comment ${commentId} created by user ${userId} on video ${videoId}`);
+        this.logger.debug(`Comment ${commentId} created by user ${userId} on video ${videoId}`);
         break;
       case MessageType.CommentEdit:
-        this.logger.info(`Comment ${commentId} edited by user ${userId} on video ${videoId}`);
+        this.logger.debug(`Comment ${commentId} edited by user ${userId} on video ${videoId}`);
         break;
       case MessageType.CommentDelete:
-        this.logger.info(`Comment ${commentId} deleted by user ${userId} on video ${videoId}`);
+        this.logger.debug(`Comment ${commentId} deleted by user ${userId} on video ${videoId}`);
         break;
       case MessageType.CommentLike:
-        this.logger.info(`Comment ${commentId} liked by user ${userId} on video ${videoId}`);
+        this.logger.debug(`Comment ${commentId} liked by user ${userId} on video ${videoId}`);
         break;
       case MessageType.CommentDislike:
-        this.logger.info(`Comment ${commentId} disliked by user ${userId} on video ${videoId}`);
+        // Comment dislikes are turned off (owner decision 2026-11-12): the API no
+        // longer sends this; one still in the queue is acknowledged and not
+        // counted. Stored dislikes stay as they are.
+        this.logger.debug(`Comment ${commentId} dislike ignored: dislikes are turned off`, { videoId, userId });
         break;
       case MessageType.CommentUnlike:
-        this.logger.info(`Comment ${commentId} unliked by user ${userId} on video ${videoId}`);
+        this.logger.debug(`Comment ${commentId} unliked by user ${userId} on video ${videoId}`);
         break;
       case MessageType.CommentUndislike:
-        this.logger.info(`Comment ${commentId} undisliked by user ${userId} on video ${videoId}`);
+        this.logger.debug(`Comment ${commentId} undisliked by user ${userId} on video ${videoId}`);
         break;
     }
   }
@@ -595,22 +848,22 @@ export class MessageProcessor {
     // Process playlist-related actions
     switch (message.type) {
       case MessageType.PlaylistCreate:
-        this.logger.info(`Playlist ${playlistId} created by user ${userId}`);
+        this.logger.debug(`Playlist ${playlistId} created by user ${userId}`);
         break;
       case MessageType.PlaylistEdit:
-        this.logger.info(`Playlist ${playlistId} edited by user ${userId}`);
+        this.logger.debug(`Playlist ${playlistId} edited by user ${userId}`);
         break;
       case MessageType.PlaylistDelete:
-        this.logger.info(`Playlist ${playlistId} deleted by user ${userId}`);
+        this.logger.debug(`Playlist ${playlistId} deleted by user ${userId}`);
         break;
       case MessageType.PlaylistAdd:
-        this.logger.info(`Video added to playlist ${playlistId} by user ${userId}`);
+        this.logger.debug(`Video added to playlist ${playlistId} by user ${userId}`);
         break;
       case MessageType.PlaylistRemove:
-        this.logger.info(`Video removed from playlist ${playlistId} by user ${userId}`);
+        this.logger.debug(`Video removed from playlist ${playlistId} by user ${userId}`);
         break;
       case MessageType.PlaylistClone:
-        this.logger.info(`Playlist ${playlistId} cloned by user ${userId}`);
+        this.logger.debug(`Playlist ${playlistId} cloned by user ${userId}`);
         break;
     }
   }
@@ -628,32 +881,21 @@ export class MessageProcessor {
 
       const key = `${year}-${month}-${day}T${hour}-${minute}-${second}.${message.id}`;
 
-      // Enhance message with human-readable type name for better queryability
-      const enhancedMessage = {
-        ...message,
-        typeName: MessageType[message.type], // Add human-readable type name (e.g., "VideoView")
-        timestampISO: new Date(message.timestamp).toISOString(), // Add ISO string for easier filtering
-      };
-
-      // Convert enhanced message to JSON string
-      const messageJson = JSON.stringify(enhancedMessage, null, 2);
-
-      // Save to R2 bucket with proper Content-Type metadata
-      await env.MESSAGES_BUCKET.put(key, messageJson, {
-        httpMetadata: {
-          contentType: 'application/json',
-        },
-        customMetadata: {
-          messageType: MessageType[message.type],
-          messageId: message.id,
-        },
-      });
+      // Human-readable type name and ISO time for queryability; person ids pseudonymised and free
+      // text dropped (#1177, lib/archive-record.ts); titles indexed under their owners so an
+      // erasure can replace them (#1254, erasure/archive-titles.ts)
+      await writeArchiveEntry(
+        env,
+        key,
+        message,
+        { typeName: MessageType[message.type], timestampISO: new Date(message.timestamp).toISOString() },
+        // privacy: listed without a read by the one-off rewrite (#1177): already pseudonymised
+        { messageType: MessageType[message.type], messageId: message.id, privacy: ARCHIVE_PRIVACY_VERSION, titles: ARCHIVE_TITLES_VERSION }
+      );
 
       this.logger.debug(`Message ${message.id} saved to R2 bucket with key: ${key}`);
     } catch (error) {
-      this.logger.error(`Failed to save message ${message.id} to R2 bucket`, error);
-      // Re-throw the error so it can be handled by the main processing logic
-      throw new Error(`R2 save failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      warnArchivePutFailure(error, message.type, this.logger);
     }
   }
 
@@ -676,30 +918,31 @@ export class MessageProcessor {
     // Log watch history events for analytics
     switch (type) {
       case 'watch_started':
-        this.logger.info(`User ${userId} started watching video ${videoId}`);
+        this.logger.debug(`User ${userId} started watching video ${videoId}`);
         break;
       case 'watch_progress':
         if (progress !== undefined && duration !== undefined && duration > 0) {
           const percentage = Math.round((progress / duration) * 100);
-          this.logger.info(`User ${userId} progress on video ${videoId}: ${percentage}% (${progress}s/${duration}s)`);
+          this.logger.debug(`User ${userId} progress on video ${videoId}: ${percentage}% (${progress}s/${duration}s)`);
         } else {
           this.logger.warn(`Watch progress event missing progress/duration fields for video ${videoId}`);
         }
         break;
       case 'watch_completed':
-        this.logger.info(`User ${userId} completed watching video ${videoId}`);
+        this.logger.debug(`User ${userId} completed watching video ${videoId}`);
         break;
       default:
         this.logger.warn(`Unknown watch history event type: ${type}`);
     }
   }
 
-  private async processCommunityPostMessage(message: AlUmmahMessage): Promise<void> {
+  private async processCommunityPostMessage(message: AlUmmahMessage, env?: QueueEnvironment): Promise<void> {
     this.logger.debug(`Processing community post message: ${MessageType[message.type]}`, message.payload);
 
-    const { postId, channelId, actor } = message.payload as {
+    const { postId, channelId, actor, skipSocial } = message.payload as {
       postId: string;
       channelId: string;
+      skipSocial?: boolean;
       actor?: { userId: string; channelId?: string };
     };
 
@@ -710,16 +953,30 @@ export class MessageProcessor {
     // Process community post actions
     switch (message.type) {
       case MessageType.CommunityPostCreated:
-        this.logger.info(`Community post ${postId} created on channel ${channelId} by actor`, { actor });
+        this.logger.debug(`Community post ${postId} created on channel ${channelId} by actor`, { actor });
+        // A new post (or a scheduled one reaching its time) is announced to social; api-videos checks it is public
+        if (env && !skipSocial) await this.announceToSocial(env, { channelId, event: 'post', entityId: postId });
         break;
       case MessageType.CommunityPostUpdated:
-        this.logger.info(`Community post ${postId} updated on channel ${channelId} by actor`, { actor });
+        this.logger.debug(`Community post ${postId} updated on channel ${channelId} by actor`, { actor });
         break;
       case MessageType.CommunityPostDeleted:
-        this.logger.info(`Community post ${postId} deleted from channel ${channelId} by actor`, { actor });
+        this.logger.debug(`Community post ${postId} deleted from channel ${channelId} by actor`, { actor });
         break;
       // CommunityPostLiked/Unliked are now handled by dedicated handlePostLikeEvent handler
       // PollVoted is now handled by dedicated handlePollVoteEvent handler
+    }
+
+    // Subscribers hear about a post that went live (handlers/post-notify.ts, Story 29.4): queues the
+    // paged fan-out; a failed read or send throws, so the queue retries (then DLQ + admin Errors)
+    if (message.type === MessageType.CommunityPostCreated && env) {
+      await notifySubscribersOfPost(env as never, channelId, postId, this.logger);
+    }
+
+    // The scholar post reference outbox (handlers/scholar-refs.ts): a retryable failure throws, so the
+    // queue retries the message; the CMS ignores channels that are not a scholar's primary channel.
+    if (env?.community_posts) {
+      await syncScholarRef(env, channelId, postId, this.logger);
     }
   }
 
@@ -741,25 +998,25 @@ export class MessageProcessor {
     // Process post comment actions
     switch (message.type) {
       case MessageType.PostCommentCreated:
-        this.logger.info(`Comment ${commentId} created on post ${postId} by actor`, { actor });
+        this.logger.debug(`Comment ${commentId} created on post ${postId} by actor`, { actor });
         break;
       case MessageType.PostCommentUpdated:
-        this.logger.info(`Comment ${commentId} updated on post ${postId} by actor`, { actor });
+        this.logger.debug(`Comment ${commentId} updated on post ${postId} by actor`, { actor });
         break;
       case MessageType.PostCommentLiked:
-        this.logger.info(`Comment ${commentId} liked on post ${postId} by actor`, { actor });
+        this.logger.debug(`Comment ${commentId} liked on post ${postId} by actor`, { actor });
         break;
       case MessageType.PostCommentUnliked:
-        this.logger.info(`Comment ${commentId} unliked on post ${postId} by actor`, { actor });
+        this.logger.debug(`Comment ${commentId} unliked on post ${postId} by actor`, { actor });
         break;
       case MessageType.PostCommentDeleted:
-        this.logger.info(`Comment ${commentId} deleted from post ${postId} by actor`, { actor });
+        this.logger.debug(`Comment ${commentId} deleted from post ${postId} by actor`, { actor });
         break;
       case MessageType.PostCommentPinned:
-        this.logger.info(`Comment ${commentId} pinned on post ${postId} by actor`, { actor });
+        this.logger.debug(`Comment ${commentId} pinned on post ${postId} by actor`, { actor });
         break;
       case MessageType.PostCommentHearted:
-        this.logger.info(`Comment ${commentId} hearted on post ${postId} by actor`, { actor });
+        this.logger.debug(`Comment ${commentId} hearted on post ${postId} by actor`, { actor });
         break;
     }
   }
@@ -774,18 +1031,90 @@ export class MessageProcessor {
     if (!userId || userId === DELETED_USER_ID) {
       throw new Error('UserDataErased message missing required field: userId');
     }
-    const result = await env.REPORTS_DB.prepare('UPDATE reports SET reporter_id = ? WHERE reporter_id = ?')
+    // Contact us messages (#616) are erased by their own queued step, so it retries and
+    // dead-letters on its own. Queued first: if a later step fails, this message is
+    // retried and queues it again, which is harmless (the step is idempotent).
+    await this.queueContactDataErase(message, userId, env);
+    // Erase tombstone (#1255) first: whatever names the person later (an error report from an open page, a
+    // report in the queue, a copy being refreshed) is refused or anonymised, and what is there now is cleared below
+    await recordEraseTombstone(env.REPORTS_DB, userId);
+    const result = await env.REPORTS_DB.prepare('UPDATE reports SET reporter_id = ?, reporter_name = NULL WHERE reporter_id = ?')
       .bind(DELETED_USER_ID, userId)
       .run();
     // AI moderation signals (Epic 28): tombstone the author, drop reviewer translations
     await eraseUserModerationData(env.REPORTS_DB, userId, DELETED_USER_ID);
+    // Invites, error rows (anonymised, kept for trends) and category suggestions (#1059)
+    const traces = await eraseUserTraces(env.REPORTS_DB, env.SEARCH_DB, userId, DELETED_USER_ID);
+    this.logger.debug('Erased user traces after user data erasure', { userId, ...traces });
+    // Their titles and channel names in the archive become placeholders (#1254): its own queued
+    // step, paged, so a large channel never runs in this delivery
+    await this.queueArchiveTitlesErase(message, userId, env);
+    // Reports about what the person made: who they were, and their words (a comment, a chat message), go
+    await eraseReportedOwner(env.REPORTS_DB, userId, DELETED_USER_ID);
+    // The archive's pseudonym secret (#1177): the user's archived events no longer lead to them
+    const archiveSubject = await eraseArchiveSubject(env.NOTIFICATIONS_DB, userId);
+    this.logger.debug('Erased the archive pseudonym secret', { userId, changed: archiveSubject });
     if (env.NOTIFICATIONS_DB) {
       await eraseUserNotifications(env.NOTIFICATIONS_DB, userId);
+      // Their community post likes and poll votes come off the counters (PR-2/3/4)
+      await eraseUserPostInteractions(env.NOTIFICATIONS_DB, userId);
     }
-    this.logger.info('Anonymised moderation reports after user data erasure', {
+    this.logger.debug('Anonymised moderation reports after user data erasure', {
       userId,
       changes: (result as { meta?: { changes?: number } })?.meta?.changes ?? 0,
     });
+  }
+
+  private async queueContactDataErase(message: AlUmmahMessage, userId: string, env: QueueEnvironment): Promise<void> {
+    const step: AlUmmahMessage = {
+      id: `${message.id}:contact`,
+      type: MessageType.ContactDataErase,
+      timestamp: new Date().toISOString(),
+      payload: { userId },
+    };
+    if (env.MESSAGE_QUEUE) {
+      await env.MESSAGE_QUEUE.send(step);
+      return;
+    }
+    // No producer binding (local dev): do the step inline
+    await this.processContactDataErase(step, env);
+  }
+
+  private async queueArchiveTitlesErase(message: AlUmmahMessage, userId: string, env: QueueEnvironment): Promise<void> {
+    if (!env.NOTIFICATIONS_DB) return;
+    const step = await archiveTitlesEraseMessage(message.id, await archiveSubjectKey(userId));
+    if (env.MESSAGE_QUEUE) {
+      await env.MESSAGE_QUEUE.send(step);
+      return;
+    }
+    // No producer binding (local dev): every page inline
+    await this.processArchiveTitlesErase(step, env);
+  }
+
+  /** One page of the erased creator's archived titles; a full page queues the next (idempotent). */
+  private async processArchiveTitlesErase(message: AlUmmahMessage, env: QueueEnvironment): Promise<void> {
+    const { subject } = message.payload as { subject?: string };
+    if (!subject) throw new Error('ArchiveTitlesErase message missing required field: subject');
+    if (!env.NOTIFICATIONS_DB) return;
+    for (;;) {
+      const page = await eraseArchiveTitlesPage(env.NOTIFICATIONS_DB, env.MESSAGES_BUCKET as never, subject);
+      this.logger.debug('Erased archived titles', { ...page });
+      if (!page.more) return;
+      if (env.MESSAGE_QUEUE) {
+        await env.MESSAGE_QUEUE.send({ ...message, timestamp: new Date().toISOString() });
+        return;
+      }
+    }
+  }
+
+  /** Deletes the erased account's Contact us messages and notes (idempotent; contact/erase.ts). */
+  private async processContactDataErase(message: AlUmmahMessage, env: QueueEnvironment): Promise<void> {
+    const { userId } = message.payload as { userId?: string };
+    if (!userId || userId === DELETED_USER_ID) {
+      throw new Error('ContactDataErase message missing required field: userId');
+    }
+    const erased = await eraseUserContactData(env.REPORTS_DB, userId);
+    this.logger.debug('Erased Contact us data after user data erasure', { userId, ...erased });
   }
 
   private async processReportMessage(message: AlUmmahMessage, env: QueueEnvironment): Promise<void> {
@@ -810,15 +1139,11 @@ export class MessageProcessor {
 
     switch (message.type) {
       case MessageType.ReportCreate:
-        const { description } = message.payload as { description?: string };
+        const { description, subject } = message.payload as { description?: string; subject?: ReportSubject };
         const createdAt = timestamp || new Date().toISOString();
+        await storeReport(env.REPORTS_DB, { id: reportId, entityType, entityId, reporterId, reason, description: description || null, createdAt, subject: subject ?? null }, DELETED_USER_ID);
 
-        await env.REPORTS_DB.prepare(`
-          INSERT OR IGNORE INTO reports (id, entity_type, entity_id, reporter_id, reason, description, status, created_at)
-          VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)
-        `).bind(reportId, entityType, entityId, reporterId, reason, description || null, createdAt).run();
-
-        this.logger.info(`Report ${reportId} saved for ${entityType} ${entityId}`, {
+        this.logger.debug(`Report ${reportId} saved for ${entityType} ${entityId}`, {
           reason,
           reporterId,
         });
@@ -851,7 +1176,7 @@ export class MessageProcessor {
           WHERE id = ?
         `).bind(finalStatus, moderatorId ?? null, action ?? null, moderatorNotes || null, resolvedAt, resolvedAt, reportId).run();
 
-        this.logger.info(`Report ${reportId} resolved by moderator ${moderatorId}`, {
+        this.logger.debug(`Report ${reportId} resolved by moderator ${moderatorId}`, {
           action,
           entityType,
           entityId,
@@ -859,6 +1184,8 @@ export class MessageProcessor {
         await applyModerationToSearchIndex({ entityType, entityId, action }, env, this.logger);
         break;
     }
+    // The admin Reports queue changed: live admin pages refetch it (docs/admin/LIVE_OPS.md). Never throws.
+    await publishAdminLive(env, 'moderation', { kind: 'changed', key: 'reports', queue: 'reports' });
   }
 
   private shouldRetry(error: unknown, retryCount: number): boolean {
@@ -884,4 +1211,14 @@ export class MessageProcessor {
     // Retry for other types of errors (network issues, temporary failures, etc.)
     return true;
   }
+}
+
+/**
+ * MESSAGE_ARCHIVE: "all" (default, also for unknown values) archives every message,
+ * "client-analytics" only ClientAnalyticsEvent (the archive is its only store), "off" none.
+ */
+export function shouldArchiveMessage(type: MessageType, mode: string | undefined): boolean {
+  if (mode === 'off') return false;
+  if (mode === 'client-analytics') return type === MessageType.ClientAnalyticsEvent;
+  return true;
 }

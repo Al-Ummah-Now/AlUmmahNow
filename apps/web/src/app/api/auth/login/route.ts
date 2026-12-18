@@ -3,8 +3,9 @@ import { getOpenAuthClient } from '@/lib/auth/openauth-client';
 import { withAuthorizeLocale } from '@/lib/auth/authorize-locale';
 import { isLocaleSupported } from '@/lib/i18n/utils';
 import { DEFAULT_LOCALE } from '@/lib/i18n/locales';
-import { RETURN_COOKIE, SILENT_COOKIE, parsePrompt, safeReturnPath } from '@/lib/auth/silent-sign-in';
-import { STATE_COOKIE, newStateNonce, stateCookieOptions, withState } from '@/lib/auth/oauth-state';
+import { parsePrompt, safeReturnPath } from '@/lib/auth/silent-sign-in';
+import { newStateNonce, oauthAttemptCookie, withState } from '@/lib/auth/oauth-state';
+import { isLocalHostHeader } from '@/lib/security/safe-input';
 
 /**
  * GET /api/auth/login?prompt=none|login&return=/en/watch/...&locale=en
@@ -24,21 +25,23 @@ export async function GET(req: NextRequest) {
   const returnPath = safeReturnPath(url.searchParams.get('return'));
 
   const host = req.headers.get('host') ?? url.host;
-  const protocol = host.includes('localhost') ? 'http' : 'https';
-  const { url: authorizeUrl } = await getOpenAuthClient().authorize(`${protocol}://${host}/api/callback`, 'code');
-  // Bind the callback to this browser (login CSRF)
-  const nonce = newStateNonce();
+  const protocol = isLocalHostHeader(host) ? 'http' : 'https';
+  const { url: authorizeUrl, challenge } = await getOpenAuthClient().authorize(`${protocol}://${host}/api/callback`, 'code', { pkce: true });
+  // Bind the callback to this browser (login CSRF). restart=1: the callback found no attempt and
+  // started over (#2200); the marked nonce stops it from restarting a second time
+  const nonce = newStateNonce(url.searchParams.get('restart') === '1');
   const target = new URL(withAuthorizeLocale(withState(authorizeUrl, nonce), locale));
   if (prompt) target.searchParams.set('prompt', prompt);
 
   const response = NextResponse.redirect(target.toString(), 302);
-  const cookie = { httpOnly: true, sameSite: 'lax' as const, secure: protocol === 'https', path: '/', maxAge: 600 };
-  response.cookies.set('auth_locale', locale, cookie);
-  response.cookies.set(STATE_COOKIE, nonce, stateCookieOptions(protocol === 'https'));
-  if (returnPath) response.cookies.set(RETURN_COOKIE, returnPath, cookie);
-  else response.cookies.delete(RETURN_COOKIE);
-  if (prompt === 'none') response.cookies.set(SILENT_COOKIE, '1', cookie);
-  else response.cookies.delete(SILENT_COOKIE);
+  const attempt = oauthAttemptCookie(nonce, {
+    callback: 'sign-in',
+    locale,
+    returnPath,
+    silent: prompt === 'none',
+    verifier: challenge?.verifier,
+  }, protocol === 'https');
+  response.cookies.set(attempt.name, attempt.value, attempt.options);
   response.headers.set('Cache-Control', 'no-store');
   return response;
 }

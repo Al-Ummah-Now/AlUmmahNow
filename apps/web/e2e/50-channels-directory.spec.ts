@@ -1,29 +1,54 @@
 import { test, expect } from './fixtures';
-import type { Locator, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { ANONYMOUS_STATE, AUTH_STATE } from './test-utils/auth-state';
-import { apiGet, channelsOf, findQaLecturesChannel, expectRtl, clickUntil, fillStable } from './test-utils/channel-content';
+import { apiGet, channelsOf, expectRtl, clickUntil, fillStable, type PublicChannel } from './test-utils/channel-content';
+import { ns, useOwnData as ownData } from './release/builders';
 
 /**
  * Channel directory (/[locale]/channels) and the "Create channel" dialog of
  * the profile page's channel management section.
  *
- * Read-only against QA except the dialog, which is only validated and
- * cancelled here (channel creation itself is covered by 09-channel-switching,
- * which deletes what it creates).
+ * The directory gets its own content: in beforeAll a new creator (the Unlimited tier, so it may
+ * own more channels than a page holds) makes PAGE_SIZE + 1 channels, so there is always a second
+ * page; afterAll deletes them. The dialog is only validated and cancelled here (channel creation
+ * itself is covered by 09-channel-switching, which deletes what it creates).
  */
 
 const PAGE_SIZE = 24;
+// One worker runs this file's tests in order, so its own data (beforeAll) is made once
+test.describe.configure({ mode: 'default' });
 
-/** Clicks "Load More" page by page until `target` is rendered (or there are no more pages) */
-async function loadUntilPresent(page: Page, target: Locator, loadMoreName: RegExp) {
-  const tiles = page.getByTestId('channel-tile');
-  const loadMore = page.getByRole('button', { name: loadMoreName });
-  for (let i = 0; i < 20 && (await target.count()) === 0; i++) {
-    if (!(await loadMore.isVisible())) break;
-    const before = await tiles.count();
-    await loadMore.click();
-    await expect.poll(() => tiles.count()).toBeGreaterThan(before);
+const data = ownData(test as never);
+
+test.beforeAll(async ({ browser }) => {
+  test.setTimeout(240_000);
+  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  try {
+    const owner = await data.createUser(await context.newPage(), 'directory');
+    // The Unlimited tier (the Creator tier owns at most 3 channels); the builders undo it
+    await data.grantCreator(owner, 'unlimited');
+    for (let i = 0; i <= PAGE_SIZE; i++) await data.createChannel(owner, { name: `E2E directory ${ns()} ${i}`, isMain: i === 0 });
+  } finally {
+    await context.close();
   }
+});
+
+/**
+ * The directory lists GET /api/channels?scope=all page by page, newest first.
+ * QA holds thousands of channels (every E2E sign-up adds some), so a given
+ * seed channel can be dozens of pages in: the first page is compared with the
+ * same API page instead, each tile named in the page's language
+ * (nameLocalized[locale], else the name). Retried with a reload, as parallel
+ * runs create channels between the API read and the page load.
+ */
+async function expectFirstPageMatchesApi(page: Page, locale: 'en' | 'ar') {
+  await expect(async () => {
+    await openDirectory(page, locale);
+    const shown = await page.getByTestId('channel-tile').getByRole('heading').allInnerTexts();
+    const api = await apiGet<{ data: PublicChannel[] }>(`/api/channels?limit=${PAGE_SIZE}&scope=all`);
+    const expected = api.data.map((c) => c.nameLocalized?.[locale] || c.name);
+    expect(shown.map((n) => n.trim())).toEqual(expected.map((n) => n.trim()));
+  }).toPass({ timeout: 90000 });
 }
 
 async function openDirectory(page: Page, locale: 'en' | 'ar') {
@@ -35,7 +60,6 @@ test.describe('Channels directory', () => {
   test.use({ storageState: ANONYMOUS_STATE });
 
   test('CHL-001 lists public channels as tiles linking to channel pages (en)', async ({ page }) => {
-    const lectures = await findQaLecturesChannel();
     await openDirectory(page, 'en');
 
     await expect(page).toHaveTitle(/Channels/);
@@ -54,16 +78,13 @@ test.describe('Channels directory', () => {
     await expect(tiles.first()).toContainText(/subscriber/i);
     await expect(tiles.first()).toContainText(/video/i);
 
-    // The seed channel is reachable (it may be on a later page)
-    const tile = page.getByTestId('channel-tile').filter({ has: page.getByRole('heading', { name: lectures.name, exact: true }) });
-    await loadUntilPresent(page, tile, /^Load More$/);
-    await expect(tile).toBeVisible();
-    await expect(tile.getByRole('heading')).toHaveText(lectures.name);
+    // The tiles are the directory's first page, in order, with English names
+    await expectFirstPageMatchesApi(page, 'en');
   });
 
   test('CHL-002 "Load More" appends the next page without duplicates', async ({ page }) => {
     const apiPage = await apiGet<{ cursor?: string; data: Array<{ id: string }> }>(`/api/channels?limit=${PAGE_SIZE}`);
-    test.skip(!apiPage.cursor, 'QA has a single page of channels; pagination cannot be exercised');
+    expect(apiPage.cursor, 'beforeAll made more channels than a page holds').toBeTruthy();
 
     await openDirectory(page, 'en');
     const tiles = page.getByTestId('channel-tile');
@@ -92,7 +113,6 @@ test.describe('Channels directory', () => {
   });
 
   test('CHL-004 Arabic directory is RTL with Arabic copy and localized names', async ({ page }) => {
-    const lectures = await findQaLecturesChannel();
     await openDirectory(page, 'ar');
     await expectRtl(page);
 
@@ -103,11 +123,8 @@ test.describe('Channels directory', () => {
       expect(href).toMatch(/^\/ar\/(channels\/|@)/);
     }
 
-    const arName = lectures.nameLocalized?.ar ?? lectures.name;
-    const tile = page.getByTestId('channel-tile').filter({ has: page.getByRole('heading', { name: arName, exact: true }) });
-    await loadUntilPresent(page, tile, /^تحميل المزيد/);
-    // The seed channel has an Arabic name, which the Arabic directory shows
-    await expect(tile.getByRole('heading')).toHaveText(lectures.nameLocalized?.ar ?? lectures.name);
+    // Channels with an Arabic name show it in the Arabic directory
+    await expectFirstPageMatchesApi(page, 'ar');
   });
 
   test.describe('dark theme', () => {
@@ -132,9 +149,9 @@ test.describe('Create channel dialog (profile)', () => {
     await page.goto(`/${locale}/profile`);
     const section = page.locator('section#channels');
     await expect(section).toBeVisible();
-    // The user's channel is listed, so the header "Create Channel" button is shown
+    // The user's channel is listed, so the header "Create channel" button is shown
     await expect(section.getByText(channelsOf('single').main.name).first()).toBeVisible();
-    const open = section.getByRole('button', { name: locale === 'ar' ? 'إنشاء قناة' : 'Create Channel', exact: true });
+    const open = section.getByRole('button', { name: locale === 'ar' ? 'إنشاء قناة' : 'Create channel', exact: true });
     const dialog = page.getByRole('dialog');
     await clickUntil(open, async () => expect(dialog).toBeVisible({ timeout: 3000 }));
     return dialog;
@@ -148,14 +165,14 @@ test.describe('Create channel dialog (profile)', () => {
     await expect(dialog.getByRole('heading', { name: 'Create New Channel' })).toBeVisible();
 
     // Empty name
-    await dialog.getByRole('button', { name: 'Create Channel', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Create channel', exact: true }).click();
     await expect(dialog.getByTestId('create-channel-name-error')).toHaveText('Channel name is required');
 
     // Too short
     const name = dialog.getByLabel(/Channel Name/);
     await fillStable(name, 'ab');
     await expect(dialog.getByTestId('create-channel-name-error')).toHaveCount(0); // typing clears the error
-    await dialog.getByRole('button', { name: 'Create Channel', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Create channel', exact: true }).click();
     await expect(dialog.getByTestId('create-channel-name-error')).toHaveText('Channel name must be at least 3 characters');
 
     // Description counter
@@ -175,18 +192,21 @@ test.describe('Create channel dialog (profile)', () => {
     expect(after.data.filter((c) => c.userId === channelsOf('single').userId).length).toBe(ownedBefore);
   });
 
-  test('CHL-011 Arabic dialog is RTL and surfaces the English-name error', async ({ page }) => {
+  test('CHL-011 Arabic dialog is RTL; the name is needed in one language only', async ({ page }) => {
     const dialog = await openDialog(page, 'ar');
     await expect(dialog).toHaveAttribute('dir', 'rtl');
     await expect(dialog.getByRole('heading', { name: 'إنشاء قناة جديدة' })).toBeVisible();
 
-    // Arabic users start on the Arabic name tab; only the Arabic name is filled
-    await fillStable(dialog.getByPlaceholder('اسم القناة بالعربية'), 'قناة تجريبية');
+    // Nothing filled: the error shows on the Arabic tab the user is on
     await dialog.getByRole('button', { name: 'إنشاء القناة' }).click();
-
-    // The English name is required: the dialog switches to it and shows the error
     await expect(dialog.getByTestId('create-channel-name-error')).toHaveText('اسم القناة مطلوب');
-    await expect(dialog.getByPlaceholder('Channel name in English')).toBeVisible();
+    await expect(dialog.getByPlaceholder('اسم القناة بالعربية')).toBeVisible();
+
+    // An Arabic name alone is enough (user content, 2026-11-19 prod report): typing clears
+    // the error and the dialog never sends the user to the English tab
+    await fillStable(dialog.getByPlaceholder('اسم القناة بالعربية'), 'قناة تجريبية');
+    await expect(dialog.getByTestId('create-channel-name-error')).toHaveCount(0);
+    await expect(dialog.getByPlaceholder('Channel name in English')).toHaveCount(0);
 
     await dialog.getByRole('button', { name: 'إلغاء' }).click();
     await expect(dialog).toBeHidden();

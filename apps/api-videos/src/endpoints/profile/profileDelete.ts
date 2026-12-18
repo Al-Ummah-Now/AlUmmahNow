@@ -1,4 +1,7 @@
-import { Bool } from "chanfana";
+import { releaseUserHandle } from "../../lib/userHandles";
+import { removeCollectionsFor } from "../../lib/channelCollection";
+import { inBackground } from "../../lib/websocket-notify";
+import { Bool } from "../../lib/chanfana-params";
 import R2Repository from "../../lib/r2Repo";
 import { Profile as BusinessProfile, ResponseError } from "../../lib/types";
 import { z } from "zod";
@@ -47,7 +50,12 @@ export class ProfileDelete extends AuthenticatedRoute {
 		const bucket = c.env.profiles;
 		type ProfileType = z.infer<typeof BusinessProfile>;
 		const repository = new R2Repository<ProfileType>(bucket);
+		const profile = await repository.getObject(userId);
 		await repository.deleteObject(userId);
+		// Its @handle (public profile) is free again
+		if (profile?.handle) await releaseUserHandle(c.env.channel_tabs, profile.handle, userId);
+		// The profile is gone for good: so is the user's Bunny collection (lib/channelCollection.ts)
+		if (profile) inBackground(c, 'user-collection-remove', () => removeCollectionsFor(c.env as never, userId, profile as never));
 
 		// Send queue message for profile deletion
 		const queue = new Queue(c.env.queue);

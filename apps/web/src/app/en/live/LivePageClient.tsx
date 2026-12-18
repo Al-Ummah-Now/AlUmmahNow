@@ -12,14 +12,18 @@
 
 'use client';
 
+import { fillTemplate } from '@al-ummah/shared-types';
 import React, { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLiveStreams } from '@/hooks/useLiveStreams';
 import { useLanguage } from '@/hooks/useLanguage';
 import { LiveStreamCard, LiveStreamCardSkeleton } from '@/components/live-streaming/LiveStreamCard';
+import { LiveEventFilter, UpcomingLive, useLiveEventFilter } from '@/components/live/LiveBrowse';
 import { AlertCircle, Radio } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { logger } from '@/lib/logger-client';
+import { keepLastWordsTogether } from '@/lib/format/titleWrap';
+import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
 
 /**
  * Grid layout component for live stream cards
@@ -115,8 +119,8 @@ function PageHeader({ t }: { t: ReturnType<typeof useLanguage>['t'] }) {
       <h1 className="text-3xl md:text-4xl font-bold text-gray-900 dark:text-white mb-2">
         {t.live?.liveStreams || 'Live Streams'}
       </h1>
-      <p className="text-gray-600 dark:text-gray-400 text-sm md:text-base">
-        {t.live?.liveStreamsDescription || 'Watch live Islamic lectures, discussions, and educational content'}
+      <p className="text-gray-600 dark:text-gray-400 text-sm md:text-base text-balance">
+        {keepLastWordsTogether(t.live?.liveStreamsDescription || 'Watch live streams from channels across the community')}
       </p>
     </div>
   );
@@ -126,10 +130,8 @@ function PageHeader({ t }: { t: ReturnType<typeof useLanguage>['t'] }) {
  * Format stream count with proper pluralization
  */
 function formatStreamCount(count: number, t: ReturnType<typeof useLanguage>['t']): string {
-  const baseText = t.live?.showingStreamsCount || 'Showing {count} live stream';
-  const text = baseText.replace('{count}', count.toString());
-  // Add 's' for plural in English
-  return count !== 1 ? text + 's' : text;
+  // The catalogue's plural select picks "stream"/"streams"
+  return fillTemplate('en', t.live?.showingStreamsCount || '{count, plural, one {Showing # live stream} other {Showing # live streams}}', { count });
 }
 
 /**
@@ -141,6 +143,10 @@ function formatStreamCount(count: number, t: ReturnType<typeof useLanguage>['t']
 export function LivePageClient() {
   const router = useRouter();
   const { t } = useLanguage();
+  // Streams of channels the viewer blocked are not listed (wiki AUN-VIEWER-BLOCKS)
+  const { filter: filterBlocked } = useViewerBlocks();
+
+  const { enabled: eventsOn, eventType, choose } = useLiveEventFilter();
 
   // Fetch live streams with automatic refetching every 30 seconds
   const {
@@ -152,6 +158,7 @@ export function LivePageClient() {
     isFetching,
   } = useLiveStreams({
     status: 'live',
+    eventType,
     limit: 12,
     refetchInterval: 30000, // 30 seconds
   });
@@ -171,6 +178,7 @@ export function LivePageClient() {
     <main className="flex-1 bg-gray-50 dark:bg-gray-900">
       <div className="container mx-auto px-4 py-6 md:py-8 max-w-7xl">
         <PageHeader t={t} />
+        {eventsOn && <LiveEventFilter value={eventType} onChange={choose} />}
 
         {/* Loading State */}
         {isLoading && (
@@ -201,7 +209,7 @@ export function LivePageClient() {
             )}
 
             <StreamGrid>
-              {streams.map((stream, index) => (
+              {filterBlocked(streams, (s) => ({ channelId: s.channel?.id })).map((stream, index) => (
                 <LiveStreamCard
                   key={stream.id}
                   stream={stream}
@@ -217,6 +225,8 @@ export function LivePageClient() {
             </div>
           </>
         )}
+
+        <UpcomingLive eventType={eventType} card={LiveStreamCard} grid={StreamGrid} onOpen={handleStreamClick} />
       </div>
     </main>
   );

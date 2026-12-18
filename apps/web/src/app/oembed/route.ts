@@ -3,12 +3,15 @@
  * (docs/embeds/README.md §3, spec 25.3). Public data, CORS *, no credentials.
  */
 
+import { channelCardUrl, channelPicturesVersion } from '@/lib/share-card/layout';
 import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger-server';
-import { loadPublicPlaylist, loadPublicVideo, localizedTitle } from '@/lib/embed/content';
-import { buildOEmbed, fitSize, parseContentUrl, type OEmbedContent } from '@/lib/embed/oembed';
+import { loadPublicPlaylist, loadPublicVideo, localizedTitle, videoAspect } from '@/lib/embed/content';
+import { buildChannelOEmbed, buildOEmbed, fitSize, parseChannelUrl, parseContentUrl, type OEmbedContent } from '@/lib/embed/oembed';
+import { loadChannelByHandle, loadChannelById } from '@/lib/channel-loaders';
 import { channelPath } from '@/lib/channel-url';
 import { requestOrigin } from '@/lib/embed/request-origin';
+import { shareImageUrl } from '@/lib/embed/share-image';
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -27,6 +30,15 @@ function json(body: unknown, status: number, cacheSeconds = 0): NextResponse {
   });
 }
 
+/** `ar` for an /ar/ page URL, else `en` */
+function channelUrlLang(raw: string): 'en' | 'ar' {
+  try {
+    return /^\/ar(?:\/|$)/.test(new URL(raw).pathname) ? 'ar' : 'en';
+  } catch {
+    return 'en';
+  }
+}
+
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const { searchParams } = request.nextUrl;
   const format = searchParams.get('format');
@@ -36,22 +48,55 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   if (!url) return json({ error: 'Missing url parameter' }, 400);
 
   const origin = requestOrigin(request);
-  const ref = parseContentUrl(url, new URL(origin).host);
-  if (!ref) return json({ error: 'URL not recognised' }, 404);
+  let ref = parseContentUrl(url, new URL(origin).host);
+  if (!ref) {
+    // A channel page: a link card (scheduler tools and chat apps show its name and avatar)
+    const channelRef = parseChannelUrl(url, new URL(origin).host);
+    if (!channelRef) return json({ error: 'URL not recognized' }, 404);
+    const channel = 'handle' in channelRef ? await loadChannelByHandle(channelRef.handle) : await loadChannelById(channelRef.id);
+    if (!channel?.id || (channel as { isHidden?: boolean }).isHidden || (channel as { isPrivate?: boolean }).isPrivate) return json({ error: 'Not found' }, 404);
+    // The language of the page asked about: an Arabic channel page gets its Arabic name, URL and mirrored card
+    const lang = channelUrlLang(url);
+    return json(
+      buildChannelOEmbed(origin, channel.id, {
+        title: channel.nameLocalized?.[lang] || channel.name,
+        url: `${origin}${channelPath(lang, { id: channel.id, handle: channel.handle ?? undefined })}`,
+        // The channel's 1200x630 card (avatar on its cover banner), the same URL as its page's og:image
+        thumbnailUrl: channel.avatarUrl || channel.coverUrl ? channelCardUrl(origin, channel.id, lang, channelPicturesVersion(channel.avatarUrl, channel.coverUrl)) : undefined,
+      }),
+      200,
+      300,
+    );
+  }
 
-  const size = fitSize(searchParams.get('maxwidth'), searchParams.get('maxheight'));
+  let size = fitSize(searchParams.get('maxwidth'), searchParams.get('maxheight'));
   let content: OEmbedContent | null = null;
 
-  if (ref.kind === 'video') {
+  // A video inside a public playlist embeds the playlist, starting at that video (PLAYLIST-PLAYBACK.md 2.5)
+  if (ref.kind === 'video' && ref.list) {
+    const videoId = ref.id;
+    const playlist = await loadPublicPlaylist(ref.list);
+    const at = playlist ? playlist.videos.findIndex((v) => v.id === videoId) : -1;
+    if (playlist && at >= 0) {
+      ref = { kind: 'playlist', id: playlist.id, index: at };
+      content = { title: playlist.title, authorName: playlist.channelName || undefined, thumbnailUrl: playlist.videos[at].poster };
+    }
+  }
+
+  if (content) {
+    logger.debug('[oembed] Video in a playlist: playlist embed', { playlistId: ref.id, index: ref.index });
+  } else if (ref.kind === 'video') {
     const video = await loadPublicVideo(ref.id);
     if (video) {
+      // the video's own ratio (a Short is 9:16), not always 16:9
+      size = fitSize(searchParams.get('maxwidth'), searchParams.get('maxheight'), videoAspect(video));
       content = {
         title: localizedTitle(video, 'en'),
         authorName: video.channelName || undefined,
         authorUrl: video.channelId
           ? `${origin}${channelPath('en', { id: video.channelId, handle: video.channelHandle ?? undefined })}`
           : undefined,
-        thumbnailUrl: video.poster,
+        thumbnailUrl: video.poster ? shareImageUrl(origin, video.id) : undefined,
         duration: video.duration,
       };
     }
@@ -61,13 +106,13 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       content = {
         title: playlist.title,
         authorName: playlist.channelName || undefined,
-        thumbnailUrl: playlist.videos[0].poster,
+        thumbnailUrl: playlist.videos[0].poster ? shareImageUrl(origin, playlist.videos[0].id) : undefined,
       };
     }
   }
 
   if (!content) {
-    logger.info('[oembed] Not available', { kind: ref.kind, id: ref.id });
+    logger.debug('[oembed] Not available', { kind: ref.kind, id: ref.id });
     return json({ error: 'Not found' }, 404);
   }
   return json(buildOEmbed(origin, ref, size, content), 200, 300);

@@ -31,6 +31,7 @@ export function parsePrompt(value: string | null | undefined): LoginPrompt | und
 }
 
 const PARSE_BASE = 'https://videos.invalid';
+const MAX_RETURN_PATH_LENGTH = 2048;
 
 /** Backslashes and control characters anywhere: never in a return path. */
 const HOSTILE_CHARS = /[\\\u0000-\u001f\u007f]/;
@@ -49,11 +50,11 @@ function hostile(value: string): boolean {
  * A same-origin path to return to, or null. The NORMALISED output is what
  * gets validated (a parser differential such as `/.//evil.com` or
  * `/%2e//evil.com` normalises to `//evil.com`), so the result is always a
- * path on this origin that cannot be read as another host. Nothing under
- * /api/ (no sign-in loop).
+ * path on this origin that cannot be read as another host. Nothing at /api or
+ * under /api/ (no sign-in loop), and capped at 2048 characters.
  */
 export function safeReturnPath(value: string | null | undefined): string | null {
-  if (!value || typeof value !== 'string') return null;
+  if (!value || typeof value !== 'string' || value.length > MAX_RETURN_PATH_LENGTH) return null;
   if (!value.startsWith('/') || value.startsWith('//') || hostile(value)) return null;
   let url: URL;
   try {
@@ -61,12 +62,29 @@ export function safeReturnPath(value: string | null | undefined): string | null 
   } catch {
     return null;
   }
-  if (url.origin !== PARSE_BASE || url.pathname.startsWith('/api/')) return null;
+  if (url.origin !== PARSE_BASE || url.pathname === '/api' || url.pathname.startsWith('/api/')) return null;
   url.searchParams.delete('session_updated');
   const out = `${url.pathname}${url.search}`;
+  if (out.length > MAX_RETURN_PATH_LENGTH) return null;
   if (!out.startsWith('/') || out.startsWith('//') || out.startsWith('/\\') || hostile(out)) return null;
   if (new URL(out, PARSE_BASE).origin !== PARSE_BASE) return null;
   return out;
+}
+
+/**
+ * The page a sign-in started from, read from the request's Referer (a server
+ * action posts to the page it was called on, so the Referer is that page).
+ * Only a page on `origin` counts; anything else is null (sign-in goes home).
+ */
+export function returnPathFromReferer(referer: string | null | undefined, origin: string): string | null {
+  if (!referer) return null;
+  try {
+    const page = new URL(referer);
+    if (page.origin !== new URL(origin).origin) return null;
+    return safeReturnPath(`${page.pathname}${page.search}`);
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -96,19 +114,32 @@ export function shouldProbe(input: { hasAppSession: boolean; flagSet: boolean; p
 
 /**
  * What the probe's answer means: sign in silently only when the auth server
- * has an active account for this browser. 401 ([]), no active account, or no
+ * has an active account for this browser. No accounts ([]), no active account, or no
  * answer (null: network, CORS) all mean "stay anonymous".
  */
 export function probeOutcome(accounts: AuthAccount[] | null): 'sign-in' | 'stay-anonymous' {
   return accounts?.some((a) => a.isActive) ? 'sign-in' : 'stay-anonymous';
 }
 
-/** The login route for a silent (prompt=none) or explicit (prompt=login) sign-in. */
-export function loginRoutePath(returnPath: string, locale: string, prompt: LoginPrompt): string {
-  const params = new URLSearchParams({ prompt, locale });
+/**
+ * The login route for a silent (prompt=none) or explicit (prompt=login) sign-in.
+ * Without a prompt it is a plain sign-in: the auth server shows its sign-in page,
+ * or returns straight away when the browser is already signed in there.
+ */
+export function loginRoutePath(returnPath: string, locale: string, prompt?: LoginPrompt): string {
+  const params = new URLSearchParams(prompt ? { prompt, locale } : { locale });
   const safe = safeReturnPath(returnPath);
   if (safe) params.set('return', safe);
   return `/api/auth/login?${params.toString()}`;
+}
+
+/**
+ * Browser only: a signed-out visitor on a page that needs an account goes to
+ * sign-in and comes back to this page (never to the home page).
+ */
+export function signInAndReturnHere(locale: string): void {
+  const { pathname, search } = window.location;
+  window.location.assign(loginRoutePath(`${pathname}${search}`, locale));
 }
 
 /**
@@ -130,10 +161,46 @@ export function callbackErrorDestination(input: {
   return `/${input.locale}/auth/error`;
 }
 
-/** The page to land on after a successful sign-in (session_updated reloads the header). */
+/**
+ * The page to land on after a successful sign-in: the page it started from, or the locale's home.
+ * No ?session_updated=true marker any more: the landing is a full page load, so the header reads
+ * the new session on mount anyway, and removing the marker afterwards raced the router (Next's
+ * action queue committed the old URL back when the removal landed while a server action of the
+ * session load was in flight, and the page never settled; local release suite, 2026-11-14).
+ */
 export function successDestination(returnPath: string | null, locale: string): string {
-  const path = safeReturnPath(returnPath) ?? `/${locale}`;
-  const url = new URL(path, 'https://videos.invalid');
-  url.searchParams.set('session_updated', 'true');
-  return `${url.pathname}${url.search}`;
+  return safeReturnPath(returnPath) ?? `/${locale}`;
+}
+
+/** True when `pathname` is the profile-creation page (`/[locale]/profile/create`). */
+export function isProfileCreatePath(pathname: string): boolean {
+  return /^\/(?:[a-z]{2}\/)?profile\/create(\/|$)/i.test(pathname.replace(/\/+/g, '/'));
+}
+
+/**
+ * Profile-creation destination for a new user: carries a validated same-origin
+ * return path (`/<locale>/profile/create?return=...`) so a deep link survives
+ * first-time profile setup (#721). Drops home, hostile, or profile-create paths
+ * so the URL stays clean and cannot loop.
+ */
+export function profileCreateDestination(locale: string, returnPath?: string | null): string {
+  const base = `/${locale}/profile/create`;
+  const safe = safeReturnPath(returnPath);
+  if (!safe) return base;
+  const path = safe.split('?')[0];
+  if (isProfileCreatePath(path) || safe === '/' || safe === `/${locale}` || safe === `/${locale}/`) {
+    return base;
+  }
+  return `${base}?return=${encodeURIComponent(safe)}`;
+}
+
+/**
+ * Destination after profile creation (or when a user who already has a profile
+ * visits `/<locale>/profile/create`): the validated same-origin `return` path,
+ * or the locale's home page.
+ */
+export function postProfileCreateDestination(returnPath: string | null | undefined, locale: string): string {
+  const safe = safeReturnPath(returnPath);
+  if (!safe || isProfileCreatePath(safe.split('?')[0])) return `/${locale}/`;
+  return safe;
 }

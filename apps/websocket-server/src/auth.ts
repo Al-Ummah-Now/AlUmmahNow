@@ -6,14 +6,13 @@
  * JWKS (ES256), and the connection's user id is taken ONLY from the verified
  * token. Anything else the client claims (e.g. `?userId=`) is ignored.
  *
- * jose resolves to its WebCrypto build under wrangler (the `workerd`/`browser`
- * export conditions); its Node build's node:crypto EC path fails ES256 checks
- * on workerd (see the admin-web fix in 5bacbea).
+ * jose v6 verifies ES256 signatures using the Web Crypto API in Workers and Node.
  */
 
 import { createRemoteJWKSet, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose';
 import { logger } from './lib/logger';
-import { isTokenRevoked } from './token-revocation';
+import { audienceMode, checkAudience, isAdminLiveChannel } from '@al-ummah/shared-types';
+import { clientIdOf, isLegacyLongLivedToken, isTokenRevoked } from './token-revocation';
 
 /** Identity established for a connection. */
 export interface AuthPayload {
@@ -24,17 +23,26 @@ export interface AuthPayload {
   exp: number;
   aud?: string;
   iss?: string;
+  /** Site roles named in the token (`properties.roles`), as the auth server wrote them. */
+  roles?: string[];
+  /** Sign-in session id and time (used to re-check revocations on ticket redemption). */
+  sid?: string;
+  authTime?: number;
+  /** The app the token was issued to (`client_id`): its per-client revocation `c:` applies. */
+  clientId?: string;
 }
 
 /** The subset of Env that authentication reads. */
 export interface AuthEnv {
   Issuer?: string;
   /**
-   * Optional comma-separated OpenAuth client ids whose access tokens may connect (checked
-   * against `aud`). Unset in prod/QA: the auth server issues tokens for any client_id, so an
-   * aud check adds no protection there, and the web worker's client id is not reliably set.
+   * Optional comma-separated client ids that replace the registry allowlist and are always
+   * enforced (tests, local). Unset in prod/stage/QA: there the first-party registry in
+   * @al-ummah/shared-types token-audience.ts applies, in AUD_MODE.
    */
   ALLOWED_CLIENT_IDS?: string;
+  /** "log" (default): log a token issued to another client; "enforce": refuse it; "off". */
+  AUD_MODE?: string;
   ENVIRONMENT?: string;
   /** Token revocation list written by the auth worker (#437). */
   TOKEN_REVOCATIONS?: KVNamespace;
@@ -50,7 +58,7 @@ export interface AuthDeps {
 interface OpenAuthAccessClaims extends JWTPayload {
   mode?: string;
   type?: string;
-  properties?: { id?: unknown; email?: unknown };
+  properties?: { id?: unknown; email?: unknown; roles?: unknown };
 }
 
 /** Unsigned tokens are accepted only when ENVIRONMENT is exactly "development". */
@@ -83,10 +91,26 @@ function allowedClientIds(env: AuthEnv): string[] {
 }
 
 function audienceAllowed(aud: JWTPayload['aud'], allowed: string[]): boolean {
-  if (allowed.length === 0) return true;
   // OpenAuth sets aud to the client id that obtained the token; require it.
   const auds = Array.isArray(aud) ? aud : aud ? [aud] : [];
   return auds.some((a) => allowed.includes(a));
+}
+
+/**
+ * Whether the token's client may connect. An explicit ALLOWED_CLIENT_IDS is enforced as is;
+ * otherwise the per-environment first-party registry applies in AUD_MODE (log by default: a
+ * mismatch is logged with the client id, never the token, and still connects).
+ */
+function clientMayConnect(aud: JWTPayload['aud'], issuer: string, env: AuthEnv): boolean {
+  const override = allowedClientIds(env);
+  if (override.length > 0) {
+    if (audienceAllowed(aud, override)) return true;
+    logger.warn('WebSocket token rejected: client not allowed', { aud });
+    return false;
+  }
+  const verdict = checkAudience({ service: 'websocket-server', aud, issuer, mode: audienceMode(env.AUD_MODE), route: 'WS authenticate' });
+  if (verdict.log) logger.warn("Access token audience is not one of this service's clients", verdict.log);
+  return verdict.ok;
 }
 
 /**
@@ -94,7 +118,7 @@ function audienceAllowed(aud: JWTPayload['aud'], allowed: string[]): boolean {
  *
  * - With `Issuer` set: ES256 signature against the issuer JWKS, `iss` must match,
  *   `exp` must be present and in the future, the token must be an access token for
- *   a `user` subject, and `aud` must be an allowed client id (when configured).
+ *   a `user` subject, and `aud` is checked against the allowed clients (clientMayConnect).
  * - Without `Issuer`: only in development, the payload is decoded unverified.
  * - Otherwise: rejected.
  */
@@ -104,7 +128,7 @@ export async function authenticateToken(
   deps: AuthDeps = {},
 ): Promise<AuthPayload | null> {
   if (env.Issuer) {
-    return verifySignedToken(token, env.Issuer, allowedClientIds(env), deps, env.TOKEN_REVOCATIONS);
+    return verifySignedToken(token, env.Issuer, env, deps);
   }
   if (isDevelopment(env)) {
     return decodeUnverifiedToken(token, deps.now);
@@ -116,10 +140,10 @@ export async function authenticateToken(
 async function verifySignedToken(
   token: string,
   issuer: string,
-  allowed: string[],
+  env: AuthEnv,
   deps: AuthDeps,
-  revocations?: KVNamespace,
 ): Promise<AuthPayload | null> {
+  const revocations = env.TOKEN_REVOCATIONS;
   try {
     const { payload } = await jwtVerify<OpenAuthAccessClaims>(token, deps.getKey ?? remoteJwks(issuer), {
       issuer,
@@ -137,13 +161,17 @@ async function verifySignedToken(
       logger.warn('WebSocket token rejected: no user id');
       return null;
     }
-    if (!audienceAllowed(payload.aud, allowed)) {
-      logger.warn('WebSocket token rejected: client not allowed', { aud: payload.aud });
+    if (!clientMayConnect(payload.aud, issuer, env)) return null;
+    // A legacy 30-day token carries the roles from its issue (#663); clients fetch a fresh token
+    if (isLegacyLongLivedToken(payload)) {
+      logger.warn('WebSocket token rejected: legacy long-lived token');
       return null;
     }
-    // Signed out everywhere / account deleted / suspended since this sign-in
+    // Signed out everywhere / account deleted / suspended / this device signed out since this sign-in
     const authTime = typeof payload.auth_time === 'number' ? payload.auth_time : undefined;
-    if (await isTokenRevoked(revocations, { userId, authTime, iat: payload.iat }, deps.now !== undefined ? deps.now * 1000 : undefined)) {
+    const sid = typeof payload.sid === 'string' && payload.sid ? payload.sid : undefined;
+    const { clientId } = clientIdOf(payload as Record<string, unknown>);
+    if (await isTokenRevoked(revocations, { userId, sid, authTime, iat: payload.iat, token, clientId }, deps.now !== undefined ? deps.now * 1000 : undefined)) {
       logger.warn('WebSocket token rejected: sign-in revoked');
       return null;
     }
@@ -156,12 +184,20 @@ async function verifySignedToken(
       exp: payload.exp as number,
       aud: Array.isArray(payload.aud) ? payload.aud[0] : payload.aud,
       iss: payload.iss,
+      roles: rolesOf(payload.properties?.roles),
+      ...(sid ? { sid } : {}),
+      ...(authTime !== undefined ? { authTime } : {}),
+      ...(clientId ? { clientId } : {}),
     };
   } catch (error) {
     const e = error as { code?: string; message?: string };
     logger.warn('WebSocket token rejected', { code: e?.code, message: e?.message });
     return null;
   }
+}
+
+function rolesOf(roles: unknown): string[] | undefined {
+  return Array.isArray(roles) ? roles.filter((r): r is string => typeof r === 'string') : undefined;
 }
 
 function decodeBase64Url(segment: string): string {
@@ -188,6 +224,7 @@ function decodeUnverifiedToken(token: string, nowSeconds?: number): AuthPayload 
       iat: payload.iat,
       exp: payload.exp ?? now + 3600,
       iss: payload.iss,
+      roles: rolesOf(payload.properties?.roles),
     };
   } catch {
     return null;
@@ -199,6 +236,8 @@ function decodeUnverifiedToken(token: string, nowSeconds?: number): AuthPayload 
  * so only that user may join it; other channel types are public feeds.
  */
 export function canSubscribe(userId: string, channel: string): boolean {
+  // Admin channels are checked against the socket's admin level (canSubscribeAdminLive)
+  if (isAdminLiveChannel(channel)) return false;
   if (channel.startsWith('user:')) {
     return channel === `user:${userId}`;
   }
@@ -206,14 +245,25 @@ export function canSubscribe(userId: string, channel: string): boolean {
 }
 
 /**
- * Channels an unauthenticated socket may join. Only per-video feeds, whose
- * events (new comments, counters) are already public on the watch page.
+ * Channels an unauthenticated socket may join: per-video feeds, whose events (new comments,
+ * counters) are already public on the watch page, and live chats (`live:`), which are then checked
+ * against the stream itself (lib/live-chat.ts).
  */
 export function canSubscribeAnonymously(channel: string): boolean {
+  return isPublicFeed(channel) || isLiveChat(channel);
+}
+
+/** Channels whose every event is public: a socket keeps them when its sign-in expires. */
+export function isPublicFeed(channel: string): boolean {
   return channel.startsWith('video:');
 }
 
-/** Clients may not publish into private `user:<id>` channels (server-fed via /broadcast). */
+/** A live stream's chat (wiki E17): what it shows depends on the stream, and only the server writes to it. */
+export function isLiveChat(channel: string): boolean {
+  return channel.startsWith('live:');
+}
+
+/** Clients may not publish into `user:<id>`, `live:<id>` or `admin:<topic>` channels (server-fed via /broadcast). */
 export function canPublish(channel: string): boolean {
-  return !channel.startsWith('user:');
+  return !channel.startsWith('user:') && !isLiveChat(channel) && !isAdminLiveChannel(channel);
 }

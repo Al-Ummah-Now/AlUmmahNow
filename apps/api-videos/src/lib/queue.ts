@@ -1,11 +1,16 @@
 import { MessageType, QueueMessage } from '@al-ummah/shared-types';
 import { logger } from './logger';
+import { currentRequestOrigin } from '@al-ummah/shared-types/error-trail';
 
 // Re-export for backward compatibility
 export { MessageType, QueueMessage };
 
 // Legacy Message type alias (deprecated - use QueueMessage instead)
 export type Message<T> = QueueMessage<T>;
+
+function messageTypeName(type: MessageType): string {
+    return typeof MessageType[type] === 'string' ? MessageType[type] : String(type);
+}
 
 // Helper function for channel section events
 export async function queueChannelSectionEvent(queue: any, type: MessageType, payload: any) {
@@ -17,7 +22,11 @@ export async function queueChannelSectionEvent(queue: any, type: MessageType, pa
             timestamp: Date.now()
         });
     } catch (error) {
-        logger.error("Error sending channel section event to queue:", error);
+        logger.error("Error sending channel section event to queue", {
+            messageType: type,
+            messageTypeName: messageTypeName(type),
+            error: error instanceof Error ? error.message : String(error),
+        });
     }
 }
 
@@ -31,38 +40,55 @@ export default class Queue {
     async send<T>(type: MessageType, payload: T) {
         try {
             if (!this.queue) {
-                logger.warn("Queue binding not provided, skipping send");
+                logger.warn("Queue binding not provided, skipping send", {
+                    messageType: type,
+                    messageTypeName: messageTypeName(type),
+                });
                 return;
             }
+            const origin = currentRequestOrigin();
             await this.queue.send({
                 id: crypto.randomUUID(),
                 type: type,
                 payload: payload,
-                timestamp: Date.now()
+                timestamp: Date.now(),
+                // Where the request that queued it came from: a failed job's Errors entry shows it
+                ...(origin ? { origin } : {}),
             });
         }
         catch (error) {
-            logger.error("Error sending message to queue:", error);
+            logger.error("Error sending message to queue", {
+                messageType: type,
+                messageTypeName: messageTypeName(type),
+                error: error instanceof Error ? error.message : String(error),
+            });
         }
     }
 
     async sendMessage<T>(message: Message<T>) {
         try {
             if (!this.queue) {
-                logger.warn("Queue binding not provided, skipping send");
+                logger.warn("Queue binding not provided, skipping send", {
+                    messageType: message.type,
+                    messageTypeName: messageTypeName(message.type),
+                });
                 return;
             }
             await this.queue.send(message);
         }
         catch (error) {
-            logger.error("Error sending message to queue:", error);
+            logger.error("Error sending message to queue", {
+                messageType: message.type,
+                messageTypeName: messageTypeName(message.type),
+                error: error instanceof Error ? error.message : String(error),
+            });
         }
     }
 
     async sendBatch<T>(messages: Message<T>[]) {
         try {
             if (!this.queue) {
-                logger.warn("Queue binding not provided, skipping sendBatch");
+                logger.warn("Queue binding not provided, skipping sendBatch", { count: messages.length });
                 return;
             }
             const chunkSize = 100;
@@ -74,7 +100,12 @@ export default class Queue {
             }
         }
         catch (error) {
-            logger.error("Error sending message to queue:", error);
+            const messageTypes = Array.from(new Set(messages.map((m) => messageTypeName(m.type))));
+            logger.error("Error sending message batch to queue", {
+                count: messages.length,
+                messageTypes,
+                error: error instanceof Error ? error.message : String(error),
+            });
         }
     }
 };

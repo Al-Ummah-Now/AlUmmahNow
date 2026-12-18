@@ -1,6 +1,6 @@
 # Al Ummah Now - Deployment Guide
 
-> **Production is released only by pushing a release tag (`vYYYY.MM.DD`) on `main`, which runs `.github/workflows/release.yml` (stage → E2E → production). Never deploy production by hand.** See "Deploy Rules" in `CLAUDE.md`. The manual `wrangler deploy` steps below are background on how each worker is built, not a production procedure.
+> **Production is released only by pushing a release tag (`vYYYY.MM.DD`, the US Eastern date; `pnpm release:tag next` prints the next one) on `main`, which runs `.github/workflows/release.yml` (stage → E2E → production). Never deploy production by hand.** See "Deploy Rules" in `CLAUDE.md`. The manual `wrangler deploy` steps below are background on how each worker is built, not a production procedure.
 
 ## Overview
 
@@ -180,8 +180,9 @@ pnpm wrangler deploy
 ```
 
 **Configuration:**
-- Durable Object: WebSocketDurableObject
-- KV namespace: PRESENCE_KV
+- Durable Object: WebSocketDurableObject (socket shards `sockets:<n>`, channel directories `topic:<channel>`, view counters `views:<id>:<n>`)
+- `SOCKET_SHARDS` (optional, default 8, max 64): number of socket shards
+- Rate limiting: WS_CONNECT_LIMITER, WS_MESSAGE_LIMITER
 
 ## Environment Configuration
 
@@ -232,9 +233,7 @@ pnpm wrangler deploy
 - `ws-staging.alummahnow.net`
 
 #### Preview Environments
-- `al-ummah-web-pr-{number}.workers.dev`
-- `al-ummah-api-pr-{number}.workers.dev`
-- `al-ummah-comms-pr-{number}.workers.dev`
+- `al-ummah-web-pr-{number}.workers.dev` (the only PR preview; `deploy-preview` label, no queue consumers or crons, deleted when the PR closes)
 
 ## R2 Storage Configuration
 

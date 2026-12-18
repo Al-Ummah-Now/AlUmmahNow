@@ -1,32 +1,141 @@
 'use client';
 
-import { VerifiedBadge } from '@/components/VerifiedBadge';
-import { Channel } from '@al-ummah/shared-types';
+/**
+ * Channel header: banner, avatar, name, @handle, stats, description and the
+ * subscribe button / share & report (visitors) or owner/manager actions.
+ * Direction-aware (`dir` from the locale).
+ *
+ * Studio's Customisation → Profile renders the same header. `settings` hides subscribe, share,
+ * report and owner actions; `editing` turns the banner, avatar, name, handle
+ * (when allowed for this role) and description into in-place editors.
+ */
+
+import React from 'react';
 import Image from 'next/image';
+import { ExternalLink, ImagePlus } from 'lucide-react';
+import { VerifiedBadge } from '@/components/VerifiedBadge';
+import { viewerBlocksTranslations, type Channel, type ChannelRole } from '@al-ummah/shared-types';
 import { useMultiAccount } from '@/hooks/useMultiAccount';
 import { useChannelSubscription } from '@/hooks/useChannelSubscription';
 import { cn } from '@/lib/utils';
 import { logger } from '@/lib/logger-client';
 import { getTranslations } from '@/lib/i18n';
-import Link from 'next/link';
+import { getTextDirection } from '@/lib/i18n/utils';
+import Link from '@/components/common/AppLink';
 import { ChannelBellMenu } from '@/components/notifications/ChannelBellMenu';
 import { ChannelOwnerActions } from '@/components/Channel/ChannelOwnerActions';
-import { formatHandle } from '@/lib/channel-url';
+import { ShareLinkButton } from '@/components/share/ShareLinkButton';
+import ReportContentButton from '@/components/moderation/ReportContentButton';
+import { BlockChannelButton } from '@/components/viewer-blocks/BlockChannelButton';
+import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
+import { blockNames } from '@/lib/viewer-blocks/store';
+import { formatHandle, HANDLE_MAX_LENGTH, channelPath } from '@/lib/channel-url';
+import { channelOwnName } from '@/lib/channel-name';
+import { avatarInitial } from '@/lib/avatar-initial';
+import { loginRoutePath } from '@/lib/auth/silent-sign-in';
+import { formatSubscribers, formatVideoCount } from '@/lib/format/videoMeta';
+import { MetaSep } from '@/components/ui/MetaSep';
+import { clip } from '@/lib/format/clip';
+import { InlineEditField } from '@/components/inlineEdit/InlineEditField';
+import { EditableImage } from '@/components/inlineEdit/EditableImage';
+import { normalizeImageUrl } from '@/components/media/ProfileImages';
+
+/**
+ * Secondary text on the header's hero gradient (the handle, the description): the theme's colour for
+ * it, worked out to read at 4.5:1 on every colour the hero shows, the channel's own where its design
+ * changes them (packages/theme-packages/src/hero.ts)
+ */
+const HERO_MUTED = 'text-[color:var(--fanous-hero-text-muted,var(--fanous-color-text-muted))]';
+
+export type ChannelHeaderField = 'name' | 'description' | 'handle';
+
+/** In-place editing controls for Studio's Customisation → Profile */
+export interface ChannelHeaderEditing {
+  /** Edit mode on: pencils and pickers are shown */
+  active: boolean;
+  /** Draft values shown in the header */
+  name: string;
+  description: string;
+  handle: string;
+  /** Direction of the language being edited (name/description) */
+  textDir?: 'ltr' | 'rtl';
+  /** Language label for the field names, e.g. "Channel name (Arabic)" */
+  fieldSuffix?: string;
+  /** Whether the edited name cannot be left empty (false when the other language holds a name) */
+  nameRequired?: boolean;
+  /** Whether the viewer's role allows editing the @handle (channel admins cannot) */
+  handleEditable?: boolean;
+  onChange: (field: ChannelHeaderField, value: string) => void;
+  /** Live handle while typing (availability check) */
+  onHandleDraft?: (value: string) => void;
+  handleStatus?: React.ReactNode;
+  handleInvalid?: boolean;
+  avatarUrl?: string;
+  coverUrl?: string;
+  onImage: (kind: 'avatar' | 'cover', file: File) => Promise<void> | void;
+  onRemoveImage?: (kind: 'avatar' | 'cover') => void;
+  uploading?: { avatar?: boolean; cover?: boolean };
+  dirty?: Partial<Record<ChannelHeaderField, boolean>>;
+  /** Edit-mode switch, language picker, links */
+  toolbar?: React.ReactNode;
+}
 
 interface ChannelHeaderProps {
   channel: Channel;
   locale: string;
   isOwner?: boolean;
+  /** Viewer's channel role when opened in settings/management */
+  role?: ChannelRole;
+  /** Settings pages: no subscribe button, share/report, or owner actions */
+  settings?: boolean;
+  editing?: ChannelHeaderEditing;
+  /** Level of the channel name heading: h2 inside a page that has its own h1 (Studio) */
+  headingLevel?: 'h1' | 'h2';
+  /** Shown under the details */
+  children?: React.ReactNode;
 }
 
-export function ChannelHeader({ channel, locale, isOwner = false }: ChannelHeaderProps) {
+export function ChannelHeader({
+  channel,
+  locale,
+  isOwner = false,
+  role,
+  settings = false,
+  editing,
+  headingLevel = 'h1',
+  children,
+}: ChannelHeaderProps) {
+  const NameHeading = headingLevel;
   // While the session loads `user` is still null: treat that as "checking", not anonymous
   const { user, loading: authLoading } = useMultiAccount();
   // Server-side ownership plus a client fallback (e.g. right after switching accounts)
   const owner = isOwner || (!!user && user.id === channel.userId);
+  const manageRole: ChannelRole | undefined =
+    role ?? (owner ? 'owner' : user?.channels?.find((c) => c.id === channel.id)?.role);
+
   const t = getTranslations(locale as 'en' | 'ar');
-  const displayName = channel.nameLocalized?.[locale] || channel.name;
-  const displayDescription = channel.descriptionLocalized?.[locale] || channel.description;
+  const dir = getTextDirection(locale) === 'rtl' ? 'rtl' : 'ltr';
+  const isRTL = dir === 'rtl';
+  const editMode = !!editing?.active;
+
+  const ownName = channelOwnName(channel, locale);
+  const handleLabel = formatHandle(channel.handle);
+  const titleIsHandle = !editing && !ownName && !!handleLabel;
+  const displayName = editing ? editing.name : ownName || handleLabel || t.channel.unnamed;
+  const displayDescription = editing
+    ? editing.description
+    : channel.descriptionLocalized?.[locale] || channel.description;
+  const handle = editing ? editing.handle : channel.handle || '';
+  const coverUrl = normalizeImageUrl(editing ? editing.coverUrl : channel.coverUrl);
+  const avatarUrl = normalizeImageUrl(editing ? editing.avatarUrl : channel.avatarUrl);
+  // The letter of the name the header shows (in the page's language), never another language's
+  const initial = editing ? avatarInitial(displayName, ownName, channel.handle) : avatarInitial(ownName, channel.handle);
+  const label = (base: string) => (editing?.fieldSuffix ? `${base} (${editing.fieldSuffix})` : base);
+  const handleCanEdit = editing?.handleEditable !== false;
+  const nameRequired = editing?.nameRequired ?? editing?.textDir !== 'rtl';
+
+  // A channel the viewer blocked: no Subscribe or bell (blocking ended the subscriptions), Unblock is on the page
+  const blocked = useViewerBlocks().isChannelBlocked(channel.id);
 
   const {
     isSubscribed,
@@ -37,125 +146,273 @@ export function ChannelHeader({ channel, locale, isOwner = false }: ChannelHeade
     toggle,
   } = useChannelSubscription({
     channelId: channel.id,
-    enabled: !!user && !owner,
+    enabled: !!user && !owner && !settings && !editing && !blocked,
     initialSubscriberCount: channel.subscribersCount,
   });
 
   const handleSubscribe = async () => {
     if (!user) {
       logger.warn('[ChannelHeader] Subscribe clicked but user not logged in');
-      window.location.href = `/${locale}/login?redirect=${encodeURIComponent(window.location.pathname)}`;
+      window.location.href = loginRoutePath(window.location.pathname, locale);
       return;
     }
     const ok = await toggle();
-    logger.info('[ChannelHeader] Subscription toggle finished', { channelId: channel.id, ok });
+    logger.info('[ChannelHeader] Subscription toggle finished', { channelId: channel.id, ok, dir });
   };
 
   return (
-    <div className="bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800" data-testid="channel-header" dir="ltr">
+    <div
+      className="bg-card border-b border-border"
+      data-testid="channel-header"
+      data-edit-mode={editing ? (editMode ? 'on' : 'off') : undefined}
+      dir={dir}
+    >
       {/* Channel Cover/Banner */}
-      {channel.coverUrl && (
-        <div className="relative w-full h-48 md:h-64 lg:h-80 bg-gray-200 dark:bg-gray-800">
+      {coverUrl ? (
+        <EditableImage
+          kind="cover"
+          editable={editMode}
+          label={t.inlineEdit.changeBanner}
+          changeLabel={t.inlineEdit.changeBanner}
+          uploadingLabel={t.inlineEdit.uploading}
+          uploading={!!editing?.uploading?.cover}
+          onUpload={(file) => editing?.onImage('cover', file)}
+          onRemove={editing?.onRemoveImage ? () => editing.onRemoveImage?.('cover') : undefined}
+          removeLabel={t.inlineEdit.removeBanner}
+          removeTestId="channel-cover-upload-remove"
+          dir={dir}
+          inputId="coverPhotoInput"
+          inputTestId="channel-banner-input"
+          changeTestId="channel-cover-upload-change"
+          className="channel-banner relative w-full h-32 sm:h-48 md:h-64 lg:h-80 bg-muted"
+          testId="channel-cover-upload"
+        >
           <Image
-            src={channel.coverUrl}
-            alt={`${displayName} cover`}
+            src={coverUrl}
+            alt={`${displayName || t.channel.unnamed} cover`}
             fill
             className="object-cover"
             priority
+            unoptimized={coverUrl.startsWith('blob:')}
+            data-testid="channel-cover-image"
           />
-        </div>
+        </EditableImage>
+      ) : (
+        editMode && (
+          <EditableImage
+            kind="cover"
+            editable
+            label={t.inlineEdit.addBanner}
+            uploadingLabel={t.inlineEdit.uploading}
+            uploading={!!editing?.uploading?.cover}
+            onUpload={(file) => editing?.onImage('cover', file)}
+            dir={dir}
+            inputId="coverPhotoInput"
+            inputTestId="channel-banner-input"
+            changeTestId="channel-cover-upload-change"
+            className="relative w-full h-28 sm:h-40 bg-muted border-b border-dashed border-[var(--inline-edit-hint)]"
+            testId="channel-cover-upload"
+          >
+            <div className="absolute inset-0 flex items-center justify-center text-muted-foreground" aria-hidden="true">
+              <ImagePlus className="w-8 h-8" />
+            </div>
+          </EditableImage>
+        )
       )}
 
       {/* Channel Info */}
       <div className="container mx-auto px-4 py-6">
-        <div className="flex gap-6 items-start">
-          {/* Channel Avatar */}
-          <div className="relative w-20 h-20 md:w-32 md:h-32 aspect-square rounded-full overflow-hidden bg-gray-300 dark:bg-gray-700 flex-shrink-0" data-testid="channel-header-avatar">
-            {channel.avatarUrl ? (
-              <Image
-                src={channel.avatarUrl}
-                alt={`${displayName} avatar`}
-                fill
-                sizes="(min-width: 768px) 128px, 80px"
-                className="object-cover"
-              />
-            ) : (
-              <div className="w-full h-full flex items-center justify-center text-3xl md:text-5xl font-bold text-gray-600 dark:text-gray-300">
-                {displayName.charAt(0).toUpperCase()}
-              </div>
-            )}
-          </div>
-
-          {/* Channel Details */}
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center justify-between gap-3 mb-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <h1 className="text-2xl md:text-3xl font-bold text-gray-900 dark:text-white truncate">
-                  {displayName}
-                </h1>
-                {channel.isVerified && <VerifiedBadge size="md" />}
-              </div>
-
-              {/* Subscribe Button (+ per-channel bell while subscribed) - Only show if not owner */}
-              {!owner && (
-                <div className="flex items-center gap-2 flex-shrink-0">
-                {user && isSubscribed && !isLoading && <ChannelBellMenu channelId={channel.id} />}
-                <button
-                  onClick={handleSubscribe}
-                  data-testid="channel-subscribe-button"
-                  aria-pressed={isSubscribed}
-                  disabled={authLoading || isLoading || checkingSubscription}
-                  className={cn(
-                    'px-4 py-1.5 text-sm font-semibold rounded-lg transition-all shadow-md hover:shadow-lg flex-shrink-0',
-                    'focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-yellow-500',
-                    isSubscribed
-                      ? 'bg-gray-200 hover:bg-gray-300 text-gray-900 dark:bg-gray-700 dark:hover:bg-gray-600 dark:text-white'
-                      : 'bg-gradient-to-r from-yellow-500 to-amber-600 hover:from-yellow-600 hover:to-amber-700 text-gray-900',
-                    (authLoading || isLoading || checkingSubscription) && 'opacity-50 cursor-not-allowed'
-                  )}
-                >
-                  {authLoading || isLoading || checkingSubscription ? (
-                    <span className="flex items-center gap-2">
-                      <svg className="animate-spin h-3 w-3" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                      </svg>
-                      {t.common.loading}
-                    </span>
-                  ) : (
-                    <>
-                      {isSubscribed ? t.channel.subscribed : t.channel.subscribe}
-                    </>
-                  )}
-                </button>
+        <div className="flex gap-4 sm:gap-6 items-start">
+          {/* Channel Avatar: fixed square, never squeezed by long names (#300) */}
+          <EditableImage
+            kind="avatar"
+            editable={editMode}
+            label={t.inlineEdit.changeChannelPicture}
+            changeLabel={t.inlineEdit.changePicture}
+            uploading={!!editing?.uploading?.avatar}
+            onUpload={(file) => editing?.onImage('avatar', file)}
+            onRemove={avatarUrl && editing?.onRemoveImage ? () => editing.onRemoveImage?.('avatar') : undefined}
+            removeLabel={t.inlineEdit.removePicture}
+            removeTestId="channel-avatar-upload-remove"
+            dir={dir}
+            inputId="avatarPhotoInput"
+            inputTestId="channel-avatar-input"
+            changeTestId="channel-avatar-upload-change"
+            className="relative w-20 h-20 md:w-32 md:h-32 aspect-square rounded-full flex-shrink-0"
+            testId="channel-avatar-upload"
+          >
+            <div
+              className="relative w-full h-full rounded-full overflow-hidden bg-[var(--fanous-color-divider)] dark:bg-muted"
+              data-testid="channel-header-avatar"
+            >
+              {avatarUrl ? (
+                <Image
+                  src={avatarUrl}
+                  alt={`${displayName || t.channel.unnamed} avatar`}
+                  fill
+                  sizes="(min-width: 768px) 128px, 80px"
+                  className="object-cover"
+                  unoptimized={avatarUrl.startsWith('blob:')}
+                  data-testid="channel-avatar-image"
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center text-3xl md:text-5xl font-bold text-[var(--fanous-color-text-secondary)]">
+                  {initial}
                 </div>
               )}
             </div>
+          </EditableImage>
 
-            {channel.handle && (
-              <p className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1" dir="ltr" data-testid="channel-handle">
-                {formatHandle(channel.handle)}
-              </p>
+          {/* Channel Details */}
+          <div className={cn('flex-1 min-w-0', isRTL && 'text-right')}>
+            <div
+              className={cn(
+                'flex gap-2 sm:gap-3 mb-2',
+                settings && !editing
+                  ? 'flex-col sm:flex-row sm:items-start sm:justify-between'
+                  : 'items-start justify-between'
+              )}
+            >
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                {editing ? (
+                  <InlineEditField
+                    as={headingLevel}
+                    value={editing.name}
+                    onCommit={(v) => editing.onChange('name', v.trim())}
+                    label={label(t.channel.channelName)}
+                    editable={editMode}
+                    required={nameRequired}
+                    maxLength={100}
+                    dir={editing.textDir}
+                    emptyText={label(t.channel.channelName)}
+                    className="text-2xl md:text-3xl font-bold text-foreground break-words"
+                    dirty={editing.dirty?.name}
+                    testId="channel-name"
+                    inputTestId="channel-name-input"
+                  />
+                ) : (
+                  // A long name wraps in balanced lines, never cut off: Subscribe keeps its size beside it
+                  <NameHeading data-testid="channel-header-name" className={cn('min-w-0 text-2xl md:text-3xl font-bold text-foreground', settings ? 'break-words sm:truncate' : 'break-words [text-wrap:balance]')}>
+                    {titleIsHandle ? <span dir="ltr">{displayName}</span> : displayName}
+                  </NameHeading>
+                )}
+                {channel.isVerified && <VerifiedBadge size="md" />}
+              </div>
+
+              {/* Subscribe Button (+ per-channel bell) — visitors only, and never on a channel they blocked */}
+              {!owner && !manageRole && !settings && !editing && !blocked && (
+                <div className="flex items-center gap-2 flex-shrink-0">
+                  {user && isSubscribed && !isLoading && <ChannelBellMenu channelId={channel.id} />}
+                  <button
+                    onClick={handleSubscribe}
+                    data-testid="channel-subscribe-button"
+                    aria-pressed={isSubscribed}
+                    disabled={authLoading || isLoading || checkingSubscription}
+                    className={cn(
+                      'b px-4 py-1.5 text-sm font-semibold flex-shrink-0',
+                      isSubscribed ? 'b-secondary' : 'b-primary',
+                      (authLoading || isLoading || checkingSubscription) && 'opacity-50 cursor-not-allowed'
+                    )}
+                  >
+                    {authLoading || isLoading || checkingSubscription ? (
+                      <span className="flex items-center gap-2">
+                        <svg className="animate-spin h-3 w-3" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                          <path
+                            className="opacity-75"
+                            fill="currentColor"
+                            d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                          ></path>
+                        </svg>
+                        {t.common.loading}
+                      </span>
+                    ) : (
+                      <>{isSubscribed ? t.channel.subscribed : t.channel.subscribe}</>
+                    )}
+                  </button>
+                </div>
+              )}
+
+              {settings && !editing && (
+                <Link
+                  href={channelPath(locale, { id: channel.id, handle: channel.handle })}
+                  className="b-ghost inline-flex items-center gap-1.5 min-h-11 px-3 -ms-3 sm:ms-0 rounded-full font-semibold text-sm self-start flex-shrink-0 transition-colors"
+                  data-testid="view-channel-link"
+                >
+                  <ExternalLink className="w-4 h-4 rtl:-scale-x-100" aria-hidden="true" />
+                  <span>{t.inlineEdit.viewChannel}</span>
+                </Link>
+              )}
+            </div>
+
+            {editing && handleCanEdit ? (
+              // Spaced like the other fields (their outlines sit 4px outside each box), and ended at the
+              // content padding; channel-handle-field keeps the tabs above it in view when it takes focus
+              <div className="channel-handle-field mt-3 mb-2 pe-2">
+                <InlineEditField
+                  as="p"
+                  value={editing.handle}
+                  onCommit={(v) => editing.onChange('handle', v.replace(/^@+/, ''))}
+                  onDraftChange={editing.onHandleDraft}
+                  transform={(v) => v.replace(/\s/g, '')}
+                  label={t.channel.handle}
+                  editable={editMode}
+                  dir="ltr"
+                  prefix="@"
+                  maxLength={HANDLE_MAX_LENGTH + 1}
+                  placeholder={t.channel.handlePlaceholder}
+                  emptyText={t.channel.handle}
+                  status={editing.handleStatus}
+                  invalid={editing.handleInvalid}
+                  // A 30-character handle has no break points (underscores, dots): it wraps anywhere instead of running under the pencil
+                  className={cn('text-sm font-medium [overflow-wrap:anywhere]', HERO_MUTED)}
+                  dirty={editing.dirty?.handle}
+                  testId="channel-handle"
+                  inputTestId="channel-handle-input"
+                />
+              </div>
+            ) : (
+              handle && !titleIsHandle && (
+                <p className={cn('text-sm font-medium mb-1 [overflow-wrap:anywhere]', HERO_MUTED)} dir="ltr" data-testid="channel-handle">
+                  {formatHandle(handle)}
+                </p>
+              )
             )}
 
-            <div className="flex flex-wrap gap-2 text-sm text-gray-600 dark:text-gray-400 mb-3">
+            <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground mb-3">
               {subscriberCount !== undefined && (
                 <span data-testid="channel-subscriber-count">
-                  {formatSubscriberCount(subscriberCount)} {(subscriberCount === 1 ? t.channel.subscriberSingular : t.channel.subscribers).toLowerCase()}
+                  {formatSubscribers(subscriberCount, locale === 'ar' ? 'ar' : 'en')}
                 </span>
               )}
               {channel.videosCount !== undefined && channel.videosCount > 0 && (
                 <>
-                  <span>•</span>
-                  <span>
-                    {formatNumber(channel.videosCount)} {(channel.videosCount === 1 ? t.video.videoSingular : t.video.videos).toLowerCase()}
-                  </span>
+                  {subscriberCount !== undefined && <MetaSep lang={locale} gap="0.5rem" />}
+                  <span>{formatVideoCount(channel.videosCount, locale)}</span>
                 </>
               )}
             </div>
 
-            {subscriptionError && (
-              <p className="text-sm text-red-600 dark:text-red-400 mb-2" role="alert">
+            {/* Share & Report: short link + signed-in channel reporting (public view only) */}
+            {!settings && !editing && (
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                <ShareLinkButton
+                  target={channel.handle ? { kind: 'handle', handle: channel.handle } : { kind: 'channel', id: channel.id }}
+                  fallbackPath={channelPath(locale, { id: channel.id, handle: channel.handle })}
+                  title={displayName}
+                  className="px-3 py-1"
+                  testId="channel-share"
+                />
+                {user && !owner && (
+                  <ReportContentButton contentType="channel" contentId={channel.id} contentTitle={displayName} />
+                )}
+                {/* Signed out too (kept on this device); never on a channel the viewer helps run */}
+                {!owner && !manageRole && !authLoading && !blocked && <BlockChannelButton channelId={channel.id} name={displayName} names={blockNames(channel.name, channel.nameLocalized)} label={viewerBlocksTranslations(locale).blockChannel} />}
+              </div>
+            )}
+
+            {subscriptionError && !settings && !editing && (
+              <p className="text-sm text-[var(--inline-edit-error)] mb-2" role="alert">
                 {subscriptionError === 'auth'
                   ? t.errors.loginRequired
                   : subscriptionError === 'channel'
@@ -172,35 +429,49 @@ export function ChannelHeader({ channel, locale, isOwner = false }: ChannelHeade
               </p>
             )}
 
-            {displayDescription && (
-              <p className="text-sm text-gray-700 dark:text-gray-300 line-clamp-2 mb-4">
-                {displayDescription}
-              </p>
+            {editing ? (
+              <InlineEditField
+                as="p"
+                value={editing.description}
+                onCommit={(v) => editing.onChange('description', v)}
+                label={label(t.channel.channelDescription)}
+                editable={editMode}
+                multiline
+                maxLength={500}
+                dir={editing.textDir}
+                emptyText={t.inlineEdit.addDescription}
+                className={cn('text-sm whitespace-pre-line max-w-prose', HERO_MUTED, !editMode && 'line-clamp-2')}
+                wrapperClassName="mb-4"
+                dirty={editing.dirty?.description}
+                testId="channel-description"
+                inputTestId="channel-description-input"
+              />
+            ) : (
+              displayDescription && (
+                <p className={cn('text-sm mb-4 [text-wrap:pretty]', HERO_MUTED)} dir="auto" title={displayDescription} data-testid="channel-description">
+                  {clip(displayDescription, 160)}
+                </p>
+              )
             )}
 
-            {owner && (
+            {manageRole && !settings && !editing && (
               <ChannelOwnerActions
-                channel={{ id: channel.id, name: channel.name, nameLocalized: channel.nameLocalized, isMain: channel.isMain }}
+                channel={{
+                  id: channel.id,
+                  name: channel.name,
+                  nameLocalized: channel.nameLocalized,
+                  isMain: channel.isMain,
+                }}
+                role={manageRole}
                 className="mt-2"
               />
             )}
+
+            {editing?.toolbar && <div className="mt-2">{editing.toolbar}</div>}
+            {children}
           </div>
         </div>
       </div>
     </div>
   );
-}
-
-function formatSubscriberCount(count: number): string {
-  if (count >= 1000000) {
-    return `${(count / 1000000).toFixed(1)}M`;
-  }
-  if (count >= 1000) {
-    return `${(count / 1000).toFixed(1)}K`;
-  }
-  return count.toString();
-}
-
-function formatNumber(num: number): string {
-  return num.toLocaleString();
 }

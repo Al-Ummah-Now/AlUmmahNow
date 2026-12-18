@@ -3,6 +3,7 @@
  * mirrors the production auth context wiring.
  */
 import { Hono } from 'hono';
+import { errorHandler } from '../src/middleware/error-handler';
 import { fromHono } from 'chanfana';
 
 export class MemoryBucket {
@@ -15,12 +16,20 @@ export class MemoryBucket {
 	constructor(initial: Record<string, unknown> = {}) {
 		for (const [k, v] of Object.entries(initial)) {
 			this.store.set(k, JSON.stringify(v));
-			this.uploaded.set(k, new Date());
+			this.uploaded.set(k, this.tick());
 		}
+	}
+
+	/** Write time of the next write: like R2's `uploaded`, later writes get later times. */
+	private lastWrite = 0;
+	private tick(): Date {
+		this.lastWrite = Math.max(Date.now(), this.lastWrite + 1);
+		return new Date(this.lastWrite);
 	}
 
 	/** Version per key, exposed as the R2 etag (for conditional puts). */
 	versions = new Map<string, number>();
+	private customMetadata = new Map<string, Record<string, string>>();
 
 	etag(key: string): string {
 		return `v${this.versions.get(key) ?? 0}`;
@@ -30,41 +39,60 @@ export class MemoryBucket {
 		this.calls++;
 		const raw = this.store.get(key);
 		if (raw === undefined) return null;
-		return { key, etag: this.etag(key), json: async () => JSON.parse(raw), text: async () => raw };
+		const customMetadata = this.customMetadata.get(key);
+		return { key, etag: this.etag(key), uploaded: this.uploaded.get(key), json: async () => JSON.parse(raw), text: async () => raw, ...(customMetadata ? { customMetadata } : {}) };
 	}
 
-	/** Like R2: resolves to null when an `onlyIf.etagMatches` precondition fails. */
-	async put(key: string, value: string, options?: { onlyIf?: { etagMatches?: string } }) {
+	/** Like R2 head(): metadata without the body, null when missing. */
+	async head(key: string) {
+		this.calls++;
+		return this.store.has(key) ? { key, etag: this.etag(key), customMetadata: this.customMetadata.get(key) } : null;
+	}
+
+	/**
+	 * Like R2: resolves to null when an `onlyIf` precondition fails
+	 * (`etagMatches`, or `etagDoesNotMatch: '*'` = create only).
+	 */
+	async put(key: string, value: string, options?: { onlyIf?: { etagMatches?: string; etagDoesNotMatch?: string }; customMetadata?: Record<string, string> }) {
 		this.calls++;
 		const expected = options?.onlyIf?.etagMatches;
-		if (expected !== undefined && expected !== this.etag(key)) return null;
+		if (expected !== undefined && (!this.store.has(key) || expected !== this.etag(key))) return null;
+		const notExpected = options?.onlyIf?.etagDoesNotMatch;
+		if (notExpected === '*' && this.store.has(key)) return null;
+		if (notExpected !== undefined && notExpected !== '*' && this.store.has(key) && notExpected === this.etag(key)) return null;
 		this.store.set(key, value);
-		this.uploaded.set(key, new Date());
+		if (options?.customMetadata) this.customMetadata.set(key, options.customMetadata);
+		else this.customMetadata.delete(key);
+		const uploaded = this.tick();
+		this.uploaded.set(key, uploaded);
 		this.versions.set(key, (this.versions.get(key) ?? 0) + 1);
-		return { key, etag: this.etag(key) };
+		return { key, etag: this.etag(key), uploaded };
 	}
 
 	async delete(keys: string | string[]) {
 		this.calls++;
 		for (const key of Array.isArray(keys) ? keys : [keys]) {
 			this.store.delete(key);
+			this.customMetadata.delete(key);
 			this.uploaded.delete(key);
+			// Keep the version counter so a re-created key gets a new etag (as R2 does)
 		}
 	}
 
-	async list(opts: { limit?: number; cursor?: string; prefix?: string } = {}) {
+	async list(opts: { limit?: number; cursor?: string; prefix?: string; startAfter?: string; include?: string[] } = {}) {
 		this.calls++;
 		// Key-based cursor like R2: resumes after the last returned key, so
 		// deleting objects between pages does not skip any.
 		const keys = [...this.store.keys()]
 			.filter((k) => !opts.prefix || k.startsWith(opts.prefix))
 			.sort()
-			.filter((k) => !opts.cursor || k > opts.cursor);
+			.filter((k) => !opts.cursor || k > opts.cursor)
+			.filter((k) => !opts.startAfter || k > opts.startAfter);
 		const limit = opts.limit ?? 1000;
 		const page = keys.slice(0, limit);
 		const truncated = limit < keys.length;
 		return {
-			objects: page.map((key) => ({ key, uploaded: this.uploaded.get(key) })),
+			objects: page.map((key) => ({ key, etag: this.etag(key), uploaded: this.uploaded.get(key), ...(opts.include?.includes('customMetadata') ? { customMetadata: this.customMetadata.get(key) } : {}) })),
 			truncated,
 			cursor: truncated ? page[page.length - 1] : undefined,
 		};
@@ -89,13 +117,19 @@ export class MemoryQueue {
  */
 export function buildApp(
 	register: (router: any) => void,
-	auth?: { userId: string; roles?: string[] } | null,
+	auth?: { userId: string; email?: string; roles?: string[]; channelOwnerId?: string; agent?: Record<string, unknown> } | null,
 ) {
 	const app = new Hono();
+	// The production error handler (index.ts): status mapping, Retry-After on a lost write race
+	app.onError(errorHandler);
 	app.use('*', async (c, next) => {
 		if (auth) {
-			c.set('auth' as never, { userId: auth.userId, email: `${auth.userId}@test.local`, payload: auth.roles ? { roles: auth.roles } : {} } as never);
+			c.set('auth' as never, { userId: auth.userId, email: auth.email ?? `${auth.userId}@test.local`, payload: auth.roles ? { roles: auth.roles } : {} } as never);
 			c.set('userId' as never, auth.userId as never);
+			// A channel member acting as the channel (lib/channelAccess.ts)
+			if (auth.channelOwnerId) c.set('channelOwnerId' as never, auth.channelOwnerId as never);
+			// An agent token that passed the gate (lib/agents/gate.ts)
+			if (auth.agent) c.set('agent' as never, auth.agent as never);
 		}
 		await next();
 	});
@@ -142,3 +176,66 @@ export function commentFixture(id: string, overrides: Record<string, unknown> = 
 		...overrides,
 	};
 }
+
+/** A MemoryBucket whose calls take a random few ms, so parallel requests interleave like isolates. */
+export class SlowBucket extends MemoryBucket {
+	private pause() {
+		return new Promise<void>((r) => setTimeout(r, Math.floor(Math.random() * 4)));
+	}
+	async get(key: string) {
+		await this.pause();
+		return super.get(key);
+	}
+	async put(key: string, value: string, options?: { onlyIf?: { etagMatches?: string; etagDoesNotMatch?: string } }) {
+		await this.pause();
+		return super.put(key, value, options);
+	}
+}
+
+/** ADMIN_JOBS_QUEUE stand-in: records sends (with their delay). */
+export class JobsQueue {
+	sent: Array<{ body: unknown; delaySeconds?: number }> = [];
+	async send(body: unknown, options?: { delaySeconds?: number }) {
+		this.sent.push({ body, delaySeconds: options?.delaySeconds });
+	}
+}
+
+/** Deliver at the stored due time without sleeping or changing the job row. */
+export async function deliverScheduledJobs(...[batch, env, handlers, onFailed]: Parameters<typeof import('../src/lib/admin/jobs').handleAdminJobBatch>) {
+	const { getJob, handleAdminJobBatch } = await import('../src/lib/admin/jobs');
+	for (const msg of batch.messages) {
+		const { jobId } = (msg.body as { payload: { jobId: string } }).payload;
+		const due = (await getJob(env, jobId))?.nextRunAt;
+		const receivedAt = due ? Math.max(Date.now(), Date.parse(due)) : Date.now();
+		await handleAdminJobBatch({ messages: [msg] }, env, handlers, onFailed, () => receivedAt);
+	}
+}
+
+/**
+ * Deliver queued admin-job messages like the queue does (a retry is redelivered
+ * with attempts + 1; after max_retries the message dead-letters). Delays are
+ * not waited for.
+ */
+export async function drainJobs(env: { ADMIN_JOBS_QUEUE: JobsQueue }, maxDeliveries = 200): Promise<number> {
+	const { ADMIN_JOB_HANDLERS } = await import('../src/lib/admin/service');
+	const attempts = new Map<unknown, number>();
+	let delivered = 0;
+	for (; delivered < maxDeliveries && env.ADMIN_JOBS_QUEUE.sent.length; delivered++) {
+		const { body } = env.ADMIN_JOBS_QUEUE.sent.shift()!;
+		const n = (attempts.get(body) ?? 0) + 1;
+		attempts.set(body, n);
+		let retried = false;
+		await deliverScheduledJobs({ messages: [{ body, attempts: n, ack() {}, retry() { retried = true; } }] }, env as never, ADMIN_JOB_HANDLERS);
+		if (retried && n <= 5) env.ADMIN_JOBS_QUEUE.sent.push({ body });
+	}
+	return delivered;
+}
+
+/** A Secrets Store binding as a Worker has it: an RPC stub, so its method can only be called, never `.call`ed. */
+export const rpcSecret = (value: string) => ({
+	get: new Proxy(async () => value, {
+		get(_target, property) {
+			throw new TypeError(`The RPC receiver does not implement the method "${String(property)}".`);
+		},
+	}),
+});

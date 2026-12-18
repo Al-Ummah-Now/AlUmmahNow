@@ -1,12 +1,15 @@
-import { Str } from "chanfana";
+import { Str } from "../../lib/chanfana-params";
 import { date, z } from "zod";
 import { Video, ResponseError } from "../../lib/types";
 import R2Repository from "../../lib/r2Repo";
+import { maySpeakAs } from "../../lib/channelAccess";
 import Queue, { MessageType } from "../../lib/queue";
 import { AuthenticatedRoute, AppContext } from '../../base';
-import { MAX_COMMENT_LENGTH, StoredComment, findStoredComment, normalizeCommentText } from "../../lib/comments";
+import { MAX_COMMENT_LENGTH, StoredComment, findStoredComment, normalizeCommentText, withoutDislikes } from "../../lib/comments";
 import { broadcastInBackground } from "../../lib/websocket-notify";
 import { scanInBackground } from '../../lib/moderation-scan';
+import { isRestrictedVideo } from '../../lib/visibility';
+import { isClosedTo } from '../../lib/videoReadAccess';
 
 
 export class CommentUpdate extends AuthenticatedRoute {
@@ -19,7 +22,8 @@ export class CommentUpdate extends AuthenticatedRoute {
 				cid: Str({ description: "Comment id" }),
 			}),
 			headers: z.object({
-				channelId: Str({ description: "Channel ID" }),
+				// A missing header reaches the schema as null (#1139): no channel means as yourself
+				channelId: Str({ description: "The caller's active channel; optional (only the comment's author may edit it)" }).optional().nullable(),
 			}),
 			body: {
 				content: {
@@ -75,7 +79,7 @@ export class CommentUpdate extends AuthenticatedRoute {
 
 		const { id, cid } = request.params;
 		const userId = this.getUserId(c);
-		const { channelId } = request.headers;
+		const channelId = request.headers.channelId || null;
 
 		// Get the video and find the comment
 		const bucket = c.env.videos;
@@ -91,7 +95,7 @@ export class CommentUpdate extends AuthenticatedRoute {
 		}
 
 		// Check privacy permissions
-		if (video.isPublic === false && (!userId || video.userId !== userId)) {
+		if (await isClosedTo(c.env, video, userId)) {
 			return c.json({
 				success: false,
 				error: "Video not found", // Don't reveal that private video exists
@@ -107,8 +111,8 @@ export class CommentUpdate extends AuthenticatedRoute {
 			}, 404);
 		}
 
-		// Only the comment author may edit it
-		if (found.comment.userId !== userId) {
+		// Only the comment author may edit it, while they may still speak as the channel it shows
+		if (found.comment.userId !== userId || !(await maySpeakAs(c.env as never, found.comment.channelId, userId))) {
 			return c.json({
 				success: false,
 				error: "Forbidden",
@@ -123,13 +127,27 @@ export class CommentUpdate extends AuthenticatedRoute {
 			return c.json({ success: false, error: `Comment text must be at most ${MAX_COMMENT_LENGTH} characters` }, 400);
 		}
 
-		// Update the comment in place (it lives either in video.comments or in a parent's replies)
-		const updatedComment = found.comment;
-		const changed = updatedComment.text !== text;
-		updatedComment.text = text;
-		if (changed) {
-			updatedComment.dateModified = new Date().toISOString();
-			updatedComment.isEdited = true;
+		// Conditional write (SCALABILITY-AUDIT AV-2): the edit is applied to the
+		// fresh video, so concurrent comments, likes or edits are not overwritten.
+		let updatedComment = found.comment;
+		let changed = false;
+		const { data: saved, rejected } = await repository.updateObjectOrReject<{ status: 403 | 404; error: string }>(id, (fresh) => {
+			const target = findStoredComment(fresh.comments as unknown as StoredComment[], cid);
+			if (!target || target.comment.isDeleted) return { reject: { status: 404, error: "Comment not found" } };
+			if (target.comment.userId !== userId) return { reject: { status: 403, error: "Forbidden" } };
+			changed = target.comment.text !== text;
+			updatedComment = target.comment;
+			if (!changed) return false;
+			target.comment.text = text;
+			target.comment.dateModified = new Date().toISOString();
+			target.comment.isEdited = true;
+			return true;
+		});
+		if (!saved) {
+			return c.json({ success: false, error: "Video not found" }, 404);
+		}
+		if (rejected) {
+			return c.json({ success: false, error: rejected.error }, rejected.status);
 		}
 
 		// Send queue message for comment edit
@@ -138,15 +156,12 @@ export class CommentUpdate extends AuthenticatedRoute {
 			commentId: cid,
 			videoId: id,
 			userId: userId,
-			channelId: channelId,
+			...(channelId ? { channelId } : {}),
 			timestamp: new Date().toISOString(),
 		});
 
-		// Save updated video
-		await repository.putObject(video.id, video);
-
 		if (changed) {
-			scanInBackground(c, { surface: 'video_comment', event: 'edit', subjectId: cid, parentId: id, authorId: userId, channelId, text });
+			scanInBackground(c, { surface: 'video_comment', event: 'edit', subjectId: cid, parentId: id, authorId: userId, channelId: channelId ?? undefined, text });
 		}
 
 		if (updatedComment.status !== 'held') {
@@ -165,7 +180,8 @@ export class CommentUpdate extends AuthenticatedRoute {
 
 		return {
 			success: true,
-			result: { comment: updatedComment },
+			// Comment dislikes are hidden (2026-11-12)
+			result: { comment: withoutDislikes(updatedComment) },
 		};
 	}
 }

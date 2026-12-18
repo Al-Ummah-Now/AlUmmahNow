@@ -10,7 +10,8 @@ name: Release
 # Rollback: .github/workflows/rollback.yml or `pnpm release:rollback --env production`.
 #
 # When production moves is decided by a tag (CLAUDE.md "Deploy Rules"):
-#   - push a tag vYYYY.MM.DD (vYYYY.MM.DD.N, N >= 2, for a later release that day) on a
+#   - push a tag vYYYY.MM.DD (vYYYY.MM.DD.N, N >= 2, for a later release that day; the date is
+#     the US Eastern date, America/New_York: `pnpm release:tag next` prints the next tag) on a
 #     commit on main → stage → stage E2E → production. Merging to main deploys QA only.
 #   - workflow_dispatch on main → stage and stage E2E only; it never touches production.
 # A tag with a bad name, or on a commit that is not on main, is refused before anything
@@ -42,16 +43,21 @@ jobs:
     name: Resolve release (tag on main?)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # the main runs of this commit (reuse step)
     outputs:
       tag: ${{ steps.kind.outputs.tag }}
       production: ${{ steps.kind.outputs.production }}
       label: ${{ steps.kind.outputs.label }}
+      local_e2e_run: ${{ steps.reuse.outputs.local_e2e_run }}
+      player_e2e_run: ${{ steps.reuse.outputs.player_e2e_run }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0 # all tags and origin/main, for the ancestry check and the changelog
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
 
@@ -73,6 +79,28 @@ jobs:
         if: steps.kind.outputs.production == 'true'
         run: node --experimental-strip-types --no-warnings scripts/release/release-tag.ts check "$GITHUB_REF_NAME" "$GITHUB_SHA"
 
+      # A tag goes on a main commit whose push runs already passed, so running the local and player
+      # suites again on the same commit costs ~5 runner-hours for no new signal. Reuse a successful
+      # push or nightly run of this exact commit on main; with none (or a re-run attempt that
+      # failed), the release runs the suite itself. Dispatch runs never count: they may filter tests.
+      - name: Main already passed this commit?
+        id: reuse
+        if: steps.kind.outputs.production == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed() {
+            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$1/runs?head_sha=$GITHUB_SHA&status=success&per_page=50" \
+              --jq '[.workflow_runs[] | select(.head_branch == "main" and (.event == "push" or .event == "schedule"))][0].html_url // empty' || true
+          }
+          local_run=$(passed local-e2e.yml); player_run=$(passed player-e2e.yml)
+          { echo "local_e2e_run=$local_run"; echo "player_e2e_run=$player_run"; } >> "$GITHUB_OUTPUT"
+          {
+            echo "### E2E on ${GITHUB_SHA::7}"
+            echo "- Local E2E: ${local_run:-no passing main run of this commit, runs here}"
+            echo "- Player E2E: ${player_run:-no passing main run of this commit, runs here}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Changes in this release
         if: steps.kind.outputs.production == 'true'
         env:
@@ -90,6 +118,67 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # Owner rule (2026-11-14): every feature goes into the wiki and its feature registry
+  # (AlUmmahNowWiki features/README.md). Lists the merged PRs since the previous release tag that
+  # no wiki commit, wiki PR or registry entry mentions. A warning in the run summary, never a failure.
+  wiki-registry:
+    name: PRs not in the wiki or feature registry (warning only)
+    needs: resolve
+    if: needs.resolve.outputs.production == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    continue-on-error: true
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: List them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_REF: ${{ needs.resolve.outputs.tag }}
+          BASE_REF: ''
+        run: |
+          set -u
+          name=${REPO#*/}
+          if [ -z "${BASE_REF:-}" ] || [ "${BASE_REF}" = "0000000000000000000000000000000000000000" ]; then
+            BASE_REF=$(git ls-remote --tags --refs "https://github.com/$REPO.git" 'v*' | sed 's#.*refs/tags/##' | sort -V | awk -v t="$HEAD_REF" '$0 == t { print p; exit } { p = $0 }')
+          fi
+          [ -n "$BASE_REF" ] || { echo "No earlier release to compare with."; exit 0; }
+          cmp=$(gh api "repos/$REPO/compare/$BASE_REF...$HEAD_REF")
+          base_date=$(jq -r '.base_commit.commit.committer.date' <<<"$cmp")
+          since=$(date -u -d "$base_date - 7 days" +%Y-%m-%dT%H:%M:%SZ)
+          prs=$(jq -r '.commits[].sha' <<<"$cmp" | while read -r sha; do
+            gh api "repos/$REPO/commits/$sha/pulls" --jq '.[] | select(.merged_at != null) | "\(.number)\t\(.title)"'
+          done | sort -u -n)
+          [ -n "$prs" ] || { echo "No merged PRs in this release."; exit 0; }
+          # Everything in the wiki that can mention a PR: the registry, wiki commits and wiki PRs since then
+          wiki=$({
+            curl -fsS https://raw.githubusercontent.com/Al-Ummah-Now/AlUmmahNowWiki/main/features/registry.json
+            gh api "repos/Al-Ummah-Now/AlUmmahNowWiki/commits?since=$since&per_page=100" --paginate --jq '.[].commit.message'
+            gh pr list -R Al-Ummah-Now/AlUmmahNowWiki --state all --search "updated:>=${since%%T*}" --limit 300 --json title,body --jq '.[] | .title + "\n" + .body'
+          } 2>/dev/null || true)
+          missing=""
+          count=0
+          while IFS=$'\t' read -r n title; do
+            if ! grep -qE "($name#$n|$name/pull/$n)([^0-9]|\$)" <<<"$wiki"; then
+              missing+="- [$name#$n](https://github.com/$REPO/pull/$n) ${title//|/\\|}"$'\n'
+              count=$((count + 1))
+            fi
+          done <<<"$prs"
+          total=$(wc -l <<<"$prs" | tr -d ' ')
+          {
+            echo "### Wiki and feature registry"
+            if [ "$count" -eq 0 ]; then
+              echo "All $total merged PRs since \`$BASE_REF\` are mentioned in the wiki or the feature registry."
+            else
+              echo "$count of $total merged PRs since \`$BASE_REF\` aren't mentioned in the wiki or the [feature registry](https://github.com/Al-Ummah-Now/AlUmmahNowWiki/blob/main/features/README.md). If they change what users see, add them (as \`$name#N\`):"
+              echo
+              printf '%s' "$missing"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          [ "$count" -eq 0 ] || echo "::warning title=Wiki / feature registry::$count merged PR(s) since $BASE_REF aren't in the wiki or the feature registry (see the run summary)."
+
   build:
     name: Build once (${{ matrix.part }})
     needs: resolve
@@ -105,7 +194,7 @@ jobs:
         with:
           version: 9.15.4
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: 'pnpm'
@@ -119,6 +208,7 @@ jobs:
         run: |
           pnpm --filter @al-ummah/shared-types build
           pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/theme-packages build
 
       - name: Release checks (wrangler configs, release scripts)
         if: matrix.part == 'workers'
@@ -140,9 +230,22 @@ jobs:
       # client id are read at runtime from each env's wrangler vars, so the same
       # build serves QA, stage and production (deploy.yml already ships one build
       # to QA and production).
+      # NEXT_DEPLOYMENT_ID: one id per build, for skew protection (promote.ts bakes
+      # the id -> Worker version mapping into each upload). The action key is the
+      # same for every release build, so an unchanged Server Action keeps its id
+      # across deploys (Next salts ids with it); stage and production share it
+      # because they run the same build. docs/release-pipeline/SKEW-PROTECTION.md
       - name: Build ${{ matrix.part }} (OpenNext)
         if: matrix.part != 'workers'
+        env:
+          AUN_BUILD_VERSION: ${{ needs.resolve.outputs.tag }}
+          NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: ${{ secrets.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY }}
         run: |
+          export NEXT_DEPLOYMENT_ID="${GITHUB_SHA::12}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          if [ -z "$NEXT_SERVER_ACTIONS_ENCRYPTION_KEY" ]; then
+            echo "::error::NEXT_SERVER_ACTIONS_ENCRYPTION_KEY is not set: every release would rename every Server Action"
+            exit 1
+          fi
           pnpm --filter "@al-ummah/${{ matrix.part }}" build
           cd "apps/${{ matrix.part }}" && pnpm opennextjs-cloudflare build
 
@@ -168,7 +271,7 @@ jobs:
         with:
           version: 9.15.4
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: 'pnpm'
@@ -178,18 +281,56 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: actions/download-artifact@v4
+      # wrangler re-bundles the web worker (worker.ts imports @al-ummah/logger) at
+      # upload, and the seed imports web code: both need the workspace packages'
+      # dist/, which only the build job made until now. Build them right after install.
+      - name: Build shared packages
+        run: |
+          pnpm --filter @al-ummah/shared-types build
+          pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/theme-packages build
+          pnpm --filter @al-ummah/api-client build
+
+      - uses: actions/download-artifact@v8
         with:
           name: release-workers
           path: dist/
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: release-web
           path: apps/web/.open-next/
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: release-admin-web
           path: apps/admin-web/.open-next/
+
+      # Before anything deploys: the media containers this release plans (production, stage, QA) must fit
+      # the account's container vCPU quota with every other application on it. v2026.11.15.3 learned it
+      # at "Deploy media (production)", after every other worker was promoted (scripts/release/container-quota.ts).
+      - name: Container quota (production, stage, QA media)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -o pipefail
+          node --experimental-strip-types --no-warnings scripts/release/container-quota.ts | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Queues and buckets new bindings need (scripts/release/ensure-resources.ts), then the web
+      # apps' browser source maps: uploaded to the private bucket and removed from the assets
+      # (scripts/release/upload-sourcemaps.ts; the Errors page symbolicates with them)
+      - name: Ensure stage resources
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node --experimental-strip-types --no-warnings scripts/release/ensure-resources.ts --env stage
+
+      - name: Upload private source maps (stage)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node --experimental-strip-types --no-warnings scripts/release/upload-sourcemaps.ts --env stage --app web --release "${GITHUB_SHA::12}"
+          node --experimental-strip-types --no-warnings scripts/release/upload-sourcemaps.ts --env stage --app admin-web --release "${GITHUB_SHA::12}"
 
       # Expand-only migrations, rehearsed here before production gets them
       - name: Migrate stage databases
@@ -200,12 +341,213 @@ jobs:
 
       # Same mechanics as production, so every release also rehearses the promote.
       # A stage worker that does not exist yet is created by its first deploy.
-      - name: Deploy candidates to stage (0% + override smoke → 100% → smoke)
+      - name: Deploy and smoke stage candidates
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           RELEASE_LABEL: ${{ needs.resolve.outputs.label }}
         run: pnpm release:promote --env stage --message "release $RELEASE_LABEL"
+
+      # versions upload does not register queue consumers (admin-api: auth-moderation-requests-stage)
+      - name: Queue consumers (stage)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: pnpm release:queue-consumers --config apps/admin-api/wrangler.jsonc --env stage
+
+      # The processor's review-alerts consumer (#1265) is new to an existing Worker: register it too
+      - name: Queue consumers, processor (stage)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: pnpm release:queue-consumers --config apps/processor/wrangler.jsonc --env stage
+
+      # api-videos' Move from YouTube consumer (al-ummah-now-yt-import-stage) is new to an existing Worker
+      - name: Queue consumers, api-videos (stage)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: pnpm release:queue-consumers --config apps/api-videos/wrangler.jsonc --env stage
+
+      # Platform analytics collector (apps/cost-monitor, docs/admin/LIVE_OPS.md): crons only, no
+      # route, so no smoke; its D1 was migrated with the others (d1-migrate.ts).
+      - name: Deploy cost monitor (stage)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          RELEASE_LABEL: ${{ needs.resolve.outputs.label }}
+        run: |
+          cd apps/cost-monitor
+          pnpm wrangler deploy -c wrangler.jsonc --env stage --message "release $RELEASE_LABEL"
+
+      # Public status page (apps/status, docs/status-page/README.md): its own Worker, D1 (migrated
+      # above with d1-migrate.ts) and custom domain. `wrangler deploy` attaches the domain from the
+      # config; smoke-tested, rolled back if the smoke fails.
+      - name: Deploy status page (stage)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          RELEASE_LABEL: ${{ needs.resolve.outputs.label }}
+        run: |
+          cd apps/status
+          pnpm wrangler deploy -c wrangler.jsonc --env stage --message "release $RELEASE_LABEL"
+
+      - name: Status page smoke (stage)
+        id: status_smoke
+        run: node --experimental-strip-types --no-warnings scripts/release/status-smoke.ts --env stage
+
+      - name: Roll back status page (smoke failed)
+        if: failure() && steps.status_smoke.outcome == 'failure'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        # The first release of an env has no earlier version: nothing to roll back (the smoke failure
+        # still fails the job). Any other rollback error fails the step.
+        run: |
+          cd apps/status
+          if out=$(pnpm wrangler rollback -c wrangler.jsonc --env stage --message "release ${GITHUB_SHA::7}: status smoke failed" -y 2>&1); then
+            echo "$out"
+            echo "### Rolled back: status page smoke failed (stage)" >> "$GITHUB_STEP_SUMMARY"
+          elif grep -q "Could not find stable Worker Version" <<<"$out"; then
+            echo "$out"
+            echo "::warning::status page (stage): no earlier version to roll back to (first deploy)"
+            echo "### Status page smoke failed (stage); first deploy, nothing to roll back" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "$out"
+            exit 1
+          fi
+
+      # R2 video delivery (apps/media, epic #687). Containers take no versions upload, so the
+      # media worker (and its transcoder image, built here with Docker and pushed to Cloudflare's
+      # registry) is deployed with `wrangler deploy` once the promote above passed its smoke,
+      # then smoke-tested itself; a failed smoke rolls the media worker back.
+      - name: Deploy media (stage)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          RELEASE_LABEL: ${{ needs.resolve.outputs.label }}
+        run: |
+          cd apps/media
+          pnpm wrangler deploy -c wrangler.jsonc --env stage --message "release $RELEASE_LABEL"
+
+      - name: Media smoke (stage)
+        id: media_smoke
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node --experimental-strip-types --no-warnings scripts/release/media-smoke.ts --env stage
+
+      - name: Roll back media (smoke failed)
+        if: failure() && steps.media_smoke.outcome == 'failure'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          cd apps/media
+          pnpm wrangler rollback -c wrangler.jsonc --env stage --message "release ${GITHUB_SHA::7}: media smoke failed" -y
+          echo "### Rolled back: media smoke failed (stage)" >> "$GITHUB_STEP_SUMMARY"
+
+      # Media host settings (scripts/media-cdn/apply.ts, idempotent): R2 custom domain, CORS, the
+      # Cache Rule, Smart Tiered Cache, and checks that the token can purge and read analytics.
+      # The release token carries the zone permissions (Cache Settings, Cache Purge, DNS) and
+      # Account Analytics Read. A problem here is a warning: the media host still serves.
+      - name: Media CDN settings (stage)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node --experimental-strip-types --no-warnings scripts/media-cdn/apply.ts --env stage --apply \
+            || echo "::warning title=Media CDN settings::scripts/media-cdn/apply.ts --env stage did not finish; see the log above"
+      # Short share links (apps/short-links, wiki AUN-SHORT-LINKS): stage.alummahnow.link, a
+      # Workers Custom Domain on the alummahnow.link zone (the deploy keeps its DNS record and certificate).
+      # Deployed after the promote, then smoke-tested; a failed smoke rolls it back.
+      - name: Deploy short links (stage)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          RELEASE_LABEL: ${{ needs.resolve.outputs.label }}
+        run: |
+          cd apps/short-links
+          pnpm wrangler deploy -c wrangler.jsonc --env stage --message "release $RELEASE_LABEL"
+
+      - name: Short links smoke (stage)
+        id: short_links_smoke
+        run: node --experimental-strip-types --no-warnings scripts/release/short-links-smoke.ts --env stage
+
+      - name: Roll back short links (smoke failed)
+        if: failure() && steps.short_links_smoke.outcome == 'failure'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        # The first release of an env has no earlier version: nothing to roll back (the smoke failure
+        # still fails the job). Any other rollback error fails the step.
+        run: |
+          cd apps/short-links
+          if out=$(pnpm wrangler rollback -c wrangler.jsonc --env stage --message "release ${GITHUB_SHA::7}: short links smoke failed" -y 2>&1); then
+            echo "$out"
+            echo "### Rolled back: short links smoke failed (stage)" >> "$GITHUB_STEP_SUMMARY"
+          elif grep -q "Could not find stable Worker Version" <<<"$out"; then
+            echo "$out"
+            echo "::warning::short links (stage): no earlier version to roll back to (first deploy)"
+            echo "### Short links smoke failed (stage); first deploy, nothing to roll back" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "$out"
+            exit 1
+          fi
+
+      # Agent connector (apps/mcp, wiki AUN-AGENTS): mcp.stage.alummahnow.net, a Workers Custom Domain.
+      # Deployed after the promote, then smoke-tested (read only); a failed smoke rolls it back.
+      - name: Deploy MCP server (stage)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          RELEASE_LABEL: ${{ needs.resolve.outputs.label }}
+        run: |
+          cd apps/mcp
+          pnpm wrangler deploy -c wrangler.jsonc --env stage --message "release $RELEASE_LABEL"
+
+      - name: MCP smoke (stage)
+        id: mcp_smoke
+        run: node --experimental-strip-types --no-warnings scripts/release/mcp-smoke.ts --env stage
+
+      - name: Roll back MCP server (smoke failed)
+        if: failure() && steps.mcp_smoke.outcome == 'failure'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        # The first release of an env has no earlier version: nothing to roll back (the smoke failure
+        # still fails the job). Any other rollback error fails the step.
+        run: |
+          cd apps/mcp
+          if out=$(pnpm wrangler rollback -c wrangler.jsonc --env stage --message "release ${GITHUB_SHA::7}: MCP smoke failed" -y 2>&1); then
+            echo "$out"
+            echo "### Rolled back: MCP smoke failed (stage)" >> "$GITHUB_STEP_SUMMARY"
+          elif grep -q "Could not find stable Worker Version" <<<"$out"; then
+            echo "$out"
+            echo "::warning::MCP server (stage): no earlier version to roll back to (first deploy)"
+            echo "### MCP smoke failed (stage); first deploy, nothing to roll back" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "$out"
+            exit 1
+          fi
+
+      # Fills columns added by a migration, once the new worker writes them. Fails the deploy if any row is left.
+      - name: Backfill and verify Studio columns (stage)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          pnpm release:content-columns --env stage
+          pnpm release:content-columns --env stage --check
+
+      # No surface serves an expired thumbnail or gives crawlers a signed one; /thumb works and
+      # hides unknown ids (scripts/release/thumbnail-check.ts; 2026-11-12/13 incidents). Signed
+      # URLs that www/CMS store fail too (--strict-stored): since www v2026.11.13.4 and CMS
+      # v2026.11.13.3 both serve /thumb, and the stored copies were repaired on 2026-11-13.
+      # Server-rendered pages (home, watch, channel, playlist) must carry no signed media URL and
+      # never be shared-cacheable (#1209).
+      - name: Thumbnail check (stage)
+        run: node --experimental-strip-types --no-warnings scripts/release/thumbnail-check.ts --env stage --strict-stored
 
       - name: Stage result
         if: always()
@@ -214,13 +556,35 @@ jobs:
             { echo '### Stage release'; echo '```json'; cat release-result.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      # Translation store (global_settings R2, #982): repo text wins for every
+      # key not on a file's overrides list (admin edits are kept), removed keys
+      # are dropped, missing files are seeded. Summary: "translations: N updated, M kept".
+      - name: Sync translations with the repo (stage)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: pnpm exec tsx scripts/release/sync-translations.ts --env stage
+
+      # Smoke: fails when a non-override key differs from the repo, or the API does not serve both locales
+      - name: Check translations match the repo (stage)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: pnpm exec tsx scripts/release/sync-translations.ts --env stage --check
+
       # Idempotent stage data for the release E2E (accounts, channels, encoded
       # videos, playlists): everything already there is found and skipped. Stage
       # accounts register through the auth E2E code sink (apps/web/e2e/seed).
-      - name: Install Chromium and ffmpeg (stage seed)
-        run: |
-          (cd apps/web && pnpm exec playwright install --with-deps chromium)
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+      - name: Install Chromium (stage seed)
+        uses: ./.github/actions/playwright-install
+        with:
+          working-directory: apps/web
+          browsers: chromium
+
+      - name: Install ffmpeg and fonts (stage seed)
+        uses: ./.github/actions/apt-install
+        with:
+          packages: ffmpeg fonts-dejavu-core
 
       - name: Seed stage (idempotent)
         working-directory: apps/web
@@ -240,7 +604,9 @@ jobs:
           API_URL: https://videos.api.stage.alummahnow.net
           OPENAUTH_CLIENT_ID: f0de3c30-0304-4ac4-86d6-1e185dec0439
           D1_DATABASE_NAME: al-ummah-now-d1-stage
-          D1_DATABASE_ID: c7886ef6-c70b-4b7f-a65b-3df9f9aba9e2
+          D1_DATABASE_ID: 7652453b-c44d-4e6a-876f-7d772b02f3db
+          SEARCH_D1_DATABASE_NAME: al-ummah-now-search-stage
+          SEARCH_D1_DATABASE_ID: f5640ddc-f35e-4b96-9abd-bfa5c541777b
 
   # Release regressions against the stage candidates (now serving stage traffic):
   # sign-up/sign-in on web, profile and admin, callback errors, playback, watch
@@ -248,12 +614,46 @@ jobs:
   stage-e2e:
     name: Stage E2E
     needs: stage
+    # release-e2e.yml takes the stage-global lock (a git ref) for its shared-state specs, and its
+    # vendor-report job flags Bunny degradation in an issue (issues: write; never blocks)
+    permissions:
+      contents: write
+      actions: read
+      issues: write
     uses: ./.github/workflows/release-e2e.yml
     with:
       env: stage
     secrets:
       E2E_CODE_SINK_SECRET: ${{ secrets.E2E_CODE_SINK_SECRET_STAGE }}
       TEST_PROMOTE_SECRET: ${{ secrets.TEST_PROMOTE_SECRET_STAGE }}
+
+  # The local functional suite (local-e2e.yml) on the tagged commit: every spec placed `local`
+  # (the placement table in its build job summary), each job on its own local stack. With the deployed specs on
+  # stage (stage-e2e) it is the release gate.
+  local-e2e:
+    name: Local E2E
+    needs: resolve
+    # Skipped when main already passed this commit (resolve's reuse step).
+    if: needs.resolve.outputs.local_e2e_run == ''
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/local-e2e.yml
+    secrets: inherit
+
+  # The player suite (player-e2e.yml: Chrome, Firefox, WebKit, phones) on the tagged commit. It
+  # runs on every push to main too; here it makes sure no tag reaches production with a broken
+  # player (#1696: resume broke on main through a dependency bump and nothing ran the suite).
+  player-e2e:
+    name: Player E2E
+    needs: resolve
+    # Skipped when main already passed this commit (resolve's reuse step).
+    if: needs.resolve.outputs.player_e2e_run == ''
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/player-e2e.yml
+    secrets: inherit
 
   # Live secrets check (scripts/release/check-secrets.ts, manifest in
   # secrets-manifest.ts): every worker has its required secrets, no binding points
@@ -278,10 +678,23 @@ jobs:
       env: production
     secrets: inherit
 
+  # Emergency override: while the repository variable RELEASE_SKIP_STAGE_E2E is
+  # "true", a failed stage E2E no longer blocks production (it still runs and
+  # reports). Stage deploy and both secrets checks must still pass, and the
+  # production 0% smoke still gates the promote. Unset the variable afterwards.
   production:
     name: Production (migrate, 0% smoke, promote)
-    needs: [resolve, stage-e2e, secrets-stage, secrets-production]
-    if: needs.resolve.outputs.production == 'true'
+    needs: [resolve, stage, stage-e2e, local-e2e, player-e2e, secrets-stage, secrets-production]
+    if: >-
+      always() &&
+      needs.resolve.outputs.production == 'true' &&
+      needs.stage.result == 'success' &&
+      (needs.local-e2e.result == 'success' || (needs.local-e2e.result == 'skipped' && needs.resolve.outputs.local_e2e_run != '')) &&
+      (needs.player-e2e.result == 'success' || (needs.player-e2e.result == 'skipped' && needs.resolve.outputs.player_e2e_run != '')) &&
+      needs.secrets-stage.result == 'success' &&
+      needs.secrets-production.result == 'success' &&
+      (needs.stage-e2e.result == 'success' ||
+       (vars.RELEASE_SKIP_STAGE_E2E == 'true' && needs.stage-e2e.result == 'failure'))
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment:
@@ -307,7 +720,7 @@ jobs:
         with:
           version: 9.15.4
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: 'pnpm'
@@ -317,18 +730,45 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: actions/download-artifact@v4
+      # wrangler re-bundles the web worker (worker.ts imports @al-ummah/logger) at
+      # upload, and the seed imports web code: both need the workspace packages'
+      # dist/, which only the build job made until now. Build them right after install.
+      - name: Build shared packages
+        run: |
+          pnpm --filter @al-ummah/shared-types build
+          pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/theme-packages build
+          pnpm --filter @al-ummah/api-client build
+
+      - uses: actions/download-artifact@v8
         with:
           name: release-workers
           path: dist/
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: release-web
           path: apps/web/.open-next/
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: release-admin-web
           path: apps/admin-web/.open-next/
+
+      # Queues and buckets new bindings need (scripts/release/ensure-resources.ts), then the web
+      # apps' browser source maps: uploaded to the private bucket and removed from the assets
+      # (scripts/release/upload-sourcemaps.ts; the Errors page symbolicates with them)
+      - name: Ensure production resources
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node --experimental-strip-types --no-warnings scripts/release/ensure-resources.ts --env production
+
+      - name: Upload private source maps (production)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node --experimental-strip-types --no-warnings scripts/release/upload-sourcemaps.ts --env production --app web --release "${GITHUB_SHA::12}"
+          node --experimental-strip-types --no-warnings scripts/release/upload-sourcemaps.ts --env production --app admin-web --release "${GITHUB_SHA::12}"
 
       - name: Migrate production databases
         env:
@@ -336,15 +776,235 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: pnpm release:migrate --env production
 
-      - name: Promote (0% + override smoke → 100% → smoke, auto-rollback)
+      - name: Promote and smoke production candidates
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           RELEASE_LABEL: ${{ needs.resolve.outputs.label }}
         run: pnpm release:promote --env production --message "release $RELEASE_LABEL"
 
+      # Translation store (global_settings R2, #982): repo text wins for every
+      # key not on a file's overrides list (admin edits are kept), removed keys
+      # are dropped, missing files are seeded. Summary: "translations: N updated, M kept".
+      - name: Sync translations with the repo (production)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: pnpm exec tsx scripts/release/sync-translations.ts --env production
+
+      # Smoke: fails when a non-override key differs from the repo, or the API does not serve both locales
+      - name: Check translations match the repo (production)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: pnpm exec tsx scripts/release/sync-translations.ts --env production --check
+
+      # versions upload does not register queue consumers (admin-api: auth-moderation-requests)
+      - name: Queue consumers (production)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: pnpm release:queue-consumers --config apps/admin-api/wrangler.jsonc
+
+      # The processor's review-alerts consumer (#1265) is new to an existing Worker: register it too
+      - name: Queue consumers, processor (production)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: pnpm release:queue-consumers --config apps/processor/wrangler.jsonc
+
+      # api-videos' Move from YouTube consumer (al-ummah-now-yt-import) is new to an existing Worker
+      - name: Queue consumers, api-videos (production)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: pnpm release:queue-consumers --config apps/api-videos/wrangler.jsonc
+
+      # Platform analytics collector (apps/cost-monitor, docs/admin/LIVE_OPS.md): crons only, no
+      # route, so no smoke; its D1 was migrated with the others (d1-migrate.ts).
+      - name: Deploy cost monitor (production)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          RELEASE_LABEL: ${{ needs.resolve.outputs.label }}
+        run: |
+          cd apps/cost-monitor
+          pnpm wrangler deploy -c wrangler.jsonc --message "release $RELEASE_LABEL"
+
+      # Public status page (apps/status, docs/status-page/README.md): its own Worker, D1 (migrated
+      # above with d1-migrate.ts) and custom domain. `wrangler deploy` attaches the domain from the
+      # config; smoke-tested, rolled back if the smoke fails.
+      - name: Deploy status page (production)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          RELEASE_LABEL: ${{ needs.resolve.outputs.label }}
+        run: |
+          cd apps/status
+          pnpm wrangler deploy -c wrangler.jsonc --message "release $RELEASE_LABEL"
+
+      - name: Status page smoke (production)
+        id: status_smoke
+        run: node --experimental-strip-types --no-warnings scripts/release/status-smoke.ts --env production
+
+      - name: Roll back status page (smoke failed)
+        if: failure() && steps.status_smoke.outcome == 'failure'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        # The first release of an env has no earlier version: nothing to roll back (the smoke failure
+        # still fails the job). Any other rollback error fails the step.
+        run: |
+          cd apps/status
+          if out=$(pnpm wrangler rollback -c wrangler.jsonc --message "release ${GITHUB_SHA::7}: status smoke failed" -y 2>&1); then
+            echo "$out"
+            echo "### Rolled back: status page smoke failed (production)" >> "$GITHUB_STEP_SUMMARY"
+          elif grep -q "Could not find stable Worker Version" <<<"$out"; then
+            echo "$out"
+            echo "::warning::status page (production): no earlier version to roll back to (first deploy)"
+            echo "### Status page smoke failed (production); first deploy, nothing to roll back" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "$out"
+            exit 1
+          fi
+
+      # R2 video delivery (apps/media, epic #687). Containers take no versions upload, so the
+      # media worker (and its transcoder image, built here with Docker and pushed to Cloudflare's
+      # registry) is deployed with `wrangler deploy` once the promote above passed its smoke,
+      # then smoke-tested itself; a failed smoke rolls the media worker back.
+      - name: Deploy media (production)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          RELEASE_LABEL: ${{ needs.resolve.outputs.label }}
+        run: |
+          cd apps/media
+          pnpm wrangler deploy -c wrangler.jsonc --message "release $RELEASE_LABEL"
+
+      - name: Media smoke (production)
+        id: media_smoke
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node --experimental-strip-types --no-warnings scripts/release/media-smoke.ts --env production
+
+      - name: Roll back media (smoke failed)
+        if: failure() && steps.media_smoke.outcome == 'failure'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          cd apps/media
+          pnpm wrangler rollback -c wrangler.jsonc --message "release ${GITHUB_SHA::7}: media smoke failed" -y
+          echo "### Rolled back: media smoke failed (production)" >> "$GITHUB_STEP_SUMMARY"
+
+      # Media host settings (scripts/media-cdn/apply.ts, idempotent): R2 custom domain, CORS, the
+      # Cache Rule, Smart Tiered Cache, and checks that the token can purge and read analytics.
+      # The release token carries the zone permissions (Cache Settings, Cache Purge, DNS) and
+      # Account Analytics Read. A problem here is a warning: the media host still serves.
+      - name: Media CDN settings (production)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node --experimental-strip-types --no-warnings scripts/media-cdn/apply.ts --env production --apply \
+            || echo "::warning title=Media CDN settings::scripts/media-cdn/apply.ts --env production did not finish; see the log above"
+      # Short share links (apps/short-links, wiki AUN-SHORT-LINKS): alummahnow.link, a
+      # Workers Custom Domain on the alummahnow.link zone (the deploy keeps its DNS record and certificate).
+      # Deployed after the promote, then smoke-tested; a failed smoke rolls it back.
+      - name: Deploy short links (production)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          RELEASE_LABEL: ${{ needs.resolve.outputs.label }}
+        run: |
+          cd apps/short-links
+          pnpm wrangler deploy -c wrangler.jsonc --message "release $RELEASE_LABEL"
+
+      - name: Short links smoke (production)
+        id: short_links_smoke
+        run: node --experimental-strip-types --no-warnings scripts/release/short-links-smoke.ts --env production
+
+      - name: Roll back short links (smoke failed)
+        if: failure() && steps.short_links_smoke.outcome == 'failure'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        # The first release of an env has no earlier version: nothing to roll back (the smoke failure
+        # still fails the job). Any other rollback error fails the step.
+        run: |
+          cd apps/short-links
+          if out=$(pnpm wrangler rollback -c wrangler.jsonc --message "release ${GITHUB_SHA::7}: short links smoke failed" -y 2>&1); then
+            echo "$out"
+            echo "### Rolled back: short links smoke failed (production)" >> "$GITHUB_STEP_SUMMARY"
+          elif grep -q "Could not find stable Worker Version" <<<"$out"; then
+            echo "$out"
+            echo "::warning::short links (production): no earlier version to roll back to (first deploy)"
+            echo "### Short links smoke failed (production); first deploy, nothing to roll back" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "$out"
+            exit 1
+          fi
+
+      # Agent connector (apps/mcp, wiki AUN-AGENTS): mcp.alummahnow.net, a Workers Custom Domain.
+      # Deployed after the promote, then smoke-tested (read only); a failed smoke rolls it back.
+      - name: Deploy MCP server (production)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          RELEASE_LABEL: ${{ needs.resolve.outputs.label }}
+        run: |
+          cd apps/mcp
+          pnpm wrangler deploy -c wrangler.jsonc --message "release $RELEASE_LABEL"
+
+      - name: MCP smoke (production)
+        id: mcp_smoke
+        run: node --experimental-strip-types --no-warnings scripts/release/mcp-smoke.ts --env production
+
+      - name: Roll back MCP server (smoke failed)
+        if: failure() && steps.mcp_smoke.outcome == 'failure'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        # The first release of an env has no earlier version: nothing to roll back (the smoke failure
+        # still fails the job). Any other rollback error fails the step.
+        run: |
+          cd apps/mcp
+          if out=$(pnpm wrangler rollback -c wrangler.jsonc --message "release ${GITHUB_SHA::7}: MCP smoke failed" -y 2>&1); then
+            echo "$out"
+            echo "### Rolled back: MCP smoke failed (production)" >> "$GITHUB_STEP_SUMMARY"
+          elif grep -q "Could not find stable Worker Version" <<<"$out"; then
+            echo "$out"
+            echo "::warning::MCP server (production): no earlier version to roll back to (first deploy)"
+            echo "### MCP smoke failed (production); first deploy, nothing to roll back" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "$out"
+            exit 1
+          fi
+
+      # Fills columns added by a migration, once the new worker writes them. Fails the deploy if any row is left.
+      - name: Backfill and verify Studio columns (production)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          pnpm release:content-columns --env production
+          pnpm release:content-columns --env production --check
+
+      # No surface serves an expired thumbnail or gives crawlers a signed one; /thumb works and
+      # hides unknown ids (scripts/release/thumbnail-check.ts; 2026-11-12/13 incidents). Signed
+      # URLs that www/CMS store fail too (--strict-stored): since www v2026.11.13.4 and CMS
+      # v2026.11.13.3 both serve /thumb, and the stored copies were repaired on 2026-11-13.
+      # Server-rendered pages (home, watch, channel, playlist) must carry no signed media URL and
+      # never be shared-cacheable (#1209).
+      - name: Thumbnail check (production)
+        run: node --experimental-strip-types --no-warnings scripts/release/thumbnail-check.ts --env production --strict-stored
+
       - name: Install Chromium
-        run: (cd apps/web && pnpm exec playwright install --with-deps chromium)
+        uses: ./.github/actions/playwright-install
+        with:
+          working-directory: apps/web
+          browsers: chromium
 
       # One test-release-*@delivered.resend.dev account signs up (code via the
       # Resend API), signs in on web and profile, and is refused by admin.
@@ -369,6 +1029,15 @@ jobs:
             echo "no production test accounts were created"
           fi
 
+      # Guard: nothing a test account created may stay on production, from this run or any
+      # other (a probe run by hand included). Deletes what it finds, then still fails the job.
+      - name: Production holds no test data
+        if: always()
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node --experimental-strip-types --no-warnings scripts/release/check-prod-test-data.ts --delete
+
       - name: Roll back (signed-in check failed)
         if: failure() && steps.signedin.outcome == 'failure'
         env:
@@ -376,7 +1045,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           pnpm release:rollback --env production --reason "release ${GITHUB_SHA::7}: production signed-in check failed"
-          echo "### Rolled back: production signed-in check failed on ${GITHUB_SHA::7}" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Rollback ran after the production signed-in check failed on ${GITHUB_SHA::7}" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Production result
         if: always()
@@ -393,11 +1062,40 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
 
+  publish-release-notes:
+    name: Publish production release notes
+    needs: [resolve, production]
+    if: always() && needs.production.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-result
+      - name: Publish notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+        run: node --experimental-strip-types --no-warnings scripts/release/publish-release-notes.ts publish "$TAG"
+
   # Proves the one-command rollback can act on what was just released: resolves
   # each production worker's rollback target and stops before moving traffic.
   rollback-dry-run:
     name: Rollback dry run (production)
     needs: production
+    # Runs whenever production was promoted, including releases that used the
+    # RELEASE_SKIP_STAGE_E2E override (a failed stage E2E upstream would otherwise skip it)
+    if: always() && needs.production.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -407,7 +1105,7 @@ jobs:
         with:
           version: 9.15.4
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: 'pnpm'

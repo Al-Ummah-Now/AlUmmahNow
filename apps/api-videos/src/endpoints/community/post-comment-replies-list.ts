@@ -1,4 +1,4 @@
-import { Str } from 'chanfana';
+import { RecordId } from '../../validation/identifiers';
 import { z } from 'zod';
 import { OptionalAuthRoute, AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
@@ -8,7 +8,9 @@ import {
   replyCommentKey,
   repliesIndexKey,
   topLevelCommentKey,
+  withAuthorHandles,
   withViewerLikes,
+  withAuthorNames,
 } from './post-comment-helpers';
 
 const MAX_REPLIES_LIMIT = 50;
@@ -28,13 +30,13 @@ export class ListPostCommentReplies extends OptionalAuthRoute {
       description: 'Returns paginated replies to a top-level comment in chronological order.',
       request: {
         params: z.object({
-          channelId: Str({ description: 'Channel ID that owns the post' }),
-          postId: Str({ description: 'Post ID' }),
-          commentId: Str({ description: 'Top-level comment ID' }),
+          channelId: RecordId.describe('Channel ID that owns the post'),
+          postId: RecordId.describe('Post ID'),
+          commentId: RecordId.describe('Top-level comment ID'),
         }),
         query: z.object({
-          limit: z.string().optional().describe(`Number of replies (default ${DEFAULT_REPLIES_LIMIT}, max ${MAX_REPLIES_LIMIT})`),
-          cursor: Str({ description: 'Pagination cursor (last reply ID)' }).optional(),
+          limit: z.string().max(12).regex(/^[0-9]+$/).optional().describe(`Number of replies (default ${DEFAULT_REPLIES_LIMIT}, max ${MAX_REPLIES_LIMIT})`),
+          cursor: RecordId.describe('Pagination cursor (last reply ID)').optional(),
         }),
       },
       responses: {
@@ -61,8 +63,7 @@ export class ListPostCommentReplies extends OptionalAuthRoute {
   );
 
   async handle(c: AppContext) {
-    const { channelId: postChannelId, postId, commentId } = c.req.param();
-    const query = c.req.query();
+    const { params: { channelId: postChannelId, postId, commentId }, query } = await this.getValidatedData<typeof this.schema>();
     const parsedLimit = parseInt(query.limit || `${DEFAULT_REPLIES_LIMIT}`, 10);
     const limit = Math.min(Math.max(Number.isNaN(parsedLimit) ? DEFAULT_REPLIES_LIMIT : parsedLimit, 1), MAX_REPLIES_LIMIT);
     const cursor = query.cursor;
@@ -73,9 +74,14 @@ export class ListPostCommentReplies extends OptionalAuthRoute {
       return c.json({ success: false, error: 'Post not found' }, 404);
     }
 
-    const parentObj = await bucket.head(topLevelCommentKey(postId, commentId));
+    const parentObj = await bucket.get(topLevelCommentKey(postId, commentId));
     if (!parentObj) {
       return c.json({ success: false, error: 'Comment not found' }, 404);
+    }
+    const viewerUserId = this.getUserId(c);
+    // Replies go with their thread: none while the channel removed it, or it is held from this viewer
+    if (!presentComment(await parentObj.json<PostComment>(), viewerUserId)) {
+      return c.json({ success: true, comments: [], pagination: { limit, hasNext: false } } as PostCommentListResponse);
     }
 
     const indexObj = await bucket.get(repliesIndexKey(postId, commentId));
@@ -95,14 +101,14 @@ export class ListPostCommentReplies extends OptionalAuthRoute {
     const fetched = await Promise.all(
       pageIds.map(async (replyId) => {
         const replyObj = await bucket.get(replyCommentKey(postId, commentId, replyId));
-        return replyObj ? presentComment(await replyObj.json<PostComment>()) : null;
+        return replyObj ? presentComment(await replyObj.json<PostComment>(), viewerUserId) : null;
       })
     );
     const replies = fetched.filter((reply): reply is PostComment => reply !== null);
 
     const response: PostCommentListResponse = {
       success: true,
-      comments: await withViewerLikes(bucket, postId, replies, this.getUserId(c)),
+      comments: await withViewerLikes(bucket, postId, await withAuthorHandles(c.env.profiles, await withAuthorNames(c.env, replies)), viewerUserId),
       pagination: {
         limit,
         cursor: pageIds.length > 0 ? pageIds[pageIds.length - 1] : undefined,

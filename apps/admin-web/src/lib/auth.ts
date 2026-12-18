@@ -7,26 +7,30 @@
  */
 import { cache } from 'react';
 import { cookies as getCookies, headers as getHeaders } from 'next/headers';
-import { createClient } from '@al-ummah-now/openauth/client';
 import { redirect } from 'next/navigation';
-import { subjects } from '@/interfaces/subjects';
-import { highestAdminRole, hasAdminAccess, type SystemRole } from './roles';
+import { hasPanelAccess, isReviewOnly, reviewOnlyRedirect, type PanelRole } from './roles';
+import { adminAuth } from './auth-client';
 import { logger } from './logger';
+import { verifySessionTokens } from './session-state';
+import { isAdminTokenRevoked } from './token-revocation';
 import {
   LEGACY_ACCESS_COOKIE,
   LEGACY_REFRESH_COOKIE,
   SESSION_COOKIE_NAME,
-  parseSessionCookie,
+  readSession,
   sessionCookieOptions,
 } from './session-cookie';
-import { PATH_HEADER, loginPath } from './login-flow';
+import { PATH_HEADER, loginPath, safeReturnPath } from './login-flow';
+import { passkeyNeededPath, sessionPasskeyGate, type PasskeyGate } from './passkeys';
 
 export { SESSION_COOKIE_NAME };
+
+export const { getAuthClient, verifyAccessToken } = adminAuth((message, fields) => logger.warn(message, fields));
 
 export interface AdminUser {
   id: string;
   email: string;
-  role?: SystemRole;
+  role?: PanelRole;
   displayName?: string;
 }
 
@@ -36,98 +40,77 @@ export interface AdminSession {
   refreshToken: string;
 }
 
-type AuthClient = ReturnType<typeof createClient>;
-let authClient: AuthClient | null = null;
-
-/**
- * The client is cached per isolate so its JWKS cache survives across
- * requests instead of re-fetching the auth server keys on every page view.
- */
-export async function getAuthClient(): Promise<AuthClient> {
-  if (!authClient) {
-    authClient = createClient({
-      clientID: process.env.ClientId!,
-      issuer: process.env.Issuer!,
-    });
-  }
-  return authClient;
+/** A session that passed requireAdminRole, with the staff passkey state of its token (lib/passkeys.ts). */
+export interface AdminPageSession extends AdminSession {
+  passkey: PasskeyGate;
 }
 
 /**
  * Resolve the current admin session.
  *
  * The cookie is only a token carrier: the access token is verified against
- * the auth server's keys (refreshing it when expired) and the user identity
- * and role are taken from the verified token, never from the cookie JSON.
- * Memoised per request so layout, page and API helpers share one verification.
+ * the auth server's keys and the user identity and role are taken from the
+ * verified token, never from the cookie JSON. Memoised per request so layout,
+ * page and API helpers share one verification.
+ *
+ * Never refreshes (SCALABILITY-AUDIT AW-1): a render cannot store the rotated
+ * pair, so spending the refresh token here signed the admin out a minute
+ * later. The middleware refreshes ahead of expiry; if a render still sees an
+ * expired token, requireAdminRole sends the browser to /api/auth/refresh.
  */
-export const getAdminSession = cache(async (): Promise<AdminSession | null> => {
+export const getAdminSessionState = cache(async (): Promise<{ session: AdminSession | null; expired: boolean }> => {
   try {
     const cookieStore = await getCookies();
-    const sessionValue = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-
-    let tokens: { accessToken: string; refreshToken: string } | null = null;
-    let fromLegacyCookies = false;
-
-    if (sessionValue) {
-      tokens = parseSessionCookie(sessionValue);
-    } else {
-      const accessToken = cookieStore.get(LEGACY_ACCESS_COOKIE)?.value;
-      const refreshToken = cookieStore.get(LEGACY_REFRESH_COOKIE)?.value;
-      if (accessToken && refreshToken) {
-        tokens = { accessToken, refreshToken };
-        fromLegacyCookies = true;
-      }
-    }
+    const found = readSession(cookieStore);
+    const tokens = found?.tokens ?? null;
+    const fromLegacyCookies = !!found && !found.cookie;
 
     if (!tokens) {
-      return null;
+      return { session: null, expired: false };
     }
 
-    const client = await getAuthClient();
-    const verified = await client.verify(subjects, tokens.accessToken, {
-      refresh: tokens.refreshToken,
+    const verdict = await verifySessionTokens(tokens, verifyAccessToken, {
+      isRevoked: ({ userId, accessToken }) => isAdminTokenRevoked(accessToken, userId),
     });
 
-    if (verified.err || !verified.subject) {
-      logger.warn('[auth] Session token verification failed', {
-        name: verified.err?.name,
-        message: verified.err?.message,
-      });
-      return null;
+    if (verdict.kind !== 'valid') {
+      if (verdict.kind === 'refresh' && verdict.reason === 'legacy') {
+        // The middleware refreshes these; requireAdminRole sends a render that
+        // still sees one to /api/auth/refresh (#663)
+        logger.info('[auth] Legacy long-lived access token; refresh required');
+      }
+      // A refresh token is there to try: let the refresh route decide
+      return { session: null, expired: verdict.kind === 'refresh' };
     }
 
-    const userInfo = verified.subject.properties;
     const session: AdminSession = {
-      user: {
-        id: userInfo.id,
-        email: userInfo.email,
-        role: highestAdminRole(userInfo.roles),
-      },
-      accessToken: verified.tokens?.access ?? tokens.accessToken,
-      refreshToken: verified.tokens?.refresh ?? tokens.refreshToken,
+      user: verdict.user,
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
     };
 
-    if (verified.tokens || fromLegacyCookies) {
-      // Cookies can only be written from route handlers and server actions.
-      // Pages normally never get here with an expired token: middleware.ts
-      // refreshes it ahead of expiry and persists the rotated pair. This is
-      // the fallback for when that refresh failed transiently.
+    if (fromLegacyCookies) {
+      // Move the legacy pair into admin_session where cookies are writable
+      // (route handlers, server actions); in a render this is a no-op.
       try {
         await setAdminSession(session);
       } catch {
-        logger.debug('[auth] Refreshed session not persisted (read-only cookie context)');
+        logger.debug('[auth] Legacy cookies not migrated (read-only cookie context)');
       }
     }
 
-    return session;
+    return { session, expired: false };
   } catch (error) {
     logger.error('[auth] Failed to resolve admin session', {
       error: error instanceof Error ? error.message : String(error),
     });
-    return null;
+    return { session: null, expired: false };
   }
 });
+
+export async function getAdminSession(): Promise<AdminSession | null> {
+  return (await getAdminSessionState()).session;
+}
 
 /**
  * Set admin session in cookies
@@ -140,7 +123,7 @@ export async function setAdminSession(session: AdminSession | null): Promise<voi
     return;
   }
 
-  cookieStore.set(SESSION_COOKIE_NAME, JSON.stringify(session), sessionCookieOptions());
+  cookieStore.set(SESSION_COOKIE_NAME, JSON.stringify(session), sessionCookieOptions((await getHeaders()).get('host')));
 }
 
 /**
@@ -162,21 +145,41 @@ export async function isAuthenticated(): Promise<boolean> {
 }
 
 /**
- * Require admin role - redirect to login / access-denied if not authorized
+ * Require a role that opens admin-web - redirect to login / access-denied if not authorized.
+ * A content or senior reviewer (VR7) gets the review-only shell: the review queue and its
+ * settings; the landing pages go to the queue and every other page is access-denied.
+ * Redirects to the "Passkey needed" page when the staff passkey deadline has passed
+ * without a passkey sign-in (wiki AUTH-PASSKEYS). During the grace period the
+ * session's `passkey` state carries the deadline for the banner.
  */
-export async function requireAdminRole(): Promise<AdminSession> {
-  const session = await getAdminSession();
+export async function requireAdminRole(): Promise<AdminPageSession> {
+  const { session, expired } = await getAdminSessionState();
 
   if (!session) {
-    // Straight to sign-in, back to this page afterwards (the middleware
-    // passes the path being rendered).
+    // The middleware passes the path being rendered, to come back to it
     const path = (await getHeaders()).get(PATH_HEADER);
+    if (expired) {
+      // Refresh where the rotated pair can be stored (AW-1), then come back
+      const next = safeReturnPath(path);
+      redirect(next ? `/api/auth/refresh?next=${encodeURIComponent(next)}` : '/api/auth/refresh');
+    }
+    // Straight to sign-in
     redirect(loginPath(path));
   }
 
-  if (!hasAdminAccess(session.user.role)) {
+  if (!hasPanelAccess(session.user.role)) {
     redirect('/access-denied');
   }
 
-  return session;
+  const passkey = sessionPasskeyGate(session.accessToken);
+  if (passkey.state === 'blocked') {
+    redirect(passkeyNeededPath((await getHeaders()).get(PATH_HEADER)));
+  }
+
+  if (isReviewOnly(session.user.role)) {
+    const target = reviewOnlyRedirect((await getHeaders()).get(PATH_HEADER));
+    if (target) redirect(target);
+  }
+
+  return { ...session, passkey };
 }

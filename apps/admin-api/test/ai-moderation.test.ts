@@ -2,6 +2,7 @@
  * Epic 28: admin review of AI moderation signals against the real D1 schema
  * (migrations applied to node:sqlite) and an in-memory R2 bucket.
  */
+import { MemoryR2 } from './r2-fake';
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -42,16 +43,7 @@ function sqliteD1() {
   return db;
 }
 
-class Bucket implements R2Like {
-  data = new Map<string, string>();
-  async get(key: string) {
-    const v = this.data.get(key);
-    return v === undefined ? null : { text: async () => v };
-  }
-  async put(key: string, value: string) {
-    this.data.set(key, value);
-  }
-}
+class Bucket extends MemoryR2 implements R2Like {}
 
 function insertSignal(db: ReturnType<typeof sqliteD1>, row: Record<string, unknown>) {
   const base = {
@@ -128,6 +120,29 @@ describe('AI moderation review (admin-api)', () => {
     assert.deepEqual(actions.map((a: any) => [a.action, a.actor_id]), [['hide', 'mod-1'], ['restore', 'mod-2'], ['restore', 'mod-2']]);
   });
 
+  it('a key of the videos bucket that is not a video is none, for text and for hiding', async () => {
+    const key = 'livestream:s1';
+    const stored = JSON.stringify({ id: 's1', title: 'stream', comments: [{ id: 'c1', text: 'hi', replies: [] }] });
+    videos.data.set(key, stored);
+    assert.equal((await getSubjectContent({ videos }, { subject_type: 'comment', subject_id: 'c1', parent_id: key, channel_id: 'ch1' })).available, false);
+    assert.equal((await getSubjectContent({ videos }, { subject_type: 'video', subject_id: key, parent_id: null, channel_id: 'ch1' })).available, false);
+    insertSignal(db, { id: 'ls', parent_id: key });
+    assert.deepEqual(await setCommentHidden(db, videos, 'ls', true, 'mod-1'), { ok: false, error: 'subject_missing' });
+    assert.equal(videos.data.get(key), stored);
+  });
+
+  it('a live chat message is hidden and restored through api-videos, and audited', async () => {
+    insertSignal(db, { id: 'lc', subject_type: 'live_chat', subject_id: 'm1', parent_id: 's1', surface: 'live_chat' });
+    const sent: unknown[] = [];
+    const chat = (answer: { found: boolean; changed: boolean }) => async (id: string, action: string) => (sent.push([id, action]), answer);
+    assert.deepEqual(await setCommentHidden(db, videos, 'lc', true, 'mod-1', 'harassment', undefined, chat({ found: true, changed: true })), { ok: true, changed: true });
+    assert.deepEqual(await setCommentHidden(db, videos, 'lc', false, 'mod-2', undefined, undefined, chat({ found: true, changed: false })), { ok: true, changed: false });
+    assert.deepEqual(await setCommentHidden(db, videos, 'lc', true, 'mod-1', undefined, undefined, chat({ found: false, changed: false })), { ok: false, error: 'subject_missing' });
+    assert.deepEqual(sent, [['m1', 'removed'], ['m1', 'restored'], ['m1', 'removed']]);
+    const actions = db.raw.prepare('SELECT action, actor_id FROM moderation_actions ORDER BY rowid').all();
+    assert.deepEqual(actions.map((a: any) => [a.action, a.actor_id]), [['hide', 'mod-1'], ['restore', 'mod-2']]);
+  });
+
   it('hide refuses non-comment subjects and missing signals', async () => {
     insertSignal(db, { id: 'sv', subject_type: 'video', subject_id: 'v1', parent_id: null, surface: 'video_metadata' });
     assert.deepEqual(await setCommentHidden(db, videos, 'sv', true, 'mod-1'), { ok: false, error: 'unsupported' });
@@ -137,16 +152,22 @@ describe('AI moderation review (admin-api)', () => {
   it('config: validation refuses hide outside spam/scam; writes merge and are audited', async () => {
     assert.match(validateConfigPatch({ policies: { S10: { action: 'hide' } } })!, /only spam and charity_scam/);
     assert.match(validateConfigPatch({ policies: { made_up: { mode: 'enforce' } } })!, /Unknown category/);
-    assert.match(validateConfigPatch({ dailyNeuronCap: -1 })!, /dailyNeuronCap/);
+    // One admin value in a range (#1427): 0 to 1,000,000 whole neurons
+    for (const dailyNeuronCap of [-1, 1_000_001, 2.5, Number.NaN]) assert.match(validateConfigPatch({ dailyNeuronCap })!, /dailyNeuronCap/);
+    for (const dailyNeuronCap of [0, 1_000_000]) assert.equal(validateConfigPatch({ dailyNeuronCap }), null);
+    for (const liveChatShare of [-0.1, 1.1, Number.NaN]) assert.match(validateConfigPatch({ liveChatShare })!, /liveChatShare/);
+    assert.equal(validateConfigPatch({ liveChatShare: 0 }), null);
     assert.equal(validateConfigPatch({ enabled: true, policies: { spam: { action: 'hide', mode: 'enforce', threshold: 0.95 } } }), null);
 
-    assert.equal((await readConfig(db, '100000')).enabled, false); // no row = off
-    assert.equal((await readConfig(db, '100000')).dailyNeuronCap, 100000);
-    await writeConfig(db, { enabled: true, dailyNeuronCap: 5000, policies: { spam: { mode: 'enforce' } } }, 'admin-1');
+    assert.equal((await readConfig(db)).enabled, false); // no row = off
+    assert.equal((await readConfig(db)).dailyNeuronCap, 100000); // no row = the code default (no deploy-time copy)
+    assert.equal((await readConfig(db)).liveChatShare, 0.25); // no row = the default
+    await writeConfig(db, { enabled: true, liveChatShare: 0.4, dailyNeuronCap: 5000, policies: { spam: { mode: 'enforce' } } }, 'admin-1');
     await writeConfig(db, { policies: { spam: { threshold: 0.95 } } }, 'admin-1');
     const config = await readConfig(db);
     assert.equal(config.enabled, true);
     assert.equal(config.dailyNeuronCap, 5000);
+    assert.equal(config.liveChatShare, 0.4);
     assert.deepEqual(config.policies.spam, { mode: 'enforce', threshold: 0.95 });
     assert.equal(config.updatedBy, 'admin-1');
     const audit = db.raw.prepare("SELECT COUNT(*) AS n FROM moderation_actions WHERE action = 'config_change'").get() as any;

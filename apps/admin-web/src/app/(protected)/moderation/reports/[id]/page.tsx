@@ -1,14 +1,22 @@
 import { notFound } from 'next/navigation';
-import Link from 'next/link';
-import type { Report } from '@al-ummah/shared-types';
-import { getReport } from '@/lib/api/admin';
+import Link from '@/components/AppLink';
+import { getReport, setReportReview } from '@/lib/api/admin';
+import type { ReportDetail } from '@/lib/api/types';
 import { AdminApiError } from '@/lib/api/errors';
 import { getI18n } from '@/i18n/server';
-import { formatDate, translateDynamic } from '@/i18n/translate';
+import { translateDynamic } from '@/i18n/translate';
 import { ErrorAlert, StatusChip, cardClass, linkClass } from '@/components/ui';
 import { logger } from '@/lib/logger';
 import { ReportActions } from './actions';
+import { ChildSafetyCard, ReportedItem } from './item';
+import { GUEST_REPORTER_ID } from './outcomes';
+import { getAdminSession } from '@/lib/auth';
+import { isSuperAdmin } from '@/lib/roles';
+import { ReportReview } from './ReportReview';
 
+import { LocalTime } from '@/components/LocalTime';
+import { fillNodes } from '@/components/audit/fill';
+import { HelpCard } from '@/components/help/HelpCard';
 export const dynamic = 'force-dynamic';
 
 interface PageProps {
@@ -17,14 +25,13 @@ interface PageProps {
 
 export default async function ReportDetailPage({ params }: PageProps) {
   const { id } = await params;
-  const { t, locale } = await getI18n();
+  const { t } = await getI18n();
 
-  let report: Report | null = null;
+  let data: ReportDetail | null = null;
   let failed = false;
 
   try {
-    const data = await getReport(id);
-    report = data.report;
+    data = await getReport(id);
   } catch (e) {
     if (e instanceof AdminApiError && e.status === 404) {
       notFound();
@@ -33,9 +40,13 @@ export default async function ReportDetailPage({ params }: PageProps) {
     logger.error('[report] Failed to load report', { id, error: e instanceof Error ? e.message : String(e) });
   }
 
+  const report = data?.report ?? null;
   if (!report && !failed) {
     notFound();
   }
+  const open = report?.status === 'pending' || report?.status === 'reviewing';
+  const childSafety = report?.reason === 'child_safety';
+  const superAdmin = childSafety ? isSuperAdmin((await getAdminSession())?.user.role) : false;
 
   const statusLabel = report ? translateDynamic(t, 'status', report.status) : '';
 
@@ -52,16 +63,16 @@ export default async function ReportDetailPage({ params }: PageProps) {
       {report && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2">
-            <div className={cardClass} data-testid="report-details">
+            <HelpCard as="div" help="moderation.report-details" className={cardClass} data-testid="report-details">
               <div className="flex flex-wrap justify-between items-start gap-3 mb-6">
                 <h1 className="text-2xl font-bold text-fg">{t('report.title')}</h1>
-                <StatusChip status={report.status} label={statusLabel} large />
+                <StatusChip status={report.status} label={statusLabel} large help="moderation.report-status" />
               </div>
 
               <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <dt className="text-fg-muted text-sm">{t('report.reportId')}</dt>
-                  <dd className="text-fg font-mono text-sm break-all" dir="ltr" data-testid="report-id">{report.id}</dd>
+                  <dd className="text-fg font-mono text-sm break-all"><bdi dir="ltr" data-testid="report-id">{report.id}</bdi></dd>
                 </div>
                 <div>
                   <dt className="text-fg-muted text-sm">{t('report.entityType')}</dt>
@@ -69,23 +80,29 @@ export default async function ReportDetailPage({ params }: PageProps) {
                 </div>
                 <div>
                   <dt className="text-fg-muted text-sm">{t('report.entityId')}</dt>
-                  <dd className="text-fg font-mono text-sm break-all" dir="ltr">{report.entity_id}</dd>
+                  <dd className="text-fg font-mono text-sm break-all"><bdi dir="ltr">{report.entity_id}</bdi></dd>
                 </div>
                 <div>
                   <dt className="text-fg-muted text-sm">{t('report.reason')}</dt>
-                  <dd className="text-fg">{translateDynamic(t, 'reason', report.reason)}</dd>
+                  <dd className={childSafety ? 'text-danger-fg font-semibold' : 'text-fg'} data-testid="report-reason">{translateDynamic(t, 'reason', report.reason)}</dd>
                 </div>
                 <div>
-                  <dt className="text-fg-muted text-sm">{t('report.reporterId')}</dt>
-                  <dd className="text-fg font-mono text-sm break-all" dir="ltr">{report.reporter_id || t('report.anonymous')}</dd>
+                  <dt className="text-fg-muted text-sm">{t(report.reporter_id === GUEST_REPORTER_ID ? 'moderation.reporterFilter' : 'report.reporterId')}</dt>
+                  {report.reporter_id === GUEST_REPORTER_ID ? (
+                    <dd className="text-fg" data-testid="report-guest">{t('report.guest')}</dd>
+                  ) : (
+                    <dd className="text-fg font-mono text-sm break-all"><bdi dir="ltr">{report.reporter_id || t('report.anonymous')}</bdi></dd>
+                  )}
                 </div>
                 <div>
                   <dt className="text-fg-muted text-sm">{t('report.created')}</dt>
                   <dd className="text-fg">
-                    <time dateTime={report.created_at}>{formatDate(report.created_at, locale, true)}</time>
+                    <LocalTime value={report.created_at} withTime />
                   </dd>
                 </div>
               </dl>
+
+              {data?.item && <ReportedItem item={data.item} t={t} />}
 
               {report.description && (
                 <div className="mt-6 pt-6 border-t border-border">
@@ -109,22 +126,27 @@ export default async function ReportDetailPage({ params }: PageProps) {
                   </p>
                   {report.resolved_at && (
                     <p className="text-fg-subtle text-sm mt-1">
-                      {t('report.resolvedOn', { date: formatDate(report.resolved_at, locale, true) })}
+                      {fillNodes(t('report.resolvedOn'), { date: <LocalTime value={report.resolved_at} withTime /> })}
                     </p>
                   )}
                 </div>
               )}
-            </div>
+            </HelpCard>
           </div>
 
           <div className="lg:col-span-1">
-            {report.status === 'pending' || report.status === 'reviewing' ? (
-              <ReportActions reportId={report.id} />
+            {/* A case is open already when the item is under a takedown */}
+            {childSafety && !data?.item?.takenDown && <ChildSafetyCard report={report} intake={data?.intake ?? null} superAdmin={superAdmin} open={open} t={t} />}
+            {open ? (
+              <>
+                {!data?.item?.takenDown && <ReportReview reportId={report.id} entityType={report.entity_type} status={report.status === 'reviewing' ? 'reviewing' : 'pending'} setReview={setReportReview} />}
+                <ReportActions reportId={report.id} entityType={report.entity_type} outcomes={data?.outcomes ?? []} />
+              </>
             ) : (
-              <div className={cardClass} data-testid="report-closed">
+              <HelpCard as="div" help="moderation.report-closed" className={cardClass} data-testid="report-closed">
                 <h2 className="text-lg font-semibold text-fg mb-4">{t('report.closedTitle')}</h2>
                 <p className="text-fg-muted">{t('report.closedDescription', { status: statusLabel })}</p>
-              </div>
+              </HelpCard>
             )}
           </div>
         </div>

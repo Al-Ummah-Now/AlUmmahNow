@@ -1,7 +1,6 @@
 import { getAdminSession } from '@/lib/auth';
 import { getI18n } from '@/i18n/server';
 import { PublicShell } from '@/components/PublicShell';
-import { AccountMenu } from '@/components/AccountMenu';
 import { primaryButtonClass, secondaryButtonClass } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
@@ -15,7 +14,7 @@ export default async function AccessDeniedPage() {
       <div className="max-w-md w-full space-y-8 text-center">
         <div>
           <div className="mx-auto h-12 w-12 flex items-center justify-center rounded-full bg-danger-bg">
-            <svg
+            <svg data-help-exempt="beside the page's heading, which says it"
               className="h-6 w-6 text-danger-fg"
               fill="none"
               viewBox="0 0 24 24"
@@ -36,7 +35,7 @@ export default async function AccessDeniedPage() {
         </div>
 
         {session && (
-          <div className="mt-4 p-4 bg-surface border border-border rounded-md">
+          <div data-help-exempt="who is signed in on the access-denied page, not a card on an admin page" className="mt-4 p-4 bg-surface border border-border rounded-md">
             <p className="text-sm text-fg-muted">{t('common.signedInAs', { email: session.user.email })}</p>
             {session.user.role && (
               <p className="text-sm text-fg-muted mt-1">
@@ -46,13 +45,7 @@ export default async function AccessDeniedPage() {
           </div>
         )}
 
-        {/* Another account of this browser may have the role: switch to it here */}
-        {process.env.Issuer && (
-          <div className="flex justify-center" data-testid="access-denied-accounts">
-            <AccountMenu issuer={process.env.Issuer} currentEmail={session?.user.email} />
-          </div>
-        )}
-
+        {/* Another account of this browser may have the role: the header's account menu switches to it */}
         <div className="mt-6 space-y-3">
           <p className="text-sm text-fg-muted">{t('accessDenied.contactAdmin')}</p>
 

@@ -9,11 +9,12 @@
  * - Accessibility features
  */
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import CustomVideoPlayer from '../CustomVideoPlayer';
 import type { VideoError } from '@/lib/video/error-handler';
 import { VideoErrorType, VideoErrorSeverity } from '@/lib/video/error-handler';
 import { createVideoPlayer, disposeVideoPlayer } from '@/lib/video/videojs-setup';
+import { logger } from '@/lib/logger-client';
 import { VideoAnalytics } from '@/services/analytics/video-analytics';
 
 // Mock Video.js setup
@@ -36,6 +37,16 @@ const mockPlayer = {
   one: jest.fn(),
   off: jest.fn(),
   readyState: jest.fn(() => 4),
+  loop: jest.fn(() => false),
+  liveTracker: { isLive: jest.fn(() => false) },
+  paused: jest.fn(() => false),
+  play: jest.fn(() => Promise.resolve()),
+  el: jest.fn(() => document.createElement('div')),
+  videoWidth: jest.fn(() => 1280),
+  videoHeight: jest.fn(() => 720),
+  isFullscreen: jest.fn(() => false),
+  volume: jest.fn(() => 1),
+  muted: jest.fn(() => false),
 };
 
 jest.mock('@/lib/video/videojs-setup', () => ({
@@ -82,6 +93,12 @@ jest.mock('@/lib/video/error-handler', () => ({
     TIMEOUT_ERROR: 'TIMEOUT_ERROR',
     UNKNOWN_ERROR: 'UNKNOWN_ERROR',
   },
+  VideoErrorSeverity: {
+    INFO: 'info',
+    WARNING: 'warning',
+    ERROR: 'error',
+    CRITICAL: 'critical',
+  },
 }));
 
 // Mock fallback strategy
@@ -98,6 +115,14 @@ jest.mock('@/lib/video/fallback-strategy', () => ({
 }));
 
 // Mock ErrorDisplay
+// The settings panel has its own tests and needs a full Video.js player
+const mockSettingsMenu = jest.fn((_props: { captionDownloadUrl?: (language: string, label?: string) => string | null }) => null);
+jest.mock('../SettingsMenu', () => ({ SettingsMenu: (props: { captionDownloadUrl?: (language: string, label?: string) => string | null }) => mockSettingsMenu(props) }));
+
+// The features answer (useFeatures fetches it; here it is set per test)
+let mockFeatures: Record<string, boolean> = {};
+jest.mock('@/hooks/useFeatures', () => ({ useFeatures: () => ({ ready: true, features: mockFeatures }) }));
+
 jest.mock('../ErrorDisplay', () => ({
   ErrorDisplay: ({ error }: { error: VideoError }) => (
     <div data-testid="error-display">{error.message}</div>
@@ -131,6 +156,8 @@ describe('CustomVideoPlayer (Phase 1.4/1.5)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.useFakeTimers();
+    mockFeatures = {};
+    (mockPlayer.error as jest.Mock).mockReturnValue(null);
 
     // Configure the mocked module exports here (kept out of the hoisted jest.mock
     // factories to avoid a TDZ error referencing module-scope consts).
@@ -214,8 +241,7 @@ describe('CustomVideoPlayer (Phase 1.4/1.5)', () => {
       });
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should dispose player on unmount', async () => {
+    it('should dispose player on unmount', async () => {
       
       const { unmount } = render(<CustomVideoPlayer {...defaultProps} />);
 
@@ -242,7 +268,7 @@ describe('CustomVideoPlayer (Phase 1.4/1.5)', () => {
       );
 
       await waitFor(() => {
-        expect(mockVideoAnalytics).toHaveBeenCalledWith('test-video-123', 'user-456');
+        expect(mockVideoAnalytics).toHaveBeenCalledWith('test-video-123', 'user-456', { context: expect.objectContaining({ source: 'watch' }) });
       });
     });
 
@@ -251,7 +277,7 @@ describe('CustomVideoPlayer (Phase 1.4/1.5)', () => {
       const context = { source: 'embed' as const, embedOrigin: 'https://www.alummahnow.net' };
       render(<CustomVideoPlayer {...defaultProps} userId="user-456" enableAnalytics={true} analyticsContext={context} />);
       await waitFor(() => {
-        expect(mockVideoAnalytics).toHaveBeenCalledWith('test-video-123', 'user-456', { context });
+        expect(mockVideoAnalytics).toHaveBeenCalledWith('test-video-123', 'user-456', { context: { ...context, trafficSource: 'embed' } });
       });
     });
 
@@ -276,53 +302,50 @@ describe('CustomVideoPlayer (Phase 1.4/1.5)', () => {
       });
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should track play event', async () => {
+    const emitPlayerEvent = (eventName: string) => {
+      const handlers = mockOn.mock.calls.filter(call => call[0] === eventName).map(call => call[1]);
+      act(() => {
+        handlers.forEach((handler) => handler?.());
+      });
+    };
+
+    it('should track play event', async () => {
       render(<CustomVideoPlayer {...defaultProps} />);
 
       await waitFor(() => {
         expect(mockOn).toHaveBeenCalledWith('play', expect.any(Function));
       });
 
-      // Simulate play event
-      const playHandler = mockOn.mock.calls.find(call => call[0] === 'play')?.[1];
-      playHandler?.();
+      emitPlayerEvent('play');
 
       expect(mockTrackPlay).toHaveBeenCalled();
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should track pause event', async () => {
+    it('should track pause event', async () => {
       render(<CustomVideoPlayer {...defaultProps} />);
 
       await waitFor(() => {
         expect(mockOn).toHaveBeenCalledWith('pause', expect.any(Function));
       });
 
-      // Simulate pause event
-      const pauseHandler = mockOn.mock.calls.find(call => call[0] === 'pause')?.[1];
-      pauseHandler?.();
+      emitPlayerEvent('pause');
 
       expect(mockTrackPause).toHaveBeenCalled();
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should track ended event', async () => {
+    it('should track ended event', async () => {
       render(<CustomVideoPlayer {...defaultProps} />);
 
       await waitFor(() => {
         expect(mockOn).toHaveBeenCalledWith('ended', expect.any(Function));
       });
 
-      // Simulate ended event
-      const endedHandler = mockOn.mock.calls.find(call => call[0] === 'ended')?.[1];
-      endedHandler?.();
+      emitPlayerEvent('ended');
 
       expect(mockTrackComplete).toHaveBeenCalled();
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should cleanup analytics on unmount', async () => {
+    it('should cleanup analytics on unmount', async () => {
       const { unmount } = render(<CustomVideoPlayer {...defaultProps} />);
 
       await waitFor(() => {
@@ -344,8 +367,7 @@ describe('CustomVideoPlayer (Phase 1.4/1.5)', () => {
       });
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should display ErrorDisplay when error occurs', async () => {
+    it('should display ErrorDisplay when error occurs', async () => {
       const mockError: VideoError = {
         type: VideoErrorType.NETWORK_ERROR,
         message: 'Network failed',
@@ -364,10 +386,12 @@ describe('CustomVideoPlayer (Phase 1.4/1.5)', () => {
         expect(mockOn).toHaveBeenCalledWith('error', expect.any(Function));
       });
 
-      // Simulate error
-      const errorHandler = mockOn.mock.calls.find(call => call[0] === 'error')?.[1];
-      (mockPlayer.error as jest.Mock).mockReturnValueOnce({ code: 2, message: 'Network error' });
-      errorHandler?.();
+      // Simulate error across all registered 'error' listeners
+      (mockPlayer.error as jest.Mock).mockReturnValue({ code: 2, message: 'Network error' });
+      act(() => {
+        mockOn.mock.calls.filter(call => call[0] === 'error').forEach(call => call[1]?.());
+      });
+      (mockPlayer.error as jest.Mock).mockReturnValue(null);
 
       await waitFor(() => {
         expect(screen.getByTestId('error-display')).toBeInTheDocument();
@@ -375,8 +399,7 @@ describe('CustomVideoPlayer (Phase 1.4/1.5)', () => {
       });
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should call onError callback when error occurs', async () => {
+    it('should call onError callback when error occurs', async () => {
       const onError = jest.fn();
       const mockError: VideoError = {
         type: VideoErrorType.NETWORK_ERROR,
@@ -396,18 +419,19 @@ describe('CustomVideoPlayer (Phase 1.4/1.5)', () => {
         expect(mockOn).toHaveBeenCalledWith('error', expect.any(Function));
       });
 
-      // Simulate error
-      const errorHandler = mockOn.mock.calls.find(call => call[0] === 'error')?.[1];
-      (mockPlayer.error as jest.Mock).mockReturnValueOnce({ code: 2 });
-      errorHandler?.();
+      // Simulate error across all registered 'error' listeners
+      (mockPlayer.error as jest.Mock).mockReturnValue({ code: 2 });
+      act(() => {
+        mockOn.mock.calls.filter(call => call[0] === 'error').forEach(call => call[1]?.());
+      });
+      (mockPlayer.error as jest.Mock).mockReturnValue(null);
 
       await waitFor(() => {
         expect(onError).toHaveBeenCalledWith(mockError);
       });
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should track errors in analytics', async () => {
+    it('should track errors in analytics', async () => {
       const mockError: VideoError = {
         type: VideoErrorType.HLS_ERROR,
         message: 'HLS failed',
@@ -426,10 +450,12 @@ describe('CustomVideoPlayer (Phase 1.4/1.5)', () => {
         expect(mockOn).toHaveBeenCalledWith('error', expect.any(Function));
       });
 
-      // Simulate error
-      const errorHandler = mockOn.mock.calls.find(call => call[0] === 'error')?.[1];
-      (mockPlayer.error as jest.Mock).mockReturnValueOnce({ code: 4 });
-      errorHandler?.();
+      // Simulate error across all registered 'error' listeners
+      (mockPlayer.error as jest.Mock).mockReturnValue({ code: 4 });
+      act(() => {
+        mockOn.mock.calls.filter(call => call[0] === 'error').forEach(call => call[1]?.());
+      });
+      (mockPlayer.error as jest.Mock).mockReturnValue(null);
 
       await waitFor(() => {
         expect(mockTrackError).toHaveBeenCalledWith({
@@ -440,8 +466,7 @@ describe('CustomVideoPlayer (Phase 1.4/1.5)', () => {
       });
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should attempt fallback when error has fallback available', async () => {
+    it('should attempt fallback when error has fallback available', async () => {
       const mockError: VideoError = {
         type: VideoErrorType.HLS_ERROR,
         message: 'HLS failed',
@@ -467,10 +492,12 @@ describe('CustomVideoPlayer (Phase 1.4/1.5)', () => {
         expect(mockOn).toHaveBeenCalledWith('error', expect.any(Function));
       });
 
-      // Simulate error
-      const errorHandler = mockOn.mock.calls.find(call => call[0] === 'error')?.[1];
-      (mockPlayer.error as jest.Mock).mockReturnValueOnce({ code: 4 });
-      errorHandler?.();
+      // Simulate error across all registered 'error' listeners
+      (mockPlayer.error as jest.Mock).mockReturnValue({ code: 4 });
+      act(() => {
+        mockOn.mock.calls.filter(call => call[0] === 'error').forEach(call => call[1]?.());
+      });
+      (mockPlayer.error as jest.Mock).mockReturnValue(null);
 
       await waitFor(() => {
         expect(mockGetNextFallback).toHaveBeenCalledWith(mockError);
@@ -486,9 +513,9 @@ describe('CustomVideoPlayer (Phase 1.4/1.5)', () => {
 
   describe('Accessibility', () => {
     it('should have sr-only status message', () => {
-      render(<CustomVideoPlayer {...defaultProps} />);
+      const { container } = render(<CustomVideoPlayer {...defaultProps} />);
 
-      const status = screen.getByRole('status');
+      const status = within(container).getByRole('status');
       expect(status).toHaveClass('sr-only');
       expect(status).toHaveAttribute('aria-live', 'polite');
       expect(status).toHaveAttribute('aria-atomic', 'true');
@@ -532,7 +559,7 @@ describe('CustomVideoPlayer (Phase 1.4/1.5)', () => {
       render(<CustomVideoPlayer {...defaultProps} lang="ar" />);
 
       await waitFor(() => {
-        expect(screen.getByText('تم تحميل مشغل الفيديو وهو جاهز')).toBeInTheDocument();
+        expect(screen.getByText('تم تحميل مشغّل المرئيات وهو جاهز')).toBeInTheDocument();
       });
     });
 
@@ -542,7 +569,7 @@ describe('CustomVideoPlayer (Phase 1.4/1.5)', () => {
 
       render(<CustomVideoPlayer {...defaultProps} lang="ar" />);
 
-      expect(screen.getByText('جاري تحميل مشغل الفيديو...')).toBeInTheDocument();
+      expect(screen.getByText('جاري تحميل مشغّل المرئيات...')).toBeInTheDocument();
     });
 
     it('should apply RTL direction for Arabic', () => {
@@ -563,7 +590,7 @@ describe('CustomVideoPlayer (Phase 1.4/1.5)', () => {
       render(<CustomVideoPlayer {...defaultProps} lang="ar" />);
 
       const video = document.querySelector('video');
-      expect(video).toHaveAttribute('aria-label', 'مشغل الفيديو');
+      expect(video).toHaveAttribute('aria-label', 'مشغّل المرئيات');
     });
 
     it('should use custom ariaLabel over translated default', () => {
@@ -571,6 +598,161 @@ describe('CustomVideoPlayer (Phase 1.4/1.5)', () => {
 
       const video = document.querySelector('video');
       expect(video).toHaveAttribute('aria-label', 'My Custom Label');
+    });
+  });
+
+  describe('Subtitle tracks', () => {
+    it('owns the tracks it adds, so setting the source again does not drop them', async () => {
+      const addRemoteTextTrack = jest.fn(() => ({ track: {} }));
+      const removeRemoteTextTrack = jest.fn();
+      mockCreateVideoPlayer.mockReturnValue({ ...mockPlayer, addRemoteTextTrack, removeRemoteTextTrack });
+      const tracks = [
+        { kind: 'subtitles' as const, src: '/en.vtt', srclang: 'en', label: 'English', default: false },
+        { kind: 'subtitles' as const, src: '/ar.vtt', srclang: 'ar', label: 'العربية', default: false },
+      ];
+      const { rerender } = render(<CustomVideoPlayer {...defaultProps} textTracks={tracks} />);
+      await waitFor(() => expect(addRemoteTextTrack).toHaveBeenCalledTimes(2));
+      // manualCleanup: Video.js must not remove them on its own when the source is reset
+      for (const call of addRemoteTextTrack.mock.calls as unknown as [unknown, boolean][]) expect(call[1]).toBe(true);
+      // A new list replaces the old tracks rather than adding to them
+      rerender(<CustomVideoPlayer {...defaultProps} textTracks={tracks.slice(0, 1)} />);
+      await waitFor(() => expect(removeRemoteTextTrack).toHaveBeenCalledTimes(2));
+      expect(addRemoteTextTrack).toHaveBeenCalledTimes(3);
+    });
+  });
+
+  describe('Caption download (viewerCaptionDownload)', () => {
+    const tracks = [{ kind: 'subtitles' as const, src: 'https://api.test/api/videos/v1/subtitles/en', srclang: 'en', label: 'English', default: false }];
+    const lastDownloadProp = () => {
+      const calls = mockSettingsMenu.mock.calls;
+      return calls[calls.length - 1]?.[0].captionDownloadUrl;
+    };
+
+    it('off (the default): the settings menu gets no download link, so it has no Download row', async () => {
+      render(<CustomVideoPlayer {...defaultProps} textTracks={tracks} />);
+      await waitFor(() => expect(mockSettingsMenu).toHaveBeenCalled());
+      expect(lastDownloadProp()).toBeUndefined();
+    });
+
+    it('on: the settings menu gets the shown track\'s download link', async () => {
+      mockFeatures = { viewerCaptionDownload: true };
+      render(<CustomVideoPlayer {...defaultProps} textTracks={tracks} />);
+      await waitFor(() => expect(lastDownloadProp()).toBeDefined());
+      expect(lastDownloadProp()?.('en')).toContain('/subtitles/en/download');
+      expect(lastDownloadProp()?.('fr')).toBeNull();
+    });
+
+    it('with two tracks in the language, the link is the shown one\'s', async () => {
+      mockFeatures = { viewerCaptionDownload: true };
+      const two = ['creator', 'machine'].map((source) => ({ ...tracks[0], src: `${tracks[0].src}?track=${source}`, label: source === 'creator' ? 'English' : 'English (auto-translated)' }));
+      render(<CustomVideoPlayer {...defaultProps} textTracks={two} />);
+      await waitFor(() => expect(lastDownloadProp()).toBeDefined());
+      expect(lastDownloadProp()?.('en', 'English')).toContain('/download?track=creator');
+      expect(lastDownloadProp()?.('en', 'English (auto-translated)')).toContain('/download?track=machine');
+    });
+  });
+
+  describe('Missing or untyped sources', () => {
+    it('renders ErrorDisplay without initializing Video.js when sources are empty or blank', () => {
+      render(<CustomVideoPlayer {...defaultProps} sources={[{ src: '   ', type: 'application/x-mpegURL' }]} />);
+      expect(mockCreateVideoPlayer).not.toHaveBeenCalled();
+      expect(screen.getByTestId('error-display')).toBeInTheDocument();
+    });
+
+    it('fills in missing MIME types before initializing Video.js', async () => {
+      render(<CustomVideoPlayer {...defaultProps} sources={[{ src: 'https://example.com/video.mp4', type: '' }]} />);
+      await waitFor(() => expect(mockCreateVideoPlayer).toHaveBeenCalled());
+      const options = (mockCreateVideoPlayer.mock.calls[0]?.[1] as { sources?: unknown[] } | undefined);
+      expect(options?.sources).toEqual([{ src: 'https://example.com/video.mp4', type: 'video/mp4' }]);
+    });
+
+    it('disposes the player when sources become empty and creates a fresh one when a source returns', async () => {
+      const listeners = new Map<string, Array<() => void>>();
+      const el = document.createElement('div');
+      const livePlayer = {
+        ...mockPlayer,
+        el: () => el,
+        tech: () => ({}),
+        isDisposed: () => false,
+        volume: jest.fn(() => 1),
+        muted: jest.fn(() => false),
+        playbackRate: jest.fn(() => 1),
+        videoWidth: () => 1920,
+        videoHeight: () => 1080,
+        hasStarted: () => false,
+        paused: () => true,
+        play: jest.fn(() => Promise.resolve()),
+        currentSource: () => ({ src: 'https://example.com/a.m3u8' }),
+        on: jest.fn((event: string, cb: () => void) => {
+          listeners.set(event, [...(listeners.get(event) ?? []), cb]);
+        }),
+        off: jest.fn(),
+        one: jest.fn(),
+      };
+      mockCreateVideoPlayer.mockReturnValue(livePlayer);
+      const sourceA = [{ src: 'https://example.com/a.m3u8', type: 'application/x-mpegURL' }];
+      const sourceB = [{ src: 'https://example.com/b.m3u8', type: 'application/x-mpegURL' }];
+
+      const { rerender } = render(<CustomVideoPlayer {...defaultProps} sources={sourceA} />);
+      await waitFor(() => expect(mockCreateVideoPlayer).toHaveBeenCalledTimes(1));
+
+      rerender(<CustomVideoPlayer {...defaultProps} sources={[]} />);
+      await waitFor(() => expect(disposeVideoPlayer).toHaveBeenCalledWith(livePlayer));
+      expect(screen.getByTestId('error-display')).toBeInTheDocument();
+
+      rerender(<CustomVideoPlayer {...defaultProps} sources={sourceB} />);
+      await waitFor(() => expect(mockCreateVideoPlayer).toHaveBeenCalledTimes(2));
+      const secondOptions = mockCreateVideoPlayer.mock.calls[1]?.[1] as { sources?: unknown[] } | undefined;
+      expect(secondOptions?.sources).toEqual(sourceB);
+    });
+
+    it('logs logger.error exactly once per player error', async () => {
+      const listeners = new Map<string, Array<() => void>>();
+      const el = document.createElement('div');
+      const livePlayer = {
+        ...mockPlayer,
+        el: () => el,
+        tech: () => ({}),
+        isDisposed: () => false,
+        volume: jest.fn(() => 1),
+        muted: jest.fn(() => false),
+        playbackRate: jest.fn(() => 1),
+        videoWidth: () => 1920,
+        videoHeight: () => 1080,
+        hasStarted: () => false,
+        paused: () => true,
+        play: jest.fn(() => Promise.resolve()),
+        currentSource: () => ({ src: 'https://example.com/video.m3u8' }),
+        on: jest.fn((event: string, cb: () => void) => {
+          listeners.set(event, [...(listeners.get(event) ?? []), cb]);
+        }),
+        off: jest.fn(),
+        one: jest.fn(),
+      };
+      mockCreateVideoPlayer.mockReturnValue(livePlayer);
+      mockCategorizeError.mockReturnValue({
+        type: VideoErrorType.FORMAT_ERROR,
+        code: 4,
+        message: 'No compatible source was found for this media.',
+        severity: 'CRITICAL' as VideoError['severity'],
+        timestamp: Date.now(),
+        retryable: false,
+        fallbackAvailable: false,
+      });
+      const errorSpy = jest.spyOn(logger, 'error').mockImplementation(() => {});
+
+      try {
+        render(<CustomVideoPlayer {...defaultProps} />);
+        await waitFor(() => expect(listeners.has('error')).toBe(true));
+
+        (livePlayer.error as jest.Mock).mockReturnValueOnce({ code: 4, message: 'No compatible source was found for this media.' });
+        for (const cb of listeners.get('error') ?? []) cb();
+
+        await waitFor(() => expect(screen.getByTestId('error-display')).toBeInTheDocument());
+        expect(errorSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        errorSpy.mockRestore();
+      }
     });
   });
 });

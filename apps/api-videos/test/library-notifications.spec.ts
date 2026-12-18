@@ -1,12 +1,14 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { MessageType } from '@al-ummah/shared-types';
+import { MessageType, forgetFeatureSwitches, writeFeatureSwitch } from '@al-ummah/shared-types';
 import { WatchLaterAdd, WatchLaterList, WatchLaterRemove, WatchLaterReorder, WatchLaterStatus } from '../src/endpoints/library/watchLater';
 import { LikedVideosList, SavedPostAdd, SavedPostRemove, SavedPostStatus, SavedPostsList } from '../src/endpoints/library/liked';
-import { LibraryBackfill, collectLikeRows, collectSubscriberRows } from '../src/endpoints/library/backfill';
+import { LibraryBackfill, collectLikeRows } from '../src/endpoints/library/backfill';
 import {
 	ChannelBellGet,
 	ChannelBellUpdate,
+	NotificationQuietHoursGet,
+	NotificationQuietHoursUpdateRoute,
 	NotificationSettingsGet,
 	NotificationSettingsUpdate,
 	NotificationsDelete,
@@ -18,12 +20,32 @@ import {
 import { LikeCreate } from '../src/endpoints/video/videoLikeCreate';
 import { LikeDelete } from '../src/endpoints/video/videoLikeDelete';
 import { PlaylistsList } from '../src/endpoints/playlist/playlistsList';
-import { notifyUser } from '../src/lib/websocket-notify';
+import { broadcast, notifyUser } from '../src/lib/websocket-notify';
 import { announceLiveStarted, announceNewVideo, isAnnounceable, isHighlightVideo } from '../src/lib/notification-events';
 import { addToWatchLater, newWatchLater, pageIds, WATCH_LATER_MAX_ITEMS } from '../src/lib/library';
 import { decodeCursor, encodeCursor } from '../src/lib/notifications';
 import { MemoryBucket, MemoryQueue, buildApp, videoFixture } from './helpers';
+import { SqliteD1 } from './search-sqlite-d1';
 import { createSqliteD1 } from './sqlite-d1';
+
+it('uses the service binding for authenticated realtime broadcasts', async () => {
+	const calls: Request[] = [];
+	const sent = await broadcast({
+		WEBSOCKET_URL: 'https://realtime.example.test',
+		INTERNAL_API_KEY: 'test-key',
+		COMMS: { fetch: (async (input, init) => {
+			calls.push(new Request(input, init));
+			return new Response(null, { status: 204 });
+		}) as Fetcher['fetch'] },
+	}, 'video:1', 'comment_added', { id: 'comment-1' });
+	assert.equal(sent, true);
+	assert.equal(calls.length, 1);
+	assert.equal(new URL(calls[0]!.url).pathname, '/broadcast');
+	assert.equal(calls[0]!.headers.get('X-API-Key'), 'test-key');
+	const body = await calls[0]!.json() as { channel: string; message: { type: string } };
+	assert.equal(body.channel, 'video:1');
+	assert.equal(body.message.type, 'comment_added');
+});
 
 function env(overrides: Record<string, unknown> = {}) {
 	return {
@@ -64,6 +86,8 @@ function notificationRoutes(r: any) {
 	r.post('/api/notifications/read-all', NotificationsMarkAllRead);
 	r.get('/api/notifications/settings', NotificationSettingsGet);
 	r.put('/api/notifications/settings', NotificationSettingsUpdate);
+	r.get('/api/notifications/quiet-hours', NotificationQuietHoursGet);
+	r.put('/api/notifications/quiet-hours', NotificationQuietHoursUpdateRoute);
 	r.get('/api/notifications/channels/:channelId/bell', ChannelBellGet);
 	r.put('/api/notifications/channels/:channelId/bell', ChannelBellUpdate);
 	r.delete('/api/notifications/:id', NotificationsDelete);
@@ -71,7 +95,7 @@ function notificationRoutes(r: any) {
 
 describe('library helpers', () => {
 	it('adds newest first, idempotently, up to the limit', () => {
-		const wl = newWatchLater('u1', 'ch');
+		const wl = newWatchLater('u1');
 		assert.equal(wl.id, 'watch-later-u1');
 		assert.equal(wl.isPublic, false);
 		assert.deepEqual(addToWatchLater(wl, 'a'), { added: true, full: false });
@@ -193,11 +217,14 @@ describe('Liked videos index', () => {
 			assert.equal(res.result.nextCursor, null);
 			assert.equal(res.result.inserted, i === 0 ? 2 : 0);
 		}
-		const subs = (await (await app.request('/internal/library/backfill', json({ target: 'subscriptions' }), e)).json()) as any;
-		assert.equal(subs.result.inserted, 1);
+		for (let i = 0; i < 2; i++) {
+			const subs = (await (await app.request('/internal/library/backfill', json({ target: 'subscriptions' }), e)).json()) as any;
+			assert.equal(subs.result.inserted, i === 0 ? 1 : 0, 'each channel is imported once');
+		}
 		assert.deepEqual(e.NOTIFICATIONS_DB.rows('SELECT channel_id, user_id, bell FROM channel_subscribers'), [{ channel_id: 'ch1', user_id: 'a', bell: 'highlights' }]);
+		assert.deepEqual(e.NOTIFICATIONS_DB.rows('SELECT subscriber_channel_id FROM channel_subscriptions ORDER BY 1'), [{ subscriber_channel_id: 'ca' }, { subscriber_channel_id: 'cb' }]);
+		assert.deepEqual(e.NOTIFICATIONS_DB.rows('SELECT subscribers FROM channel_subscriber_counts'), [{ subscribers: 2 }]);
 		assert.deepEqual(collectLikeRows({ id: 'v', isDeleted: true, likes: [{ userId: 'a' }] }, 0), []);
-		assert.deepEqual(collectSubscriberRows({ id: 'c', subscriptions: [{}] }, 0), []);
 	});
 });
 
@@ -266,6 +293,172 @@ describe('Notifications API', () => {
 		assert.equal(body.result.settings.replies, true);
 	});
 
+	it('keeps account notices always on: reported on, not settable, a stray row ignored', async () => {
+		const e = env();
+		const app = buildApp(notificationRoutes, { userId: 'me' });
+		const defaults = (await (await app.request('/api/notifications/settings', {}, e)).json()) as any;
+		assert.equal(defaults.result.settings.account, true);
+		assert.deepEqual(defaults.result.alwaysOn, ['account']);
+		const res = await app.request('/api/notifications/settings', { ...json({ settings: { account: false, uploads: false } }), method: 'PUT' }, e);
+		const body = (await res.json()) as any;
+		assert.equal(body.result.settings.account, true);
+		assert.equal(body.result.settings.uploads, false);
+		assert.deepEqual(e.NOTIFICATIONS_DB.rows("SELECT category FROM notification_settings WHERE user_id = 'me'"), [{ category: 'uploads' }]);
+		e.NOTIFICATIONS_DB.raw.prepare("INSERT INTO notification_settings VALUES ('me', 'account', 0, 0)").run();
+		const after = (await (await app.request('/api/notifications/settings', {}, e)).json()) as any;
+		assert.equal(after.result.settings.account, true);
+	});
+
+	it('reads and updates the email preferences (account email default on, language not picked)', async () => {
+		const e = env();
+		const app = buildApp(notificationRoutes, { userId: 'me' });
+		const defaults = (await (await app.request('/api/notifications/settings', {}, e)).json()) as any;
+		assert.deepEqual(defaults.result.email, { account: true, locale: null });
+		const put = (email: unknown) => app.request('/api/notifications/settings', { ...json({ email }), method: 'PUT' }, e);
+		assert.deepEqual(((await (await put({ account: false })).json()) as any).result.email, { account: false, locale: null });
+		assert.deepEqual(((await (await put({ locale: 'ar' })).json()) as any).result.email, { account: false, locale: 'ar' });
+		assert.equal((await put({ locale: 'fr' })).status, 400);
+		assert.deepEqual(e.NOTIFICATIONS_DB.rows("SELECT account_email, email_locale FROM notification_email_prefs WHERE user_id = 'me'"), [{ account_email: 0, email_locale: 'ar' }]);
+	});
+
+	it('gates quiet hours behind the quietHours switch and ignores quietHours fields on PUT /settings when off (E22-D6)', async () => {
+		const searchDb = new SqliteD1();
+		const e = env({ SEARCH_DB: searchDb });
+		forgetFeatureSwitches();
+		const app = buildApp(notificationRoutes, { userId: 'me' });
+
+		// Switch off by default: dedicated routes answer 404 feature_off; /settings omits quietHours and ignores it on PUT
+		const getOff = await app.request('/api/notifications/quiet-hours', {}, e);
+		assert.equal(getOff.status, 404);
+		assert.equal(((await getOff.json()) as any).code, 'feature_off');
+		const putOff = await app.request('/api/notifications/quiet-hours', { ...json({ enabled: true }), method: 'PUT' }, e);
+		assert.equal(putOff.status, 404);
+
+		const settingsOff = (await (await app.request('/api/notifications/settings', {}, e)).json()) as any;
+		assert.equal('quietHours' in settingsOff.result, false);
+
+		// Even an invalid quietHours payload is completely ignored while quietHours switch is OFF (no 400, other settings save)
+		const saveInvalidWhileOff = await app.request(
+			'/api/notifications/settings',
+			{
+				...json({
+					settings: { comments: false },
+					email: { locale: 'ar' },
+					quietHours: { enabled: true, timezone: 'Invalid/Zone', startMinute: 500, endMinute: 500 },
+				}),
+				method: 'PUT',
+			},
+			e,
+		);
+		assert.equal(saveInvalidWhileOff.status, 200);
+		const savedWhileOffBody = (await saveInvalidWhileOff.json()) as any;
+		assert.equal(savedWhileOffBody.result.settings.comments, false);
+		assert.equal(savedWhileOffBody.result.email.locale, 'ar');
+		assert.equal('quietHours' in savedWhileOffBody.result, false);
+		assert.deepEqual(e.NOTIFICATIONS_DB.rows("SELECT user_id FROM notification_quiet_hours WHERE user_id = 'me'"), []);
+
+		// Turn switch ON: dedicated routes and /settings both read & update quiet hours
+		await writeFeatureSwitch(e, { key: 'quietHours', enabled: true, expectedVersion: 0, actorId: 'usr_admin', currentStored: false });
+		forgetFeatureSwitches();
+
+		const defaults = (await (await app.request('/api/notifications/settings', {}, e)).json()) as any;
+		assert.deepEqual(defaults.result.quietHours, {
+			enabled: false,
+			timezone: 'UTC',
+			startMinute: 1320,
+			endMinute: 360,
+			prayerQuietEnabled: false,
+			prayerWindows: [],
+			prayerWindowsUpdatedAt: null,
+		});
+
+		const put = (quietHours: unknown, headers: Record<string, string> = {}) =>
+			app.request('/api/notifications/quiet-hours', {
+				method: 'PUT',
+				headers: { 'content-type': 'application/json', ...headers },
+				body: JSON.stringify(quietHours),
+			}, e);
+
+		const saved = ((await (await put({
+			enabled: true,
+			timezone: 'Asia/Riyadh',
+			startMinute: 1350,
+			endMinute: 360,
+			prayerQuietEnabled: true,
+			prayerWindows: [{ startMinute: 310, endMinute: 335 }, { startMinute: 730, endMinute: 760 }],
+		})).json()) as any).result;
+		assert.equal(saved.enabled, true);
+		assert.equal(saved.timezone, 'Asia/Riyadh');
+		assert.equal(saved.startMinute, 1350);
+		assert.equal(saved.endMinute, 360);
+		assert.equal(saved.prayerQuietEnabled, true);
+		assert.deepEqual(saved.prayerWindows, [{ startMinute: 310, endMinute: 335 }, { startMinute: 730, endMinute: 760 }]);
+		assert.equal(typeof saved.prayerWindowsUpdatedAt, 'number');
+
+		const directGet = ((await (await app.request('/api/notifications/quiet-hours', {}, e)).json()) as any).result;
+		assert.equal(directGet.enabled, true);
+		assert.equal(directGet.prayerWindowsUpdatedAt, saved.prayerWindowsUpdatedAt);
+
+		// Atomic PUT /settings validation when switch is ON: invalid quietHours returns 400 WITHOUT writing settings or email
+		const atomicBadTz = await app.request(
+			'/api/notifications/settings',
+			{
+				...json({
+					settings: { replies: false },
+					email: { account: false },
+					quietHours: { timezone: 'Not/AZone' },
+				}),
+				method: 'PUT',
+			},
+			e,
+		);
+		assert.equal(atomicBadTz.status, 400);
+		const atomicEqualMinutes = await app.request(
+			'/api/notifications/settings',
+			{
+				...json({
+					settings: { replies: false },
+					email: { account: false },
+					quietHours: { startMinute: 360 },
+				}),
+				method: 'PUT',
+			},
+			e,
+		);
+		assert.equal(atomicEqualMinutes.status, 400);
+		const afterRejectedSaves = ((await (await app.request('/api/notifications/settings', {}, e)).json()) as any).result;
+		assert.equal(afterRejectedSaves.settings.replies, true, 'replies was not half-applied on 400');
+		assert.equal(afterRejectedSaves.email.account, true, 'email.account was not half-applied on 400');
+
+		// Uses the user's saved profile timezone instead of defaulting to UTC when available
+		const tzEnv = env({
+			SEARCH_DB: searchDb,
+			profiles: new MemoryBucket({ tzUser: { id: 'tzUser', timezone: 'Asia/Dubai' } }),
+		});
+		const tzApp = buildApp(notificationRoutes, { userId: 'tzUser' });
+		const tzDefaults = ((await (await tzApp.request('/api/notifications/quiet-hours', {}, tzEnv)).json()) as any).result;
+		assert.equal(tzDefaults.timezone, 'Asia/Dubai');
+		const tzEnabled = ((
+			await (
+				await tzApp.request('/api/notifications/quiet-hours', { ...json({ enabled: true }), method: 'PUT' }, tzEnv)
+			).json()
+		) as any).result;
+		assert.equal(tzEnabled.enabled, true);
+		assert.equal(tzEnabled.timezone, 'Asia/Dubai');
+
+		// Rejects invalid IANA zone, equal start/end minutes, or > 5 prayer windows
+		assert.equal((await put({ timezone: 'Not/AZone' })).status, 400);
+		assert.equal((await put({ startMinute: 500, endMinute: 500 })).status, 400);
+		assert.equal((await put({ startMinute: 360 })).status, 400, 'matches stored endMinute 360');
+		assert.equal(
+			(await put({
+				prayerWindows: Array.from({ length: 6 }, (_, i) => ({ startMinute: i * 60, endMinute: i * 60 + 20 })),
+			})).status,
+			400,
+		);
+		forgetFeatureSwitches();
+	});
+
 	it('manages the per-channel bell for subscribed channels only', async () => {
 		const e = env({ channels: new MemoryBucket({ ch1: { id: 'ch1', subscriptions: [{ userId: 'me', channelId: 'mine' }] }, ch2: { id: 'ch2', subscriptions: [] } }) });
 		const app = buildApp(notificationRoutes, { userId: 'me' });
@@ -293,6 +486,22 @@ describe('notification producers', () => {
 		assert.equal(msg.payload.realtimeSent, false);
 	});
 
+	it('notifyUser sends names on one line without direction controls, in realtime and to the queue, for any kind', async (t) => {
+		const realFetch = globalThis.fetch;
+		const pushed: any[] = [];
+		t.after(() => void (globalThis.fetch = realFetch));
+		globalThis.fetch = (async (_url: unknown, init: RequestInit) => {
+			pushed.push(JSON.parse(String(init.body)).message.data.params);
+			return new Response('{}');
+		}) as unknown as typeof fetch;
+		const e = { ...env(), WEBSOCKET_URL: 'https://ws.test', INTERNAL_API_KEY: 'k' };
+		await notifyUser(e, 'owner', { notificationType: 'subscription', notificationKey: 'newSubscriber', params: { channelName: '\u202eCorner\u2069\nx' } });
+		await notifyUser(e, 'owner', { notificationType: 'comment', notificationKey: 'commentReply', params: { actorName: 'Amina\u2067', videoTitle: 'A\u2029B' } });
+		const said = [{ channelName: 'Corner x' }, { actorName: 'Amina', videoTitle: 'A B' }];
+		assert.deepEqual(pushed, said);
+		assert.deepEqual(e.queue.messages.map((m: any) => m.payload.params), said);
+	});
+
 	it('notifyUser skips a disabled category entirely', async () => {
 		const e = env();
 		e.NOTIFICATIONS_DB.raw.prepare("INSERT INTO notification_settings VALUES ('owner', 'subscribers', 0, 0)").run();
@@ -305,12 +514,15 @@ describe('notification producers', () => {
 		assert.equal(isAnnounceable({ id: 'v', channelId: 'c', isPublic: false }), false);
 		assert.equal(isAnnounceable({ id: 'v', channelId: 'c', uploadStatus: 'processing' }), false);
 		assert.equal(isAnnounceable({ id: 'v', channelId: 'c', scheduledPublishStatus: 'scheduled' }), false);
-		assert.equal(isHighlightVideo({ duration: 45 }), false);
+		assert.equal(isHighlightVideo({ duration: 45, width: 1080, height: 1920 }), false);
+		assert.equal(isHighlightVideo({ duration: 45, width: 1920, height: 1080 }), true, 'landscape clips are highlights');
+		assert.equal(isHighlightVideo({ duration: 45 }), true, 'unknown shape: a video until detected');
+		assert.equal(isHighlightVideo({ duration: 600, format: 'short' }), false, 'the uploader chose Short');
 		assert.equal(isHighlightVideo({ duration: 600 }), true);
 		assert.equal(isHighlightVideo({}), true);
 
 		const e = env({ channels: new MemoryBucket({ c: { id: 'c', name: 'Chan' } }) });
-		assert.equal(await announceNewVideo(e, { id: 'v', channelId: 'c', userId: 'owner', title: 'Hi', duration: 30, uploadStatus: 'ready' }), true);
+		assert.equal(await announceNewVideo(e, { id: 'v', channelId: 'c', userId: 'owner', title: 'Hi', duration: 30, width: 720, height: 1280, uploadStatus: 'ready' }), true);
 		await announceLiveStarted(e, { id: 'l1', channelId: 'c', userId: 'owner', title: 'Live' });
 		const [video, live] = e.queue.messages;
 		assert.equal(video.type, MessageType.NotificationFanout);

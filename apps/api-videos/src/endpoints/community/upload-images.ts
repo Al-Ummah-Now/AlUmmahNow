@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import type { Channel } from '@al-ummah/shared-types';
+import { can, channelRoleOf, communityFileTooLarge, COMMUNITY_REQUEST_MAX_BYTES, COMMUNITY_UPLOAD_LIMITS, type Channel } from '@al-ummah/shared-types';
+import { apiError } from '../../lib/api-error';
 import { AuthenticatedRoute, AppContext } from '../../base';
 import BunnyStorageClient from '../../lib/bunny/storage';
 import { requireSecret, requireEnvVar } from '../../lib/env-helpers';
@@ -8,9 +9,10 @@ import { validateImageMagicBytes, readFileHeader } from '../../lib/security/magi
 import { generateUniqueFilename } from '../../lib/security/filename-sanitize';
 import { logger } from '../../lib/logger';
 import { getChannelObject } from './post-comment-helpers';
+import { recordImageOwner } from '../../lib/csam/imageOwners';
+import { communityUploadLimitsNow } from '../../lib/platform/limits';
 
 const MAX_IMAGES = 10;
-const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB per image
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 
 const Str = (opts: { description: string }) => z.string().openapi(opts);
@@ -28,7 +30,7 @@ export class UploadCommunityPostImages extends AuthenticatedRoute {
         content: {
           'multipart/form-data': {
             schema: z.object({
-              images: z.any().describe('Image files (up to 10, max 5MB each)'),
+              images: z.any().describe(`Image files (up to 10, admin-set size limit each, by default ${COMMUNITY_UPLOAD_LIMITS.imageBytes / (1024 * 1024)} MB; GET /api/community/upload-limits)`),
             }),
           },
         },
@@ -48,6 +50,20 @@ export class UploadCommunityPostImages extends AuthenticatedRoute {
                 size: z.number(),
                 mimeType: z.string(),
               })),
+            }),
+          },
+        },
+      },
+      413: {
+        description: 'An image is over its size limit (file_too_large, with fileName and size), or all of them together are over COMMUNITY_REQUEST_MAX_BYTES (payload_too_large)',
+        content: {
+          'application/json': {
+            schema: z.object({
+              error: z.string(),
+              code: z.enum(['file_too_large', 'payload_too_large']),
+              fileName: z.string().optional(),
+              size: z.number().optional(),
+              maxBytes: z.number(),
             }),
           },
         },
@@ -80,8 +96,15 @@ export class UploadCommunityPostImages extends AuthenticatedRoute {
       }
 
       const channel = (await channelData.json()) as Channel;
-      if (channel.userId !== userId) {
-        return c.json({ error: 'User does not own this channel' }, 403);
+      // The owner, and channel admins and editors (logo, favicon, post images; #1213, SS2)
+      if (!can(channelRoleOf(channel as never, userId), 'post.manage') && !can(channelRoleOf(channel as never, userId), 'channel.edit')) {
+        return c.json({ error: 'You may not upload images for this channel' }, 403);
+      }
+
+      // The whole request first: never more than one request may carry (Content-Length, before reading the body)
+      const declared = Number(c.req.header('Content-Length'));
+      if (Number.isFinite(declared) && declared > COMMUNITY_REQUEST_MAX_BYTES) {
+        return apiError(c, 413, 'payload_too_large', { error: `Images of one post can be up to ${COMMUNITY_REQUEST_MAX_BYTES} bytes together`, maxBytes: COMMUNITY_REQUEST_MAX_BYTES });
       }
 
       // Parse multipart form data
@@ -103,6 +126,17 @@ export class UploadCommunityPostImages extends AuthenticatedRoute {
       }
       if (files.length > MAX_IMAGES) {
         return c.json({ error: `Maximum ${MAX_IMAGES} images allowed` }, 400);
+      }
+
+      // Size limit shared with the web composer: the admin setting (#1430, read once), checked before anything is stored
+      const limits = await communityUploadLimitsNow(c.env);
+      for (const file of files) {
+        const tooLarge = communityFileTooLarge('image', file.name, file.size, limits);
+        if (tooLarge) return apiError(c, 413, tooLarge.code, { ...tooLarge });
+      }
+      const total = files.reduce((sum, file) => sum + file.size, 0);
+      if (total > COMMUNITY_REQUEST_MAX_BYTES) {
+        return apiError(c, 413, 'payload_too_large', { error: `Images of one post can be up to ${COMMUNITY_REQUEST_MAX_BYTES} bytes together`, maxBytes: COMMUNITY_REQUEST_MAX_BYTES });
       }
 
       // Get Bunny.net credentials
@@ -156,13 +190,6 @@ export class UploadCommunityPostImages extends AuthenticatedRoute {
           }, 500);
         }
 
-        // Validate file size
-        if (file.size > MAX_FILE_SIZE) {
-          return c.json({
-            error: `File size exceeds 5MB: ${file.name}`
-          }, 400);
-        }
-
         // SECURITY: Sanitize filename to prevent path traversal attacks
         const sanitizedFilename = generateUniqueFilename(file.name, {
           allowedExtensions: ['.jpg', '.jpeg', '.png', '.gif', '.webp'],
@@ -171,7 +198,7 @@ export class UploadCommunityPostImages extends AuthenticatedRoute {
 
         const path = `/community-posts/${channelId}/${sanitizedFilename}`;
 
-        logger.info('[SECURITY] Image file validated and sanitized', {
+        logger.debug('[SECURITY] Image file validated and sanitized', {
           userId,
           channelId,
           originalName: file.name,
@@ -208,6 +235,8 @@ export class UploadCommunityPostImages extends AuthenticatedRoute {
           height = 800;
         }
 
+        // Who uploaded it (a CSAM match maps the image to its uploader; lib/csam/imageOwners.ts)
+        await recordImageOwner(c.env.SEARCH_DB, `https://images.alummahnow.net${path}`, { kind: 'post_image', ownerId: userId, channelId });
         uploadedImages.push({
           url: `https://images.alummahnow.net${path}`,
           width,

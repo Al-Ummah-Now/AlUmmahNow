@@ -1,3 +1,4 @@
+import type { LiveEventType } from './live-apps';
 /**
  * API Request/Input Types
  * Additional request types not defined in domain-specific files
@@ -16,7 +17,8 @@
 // ============================================================================
 
 export interface ProfileCreateRequest {
-  email: string;
+  /** Ignored: the API takes the email from the signed-in account */
+  email?: string;
   userName?: string;
   displayName?: string;
   displayNameLocalized?: Record<string, string>;
@@ -67,6 +69,8 @@ export interface LiveStreamQueryParams {
   cursor?: string;
   status?: 'scheduled' | 'live' | 'ended' | 'cancelled';
   channelId?: string;
+  /** Only streams with this event tag (404 feature_off while event tags are off) */
+  eventType?: LiveEventType;
 }
 
 // ============================================================================
@@ -93,8 +97,22 @@ export interface SearchQueryParams {
 }
 
 export interface SearchSuggestion {
+  /** Fallback text (also searched when there is no item to open) */
   text: string;
-  type: 'query' | 'channel' | 'category' | 'video';
+  /** Title per language, when available: a video's or playlist's title, a channel's name. */
+  titleLocalized?: Record<string, string>;
+  type: 'query' | 'channel' | 'category' | 'video' | 'playlist';
+  /** Id of the video, channel or playlist to open */
+  id?: string;
+  /** Video thumbnail, channel avatar or playlist cover */
+  thumbnailUrl?: string;
+  /** Secondary line: channel name for videos and playlists, @handle for channels */
+  subtitle?: string;
+  /** The channel's name per language, for a video's or playlist's secondary line. */
+  subtitleLocalized?: Record<string, string>;
+  /** Channel @handle (channels only) */
+  handle?: string;
+  verified?: boolean;
   count?: number;
   metadata?: Record<string, unknown>;
 }

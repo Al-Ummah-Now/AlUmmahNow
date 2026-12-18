@@ -12,17 +12,29 @@
  */
 
 import { logger } from './logger';
+import { isVideoPubliclyVisible } from './visibility';
 import { detectTextLanguage } from '@al-ummah/shared-types';
+import { PUBLIC_DISLIKES_COUNT } from "./reactions";
+import { channelNameFields } from './channelName';
+import { isInternalVideoKey } from '@al-ummah/shared-types';
+import { countSubscribers } from './subscriptions';
 
 export interface DiscoveryVideo {
   id: string;
   title?: string;
+  titleLocalized?: Record<string, string>;
+  descriptionLocalized?: Record<string, string>;
+  publishedAt?: string;
   description?: string;
   userId?: string;
   channelId?: string;
   channelName?: string;
+  /** The channel's name per language (lib/channelName.ts) */
+  channelNameLocalized?: Record<string, string>;
   channelAvatarUrl?: string;
   thumbnailUrl?: string;
+  /** Made for kids (wiki E20 §5.5): never a seed while the age rules are on */
+  madeForKids?: boolean;
   videoUrl?: string;
   playUrl?: string;
   dateCreated?: string;
@@ -54,12 +66,14 @@ export interface DiscoveryChannel {
   isDeleted?: boolean;
   isHidden?: boolean;
   subscribers?: unknown[];
+  subscriptions?: unknown[];
 }
 
 export type SuggestionType = 'query' | 'channel' | 'category' | 'video';
 
 export interface Suggestion {
   text: string;
+  titleLocalized?: Record<string, string>;
   type: SuggestionType;
   count?: number;
   metadata?: Record<string, unknown>;
@@ -82,11 +96,8 @@ const HOUR_MS = 60 * 60 * 1000;
  */
 export function isDiscoverable(video: DiscoveryVideo | null | undefined): video is DiscoveryVideo {
   if (!video || typeof video !== 'object' || !video.id || typeof video.title !== 'string') return false;
-  if (video.isPublic === false) return false;
-  if (video.isDeleted || video.isHidden || video.markedForDeletion) return false;
-  if (video.uploadStatus && video.uploadStatus !== 'ready') return false;
-  if (video.scheduledPublishStatus === 'scheduled' || video.scheduledPublishStatus === 'publishing') return false;
-  return true;
+  // Public, ready, released, not removed (markedForDeletion included): the shared listing rule
+  return isVideoPubliclyVisible(video);
 }
 
 function normalize(text: string): string {
@@ -153,6 +164,7 @@ export function buildSuggestions(
     if (titleScore > 0) {
       add({
         text: title,
+        titleLocalized: video.titleLocalized,
         type: 'video',
         score: titleScore,
         popularity: video.views || 0,
@@ -189,7 +201,9 @@ export function buildSuggestions(
         text: channel.name,
         type: 'channel',
         score,
-        popularity: Array.isArray(channel.subscribers) ? channel.subscribers.length : 0,
+        popularity: Array.isArray(channel.subscriptions) && channel.subscriptions.length > 0
+          ? countSubscribers(channel.subscriptions as never)
+          : (Array.isArray(channel.subscribers) ? channel.subscribers.length : 0),
         metadata: { channelId: channel.id, avatarUrl: channel.avatarUrl },
       });
     }
@@ -374,10 +388,14 @@ export function rankRecommendations(
 
 /**
  * Load discoverable videos from the videos bucket.
- * The bucket also holds pre-computed index objects (`index:*`, `metadata:*`) and
- * live streams (`livestream:*`), which are skipped by key prefix.
+ * The bucket also holds pre-computed index objects (`index:*`, `metadata:*`), live streams
+ * (`livestream:*`) and files under a path, such as web's share card images
+ * (`share-cards/v3/...jpg`); a video is a top-level JSON object, so those are skipped by key
+ * without being read (prod 2026-11-17: a share card JPEG was parsed as a video).
  */
-const NON_VIDEO_KEY_PREFIXES = ['index:', 'metadata:', 'livestream:'];
+export function isVideoObjectKey(key: string): boolean {
+  return !!key && !key.includes('/') && !isInternalVideoKey(key);
+}
 
 export async function loadDiscoverableVideos(bucket: R2Bucket, maxVideos = 500): Promise<DiscoveryVideo[]> {
   const videos: DiscoveryVideo[] = [];
@@ -387,7 +405,7 @@ export async function loadDiscoverableVideos(bucket: R2Bucket, maxVideos = 500):
     const page = await bucket.list({ limit: 100, cursor });
     const keys = page.objects
       .map(object => object.key)
-      .filter(key => key && !NON_VIDEO_KEY_PREFIXES.some(prefix => key.startsWith(prefix)));
+      .filter(isVideoObjectKey);
     scanned += keys.length;
     const objects = await Promise.all(keys.map(async key => {
       try {
@@ -436,22 +454,26 @@ export function toVideoResponse(video: DiscoveryVideo, channels: Map<string, Dis
   return {
     id: video.id,
     title: video.title || '',
+    // Per-language title and description: an Arabic page shows the Arabic title (Up next showed English)
+    ...(video.titleLocalized ? { titleLocalized: video.titleLocalized } : {}),
     description: video.description,
+    ...(video.descriptionLocalized ? { descriptionLocalized: video.descriptionLocalized } : {}),
     thumbnailUrl: video.thumbnailUrl,
     videoUrl: video.videoUrl,
     playUrl: video.playUrl,
     userId: video.userId,
     channelId: video.channelId || '',
     channel: channel?.name || video.channelName || '',
-    channelName: channel?.name || video.channelName || '',
+    ...channelNameFields(channel, video.channelName || ''),
     channelAvatarUrl: channel?.avatarUrl || video.channelAvatarUrl,
     dateCreated: video.dateCreated,
+    ...(video.publishedAt ? { publishedAt: video.publishedAt } : {}),
     dateModified: video.dateModified,
     createdAt: video.dateCreated,
     updatedAt: video.dateModified,
     views: video.views || 0,
     likesCount: Array.isArray(video.likes) ? video.likes.length : 0,
-    dislikesCount: Array.isArray(video.dislikes) ? video.dislikes.length : 0,
+    dislikesCount: PUBLIC_DISLIKES_COUNT,
     commentsCount: Array.isArray(video.comments) ? video.comments.filter(c => !c?.isDeleted).length : 0,
     duration: video.duration,
     category: video.category,

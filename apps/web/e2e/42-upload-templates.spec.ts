@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { test, expect, helpers } from './fixtures';
 import { AUTH_STATE } from './test-utils/auth-state';
 import { gotoUpload, selectVideo, uploadUi } from './test-utils/upload';
+import { chooseThemedOption } from './test-utils/themed-select';
 import {
   ARABIC,
   createTemplate,
@@ -87,9 +88,12 @@ test.describe('Upload templates - settings page', () => {
     await dialog.getByLabel('Template Name (English)').fill(name);
     await dialog.getByLabel('Template Name (Arabic)').fill('قالب جديد');
     await dialog.getByLabel('Title (English)').fill('Friday khutbah {{date}}');
-    await dialog.getByLabel('Tags').fill('khutbah, friday');
-    await dialog.getByLabel('Category').selectOption('khutbah');
-    await dialog.getByLabel('Visibility').selectOption('private');
+    // Tags is a live autocomplete (01e81c4f): its suggestion listbox is also named "Tags"
+    const tags = dialog.getByRole('combobox', { name: 'Tags' });
+    await tags.fill('khutbah, friday');
+    await tags.press('Tab'); // closes the suggestions without picking one
+    await chooseThemedOption(dialog.getByLabel('Category'), 'khutbah');
+    await chooseThemedOption(dialog.getByLabel('Visibility'), 'private');
     await dialog.getByTestId('template-editor-save').click();
 
     await expect(dialog).toBeHidden();
@@ -155,13 +159,13 @@ test.describe('Upload templates - settings page', () => {
 
       // Dismissing the confirmation keeps it
       await openMenu(c);
-      page.once('dialog', (d) => d.dismiss());
       await c.getByRole('menuitem', { name: 'Delete' }).click();
+      await page.getByTestId('template-delete-dialog-cancel').click();
       await expect(c).toBeVisible();
 
       await openMenu(c);
-      page.once('dialog', (d) => d.accept());
       await c.getByRole('menuitem', { name: 'Delete' }).click();
+      await page.getByTestId('template-delete-dialog-confirm').click();
       await expect(c).toHaveCount(0);
       expect((await listTemplates(USER)).some((t) => t.id === template.id)).toBe(false);
     } finally {

@@ -8,24 +8,31 @@
  */
 
 import { useState, useEffect, useCallback } from 'react';
+import NotFoundPage from '@/components/NotFoundPage';
 import { useLanguage } from '@/hooks/useLanguage';
+import { useFeatures } from '@/hooks/useFeatures';
 import {
   Plus,
   Star,
   Edit2,
-  Trash2,
   MoreVertical,
   FileText,
   AlertCircle,
   Loader2,
 } from 'lucide-react';
-import { UploadTemplate, VIDEO_CATEGORIES } from '@al-ummah/shared-types';
+import { Trash2 } from '@/components/ui/lucide-legacy-icons';
+import { UploadTemplate } from '@al-ummah/shared-types';
+import { useVideoCategories } from '@/hooks/useVideoCategories';
 import { listTemplates, deleteTemplate, setDefaultTemplate } from '@/lib/api/upload-defaults';
 import { TemplateEditorModal } from '@/components/settings/TemplateEditorModal';
 import { parseTemplateListResponse } from '@/lib/upload/template-list';
+import { useConfirm } from '@/components/ui/confirm-dialog';
+import { logger } from '@/lib/logger-client';
 
 export default function UploadDefaultsPage() {
   const { t, isRTL } = useLanguage();
+  const uploads = useFeatures();
+  const categories = useVideoCategories();
 
   // State
   const [templates, setTemplates] = useState<UploadTemplate[]>([]);
@@ -36,6 +43,9 @@ export default function UploadDefaultsPage() {
   const [editingTemplate, setEditingTemplate] = useState<UploadTemplate | undefined>(undefined);
   const [modalMode, setModalMode] = useState<'create' | 'edit'>('create');
   const [activeMenu, setActiveMenu] = useState<string | null>(null);
+  // Failure of a delete / set-default action, shown inline
+  const [actionError, setActionError] = useState<string | null>(null);
+  const { confirm, dialog: confirmDialog } = useConfirm();
 
   // Load templates
   const loadTemplates = useCallback(async () => {
@@ -83,32 +93,35 @@ export default function UploadDefaultsPage() {
   };
 
   // Handle delete template
-  const handleDelete = async (templateId: string) => {
+  const handleDelete = async (template: UploadTemplate) => {
     // Close the actions menu first; it stayed open through the reload otherwise
     setActiveMenu(null);
-    const confirmed = confirm(
-      isRTL
-        ? 'هل أنت متأكد من حذف هذا القالب؟'
-        : 'Are you sure you want to delete this template?'
-    );
-
+    setActionError(null);
+    const confirmed = await confirm({
+      title: t.confirmDialog.deleteTemplateTitle,
+      description: t.uploadDefaults?.confirmDelete,
+      confirmLabel: t.common.delete,
+      testId: 'template-delete-dialog',
+    });
     if (!confirmed) return;
 
     try {
-      const result = await deleteTemplate(templateId);
+      const result = await deleteTemplate(template.id);
       if (result?.success) {
         await loadTemplates();
       } else {
-        alert(isRTL ? 'فشل في حذف القالب' : 'Failed to delete template');
+        setActionError(t.confirmDialog.deleteTemplateFailed);
       }
-    } catch (_err) {
-      alert(isRTL ? 'حدث خطأ أثناء الحذف' : 'An error occurred while deleting');
+    } catch (err) {
+      logger.error('[UploadDefaults] Delete template failed', { templateId: template.id, error: err });
+      setActionError(t.confirmDialog.deleteTemplateFailed);
     }
   };
 
   // Handle set as default
   const handleSetDefault = async (templateId: string) => {
     setActiveMenu(null);
+    setActionError(null);
     try {
       const result = await setDefaultTemplate(templateId);
       if (result?.success) {
@@ -116,10 +129,11 @@ export default function UploadDefaultsPage() {
         setDefaultTemplateId(templateId);
         await loadTemplates();
       } else {
-        alert(isRTL ? 'فشل في تعيين القالب الافتراضي' : 'Failed to set default template');
+        setActionError(t.confirmDialog.setDefaultTemplateFailed);
       }
-    } catch (_err) {
-      alert(isRTL ? 'حدث خطأ' : 'An error occurred');
+    } catch (err) {
+      logger.error('[UploadDefaults] Set default template failed', { templateId, error: err });
+      setActionError(t.confirmDialog.setDefaultTemplateFailed);
     }
     setActiveMenu(null);
   };
@@ -129,17 +143,21 @@ export default function UploadDefaultsPage() {
     loadTemplates();
   };
 
+  // Hidden when off: without uploads this page does not exist
+  // Hidden when off: the not-found page, rendered here (a client notFound() after hydration breaks Next's router)
+  if (uploads.ready && !uploads.features.upload) return <NotFoundPage />;
+
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900" dir={isRTL ? 'rtl' : 'ltr'} data-testid="upload-defaults-page">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {/* Header */}
         <div className="mb-8">
           <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100 mb-2">
-            {isRTL ? 'قوالب الرفع' : 'Upload Defaults'}
+            {isRTL ? 'قوالب الرفع' : 'Upload defaults'}
           </h1>
           <p className="text-gray-600 dark:text-gray-400">
             {isRTL
-              ? 'أنشئ قوالب لتوفير الوقت عند رفع مقاطع الفيديو. يمكنك استخدام المتغيرات لتعبئة البيانات تلقائيًا.'
+              ? 'أنشئ قوالب لتوفير الوقت عند رفع المرئيات. يمكنك استخدام المتغيرات لتعبئة البيانات تلقائيًا.'
               : 'Create templates to save time when uploading videos. Use variables to auto-fill metadata.'}
           </p>
         </div>
@@ -179,6 +197,15 @@ export default function UploadDefaultsPage() {
           </div>
         )}
 
+        {confirmDialog}
+
+        {actionError && (
+          <div role="alert" data-testid="templates-action-error" className="mb-6 flex items-center gap-2 p-4 rounded-lg border border-[color-mix(in_srgb,var(--fanous-color-error-fill)_40%,transparent)] bg-[color-mix(in_srgb,var(--fanous-color-error-fill)_14%,var(--fanous-color-surface))] text-[var(--fanous-color-error-text)]">
+            <AlertCircle className="w-5 h-5 flex-shrink-0" aria-hidden="true" />
+            <p className="text-sm">{actionError}</p>
+          </div>
+        )}
+
         {/* Error State */}
         {error && !loading && (
           <div role="alert" data-testid="templates-error" className="flex items-center gap-2 p-4 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800">
@@ -196,7 +223,7 @@ export default function UploadDefaultsPage() {
             </h3>
             <p className="text-gray-600 dark:text-gray-400 mb-6">
               {isRTL
-                ? 'أنشئ قالبك الأول لتسريع عملية رفع الفيديوهات'
+                ? 'أنشئ قالبك الأول لتسريع عملية رفع المرئيات'
                 : 'Create your first template to speed up video uploads'}
             </p>
             <button
@@ -254,7 +281,7 @@ export default function UploadDefaultsPage() {
                   {/* Default Badge */}
                   {isDefault && (
                     <div className="absolute top-3 end-3" data-testid="template-default-badge">
-                      <div className="flex items-center gap-1 px-2 py-1 rounded-full bg-yellow-100 dark:bg-yellow-900/30 text-yellow-700 dark:text-yellow-400">
+                      <div className="flex items-center gap-1 px-2 py-1 rounded-full bg-brand-soft dark:bg-brand-soft text-brand-ink dark:text-brand-ink">
                         <Star className="w-3 h-3 fill-current" />
                         <span className="text-xs font-medium">
                           {isRTL ? 'افتراضي' : 'Default'}
@@ -284,7 +311,7 @@ export default function UploadDefaultsPage() {
                       {template.template.category && (
                         <div className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
                           <span className="font-medium">{isRTL ? 'التصنيف:' : 'Category:'}</span>
-                          <span data-testid="template-category">{VIDEO_CATEGORIES.find((c) => c.value === template.template.category)?.label[isRTL ? 'ar' : 'en'] ?? template.template.category}</span>
+                          <span data-testid="template-category">{categories.label(template.template.category, isRTL ? 'ar' : 'en') ?? template.template.category}</span>
                         </div>
                       )}
                       {template.template.tags && template.template.tags.length > 0 && (
@@ -420,7 +447,7 @@ export default function UploadDefaultsPage() {
                                 type="button"
                                 role="menuitem"
                                 data-testid="template-delete"
-                                onClick={() => handleDelete(template.id)}
+                                onClick={() => handleDelete(template)}
                                 className="
                                   w-full
                                   flex

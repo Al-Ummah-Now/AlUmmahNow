@@ -51,13 +51,14 @@ export const ChannelGrid: React.FC<ChannelGridProps> = ({
           </svg>
         </div>
         <h3 className="text-xl font-semibold text-gray-900 dark:text-white mb-2">
-          {lang === 'ar' ? 'لا توجد قنوات بعد' : 'No Channels Yet'}
+          {lang === 'ar' ? 'لا توجد قنوات بعد' : 'No channels yet'}
         </h3>
         <p className="text-gray-600 dark:text-gray-400 text-center mb-6 max-w-md">
           {lang === 'ar'
-            ? 'أنشئ قناتك الأولى لبدء مشاركة الفيديوهات وبناء جمهورك.'
+            ? 'أنشئ قناتك الأولى لبدء مشاركة المرئيات وبناء جمهورك.'
             : 'Create your first channel to start sharing videos and building your audience.'}
         </p>
+        {onCreate && (
         <button
           onClick={onCreate}
           className="inline-flex items-center gap-2 px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-colors"
@@ -72,6 +73,7 @@ export const ChannelGrid: React.FC<ChannelGridProps> = ({
           </svg>
           {t.channel.createChannel}
         </button>
+        )}
       </div>
     );
   }

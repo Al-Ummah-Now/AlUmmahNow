@@ -19,6 +19,19 @@
  * - when the issuer definitively rejects the refresh token, mark the account
  *   `needsSignIn` instead of sending a dead token forever.
  *
+ * Across isolates (SCALABILITY-AUDIT WEB-1) the in-memory single-flight and
+ * rotation memory above do not help: a page request, its RSC requests and
+ * /api/auth/token often land in different isolates, each refreshes the same
+ * refresh token and writes its own Set-Cookie. That is correct because of an
+ * issuer invariant, not because of this module: every use of a refresh token
+ * within the reuse window returns the SAME successor refresh token (the
+ * issuer reserves `nextToken` when it stores a token), so whichever cookie the
+ * browser keeps holds the live refresh token. Checked against the real
+ * @al-ummah-now/openauth issuer in apps/admin-web/test/issuer-rotation.test.ts
+ * and for this module across simulated isolates in
+ * __tests__/token-refresh-isolates.test.ts. The in-memory maps only save
+ * issuer calls within one isolate.
+ *
  * No `next/headers` and no Node-only imports: the middleware uses this module.
  */
 
@@ -105,9 +118,34 @@ export function accountExpiresAt(account: Pick<AccountTokens, 'accessToken' | 'e
   return accessTokenExpiresAt(account.accessToken);
 }
 
-/** True when the account should be refreshed now (expired or about to). */
+/** Access tokens are issued for 15 minutes (Auth ACCESS_TOKEN_TTL). */
+export const MAX_ACCESS_TOKEN_LIFETIME_MS = 15 * 60 * 1000;
+
+/**
+ * Every deployed Auth has issued 15-minute tokens since 2026-11-08 (#437).
+ * Long-lived tokens issued before this cutoff are the old 30-day ones; later
+ * ones only come from an issuer without ACCESS_TOKEN_TTL (local dev), where
+ * refreshing on every request would never end.
+ */
+export const LEGACY_TOKEN_ISSUED_BEFORE_MS = Date.UTC(2026, 10, 11);
+
+/**
+ * A 30-day access token from before 15-minute tokens. Its roles are frozen
+ * at the time it was issued (a revoked Admin keeps working, a granted role
+ * never shows), so it is refreshed now rather than used until it expires.
+ */
+export function isLegacyLongLivedToken(token: string | undefined | null): boolean {
+  const payload = decodeJwtPayload(token);
+  const iat = numericClaimMs(payload, 'iat');
+  const exp = numericClaimMs(payload, 'exp');
+  if (iat === null || exp === null) return false;
+  return exp - iat > MAX_ACCESS_TOKEN_LIFETIME_MS && iat < LEGACY_TOKEN_ISSUED_BEFORE_MS;
+}
+
+/** True when the account should be refreshed now (expired or about to, or a legacy 30-day token). */
 export function shouldRefresh(account: AccountTokens | undefined, now: number = Date.now(), aheadMs: number = REFRESH_AHEAD_MS): boolean {
   if (!account || account.needsSignIn || !account.refreshToken) return false;
+  if (isLegacyLongLivedToken(account.accessToken)) return true;
   const expiresAt = accountExpiresAt(account);
   // Unknown expiry (not a JWT): leave it to the 401 retry
   if (expiresAt === null) return false;
@@ -166,7 +204,16 @@ export function mergeSessionTokens(latest: SessionData | null | undefined, mine:
 // ---------------------------------------------------------------------------
 
 const rotations = new Map<string, { userId: string; tokens: RotatedTokens; at: number }>();
-const inflight = new Map<string, Promise<RefreshOutcome>>();
+const inflight = new Map<string, { until: number; outcome?: RefreshOutcome }>();
+const ROTATION_LEASE_MS = 10_000;
+/**
+ * How long a concurrent caller waits for the refresh another request of this
+ * isolate started. The issuer answers in 1.2-1.6 s when either side is cold, so
+ * a 1 s wait gave up on healthy refreshes: sockets of several tabs re-authenticate
+ * at the same moment (their shared token expires) and all but one answered 503.
+ * The wait is polled, so it stays scoped to the waiting request (#2308).
+ */
+export const ROTATION_WAIT_MS = 5_000;
 
 function rotationKey(userId: string, refreshToken: string): string {
   return `${userId}\u0000${refreshToken}`;
@@ -288,30 +335,32 @@ export async function requestTokenRefresh(refreshToken: string, options: Refresh
   };
 }
 
-/**
- * Spend `refreshToken` at most once per isolate: concurrent callers share one
- * request, and a token this isolate rotated recently resolves to its successor
- * without asking the issuer again.
- */
-export function refreshTokensOnce(userId: string, refreshToken: string, options: RefreshOptions = {}): Promise<RefreshOutcome> {
+/** Concurrent callers reuse a settled rotation or retry after a bounded wait. */
+export async function refreshTokensOnce(userId: string, refreshToken: string, options: RefreshOptions = {}): Promise<RefreshOutcome> {
   const now = options.now ?? Date.now;
   const known = latestRotation(userId, refreshToken, now());
-  if (known) return Promise.resolve({ ok: true, tokens: known });
+  if (known) return { ok: true, tokens: known };
 
   const key = rotationKey(userId, refreshToken);
   const running = inflight.get(key);
-  if (running) return running;
+  if (running && running.until > Date.now()) {
+    const deadline = Math.min(running.until, Date.now() + ROTATION_WAIT_MS);
+    while (!running.outcome && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    return running.outcome ?? { ok: false, definitive: false, reason: 'refresh_in_progress' };
+  }
 
-  const request = requestTokenRefresh(refreshToken, options)
-    .then((outcome) => {
-      if (outcome.ok) rememberRotation(userId, refreshToken, outcome.tokens, now());
-      return outcome;
-    })
-    .finally(() => {
-      inflight.delete(key);
-    });
-  inflight.set(key, request);
-  return request;
+  const lease: { until: number; outcome?: RefreshOutcome } = { until: Date.now() + ROTATION_LEASE_MS };
+  inflight.set(key, lease);
+  try {
+    const outcome = await requestTokenRefresh(refreshToken, options);
+    if (outcome.ok) rememberRotation(userId, refreshToken, outcome.tokens, now());
+    lease.outcome = outcome;
+    return outcome;
+  } finally {
+    if (inflight.get(key) === lease) inflight.delete(key);
+  }
 }
 
 export type AccountRefreshResult =
@@ -325,6 +374,8 @@ export type AccountRefreshResult =
   | 'missing';
 
 export interface AccountRefreshOptions extends RefreshOptions {
+  /** Called with the reason when the refresh failed temporarily (result 'failed'). */
+  onTemporaryFailure?: (reason: string) => void;
   /**
    * Reads the session as currently stored (it may have been rotated by another
    * code path since `data` was read). Used to recover from `invalid_grant`.
@@ -354,7 +405,10 @@ export async function refreshAccountInSession(
     applyTokens(account, outcome.tokens);
     return 'refreshed';
   }
-  if (!outcome.definitive) return 'failed';
+  if (!outcome.definitive) {
+    options.onTemporaryFailure?.(outcome.reason);
+    return 'failed';
+  }
 
   const rotated = latestRotation(userId, spent, now());
   if (rotated) {

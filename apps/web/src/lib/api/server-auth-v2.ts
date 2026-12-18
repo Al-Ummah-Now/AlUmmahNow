@@ -10,6 +10,12 @@
 import { SessionManager, type SessionContext } from '../auth/session-manager';
 import { AuthContext } from './api-client';
 import { logger } from '@/lib/logger-server';
+import {
+  SessionInfrastructureError,
+  isNextControlFlowError,
+  reportWebServerError,
+  safeErrorMeta,
+} from '@/lib/errors/server-report';
 
 
 /**
@@ -39,8 +45,14 @@ export async function getServerAuthContext(): Promise<AuthContext | null> {
       channelId: session.channelId, // Now includes active channel
     };
   } catch (error) {
-    logger.error('[getServerAuthContext] Error:', error);
-    return null;
+    if (isNextControlFlowError(error)) throw error;
+    if (!(error instanceof SessionInfrastructureError && error.reported)) {
+      logger.error('[getServerAuthContext] Error resolving active session', safeErrorMeta(error));
+      await reportWebServerError(error, { route: 'auth:server-context-v2', extra: { stage: 'session_manager' } });
+    }
+    throw error instanceof SessionInfrastructureError
+      ? error
+      : new SessionInfrastructureError('Failed to resolve active session', error);
   }
 }
 
@@ -75,48 +87,43 @@ export async function getAuthContextForUser(userId: string): Promise<AuthContext
  * This is a temporary function during the migration period
  */
 async function migrateLegacyAuth(): Promise<boolean> {
-  try {
-    const { cookies } = await import('next/headers');
-    const { authenticated } = await import('@/lib/actions');
+  const { cookies } = await import('next/headers');
+  const { authenticated } = await import('@/lib/actions');
 
-    const auth = await authenticated();
-    if (!auth) {
-      return false;
-    }
-
-    const cookieStore = await cookies();
-    const accessToken = cookieStore.get('access_token');
-    const refreshToken = cookieStore.get('refresh_token');
-
-    if (!accessToken?.value || !refreshToken?.value) {
-      return false;
-    }
-
-    // Add account to SessionManager
-    // Note: OpenAuth JWT only includes id and email (see subjects.ts)
-    await SessionManager.addAccount(
-      {
-        accessToken: accessToken.value,
-        refreshToken: refreshToken.value,
-      },
-      {
-        id: auth.properties.id,
-        email: auth.properties.email,
-        displayName: auth.properties.email, // Use email as fallback, profile API will provide actual displayName
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      }
-    );
-
-    // Clean up legacy cookies
-    cookieStore.delete('access_token');
-    cookieStore.delete('refresh_token');
-
-    return true;
-  } catch (error) {
-    logger.error('[migrateLegacyAuth] Migration failed:', error);
+  const auth = await authenticated();
+  if (!auth) {
     return false;
   }
+
+  const cookieStore = await cookies();
+  const accessToken = cookieStore.get('access_token');
+  const refreshToken = cookieStore.get('refresh_token');
+
+  if (!accessToken?.value || !refreshToken?.value) {
+    return false;
+  }
+
+  // Add account to SessionManager
+  // Note: OpenAuth JWT only includes id and email (see subjects.ts)
+  await SessionManager.addAccount(
+    {
+      accessToken: accessToken.value,
+      refreshToken: refreshToken.value,
+    },
+    {
+      id: auth.properties.id,
+      email: auth.properties.email,
+      displayName: auth.properties.email, // Use email as fallback, profile API will provide actual displayName
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    }
+  );
+
+  // Clean up legacy cookies
+  cookieStore.delete('access_token');
+  cookieStore.delete('refresh_token');
+
+  return true;
 }
 
 /**

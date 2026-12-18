@@ -18,7 +18,7 @@ import { SearchGet } from '../src/endpoints/search/searchGet';
 import { ExploreGet } from '../src/endpoints/search/exploreGet';
 import { SearchBackfillPost } from '../src/endpoints/search/searchBackfill';
 import { SearchSuggestionsGet } from '../src/endpoints/discovery/discovery';
-import { decodeCursor, searchIndex, suggestFromIndex } from '../src/lib/search/query';
+import { decodeCursor, initialSuggestionsFromIndex, searchIndex, suggestFromIndex } from '../src/lib/search/query';
 import { searchIdForKey, withSearchSync } from '../src/lib/search/sync';
 import { backfillSearchPage, reconcileSearchIndex } from '../src/lib/search/backfill';
 import { activeSeasonalRails, SEASONAL_CONFIG_KEY } from '../src/lib/search/explore';
@@ -112,6 +112,22 @@ describe('search document projection', () => {
 		assert.equal(projectVideo({ id: 'index:recent-videos', title: 'x' }), null);
 	});
 
+	it('carries the public MP4 key for the sitemap only for a ready pub/ rendition with an MP4 (#1200)', () => {
+		const mp4 = { file: 'video.mp4', rung: '480p', width: 854, height: 480, bytes: 1000 };
+		const r2 = (over: object = {}) => ({ status: 'ready', jobId: 'j', rev: 'e29db4ad6918a943', access: 'pub', attempts: 1, queuedAt: 'x', result: { mp4 }, ...over });
+		const path = (video: object) => projectVideo(videoFixture(video))?.payload.mp4Path;
+		const id = videoFixture().id;
+		assert.equal(path({ r2: r2() }), `pub/${id}/e29db4ad6918a943/video.mp4`);
+		assert.equal(path({ r2: r2({ access: 'priv' }) }), undefined);
+		assert.equal(path({ r2: r2({ status: 'transcoding' }) }), undefined);
+		assert.equal(path({ r2: r2({ result: {} }) }), undefined);
+		assert.equal(path({ r2: r2({ rev: '../x' }) }), undefined);
+		assert.equal(path({ r2: r2({ result: { mp4: { ...mp4, file: '../../x.mp4' } } }) }), undefined);
+		assert.equal(path({}), undefined);
+		// Unlisted and private videos have no search row at all
+		assert.equal(projectVideo(videoFixture({ isPublic: false, r2: r2() })), null);
+	});
+
 	it('includes localized titles, tags and bilingual category labels in the text', () => {
 		const row = projectVideo(videoFixture({
 			title: 'Tafsir of Surah Al-Fatiha',
@@ -128,6 +144,21 @@ describe('search document projection', () => {
 		assert.equal(row.language, 'en');
 		assert.equal(row.duration, 600);
 		assert.ok(row.popularity > 0);
+	});
+
+	it('a deleted channel keeps only its id in the index: no name, description or handle', async () => {
+		const db = new SqliteD1();
+		const channel = { id: 'ch-gone', name: 'Seerah by Someone', description: 'Created by someone@example.com', handle: 'someone', dateCreated: new Date().toISOString() };
+		await syncSearchDocument(db as never, 'channel', 'ch-gone', channel, { version: 1 });
+		await syncSearchDocument(db as never, 'channel', 'ch-gone', { ...channel, isHidden: true }, { version: 2 });
+		const hidden = db.db.prepare("SELECT visible, payload FROM search_channels WHERE id = 'ch-gone'").get() as { visible: number; payload: string };
+		assert.equal(hidden.visible, 0);
+		assert.match(hidden.payload, /Seerah by Someone/, 'a hidden channel keeps its row as it was (restorable)');
+		await syncSearchDocument(db as never, 'channel', 'ch-gone', null, { version: 3 });
+		const row = db.db.prepare("SELECT * FROM search_channels WHERE id = 'ch-gone'").get() as Record<string, unknown>;
+		assert.equal(row.visible, 0, 'the hidden row stays, so the channel\'s content stays excluded');
+		assert.equal(row.payload, '{}');
+		assert.ok(!JSON.stringify(row).includes('Someone') && !JSON.stringify(row).includes('someone'), JSON.stringify(row));
 	});
 
 	it('keeps non-public channels as hidden rows', () => {
@@ -170,13 +201,13 @@ async function seed(db: SqliteD1) {
 	const videos = [
 		videoFixture({ id: 'v-salah', title: 'أحكام الصَّلاة', channelId: 'ch-ar', category: 'fiqh', duration: 120, views: 50, dateCreated: new Date(NOW - 2 * 60 * 60 * 1000).toISOString() }),
 		videoFixture({ id: 'v-hadith', title: 'شرح الأحاديث النبوية', channelId: 'ch-ar', category: 'hadith_studies', duration: 1800, views: 500, language: 'ar', dateCreated: new Date(NOW - 3 * DAY).toISOString() }),
-		videoFixture({ id: 'v-seerah', title: 'Seerah part 1: Makkah', channelId: 'ch-en', category: 'islamic_history', duration: 900, views: 10, dateCreated: new Date(NOW - 40 * DAY).toISOString() }),
+		videoFixture({ id: 'v-seerah', title: 'Seerah part 1: Makkah', titleLocalized: { ar: 'السيرة في مكة' }, channelId: 'ch-en', category: 'islamic_history', duration: 900, views: 10, dateCreated: new Date(NOW - 40 * DAY).toISOString() }),
 		videoFixture({ id: 'v-seerah2', title: 'Seerah part 2: Madinah', channelId: 'ch-en', category: 'islamic_history', duration: 950, views: 5000, dateCreated: new Date(NOW - 20 * DAY).toISOString() }),
 		videoFixture({ id: 'v-hidden-channel', title: 'Tafsir hidden', channelId: 'ch-private', duration: 60 }),
 	];
 	for (const c of channels) await syncSearchDocument(db, 'channel', c.id, c, { now: NOW });
 	for (const v of videos) await syncSearchDocument(db, 'video', v.id, v, { now: NOW });
-	await syncSearchDocument(db, 'playlist', 'pl-seerah', { id: 'pl-seerah', name: 'Complete Seerah', isPublic: true, videos: ['v-seerah', 'v-seerah2'], channelId: 'ch-en', dateCreated: new Date(NOW - DAY).toISOString() }, { now: NOW });
+	await syncSearchDocument(db, 'playlist', 'pl-seerah', { id: 'pl-seerah', name: 'Complete Seerah', titleLocalized: { ar: 'السيرة كاملة' }, isPublic: true, videos: ['v-seerah', 'v-seerah2'], channelId: 'ch-en', dateCreated: new Date(NOW - DAY).toISOString() }, { now: NOW });
 	await syncSearchDocument(db, 'post', 'post-1', { id: 'post-1', channelId: 'ch-en', content: 'New Seerah lesson tonight', status: 'published', visibility: 'public', likes: 3, createdAt: new Date(NOW - DAY).toISOString() }, { now: NOW });
 }
 
@@ -221,6 +252,22 @@ describe('searchIndex (D1 FTS5)', () => {
 		assert.deepEqual(new Set(ids(await searchIndex(db, { q: 'seerah', channelId: 'ch-en' }, { now: NOW }))), new Set(['v-seerah', 'v-seerah2', 'pl-seerah', 'post-1']));
 	});
 
+	it('filters Shorts and videos by the shared rule (format=short|video)', async () => {
+		const db = seededDb();
+		await seed(db);
+		await syncSearchDocument(db, 'video', 'v-short', videoFixture({ id: 'v-short', title: 'Dua reminder', channelId: 'ch-en', duration: 45, width: 1080, height: 1920 }), { now: NOW });
+		await syncSearchDocument(db, 'video', 'v-square', videoFixture({ id: 'v-square', title: 'Square clip', channelId: 'ch-en', duration: 180, width: 1080, height: 1080 }), { now: NOW });
+		await syncSearchDocument(db, 'video', 'v-forced', videoFixture({ id: 'v-forced', title: 'Long but a Short', channelId: 'ch-en', duration: 900, format: 'short' }), { now: NOW });
+		assert.deepEqual(new Set(ids(await searchIndex(db, { format: 'short' }, { now: NOW }))), new Set(['v-short', 'v-square', 'v-forced']));
+		const videos = new Set(ids(await searchIndex(db, { format: 'video' }, { now: NOW })));
+		assert.ok(videos.has('v-salah'), 'a 2-minute video with unknown shape is a video');
+		assert.ok(!videos.has('v-short') && !videos.has('v-forced'));
+		assert.ok(![...videos].some(id => !id.startsWith('v-')), 'the format filter returns videos only');
+		// The flag also rides in the payload for the web
+		const hit = (await searchIndex(db, { format: 'short', q: 'dua' }, { now: NOW })).results[0] as any;
+		assert.equal(hit.video.isShort, true);
+	});
+
 	it('sorts by date or popularity and pages with a cursor', async () => {
 		const db = seededDb();
 		await seed(db);
@@ -251,6 +298,100 @@ describe('searchIndex (D1 FTS5)', () => {
 		assert.ok(suggestions.some(s => s.type === 'video' && s.text.startsWith('Seerah part')));
 		const fiqh = await suggestFromIndex(db, 'فق', 5);
 		assert.ok(fiqh.some(s => s.type === 'category' && s.metadata?.category === 'fiqh'));
+	});
+
+	it('suggests requested types with ids, thumbnails and subtitles, grouped and capped', async () => {
+		const db = seededDb();
+		await seed(db);
+		const all = await suggestFromIndex(db, 'seer', 8, { types: ['video', 'channel', 'playlist'], now: NOW });
+		assert.deepEqual([...new Set(all.map(s => s.type))], ['channel', 'video', 'playlist']);
+		const playlist = all.find(s => s.type === 'playlist')!;
+		assert.equal(playlist.id, 'pl-seerah');
+		assert.equal(playlist.subtitle, 'Seerah Studies');
+		const video = all.find(s => s.type === 'video')!;
+		assert.equal(video.subtitle, 'Seerah Studies');
+		assert.ok(video.id?.startsWith('v-seerah'));
+		const only = await suggestFromIndex(db, 'seer', 8, { types: ['playlist'], now: NOW });
+		assert.deepEqual(only.map(s => s.id), ['pl-seerah']);
+		const capped = await suggestFromIndex(db, 'seer', 2, { types: ['video', 'channel', 'playlist'], now: NOW });
+		assert.equal(capped.length, 2);
+		assert.ok(capped.some(s => s.type === 'video'), 'videos keep at least one slot');
+	});
+
+	it('suggestions carry the channel\'s name in every language, for the page to show its own', async () => {
+		const db = seededDb();
+		await seed(db);
+		const [channel] = await suggestFromIndex(db, 'hadith', 5, { types: ['channel'], now: NOW });
+		assert.equal(channel.id, 'ch-ar');
+		assert.deepEqual(channel.titleLocalized, { en: 'Hadith Channel' });
+		const video = (await suggestFromIndex(db, 'شرح', 5, { types: ['video'], now: NOW })).find(s => s.id === 'v-hadith')!;
+		assert.equal(video.subtitle, 'قناة الحديث');
+		assert.deepEqual(video.subtitleLocalized, { en: 'Hadith Channel' });
+		// a channel with one name adds nothing
+		const all = await suggestFromIndex(db, 'seer', 8, { types: ['video', 'channel', 'playlist'], now: NOW });
+		for (const s of all) {
+			if (s.type === 'channel') assert.equal(s.titleLocalized, undefined, s.text);
+			assert.equal(s.subtitleLocalized, undefined, s.text);
+		}
+	});
+
+	it('limits suggestions to one channel and never suggests hidden content', async () => {
+		const db = seededDb();
+		await seed(db);
+		const inChannel = await suggestFromIndex(db, 'seer', 8, { types: ['video', 'channel', 'playlist', 'category'], channelId: 'ch-ar', now: NOW });
+		assert.deepEqual(inChannel, []);
+		const own = await suggestFromIndex(db, 'seer', 8, { types: ['video', 'playlist'], channelId: 'ch-en', now: NOW });
+		assert.ok(own.length >= 2 && own.every(s => s.type === 'video' || s.type === 'playlist'));
+		assert.deepEqual(await suggestFromIndex(db, 'tafsir', 8, { types: ['video', 'channel', 'playlist'], now: NOW }), []);
+	});
+
+	it('initial suggestions (empty query): a channel\'s newest videos and playlists, most viewed channels, paged', async () => {
+		const db = seededDb();
+		await seed(db);
+		// The channel's newest first; hidden channels' content never shows
+		const videos = await initialSuggestionsFromIndex(db, 5, { types: ['video'], channelId: 'ch-en', now: NOW });
+		assert.deepEqual(videos.map(s => s.id), ['v-seerah2', 'v-seerah']);
+		const page2 = await initialSuggestionsFromIndex(db, 1, { types: ['video'], channelId: 'ch-en', offset: 1, now: NOW });
+		assert.deepEqual(page2.map(s => s.id), ['v-seerah']);
+		const playlists = await initialSuggestionsFromIndex(db, 5, { types: ['playlist'], channelId: 'ch-en', now: NOW });
+		assert.deepEqual(playlists.map(s => s.id), ['pl-seerah']);
+		assert.equal(playlists[0].subtitle, 'Seerah Studies');
+		assert.deepEqual(playlists[0].titleLocalized, { ar: 'السيرة كاملة' });
+		assert.deepEqual(videos[1].titleLocalized, { ar: 'السيرة في مكة' });
+		// Channels: visible ones only, with handle/subtitle like typed suggestions
+		const channels = await initialSuggestionsFromIndex(db, 10, { types: ['channel'], now: NOW });
+		assert.ok(channels.length >= 2 && channels.every(s => s.type === 'channel' && s.id !== 'ch-private'));
+		// Newest public videos without a channel, never a hidden channel's
+		const recent = await initialSuggestionsFromIndex(db, 10, { types: ['video'], now: NOW });
+		assert.equal(recent[0].id, 'v-salah');
+		assert.ok(!recent.some(s => s.id === 'v-hidden-channel'));
+	});
+
+	it('GET /api/search/suggestions with an empty q returns the first page (offset pages)', async () => {
+		const db = seededDb();
+		await seed(db);
+		const routes = buildApp(r => r.get('/api/search/suggestions', SearchSuggestionsGet));
+		const env = { SEARCH_DB: db, videos: new MemoryBucket(), channels: new MemoryBucket() } as any;
+		const first = await (await routes.request('/api/search/suggestions?q=&types=video&channelId=ch-en&limit=1', {}, env)).json() as any[];
+		assert.deepEqual(first.map(s => s.id), ['v-seerah2']);
+		const next = await (await routes.request('/api/search/suggestions?types=video&channelId=ch-en&limit=1&offset=1', {}, env)).json() as any[];
+		assert.deepEqual(next.map(s => s.id), ['v-seerah']);
+		// No index: nothing rather than a scan
+		const none = await (await routes.request('/api/search/suggestions?q=&types=video', {}, { ...env, SEARCH_DB: undefined })).json() as any[];
+		assert.deepEqual(none, []);
+	});
+
+	it('suggests a channel by its localized name and @handle', async () => {
+		const db = seededDb();
+		await seed(db);
+		await syncSearchDocument(db, 'channel', 'ch-handle', { id: 'ch-handle', name: 'Fiqh Daily', handle: 'fiqhdaily', dateCreated: new Date(NOW).toISOString() }, { now: NOW });
+		const [byHandle] = await suggestFromIndex(db, 'fiqhd', 5, { types: ['channel'], now: NOW });
+		assert.equal(byHandle.id, 'ch-handle');
+		assert.equal(byHandle.handle, 'fiqhdaily');
+		assert.equal(byHandle.subtitle, '@fiqhdaily');
+		const [localized] = await suggestFromIndex(db, 'hadith ch', 5, { types: ['channel'], now: NOW });
+		assert.equal(localized.text, 'Hadith Channel', 'the localized name that matched is shown');
+		assert.equal(localized.verified, true);
 	});
 });
 
@@ -324,7 +465,11 @@ describe('search index sync on R2 writes', () => {
 		const before = db.queries;
 		await env.videos.put('v1', JSON.stringify(videoFixture({ title: 'Aqeedah 101', dateModified: '2026-02-02T00:00:00.000Z' })));
 		await flush();
-		assert.equal(db.queries - before, 2, 'only the ownership upsert and the search hash lookup run');
+		// The ownership upsert, the search lookup, recording the newer version (PR-8), the
+		// admin comment signature read, the privacy footprint signature read and the Studio
+		// comment signature read (#771; comments and reactions unchanged) and the suggested-playlists
+		// revision read (AUN-PLAYLIST-SUGGEST; title, tags and channel unchanged): no index rewrite
+		assert.equal(db.queries - before, 7, 'no search row, full-text, comment or footprint rewrite');
 	});
 
 	it('returns env untouched without SEARCH_DB', () => {
@@ -402,6 +547,9 @@ describe('search endpoints', () => {
 		const { routes, env } = await app();
 		const body = await (await routes.request('/api/explore', {}, env)).json() as any;
 		assert.equal(body.categories.find((c: any) => c.value === 'islamic_history').count, 2);
+		// Never an empty tile (owner decision): every category listed has a video
+		assert.ok(body.categories.length > 0);
+		assert.ok(body.categories.every((c: any) => c.count > 0), JSON.stringify(body.categories));
 		assert.deepEqual(body.newChannels.map((c: any) => c.id), ['ch-ar', 'ch-en']);
 		assert.deepEqual(body.seasonal.map((s: any) => s.id), ['ramadan']);
 		assert.deepEqual(body.seasonal[0].videos.map((v: any) => v.id), ['v-salah']);
@@ -411,6 +559,50 @@ describe('search endpoints', () => {
 		const { routes, env } = await app();
 		const body = await (await routes.request('/api/search/suggestions?q=%D8%A7%D9%84%D8%B5%D9%84%D8%A7%D9%87', {}, env)).json() as any;
 		assert.equal(body[0].text, 'أحكام الصَّلاة');
+	});
+
+	it('GET /api/search/suggestions returns video and playlist titles from the index', async () => {
+		const { routes, env } = await app();
+		const res = await routes.request('/api/search/suggestions?q=seer&types=video,playlist', {}, env);
+		assert.equal(res.status, 200);
+		const suggestions = await res.json() as import('@al-ummah/shared-types').SearchSuggestion[];
+		const video = suggestions.find(s => s.id === 'v-seerah');
+		const playlist = suggestions.find(s => s.id === 'pl-seerah');
+		assert.equal(video?.text, 'Seerah part 1: Makkah');
+		assert.deepEqual(video?.titleLocalized, { ar: 'السيرة في مكة' });
+		assert.equal(playlist?.text, 'Complete Seerah');
+		assert.deepEqual(playlist?.titleLocalized, { ar: 'السيرة كاملة' });
+	});
+
+	it('GET /api/search/suggestions carries video titles when falling back to the scan', async () => {
+		const { routes, env } = await app();
+		const titleLocalized = { en: 'Early Seerah', ar: 'السيرة في مكة' };
+		const videos = new MemoryBucket({ v1: videoFixture({ id: 'v1', title: 'Seerah', titleLocalized }) });
+		const res = await routes.request('/api/search/suggestions?q=seer&types=video', {}, { ...env, videos, SEARCH_DB: undefined });
+		assert.equal(res.status, 200);
+		const [video] = await res.json() as import('@al-ummah/shared-types').SearchSuggestion[];
+		assert.equal(video.text, 'Seerah');
+		assert.deepEqual(video.titleLocalized, titleLocalized);
+	});
+
+	it('GET /api/search/suggestions filters by types and channel, fills old rows\' handles, and rate limits', async () => {
+		const { routes, env } = await app();
+		const playlists = await (await routes.request('/api/search/suggestions?q=seer&types=playlist,bogus', {}, env)).json() as any;
+		assert.deepEqual(playlists.map((s: any) => s.type), ['playlist']);
+		const scoped = await (await routes.request('/api/search/suggestions?q=seer&types=video&channelId=ch-ar', {}, env)).json() as any;
+		assert.deepEqual(scoped, []);
+
+		const channels = new MemoryBucket({ 'ch-en': { id: 'ch-en', name: 'Seerah Studies', handle: 'seerah' } });
+		const withHandle = await (await routes.request('/api/search/suggestions?q=seer&types=channel', {}, { ...env, channels })).json() as any;
+		assert.equal(withHandle[0].handle, 'seerah');
+		assert.equal(withHandle[0].subtitle, '@seerah');
+
+		let calls = 0;
+		const SUGGEST_LIMITER = { limit: async () => ({ success: ++calls <= 1 }) };
+		assert.equal((await routes.request('/api/search/suggestions?q=seer', {}, { ...env, SUGGEST_LIMITER })).status, 200);
+		const limited = await routes.request('/api/search/suggestions?q=seer', {}, { ...env, SUGGEST_LIMITER });
+		assert.equal(limited.status, 429);
+		assert.equal(limited.headers.get('Retry-After'), '60');
 	});
 
 	it('activeSeasonalRails ignores invalid, disabled and out-of-window rails', () => {

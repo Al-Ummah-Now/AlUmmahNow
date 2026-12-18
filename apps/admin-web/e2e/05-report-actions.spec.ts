@@ -1,7 +1,9 @@
 import { test, expect } from './support/fixtures';
 import { adminApi, getReport, waitForReport } from './support/api';
+import { createReportedVideo } from './support/reported-video';
 import { E2E_DESCRIPTION_TAG, storageStatePath } from './support/env';
 import type { Page } from '@playwright/test';
+import { openMainNav } from './support/ui';
 
 const ACTION_VALUES: Record<string, string> = {
   'Issue Warning': 'warning',
@@ -23,6 +25,17 @@ async function takeAction(page: Page, label: string, notes?: string) {
   await expect(confirm).toHaveText(`Confirm: ${label}`);
   await confirm.click();
   await expect(page).toHaveURL(/\/moderation$/, { timeout: 30_000 });
+}
+
+/**
+ * The report in a new tab, after takeAction left `page` on the queue. Not a goto on that page: the
+ * queue refreshes live, and a navigation that cancels a refresh in flight makes WebKit's Next fall
+ * back to a full load of /moderation over it (#2087)
+ */
+async function openReport(page: Page, id: string): Promise<Page> {
+  const tab = await page.context().newPage();
+  await tab.goto(`/moderation/reports/${id}`);
+  return tab;
 }
 
 test.describe('report detail', () => {
@@ -55,7 +68,7 @@ test.describe('report detail', () => {
     await expect(page.getByTestId('report-not-found')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Report not found' })).toBeVisible();
     // Still inside the admin shell
-    await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible();
+    await openMainNav(page);
   });
 });
 
@@ -66,12 +79,14 @@ test.describe('moderation actions', () => {
     const notes = `${E2E_DESCRIPTION_TAG} dismissed by UI test`;
     await takeAction(page, 'Dismiss Report', notes);
 
-    await page.goto(`/moderation/reports/${report.id}`);
-    await expect(page.getByTestId('status-chip')).toHaveText('Dismissed');
-    await expect(page.getByTestId('moderator-notes')).toHaveText(notes);
-    await expect(page.getByTestId('action-taken')).toHaveAttribute('data-action', 'dismissed');
-    await expect(page.getByTestId('report-closed')).toContainText('Report Closed');
-    await expect(page.getByTestId('report-actions')).toHaveCount(0);
+    const closed = await openReport(page, report.id);
+    await expect(closed.getByTestId('status-chip')).toHaveText('Dismissed');
+    await expect(closed.getByTestId('moderator-notes')).toHaveText(notes);
+    await expect(closed.getByTestId('action-taken')).toHaveAttribute('data-action', 'dismissed');
+    await expect(closed.getByTestId('report-closed')).toContainText('Report Closed');
+    await expect(closed.getByTestId('report-actions')).toHaveCount(0);
+    // Not in a finally: a failed check keeps the tab for the screenshot; the context closes it
+    await closed.close();
 
     // The queue consumer mirrors the decision asynchronously; it used to flip
     // dismissals to "resolved" and wipe the notes a second later.
@@ -81,37 +96,68 @@ test.describe('moderation actions', () => {
     expect(after?.moderator_notes).toBe(notes);
   });
 
-  test('ACT-02 issuing a warning resolves the report', async ({ page, makeReport }) => {
-    const report = await makeReport({ label: 'warn', entityType: 'video' });
-    await page.goto(`/moderation/reports/${report.id}`);
-    await takeAction(page, 'Issue Warning');
-    const after = await waitForReport(report.id, (r) => r.status !== 'pending');
-    expect(after.status).toBe('resolved');
-    expect(after.action).toBe('warning');
-    await page.goto(`/moderation/reports/${report.id}`);
-    await expect(page.getByTestId('status-chip')).toHaveText('Resolved');
-    await expect(page.getByTestId('action-taken')).toHaveText('Warning');
+  test('ACT-02 a warning really marks the video and resolves the report', async ({ page, makeReport }) => {
+    const video = await createReportedVideo();
+    try {
+      const warned = await makeReport({ label: 'warn', entityType: 'video', entityId: video.id });
+      await page.goto(`/moderation/reports/${warned.id}`);
+      await takeAction(page, 'Issue Warning');
+      const afterWarning = await waitForReport(warned.id, (r) => r.status !== 'pending');
+      expect(afterWarning.status).toBe('resolved');
+      expect(afterWarning.action).toBe('warning');
+      const resolved = await openReport(page, warned.id);
+      await expect(resolved.getByTestId('status-chip')).toHaveText('Resolved');
+      await expect(resolved.getByTestId('action-taken')).toHaveText('Warning');
+      await resolved.close();
+    } finally {
+      await video.remove();
+    }
   });
 
-  test('ACT-03 remove content (hide) resolves the report with action removed', async ({ page, makeReport }) => {
-    // Fabricated entity id: the hide is attempted but no real content is touched
-    const report = await makeReport({ label: 'hide', entityType: 'video' });
-    await page.goto(`/moderation/reports/${report.id}`);
-    await takeAction(page, 'Remove Content', `${E2E_DESCRIPTION_TAG} hide`);
-    const after = await waitForReport(report.id, (r) => r.status !== 'pending');
-    expect(after.status).toBe('resolved');
-    expect(after.action).toBe('removed');
-    await page.waitForTimeout(5_000);
-    expect((await getReport(report.id))?.moderator_notes).toBe(`${E2E_DESCRIPTION_TAG} hide`);
+  test('ACT-03 remove content (hide) hides the video and resolves the report with action removed', async ({ page, makeReport }) => {
+    const video = await createReportedVideo();
+    try {
+      const report = await makeReport({ label: 'hide', entityType: 'video', entityId: video.id });
+      await page.goto(`/moderation/reports/${report.id}`);
+      await takeAction(page, 'Remove Content', `${E2E_DESCRIPTION_TAG} hide`);
+      const after = await waitForReport(report.id, (r) => r.status !== 'pending');
+      expect(after.status).toBe('resolved');
+      expect(after.action).toBe('removed');
+      expect((await video.read()).isHidden).toBe(true);
+      await page.waitForTimeout(5_000);
+      expect((await getReport(report.id))?.moderator_notes).toBe(`${E2E_DESCRIPTION_TAG} hide`);
+    } finally {
+      await video.remove();
+    }
   });
 
-  test('ACT-04 ban content resolves the report with action banned', async ({ page, makeReport }) => {
-    const report = await makeReport({ label: 'ban', entityType: 'channel' });
+  test('ACT-04 an item that is gone can only be dismissed, and its report stays open until then', async ({ page, makeReport }) => {
+    const report = await makeReport({ label: 'gone', entityType: 'video' });
     await page.goto(`/moderation/reports/${report.id}`);
-    await takeAction(page, 'Ban Content');
-    const after = await waitForReport(report.id, (r) => r.status !== 'pending');
-    expect(after.status).toBe('resolved');
-    expect(after.action).toBe('banned');
+    const actions = page.getByTestId('report-actions');
+    for (const action of ['warning', 'removed', 'banned', 'deleted']) {
+      const option = actions.locator(`button[data-action="${action}"]`);
+      await expect(option).toBeDisabled();
+      await expect(option).toContainText('The item is not there any more. Dismiss the report');
+      // The server refuses it too, and leaves the report as it was
+      const refused = await adminApi(`/api/moderation/reports/${report.id}/action`, { method: 'POST', body: JSON.stringify({ action }) });
+      expect([403, 409]).toContain(refused.status);
+      expect((await getReport(report.id))?.status).toBe('pending');
+    }
+    await actions.locator('button[data-action="dismissed"]').click();
+    await page.getByTestId('confirm-action').click();
+    await expect(page).toHaveURL(/\/moderation$/, { timeout: 30_000 });
+  });
+
+  test('ACT-09 a comment report offers only what can be done to a comment, and says why', async ({ page, makeReport }) => {
+    const report = await makeReport({ label: 'comment', entityType: 'comment' });
+    await page.goto(`/moderation/reports/${report.id}`);
+    const option = (action: string) => page.getByTestId('report-actions').locator(`button[data-action="${action}"]`);
+    await expect(option('warning')).toBeDisabled();
+    await expect(option('warning')).toContainText('Not available for this kind of item');
+    await expect(option('removed')).toBeDisabled();
+    await expect(option('removed')).toContainText('The item is not there any more');
+    await expect(option('dismissed')).toBeEnabled();
   });
 
   test('ACT-05 a closed report cannot be actioned again', async ({ makeReport }) => {
@@ -139,7 +185,7 @@ test.describe('moderation actions', () => {
       method: 'POST',
       body: JSON.stringify({ action: 'dismissed' }),
     });
-    await page.getByTestId('report-actions').locator('button[data-action="banned"]').click();
+    await page.getByTestId('report-actions').locator('button[data-action="dismissed"]').click();
     await page.getByTestId('confirm-action').click();
     await expect(page.getByTestId('action-error')).toHaveText('This report has already been closed by another moderator.');
     await expect(page).toHaveURL(new RegExp(`/moderation/reports/${report.id}$`));

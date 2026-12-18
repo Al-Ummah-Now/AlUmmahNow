@@ -15,6 +15,7 @@ const IndexOperationResponseSchema = z.object({
       stale: z.boolean(),
     })),
     totalVideos: z.number(),
+    totalVideosCounted: z.boolean(),
   }).optional(),
 });
 
@@ -66,12 +67,13 @@ export class IndexOperations extends AdminRoute {
         },
       },
       "500": {
-        description: "Internal server error",
+        description: "Internal server error (with the error class, for admins)",
         content: {
           "application/json": {
             schema: z.object({
               success: z.boolean(),
               error: z.string(),
+              errorClass: z.string(),
             }),
           },
         },
@@ -82,7 +84,7 @@ export class IndexOperations extends AdminRoute {
   async handle(c: AppContext) {
     try {
       const userId = this.getUserId(c);
-      logger.info('[IndexOperations] Processing request', { userId, path: c.req.path });
+      logger.debug('[IndexOperations] Processing request', { userId, path: c.req.path });
 
       // Get validated data
       const data = await this.getValidatedData<typeof this.schema>();
@@ -94,7 +96,7 @@ export class IndexOperations extends AdminRoute {
         case 'initialize':
           // Start initialization in background
           c.executionCtx.waitUntil(
-            initializeAllIndices(videoBucket).catch(err =>
+            initializeAllIndices(videoBucket, c.env.SEARCH_DB).catch(err =>
               logger.error("[IndexOperations] Failed to initialize indices", { error: err })
             )
           );
@@ -108,7 +110,7 @@ export class IndexOperations extends AdminRoute {
           if (indexType === 'all') {
             // Rebuild all indices
             c.executionCtx.waitUntil(
-              initializeAllIndices(videoBucket).catch(err =>
+              initializeAllIndices(videoBucket, c.env.SEARCH_DB).catch(err =>
                 logger.error("[IndexOperations] Failed to rebuild all indices", { error: err })
               )
             );
@@ -120,7 +122,7 @@ export class IndexOperations extends AdminRoute {
           } else if (indexType) {
             // Rebuild specific index
             c.executionCtx.waitUntil(
-              rebuildIndex(videoBucket, indexType, period).catch(err =>
+              rebuildIndex(videoBucket, c.env.SEARCH_DB, indexType, period).catch(err =>
                 logger.error(`[IndexOperations] Failed to rebuild ${indexType} index`, { error: err })
               )
             );
@@ -138,7 +140,7 @@ export class IndexOperations extends AdminRoute {
 
         case 'status':
           // Get current index statistics
-          const stats = await getIndexStats(videoBucket);
+          const stats = await getIndexStats(videoBucket, c.env.SEARCH_DB);
 
           return c.json({
             success: true,
@@ -153,11 +155,19 @@ export class IndexOperations extends AdminRoute {
           }, 400);
       }
     } catch (error) {
-      logger.error("[IndexOperations] Error in admin index operations", { error });
+      // The class and stack make the next failure diagnosable (#191); the body is for admins only
+      const errorClass = error instanceof Error ? error.name || error.constructor?.name || "Error" : typeof error;
+      logger.error("[IndexOperations] Error in admin index operations", {
+        operation: c.req.query("operation"),
+        errorClass,
+        error: error instanceof Error ? error.message : String(error),
+        stack: error instanceof Error ? error.stack : undefined,
+      });
       return c.json(
         {
           success: false,
           error: error instanceof Error ? error.message : "Internal server error",
+          errorClass,
         },
         500
       );

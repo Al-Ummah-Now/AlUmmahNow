@@ -1,10 +1,16 @@
 /**
+ * Privacy (#1255): user ids are stored hashed (uh_<sha256>, shared-types erasure-privacy), in the
+ * body and the failure reason, and rows expire after 30 days. A row whose ids were hashed is kept
+ * for diagnosis only and cannot be replayed. Erasure steps keep the raw id: a failed erasure must
+ * still be finished (replay, the admin Errors page's erasure failures).
+ *
  * Dead-letter visibility. Each environment's DLQ (al-ummah-now-dlq[-stage|-qa])
  * is consumed by the processor: every message is logged as a structured
  * `[DLQ] Message dead-lettered` error (the alert, searchable in Workers Logs)
  * and kept in the NOTIFICATIONS_DB `dead_letters` table so it can be queried
  * and replayed (POST /dlq/replay) instead of silently expiring in the queue.
  */
+import { hashPersonIds, hashUserIdsInText } from '@al-ummah/shared-types';
 import { MessageType, type AlUmmahMessage, type D1Database } from '../types';
 
 /** Bodies above this are stored truncated (and cannot be replayed). */
@@ -25,7 +31,12 @@ export interface DeadLetterRecord {
   message_id: string | null;
   message_type: number | null;
   type_name: string;
-  source: 'videos' | 'moderation';
+  /**
+   * 'admin-jobs' dead letters are retried from admin (the job's Retry), never replayed here.
+   * 'review-alerts' are never replayed: a late review alert is noise (the item is in the queue).
+   * 'transcode' ones (al-ummah-now-transcode-dlq) name a video: it is transcoded again, the message is not replayed.
+   */
+  source: 'videos' | 'moderation' | 'admin-jobs' | 'review-alerts' | 'transcode';
   dlq: string;
   attempts: number;
   failure_reason: string | null;
@@ -33,6 +44,24 @@ export interface DeadLetterRecord {
   body_truncated: number;
   received_at: number;
   replayed_at: number | null;
+  /** 1 when the user ids were hashed at write time (not replayable) */
+  ids_hashed?: number;
+}
+
+/** Erasure steps: their dead letters keep the raw id so the erasure can still be finished. */
+const RAW_ID_TYPES = new Set<number>([MessageType.UserDataErased, MessageType.ContactDataErase, MessageType.ArchiveTitlesErase]);
+
+/** `toDeadLetterRecord` with the user ids hashed (#1255), except for erasure steps. */
+export async function toPrivateDeadLetterRecord(input: DeadLetterInput, now: number): Promise<DeadLetterRecord> {
+  const type = asMessage(input.body).type;
+  if (typeof type === 'number' && RAW_ID_TYPES.has(type)) return { ...toDeadLetterRecord(input, now), ids_hashed: 0 };
+  const { record: body, changed } = await hashPersonIds(input.body);
+  const record = toDeadLetterRecord({ ...input, body }, now);
+  // Ids inside text too (failure reasons, messages), in the body and the reason column
+  const bodyJson = await hashUserIdsInText(record.body_json);
+  const reason = record.failure_reason === null ? null : await hashUserIdsInText(record.failure_reason);
+  const hashed = changed || bodyJson !== record.body_json || reason !== record.failure_reason;
+  return { ...record, body_json: bodyJson, failure_reason: reason, ids_hashed: hashed ? 1 : 0 };
 }
 
 function asMessage(body: unknown): Partial<AlUmmahMessage> {
@@ -49,12 +78,16 @@ export function toDeadLetterRecord(input: DeadLetterInput, now: number): DeadLet
     json = JSON.stringify(String(input.body));
   }
   const truncated = json.length > DEAD_LETTER_MAX_BODY;
+  const transcode = input.dlq.includes('transcode-dlq');
+  const kind = (input.body as { kind?: unknown } | null)?.kind;
+  const kindName = typeof kind === 'string' && kind ? kind.slice(0, 60) : 'unknown';
+  const typeName = type !== null ? (MessageType[type] ?? String(type)) : typeof message.type === 'string' && message.type ? message.type : kindName;
   return {
     id: input.queueMessageId,
     message_id: typeof message.id === 'string' ? message.id : null,
     message_type: type,
-    type_name: type !== null ? (MessageType[type] ?? String(type)) : typeof message.type === 'string' ? message.type : 'unknown',
-    source: type === MessageType.ModerationScan ? 'moderation' : 'videos',
+    type_name: transcode && kindName !== 'unknown' ? kindName : typeName,
+    source: transcode ? 'transcode' : type === MessageType.ModerationScan ? 'moderation' : type === MessageType.AdminJob ? 'admin-jobs' : type === MessageType.ReviewAlert ? 'review-alerts' : 'videos',
     dlq: input.dlq,
     attempts: input.attempts,
     failure_reason: typeof message.failureReason === 'string' ? message.failureReason.slice(0, 1000) : null,
@@ -70,8 +103,8 @@ export async function storeDeadLetter(db: D1Database, record: DeadLetterRecord):
   await db
     .prepare(
       `INSERT OR IGNORE INTO dead_letters
-         (id, message_id, message_type, type_name, source, dlq, attempts, failure_reason, body_json, body_truncated, received_at, replayed_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
+         (id, message_id, message_type, type_name, source, dlq, attempts, failure_reason, body_json, body_truncated, received_at, replayed_at, ids_hashed)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`
     )
     .bind(
       record.id,
@@ -84,7 +117,8 @@ export async function storeDeadLetter(db: D1Database, record: DeadLetterRecord):
       record.failure_reason,
       record.body_json,
       record.body_truncated,
-      record.received_at
+      record.received_at,
+      record.ids_hashed ?? 0
     )
     .run();
 }
@@ -120,6 +154,7 @@ export async function replayDeadLetter(
   if (row.replayed_at !== null && row.replayed_at !== undefined) return { status: 'already_replayed' };
   if (row.source !== 'videos') return { status: 'not_replayable', reason: 'only videos-queue messages can be replayed' };
   if (row.body_truncated) return { status: 'not_replayable', reason: 'body was truncated' };
+  if (row.ids_hashed) return { status: 'not_replayable', reason: 'user ids are stored hashed (privacy)' };
   if (!queue) return { status: 'not_replayable', reason: 'MESSAGE_QUEUE not bound' };
 
   let body: AlUmmahMessage;
@@ -154,4 +189,38 @@ export async function replayDeadLetter(
 export async function purgeExpiredDeadLetters(db: D1Database, now = Date.now()): Promise<number> {
   const result = await db.prepare('DELETE FROM dead_letters WHERE received_at < ?').bind(now - DEAD_LETTER_RETENTION_MS).run();
   return (result.meta as { changes?: number } | undefined)?.changes ?? 0;
+}
+
+export interface DeadLetterFacts {
+  id: string;
+  source: DeadLetterRecord['source'];
+  /** The admin job a dead-lettered AdminJob delivery belonged to (payload.jobId) */
+  jobId: string | null;
+  replayed: boolean;
+}
+
+/**
+ * What the admin-api needs-action sweep needs to close an item by itself (#2198): the admin job of an
+ * AdminJob dead letter (it closes once that job succeeds) and whether a message was replayed. Ids no
+ * longer stored (expired) are left out.
+ */
+export async function describeDeadLetters(db: D1Database, ids: string[]): Promise<DeadLetterFacts[]> {
+  if (!ids.length) return [];
+  const rows = await db
+    .prepare(`SELECT id, source, body_json, replayed_at FROM dead_letters WHERE id IN (${ids.map(() => '?').join(', ')})`)
+    .bind(...ids)
+    .all<Pick<DeadLetterRecord, 'id' | 'source' | 'body_json' | 'replayed_at'>>();
+  return (rows.results ?? []).map((row) => {
+    let jobId: string | null = null;
+    if (row.source === 'admin-jobs') {
+      try {
+        const payload = (JSON.parse(row.body_json) as { payload?: { jobId?: unknown } } | null)?.payload;
+        jobId = typeof payload?.jobId === 'string' ? payload.jobId : null;
+      } catch {
+        // A truncated body: the job cannot be named, the item stays open
+        jobId = row.body_json.match(/"jobId":"([^"]{1,100})"/)?.[1] ?? null;
+      }
+    }
+    return { id: row.id, source: row.source, jobId, replayed: row.replayed_at !== null && row.replayed_at !== undefined };
+  });
 }

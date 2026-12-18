@@ -5,9 +5,9 @@ import React, { createContext, useContext, useEffect, useRef, useState, useCallb
 import { WebSocketManager } from '@/lib/websocket/WebSocketManager';
 import { WebSocketConnectionState, WebSocketConfig, WebSocketEventType } from '@/interfaces/websocket';
 import { User } from '@/interfaces';
-import { getRealtimeAccessToken } from '@/lib/actions/realtime';
+import { fetchRealtimeToken } from '@/lib/auth/client-token';
 
-interface WebSocketContextType {
+export interface WebSocketContextType {
   wsManager: WebSocketManager | null;
   connectionState: WebSocketConnectionState;
   subscribe: (channel: string, callback: (data: unknown) => void) => (() => void) | null;
@@ -59,9 +59,8 @@ export function WebSocketProvider({ children, user, config = {} }: WebSocketProv
 
     if (user?.id) {
       defaultConfig.userId = user.id;
-      // The server verifies this OpenAuth access token and derives the user from it;
-      // the manager fetches a fresh one on every (re)connect (#228).
-      defaultConfig.getAuthToken = getRealtimeAccessToken;
+      // The manager mints a fresh user-bound ticket on every (re)connect (#230).
+      defaultConfig.getAuthToken = fetchRealtimeToken;
     }
     let cancelled = false;
     const manager = new WebSocketManager(defaultConfig);
@@ -77,11 +76,12 @@ export function WebSocketProvider({ children, user, config = {} }: WebSocketProv
     });
 
     // Auto-connect for both authenticated and anonymous users. Authenticated
-    // users send their access token (from getAuthToken) in the first message.
+    // users send a WebSocket ticket in the first message.
     void (async () => {
       if (cancelled) return;
       manager.connect(user?.id).catch((error) => {
-        logger.error("Failed to connect to WebSocket:", error);
+        // Initial transport failures are retried and logged by WebSocketManager.
+        logger.warn("Initial realtime connection failed:", error);
       });
     })();
 
@@ -183,6 +183,14 @@ export function useWebSocketSubscription(
   }, [channel, subscribe, ...deps]);
 
   return isConnected;
+}
+
+/**
+ * Access the shared WebSocket context when rendered inside a WebSocketProvider,
+ * or undefined when rendered outside one (e.g. isolated widgets and tests).
+ */
+export function useOptionalWebSocket(): WebSocketContextType | undefined {
+  return useContext(WebSocketContext);
 }
 
 /**

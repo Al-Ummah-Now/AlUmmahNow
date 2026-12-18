@@ -4,23 +4,80 @@
 --   apps/processor/migrations-notifications/0002_library_index.sql
 --   apps/processor/migrations-notifications/0003_push_devices.sql
 --   apps/processor/migrations-notifications/0004_dead_letters.sql
+--   apps/processor/migrations-notifications/0005_analytics_daily.sql
+--   apps/processor/migrations-notifications/0006_post_interactions.sql
+--   apps/processor/migrations-notifications/0007_notification_pushed_at.sql
+--   apps/processor/migrations-notifications/0008_channel_subscriptions.sql
+--   apps/processor/migrations-notifications/0009_notification_email_prefs.sql
+--   apps/processor/migrations-notifications/0010_archive_subjects.sql
+--   apps/processor/migrations-notifications/0011_notifications_entity.sql
+--   apps/processor/migrations-notifications/0012_notification_seen.sql
+--   apps/processor/migrations-notifications/0013_push_devices_app.sql
+--   apps/processor/migrations-notifications/0014_archive_title_refs.sql
+--   apps/processor/migrations-notifications/0015_dead_letter_hashed_ids.sql
+--   apps/processor/migrations-notifications/0016_review_alerts.sql
+--   apps/processor/migrations-notifications/0017_notifications_hidden.sql
+--   apps/processor/migrations-notifications/0018_discovery_viewers.sql
+--   apps/processor/migrations-notifications/0019_live_reminders.sql
+--   apps/processor/migrations-notifications/0020_notification_quiet_hours.sql
+--   apps/processor/migrations-notifications/0021_notification_inbox_retention.sql
+--   apps/processor/migrations-notifications/0023_analytics_dedupe.sql
+--   apps/processor/migrations-notifications/0024_discovery_viewer_days.sql
+--   apps/processor/migrations-notifications/0025_analytics_lake.sql
+--   apps/processor/migrations-notifications/0026_analytics_entity_views.sql
 
+CREATE TABLE analytics_daily (entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, day TEXT NOT NULL, metric TEXT NOT NULL, dim TEXT NOT NULL DEFAULT '', value REAL NOT NULL DEFAULT 0, PRIMARY KEY (entity_type, entity_id, day, metric, dim)) WITHOUT ROWID;
+CREATE TABLE analytics_dedupe (day_bucket TEXT NOT NULL, message_id TEXT NOT NULL, PRIMARY KEY (day_bucket, message_id)) WITHOUT ROWID;
+CREATE TABLE analytics_rollup_imports (r2_key TEXT PRIMARY KEY, imported_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE archive_subjects (subject TEXT PRIMARY KEY, secret TEXT, created_at INTEGER NOT NULL, erased_at INTEGER);
+CREATE TABLE archive_title_refs (subject TEXT NOT NULL, archive_key TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (subject, archive_key)) WITHOUT ROWID;
+CREATE TABLE channel_subscriber_counts (channel_id TEXT PRIMARY KEY, subscribers INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
 CREATE TABLE channel_subscribers (channel_id TEXT NOT NULL, user_id TEXT NOT NULL, bell TEXT NOT NULL DEFAULT 'highlights' CHECK (bell IN ('all', 'highlights', 'none')), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (channel_id, user_id));
-CREATE TABLE dead_letters (id TEXT PRIMARY KEY, message_id TEXT, message_type INTEGER, type_name TEXT NOT NULL, source TEXT NOT NULL, dlq TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 1, failure_reason TEXT, body_json TEXT NOT NULL, body_truncated INTEGER NOT NULL DEFAULT 0, received_at INTEGER NOT NULL, replayed_at INTEGER);
+CREATE TABLE channel_subscription_import_state (id INTEGER PRIMARY KEY CHECK (id = 1), cursor TEXT, passes INTEGER NOT NULL DEFAULT 0, completed_at INTEGER, updated_at INTEGER NOT NULL);
+CREATE TABLE channel_subscription_imports (channel_id TEXT PRIMARY KEY, legacy_count INTEGER NOT NULL, imported_at INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE channel_subscriptions (channel_id TEXT NOT NULL, subscriber_channel_id TEXT NOT NULL, user_id TEXT NOT NULL, id TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (channel_id, subscriber_channel_id)) WITHOUT ROWID;
+CREATE TABLE dead_letters (id TEXT PRIMARY KEY, message_id TEXT, message_type INTEGER, type_name TEXT NOT NULL, source TEXT NOT NULL, dlq TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 1, failure_reason TEXT, body_json TEXT NOT NULL, body_truncated INTEGER NOT NULL DEFAULT 0, received_at INTEGER NOT NULL, replayed_at INTEGER, ids_hashed INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE discovery_viewer_days (day TEXT NOT NULL, video_id TEXT NOT NULL, viewers INTEGER NOT NULL, PRIMARY KEY (day, video_id)) WITHOUT ROWID;
+CREATE TABLE discovery_viewers (day TEXT NOT NULL, video_id TEXT NOT NULL, viewer TEXT NOT NULL, PRIMARY KEY (day, video_id, viewer)) WITHOUT ROWID;
+CREATE TABLE lake_days (day TEXT PRIMARY KEY, final INTEGER NOT NULL DEFAULT 0, events INTEGER NOT NULL, duplicates INTEGER NOT NULL, bad_lines INTEGER NOT NULL, objects INTEGER NOT NULL, gen TEXT NOT NULL, fingerprint TEXT NOT NULL, viewers_gen TEXT NOT NULL, viewers_fingerprint TEXT NOT NULL, viewers_final INTEGER NOT NULL DEFAULT 0, checked_at TEXT NOT NULL, reconcile TEXT) WITHOUT ROWID;
+CREATE TABLE lake_totals (day TEXT NOT NULL, gen TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, metric TEXT NOT NULL, value REAL NOT NULL, PRIMARY KEY (day, gen, entity_type, entity_id, metric)) WITHOUT ROWID;
+CREATE TABLE lake_viewer_days (day TEXT NOT NULL, gen TEXT NOT NULL, video_id TEXT NOT NULL, viewers INTEGER NOT NULL, PRIMARY KEY (day, gen, video_id)) WITHOUT ROWID;
 CREATE TABLE liked_videos (user_id TEXT NOT NULL, video_id TEXT NOT NULL, liked_at INTEGER NOT NULL, PRIMARY KEY (user_id, video_id));
+CREATE TABLE live_reminders (stream_id TEXT NOT NULL, user_id TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (stream_id, user_id)) WITHOUT ROWID;
+CREATE TABLE notification_email_prefs (user_id TEXT PRIMARY KEY, account_email INTEGER NOT NULL DEFAULT 1, email_locale TEXT CHECK (email_locale IN ('en', 'ar')), updated_at INTEGER NOT NULL);
+CREATE TABLE notification_quiet_hours (user_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)), timezone TEXT NOT NULL DEFAULT 'UTC', start_minute INTEGER NOT NULL DEFAULT 1320 CHECK (start_minute >= 0 AND start_minute < 1440), end_minute INTEGER NOT NULL DEFAULT 360 CHECK (end_minute >= 0 AND end_minute < 1440), prayer_quiet_enabled INTEGER NOT NULL DEFAULT 0 CHECK (prayer_quiet_enabled IN (0, 1)), prayer_windows_json TEXT NOT NULL DEFAULT '[]', prayer_windows_updated_at INTEGER, updated_at INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE notification_seen (user_id TEXT PRIMARY KEY, seen_at INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE notification_settings (user_id TEXT NOT NULL, category TEXT NOT NULL, enabled INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (user_id, category));
-CREATE TABLE notifications (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, category TEXT NOT NULL, notification_type TEXT NOT NULL, notification_key TEXT NOT NULL, params_json TEXT NOT NULL DEFAULT '{}', action_url TEXT, actor_id TEXT, entity_id TEXT, dedupe_key TEXT, is_read INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, read_at INTEGER);
-CREATE TABLE push_devices (install_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, platform TEXT NOT NULL, provider TEXT NOT NULL CHECK (provider IN ('apns', 'fcm', 'wns', 'webpush')), token TEXT NOT NULL, locale TEXT, app_version TEXT, categories TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE notification_trim_state (job TEXT PRIMARY KEY, created_at INTEGER NOT NULL, row_id INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE notifications (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, category TEXT NOT NULL, notification_type TEXT NOT NULL, notification_key TEXT NOT NULL, params_json TEXT NOT NULL DEFAULT '{}', action_url TEXT, actor_id TEXT, entity_id TEXT, dedupe_key TEXT, is_read INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, read_at INTEGER, pushed_at INTEGER, hidden_at INTEGER);
+CREATE TABLE poll_votes (post_id TEXT NOT NULL, user_id TEXT NOT NULL, option_ids TEXT NOT NULL, day TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (post_id, user_id)) WITHOUT ROWID;
+CREATE TABLE post_counter_imports (post_id TEXT NOT NULL, kind TEXT NOT NULL, cursor TEXT, done INTEGER NOT NULL DEFAULT 0, lease_owner TEXT, lease_until INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, PRIMARY KEY (post_id, kind)) WITHOUT ROWID;
+CREATE TABLE post_likes (post_id TEXT NOT NULL, user_id TEXT NOT NULL, liked INTEGER NOT NULL, day TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (post_id, user_id)) WITHOUT ROWID;
+CREATE TABLE push_devices (install_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, platform TEXT NOT NULL, provider TEXT NOT NULL CHECK (provider IN ('apns', 'fcm', 'wns', 'webpush')), token TEXT NOT NULL, locale TEXT, app_version TEXT, categories TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, app TEXT NOT NULL DEFAULT 'viewer' CHECK (app IN ('viewer', 'studio', 'admin')));
+CREATE TABLE review_alerts (review_id TEXT PRIMARY KEY, video_id TEXT, reason TEXT NOT NULL, senior_only INTEGER NOT NULL DEFAULT 0, deadline_at INTEGER, held_at INTEGER NOT NULL, alerted_at INTEGER, escalated_at INTEGER, seniors_at INTEGER, opened_at INTEGER, opened_by TEXT, claimed_at INTEGER, claimed_by TEXT, decided_at INTEGER, alerted_users TEXT NOT NULL DEFAULT '[]');
 CREATE TABLE saved_posts (user_id TEXT NOT NULL, post_id TEXT NOT NULL, channel_id TEXT, saved_at INTEGER NOT NULL, PRIMARY KEY (user_id, post_id));
+CREATE INDEX idx_analytics_daily_day_totals ON analytics_daily (day, entity_type, entity_id, metric) WHERE dim = '' AND metric IN ('views', 'watch_time', 'visits', 'clicks');
+CREATE INDEX idx_analytics_daily_entity_views ON analytics_daily (entity_type, entity_id, day, value) WHERE dim = '' AND metric = 'views';
+CREATE INDEX idx_archive_title_refs_created ON archive_title_refs (created_at);
 CREATE INDEX idx_channel_subscribers_user ON channel_subscribers(user_id);
+CREATE INDEX idx_channel_subscriptions_user ON channel_subscriptions(user_id, created_at);
 CREATE INDEX idx_dead_letters_received ON dead_letters(received_at DESC);
 CREATE INDEX idx_dead_letters_type ON dead_letters(type_name, received_at DESC);
+CREATE INDEX idx_lake_totals_entity ON lake_totals (entity_type, entity_id, day, gen);
+CREATE INDEX idx_liked_videos_liked_at ON liked_videos (liked_at);
 CREATE INDEX idx_liked_videos_user ON liked_videos(user_id, liked_at DESC, video_id);
 CREATE INDEX idx_liked_videos_video ON liked_videos(video_id);
+CREATE INDEX idx_live_reminders_user ON live_reminders (user_id, created_at, stream_id);
 CREATE INDEX idx_notifications_created ON notifications(created_at);
 CREATE UNIQUE INDEX idx_notifications_dedupe ON notifications(user_id, dedupe_key) WHERE dedupe_key IS NOT NULL;
+CREATE INDEX idx_notifications_entity ON notifications (entity_id) WHERE entity_id IS NOT NULL;
+CREATE INDEX idx_notifications_read_created ON notifications(created_at) WHERE is_read = 1;
+CREATE INDEX idx_notifications_unpushed ON notifications(dedupe_key, user_id) WHERE pushed_at IS NULL;
 CREATE INDEX idx_notifications_user_created ON notifications(user_id, created_at DESC, id DESC);
-CREATE INDEX idx_notifications_user_unread ON notifications(user_id, is_read);
+CREATE INDEX idx_notifications_user_unread_created ON notifications(user_id, is_read, created_at);
+CREATE INDEX idx_poll_votes_user ON poll_votes(user_id);
+CREATE INDEX idx_post_likes_user ON post_likes(user_id);
 CREATE UNIQUE INDEX idx_push_devices_token ON push_devices(provider, token);
 CREATE INDEX idx_push_devices_user ON push_devices(user_id, updated_at DESC);
+CREATE INDEX idx_review_alerts_held ON review_alerts(held_at);
 CREATE INDEX idx_saved_posts_user ON saved_posts(user_id, saved_at DESC, post_id);

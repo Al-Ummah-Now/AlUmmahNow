@@ -6,6 +6,7 @@
  * markup mirrors correctly under dir="rtl".
  */
 
+import { fillTemplate } from '@al-ummah/shared-types';
 import React, { useState } from 'react';
 import { AlertCircle, Search as SearchIcon } from 'lucide-react';
 import type { SearchPageModel } from '@/hooks/useSearchPage';
@@ -13,16 +14,19 @@ import { useLanguage } from '@/hooks/useLanguage';
 import { SearchBar } from './SearchBar';
 import { ActiveFilterChips, SearchFilterButton, SearchFilterPanel, SearchTypeChips } from './SearchFilterPanel';
 import { SearchResultList, SearchResultSkeleton } from './SearchResultList';
+import { SearchTranscriptMatches } from './SearchTranscriptMatches';
 
 export function SearchPageBody({ model }: { model: SearchPageModel }) {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const { state, status, results } = model;
+  const { state, status, results, transcripts } = model;
 
   return (
     <main className="flex w-full flex-col gap-4 p-4 md:p-6" data-testid="search-page">
-      <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t.search.searchPageTitle}</h1>
+      <h1 className="text-2xl font-bold text-gray-900 dark:text-white sm:hidden">{t.search.searchPageTitle}</h1>
 
+      {/* The header has this box from sm up */}
+      <div className="sm:hidden">
       <SearchBar
         value={model.draft}
         onChange={model.setDraft}
@@ -32,7 +36,9 @@ export function SearchPageBody({ model }: { model: SearchPageModel }) {
         onRemoveHistory={model.removeHistoryEntry}
         onClearHistory={model.clearHistory}
         autoFocus={!state.q}
+        channelId={state.channelId}
       />
+      </div>
 
       <div className="flex items-center gap-2 min-w-0">
         <div className="min-w-0 flex-1">
@@ -55,7 +61,7 @@ export function SearchPageBody({ model }: { model: SearchPageModel }) {
       <ActiveFilterChips state={state} channelName={model.channelName} onRemove={model.removeFilter} />
 
       <div aria-live="polite" className="sr-only">
-        {status === 'loading' ? t.search.searching : status === 'done' ? (results.length === 1 ? t.search.foundOneResult : t.search.foundResults.replace('{count}', String(results.length))) : ''}
+        {status === 'loading' ? t.search.searching : status === 'done' ? (results.length === 1 ? t.search.foundOneResult : fillTemplate(lang, t.search.foundResults, { count: results.length })) : ''}
       </div>
 
       {status === 'idle' && (
@@ -80,10 +86,11 @@ export function SearchPageBody({ model }: { model: SearchPageModel }) {
       {status === 'done' && (
         <>
           {model.relaxed && (
-            <p className="rounded-md bg-amber-50 dark:bg-amber-900/30 px-3 py-2 text-sm text-amber-900 dark:text-amber-100" data-testid="search-relaxed">
+            <p className="rounded-md bg-brand-soft dark:bg-brand-soft px-3 py-2 text-sm text-brand-ink dark:text-brand-ink" data-testid="search-relaxed">
               {t.search.relaxedNotice}
             </p>
           )}
+          <SearchTranscriptMatches matches={transcripts} query={state.q} />
           {results.length > 0 ? (
             <>
               <SearchResultList results={results} />
@@ -94,14 +101,14 @@ export function SearchPageBody({ model }: { model: SearchPageModel }) {
                     data-testid="search-load-more"
                     onClick={model.loadMore}
                     disabled={model.loadingMore}
-                    className="h-11 rounded-full border border-gray-300 dark:border-gray-600 px-6 text-gray-800 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                    className="h-11 rounded-full border border-gray-300 dark:border-gray-600 px-6 text-gray-800 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800 aun-disabled-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                   >
                     {model.loadingMore ? t.search.loadingMore : t.search.loadMore}
                   </button>
                 </div>
               )}
             </>
-          ) : (
+          ) : transcripts.length > 0 ? null : (
             <div className="py-12 text-center" data-testid="search-empty">
               <h2 className="mb-2 text-lg font-semibold text-gray-700 dark:text-gray-200">{t.search.noResultsTitle}</h2>
               <p className="mb-4 text-gray-500 dark:text-gray-400">{t.search.noResultsMessage}</p>

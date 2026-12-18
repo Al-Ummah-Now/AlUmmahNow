@@ -4,13 +4,26 @@
 
 import {
   SubtitleTrack,
+  SubtitleTrackSource,
   SubtitleMetadata,
+  findSubtitleTrack,
+  preferredSubtitleTrack,
+  withSubtitleTrack,
+  withoutSubtitleTrack,
   SUPPORTED_SUBTITLE_LANGUAGES,
   MAX_SUBTITLE_FILE_SIZE,
 } from '@al-ummah/shared-types';
 import { SubtitleConverter } from './converter';
 import { SubtitleValidator } from './validator';
 import { detectFormat, isSupportedFormat } from './format-detector';
+
+/** A subtitle file the person must fix (too large, an unknown format, invalid cues): a 400, never a 500. */
+export class SubtitleFileError extends Error {
+  constructor(readonly code: 'captions_too_large' | 'invalid_request', message: string) {
+    // The name stays 'Error': callers log and show the message as before
+    super(message);
+  }
+}
 
 export class SubtitleService {
   private converter: SubtitleConverter;
@@ -39,30 +52,40 @@ export class SubtitleService {
   }> {
     // Validate file size
     if (!this.validator.validateFileSize(content)) {
-      throw new Error(
+      throw new SubtitleFileError(
+        'captions_too_large',
         `Subtitle file exceeds maximum size of ${MAX_SUBTITLE_FILE_SIZE / 1024 / 1024}MB`
+      );
+    }
+
+    // Reject NUL bytes globally before format detection/parsing (UTF-16 or binary payloads)
+    if (content.includes('\0')) {
+      const bytes = new TextEncoder().encode(content).length;
+      throw new SubtitleFileError(
+        'invalid_request',
+        `Unsupported subtitle format (${bytes} UTF-8 bytes). The caption contains NUL bytes. It may be UTF-16 or binary. Save it as UTF-8 text.`
       );
     }
 
     // Detect format
     const format = detectFormat(content);
     if (!isSupportedFormat(format)) {
-      throw new Error(
-        'Unsupported subtitle format. Supported formats: .vtt, .srt, .sbv'
-      );
+      let reason = 'Expected a leading WEBVTT header, an SRT timestamp range, or an SBV timestamp pair.';
+      if (!content.trim()) reason = 'The caption file is empty or contains only whitespace.';
+      const bytes = new TextEncoder().encode(content).length;
+      throw new SubtitleFileError('invalid_request', `Unsupported subtitle format (${bytes} UTF-8 bytes). ${reason}`);
     }
 
-    // Parse and validate
+    // Parse and validate once, then serialize directly to WebVTT
     const result = this.converter.parseAndValidate(content, format);
     if (!result.validation.valid) {
       const errorMessages = result.validation.errors
         .map((e) => e.message)
         .join('; ');
-      throw new Error(`Invalid subtitle file: ${errorMessages}`);
+      throw new SubtitleFileError('invalid_request', `Invalid subtitle file: ${errorMessages}`);
     }
 
-    // Convert to WebVTT
-    const webvttContent = this.converter.toWebVTT(content, format);
+    const webvttContent = this.converter.formatAsWebVTT(result.data);
 
     // Get language label
     const languageInfo = SUPPORTED_SUBTITLE_LANGUAGES.find(
@@ -84,6 +107,7 @@ export class SubtitleService {
       fileSize,
       format: format,
       status: 'ready',
+      ...(result.data.longCuesSplit && { longCuesSplit: result.data.longCuesSplit }),
     };
 
     return {
@@ -121,7 +145,7 @@ export class SubtitleService {
    */
   getTextDirection(language: string): 'ltr' | 'rtl' {
     const languageInfo = SUPPORTED_SUBTITLE_LANGUAGES.find(
-      (lang) => lang.code === language
+      (lang) => lang.code === language.split('-')[0]
     );
     return languageInfo?.dir || 'ltr';
   }
@@ -141,58 +165,22 @@ export class SubtitleService {
     };
   }
 
-  /**
-   * Update subtitle metadata with new track
-   * @param metadata - Existing metadata
-   * @param track - New track to add
-   * @returns Updated metadata
-   */
+  /** Adds a track, in place of the one of the same language and source (withSubtitleTrack). */
   addTrack(metadata: SubtitleMetadata, track: SubtitleTrack): SubtitleMetadata {
-    // Remove existing track for same language if present
-    const filteredTracks = metadata.tracks.filter(
-      (t) => t.language !== track.language
-    );
-
-    return {
-      ...metadata,
-      tracks: [...filteredTracks, track],
-      dateModified: new Date().toISOString(),
-    };
+    return { ...metadata, tracks: withSubtitleTrack(metadata.tracks, track), dateModified: new Date().toISOString() };
   }
 
-  /**
-   * Remove track from metadata
-   * @param metadata - Existing metadata
-   * @param language - Language code to remove
-   * @returns Updated metadata
-   */
-  removeTrack(
-    metadata: SubtitleMetadata,
-    language: string
-  ): SubtitleMetadata {
-    return {
-      ...metadata,
-      tracks: metadata.tracks.filter((t) => t.language !== language),
-      dateModified: new Date().toISOString(),
-    };
+  /** Removes one track; the language's other track stays and inherits the default. */
+  removeTrack(metadata: SubtitleMetadata, language: string, source: SubtitleTrackSource): SubtitleMetadata {
+    return { ...metadata, tracks: withoutSubtitleTrack(metadata.tracks, language, source), dateModified: new Date().toISOString() };
   }
 
-  /**
-   * Update default track
-   * @param metadata - Existing metadata
-   * @param language - Language to set as default
-   * @returns Updated metadata
-   */
-  setDefaultTrack(
-    metadata: SubtitleMetadata,
-    language: string
-  ): SubtitleMetadata {
+  /** Makes one track the video's default: the language's preferred one unless `source` names the other. */
+  setDefaultTrack(metadata: SubtitleMetadata, language: string, source?: SubtitleTrackSource): SubtitleMetadata {
+    const chosen = source ? findSubtitleTrack(metadata.tracks, language, source) : preferredSubtitleTrack(metadata.tracks, language);
     return {
       ...metadata,
-      tracks: metadata.tracks.map((t) => ({
-        ...t,
-        isDefault: t.language === language,
-      })),
+      tracks: metadata.tracks.map((t) => ({ ...t, isDefault: t === chosen })),
       dateModified: new Date().toISOString(),
     };
   }

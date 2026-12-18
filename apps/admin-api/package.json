@@ -8,25 +8,27 @@
     "deploy:qa": "CI=true wrangler deploy --config wrangler.qa.jsonc",
     "deploy:staging": "wrangler deploy --env staging",
     "type-check": "tsc --noEmit",
-    "test": "tsx --conditions=import --test test/*.test.ts",
+    "openapi:generate": "tsx --conditions=import scripts/generate-notifications-contract.ts",
+    "test": "pnpm openapi:generate --check && tsx --conditions=import --test test/*.test.ts",
     "lint": "eslint src",
     "lint:fix": "eslint src --fix"
   },
   "dependencies": {
+    "@al-ummah-now/openauth": "1.2.4",
     "@al-ummah/logger": "workspace:*",
     "@al-ummah/shared-types": "workspace:*",
-    "@al-ummah-now/openauth": "1.0.15",
-    "chanfana": "^2.0.5",
-    "hono": "^4.12.28",
-    "zod": "^3.24.2"
+    "@al-ummah/theme-packages": "workspace:*",
+    "chanfana": "^3.7.0",
+    "hono": "^4.13.23",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.20250109.0",
+    "@cloudflare/workers-types": "^5.20261209.1",
     "@eslint/js": "^9.39.1",
     "@types/node": "^22.10.5",
     "eslint": "9.39.1",
     "typescript": "^5.7.2",
-    "typescript-eslint": "^8.46.4",
+    "typescript-eslint": "^8.75.0",
     "wrangler": "^4.108.0"
   }
 }

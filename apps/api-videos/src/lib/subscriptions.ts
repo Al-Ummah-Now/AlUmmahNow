@@ -28,7 +28,7 @@ export function isSubscribed(
 
 /** Number of distinct subscriber channels. */
 export function countSubscribers(subscriptions: StoredSubscription[] | null | undefined): number {
-	return new Set((subscriptions || []).map((s) => s.channelId)).size;
+	return new Set((subscriptions || []).map((s) => s?.channelId).filter((id): id is string => Boolean(id))).size;
 }
 
 export interface FeedVideo extends VisibilityFields {
@@ -65,9 +65,8 @@ export function buildSubscriptionFeed<T extends FeedVideo>(
 			if (!v || seen.has(v.id)) return false;
 			seen.add(v.id);
 			if (!channelSet.has(v.channelId)) return false;
-			if (!isVideoPubliclyVisible(v)) return false;
-			if (v.scheduledPublishStatus === 'scheduled' || v.scheduledPublishStatus === 'publishing') return false;
-			return true;
+			// The shared rule already leaves out scheduled, draft and processing videos
+			return isVideoPubliclyVisible(v);
 		})
 		.sort((a, b) => new Date(b.dateCreated || 0).getTime() - new Date(a.dateCreated || 0).getTime());
 

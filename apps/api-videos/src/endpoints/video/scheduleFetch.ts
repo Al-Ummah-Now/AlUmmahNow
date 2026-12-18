@@ -1,5 +1,6 @@
+import { canOnVideo } from "../../lib/channelAccess";
 import { OptionalAuthRoute, AppContext } from '../../base';
-import { Str } from 'chanfana';
+import { Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { ResponseError } from '../../lib/types';
@@ -104,7 +105,7 @@ export class VideoScheduleFetch extends OptionalAuthRoute {
       }
 
       // Check if user owns the video
-      if (video.userId !== userId) {
+      if (!(await canOnVideo(c.env as never, video, userId, 'video.view_private'))) {
         return c.json(
           {
             success: false,
@@ -165,6 +166,7 @@ export class VideoScheduleFetch extends OptionalAuthRoute {
 
 function formatLocalDate(date: Date, timezone: string): string {
   try {
+    // locale-format: machine (API field localScheduledDate, en-US in the video's zone; pages format scheduledAt themselves)
     return date.toLocaleString('en-US', { timeZone: timezone });
   } catch {
     return date.toISOString();

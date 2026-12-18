@@ -14,8 +14,10 @@
  * - Visual key indicators
  */
 
+import { BodyPortal } from '@/components/ui/BodyPortal';
 import React, { useEffect, useRef } from 'react';
-import { X, HelpCircle, Play, SkipBack, SkipForward, Volume2, Maximize, PictureInPicture, RotateCw } from 'lucide-react';
+import { X, Play, SkipBack, SkipForward, Volume2, Maximize, PictureInPicture, RotateCw } from 'lucide-react';
+import { HelpCircle } from '@/components/ui/lucide-legacy-icons';
 
 interface VideoKeyboardHelpProps {
   isOpen: boolean;
@@ -216,8 +218,8 @@ export function VideoKeyboardHelp({ isOpen, onClose, language }: VideoKeyboardHe
   const pressEscText = language === 'ar' ? 'اضغط ESC للإغلاق' : 'Press ESC to close';
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm"
+    <BodyPortal><div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--aun-scrim)]"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -226,6 +228,7 @@ export function VideoKeyboardHelp({ isOpen, onClose, language }: VideoKeyboardHe
     >
       <div
         ref={modalRef}
+        data-slot="dialog-content"
         className="bg-card border border-border rounded-lg shadow-lg max-w-2xl w-full mx-4 max-h-[80vh] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
@@ -299,6 +302,6 @@ export function VideoKeyboardHelp({ isOpen, onClose, language }: VideoKeyboardHe
           </div>
         </div>
       </div>
-    </div>
+    </div></BodyPortal>
   );
 }

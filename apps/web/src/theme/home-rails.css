@@ -1,0 +1,128 @@
+/* Home page ranked rails (components/home/HomeRails.tsx, wiki E07 "Discovery ranking").
+   Depth is each theme's own (materials.css): the heading badge is the theme's primary material (Fawanees
+   gold with its glow, Nahas hammered copper, Zujaj glass, Lantern flame), the rule fades from the theme's
+   primary, and the page buttons are its raised material. Cards are the shared .video-card. */
+
+.hr-stack{display:flex;flex-direction:column;gap:clamp(22px,2.6vw,36px);margin-block:var(--fanous-spacing-sm) var(--fanous-spacing-xl)}
+.hr{position:relative;min-width:0}
+
+/* Heading row: badge, title, a rule that fades from the theme's primary, "See all" */
+.hr-head{display:flex;align-items:center;gap:12px;margin-block-end:10px;min-width:0}
+.hr-badge{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:var(--r-md,10px);
+  background:var(--m-primary,var(--fanous-color-primary));color:var(--fanous-color-on-primary);box-shadow:var(--m-primary-edge,none)}
+.hr-badge svg{width:18px;height:18px}
+.hr-title{margin:0;min-width:0;font-size:20px;font-weight:700;line-height:1.3;color:var(--fanous-color-text-primary)}
+.hr-title-text{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html[lang=ar] .hr-title{line-height:1.6}
+.hr-rule{flex:1 1 24px;min-width:24px;height:1px;background:linear-gradient(var(--to-end,to right),color-mix(in srgb,var(--fanous-color-primary) 55%,transparent),transparent 85%)}
+.hr-all{flex:none;display:inline-flex;align-items:center;gap:2px;height:32px;padding-inline:12px 8px;border-radius:var(--r-pill,999px);
+  font-size:14px;font-weight:600;white-space:nowrap;color:var(--fanous-color-link);
+  background:color-mix(in srgb,var(--fanous-color-primary) 9%,transparent);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--fanous-color-primary) 32%,transparent);
+  transition:background-color .15s,box-shadow .15s}
+.hr-all svg{width:16px;height:16px;transition:transform .2s}
+[dir=rtl] .hr-all svg{transform:scaleX(-1)}
+@media(hover:hover){
+  .hr-all:hover{background:var(--m-hover,color-mix(in srgb,var(--fanous-color-primary) 16%,transparent));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--fanous-color-primary) 55%,transparent)}
+  .hr-all:hover svg{transform:translateX(2px)}
+  [dir=rtl] .hr-all:hover svg{transform:scaleX(-1) translateX(2px)}
+}
+.hr-all:focus-visible,.hr-nav:focus-visible{outline:2px solid var(--fanous-color-focus-ring);outline-offset:2px}
+
+/* The rail: one row that scrolls sideways and snaps to a card. About four and a third cards on a wide
+   screen, so the next one peeks in and says there is more. */
+.hr-track{position:relative}
+.hr-list{list-style:none;margin:0;padding:8px 2px 12px;display:grid;grid-auto-flow:column;
+  grid-auto-columns:clamp(232px,calc((100% - 4 * 16px) / 4.3),340px);gap:16px;
+  overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scroll-padding-inline:2px;overscroll-behavior-x:contain;scrollbar-width:none}
+.hr-list::-webkit-scrollbar{display:none}
+.hr-list>li{min-width:0;scroll-snap-align:start}
+/* The edge the rail can still scroll to fades out (a mask reads only alpha: currentColor is the opaque stop) */
+.hr-track[data-more-end] .hr-list{-webkit-mask-image:linear-gradient(var(--to-end,to right),currentColor calc(100% - 56px),transparent);mask-image:linear-gradient(var(--to-end,to right),currentColor calc(100% - 56px),transparent)}
+.hr-track[data-more-start] .hr-list{-webkit-mask-image:linear-gradient(var(--to-end,to right),transparent,currentColor 56px);mask-image:linear-gradient(var(--to-end,to right),transparent,currentColor 56px)}
+.hr-track[data-more-start][data-more-end] .hr-list{-webkit-mask-image:linear-gradient(var(--to-end,to right),transparent,currentColor 56px,currentColor calc(100% - 56px),transparent);mask-image:linear-gradient(var(--to-end,to right),transparent,currentColor 56px,currentColor calc(100% - 56px),transparent)}
+
+/* Page buttons (pointer devices): the theme's raised material, centred on the thumbnails */
+.hr-nav{position:absolute;z-index:2;inset-block-start:calc(8px + 8px + 96px);transform:translateY(-50%);
+  display:grid;place-items:center;width:42px;height:42px;border:0;border-radius:50%;cursor:pointer;
+  color:var(--fanous-color-text-primary);background:var(--m-raised,var(--fanous-color-surface-raised));
+  box-shadow:var(--m-raised-edge,none);-webkit-backdrop-filter:var(--m-blur,none);backdrop-filter:var(--m-blur,none);
+  transition:opacity .2s,transform .2s}
+.hr-nav svg{width:22px;height:22px}
+[dir=rtl] .hr-nav svg{transform:scaleX(-1)}
+.hr-nav[data-side=start]{inset-inline-start:-10px}
+.hr-nav[data-side=end]{inset-inline-end:-10px}
+.hr-nav:disabled{opacity:0;pointer-events:none}
+@media(hover:hover){.hr-nav:hover{transform:translateY(-50%) scale(1.07)}}
+
+/* Phones and touch: swipe, with the next card peeking in; no buttons */
+@media(hover:none),(max-width:639px){.hr-nav{display:none}}
+@media(max-width:639px){
+  .hr-list{grid-auto-columns:80%;margin-inline:-16px;padding-inline:16px;scroll-padding-inline:16px}
+  .hr-track[data-more-end] .hr-list,.hr-track[data-more-start] .hr-list,.hr-track[data-more-start][data-more-end] .hr-list{-webkit-mask-image:none;mask-image:none}
+  /* A long category name wraps to a second line instead of losing its end */
+  .hr-title{font-size:18px}
+  .hr-title-text{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  .hr-rule{display:none}
+  .hr-all{margin-inline-start:auto}
+}
+@media(prefers-reduced-motion:reduce){.hr-all,.hr-all svg,.hr-nav{transition:none}}
+
+/* Your library (components/home/LibraryRow.tsx): Continue watching, Watch later and Liked videos as
+   playlist-style cards under a rail heading. The row is a container, so its own width decides:
+   - three cards share the row once it is 760px wide; narrower, they swipe (two and a peek, then one
+     and a peek), like the rails on phones, never three cramped cards;
+   - one or two cards share the row from 560px; under that, two swipe and one takes the whole width;
+   - a card whose cell is at least 520px wide lays its cover beside the text, so one card on its own,
+     or two on a wide screen, fill the row at a larger size instead of a huge 16:9 cover; the text is
+     centred beside the cover, which sets the card's height. */
+.hlib{container-type:inline-size;min-width:0;margin-block:var(--fanous-spacing-sm) var(--fanous-spacing-lg)}
+.hlib-list{list-style:none;margin:0;padding:8px 2px 4px;display:grid;gap:16px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.hlib-list[data-count="2"]{grid-template-columns:repeat(2,minmax(0,1fr))}
+.hlib-list[data-count="1"]{grid-template-columns:minmax(0,1fr)}
+.hlib-list>li{min-width:0;container-type:inline-size}
+@container (max-width:759px){
+  .hlib-list[data-count="3"]{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:44%;overflow-x:auto;overflow-y:hidden;
+    scroll-snap-type:x mandatory;overscroll-behavior-x:contain;scrollbar-width:none;margin-inline:-16px;padding-inline:16px;scroll-padding-inline:16px}
+  .hlib-list[data-count="3"]>li{scroll-snap-align:start}
+}
+@container (max-width:559px){
+  .hlib-list[data-count="3"],.hlib-list[data-count="2"]{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:80%;overflow-x:auto;overflow-y:hidden;
+    scroll-snap-type:x mandatory;overscroll-behavior-x:contain;scrollbar-width:none;margin-inline:-16px;padding-inline:16px;scroll-padding-inline:16px}
+  .hlib-list[data-count="2"]>li{scroll-snap-align:start}
+}
+.hlib-list::-webkit-scrollbar{display:none}
+/* A wide cell: the cover beside the text (the frame's own rules are beaten by specificity, see playlist-card.css) */
+@container (min-width:520px){
+  /* Top-aligned: the action over the cover sits at the frame's fixed offset from the card's top */
+  .hlib-list .plc .plc-link{flex-direction:row;align-items:flex-start}
+  .hlib-list .plc .plc-link .plc-stack.plc-stack{flex:0 0 clamp(240px,46%,440px);padding-block-end:var(--plc-pad)}
+  .hlib-list .plc .plc-link .plc-body.plc-body{flex:1 1 auto;align-self:center;padding-block:16px;padding-inline:12px 24px;gap:8px}
+  .hlib-list .plc-title{font-size:22px}
+  .hlib-list .plc-meta{font-size:15px}
+}
+/* "Up next": the list's next two videos, on a card that has the row to itself, so a lone card shows
+   more of its list rather than only a bigger cover. Titles wrap to two lines; two cards side by side
+   leave it out (their text column is too narrow, and the list would outgrow the cover). */
+.hlib-next{display:none}
+@container (min-width:760px){
+  .hlib-next{display:block;margin-block-start:6px;padding-block-start:10px;border-block-start:1px solid color-mix(in srgb,var(--fanous-color-text-primary) 12%,transparent)}
+  .hlib-next-h{margin:0 0 8px;font-size:13px;font-weight:600;line-height:1.4;color:var(--fanous-color-text-secondary)}
+  .hlib-next ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+  .hlib-next li{display:flex;align-items:center;gap:12px;min-width:0}
+  .hlib-next li:nth-child(n+3){display:none}
+  .hlib-next-thumb{flex:none;inline-size:80px;border-radius:var(--r-sm,6px);overflow:hidden}
+  .hlib-next-text{display:flex;flex-direction:column;min-width:0}
+  .hlib-next-title{font-size:14px;font-weight:600;line-height:1.45;color:var(--fanous-color-text-primary);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .hlib-next-detail{font-size:12px;line-height:1.45;color:var(--fanous-color-text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  html[lang=ar] .hlib-next-title,html[lang=ar] .hlib-next-detail{line-height:1.7}
+  .hlib-next-title:dir(rtl),.hlib-next-title:lang(ar){line-height:1.65}
+}
+/* Narrow cells (three across on a tablet): a compact action pill and count badge, so they stay clear
+   of the cover's art; the pill is still a 24px target (WCAG 2.2 target size) in every theme's font */
+@container (max-width:279px){
+  .hlib-list .plc-action>a{min-block-size:24px;padding:3px 10px;font-size:11px;gap:4px}
+  .hlib-list .plc-action>a svg{width:12px;height:12px}
+  .hlib-list .plc-badge{padding:2px 6px;font-size:11px;inset-block-end:6px;inset-inline-end:6px}
+  .hlib-list .plc-cover[data-progress] .plc-badge{inset-block-end:10px}
+}

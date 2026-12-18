@@ -18,15 +18,29 @@
 
 export const CSP_REPORT_PATH = '/api/security/csp-report';
 
+/**
+ * Self-hosted live edges (api-videos LIVE_PUBLIC_HOST per environment): live
+ * HLS playlists/segments, recordings and the /time clock for QoE latency.
+ */
+export const LIVE_EDGE_ORIGINS = ['https://live.alummahnow.net', 'https://live.stage.alummahnow.net', 'https://live.qa.alummahnow.net'] as const;
+
 export interface CspEnv {
   apiUrl?: string;
   websocketUrl?: string;
   bunnyPullZone?: string;
+  /** This environment's R2 media host (MEDIA_PUBLIC_HOST, e.g. the local stack's media.local-stack.test) */
+  mediaHost?: string;
   authUrl?: string;
 }
 
 export interface CspOptions {
   isDevelopment: boolean;
+  /**
+   * The page itself is served over plain http (the local E2E stack on localhost). Deployed sites
+   * are https only. WebKit upgrades even localhost subresources to https under
+   * upgrade-insecure-requests, so the directive is left out for such a page.
+   */
+  insecureOrigin?: boolean;
   nonce?: string;
   env?: CspEnv;
   /**
@@ -47,9 +61,15 @@ function origin(url: string | undefined): string {
 
 function websocketOrigins(url: string | undefined): string[] {
   if (!url) return [];
-  const match = url.match(/^(?:wss?|https?):\/\/([^/]+)/);
+  const match = url.match(/^(wss?|https?):\/\/([^/]+)/);
   if (!match) return [];
-  return [`https://${match[1]}`, `wss://${match[1]}`];
+  const [, scheme, host] = match;
+  // A plain ws:// (or http://) server on this machine (the local E2E stack) is allowed as configured;
+  // every other host only over TLS
+  if ((scheme === 'ws' || scheme === 'http') && /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)) {
+    return [`http://${host}`, `ws://${host}`];
+  }
+  return [`https://${host}`, `wss://${host}`];
 }
 
 /** Generate a base64 nonce with 128 bits of entropy. */
@@ -63,23 +83,34 @@ export function generateNonce(): string {
   return btoa(binary);
 }
 
-export function buildContentSecurityPolicy({ isDevelopment, nonce, env = {}, frameAncestors = "'none'" }: CspOptions): string {
+/** R2 media hosts (docs/media-delivery/RUNBOOK.md); fixed per env, so listed rather than read from config. */
+const MEDIA_HOSTS = ['https://media.alummahnow.net', 'https://media.stage.alummahnow.net', 'https://media.qa.alummahnow.net'];
+
+export function buildContentSecurityPolicy({ isDevelopment, insecureOrigin = false, nonce, env = {}, frameAncestors = "'none'" }: CspOptions): string {
   const apiOrigin = origin(env.apiUrl);
   const authOrigin = origin(env.authUrl);
   const bunny = env.bunnyPullZone ? `https://${env.bunnyPullZone.replace(/^https?:\/\//, '')}` : '';
+  const mediaHosts = Array.from(new Set([...MEDIA_HOSTS, ...(env.mediaHost ? [`https://${env.mediaHost.replace(/^https?:\/\//, '').replace(/\/.*$/, '')}`] : [])]));
 
   const connectSrc = [
     "'self'",
     'https://*.b-cdn.net',
+    // R2 + Cloudflare CDN renditions beside Bunny (epic #687): HLS playlists and segments
+    ...mediaHosts,
     bunny,
     apiOrigin,
     authOrigin,
+    ...LIVE_EDGE_ORIGINS,
+    // Caption tracks of an owner-only video, fetched with the viewer's token and handed to the
+    // player as blob URLs, which video.js loads over XHR (hooks/useVideoSubtitles.ts)
+    'blob:',
     ...(isDevelopment
       ? ['http://127.0.0.1:*', 'http://localhost:*', 'ws://localhost:*', 'wss://localhost:*', 'ws://127.0.0.1:*']
       : websocketOrigins(env.websocketUrl)),
   ].filter(Boolean);
 
-  const scriptHosts = ['https://vjs.zencdn.net', 'https://assets.mediadelivery.net'];
+  // challenges.cloudflare.com: Turnstile (lib/turnstile, docs/features/bot-protection.md)
+  const scriptHosts = ['https://vjs.zencdn.net', 'https://challenges.cloudflare.com'];
   const scriptSrc = isDevelopment
     ? ["'self'", "'unsafe-eval'", "'unsafe-inline'", ...scriptHosts]
     : nonce
@@ -91,12 +122,12 @@ export function buildContentSecurityPolicy({ isDevelopment, nonce, env = {}, fra
     `script-src ${scriptSrc.join(' ')}`,
     // Inline event-handler attributes are never needed: React attaches handlers via addEventListener.
     "script-src-attr 'none'",
-    "style-src 'self' 'unsafe-inline' https://vjs.zencdn.net https://cdnjs.cloudflare.com",
-    "media-src 'self' https://cdn.bunny.net https://bunny-cdn.b-cdn.net https://*.b-cdn.net blob:",
+    "style-src 'self' 'unsafe-inline' https://vjs.zencdn.net",
+    `media-src 'self' https://cdn.bunny.net https://bunny-cdn.b-cdn.net https://*.b-cdn.net ${mediaHosts.join(' ')} ${LIVE_EDGE_ORIGINS.join(' ')} blob:`,
     `connect-src ${Array.from(new Set(connectSrc)).join(' ')}`,
     "img-src 'self' data: https: blob:",
-    "font-src 'self' data: https://cdnjs.cloudflare.com",
-    "frame-src 'self' https://iframe.mediadelivery.net",
+    "font-src 'self' data:",
+    "frame-src 'self' https://iframe.mediadelivery.net https://challenges.cloudflare.com",
     "worker-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",
@@ -105,7 +136,7 @@ export function buildContentSecurityPolicy({ isDevelopment, nonce, env = {}, fra
     `report-uri ${CSP_REPORT_PATH}`,
   ];
 
-  if (!isDevelopment) policy.push('upgrade-insecure-requests');
+  if (!isDevelopment && !insecureOrigin) policy.push('upgrade-insecure-requests');
   return policy.join('; ');
 }
 

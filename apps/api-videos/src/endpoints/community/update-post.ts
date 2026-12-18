@@ -1,22 +1,70 @@
+import { sanitizePostContent } from '../../lib/post-content';
+import { withPostViews } from '../../lib/post-views';
+import R2Repository, { rethrowBusy } from '../../lib/r2Repo';
 import { z } from 'zod';
 import {
   CommunityPost,
+  PostStatus,
   PostVisibility,
   UpdateCommunityPostRequest,
 } from '@al-ummah/shared-types';
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { validateUpdatePost } from '../../validation/community-posts';
+import { withPostCounts } from '../../lib/post-counters';
 import { logger } from '../../lib/logger';
 import Queue, { MessageType } from '../../lib/queue';
 import { scanInBackground, communityPostScanText } from '../../lib/moderation-scan';
+import { goLive, markScheduled } from '../../lib/scheduled-posts';
+import { postScheduleProblem } from '../../lib/post-schedule';
+import { checkPostScheduleAllowed } from '../../lib/studioLimits';
+import { can, parsePostFields, type PostV2Fields } from '@al-ummah/shared-types';
+import { roleOnChannel } from '../../lib/channelAccess';
+import { platformMediaHost, postFieldsMessage } from '../../lib/post-v2';
+
+const mediaSchema = z.object({
+  url: z.string().max(2048),
+  alt: z.string().max(300).nullable().optional(),
+  width: z.number().nullable().optional(),
+  height: z.number().nullable().optional(),
+});
+
+/** The PostV2 fields an edit may send (replaced whole); checked by parsePostFields for the post's kind. */
+const V2_KEYS = ['locale', 'translationKey', 'slug', 'title', 'article', 'slides', 'link'] as const;
 
 const updatePostSchema = z.object({
   content: z.string().max(5000).optional(),
   visibility: z.nativeEnum(PostVisibility).optional(),
   commentsEnabled: z.boolean().optional(),
+  /** A scheduled post only: its new time, 5 minutes to a year ahead */
   scheduledAt: z.string().datetime().optional(),
+  /** A scheduled post only: publish it now (Story 29.4) */
+  publishNow: z.literal(true).optional(),
   pinned: z.boolean().optional(),
+  locale: z.enum(['en', 'ar']).optional(),
+  translationKey: z.string().max(64).optional(),
+  slug: z.string().max(120).optional(),
+  title: z.string().max(200).optional(),
+  article: z.object({
+    title: z.string().max(200),
+    excerpt: z.string().max(300).nullable().optional(),
+    body: z.string().max(100_000),
+    cover: mediaSchema.nullable().optional(),
+  }).optional(),
+  slides: z.array(z.object({
+    id: z.string().max(40).optional(),
+    image: mediaSchema,
+    heading: z.string().max(140).nullable().optional(),
+    body: z.string().max(400).nullable().optional(),
+    position: z.enum(['top', 'middle', 'bottom']).optional(),
+  })).max(40).optional(),
+  link: z.object({
+    url: z.string().max(2048),
+    title: z.string().max(200).nullable().optional(),
+    siteName: z.string().max(80).nullable().optional(),
+    description: z.string().max(300).nullable().optional(),
+    image: mediaSchema.nullable().optional(),
+  }).optional(),
 });
 
 export class UpdateCommunityPost extends AuthenticatedRoute {
@@ -29,7 +77,7 @@ export class UpdateCommunityPost extends AuthenticatedRoute {
         postId: z.string().describe('Post ID to update'),
       }),
       headers: z.object({
-        channelId: z.string().describe('Actor channel ID (must own the post)'),
+        channelId: z.string().describe('Actor channel ID (the channel, as its owner or a member with post.manage)'),
       }),
       body: {
         content: {
@@ -52,12 +100,21 @@ export class UpdateCommunityPost extends AuthenticatedRoute {
         },
       },
       400: {
-        description: 'Invalid request',
+        description: 'Invalid request (code not_scheduled: scheduledAt or publishNow on a post that is not scheduled; schedule_too_soon / schedule_too_far)',
         content: {
           'application/json': {
             schema: z.object({
               error: z.string(),
+              code: z.string().optional(),
             }),
+          },
+        },
+      },
+      402: {
+        description: 'The plan does not include scheduled posts (posts.scheduled)',
+        content: {
+          'application/json': {
+            schema: z.object({ success: z.literal(false), error: z.literal('upgrade_required'), entitlement: z.string(), message: z.string() }),
           },
         },
       },
@@ -96,9 +153,9 @@ export class UpdateCommunityPost extends AuthenticatedRoute {
       return c.json({ error: 'Request body is required' }, 400);
     }
 
-    // Verify user owns the channel they're trying to update from
-    if (userChannelId !== postChannelId) {
-      return c.json({ error: 'You can only update posts from your own channel' }, 403);
+    // The owner, or a member whose channel role grants post.manage (admin, editor); never a site role
+    if (!can(await roleOnChannel(c.env as never, postChannelId, userId).catch(() => null), 'post.manage')) {
+      return c.json({ error: 'You may not edit posts on this channel' }, 403);
     }
 
     const auth = this.getAuth(c);
@@ -125,27 +182,87 @@ export class UpdateCommunityPost extends AuthenticatedRoute {
         return c.json({ error: validation.error }, 400);
       }
 
-      // Update allowed fields
-      if (body.content !== undefined) {
-        post.content = body.content;
-      }
-      if (body.visibility !== undefined) {
-        post.visibility = body.visibility;
-      }
-      if (body.commentsEnabled !== undefined) {
-        post.commentsEnabled = body.commentsEnabled;
+      // Scheduling (Story 29.4): a scheduled post can move to another time or go live now; a
+      // published post cannot be scheduled again
+      if (body.publishNow && body.scheduledAt !== undefined) {
+        return c.json({ error: 'Send either scheduledAt or publishNow', code: 'invalid_schedule' }, 400);
       }
       if (body.scheduledAt !== undefined) {
-        post.scheduledAt = body.scheduledAt;
-      }
-      if (body.pinned !== undefined) {
-        post.pinned = body.pinned;
+        const problem = postScheduleProblem(body.scheduledAt);
+        if (problem) return c.json({ error: problem.message, code: problem.code, field: 'scheduledAt' }, 400);
+        const refusal = await checkPostScheduleAllowed(c.env, { userId, channelId: postChannelId });
+        if (refusal) return c.json(refusal, 402);
       }
 
-      post.updatedAt = new Date().toISOString();
+      // Apply the allowed fields to the fresh post with a conditional write
+      // (SCALABILITY-AUDIT AV-9): a concurrent comment, like or poll count is
+      // kept, and a post deleted meanwhile is not brought back
+      // PostV2 edits: the post's kind decides which fields count; unsent ones keep their value.
+      let v2: PostV2Fields | null = null;
+      if (V2_KEYS.some((k) => body[k] !== undefined)) {
+        const merged: Record<string, unknown> = {
+          locale: body.locale ?? post.locale,
+          translationKey: body.translationKey ?? post.translationKey,
+          slug: body.slug ?? post.slug,
+          title: body.title ?? post.title,
+          article: body.article ?? post.article,
+          slides: body.slides ?? post.slides,
+          link: body.link ?? post.link,
+        };
+        const parsed = parsePostFields(post.type, merged, { mediaHost: platformMediaHost(c.env) });
+        if ('error' in parsed) {
+          return c.json({ error: postFieldsMessage(parsed), code: parsed.error, field: parsed.field }, 400);
+        }
+        v2 = parsed.value;
+      }
 
-      // Save updated post
-      await c.env.community_posts.put(postKey, JSON.stringify(post));
+      if (post.designedCard) return c.json({ error: 'Generated cards cannot be edited', code: 'immutable_card' }, 409);
+
+      const { data: saved, rejected } = await new R2Repository<CommunityPost>(c.env.community_posts).updateObjectOrReject<'deleted' | 'not_scheduled'>(postKey, (fresh) => {
+        if (fresh.status === PostStatus.DELETED) return { reject: 'deleted' };
+        if ((body.scheduledAt !== undefined || body.publishNow) && fresh.status !== PostStatus.SCHEDULED) return { reject: 'not_scheduled' };
+        if (body.content !== undefined) {
+          fresh.content = sanitizePostContent(body.content);
+        }
+        if (body.visibility !== undefined) {
+          fresh.visibility = body.visibility;
+        }
+        if (body.commentsEnabled !== undefined) {
+          fresh.commentsEnabled = body.commentsEnabled;
+        }
+        if (body.scheduledAt !== undefined) {
+          fresh.scheduledAt = body.scheduledAt;
+        }
+        if (body.pinned !== undefined) {
+          fresh.pinned = body.pinned;
+        }
+        if (v2) {
+          // The www address and the CMS key are not the author's to change.
+          const keep = fresh.article ? { url: fresh.article.url, externalId: fresh.article.externalId } : {};
+          Object.assign(fresh, v2);
+          if (fresh.article) Object.assign(fresh.article, Object.fromEntries(Object.entries(keep).filter(([, v]) => v !== undefined)));
+        }
+        fresh.updatedAt = new Date().toISOString();
+        return true;
+      });
+      if (rejected === 'not_scheduled') {
+        return c.json({ error: 'Only a scheduled post can be rescheduled or published now', code: 'not_scheduled' }, 400);
+      }
+      if (!saved || rejected) {
+        return c.json({ error: 'Post not found' }, 404);
+      }
+      Object.assign(post, saved);
+      // Publish now: the same step as the scheduled-posts cron (index, CommunityPostCreated → subscribers
+      // notified); its marker is dropped when it comes due
+      if (body.publishNow) {
+        const nowIso = new Date().toISOString();
+        const live = await goLive(c.env as never, postChannelId, postId, null, nowIso, nowIso, { userId, channelId: userChannelId });
+        if (live) Object.assign(post, live);
+      }
+      // Rescheduled: a marker for the new time (the old one is dropped when it comes due; #1218)
+      if (body.scheduledAt !== undefined && saved.status === PostStatus.SCHEDULED && saved.scheduledAt) {
+        await markScheduled(c.env.community_posts, postChannelId, postId, saved.scheduledAt);
+      }
 
       // Send queue event
       const queue = new Queue(c.env.queue);
@@ -160,12 +277,16 @@ export class UpdateCommunityPost extends AuthenticatedRoute {
         timestamp: post.updatedAt,
       });
 
-      if (body.content !== undefined) {
+      if (body.content !== undefined || v2) {
         scanInBackground(c, { surface: 'community_post', event: 'edit', subjectId: postId, authorId: userId, channelId: postChannelId, text: communityPostScanText(post) });
       }
 
+      // Like / vote totals live in D1 (the document's may be stale)
+      await withPostCounts(c.env.NOTIFICATIONS_DB, [post]);
+      await withPostViews(c.env.NOTIFICATIONS_DB, [post]);
       return c.json({ success: true, post });
     } catch (error) {
+      rethrowBusy(error);
       logger.error('Error updating community post:', error);
       return c.json({ error: 'Failed to update post' }, 500);
     }

@@ -1,16 +1,19 @@
 'use client';
 
 import React from 'react';
-import Link from 'next/link';
+import Link from '@/components/common/AppLink';
 import Image from 'next/image';
 import { BadgeCheck } from 'lucide-react';
 import { getLocalizedValue } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
 import { resolveUrl } from '@/lib/utility';
-import { formatViewerCount } from '@/lib/utils/number-format';
 import type { ChannelSummary } from '@/components/ChannelSections/sectionData';
 import { channelPath } from '@/lib/channel-url';
+import { formatSubscribers, formatVideoCount } from '@/lib/format/videoMeta';
 
+import { MetaSep } from '@/components/ui/MetaSep';
+import { avatarInitial } from '@/lib/avatar-initial';
+import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
 interface ChannelTileProps {
   channel: ChannelSummary;
   /** 'card' for grids, 'compact' for horizontal section rows */
@@ -23,20 +26,17 @@ interface ChannelTileProps {
  * Direction-aware (LTR/RTL) via the current locale; uses logical spacing only.
  */
 export function ChannelTile({ channel, variant = 'card', className = '' }: ChannelTileProps) {
-  const { t, lang, locale, dir, isRTL } = useLanguage();
+  const { t, lang, locale, dir } = useLanguage();
+  // A channel the viewer blocked is not listed (wiki AUN-VIEWER-BLOCKS)
+  const { isChannelBlocked } = useViewerBlocks();
 
   const name = getLocalizedValue(channel.nameLocalized, channel.name, lang) || channel.name;
   const description = getLocalizedValue(channel.descriptionLocalized, channel.description, lang);
-  const numberLocale = isRTL ? 'ar-SA' : 'en-US';
-  const subscribers = t.discovery.subscribersCount.replace(
-    '{count}',
-    formatViewerCount(channel.subscribersCount || 0, 'compact', numberLocale)
-  );
-  const videos = t.discovery.videosCount.replace(
-    '{count}',
-    formatViewerCount(channel.videosCount || 0, 'compact', numberLocale)
-  );
+  // The same words as the channel header ("No subscribers", «لا يوجد مشتركون», Arabic plurals)
+  const subscribers = formatSubscribers(channel.subscribersCount || 0, lang);
+  const videos = formatVideoCount(channel.videosCount, lang, { compact: true });
   const avatarSize = variant === 'compact' ? 'w-20 h-20' : 'w-24 h-24';
+  if (isChannelBlocked(channel.id)) return null;
 
   return (
     <Link
@@ -56,22 +56,26 @@ export function ChannelTile({ channel, variant = 'card', className = '' }: Chann
           />
         ) : (
           <span className="text-2xl font-semibold text-gray-600 dark:text-gray-300" aria-hidden="true">
-            {name.charAt(0).toUpperCase()}
+            {avatarInitial(name, channel.handle)}
           </span>
         )}
       </div>
 
-      <div className="min-w-0 w-full">
+      <div className="@container min-w-0 w-full">
         <h3 className="flex items-center justify-center gap-1 font-semibold text-gray-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400">
-          <span className="truncate">{name}</span>
+          {/* Up to two balanced lines before the ellipsis ("Al-Fajr / Reminders…", not "Al-Fajr Remind…").
+              dir=auto: a Latin name on an Arabic page still wraps and ends at its own end */}
+          <span dir="auto" className="line-clamp-2 min-w-0 break-normal [overflow-wrap:break-word] [text-wrap:balance]">{name}</span>
           {channel.isVerified && (
             <BadgeCheck className="w-4 h-4 shrink-0 text-blue-500" aria-label={t.discovery.verified} />
           )}
         </h3>
-        <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
-          <span>{subscribers}</span>
-          <span aria-hidden="true" className="mx-1">•</span>
-          <span>{videos}</span>
+        {/* One line with the dot when the tile is wide enough; a narrow tile (phone) stacks the two
+            parts with no dot, so a separator never hangs at the end of a line (#1669 audit) */}
+        <p className="flex flex-col items-center justify-center gap-x-1 text-xs text-gray-600 dark:text-gray-400 mt-1 @[12rem]:flex-row">
+          <span className="whitespace-nowrap">{subscribers}</span>
+          <span className="hidden @[12rem]:contents"><MetaSep lang={lang} gap="0.25rem" /></span>
+          <span className="whitespace-nowrap">{videos}</span>
         </p>
         {variant === 'card' && description && (
           <p className="text-sm text-gray-600 dark:text-gray-400 line-clamp-2 mt-2">{description}</p>
@@ -95,7 +99,7 @@ interface ChannelTileGridProps {
  */
 export function ChannelTileGrid({ channels, renderActions }: ChannelTileGridProps) {
   return (
-    <div className="grid gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+    <div className="grid gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5" data-testid="channel-tile-grid">
       {channels.map((channel) => {
         const actions = renderActions?.(channel);
         return actions ? (

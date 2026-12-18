@@ -7,6 +7,7 @@
     "dev": "wrangler dev --inspector-port 9235 --test-scheduled",
     "deploy": "wrangler deploy",
     "type-check": "tsc --noEmit",
+    "test": "tsx --conditions=import --test test/*.test.ts",
     "lint": "eslint src --ext .ts",
     "lint:fix": "eslint src --ext .ts --fix",
     "deploy:qa": "wrangler deploy --config wrangler.qa.jsonc"
@@ -16,12 +17,12 @@
     "@al-ummah/logger": "workspace:*"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.20241127.0",
+    "@cloudflare/workers-types": "^5.20261209.1",
     "@eslint/js": "^9.39.1",
     "@types/node": "^20.0.0",
     "eslint": "9.39.1",
     "typescript": "^5.3.3",
-    "typescript-eslint": "^8.46.4",
+    "typescript-eslint": "^8.75.0",
     "wrangler": "^4.108.0"
   }
 }

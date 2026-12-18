@@ -9,10 +9,10 @@ import type { VideoPlayerTranslations } from '../types';
 
 export const AR_TRANSLATIONS: VideoPlayerTranslations = {
   player: {
-    loading: 'جاري تحميل مشغل الفيديو...',
-    ready: 'تم تحميل مشغل الفيديو وهو جاهز',
+    loading: 'جاري تحميل مشغّل المرئيات...',
+    ready: 'تم تحميل مشغّل المرئيات وهو جاهز',
     buffering: 'جاري التحميل...',
-    error: 'خطأ في تحميل الفيديو',
+    error: 'خطأ في تحميل المرئي',
   },
 
   gestures: {
@@ -21,29 +21,29 @@ export const AR_TRANSLATIONS: VideoPlayerTranslations = {
   },
 
   accessibility: {
-    videoPlayer: 'مشغل الفيديو',
-    playButton: 'تشغيل الفيديو',
-    pauseButton: 'إيقاف الفيديو مؤقتاً',
+    videoPlayer: 'مشغّل المرئيات',
+    playButton: 'تشغيل المرئي',
+    pauseButton: 'إيقاف المرئي مؤقتًا',
     muteButton: 'كتم الصوت',
     unmuteButton: 'إلغاء كتم الصوت',
     fullscreenButton: 'وضع ملء الشاشة',
     exitFullscreenButton: 'الخروج من ملء الشاشة',
     volumeSlider: 'التحكم بالصوت',
-    progressBar: 'تقدم الفيديو',
-    seekSlider: 'البحث في الفيديو',
+    progressBar: 'تقدم المرئي',
+    seekSlider: 'البحث في المرئي',
     currentTime: 'الوقت الحالي',
     duration: 'المدة الإجمالية',
-    qualityButton: 'جودة الفيديو',
+    qualityButton: 'جودة المرئي',
     keyboardHelpButton: 'عرض اختصارات لوحة المفاتيح',
     keyboardHelpButtonTitle: 'اختصارات لوحة المفاتيح (?)',
     announcements: {
       playing: 'يتم التشغيل',
-      paused: 'متوقف مؤقتاً',
+      paused: 'متوقف مؤقتًا',
       muted: 'الصوت مكتوم',
-      volume: 'مستوى الصوت {volume}%',
+      volume: 'مستوى الصوت {volume}٪',
       fullscreenOn: 'وضع ملء الشاشة',
       fullscreenOff: 'خروج من ملء الشاشة',
-      playbackError: 'حدث خطأ في تشغيل الفيديو',
+      playbackError: 'حدث خطأ في تشغيل المرئي',
       buffering: 'جارٍ التحميل...',
       readyToPlay: 'جاهز للتشغيل',
     },
@@ -60,36 +60,36 @@ export const AR_TRANSLATIONS: VideoPlayerTranslations = {
 
     description: {
       network:
-        'تعذر تحميل الفيديو. يرجى التحقق من اتصالك بالإنترنت والمحاولة مرة أخرى.',
+        'تعذر تحميل المرئي. يرجى التحقق من اتصالك بالإنترنت والمحاولة مرة أخرى.',
       format:
-        'تنسيق الفيديو هذا غير مدعوم في متصفحك. حاول استخدام متصفح مختلف أو تحديث المتصفح الحالي.',
+        'تنسيق هذا المرئي غير مدعوم في متصفحك. حاول استخدام متصفح مختلف أو تحديث المتصفح الحالي.',
       playback:
-        'حدث خطأ أثناء تشغيل الفيديو. يرجى محاولة إعادة تحميل الفيديو.',
+        'حدث خطأ أثناء تشغيل المرئي. يرجى محاولة إعادة تحميل المرئي.',
       timeout:
-        'استغرق تحميل الفيديو وقتاً طويلاً. يرجى التحقق من اتصالك والمحاولة مرة أخرى.',
+        'استغرق تحميل المرئي وقتًا طويلًا. يرجى التحقق من اتصالك والمحاولة مرة أخرى.',
       unknown:
-        'حدث خطأ غير متوقع أثناء تشغيل الفيديو. يرجى المحاولة مرة أخرى.',
+        'حدث خطأ غير متوقع أثناء تشغيل المرئي. يرجى المحاولة مرة أخرى.',
     },
 
     retryButton: 'حاول مرة أخرى',
 
     fallbackButton: {
-      network: 'إعادة تحميل الفيديو',
+      network: 'إعادة تحميل المرئي',
       format: 'جرب متصفح مختلف',
-      playback: 'إعادة تحميل الفيديو',
-      timeout: 'إعادة تحميل الفيديو',
+      playback: 'إعادة تحميل المرئي',
+      timeout: 'إعادة تحميل المرئي',
       unknown: 'إعادة تحميل الصفحة',
     },
 
     details: {
       network:
-        'لم يتم تحميل الفيديو بسبب مشكلة في الشبكة. قد يكون السبب:\n\n• ضعف اتصال الإنترنت\n• الخادم غير متاح مؤقتاً\n• ملف الفيديو غير قابل للوصول\n\nحاول تحديث الصفحة أو تحقق من إعدادات الشبكة.',
+        'لم يتم تحميل المرئي بسبب مشكلة في الشبكة. قد يكون السبب:\n\n• ضعف اتصال الإنترنت\n• الخادم غير متاح مؤقتًا\n• ملف المرئي غير قابل للوصول\n\nحاول تحديث الصفحة أو تحقق من إعدادات الشبكة.',
       format:
-        'متصفحك لا يدعم تنسيق الفيديو هذا. الحلول الممكنة:\n\n• استخدم متصفح حديث (Chrome، Firefox، Safari، Edge)\n• حدّث متصفحك الحالي إلى أحدث إصدار\n• جرب إعداد جودة فيديو مختلفة\n\nالتنسيقات المدعومة: MP4 (H.264)، WebM (VP8/VP9)',
+        'متصفحك لا يدعم تنسيق هذا المرئي. الحلول الممكنة:\n\n• استخدم متصفح حديث (Chrome، Firefox، Safari، Edge)\n• حدّث متصفحك الحالي إلى أحدث إصدار\n• جرب إعداد جودة مرئي مختلفة\n\nالتنسيقات المدعومة: MP4 (H.264)، WebM (VP8/VP9)',
       playback:
-        'حدث خطأ أثناء تشغيل الفيديو. قد يكون السبب:\n\n• بيانات الفيديو تالفة\n• انقطاع في التشغيل\n• مشاكل في تسريع الأجهزة\n\nحاول تعطيل تسريع الأجهزة في إعدادات المتصفح.',
+        'حدث خطأ أثناء تشغيل المرئي. قد يكون السبب:\n\n• بيانات المرئي تالفة\n• انقطاع في التشغيل\n• مشاكل في تسريع الأجهزة\n\nحاول تعطيل تسريع الأجهزة في إعدادات المتصفح.',
       timeout:
-        'استغرق تحميل الفيديو وقتاً طويلاً. قد يكون السبب:\n\n• اتصال إنترنت بطيء\n• حجم ملف الفيديو كبير\n• تأخر في استجابة الخادم\n\nجرب استخدام إعداد جودة أقل أو تحقق من سرعة الإنترنت.',
+        'استغرق تحميل المرئي وقتًا طويلًا. قد يكون السبب:\n\n• اتصال إنترنت بطيء\n• حجم ملف المرئي كبير\n• تأخر في استجابة الخادم\n\nجرب استخدام إعداد جودة أقل أو تحقق من سرعة الإنترنت.',
       unknown:
         'حدث خطأ غير متوقع. قد يكون السبب:\n\n• مشكلة مؤقتة في المتصفح\n• ذاكرة التخزين المؤقت تالفة\n• تعارض في إضافات المتصفح\n\nحاول مسح ذاكرة التخزين المؤقت، أو تعطيل الإضافات، أو استخدام متصفح آخر.',
     },
@@ -122,6 +122,39 @@ export const AR_TRANSLATIONS: VideoPlayerTranslations = {
     volume: 'الصوت',
   },
 
+  chrome: {
+    next: 'المرئي التالي',
+    theatre: 'وضع المسرح',
+    exitTheatre: 'الخروج من وضع المسرح',
+    off: 'إيقاف',
+    back: 'رجوع',
+    audioTrack: 'المسار الصوتي',
+    audioKinds: { original: 'الأصلي', dub: 'مدبلج', commentary: 'تعليق', description: 'وصف صوتي' },
+    shortcuts: 'اختصارات لوحة المفاتيح',
+    captionStyle: 'نمط الترجمة',
+    downloadCaptions: 'تنزيل الترجمة',
+    live: 'مباشر',
+    goToLive: 'الانتقال إلى البث المباشر',
+    behind: 'متأخر {time}',
+    upNext: 'التالي',
+    playNow: 'شغّل الآن',
+    watchAgain: 'شاهد مرة أخرى',
+    cancel: 'إلغاء',
+    autoAdvance: 'المرئي التالي بعد {seconds, plural, one {ثانية واحدة} two {ثانيتين} few {# ثوانٍ} many {# ثانية} other {# ثانية}}',
+    playTitle: 'شغّل {title}',
+    closeMiniPlayer: 'إغلاق المشغّل المصغّر',
+    backToVideo: 'العودة إلى المرئي',
+    reportProblem: 'الإبلاغ عن مشكلة',
+    seekValue: '{current} من {total}',
+    tapToUnmute: 'اضغط لتشغيل الصوت',
+    autoplayNext: 'التشغيل التلقائي للتالي',
+    autoplay: 'التشغيل التلقائي',
+    autoplayOn: 'التشغيل التلقائي مفعّل',
+    autoplayOff: 'التشغيل التلقائي متوقف',
+    moreVideos: 'مرئيات أخرى',
+    replayPlaylist: 'إعادة تشغيل القائمة',
+  },
+
   quality: {
     auto: 'تلقائي',
     high: 'عالية',
@@ -133,7 +166,7 @@ export const AR_TRANSLATIONS: VideoPlayerTranslations = {
       '720p': 'عالية الدقة (720p)',
       '480p': 'دقة قياسية (480p)',
       '360p': 'منخفضة (360p)',
-      '240p': 'منخفضة جداً (240p)',
+      '240p': 'منخفضة جدًا (240p)',
     },
   },
 
@@ -162,7 +195,7 @@ export const AR_TRANSLATIONS: VideoPlayerTranslations = {
 
   keyboard: {
     title: 'اختصارات لوحة المفاتيح',
-    description: 'تحكم في مشغل الفيديو باستخدام لوحة المفاتيح',
+    description: 'تحكم في مشغّل المرئيات باستخدام لوحة المفاتيح',
     sections: {
       playback: 'التشغيل',
       seeking: 'التنقل',
@@ -177,7 +210,7 @@ export const AR_TRANSLATIONS: VideoPlayerTranslations = {
         description: 'تشغيل/إيقاف مؤقت',
       },
       rewind5: {
-        keys: '→',
+        keys: '←',
         description: 'الرجوع ٥ ثوانٍ',
       },
       rewind10: {
@@ -185,7 +218,7 @@ export const AR_TRANSLATIONS: VideoPlayerTranslations = {
         description: 'الرجوع ١٠ ثوانٍ',
       },
       forward5: {
-        keys: '←',
+        keys: '→',
         description: 'التقديم ٥ ثوانٍ',
       },
       forward10: {
@@ -240,6 +273,18 @@ export const AR_TRANSLATIONS: VideoPlayerTranslations = {
         keys: 'Esc',
         description: 'إغلاق القوائم والنوافذ',
       },
+      captions: {
+        keys: 'C',
+        description: 'تشغيل الترجمة أو إيقافها',
+      },
+      theatre: {
+        keys: 'T',
+        description: 'وضع المسرح',
+      },
+      next: {
+        keys: 'N',
+        description: 'المرئي التالي',
+      },
     },
     closeButton: 'إغلاق',
   },
@@ -247,16 +292,17 @@ export const AR_TRANSLATIONS: VideoPlayerTranslations = {
   resume: {
     startOverButton: 'البدء من البداية',
     resumingAt: 'الاستئناف من {time}',
+    resumeAtButton: 'المتابعة من {time}',
   },
 
   pluralization: {
     videos: {
-      zero: 'لا توجد مقاطع فيديو',
-      one: 'مقطع فيديو واحد',
-      two: 'مقطعا فيديو',
-      few: '{{count}} مقاطع فيديو',
-      many: '{{count}} مقطع فيديو',
-      other: '{{count}} مقطع فيديو',
+      zero: 'لا توجد مرئيات',
+      one: 'مرئي واحد',
+      two: 'مرئيان',
+      few: '{{count}} مرئيات',
+      many: '{{count}} مرئيًا',
+      other: '{{count}} مرئي',
     },
     comments: {
       zero: 'لا توجد تعليقات',

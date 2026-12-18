@@ -1,52 +1,51 @@
 import { setTokens } from "@/lib/auth"
 import { type NextRequest, NextResponse } from "next/server"
 import { getClient } from "@/lib/actions";
-import { getProfileCreationPath } from "@/lib/profile-helpers";
 import { User } from "@/interfaces";
 import { logger } from '@/lib/logger-server';
 import { isLocaleSupported } from '@/lib/i18n/utils';
 import { DEFAULT_LOCALE } from '@/lib/i18n/locales';
 import { cookies as getCookies } from "next/headers";
 import {
-  RETURN_COOKIE,
-  SILENT_COOKIE,
   callbackErrorDestination,
+  profileCreateDestination,
   sameOriginUrl,
   successDestination,
 } from '@/lib/auth/silent-sign-in';
-import { CLEAR_STATE_COOKIE, STATE_COOKIE, stateMatches } from '@/lib/auth/oauth-state';
+import { diagnoseMissingAttempt, readOAuthAttempt } from '@/lib/auth/oauth-state';
+import { refusedCallback } from '@/lib/auth/callback-refusal';
+import { rootLocale } from '@/lib/seo/root-locale';
 
-/** The login route's one-shot cookies are spent once the callback ran. */
-async function clearSignInCookies(): Promise<void> {
+/** The attempt cookie lived ten minutes before #2200; longer attempts were refused then. */
+const SLOW_ATTEMPT_SECONDS = 600;
+
+function refererHost(referer: string | null): string | null {
+  if (!referer) return null;
   try {
-    const store = await getCookies();
-    store.delete(RETURN_COOKIE);
-    store.delete(SILENT_COOKIE);
-    store.delete(CLEAR_STATE_COOKIE);
+    return new URL(referer).host;
   } catch {
-    // Outside a request context (tests): nothing to clear
+    return null;
   }
 }
-
 
 // Discriminated union type for clearer type safety
 type ValidationResult =
   | { success: true; user?: User }
   | { success: false; error: Error };
 
-async function validate(code: string | null, url: URL): Promise<ValidationResult> {
+async function validate(code: string | null, url: URL, verifier?: string): Promise<ValidationResult> {
   logger.debug("[code]", code)
   logger.debug("[url]", url)
 
   const client = await getClient();
 
   // Must be the exact redirect_uri sent to authorize (#209). login() now sends
-  // the bare callback and keeps the locale in the auth_locale cookie, but an
+  // the bare callback and keeps the locale in the attempt cookie, but an
   // authorize started by an older build carries ?locale= in redirect_uri; the
   // issuer rejects the code when they differ.
   const locale = url.searchParams.get("locale");
   const redirectUri = `${url.origin}/api/callback${locale ? `?locale=${encodeURIComponent(locale)}` : ""}`;
-  const exchanged = await client.exchange(code!, redirectUri);
+  const exchanged = await client.exchange(code!, redirectUri, verifier);
   logger.debug("[exchanged]", exchanged)
   if (exchanged.err == false) {
     // Extract user info from the access token
@@ -85,10 +84,10 @@ async function validate(code: string | null, url: URL): Promise<ValidationResult
             updatedAt: new Date().toISOString(),
           }
         );
-        logger.info("[OAuth Callback] Saved to SessionManager:", user.id);
+        logger.debug("[OAuth Callback] Saved to SessionManager:", user.id);
       }
     } catch (_sessionError) {
-      logger.info("[OAuth Callback] SessionManager not available, using legacy cookies");
+      logger.debug("[OAuth Callback] SessionManager not available, using legacy cookies");
       // Fall back to legacy cookie storage
       await setTokens(exchanged.tokens.access, exchanged.tokens.refresh);
     }
@@ -101,30 +100,73 @@ async function validate(code: string | null, url: URL): Promise<ValidationResult
   return { success: false, error: exchanged.err };
 }
 
+/** Whether this browser already has an active session (a repeated callback after a good one). */
+async function alreadySignedIn(): Promise<boolean> {
+  try {
+    const { SessionManager } = await import("@/lib/auth/session-manager");
+    return !!(await SessionManager.getActiveSession())?.accessToken;
+  } catch {
+    return false;
+  }
+}
+
 export async function GET(req: NextRequest) {
 
   const url = new URL(req.url);
   const code = url.searchParams.get("code");
 
-  // Get locale from query param, validate it, fallback to default
-  const localeParam = url.searchParams.get("locale") ?? req.cookies.get("auth_locale")?.value ?? null;
+  const attempt = readOAuthAttempt(req.cookies, url.searchParams.get("state"), 'sign-in');
+  const localeParam = url.searchParams.get("locale") ?? attempt?.locale;
   const locale = localeParam && isLocaleSupported(localeParam) ? localeParam : DEFAULT_LOCALE;
 
-  // Set by /api/auth/login: where to go back to, and whether this was a
-  // silent attempt (prompt=none from the client probe or an account switch)
-  const returnPath = req.cookies.get(RETURN_COOKIE)?.value ?? null;
-  const silent = req.cookies.get(SILENT_COOKIE)?.value === "1";
-
-  // Only a sign-in this browser started (state = its state cookie) may
-  // continue: otherwise no code exchange and no session change (login CSRF)
-  if (!stateMatches(url.searchParams.get("state"), req.cookies.get(STATE_COOKIE)?.value)) {
+  const returnPath = attempt?.returnPath ?? null;
+  const silent = attempt?.silent ?? false;
+  if (!attempt) {
+    // The same callback a second time (a page that opened it twice: 2026-11-19, the
+    // after-sign-in passkey card's timer + Continue on a slow phone). The first one
+    // already signed this browser in, so there is nothing wrong to show: go on as
+    // signed in. Nothing is exchanged and no session changes, so login CSRF stays out.
+    if (await alreadySignedIn()) {
+      logger.info("[OAuth Callback] Repeated callback, browser already signed in", { hasState: url.searchParams.has("state") });
+      return NextResponse.redirect(sameOriginUrl(successDestination(returnPath, locale), url.origin));
+    }
+    // Why, with no personal data (#2200), and a fresh sign-in instead of a dead end
+    const state = url.searchParams.get("state");
+    const diagnosis = diagnoseMissingAttempt(req.cookies, state);
+    const authError = url.searchParams.get("error");
+    const refusal = refusedCallback({
+      reason: diagnosis.reason,
+      code,
+      authError,
+      // No attempt, so no locale from it: the visitor's saved language, else their browser's
+      locale: url.searchParams.get("locale") || !req.headers ? locale : rootLocale(req),
+      fetchMode: req.headers?.get("sec-fetch-mode") ?? null,
+      userAgent: req.headers?.get("user-agent") ?? null,
+    });
     logger.warn("[OAuth Callback] Refused: state does not match this browser", {
       hasState: url.searchParams.has("state"),
-      silent,
+      reason: diagnosis.reason,
+      outcome: refusal.outcome,
+      attemptCookies: diagnosis.attemptCookies,
+      legacyStateCookie: diagnosis.legacyStateCookie,
+      hasCode: !!code,
+      authError,
+      fetchMode: req.headers?.get("sec-fetch-mode") ?? null,
+      fetchSite: req.headers?.get("sec-fetch-site") ?? null,
+      refererHost: refererHost(req.headers?.get("referer") ?? null),
     });
-    await clearSignInCookies();
-    return NextResponse.redirect(sameOriginUrl(callbackErrorDestination({ error: "state_mismatch", silent, returnPath, locale }), url.origin));
+    const response = NextResponse.redirect(sameOriginUrl(refusal.path, url.origin));
+    response.headers?.set("Cache-Control", "no-store");
+    return response;
   }
+
+  if (typeof attempt.at === "number") {
+    const ageSeconds = Math.floor(Date.now() / 1000) - attempt.at;
+    if (ageSeconds > SLOW_ATTEMPT_SECONDS) logger.info("[OAuth Callback] Slow sign-in attempt", { ageSeconds, silent });
+  }
+
+  const store = await getCookies();
+  for (const cookie of attempt.clear) store.delete(cookie);
 
   // The auth server reports failures (cancelled sign-in, failed password
   // reset, ...) as ?error=...; with no code there is nothing to exchange.
@@ -137,13 +179,11 @@ export async function GET(req: NextRequest) {
       silent,
       description: url.searchParams.get("error_description"),
     });
-    await clearSignInCookies();
     return NextResponse.redirect(sameOriginUrl(callbackErrorDestination({ error: authError, silent, returnPath, locale }), url.origin));
   }
 
-  const result = await validate(code, url);
+  const result = await validate(code, url, attempt.verifier);
   logger.debug("[result]", result)
-  await clearSignInCookies();
 
   if (result.success) {
     // Check if user needs to create profile
@@ -152,17 +192,17 @@ export async function GET(req: NextRequest) {
       try {
         const profileExists = await checkProfileExists(result.user);
         if (!profileExists) {
-          const profilePath = getProfileCreationPath(locale as 'en' | 'ar');
-          logger.info("Redirecting new user to profile creation", profilePath);
-          return NextResponse.redirect(`${url.origin}${profilePath}?session_updated=true`);
+          const profilePath = profileCreateDestination(locale, returnPath);
+          logger.debug("Redirecting new user to profile creation", profilePath);
+          return NextResponse.redirect(sameOriginUrl(profilePath, url.origin));
         }
       } catch (error) {
         logger.error('Error checking profile status:', error);
       }
     }
 
-    // Back to the page the sign-in started from (or the locale's home), with
-    // session_updated so the header reloads the session
+    // Back to the page the sign-in started from (or the locale's home). A full page load: the
+    // header reads the new session on mount, so the URL carries no marker (successDestination)
     return NextResponse.redirect(sameOriginUrl(successDestination(returnPath, locale), url.origin));
   }
   // Error objects serialize to {}, so never answer with the raw error

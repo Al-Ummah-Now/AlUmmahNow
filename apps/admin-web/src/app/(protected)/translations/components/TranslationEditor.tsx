@@ -7,6 +7,7 @@ import { useLanguage } from '@/i18n/I18nProvider';
 import { translateDynamic } from '@/i18n/translate';
 import { ErrorAlert, fieldClass } from '@/components/ui';
 import { logger } from '@/lib/logger-client';
+import { Select } from '@/components/select/Select';
 
 interface TranslationEditorProps {
   availableLocales: string[];
@@ -119,7 +120,7 @@ export function TranslationEditor({ availableLocales }: TranslationEditorProps) 
 
   if (isLoading) {
     return (
-      <div className="bg-surface border border-border rounded-lg p-6" role="status" aria-live="polite">
+      <div data-help-exempt="a loading state: its text says what is loading" className="bg-surface border border-border rounded-lg p-6" role="status" aria-live="polite">
         <div className="flex items-center justify-center py-12">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-accent" aria-hidden="true"></div>
           <span className="ms-3 text-fg-muted">{t('translations.loading')}</span>
@@ -130,7 +131,7 @@ export function TranslationEditor({ availableLocales }: TranslationEditorProps) 
 
   if (isError) {
     return (
-      <div className="bg-surface border border-border rounded-lg p-6">
+      <div data-help-exempt="an error state: its text says what failed" className="bg-surface border border-border rounded-lg p-6">
         <ErrorAlert testId="translations-error">
           <p className="font-medium">{t('translations.loadFailed')}</p>
           <button
@@ -152,7 +153,7 @@ export function TranslationEditor({ availableLocales }: TranslationEditorProps) 
           <label htmlFor={localeId} className="text-fg-muted text-sm">
             {t('translations.language')}
           </label>
-          <select
+          <Select
             id={localeId}
             data-testid="translation-locale"
             value={selectedLocale}
@@ -167,14 +168,14 @@ export function TranslationEditor({ availableLocales }: TranslationEditorProps) 
                 {locale.toUpperCase()} - {translateDynamic(t, 'translations.localeName', locale)}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
 
         <div className="flex flex-col gap-1">
           <label htmlFor={sectionId} className="text-fg-muted text-sm">
             {t('translations.section')}
           </label>
-          <select
+          <Select
             id={sectionId}
             data-testid="translation-section"
             value={activeSection}
@@ -190,7 +191,7 @@ export function TranslationEditor({ availableLocales }: TranslationEditorProps) 
                 {section}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
 
         <div className="flex flex-col gap-1 flex-1 min-w-[200px]">
@@ -215,7 +216,7 @@ export function TranslationEditor({ availableLocales }: TranslationEditorProps) 
         </div>
       </div>
 
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
         <table className="w-full" data-testid="translation-table">
           <caption className="sr-only">{t('translations.tableCaption', { section: activeSection })}</caption>
           <thead className="bg-surface-2">
@@ -242,7 +243,7 @@ export function TranslationEditor({ availableLocales }: TranslationEditorProps) 
               sectionEntries.map((entry) => (
                 <tr key={entry.key} className="hover:bg-surface-hover" data-testid="translation-row" data-key={entry.key}>
                   <td className="px-4 py-3">
-                    <code className="text-link text-sm bg-surface-2 px-2 py-1 rounded break-all" dir="ltr">
+                    <code data-help-exempt="a translation key, shown as code" className="text-link text-sm bg-surface-2 px-2 py-1 rounded break-all" dir="ltr">
                       {entry.key}
                     </code>
                   </td>
@@ -273,7 +274,7 @@ export function TranslationEditor({ availableLocales }: TranslationEditorProps) 
                           onClick={() => handleSaveEdit(entry)}
                           disabled={isUpdating}
                           aria-label={t('translations.saveKey', { key: entry.key })}
-                          className="bg-accent hover:bg-accent-hover disabled:opacity-50 text-on-accent px-3 py-1 rounded text-sm"
+                          className="bg-accent hover:bg-accent-hover aun-disabled-primary text-on-accent px-3 py-1 rounded text-sm"
                         >
                           {t('common.save')}
                         </button>

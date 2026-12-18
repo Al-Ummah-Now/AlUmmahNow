@@ -1,0 +1,102 @@
+import { reportNeedsAction, studioExportFailureKey, studioExportFileKey, studioExportHeartbeatKey, studioExportSpecKey, type StudioExportSpec, type StudioRenderJob } from '@al-ummah/shared-types';
+import { errorText, log, type Env } from './env';
+import { readTranscodeLimit, SLOT_WAIT_SECONDS, slotsOf } from './slot-state';
+
+export const MAX_STUDIO_RENDER_STARTS = 4;
+
+type RenderSource = NonNullable<StudioExportSpec['sources']>[number];
+
+/** Index zero uses the original-source route. A render can read only its bound clip inputs. */
+export async function studioClipSource(
+	path: string, sources: (RenderSource | null)[], serve: (input: RenderSource) => Promise<Response>,
+) {
+	const match = /^\/sources\/([1-9]\d*)$/.exec(path);
+	const input = match ? sources[Number(match[1])] : undefined;
+	return input ? serve(input) : new Response('source outside the export', { status: 404 });
+}
+
+export function studioRenderDecision(status: string, starts: number) {
+	if (status === 'running' || status === 'ready') return status;
+	if (starts >= MAX_STUDIO_RENDER_STARTS) return 'failed';
+	return status === 'failed' ? 'reset' : 'start';
+}
+
+async function repeat(msg: Message<StudioRenderJob>, env: Env) {
+	try {
+		if (!env.TRANSCODE_QUEUE) throw new Error('TRANSCODE_QUEUE is not bound');
+		await env.TRANSCODE_QUEUE.send(msg.body, { delaySeconds: SLOT_WAIT_SECONDS });
+		msg.ack();
+	} catch (error) {
+		log.warn('[Studio export] Status check will be retried', { exportId: msg.body.exportId, error: errorText(error) });
+		msg.retry({ delaySeconds: SLOT_WAIT_SECONDS });
+	}
+}
+
+export async function handleStudioRender(msg: Message<StudioRenderJob>, env: Env, ctx?: ExecutionContext) {
+	const { videoId, exportId, runId } = msg.body;
+	const instanceName = (run?: string | null) => `studio:${videoId}:${exportId}${run ? `:${run}` : ''}`;
+	const instance = instanceName(runId);
+	const stubFor = (name: string) => env.TRANSCODER.get(env.TRANSCODER.idFromName(name));
+	const failureKey = studioExportFailureKey(videoId, exportId, runId);
+	try {
+		const [file, spec, failed] = await Promise.all([
+			env.MEDIA_PRIVATE.head(studioExportFileKey(videoId, exportId)),
+			env.MEDIA_PRIVATE.get(studioExportSpecKey(videoId, exportId)),
+			env.MEDIA_PRIVATE.head(failureKey),
+		]);
+		const claim = await spec?.json<StudioExportSpec>();
+		if (!spec || !claim || claim.runId !== runId) {
+			await stubFor(instance).cancelStudioExport();
+			await slotsOf(env).release(instance, exportId);
+			msg.ack();
+			return;
+		}
+		if (file || failed) {
+			await slotsOf(env).release(instance, exportId);
+			msg.ack();
+			return;
+		}
+		await env.MEDIA_PRIVATE.put(studioExportHeartbeatKey(videoId, exportId, runId), '{}');
+		if (claim.supersedes?.length) {
+			for (const superseded of claim.supersedes) {
+				const previous = instanceName(superseded);
+				await stubFor(previous).cancelStudioExport();
+				await slotsOf(env).release(previous, exportId);
+			}
+			delete claim.supersedes;
+			const cleared = await env.MEDIA_PRIVATE.put(studioExportSpecKey(videoId, exportId), JSON.stringify(claim), {
+				onlyIf: { etagMatches: spec.etag }, httpMetadata: spec.httpMetadata,
+			});
+			if (!cleared) return repeat(msg, env);
+		}
+		const slot = await slotsOf(env).acquire(instance, exportId, await readTranscodeLimit(env));
+		if (!slot.granted) return repeat(msg, env);
+		const stub = stubFor(instance);
+		const result = await stub.renderStudioExport(msg.body);
+		if (result === 'running') return repeat(msg, env);
+		if (result === 'failed') {
+			await failStudioRender(msg, env, instance, failureKey, 'Render restart limit reached', ctx);
+		} else {
+			await slotsOf(env).release(instance, exportId);
+			msg.ack();
+		}
+	} catch (error) {
+		if (msg.attempts < 4) {
+			log.warn('[Studio export] Render step will be retried', { videoId, exportId, error: errorText(error) });
+			msg.retry({ delaySeconds: SLOT_WAIT_SECONDS });
+			return;
+		}
+		await failStudioRender(msg, env, instance, failureKey, errorText(error), ctx);
+	}
+}
+
+async function failStudioRender(msg: Message<StudioRenderJob>, env: Env, instance: string, failureKey: string, error: string, ctx?: ExecutionContext) {
+	const { videoId, exportId } = msg.body;
+	await env.MEDIA_PRIVATE.put(failureKey, '{}');
+	await slotsOf(env).release(instance, exportId);
+	log.error('[Studio export] Render failed', { videoId, exportId, error });
+	reportNeedsAction('api-videos', env, ctx, { key: `studio-export:${exportId}`, source: 'processing', title: 'Studio export failed',
+		itemType: 'video', itemId: videoId,
+	});
+	msg.ack();
+}

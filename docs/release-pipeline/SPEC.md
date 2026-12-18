@@ -26,7 +26,7 @@ Two more facts shape this design:
 
 ## 2. Goals
 
-1. **Every fix ships with a test that runs in CI.** Unit tests on every PR. E2E against QA on every PR. E2E against stage on every release.
+1. **Every fix ships with a test that runs in CI.** Unit tests and Local E2E (local stack) on every PR. E2E against stage on every release. Nothing tests the deployed QA on a PR, a push or a schedule (owner 2026-11-13): the legacy QA suite runs once after each release tag.
 2. **Data changes ship with a migration or a check.** CI fails if a schema or stored-record shape changes without one. Before promote, a check runs against the target environment's real data.
 3. **Prod has a stage slot.** A release is built once, deployed to stage, fully tested there, and only then promoted. Rollback is one command (or one click in GitHub Actions).
 4. **Nothing reaches prod without passing stage.** No manual `wrangler deploy` to prod workers. The pipeline is the only path, except for the documented break-glass procedure.
@@ -107,7 +107,7 @@ We rejected this as the *test* slot:
 
 1. `wrangler versions upload --env production` (the new version gets no traffic).
 2. `wrangler versions deploy <new>@0% <current>@100%`. Users are still on `<current>`, but `<new>` is now part of the deployment, which makes it addressable.
-3. Pre-traffic smoke: requests to the real prod hostname with `Cloudflare-Workers-Version-Overrides: <worker>="<new>"` run on `<new>` with prod bindings and secrets. This catches the "bare `wrangler deploy`" class of bug (wrong env, missing bindings) before any user sees it.
+3. Pre-traffic smoke: requests to the real prod hostname with `Cloudflare-Workers-Version-Overrides: <worker>="<new>"` run on `<new>` with prod bindings and secrets. This catches the "bare `wrangler deploy`" class of bug (wrong env, missing bindings) before any user sees it. Edge locations learn of the deployment at different times, so the version a `/health` reports is waited for (`waitForVersions`, then up to 90 s in the smoke itself); an error, a status or an unhealthy answer is not, and a wrong version at the end fails. Every other check of a Worker with a candidate (and the 0% skew check) sends the candidate's id in `X-Release-Check` and counts only when that Worker answered `X-Release-Check: ok` to all its requests (`packages/shared-types/src/release-check.ts`); otherwise it is asked again, 90 s for the whole smoke, then it fails. A Worker says `ok` only to its own version id, never repeats the id, and adds the header outside every cache. It proves the Worker that answered, not the ones it calls. Production's `robots.txt` kept the header in the first release with it (v2026.11.25.10), so it needs the proof too.
 4. `wrangler versions deploy <new>@100%`.
 5. Post-promote smoke. On failure: automatic rollback to `<current>`.
 
@@ -197,7 +197,7 @@ Every data change that ships with a release must work with **both** the new code
 ### 6.2 D1 (auth `al-ummah-now-d1`; AlUmmahNow reports, search, processor, notifications DBs)
 
 CI checks on every PR:
-1. **Migrations are append-only.** Any file under a `migrations*/` dir that exists on the base branch must be unchanged. New files must sort after the last existing one.
+1. **Migrations are append-only.** Any file under a `migrations*/` dir that exists on the base branch must be unchanged. New files must sort after the last existing one. The one exception is a migration that has never been applied in any environment: its name is absent from `d1_migrations` in QA, stage and production. Such a migration may be corrected in place once, through an entry in `NEVER_APPLIED_FIXES` (`scripts/release/migration-guard.ts`). The entry records the evidence and pins the corrected file's sha256, so any further edit is refused again.
 2. **Schema snapshot.** CI applies every migration, in deploy order, to an empty in-memory SQLite database (`node:sqlite`; D1 is SQLite) and renders the resulting schema (`sqlite_master`, normalized) as `schema.snapshot.sql` next to (not inside) the migrations dir. Wrangler applies every `.sql` file inside it. If the dump differs from the committed snapshot, CI fails. The snapshot changes only when a migration is added, so reviewers see the schema diff in the PR.
 3. **Code runs against migrated schema.** The repository-layer tests run against that freshly migrated database, not hand-written fixtures. Code that uses a column no migration creates fails here.
 4. **openauth package bumps.** `@al-ummah-now/openauth` ships its own schema (`openauth migrate`). A lockfile change to that package requires the schema snapshot to be regenerated, which includes the openauth tables.
@@ -250,7 +250,8 @@ Small, fast, no sign-up, safe against prod:
 - auth: `GET /.well-known/oauth-authorization-server`: `issuer` equals the expected issuer for the env (prod: `https://auth.alummahnow.net`); `token_endpoint` and `authorization_endpoint` are on the same host. `GET /.well-known/jwks.json` returns ≥ 1 key. `GET /health` returns `{ status: "ok" }` with every required binding present. `GET /test/email/x` returns 404 in prod.
 - auth clients: for each registered prod client, `GET /authorize?client_id=…&redirect_uri=<registered>&response_type=code` renders the login page (200, not an error page).
 - web: `/en` and `/ar` return 200 with the expected `<html lang dir>`. `/api/callback` with no code redirects to `/<locale>/auth/error`, and the response is HTML, not `{}`. The login action's authorize URL has `redirect_uri` exactly equal to what `/api/callback` will exchange with.
-- api-videos: `/health` 200.
+- api-videos, websocket-server, admin-api: `/health` is 200 and `healthy`. With overrides it also reports the candidate's version, waited for up to 90 s (`VERSION_WAIT_MS`, a request that stalls counts as not yet); without them (after the promotion) the smoke doesn't read the version, `waitForVersions` does.
+- web, what crawlers see (wiki AUN-SEO; `seo.spec.ts` covers every page type on the local stack, these are the parts only a real host shows). Production: `robots.txt` lets `User-agent: *` crawl (Cloudflare's managed block allowed) and lists `Sitemap: <host>/sitemap.xml`; `/en` sends no `X-Robots-Tag: noindex`. Other envs: `robots.txt` disallows everything and `/en` is noindex. Every env: `/sitemap.xml` is a sitemap index whose every `<loc>` is on the env's own host; `/en` has one canonical, exactly `https://<host>/en`, absolute en/ar/x-default hreflang on the host, and an absolute https `og:image`. Prod is checked only this way (and by the release E2E), never by hand.
 
 ## 8. Config checks
 

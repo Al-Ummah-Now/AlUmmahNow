@@ -1,4 +1,7 @@
-import { Str } from 'chanfana';
+import { findPostComment } from './post-comment-helpers';
+import { recountCommentLikes } from '../../lib/community-comments';
+import R2Repository from '../../lib/r2Repo';
+import { Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
@@ -20,7 +23,7 @@ const likeCommentSchema = {
       commentId: Str({ description: 'Comment ID' }),
     }),
     headers: z.object({
-      channelId: z.string().optional().describe('Actor channel ID (the channel performing the like)'),
+      channelId: z.string().optional().nullable().describe('Actor channel ID (the channel performing the like)'),
     }),
   },
   responses: {
@@ -58,12 +61,12 @@ export class LikePostComment extends AuthenticatedRoute {
 
     const { channelId: postChannelId, postId, commentId } = c.req.param();
     const request: any = await this.getValidatedData<typeof this.schema>();
-    const userChannelId = request.headers?.channelId;
+    const userChannelId = request.headers?.channelId ?? undefined;
 
     const bucket = c.env.community_posts;
 
     // 1. Find comment
-    const { comment, commentKey } = await this.findComment(bucket, postId, commentId);
+    const { comment, commentKey } = await findPostComment(bucket, postId, commentId);
 
     if (!comment) {
       return c.json(
@@ -86,32 +89,39 @@ export class LikePostComment extends AuthenticatedRoute {
       );
     }
 
-    // 3. Check if already liked
+    // 3. Create the like record create-only (SCALABILITY-AUDIT AV-11): of two
+    // likes by the same user (two tabs, double click) exactly one creates it
     const likeKey = `comment-likes/${postId}/${commentId}/${userId}.json`;
-    const existingLike = await bucket.get(likeKey);
-
-    if (existingLike) {
-      // Already liked - return current state
-      return c.json({
-        success: true,
-        liked: true,
-        totalLikes: comment.likes,
-      });
-    }
-
-    // 4. Create like record
     const likeRecord: PostCommentLikeRecord = {
       userId: userId,
       postId,
       commentId,
       likedAt: new Date().toISOString(),
     };
+    const created = await new R2Repository<PostCommentLikeRecord>(bucket).createObject(likeKey, likeRecord);
 
-    await bucket.put(likeKey, JSON.stringify(likeRecord));
+    // 4. The total is the number of like records, stored with a conditional
+    // write of the comment (exact under concurrent likers; other fields kept)
+    const totalLikes = await recountCommentLikes(bucket, postId, commentId, commentKey);
+    if (totalLikes === null) {
+      return c.json(
+        {
+          success: false,
+          error: 'Comment not found',
+        },
+        404
+      );
+    }
+    comment.likes = totalLikes;
 
-    // 5. Increment comment's likes count
-    comment.likes++;
-    await bucket.put(commentKey, JSON.stringify(comment));
+    if (!created) {
+      // Already liked - return current state
+      return c.json({
+        success: true,
+        liked: true,
+        totalLikes,
+      });
+    }
 
     // 6. Send queue event
     const queue = new Queue(c.env.queue);
@@ -133,34 +143,5 @@ export class LikePostComment extends AuthenticatedRoute {
     };
 
     return c.json(response);
-  }
-
-  private async findComment(
-    bucket: R2Bucket,
-    postId: string,
-    commentId: string
-  ): Promise<{ comment: PostComment | null; commentKey: string }> {
-    // Try top-level first
-    let commentKey = `comments/${postId}/top-level/${commentId}.json`;
-    let commentObj = await bucket.get(commentKey);
-
-    if (commentObj) {
-      const comment: PostComment = await commentObj.json();
-      return { comment, commentKey };
-    }
-
-    // Search in replies
-    const repliesList = await bucket.list({ prefix: `comments/${postId}/replies/` });
-    for (const object of repliesList.objects) {
-      if (object.key.endsWith(`/${commentId}.json`)) {
-        commentObj = await bucket.get(object.key);
-        if (commentObj) {
-          const comment: PostComment = await commentObj.json();
-          return { comment, commentKey: object.key };
-        }
-      }
-    }
-
-    return { comment: null, commentKey: '' };
   }
 }

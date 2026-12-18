@@ -1,16 +1,23 @@
-import { Num, Str } from "chanfana";
+import { Num, Str } from "../../lib/chanfana-params";
+import { canManagePlaylist, memoChannels, ownedChannelIds, ownsRecord } from "../../lib/channelAccess";
 import { string, z } from "zod";
 import { Playlist, PaginationResponse, ResponseError } from "../../lib/types";
 import R2Repository from "../../lib/r2Repo";
 import { OptionalAuthRoute, AppContext } from "../../base";
-import { toPlaylistResponse, canViewPlaylist } from "../../lib/playlists";
+import { toPlaylistResponse, canViewPlaylist, isPersonalPlaylist } from "../../lib/playlists";
 import { withPlaylistCovers } from "../../lib/playlistCovers";
 import { logger } from "../../lib/logger";
 import { isSystemPlaylist } from "../../lib/library";
+import { scanFill } from "../../lib/listFill";
+import { playlistListIds, scheduleOwnershipHeal, waitUntilOf } from "../../lib/search/ownership";
+import { isIndexPageCursor, pageFromIndex } from "../../lib/search/indexPage";
+import { normalizeTitleQuery } from "../video/videoList";
 
-// Bounds for scanning the playlists bucket when filtering by channel
-const CHANNEL_SCAN_PAGE_SIZE = 100;
-const CHANNEL_SCAN_MAX_PAGES = 20;
+/** Whether the playlist's name (title, name or a translation) contains `query` (normalizeTitleQuery). */
+export function playlistMatches(playlist: { title?: unknown; name?: unknown; titleLocalized?: unknown }, query: string): boolean {
+    const localized = playlist.titleLocalized && typeof playlist.titleLocalized === "object" ? Object.values(playlist.titleLocalized as Record<string, unknown>) : [];
+    return [playlist.title, playlist.name, ...localized].some((text) => typeof text === "string" && text.normalize("NFKC").toLocaleLowerCase().includes(query));
+}
 
 export class PlaylistsList extends OptionalAuthRoute {
     schema = {
@@ -22,12 +29,10 @@ export class PlaylistsList extends OptionalAuthRoute {
                     description: "Limit the number of playlists to return",
                     default: 10,
                 }),
-                cursor: string({
-                    description: "The last cursor returned from the previous request",
-                }).optional(),
-                channelId: string({
-                    description: "Only return playlists that belong to this channel (cursor is ignored; up to `limit` newest playlists)",
-                }).optional(),
+                cursor: string().describe("The last cursor returned from the previous request").optional(),
+                channelId: string().describe("Only return playlists that belong to this channel, newest first, `limit` at a time: follow `cursor` for the next page (empty after the last)").optional(),
+                mine: z.enum(["true", "false"]).optional().describe("true (signed in): the caller's personal playlists, made without a channel, private and unlisted ones included, newest first, `limit` at a time: follow `cursor` for the next page (empty after the last). Channel playlists are listed with channelId"),
+                q: Str({ description: "With channelId or mine: only playlists whose name (any language, case-insensitive) contains this text" }).max(200).optional(),
             }),
 			headers: z.object({
 				channelId: Str({ description: "Channel ID" }).optional().nullable(),
@@ -63,49 +68,125 @@ export class PlaylistsList extends OptionalAuthRoute {
 
     async handle(c: AppContext) {
         const request = await this.getValidatedData<typeof this.schema>();
-        const { limit, cursor, channelId: channelFilter } = request.query;
+        const { limit, cursor, channelId: channelFilter, mine, q } = request.query;
+        const query = normalizeTitleQuery(q);
         const userId = this.getUserId(c);
 
         type PlaylistType = z.infer<typeof Playlist>;
         const repository = new R2Repository<PlaylistType>(c.env.playlists);
 
-        if (channelFilter) {
-            // R2 has no secondary index, so scan pages and filter by channel.
-            const matches: PlaylistType[] = [];
-            let scanCursor: string | undefined;
-            for (let page = 0; page < CHANNEL_SCAN_MAX_PAGES; page++) {
-                const result = await repository.listObjects(CHANNEL_SCAN_PAGE_SIZE, scanCursor);
-                for (const playlist of result.items || []) {
-                    if (playlist.channelId === channelFilter && canViewPlaylist(playlist, userId) && !isSystemPlaylist(playlist)) {
-                        matches.push(playlist);
-                    }
-                }
-                if (!result.cursor) break;
-                scanCursor = result.cursor;
-            }
-
-            matches.sort((a, b) => (b.dateModified || '').localeCompare(a.dateModified || ''));
-
-            logger.info('[PlaylistsList] Channel playlists listed', {
-                channelId: channelFilter,
-                count: matches.length,
-            });
-
-            return {
-                cursor: "",
+        // Without an index (a local run, no SEARCH_DB): fill the page from the bucket, as the other
+        // playlist lists do (lib/listFill.ts). Deployed workers always read the index; a database
+        // error is a 503 (IndexUnavailableError), never a scan.
+        const unindexed = async (isListed: (playlist: PlaylistType | null) => playlist is PlaylistType) => {
+            const scan = await scanFill<PlaylistType>({
+                bucket: c.env.playlists,
+                cursor: isIndexPageCursor(cursor) ? null : cursor,
                 limit,
-                data: await withPlaylistCovers(c.env, matches.slice(0, limit).map(toPlaylistResponse), userId),
+                load: (key) => repository.getObject(key),
+                isListed,
+                label: 'PlaylistsList',
+            });
+            const items = scan.items.sort((a, b) => (b.dateModified || '').localeCompare(a.dateModified || ''));
+            return { cursor: scan.cursor, limit, data: await withPlaylistCovers(c.env, items.map(toPlaylistResponse), userId) };
+        };
+
+        if (mine === 'true') {
+            if (!userId) return c.json({ success: false, error: "Sign in to list your playlists" }, 401);
+            const own = (playlist: PlaylistType | null): playlist is PlaylistType =>
+                !!playlist && playlist.userId === userId && isPersonalPlaylist(playlist)
+                && !playlist.isDeleted && !playlist.isHidden && !isSystemPlaylist(playlist)
+                && (!query || playlistMatches(playlist, query));
+            // By last change, one keyset page of the ownership index (owner, no channel): a read of the
+            // user's own rows, never of the bucket (#1441)
+            const indexed = await pageFromIndex<PlaylistType>({
+                cursor,
+                sort: 'updated',
+                limit,
+                fetch: (after, pageLimit, offset) => playlistListIds(c.env as never, {
+                    channelId: null, ownerId: userId, search: query, sort: 'updated', limit: pageLimit, after, offset, privateFor: true,
+                }),
+                load: (id) => repository.getObject(id),
+                isListed: own,
+            });
+            if (!indexed) return unindexed(own);
+            if (indexed.incomplete && !cursor) scheduleOwnershipHeal(c.env as never, waitUntilOf(c as never), 'playlist');
+            logger.debug('[PlaylistsList] Personal playlists listed', { userId, count: indexed.items.length, source: 'index' });
+            return {
+                cursor: indexed.cursor,
+                limit,
+                data: await withPlaylistCovers(c.env, indexed.items.map(toPlaylistResponse), userId),
             };
         }
 
-        const playlists = !cursor ? await repository.listObjects(limit) : await repository.listObjects(limit, cursor);
+        if (channelFilter) {
+            // The channel's managers (owner, admin, editor) see its private playlists too
+            const manages = await canManagePlaylist(c.env as never, { channelId: channelFilter }, userId);
+            const listedForChannel = (playlist: PlaylistType | null): playlist is PlaylistType =>
+                !!playlist && playlist.channelId === channelFilter && !isSystemPlaylist(playlist)
+                && (canViewPlaylist(playlist, userId) || (manages && !playlist.isDeleted && !playlist.isHidden));
+            // By last change, one keyset page of the ownership index (kind 'playlist'), a title search
+            // included (search_text): the bucket scan stopped after 2000 playlists and read every one
+            // of them per request (#1441)
+            const channelListed = (playlist: PlaylistType | null): playlist is PlaylistType => listedForChannel(playlist) && (!query || playlistMatches(playlist, query));
+            const indexed = await pageFromIndex<PlaylistType>({
+                cursor,
+                sort: 'updated',
+                limit,
+                fetch: (after, pageLimit, offset) => playlistListIds(c.env as never, {
+                    channelId: channelFilter, search: query, sort: 'updated', limit: pageLimit, after, offset, privateFor: manages,
+                }),
+                load: (id) => repository.getObject(id),
+                isListed: channelListed,
+            });
+            if (!indexed) return unindexed(channelListed);
+            if (indexed.incomplete && !cursor) scheduleOwnershipHeal(c.env as never, waitUntilOf(c as never), 'playlist');
+            logger.debug('[PlaylistsList] Channel playlists listed', { channelId: channelFilter, count: indexed.items.length, source: 'index' });
+            return { cursor: indexed.cursor, limit, data: await withPlaylistCovers(c.env, indexed.items.map(toPlaylistResponse), userId) };
+        }
+
         // System playlists (Watch later) are listed in the Library, not with user playlists
-        const visible = (playlists.items || []).filter((playlist) => canViewPlaylist(playlist, userId) && !isSystemPlaylist(playlist));
+        // The private playlists of the channels the viewer owns now (checked on load; the index names candidates)
+        const managed = new Set<string>();
+        const channels = memoChannels({ channels: c.env.channels });
+        const owned = await ownedChannelIds(c.env as never, userId);
+        const load = async (id: string): Promise<PlaylistType | null> => {
+            const playlist = await repository.getObject(id);
+            if (playlist && playlist.isPublic === false && !playlist.isDeleted && !playlist.isHidden && userId && !isPersonalPlaylist(playlist)
+                && (!owned || owned.has(playlist.channelId) || playlist.userId === userId) && await ownsRecord(channels, playlist, userId)) managed.add(playlist.id ?? id);
+            return playlist;
+        };
+        const listed = (playlist: PlaylistType | null): playlist is PlaylistType =>
+            Boolean(playlist) && (canViewPlaylist(playlist, userId) || managed.has(playlist.id)) && !isSystemPlaylist(playlist);
+        // Newest first, one keyset page of the ownership index (kind 'playlist')
+        const indexed = await pageFromIndex<PlaylistType>({
+            cursor,
+            sort: 'latest',
+            limit,
+            fetch: (after, pageLimit, offset) => playlistListIds(c.env as never, { channelId: null, sort: 'latest', limit: pageLimit, after, offset, privateFor: userId || null }),
+            load,
+            isListed: listed,
+        });
+        if (indexed) {
+            if (indexed.incomplete && !cursor) scheduleOwnershipHeal(c.env as never, waitUntilOf(c as never), 'playlist');
+            return { cursor: indexed.cursor, limit, data: await withPlaylistCovers(c.env, indexed.items.map(toPlaylistResponse), userId) };
+        }
+
+        // Without an index (a local run): fill the page from the bucket. Filtering a cut R2 page returned
+        // empty pages with a cursor when the first keys were private or system playlists (lib/listFill.ts).
+        const scan = await scanFill<PlaylistType>({
+            bucket: c.env.playlists,
+            cursor: isIndexPageCursor(cursor) ? null : cursor,
+            limit,
+            load,
+            isListed: listed,
+            label: 'PlaylistsList',
+        });
 
         const response = {
-            cursor: playlists.cursor || "",
+            cursor: scan.cursor,
             limit,
-            data: await withPlaylistCovers(c.env, visible.map(toPlaylistResponse), userId),
+            data: await withPlaylistCovers(c.env, scan.items.map(toPlaylistResponse), userId),
         };
 
         return response;

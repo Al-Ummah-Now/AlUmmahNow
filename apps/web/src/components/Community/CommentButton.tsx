@@ -1,5 +1,6 @@
 'use client';
 
+import { formatCompact } from '@al-ummah/shared-types';
 import { cn } from '@/lib/utils';
 import { getTranslations } from '@/lib/i18n';
 
@@ -20,15 +21,8 @@ export default function CommentButton({
   showComments = false,
   onToggle,
 }: CommentButtonProps) {
-  const formatCount = (count: number) => {
-    if (count >= 1000000) {
-      return `${(count / 1000000).toFixed(1)}M`;
-    }
-    if (count >= 1000) {
-      return `${(count / 1000).toFixed(1)}K`;
-    }
-    return count.toString();
-  };
+  // No count until the first comment (as YouTube): a lone zero reads as a dot in Arabic («٠»)
+  const formatCount = (count: number) => (count > 0 ? formatCompact(isRTL ? 'ar' : 'en', count) : '');
 
   const handleClick = () => {
     if (!commentsEnabled) return;
@@ -59,11 +53,11 @@ export default function CommentButton({
       onClick={handleClick}
       disabled={!commentsEnabled}
       className={cn(
-        'flex items-center gap-2 px-4 py-2 rounded-full transition-all group',
-        showComments
-          ? 'bg-blue-50 dark:bg-blue-900/20'
-          : 'hover:bg-gray-100 dark:hover:bg-gray-700',
-        'disabled:opacity-50 disabled:cursor-not-allowed',
+        // Flat like its neighbours (Like, Save, Share): open is shown by colour, never a filled pill
+        // (a tinted background here was themed into a glowing primary button)
+        'flex items-center gap-1.5 px-3 py-2 sm:gap-2 sm:px-4 rounded-full transition-all group',
+        'hover:bg-gray-100 dark:hover:bg-gray-700',
+        'aun-disabled-ghost disabled:cursor-not-allowed',
         'flex-row'
       )}
       aria-pressed={showComments}
@@ -72,9 +66,7 @@ export default function CommentButton({
         aria-hidden="true"
         className={cn(
           'w-5 h-5 transition-colors',
-          showComments
-            ? 'text-blue-600 dark:text-blue-400'
-            : 'text-gray-600 dark:text-gray-400 group-hover:text-gray-900 dark:group-hover:text-gray-200'
+          showComments ? 'text-[var(--fanous-color-link)]' : 'text-[var(--fanous-color-text-secondary)] group-hover:text-[var(--fanous-color-text-primary)]'
         )}
         fill="none"
         stroke="currentColor"
@@ -90,9 +82,7 @@ export default function CommentButton({
       <span
         className={cn(
           'text-sm font-medium transition-colors',
-          showComments
-            ? 'text-blue-600 dark:text-blue-400'
-            : 'text-gray-700 dark:text-gray-300 group-hover:text-gray-900 dark:group-hover:text-gray-200'
+          showComments ? 'text-[var(--fanous-color-link)]' : 'text-[var(--fanous-color-text-secondary)] group-hover:text-[var(--fanous-color-text-primary)]'
         )}
       >
         {/* Accessible name = label + visible count (label-in-name) */}

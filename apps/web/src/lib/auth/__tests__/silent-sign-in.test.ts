@@ -7,9 +7,12 @@
 import {
   callbackErrorDestination,
   isProbeExcludedPath,
+  isProfileCreatePath,
   loginRoutePath,
   parsePrompt,
+  postProfileCreateDestination,
   probeOutcome,
+  profileCreateDestination,
   safeReturnPath,
   shouldProbe,
   sameOriginUrl,
@@ -56,6 +59,12 @@ describe('loginRoutePath', () => {
     expect(url.searchParams.get('locale')).toBe('ar');
     expect(url.searchParams.get('return')).toBe('/ar/video/x?t=3');
   });
+  it('without a prompt is a plain sign-in that comes back to the page', () => {
+    const url = new URL(loginRoutePath('/en/video/x', 'en'), 'https://videos.example');
+    expect(url.pathname).toBe('/api/auth/login');
+    expect(url.searchParams.has('prompt')).toBe(false);
+    expect(url.searchParams.get('return')).toBe('/en/video/x');
+  });
   it('drops an unsafe return path', () => {
     const url = new URL(loginRoutePath('//evil.example', 'en', 'none'), 'https://videos.example');
     expect(url.searchParams.get('return')).toBeNull();
@@ -91,11 +100,25 @@ describe('safeReturnPath', () => {
     '/%0a/evil',
     '/%0D%0ALocation:%20https://evil',
     '/\n//evil.com',
+    '/api',
+    '/api?next=1',
     '/api/callback',
     'en',
     '',
   ])('rejects hostile input %j (including ones that only normalise off-site)', (bad) => {
     expect(safeReturnPath(bad)).toBeNull();
+  });
+  it('caps return paths at 2048 characters', () => {
+    const exact = `/en/${'a'.repeat(2044)}`;
+    expect(exact.length).toBe(2048);
+    expect(safeReturnPath(exact)).toBe(exact);
+    expect(safeReturnPath(`/en/${'a'.repeat(2045)}`)).toBeNull();
+    // Unicode characters that expand past 2048 bytes when percent-encoded are also rejected
+    expect(safeReturnPath(`/en/${'م'.repeat(700)}`)).toBeNull();
+  });
+  it('does not reject non-API paths that merely start with /api prefix characters', () => {
+    expect(safeReturnPath('/en/api-docs')).toBe('/en/api-docs');
+    expect(safeReturnPath('/apiculture')).toBe('/apiculture');
   });
   it('rejects null', () => {
     expect(safeReturnPath(null)).toBeNull();
@@ -133,9 +156,100 @@ describe('callback destinations', () => {
   it('an interactive sign-in error still shows the auth error page', () => {
     expect(callbackErrorDestination({ error: 'access_denied', silent: false, returnPath: '/en/x', locale: 'en' })).toBe('/en/auth/error');
   });
-  it('success returns to the page with session_updated', () => {
-    expect(successDestination('/en/video/x?t=3', 'en')).toBe('/en/video/x?t=3&session_updated=true');
-    expect(successDestination(null, 'ar')).toBe('/ar?session_updated=true');
-    expect(successDestination('https://evil.example', 'en')).toBe('/en?session_updated=true');
+  it('success returns to the page itself, with no marker in the URL', () => {
+    expect(successDestination('/en/video/x?t=3', 'en')).toBe('/en/video/x?t=3');
+    expect(successDestination('/en/watch?v=1&session_updated=true', 'en')).toBe('/en/watch?v=1');
+    expect(successDestination(null, 'ar')).toBe('/ar');
+    expect(successDestination('https://evil.example', 'en')).toBe('/en');
+  });
+});
+
+describe('returnPathFromReferer (the header "Sign in" comes back to the page it started from)', () => {
+  const { returnPathFromReferer } = jest.requireActual('../silent-sign-in') as typeof import('../silent-sign-in');
+  const ORIGIN = 'https://videos.qa.alummahnow.net';
+
+  it('returns the page path and query of a same-origin Referer', () => {
+    expect(returnPathFromReferer(`${ORIGIN}/ar/library?tab=saved`, ORIGIN)).toBe('/ar/library?tab=saved');
+    expect(returnPathFromReferer(`${ORIGIN}/en/dashboard/videos`, ORIGIN)).toBe('/en/dashboard/videos');
+  });
+
+  it('ignores another origin, API routes, hostile paths and a missing Referer', () => {
+    expect(returnPathFromReferer('https://evil.example/en/library', ORIGIN)).toBeNull();
+    expect(returnPathFromReferer(`${ORIGIN}/api/auth/login`, ORIGIN)).toBeNull();
+    expect(returnPathFromReferer(`${ORIGIN}/%2F%2Fevil.example`, ORIGIN)).toBeNull();
+    expect(returnPathFromReferer(null, ORIGIN)).toBeNull();
+    expect(returnPathFromReferer('not a url', ORIGIN)).toBeNull();
+  });
+});
+
+describe('profile creation return path (#721)', () => {
+  it('identifies profile creation paths (optional locale, repeated slashes, case-insensitive)', () => {
+    expect(isProfileCreatePath('/en/profile/create')).toBe(true);
+    expect(isProfileCreatePath('/ar/profile/create')).toBe(true);
+    expect(isProfileCreatePath('/en/profile/create/')).toBe(true);
+    expect(isProfileCreatePath('/profile/create')).toBe(true);
+    expect(isProfileCreatePath('/EN/Profile/Create')).toBe(true);
+    expect(isProfileCreatePath('/en//profile///create')).toBe(true);
+    expect(isProfileCreatePath('///profile//create/')).toBe(true);
+    expect(isProfileCreatePath('/en/profile')).toBe(false);
+    expect(isProfileCreatePath('/en/profile/create-other')).toBe(false);
+    expect(isProfileCreatePath('/en/library')).toBe(false);
+  });
+
+  it('carries a validated same-origin deep link into profile creation', () => {
+    expect(profileCreateDestination('en', '/en/video/abc?t=12')).toBe('/en/profile/create?return=%2Fen%2Fvideo%2Fabc%3Ft%3D12');
+    expect(profileCreateDestination('ar', '/ar/library/watch-later')).toBe('/ar/profile/create?return=%2Far%2Flibrary%2Fwatch-later');
+    expect(profileCreateDestination('en', '/en/studio')).toBe('/en/profile/create?return=%2Fen%2Fstudio');
+  });
+
+  it('omits ?return= for home, empty, profile-create, API or off-origin paths', () => {
+    for (const ignored of [
+      null,
+      undefined,
+      '',
+      '/',
+      '/en',
+      '/en/',
+      '/en/profile/create',
+      '/profile/create',
+      '/EN/Profile/Create',
+      '/en//profile///create',
+      '/en/profile/create?return=%2Fen%2Fstudio',
+      '/api',
+      '/api/callback',
+      `/en/${'a'.repeat(2045)}`,
+      'https://evil.example/en/studio',
+      '//evil.example/en/studio',
+      '/.//evil.example',
+      '/%2f%2fevil.example',
+      '/\\evil.example',
+    ]) {
+      expect(profileCreateDestination('en', ignored)).toBe('/en/profile/create');
+    }
+  });
+
+  it('returns to the validated deep link after profile creation and falls back to home for unsafe or loop values', () => {
+    expect(postProfileCreateDestination('/en/video/abc?t=12', 'en')).toBe('/en/video/abc?t=12');
+    expect(postProfileCreateDestination('/ar/channels/ch1', 'ar')).toBe('/ar/channels/ch1');
+    for (const fallback of [
+      null,
+      undefined,
+      '',
+      '/en/profile/create',
+      '/profile/create',
+      '/EN/Profile/Create',
+      '/en//profile///create',
+      '/ar/profile/create?return=%2Far%2Fstudio',
+      '/api',
+      '/api/auth/logout',
+      `/en/${'a'.repeat(2045)}`,
+      'https://evil.example',
+      '//evil.example',
+      '/\\evil.example',
+      '/%2e%2e//evil.example',
+    ]) {
+      expect(postProfileCreateDestination(fallback, 'en')).toBe('/en/');
+      expect(postProfileCreateDestination(fallback, 'ar')).toBe('/ar/');
+    }
   });
 });

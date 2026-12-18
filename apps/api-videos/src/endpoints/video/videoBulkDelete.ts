@@ -1,14 +1,16 @@
-import { Bool, Str } from "chanfana";
+import { Bool, Str } from "../../lib/chanfana-params";
 import { z } from "zod";
-import { Video as BusinessVideo, ResponseError } from "../../lib/types";
-import R2Repository from "../../lib/r2Repo";
-import Queue, { MessageType } from "../../lib/queue";
+import { ResponseError } from "../../lib/types";
+import { softDeleteForCreator, type CreatorDeletionResult } from "../../lib/creatorDeletions";
+import { BulkItemResult } from "./videoTrashSchemas";
 import { AuthenticatedRoute, AppContext } from '../../base';
 
 export class VideoBulkDelete extends AuthenticatedRoute {
 	schema = {
 		tags: ["Videos"],
-		summary: "Delete multiple videos",
+		summary: "Delete multiple videos (soft: restorable for 30 days)",
+		description:
+			"Moves up to 50 videos to the channel trash (owner, or a channel role with video.delete; an editor only their own uploads). Each successful result carries `restorableUntil`; a video already in the trash counts as deleted. Undo with POST /api/videos/bulk-restore or POST /api/videos/{id}/restore.",
 		request: {
 			body: {
 				content: {
@@ -30,11 +32,7 @@ export class VideoBulkDelete extends AuthenticatedRoute {
 					"application/json": {
 						schema: z.object({
 							success: Bool(),
-							results: z.array(z.object({
-								videoId: Str(),
-								success: Bool(),
-								error: Str().optional(),
-							})),
+							results: z.array(BulkItemResult),
 							summary: z.object({
 								total: z.number(),
 								succeeded: z.number(),
@@ -69,67 +67,19 @@ export class VideoBulkDelete extends AuthenticatedRoute {
 
 		const { videoIds } = request.body;
 		const userId = this.getUserId(c);
-		const { channelId } = request.headers;
 
-		// Get the repository
-		const bucket = c.env.videos;
-		type VideoType = z.infer<typeof BusinessVideo>;
-		const repository = new R2Repository<VideoType>(bucket);
-		const queue = new Queue(c.env.queue);
-
-		// Process each video deletion
+		// Soft deletes, restorable for 30 days (lib/creatorDeletions.ts)
 		const results = await Promise.allSettled(
-			videoIds.map(async (videoId) => {
-				try {
-					// Get the video before deletion to verify it exists
-					const video = await repository.getObject(videoId);
-
-					if (!video) {
-						return {
-							videoId,
-							success: false,
-							error: "Video not found",
-						};
-					}
-
-					// Only the owner may delete a video
-					if (!userId || video.userId !== userId) {
-						return {
-							videoId,
-							success: false,
-							error: "Forbidden - you can only delete your own videos",
-						};
-					}
-
-					// Send queue message for video deletion
-					await queue.send(MessageType.VideoDelete, {
-						videoId: videoId,
-						userId: userId,
-						channelId: channelId,
-						timestamp: new Date().toISOString(),
-					});
-
-					// Delete the video
-					await repository.deleteObject(videoId);
-
-					return {
-						videoId,
-						success: true,
-					};
-				} catch (error) {
-					return {
-						videoId,
-						success: false,
-						error: error instanceof Error ? error.message : "Unknown error",
-					};
-				}
-			})
+			videoIds.map((videoId) => userId
+				? softDeleteForCreator(c.env as never, videoId, userId)
+				: Promise.resolve({ videoId, success: false, error: "Forbidden - you can only delete your own videos" })),
 		);
 
 		// Process results
 		const processedResults = results.map((result, index) => {
 			if (result.status === "fulfilled") {
-				return result.value;
+				const { videoId, success, error, code, restorableUntil } = result.value as CreatorDeletionResult;
+				return { videoId, success, ...(error ? { error } : {}), ...(code ? { code } : {}), ...(restorableUntil ? { restorableUntil } : {}) };
 			} else {
 				return {
 					videoId: videoIds[index],

@@ -1,11 +1,12 @@
 'use client';
 
 import React from 'react';
-import Link from 'next/link';
+import Link from '@/components/common/AppLink';
 import VideoThumbnail, { THUMBNAIL_16_9 } from '@/components/VideoThumbnail';
-import { getLocalizedValue } from '@al-ummah/shared-types';
+import { getLocalizedValue, formatClock, formatNumber } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
 import { removeUnwantedChars } from '@/lib/utility';
+import { channelLabel } from '@/lib/channel-name';
 
 export interface LibraryTileVideo {
   id: string;
@@ -13,6 +14,7 @@ export interface LibraryTileVideo {
   titleLocalized?: Record<string, string>;
   thumbnailUrl?: string | null;
   channelName?: string;
+  channelNameLocalized?: Record<string, string>;
   channel?: string;
   duration?: number;
   /** Share watched, 0-100: shows a progress bar under the thumbnail */
@@ -21,15 +23,11 @@ export interface LibraryTileVideo {
 
 function formatDuration(seconds: number | undefined, locale: string): string | null {
   if (!seconds || seconds <= 0) return null;
-  const s = Math.floor(seconds % 60);
-  const m = Math.floor((seconds / 60) % 60);
-  const h = Math.floor(seconds / 3600);
-  const pad = (n: number) => n.toLocaleString(locale, { minimumIntegerDigits: 2 });
-  return h > 0 ? `${h.toLocaleString(locale)}:${pad(m)}:${pad(s)}` : `${m.toLocaleString(locale)}:${pad(s)}`;
+  return formatClock(locale, Math.floor(seconds));
 }
 
 /** Compact video tile used by the Library hub and lists. */
-export function LibraryVideoTile({ video, subtitle, testId = 'library-video' }: { video: LibraryTileVideo; subtitle?: string; testId?: string }) {
+export function LibraryVideoTile({ video, subtitle, testId = 'library-video', href }: { video: LibraryTileVideo; subtitle?: string; testId?: string; href?: string }) {
   const { lang, t } = useLanguage();
   const percent =
     typeof video.percentWatched === 'number' && Number.isFinite(video.percentWatched)
@@ -39,7 +37,7 @@ export function LibraryVideoTile({ video, subtitle, testId = 'library-video' }: 
   const duration = formatDuration(video.duration, lang);
   return (
     <Link
-      href={`/${lang}/video?vid=${encodeURIComponent(video.id)}`}
+      href={href ?? `/${lang}/video/${encodeURIComponent(video.id)}`}
       data-testid={testId}
       data-video-id={video.id}
       className="group block rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
@@ -57,7 +55,7 @@ export function LibraryVideoTile({ video, subtitle, testId = 'library-video' }: 
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={percent}
-            aria-label={t.library.watchedPercent.replace('{percent}', percent.toLocaleString(lang))}
+            aria-label={t.library.watchedPercent.replace('{percent}', formatNumber(lang, percent))}
             data-testid="library-video-progress"
             className="absolute inset-x-0 bottom-0 h-1 bg-gray-300/80"
           >
@@ -66,8 +64,8 @@ export function LibraryVideoTile({ video, subtitle, testId = 'library-video' }: 
         )}
       </div>
       <p className="mt-2 line-clamp-2 text-sm font-medium text-gray-900 group-hover:underline dark:text-white">{title}</p>
-      {(video.channelName || video.channel) && (
-        <p className="truncate text-xs text-gray-600 dark:text-gray-400">{video.channelName || video.channel}</p>
+      {channelLabel(video, lang) && (
+        <p className="truncate text-xs text-gray-600 dark:text-gray-400">{channelLabel(video, lang)}</p>
       )}
       {subtitle && <p className="text-xs text-gray-500 dark:text-gray-400">{subtitle}</p>}
     </Link>

@@ -1,10 +1,17 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './support/fixtures';
-import { ADMIN_WEB_URL, OPENAUTH_URL, accounts, storageStatePath } from './support/env';
-import { uiLogin } from './support/ui';
+import { ADMIN_WEB_URL, OPENAUTH_URL, RUN_ACCOUNTS_ONLY, RUN_ID, accounts, storageStatePath } from './support/env';
+import { clickSignOut, uiLogin } from './support/ui';
 import { skipUntilSignInDeployed } from './support/deployed';
 
-const PROTECTED = ['/dashboard', '/moderation', '/translations', '/indices', '/moderation/reports/does-not-exist'];
+// AUTH-03/04/05/12/15 type a password (uiLogin): a trace would hold it in the
+// fillSecret args and the sign-in POST body. Trace off for this file.
+// accounts.admin / accounts.nonadmin are this job's own run accounts in run
+// mode (support/env.ts), so the sign-outs below never end another run's
+// sessions; the moderator is always the QA seed.
+test.use({ trace: 'off' });
+
+const PROTECTED = ['/dashboard', '/moderation', '/translations', '/operations/indices', '/moderation/reports/does-not-exist'];
 
 test.describe('authentication - signed out', () => {
   test.use({ storageState: { cookies: [], origins: [] } });
@@ -38,11 +45,27 @@ test.describe('authentication - signed out', () => {
     const cookies = await page.context().cookies();
     const session = cookies.find((c) => c.name === 'admin_session');
     expect(session?.httpOnly).toBe(true);
+    // Secure on https (deployed); not over plain http on localhost, where WebKit and Firefox drop it
+    // (session-cookie.ts)
     expect(session?.secure).toBe(ADMIN_WEB_URL.startsWith('https'));
   });
 
   test('AUTH-04 moderator can log in through the auth server', async ({ page }) => {
     await uiLogin(page, accounts.moderator);
+    await expect(page.getByRole('heading', { name: 'Admin Dashboard' })).toBeVisible();
+  });
+
+  // A sign-in is a redirect chain (issuer POST → /authorize → callback → dashboard). On a loaded
+  // stack it took longer than the 15 s action timeout (#1941). The issuer's answer is held back
+  // for 17 s here, so the chain is always longer than that: the helper must wait for the sign-in
+  // itself, not time out inside the click.
+  test('AUTH-16 a sign-in that takes longer than an action timeout still completes', async ({ page }) => {
+    await page.route(`${OPENAUTH_URL}/password/authorize**`, async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      await new Promise((resolve) => setTimeout(resolve, 17_000));
+      await route.fallback();
+    });
+    await uiLogin(page, accounts.admin);
     await expect(page.getByRole('heading', { name: 'Admin Dashboard' })).toBeVisible();
   });
 
@@ -114,6 +137,11 @@ test.describe('access denied page', () => {
     await expect(page.getByRole('heading', { name: 'Access Denied' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Go to Main Site' })).toBeVisible();
+    // Signed in without the role: the header shows the account (to switch), never "Sign in"
+    // (release v2026.11.15.2, signed-in-everywhere.spec.ts)
+    const header = page.locator('header.aun-header');
+    await expect(header.getByTestId('account-menu-trigger')).toBeVisible();
+    await expect(header.getByTestId('header-sign-in')).toHaveCount(0);
     expect((await context.cookies()).find((c) => c.name === 'admin_session')).toBeUndefined();
     // Since auth #196 the auth server keeps an SSO session: /dashboard → /login →
     // /authorize answers silently with a code, and the callback checks the role
@@ -168,9 +196,38 @@ test.describe('log out (single sign-out)', () => {
   }
 
   test('AUTH-12 logout from the nav signs out everywhere', async ({ page }) => {
+    test.skip(!RUN_ID, RUN_ACCOUNTS_ONLY);
+    test.setTimeout(120_000);
     await skipUntilSignInDeployed();
     await uiLogin(page, accounts.admin);
-    await logOutThroughAuthServer(page, () => page.getByTestId('logout-button').click());
+    // Copy admin_session before sign-out; replaying it afterwards must be refused (#762)
+    const copied = (await page.context().cookies(ADMIN_WEB_URL)).find((c) => c.name === 'admin_session');
+    if (!copied) throw new Error('Missing admin_session after sign-in');
+    const resource = {
+      headers: {
+        cookie: `${copied.name}=${copied.value}`,
+        'sec-fetch-site': 'same-origin',
+      },
+      maxRedirects: 0,
+    };
+    const tokenUrl = `${ADMIN_WEB_URL}/api/realtime/token`;
+    expect((await page.request.get(tokenUrl, resource)).status()).toBe(200);
+    await logOutThroughAuthServer(page, () => clickSignOut(page));
+
+    // Retry with the same copied cookie while KV converges across request paths.
+    await expect.poll(async () => {
+      const token = await page.request.get(tokenUrl, resource);
+      const dashboard = await page.request.get(`${ADMIN_WEB_URL}/dashboard`, resource);
+      const location = dashboard.headers()['location'];
+      return {
+        token: token.status(),
+        dashboard: location ? new URL(location, ADMIN_WEB_URL).pathname : null,
+      };
+    }, { timeout: 75_000, intervals: [500, 1000, 2000] }).toEqual({ token: 401, dashboard: '/login' });
+    await page.context().addCookies([copied]);
+    await page.goto('/dashboard');
+    await page.waitForURL((u) => u.href.startsWith(OPENAUTH_URL), { timeout: 30_000 });
+    await expect(page.locator('input[name="password"]')).toBeVisible();
   });
 
   test('AUTH-13 logout endpoint answers 303 to the auth server sign-out (no form re-POST)', async ({ request }) => {
@@ -182,6 +239,7 @@ test.describe('log out (single sign-out)', () => {
   });
 
   test('AUTH-15 log out from access denied signs out everywhere and returns to the public home page', async ({ page }) => {
+    test.skip(!RUN_ID, RUN_ACCOUNTS_ONLY);
     await skipUntilSignInDeployed();
     await uiLogin(page, accounts.nonadmin, /\/access-denied$/);
     await logOutThroughAuthServer(page, () => page.getByRole('button', { name: 'Log out' }).click());

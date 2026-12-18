@@ -1,8 +1,10 @@
 'use client';
 
+import { formatDateTime } from '@al-ummah/shared-types';
 import React, { useState, useEffect } from 'react';
-import { Calendar, Clock, Bell, BellOff, X, Check, AlertCircle, Loader2 } from 'lucide-react';
+import { Calendar, Bell, BellOff, X, Check, AlertCircle, Loader2 } from 'lucide-react';
 import { useLanguage } from '@/hooks/useLanguage';
+import { useConfirm } from '@/components/ui/confirm-dialog';
 import {
   scheduleVideo,
   updateSchedule,
@@ -14,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { logger } from '@/lib/logger-client';
+import { useCreatorTermsPrompt } from '@/components/legal/useCreatorTermsPrompt';
 import { isActiveSchedule, toLocalDateInput, toLocalTimeInput } from './schedule-inputs';
 
 interface ScheduleSectionProps {
@@ -34,6 +37,7 @@ export default function ScheduleSection({
   onScheduleChange,
 }: ScheduleSectionProps) {
   const { t, isRTL } = useLanguage();
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const s = t.schedule ?? ({} as NonNullable<typeof t.schedule>);
 
   // A cancelled or published schedule keeps its date on the video; only pending ones count
@@ -47,6 +51,7 @@ export default function ScheduleSection({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const terms = useCreatorTermsPrompt<'schedule' | 'publish'>((what) => (what === 'schedule' ? handleSchedule() : handlePublishNow()));
 
   // Parse initial scheduled date
   useEffect(() => {
@@ -86,6 +91,7 @@ export default function ScheduleSection({
   }, [videoId, channelId, isPublic]);
 
   const handleSchedule = async () => {
+    terms.clear();
     if (!scheduleDate || !scheduleTime) {
       setError(s.selectDateAndTime ?? 'Please select a date and time');
       return;
@@ -111,6 +117,9 @@ export default function ScheduleSection({
         setStatus(result.result?.status || 'scheduled');
         setIsScheduled(true);
         onScheduleChange?.(true, scheduledDateTime.toISOString());
+      } else if (result?.code === 'terms_required') {
+        setError(t.creator.termsRequired);
+        terms.refused('schedule');
       } else {
         setError(result?.error || s.scheduleFailed || 'Failed to schedule video');
       }
@@ -123,6 +132,14 @@ export default function ScheduleSection({
   };
 
   const handleCancelSchedule = async () => {
+    terms.clear();
+    const confirmed = await confirm({
+      title: t.confirmDialog.cancelScheduleTitle,
+      description: s.confirmCancelSchedule,
+      confirmLabel: s.cancelSchedule ?? t.common.confirm,
+      testId: 'edit-cancel-schedule-dialog',
+    });
+    if (!confirmed) return;
     setLoading(true);
     setError(null);
     setSuccess(null);
@@ -131,7 +148,7 @@ export default function ScheduleSection({
       const result = await cancelSchedule(videoId, { channelId });
 
       if (result?.success) {
-        setSuccess(s.scheduleCancelled ?? 'Schedule cancelled');
+        setSuccess(s.scheduleCancelled ?? 'Schedule canceled');
         setIsScheduled(false);
         setScheduleDate('');
         setScheduleTime('');
@@ -149,6 +166,7 @@ export default function ScheduleSection({
   };
 
   const handlePublishNow = async () => {
+    terms.clear();
     setLoading(true);
     setError(null);
     setSuccess(null);
@@ -161,6 +179,9 @@ export default function ScheduleSection({
         setIsScheduled(false);
         setStatus('published');
         onScheduleChange?.(false);
+      } else if (result?.code === 'terms_required') {
+        setError(t.creator.termsRequired);
+        terms.refused('publish');
       } else {
         setError(result?.error || s.publishFailed || 'Failed to publish video');
       }
@@ -175,7 +196,7 @@ export default function ScheduleSection({
   const getStatusBadge = () => {
     const statusColors: Record<string, string> = {
       scheduled: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200',
-      publishing: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200',
+      publishing: 'bg-brand-soft text-brand-ink dark:bg-brand-soft dark:text-brand-ink',
       published: 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200',
       failed: 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200',
       cancelled: 'bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-200',
@@ -223,10 +244,11 @@ export default function ScheduleSection({
 
   return (
     <Card className="p-4" data-testid="edit-schedule" data-state={isScheduled ? 'scheduled' : 'unscheduled'}>
+      {confirmDialog}
       <div className="space-y-4">
         {/* Header */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             <Calendar className="w-5 h-5 text-gray-600 dark:text-gray-400" />
             <h3 className="text-lg font-medium dark:text-white">
               {s.schedulePublication}
@@ -237,9 +259,12 @@ export default function ScheduleSection({
 
         {/* Error/Success Messages */}
         {error && (
-          <div role="alert" data-testid="edit-schedule-error" className="flex items-center gap-2 p-3 bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 rounded-lg">
-            <AlertCircle className="w-4 h-4" />
-            <span className="text-sm">{error}</span>
+          <div role="alert" data-testid="edit-schedule-error" data-code={terms.needed ? 'terms_required' : undefined} className="flex items-start gap-2 p-3 bg-red-50 dark:bg-red-900/20 text-[var(--fanous-color-error-text)] rounded-lg">
+            <AlertCircle className="mt-0.5 w-4 h-4 shrink-0" />
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="text-sm">{error}</span>
+              {terms.reviewLink('edit-schedule-review-terms')}
+            </div>
           </div>
         )}
         {success && (
@@ -270,18 +295,15 @@ export default function ScheduleSection({
             <Label htmlFor="schedule-time" className="text-sm font-medium dark:text-gray-200">
               {s.timeLabel}
             </Label>
-            <div className="relative mt-1">
-              <Clock className="absolute start-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-              <input
-                id="schedule-time"
-                data-testid="edit-schedule-time"
-                type="time"
-                value={scheduleTime}
-                onChange={(e) => setScheduleTime(e.target.value)}
-                className="w-full ps-10 pe-3 py-2 border rounded-lg dark:bg-gray-700 dark:border-gray-600 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                disabled={loading || status === 'published'}
-              />
-            </div>
+            <input
+              id="schedule-time"
+              data-testid="edit-schedule-time"
+              type="time"
+              value={scheduleTime}
+              onChange={(e) => setScheduleTime(e.target.value)}
+              className="mt-1 w-full px-3 py-2 border rounded-lg dark:bg-gray-700 dark:border-gray-600 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              disabled={loading || status === 'published'}
+            />
           </div>
         </div>
 
@@ -291,12 +313,12 @@ export default function ScheduleSection({
         </div>
 
         {/* Notify on Publish Toggle */}
-        <label className="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-800 rounded-lg cursor-pointer">
-          <div className="flex items-center gap-2">
+        <label className="flex items-center gap-3 p-3 bg-gray-50 dark:bg-gray-800 rounded-lg cursor-pointer">
+          <div className="flex min-w-0 items-center gap-2">
             {notifyOnPublish ? (
-              <Bell className="w-4 h-4 text-blue-500" />
+              <Bell className="w-4 h-4 shrink-0 text-blue-500" />
             ) : (
-              <BellOff className="w-4 h-4 text-gray-400" />
+              <BellOff className="w-4 h-4 shrink-0 text-gray-400" />
             )}
             <span className="text-sm dark:text-gray-200">
               {s.notifyOnPublish}
@@ -308,7 +330,7 @@ export default function ScheduleSection({
             checked={notifyOnPublish}
             onChange={(e) => setNotifyOnPublish(e.target.checked)}
             disabled={loading || status === 'published'}
-            className="w-5 h-5 rounded border-gray-300 text-blue-500 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600"
+            className="ms-auto w-5 h-5 shrink-0 rounded border-gray-300 text-blue-500 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600"
           />
         </label>
 
@@ -367,7 +389,7 @@ export default function ScheduleSection({
           <div className="text-sm text-gray-600 dark:text-gray-400 p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg" data-testid="edit-schedule-summary">
             {s.scheduledFor}:{' '}
             <strong>
-              {new Date(`${scheduleDate}T${scheduleTime}`).toLocaleString(isRTL ? 'ar' : 'en', {
+              {formatDateTime(isRTL ? 'ar' : 'en', new Date(`${scheduleDate}T${scheduleTime}`), {
                 dateStyle: 'full',
                 timeStyle: 'short',
               })}
@@ -375,6 +397,7 @@ export default function ScheduleSection({
           </div>
         )}
       </div>
+      {terms.dialog}
     </Card>
   );
 }

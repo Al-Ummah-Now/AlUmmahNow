@@ -1,0 +1,10 @@
+{
+  "preflight": ["node", "--experimental-strip-types", "--no-warnings", "scripts/cf-move/hooks.ts", "preflight"],
+  "merge-configs": ["node", "--experimental-strip-types", "--no-warnings", "scripts/cf-move/hooks.ts", "merge-configs"],
+  "qa-deploy-e2e": ["node", "--experimental-strip-types", "--no-warnings", "scripts/cf-move/hooks.ts", "qa-deploy-e2e"],
+  "stage-deploy-e2e": ["node", "--experimental-strip-types", "--no-warnings", "scripts/cf-move/hooks.ts", "stage-deploy-e2e"],
+  "production-release": ["node", "--experimental-strip-types", "--no-warnings", "scripts/cf-move/hooks.ts", "production-release"],
+  "reconcile-target-integrations": ["node", "--experimental-strip-types", "--no-warnings", "scripts/cf-move/hooks.ts", "reconcile-target-integrations"],
+  "verify-live": ["node", "--experimental-strip-types", "--no-warnings", "scripts/cf-move/hooks.ts", "verify-live"],
+  "retire-r2-objects": ["node", "--experimental-strip-types", "--no-warnings", "scripts/cf-move/hooks.ts", "retire-r2-objects"]
+}

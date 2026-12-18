@@ -4,7 +4,8 @@ import {
   VideoScheduleResponse,
   ScheduledVideoListResponse,
 } from '@al-ummah/shared-types';
-import { apiRequestServer, buildApiUrl } from './api-client';
+import { apiRequestServer, apiRequestServerResult, buildApiUrl } from './api-client';
+import { apiSegment } from '@/lib/security/safe-input';
 import { getServerAuthContext } from './server-auth';
 import { ApiHeaders } from './types';
 import { logger } from '@/lib/logger-client';
@@ -23,23 +24,25 @@ export async function scheduleVideo(
   success: boolean;
   result?: VideoScheduleResponse;
   error?: string;
+  code?: string;
 } | null> {
   try {
-    logger.info('[scheduleVideo] Scheduling video', {
+    logger.debug('[scheduleVideo] Scheduling video', {
       videoId,
       scheduledPublishDate,
       timezone,
       notifyOnPublish,
     });
 
-    return apiRequestServer<{
+    const res = await apiRequestServerResult<{
       success: boolean;
       result?: VideoScheduleResponse;
       error?: string;
+      code?: string;
     }>(
       {
         method: 'POST',
-        url: buildApiUrl(`/api/videos/${videoId}/schedule`),
+        url: buildApiUrl(`/api/videos/${apiSegment(videoId)}/schedule`),
         body: {
           scheduledPublishDate,
           timezone,
@@ -48,12 +51,17 @@ export async function scheduleVideo(
         functionName: 'scheduleVideo',
       },
       async () => ({
-        
         channelId: headers.channelId,
         accessToken: (await getServerAuthContext())?.accessToken || '',
       }),
       true
     );
+    if (res.data) return res.data;
+    const errBody = res.errorBody as { code?: string; error?: string; message?: string } | undefined;
+    if (errBody?.code || errBody?.error || errBody?.message) {
+      return { success: false, code: errBody.code, error: errBody.message || errBody.error };
+    }
+    return null;
   } catch (error) {
     logger.error('[scheduleVideo] Error scheduling video', { error, videoId });
     return null;
@@ -74,22 +82,24 @@ export async function updateSchedule(
   success: boolean;
   result?: VideoScheduleResponse;
   error?: string;
+  code?: string;
 } | null> {
   try {
-    logger.info('[updateSchedule] Updating video schedule', {
+    logger.debug('[updateSchedule] Updating video schedule', {
       videoId,
       scheduledPublishDate,
       timezone,
     });
 
-    return apiRequestServer<{
+    const res = await apiRequestServerResult<{
       success: boolean;
       result?: VideoScheduleResponse;
       error?: string;
+      code?: string;
     }>(
       {
         method: 'PUT',
-        url: buildApiUrl(`/api/videos/${videoId}/schedule`),
+        url: buildApiUrl(`/api/videos/${apiSegment(videoId)}/schedule`),
         body: {
           scheduledPublishDate,
           timezone,
@@ -98,12 +108,17 @@ export async function updateSchedule(
         functionName: 'updateSchedule',
       },
       async () => ({
-        
         channelId: headers.channelId,
         accessToken: (await getServerAuthContext())?.accessToken || '',
       }),
       true
     );
+    if (res.data) return res.data;
+    const errBody = res.errorBody as { code?: string; error?: string; message?: string } | undefined;
+    if (errBody?.code || errBody?.error || errBody?.message) {
+      return { success: false, code: errBody.code, error: errBody.message || errBody.error };
+    }
+    return null;
   } catch (error) {
     logger.error('[updateSchedule] Error updating schedule', { error, videoId });
     return null;
@@ -123,7 +138,7 @@ export async function cancelSchedule(
   error?: string;
 } | null> {
   try {
-    logger.info('[cancelSchedule] Canceling video schedule', { videoId });
+    logger.debug('[cancelSchedule] Canceling video schedule', { videoId });
 
     return apiRequestServer<{
       success: boolean;
@@ -132,7 +147,7 @@ export async function cancelSchedule(
     }>(
       {
         method: 'DELETE',
-        url: buildApiUrl(`/api/videos/${videoId}/schedule`),
+        url: buildApiUrl(`/api/videos/${apiSegment(videoId)}/schedule`),
         functionName: 'cancelSchedule',
       },
       async () => ({
@@ -159,27 +174,34 @@ export async function publishNow(
   success: boolean;
   result?: { message: string; videoId: string };
   error?: string;
+  code?: string;
 } | null> {
   try {
-    logger.info('[publishNow] Publishing video immediately', { videoId });
+    logger.debug('[publishNow] Publishing video immediately', { videoId });
 
-    return apiRequestServer<{
+    const res = await apiRequestServerResult<{
       success: boolean;
       result?: { message: string; videoId: string };
       error?: string;
+      code?: string;
     }>(
       {
         method: 'POST',
-        url: buildApiUrl(`/api/videos/${videoId}/publish-now`),
+        url: buildApiUrl(`/api/videos/${apiSegment(videoId)}/publish-now`),
         functionName: 'publishNow',
       },
       async () => ({
-        
         channelId: headers.channelId,
         accessToken: (await getServerAuthContext())?.accessToken || '',
       }),
       true
     );
+    if (res.data) return res.data;
+    const errBody = res.errorBody as { code?: string; error?: string; message?: string } | undefined;
+    if (errBody?.code || errBody?.error || errBody?.message) {
+      return { success: false, code: errBody.code, error: errBody.message || errBody.error };
+    }
+    return null;
   } catch (error) {
     logger.error('[publishNow] Error publishing video', { error, videoId });
     return null;
@@ -203,7 +225,7 @@ export async function listScheduledVideos(
   error?: string;
 } | null> {
   try {
-    logger.info('[listScheduledVideos] Fetching scheduled videos', params);
+    logger.debug('[listScheduledVideos] Fetching scheduled videos', params);
 
     const queryParams = new URLSearchParams();
     if (params?.limit) queryParams.append('limit', params.limit.toString());
@@ -250,7 +272,7 @@ export async function getVideoSchedule(
   error?: string;
 } | null> {
   try {
-    logger.info('[getVideoSchedule] Fetching video schedule', { videoId });
+    logger.debug('[getVideoSchedule] Fetching video schedule', { videoId });
 
     return apiRequestServer<{
       success: boolean;
@@ -259,7 +281,7 @@ export async function getVideoSchedule(
     }>(
       {
         method: 'GET',
-        url: buildApiUrl(`/api/videos/${videoId}/schedule`),
+        url: buildApiUrl(`/api/videos/${apiSegment(videoId)}/schedule`),
         functionName: 'getVideoSchedule',
       },
       async () => ({

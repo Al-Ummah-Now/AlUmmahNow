@@ -3,7 +3,7 @@
  * Retrieves or generates chapters for a video
  */
 
-import { Str, Bool } from 'chanfana';
+import { Str, Bool } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import R2Repository from '../../lib/r2Repo';
 import { parseChapters } from '../../lib/chapters/parser';
@@ -11,9 +11,10 @@ import { VideoChapterDataSchema } from '@al-ummah/shared-types';
 import { ResponseError } from '../../lib/types';
 import type { VideoObject } from '@al-ummah/shared-types';
 import { logger } from '../../lib/logger';
-import { PublicRoute, AppContext } from '../../base';
+import { OptionalAuthRoute, AppContext } from '../../base';
+import { videoReadAccess } from '../../lib/videoReadAccess';
 
-export class VideoChaptersGet extends PublicRoute {
+export class VideoChaptersGet extends OptionalAuthRoute {
   schema = {
     tags: ['Videos'],
     summary: 'Get video chapters',
@@ -80,8 +81,12 @@ export class VideoChaptersGet extends PublicRoute {
 
       // Fetch video
       const video = await videoRepo.getObject(videoId);
-      if (!video) {
-        logger.warn('Video not found for chapters', { videoId });
+      // The video's own read rule: a private, held or removed video's chapters are not public either
+      const access = video ? await videoReadAccess(c.env, video as never, this.getUserId(c)) : null;
+      // Only its team may read it: never kept by a shared cache
+      const headers = access === 'viewer' ? { 'Cache-Control': 'private, no-store' } : undefined;
+      if (!video || !access) {
+        logger.debug('Video not found for chapters', { videoId });
         return c.json(
           {
             success: false,
@@ -93,26 +98,19 @@ export class VideoChaptersGet extends PublicRoute {
 
       // Check if chapters exist and not regenerating
       if (video.chapters && !regenerate) {
-        logger.info('Returning cached chapters', {
+        logger.debug('Returning cached chapters', {
           videoId,
           chapterCount: video.chapters.chapters.length,
         });
-        return c.json({
-          success: true,
-          chapters: video.chapters,
-        });
+        return c.json({ success: true, chapters: video.chapters }, 200, headers);
       }
 
       // Parse chapters from description
       if (!video.description) {
         // Not an error: most videos have no chapters. A 400 here logged a failed
         // request in the browser console on every such watch page.
-        logger.info('No description to parse chapters from', { videoId });
-        return c.json({
-          success: true,
-          chapters: null,
-          message: 'No chapters',
-        });
+        logger.debug('No description to parse chapters from', { videoId });
+        return c.json({ success: true, chapters: null, message: 'No chapters' }, 200, headers);
       }
 
       const parseResult = parseChapters(
@@ -121,7 +119,7 @@ export class VideoChaptersGet extends PublicRoute {
       );
 
       if (!parseResult.success || parseResult.chapters.length === 0) {
-        logger.info('No valid chapters found in description', {
+        logger.debug('No valid chapters found in description', {
           videoId,
           errors: parseResult.errors,
         });
@@ -132,7 +130,10 @@ export class VideoChaptersGet extends PublicRoute {
         });
       }
 
-      // Save chapters to video
+      // Chapters parsed from the description are returned, not stored: this is a
+      // public read, and writing the video JSON on read traffic overwrote
+      // concurrent changes (SCALABILITY-AUDIT AV-3). Owners store chapters
+      // with PUT /:id/chapters.
       const chapterData = {
         chapters: parseResult.chapters,
         source: 'automatic' as const,
@@ -140,21 +141,12 @@ export class VideoChaptersGet extends PublicRoute {
         version: 1,
       };
 
-      await videoRepo.putObject(videoId, {
-        ...video,
-        chapters: chapterData,
-        hasChapters: true,
-      });
-
-      logger.info('Chapters parsed and saved', {
+      logger.debug('Chapters parsed from the description', {
         videoId,
         chapterCount: parseResult.chapters.length,
       });
 
-      return c.json({
-        success: true,
-        chapters: chapterData,
-      });
+      return c.json({ success: true, chapters: chapterData }, 200, headers);
     } catch (error) {
       logger.error('Error fetching/parsing chapters', {
         error: error instanceof Error ? error.message : String(error),

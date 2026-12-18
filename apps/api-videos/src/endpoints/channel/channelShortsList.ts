@@ -1,18 +1,25 @@
-import { Num, Str } from "chanfana";
+import { can, channelRoleOf, isShort } from "@al-ummah/shared-types";
+import { Num, Str } from "../../lib/chanfana-params";
+import { publicVideoFields, uploaderProcessingIssue } from '../../lib/transformations';
+import { isVideoPubliclyVisible } from "../../lib/visibility";
 import { string, z } from "zod";
 import { Video as BusinessVideo, Channel as BusinessChannel, PaginationResponse, ResponseError } from "../../lib/types";
 import { VideoView } from "../../lib/model/view";
-import R2Repository from "../../lib/r2Repo";
+import R2Repository, { rethrowBusy } from "../../lib/r2Repo";
 import { logger } from '../../lib/logger';
 import { OptionalAuthRoute, AppContext } from "../../base";
 import { waitUntilOf } from "../../lib/search/ownership";
-import { channelVideosFromIndex } from "../../lib/search/channelVideoIndex";
+import { channelVideosFromIndex, isIndexCursor } from "../../lib/search/channelVideoIndex";
+import { scanFill } from "../../lib/listFill";
+import { PUBLIC_DISLIKES_COUNT } from "../../lib/reactions";
+import { channelNameFields } from '../../lib/channelName';
+import { publicCommentsCount } from '../../lib/comments';
 
 export class ChannelShortsList extends OptionalAuthRoute {
 	schema = {
 		tags: ["Channels"],
 		summary: "List Channel Shorts",
-		description: "🔓 **Authentication Optional**: Get all short-form videos (< 60 seconds) from a specific channel. Returns additional private shorts when authenticated as the channel owner.",
+		description: "🔓 **Authentication Optional**: Get the Shorts of a specific channel (≤ 3 minutes and vertical or square, or marked as a Short by the uploader). Returns additional private shorts for channel roles with permission to view them.",
 		request: {
 			params: z.object({
 				id: Str({
@@ -25,9 +32,7 @@ export class ChannelShortsList extends OptionalAuthRoute {
 					description: "Limit the number of shorts to return",
 					default: 12,
 				}),
-				cursor: string({
-					description: "The last cursor returned from the previous request for pagination",
-				}).optional(),
+				cursor: string().describe("The last cursor returned from the previous request for pagination").optional(),
 				sort: z.enum(["latest", "popular", "oldest"]).optional().default("latest").describe("Sort order for shorts"),
 			}),
 			headers: z.object({
@@ -79,7 +84,7 @@ export class ChannelShortsList extends OptionalAuthRoute {
 		const { limit, cursor, sort } = request.query;
 		const userId = this.getUserId(c);
 
-		logger.info('Fetching channel shorts', {
+		logger.debug('Fetching channel shorts', {
 			channelId,
 			limit,
 			cursor,
@@ -96,16 +101,17 @@ export class ChannelShortsList extends OptionalAuthRoute {
 			const channel = await channelRepo.getObject(channelId);
 
 			if (!channel) {
-				logger.warn('Channel not found', { channelId });
+				logger.debug('Channel not found', { channelId });
 				return c.json({
 					success: false,
 					error: `Channel ${channelId} not found`
 				}, 404);
 			}
 
+			const role = channelRoleOf(channel, userId);
 			// Same visibility rules as the Videos tab (deleted, hidden and private channels are not listed)
-			if (channel.isDeleted || channel.isHidden || (channel.isPrivate && channel.userId !== userId)) {
-				logger.warn('Channel not listable', { channelId, isDeleted: !!channel.isDeleted, isHidden: !!channel.isHidden });
+			if (channel.isDeleted || channel.isHidden || (channel.isPrivate && !can(role, 'channel.view_private'))) {
+				logger.debug('Channel not listable', { channelId, isDeleted: !!channel.isDeleted, isHidden: !!channel.isHidden });
 				return c.json({
 					success: false,
 					error: 'Channel not found'
@@ -115,18 +121,16 @@ export class ChannelShortsList extends OptionalAuthRoute {
 			const bucket = c.env.videos;
 			type VideoType = z.infer<typeof BusinessVideo>;
 			const repository = new R2Repository<VideoType>(bucket);
-			const isOwner = Boolean(userId && channel.userId === userId);
+			const canViewPrivate = can(role, 'video.view_private');
 
 			const isListed = (video: VideoType | null): video is VideoType => {
 				if (!video) return false;
 				if (video.channelId !== channelId) return false;
 				if (video.isDeleted || video.isHidden) return false;
-				// A short has a known duration under 60 seconds and is not a live stream
-				if (!video.duration || video.duration >= 60) return false;
+				// Shared rule: ≤ 3 min and vertical/square, or the uploader's choice; never live
+				if (!isShort(video)) return false;
 				if (video.isLive) return false;
-				// Private videos only for the channel owner; public or unset counts as public
-				if (video.isPublic === false) return isOwner;
-				return true;
+				return canViewPrivate || isVideoPubliclyVisible(video);
 			};
 
 			const byDate = (a: VideoType, b: VideoType) =>
@@ -154,7 +158,7 @@ export class ChannelShortsList extends OptionalAuthRoute {
 				limit,
 				query: {
 					sort: (sort || "latest") as "latest" | "popular" | "oldest",
-					privateFor: isOwner,
+					privateFor: canViewPrivate,
 					shortsOnly: true,
 				},
 				load: id => repository.getObject(id),
@@ -167,22 +171,29 @@ export class ChannelShortsList extends OptionalAuthRoute {
 				limitedShorts = page.videos;
 				nextCursor = page.cursor;
 			} else {
-				// Index incomplete (or a legacy R2 cursor): one bounded slice of the
-				// bucket, as before (the helper schedules an index heal).
-				const videos = await repository.listObjects(limit * 10, cursor);
-				const channelShorts = (videos.items || []).filter(isListed).sort(compare);
-				limitedShorts = channelShorts.slice(0, limit);
-				nextCursor = channelShorts.length > limit ? (videos.cursor || "") : "";
+				// Without an index (a local run): a bounded bucket scan that fills the page (lib/listFill.ts, #694)
+				const scan = await scanFill<VideoType>({
+					bucket: c.env.videos,
+					cursor: isIndexCursor(cursor) ? null : cursor,
+					limit,
+					load: key => repository.getObject(key),
+					isListed,
+					label: 'ChannelShortsList',
+				});
+				limitedShorts = scan.items.sort(compare);
+				nextCursor = scan.cursor;
 			}
 
 			// Transform business videos to view models
 			const transformToView = (video: VideoType) => ({
-				...video,
-				channelName: channel.name || "",
+				...publicVideoFields(video),
+				...uploaderProcessingIssue(video, channel, userId),
+				...channelNameFields(channel),
 				channelAvatarUrl: channel.avatarUrl || undefined,
 				likesCount: video.likes?.length || 0,
-				dislikesCount: video.dislikes?.length || 0,
-				commentsCount: video.comments?.length || 0,
+				dislikesCount: PUBLIC_DISLIKES_COUNT,
+				isShort: isShort(video),
+				commentsCount: publicCommentsCount(video.comments),
 			});
 
 			const response: PaginationResponse<ReturnType<typeof transformToView>> = {
@@ -192,7 +203,7 @@ export class ChannelShortsList extends OptionalAuthRoute {
 			};
 
 			const duration = Date.now() - startTime;
-			logger.info('Successfully fetched channel shorts', {
+			logger.debug('Successfully fetched channel shorts', {
 				channelId,
 				shortsCount: limitedShorts.length,
 				hasMore: Boolean(nextCursor),
@@ -202,6 +213,7 @@ export class ChannelShortsList extends OptionalAuthRoute {
 
 			return response;
 		} catch (error) {
+			rethrowBusy(error);
 			logger.error('Error fetching channel shorts', {
 				channelId,
 				error: error instanceof Error ? error.message : 'Unknown error'

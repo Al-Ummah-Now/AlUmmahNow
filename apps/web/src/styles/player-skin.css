@@ -1,0 +1,2339 @@
+/*
+  Production player skin (docs/specs/VIDEO-PLAYER.md).
+
+  Scoped to .video-js.vjs-fanous, which videojs-setup.ts adds to every player. Every colour,
+  surface and shadow is a --fanous-player-* token from fanous-tokens (generated per theme); only
+  geometry lives here. Rules sit one class above Video.js's own stylesheet so the theme wins
+  (Video.js ships `.video-js button { background: none }`, which beat single-class rules before).
+
+  Shared rules from docs/design/player-themes.md:
+  - One clip: the player element owns the radius and overflow; nothing is painted behind it.
+  - Hover is a fill behind the icon only; nothing moves. Pressed is declared after hover.
+  - Focus is a 2px accent ring on :focus-visible only.
+  - Nothing clips the scrub handle: no paint containment or overflow on the progress bar.
+*/
+
+/* ---------- Frame ---------- */
+
+.custom-video-player {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.video-js.vjs-fanous {
+  --vjs-fanous-row: 48px;
+  --vjs-fanous-hit: 44px;
+  --vjs-fanous-fill: 38px;
+  --vjs-fanous-icon: 22px;
+  --vjs-fanous-handle: 18px;
+  --vjs-fanous-handle-active: 22px;
+  container: fanous-player / inline-size;
+  border-radius: var(--fanous-radius-lg, 12px);
+  overflow: hidden;
+  isolation: isolate;
+  outline: 0;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--fanous-player-icon);
+}
+
+.video-js.vjs-fanous .vjs-tech,
+.video-js.vjs-fanous .vjs-poster,
+.video-js.vjs-fanous .vjs-poster img {
+  border-radius: inherit;
+}
+
+.video-js.vjs-fanous .vjs-poster img {
+  object-fit: contain;
+}
+
+.video-js.vjs-fanous.vjs-user-inactive.vjs-playing {
+  cursor: none;
+}
+
+/* ---------- Control bar ---------- */
+
+/* Shown once playback has started (Video.js hides it before); until then only the big play button */
+.video-js.vjs-fanous .vjs-control-bar {
+  flex-wrap: wrap;
+  align-items: center;
+  position: absolute;
+  inset-inline: var(--fanous-player-bar-inset);
+  inset-block-end: var(--fanous-player-bar-inset);
+  width: auto;
+  height: auto;
+  padding: var(--fanous-player-bar-pad);
+  border-radius: var(--fanous-player-bar-radius);
+  background: var(--fanous-player-bar);
+  box-shadow: var(--fanous-player-bar-edge);
+  -webkit-backdrop-filter: var(--fanous-player-blur);
+  backdrop-filter: var(--fanous-player-blur);
+  /* Media controls stay left to right in Arabic; menus and labels follow the page */
+  direction: ltr;
+  z-index: 3;
+  overflow: visible;
+  contain: none;
+  font-size: 14px;
+}
+
+.video-js.vjs-fanous.vjs-has-started .vjs-control-bar {
+  display: flex;
+}
+
+/* The end screen replaces the bar until the viewer replays or seeks */
+.video-js.vjs-fanous.vjs-controls-disabled .vjs-control-bar,
+.video-js.vjs-fanous.vjs-using-native-controls .vjs-control-bar,
+.video-js.vjs-fanous.vjs-error .vjs-control-bar,
+.video-js.vjs-fanous.vjs-ended .vjs-control-bar {
+  display: none;
+}
+
+.video-js.vjs-fanous.vjs-has-started.vjs-user-inactive.vjs-playing:not(.vjs-menu-open) .vjs-control-bar {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* The start of the fade: what can still be seen can still be tapped (lib/video/bar-fade.ts). With
+   reduced motion there is no fade, the bar is gone at once */
+@media (prefers-reduced-motion: no-preference) {
+  .video-js.vjs-fanous.vjs-has-started.vjs-user-inactive.vjs-playing.vjs-fanous-bar-fading:not(.vjs-menu-open) .vjs-control-bar {
+    pointer-events: auto;
+  }
+}
+
+.video-js.vjs-fanous.vjs-menu-open .vjs-control-bar {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+/* A small frame's menu covers the whole frame, 8px in: nothing of the bar shows in that margin.
+   Opacity only, so the gear stays focusable for the menu to hand focus back to on close. */
+.video-js.vjs-fanous.vjs-menu-open.vjs-menu-over-bar .vjs-control-bar {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.video-js.vjs-fanous .vjs-custom-control-spacer {
+  display: block;
+  flex: 1 1 auto;
+  height: var(--vjs-fanous-row);
+}
+
+/* ---------- Buttons ---------- */
+
+.video-js.vjs-fanous .vjs-control-bar .vjs-control.vjs-button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--vjs-fanous-hit);
+  height: var(--vjs-fanous-hit);
+  margin: 2px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--fanous-player-icon);
+  text-shadow: none;
+  outline: 0;
+  cursor: pointer;
+  isolation: isolate;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.video-js.vjs-fanous button::-moz-focus-inner {
+  border: 0;
+}
+
+.video-js.vjs-fanous button:-moz-focusring {
+  outline: 0;
+}
+
+/* The hover, pressed and focus shape, sized to the icon. The button itself never changes. */
+.video-js.vjs-fanous .vjs-control-bar .vjs-control.vjs-button::before {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  inset: calc((var(--vjs-fanous-hit) - var(--vjs-fanous-fill)) / 2);
+  border-radius: var(--fanous-player-shape);
+  background: transparent;
+  transition: background-color 120ms ease, transform 120ms ease;
+}
+
+@media (hover: hover) {
+  .video-js.vjs-fanous .vjs-control-bar .vjs-control.vjs-button:hover::before {
+    background: var(--fanous-player-hover);
+  }
+}
+
+.video-js.vjs-fanous .vjs-control-bar .vjs-control.vjs-button:active::before,
+.video-js.vjs-fanous .vjs-control-bar .vjs-control.vjs-button.vjs-touch-active::before {
+  background: var(--fanous-player-press);
+  transform: scale(0.93);
+}
+
+.video-js.vjs-fanous .vjs-control-bar .vjs-control.vjs-button:focus-visible::before {
+  box-shadow: 0 0 0 2px var(--fanous-player-accent);
+}
+
+.video-js.vjs-fanous .vjs-icon-placeholder {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: var(--vjs-fanous-icon);
+  height: var(--vjs-fanous-icon);
+}
+
+/* The icon font is not used: every icon is inline SVG (icons.ts) */
+.video-js.vjs-fanous .vjs-icon-placeholder::before,
+.video-js.vjs-fanous .vjs-big-play-button .vjs-icon-placeholder::before {
+  content: none !important;
+}
+
+.video-js.vjs-fanous .vjs-svg-icon-fanous {
+  grid-area: 1 / 1;
+  display: block;
+  width: var(--vjs-fanous-icon);
+  height: var(--vjs-fanous-icon);
+  stroke-width: 1.9;
+  fill: none;
+  pointer-events: none;
+}
+
+/* One icon per state; the control's state classes pick it */
+.video-js.vjs-fanous .vjs-play-control [data-icon="pause"],
+.video-js.vjs-fanous .vjs-play-control [data-icon="rotateCcw"],
+.video-js.vjs-fanous .vjs-play-control.vjs-playing [data-icon="play"],
+.video-js.vjs-fanous .vjs-play-control.vjs-ended [data-icon="play"],
+.video-js.vjs-fanous .vjs-play-control.vjs-ended [data-icon="pause"],
+.video-js.vjs-fanous .vjs-mute-control [data-icon="volumeX"],
+.video-js.vjs-fanous .vjs-mute-control [data-icon="volume1"],
+.video-js.vjs-fanous .vjs-mute-control.vjs-vol-0 [data-icon="volume2"],
+.video-js.vjs-fanous .vjs-mute-control.vjs-vol-1 [data-icon="volume2"],
+.video-js.vjs-fanous .vjs-fullscreen-control [data-icon="minimize"],
+.video-js.vjs-fanous.vjs-fullscreen .vjs-fullscreen-control [data-icon="maximize"] {
+  display: none;
+}
+
+.video-js.vjs-fanous .vjs-play-control.vjs-playing [data-icon="pause"],
+.video-js.vjs-fanous .vjs-play-control.vjs-ended [data-icon="rotateCcw"],
+.video-js.vjs-fanous .vjs-mute-control.vjs-vol-0 [data-icon="volumeX"],
+.video-js.vjs-fanous .vjs-mute-control.vjs-vol-1 [data-icon="volume1"],
+.video-js.vjs-fanous.vjs-fullscreen .vjs-fullscreen-control [data-icon="minimize"] {
+  display: block;
+}
+
+.video-js.vjs-fanous .vjs-play-control [data-icon="play"],
+.video-js.vjs-fanous .vjs-play-control [data-icon="pause"] {
+  fill: currentColor;
+  stroke-width: 1.4;
+}
+
+/*
+  Optical centring of play triangles (owner: "TEST ALIGNMENTS"). The path is centred in its viewBox
+  (icons.ts); a triangle's mass sits left of its box centre, so it reads as off-centre until it is
+  moved right by about 7% of the icon width. Applied in the bar and in the big play button.
+  Rounded to whole pixels: 7% of the 22px bar icon is 1.54px, and each browser snaps a fractional
+  transform to the device grid its own way (Chrome at 1x drew the triangle 1px off its layout spot).
+  The strategy is spelt out: the CSS minifier drops a two-argument round(), leaving the bare 7%.
+*/
+.video-js.vjs-fanous {
+  --vjs-fanous-play-nudge: 7%;
+}
+
+.video-js.vjs-fanous [data-icon="play"] {
+  transform: translateX(round(nearest, var(--vjs-fanous-play-nudge), 1px));
+}
+
+/* Toggles that are on: accent icon and a short underline */
+.video-js.vjs-fanous .vjs-control-bar .vjs-fanous-on {
+  color: var(--fanous-player-accent);
+}
+
+.video-js.vjs-fanous .vjs-control-bar .vjs-fanous-on::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  left: calc(50% - 9px);
+  right: calc(50% - 9px);
+  bottom: calc(var(--vjs-fanous-hit) / 2 - 15px);
+  height: 2px;
+  border-radius: 2px;
+  background: var(--fanous-player-accent);
+}
+
+/* Autoplay switch (YouTube-style): a track with a knob; the knob moves to the end when on.
+   Logical properties, so it mirrors in RTL. No underline: the switch itself shows the state. */
+/* Outranks the button rule's fixed square: the switch and its label set the width */
+.video-js.vjs-fanous .vjs-control-bar .vjs-control.vjs-button.vjs-fanous-autoplay {
+  width: auto;
+  padding: 0 10px 0 6px;
+  gap: 8px;
+  grid-auto-flow: column;
+  align-items: center;
+}
+
+/* "Autoplay" beside the switch, on players wide enough for it (below: the container query) */
+.video-js.vjs-fanous .vjs-fanous-autoplay-label {
+  display: none;
+  color: var(--fanous-player-icon);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+@container fanous-player (min-width: 760px) {
+  .video-js.vjs-fanous .vjs-fanous-autoplay-label {
+    display: inline;
+  }
+}
+
+.video-js.vjs-fanous .vjs-control-bar .vjs-fanous-autoplay.vjs-fanous-on::after {
+  content: none;
+}
+
+.video-js.vjs-fanous .vjs-fanous-switch {
+  position: relative;
+  display: inline-block;
+  width: 30px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--fanous-player-buffered);
+  transition: background-color 150ms ease;
+}
+
+.video-js.vjs-fanous .vjs-fanous-switch-knob {
+  position: absolute;
+  top: 50%;
+  inset-inline-start: -2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--fanous-player-icon);
+  display: grid;
+  place-items: center;
+  transform: translateY(-50%);
+  transition: inset-inline-start 150ms ease, background-color 150ms ease;
+}
+
+/* Play in the thumb when on, pause when off (YouTube's cue), in the tip's ink: dark against the
+   light thumb in every theme (big-icon is light in Zujaj, where the thumb is light too) */
+.video-js.vjs-fanous .vjs-fanous-switch-glyph {
+  width: 10px;
+  height: 10px;
+  fill: var(--fanous-player-tip-text);
+}
+
+.video-js.vjs-fanous .vjs-fanous-autoplay .vjs-fanous-glyph-play,
+.video-js.vjs-fanous .vjs-fanous-autoplay.vjs-fanous-on .vjs-fanous-glyph-pause {
+  display: none;
+}
+
+.video-js.vjs-fanous .vjs-fanous-autoplay.vjs-fanous-on .vjs-fanous-glyph-play {
+  display: block;
+}
+
+.video-js.vjs-fanous .vjs-fanous-autoplay.vjs-fanous-on .vjs-fanous-switch {
+  background: var(--fanous-player-accent);
+}
+
+.video-js.vjs-fanous .vjs-fanous-autoplay.vjs-fanous-on .vjs-fanous-switch-knob {
+  inset-inline-start: 14px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .video-js.vjs-fanous .vjs-fanous-switch,
+  .video-js.vjs-fanous .vjs-fanous-switch-knob {
+    transition: none;
+  }
+}
+
+/* ---------- Progress bar: production geometry, themed colours ---------- */
+
+.video-js.vjs-fanous .vjs-progress-control {
+  order: -1;
+  flex: 0 0 100%;
+  display: flex;
+  align-items: center;
+  position: relative;
+  height: 20px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  cursor: pointer;
+  /* An up or down drag scrolls the page; a tap or sideways drag seeks (lib/video/touch-seek-gate.ts) */
+  touch-action: pan-y;
+  overflow: visible;
+  contain: none;
+}
+
+.video-js.vjs-fanous .vjs-progress-control .vjs-progress-holder,
+.video-js.vjs-fanous .vjs-progress-control:hover .vjs-progress-holder {
+  position: relative;
+  flex: 1 1 auto;
+  height: 12px;
+  /* Room for half the largest handle at 0% and 100%, so it is never cut off */
+  margin: 0 calc(var(--vjs-fanous-handle-active) / 2);
+  font-size: inherit;
+  border-radius: 999px;
+  background: var(--fanous-player-track);
+  box-shadow: var(--fanous-player-track-edge);
+  overflow: visible;
+  contain: none;
+  /* A size container (its height is set, its width comes from the flex row), so the fills below can
+     measure the track: 100cqw is its length, 50cqh half its height. Size containment only: nothing
+     here clips or contains paint, so the handle still draws outside the track */
+  container: fanous-track / size;
+  transition: height 120ms ease;
+  outline: 0;
+}
+
+@media (hover: hover) {
+  .video-js.vjs-fanous .vjs-progress-control:hover .vjs-progress-holder {
+    height: 16px;
+  }
+}
+
+.video-js.vjs-fanous.vjs-scrubbing .vjs-progress-control .vjs-progress-holder {
+  height: 16px;
+}
+
+/*
+  One continuous track (v2026.11.09.5: a dent where the buffered fill ended). The played and buffered
+  fills share the track's height and its rounded start; their trailing edge is square, so where a fill
+  ends mid-track it meets the track flush. A rounded (999px) trailing cap let the darker track show
+  above and below it: a notch beside the handle. Near the far end the trailing corners round again,
+  by exactly as much as the track's own cap has left (half the height, less the distance still to go),
+  so a full fill ends in the track's curve: the corner shares the cap's centre and stays inside it.
+  The vertical radius is 50% of the height; the horizontal one is the clamp (a zero makes it square).
+*/
+.video-js.vjs-fanous .vjs-progress-holder .vjs-load-progress,
+.video-js.vjs-fanous .vjs-progress-holder .vjs-play-progress {
+  --vjs-fanous-fill-end: clamp(0px, 50cqh - (100cqw - 100%), 50cqh);
+  top: 0;
+  height: 100%;
+  border-radius: 50cqh var(--vjs-fanous-fill-end) var(--vjs-fanous-fill-end) 50cqh / 50%;
+}
+
+/* Every buffered range is a plain strip inside the buffered layer, which clips them to its shape:
+   adjacent ranges (HLS segments) join without a seam, real holes stay holes */
+.video-js.vjs-fanous .vjs-progress-holder .vjs-load-progress {
+  background: transparent;
+  overflow: hidden;
+}
+
+.video-js.vjs-fanous .vjs-progress-holder .vjs-load-progress div {
+  top: 0;
+  height: 100%;
+  border-radius: 0;
+}
+
+.video-js.vjs-fanous .vjs-progress-holder .vjs-load-progress div {
+  background: var(--fanous-player-buffered);
+}
+
+.video-js.vjs-fanous .vjs-progress-holder .vjs-play-progress {
+  background: var(--fanous-player-played);
+  box-shadow: var(--fanous-player-glow);
+}
+
+/* The handle: centred on the fill's edge, fully visible at 0% and 100% */
+.video-js.vjs-fanous .vjs-progress-holder .vjs-play-progress::before {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  right: calc(var(--vjs-fanous-handle) / -2);
+  width: var(--vjs-fanous-handle);
+  height: var(--vjs-fanous-handle);
+  margin: 0;
+  border-radius: 50%;
+  background: var(--fanous-player-handle);
+  box-shadow: var(--fanous-player-handle-edge);
+  font-family: inherit;
+  font-size: 0;
+  line-height: 0;
+  transform: translateY(-50%);
+  transition: transform 120ms ease;
+}
+
+@media (hover: hover) {
+  .video-js.vjs-fanous .vjs-progress-control:hover .vjs-play-progress::before {
+    transform: translateY(-50%) scale(calc(22 / 18));
+  }
+}
+
+.video-js.vjs-fanous.vjs-scrubbing .vjs-play-progress::before,
+.video-js.vjs-fanous .vjs-progress-holder:focus-visible .vjs-play-progress::before {
+  transform: translateY(-50%) scale(calc(22 / 18));
+  box-shadow: var(--fanous-player-handle-edge), 0 0 0 3px var(--fanous-player-accent);
+}
+
+.video-js.vjs-fanous .vjs-progress-holder:focus-visible {
+  box-shadow: var(--fanous-player-track-edge), 0 0 0 2px var(--fanous-player-accent);
+}
+
+/* Hover time tooltip */
+.video-js.vjs-fanous .vjs-play-progress .vjs-time-tooltip {
+  display: none !important;
+}
+
+.video-js.vjs-fanous .vjs-progress-control .vjs-mouse-display {
+  width: 0;
+  background: transparent;
+  z-index: 3;
+}
+
+/* Video.js's own time tooltip is replaced by the portalled ProgressTooltip */
+.video-js.vjs-fanous .vjs-progress-control .vjs-mouse-display .vjs-time-tooltip,
+.video-js.vjs-fanous .vjs-progress-control:hover .vjs-mouse-display .vjs-time-tooltip {
+  display: none !important;
+}
+
+/* Chapter markers: 2px gaps in the bar, with a themed title on hover */
+.video-js.vjs-fanous .vjs-fanous-chapters {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.video-js.vjs-fanous .vjs-fanous-chapter-mark {
+  position: absolute;
+  top: 0;
+  width: 2px;
+  height: 100%;
+  margin-left: -1px;
+  padding: 0;
+  border: 0;
+  background: var(--fanous-player-scrim);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+/* ---------- Volume: always reserves its space ---------- */
+
+.video-js.vjs-fanous .vjs-volume-panel,
+.video-js.vjs-fanous .vjs-volume-panel.vjs-volume-panel-horizontal,
+.video-js.vjs-fanous .vjs-volume-panel.vjs-volume-panel-horizontal.vjs-hover,
+.video-js.vjs-fanous .vjs-volume-panel.vjs-volume-panel-horizontal:active,
+.video-js.vjs-fanous .vjs-volume-panel.vjs-volume-panel-horizontal.vjs-slider-active {
+  display: flex;
+  align-items: center;
+  flex: none;
+  width: auto;
+  height: var(--vjs-fanous-row);
+  margin: 0;
+  transition: none;
+}
+
+.video-js.vjs-fanous .vjs-volume-panel .vjs-volume-control.vjs-volume-horizontal,
+.video-js.vjs-fanous .vjs-volume-panel.vjs-hover .vjs-volume-control.vjs-volume-horizontal,
+.video-js.vjs-fanous .vjs-volume-panel:active .vjs-volume-control.vjs-volume-horizontal,
+.video-js.vjs-fanous .vjs-volume-panel:focus .vjs-volume-control.vjs-volume-horizontal,
+.video-js.vjs-fanous .vjs-volume-panel .vjs-volume-control.vjs-volume-horizontal:hover,
+.video-js.vjs-fanous .vjs-volume-panel .vjs-volume-control.vjs-volume-horizontal:active,
+.video-js.vjs-fanous .vjs-volume-panel.vjs-slider-active .vjs-volume-control.vjs-volume-horizontal {
+  position: relative;
+  display: flex;
+  align-items: center;
+  visibility: visible;
+  opacity: 1;
+  width: 84px;
+  height: var(--vjs-fanous-hit);
+  margin: 0;
+  padding: 0 6px;
+  transition: none;
+  left: auto;
+}
+
+.video-js.vjs-fanous .vjs-volume-bar.vjs-slider-horizontal {
+  position: relative;
+  width: 72px;
+  height: 4px;
+  margin: 0;
+  border-radius: 999px;
+  background: var(--fanous-player-track);
+  box-shadow: var(--fanous-player-track-edge);
+  outline: 0;
+  transition: height 120ms ease;
+}
+
+@media (hover: hover) {
+  .video-js.vjs-fanous .vjs-volume-control:hover .vjs-volume-bar.vjs-slider-horizontal {
+    height: 6px;
+  }
+}
+
+.video-js.vjs-fanous .vjs-volume-bar .vjs-volume-level {
+  position: absolute;
+  top: 0;
+  bottom: auto;
+  left: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--fanous-player-accent);
+  box-shadow: none;
+}
+
+.video-js.vjs-fanous .vjs-volume-bar .vjs-volume-level::before {
+  content: none;
+}
+
+.video-js.vjs-fanous .vjs-volume-bar .vjs-volume-level::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: -6px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--fanous-player-handle);
+  box-shadow: var(--fanous-player-handle-edge);
+  transform: translateY(-50%);
+}
+
+.video-js.vjs-fanous .vjs-volume-bar:focus-visible {
+  box-shadow: var(--fanous-player-track-edge), 0 0 0 2px var(--fanous-player-accent);
+}
+
+.video-js.vjs-fanous .vjs-volume-bar .vjs-volume-tooltip,
+.video-js.vjs-fanous .vjs-volume-control .vjs-mouse-display {
+  display: none;
+}
+
+/* ---------- Time and live ---------- */
+
+.video-js.vjs-fanous .vjs-time-control.vjs-current-time,
+.video-js.vjs-fanous .vjs-time-control.vjs-time-divider,
+.video-js.vjs-fanous .vjs-time-control.vjs-duration {
+  display: flex;
+  align-items: center;
+  flex: none;
+  width: auto;
+  min-width: 0;
+  height: var(--vjs-fanous-row);
+  padding: 0;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  /* An even line box centres on a whole pixel in the even-height row (13px landed on a half pixel
+     at device scale 1, softening the digits and splitting their baselines by a pixel) */
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  color: var(--fanous-player-icon);
+}
+
+/* Trim the figures' line box to cap height and baseline so the centred box centres the digits in
+   any font: the untrimmed box puts them where the font's ascent and descent fall (1.4px high in
+   DejaVu Sans). The rounded figures overshoot the baseline more than the cap line, so their ink
+   sits a little low in the trimmed box: lift them half a pixel, as the countdown does. Browsers
+   without text-box keep the even 16px line box above */
+@supports (text-box: trim-both cap alphabetic) {
+  .video-js.vjs-fanous .vjs-current-time-display,
+  .video-js.vjs-fanous .vjs-duration-display {
+    position: relative;
+    top: -0.5px;
+    text-box: trim-both cap alphabetic;
+  }
+}
+
+/* A clock reads left to right in Arabic too («١:٠٢:٠٥ / ٢٢:٠٥»): the bar is LTR already, and each
+   time is isolated so its digits and colons never reorder with the label beside it (#1541) */
+.video-js.vjs-fanous .vjs-current-time-display,
+.video-js.vjs-fanous .vjs-duration-display {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.video-js.vjs-fanous .vjs-time-control.vjs-current-time {
+  padding-inline-start: 8px;
+}
+
+.video-js.vjs-fanous .vjs-time-control.vjs-time-divider {
+  padding: 0 4px;
+  color: var(--fanous-player-dim);
+}
+
+/* The slash is drawn, not set: a font's slash runs from above the cap line to below the baseline by
+   its own design (1.7px high in DejaVu Sans in Chrome, 1.1px low in Firefox), so no nudge centres
+   it in every font. The glyph stays, transparent, for its width; a hairline at the slash's slant
+   is centred on the row in its place */
+.video-js.vjs-fanous .vjs-time-control.vjs-time-divider > div {
+  position: relative;
+  color: transparent;
+}
+
+.video-js.vjs-fanous .vjs-time-control.vjs-time-divider > div::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 1.5px;
+  height: 12px;
+  border-radius: 1px;
+  background: var(--fanous-player-dim);
+  transform: translate(-50%, -50%) rotate(18deg);
+}
+
+.video-js.vjs-fanous .vjs-time-control.vjs-duration {
+  padding-inline-end: 8px;
+  color: var(--fanous-player-dim);
+}
+
+.video-js.vjs-fanous.vjs-live .vjs-time-control,
+.video-js.vjs-fanous.vjs-liveui .vjs-time-control,
+.video-js.vjs-fanous .vjs-seek-to-live-control,
+.video-js.vjs-fanous .vjs-remaining-time {
+  display: none !important;
+}
+
+.video-js.vjs-fanous .vjs-control-bar .vjs-control.vjs-button.vjs-fanous-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  height: 28px;
+  margin: 0 6px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: var(--fanous-player-live);
+  color: var(--fanous-player-live-text);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.video-js.vjs-fanous .vjs-control-bar .vjs-fanous-live.vjs-hidden {
+  display: none;
+}
+
+.video-js.vjs-fanous .vjs-control-bar .vjs-control.vjs-button.vjs-fanous-live::before {
+  display: none;
+}
+
+.video-js.vjs-fanous .vjs-fanous-live .vjs-icon-placeholder {
+  width: 8px;
+  height: 8px;
+}
+
+.video-js.vjs-fanous .vjs-fanous-live-dot {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: vjs-fanous-pulse 1.6s ease-in-out infinite;
+}
+
+.video-js.vjs-fanous .vjs-control-bar .vjs-control.vjs-button.vjs-fanous-live.vjs-fanous-behind {
+  background: var(--fanous-player-hover);
+  color: var(--fanous-player-icon);
+}
+
+.video-js.vjs-fanous .vjs-fanous-live.vjs-fanous-behind .vjs-fanous-live-dot {
+  animation: none;
+  opacity: 0.7;
+}
+
+.video-js.vjs-fanous .vjs-fanous-live:focus-visible {
+  box-shadow: 0 0 0 2px var(--fanous-player-accent);
+}
+
+
+/* ---------- Big play and loading ---------- */
+
+.video-js.vjs-fanous .vjs-big-play-button,
+.video-js.vjs-fanous.vjs-big-play-centered .vjs-big-play-button {
+  display: grid;
+  place-items: center;
+  top: 50%;
+  left: 50%;
+  width: 76px;
+  height: 76px;
+  margin: -38px 0 0 -38px;
+  /* Whole pixels: half of an odd frame size puts the circle on a half pixel, and Firefox snaps
+     the blurred layer to the pixel grid, drawing the glyph up to 1px off its layout position */
+  top: round(down, 50% - 38px, 1px);
+  left: round(down, 50% - 38px, 1px);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fanous-player-big);
+  color: var(--fanous-player-big-icon);
+  box-shadow: var(--fanous-player-big-edge);
+  -webkit-backdrop-filter: var(--fanous-player-blur);
+  backdrop-filter: var(--fanous-player-blur);
+  font-size: 0;
+  line-height: 0;
+  outline: 0;
+  z-index: 2;
+  transition: transform 140ms ease;
+}
+
+.video-js.vjs-fanous.vjs-has-started .vjs-big-play-button,
+.video-js.vjs-fanous.vjs-error .vjs-big-play-button,
+.video-js.vjs-fanous.vjs-controls-disabled .vjs-big-play-button {
+  display: none;
+}
+
+.video-js.vjs-fanous .vjs-big-play-button .vjs-icon-placeholder {
+  width: 32px;
+  height: 32px;
+}
+
+.video-js.vjs-fanous .vjs-big-play-button .vjs-svg-icon-fanous {
+  width: 32px;
+  height: 32px;
+  fill: currentColor;
+  stroke-width: 1.4;
+}
+
+@media (hover: hover) {
+  .video-js.vjs-fanous:hover .vjs-big-play-button,
+  .video-js.vjs-fanous .vjs-big-play-button:hover {
+    border: 0;
+    background: var(--fanous-player-big);
+    box-shadow: var(--fanous-player-big-edge);
+    transform: scale(1.05);
+    transition: transform 140ms ease;
+  }
+}
+
+.video-js.vjs-fanous .vjs-big-play-button:active {
+  transform: scale(0.96);
+}
+
+.video-js.vjs-fanous .vjs-big-play-button:focus-visible {
+  background: var(--fanous-player-big);
+  box-shadow: var(--fanous-player-big-edge), 0 0 0 6px transparent;
+  outline: 2px solid var(--fanous-player-accent);
+  outline-offset: 6px;
+}
+
+.video-js.vjs-fanous .vjs-loading-spinner {
+  width: 56px;
+  height: 56px;
+  margin: 0;
+  border: 4px solid var(--fanous-player-track);
+  border-radius: 50%;
+  opacity: 1;
+  background-clip: padding-box;
+}
+
+.video-js.vjs-fanous .vjs-loading-spinner::before {
+  inset: -4px;
+  width: auto;
+  height: auto;
+  border: 4px solid transparent;
+  border-top-color: var(--fanous-player-spin);
+  animation: vjs-spinner-spin 1.1s linear infinite;
+}
+
+.video-js.vjs-fanous .vjs-loading-spinner::after {
+  display: none;
+}
+
+/* ---------- Captions ---------- */
+
+.video-js.vjs-fanous .vjs-text-track-display {
+  bottom: 88px;
+  z-index: 2;
+  transition: bottom 200ms ease;
+}
+
+.video-js.vjs-fanous.vjs-user-inactive.vjs-playing:not(.vjs-menu-open) .vjs-text-track-display {
+  bottom: 16px;
+}
+
+/* Video.js sizes cue text at 5% of the caption area's height, and the area stops above the control
+   bar: on a phone-width player that left about 6px text. 1em is Video.js's size (with the viewer's
+   Caption style size applied), so this only lifts text that would be under 13px. */
+.video-js.vjs-fanous .vjs-text-track-cue > div {
+  font-size: max(1em, 13px) !important;
+}
+
+/* Where the floor can apply (a 16:9 player under about 640px wide), the cue box Video.js measured at
+   its own size would leave the larger text hanging over the control bar: the box grows upward from
+   the bottom of the caption area instead, as Video.js does for a larger Caption style size. */
+@container fanous-player (max-width: 659px) {
+  .video-js.vjs-fanous .vjs-text-track-cue {
+    top: auto !important;
+    height: auto !important;
+  }
+}
+
+/* The theme's caption style, until the viewer sets their own in Caption style */
+.video-js.vjs-fanous:not(.vjs-fanous-custom-captions) .vjs-text-track-cue > div {
+  background-color: var(--fanous-player-cue) !important;
+  color: var(--fanous-player-icon) !important;
+  border-radius: 4px;
+}
+
+/* ---------- In-player links (components/VideoPlayer/PlayerLinkOverlay.tsx) ----------
+   caption-end: a compact link directly under the cue, at the cue's end side (the cue's direction,
+   not the page's), one row under the captions (they move up a row while it shows), following the
+   caption band as the controls show and hide. The player measures the cue box and sets the end
+   offset, the size (70% of the cue text, at least 11px) and the cue's colours (useQuranCaptionCredit,
+   wiki AUN-PLAYER-LINKS §6.2). Its hit area is the link text only, away from the centre of the video,
+   the big play button and the control bar. First use: Quran Foundation's credit next to Quran
+   captions (QF 2026-11-23). */
+
+.video-js.vjs-fanous.vjs-fanous-caption-credit .vjs-text-track-display {
+  bottom: calc(88px + var(--fanous-link-row, 24px));
+}
+
+.video-js.vjs-fanous.vjs-fanous-caption-credit.vjs-user-inactive.vjs-playing:not(.vjs-menu-open) .vjs-text-track-display {
+  bottom: calc(16px + var(--fanous-link-row, 24px));
+}
+
+/* The cue boxes grow up from the bottom of the (raised) caption box, whatever size Video.js laid them
+   out at, so the cue never hangs over the credit row (as the small-player rule above does) */
+.video-js.vjs-fanous.vjs-fanous-caption-credit .vjs-text-track-cue {
+  top: auto !important;
+  height: auto !important;
+}
+
+.video-js.vjs-fanous .vjs-fanous-links[data-placement="caption-end"] {
+  position: absolute;
+  z-index: 3;
+  bottom: 88px;
+  inset-inline-end: var(--fanous-credit-end, 12px);
+  display: flex;
+  gap: 8px;
+  max-width: calc(100% - 12px);
+  pointer-events: none;
+  transition: bottom 200ms ease;
+}
+
+.video-js.vjs-fanous.vjs-user-inactive.vjs-playing:not(.vjs-menu-open) .vjs-fanous-links[data-placement="caption-end"] {
+  bottom: 16px;
+}
+
+.video-js.vjs-fanous .vjs-fanous-link {
+  pointer-events: auto;
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--fanous-credit-bg, var(--fanous-player-cue));
+  color: var(--fanous-credit-color, var(--fanous-player-icon));
+  font-family: inherit;
+  font-size: var(--fanous-credit-size, 12px);
+  line-height: 1.5;
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .video-js.vjs-fanous .vjs-fanous-link:hover {
+    text-decoration-thickness: 2px;
+  }
+}
+
+.video-js.vjs-fanous .vjs-fanous-link:focus-visible {
+  outline: 2px solid var(--fanous-player-accent);
+  outline-offset: 2px;
+}
+
+/* Caption style, opened in the player layer (lib/video/components.ts layerCaptionSettings) */
+.vjs-fanous-layer .vjs-modal-dialog.vjs-text-track-settings.vjs-fanous-caption-dialog {
+  position: relative;
+  inset: auto;
+  width: min(640px, 100%);
+  height: auto;
+  max-height: min(560px, 100%);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 16px;
+  background: var(--fanous-player-menu);
+  box-shadow: var(--fanous-player-menu-edge);
+  color: var(--fanous-player-icon);
+  font-size: 13px;
+}
+
+.vjs-fanous-layer .vjs-fanous-caption-dialog .vjs-modal-dialog-content {
+  position: relative;
+  padding: 20px 20px 4px;
+  font-size: 13px;
+}
+
+.vjs-fanous-layer .vjs-fanous-caption-dialog legend {
+  color: var(--fanous-player-icon);
+  font-size: 14px;
+}
+
+.vjs-fanous-layer .vjs-fanous-caption-dialog select {
+  min-height: 32px;
+  padding: 0 6px;
+  border: 1px solid var(--fanous-player-pill-edge);
+  border-radius: 6px;
+  background: var(--fanous-player-pill);
+  color: var(--fanous-player-icon);
+  font: inherit;
+}
+
+.vjs-fanous-layer .vjs-fanous-caption-dialog .vjs-track-settings-controls button {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--fanous-player-pill-edge);
+  border-radius: 999px;
+  background: var(--fanous-player-hover);
+  background-image: none;
+  color: var(--fanous-player-icon);
+  font-weight: 600;
+}
+
+.vjs-fanous-layer .vjs-fanous-caption-dialog .vjs-track-settings-controls .vjs-done-button {
+  border-color: transparent;
+  background: var(--fanous-player-accent);
+  color: var(--fanous-player-tip-text);
+}
+
+.vjs-fanous-layer .vjs-fanous-caption-dialog .vjs-close-button {
+  position: absolute;
+  top: 8px;
+  inset-inline-end: 8px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+}
+
+.vjs-fanous-layer .vjs-fanous-caption-dialog :focus-visible {
+  outline: 2px solid var(--fanous-player-accent);
+  outline-offset: 2px;
+}
+
+/* ---------- Player layer ---------- */
+
+/*
+  Dialogs, menus and tooltips portalled out of the player to the body (or the fullscreen element),
+  so the page never draws over them (lib/video/player-layer.ts). Outside `.video-js` nothing resets
+  buttons or sets the player's type, so the layer does both.
+*/
+.vjs-fanous-layer {
+  z-index: var(--fanous-player-layer);
+  box-sizing: border-box;
+  color: var(--fanous-player-icon);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.3;
+  -webkit-font-smoothing: antialiased;
+}
+
+.vjs-fanous-layer *,
+.vjs-fanous-layer *::before,
+.vjs-fanous-layer *::after {
+  box-sizing: border-box;
+}
+
+.vjs-fanous-layer button {
+  -webkit-appearance: none;
+  appearance: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vjs-fanous-layer,
+  .vjs-fanous-layer *,
+  .vjs-fanous-layer *::before,
+  .vjs-fanous-layer *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* A player dialog: full-viewport scrim, the card centred on it */
+.vjs-fanous-layer.vjs-fanous-dialog-layer {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: var(--fanous-player-scrim);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  overscroll-behavior: contain;
+}
+
+.vjs-fanous-layer .vjs-fanous-dialog {
+  display: flex;
+  flex-direction: column;
+  /* 840px keeps the longest row ("Move between player controls" and three chips) on one line in
+     wide fallback fonts */
+  width: min(840px, 100%);
+  max-height: min(680px, 100%);
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--fanous-player-menu);
+  box-shadow: var(--fanous-player-menu-edge);
+  text-align: start;
+}
+
+.vjs-fanous-layer .vjs-fanous-dialog-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 16px 12px 12px;
+  padding-inline-start: 20px;
+  box-shadow: inset 0 -1px 0 var(--fanous-player-menu-hover);
+}
+
+.vjs-fanous-layer .vjs-fanous-dialog-heading {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.vjs-fanous-layer .vjs-fanous-dialog-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 24px;
+}
+
+.vjs-fanous-layer .vjs-fanous-dialog-description {
+  margin: 2px 0 0;
+  color: var(--fanous-player-dim);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.vjs-fanous-layer .vjs-fanous-dialog-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-top: -6px;
+  border-radius: 50%;
+}
+
+.vjs-fanous-layer .vjs-fanous-dialog-close svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+
+@media (hover: hover) {
+  .vjs-fanous-layer .vjs-fanous-dialog-close:hover {
+    background: var(--fanous-player-menu-hover);
+  }
+}
+
+.vjs-fanous-layer .vjs-fanous-dialog-close:focus-visible {
+  outline: 2px solid var(--fanous-player-accent);
+  outline-offset: 0;
+}
+
+/* Two columns of groups; a group never splits across them */
+.vjs-fanous-layer .vjs-fanous-shortcuts-body {
+  overflow: auto;
+  padding: 4px 20px 16px;
+  overscroll-behavior: contain;
+}
+
+/* The columns sit inside the scroller at their natural height: a multi-column box that is itself
+   height-limited spills extra columns sideways in Firefox instead of scrolling */
+.vjs-fanous-layer .vjs-fanous-shortcuts-columns {
+  column-count: 2;
+  column-gap: 28px;
+}
+
+@media (max-width: 679px) {
+  .vjs-fanous-layer .vjs-fanous-shortcuts-columns {
+    column-count: 1;
+  }
+}
+
+.vjs-fanous-layer .vjs-fanous-shortcuts-group {
+  break-inside: avoid;
+  padding-top: 12px;
+}
+
+.vjs-fanous-layer .vjs-fanous-shortcuts-heading {
+  margin: 0 0 4px;
+  color: var(--fanous-player-dim);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0.02em;
+}
+
+.vjs-fanous-layer .vjs-fanous-shortcuts-list {
+  margin: 0;
+}
+
+/* One compact line: label at the start, key chips at the end */
+.vjs-fanous-layer .vjs-fanous-shortcut {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+  padding-block: 4px;
+}
+
+.vjs-fanous-layer .vjs-fanous-shortcut + .vjs-fanous-shortcut {
+  box-shadow: inset 0 1px 0 var(--fanous-player-menu-hover);
+}
+
+.vjs-fanous-layer .vjs-fanous-shortcut-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.vjs-fanous-layer .vjs-fanous-shortcut-keys {
+  display: flex;
+  flex: none;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+
+.vjs-fanous-layer .vjs-fanous-shortcut-alt {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.vjs-fanous-layer .vjs-fanous-shortcut-plus {
+  color: var(--fanous-player-dim);
+  font-size: 11px;
+}
+
+.vjs-fanous-layer .vjs-fanous-kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--fanous-player-pill-edge);
+  border-radius: 6px;
+  background: var(--fanous-player-hover);
+  color: var(--fanous-player-icon);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/*
+  The progress bar's hover tooltip: time, and the chapter above it when there is one. Each line is
+  as tall as the theme's font draws it (`normal`): Noto Kufi Arabic and Amiri draw well past a fixed
+  16px line, which let the chapter title spill out of the tip and clipped it at its own box.
+*/
+.vjs-fanous-layer.vjs-fanous-tip {
+  position: fixed;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  max-width: 260px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--fanous-player-tip-bg);
+  color: var(--fanous-player-tip-text);
+  box-shadow: var(--fanous-player-tip-edge);
+  font-size: 12px;
+  line-height: normal;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.vjs-fanous-layer .vjs-fanous-tip-chapter {
+  max-width: 100%;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+
+.vjs-fanous-layer .vjs-fanous-tip-time {
+  unicode-bidi: isolate;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Settings panel ---------- */
+
+/* Placed over the frame in viewport coordinates by SettingsMenu (right, bottom, width, height) */
+/*
+  Scrolling layers (the menu in a short frame, the shortcuts list, the caption style dialog) get a
+  thin scrollbar in the theme's track colours instead of the browser's grey one
+*/
+.vjs-fanous-layer.vjs-fanous-menu,
+.vjs-fanous-shortcuts-body,
+.vjs-fanous-layer .vjs-fanous-caption-dialog {
+  scrollbar-width: thin;
+  scrollbar-color: var(--fanous-player-buffered) transparent;
+}
+
+.vjs-fanous-layer.vjs-fanous-menu {
+  position: fixed;
+  box-sizing: border-box;
+  padding: 6px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  border-radius: 12px;
+  background: var(--fanous-player-menu);
+  box-shadow: var(--fanous-player-menu-edge);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  backdrop-filter: blur(16px) saturate(1.2);
+  color: var(--fanous-player-icon);
+  font-size: 14px;
+  line-height: 1.3;
+  text-align: start;
+  transition: height 160ms ease;
+  cursor: default;
+}
+
+.vjs-fanous-menu .vjs-fanous-menu-view {
+  animation: vjs-fanous-in-end 180ms ease both;
+}
+
+.vjs-fanous-menu .vjs-fanous-menu-view[data-direction="back"] {
+  animation-name: vjs-fanous-in-start;
+}
+
+.vjs-fanous-layer.vjs-fanous-menu[dir="rtl"] .vjs-fanous-menu-view {
+  animation-name: vjs-fanous-in-start;
+}
+
+.vjs-fanous-layer.vjs-fanous-menu[dir="rtl"] .vjs-fanous-menu-view[data-direction="back"] {
+  animation-name: vjs-fanous-in-end;
+}
+
+/*
+  Rows (owner review of the prototype menu): one fixed height, one line, everything centred on
+  the row's middle. Every row is [icon] label ... muted value >, and the leading slot is the same
+  20px column for row icons, check marks and the back chevron, so labels line up down the panel.
+  The flex row follows the panel's dir, so Arabic mirrors it with no extra rules.
+*/
+.vjs-fanous-menu .vjs-fanous-mi {
+  --vjs-fanous-mi-h: 44px;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--vjs-fanous-mi-h);
+  min-height: var(--vjs-fanous-mi-h);
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: start;
+  text-shadow: none;
+  white-space: nowrap;
+  outline: 0;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .vjs-fanous-menu .vjs-fanous-mi:hover {
+    background: var(--fanous-player-menu-hover);
+  }
+}
+
+.vjs-fanous-menu .vjs-fanous-mi:active {
+  background: var(--fanous-player-press);
+}
+
+.vjs-fanous-menu .vjs-fanous-mi:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--fanous-player-accent);
+}
+
+.vjs-fanous-menu .vjs-fanous-mi-icon,
+.vjs-fanous-menu .vjs-fanous-mi-end {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+.vjs-fanous-menu .vjs-fanous-mi-end {
+  width: 16px;
+  color: var(--fanous-player-dim);
+}
+
+.vjs-fanous-menu .vjs-fanous-mi-icon svg,
+.vjs-fanous-menu .vjs-fanous-mi-end svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+  stroke-width: 2;
+}
+
+.vjs-fanous-menu .vjs-fanous-mi-end svg {
+  width: 16px;
+  height: 16px;
+}
+
+/*
+  Label and value clip to their own box for the ellipsis, so the box takes the line height the
+  theme's font needs (`normal`) rather than the row's 20px: Noto Kufi Arabic (Zujaj) and Amiri
+  (Nahas) draw 25 to 27px at 14px, and a 20px box cut through the Arabic. The row stays 44px with
+  everything centred on its middle.
+*/
+.vjs-fanous-menu .vjs-fanous-mi-label,
+.vjs-fanous-menu .vjs-fanous-mi-value {
+  line-height: normal;
+}
+
+.vjs-fanous-menu .vjs-fanous-mi-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Kept apart from the label by the row gap plus this margin: never "QualityAuto" */
+.vjs-fanous-menu .vjs-fanous-mi-value {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 45%;
+  margin-inline-start: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fanous-player-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.vjs-fanous-menu .vjs-fanous-mi-back {
+  margin-bottom: 4px;
+  /* A border, not an inset shadow: the shadow left hairlines down the row's sides */
+  border-bottom: 1px solid var(--fanous-player-track);
+  border-radius: 8px 8px 0 0;
+  font-weight: 600;
+}
+
+/*
+  A submenu that scrolls (a phone-width frame) keeps its back row pinned at the top: the rows
+  scroll under it, so the panel's top edge never shows a sliver of a row scrolled off (an Arabic
+  row's dots peeking in). The bar reaches over the panel's 6px padding above and beside the row
+  and paints the panel's own background, sized to the panel (--vjs-fanous-menu-h, set by
+  SettingsMenu) so its gradient lines up with the panel's. The row keeps its own hover, press,
+  focus ring and separator on top.
+*/
+.vjs-fanous-layer.vjs-fanous-menu .vjs-fanous-mi-back-bar {
+  position: sticky;
+  top: -6px;
+  z-index: 1;
+  margin: -6px -6px 4px;
+  padding: 6px 6px 0;
+  background: var(--fanous-player-menu);
+  background-repeat: no-repeat;
+  background-size: 100% var(--vjs-fanous-menu-h, 100%);
+}
+
+.vjs-fanous-layer.vjs-fanous-menu .vjs-fanous-mi-back-bar .vjs-fanous-mi-back {
+  margin-bottom: 0;
+}
+
+.vjs-fanous-menu .vjs-fanous-mi-check {
+  color: var(--fanous-player-accent);
+}
+
+.vjs-fanous-menu .vjs-fanous-mi-option[aria-checked="true"] {
+  background: var(--fanous-player-menu-selected);
+  font-weight: 600;
+}
+
+/* ---------- Overlays: start over, end screen, mini player ---------- */
+
+.video-js.vjs-fanous .vjs-start-over,
+.video-js.vjs-fanous .vjs-tap-unmute {
+  position: absolute;
+  z-index: 4;
+  top: 12px;
+  inset-inline-start: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--fanous-player-pill-edge);
+  border-radius: 999px;
+  background: var(--fanous-player-pill);
+  color: var(--fanous-player-icon);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+/* Autoplay's muted fallback: the same pill on the other top corner, above the big play button */
+.video-js.vjs-fanous .vjs-tap-unmute {
+  inset-inline-start: auto;
+  inset-inline-end: 12px;
+  z-index: 5;
+}
+
+.video-js.vjs-fanous .vjs-start-over svg,
+.video-js.vjs-fanous .vjs-tap-unmute svg {
+  width: 15px;
+  height: 15px;
+  color: var(--fanous-player-accent);
+}
+
+@media (hover: hover) {
+  .video-js.vjs-fanous .vjs-start-over:hover,
+  .video-js.vjs-fanous .vjs-tap-unmute:hover {
+    border-color: var(--fanous-player-accent);
+  }
+}
+
+.video-js.vjs-fanous .vjs-start-over:focus-visible,
+.video-js.vjs-fanous .vjs-tap-unmute:focus-visible {
+  outline: 2px solid var(--fanous-player-accent);
+  outline-offset: 2px;
+}
+
+/*
+  End screen (theme-demo design agent's spec, from the owner's review). One scrim, tinted by the
+  theme and blurred, so nothing in the last frame competes with the card. A centred block at most
+  640px wide: a muted "Up next" over the text column, then the thumbnail (42%) beside a text column
+  of the same height, title on the thumbnail's top and the buttons on its bottom. Under 660px of
+  width the buttons take a full-width row below; under 480px, when the frame is also tall enough
+  (portrait, fullscreen on a phone), the thumbnail stacks above the text. Every selector is scoped under
+  `.video-js.vjs-fanous`: Video.js's `.video-js button` reset outranks single-class rules.
+*/
+/* End screen suggestions (autoplay off or cancelled): two more videos under the card */
+.video-js.vjs-fanous .vjs-fanous-end-more {
+  position: absolute;
+  inset-inline: 0;
+  bottom: clamp(12px, 3cqi, 32px);
+  width: min(640px, calc(100% - 24px));
+  margin-inline: auto;
+}
+
+.video-js.vjs-fanous .vjs-fanous-end-more-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.video-js.vjs-fanous .vjs-fanous-end-more-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fanous-player-icon);
+  font: inherit;
+  font-size: 13px;
+  text-align: start;
+  cursor: pointer;
+}
+
+.video-js.vjs-fanous .vjs-fanous-end-more-item:hover,
+.video-js.vjs-fanous .vjs-fanous-end-more-item:focus-visible {
+  background: var(--fanous-player-menu-hover);
+}
+
+.video-js.vjs-fanous .vjs-fanous-end-more-item:focus-visible {
+  outline: 2px solid var(--fanous-player-accent);
+  outline-offset: 2px;
+}
+
+.video-js.vjs-fanous .vjs-fanous-end-more-thumb {
+  flex: none;
+  width: 96px;
+  aspect-ratio: 16 / 9;
+  border-radius: 6px;
+  background: var(--fanous-player-buffered) center / cover no-repeat;
+}
+
+.video-js.vjs-fanous .vjs-fanous-end-more-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* Too small a frame for more than the card: the suggestions stay in the page's Up next list */
+@container fanous-end (max-width: 560px) or (max-height: 400px) {
+  .video-js.vjs-fanous .vjs-fanous-end-more {
+    display: none;
+  }
+}
+
+/* End of a playlist: Watch again and Replay playlist side by side */
+.video-js.vjs-fanous .vjs-fanous-end.vjs-fanous-end-replay {
+  grid-auto-flow: column;
+  justify-content: center;
+  align-content: center;
+  gap: 12px;
+}
+
+.video-js.vjs-fanous .vjs-fanous-next-badge {
+  font-variant-numeric: tabular-nums;
+}
+
+.video-js.vjs-fanous .vjs-fanous-end {
+  container: fanous-end / size;
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  padding: clamp(12px, 3cqi, 32px);
+  overflow: auto;
+  background: var(--fanous-player-scrim);
+  -webkit-backdrop-filter: blur(16px) saturate(0.9);
+  backdrop-filter: blur(16px) saturate(0.9);
+  color: var(--fanous-player-icon);
+}
+
+.video-js.vjs-fanous .vjs-fanous-next-card {
+  --vjs-fanous-next-gap: 16px;
+  display: grid;
+  /* The text column holds the three labelled buttons on one line: about 380px in wide fallback
+     fonts (DejaVu Sans on Linux), which 64% of the 640px block leaves room for */
+  grid-template-columns: minmax(0, 36fr) minmax(0, 64fr);
+  grid-template-rows: auto auto;
+  grid-template-areas: ". kicker" "thumb text";
+  column-gap: var(--vjs-fanous-next-gap);
+  width: 100%;
+  max-width: 640px;
+}
+
+.video-js.vjs-fanous .vjs-fanous-next-kicker {
+  grid-area: kicker;
+  margin: 0 0 8px;
+  color: var(--fanous-player-dim);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 18px;
+}
+
+.video-js.vjs-fanous .vjs-fanous-next-thumb {
+  grid-area: thumb;
+  position: relative;
+  display: grid;
+  place-items: center;
+  align-self: start;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--fanous-player-track) center / cover no-repeat;
+  box-shadow: 0 0 0 1px var(--fanous-player-pill-edge);
+  color: var(--fanous-player-icon);
+  cursor: pointer;
+}
+
+.video-js.vjs-fanous .vjs-fanous-next-thumb:focus-visible {
+  outline: 2px solid var(--fanous-player-accent);
+  outline-offset: 3px;
+}
+
+.video-js.vjs-fanous .vjs-fanous-next-thumb-play {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--fanous-player-scrim);
+}
+
+.video-js.vjs-fanous .vjs-fanous-next-thumb-play svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+  /* The same optical nudge as every play triangle */
+  transform: translateX(round(nearest, var(--vjs-fanous-play-nudge), 1px));
+}
+
+.video-js.vjs-fanous .vjs-fanous-next-text {
+  grid-area: text;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.video-js.vjs-fanous .vjs-fanous-next-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.video-js.vjs-fanous .vjs-fanous-next-channel {
+  margin: 4px 0 0;
+  overflow: hidden;
+  color: var(--fanous-player-dim);
+  font-size: 13px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.video-js.vjs-fanous .vjs-fanous-next-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* Inline [icon] label on one line: one height, one radius, symmetric padding */
+.video-js.vjs-fanous .vjs-fanous-btn {
+  position: relative;
+  display: inline-flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 36px;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--fanous-player-icon);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.video-js.vjs-fanous .vjs-fanous-btn svg {
+  display: block;
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.video-js.vjs-fanous [dir="rtl"] .vjs-fanous-icon-dir {
+  transform: scaleX(-1);
+}
+
+.video-js.vjs-fanous .vjs-fanous-btn-primary {
+  background: var(--fanous-player-accent);
+  color: var(--fanous-player-tip-text);
+}
+
+.video-js.vjs-fanous .vjs-fanous-btn-secondary {
+  border-color: var(--fanous-player-pill-edge);
+  background: var(--fanous-player-hover);
+}
+
+.video-js.vjs-fanous .vjs-fanous-btn-ghost {
+  color: var(--fanous-player-dim);
+}
+
+@media (hover: hover) {
+  .video-js.vjs-fanous .vjs-fanous-btn-primary:hover {
+    box-shadow: var(--fanous-player-glow);
+  }
+
+  .video-js.vjs-fanous .vjs-fanous-btn-secondary:hover,
+  .video-js.vjs-fanous .vjs-fanous-btn-ghost:hover {
+    background: var(--fanous-player-press);
+    color: var(--fanous-player-icon);
+  }
+}
+
+.video-js.vjs-fanous .vjs-fanous-btn:focus-visible {
+  outline: 2px solid var(--fanous-player-accent);
+  outline-offset: 2px;
+}
+
+/* Countdown ring with the seconds left, in Play now's icon slot */
+.video-js.vjs-fanous .vjs-fanous-next-ring {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+}
+
+.video-js.vjs-fanous .vjs-fanous-btn .vjs-fanous-next-ring svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+
+.video-js.vjs-fanous [dir="rtl"] .vjs-fanous-btn .vjs-fanous-next-ring svg {
+  transform: rotate(-90deg) scaleY(-1);
+}
+
+.video-js.vjs-fanous .vjs-fanous-next-ring-track {
+  opacity: 0.3;
+}
+
+.video-js.vjs-fanous .vjs-fanous-next-ring-fill {
+  stroke-linecap: round;
+  transition: stroke-dashoffset 100ms linear;
+}
+
+.video-js.vjs-fanous .vjs-fanous-next-count {
+  position: relative;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  /* The system font (SF on Apple) at 11px picks its small optical size, whose figures sit 1 to
+     1.5px right of centre in Firefox: the display design keeps them centred */
+  font-optical-sizing: none;
+  /* Trim the line box to the cap height so centring the box centres the digit; the rounded
+     figures overshoot the baseline more than the cap line, so their ink sits a little low in the
+     trimmed box (0.6 to 1.1px across browsers): lift them half a pixel */
+  text-box: trim-both cap alphabetic;
+  top: -0.5px;
+}
+
+/* Without text-box the untrimmed line box leaves the figures 1.1px low (measured in Chrome) */
+@supports not (text-box: trim-both cap alphabetic) {
+  .video-js.vjs-fanous .vjs-fanous-next-count {
+    top: -1px;
+  }
+}
+
+/* Reduced motion: the seconds alone, no moving ring */
+@media (prefers-reduced-motion: reduce) {
+  .video-js.vjs-fanous .vjs-fanous-next-ring-fill {
+    display: none;
+  }
+}
+
+/*
+  Narrow: buttons in a full-width row below the thumbnail and text. The three labelled buttons
+  need about 340px, which the text column only has once the card is near its 640px maximum.
+*/
+@container fanous-end (max-width: 659px) {
+  .video-js.vjs-fanous .vjs-fanous-next-card {
+    --vjs-fanous-next-gap: 12px;
+    grid-template-columns: minmax(0, 38fr) minmax(0, 62fr);
+    grid-template-rows: auto auto auto;
+    grid-template-areas: ". kicker" "thumb text" "actions actions";
+  }
+
+  .video-js.vjs-fanous .vjs-fanous-next-text {
+    display: contents;
+  }
+
+  .video-js.vjs-fanous .vjs-fanous-next-meta {
+    grid-area: text;
+    min-width: 0;
+  }
+
+  .video-js.vjs-fanous .vjs-fanous-next-actions {
+    grid-area: actions;
+    margin-top: 12px;
+  }
+
+  .video-js.vjs-fanous .vjs-fanous-next-actions .vjs-fanous-btn {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .video-js.vjs-fanous .vjs-fanous-next-title {
+    font-size: 15px;
+    line-height: 20px;
+  }
+}
+
+/* Narrow and tall: the thumbnail stacks above the text */
+@container fanous-end (max-width: 479px) and (min-height: 400px) {
+  .video-js.vjs-fanous .vjs-fanous-next-card {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "kicker" "thumb" "text" "actions";
+    grid-template-rows: auto auto auto auto;
+  }
+
+  .video-js.vjs-fanous .vjs-fanous-next-meta {
+    margin-top: 12px;
+  }
+}
+
+/* Phones: Cancel keeps its accessible name; only the visible label goes */
+@container fanous-end (max-width: 379px) {
+  .video-js.vjs-fanous .vjs-fanous-next-actions .vjs-fanous-btn-ghost {
+    flex: none;
+    width: 36px;
+    padding: 0;
+  }
+
+  .video-js.vjs-fanous .vjs-fanous-btn-ghost .vjs-fanous-btn-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+.custom-video-player[data-mini] .video-js.vjs-fanous {
+  position: fixed !important;
+  top: auto !important;
+  left: auto !important;
+  right: auto !important;
+  inset-block-end: 16px !important;
+  inset-inline-end: 16px !important;
+  width: min(360px, 70vw) !important;
+  height: auto !important;
+  aspect-ratio: 16 / 9;
+  z-index: 60;
+  box-shadow: var(--fanous-player-menu-edge);
+}
+
+/*
+  A vertical video (Shorts) floats in a portrait box: in the 16:9 box it was a thin strip between
+  black bars. As tall as the viewport allows, so its controls stay on screen.
+*/
+.custom-video-player[data-mini][data-portrait] .video-js.vjs-fanous {
+  width: min(216px, 42vw, calc((100vh - 160px) * 9 / 16)) !important;
+  aspect-ratio: 9 / 16;
+}
+
+/* The portrait mini player is narrow: the bar keeps play, mute, time, settings and fullscreen on
+   one row; autoplay and captions are in settings (and C on the keyboard) until it docks again */
+.custom-video-player[data-mini][data-portrait] .video-js.vjs-fanous .vjs-control-bar .vjs-control.vjs-button.vjs-fanous-autoplay,
+.custom-video-player[data-mini][data-portrait] .video-js.vjs-fanous .vjs-control-bar .vjs-control.vjs-button.vjs-fanous-captions {
+  display: none;
+}
+
+/*
+  Below 1024px the site's tab bar (system.css .tabbar: 56px + the safe area, fixed at the bottom)
+  is drawn over the page, the player included: the mini player floated under it and lost its
+  controls (2026-11-13). It floats above the tab bar there.
+*/
+@media (max-width: 1023px) {
+  .custom-video-player[data-mini] .video-js.vjs-fanous {
+    inset-block-end: calc(56px + 12px + env(safe-area-inset-bottom)) !important;
+  }
+}
+
+/*
+  Phones: the player pinned to the top of the watch page (CustomVideoPlayer, nextPinned in
+  lib/video/mini-player.ts). At the frame's own left edge and width, so pinning does not jump;
+  the frame keeps its height in the page. A vertical video pins in a shorter box (the frame colour at
+  the sides) so the details and comments keep most of the screen. Fullscreen is left alone.
+*/
+@media (max-width: 639px) and (orientation: portrait) {
+  .custom-video-player[data-pinned] .video-js.vjs-fanous:not(.vjs-fullscreen) {
+    position: fixed !important;
+    top: var(--fanous-pin-top, 0px) !important;
+    bottom: auto !important;
+    left: var(--fanous-pin-left, 0px) !important;
+    right: auto !important;
+    width: var(--fanous-pin-width, 100vw) !important;
+    height: auto !important;
+    aspect-ratio: 16 / 9;
+    z-index: 45;
+    /* A hairline edge, not the menu's 40px drop shadow: that shadow fell on the title right under the
+       pinned frame, dimming it in dark mode and leaving a grey band in light mode */
+    box-shadow: 0 1px 0 var(--fanous-c-divider-line);
+  }
+
+  .custom-video-player[data-pinned][data-portrait] .video-js.vjs-fanous:not(.vjs-fullscreen) {
+    aspect-ratio: auto;
+    height: 45svh !important;
+  }
+}
+
+.video-js.vjs-fanous .vjs-fanous-mini-actions {
+  position: absolute;
+  z-index: 6;
+  top: 6px;
+  inset-inline-end: 6px;
+  display: flex;
+  gap: 4px;
+}
+
+.video-js.vjs-fanous .vjs-fanous-mini-btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fanous-player-scrim);
+  color: var(--fanous-player-icon);
+  cursor: pointer;
+}
+
+.video-js.vjs-fanous .vjs-fanous-mini-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.video-js.vjs-fanous .vjs-fanous-mini-btn:focus-visible {
+  outline: 2px solid var(--fanous-player-accent);
+  outline-offset: 1px;
+}
+
+/* Current-chapter toast (VideoPagePlayer/CurrentChapter.tsx): top end of the frame, clear of the
+   bar, the settings panel and the start-over pill */
+.vjs-fanous-chapter-toast {
+  position: absolute;
+  z-index: 4;
+  top: 12px;
+  inset-inline-end: 12px;
+  max-width: min(320px, calc(100% - 24px));
+  pointer-events: none;
+}
+
+/* An open player menu (settings, captions, a Video.js popup) takes the frame: the toast steps out
+   of its way rather than sitting on the panel's edge. The toast is the player's sibling, so it is
+   reached through their wrapper. */
+:has(.video-js.vjs-fanous.vjs-menu-open) > .vjs-fanous-chapter-toast {
+  visibility: hidden;
+  opacity: 0;
+}
+
+.vjs-fanous-chapter-toast-body {
+  padding: 8px 14px;
+  border: 1px solid var(--fanous-player-pill-edge);
+  border-radius: 12px;
+  background: var(--fanous-player-menu);
+  box-shadow: var(--fanous-player-menu-edge);
+  color: var(--fanous-player-icon);
+}
+
+.vjs-fanous-chapter-toast-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--fanous-player-dim);
+  font-size: 12px;
+}
+
+.vjs-fanous-chapter-toast-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--fanous-player-accent);
+}
+
+.vjs-fanous-chapter-toast-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* ---------- Error panel ---------- */
+
+.vjs-fanous-error {
+  min-height: 100%;
+  border-radius: var(--fanous-radius-lg, 12px);
+  background: var(--fanous-player-err);
+  color: var(--fanous-player-icon);
+  text-align: center;
+}
+
+.vjs-fanous-error-icon {
+  color: var(--fanous-player-accent);
+}
+
+.vjs-fanous-error-text {
+  color: var(--fanous-player-dim);
+}
+
+/* ---------- Surfaces ---------- */
+
+[data-theatre] .custom-video-player .video-js.vjs-fanous,
+.video-js.vjs-fanous.vjs-fullscreen {
+  border-radius: 0;
+}
+
+.video-js.vjs-fanous.vjs-fullscreen .vjs-control-bar {
+  padding-bottom: max(env(safe-area-inset-bottom), 2px);
+  padding-left: max(env(safe-area-inset-left), 12px);
+  padding-right: max(env(safe-area-inset-right), 12px);
+}
+
+.custom-video-player[data-portrait] {
+  width: min(100%, calc(80vh * 9 / 16));
+  margin-inline: auto;
+  position: relative;
+}
+
+.custom-video-player[data-portrait] .video-js.vjs-fanous .vjs-fanous-theatre {
+  display: none;
+}
+
+/*
+  Narrow players: the control bar is always one row (v2026.11.09.5: on a tablet the fullscreen button
+  wrapped onto a second row and the bar covered half the video). The full bar needs about 600px
+  (six 44px buttons, the 128px volume panel, an H:MM:SS time and the bar's padding and inset), so
+  as the player narrows the lower-priority controls go, the way the big video sites do it:
+    under 720px  the live badge's "behind" text is cut short
+    under 620px  next and picture in picture (both stay on the keyboard: N and P)
+    under 540px  the volume slider (mute stays; phones and tablets have hardware volume) and the
+                 bar's tall gradient padding gives way to its compact padding (bar-pad-compact),
+                 so the bar never covers more than half of a 16:9 player
+    under 440px  theatre, and the buttons draw at 36px with 20px icons (on touch each keeps its
+                 centred 44px ::after target, below)
+    under 360px  the duration (the current time stays); the live badge keeps room for "Live"
+  The hide rules name .vjs-control.vjs-button so they outrank the button rule's `display: grid`
+  (they did not before, so picture in picture and theatre never hid). The release spec
+  player-bar-row.player.spec.ts walks 320 to 1920px and fails on any second row.
+*/
+/* "Live · 1:02:33 behind" is cut short (the full text stays in its label); the badge's colour still
+   says it is behind */
+@container fanous-player (max-width: 719px) {
+  .video-js.vjs-fanous .vjs-control-bar .vjs-control.vjs-button.vjs-fanous-live {
+    max-width: 120px;
+  }
+
+  /* The bar is left to right; the label takes its own text's direction, so Arabic keeps
+     "مباشر" and loses the end of the text, not the start */
+  .video-js.vjs-fanous .vjs-fanous-live-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    unicode-bidi: plaintext;
+  }
+}
+
+@container fanous-player (max-width: 619px) {
+  .video-js.vjs-fanous .vjs-control-bar .vjs-control.vjs-button.vjs-fanous-next,
+  .video-js.vjs-fanous .vjs-control-bar .vjs-control.vjs-button.vjs-picture-in-picture-control {
+    display: none;
+  }
+}
+
+@container fanous-player (max-width: 539px) {
+  .video-js.vjs-fanous .vjs-volume-panel .vjs-volume-control.vjs-volume-horizontal {
+    display: none;
+  }
+
+  .video-js.vjs-fanous .vjs-control-bar {
+    padding: var(--fanous-player-bar-pad-compact, var(--fanous-player-bar-pad));
+  }
+}
+
+@container fanous-player (max-width: 439px) {
+  /* On the bar, not the player: a container query never styles its own container */
+  .video-js.vjs-fanous .vjs-control-bar {
+    --vjs-fanous-row: 40px;
+    --vjs-fanous-hit: 36px;
+    --vjs-fanous-fill: 32px;
+    --vjs-fanous-icon: 20px;
+  }
+
+  .video-js.vjs-fanous .vjs-control-bar .vjs-control.vjs-button.vjs-fanous-theatre {
+    display: none;
+  }
+
+  .video-js.vjs-fanous .vjs-time-control.vjs-current-time {
+    padding-inline-start: 4px;
+  }
+
+  .video-js.vjs-fanous .vjs-control-bar .vjs-control.vjs-button.vjs-fanous-live {
+    margin: 0 2px;
+    padding: 0 8px;
+  }
+}
+
+@container fanous-player (max-width: 359px) {
+  .video-js.vjs-fanous .vjs-time-control.vjs-time-divider,
+  .video-js.vjs-fanous .vjs-time-control.vjs-duration {
+    display: none;
+  }
+
+  .video-js.vjs-fanous .vjs-time-control.vjs-current-time {
+    padding-inline-end: 4px;
+  }
+
+  .video-js.vjs-fanous .vjs-control-bar .vjs-control.vjs-button.vjs-fanous-live {
+    max-width: 68px;
+  }
+}
+
+/* Phones: the big play button is smaller */
+@container fanous-player (max-width: 479px) {
+  .video-js.vjs-fanous .vjs-big-play-button,
+  .video-js.vjs-fanous.vjs-big-play-centered .vjs-big-play-button {
+    width: 60px;
+    height: 60px;
+    margin: -30px 0 0 -30px;
+    top: round(down, 50% - 30px, 1px);
+    left: round(down, 50% - 30px, 1px);
+    margin: 0;
+  }
+}
+
+.video-js.vjs-fanous .vjs-control-bar .vjs-hidden,
+.video-js.vjs-fanous .vjs-control-bar .vjs-control.vjs-button.vjs-hidden {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .video-js.vjs-fanous .vjs-progress-control {
+    height: 44px;
+    /* The extra hit area grows above the track only: grown both ways it reached 10px into the
+       button row, so taps there went to the buttons and the bar had a 34px target. The track
+       stays where the 20px slot puts it (centred, 4px from the slot's foot). */
+    margin-block: -24px 0;
+    align-items: flex-end;
+    padding-block-end: 4px;
+  }
+
+  /* Touch targets (Story 1.5): every control-bar button carries a 44x44 hit area centred on it,
+     whatever size it draws at (the release touch spec measures this ::after) */
+  .video-js.vjs-fanous .vjs-control-bar button {
+    position: relative;
+  }
+
+  .video-js.vjs-fanous .vjs-control-bar button::after,
+  .video-js.vjs-fanous .vjs-control-bar .vjs-fanous-on::after,
+  .video-js.vjs-fanous .vjs-control-bar .vjs-fanous-autoplay.vjs-fanous-on::after {
+    content: "";
+    position: absolute;
+    z-index: 1;
+    top: 50%;
+    left: 50%;
+    right: auto;
+    bottom: auto;
+    width: 44px;
+    height: 44px;
+    border-radius: 0;
+    background: none;
+    transform: translate(-50%, -50%);
+  }
+
+  /* The "on" underline (theatre, captions) is drawn inside the hit area instead */
+  .video-js.vjs-fanous .vjs-control-bar .vjs-fanous-on::after {
+    background: linear-gradient(var(--fanous-player-accent), var(--fanous-player-accent)) no-repeat center bottom 7px / 18px 2px;
+  }
+
+  /* Autoplay shows its state on the switch track, not with an underline, while keeping the 44x44 touch target */
+  .video-js.vjs-fanous .vjs-control-bar .vjs-fanous-autoplay.vjs-fanous-on::after {
+    background: none;
+  }
+}
+
+/* Viewers who ask for more contrast get an opaque bar and menu and outlined controls */
+@media (prefers-contrast: more) {
+  .video-js.vjs-fanous .vjs-control-bar,
+  .vjs-fanous-layer.vjs-fanous-menu {
+    background: var(--fanous-player-err);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: 0 0 0 2px var(--fanous-player-icon);
+  }
+
+  .video-js.vjs-fanous .vjs-progress-control .vjs-progress-holder,
+  .video-js.vjs-fanous .vjs-volume-bar.vjs-slider-horizontal {
+    box-shadow: 0 0 0 1px var(--fanous-player-icon);
+  }
+}
+
+/* Windows high contrast: system colours, and the focus ring must survive */
+@media (forced-colors: active) {
+  .video-js.vjs-fanous .vjs-control-bar,
+  .vjs-fanous-layer.vjs-fanous-menu {
+    border: 1px solid CanvasText;
+  }
+
+  .video-js.vjs-fanous .vjs-progress-holder .vjs-play-progress,
+  .video-js.vjs-fanous .vjs-volume-bar .vjs-volume-level,
+  .vjs-fanous-menu .vjs-fanous-mi-option[aria-checked="true"] {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+
+  .video-js.vjs-fanous .vjs-control-bar .vjs-control.vjs-button:focus-visible,
+  .vjs-fanous-menu .vjs-fanous-mi:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}
+
+@keyframes vjs-fanous-in-end {
+  from { opacity: 0; transform: translateX(24px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes vjs-fanous-in-start {
+  from { opacity: 0; transform: translateX(-24px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes vjs-fanous-pulse {
+  50% { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .video-js.vjs-fanous *,
+  .video-js.vjs-fanous *::before,
+  .video-js.vjs-fanous *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .video-js.vjs-fanous .vjs-loading-spinner::before {
+    animation: vjs-spinner-spin 1.1s linear infinite !important;
+  }
+}
+
+.video-js.vjs-fanous-caption-credit-off .vjs-text-track-display { visibility: hidden; }

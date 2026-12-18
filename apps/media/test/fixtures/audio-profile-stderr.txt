@@ -1,0 +1,352 @@
+Input #0, mp3, from 'sig.mp3':
+  Metadata:
+    encoder         : Lavf62.12.100
+  Duration: 00:00:08.00, start: 0.025057, bitrate: 64 kb/s
+  Stream #0:0: Audio: mp3 (mp3float), 44100 Hz, mono, fltp, 64 kb/s, start 0.025057
+Stream mapping:
+  Stream #0:0 -> #0:0 (mp3 (mp3float) -> pcm_s16le (native))
+[Parsed_ametadata_4 @ 0x0] frame:0    pts:0       pts_time:0
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.456256
+[Parsed_ametadata_6 @ 0x0] frame:0    pts:0       pts_time:0
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-120.691
+Output #0, null, to 'pipe:':
+  Metadata:
+    encoder         : Lavf62.12.100
+  Stream #0:0: Audio: pcm_s16le, 16000 Hz, mono, s16, 256 kb/s
+    Metadata:
+      encoder         : Lavc62.28.100 pcm_s16le
+[Parsed_ametadata_4 @ 0x0] frame:1    pts:1600    pts_time:0.1
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455400
+[Parsed_ametadata_6 @ 0x0] frame:1    pts:1600    pts_time:0.1
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-120.691
+[Parsed_ametadata_4 @ 0x0] frame:2    pts:3200    pts_time:0.2
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455529
+[Parsed_ametadata_6 @ 0x0] frame:2    pts:3200    pts_time:0.2
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-120.691
+[Parsed_ametadata_4 @ 0x0] frame:3    pts:4800    pts_time:0.3
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455163
+[Parsed_ametadata_6 @ 0x0] frame:3    pts:4800    pts_time:0.3
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-24.057
+[Parsed_ametadata_4 @ 0x0] frame:4    pts:6400    pts_time:0.4
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455529
+[Parsed_ametadata_6 @ 0x0] frame:4    pts:6400    pts_time:0.4
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-24.055
+[Parsed_ametadata_4 @ 0x0] frame:5    pts:8000    pts_time:0.5
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455582
+[Parsed_ametadata_6 @ 0x0] frame:5    pts:8000    pts_time:0.5
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-24.055
+[Parsed_ametadata_4 @ 0x0] frame:6    pts:9600    pts_time:0.6
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455380
+[Parsed_ametadata_6 @ 0x0] frame:6    pts:9600    pts_time:0.6
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-24.055
+[Parsed_ametadata_4 @ 0x0] frame:7    pts:11200   pts_time:0.7
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455295
+[Parsed_ametadata_6 @ 0x0] frame:7    pts:11200   pts_time:0.7
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-24.055
+[Parsed_ametadata_4 @ 0x0] frame:8    pts:12800   pts_time:0.8
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455199
+[Parsed_ametadata_6 @ 0x0] frame:8    pts:12800   pts_time:0.8
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-24.055
+[Parsed_ametadata_4 @ 0x0] frame:9    pts:14400   pts_time:0.9
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455488
+[Parsed_ametadata_6 @ 0x0] frame:9    pts:14400   pts_time:0.9
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-24.055
+[Parsed_ametadata_4 @ 0x0] frame:10   pts:16000   pts_time:1
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455513
+[Parsed_ametadata_6 @ 0x0] frame:10   pts:16000   pts_time:1
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-24.055
+[Parsed_ametadata_4 @ 0x0] frame:11   pts:17600   pts_time:1.1
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455285
+[Parsed_ametadata_6 @ 0x0] frame:11   pts:17600   pts_time:1.1
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-24.055
+[Parsed_ametadata_4 @ 0x0] frame:12   pts:19200   pts_time:1.2
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455447
+[Parsed_ametadata_6 @ 0x0] frame:12   pts:19200   pts_time:1.2
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-24.055
+[Parsed_ametadata_4 @ 0x0] frame:13   pts:20800   pts_time:1.3
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455165
+[Parsed_ametadata_6 @ 0x0] frame:13   pts:20800   pts_time:1.3
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-24.055
+[Parsed_ametadata_4 @ 0x0] frame:14   pts:22400   pts_time:1.4
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455345
+[Parsed_ametadata_6 @ 0x0] frame:14   pts:22400   pts_time:1.4
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-24.055
+[Parsed_ametadata_4 @ 0x0] frame:15   pts:24000   pts_time:1.5
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455303
+[Parsed_ametadata_6 @ 0x0] frame:15   pts:24000   pts_time:1.5
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-24.055
+[Parsed_ametadata_4 @ 0x0] frame:16   pts:25600   pts_time:1.6
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455352
+[Parsed_ametadata_6 @ 0x0] frame:16   pts:25600   pts_time:1.6
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-24.055
+[Parsed_ametadata_4 @ 0x0] frame:17   pts:27200   pts_time:1.7
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455344
+[Parsed_ametadata_6 @ 0x0] frame:17   pts:27200   pts_time:1.7
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-24.055
+[Parsed_ametadata_4 @ 0x0] frame:18   pts:28800   pts_time:1.8
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455274
+[Parsed_ametadata_6 @ 0x0] frame:18   pts:28800   pts_time:1.8
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-24.055
+[Parsed_ametadata_4 @ 0x0] frame:19   pts:30400   pts_time:1.9
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455419
+[Parsed_ametadata_6 @ 0x0] frame:19   pts:30400   pts_time:1.9
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-24.055
+[Parsed_ametadata_4 @ 0x0] frame:20   pts:32000   pts_time:2
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-87.328661
+[Parsed_ametadata_6 @ 0x0] frame:20   pts:32000   pts_time:2
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-25.303
+[Parsed_ametadata_4 @ 0x0] frame:21   pts:33600   pts_time:2.1
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-inf
+[Parsed_ametadata_6 @ 0x0] frame:21   pts:33600   pts_time:2.1
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-27.064
+[Parsed_ametadata_4 @ 0x0] frame:22   pts:35200   pts_time:2.2
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-inf
+[Parsed_ametadata_6 @ 0x0] frame:22   pts:35200   pts_time:2.2
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-30.072
+[Parsed_ametadata_4 @ 0x0] frame:23   pts:36800   pts_time:2.3
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-inf
+[Parsed_ametadata_6 @ 0x0] frame:23   pts:36800   pts_time:2.3
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-61.146
+[Parsed_silencedetect_7 @ 0x0] silence_start: 1.999938
+[Parsed_ametadata_4 @ 0x0] frame:24   pts:38400   pts_time:2.4
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-inf
+[Parsed_ametadata_6 @ 0x0] frame:24   pts:38400   pts_time:2.4
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-158.110
+[Parsed_ametadata_4 @ 0x0] frame:25   pts:40000   pts_time:2.5
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-inf
+[Parsed_ametadata_6 @ 0x0] frame:25   pts:40000   pts_time:2.5
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-158.110
+[Parsed_ametadata_4 @ 0x0] frame:26   pts:41600   pts_time:2.6
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-inf
+[Parsed_ametadata_6 @ 0x0] frame:26   pts:41600   pts_time:2.6
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-158.110
+[Parsed_ametadata_4 @ 0x0] frame:27   pts:43200   pts_time:2.7
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-inf
+[Parsed_ametadata_6 @ 0x0] frame:27   pts:43200   pts_time:2.7
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-158.110
+[Parsed_ametadata_4 @ 0x0] frame:28   pts:44800   pts_time:2.8
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-inf
+[Parsed_ametadata_6 @ 0x0] frame:28   pts:44800   pts_time:2.8
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-158.110
+[Parsed_ametadata_4 @ 0x0] frame:29   pts:46400   pts_time:2.9
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-inf
+[Parsed_ametadata_6 @ 0x0] frame:29   pts:46400   pts_time:2.9
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-158.110
+[Parsed_ametadata_4 @ 0x0] frame:30   pts:48000   pts_time:3
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-inf
+[Parsed_ametadata_6 @ 0x0] frame:30   pts:48000   pts_time:3
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-158.110
+[Parsed_ametadata_4 @ 0x0] frame:31   pts:49600   pts_time:3.1
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-inf
+[Parsed_ametadata_6 @ 0x0] frame:31   pts:49600   pts_time:3.1
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-158.110
+[Parsed_ametadata_4 @ 0x0] frame:32   pts:51200   pts_time:3.2
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-inf
+[Parsed_ametadata_6 @ 0x0] frame:32   pts:51200   pts_time:3.2
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-158.110
+[Parsed_ametadata_4 @ 0x0] frame:33   pts:52800   pts_time:3.3
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-inf
+[Parsed_ametadata_6 @ 0x0] frame:33   pts:52800   pts_time:3.3
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-158.110
+[Parsed_ametadata_4 @ 0x0] frame:34   pts:54400   pts_time:3.4
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-83.762096
+[Parsed_ametadata_6 @ 0x0] frame:34   pts:54400   pts_time:3.4
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-86.822
+[Parsed_ametadata_4 @ 0x0] frame:35   pts:56000   pts_time:3.5
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-5.395903
+[Parsed_ametadata_6 @ 0x0] frame:35   pts:56000   pts_time:3.5
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-12.023
+[Parsed_silencedetect_7 @ 0x0] silence_end: 3.500062 | silence_duration: 1.500125
+[Parsed_ametadata_4 @ 0x0] frame:36   pts:57600   pts_time:3.6
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-5.393688
+[Parsed_ametadata_6 @ 0x0] frame:36   pts:57600   pts_time:3.6
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-9.008
+[Parsed_ametadata_4 @ 0x0] frame:37   pts:59200   pts_time:3.7
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-5.393608
+[Parsed_ametadata_6 @ 0x0] frame:37   pts:59200   pts_time:3.7
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-7.246
+[Parsed_ametadata_4 @ 0x0] frame:38   pts:60800   pts_time:3.8
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-5.393580
+[Parsed_ametadata_6 @ 0x0] frame:38   pts:60800   pts_time:3.8
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-5.996
+[Parsed_ametadata_4 @ 0x0] frame:39   pts:62400   pts_time:3.9
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-5.393496
+[Parsed_ametadata_6 @ 0x0] frame:39   pts:62400   pts_time:3.9
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-5.993
+[Parsed_ametadata_4 @ 0x0] frame:40   pts:64000   pts_time:4
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-5.393398
+[Parsed_ametadata_6 @ 0x0] frame:40   pts:64000   pts_time:4
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-5.993
+[Parsed_ametadata_4 @ 0x0] frame:41   pts:65600   pts_time:4.1
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-5.393687
+[Parsed_ametadata_6 @ 0x0] frame:41   pts:65600   pts_time:4.1
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-5.993
+[Parsed_ametadata_4 @ 0x0] frame:42   pts:67200   pts_time:4.2
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-5.393705
+[Parsed_ametadata_6 @ 0x0] frame:42   pts:67200   pts_time:4.2
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-5.993
+[Parsed_ametadata_4 @ 0x0] frame:43   pts:68800   pts_time:4.3
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-5.393485
+[Parsed_ametadata_6 @ 0x0] frame:43   pts:68800   pts_time:4.3
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-5.993
+[Parsed_ametadata_4 @ 0x0] frame:44   pts:70400   pts_time:4.4
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-5.393418
+[Parsed_ametadata_6 @ 0x0] frame:44   pts:70400   pts_time:4.4
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-5.993
+[Parsed_ametadata_4 @ 0x0] frame:45   pts:72000   pts_time:4.5
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-67.927801
+[Parsed_ametadata_6 @ 0x0] frame:45   pts:72000   pts_time:4.5
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-7.242
+[Parsed_ametadata_4 @ 0x0] frame:46   pts:73600   pts_time:4.6
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-inf
+[Parsed_ametadata_6 @ 0x0] frame:46   pts:73600   pts_time:4.6
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-9.002
+[Parsed_ametadata_4 @ 0x0] frame:47   pts:75200   pts_time:4.7
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-inf
+[Parsed_ametadata_6 @ 0x0] frame:47   pts:75200   pts_time:4.7
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-12.010
+[Parsed_ametadata_4 @ 0x0] frame:48   pts:76800   pts_time:4.8
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-inf
+[Parsed_ametadata_6 @ 0x0] frame:48   pts:76800   pts_time:4.8
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-43.101
+[Parsed_silencedetect_7 @ 0x0] silence_start: 4.5
+[Parsed_ametadata_4 @ 0x0] frame:49   pts:78400   pts_time:4.9
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-inf
+[Parsed_ametadata_6 @ 0x0] frame:49   pts:78400   pts_time:4.9
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-161.063
+[Parsed_ametadata_4 @ 0x0] frame:50   pts:80000   pts_time:5
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-inf
+[Parsed_ametadata_6 @ 0x0] frame:50   pts:80000   pts_time:5
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-161.063
+[Parsed_ametadata_4 @ 0x0] frame:51   pts:81600   pts_time:5.1
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-inf
+[Parsed_ametadata_6 @ 0x0] frame:51   pts:81600   pts_time:5.1
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-161.063
+[Parsed_ametadata_4 @ 0x0] frame:52   pts:83200   pts_time:5.2
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-inf
+[Parsed_ametadata_6 @ 0x0] frame:52   pts:83200   pts_time:5.2
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-161.063
+[Parsed_ametadata_4 @ 0x0] frame:53   pts:84800   pts_time:5.3
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-inf
+[Parsed_ametadata_6 @ 0x0] frame:53   pts:84800   pts_time:5.3
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-161.063
+[Parsed_ametadata_4 @ 0x0] frame:54   pts:86400   pts_time:5.4
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-inf
+[Parsed_ametadata_6 @ 0x0] frame:54   pts:86400   pts_time:5.4
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-161.063
+[Parsed_ametadata_4 @ 0x0] frame:55   pts:88000   pts_time:5.5
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-inf
+[Parsed_ametadata_6 @ 0x0] frame:55   pts:88000   pts_time:5.5
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-161.063
+[Parsed_ametadata_4 @ 0x0] frame:56   pts:89600   pts_time:5.6
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-inf
+[Parsed_ametadata_6 @ 0x0] frame:56   pts:89600   pts_time:5.6
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-161.063
+[Parsed_ametadata_4 @ 0x0] frame:57   pts:91200   pts_time:5.7
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-inf
+[Parsed_ametadata_6 @ 0x0] frame:57   pts:91200   pts_time:5.7
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-161.063
+[Parsed_ametadata_4 @ 0x0] frame:58   pts:92800   pts_time:5.8
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-inf
+[Parsed_ametadata_6 @ 0x0] frame:58   pts:92800   pts_time:5.8
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-161.063
+[Parsed_ametadata_4 @ 0x0] frame:59   pts:94400   pts_time:5.9
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-90.131800
+[Parsed_ametadata_6 @ 0x0] frame:59   pts:94400   pts_time:5.9
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-96.213
+[Parsed_ametadata_4 @ 0x0] frame:60   pts:96000   pts_time:6
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.449880
+[Parsed_ametadata_6 @ 0x0] frame:60   pts:96000   pts_time:6
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-30.077
+[Parsed_silencedetect_7 @ 0x0] silence_end: 6.000125 | silence_duration: 1.500125
+[Parsed_ametadata_4 @ 0x0] frame:61   pts:97600   pts_time:6.1
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455085
+[Parsed_ametadata_6 @ 0x0] frame:61   pts:97600   pts_time:6.1
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-27.066
+[Parsed_ametadata_4 @ 0x0] frame:62   pts:99200   pts_time:6.2
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455385
+[Parsed_ametadata_6 @ 0x0] frame:62   pts:99200   pts_time:6.2
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-25.305
+[Parsed_ametadata_4 @ 0x0] frame:63   pts:100800  pts_time:6.3
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455298
+[Parsed_ametadata_6 @ 0x0] frame:63   pts:100800  pts_time:6.3
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-24.055
+[Parsed_ametadata_4 @ 0x0] frame:64   pts:102400  pts_time:6.4
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455186
+[Parsed_ametadata_6 @ 0x0] frame:64   pts:102400  pts_time:6.4
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-24.055
+[Parsed_ametadata_4 @ 0x0] frame:65   pts:104000  pts_time:6.5
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455400
+[Parsed_ametadata_6 @ 0x0] frame:65   pts:104000  pts_time:6.5
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-24.055
+[Parsed_ametadata_4 @ 0x0] frame:66   pts:105600  pts_time:6.6
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455529
+[Parsed_ametadata_6 @ 0x0] frame:66   pts:105600  pts_time:6.6
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-24.055
+[Parsed_ametadata_4 @ 0x0] frame:67   pts:107200  pts_time:6.7
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455163
+[Parsed_ametadata_6 @ 0x0] frame:67   pts:107200  pts_time:6.7
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-24.055
+[Parsed_ametadata_4 @ 0x0] frame:68   pts:108800  pts_time:6.8
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455529
+[Parsed_ametadata_6 @ 0x0] frame:68   pts:108800  pts_time:6.8
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-24.055
+[Parsed_ametadata_4 @ 0x0] frame:69   pts:110400  pts_time:6.9
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455582
+[Parsed_ametadata_6 @ 0x0] frame:69   pts:110400  pts_time:6.9
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-24.055
+[Parsed_ametadata_4 @ 0x0] frame:70   pts:112000  pts_time:7
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455380
+[Parsed_ametadata_6 @ 0x0] frame:70   pts:112000  pts_time:7
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-24.055
+[Parsed_ametadata_4 @ 0x0] frame:71   pts:113600  pts_time:7.1
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455295
+[Parsed_ametadata_6 @ 0x0] frame:71   pts:113600  pts_time:7.1
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-24.055
+[Parsed_ametadata_4 @ 0x0] frame:72   pts:115200  pts_time:7.2
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455199
+[Parsed_ametadata_6 @ 0x0] frame:72   pts:115200  pts_time:7.2
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-24.055
+[Parsed_ametadata_4 @ 0x0] frame:73   pts:116800  pts_time:7.3
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455488
+[Parsed_ametadata_6 @ 0x0] frame:73   pts:116800  pts_time:7.3
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-24.055
+[Parsed_ametadata_4 @ 0x0] frame:74   pts:118400  pts_time:7.4
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455513
+[Parsed_ametadata_6 @ 0x0] frame:74   pts:118400  pts_time:7.4
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-24.055
+[Parsed_ametadata_4 @ 0x0] frame:75   pts:120000  pts_time:7.5
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455285
+[Parsed_ametadata_6 @ 0x0] frame:75   pts:120000  pts_time:7.5
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-24.055
+[Parsed_ametadata_4 @ 0x0] frame:76   pts:121600  pts_time:7.6
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455447
+[Parsed_ametadata_6 @ 0x0] frame:76   pts:121600  pts_time:7.6
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-24.055
+[Parsed_ametadata_4 @ 0x0] frame:77   pts:123200  pts_time:7.7
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455165
+[Parsed_ametadata_6 @ 0x0] frame:77   pts:123200  pts_time:7.7
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-24.055
+[Parsed_ametadata_4 @ 0x0] frame:78   pts:124800  pts_time:7.8
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455345
+[Parsed_ametadata_6 @ 0x0] frame:78   pts:124800  pts_time:7.8
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-24.055
+[Parsed_ametadata_4 @ 0x0] frame:79   pts:126400  pts_time:7.9
+[Parsed_ametadata_4 @ 0x0] lavfi.astats.Overall.RMS_level=-23.455624
+[Parsed_ametadata_6 @ 0x0] frame:79   pts:126400  pts_time:7.9
+[Parsed_ametadata_6 @ 0x0] lavfi.r128.M=-24.055
+[Parsed_ebur128_5 @ 0x0] Summary:
+
+  Integrated loudness:
+    I:          -7.1 LUFS
+    Threshold: -23.2 LUFS
+
+  Loudness range:
+    LRA:        15.8 LU
+    Threshold: -33.0 LUFS
+    LRA low:   -26.5 LUFS
+    LRA high:  -10.7 LUFS
+[Parsed_astats_3 @ 0x0] Overall
+[Parsed_astats_3 @ 0x0] RMS level dB: -23.455624
+[out#0/null @ 0x0] video:0KiB audio:250KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: unknown
+size=N/A time=00:00:08.00 bitrate=N/A speed= 908x elapsed=0:00:00.00    

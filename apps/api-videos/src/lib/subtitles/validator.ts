@@ -8,8 +8,9 @@ import {
   ValidationError,
   ValidationResult,
   MAX_SUBTITLE_FILE_SIZE,
+  MAX_SUBTITLE_CUES,
 } from '@al-ummah/shared-types';
-import { isValidTiming, findTimingOverlaps, sanitizeText } from './parser';
+import { cueOrdinal, isValidTiming, overlapWarnings, sanitizeText } from './parser';
 
 export class SubtitleValidator {
   /**
@@ -23,35 +24,17 @@ export class SubtitleValidator {
     // Check individual cue timing
     cues.forEach((cue, index) => {
       if (!isValidTiming(cue)) {
+        const num = cueOrdinal(cue, index);
         errors.push({
           type: 'timing',
-          message: `Invalid timing for cue ${index + 1}: start=${cue.startTime}s, end=${cue.endTime}s`,
-          cueIndex: index,
+          message: `Invalid timing for cue ${num}: start=${cue.startTime}s, end=${cue.endTime}s`,
+          cueIndex: num - 1,
         });
       }
     });
 
-    // Check for overlaps
-    const overlaps = findTimingOverlaps(cues);
-    overlaps.forEach((overlap) => {
-      errors.push({
-        type: 'timing',
-        message: `Timing overlap between cues ${overlap.cue1 + 1} and ${overlap.cue2 + 1}`,
-        cueIndex: overlap.cue1,
-      });
-    });
-
-    // Check for chronological order
-    for (let i = 0; i < cues.length - 1; i++) {
-      if (cues[i].endTime > cues[i + 1].startTime) {
-        errors.push({
-          type: 'timing',
-          message: `Cue ${i + 1} ends after cue ${i + 2} starts`,
-          cueIndex: i,
-        });
-      }
-    }
-
+    // Overlaps (including a cue that ends after the next starts) are allowed:
+    // they come back from validateSubtitleData as warnings, never errors
     return errors;
   }
 
@@ -72,21 +55,14 @@ export class SubtitleValidator {
     }
 
     cues.forEach((cue, index) => {
+      const num = cueOrdinal(cue, index);
+      const cueIndex = num - 1;
       // Check for empty text
       if (!cue.text || cue.text.trim().length === 0) {
         errors.push({
           type: 'content',
-          message: `Empty text for cue ${index + 1}`,
-          cueIndex: index,
-        });
-      }
-
-      // Check text length
-      if (cue.text && cue.text.length > 10000) {
-        errors.push({
-          type: 'content',
-          message: `Text too long for cue ${index + 1}: ${cue.text.length} characters (max 10000)`,
-          cueIndex: index,
+          message: `Empty text for cue ${num}`,
+          cueIndex,
         });
       }
 
@@ -94,8 +70,8 @@ export class SubtitleValidator {
       if (cue.text && this.containsDangerousContent(cue.text)) {
         errors.push({
           type: 'content',
-          message: `Cue ${index + 1} contains potentially dangerous content`,
-          cueIndex: index,
+          message: `Cue ${num} contains potentially dangerous content`,
+          cueIndex,
         });
       }
     });
@@ -152,14 +128,19 @@ export class SubtitleValidator {
    * @returns Validation result
    */
   validateSubtitleData(data: SubtitleData): ValidationResult {
+    if (data.cues.length > MAX_SUBTITLE_CUES) {
+      return { valid: false, errors: [{ type: 'content', message: `Subtitle file exceeds ${MAX_SUBTITLE_CUES} cues` }] };
+    }
     const timingErrors = this.validateTiming(data.cues);
     const contentErrors = this.validateContent(data.cues);
 
     const allErrors = [...timingErrors, ...contentErrors];
+    const warnings = overlapWarnings(data.cues);
 
     return {
       valid: allErrors.length === 0,
       errors: allErrors,
+      warnings: warnings.length > 0 ? warnings : undefined,
     };
   }
 }

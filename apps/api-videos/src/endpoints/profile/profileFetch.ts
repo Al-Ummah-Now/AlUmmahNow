@@ -1,4 +1,5 @@
-import { Bool, Str } from "chanfana";
+import { nameLangField, nameLocale } from "../../lib/name-locale";
+import { Bool, Str } from "../../lib/chanfana-params";
 import { z } from "zod";
 import { Profile as BusinessProfile, ResponseError } from "../../lib/types";
 import { PublicProfileView } from "../../lib/model/view";
@@ -14,6 +15,7 @@ export class ProfileFetch extends OptionalAuthRoute {
 			params: z.object({
 				id: Str({ description: "Profile id" }),
 			}),
+			query: z.object({ lang: nameLangField }),
 		},
 		responses: {
 			"200": {
@@ -70,7 +72,8 @@ export class ProfileFetch extends OptionalAuthRoute {
 			const repository = new R2Repository<ProfileType>(bucket);
 			const profile = await repository.getObject(id);
 
-			if (!profile) {
+			// A profile whose data an admin deleted (restorable for 30 days) is not shown
+			if (!profile || (profile as { adminDeletion?: unknown }).adminDeletion) {
 				return c.json(
 					{
 						success: false,
@@ -83,7 +86,7 @@ export class ProfileFetch extends OptionalAuthRoute {
 			// No queue message per profile read: the processor only logged it.
 
 			// Transform to view model for response
-			const profileView = toPublicProfile(profile);
+			const profileView = toPublicProfile(profile, nameLocale(c));
 
 			return {
 				success: true,

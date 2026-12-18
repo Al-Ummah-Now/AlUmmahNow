@@ -1,4 +1,6 @@
-import { Str } from 'chanfana';
+import { addToCommentIndex, patchComment } from '../../lib/community-comments';
+import { bumpPostComments } from '../../lib/community-posts';
+import { Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import sanitizeHtml from 'sanitize-html';
 import { AuthenticatedRoute, AppContext } from '../../base';
@@ -12,9 +14,13 @@ import type {
   CommunityPost,
   Channel,
 } from '@al-ummah/shared-types';
-import { findPostComment, getChannelObject, topLevelCommentKey } from './post-comment-helpers';
+import { findPostComment, getChannelObject, topLevelCommentKey, recordReplyParent } from './post-comment-helpers';
 import { notifyUserInBackground } from '../../lib/websocket-notify';
 import { scanInBackground } from '../../lib/moderation-scan';
+import { can, channelParams, channelRoleOf, localizedChannelNames, localizedDisplayNames, resolveDisplayName, type NameFields } from '@al-ummah/shared-types';
+import { executionCtxOf, indexPostComment } from '../../lib/channelComments';
+import { isBlocked } from '../../lib/channelComments/blocks';
+import { logger } from '../../lib/logger';
 
 // Sanitization configuration for comments
 // Allows basic formatting while preventing XSS attacks
@@ -47,7 +53,7 @@ const createCommentSchema = {
       postId: Str({ description: 'Post ID' }),
     }),
     headers: z.object({
-      channelId: z.string().optional().describe('Actor channel ID (the channel posting the comment)'),
+      channelId: z.string().optional().nullable().describe('Actor channel ID (the channel posting the comment); none: the user comments as themselves'),
     }),
     body: {
       content: {
@@ -102,7 +108,7 @@ export class CreatePostComment extends AuthenticatedRoute {
 
     const { channelId: postChannelId, postId } = c.req.param();
     const data: any = await this.getValidatedData<z.infer<typeof createCommentRequestSchema>>();
-    const userChannelId = data.headers?.channelId;
+    const userChannelId = data.headers?.channelId ?? undefined;
 
     if (!data.body) {
       return c.json({ success: false, error: 'Request body is required' }, 400);
@@ -171,8 +177,8 @@ export class CreatePostComment extends AuthenticatedRoute {
         );
       }
 
-      // Cannot reply to deleted comment
-      if (parentComment.deletedAt) {
+      // Cannot reply to a deleted comment, or one the channel removed
+      if (parentComment.deletedAt || parentComment.removedBy === 'channel') {
         return c.json(
           {
             success: false,
@@ -191,11 +197,12 @@ export class CreatePostComment extends AuthenticatedRoute {
       const channelObj = await getChannelObject(c.env.channels, userChannelId);
       if (channelObj) {
         const channel = await channelObj.json<Channel>();
-        if (channel.userId !== userId) {
+        // The owner, or a member who may speak as the channel (channel roles, never site roles)
+        if (!can(channelRoleOf(channel as never, userId), 'channel.speak')) {
           return c.json(
             {
               success: false,
-              error: 'You can only comment as a channel you own',
+              error: 'You can only comment as a channel you own or manage',
             },
             403
           );
@@ -204,6 +211,20 @@ export class CreatePostComment extends AuthenticatedRoute {
       }
     }
 
+    // Posted as a channel: the channel's name. Without one: the user's resolved name (display name, else first + last)
+    let profileName = '';
+    let profileNames: Record<string, string> = {};
+    if (!actorChannel?.name?.trim()) {
+      const profileObj = await c.env.profiles?.get(userId).catch(() => null);
+      const profile = profileObj ? ((await profileObj.json().catch(() => null)) as NameFields | null) : null;
+      profileName = resolveDisplayName(profile);
+      profileNames = localizedDisplayNames(profile);
+    }
+
+    // A person the post's channel blocked is held silently: only they see it (#771).
+    // A member of the channel is never blocked (the block route refuses them).
+    const blocked = await isBlocked(c.env.SEARCH_DB as never, postChannelId, userId);
+
     const comment: PostComment = {
       id: crypto.randomUUID(),
       postId,
@@ -211,7 +232,7 @@ export class CreatePostComment extends AuthenticatedRoute {
       userId: userId,
       parentCommentId: requestBody.parentCommentId,
       content: sanitizeHtml(requestBody.content, sanitizeOptions),
-      userDisplayName: actorChannel?.name || 'Anonymous',
+      userDisplayName: actorChannel?.name?.trim() || profileName || 'Anonymous',
       userAvatarUrl: actorChannel?.avatarUrl,
       channelVerified: Boolean(actorChannel?.isVerified),
       likes: 0,
@@ -220,6 +241,7 @@ export class CreatePostComment extends AuthenticatedRoute {
       isEdited: false,
       isHeartedByCreator: false,
       createdAt: new Date().toISOString(),
+      ...(blocked ? { status: 'held' as const, heldBy: 'channel_block' as const } : {}),
     };
 
     // 4. Store comment
@@ -227,6 +249,7 @@ export class CreatePostComment extends AuthenticatedRoute {
       // Store as reply
       const replyKey = `comments/${postId}/replies/${requestBody.parentCommentId}/${comment.id}.json`;
       await bucket.put(replyKey, JSON.stringify(comment));
+      await recordReplyParent(bucket, postId, comment.id, requestBody.parentCommentId);
 
       // Update parent's replies index
       await this.updateRepliesIndex(
@@ -236,11 +259,19 @@ export class CreatePostComment extends AuthenticatedRoute {
         comment.id
       );
 
-      // Increment parent's repliesCount
+      // Increment parent's repliesCount on the fresh parent (SCALABILITY-AUDIT
+      // AV-11): parallel replies all count, and a like / heart / edit of the
+      // parent at the same time is kept
       if (parentComment) {
-        parentComment.repliesCount++;
         const parentKey = `comments/${postId}/top-level/${requestBody.parentCommentId}.json`;
-        await bucket.put(parentKey, JSON.stringify(parentComment));
+        const parent = (await patchComment<never>(bucket, parentKey, (fresh) => {
+          fresh.repliesCount = (fresh.repliesCount || 0) + 1;
+        })).data;
+        // The parent was deleted while this reply was being added: keep the
+        // thread listed (the delete took it out of the index as reply-less)
+        if (parent?.deletedAt) {
+          await addToCommentIndex(bucket, `comments/${postId}/top-level/index.json`, postId, parent.id, 'start');
+        }
       }
     } else {
       // Store as top-level comment
@@ -251,9 +282,18 @@ export class CreatePostComment extends AuthenticatedRoute {
       await this.updateTopLevelIndex(bucket, postId, comment.id);
     }
 
+    // Studio's comment list (lib/channelComments)
+    await indexPostComment(c.env as never, executionCtxOf(c as never), postId, postChannelId, comment);
+
+    // A held comment is not public: no count, no notifications (the blocked person is not told either)
+    if (blocked) {
+      logger.debug('[CreatePostComment] Held for a channel block', { postId, commentId: comment.id });
+      return c.json({ success: true, comment: { ...comment, status: undefined, heldBy: undefined } } as PostCommentCreateResponse, 201);
+    }
+
     // 5. Increment post's comments count
-    post.comments++;
-    await bucket.put(postKey, JSON.stringify(post));
+    // Conditional write of the counter only (SCALABILITY-AUDIT AV-9)
+    await bumpPostComments(bucket, postKey, 1);
 
     // 6. Send queue event for notification
     const queue = new Queue(c.env.queue);
@@ -276,7 +316,8 @@ export class CreatePostComment extends AuthenticatedRoute {
       notifyUserInBackground(c, replyToUserId, {
         notificationType: 'comment',
         notificationKey: 'commentReply',
-        params: { actorName: comment.userDisplayName || '' },
+        // Posted as a channel: its name per language (actorName_ar…), so an Arabic reader sees the Arabic name (#1610)
+        params: actorChannel?.name?.trim() ? channelParams('actorName', actorChannel) : { actorName: comment.userDisplayName || '' },
         actionUrl: `/channels/${postChannelId}?tab=community`,
         actorUserId: userId,
         entityId: comment.id,
@@ -286,35 +327,24 @@ export class CreatePostComment extends AuthenticatedRoute {
 
     const response: PostCommentCreateResponse = {
       success: true,
-      comment,
+      // The channel's names per language on the answer only (never stored), as the lists add them (#1610)
+      comment: actorChannel?.name?.trim()
+        ? (Object.keys(localizedChannelNames(actorChannel)).length ? { ...comment, userDisplayNameLocalized: localizedChannelNames(actorChannel) } : comment)
+        : (Object.keys(profileNames).length ? { ...comment, userDisplayNameLocalized: profileNames } : comment),
     };
 
     return c.json(response, 201);
   }
 
+  // Comment indexes change with a conditional write (SCALABILITY-AUDIT AV-10):
+  // two comments at once are both listed
   private async updateTopLevelIndex(
     bucket: R2Bucket,
     postId: string,
     commentId: string
   ): Promise<void> {
-    const indexKey = `comments/${postId}/top-level/index.json`;
-    const existing = await bucket.get(indexKey);
-
-    let index: PostCommentIndex = {
-      postId,
-      commentIds: [],
-      lastUpdated: new Date().toISOString(),
-    };
-
-    if (existing) {
-      index = await existing.json();
-    }
-
-    // Add to beginning (newest first)
-    index.commentIds.unshift(commentId);
-    index.lastUpdated = new Date().toISOString();
-
-    await bucket.put(indexKey, JSON.stringify(index));
+    // Newest first
+    await addToCommentIndex(bucket, `comments/${postId}/top-level/index.json`, postId, commentId, 'start');
   }
 
   private async updateRepliesIndex(
@@ -323,23 +353,7 @@ export class CreatePostComment extends AuthenticatedRoute {
     parentCommentId: string,
     replyId: string
   ): Promise<void> {
-    const indexKey = `comments/${postId}/replies/${parentCommentId}/index.json`;
-    const existing = await bucket.get(indexKey);
-
-    let index: PostCommentIndex = {
-      postId,
-      commentIds: [],
-      lastUpdated: new Date().toISOString(),
-    };
-
-    if (existing) {
-      index = await existing.json();
-    }
-
-    // Add to end (chronological order for replies)
-    index.commentIds.push(replyId);
-    index.lastUpdated = new Date().toISOString();
-
-    await bucket.put(indexKey, JSON.stringify(index));
+    // Chronological order for replies
+    await addToCommentIndex(bucket, `comments/${postId}/replies/${parentCommentId}/index.json`, postId, replyId, 'end');
   }
 }

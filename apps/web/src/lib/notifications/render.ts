@@ -4,27 +4,55 @@
  * language, never on the server.
  */
 
+import { formatDate } from '@al-ummah/shared-types';
 import type { NotificationItem } from '@al-ummah/shared-types';
 import type { AppTranslations } from '@/lib/i18n/types';
 import type { NotificationEvent, RealtimeNotificationKey } from '@/interfaces/websocket';
 import { resolveNotificationText } from '@/lib/websocket/notification-text';
-import { fillTemplate } from '@/lib/i18n/translations/library-notifications';
+import { pluralText } from './toast-queue';
 
 export const NOTIFICATION_CENTER_KEYS: readonly RealtimeNotificationKey[] = [
   'newVideo',
   'liveStarted',
+  'liveSoon',
+  'premiereCancelled',
+  'newPost',
   'commentReply',
   'newComment',
   'newSubscriber',
   'uploadReady',
   'uploadFailed',
+  'accountWarning',
+  'reviewApproved',
+  'reviewRejected',
+  'reviewNeeded',
+  'channelInviteReceived',
+  'channelInviteAccepted',
+  'channelRoleChanged',
+  'channelMemberRemoved',
+  'channelMemberLeft',
+  'tierRequestApproved',
+  'tierRequestDeclined',
+  'tierRequestReceived',
+  'tierChanged',
+  'channelMovedIn',
+  'channelMovedOutByTeam',
+  'channelMovedOutByTeamWithReason',
+  'channelHandleChangedByTeam',
+  'channelDesignResetByTeam',
+  'channelMoveOffered',
+  'channelMoveAccepted',
+  'channelMoveDeclined',
+  'channelMoveCancelled',
+  'channelMoveStopped',
+  'youtubeImportFinished',
 ];
 
 export function isCenterKey(key: unknown): key is RealtimeNotificationKey {
   return typeof key === 'string' && (NOTIFICATION_CENTER_KEYS as readonly string[]).includes(key);
 }
 
-export function renderNotification(item: Pick<NotificationItem, 'notificationKey' | 'notificationType' | 'params'>, t: AppTranslations) {
+export function renderNotification(item: Pick<NotificationItem, 'notificationKey' | 'notificationType' | 'params'>, t: AppTranslations, lang?: string) {
   const event: NotificationEvent = {
     type: 'notification',
     notificationId: '',
@@ -33,7 +61,7 @@ export function renderNotification(item: Pick<NotificationItem, 'notificationKey
     notificationType: item.notificationType,
     params: item.params,
   };
-  return resolveNotificationText(event, t);
+  return resolveNotificationText(event, t, lang);
 }
 
 /** Short relative time ("5 min ago") in the viewer's language. */
@@ -43,25 +71,27 @@ export function relativeTime(iso: string, t: AppTranslations, locale: string, no
   const minutes = Math.floor((now - time) / 60000);
   const texts = t.notificationCenter;
   if (minutes < 1) return texts.justNow;
-  if (minutes < 60) return fillTemplate(texts.minutesAgo, { count: minutes.toLocaleString(locale) });
+  if (minutes < 60) return pluralText(texts.minutesAgo, minutes, locale);
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return fillTemplate(texts.hoursAgo, { count: hours.toLocaleString(locale) });
+  if (hours < 24) return pluralText(texts.hoursAgo, hours, locale);
   const days = Math.floor(hours / 24);
-  if (days < 30) return fillTemplate(texts.daysAgo, { count: days.toLocaleString(locale) });
-  return new Date(time).toLocaleDateString(locale);
+  if (days < 30) return pluralText(texts.daysAgo, days, locale);
+  return formatDate(locale, time, {});
 }
 
 /** Server action URLs are locale-less ("/video/123"); prefix the viewer's locale. */
 export function localizeActionUrl(url: string | null | undefined, lang: string): string | null {
-  if (!url || !url.startsWith('/') || url.startsWith('//')) return null;
+  if (!url || !url.startsWith('/') || url.startsWith('//') || url.includes('\\') || /[\u0000-\u001F\u007F]/.test(url)) return null;
+  const safeLang = lang === 'ar' ? 'ar' : 'en';
   if (/^\/(en|ar)(\/|$|\?)/.test(url)) return url;
-  return `/${lang}${url}`;
+  return `/${safeLang}${url}`;
 }
 
 /** Same-tab signal so the header badge follows changes made on the notifications page. */
 export const UNREAD_EVENT = 'aun:notifications-unread';
 
-export function publishUnreadCount(count: number): void {
+/** `unseen` (the badge) is passed when the server returned it. */
+export function publishUnreadCount(count: number, unseen?: number): void {
   if (typeof window === 'undefined') return;
-  window.dispatchEvent(new CustomEvent(UNREAD_EVENT, { detail: { count } }));
+  window.dispatchEvent(new CustomEvent(UNREAD_EVENT, { detail: { count, unseen } }));
 }

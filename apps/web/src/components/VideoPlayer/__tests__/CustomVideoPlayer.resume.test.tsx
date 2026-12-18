@@ -34,6 +34,8 @@ const mockPlayer = {
   readyState: jest.fn(() => 4),
   hasStarted: jest.fn(() => false),
   el: jest.fn(() => null),
+  // Native playback by default; a `vhs` handle means MSE (Video.js HTTP Streaming)
+  tech: jest.fn((): { vhs?: object } | undefined => undefined),
 };
 
 jest.mock('@/lib/video/videojs-setup', () => ({
@@ -119,6 +121,8 @@ jest.mock('@/lib/video/keyboard-shortcuts', () => ({
 }));
 
 jest.mock('@/hooks/useWatchProgress', () => ({ useWatchProgress: jest.fn() }));
+// The features answer (every feature off; useFeatures would fetch it)
+jest.mock('@/hooks/useFeatures', () => ({ useFeatures: () => ({ ready: true, features: {} }) }));
 const mockUseWatchProgress = useWatchProgress as jest.Mock;
 
 function progress(currentTime: number, completed = false, duration = 600) {
@@ -164,6 +168,7 @@ describe('CustomVideoPlayer resume (#242)', () => {
     });
     mockPlayer.hasStarted.mockReturnValue(false);
     mockPlayer.readyState.mockReturnValue(4);
+    mockPlayer.tech.mockReturnValue(undefined);
     mockCreateVideoPlayer.mockReturnValue(mockPlayer);
     mockVideoAnalytics.mockImplementation(() => ({
       trackReady: mockTrackReady, trackPlay: mockTrackPlay, trackPause: mockTrackPause,
@@ -216,10 +221,10 @@ describe('CustomVideoPlayer resume (#242)', () => {
   it('announces in Arabic for the Arabic player', async () => {
     renderWith(progress(222), { lang: 'ar' });
     expect(await screen.findByTestId('player-start-over')).toHaveAccessibleName('البدء من البداية');
-    expect(screen.getByTestId('player-resume-announcement')).toHaveTextContent('الاستئناف من 3:42');
+    expect(screen.getByTestId('player-resume-announcement')).toHaveTextContent('الاستئناف من ٣:٤٢');
   });
 
-  it('waits for metadata before seeking', async () => {
+  it('natively, waits for metadata before seeking', async () => {
     mockPlayer.readyState.mockReturnValue(0);
     renderWith(progress(222));
     await act(async () => undefined);
@@ -232,9 +237,49 @@ describe('CustomVideoPlayer resume (#242)', () => {
     expect(startOver()).toBeInTheDocument();
   });
 
+  // iOS buffers no frame before the first play, so native playback seeks on metadata alone
+  it('natively, seeks as soon as metadata is known', async () => {
+    mockPlayer.readyState.mockReturnValue(1);
+    renderWith(progress(222));
+    await act(async () => undefined);
+    expect(mockPlayer.currentTime).toHaveBeenCalledWith(222);
+  });
+
+  // WebKitGTK's MSE fails a seek made while nothing is buffered ("Failed to push buffer")
+  it('through MSE, waits for the first buffered frame before seeking', async () => {
+    mockPlayer.tech.mockReturnValue({ vhs: {} });
+    mockPlayer.readyState.mockReturnValue(1);
+    renderWith(progress(222));
+    await act(async () => undefined);
+    expect(mockPlayer.currentTime).not.toHaveBeenCalledWith(222);
+    const onData = mockPlayer.one.mock.calls.filter(([event]) => event === 'loadeddata').pop()?.[1];
+    expect(onData).toBeDefined();
+    act(() => onData());
+    expect(mockPlayer.currentTime).toHaveBeenCalledWith(222);
+    expect(startOver()).toBeInTheDocument();
+  });
+
   it('lets a ?t= start position win over the saved one', async () => {
     renderWith(progress(222), { startTime: 30 });
     await act(async () => undefined);
+    expect(mockPlayer.currentTime).not.toHaveBeenCalledWith(222);
+    expect(startOver()).not.toBeInTheDocument();
+  });
+
+  it('treats zero as an explicit start position', async () => {
+    renderWith(progress(222), { startTime: 0 });
+    await act(async () => undefined);
+    expect(mockPlayer.currentTime).toHaveBeenCalledWith(0);
+    expect(mockPlayer.currentTime).not.toHaveBeenCalledWith(222);
+    expect(startOver()).not.toBeInTheDocument();
+  });
+
+  it('skips watch progress and resume when disabled', async () => {
+    renderWith(progress(222), { enableWatchProgress: false });
+    await act(async () => undefined);
+    expect(mockUseWatchProgress).toHaveBeenLastCalledWith(
+      'v1', expect.anything(), undefined, undefined, expect.objectContaining({ enabled: false }),
+    );
     expect(mockPlayer.currentTime).not.toHaveBeenCalledWith(222);
     expect(startOver()).not.toBeInTheDocument();
   });
@@ -261,7 +306,7 @@ describe('CustomVideoPlayer resume (#242)', () => {
     ['near the start', progress(5), {}],
     ['near the end', progress(595), {}],
     ['completed', progress(300, true), {}],
-    ['a short', progress(30, false, 45), {}],
+    ['a Short (shared rule)', progress(30, false, 120), { isShort: true }],
     ['live', progress(300), { isLive: true }],
   ])('starts from the beginning when %s', async (_label, loaded, props) => {
     renderWith(loaded, props as Props);

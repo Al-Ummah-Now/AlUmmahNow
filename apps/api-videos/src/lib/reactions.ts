@@ -1,6 +1,8 @@
-import { Str } from "chanfana";
+import { Str } from "./chanfana-params";
 import { z } from "zod";
-import type { Video } from "./types";
+import type { Context } from "hono";
+import { DISLIKES_DISABLED_CODE, DISLIKES_DISABLED_MESSAGE } from "@al-ummah/shared-types";
+import { ResponseError, type Video } from "./types";
 import R2Repository from "./r2Repo";
 
 /**
@@ -19,6 +21,39 @@ export const ReactorHeaders = z.object({
 	// chanfana hands an absent header to zod as null, not undefined
 	}).optional().nullable(),
 });
+
+/**
+ * Public video and comment payloads keep `dislikesCount` so older clients
+ * still decode them, but it is always 0: dislikes are hidden (owner decisions
+ * 2026-11-11 videos, 2026-11-12 comments) and the ones stored before that are
+ * neither shown nor counted publicly.
+ */
+export const PUBLIC_DISLIKES_COUNT = 0;
+
+/**
+ * Video and comment dislikes are turned off (owner decision 2026-11-11 for
+ * videos, 2026-11-12 for comments). Their POST routes stay registered and
+ * answer 410 Gone with this body, so older clients get a clear answer.
+ */
+export const DislikesDisabledError = ResponseError.extend({
+	code: z.literal(DISLIKES_DISABLED_CODE),
+	messages: z.object({ en: Str(), ar: Str() }).describe("The message in both site languages"),
+});
+
+export const dislikesDisabledResponseSchema = {
+	description: "Dislikes are turned off (code dislikes_disabled). `error` is in the language asked for with ?lang=ar, English otherwise.",
+	content: { "application/json": { schema: DislikesDisabledError } },
+};
+
+export function dislikesDisabledResponse(c: Context): Response {
+	const lang = c.req.query('lang') === 'ar' ? 'ar' : 'en';
+	return c.json({
+		success: false,
+		code: DISLIKES_DISABLED_CODE,
+		error: DISLIKES_DISABLED_MESSAGE[lang],
+		messages: DISLIKES_DISABLED_MESSAGE,
+	}, 410);
+}
 
 export function reactorId(channelId: string | null | undefined, userId: string): string {
 	return channelId || userId;
@@ -45,6 +80,12 @@ type Reaction = NonNullable<VideoType["likes"]>[number];
  * removed, or `changed: null` when there was nothing to do (already
  * reacted / nothing to remove), so callers only queue events for real
  * changes. Resolves to null when the video does not exist.
+ *
+ * Dislikes are no longer accepted (owner decision 2026-11-11, see
+ * videoDislikeCreate.ts), so "dislikes" is only ever removed. Adding a like
+ * also removes the reactor's dislike from before that date in the same write
+ * (`clearedDislike`): the web no longer shows dislikes, and liking is how a
+ * member takes theirs back.
  */
 export async function applyVideoReaction(
 	repository: R2Repository<VideoType>,
@@ -52,19 +93,26 @@ export async function applyVideoReaction(
 	kind: "likes" | "dislikes",
 	action: "add" | "remove",
 	reactor: { userId: string; channelId: string },
-): Promise<{ video: VideoType; changed: Reaction | null } | null> {
+): Promise<{ video: VideoType; changed: Reaction | null; clearedDislike: Reaction | null } | null> {
 	const mine = (r: Reaction) => r.channelId === reactor.channelId && r.entityId === videoId;
 	let changed: Reaction | null = null;
+	let clearedDislike: Reaction | null = null;
 
 	// Conditional write: a concurrent reaction on this video is re-read, not overwritten.
 	// `changed` is reset on every attempt so it reflects the write that landed.
 	const video = await repository.updateObject(videoId, (fresh) => {
 		changed = null;
+		clearedDislike = null;
+		if (kind === "likes" && action === "add") {
+			const dislikes: Reaction[] = fresh.dislikes || [];
+			clearedDislike = dislikes.find(mine) ?? null;
+			if (clearedDislike) fresh.dislikes = dislikes.filter((r) => !mine(r));
+		}
 		const list: Reaction[] = fresh[kind] || [];
 		fresh[kind] = list;
 		const existing = list.find(mine);
 		if (action === "add") {
-			if (existing) return false;
+			if (existing) return !!clearedDislike;
 			changed = {
 				id: crypto.randomUUID(),
 				userId: reactor.userId,
@@ -84,5 +132,5 @@ export async function applyVideoReaction(
 	if (!video) return null;
 	video.likes = video.likes || [];
 	video.dislikes = video.dislikes || [];
-	return { video, changed };
+	return { video, changed, clearedDislike };
 }

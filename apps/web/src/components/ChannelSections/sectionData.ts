@@ -1,6 +1,5 @@
-import type { Channel, ChannelSection, LiveStream } from '@al-ummah/shared-types';
-import { getChannelById } from '@/lib/api/channels';
-import { logger } from '@/lib/logger-client';
+import type { Channel, ChannelSection, ChannelSectionType, LiveEventType, LiveStream, LiveStreamKind, VideoObject } from '@al-ummah/shared-types';
+import { BRAND_LOGO_LARGE } from '@/components/brand/BrandLogo';
 
 /**
  * Public-facing channel fields needed to render a channel tile.
@@ -20,10 +19,52 @@ export type ChannelSummary = Pick<
   | 'videosCount'
 > & Partial<Pick<Channel, 'handle' | 'userId' | 'isMain'>>;
 
+/** Why an editor sees a section that visitors don't (API `emptyHint`) */
+export type SectionEmptyHint = 'noContent' | 'consentMissing' | 'communityTabHidden' | 'loadFailed';
+
+/** A community post as the API returns it for a Home tab section */
+export interface SectionPostSummary {
+  id: string;
+  channelId: string;
+  type: string;
+  content?: string;
+  image?: { url: string; width: number; height: number };
+  videoId?: string;
+  gifUrl?: string;
+  poll?: { question: string; optionsCount: number };
+  likes: number;
+  comments: number;
+  pinned: boolean;
+  createdAt: string;
+}
+
+/** A playlist as the API returns it in section content (public fields, cover filled in) */
+export interface SectionPlaylist {
+  id: string;
+  name?: string;
+  title?: string;
+  description?: string;
+  thumbnailUrl?: string | null;
+  cover?: { videoId?: string; thumbnailUrl?: string | null } | null;
+  videosCount?: number;
+  videos?: unknown[];
+}
+
+/** Content the API filled in for a section (docs/specs/CHANNEL-SECTIONS.md §8.3) */
+export interface SectionContent {
+  videos?: VideoObject[];
+  playlist?: SectionPlaylist;
+  playlists?: SectionPlaylist[];
+  channels?: ChannelSummary[];
+  streams?: ApiLiveStream[];
+  posts?: SectionPostSummary[];
+  spotlight?: { trailer?: VideoObject; returning?: VideoObject };
+}
+
 /**
- * Section as returned by GET /api/channels/{id}/sections/populated.
- * The API returns the view model (content refs nested under `content`) plus
- * `populatedContent` for auto-populated section types.
+ * Section as returned by GET /api/channels/{id}/sections/populated: the view
+ * model plus the server-populated content. Visitors only get sections with
+ * content; editors get every section with `canEdit` and an `emptyHint`.
  */
 export type PopulatedChannelSection = ChannelSection & {
   content?: {
@@ -31,46 +72,29 @@ export type PopulatedChannelSection = ChannelSection & {
     playlistId?: string;
     playlistIds?: string[];
     channelIds?: string[];
+    trailerVideoId?: string;
+    returningVideoId?: string;
   };
-  populatedContent?: {
-    channels?: ChannelSummary[];
-  };
+  sort?: 'latest' | 'popular';
+  liveFilter?: 'live_and_upcoming' | 'past';
+  postMode?: 'latest' | 'pinned';
+  consented?: boolean;
+  populatedContent?: SectionContent;
+  isEmpty?: boolean;
+  emptyHint?: SectionEmptyHint;
+  canEdit?: boolean;
 };
 
 /**
- * Configured channel ids of a section (flat business shape or nested view shape)
+ * The key of the default title: Shorts and live sections read differently
+ * by their order and filter ("Popular Shorts", "Past live streams").
  */
-export function getSectionChannelIds(section: PopulatedChannelSection): string[] {
-  if (section.channelIds && section.channelIds.length > 0) {
-    return section.channelIds;
-  }
-  return section.content?.channelIds ?? [];
-}
-
-/**
- * Configured video ids of a section. The API returns content refs nested
- * under `content` (view shape); older callers used the flat business shape.
- */
-export function getSectionVideoIds(section: PopulatedChannelSection): string[] {
-  if (section.videoIds && section.videoIds.length > 0) {
-    return section.videoIds;
-  }
-  return section.content?.videoIds ?? [];
-}
-
-/**
- * Configured playlist ids of a section (multiple_playlists uses the list,
- * single_playlist a single `playlistId`; both shapes are accepted)
- */
-export function getSectionPlaylistIds(section: PopulatedChannelSection): string[] {
-  if (section.playlistIds && section.playlistIds.length > 0) {
-    return section.playlistIds;
-  }
-  if (section.content?.playlistIds && section.content.playlistIds.length > 0) {
-    return section.content.playlistIds;
-  }
-  const single = section.playlistId || section.content?.playlistId;
-  return single ? [single] : [];
+export function sectionLabelKey(
+  section: Pick<PopulatedChannelSection, 'type' | 'sort' | 'liveFilter'>
+): ChannelSectionType | 'shorts_popular' | 'live_streams_past' {
+  if (section.type === 'shorts' && section.sort === 'popular') return 'shorts_popular';
+  if (section.type === 'live_streams' && section.liveFilter === 'past') return 'live_streams_past';
+  return section.type;
 }
 
 /**
@@ -85,35 +109,9 @@ export function resolveSectionTitle(title: string | undefined | null, fallback: 
   return trimmed;
 }
 
-/**
- * Channels auto-populated by the API (e.g. subscribed_channels sections)
- */
+/** Channels the API filled in for a section (featured or subscribed channels) */
 export function getSectionPopulatedChannels(section: PopulatedChannelSection): ChannelSummary[] {
   return section.populatedContent?.channels ?? [];
-}
-
-function isVisibleChannel(channel: Channel | null): channel is Channel {
-  return !!channel && !channel.isDeleted && !channel.isHidden && !channel.isPrivate;
-}
-
-/**
- * Fetch channels by id (in order), skipping missing, private or moderated channels
- */
-export async function fetchChannelsByIds(channelIds: string[]): Promise<ChannelSummary[]> {
-  const uniqueIds = Array.from(new Set(channelIds.filter(Boolean)));
-
-  const results = await Promise.all(
-    uniqueIds.map(async (id) => {
-      try {
-        return await getChannelById(id);
-      } catch (error) {
-        logger.warn('fetchChannelsByIds: Failed to fetch channel', { channelId: id, error });
-        return null;
-      }
-    })
-  );
-
-  return results.filter(isVisibleChannel);
 }
 
 /**
@@ -136,6 +134,8 @@ export interface ApiLiveStream {
   actualStartTime?: string;
   actualEndTime?: string;
   duration?: number;
+  kind?: LiveStreamKind;
+  eventType?: LiveEventType | null;
 }
 
 /**
@@ -154,7 +154,7 @@ export function extractLiveStreams(response: unknown): ApiLiveStream[] {
   return [];
 }
 
-const FALLBACK_THUMBNAIL = '/logo.png';
+const FALLBACK_THUMBNAIL = BRAND_LOGO_LARGE;
 
 function toDate(value?: string): Date | undefined {
   if (!value) return undefined;
@@ -180,5 +180,50 @@ export function toLiveStreamCardModel(stream: ApiLiveStream, channelName = ''): 
     scheduledStartTime: toDate(stream.scheduledStartTime),
     endedAt: toDate(stream.actualEndTime),
     duration: stream.duration,
+    kind: stream.kind,
+    eventType: stream.eventType ?? null,
   };
+}
+
+/**
+ * The section has something to draw for its type (ChannelSectionRenderer draws nothing otherwise).
+ * When no section of a channel has, its Home tab falls back to its uploads (channelHomeFallback).
+ */
+export function sectionHasContent(section: PopulatedChannelSection): boolean {
+  const c = section.populatedContent;
+  if (!c) return false;
+  switch (section.type) {
+    case 'channel_spotlight':
+      return !!(c.spotlight?.trailer || c.spotlight?.returning);
+    case 'multiple_playlists':
+    case 'created_playlists':
+      return !!c.playlists?.length;
+    case 'featured_channels':
+    case 'subscribed_channels':
+      return !!c.channels?.length;
+    case 'live_streams':
+      return !!c.streams?.length;
+    case 'community_posts':
+      return !!c.posts?.length;
+    default:
+      return !!c.videos?.length;
+  }
+}
+
+/** A channel's Home tab when it has no section to show (YouTube style, #1206): its latest uploads */
+export interface ChannelHomeFallback {
+  videos: VideoObject[];
+  shorts: VideoObject[];
+  /** Missing when the server had them too late: the client loads them */
+  playlists?: SectionPlaylist[];
+}
+
+/** The fallback as sections the renderer already draws (titles, "View all" links and shelves) */
+export function fallbackSections(channelId: string, fallback: ChannelHomeFallback): PopulatedChannelSection[] {
+  const base = { channelId, userId: '', title: '', style: 'horizontal_row', itemCount: 12, showTimestamp: true, showChannelName: false, dateCreated: '' } as Partial<PopulatedChannelSection>;
+  const sections: Array<Partial<PopulatedChannelSection>> = [];
+  if (fallback.videos.length) sections.push({ ...base, id: 'fallback-videos', type: 'recent_uploads', position: 0, populatedContent: { videos: fallback.videos } });
+  if (fallback.shorts.length) sections.push({ ...base, id: 'fallback-shorts', type: 'shorts', position: 1, populatedContent: { videos: fallback.shorts } });
+  if (fallback.playlists?.length) sections.push({ ...base, id: 'fallback-playlists', type: 'created_playlists', position: 2, populatedContent: { playlists: fallback.playlists } });
+  return sections as PopulatedChannelSection[];
 }

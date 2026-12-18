@@ -1,5 +1,7 @@
 import { AlUmmahMessage, MessageType, QueueEnvironment } from '../types';
 import { Logger } from '@al-ummah/logger';
+import { warnArchivePutFailure, writeArchiveEntry } from '../erasure/archive-titles';
+import { ARCHIVE_PRIVACY_VERSION, ARCHIVE_TITLES_VERSION } from '@al-ummah/shared-types';
 
 // Interface for channel section payloads
 interface ChannelSectionPayload {
@@ -23,8 +25,10 @@ export async function handleChannelSectionEvent(
   const payload = message.payload as unknown as ChannelSectionPayload;
   const { channelId, sectionId, userId, sectionType, position, title } = payload;
 
-  // Validate required fields
-  if (!channelId || !sectionId || !userId) {
+  // Validate required fields. A reorder moves the channel's sections as a whole: api-videos sends
+  // { channelId, userId, sectionCount } without a sectionId (every reorder dead-lettered before)
+  const isReorder = message.type === MessageType.ChannelSectionReorder;
+  if (!channelId || !userId || (!sectionId && !isReorder)) {
     throw new Error('Channel section message missing required fields: channelId, sectionId, userId');
   }
 
@@ -34,7 +38,7 @@ export async function handleChannelSectionEvent(
   // Process specific channel section events
   switch (message.type) {
     case MessageType.ChannelSectionCreate:
-      logger.info(`Channel section ${sectionId} created for channel ${channelId} by user ${userId}`, {
+      logger.debug(`Channel section ${sectionId} created for channel ${channelId} by user ${userId}`, {
         sectionType,
         position,
         title,
@@ -44,7 +48,7 @@ export async function handleChannelSectionEvent(
       break;
 
     case MessageType.ChannelSectionUpdate:
-      logger.info(`Channel section ${sectionId} updated for channel ${channelId} by user ${userId}`, {
+      logger.debug(`Channel section ${sectionId} updated for channel ${channelId} by user ${userId}`, {
         sectionType,
         position,
         title,
@@ -54,13 +58,13 @@ export async function handleChannelSectionEvent(
       break;
 
     case MessageType.ChannelSectionDelete:
-      logger.info(`Channel section ${sectionId} deleted from channel ${channelId} by user ${userId}`);
+      logger.debug(`Channel section ${sectionId} deleted from channel ${channelId} by user ${userId}`);
       // Track section deletion analytics
       await trackSectionDeletion(payload, env, logger);
       break;
 
     case MessageType.ChannelSectionReorder:
-      logger.info(`Channel sections reordered for channel ${channelId} by user ${userId}`, {
+      logger.debug(`Channel sections reordered for channel ${channelId} by user ${userId}`, {
         position,
       });
       // Track reordering patterns (which sections are moved most frequently)
@@ -68,7 +72,7 @@ export async function handleChannelSectionEvent(
       break;
 
     case MessageType.ChannelSectionView:
-      logger.info(`Channel section ${sectionId} viewed on channel ${channelId} by user ${userId}`, {
+      logger.debug(`Channel section ${sectionId} viewed on channel ${channelId} by user ${userId}`, {
         sectionType,
       });
       // Track section view metrics for popularity analysis
@@ -95,34 +99,32 @@ async function saveChannelSectionAnalytics(
     // Create structured key for channel section analytics
     const key = `channel-sections/${year}/${month}/${day}/${timestamp}-${message.id}.json`;
 
-    // Enhance message with analytics metadata
-    const enhancedMessage = {
-      ...message,
-      typeName: MessageType[message.type],
-      timestampISO: messageDate.toISOString(),
-      analytics: {
-        category: 'channel_sections',
-        eventType: MessageType[message.type],
+    // Analytics metadata; person ids pseudonymised like the main archive (#1177)
+    await writeArchiveEntry(
+      env,
+      key,
+      message,
+      {
+        typeName: MessageType[message.type],
+        timestampISO: messageDate.toISOString(),
+        analytics: {
+          category: 'channel_sections',
+          eventType: MessageType[message.type],
+        },
       },
-    };
-
-    // Save to R2
-    await env.MESSAGES_BUCKET.put(key, JSON.stringify(enhancedMessage, null, 2), {
-      httpMetadata: {
-        contentType: 'application/json',
-      },
-      customMetadata: {
+      {
         messageType: MessageType[message.type],
         messageId: message.id,
+        privacy: ARCHIVE_PRIVACY_VERSION,
+        titles: ARCHIVE_TITLES_VERSION,
         channelId: (message.payload as unknown as ChannelSectionPayload).channelId,
-        sectionId: (message.payload as unknown as ChannelSectionPayload).sectionId,
-      },
-    });
+        ...((message.payload as unknown as ChannelSectionPayload).sectionId ? { sectionId: (message.payload as unknown as ChannelSectionPayload).sectionId } : {}),
+      }
+    );
 
     logger.debug(`Channel section analytics saved to R2 with key: ${key}`);
   } catch (error) {
-    logger.error(`Failed to save channel section analytics for message ${message.id}`, error);
-    throw new Error(`R2 save failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    warnArchivePutFailure(error, message.type, logger);
   }
 }
 
@@ -223,7 +225,7 @@ async function trackSectionView(
     channelId: payload.channelId,
     sectionId: payload.sectionId,
     sectionType: payload.sectionType,
-    userId: payload.userId,
+    // No viewer id: a count per section is all this metric is for (#1177)
     timestamp: new Date().toISOString(),
     event: 'section_viewed',
   };

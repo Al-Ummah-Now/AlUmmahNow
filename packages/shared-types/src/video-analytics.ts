@@ -1,3 +1,5 @@
+import type { ViewTrafficSource } from './analytics-collection';
+
 /**
  * Video Analytics Types
  * Shared analytics event types and data structures
@@ -38,6 +40,7 @@ export enum VideoEventType {
 
   // #235: played seconds since the previous report (data: { seconds })
   WATCH_TIME = 'watch_time',
+  RETENTION = 'retention',
 
   // Loading milestones (#79)
   LOAD_START = 'loadstart',
@@ -79,6 +82,15 @@ export interface AnalyticsConfig {
 export interface AnalyticsContext {
   source: 'watch' | 'embed';
   embedOrigin?: string | null;
+  /** Where the view came from. Only sent with analytics consent. */
+  trafficSource?: ViewTrafficSource;
+  /** External views only: the referring site's host */
+  referrerHost?: string;
+  /**
+   * The player started this video on its own (an up-next or playlist advance), not the viewer.
+   * Counted apart so creator analytics stay honest (docs/specs/PLAYLIST-PLAYBACK.md).
+   */
+  autoplay?: boolean;
 }
 
 /**
@@ -107,6 +119,7 @@ export interface VideoError {
 export interface VideoAnalyticsData {
   videoId: string;
   title: string;
+  titleLocalized?: Record<string, string>;
   views: number;
   likes: number;
   dislikes: number;

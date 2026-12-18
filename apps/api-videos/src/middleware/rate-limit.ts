@@ -2,19 +2,22 @@
  * Rate Limiting Middleware for Upload Endpoints
  *
  * SECURITY: This middleware prevents abuse by limiting the number of requests
- * per user within specific time windows. It uses Cloudflare KV for distributed
- * rate limiting across all Workers instances.
+ * per user within specific time windows. Counters live in D1 (SEARCH_DB) and
+ * each request is checked and counted in one transaction, so the limits hold
+ * across all Workers instances and against parallel requests
+ * (docs/architecture/SCALABILITY-AUDIT.md, AV-14).
  *
  * Features:
  * - Per-user rate limits (by userId)
  * - Multiple time windows (minute, hour, day)
  * - Tier-based limits (free, pro, enterprise)
- * - Concurrent upload tracking
- * - Graceful degradation if KV unavailable
+ * - Concurrent request leases that expire if never released
+ * - Fails closed (503) when D1 cannot answer, so an outage is never a bypass
  */
 
 import { Context } from 'hono';
 import { logger } from '../lib/logger';
+import { apiError } from '../lib/api-error';
 
 /**
  * Rate limit tiers with different quotas
@@ -28,7 +31,7 @@ export enum RateLimitTier {
 /**
  * Rate limit configuration per tier
  */
-interface RateLimitConfig {
+export interface RateLimitConfig {
   perMinute: number;
   perHour: number;
   perDay: number;
@@ -60,112 +63,26 @@ const RATE_LIMITS: Record<RateLimitTier, RateLimitConfig> = {
 };
 
 /**
- * Video upload SESSIONS (#290). Counted once per video when an upload is
- * initiated (initiate, batch initiate (one per video), direct and stream
- * upload), never per TUS chunk: the TUS POST/HEAD/PATCH/DELETE of an initiated
- * upload is authorised by its session (same user, checked in the TUS proxy).
- * A batch may hold 15 videos, so a fresh hour must fit one full batch.
- */
-export type UploadLimitProfile = 'standard' | 'relaxed';
-
-export const UPLOAD_SESSION_LIMITS: Record<UploadLimitProfile, RateLimitConfig> = {
-  // Production
-  standard: { perMinute: 15, perHour: 20, perDay: 50, maxConcurrent: 5 },
-  // QA and stage: enforced (so the limiter path runs there) but roomy enough for E2E and seeding
-  relaxed: { perMinute: 60, perHour: 300, perDay: 2000, maxConcurrent: 20 },
-};
-
-/** KV operation for upload sessions (a new key: counters from the old per-request limiter do not carry over) */
-export const UPLOAD_SESSION_OPERATION = 'video_upload_session';
-
-/**
- * Limits for upload sessions in this env, or null when not enforced.
- * UPLOAD_RATE_LIMIT ("standard" | "relaxed" | "off") wins; without it,
- * development and preview are not enforced and everything else is standard.
- */
-export function uploadSessionLimits(env: { UPLOAD_RATE_LIMIT?: string; ENVIRONMENT?: string }): RateLimitConfig | null {
-  const profile = env.UPLOAD_RATE_LIMIT;
-  if (profile === 'off') return null;
-  if (profile === 'standard' || profile === 'relaxed') return UPLOAD_SESSION_LIMITS[profile];
-  const environment = env.ENVIRONMENT || 'development';
-  return environment === 'development' || environment === 'preview' ? null : UPLOAD_SESSION_LIMITS.standard;
-}
-
-/** Upload sessions a request opens: one per video in a batch initiate (1..15), otherwise one. */
-export async function uploadSessionWeight(c: Context): Promise<number> {
-  if (!c.req.path.endsWith('/upload/batch/initiate')) return 1;
-  try {
-    const body = (await c.req.raw.clone().json()) as { videos?: unknown };
-    return Array.isArray(body?.videos) ? Math.min(15, Math.max(1, body.videos.length)) : 1;
-  } catch {
-    return 1;
-  }
-}
-
-/** Routes that open new upload sessions (POST only); everything else in an upload continues one */
-export const UPLOAD_SESSION_PATHS = [
-  '/api/videos/upload',
-  '/api/videos/upload/initiate',
-  '/api/videos/upload/batch/initiate',
-] as const;
-
-/**
- * Calls that continue an initiated upload but are not idempotent: the TUS
- * create (POST /api/videos/tus, which starts the Bunny upload for the session)
- * and complete. A separate, looser bucket than sessions so normal retries never
- * trip it, but one session cannot be replayed without bound. TUS PATCH/HEAD
- * stay unlimited (owner-checked, bounded by the upload's length).
- */
-export const UPLOAD_CONTINUE_PATHS = ['/api/videos/tus', '/api/videos/upload/complete'] as const;
-export const UPLOAD_CONTINUE_OPERATION = 'video_upload_continue';
-export const UPLOAD_CONTINUE_LIMITS: Record<UploadLimitProfile, RateLimitConfig> = {
-  standard: { perMinute: 30, perHour: 100, perDay: 300, maxConcurrent: 10 },
-  relaxed: { perMinute: 120, perHour: 1000, perDay: 5000, maxConcurrent: 40 },
-};
-
-export function uploadContinueLimitMiddleware() {
-  return rateLimitMiddleware(UPLOAD_CONTINUE_OPERATION, {
-    limits: (env) => {
-      const session = uploadSessionLimits(env as { UPLOAD_RATE_LIMIT?: string; ENVIRONMENT?: string });
-      if (!session) return null;
-      return session === UPLOAD_SESSION_LIMITS.relaxed ? UPLOAD_CONTINUE_LIMITS.relaxed : UPLOAD_CONTINUE_LIMITS.standard;
-    },
-    methods: ['POST'],
-  });
-}
-
-/** The upload-session limiter mounted on UPLOAD_SESSION_PATHS in index.ts */
-export function uploadSessionLimitMiddleware() {
-  return rateLimitMiddleware(UPLOAD_SESSION_OPERATION, {
-    limits: (env) => uploadSessionLimits(env as { UPLOAD_RATE_LIMIT?: string; ENVIRONMENT?: string }),
-    weight: uploadSessionWeight,
-    methods: ['POST'],
-  });
-}
-
-/**
  * Time window durations in seconds
  */
-const TIME_WINDOWS = {
+export const TIME_WINDOWS = {
   minute: 60,
   hour: 3600,
   day: 86400,
 } as const;
 
+export type Period = keyof typeof TIME_WINDOWS;
+export const PERIODS: Period[] = ['minute', 'hour', 'day'];
+
 /**
- * Rate limit state stored in KV
+ * How long a request's concurrency lease lives if the request never releases
+ * it (isolate killed mid-request). Far longer than any upload API call, far
+ * shorter than the 25 h lockout the old KV counter could leak into.
  */
-interface RateLimitState {
-  minute: number;
-  hour: number;
-  day: number;
-  concurrent: number;
-  lastReset: {
-    minute: number;
-    hour: number;
-    day: number;
-  };
-}
+export const RATE_LIMIT_LEASE_SECONDS = 300;
+
+/** Retry-After of a request refused because D1 could not answer */
+export const RATE_LIMIT_UNAVAILABLE_RETRY_SECONDS = 30;
 
 /**
  * Rate limit result
@@ -184,6 +101,10 @@ export interface RateLimitResult {
   };
   retryAfter?: number; // Seconds until next allowed request
   limitExceeded?: 'minute' | 'hour' | 'day' | 'concurrent';
+  /** Concurrency lease of an allowed request; pass it to releaseRateLimit when the request ends */
+  leaseId?: string;
+  /** D1 could not answer: the request is refused (503), not counted */
+  unavailable?: boolean;
 }
 
 /**
@@ -198,182 +119,190 @@ function getUserTier(userId: string): RateLimitTier {
   return RateLimitTier.FREE;
 }
 
-/**
- * Get KV key for rate limit state
- */
-function getRateLimitKey(userId: string, operation: string): string {
-  return `rate_limit:${operation}:${userId}`;
+/** Start (epoch seconds) of the fixed window of `period` that holds `now`. */
+export function windowStart(period: Period, now: number): number {
+  return now - (now % TIME_WINDOWS[period]);
 }
 
-/**
- * Initialize empty rate limit state
- */
-function initRateLimitState(): RateLimitState {
-  const now = Math.floor(Date.now() / 1000);
-  return {
-    minute: 0,
-    hour: 0,
-    day: 0,
-    concurrent: 0,
-    lastReset: {
-      minute: now,
-      hour: now,
-      day: now,
-    },
-  };
-}
+const COUNT_IN_WINDOW =
+  'COALESCE((SELECT count FROM upload_rate_windows WHERE user_id = ? AND operation = ? AND period = ? AND window_start >= ?), 0)';
 
 /**
- * Check and update rate limits
+ * Checks the limits and, when they allow it, counts the request — in one D1
+ * transaction (SCALABILITY-AUDIT AV-14). D1 runs a batch atomically and one at
+ * a time, so N parallel requests can never all read the same old count: the
+ * lease insert below is conditional on every limit still having room, and the
+ * window counters only move when that lease was inserted. A refused request
+ * changes nothing.
  *
- * @param kv - Cloudflare KV namespace
+ * Windows are fixed (aligned to the minute, hour and day); `concurrent` is the
+ * number of unexpired leases.
+ *
+ * Fails closed: when D1 itself errors the request is refused as unavailable
+ * (the middleware answers 503 with Retry-After), so overloading the database
+ * can never switch the limits off. Contention does not error: requests queue.
+ *
+ * @param db - SEARCH_DB (migrations/search/0004_upload_rate_limits.sql)
  * @param userId - User ID
- * @param operation - Operation being rate limited (e.g., 'video_upload', 'image_upload')
- * @returns Rate limit result
+ * @param operation - Operation being rate limited (e.g., 'video_upload_session', 'image_upload')
  */
 export async function checkRateLimit(
-  kv: KVNamespace,
+  db: D1Database,
   userId: string,
   operation: string,
   limits: RateLimitConfig = RATE_LIMITS[getUserTier(userId)],
-  weight = 1
+  weight = 1,
+  nowMs = Date.now()
 ): Promise<RateLimitResult> {
-  const key = getRateLimitKey(userId, operation);
-  const now = Math.floor(Date.now() / 1000);
+  const now = Math.floor(nowMs / 1000);
+  const starts: Record<Period, number> = {
+    minute: windowStart('minute', now),
+    hour: windowStart('hour', now),
+    day: windowStart('day', now),
+  };
+  const resetAt = {
+    minute: starts.minute + TIME_WINDOWS.minute,
+    hour: starts.hour + TIME_WINDOWS.hour,
+    day: starts.day + TIME_WINDOWS.day,
+  };
+  const perPeriod: Record<Period, number> = { minute: limits.perMinute, hour: limits.perHour, day: limits.perDay };
+  const leaseId = crypto.randomUUID();
+  const countArgs = (period: Period) => [userId, operation, period, starts[period]];
 
   try {
-    // Get current state from KV
-    const stateStr = await kv.get(key);
-    let state: RateLimitState = stateStr
-      ? JSON.parse(stateStr)
-      : initRateLimitState();
-
-    // Reset counters if time windows expired
-    if (now - state.lastReset.minute >= TIME_WINDOWS.minute) {
-      state.minute = 0;
-      state.lastReset.minute = now;
-    }
-
-    if (now - state.lastReset.hour >= TIME_WINDOWS.hour) {
-      state.hour = 0;
-      state.lastReset.hour = now;
-    }
-
-    if (now - state.lastReset.day >= TIME_WINDOWS.day) {
-      state.day = 0;
-      state.lastReset.day = now;
-    }
-
-    // Check limits
+    const results = await db.batch([
+      // Leases whose request never released them
+      db.prepare('DELETE FROM upload_rate_leases WHERE user_id = ? AND operation = ? AND expires_at <= ?').bind(userId, operation, now),
+      // The request's lease, only if every limit still has room for it
+      db
+        .prepare(
+          `INSERT INTO upload_rate_leases (user_id, operation, lease_id, expires_at)
+           SELECT ?, ?, ?, ?
+           WHERE (SELECT COUNT(*) FROM upload_rate_leases WHERE user_id = ? AND operation = ?) < ?
+             AND ${COUNT_IN_WINDOW} + ? <= ?
+             AND ${COUNT_IN_WINDOW} + ? <= ?
+             AND ${COUNT_IN_WINDOW} + ? <= ?`
+        )
+        .bind(
+          userId, operation, leaseId, now + RATE_LIMIT_LEASE_SECONDS,
+          userId, operation, limits.maxConcurrent,
+          ...countArgs('minute'), weight, perPeriod.minute,
+          ...countArgs('hour'), weight, perPeriod.hour,
+          ...countArgs('day'), weight, perPeriod.day
+        ),
+      // Count the request in each window, only if it got the lease; a later window starts over
+      ...PERIODS.map((period) =>
+        db
+          .prepare(
+            `INSERT INTO upload_rate_windows (user_id, operation, period, window_start, count)
+             SELECT ?, ?, ?, ?, ?
+             WHERE EXISTS (SELECT 1 FROM upload_rate_leases WHERE user_id = ? AND operation = ? AND lease_id = ?)
+             ON CONFLICT (user_id, operation, period) DO UPDATE SET
+               count = CASE WHEN excluded.window_start > upload_rate_windows.window_start
+                 THEN excluded.count ELSE upload_rate_windows.count + excluded.count END,
+               window_start = MAX(upload_rate_windows.window_start, excluded.window_start)`
+          )
+          .bind(userId, operation, period, starts[period], weight, userId, operation, leaseId)
+      ),
+      db
+        .prepare(
+          `SELECT
+             (SELECT COUNT(*) FROM upload_rate_leases WHERE user_id = ? AND operation = ? AND lease_id = ?) AS granted,
+             (SELECT COUNT(*) FROM upload_rate_leases WHERE user_id = ? AND operation = ?) AS leases,
+             ${COUNT_IN_WINDOW} AS minute,
+             ${COUNT_IN_WINDOW} AS hour,
+             ${COUNT_IN_WINDOW} AS day`
+        )
+        .bind(userId, operation, leaseId, userId, operation, ...countArgs('minute'), ...countArgs('hour'), ...countArgs('day')),
+    ]);
+    const state = (results[results.length - 1].results as Array<Record<Period | 'granted' | 'leases', number>>)[0];
+    const used = { minute: Number(state.minute), hour: Number(state.hour), day: Number(state.day) };
     const result: RateLimitResult = {
-      allowed: true,
+      allowed: Number(state.granted) > 0,
       remaining: {
-        minute: Math.max(0, limits.perMinute - state.minute),
-        hour: Math.max(0, limits.perHour - state.hour),
-        day: Math.max(0, limits.perDay - state.day),
+        minute: Math.max(0, perPeriod.minute - used.minute),
+        hour: Math.max(0, perPeriod.hour - used.hour),
+        day: Math.max(0, perPeriod.day - used.day),
       },
-      resetAt: {
-        minute: state.lastReset.minute + TIME_WINDOWS.minute,
-        hour: state.lastReset.hour + TIME_WINDOWS.hour,
-        day: state.lastReset.day + TIME_WINDOWS.day,
-      },
+      resetAt,
     };
-
-    // Check concurrent uploads
-    if (state.concurrent >= limits.maxConcurrent) {
-      result.allowed = false;
+    if (result.allowed) {
+      result.leaseId = leaseId;
+      return result;
+    }
+    // Refused: report the first limit that has no room (same order as the check)
+    if (Number(state.leases) >= limits.maxConcurrent) {
       result.limitExceeded = 'concurrent';
-      result.retryAfter = 60; // Retry after 1 minute
-      return result;
+      result.retryAfter = 60;
+    } else {
+      // The full window that frees up last decides when the request can pass
+      const period = PERIODS.filter((p) => used[p] + weight > perPeriod[p]).pop() ?? 'day';
+      result.limitExceeded = period;
+      result.retryAfter = Math.max(1, resetAt[period] - now);
     }
-
-    // Check minute limit
-    if (state.minute + weight > limits.perMinute) {
-      result.allowed = false;
-      result.limitExceeded = 'minute';
-      result.retryAfter = Math.max(1, result.resetAt.minute - now);
-      return result;
-    }
-
-    // Check hour limit
-    if (state.hour + weight > limits.perHour) {
-      result.allowed = false;
-      result.limitExceeded = 'hour';
-      result.retryAfter = Math.max(1, result.resetAt.hour - now);
-      return result;
-    }
-
-    // Check day limit
-    if (state.day + weight > limits.perDay) {
-      result.allowed = false;
-      result.limitExceeded = 'day';
-      result.retryAfter = Math.max(1, result.resetAt.day - now);
-      return result;
-    }
-
-    // Increment counters
-    state.minute += weight;
-    state.hour += weight;
-    state.day += weight;
-    state.concurrent++;
-    result.remaining = {
-      minute: Math.max(0, limits.perMinute - state.minute),
-      hour: Math.max(0, limits.perHour - state.hour),
-      day: Math.max(0, limits.perDay - state.day),
-    };
-
-    // Save updated state to KV (with 1 day TTL)
-    await kv.put(key, JSON.stringify(state), {
-      expirationTtl: TIME_WINDOWS.day + 3600, // 1 day + 1 hour buffer
-    });
-
     return result;
   } catch (error) {
-    logger.error('[SECURITY] Rate limit check failed', { error, userId, operation });
-
-    // Graceful degradation: allow request if KV is unavailable
-    // This prevents KV outages from blocking all uploads
+    logger.error('[SECURITY] Rate limit check failed; refusing the request', { error, userId, operation });
     return {
-      allowed: true,
-      remaining: {
-        minute: limits.perMinute,
-        hour: limits.perHour,
-        day: limits.perDay,
-      },
-      resetAt: {
-        minute: now + TIME_WINDOWS.minute,
-        hour: now + TIME_WINDOWS.hour,
-        day: now + TIME_WINDOWS.day,
-      },
+      allowed: false,
+      unavailable: true,
+      retryAfter: RATE_LIMIT_UNAVAILABLE_RETRY_SECONDS,
+      remaining: { minute: 0, hour: 0, day: 0 },
+      resetAt,
     };
   }
 }
 
 /**
- * Release concurrent upload slot
+ * Release a request's concurrency lease
  *
- * Call this after upload completes (success or failure)
+ * Call this after the request completes (success or failure). A lease that is
+ * never released expires after RATE_LIMIT_LEASE_SECONDS.
  */
-export async function releaseRateLimit(
-  kv: KVNamespace,
-  userId: string,
-  operation: string
-): Promise<void> {
-  const key = getRateLimitKey(userId, operation);
-
+export async function releaseRateLimit(db: D1Database, userId: string, operation: string, leaseId: string): Promise<void> {
   try {
-    const stateStr = await kv.get(key);
-    if (!stateStr) return;
-
-    const state: RateLimitState = JSON.parse(stateStr);
-    state.concurrent = Math.max(0, state.concurrent - 1);
-
-    await kv.put(key, JSON.stringify(state), {
-      expirationTtl: TIME_WINDOWS.day + 3600,
-    });
+    await db
+      .prepare('DELETE FROM upload_rate_leases WHERE user_id = ? AND operation = ? AND lease_id = ?')
+      .bind(userId, operation, leaseId)
+      .run();
   } catch (error) {
     logger.error('[SECURITY] Failed to release rate limit', { error, userId, operation });
   }
+}
+
+/**
+ * Gives back `count` units counted at `atMs` (a session that created nothing,
+ * a retry that reused an unfinished upload, an upload flagged failed or
+ * abandoned). Only windows that still hold `atMs` move: a window that has
+ * already ended started over anyway. Never below zero. Never throws.
+ */
+export async function refundRateLimit(db: D1Database, userId: string, operation: string, count: number, atMs = Date.now()): Promise<void> {
+  if (!(count > 0)) return;
+  const at = Math.floor(atMs / 1000);
+  try {
+    await db.batch(
+      PERIODS.map((period) =>
+        db
+          .prepare('UPDATE upload_rate_windows SET count = MAX(0, count - ?) WHERE user_id = ? AND operation = ? AND period = ? AND window_start = ?')
+          .bind(count, userId, operation, period, windowStart(period, at))
+      )
+    );
+  } catch (error) {
+    logger.error('[SECURITY] Failed to refund rate limit units', { error, userId, operation, count });
+  }
+}
+
+/**
+ * Deletes windows that ended more than a day ago and expired leases
+ * (daily cron). Rows are rewritten in place while a user is active, so this
+ * only drops users who stopped uploading.
+ */
+export async function pruneRateLimits(db: D1Database, nowMs = Date.now()): Promise<void> {
+  const now = Math.floor(nowMs / 1000);
+  await db.batch([
+    db.prepare('DELETE FROM upload_rate_windows WHERE window_start < ?').bind(now - 2 * TIME_WINDOWS.day),
+    db.prepare('DELETE FROM upload_rate_leases WHERE expires_at <= ?').bind(now),
+  ]);
 }
 
 /**
@@ -425,21 +354,30 @@ export function rateLimitMiddleware(operation: string, options: RateLimitOptions
 
     const limits = resolveLimits(c.env ?? {}, userId);
     if (!limits) {
-      logger.info('[SECURITY] Rate limit not enforced in this environment', { operation });
+      logger.debug('[SECURITY] Rate limit not enforced in this environment', { operation });
       return next();
     }
 
-    // Get KV namespace
-    const kv = c.env.RATE_LIMIT_KV as KVNamespace;
+    const db = c.env.SEARCH_DB as D1Database | undefined;
 
-    if (!kv) {
-      logger.warn('[SECURITY] RATE_LIMIT_KV not configured, skipping rate limit check');
+    if (!db) {
+      logger.warn('[SECURITY] SEARCH_DB not configured, skipping rate limit check');
       return next();
     }
 
     // Check rate limit
     const weight = options.weight ? await options.weight(c) : 1;
-    const result = await checkRateLimit(kv, userId, operation, limits, weight);
+    const result = await checkRateLimit(db, userId, operation, limits, weight);
+
+    if (result.unavailable) {
+      return apiError(
+        c,
+        503,
+        'upload_limits_unavailable',
+        { error: 'Uploads are briefly unavailable; try again shortly', retryAfter: result.retryAfter },
+        { 'Retry-After': String(result.retryAfter) },
+      );
+    }
 
     if (!result.allowed) {
       logger.warn('[SECURITY] Rate limit exceeded', {
@@ -449,15 +387,18 @@ export function rateLimitMiddleware(operation: string, options: RateLimitOptions
         retryAfter: result.retryAfter,
       });
 
-      return c.json(
+      return apiError(
+        c,
+        429,
+        // Friendly (shown to users); the period is in limitExceeded
+        'upload_limit',
         {
-          success: false,
-          error: `Rate limit exceeded: ${result.limitExceeded}`,
+          error: "You've reached the upload limit; try again later",
+          limitExceeded: result.limitExceeded,
           retryAfter: result.retryAfter,
           remaining: result.remaining,
           resetAt: result.resetAt,
         },
-        429,
         {
           'Retry-After': String(result.retryAfter || 60),
           'X-RateLimit-Limit': String(
@@ -480,46 +421,16 @@ export function rateLimitMiddleware(operation: string, options: RateLimitOptions
       );
     }
 
-    // Add rate limit info to response headers
-    c.header('X-RateLimit-Remaining-Minute', String(result.remaining.minute));
-    c.header('X-RateLimit-Remaining-Hour', String(result.remaining.hour));
-    c.header('X-RateLimit-Remaining-Day', String(result.remaining.day));
+    // Add rate limit info to response headers (on c.res: a plain-object answer takes over nothing else)
+    c.res.headers.set('X-RateLimit-Remaining-Minute', String(result.remaining.minute));
+    c.res.headers.set('X-RateLimit-Remaining-Hour', String(result.remaining.hour));
+    c.res.headers.set('X-RateLimit-Remaining-Day', String(result.remaining.day));
 
     try {
       await next();
     } finally {
-      // Release concurrent slot after request completes
-      await releaseRateLimit(kv, userId, operation);
+      // Release the concurrency lease after the request completes
+      if (result.leaseId) await releaseRateLimit(db, userId, operation, result.leaseId);
     }
-  };
-}
-
-/**
- * Get rate limit status for a user
- *
- * Useful for showing users their current limits in UI
- */
-export async function getRateLimitStatus(
-  kv: KVNamespace,
-  userId: string,
-  operation: string
-): Promise<{
-  tier: RateLimitTier;
-  limits: RateLimitConfig;
-  current: RateLimitState;
-}> {
-  const tier = getUserTier(userId);
-  const limits = RATE_LIMITS[tier];
-  const key = getRateLimitKey(userId, operation);
-
-  const stateStr = await kv.get(key);
-  const state: RateLimitState = stateStr
-    ? JSON.parse(stateStr)
-    : initRateLimitState();
-
-  return {
-    tier,
-    limits,
-    current: state,
   };
 }

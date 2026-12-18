@@ -2,8 +2,10 @@ import * as path from 'path';
 import { test, expect, helpers } from './fixtures';
 import { AUTH_STATE, ANONYMOUS_STATE } from './test-utils/auth-state';
 import { getVideo, userApi, type E2EVideo } from './test-utils/e2e-videos';
-import { deleteVideos, expectUploadSuccess, gotoUpload, selectVideo, trackUploads, uploadUi } from './test-utils/upload';
+import { deleteVideos, expectUploadSuccess, gotoUpload, selectVideo, trackUploads, uploadPlaylistsDeployed, uploadUi } from './test-utils/upload';
 import { ARABIC, expectDarkSurface, expectLightSurface, expectNoHorizontalScroll } from './test-utils/upload-studio';
+import { chooseThemedOption, themedNative, themedTrigger } from './test-utils/themed-select';
+import { apiAs, channelsOf, createPlaylist, deletePlaylistsTitled, tempName } from './test-utils/channel-content';
 
 /**
  * Upload page (/[locale]/upload): the single-upload metadata form and its
@@ -15,6 +17,8 @@ import { ARABIC, expectDarkSurface, expectLightSurface, expectNoHorizontalScroll
 
 const THUMBNAIL_JPG = path.join(__dirname, 'test-fixtures', 'e2e-thumbnail.jpg');
 const SAMPLE_WEBM = path.join(__dirname, 'test-fixtures', 'e2e-sample.webm');
+/** 360x640 (9:16) VP8 clip with a centred circle */
+const VERTICAL_WEBM = path.join(__dirname, 'test-fixtures', 'e2e-sample-vertical-9x16.webm');
 
 /** datetime-local value for a date `ms` from now (local time) */
 function localDateTime(ms: number): string {
@@ -31,15 +35,30 @@ test.describe('Upload form - metadata', () => {
   test('UPL-001 shows the upload modes and a labelled metadata form (en)', async ({ page }) => {
     await gotoUpload(page, 'en');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(/upload/i);
-    await expect(page.getByTestId('upload-mode-single')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('upload-mode-batch')).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByTestId('upload-mode-single')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('upload-mode-batch')).toHaveAttribute('aria-selected', 'false');
+    // The mode switch is a tab list that owns the upload panel, not a pair of buttons
+    const tabs = page.getByRole('tablist', { name: 'How many videos' });
+    await expect(tabs.getByRole('tab')).toHaveCount(2);
+    await expect(page.getByRole('tab', { name: 'Single video', selected: true })).toBeVisible();
+    await expect(page.getByRole('tabpanel', { name: /^Single video/ })).toContainText(/./);
+    // Roving tabindex: arrows move focus, Enter selects
+    await page.getByTestId('upload-mode-single').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByTestId('upload-mode-batch')).toBeFocused();
+    await expect(page.getByTestId('upload-mode-single')).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('tabpanel', { name: /^Batch upload/ })).toBeVisible();
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('Space');
+    await expect(page.getByTestId('upload-mode-single')).toHaveAttribute('aria-selected', 'true');
 
     await selectVideo(page, await helpers.createTestVideo('upl-001.mp4', 16));
-    // Selects are reachable by their visible labels
+    // Dropdowns are reachable by their visible labels (the themed trigger)
     await expect(page.getByLabel('Upload Template')).toBeVisible();
-    await expect(page.getByLabel('Upload Template')).toHaveValue('');
+    await expect(themedNative(page.getByLabel('Upload Template'))).toHaveValue('');
     await expect(page.getByLabel('Video Category')).toBeVisible();
-    await expect(page.getByLabel('Video Category').locator('option')).not.toHaveCount(0);
+    await expect(themedNative(page.getByLabel('Video Category')).locator('option')).not.toHaveCount(0);
     await expect(uploadUi(page).isPublic).toBeChecked();
     await expect(page.getByTestId('upload-schedule-now')).toBeChecked();
   });
@@ -48,13 +67,26 @@ test.describe('Upload form - metadata', () => {
     await gotoUpload(page, 'ar');
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(ARABIC);
+    // Mode tabs: Arabic names, first tab on the right, ArrowLeft moves to the next tab in RTL
+    const single = page.getByTestId('upload-mode-single');
+    const batch = page.getByTestId('upload-mode-batch');
+    // Named by content: the visible label first, then the visible hint (WCAG 2.5.3)
+    await expect(single).toHaveAccessibleName(/^مرئي واحد\s*، \S/);
+    await expect(batch).toHaveAccessibleName(/^رفع جماعي\s*، \S/);
+    const [singleBox, batchBox] = [await single.boundingBox(), await batch.boundingBox()];
+    expect(singleBox!.x).toBeGreaterThan(batchBox!.x);
+    await single.focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(batch).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(single).toBeFocused();
     await selectVideo(page, await helpers.createTestVideo('upl-002.mp4', 16));
 
     const category = page.getByTestId('category-select');
-    await expect(category).toHaveAccessibleName(ARABIC);
+    await expect(themedTrigger(category)).toHaveAccessibleName(ARABIC);
     await expect(category).toHaveAttribute('dir', 'rtl');
     await expect(category.locator('option').nth(1)).toHaveText(ARABIC);
-    await expect(page.getByTestId('upload-template-select')).toHaveAccessibleName(ARABIC);
+    await expect(themedTrigger(page.getByTestId('upload-template-select'))).toHaveAccessibleName(ARABIC);
     await expect(page.getByTestId('upload-thumbnail-section').getByRole('heading').first()).toHaveText(ARABIC);
     await expect(page.getByTestId('upload-schedule')).toContainText(ARABIC);
   });
@@ -64,10 +96,9 @@ test.describe('Upload form - metadata', () => {
     await selectVideo(page, await helpers.createTestVideo('upl-003.mp4', 16));
     const category = page.getByTestId('category-select');
 
-    await category.selectOption('quran_tafsir');
-    await expect(category).toHaveValue('quran_tafsir');
+    await chooseThemedOption(category, 'quran_tafsir');
     await expect(page.getByText('Category helps viewers find your content')).toBeVisible();
-    await category.selectOption('');
+    await chooseThemedOption(category, '');
     await expect(page.getByText('Category helps viewers find your content')).toHaveCount(0);
   });
 
@@ -142,6 +173,35 @@ test.describe('Upload form - thumbnail section', () => {
     await expect(frames.nth(2)).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('[data-testid="upload-thumbnail-frame"][aria-pressed="true"]')).toHaveCount(1);
     await expect(page.getByTestId('upload-thumbnail-preview')).toHaveAttribute('data-type', 'auto');
+  });
+
+  test('THUMB-105 frames of a vertical video keep its 9:16 shape and are never stretched', async ({ page, browserName }) => {
+    test.skip(browserName === 'webkit', 'Playwright WebKit cannot decode the sample clips for frame extraction');
+    test.skip(browserName !== 'chromium' && browserName !== 'firefox', 'VP8 clip');
+    await gotoUpload(page, 'en');
+    await selectVideo(page, VERTICAL_WEBM);
+
+    const frames = page.getByTestId('upload-thumbnail-frame');
+    await expect(frames).toHaveCount(5, { timeout: 30000 });
+    // Each extracted frame is 720x1280, not a squashed 1280x720
+    const sizes = await frames.locator('img[data-testid="thumbnail-image"]').evaluateAll((imgs) =>
+      (imgs as HTMLImageElement[]).map((i) => [i.naturalWidth, i.naturalHeight]),
+    );
+    expect(sizes).toHaveLength(5);
+    for (const [w, h] of sizes) expect(w / h).toBeCloseTo(9 / 16, 2);
+    // Shown whole in the 16:9 tiles
+    await expect(frames.first().locator('img[data-testid="thumbnail-image"]')).toHaveAttribute('data-fit', 'contain');
+
+    await frames.nth(2).click();
+    const preview = page.getByTestId('upload-thumbnail-preview').locator('img');
+    await expect(preview).toBeVisible();
+    const box = await preview.evaluate((i: HTMLImageElement) => {
+      const r = i.getBoundingClientRect();
+      return { natural: i.naturalWidth / i.naturalHeight, rendered: r.width / r.height };
+    });
+    expect(box.natural).toBeCloseTo(9 / 16, 2);
+    // The preview is drawn at the image's own shape (no distortion)
+    expect(Math.abs(box.rendered - box.natural)).toBeLessThan(0.02);
   });
 
   test('THUMB-102 rejects a non-image file with a localized error (ar)', async ({ page }) => {
@@ -286,6 +346,73 @@ test.describe('Upload form - real uploads', () => {
   });
 });
 
+test.describe('Upload form - playlists', () => {
+  test.use({ storageState: AUTH_STATE.single });
+  test.beforeEach(async () => {
+    test.skip(!(await uploadPlaylistsDeployed()), 'Upload playlists are not deployed on the target yet (they land with the PR that adds them)');
+  });
+
+  let tracker: ReturnType<typeof trackUploads>;
+  let prefix = '';
+  const channelId = () => channelsOf('single').main.id;
+  test.beforeEach(async ({ page }) => {
+    tracker = trackUploads(page);
+    prefix = tempName('upl-playlist');
+  });
+  test.afterEach(async ({ page }) => {
+    await deleteVideos(page, tracker.videoIds);
+    await deletePlaylistsTitled('single', channelId(), prefix);
+  });
+
+  test('UPL-PL-001 picks an existing playlist, creates one inline, and the new video is added to both (en)', async ({ page }) => {
+    const existing = await createPlaylist('single', channelId(), { title: `${prefix} existing` });
+    await gotoUpload(page, 'en');
+    const ui = uploadUi(page);
+    await selectVideo(page, await helpers.createTestVideo('upl-pl-001.mp4', 64));
+    await ui.titleEn.fill(`${prefix} video`);
+
+    const picker = page.getByTestId('upload-playlists');
+    await picker.getByTestId('upload-playlists-toggle').click();
+    await picker.getByTestId('upload-playlists-search').fill(`${prefix} exi`);
+    // The picker lists the channel's playlists with GET /api/playlists?channelId=, which
+    // scans the whole bucket: 13 s on a quiet QA, over 30 s under the E2E jobs (#909)
+    const existingOption = picker.getByLabel(`${prefix} existing`);
+    await expect(existingOption).toBeVisible({ timeout: 90_000 });
+    await existingOption.check();
+    await picker.getByTestId('upload-playlists-new').click();
+    await picker.getByTestId('upload-playlists-name').fill(`${prefix} created`);
+    await picker.getByTestId('upload-playlists-visibility-private').check();
+    await picker.getByTestId('upload-playlists-description').fill('Made while uploading');
+    await picker.getByTestId('upload-playlists-create').click();
+    await expect(picker.getByTestId('upload-playlists-message')).toContainText(`Created “${prefix} created” and selected it`);
+    await expect(picker.getByTestId('upload-playlists-chip')).toHaveCount(2);
+
+    await ui.submit.click();
+    await expectUploadSuccess(page, `${prefix} video`);
+    const [videoId] = [...tracker.videoIds];
+    const created = (await apiAs<{ data?: Array<{ id: string; title: string; isPublic?: boolean; description?: string }> }>('single', 'GET', `/api/playlists?channelId=${channelId()}&limit=100`))
+      .body.data?.find((p) => p.title === `${prefix} created`);
+    expect(created).toMatchObject({ isPublic: false, description: 'Made while uploading' });
+    for (const id of [existing.id, created!.id]) {
+      await expect
+        .poll(async () => (await apiAs<{ videos?: string[] }>('single', 'GET', `/api/playlists/${id}`)).body.videos ?? [], { timeout: 90000 })
+        .toEqual([videoId]);
+    }
+    await expect(page.getByTestId('playlist-add-notice')).toHaveCount(0);
+  });
+
+  test('UPL-PL-002 shows the playlist picker right-to-left in Arabic', async ({ page }) => {
+    await gotoUpload(page, 'ar');
+    await selectVideo(page, await helpers.createTestVideo('upl-pl-002.mp4', 16));
+    const picker = page.getByTestId('upload-playlists');
+    await expect(picker).toHaveAttribute('dir', 'rtl');
+    await expect(picker).toContainText(ARABIC);
+    await picker.getByTestId('upload-playlists-toggle').click();
+    await expect(picker.getByTestId('upload-playlists-search')).toHaveAttribute('placeholder', 'ابحث في قوائم التشغيل');
+    await expectNoHorizontalScroll(page);
+  });
+});
+
 test.describe('Upload page - access states', () => {
   test.describe('signed out', () => {
     test.use({ storageState: ANONYMOUS_STATE });
@@ -310,14 +437,14 @@ test.describe('Upload page - access states', () => {
     });
   });
 
-  test.describe('without a channel', () => {
+  test.describe('without a creator tier', () => {
     test.use({ storageState: AUTH_STATE.none });
 
-    test('UPL-010 links users without a channel to channel creation (ar)', async ({ page }) => {
+    test('UPL-010 the upload page is not found for users without a tier, with no "by invitation" text (ar)', async ({ page }) => {
       await page.goto('/ar/upload');
-      await expect(uploadUi(page).channelRequired).toBeVisible();
-      await expect(page.getByTestId('upload-create-channel')).toHaveAttribute('href', '/ar/profile/create');
-      await expect(page.getByTestId('upload-create-channel')).toHaveText(ARABIC);
+      await expect(uploadUi(page).notFound).toBeVisible();
+      await expect(page.getByText(/بدعوة/)).toHaveCount(0);
+      await expect(page.getByTestId('upload-create-channel')).toHaveCount(0);
     });
   });
 });

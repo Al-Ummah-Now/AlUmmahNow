@@ -1,127 +1,221 @@
 @import 'tailwindcss';
-@import '../../../../packages/fanous-tokens/generated/lantern/web/tokens.css';
+/* The site's themes: the admin follows the site theme set on Site theme. Built-in themes are
+   compiled from packages/theme-packages into these two files; a custom package's CSS is inlined
+   by the root layout. html[data-theme] is the theme id and the .dark class the mode. */
+@import '../../../web/src/theme/site-themes.css';
+/* The error card (components/FriendlyError.tsx; wiki guides/error-pages.md) */
+@import '../../../../packages/fanous-tokens/errors/aun-error-page.css';
+@import '../../../web/src/theme/materials.css';
+/* Header account button and menus: the shared nav contract (docs/design/NAV.md) */
+@import '../../../../packages/fanous-tokens/nav/aun-nav.css';
+/* the header controls' fonts (nahas, zujaj), served from public/aun-nav/fonts */
+@import '../../../../packages/fanous-tokens/nav/aun-nav-fonts.css';
+/* Cards, panels, menus and buttons: frosted glass with the golden edge, flat Material everything else */
+@import '../../../../packages/fanous-tokens/surfaces/aun-surfaces.css';
+/* The "?" help button and its popover on every setting (wiki AUN-ADMIN-HELP) */
+@import '../../../../packages/fanous-tokens/help/aun-help.css';
+@import '../../../../packages/fanous-tokens/street/fanous-street.css';
+@import '../../../../packages/fanous-tokens/charts/aun-charts.css';
 
-@config '../../tailwind.config.ts';
 
 /*
-  Theme tokens. Light is the base; dark applies when the OS prefers dark and
-  the user has not forced light, or when the user explicitly picks dark
-  (data-theme is set on <html> by the server from the admin_theme cookie).
-  All colour pairs below meet WCAG AA (4.5:1) for normal text.
+  The admin's semantic colours, read from the active theme's tokens. Light and dark come from the
+  theme (html.dark), set from the admin_theme cookie, or from the system setting when it is
+  "system" (the inline script in layout.tsx). Pages use these names (bg-surface, text-fg...);
+  pnpm check:theme-colors keeps literal colours out.
 */
 :root {
   color-scheme: light;
-  --bg: #f3f4f6;
-  --surface: #ffffff;
-  --surface-2: #f9fafb;
-  --surface-hover: #eef2f7;
-  --border: #d1d5db;
-  --fg: #111827;
-  --fg-muted: #374151;
-  --fg-subtle: #4b5563;
-  --link: #1d4ed8;
-  --link-hover: #1e3a8a;
-  --accent: #1d4ed8;
-  --accent-hover: #1e40af;
-  --on-accent: #ffffff;
-  --focus: #2563eb;
-  --danger-bg: #fef2f2;
-  --danger-border: #dc2626;
-  --danger-fg: #991b1b;
-  --success-fg: #166534;
-  --warning-fg: #92400e;
-  --info-fg: #1e40af;
-  --chip-pending-bg: #fef3c7;
-  --chip-pending-fg: #92400e;
-  --chip-reviewing-bg: #dbeafe;
-  --chip-reviewing-fg: #1e40af;
-  --chip-resolved-bg: #dcfce7;
-  --chip-resolved-fg: #166534;
-  --chip-dismissed-bg: #e5e7eb;
-  --chip-dismissed-fg: #374151;
-  --btn-warning: #a16207;
-  --btn-warning-hover: #854d0e;
-  --btn-removed: #c2410c;
-  --btn-removed-hover: #9a3412;
-  --btn-banned: #b91c1c;
-  --btn-banned-hover: #991b1b;
-  --btn-dismissed: #4b5563;
-  --btn-dismissed-hover: #374151;
-  --scrollbar-track: #e5e7eb;
-  --scrollbar-thumb: #9ca3af;
+  --bg: var(--fanous-color-background);
+  --surface: var(--fanous-color-surface);
+  --surface-2: var(--fanous-color-surface-raised);
+  --surface-hover: color-mix(in srgb, var(--fanous-color-text-primary) 7%, var(--fanous-color-surface));
+  --border: var(--fanous-c-form-input-border);
+  --fg: var(--fanous-color-text-primary);
+  --fg-muted: var(--fanous-color-text-secondary);
+  --fg-subtle: var(--fanous-color-text-muted);
+  --link: var(--fanous-c-link-text);
+  --link-hover: var(--fanous-color-text-primary);
+  --accent: var(--fanous-color-primary);
+  --accent-hover: var(--fanous-color-primary-hover);
+  --on-accent: var(--fanous-color-on-primary);
+  --focus: var(--fanous-color-focus-ring);
+  /* A light tint: error text on it stays ≥ 4.5:1 in every theme (12% was 4.21:1 on Fawanees light's amber surface, #1037);
+     --danger-border carries the colour */
+  --danger-bg: color-mix(in srgb, var(--fanous-color-error-fill) 6%, var(--fanous-color-surface));
+  --danger-border: var(--fanous-color-error-fill);
+  --danger-fg: var(--fanous-color-error-text);
+  /* A refused field's border: the danger colour in light (>= 6.4:1 on card and field); dark mode below */
+  --invalid-border: var(--danger-border);
+  --success-fg: var(--fanous-color-success-text);
+  --warning-fg: var(--fanous-color-accent);
+  --info-fg: var(--fanous-color-link);
+  /* Status chips: a tint carries the meaning, the text stays the primary text colour (AA in every theme) */
+  --chip-pending-bg: color-mix(in srgb, var(--fanous-color-accent) 22%, var(--fanous-color-surface));
+  --chip-pending-fg: var(--fanous-color-text-primary);
+  --chip-reviewing-bg: color-mix(in srgb, var(--fanous-color-link) 22%, var(--fanous-color-surface));
+  --chip-reviewing-fg: var(--fanous-color-text-primary);
+  --chip-resolved-bg: color-mix(in srgb, var(--fanous-color-success-text) 22%, var(--fanous-color-surface));
+  --chip-resolved-fg: var(--fanous-color-text-primary);
+  --chip-dismissed-bg: color-mix(in srgb, var(--fanous-color-text-muted) 18%, var(--fanous-color-surface));
+  --chip-dismissed-fg: var(--fanous-color-text-primary);
+  /* Report outcome buttons carry white text: fills that pair with white in every theme */
+  --btn-warning: var(--fanous-color-secondary);
+  --btn-warning-hover: color-mix(in srgb, var(--fanous-color-secondary) 85%, var(--fanous-brand-night));
+  --btn-removed: var(--fanous-color-error-fill);
+  --btn-removed-hover: color-mix(in srgb, var(--fanous-color-error-fill) 85%, var(--fanous-brand-night));
+  --btn-banned: color-mix(in srgb, var(--fanous-color-error-fill) 80%, var(--fanous-brand-night));
+  --btn-banned-hover: color-mix(in srgb, var(--fanous-color-error-fill) 65%, var(--fanous-brand-night));
+  --btn-dismissed: var(--fanous-color-secondary);
+  --btn-dismissed-hover: color-mix(in srgb, var(--fanous-color-secondary) 85%, var(--fanous-brand-night));
+  /* Categorical chart & spend series (packages/fanous-tokens/charts/aun-charts.css):
+     >= 3:1 against every theme's card surface (light & dark), distinct in normal vision,
+     deuteranopia and protanopia, hue-consistent across themes, never neutral greys or white. */
+  --chart-1: var(--fanous-chart-1);
+  --chart-2: var(--fanous-chart-2);
+  --spend-production: var(--fanous-chart-production);
+  --spend-stage: var(--fanous-chart-stage);
+  --spend-qa: var(--fanous-chart-cloudflare);
+  --spend-cloudflare: var(--fanous-chart-cloudflare);
+  --spend-bunny: var(--fanous-chart-bunny);
+  --spend-containers: var(--fanous-chart-containers);
+  --spend-ai: var(--fanous-chart-ai);
+  --spend-resend: var(--fanous-chart-resend);
+  --spend-plan: var(--fanous-chart-plan);
+  --spend-fixed: var(--fanous-chart-fixed);
+  --scrollbar-track: var(--fanous-color-surface);
+  --scrollbar-thumb: var(--fanous-color-outline);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
-    color-scheme: dark;
-    --bg: #111827;
-    --surface: #1f2937;
-    --surface-2: #111827;
-    --surface-hover: #374151;
-    --border: #4b5563;
-    --fg: #f9fafb;
-    --fg-muted: #d1d5db;
-    --fg-subtle: #9ca3af;
-    --link: #93c5fd;
-    --link-hover: #bfdbfe;
-    --accent: #2563eb;
-    --accent-hover: #1d4ed8;
-    --on-accent: #ffffff;
-    --focus: #60a5fa;
-    --danger-bg: #450a0a;
-    --danger-border: #ef4444;
-    --danger-fg: #fecaca;
-    --success-fg: #4ade80;
-    --warning-fg: #facc15;
-    --info-fg: #93c5fd;
-    --chip-pending-bg: #422006;
-    --chip-pending-fg: #fde047;
-    --chip-reviewing-bg: #172554;
-    --chip-reviewing-fg: #93c5fd;
-    --chip-resolved-bg: #052e16;
-    --chip-resolved-fg: #86efac;
-    --chip-dismissed-bg: #374151;
-    --chip-dismissed-fg: #e5e7eb;
-    --scrollbar-track: #1f2937;
-    --scrollbar-thumb: #4b5563;
+/* The shared header (docs/design/NAV.md "Header"), full width over the sidebar. The drawer's menu button is
+   for phones (the sidebar is always there from 768px). On phones the bar holds that button as well as the
+   search, so the logo stands alone there (the wordmark stays the link's name), not only below 400px. */
+@media (min-width: 768px) {
+  .aun-header .admin-menu-btn {
+    display: none;
+  }
+}
+@media (max-width: 767px) {
+  .aun-header .admin-help-btn {
+    display: none;
+  }
+}
+@media (max-width: 639px) {
+  .aun-header .aun-brand-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+/*
+ * The QA / STAGE badge stays beside the logo on a phone. The shared header tucks it onto the
+ * logo's corner below 400px to make room for the videos site's account button; the admin header
+ * has room at 320px, and on the logo the badge read as an overlap (design audit, #1522).
+ */
+@media (max-width: 24.99rem) {
+  .aun-header .aun-env {
+    align-self: center;
+    margin: 0;
+    box-shadow: none;
   }
 }
 
-:root[data-theme='dark'] {
+/* The Light / Dark toggle (PreferencesControls): the Moon in light mode, the Sun in dark */
+html.dark .mode-moon,
+html:not(.dark) .mode-sun {
+  display: none;
+}
+
+html.dark {
   color-scheme: dark;
-  --bg: #111827;
-  --surface: #1f2937;
-  --surface-2: #111827;
-  --surface-hover: #374151;
-  --border: #4b5563;
-  --fg: #f9fafb;
-  --fg-muted: #d1d5db;
-  --fg-subtle: #9ca3af;
-  --link: #93c5fd;
-  --link-hover: #bfdbfe;
-  --accent: #2563eb;
-  --accent-hover: #1d4ed8;
-  --on-accent: #ffffff;
-  --focus: #60a5fa;
-  --danger-bg: #450a0a;
-  --danger-border: #ef4444;
-  --danger-fg: #fecaca;
-  --success-fg: #4ade80;
-  --warning-fg: #facc15;
-  --info-fg: #93c5fd;
-  --chip-pending-bg: #422006;
-  --chip-pending-fg: #fde047;
-  --chip-reviewing-bg: #172554;
-  --chip-reviewing-fg: #93c5fd;
-  --chip-resolved-bg: #052e16;
-  --chip-resolved-fg: #86efac;
-  --chip-dismissed-bg: #374151;
-  --chip-dismissed-fg: #e5e7eb;
-  --scrollbar-track: #1f2937;
-  --scrollbar-thumb: #4b5563;
+  /* The dark error fill (#b00020) is 1.05-1.96:1 on a dark field, under WCAG 1.4.11's 3:1. The light
+     error text is >= 4.69:1 on the field and >= 5.67:1 on the card in every built-in dark theme */
+  --invalid-border: var(--fanous-color-error-text);
+}
+
+/*
+  Every refused field (aria-invalid="true": inputs, text areas and the shared Select's button) shows
+  the invalid border, two pixels thick (the border plus an inset line). Unlayered, so it beats the
+  field's utility classes. When it has keyboard focus, the red stays inside and the focus ring is
+  drawn outside it, so the field still reads as refused while it is being fixed.
+*/
+:is(input, textarea, select, button)[aria-invalid='true'] {
+  border-color: var(--invalid-border);
+  box-shadow: inset 0 0 0 1px var(--invalid-border);
+}
+
+:is(input, textarea, select, button)[aria-invalid='true']:focus-visible {
+  box-shadow:
+    inset 0 0 0 1px var(--invalid-border),
+    0 0 0 2px var(--focus);
+}
+
+/*
+  The scrim behind every dialog: the shared one (packages/fanous-tokens/surfaces), dark in both modes.
+  Native dialogs have it from here, with no class of their own; a hand-made overlay uses
+  bg-[var(--aun-scrim)]. Never the foreground or background colour, which turn over in dark mode (#1992).
+*/
+dialog::backdrop {
+  background: var(--aun-scrim);
+}
+
+/*
+  The shared account menu's colours, set per mode with the admin's own html.dark class. The shared
+  stylesheet uses light-dark(), which this build (Tailwind v4, Lightning CSS) rewrites into a
+  two-variable fallback; on production the menu came out see-through (no background, no lines;
+  owner report 2026-11-13). These plain declarations come later and win, and nothing rewrites them;
+  the shared stylesheet paints --aun-menu-bg over an opaque Canvas, so the menu is never see-through.
+  The values are the shared contract's (docs/design/NAV.md): the page background in light mode,
+  the theme's menu colours in dark mode, lines the text mixed 45% into the menu.
+*/
+.aun-menu {
+  --aun-menu-bg: var(--fanous-color-background);
+  --aun-menu-text: var(--fanous-color-text-primary);
+  --aun-menu-muted: var(--fanous-color-text-secondary);
+  --aun-menu-hover: color-mix(in srgb, var(--fanous-c-menu-hover) 50%, var(--fanous-color-background));
+  --aun-menu-line: color-mix(in srgb, var(--fanous-color-text-primary) 45%, var(--fanous-color-background));
+  --aun-menu-edge: var(--fanous-color-outline);
+}
+html.dark .aun-menu {
+  --aun-menu-bg: var(--fanous-c-menu-bg);
+  --aun-menu-text: var(--fanous-c-menu-text);
+  --aun-menu-muted: var(--fanous-c-menu-muted);
+  --aun-menu-hover: var(--fanous-c-menu-hover);
+  --aun-menu-line: color-mix(in srgb, var(--fanous-c-menu-text) 45%, var(--fanous-c-menu-bg));
+  --aun-menu-edge: var(--fanous-c-menu-border);
 }
 
 @theme inline {
+  --color-nav-bg: var(--fanous-c-nav-bg);
+  --color-nav-border: var(--fanous-c-nav-border);
+  --color-nav-text: var(--fanous-c-nav-text);
+  --color-nav-icon: var(--fanous-c-nav-icon);
+  --color-nav-hover: var(--fanous-c-nav-hover);
+  --color-nav-active-bg: var(--fanous-c-nav-active-bg);
+  --color-nav-active-text: var(--fanous-c-nav-active-text);
+  --color-nav-indicator: var(--fanous-c-nav-indicator);
+  --color-nav-search-bg: var(--fanous-c-nav-search-bg);
+  --color-nav-search-border: var(--fanous-c-nav-search-border);
+  --color-nav-search-text: var(--fanous-c-nav-search-text);
+  --color-nav-search-placeholder: var(--fanous-c-nav-search-placeholder);
+  --color-drawer-bg: var(--fanous-c-drawer-bg);
+  --color-drawer-text: var(--fanous-c-drawer-text);
+  --color-drawer-icon: var(--fanous-c-drawer-icon);
+  --color-drawer-active-bg: var(--fanous-c-drawer-active-bg);
+  --color-drawer-active-text: var(--fanous-c-drawer-active-text);
+  --color-drawer-divider: var(--fanous-c-drawer-divider);
+  --color-menu-bg: var(--fanous-c-menu-bg);
+  --color-menu-text: var(--fanous-c-menu-text);
+  --color-menu-hover: var(--fanous-c-menu-hover);
+  --color-menu-border: var(--fanous-c-menu-border);
+  --color-menu-muted: var(--fanous-c-menu-muted);
+  --color-badge-bg: var(--fanous-c-badge-status-bg);
+  --color-badge-text: var(--fanous-c-badge-status-text);
+  --color-error-fill: var(--fanous-color-error-fill);
+  --color-on-error-fill: var(--fanous-color-on-error-fill);
   --color-bg: var(--bg);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
@@ -139,6 +233,7 @@
   --color-danger-bg: var(--danger-bg);
   --color-danger-border: var(--danger-border);
   --color-danger-fg: var(--danger-fg);
+  --color-invalid-border: var(--invalid-border);
   --color-success-fg: var(--success-fg);
   --color-warning-fg: var(--warning-fg);
   --color-info-fg: var(--info-fg);
@@ -158,6 +253,38 @@
   --color-btn-banned-hover: var(--btn-banned-hover);
   --color-btn-dismissed: var(--btn-dismissed);
   --color-btn-dismissed-hover: var(--btn-dismissed-hover);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+}
+
+/*
+ * Two lines of a title, the end of the second fading out (lists' title cells). Wraps by words
+ * (a long unbroken word may still break, never the min-content of its column); the fade follows
+ * the text's own direction (:dir() resolves dir="auto"). A mask over a max-height box, not
+ * -webkit-line-clamp + text-overflow: ellipsis, whose bidi handling breaks WebKit on mixed
+ * Arabic/English titles. The full title goes in the element's title attribute.
+ */
+@utility clamp-fade-2 {
+  /* Mask colours set alpha only (black = shown), they never paint */
+  --clamp-line: 1.375em;
+  display: block;
+  line-height: var(--clamp-line);
+  max-height: calc(var(--clamp-line) * 2);
+  overflow: hidden;
+  overflow-wrap: break-word;
+  word-break: normal;
+  -webkit-mask-image: linear-gradient(black 0 0), linear-gradient(to right, black calc(100% - 4em), transparent);
+  mask-image: linear-gradient(black 0 0), linear-gradient(to right, black calc(100% - 4em), transparent);
+  -webkit-mask-size: 100% var(--clamp-line), 100% var(--clamp-line);
+  mask-size: 100% var(--clamp-line), 100% var(--clamp-line);
+  -webkit-mask-position: 0 0, 0 var(--clamp-line);
+  mask-position: 0 0, 0 var(--clamp-line);
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  &:dir(rtl) {
+    -webkit-mask-image: linear-gradient(black 0 0), linear-gradient(to left, black calc(100% - 4em), transparent);
+    mask-image: linear-gradient(black 0 0), linear-gradient(to left, black calc(100% - 4em), transparent);
+  }
 }
 
 @layer base {
@@ -168,12 +295,108 @@
   ::file-selector-button {
     border-color: var(--border);
   }
+
+  /* The default is half the text colour: 3.2:1 on a light field */
+  ::placeholder {
+    color: var(--color-fg-muted);
+    opacity: 1;
+  }
+
+  /* Prose never ends on a lone word: the browser balances the last lines of a paragraph, a
+     helper line or a card title (AUDIT-2). Base layer, so a utility can still override it */
+  p,
+  li,
+  dd,
+  dt,
+  label,
+  caption,
+  figcaption,
+  summary,
+  h2,
+  h3,
+  h4,
+  td,
+  .text-xs,
+  .text-sm {
+    text-wrap: pretty;
+  }
 }
 
 body {
-  background: var(--bg);
+  background: var(--m-page, var(--bg));
+  background-color: var(--bg);
+  background-attachment: fixed;
   color: var(--fg);
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Tahoma, 'Noto Sans Arabic', Roboto, sans-serif;
+  font-family: var(--fanous-font-latin), system-ui, sans-serif;
+}
+
+:lang(ar) body,
+body:lang(ar) {
+  font-family: var(--fanous-font-arabic), system-ui, sans-serif;
+}
+
+/* The shell's materials: the same surfaces as the site's header, rail and selected item. The header bar
+   itself (.aun-header) takes its band, edge and blur from the shared contract (aun-nav.css, the theme
+   header block), like every app's; this paints the phone tab bar to match */
+.shell-header:not(.aun-header) {
+  background: var(--m-header, var(--fanous-c-nav-bg));
+  box-shadow: var(--m-header-edge, none);
+  -webkit-backdrop-filter: var(--m-blur, none);
+  backdrop-filter: var(--m-blur, none);
+}
+
+/* At narrow desktop widths the breadcrumb and the header tools share the same row. */
+@media (64rem <= width < 80rem) {
+  .shell-header .aun-search-slot { display: none; }
+  .shell-header .aun-search-open { display: inline-flex; margin-inline-start: auto; }
+}
+
+.shell-header .aun-search-launch .aun-search-input {
+  display: block;
+  align-self: center;
+  height: auto;
+}
+
+.shell-rail {
+  background: var(--m-rail, var(--fanous-c-drawer-bg));
+  box-shadow: var(--m-rail-edge, none);
+  -webkit-backdrop-filter: var(--m-blur, none);
+  backdrop-filter: var(--m-blur, none);
+}
+
+/* On phones the sidebar is a drawer over the page: a solid surface, whatever the theme's material */
+@media (max-width: 767px) {
+  .shell-rail {
+    background: var(--fanous-c-drawer-bg);
+  }
+}
+
+/*
+ * Fill with the contrast-checked drawer.activeBg token so Zujaj dark and every built-in
+ * or custom theme stay >= 4.5:1 while keeping --m-sel-edge / --m-sel-bar (issue 886)
+ */
+.shell-item-active {
+  background: var(--fanous-c-drawer-active-bg);
+  box-shadow: var(--m-sel-edge, none);
+}
+
+.shell-item-active::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-start-end-radius: 3px;
+  border-end-end-radius: 3px;
+  background: var(--m-sel-bar, var(--fanous-c-nav-indicator));
+  box-shadow: var(--m-sel-glow, none);
+}
+
+.shell-primary {
+  background: var(--m-primary, var(--fanous-color-primary));
+  color: var(--fanous-c-button-primary-text);
+  box-shadow: var(--m-primary-edge, none);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -198,4 +421,289 @@ body {
 ::-webkit-scrollbar-thumb {
   background: var(--scrollbar-thumb);
   border-radius: 4px;
+}
+
+/* The lantern street: this app's content spans the page width (no margins), so the street's
+   lanterns lie behind text and the street stays at the theme's faint opacity (every text colour
+   keeps 4.5:1 over it). */
+html.fanous-street {
+  --fanous-street-opacity: var(--fanous-street-faint);
+  /* One blurred shadow: solid for about 28px around the text (spread 52 minus half the 48px blur),
+     so no lantern near it shows dimmed or touches it, then one smooth fade to about 76px, so a
+     lantern further out fades away; no hard step anywhere (two layers left a visible edge) */
+  --fanous-street-plate-shadow: 0 0 48px 52px var(--color-bg);
+}
+
+/* Text that sits on the page itself (a page's title, its intro and the back link above it) rests
+   on a plate of page colour, so no lantern or string ever runs through its glyphs (owner
+   2026-11-22: the street never crosses text). Painted on ::before at z-index: -1 (matching the
+   shared .street-plate in fanous-street.css), so the shadow sits above the street and strictly
+   below every heading, subtitle, pill and card — never fading adjacent text or card borders.
+   Text inside cards/heroes/panels, solid-surface opt-outs, the error card (.ep-card *) and styled pills/chips already has a solid surface and is excluded. */
+html.fanous-street #main-content :is(h1, h1 ~ p, h1 ~ span, :is(a, p, span, nav):has(+ h1), div:has(> h1) ~ :is(p, span)):not(.cost-hero *, .cost-panel *, .cost-tile *, .cost-banner *, .cost-note *, .bg-surface *, .bg-surface-2 *, .bg-danger-bg *, .aun-glass *, .aun-glass-lite *, .aun-glass-panel *, .ep-card *, [role='alert'] *, [data-solid-surface] *):not(.cost-pill, [class*='bg-'], [class*='border']) {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+}
+
+html.fanous-street #main-content :is(h1, h1 ~ p, h1 ~ span, :is(a, p, span, nav):has(+ h1), div:has(> h1) ~ :is(p, span)):not(.cost-hero *, .cost-panel *, .cost-tile *, .cost-banner *, .cost-note *, .bg-surface *, .bg-surface-2 *, .bg-danger-bg *, .aun-glass *, .aun-glass-lite *, .aun-glass-panel *, .ep-card *, [role='alert'] *, [data-solid-surface] *):not(.cost-pill, [class*='bg-'], [class*='border'])::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--color-bg);
+  border-radius: 14px;
+  box-shadow: var(--fanous-street-plate-shadow);
+}
+
+@media print {
+  html.fanous-street #main-content :is(h1, h1 ~ p, h1 ~ span, :is(a, p, span, nav):has(+ h1), div:has(> h1) ~ :is(p, span))::before {
+    display: none;
+  }
+}
+
+/* Costs page (COST-1): the theme's materials (materials.css) on its panels, so the page has the
+   same depth as the site's cards in every theme; plain tokens when a custom package has none. */
+.cost-banner,
+.cost-bar-fill {
+  --cost-to-end: to right;
+}
+
+[dir='rtl'] .cost-banner,
+[dir='rtl'] .cost-bar-fill {
+  --cost-to-end: to left;
+}
+
+.cost-hero {
+  background: var(--m-hero, var(--surface-2));
+  border: 1px solid var(--border);
+  border-radius: var(--r-xl, 0.75rem);
+  box-shadow: var(--m-card-edge, none);
+}
+
+.cost-panel {
+  border: 1px solid transparent;
+  background: var(--m-card, var(--surface)) padding-box, var(--m-border, linear-gradient(var(--border), var(--border))) border-box;
+  border-radius: var(--r-lg, 0.5rem);
+  box-shadow: var(--m-card-edge, none);
+}
+
+.cost-tile {
+  background: var(--m-control, var(--surface-2));
+  border: 1px solid var(--border);
+  border-radius: var(--r-md, 0.5rem);
+  box-shadow: var(--m-control-edge, none);
+}
+
+.cost-banner {
+  border: 1px solid var(--warning-fg);
+  border-inline-start-width: 4px;
+  border-radius: var(--r-lg, 0.5rem);
+  background: linear-gradient(var(--cost-to-end), color-mix(in srgb, var(--warning-fg) 16%, var(--surface)), var(--surface) 75%);
+  box-shadow: var(--m-card-edge, none);
+}
+
+.cost-note {
+  border: 1px dashed var(--border);
+  border-radius: var(--r-md, 0.5rem);
+  background: color-mix(in srgb, var(--info-fg) 7%, var(--surface));
+}
+
+.cost-bar-track {
+  background: color-mix(in srgb, var(--fg) 8%, var(--surface));
+  border-radius: 999px;
+}
+
+/* Segmented spend bars (Where it goes, By environment): thin surface separator between adjacent parts */
+.cost-bar-segmented {
+  background: var(--surface);
+  gap: 2px;
+}
+
+.cost-bar-fill {
+  background: linear-gradient(var(--cost-to-end), color-mix(in srgb, var(--accent) 55%, var(--surface)), var(--accent));
+  border-radius: 999px;
+  box-shadow: 0 0 10px -2px var(--m-glow, transparent);
+}
+
+.cost-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--m-control, var(--surface-2));
+  padding: 0.25rem 0.75rem;
+  font-size: 0.8125rem;
+}
+
+/* A pill whose text can run to several lines: the dot stays on the first line, the corners soften */
+.cost-pill-wrap {
+  align-items: flex-start;
+  border-radius: 1rem;
+}
+
+.cost-pill-wrap > .cost-dot,
+.cost-dot-first-line {
+  align-self: flex-start;
+  margin-top: calc((1lh - 0.5rem) / 2);
+}
+
+/* An icon in a wrapping pill (1rem high) sits on the first line too */
+.cost-pill-wrap > svg {
+  align-self: flex-start;
+  margin-top: calc((1lh - 1rem) / 2);
+}
+
+.cost-pill[data-tone='warn'] {
+  border-color: var(--warning-fg);
+  color: var(--fg);
+  background: color-mix(in srgb, var(--warning-fg) 16%, var(--surface));
+}
+
+.cost-pill[data-tone='good'] {
+  border-color: color-mix(in srgb, var(--success-fg) 60%, var(--border));
+}
+
+.cost-pill[data-tone='bad'] {
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+}
+
+.cost-dot {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  background: currentColor;
+  flex: none;
+}
+
+.cost-primary {
+  background: var(--m-primary, var(--accent));
+  color: var(--on-accent);
+  box-shadow: var(--m-primary-edge, none);
+}
+
+.cost-primary:hover:not(:disabled) {
+  background: var(--m-primary-hover, var(--accent-hover));
+}
+
+.cost-primary:disabled {
+  background: var(--fanous-c-button-primary-disabled-bg);
+  color: var(--fanous-c-button-primary-disabled-text);
+  border: 1px solid var(--fanous-c-divider-line);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+/* A tab focused after a pointer pick from More (PriorityTabs focusQuietly): no keyboard ring, its
+   active style shows the choice; the ring comes back on the next key press */
+[data-pointer-focus]:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+  --tw-ring-shadow: 0 0 #0000 !important;
+}
+
+/* Data tables on a phone (owner: admin tables stack, never a box of cut-off columns). A table with
+   `stack-table` keeps its table layout from md; below md each row is a block and each cell a line
+   that starts with its column's name, taken from the cell's data-label (components/stack-table.ts).
+   The header row stays for screen readers, and the explicit roles keep the table's semantics while
+   its elements are laid out as blocks. */
+@media (max-width: 767px) {
+  .stack-table {
+    display: block;
+    width: 100%;
+    min-width: 0 !important;
+  }
+
+  .stack-table > thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .stack-table > :is(tbody, tfoot) {
+    display: block;
+  }
+
+  .stack-table > :is(tbody, tfoot) > tr {
+    display: block;
+    padding-block: 0.5rem;
+  }
+
+  .stack-table > :is(tbody, tfoot) > tr > :is(td, th) {
+    display: block;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    padding-block: 0.125rem;
+    text-align: start;
+    white-space: normal;
+  }
+
+  .stack-table > :is(tbody, tfoot) > tr > :is(td, th):is(:empty, .hidden, [class~='max-md:hidden'], [class~='max-sm:hidden']) {
+    display: none;
+  }
+
+  .stack-table > :is(tbody, tfoot) > tr > :is(td, th)[data-label]::before {
+    content: attr(data-label);
+    margin-inline-end: 0.5rem;
+    /* The column's name in the page's own type, also over a code cell (an endpoint, an id) */
+    font-family: var(--fanous-font-latin), system-ui, sans-serif;
+    color: var(--color-fg-muted);
+    font-size: 0.75rem;
+    font-weight: 500;
+  }
+  :lang(ar) .stack-table > :is(tbody, tfoot) > tr > :is(td, th)[data-label]::before {
+    font-family: var(--fanous-font-arabic), system-ui, sans-serif;
+  }
+}
+
+/* Inside the admin layout or the public shell the error card needs no page height of its own */
+.ep-inline {
+  min-height: 0;
+  padding-block: 24px;
+}
+
+/* Targeted setting section highlight (JS-driven via ?focus= or #hash so it survives sign-in redirects) */
+[data-setting-highlight='true'],
+.setting-anchor-highlight {
+  box-shadow: 0 0 0 2px var(--accent);
+  background-color: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  transition: box-shadow 350ms ease, background-color 500ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-setting-highlight='true'],
+  .setting-anchor-highlight {
+    transition: none;
+  }
+}
+
+/* The admin guide's help panel (components/help/HelpPanel.tsx, wiki AUN-ADMIN-HELP "Help beside the page"):
+   on wide screens the page moves over by the panel's width and stays usable; a phone gets a sheet instead */
+:root {
+  --help-panel-w: 440px;
+}
+@media (min-width: 768px) {
+  html[data-help-panel='open'] .admin-help-push {
+    padding-inline-end: min(var(--help-panel-w), 50vw);
+  }
+  .help-panel:not([role='dialog']) {
+    width: min(var(--help-panel-w), 50vw);
+  }
+}
+/* A guide picture in light and in dark (components/help/HelpContent.tsx): the one for the admin's mode shows */
+html.dark .help-pic-light,
+html:not(.dark) .help-pic-dark {
+  display: none;
 }

@@ -12,7 +12,7 @@ test.describe('dashboard', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Admin Dashboard' })).toBeVisible();
     for (const [key, label] of [
       ['total', 'Total Reports'],
-      ['pending', 'Pending'],
+      ['open', 'Open'],
       ['resolved', 'Resolved'],
       ['dismissed', 'Dismissed'],
       ['last24h', 'Last 24 Hours'],
@@ -22,16 +22,29 @@ test.describe('dashboard', () => {
 
     const ui = {
       total: await statValue(page, 'total'),
-      pending: await statValue(page, 'pending'),
+      open: await statValue(page, 'open'),
       resolved: await statValue(page, 'resolved'),
       dismissed: await statValue(page, 'dismissed'),
     };
-    const api = await getStats();
-    // Other workers create/close reports concurrently: compare loosely and
-    // check the internal consistency of what the page rendered.
-    expect(Math.abs(ui.total - api.total)).toBeLessThanOrEqual(25);
-    expect(ui.pending + ui.resolved + ui.dismissed).toBeLessThanOrEqual(ui.total);
-    expect(ui.pending).toBeGreaterThanOrEqual(0);
+    // Other workers and concurrent CI jobs file reports while this runs (each
+    // job's setup files 21 at once), and the total only grows: the page's
+    // total must lie between admin-api's before the page and after it, give or
+    // take what the stats cache may lag. A burst between the reads gets one
+    // more try.
+    let inRange = false;
+    let reading = '';
+    for (let attempt = 0; attempt < 2 && !inRange; attempt++) {
+      const before = (await getStats()).total;
+      await page.reload();
+      const shown = await statValue(page, 'total');
+      const after = (await getStats()).total;
+      inRange = shown >= before - 25 && shown <= after + 25;
+      reading = `page ${shown}, admin-api ${before} before and ${after} after`;
+    }
+    expect(inRange, reading).toBe(true);
+    // The first render must be internally consistent
+    expect(ui.open + ui.resolved + ui.dismissed).toBeLessThanOrEqual(ui.total);
+    expect(ui.open).toBeGreaterThanOrEqual(0);
   });
 
   test('DASH-02 a newly filed report is counted', async ({ page, makeReport }) => {
@@ -44,7 +57,7 @@ test.describe('dashboard', () => {
         return statValue(page, 'total');
       })
       .toBeGreaterThan(before);
-    await expect(page.getByText(/\d+ pending/)).toBeVisible();
+    await expect(page.getByText(/\d+ open/)).toBeVisible();
   });
 
   test('DASH-03 cards link to the moderation, translations and indices pages', async ({ page }) => {
@@ -57,7 +70,7 @@ test.describe('dashboard', () => {
     await expect(page).toHaveURL(/\/translations$/);
     await page.goBack();
     await main.getByRole('link', { name: /Video Indices/ }).click();
-    await expect(page).toHaveURL(/\/indices$/);
+    await expect(page).toHaveURL(/\/operations\/indices$/);
   });
 
   test.describe('as moderator', () => {

@@ -7,6 +7,7 @@ import { useLanguage } from '@/i18n/I18nProvider';
 import { ErrorAlert, cardClass, fieldClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
 import { logger } from '@/lib/logger-client';
 
+import { HelpCard } from '@/components/help/HelpCard';
 interface SignalActionsProps {
   signalId: string;
   canHide: boolean;
@@ -44,7 +45,7 @@ export function SignalActions({ signalId, canHide, hidden }: SignalActionsProps)
   const trimmed = note.trim() || undefined;
 
   return (
-    <section className={`${cardClass} h-fit space-y-4`} aria-labelledby={headingId} data-testid="ai-actions">
+    <HelpCard help="moderation.ai-review" className={`${cardClass} h-fit space-y-4`} aria-labelledby={headingId} data-testid="ai-actions">
       <h2 id={headingId} className="text-lg font-semibold text-fg">{t('ai.reviewTitle')}</h2>
       {error && <ErrorAlert testId="ai-action-error">{error}</ErrorAlert>}
 
@@ -80,6 +81,6 @@ export function SignalActions({ signalId, canHide, hidden }: SignalActionsProps)
           <p className="text-sm text-fg-muted">{t('ai.hideUnsupported')}</p>
         )}
       </div>
-    </section>
+    </HelpCard>
   );
 }

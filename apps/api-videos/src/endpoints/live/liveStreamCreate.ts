@@ -1,15 +1,21 @@
+import { forManager } from './liveSession';
 import { AuthenticatedRoute, AppContext } from "../../base";
-import { Bool, Str } from "chanfana";
+import { Bool, Str } from "../../lib/chanfana-params";
 import { z } from "zod";
 import { LiveStream as BusinessLiveStream, ResponseError } from "../../lib/types";
 import { LiveStreamInput } from "../../lib/model/input";
 import { LiveStreamView } from "../../lib/model/view";
-import R2Repository from "../../lib/r2Repo";
-import { BunnyStreamClient as stream } from "../../lib/bunny/stream";
+import { NonVideoRepository } from "../../lib/r2Repo";
 import Queue, { MessageType } from "../../lib/queue";
 import { addAuthToSchema } from "../../lib/openapi-auth";
-import { requireSecret } from "../../lib/env-helpers";
+import { attachSession, type LiveStreamRecord, type StreamsEnv } from "../../lib/live/streams";
+import { uploadIdentity } from "../../lib/channelAccess";
+import { LiveRefusedError } from "../../lib/live/service";
+import { liveTierGate } from "./liveSession";
 import { logger } from '../../lib/logger';
+import { featureOff } from '../../lib/features/off';
+import { eventTagRefused } from '../../lib/live/events';
+import { PUBLIC_DISLIKES_COUNT } from "../../lib/reactions";
 
 export class LiveStreamCreate extends AuthenticatedRoute {
 	schema = addAuthToSchema({
@@ -50,6 +56,14 @@ export class LiveStreamCreate extends AuthenticatedRoute {
 					},
 				},
 			},
+			"402": {
+				description: "This month's live streaming hours are used (code live_hours_used)",
+				content: { "application/json": { schema: ResponseError } },
+			},
+			"403": {
+				description: "Live streaming is not in the channel owner's creator tier (code live_not_in_tier)",
+				content: { "application/json": { schema: ResponseError } },
+			},
 			"401": {
 				description: "Unauthorized - missing or invalid authentication token",
 				content: {
@@ -75,13 +89,25 @@ export class LiveStreamCreate extends AuthenticatedRoute {
 
 		const { channelId } = request.headers;
         const userId = this.getUserId(c);
-		const inputStream = request.body;
+		const { eventType, ...inputStream } = request.body;
+
+		// The channel owner's creator tier must include live (lib/live/tier-gate.ts), before anything is stored
+		const tier = await liveTierGate(c, { id: 'new', channelId, userId, sessionId: null }, 'create', userId);
+		if (tier instanceof Response) return tier;
 
 		// Create the business live stream object
+		// A channel member creates the stream for the channel: it belongs to the
+		// channel's owner and records the member in createdBy
+		// (docs/specs/CHANNEL-ROLES.md §7; channelIdMiddleware checked live.manage)
+		const { ownerId, uploadedBy: createdBy } = uploadIdentity(c, userId);
+		const tagRefused = await eventTagRefused(c, ownerId, eventType);
+		if (tagRefused) return tagRefused;
 		const liveStream = {
 			...inputStream,
+			...(eventType ? { eventType } : {}),
 			id: crypto.randomUUID(), // Generate a unique ID for the live stream
-			userId,
+			userId: ownerId,
+			...(createdBy ? { createdBy } : {}),
 			channelId,
 			dateCreated: new Date().toISOString(),
 			dateModified: new Date().toISOString(),
@@ -97,45 +123,34 @@ export class LiveStreamCreate extends AuthenticatedRoute {
 			comments: [],
 		};
 
-		// Generate stream key and RTMP URL for the live stream
-		const streamKey = crypto.randomUUID();
-		const rtmpUrl = `rtmp://ingest.bunny.net/live/${streamKey}`;
-		
-		liveStream.streamKey = streamKey;
-		liveStream.rtmpUrl = rtmpUrl;
-
-		// Create the live stream in Bunny Stream if possible
-		try {
-			const key = await requireSecret(c.env["bunny-stream-key"], 'bunny-stream-key');
-			if (key) {
-				const libraryIdStr = await requireSecret(c.env.bunny_stream_library_id, 'bunny_stream_library_id');
-				const libraryId = parseInt(libraryIdStr);
-				const bunnyStream = new stream(key).forEnv(c.env);
-				
-				// Create a video entry for the live stream
-				const videoId = await bunnyStream.createVideo(libraryId, {
-					title: liveStream.title,
-					collectionId: liveStream.channelId,
-				});
-				
-				liveStream.streamUrl = `https://iframe.mediadelivery.net/embed/${libraryId}/${videoId}`;
-			}
-		} catch (error) {
-			logger.error("Error creating Bunny stream:", error);
-			// Continue without Bunny integration - the stream will still work with basic functionality
-		}
-
-		// Save the live stream to the repository
-		const bucket = c.env.videos; // Using videos bucket for now, could be separate livestreams bucket
+		// Save, then assign a provider (round-robin / weighted / override, lib/live/*)
+		// and provision its first session. A refusal (no provider may take a
+		// stream: off, at capacity or over budget) removes the record again.
+		const bucket = c.env.videos;
 		type LiveStreamType = z.infer<typeof BusinessLiveStream>;
-		const repository = new R2Repository<LiveStreamType>(bucket);
-		await repository.putObject(`livestream:${liveStream.id}`, liveStream);
+		const repository = new NonVideoRepository<LiveStreamType>(bucket);
+		const isTest = c.req.header('x-live-test') === '1' && (c.env as { ENVIRONMENT?: string }).ENVIRONMENT !== 'production';
+		await repository.putObject(`livestream:${liveStream.id}`, { ...liveStream, ...(isTest ? { isTest: true } : {}) } as LiveStreamType);
+		let attached: Awaited<ReturnType<typeof attachSession>>;
+		try {
+			attached = await attachSession(c.env as unknown as StreamsEnv, { ...(liveStream as unknown as LiveStreamRecord), isTest }, Date.now(), tier);
+		} catch (error) {
+			await repository.deleteObject(`livestream:${liveStream.id}`).catch(() => undefined);
+			if (error instanceof LiveRefusedError) {
+				// No provider may take streams (off, unconfigured or over budget): live is hidden
+				if (error.code !== 'live_capacity') return featureOff(c, 'live');
+				return c.json({ success: false, code: error.code, error: 'Live streaming is at capacity right now. Try again in a few minutes.' }, 503);
+			}
+			logger.error('[Live] Provisioning the first session failed', { streamId: liveStream.id, error: error instanceof Error ? error.message : String(error) });
+			return c.json({ success: false, code: 'live_provider_error', error: 'The live service could not be reached. Try again.' }, 502);
+		}
+		Object.assign(liveStream, { provider: attached.session.provider, sessionId: attached.session.id, playbackUrl: attached.session.playback_url });
 
 		// Send queue message for live stream creation
 		const queue = new Queue(c.env.queue);
 		await queue.send(MessageType.LiveStreamCreate, { // Using dedicated LiveStreamCreate message type
 			liveStreamId: liveStream.id,
-			userId: userId,
+			userId: ownerId,
 			channelId: channelId,
 			timestamp: new Date().toISOString(),
 			title: liveStream.title,
@@ -145,8 +160,9 @@ export class LiveStreamCreate extends AuthenticatedRoute {
 		// Transform to view model for response
 		const streamView = {
 			...liveStream,
+			playbackUrl: await forManager(c, liveStream, true, attached.session.playback_url),
 			likesCount: liveStream.likes.length,
-			dislikesCount: liveStream.dislikes.length,
+			dislikesCount: PUBLIC_DISLIKES_COUNT,
 			commentsCount: liveStream.comments.length,
 		};
 

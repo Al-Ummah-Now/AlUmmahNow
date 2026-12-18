@@ -3,9 +3,24 @@
  * These types are shared between frontend and backend
  */
 
+import type { LiveEventType, LiveStreamKind } from './live-apps';
 import { Timestamps, SoftDelete, Moderation } from './common';
 import { SubtitleTrack } from './subtitle';
 import { VideoCategory } from './upload-defaults';
+import type { VideoFormat } from './video-format';
+import type { AudioPackageState, AudioTrack, AudioTrackView, DetectedAudioStream } from './audio-tracks';
+
+export interface VideoReciter {
+  name: string;
+  nameLocalized?: { en?: string; ar?: string };
+  riwayah?: string;
+}
+
+export interface VideoRecitationMetadata {
+  reciter: VideoReciter | null;
+  updatedAt: string;
+  updatedBy: string;
+}
 
 // Re-export VideoCategory for convenience
 export { VideoCategory };
@@ -35,7 +50,15 @@ export interface VideoObject extends Timestamps, SoftDelete, Moderation {
   description: string | null;
   descriptionLocalized?: Record<string, string>; // Multi-language descriptions
   thumbnailUrl: string;
+  thumbnailChoices?: string[];
+  selectedThumbnailChoice?: number;
+  /** Upload processing state; absent on older videos (treated as ready) */
+  uploadStatus?: 'initiated' | 'uploading' | 'processing' | 'ready' | 'failed' | 'deleted';
   thumbnailType?: 'auto' | 'custom'; // Type of thumbnail (auto-generated or custom)
+  /** How the stored image was chosen. Older records may not carry this information. */
+  thumbnailSource?: 'generated' | 'selected';
+  /** Receipt for a duplicate import's thumbnail attachment. */
+  importThumbnail?: { operationId: string; url: string };
   thumbnailSizes?: {
     hd?: string;    // 1280x720
     sd?: string;    // 640x360
@@ -48,6 +71,8 @@ export interface VideoObject extends Timestamps, SoftDelete, Moderation {
   channelId: string | null;
   channel: string;
   channelName: string;
+  /** The channel's name per language ('en', 'ar'); pages show their own language's (web lib/channel-name.ts) */
+  channelNameLocalized?: Record<string, string>;
   channelAvatarUrl: string;
   channelCoverUrl?: string; // Channel cover/banner image
 
@@ -56,7 +81,10 @@ export interface VideoObject extends Timestamps, SoftDelete, Moderation {
   width?: number;
   height?: number;
   availableResolutions?: string[];
-  format?: string;
+  /** Uploader / admin choice of Short or video; absent = detected (see video-format.ts). */
+  format?: VideoFormat;
+  /** Short by the shared rule; computed by the API (classifyVideoFormat), never stored */
+  isShort?: boolean;
   fileSize?: number;
 
   // Engagement metrics
@@ -67,16 +95,27 @@ export interface VideoObject extends Timestamps, SoftDelete, Moderation {
   sharesCount?: number;
   /** Per-video comment settings (Story 29.2): on | held (for review) | off */
   commentSettings?: VideoCommentSettings;
+  /** Signed-in 18+ only, and who set it (content-flags.ts) */
+  ageRestricted?: boolean;
+  ageRestrictedBy?: 'creator' | 'staff';
+  /** The video's own choice; absent: what its YouTube import recorded (isMadeForKids) */
+  madeForKids?: boolean;
 
-  // Status and visibility
+  // Status and visibility (video-visibility.ts: public | unlisted | private)
   isPublic?: boolean;
+  /** Not public, but open to anyone with the link (never listed, noindex) */
+  isUnlisted?: boolean;
   isLive?: boolean;
   isFeatured?: boolean;
   processingStatus?: VideoProcessingStatus;
+  /** Saved but not published (docs/specs/CREATOR-STUDIO.md §4.4.1) */
+  isDraft?: boolean;
 
   // SEO and categorization
   tags?: string[];
   category?: VideoCategory;
+  /** Who set `category` (see category-suggestion.ts); absent with a category = the uploader */
+  categorySource?: 'uploader' | 'ai' | 'admin';
   language?: string;
 
   // Chapter support
@@ -87,6 +126,16 @@ export interface VideoObject extends Timestamps, SoftDelete, Moderation {
   subtitles?: SubtitleTrack[];
   hasSubtitles?: boolean; // Quick check flag
   subtitleLanguages?: string[]; // Quick lookup: ['en', 'ar', 'ur']
+
+  // Recitation metadata is human supplied; verse text stays in the Quran Foundation path.
+  recitation?: VideoRecitationMetadata;
+
+  // Multiple audio tracks (wiki AUN-MULTI-AUDIO). Stored: every track and the package state.
+  // Public views (VideoView) replace `audioTracks` with only the tracks viewers can hear (AudioTrackView).
+  audioTracks?: AudioTrack[] | AudioTrackView[];
+  audioPackage?: AudioPackageState;
+  /** Audio streams found in the video's own file (the audio_probe job) */
+  audioDetected?: { streams: DetectedAudioStream[]; at: string; jobId?: string };
 
   // Timestamps
   dateCreated: string;
@@ -100,11 +149,46 @@ export interface VideoObject extends Timestamps, SoftDelete, Moderation {
   scheduledBy?: string;                 // User ID who scheduled
   scheduledAt?: string;                 // When it was scheduled
   publishedViaSchedule?: boolean;       // True if published via scheduler
+  /** Waiting for its premiere (wiki E17 §5.4): closed until it starts; nothing else on the video says so */
+  premiereHold?: PremiereHold;
+
+  /** Brought from YouTube by its creator (wiki AUN-YT-IMPORT): the watch page says "Originally published on YouTube" */
+  importedFrom?: import('./youtube-import').ImportedFrom | import('./import-sources').SourceImportedFrom;
+
+  /** Provenance stored on a Short extracted from one of the channel's videos (wiki AUN-SHORTS-EXTRACT). */
+  extractedFrom?: VideoExtractedFrom;
+  /** Public attribution resolved on read when the source video is linked and public or unlisted. */
+  sourceVideo?: VideoSourceAttribution;
 
   // Premiere fields (future enhancement)
   isPremiered?: boolean;
   premiereDate?: string;
   premiereCountdownStarted?: boolean;
+}
+
+/** Provenance stored on a Short extracted from a channel video (AUN-SHORTS-EXTRACT SE10). */
+export interface VideoExtractedFrom {
+  videoId: string;
+  startSec: number;
+  endSec: number;
+  includeSourceLink?: boolean;
+}
+
+/** Clean attribution exposed on public video reads when the source is open to viewers. */
+export interface VideoSourceAttribution {
+  id: string;
+  title: string;
+  startSec: number;
+  endSec: number;
+}
+
+/** Why a video waits: the premiere it will be shown in. */
+export interface PremiereHold {
+  streamId: string;
+  heldAt: string;
+  heldBy: string;
+  /** It was a draft: cancelling makes it one again, whatever was written meanwhile */
+  draft?: boolean;
 }
 
 export type ScheduledPublishStatus =
@@ -134,6 +218,8 @@ export interface VideoCreateRequest {
   tags?: string[];
   category?: VideoCategory;
   language?: string;
+  /** Short or video; 'auto' (or absent) detects it (see video-format.ts) */
+  format?: VideoFormat | 'auto';
 }
 
 export interface VideoUpdateRequest {
@@ -147,6 +233,10 @@ export interface VideoUpdateRequest {
   category?: VideoCategory;
   language?: string;
   commentSettings?: VideoCommentSettings;
+  ageRestricted?: boolean;
+  madeForKids?: boolean;
+  /** Short or video; 'auto' clears the choice so it is detected again */
+  format?: VideoFormat | 'auto';
 }
 
 /** Comments on a video: on, held for the owner's review, or off */
@@ -294,4 +384,8 @@ export interface LiveStream {
   scheduledStartTime?: Date;
   endedAt?: Date;
   duration?: number; // seconds
+  /** A live stream unless it says premiere (wiki E17) */
+  kind?: LiveStreamKind;
+  /** Event tag; null while event tags are off */
+  eventType?: LiveEventType | null;
 }

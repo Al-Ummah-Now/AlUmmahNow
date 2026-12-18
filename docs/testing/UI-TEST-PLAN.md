@@ -13,7 +13,7 @@ app, with the Playwright case IDs that cover it. Admin-web has its own plan
 | Browser/device projects | `chromium`, `firefox`, `webkit` (desktop), `Mobile Chrome` (Pixel 5), `Mobile Safari` (iPhone 12) — every spec in `e2e/*.spec.ts` runs in each |
 | Dedicated projects | `a11y` (axe on every page, `e2e/a11y/`), `visual` (screenshots, `e2e/visual/`) — Desktop Chrome only, excluded from the browser projects |
 | Users | `auth.setup.ts` provisions 3 users: **single** (profile + 1 channel), **multi** (profile + 2 channels), **none** (profile, no channel); **anon** = `ANONYMOUS_STATE`. Each describe pins its user with `test.use({ storageState })`. Locally: `E2E_REUSE_USERS_TIMESTAMP=1794007739628` reuses the existing QA users |
-| Data | Real QA data (server actions bypass `page.route`): public "QA Lecture" seed videos / "Al Ummah Now QA — Lectures" channel (read-only), per-user private seed videos (`ensureSeedVideos`, read-only), disposable videos/playlists/posts/sections/templates created and removed by the test that needs them |
+| Data | Real QA data (server actions bypass `page.route`): public "QA Video" seed videos / "Al Ummah Now QA — Videos" channel (read-only), per-user private seed videos (`ensureSeedVideos`, read-only), disposable videos/playlists/posts/sections/templates created and removed by the test that needs them |
 | Cleanup | Every write is reverted in `afterEach`/`afterAll`; global teardown (`cleanup-test-content.ts`) removes the E2E users' non-seed videos older than 30 min |
 | Consent | `e2e/fixtures.ts` pre-sets `aun_consent` (all optional categories off) except in the consent-banner spec |
 | CI | `.github/workflows/e2e-tests.yml`: auth setup → 5 projects × 3 shards, `a11y` + `visual` jobs, `update-visual-snapshots` (workflow_dispatch, `update_snapshots=true`), Lighthouse (non-blocking) |
@@ -54,7 +54,7 @@ spec runs in all five projects).
 | `/[locale]/profile/create` | anon, none | PROF-020…021, 03-profile, 10/11 profile-guard, A11Y-ALL profile-create-anon |
 | `/[locale]/profile/edit` | anon, none, single | PROF-030…040, A11Y-ALL profile-edit |
 | `/[locale]/history` | anon, none, single | HIST-001…005, A11Y-ALL history* |
-| `/[locale]/feed` | anon, none, multi | FEED-001…012, A11Y-ALL feed* |
+| `/[locale]/subscriptions` (feed; `/feed` redirects) | anon, none, multi | FEED-001…012, A11Y-ALL feed* |
 | `/[locale]/subscriptions` | anon, none, multi | SUBS-001…012, A11Y-ALL subscriptions* |
 | `/[locale]/analytics` | anon, none, single | ANA-001…030, A11Y-ALL analytics* |
 | `/[locale]/search` (search v2) | anon | 21-search-v2 (search v2 workstream) |

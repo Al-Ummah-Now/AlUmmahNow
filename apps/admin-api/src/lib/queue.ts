@@ -6,6 +6,10 @@ export { MessageType, QueueMessage };
 
 export type Message<T> = QueueMessage<T>;
 
+function messageTypeName(type: MessageType): string {
+  return typeof MessageType[type] === 'string' ? MessageType[type] : String(type);
+}
+
 export default class Queue {
   private queue: any;
 
@@ -16,7 +20,10 @@ export default class Queue {
   async send<T>(type: MessageType, payload: T) {
     try {
       if (!this.queue) {
-        logger.warn("Queue binding not provided, skipping send");
+        logger.warn("Queue binding not provided, skipping send", {
+          messageType: type,
+          messageTypeName: messageTypeName(type),
+        });
         return;
       }
       await this.queue.send({
@@ -27,20 +34,31 @@ export default class Queue {
       });
     }
     catch (error) {
-      logger.error("Error sending message to queue:", error);
+      logger.error("Error sending message to queue", {
+        messageType: type,
+        messageTypeName: messageTypeName(type),
+        error: error instanceof Error ? error.message : String(error),
+      });
     }
   }
 
   async sendMessage<T>(message: Message<T>) {
     try {
       if (!this.queue) {
-        logger.warn("Queue binding not provided, skipping send");
+        logger.warn("Queue binding not provided, skipping send", {
+          messageType: message.type,
+          messageTypeName: messageTypeName(message.type),
+        });
         return;
       }
       await this.queue.send(message);
     }
     catch (error) {
-      logger.error("Error sending message to queue:", error);
+      logger.error("Error sending message to queue", {
+        messageType: message.type,
+        messageTypeName: messageTypeName(message.type),
+        error: error instanceof Error ? error.message : String(error),
+      });
     }
   }
 }

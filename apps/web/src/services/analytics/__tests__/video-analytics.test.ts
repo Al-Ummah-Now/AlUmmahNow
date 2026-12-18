@@ -15,6 +15,7 @@
 
 import { VideoAnalytics, getVideoAnalytics, destroyVideoAnalytics, clearAllAnalytics } from '../video-analytics';
 import { VideoEventType, type AnalyticsEvent } from '../types';
+import { logger } from '@/lib/logger-client';
 
 // Consent: granted by default in this suite; the consent-gating tests flip it.
 const mockHasConsent = jest.fn(() => true);
@@ -151,14 +152,13 @@ describe('VideoAnalytics', () => {
       analytics.destroy();
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should include userId in events when provided', () => {
+    it('should omit userId from events for privacy even when provided', () => {
       const analytics = new VideoAnalytics('video-1', 'user-123');
       analytics.trackPlay();
 
       // Access private queue to verify event structure
       const queue = (analytics as any).eventQueue;
-      expect(queue[0].userId).toBe('user-123');
+      expect(queue[0].userId).toBeUndefined();
 
       analytics.destroy();
     });
@@ -357,12 +357,12 @@ describe('VideoAnalytics', () => {
   });
 
   describe('Unload Handling', () => {
-    it('should setup beforeunload handler', () => {
+    it('should flush on pagehide (never beforeunload)', () => {
       const addEventListener = jest.spyOn(window, 'addEventListener');
 
       const analytics = new VideoAnalytics('video-1');
 
-      expect(addEventListener).toHaveBeenCalledWith('beforeunload', expect.any(Function));
+      expect(addEventListener).toHaveBeenCalledWith('pagehide', expect.any(Function));
 
       analytics.destroy();
       addEventListener.mockRestore();
@@ -409,7 +409,7 @@ describe('VideoAnalytics', () => {
       const analytics = new VideoAnalytics('video-1');
       analytics.destroy();
 
-      expect(removeEventListener).toHaveBeenCalledWith('beforeunload', expect.any(Function));
+      expect(removeEventListener).toHaveBeenCalledWith('pagehide', expect.any(Function));
 
       removeEventListener.mockRestore();
     });
@@ -491,22 +491,20 @@ describe('VideoAnalytics', () => {
       analytics.destroy();
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should enable debug logging when explicitly configured', () => {
-      const consoleSpy = jest.spyOn(console, 'log').mockImplementation();
+    it('should enable debug logging when explicitly configured', () => {
+      const debugSpy = jest.spyOn(logger, 'debug').mockImplementation();
 
       const analytics = new VideoAnalytics('video-1', undefined, {
         enableDebugLogging: true
       });
       analytics.trackPlay();
 
-      expect(consoleSpy).toHaveBeenCalledWith(
-        '[VideoAnalytics]',
-        VideoEventType.PLAY,
-        expect.any(Object)
+      expect(debugSpy).toHaveBeenCalledWith(
+        `[VideoAnalytics] ${VideoEventType.PLAY}`,
+        expect.objectContaining({ eventType: VideoEventType.PLAY })
       );
 
-      consoleSpy.mockRestore();
+      debugSpy.mockRestore();
       analytics.destroy();
     });
   });
@@ -598,8 +596,7 @@ describe('VideoAnalytics', () => {
       analytics.destroy();
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should include correct event metadata', () => {
+    it('should include correct event metadata', () => {
       const analytics = new VideoAnalytics('video-1', 'user-1');
 
       analytics.trackSeek(5, 15);
@@ -608,7 +605,7 @@ describe('VideoAnalytics', () => {
       const event = queue[0];
 
       expect(event.videoId).toBe('video-1');
-      expect(event.userId).toBe('user-1');
+      expect(event.userId).toBeUndefined();
       expect(event.sessionId).toBeTruthy();
       expect(event.timestamp).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/);
       expect(typeof event.relativeTime).toBe('number');
@@ -977,9 +974,8 @@ describe('VideoAnalytics', () => {
       expect(quartilesFired.size).toBe(0);
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should log debug message when quartile already tracked', () => {
-      const consoleSpy = jest.spyOn(console, 'log').mockImplementation();
+    it('should log debug message when quartile already tracked', () => {
+      const debugSpy = jest.spyOn(logger, 'debug').mockImplementation();
 
       const analytics = new VideoAnalytics('video-1', undefined, {
         enableDebugLogging: true
@@ -988,11 +984,11 @@ describe('VideoAnalytics', () => {
       analytics.trackQuartile(25);
       analytics.trackQuartile(25);
 
-      expect(consoleSpy).toHaveBeenCalledWith(
+      expect(debugSpy).toHaveBeenCalledWith(
         '[VideoAnalytics] Quartile 25% already tracked, skipping'
       );
 
-      consoleSpy.mockRestore();
+      debugSpy.mockRestore();
       analytics.destroy();
     });
   });
@@ -1214,4 +1210,62 @@ describe('VideoAnalytics watch time (#235)', () => {
     analytics.destroy();
   });
 });
+});
+
+describe('VideoAnalytics retention and traffic', () => {
+  const sent = () => (global.fetch as jest.Mock).mock.calls.map(([, init]) => JSON.parse(init.body));
+  const events = () => sent().flatMap((b) => b.events);
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    global.fetch = jest.fn().mockResolvedValue({ ok: true }) as unknown as typeof fetch;
+  });
+  afterEach(() => jest.useRealTimers());
+
+  const context = { source: 'watch' as const, trafficSource: 'search' as const };
+
+  function played(a: VideoAnalytics, to = 21) {
+    for (let t = 0; t <= to; t++) a.trackRetention(t, 100, t * 1000);
+  }
+
+  it('reports retention buckets at the next flush', async () => {
+    const a = new VideoAnalytics('v1', undefined, { consentCheck: () => true });
+    played(a, 6);
+    a.destroy();
+    await Promise.resolve();
+    expect(events().find((e) => e.eventType === 'retention').data.buckets).toEqual([0, 1]);
+  });
+
+  it('flushes early with four new buckets, no more than once in 15 s', async () => {
+    const a = new VideoAnalytics('v1', undefined, { consentCheck: () => true });
+    played(a, 21);
+    await Promise.resolve();
+    expect(sent()).toHaveLength(1);
+    a.destroy();
+  });
+
+  it('sends nothing about retention without consent', async () => {
+    const a = new VideoAnalytics('v1', undefined, { consentCheck: () => false });
+    played(a, 21);
+    a.destroy();
+    await Promise.resolve();
+    expect(events().some((e) => e.eventType === 'retention')).toBe(false);
+  });
+
+  it('sends the traffic context with consent', async () => {
+    const a = new VideoAnalytics('v1', undefined, { consentCheck: () => true, context });
+    a.trackReady();
+    a.destroy();
+    await Promise.resolve();
+    expect(sent()[0].context).toMatchObject({ trafficSource: 'search' });
+  });
+
+  it('strips the traffic context without consent, and keeps the view', async () => {
+    const a = new VideoAnalytics('v1', undefined, { consentCheck: () => false, context: { ...context, referrerHost: 'a.org' } });
+    a.trackReady();
+    a.destroy();
+    await Promise.resolve();
+    expect(sent()[0].context).toEqual({ source: 'watch' });
+    expect(sent()[0].events[0].eventType).toBe('ready');
+  });
 });

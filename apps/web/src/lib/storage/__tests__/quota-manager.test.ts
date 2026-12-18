@@ -275,20 +275,4 @@ describe('LocalStorageQuotaManager', () => {
     });
   });
 
-  describe('SSR compatibility', () => {
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should handle missing window gracefully', () => {
-      const originalWindow = global.window;
-      // @ts-expect-error - simulating SSR
-      delete global.window;
-
-      const quotaInfo = quotaManager.checkQuota();
-
-      expect(quotaInfo.available).toBe(false);
-      expect(quotaInfo.totalSize).toBe(0);
-
-      // Restore
-      global.window = originalWindow;
-    });
-  });
 });

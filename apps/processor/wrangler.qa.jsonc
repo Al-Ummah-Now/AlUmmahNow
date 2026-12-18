@@ -1,6 +1,9 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "al-ummah-now-processor-qa",
+  // No public route: reached through service bindings, queues and crons only
+  "workers_dev": false,
+  "preview_urls": false,
   "main": "src/index.ts",
   "compatibility_date": "2024-09-01",
   "compatibility_flags": ["nodejs_compat"],
@@ -9,27 +12,27 @@
     {
       "binding": "REPORTS_DB",
       "database_name": "al-ummah-now-reports-qa",
-      "database_id": "eed66c4a-af26-4e07-9f9a-36f1e4ada555"
+      "database_id": "b00c1a91-4351-48ff-b9f0-2dc75a7928bc"
     },
     {
       // Notification center + library indexes (Epic 29). Processor owns the migrations:
       // npx wrangler d1 migrations apply al-ummah-now-notifications-qa --remote --config wrangler.qa.jsonc
       "binding": "NOTIFICATIONS_DB",
       "database_name": "al-ummah-now-notifications-qa",
-      "database_id": "61a2966a-66c2-4ae2-a98f-6e2e8cf6b880",
+      "database_id": "de4e655b-2a4d-4d27-aa99-7161a357ed92",
       "migrations_dir": "migrations-notifications"
     },
     {
       // Search index shared with api-videos (schema owned by apps/api-videos/migrations/search)
       "binding": "SEARCH_DB",
       "database_name": "al-ummah-now-search-qa",
-      "database_id": "0282bac3-5b70-4343-a991-937c732d981a"
+      "database_id": "170ebcdf-7304-4495-be30-4900b66d2892"
     }
   ],
 
   // Daily notification retention sweep (90 days)
   "triggers": {
-    "crons": ["41 3 * * *"]
+    "crons": ["41 3 * * *", "17 * * * *"]
   },
 
   "r2_buckets": [
@@ -37,15 +40,36 @@
       "binding": "MESSAGES_BUCKET",
       "bucket_name": "al-ummah-now-messages-qa"
     },
+    // Analytics lake (wiki AUN-ANALYTICS-LAKE): raw analytics events, gzip NDJSON (src/lake)
+    {
+      "binding": "ANALYTICS_LAKE",
+      "bucket_name": "al-ummah-now-analytics-lake-qa"
+    },
     {
       "binding": "community_posts",
       "bucket_name": "community-posts-qa"
+    },
+    {
+      // AI category suggestions (src/categorize): read video text, write `category`
+      "binding": "videos",
+      "bucket_name": "videos-qa"
+    },
+    {
+      "binding": "subtitles",
+      "bucket_name": "subtitles-qa"
+    },
+    {
+      // Pre-publication review (never runs on QA; bound so the config matches production)
+      "binding": "REVIEW_MEDIA",
+      "bucket_name": "al-ummah-now-media-private-qa"
     }
   ],
+  "services": [{ "binding": "VIDEOS", "service": "videos-qa" }],
 
   "queues": {
     // Epic 9.4: the processor enqueues PushDispatch messages to its own queue
-    "producers": [{ "queue": "al-ummah-now-videos-qa", "binding": "MESSAGE_QUEUE" }, { "queue": "al-ummah-now-dlq-qa", "binding": "DLQ" }],
+    // JOBS_QUEUE: the jobs dashboard (docs/admin/JOBS-DASHBOARD.md), consumed by admin-api
+    "producers": [{ "queue": "al-ummah-now-jobs-qa", "binding": "JOBS_QUEUE" }, { "queue": "al-ummah-now-videos-qa", "binding": "MESSAGE_QUEUE" }, { "queue": "al-ummah-now-dlq-qa", "binding": "DLQ" }, { "queue": "al-ummah-now-review-alerts-qa", "binding": "REVIEW_ALERTS_QUEUE" }],
     "consumers": [
       {
         "queue": "al-ummah-now-videos-qa",
@@ -62,9 +86,25 @@
         "dead_letter_queue": "al-ummah-now-dlq-qa"
       },
       {
+        // Review alerts for the Admin app (#1265): one message per batch, sent within 1 s.
+        // Escalations are delayed messages to the same queue. Review runs in production only.
+        "queue": "al-ummah-now-review-alerts-qa",
+        "max_batch_size": 1,
+        "max_batch_timeout": 1,
+        "max_retries": 3,
+        "dead_letter_queue": "al-ummah-now-dlq-qa"
+      },
+      {
         // Dead letters: logged as an alert and stored in NOTIFICATIONS_DB.dead_letters
         // (src/dlq). No dead_letter_queue of its own: a DLQ for the DLQ would loop.
         "queue": "al-ummah-now-dlq-qa",
+        "max_batch_size": 10,
+        "max_batch_timeout": 30,
+        "max_retries": 10
+      },
+      {
+        // Media jobs whose end apps/media could not report (src/dlq): stored, flagged and shown on the jobs dashboard
+        "queue": "al-ummah-now-transcode-dlq-qa",
         "max_batch_size": 10,
         "max_batch_timeout": 30,
         "max_retries": 10
@@ -73,11 +113,28 @@
   },
 
   "vars": {
+
+    // Pre-publication video review (wiki AUN-VIDEO-REVIEW): production only, never QA
+
+    "VIDEO_REVIEW_ALLOWED": "false",
+    // Error reports to the admin Errors page (docs/features/error-reporting.md)
+    "ERRORS_INGEST_URL": "https://admin.api.qa.alummahnow.net/internal/errors",
     "ENVIRONMENT": "qa",
-    "LOG_LEVEL": "debug",
+    // Archive only client analytics to R2 (apps/processor/src/types.ts MESSAGE_ARCHIVE)
+    "MESSAGE_ARCHIVE": "client-analytics",
+    // Logging policy (docs/operations/logging.md): warn on production, stage and QA (only warnings, errors, slow requests); debug locally
+    "LOG_LEVEL": "warn",
     "WEBSOCKET_URL": "https://realtime.qa.alummahnow.net",
-    "AI_MODERATION_ENABLED": "true",
-    "AI_MODERATION_DAILY_NEURON_CAP": "10000"
+    "CMS_INTERNAL_URL": "https://cms.qa.alummahnow.net",
+    "SITE_ORIGIN": "https://videos.qa.alummahnow.net",
+    // Owner 2026-11-13 (VR13, #1242): AI moderation is production-only; never on QA
+    "AI_MODERATION_ENABLED": "false",
+    "AI_CATEGORIZE_ENABLED": "true",
+    // Release E2E: [e2e-category:<value>] in a title is answered without a model call. Never in production.
+    "CATEGORY_AI_TEST_HOOK": "true",
+    // Quran Foundation Content Sync (AUN-CAPTIONS): production QF hosts in every env
+    "QF_OAUTH_HOST": "https://oauth2.quran.foundation",
+    "QF_API_HOST": "https://apis.quran.foundation"
   },
 
   // Workers AI (Epic 28 moderation)
@@ -86,20 +143,44 @@
   "secrets_store_secrets": [
     {
       "binding": "INTERNAL_API_KEY",
-      "store_id": "f8eddc9944d041919ed8dc7d08d32308",
+      "store_id": "985716794e4f441c9fea0474e9601aa1",
       "secret_name": "internal-api-key-qa"
-    }
+    },
+    {
+      // Quran Foundation Content API (AUN-CAPTIONS Content Sync): the production client in every env (owner 2026-11-13)
+      "binding": "QF_CLIENT_ID",
+      "store_id": "985716794e4f441c9fea0474e9601aa1",
+      "secret_name": "quran-foundation-prod-client-id"
+    },
+    {
+      "binding": "QF_CLIENT_SECRET",
+      "store_id": "985716794e4f441c9fea0474e9601aa1",
+      "secret_name": "quran-foundation-prod-client-secret"
+    },
+    // Push senders (#414, src/push/senders): a placeholder value keeps that provider log-only
+    { "binding": "APNS_KEY_P8", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "apns-key-p8-qa" },
+    { "binding": "APNS_KEY_ID", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "apns-key-id-qa" },
+    { "binding": "APPLE_TEAM_ID", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "apple-team-id-qa" },
+    { "binding": "APNS_BUNDLE_IDS", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "apns-bundle-ids-qa" },
+    { "binding": "FCM_SERVICE_ACCOUNT", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "fcm-service-account-qa" },
+    { "binding": "FCM_PROJECT_ID", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "fcm-project-id-qa" },
+    { "binding": "WNS_PACKAGE_SID", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "wns-package-sid-qa" },
+    { "binding": "WNS_CLIENT_SECRET", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "wns-client-secret-qa" },
+    { "binding": "VAPID_PUBLIC_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "vapid-public-key-qa" },
+    { "binding": "VAPID_PRIVATE_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "vapid-private-key-qa" }
   ],
 
   "observability": {
 
     "enabled": true,
 
-    // Workers Logs bills per line: log 10% of invocations (sampling drops errors too)
+    // Workers Logs bills per line (docs/operations/logging.md): keep every invocation
+    // (head sampling would drop errors too), no automatic per-invocation log, and
+    // LOG_LEVEL warn below, so only warnings, errors and slow requests are written
 
-    "head_sampling_rate": 0.1,
+    "head_sampling_rate": 1,
 
-    "logs": { "enabled": true, "head_sampling_rate": 0.1 }
+    "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": false }
 
   },
 

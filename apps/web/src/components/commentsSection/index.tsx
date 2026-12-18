@@ -1,18 +1,29 @@
 'use client';
+import { formatNumber } from '@al-ummah/shared-types';
+import { ListFilter } from 'lucide-react';
+import { ThemedSelect } from '@/components/ui/ThemedSelect';
 import { logger } from '@/lib/logger-client';
 import React, { useId, useState } from "react";
-import Link from "next/link";
 import CommentLTR, { CommentProps } from "@/components/comment";
+import { userProfilePath } from "@/lib/user-url";
 import CommentRTL from "@/components/comment/rtl";
 import ReportContentButton from "@/components/moderation/ReportContentButton";
+import { BlockAuthorButton } from "@/components/viewer-blocks/BlockAuthorButton";
+import { useViewerBlocks } from "@/components/viewer-blocks/ViewerBlocksProvider";
 import { Comments } from "@/interfaces";
-import { useRealTimeComments, CommentReaction, CommentSort, AddCommentResult } from "@/hooks/useRealTimeComments";
+import { useRealTimeComments, CommentSort, AddCommentResult } from "@/hooks/useRealTimeComments";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useProfile } from "@/hooks/useProfile";
 import { useLanguage } from "@/hooks/useLanguage";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useMultiAccount } from "@/hooks/useMultiAccount";
 import { User } from "@/interfaces";
+import { formatRelativeTime } from '@/lib/format/videoMeta';
+import { userDisplayName } from '@/lib/display-name';
+import { ComposerAvatar } from '@/components/comments-shared/ComposerAvatar';
+import { channelLabel } from '@/lib/channel-name';
+import { SignInToComment } from '@/components/comments-shared/SignInToComment';
 
 export interface CommentsSectionProps {
   videoId: string;
@@ -31,25 +42,31 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({
   user
 }) => {
   const { t, lang, isRTL } = useLanguage();
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const { profile } = useProfile(user || null);
   const { user: account } = useMultiAccount();
   const [newCommentText, setNewCommentText] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [actionError, setActionError] = useState(false);
+  // Bot protection: the check failed, or too many comments in a minute
+  const [botNotice, setBotNotice] = useState<'human_check' | 'rate_limited' | null>(null);
   const [heldNotice, setHeldNotice] = useState(false);
   const [replyingTo, setReplyingTo] = useState<string | null>(null);
   const [replyText, setReplyText] = useState("");
   const [replySubmitting, setReplySubmitting] = useState(false);
-  const sortId = useId();
   const composerId = useId();
 
   const Comment = isRTL ? CommentRTL : CommentLTR;
 
-  // Comments, likes and dislikes are made by the active channel
+  // With a channel active, comments and likes are that channel's; without one
+  // the member comments and likes as themselves (profile name and avatar, #1151)
   const activeChannel = account?.channel || null;
   const channelId = activeChannel?.id || '';
-  const canInteract = !!user && !!channelId;
+  const canInteract = !!user;
   const isVideoOwner = !!user && !!videoOwnerId && videoOwnerId === user.id;
+  // Comments by a channel or a person the viewer blocked are not shown (wiki AUN-VIEWER-BLOCKS)
+  const { isBlocked } = useViewerBlocks();
+  const shown = (comment: Comments) => (!!user && comment.userId === user.id) || !isBlocked({ channelId: comment.author?.channelId, userId: comment.userId });
 
   const {
     comments,
@@ -62,7 +79,7 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({
     updateComment,
     deleteComment,
     approveComment,
-    toggleReaction,
+    toggleLike,
     toggleReplies,
     loadMoreReplies,
     loadMore,
@@ -71,7 +88,8 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({
     isLoadingMore,
     loadError,
     isConnected,
-    commentsCount
+    commentsCount,
+    humanChecking,
   } = useRealTimeComments({
     videoId,
     channelId,
@@ -83,21 +101,32 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({
   const reportResult = (result: AddCommentResult) => {
     if (result.ok) {
       setHeldNotice(result.held);
+      setBotNotice(null);
       return true;
+    }
+    if (result.error === 'human_check' || result.error === 'rate_limited') {
+      setBotNotice(result.error);
+      return false;
     }
     setActionError(result.error !== 'comments_disabled');
     return false;
   };
 
-  const handleReaction = async (commentId: string, reaction: CommentReaction) => {
+  const handleLike = async (commentId: string) => {
     if (!canInteract) return;
     setActionError(false);
-    const ok = await toggleReaction(commentId, reaction);
+    const ok = await toggleLike(commentId);
     if (!ok) setActionError(true);
   };
 
   const handleDelete = async (commentId: string) => {
-    if (!window.confirm(t.comments.confirmDelete)) return;
+    const confirmed = await confirm({
+      title: t.confirmDialog.deleteCommentTitle,
+      description: t.confirmDialog.deleteCommentBody,
+      confirmLabel: t.common.delete,
+      testId: 'comment-delete-dialog',
+    });
+    if (!confirmed) return;
     setActionError(false);
     const ok = await deleteComment(commentId);
     if (!ok) setActionError(true);
@@ -119,8 +148,9 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({
   // Map the API comment (with its own author) to the presentational props
   const toCommentProps = (comment: Comments, isReply: boolean): CommentProps => {
     const isOwnComment = !!user && comment.userId === user.id;
-    const authorName = comment.author?.displayName
-      || (isOwnComment ? (activeChannel?.name || profile?.displayName || '') : '')
+    // The page language's name when the author has one (#1610: a channel's English name showed on /ar)
+    const authorName = channelLabel({ channelName: comment.author?.displayName, channelNameLocalized: comment.author?.displayNameLocalized }, lang)
+      || (isOwnComment ? (channelLabel({ channelName: activeChannel?.name, channelNameLocalized: (activeChannel as { nameLocalized?: Record<string, string> } | null)?.nameLocalized }, lang) || userDisplayName(profile, lang)) : '')
       || t.comments.unknownAuthor;
     const authorAvatar = comment.author?.avatarUrl
       || (isOwnComment ? (activeChannel?.avatarUrl || profile?.avatarUrl) : undefined)
@@ -128,20 +158,19 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({
 
     return {
       author: authorName,
+      // The only way to a user's profile: their name on a comment they posted as themselves
+      authorHref: comment.author?.handle && !comment.author.channelId ? userProfilePath(lang, comment.author.handle) : undefined,
       text: comment.text,
-      time: new Date(comment.dateCreated).toLocaleDateString(lang === 'ar' ? 'ar' : 'en'),
+      time: formatRelativeTime(comment.dateCreated, lang),
       avatar: authorAvatar,
       isEdited: comment.isEdited,
       isHeld: comment.isHeld,
       isReply,
       videoId,
       likesCount: comment.likesCount ?? 0,
-      dislikesCount: comment.dislikesCount ?? 0,
       isLiked: comment.isLiked,
-      isDisliked: comment.isDisliked,
       canReact: canInteract && !comment.isHeld,
-      onLike: () => handleReaction(comment.id, 'like'),
-      onDislike: () => handleReaction(comment.id, 'dislike'),
+      onLike: () => handleLike(comment.id),
       onDelete: isOwnComment || isVideoOwner ? () => handleDelete(comment.id) : undefined,
       onEdit: isOwnComment ? (text) => handleEdit(comment.id, text) : undefined,
       onReply: !isReply && canInteract && !commentsOff && !comment.isHeld
@@ -149,7 +178,11 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({
         : undefined,
       onApprove: isVideoOwner && comment.isHeld ? () => handleApprove(comment.id) : undefined,
       actions: !isOwnComment ? (
-        <ReportContentButton contentType="comment" contentId={comment.id} contentTitle={comment.text.slice(0, 80)} compact />
+        <>
+          <ReportContentButton contentType="comment" contentId={comment.id} contentTitle={comment.text} compact />
+          {/* Posted as a channel: block the channel; as themselves: block the person */}
+          <BlockAuthorButton target={comment.author?.channelId ? { kind: 'channel', id: comment.author.channelId, name: authorName } : { kind: 'user', id: comment.userId, name: authorName }} />
+        </>
       ) : undefined,
     };
   };
@@ -188,7 +221,13 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({
     }
   };
 
-  const composerAvatar = activeChannel?.avatarUrl || profile?.avatarUrl || DEFAULT_AVATAR;
+  // No picture: the avatar shows the identity's first letter (ComposerAvatar)
+  // A channel without a logo shows its letter, never the member's photo (that would name the wrong identity)
+  const composerAvatar = activeChannel ? activeChannel.avatarUrl : profile?.avatarUrl;
+  // Who the comment will be posted as: the active channel, or the member themselves
+  // (their own email only as the last resort: only they see it, as the avatar's accessible name)
+  // The channel's name in the page's language, as the account menu shows it
+  const composerName = activeChannel?.nameLocalized?.[lang]?.trim() || activeChannel?.name?.trim() || userDisplayName(profile, lang, user?.email);
 
   const renderThread = (comment: Comments) => {
     const thread = replies[comment.id];
@@ -204,12 +243,12 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({
             className="mt-2 text-sm font-medium text-blue-600 dark:text-blue-400 hover:underline"
             data-testid="comment-replies-toggle"
           >
-            {thread?.open ? t.comments.hideReplies : t.comments.showReplies.replace('{count}', String(Math.max(count, thread?.items.length ?? 0)))}
+            {thread?.open ? t.comments.hideReplies : t.comments.showReplies.replace('{count}', formatNumber(lang, Math.max(count, thread?.items.length ?? 0)))}
           </button>
         )}
         {thread?.open && (
           <div className="mt-3 space-y-3 border-s-2 border-gray-200 dark:border-gray-700 ps-4" data-testid="comment-replies">
-            {thread.items.map((reply) => (
+            {thread.items.filter(shown).map((reply) => (
               <Comment key={reply.id} {...toCommentProps(reply, true)} />
             ))}
             {thread.loading && <p className="text-sm text-gray-500 dark:text-gray-400" role="status">{t.comments.loading}</p>}
@@ -248,26 +287,23 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({
 
   return (
     <div className="space-y-6" dir={isRTL ? 'rtl' : 'ltr'} data-testid="comments-section">
+      {confirmDialog}
       {/* Header: count, sort, connection status */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-bold" data-testid="comments-count">
-          {t.comments.commentsCount.replace('{count}', commentsCount.toString())}
+          {t.comments.commentsCount.replace('{count}', formatNumber(lang, commentsCount))}
         </h2>
         <div className="flex items-center gap-3">
           {!commentsOff && (
-            <div className="flex items-center gap-2 text-sm">
-              <label htmlFor={sortId} className="text-gray-600 dark:text-gray-400">{t.comments.sortBy}</label>
-              <select
-                id={sortId}
-                value={sort}
-                onChange={(e) => setSort(e.target.value as CommentSort)}
-                className="rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-2 py-1 text-sm"
-                data-testid="comments-sort"
-              >
-                <option value="top">{t.comments.sortTop}</option>
-                <option value="newest">{t.comments.sortNewest}</option>
-              </select>
-            </div>
+            <ThemedSelect
+              label={t.comments.sortBy}
+              value={sort}
+              onChange={(v) => setSort(v as CommentSort)}
+              options={[{ value: 'top', label: t.comments.sortTop }, { value: 'newest', label: t.comments.sortNewest }]}
+              icon={<ListFilter aria-hidden="true" />}
+              dir={isRTL ? 'rtl' : 'ltr'}
+              testId="comments-sort"
+            />
           )}
           {/* Connection status - only show in development */}
           {process.env.NODE_ENV === 'development' && (
@@ -291,12 +327,8 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({
             <p className="text-sm text-gray-600 dark:text-gray-400" data-testid="comments-held-info">{t.comments.heldForReviewInfo}</p>
           )}
           <div className="flex items-start gap-3">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={composerAvatar}
-              alt={t.comments.yourAvatar}
-              className="w-8 h-8 rounded-full"
-            />
+            {/* The identity you act as (header Acting as menu): its avatar only, named for screen readers */}
+            <ComposerAvatar src={composerAvatar} name={composerName} as={activeChannel ? 'channel' : 'member'} />
             <div className="flex-1">
               <label htmlFor={composerId} className="sr-only">{t.comments.addComment}</label>
               <Textarea
@@ -329,32 +361,20 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({
             </Button>
           </div>
         </div>
-      ) : user ? (
-        // Signed in but no channel: comments and reactions are posted as a channel
-        <div className="p-4 border rounded-lg bg-gray-50 dark:bg-gray-800 text-center">
-          <p className="text-gray-600 dark:text-gray-400 mb-3">
-            {t.errors.channelRequired}
-          </p>
-          <Link href={`/${lang}/profile`}>
-            <Button size="sm">{t.navigation.createChannel}</Button>
-          </Link>
-        </div>
       ) : (
-        <div className="p-4 border rounded-lg bg-gray-50 dark:bg-gray-800 text-center">
-          <p className="text-gray-600 dark:text-gray-400 mb-3">
-            {t.comments.signInToComment}
-          </p>
-          <Button
-            size="sm"
-            onClick={() => window.location.href = `/${lang}/login?redirect=${encodeURIComponent(window.location.pathname)}`}
-          >
-            {t.comments.signIn}
-          </Button>
-        </div>
+        <SignInToComment />
       )}
 
       {heldNotice && (
-        <p className="text-sm text-amber-800 dark:text-amber-200" role="status" data-testid="comment-held-notice">{t.comments.heldNotice}</p>
+        <p className="text-sm text-brand-ink dark:text-brand-ink" role="status" data-testid="comment-held-notice">{t.comments.heldNotice}</p>
+      )}
+      {humanChecking && (
+        <p className="text-sm text-muted-foreground" role="status" data-testid="comment-human-check">{t.humanCheck.checking}</p>
+      )}
+      {botNotice && (
+        <p className="text-sm text-destructive" role="alert" data-testid="comment-bot-notice">
+          {botNotice === 'rate_limited' ? t.humanCheck.rateLimited : t.humanCheck.failed}
+        </p>
       )}
       {actionError && (
         <p className="text-sm text-red-600 dark:text-red-400" role="alert">{t.comments.actionFailed}</p>
@@ -372,7 +392,7 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({
               {t.comments.noComments}
             </p>
           ) : (
-            comments.map((comment) => (
+            comments.filter(shown).map((comment) => (
               <Comment key={comment.id} {...toCommentProps(comment, false)}>
                 {renderThread(comment)}
               </Comment>

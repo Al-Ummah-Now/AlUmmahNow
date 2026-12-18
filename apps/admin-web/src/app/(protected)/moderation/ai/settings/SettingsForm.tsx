@@ -2,15 +2,17 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { LLAMA_GUARD_CATEGORIES, MODERATION_EXTENSION_CATEGORIES, AI_HIDEABLE_CATEGORIES, type ModerationCategoryPolicy } from '@al-ummah/shared-types';
+import { AI_DAILY_NEURON_CAP_RANGE, DEFAULT_MODERATION_DAILY_NEURON_CAP, DEFAULT_LIVE_CHAT_SHARE, parseDigits, type ModerationCategoryPolicy } from '@al-ummah/shared-types';
 import { updateAiConfig } from '@/lib/api/admin';
 import type { AiConfigView } from '@/lib/api/types';
 import { useLanguage } from '@/i18n/I18nProvider';
-import { translateDynamic } from '@/i18n/translate';
 import { ErrorAlert, cardClass, fieldClass, primaryButtonClass } from '@/components/ui';
 import { logger } from '@/lib/logger-client';
+import { NumberField } from '@/components/forms/NumberField';
+import { PolicyGroups } from './PolicyGroups';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 
-const CATEGORIES = [...Object.keys(LLAMA_GUARD_CATEGORIES), ...MODERATION_EXTENSION_CATEGORIES];
+import { HelpCard } from '@/components/help/HelpCard';
 type Policy = Partial<ModerationCategoryPolicy>;
 
 export function SettingsForm({ initial }: { initial: AiConfigView }) {
@@ -19,6 +21,7 @@ export function SettingsForm({ initial }: { initial: AiConfigView }) {
   const readOnly = !initial.canEdit;
   const [enabled, setEnabled] = useState(initial.enabled);
   const [cap, setCap] = useState(String(initial.dailyNeuronCap ?? ''));
+  const [share, setShare] = useState(String(Math.round((initial.liveChatShare ?? DEFAULT_LIVE_CHAT_SHARE) * 100)));
   const [extensions, setExtensions] = useState(initial.extensionsEnabled);
   const [policies, setPolicies] = useState<Record<string, Policy>>(initial.policies as Record<string, Policy>);
   const [changed, setChanged] = useState<Record<string, Policy>>({});
@@ -26,9 +29,18 @@ export function SettingsForm({ initial }: { initial: AiConfigView }) {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
-  const setPolicy = (category: string, patch: Policy) => {
-    setPolicies((p) => ({ ...p, [category]: { ...p[category], ...patch } }));
-    setChanged((c) => ({ ...c, [category]: { ...c[category], ...patch } }));
+  // One or more categories at once (a row, or a group's bulk setter)
+  const setPolicy = (patches: Record<string, Policy>) => {
+    setPolicies((p) => {
+      const next = { ...p };
+      for (const [category, patch] of Object.entries(patches)) next[category] = { ...p[category], ...patch };
+      return next;
+    });
+    setChanged((c) => {
+      const next = { ...c };
+      for (const [category, patch] of Object.entries(patches)) next[category] = { ...c[category], ...patch };
+      return next;
+    });
     setSaved(false);
   };
 
@@ -36,12 +48,14 @@ export function SettingsForm({ initial }: { initial: AiConfigView }) {
     setBusy(true);
     setError(null);
     setSaved(false);
-    const capNumber = Number(cap);
+    const capNumber = Number(parseDigits(cap));
+    const shareNumber = Number(parseDigits(share));
     try {
       const result = await updateAiConfig({
         enabled,
         extensionsEnabled: extensions,
         ...(cap !== '' && Number.isFinite(capNumber) ? { dailyNeuronCap: Math.round(capNumber) } : {}),
+        ...(share !== '' && Number.isFinite(shareNumber) ? { liveChatShare: Math.round(shareNumber) / 100 } : {}),
         ...(Object.keys(changed).length ? { policies: changed } : {}),
       });
       if (!result.ok) {
@@ -75,64 +89,27 @@ export function SettingsForm({ initial }: { initial: AiConfigView }) {
       {readOnly && <p className="text-fg-muted" data-testid="ai-config-readonly">{t('ai.readOnly')}</p>}
       {error && <ErrorAlert testId="ai-config-save-error">{error}</ErrorAlert>}
 
-      <section className={`${cardClass} space-y-4`}>
+      <HelpCard help="moderation.ai-caps" id={settingAnchorId('ai-moderation-caps')} className={`${cardClass} ${SETTING_SECTION_CLASS} space-y-4`}>
         {toggle('ai-enabled-toggle', t('ai.killSwitch'), t('ai.killSwitchHint'), enabled, setEnabled)}
         {toggle('ai-extensions-toggle', t('ai.extensions'), t('ai.extensionsHint'), extensions, setExtensions)}
         <label className="block">
           <span className="block font-medium text-fg">{t('ai.dailyCap')}</span>
-          <input type="number" min={0} max={10000000} step={1000} value={cap} disabled={readOnly} onChange={(e) => { setCap(e.target.value); setSaved(false); }} className={`${fieldClass} mt-1 w-48`} dir="ltr" data-testid="ai-cap" />
+          <NumberField min={AI_DAILY_NEURON_CAP_RANGE.min} max={AI_DAILY_NEURON_CAP_RANGE.max} step={1000} value={cap} disabled={readOnly} onChange={(e) => { setCap(e.target.value); setSaved(false); }} className={`${fieldClass} mt-1 w-48`} dir="ltr" data-testid="ai-cap" />
           <span className="block text-sm text-fg-muted mt-1">{t('ai.dailyCapHint')}</span>
+          <span className="block text-sm text-fg-muted mt-1" data-testid="ai-cap-range">{t('ai.dailyCapRange', { min: AI_DAILY_NEURON_CAP_RANGE.min, max: AI_DAILY_NEURON_CAP_RANGE.max, default: DEFAULT_MODERATION_DAILY_NEURON_CAP })}</span>
         </label>
-      </section>
+        <label className="block">
+          <span className="block font-medium text-fg">{t('ai.liveChatShare')}</span>
+          <NumberField min={0} max={100} step={5} value={share} disabled={readOnly} onChange={(e) => { setShare(e.target.value); setSaved(false); }} className={`${fieldClass} mt-1 w-48`} dir="ltr" data-testid="ai-live-chat-share" />
+          <span className="block text-sm text-fg-muted mt-1">{t('ai.liveChatShareHint')}</span>
+        </label>
+        <RelatedSettings settingId="ai-moderation-caps" />
+      </HelpCard>
 
-      <section className={cardClass}>
-        <h2 className="font-semibold text-fg mb-1">{t('ai.policiesTitle')}</h2>
-        <p className="text-sm text-fg-muted mb-4">{t('ai.enforceWarning')}</p>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr>
-                <th scope="col" className="text-start py-2 pe-4 text-fg-muted">{t('ai.colCategory')}</th>
-                <th scope="col" className="text-start py-2 pe-4 text-fg-muted">{t('ai.colEnabled')}</th>
-                <th scope="col" className="text-start py-2 pe-4 text-fg-muted">{t('ai.colMode')}</th>
-                <th scope="col" className="text-start py-2 pe-4 text-fg-muted">{t('ai.colThreshold')}</th>
-                <th scope="col" className="text-start py-2 text-fg-muted">{t('ai.colAction')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {CATEGORIES.map((category) => {
-                const p = policies[category] ?? {};
-                const canHide = (AI_HIDEABLE_CATEGORIES as readonly string[]).includes(category);
-                const label = translateDynamic(t, 'aiCategory', category);
-                return (
-                  <tr key={category} data-testid="ai-policy-row" data-category={category}>
-                    <td className="py-2 pe-4 text-fg">{label}</td>
-                    <td className="py-2 pe-4">
-                      <input type="checkbox" aria-label={`${label}: ${t('ai.colEnabled')}`} checked={p.enabled ?? category !== 'religious_authenticity'} disabled={readOnly} onChange={(e) => setPolicy(category, { enabled: e.target.checked })} />
-                    </td>
-                    <td className="py-2 pe-4">
-                      <select aria-label={`${label}: ${t('ai.colMode')}`} value={p.mode ?? 'shadow'} disabled={readOnly} onChange={(e) => setPolicy(category, { mode: e.target.value as 'shadow' | 'enforce' })} className={fieldClass}>
-                        <option value="shadow">{t('aiMode.shadow')}</option>
-                        <option value="enforce">{t('aiMode.enforce')}</option>
-                      </select>
-                    </td>
-                    <td className="py-2 pe-4">
-                      <input type="number" aria-label={`${label}: ${t('ai.colThreshold')}`} min={0} max={1} step={0.05} value={p.threshold ?? ''} placeholder="—" disabled={readOnly} onChange={(e) => setPolicy(category, { threshold: Number(e.target.value) })} className={`${fieldClass} w-24`} dir="ltr" />
-                    </td>
-                    <td className="py-2">
-                      <select aria-label={`${label}: ${t('ai.colAction')}`} value={p.action ?? (canHide ? 'hide' : 'flag')} disabled={readOnly} onChange={(e) => setPolicy(category, { action: e.target.value as 'none' | 'flag' | 'hide' })} className={fieldClass}>
-                        <option value="none">{t('aiAction.none')}</option>
-                        <option value="flag">{t('aiAction.flag')}</option>
-                        {canHide && <option value="hide">{t('aiAction.hide')}</option>}
-                      </select>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <HelpCard help="moderation.ai-policies" id={settingAnchorId('ai-moderation-policies')} className={`relative ${cardClass} ${SETTING_SECTION_CLASS}`}>
+        <PolicyGroups policies={policies} readOnly={readOnly} onChange={setPolicy} />
+        <RelatedSettings settingId="ai-moderation-policies" />
+      </HelpCard>
 
       {!readOnly && (
         <div className="flex items-center gap-4">
@@ -140,6 +117,9 @@ export function SettingsForm({ initial }: { initial: AiConfigView }) {
             {busy ? t('ai.working') : t('ai.save')}
           </button>
           {saved && <span role="status" className="text-fg-muted" data-testid="ai-config-saved">{t('ai.saved')}</span>}
+          {!saved && Object.keys(changed).length > 0 && (
+            <span className="text-fg-muted" data-testid="ai-config-unsaved">{t('ai.unsaved', { count: Object.keys(changed).length })}</span>
+          )}
         </div>
       )}
     </div>

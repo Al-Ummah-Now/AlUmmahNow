@@ -1,17 +1,22 @@
+import { dateTimeFormat, fillTemplate, formatBytes, type PendingSubtitle } from '@al-ummah/shared-types';
 import { logger } from '@/lib/logger-client';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { Plus, Trash2, Star, StarOff, Languages, FileText, Calendar, HardDrive, Loader2 } from 'lucide-react';
+import { Plus, Star, Languages, FileText, Calendar, HardDrive, Loader2 } from 'lucide-react';
+import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import { useLanguage } from '@/hooks/useLanguage';
 import {
   listSubtitles,
   deleteSubtitle,
   setDefaultSubtitle,
 } from '@/lib/api/subtitles';
-import { upsertSubtitleTrack } from '@/lib/api/subtitle-utils';
 import type { SubtitleTrack } from '@/lib/api/subtitles-types';
 import { SUPPORTED_LANGUAGES } from '@/lib/api/subtitles-types';
 import SubtitleUploadModal from './SubtitleUploadModal';
+import CaptionDraftsPanel from './captions/CaptionDraftsPanel';
+import PendingCaptionImport from './captions/PendingCaptionImport';
+import { reportError } from '@/lib/errors/reporter';
+import { CaptionDownloadButton, CaptionDownloadFormats } from './captions/CaptionDownloadMenu';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
@@ -21,15 +26,25 @@ interface SubtitleUploadSectionProps {
   videoId: string;
   channelId: string;
   className?: string;
+  /** For the caption draft editor's player */
+  videoUrl?: string;
+  posterUrl?: string;
+  /** The video's language when it is one language (Transcribe's first choice) */
+  spokenLanguage?: string;
 }
+
+/** A language can have two tracks */
+const trackId = (track: Pick<SubtitleTrack, 'language' | 'source'>) => `${track.language}-${track.source}`;
 
 /**
  * SubtitleUploadSection Component
  *
  * Manages subtitle tracks for a video in the video edit page:
- * - Lists all uploaded subtitle tracks
+ * - Lists the published tracks; a language can have two, the creator's own and a machine one, each with
+ *   its origin and its own actions
+ * - Imports that differ from the creator's own captions, waiting for their decision
  * - Shows language, status, size, upload date, default indicator
- * - Actions: Set as default, Delete
+ * - Actions: Download (.vtt / .srt, Quran filled by the API), Set as default, Delete
  * - "Add Subtitle" button to open upload modal
  * - Empty state when no subtitles
  *
@@ -39,21 +54,29 @@ export default function SubtitleUploadSection({
   videoId,
   channelId,
   className = '',
+  videoUrl,
+  posterUrl,
+  spokenLanguage,
 }: SubtitleUploadSectionProps) {
   const { t, lang } = useLanguage();
 
   // State
   const [subtitles, setSubtitles] = useState<SubtitleTrack[]>([]);
+  const [pending, setPending] = useState<PendingSubtitle[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [notice, setNotice] = useState<string | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState<SubtitleTrack | null>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
+  /** The track whose download formats are open (one at a time) */
+  const [downloading, setDownloading] = useState<string | null>(null);
 
+  // The API decides what each change does to the other tracks (order, default), so it is read again after one
   const loadSubtitles = useCallback(async () => {
-    setIsLoading(true);
     try {
-      const tracks = await listSubtitles(videoId, {  channelId });
-      setSubtitles(tracks);
+      const listed = await listSubtitles(videoId, {  channelId });
+      setSubtitles(listed.tracks);
+      setPending(listed.pending);
     } catch (error) {
       logger.error('Failed to load subtitles:', error);
     } finally {
@@ -66,40 +89,17 @@ export default function SubtitleUploadSection({
     loadSubtitles();
   }, [loadSubtitles]);
 
-  const handleUploadSuccess = (subtitle: SubtitleTrack) => {
-    // Re-uploading a language replaces its track
-    setSubtitles((prev) => upsertSubtitleTrack(prev, subtitle));
-  };
-
-  const handleSetDefault = async (language: string) => {
-    setActionLoading(`default-${language}`);
+  const act = async (action: 'default' | 'delete', subtitle: SubtitleTrack) => {
+    setActionLoading(`${action}-${trackId(subtitle)}`);
+    setNotice(null);
     try {
-      const result = await setDefaultSubtitle(videoId, language, {  channelId });
-      if (result?.success) {
-        // Update local state
-        setSubtitles((prev) =>
-          prev.map((sub) => ({
-            ...sub,
-            isDefault: sub.language === language,
-          }))
-        );
-      }
+      const run = action === 'default' ? setDefaultSubtitle : deleteSubtitle;
+      const result = await run(videoId, subtitle.language, subtitle.source, { channelId });
+      if (!result?.success) throw new Error(result?.error?.message ?? `subtitle ${action} failed`);
+      await loadSubtitles();
     } catch (error) {
-      logger.error('Failed to set default subtitle:', error);
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
-  const handleDelete = async (subtitle: SubtitleTrack) => {
-    setActionLoading(`delete-${subtitle.language}`);
-    try {
-      const result = await deleteSubtitle(videoId, subtitle.language, {  channelId });
-      if (result?.success) {
-        setSubtitles((prev) => prev.filter((sub) => sub.language !== subtitle.language));
-      }
-    } catch (error) {
-      logger.error('Failed to delete subtitle:', error);
+      setNotice(t.captions.tracks.actionFailed);
+      reportError(error, { shown: true, extra: { videoId, language: subtitle.language, source: subtitle.source, action } });
     } finally {
       setActionLoading(null);
       setDeleteConfirm(null);
@@ -111,15 +111,21 @@ export default function SubtitleUploadSection({
     return langInfo || { code, name: code, nameAr: code, flag: '🌐', rtl: false };
   };
 
-  const formatFileSize = (bytes: number): string => {
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  const languageName = (code: string) => (lang === 'ar' ? getLanguageInfo(code).nameAr : getLanguageInfo(code).name);
+
+  const originLabel = ({ note, edited }: SubtitleTrack): string => {
+    const tt = t.captions.tracks;
+    if (note === 'auto_translated') return edited ? tt.autoTranslatedEdited : tt.autoTranslated;
+    if (note === 'auto_generated') return edited ? tt.autoGeneratedEdited : tt.autoGenerated;
+    return tt.uploaded;
   };
+  const hasBoth = (language: string) => subtitles.filter((sub) => sub.language === language).length > 1;
+
+  const formatFileSize = (bytes: number): string => formatBytes(lang, bytes);
 
   const formatDate = (dateStr: string): string => {
     const date = new Date(dateStr);
-    return new Intl.DateTimeFormat(lang === 'ar' ? 'ar-SA' : 'en-US', {
+    return dateTimeFormat(lang === 'ar' ? 'ar' : 'en-US', {
       year: 'numeric',
       month: 'short',
       day: 'numeric',
@@ -149,7 +155,8 @@ export default function SubtitleUploadSection({
     }
   };
 
-  const existingLanguages = subtitles.map((sub) => sub.language);
+  // An automatic track leaves room for the creator's own file in its language
+  const existingLanguages = subtitles.filter((sub) => sub.source === 'creator').map((sub) => sub.language);
 
   return (
     <div className={`space-y-4 md:space-y-6 ${className}`}>
@@ -166,7 +173,7 @@ export default function SubtitleUploadSection({
             gap-2
           ">
             <Languages className="w-5 h-5 md:w-6 md:h-6" />
-            {t.subtitle?.subtitles || 'Subtitles / Captions'}
+            {t.subtitle?.subtitles || 'Captions'}
           </h3>
           <p className="
             text-xs
@@ -176,7 +183,7 @@ export default function SubtitleUploadSection({
             mt-1
           ">
             {t.subtitle?.subtitlesDescription ||
-              'Upload subtitle files in multiple languages'}
+              'Upload caption files in multiple languages'}
           </p>
         </div>
 
@@ -184,7 +191,7 @@ export default function SubtitleUploadSection({
           type="button"
           data-testid="subtitle-add"
           onClick={() => setIsModalOpen(true)}
-          disabled={isLoading || existingLanguages.length >= 10}
+          disabled={isLoading}
           className="
             w-full
             sm:w-auto
@@ -199,9 +206,22 @@ export default function SubtitleUploadSection({
           "
         >
           <Plus className="w-4 h-4 md:w-5 md:h-5" />
-          {t.subtitle?.addSubtitle || 'Add Subtitle'}
+          {t.subtitle?.addSubtitle || 'Add captions'}
         </Button>
       </div>
+
+      {/* Caption drafts (AUN-CAPTIONS): machine captions to review and publish */}
+      <CaptionDraftsPanel videoId={videoId} channelId={channelId} videoUrl={videoUrl} posterUrl={posterUrl} onPublished={loadSubtitles} spokenLanguage={spokenLanguage} />
+
+      {pending.map((p) => (
+        <PendingCaptionImport key={p.language} videoId={videoId} channelId={channelId} pending={p} languageLabel={languageName(p.language)} onDecided={loadSubtitles} />
+      ))}
+
+      {notice && (
+        <p role="alert" data-testid="subtitle-notice" className="text-sm text-[var(--fanous-color-error-text)]">
+          {notice}
+        </p>
+      )}
 
       {/* Loading State */}
       {isLoading && (
@@ -235,7 +255,7 @@ export default function SubtitleUploadSection({
             dark:text-gray-300
             mb-2
           ">
-            {t.subtitle?.noSubtitles || 'No subtitles uploaded yet'}
+            {t.subtitle?.noSubtitles || 'No captions yet'}
           </h4>
           <p className="
             text-sm
@@ -247,7 +267,7 @@ export default function SubtitleUploadSection({
             mx-auto
           ">
             {t.subtitle?.noSubtitlesDescription ||
-              'Add subtitle tracks to make your video accessible in multiple languages'}
+              'Add captions so more viewers can follow your video, in more languages'}
           </p>
           <Button
             type="button"
@@ -256,7 +276,7 @@ export default function SubtitleUploadSection({
             className="bg-blue-600 hover:bg-blue-700 text-white"
           >
             <Plus className="w-4 h-4 me-2" />
-            {t.subtitle?.uploadFirstSubtitle || 'Upload First Subtitle'}
+            {t.subtitle?.uploadFirstSubtitle || 'Add captions'}
           </Button>
         </Card>
       )}
@@ -271,13 +291,19 @@ export default function SubtitleUploadSection({
         ">
           {subtitles.map((subtitle) => {
             const langInfo = getLanguageInfo(subtitle.language);
-            const isProcessing = actionLoading?.includes(subtitle.language);
+            const id = trackId(subtitle);
+            const isProcessing = !!actionLoading;
+            const origin = originLabel(subtitle);
+            const name = `${languageName(subtitle.language)}${lang === 'ar' ? '،' : ','} ${origin}`;
 
             return (
               <Card
-                key={subtitle.language}
+                key={id}
+                role="group"
+                aria-label={name}
                 data-testid="subtitle-track"
                 data-language={subtitle.language}
+                data-source={subtitle.source}
                 data-default={subtitle.isDefault ? 'true' : 'false'}
                 className="
                   p-4
@@ -312,8 +338,11 @@ export default function SubtitleUploadSection({
                           text-gray-900
                           dark:text-gray-100
                         ">
-                          {lang === 'ar' ? langInfo.nameAr : langInfo.name}
+                          {languageName(subtitle.language)}
                         </h4>
+                        <Badge variant="outline" data-testid="subtitle-origin" className="text-foreground">
+                          {origin}
+                        </Badge>
                         {subtitle.isDefault && (
                           <Badge className="bg-blue-500 text-white flex items-center gap-1">
                             <Star className="w-3 h-3 fill-current" />
@@ -322,6 +351,18 @@ export default function SubtitleUploadSection({
                         )}
                         {getStatusBadge(subtitle.status)}
                       </div>
+
+                      {subtitle.source === 'creator' && hasBoth(subtitle.language) && (
+                        <p className="text-xs text-muted-foreground [text-wrap:balance]">
+                          {t.captions.tracks.both.replace('{language}', languageName(subtitle.language))}
+                        </p>
+                      )}
+
+                      {!!subtitle.longCuesSplit && (
+                        <p className="text-xs text-muted-foreground">
+                          {fillTemplate(lang, t.subtitle.longCuesSplit, { count: subtitle.longCuesSplit })}
+                        </p>
+                      )}
 
                       {/* Metadata */}
                       <div className="
@@ -350,17 +391,30 @@ export default function SubtitleUploadSection({
                   {/* Right: Actions */}
                   <div className="
                     flex
+                    flex-wrap
                     items-center
                     gap-2
                     sm:flex-shrink-0
                   ">
+                    {subtitle.status === 'active' && (
+                      <CaptionDownloadButton
+                        language={subtitle.language}
+                        languageLabel={name}
+                        source={subtitle.source}
+                        look="track"
+                        expanded={downloading === id}
+                        onToggle={() => setDownloading((cur) => (cur === id ? null : id))}
+                        t={t.captions.download}
+                      />
+                    )}
                     {!subtitle.isDefault && subtitle.status === 'active' && (
                       <Button
                         variant="outline"
                         size="sm"
                         type="button"
                         data-testid="subtitle-set-default"
-                        onClick={() => handleSetDefault(subtitle.language)}
+                        aria-label={`${t.subtitle?.setDefault || 'Set Default'} (${name})`}
+                        onClick={() => void act('default', subtitle)}
                         disabled={isProcessing}
                         className="
                           h-8
@@ -374,11 +428,11 @@ export default function SubtitleUploadSection({
                           md:min-w-[120px]
                         "
                       >
-                        {actionLoading === `default-${subtitle.language}` ? (
+                        {actionLoading === `default-${id}` ? (
                           <Loader2 className="w-3 h-3 md:w-4 md:h-4 animate-spin" />
                         ) : (
                           <>
-                            <StarOff className="w-3 h-3 md:w-4 md:h-4 me-1" />
+                            <Star className="w-3 h-3 md:w-4 md:h-4 me-1" />
                             {t.subtitle?.setDefault || 'Set Default'}
                           </>
                         )}
@@ -407,9 +461,9 @@ export default function SubtitleUploadSection({
                         min-w-[44px]
                         min-h-[44px]
                       "
-                      aria-label={t.subtitle?.deleteSubtitle || 'Delete subtitle'}
+                      aria-label={`${t.subtitle?.deleteSubtitle || 'Delete captions'} (${name})`}
                     >
-                      {actionLoading === `delete-${subtitle.language}` ? (
+                      {actionLoading === `delete-${id}` ? (
                         <Loader2 className="w-3 h-3 md:w-4 md:h-4 animate-spin" />
                       ) : (
                         <Trash2 className="w-3 h-3 md:w-4 md:h-4" />
@@ -417,6 +471,16 @@ export default function SubtitleUploadSection({
                     </Button>
                   </div>
                 </div>
+                {downloading === id && subtitle.status === 'active' && (
+                  <CaptionDownloadFormats
+                    videoId={videoId}
+                    language={subtitle.language}
+                    languageLabel={name}
+                    source={subtitle.source}
+                    t={t.captions.download}
+                    onClose={() => setDownloading(null)}
+                  />
+                )}
               </Card>
             );
           })}
@@ -429,7 +493,7 @@ export default function SubtitleUploadSection({
         channelId={channelId}
         open={isModalOpen}
         onOpenChange={setIsModalOpen}
-        onUploadSuccess={handleUploadSuccess}
+        onUploadSuccess={() => void loadSubtitles()}
         existingLanguages={existingLanguages}
       />
 
@@ -446,16 +510,16 @@ export default function SubtitleUploadSection({
         ">
           <AlertDialogHeader>
             <AlertDialogTitle className="dark:text-white">
-              {t.subtitle?.confirmDelete || 'Delete Subtitle?'}
+              {t.subtitle?.confirmDelete || 'Delete these captions?'}
             </AlertDialogTitle>
             <AlertDialogDescription className="dark:text-gray-400">
-              {t.subtitle?.confirmDeleteDescription ||
-                'Are you sure you want to delete this subtitle track? This action cannot be undone.'}
+              {deleteConfirm && hasBoth(deleteConfirm.language)
+                ? t.captions.tracks.deleteOne.replace('{language}', languageName(deleteConfirm.language))
+                : t.subtitle?.confirmDeleteDescription ||
+                  'This deletes the captions for this language. You can’t undo it.'}
               {deleteConfirm && (
                 <span className="block mt-2 font-medium text-gray-900 dark:text-gray-100">
-                  {lang === 'ar'
-                    ? getLanguageInfo(deleteConfirm.language).nameAr
-                    : getLanguageInfo(deleteConfirm.language).name}
+                  {languageName(deleteConfirm.language)} · {originLabel(deleteConfirm)}
                 </span>
               )}
             </AlertDialogDescription>
@@ -477,7 +541,7 @@ export default function SubtitleUploadSection({
             </AlertDialogCancel>
             <AlertDialogAction
               data-testid="subtitle-delete-confirm"
-              onClick={() => deleteConfirm && handleDelete(deleteConfirm)}
+              onClick={() => deleteConfirm && void act('delete', deleteConfirm)}
               className="
                 w-full
                 sm:w-auto

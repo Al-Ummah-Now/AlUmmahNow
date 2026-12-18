@@ -5,15 +5,16 @@ import {
   SEED_TITLES,
   createDisposableVideo,
   deleteVideoQuietly,
-  ensureSeedVideos,
   getVideo,
   userApi,
   type E2EVideo,
 } from './test-utils/e2e-videos';
 import { ARABIC, expectDarkSurface, getSchedule, scheduleVideoApi } from './test-utils/upload-studio';
+import { chooseThemedOption, themedTrigger } from './test-utils/themed-select';
+import { ownStudioVideos } from './test-utils/own-studio-videos';
 
 /**
- * Video edit page (/[locale]/video/[id]/edit): the Schedule Publication
+ * Studio's video editor (/[locale]/video/[id]/edit 301s to it): the Schedule Publication
  * section (ScheduleSection), the category selector, theming, localization and
  * access states. Anything that schedules, publishes or saves works on a
  * disposable video the test uploads and deletes; read-only checks use the
@@ -25,9 +26,15 @@ test.use({ storageState: AUTH_STATE.single });
 const DAY = 24 * 60 * 60 * 1000;
 let seed: Record<string, E2EVideo> = {};
 
+// One worker runs this file's tests in order, so its own data (beforeAll) is made once
+test.describe.configure({ mode: 'default' });
+
+/** This file's own Studio videos of the run users (made in beforeAll, deleted afterwards) */
+const studioSingle = ownStudioVideos(test, 'single');
+
 test.beforeAll(async () => {
   test.setTimeout(180000);
-  seed = await ensureSeedVideos('single');
+  seed = studioSingle.videos();
 });
 
 async function openEditor(page: Page, video: E2EVideo, locale: 'en' | 'ar' = 'en') {
@@ -81,6 +88,7 @@ test.describe('Edit schedule - private video', () => {
     await expect.poll(async () => (await getSchedule('single', video!))?.status, { timeout: 60000 }).toBe('scheduled');
 
     await page.getByTestId('edit-schedule-cancel').click();
+    await page.getByTestId('edit-cancel-schedule-dialog-confirm').click();
     await expect(page.getByTestId('edit-schedule-success')).toBeVisible();
     await expect(section).toHaveAttribute('data-state', 'unscheduled');
     await expect(page.getByTestId('edit-schedule-date')).toHaveValue('');
@@ -133,7 +141,7 @@ test.describe('Edit schedule - private video', () => {
 
   test('EDIT-101 saves the category chosen on the edit page', async ({ page }) => {
     await openEditor(page, video!);
-    await page.getByLabel('Video Category').selectOption('fiqh');
+    await chooseThemedOption(page.getByLabel('Video Category'), 'fiqh');
     await expect(page.getByTestId('video-edit-unsaved')).toBeVisible();
     await page.getByTestId('video-edit-save').click();
     await expect(page.getByTestId('video-edit-error')).toHaveCount(0);
@@ -169,7 +177,7 @@ test.describe('Edit page - theme, locale and access', () => {
       test(`EDIT-102 renders the editor in the dark scheme (${locale})`, async ({ page }) => {
         await openEditor(page, seed[SEED_TITLES.singleVideo], locale);
         const form = page.getByTestId('video-edit-form');
-        await expectDarkSurface(page, form, form.getByRole('heading', { level: 2 }));
+        await expectDarkSurface(page, form, form.getByRole('heading', { level: 1 }));
       });
     }
   });
@@ -177,23 +185,31 @@ test.describe('Edit page - theme, locale and access', () => {
   test('EDIT-103 shows Arabic labels and right-to-left fields (ar)', async ({ page }) => {
     await openEditor(page, seed[SEED_TITLES.singleVideo], 'ar');
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
-    await expect(page.getByTestId('category-select')).toHaveAccessibleName(ARABIC);
+    await expect(themedTrigger(page.getByTestId('category-select'))).toHaveAccessibleName(ARABIC);
     await expect(page.getByTestId('chapter-mode-manual')).toContainText(ARABIC);
     await expect(page.getByTestId('video-edit-save')).toHaveText(ARABIC);
   });
 
   test('EDIT-104 reports a video that does not exist', async ({ page }) => {
-    await page.goto('/en/video/00000000-0000-0000-0000-000000000000/edit');
-    await expect(page.getByTestId('video-edit-page-error')).toBeVisible();
-    await expect(page.getByTestId('video-edit-page-error').getByRole('link')).toHaveAttribute('href', '/en/dashboard/videos');
+    // The editor lives in Studio; a video that does not exist has no Studio to open in
+    const res = await page.goto('/en/video/00000000-0000-0000-0000-000000000000/edit');
+    expect(res?.status()).toBe(404);
   });
 
   test.describe('signed out', () => {
     test.use({ storageState: ANONYMOUS_STATE });
 
-    test('EDIT-105 sends anonymous visitors to the home page', async ({ page }) => {
-      await page.goto(`/en/video/${seed[SEED_TITLES.singleVideo].id}/edit`);
-      await expect(page).toHaveURL(/\/en\/?$/);
+    test('EDIT-105 sends anonymous visitors to sign in, returning to the editor', async ({ page }) => {
+      // The editor is in Studio now: a signed-out Studio link goes straight to
+      // sign-in and comes back to the editor (StudioSignIn), no longer home
+      const id = seed[SEED_TITLES.singleVideo].id;
+      const login = page.waitForRequest((r) => {
+        const url = new URL(r.url());
+        return url.pathname === '/api/auth/login' && url.searchParams.get('return') === `/en/studio/video/${id}/edit`;
+      });
+      await page.goto(`/en/video/${id}/edit`);
+      await login;
+      await expect(page).toHaveURL(/\/authorize/);
       await expect(page.getByTestId('video-edit-form')).toHaveCount(0);
     });
   });

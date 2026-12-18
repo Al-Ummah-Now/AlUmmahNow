@@ -2,11 +2,12 @@
 
 import { createContext, createElement, useContext, useMemo, type ReactNode } from 'react';
 import { getDirection, type Locale, type Theme } from './config';
-import { createTranslator, type Translator } from './translate';
+import { createTranslator, type Translator, type TranslatorDefaults } from './translate';
 
 interface I18nContextValue {
   locale: Locale;
-  theme: Theme;
+  /** The saved light/dark choice; null follows the device. */
+  theme: Theme | null;
   dir: 'ltr' | 'rtl';
   isRTL: boolean;
   t: Translator;
@@ -20,7 +21,7 @@ export function I18nProvider({
   children,
 }: {
   locale: Locale;
-  theme: Theme;
+  theme: Theme | null;
   children: React.ReactNode;
 }): React.ReactElement {
   const value = useMemo<I18nContextValue>(() => {
@@ -34,6 +35,19 @@ export function I18nProvider({
   return createElement(I18nContext.Provider, { value }, children as ReactNode) as unknown as React.ReactElement;
 }
 
+/**
+ * The admin's retention values for every string below it (`{restoreDays}`, `{errorDays}`; #1432).
+ * Set by the protected layout from admin-api; outside it the code defaults apply.
+ */
+export function I18nDefaults({ defaults, children }: { defaults: TranslatorDefaults; children: React.ReactNode }): React.ReactElement {
+  const parent = useLanguage();
+  const value = useMemo<I18nContextValue>(
+    () => ({ ...parent, t: createTranslator(parent.locale, defaults) }),
+    [parent, defaults],
+  );
+  return createElement(I18nContext.Provider, { value }, children as ReactNode) as unknown as React.ReactElement;
+}
+
 /** Client-side access to the active locale, direction and translator. */
 export function useLanguage(): I18nContextValue {
   const value = useContext(I18nContext);
@@ -41,4 +55,9 @@ export function useLanguage(): I18nContextValue {
     throw new Error('useLanguage must be used inside <I18nProvider>');
   }
   return value;
+}
+
+/** The active locale, or null outside <I18nProvider> (components that also take the locale as a prop). */
+export function useOptionalLocale(): Locale | null {
+  return useContext(I18nContext)?.locale ?? null;
 }

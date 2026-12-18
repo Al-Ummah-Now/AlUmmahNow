@@ -1,12 +1,18 @@
-import { OpenAPIRoute, Str } from "chanfana";
+import { OpenAPIRoute } from "chanfana";
+import { Str } from "../../lib/chanfana-params";
+import { TRAFFIC_SOURCES, campaignOf, normalizeReferrerHost, originOf } from "@al-ummah/shared-types";
 import { OptionalAuthRoute, AppContext } from '../../base';
 import { z } from "zod";
 import { Video as BusinessVideo, ResponseError } from "../../lib/types";
 import R2Repository from "../../lib/r2Repo";
 import Queue, { MessageType } from "../../lib/queue";
 import { broadcastInBackground } from "../../lib/websocket-notify";
-import { isVideoRemoved } from "../../lib/visibility";
+import { isVideoRemoved, isRestrictedVideo } from "../../lib/visibility";
 import { normalizeEmbedOrigin } from "../../lib/embed-origin";
+import { countView } from "../../lib/view-counter";
+import { logger } from "../../lib/logger";
+import { rankExclusion, viewerKey } from "../../lib/ranking/viewer";
+import { isClosedTo } from '../../lib/videoReadAccess';
 
 export class VideoView extends OptionalAuthRoute {
 	schema = {
@@ -26,6 +32,9 @@ export class VideoView extends OptionalAuthRoute {
 							referrer: z.string().optional().describe("Where the user came from (e.g., 'search', 'channel', 'recommendation')"),
 							deviceType: z.enum(["desktop", "mobile", "tablet", "tv"]).optional().describe("Type of device used"),
 							source: z.enum(["watch", "embed"]).optional().describe("Playback surface: the watch page (default) or the embed player on another site"),
+							trafficSource: z.enum(TRAFFIC_SOURCES).optional().describe("Where the view came from (docs/specs/CREATOR-STUDIO.md §8.4)"),
+							autoplay: z.boolean().optional().describe("The player started this video on its own (an up-next or playlist advance), not the viewer: counted separately so creator analytics stay honest"),
+							referrerHost: z.string().max(253).optional().describe("External only: the host of the referring site"),
 							embedOrigin: z.string().max(300).optional().describe("Embed only: origin of the page that embeds the player (never a path)"),
 							location: z.object({
 								country: z.string().optional(),
@@ -71,6 +80,14 @@ export class VideoView extends OptionalAuthRoute {
 					},
 				},
 			},
+			"503": {
+				description: "The view could not be counted (counter and fallback both unavailable)",
+				content: {
+					"application/json": {
+						schema: ResponseError,
+					},
+				},
+			},
 			"500": {
 				description: "Internal server error",
 				content: {
@@ -107,30 +124,56 @@ export class VideoView extends OptionalAuthRoute {
 		}
 
 		// Check privacy permissions
-		if (video.isPublic === false && (!userId || video.userId !== userId)) {
+		if (await isClosedTo(c.env, video, userId)) {
 			return c.json({
 				success: false,
 				error: "Video not found", // Don't reveal that private video exists
 			}, 404);
 		}
 
-		// Update view count
-		const updatedVideo = {
-			...video,
-			views: (video.views || 0) + 1,
-			dateModified: new Date().toISOString(),
-		};
-
-		// Save updated video
-		await repository.putObject(id, updatedVideo);
-
-		// Push the new count to everyone watching this video (non-blocking)
-		broadcastInBackground(c, `video:${id}`, 'view_count_updated', {
-			videoId: id,
-			viewCount: updatedVideo.views,
-		});
+		// Count the view through the per-video counter: it is the single writer of
+		// `views`, so concurrent views are never lost and this request never
+		// writes the video JSON (a blind write here used to revert concurrent
+		// edits, likes and comments). See lib/view-counter.ts.
+		let viewCount: number;
+		try {
+			const counted = await countView(c.env, id);
+			if (counted.via === 'counter') {
+				// Stored count plus this shard's views that are not flushed yet;
+				// viewers get the exact count pushed when the shard flushes.
+				viewCount = (video.views || 0) + counted.unflushed;
+			} else {
+				viewCount = counted.views;
+				broadcastInBackground(c, `video:${id}`, 'view_count_updated', { videoId: id, viewCount });
+			}
+		} catch (error) {
+			logger.error('[views] view not counted', { videoId: id, error: String(error) });
+			return c.json({ success: false, error: "View not counted, try again" }, 503);
+		}
 
 		// Send detailed analytics event
+		// May this view count toward Trending / Popular (wiki E07 "Discovery ranking")? Never the owner,
+		// staff, test accounts, crawlers or autoplay; the processor counts a viewer once per video per day.
+		const origin = viewOrigin(c.req.raw, viewData.source === "embed");
+		const auth = this.getAuth(c);
+		const excluded = rankExclusion({
+			userId,
+			roles: auth?.payload?.roles,
+			email: auth?.email ?? auth?.payload?.email,
+			videoOwnerId: video.userId,
+			autoplay: viewData.autoplay === true,
+			device: origin.originDevice,
+		});
+		let rankViewer: string | null = null;
+		if (!excluded) {
+			try {
+				rankViewer = await viewerKey(c.env.SEARCH_DB as never, c.req.raw, userId);
+			} catch (error) {
+				// The view still counts everywhere else; only its ranking signal is lost
+				logger.warn('[views] ranking viewer key unavailable', { videoId: id, error: String(error) });
+			}
+		}
+
 		const queue = new Queue(c.env.queue);
 		await queue.send(MessageType.VideoView, {
 			videoId: id,
@@ -148,8 +191,17 @@ export class VideoView extends OptionalAuthRoute {
 			// docs/embeds §6: the processor rolls these into per-day source / embed-origin counts
 			source: viewData.source === "embed" ? "embed" : "watch",
 			embedOrigin: viewData.source === "embed" ? normalizeEmbedOrigin(viewData.embedOrigin) : null,
+			trafficSource: viewData.trafficSource ?? "unknown",
+			// docs/specs/PLAYLIST-PLAYBACK.md: autoplayed views are rolled up apart from chosen ones
+			autoplay: viewData.autoplay === true,
+			...(viewData.trafficSource === "external" && normalizeReferrerHost(viewData.referrerHost)
+				? { referrerHost: normalizeReferrerHost(viewData.referrerHost) as string }
+				: {}),
 			deviceType: viewData.deviceType,
 			location: viewData.location,
+			// Request origin (request-origin.ts): bounded dimensions only, no UA, IP or URL
+			...origin,
+			...(rankViewer ? { rankViewer } : {}),
 			timestamp: new Date().toISOString(),
 			sessionId: crypto.randomUUID(), // Generate unique session ID for this view
 		});
@@ -157,9 +209,27 @@ export class VideoView extends OptionalAuthRoute {
 		return {
 			success: true,
 			result: {
-				viewCount: updatedVideo.views,
+				viewCount,
 				message: "View tracked successfully",
 			},
 		};
 	}
+}
+
+/** The view's origin dimensions: surface, device, country, and the watch page's utm_source. */
+export function viewOrigin(request: Request, embed: boolean): { originSurface: string; originDevice: string; originCountry?: string; originCampaign?: string } {
+	const origin = originOf(request, { app: "api", embed });
+	let campaign: string | undefined;
+	try {
+		const page = request.headers.get("referer");
+		campaign = page ? campaignOf(new URL(page).searchParams.get("utm_source")) : undefined;
+	} catch {
+		campaign = undefined;
+	}
+	return {
+		originSurface: origin.surface,
+		originDevice: origin.device,
+		...(origin.country ? { originCountry: origin.country } : {}),
+		...(campaign ? { originCampaign: campaign } : {}),
+	};
 }

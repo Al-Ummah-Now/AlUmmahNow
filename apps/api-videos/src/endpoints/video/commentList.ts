@@ -1,44 +1,49 @@
-import { Num, Str } from "chanfana";
+import { canOnVideo } from "../../lib/channelAccess";
+import { Num, Str } from "../../lib/chanfana-params";
 import { z } from "zod";
 import { Video, ResponseError } from "../../lib/types";
 import R2Repository from "../../lib/r2Repo";
 import { OptionalAuthRoute, AppContext } from '../../base';
 import { logger } from "../../lib/logger";
-import { isVideoRemoved } from "../../lib/visibility";
+import { isVideoRemoved, isRestrictedVideo } from "../../lib/visibility";
 import {
 	CommentViewer,
 	DEFAULT_COMMENT_PAGE_SIZE,
 	MAX_COMMENT_PAGE_SIZE,
-	getCommentSettings,
 	paginateComments,
 	parseCommentSort,
 	StoredComment,
 } from "../../lib/comments";
 import { toCommentListItems } from "../../lib/commentAuthors";
+import { reactorId } from "../../lib/reactions";
+import { commentSettingsOf } from "../../lib/contentFlags";
+import { isClosedTo } from '../../lib/videoReadAccess';
 
 const CommentAuthorSchema = z.object({
 	userId: z.string(),
-	channelId: z.string(),
+	channelId: z.string().nullable().describe("null: posted by the member themselves, without a channel"),
 	displayName: z.string(),
+	displayNameLocalized: z.record(z.string(), z.string()).optional().describe("The name per language (en, ar) when the channel or person has localized names; show the page language's, else displayName"),
 	avatarUrl: z.string().optional(),
+	handle: z.string().optional().describe("Posted as the member (no channel) and they have a public profile: link the name and avatar to /{locale}/u/@{handle}"),
 });
 
 export const CommentListItemSchema = z.object({
 	id: z.string(),
 	userId: z.string(),
-	channelId: z.string(),
+	channelId: z.string().nullable().describe("The channel the comment was posted as; null when the member commented as themselves"),
 	videoId: z.string(),
 	text: z.string(),
 	dateCreated: z.string(),
 	dateModified: z.string(),
 	likesCount: z.number(),
-	dislikesCount: z.number(),
+	dislikesCount: z.number().describe("Always 0: comment dislikes are hidden since 2026-11-12"),
 	repliesCount: z.number(),
 	isEdited: z.boolean(),
 	isDeleted: z.boolean(),
 	isPinned: z.boolean(),
 	isLiked: z.boolean(),
-	isDisliked: z.boolean(),
+	isDisliked: z.boolean().describe("Always false: comment dislikes are hidden since 2026-11-12"),
 	isHeld: z.boolean().describe("Awaiting the video owner's review (visible to its author and the owner only)"),
 	parentCommentId: z.string().nullable(),
 	author: CommentAuthorSchema,
@@ -48,7 +53,7 @@ export class CommentList extends OptionalAuthRoute {
 	schema = {
 		tags: ["Comments"],
 		summary: "List comments for a video",
-		description: "Returns a page of top-level comments (pinned first, then by `sort`: newest first, or top = most net likes) with author display name and avatar. Replies are listed by GET /api/videos/:id/comments/:cid/replies. When the request is authenticated with a channelId header, isLiked/isDisliked reflect that channel's reactions. Held-for-review comments are included for their author and the video owner only. When comments are off the list is empty and commentSettings is `off`.",
+		description: "Returns a page of top-level comments (pinned first, then by `sort`: newest first, or top = most likes) with author display name and avatar. Replies are listed by GET /api/videos/:id/comments/:cid/replies. When the request is authenticated, isLiked reflects the like of the channel in the channelId header or, without one, the member's own (isDisliked is always false: comment dislikes are hidden since 2026-11-12). Held-for-review comments are included for their author and the video owner only. When comments are off the list is empty and commentSettings is `off`.",
 		request: {
 			params: z.object({
 				id: Str({ description: "Video id" }),
@@ -95,18 +100,21 @@ export class CommentList extends OptionalAuthRoute {
 		const sort = parseCommentSort(request.query.sort);
 		const userId = this.getUserId(c);
 		// channelIdMiddleware has already verified the header belongs to the user
-		const viewerChannelId = userId ? c.req.header('channelId') : undefined;
+		// isLiked is the viewer's current identity: the channel, or the member themselves without one
+		const viewerChannelId = userId ? reactorId(c.req.header('channelId'), userId) : undefined;
 
 		type VideoType = z.infer<typeof Video>;
 		const repository = new R2Repository<VideoType>(c.env.videos);
 		const video = await repository.getObject(id);
 
-		if (!video || isVideoRemoved(video) || (video.isPublic === false && (!userId || video.userId !== userId))) {
+		if (!video || isVideoRemoved(video) || (await isClosedTo(c.env, video, userId))) {
 			return c.json({ success: false, error: "Object not found" }, 404);
 		}
 
-		const commentSettings = getCommentSettings(video);
-		const viewer: CommentViewer = { userId, isVideoOwner: !!userId && video.userId === userId };
+		// Off on a video made for kids, whatever the creator chose (wiki E20 §5.5)
+		const commentSettings = await commentSettingsOf(c.env, video);
+		// Held comments show to the video's owner and to channel admins and moderators
+		const viewer: CommentViewer = { userId, isVideoOwner: await canOnVideo(c.env as never, video, userId, 'comment.moderate') };
 		const page = commentSettings === 'off'
 			? { items: [] as StoredComment[], nextCursor: null, total: 0 }
 			: paginateComments(video.comments as unknown as StoredComment[], limit, cursor, sort, viewer);

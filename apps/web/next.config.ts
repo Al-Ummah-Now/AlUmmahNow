@@ -1,6 +1,8 @@
 import { createRequire } from "node:module";
 import path from "node:path";
+import { STUDIO_REDIRECTS } from "./src/lib/studio/redirects";
 
+// OpenAuth 1.2.4 uses jose 5.9.6. Keep its WebCrypto alias on that version.
 // jose's default Node build verifies JWTs through node:crypto, and workerd's
 // node:crypto EC support makes ES256 signature checks fail on Cloudflare
 // ("signature verification failed" for valid tokens). Force jose's WebCrypto
@@ -14,7 +16,19 @@ const joseWebCrypto = path.join(
 /** @type {import('next').NextConfig} */
 
 const nextConfig = {
-    productionBrowserSourceMaps: true, // Enable source maps in production for better error tracking
+    // Browser source maps: the release uploads them privately to R2 for the admin
+    // Errors page and deletes them from the deployed assets (scripts/release/upload-sourcemaps.ts)
+    productionBrowserSourceMaps: true,
+
+    // CI supplies a unique ID per build, which OpenNext also uses for skew routing.
+    deploymentId: process.env.NEXT_DEPLOYMENT_ID || process.env.GITHUB_SHA || process.env.RELEASE_SHA,
+
+    // Build id sent with every client error report; source maps are stored under it
+    env: {
+        NEXT_PUBLIC_BUILD_COMMIT: process.env.GITHUB_SHA || process.env.RELEASE_SHA || 'dev',
+        NEXT_PUBLIC_BUILD_VERSION: process.env.AUN_BUILD_VERSION || process.env.GITHUB_SHA || process.env.RELEASE_SHA || 'dev',
+        NEXT_PUBLIC_RELEASE: (process.env.GITHUB_SHA || process.env.RELEASE_SHA || 'dev').slice(0, 12),
+    },
 
     // Enable server-side source maps with webpack (more stable than Turbopack for Cloudflare Workers)
     webpack: (config: Record<string, unknown>, { isServer }: { isServer: boolean }) => {
@@ -40,6 +54,11 @@ const nextConfig = {
         },
     },
 
+    // Creator pages that moved into Studio (301; src/lib/studio/redirects.ts)
+    async redirects() {
+        return STUDIO_REDIRECTS;
+    },
+
     images: {
         // Serve images straight from the CDN (Cloudflare in front of Bunny,
         // cached at the edge). Optimization through /_next/image ran in the web
@@ -61,6 +80,13 @@ const nextConfig = {
           {
             protocol: "https",
             hostname: "vz-215a1ffd-a5a.b-cdn.net",
+            port: "",
+            pathname: "**",
+          },
+          {
+            // Bunny Stream library 498994: production uploads (api-videos lib/bunny/libraries.ts)
+            protocol: "https",
+            hostname: "vz-25839d05-80d.b-cdn.net",
             port: "",
             pathname: "**",
           },

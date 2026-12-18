@@ -5,12 +5,21 @@
  * Owners can reorder and remove videos inline.
  */
 
+import { PlaylistDuplicates } from '@/components/duplicates/PlaylistDuplicates';
 import { pickLanguage } from '@/lib/format/pick-language';
-import React, { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
-import { ArrowDown, ArrowUp, ListVideo, Lock, Play, Trash2 } from 'lucide-react';
-import { getLocalizedValue } from '@al-ummah/shared-types';
+import { playlistDescription, playlistName } from '@/lib/playlists/playlist-names';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import Link from '@/components/common/AppLink';
+import { managePlaylistsHref } from '@/components/PlaylistManager';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { ArrowDown, ArrowUp, ListVideo, Lock, Play } from 'lucide-react';
+import { Trash2 } from '@/components/ui/lucide-legacy-icons';
+import { getLocalizedValue, formatDate } from '@al-ummah/shared-types';
+import { ShareLinkButton } from '@/components/share/ShareLinkButton';
+import { formatVideoCount } from '@/lib/format/videoMeta';
 import { useLanguage } from '@/hooks/useLanguage';
+import { useHydrated } from '@/hooks/useHydrated';
+import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useAuth } from '@/components/AuthProvider/authContext';
 import { logger } from '@/lib/logger-client';
 import { removeUnwantedChars } from '@/lib/utility';
@@ -22,19 +31,36 @@ import {
   updatePlaylist,
   type PlaylistWithVideos,
 } from '@/lib/api/playlists';
-import { formatDuration, getPlayAllHref, getWatchHref, moveItem } from '@/lib/playlists/playlist-utils';
+import { formatDuration, getPlayAllHref, getWatchHref, moveItem, storedIndexOf } from '@/lib/playlists/playlist-utils';
 import type { VideoObject } from '@/interfaces';
+import { channelLabel } from '@/lib/channel-name';
+import { LEADING_CARDS } from '@/components/VideoThumbnail/leading';
+import { mergeFresh } from '@/lib/ssr/merge-fresh';
 
+import { MetaSep } from '@/components/ui/MetaSep';
 interface PlaylistViewProps {
   playlistId: string;
+  /**
+   * The playlist with its videos, read on the server as the viewer (page.tsx), so the HTML carries
+   * the title and the items (wiki AUN-SEO, phase 4). Missing when the server had none in time: the
+   * playlist then loads after hydration.
+   */
+  initialPlaylist?: PlaylistWithVideos;
+  /** The server dropped an image only the viewer may see: reload the playlist after hydration */
+  initialPartial?: boolean;
 }
 
-export default function PlaylistView({ playlistId }: PlaylistViewProps) {
+export default function PlaylistView({ playlistId, initialPlaylist, initialPartial = false }: PlaylistViewProps) {
   const { t, lang, isRTL } = useLanguage();
+  const { confirm, dialog: confirmDialog } = useConfirm();
+  // The updated date is in UTC in the server's HTML and while hydrating, then in the viewer's zone
+  const dateZone = useHydrated() ? undefined : 'UTC';
   const { user } = useAuth();
-  const [playlist, setPlaylist] = useState<PlaylistWithVideos | null>(null);
-  const [videos, setVideos] = useState<VideoObject[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [playlist, setPlaylist] = useState<PlaylistWithVideos | null>(initialPlaylist ?? null);
+  const [videos, setVideos] = useState<VideoObject[]>(() => initialPlaylist?.videoItems || []);
+  const [loading, setLoading] = useState(!initialPlaylist);
+  // The playlist the server's copy belongs to: not fetched again on mount
+  const seeded = useRef<string | null>(initialPlaylist ? playlistId : null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -44,7 +70,7 @@ export default function PlaylistView({ playlistId }: PlaylistViewProps) {
       const result = await getPlaylistById(playlistId, undefined, { includeVideos: true });
       setPlaylist(result);
       setVideos(result?.videoItems || []);
-      logger.info('[PlaylistView] Playlist loaded', {
+      logger.debug('[PlaylistView] Playlist loaded', {
         playlistId,
         found: !!result,
         videos: result?.videoItems?.length || 0,
@@ -58,10 +84,35 @@ export default function PlaylistView({ playlistId }: PlaylistViewProps) {
   }, [playlistId]);
 
   useEffect(() => {
+    if (seeded.current === playlistId) return;
     load();
-  }, [load]);
+  }, [load, playlistId]);
+
+  // The server's copy had to drop an image only the viewer may see: fetch it once more, quietly, and take
+  // the fresh items in place (same order as shown)
+  const refreshed = useRef(false);
+  useEffect(() => {
+    if (!initialPartial || refreshed.current || seeded.current !== playlistId) return;
+    refreshed.current = true;
+    getPlaylistById(playlistId, undefined, { includeVideos: true })
+      .then((fresh) => {
+        if (!fresh) return;
+        setPlaylist((shown) => (shown ? { ...shown, thumbnailUrl: fresh.thumbnailUrl, cover: fresh.cover } : shown));
+        setVideos((shown) => mergeFresh(shown, fresh.videoItems));
+      })
+      .catch((error) => logger.warn('[PlaylistView] Refreshing the playlist failed', { playlistId, error }));
+  }, [initialPartial, playlistId]);
 
   const isOwner = !!user && !!playlist && playlist.userId === user.id;
+
+  // ?play=1 (a card's "Play all"): go on to the first video this viewer may watch, as the list
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const playRequested = searchParams?.get('play') === '1';
+  const startHref = playlist ? getPlayAllHref(lang, videos, playlist.id, playlist.videos) : null;
+  useEffect(() => {
+    if (playRequested && !loading && startHref) router.replace(startHref);
+  }, [playRequested, loading, startHref, router]);
 
   const handleMove = async (from: number, to: number) => {
     if (!playlist || busy) return;
@@ -93,6 +144,14 @@ export default function PlaylistView({ playlistId }: PlaylistViewProps) {
 
   const handleRemove = async (videoId: string) => {
     if (!playlist || busy) return;
+    const video = videos.find((v) => v.id === videoId);
+    const confirmed = await confirm({
+      title: t.confirmDialog.removeFromPlaylistTitle,
+      description: t.confirmDialog.removeFromPlaylistBody.replace('{title}', video ? pickLanguage(video.title, lang) : ''),
+      confirmLabel: t.confirmDialog.remove,
+      testId: 'playlist-remove-video-dialog',
+    });
+    if (!confirmed) return;
     setActionError(null);
     setBusy(true);
     const result = await removeVideoFromPlaylist(playlist.id, videoId, { channelId: playlist.channelId });
@@ -135,50 +194,78 @@ export default function PlaylistView({ playlistId }: PlaylistViewProps) {
     );
   }
 
-  const title = pickLanguage(playlist.name || playlist.title || '', lang);
-  const playAllHref = getPlayAllHref(lang, videos);
+  const title = playlistName(playlist, lang);
+  const playAllHref = getPlayAllHref(lang, videos, playlist.id, playlist.videos);
 
   return (
     <div className="max-w-6xl mx-auto px-4 py-8" dir={isRTL ? 'rtl' : 'ltr'}>
+      {confirmDialog}
       <div className="flex flex-col md:flex-row gap-6">
         {/* Playlist info */}
         <aside className="md:w-80 flex-shrink-0">
           <div className="bg-white dark:bg-gray-900 rounded-lg shadow-md overflow-hidden md:sticky md:top-20">
-            <PlaylistCover playlist={playlist} videos={videos} alt={title} sizes="(max-width: 768px) 100vw, 320px" />
+            <PlaylistCover playlist={playlist} videos={videos} alt={title} sizes="(max-width: 768px) 100vw, 320px" loading="high" />
             <div className="p-4 space-y-3">
               <h1 className="text-xl font-bold text-gray-900 dark:text-white break-words">{title}</h1>
-              {playlist.channelName && (
+              {channelLabel(playlist, lang) && (
                 <Link
                   href={`/${lang}/channels/${playlist.channelId}`}
                   className="block text-sm text-gray-700 dark:text-gray-300 hover:underline"
                 >
-                  {playlist.channelName}
+                  {channelLabel(playlist, lang)}
                 </Link>
               )}
               <div className="flex flex-wrap items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
-                <span>{t.playlist.videoCount.replace('{count}', String(videos.length))}</span>
-                <span aria-hidden="true">•</span>
+                <span>{formatVideoCount(videos.length, lang)}</span>
+                <MetaSep lang={lang} gap="0.5rem" />
                 <span className="inline-flex items-center gap-1">
                   {playlist.isPublic === false && <Lock className="w-3.5 h-3.5" />}
-                  {playlist.isPublic === false ? t.playlist.privateLabel : t.playlist.publicLabel}
+                  {playlist.isPublic !== false
+                    ? t.playlist.publicLabel
+                    : (playlist as { isUnlisted?: boolean }).isUnlisted ? t.playlist.unlistedLabel : t.playlist.privateLabel}
                 </span>
               </div>
               {playlist.dateModified && (
                 <p className="text-xs text-gray-500 dark:text-gray-400">
-                  {t.playlist.updatedOn.replace('{date}', new Date(playlist.dateModified).toLocaleDateString(lang))}
+                  {t.playlist.updatedOn.replace('{date}', formatDate(lang, new Date(playlist.dateModified), { timeZone: dateZone }))}
                 </p>
               )}
               {playlist.description && (
-                <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-line">{pickLanguage(playlist.description, lang)}</p>
+                <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-line">{playlistDescription(playlist, lang)}</p>
               )}
               {playAllHref && (
                 <Link
                   href={playAllHref}
+                  data-testid="playlist-play-all"
                   className="inline-flex w-full items-center justify-center gap-2 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium transition-colors"
                 >
-                  <Play className={`w-4 h-4 ${isRTL ? 'rotate-180' : ''}`} />
+                  {/* Media icons never mirror in RTL: play points right in Arabic too */}
+                  <Play className="w-4 h-4" aria-hidden="true" />
                   {t.playlist.playAll}
                 </Link>
+              )}
+              {isOwner && (
+                // The owner edits it: in the channel's Manage Playlists, or under You for a personal playlist
+                <Link
+                  href={managePlaylistsHref(lang, playlist.channelId || '', playlist.id)}
+                  data-testid="playlist-edit-link"
+                  className="b b-secondary w-full justify-center"
+                >
+                  {t.playlist.editPlaylist}
+                </Link>
+              )}
+              {isOwner && !playlist.channelId && !playlist.id.startsWith('watch-later-') && (
+                <PlaylistDuplicates type="personal" id={playlist.id} locale={lang === 'ar' ? 'ar' : 'en'} onComplete={load} />
+              )}
+              {/* Share: the short link (alummahnow.link/l/<id>), public or Unlisted (link-only); a private or system list has nothing to share */}
+              {(playlist.isPublic !== false || (playlist as { isUnlisted?: boolean }).isUnlisted === true) && !(playlist as { systemType?: unknown }).systemType && !playlist.id.startsWith('watch-later-') && (
+                <ShareLinkButton
+                  target={{ kind: 'playlist', id: playlist.id }}
+                  fallbackPath={`/${lang}/playlist/${encodeURIComponent(playlist.id)}`}
+                  title={playlistName(playlist, lang)}
+                  className="w-full justify-center"
+                  testId="playlist-share"
+                />
               )}
             </div>
           </div>
@@ -200,13 +287,13 @@ export default function PlaylistView({ playlistId }: PlaylistViewProps) {
             <ol className="space-y-3">
               {videos.map((video, index) => {
                 const videoTitle = removeUnwantedChars(getLocalizedValue(video.titleLocalized, video.title, lang));
-                const duration = formatDuration(video.duration);
+                const duration = formatDuration(video.duration, lang);
                 return (
                   <li key={video.id} className="flex items-center gap-3 p-2 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800/60">
                     <span className="w-6 text-center text-sm text-gray-500 flex-shrink-0">{index + 1}</span>
-                    <Link href={getWatchHref(lang, video.id)} className="flex flex-1 min-w-0 items-center gap-3 group">
+                    <Link href={getWatchHref(lang, video.id, { id: playlist.id, index: storedIndexOf(playlist.videos, video.id, index) })} className="flex flex-1 min-w-0 items-center gap-3 group" data-testid="playlist-video-link">
                       <div className="w-32 sm:w-40 flex-shrink-0 rounded overflow-hidden">
-                        <VideoThumbnail src={video.thumbnailUrl} alt={videoTitle} sizes="160px" style={THUMBNAIL_16_9}>
+                        <VideoThumbnail src={video.thumbnailUrl} alt={videoTitle} sizes="160px" style={THUMBNAIL_16_9} loading={index < LEADING_CARDS ? 'eager' : undefined}>
                           {duration && (
                             <span className={`absolute bottom-1 ${isRTL ? 'left-1' : 'right-1'} bg-black/80 text-white text-xs px-1 rounded`}>
                               {duration}
@@ -219,7 +306,7 @@ export default function PlaylistView({ playlistId }: PlaylistViewProps) {
                           {videoTitle}
                         </h2>
                         {video.channelName && (
-                          <p className="text-xs text-gray-600 dark:text-gray-400 truncate">{video.channelName}</p>
+                          <p className="text-xs text-gray-600 dark:text-gray-400 truncate">{channelLabel(video, lang)}</p>
                         )}
                       </div>
                     </Link>
@@ -230,7 +317,7 @@ export default function PlaylistView({ playlistId }: PlaylistViewProps) {
                           type="button"
                           onClick={() => handleMove(index, index - 1)}
                           disabled={busy || index === 0}
-                          className="p-2 rounded hover:bg-gray-200 dark:hover:bg-gray-700 disabled:opacity-30"
+                          className="p-2 rounded hover:bg-gray-200 dark:hover:bg-gray-700 aun-disabled-icon"
                           aria-label={t.playlist.moveUp}
                           title={t.playlist.moveUp}
                         >
@@ -240,7 +327,7 @@ export default function PlaylistView({ playlistId }: PlaylistViewProps) {
                           type="button"
                           onClick={() => handleMove(index, index + 1)}
                           disabled={busy || index === videos.length - 1}
-                          className="p-2 rounded hover:bg-gray-200 dark:hover:bg-gray-700 disabled:opacity-30"
+                          className="p-2 rounded hover:bg-gray-200 dark:hover:bg-gray-700 aun-disabled-icon"
                           aria-label={t.playlist.moveDown}
                           title={t.playlist.moveDown}
                         >
@@ -250,7 +337,7 @@ export default function PlaylistView({ playlistId }: PlaylistViewProps) {
                           type="button"
                           onClick={() => handleRemove(video.id)}
                           disabled={busy}
-                          className="p-2 rounded text-red-600 hover:bg-red-50 dark:hover:bg-red-900/30 disabled:opacity-30"
+                          className="p-2 rounded text-red-600 hover:bg-red-50 dark:hover:bg-red-900/30 aun-disabled-icon"
                           aria-label={t.playlist.removeFromPlaylist}
                           title={t.playlist.removeFromPlaylist}
                         >

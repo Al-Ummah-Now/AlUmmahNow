@@ -5,6 +5,9 @@
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"name": "al-ummah-now-comms",
+	// Served on its own hostnames only (custom domains)
+	"workers_dev": false,
+	"preview_urls": false,
 	"main": "src/index.ts",
 	"compatibility_date": "2025-04-12",
 	"compatibility_flags": [
@@ -13,9 +16,13 @@
 	"version_metadata": { "binding": "CF_VERSION_METADATA" },
 	"observability": {
 		"enabled": true,
-		// Low traffic: keep every invocation. Lower this when traffic grows.
+		// Logging policy (docs/operations/logging.md): every invocation is sampled, so
+		// every warn/error line is kept (head sampling is decided before the outcome is
+		// known, so a lower rate would drop errors too). The code logs only warn/error and
+		// slow requests in production; the automatic per-invocation log line is off on
+		// this high-volume worker (the request/job summaries replace it).
 		"head_sampling_rate": 1,
-		"logs": { "enabled": true, "head_sampling_rate": 1 }
+		"logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": false }
 	},
 	/**
 	 * Durable Objects
@@ -32,30 +39,46 @@
 	/**
 	 * Migrations for Durable Objects
 	 * https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/
+	 * SQLite-backed: an account opened after key-value Durable Objects were closed to new accounts refuses
+	 * new_classes (code 10099, first deploy in the dedicated account, 2026-12-05). The tag is unchanged, so an
+	 * account that already applied v1 keeps its key-value namespace. The class only uses the key-value API and alarms.
 	 */
 	"migrations": [
 		{
 			"tag": "v1",
-			"new_classes": ["WebSocketDurableObject"]
+			"new_sqlite_classes": ["WebSocketDurableObject"]
 		}
 	],
 	/**
-	 * KV Namespace for presence tracking and state
+	 * Video JSON objects: the per-video view counter (src/view-counter.ts)
+	 * flushes counts into them with conditional writes.
 	 */
+	"r2_buckets": [
+		{ "binding": "VIDEOS", "bucket_name": "videos" }
+	],
+	// Community post view counters (src/post-view-counter.ts flushes into analytics_daily)
+	"d1_databases": [
+		{ "binding": "NOTIFICATIONS_DB", "database_name": "al-ummah-now-notifications", "database_id": "83a9e792-230b-47bb-9185-a401ccbdf1b9" },
+		// The view counter raises views in the search and ownership indexes after each flush (view-counter.ts)
+		{ "binding": "SEARCH_DB", "database_name": "al-ummah-now-search", "database_id": "f99c7679-5587-4941-adf0-888aaf8af539" }
+	],
 	"kv_namespaces": [
 			// Token revocation list written by the auth worker (#437)
-			{ "binding": "TOKEN_REVOCATIONS", "id": "2afbb5f5d5414c9ea1a7d54013cfe724", "preview_id": "e6e662fc9cd9420797ddfa8060eb6956" },
-		{
-			"binding": "PRESENCE_KV",
-			"id": "a3dbf9b2b80c4a3ea101281e19fd8407",
-			"preview_id": "156bbaeac14b4d0da721673e951bef3e",
-			"remote": true
-		}
+			{ "binding": "TOKEN_REVOCATIONS", "id": "5a4d659a51ea492e9a9b26d55aeeff80", "preview_id": "d38fca051cbe4bbc9b0601dbade72ec0" }
+	],
+	// Workers Rate Limiting (per location, no KV): socket opens per IP, client messages per user or IP
+	"ratelimits": [
+		{ "name": "WS_CONNECT_LIMITER", "namespace_id": "2301", "simple": { "limit": 120, "period": 60 } },
+		{ "name": "WS_MESSAGE_LIMITER", "namespace_id": "2311", "simple": { "limit": 600, "period": 60 } }
 	],
 	/**
 	 * Environment Variables
 	 */
 	"vars": {
+		// Error reports to the admin Errors page (docs/features/error-reporting.md)
+		"ERRORS_INGEST_URL": "https://admin.api.alummahnow.net/internal/errors",
+		// Logging policy (docs/operations/logging.md): warn on production, stage and QA (only warnings, errors, slow requests); debug locally
+		"LOG_LEVEL": "warn",
 		"ENVIRONMENT": "production",
 		"WEBSOCKET_URL": "https://realtime.alummahnow.net",
 		"Issuer": "https://auth.alummahnow.net"
@@ -66,7 +89,7 @@
 	"secrets_store_secrets": [
 		{
 			"binding": "INTERNAL_API_KEY",
-			"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+			"store_id": "985716794e4f441c9fea0474e9601aa1",
 			"secret_name": "internal-api-key"
 		}
 	],
@@ -81,10 +104,13 @@
 	"env": {
 		// Stage slot (docs/release-pipeline): same bindings as production, stage resources and hosts.
 		"stage": {
-			// Workers Logs bills per line: log 10% of invocations (sampling drops errors too)
-			"observability": { "enabled": true, "head_sampling_rate": 0.1, "logs": { "enabled": true, "head_sampling_rate": 0.1 } },
+			// Workers Logs bills per line: every invocation kept (sampling would drop errors), no invocation log, LOG_LEVEL warn
+			"observability": { "enabled": true, "head_sampling_rate": 1, "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": false } },
 			"version_metadata": { "binding": "CF_VERSION_METADATA" },
 			"name": "al-ummah-now-comms-stage",
+			// Served on its own hostnames only (custom domains)
+			"workers_dev": false,
+			"preview_urls": false,
 			"routes": [
 				{
 					"pattern": "realtime.stage.alummahnow.net",
@@ -99,15 +125,27 @@
 					}
 				]
 			},
+			"r2_buckets": [
+				{ "binding": "VIDEOS", "bucket_name": "videos-stage" }
+			],
+			"d1_databases": [
+				{ "binding": "NOTIFICATIONS_DB", "database_name": "al-ummah-now-notifications-stage", "database_id": "8794ff18-c370-4032-9eb2-a9c2ba367e27" },
+				{ "binding": "SEARCH_DB", "database_name": "al-ummah-now-search-stage", "database_id": "f5640ddc-f35e-4b96-9abd-bfa5c541777b" }
+			],
 			"kv_namespaces": [
 			// Token revocation list written by the auth worker (#437)
-			{ "binding": "TOKEN_REVOCATIONS", "id": "0831520b71144a6e848ed62918602c13" },
-				{
-					"binding": "PRESENCE_KV",
-					"id": "03ba69245a7c40f4952ac5e0a9b402ca"
-				}
+			{ "binding": "TOKEN_REVOCATIONS", "id": "b1fe8c07bb6b422babfeb1b822523621" }
+			],
+			// Workers Rate Limiting (per location, no KV): socket opens per IP, client messages per user or IP
+			"ratelimits": [
+				{ "name": "WS_CONNECT_LIMITER", "namespace_id": "2302", "simple": { "limit": 120, "period": 60 } },
+				{ "name": "WS_MESSAGE_LIMITER", "namespace_id": "2312", "simple": { "limit": 600, "period": 60 } }
 			],
 			"vars": {
+				// Error reports to the admin Errors page (docs/features/error-reporting.md)
+				"ERRORS_INGEST_URL": "https://admin.api.stage.alummahnow.net/internal/errors",
+				// Logging policy (docs/operations/logging.md): warn on production, stage and QA (only warnings, errors, slow requests); debug locally
+				"LOG_LEVEL": "warn",
 				"ENVIRONMENT": "stage",
 				"WEBSOCKET_URL": "https://realtime.stage.alummahnow.net",
 				"Issuer": "https://auth.stage.alummahnow.net"
@@ -115,7 +153,7 @@
 			"secrets_store_secrets": [
 				{
 					"binding": "INTERNAL_API_KEY",
-					"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
 					"secret_name": "internal-api-key-stage"
 				}
 			]

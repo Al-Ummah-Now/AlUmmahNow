@@ -1,3 +1,4 @@
+import { isSuperAdmin, OFFICIAL_CHANNEL_HANDLES } from '@al-ummah/shared-types';
 /**
  * Channel @handles (Story 29.1)
  *
@@ -11,6 +12,12 @@
  * (The channels bucket is scanned by listings, so index objects can't live there.)
  * R2 is strongly consistent for read-after-write; a claim writes the index and
  * reads it back, so the loser of a simultaneous claim sees a conflict.
+ *
+ * Handle history (wiki AUN-SEO, phase 5): when a channel changes its handle, the old one is kept
+ * under `channel-handle-history/{lowercase handle}` -> { handle, channelId, dateReleased }, so
+ * links to the old @handle 301 to the channel's current one. Another channel may claim an old
+ * handle only after HANDLE_HOLD_DAYS (YouTube's window), so a released handle cannot be grabbed
+ * at once to catch the old links; once it is claimed, the redirect ends.
  */
 
 import { logger } from './logger';
@@ -18,6 +25,11 @@ import { logger } from './logger';
 export const HANDLE_MIN_LENGTH = 3;
 export const HANDLE_MAX_LENGTH = 30;
 export const HANDLE_INDEX_PREFIX = 'channel-handles/';
+export const HANDLE_HISTORY_PREFIX = 'channel-handle-history/';
+/** Per-channel markers of its old handles (`{prefix}{channelId}/{lowercase handle}`), so a deleted channel drops them */
+export const HANDLE_HISTORY_OF_PREFIX = 'channel-handle-history-of/';
+/** How long a replaced handle stays reserved for the channel that used it */
+export const HANDLE_HOLD_DAYS = 14;
 
 const HANDLE_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/;
 
@@ -40,15 +52,12 @@ export const RESERVED_HANDLES: ReadonlySet<string> = new Set([
  * claim them for the official Al Ummah Now channels. Route and system words in
  * RESERVED_HANDLES stay blocked for everyone.
  */
-export const OFFICIAL_HANDLES: ReadonlySet<string> = new Set([
-	'alummah', 'alummahnow', 'al-ummah', 'al-ummah-now', 'ummah', 'ummahnow', 'official', 'lamahat',
-]);
+export const OFFICIAL_HANDLES: ReadonlySet<string> = new Set(OFFICIAL_CHANNEL_HANDLES);
 
 /** Roles (as issued by auth) that may claim OFFICIAL_HANDLES. */
-const OFFICIAL_HANDLE_ROLES = new Set(['super admin', 'super_admin', 'superadmin']);
-
+/** Super admins only (the shared role check, packages/shared-types roles.ts). */
 export function canClaimOfficialHandles(roles: readonly string[] | undefined | null): boolean {
-	return Array.isArray(roles) && roles.some((r) => OFFICIAL_HANDLE_ROLES.has(String(r).trim().toLowerCase()));
+	return isSuperAdmin(roles);
 }
 
 export interface HandleClaimOptions {
@@ -65,6 +74,18 @@ export interface HandleIndexEntry {
 	dateClaimed: string;
 }
 
+export interface HandleHistoryEntry {
+	/** The old handle, as the channel wrote it */
+	handle: string;
+	channelId: string;
+	dateReleased: string;
+	/**
+	 * false: the handle redirects but is not held. A channel holds one old handle at a time, so
+	 * renaming over and over cannot reserve a pile of handles (squatting).
+	 */
+	held?: boolean;
+}
+
 /** Strip a leading `@` and surrounding whitespace. */
 export function normalizeHandleInput(input: string): string {
 	return String(input ?? '').trim().replace(/^@+/, '');
@@ -72,6 +93,10 @@ export function normalizeHandleInput(input: string): string {
 
 export function handleKey(handle: string): string {
 	return `${HANDLE_INDEX_PREFIX}${normalizeHandleInput(handle).toLowerCase()}`;
+}
+
+export function handleHistoryKey(handle: string): string {
+	return `${HANDLE_HISTORY_PREFIX}${normalizeHandleInput(handle).toLowerCase()}`;
 }
 
 /** Format-only validation (no uniqueness). */
@@ -132,6 +157,35 @@ export async function resolveHandle(bucket: R2Bucket, handle: string): Promise<s
 	return entry?.channelId || null;
 }
 
+export async function readHandleHistory(bucket: R2Bucket, handle: string): Promise<HandleHistoryEntry | null> {
+	const object = await bucket.get(handleHistoryKey(handle));
+	if (!object) return null;
+	try {
+		return await object.json<HandleHistoryEntry>();
+	} catch (error) {
+		logger.warn('[ChannelHandles] Unreadable handle history entry', { handle, error: error instanceof Error ? error.message : String(error) });
+		return null;
+	}
+}
+
+/**
+ * The channel an old handle belonged to, for the 301 to its current @handle. Null when the handle
+ * was never replaced or someone has claimed it since (the index then wins).
+ */
+export async function resolveHandleHistory(bucket: R2Bucket, handle: string): Promise<string | null> {
+	const problem = validateHandleFormat(handle);
+	if (problem === 'invalid_characters' || problem === 'too_long' || problem === 'too_short') return null;
+	const entry = await readHandleHistory(bucket, handle);
+	return entry?.channelId || null;
+}
+
+/** True while `entry` still reserves its handle for its own channel */
+export function isHandleOnHold(entry: HandleHistoryEntry | null, channelId: string | undefined, now = Date.now()): boolean {
+	if (!entry || entry.channelId === channelId || entry.held === false) return false;
+	const released = Date.parse(entry.dateReleased);
+	return Number.isFinite(released) && now - released < HANDLE_HOLD_DAYS * 24 * 60 * 60 * 1000;
+}
+
 /** Availability for a channel (its own current handle counts as available). */
 export async function checkHandleAvailability(
 	bucket: R2Bucket,
@@ -142,8 +196,11 @@ export async function checkHandleAvailability(
 	const normalized = normalizeHandleInput(handle);
 	const problem = validateHandleFormat(normalized, options);
 	if (problem) return { available: false, handle: normalized, reason: problem };
-	const entry = await readHandleEntry(bucket, normalized);
-	if (entry && entry.channelId !== channelId) return { available: false, handle: normalized, reason: 'taken' };
+	const [entry, history] = await Promise.all([readHandleEntry(bucket, normalized), readHandleHistory(bucket, normalized)]);
+	// An entry without a channelId is a user's handle (lib/userHandles.ts): taken for every channel
+	if (entry && (!entry.channelId || entry.channelId !== channelId)) return { available: false, handle: normalized, reason: 'taken' };
+	// Recently replaced by another channel: held for it (its old links still redirect)
+	if (!entry && isHandleOnHold(history, channelId)) return { available: false, handle: normalized, reason: 'taken' };
 	return { available: true, handle: normalized };
 }
 
@@ -166,14 +223,35 @@ export async function claimHandle(
 		userId: channel.userId as string,
 		dateClaimed: new Date().toISOString(),
 	};
-	await bucket.put(handleKey(entry.handle), JSON.stringify(entry), { httpMetadata: { contentType: 'application/json' } });
-
-	// Read back: a concurrent claim of the same handle may have overwritten ours
-	const stored = await readHandleEntry(bucket, entry.handle);
-	if (!stored || stored.channelId !== channel.id) {
-		logger.warn('[ChannelHandles] Lost a concurrent handle claim', { handle: entry.handle, channelId: channel.id });
-		return { ok: false, reason: 'taken' };
+	// Create-only (SCALABILITY-AUDIT AV-13): R2 evaluates the condition
+	// atomically, so of two channels claiming the same handle at once exactly
+	// one creates the index entry. (The old put + read-back let both win when
+	// each read back before the other's put.)
+	const created = await bucket.put(handleKey(entry.handle), JSON.stringify(entry), {
+		httpMetadata: { contentType: 'application/json' },
+		onlyIf: { etagDoesNotMatch: '*' },
+	});
+	if (!created) {
+		// Already claimed: fine if by this channel (a retry, or a re-claim in
+		// different letter case, which updates the entry only while it is still
+		// this channel's: etag-matched)
+		const object = await bucket.get(handleKey(entry.handle));
+		const stored = object ? await object.json<HandleIndexEntry>().catch(() => null) : null;
+		if (!object || !stored || stored.channelId !== channel.id) {
+			logger.warn('[ChannelHandles] Lost a concurrent handle claim', { handle: entry.handle, channelId: channel.id });
+			return { ok: false, reason: 'taken' };
+		}
+		if (stored.handle !== entry.handle) {
+			await bucket.put(handleKey(entry.handle), JSON.stringify({ ...stored, handle: entry.handle }), {
+				httpMetadata: { contentType: 'application/json' },
+				onlyIf: { etagMatches: object.etag },
+			});
+		}
 	}
+	// Claimed: an old redirect for this handle ends (a channel taking an old handle back, or a new owner)
+	await bucket.delete(handleHistoryKey(entry.handle)).catch((error) => {
+		logger.warn('[ChannelHandles] Could not drop handle history after a claim', { handle: entry.handle, error: error instanceof Error ? error.message : String(error) });
+	});
 	return { ok: true, handle: entry.handle };
 }
 
@@ -184,6 +262,81 @@ export async function releaseHandle(bucket: R2Bucket, handle: string | undefined
 	if (entry && entry.channelId === channelId) {
 		await bucket.delete(handleKey(handle));
 	}
+}
+
+/**
+ * Releases `handle` after a handle change, unless the channel uses it again by
+ * now (a later change back to it), so a release that lands late does not free
+ * a handle in use (SCALABILITY-AUDIT AV-13).
+ */
+export async function releaseReplacedHandle(
+	handles: R2Bucket,
+	channels: R2Bucket,
+	handle: string | undefined | null,
+	channelId: string,
+	/** false for a claim whose write never landed: it was never the channel's handle, so no redirect and no hold */
+	keepHistory = true,
+): Promise<void> {
+	if (!handle) return;
+	const channel = await channels.get(channelId);
+	const current = channel ? ((await channel.json()) as { handle?: string }).handle : undefined;
+	if (current && handleKey(current) === handleKey(handle)) return;
+	const entry = await readHandleEntry(handles, handle);
+	if (!entry || entry.channelId !== channelId) return;
+	if (!keepHistory) {
+		await handles.delete(handleKey(handle));
+		return;
+	}
+	// Keep the old handle as a redirect to the channel (history) before freeing the index entry.
+	// Held only when none of the channel's other old handles is held right now.
+	const held = !(await holdsAnotherHandle(handles, channelId, handle));
+	const history: HandleHistoryEntry = { handle: entry.handle, channelId, dateReleased: new Date().toISOString(), ...(held ? {} : { held: false }) };
+	await handles.put(handleHistoryKey(handle), JSON.stringify(history), { httpMetadata: { contentType: 'application/json' } });
+	await handles.put(`${HANDLE_HISTORY_OF_PREFIX}${channelId}/${normalizeHandleInput(handle).toLowerCase()}`, '');
+	await handles.delete(handleKey(handle));
+}
+
+/** Whether another of the channel's old handles is still held against other channels. */
+async function holdsAnotherHandle(handles: R2Bucket, channelId: string, except: string): Promise<boolean> {
+	const prefix = `${HANDLE_HISTORY_OF_PREFIX}${channelId}/`;
+	const skip = normalizeHandleInput(except).toLowerCase();
+	let cursor: string | undefined;
+	do {
+		const page = await handles.list({ prefix, cursor });
+		for (const object of page.objects) {
+			const lower = object.key.slice(prefix.length);
+			if (lower === skip) continue;
+			const entry = await readHandleHistory(handles, lower);
+			// Held against anyone else: the same test with a channel id that is never this one
+			if (entry?.channelId === channelId && isHandleOnHold(entry, `${channelId}:other`)) return true;
+		}
+		cursor = page.truncated ? page.cursor : undefined;
+	} while (cursor);
+	return false;
+}
+
+/**
+ * A deleted or erased channel's old handles stop redirecting and stop being held: each history
+ * entry that is still this channel's is removed, with the channel's markers.
+ */
+export async function dropHandleHistory(handles: R2Bucket, channelId: string): Promise<number> {
+	const prefix = `${HANDLE_HISTORY_OF_PREFIX}${channelId}/`;
+	let dropped = 0;
+	let cursor: string | undefined;
+	do {
+		const page = await handles.list({ prefix, cursor });
+		for (const object of page.objects) {
+			const lower = object.key.slice(prefix.length);
+			const entry = await readHandleHistory(handles, lower);
+			if (entry?.channelId === channelId) {
+				await handles.delete(handleHistoryKey(lower));
+				dropped++;
+			}
+			await handles.delete(object.key);
+		}
+		cursor = page.truncated ? page.cursor : undefined;
+	} while (cursor);
+	return dropped;
 }
 
 /** Claim the first available default handle for a channel. */

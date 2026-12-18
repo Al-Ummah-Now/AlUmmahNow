@@ -1,4 +1,4 @@
-import { Str } from 'chanfana';
+import { RecordId } from '../../validation/identifiers';
 import { z } from 'zod';
 import { OptionalAuthRoute, AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
@@ -12,17 +12,19 @@ import {
   pinnedPointerKey,
   presentComment,
   topLevelCommentKey,
+  withAuthorHandles,
   withViewerLikes,
+  withAuthorNames,
 } from './post-comment-helpers';
 
 const listCommentsSchema = {
   params: z.object({
-    channelId: Str({ description: 'Channel ID that owns the post' }),
-    postId: Str({ description: 'Post ID' }),
+    channelId: RecordId.describe('Channel ID that owns the post'),
+    postId: RecordId.describe('Post ID'),
   }),
   query: z.object({
-    limit: z.string().optional().describe('Number of comments to return (default: 20, max: 100)'),
-    cursor: Str({ description: 'Pagination cursor (last comment ID)' }).optional(),
+    limit: z.string().max(12).regex(/^[0-9]+$/).optional().describe('Number of comments to return (default: 20, max: 100)'),
+    cursor: RecordId.describe('Pagination cursor (last comment ID)').optional(),
     sortBy: z
       .enum(['top', 'newest'])
       .optional()
@@ -75,9 +77,8 @@ export class ListPostComments extends OptionalAuthRoute {
   );
 
   async handle(c: AppContext) {
-    const { channelId: postChannelId, postId } = c.req.param();
-    const query = c.req.query();
-    const limit = Math.min(parseInt(query.limit || '20'), 100);
+    const { params: { channelId: postChannelId, postId }, query } = await this.getValidatedData<typeof this.schema>();
+    const limit = Math.min(Math.max(Number(query.limit ?? 20), 1), 100);
     const cursor = query.cursor;
     const sortBy = query.sortBy || 'top';
 
@@ -121,7 +122,7 @@ export class ListPostComments extends OptionalAuthRoute {
     // 4. Fetch comment objects in parallel (hidden/deleted handling in presentComment)
     const pinnedPointerObj = await bucket.get(pinnedPointerKey(postId));
     const pinnedCommentId = pinnedPointerObj
-      ? (await pinnedPointerObj.json<PinnedCommentPointer>()).commentId
+      ? (await pinnedPointerObj.json<PinnedCommentPointer>()).commentId || undefined
       : undefined;
 
     // The pinned comment is always shown first on the first page, wherever it
@@ -131,14 +132,17 @@ export class ListPostComments extends OptionalAuthRoute {
       idsToFetch.unshift(pinnedCommentId);
     }
 
+    const viewerUserId = this.getUserId(c);
     const comments: PostComment[] = [];
     const fetchedComments = await Promise.all(
       idsToFetch.map(async (commentId) => {
         const commentObj = await bucket.get(topLevelCommentKey(postId, commentId));
-        return commentObj ? presentComment(await commentObj.json<PostComment>()) : null;
+        return commentObj ? presentComment(await commentObj.json<PostComment>(), viewerUserId) : null;
       })
     );
     comments.push(...fetchedComments.filter((c): c is PostComment => c !== null));
+    // The pointer decides which comment is pinned (SCALABILITY-AUDIT AV-12)
+    for (const comment of comments) comment.isPinned = Boolean(pinnedCommentId) && comment.id === pinnedCommentId;
 
     // 5. Sort comments based on sortBy
     if (sortBy === 'top') {
@@ -165,7 +169,7 @@ export class ListPostComments extends OptionalAuthRoute {
 
     const response: PostCommentListResponse = {
       success: true,
-      comments: await withViewerLikes(bucket, postId, comments, this.getUserId(c)),
+      comments: await withViewerLikes(bucket, postId, await withAuthorHandles(c.env.profiles, await withAuthorNames(c.env, comments)), viewerUserId),
       pagination: {
         limit,
         cursor: paginatedIds.length > 0 ? paginatedIds[paginatedIds.length - 1] : undefined,

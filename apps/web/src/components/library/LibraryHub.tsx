@@ -1,18 +1,20 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
-import { Bookmark, Clock, History, ListVideo, ThumbsUp, Library as LibraryIcon } from 'lucide-react';
+import Link from '@/components/common/AppLink';
+import { Bookmark, Clock, Heart, History, ListVideo, Library as LibraryIcon } from 'lucide-react';
 import { useAuth } from '@/components/AuthProvider/authContext';
 import { useMultiAccount } from '@/hooks/useMultiAccount';
 import { useLanguage } from '@/hooks/useLanguage';
+import { formatInteger } from '@al-ummah/shared-types';
 import { LibraryService, type SavedPost } from '@/services/api/library';
 import { WatchHistoryService } from '@/services/api/watch-history';
 import { listPlaylists, type PlaylistWithVideos } from '@/lib/api/playlists';
-import { fillTemplate } from '@/lib/i18n/translations/library-notifications';
 import { logger } from '@/lib/logger-client';
+import { formatVideoCount } from '@/lib/format/videoMeta';
 import { LibraryVideoTile, type LibraryTileVideo } from './LibraryVideoTile';
 import { SavedPostCard } from './SavedPostCard';
+import { LibrarySignedOutState } from './LibrarySignInLink';
 
 const PREVIEW = 6;
 
@@ -50,21 +52,21 @@ interface SectionProps<T> {
 }
 
 function Section<T>({ id, title, icon, seeAllHref, empty, state, retry, render, keyOf, grid = true }: SectionProps<T>) {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const texts = t.library;
   const headingId = `library-${id}-heading`;
   return (
     <section aria-labelledby={headingId} data-testid={`library-section-${id}`} className="mb-10">
       <div className="mb-3 flex items-center justify-between gap-3">
-        <h2 id={headingId} className="flex items-center gap-2 text-lg font-semibold text-gray-900 dark:text-white">
-          <span aria-hidden="true" className="text-[#ffa037]">{icon}</span>
+        <h2 id={headingId} className="street-plate flex items-center gap-2 text-lg font-semibold text-gray-900 dark:text-white">
+          <span aria-hidden="true" className="text-[var(--fanous-color-accent)]">{icon}</span>
           {title}
           {typeof state.total === 'number' && state.total > 0 && (
-            <span className="text-sm font-normal text-gray-500">({state.total})</span>
+            <span className="text-sm font-normal text-gray-500">({formatInteger(lang, state.total)})</span>
           )}
         </h2>
-        {seeAllHref && (
-          <Link href={seeAllHref} className="text-sm font-medium text-blue-700 hover:underline dark:text-blue-300" data-testid={`library-see-all-${id}`}>
+        {seeAllHref && typeof state.total === 'number' && state.total > 0 && (
+          <Link href={seeAllHref} className="street-plate inline-block text-sm font-medium text-blue-700 hover:underline dark:text-blue-300" data-testid={`library-see-all-${id}`}>
             {texts.seeAll}
           </Link>
         )}
@@ -83,7 +85,7 @@ function Section<T>({ id, title, icon, seeAllHref, empty, state, retry, render, 
           </button>
         </div>
       ) : state.items.length === 0 ? (
-        <p className="text-sm text-gray-600 dark:text-gray-400" data-testid={`library-empty-${id}`}>{empty}</p>
+        <p className="street-plate text-sm text-gray-600 dark:text-gray-400" data-testid={`library-empty-${id}`}>{empty}</p>
       ) : (
         <ul className={grid ? 'grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6' : 'space-y-3'}>
           {state.items.map((item) => (
@@ -113,8 +115,10 @@ export function LibraryHubView({ dir }: { dir: 'ltr' | 'rtl' }) {
         items: page.entries.map((e) => ({
           id: e.videoId,
           title: e.videoTitle,
+          titleLocalized: e.videoTitleLocalized,
           thumbnailUrl: e.videoThumbnail,
           channelName: e.channelName,
+          channelNameLocalized: e.channelNameLocalized,
           duration: e.videoDuration,
         })),
       };
@@ -137,8 +141,8 @@ export function LibraryHubView({ dir }: { dir: 'ltr' | 'rtl' }) {
   );
   const playlists = useSection<PlaylistWithVideos>(
     useCallback(async () => {
-      if (!channelId) return { items: [] };
-      const page = await listPlaylists({ channelId, limit: PREVIEW });
+      // The active channel's playlists, or (no channel) the user's personal ones
+      const page = await listPlaylists(channelId ? { channelId, limit: PREVIEW } : { mine: true, limit: PREVIEW });
       return page ? { items: page.data || [] } : null;
     }, [channelId]),
     enabled,
@@ -153,22 +157,24 @@ export function LibraryHubView({ dir }: { dir: 'ltr' | 'rtl' }) {
 
   if (!user) {
     return (
-      <main dir={dir} className="mx-auto max-w-3xl px-4 py-12 text-center" data-testid="library-signed-out">
-        <LibraryIcon className="mx-auto mb-3 h-10 w-10 text-gray-400" aria-hidden="true" />
-        <h1 className="mb-2 text-2xl font-bold text-gray-900 dark:text-white">{texts.title}</h1>
-        <p className="text-gray-700 dark:text-gray-300">{texts.signInPrompt}</p>
-      </main>
+      <LibrarySignedOutState
+        dir={dir}
+        icon={LibraryIcon}
+        title={texts.title}
+        message={texts.signInPrompt}
+        fallbackPath={`/${lang}/library`}
+      />
     );
   }
 
   return (
     <main dir={dir} className="mx-auto max-w-7xl px-4 py-8" data-testid="library-page">
       <header className="mb-8">
-        <h1 className="flex items-center gap-3 text-3xl font-bold text-gray-900 dark:text-white">
-          <LibraryIcon className="h-8 w-8 text-[#ffa037]" aria-hidden="true" />
+        <h1 className="street-plate flex items-center gap-3 text-3xl font-bold text-gray-900 dark:text-white">
+          <LibraryIcon className="h-8 w-8 text-[var(--fanous-color-accent)]" aria-hidden="true" />
           {texts.title}
         </h1>
-        <p className="mt-1 text-gray-600 dark:text-gray-400">{texts.description}</p>
+        <p className="street-plate mt-1 text-gray-600 dark:text-gray-400">{texts.description}</p>
       </header>
 
       <Section
@@ -196,7 +202,7 @@ export function LibraryHubView({ dir }: { dir: 'ltr' | 'rtl' }) {
       <Section
         id="liked"
         title={texts.likedVideos}
-        icon={<ThumbsUp className="h-5 w-5" />}
+        icon={<Heart className="h-5 w-5" />}
         seeAllHref={`/${lang}/library/liked`}
         empty={texts.emptyLiked}
         state={liked.state}
@@ -208,20 +214,20 @@ export function LibraryHubView({ dir }: { dir: 'ltr' | 'rtl' }) {
         id="playlists"
         title={texts.playlists}
         icon={<ListVideo className="h-5 w-5" />}
-        seeAllHref={channelId ? `/${lang}/channels/${channelId}?tab=playlists` : null}
-        empty={channelId ? texts.emptyPlaylists : texts.createChannelForPlaylists}
+        seeAllHref={channelId ? `/${lang}/channels/${channelId}?tab=playlists` : `/${lang}/library/playlists`}
+        empty={texts.emptyPlaylists}
         state={playlists.state}
         retry={playlists.retry}
         keyOf={(p) => p.id}
         render={(p) => (
           <Link
             href={`/${lang}/playlist/${encodeURIComponent(p.id)}`}
-            className="block rounded-lg border border-gray-200 p-3 hover:border-[#ffa037] dark:border-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            className="c group block !p-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fanous-color-focus-ring)]"
             data-testid="library-playlist"
           >
             <ListVideo className="mb-2 h-6 w-6 text-gray-500" aria-hidden="true" />
             <p className="line-clamp-2 text-sm font-medium text-gray-900 dark:text-white">{p.name || (p as { title?: string }).title}</p>
-            <p className="text-xs text-gray-500">{fillTemplate(texts.videosCount, { count: (p.videos?.length || 0).toLocaleString(lang) })}</p>
+            <p className="text-xs text-gray-500">{formatVideoCount(p.videos?.length ?? 0, lang)}</p>
           </Link>
         )}
       />

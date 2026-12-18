@@ -7,8 +7,6 @@ import { Timestamps, SoftDelete, Moderation } from './common';
 export interface Channel extends Timestamps, SoftDelete, Moderation {
   id: string;
   userId: string;
-  /** Owner account email: only on authenticated owner/admin responses */
-  email?: string;
   name: string;
   nameLocalized?: Record<string, string>; // Multi-language names
   description?: string;
@@ -23,6 +21,12 @@ export interface Channel extends Timestamps, SoftDelete, Moderation {
   location?: string;
   isMain: boolean;
   isVerified?: boolean;
+  /** Suspended by a videos admin: hidden from everyone; only its owner gets it, to show the notice. */
+  isSuspended?: boolean;
+  suspension?: { at: string; reason?: string };
+
+  /** Suggested Shorts Phase 2 (AUN-SHORTS-SUGGEST §9.4): analyse new videos automatically; default off */
+  shortSuggestSettings?: { auto: boolean; includePrivate: boolean };
 
   // Privacy (user-controlled - owner + admins can access)
   isPrivate?: boolean;
@@ -42,7 +46,10 @@ export interface Channel extends Timestamps, SoftDelete, Moderation {
   socialLinks?: SocialLinks;
 
   // Bunny.net Integration
-  bunnyCollectionId?: string; // Bunny.net Stream Collection ID for channel videos
+  /** Legacy single Bunny collection id (library not recorded); adopted into bunnyCollections */
+  bunnyCollectionId?: string;
+  /** Bunny Stream collection of the channel's videos, per library id (api-videos lib/channelCollection.ts) */
+  bunnyCollections?: Record<string, string>;
 
   // Timestamps
   dateCreated: string;

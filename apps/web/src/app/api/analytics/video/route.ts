@@ -10,15 +10,28 @@ import { logger } from '@/lib/logger-client';
  */
 
 import { NextRequest, NextResponse } from 'next/server';
+import * as v from 'valibot';
 import { watchTimeReports, type WatchTimeEvent } from '@/lib/video/watch-time';
+import { retentionReports, type RetentionEvent } from '@/lib/video/retention';
 import { viewContextFromBatch } from '@/lib/embed/view-context';
+import { trafficFromBatch } from '@/lib/analytics/traffic-source';
+import { isValidContentId } from '@/lib/embed/params';
+import { videoAnalyticsBatchSchema } from '@/lib/security/safe-input';
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
-    const events = body.events || [];
+    const rawBody = await request.json();
+    const parsed = v.safeParse(videoAnalyticsBatchSchema, rawBody);
+    if (!parsed.success) {
+      return NextResponse.json({ success: false, error: 'Invalid analytics payload' }, { status: 400 });
+    }
+    const body = parsed.output;
+    const events = body.events;
     // Embed frames tag their views (docs/embeds §6); anything invalid counts as a watch-page view
     const viewContext = viewContextFromBatch(body.context);
+    const traffic = trafficFromBatch(body.context);
+    // An autoplayed view (up next, playlist advance) is counted apart (docs/specs/PLAYLIST-PLAYBACK.md)
+    const autoplay = (body.context as { autoplay?: unknown } | undefined)?.autoplay === true ? { autoplay: true } : {};
 
     // Log analytics event in development with detailed error information
     if (process.env.NODE_ENV === 'development') {
@@ -49,13 +62,16 @@ export async function POST(request: NextRequest) {
       for (const event of readyEvents) {
         const videoId = event.videoId;
 
-        if (!videoId) {
-          logger.warn('[Analytics] Ready event missing videoId:', event);
+        // The id comes from the request body: only an opaque id may reach the
+        // API path, so '../', '?', '#', '@' or a full URL can't redirect the
+        // server-side request (CodeQL js/request-forgery).
+        if (typeof videoId !== 'string' || !isValidContentId(videoId)) {
+          logger.debug('[Analytics] Ready event without a valid videoId');
           continue;
         }
 
         try {
-          const viewEndpoint = `${apiUrl}/api/videos/${videoId}/view`;
+          const viewEndpoint = `${apiUrl}/api/videos/${encodeURIComponent(videoId)}/view`;
 
           const response = await fetch(viewEndpoint, {
             method: 'POST',
@@ -67,6 +83,8 @@ export async function POST(request: NextRequest) {
               referrer: viewContext.source === 'embed' ? 'embed' : 'direct',
               deviceType: 'desktop',
               ...viewContext,
+              ...traffic,
+              ...autoplay,
             }),
           });
 
@@ -84,7 +102,8 @@ export async function POST(request: NextRequest) {
     }
 
     // #235: played-seconds reports → POST /api/videos/:id/watch-time
-    const watchTime = await forwardWatchTime(events);
+    const watchTime = await forwardWatchTime(events as WatchTimeEvent[]);
+    const retention = await forwardRetention(events as RetentionEvent[]);
 
     return NextResponse.json({
       success: true,
@@ -93,6 +112,7 @@ export async function POST(request: NextRequest) {
         total: events.length,
         views: readyEvents.length,
         watchTime,
+        retention,
       }
     });
   } catch (error) {
@@ -101,7 +121,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         success: false,
-        error: error instanceof Error ? error.message : 'Unknown error'
+        error: 'Failed to process analytics event'
       },
       { status: 500 }
     );
@@ -125,6 +145,30 @@ async function forwardWatchTime(events: WatchTimeEvent[]): Promise<number> {
         return response.ok;
       } catch (error) {
         logger.error('[Analytics] Error forwarding watch time:', error);
+        return false;
+      }
+    })
+  );
+  return results.filter(Boolean).length;
+}
+
+/** Forward retention reports (docs/specs/CREATOR-STUDIO.md §8.4); returns how many api-videos accepted. Never throws. */
+async function forwardRetention(events: RetentionEvent[]): Promise<number> {
+  const reports = retentionReports(events);
+  if (reports.length === 0) return 0;
+  const apiUrl = process.env.API_URL || '';
+  const results = await Promise.all(
+    reports.map(async ({ videoId, sessionId, buckets }) => {
+      try {
+        const response = await fetch(`${apiUrl}/api/videos/${encodeURIComponent(videoId)}/retention`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ buckets, sessionId }),
+        });
+        if (!response.ok) logger.warn(`[Analytics] retention not accepted: ${response.status}`, { videoId });
+        return response.ok;
+      } catch (error) {
+        logger.error('[Analytics] Error forwarding retention:', error);
         return false;
       }
     })

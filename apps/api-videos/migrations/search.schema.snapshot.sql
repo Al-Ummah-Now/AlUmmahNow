@@ -2,9 +2,249 @@
 -- Schema after applying, in order:
 --   apps/api-videos/migrations/search/0001_search_index.sql
 --   apps/api-videos/migrations/search/0002_content_ownership.sql
+--   apps/api-videos/migrations/search/0003_content_studio_columns.sql
+--   apps/api-videos/migrations/search/0003_source_versions.sql
+--   apps/api-videos/migrations/search/0004_upload_rate_limits.sql
+--   apps/api-videos/migrations/search/0005_admin_content.sql
+--   apps/api-videos/migrations/search/0006_admin_jobs.sql
+--   apps/api-videos/migrations/search/0007_video_format.sql
+--   apps/api-videos/migrations/search/0008_channel_access.sql
+--   apps/api-videos/migrations/search/0009_category_suggestions.sql
+--   apps/api-videos/migrations/search/0010_video_format_issues.sql
+--   apps/api-videos/migrations/search/0011_creator_tiers.sql
+--   apps/api-videos/migrations/search/0015_admin_deletions.sql
+--   apps/api-videos/migrations/search/0016_creator_tier_soft_delete.sql
+--   apps/api-videos/migrations/search/0017_deletions_by_channel.sql
+--   apps/api-videos/migrations/search/0020_media_delivery.sql
+--   apps/api-videos/migrations/search/0021_user_search_indexes.sql
+--   apps/api-videos/migrations/search/0023_media_originals.sql
+--   apps/api-videos/migrations/search/0024_playback_fallbacks.sql
+--   apps/api-videos/migrations/search/0026_suggest_initial.sql
+--   apps/api-videos/migrations/search/0027_live_providers.sql
+--   apps/api-videos/migrations/search/0028_privacy_footprints.sql
+--   apps/api-videos/migrations/search/0029_catsug_lookup.sql
+--   apps/api-videos/migrations/search/0030_indexnow_pending.sql
+--   apps/api-videos/migrations/search/0031_admin_history_privacy.sql
+--   apps/api-videos/migrations/search/0032_caption_minutes.sql
+--   apps/api-videos/migrations/search/0033_caption_jobs.sql
+--   apps/api-videos/migrations/search/0035_caption_overdraft.sql
+--   apps/api-videos/migrations/search/0036_media_providers.sql
+--   apps/api-videos/migrations/search/0037_image_owners.sql
+--   apps/api-videos/migrations/search/0038_media_originals_keep.sql
+--   apps/api-videos/migrations/search/0039_channel_comments.sql
+--   apps/api-videos/migrations/search/0041_youtube_import.sql
+--   apps/api-videos/migrations/search/0042_media_backfill.sql
+--   apps/api-videos/migrations/search/0046_social.sql
+--   apps/api-videos/migrations/search/0050_video_categories.sql
+--   apps/api-videos/migrations/search/0055_channel_invites_audit.sql
+--   apps/api-videos/migrations/search/0056_audio_tracks_per_video.sql
+--   apps/api-videos/migrations/search/0059_media_start_times.sql
+--   apps/api-videos/migrations/search/0060_live_tiers.sql
+--   apps/api-videos/migrations/search/0061_caption_translation.sql
+--   apps/api-videos/migrations/search/0062_transcript_search.sql
+--   apps/api-videos/migrations/search/0063_member_tier_and_tier_requests.sql
+--   apps/api-videos/migrations/search/0064_billing.sql
+--   apps/api-videos/migrations/search/0065_default_tier.sql
+--   apps/api-videos/migrations/search/0066_tier_hidden.sql
+--   apps/api-videos/migrations/search/0067_remove_paddle.sql
+--   apps/api-videos/migrations/search/0068_discovery_ranking.sql
+--   apps/api-videos/migrations/search/0069_index_repairs.sql
+--   apps/api-videos/migrations/search/0070_list_indexes.sql
+--   apps/api-videos/migrations/search/0071_admin_job_log.sql
+--   apps/api-videos/migrations/search/0072_caption_translate_source.sql
+--   apps/api-videos/migrations/search/0076_creator_support.sql
+--   apps/api-videos/migrations/search/0077_feature_switches.sql
+--   apps/api-videos/migrations/search/0078_support_tech_staff.sql
+--   apps/api-videos/migrations/search/0079_offline_downloads.sql
+--   apps/api-videos/migrations/search/0080_channel_quran_translations_index.sql
+--   apps/api-videos/migrations/search/0081_import_sources.sql
+--   apps/api-videos/migrations/search/0082_import_takeout.sql
+--   apps/api-videos/migrations/search/0085_approval_workflows.sql
+--   apps/api-videos/migrations/search/0090_channel_transfer_locks.sql
+--   apps/api-videos/migrations/search/0092_live_in_apps.sql
+--   apps/api-videos/migrations/search/0094_recitation_metadata.sql
+--   apps/api-videos/migrations/search/0095_video_notes.sql
+--   apps/api-videos/migrations/search/0104_drop_download_licenses.sql
+--   apps/api-videos/migrations/search/0114_support_indexes.sql
+--   apps/api-videos/migrations/search/0115_creator_tier_support_receive.sql
+--   apps/api-videos/migrations/search/0116_support_fee_schedules.sql
+--   apps/api-videos/migrations/search/0117_support_app_settings.sql
+--   apps/api-videos/migrations/search/0118_support_dormant_trolley.sql
+--   apps/api-videos/migrations/search/0119_prayer_provider_gate.sql
+--   apps/api-videos/migrations/search/0120_islamic_seasons.sql
+--   apps/api-videos/migrations/search/0121_channel_move_offers.sql
+--   apps/api-videos/migrations/search/0122_live_chat_ai_hold.sql
+--   apps/api-videos/migrations/search/0123_image_owners_channel.sql
+--   apps/api-videos/migrations/search/0124_admin_comments_by_id.sql
+--   apps/api-videos/migrations/search/0125_creator_terms_acceptance.sql
+--   apps/api-videos/migrations/search/0126_content_ownership_category.sql
+--   apps/api-videos/migrations/search/0127_media_source_facts.sql
+--   apps/api-videos/migrations/search/0128_unfinished_videos.sql
+--   apps/api-videos/migrations/search/0129_workflow_history_maintenance.sql
+--   apps/api-videos/migrations/search/0130_channel_blocks_blocked_by.sql
+--   apps/api-videos/migrations/search/0131_content_ownership_public_views.sql
+--   apps/api-videos/migrations/search/0132_download_revocations.sql
+--   apps/api-videos/migrations/search/0133_age_rules.sql
+--   apps/api-videos/migrations/search/0134_account_events.sql
+--   apps/api-videos/migrations/search/0135_processing_list_indexes.sql
+--   apps/api-videos/migrations/search/0136_content_ownership_stream_status_idx.sql
+--   apps/api-videos/migrations/search/0137_telemetry_dedupe.sql
+--   apps/api-videos/migrations/search/0138_qaf_sources.sql
+--   apps/api-videos/migrations/search/0139_caption_translation_review_count.sql
+--   apps/api-videos/migrations/search/0140_studio_reprocess.sql
+--   apps/api-videos/migrations/search/0141_billing_refunds_applied.sql
+--   apps/api-videos/migrations/search/0142_caption_jobs_status_idx.sql
+--   apps/api-videos/migrations/search/0143_agent_access.sql
+--   apps/api-videos/migrations/search/0144_video_pull_jobs.sql
+--   apps/api-videos/migrations/search/0145_featured_pins.sql
+--   apps/api-videos/migrations/search/0146_channel_design.sql
+--   apps/api-videos/migrations/search/0147_test_library_purge_log.sql
+--   apps/api-videos/migrations/search/0148_caption_jobs_cost.sql
+--   apps/api-videos/migrations/search/0149_caption_settings.sql
+--   apps/api-videos/migrations/search/0150_tier_requests_decided_by.sql
+--   apps/api-videos/migrations/search/0151_channel_audit_origin.sql
+--   apps/api-videos/migrations/search/0152_shorts_tiers_and_extracts.sql
+--   apps/api-videos/migrations/search/0153_short_suggestions.sql
+--   apps/api-videos/migrations/search/0154_admin_list_indexes.sql
+--   apps/api-videos/migrations/search/0155_tier_upload_limits.sql
+--   apps/api-videos/migrations/search/0156_admin_jobs_one_active_rebuild.sql
+--   apps/api-videos/migrations/search/0157_discovery_pins_ends_at.sql
+--   apps/api-videos/migrations/search/0158_duplicates.sql
+--   apps/api-videos/migrations/search/0159_shorts_jobs_admin.sql
+--   apps/api-videos/migrations/search/0160_job_outbox.sql
+--   apps/api-videos/migrations/search/0161_shorts_job_log_actor.sql
+--   apps/api-videos/migrations/search/0162_admin_jobs_resends.sql
+--   apps/api-videos/migrations/search/0163_playlist_suggestions.sql
+--   apps/api-videos/migrations/search/0164_studio_attention.sql
+--   apps/api-videos/migrations/search/0165_viewer_blocks.sql
+--   apps/api-videos/migrations/search/0166_live_chat_author_names.sql
+--   apps/api-videos/migrations/search/0167_playlist_suggest_full_scan.sql
+--   apps/api-videos/migrations/search/0168_social_delivery_progress.sql
 
-CREATE TABLE content_ownership (kind TEXT NOT NULL, id TEXT NOT NULL, owner_id TEXT, channel_id TEXT, is_public INTEGER NOT NULL DEFAULT 1, is_hidden INTEGER NOT NULL DEFAULT 0, is_deleted INTEGER NOT NULL DEFAULT 0, is_live INTEGER NOT NULL DEFAULT 0, duration REAL, schedule_status TEXT, upload_status TEXT, views INTEGER NOT NULL DEFAULT 0, created_at INTEGER, updated_at INTEGER, indexed_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (kind, id));
-CREATE TABLE search_channels (rowid INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, channel_id TEXT, visible INTEGER NOT NULL DEFAULT 1, language TEXT, category TEXT, duration INTEGER, is_verified INTEGER NOT NULL DEFAULT 0, is_live INTEGER NOT NULL DEFAULT 0, views INTEGER NOT NULL DEFAULT 0, created_at INTEGER, popularity REAL NOT NULL DEFAULT 0, payload TEXT NOT NULL, content_hash TEXT, indexed_at INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE account_event_status (id INTEGER PRIMARY KEY CHECK (id = 1), last_valid_at INTEGER NOT NULL);
+CREATE TABLE account_event_users (user_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, jti TEXT NOT NULL, type TEXT NOT NULL, purged INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, lease TEXT, lease_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE account_events_received (jti TEXT PRIMARY KEY, seq INTEGER NOT NULL, type TEXT NOT NULL, user_id TEXT NOT NULL DEFAULT '', reason TEXT, status TEXT NOT NULL DEFAULT 'received' CHECK (status IN ('received', 'applied', 'ignored', 'failed')), progress TEXT, error TEXT, received_at INTEGER NOT NULL, queued_at INTEGER, settled_at INTEGER) WITHOUT ROWID;
+CREATE TABLE admin_comment_sigs (video_id TEXT PRIMARY KEY, sig TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE admin_comments (video_id TEXT NOT NULL, comment_id TEXT NOT NULL, parent_id TEXT, user_id TEXT, channel_id TEXT, text TEXT NOT NULL DEFAULT '', is_hidden INTEGER NOT NULL DEFAULT 0, status TEXT, created_at TEXT, PRIMARY KEY (video_id, comment_id)) WITHOUT ROWID;
+CREATE TABLE admin_deletions (kind TEXT NOT NULL, target_id TEXT NOT NULL, parent_id TEXT, title TEXT NOT NULL DEFAULT '', owner_id TEXT, channel_id TEXT, deleted_at TEXT NOT NULL, deleted_by TEXT NOT NULL, reason TEXT, purge_requested_at TEXT, purge_requested_by TEXT, purge_started_at TEXT, purge_job_id TEXT, purged_at TEXT, attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, PRIMARY KEY (kind, target_id)) WITHOUT ROWID;
+CREATE TABLE admin_job_log (id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NOT NULL, at TEXT NOT NULL, event TEXT NOT NULL, attempt INTEGER, error TEXT, delay_seconds INTEGER, retried INTEGER NOT NULL DEFAULT 0, actor_id TEXT, actor_name TEXT);
+CREATE TABLE admin_job_users (user_id TEXT NOT NULL, job_id TEXT NOT NULL, PRIMARY KEY (user_id, job_id)) WITHOUT ROWID;
+CREATE TABLE admin_jobs (id TEXT PRIMARY KEY, kind TEXT NOT NULL, target_kind TEXT NOT NULL, target_id TEXT NOT NULL, params TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, result TEXT, actor_id TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, finished_at TEXT, next_run_at TEXT, run_id TEXT, resends INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE admin_posts (rowid INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, channel_id TEXT NOT NULL, owner_id TEXT, type TEXT, status TEXT, text TEXT NOT NULL DEFAULT '', search_text TEXT NOT NULL DEFAULT '', likes INTEGER NOT NULL DEFAULT 0, comments INTEGER NOT NULL DEFAULT 0, created_at TEXT, created_ms INTEGER NOT NULL DEFAULT 0, source_version INTEGER NOT NULL DEFAULT 0);
+CREATE VIRTUAL TABLE admin_posts_fts USING fts5 (search_text, content = 'admin_posts', content_rowid = 'rowid', tokenize = 'unicode61 remove_diacritics 2', prefix = '2 3');
+CREATE TABLE 'admin_posts_fts_config'(k PRIMARY KEY, v) WITHOUT ROWID;
+CREATE TABLE 'admin_posts_fts_data'(id INTEGER PRIMARY KEY, block BLOB);
+CREATE TABLE 'admin_posts_fts_docsize'(id INTEGER PRIMARY KEY, sz BLOB);
+CREATE TABLE 'admin_posts_fts_idx'(segid, term, pgno, PRIMARY KEY(segid, term)) WITHOUT ROWID;
+CREATE TABLE age_rules (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL, version INTEGER NOT NULL, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE agent_usage (user_id TEXT NOT NULL, bucket TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0, expires_at INTEGER NOT NULL, PRIMARY KEY (user_id, bucket)) WITHOUT ROWID;
+CREATE TABLE billing_checkouts (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, tier_id TEXT NOT NULL, price_id TEXT NOT NULL, provider TEXT NOT NULL, mode TEXT NOT NULL, provider_ref TEXT, status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'completed', 'expired')), created_at TEXT NOT NULL, completed_at TEXT) WITHOUT ROWID;
+CREATE TABLE billing_customers (provider TEXT NOT NULL, mode TEXT NOT NULL, provider_ref TEXT NOT NULL, user_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (provider, mode, provider_ref)) WITHOUT ROWID;
+CREATE TABLE billing_events (id TEXT PRIMARY KEY, provider TEXT NOT NULL, mode TEXT NOT NULL, event_id TEXT NOT NULL, type TEXT NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'processed', 'ignored', 'failed')), error TEXT, user_id TEXT, subscription_id TEXT, job_id TEXT, received_at TEXT NOT NULL, processed_at TEXT) WITHOUT ROWID;
+CREATE TABLE billing_payments (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, subscription_id TEXT, provider TEXT NOT NULL, mode TEXT NOT NULL, provider_ref TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('succeeded', 'failed', 'refunded', 'partially_refunded')), currency TEXT NOT NULL, amount INTEGER NOT NULL, refunded_amount INTEGER NOT NULL DEFAULT 0, receipt_url TEXT, occurred_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE billing_price_links (price_id TEXT NOT NULL, provider TEXT NOT NULL, mode TEXT NOT NULL, provider_ref TEXT, provider_product_ref TEXT, checkout_url TEXT, synced_amount INTEGER, synced_at TEXT, error TEXT, PRIMARY KEY (price_id, provider, mode)) WITHOUT ROWID;
+CREATE TABLE billing_prices (id TEXT PRIMARY KEY, tier_id TEXT NOT NULL, period TEXT NOT NULL CHECK (period IN ('month', 'year')), currency TEXT NOT NULL, amount INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL, updated_by TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE billing_providers (id TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0, mode TEXT NOT NULL DEFAULT 'test' CHECK (mode IN ('test', 'live')), settings TEXT NOT NULL DEFAULT '{}', credentials TEXT NOT NULL DEFAULT '{}', updated_at TEXT, updated_by TEXT) WITHOUT ROWID;
+CREATE TABLE billing_refunds_applied (job_id TEXT PRIMARY KEY, payment_id TEXT NOT NULL, amount INTEGER, token TEXT NOT NULL, applied_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE billing_settings (id TEXT PRIMARY KEY, tax TEXT NOT NULL DEFAULT '{}', updated_at TEXT, updated_by TEXT) WITHOUT ROWID;
+CREATE TABLE billing_subscriptions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, tier_id TEXT NOT NULL, tier_name TEXT NOT NULL, provider TEXT NOT NULL, mode TEXT NOT NULL, provider_ref TEXT, customer_ref TEXT, price_id TEXT, status TEXT NOT NULL CHECK (status IN ('pending', 'active', 'past_due', 'canceled', 'ended')), period TEXT, currency TEXT, amount INTEGER, current_period_end TEXT, cancel_at_period_end INTEGER NOT NULL DEFAULT 0, access_until TEXT, restore_tier_id TEXT, comp_by TEXT, comp_reason TEXT, last_event_at TEXT, entitlement_synced INTEGER NOT NULL DEFAULT 0, reconcile_requested_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, ended_at TEXT) WITHOUT ROWID;
+CREATE TABLE "caption_jobs" (id TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL, video_id TEXT NOT NULL, channel_id TEXT, subject_id TEXT NOT NULL, requested_by TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('transcribe', 'translate')), language TEXT NOT NULL, replace_draft INTEGER NOT NULL DEFAULT 0, provider TEXT NOT NULL, model TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('queued', 'waiting_budget', 'extracting', 'transcribing', 'translating', 'postprocessing', 'ready', 'failed', 'cancelled')), progress_done INTEGER, progress_total INTEGER, minutes_reserved INTEGER NOT NULL DEFAULT 0, minutes_charged INTEGER, waived INTEGER NOT NULL DEFAULT 0, error TEXT, audio_manifest_key TEXT, attempts INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, finished_at TEXT, source_language TEXT, source_version INTEGER, source_kind TEXT CHECK (source_kind IS NULL OR source_kind = 'published'), lines_needing_review INTEGER NOT NULL DEFAULT 0 CHECK (lines_needing_review >= 0), cost_usd REAL NOT NULL DEFAULT 0) WITHOUT ROWID;
+CREATE TABLE caption_minute_grants (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, minutes INTEGER NOT NULL CHECK (minutes > 0), scope TEXT NOT NULL CHECK (scope IN ('month', 'until_used')), period TEXT, used INTEGER NOT NULL DEFAULT 0 CHECK (used >= 0), reason TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL, revoked_at TEXT, revoked_by TEXT, revoke_reason TEXT) WITHOUT ROWID;
+CREATE TABLE caption_minute_holds (hold_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, period TEXT NOT NULL, minutes INTEGER NOT NULL, month_minutes INTEGER NOT NULL, packs_json TEXT NOT NULL DEFAULT '[]', state TEXT NOT NULL CHECK (state IN ('reserved', 'committed', 'released')), charged INTEGER, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE caption_minute_ledger (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, hold_id TEXT, kind TEXT NOT NULL CHECK (kind IN ('start', 'settle', 'cancel', 'refund', 'paydown')), minutes INTEGER NOT NULL, balance_after INTEGER, period TEXT NOT NULL, created_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE caption_minute_overdraft (user_id TEXT PRIMARY KEY, minutes INTEGER NOT NULL DEFAULT 0 CHECK (minutes >= 0), updated_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE caption_minute_usage (user_id TEXT NOT NULL, period TEXT NOT NULL, minutes INTEGER NOT NULL DEFAULT 0 CHECK (minutes >= 0), updated_at TEXT NOT NULL, PRIMARY KEY (user_id, period)) WITHOUT ROWID;
+CREATE TABLE caption_settings (path TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT, updated_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE category_suggestions (subject_id TEXT PRIMARY KEY, subject_type TEXT NOT NULL, user_id TEXT, channel_id TEXT, reason TEXT NOT NULL, status TEXT NOT NULL, input_hash TEXT, category TEXT, confidence REAL, options_json TEXT, model TEXT, prompt_version TEXT, threshold REAL, applied INTEGER NOT NULL DEFAULT 0, previous_category TEXT, previous_source TEXT, outcome TEXT NOT NULL DEFAULT 'pending', final_category TEXT, reviewed_by TEXT, reviewed_at INTEGER, attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE channel_access (channel_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, source_version INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (channel_id, user_id));
+CREATE TABLE channel_audit (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, actor_id TEXT NOT NULL, action TEXT NOT NULL, target_user_id TEXT, old_role TEXT, new_role TEXT, created_at TEXT NOT NULL, origin TEXT);
+CREATE TABLE channel_blocks (channel_id TEXT NOT NULL, user_id TEXT NOT NULL, blocked_by TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (channel_id, user_id)) WITHOUT ROWID;
+CREATE TABLE channel_comment_sigs (target_kind TEXT NOT NULL, target_id TEXT NOT NULL, sig TEXT NOT NULL, PRIMARY KEY (target_kind, target_id)) WITHOUT ROWID;
+CREATE TABLE channel_comments (comment_id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, target_kind TEXT NOT NULL CHECK (target_kind IN ('video', 'post')), target_id TEXT NOT NULL, parent_id TEXT, author_user_id TEXT NOT NULL, author_channel_id TEXT, status TEXT NOT NULL CHECK (status IN ('published', 'held', 'removed')), held_by TEXT CHECK (held_by IS NULL OR held_by IN ('moderation', 'channel_block')), removed_by_user_id TEXT, removed_at TEXT, has_link INTEGER NOT NULL DEFAULT 0, has_channel_reply INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE channel_comments_index_state (channel_id TEXT PRIMARY KEY, indexed_at TEXT, status TEXT NOT NULL CHECK (status IN ('building', 'ready', 'stale', 'failed')), updated_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE channel_invites (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, role TEXT NOT NULL CHECK (role IN ('admin', 'editor', 'moderator')), invitee_user_id TEXT, invitee_email TEXT, by_email INTEGER NOT NULL DEFAULT 0, invited_by TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('pending', 'claimed', 'accepted', 'declined', 'cancelled', 'expired')), created_at TEXT NOT NULL, expires_at TEXT NOT NULL, responded_at TEXT);
+CREATE TABLE channel_move_offers (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, from_user_id TEXT NOT NULL, to_user_id TEXT NOT NULL, options_json TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL, job_id TEXT, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, responded_at TEXT, updated_at TEXT NOT NULL);
+CREATE TABLE channel_quran_translations (channel_id TEXT NOT NULL, lang TEXT NOT NULL, qf_translation_id INTEGER NOT NULL, name TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (channel_id, lang)) WITHOUT ROWID;
+CREATE TABLE channel_transfer_locks (channel_id TEXT PRIMARY KEY, job_id TEXT NOT NULL, created_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE channel_translation_settings (channel_id TEXT PRIMARY KEY, viewer_titles INTEGER NOT NULL DEFAULT 1, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE content_ownership (kind TEXT NOT NULL, id TEXT NOT NULL, owner_id TEXT, channel_id TEXT, is_public INTEGER NOT NULL DEFAULT 1, is_hidden INTEGER NOT NULL DEFAULT 0, is_deleted INTEGER NOT NULL DEFAULT 0, is_live INTEGER NOT NULL DEFAULT 0, duration REAL, schedule_status TEXT, upload_status TEXT, views INTEGER NOT NULL DEFAULT 0, created_at INTEGER, updated_at INTEGER, indexed_at INTEGER NOT NULL DEFAULT 0, studio_status TEXT, title TEXT, category TEXT, language TEXT, source_version INTEGER NOT NULL DEFAULT 0, admin_title TEXT, handle TEXT, email TEXT, is_verified INTEGER NOT NULL DEFAULT 0, is_suspended INTEGER NOT NULL DEFAULT 0, subscribers INTEGER NOT NULL DEFAULT 0, admin_cols INTEGER NOT NULL DEFAULT 0, is_short INTEGER NOT NULL DEFAULT 0, needs_format INTEGER NOT NULL DEFAULT 0, status TEXT, search_text TEXT, attention INTEGER NOT NULL DEFAULT 0, attention_ext INTEGER NOT NULL DEFAULT 0, processing_since INTEGER, PRIMARY KEY (kind, id));
+CREATE TABLE creator_agent_overrides (user_id TEXT PRIMARY KEY, override TEXT NOT NULL CHECK (override IN ('allow', 'deny')), reason TEXT, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE creator_terms_acceptances (user_id TEXT PRIMARY KEY, terms_version TEXT NOT NULL, accepted_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE creator_tier_assignments (user_id TEXT PRIMARY KEY, tier_id TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'admin' CHECK (source IN ('admin', 'subscription')), assigned_by TEXT NOT NULL, assigned_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE creator_tier_changes (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, reason TEXT NOT NULL CHECK (reason IN ('request', 'admin', 'subscription')), from_tier_id TEXT, to_tier_id TEXT NOT NULL, request_id TEXT, created_at TEXT NOT NULL, notified_at TEXT, email_status TEXT, email_error TEXT) WITHOUT ROWID;
+CREATE TABLE creator_tier_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT, updated_at TEXT) WITHOUT ROWID;
+CREATE TABLE creator_tiers (id TEXT PRIMARY KEY, name TEXT NOT NULL, unlimited INTEGER NOT NULL DEFAULT 0, per_hour INTEGER NOT NULL, per_day INTEGER NOT NULL, max_concurrent INTEGER NOT NULL, max_channels INTEGER, updated_at TEXT, updated_by TEXT, deleted_at TEXT, deleted_by TEXT, delete_reason TEXT, purge_requested_at TEXT, purge_requested_by TEXT, caption_minutes_month INTEGER NOT NULL DEFAULT 0, import_counts_limits INTEGER NOT NULL DEFAULT 1, audio_tracks_per_video INTEGER NOT NULL DEFAULT 0, live INTEGER NOT NULL DEFAULT 0, live_hours_month INTEGER NOT NULL DEFAULT 20, live_max_concurrent INTEGER NOT NULL DEFAULT 1, live_max_stream_minutes INTEGER NOT NULL DEFAULT 240, uploads INTEGER NOT NULL DEFAULT 1, channels INTEGER NOT NULL DEFAULT 1, requestable INTEGER NOT NULL DEFAULT 0, sort_order INTEGER NOT NULL DEFAULT 50, name_ar TEXT, description TEXT, description_ar TEXT, hidden INTEGER NOT NULL DEFAULT 0, offline_downloads INTEGER NOT NULL DEFAULT 1, offline_max_quality TEXT NOT NULL DEFAULT '480p', offline_max_videos INTEGER DEFAULT 25, offline_license_days INTEGER NOT NULL DEFAULT 30, live_chat INTEGER, live_premieres INTEGER, live_events INTEGER, recitation_metadata INTEGER NOT NULL DEFAULT 1, notes_max INTEGER DEFAULT 1000, support_receive INTEGER NOT NULL DEFAULT 0, agent_access INTEGER NOT NULL DEFAULT 0, agent_requests_per_minute INTEGER, agent_writes_per_day INTEGER, channel_design INTEGER NOT NULL DEFAULT 0, shorts_extract_per_month INTEGER NOT NULL DEFAULT 0, shorts_suggest_hours_per_month INTEGER NOT NULL DEFAULT 0, shorts_suggest_auto_hours_per_month INTEGER NOT NULL DEFAULT 0, max_file_mb INTEGER, max_duration_minutes INTEGER, max_batch_files INTEGER NOT NULL DEFAULT 15) WITHOUT ROWID;
+CREATE TABLE creator_totals (user_id TEXT PRIMARY KEY, is_profile INTEGER NOT NULL DEFAULT 0, channels INTEGER NOT NULL DEFAULT 0, videos INTEGER NOT NULL DEFAULT 0, tier_id TEXT, last_hit_at INTEGER, sort_name TEXT NOT NULL DEFAULT '', name_key TEXT, handle_key TEXT, email_key TEXT, is_creator INTEGER GENERATED ALWAYS AS (is_profile = 1 OR channels > 0 OR videos > 0 OR tier_id IS NOT NULL) VIRTUAL, needs_tier INTEGER GENERATED ALWAYS AS (tier_id IS NULL AND (channels > 0 OR videos > 0)) VIRTUAL) WITHOUT ROWID;
+CREATE TABLE delivery_cost_daily (day TEXT NOT NULL, provider TEXT NOT NULL, metric TEXT NOT NULL, value REAL NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (day, provider, metric));
+CREATE TABLE discovery_exclusions (kind TEXT NOT NULL CHECK (kind IN ('video', 'channel')), target_id TEXT NOT NULL, reason TEXT, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (kind, target_id)) WITHOUT ROWID;
+CREATE TABLE discovery_home_rails (rail TEXT PRIMARY KEY, position INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, updated_by TEXT, updated_at INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE discovery_pins (id TEXT PRIMARY KEY, rail TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('video', 'channel')), target_id TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 1, starts_at INTEGER, ends_at INTEGER, note TEXT, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, updated_by TEXT, updated_at INTEGER NOT NULL, UNIQUE (rail, kind, target_id));
+CREATE TABLE discovery_rail_items (rail TEXT NOT NULL, scope TEXT NOT NULL, position INTEGER NOT NULL, video_id TEXT NOT NULL, score REAL NOT NULL DEFAULT 0, reason TEXT NOT NULL, PRIMARY KEY (rail, scope, position)) WITHOUT ROWID;
+CREATE TABLE discovery_rails (rail TEXT NOT NULL, scope TEXT NOT NULL, mode TEXT NOT NULL, label TEXT NOT NULL, items INTEGER NOT NULL DEFAULT 0, signal_items INTEGER NOT NULL DEFAULT 0, hash TEXT NOT NULL, computed_at INTEGER NOT NULL, PRIMARY KEY (rail, scope)) WITHOUT ROWID;
+CREATE TABLE download_revocations (seq INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL UNIQUE, video_id TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE duplicate_bulk_previews (id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, scope_key TEXT NOT NULL, selection_json TEXT NOT NULL, expires_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE duplicate_evidence (video_id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, source_revision TEXT NOT NULL, input_revision TEXT NOT NULL, evidence_revision TEXT NOT NULL, content_hash TEXT, import_source TEXT, fingerprint TEXT, duration_bucket INTEGER, evidence_json TEXT NOT NULL, indexed_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE duplicate_group_members (group_id TEXT NOT NULL REFERENCES duplicate_groups(id) ON DELETE CASCADE, video_id TEXT NOT NULL, channel_id TEXT NOT NULL, evidence_revision TEXT NOT NULL, PRIMARY KEY (group_id, video_id)) WITHOUT ROWID;
+CREATE TABLE duplicate_groups (id TEXT PRIMARY KEY, scope_key TEXT NOT NULL, channel_id TEXT, group_key TEXT NOT NULL, confidence TEXT NOT NULL CHECK (confidence IN ('exact', 'likely', 'possible')), signal TEXT, pinned_keeper_id TEXT, pinned_revision TEXT, member_count INTEGER NOT NULL DEFAULT 0, UNIQUE (scope_key, group_key)) WITHOUT ROWID;
+CREATE TABLE duplicate_metadata_journal (video_id TEXT NOT NULL, item TEXT NOT NULL, value_json TEXT NOT NULL, PRIMARY KEY (video_id, item)) WITHOUT ROWID;
+CREATE TABLE duplicate_pair_decisions (left_id TEXT NOT NULL, right_id TEXT NOT NULL, scope_key TEXT NOT NULL, dismissed_at TEXT, keeper_id TEXT, keeper_revision TEXT, PRIMARY KEY (left_id, right_id, scope_key)) WITHOUT ROWID;
+CREATE TABLE duplicate_playlist_journal (video_id TEXT NOT NULL, playlist_id TEXT NOT NULL, before_json TEXT NOT NULL, after_json TEXT NOT NULL, PRIMARY KEY (video_id, playlist_id)) WITHOUT ROWID;
+CREATE TABLE duplicate_removals (video_id TEXT PRIMARY KEY, keeper_id TEXT NOT NULL, channel_id TEXT NOT NULL, job_id TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('pending', 'removed', 'restoring', 'restored', 'purged')), journal_json TEXT NOT NULL, removed_at TEXT, restorable_until TEXT, public_redirect INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
+CREATE TABLE duplicate_requests (actor_id TEXT NOT NULL, operation TEXT NOT NULL, request_key TEXT NOT NULL, payload_digest TEXT NOT NULL, response_json TEXT NOT NULL, expires_at TEXT NOT NULL, PRIMARY KEY (actor_id, operation, request_key)) WITHOUT ROWID;
+CREATE TABLE duplicate_scan_state (channel_id TEXT PRIMARY KEY, last_scanned_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE duplicate_video_leases (video_id TEXT PRIMARY KEY, token TEXT NOT NULL, expires_at INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE feature_switch_changes (id TEXT PRIMARY KEY, key TEXT NOT NULL, version INTEGER NOT NULL, old_enabled INTEGER CHECK (old_enabled IS NULL OR old_enabled IN (0, 1)), new_enabled INTEGER NOT NULL CHECK (new_enabled IN (0, 1)), actor_id TEXT NOT NULL, source TEXT NOT NULL CHECK (source IN ('features_page', 'undo', 'legacy_page', 'migration')), created_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE feature_switches (key TEXT PRIMARY KEY, enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)), version INTEGER NOT NULL DEFAULT 1, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE featured_never (video_id TEXT PRIMARY KEY, reason TEXT, created_by TEXT NOT NULL, created_at INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE featured_pins (id TEXT PRIMARY KEY, surface TEXT NOT NULL CHECK (surface IN ('home', 'explore')), video_id TEXT NOT NULL, audience TEXT NOT NULL DEFAULT 'everyone' CHECK (audience IN ('everyone', 'guests', 'signed_in', 'subscribers', 'not_subscribed')), language TEXT NOT NULL DEFAULT 'any' CHECK (language IN ('any', 'en', 'ar')), priority INTEGER NOT NULL DEFAULT 50 CHECK (priority BETWEEN 1 AND 100), starts_at INTEGER, ends_at INTEGER, note TEXT, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, updated_by TEXT, updated_at INTEGER NOT NULL, deleted_at INTEGER, deleted_by TEXT);
+CREATE TABLE featured_settings (surface TEXT PRIMARY KEY CHECK (surface IN ('home', 'explore')), mode TEXT NOT NULL CHECK (mode IN ('automatic', 'manual')), updated_by TEXT, updated_at INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE image_owners (path TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('profile_avatar', 'profile_cover', 'channel_avatar', 'channel_cover', 'post_image', 'video_thumbnail')), owner_id TEXT, channel_id TEXT, created_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE import_source_items (source_id TEXT NOT NULL, item_id TEXT NOT NULL, kind TEXT, state TEXT NOT NULL, payload TEXT, post_id TEXT, video_id TEXT, original_url TEXT, original_at INTEGER, note TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (source_id, item_id));
+CREATE TABLE import_sources (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, network TEXT NOT NULL, address TEXT NOT NULL, label TEXT NOT NULL DEFAULT '', auth_kind TEXT NOT NULL, social_account_id TEXT, yt_import_id TEXT, permission_by TEXT, permission_note TEXT, permission_at INTEGER, schedule TEXT NOT NULL DEFAULT 'manual', enabled INTEGER NOT NULL DEFAULT 1, cursor TEXT, next_sync_at INTEGER, last_sync_at INTEGER, last_job_id TEXT, last_error TEXT, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, takeout_job_id TEXT, sync_job_id TEXT, UNIQUE (channel_id, network, address));
+CREATE TABLE import_takeout_files (id TEXT PRIMARY KEY, source_id TEXT NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL, youtube_id TEXT, title TEXT, duration_ms INTEGER, mime_type TEXT, state TEXT NOT NULL, matched_by TEXT, note TEXT, item_id TEXT, candidates TEXT, video_id TEXT, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE (source_id, name, size));
+CREATE TABLE index_counters (name TEXT PRIMARY KEY, value INTEGER NOT NULL DEFAULT 0, upto INTEGER NOT NULL DEFAULT 9007199254740991) WITHOUT ROWID;
+CREATE TABLE index_repairs (entity TEXT NOT NULL, id TEXT NOT NULL, r2_key TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0, reason TEXT NOT NULL, last_error TEXT, next_attempt_at INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (entity, id)) WITHOUT ROWID;
+CREATE TABLE indexnow_pending (video_id TEXT PRIMARY KEY, is_short INTEGER NOT NULL DEFAULT 0, queued_at REAL NOT NULL) WITHOUT ROWID;
+CREATE TABLE inline_translation_usage (user_id TEXT NOT NULL, day TEXT NOT NULL, items INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, day)) WITHOUT ROWID;
+CREATE TABLE islamic_season_items (season_id TEXT NOT NULL, position INTEGER NOT NULL, item_type TEXT NOT NULL, item_id TEXT NOT NULL, PRIMARY KEY (season_id, position)) WITHOUT ROWID;
+CREATE TABLE islamic_seasons (id TEXT PRIMARY KEY, kind TEXT NOT NULL, title_en TEXT NOT NULL, title_ar TEXT NOT NULL, description_en TEXT NOT NULL DEFAULT '', description_ar TEXT NOT NULL DEFAULT '', source_en TEXT NOT NULL, source_ar TEXT NOT NULL, starts_on TEXT NOT NULL, ends_on TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'draft', version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT, purge_after TEXT) WITHOUT ROWID;
+CREATE TABLE job_outbox (seq INTEGER PRIMARY KEY, src TEXT NOT NULL, id TEXT NOT NULL, op TEXT NOT NULL CHECK (op IN ('u', 'd')), snap TEXT, at INTEGER NOT NULL);
+CREATE TABLE live_channel_overrides (channel_id TEXT PRIMARY KEY, provider TEXT NOT NULL CHECK (provider IN ('bunny', 'selfhosted')), note TEXT, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE live_chat_messages (id TEXT PRIMARY KEY, stream_id TEXT NOT NULL, user_id TEXT NOT NULL, author_channel_id TEXT, author_name TEXT NOT NULL, author_handle TEXT, author_avatar TEXT, author_role TEXT CHECK (author_role IS NULL OR author_role IN ('owner', 'moderator')), text TEXT NOT NULL, offset_ms INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'published' CHECK (status IN ('published', 'held', 'removed')), held_by TEXT CHECK (held_by IS NULL OR held_by IN ('channel_block', 'moderation')), removed_by TEXT CHECK (removed_by IS NULL OR removed_by IN ('author', 'moderator', 'admin')), is_pinned INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, author_name_localized TEXT) WITHOUT ROWID;
+CREATE TABLE live_counters (name TEXT PRIMARY KEY, value INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
+CREATE TABLE live_events (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, provider TEXT NOT NULL, kind TEXT NOT NULL, at INTEGER NOT NULL, value REAL, detail TEXT) WITHOUT ROWID;
+CREATE TABLE live_qoe (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, stream_id TEXT NOT NULL, provider TEXT NOT NULL, viewer_key TEXT NOT NULL, kind TEXT NOT NULL, at INTEGER NOT NULL, startup_ms INTEGER, latency_p50_ms INTEGER, latency_max_ms INTEGER, latency_samples TEXT, live_edge_sec REAL, rebuffer_count INTEGER NOT NULL DEFAULT 0, rebuffer_ms INTEGER NOT NULL DEFAULT 0, watch_ms INTEGER NOT NULL DEFAULT 0, bitrate_kbps INTEGER, switches INTEGER NOT NULL DEFAULT 0, dropped_frames INTEGER NOT NULL DEFAULT 0, errors INTEGER NOT NULL DEFAULT 0, error_code TEXT, colo TEXT, is_test INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
+CREATE TABLE live_segments (session_id TEXT NOT NULL, rendition TEXT NOT NULL, seq INTEGER NOT NULL, uri TEXT NOT NULL, duration REAL NOT NULL, bytes INTEGER NOT NULL DEFAULT 0, received_at INTEGER NOT NULL, PRIMARY KEY (session_id, rendition, seq)) WITHOUT ROWID;
+CREATE TABLE live_sessions (id TEXT PRIMARY KEY, stream_id TEXT NOT NULL, channel_id TEXT, provider TEXT NOT NULL CHECK (provider IN ('bunny', 'selfhosted')), provider_ref TEXT, status TEXT NOT NULL DEFAULT 'provisioned' CHECK (status IN ('provisioned', 'live', 'ended', 'failed')), reason TEXT NOT NULL, preferred TEXT, seq INTEGER, failover_from TEXT, failover_error TEXT, key_version INTEGER NOT NULL DEFAULT 1, low_latency INTEGER NOT NULL DEFAULT 0, is_test INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, start_requested_at INTEGER, ingest_connected_at INTEGER, first_segment_at INTEGER, last_segment_at INTEGER, ended_at INTEGER, end_reason TEXT, vod_ready_at INTEGER, vod_url TEXT, playback_url TEXT, ingest_bytes INTEGER NOT NULL DEFAULT 0, segments INTEGER NOT NULL DEFAULT 0, reconnects INTEGER NOT NULL DEFAULT 0, edge_requests INTEGER NOT NULL DEFAULT 0, delivered_bytes INTEGER NOT NULL DEFAULT 0, cache_hits INTEGER NOT NULL DEFAULT 0, r2_reads INTEGER NOT NULL DEFAULT 0, r2_writes INTEGER NOT NULL DEFAULT 0, stored_bytes INTEGER NOT NULL DEFAULT 0, peak_viewers INTEGER NOT NULL DEFAULT 0, viewer_seconds INTEGER NOT NULL DEFAULT 0, error TEXT, owner_id TEXT, limit_minutes INTEGER) WITHOUT ROWID;
+CREATE TABLE live_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT, updated_at TEXT) WITHOUT ROWID;
+CREATE TABLE live_stream_metadata (stream_id TEXT PRIMARY KEY, channel_id TEXT, owner_id TEXT, kind TEXT NOT NULL DEFAULT 'live' CHECK (kind IN ('live', 'premiere')), premiere_video_id TEXT, event_type TEXT CHECK (event_type IS NULL OR event_type IN ('jumuah', 'taraweeh', 'conference', 'halqa')), status TEXT NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled', 'live', 'ended', 'cancelled')), visibility TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('public', 'private', 'hidden', 'deleted')), made_for_kids INTEGER NOT NULL DEFAULT 0, recording_withheld INTEGER NOT NULL DEFAULT 0, allow_chat INTEGER NOT NULL DEFAULT 1, chat_replay INTEGER NOT NULL DEFAULT 1, slow_mode_seconds INTEGER NOT NULL DEFAULT 0, subscribers_only INTEGER NOT NULL DEFAULT 0, duration_seconds INTEGER, scheduled_start_at INTEGER, started_at INTEGER, ended_at INTEGER, created_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0, source_version INTEGER NOT NULL DEFAULT 0, reminder_count INTEGER NOT NULL DEFAULT 0, heads_up_for INTEGER, purge_pending INTEGER NOT NULL DEFAULT 0, ai_hold TEXT NOT NULL DEFAULT 'basic' CHECK (ai_hold IN ('none', 'basic', 'strict'))) WITHOUT ROWID;
+CREATE TABLE media_backfill_items (run_id TEXT NOT NULL, video_id TEXT NOT NULL, state TEXT NOT NULL, skip_reason TEXT, title TEXT, channel_id TEXT, library_id INTEGER, duration_seconds REAL, source_bytes INTEGER, source_file TEXT, has_original INTEGER NOT NULL DEFAULT 0, needs_transcode INTEGER NOT NULL DEFAULT 1, est_usd REAL NOT NULL DEFAULT 0, upload_id TEXT, copied_bytes INTEGER NOT NULL DEFAULT 0, parts TEXT, job_id TEXT, egress_bytes INTEGER NOT NULL DEFAULT 0, container_seconds INTEGER NOT NULL DEFAULT 0, stored_bytes INTEGER NOT NULL DEFAULT 0, class_a_ops INTEGER NOT NULL DEFAULT 0, spent_usd REAL NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0, error TEXT, error_step TEXT, checks TEXT, started_at TEXT, verified_at TEXT, updated_at TEXT NOT NULL, PRIMARY KEY (run_id, video_id)) WITHOUT ROWID;
+CREATE TABLE media_backfill_runs (id TEXT PRIMARY KEY, status TEXT NOT NULL, scope TEXT NOT NULL, settings TEXT NOT NULL, estimate TEXT, cursor TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, started_at TEXT, finished_at TEXT, stop_reason TEXT, tick_at TEXT, last_start_at TEXT) WITHOUT ROWID;
+CREATE TABLE media_bunny_removals (video_id TEXT PRIMARY KEY, library_id INTEGER NOT NULL, guid TEXT, status TEXT NOT NULL, scheduled_by TEXT NOT NULL, scheduled_at TEXT NOT NULL, delete_after TEXT NOT NULL, removed_at TEXT, attempts INTEGER NOT NULL DEFAULT 0, error TEXT, updated_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE media_erase_targets (target_kind TEXT NOT NULL, target_id TEXT NOT NULL, job_id TEXT NOT NULL, erased_at TEXT, media TEXT, held_by TEXT, claimed_at TEXT, claim_token TEXT, first_deleted_at TEXT, last_deleted_at TEXT, stopped_at TEXT, PRIMARY KEY (target_kind, target_id, job_id)) WITHOUT ROWID;
+CREATE TABLE media_jobs (video_id TEXT PRIMARY KEY, job_id TEXT NOT NULL, status TEXT NOT NULL, access TEXT NOT NULL, reason TEXT, attempts INTEGER NOT NULL DEFAULT 0, queued_at TEXT NOT NULL, started_at TEXT, ready_at TEXT, failed_at TEXT, error TEXT, duration_seconds REAL, bytes INTEGER, objects INTEGER, rungs TEXT, container_seconds INTEGER, instance_type TEXT, bunny_ready_at TEXT, updated_at TEXT NOT NULL, start_cold INTEGER, start_dispatch_ms INTEGER, start_ready_ms INTEGER, start_accept_ms INTEGER, start_ffmpeg_ms INTEGER, source_facts TEXT);
+CREATE TABLE media_originals (video_id TEXT PRIMARY KEY, upload_id TEXT NOT NULL, bytes INTEGER NOT NULL, parts INTEGER NOT NULL, completed_at TEXT NOT NULL, deleted_at TEXT, keep TEXT);
+CREATE TABLE media_provider_health (provider TEXT NOT NULL, minute TEXT NOT NULL, reporter TEXT NOT NULL, failures INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (provider, minute, reporter));
+CREATE TABLE media_provider_refs (provider TEXT NOT NULL, ref TEXT NOT NULL, video_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (provider, ref));
+CREATE TABLE media_r2_verified (video_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, rev TEXT NOT NULL, library_id INTEGER, channel_id TEXT, verified_at TEXT NOT NULL, checks TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE metadata_translations (video_id TEXT NOT NULL, lang TEXT NOT NULL, source_hash TEXT NOT NULL, title TEXT NOT NULL, description TEXT, provider TEXT NOT NULL, model TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (video_id, lang)) WITHOUT ROWID;
+CREATE TABLE playback_fallback_daily (day TEXT NOT NULL, requested TEXT NOT NULL, actual TEXT NOT NULL, reason TEXT NOT NULL, server_fallbacks INTEGER NOT NULL DEFAULT 0, qoe_sessions INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, requested, actual, reason));
+CREATE TABLE playback_qoe_daily (day TEXT NOT NULL, provider TEXT NOT NULL, device TEXT NOT NULL, country TEXT NOT NULL, sessions INTEGER NOT NULL DEFAULT 0, started INTEGER NOT NULL DEFAULT 0, startup_ms_sum INTEGER NOT NULL DEFAULT 0, rebuffers INTEGER NOT NULL DEFAULT 0, rebuffer_ms INTEGER NOT NULL DEFAULT 0, watch_ms INTEGER NOT NULL DEFAULT 0, kbps_watch_s REAL NOT NULL DEFAULT 0, peak_kbps_sum INTEGER NOT NULL DEFAULT 0, switches INTEGER NOT NULL DEFAULT 0, errors INTEGER NOT NULL DEFAULT 0, fallbacks INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, provider, device, country));
+CREATE TABLE playlist_suggest_decisions (channel_id TEXT NOT NULL, group_key TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('dismissed', 'created')), playlist_id TEXT, actor_id TEXT NOT NULL, decided_at INTEGER NOT NULL, PRIMARY KEY (channel_id, group_key)) WITHOUT ROWID;
+CREATE TABLE playlist_suggest_groups (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, group_key TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('series', 'topic')), revision TEXT NOT NULL, title TEXT NOT NULL, title_en TEXT, title_ar TEXT, member_ids TEXT NOT NULL, numbers TEXT NOT NULL DEFAULT '[]', member_count INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE (channel_id, group_key)) WITHOUT ROWID;
+CREATE TABLE playlist_suggest_keys (channel_id TEXT NOT NULL, key TEXT NOT NULL, video_id TEXT NOT NULL, num INTEGER, created_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (channel_id, key, video_id)) WITHOUT ROWID;
+CREATE TABLE playlist_suggest_memberships (channel_id TEXT NOT NULL, video_id TEXT NOT NULL, playlist_id TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', PRIMARY KEY (channel_id, video_id, playlist_id)) WITHOUT ROWID;
+CREATE TABLE playlist_suggest_state (channel_id TEXT PRIMARY KEY, last_scanned_at TEXT NOT NULL, full_scan_version INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
+CREATE TABLE playlist_suggest_videos (video_id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, input_revision TEXT NOT NULL, preview_json TEXT NOT NULL, created_at INTEGER NOT NULL DEFAULT 0, indexed_at INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE prayer_fetch_leases (cache_key TEXT PRIMARY KEY, lease_id TEXT NOT NULL, expires_at_ms INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE prayer_provider_gate (provider TEXT PRIMARY KEY, window_start_ms INTEGER NOT NULL DEFAULT 0, window_count INTEGER NOT NULL DEFAULT 0, failures INTEGER NOT NULL DEFAULT 0, open_until_ms INTEGER NOT NULL DEFAULT 0, probe_until_ms INTEGER NOT NULL DEFAULT 0, next_allowed_ms INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE privacy_footprint_sigs (kind TEXT NOT NULL, target_id TEXT NOT NULL, sig TEXT NOT NULL, PRIMARY KEY (kind, target_id)) WITHOUT ROWID;
+CREATE TABLE privacy_footprints (user_id TEXT NOT NULL, kind TEXT NOT NULL, target_id TEXT NOT NULL, PRIMARY KEY (user_id, kind, target_id)) WITHOUT ROWID;
+CREATE TABLE qaf_search_cache (hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, response TEXT NOT NULL);
+CREATE TABLE qaf_settings (id INTEGER PRIMARY KEY CHECK (id = 1), ciphertext TEXT, key_version TEXT, user_minute INTEGER NOT NULL DEFAULT 6, global_minute INTEGER NOT NULL DEFAULT 30, user_week INTEGER NOT NULL DEFAULT 25, global_week INTEGER NOT NULL DEFAULT 1000, week_until INTEGER NOT NULL DEFAULT 0, minute_until INTEGER NOT NULL DEFAULT 0, invalid_key INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE qaf_usage (id INTEGER PRIMARY KEY, creator TEXT NOT NULL, at INTEGER NOT NULL, is_search INTEGER NOT NULL);
+CREATE TABLE quran_translation_defaults (lang TEXT PRIMARY KEY, qf_translation_id INTEGER NOT NULL, name TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE search_channels (rowid INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, channel_id TEXT, visible INTEGER NOT NULL DEFAULT 1, language TEXT, category TEXT, duration INTEGER, is_verified INTEGER NOT NULL DEFAULT 0, is_live INTEGER NOT NULL DEFAULT 0, views INTEGER NOT NULL DEFAULT 0, created_at INTEGER, popularity REAL NOT NULL DEFAULT 0, payload TEXT NOT NULL, content_hash TEXT, indexed_at INTEGER NOT NULL DEFAULT 0, source_version INTEGER NOT NULL DEFAULT 0, is_short INTEGER NOT NULL DEFAULT 0);
 CREATE VIRTUAL TABLE search_channels_fts USING fts5 (title, body, tokenize = 'unicode61 remove_diacritics 2', prefix = '2 3');
 CREATE TABLE 'search_channels_fts_config'(k PRIMARY KEY, v) WITHOUT ROWID;
 CREATE TABLE 'search_channels_fts_content'(id INTEGER PRIMARY KEY, c0, c1);
@@ -12,38 +252,520 @@ CREATE TABLE 'search_channels_fts_data'(id INTEGER PRIMARY KEY, block BLOB);
 CREATE TABLE 'search_channels_fts_docsize'(id INTEGER PRIMARY KEY, sz BLOB);
 CREATE TABLE 'search_channels_fts_idx'(segid, term, pgno, PRIMARY KEY(segid, term)) WITHOUT ROWID;
 CREATE TABLE search_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL);
-CREATE TABLE search_playlists (rowid INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, channel_id TEXT, visible INTEGER NOT NULL DEFAULT 1, language TEXT, category TEXT, duration INTEGER, is_verified INTEGER NOT NULL DEFAULT 0, is_live INTEGER NOT NULL DEFAULT 0, views INTEGER NOT NULL DEFAULT 0, created_at INTEGER, popularity REAL NOT NULL DEFAULT 0, payload TEXT NOT NULL, content_hash TEXT, indexed_at INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE search_playlists (rowid INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, channel_id TEXT, visible INTEGER NOT NULL DEFAULT 1, language TEXT, category TEXT, duration INTEGER, is_verified INTEGER NOT NULL DEFAULT 0, is_live INTEGER NOT NULL DEFAULT 0, views INTEGER NOT NULL DEFAULT 0, created_at INTEGER, popularity REAL NOT NULL DEFAULT 0, payload TEXT NOT NULL, content_hash TEXT, indexed_at INTEGER NOT NULL DEFAULT 0, source_version INTEGER NOT NULL DEFAULT 0, is_short INTEGER NOT NULL DEFAULT 0);
 CREATE VIRTUAL TABLE search_playlists_fts USING fts5 (title, body, tokenize = 'unicode61 remove_diacritics 2', prefix = '2 3');
 CREATE TABLE 'search_playlists_fts_config'(k PRIMARY KEY, v) WITHOUT ROWID;
 CREATE TABLE 'search_playlists_fts_content'(id INTEGER PRIMARY KEY, c0, c1);
 CREATE TABLE 'search_playlists_fts_data'(id INTEGER PRIMARY KEY, block BLOB);
 CREATE TABLE 'search_playlists_fts_docsize'(id INTEGER PRIMARY KEY, sz BLOB);
 CREATE TABLE 'search_playlists_fts_idx'(segid, term, pgno, PRIMARY KEY(segid, term)) WITHOUT ROWID;
-CREATE TABLE search_posts (rowid INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, channel_id TEXT, visible INTEGER NOT NULL DEFAULT 1, language TEXT, category TEXT, duration INTEGER, is_verified INTEGER NOT NULL DEFAULT 0, is_live INTEGER NOT NULL DEFAULT 0, views INTEGER NOT NULL DEFAULT 0, created_at INTEGER, popularity REAL NOT NULL DEFAULT 0, payload TEXT NOT NULL, content_hash TEXT, indexed_at INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE search_posts (rowid INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, channel_id TEXT, visible INTEGER NOT NULL DEFAULT 1, language TEXT, category TEXT, duration INTEGER, is_verified INTEGER NOT NULL DEFAULT 0, is_live INTEGER NOT NULL DEFAULT 0, views INTEGER NOT NULL DEFAULT 0, created_at INTEGER, popularity REAL NOT NULL DEFAULT 0, payload TEXT NOT NULL, content_hash TEXT, indexed_at INTEGER NOT NULL DEFAULT 0, source_version INTEGER NOT NULL DEFAULT 0, is_short INTEGER NOT NULL DEFAULT 0);
 CREATE VIRTUAL TABLE search_posts_fts USING fts5 (title, body, tokenize = 'unicode61 remove_diacritics 2', prefix = '2 3');
 CREATE TABLE 'search_posts_fts_config'(k PRIMARY KEY, v) WITHOUT ROWID;
 CREATE TABLE 'search_posts_fts_content'(id INTEGER PRIMARY KEY, c0, c1);
 CREATE TABLE 'search_posts_fts_data'(id INTEGER PRIMARY KEY, block BLOB);
 CREATE TABLE 'search_posts_fts_docsize'(id INTEGER PRIMARY KEY, sz BLOB);
 CREATE TABLE 'search_posts_fts_idx'(segid, term, pgno, PRIMARY KEY(segid, term)) WITHOUT ROWID;
-CREATE TABLE search_videos (rowid INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, channel_id TEXT, visible INTEGER NOT NULL DEFAULT 1, language TEXT, category TEXT, duration INTEGER, is_verified INTEGER NOT NULL DEFAULT 0, is_live INTEGER NOT NULL DEFAULT 0, views INTEGER NOT NULL DEFAULT 0, created_at INTEGER, popularity REAL NOT NULL DEFAULT 0, payload TEXT NOT NULL, content_hash TEXT, indexed_at INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE search_tombstones (entity TEXT NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL, PRIMARY KEY (entity, id)) WITHOUT ROWID;
+CREATE TABLE search_transcripts (rowid INTEGER PRIMARY KEY, video_id TEXT NOT NULL, language TEXT NOT NULL, start_ms INTEGER NOT NULL, text TEXT NOT NULL, source_version INTEGER NOT NULL DEFAULT 0);
+CREATE VIRTUAL TABLE search_transcripts_fts USING fts5 (body, tokenize = 'unicode61 remove_diacritics 2');
+CREATE TABLE 'search_transcripts_fts_config'(k PRIMARY KEY, v) WITHOUT ROWID;
+CREATE TABLE 'search_transcripts_fts_content'(id INTEGER PRIMARY KEY, c0);
+CREATE TABLE 'search_transcripts_fts_data'(id INTEGER PRIMARY KEY, block BLOB);
+CREATE TABLE 'search_transcripts_fts_docsize'(id INTEGER PRIMARY KEY, sz BLOB);
+CREATE TABLE 'search_transcripts_fts_idx'(segid, term, pgno, PRIMARY KEY(segid, term)) WITHOUT ROWID;
+CREATE TABLE search_videos (rowid INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, channel_id TEXT, visible INTEGER NOT NULL DEFAULT 1, language TEXT, category TEXT, duration INTEGER, is_verified INTEGER NOT NULL DEFAULT 0, is_live INTEGER NOT NULL DEFAULT 0, views INTEGER NOT NULL DEFAULT 0, created_at INTEGER, popularity REAL NOT NULL DEFAULT 0, payload TEXT NOT NULL, content_hash TEXT, indexed_at INTEGER NOT NULL DEFAULT 0, source_version INTEGER NOT NULL DEFAULT 0, is_short INTEGER NOT NULL DEFAULT 0);
 CREATE VIRTUAL TABLE search_videos_fts USING fts5 (title, body, tokenize = 'unicode61 remove_diacritics 2', prefix = '2 3');
 CREATE TABLE 'search_videos_fts_config'(k PRIMARY KEY, v) WITHOUT ROWID;
 CREATE TABLE 'search_videos_fts_content'(id INTEGER PRIMARY KEY, c0, c1);
 CREATE TABLE 'search_videos_fts_data'(id INTEGER PRIMARY KEY, block BLOB);
 CREATE TABLE 'search_videos_fts_docsize'(id INTEGER PRIMARY KEY, sz BLOB);
 CREATE TABLE 'search_videos_fts_idx'(segid, term, pgno, PRIMARY KEY(segid, term)) WITHOUT ROWID;
+CREATE TABLE short_extractions (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, source_video_id TEXT NOT NULL, target_video_id TEXT, created_by TEXT NOT NULL, owner_id TEXT NOT NULL, start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL, framing TEXT NOT NULL, output_width INTEGER, output_height INTEGER, options TEXT NOT NULL, suggestion_id TEXT, status TEXT NOT NULL DEFAULT 'queued', progress INTEGER NOT NULL DEFAULT 0, error TEXT, run_id TEXT, attempts INTEGER NOT NULL DEFAULT 0, counted_month TEXT, origin TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, finished_at TEXT);
+CREATE TABLE short_suggestion_runs (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, owner_id TEXT NOT NULL, video_id TEXT NOT NULL, requested_by TEXT NOT NULL, source_rev TEXT, caption_hash TEXT, transcript_source TEXT CHECK (transcript_source IS NULL OR transcript_source IN ('draft', 'published', 'review')), transcript_language TEXT, transcript_key TEXT, caption_job_id TEXT, trigger TEXT NOT NULL CHECK (trigger IN ('manual', 'auto')), status TEXT NOT NULL CHECK (status IN ('waiting_captions', 'waiting_audio', 'analyzing', 'ready', 'failed')), audio_profile_key TEXT, duration_sec REAL NOT NULL DEFAULT 0, model TEXT, neurons_used REAL NOT NULL DEFAULT 0, counted_minutes INTEGER NOT NULL DEFAULT 0, counted_month TEXT, error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, completed_at TEXT, round INTEGER NOT NULL DEFAULT 1, attempt INTEGER NOT NULL DEFAULT 0, prompt_version INTEGER, suggestions_made INTEGER, charge INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE short_suggestions (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, channel_id TEXT NOT NULL, video_id TEXT NOT NULL, start_sec REAL NOT NULL, end_sec REAL NOT NULL, duration_sec REAL NOT NULL, title_en TEXT NOT NULL, title_ar TEXT NOT NULL, hook_quote TEXT NOT NULL, reason TEXT NOT NULL, score INTEGER NOT NULL CHECK (score BETWEEN 0 AND 100), audio_signals_json TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'extracted', 'dismissed')), extracted_video_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE shorts_job_log (id INTEGER PRIMARY KEY AUTOINCREMENT, job_kind TEXT NOT NULL CHECK (job_kind IN ('suggest', 'extract')), job_id TEXT NOT NULL, round INTEGER NOT NULL DEFAULT 1, attempt INTEGER, at TEXT NOT NULL, event TEXT NOT NULL, detail TEXT, actor_id TEXT);
+CREATE TABLE social_accounts (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, network TEXT NOT NULL, remote_id TEXT NOT NULL, handle TEXT NOT NULL DEFAULT '', display_name TEXT NOT NULL DEFAULT '', instance TEXT, language TEXT NOT NULL DEFAULT 'en', status TEXT NOT NULL DEFAULT 'active', status_reason TEXT, token_ciphertext TEXT, token_expires_at INTEGER, refresh_lease_until INTEGER, connected_by TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE (channel_id, network, remote_id));
+CREATE TABLE social_audit (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, actor_id TEXT NOT NULL, action TEXT NOT NULL, target TEXT, detail TEXT, created_at INTEGER NOT NULL);
+CREATE TABLE social_deliveries (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, account_id TEXT NOT NULL, network TEXT NOT NULL, event TEXT NOT NULL, entity_id TEXT NOT NULL, entity_title TEXT, format TEXT NOT NULL, include_link INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, remote_id TEXT, remote_url TEXT, cost_micros INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, sent_at INTEGER, progress TEXT, UNIQUE (account_id, event, entity_id));
+CREATE TABLE social_instance_apps (instance TEXT PRIMARY KEY, client_id TEXT NOT NULL, client_secret_ciphertext TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE social_pending (id TEXT PRIMARY KEY, kind TEXT NOT NULL, channel_id TEXT NOT NULL, user_id TEXT NOT NULL, network TEXT NOT NULL, language TEXT NOT NULL DEFAULT 'en', data_ciphertext TEXT, expires_at INTEGER NOT NULL);
+CREATE TABLE social_rules (account_id TEXT NOT NULL, event TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 0, format TEXT NOT NULL DEFAULT 'video', include_link INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, PRIMARY KEY (account_id, event));
+CREATE TABLE social_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT, updated_at INTEGER NOT NULL);
+CREATE TABLE social_spend (month TEXT NOT NULL, network TEXT NOT NULL, cost_micros INTEGER NOT NULL DEFAULT 0, posts INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (month, network));
+CREATE TABLE social_templates (channel_id TEXT NOT NULL, event TEXT NOT NULL, lang TEXT NOT NULL, body TEXT NOT NULL, updated_by TEXT, updated_at INTEGER NOT NULL, PRIMARY KEY (channel_id, event, lang));
+CREATE TABLE social_webhook_deliveries (id TEXT PRIMARY KEY, webhook_id TEXT NOT NULL, channel_id TEXT NOT NULL, event TEXT NOT NULL, entity_id TEXT NOT NULL, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, response_status INTEGER, last_error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE (webhook_id, event, entity_id));
+CREATE TABLE social_webhooks (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, url TEXT NOT NULL, secret_ciphertext TEXT NOT NULL, events TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, failure_count INTEGER NOT NULL DEFAULT 0, last_status TEXT, last_delivery_at INTEGER, created_by TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE studio_reprocess_attempts (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, video_id TEXT, actor_id TEXT, attempted_at INTEGER NOT NULL, outcome TEXT NOT NULL);
+CREATE TABLE support_adjustments (id TEXT PRIMARY KEY, lines TEXT NOT NULL, reason TEXT NOT NULL, proposed_by TEXT NOT NULL, approvals TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed', 'posted', 'rejected')), entry_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE support_bank_statements (id TEXT PRIMARY KEY, date TEXT NOT NULL, account TEXT NOT NULL CHECK (account IN ('creator_funds')), currency TEXT NOT NULL, balance INTEGER NOT NULL, entered_by TEXT NOT NULL, created_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE support_checkouts (id TEXT PRIMARY KEY, supporter_user_id TEXT NOT NULL, channel_id TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('one_time', 'monthly')), collector TEXT NOT NULL, mode TEXT NOT NULL, checkout_ref TEXT, gift INTEGER NOT NULL CHECK (gift > 0), charged INTEGER NOT NULL CHECK (charged > 0), currency TEXT NOT NULL, supporter_covers_fees INTEGER NOT NULL DEFAULT 0 CHECK (supporter_covers_fees IN (0, 1)), anonymous INTEGER NOT NULL DEFAULT 0 CHECK (anonymous IN (0, 1)), message TEXT, consent_text TEXT, consent_at TEXT, status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'completed', 'expired')), created_at TEXT NOT NULL, completed_at TEXT) WITHOUT ROWID;
+CREATE TABLE support_config (id TEXT PRIMARY KEY, policy TEXT NOT NULL DEFAULT '{}', collector TEXT NOT NULL DEFAULT 'test' CHECK (collector IN ('paygood', 'test')), mode TEXT NOT NULL DEFAULT 'test' CHECK (mode IN ('test', 'live')), collector_fees TEXT NOT NULL DEFAULT '{}', organisation_formed INTEGER NOT NULL DEFAULT 0 CHECK (organisation_formed IN (0, 1)), organisation_name TEXT, emergency_stop INTEGER NOT NULL DEFAULT 0 CHECK (emergency_stop IN (0, 1)), hold_all_payouts INTEGER NOT NULL DEFAULT 0 CHECK (hold_all_payouts IN (0, 1)), version INTEGER NOT NULL DEFAULT 0, updated_at TEXT, updated_by TEXT, app_support TEXT NOT NULL DEFAULT '{}') WITHOUT ROWID;
+CREATE TABLE support_country_rules (country TEXT PRIMARY KEY, supporters TEXT NOT NULL DEFAULT 'allowed' CHECK (supporters IN ('allowed', 'blocked')), creators TEXT NOT NULL DEFAULT 'allowed' CHECK (creators IN ('allowed', 'blocked', 'waitlist', 'external_link_only')), reason TEXT NOT NULL CHECK (reason IN ('sanctions', 'rail_unsupported', 'legal_review', 'admin')), changed_by TEXT NOT NULL, changed_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE support_disputes (id TEXT PRIMARY KEY, payment_id TEXT NOT NULL, collector_dispute_ref TEXT NOT NULL, reason TEXT, amount INTEGER NOT NULL, fee INTEGER NOT NULL DEFAULT 0, currency TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('open', 'evidence_sent', 'won', 'lost')), evidence_due_at TEXT, evidence_sent_by TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE support_dormant_notices (channel_id TEXT NOT NULL, cycle_start TEXT NOT NULL, months INTEGER NOT NULL CHECK (months > 0), status TEXT NOT NULL DEFAULT 'due' CHECK (status IN ('due', 'sent')), created_at TEXT NOT NULL, sent_at TEXT, PRIMARY KEY (channel_id, cycle_start, months)) WITHOUT ROWID;
+CREATE TABLE support_dormant_transfers (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, cycle_start TEXT NOT NULL, amount INTEGER NOT NULL CHECK (amount > 0), currency TEXT NOT NULL, entry_key TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE support_events (id TEXT PRIMARY KEY, vendor TEXT NOT NULL, mode TEXT NOT NULL, event_id TEXT NOT NULL, type TEXT NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'processed', 'ignored', 'failed')), error TEXT, user_id TEXT, job_id TEXT, received_at TEXT NOT NULL, processed_at TEXT) WITHOUT ROWID;
+CREATE TABLE support_fee_schedules (id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('collector', 'rail')), provider TEXT NOT NULL, currency TEXT NOT NULL, method TEXT, basis_points INTEGER NOT NULL CHECK (basis_points >= 0 AND basis_points <= 2000), fixed_minor INTEGER NOT NULL CHECK (fixed_minor >= 0), effective_from TEXT NOT NULL, preset_id TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE support_finance_members (user_id TEXT PRIMARY KEY, roles TEXT NOT NULL DEFAULT '[]', added_by TEXT NOT NULL, approved_by TEXT, added_at TEXT NOT NULL, removed_at TEXT, removed_by TEXT) WITHOUT ROWID;
+CREATE TABLE "support_ledger" (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, entry_id TEXT NOT NULL, entry_key TEXT NOT NULL, account TEXT NOT NULL, amount INTEGER NOT NULL, currency TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('gift', 'collector_fee', 'settlement', 'release', 'refund', 'dispute', 'dispute_fee', 'dispute_reversal', 'payout', 'payout_paid', 'payout_fee', 'payout_return', 'rail_funding', 'fx', 'adjustment', 'write_off', 'dormant_transfer')), ref_table TEXT, ref_id TEXT, channel_id TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE support_ledger_entries (entry_key TEXT PRIMARY KEY, entry_id TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, channel_id TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE "support_payees" (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, owner_user_id TEXT NOT NULL, rail TEXT NOT NULL CHECK (rail IN ('wise', 'paypal-payouts', 'trolley', 'test')), mode TEXT NOT NULL CHECK (mode IN ('test', 'live')), rail_payee_ref TEXT, country TEXT, payout_currency TEXT, method TEXT, status TEXT NOT NULL DEFAULT 'not_started' CHECK (status IN ('not_started', 'pending', 'action_needed', 'active', 'restricted', 'disabled', 'closed')), tax_form TEXT NOT NULL DEFAULT 'none' CHECK (tax_form IN ('none', 'w9', 'w8ben', 'w8bene')), sanctions_status TEXT NOT NULL DEFAULT 'pending' CHECK (sanctions_status IN ('clear', 'pending', 'hold')), requirements TEXT NOT NULL DEFAULT '[]', payouts_held INTEGER NOT NULL DEFAULT 0 CHECK (payouts_held IN (0, 1)), created_at TEXT NOT NULL, updated_at TEXT NOT NULL, updated_from_event_at TEXT) WITHOUT ROWID;
+CREATE TABLE support_payments (id TEXT PRIMARY KEY, pledge_id TEXT, checkout_id TEXT, supporter_user_id TEXT NOT NULL, channel_id TEXT NOT NULL, collector TEXT NOT NULL, mode TEXT NOT NULL, collector_payment_ref TEXT NOT NULL, gross INTEGER NOT NULL, currency TEXT NOT NULL, collector_fee INTEGER NOT NULL DEFAULT 0, tax INTEGER NOT NULL DEFAULT 0, refunded INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL CHECK (status IN ('succeeded', 'failed', 'refunded', 'partially_refunded', 'disputed', 'dispute_lost', 'dispute_won')), available_at TEXT, released_at TEXT, message TEXT, anonymous INTEGER NOT NULL DEFAULT 0 CHECK (anonymous IN (0, 1)), supporter_country TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE support_payout_batches (id TEXT PRIMARY KEY, period TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('draft', 'awaiting_approval', 'approved', 'funding', 'sending', 'done', 'stopped')), totals TEXT NOT NULL DEFAULT '{}', count INTEGER NOT NULL DEFAULT 0, prepared_by TEXT NOT NULL, approvals TEXT NOT NULL DEFAULT '[]', approved_at TEXT, funding_reference TEXT, stopped_reason TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE support_payouts (id TEXT PRIMARY KEY, batch_id TEXT NOT NULL, payee_id TEXT NOT NULL, channel_id TEXT NOT NULL, rail TEXT NOT NULL, mode TEXT NOT NULL, amount INTEGER NOT NULL CHECK (amount > 0), currency TEXT NOT NULL, rail_fee INTEGER, fx_rate TEXT, rail_payout_ref TEXT, status TEXT NOT NULL CHECK (status IN ('queued', 'sent', 'unknown', 'paid', 'failed', 'returned', 'canceled')), failure_code TEXT, attempts INTEGER NOT NULL DEFAULT 0, sent_at TEXT, paid_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE support_pledges (id TEXT PRIMARY KEY, supporter_user_id TEXT NOT NULL, channel_id TEXT NOT NULL, collector TEXT NOT NULL, mode TEXT NOT NULL, collector_pledge_ref TEXT, amount INTEGER NOT NULL CHECK (amount > 0), currency TEXT NOT NULL, supporter_covers_fees INTEGER NOT NULL DEFAULT 0 CHECK (supporter_covers_fees IN (0, 1)), status TEXT NOT NULL CHECK (status IN ('active', 'past_due', 'canceled', 'ended')), anonymous INTEGER NOT NULL DEFAULT 0 CHECK (anonymous IN (0, 1)), started_at TEXT NOT NULL, current_period_end TEXT, canceled_at TEXT, cancel_reason TEXT, last_event_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE support_reconciliations (id TEXT PRIMARY KEY, date TEXT NOT NULL, currency TEXT NOT NULL, ledger_bank INTEGER NOT NULL, ledger_rail INTEGER NOT NULL, ledger_clearing INTEGER NOT NULL, collector_settled INTEGER, bank_balance INTEGER, rail_balance INTEGER, unbalanced_entries INTEGER NOT NULL DEFAULT 0, gap INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL CHECK (status IN ('ok', 'gap', 'incomplete')), resolved_by TEXT, resolved_at TEXT, created_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE support_refunds (id TEXT PRIMARY KEY, payment_id TEXT NOT NULL, amount INTEGER NOT NULL CHECK (amount > 0), currency TEXT NOT NULL, reason TEXT NOT NULL, requested_by TEXT NOT NULL CHECK (requested_by IN ('creator', 'admin', 'collector')), requested_by_user TEXT, status TEXT NOT NULL CHECK (status IN ('queued', 'pending', 'succeeded', 'failed')), collector_refund_ref TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE support_reports (id TEXT PRIMARY KEY, target_kind TEXT NOT NULL CHECK (target_kind IN ('channel', 'payment', 'pledge')), target_id TEXT NOT NULL, reporter_user_id TEXT NOT NULL, reason TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'actioned', 'dismissed')), created_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE support_settings (channel_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)), one_time_enabled INTEGER NOT NULL DEFAULT 1 CHECK (one_time_enabled IN (0, 1)), monthly_enabled INTEGER NOT NULL DEFAULT 1 CHECK (monthly_enabled IN (0, 1)), presets TEXT NOT NULL DEFAULT '[]', currency TEXT NOT NULL DEFAULT 'USD', thank_you_note TEXT, payout_threshold INTEGER, admin_paused INTEGER NOT NULL DEFAULT 0 CHECK (admin_paused IN (0, 1)), admin_paused_reason TEXT, updated_at TEXT NOT NULL, updated_by TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE support_tech_staff (user_id TEXT PRIMARY KEY, marked_by TEXT NOT NULL, marked_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE support_test_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE telemetry_dedupe (event_id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'pending', claim_token TEXT NOT NULL DEFAULT '', expires_at INTEGER NOT NULL);
+CREATE TABLE test_library_purge_log (id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL, at TEXT NOT NULL, bunny_guid TEXT NOT NULL, title TEXT, bunny_status INTEGER, reason TEXT NOT NULL, actor TEXT NOT NULL);
+CREATE TABLE tier_requests (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, tier_id TEXT NOT NULL, tier_name TEXT NOT NULL, from_tier_id TEXT NOT NULL, name TEXT NOT NULL, about TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'declined', 'withdrawn')), decline_reason TEXT, created_at TEXT NOT NULL, decided_at TEXT, decided_by TEXT, notified_at TEXT, email_status TEXT, email_error TEXT) WITHOUT ROWID;
+CREATE TABLE translation_audit (id TEXT PRIMARY KEY, at TEXT NOT NULL, user_id TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('inline', 'caption', 'viewer')), video_id TEXT, field TEXT, from_lang TEXT NOT NULL, to_lang TEXT NOT NULL, items INTEGER NOT NULL, chars INTEGER NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL, cached INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
+CREATE TABLE upload_limit_hits (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, period TEXT NOT NULL, tier_id TEXT, hit_at INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE upload_rate_leases (user_id TEXT NOT NULL, operation TEXT NOT NULL, lease_id TEXT NOT NULL, expires_at INTEGER NOT NULL, PRIMARY KEY (user_id, operation, lease_id)) WITHOUT ROWID;
+CREATE TABLE upload_rate_windows (user_id TEXT NOT NULL, operation TEXT NOT NULL, period TEXT NOT NULL, window_start INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (user_id, operation, period)) WITHOUT ROWID;
+CREATE TABLE video_categories (value TEXT PRIMARY KEY, label_en TEXT NOT NULL, label_ar TEXT NOT NULL, hint TEXT, position INTEGER NOT NULL, retired INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE video_notes (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, video_id TEXT NOT NULL, start_ms INTEGER NOT NULL, end_ms INTEGER, body TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT);
+CREATE TABLE video_pull_jobs (video_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, channel_id TEXT NOT NULL, client_id TEXT, source_url TEXT, source_host TEXT NOT NULL, upload_key TEXT NOT NULL, bytes INTEGER NOT NULL, stored INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL CHECK (status IN ('queued', 'pulling', 'done', 'failed')), attempts INTEGER NOT NULL DEFAULT 0, error_code TEXT, error_detail TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE videos_bans (user_id TEXT PRIMARY KEY, reason TEXT, banned_by TEXT NOT NULL, banned_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE viewer_blocks (user_id TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('channel', 'user')), target_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (user_id, kind, target_id)) WITHOUT ROWID;
+CREATE TABLE workflow_inbox (user_id TEXT NOT NULL, request_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (user_id, request_id)) WITHOUT ROWID;
+CREATE TABLE workflow_note_erasures (actor TEXT PRIMARY KEY CHECK (actor <> '' AND actor <> 'system')) WITHOUT ROWID;
+CREATE TABLE workflow_requests (id TEXT PRIMARY KEY, action_type TEXT NOT NULL, scope TEXT NOT NULL DEFAULT '', domain TEXT NOT NULL CHECK (domain IN ('money', 'platform', 'people', 'governance')), rule_id TEXT, rule TEXT NOT NULL, target_kind TEXT NOT NULL, target_id TEXT NOT NULL, open_key TEXT, subject_user_id TEXT, payload TEXT NOT NULL, diff TEXT NOT NULL, base_version TEXT NOT NULL, reason TEXT NOT NULL, proposed_by TEXT NOT NULL, proposed_at TEXT NOT NULL, expires_at TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'applying', 'applied', 'failed', 'rejected', 'withdrawn', 'expired', 'stale')), approvals_needed INTEGER NOT NULL CHECK (approvals_needed >= 0), approvals_count INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 1, applied_at TEXT, result TEXT, error TEXT, updated_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE workflow_retention_purges (request_id TEXT PRIMARY KEY) WITHOUT ROWID;
+CREATE TABLE workflow_rules (id TEXT PRIMARY KEY, action_type TEXT NOT NULL, scope TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL CHECK (version >= 1), config TEXT NOT NULL, request_id TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE workflow_steps (request_id TEXT NOT NULL, seq INTEGER NOT NULL, actor TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('propose', 'approve', 'reject', 'withdraw', 'comment', 'apply', 'fail', 'expire', 'stale', 'retry')), note TEXT, step_up INTEGER NOT NULL DEFAULT 0, origin TEXT, at TEXT NOT NULL, PRIMARY KEY (request_id, seq)) WITHOUT ROWID;
+CREATE TABLE yt_import_items (id TEXT PRIMARY KEY, import_id TEXT NOT NULL, channel_id TEXT NOT NULL, yt_video_id TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', title_localized TEXT, description_localized TEXT, tags TEXT, language TEXT, published_at TEXT, publish_at TEXT, duration_seconds INTEGER, yt_visibility TEXT NOT NULL, made_for_kids INTEGER NOT NULL DEFAULT 0, thumbnail_url TEXT, selected INTEGER NOT NULL DEFAULT 0, match_json TEXT, video_id TEXT, state TEXT NOT NULL DEFAULT 'available', thumbnail_state TEXT NOT NULL DEFAULT 'none', captions_state TEXT NOT NULL DEFAULT 'none', caption_languages TEXT, captions_attached TEXT, error TEXT, attempts INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, UNIQUE (import_id, yt_video_id));
+CREATE TABLE yt_import_playlists (import_id TEXT NOT NULL, yt_playlist_id TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', yt_visibility TEXT NOT NULL, video_ids_json TEXT NOT NULL DEFAULT '[]', selected INTEGER NOT NULL DEFAULT 0, playlist_id TEXT, state TEXT NOT NULL DEFAULT 'none', PRIMARY KEY (import_id, yt_playlist_id));
+CREATE TABLE yt_imports (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, channel_id TEXT NOT NULL, owner_id TEXT NOT NULL, status TEXT NOT NULL, yt_channel_json TEXT, captions INTEGER NOT NULL DEFAULT 0, visibility_mode TEXT NOT NULL DEFAULT 'keep', refresh_token_enc TEXT, token_iv TEXT, scopes TEXT, error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, finished_at TEXT, snapshot_purged_at TEXT);
+CREATE TABLE yt_oauth_states (state TEXT PRIMARY KEY, user_id TEXT NOT NULL, channel_id TEXT NOT NULL, owner_id TEXT NOT NULL, locale TEXT NOT NULL, captions INTEGER NOT NULL DEFAULT 0, verifier TEXT NOT NULL, code TEXT, connect_hash TEXT, expires_at TEXT NOT NULL);
+CREATE INDEX idx_account_events_received_open ON account_events_received (queued_at) WHERE status = 'received';
+CREATE INDEX idx_account_events_received_settled ON account_events_received (status, settled_at);
+CREATE INDEX idx_admin_comments_comment ON admin_comments (comment_id);
+CREATE INDEX idx_admin_comments_created ON admin_comments (created_at);
+CREATE INDEX idx_admin_comments_user ON admin_comments (user_id, created_at);
+CREATE INDEX idx_admin_deletions_channel ON admin_deletions (kind, channel_id, purged_at, deleted_at);
+CREATE INDEX idx_admin_deletions_deleted_by ON admin_deletions (deleted_by);
+CREATE INDEX idx_admin_deletions_due ON admin_deletions (purged_at, deleted_at);
+CREATE INDEX idx_admin_deletions_list ON admin_deletions (kind, purged_at, deleted_at);
+CREATE INDEX idx_admin_deletions_owner ON admin_deletions (owner_id);
+CREATE INDEX idx_admin_deletions_purge_by ON admin_deletions (purge_requested_by);
+CREATE INDEX idx_admin_deletions_requested ON admin_deletions (purged_at, purge_requested_at);
+CREATE INDEX idx_admin_job_log_job ON admin_job_log (job_id, id);
+CREATE INDEX idx_admin_job_users_job ON admin_job_users (job_id);
+CREATE INDEX idx_admin_jobs_csam_case ON admin_jobs (json_extract(params, '$.caseId'), created_at) WHERE kind = 'csam.contain';
+CREATE INDEX idx_admin_jobs_finished ON admin_jobs (finished_at);
+CREATE INDEX idx_admin_jobs_status ON admin_jobs (status, updated_at);
+CREATE INDEX idx_admin_jobs_target ON admin_jobs (target_kind, target_id, created_at);
+CREATE INDEX idx_admin_jobs_target_id ON admin_jobs (target_kind, target_id, created_at, id);
+CREATE INDEX idx_duplicate_jobs_actor ON admin_jobs(actor_id, created_at DESC, id) WHERE kind IN ('duplicates.scan', 'duplicates.remove', 'duplicates.bulk-remove', 'duplicates.playlist-remove', 'duplicates.restore');
+CREATE UNIQUE INDEX ux_admin_jobs_one_active_rebuild ON admin_jobs (kind, target_kind, target_id) WHERE status IN ('queued', 'running', 'retrying') AND kind IN ('search.rebuild-ownership', 'search.rebuild-admin-lists', 'search.reconcile');
+CREATE INDEX idx_admin_posts_channel ON admin_posts (channel_id, created_ms DESC, id);
+CREATE INDEX idx_admin_posts_created ON admin_posts (created_ms DESC, id);
+CREATE INDEX idx_admin_posts_owner ON admin_posts (owner_id, created_ms DESC, id);
+CREATE INDEX idx_agent_usage_bucket ON agent_usage (bucket);
+CREATE INDEX idx_agent_usage_expires ON agent_usage (expires_at);
+CREATE INDEX idx_billing_checkouts_ref ON billing_checkouts (provider, provider_ref);
+CREATE INDEX idx_billing_checkouts_user ON billing_checkouts (user_id, created_at);
+CREATE INDEX idx_billing_customers_user ON billing_customers (user_id, provider, mode);
+CREATE UNIQUE INDEX idx_billing_events_key ON billing_events (provider, mode, event_id);
+CREATE INDEX idx_billing_events_status ON billing_events (status, received_at);
+CREATE INDEX idx_billing_events_sub ON billing_events (subscription_id, received_at);
+CREATE INDEX idx_billing_events_user ON billing_events (user_id);
+CREATE UNIQUE INDEX idx_billing_payments_ref ON billing_payments (provider, mode, provider_ref);
+CREATE INDEX idx_billing_payments_sub ON billing_payments (subscription_id, occurred_at);
+CREATE INDEX idx_billing_payments_user ON billing_payments (user_id, occurred_at);
+CREATE INDEX idx_billing_price_links_ref ON billing_price_links (provider, mode, provider_ref);
+CREATE UNIQUE INDEX idx_billing_prices_key ON billing_prices (tier_id, period, currency);
+CREATE INDEX idx_billing_subscriptions_access ON billing_subscriptions (access_until) WHERE access_until IS NOT NULL;
+CREATE INDEX idx_billing_subscriptions_comp_by ON billing_subscriptions (comp_by) WHERE comp_by IS NOT NULL;
+CREATE UNIQUE INDEX idx_billing_subscriptions_ref ON billing_subscriptions (provider, mode, provider_ref) WHERE provider_ref IS NOT NULL;
+CREATE INDEX idx_billing_subscriptions_status ON billing_subscriptions (status, updated_at, id);
+CREATE INDEX idx_billing_subscriptions_sync ON billing_subscriptions (entitlement_synced, access_until);
+CREATE INDEX idx_billing_subscriptions_user ON billing_subscriptions (user_id, created_at);
+CREATE UNIQUE INDEX idx_caption_jobs_active ON caption_jobs (idempotency_key) WHERE status NOT IN ('ready', 'failed', 'cancelled');
+CREATE INDEX idx_caption_jobs_status ON caption_jobs (status, kind);
+CREATE INDEX idx_caption_jobs_video ON caption_jobs (video_id, created_at);
+CREATE INDEX idx_caption_minute_grants_user ON caption_minute_grants (user_id, created_at);
+CREATE INDEX idx_caption_minute_holds_user ON caption_minute_holds (user_id, period);
+CREATE INDEX idx_caption_minute_ledger_user ON caption_minute_ledger (user_id, created_at);
+CREATE INDEX idx_catsug_hash ON category_suggestions (input_hash);
+CREATE INDEX idx_catsug_hash_done ON category_suggestions (input_hash, prompt_version, status, updated_at);
+CREATE INDEX idx_catsug_review ON category_suggestions (subject_type, outcome, confidence);
+CREATE INDEX idx_catsug_status ON category_suggestions (status, updated_at);
+CREATE INDEX idx_catsug_user ON category_suggestions (user_id, created_at);
+CREATE INDEX idx_channel_access_user ON channel_access (user_id);
+CREATE INDEX idx_channel_audit_actor ON channel_audit (actor_id);
+CREATE INDEX idx_channel_audit_channel ON channel_audit (channel_id, created_at, id);
+CREATE INDEX idx_channel_audit_created ON channel_audit (created_at);
+CREATE INDEX idx_channel_audit_target ON channel_audit (target_user_id);
+CREATE INDEX idx_channel_blocks_blocked_by ON channel_blocks (blocked_by);
+CREATE INDEX idx_channel_blocks_user ON channel_blocks (user_id);
+CREATE INDEX idx_channel_comments_author ON channel_comments (author_user_id);
+CREATE INDEX idx_channel_comments_list ON channel_comments (channel_id, status, created_at DESC);
+CREATE INDEX idx_channel_comments_recent ON channel_comments (target_kind, created_at);
+CREATE INDEX idx_channel_comments_removed ON channel_comments (status, removed_at);
+CREATE INDEX idx_channel_comments_target ON channel_comments (target_kind, target_id);
+CREATE INDEX idx_channel_invites_channel ON channel_invites (channel_id, status, created_at);
+CREATE UNIQUE INDEX idx_channel_invites_email ON channel_invites (channel_id, invitee_email) WHERE status = 'pending' AND invitee_email IS NOT NULL;
+CREATE INDEX idx_channel_invites_expiry ON channel_invites (status, expires_at);
+CREATE INDEX idx_channel_invites_invitee_email ON channel_invites (invitee_email, status);
+CREATE INDEX idx_channel_invites_invitee_user ON channel_invites (invitee_user_id, status);
+CREATE INDEX idx_channel_invites_inviter ON channel_invites (invited_by, created_at);
+CREATE UNIQUE INDEX idx_channel_invites_user ON channel_invites (channel_id, invitee_user_id) WHERE status = 'pending' AND invitee_user_id IS NOT NULL AND by_email = 0;
+CREATE INDEX idx_channel_move_offers_channel ON channel_move_offers (channel_id, status, responded_at);
+CREATE INDEX idx_channel_move_offers_from ON channel_move_offers (from_user_id, status);
+CREATE UNIQUE INDEX idx_channel_move_offers_open ON channel_move_offers (channel_id) WHERE status IN ('offered', 'accepting');
+CREATE INDEX idx_channel_move_offers_to ON channel_move_offers (to_user_id, status);
+CREATE INDEX idx_channel_quran_translations_edition ON channel_quran_translations (lang, qf_translation_id, name);
+CREATE INDEX idx_content_ownership_admin_cols ON content_ownership (kind, admin_cols);
+CREATE INDEX idx_content_ownership_attention ON content_ownership (channel_id, created_at DESC, id) WHERE kind = 'video' AND is_deleted = 0 AND (attention <> 0 OR attention_ext <> 0);
+CREATE INDEX idx_content_ownership_category_created ON content_ownership (kind, category, created_at DESC, id) WHERE category IS NOT NULL;
+CREATE INDEX idx_content_ownership_category_views ON content_ownership (kind, category, views DESC, id) WHERE category IS NOT NULL;
 CREATE INDEX idx_content_ownership_channel ON content_ownership (kind, channel_id, created_at);
+CREATE INDEX idx_content_ownership_channel_feed ON content_ownership (kind, channel_id, COALESCE(created_at, 0), id);
+CREATE INDEX idx_content_ownership_channel_live ON content_ownership (kind, channel_id, is_live, COALESCE(created_at, 0), id);
+CREATE INDEX idx_content_ownership_channel_short ON content_ownership (kind, channel_id, is_short, created_at);
+CREATE INDEX idx_content_ownership_channel_status ON content_ownership (kind, channel_id, studio_status, created_at);
+CREATE INDEX idx_content_ownership_channel_updated ON content_ownership (kind, channel_id, COALESCE(updated_at, 0), id);
+CREATE INDEX idx_content_ownership_channel_views ON content_ownership (kind, channel_id, views, id);
+CREATE INDEX idx_content_ownership_created ON content_ownership (kind, created_at);
+CREATE INDEX idx_content_ownership_email_lower ON content_ownership (kind, lower(email));
+CREATE INDEX idx_content_ownership_handle_lower ON content_ownership (kind, lower(handle));
 CREATE INDEX idx_content_ownership_indexed ON content_ownership (kind, indexed_at);
+CREATE INDEX idx_content_ownership_kind_created ON content_ownership (kind, COALESCE(created_at, 0), id);
+CREATE INDEX idx_content_ownership_kind_status_created ON content_ownership (kind, created_at DESC, id) WHERE kind = 'stream' AND is_deleted = 0 AND is_hidden = 0 AND is_public = 1 AND status IN ('live', 'scheduled');
+CREATE INDEX idx_content_ownership_live ON content_ownership (kind, is_live, COALESCE(created_at, 0), id);
+CREATE INDEX idx_content_ownership_needs_format ON content_ownership (kind, needs_format, created_at);
 CREATE INDEX idx_content_ownership_owner ON content_ownership (kind, owner_id);
+CREATE INDEX idx_content_ownership_owner_updated ON content_ownership (kind, owner_id, COALESCE(updated_at, 0), id) WHERE kind = 'playlist' AND channel_id IS NULL;
+CREATE INDEX idx_content_ownership_public_views ON content_ownership (kind, views DESC, id) WHERE kind = 'video' AND is_deleted = 0 AND is_hidden = 0 AND is_public = 1 AND (upload_status IS NULL OR upload_status = 'ready');
+CREATE INDEX idx_content_ownership_unfinished ON content_ownership (upload_status, created_at DESC, id) WHERE kind = 'video' AND is_deleted = 0 AND upload_status <> 'ready';
+CREATE INDEX idx_content_ownership_upload ON content_ownership (kind, upload_status, id);
+CREATE INDEX idx_content_ownership_upload_created ON content_ownership (kind, upload_status, is_deleted, COALESCE(created_at, 0), id);
+CREATE INDEX idx_content_ownership_video_duplicate_scan ON content_ownership(channel_id, id) WHERE kind = 'video';
+CREATE INDEX idx_studio_failed_channel_video ON content_ownership (channel_id, id) WHERE kind = 'video' AND is_deleted = 0 AND studio_status = 'failed';
+CREATE INDEX idx_creator_tier_assignments_tier ON creator_tier_assignments (tier_id);
+CREATE INDEX idx_creator_tier_changes_user ON creator_tier_changes (user_id, created_at);
+CREATE INDEX idx_creator_tiers_deleted ON creator_tiers (deleted_at) WHERE deleted_at IS NOT NULL;
+CREATE INDEX idx_creator_totals_assigned ON creator_totals (videos DESC, channels DESC, sort_name, user_id) WHERE tier_id IS NOT NULL;
+CREATE INDEX idx_creator_totals_content ON creator_totals (is_creator, videos DESC, channels DESC, sort_name, user_id);
+CREATE INDEX idx_creator_totals_email ON creator_totals (email_key) WHERE email_key IS NOT NULL;
+CREATE INDEX idx_creator_totals_handle ON creator_totals (handle_key) WHERE handle_key IS NOT NULL;
+CREATE INDEX idx_creator_totals_hits ON creator_totals (last_hit_at DESC, user_id) WHERE last_hit_at IS NOT NULL;
+CREATE INDEX idx_creator_totals_name ON creator_totals (name_key) WHERE name_key IS NOT NULL;
+CREATE INDEX idx_creator_totals_needs ON creator_totals (is_creator, needs_tier DESC, videos DESC, channels DESC, sort_name, user_id);
+CREATE INDEX idx_creator_totals_tier ON creator_totals (tier_id, videos DESC, channels DESC, sort_name, user_id);
+CREATE INDEX idx_discovery_pins_ends_at ON discovery_pins (ends_at);
+CREATE INDEX idx_discovery_pins_rail ON discovery_pins (rail, position);
+CREATE INDEX idx_duplicate_bulk_previews_expiry ON duplicate_bulk_previews(expires_at);
+CREATE INDEX idx_duplicate_evidence_channel ON duplicate_evidence(channel_id, video_id);
+CREATE INDEX idx_duplicate_evidence_duration ON duplicate_evidence(channel_id, duration_bucket, video_id) WHERE duration_bucket IS NOT NULL;
+CREATE INDEX idx_duplicate_evidence_fingerprint ON duplicate_evidence(fingerprint, video_id) WHERE fingerprint IS NOT NULL;
+CREATE INDEX idx_duplicate_evidence_global_duration ON duplicate_evidence(duration_bucket, video_id) WHERE duration_bucket IS NOT NULL;
+CREATE INDEX idx_duplicate_evidence_hash ON duplicate_evidence(content_hash, video_id) WHERE content_hash IS NOT NULL;
+CREATE INDEX idx_duplicate_evidence_import ON duplicate_evidence(import_source, video_id) WHERE import_source IS NOT NULL;
+CREATE INDEX idx_duplicate_group_members_channel ON duplicate_group_members(group_id, channel_id, video_id);
+CREATE INDEX idx_duplicate_group_members_video ON duplicate_group_members(video_id, group_id);
+CREATE INDEX idx_duplicate_groups_channels ON duplicate_groups(channel_id, scope_key, confidence, id) WHERE member_count >= 2;
+CREATE INDEX idx_duplicate_groups_scope ON duplicate_groups(scope_key, confidence, id) WHERE member_count >= 2;
+CREATE INDEX idx_duplicate_groups_visible ON duplicate_groups(confidence, id) WHERE member_count >= 2;
+CREATE INDEX idx_duplicate_pair_decisions_right ON duplicate_pair_decisions(right_id, left_id);
+CREATE INDEX idx_duplicate_removals_channel ON duplicate_removals(channel_id, state, removed_at DESC, video_id);
+CREATE INDEX idx_duplicate_removals_job ON duplicate_removals(job_id, video_id);
+CREATE INDEX idx_duplicate_removals_keeper ON duplicate_removals(keeper_id, state, video_id);
+CREATE INDEX idx_duplicate_removals_state ON duplicate_removals(state, removed_at DESC, video_id);
+CREATE INDEX idx_duplicate_requests_expiry ON duplicate_requests(expires_at);
+CREATE UNIQUE INDEX feature_switch_changes_key ON feature_switch_changes (key, version);
+CREATE INDEX idx_featured_pins_surface ON featured_pins (surface, deleted_at, priority);
+CREATE INDEX idx_image_owners_channel ON image_owners (channel_id);
+CREATE INDEX idx_image_owners_owner ON image_owners (owner_id);
+CREATE INDEX idx_import_source_items_post ON import_source_items (post_id);
+CREATE INDEX idx_import_source_items_state ON import_source_items (source_id, state, original_at);
+CREATE INDEX idx_import_source_items_video ON import_source_items (video_id);
+CREATE INDEX idx_import_sources_created ON import_sources (created_at DESC);
+CREATE INDEX idx_import_sources_due ON import_sources (enabled, next_sync_at);
+CREATE INDEX idx_import_sources_network ON import_sources (network, address);
+CREATE UNIQUE INDEX idx_import_takeout_files_holding ON import_takeout_files (source_id, item_id) WHERE item_id IS NOT NULL AND state IN ('matched', 'uploading', 'uploaded', 'attached');
+CREATE INDEX idx_import_takeout_files_item ON import_takeout_files (source_id, item_id);
+CREATE INDEX idx_import_takeout_files_state ON import_takeout_files (source_id, state);
+CREATE INDEX idx_index_repairs_due ON index_repairs (status, next_attempt_at);
+CREATE INDEX idx_indexnow_pending_queued ON indexnow_pending (queued_at);
+CREATE INDEX idx_islamic_seasons_purge ON islamic_seasons (purge_after) WHERE purge_after IS NOT NULL;
+CREATE INDEX idx_islamic_seasons_state_start ON islamic_seasons (state, starts_on, id);
+CREATE INDEX idx_live_chat_pinned ON live_chat_messages (stream_id) WHERE is_pinned = 1;
+CREATE INDEX idx_live_chat_purge ON live_chat_messages (status, updated_at) WHERE status IN ('held', 'removed');
+CREATE INDEX idx_live_chat_stream_created ON live_chat_messages (stream_id, status, created_at, id);
+CREATE INDEX idx_live_chat_stream_offset ON live_chat_messages (stream_id, status, offset_ms, id);
+CREATE INDEX idx_live_chat_stream_user ON live_chat_messages (stream_id, user_id, created_at);
+CREATE INDEX idx_live_chat_user_created ON live_chat_messages (user_id, created_at, id);
+CREATE INDEX idx_live_events_kind ON live_events (kind, at);
+CREATE INDEX idx_live_events_session ON live_events (session_id, at);
+CREATE INDEX idx_live_qoe_at ON live_qoe (at, provider);
+CREATE INDEX idx_live_qoe_session ON live_qoe (session_id, at);
+CREATE INDEX idx_live_sessions_channel ON live_sessions (channel_id, status);
+CREATE INDEX idx_live_sessions_created ON live_sessions (created_at, provider);
+CREATE INDEX idx_live_sessions_owner ON live_sessions (owner_id, created_at);
+CREATE INDEX idx_live_sessions_status ON live_sessions (status, provider);
+CREATE INDEX idx_live_sessions_stream ON live_sessions (stream_id, created_at);
+CREATE INDEX idx_live_stream_meta_channel_status ON live_stream_metadata (channel_id, status, scheduled_start_at);
+CREATE INDEX idx_live_stream_meta_event_status ON live_stream_metadata (event_type, status, scheduled_start_at);
+CREATE INDEX idx_live_stream_meta_premiere ON live_stream_metadata (premiere_video_id) WHERE premiere_video_id IS NOT NULL;
+CREATE INDEX idx_live_stream_meta_premiere_due ON live_stream_metadata (status, scheduled_start_at) WHERE kind = 'premiere';
+CREATE INDEX idx_live_stream_meta_purge ON live_stream_metadata (stream_id) WHERE purge_pending = 1;
+CREATE INDEX idx_live_stream_meta_status_sched ON live_stream_metadata (status, scheduled_start_at);
+CREATE INDEX idx_media_backfill_items_state ON media_backfill_items (run_id, state, updated_at);
+CREATE INDEX idx_media_backfill_runs_status ON media_backfill_runs (status, created_at);
+CREATE INDEX idx_media_bunny_removals_due ON media_bunny_removals (status, delete_after);
+CREATE INDEX idx_media_bunny_removals_library ON media_bunny_removals (library_id, status);
+CREATE INDEX idx_media_erase_targets_job ON media_erase_targets (job_id);
+CREATE INDEX idx_media_jobs_queued ON media_jobs (queued_at);
+CREATE INDEX idx_media_jobs_status ON media_jobs (status, updated_at);
+CREATE INDEX idx_media_originals_due ON media_originals (deleted_at, completed_at);
+CREATE INDEX idx_media_originals_sweep ON media_originals (completed_at, video_id) WHERE deleted_at IS NULL AND keep IS NULL;
+CREATE INDEX idx_media_provider_refs_video ON media_provider_refs (video_id);
+CREATE INDEX idx_media_r2_verified_library ON media_r2_verified (library_id, video_id);
+CREATE INDEX idx_playlist_suggest_groups_channel ON playlist_suggest_groups (channel_id, member_count DESC, id);
+CREATE INDEX idx_playlist_suggest_keys_video ON playlist_suggest_keys (video_id);
+CREATE INDEX idx_playlist_suggest_videos_channel ON playlist_suggest_videos (channel_id, indexed_at);
+CREATE INDEX idx_prayer_fetch_leases_expires ON prayer_fetch_leases (expires_at_ms);
+CREATE INDEX idx_privacy_footprints_target ON privacy_footprints (kind, target_id);
+CREATE INDEX qaf_search_cache_expiry ON qaf_search_cache (expires_at);
+CREATE INDEX qaf_usage_at ON qaf_usage (at);
+CREATE INDEX qaf_usage_creator_at ON qaf_usage (creator, at);
+CREATE INDEX qaf_usage_other_at ON qaf_usage (at) WHERE is_search = 0;
+CREATE INDEX qaf_usage_search_at ON qaf_usage (at) WHERE is_search = 1;
+CREATE INDEX qaf_usage_search_creator_at ON qaf_usage (creator, at) WHERE is_search = 1;
 CREATE INDEX idx_search_channels_created ON search_channels (visible, created_at);
 CREATE INDEX idx_search_channels_indexed ON search_channels (indexed_at);
+CREATE INDEX idx_search_channels_popular ON search_channels (visible, views, popularity);
 CREATE INDEX idx_search_playlists_channel ON search_playlists (channel_id);
+CREATE INDEX idx_search_playlists_channel_created ON search_playlists (channel_id, created_at);
+CREATE INDEX idx_search_playlists_created ON search_playlists (visible, created_at);
 CREATE INDEX idx_search_playlists_indexed ON search_playlists (indexed_at);
 CREATE INDEX idx_search_posts_channel ON search_posts (channel_id);
 CREATE INDEX idx_search_posts_indexed ON search_posts (indexed_at);
+CREATE INDEX idx_search_tombstones_version ON search_tombstones (version);
+CREATE INDEX idx_search_transcripts_track ON search_transcripts (video_id, language);
 CREATE INDEX idx_search_videos_category ON search_videos (category, created_at);
 CREATE INDEX idx_search_videos_channel ON search_videos (channel_id);
+CREATE INDEX idx_search_videos_channel_created ON search_videos (channel_id, created_at);
 CREATE INDEX idx_search_videos_created ON search_videos (created_at);
 CREATE INDEX idx_search_videos_indexed ON search_videos (indexed_at);
 CREATE INDEX idx_search_videos_language ON search_videos (language, created_at);
+CREATE INDEX idx_search_videos_short ON search_videos (is_short, created_at);
+CREATE INDEX idx_short_extractions_channel ON short_extractions (channel_id, created_at);
+CREATE INDEX idx_short_extractions_created ON short_extractions (created_at DESC, id);
+CREATE INDEX idx_short_extractions_month_owner ON short_extractions (counted_month, owner_id);
+CREATE INDEX idx_short_extractions_owner_month ON short_extractions (owner_id, counted_month);
+CREATE INDEX idx_short_extractions_source ON short_extractions (source_video_id, created_at);
+CREATE INDEX idx_short_extractions_status_created ON short_extractions (status, created_at DESC, id);
+CREATE INDEX idx_short_extractions_suggestion ON short_extractions (suggestion_id) WHERE suggestion_id IS NOT NULL;
+CREATE INDEX idx_short_extractions_target ON short_extractions (target_video_id);
+CREATE UNIQUE INDEX idx_short_suggestion_runs_active ON short_suggestion_runs (video_id) WHERE status IN ('waiting_captions', 'waiting_audio', 'analyzing');
+CREATE INDEX idx_short_suggestion_runs_caption_job ON short_suggestion_runs (caption_job_id) WHERE caption_job_id IS NOT NULL;
+CREATE INDEX idx_short_suggestion_runs_channel_created ON short_suggestion_runs (channel_id, created_at DESC, id);
+CREATE INDEX idx_short_suggestion_runs_created ON short_suggestion_runs (created_at DESC, id);
+CREATE INDEX idx_short_suggestion_runs_inputs ON short_suggestion_runs (video_id, source_rev, caption_hash);
+CREATE INDEX idx_short_suggestion_runs_month_owner ON short_suggestion_runs (counted_month, owner_id);
+CREATE INDEX idx_short_suggestion_runs_owner_month ON short_suggestion_runs (owner_id, counted_month);
+CREATE INDEX idx_short_suggestion_runs_status_created ON short_suggestion_runs (status, created_at DESC, id);
+CREATE INDEX idx_short_suggestion_runs_video ON short_suggestion_runs (video_id, created_at DESC);
+CREATE INDEX idx_short_suggestions_channel_recent ON short_suggestions (channel_id, status, created_at DESC, id);
+CREATE INDEX idx_short_suggestions_channel_score ON short_suggestions (channel_id, status, score DESC, id);
+CREATE INDEX idx_short_suggestions_run ON short_suggestions (run_id, score DESC);
+CREATE INDEX idx_short_suggestions_video ON short_suggestions (video_id, created_at DESC);
+CREATE INDEX idx_shorts_job_log_actor ON shorts_job_log (actor_id) WHERE actor_id IS NOT NULL;
+CREATE INDEX idx_shorts_job_log_job ON shorts_job_log (job_kind, job_id, id);
+CREATE INDEX idx_social_accounts_channel ON social_accounts (channel_id);
+CREATE INDEX idx_social_audit_channel ON social_audit (channel_id, created_at DESC);
+CREATE INDEX idx_social_deliveries_channel ON social_deliveries (channel_id, created_at DESC);
+CREATE INDEX idx_social_deliveries_network_remote ON social_deliveries (network, remote_id) WHERE remote_id IS NOT NULL;
+CREATE INDEX idx_social_deliveries_status ON social_deliveries (status, updated_at);
+CREATE INDEX idx_social_pending_expires ON social_pending (expires_at);
+CREATE INDEX idx_social_webhook_deliveries_hook ON social_webhook_deliveries (webhook_id, created_at DESC);
+CREATE INDEX idx_social_webhooks_channel ON social_webhooks (channel_id);
+CREATE INDEX idx_studio_reprocess_actor ON studio_reprocess_attempts (actor_id);
+CREATE INDEX idx_studio_reprocess_channel ON studio_reprocess_attempts (channel_id, attempted_at) WHERE outcome IN ('reserved', 'queued');
+CREATE INDEX idx_studio_reprocess_video ON studio_reprocess_attempts (video_id, attempted_at) WHERE outcome IN ('reserved', 'queued');
+CREATE INDEX idx_studio_reprocess_video_history ON studio_reprocess_attempts (video_id);
+CREATE INDEX idx_support_adjustments_status ON support_adjustments (status, created_at);
+CREATE UNIQUE INDEX idx_support_bank_day ON support_bank_statements (account, date, currency);
+CREATE INDEX idx_support_checkouts_ref ON support_checkouts (collector, mode, checkout_ref);
+CREATE INDEX idx_support_checkouts_supporter ON support_checkouts (supporter_user_id, created_at);
+CREATE INDEX idx_support_disputes_due ON support_disputes (status, evidence_due_at);
+CREATE UNIQUE INDEX idx_support_disputes_ref ON support_disputes (collector_dispute_ref);
+CREATE INDEX idx_support_dormant_notices_due ON support_dormant_notices (status, created_at);
+CREATE INDEX idx_support_dormant_transfers_channel ON support_dormant_transfers (channel_id, created_at);
+CREATE UNIQUE INDEX idx_support_events_key ON support_events (vendor, mode, event_id);
+CREATE INDEX idx_support_events_status ON support_events (status, received_at);
+CREATE INDEX idx_support_events_user ON support_events (user_id) WHERE user_id IS NOT NULL;
+CREATE INDEX idx_support_fee_schedules_current ON support_fee_schedules (kind, provider, currency, effective_from);
+CREATE INDEX idx_support_finance_active ON support_finance_members (user_id) WHERE removed_at IS NULL AND approved_by IS NOT NULL;
+CREATE INDEX idx_support_ledger_account ON support_ledger (account, currency);
+CREATE INDEX idx_support_ledger_channel ON support_ledger (channel_id, seq) WHERE channel_id IS NOT NULL;
+CREATE INDEX idx_support_ledger_created ON support_ledger (created_at);
+CREATE INDEX idx_support_ledger_entry ON support_ledger (entry_id);
+CREATE INDEX idx_support_ledger_key ON support_ledger (entry_key);
+CREATE INDEX idx_support_ledger_ref ON support_ledger (ref_table, ref_id);
+CREATE UNIQUE INDEX idx_support_payees_channel ON support_payees (channel_id, rail, mode);
+CREATE INDEX idx_support_payees_owner ON support_payees (owner_user_id);
+CREATE UNIQUE INDEX idx_support_payees_ref ON support_payees (rail, mode, rail_payee_ref) WHERE rail_payee_ref IS NOT NULL;
+CREATE INDEX idx_support_payees_status ON support_payees (status, updated_at);
+CREATE INDEX idx_support_payments_channel ON support_payments (channel_id, created_at);
+CREATE INDEX idx_support_payments_created ON support_payments (created_at);
+CREATE UNIQUE INDEX idx_support_payments_ref ON support_payments (collector, mode, collector_payment_ref);
+CREATE INDEX idx_support_payments_release ON support_payments (available_at) WHERE released_at IS NULL AND available_at IS NOT NULL;
+CREATE INDEX idx_support_payments_supporter ON support_payments (supporter_user_id, created_at);
+CREATE INDEX idx_support_payments_unscheduled ON support_payments (created_at) WHERE available_at IS NULL AND released_at IS NULL;
+CREATE UNIQUE INDEX idx_support_batches_period ON support_payout_batches (period) WHERE status NOT IN ('stopped');
+CREATE INDEX idx_support_batches_status ON support_payout_batches (status, created_at);
+CREATE UNIQUE INDEX idx_support_payouts_batch_payee ON support_payouts (batch_id, payee_id, currency);
+CREATE INDEX idx_support_payouts_channel ON support_payouts (channel_id, created_at);
+CREATE INDEX idx_support_payouts_status ON support_payouts (status, updated_at);
+CREATE INDEX idx_support_pledges_channel ON support_pledges (channel_id, status);
+CREATE UNIQUE INDEX idx_support_pledges_ref ON support_pledges (collector, mode, collector_pledge_ref) WHERE collector_pledge_ref IS NOT NULL;
+CREATE INDEX idx_support_pledges_supporter ON support_pledges (supporter_user_id, status);
+CREATE UNIQUE INDEX idx_support_recon_day ON support_reconciliations (date, currency);
+CREATE INDEX idx_support_refunds_payment ON support_refunds (payment_id);
+CREATE UNIQUE INDEX idx_support_refunds_ref ON support_refunds (collector_refund_ref) WHERE collector_refund_ref IS NOT NULL;
+CREATE INDEX idx_support_refunds_requester ON support_refunds (requested_by_user) WHERE requested_by_user IS NOT NULL;
+CREATE INDEX idx_support_reports_reporter ON support_reports (reporter_user_id);
+CREATE INDEX idx_support_reports_status ON support_reports (status, created_at);
+CREATE INDEX idx_telemetry_dedupe_expires ON telemetry_dedupe (expires_at);
+CREATE INDEX idx_test_library_purge_log_at ON test_library_purge_log (at);
+CREATE INDEX idx_tier_requests_decided_by ON tier_requests (decided_by) WHERE decided_by IS NOT NULL;
+CREATE UNIQUE INDEX idx_tier_requests_one_pending ON tier_requests (user_id) WHERE status = 'pending';
+CREATE INDEX idx_tier_requests_status ON tier_requests (status, created_at, id);
+CREATE INDEX idx_tier_requests_user ON tier_requests (user_id, created_at);
+CREATE INDEX idx_translation_audit_at ON translation_audit (at);
+CREATE INDEX idx_translation_audit_user ON translation_audit (user_id, at);
+CREATE INDEX idx_upload_limit_hits_at ON upload_limit_hits (hit_at);
+CREATE INDEX idx_upload_limit_hits_user ON upload_limit_hits (user_id, hit_at);
+CREATE INDEX idx_upload_rate_leases_expires ON upload_rate_leases (expires_at);
+CREATE INDEX idx_upload_rate_windows_start ON upload_rate_windows (window_start);
+CREATE INDEX idx_video_notes_user_updated ON video_notes (user_id, updated_at, id);
+CREATE INDEX idx_video_notes_user_video ON video_notes (user_id, video_id, start_ms, id);
+CREATE INDEX idx_video_pull_jobs_status ON video_pull_jobs (status, updated_at);
+CREATE INDEX idx_video_pull_jobs_updated ON video_pull_jobs (updated_at);
+CREATE INDEX idx_video_pull_jobs_user ON video_pull_jobs (user_id);
+CREATE INDEX idx_viewer_blocks_target ON viewer_blocks (kind, target_id);
+CREATE INDEX idx_viewer_blocks_user_created ON viewer_blocks (user_id, created_at);
+CREATE INDEX idx_workflow_inbox_request ON workflow_inbox (request_id);
+CREATE INDEX idx_workflow_inbox_user ON workflow_inbox (user_id, created_at);
+CREATE INDEX idx_workflow_requests_action ON workflow_requests (action_type, proposed_at);
+CREATE INDEX idx_workflow_requests_expiry ON workflow_requests (status, expires_at);
+CREATE UNIQUE INDEX idx_workflow_requests_open ON workflow_requests (open_key) WHERE open_key IS NOT NULL;
+CREATE INDEX idx_workflow_requests_proposed ON workflow_requests (proposed_at);
+CREATE INDEX idx_workflow_requests_proposer ON workflow_requests (proposed_by, proposed_at);
+CREATE INDEX idx_workflow_requests_retention ON workflow_requests (domain, updated_at) WHERE open_key IS NULL AND status IN ('applied', 'rejected', 'withdrawn', 'expired', 'stale');
+CREATE INDEX idx_workflow_requests_status ON workflow_requests (status, proposed_at);
+CREATE INDEX idx_workflow_requests_target ON workflow_requests (target_kind, target_id, proposed_at);
+CREATE INDEX idx_workflow_rules_request ON workflow_rules (request_id) WHERE request_id IS NOT NULL;
+CREATE UNIQUE INDEX idx_workflow_rules_version ON workflow_rules (action_type, scope, version);
+CREATE INDEX idx_workflow_steps_actor ON workflow_steps (actor, at);
+CREATE UNIQUE INDEX idx_workflow_steps_one_approval ON workflow_steps (request_id, actor) WHERE kind = 'approve';
+CREATE INDEX idx_workflow_steps_retention ON workflow_steps (request_id, at);
+CREATE INDEX idx_yt_import_items_channel_video ON yt_import_items (channel_id, yt_video_id);
+CREATE INDEX idx_yt_import_items_import ON yt_import_items (import_id, published_at);
+CREATE INDEX idx_yt_import_items_video ON yt_import_items (video_id) WHERE video_id IS NOT NULL;
+CREATE INDEX idx_yt_imports_channel ON yt_imports (channel_id, created_at DESC);
+CREATE INDEX idx_yt_imports_status ON yt_imports (status, updated_at);
+CREATE INDEX idx_yt_imports_user_channel ON yt_imports (user_id, channel_id, created_at);
+CREATE UNIQUE INDEX idx_yt_oauth_states_connect ON yt_oauth_states (connect_hash);
+CREATE INDEX idx_yt_oauth_states_expires ON yt_oauth_states (expires_at);
+CREATE VIEW workflow_retention_candidates AS WITH candidates AS (SELECT id, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 years') AS cutoff FROM workflow_requests WHERE open_key IS NULL AND status IN ('applied', 'rejected', 'withdrawn', 'expired', 'stale') AND domain = 'money' AND updated_at < cutoff UNION ALL SELECT id, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-2 years') AS cutoff FROM workflow_requests WHERE open_key IS NULL AND status IN ('applied', 'rejected', 'withdrawn', 'expired', 'stale') AND domain IN ('platform', 'people', 'governance') AND updated_at < cutoff) SELECT id FROM candidates c WHERE NOT EXISTS (SELECT 1 FROM workflow_steps s WHERE s.request_id = c.id AND s.at >= c.cutoff) AND NOT EXISTS (SELECT 1 FROM workflow_rules r WHERE r.request_id = c.id);
+CREATE TRIGGER job_outbox_account_event_added AFTER INSERT ON account_events_received BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('account_event', NEW.jti, 'u', json_object('type', NEW.type, 'status', NEW.status, 'error', substr(NEW.error, 1, 200), 'received_at', NEW.received_at, 'settled_at', NEW.settled_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_account_event_changed AFTER UPDATE ON account_events_received WHEN OLD.status IS NOT NEW.status BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('account_event', NEW.jti, 'u', json_object('type', NEW.type, 'status', NEW.status, 'error', substr(NEW.error, 1, 200), 'received_at', NEW.received_at, 'settled_at', NEW.settled_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_admin_added AFTER INSERT ON admin_jobs BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('admin', NEW.id, 'u', json_object('kind', NEW.kind, 'target_kind', NEW.target_kind, 'target_id', NEW.target_id, 'status', NEW.status, 'attempts', NEW.attempts, 'last_error', substr(NEW.last_error, 1, 200), 'next_run_at', NEW.next_run_at, 'created_at', NEW.created_at, 'updated_at', NEW.updated_at, 'finished_at', NEW.finished_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_admin_changed AFTER UPDATE ON admin_jobs WHEN OLD.status IS NOT NEW.status OR OLD.attempts IS NOT NEW.attempts OR OLD.next_run_at IS NOT NEW.next_run_at OR OLD.target_id IS NOT NEW.target_id BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('admin', NEW.id, 'u', json_object('kind', NEW.kind, 'target_kind', NEW.target_kind, 'target_id', NEW.target_id, 'status', NEW.status, 'attempts', NEW.attempts, 'last_error', substr(NEW.last_error, 1, 200), 'next_run_at', NEW.next_run_at, 'created_at', NEW.created_at, 'updated_at', NEW.updated_at, 'finished_at', NEW.finished_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_admin_removed AFTER DELETE ON admin_jobs BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('admin', OLD.id, 'd', NULL, CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER admin_posts_fts_added AFTER INSERT ON admin_posts BEGIN INSERT INTO admin_posts_fts (rowid, search_text) VALUES (NEW.rowid, NEW.search_text); END;
+CREATE TRIGGER admin_posts_fts_changed AFTER UPDATE OF search_text ON admin_posts WHEN OLD.search_text IS NOT NEW.search_text BEGIN INSERT INTO admin_posts_fts (admin_posts_fts, rowid, search_text) VALUES ('delete', OLD.rowid, OLD.search_text); INSERT INTO admin_posts_fts (rowid, search_text) VALUES (NEW.rowid, NEW.search_text); END;
+CREATE TRIGGER admin_posts_fts_removed AFTER DELETE ON admin_posts BEGIN INSERT INTO admin_posts_fts (admin_posts_fts, rowid, search_text) VALUES ('delete', OLD.rowid, OLD.search_text); END;
+CREATE TRIGGER attention_caption_added AFTER INSERT ON caption_jobs BEGIN UPDATE content_ownership SET attention_ext = ((CASE WHEN EXISTS (SELECT 1 FROM caption_jobs j WHERE j.video_id = content_ownership.id AND j.status = 'failed' AND NOT EXISTS (SELECT 1 FROM caption_jobs k WHERE k.video_id = j.video_id AND k.kind = j.kind AND COALESCE(k.language, '') = COALESCE(j.language, '') AND k.created_at > j.created_at)) THEN 64 ELSE 0 END) | (CASE WHEN EXISTS (SELECT 1 FROM duplicate_group_members me JOIN duplicate_groups g ON g.id = me.group_id AND g.member_count >= 2 AND g.scope_key = 'studio:' || content_ownership.channel_id JOIN duplicate_group_members other ON other.group_id = g.id AND other.video_id <> me.video_id WHERE me.video_id = content_ownership.id AND NOT EXISTS (SELECT 1 FROM duplicate_pair_decisions d WHERE d.scope_key = g.scope_key AND d.dismissed_at IS NOT NULL AND ((d.left_id = me.video_id AND d.right_id = other.video_id) OR (d.left_id = other.video_id AND d.right_id = me.video_id)))) THEN 128 ELSE 0 END)) WHERE kind = 'video' AND id = NEW.video_id; END;
+CREATE TRIGGER attention_caption_changed AFTER UPDATE OF status ON caption_jobs WHEN OLD.status IS NOT NEW.status BEGIN UPDATE content_ownership SET attention_ext = ((CASE WHEN EXISTS (SELECT 1 FROM caption_jobs j WHERE j.video_id = content_ownership.id AND j.status = 'failed' AND NOT EXISTS (SELECT 1 FROM caption_jobs k WHERE k.video_id = j.video_id AND k.kind = j.kind AND COALESCE(k.language, '') = COALESCE(j.language, '') AND k.created_at > j.created_at)) THEN 64 ELSE 0 END) | (CASE WHEN EXISTS (SELECT 1 FROM duplicate_group_members me JOIN duplicate_groups g ON g.id = me.group_id AND g.member_count >= 2 AND g.scope_key = 'studio:' || content_ownership.channel_id JOIN duplicate_group_members other ON other.group_id = g.id AND other.video_id <> me.video_id WHERE me.video_id = content_ownership.id AND NOT EXISTS (SELECT 1 FROM duplicate_pair_decisions d WHERE d.scope_key = g.scope_key AND d.dismissed_at IS NOT NULL AND ((d.left_id = me.video_id AND d.right_id = other.video_id) OR (d.left_id = other.video_id AND d.right_id = me.video_id)))) THEN 128 ELSE 0 END)) WHERE kind = 'video' AND id = NEW.video_id; END;
+CREATE TRIGGER attention_caption_removed AFTER DELETE ON caption_jobs BEGIN UPDATE content_ownership SET attention_ext = ((CASE WHEN EXISTS (SELECT 1 FROM caption_jobs j WHERE j.video_id = content_ownership.id AND j.status = 'failed' AND NOT EXISTS (SELECT 1 FROM caption_jobs k WHERE k.video_id = j.video_id AND k.kind = j.kind AND COALESCE(k.language, '') = COALESCE(j.language, '') AND k.created_at > j.created_at)) THEN 64 ELSE 0 END) | (CASE WHEN EXISTS (SELECT 1 FROM duplicate_group_members me JOIN duplicate_groups g ON g.id = me.group_id AND g.member_count >= 2 AND g.scope_key = 'studio:' || content_ownership.channel_id JOIN duplicate_group_members other ON other.group_id = g.id AND other.video_id <> me.video_id WHERE me.video_id = content_ownership.id AND NOT EXISTS (SELECT 1 FROM duplicate_pair_decisions d WHERE d.scope_key = g.scope_key AND d.dismissed_at IS NOT NULL AND ((d.left_id = me.video_id AND d.right_id = other.video_id) OR (d.left_id = other.video_id AND d.right_id = me.video_id)))) THEN 128 ELSE 0 END)) WHERE kind = 'video' AND id = OLD.video_id; END;
+CREATE TRIGGER job_outbox_caption_added AFTER INSERT ON caption_jobs BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('caption', NEW.id, 'u', json_object('kind', NEW.kind, 'video_id', NEW.video_id, 'channel_id', NEW.channel_id, 'status', NEW.status, 'attempts', NEW.attempts, 'error', substr(NEW.error, 1, 200), 'progress_done', NEW.progress_done, 'progress_total', NEW.progress_total, 'cost_usd', NEW.cost_usd, 'created_at', NEW.created_at, 'updated_at', NEW.updated_at, 'finished_at', NEW.finished_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_caption_changed AFTER UPDATE ON caption_jobs WHEN OLD.status IS NOT NEW.status OR OLD.attempts IS NOT NEW.attempts OR (NEW.progress_total > 0 AND OLD.progress_done * 10 / NEW.progress_total IS NOT NEW.progress_done * 10 / NEW.progress_total) BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('caption', NEW.id, 'u', json_object('kind', NEW.kind, 'video_id', NEW.video_id, 'channel_id', NEW.channel_id, 'status', NEW.status, 'attempts', NEW.attempts, 'error', substr(NEW.error, 1, 200), 'progress_done', NEW.progress_done, 'progress_total', NEW.progress_total, 'cost_usd', NEW.cost_usd, 'created_at', NEW.created_at, 'updated_at', NEW.updated_at, 'finished_at', NEW.finished_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_caption_removed AFTER DELETE ON caption_jobs BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('caption', OLD.id, 'd', NULL, CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_category_added AFTER INSERT ON category_suggestions BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('category', NEW.subject_id, 'u', json_object('subject_type', NEW.subject_type, 'channel_id', NEW.channel_id, 'status', NEW.status, 'attempts', NEW.attempts, 'last_error', substr(NEW.last_error, 1, 200), 'created_at', NEW.created_at, 'updated_at', NEW.updated_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_category_changed AFTER UPDATE ON category_suggestions WHEN OLD.status IS NOT NEW.status OR OLD.attempts IS NOT NEW.attempts BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('category', NEW.subject_id, 'u', json_object('subject_type', NEW.subject_type, 'channel_id', NEW.channel_id, 'status', NEW.status, 'attempts', NEW.attempts, 'last_error', substr(NEW.last_error, 1, 200), 'created_at', NEW.created_at, 'updated_at', NEW.updated_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_category_removed AFTER DELETE ON category_suggestions BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('category', OLD.subject_id, 'd', NULL, CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER creator_totals_content_added AFTER INSERT ON content_ownership WHEN NEW.kind IN ('channel', 'video') AND NEW.is_deleted = 0 AND NEW.owner_id IS NOT NULL BEGIN INSERT INTO creator_totals (user_id, sort_name, channels, videos) VALUES (NEW.owner_id, lower(NEW.owner_id), NEW.kind = 'channel', NEW.kind = 'video') ON CONFLICT(user_id) DO UPDATE SET channels = channels + excluded.channels, videos = videos + excluded.videos; END;
+CREATE TRIGGER creator_totals_content_changed AFTER UPDATE OF owner_id, is_deleted ON content_ownership WHEN NEW.kind IN ('channel', 'video') AND (OLD.owner_id IS NOT NEW.owner_id OR OLD.is_deleted IS NOT NEW.is_deleted) BEGIN UPDATE creator_totals SET channels = channels - (OLD.kind = 'channel'), videos = videos - (OLD.kind = 'video') WHERE user_id = OLD.owner_id AND OLD.is_deleted = 0; INSERT INTO creator_totals (user_id, sort_name, channels, videos) SELECT NEW.owner_id, lower(NEW.owner_id), NEW.kind = 'channel', NEW.kind = 'video' WHERE NEW.owner_id IS NOT NULL AND NEW.is_deleted = 0 ON CONFLICT(user_id) DO UPDATE SET channels = channels + excluded.channels, videos = videos + excluded.videos; END;
+CREATE TRIGGER creator_totals_content_removed AFTER DELETE ON content_ownership WHEN OLD.kind IN ('channel', 'video') AND OLD.is_deleted = 0 AND OLD.owner_id IS NOT NULL BEGIN UPDATE creator_totals SET channels = channels - (OLD.kind = 'channel'), videos = videos - (OLD.kind = 'video') WHERE user_id = OLD.owner_id; END;
+CREATE TRIGGER creator_totals_profile_added AFTER INSERT ON content_ownership WHEN NEW.kind = 'profile' BEGIN INSERT INTO creator_totals (user_id, is_profile, sort_name, name_key, handle_key, email_key) VALUES (NEW.id, NEW.is_deleted = 0, CASE WHEN NEW.is_deleted = 0 THEN lower(COALESCE(NEW.admin_title, NEW.handle, NEW.id)) ELSE lower(NEW.id) END, CASE WHEN NEW.is_deleted = 0 THEN lower(NEW.admin_title) END, CASE WHEN NEW.is_deleted = 0 THEN lower(NEW.handle) END, CASE WHEN NEW.is_deleted = 0 THEN lower(NEW.email) END) ON CONFLICT(user_id) DO UPDATE SET is_profile = excluded.is_profile, sort_name = excluded.sort_name, name_key = excluded.name_key, handle_key = excluded.handle_key, email_key = excluded.email_key WHERE creator_totals.is_profile IS NOT excluded.is_profile OR creator_totals.sort_name IS NOT excluded.sort_name OR creator_totals.name_key IS NOT excluded.name_key OR creator_totals.handle_key IS NOT excluded.handle_key OR creator_totals.email_key IS NOT excluded.email_key; END;
+CREATE TRIGGER creator_totals_profile_changed AFTER UPDATE OF is_deleted, admin_title, handle, email ON content_ownership WHEN NEW.kind = 'profile' AND (OLD.is_deleted IS NOT NEW.is_deleted OR OLD.admin_title IS NOT NEW.admin_title OR OLD.handle IS NOT NEW.handle OR OLD.email IS NOT NEW.email) BEGIN INSERT INTO creator_totals (user_id, is_profile, sort_name, name_key, handle_key, email_key) VALUES (NEW.id, NEW.is_deleted = 0, CASE WHEN NEW.is_deleted = 0 THEN lower(COALESCE(NEW.admin_title, NEW.handle, NEW.id)) ELSE lower(NEW.id) END, CASE WHEN NEW.is_deleted = 0 THEN lower(NEW.admin_title) END, CASE WHEN NEW.is_deleted = 0 THEN lower(NEW.handle) END, CASE WHEN NEW.is_deleted = 0 THEN lower(NEW.email) END) ON CONFLICT(user_id) DO UPDATE SET is_profile = excluded.is_profile, sort_name = excluded.sort_name, name_key = excluded.name_key, handle_key = excluded.handle_key, email_key = excluded.email_key WHERE creator_totals.is_profile IS NOT excluded.is_profile OR creator_totals.sort_name IS NOT excluded.sort_name OR creator_totals.name_key IS NOT excluded.name_key OR creator_totals.handle_key IS NOT excluded.handle_key OR creator_totals.email_key IS NOT excluded.email_key; END;
+CREATE TRIGGER creator_totals_profile_removed AFTER DELETE ON content_ownership WHEN OLD.kind = 'profile' BEGIN UPDATE creator_totals SET is_profile = 0, sort_name = lower(user_id), name_key = NULL, handle_key = NULL, email_key = NULL WHERE user_id = OLD.id; END;
+CREATE TRIGGER creator_totals_tier_added AFTER INSERT ON creator_tier_assignments BEGIN INSERT INTO creator_totals (user_id, tier_id, sort_name) VALUES (NEW.user_id, NEW.tier_id, lower(NEW.user_id)) ON CONFLICT(user_id) DO UPDATE SET tier_id = excluded.tier_id WHERE creator_totals.tier_id IS NOT excluded.tier_id; END;
+CREATE TRIGGER creator_totals_tier_changed AFTER UPDATE OF user_id, tier_id ON creator_tier_assignments WHEN OLD.user_id IS NOT NEW.user_id OR OLD.tier_id IS NOT NEW.tier_id BEGIN UPDATE creator_totals SET tier_id = NULL WHERE user_id = OLD.user_id AND OLD.user_id IS NOT NEW.user_id; INSERT INTO creator_totals (user_id, tier_id, sort_name) VALUES (NEW.user_id, NEW.tier_id, lower(NEW.user_id)) ON CONFLICT(user_id) DO UPDATE SET tier_id = excluded.tier_id WHERE creator_totals.tier_id IS NOT excluded.tier_id; END;
+CREATE TRIGGER creator_totals_tier_removed AFTER DELETE ON creator_tier_assignments BEGIN UPDATE creator_totals SET tier_id = NULL WHERE user_id = OLD.user_id AND tier_id IS NOT NULL; END;
+CREATE TRIGGER creator_totals_counted_added AFTER INSERT ON creator_totals BEGIN UPDATE index_counters SET value = value + 1 WHERE name = 'creators:all' AND NEW.is_creator = 1; UPDATE index_counters SET value = value + 1 WHERE name = 'creators:needs_tier' AND NEW.needs_tier = 1; UPDATE index_counters SET value = value + 1 WHERE name = 'creators:assigned' AND NEW.tier_id IS NOT NULL; UPDATE index_counters SET value = value + 1 WHERE name = 'creators:no_tier' AND NEW.is_creator = 1 AND NEW.tier_id IS NULL; UPDATE index_counters SET value = value + 1 WHERE name = 'creators:profiles_no_tier' AND NEW.is_profile = 1 AND NEW.tier_id IS NULL; INSERT INTO index_counters (name, value) SELECT 'creators:tier:' || NEW.tier_id, 1 WHERE NEW.tier_id IS NOT NULL ON CONFLICT(name) DO UPDATE SET value = value + 1; END;
+CREATE TRIGGER creator_totals_counted_changed AFTER UPDATE OF is_profile, channels, videos, tier_id ON creator_totals WHEN (OLD.is_creator = 1) IS NOT (NEW.is_creator = 1) OR (OLD.needs_tier = 1) IS NOT (NEW.needs_tier = 1) OR OLD.tier_id IS NOT NEW.tier_id OR (OLD.is_profile = 1) IS NOT (NEW.is_profile = 1) BEGIN UPDATE index_counters SET value = value + (NEW.is_creator = 1) - (OLD.is_creator = 1) WHERE name = 'creators:all' AND (NEW.is_creator = 1) IS NOT (OLD.is_creator = 1); UPDATE index_counters SET value = value + (NEW.needs_tier = 1) - (OLD.needs_tier = 1) WHERE name = 'creators:needs_tier' AND (NEW.needs_tier = 1) IS NOT (OLD.needs_tier = 1); UPDATE index_counters SET value = value + (NEW.tier_id IS NOT NULL) - (OLD.tier_id IS NOT NULL) WHERE name = 'creators:assigned' AND (NEW.tier_id IS NOT NULL) IS NOT (OLD.tier_id IS NOT NULL); UPDATE index_counters SET value = value + (NEW.is_creator = 1 AND NEW.tier_id IS NULL) - (OLD.is_creator = 1 AND OLD.tier_id IS NULL) WHERE name = 'creators:no_tier' AND (NEW.is_creator = 1 AND NEW.tier_id IS NULL) IS NOT (OLD.is_creator = 1 AND OLD.tier_id IS NULL); UPDATE index_counters SET value = value + (NEW.is_profile = 1 AND NEW.tier_id IS NULL) - (OLD.is_profile = 1 AND OLD.tier_id IS NULL) WHERE name = 'creators:profiles_no_tier' AND (NEW.is_profile = 1 AND NEW.tier_id IS NULL) IS NOT (OLD.is_profile = 1 AND OLD.tier_id IS NULL); UPDATE index_counters SET value = value - 1 WHERE name = 'creators:tier:' || OLD.tier_id AND OLD.tier_id IS NOT NULL AND OLD.tier_id IS NOT NEW.tier_id; DELETE FROM index_counters WHERE name = 'creators:tier:' || OLD.tier_id AND OLD.tier_id IS NOT NULL AND OLD.tier_id IS NOT NEW.tier_id AND value <= 0; INSERT INTO index_counters (name, value) SELECT 'creators:tier:' || NEW.tier_id, 1 WHERE NEW.tier_id IS NOT NULL AND OLD.tier_id IS NOT NEW.tier_id ON CONFLICT(name) DO UPDATE SET value = value + 1; END;
+CREATE TRIGGER creator_totals_counted_removed AFTER DELETE ON creator_totals BEGIN UPDATE index_counters SET value = value - 1 WHERE name = 'creators:all' AND OLD.is_creator = 1; UPDATE index_counters SET value = value - 1 WHERE name = 'creators:needs_tier' AND OLD.needs_tier = 1; UPDATE index_counters SET value = value - 1 WHERE name = 'creators:assigned' AND OLD.tier_id IS NOT NULL; UPDATE index_counters SET value = value - 1 WHERE name = 'creators:no_tier' AND OLD.is_creator = 1 AND OLD.tier_id IS NULL; UPDATE index_counters SET value = value - 1 WHERE name = 'creators:profiles_no_tier' AND OLD.is_profile = 1 AND OLD.tier_id IS NULL; UPDATE index_counters SET value = value - 1 WHERE name = 'creators:tier:' || OLD.tier_id AND OLD.tier_id IS NOT NULL; DELETE FROM index_counters WHERE name = 'creators:tier:' || OLD.tier_id AND OLD.tier_id IS NOT NULL AND value <= 0; END;
+CREATE TRIGGER creator_totals_pruned_added AFTER INSERT ON creator_totals WHEN NEW.is_profile = 0 AND NEW.channels <= 0 AND NEW.videos <= 0 AND NEW.tier_id IS NULL AND NEW.last_hit_at IS NULL BEGIN DELETE FROM creator_totals WHERE user_id = NEW.user_id; END;
+CREATE TRIGGER creator_totals_pruned_changed AFTER UPDATE OF is_profile, channels, videos, tier_id, last_hit_at ON creator_totals WHEN NEW.is_profile = 0 AND NEW.channels <= 0 AND NEW.videos <= 0 AND NEW.tier_id IS NULL AND NEW.last_hit_at IS NULL BEGIN DELETE FROM creator_totals WHERE user_id = NEW.user_id; END;
+CREATE TRIGGER attention_duplicate_member_added AFTER INSERT ON duplicate_group_members BEGIN UPDATE content_ownership SET attention_ext = ((CASE WHEN EXISTS (SELECT 1 FROM caption_jobs j WHERE j.video_id = content_ownership.id AND j.status = 'failed' AND NOT EXISTS (SELECT 1 FROM caption_jobs k WHERE k.video_id = j.video_id AND k.kind = j.kind AND COALESCE(k.language, '') = COALESCE(j.language, '') AND k.created_at > j.created_at)) THEN 64 ELSE 0 END) | (CASE WHEN EXISTS (SELECT 1 FROM duplicate_group_members me JOIN duplicate_groups g ON g.id = me.group_id AND g.member_count >= 2 AND g.scope_key = 'studio:' || content_ownership.channel_id JOIN duplicate_group_members other ON other.group_id = g.id AND other.video_id <> me.video_id WHERE me.video_id = content_ownership.id AND NOT EXISTS (SELECT 1 FROM duplicate_pair_decisions d WHERE d.scope_key = g.scope_key AND d.dismissed_at IS NOT NULL AND ((d.left_id = me.video_id AND d.right_id = other.video_id) OR (d.left_id = other.video_id AND d.right_id = me.video_id)))) THEN 128 ELSE 0 END)) WHERE kind = 'video' AND id IN (SELECT video_id FROM duplicate_group_members WHERE group_id = NEW.group_id); END;
+CREATE TRIGGER attention_duplicate_member_removed AFTER DELETE ON duplicate_group_members BEGIN UPDATE content_ownership SET attention_ext = ((CASE WHEN EXISTS (SELECT 1 FROM caption_jobs j WHERE j.video_id = content_ownership.id AND j.status = 'failed' AND NOT EXISTS (SELECT 1 FROM caption_jobs k WHERE k.video_id = j.video_id AND k.kind = j.kind AND COALESCE(k.language, '') = COALESCE(j.language, '') AND k.created_at > j.created_at)) THEN 64 ELSE 0 END) | (CASE WHEN EXISTS (SELECT 1 FROM duplicate_group_members me JOIN duplicate_groups g ON g.id = me.group_id AND g.member_count >= 2 AND g.scope_key = 'studio:' || content_ownership.channel_id JOIN duplicate_group_members other ON other.group_id = g.id AND other.video_id <> me.video_id WHERE me.video_id = content_ownership.id AND NOT EXISTS (SELECT 1 FROM duplicate_pair_decisions d WHERE d.scope_key = g.scope_key AND d.dismissed_at IS NOT NULL AND ((d.left_id = me.video_id AND d.right_id = other.video_id) OR (d.left_id = other.video_id AND d.right_id = me.video_id)))) THEN 128 ELSE 0 END)) WHERE kind = 'video' AND (id = OLD.video_id OR id IN (SELECT video_id FROM duplicate_group_members WHERE group_id = OLD.group_id)); END;
+CREATE TRIGGER duplicate_members_added AFTER INSERT ON duplicate_group_members BEGIN UPDATE duplicate_groups SET member_count = member_count + 1 WHERE id = new.group_id; END;
+CREATE TRIGGER duplicate_members_deleted AFTER DELETE ON duplicate_group_members BEGIN UPDATE duplicate_groups SET member_count = member_count - 1 WHERE id = old.group_id; END;
+CREATE TRIGGER attention_duplicate_group_changed AFTER UPDATE OF member_count, scope_key ON duplicate_groups WHEN OLD.member_count IS NOT NEW.member_count OR OLD.scope_key IS NOT NEW.scope_key BEGIN UPDATE content_ownership SET attention_ext = ((CASE WHEN EXISTS (SELECT 1 FROM caption_jobs j WHERE j.video_id = content_ownership.id AND j.status = 'failed' AND NOT EXISTS (SELECT 1 FROM caption_jobs k WHERE k.video_id = j.video_id AND k.kind = j.kind AND COALESCE(k.language, '') = COALESCE(j.language, '') AND k.created_at > j.created_at)) THEN 64 ELSE 0 END) | (CASE WHEN EXISTS (SELECT 1 FROM duplicate_group_members me JOIN duplicate_groups g ON g.id = me.group_id AND g.member_count >= 2 AND g.scope_key = 'studio:' || content_ownership.channel_id JOIN duplicate_group_members other ON other.group_id = g.id AND other.video_id <> me.video_id WHERE me.video_id = content_ownership.id AND NOT EXISTS (SELECT 1 FROM duplicate_pair_decisions d WHERE d.scope_key = g.scope_key AND d.dismissed_at IS NOT NULL AND ((d.left_id = me.video_id AND d.right_id = other.video_id) OR (d.left_id = other.video_id AND d.right_id = me.video_id)))) THEN 128 ELSE 0 END)) WHERE kind = 'video' AND id IN (SELECT video_id FROM duplicate_group_members WHERE group_id = NEW.id); END;
+CREATE TRIGGER attention_duplicate_decision_added AFTER INSERT ON duplicate_pair_decisions BEGIN UPDATE content_ownership SET attention_ext = ((CASE WHEN EXISTS (SELECT 1 FROM caption_jobs j WHERE j.video_id = content_ownership.id AND j.status = 'failed' AND NOT EXISTS (SELECT 1 FROM caption_jobs k WHERE k.video_id = j.video_id AND k.kind = j.kind AND COALESCE(k.language, '') = COALESCE(j.language, '') AND k.created_at > j.created_at)) THEN 64 ELSE 0 END) | (CASE WHEN EXISTS (SELECT 1 FROM duplicate_group_members me JOIN duplicate_groups g ON g.id = me.group_id AND g.member_count >= 2 AND g.scope_key = 'studio:' || content_ownership.channel_id JOIN duplicate_group_members other ON other.group_id = g.id AND other.video_id <> me.video_id WHERE me.video_id = content_ownership.id AND NOT EXISTS (SELECT 1 FROM duplicate_pair_decisions d WHERE d.scope_key = g.scope_key AND d.dismissed_at IS NOT NULL AND ((d.left_id = me.video_id AND d.right_id = other.video_id) OR (d.left_id = other.video_id AND d.right_id = me.video_id)))) THEN 128 ELSE 0 END)) WHERE kind = 'video' AND id IN (NEW.left_id, NEW.right_id); END;
+CREATE TRIGGER attention_duplicate_decision_changed AFTER UPDATE OF dismissed_at ON duplicate_pair_decisions BEGIN UPDATE content_ownership SET attention_ext = ((CASE WHEN EXISTS (SELECT 1 FROM caption_jobs j WHERE j.video_id = content_ownership.id AND j.status = 'failed' AND NOT EXISTS (SELECT 1 FROM caption_jobs k WHERE k.video_id = j.video_id AND k.kind = j.kind AND COALESCE(k.language, '') = COALESCE(j.language, '') AND k.created_at > j.created_at)) THEN 64 ELSE 0 END) | (CASE WHEN EXISTS (SELECT 1 FROM duplicate_group_members me JOIN duplicate_groups g ON g.id = me.group_id AND g.member_count >= 2 AND g.scope_key = 'studio:' || content_ownership.channel_id JOIN duplicate_group_members other ON other.group_id = g.id AND other.video_id <> me.video_id WHERE me.video_id = content_ownership.id AND NOT EXISTS (SELECT 1 FROM duplicate_pair_decisions d WHERE d.scope_key = g.scope_key AND d.dismissed_at IS NOT NULL AND ((d.left_id = me.video_id AND d.right_id = other.video_id) OR (d.left_id = other.video_id AND d.right_id = me.video_id)))) THEN 128 ELSE 0 END)) WHERE kind = 'video' AND id IN (NEW.left_id, NEW.right_id); END;
+CREATE TRIGGER attention_duplicate_decision_removed AFTER DELETE ON duplicate_pair_decisions BEGIN UPDATE content_ownership SET attention_ext = ((CASE WHEN EXISTS (SELECT 1 FROM caption_jobs j WHERE j.video_id = content_ownership.id AND j.status = 'failed' AND NOT EXISTS (SELECT 1 FROM caption_jobs k WHERE k.video_id = j.video_id AND k.kind = j.kind AND COALESCE(k.language, '') = COALESCE(j.language, '') AND k.created_at > j.created_at)) THEN 64 ELSE 0 END) | (CASE WHEN EXISTS (SELECT 1 FROM duplicate_group_members me JOIN duplicate_groups g ON g.id = me.group_id AND g.member_count >= 2 AND g.scope_key = 'studio:' || content_ownership.channel_id JOIN duplicate_group_members other ON other.group_id = g.id AND other.video_id <> me.video_id WHERE me.video_id = content_ownership.id AND NOT EXISTS (SELECT 1 FROM duplicate_pair_decisions d WHERE d.scope_key = g.scope_key AND d.dismissed_at IS NOT NULL AND ((d.left_id = me.video_id AND d.right_id = other.video_id) OR (d.left_id = other.video_id AND d.right_id = me.video_id)))) THEN 128 ELSE 0 END)) WHERE kind = 'video' AND id IN (OLD.left_id, OLD.right_id); END;
+CREATE TRIGGER job_outbox_index_repair_added AFTER INSERT ON index_repairs BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('index_repair', NEW.entity || ':' || NEW.id, 'u', json_object('entity', NEW.entity, 'object_id', NEW.id, 'status', NEW.status, 'attempts', NEW.attempts, 'reason', NEW.reason, 'last_error', substr(NEW.last_error, 1, 200), 'next_attempt_at', NEW.next_attempt_at, 'created_at', NEW.created_at, 'updated_at', NEW.updated_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_index_repair_changed AFTER UPDATE ON index_repairs WHEN OLD.status IS NOT NEW.status OR OLD.attempts IS NOT NEW.attempts BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('index_repair', NEW.entity || ':' || NEW.id, 'u', json_object('entity', NEW.entity, 'object_id', NEW.id, 'status', NEW.status, 'attempts', NEW.attempts, 'reason', NEW.reason, 'last_error', substr(NEW.last_error, 1, 200), 'next_attempt_at', NEW.next_attempt_at, 'created_at', NEW.created_at, 'updated_at', NEW.updated_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_index_repair_removed AFTER DELETE ON index_repairs BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('index_repair', OLD.entity || ':' || OLD.id, 'd', NULL, CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_backfill_added AFTER INSERT ON media_backfill_runs BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('backfill', NEW.id, 'u', json_object('status', NEW.status, 'stop_reason', substr(NEW.stop_reason, 1, 200), 'started_at', NEW.started_at, 'created_at', NEW.created_at, 'updated_at', NEW.updated_at, 'finished_at', NEW.finished_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_backfill_changed AFTER UPDATE ON media_backfill_runs WHEN OLD.status IS NOT NEW.status BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('backfill', NEW.id, 'u', json_object('status', NEW.status, 'stop_reason', substr(NEW.stop_reason, 1, 200), 'started_at', NEW.started_at, 'created_at', NEW.created_at, 'updated_at', NEW.updated_at, 'finished_at', NEW.finished_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_removal_added AFTER INSERT ON media_bunny_removals BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('removal', NEW.video_id, 'u', json_object('status', NEW.status, 'attempts', NEW.attempts, 'error', substr(NEW.error, 1, 200), 'channel_id', (SELECT channel_id FROM content_ownership WHERE kind = 'video' AND id = NEW.video_id), 'scheduled_at', NEW.scheduled_at, 'delete_after', NEW.delete_after, 'removed_at', NEW.removed_at, 'updated_at', NEW.updated_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_removal_changed AFTER UPDATE ON media_bunny_removals WHEN OLD.status IS NOT NEW.status OR OLD.attempts IS NOT NEW.attempts BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('removal', NEW.video_id, 'u', json_object('status', NEW.status, 'attempts', NEW.attempts, 'error', substr(NEW.error, 1, 200), 'channel_id', (SELECT channel_id FROM content_ownership WHERE kind = 'video' AND id = NEW.video_id), 'scheduled_at', NEW.scheduled_at, 'delete_after', NEW.delete_after, 'removed_at', NEW.removed_at, 'updated_at', NEW.updated_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_removal_removed AFTER DELETE ON media_bunny_removals BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('removal', OLD.video_id, 'd', NULL, CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_transcode_added AFTER INSERT ON media_jobs BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('transcode', NEW.video_id, 'u', json_object('job_id', NEW.job_id, 'status', NEW.status, 'attempts', NEW.attempts, 'error', substr(NEW.error, 1, 200), 'channel_id', (SELECT channel_id FROM content_ownership WHERE kind = 'video' AND id = NEW.video_id), 'queued_at', NEW.queued_at, 'started_at', NEW.started_at, 'ready_at', NEW.ready_at, 'failed_at', NEW.failed_at, 'container_seconds', NEW.container_seconds, 'updated_at', NEW.updated_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_transcode_changed AFTER UPDATE ON media_jobs WHEN OLD.status IS NOT NEW.status OR OLD.job_id IS NOT NEW.job_id OR OLD.attempts IS NOT NEW.attempts BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('transcode', NEW.video_id, 'u', json_object('job_id', NEW.job_id, 'status', NEW.status, 'attempts', NEW.attempts, 'error', substr(NEW.error, 1, 200), 'channel_id', (SELECT channel_id FROM content_ownership WHERE kind = 'video' AND id = NEW.video_id), 'queued_at', NEW.queued_at, 'started_at', NEW.started_at, 'ready_at', NEW.ready_at, 'failed_at', NEW.failed_at, 'container_seconds', NEW.container_seconds, 'updated_at', NEW.updated_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_transcode_removed AFTER DELETE ON media_jobs BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('transcode', OLD.video_id, 'd', NULL, CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER index_counters_videos_added AFTER INSERT ON search_videos WHEN NEW.visible = 1 BEGIN UPDATE index_counters SET value = value + 1 WHERE name = 'search_videos:visible' AND NEW.rowid <= upto; END;
+CREATE TRIGGER index_counters_videos_changed AFTER UPDATE OF visible ON search_videos WHEN (OLD.visible = 1) IS NOT (NEW.visible = 1) BEGIN UPDATE index_counters SET value = value + (CASE WHEN NEW.visible = 1 THEN 1 ELSE -1 END) WHERE name = 'search_videos:visible' AND NEW.rowid <= upto; END;
+CREATE TRIGGER index_counters_videos_removed AFTER DELETE ON search_videos WHEN OLD.visible = 1 BEGIN UPDATE index_counters SET value = value - 1 WHERE name = 'search_videos:visible' AND OLD.rowid <= upto; END;
+CREATE TRIGGER indexnow_video_added AFTER INSERT ON search_videos WHEN NEW.visible = 1 BEGIN INSERT INTO indexnow_pending (video_id, is_short, queued_at) VALUES (NEW.id, NEW.is_short, julianday('now')) ON CONFLICT(video_id) DO UPDATE SET is_short = max(indexnow_pending.is_short, excluded.is_short), queued_at = excluded.queued_at; END;
+CREATE TRIGGER indexnow_video_changed AFTER UPDATE OF content_hash, visible, is_short ON search_videos WHEN OLD.content_hash IS NOT NEW.content_hash OR OLD.visible IS NOT NEW.visible OR OLD.is_short IS NOT NEW.is_short BEGIN INSERT INTO indexnow_pending (video_id, is_short, queued_at) VALUES (NEW.id, max(OLD.is_short, NEW.is_short), julianday('now')) ON CONFLICT(video_id) DO UPDATE SET is_short = max(indexnow_pending.is_short, excluded.is_short), queued_at = excluded.queued_at; END;
+CREATE TRIGGER indexnow_video_removed AFTER DELETE ON search_videos WHEN OLD.visible = 1 BEGIN INSERT INTO indexnow_pending (video_id, is_short, queued_at) VALUES (OLD.id, OLD.is_short, julianday('now')) ON CONFLICT(video_id) DO UPDATE SET is_short = max(indexnow_pending.is_short, excluded.is_short), queued_at = excluded.queued_at; END;
+CREATE TRIGGER job_outbox_short_extract_added AFTER INSERT ON short_extractions BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('short_extract', NEW.id, 'u', json_object('source_video_id', NEW.source_video_id, 'target_video_id', NEW.target_video_id, 'channel_id', NEW.channel_id, 'status', NEW.status, 'progress', NEW.progress, 'run_id', NEW.run_id, 'error', substr(NEW.error, 1, 200), 'created_at', NEW.created_at, 'updated_at', NEW.updated_at, 'finished_at', NEW.finished_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_short_extract_changed AFTER UPDATE ON short_extractions WHEN OLD.status IS NOT NEW.status OR OLD.run_id IS NOT NEW.run_id OR OLD.progress / 10 IS NOT NEW.progress / 10 BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('short_extract', NEW.id, 'u', json_object('source_video_id', NEW.source_video_id, 'target_video_id', NEW.target_video_id, 'channel_id', NEW.channel_id, 'status', NEW.status, 'progress', NEW.progress, 'run_id', NEW.run_id, 'error', substr(NEW.error, 1, 200), 'created_at', NEW.created_at, 'updated_at', NEW.updated_at, 'finished_at', NEW.finished_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_short_extract_removed AFTER DELETE ON short_extractions BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('short_extract', OLD.id, 'd', NULL, CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_short_run_added AFTER INSERT ON short_suggestion_runs BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('short_run', NEW.id, 'u', json_object('video_id', NEW.video_id, 'channel_id', NEW.channel_id, 'status', NEW.status, 'round', NEW.round, 'attempt', NEW.attempt, 'error', substr(NEW.error, 1, 200), 'neurons_used', NEW.neurons_used, 'created_at', NEW.created_at, 'updated_at', NEW.updated_at, 'completed_at', NEW.completed_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_short_run_changed AFTER UPDATE ON short_suggestion_runs WHEN OLD.status IS NOT NEW.status OR OLD.round IS NOT NEW.round OR OLD.attempt IS NOT NEW.attempt BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('short_run', NEW.id, 'u', json_object('video_id', NEW.video_id, 'channel_id', NEW.channel_id, 'status', NEW.status, 'round', NEW.round, 'attempt', NEW.attempt, 'error', substr(NEW.error, 1, 200), 'neurons_used', NEW.neurons_used, 'created_at', NEW.created_at, 'updated_at', NEW.updated_at, 'completed_at', NEW.completed_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_short_run_removed AFTER DELETE ON short_suggestion_runs BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('short_run', OLD.id, 'd', NULL, CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_social_post_added AFTER INSERT ON social_deliveries BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('social_post', NEW.id, 'u', json_object('channel_id', NEW.channel_id, 'event', NEW.event, 'entity_id', NEW.entity_id, 'status', NEW.status, 'attempts', NEW.attempts, 'last_error', substr(NEW.last_error, 1, 200), 'cost_micros', NEW.cost_micros, 'created_at', NEW.created_at, 'updated_at', NEW.updated_at, 'sent_at', NEW.sent_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_social_post_changed AFTER UPDATE ON social_deliveries WHEN OLD.status IS NOT NEW.status OR OLD.attempts IS NOT NEW.attempts BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('social_post', NEW.id, 'u', json_object('channel_id', NEW.channel_id, 'event', NEW.event, 'entity_id', NEW.entity_id, 'status', NEW.status, 'attempts', NEW.attempts, 'last_error', substr(NEW.last_error, 1, 200), 'cost_micros', NEW.cost_micros, 'created_at', NEW.created_at, 'updated_at', NEW.updated_at, 'sent_at', NEW.sent_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_social_post_removed AFTER DELETE ON social_deliveries BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('social_post', OLD.id, 'd', NULL, CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_social_webhook_added AFTER INSERT ON social_webhook_deliveries BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('social_webhook', NEW.id, 'u', json_object('channel_id', NEW.channel_id, 'event', NEW.event, 'entity_id', NEW.entity_id, 'status', NEW.status, 'attempts', NEW.attempts, 'last_error', substr(NEW.last_error, 1, 200), 'created_at', NEW.created_at, 'updated_at', NEW.updated_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_social_webhook_changed AFTER UPDATE ON social_webhook_deliveries WHEN OLD.status IS NOT NEW.status OR OLD.attempts IS NOT NEW.attempts BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('social_webhook', NEW.id, 'u', json_object('channel_id', NEW.channel_id, 'event', NEW.event, 'entity_id', NEW.entity_id, 'status', NEW.status, 'attempts', NEW.attempts, 'last_error', substr(NEW.last_error, 1, 200), 'created_at', NEW.created_at, 'updated_at', NEW.updated_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_social_webhook_removed AFTER DELETE ON social_webhook_deliveries BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('social_webhook', OLD.id, 'd', NULL, CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER support_fee_schedules_no_delete BEFORE DELETE ON support_fee_schedules BEGIN SELECT RAISE(ABORT, 'support_fee_schedules is append-only'); END;
+CREATE TRIGGER support_fee_schedules_no_update BEFORE UPDATE ON support_fee_schedules BEGIN SELECT RAISE(ABORT, 'support_fee_schedules is append-only'); END;
+CREATE TRIGGER support_ledger_no_delete BEFORE DELETE ON support_ledger BEGIN SELECT RAISE(ABORT, 'support_ledger is append-only'); END;
+CREATE TRIGGER support_ledger_no_update BEFORE UPDATE ON support_ledger BEGIN SELECT RAISE(ABORT, 'support_ledger is append-only'); END;
+CREATE TRIGGER support_ledger_entries_no_delete BEFORE DELETE ON support_ledger_entries BEGIN SELECT RAISE(ABORT, 'support_ledger_entries is append-only'); END;
+CREATE TRIGGER support_ledger_entries_no_update BEFORE UPDATE ON support_ledger_entries BEGIN SELECT RAISE(ABORT, 'support_ledger_entries is append-only'); END;
+CREATE TRIGGER creator_totals_limit_hit AFTER INSERT ON upload_limit_hits BEGIN INSERT INTO creator_totals (user_id, last_hit_at, sort_name) VALUES (NEW.user_id, NEW.hit_at, lower(NEW.user_id)) ON CONFLICT(user_id) DO UPDATE SET last_hit_at = excluded.last_hit_at WHERE creator_totals.last_hit_at IS NULL OR excluded.last_hit_at > creator_totals.last_hit_at; END;
+CREATE TRIGGER creator_totals_limit_hit_removed AFTER DELETE ON upload_limit_hits BEGIN UPDATE creator_totals SET last_hit_at = (SELECT MAX(hit_at) FROM upload_limit_hits WHERE user_id = OLD.user_id) WHERE user_id = OLD.user_id AND last_hit_at = OLD.hit_at AND last_hit_at IS NOT (SELECT MAX(hit_at) FROM upload_limit_hits WHERE user_id = OLD.user_id); END;
+CREATE TRIGGER job_outbox_pull_added AFTER INSERT ON video_pull_jobs BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('pull', NEW.video_id, 'u', json_object('channel_id', NEW.channel_id, 'status', NEW.status, 'attempts', NEW.attempts, 'error_code', NEW.error_code, 'stored', NEW.stored, 'bytes', NEW.bytes, 'created_at', NEW.created_at, 'updated_at', NEW.updated_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_pull_changed AFTER UPDATE ON video_pull_jobs WHEN OLD.status IS NOT NEW.status OR OLD.attempts IS NOT NEW.attempts OR (NEW.bytes > 0 AND OLD.stored * 10 / NEW.bytes IS NOT NEW.stored * 10 / NEW.bytes) BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('pull', NEW.video_id, 'u', json_object('channel_id', NEW.channel_id, 'status', NEW.status, 'attempts', NEW.attempts, 'error_code', NEW.error_code, 'stored', NEW.stored, 'bytes', NEW.bytes, 'created_at', NEW.created_at, 'updated_at', NEW.updated_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_pull_removed AFTER DELETE ON video_pull_jobs BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('pull', OLD.video_id, 'd', NULL, CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER workflow_note_erase AFTER INSERT ON workflow_note_erasures BEGIN UPDATE workflow_steps SET note = 'Removed' WHERE actor = NEW.actor AND note IS NOT NULL AND note <> 'Removed'; UPDATE workflow_requests SET reason = 'Removed' WHERE proposed_by = NEW.actor AND reason <> 'Removed'; DELETE FROM workflow_note_erasures WHERE actor = NEW.actor; END;
+CREATE TRIGGER workflow_requests_guard_delete BEFORE DELETE ON workflow_requests WHEN NOT EXISTS (SELECT 1 FROM workflow_retention_purges WHERE request_id = OLD.id) BEGIN SELECT RAISE(ABORT, 'workflow_requests can only be deleted by retention'); END;
+CREATE TRIGGER workflow_retention_purge AFTER INSERT ON workflow_retention_purges BEGIN SELECT RAISE(ABORT, 'workflow request is ineligible for retention purge') WHERE NOT EXISTS (SELECT 1 FROM workflow_retention_candidates WHERE id = NEW.request_id); DELETE FROM workflow_steps WHERE request_id = NEW.request_id; DELETE FROM workflow_inbox WHERE request_id = NEW.request_id; DELETE FROM workflow_requests WHERE id = NEW.request_id; DELETE FROM workflow_retention_purges WHERE request_id = NEW.request_id; END;
+CREATE TRIGGER workflow_rules_no_delete BEFORE DELETE ON workflow_rules BEGIN SELECT RAISE(ABORT, 'workflow_rules is append-only'); END;
+CREATE TRIGGER workflow_rules_no_update BEFORE UPDATE ON workflow_rules BEGIN SELECT RAISE(ABORT, 'workflow_rules is append-only'); END;
+CREATE TRIGGER workflow_steps_guard_insert BEFORE INSERT ON workflow_steps BEGIN SELECT RAISE(ABORT, 'unknown workflow request') WHERE NOT EXISTS (SELECT 1 FROM workflow_requests WHERE id = NEW.request_id); SELECT RAISE(ABORT, 'workflow_steps is append-only') WHERE EXISTS (SELECT 1 FROM workflow_steps WHERE request_id = NEW.request_id AND seq = NEW.seq) OR (NEW.kind = 'approve' AND EXISTS (SELECT 1 FROM workflow_steps WHERE request_id = NEW.request_id AND actor = NEW.actor AND kind = 'approve')); END;
+CREATE TRIGGER workflow_steps_no_delete BEFORE DELETE ON workflow_steps WHEN NOT EXISTS (SELECT 1 FROM workflow_retention_purges WHERE request_id = OLD.request_id) BEGIN SELECT RAISE(ABORT, 'workflow_steps is append-only'); END;
+CREATE TRIGGER workflow_steps_no_update BEFORE UPDATE ON workflow_steps WHEN NOT (EXISTS (SELECT 1 FROM workflow_note_erasures WHERE actor = OLD.actor) AND OLD.note IS NOT NULL AND NEW.note IS 'Removed' AND NEW.request_id IS OLD.request_id AND NEW.seq IS OLD.seq AND NEW.actor IS OLD.actor AND NEW.kind IS OLD.kind AND NEW.step_up IS OLD.step_up AND NEW.origin IS OLD.origin AND NEW.at IS OLD.at) BEGIN SELECT RAISE(ABORT, 'workflow_steps is append-only'); END;
+CREATE TRIGGER job_outbox_youtube_added AFTER INSERT ON yt_imports BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('youtube', NEW.id, 'u', json_object('channel_id', NEW.channel_id, 'status', NEW.status, 'error', substr(NEW.error, 1, 200), 'created_at', NEW.created_at, 'updated_at', NEW.updated_at, 'finished_at', NEW.finished_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_youtube_changed AFTER UPDATE ON yt_imports WHEN OLD.status IS NOT NEW.status BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('youtube', NEW.id, 'u', json_object('channel_id', NEW.channel_id, 'status', NEW.status, 'error', substr(NEW.error, 1, 200), 'created_at', NEW.created_at, 'updated_at', NEW.updated_at, 'finished_at', NEW.finished_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_youtube_removed AFTER DELETE ON yt_imports BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('youtube', OLD.id, 'd', NULL, CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;

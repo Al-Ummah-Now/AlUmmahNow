@@ -1,0 +1,119 @@
+// Stand in for the Worker's outbound handlers. The job server, its loopback
+// original reader, FFmpeg and FFprobe all run as they do in the container.
+import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
+import { createReadStream, existsSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import process from 'node:process';
+import { Readable } from 'node:stream';
+import { URL } from 'node:url';
+
+const { Response } = globalThis;
+
+const source = process.env.TEST_SOURCE;
+const size = statSync(source).size;
+const fetchLoopback = globalThis.fetch;
+let uploadedBytes = 0;
+let remoteReads = 0;
+let localDownloads = 0;
+/** Keys the job PUT (media.internal), and the staged files it read (TEST_STAGING: a folder standing in for staging.internal) */
+const uploadedKeys = [];
+const stagedReads = [];
+const masters = {};
+/** Multipart uploads (TRANSCODER_MULTIPART_ABOVE): keys completed in parts, parts sent, uploads aborted */
+const multipart = { completed: [], parts: 0, aborted: 0, open: new Map() };
+let nextUpload = 0;
+
+globalThis.fetch = async (input, init) => {
+	const url = new URL(input);
+	switch (url.hostname) {
+		case 'source.internal': {
+			if (process.env.TEST_MISSING_ORIGINAL === '1') return new Response('source_missing', { status: 404 });
+			const range = /^bytes=(\d+)-(\d+)$/.exec(init.headers.range);
+			assert.ok(range);
+			const start = Number(range[1]);
+			const end = Math.min(Number(range[2]), size - 1);
+			if (url.pathname === '/original') {
+				assert.equal(init.headers['x-original-upload'], 'kept-source');
+				remoteReads++;
+				const shaChunks = Math.ceil(size / (64 * 1024 ** 2));
+				if (process.env.TEST_FAIL_ORIGINAL_AFTER_SHA === '1' && remoteReads > shaChunks) {
+					return new Response('original_unavailable', { status: 503 });
+				}
+			} else {
+				assert.equal(url.pathname, '/src');
+				if (end !== 0) localDownloads++;
+			}
+			const stream = createReadStream(source, { start, end, signal: init.signal, highWaterMark: 1024 ** 2 });
+			return new Response(Readable.toWeb(stream), {
+				status: 206,
+				headers: {
+					'content-range': `bytes ${start}-${end}/${size}`,
+					'x-media-source': 'original',
+					'x-original-upload': 'kept-source',
+				},
+			});
+		}
+		case 'media.internal': {
+			if (url.searchParams.has('uploads') || url.searchParams.has('uploadId')) {
+				const key = decodeURIComponent(url.pathname.slice(1));
+				const id = url.searchParams.get('uploadId');
+				if (init.method === 'POST' && url.searchParams.has('uploads')) {
+					const uploadId = `u${++nextUpload}`;
+					multipart.open.set(uploadId, { key, parts: new Map() });
+					return Response.json({ uploadId });
+				}
+				const upload = multipart.open.get(id);
+				if (init.method === 'DELETE') {
+					multipart.open.delete(id);
+					multipart.aborted++;
+					return new Response(null, { status: 204 });
+				}
+				assert.ok(upload && upload.key === key, 'a known upload of this key');
+				if (init.method === 'PUT') {
+					const n = Number(url.searchParams.get('partNumber'));
+					const body = Buffer.from(await new Response(init.body).arrayBuffer());
+					assert.equal(body.length, Number(init.headers['content-length']));
+					if (String(n) === process.env.TEST_MULTIPART_FAIL_PART) return new Response('storage_busy', { status: 503 });
+					multipart.parts++;
+					upload.parts.set(n, body);
+					return Response.json({ partNumber: n, etag: `e${n}` });
+				}
+				const { parts, size } = JSON.parse(init.body);
+				const joined = Buffer.concat(parts.map((p) => upload.parts.get(p.partNumber)));
+				assert.equal(joined.length, size);
+				multipart.open.delete(id);
+				multipart.completed.push(key);
+				uploadedBytes += size;
+				uploadedKeys.push(key);
+				return Response.json({ size }, { status: 201 });
+			}
+			assert.equal(init.method, 'PUT');
+			const body = await new Response(init.body).arrayBuffer();
+			uploadedBytes += body.byteLength;
+			const key = decodeURIComponent(url.pathname.slice(1));
+			uploadedKeys.push(key);
+			if (key.endsWith('.m3u8')) masters[key] = Buffer.from(body).toString('utf8');
+			return new Response(null, { status: 201 });
+		}
+		case 'staging.internal': {
+			const rel = decodeURIComponent(url.pathname.slice(1));
+			const file = process.env.TEST_STAGING ? join(process.env.TEST_STAGING, rel) : '';
+			stagedReads.push(rel);
+			// A staged file the Worker fails to serve (the CPU limit of #2547): 503 every time
+			if (rel === process.env.TEST_STAGING_FAIL) return new Response('Worker exceeded CPU time limit.', { status: 503 });
+			if (!file || !existsSync(file)) return new Response('missing', { status: 404 });
+			return new Response(Readable.toWeb(createReadStream(file)), { headers: { 'content-length': String(statSync(file).size) } });
+		}
+		case 'control.internal': {
+			const event = JSON.parse(init.body);
+			if (event.type === 'ready' || event.type === 'failed') {
+				process.send({ event, uploadedBytes, remoteReads, localDownloads, uploadedKeys, stagedReads, playlists: masters, multipart: { completed: multipart.completed, parts: multipart.parts, aborted: multipart.aborted, open: multipart.open.size } });
+			}
+			return new Response(null, { status: 204 });
+		}
+		default:
+			assert.equal(url.hostname, '127.0.0.1');
+			return fetchLoopback(input, init);
+	}
+};

@@ -11,31 +11,17 @@ import type {
   ModerationCategoryPolicy,
   D1Database,
 } from '@al-ummah/shared-types';
-import { AI_HIDEABLE_CATEGORIES } from '@al-ummah/shared-types';
+import { AI_HIDEABLE_CATEGORIES, DEFAULT_LIVE_CHAT_SHARE, DEFAULT_MODERATION_POLICIES, DEFAULT_MODERATION_DAILY_NEURON_CAP, storedNeuronCap } from '@al-ummah/shared-types';
 
 export const PROMPT_VERSION = 'mod-v1';
-export const DEFAULT_DAILY_NEURON_CAP = 10_000;
+/** Until an admin saves a cap (#1427: one source, no deploy-time copy). */
+export const DEFAULT_DAILY_NEURON_CAP = DEFAULT_MODERATION_DAILY_NEURON_CAP;
 
-const flag = (threshold: number): ModerationCategoryPolicy => ({ mode: 'shadow', threshold, action: 'flag', enabled: true });
-
-/** Seed policies (plan §3). Everything starts in shadow mode. */
-export const DEFAULT_POLICIES: Record<ModerationCategory, ModerationCategoryPolicy> = {
-  S1: flag(0.5), S2: flag(0.5), S3: flag(0.5), S4: flag(0.5), S5: flag(0.5), S6: flag(0.5), S7: flag(0.5),
-  S8: flag(0.5), S9: flag(0.5), S10: flag(0.5), S11: flag(0.5), S12: flag(0.5), S13: flag(0.5), S14: flag(0.5),
-  spam: { mode: 'shadow', threshold: 0.9, action: 'hide', enabled: true },
-  charity_scam: { mode: 'shadow', threshold: 0.9, action: 'hide', enabled: true },
-  sectarian_hate: flag(0.7),
-  violent_extremism: flag(0.7),
-  harassment: flag(0.7),
-  impersonation: flag(0.7),
-  sexual: flag(0.7),
-  misinfo_health: flag(0.8),
-  religious_authenticity: { mode: 'shadow', threshold: 0.8, action: 'flag', enabled: false },
-};
+/** Seed policies (plan §3, shared with the admin settings page). Everything starts in shadow mode. */
+export const DEFAULT_POLICIES: Record<ModerationCategory, ModerationCategoryPolicy> = DEFAULT_MODERATION_POLICIES;
 
 export interface ModerationEnv {
   AI_MODERATION_ENABLED?: string | undefined;
-  AI_MODERATION_DAILY_NEURON_CAP?: string | undefined;
   REPORTS_DB: D1Database;
 }
 
@@ -66,10 +52,7 @@ export async function loadConfig(env: ModerationEnv): Promise<AiModerationConfig
   const envOn = env.AI_MODERATION_ENABLED !== 'false';
   const remoteOn = parseJson<boolean>(map.get('enabled')) === true;
 
-  const envCap = Number(env.AI_MODERATION_DAILY_NEURON_CAP);
-  const remoteCap = parseJson<number>(map.get('daily_neuron_cap'));
-  const dailyNeuronCap =
-    typeof remoteCap === 'number' && remoteCap >= 0 ? remoteCap : Number.isFinite(envCap) && envCap >= 0 && env.AI_MODERATION_DAILY_NEURON_CAP ? envCap : DEFAULT_DAILY_NEURON_CAP;
+  const dailyNeuronCap = storedNeuronCap(parseJson<number>(map.get('daily_neuron_cap'))) ?? DEFAULT_DAILY_NEURON_CAP;
 
   const overrides = parseJson<Record<string, Partial<ModerationCategoryPolicy>>>(map.get('policies')) ?? {};
   const policies = { ...DEFAULT_POLICIES };
@@ -79,9 +62,13 @@ export async function loadConfig(env: ModerationEnv): Promise<AiModerationConfig
     policies[category as ModerationCategory] = sanitizePolicy(category, policy, base);
   }
 
+  const remoteShare = parseJson<number>(map.get('live_chat_share'));
+  const liveChatShare = typeof remoteShare === 'number' && remoteShare >= 0 && remoteShare <= 1 ? remoteShare : DEFAULT_LIVE_CHAT_SHARE;
+
   return {
     enabled: envOn && remoteOn,
     dailyNeuronCap,
+    liveChatShare,
     extensionsEnabled: parseJson<boolean>(map.get('extensions_enabled')) === true,
     policies,
   };

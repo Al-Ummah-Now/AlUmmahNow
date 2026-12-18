@@ -10,11 +10,11 @@ that product/legal should confirm.
 |---|---|---|
 | AlUmmahNowAuth (separate service) | Sign-in account: email, password hash, sessions, multi-account links | Auth service. Not part of this repo. Managed at the account app (`profile.auth.<env>.alummahnow.net`) |
 | api-videos (R2) | Profiles, channels, videos, comments, reactions, subscriptions, watch history, community content, playlists, templates, reports | This repo |
-| processor (R2 + D1) | Raw event archive (`al-ummah-now-messages`), aggregated rollups, D1 moderation reports | This repo |
-| websocket-server (KV) | Presence `presence:{userId}` (TTL 5 min) | This repo |
+| processor (R2 + D1) | Pseudonymised event archive (`al-ummah-now-messages`, §3), aggregated rollups, D1 moderation reports, archive pseudonym secrets (`archive_subjects`) | This repo |
+| websocket-server (Durable Object, memory only) | Presence: the open sockets of a signed-in user; gone when the socket closes | This repo |
 | Browser (web app) | Preferences, consent cookie, encrypted on-device watch progress | This repo |
 | Bunny.net | Video files, thumbnails, avatars, community images | Processor (sub-processor) |
-| Cloudflare | Hosting, Workers logs | Processor (sub-processor) |
+| Cloudflare | Hosting, Workers logs, Turnstile bot checks (§3) | Processor (sub-processor) |
 
 ## 2. Server-side data inventory (api-videos R2)
 
@@ -25,10 +25,18 @@ that product/legal should confirm.
 | `channel_sections/{channelId}/...`, `channel_tabs/channel-tabs/{channelId}` | Channel layout | Contract (b) | With the channel |
 | `videos/{videoId}` | Owner `userId`; embedded `comments[]`, `likes[]`, `dislikes[]` with user ids and comment text | Contract (b) | Until erasure / video deletion |
 | `watch_history/{userId}:{videoId}` | What a user watched, when, how far | Contract (b): history and resume feature, user-controlled (clear/remove in Watch History) | **18 months after last watched** (enforced daily) |
+| `admin-backups`: `profile-emails/` (admin check of profile emails, lib/admin/profile-email-reports.ts) | Email stored on a profile or channel and the account's, by user id; super admins only | Legitimate interest (f): correct account data | **30 days** (enforced daily); deleted with the account |
+| `admin-backups`: `legacy-restore/{jobId}/{userId}/{etag}.json` (pointer index `legacy-restore/by-user/{userId}/...`, `lib/admin/legacy-restore.ts`) | Pre-change copy of a profile written before the legacy profile restore job fills empty fields | Legitimate interest (f): safe rollback of admin data repairs | Deleted with the account (**Decision needed:** confirm bucket lifecycle expiry) |
 | `community_posts/posts/...`, `comments/...`, `likes/{postId}/{userId}.json`, `votes/{postId}/{userId}.json`, `comment-likes/...` | Posts, comments, likes, poll votes | Contract (b) | Until erasure / content deletion |
 | `playlists/{playlistId}` | Owner `userId` | Contract (b) | Until erasure |
 | `upload-defaults/{userId}/...` | Upload templates | Contract (b) | Until erasure |
-| `reports/report:{entityId}:{reportId}:{reporterId}` | Who reported what | Legitimate interest (f): platform safety and moderation history | Kept; reporter identity removed on erasure |
+| `media-private/studio/{userId}/...` | Studio brand kit and shared assets (institution mode) | Contract (b) | Until erasure |
+| `media-private/staging/{videoId}/...` | Renditions pre-encoded in desktop Studio, until the transcode verifies them | Contract (b) | Deleted when the transcode ends; unused after 48 h |
+| `subtitles/{videoId}/on-device/{lang}.json` | A transcript made on the creator's computer, until it becomes a caption draft | Contract (b) | Deleted once drafted; with the video |
+| `reports/report:{entityId}:{reportId}:{reporterId}` | Who reported what | Legitimate interest (f): platform safety and moderation history | Kept; reporter identity removed on erasure. The export (Art. 15) has each report as it was sent, its outcome and the date of the decision (`/internal/report-outcomes`); never who decided, notes, or the other party's data |
+| D1 notifications DB `notification_settings`, `notification_email_prefs`, `notification_seen` | Category switches, email preferences, when the user last opened the notification menu (the bell's badge) | Contract (b) | Until erasure; exported (`notificationState`) and erased with the account |
+| D1 notifications DB `notifications` (wiki AUN-D1-SCALING D1-2) | The user's notification inbox (who did what, on which video or channel) | Contract (b) | Read notifications 30 days and unread ones 90 days. Each inbox keeps at most its newest 500 read and 1,000 unread rows. Erased with the account |
+| D1 search DB `live_chat_messages`; notifications DB `live_reminders` (wiki E17) | Live chat messages the person wrote; streams they asked to be reminded of | Contract (b) | Published messages stay beside the recording until it or the account is deleted, held and removed ones 30 days; reminders until the stream or account is deleted. Exported (`liveChatMessages`, `liveReminders`) and erased with the account |
 | KV `RATE_LIMIT_KV` `rate_limit:{op}:{userId}` | Counters | Legitimate interest (f): abuse prevention | ~25 h TTL |
 | KV `TUS_SESSIONS` | Upload session to user mapping | Contract (b) | 1 h TTL |
 
@@ -45,18 +53,78 @@ used today.
 
 | Data | Personal data | Legal basis | Retention |
 |---|---|---|---|
-| Processor archive `al-ummah-now-messages/{YYYY-MM-DD}T...` (every queue message: views, likes, comments, reports, analytics beacons) | Pseudonymous user ids, comment text in comment events | Legitimate interest (f): abuse investigation, statistics, replay | **13 months** (enforced daily by the api-videos cron) |
+| Processor archive `al-ummah-now-messages/{YYYY-MM-DD}T...` (production: every queue message: views, likes, comments, reports, analytics beacons; QA/stage: client analytics only) | Pseudonyms only (`ps_…`, see below): no raw user id, no free text, no user agent, no email; referrers as host only | Legitimate interest (f): abuse investigation, statistics, replay | **13 months** (enforced daily by the api-videos cron); unlinkable from the person at once on erasure |
 | Aggregated rollups `analytics/rollups/...` | None (counts per video/channel/month) | n/a | Kept |
 | A/B experiment events, web vitals, player QoS (`/api/analytics/ab-test`, `/api/analytics/performance`) | Pseudonymous ids, user agent, page path | **Consent (a)** | Archive retention (13 months) |
+| Retention buckets and traffic sources (`analytics_daily` counters `retention_start`, `retention`, `traffic`, `external_host`) | None once rolled up: counts and hostnames. The queue message carries a random per-playback id, held only in the archive above | **Consent (a)**: sent only with analytics consent. Without it a view counts as `unknown` | Kept as aggregates; archive retention for the message |
 | Anonymous view count (`/api/analytics/video` "ready" event) | None (video id only) | Legitimate interest (f): public view counters | n/a |
 | D1 `reports` (`reporter_id`) | Reporter id | Legitimate interest (f) | Kept; reporter anonymised on erasure |
+| D1 `reports` sent without an account (`/report`) | None: no name, email, address or identifier (`reporter_id` is `guest`) | Legitimate interest (f): platform safety | **1 year** after the decision (enforced daily) |
+| D1 `guest_report_limits` | None readable: keyed hashes of the day and the network prefix | Legitimate interest (f): abuse prevention | Within 2 days (enforced every 5 minutes) |
+| R2 evidence store `reports/<type>/<id>/` and D1 `child_safety_alerts`: the sealed records of an item reported for child safety (super admins only, every download logged) | The item's record and its owner's profile record as they were | Legal obligation (c): child protection | **At least 1 year** after the last report about the item is decided, and while a case about it is open (enforced daily). Exempt from account erasure for that time (Art. 17(3)(b)) |
 | Cloudflare Workers logs (observability) | User ids and paths in structured logs | Legitimate interest (f): operations, security | Cloudflare plan default (3-7 days). **Decision needed:** confirm the plan's log retention and add it to the privacy notice |
 | Security event logs (`/api/security/events`, `/api/security/csp-report`) | Path (no query), event type | Legitimate interest (f): security | Same as Workers logs |
+| Cloudflare Turnstile bot check (sign-up, password reset / email code, sign-in after 3 failed attempts, Contact us, reports, an account's first comment or post; `docs/features/bot-protection.md`) | Cloudflare processes the visitor's IP address and browser signals to issue a one-time token; we send that token and the client IP to Cloudflare's `siteverify` and store neither. No cookie is set for this by us; Turnstile does not use the data for ads | Legitimate interest (f): preventing spam, fake accounts and credential abuse | Nothing kept by us. Cloudflare's own handling: Turnstile privacy addendum (cloudflare.com/turnstile-privacy-policy) |
+| "Passed the check" marker (api-videos KV `HUMAN_VERIFIED`, key `h:<user id>`) | Account id only | Legitimate interest (f): ask a person only once | **180 days** (KV expiry). It holds nothing but the id and expires on its own, so erasure does not need to touch it |
+| Abuse counters (Analytics Engine `al_ummah_now_abuse[_stage|_qa]`) | None: app, endpoint, outcome, environment counts | n/a | Analytics Engine retention (3 months) |
+| Rate-limit counters (Workers Rate Limiting) | User id or IP as a counter key, in Cloudflare memory only | Legitimate interest (f): abuse prevention | 60 seconds |
 
-The archive has no per-user index, so it is not part of on-demand export or erasure. It is
-covered by the 13-month retention period instead. **Decision needed:** legal should confirm
-that a bounded-retention pseudonymous log is acceptable under Art. 17(3), or ask for a
-processor job that rewrites archived messages of erased users.
+**How the archive is pseudonymised (#1177).** The processor scrubs every message before it
+writes it (`@al-ummah/shared-types` `archive-privacy.ts`, processor `lib/archive-record.ts`).
+The same rules apply to the copies it keeps under `channel-sections/` and `channel-tabs/`.
+
+- **User ids become pseudonyms.** This covers person-id fields (`userId`, `viewerId`,
+  `reporterId`, `actor.userId`, `videoOwnerId`, …) and any `usr_…` value anywhere. The pseudonym
+  is `ps_` plus HMAC-SHA-256 of the id under a random 256-bit secret kept for that person. The
+  secrets live in processor D1 `archive_subjects` (notifications DB), keyed by SHA-256 of the id,
+  so that table holds no raw id either.
+- **Free text, contact and device details are dropped.** This covers report descriptions,
+  comment, post and message text, notes, search queries, names, emails, phone numbers, IP
+  addresses and user agents. An email inside any other string becomes `[email]`.
+- **Links are trimmed.** Referrers keep only their host; URLs and paths lose their query and
+  fragment.
+- **Each archived object is stamped** `privacy: pseudonymised-v1`, in its body and in its R2
+  custom metadata.
+
+**Erasure.** The `UserDataErased` step clears the person's secret and stamps `erased_at`. From
+then on their archived pseudonyms cannot be tied back to them by anyone, including us. Any later
+message about the account archives `deleted-user` instead of a new pseudonym. Erasure messages
+(`UserDataErased`, `ContactDataErase`) are archived with `deleted-user` in place of the id they
+erase. The 13-month retention period still removes the entries themselves.
+
+**Titles (#1254).** The archive keeps public titles and channel names (`title`, `videoTitle`,
+`streamTitle`, `channelName_<lang>`, …). An erased creator's become placeholders:
+- Each titled entry is indexed under its owners (owner/creator/author/actor/recipient keys and the
+  payload's own `userId`, never viewers) in notifications D1 `archive_title_refs`: the owner's
+  `archive_subjects` hash and the R2 key, no raw id. Rows expire with the archive (400 days).
+- `UserDataErased` queues `ArchiveTitlesErase` (payload: the subject hash). Each delivery rewrites
+  50 entries with `erased video` / `erased channel` / `erased playlist` and deletes their rows.
+- An owner erased before a message arrives gets the placeholders at write time.
+- Entries from before the index: `archive-privacy-rewrite.ts start --titles` links each titled
+  entry to the current owner of the content it names, or writes placeholders when the content is gone.
+
+**Admin history (#1253).** `admin_deletions` and `admin_jobs` (search D1) are kept **2 years**
+(processor daily cron). Erasure keeps the records and scrubs the account: its content's titles
+become `erased <kind>`, its account row's title `erased user`, and every id naming it
+(owner, deleted by, purge requested by, job actor, finished-job target, params, result)
+`deleted-user`. Jobs list the accounts they name in `admin_job_users`, so the erasure never scans.
+
+**Dead letters and late writes (#1255).** Processor `dead_letters` keep hashed user ids
+(`uh_` + SHA-256) in the body and failure reason and expire after 30 days; hashed rows cannot be
+replayed. Erasure steps keep the raw id so a failed erasure can still finish. The erasure writes a
+30-day tombstone (reports D1 `erased_users`, SHA-256 of the id): error reports that arrive later are
+stored as `deleted-user` without identifying extra keys.
+
+**Entries written before pseudonymisation** were rewritten once by api-videos
+`lib/archivePrivacyRewrite.ts` (`scripts/release/archive-privacy-rewrite.ts`: dry run, then
+apply; QA, then stage, then production).
+- Their ids became pseudonyms under a key that existed only for that run and was deleted when
+  the run finished. Those entries are consistent among themselves but lead to nobody.
+- Free text was dropped by the same rules.
+- The per-person tab metric copies (`analytics/tabs/user-behavior/<userId>/…`) were deleted.
+
+The local E2E leftover check stays strict on the archive. A run's ids found there would mean
+the pseudonymisation broke.
 
 ## 4. Browser storage
 
@@ -125,20 +193,38 @@ UI: `/{en|ar}/settings/privacy` (`apps/web/src/components/privacySettings`, LTR 
 | Right | How |
 |---|---|
 | Access / portability (Art. 15, 20) | **Download my data**. Calls `GET /api/privacy/export`, which returns JSON with profile, consent record, channels (+ sections, tabs), owned video metadata (other people's comments reduced to counts), the user's video comments and reactions, subscriptions, watch history (new and legacy), community posts/comments/likes/poll votes, playlists, upload templates and reports filed. Large accounts are exported in passes (`complete:false` + `resumeToken`, `?resume=`). The client merges the passes into one file. |
-| Erasure (Art. 17) | **Delete my data** (type the confirmation word). Calls `DELETE /api/privacy/data` with `{"confirm":"DELETE"}`. **Deleted:** profile, owned channels with their sections and tabs, owned videos with their subtitles and Bunny Stream media, posts of owned channels with their comment/like/vote trees, watch history, upload templates, playlists, the user's subscriptions on other channels, likes/dislikes, post likes, poll votes, comment likes. **Anonymised** (tombstone `deleted-user`, content emptied, thread kept): the user's comments in other people's threads, and reports they filed (R2, plus D1 via the `UserDataErased` queue message handled by the processor). The operation is idempotent and resumable (`resumeToken`). The client repeats it until `complete:true`, then clears this device's data. |
+| Erasure (Art. 17) | **Delete my data** (type the confirmation word). Calls `DELETE /api/privacy/data` with `{"confirm":"DELETE"}`. **Deleted:** profile, owned channels with their sections and tabs, owned videos (their subtitles and media by the job below), posts of owned channels with their comment/like/vote trees, watch history, upload templates, playlists, the user's subscriptions on other channels, likes/dislikes, post likes, poll votes, comment likes. **Anonymised** (tombstone `deleted-user`, content emptied, thread kept): the user's comments in other people's threads, and reports they filed (R2, plus D1 via the `UserDataErased` queue message handled by the processor). **Media** (job `user.erase-media`, `lib/privacy/erase-media.ts`, shown on the admin Jobs page with its state and reason; written down before each record is deleted; deleted from 24 hours after the last record went on, retried for about a day, looked at once more 6 hours later): R2 renditions, downloads, thumbnails, kept originals and audio tracks of the deleted videos and their CDN copies, their subtitles, their review frames, audio and transcripts (`review/`, recordings and audio tracks too), their Bunny Stream videos, live recordings, caption work files, the post images of their channels, every avatar and cover ever uploaded for their channels, and the profile images whose upload recorded them as theirs (`image_owners`, the upload's own marker; a profile image's row keeps the uploader's id until its file is gone; so does its row in `media_erase_targets`, which keeps a takedown and the deletion apart, until the job's first round is over. The table's other rows, ids of deleted records and when their media went, are kept as long as the job's own row, 2 years). **Kept:** the sealed records of items reported for child safety (legal obligation, §3); images and videos the person uploaded to a channel that still exists (the channel's, without their name); an image another person uploaded to a deleted channel while their own profile or channel shows it, or when that cannot be told (an unreadable record, more than 200 channels); profile and channel images uploaded before the marker, or only named by a record: whose they are cannot be proven, so they are listed in the job and on the Errors page for an admin; media under an open takedown case, or an image whose uploader is, until the case's own job is done; Bunny's edge copies of images until they expire, where no account key is set. **Made unlinkable:** the person's entries in the event archive (§3): the processor deletes their pseudonym secret. The operation is idempotent and resumable (`resumeToken`). The client repeats it until `complete:true`, then clears this device's data. |
 | Sign-in account | Linked from the same page (**Open account settings**, `AUTH_PROFILE_URL` or derived from the issuer). **Decision needed:** the auth service has no self-service account deletion yet (only admin `deleteUser`). Add it there, or define a support process with a 30-day SLA. |
 | Rectification (Art. 16) | Existing profile, channel and content edit screens. |
 | Restriction / objection (Art. 18, 21) | Consent withdrawal, watch-history clear/remove, comment and post deletion. |
 
 Each request is bounded by an operation budget (`PRIVACY_OP_BUDGET`, default 900 R2
-operations, under the Workers subrequest limit) and scans R2 list pages of 100 objects.
-Interrupted pages are redone on resume. Export rolls back partial pages, so merged exports
+operations, under the Workers subrequest limit). Where it has to scan, export reads R2 list pages of 100 objects.
+Interrupted pages are redone on resume. The client carries the progress between passes as a sealed `resumeToken` (`lib/privacy/resume-state.ts`), which continues the run it came from for 24 hours; any other token starts over (an export then says `restarted: true`). A run that needs another pass and cannot make a token answers 503 `resume_unavailable`. What is on a channel counts as its owner's, read from the live channel record: a record on someone else's channel that still names the erased account goes to the channel's owner. A channel record that cannot be read is left out (export, `unreadableChannels`) or left in place (erase, `errors`) and flagged on the admin Errors page. Export rolls back partial pages, so merged exports
 contain no duplicates.
+
+Erasure (#1073) and export (#184) find the user's records through indexes, so their cost
+follows the user, not the environment:
+
+| Data | Found through |
+|---|---|
+| Owned channels, owned videos (trashed included, and members' uploads on owned channels) | D1 `content_ownership` |
+| Sections, tabs, posts of owned channels, watch history, upload templates, subtitles | key prefixes |
+| Reactions and comments on other videos, legacy subscriptions on other channels, posts written on other channels, comments/likes/votes/comment likes on other posts, playlists, reports and report claims | D1 `privacy_footprints` (`apps/api-videos/src/lib/privacy/footprints.ts`) |
+| Live stream records | `livestream:` prefix listing (no owner index) |
+
+Every api-videos write to those buckets records who it names in `privacy_footprints`. A
+one-time backfill pass per bucket records older data (`POST /internal/privacy/footprints/backfill`,
+dry run by default). A bucket's footprints are trusted only after a complete pass and while no
+footprint write has failed since. Until then that bucket is scanned as before, so nothing is
+skipped. The erased user's footprint rows are deleted with the profile.
+The export decides once per run which buckets it reads through their index, and keeps that
+in its `resumeToken`: a run never mixes both ways for one bucket. If an index the run relied on
+stops being trusted, the next pass starts the run over (`restarted: true`) and scans that bucket.
 
 Known follow-ups:
 - Cached post like counters and poll results are recomputed the next time someone likes or votes on that post.
-- Avatars, covers and community images on Bunny Storage are not deleted yet. The URLs disappear with the profile and posts.
-- Scheduled-publish entries for deleted videos are left for the scheduler, which skips missing videos.
+- Images whose uploader cannot be proven (uploaded before the marker, or only named by a record) stay on Bunny Storage until an admin has looked at them (the job's result, and an Errors page item).
 
 ## 7. Retention enforcement (AC 5)
 

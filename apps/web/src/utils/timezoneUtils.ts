@@ -1,3 +1,4 @@
+import { localizeDigits } from '@al-ummah/shared-types';
 /**
  * Timezone Utility Functions
  * Provides timezone detection, conversion, and common timezone lists
@@ -30,9 +31,9 @@ export function isValidTimezone(timezone: string): boolean {
 export function getTimezoneOffset(timezone: string, date: Date = new Date()): number {
   try {
     // Get the UTC time
-    const utcDate = new Date(date.toLocaleString('en-US', { timeZone: 'UTC' }));
+    const utcDate = new Date(date.toLocaleString('en-US', { timeZone: 'UTC' })); // locale-format: machine (time-zone maths)
     // Get the time in the target timezone
-    const tzDate = new Date(date.toLocaleString('en-US', { timeZone: timezone }));
+    const tzDate = new Date(date.toLocaleString('en-US', { timeZone: timezone })); // locale-format: machine (time-zone maths)
     // Calculate difference in minutes
     return (tzDate.getTime() - utcDate.getTime()) / (1000 * 60);
   } catch (_error) {
@@ -173,6 +174,23 @@ export function localizedTimezoneLabel(tz: { value: string; label: string }, loc
   return (locale === 'ar' && TIMEZONE_NAMES_AR[tz.value]) || tz.label;
 }
 
+/**
+ * A UTC offset as shown in the page language, the one place it is formatted for display: the page's
+ * digits (Arabic «UTC+٣») and, in Arabic, a left-to-right isolate so the sign and brackets never flip in
+ * a right-to-left line (#1657: «UTC (UTC+0» showed with a Latin 0 and its bracket at the start). Plain
+ * text, so it also works inside <option>.
+ */
+export function localizedTimezoneOffset(offset: string, locale: string, brackets = true): string {
+  const text = brackets ? `(${offset})` : offset;
+  if (!locale.startsWith('ar')) return text;
+  return `\u2066${localizeDigits('ar', text)}\u2069`;
+}
+
+/** A timezone option's text in the page language: "Riyadh (UTC+3)" / «الرياض (UTC+٣)». */
+export function timezoneOptionLabel(tz: { value: string; label: string; offset: string }, locale: string): string {
+  return `${localizedTimezoneLabel(tz, locale)} ${localizedTimezoneOffset(tz.offset, locale)}`;
+}
+
 /** A COMMON_TIMEZONES region name in the page language. */
 export function localizedTimezoneRegion(region: string, locale: string): string {
   return (locale === 'ar' && REGION_NAMES_AR[region]) || region;
@@ -211,13 +229,13 @@ export function getTimezoneDisplayName(timezone: string, locale: string = 'en'):
   const found = allTimezones.find(tz => tz.value === timezone);
 
   if (found) {
-    return `${localizedTimezoneLabel(found, locale)} ${found.offset}`;
+    return `${localizedTimezoneLabel(found, locale)} ${localizedTimezoneOffset(found.offset, locale, false)}`;
   }
 
   // Fallback: format the timezone name
   const offset = formatTimezoneOffset(timezone);
   const name = timezone.split('/').pop()?.replace(/_/g, ' ') || timezone;
-  return `${name} (${offset})`;
+  return `${name} ${localizedTimezoneOffset(offset, locale)}`;
 }
 
 /**
@@ -228,7 +246,7 @@ export function convertUTCToTimezone(utcDateString: string, timezone: string): D
   const utcDate = new Date(utcDateString);
 
   // Convert to the target timezone
-  const tzDateString = utcDate.toLocaleString('en-US', { timeZone: timezone });
+  const tzDateString = utcDate.toLocaleString('en-US', { timeZone: timezone }); // locale-format: machine (time-zone maths)
   return new Date(tzDateString);
 }
 
@@ -238,7 +256,7 @@ export function convertUTCToTimezone(utcDateString: string, timezone: string): D
  */
 export function convertTimezoneToUTC(date: Date, timezone: string): string {
   // Get the date string in the specified timezone
-  const tzDateString = date.toLocaleString('en-US', { timeZone: timezone });
+  const tzDateString = date.toLocaleString('en-US', { timeZone: timezone }); // locale-format: machine (time-zone maths)
   const tzDate = new Date(tzDateString);
 
   // Calculate the offset
@@ -255,6 +273,7 @@ export function convertTimezoneToUTC(date: Date, timezone: string): string {
  */
 export function getTimezoneAbbreviation(timezone: string, date: Date = new Date()): string {
   try {
+    // locale-format: machine (a zone code such as 'EST' or 'GMT+3', kept as written)
     const formatter = new Intl.DateTimeFormat('en-US', {
       timeZone: timezone,
       timeZoneName: 'short',

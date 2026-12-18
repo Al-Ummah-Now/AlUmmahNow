@@ -5,6 +5,9 @@
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"name": "videos",
+	// Served on its own hostnames only (custom domains)
+	"workers_dev": false,
+	"preview_urls": false,
 	"main": "src/index.ts",
 	"compatibility_date": "2025-04-12",
 	"compatibility_flags": [
@@ -13,13 +16,17 @@
 	"version_metadata": { "binding": "CF_VERSION_METADATA" },
 	// Daily GDPR retention sweep (src/lib/privacy/retention.ts)
 	"triggers": {
-		"crons": ["17 3 * * *"]
+		"crons": ["17 3 * * *", "47 * * * *", "*/10 * * * *", "* * * * *"]
 	},
 	"observability": {
 		"enabled": true,
-		// Low traffic: keep every invocation. Lower this when traffic grows.
+		// Logging policy (docs/operations/logging.md): every invocation is sampled, so
+		// every warn/error line is kept (head sampling is decided before the outcome is
+		// known, so a lower rate would drop errors too). The code logs only warn/error and
+		// slow requests in production; the automatic per-invocation log line is off on
+		// this high-volume worker (the request/job summaries replace it).
 		"head_sampling_rate": 1,
-		"logs": { "enabled": true, "head_sampling_rate": 1 }
+		"logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": false }
 	},
 	/**
 	 * Smart Placement
@@ -32,6 +39,14 @@
 	 * databases, object storage, AI inference, real-time communication and more.
 	 * https://developers.cloudflare.com/workers/runtime-apis/bindings/
 	 */
+	// Per-video view counter (realtime worker, apps/websocket-server/src/view-counter.ts). Cross-script binding: the class lives in the comms worker of the same environment.
+	"migrations": [{ "tag": "tus-upload-gate-v1", "new_sqlite_classes": ["TusUploadGate"] }],
+	"durable_objects": {
+		"bindings": [
+			{ "name": "VIEW_COUNTER", "class_name": "WebSocketDurableObject", "script_name": "al-ummah-now-comms" },
+			{ "name": "TUS_UPLOAD_GATE", "class_name": "TusUploadGate" }
+		]
+	},
 	"r2_buckets": [
 		{
 			"binding": "videos",
@@ -123,6 +138,30 @@
 			"binding": "analytics_rollups",
 			"bucket_name": "al-ummah-now-messages",
 			"remote": true
+		},
+		{
+			// Analytics lake (wiki AUN-ANALYTICS-LAKE): raw events written by the processor; the hourly
+			// analytics.lake-rebuild job compacts closed hours and rebuilds exact totals from them
+			"binding": "ANALYTICS_LAKE",
+			"bucket_name": "al-ummah-now-analytics-lake"
+		},
+		{
+			// Private pre-change copies written by admin jobs (legacy profile restore); never public
+			"binding": "ADMIN_BACKUPS",
+			"bucket_name": "admin-backups"
+		},
+		// R2 delivery beside Bunny (epic #687): renditions written by apps/media; api-videos
+		// moves them on visibility changes and deletes them at purge
+		{ "binding": "MEDIA", "bucket_name": "al-ummah-now-media" },
+		{ "binding": "MEDIA_PRIVATE", "bucket_name": "al-ummah-now-media-private" },
+		// Uploads as received, for the R2 transcode (docs/media-delivery/ORIGINALS.md)
+		{ "binding": "MEDIA_ORIGINALS", "bucket_name": "al-ummah-now-media-originals" },
+		// CSAM evidence (docs/specs/CSAM-RESPONSE.md §4): encrypted, legal hold, no erasure or backfill
+		{ "binding": "CSAM_EVIDENCE", "bucket_name": "al-ummah-now-csam-evidence" },
+		{
+			// Self-hosted live HLS and recordings (lib/live/edge.ts), served on LIVE_PUBLIC_HOST
+			"binding": "LIVE_MEDIA",
+			"bucket_name": "al-ummah-now-live"
 		}
 	],
 	"d1_databases": [
@@ -130,40 +169,130 @@
 			// Notification center + library indexes (Epic 29); migrations live in apps/processor.
 			"binding": "NOTIFICATIONS_DB",
 			"database_name": "al-ummah-now-notifications",
-			"database_id": "2479ad9b-76f6-41e6-ac77-69e46faa5e69"
+			"database_id": "83a9e792-230b-47bb-9185-a401ccbdf1b9"
 		},
 		{
 			// Search index (Epic 29, Story 29.9). Schema: migrations/search.
 			// After deploy, fill it with scripts/search-backfill.sh until it reports complete (#216).
 			"binding": "SEARCH_DB",
 			"database_name": "al-ummah-now-search",
-			"database_id": "41064871-cf1f-46e9-b102-7b913240ad89",
+			"database_id": "f99c7679-5587-4941-adf0-888aaf8af539",
 			"migrations_dir": "migrations/search"
+		},
+		{
+			// Auth service D1, READ ONLY: the legacy profile restore (lib/admin/legacy-restore.ts)
+			// reads users.email (the verified address). Nothing here writes to it.
+			"binding": "AUTH_DB",
+			"database_name": "al-ummah-now-d1",
+			"database_id": "f7da94a4-bf66-4ec4-9796-886b44ba9119"
 		}
 	],
 	// Watch-time reports per playback session (#235); videoWatchTime.ts
 	"ratelimits": [
-		{ "name": "WATCH_TIME_LIMITER", "namespace_id": "2201", "simple": { "limit": 6, "period": 60 } }
+		{ "name": "WATCH_TIME_LIMITER", "namespace_id": "2201", "simple": { "limit": 6, "period": 60 } },
+		// Typeahead lookups per user or IP (GET /api/search/suggestions)
+		{ "name": "SUGGEST_LIMITER", "namespace_id": "2221", "simple": { "limit": 120, "period": 60 } },
+		// Comments (videos and posts) per user
+		{ "name": "COMMENT_LIMITER", "namespace_id": "2231", "simple": { "limit": 10, "period": 60 } },
+		// Community posts created per user
+		{ "name": "POST_LIMITER", "namespace_id": "2241", "simple": { "limit": 5, "period": 60 } },
+		// Likes, votes and subscriptions per user
+		{ "name": "REACTION_LIMITER", "namespace_id": "2251", "simple": { "limit": 60, "period": 60 } },
+		// Reports per user
+		{ "name": "REPORT_LIMITER", "namespace_id": "2261", "simple": { "limit": 10, "period": 60 } },
+		// Upload initiations per user (on top of the D1 tier limits)
+		{ "name": "UPLOAD_INITIATE_LIMITER", "namespace_id": "2271", "simple": { "limit": 10, "period": 60 } },
+		// Searches per user or IP (not Worker subrequests)
+		{ "name": "SEARCH_LIMITER", "namespace_id": "2281", "simple": { "limit": 120, "period": 60 } },
+		// Native app attestation challenges and proofs (routers/attestation.router.ts)
+		{ "name": "ATTEST_LIMITER", "namespace_id": "2291", "simple": { "limit": 20, "period": 60 } },
+		// Live watching heartbeats per IP (one tab beats 3 a minute; room for a shared network); AlUmmahNow#30
+		{ "name": "LIVE_VIEWER_LIMITER", "namespace_id": "2321", "simple": { "limit": 60, "period": 60 } },
+		// Live chat messages per person, and per address (wiki E17)
+		{ "name": "LIVE_CHAT_LIMITER", "namespace_id": "2331", "simple": { "limit": 30, "period": 60 } },
+		{ "name": "LIVE_CHAT_IP_LIMITER", "namespace_id": "2341", "simple": { "limit": 120, "period": 60 } },
+		// Anonymous prayer-time and Hijri reads per IP (wiki Epic 21 §3); edge-cached, so a miss is rare
+		{ "name": "PRAYER_LIMITER", "namespace_id": "2351", "simple": { "limit": 60, "period": 60 } },
+		// Agent reads and writes per user at the edge, before the D1 tier limits (wiki AUN-AGENTS §6.4; ceilings, not the limits)
+		{ "name": "AGENT_READ_LIMITER", "namespace_id": "2371", "simple": { "limit": 600, "period": 60 } },
+		{ "name": "AGENT_WRITE_LIMITER", "namespace_id": "2381", "simple": { "limit": 120, "period": 60 } }
 	],
+	// Abuse counters for the admin Abuse panel (Turnstile outcomes, rate-limit hits; no personal data)
+	"analytics_engine_datasets": [{ "binding": "ABUSE_EVENTS", "dataset": "al_ummah_now_abuse" }],
 	"kv_namespaces": [
 			// Token revocation list written by the auth worker (#437)
-			{ "binding": "TOKEN_REVOCATIONS", "id": "2afbb5f5d5414c9ea1a7d54013cfe724", "preview_id": "e6e662fc9cd9420797ddfa8060eb6956" },
-		{
-			"binding": "RATE_LIMIT_KV",
-			"id": "4771816fd0cc469383de67257280c516",
-			"preview_id": "0464af73f01045dc82dd2a1c25c3daa4",
-			"remote": true
-		},
+			{ "binding": "TOKEN_REVOCATIONS", "id": "5a4d659a51ea492e9a9b26d55aeeff80", "preview_id": "d38fca051cbe4bbc9b0601dbade72ec0" },
+			// Accounts that passed Turnstile once (middleware/bot-protection.ts, 180-day TTL)
+			{ "binding": "HUMAN_VERIFIED", "id": "468c820d26664667b1f3f27dee415ee0", "preview_id": "52611e9cb9cd4482a06305cad2dd73b2" },
+			// Remote config for the native apps: flags, config, versions (Epic 9.5; edited in the videos admin, #413)
+			{ "binding": "APP_CONFIG", "id": "b9e26416f1674359900df373afeda45a", "preview_id": "7b8fabee71fa4effa16661861114913e" },
 		{
 			"binding": "TUS_SESSIONS",
-			"id": "a7f78b8bf0984994a2cd2f4c92169ae1",
+			"id": "93aac1671c7c43a89d13f1abd57374ea",
 			"preview_id": "56c4fbe8aec04166b9256bf951655c3a",
 			"remote": true
 		}
 	],
 	"queues": {
-		"consumers": [],
+		// Per-video processing-check loop (src/lib/processing/loop.ts): the consumer
+		// re-enqueues a video with a delay until Bunny finishes encoding it.
+		"consumers": [
+			{
+				"queue": "al-ummah-now-processing-check",
+				"max_batch_size": 10,
+				"max_batch_timeout": 5,
+				"max_retries": 5,
+				"dead_letter_queue": "al-ummah-now-dlq"
+			},
+			{
+				// Heavy admin actions (lib/admin/jobs.ts). One job per invocation: each gets the full subrequest budget.
+				"queue": "al-ummah-now-admin-jobs",
+				"max_batch_size": 1,
+				"max_batch_timeout": 5,
+				"max_retries": 5,
+				"dead_letter_queue": "al-ummah-now-dlq"
+			},
+			{
+				// Move from YouTube jobs (lib/youtube-import/jobs.ts): one per invocation; a give-up flags the admin Errors page
+				"queue": "al-ummah-now-yt-import",
+				"max_batch_size": 1,
+				"max_batch_timeout": 5,
+				"max_retries": 5,
+				"retry_delay": 60,
+				"dead_letter_queue": "al-ummah-now-dlq"
+			},
+			{
+				// Account events from Auth (lib/account-events/jobs.ts): one per invocation; a give-up flags the admin Errors page
+				"queue": "al-ummah-now-account-events",
+				"max_batch_size": 1,
+				"max_batch_timeout": 5,
+				"max_retries": 5,
+				"dead_letter_queue": "al-ummah-now-dlq"
+			},
+			{
+				// URL pulls (lib/agents/pull.ts, wiki AUN-AGENTS §6.3): one step per invocation, 3 retries, then the pull DLQ
+				"queue": "al-ummah-now-video-pull",
+				"max_batch_size": 1,
+				"max_batch_timeout": 5,
+				"max_retries": 3,
+				"dead_letter_queue": "al-ummah-now-video-pull-dlq"
+			},
+			{
+				// Pulls that failed every retry: the upload is flagged failed (lib/agents/pull.ts handlePullDeadLetters)
+				"queue": "al-ummah-now-video-pull-dlq",
+				"max_batch_size": 1,
+				"max_batch_timeout": 5,
+				"max_retries": 5,
+				"dead_letter_queue": "al-ummah-now-dlq"
+			}
+		],
 		"producers": [
+			// The jobs dashboard (docs/admin/JOBS-DASHBOARD.md), consumed by admin-api
+			{ "binding": "JOBS_QUEUE", "queue": "al-ummah-now-jobs" },
+			{
+				"queue": "al-ummah-now-processing-check",
+				"binding": "PROCESSING_CHECK_QUEUE"
+			},
 			{
 				"queue": "al-ummah-now-videos",
 				"binding": "queue"
@@ -171,35 +300,131 @@
 			{
 				"queue": "al-ummah-now-moderation",
 				"binding": "MODERATION_QUEUE"
+			},
+			{
+				"queue": "al-ummah-now-admin-jobs",
+				"binding": "ADMIN_JOBS_QUEUE"
+			},
+			// The tier-change email (lib/tierChanges.ts): a job for admin-api's contact mail consumer
+			{ "binding": "CONTACT_MAIL_QUEUE", "queue": "al-ummah-now-contact-mail" },
+			{
+				"queue": "al-ummah-now-yt-import",
+				"binding": "YT_IMPORT_QUEUE"
+			},
+			{
+				"queue": "al-ummah-now-account-events",
+				"binding": "ACCOUNT_EVENTS_QUEUE"
+			},
+			{
+				// R2 transcodes (apps/media consumes)
+				"queue": "al-ummah-now-transcode",
+				"binding": "TRANSCODE_QUEUE"
+			},
+			{
+				// URL pulls (lib/agents/pull.ts)
+				"queue": "al-ummah-now-video-pull",
+				"binding": "VIDEO_INGEST_PULL_QUEUE"
 			}
 		]
 	},
 	"secrets_store_secrets": [
 	  {
+		// AES-256-GCM key(s) of the CSAM evidence store (lib/csam/crypto.ts), <version>:<base64>[,...]
+		"binding": "CSAM_EVIDENCE_KEY",
+		"store_id": "985716794e4f441c9fea0474e9601aa1",
+		"secret_name": "csam-evidence-key"
+	  },
+	  {
+		// AES-256-GCM key(s) sealing social auto-post tokens and webhook secrets (lib/social/crypto.ts), <version>:<base64>[,...]
+		"binding": "SOCIAL_TOKEN_KEK",
+		"store_id": "985716794e4f441c9fea0474e9601aa1",
+		"secret_name": "social-token-kek"
+	  },
+		{ "binding": "TURNSTILE_SECRET", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "turnstile-secret" },
+	  {
+		// HMAC key of self-hosted live stream keys (lib/live/providers.ts)
+		"binding": "LIVE_INGEST_SECRET",
+		"store_id": "985716794e4f441c9fea0474e9601aa1",
+		"secret_name": "live-ingest-secret"
+	  },
+	  {
+	  	// Google OAuth Web client secret of Move from YouTube (lib/youtube-import/settings.ts); the client id is an admin setting
+	  	"binding": "GOOGLE_OAUTH_CLIENT_SECRET",
+	  	"store_id": "985716794e4f441c9fea0474e9601aa1",
+	  	"secret_name": "google-oauth-client-secret"
+	  },
+	  {
 		"binding": "image_storage_key",
-		"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+		"store_id": "985716794e4f441c9fea0474e9601aa1",
 		"secret_name": "al-ummah-now-images-key"
 	  },
 	  {
+		// Primary Bunny Stream library 498994 ("al-ummah-now", vz-25839d05): every new upload
 		"binding": "bunny-stream-key",
-		"store_id": "f8eddc9944d041919ed8dc7d08d32308",
-		"secret_name": "bunny-stream-key"
+		"store_id": "985716794e4f441c9fea0474e9601aa1",
+		"secret_name": "bunny-stream-key-498994"
 	  },
 	  {
 		"binding": "bunny_stream_library_id",
-		"store_id": "f8eddc9944d041919ed8dc7d08d32308",
-		"secret_name": "bunny_stream_library_id"
+		"store_id": "985716794e4f441c9fea0474e9601aa1",
+		"secret_name": "bunny-stream-library-id-498994"
 	  },
 	  {
 		"binding": "INTERNAL_API_KEY",
-		"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+		"store_id": "985716794e4f441c9fea0474e9601aa1",
 		"secret_name": "internal-api-key"
 	  },
 	  {
-		// Bunny CDN token authentication key of legacy library 400189 (vz-215a1ffd)
+		// Quran Foundation translations for translated caption tracks (AUN-CAPTIONS O7): the production client, as the processor
+		"binding": "QF_CLIENT_ID",
+		"store_id": "985716794e4f441c9fea0474e9601aa1",
+		"secret_name": "quran-foundation-prod-client-id"
+	  },
+	  {
+		"binding": "QF_CLIENT_SECRET",
+		"store_id": "985716794e4f441c9fea0474e9601aa1",
+		"secret_name": "quran-foundation-prod-client-secret"
+	  },
+	  {
+		// Bunny CDN token authentication key of library 498994 (vz-25839d05)
 		"binding": "BUNNY_TOKEN_KEY",
-		"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+		"store_id": "985716794e4f441c9fea0474e9601aa1",
+		"secret_name": "bunny-stream-token-key-498994"
+	  },
+	  {
+		// Legacy library 400189 (vz-215a1ffd): the videos already there keep
+		// playing, processing and deleting through its own API key and token key
+		"binding": "BUNNY_LEGACY_STREAM_KEY",
+		"store_id": "985716794e4f441c9fea0474e9601aa1",
+		"secret_name": "bunny-stream-key"
+	  },
+	  {
+		"binding": "BUNNY_LEGACY_TOKEN_KEY",
+		"store_id": "985716794e4f441c9fea0474e9601aa1",
 		"secret_name": "bunny-stream-token-key"
+	  },
+	  {
+		// Path tokens of private R2 renditions (shared with apps/media)
+		"binding": "MEDIA_SIGN_KEY",
+		"store_id": "985716794e4f441c9fea0474e9601aa1",
+		"secret_name": "media-sign-key"
+	  },
+	  {
+		// Web Push VAPID public key, served to browsers by GET /api/devices/webpush-key (#1287; the processor holds the pair)
+		"binding": "VAPID_PUBLIC_KEY",
+		"store_id": "985716794e4f441c9fea0474e9601aa1",
+		"secret_name": "vapid-public-key"
+	  },
+	  {
+	  	// Cloudflare token (Secrets Store media-cdn-api-token): CDN purge when a video turns private; R2 and media-host analytics for the daily costs
+	  	"binding": "MEDIA_CDN_API_TOKEN",
+	  	"store_id": "985716794e4f441c9fea0474e9601aa1",
+	  	"secret_name": "media-cdn-api-token"
+	  },
+	  {
+	  	"binding": "MEDIA_ANALYTICS_TOKEN",
+	  	"store_id": "985716794e4f441c9fea0474e9601aa1",
+	  	"secret_name": "media-cdn-api-token"
 	  }
 	],
 	/**
@@ -208,20 +433,63 @@
 	 */
 	// "vars": { "MY_VARIABLE": "production_value" },
 	"vars": {
+		// App update root public keys (wiki AUN-APP-UPDATES §9 K-R); public, the same in every environment
+		"UPDATE_ROOT_KEYS": "{\"AlUmmahNowDesktop\":[\"u6dWtZq34aGYg7i4C3VS2qAHh1s3+HO4y/tVAtCEu6w=\"],\"AlUmmahNowTools\":[\"WDF0ms+fkqEYaNE9+4ouJJUzdja9NV+sZkoitP8P2kg=\"],\"AlUmmahNowApple\":[\"Mf2IQATA0Y1AF5eaeIr41q3bFuogvHqz2rktf8A4nag=\"],\"AlUmmahNowAndroid\":[\"VCVHElCJXp3w8fq3YeHOiBEQuqaVNNFLjQ79Y0AG4ZM=\"]}",
+		// Quran Foundation hosts (translated caption tracks, AUN-CAPTIONS O7): production QF in every env
+		"QF_OAUTH_HOST": "https://oauth2.quran.foundation",
+		"QF_API_HOST": "https://apis.quran.foundation",
+		// Pre-publication video review (wiki AUN-VIDEO-REVIEW): production only. QA, stage and previews keep it "false"
+		"VIDEO_REVIEW_ALLOWED": "true",
+		// Self-hosted live edge host (custom domain on this worker, attached with the Workers domains API like videos.api)
+		"LIVE_PUBLIC_HOST": "live.alummahnow.net",
+		// White-label scholar sites (wiki AUN-SCHOLAR-SITES): host suffix <slug>.{alummahnow.org | stage. | qa.}; revoked sites redirect to the channel here
+		"SITES_ENV": "production",
+		"VIDEOS_WEB_URL": "https://videos.alummahnow.net",
+		// This API's public origin: social OAuth callbacks, the Bluesky client metadata and the Telegram webhook
+		"VIDEOS_API_URL": "https://videos.api.alummahnow.net",
+		// Error reports to the admin Errors page (docs/features/error-reporting.md)
+		"ERRORS_INGEST_URL": "https://admin.api.alummahnow.net/internal/errors",
+		// Mobile apps settings (videos admin): attestation switches for the native proof (lib/attestation)
+		"ADMIN_API_URL": "https://admin.api.alummahnow.net",
+		// R2 delivery host (public renditions direct from R2, private ones via apps/media). The
+		// viewer switch (admin Delivery page) defaults to Bunny; uploads are dual-written to R2.
+		"MEDIA_PUBLIC_HOST": "media.alummahnow.net",
+		"MEDIA_BUCKET_NAMES": "al-ummah-now-media,al-ummah-now-media-private,al-ummah-now-media-originals",
+		// Hard ceiling of the admin's max concurrent transcodes: max_instances of the transcoder container
+		// (apps/media/wrangler.jsonc). The setting itself is global_settings/ops/media-transcode-limit.json
+		"MEDIA_TRANSCODE_CEILING": "3371",
+		// Logging policy (docs/operations/logging.md): warn on production, stage and QA (only warnings, errors, slow requests); debug locally
+		"LOG_LEVEL": "warn",
 		"ENVIRONMENT": "production",
+		// Discovery ranking (lib/ranking/job.ts seedOwners): no test account ranks here; check:config keeps it empty
+		"RANK_SEED_OWNERS": "",
+		// Bot protection (docs/features/bot-protection.md): off | monitor | enforce
+		"TURNSTILE_MODE": "monitor",
+		"TURNSTILE_SITE_KEY": "0x4AAAAAAGYo3M-KEXkp9iCk",
+		// Native apps cannot show the widget: Viewer iOS/Android, Viewer TV, Viewer desktop, Studio iOS/Android, Studio desktop (Auth oauth_clients)
+		"NATIVE_CLIENT_IDS": "567a2cbc-dab8-4d5c-9437-a9e61c7120f5,111648c6-24e6-4c35-8bcf-f50ab5c0d96d,f97abe68-ef61-41b6-bf08-d86650cc7cb3,6f8073c6-754b-4d63-bf80-0546214e0d62,950e2b3b-6353-4472-affe-7c1f57f4e6a4",
 		"ZONE": "al-ummah-now-images",
 		"ClientId": "b1770235-e4b6-42f3-9eb4-3c03ca111b02",
 		"Issuer": "https://auth.alummahnow.net",
 		"Audience": "https://videos.api.alummahnow.net",
+		// CDN host of the primary library (498994), the one the stream
+		// key/library-id secrets point at. New uploads land there, so their
+		// playUrl must use this host: a host of another library 404s every new
+		// upload (2026-11-10 incident). lib/bunny/libraries.ts
 		"bunny_hostname": "vz-25839d05-80d.b-cdn.net",
-		// Existing videos live on legacy library 400189 with CDN token auth on:
-		// sign its URLs (playUrl, thumbnails) in API responses
+		// Legacy library 400189: the videos uploaded before the switch stay there
+		// (their records name it by bunnyLibraryId or their playUrl host)
+		"BUNNY_LEGACY_LIBRARY_ID": "400189",
+		"BUNNY_LEGACY_HOSTNAME": "vz-215a1ffd-a5a.b-cdn.net",
+		// Both libraries have CDN token auth on: sign their URLs (playUrl,
+		// thumbnails) in API responses, each with its own token key
 		"BUNNY_SIGN_URLS": "true",
 		// Name prefix for Bunny videos/collections this env creates (stage: "[stage] "; none in production)
 		"BUNNY_NAME_PREFIX": "",
-		// Upload-session limits (#290; middleware/rate-limit.ts): standard in production
+		// Test-library purge off: production's library is real (the purge also refuses ENVIRONMENT=production)
+		"BUNNY_TEST_LIBRARY": "false",
+		// Upload limits enforced (any value but "off"): the numbers come from each user's creator tier, edited in the videos admin (middleware/upload-limits.ts)
 		"UPLOAD_RATE_LIMIT": "standard",
-		"BUNNY_SIGN_HOSTNAME": "vz-215a1ffd-a5a.b-cdn.net",
 		"WEBSOCKET_URL": "https://realtime.alummahnow.net",
 		"CORS_ORIGINS": "https://videos.alummahnow.net,https://alummahnow.net,https://www.alummahnow.net,https://admin.alummahnow.net,https://cms.alummahnow.net"
 	},
@@ -238,7 +506,10 @@
 	 * Service Bindings (communicate between multiple Workers)
 	 * https://developers.cloudflare.com/workers/wrangler/configuration/#service-bindings
 	 */
-	// "services": [{ "binding": "MY_SERVICE", "service": "my-service" }]
+	// The media Worker (apps/media): the Transcoder's job view and the admin's Cancel / Retry now
+	// (lib/media/troubleshoot.ts, videos admin → Delivery → Transcode troubleshooting); inline
+	// title/description translation runs in the processor (Workers AI, AI budget; AUN-CAPTIONS §5.8)
+	"services": [{ "binding": "MEDIA_WORKER", "service": "al-ummah-now-media" }, { "binding": "PROCESSOR", "service": "al-ummah-now-processor" }, { "binding": "COMMS", "service": "al-ummah-now-comms" }],
 	"dev": {
 		"ip": "127.0.0.1",
 		"port": 3086,
@@ -247,16 +518,32 @@
 	"env": {
 		// Stage slot (docs/release-pipeline): same bindings as production, stage resources and hosts.
 		"stage": {
-			// Workers Logs bills per line: log 10% of invocations (sampling drops errors too)
-			"observability": { "enabled": true, "head_sampling_rate": 0.1, "logs": { "enabled": true, "head_sampling_rate": 0.1 } },
+			// Live sweep and scheduled posts every 5 minutes, not every minute (index.ts LIVE_SWEEP_CRONS)
+			"triggers": { "crons": ["17 3 * * *", "47 * * * *", "*/10 * * * *", "*/5 * * * *"] },
+			// Workers Logs bills per line: every invocation kept (sampling would drop errors), no invocation log, LOG_LEVEL warn
+			"observability": { "enabled": true, "head_sampling_rate": 1, "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": false } },
 			"version_metadata": { "binding": "CF_VERSION_METADATA" },
+			"services": [{ "binding": "MEDIA_WORKER", "service": "al-ummah-now-media-stage" }, { "binding": "PROCESSOR", "service": "al-ummah-now-processor-stage" }, { "binding": "COMMS", "service": "al-ummah-now-comms-stage" }],
 			"name": "videos-stage",
+			// Served on its own hostnames only (custom domains)
+			"workers_dev": false,
+			"preview_urls": false,
 			"routes": [
 				{
 					"pattern": "videos.api.stage.alummahnow.net",
 					"custom_domain": true
+				},
+				{
+					"pattern": "live.stage.alummahnow.net",
+					"custom_domain": true
 				}
 			],
+			"durable_objects": {
+				"bindings": [
+					{ "name": "VIEW_COUNTER", "class_name": "WebSocketDurableObject", "script_name": "al-ummah-now-comms-stage" },
+					{ "name": "TUS_UPLOAD_GATE", "class_name": "TusUploadGate" }
+				]
+			},
 			"r2_buckets": [
 				{
 					"binding": "videos",
@@ -317,39 +604,144 @@
 				{
 					"binding": "analytics_rollups",
 					"bucket_name": "al-ummah-now-messages-stage"
+				},
+				{
+					"binding": "ANALYTICS_LAKE",
+					"bucket_name": "al-ummah-now-analytics-lake-stage"
+				},
+				{
+					"binding": "ADMIN_BACKUPS",
+					"bucket_name": "admin-backups-stage"
+				},
+				{ "binding": "MEDIA", "bucket_name": "al-ummah-now-media-stage" },
+				{ "binding": "MEDIA_PRIVATE", "bucket_name": "al-ummah-now-media-private-stage" },
+				{ "binding": "MEDIA_ORIGINALS", "bucket_name": "al-ummah-now-media-originals-stage" },
+				{ "binding": "CSAM_EVIDENCE", "bucket_name": "al-ummah-now-csam-evidence-stage" },
+				{
+					"binding": "LIVE_MEDIA",
+					"bucket_name": "al-ummah-now-live-stage"
 				}
 			],
 			"d1_databases": [
 				{
 					"binding": "NOTIFICATIONS_DB",
 					"database_name": "al-ummah-now-notifications-stage",
-					"database_id": "8626a5a5-0291-4150-ac9e-6083b606a140"
+					"database_id": "8794ff18-c370-4032-9eb2-a9c2ba367e27"
 				},
 				{
 					"binding": "SEARCH_DB",
 					"database_name": "al-ummah-now-search-stage",
-					"database_id": "956a3550-bd20-4cfc-9bf2-b1c2265b33dd",
+					"database_id": "f5640ddc-f35e-4b96-9abd-bfa5c541777b",
 					"migrations_dir": "migrations/search"
+				},
+				{
+					// Auth service D1 (stage), READ ONLY: legacy profile restore
+					"binding": "AUTH_DB",
+					"database_name": "al-ummah-now-d1-stage",
+					"database_id": "7652453b-c44d-4e6a-876f-7d772b02f3db"
 				}
 			],
 			// Watch-time reports per playback session (#235); videoWatchTime.ts
 			"ratelimits": [
-				{ "name": "WATCH_TIME_LIMITER", "namespace_id": "2202", "simple": { "limit": 6, "period": 60 } }
+				{ "name": "WATCH_TIME_LIMITER", "namespace_id": "2202", "simple": { "limit": 6, "period": 60 } },
+				// Typeahead lookups per user or IP (GET /api/search/suggestions)
+				{ "name": "SUGGEST_LIMITER", "namespace_id": "2222", "simple": { "limit": 120, "period": 60 } },
+				// Comments (videos and posts) per user
+				{ "name": "COMMENT_LIMITER", "namespace_id": "2232", "simple": { "limit": 10, "period": 60 } },
+				// Community posts created per user
+				{ "name": "POST_LIMITER", "namespace_id": "2242", "simple": { "limit": 5, "period": 60 } },
+				// Likes, votes and subscriptions per user
+				{ "name": "REACTION_LIMITER", "namespace_id": "2252", "simple": { "limit": 60, "period": 60 } },
+				// Reports per user
+				{ "name": "REPORT_LIMITER", "namespace_id": "2262", "simple": { "limit": 10, "period": 60 } },
+				// Upload initiations per user (on top of the D1 tier limits)
+				{ "name": "UPLOAD_INITIATE_LIMITER", "namespace_id": "2272", "simple": { "limit": 10, "period": 60 } },
+				// Searches per user or IP (not Worker subrequests)
+				{ "name": "SEARCH_LIMITER", "namespace_id": "2282", "simple": { "limit": 120, "period": 60 } },
+				// Native app attestation challenges and proofs (routers/attestation.router.ts)
+				{ "name": "ATTEST_LIMITER", "namespace_id": "2292", "simple": { "limit": 20, "period": 60 } },
+				// Live watching heartbeats per IP; AlUmmahNow#30
+				{ "name": "LIVE_VIEWER_LIMITER", "namespace_id": "2322", "simple": { "limit": 60, "period": 60 } },
+				// Live chat messages per person, and per address (wiki E17)
+				{ "name": "LIVE_CHAT_LIMITER", "namespace_id": "2332", "simple": { "limit": 30, "period": 60 } },
+				{ "name": "LIVE_CHAT_IP_LIMITER", "namespace_id": "2342", "simple": { "limit": 120, "period": 60 } },
+				// Anonymous prayer-time and Hijri reads per IP (wiki Epic 21 §3)
+				{ "name": "PRAYER_LIMITER", "namespace_id": "2352", "simple": { "limit": 60, "period": 60 } },
+				// Agent reads and writes per user at the edge, before the D1 tier limits (wiki AUN-AGENTS §6.4; ceilings, not the limits)
+				{ "name": "AGENT_READ_LIMITER", "namespace_id": "2372", "simple": { "limit": 600, "period": 60 } },
+				{ "name": "AGENT_WRITE_LIMITER", "namespace_id": "2382", "simple": { "limit": 120, "period": 60 } }
 			],
+			"analytics_engine_datasets": [{ "binding": "ABUSE_EVENTS", "dataset": "al_ummah_now_abuse_stage" }],
 			"kv_namespaces": [
 			// Token revocation list written by the auth worker (#437)
-			{ "binding": "TOKEN_REVOCATIONS", "id": "0831520b71144a6e848ed62918602c13" },
-				{
-					"binding": "RATE_LIMIT_KV",
-					"id": "2c80e4bba64943a29e4bf091374a1362"
-				},
+			{ "binding": "TOKEN_REVOCATIONS", "id": "b1fe8c07bb6b422babfeb1b822523621" },
+			// Accounts that passed Turnstile once (middleware/bot-protection.ts, 180-day TTL)
+			{ "binding": "HUMAN_VERIFIED", "id": "67cecfb8a7d6407c88a52aa82bbf4942" },
+			// Remote config for the native apps: flags, config, versions (Epic 9.5; edited in the videos admin, #413)
+			{ "binding": "APP_CONFIG", "id": "20ccb829d4b940b5a71f10cc1e16f30d" },
 				{
 					"binding": "TUS_SESSIONS",
-					"id": "a200f6a898594502971558727243e538"
+					"id": "4adf44e87d1d48fcaa734b5b2a4d7036"
 				}
 			],
 			"queues": {
+				"consumers": [
+					{
+						"queue": "al-ummah-now-processing-check-stage",
+						"max_batch_size": 10,
+						"max_batch_timeout": 5,
+						"max_retries": 5,
+						"dead_letter_queue": "al-ummah-now-dlq-stage"
+					},
+					{
+						// Heavy admin actions (lib/admin/jobs.ts). One job per invocation: each gets the full subrequest budget.
+						"queue": "al-ummah-now-admin-jobs-stage",
+						"max_batch_size": 1,
+						"max_batch_timeout": 5,
+						"max_retries": 5,
+						"dead_letter_queue": "al-ummah-now-dlq-stage"
+					},
+					{
+						// Move from YouTube jobs (lib/youtube-import/jobs.ts): one per invocation; a give-up flags the admin Errors page
+						"queue": "al-ummah-now-yt-import-stage",
+						"max_batch_size": 1,
+						"max_batch_timeout": 5,
+						"max_retries": 5,
+						"retry_delay": 60,
+						"dead_letter_queue": "al-ummah-now-dlq-stage"
+					},
+					{
+						// Account events from Auth (lib/account-events/jobs.ts): one per invocation; a give-up flags the admin Errors page
+						"queue": "al-ummah-now-account-events-stage",
+						"max_batch_size": 1,
+						"max_batch_timeout": 5,
+						"max_retries": 5,
+						"dead_letter_queue": "al-ummah-now-dlq-stage"
+					},
+					{
+						// URL pulls (lib/agents/pull.ts, wiki AUN-AGENTS §6.3): one step per invocation, 3 retries, then the pull DLQ
+						"queue": "al-ummah-now-video-pull-stage",
+						"max_batch_size": 1,
+						"max_batch_timeout": 5,
+						"max_retries": 3,
+						"dead_letter_queue": "al-ummah-now-video-pull-dlq-stage"
+					},
+					{
+						// Pulls that failed every retry: the upload is flagged failed (lib/agents/pull.ts handlePullDeadLetters)
+						"queue": "al-ummah-now-video-pull-dlq-stage",
+						"max_batch_size": 1,
+						"max_batch_timeout": 5,
+						"max_retries": 5,
+						"dead_letter_queue": "al-ummah-now-dlq-stage"
+					}
+				],
 				"producers": [
+					// The jobs dashboard (docs/admin/JOBS-DASHBOARD.md), consumed by admin-api
+					{ "binding": "JOBS_QUEUE", "queue": "al-ummah-now-jobs-stage" },
+					{
+						"queue": "al-ummah-now-processing-check-stage",
+						"binding": "PROCESSING_CHECK_QUEUE"
+					},
 					{
 						"queue": "al-ummah-now-videos-stage",
 						"binding": "queue"
@@ -357,49 +749,169 @@
 					{
 						"queue": "al-ummah-now-moderation-stage",
 						"binding": "MODERATION_QUEUE"
+					},
+					{
+						"queue": "al-ummah-now-admin-jobs-stage",
+						"binding": "ADMIN_JOBS_QUEUE"
+					},
+					// The tier-change email (lib/tierChanges.ts): a job for admin-api's contact mail consumer
+					{ "binding": "CONTACT_MAIL_QUEUE", "queue": "al-ummah-now-contact-mail-stage" },
+					{
+						"queue": "al-ummah-now-yt-import-stage",
+						"binding": "YT_IMPORT_QUEUE"
+					},
+					{
+						"queue": "al-ummah-now-account-events-stage",
+						"binding": "ACCOUNT_EVENTS_QUEUE"
+					},
+					{
+						"queue": "al-ummah-now-transcode-stage",
+						"binding": "TRANSCODE_QUEUE"
+					},
+					{
+						// URL pulls (lib/agents/pull.ts)
+						"queue": "al-ummah-now-video-pull-stage",
+						"binding": "VIDEO_INGEST_PULL_QUEUE"
 					}
 				]
 			},
 			"secrets_store_secrets": [
 				{
+					"binding": "CSAM_EVIDENCE_KEY",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
+					"secret_name": "csam-evidence-key-stage"
+				},
+				{
+					"binding": "SOCIAL_TOKEN_KEK",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
+					"secret_name": "social-token-kek-stage"
+				},
+				{ "binding": "TURNSTILE_SECRET", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "turnstile-secret-test" },
+				{
+					"binding": "LIVE_INGEST_SECRET",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
+					"secret_name": "live-ingest-secret-stage"
+				},
+				{
+					// Google OAuth Web client secret of Move from YouTube (lib/youtube-import/settings.ts); the client id is an admin setting
+					"binding": "GOOGLE_OAUTH_CLIENT_SECRET",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
+					"secret_name": "google-oauth-client-secret-stage"
+				},
+				{
 					"binding": "image_storage_key",
-					"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
 					"secret_name": "al-ummah-now-images-key"
 				},
 				{
 					"binding": "bunny-stream-key",
-					"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
 					"secret_name": "bunny-stream-key-qa"
 				},
 				{
 					"binding": "bunny_stream_library_id",
-					"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
 					"secret_name": "bunny-stream-library-id-qa"
 				},
 				{
 					"binding": "INTERNAL_API_KEY",
-					"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
 					"secret_name": "internal-api-key-stage"
 				},
 				{
+					// Quran Foundation translations for translated caption tracks (AUN-CAPTIONS O7): the production client, as the processor
+					"binding": "QF_CLIENT_ID",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
+					"secret_name": "quran-foundation-prod-client-id"
+				},
+				{
+					"binding": "QF_CLIENT_SECRET",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
+					"secret_name": "quran-foundation-prod-client-secret"
+				},
+				{
 					"binding": "BUNNY_TOKEN_KEY",
-					"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
+					"secret_name": "bunny-stream-token-key-qa"
+				},
+				{
+					"binding": "MEDIA_SIGN_KEY",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
+					"secret_name": "media-sign-key-stage"
+				},
+				{
+					// Web Push VAPID public key, served to browsers by GET /api/devices/webpush-key (#1287; the processor holds the pair)
+					"binding": "VAPID_PUBLIC_KEY",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
+					"secret_name": "vapid-public-key-stage"
+				},
+				{
+					// Cloudflare token (Secrets Store media-cdn-api-token): CDN purge when a video turns private; R2 and media-host analytics for the daily costs
+					"binding": "MEDIA_CDN_API_TOKEN",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
+					"secret_name": "media-cdn-api-token"
+				},
+				{
+					"binding": "MEDIA_ANALYTICS_TOKEN",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
+					"secret_name": "media-cdn-api-token"
+				},
+				{
+					// Production parity only: unused while BUNNY_LEGACY_LIBRARY_ID is empty (stage has no legacy library)
+					"binding": "BUNNY_LEGACY_STREAM_KEY",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
+					"secret_name": "bunny-stream-key-qa"
+				},
+				{
+					"binding": "BUNNY_LEGACY_TOKEN_KEY",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
 					"secret_name": "bunny-stream-token-key-qa"
 				}
 			],
 			"vars": {
+				// App update root public keys (wiki AUN-APP-UPDATES §9 K-R); public, the same in every environment
+				"UPDATE_ROOT_KEYS": "{\"AlUmmahNowDesktop\":[\"u6dWtZq34aGYg7i4C3VS2qAHh1s3+HO4y/tVAtCEu6w=\"],\"AlUmmahNowTools\":[\"WDF0ms+fkqEYaNE9+4ouJJUzdja9NV+sZkoitP8P2kg=\"],\"AlUmmahNowApple\":[\"Mf2IQATA0Y1AF5eaeIr41q3bFuogvHqz2rktf8A4nag=\"],\"AlUmmahNowAndroid\":[\"VCVHElCJXp3w8fq3YeHOiBEQuqaVNNFLjQ79Y0AG4ZM=\"]}",
+				"QF_OAUTH_HOST": "https://oauth2.quran.foundation",
+				"QF_API_HOST": "https://apis.quran.foundation",
+				"VIDEO_REVIEW_ALLOWED": "false",
+				"LIVE_PUBLIC_HOST": "live.stage.alummahnow.net",
+				// White-label scholar sites (wiki AUN-SCHOLAR-SITES): host suffix <slug>.{alummahnow.org | stage. | qa.}; revoked sites redirect to the channel here
+				"SITES_ENV": "stage",
+				"VIDEOS_WEB_URL": "https://videos.stage.alummahnow.net",
+				"VIDEOS_API_URL": "https://videos.api.stage.alummahnow.net",
+				// Error reports to the admin Errors page (docs/features/error-reporting.md)
+				"ERRORS_INGEST_URL": "https://admin.api.stage.alummahnow.net/internal/errors",
+				// Mobile apps settings (videos admin): attestation switches for the native proof (lib/attestation)
+				"ADMIN_API_URL": "https://admin.api.stage.alummahnow.net",
+				"MEDIA_PUBLIC_HOST": "media.stage.alummahnow.net",
+				"MEDIA_BUCKET_NAMES": "al-ummah-now-media-stage,al-ummah-now-media-private-stage,al-ummah-now-media-originals-stage",
+				// Ceiling of the admin's max concurrent transcodes: max_instances of the stage transcoder (apps/media env.stage)
+				"MEDIA_TRANSCODE_CEILING": "2",
+				// Logging policy (docs/operations/logging.md): warn on production, stage and QA (only warnings, errors, slow requests); debug locally
+				"LOG_LEVEL": "warn",
 				"ENVIRONMENT": "stage",
+				// Discovery ranking: the seed's creator (apps/web/e2e/seed) owns the public library here, so it ranks
+				"RANK_SEED_OWNERS": "qa-creator@e2e.alummahnow.net",
+				// Bot protection (docs/features/bot-protection.md): off | monitor | enforce
+				"TURNSTILE_MODE": "enforce",
+				"TURNSTILE_SITE_KEY": "1x00000000000000000000AA",
+				// Native apps cannot show the widget: Viewer iOS/Android, Viewer TV, Viewer desktop, Studio iOS/Android, Studio desktop (Auth oauth_clients)
+				"NATIVE_CLIENT_IDS": "567a2cbc-dab8-4d5c-9437-a9e61c7120f5,111648c6-24e6-4c35-8bcf-f50ab5c0d96d,f97abe68-ef61-41b6-bf08-d86650cc7cb3,6f8073c6-754b-4d63-bf80-0546214e0d62,950e2b3b-6353-4472-affe-7c1f57f4e6a4",
 				"ZONE": "al-ummah-now-images",
 				"ClientId": "b1770235-e4b6-42f3-9eb4-3c03ca111b02",
 				"Issuer": "https://auth.stage.alummahnow.net",
 				"Audience": "https://videos.api.stage.alummahnow.net",
 				"bunny_hostname": "vz-cb79844a-c5d.b-cdn.net",
+				// No legacy library on stage (empty = none; lib/bunny/libraries.ts)
+				"BUNNY_LEGACY_LIBRARY_ID": "",
+				"BUNNY_LEGACY_HOSTNAME": "",
 				"BUNNY_SIGN_URLS": "true",
 				// Stage shares the QA Bunny library: tag what stage creates there for cleanup
 				"BUNNY_NAME_PREFIX": "[stage] ",
-				// Enforced with roomy numbers so the limiter path runs before production
+				// Test library shared with QA: allows the admin test-library purge (lib/uploads/testLibraryPurge.ts). Never in production.
+				"BUNNY_TEST_LIBRARY": "true",
+				// Upload limits enforced, as in production (numbers from the creator tiers)
 				"UPLOAD_RATE_LIMIT": "relaxed",
-				"BUNNY_SIGN_HOSTNAME": "vz-cb79844a-c5d.b-cdn.net",
 				"WEBSOCKET_URL": "https://realtime.stage.alummahnow.net",
 				"CORS_ORIGINS": "https://videos.stage.alummahnow.net,https://admin.stage.alummahnow.net,https://stage.alummahnow.net,https://www.stage.alummahnow.net,https://cms.stage.alummahnow.net"
 			}

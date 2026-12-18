@@ -11,6 +11,7 @@ let readOnly = false;
 
 jest.mock('next/headers', () => ({
   cookies: async () => ({
+    getAll: () => [...jar].map(([name, value]) => ({ name, value })),
     get: (name: string) => (jar.has(name) ? { name, value: jar.get(name) as string } : undefined),
     set: (name: string, value: string) => {
       if (readOnly) throw new Error('Cookies can only be modified in a Server Action or Route Handler.');
@@ -31,12 +32,23 @@ jest.mock('../../api/api-client', () => ({
 }));
 jest.mock('../openauth-client', () => ({ getOpenAuthClient: jest.fn() }));
 jest.mock('../../auth', () => ({ subjects: {} }));
-jest.mock('@/lib/logger-server', () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
+jest.mock('@/lib/logger-server', () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn(), trace: jest.fn() } }));
 const revokeTokensOnSignOut = jest.fn(async () => undefined);
 jest.mock('../revoke-on-sign-out', () => ({ revokeTokensOnSignOut: (...args: unknown[]) => revokeTokensOnSignOut(...(args as [])) }));
 
+jest.mock('../token-revocation', () => {
+  const isWebTokenRevoked = jest.fn();
+  return {
+    isWebTokenRevoked,
+    // The three-way answer follows the same mock: revoked or live
+    webTokenRevocationStatus: async (token: string, userId?: string) => ((await isWebTokenRevoked(token, userId)) ? 'revoked' : 'live'),
+  };
+});
+
+import { isWebTokenRevoked } from '../token-revocation';
+import { readSessionValue } from '../session-cookie';
 import { SessionManager, type SessionData, type UserSession } from '../session-manager';
-import { __resetTokenRefreshStateForTests, latestRotation } from '../token-refresh';
+import { LEGACY_TOKEN_ISSUED_BEFORE_MS, __resetTokenRefreshStateForTests, latestRotation } from '../token-refresh';
 import { DAY, MINUTE, fakeIssuer, jwt } from './token-fixtures';
 
 const COOKIE = 'al_ummah_session';
@@ -44,10 +56,14 @@ const originalFetch = global.fetch;
 const originalIssuer = process.env.Issuer;
 
 function stored(): SessionData {
-  return JSON.parse(jar.get(COOKIE) as string) as SessionData;
+  return JSON.parse(readSessionValue({
+    get: name => jar.has(name) ? { value: jar.get(name)! } : undefined,
+    getAll: () => Array.from(jar, ([name, value]) => ({ name, value })),
+  })!) as SessionData;
 }
 
 function writeAccount(tokens: Partial<UserSession>) {
+  jar.clear();
   jar.set(COOKIE, JSON.stringify({
     activeUserId: 'u1',
     activeChannelId: null,
@@ -67,6 +83,7 @@ beforeEach(() => {
   jar.clear();
   readOnly = false;
   apiRequestServer.mockReset();
+  jest.mocked(isWebTokenRevoked).mockReset().mockResolvedValue(false);
   revokeTokensOnSignOut.mockClear();
   __resetTokenRefreshStateForTests();
   process.env.Issuer = 'https://auth.example';
@@ -77,15 +94,28 @@ afterEach(() => {
 });
 
 describe('existing cookies on deploy (no expiresAt)', () => {
-  it('keep working with their 30-day token: no refresh, no sign-out', async () => {
-    const issuer = useIssuer({});
-    const legacyToken = jwt('u1', Date.now() - 3 * DAY, 30 * DAY);
-    writeAccount({ accessToken: legacyToken, refreshToken: 'r-legacy' });
+  it('a 30-day token is refreshed now (its roles are frozen at issue), not used for 30 days', async () => {
+    const fresh = jwt('u1', Date.now(), 15 * MINUTE);
+    const issuer = useIssuer({ 'r-legacy': { access: fresh, refresh: 'r2' } });
+    writeAccount({ accessToken: jwt('u1', LEGACY_TOKEN_ISSUED_BEFORE_MS - 3 * DAY, 30 * DAY), refreshToken: 'r-legacy' });
 
     const session = await SessionManager.ensureFreshActiveSession();
 
-    expect(session?.accessToken).toBe(legacyToken);
-    expect(issuer.calls).toHaveLength(0);
+    expect(issuer.calls).toEqual([{ refreshToken: 'r-legacy' }]);
+    expect(session?.accessToken).toBe(fresh);
+    expect(stored().accounts.u1).toMatchObject({ accessToken: fresh, refreshToken: 'r2' });
+  });
+
+  it('a 30-day token survives a temporary issuer failure: no sign-out', async () => {
+    const legacyToken = jwt('u1', LEGACY_TOKEN_ISSUED_BEFORE_MS - 3 * DAY, 30 * DAY);
+    const issuer = useIssuer({ 'r-legacy': { status: 503, error: 'temporarily_unavailable' } });
+    writeAccount({ accessToken: legacyToken, refreshToken: 'r-legacy' });
+
+    await SessionManager.ensureFreshActiveSession();
+
+    expect(issuer.calls).toEqual([{ refreshToken: 'r-legacy' }]);
+    expect(stored().accounts.u1).toMatchObject({ accessToken: legacyToken, refreshToken: 'r-legacy' });
+    expect(stored().accounts.u1.needsSignIn).toBeUndefined();
   });
 
   it('refresh once the token nears expiry, and store expiresAt', async () => {
@@ -102,12 +132,43 @@ describe('existing cookies on deploy (no expiresAt)', () => {
   });
 });
 
+describe('session revocation checks during refresh', () => {
+  it.each([
+    ['active session', async () => (await SessionManager.ensureFreshActiveSession())?.accessToken],
+    ['access token', () => SessionManager.getValidAccessToken('u1')],
+  ])('checks the unchanged token when returning the %s', async (_label, read) => {
+    const token = jwt('u1', Date.now(), 15 * MINUTE);
+    writeAccount({ accessToken: token, refreshToken: 'r1' });
+
+    expect(await read()).toBe(token);
+    // Every read checks it (the isolate caches the answer, so KV is read once)
+    expect(isWebTokenRevoked).toHaveBeenCalled();
+    for (const call of jest.mocked(isWebTokenRevoked).mock.calls) expect(call).toEqual([token, 'u1']);
+  });
+
+  it('checks a rotated token before returning it and rejects it if revoked', async () => {
+    const stale = jwt('u1', Date.now() - 14 * MINUTE, 15 * MINUTE);
+    const rotated = jwt('u1', Date.now(), 15 * MINUTE);
+    useIssuer({ r1: { access: rotated, refresh: 'r2' } });
+    writeAccount({ accessToken: stale, refreshToken: 'r1' });
+    jest.mocked(isWebTokenRevoked).mockImplementation(async (token) => token === rotated);
+
+    expect(await SessionManager.getValidAccessToken('u1')).toBeNull();
+    expect(isWebTokenRevoked).toHaveBeenCalledWith(stale, 'u1');
+    expect(isWebTokenRevoked).toHaveBeenCalledWith(rotated, 'u1');
+    // A revoked account is never saved: its only account gone, the cookie is cleared
+    expect(jar.has(COOKIE)).toBe(false);
+  });
+});
+
 describe('addAccount', () => {
   it('stores expiresAt for a new sign-in', async () => {
     apiRequestServer.mockResolvedValue(null);
-    const access = jwt('u1', Date.now(), 15 * MINUTE);
+    // One clock reading: two calls can straddle a second and miss by 1000ms
+    const now = Date.now();
+    const access = jwt('u1', now, 15 * MINUTE);
     await SessionManager.addAccount({ accessToken: access, refreshToken: 'r1', expiresIn: 900 }, { id: 'u1', email: 'u1@example.com', displayName: 'u1', createdAt: '', updatedAt: '' });
-    expect(stored().accounts.u1.expiresAt).toBe(Math.floor((Date.now() + 15 * MINUTE) / 1000) * 1000);
+    expect(stored().accounts.u1.expiresAt).toBe(Math.floor((now + 15 * MINUTE) / 1000) * 1000);
   });
 
   it('a new sign-in clears needsSignIn even over a legacy token that expires later', async () => {

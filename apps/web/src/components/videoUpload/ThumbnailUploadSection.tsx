@@ -1,11 +1,16 @@
 'use client';
+import { formatPercent } from '@al-ummah/shared-types';
 import { logger } from '@/lib/logger-client';
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { Upload, CheckCircle, AlertCircle } from 'lucide-react';
-import { extractVideoFrames } from '@/lib/utils/videoFrameExtractor';
+import { extractVideoFrames, probeVideoSize } from '@/lib/utils/videoFrameExtractor';
+import { ThumbnailCropper, loadImageFile } from '@/components/VideoThumbnail/ThumbnailCropper';
+import { shapesMatch, type Size } from '@/lib/utils/thumbnailCrop';
 import { validateThumbnailFile, fileToBase64 } from '@/lib/utils/thumbnailValidator';
 import { useLanguage } from '@/hooks/useLanguage';
+import { useFileDropZone } from '@/hooks/useFileDropZone';
+import { FitImage } from '@/components/VideoThumbnail/FitImage';
 
 export interface ThumbnailData {
   type: 'auto' | 'custom';
@@ -13,6 +18,8 @@ export interface ThumbnailData {
   preview: string; // Preview URL
   position?: number; // For auto-generated (0-100%)
   filename?: string;
+  /** The video's size: the thumbnail has its shape (custom images are cropped to it) */
+  video?: Size;
 }
 
 interface ThumbnailUploadSectionProps {
@@ -28,13 +35,22 @@ export function ThumbnailUploadSection({
   className = '',
   disabled = false
 }: ThumbnailUploadSectionProps) {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const [autoThumbnails, setAutoThumbnails] = useState<string[]>([]);
   const [/* customThumbnail */ _customThumbnail, setCustomThumbnail] = useState<File | null>(null);
   const [selectedThumbnail, setSelectedThumbnail] = useState<ThumbnailData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [isDragOver, setIsDragOver] = useState(false);
+  // The video's size, and a picked image of another shape waiting to be cropped
+  const [videoSize, setVideoSize] = useState<Size | null>(null);
+  const [crop, setCrop] = useState<{ url: string; size: Size; name: string } | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    setVideoSize(null);
+    if (videoFile) void probeVideoSize(videoFile).then((size) => { if (live) setVideoSize(size); });
+    return () => { live = false; };
+  }, [videoFile]);
 
   // Extract frames from video for auto-thumbnails
   useEffect(() => {
@@ -68,12 +84,39 @@ export function ThumbnailUploadSection({
       preview: frame,
       position: positions[index],
       data: frame,
+      ...(videoSize ? { video: videoSize } : {}),
     };
 
     setSelectedThumbnail(thumbnailData);
     setCustomThumbnail(null);
     onThumbnailSelect(thumbnailData);
-  }, [disabled, onThumbnailSelect]);
+  }, [disabled, onThumbnailSelect, videoSize]);
+
+  // Use a custom image (already the video's shape, or cropped to it)
+  const applyCustomImage = useCallback(async (file: File) => {
+    try {
+      const base64 = await fileToBase64(file);
+
+      const thumbnailData: ThumbnailData = {
+        type: 'custom',
+        data: base64,
+        preview: base64,
+        filename: file.name,
+        ...(videoSize ? { video: videoSize } : {}),
+      };
+
+      setCustomThumbnail(file);
+      setSelectedThumbnail(thumbnailData);
+      onThumbnailSelect(thumbnailData);
+    } catch (_err) {
+      setError(t.upload.thumbnailProcessFailed);
+    }
+  }, [onThumbnailSelect, t, videoSize]);
+
+  const closeCrop = () => {
+    if (crop) URL.revokeObjectURL(crop.url);
+    setCrop(null);
+  };
 
   // Handle custom thumbnail upload
   const handleCustomUpload = useCallback(async (file: File) => {
@@ -101,24 +144,22 @@ export function ThumbnailUploadSection({
       logger.warn('Thumbnail warnings:', validation.warnings);
     }
 
-    // Convert to base64
-    try {
-      const base64 = await fileToBase64(file);
-
-      const thumbnailData: ThumbnailData = {
-        type: 'custom',
-        data: base64,
-        preview: base64,
-        filename: file.name,
-      };
-
-      setCustomThumbnail(file);
-      setSelectedThumbnail(thumbnailData);
-      onThumbnailSelect(thumbnailData);
-    } catch (_err) {
-      setError(t.upload.thumbnailProcessFailed);
+    // An image of another shape than the video is cropped to it first (never stretched)
+    if (videoSize) {
+      try {
+        const loaded = await loadImageFile(file);
+        if (!shapesMatch(loaded.size, videoSize)) {
+          setCrop({ url: loaded.url, size: loaded.size, name: file.name });
+          return;
+        }
+        URL.revokeObjectURL(loaded.url);
+      } catch {
+        setError(t.upload.thumbnailProcessFailed);
+        return;
+      }
     }
-  }, [disabled, onThumbnailSelect, t]);
+    await applyCustomImage(file);
+  }, [disabled, t, videoSize, applyCustomImage]);
 
   // Handle file input change
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -128,35 +169,14 @@ export function ThumbnailUploadSection({
     }
   };
 
-  // Handle drag and drop
-  const handleDragOver = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (!disabled) {
-      setIsDragOver(true);
-    }
-  }, [disabled]);
-
-  const handleDragLeave = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragOver(false);
-  }, []);
-
-  const handleDrop = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragOver(false);
-
-    if (disabled) return;
-
-    const files = Array.from(e.dataTransfer.files);
-    if (files.length > 0 && files[0].type.startsWith('image/')) {
-      handleCustomUpload(files[0]);
-    } else {
-      setError(t.upload.dropImageError);
-    }
-  }, [disabled, handleCustomUpload, t]);
+  // Drag and drop: the same path as the picker
+  const { isDragOver, dropZoneProps } = useFileDropZone({
+    disabled,
+    onFile: (file) => {
+      if (file.type.startsWith('image/')) void handleCustomUpload(file);
+      else setError(t.upload.dropImageError);
+    },
+  });
 
   // Clear selection
   const handleClearSelection = () => {
@@ -179,6 +199,21 @@ export function ThumbnailUploadSection({
         </div>
       )}
 
+      {crop && videoSize && (
+        <ThumbnailCropper
+          open
+          src={crop.url}
+          image={crop.size}
+          video={videoSize}
+          filename={crop.name}
+          onCancel={closeCrop}
+          onConfirm={(file) => {
+            closeCrop();
+            void applyCustomImage(file);
+          }}
+        />
+      )}
+
       {/* Auto-generated thumbnails */}
       {videoFile && (
         <div className="mb-6">
@@ -186,8 +221,10 @@ export function ThumbnailUploadSection({
             {t.upload.autoGeneratedOptions}
           </h4>
 
+          {/* Reserve consistent vertical space so loading -> frames does not shift the submit button below (#1623) */}
+          <div className="min-h-[6rem]">
           {loading ? (
-            <div className="flex items-center justify-center py-8" role="status" data-testid="upload-thumbnail-extracting">
+            <div className="flex items-center justify-center py-8 overflow-hidden" role="status" data-testid="upload-thumbnail-extracting">
               <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
               <span className="ms-3 text-sm text-gray-600 dark:text-gray-400">
                 {t.upload.extractingFrames}
@@ -199,11 +236,12 @@ export function ThumbnailUploadSection({
                 <ThumbnailOption
                   key={idx}
                   src={thumb}
-                  selected={selectedThumbnail?.type === 'auto' && selectedThumbnail?.preview === thumb}
+                  // By position, not image data: two frames can be the same picture (a short or still clip)
+                  selected={selectedThumbnail?.type === 'auto' && selectedThumbnail?.position === [10, 25, 50, 75, 90][idx]}
                   onClick={() => handleAutoSelect(thumb, idx)}
                   disabled={disabled}
-                  label={`${[10, 25, 50, 75, 90][idx]}%`}
-                  ariaLabel={t.upload.thumbnailAtPosition.replace('{position}', `${[10, 25, 50, 75, 90][idx]}%`)}
+                  label={formatPercent(lang, [10, 25, 50, 75, 90][idx] / 100)}
+                  ariaLabel={t.upload.thumbnailAtPosition.replace('{position}', formatPercent(lang, [10, 25, 50, 75, 90][idx] / 100))}
                 />
               ))}
             </div>
@@ -212,6 +250,7 @@ export function ThumbnailUploadSection({
               {t.upload.noFramePreview}
             </div>
           )}
+          </div>
         </div>
       )}
 
@@ -227,9 +266,9 @@ export function ThumbnailUploadSection({
               ? 'border-blue-400 bg-blue-50 dark:bg-blue-900/20'
               : 'border-gray-300 dark:border-gray-600 hover:border-gray-400 dark:hover:border-gray-500'
           } ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
-          onDragOver={handleDragOver}
-          onDragLeave={handleDragLeave}
-          onDrop={handleDrop}
+          data-testid="upload-thumbnail-dropzone"
+          data-drag-over={isDragOver ? 'true' : 'false'}
+          {...dropZoneProps}
         >
           <input
             type="file"
@@ -264,12 +303,13 @@ export function ThumbnailUploadSection({
           <h4 className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">
             {t.upload.selectedThumbnail}
           </h4>
-          <div className="relative rounded-lg overflow-hidden border-2 border-blue-500 dark:border-blue-400">
+          {/* The image at its own shape (a vertical frame stays vertical), capped in height, never stretched */}
+          <div className="relative flex justify-center rounded-lg overflow-hidden border-2 border-blue-500 dark:border-blue-400">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={selectedThumbnail.preview}
               alt={t.upload.selectedThumbnail}
-              className="w-full h-auto"
+              className="block h-auto w-auto max-w-full max-h-[28rem] object-contain"
             />
             <div className="absolute top-2 end-2 bg-blue-600 text-white px-2 py-1 rounded-md flex items-center text-xs">
               <CheckCircle size={12} className="me-1" />
@@ -322,8 +362,8 @@ function ThumbnailOption({ src, selected, onClick, disabled, label, ariaLabel }:
           : 'border-gray-300 dark:border-gray-600 hover:border-blue-300 dark:hover:border-blue-500'
       } ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
     >
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={src} alt="" className="w-full h-full object-cover" />
+      {/* Vertical/square frames are shown whole (letterboxed), never cropped or stretched */}
+      <FitImage src={src} alt="" sizes="200px" />
       {selected && (
         <div className="absolute inset-0 bg-blue-500 bg-opacity-20 flex items-center justify-center">
           <CheckCircle size={24} className="text-blue-600 dark:text-blue-300" />

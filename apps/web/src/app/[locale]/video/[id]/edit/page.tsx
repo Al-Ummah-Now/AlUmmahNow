@@ -9,7 +9,10 @@ import { useAuth } from '@/components/AuthProvider/authContext';
 import { VideoObject } from '@/interfaces';
 import { getVideoById } from '@/lib/api/videos';
 import VideoEdit from '@/components/videoEdit/index';
-import Link from 'next/link';
+import Link from '@/components/common/AppLink';
+import { can } from '@al-ummah/shared-types';
+import { fetchChannelAccess } from '@/lib/channels/access';
+import { signInAndReturnHere } from '@/lib/auth/silent-sign-in';
 
 export default function VideoEditPage() {
   const { t, lang } = useLanguage();
@@ -27,9 +30,9 @@ export default function VideoEditPage() {
 
   useEffect(() => {
     if (!userId) {
-      router.push(`/${lang}`);
+      signInAndReturnHere(lang);
     }
-  }, [userId, router, lang]);
+  }, [userId, lang]);
 
   // Fetch once per video/user; refetching on every render-time dependency
   // change replaced the video mid-edit
@@ -45,7 +48,7 @@ export default function VideoEditPage() {
       }
 
       try {
-        const videoData = await getVideoById(videoId);
+        const videoData = await getVideoById(videoId, undefined, 'edit');
         if (cancelled) return;
 
         if (!videoData) {
@@ -53,10 +56,24 @@ export default function VideoEditPage() {
           return;
         }
 
-        // Check if user owns this video
+        // The video's owner edits it; so does anyone whose role on the
+        // video's channel grants video.edit (channel admin, editor). The live
+        // list is read only when needed, and a failure refuses (fail closed).
         if (videoData.userId !== userId) {
-          setError('forbidden');
-          return;
+          let allowed = false;
+          if (videoData.channelId) {
+            try {
+              const access = await fetchChannelAccess(userId);
+              allowed = can(access.find((c) => c.id === videoData.channelId)?.role, 'video.edit');
+            } catch {
+              allowed = false; // already reported by fetchChannelAccess
+            }
+          }
+          if (cancelled) return;
+          if (!allowed) {
+            setError('forbidden');
+            return;
+          }
         }
 
         setVideo(videoData);
@@ -78,12 +95,12 @@ export default function VideoEditPage() {
     setVideo(updatedVideo);
     // Redirect to video page after successful save
     setTimeout(() => {
-      router.push(`/${lang}/video?vid=${videoId}`);
+      router.push(`/${lang}/video/${encodeURIComponent(videoId)}`);
     }, 1500);
   };
 
   const handleCancel = () => {
-    router.push(`/${lang}/video?vid=${videoId}`);
+    router.push(`/${lang}/video/${encodeURIComponent(videoId)}`);
   };
 
   if (!user) {

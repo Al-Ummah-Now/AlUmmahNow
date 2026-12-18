@@ -1,14 +1,19 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "al-ummah-now-comms-qa",
+  // Served on its own hostnames only (custom domains)
+  "workers_dev": false,
+  "preview_urls": false,
   "main": "src/index.ts",
   "compatibility_date": "2025-04-12",
   "compatibility_flags": ["nodejs_compat"],
   "observability": {
     "enabled": true,
-    // Workers Logs bills per line: log 10% of invocations (sampling drops errors too)
-    "head_sampling_rate": 0.1,
-    "logs": { "enabled": true, "head_sampling_rate": 0.1 }
+    // Workers Logs bills per line (docs/operations/logging.md): keep every invocation
+    // (head sampling would drop errors too), no automatic per-invocation log, and
+    // LOG_LEVEL warn below, so only warnings, errors and slow requests are written
+    "head_sampling_rate": 1,
+    "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": false }
   },
   "durable_objects": {
     "bindings": [
@@ -21,18 +26,32 @@
   "migrations": [
     {
       "tag": "v1",
-      "new_classes": ["WebSocketDurableObject"]
+      "new_sqlite_classes": ["WebSocketDurableObject"]
     }
+  ],
+  "r2_buckets": [
+    { "binding": "VIDEOS", "bucket_name": "videos-qa" }
+  ],
+  // Community post view counters (src/post-view-counter.ts flushes into analytics_daily)
+  "d1_databases": [
+    { "binding": "NOTIFICATIONS_DB", "database_name": "al-ummah-now-notifications-qa", "database_id": "de4e655b-2a4d-4d27-aa99-7161a357ed92" },
+    // The view counter raises views in the search and ownership indexes after each flush (view-counter.ts)
+    { "binding": "SEARCH_DB", "database_name": "al-ummah-now-search-qa", "database_id": "170ebcdf-7304-4495-be30-4900b66d2892" }
   ],
   "kv_namespaces": [
 			// Token revocation list written by the auth worker (#437)
-			{ "binding": "TOKEN_REVOCATIONS", "id": "e6e662fc9cd9420797ddfa8060eb6956" },
-    {
-      "binding": "PRESENCE_KV",
-      "id": "2cf049fac822401fab2ef3fcb0675c8a"
-    }
+			{ "binding": "TOKEN_REVOCATIONS", "id": "d38fca051cbe4bbc9b0601dbade72ec0" }
+  ],
+  // Workers Rate Limiting (per location, no KV): socket opens per IP, client messages per user or IP
+  "ratelimits": [
+  	{ "name": "WS_CONNECT_LIMITER", "namespace_id": "2303", "simple": { "limit": 120, "period": 60 } },
+  	{ "name": "WS_MESSAGE_LIMITER", "namespace_id": "2313", "simple": { "limit": 600, "period": 60 } }
   ],
   "vars": {
+    // Error reports to the admin Errors page (docs/features/error-reporting.md)
+    "ERRORS_INGEST_URL": "https://admin.api.qa.alummahnow.net/internal/errors",
+    // Logging policy (docs/operations/logging.md): warn on production, stage and QA (only warnings, errors, slow requests); debug locally
+    "LOG_LEVEL": "warn",
     "ENVIRONMENT": "qa",
     "WEBSOCKET_URL": "https://realtime.qa.alummahnow.net",
     "Issuer": "https://auth.qa.alummahnow.net"
@@ -40,7 +59,7 @@
   "secrets_store_secrets": [
     {
       "binding": "INTERNAL_API_KEY",
-      "store_id": "f8eddc9944d041919ed8dc7d08d32308",
+      "store_id": "985716794e4f441c9fea0474e9601aa1",
       "secret_name": "internal-api-key-qa"
     }
   ],

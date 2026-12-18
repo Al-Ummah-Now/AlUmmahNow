@@ -31,8 +31,8 @@ const channel = {
 	dateModified: '2026-01-01T00:00:00.000Z',
 	playlists: ['p1'],
 	videos: ['v1'],
-	subscribers: [{ id: 's1', userId: 'fan', channelId: 'fan-ch', entityId: 'ch1', dateCreated: '2026-01-01T00:00:00.000Z' }],
-	subscriptions: [],
+	subscribers: [],
+	subscriptions: [{ id: 's1', userId: 'fan', channelId: 'fan-ch', entityId: 'ch1', dateCreated: '2026-01-01T00:00:00.000Z' }],
 	likes: [],
 	hiddenReason: 'moderator note',
 	internalNote: 'a field added to the record later',
@@ -75,6 +75,15 @@ describe('public channel output', () => {
 			'dateCreated', 'dateModified', 'handle', 'id', 'isMain', 'isVerified', 'likesCount', 'name', 'playlistsCount',
 			'subscribersCount', 'subscriptionsCount', 'userId', 'videosCount',
 		]);
+	});
+
+	it('a verified channel shows the label kind and date, never the reason or the admin (E21-D4)', () => {
+		const verified = { ...channel, isVerified: true, verificationKind: 'institution', verifiedAt: '2026-11-20T10:00:00.000Z', verifiedByUserId: 'admin-1', verificationNote: 'internal' };
+		const out = JSON.parse(JSON.stringify(toPublicChannel(verified as never)));
+		assert.deepEqual(out.verification, { kind: 'institution', verifiedAt: '2026-11-20T10:00:00.000Z' });
+		assert.doesNotMatch(JSON.stringify(out), /admin-1|internal/);
+		const legacy = JSON.parse(JSON.stringify(toPublicChannel({ ...channel, isVerified: true } as never)));
+		assert.deepEqual(legacy.verification, { kind: null, verifiedAt: null });
 	});
 
 	it('GET /api/channels/:id has no account details, signed out or signed in', async () => {
@@ -136,7 +145,8 @@ describe('GET /api/channels/:id/owner', () => {
 			assert.equal(res.status, 200);
 			assert.equal(res.headers.get('Cache-Control'), 'private, no-store');
 			const body = await res.json() as Record<string, unknown>;
-			assert.equal(body.email, OWNER_EMAIL);
+			// The account's email is not a channel field, even on a record that still holds a copy
+			assert.equal('email' in body, false);
 			assert.equal(body.contactEmail, 'published@example.org');
 		}
 	});
@@ -145,8 +155,46 @@ describe('GET /api/channels/:id/owner', () => {
 describe('public profile output', () => {
 	it('toPublicProfile returns exactly the allow-listed fields', () => {
 		assert.deepEqual(Object.keys(JSON.parse(JSON.stringify(toPublicProfile(profile as never)))).sort(), [
-			'channelsCount', 'dateCreated', 'dateModified', 'displayName', 'id', 'userName',
+			'channelsCount', 'dateCreated', 'dateModified', 'displayName', 'id', 'resolvedDisplayName', 'userName',
 		]);
+	});
+
+	// Owner rule 2026-11-12: "display name should be the first and last as a fallback"
+	it('a profile with only first and last names shows them as its display name, without the raw fields or the email', async () => {
+		const namesOnly = { ...profile, id: 'names', userName: undefined, displayName: '', displayNameLocalized: { en: '', ar: ' ' }, firstName: 'Mahmoud', lastName: 'Darwish', firstNameLocalized: { ar: 'محمود' }, lastNameLocalized: { ar: 'درويش' } };
+		const app = buildApp((r) => {
+			r.get('/api/profiles', ProfilesList);
+			r.get('/api/profiles/:id', ProfileFetch);
+		}, null);
+		const e = { ...env(), profiles: new MemoryBucket({ names: namesOnly }) };
+		const res = await app.request('/api/profiles/names', {}, e);
+		assert.equal(res.status, 200);
+		const body = await res.json() as { result: { profile: Record<string, unknown> } };
+		assert.equal(body.result.profile.displayName, 'Mahmoud Darwish');
+		assert.equal(body.result.profile.resolvedDisplayName, 'Mahmoud Darwish');
+		for (const key of ['firstName', 'lastName', 'firstNameLocalized', 'lastNameLocalized', 'email']) assert.ok(!(key in body.result.profile), key);
+		assertNoAccountDetails(body);
+
+		const ar = await (await app.request('/api/profiles/names?lang=ar', {}, e)).json() as { result: { profile: Record<string, unknown> } };
+		assert.equal(ar.result.profile.displayName, 'محمود درويش');
+
+		const list = await (await app.request('/api/profiles?limit=10', {}, e)).json() as { result: { profiles?: Array<Record<string, unknown>> } } & Record<string, unknown>;
+		assert.ok(JSON.stringify(list).includes('"displayName":"Mahmoud Darwish"'));
+	});
+
+	it('a profile with no name at all has an empty resolved name, never the email', () => {
+		const view = toPublicProfile({ ...profile, userName: undefined, displayName: ' ', firstName: '', lastName: '' } as never);
+		assert.equal(view.resolvedDisplayName, '');
+		assert.equal(view.displayName, undefined);
+	});
+
+	it('GET /api/profile keeps the typed display name for the edit form and adds the resolved one', async () => {
+		const owner = buildApp((r) => r.get('/api/profile', ProfileCurrentFetch), { userId: 'owner' });
+		const e = { ...env(), profiles: new MemoryBucket({ owner: { ...profile, displayName: '', userName: undefined, firstName: 'Mahmoud', lastName: 'Darwish' } }) };
+		const body = await (await owner.request('/api/profile', {}, e)).json() as { result: { profile: Record<string, unknown> } };
+		assert.equal(body.result.profile.displayName, '');
+		assert.equal(body.result.profile.resolvedDisplayName, 'Mahmoud Darwish');
+		assert.equal(body.result.profile.email, OWNER_EMAIL);
 	});
 
 	it('GET /api/profiles and /api/profiles/:id have no account details, even for the profile owner', async () => {

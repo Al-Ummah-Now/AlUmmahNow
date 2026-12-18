@@ -6,8 +6,9 @@
  * (with retry); the API answers null for a missing or someone else's video.
  */
 
+import { formatClock, formatDate, formatNumber, formatPercent, fillTemplate } from '@al-ummah/shared-types';
 import React, { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/common/AppLink';
 import { getVideoAnalytics } from '@/lib/api/analytics';
 import type { VideoAnalyticsData } from '@/lib/api/types';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -15,14 +16,9 @@ import { logger } from '@/lib/logger-client';
 import AnalyticsCard from '../AnalyticsCard';
 import AnalyticsCardRTL from '../AnalyticsCard/rtl';
 
-/** 75 → "1:15", 3725 → "1:02:05" */
-export function formatDuration(seconds: number): string {
-  const total = Math.max(0, Math.round(Number.isFinite(seconds) ? seconds : 0));
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+/** 75 → "1:15", 3725 → "1:02:05"; Arabic «١:٠٢:٠٥» */
+export function formatDuration(seconds: number, locale: string = 'en'): string {
+  return formatClock(locale, seconds);
 }
 
 type State = { status: 'loading' } | { status: 'error' } | { status: 'ready'; data: VideoAnalyticsData };
@@ -31,7 +27,7 @@ export function VideoAnalyticsView({ videoId }: { videoId: string }) {
   const { t, lang, isRTL } = useLanguage();
   const d = t.analytics.dashboard;
   const locale = lang === 'ar' ? 'ar' : 'en-US';
-  const fmt = (n: number) => (Number.isFinite(n) ? n : 0).toLocaleString(locale);
+  const fmt = (n: number) => formatNumber(locale, Number.isFinite(n) ? n : 0);
   const Card = isRTL ? AnalyticsCardRTL : AnalyticsCard;
   const [state, setState] = useState<State>({ status: 'loading' });
 
@@ -52,7 +48,7 @@ export function VideoAnalyticsView({ videoId }: { videoId: string }) {
 
   return (
     <div className="container mx-auto px-4 py-8" dir={isRTL ? 'rtl' : 'ltr'} data-testid="video-analytics">
-      <Link href={`/${lang}/analytics`} className="text-sm font-medium text-blue-700 hover:underline dark:text-blue-300">
+      <Link href={`/${lang}/studio/go/analytics`} className="text-sm font-medium text-blue-700 hover:underline dark:text-blue-300">
         {isRTL ? '→' : '←'} {d.backToAnalytics}
       </Link>
 
@@ -80,19 +76,18 @@ export function VideoAnalyticsView({ videoId }: { videoId: string }) {
             <h1 className="text-3xl font-bold text-gray-800 dark:text-white">{state.data.title}</h1>
             {state.data.dateCreated && (
               <p className="text-sm text-gray-600 dark:text-gray-300">
-                {d.published.replace('{date}', new Date(state.data.dateCreated).toLocaleDateString(locale))}
+                {d.published.replace('{date}', formatDate(locale, new Date(state.data.dateCreated), {}))}
               </p>
             )}
           </header>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             <Card title={t.analytics.views} value={fmt(state.data.views)} icon="eye" />
-            <Card title={d.watchTimeTotal} value={d.hoursValue.replace('{hours}', (Math.round((state.data.watchTime / 3600) * 10) / 10).toLocaleString(locale))} icon="clock" />
-            <Card title={d.avgViewDuration} value={formatDuration(state.data.avgViewDuration)} icon="clock" />
+            <Card title={d.watchTimeTotal} value={fillTemplate(locale, d.hoursValue, { hours: Math.round((state.data.watchTime / 3600) * 10) / 10 })} icon="clock" />
+            <Card title={d.avgViewDuration} value={formatDuration(state.data.avgViewDuration, locale)} icon="clock" />
             <Card title={d.likes} value={fmt(state.data.likes)} icon="heart" />
             <Card title={d.comments} value={fmt(state.data.comments)} icon="message" />
-            <Card title={d.overallEngagementRate} value={`${(state.data.engagementRate || 0).toFixed(1)}%`} icon="trending" />
+            <Card title={d.overallEngagementRate} value={formatPercent(locale, (state.data.engagementRate || 0) / 100, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} icon="trending" />
           </div>
-          <p className="mt-8 text-sm text-gray-500 dark:text-gray-400">{d.retentionComingSoon}</p>
         </>
       )}
     </div>

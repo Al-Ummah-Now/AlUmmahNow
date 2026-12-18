@@ -1,15 +1,20 @@
 'use client';
 
+import { ThemedSelectField } from '@/components/ui/ThemedSelectField';
 import { logger } from '@/lib/logger-client';
 import React, { useState, useEffect } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import { Profile } from '@/interfaces';
 import { createProfile } from "@/lib/api/profiles";
+import { rememberSavedProfile } from "@/lib/api/profiles-client";
 import { useAuth } from '@/components/AuthProvider/authContext';
 import { login } from '@/lib/actions';
 import { useLanguage } from '@/hooks/useLanguage';
-import { getBrowserTimezone, COMMON_TIMEZONES, localizedTimezoneLabel, localizedTimezoneRegion, getTimezoneDisplayName, isListedTimezone } from '@/utils/timezoneUtils';
+import { getBrowserTimezone, COMMON_TIMEZONES, localizedTimezoneRegion, timezoneOptionLabel, getTimezoneDisplayName, isListedTimezone } from '@/utils/timezoneUtils';
 import SaveButton, { SaveButtonState } from '@/components/SaveButton';
+import { primaryText, trimPair } from '@/lib/localized-input';
+import { LanguageTabs } from '@/components/ui/LanguageTabs';
+import { postProfileCreateDestination } from '@/lib/auth/silent-sign-in';
 
 const ProfileCreatePage = () => {
   const { t, lang } = useLanguage();
@@ -18,7 +23,8 @@ const ProfileCreatePage = () => {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [saveState, setSaveState] = useState<SaveButtonState>('idle');
   const [errorMessage, setErrorMessage] = useState<string>('');
-  const [activeTab, setActiveTab] = useState<'en' | 'ar'>('en');
+  // Starts on the page's language, as the edit page does
+  const [activeTab, setActiveTab] = useState<'en' | 'ar'>(locale === 'ar' ? 'ar' : 'en');
   const [timezone, setTimezone] = useState<string>('');
   const auth = useAuth();
   const router = useRouter();
@@ -60,38 +66,27 @@ const ProfileCreatePage = () => {
     const bioEn = (formData.get('bioEn') as string) || '';
     const bioAr = (formData.get('bioAr') as string) || '';
 
-    // Validation
-    if (!firstNameEn.trim()) {
-      setSaveState('error');
-      setErrorMessage(t.validation.required);
-      return;
-    }
+    // Every name is optional (owner, 2026-12-16): a first sign-in saves with no name at all, and a
+    // name given in one language is enough. Others see the display name, else the full name, else
+    // the @handle (resolveDisplayName); the API never requires a name either (ProfileInput)
+    const firstNames = trimPair({ en: firstNameEn, ar: firstNameAr });
+    const lastNames = trimPair({ en: lastNameEn, ar: lastNameAr });
+    const displayNames = trimPair({ en: displayNameEn, ar: displayNameAr });
+    const bios = trimPair({ en: bioEn, ar: bioAr });
 
     try {
       const result = await createProfile({
-        firstName: firstNameEn.trim(),
-        firstNameLocalized: {
-          en: firstNameEn.trim() || '',
-          ar: firstNameAr.trim() || ''
-        },
-        lastName: lastNameEn.trim(),
-        lastNameLocalized: {
-          en: lastNameEn.trim() || '',
-          ar: lastNameAr.trim() || ''
-        },
-        displayName: displayNameEn || '',
-        displayNameLocalized: {
-          en: displayNameEn || '',
-          ar: displayNameAr || ''
-        },
-        bio: bioEn || '',
-        bioLocalized: {
-          en: bioEn || '',
-          ar: bioAr || ''
-        },
+        firstName: primaryText(firstNames),
+        firstNameLocalized: firstNames,
+        lastName: primaryText(lastNames),
+        lastNameLocalized: lastNames,
+        displayName: primaryText(displayNames),
+        displayNameLocalized: displayNames,
+        bio: primaryText(bios),
+        bioLocalized: bios,
         timezone: timezone || getBrowserTimezone(),
-        avatarUrl: profile.avatarUrl,
-        coverUrl: profile.coverUrl,
+        // No images: this form has no picker, and the API only takes images this account uploaded
+        // (a placeholder like /avatar.png was refused with a 400 on avatarUrl)
         email: profile.email,
       });
 
@@ -101,10 +96,14 @@ const ProfileCreatePage = () => {
       }
 
       logger.debug('Profile created successfully:', result);
+      // The header and ProfileGuard read the shared copy: the new profile, not the "none yet" of before
+      rememberSavedProfile(profile.id, result);
       setSaveState('success');
-      // Redirect to home page after successful profile creation with a slight delay
+      const returnParam = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('return') : null;
+      const destination = postProfileCreateDestination(returnParam, locale);
+      // Redirect back to the page sign-in started from (or home) after successful profile creation
       setTimeout(() => {
-        router.push(`/${locale}/`);
+        router.push(destination);
       }, 1000);
     } catch (error) {
       logger.error('Profile creation failed:', error);
@@ -155,128 +154,96 @@ const ProfileCreatePage = () => {
               <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">{t.profile.emailCannotBeChanged}</p>
             </div>
 
-            {/* Language Tabs - Controls all localized fields */}
-            <div className="flex gap-2 mb-4">
-              <button
-                type="button"
-                onClick={() => setActiveTab('en')}
-                className={`px-4 py-2 text-sm font-medium rounded-t-md transition-colors ${
-                  activeTab === 'en'
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-300 dark:hover:bg-gray-600'
-                }`}
-              >
-                {t.languages.english}
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('ar')}
-                className={`px-4 py-2 text-sm font-medium rounded-t-md transition-colors ${
-                  activeTab === 'ar'
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-300 dark:hover:bg-gray-600'
-                }`}
-              >
-                {t.languages.arabic}
-              </button>
-            </div>
+            {/* Which language the name and bio fields edit; one language is enough */}
+            <LanguageTabs value={activeTab} onChange={setActiveTab} label={t.inlineEdit.editingLanguage} testIdPrefix="create-language" className="mb-4" />
 
             {/* First Name with Language Tabs */}
             <div>
-              <label htmlFor="profile-firstName" className="block text-gray-700 dark:text-gray-300 font-medium mb-2">
-                {t.profile.firstName} <span className="text-red-500 dark:text-red-400">*</span>
+              <label htmlFor={activeTab === 'ar' ? 'profile-firstName-ar' : 'profile-firstName'} className="block text-gray-700 dark:text-gray-300 font-medium mb-2">
+                {t.profile.firstName}
               </label>
-              {activeTab === 'en' && (
-                <input
+              <input
+                  hidden={activeTab !== 'en'}
                   type="text"
                   id="profile-firstName" name="firstNameEn"
-                  required
                   className="w-full px-4 py-2 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-400 focus:border-blue-500 dark:focus:border-blue-400"
                   placeholder={t.profile.yourFirstName}
                 />
-              )}
-              {activeTab === 'ar' && (
-                <input
+              <input
+                  hidden={activeTab !== 'ar'}
                   type="text"
-                  id="profile-firstName" name="firstNameAr"
+                  id="profile-firstName-ar" name="firstNameAr"
                   className="w-full px-4 py-2 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-400 focus:border-blue-500 dark:focus:border-blue-400"
                   placeholder={t.profile.firstNameArabic || 'الاسم الأول'}
                   dir="rtl"
                 />
-              )}
             </div>
 
             {/* Last Name with Language Tabs */}
             <div>
-              <label htmlFor="profile-lastName" className="block text-gray-700 dark:text-gray-300 font-medium mb-2">
+              <label htmlFor={activeTab === 'ar' ? 'profile-lastName-ar' : 'profile-lastName'} className="block text-gray-700 dark:text-gray-300 font-medium mb-2">
                 {t.profile.lastName}
               </label>
-              {activeTab === 'en' && (
-                <input
+              <input
+                  hidden={activeTab !== 'en'}
                   type="text"
                   id="profile-lastName" name="lastNameEn"
                   className="w-full px-4 py-2 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-400 focus:border-blue-500 dark:focus:border-blue-400"
                   placeholder={t.profile.yourLastName}
                 />
-              )}
-              {activeTab === 'ar' && (
-                <input
+              <input
+                  hidden={activeTab !== 'ar'}
                   type="text"
-                  id="profile-lastName" name="lastNameAr"
+                  id="profile-lastName-ar" name="lastNameAr"
                   className="w-full px-4 py-2 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-400 focus:border-blue-500 dark:focus:border-blue-400"
                   placeholder={t.profile.lastNameArabic || 'اسم العائلة'}
                   dir="rtl"
                 />
-              )}
             </div>
 
             {/* Display Name */}
             <div>
-              <label htmlFor="profile-displayName" className="block text-gray-700 dark:text-gray-300 font-medium mb-2">
+              <label htmlFor={activeTab === 'ar' ? 'profile-displayName-ar' : 'profile-displayName'} className="block text-gray-700 dark:text-gray-300 font-medium mb-2">
                 {t.profile.displayName}
               </label>
-              {activeTab === 'en' && (
-                <input
+              <input
+                  hidden={activeTab !== 'en'}
                   type="text"
                   id="profile-displayName" name="displayNameEn"
                   className="w-full px-4 py-2 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-400 focus:border-blue-500 dark:focus:border-blue-400"
                   placeholder={t.profile.displayNameOptional}
                 />
-              )}
-              {activeTab === 'ar' && (
-                <input
+              <input
+                  hidden={activeTab !== 'ar'}
                   type="text"
-                  id="profile-displayName" name="displayNameAr"
+                  id="profile-displayName-ar" name="displayNameAr"
                   className="w-full px-4 py-2 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-400 focus:border-blue-500 dark:focus:border-blue-400"
                   placeholder={t.profile.displayNameArabic}
                   dir="rtl"
                 />
-              )}
               <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">{t.profile.displayNameEmpty}</p>
             </div>
 
             {/* Bio */}
             <div>
-              <label htmlFor="profile-bio" className="block text-gray-700 dark:text-gray-300 font-medium mb-2">
+              <label htmlFor={activeTab === 'ar' ? 'profile-bio-ar' : 'profile-bio'} className="block text-gray-700 dark:text-gray-300 font-medium mb-2">
                 {t.profile.bio}
               </label>
-              {activeTab === 'en' && (
-                <textarea
+              <textarea
+                  hidden={activeTab !== 'en'}
                   id="profile-bio" name="bioEn"
                   rows={3}
                   className="w-full px-4 py-2 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-400 focus:border-blue-500 dark:focus:border-blue-400"
                   placeholder={t.profile.bioOptional}
                 />
-              )}
-              {activeTab === 'ar' && (
-                <textarea
-                  id="profile-bio" name="bioAr"
+              <textarea
+                  hidden={activeTab !== 'ar'}
+                  id="profile-bio-ar" name="bioAr"
                   rows={3}
                   className="w-full px-4 py-2 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-400 focus:border-blue-500 dark:focus:border-blue-400"
                   placeholder={t.profile.bioArabic}
                   dir="rtl"
                 />
-              )}
             </div>
 
             {/* Timezone Selector */}
@@ -284,7 +251,7 @@ const ProfileCreatePage = () => {
               <label htmlFor="profile-timezone" className="block text-gray-700 dark:text-gray-300 font-medium mb-2">
                 {t.profile?.timezone || 'Timezone'}
               </label>
-              <select
+              <ThemedSelectField
                 id="profile-timezone" name="timezone"
                 value={timezone}
                 onChange={(e) => setTimezone(e.target.value)}
@@ -297,12 +264,12 @@ const ProfileCreatePage = () => {
                   <optgroup key={region} label={localizedTimezoneRegion(region, lang)}>
                     {timezones.map((tz) => (
                       <option key={tz.value} value={tz.value}>
-                        {localizedTimezoneLabel(tz, lang)} ({tz.offset})
+                        {timezoneOptionLabel(tz, lang)}
                       </option>
                     ))}
                   </optgroup>
                 ))}
-              </select>
+              </ThemedSelectField>
               <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
                 {t.profile?.timezoneDetected || 'Detected timezone'}: {getTimezoneDisplayName(timezone, lang)}
               </p>

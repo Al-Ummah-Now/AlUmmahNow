@@ -1,15 +1,21 @@
 "use client";
 
 import React from 'react';
-import { UploadQueueItem } from '@al-ummah/shared-types';
+import { UploadQueueItem, formatPercent, formatNumber } from '@al-ummah/shared-types';
 import { FileQueueItem } from './FileQueueItem';
-import { Pause, Play, X, RotateCcw } from 'lucide-react';
+import { Pause, Play, X, RotateCcw, Info, CheckCircle2 } from 'lucide-react';
 import { useLanguage } from '@/hooks/useLanguage';
+import type { BatchNotice, ProcessingPhase } from '@/lib/upload/processing-status';
+import '@/theme/upload-status.css';
 
 interface BatchUploadQueueProps {
   files: UploadQueueItem[];
   overallProgress: number;
   isUploading: boolean;
+  /** Server-side processing of each uploaded file, by video id */
+  processingPhases?: Record<string, ProcessingPhase>;
+  /** What happens next for the whole queue (see batchNotice) */
+  notice?: BatchNotice;
   onPauseAll: () => void;
   onResumeAll: () => void;
   onCancelAll: () => void;
@@ -18,12 +24,24 @@ interface BatchUploadQueueProps {
   onResumeFile: (fileId: string) => void;
   onCancelFile: (fileId: string) => void;
   onRetryFile: (fileId: string) => void;
+  /** Category picker for a row (batch uploader) */
+  renderCategory?: (file: UploadQueueItem) => React.ReactNode;
+  /** Playlist picker for a row (batch uploader: the batch's playlists or its own) */
+  renderPlaylists?: (file: UploadQueueItem) => React.ReactNode;
+  /** A row's checkbox and its own title fields ("Set values") */
+  renderSelect?: (file: UploadQueueItem) => React.ReactNode;
+  renderTitles?: (file: UploadQueueItem) => React.ReactNode;
+  titleOf?: (file: UploadQueueItem) => string | undefined;
+  /** Above the rows: select all, "Set values" */
+  toolbar?: React.ReactNode;
 }
 
 export function BatchUploadQueue({
   files,
   overallProgress,
   // isUploading,
+  processingPhases = {},
+  notice = null,
   onPauseAll,
   onResumeAll,
   onCancelAll,
@@ -32,8 +50,14 @@ export function BatchUploadQueue({
   onResumeFile,
   onCancelFile,
   onRetryFile,
+  renderCategory,
+  renderPlaylists,
+  renderSelect,
+  renderTitles,
+  titleOf,
+  toolbar,
 }: BatchUploadQueueProps) {
-  const { t, isRTL: _isRTL } = useLanguage();
+  const { t, isRTL: _isRTL, lang } = useLanguage();
 
   const stats = React.useMemo(() => {
     const completed = files.filter(f => f.status === 'completed').length;
@@ -48,6 +72,30 @@ export function BatchUploadQueue({
 
   const hasActiveTasks = stats.uploading > 0 || stats.pending > 0 || stats.paused > 0;
 
+  // One polite announcement per row that finishes processing (not one live region per row)
+  const [announcement, setAnnouncement] = React.useState('');
+  const announcedRef = React.useRef<Record<string, ProcessingPhase>>({});
+  React.useEffect(() => {
+    for (const file of files) {
+      if (!file.videoId) continue;
+      const phase = processingPhases[file.videoId];
+      if ((phase === 'ready' || phase === 'failed') && announcedRef.current[file.videoId] !== phase) {
+        announcedRef.current[file.videoId] = phase;
+        const title = titleOf?.(file) || file.metadata.title || file.file.name;
+        setAnnouncement((phase === 'ready' ? t.uploadStatus.announceReady : t.uploadStatus.announceFailed).replace('{title}', title));
+      }
+    }
+  }, [files, processingPhases, t, titleOf]);
+
+  const noticeText =
+    notice === 'keepOpen'
+      ? t.uploadStatus.batchKeepOpen
+      : notice === 'processing'
+        ? t.uploadStatus.batchProcessing
+        : notice === 'allReady'
+          ? t.uploadStatus.batchAllReady
+          : '';
+
   return (
     <div className="bg-white dark:bg-gray-800 rounded-lg shadow-lg p-4 md:p-6" data-testid="batch-queue" data-total={stats.total} data-completed={stats.completed}>
       {/* Header */}
@@ -57,7 +105,7 @@ export function BatchUploadQueue({
             {t.batch.uploadQueue}
           </h2>
           <p className="text-sm text-gray-600 dark:text-gray-400 mt-1" data-testid="batch-summary">
-            {t.batch.ofCompleted.replace('{completed}', stats.completed.toString()).replace('{total}', stats.total.toString())}
+            {t.uploadStatus.uploadedCount.replace('{completed}', formatNumber(lang, stats.completed)).replace('{total}', formatNumber(lang, stats.total))}
           </p>
         </div>
 
@@ -96,10 +144,10 @@ export function BatchUploadQueue({
                 flex items-center gap-1.5
                 px-3 py-2
                 text-sm font-medium
-                text-white bg-yellow-600
+                text-on-brand bg-brand
                 rounded-md
-                hover:bg-yellow-700
-                focus:outline-none focus:ring-2 focus:ring-yellow-500
+                hover:bg-brand-hover
+                focus:outline-none focus:ring-2 focus:ring-brand
                 transition-colors
                 min-w-[100px]
                 justify-center
@@ -163,6 +211,16 @@ export function BatchUploadQueue({
         </div>
       </div>
 
+      {noticeText && (
+        <p className="ups-notice" data-testid="batch-notice" data-notice={notice ?? ''}>
+          {notice === 'allReady' ? <CheckCircle2 aria-hidden="true" /> : <Info aria-hidden="true" />}
+          <span>{noticeText}</span>
+        </p>
+      )}
+      <p className="sr-only" role="status" aria-live="polite" aria-atomic="true" data-testid="batch-processing-announcement">
+        {announcement}
+      </p>
+
       {/* Overall Progress Bar */}
       <div className="mb-4">
         <div className="flex items-center justify-between mb-2">
@@ -170,7 +228,7 @@ export function BatchUploadQueue({
             {t.batch.overallProgress}
           </span>
           <span className="text-sm text-gray-500 dark:text-gray-400" data-testid="batch-overall-percent">
-            {overallProgress.toFixed(0)}%
+            {formatPercent(lang, Math.round(overallProgress) / 100)}
           </span>
         </div>
         <div
@@ -200,41 +258,43 @@ export function BatchUploadQueue({
       ">
         {stats.uploading > 0 && (
           <div className="bg-blue-50 dark:bg-blue-900/20 px-2 py-1.5 rounded text-center">
-            <div className="font-semibold text-blue-700 dark:text-blue-300">{stats.uploading}</div>
+            <div className="font-semibold text-blue-700 dark:text-blue-300">{formatNumber(lang, stats.uploading)}</div>
             <div className="text-blue-600 dark:text-blue-400">{t.batch.uploading}</div>
           </div>
         )}
         {stats.pending > 0 && (
           <div className="bg-gray-50 dark:bg-gray-700 px-2 py-1.5 rounded text-center">
-            <div className="font-semibold text-gray-700 dark:text-gray-300">{stats.pending}</div>
+            <div className="font-semibold text-gray-700 dark:text-gray-300">{formatNumber(lang, stats.pending)}</div>
             <div className="text-gray-600 dark:text-gray-400">{t.batch.pending}</div>
           </div>
         )}
         {stats.paused > 0 && (
-          <div className="bg-yellow-50 dark:bg-yellow-900/20 px-2 py-1.5 rounded text-center">
-            <div className="font-semibold text-yellow-700 dark:text-yellow-300">{stats.paused}</div>
-            <div className="text-yellow-600 dark:text-yellow-400">{t.batch.paused}</div>
+          <div className="bg-brand-soft dark:bg-brand-soft px-2 py-1.5 rounded text-center">
+            <div className="font-semibold text-brand-ink dark:text-brand-ink">{formatNumber(lang, stats.paused)}</div>
+            <div className="text-brand-ink dark:text-brand-ink">{t.batch.paused}</div>
           </div>
         )}
         {stats.completed > 0 && (
           <div className="bg-green-50 dark:bg-green-900/20 px-2 py-1.5 rounded text-center">
-            <div className="font-semibold text-green-700 dark:text-green-300">{stats.completed}</div>
-            <div className="text-green-600 dark:text-green-400">{t.batch.completed}</div>
+            <div className="font-semibold text-green-700 dark:text-green-300">{formatNumber(lang, stats.completed)}</div>
+            <div className="text-green-600 dark:text-green-400">{t.uploadStatus.uploadedLabel}</div>
           </div>
         )}
         {stats.failed > 0 && (
           <div className="bg-red-50 dark:bg-red-900/20 px-2 py-1.5 rounded text-center">
-            <div className="font-semibold text-red-700 dark:text-red-300">{stats.failed}</div>
+            <div className="font-semibold text-red-700 dark:text-red-300">{formatNumber(lang, stats.failed)}</div>
             <div className="text-red-600 dark:text-red-400">{t.upload.failed}</div>
           </div>
         )}
         {stats.cancelled > 0 && (
           <div className="bg-gray-50 dark:bg-gray-700 px-2 py-1.5 rounded text-center">
-            <div className="font-semibold text-gray-700 dark:text-gray-300">{stats.cancelled}</div>
+            <div className="font-semibold text-gray-700 dark:text-gray-300">{formatNumber(lang, stats.cancelled)}</div>
             <div className="text-gray-600 dark:text-gray-400">{t.batch.cancelled}</div>
           </div>
         )}
       </div>
+
+      {toolbar}
 
       {/* File List */}
       <div className="space-y-3">
@@ -247,11 +307,17 @@ export function BatchUploadQueue({
             <FileQueueItem
               key={file.id}
               file={file}
+              processingPhase={file.status === 'completed' ? (file.videoId && processingPhases[file.videoId]) || 'processing' : undefined}
               onRemove={() => onRemoveFile(file.id)}
               onPause={() => onPauseFile(file.id)}
               onResume={() => onResumeFile(file.id)}
               onCancel={() => onCancelFile(file.id)}
               onRetry={() => onRetryFile(file.id)}
+              categorySlot={renderCategory?.(file)}
+              playlistSlot={renderPlaylists?.(file)}
+              selectSlot={renderSelect?.(file)}
+              titleSlot={renderTitles?.(file)}
+              displayTitle={titleOf?.(file)}
             />
           ))
         )}

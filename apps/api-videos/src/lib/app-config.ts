@@ -8,42 +8,52 @@
  */
 import { z } from 'zod';
 import { CURRENT_API_VERSION, SUPPORTED_API_VERSIONS } from './api-version';
+import { APP_CONFIG_APPS, APP_CONFIG_PLATFORMS, APP_CONFIG_SEMVER, APP_CONFIG_VERSIONS_KEY, APP_RELEASE_NOTES_MAX, compareAppVersionCores, compareAppVersions } from '@al-ummah/shared-types';
+import type { AppReleaseRepo, AppUpdateChannel } from '@al-ummah/shared-types';
+import { emptyReleases, type ReleasesDocument } from './app-updates/releases';
+import { updateAnswer, type AvailabilityDocument, type UpdateInput } from './app-updates/answer';
+import type { AppConfigApp, AppConfigPlatform } from '@al-ummah/shared-types';
 import { readAppConfigDocument } from './app-config-store';
 
-export const PLATFORMS = ['ios', 'ipados', 'tvos', 'macos', 'android', 'androidtv', 'firetv', 'windows', 'linux', 'tizen', 'webos', 'web'] as const;
-export const APPS = ['viewer', 'studio', 'kids'] as const;
-export type Platform = (typeof PLATFORMS)[number];
-export type AppName = (typeof APPS)[number];
+// One list of platforms and apps, one version format, shared with the videos admin's editor (#413)
+export const PLATFORMS = APP_CONFIG_PLATFORMS;
+export const APPS = APP_CONFIG_APPS;
+export type Platform = AppConfigPlatform;
+export type AppName = AppConfigApp;
 
-export const SEMVER = /^(\d{1,6})\.(\d{1,6})\.(\d{1,6})(?:[-+][0-9A-Za-z.-]+)?$/;
+export const SEMVER = APP_CONFIG_SEMVER;
 
-/** -1 / 0 / 1. Pre-release and build suffixes are ignored (1.2.0-beta counts as 1.2.0). */
-export function compareVersions(a: string, b: string): number {
-	const pa = SEMVER.exec(a);
-	const pb = SEMVER.exec(b);
-	if (!pa || !pb) throw new Error(`invalid version: ${!pa ? a : b}`);
-	for (let i = 1; i <= 3; i++) {
-		const d = Number(pa[i]) - Number(pb[i]);
-		if (d !== 0) return d < 0 ? -1 : 1;
-	}
-	return 0;
-}
+/** -1 / 0 / 1 by semver precedence (1.2.0-beta < 1.2.0; build metadata ignored). Update policy uses this. */
+export const compareVersions = compareAppVersions;
+/** -1 / 0 / 1 over the numeric parts only (1.2.0-beta counts as 1.2.0). Flag and config rules use this. */
+export const compareVersionCores = compareAppVersionCores;
+
+const LocalizedText = z.object({ en: z.string().trim().min(1).max(APP_RELEASE_NOTES_MAX), ar: z.string().trim().min(1).max(APP_RELEASE_NOTES_MAX) }).strict();
 
 export const VersionPolicySchema = z.object({
 	minimumVersion: z.string().regex(SEMVER),
+	/** Kept for old documents; the release index fills it now (AUN-APP-UPDATES §3.4) */
 	latestVersion: z.string().regex(SEMVER).optional(),
 	storeUrl: z.string().url().startsWith('https://').optional(),
+	/** Replaces the release's notes for that version only (AUN-APP-UPDATES §3.4) */
+	notesOverrides: z
+		.record(z.string().regex(SEMVER), LocalizedText)
+		.refine((o) => Object.keys(o).length <= 5, { message: 'At most 5 versions' })
+		.optional(),
+	/** Shown on the forced screen (both languages or neither) */
+	message: LocalizedText.optional(),
 });
 export type VersionPolicy = z.infer<typeof VersionPolicySchema>;
 
 /** KV `versions` document: `{ "<app>/<platform>": VersionPolicy }`, plus optional `"<app>/*"` fallbacks. */
-export const VersionsDocumentSchema = z.record(z.string().regex(/^[a-z]+\/([a-z]+|\*)$/), VersionPolicySchema);
+export const VersionsDocumentSchema = z.record(z.string().regex(APP_CONFIG_VERSIONS_KEY), VersionPolicySchema);
 export type VersionsDocument = z.infer<typeof VersionsDocumentSchema>;
 
 export const DEFAULT_POLICY: VersionPolicy = { minimumVersion: '0.0.0' };
 
-export function policyFor(doc: VersionsDocument | undefined, app: AppName, platform: Platform): VersionPolicy {
-	return doc?.[`${app}/${platform}`] ?? doc?.[`${app}/*`] ?? DEFAULT_POLICY;
+/** Most specific first: `<app>/<platform>#<channel>`, `<app>/<platform>`, `<app>/*#<channel>`, `<app>/*`. */
+export function policyFor(doc: VersionsDocument | undefined, app: AppName, platform: Platform, channel: AppUpdateChannel = 'stable'): VersionPolicy {
+	return doc?.[`${app}/${platform}#${channel}`] ?? doc?.[`${app}/${platform}`] ?? doc?.[`${app}/*#${channel}`] ?? doc?.[`${app}/*`] ?? DEFAULT_POLICY;
 }
 
 export type UpdateStatus = 'ok' | 'recommended' | 'required';
@@ -63,20 +73,40 @@ export async function loadVersionsDocument(kv: KVNamespace | undefined): Promise
 	return parsed.success ? { doc: parsed.data } : { error: parsed.error.message };
 }
 
+export interface UpdateDocuments {
+	/** The appUpdates switch (off: nothing offered, nothing required) */
+	enabled: boolean;
+	releases?: ReleasesDocument;
+	availability?: AvailabilityDocument;
+	adminAppsUrl?: string;
+	noKeys?: ReadonlySet<AppReleaseRepo>;
+	/** The release index hasn't read this build's repo in full for hours (releases.ts indexStaleness) */
+	stale?: boolean;
+}
+
 export function buildAppConfig(
-	input: { app: AppName; platform: Platform; version: string },
+	input: { app: AppName; platform: Platform; version: string; channel?: UpdateInput['channel']; source?: UpdateInput['source']; arch?: string; kind?: UpdateInput['kind'] },
 	doc: VersionsDocument | undefined,
 	remote: { flags?: Record<string, unknown>; config?: Record<string, unknown> } = {},
+	updates: UpdateDocuments = { enabled: false },
 ) {
-	const policy = policyFor(doc, input.app, input.platform);
+	const channel = input.channel ?? 'stable';
+	const policy = policyFor(doc, input.app, input.platform, channel);
 	return {
 		api: { current: CURRENT_API_VERSION, supported: [...SUPPORTED_API_VERSIONS] },
-		update: {
-			status: updateStatus(input.version, policy),
-			minimumVersion: policy.minimumVersion,
-			latestVersion: policy.latestVersion ?? null,
-			storeUrl: policy.storeUrl ?? null,
-		},
+		update: updateAnswer(
+			{ app: input.app, platform: input.platform, version: input.version, channel, source: input.source, arch: input.arch, kind: input.kind },
+			{
+				enabled: updates.enabled,
+				policy,
+				releases: updates.releases ?? emptyReleases(),
+				availability: updates.availability ?? {},
+				checkHours: remote.config?.['updates.checkHours'],
+				adminAppsUrl: updates.adminAppsUrl,
+				noKeys: updates.noKeys,
+				stale: updates.stale,
+			},
+		),
 		// Remote config (Epic 9.5, lib/feature-flags.ts)
 		flags: remote.flags ?? {},
 		config: remote.config ?? {},

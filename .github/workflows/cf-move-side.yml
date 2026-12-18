@@ -1,0 +1,178 @@
+name: Cloudflare account move - side job
+
+# Small jobs that run next to a long step of the account move. The final copy holds the move workflow's queue for
+# hours, and a running job's log cannot be read through the API. These jobs use the target account only, never take
+# the state lock and never write the state, so they cannot disturb the running step.
+#   peek   read-only: Super Slurper jobs, target buckets, D1 databases and Workers (names, counts and times only).
+#   stubs  creates the production Workers the target lacks as stubs and attaches their custom domains, so the
+#          hostnames answer 503 "back shortly" with a valid certificate before the first deploy replaces the stubs.
+#   queues read-only, source account: backlog and state of the source queues whose name holds the given text.
+#   ensure-queues  creates the named queues the target lacks (a queue newer than the inventory) and says what
+#          Cloudflare answers for each.
+#   access read-only, both accounts: Cloudflare Access applications by hostname, policy decisions and rule kinds
+#          (never a rule's value), and the hostnames behind Access in the source that the target lacks.
+#   copy   copies a bucket the final copy deferred (the media buckets, about 2 TB) from the source to the target on
+#          several runners at once, each taking one shard of the keys. It copies keys the target lacks and never
+#          overwrites, so it is safe after go-live, next to Super Slurper, and to repeat.
+#   empty  stage or QA only (scripts/cf-move/empty.ts): empties the objects of an allowlist of the env's user-data
+#          buckets and the rows of an allowlist of D1 tables (old users' rows; config tables keep theirs), so the env
+#          starts fresh for seed-qa.yml.
+#          Buckets, databases, bindings and lifecycle rules stay. Evidence, reports, backups, sourcemaps and the
+#          analytics lake are never touched. A dry run (names and counts in the job summary) unless confirmed with
+#          "APPLY empty <env>". Runs queue one after another per env, and a run that stops partway is run again.
+#   audit-secrets  read-only (scripts/cf-move/credentials.ts): checks the account-bound credentials in the shared
+#          Secrets Store (Cloudflare tokens, the Turnstile secret) from a temporary probe Worker in the target account,
+#          so no value reaches the runner, and lists admin-set overrides. Fails when one is invalid in the target.
+#   costs  read-only, both accounts (scripts/cf-move/containers.ts): al-ummah's container applications per day and
+#          hour, Workers AI neurons per day and model, and SELECTs of our own cost tables, to check the Costs page.
+#   store-turnstile  copies the target Turnstile widget's secret (sitekey in the id maps) into Secrets Store
+#          turnstile-secret, production's TURNSTILE_SECRET. Siteverify from a temporary probe Worker must accept it
+#          first, or nothing is written. A check only unless confirmed with "APPLY store turnstile-secret".
+
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: peek only reads. stubs creates stub Workers and attaches the production hostnames.
+        required: true
+        default: peek
+        type: choice
+        options: [peek, stubs, copy, queues, ensure-queues, access, empty, audit-secrets, store-turnstile, costs]
+      confirm:
+        description: 'stubs: APPLY stubs prod. copy: APPLY copy <bucket>. ensure-queues: APPLY queues. empty: APPLY empty <env> (empty is a dry run). store-turnstile: APPLY store turnstile-secret'
+        required: false
+        type: string
+      bucket:
+        description: copy needs the bucket name. peek lists only this bucket when given. queues takes part of a queue name here. ensure-queues takes queue names separated by commas.
+        required: false
+        type: string
+      env:
+        description: empty only. stage or qa.
+        required: false
+        default: ''
+        type: string
+      shards:
+        description: copy only. How many runners share the bucket's keys (1 to 64).
+        required: false
+        default: '16'
+        type: string
+      stale_before:
+        description: >-
+          copy only, optional ISO time. Also replaces a stale target copy older than this time (one of the move's own
+          earlier copies). Empty copies missing keys only.
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-account-move-side-${{ inputs.job }}-${{ inputs.bucket }}-${{ inputs.env }}
+  cancel-in-progress: false
+
+jobs:
+  side:
+    name: ${{ inputs.job }}
+    if: github.ref == 'refs/heads/main' && inputs.job != 'copy'
+    environment: cloudflare-account-move
+    runs-on: ubuntu-latest
+    # empty deletes up to millions of keys (QA); it stops itself after 5 hours to report, and is then run again
+    timeout-minutes: ${{ inputs.job == 'empty' && 340 || 30 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Install Wrangler
+        if: inputs.job == 'stubs' || inputs.job == 'audit-secrets' || inputs.job == 'store-turnstile'
+        run: |
+          set -euo pipefail
+          # The lockfile's Wrangler, outside the workspace (no private registry needed). No credentials in this step.
+          npm install --prefix "$RUNNER_TEMP/wrangler" --no-audit --no-fund wrangler@4.108.0 >/dev/null
+          echo "CF_MOVE_WRANGLER=$RUNNER_TEMP/wrangler/node_modules/.bin/wrangler" >> "$GITHUB_ENV"
+      - name: Run
+        env:
+          CF_MOVE_TARGET_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
+          CF_MOVE_TARGET_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
+          # Read by queues and access only (the source account, until the CI credentials flip).
+          CLOUDFLARE_ACCOUNT_ID: ${{ (inputs.job == 'queues' || inputs.job == 'access') && secrets.CLOUDFLARE_ACCOUNT_ID || '' }}
+          CLOUDFLARE_API_TOKEN: ${{ (inputs.job == 'queues' || inputs.job == 'access') && secrets.CLOUDFLARE_API_TOKEN || '' }}
+          CF_MOVE_SOURCE_ACCOUNT_ID: ${{ (inputs.job == 'queues' || inputs.job == 'access' || inputs.job == 'costs') && secrets.CF_MOVE_SOURCE_ACCOUNT_ID || '' }}
+          CF_MOVE_SOURCE_API_TOKEN: ${{ (inputs.job == 'queues' || inputs.job == 'access' || inputs.job == 'costs') && secrets.CF_MOVE_SOURCE_API_TOKEN || '' }}
+          SIDE_JOB: ${{ inputs.job }}
+          SIDE_CONFIRM: ${{ inputs.confirm }}
+          SIDE_BUCKET: ${{ inputs.bucket }}
+          SIDE_ENV: ${{ inputs.env }}
+        run: node --experimental-strip-types --no-warnings scripts/cf-move/side.ts "$SIDE_JOB" --confirm "$SIDE_CONFIRM" --bucket "$SIDE_BUCKET" --env "$SIDE_ENV"
+      - name: Delete the probe Worker
+        # The job deletes it itself; this catches a run that died before its finally block.
+        if: always() && (inputs.job == 'audit-secrets' || inputs.job == 'store-turnstile')
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
+          SCRIPT: al-ummah-cf-move-${{ inputs.job == 'audit-secrets' && 'audit' || 'turnstile' }}-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$SCRIPT?force=true")
+          echo "probe Worker delete: HTTP $code (404 = already gone)"
+
+  shards:
+    name: Shard list
+    if: github.ref == 'refs/heads/main' && inputs.job == 'copy' && inputs.confirm == format('APPLY copy {0}', inputs.bucket)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      list: ${{ steps.list.outputs.list }}
+    steps:
+      - id: list
+        env:
+          SHARDS: ${{ inputs.shards }}
+        run: |
+          set -euo pipefail
+          [[ "$SHARDS" =~ ^[0-9]+$ ]] && (( SHARDS >= 1 && SHARDS <= 64 )) || { echo "shards must be 1 to 64" >&2; exit 1; }
+          echo "list=$(jq -cn --argjson n "$SHARDS" '[range($n)]')" >> "$GITHUB_OUTPUT"
+
+  copy:
+    name: ${{ inputs.bucket }} shard ${{ matrix.shard }}
+    needs: shards
+    environment: cloudflare-account-move
+    runs-on: ubuntu-latest
+    # A shard that runs out of time is simply run again: it copies what is still missing.
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.shards.outputs.list) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Copy
+        env:
+          CF_MOVE_TARGET_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
+          CF_MOVE_TARGET_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_MOVE_SOURCE_ACCOUNT_ID: ${{ secrets.CF_MOVE_SOURCE_ACCOUNT_ID }}
+          CF_MOVE_SOURCE_API_TOKEN: ${{ secrets.CF_MOVE_SOURCE_API_TOKEN }}
+          CF_MOVE_SOURCE_R2_KEY: ${{ secrets.CF_MOVE_SOURCE_R2_KEY }}
+          CF_MOVE_SOURCE_R2_SECRET: ${{ secrets.CF_MOVE_SOURCE_R2_SECRET }}
+          # The listings of a bucket with millions of keys are held in memory.
+          NODE_OPTIONS: --max-old-space-size=8192
+          SIDE_CONFIRM: ${{ inputs.confirm }}
+          SIDE_BUCKET: ${{ inputs.bucket }}
+          SIDE_SHARDS: ${{ inputs.shards }}
+          SIDE_SHARD: ${{ matrix.shard }}
+          SIDE_STALE_BEFORE: ${{ inputs.stale_before }}
+        run: |
+          set -euo pipefail
+          flags=()
+          if [[ -n "$SIDE_STALE_BEFORE" ]]; then flags+=(--stale-before "$SIDE_STALE_BEFORE"); fi
+          node --experimental-strip-types --no-warnings scripts/cf-move/side.ts copy --confirm "$SIDE_CONFIRM" \
+            --bucket "$SIDE_BUCKET" --shards "$SIDE_SHARDS" --shard "$SIDE_SHARD" "${flags[@]}"

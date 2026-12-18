@@ -3,6 +3,7 @@ import { CommunityPost, LikePostResponse } from '@al-ummah/shared-types';
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import Queue, { MessageType } from '../../lib/queue';
+import { withPostCounts } from '../../lib/post-counters';
 import { logger } from '../../lib/logger';
 
 export class UnlikeCommunityPost extends AuthenticatedRoute {
@@ -15,7 +16,7 @@ export class UnlikeCommunityPost extends AuthenticatedRoute {
         postId: z.string().describe('Post ID to unlike'),
       }),
       headers: z.object({
-        channelId: z.string().optional().describe('Actor channel ID (the channel removing the like)'),
+        channelId: z.string().optional().nullable().describe('Actor channel ID (the channel removing the like)'),
       }),
     },
     responses: {
@@ -48,7 +49,7 @@ export class UnlikeCommunityPost extends AuthenticatedRoute {
     const userId = this.getUserId(c);
     const { channelId: postChannelId, postId } = c.req.param();
     const request: any = await this.getValidatedData<typeof this.schema>();
-    const userChannelId = request.headers?.channelId;
+    const userChannelId = request.headers?.channelId ?? undefined;
 
     try {
       // Direct key lookup (O(1))
@@ -59,7 +60,7 @@ export class UnlikeCommunityPost extends AuthenticatedRoute {
         return c.json({ error: 'Post not found' }, 404);
       }
 
-      const post: CommunityPost = await postData.json();
+      const post: CommunityPost = await withPostCounts(c.env.NOTIFICATIONS_DB, [await postData.json<CommunityPost>()]).then(([p]) => p);
 
       // Check if user liked
       const likeKey = `likes/${postId}/${userId}.json`;

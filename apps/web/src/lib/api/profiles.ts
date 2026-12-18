@@ -1,15 +1,41 @@
 'use server';
 
+import { cache } from 'react';
 import { Profile } from "@/interfaces";
 import { ApiResponse, ProfileUpdateRequest } from "./types";
-import { apiRequestServer, buildApiUrl } from "./api-client";
+import { unwrapProfile } from "./profiles-utils";
+import { apiRequestServer, apiRequestServerResult, buildApiUrl } from "./api-client";
+import { reportWebServerError } from '@/lib/errors/server-report';
+import { apiSegment } from "@/lib/security/safe-input";
 import { getServerAuthContext } from "./server-auth";
 import {
   logApiSuccess,
   logApiError,
-  logApiAuth
+  logApiAuth,
+  logApiStep
 } from "./logger";
 import { logger } from '@/lib/logger-server';
+import { VIDEOS_ACCOUNT_PENDING_DELETION_CODE, VIDEOS_BANNED_CODE } from '@al-ummah/shared-types';
+
+/**
+ * GET /api/profile once per server request and signed-in session (#277): layouts, pages and the
+ * components under them that ask for the signed-in user's profile in one render share one read.
+ * React's `cache` lives for one request only, so nothing is shared between requests or users;
+ * the key is the user and their access token, so a session change mid-request reads again.
+ */
+const readOwnProfile = cache((_userId: string, _accessToken: string) =>
+  apiRequestServer<unknown>(
+    {
+      method: 'GET',
+      url: buildApiUrl('/api/profile'),
+      functionName: 'getProfileCurrent',
+      // No profile yet: a first sign-in
+      expectedStatuses: [404]
+    },
+    getServerAuthContext,
+    true // require auth
+  )
+);
 
 /**
  * Get the current authenticated user's profile
@@ -22,7 +48,8 @@ export async function getProfileCurrent(): Promise<Profile | null> {
 
   const authContext = await getServerAuthContext();
   if (!authContext) {
-    logApiError(fnName, 'Not authenticated');
+    // Signed out, or a session that just ended: an answer, not an error
+    logApiStep({ functionName: fnName, step: 'Not authenticated' });
     return null;
   }
 
@@ -32,47 +59,15 @@ export async function getProfileCurrent(): Promise<Profile | null> {
     tokenLength: authContext.accessToken?.length
   });
 
-  const result = await apiRequestServer<unknown>(
-    {
-      method: 'GET',
-      url: buildApiUrl('/api/profile'),
-      functionName: fnName
-    },
-    getServerAuthContext,
-    true // require auth
-  );
+  const result = await readOwnProfile(authContext.userId ?? '', authContext.accessToken ?? '');
 
   if (!result) {
     return null;
   }
 
-  // Handle different response formats
-  let profile: Profile | null = null;
-
-  if (result && typeof result === 'object') {
-    const response = result as Record<string, unknown>;
-
-    // If it's already a Profile object
-    if ('id' in response && 'email' in response) {
-      logApiSuccess(fnName, 'Response format: Direct Profile object');
-      profile = response as unknown as Profile;
-    }
-    // If it's wrapped in a success/result structure
-    else if ('success' in response && 'result' in response) {
-      const resultObj = response.result as Record<string, unknown>;
-      if (resultObj && 'profile' in resultObj) {
-        logApiSuccess(fnName, 'Response format: Wrapped in success/result structure');
-        profile = resultObj.profile as Profile;
-      }
-    }
-    // If it's wrapped differently
-    else if ('profile' in response) {
-      logApiSuccess(fnName, 'Response format: Wrapped in profile property');
-      profile = response.profile as Profile;
-    }
-    else {
-      logApiError(fnName, 'Response format not recognized', { responseKeys: Object.keys(response) });
-    }
+  const profile = unwrapProfile(result);
+  if (!profile && result && typeof result === 'object') {
+    logApiError(fnName, 'Response format not recognized', { responseKeys: Object.keys(result) });
   }
 
   if (profile) {
@@ -100,58 +95,37 @@ export async function getProfileById(userId: string): Promise<Profile | null> {
 
   const authContext = await getServerAuthContext();
   if (!authContext) {
-    logApiError(fnName, 'Not authenticated');
+    // Signed out, or a session that just ended: an answer, not an error
+    logApiStep({ functionName: fnName, step: 'Not authenticated' });
     return null;
   }
 
-  logger.info(`[${fnName}] 🔐 Authentication:`);
-  logger.info(`[${fnName}]   Requesting User ID: ${authContext.userId}`);
-  logger.info(`[${fnName}]   Target User ID: ${userId}`);
-  logger.info(`[${fnName}]   Has Token: true`);
-  logger.info(`[${fnName}]   Token Length: ${authContext.accessToken?.length} chars`);
+  logger.debug(`[${fnName}] 🔐 Authentication:`);
+  logger.debug(`[${fnName}]   Requesting User ID: ${authContext.userId}`);
+  logger.debug(`[${fnName}]   Target User ID: ${userId}`);
+  logger.debug(`[${fnName}]   Has Token: true`);
+  logger.debug(`[${fnName}]   Token Length: ${authContext.accessToken?.length} chars`);
 
-  const result = await apiRequestServer<unknown>(
-    {
-      method: 'GET',
-      // Account details come only from the authenticated self route
-      url: buildApiUrl(userId === authContext.userId ? '/api/profile' : `/api/profiles/${userId}`),
-      functionName: fnName
-    },
-    getServerAuthContext,
-    true // require auth
-  );
+  const result = userId === authContext.userId
+    // Account details come only from the authenticated self route
+    ? await readOwnProfile(authContext.userId, authContext.accessToken ?? '')
+    : await apiRequestServer<unknown>(
+        {
+          method: 'GET',
+          url: buildApiUrl(`/api/profiles/${apiSegment(userId)}`),
+          functionName: fnName,
+        },
+        getServerAuthContext,
+        true // require auth
+      );
 
   if (!result) {
     return null;
   }
 
-  // Handle different response formats
-  let profile: Profile | null = null;
-
-  if (result && typeof result === 'object') {
-    const response = result as Record<string, unknown>;
-
-    // If it's already a Profile object
-    if ('id' in response && 'email' in response) {
-      logApiSuccess(fnName, 'Response format: Direct Profile object');
-      profile = response as unknown as Profile;
-    }
-    // If it's wrapped in a success/result structure
-    else if ('success' in response && 'result' in response) {
-      const resultObj = response.result as Record<string, unknown>;
-      if (resultObj && 'profile' in resultObj) {
-        logApiSuccess(fnName, 'Response format: Wrapped in success/result structure');
-        profile = resultObj.profile as Profile;
-      }
-    }
-    // If it's wrapped differently
-    else if ('profile' in response) {
-      logApiSuccess(fnName, 'Response format: Wrapped in profile property');
-      profile = response.profile as Profile;
-    }
-    else {
-      logApiError(fnName, 'Response format not recognized', { responseKeys: Object.keys(response) });
-    }
+  const profile = unwrapProfile(result);
+  if (!profile && result && typeof result === 'object') {
+    logApiError(fnName, 'Response format not recognized', { responseKeys: Object.keys(result) });
   }
 
   if (profile) {
@@ -169,6 +143,19 @@ export async function getProfileById(userId: string): Promise<Profile | null> {
 }
 
 /**
+ * A site path such as the default '/avatar.png' is a placeholder, never an upload: the API refuses
+ * any image this account did not upload (400 on the field), so a create leaves it out.
+ */
+function withoutPlaceholderImages<T extends { avatarUrl?: string; coverUrl?: string }>(data: T): T {
+  const out = { ...data };
+  for (const field of ['avatarUrl', 'coverUrl'] as const) {
+    const value = out[field];
+    if (typeof value === 'string' && value.trim().startsWith('/')) delete out[field];
+  }
+  return out;
+}
+
+/**
  * Create a new profile for the current authenticated user
  * POST /api/profiles
  * Server action that properly handles HttpOnly cookies
@@ -179,7 +166,7 @@ export async function createProfileAPI(
 ): Promise<ApiResponse<{ profile: Profile }> | null> {
   const fnName = 'createProfileAPI';
 
-  logger.info(`[${fnName}] Starting profile creation...`);
+  logger.debug(`[${fnName}] Starting profile creation...`);
 
   const authContext = await getServerAuthContext();
   if (!authContext) {
@@ -188,7 +175,7 @@ export async function createProfileAPI(
     return null;
   }
 
-  logger.info(`[${fnName}] Auth context:`, {
+  logger.debug(`[${fnName}] Auth context:`, {
     userId: authContext.userId,
     hasToken: !!authContext.accessToken,
     tokenLength: authContext.accessToken?.length
@@ -200,24 +187,35 @@ export async function createProfileAPI(
     tokenLength: authContext.accessToken?.length
   });
 
-  const requestBody = { ...data, id: authContext.userId };
-  logger.info(`[${fnName}] Request body:`, { ...requestBody, email: '***' });
+  const requestBody = { ...withoutPlaceholderImages(data), id: authContext.userId };
+  logger.debug(`[${fnName}] Request body:`, { ...requestBody, email: '***' });
 
-  const result = await apiRequestServer<ApiResponse<{ profile: Profile }>>(
+  const answer = await apiRequestServerResult<ApiResponse<{ profile: Profile }>>(
     {
       method: 'POST',
       url: buildApiUrl('/api/profiles'),
       body: requestBody,
-      functionName: fnName
+      functionName: fnName,
+      // The create is an upsert keyed by the user id, so a try that lost its connection is safe to repeat (#2201)
+      retryNetworkErrors: true,
     },
     getServerAuthContext,
     true // require auth
   );
+  const result = answer.data;
 
   if (result) {
     logApiSuccess(fnName, 'Profile created successfully', result);
   } else {
-    logger.error(`[${fnName}] Profile creation returned null`);
+    logger.error(`[${fnName}] Profile creation returned null`, { status: answer.status });
+    // No answer at all, even after the retries: the Errors page gets one group for it. The form
+    // stays filled and shows "try again" (profile/create page).
+    if (answer.status === null) {
+      await reportWebServerError(new Error('Profile create got no answer from the videos API'), {
+        route: 'profile:create',
+        extra: { stage: 'api_request' },
+      });
+    }
   }
 
   return result;
@@ -311,7 +309,8 @@ export async function createProfile(data: {
   bioLocalized?: Record<string, string>;
   avatarUrl?: string;
   coverUrl?: string;
-  email: string;
+  /** The API takes the email from the signed-in account */
+  email?: string;
   timezone?: string;
 }) {
   return createProfileAPI(data);
@@ -404,3 +403,38 @@ export async function uploadProfileCover(formData: FormData): Promise<Profile | 
 
 // Note: Functions that call client-side callbacks (like setProfile)
 // have been moved to profiles-client.ts to avoid server/client conflicts
+export interface VideosAccountStatus {
+  /** Banned on the videos platform (admin decision; their Auth account is not affected) */
+  banned: boolean;
+  /** The ban's reason, when banned */
+  reason: string | null;
+  /** An admin deleted their videos data; restorable for 30 days, and nothing can be changed meanwhile (#701) */
+  pendingDeletion: boolean;
+}
+
+const ACTIVE: VideosAccountStatus = { banned: false, reason: null, pendingDeletion: false };
+
+/**
+ * Whether the signed-in user may use the videos platform. api-videos answers
+ * GET /api/profile with 403 `videos_banned` for a banned user and 403
+ * `videos_account_pending_deletion` while an admin deletion of their videos
+ * data is pending (a ban wins).
+ */
+export async function getVideosAccountStatus(): Promise<VideosAccountStatus> {
+  const authContext = await getServerAuthContext();
+  if (!authContext?.accessToken) return ACTIVE;
+  try {
+    const res = await fetch(buildApiUrl('/api/profile'), {
+      headers: { Authorization: `Bearer ${authContext.accessToken}` },
+      cache: 'no-store',
+    });
+    if (res.status !== 403) return ACTIVE;
+    const body = (await res.json().catch(() => ({}))) as { code?: string; ban?: { reason?: string | null } };
+    if (body.code === VIDEOS_BANNED_CODE) return { ...ACTIVE, banned: true, reason: body.ban?.reason ?? null };
+    if (body.code === VIDEOS_ACCOUNT_PENDING_DELETION_CODE) return { ...ACTIVE, pendingDeletion: true };
+    return ACTIVE;
+  } catch (error) {
+    logger.warn('[getVideosAccountStatus] Could not read the account state', { error: error instanceof Error ? error.message : String(error) });
+    return ACTIVE;
+  }
+}

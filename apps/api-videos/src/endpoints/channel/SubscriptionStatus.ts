@@ -1,16 +1,16 @@
-import { Str } from "chanfana";
+import { Str } from "../../lib/chanfana-params";
 import { z } from "zod";
 import { Channel, ResponseError } from "../../lib/types";
 import R2Repository from "../../lib/r2Repo";
 import { logger } from '../../lib/logger';
 import { OptionalAuthRoute, AppContext } from "../../base";
-import { countSubscribers, isSubscribed } from "../../lib/subscriptions";
+import { isSubscribedTo, subscriberCounts } from "../../lib/subscription-store";
 
 export class SubscriptionStatus extends OptionalAuthRoute {
 	schema = {
 		tags: ["Subscriptions"],
 		summary: "Get the current viewer's subscription status for a channel",
-		description: "Returns isSubscribed for the authenticated user (scoped to the channelId header when present) and the channel's subscriber count. Unauthenticated requests get isSubscribed=false.",
+		description: "Returns isSubscribed for the caller's current identity: the channel in the channelId header when one is active, otherwise the member's own (channel-less) subscription. subscriberCount counts every subscriber identity once (members and channels). Unauthenticated requests get isSubscribed=false.",
 		request: {
 			params: z.object({
 				id: Str({ description: "Target channel ID" }),
@@ -54,9 +54,12 @@ export class SubscriptionStatus extends OptionalAuthRoute {
 			return c.json({ success: false, error: "Channel not found" }, 404);
 		}
 
-		const subscribed = userId
-			? isSubscribed(channel.subscriptions, { userId, channelId: viewerChannelId })
-			: false;
+		// D1 for channels whose subscriptions moved there, the R2 array otherwise (AV-4)
+		const channelRef = { ...channel, id };
+		const [subscribed, counts] = await Promise.all([
+			userId ? isSubscribedTo(c.env.NOTIFICATIONS_DB, channelRef, { userId, channelId: viewerChannelId }) : Promise.resolve(false),
+			subscriberCounts(c.env.NOTIFICATIONS_DB, [channelRef]),
+		]);
 
 		logger.debug('[SubscriptionStatus] Resolved', { channelId: id, userId, viewerChannelId, subscribed });
 
@@ -65,7 +68,7 @@ export class SubscriptionStatus extends OptionalAuthRoute {
 			result: {
 				channelId: id,
 				isSubscribed: subscribed,
-				subscriberCount: countSubscribers(channel.subscriptions),
+				subscriberCount: counts.get(id) ?? 0,
 			},
 		};
 	}

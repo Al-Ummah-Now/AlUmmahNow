@@ -2,7 +2,7 @@
  * Subtitle format converter
  */
 
-import { SubtitleFormat } from '@al-ummah/shared-types';
+import { SubtitleData, SubtitleFormat } from '@al-ummah/shared-types';
 import { SubtitleParser } from './parser';
 import { SRTParser } from './srt-parser';
 import { VTTParser } from './vtt-parser';
@@ -79,6 +79,11 @@ export class SubtitleConverter {
    */
   toWebVTT(content: string, format?: SubtitleFormat): string {
     return this.convert(content, format || 'auto', 'vtt');
+  }
+
+  /** Serialize already-parsed and validated subtitle data directly to WebVTT without re-parsing. */
+  formatAsWebVTT(data: SubtitleData): string {
+    return this.parsers.get('vtt')!.toWebVTT(data);
   }
 
   /**

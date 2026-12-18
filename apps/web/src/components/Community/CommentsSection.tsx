@@ -1,9 +1,12 @@
 'use client';
 
+import { ThemedSelectField } from '@/components/ui/ThemedSelectField';
 import { logger } from '@/lib/logger-client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { PostComment } from '@al-ummah/shared-types';
+import { PostComment, formatCountNoun } from '@al-ummah/shared-types';
+import { useLanguage } from '@/hooks/useLanguage';
+import { SignInToComment } from '@/components/comments-shared/SignInToComment';
 import { cn } from '@/lib/utils';
 import CommentForm from './CommentForm';
 import Comment from './Comment';
@@ -38,6 +41,7 @@ export default function CommentsSection({
   channelId,
   userId,
 }: CommentsSectionProps) {
+  const { t, lang } = useLanguage();
   const [comments, setComments] = useState<PostComment[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -126,29 +130,25 @@ export default function CommentsSection({
     <div
       id={`post-${postId}-comments`}
       className={cn(
-        'border-t border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4',
+        // No fill of its own: the card's shared surface shows through (owner review; aun-surfaces)
+        'border-t border-[var(--fanous-color-divider)] bg-transparent p-4',
         isRTL && 'text-right'
       )}
     >
       {/* Header */}
-      <div className={cn('flex items-center justify-between mb-4', isRTL && 'flex-row-reverse')}>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
-          {totalComments > 0
-            ? isRTL
-              ? `${totalComments} ${totalComments === 1 ? 'تعليق' : 'تعليقات'}`
-              : `${totalComments} ${totalComments === 1 ? 'Comment' : 'Comments'}`
-            : isRTL
-            ? 'التعليقات'
-            : 'Comments'}
+          {/* The shared count grammar: «تعليق واحد», «تعليقان», «٣ تعليقات», «١١ تعليقًا» (#1622) */}
+          {totalComments > 0 ? formatCountNoun(lang, totalComments, 'comment') : t.comments.title}
         </h3>
 
         {/* Sort Selector */}
         {comments.length > 0 && (
-          <div className={cn('flex items-center gap-2', isRTL && 'flex-row-reverse')}>
+          <div className="flex items-center gap-2">
             <svg className="w-5 h-5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 4h13M3 8h9m-9 4h6m4 0l4-4m0 0l4 4m-4-4v12" />
             </svg>
-            <select
+            <ThemedSelectField
               value={sortBy}
               onChange={(e) => handleSortChange(e.target.value as SortBy)}
               className={cn(
@@ -158,15 +158,20 @@ export default function CommentsSection({
                 'cursor-pointer'
               )}
             >
-              <option value="top">{isRTL ? 'الأكثر إعجاباً' : 'Top comments'}</option>
-              <option value="newest">{isRTL ? 'الأحدث أولاً' : 'Newest first'}</option>
-            </select>
+              <option value="top">{t.comments.sortTop}</option>
+              <option value="newest">{t.comments.sortNewest}</option>
+            </ThemedSelectField>
           </div>
         )}
       </div>
 
-      {/* Comment Form */}
-      {commentsEnabled && (
+      {/* Comment Form: signed out, the watch page's sign-in prompt instead of a guest composer (#1622) */}
+      {commentsEnabled && !userId && (
+        <div className="mb-6">
+          <SignInToComment testId="post-comments-sign-in" />
+        </div>
+      )}
+      {commentsEnabled && userId && (
         <div className="mb-6">
           <CommentForm
             postChannelId={postChannelId}
@@ -184,7 +189,7 @@ export default function CommentsSection({
 
       {!commentsEnabled && (
         <div className={cn('text-center py-8 text-gray-500 dark:text-gray-400', isRTL && 'text-right')}>
-          {isRTL ? 'التعليقات معطلة لهذا المنشور' : 'Comments are disabled for this post'}
+          {t.comments.postCommentsOff}
         </div>
       )}
 
@@ -192,7 +197,7 @@ export default function CommentsSection({
       {loading && (
         <div className="space-y-6">
           {[1, 2, 3].map((i) => (
-            <div key={i} className={cn('flex gap-3 animate-pulse', isRTL && 'flex-row-reverse')}>
+            <div key={i} className="flex animate-pulse gap-3">
               <div className="w-10 h-10 bg-gray-300 dark:bg-gray-600 rounded-full flex-shrink-0" />
               <div className="flex-1 space-y-2">
                 <div className="h-4 bg-gray-300 dark:bg-gray-600 rounded w-1/4" />
@@ -221,12 +226,10 @@ export default function CommentsSection({
             />
           </svg>
           <p className="text-gray-500 dark:text-gray-400 text-lg font-medium">
-            {isRTL ? 'كن أول من يعلق!' : 'Be the first to comment!'}
+            {t.comments.beFirst}
           </p>
           <p className="text-gray-400 dark:text-gray-500 text-sm mt-1">
-            {isRTL
-              ? 'شارك أفكارك حول هذا المنشور'
-              : 'Share your thoughts about this post'}
+            {t.comments.shareThoughts}
           </p>
         </div>
       )}
@@ -247,6 +250,8 @@ export default function CommentsSection({
                 channelId={channelId}
                 userId={userId}
                 isPostOwner={isPostOwner}
+                viewerAvatar={userAvatar}
+                viewerName={userDisplayName}
                 onCommentUpdated={handleCommentUpdated}
                 onCommentDeleted={handleCommentDeleted}
                 onReplyCreated={handleReplyCreated}
@@ -266,6 +271,8 @@ export default function CommentsSection({
               channelId={channelId}
               userId={userId}
               isPostOwner={isPostOwner}
+              viewerAvatar={userAvatar}
+              viewerName={userDisplayName}
               onCommentUpdated={handleCommentUpdated}
               onCommentDeleted={handleCommentDeleted}
               onReplyCreated={handleReplyCreated}
@@ -282,7 +289,7 @@ export default function CommentsSection({
                   'px-6 py-2.5 rounded-full text-sm font-medium transition-colors',
                   'border-2 border-blue-600 text-blue-600',
                   'hover:bg-blue-50 dark:hover:bg-blue-900/20',
-                  'disabled:opacity-50 disabled:cursor-not-allowed',
+                  'aun-disabled-secondary disabled:cursor-not-allowed',
                   'flex items-center gap-2'
                 )}
               >
@@ -292,14 +299,14 @@ export default function CommentsSection({
                       <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                       <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
                     </svg>
-                    {isRTL ? 'جارٍ التحميل...' : 'Loading...'}
+                    {t.comments.loading}
                   </>
                 ) : (
                   <>
                     <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
                     </svg>
-                    {isRTL ? 'عرض المزيد من التعليقات' : 'Show more comments'}
+                    {t.comments.loadMore}
                   </>
                 )}
               </button>

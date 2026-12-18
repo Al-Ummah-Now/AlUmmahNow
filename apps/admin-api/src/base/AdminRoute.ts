@@ -1,4 +1,4 @@
-import { OpenAPIRoute } from 'chanfana';
+import { ApiException, OpenAPIRoute } from 'chanfana';
 import { HTTPException } from 'hono/http-exception';
 import { AppContext, AuthContext } from './types';
 import { logger } from '../lib/logger';
@@ -38,7 +38,7 @@ export abstract class AdminRoute extends OpenAPIRoute {
     const auth = c.get('auth');
 
     // Debug: Log what we received in auth context
-    logger.info('[AdminRoute] Auth context received', {
+    logger.debug('[AdminRoute] Auth context received', {
       hasAuth: !!auth,
       authKeys: auth ? Object.keys(auth) : [],
       userId: auth?.userId,
@@ -50,7 +50,7 @@ export abstract class AdminRoute extends OpenAPIRoute {
     });
 
     if (!auth) {
-      logger.warn('[AdminRoute] Authentication required but not present', {
+      logger.debug('[AdminRoute] Authentication required but not present', {
         path: c.req.path,
         method: c.req.method
       });
@@ -80,7 +80,19 @@ export abstract class AdminRoute extends OpenAPIRoute {
       path: c.req.path
     });
 
-    return super.execute(...args);
+    try {
+      return await super.execute(...args);
+    } catch (e) {
+      // fromHono() makes chanfana 3 re-throw its own errors (a failed request schema) to app.onError;
+      // answer them here with chanfana's body, as chanfana 2 did
+      if (e instanceof ApiException) {
+        return new Response(JSON.stringify({ success: false, errors: e.buildResponse(), result: {} }), {
+          status: e.status,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      throw e;
+    }
   }
 
   /**
@@ -92,7 +104,7 @@ export abstract class AdminRoute extends OpenAPIRoute {
       // Get roles from auth context (already validated by adminMiddleware)
       const auth = c.get('auth');
 
-      logger.info('[AdminRoute] checkAdminRole called', {
+      logger.debug('[AdminRoute] checkAdminRole called', {
         userId,
         hasAuth: !!auth,
         authRoles: auth?.roles,
@@ -108,7 +120,7 @@ export abstract class AdminRoute extends OpenAPIRoute {
       const isAdmin = hasAdminRole(roles);
       const isModerator = hasModeratorRole(roles);
 
-      logger.info('[AdminRoute] Role check result', {
+      logger.debug('[AdminRoute] Role check result', {
         userId,
         roles,
         rolesLength: roles.length,

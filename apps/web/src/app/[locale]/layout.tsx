@@ -12,14 +12,33 @@ import { logger } from '@/lib/logger-client';
  */
 
 import React from 'react';
+import type { Metadata } from 'next';
+import { notFoundMetadata } from '@/lib/seo/not-found-metadata';
+import { getTranslations } from '@/lib/i18n/utils/getTranslations';
 import { notFound } from 'next/navigation';
 import ProfileGuard from '@/components/ProfileGuard';
 import { HtmlLocaleAttributes } from '@/components/HtmlLocaleAttributes';
+import { NavigationRecorder } from '@/components/analytics/NavigationRecorder';
+import { ListenAudioProvider } from '@/components/listen/ListenAudioProvider';
 import { isLocaleSupported, getTextDirection } from '@/lib/i18n/utils';
+import UndoToastHost from '@/components/common/UndoToastHost';
 
 interface LocaleLayoutProps {
   children: React.ReactNode;
   params: Promise<{ locale: string }>;
+}
+
+/**
+ * The site name in the page's language: the title of every page that does not set its own
+ * (home included), so /ar pages never carry the English name.
+ */
+export async function generateMetadata({ params }: Pick<LocaleLayoutProps, 'params'>): Promise<Metadata> {
+  const { locale } = await params;
+  // The layout answers 404 for it: the error page's title and robots
+  if (!isLocaleSupported(locale)) return notFoundMetadata();
+  const appName = getTranslations(locale === 'ar' ? 'ar' : 'en').common.appName;
+  // "{page} | site" on every page that sets its own title; the site name alone otherwise (wiki AUN-SEO)
+  return { title: { default: appName, template: `%s | ${appName}` } };
 }
 
 /**
@@ -36,7 +55,7 @@ export default async function LocaleLayout({
 
   // Validate locale - return 404 if not supported
   if (!isLocaleSupported(locale)) {
-    logger.warn(`[LocaleLayout] Unsupported locale requested: ${locale}`);
+    logger.debug(`[LocaleLayout] Unsupported locale requested: ${locale}`);
     notFound();
   }
 
@@ -51,9 +70,13 @@ export default async function LocaleLayout({
   return (
     <ProfileGuard>
       <HtmlLocaleAttributes locale={locale} dir={dir} />
-      <div dir={dir} lang={locale}>
-        {children}
-      </div>
+      <NavigationRecorder />
+      <ListenAudioProvider>
+        <div dir={dir} lang={locale}>
+          {children}
+          <UndoToastHost />
+        </div>
+      </ListenAudioProvider>
     </ProfileGuard>
   );
 }

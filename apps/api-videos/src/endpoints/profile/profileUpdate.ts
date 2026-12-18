@@ -1,4 +1,11 @@
-import { Bool } from "chanfana";
+import { apiError } from '../../lib/api-error';
+import { invalidImageField } from '../../lib/image-write-urls';
+import { nameLocale } from "../../lib/name-locale";
+import { renameCollectionsForUser, userCollectionName } from "../../lib/channelCollection";
+import { inBackground } from "../../lib/websocket-notify";
+import { bearerOf, namesChanged, syncNamesToAuth } from "../../lib/auth-name-sync";
+import { withAccountEmail } from "../../lib/account-email";
+import { Bool } from "../../lib/chanfana-params";
 import { z } from "zod";
 import { Profile as BusinessProfile, ResponseError } from "../../lib/types";
 import { ProfileUpdateInput } from "../../lib/model/input";
@@ -61,8 +68,8 @@ export class ProfileUpdate extends AuthenticatedRoute {
         // Get user ID from auth - profile ID is always the user ID
         const userId = this.getUserId(c);
 
-        // Retrieve the validated request body
-        const profileUpdateInput = request.body;
+        // The validated request body, with the signed-in account's email (a submitted one is ignored)
+        const profileUpdateInput = withAccountEmail(request.body, this.getAuth(c));
 
         // Get existing profile from storage (profile ID = user ID)
         const bucket = c.env.profiles;
@@ -77,17 +84,34 @@ export class ProfileUpdate extends AuthenticatedRoute {
             }, 404);
         }
 
-        // Update the profile with new values
-        const updatedProfile = {
-            ...existingProfile,
-            ...profileUpdateInput,
-            dateModified: new Date().toISOString(),
-            // Preserve localized fields if provided
-            displayNameLocalized: profileUpdateInput.displayNameLocalized ?? existingProfile.displayNameLocalized,
-            bioLocalized: profileUpdateInput.bioLocalized ?? existingProfile.bioLocalized,
-        };
+        const invalidImage = await invalidImageField(c.env, userId, profileUpdateInput, existingProfile);
+        if (invalidImage) return apiError(c, 400, 'invalid_request', { field: invalidImage });
 
-        await repository.putObject(userId, updatedProfile);
+        // Update the profile on the fresh copy with a conditional write
+        // (SCALABILITY-AUDIT AV-6), so a concurrent change (watch history,
+        // consent, another device) is not overwritten
+        const updatedProfile = await repository.updateObject(userId, (fresh) => {
+            Object.assign(fresh, profileUpdateInput, {
+                dateModified: new Date().toISOString(),
+                // Preserve localized fields if provided
+                displayNameLocalized: profileUpdateInput.displayNameLocalized ?? fresh.displayNameLocalized,
+                bioLocalized: profileUpdateInput.bioLocalized ?? fresh.bioLocalized,
+            });
+        });
+        if (!updatedProfile) {
+            return c.json({ success: false, error: "Profile not found" }, 404);
+        }
+
+        // The user's Bunny collections follow the display name / handle (lib/channelCollection.ts)
+        if (userCollectionName(updatedProfile as never, userId) !== userCollectionName(existingProfile as never, userId)) {
+            inBackground(c, 'user-collection-rename', () => renameCollectionsForUser(c.env as never, userId, updatedProfile as never));
+        }
+
+        // Every Auth-backed app names the account from Auth: send the names there when they change
+        if (namesChanged(existingProfile as never, updatedProfile as never)) {
+            const token = bearerOf(c.req.header("Authorization"));
+            inBackground(c, 'auth-name-sync', () => syncNamesToAuth(c.env.Issuer, token, updatedProfile as never));
+        }
 
         // Send queue message for profile update
         const queue = new Queue(c.env.queue);
@@ -98,7 +122,7 @@ export class ProfileUpdate extends AuthenticatedRoute {
         });
 
         // Transform to view model for response
-        const profileView = transformProfileToView(updatedProfile);
+        const profileView = transformProfileToView(updatedProfile, nameLocale(c));
 
         return {
             success: true,

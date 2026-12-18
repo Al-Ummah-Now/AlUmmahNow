@@ -54,7 +54,7 @@ export const REACT_ROOT_EVENT_TYPES: ReadonlyArray<string> = [
   'pointerdown', 'pointermove', 'pointerout', 'pointerover', 'pointerup', 'progress', 'ratechange',
   'reset', 'resize', 'seeked', 'seeking', 'stalled', 'submit', 'suspend', 'timeupdate', 'touchcancel',
   'touchend', 'touchstart', 'volumechange', 'scroll', 'scrollend', 'toggle', 'touchmove', 'waiting',
-  'wheel', 'animationend', 'animationiteration', 'animationstart', 'dblclick', 'focusin', 'focusout',
+  'wheel', 'animationend', 'animationcancel', 'animationiteration', 'animationstart', 'dblclick', 'focusin', 'focusout',
   'transitionrun', 'transitionstart', 'transitioncancel', 'transitionend', 'change', 'selectionchange',
   'compositionend', 'compositionstart', 'compositionupdate', 'textInput', 'beforeinput', 'select',
 ];
@@ -95,14 +95,28 @@ export const GLOBAL_EVENT_ALLOWLIST: ReadonlySet<string> = new Set([
   'session-updated',
   // Comment timestamps seek the watch-page player (lib/video/comment-timestamps.ts)
   'aun:player-seek',
+  // Accepting or declining a channel invitation refreshes the account menu's count (lib/channels/invites-count.ts)
+  'aun:channel-invites-changed',
+  // A channel moved or a role changed: the account provider reloads the channel list (lib/notifications/channel-access.ts)
+  'aun:channel-access-changed',
+  // The unread count changed (lib/notifications/render.ts), the account menu opens (lib/navigation/account-menu-events.ts),
+  // the identity tour starts (lib/help/tour-events.ts)
+  'aun:notifications-unread',
+  'aun:account-menu',
+  'aun:identity-tour',
+  // The build update bar asks the navigation guard about unsaved changes before reloading.
+  'aun:reload-request',
   // Radix DismissableLayer re-renders open layers through this document event;
   // without it a dialog's content keeps pointer-events: none (dialogs can't be clicked)
   'dismissableLayer.update',
   // Page lifecycle: analytics flush, web-vitals, TanStack Query focus refetch
   'visibilitychange',
+  'prerenderingchange',
+  // video.js listens for its own 'dispose' on every element it watches, the document included
+  'dispose',
   'pagehide',
   'pageshow',
-  'beforeunload',
+  // No 'beforeunload': the app never shows browser prompts; flushes use pagehide
   'unload',
   'load',
   'DOMContentLoaded',
@@ -158,6 +172,7 @@ export const GLOBAL_EVENT_ALLOWLIST: ReadonlySet<string> = new Set([
   'dragend',
   // Animation / transitions (Radix presence)
   'animationend',
+  'animationcancel',
   'transitionend',
   // React root event delegation. Next.js hydrates the whole `document`, so React
   // registers one listener per supported event on it. When this chunk evaluates

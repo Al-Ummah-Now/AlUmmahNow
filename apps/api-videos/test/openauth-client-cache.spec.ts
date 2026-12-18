@@ -67,6 +67,24 @@ describe('getClient (per-isolate OpenAuth client)', () => {
 		assert.notEqual(await getClient(env, () => t), a);
 	});
 
+	// prod 2026-12-01 03:25Z: GET /api/channels/access answered 401 to a signed-in viewer because the
+	// JWKS fetch it waited on was another request's ("This promise was created by a request that has
+	// since ended, so it can never settle"). The token was valid.
+	it('verifies once more when the key fetch it waited on belonged to a finished request', async () => {
+		const serve = globalThis.fetch;
+		let jwksFetches = 0;
+		globalThis.fetch = (async (input: RequestInfo | URL) => {
+			const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+			if (url.pathname === '/.well-known/jwks.json' && jwksFetches++ === 0) {
+				throw new Error('This promise was created by a request that has since ended, so it can never settle.');
+			}
+			return serve(input);
+		}) as typeof fetch;
+		const result = await (await getClient(env)).verify(subjects, await sign('usr_cross'));
+		assert.ok(!('err' in result && result.err), 'a valid token verifies');
+		assert.equal(jwksFetches, 2);
+	});
+
 	it('uses a separate client for a different issuer or client id', async () => {
 		const a = await getClient(env);
 		assert.notEqual(await getClient({ ...env, ClientId: 'client-2' }), a);

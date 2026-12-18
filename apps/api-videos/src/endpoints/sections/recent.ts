@@ -1,30 +1,19 @@
+import { CATEGORY_SLUG_PATTERN } from "@al-ummah/shared-types";
 import { PublicRoute, AppContext } from "../../base";
 import { isVideoPubliclyVisible } from "../../lib/visibility";
-import { Num, Str } from "chanfana";
+import { Num, Str } from "../../lib/chanfana-params";
 import { z } from "zod";
 import { VideoObject, VideoCategory } from "@al-ummah/shared-types";
 import R2Repository from "../../lib/r2Repo";
-import { IndexManager, INDEX_STALENESS_THRESHOLD } from "../../lib/indexManager";
+import { IndexManager } from "../../lib/indexManager";
 import { logger } from "../../lib/logger";
 import { emptyShelf } from "../../lib/shelf";
+import { sectionFromIndex, decodeOffset, encodeOffset } from "../../lib/sections/sectionIndex";
+import { FeedVideoFields, RailInfoSchema, feedItem, railItems, readRail } from "../../lib/ranking/sectionResponse";
+import { railLabelFields, railScope } from "../../lib/ranking/serve";
 
 const VideoResponseSchema = z.object({
-  id: z.string(),
-  title: z.string(),
-  description: z.string().optional(),
-  thumbnailUrl: z.string().optional(),
-  videoUrl: z.string().optional(),
-  channelId: z.string(),
-  channelName: z.string().optional(),
-  channelAvatarUrl: z.string().optional(),
-  dateCreated: z.string(),
-  views: z.number(),
-  likesCount: z.number(),
-  dislikesCount: z.number(),
-  commentsCount: z.number(),
-  duration: z.number().optional(),
-  category: z.nativeEnum(VideoCategory).optional(),
-  isPublic: z.boolean().optional(),
+  ...FeedVideoFields,
 });
 
 const RecentVideosResponseSchema = z.object({
@@ -35,6 +24,7 @@ const RecentVideosResponseSchema = z.object({
     totalCount: z.number().optional(),
     lastUpdated: z.string(),
     fromIndex: z.boolean(),
+    rail: RailInfoSchema.optional(),
   }),
 });
 
@@ -55,7 +45,7 @@ export class RecentVideosSection extends PublicRoute {
         channelId: Str({
           description: "Filter by specific channel ID",
         }).optional(),
-        category: z.nativeEnum(VideoCategory).optional().describe("Filter by video category"),
+        category: z.string().regex(CATEGORY_SLUG_PATTERN).optional().describe("Filter by video category"),
         excludeChannels: z.array(z.string()).optional().describe("Exclude specific channel IDs"),
       }),
     },
@@ -99,19 +89,45 @@ export class RecentVideosSection extends PublicRoute {
     try {
       const { limit, cursor, channelId, category, excludeChannels } = data.query;
 
+      // Ranked rails (wiki E07 "Discovery ranking"): new arrivals (an import counts from its arrival, not its old
+      // publish date), mixed across channels. A channel's own list or an exclusion list keeps the index query.
+      if (!channelId && !(excludeChannels && excludeChannels.length)) {
+        const ranked = await readRail(c, { rail: 'new', scope: railScope({ category }), limit, cursor });
+        if (ranked) {
+          return c.json({
+            success: true,
+            data: railItems(ranked),
+            cursor: ranked.nextCursor,
+            metadata: { totalCount: ranked.meta.items, lastUpdated: ranked.meta.computedAt, fromIndex: true, rail: railLabelFields(ranked.meta) },
+          });
+        }
+      }
+
       // Initialize managers
       const videoBucket = c.env.videos;
       const indexManager = new IndexManager(videoBucket);
       const videoRepo = new R2Repository<VideoObject>(videoBucket);
 
-      // Try to get from index first
+      // From the D1 search index when it is bound (SCALABILITY-AUDIT AV-15)
+      const page = await sectionFromIndex(c.env, { sort: 'recent', limit, offset: decodeOffset(cursor), category, channelId, excludeChannels });
+      if (page) {
+        return c.json({
+          success: true,
+          data: page.videos.map(transformVideoForResponse),
+          cursor: page.nextOffset !== undefined ? encodeOffset(page.nextOffset) : undefined,
+          metadata: { totalCount: page.total, lastUpdated: new Date().toISOString(), fromIndex: true },
+        });
+      }
+
+      // Without it: the stored R2 index even when stale, else one page of the bucket;
+      // never a rebuild on the request path
       const recentIndex = await indexManager.getRecentVideosIndex();
       let videos: VideoObject[] = [];
       let fromIndex = false;
 
-      if (recentIndex && !indexManager.isIndexStale(recentIndex.lastUpdated, INDEX_STALENESS_THRESHOLD.recent)) {
+      if (recentIndex) {
         // Use index data
-        logger.info("Using recent videos index", { indexVideos: recentIndex.videos.length });
+        logger.debug("Using recent videos index", { indexVideos: recentIndex.videos.length });
         fromIndex = true;
 
         // Apply filters to index data
@@ -132,7 +148,7 @@ export class RecentVideosSection extends PublicRoute {
             const decodedCursor = JSON.parse(atob(cursor));
             startIndex = decodedCursor.offset || 0;
           } catch (e) {
-            logger.warn("Invalid cursor provided", { cursor });
+            logger.debug("Invalid cursor provided", { cursor });
           }
         }
 
@@ -168,7 +184,7 @@ export class RecentVideosSection extends PublicRoute {
         }
       } else {
         // Fall back to direct R2 query
-        logger.info("Index stale or not found, using direct R2 query");
+        logger.debug("Index stale or not found, using direct R2 query");
         fromIndex = false;
 
         // List all videos (limited for performance)
@@ -191,12 +207,6 @@ export class RecentVideosSection extends PublicRoute {
           })
           .slice(0, limit);
 
-        // Trigger index rebuild in background (fire and forget)
-        c.executionCtx.waitUntil(
-          rebuildRecentIndex(videoBucket).catch(err =>
-            logger.error("Failed to rebuild recent index", { error: err })
-          )
-        );
       }
 
       return c.json({
@@ -219,50 +229,5 @@ export class RecentVideosSection extends PublicRoute {
  * Transform video object for response
  */
 function transformVideoForResponse(video: VideoObject) {
-  return {
-    id: video.id,
-    title: video.title || '',
-    description: video.description,
-    thumbnailUrl: video.thumbnailUrl,
-    videoUrl: video.videoUrl,
-    channelId: video.channelId || '',
-    channelName: video.channelName,
-    channelAvatarUrl: video.channelAvatarUrl,
-    dateCreated: video.dateCreated || new Date().toISOString(),
-    views: video.views || 0,
-    likesCount: video.likesCount || 0,
-    dislikesCount: video.dislikesCount || 0,
-    commentsCount: video.commentsCount || 0,
-    duration: video.duration,
-    category: video.category,
-    isPublic: video.isPublic !== false,
-  };
-}
-
-/**
- * Rebuild recent videos index
- */
-async function rebuildRecentIndex(videoBucket: R2Bucket): Promise<void> {
-  logger.info("Starting recent index rebuild");
-
-  const indexManager = new IndexManager(videoBucket);
-  const videoRepo = new R2Repository<VideoObject>(videoBucket);
-
-  // Fetch up to 500 videos for index
-  const allVideos: VideoObject[] = [];
-  let cursor: string | undefined;
-  let iterations = 0;
-
-  while (iterations < 5) { // Limit iterations to prevent runaway
-    const result = await videoRepo.listObjects(100, cursor);
-    allVideos.push(...(result.items || []));
-
-    if (!result.cursor) break;
-    cursor = result.cursor;
-    iterations++;
-  }
-
-  // Update the index
-  await indexManager.updateRecentVideosIndex(allVideos);
-  logger.info("Recent index rebuilt", { totalVideos: allVideos.length });
+  return feedItem(video as never);
 }

@@ -108,6 +108,15 @@ describe('useLiveStreams Hook', () => {
   });
 
   describe('Filtering', () => {
+    it('asks for one event tag, and for none unless one is chosen', async () => {
+      mockListLiveStreams.mockResolvedValue(createSuccessResponse([]));
+      const { result, rerender } = renderHook(({ eventType }: { eventType?: 'halqa' }) => useLiveStreams({ status: 'live', eventType }), { wrapper, initialProps: {} });
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      expect(mockListLiveStreams.mock.calls[0]![0]).not.toHaveProperty('eventType');
+      rerender({ eventType: 'halqa' });
+      await waitFor(() => expect(mockListLiveStreams).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'live', eventType: 'halqa' })));
+    });
+
     it('filters by live status', async () => {
       const mockStreams = createMockLiveStreams(3, 'live');
       const mockResponse = createSuccessResponse(mockStreams);
@@ -239,12 +248,20 @@ describe('useLiveStreams Hook', () => {
   });
 
   describe('Error Handling', () => {
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('handles API errors gracefully', async () => {
-      mockListLiveStreams.mockResolvedValueOnce({ success: false });
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
 
-      const { result } = renderHook(() => useLiveStreams(), { wrapper });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
 
+    it('handles API errors gracefully', async () => {
+      mockListLiveStreams.mockResolvedValue({ success: false });
+
+      const { result } = renderHook(() => useLiveStreams({ refetchInterval: false }), { wrapper });
+
+      await jest.advanceTimersByTimeAsync(15_000);
       await waitFor(() => {
         expect(result.current.isError).toBe(true);
       });
@@ -253,12 +270,12 @@ describe('useLiveStreams Hook', () => {
       expect(result.current.streams).toEqual([]);
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('handles network errors', async () => {
-      mockListLiveStreams.mockRejectedValueOnce(new Error('Network error'));
+    it('handles network errors', async () => {
+      mockListLiveStreams.mockRejectedValue(new Error('Network error'));
 
-      const { result } = renderHook(() => useLiveStreams(), { wrapper });
+      const { result } = renderHook(() => useLiveStreams({ refetchInterval: false }), { wrapper });
 
+      await jest.advanceTimersByTimeAsync(15_000);
       await waitFor(() => {
         expect(result.current.isError).toBe(true);
       });
@@ -266,12 +283,12 @@ describe('useLiveStreams Hook', () => {
       expect(result.current.error).toBeTruthy();
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('handles null response from server action', async () => {
-      mockListLiveStreams.mockResolvedValueOnce(null);
+    it('handles null response from server action', async () => {
+      mockListLiveStreams.mockResolvedValue(null);
 
-      const { result } = renderHook(() => useLiveStreams(), { wrapper });
+      const { result } = renderHook(() => useLiveStreams({ refetchInterval: false }), { wrapper });
 
+      await jest.advanceTimersByTimeAsync(15_000);
       await waitFor(() => {
         expect(result.current.isError).toBe(true);
       });
@@ -279,12 +296,12 @@ describe('useLiveStreams Hook', () => {
       expect(result.current.error?.message).toContain('No response from API');
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('handles missing data in response', async () => {
-      mockListLiveStreams.mockResolvedValueOnce({ success: true, data: null });
+    it('handles missing data in response', async () => {
+      mockListLiveStreams.mockResolvedValue({ success: true, data: null });
 
-      const { result } = renderHook(() => useLiveStreams(), { wrapper });
+      const { result } = renderHook(() => useLiveStreams({ refetchInterval: false }), { wrapper });
 
+      await jest.advanceTimersByTimeAsync(15_000);
       await waitFor(() => {
         expect(result.current.isError).toBe(true);
       });

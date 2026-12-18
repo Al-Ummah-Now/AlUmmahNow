@@ -7,6 +7,7 @@
  *
  * Rules live in lib/watch-state.ts; storage is the watch history entry.
  */
+import { kidsRulesApply, kidsVideo } from '../../lib/contentFlags';
 import { z } from 'zod';
 import type { WatchHistoryEntry, WatchHistoryEvent } from '@al-ummah/shared-types';
 import { AuthenticatedRoute } from '../../base';
@@ -14,10 +15,11 @@ import type { AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import R2Repository from '../../lib/r2Repo';
 import { logger } from '../../lib/logger';
-import { canViewVideo, type VideoType } from '../../lib/playlists';
+import type { VideoType } from '../../lib/playlists';
 import { isWatchHistoryPaused, queueWatchHistoryEvent, resolveVideoChannelName, withChannelNames } from '../../lib/watch-history';
 import { COMPLETED_PERCENT, applyWatchState, changesSince, isContinueWatching, toWatchState } from '../../lib/watch-state';
 import { listUserWatchHistory } from '../watch-history/user-entries';
+import { videoViewer } from '../../lib/videoViewer';
 
 const WatchStateSchema = z.object({
 	videoId: z.string(),
@@ -79,9 +81,13 @@ export class WatchStatePut extends AuthenticatedRoute {
 
 		// A new entry needs the video's card fields (and the video must be viewable)
 		let initial: WatchHistoryEntry | undefined;
-		if (!(await repo.getObject(id))) {
+		const existing = await repo.getObject(id);
+		// Made for kids: no position is kept, for an entry from before it was marked either (wiki E20 §5.5)
+		if (existing && (await kidsVideo(c.env, videoId))) return c.json({ applied: false, paused: false, state: toWatchState(existing) });
+		if (!existing) {
 			const video = (await new R2Repository<VideoType>(c.env.videos).getObject(videoId)) as any;
-			if (!video || !canViewVideo(video, userId)) return c.json({ error: 'Video not found' }, 404);
+			if (!video || !(await videoViewer({ channels: c.env.channels }, userId)(video))) return c.json({ error: 'Video not found' }, 404);
+			if (await kidsRulesApply(c.env, video)) return c.json({ applied: false, paused: false, state: null });
 			initial = {
 				id,
 				userId,
@@ -112,9 +118,12 @@ export class WatchStatePut extends AuthenticatedRoute {
 		);
 		if (!entry) return c.json({ error: 'Video not found' }, 404);
 
-		if (applied) {
+		const eventType = entry.percentageWatched >= COMPLETED_PERCENT ? 'watch_completed' : initial ? 'watch_started' : 'watch_progress';
+		// watch_progress is not queued: the processor only logged it, and it was one queue
+		// message (3 billed operations) every 10 s of signed-in playback
+		if (applied && eventType !== 'watch_progress') {
 			const event: WatchHistoryEvent = {
-				type: entry.percentageWatched >= COMPLETED_PERCENT ? 'watch_completed' : initial ? 'watch_started' : 'watch_progress',
+				type: eventType,
 				userId,
 				videoId,
 				progress: body.position,
@@ -230,13 +239,15 @@ export class ContinueWatchingList extends AuthenticatedRoute {
 
 		const videos = new R2Repository<VideoType>(c.env.videos);
 		const kept: Array<{ entry: WatchHistoryEntry; video: any }> = [];
+		const sees = videoViewer({ channels: c.env.channels }, userId);
 		// Read in small batches until the row is full
 		for (let i = 0; i < candidates.length && kept.length < query.limit; i += query.limit) {
 			const batch = candidates.slice(i, i + query.limit);
 			const found = await Promise.all(batch.map((e) => videos.getObject(e.videoId).catch(() => null)));
+			const shown = await Promise.all(found.map((video) => sees(video as never)));
 			batch.forEach((entry, j) => {
 				const video = found[j] as any;
-				if (video && canViewVideo(video, userId) && kept.length < query.limit) kept.push({ entry, video });
+				if (shown[j] && kept.length < query.limit) kept.push({ entry, video });
 			});
 		}
 
@@ -258,6 +269,7 @@ export class ContinueWatchingList extends AuthenticatedRoute {
 					thumbnailUrl: video.thumbnailUrl || video.thumbnail || entry.videoThumbnail || null,
 					channelId: video.channelId || entry.channelId || '',
 					channelName: named[i].channelName,
+					...(named[i].channelNameLocalized ? { channelNameLocalized: named[i].channelNameLocalized } : {}),
 					duration: typeof video.duration === 'number' ? video.duration : entry.videoDuration || null,
 				},
 			})),

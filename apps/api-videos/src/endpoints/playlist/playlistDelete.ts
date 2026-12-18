@@ -1,9 +1,10 @@
-import { Bool, Str } from "chanfana";
+import { Bool, Str } from "../../lib/chanfana-params";
 import { z } from "zod";
 import R2Repository from "../../lib/r2Repo";
 import { Playlist, ResponseError } from "../../lib/types";
 import Queue, { MessageType } from "../../lib/queue";
 import { AuthenticatedRoute, AppContext } from "../../base";
+import { canManagePlaylist } from "../../lib/playlistBulk";
 
 export class PlaylistDelete extends AuthenticatedRoute {
     schema = {
@@ -14,7 +15,8 @@ export class PlaylistDelete extends AuthenticatedRoute {
                 id: Str({ description: "Playlist ID" }),
             }),
 			headers: z.object({
-				channelId: Str({ description: "Channel ID" }),
+				// Absent reaches the schema as null (#1139): no channel = a personal playlist
+				channelId: Str({ description: "The caller's active channel; optional" }).optional().nullable(),
 			}),
         },
         responses: {
@@ -53,7 +55,7 @@ export class PlaylistDelete extends AuthenticatedRoute {
 
         // Retrieve the validated playlist ID
         const { id } = request.params;
-		const { channelId } = request.headers;
+		const channelId = request.headers.channelId || null;
         const userId = this.getUserId(c);
 
         // Fetch the playlist first to check ownership and privacy
@@ -69,16 +71,15 @@ export class PlaylistDelete extends AuthenticatedRoute {
             }, 404);
         }
 
-        // Check privacy permissions and ownership
-        if (playlist.isPublic === false && (!userId || playlist.userId !== userId)) {
+        // The owner, or a role on the playlist's channel granting playlist.manage
+        const allowed = await canManagePlaylist(c.env as never, playlist, userId);
+        if (!allowed && playlist.isPublic === false) {
             return c.json({
                 success: false,
                 error: "Playlist not found", // Don't reveal that private playlist exists
             }, 404);
         }
-
-        // Only allow deletion by the owner
-        if (playlist.userId !== userId) {
+        if (!allowed) {
             return c.json({
                 success: false,
                 error: "Unauthorized",
@@ -90,7 +91,7 @@ export class PlaylistDelete extends AuthenticatedRoute {
         await queue.send(MessageType.PlaylistDelete, {
             playlistId: id,
             userId: userId,
-            channelId: channelId,
+            ...(channelId ? { channelId } : {}),
             timestamp: new Date().toISOString(),
         });
 

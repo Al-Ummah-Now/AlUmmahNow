@@ -1,3 +1,10 @@
+import { EraseMediaUnavailable, eraseMediaHooks } from '../../lib/privacy/erase-media';
+import { isRunAccount } from '../../lib/e2e/runAccounts';
+import { stopSupportBeforeErasure } from '../../lib/support/erasure';
+import { vendorContext } from '../../lib/support/jobs';
+import { eraseUploadTraces } from '../../lib/privacy/upload-traces';
+import { removeCollectionsFor } from '../../lib/channelCollection';
+import { eraseChannelSocial } from '../../lib/social/connect';
 /**
  * GDPR data subject rights endpoints (Story 1.3, AC 2, 3).
  *
@@ -11,14 +18,16 @@
  */
 
 import { z } from 'zod';
+import { DEFAULT_CAS_ATTEMPTS } from '../../lib/r2Repo';
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { logger } from '../../lib/logger';
-import { requireSecret } from '../../lib/env-helpers';
 import Queue, { MessageType } from '../../lib/queue';
-import { BunnyStreamClient } from '../../lib/bunny/stream';
-import { DEFAULT_OPERATION_BUDGET, OperationBudget, asBucket, readJson, writeJson } from '../../lib/privacy/scan';
+import { DEFAULT_OPERATION_BUDGET, OperationBudget, asBucket, readJson, updateJson } from '../../lib/privacy/scan';
 import { collectUserData, eraseUserData, type PrivacyBuckets } from '../../lib/privacy/user-data';
+import { RESUME_TOKEN_MAX, ResumeUnavailableError } from '../../lib/privacy/resume-state';
+import { flagResumeUnavailable, flagUnreadableChannel } from '../../lib/privacy/notices';
+import { apiError } from '../../lib/api-error';
 
 export const CONSENT_HISTORY_LIMIT = 50;
 
@@ -37,6 +46,20 @@ function buckets(c: AppContext): PrivacyBuckets {
 	return c.env as unknown as PrivacyBuckets;
 }
 
+const executionContext = (c: AppContext) => {
+	try {
+		return c.executionCtx;
+	} catch {
+		return undefined;
+	}
+};
+
+/** The run needs another pass that cannot be made right now: an error, never a part that looks finished. */
+function cannotContinue(c: AppContext, purpose: 'export' | 'erase', error: ResumeUnavailableError): Response {
+	flagResumeUnavailable(c.env, executionContext(c), purpose, error);
+	return apiError(c, 503, error.code, { error: 'This cannot be finished right now. Please try again later.' }, { 'Retry-After': '300', 'Cache-Control': 'no-store' });
+}
+
 function budgetFor(c: AppContext): OperationBudget {
 	const configured = Number((c.env as unknown as { PRIVACY_OP_BUDGET?: string }).PRIVACY_OP_BUDGET);
 	return new OperationBudget(Number.isFinite(configured) && configured > 0 ? configured : DEFAULT_OPERATION_BUDGET);
@@ -50,11 +73,12 @@ export class PrivacyExport extends AuthenticatedRoute {
 			description:
 				'Returns profile, channels, owned video metadata, comments, reactions, subscriptions, watch history, community posts/comments/likes/votes, playlists, upload templates, reports filed and the consent record. `complete: false` means the scan budget ran out: call again with `?resume=<resumeToken>` and concatenate the array sections.',
 			request: {
-				query: z.object({ resume: z.string().max(8192).optional() }),
+				query: z.object({ resume: z.string().max(RESUME_TOKEN_MAX).optional() }),
 			},
 			responses: {
 				'200': { description: 'Machine-readable export (JSON attachment)' },
 				'401': { description: 'Authentication required' },
+				'503': { description: 'Another pass is needed and cannot be made right now: retry later (code: resume_unavailable)' },
 			},
 		},
 		'required',
@@ -64,8 +88,17 @@ export class PrivacyExport extends AuthenticatedRoute {
 		const userId = this.getUserId(c);
 		const budget = budgetFor(c);
 		const resumeToken = c.req.query('resume') || undefined;
-		const data = await collectUserData(buckets(c), userId, budget, { resumeToken });
-		logger.info('[Privacy] Data export generated', { userId, complete: data.complete, operations: budget.spent });
+		let data: Awaited<ReturnType<typeof collectUserData>>;
+		try {
+			data = await collectUserData(buckets(c), userId, budget, {
+				resumeToken,
+				onChannelUnreadable: (channelId) => flagUnreadableChannel(c.env, executionContext(c), 'export', channelId),
+			});
+		} catch (error) {
+			if (error instanceof ResumeUnavailableError) return cannotContinue(c, 'export', error);
+			throw error;
+		}
+		logger.debug('[Privacy] Data export generated', { userId, complete: data.complete, operations: budget.spent });
 		return c.json(data, 200, {
 			'Content-Disposition': `attachment; filename="al-ummah-now-data-${new Date().toISOString().slice(0, 10)}.json"`,
 			'Cache-Control': 'no-store',
@@ -79,11 +112,11 @@ export class PrivacyErase extends AuthenticatedRoute {
 			tags: ['Privacy'],
 			summary: 'Erase the authenticated user\'s data (GDPR Art. 17)',
 			description:
-				'Deletes the profile, owned channels/videos/playlists/posts, watch history, subscriptions, likes, votes and templates; anonymises comments and reports filed. Requires `{ "confirm": "DELETE" }`. Idempotent and resumable: while `complete` is false, call again with the returned `resumeToken`.',
+				'Deletes the profile, owned channels/videos/playlists/posts, watch history, subscriptions, likes, votes and templates; anonymizes comments and reports filed. Requires `{ "confirm": "DELETE" }`. Idempotent and resumable: while `complete` is false, call again with the returned `resumeToken`.',
 			request: {
 				body: {
 					content: {
-						'application/json': { schema: z.object({ confirm: z.literal('DELETE'), resumeToken: z.string().max(8192).optional() }) },
+						'application/json': { schema: z.object({ confirm: z.literal('DELETE'), resumeToken: z.string().max(RESUME_TOKEN_MAX).optional() }) },
 					},
 				},
 			},
@@ -91,6 +124,7 @@ export class PrivacyErase extends AuthenticatedRoute {
 				'200': { description: 'Erasure summary' },
 				'400': { description: 'Missing confirmation (code: confirmation_required)' },
 				'401': { description: 'Authentication required' },
+				'503': { description: 'Another pass is needed and cannot be made right now: retry later (code: resume_unavailable or service_unavailable)' },
 			},
 		},
 		'required',
@@ -109,32 +143,45 @@ export class PrivacyErase extends AuthenticatedRoute {
 		}
 
 		const env = c.env;
-		let bunny: { client: BunnyStreamClient; libraryId: number } | null = null;
-		const onVideoDeleted = async (videoId: string) => {
-			try {
-				if (!bunny) {
-					const key = await requireSecret(env['bunny-stream-key'], 'bunny-stream-key');
-					const libraryId = parseInt(await requireSecret(env.bunny_stream_library_id, 'bunny_stream_library_id'), 10);
-					bunny = { client: new BunnyStreamClient(key), libraryId };
-				}
-				await bunny.client.deleteVideo(bunny.libraryId, videoId);
-			} catch (error) {
-				// Media removal is best-effort: the R2 record is already gone, so the
-				// stream is unreachable from the app. Logged for manual follow-up.
-				logger.warn('[Privacy] Failed to delete Bunny Stream media', {
-					videoId,
-					error: error instanceof Error ? error.message : String(error),
-				});
-			}
-		};
-
+		// Media goes through a job written down before each record is deleted (lib/privacy/erase-media.ts)
 		const budget = budgetFor(c);
+		const media = eraseMediaHooks(env, budget, { runAccount: isRunAccount(env as never, (c.get('auth') as { email?: string } | undefined)?.email) });
 		const resumeToken = typeof body.resumeToken === 'string' ? body.resumeToken : undefined;
-		const summary = await eraseUserData(buckets(c), userId, budget, { onVideoDeleted }, { resumeToken });
+		// The Bunny collections (lib/channelCollection.ts) never throw
+		const onProfileDeleted = async (id: string, profile: unknown) => {
+			await media.onProfileDeleted(id, profile);
+			await removeCollectionsFor(env as never, id, profile as never);
+		};
+		const onChannelDeleted = async (id: string, channel: unknown) => {
+			await media.onChannelDeleted(id, channel);
+			await removeCollectionsFor(env as never, id, channel as never);
+			await eraseChannelSocial(env, id, userId);
+		};
+		let pass: Awaited<ReturnType<typeof eraseUserData>>;
+		try {
+			pass = await eraseUserData(buckets(c), userId, budget, { ...media, onProfileDeleted, onChannelDeleted }, {
+				resumeToken,
+				onChannelUnreadable: (channelId) => flagUnreadableChannel(c.env, executionContext(c), 'erase', channelId),
+			});
+		} catch (error) {
+			if (error instanceof ResumeUnavailableError) return cannotContinue(c, 'erase', error);
+			if (error instanceof EraseMediaUnavailable) {
+				logger.error('[Privacy] Erase stopped: its media could not be written down', { userId, error: error.message });
+				return apiError(c, 503, 'service_unavailable', { error: 'This cannot be finished right now. Please try again later.' }, { 'Retry-After': '60', 'Cache-Control': 'no-store' });
+			}
+			throw error;
+		}
+		const { unavailable, ...summary } = pass;
+		// Upload markers and TUS sessions that name the user (#1059)
+		await eraseUploadTraces(env as never, userId, summary.deletedVideoIds);
 
 		try {
 			const queue = new Queue(c.env.queue);
 			if (summary.complete) {
+				// Monthly support stops at the collector before the erasure (wiki AUN-MEMBERS §9.8)
+				await stopSupportBeforeErasure(env as never, userId, (mode) => vendorContext(env as never, mode)).catch((error) =>
+					logger.warn('[Privacy] Support not stopped before erasure; the processor marks it canceled', { userId, error: error instanceof Error ? error.message : String(error) }),
+				);
 				// Lets the processor anonymise copies it owns (D1 moderation reports).
 				await queue.send(MessageType.UserDataErased, { userId, timestamp: new Date().toISOString() });
 			}
@@ -145,13 +192,15 @@ export class PrivacyErase extends AuthenticatedRoute {
 			logger.error('[Privacy] Failed to queue erasure follow-up', { userId, error: error instanceof Error ? error.message : String(error) });
 		}
 
-		logger.info('[Privacy] User data erased', {
+		logger.debug('[Privacy] User data erased', {
 			userId,
 			complete: summary.complete,
 			deleted: summary.deleted,
 			anonymized: summary.anonymized,
 			operations: budget.spent,
 		});
+		// After the follow-ups of what this pass deleted
+		if (unavailable) return cannotContinue(c, 'erase', unavailable);
 		return c.json({ success: true, ...summary });
 	}
 }
@@ -208,16 +257,21 @@ export class PrivacyConsentPut extends AuthenticatedRoute {
 			return c.json({ success: false, code: 'invalid_consent', error: 'Invalid consent record' }, 400);
 		}
 
-		const budget = new OperationBudget(4);
+		// A get and a put per attempt: the retry bound, not the budget, ends a lost race
+		// (ConcurrentUpdateError, a 503 with Retry-After; 12 ran out after 6 attempts as a 500)
+		const budget = new OperationBudget(2 * DEFAULT_CAS_ATTEMPTS);
 		const profiles = asBucket(c.env.profiles);
-		const profile = await readJson<Record<string, any>>(profiles, userId, budget);
+		const record: ConsentRecord = { ...parsed.data, recordedAt: new Date().toISOString() };
+		// Conditional write on the fresh profile (SCALABILITY-AUDIT AV-23), so a
+		// concurrent profile change and the consent record both stay
+		const profile = await updateJson<Record<string, any>>(profiles, userId, (fresh) => {
+			Object.assign(fresh, appendConsentRecord(fresh, record));
+		}, budget);
 		if (!profile) {
 			// No profile yet: the browser cookie remains the record until one exists.
 			return c.json({ success: true, stored: false });
 		}
-		const record: ConsentRecord = { ...parsed.data, recordedAt: new Date().toISOString() };
-		await writeJson(profiles, userId, appendConsentRecord(profile, record), budget);
-		logger.info('[Privacy] Consent recorded', { userId, analytics: record.analytics, experiments: record.experiments, performance: record.performance });
+		logger.debug('[Privacy] Consent recorded', { userId, analytics: record.analytics, experiments: record.experiments, performance: record.performance });
 		return c.json({ success: true, stored: true });
 	}
 }

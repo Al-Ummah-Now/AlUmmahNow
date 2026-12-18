@@ -6,10 +6,12 @@
  * chips for active filters. Changes apply immediately (URL state).
  */
 
+import { BodyPortal } from '@/components/ui/BodyPortal';
+import { PriorityStrip } from '@/components/ui/PriorityStrip';
+import { ThemedSelectField } from '@/components/ui/ThemedSelectField';
 import React, { useEffect, useId, useRef } from 'react';
 import { SlidersHorizontal, X } from 'lucide-react';
 import type { SearchEntityType } from '@al-ummah/shared-types';
-import { VIDEO_CATEGORIES } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
 import {
   SEARCH_DATES,
@@ -21,6 +23,8 @@ import {
   SearchUrlState,
   activeFilterKeys,
 } from '@/lib/search/url-state';
+import { useVideoCategories } from '@/hooks/useVideoCategories';
+import { pickerCategories } from '@/lib/api/categories';
 import { categoryLabel, dateLabel, durationLabel, filterChipLabel, languageLabel, sortLabel, typeLabel } from './labels';
 
 const chipBase = 'inline-flex items-center gap-1 shrink-0 rounded-full px-3 h-9 text-sm font-medium border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500';
@@ -44,15 +48,25 @@ function Chip({ selected, onClick, children, testId }: ChipProps) {
 
 export function SearchTypeChips({ state, onChange }: { state: SearchUrlState; onChange: (type?: SearchEntityType) => void }) {
   const { t } = useLanguage();
+  const types: Array<SearchEntityType | undefined> = [undefined, ...SEARCH_TYPES];
+  const items = types.map(type => ({ id: type ?? 'all', type, label: typeLabel(t.search, type), current: state.type === type || (!type && !state.type) }));
+  // One row: the types that fit, the rest under "More" (#1669: never a chip cut at the edge or wrapped)
   return (
-    <div role="group" aria-label={t.search.resultType} className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1 [scrollbar-width:none]">
-      <Chip selected={!state.type} onClick={() => onChange(undefined)} testId="search-type-all">{typeLabel(t.search, undefined)}</Chip>
-      {SEARCH_TYPES.map(type => (
-        <Chip key={type} selected={state.type === type} onClick={() => onChange(type)} testId={`search-type-${type}`}>
-          {typeLabel(t.search, type)}
-        </Chip>
-      ))}
-    </div>
+    <PriorityStrip
+      items={items}
+      testId="search-type-chips"
+      className="border-b border-gray-200 dark:border-gray-700"
+      moreLabel={t.common.moreTabs}
+      menuLabel={t.common.moreTabsMenu}
+      moreClassName="tab-item tab-more"
+      onSelect={item => onChange(item.type)}
+      rowProps={{ role: 'group', 'aria-label': t.search.resultType, className: 'tab-strip' }}
+      renderItem={item => (
+        <button type="button" key={item.id} className="tab-item" aria-pressed={item.current} data-active={item.current} onClick={() => onChange(item.type)} data-testid={`search-type-${item.id}`}>
+          {item.label}
+        </button>
+      )}
+    />
   );
 }
 
@@ -97,6 +111,7 @@ export function SearchFilterButton({ state, open, onOpenChange }: Pick<FilterPan
 
 export function SearchFilterPanel({ state, open, onOpenChange, onChange, onClear }: FilterPanelProps) {
   const { t, lang } = useLanguage();
+  const categories = useVideoCategories();
   const panelRef = useRef<HTMLDivElement>(null);
   const categoryId = useId();
   const videoOnly = !state.type || state.type === 'video';
@@ -116,7 +131,7 @@ export function SearchFilterPanel({ state, open, onOpenChange, onChange, onClear
   return (
     <>
       <div className="fixed inset-0 z-40 bg-black/40 md:hidden" aria-hidden="true" onClick={() => onOpenChange(false)} />
-      <div
+      <BodyPortal><div
         id="search-filter-panel"
         ref={panelRef}
         tabIndex={-1}
@@ -171,7 +186,7 @@ export function SearchFilterPanel({ state, open, onOpenChange, onChange, onClear
 
           <div className="space-y-2">
             <label htmlFor={categoryId} className="block text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{t.search.category}</label>
-            <select
+            <ThemedSelectField
               id={categoryId}
               data-testid="search-filter-category"
               value={state.category ?? ''}
@@ -179,10 +194,10 @@ export function SearchFilterPanel({ state, open, onOpenChange, onChange, onClear
               className="w-full h-10 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 text-sm text-gray-900 dark:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               <option value="">{t.search.allCategories}</option>
-              {VIDEO_CATEGORIES.map(category => (
-                <option key={category.value} value={category.value}>{categoryLabel(category.value, lang, category.value)}</option>
+              {pickerCategories(categories.all, state.category).map(category => (
+                <option key={category.value} value={category.value}>{categoryLabel(category.value, lang, category.value, categories.all)}</option>
               ))}
-            </select>
+            </ThemedSelectField>
           </div>
 
           <FilterGroup title={t.search.sortBy}>
@@ -220,7 +235,7 @@ export function SearchFilterPanel({ state, open, onOpenChange, onChange, onClear
             {t.search.showResults}
           </button>
         </div>
-      </div>
+      </div></BodyPortal>
     </>
   );
 }
@@ -235,12 +250,13 @@ export function ActiveFilterChips({
   onRemove: (key: SearchFilterKey) => void;
 }) {
   const { t, lang } = useLanguage();
+  const { all: categories } = useVideoCategories();
   const keys = activeFilterKeys(state);
   if (keys.length === 0) return null;
   return (
     <ul className="flex flex-wrap gap-2" aria-label={t.search.activeFilters}>
       {keys.map(key => {
-        const label = filterChipLabel(t.search, key, state, lang, channelName);
+        const label = filterChipLabel(t.search, key, state, lang, channelName, categories);
         return (
           <li key={key}>
             <button

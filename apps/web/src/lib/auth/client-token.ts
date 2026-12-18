@@ -28,28 +28,74 @@ function isFresh(entry: { info: TokenInfo; at: number }, now: number): boolean {
 }
 let cached: { info: TokenInfo; at: number } | null = null;
 let inflight: Promise<TokenInfo> | null = null;
+/** Bumped by clearClientAuthToken: a read started before the clear never fills the cache. */
+let epoch = 0;
+
+async function readToken(mine: number): Promise<TokenInfo> {
+  try {
+    const res = await fetch('/api/auth/token', { credentials: 'same-origin', cache: 'no-store' });
+    const info: TokenInfo = res.ok ? await res.json() : { accessToken: null, channelId: null };
+    if (mine === epoch) cached = { info, at: Date.now() };
+    return info;
+  } catch {
+    return { accessToken: null, channelId: null };
+  }
+}
 
 export async function fetchClientAuthInfo(force = false): Promise<TokenInfo> {
   if (typeof window === 'undefined') return { accessToken: null, channelId: null };
   if (!force && cached && isFresh(cached, Date.now())) return cached.info;
   if (inflight) return inflight;
-  inflight = (async () => {
-    try {
-      const res = await fetch('/api/auth/token', { credentials: 'same-origin', cache: 'no-store' });
-      const info: TokenInfo = res.ok ? await res.json() : { accessToken: null, channelId: null };
-      cached = { info, at: Date.now() };
-      return info;
-    } catch {
-      return { accessToken: null, channelId: null };
-    } finally {
-      inflight = null;
-    }
-  })();
-  return inflight;
+  const mine = epoch;
+  const request: Promise<TokenInfo> = readToken(mine).finally(() => {
+    if (inflight === request) inflight = null;
+  });
+  inflight = request;
+  return request;
 }
 
 export async function fetchClientAuthToken(force = false): Promise<string | null> {
   return (await fetchClientAuthInfo(force)).accessToken;
+}
+
+/**
+ * The realtime ticket could not be minted for now (Auth or the realtime server
+ * did not answer). Thrown, not returned as null, so the socket asks again
+ * later instead of staying signed out until it reconnects.
+ */
+export class RealtimeTicketUnavailableError extends Error {
+  constructor(readonly retryAfterMs: number | null) {
+    super('Realtime ticket unavailable for now');
+    this.name = 'RealtimeTicketUnavailableError';
+  }
+}
+
+function retryAfterMs(res: Response): number | null {
+  const seconds = Number(res.headers?.get?.('retry-after'));
+  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : null;
+}
+
+/**
+ * Fetch a fresh single-use ticket for each socket authentication, including
+ * concurrent connections. null: signed out (or refused); throws
+ * RealtimeTicketUnavailableError when it may work a little later.
+ */
+export async function fetchRealtimeToken(): Promise<string | null> {
+  if (typeof window === 'undefined') return null;
+  let res: Response;
+  try {
+    res = await fetch('/api/realtime/token', { credentials: 'same-origin', cache: 'no-store' });
+  } catch {
+    throw new RealtimeTicketUnavailableError(null);
+  }
+  if (res.status >= 500) throw new RealtimeTicketUnavailableError(retryAfterMs(res));
+  if (!res.ok) return null;
+  try {
+    const { ticket } = (await res.json()) as { ticket?: unknown };
+    return typeof ticket === 'string' && ticket.startsWith('wst_') ? ticket : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Synchronous accessor for the last fetched token (may be null). */
@@ -58,8 +104,14 @@ export function getClientAuthToken(): string | null {
   return cached?.info.accessToken ?? null;
 }
 
+/**
+ * Forget the cached token, and any read still running. Call it when the active
+ * account changes: the cached token is the previous account's for up to a minute.
+ */
 export function clearClientAuthToken(): void {
   cached = null;
+  inflight = null;
+  epoch += 1;
 }
 
 /** Authorization (+channelId) headers for direct API calls from the browser. */

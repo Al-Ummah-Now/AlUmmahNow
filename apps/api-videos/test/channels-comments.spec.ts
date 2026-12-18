@@ -116,7 +116,10 @@ describe('channel handle endpoints', () => {
 		res = await owner.request('/api/channels/c1', json({ handle: 'NoorTV' }), e);
 		assert.equal(res.status, 200);
 		assert.equal(e.channel_tabs.read('channel-handles/noor'), null, 'old handle released');
-		assert.equal((await owner.request('/api/channels/by-handle/noor', {}, e)).status, 404);
+		// The old handle now leads to the channel under its new handle (handle history; the page 308s)
+		const old = await owner.request('/api/channels/by-handle/noor', {}, e);
+		assert.equal(old.status, 200);
+		assert.equal(((await old.json()) as any).handle, 'NoorTV');
 
 		// Someone else can't take it
 		const other = buildApp(routes, { userId: 'other' });
@@ -157,7 +160,7 @@ describe('channel handle endpoints', () => {
 
 	it('stores About fields and returns them with totals', async () => {
 		const e = env({
-			channels: new MemoryBucket({ c1: channel('c1', { description: 'desc', descriptionLocalized: { ar: 'وصف' }, subscribers: [{ channelId: 'a' }, { channelId: 'b' }] }) }),
+			channels: new MemoryBucket({ c1: channel('c1', { description: 'desc', descriptionLocalized: { ar: 'وصف' }, subscriptions: [{ channelId: 'a' }, { channelId: 'b' }] }) }),
 			videos: new MemoryBucket({
 				v1: videoFixture({ id: 'v1', channelId: 'c1', views: 10 }),
 				v2: videoFixture({ id: 'v2', channelId: 'c1', views: 5 }),
@@ -302,7 +305,7 @@ describe('comment endpoints (replies, sort, settings)', () => {
 	const post = (body: unknown, channelId = 'viewer-ch') => ({ method: 'POST', headers: { 'Content-Type': 'application/json', channelId }, body: JSON.stringify(body) });
 
 	it('creates one-level replies, lists them oldest first and supports edit/like/delete on replies', async () => {
-		const e = env({ videos: new MemoryBucket({ v1: videoFixture({ comments: [commentFixture('top')] }) }) });
+		const e = env({ videos: new MemoryBucket({ v1: videoFixture({ comments: [commentFixture('top')] }) }), channels: new MemoryBucket({ 'viewer-ch': { id: 'viewer-ch', userId: 'viewer' } }) });
 		const viewer = buildApp(routes, { userId: 'viewer' });
 
 		const r1 = await (await viewer.request('/api/videos/v1/comments', post({ text: 'first reply', parentCommentId: 'top' }), e)).json() as any;

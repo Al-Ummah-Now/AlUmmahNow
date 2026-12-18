@@ -1,19 +1,33 @@
 'use client';
 
+import { FilterCombobox, type FilterItem } from '@/components/ui/FilterCombobox';
+import { matchesSearch } from '@/lib/search/match';
+import { collectTags } from '@/lib/search/tags';
+import { getLocalizedValue, formatNumber } from '@al-ummah/shared-types';
+import { ThemedSelectField } from '@/components/ui/ThemedSelectField';
 import { logger } from '@/lib/logger-client';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
-import { Search, UploadCloud, Trash2, Eye, Edit, X, BarChart3, Pencil } from 'lucide-react';
+import { UploadCloud, Eye, Edit, X, BarChart3, Pencil, RotateCcw, ListPlus } from 'lucide-react';
+import { Trash2 } from '@/components/ui/lucide-legacy-icons';
+import AddToPlaylistDialog from '@/components/playlists/AddToPlaylistDialog';
+import { toPicked, type PickedVideo } from '@/components/playlists/VideoPicker';
 import { useLanguage } from '@/hooks/useLanguage';
+import { showsUpload, useCreatorAccess } from '@/hooks/useCreatorAccess';
+import { useCreatorTermsPrompt } from '@/components/legal/useCreatorTermsPrompt';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useAuth } from '@/components/AuthProvider/authContext';
 import { useMultiAccount } from '@/hooks/useMultiAccount';
 import { VideoObject } from '@/interfaces';
 import { searchVideos, bulkDeleteVideos, bulkUpdateVideos } from '@/lib/api/videos';
 import { BulkEditDialog } from '@/components/bulkEdit/BulkEditDialog';
 import { applyChangesLocally, type BulkVideoChanges } from '@/lib/dashboard/bulk-edit';
-import Image from 'next/image';
-import Link from 'next/link';
+import { ProcessingProgress } from '@/components/video/ProcessingProgress';
+import VideoThumbnail from '@/components/VideoThumbnail';
+import Link from '@/components/common/AppLink';
 import { compareDashboardVideos, type DashboardSort } from '@/lib/dashboard/sort-videos';
+import { canReupload, needsReupload, reuploadHref, uploadIssueText } from '@/lib/dashboard/reupload';
+import { signInAndReturnHere } from '@/lib/auth/silent-sign-in';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -24,26 +38,36 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { channelLabel } from '@/lib/channel-name';
+import { VideoDate, ViewCount } from '@/components/VideoDate';
 
+import { metaSeparator } from '@/lib/i18n/meta-separator';
 type FilterStatus = 'all' | 'ready' | 'processing' | 'uploading' | 'failed';
 type FilterPrivacy = 'all' | 'public' | 'private';
-type FilterDuration = 'all' | 'short' | 'standard' | 'long';
+/** The search API's format filter: Shorts (≤ 3 min and vertical or square, or chosen by the uploader), other videos, live */
+type FilterDuration = 'all' | 'short' | 'standard' | 'live';
 type SortBy = DashboardSort;
 type VideoStatus = Exclude<FilterStatus, 'all'>;
 
 /** Upload/processing status of a video; videos without one are treated as ready */
 function getVideoStatus(video: VideoObject): VideoStatus {
   const status = video.uploadStatus;
+  if (status === 'initiated') return 'uploading';
   return status === 'processing' || status === 'uploading' || status === 'failed' ? status : 'ready';
 }
 
 export default function VideoDashboardPage() {
   const { t, lang } = useLanguage();
+  const uploadsOn = showsUpload(useCreatorAccess());
   const { user } = useAuth();
   const { user: multiAccountUser, loading: multiAccountLoading } = useMultiAccount();
   const router = useRouter();
 
   const [videos, setVideos] = useState<VideoObject[]>([]);
+  // A processing video's live check saw it finish: update its status in place
+  const markSettled = React.useCallback((id: string, status: 'ready' | 'failed') => {
+    setVideos((prev) => prev.map((v) => (v.id === id ? { ...v, uploadStatus: status } : v)));
+  }, []);
   const [filteredVideos, setFilteredVideos] = useState<VideoObject[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -59,12 +83,18 @@ export default function VideoDashboardPage() {
   const [videoToDelete, setVideoToDelete] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [bulkEditOpen, setBulkEditOpen] = useState(false);
+  /** The videos the creator Terms refused, edited once they are accepted; then the dialog is done. */
+  const terms = useCreatorTermsPrompt<{ changes: BulkVideoChanges; ids: string[] }>(async ({ changes, ids }) => {
+    if (await applyBulkEdit(changes, ids)) setBulkEditOpen(false);
+  });
   const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
+  // "Add to playlist": a playlist belongs to one channel, so the videos come from one
+  const [playlistTarget, setPlaylistTarget] = useState<{ channelId: string; videos: PickedVideo[] } | null>(null);
 
   // Redirect if not authenticated or no channels
   useEffect(() => {
     if (!user) {
-      router.push(`/${lang}`);
+      signInAndReturnHere(lang);
       return;
     }
 
@@ -160,6 +190,15 @@ export default function VideoDashboardPage() {
     };
   }, [user, multiAccountUser?.channels, multiAccountLoading, durationFilter, sortBy, privacyFilter]);
 
+  // Suggestions under the search box: this list's videos, in the viewer's language
+  const searchItems = useMemo<FilterItem[]>(() => videos.map((video) => ({
+    id: video.id,
+    label: getLocalizedValue(video.titleLocalized, video.title, lang),
+    keywords: [video.title, ...Object.values(video.titleLocalized ?? {})],
+    thumbnailUrl: video.thumbnailUrl || undefined,
+    thumbnailShape: 'wide' as const,
+  })), [videos, lang]);
+
   // Apply client-side search and status filtering
   useEffect(() => {
     let filtered = [...videos];
@@ -167,7 +206,7 @@ export default function VideoDashboardPage() {
     // Search filter (client-side for immediate feedback)
     if (searchQuery) {
       filtered = filtered.filter((video) =>
-        video.title.toLowerCase().includes(searchQuery.toLowerCase())
+        matchesSearch(searchQuery, video.title, ...Object.values(video.titleLocalized ?? {}))
       );
     }
 
@@ -182,6 +221,9 @@ export default function VideoDashboardPage() {
 
     setFilteredVideos(filtered);
   }, [videos, searchQuery, statusFilter, sortBy]);
+
+  // The channels the selection comes from (one playlist holds one channel's videos)
+  const selectionChannels = Array.from(new Set(videos.filter((v) => selectedVideos.has(v.id)).map((v) => v.channelId || '')));
 
   const handleSelectVideo = (videoId: string) => {
     const newSelected = new Set(selectedVideos);
@@ -320,8 +362,8 @@ export default function VideoDashboardPage() {
         if (result.summary.succeeded > 0) {
           setErrorMessage(
             (t.video.bulkDeletePartial || t.errors?.genericError || '')
-              .replace('{succeeded}', result.summary.succeeded.toString())
-              .replace('{failed}', result.summary.failed.toString())
+              .replace('{succeeded}', formatNumber(lang, result.summary.succeeded))
+              .replace('{failed}', formatNumber(lang, result.summary.failed))
           );
         } else {
           setErrorMessage(t.errors?.genericError || 'Failed to delete videos');
@@ -337,13 +379,15 @@ export default function VideoDashboardPage() {
   };
 
   /** Bulk edit (Epic 5.3): one request per channel, like bulk delete. Resolves true when every video was updated. */
-  const applyBulkEdit = async (changes: BulkVideoChanges): Promise<boolean> => {
+  const applyBulkEdit = async (changes: BulkVideoChanges, ids: string[] = Array.from(selectedVideos)): Promise<boolean> => {
     if (!user) return false;
     const b = t.bulkEdit;
+    terms.clear();
+    setErrorMessage(null);
     try {
       const fallbackChannelId = multiAccountUser?.channels?.[0]?.id || '';
       const idsByChannel = new Map<string, string[]>();
-      Array.from(selectedVideos).forEach((videoId) => {
+      ids.forEach((videoId) => {
         const channelId = videos.find((v) => v.id === videoId)?.channelId || fallbackChannelId;
         idsByChannel.set(channelId, [...(idsByChannel.get(channelId) || []), videoId]);
       });
@@ -351,25 +395,37 @@ export default function VideoDashboardPage() {
         Array.from(idsByChannel.entries()).map(([channelId, videoIds]) => bulkUpdateVideos(videoIds, changes, { channelId }))
       );
       const updated = new Set<string>();
+      const refused: string[] = [];
       let failed = 0;
       responses.forEach((r, index) => {
         if (!r) {
           failed += Array.from(idsByChannel.values())[index].length;
           return;
         }
-        r.results.forEach((res) => (res.success ? updated.add(res.videoId) : failed++));
+        r.results.forEach((res) => {
+          if (res.success) updated.add(res.videoId);
+          else if (res.code === 'terms_required') refused.push(res.videoId);
+          else failed++;
+        });
       });
 
       if (updated.size > 0) {
         setVideos((prev) => prev.map((v) => (updated.has(v.id) ? applyChangesLocally(v, changes) : v)));
       }
+      if (refused.length > 0) {
+        // The other channels' videos are done; these wait for the Terms, and the dialog stays open
+        if (updated.size > 0) setNoticeMessage(b.done.replace('{count}', formatNumber(lang, updated.size)));
+        if (failed > 0) setErrorMessage(b.partial.replace('{succeeded}', formatNumber(lang, updated.size)).replace('{failed}', formatNumber(lang, failed)));
+        terms.refused({ changes, ids: refused });
+        return false;
+      }
       if (failed === 0) {
-        setNoticeMessage(b.done.replace('{count}', updated.size.toString()));
+        setNoticeMessage(b.done.replace('{count}', formatNumber(lang, updated.size)));
         return true;
       }
       setErrorMessage(
         updated.size > 0
-          ? b.partial.replace('{succeeded}', updated.size.toString()).replace('{failed}', failed.toString())
+          ? b.partial.replace('{succeeded}', formatNumber(lang, updated.size)).replace('{failed}', formatNumber(lang, failed))
           : b.failed
       );
       return updated.size > 0;
@@ -378,21 +434,6 @@ export default function VideoDashboardPage() {
       setErrorMessage(b.failed);
       return false;
     }
-  };
-
-  const formatDate = (dateString: string) => {
-    const date = new Date(dateString);
-    const now = new Date();
-    const diffTime = Math.abs(now.getTime() - date.getTime());
-    // floor, not ceil: with ceil anything uploaded in the last 24 hours showed "Yesterday"
-    const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
-
-    if (diffDays === 0) return t.video.today;
-    if (diffDays === 1) return t.video.yesterday;
-    if (diffDays < 7) return t.video.daysAgo.replace('{count}', diffDays.toString());
-    if (diffDays < 30) return t.video.weeksAgo.replace('{count}', Math.floor(diffDays / 7).toString());
-    if (diffDays < 365) return t.video.monthsAgo.replace('{count}', Math.floor(diffDays / 30).toString());
-    return t.video.yearsAgo.replace('{count}', Math.floor(diffDays / 365).toString());
   };
 
   if (!user) {
@@ -411,32 +452,22 @@ export default function VideoDashboardPage() {
           {/* Search and Filters */}
           <div className="bg-white dark:bg-gray-800 rounded-lg p-4 space-y-4">
             {/* Search */}
-            <div className="relative">
-              <Search className="absolute start-3 top-1/2 transform -translate-y-1/2 text-gray-400" size={20} />
-              <input
-                type="search"
-                data-testid="dashboard-search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={t.video.searchVideos}
-                aria-label={t.video.searchVideos}
-                className="w-full ps-10 pe-10 py-2 border dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent dark:bg-gray-700 dark:text-white"
-              />
-              {searchQuery && (
-                <button
-                  onClick={() => setSearchQuery('')}
-                  data-testid="dashboard-search-clear"
-                  className="absolute end-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
-                  aria-label={t.video.clearSearch || t.search.clear}
-                >
-                  <X size={18} />
-                </button>
-              )}
-            </div>
+            <FilterCombobox
+              className="relative"
+              value={searchQuery}
+              onValueChange={setSearchQuery}
+              items={searchItems}
+              onPick={(item) => router.push(`/${lang}/video/${encodeURIComponent(item.id)}/edit`)}
+              label={t.video.searchVideos ?? t.search.searchInputLabel}
+              testId="dashboard-search"
+              clearTestId="dashboard-search-clear"
+              clearLabel={t.video.clearSearch || t.search.clear}
+              inputClassName="w-full ps-10 pe-10 py-2 border dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent dark:bg-gray-700 dark:text-white"
+            />
 
             {/* Filters Row */}
             <div className="flex flex-wrap gap-4">
-              <select
+              <ThemedSelectField
                 data-testid="dashboard-filter-status"
                 aria-label={t.video.allStatus}
                 value={statusFilter}
@@ -448,9 +479,9 @@ export default function VideoDashboardPage() {
                 <option value="processing">{t.video.processing}</option>
                 <option value="uploading">{t.video.uploading}</option>
                 <option value="failed">{t.video.failed}</option>
-              </select>
+              </ThemedSelectField>
 
-              <select
+              <ThemedSelectField
                 data-testid="dashboard-filter-privacy"
                 aria-label={t.video.filterByPrivacy}
                 value={privacyFilter}
@@ -460,22 +491,22 @@ export default function VideoDashboardPage() {
                 <option value="all">{t.video.filterByPrivacy}</option>
                 <option value="public">{t.video.public}</option>
                 <option value="private">{t.video.private}</option>
-              </select>
+              </ThemedSelectField>
 
-              <select
+              <ThemedSelectField
                 data-testid="dashboard-filter-duration"
                 aria-label={t.video.allVideos}
                 value={durationFilter}
                 onChange={(e) => setDurationFilter(e.target.value as FilterDuration)}
                 className="px-4 py-2 border dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
               >
-                <option value="all">{t.video.allVideos || 'All Videos'}</option>
-                <option value="short">{t.video.shortVideos || 'Short (≤3 min)'}</option>
-                <option value="standard">{t.video.standardVideos || 'Standard (3-20 min)'}</option>
-                <option value="long">{t.video.longVideos || 'Long (>20 min)'}</option>
-              </select>
+                <option value="all">{t.video.allVideos}</option>
+                <option value="standard">{t.channel.videos}</option>
+                <option value="short">{t.channel.shorts}</option>
+                <option value="live">{t.channel.live}</option>
+              </ThemedSelectField>
 
-              <select
+              <ThemedSelectField
                 data-testid="dashboard-sort"
                 aria-label={t.search.sortBy}
                 value={sortBy}
@@ -485,14 +516,14 @@ export default function VideoDashboardPage() {
                 <option value="date">{t.video.sortByDate}</option>
                 <option value="views">{t.video.sortByViews}</option>
                 <option value="title">{t.video.sortByTitle}</option>
-              </select>
+              </ThemedSelectField>
             </div>
 
             {/* Bulk Actions */}
             {selectedVideos.size > 0 && (
               <div data-testid="dashboard-bulk-actions" className="flex items-center gap-4 p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg">
                 <span data-testid="dashboard-selected-count" data-count={selectedVideos.size} className="text-sm font-medium dark:text-white">
-                  {t.video.videosSelected?.replace('{count}', selectedVideos.size.toString()) || `${selectedVideos.size} videos selected`}
+                  {t.video.videosSelected?.replace('{count}', formatNumber(lang, selectedVideos.size)) || `${selectedVideos.size} videos selected`}
                 </span>
                 <button
                   onClick={handleSelectAll}
@@ -502,6 +533,23 @@ export default function VideoDashboardPage() {
                   {selectedVideos.size === filteredVideos.length ? t.video.deselectAll : t.video.selectAll}
                 </button>
                 <div className="flex-1" />
+                {selectionChannels.length > 1 && (
+                  <span className="text-xs text-[var(--fanous-color-text-secondary)] dark:text-[var(--fanous-color-text-muted)]" id="dashboard-playlist-hint">{t.playlistTools.oneChannelOnly}</span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const chosen = filteredVideos.filter((v) => selectedVideos.has(v.id));
+                    if (selectionChannels.length === 1) setPlaylistTarget({ channelId: selectionChannels[0], videos: chosen.map(toPicked) });
+                  }}
+                  disabled={selectionChannels.length !== 1}
+                  aria-describedby={selectionChannels.length > 1 ? 'dashboard-playlist-hint' : undefined}
+                  data-testid="dashboard-add-to-playlist"
+                  className="b b-secondary b-sm"
+                >
+                  <ListPlus size={16} aria-hidden="true" />
+                  {t.playlistTools.addToPlaylist}
+                </button>
                 <button
                   onClick={() => setBulkEditOpen(true)}
                   data-testid="dashboard-edit-selected"
@@ -532,7 +580,8 @@ export default function VideoDashboardPage() {
           <div data-testid="dashboard-empty" className="bg-white dark:bg-gray-800 rounded-lg p-12 text-center">
             <UploadCloud size={64} className="mx-auto mb-4 text-gray-400" />
             <h2 className="text-2xl font-semibold mb-2 dark:text-white">{t.video.noVideosFound}</h2>
-            <p className="text-gray-600 dark:text-gray-400">{t.video.uploadFirstVideo}</p>
+            {/* The upload invitation only for an account whose tier allows uploads (by invitation) */}
+            {uploadsOn && <p className="text-gray-600 dark:text-gray-400" data-testid="dashboard-empty-upload">{t.video.uploadFirstVideo}</p>}
           </div>
         ) : (
           <div data-testid="dashboard-video-grid" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
@@ -571,42 +620,15 @@ export default function VideoDashboardPage() {
                     className="absolute top-3 start-3 w-5 h-5 z-10 cursor-pointer"
                   />
 
-                  {/* Thumbnail Image */}
-                  {video.thumbnailUrl && video.thumbnailUrl.trim() !== '' ? (
-                    <Image
-                      src={video.thumbnailUrl}
-                      alt={video.title}
-                      fill
-                      className="object-cover"
-                      sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 25vw"
-                      unoptimized
-                      onError={(e) => {
-                        e.currentTarget.style.display = 'none';
-                        const placeholder = e.currentTarget.nextElementSibling as HTMLElement;
-                        if (placeholder) placeholder.style.display = 'flex';
-                      }}
-                    />
-                  ) : null}
-                  
-                  {/* Placeholder */}
-                  <div
-                    className="absolute inset-0 flex items-center justify-center bg-gray-200 dark:bg-gray-700"
-                    style={{ display: video.thumbnailUrl && video.thumbnailUrl.trim() !== '' ? 'none' : 'flex' }}
-                  >
-                    <svg
-                      className="w-16 h-16 text-gray-400 dark:text-gray-500"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth={1.5}
-                        d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"
-                      />
-                    </svg>
-                  </div>
+                  {/* Thumbnail: never stretched; vertical/square videos letterbox (FitImage) */}
+                  <VideoThumbnail
+                    src={video.thumbnailUrl}
+                    alt={video.title}
+                    className="h-full"
+                    sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 25vw"
+                    videoWidth={video.width}
+                    videoHeight={video.height}
+                  />
                 </div>
 
                 {/* Video Details - Matching VideoCard style */}
@@ -614,9 +636,9 @@ export default function VideoDashboardPage() {
                   <h3 data-testid="dashboard-video-title" className="text-lg truncate font-[Tahoma]">
                     {video.title}
                   </h3>
-                  <p className="text-sm truncate">{video.channelName || video.channel}</p>
+                  <p className="text-sm truncate">{channelLabel(video, lang)}</p>
                   <p className="text-sm" data-testid="dashboard-video-meta">
-                    {video.views || 0} {t.video.videoViews?.toLowerCase() || 'views'} • {formatDate(video.dateCreated)}
+                    <ViewCount count={video.views} lang={lang} />{metaSeparator(lang)}<VideoDate video={video} lang={lang} />
                   </p>
 
                   {/* Privacy + status badges */}
@@ -627,6 +649,13 @@ export default function VideoDashboardPage() {
                     >
                       {t.video[getVideoStatus(video)]}
                     </span>
+                    {(getVideoStatus(video) === 'processing' || getVideoStatus(video) === 'uploading') && video.channelId && (
+                      <ProcessingProgress
+                        videoId={video.id}
+                        channelId={video.channelId}
+                        onSettled={(status) => markSettled(video.id, status)}
+                      />
+                    )}
                     <span
                       data-testid="dashboard-video-privacy"
                       className={`inline-block px-2 py-1 rounded text-xs font-medium ${
@@ -639,10 +668,33 @@ export default function VideoDashboardPage() {
                     </span>
                   </div>
 
+                  {/* An upload that could not finish: why, and the way out */}
+                  {needsReupload(video) && (
+                    <div
+                      className="mt-3 rounded-lg border border-destructive bg-destructive/10 p-3"
+                      data-testid="dashboard-video-needs-reupload"
+                    >
+                      <p className="text-sm font-medium text-destructive">{video.processingIssue?.kind === 'encode_failed' ? t.upload.processingFailed : t.upload.needsReupload}</p>
+                      {uploadIssueText(video, t.upload.issue) && (
+                        <p className="mt-1 text-xs text-foreground" data-testid="dashboard-video-issue-reason">
+                          {uploadIssueText(video, t.upload.issue)}
+                        </p>
+                      )}
+                      {canReupload(video) && <Link
+                        href={reuploadHref(lang, video)}
+                        data-testid="dashboard-video-reupload"
+                        className="mt-2 inline-flex items-center gap-1 rounded-lg bg-destructive px-3 py-1.5 text-xs font-medium text-destructive-foreground hover:bg-destructive/90"
+                      >
+                        <RotateCcw size={14} aria-hidden="true" />
+                        {t.upload.reupload}
+                      </Link>}
+                    </div>
+                  )}
+
                   {/* Actions */}
                   <div className="flex gap-2 mt-3">
                     <Link
-                      href={`/${lang}/video?vid=${video.id}`}
+                      href={`/${lang}/video/${encodeURIComponent(video.id)}`}
                       data-testid="dashboard-video-view"
                       className="flex-1 flex items-center justify-center gap-1 px-2 py-2 border dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors text-sm"
                     >
@@ -665,6 +717,18 @@ export default function VideoDashboardPage() {
                       <BarChart3 size={14} aria-hidden="true" />
                       <span className="text-xs">{t.analytics.dashboard.viewAnalytics}</span>
                     </Link>
+                    {video.channelId && (
+                      <button
+                        type="button"
+                        onClick={() => setPlaylistTarget({ channelId: video.channelId!, videos: [toPicked(video)] })}
+                        data-testid="dashboard-video-add-to-playlist"
+                        className="b b-secondary b-icon b-sm flex-none"
+                        aria-label={`${t.playlistTools.addToPlaylist}: ${video.title}`}
+                        title={t.playlistTools.addToPlaylist}
+                      >
+                        <ListPlus size={14} aria-hidden="true" />
+                      </button>
+                    )}
                     <button
                       onClick={() => handleDeleteVideo(video.id)}
                       data-testid="dashboard-video-delete"
@@ -692,7 +756,21 @@ export default function VideoDashboardPage() {
           </div>
         )}
 
-        <BulkEditDialog open={bulkEditOpen} count={selectedVideos.size} onOpenChange={setBulkEditOpen} onApply={applyBulkEdit} />
+        <AddToPlaylistDialog
+          open={playlistTarget !== null}
+          onOpenChange={(open) => { if (!open) setPlaylistTarget(null); }}
+          channelId={playlistTarget?.channelId ?? ''}
+          videos={playlistTarget?.videos ?? []}
+        />
+
+        <BulkEditDialog open={bulkEditOpen} count={selectedVideos.size} onOpenChange={(open) => { if (!open) terms.clear(); setBulkEditOpen(open); }} onApply={(changes) => applyBulkEdit(changes)} onEdit={terms.clear}
+          selectedTags={collectTags(videos.filter((v) => selectedVideos.has(v.id)))} knownTags={collectTags(videos)}
+          notice={terms.needed && (
+            <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-[var(--fanous-color-error-text)]" data-testid="bulk-edit-terms">
+              <span>{t.creator.termsRequired}</span>
+              {terms.reviewLink('bulk-edit-review-terms')}
+            </div>
+          )} />
 
         {/* Error Message Banner */}
         {errorMessage && (
@@ -741,28 +819,17 @@ export default function VideoDashboardPage() {
         </AlertDialog>
 
         {/* Bulk Delete Dialog */}
-        <AlertDialog open={bulkDeleteDialogOpen} onOpenChange={setBulkDeleteDialogOpen}>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>{t.video?.confirmDeleteMultipleTitle || 'Delete Multiple Videos?'}</AlertDialogTitle>
-              <AlertDialogDescription>
-                {t.video?.confirmDeleteMultiple?.replace('{count}', selectedVideos.size.toString()) ||
-                  `Are you sure you want to delete ${selectedVideos.size} video${selectedVideos.size > 1 ? 's' : ''}? This action cannot be undone.`}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel onClick={() => setBulkDeleteDialogOpen(false)}>
-                {t.common?.cancel || 'Cancel'}
-              </AlertDialogCancel>
-              <AlertDialogAction
-                onClick={confirmBulkDelete}
-                className="bg-red-600 hover:bg-red-700 focus:ring-red-600"
-              >
-                {t.common?.delete || 'Delete'}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+        {/* Bulk delete is high impact: the user types the delete word first */}
+        <ConfirmDialog
+          open={bulkDeleteDialogOpen}
+          onResult={(confirmed) => (confirmed ? void confirmBulkDelete() : setBulkDeleteDialogOpen(false))}
+          title={t.confirmDialog.deleteVideosTitle.replace('{count}', formatNumber(lang, selectedVideos.size))}
+          description={t.video?.confirmDeleteMultiple?.replace('{count}', formatNumber(lang, selectedVideos.size))}
+          confirmLabel={t.common.delete}
+          typeToConfirm={t.confirmDialog.deleteWord}
+          testId="dashboard-bulk-delete-dialog"
+        />
+        {terms.dialog}
       </div>
     </div>
   );

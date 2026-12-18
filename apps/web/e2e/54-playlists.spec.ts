@@ -11,30 +11,47 @@ import {
   deletePlaylistsTitled,
   expectRtl,
   fillStable,
-  findQaLecturesChannel,
   listChannelPlaylists,
   listPublicChannelVideos,
+  playlistToolsDeployed,
   tempName,
 } from './test-utils/channel-content';
+import { ownPublicVideos } from './test-utils/own-public-video';
 
 /**
- * Playlists: the channel playlist manager (/settings/channel/[id]/playlists:
- * create, rename, change visibility, delete) and the playlist page
+ * Playlists: the channel playlist manager (/studio/[id]/playlists:
+ * create, rename, change visibility, delete; adding videos is in
+ * 56-playlist-tools) and the playlist page
  * (/playlist/[id]: info, Play all, owner reorder/remove).
  *
  * Writes go to the single user's own channel; every playlist a test creates
- * is titled "E2E Temp …" and deleted afterwards. qa-creator's seeded playlist
- * is only viewed.
+ * is titled "E2E Temp …" and deleted afterwards. The viewed playlist is this
+ * file's own: another creator's channel with two public videos and a playlist of
+ * them, made in beforeAll and deleted afterwards.
  */
+
+// One worker runs this file's tests in order, so its own data (beforeAll) is made once
+test.describe.configure({ mode: 'default' });
+
+const own = ownPublicVideos(test, 'playlists', [{}, {}], { playlist: true });
+/** The file's own playlist channel */
+const ownChannel = () => ({ id: own.channelId(), name: own.channelName() });
 
 const owner = 'single' as const;
 const channelId = () => channelsOf(owner).main.id;
 
+/**
+ * The manager lists the channel's playlists with GET /api/playlists?channelId=,
+ * which scans the whole playlists bucket: about 13 s on a quiet QA and over
+ * 30 s while the E2E jobs run (#909). Waits on that list allow for it.
+ */
+const PLAYLIST_LIST_TIMEOUT = 90_000;
+
 async function openManager(page: Page, locale: 'en' | 'ar' = 'en') {
-  await page.goto(`/${locale}/settings/channel/${channelId()}/playlists`);
+  await page.goto(`/${locale}/studio/${channelId()}/playlists`);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   // List finished loading (either rows or the empty state)
-  await expect(page.getByText(locale === 'ar' ? 'جاري التحميل...' : 'Loading...')).toHaveCount(0);
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0, { timeout: PLAYLIST_LIST_TIMEOUT });
 }
 
 /** Loaded and actually occupying space: a collapsed 0px box must fail this */
@@ -49,8 +66,27 @@ function managedRow(page: Page, title: string): Locator {
   return page.getByRole('listitem').filter({ has: page.getByRole('heading', { level: 3, name: title, exact: true }) });
 }
 
+/** The playlist name: English and Arabic fields (2026-11-11), or the single Name field the target may still have */
+const nameField = (page: Page) => page.getByRole('textbox', { name: 'Name (English)' }).or(page.getByRole('textbox', { name: 'Name', exact: true })).first();
+
+/** The Arabic video count the app shows (glossary): «مرئي واحد»، «مرئيان»، «٣ مرئيات»، «١١ مرئيًا»، «١٠٠ مرئي» */
+function arabicVideoCount(n: number): string {
+  const num = new Intl.NumberFormat('ar-u-nu-arab').format(n);
+  switch (new Intl.PluralRules('ar').select(n)) {
+    case 'zero': return 'لا توجد مرئيات';
+    case 'one': return 'مرئي واحد';
+    case 'two': return 'مرئيان';
+    case 'few': return `${num} مرئيات`;
+    case 'many': return `${num} مرئيًا`;
+    default: return `${num} مرئي`;
+  }
+}
+
 test.describe('Playlist manager', () => {
   test.use({ storageState: AUTH_STATE.single });
+  test.beforeAll(async () => {
+    test.skip(!(await playlistToolsDeployed()), 'The playlist editor pages are not deployed on the target yet (they land with the PR that adds them)');
+  });
 
   test('PLAY-001 creates, renames, makes private and deletes a playlist (en)', async ({ page }) => {
     const title = tempName('Playlist');
@@ -59,38 +95,36 @@ test.describe('Playlist manager', () => {
       await openManager(page);
       await expect(page.getByRole('heading', { level: 1, name: 'Manage Playlists' })).toBeVisible();
 
-      await clickUntil(page.getByRole('button', { name: 'New playlist' }), async () =>
-        expect(page.getByRole('heading', { name: 'Create playlist' })).toBeVisible({ timeout: 3000 })
-      );
-      await fillStable(page.getByLabel('Name'), title);
-      await page.getByLabel('Description').fill('Created by an E2E test');
+      await page.getByRole('link', { name: 'New playlist' }).click();
+      await expect(page.getByRole('heading', { level: 1, name: 'New playlist' })).toBeVisible();
+      await fillStable(nameField(page), title);
+      await page.getByRole('textbox', { name: 'Description (English)' }).or(page.getByLabel('Description', { exact: true })).first().fill('Created by an E2E test');
       await expect(page.getByRole('radio', { name: /^Public/ })).toBeChecked();
-      await page.getByRole('button', { name: 'Save' }).click();
+      await page.getByRole('button', { name: 'Create playlist' }).click();
 
-      const row = managedRow(page, title);
-      await expect(row).toBeVisible();
-      await expect(row).toContainText('0 videos');
-      await expect(row).toContainText('Public');
-      await expect(row.getByRole('link', { name: 'View playlist' })).toHaveAttribute('href', /^\/en\/playlist\/[\w-]+$/);
+      // The new playlist's editor
+      await expect(page.getByTestId('playlist-editor')).toBeVisible({ timeout: 20000 });
+      await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
       await expect.poll(async () => (await listChannelPlaylists(channelId())).some((p) => p.title === title)).toBe(true);
 
       // Rename + make private
-      await row.getByRole('button', { name: 'Edit playlist' }).click();
-      await expect(page.getByRole('heading', { name: 'Edit playlist' })).toBeVisible();
-      await expect(page.getByLabel('Name')).toHaveValue(title);
-      await page.getByLabel('Name').fill(renamed);
+      await expect(nameField(page)).toHaveValue(title);
+      await nameField(page).fill(renamed);
       await page.getByRole('radio', { name: /^Private/ }).check();
-      await page.getByRole('button', { name: 'Save' }).click();
+      await page.getByTestId('playlist-details-save').click();
+      await expect(page.getByText('Changes saved')).toBeVisible();
+
+      await page.getByRole('link', { name: 'All playlists' }).click();
       const renamedRow = managedRow(page, renamed);
-      await expect(renamedRow).toBeVisible();
+      await expect(renamedRow).toBeVisible({ timeout: PLAYLIST_LIST_TIMEOUT });
+      await expect(renamedRow).toContainText('No videos');
       await expect(renamedRow).toContainText('Private');
+      await expect(renamedRow.getByRole('link', { name: 'View playlist' })).toHaveAttribute('href', /^\/en\/playlist\/[\w-]+$/);
 
       // Delete (confirm dialog)
-      page.once('dialog', (dialog) => {
-        expect(dialog.message()).toBe(`Delete "${renamed}"? This cannot be undone.`);
-        void dialog.accept();
-      });
       await renamedRow.getByRole('button', { name: 'Delete playlist' }).click();
+      await expect(page.getByTestId('playlist-delete-dialog')).toContainText(`Delete “${renamed}”? This cannot be undone.`);
+      await page.getByTestId('playlist-delete-dialog-confirm').click();
       await expect(renamedRow).toHaveCount(0);
       await expect
         .poll(async () => {
@@ -107,20 +141,19 @@ test.describe('Playlist manager', () => {
     const title = tempName('Keep');
     const { id } = await createPlaylist(owner, channelId(), { title });
     try {
-      await openManager(page);
-      await clickUntil(page.getByRole('button', { name: 'New playlist' }), async () =>
-        expect(page.getByLabel('Name')).toBeVisible({ timeout: 3000 })
-      );
-      await fillStable(page.getByLabel('Name'), '   ');
-      await page.getByRole('button', { name: 'Save' }).click();
+      await page.goto(`/en/studio/${channelId()}/playlists/new`);
+      await fillStable(nameField(page), '   ');
+      await page.getByRole('button', { name: 'Create playlist' }).click();
       // (Next's route announcer is also role=alert)
-      await expect(page.getByRole('alert').filter({ hasText: 'Please enter a playlist name' })).toBeVisible();
+      await expect(page.getByRole('alert').filter({ hasText: /Please enter a playlist name|Enter a name in English or Arabic\./ })).toBeVisible();
       await page.getByRole('button', { name: 'Cancel' }).click();
-      await expect(page.getByLabel('Name')).toHaveCount(0);
+      await expect(page.getByRole('heading', { level: 1, name: 'Manage Playlists' })).toBeVisible();
+      await expect(page.locator('[aria-busy="true"]')).toHaveCount(0, { timeout: PLAYLIST_LIST_TIMEOUT });
 
       const row = managedRow(page, title);
-      page.once('dialog', (dialog) => void dialog.dismiss());
+      await expect(row).toBeVisible();
       await row.getByRole('button', { name: 'Delete playlist' }).click();
+      await page.getByTestId('playlist-delete-dialog-cancel').click();
       await expect(row).toBeVisible();
       expect((await listChannelPlaylists(channelId())).some((p) => p.id === id)).toBe(true);
     } finally {
@@ -132,10 +165,11 @@ test.describe('Playlist manager', () => {
     await openManager(page, 'ar');
     await expectRtl(page);
     await expect(page.getByRole('heading', { level: 1, name: 'إدارة قوائم التشغيل' })).toBeVisible();
-    await clickUntil(page.getByRole('button', { name: 'قائمة تشغيل جديدة' }), async () =>
-      expect(page.getByRole('heading', { name: 'إنشاء قائمة تشغيل' })).toBeVisible({ timeout: 3000 })
-    );
-    await expect(page.getByLabel('الاسم')).toBeVisible();
+    await page.getByRole('link', { name: 'قائمة تشغيل جديدة' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'قائمة تشغيل جديدة' })).toBeVisible();
+    // A name per language (2026-11-11), each with its own label
+    await expect(page.getByRole('textbox', { name: 'الاسم (بالإنجليزية)', exact: true })).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'الاسم (بالعربية)', exact: true })).toBeVisible();
     await expect(page.getByRole('radio', { name: /^عامة/ })).toBeChecked();
     await expect(page.locator('div[dir="rtl"]').filter({ has: page.getByRole('heading', { level: 1 }) }).first()).toBeVisible();
   });
@@ -145,7 +179,7 @@ test.describe('Playlist page - visitor', () => {
   test.use({ storageState: ANONYMOUS_STATE });
 
   test('PLAY-010 shows the playlist, its ordered videos and Play all (en)', async ({ page }) => {
-    const lectures = await findQaLecturesChannel();
+    const lectures = ownChannel();
     const [playlist] = await listChannelPlaylists(lectures.id);
     const full = await apiGet<{ videoItems?: Array<{ id: string; title: string }> }>(`/api/playlists/${playlist.id}?includeVideos=true`);
     const items = full.videoItems ?? [];
@@ -162,7 +196,8 @@ test.describe('Playlist page - visitor', () => {
     for (const [i, item] of items.entries()) {
       await expect(list.getByRole('listitem').nth(i).getByRole('heading', { level: 2 })).toHaveText(item.title);
     }
-    await expect(page.getByRole('link', { name: 'Play all' })).toHaveAttribute('href', `/en/video?vid=${items[0].id}`);
+    // Plays the playlist from its first video (watch page with the list queued)
+    await expect(page.getByRole('link', { name: 'Play all' })).toHaveAttribute('href', `/en/video/${items[0].id}?list=${playlist.id}&index=0`);
     await expectImageShown(page.locator('aside img').first());
     await expectImageShown(list.getByRole('listitem').first().locator('img'));
     // Visitors get no owner controls
@@ -171,7 +206,7 @@ test.describe('Playlist page - visitor', () => {
   });
 
   test('PLAY-013 channel Playlists tab cards show a cover image', async ({ page }) => {
-    const lectures = await findQaLecturesChannel();
+    const lectures = ownChannel();
     await page.goto(`/en/channels/${lectures.id}?tab=playlists`);
     await page.getByTestId('tab-playlists').click().catch(() => undefined);
     const card = page.getByTestId('playlist-card').first();
@@ -180,20 +215,25 @@ test.describe('Playlist page - visitor', () => {
   });
 
   test('PLAY-011 Arabic playlist page is RTL with Arabic labels', async ({ page }) => {
-    const lectures = await findQaLecturesChannel();
+    const lectures = ownChannel();
     const [playlist] = await listChannelPlaylists(lectures.id);
+    // The page counts the videos a visitor can watch (videoItems, as PLAY-010), not every
+    // id the record holds: deleted or private ones stay in `videos` but are not shown
+    const full = await apiGet<{ videoItems?: Array<{ id: string }> }>(`/api/playlists/${playlist.id}?includeVideos=true`);
+    const shown = (full.videoItems ?? []).length;
+    expect(shown).toBeGreaterThan(0);
     await page.goto(`/ar/playlist/${playlist.id}`);
     await expectRtl(page);
     await expect(page.getByRole('heading', { level: 1, name: playlist.name })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'تشغيل الكل' })).toHaveAttribute('href', /^\/ar\/video\?vid=/);
-    await expect(page.getByText(`${playlist.videos.length} فيديو`)).toBeVisible();
+    await expect(page.getByRole('link', { name: 'تشغيل الكل' })).toHaveAttribute('href', new RegExp(`^/ar/video/[\\w-]+\\?list=${playlist.id}&index=0$`));
+    await expect(page.getByText(arabicVideoCount(shown), { exact: true })).toBeVisible();
     await expect(page.getByText('عامة', { exact: true })).toBeVisible();
   });
 
-  test('PLAY-012 unknown playlist shows the not-found state', async ({ page }) => {
-    await page.goto('/en/playlist/00000000-0000-0000-0000-000000000000');
-    await expect(page.getByRole('heading', { level: 1, name: 'Playlist not found' })).toBeVisible();
-    await expect(page.getByText('This playlist does not exist or is private.')).toBeVisible();
+  test('PLAY-012 unknown playlist is a real 404 page', async ({ page }) => {
+    const response = await page.goto('/en/playlist/00000000-0000-0000-0000-000000000000');
+    expect(response?.status()).toBe(404);
+    await expect(page.getByTestId('not-found-page')).toBeVisible();
   });
 });
 
@@ -201,7 +241,7 @@ test.describe('Playlist page - owner', () => {
   test.use({ storageState: AUTH_STATE.single });
 
   test('PLAY-020 owner reorders and removes videos', async ({ page }) => {
-    const lectures = await findQaLecturesChannel();
+    const lectures = ownChannel();
     const videos = (await listPublicChannelVideos(lectures.id)).slice(0, 2);
     expect(videos.length).toBe(2);
     const { id } = await createPlaylist(owner, channelId(), { title: tempName('Order'), videoIds: videos.map((v) => v.id) });
@@ -220,8 +260,9 @@ test.describe('Playlist page - owner', () => {
         .toEqual([videos[1].id, videos[0].id]);
 
       await list.getByRole('listitem').first().getByRole('button', { name: 'Remove from playlist' }).click();
+      await page.getByTestId('playlist-remove-video-dialog-confirm').click();
       await expect.poll(titles).toEqual([videos[0].title]);
-      await expect(page.getByText('1 videos')).toBeVisible();
+      await expect(page.getByText('1 video', { exact: true })).toBeVisible();
       await expect.poll(async () => (await apiGet<{ videos: string[] }>(`/api/playlists/${id}`)).videos).toEqual([videos[0].id]);
     } finally {
       await deletePlaylistQuietly(owner, channelId(), id);
@@ -240,8 +281,10 @@ test.describe('Playlist page - owner', () => {
       const anon = await browser.newContext({ storageState: ANONYMOUS_STATE, baseURL: test.info().project.use.baseURL });
       try {
         const anonPage = await anon.newPage();
-        await anonPage.goto(`/en/playlist/${id}`);
-        await expect(anonPage.getByRole('heading', { level: 1, name: 'Playlist not found' })).toBeVisible();
+        // Anonymous visitors get a real 404 (never 403, which would confirm the playlist exists)
+        const anonResponse = await anonPage.goto(`/en/playlist/${id}`);
+        expect(anonResponse?.status()).toBe(404);
+        await expect(anonPage.getByTestId('not-found-page')).toBeVisible();
       } finally {
         await anon.close();
       }

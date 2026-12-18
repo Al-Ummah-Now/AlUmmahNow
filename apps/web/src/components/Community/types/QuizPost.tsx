@@ -2,9 +2,11 @@
 
 import { useState } from 'react';
 import Image from 'next/image';
-import { CommunityPost } from '@al-ummah/shared-types';
+import { CommunityPost, formatPercent } from '@al-ummah/shared-types';
+import { safeImageUrl } from '@/lib/security/safe-input';
 import { cn } from '@/lib/utils';
 
+import { metaSeparator } from '@/lib/i18n/meta-separator';
 interface QuizPostProps {
   post: CommunityPost;
   isRTL?: boolean;
@@ -36,7 +38,7 @@ export default function QuizPost({ post, isRTL = false }: QuizPostProps) {
     <div className="space-y-4">
       {/* Text content */}
       {post.content && (
-        <p className={cn(
+        <p dir="auto" className={cn(
           'text-gray-900 dark:text-gray-100 whitespace-pre-wrap break-words',
           isRTL && 'text-right'
         )}>
@@ -79,8 +81,7 @@ export default function QuizPost({ post, isRTL = false }: QuizPostProps) {
               )}
             >
               <div className={cn(
-                'p-4 flex items-center gap-3',
-                isRTL && 'flex-row-reverse'
+                'p-4 flex items-center gap-3'
               )}>
                 {/* Icon */}
                 <div className={cn(
@@ -111,26 +112,29 @@ export default function QuizPost({ post, isRTL = false }: QuizPostProps) {
                 </div>
 
                 {/* Option Text/Image */}
-                {option.image ? (
-                  <div className="flex-1 min-w-0">
-                    <div className="relative w-full h-24">
-                      <Image
-                        src={option.image.url}
-                        alt={option.text}
-                        fill
-                        className="object-cover rounded"
-                        sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
-                      />
+                {(() => {
+                  const safeImg = option.image ? safeImageUrl(option.image.url) : null;
+                  return safeImg ? (
+                    <div className="flex-1 min-w-0">
+                      <div className="relative w-full h-24">
+                        <Image
+                          src={safeImg}
+                          alt={option.text}
+                          fill
+                          className="object-cover rounded"
+                          sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
+                        />
+                      </div>
+                      <p className="mt-2 text-sm text-gray-700 dark:text-gray-300">
+                        {option.text}
+                      </p>
                     </div>
-                    <p className="mt-2 text-sm text-gray-700 dark:text-gray-300">
+                  ) : (
+                    <span className="flex-1 text-gray-900 dark:text-gray-100">
                       {option.text}
-                    </p>
-                  </div>
-                ) : (
-                  <span className="flex-1 text-gray-900 dark:text-gray-100">
-                    {option.text}
-                  </span>
-                )}
+                    </span>
+                  );
+                })()}
               </div>
             </button>
           );
@@ -162,8 +166,7 @@ export default function QuizPost({ post, isRTL = false }: QuizPostProps) {
             : 'bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800'
         )}>
           <div className={cn(
-            'flex items-center gap-2 mb-2',
-            isRTL && 'flex-row-reverse'
+            'flex items-center gap-2 mb-2'
           )}>
             {isCorrect ? (
               <>
@@ -201,8 +204,8 @@ export default function QuizPost({ post, isRTL = false }: QuizPostProps) {
         'text-sm text-gray-500 dark:text-gray-400',
         isRTL && 'text-right'
       )}>
-        {totalAttempts} {isRTL ? 'محاولة' : totalAttempts === 1 ? 'attempt' : 'attempts'} • {' '}
-        {successRate.toFixed(0)}% {isRTL ? 'نسبة النجاح' : 'success rate'}
+        {totalAttempts} {isRTL ? 'محاولة' : totalAttempts === 1 ? 'attempt' : 'attempts'}{metaSeparator(isRTL ? 'ar' : 'en')}
+        {formatPercent(isRTL ? 'ar' : 'en', successRate / 100)} {isRTL ? 'نسبة النجاح' : 'success rate'}
       </div>
     </div>
   );

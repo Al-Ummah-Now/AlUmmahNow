@@ -14,24 +14,34 @@ import type {
   WatchHistoryListRequest
 } from "@al-ummah/shared-types";
 import { logger } from '../../lib/logger';
-import { withChannelNames, withLiveThumbnails } from "../../lib/watch-history";
+import { withChannelNames, withLiveVideoFields } from "../../lib/watch-history";
+import { matchesSearch, searchWords, SEARCH_WINDOW } from "../../lib/watch-history-search";
 
 // Request query parameters schema
 const ListWatchHistoryQuery = z.object({
   limit: z.coerce
     .number()
+    .int()
     .min(1)
     .max(100)
     .default(20)
     .describe("Number of entries to return (default: 20, max: 100)"),
   cursor: z
     .string()
+    .max(12)
+    .regex(/^[0-9]+$/)
     .optional()
     .describe("Cursor for pagination"),
-  completed: z.coerce
-    .boolean()
+  completed: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
     .optional()
     .describe("Filter by completion status"),
+  q: z
+    .string()
+    .max(200)
+    .optional()
+    .describe("Search: entries whose title (any language) or channel name holds every word; the newest 200 entries are searched"),
   sort: z
     .enum(["newest", "oldest", "alphabetical"])
     .default("newest")
@@ -44,6 +54,7 @@ const WatchHistoryEntrySchema = z.object({
   userId: z.string(),
   videoId: z.string(),
   videoTitle: z.string(),
+  videoTitleLocalized: z.record(z.string(), z.string()).optional().describe("The video's current title per language (e.g. { en, ar }); show the page language's, else videoTitle"),
   videoThumbnail: z.string().optional(),
   videoDuration: z.number(),
   channelId: z.string(),
@@ -61,6 +72,7 @@ const WatchHistoryResponseSchema = z.object({
   total: z.number(),
   hasMore: z.boolean(),
   cursor: z.string().optional(),
+  searched: z.number().optional().describe("With q: how many of the newest entries were searched (at most 200)"),
 });
 
 export class ListWatchHistory extends AuthenticatedRoute {
@@ -105,12 +117,8 @@ export class ListWatchHistory extends AuthenticatedRoute {
 
     const userId = this.getUserId(c);
 
-    // Parse and validate query parameters
-    const query = c.req.query();
-    const limit = parseInt(query.limit || "20", 10);
-    const cursor = query.cursor;
-    const completed = query.completed !== undefined ? query.completed === "true" : undefined;
-    const sort = (query.sort || "newest") as "newest" | "oldest" | "alphabetical";
+    const { query } = request;
+    const { limit, cursor, completed, sort } = query;
 
     try {
       // Entries are stored with key pattern userId:videoId (prefix listing)
@@ -146,11 +154,29 @@ export class ListWatchHistory extends AuthenticatedRoute {
           break;
       }
 
-      // Apply pagination
       const startIndex = cursor ? parseInt(cursor, 10) : 0;
       const endIndex = startIndex + limit;
-      const paginatedEntries = await withLiveThumbnails(
-        c.env.videos,
+      const words = searchWords(query.q);
+
+      if (words.length > 0) {
+        // Search: the newest entries with their live titles and channel names, filtered, then paged
+        const window = userEntries.slice(0, SEARCH_WINDOW);
+        const live = await withLiveVideoFields(c.env, userId, await withChannelNames(c.env.channels, window));
+        const found = live.filter((entry) => matchesSearch(entry, words));
+        const hasMore = endIndex < found.length;
+        const response: WatchHistoryResponse & { searched: number } = {
+          entries: found.slice(startIndex, endIndex),
+          total: found.length,
+          hasMore,
+          cursor: hasMore ? String(endIndex) : undefined,
+          searched: window.length,
+        };
+        return c.json(response, 200);
+      }
+
+      // Apply pagination
+      const paginatedEntries = await withLiveVideoFields(
+        c.env,
         userId,
         await withChannelNames(c.env.channels, userEntries.slice(startIndex, endIndex)),
       );

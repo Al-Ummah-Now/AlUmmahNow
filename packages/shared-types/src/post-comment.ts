@@ -5,6 +5,13 @@
 
 import { SoftDelete, Moderation } from './common';
 
+/** Who last moderated a comment for its channel, and how (stored on the comment). */
+export interface CommentModerationRecord {
+  action: string;
+  userId: string;
+  at: string;
+}
+
 export interface PostComment extends SoftDelete, Moderation {
   id: string;                        // UUID
   postId: string;                    // Parent post ID
@@ -17,6 +24,8 @@ export interface PostComment extends SoftDelete, Moderation {
 
   // User info (denormalized for performance)
   userDisplayName: string;
+  /** Added on read, never stored: the channel's current name per language (en, ar), #1610 */
+  userDisplayNameLocalized?: Record<string, string>;
   userAvatarUrl?: string;
   channelVerified: boolean;
 
@@ -31,6 +40,22 @@ export interface PostComment extends SoftDelete, Moderation {
 
   // Viewer state (computed per request, never stored)
   isLikedByViewer?: boolean;         // Present when the request is authenticated
+  /** The member's public profile handle, on comments posted as the member (computed per request, never stored) */
+  userHandle?: string;
+
+  // Review state (Studio Comments, #771). Absent = published.
+  /** 'held': seen only by its author (and in Studio) until approved */
+  status?: 'published' | 'held';
+  /** Who holds it: platform moderation or a channel block (silent); absent = the channel's review */
+  heldBy?: 'moderation' | 'channel_block';
+  /** Set when the post's channel removed it (soft: restorable for 90 days, then purged) */
+  removedBy?: 'channel';
+  removedAt?: string;
+  removedByUserId?: string;
+  /** Comments the removal took off the post's count (itself and its replies), given back on restore */
+  removedCount?: number;
+  /** The last channel moderation action on it (audit) */
+  moderation?: CommentModerationRecord;
 
   // Timestamps
   createdAt: string;                 // ISO timestamp

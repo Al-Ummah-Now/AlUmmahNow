@@ -1,11 +1,11 @@
-import { Str } from "chanfana";
+import { Str } from "../../lib/chanfana-params";
 import { z } from "zod";
-import { Channel, Profile, ResponseError } from "../../lib/types";
+import { Channel, ResponseError } from "../../lib/types";
 import R2Repository from "../../lib/r2Repo";
 import Queue, { MessageType } from "../../lib/queue";
 import { logger } from '../../lib/logger';
 import { AuthenticatedRoute, AppContext } from "../../base";
-import { countSubscribers } from "../../lib/subscriptions";
+import { changeSubscription, memberSubscribers, subscriberCounts, type Subscriber } from "../../lib/subscription-store";
 
 const SubscriptionStatusResponse = z.object({
 	success: z.boolean(),
@@ -19,13 +19,18 @@ const SubscriptionStatusResponse = z.object({
 export class SubscriptionDelete extends AuthenticatedRoute {
 	schema = {
 		tags: ["Subscriptions"],
-		summary: "Unsubscripe from a channel",
+		summary: "Unsubscribe from a channel",
+		description: "Removes the caller's current identity's subscription: the channel in the channelId header when one is active, otherwise the member's own. With `scope=all` (the subscriptions page) removes every subscription the member has to the channel, as themselves and as any of their channels. Idempotent.",
 		request: {
 			params: z.object({
 				id: Str({ description: "Channel ID" }),
 			}),
 			headers: z.object({
-				channelId: Str({ description: "Channel ID" }),
+				// A missing header reaches the schema as null (#1139)
+				channelId: Str({ description: "The caller's active channel to unsubscribe as; omit to unsubscribe as yourself" }).optional().nullable(),
+			}),
+			query: z.object({
+				scope: z.enum(['identity', 'all']).optional().describe("identity (default): the current identity only; all: every identity of the member"),
 			}),
 		},
 		responses: {
@@ -65,100 +70,54 @@ export class SubscriptionDelete extends AuthenticatedRoute {
 	};
 
 	async handle(c: AppContext) {
-		// Get validated data
 		const request = await this.getValidatedData<typeof this.schema>();
-
-		// Extract channel ID and subscriber ID
 		const { id } = request.params;
 		const userId = this.getUserId(c);
-		const { channelId } = request.headers;
+		const channelId = request.headers.channelId || null;
+		type ChannelType = z.infer<typeof Channel>;
 
-		// Implement your own object insertion here
 		try {
-			const bucket = c.env.channels;
-			type ChannelType = z.infer<typeof Channel>;
-			const repository = new R2Repository<ChannelType>(bucket);
-			let channel = await repository.getObject(id);
-
-			const exists = channel !== null;
-
-			if (!exists) {
-				return Response.json(
-					{
-						success: false,
-						error: "Object not found",
-					},
-					{
-						status: 404,
-					},
-				);
-			}
-
-			if (!channel.subscriptions) {
-				channel.subscriptions = [];
-			}
-
-			const subscription = channel.subscriptions.find(s => s.channelId === channelId);
-			if (subscription) {
-				channel.subscriptions = channel.subscriptions.filter(s => s.channelId !== channelId);
-
-				await repository.putObject(id, channel);
-
-				const queue = new Queue(c.env.queue);
-				await queue.send(MessageType.Unsubscribe, {
-					subscriptionId: subscription.id,
-					targetChannelId: id,
-					subscriberChannelId: channelId,
-					userId: userId,
-					timestamp: new Date().toISOString(),
-				});
-			}
-
-			// Update reverse index on subscriber's profile
-			try {
-				const profileBucket = c.env.profiles;
-				type ProfileType = z.infer<typeof Profile>;
-				const profileRepository = new R2Repository<ProfileType>(profileBucket);
-				const profile = await profileRepository.getObject(userId);
-
-				if (profile && profile.subscribedTo) {
-					// Remove target channel from subscribedTo
-					const index = profile.subscribedTo.indexOf(id);
-					if (index !== -1) {
-						profile.subscribedTo.splice(index, 1);
-						await profileRepository.putObject(userId, profile);
-						logger.debug('Updated profile subscribedTo reverse index (removed)', { userId, targetChannelId: id });
-					}
-				}
-			} catch (profileError) {
-				// Log but don't fail the unsubscription - reverse index is for optimization
-				logger.warn('Failed to update profile subscribedTo index:', profileError);
-			}
-
-			return c.json(
-				{
-					success: true,
-					result: {
-						channelId: id,
-						isSubscribed: false,
-						subscriberCount: countSubscribers(channel.subscriptions),
-					},
-				},
-				200
-			);
+		// Load the TARGET channel (route param), not the subscriber's channel (header)
+		const repository = new R2Repository<ChannelType>(c.env.channels);
+		const channel = await repository.getObject(id);
+		if (!channel) {
+			return c.json({ success: false, error: "Object not found" }, 404);
 		}
-		catch (error) {
-			logger.error("Error fetching Profile:", error);
-			return Response.json(
-				{
-					success: false,
-					error: "Error creating Subscription",
-				},
-				{
-					status: 500,
-				},
-			);
+
+			const scope = request.query?.scope ?? 'identity';
+			const subscribers: Subscriber[] = scope === 'all'
+				? await memberSubscribers(c.env.NOTIFICATIONS_DB, { ...channel, id }, userId)
+				: [{ userId, channelId }];
+			logger.debug('[SubscriptionDelete] Unsubscribing', { targetChannelId: id, userId, scope, identities: subscribers.length, subscriberChannelId: channelId });
+
+			let subscriberCount: number | null = null;
+			const queue = new Queue(c.env.queue);
+			for (const subscriber of subscribers) {
+				// Atomic in D1 (SCALABILITY-AUDIT AV-4), one identity at a time
+				const change = await changeSubscription(c.env, { ...channel, id }, subscriber, 'remove');
+				if (!change) {
+					return c.json({ success: false, error: "Object not found" }, 404);
+				}
+				subscriberCount = change.subscribers;
+				if (change.changed) {
+					await queue.send(MessageType.Unsubscribe, {
+						subscriptionId: change.subscriptionId,
+						targetChannelId: id,
+						subscriberChannelId: subscriber.channelId ?? null,
+						subscriberType: subscriber.channelId ? 'channel' : 'user',
+						userId: userId,
+						timestamp: new Date().toISOString(),
+					});
+				}
+			}
+			if (subscriberCount === null) {
+				subscriberCount = (await subscriberCounts(c.env.NOTIFICATIONS_DB, [{ ...channel, id }])).get(id) ?? 0;
+			}
+
+			return c.json({ success: true, result: { channelId: id, isSubscribed: false, subscriberCount } }, 200);
+		} catch (error) {
+			logger.error("Error deleting Subscription:", error);
+			return c.json({ success: false, error: "Error deleting Subscription" }, 500);
 		}
 	}
 }
-

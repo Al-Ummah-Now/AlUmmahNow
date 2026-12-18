@@ -1,6 +1,6 @@
 'use server';
 
-import { LiveStream } from "@al-ummah/shared-types";
+import { LiveStream, isLiveEventType } from "@al-ummah/shared-types";
 import {
   ApiResponse,
   PaginationResponse,
@@ -9,6 +9,7 @@ import {
   LiveStreamQueryParams,
 } from "./types";
 import { apiRequestServer, buildApiUrl, buildQueryParams } from "./api-client";
+import { apiSegment } from "@/lib/security/safe-input";
 import { getServerAuthContext } from "./server-auth";
 import { logger } from '@/lib/logger-server';
 
@@ -26,12 +27,14 @@ function validateQueryParams(params?: LiveStreamQueryParams): {
   cursor?: string;
   status?: string;
   channelId?: string;
+  eventType?: string;
 } {
   const validated: {
     limit?: number;
     cursor?: string;
     status?: string;
     channelId?: string;
+    eventType?: string;
   } = {};
 
   if (params?.limit !== undefined) {
@@ -75,6 +78,11 @@ function validateQueryParams(params?: LiveStreamQueryParams): {
     }
   }
 
+  if (params?.eventType !== undefined) {
+    if (isLiveEventType(params.eventType)) validated.eventType = params.eventType;
+    else logger.warn('[listLiveStreams] Invalid eventType parameter', { provided: params.eventType });
+  }
+
   return validated;
 }
 
@@ -91,7 +99,8 @@ export async function listLiveStreams(
     limit: validatedParams.limit,
     cursor: validatedParams.cursor,
     status: validatedParams.status,
-    channelId: validatedParams.channelId
+    channelId: validatedParams.channelId,
+    eventType: validatedParams.eventType
   });
 
   return apiRequestServer<ApiResponse<PaginationResponse<LiveStream>>>({
@@ -142,7 +151,7 @@ export async function updateLiveStream(
 
   return apiRequestServer<ApiResponse<{ stream: LiveStream }>>({
     method: 'PATCH',
-    url: buildApiUrl(`/api/live-streams/${streamId}`),
+    url: buildApiUrl(`/api/live-streams/${apiSegment(streamId)}`),
     body: data,
     functionName: 'updateLiveStream'
   }, getServerAuthContext, true);

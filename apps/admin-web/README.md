@@ -11,8 +11,10 @@ This Next.js 16 application is deployed as a Cloudflare Worker via @opennextjs/c
 - Content moderation dashboard (review flagged videos, channels, profiles)
 - User and channel management
 - Platform settings configuration
+- Live streaming (`/live-streaming`): which provider new live streams go to (round-robin, weighted split or one provider), per-provider switches, caps and rates, channel overrides, sessions, and a side-by-side provider comparison
 - TanStack Query for server-state management and caching
 - OpenAuth authentication (JWT/OAuth2)
+- Staff passkeys: the "Passkey needed" page (`/passkey-needed`), the grace banner and step-up sign-in (`prompt=login&max_age=900`) ([docs/admin/STAFF_PASSKEYS.md](../../docs/admin/STAFF_PASSKEYS.md))
 - Deployed as a Cloudflare Worker via OpenNext
 
 ## Tech Stack
@@ -70,6 +72,14 @@ pnpm type-check
 pnpm lint
 ```
 
+## Dates and times
+
+Every time in the admin is shown in the viewer's own time zone with the zone named ("Nov 21, 2026, 9:41 AM EST", «٢١ نوفمبر ٢٠٢٦، ٩:٤١ ص غرينتش-٥»), and the UTC time is the hover title, for comparing with logs (owner, 2026-11-21). Use the shared formatter, never `Intl`/`toLocaleString` or a `timeZone` of your own:
+
+- `<LocalTime value={iso} withTime />` (`src/components/LocalTime.tsx`) on the page; inside a translated sentence, `fillNodes(t('key'), { date: <LocalTime … /> })`.
+- `formatDate(value, locale, withTime)`, `formatClock` (seconds, for log lines), `formatHour` / `formatMinute` (chart axes) and `formatUtc` in `src/i18n/translate.ts` where only text fits (aria-labels, confirm dialogs).
+- A calendar day (`"2026-11-21"`) or month stays that day; only instants move to local time. `test/admin-times.test.ts` pins the zone and fails on a new UTC time format outside `translate.ts`.
+
 ## Deployment
 
 ### QA
@@ -104,7 +114,8 @@ CI/CD deploys this app automatically:
 | `wrangler.production.jsonc` | Production environment config |
 | `open-next.config.ts` | OpenNext Cloudflare adapter config |
 | `next.config.ts` | Next.js configuration |
-| `tailwind.config.ts` | Tailwind CSS configuration |
+| `src/app/globals.css` | Tailwind v4 setup and the admin's colours, read from the site's active theme (Fanous tokens) |
+| `src/components/shell/` | The admin frame: grouped sidebar (rail, phone drawer), top bar with breadcrumbs, ⌘K search |
 
 ### Environment Variables (via wrangler.jsonc)
 

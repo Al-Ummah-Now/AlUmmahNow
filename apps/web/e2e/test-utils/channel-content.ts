@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { readAccount, type AuthUser } from './auth-state';
+import { runId } from './run-users';
 
 /**
  * API helpers for the channel specs (50-55): set up and clean up channel
@@ -9,19 +10,19 @@ import { readAccount, type AuthUser } from './auth-state';
  * owned by the E2E users, through api-videos with the stored access token.
  *
  * Writes only ever target the E2E users' own channels. qa-creator's seeded
- * channels ("Al Ummah Now QA — Lectures") are read-only fixtures.
+ * channels ("Al Ummah Now QA — Videos") are read-only fixtures.
  */
 
 export const API_URL = (process.env.API_URL || 'https://videos.api.qa.alummahnow.net').replace(/\/$/, '');
 
 /** qa-creator's seeded public channel name prefix (read-only) */
-export const QA_LECTURES_CHANNEL_NAME = 'Al Ummah Now QA — Lectures';
 
 export const TEMP_PREFIX = 'E2E Temp';
 
 /** Unique, recognisable name for content a test creates */
 export function tempName(label: string): string {
-  return `${TEMP_PREFIX} ${label} ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  // The run id (CI) tags it for the job's leftover check
+  return `${TEMP_PREFIX} ${label} ${runId() ?? 'local'} ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
 
 export interface UserChannels {
@@ -69,6 +70,9 @@ export async function apiAs<T = unknown>(
     headers: {
       Authorization: `Bearer ${accessToken}`,
       'Content-Type': 'application/json',
+      // Cloudflare's documented Turnstile test token: the local stack, QA and stage use the
+      // always-pass test secret; production ignores it (docs/features/bot-protection.md)
+      'X-Turnstile-Token': 'XXXX.DUMMY.TOKEN.XXXX',
       ...(options.channelId ? { channelId: options.channelId } : {}),
     },
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
@@ -99,25 +103,6 @@ export interface PublicChannel {
   name: string;
   nameLocalized?: Record<string, string>;
   userId: string;
-}
-
-/**
- * qa-creator's seeded Lectures channel (public videos, a playlist, posts).
- * /api/channels caps limit at 50 and every E2E sign-up adds a channel, so the seed
- * channel is not on the first page: follow the cursor.
- */
-export async function findQaLecturesChannel(): Promise<PublicChannel> {
-  let cursor: string | undefined;
-  for (let page = 0; page < 100; page++) {
-    const body = await apiGet<{ data?: PublicChannel[]; cursor?: string | null }>(
-      `/api/channels?limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`
-    );
-    const channel = (body.data ?? []).find((c) => c.name === QA_LECTURES_CHANNEL_NAME);
-    if (channel) return channel;
-    if (!body.cursor || !body.data?.length) break;
-    cursor = body.cursor;
-  }
-  throw new Error(`Seed channel "${QA_LECTURES_CHANNEL_NAME}" not found (run the Seed QA workflow)`);
 }
 
 export interface PublicPlaylist {
@@ -157,7 +142,7 @@ export async function listSections(user: AuthUser, channelId: string): Promise<S
 export async function createSection(
   user: AuthUser,
   channelId: string,
-  data: { type: string; title: string; videoIds?: string[]; playlistId?: string; playlistIds?: string[] }
+  data: { type: string; title: string; videoIds?: string[]; playlistId?: string; playlistIds?: string[]; channelIds?: string[]; consent?: boolean }
 ): Promise<SectionRow> {
   const { status, body } = await apiAs<{ result?: { section?: SectionRow } }>(user, 'POST', `/api/channels/${channelId}/sections`, {
     channelId,
@@ -171,6 +156,19 @@ export async function createSection(
 export async function deleteSectionsTitled(user: AuthUser, channelId: string, prefix = TEMP_PREFIX) {
   for (const section of await listSections(user, channelId)) {
     if (section.title?.startsWith(prefix)) {
+      await apiAs(user, 'DELETE', `/api/channels/${channelId}/sections/${section.id}`, { channelId });
+    }
+  }
+}
+
+/**
+ * Deletes the channel's sections of these types. Types with a per-channel
+ * limit (spotlight, Latest videos, ...) have a default title, so tests that
+ * add them clean up by type; they run under the 'sections' lock.
+ */
+export async function deleteSectionsOfType(user: AuthUser, channelId: string, types: string[]) {
+  for (const section of await listSections(user, channelId)) {
+    if (types.includes(section.type)) {
       await apiAs(user, 'DELETE', `/api/channels/${channelId}/sections/${section.id}`, { channelId });
     }
   }
@@ -196,6 +194,20 @@ export async function createPlaylist(
     expect(added.status, 'add video to playlist').toBeLessThan(300);
   }
   return { id };
+}
+
+/**
+ * Whether the target runs the playlist tools (editor, bulk add, sort modes):
+ * the manage-items route answers 401 signed out once deployed, 404 before.
+ * Specs for them skip until then (they land with the PR that adds them).
+ */
+export async function playlistToolsDeployed(): Promise<boolean> {
+  try {
+    const res = await fetchRetry(`${API_URL}/api/playlists/probe/items`);
+    return res.status !== 404;
+  } catch {
+    return false;
+  }
 }
 
 export async function deletePlaylistQuietly(user: AuthUser, channelId: string, playlistId: string) {
@@ -287,6 +299,8 @@ export async function ensureUnsubscribed(user: AuthUser, viewerChannelId: string
 export interface TabConfig {
   defaultTab: string;
   tabs: Array<{ id: string; visible: boolean; position: number; name?: string; nameLocalized?: Record<string, string>; type?: string }>;
+  /** Read only (GET): public items per tab; visitors don't see an empty Shorts, Live, Playlists, Community or Channels tab (#1669) */
+  counts?: Record<string, number>;
 }
 
 export async function getTabConfig(channelId: string): Promise<TabConfig> {
@@ -305,8 +319,10 @@ export async function putTabConfig(user: AuthUser, channelId: string, config: Ta
 }
 
 /** Visible tab ids in display order */
-export function visibleTabIds(config: TabConfig): string[] {
-  return [...config.tabs].filter((t) => t.visible).sort((a, b) => a.position - b.position).map((t) => t.id);
+/** The tabs the config shows; `visitor`: without the ones a visitor doesn't see while empty (#1669) */
+export function visibleTabIds(config: TabConfig, opts: { visitor?: boolean } = {}): string[] {
+  const empty = (id: string) => opts.visitor && ['shorts', 'live', 'playlists', 'community', 'channels'].includes(id) && config.counts?.[id] === 0;
+  return [...config.tabs].filter((t) => t.visible && !empty(t.id)).sort((a, b) => a.position - b.position).map((t) => t.id);
 }
 
 // ---------------------------------------------------------------------------
@@ -404,6 +420,22 @@ export async function centerX(locator: Locator): Promise<number> {
   const box = await locator.boundingBox();
   if (!box) throw new Error('element has no bounding box');
   return box.x + box.width / 2;
+}
+
+/**
+ * Drags a dnd-kit sortable row by its handle onto another row with the
+ * pointer (the pointer sensor starts after a few pixels of movement).
+ */
+export async function pointerDrag(page: Page, handle: Locator, onto: Locator) {
+  const from = (await handle.boundingBox())!;
+  const to = (await onto.boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2 + 10, { steps: 4 });
+  await page.mouse.move(from.x + from.width / 2, to.y + to.height / 2 + 4, { steps: 12 });
+  await page.waitForTimeout(250);
+  await page.mouse.up();
+  await page.waitForTimeout(250);
 }
 
 export async function expectRtl(page: Page) {

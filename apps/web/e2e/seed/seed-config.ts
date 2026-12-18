@@ -6,7 +6,7 @@
  * and skip items that already exist.
  */
 
-export type SeedRole = 'admin' | 'moderator' | 'creator' | 'viewer';
+export type SeedRole = 'superadmin' | 'admin' | 'moderator' | 'creator' | 'viewer' | 'ssoUi' | 'ssoUiChain' | 'ssoUiMultiA' | 'ssoUiMultiB' | 'ssoCms';
 
 export interface SeedAccount {
   key: SeedRole;
@@ -15,7 +15,9 @@ export interface SeedAccount {
   displayNameAr: string;
   bio: string;
   /** D1 rbac role id to assign, if any */
-  rbacRoleId?: 'role_admin' | 'role_moderator';
+  rbacRoleId?: 'role_super_admin' | 'role_admin' | 'role_moderator';
+  /** Public profile (Story 29.5): the @handle and what /u/@handle shows */
+  publicProfile?: { handle: string; showSubscriptions: boolean; showPlaylists: boolean };
 }
 
 /**
@@ -26,6 +28,15 @@ export interface SeedAccount {
 export const SEED_EMAIL_DOMAIN = process.env.SEED_EMAIL_DOMAIN || 'delivered.resend.dev';
 
 export const SEED_ACCOUNTS: readonly SeedAccount[] = [
+  {
+    // Super-admin-only admin flows (channel ownership transfer) in the admin-web E2E suite
+    key: 'superadmin',
+    email: `qa-superadmin@${SEED_EMAIL_DOMAIN}`,
+    displayName: 'QA Super Admin',
+    displayNameAr: 'المسؤول الأعلى للاختبار',
+    bio: 'Seeded QA super administrator account.',
+    rbacRoleId: 'role_super_admin',
+  },
   {
     key: 'admin',
     email: `qa-admin@${SEED_EMAIL_DOMAIN}`,
@@ -48,6 +59,7 @@ export const SEED_ACCOUNTS: readonly SeedAccount[] = [
     displayName: 'QA Creator',
     displayNameAr: 'منشئ محتوى الاختبار',
     bio: 'Seeded QA content creator account.',
+    publicProfile: { handle: 'qa-creator-profile', showSubscriptions: false, showPlaylists: true },
   },
   {
     key: 'viewer',
@@ -55,6 +67,52 @@ export const SEED_ACCOUNTS: readonly SeedAccount[] = [
     displayName: 'QA Viewer',
     displayNameAr: 'مشاهد الاختبار',
     bio: 'Seeded QA viewer account.',
+    publicProfile: { handle: 'qa-viewer-profile', showSubscriptions: true, showPlaylists: true },
+  },
+  // Dedicated to ONE spec each, used by nothing else: the SSO journeys of
+  // AlUmmahNowUI and AlUmmahNowCMS end with "sign out -> signed out of every
+  // app", which ends every session of the account everywhere. On a shared
+  // account that bounced other suites to the sign-in page mid-test (CMS QA E2E,
+  // 2026-11-10). Those repos have no per-run account secrets yet; once they do,
+  // their journeys move to per-run accounts and these go.
+  {
+    key: 'ssoUi',
+    email: `qa-sso-ui@${SEED_EMAIL_DOMAIN}`,
+    displayName: 'QA SSO Journey (UI)',
+    displayNameAr: 'رحلة الدخول الموحد للاختبار (الواجهة)',
+    bio: 'Seeded QA account used only by the AlUmmahNowUI SSO journey spec.',
+  },
+  // AlUmmahNowUI accounts-chain and accounts-signed-in specs (sign out, account
+  // switching): one account each, never shared. The display name carries the
+  // address's local part: the specs find it in the account menu.
+  {
+    key: 'ssoUiChain',
+    email: `qa-sso-ui-chain@${SEED_EMAIL_DOMAIN}`,
+    displayName: 'qa-sso-ui-chain',
+    displayNameAr: 'qa-sso-ui-chain',
+    bio: 'Seeded QA account used only by the AlUmmahNowUI accounts-chain spec.',
+  },
+  {
+    key: 'ssoUiMultiA',
+    email: `qa-sso-ui-multi-a@${SEED_EMAIL_DOMAIN}`,
+    displayName: 'qa-sso-ui-multi-a',
+    displayNameAr: 'qa-sso-ui-multi-a',
+    bio: 'Seeded QA account used only by the AlUmmahNowUI accounts-signed-in spec (first account).',
+  },
+  {
+    key: 'ssoUiMultiB',
+    email: `qa-sso-ui-multi-b@${SEED_EMAIL_DOMAIN}`,
+    displayName: 'qa-sso-ui-multi-b',
+    displayNameAr: 'qa-sso-ui-multi-b',
+    bio: 'Seeded QA account used only by the AlUmmahNowUI accounts-signed-in spec (second account).',
+  },
+  {
+    key: 'ssoCms',
+    email: `qa-sso-cms@${SEED_EMAIL_DOMAIN}`,
+    displayName: 'QA SSO Journey (CMS)',
+    displayNameAr: 'رحلة الدخول الموحد للاختبار (إدارة المحتوى)',
+    bio: 'Seeded QA account used only by the AlUmmahNowCMS SSO journey spec (CMS editor access needs the admin role).',
+    rbacRoleId: 'role_admin',
   },
 ];
 
@@ -91,6 +149,8 @@ export interface SeedVideo {
   orientation: 'landscape' | 'portrait';
   /** Tone frequency (Hz) so every file has distinct audio */
   toneHz: number;
+  /** Titles this video had in earlier seeds: a re-run finds it under them and renames it in place */
+  formerTitles?: readonly string[];
   /** Upload as private and schedule publication ~1 day in the future */
   scheduled?: boolean;
   /** Attach the sample WebVTT subtitles and chapters to this video */
@@ -107,27 +167,35 @@ export interface SeedChannel {
   playlistTitle: string;
   playlistDescription: string;
   videos: SeedVideo[];
+  /** Names this channel had in earlier seeds: a re-run renames it in place instead of making a second channel */
+  formerNames?: readonly string[];
+  /** Titles the playlist had in earlier seeds, renamed in place the same way */
+  formerPlaylistTitles?: readonly string[];
 }
 
 export const SEED_CHANNELS: readonly SeedChannel[] = [
   {
     key: 'lectures',
-    name: 'Al Ummah Now QA — Lectures',
-    nameAr: 'الأمة الآن (اختبار) — محاضرات',
-    description: 'QA seed channel with short sample lectures. Content is generated test media.',
-    descriptionAr: 'قناة اختبار تحتوي على محاضرات قصيرة نموذجية. المحتوى عبارة عن وسائط اختبار مولدة.',
+    // Neutral names (Copy Tone Guide): the platform shares videos, it is not a lectures library
+    name: 'Al Ummah Now QA — Videos',
+    nameAr: 'الأمة الآن (اختبار) — مرئيات',
+    formerNames: ['Al Ummah Now QA — Lectures'],
+    description: 'QA seed channel with short sample videos. Content is generated test media.',
+    descriptionAr: 'قناة اختبار تحتوي على مرئيات قصيرة نموذجية. المحتوى عبارة عن وسائط اختبار مولدة.',
     isMain: true,
-    playlistTitle: 'QA Lectures — Starter Playlist',
-    playlistDescription: 'All seeded QA lectures in one playlist.',
+    playlistTitle: 'QA Videos — Starter Playlist',
+    formerPlaylistTitles: ['QA Lectures — Starter Playlist'],
+    playlistDescription: 'All seeded QA videos in one playlist.',
     videos: [
       {
         slug: 'lecture-tafsir-intro',
-        title: 'QA Lecture 1 — Introduction to Tafsir',
-        titleAr: 'محاضرة اختبار ١ — مقدمة في التفسير',
+        title: 'QA Video 1 — Introduction to Tafsir',
+        titleAr: 'مرئي اختبار ١ — مقدمة في التفسير',
+        formerTitles: ['QA Lecture 1 — Introduction to Tafsir'],
         description: 'Seeded QA video: an introduction to tafsir. Generated test pattern with tone.',
-        descriptionAr: 'فيديو اختبار: مقدمة في التفسير. نمط اختبار مولد مع نغمة.',
+        descriptionAr: 'مرئي اختبار: مقدمة في التفسير. نمط اختبار مولد مع نغمة.',
         category: 'quran_tafsir',
-        tags: ['qa-seed', 'tafsir', 'lecture'],
+        tags: ['qa-seed', 'tafsir'],
         language: 'en',
         durationSeconds: 75,
         orientation: 'landscape',
@@ -136,12 +204,13 @@ export const SEED_CHANNELS: readonly SeedChannel[] = [
       },
       {
         slug: 'lecture-hadith-basics',
-        title: 'QA Lecture 2 — Hadith Basics',
-        titleAr: 'محاضرة اختبار ٢ — أساسيات الحديث',
+        title: 'QA Video 2 — Hadith Basics',
+        titleAr: 'مرئي اختبار ٢ — أساسيات الحديث',
+        formerTitles: ['QA Lecture 2 — Hadith Basics'],
         description: 'Seeded QA video about hadith studies.',
-        descriptionAr: 'فيديو اختبار عن علوم الحديث.',
+        descriptionAr: 'مرئي اختبار عن علوم الحديث.',
         category: 'hadith_studies',
-        tags: ['qa-seed', 'hadith', 'lecture'],
+        tags: ['qa-seed', 'hadith'],
         language: 'en',
         durationSeconds: 70,
         orientation: 'landscape',
@@ -149,10 +218,11 @@ export const SEED_CHANNELS: readonly SeedChannel[] = [
       },
       {
         slug: 'lecture-seerah',
-        title: 'QA Lecture 3 — Seerah Overview',
-        titleAr: 'محاضرة اختبار ٣ — نظرة عامة على السيرة',
+        title: 'QA Video 3 — Seerah Overview',
+        titleAr: 'مرئي اختبار ٣ — نظرة عامة على السيرة',
+        formerTitles: ['QA Lecture 3 — Seerah Overview'],
         description: 'Seeded QA video on Islamic history (seerah).',
-        descriptionAr: 'فيديو اختبار عن التاريخ الإسلامي (السيرة).',
+        descriptionAr: 'مرئي اختبار عن التاريخ الإسلامي (السيرة).',
         category: 'islamic_history',
         tags: ['qa-seed', 'seerah', 'history'],
         language: 'ar',
@@ -162,10 +232,11 @@ export const SEED_CHANNELS: readonly SeedChannel[] = [
       },
       {
         slug: 'lecture-scheduled-fiqh',
-        title: 'QA Lecture 4 — Fiqh of Prayer (Scheduled)',
-        titleAr: 'محاضرة اختبار ٤ — فقه الصلاة (مجدولة)',
+        title: 'QA Video 4 — Fiqh of Prayer (Scheduled)',
+        titleAr: 'مرئي اختبار ٤ — فقه الصلاة (مجدولة)',
+        formerTitles: ['QA Lecture 4 — Fiqh of Prayer (Scheduled)'],
         description: 'Seeded QA video scheduled for publication about one day after seeding.',
-        descriptionAr: 'فيديو اختبار مجدول للنشر بعد يوم تقريباً من إنشائه.',
+        descriptionAr: 'مرئي اختبار مجدول للنشر بعد يوم تقريبًا من إنشائه.',
         category: 'fiqh',
         tags: ['qa-seed', 'fiqh', 'scheduled'],
         language: 'en',
@@ -251,15 +322,25 @@ export const VIEWER_CHANNEL = {
 };
 
 export const COMMUNITY_TEXT_POST =
-  'Assalamu alaikum! Welcome to the Al Ummah Now QA Lectures channel. New sample lectures are uploaded by the QA seed. [qa-seed]';
+  'Assalamu alaikum! Welcome to the Al Ummah Now QA Videos channel. New sample videos are uploaded by the QA seed. [qa-seed]';
 
 export const COMMUNITY_POLL = {
-  question: 'Which QA lecture topic should we seed next? [qa-seed]',
+  question: 'Which QA video topic should we seed next? [qa-seed]',
   options: ['Tafsir', 'Hadith', 'Seerah', 'Fiqh'],
 };
 
-export const VIEWER_COMMENTS = [
-  { videoSlug: 'lecture-tafsir-intro', text: 'JazakAllahu khairan for this QA lecture! [qa-seed]' },
+/** Text of the seed's community posts in earlier seeds: a re-run deletes them and posts the current text */
+export const FORMER_COMMUNITY_POSTS: readonly string[] = [
+  'Assalamu alaikum! Welcome to the Al Ummah Now QA Lectures channel. New sample lectures are uploaded by the QA seed. [qa-seed]',
+  'Which QA lecture topic should we seed next? [qa-seed]',
+];
+
+export const VIEWER_COMMENTS: ReadonlyArray<{ videoSlug: string; text: string; formerTexts?: readonly string[] }> = [
+  {
+    videoSlug: 'lecture-tafsir-intro',
+    text: 'JazakAllahu khairan for this QA video! [qa-seed]',
+    formerTexts: ['JazakAllahu khairan for this QA lecture! [qa-seed]'],
+  },
   { videoSlug: 'nasheed-tala-al-badru', text: 'Beautiful sample nasheed, ma sha Allah. [qa-seed]' },
 ];
 
@@ -288,10 +369,10 @@ Chapter three: closing remarks.
 export const SAMPLE_WEBVTT_AR = `WEBVTT
 
 00:00:00.000 --> 00:00:05.000
-بسم الله. مرحباً بكم في هذه المحاضرة التجريبية.
+بسم الله. مرحبًا بكم في هذه المحاضرة التجريبية.
 
 00:00:05.000 --> 00:00:15.000
-تم إنشاء هذا الفيديو بواسطة سير عمل بيانات الاختبار.
+تم إنشاء هذا المرئي بواسطة سير عمل بيانات الاختبار.
 
 00:00:15.000 --> 00:00:30.000
 الفصل الأول: ما هو التفسير؟

@@ -1,13 +1,16 @@
 'use client';
 
+import { unreadBadge } from '@/lib/navigation/destinations';
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/common/AppLink';
 import { Bell, Settings } from 'lucide-react';
 import { useAuth } from '@/components/AuthProvider/authContext';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useNotificationBell } from '@/hooks/useNotificationBell';
 import { fillTemplate } from '@/lib/i18n/translations/library-notifications';
 import { NotificationRow } from './NotificationRow';
+import { useFitToViewport } from '@/hooks/useFitToViewport';
+import { syncWebPush } from '@/lib/push/web-push';
 
 interface NotificationBellProps {
   /** Text direction of the surrounding header; the dropdown opens toward the page. */
@@ -15,18 +18,27 @@ interface NotificationBellProps {
 }
 
 /**
- * Header bell (Story 29.10): unread badge with realtime increments and a
- * dropdown of the latest notifications. Signed-in users only.
+ * Header bell (Story 29.10): a badge of what is new since the menu was last opened, realtime
+ * across tabs and devices, and a dropdown of the latest notifications. Opening it clears the
+ * badge; whether it also marks the shown notifications read is a platform setting (menuOpen).
+ * Rows keep their own read state with Mark as read / unread. Signed-in users only.
  */
 export function NotificationBell({ dir = 'ltr' }: NotificationBellProps) {
   const { user } = useAuth();
   const { t, lang } = useLanguage();
   const texts = t.notificationCenter;
-  const { unreadCount, latest, isLoading, error, loadLatest, markRead, markAllRead } = useNotificationBell(user?.id);
+  const { unseenCount, unreadCount, latest, isLoading, error, menuOpened, markRead, markUnread, markAllRead } = useNotificationBell(user?.id);
   const [open, setOpen] = useState(false);
+  // Never past the screen's edge or bottom (docs/design/NAV.md)
+  const panelRef = useFitToViewport<HTMLDivElement>(open);
   const containerRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelId = useId();
+
+  // Browser notifications (#1287): keep this browser's registration current (subscription, language)
+  useEffect(() => {
+    if (user?.id) void syncWebPush(user.id, lang);
+  }, [user?.id, lang]);
 
   const close = useCallback((restoreFocus = false) => {
     setOpen(false);
@@ -35,7 +47,7 @@ export function NotificationBell({ dir = 'ltr' }: NotificationBellProps) {
 
   useEffect(() => {
     if (!open) return;
-    void loadLatest();
+    void menuOpened();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') close(true);
     };
@@ -48,14 +60,16 @@ export function NotificationBell({ dir = 'ltr' }: NotificationBellProps) {
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('mousedown', onClick);
     };
-  }, [open, loadLatest, close]);
+    // menuOpened changes with the user only; re-running on it would record a second open
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, close]);
 
   if (!user) return null;
 
-  const badge = unreadCount > 99 ? '99+' : unreadCount.toLocaleString(lang);
-  // The name carries the badge exactly as shown ("99+", Arabic-Indic digits) so it
+  const badge = unreadBadge(unseenCount, lang);
+  // The name carries the badge exactly as shown ("9+", Eastern Arabic (Hindi) numerals in Arabic) so it
   // contains the visible text (WCAG 2.5.3 label-in-name)
-  const label = unreadCount > 0 ? fillTemplate(texts.bellLabelUnread, { count: badge }) : texts.bellLabel;
+  const label = unseenCount > 0 ? fillTemplate(texts.bellLabelNew, { count: badge }) : texts.bellLabel;
 
   return (
     <div className="relative" ref={containerRef} dir={dir}>
@@ -63,18 +77,19 @@ export function NotificationBell({ dir = 'ltr' }: NotificationBellProps) {
         ref={buttonRef}
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="relative rounded-full p-2 text-[#ffa037] hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ffa037]"
+        // A header control like every other (aun-nav.css .aun-icon-btn: 40px, the nav border, 18px icon)
+        className="aun-icon-btn relative"
         aria-label={label}
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         aria-haspopup="dialog"
         data-testid="notification-bell"
       >
-        <Bell className="h-5 w-5" aria-hidden="true" />
-        {unreadCount > 0 && (
+        <Bell aria-hidden="true" />
+        {unseenCount > 0 && (
           <span
             data-testid="notification-badge"
-            className="absolute -top-0.5 -end-0.5 min-w-[1.1rem] h-[1.1rem] rounded-full bg-red-600 px-1 text-[0.65rem] font-bold leading-[1.1rem] text-white text-center"
+            className="absolute -top-1 end-0 min-w-[1.1rem] h-[1.1rem] rounded-full bg-[var(--fanous-c-button-destructive-bg)] px-1 text-[0.65rem] font-bold leading-[1.1rem] !text-[var(--fanous-c-button-destructive-text)] text-center"
             aria-hidden="true"
           >
             {badge}
@@ -84,20 +99,24 @@ export function NotificationBell({ dir = 'ltr' }: NotificationBellProps) {
 
       {open && (
         <div
+          ref={panelRef}
           id={panelId}
           role="dialog"
           aria-label={texts.latest}
           data-testid="notification-dropdown"
-          className="absolute end-0 z-50 mt-2 w-[min(24rem,calc(100vw-2rem))] overflow-hidden rounded-lg border border-gray-200 bg-white shadow-lg dark:border-gray-700 dark:bg-gray-900"
+          // Popover surface and text from the theme's dialog tokens. data-popover keeps the header's
+          // nav colours (system.css .ah-end) out of it; the panel glass (system.css [data-popover]), more opaque than a card.
+          data-popover=""
+          className="absolute end-0 z-50 mt-2 w-[min(24rem,calc(100vw-2rem))] overflow-y-auto overscroll-contain rounded-lg border border-[var(--fanous-c-dialog-border)] bg-[var(--fanous-c-dialog-bg)] text-[var(--fanous-c-dialog-text)] shadow-lg [--nr-muted:var(--fanous-c-dialog-muted)] [--nr-secondary:var(--fanous-c-dialog-text)] [--nr-text:var(--fanous-c-dialog-text)]"
         >
-          <div className="flex items-center justify-between gap-2 border-b border-gray-200 px-3 py-2 dark:border-gray-700">
-            <h2 className="text-sm font-semibold text-gray-900 dark:text-white">{texts.title}</h2>
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--fanous-c-dialog-border)] px-3 py-2">
+            <h2 className="text-sm font-semibold text-[var(--fanous-c-dialog-text)]">{texts.title}</h2>
             <div className="flex items-center gap-1">
               {unreadCount > 0 && (
                 <button
                   type="button"
                   onClick={() => void markAllRead()}
-                  className="rounded px-2 py-1 text-xs font-medium text-blue-700 hover:bg-blue-50 dark:text-blue-300 dark:hover:bg-blue-900/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  className="rounded px-2 py-1 text-xs font-medium text-[var(--fanous-c-dialog-text)] underline-offset-2 hover:bg-[var(--m-hover)] hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fanous-c-form-focus-ring)]"
                   data-testid="notification-mark-all-read"
                 >
                   {texts.markAllRead}
@@ -106,7 +125,7 @@ export function NotificationBell({ dir = 'ltr' }: NotificationBellProps) {
               <Link
                 href={`/${lang}/settings#notifications`}
                 onClick={() => close()}
-                className="rounded p-1.5 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                className="rounded p-1.5 text-[var(--fanous-c-dialog-muted)] hover:bg-[var(--m-hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fanous-c-form-focus-ring)]"
                 aria-label={texts.settings}
                 title={texts.settings}
               >
@@ -117,13 +136,13 @@ export function NotificationBell({ dir = 'ltr' }: NotificationBellProps) {
 
           <div className="max-h-[60vh] overflow-y-auto">
             {isLoading && latest.length === 0 ? (
-              <p className="px-3 py-6 text-center text-sm text-gray-500" role="status">{t.common.loading}</p>
+              <p className="px-3 py-6 text-center text-sm text-[var(--fanous-c-dialog-muted)]" role="status">{t.common.loading}</p>
             ) : error && latest.length === 0 ? (
-              <p className="px-3 py-6 text-center text-sm text-red-600" role="alert">{texts.loadError}</p>
+              <p className="px-3 py-6 text-center text-sm text-[var(--fanous-c-dialog-text)]" role="alert">{texts.loadError}</p>
             ) : latest.length === 0 ? (
-              <p className="px-3 py-6 text-center text-sm text-gray-500" data-testid="notification-empty">{texts.empty}</p>
+              <p className="px-3 py-6 text-center text-sm text-[var(--fanous-c-dialog-muted)]" data-testid="notification-empty">{texts.empty}</p>
             ) : (
-              <ul className="divide-y divide-gray-100 dark:divide-gray-800">
+              <ul className="divide-y divide-[var(--fanous-c-dialog-border)]">
                 {latest.map((item) => (
                   <NotificationRow
                     key={item.id}
@@ -133,6 +152,8 @@ export function NotificationBell({ dir = 'ltr' }: NotificationBellProps) {
                       if (!n.isRead) void markRead(n.id);
                       close();
                     }}
+                    onMarkRead={(n) => void markRead(n.id)}
+                    onMarkUnread={(n) => void markUnread(n.id)}
                   />
                 ))}
               </ul>
@@ -142,7 +163,7 @@ export function NotificationBell({ dir = 'ltr' }: NotificationBellProps) {
           <Link
             href={`/${lang}/notifications`}
             onClick={() => close()}
-            className="block border-t border-gray-200 px-3 py-2 text-center text-sm font-medium text-blue-700 hover:bg-gray-50 dark:border-gray-700 dark:text-blue-300 dark:hover:bg-gray-800"
+            className="block border-t border-[var(--fanous-c-dialog-border)] px-3 py-2 text-center text-sm font-medium text-[var(--fanous-c-dialog-text)] underline-offset-2 hover:bg-[var(--m-hover)] hover:underline"
             data-testid="notification-see-all"
           >
             {texts.seeAll}

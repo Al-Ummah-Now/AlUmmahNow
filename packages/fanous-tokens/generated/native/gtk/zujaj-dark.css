@@ -29,7 +29,7 @@
 @define-color fanous_on_error_fill #ffffff;
 @define-color fanous_live #e8b477;
 @define-color fanous_on_live #09151e;
-@define-color fanous_accent #5cc4d4;
+@define-color fanous_accent #7be0ef;
 @define-color fanous_focus_ring #f5cf92;
 @define-color fanous_focus_glow #f5cf92;
 @define-color fanous_verified_icon #86efac;
@@ -64,7 +64,7 @@
   min-height: 64px;
   padding: 0 16px;
 }
-.aun-header .aun-logo { border-radius: 9999px; box-shadow: 0 0 0 1.5px #5cc4d4; }
+.aun-header .aun-logo { border-radius: 9999px; box-shadow: 0 0 0 1.5px #7be0ef; }
 .aun-header button { color: #d4ebeb; border-radius: 8px; min-height: 44px; min-width: 44px; background: none; box-shadow: none; }
 .aun-header button:hover { background-color: #106270; }
 .aun-header .aun-brand { color: #eff8f7; font-weight: 700; font-size: 17px; }
@@ -202,7 +202,7 @@ button.aun-video-card:hover .aun-thumb, button.aun-video-card:focus-visible .aun
 .aun-player-bar button:active { background-image: linear-gradient(rgba(226,248,251,0.4), rgba(226,248,251,0.4)); }
 .aun-player-bar .aun-player-time { color: #d0eef2; font-feature-settings: "tnum"; }
 .aun-player-bar scale trough { background-image: linear-gradient(rgba(230,250,252,0.28), rgba(230,250,252,0.28)); box-shadow: inset 0px 1px 2px 0px rgba(3,30,36,0.3), 0px 0px 0px 1px rgba(3,30,36,0.4); min-height: 5px; border-radius: 9999px; }
-.aun-player-bar scale highlight { background-image: linear-gradient(90deg, #1696b0 0%, #5cc4d4 55%, #c9eef1 100%); box-shadow: 0px 0px 10px 0px rgba(92,196,212,0.8); border-radius: 9999px; }
+.aun-player-bar scale highlight { background-image: linear-gradient(90deg, #1696b0 0%, #5cc4d4 55%, #c9eef1 100%); box-shadow: none; border-radius: 9999px; }
 .aun-player-bar scale slider { background-image: linear-gradient(145deg, #ffffff 0%, #c9eef1 100%); box-shadow: 0px 0px 0px 1px rgba(8,58,69,0.7), 0px 2px 6px 0px rgba(3,30,36,0.5); min-width: 18px; min-height: 18px; margin: -7px; border-radius: 9999px; }
 .aun-player-big {
   background-image: linear-gradient(145deg, rgba(255,255,255,0.3) 0%, rgba(255,255,255,0) 52%), linear-gradient(rgba(8,58,69,0.82), rgba(8,58,69,0.82));
@@ -220,7 +220,7 @@ button.aun-video-card:hover .aun-thumb, button.aun-video-card:focus-visible .aun
   color: #f0fdff;
   border-radius: 12px;
 }
-.aun-player-menu row:hover { background-image: linear-gradient(rgba(226,248,251,0.18), rgba(226,248,251,0.18)); }
+.aun-player-menu row:hover { background-image: linear-gradient(rgba(226,248,251,0.06), rgba(226,248,251,0.06)); }
 .aun-player-menu row:selected { background-image: linear-gradient(rgba(226,248,251,0.12), rgba(226,248,251,0.12)); color: #8fd8e0; }
 .aun-player-pill {
   background-image: linear-gradient(rgba(8,58,69,0.84), rgba(8,58,69,0.84));

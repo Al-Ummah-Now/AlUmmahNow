@@ -9,12 +9,17 @@ import { ProfileFetch } from '../endpoints/profile/profileFetch';
 import { ProfileCurrentFetch } from '../endpoints/profile/profileCurrentFetch';
 import { ProfilesList } from '../endpoints/profile/profileList';
 import { ProfileUpdate } from '../endpoints/profile/profileUpdate';
+import { PlaybackSettingsGet, PlaybackSettingsUpdate } from '../endpoints/profile/playbackSettings';
+import { IntentionalPreferencesGet, IntentionalPreferencesUpdate } from '../endpoints/profile/intentionalPreferences';
+import { IslamicPreferencesGet, IslamicPreferencesUpdate } from '../endpoints/profile/islamicPreferences';
+import { OnboardingGet, OnboardingUpdate } from '../endpoints/profile/onboarding';
 import { WatchHistoryAdd } from '../endpoints/profile/watchHistoryAdd';
 import { WatchHistoryList } from '../endpoints/profile/watchHistoryList';
 import handleAvatarUpdate from '../endpoints/profile/profileAvatarUpdate';
 import handleCoverUpdate from '../endpoints/profile/profileCoverUpdate';
 import { SubscriptionsList } from '../endpoints/channel/SubscriptionsList';
 import { SubscriptionFeed } from '../endpoints/channel/SubscriptionFeed';
+import { PublicProfileSettingsUpdate, UserHandleAvailability } from '../endpoints/profile/publicProfile';
 
 const app = new Hono();
 
@@ -31,7 +36,7 @@ app.use('/profiles', (c, next) => {
 app.use('/profile', authMiddleware);
 app.use('/profile/*', authMiddleware);
 
-export const profileRouter = fromHono(app, { base: '/api' });
+export const profileRouter = fromHono(app);
 
 // PROFILE ROUTES
 
@@ -54,6 +59,22 @@ profileRouter.put('/profile', ProfileUpdate);
 profileRouter.delete('/profile', ProfileDelete);
 
 // Auth required: Get current user's subscriptions
+// Auth required: playback settings (autoplay next), synced across the viewer's devices
+profileRouter.get('/profile/playback', PlaybackSettingsGet);
+profileRouter.get('/profile/intentional', IntentionalPreferencesGet);
+profileRouter.put('/profile/intentional', IntentionalPreferencesUpdate);
+profileRouter.get('/profile/islamic', IslamicPreferencesGet);
+profileRouter.put('/profile/islamic', IslamicPreferencesUpdate);
+profileRouter.put('/profile/playback', PlaybackSettingsUpdate);
+
+// Auth required: first-run guides seen (the identity tour shows once per account)
+profileRouter.get('/profile/onboarding', OnboardingGet);
+profileRouter.put('/profile/onboarding', OnboardingUpdate);
+
+// Auth required: @handle and what the public profile shows (Story 29.5)
+profileRouter.put('/profile/public', PublicProfileSettingsUpdate);
+profileRouter.get('/profile/handle-availability', UserHandleAvailability);
+
 profileRouter.get('/profile/subscriptions', SubscriptionsList);
 profileRouter.get('/profile/subscriptions/feed', SubscriptionFeed);
 

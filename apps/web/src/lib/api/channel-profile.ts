@@ -43,11 +43,15 @@ export interface ChannelProfileUpdate {
   links?: ChannelLink[];
   contactEmail?: string;
   location?: string;
+  defaultAllowDownloads?: boolean;
+  /** Empty string removes the image (uploads go through their own endpoints) */
+  avatarUrl?: string;
+  coverUrl?: string;
 }
 
 export type ChannelProfileUpdateResult =
   | { ok: true; channel: Channel }
-  | { ok: false; error: string; reason?: HandleProblem; status: number };
+  | { ok: false; error: string; code?: string; reason?: HandleProblem; status: number };
 
 async function send(method: 'PUT' | 'DELETE', path: string, channelId: string, body?: unknown) {
   const auth = await getServerAuthContext();
@@ -77,6 +81,7 @@ export async function getChannelByHandle(handle: string): Promise<Channel | null
     method: 'GET',
     url: buildApiUrl(`/api/channels/by-handle/${encodeURIComponent(handle)}`),
     functionName: 'getChannelByHandle',
+    expectedStatuses: [404],
   }, getServerAuthContext, false);
 }
 
@@ -112,7 +117,7 @@ export async function updateChannelProfile(channelId: string, data: ChannelProfi
       return { ok: true, channel: result.channel };
     }
     logger.warn('[updateChannelProfile] Rejected', { channelId, status, error: json.error, reason: json.reason });
-    return { ok: false, status, error: String(json.error || 'update_failed'), reason: json.reason as HandleProblem | undefined };
+    return { ok: false, status, error: String(json.error || 'update_failed'), code: typeof json.code === 'string' ? json.code : undefined, reason: json.reason as HandleProblem | undefined };
   } catch (error) {
     logger.error('[updateChannelProfile] Failed', { channelId, error });
     return { ok: false, status: 0, error: 'network_error' };
@@ -126,7 +131,7 @@ export async function deleteOwnedChannel(channelId: string, newMainChannelId?: s
     const { status, json } = await send('DELETE', `/api/channels/${encodeURIComponent(channelId)}${query}`, channelId);
     const result = json.result as { newMainChannelId?: string | null } | undefined;
     if (status >= 200 && status < 300 && json.success) {
-      logger.info('[deleteOwnedChannel] Deleted', { channelId, newMainChannelId: result?.newMainChannelId });
+      logger.debug('[deleteOwnedChannel] Deleted', { channelId, newMainChannelId: result?.newMainChannelId });
       return { ok: true, newMainChannelId: result?.newMainChannelId ?? null, status };
     }
     logger.warn('[deleteOwnedChannel] Rejected', { channelId, status, error: json.error });

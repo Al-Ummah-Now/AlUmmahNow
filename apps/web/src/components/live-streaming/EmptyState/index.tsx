@@ -9,7 +9,7 @@
 'use client';
 
 import React, { useMemo } from 'react';
-import Link from 'next/link';
+import Link from '@/components/common/AppLink';
 import { VideoOff, Calendar, Clock, Search, AlertTriangle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { EmptyStateProps, EmptyStateVariant, EmptyStateAction } from './types';
@@ -45,7 +45,7 @@ const EMPTY_STATE_CONFIGS: Record<
       label: 'Browse Channels',
       href: '/en/channels'
     },
-    iconColor: 'text-amber-400 dark:text-amber-600'
+    iconColor: 'text-brand-ink dark:text-brand-ink'
   },
   'no-ended': {
     icon: Clock,
@@ -62,7 +62,7 @@ const EMPTY_STATE_CONFIGS: Record<
   'error': {
     icon: AlertTriangle,
     title: 'Something went wrong',
-    message: "We couldn't load the streams. Please try again.",
+    message: "We couldn’t load the streams. Please try again.",
     iconColor: 'text-red-400 dark:text-red-600'
   }
 };

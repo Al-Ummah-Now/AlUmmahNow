@@ -6,10 +6,12 @@
  */
 
 import React from 'react';
+import { ExploreFeatured } from './ExploreFeatured';
 import type { LiveStream } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useLiveStreams } from '@/hooks/useLiveStreams';
 import { EXPLORE_LANGUAGES, ExploreModel } from '@/hooks/useExplore';
+import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
 import {
   CategoryGrid,
   LiveNowSection,
@@ -21,6 +23,8 @@ import {
 } from './ExploreSections';
 
 export function ExploreBody({ model, renderLiveCard }: { model: ExploreModel; renderLiveCard: (stream: LiveStream) => React.ReactNode }) {
+  // Channels the viewer blocked: their live streams are left out (wiki AUN-VIEWER-BLOCKS)
+  const { isChannelBlocked } = useViewerBlocks();
   const { t } = useLanguage();
   const live = useLiveStreams({ status: 'live', limit: 8 });
   const { trending, explore, language } = model;
@@ -30,10 +34,10 @@ export function ExploreBody({ model, renderLiveCard }: { model: ExploreModel; re
     <main className="flex w-full flex-col gap-10 p-4 md:p-6" data-testid="explore-page">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t.explore.title}</h1>
-          <p className="mt-1 text-gray-600 dark:text-gray-300">{t.explore.subtitle}</p>
+          <h1 className="street-plate text-2xl font-bold text-gray-900 dark:text-white">{t.explore.title}</h1>
+          <p className="street-plate mt-1 text-gray-600 dark:text-gray-300">{t.explore.subtitle}</p>
         </div>
-        <div role="group" aria-label={t.explore.contentLanguage} className="flex gap-2" data-testid="explore-language">
+        <div role="group" aria-label={t.explore.contentLanguage} className="street-plate flex gap-2" data-testid="explore-language">
           {[undefined, ...EXPLORE_LANGUAGES].map(code => {
             const selected = language === code;
             return (
@@ -54,11 +58,14 @@ export function ExploreBody({ model, renderLiveCard }: { model: ExploreModel; re
         </div>
       </header>
 
+      {/* The featured video: an admin's pin for this viewer, else the automatic pick (AUN-FEED-RANKING §3) */}
+      <ExploreFeatured />
+
       {explore.status === 'ready' && explore.data.seasonal.map(rail => <SeasonalSection key={rail.id} rail={rail} />)}
 
       {trending.status === 'loading' && <RailSkeleton />}
       {trending.status === 'error' && <SectionError onRetry={model.retryTrending} />}
-      {trending.status === 'ready' && <TrendingSection videos={trending.data.videos} fallback={trending.data.fallback} />}
+      {trending.status === 'ready' && <TrendingSection videos={trending.data.videos} fallback={trending.data.fallback} label={trending.data.label} />}
 
       {explore.status === 'loading' && <RailSkeleton />}
       {explore.status === 'error' && <SectionError onRetry={model.retryExplore} />}
@@ -69,7 +76,7 @@ export function ExploreBody({ model, renderLiveCard }: { model: ExploreModel; re
         loading={live.isLoading}
         error={live.isError}
         onRetry={() => live.refetch()}
-        renderCard={renderLiveCard}
+        renderCard={(stream: LiveStream) => (isChannelBlocked(stream.channel?.id) ? null : renderLiveCard(stream))}
       />
 
       {explore.status === 'ready' && <NewChannelsSection channels={explore.data.newChannels} />}

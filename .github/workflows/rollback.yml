@@ -31,7 +31,7 @@ on:
         default: true
 
 permissions:
-  contents: read
+  contents: write
   packages: read
 
 # Never at the same time as a release (same group as release.yml)
@@ -52,7 +52,7 @@ jobs:
         with:
           version: 9.15.4
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: 'pnpm'
@@ -70,6 +70,7 @@ jobs:
           APP: ${{ inputs.app }}
           TO: ${{ inputs.to }}
           REASON: ${{ inputs.reason }}
+          ROLLBACK_RECORD: ${{ runner.temp }}/release-rollback.json
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -o pipefail
@@ -78,3 +79,14 @@ jobs:
           [ "$DRY_RUN" = true ] && args+=(--dry-run)
           pnpm release:rollback "${args[@]}" | tee rollback.txt
           { echo "### Rollback ($ENV, dry run: $DRY_RUN)"; echo '```'; cat rollback.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Mark affected releases rolled back
+        if: always() && inputs.env == 'production' && !inputs.dry_run
+        env:
+          ROLLBACK_REASON: ${{ inputs.reason }}
+          GH_TOKEN: ${{ github.token }}
+          ROLLBACK_RECORD: ${{ runner.temp }}/release-rollback.json
+        run: |
+          if [ -s "$ROLLBACK_RECORD" ]; then
+            node --experimental-strip-types --no-warnings scripts/release/publish-release-notes.ts rollback "$ROLLBACK_RECORD" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          fi

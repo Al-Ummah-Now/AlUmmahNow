@@ -30,7 +30,7 @@ export interface CommunityGuidelinesTranslations {
 export const COMMUNITY_GUIDELINES_EN: CommunityGuidelinesTranslations = {
   navLabel: 'Community guidelines',
   title: 'Community guidelines',
-  lead: 'Al Ummah Now is a place to learn, share beneficial knowledge and support each other. These guidelines apply to videos, live streams, shorts, comments, community posts, playlists, channel pages and profiles.',
+  lead: 'Al Ummah Now is a community for sharing videos, Shorts and posts and for supporting each other. These guidelines apply to videos, live streams, Shorts, comments, community posts, playlists, channel pages and profiles.',
   lastUpdated: 'Last updated: November 2026',
   sections: {
     respect: {
@@ -57,10 +57,10 @@ export const COMMUNITY_GUIDELINES_EN: CommunityGuidelinesTranslations = {
       points: [
         'Hate speech or incitement against any people because of religion, sect, ethnicity, nationality or gender.',
         'Violent extremism: promoting, praising or recruiting for terrorist groups or violence.',
-        'Sexual or indecent content, and any content that sexualises or endangers children.',
+        'Sexual or indecent content, and any content that sexualizes or endangers children.',
         'Graphic violence shown to shock, or content that encourages self-harm.',
         'Spam, scams, fake giveaways, misleading links and fraudulent fundraising.',
-        'Impersonating a person, a scholar, a channel or an organisation.',
+        'Impersonating a person, a scholar, a channel or an organization.',
         'Sharing someone’s private information without consent.',
         'Content you do not have the rights to share.',
       ],
@@ -101,8 +101,8 @@ export const COMMUNITY_GUIDELINES_EN: CommunityGuidelinesTranslations = {
 export const COMMUNITY_GUIDELINES_AR: CommunityGuidelinesTranslations = {
   navLabel: 'إرشادات المجتمع',
   title: 'إرشادات المجتمع',
-  lead: 'الأمة الآن مكان للتعلّم ونشر العلم النافع والتعاون على الخير. تنطبق هذه الإرشادات على مقاطع الفيديو والبث المباشر والمقاطع القصيرة والتعليقات ومنشورات المجتمع وقوائم التشغيل وصفحات القنوات والملفات الشخصية.',
-  lastUpdated: 'آخر تحديث: نوفمبر 2026',
+  lead: 'الأمة الآن مجتمع لمشاركة المرئيات والمقاطع القصيرة والمنشورات والتعاون على الخير. تنطبق هذه الإرشادات على المرئيات والبث المباشر والمقاطع القصيرة والتعليقات ومنشورات المجتمع وقوائم التشغيل وصفحات القنوات والملفات الشخصية.',
+  lastUpdated: 'آخر تحديث: نوفمبر ٢٠٢٦',
   sections: {
     respect: {
       heading: 'حسن الخلق (الأدب)',
@@ -141,14 +141,14 @@ export const COMMUNITY_GUIDELINES_AR: CommunityGuidelinesTranslations = {
       intro: 'اجعل النقاش في صلب الموضوع ونافعًا.',
       points: [
         'لا للتعليقات المكررة أو المنسوخة أو الترويجية.',
-        'يمكن لصنّاع المحتوى حذف التعليقات على مقاطعهم ومنشوراتهم.',
+        'يمكن لصنّاع المحتوى حذف التعليقات على مرئياتهم ومنشوراتهم.',
       ],
     },
     creators: {
       heading: 'لصنّاع المحتوى',
-      intro: 'يجب أن تطابق العناوين والصور المصغّرة والأوصاف محتوى الفيديو.',
+      intro: 'يجب أن تطابق العناوين والصور المصغّرة والأوصاف محتوى المرئي.',
       points: [
-        'حدّد مقاطع الأطفال بشكل صحيح واجعلها مناسبة لهم.',
+        'حدّد مرئيات الأطفال بشكل صحيح واجعلها مناسبة لهم.',
         'تخضع الموسيقى وغيرها من المحتوى للقواعد نفسها المطبقة على كل ما في المنصة.',
       ],
     },
@@ -163,7 +163,7 @@ export const COMMUNITY_GUIDELINES_AR: CommunityGuidelinesTranslations = {
     },
     reporting: {
       heading: 'الإبلاغ',
-      intro: 'إذا رأيت ما يخالف هذه الإرشادات، فاستخدم زر الإبلاغ على الفيديو أو التعليق أو المنشور. البلاغات سرية: لا يُخبَر الشخص المُبلَّغ عنه بهوية من أبلغ.',
+      intro: 'إذا رأيت ما يخالف هذه الإرشادات، فاستخدم زر الإبلاغ على المرئي أو التعليق أو المنشور. البلاغات سرية: لا يُخبَر الشخص المُبلَّغ عنه بهوية من أبلغ.',
       points: [],
     },
   },

@@ -1,6 +1,20 @@
+import type { UploadIssueCode } from './media-delivery';
 import type { LibraryTranslations, NotificationCenterTranslations } from './i18n-library';
 import type { BulkEditTranslations } from './i18n-bulk-edit';
 import type { CommunityGuidelinesTranslations } from './i18n-community-guidelines';
+import type { ContactTranslations } from './i18n-contact';
+import type { HumanCheckTranslations } from './i18n-human-check';
+import type { HelpTranslations } from './i18n-help';
+import type { UploadStatusTranslations } from './i18n-upload-status';
+import type { SignInBannerTranslations } from './i18n-signin-banner';
+import type { ViewerBlocksTranslations } from './i18n-viewer-blocks';
+import type { RailTranslations } from './i18n-rails';
+import type { CaptionsTranslations } from './i18n-captions';
+import type { AudioTracksTranslations } from './i18n-audio-tracks';
+import type { BillingTranslations } from './i18n-billing';
+import type { ChannelMovesTranslations } from './i18n-channel-moves';
+import type { ChannelRolesTranslations } from './i18n-channel-roles';
+import type { ChannelSectionsTranslations } from './i18n-channel-sections';
 /**
  * Internationalization (i18n) Types
  *
@@ -65,6 +79,12 @@ export interface TranslationData {
   updatedAt: string;
   /** Translation content */
   translations: AppTranslations;
+  /**
+   * Keys (dotted leaf paths) an admin edited: only these win over the repo's
+   * static translations. Absent on files written before #982 (every key that
+   * differs from the repo then counts as edited). See i18n-overrides.ts.
+   */
+  overrides?: string[];
 }
 
 /**
@@ -118,6 +138,174 @@ export interface UpdateTranslationsResponse {
  * All translations must implement this interface to ensure completeness
  */
 export interface AppTranslations {
+  /** Live suggestions in every search and lookup input (components/ui/Autocomplete) */
+  autocomplete: {
+    resultsCount: string;
+    oneResult: string;
+    noResults: string;
+    noMatches: string;
+    loading: string;
+    unavailable: string;
+    groupVideos: string;
+    groupChannels: string;
+    groupPlaylists: string;
+    groupCategories: string;
+    groupRecent: string;
+    groupMatches: string;
+    removeRecent: string;
+    clearRecent: string;
+    recentCleared: string;
+    selected: string;
+    searchFor: string;
+    keyboardHint: string;
+    searchChannel: string;
+    closeSearch: string;
+    /** Initial results (pickers open with a first page): the first page failed */
+    loadFailed: string;
+    retry: string;
+    loadingMore: string;
+    /** Marks an item that is already added (shown, not pickable again) */
+    alreadyAdded: string;
+  };
+  /** Creator tiers: uploading and creating channels are by invitation */
+  creator: {
+    /** A refused upload on an account that can no longer upload: a plain fact, no upsell (hidden when off) */
+    uploadsOff: string;
+    termsRequired: string;
+    invitationShort: string;
+    /** Link to /upgrade wherever uploading is by invitation */
+    requestAccess: string;
+    /** The header pill to /upgrade while the page sells (UPGRADE_MODES 'pay') */
+    upgrade: string;
+    /** A write refused with `videos_account_pending_deletion` */
+    accountPendingDeletion: string;
+    limitReached: string;
+    limitReachedSoon: string;
+    channelLimit: string;
+    batchPartial: string;
+    batchDeferredRow: string;
+    unavailable: string;
+    /** 413 `upload_too_large`: a file, its length or the batch is over the tier's upload limits (#1429) */
+    uploadTooLarge: string;
+    fileTooLarge: string;
+    videoTooLong: string;
+    tooManyFiles: string;
+    /** A file size limit in MB / GB ("500 MB", "5 GB") */
+    sizeMb: string;
+    sizeGb: string;
+    minutes: string;
+    minute: string;
+    hours: string;
+    hour: string;
+    /** The upload page: the effective tier ("Your tier: Creator"), the default's name when none is assigned */
+  };
+  /** /upgrade: request a tier (wiki AUN-TIER-REQUESTS). Never prices. */
+  upgrade: {
+    metaTitle: string;
+    title: string;
+    lead: string;
+    betaTitle: string;
+    betaBody: string;
+    tiersHeading: string;
+    /** The lead when the page takes no requests (closed; pay has its own) */
+    leadTiers: string;
+    current: string;
+    /** The card's button: "Request" (the card names the tier); `requestLabel` is its accessible name */
+    request: string;
+    requestLabel: string;
+    requested: string;
+    signInToRequest: string;
+    includes: string;
+    watch: string;
+    uploads: string;
+    uploadsPerDay: string;
+    uploadsUnlimited: string;
+    noUploads: string;
+    channelsOne: string;
+    channelsUpTo: string;
+    channelsUnlimited: string;
+    noChannels: string;
+    captionMinutes: string;
+    captionsUnlimited: string;
+    noCaptionMinutes: string;
+    channelDesign: string;
+    noChannelDesign: string;
+    howTitle: string;
+    step1Title: string;
+    step1Body: string;
+    step2Title: string;
+    step2Body: string;
+    step3Title: string;
+    step3Body: string;
+    status: {
+      pendingTitle: string;
+      pendingBody: string;
+      withdraw: string;
+      withdrawTitle: string;
+      withdrawBody: string;
+      withdrawConfirm: string;
+      keep: string;
+      withdrawn: string;
+      approvedTitle: string;
+      approvedBody: string;
+      approvedUpload: string;
+      declinedTitle: string;
+      /** Label above the team's note (the note is shown as written, in its own block) */
+      declinedReason: string;
+      declinedBody: string;
+    };
+    form: {
+      /** "Request tier": the dialog's heading; `tierLine` names the tier under it */
+      title: string;
+      tierLine: string;
+      description: string;
+      name: string;
+      nameHelp: string;
+      about: string;
+      aboutHelp: string;
+      count: string;
+      nameInvalid: string;
+      aboutTooShort: string;
+      aboutTooLong: string;
+      submit: string;
+      sending: string;
+      cancel: string;
+      sent: string;
+      checking: string;
+    };
+    /** "Your requests": the user's request history (/upgrade and Settings › Tier) */
+    history: {
+      title: string;
+      empty: string;
+      sent: string;
+      decided: string;
+      /** Label above the team's note (the note is shown as written, in its own block) */
+      teamNote: string;
+      more: string;
+      loadFailed: string;
+      status: { pending: string; approved: string; declined: string; withdrawn: string };
+    };
+    /** Settings › Tier */
+    settingsTier: {
+      title: string;
+      description: string;
+      /** While /upgrade is off ('closed'): the tier only, no requests */
+      descriptionTierOnly: string;
+      current: string;
+      since: string;
+      seeTiers: string;
+    };
+    errors: {
+      pending: string;
+      held: string;
+      notRequestable: string;
+      tooMany: string;
+      humanCheck: string;
+      failed: string;
+      loadFailed: string;
+      retry: string;
+    };
+  };
   imageCrop: {
     avatarTitle: string;
     coverTitle: string;
@@ -135,6 +323,36 @@ export interface AppTranslations {
   library: LibraryTranslations;
   bulkEdit: BulkEditTranslations;
   communityGuidelines: CommunityGuidelinesTranslations;
+  /** Per-channel roles: account menu groups, role badges, channel Team page */
+  channelRoles: ChannelRolesTranslations;
+  channelMoves: ChannelMovesTranslations;
+  /** Contact us page (/[locale]/contact) */
+  contact: ContactTranslations;
+  /** Bot protection: Turnstile check and rate-limit messages */
+  humanCheck: HumanCheckTranslations;
+  /** Help pages and the identity tour (/[locale]/help) */
+  help: HelpTranslations;
+  /** The About page (/[locale]/about): the CMS page, built from page-builder blocks (wiki AUN-CMS-PAGE-BUILDER) */
+  aboutPage: {
+    /** A card-post grid lives on www: the About page links to it */
+    cardsLink: string;
+  };
+  /** After-upload processing status on the upload page (single and batch) */
+  uploadStatus: UploadStatusTranslations;
+  /** Sign-in banner on the videos home page, signed-out visitors only */
+  signInBanner: SignInBannerTranslations;
+  /** Blocking channels and people for oneself (wiki AUN-VIEWER-BLOCKS) */
+  viewerBlocks: ViewerBlocksTranslations;
+  /** Ranked rail headings: home, Explore, sections (wiki E07 Discovery ranking) */
+  rails: RailTranslations;
+  /** Caption drafts in Studio: list, editor, Quran review (AUN-CAPTIONS) */
+  captions: CaptionsTranslations;
+  /** Studio's Audio tracks panel (AUN-MULTI-AUDIO) */
+  audioTracks: AudioTracksTranslations;
+  /** Pay flow on /upgrade and Settings › Billing (wiki AUN-SUBS) */
+  billing: BillingTranslations;
+  /** Channel Home sections: add/edit flow, manager, rendering (docs/specs/CHANNEL-SECTIONS.md) */
+  channelSections: ChannelSectionsTranslations;
   /** Notification center, settings and per-channel bell (Story 29.10) */
   notificationCenter: NotificationCenterTranslations;
 
@@ -142,6 +360,9 @@ export interface AppTranslations {
    * Common UI elements
    */
   common: {
+    /** The overflow menu of a one-row tab or chip strip (#1669) */
+    moreTabs: string;
+    moreTabsMenu: string;
     appName: string;
     loading: string;
     error: string;
@@ -188,7 +409,6 @@ export interface AppTranslations {
    * Header/Navigation
    */
   header: {
-    noChannelSelected: string;
     switchAccount: string;
     addAccount: string;
     logout: string;
@@ -203,13 +423,35 @@ export interface AppTranslations {
    * Navigation menu
    */
   navigation: {
+    /** Scholars (AlUmmahNowCMS docs/SCHOLARS.md): articles are written in the CMS. */
+    writeArticle: string;
+    myArticles: string;
+    scholarPage: string;
     navigationMenu: string;
+    /** Account menu "Al Ummah Now apps" section (docs/design/NAV.md) */
+    appsSection: string;
+    /** The account menu's context slot label in the videos app (its channel layer) */
+    channelSection: string;
+    /** The account menu's list of the other signed-in accounts */
+    moreAccounts: string;
+    appWww: string;
+    appVideos: string;
+    appProfile: string;
+    appCms: string;
+    appAdmin: string;
+    appAuthAdmin: string;
+    currentAccount: string;
+    switchToAccount: string;
     navigation: string;
     accounts: string;
     profile: string;
     analytics: string;
-    noChannel: string;
-    noActiveChannel: string;
+    /** The tag on your own identity in the Acting as picker (the YouTube/Facebook pattern) */
+    identityPersonal: string;
+    /** The tag on a channel identity in the Acting as picker */
+    identityChannel: string;
+    switchChannel: string;
+    signOut: string;
     createChannel: string;
     channelName: string;
     enterChannelName: string;
@@ -263,12 +505,19 @@ export interface AppTranslations {
     unsubscribe: string;
     manageChannels: string;
     yourChannels: string;
-    browseWithoutChannel: string;
     enterChannelNamePlaceholder: string;
     refreshChannelList: string;
     singleChannel: string;
     clickToChangeCover: string;
     clickToChangeAvatar: string;
+    /** Title of a channel with no name and no handle */
+    unnamed: string;
+    changeCover: string;
+    removeCover: string;
+    changeAvatar: string;
+    removeAvatar: string;
+    currentCover: string;
+    currentAvatar: string;
     updateChannelInformation: string;
     channelNotFoundMessage: string;
     charactersRemaining: string;
@@ -382,6 +631,8 @@ export interface AppTranslations {
     aboutDetails: string;
     contactEmail: string;
     contactEmailHelp: string;
+    defaultAllowDownloads?: string;
+    defaultAllowDownloadsHelp?: string;
     invalidEmail: string;
     location: string;
     locationPlaceholder: string;
@@ -448,6 +699,17 @@ export interface AppTranslations {
     checkingProfile: string;
     redirectingToProfileCreation: string;
     redirecting: string;
+    /** Videos ban (admin): shown to the banned signed-in user */
+    videosBannedTitle: string;
+    videosBannedBody: string;
+    videosBannedReason: string;
+    /** A pending admin "Delete videos data" (30 days): writes are refused */
+    videosPendingDeletionTitle: string;
+    videosPendingDeletionBody: string;
+    /** Owner notice for a channel suspended by an admin */
+    channelSuspendedTitle: string;
+    channelSuspendedBody: string;
+    channelSuspendedReason: string;
     welcomeMessage: string;
     emailCannotBeChanged: string;
     firstName: string;
@@ -468,6 +730,7 @@ export interface AppTranslations {
     myPlaylists: string;
     playlistsDescription: string;
     newPlaylist: string;
+    noPlaylistsYet: string;
     firstPlaylistMessage: string;
     welcomeUser: string;
     editProfileDescription: string;
@@ -486,6 +749,32 @@ export interface AppTranslations {
    */
   video: {
     videos: string;
+    /** "Published {date}": the exact publish date and time on the watch page */
+    publishedAt: string;
+    /** «نُشر في 12 نوفمبر 2026، 06:32 م» / "Published November 12, 2026, 06:32 PM": the tooltip of a relative date (YouTube style); live and scheduled show theirs */
+    dateLabel: {
+      published: string;
+      premiered: string;
+      updated: string;
+      started: string;
+      ended: string;
+      scheduled: string;
+      liveNow: string;
+      /** An imported video (wiki AUN-YT-IMPORT): "Originally published on YouTube on {date}" */
+      fromYoutube: string;
+      /** Its short label beside the date */
+      fromYoutubeShort: string;
+      /** A video or post brought from a social source (wiki TOOLS-ADMIN TA-9): "Originally posted on {network} on {date}" */
+      fromSource: string;
+      /** Its short label beside the date: "Originally on {network}" */
+      fromSourceShort: string;
+      /** The source's name in those lines (rss: the creator's own site) */
+      sourceNetworks: { rss: string; bluesky: string; mastodon: string; telegram: string };
+    };
+    /** A Short cut from a longer video (wiki AUN-SHORTS-EXTRACT SE-10): "From {title} at {time}" links to that moment */
+    shortSource: string;
+    /** Its accessible name: "Watch the full video {title} from {time}" */
+    shortSourceAria: string;
     videoSingular: string;
     uploadVideo: string;
     editVideo: string;
@@ -499,14 +788,28 @@ export interface AppTranslations {
     videoComments: string;
     videoShares: string;
     relatedVideos: string;
-    relatedEmpty: string;
-    relatedEmptyRetry: string;
+    /** The related shelf could not be loaded (never shown for an empty answer, which hides the shelf) */
+    relatedFailed: string;
+    relatedRetry: string;
     watchLater: string;
     addToPlaylist: string;
     noVideoSelected: string;
     selectVideoMessage: string;
     videoNotFound: string;
     videoNotFoundDescription: string;
+    videoUnavailableTitle: string;
+    videoUnavailableDescription: string;
+    processingTitle: string;
+    processingDescription: string;
+    processingProgress: string;
+    processingFailedTitle: string;
+    processingFailedDescription: string;
+    processingFailedOwnerDescription: string;
+    processingAudioOnlyTitle: string;
+    processingAudioOnlyOwnerDescription: string;
+    processingReupload: string;
+    processingBadge: string;
+    processingFailedBadge: string;
     noVideosAvailable: string;
     latest: string;
     popular: string;
@@ -607,6 +910,12 @@ export interface AppTranslations {
     deleteMultipleSuccess?: string;
     noVideosFound?: string;
     uploadFirstVideo?: string;
+    /** Home with no videos (#1629): what will appear, and where to go meanwhile; no upload invitation */
+    homeEmptyTitle: string;
+    homeEmptyBody: string;
+    homeEmptyAction: string;
+    /** Home when the first page of videos could not be read */
+    homeLoadFailed: string;
     clearSearch?: string;
     bulkDeletePartial?: string;
     selectVideo?: string;
@@ -620,6 +929,11 @@ export interface AppTranslations {
     descriptionArabic?: string;
     thumbnailSelector?: string;
     autoGeneratedThumbnails?: string;
+    autoGeneratedThumbnailNumber: string;
+    thumbnailChoicesImageRequirements: string;
+    thumbnailChoicesProcessing: string;
+    thumbnailChoicesUnavailable: string;
+    thumbnailChoiceSaved: string;
     customThumbnail?: string;
     uploadThumbnail?: string;
     selectThumbnail?: string;
@@ -637,6 +951,19 @@ export interface AppTranslations {
     videoPrivacy?: string;
     publicVideo?: string;
     privateVideo?: string;
+    allowDownloadsLabel?: string;
+    allowDownloadsToggle?: string;
+    allowDownloadsHelp?: string;
+    downloadVideo?: string;
+    downloadingVideo?: string;
+    downloadStarted?: string;
+    downloadFailed?: string;
+    /** Shorts viewer (D-SEO-10) */
+    nextShort?: string;
+    previousShort?: string;
+    /** Unlisted (D-SEO-5) */
+    unlisted?: string;
+    unlistedVideo?: string;
     saveChanges?: string;
     saving?: string;
     discardChanges?: string;
@@ -651,6 +978,14 @@ export interface AppTranslations {
     thumbnailInvalidType: string;
     thumbnailTooLarge: string;
     thumbnailCurrentDefault: string;
+    cropTitle: string;
+    cropHelp: string;
+    cropZoom: string;
+    cropUse: string;
+    cropCancel: string;
+    cropFrameLabel: string;
+    thumbnailWrongShape: string;
+    thumbnailUnreadable: string;
     enterTitleEnglish: string;
     enterDescriptionEnglish: string;
     enterTitleArabic: string;
@@ -674,6 +1009,15 @@ export interface AppTranslations {
     shortVideos?: string;
     standardVideos?: string;
     longVideos?: string;
+    // Short vs video (uploader choice; shared-types video-format.ts)
+    formatLabel?: string;
+    formatHelp?: string;
+    formatAuto?: string;
+    formatAutoHint?: string;
+    formatShort?: string;
+    formatShortHint?: string;
+    formatVideo?: string;
+    formatVideoHint?: string;
   };
 
   /**
@@ -759,6 +1103,11 @@ export interface AppTranslations {
     loadMore: string;
     loadingMore: string;
     relaxedNotice: string;
+    /** Transcript search (AUN-CAPTIONS §5.10) */
+    saidInVideos: string;
+    saidInVideosHint: string;
+    saidAt: string;
+    fromCaptions: string;
     searchError: string;
     retry: string;
     removeFromHistory: string;
@@ -783,6 +1132,7 @@ export interface AppTranslations {
   upload: {
     uploadTitle: string;
     uploadVideo: string;
+    createChannelToUpload: string;
     selectFile: string;
     dragDropFiles: string;
     videoDetails: string;
@@ -793,6 +1143,8 @@ export interface AppTranslations {
     processingVideo: string;
     preparing: string;
     makePublic: string;
+    /** Shown when not public: open to anyone with the link (D-SEO-5) */
+    makeUnlisted?: string;
     cancelUpload: string;
     dropHere: string;
     supports: string;
@@ -805,7 +1157,11 @@ export interface AppTranslations {
     percentComplete: string;
     guidelines: string;
     guidelineIslamicValues: string;
+    /** Shown while the account has no file size limit */
     guidelineMaxSize: string;
+    /** The account's tier limits (#1429) */
+    guidelineFileLimit: string;
+    guidelineLengthLimit: string;
     guidelineFormats: string;
     guidelineCopyright: string;
     guidelineProcessing: string;
@@ -831,9 +1187,31 @@ export interface AppTranslations {
     closeForm: string;
     privateUntilScheduled: string;
     // Errors
+    emptyFile: string;
     invalidType: string;
     authRequired: string;
     sessionMissing: string;
+    reconnecting: string;
+    needsReupload: string;
+    /** Why a video failed, for its creator: the file's code, else the kind of failure */
+    issue: Record<UploadIssueCode | 'needs_reupload' | 'encode_failed', string>;
+    reupload: string;
+    reuploadBanner: string;
+    reuploadAlreadyDone: string;
+    /** Re-upload: the file to look for, its name the video was first uploaded with ({name}) */
+    reuploadLookFor: string;
+    /** Re-upload with no original file name kept: the video's title ({name}) */
+    reuploadLookForTitle: string;
+    /** Re-upload: the size of the file the server kept ({size}) */
+    reuploadLookForSize: string;
+    /** Re-upload: the picked file has another name ({name}: the one looked for); a warning, the upload still goes */
+    reuploadNameDiffers: string;
+    /** Re-upload: the picked file's size ({picked}) is not the size kept ({expected}); a warning, the upload still goes */
+    reuploadSizeDiffers: string;
+    /** Single uploader: the picked file was already uploaded (finished) from this browser */
+    alreadyUploadedHint: string;
+    uploadAgainAsNew: string;
+    chooseAnotherFile: string;
     authTokenMissing: string;
     completeFailed: string;
     processingFailed: string;
@@ -843,6 +1221,29 @@ export interface AppTranslations {
     channelRequiredMessage: string;
     createChannel: string;
     goHome: string;
+    // Creator Terms acceptance before first upload or channel creation
+    termsGateTitle: string;
+    termsGateBody: string;
+    termsGateTermsLink: string;
+    termsGateGuidelinesLink: string;
+    termsGateCheckbox: string;
+    termsGateAgree: string;
+    termsGateWorking: string;
+    termsGateError: string;
+    termsGateVersionChanged: string;
+    termsGateReviewAction: string;
+    // Destination channel picker
+    channelPickerLabel: string;
+    channelPickerHint: string;
+    channelPickerSearch: string;
+    channelPickerSearchLabel: string;
+    channelPickerSelected: string;
+    channelPickerLocked: string;
+    channelPickerNoMatches: string;
+    channelSwitchTitle: string;
+    channelSwitchBodyBatch: string;
+    channelSwitchBodySingle: string;
+    channelSwitchConfirm: string;
     chooseThumbnail: string;
     autoGeneratedOptions: string;
     extractingFrames: string;
@@ -862,6 +1263,12 @@ export interface AppTranslations {
     customThumbnailInput: string;
     batchGuideline: string;
     batchFileInput: string;
+    /** Accessible name of the single/batch mode tab list on the upload page */
+    modeTabsLabel: string;
+    modeSingle: string;
+    modeSingleHint: string;
+    modeBatch: string;
+    modeBatchHint: string;
   };
 
   /**
@@ -905,14 +1312,29 @@ export interface AppTranslations {
     uploadSpeed: string;
     totalProgress: string;
     ofCompleted: string;
+    alreadyUploaded: string;
+    viewVideo: string;
+    clearFinished: string;
+    batchSettings: string;
+    categoryForAll: string;
+    categoryForAllHint: string;
+    /** Added after categoryForAllHint only while AI category suggestions are on */
+    categoryForAllAiHint: string;
+    videoCategory: string;
+    categorySaving: string;
+    categorySaved: string;
+    categorySaveFailed: string;
     errors: {
       tooFewFiles: string;
       tooManyFiles: string;
+      emptyFile: string;
       invalidFileType: string;
       fileTooLarge: string;
       initiateFailed: string;
       deviceLimit: string;
       uploadFailed: string;
+      queueFull: string;
+      uploadFailedRetry: string;
     };
   };
 
@@ -981,7 +1403,6 @@ export interface AppTranslations {
       published: string;
       videoLoadError: string;
       retry: string;
-      retentionComingSoon: string;
       exportCsv: string;
       exportCsvHint: string;
       csvDate: string;
@@ -1132,6 +1553,7 @@ export interface AppTranslations {
       video: string;
       comment: string;
       channel: string;
+      post: string;
       playlist: string;
       allTypes: string;
     };
@@ -1198,10 +1620,13 @@ export interface AppTranslations {
     failedToCreate: string;
     failedToSwitch: string;
     failedToProcess: string;
+    signOutMaintenance: string;
     invalidFile: string;
     fileTooLarge: string;
     reportReasonRequired: string;
     loginRequired: string;
+    /** API code dislikes_disabled (410 on POST /api/videos/{id}/dislikes) */
+    dislikesDisabled: string;
   };
 
   /**
@@ -1237,13 +1662,23 @@ export interface AppTranslations {
     comment: string;
     commenting: string;
     signInToComment: string;
+    // Community post comments (#1622)
+    title: string;
+    addPublicComment: string;
+    enterComment: string;
+    tooLong: string;
+    postFailed: string;
+    charsRemaining: string;
+    charsOver: string;
+    postCommentsOff: string;
+    beFirst: string;
+    shareThoughts: string;
     signIn: string;
     noComments: string;
     liveUpdates: string;
     live: string;
     offline: string;
     like: string;
-    dislike: string;
     deleteComment: string;
     confirmDelete: string;
     edited: string;
@@ -1252,7 +1687,6 @@ export interface AppTranslations {
     loading: string;
     loadFailed: string;
     actionFailed: string;
-    yourAvatar: string;
     authorAvatar: string;
     sortBy: string;
     sortTop: string;
@@ -1284,6 +1718,11 @@ export interface AppTranslations {
    * Community related
    */
   community: {
+    /** A scholar's article posted from the CMS (PostType.ARTICLE). */
+    article: string;
+    readArticle: string;
+    articleOpensSite: string;
+    articleManagedInCms: string;
     managePosts: string;
     newPost: string;
     searchPosts: string;
@@ -1305,6 +1744,12 @@ export interface AppTranslations {
     community: string;
     // Channel community feed
     noPostsDescription: string;
+    /** The post permalink page (/post/{id}): its heading, with {channel} */
+    postFrom: string;
+    /** Link from a post permalink to the channel's posts, with {channel} */
+    allPostsFrom: string;
+    /** The time link on a post card, which opens the post's own page */
+    openPost: string;
     loadPostsFailed: string;
     retry: string;
     loadMore: string;
@@ -1328,6 +1773,168 @@ export interface AppTranslations {
     heartComment: string;
     removeHeart: string;
     heartedByCreator: string;
+    /** PostV2 kinds and the Studio composer for articles, cards and links (post-schema.ts) */
+    cards: string;
+    link: string;
+    gif: string;
+    postLanguage: string;
+    postLanguageHint: string;
+    title: string;
+    excerpt: string;
+    articleBody: string;
+    sources: {
+      readInTurath: string;
+      find: string;
+      hint: string;
+      topic: string;
+      search: string;
+      searching: string;
+      filters: string;
+      genre: string;
+      anyGenre: string;
+      author: string;
+      book: string;
+      lookup: string;
+      lookupHint: string;
+      emptyCatalog: string;
+      chooseAuthor: string;
+      chooseBook: string;
+      fromYear: string;
+      toYear: string;
+      invalidYears: string;
+      noResults: string;
+      noBooks: string;
+      context: string;
+      closeContext: string;
+      footnotes: string;
+      insert: string;
+      tooLong: string;
+      unavailable: string;
+      minute: string;
+      week: string;
+      userWeek: string;
+      invalidKey: string;
+      notConfigured: string;
+      hanafi: string;
+      maliki: string;
+      shafii: string;
+      hanbali: string;
+      generalFiqh: string;
+      fatwas: string;
+      principles: string;
+      hadith: string;
+      hadithCommentary: string;
+      tafsir: string;
+    };
+    articleBodyHint: string;
+    cover: string;
+    uploadImage: string;
+    uploading: string;
+    removeImage: string;
+    addCard: string;
+    cardNumber: string;
+    cardImage: string;
+    cardAlt: string;
+    cardHeading: string;
+    cardText: string;
+    cardPosition: string;
+    positionTop: string;
+    positionMiddle: string;
+    positionBottom: string;
+    moveCardUp: string;
+    moveCardDown: string;
+    removeCard: string;
+    cardsLimit: string;
+    linkUrl: string;
+    linkTitle: string;
+    linkDescription: string;
+    linkComment: string;
+    linkSiteName: string;
+    linkFetch: string;
+    linkFetching: string;
+    linkFetched: string;
+    linkFetchFailed: string;
+    errorTitle: string;
+    errorBody: string;
+    errorCards: string;
+    errorAlt: string;
+    errorLink: string;
+    errorUpload: string;
+    /** {name} file name, {size} its size, {limit} the largest allowed (both formatted in the UI language) */
+    imageTooLarge: string;
+    gifTooLarge: string;
+    /** {limit} the largest image allowed */
+    imageUploadHint: string;
+    errorTooMany: string;
+    onWww: string;
+    cardCount: string;
+    cardOf: string;
+    previousCard: string;
+    nextCard: string;
+    opensOutside: string;
+    // Story 29.4: post edit / delete and scheduling
+    /** The post card menu (the channel owner): its button label */
+    postActions: string;
+    viewPost: string;
+    editPost: string;
+    /** The edit page heading */
+    editPostTitle: string;
+    deletePost: string;
+    /** Delete is a soft delete with an Undo toast, never a confirm (restorable for 30 days) */
+    postDeleted: string;
+    undo: string;
+    undoing: string;
+    undoFailed: string;
+    dismiss: string;
+    deleting: string;
+    deleteFailed: string;
+    cancel: string;
+    saveChanges: string;
+    saving: string;
+    saved: string;
+    saveFailed: string;
+    backToPosts: string;
+    postNotFound: string;
+    pollLocked: string;
+    mediaLocked: string;
+    /** The composer: publish now or at a set time */
+    publishTiming: string;
+    publishNowOption: string;
+    publishNowHelp: string;
+    scheduleOption: string;
+    scheduleHelp: string;
+    scheduleDateTime: string;
+    /** The date field of a post's scheduled time */
+    scheduleDate: string;
+    /** The time field of a post's scheduled time */
+    scheduleTime: string;
+    scheduleTimezone: string;
+    /** The localized date picker and time zone picker (owner review) */
+    pickDate: string;
+    pickTime: string;
+    previousMonth: string;
+    nextMonth: string;
+    changeTimezone: string;
+    searchTimezone: string;
+    timezoneLabel: string;
+    allowComments: string;
+    /** The post card's menu (#1515) */
+    copyLink: string;
+    linkCopied: string;
+    copyLinkFailed: string;
+    reportPost: string;
+    scheduleRequired: string;
+    scheduleTooSoon: string;
+    scheduleTooFar: string;
+    scheduleNotAllowed: string;
+    /** The composer button when a time is set */
+    schedule: string;
+    /** A scheduled post (its owner sees it before it goes live), with the date in the viewer's language */
+    scheduledFor: string;
+    /** A scheduled post: publish it at once */
+    publishNow: string;
+    publishFailed: string;
+    changeTime: string;
   };
 
   /**
@@ -1360,13 +1967,64 @@ export interface AppTranslations {
       newSubscriberTitle: string;
       newSubscriberMessage: string;
       uploadReadyTitle: string;
+      reviewApprovedTitle: string;
+      reviewApprovedMessage: string;
+      reviewRejectedTitle: string;
+      reviewRejectedMessage: string;
+      reviewNeededTitle: string;
+      reviewNeededMessage: string;
+      channelInviteReceivedTitle: string;
+      channelInviteReceivedMessage: string;
+      channelInviteAcceptedTitle: string;
+      channelInviteAcceptedMessage: string;
+      channelRoleChangedTitle: string;
+      channelRoleChangedMessage: string;
+      channelMemberRemovedTitle: string;
+      channelMemberRemovedMessage: string;
+      channelMemberLeftTitle: string;
+      channelMemberLeftMessage: string;
+      tierRequestApprovedTitle: string;
+      tierRequestApprovedMessage: string;
+      tierRequestDeclinedTitle: string;
+      tierRequestDeclinedMessage: string;
+      tierRequestReceivedTitle: string;
+      tierRequestReceivedMessage: string;
+      tierChangedTitle: string;
+      tierChangedMessage: string;
+      channelMovedInTitle: string;
+      channelMovedInMessage: string;
+      channelMovedOutByTeamTitle: string;
+      channelMovedOutByTeamMessage: string;
+      channelMovedOutByTeamWithReasonMessage: string;
+      channelHandleChangedByTeamTitle: string;
+      channelHandleChangedByTeamMessage: string;
+      channelDesignResetByTeamTitle: string;
+      channelDesignResetByTeamMessage: string;
+      channelMoveOfferedTitle: string;
+      channelMoveOfferedMessage: string;
+      channelMoveAcceptedTitle: string;
+      channelMoveAcceptedMessage: string;
+      channelMoveDeclinedTitle: string;
+      channelMoveDeclinedMessage: string;
+      channelMoveCancelledTitle: string;
+      channelMoveCancelledMessage: string;
+      channelMoveStoppedTitle: string;
+      channelMoveStoppedMessage: string;
       uploadReadyMessage: string;
       uploadFailedTitle: string;
       uploadFailedMessage: string;
+      youtubeImportFinishedTitle: string;
+      youtubeImportFinishedMessage: string;
       newVideoTitle: string;
       newVideoMessage: string;
       liveStartedTitle: string;
       liveStartedMessage: string;
+      liveSoonTitle: string;
+      liveSoonMessage: string;
+      premiereCancelledTitle: string;
+      premiereCancelledMessage: string;
+      newPostTitle: string;
+      newPostMessage: string;
       commentReplyTitle: string;
       commentReplyMessage: string;
     };
@@ -1393,12 +2051,15 @@ export interface AppTranslations {
     noIssues: string;
     uploadSubtitle: string;
     selectLanguage: string;
+    otherLanguage: string;
+    languageTag: string;
     chooseLanguage: string;
     selectFile: string;
     subtitleFile: string;
     uploadProgress: string;
     uploading: string;
     uploadSuccess: string;
+    longCuesSplit: string;
     uploadError: string;
     uploadFailed: string;
     setAsDefault: string;
@@ -1433,6 +2094,23 @@ export interface AppTranslations {
     playlist: string;
     playlists: string;
     playAll: string;
+    queueLabel: string;
+    position: string;
+    notInPlaylist: string;
+    previousVideo: string;
+    nextVideo: string;
+    loop: string;
+    shuffle: string;
+    hideQueue: string;
+    showQueue: string;
+    byOwner: string;
+    you: string;
+    loadEarlier: string;
+    loadLater: string;
+    queueLoadError: string;
+    retry: string;
+    nowPlaying: string;
+    playItem: string;
     videosLabel: string;
     videoCount: string;
     emptyPlaylist: string;
@@ -1440,6 +2118,8 @@ export interface AppTranslations {
     notFoundDescription: string;
     publicLabel: string;
     privateLabel: string;
+    /** Link-only playlist visibility */
+    unlistedLabel: string;
     updatedOn: string;
     removeFromPlaylist: string;
     moveUp: string;
@@ -1460,12 +2140,20 @@ export interface AppTranslations {
     visibilityLabel: string;
     publicDescription: string;
     privateDescription: string;
+    unlistedDescription: string;
+    /** Personal playlists (no channel): manage page subtitle and the add-videos hint */
+    personalPlaylistsDescription: string;
+    personalAddVideosHint: string;
     nameRequired: string;
     createFailed: string;
     updateFailed: string;
     deleteFailed: string;
     loadFailed: string;
     noPlaylists: string;
+    searchYourPlaylists: string;
+    showMorePlaylists: string;
+    noMatchingPlaylists: string;
+    morePlaylistsFailed: string;
     viewPlaylist: string;
     saveToPlaylist: string;
     saveToPlaylistTitle: string;
@@ -1473,7 +2161,176 @@ export interface AppTranslations {
     removedFrom: string;
     saveFailed: string;
     createAndAdd: string;
-    channelRequired: string;
+    /** Upload page: pick or create playlists for new uploads */
+    upload: {
+      label: string;
+      hint: string;
+      batchLabel: string;
+      batchHint: string;
+      rowLabel: string;
+      sameAsBatch: string;
+      customize: string;
+      useBatch: string;
+      choose: string;
+      noneSelected: string;
+      selectedCount: string;
+      searchLabel: string;
+      searchPlaceholder: string;
+      noMatches: string;
+      remove: string;
+      newPlaylist: string;
+      descriptionOptional: string;
+      create: string;
+      creating: string;
+      cancel: string;
+      created: string;
+      locked: string;
+      addingTo: string;
+      added: string;
+      willRetryOne: string;
+      willRetry: string;
+      notAddedOne: string;
+      notAdded: string;
+    };
+  };
+
+  /** Channel playlist management: editor, video picker, bulk add, order */
+  playlistTools: {
+    allPlaylists: string;
+    details: string;
+    coverLabel: string;
+    coverHelp: string;
+    coverAuto: string;
+    coverUse: string;
+    coverNoVideos: string;
+    detailsSaved: string;
+    videosHeading: string;
+    countOne: string;
+    countOther: string;
+    addVideos: string;
+    addSelectedOne: string;
+    addSelectedOther: string;
+    dragHandle: string;
+    reorderHint: string;
+    dndPickedUp: string;
+    dndMoved: string;
+    dndDropped: string;
+    dndCancelled: string;
+    moveUpTitle: string;
+    moveDownTitle: string;
+    removeTitle: string;
+    unavailable: string;
+    unavailableHelp: string;
+    emptyEditor: string;
+    loadItemsFailed: string;
+    tryAgain: string;
+    orderSaved: string;
+    removedOne: string;
+    pickerTitle: string;
+    pickerHelp: string;
+    searchLabel: string;
+    formatLabel: string;
+    formatAll: string;
+    formatVideos: string;
+    formatShorts: string;
+    selectAllOnPage: string;
+    selectedOne: string;
+    selectedOther: string;
+    clearSelection: string;
+    selectedHeading: string;
+    unselect: string;
+    inPlaylist: string;
+    pageLabel: string;
+    /** Name of the picker's page navigation (screen readers) */
+    pagerLabel: string;
+    previousPage: string;
+    nextPage: string;
+    noMatches: string;
+    noChannelVideos: string;
+    loadVideosFailed: string;
+    loadingVideos: string;
+    shortBadge: string;
+    processingBadge: string;
+    selectVideo: string;
+    newPlaylistHeading: string;
+    newPlaylistHelp: string;
+    addVideosOptional: string;
+    createWithOne: string;
+    createWithOther: string;
+    creating: string;
+    adding: string;
+    openPlaylist: string;
+    addDoneOne: string;
+    addDoneOther: string;
+    addNothingNew: string;
+    skippedAlready: string;
+    skippedUnavailable: string;
+    addQueued: string;
+    addProgress: string;
+    addFinished: string;
+    addJobFailed: string;
+    addFailed: string;
+    addForbidden: string;
+    createdPlaylist: string;
+    createdAddFailed: string;
+    retry: string;
+    errorRef: string;
+    dialogTitleOne: string;
+    dialogTitleOther: string;
+    dialogDescription: string;
+    yourPlaylists: string;
+    noPlaylistsYet: string;
+    newPlaylistInline: string;
+    addToOne: string;
+    addToOther: string;
+    chooseAtLeastOne: string;
+    done: string;
+    addToPlaylist: string;
+    /** Video dashboard: a selection from several channels cannot go into one playlist */
+    oneChannelOnly: string;
+    moreActions: string;
+    noVideosChosen: string;
+    sortLabel: string;
+    sortManual: string;
+    sortManualHelp: string;
+    sortAuto: string;
+    sortAutoHelp: string;
+    sortFieldLabel: string;
+    sortAdded: string;
+    sortPublished: string;
+    sortTitle: string;
+    sortViews: string;
+    sortDuration: string;
+    sortDirectionLabel: string;
+    dirOldest: string;
+    dirNewest: string;
+    dirAZ: string;
+    dirZA: string;
+    dirFewest: string;
+    dirMost: string;
+    dirShortest: string;
+    dirLongest: string;
+    autoNoDrag: string;
+    sortSaved: string;
+    sortFailed: string;
+    dialogDescriptionSelected: string;
+    searchPlaylists: string;
+    chosenPlaylists: string;
+    removeChosen: string;
+    newWithOne: string;
+    newWithOther: string;
+    newPlaylistHelpSelected: string;
+    videosInOrder: string;
+    backToPlaylists: string;
+    namesLegend: string;
+    nameEnglish: string;
+    nameArabic: string;
+    namePlaceholderEnglish: string;
+    namePlaceholderArabic: string;
+    descriptionsLegend: string;
+    descriptionEnglish: string;
+    descriptionArabic: string;
+    nameOneLanguage: string;
   };
 
   /**
@@ -1520,6 +2377,8 @@ export interface AppTranslations {
       publish: string;
       publishing: string;
       sectionsUsed: string;
+      /** No sections yet: words, not «٠» (which reads as a dot in Arabic) */
+      sectionsNoneUsed: string;
       unpublishedChanges: string;
       empty: string;
       maxReached: string;
@@ -1548,6 +2407,9 @@ export interface AppTranslations {
       channelsCount: string;
       typeLabels: Record<string, string>;
       typeDescriptions: Record<string, string>;
+      /** Headings that group the section types in the add dialog */
+      typeGroups: { videos: string; playlists: string; channels: string; community: string };
+      chooseSectionType: string;
       form: {
         sectionTitle: string;
         enterSectionTitle: string;
@@ -1834,6 +2696,7 @@ export interface AppTranslations {
     failed: string;
     alreadyReported: string;
     reasons: {
+      child_safety: string;
       inappropriate: string;
       spam: string;
       harassment: string;
@@ -1927,6 +2790,27 @@ export interface AppTranslations {
     resume: string;
     pausedNotice: string;
     pauseFailed: string;
+    /** Resume link over the home Continue watching card: opens the newest unfinished video where it stopped */
+    resumeTop: string;
+    /** Accessible name of that link, `{title}` is the video */
+    resumeTopLabel: string;
+    /** History page, Continue watching view: the subtitle and the link back to the whole history */
+    continueSubtitle: string;
+    allHistory: string;
+    /** Continue watching view with nothing left to continue */
+    continueEmpty: string;
+    today: string;
+    yesterday: string;
+    searchLabel: string;
+    searchSubmit: string;
+    searchClear: string;
+    searchResultsFor: string;
+    searchNoResults: string;
+    searchWindow: string;
+    manage: string;
+    removed: string;
+    undo: string;
+    removeTitled: string;
   };
 
   settings?: {
@@ -1937,11 +2821,10 @@ export interface AppTranslations {
     profileSettings?: string;
     profileSettingsDesc?: string;
     settingsDescription?: string;
-    notAvailable?: string;
-    needHelp?: string;
-    needHelpDesc?: string;
     signInTitle?: string;
     signInMessage?: string;
+    /** Accessible name of the settings breadcrumb trail. */
+    breadcrumb?: string;
   };
   /**
    * Discovery: videos/channels directories and channel discovery sections
@@ -1969,6 +2852,9 @@ export interface AppTranslations {
   /**
    * Explore page (Epic 29, Story 29.7)
    */
+  studio: import('./i18n-studio').StudioTranslations;
+  /** Live watch page (web /[locale]/live/[id]) */
+  liveWatch: import('./i18n-live').LiveWatchTranslations;
   explore: {
     title: string;
     subtitle: string;
@@ -2010,10 +2896,134 @@ export interface AppTranslations {
     commentsCount: string;
     likeVideo: string;
     unlikeVideo: string;
-    dislikeVideo: string;
-    removeDislike: string;
     signInToReact: string;
+    moreVideoActions: string;
     watchingNow: string;
+  };
+
+  /**
+   * In-app confirmation dialogs (destructive actions, leaving with unsaved work)
+   */
+  confirmDialog: {
+    /** Label of the type-to-confirm field; {value} is the text to type */
+    typeToConfirm: string;
+    /** Word typed to confirm a bulk delete */
+    deleteWord: string;
+    leaveTitle: string;
+    stay: string;
+    leave: string;
+    unsavedLeaveBody: string;
+    uploadLeaveBody: string;
+    deleteVideoTitle: string;
+    deleteVideosTitle: string;
+    clearHistoryTitle: string;
+    deleteCommentTitle: string;
+    deleteCommentBody: string;
+    deleteTemplateTitle: string;
+    deleteTemplateFailed: string;
+    setDefaultTemplateFailed: string;
+    cancelScheduleTitle: string;
+    publishNowTitle: string;
+    deletePlaylistTitle: string;
+    removeAccountTitle: string;
+    deleteFailed: string;
+    remove: string;
+    removeImageTitle: string;
+    removeImageBody: string;
+    unsubscribe: string;
+    unsubscribeTitle: string;
+    unsubscribeBody: string;
+    removeFromPlaylistTitle: string;
+    /** {title}: the video's title */
+    removeFromPlaylistBody: string;
+    clearDeviceTitle: string;
+    clearDeviceBody: string;
+    clear: string;
+    deleteNotificationTitle: string;
+    deleteNotificationBody: string;
+  };
+  listen?: {
+    listenMode: string;
+    watchVideo: string;
+    audioOnly: string;
+    playing: string;
+    paused: string;
+    play: string;
+    pause: string;
+    back15: string;
+    forward30: string;
+    speed: string;
+    sleepTimer: string;
+    sleepOff: string;
+    sleepMinutes: string;
+    sleepEndOfEpisode: string;
+    queue: string;
+    queueEmpty: string;
+    addToQueue: string;
+    clearQueue: string;
+    removeFromQueue: string;
+    closeMiniPlayer: string;
+    openWatchPage: string;
+    loadingAudio: string;
+    audioUnavailable: string;
+  };
+
+  /** In-place editing on settings pages */
+  inlineEdit: {
+    editMode: string;
+    editModeHelp: string;
+    editField: string;
+    done: string;
+    cancel: string;
+    edited: string;
+    unsavedOne: string;
+    unsavedMany: string;
+    saveChanges: string;
+    saving: string;
+    discard: string;
+    saved: string;
+    saveFailed: string;
+    fixErrors: string;
+    leaveWarning: string;
+    changeBanner: string;
+    removeBanner: string;
+    addBanner: string;
+    changeChannelPicture: string;
+    changePicture: string;
+    removePicture: string;
+    changeProfilePhoto: string;
+    changeCover: string;
+    uploading: string;
+    imageUpdated: string;
+    imageFailed: string;
+    required: string;
+    editingLanguage: string;
+    addDescription: string;
+    addBio: string;
+    addLocation: string;
+    addContactEmail: string;
+    noLinks: string;
+    viewChannel: string;
+    viewProfile: string;
+    keyboardHint: string;
+    keyboardHintMultiline: string;
+    characterCount: string;
+    settingsSections: string;
+    account: string;
+    profile: string;
+    channel: string;
+    uploadDefaults: string;
+    privacy: string;
+    notifications: string;
+    aboutHeading: string;
+    aboutHelp: string;
+    preferences: string;
+    preferencesHelp: string;
+    displayName: string;
+    firstName: string;
+    lastName: string;
+    bio: string;
+    removeLinkNamed: string;
   };
 }
 

@@ -9,11 +9,12 @@
   },
   "scripts": {
     "build": "tsc",
+    "test": "tsx --test test/*.test.ts",
     "dev": "tsc --watch",
     "start": "node dist/index.js"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.25.2"
+    "@modelcontextprotocol/sdk": "^1.32.2"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

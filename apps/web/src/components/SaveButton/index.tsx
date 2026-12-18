@@ -125,8 +125,8 @@ export const SaveButton: React.FC<SaveButtonProps> = ({
       case 'error':
         return `${baseStyles} ${widthStyles} bg-red-500 dark:bg-red-600 text-white`;
       default:
-        return `${baseStyles} ${widthStyles} bg-blue-600 hover:bg-blue-700 text-white ${
-          disabled ? 'opacity-50 cursor-not-allowed' : ''
+        return `${baseStyles} ${widthStyles} bg-blue-600 hover:bg-blue-700 text-white aun-disabled-primary ${
+          disabled ? 'bg-[var(--fanous-c-button-primary-disabled-bg)] text-[var(--fanous-c-button-primary-disabled-text)] border border-[var(--fanous-c-divider-line)] cursor-not-allowed' : ''
         }`;
     }
   };

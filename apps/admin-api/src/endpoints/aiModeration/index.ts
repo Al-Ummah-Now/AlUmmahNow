@@ -2,16 +2,20 @@
  * /api/moderation/ai/* (Epic 28). Super Admin, Admin and Moderator can view and review;
  * only Super Admin and Admin change the config (kill switch, cap, policies).
  */
-import { Num, Str } from 'chanfana';
+import { Num, Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import { HTTPException } from 'hono/http-exception';
 import { AdminRoute, AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { logger } from '../../lib/logger';
+import { callVideos } from '../../lib/content/videosClient';
+import { itemKey, lookupMany } from '../../lib/moderation/reportMeta';
+import { apiError } from '../../lib/api-error';
 import {
   getSignal,
   getSubjectContent,
   listSignals,
+  maySeeSignal,
   readConfig,
   readUsage,
   reviewSignal,
@@ -21,9 +25,15 @@ import {
   type D1Like,
   type R2Like,
 } from '../../lib/aiModeration';
+import { AI_DAILY_NEURON_CAP_RANGE, isSuperAdmin, AI_QUEUE_OUTCOMES, AI_QUEUE_SORTS, MODERATION_EXTENSION_CATEGORIES, LLAMA_GUARD_CATEGORIES, MODERATION_SURFACES } from '@al-ummah/shared-types';
+import { listAiQueue } from '../../lib/queue/ai-queue';
+import { queueQuery, toFilters } from '../../lib/queue/schema';
 
 const ok = (description: string) => ({ '200': { description } });
 const db = (c: AppContext) => c.env.REPORTS_DB as unknown as D1Like;
+const mayTouch = (c: AppContext, superAdmin: boolean, id: string) => maySeeSignal(db(c), id, superAdmin);
+/** The reviewer as the History tab names them: id, and email when there is no profile name. */
+const reviewerOf = (auth: { userId: string; email?: string }) => ({ id: auth.userId, email: auth.email || null });
 
 export class AiSignalsList extends AdminRoute {
   schema = addAuthToSchema({
@@ -33,7 +43,7 @@ export class AiSignalsList extends AdminRoute {
       query: z.object({
         review_status: z.enum(['pending', 'agreed', 'disagreed', 'n/a']).optional(),
         decision: z.enum(['none', 'would_flag', 'would_hide', 'flag', 'hide', 'skipped']).optional(),
-        surface: z.enum(['video_comment', 'community_post', 'post_comment', 'video_metadata']).optional(),
+        surface: z.enum(MODERATION_SURFACES).optional(),
         language: z.enum(['ar', 'en', 'other']).optional(),
         category: Str({ required: false }),
         limit: Num({ required: false }),
@@ -45,7 +55,32 @@ export class AiSignalsList extends AdminRoute {
 
   async handle(c: AppContext) {
     const { query } = await this.getValidatedData<typeof this.schema>();
-    return { success: true, result: await listSignals(db(c), query) };
+    return { success: true, result: await listSignals(db(c), query, !isSuperAdmin(this.getRoles(c))) };
+  }
+}
+
+const AI_CATEGORIES = [...Object.keys(LLAMA_GUARD_CATEGORIES), ...MODERATION_EXTENSION_CATEGORIES] as unknown as [string, ...string[]];
+
+export class AiQueueList extends AdminRoute {
+  schema = addAuthToSchema({
+    tags: ['AI Moderation'],
+    summary: 'AI moderation flags as a queue: Action needed / History (docs/admin/QUEUES.md)',
+    description:
+      'tab=action: flags awaiting review, oldest first. tab=history: reviewed flags (agree, disagree, hide, restore) with who and when, newest first. q searches the flagged item\'s title or text, its author and channel names (search index) and the category; type = surface, category = signal category, outcome = what the reviewer did, actor = who (id or me). Rows carry names and a link target. counts holds both tabs under the same filters.',
+    request: {
+      query: queueQuery(AI_QUEUE_SORTS, AI_QUEUE_OUTCOMES).extend({
+        type: z.enum(MODERATION_SURFACES).optional(),
+        category: z.enum(AI_CATEGORIES).optional(),
+      }),
+    },
+    responses: ok('AdminQueuePage<AiQueueItem>'),
+  });
+
+  async handle(c: AppContext) {
+    const { query } = await this.getValidatedData<typeof this.schema>();
+    const result = await listAiQueue(c.env.REPORTS_DB, c.env.SEARCH_DB, { ...toFilters(query, this.getUserId(c)), withheld: !isSuperAdmin(this.getRoles(c)) });
+    logger.debug('[AiModeration] Queue listed', { tab: query.tab, total: result.total, searched: !!query.q });
+    return { success: true, result };
   }
 }
 
@@ -59,13 +94,17 @@ export class AiSignalGet extends AdminRoute {
 
   async handle(c: AppContext) {
     const { params } = await this.getValidatedData<typeof this.schema>();
-    const found = await getSignal(db(c), params.id);
+    const found = (await mayTouch(c, isSuperAdmin(this.getRoles(c)), params.id)) ? await getSignal(db(c), params.id) : null;
     if (!found) return c.json({ success: false, error: 'not_found' }, 404);
     let content = null;
     try {
       content = await getSubjectContent(
         { videos: c.env.videos as unknown as R2Like, community_posts: c.env.community_posts as unknown as R2Like | undefined },
-        found.signal
+        found.signal,
+        async (id) => {
+          const item = (await lookupMany(c.env as never, [{ type: 'live_chat', id }], []))?.items.get(itemKey('live_chat', id));
+          return item?.found ? item : null;
+        }
       );
     } catch (error) {
       logger.warn('[AiModeration] Subject content unavailable', { id: params.id, error });
@@ -87,7 +126,8 @@ export class AiSignalReview extends AdminRoute {
 
   async handle(c: AppContext) {
     const { params, body } = await this.getValidatedData<typeof this.schema>();
-    const result = await reviewSignal(db(c), params.id, body.verdict, this.getUserId(c), body.note);
+    if (!(await mayTouch(c, isSuperAdmin(this.getRoles(c)), params.id))) return apiError(c, 404, 'not_found');
+    const result = await reviewSignal(db(c), params.id, body.verdict, reviewerOf(this.getAuth(c)), body.note);
     if (!result) return c.json({ success: false, error: 'not_found' }, 404);
     logger.info('[AiModeration] Signal reviewed', { id: params.id, verdict: body.verdict, reviewerId: this.getUserId(c) });
     return { success: true, result };
@@ -97,7 +137,7 @@ export class AiSignalReview extends AdminRoute {
 export class AiSignalVisibility extends AdminRoute {
   schema = addAuthToSchema({
     tags: ['AI Moderation'],
-    summary: 'Hide or restore the subject (video comments; reversible)',
+    summary: 'Hide or restore the subject (video comments and live chat messages; reversible)',
     request: {
       params: z.object({ id: Str() }),
       body: { content: { 'application/json': { schema: z.object({ hidden: z.boolean(), reason: z.string().max(500).optional() }) } } },
@@ -107,7 +147,10 @@ export class AiSignalVisibility extends AdminRoute {
 
   async handle(c: AppContext) {
     const { params, body } = await this.getValidatedData<typeof this.schema>();
-    const result = await setCommentHidden(db(c), c.env.videos as unknown as R2Like, params.id, body.hidden, this.getUserId(c), body.reason);
+    if (!(await mayTouch(c, isSuperAdmin(this.getRoles(c)), params.id))) return apiError(c, 404, 'not_found');
+    const result = await setCommentHidden(db(c), c.env.videos as unknown as R2Like, params.id, body.hidden, reviewerOf(this.getAuth(c)), body.reason, undefined, (id, action) =>
+      callVideos(c.env as never, '/live-moderation', { method: 'POST', json: { entityType: 'live_chat', entityId: id, action }, actorId: this.getUserId(c) })
+    );
     if ('error' in result) {
       const status = result.error === 'not_found' || result.error === 'subject_missing' ? 404 : 400;
       return c.json({ success: false, error: result.error }, status);
@@ -121,7 +164,7 @@ export class AiConfigGet extends AdminRoute {
   schema = addAuthToSchema({ tags: ['AI Moderation'], summary: 'AI moderation config', responses: ok('Config') });
 
   async handle(c: AppContext) {
-    const config = await readConfig(db(c), (c.env as unknown as Record<string, string | undefined>).AI_MODERATION_DAILY_NEURON_CAP);
+    const config = await readConfig(db(c));
     return { success: true, result: { ...config, canEdit: this.isAdmin(c) } };
   }
 }
@@ -143,7 +186,8 @@ export class AiConfigUpdate extends AdminRoute {
           'application/json': {
             schema: z.object({
               enabled: z.boolean().optional(),
-              dailyNeuronCap: z.number().int().min(0).max(10_000_000).optional(),
+              dailyNeuronCap: z.number().int().min(AI_DAILY_NEURON_CAP_RANGE.min).max(AI_DAILY_NEURON_CAP_RANGE.max).optional(),
+              liveChatShare: z.number().min(0).max(1).optional(),
               extensionsEnabled: z.boolean().optional(),
               policies: z.record(z.string(), policySchema).optional(),
             }),
@@ -176,7 +220,7 @@ export class AiUsageGet extends AdminRoute {
   async handle(c: AppContext) {
     const { query } = await this.getValidatedData<typeof this.schema>();
     const usage = await readUsage(db(c), query.days ?? 30);
-    const config = await readConfig(db(c), (c.env as unknown as Record<string, string | undefined>).AI_MODERATION_DAILY_NEURON_CAP);
+    const config = await readConfig(db(c));
     return { success: true, result: { ...usage, dailyNeuronCap: config.dailyNeuronCap } };
   }
 }

@@ -1,12 +1,17 @@
+import { apiError } from '../../lib/api-error';
+import { DuplicateVideoBusy, withDuplicateVideoLeases } from '../../lib/duplicates/leases';
+import { canOnVideo } from "../../lib/channelAccess";
 import { AuthenticatedRoute, AppContext } from '../../base';
-import { Str, Bool } from 'chanfana';
+import { Str, Bool } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { ResponseError } from '../../lib/types';
-import R2Repository from '../../lib/r2Repo';
+import R2Repository, { rethrowBusy } from '../../lib/r2Repo';
+import { heldForPremiere } from '../../lib/live/premieres';
 import Queue, { MessageType } from '../../lib/queue';
 import type { VideoObject, ScheduledVideoMetadata, VideoScheduleResponse } from '@al-ummah/shared-types';
 import { logger } from '../../lib/logger';
+import { enforceCreatorTerms } from '../../middleware/upload-limits';
 
 const VideoScheduleResponseSchema = z.object({
   videoId: Str({ description: 'Video ID' }),
@@ -167,65 +172,55 @@ export class VideoScheduleCreate extends AuthenticatedRoute {
         );
       }
 
-      // Fetch video from R2
+      // Check and schedule on the fresh video with a conditional write
+      // (SCALABILITY-AUDIT AV-3): a concurrent edit, comment or view flush is
+      // re-read, and two schedule requests cannot both pass the checks.
+      type Refusal = { status: 403 | 404 | 409; error: string; code: string };
       const videoRepo = new R2Repository<VideoObject>(c.env.videos);
-      const video = await videoRepo.getObject(videoId);
+      // The owner, or a channel member allowed to schedule (lib/channelAccess.ts);
+      // the write below re-checks the video still has the owner checked here
+      const current = await videoRepo.getObject(videoId);
+      if (current) await heldForPremiere(c.env as never, { ...current, id: videoId });
+      const allowedOwner = current && (await canOnVideo(c.env as never, current, userId, 'video.schedule')) ? current.userId : null;
+      if (allowedOwner) {
+        const termsRefused = await enforceCreatorTerms(c, userId);
+        if (termsRefused) return termsRefused;
+      }
+      const mutate = () => videoRepo.updateObjectOrReject<Refusal>(videoId, (fresh) => {
+        // Check the caller may schedule this video
+        if (!allowedOwner || fresh.userId !== allowedOwner) {
+          return { reject: { status: 403, error: 'Forbidden - you do not own this video', code: 'SCH003' } };
+        }
+        // Check if video is already published
+        if (fresh.isPublic) {
+          return { reject: { status: 409, error: 'Cannot schedule a video that is already published', code: 'SCH005' } };
+        }
+        // Waiting for its premiere (wiki E17): cancel that first
+        if (fresh.premiereHold) {
+          return { reject: { status: 409, error: 'This video is waiting for its premiere. Cancel the premiere first.', code: 'premiere_scheduled' } };
+        }
+        // Check if video is already scheduled
+        if (fresh.scheduledPublishStatus === 'scheduled' || fresh.scheduledPublishStatus === 'publishing') {
+          return { reject: { status: 409, error: 'Video is already scheduled for publication. Cancel existing schedule first.', code: 'SCH004' } };
+        }
+        // Update video with scheduling information
+        fresh.scheduledPublishDate = scheduledDate.toISOString();
+        fresh.scheduledPublishTimezone = timezone;
+        fresh.scheduledPublishStatus = 'scheduled';
+        fresh.scheduledBy = userId;
+        fresh.scheduledAt = now.toISOString();
+        // Scheduled work is no longer a draft (docs/specs/CREATOR-STUDIO.md §4.4.1)
+        fresh.isDraft = false;
+        return true;
+      });
+      const { data: video, rejected } = await (c.env.SEARCH_DB ? withDuplicateVideoLeases(c.env.SEARCH_DB, [videoId], mutate) : mutate());
 
       if (!video) {
-        return c.json(
-          {
-            success: false,
-            error: 'Video not found',
-            code: 'SCH002',
-          },
-          404
-        );
+        return c.json({ success: false, error: 'Video not found', code: 'SCH002' }, 404);
       }
-
-      // Check if user owns the video
-      if (video.userId !== userId) {
-        return c.json(
-          {
-            success: false,
-            error: 'Forbidden - you do not own this video',
-            code: 'SCH003',
-          },
-          403
-        );
+      if (rejected) {
+        return c.json({ success: false, error: rejected.error, code: rejected.code }, rejected.status);
       }
-
-      // Check if video is already published
-      if (video.isPublic) {
-        return c.json(
-          {
-            success: false,
-            error: 'Cannot schedule a video that is already published',
-            code: 'SCH005',
-          },
-          409
-        );
-      }
-
-      // Check if video is already scheduled
-      if (video.scheduledPublishStatus === 'scheduled' || video.scheduledPublishStatus === 'publishing') {
-        return c.json(
-          {
-            success: false,
-            error: 'Video is already scheduled for publication. Cancel existing schedule first.',
-            code: 'SCH004',
-          },
-          409
-        );
-      }
-
-      // Update video with scheduling information
-      video.scheduledPublishDate = scheduledDate.toISOString();
-      video.scheduledPublishTimezone = timezone;
-      video.scheduledPublishStatus = 'scheduled';
-      video.scheduledBy = userId;
-      video.scheduledAt = now.toISOString();
-
-      await videoRepo.putObject(videoId, video);
 
       // Create scheduled metadata for scheduler worker
       const scheduledMetadata: ScheduledVideoMetadata = {
@@ -259,7 +254,7 @@ export class VideoScheduleCreate extends AuthenticatedRoute {
         },
       });
 
-      logger.info(`Scheduled video ${videoId} for ${scheduledDate.toISOString()}`);
+      logger.debug(`Scheduled video ${videoId} for ${scheduledDate.toISOString()}`);
 
       // Send queue message for video scheduling
       const queue = new Queue(c.env.queue);
@@ -286,6 +281,8 @@ export class VideoScheduleCreate extends AuthenticatedRoute {
         result: response,
       });
     } catch (error) {
+      if (error instanceof DuplicateVideoBusy) return apiError(c, 409, 'job_in_progress');
+      rethrowBusy(error);
       logger.error('Failed to schedule video:', error);
       return c.json(
         {
@@ -305,6 +302,7 @@ export class VideoScheduleCreate extends AuthenticatedRoute {
  */
 function formatLocalDate(date: Date, timezone: string): string {
   try {
+    // locale-format: machine (API field localScheduledDate, en-US in the video's zone; pages format scheduledAt themselves)
     return date.toLocaleString('en-US', { timeZone: timezone });
   } catch {
     return date.toISOString();

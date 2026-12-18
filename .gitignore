@@ -74,3 +74,13 @@ bmad/
 *.backup
 logs/
 release-result.json
+
+# Local backups written by data migrations (scripts/migrations)
+.migration-backups/
+wrangler.local-stack.json
+/.local-stack/
+# Generated on demand (scripts/e2e/placement-doc.ts), never committed
+docs/testing/E2E-PLACEMENT.md
+
+# Private Cloudflare migration snapshots and checkpoints
+.cf-move/

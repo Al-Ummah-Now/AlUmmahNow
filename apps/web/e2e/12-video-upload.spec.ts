@@ -1,3 +1,4 @@
+import * as path from 'path';
 import { test, expect, helpers } from './fixtures';
 import { AUTH_STATE, ANONYMOUS_STATE } from './test-utils/auth-state';
 import {
@@ -11,6 +12,7 @@ import {
   trackUploads,
   uploadUi,
 } from './test-utils/upload';
+import { API_URL, BUNNY_BACKLOG, BUNNY_WAIT_MS, getVideo, skipSlowEncode, userApi } from './test-utils/e2e-videos';
 
 /**
  * Video Upload Flow E2E Tests
@@ -47,19 +49,83 @@ test.describe('Video Upload Flow', () => {
       titleEn: 'Test Islamic Lecture',
       titleAr: 'محاضرة إسلامية تجريبية',
       descriptionEn: 'A test video about Islamic teachings',
-      descriptionAr: 'فيديو تجريبي عن التعاليم الإسلامية',
+      descriptionAr: 'مرئي تجريبي عن التعاليم الإسلامية',
       isPublic: true,
     });
 
     await expectUploadSuccess(page, 'Test Islamic Lecture');
     const ui = uploadUi(page);
-    await expect(ui.viewVideo).toBeVisible();
+    // Upload done, processing on the server: no watch link yet
+    await expect(ui.processingMessage).toContainText("We’re processing your video");
     await expect(ui.uploadAnother).toBeVisible();
     expect(tracker.videoIds.size).toBe(1);
 
     // "Upload Another" returns to an empty drop zone
     await ui.uploadAnother.click();
     await expect(ui.dropzone).toBeVisible();
+  });
+
+  test('says the video is processing after the upload, then Ready, and notifies the uploader', async ({ page, request }) => {
+    // Waits for Bunny to encode a real (tiny) video, capped (BUNNY_WAIT_MS, #929)
+    test.setTimeout(BUNNY_WAIT_MS + 3 * 60_000);
+    const title = `Processing notice E2E ${Date.now().toString(36)}`;
+    await gotoUpload(page, 'en');
+    await helpers.uploadTestVideo(page, {
+      videoPath: path.join(__dirname, 'test-fixtures', 'e2e-sample.mp4'),
+      titleEn: title,
+      isPublic: false,
+    });
+
+    const ui = uploadUi(page);
+    await expectUploadSuccess(page, title);
+    await expect(page.getByTestId('upload-success-heading')).toHaveText('Upload complete');
+    await expect(ui.processingMessage).toHaveText(
+      "We’re processing your video. It will be available once processing finishes, and we’ll notify you when it’s ready.",
+    );
+    await expect(ui.processingStatus).toHaveAttribute('aria-live', 'polite');
+    await expect(page.getByText(/leave this page/i)).toHaveCount(0);
+    const videoId = (await ui.success.getAttribute('data-video-id')) ?? '';
+    expect(videoId).not.toBe('');
+
+    // Processing finishes on the server (check loop); the card follows it
+    // A slow Bunny encode skips (#929); a card that never follows a finished encode still fails
+    const phase = await expect(ui.success).toHaveAttribute('data-phase', 'ready', { timeout: BUNNY_WAIT_MS }).then(() => 'ready', () => 'timeout');
+    if (phase === 'timeout') {
+      const uploadStatus = (await getVideo(userApi('single'), videoId).catch(() => null))?.uploadStatus;
+      if (uploadStatus !== 'ready' && uploadStatus !== 'failed') skipSlowEncode(`upload "${title}" still ${uploadStatus ?? 'processing'} after ${BUNNY_WAIT_MS / 1000} s`);
+      await expect(ui.success, `not ready after ${BUNNY_WAIT_MS / 1000} s: ${BUNNY_BACKLOG}?`).toHaveAttribute('data-phase', 'ready', { timeout: 1 });
+    }
+    await expect(ui.processingStatus).toHaveText(`“${title}” is ready to watch`);
+    await expect(ui.viewVideo).toHaveAttribute('href', `/en/video/${videoId}`);
+
+    // The server stored the uploader's notification (works with the tab closed).
+    // The processor stores it from a queue batch (up to 30 s), and the inbox
+    // loads its list once: wait for the stored row, then open the inbox.
+    const single = userApi('single');
+    const auth = { Authorization: `Bearer ${single.token}` };
+    let notificationId: string | undefined;
+    try {
+      await expect
+        .poll(
+          async () => {
+            const res = await request.get(`${API_URL}/api/notifications?limit=50`, { headers: auth });
+            if (!res.ok()) return undefined;
+            const body = (await res.json()) as { result: { items: Array<{ id: string; notificationKey: string; entityId?: string }> } };
+            notificationId = body.result.items.find((n) => n.notificationKey === 'uploadReady' && n.entityId === videoId)?.id;
+            return notificationId;
+          },
+          { message: `uploadReady notification for ${videoId}`, timeout: 90_000, intervals: [3_000] },
+        )
+        .toBeTruthy();
+
+      await page.goto('/en/notifications');
+      const item = page.getByTestId('notification-item').filter({ hasText: `Your video “${title}” is ready to watch` });
+      await expect(item).toHaveCount(1);
+      await expect(item.getByRole('link')).toHaveAttribute('href', `/en/video/${videoId}`);
+    } finally {
+      // The notification is this test's own data too
+      if (notificationId) await request.delete(`${API_URL}/api/notifications/${notificationId}`, { headers: auth });
+    }
   });
 
   test('should show upload progress tracking', async ({ page }) => {
@@ -106,7 +172,7 @@ test.describe('Video Upload Flow', () => {
 
     await selectVideo(page, await helpers.createTestVideo('large-video.mp4', 16));
 
-    await expect(ui.details).toContainText('3.00 GB');
+    await expect(ui.details).toContainText('3 GB');
     await expect(ui.pageError).toBeHidden();
     await expect(ui.submit).toBeEnabled();
   });
@@ -162,7 +228,7 @@ test.describe('Video Upload Flow', () => {
     await ui.langTabAr.click();
     await expect(ui.langTabAr).toHaveAttribute('aria-selected', 'true');
     await expect(ui.titleAr).toHaveAttribute('dir', 'rtl');
-    await ui.titleAr.fill('فيديو تجريبي');
+    await ui.titleAr.fill('مرئي تجريبي');
 
     // English title is required
     await ui.langTabEn.click();
@@ -236,8 +302,15 @@ test.describe('Video Upload - Mobile', () => {
     await gotoUpload(page, 'en');
     const ui = uploadUi(page);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-    // Mode toggle buttons keep an accessible name when their label is hidden
-    await expect(page.getByTestId('upload-mode-single')).toHaveAccessibleName(/.+/);
+    // Mode tabs keep their visible labels on phones and meet the 44px target size
+    for (const [id, name] of [['upload-mode-single', 'Single video'], ['upload-mode-batch', 'Batch upload']] as const) {
+      const tab = page.getByTestId(id);
+      await expect(tab).toHaveAccessibleName(name);
+      await expect(tab.getByText(name)).toBeVisible();
+      const box = await tab.boundingBox();
+      expect(box!.height).toBeGreaterThanOrEqual(44);
+      expect(box!.width).toBeGreaterThanOrEqual(44);
+    }
 
     await selectVideo(page, await helpers.createTestVideo('mobile-test.mp4', 16));
     await ui.titleEn.fill('Mobile Upload Test');
@@ -300,22 +373,23 @@ test.describe('Video Upload - Error Handling', () => {
     });
   });
 
-  test.describe('without a channel', () => {
+  test.describe('without a creator tier', () => {
     test.use({ storageState: AUTH_STATE.none });
 
-    test('should explain that a channel is required', async ({ page }) => {
+    test('the upload page is not found without a tier (hidden when off)', async ({ page }) => {
       await page.goto('/en/upload');
       const ui = uploadUi(page);
-      await expect(ui.channelRequired).toBeVisible();
-      await expect(page.getByTestId('upload-create-channel')).toBeVisible();
+      await expect(ui.notFound).toBeVisible();
+      await expect(page.getByText(/by invitation/i)).toHaveCount(0);
       await expect(ui.dropzone).toHaveCount(0);
+      await expect(page.getByTestId('header-upload')).toHaveCount(0);
+      await expect(page.getByTestId('tab-upload')).toHaveCount(0);
     });
 
-    test('should explain that a channel is required in Arabic', async ({ page }) => {
+    test('the upload page is not found without a tier in Arabic', async ({ page }) => {
       await page.goto('/ar/upload');
-      const ui = uploadUi(page);
-      await expect(ui.channelRequired).toBeVisible();
-      await expect(ui.channelRequired.getByRole('heading')).toHaveText(ARABIC);
+      await expect(uploadUi(page).notFound).toBeVisible();
+      await expect(page.getByText(/بدعوة/)).toHaveCount(0);
     });
   });
 });
@@ -356,7 +430,17 @@ test.describe('Video Upload - Accessibility', () => {
     await expect(ui.descriptionEn).toHaveAccessibleName(/.+/);
     await expect(ui.close).toHaveAccessibleName(/.+/);
     await expect(ui.submit).toHaveAccessibleName(/.+/);
-    await expect(page.getByRole('tablist').getByRole('tab')).toHaveCount(2);
+    // Two tab lists: the title language (EN / AR) and the page's single / batch mode
+    const languageTabs = page.getByRole('tablist').filter({ has: ui.langTabEn });
+    await expect(languageTabs).toHaveAccessibleName(/.+/);
+    await expect(languageTabs.getByRole('tab')).toHaveCount(2);
+    const modeTabs = page.getByTestId('upload-mode-tabs');
+    await expect(modeTabs).toHaveAttribute('role', 'tablist');
+    await expect(modeTabs).toHaveAccessibleName(/.+/);
+    await expect(modeTabs.getByRole('tab')).toHaveCount(2);
+    for (const tab of await modeTabs.getByRole('tab').all()) await expect(tab).toHaveAccessibleName(/.+/);
+    await expect(modeTabs.getByRole('tab', { selected: true })).toHaveAttribute('aria-controls', /.+/);
+    await expect(page.getByRole('tablist')).toHaveCount(2);
     await expect(ui.isPublic).toHaveAccessibleName(/.+/);
   });
 });

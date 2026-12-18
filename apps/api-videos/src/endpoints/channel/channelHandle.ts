@@ -7,25 +7,30 @@
  * - POST /internal/channels/backfill-handles          (X-API-Key) default handles for old channels
  */
 
-import { Bool, Num, Str } from "chanfana";
+import { IndexUnavailableError } from '../../lib/search/index-unavailable';
+import { Bool, Num, Str } from "../../lib/chanfana-params";
 import { z } from "zod";
 import { Channel as BusinessChannel, ResponseError } from "../../lib/types";
 import { PublicChannelView } from "../../lib/model/view";
-import { toPublicChannel } from "../../lib/public-views";
+import { toPublicChannels } from "../../lib/public-views";
+import { attachDesignSummary } from "../../lib/channel-design/service";
 import R2Repository from "../../lib/r2Repo";
 import { OptionalAuthRoute, PublicRoute, AppContext } from "../../base";
 import { logger } from "../../lib/logger";
 import {
 	canClaimOfficialHandles,
 	checkHandleAvailability,
-	handleKey,
+	claimHandle,
 	claimDefaultHandle,
 	defaultHandleCandidates,
 	normalizeHandleInput,
 	readHandleEntry,
+	releaseHandle,
 	resolveHandle,
+	resolveHandleHistory,
 } from "../../lib/channelHandles";
 import { buildChannelAbout, computeChannelTotals, isChannelVisibleTo } from "../../lib/channelAbout";
+import { subscriberCounts } from "../../lib/subscription-store";
 import { channelTotalsFromIndex, scheduleOwnershipHeal, waitUntilOf } from "../../lib/search/ownership";
 
 type ChannelType = z.infer<typeof BusinessChannel>;
@@ -73,6 +78,7 @@ export class ChannelByHandleFetch extends OptionalAuthRoute {
 	schema = {
 		tags: ["Channels"],
 		summary: "Get a channel by its @handle",
+		description: "Also answers for a handle the channel used before (handle history): the channel comes back with its current `handle`, which differs from the one asked for, so the caller can redirect.",
 		request: {
 			params: z.object({ handle: Str({ description: "Handle, with or without a leading @ (case-insensitive)" }) }),
 		},
@@ -88,13 +94,23 @@ export class ChannelByHandleFetch extends OptionalAuthRoute {
 		const userId = this.getUserId(c);
 
 		const channelId = await resolveHandle(c.env.channel_tabs, handle);
-		const channel = channelId ? await loadVisibleChannel(c, channelId, userId) : null;
+		let channel = channelId ? await loadVisibleChannel(c, channelId, userId) : null;
 		// The index entry must still match the channel (it may have changed handle meanwhile)
-		if (!channel || (channel.handle || '').toLowerCase() !== handle.toLowerCase()) {
+		if (channel && (channel.handle || '').toLowerCase() !== handle.toLowerCase()) channel = null;
+		if (!channel && !channelId) {
+			// An old handle (handle history): the channel is returned with its current `handle`, and the
+			// page 301s to it
+			const previousOwner = await resolveHandleHistory(c.env.channel_tabs, handle);
+			const moved = previousOwner ? await loadVisibleChannel(c, previousOwner, userId) : null;
+			if (moved?.handle && moved.handle.toLowerCase() !== handle.toLowerCase()) channel = moved;
+		}
+		if (!channel) {
 			logger.debug('[ChannelByHandle] Not found', { handle, channelId });
 			return c.json({ success: false, error: "Object not found" }, 404);
 		}
-		return toPublicChannel(channel);
+		const [view] = await toPublicChannels(c.env.NOTIFICATIONS_DB, [channel], c.env as never);
+		// Channel design (wiki AUN-CHANNEL-DESIGN §12): /channels/:id redirects here, so this read carries it too
+		return attachDesignSummary(c.env as never, channel as never, view);
 	}
 }
 
@@ -117,7 +133,7 @@ export class ChannelAbout extends OptionalAuthRoute {
 								channelId: Str(),
 								handle: Str().nullable(),
 								description: Str(),
-								descriptionLocalized: z.record(z.string()),
+								descriptionLocalized: z.record(z.string(), z.string()),
 								links: z.array(z.object({ title: Str(), url: Str() })),
 								contactEmail: Str().nullable(),
 								location: Str().nullable(),
@@ -142,16 +158,18 @@ export class ChannelAbout extends OptionalAuthRoute {
 		if (!channel) {
 			return c.json({ success: false, error: "Object not found" }, 404);
 		}
-		// Ownership index: one aggregate query. Until the index is complete,
-		// scan the videos bucket as before and rebuild the index in the background.
-		let totals = await channelTotalsFromIndex(c.env as never, id);
+		// Use indexed totals when bound and keep a partial result while repair runs.
+		const [indexedTotals, subCounts] = await Promise.all([
+			channelTotalsFromIndex(c.env as never, id),
+			subscriberCounts(c.env.NOTIFICATIONS_DB, [{ ...channel, id }]),
+		]);
+		let totals = indexedTotals;
+		if (!totals && (c.env as { SEARCH_DB?: unknown }).SEARCH_DB) throw new IndexUnavailableError();
 		const source = totals ? "index" : "scan";
-		if (!totals) {
-			totals = await computeChannelTotals(c.env.videos, id);
-			scheduleOwnershipHeal(c.env as never, waitUntilOf(c as never), "video");
-		}
+		if (totals?.partial) scheduleOwnershipHeal(c.env as never, waitUntilOf(c as never), "video");
+		totals ??= await computeChannelTotals(c.env.videos, id);
 		logger.debug('[ChannelAbout] Totals', { channelId: id, source, ...totals });
-		return { success: true, result: buildChannelAbout(channel, totals) };
+		return { success: true, result: buildChannelAbout(channel, totals, subCounts.get(id)) };
 	}
 }
 
@@ -215,13 +233,10 @@ export class ChannelHandlesBackfill extends PublicRoute {
 				// Make sure the index points at this channel (repairs a lost index write)
 				const entry = await readHandleEntry(c.env.channel_tabs, channel.handle);
 				if (!entry && !dryRun) {
-					const restored = await checkHandleAvailability(c.env.channel_tabs, channel.handle, channel.id);
-					if (restored.available) {
-						await c.env.channel_tabs.put(handleKey(channel.handle), JSON.stringify({
-							handle: channel.handle, channelId: channel.id, userId: channel.userId, dateClaimed: new Date().toISOString(),
-						}), { httpMetadata: { contentType: 'application/json' } });
-						repaired++;
-					}
+					// Create-only claim (SCALABILITY-AUDIT AV-13): never overwrites a
+					// handle another channel claimed meanwhile
+					const restored = await claimHandle(c.env.channel_tabs, channel.handle, channel);
+					if (restored.ok) repaired++;
 				}
 				skipped++;
 				continue;
@@ -244,7 +259,18 @@ export class ChannelHandlesBackfill extends PublicRoute {
 					failed.push(channel.id);
 					continue;
 				}
-				await repo.putObject(object.key, { ...channel, handle });
+				// Conditional write on the fresh channel (SCALABILITY-AUDIT AV-5); an owner
+				// who set a handle meanwhile keeps theirs and the claimed one is freed
+				const stored = await repo.updateObject(object.key, (fresh) => {
+					if (fresh.handle) return false;
+					fresh.handle = handle;
+					return true;
+				});
+				if (stored?.handle !== handle) {
+					await releaseHandle(c.env.channel_tabs, handle, channel.id);
+					skipped++;
+					continue;
+				}
 				assigned.push({ channelId: channel.id, handle });
 			} catch (error) {
 				logger.error('[HandlesBackfill] Failed', { channelId: channel.id, error: error instanceof Error ? error.message : String(error) });
@@ -253,7 +279,7 @@ export class ChannelHandlesBackfill extends PublicRoute {
 		}
 
 		const nextCursor = page.truncated ? page.cursor : null;
-		logger.info('[HandlesBackfill] Page done', { scanned: page.objects.length, assigned: assigned.length, repaired, skipped, failed: failed.length, nextCursor, dryRun });
+		logger.debug('[HandlesBackfill] Page done', { scanned: page.objects.length, assigned: assigned.length, repaired, skipped, failed: failed.length, nextCursor, dryRun });
 		return { success: true, result: { scanned: page.objects.length, assigned, repaired, skipped, failed, nextCursor, dryRun } };
 	}
 }

@@ -3,10 +3,12 @@
  * Manually update chapters for a video (requires authentication and ownership)
  */
 
+import { canOnVideo } from "../../lib/channelAccess";
 import { AuthenticatedRoute, AppContext } from '../../base';
-import { Str } from 'chanfana';
+import { Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
-import R2Repository from '../../lib/r2Repo';
+import R2Repository, { rethrowBusy } from '../../lib/r2Repo';
+import { patchVideo } from '../../lib/videoWrites';
 import { validateChapters } from '../../lib/chapters/parser';
 import { VideoChapterSchema, VideoChapterDataSchema } from '@al-ummah/shared-types';
 import { ResponseError } from '../../lib/types';
@@ -106,7 +108,7 @@ export class VideoChaptersUpdate extends AuthenticatedRoute {
       // Fetch video and check ownership
       const video = await videoRepo.getObject(videoId);
       if (!video) {
-        logger.warn('Video not found for chapter update', { videoId });
+        logger.debug('Video not found for chapter update', { videoId });
         return c.json(
           {
             success: false,
@@ -116,7 +118,7 @@ export class VideoChaptersUpdate extends AuthenticatedRoute {
         );
       }
 
-      if (video.userId !== userId) {
+      if (!(await canOnVideo(c.env as never, video, userId, 'video.edit'))) {
         logger.warn('User not authorized to edit video chapters', {
           videoId,
           userId,
@@ -134,7 +136,7 @@ export class VideoChaptersUpdate extends AuthenticatedRoute {
       // Validate chapters
       const validation = validateChapters(chapters, video.duration || 0);
       if (!validation.valid) {
-        logger.warn('Invalid chapters provided', {
+        logger.debug('Invalid chapters provided', {
           videoId,
           errors: validation.errors,
         });
@@ -156,13 +158,16 @@ export class VideoChaptersUpdate extends AuthenticatedRoute {
         version: 1,
       };
 
-      await videoRepo.putObject(videoId, {
-        ...video,
-        chapters: chapterData,
-        hasChapters: true,
-      });
+      // Conditional write on the fresh video (SCALABILITY-AUDIT AV-3)
+      const saved = await patchVideo(videoRepo, videoId, { chapters: chapterData, hasChapters: true }, { ownerId: video.userId });
+      if (saved.status === 'missing') {
+        return c.json({ success: false, error: 'Video not found' }, 404);
+      }
+      if (saved.status === 'forbidden') {
+        return c.json({ success: false, error: 'Not authorized to edit this video' }, 403);
+      }
 
-      logger.info('Chapters manually updated', {
+      logger.debug('Chapters manually updated', {
         videoId,
         userId,
         chapterCount: chapters.length,
@@ -184,6 +189,7 @@ export class VideoChaptersUpdate extends AuthenticatedRoute {
         chapters: chapterData,
       });
     } catch (error) {
+      rethrowBusy(error);
       logger.error('Error updating chapters', {
         error: error instanceof Error ? error.message : String(error),
         stack: error instanceof Error ? error.stack : undefined,

@@ -1,0 +1,110 @@
+/* Fawanees on the videos site (owner-approved round 4, 2026-11-13): every control and text block
+   sits on a solid surface, so nothing ever shows through it, and the lantern street (the shared
+   module, packages/fanous-tokens/street) gets room for whole garlands between rows and sections.
+   Fawanees only; the other themes are unchanged. */
+
+/* Controls that were see-through ink (7–9% text colour): opaque, with a hairline */
+html[data-theme='fawanees']:not(.dark) .watch-actions { --wa-bg: var(--fanous-color-background); --wa-bg-hover: var(--fanous-color-hero-start); }
+html[data-theme='fawanees'].dark .watch-actions { --wa-bg: var(--fanous-color-surface-raised); --wa-bg-hover: var(--fanous-color-hero-start); }
+html[data-theme='fawanees'] .watch-actions :is(a, button) { box-shadow: 0 0 0 1px var(--fanous-color-divider), 0 1px 2px color-mix(in srgb, var(--fanous-color-text-primary) 10%, transparent); }
+html[data-theme='fawanees']:not(.dark) .watch-desc { background: var(--fanous-color-hero-start); box-shadow: inset 0 0 0 1px var(--fanous-color-divider); }
+html[data-theme='fawanees'].dark .watch-desc { background: var(--fanous-color-surface-raised); }
+html[data-theme='fawanees']:not(.dark) .tsf-trigger { background: var(--fanous-color-background) !important; box-shadow: 0 0 0 1px var(--fanous-color-divider), 0 1px 2px color-mix(in srgb, var(--fanous-color-text-primary) 10%, transparent); }
+html[data-theme='fawanees'].dark .tsf-trigger { background: var(--fanous-color-surface-raised) !important; }
+html[data-theme='fawanees'] .upload-mode-panel button[aria-pressed=false] { background: var(--fanous-color-surface-raised) !important; }
+
+/* Text blocks that sat on the page become cards: the watch block (player, title, channel,
+   actions, details), the comments and the related videos */
+html[data-theme='fawanees'] div:has(> #video-player),
+html[data-theme='fawanees'] .watch-skeleton,
+html[data-theme='fawanees'] #comments,
+html[data-theme='fawanees'] .related-videos {
+  background: var(--fanous-color-surface) !important;
+  border-radius: var(--r-xl);
+  box-shadow: var(--m-card-edge);
+  margin-block-end: 26px;
+}
+html[data-theme='fawanees'].dark div:has(> #video-player),
+html[data-theme='fawanees'].dark .watch-skeleton,
+html[data-theme='fawanees'].dark #comments,
+html[data-theme='fawanees'].dark .related-videos { box-shadow: 0 0 0 1px color-mix(in srgb, var(--fanous-color-primary-sheen) 12%, transparent), 0 18px 40px -20px color-mix(in srgb, var(--fanous-brand-night) 85%, transparent); }
+/* The loading skeleton is the same card, so nothing moves when the video arrives. No overflow
+   clipping: the player keeps its own rounded frame (a rounded clip around the video would cut the
+   player's corners and put it on its own compositing layer) */
+html[data-theme='fawanees'] div:has(> #video-player),
+html[data-theme='fawanees'] .watch-skeleton { padding-block-end: 14px; }
+html[data-theme='fawanees'] #video-player .watch-details { padding-inline: 14px; }
+html[data-theme='fawanees'] div:has(> #video-player) > .watch-actions { padding-inline: 14px; box-sizing: border-box; }
+html[data-theme='fawanees'] div:has(> #video-player) > :is(.watch-desc, .watch-sources, .watch-download-error) { width: calc(100% - 28px); }
+html[data-theme='fawanees'] #comments { padding-block: 16px; }
+/* Inner padding on both sides (logical, so English and Arabic alike): the heading and each row's
+   hover band sit inside the card, never on its edge (AUDIT-2 2026-11-21). The heading lines up with
+   the thumbnails: card 8px + the row's own 6px */
+html[data-theme='fawanees'] .related-videos { padding-block: 12px; padding-inline: 8px; }
+html[data-theme='fawanees'] .related-videos > h2 { padding-inline: 6px; }
+/* Stacked under the player (and in theatre) the rows have no padding of their own */
+@media (max-width: 1023px) { html[data-theme='fawanees'] .related-videos > h2 { padding-inline: 0; } }
+html[data-theme='fawanees'] [data-theatre] .related-videos > h2 { padding-inline: 0; }
+
+
+/* The home page's rail-style headings and playlist-style cards (theme/home-rails.css,
+   theme/playlist-card.css): the "See all" pill, each card and its count badge are the same colours as
+   everywhere else, but solid, blended over the page here instead of letting the street through */
+html[data-theme='fawanees'] .hr-all { background: color-mix(in srgb, var(--fanous-color-primary) 9%, var(--fanous-color-background)); }
+@media (hover: hover) { html[data-theme='fawanees'] .hr-all:hover { background: color-mix(in srgb, var(--fanous-color-primary) 16%, var(--fanous-color-background)); } }
+html[data-theme='fawanees']:not(.dark) .plc-link.video-card { background: color-mix(in srgb, white 80%, var(--fanous-color-background)) !important; }
+html[data-theme='fawanees'].dark .plc-link.video-card { background: color-mix(in srgb, var(--aun-glass-base-dark) 85%, var(--fanous-color-background)) !important; }
+html[data-theme='fawanees'] .plc-badge { background: var(--fanous-color-background); }
+
+/* The history pages (theme/history.css) and Watch later / Liked (theme/library-list.css): every card, the
+   day-grouped list, its side column and the playlist panel and list sit on solid surfaces blended over
+   the page, so the street never shows through them (owner, 2026-11-22) */
+html[data-theme='fawanees']:not(.dark) :is(.hx-link.video-card, .hx-days, .hx-side, .lbl-list, .lbl-panel, .hx-toast, .hx-remove) { background: color-mix(in srgb, white 80%, var(--fanous-color-background)) !important; }
+html[data-theme='fawanees'].dark :is(.hx-link.video-card, .hx-days, .hx-side, .lbl-list, .lbl-panel, .hx-toast, .hx-remove) { background: color-mix(in srgb, var(--aun-glass-base-dark) 85%, var(--fanous-color-background)) !important; }
+html[data-theme='fawanees'] .lbl-panel { background-image: linear-gradient(180deg, color-mix(in srgb, var(--fanous-color-primary) 18%, transparent), transparent 70%) !important; }
+html[data-theme='fawanees'] :is(.hx-days, .hx-side, .lbl-list) { padding: 12px; border-radius: var(--r-xl, 20px); box-shadow: 0 0 0 1px color-mix(in srgb, var(--fanous-color-primary-sheen) 12%, transparent); }
+html[data-theme='fawanees'] :is(.hx-head, .hx-main-head, .hx-results) { padding: 10px 14px; border-radius: var(--r-lg, 14px); background: var(--fanous-color-background); }
+html[data-theme='fawanees'] :is(.lbl-btn-secondary, .lbl-more, .hx-notice) { background: var(--fanous-color-background); }
+
+/* Every glass surface (cards `.c` and the system card rule, the error card, panels) is the same colour,
+   but solid: blended over the page here instead of letting the street through (owner, 2026-11-22: the
+   street never shows through a card; the same colours as the history and Watch later cards, #1723).
+   Lite and panel keep their own strengths (80/92% light, 85/94% dark), solid. The glass tokens are set in aun-surfaces.css by mode with selectors up to (0,4,0), hence !important. */
+html[data-theme='fawanees']:not(.dark) {
+  --aun-glass-surface: color-mix(in srgb, white 80%, var(--fanous-color-background)) !important;
+  --aun-glass-lite-surface: color-mix(in srgb, white 80%, var(--fanous-color-background)) !important;
+  --aun-glass-panel-surface: color-mix(in srgb, white 92%, var(--fanous-color-background)) !important;
+}
+html[data-theme='fawanees'].dark {
+  --aun-glass-surface: color-mix(in srgb, var(--aun-glass-base-dark) 85%, var(--fanous-color-background)) !important;
+  --aun-glass-lite-surface: color-mix(in srgb, var(--aun-glass-base-dark) 85%, var(--fanous-color-background)) !important;
+  --aun-glass-panel-surface: color-mix(in srgb, var(--aun-glass-base-dark) 94%, var(--fanous-color-background)) !important;
+}
+
+/* Studio's video editor (components/videoEdit): the form panel and the cards inside it (published caption
+   tracks, caption drafts) sit on solid surfaces blended over the page, so the street never shows through
+   them (owner, 2026-11-22). Cards are a step lighter than the panel so they still read as cards. The
+   attribute selectors outrank system.css's glass rule for rounded white or card boxes. */
+html[data-theme='fawanees']:not(.dark) div.video-edit-form[data-testid][class*='rounded'][class*='shadow'] { background: color-mix(in srgb, white 80%, var(--fanous-color-background)) !important; backdrop-filter: none !important; }
+html[data-theme='fawanees']:not(.dark) .video-edit-form :is([data-slot='card'], [class*='bg-card'][class*='rounded'][class*='border']):not(button):not(a) { background: color-mix(in srgb, white 92%, var(--fanous-color-background)) !important; backdrop-filter: none !important; }
+html[data-theme='fawanees'].dark div.video-edit-form[data-testid][class*='rounded'][class*='shadow'] { background: color-mix(in srgb, var(--aun-glass-base-dark) 85%, var(--fanous-color-background)) !important; backdrop-filter: none !important; }
+html[data-theme='fawanees'].dark .video-edit-form :is([data-slot='card'], [class*='bg-card'][class*='rounded'][class*='border']):not(button):not(a) { background: color-mix(in srgb, var(--aun-glass-base-dark) 94%, var(--fanous-color-background)) !important; backdrop-filter: none !important; }
+/* Community post cards are solid on the street: the card's colour blended over the page, never the street
+   showing through (owner, 2026-11-22: the street never shows through a card), the same fill as the shared
+   card surface. Higher than the system rule's `.aun-row-glass` (both !important). */
+html[data-theme='fawanees']:not(.dark) article[data-post-id].aun-row-glass {
+  background: color-mix(in srgb, white 80%, var(--fanous-color-background)) !important;
+}
+html[data-theme='fawanees'].dark article[data-post-id].aun-row-glass {
+  background: color-mix(in srgb, var(--aun-glass-base-dark) 85%, var(--fanous-color-background)) !important;
+}
+
+/* Studio's work area stays plain (docs/design/FAWANEES-STREET.md, "Where it does not draw"): a work
+   tool's fields and help lines never have a lantern or string behind them. The rail keeps its own
+   surface; the frame paints the page colour over the street. The page's own space below the frame
+   (room for the phone tab bar) is painted too, by a solid shadow pushed down half a screen, so the
+   end of a Studio page has no lantern peeking above the tab bar */
+html.fanous-street .studio-frame {
+  background: var(--fanous-color-background);
+  box-shadow: 0 50vh 0 0 var(--fanous-color-background);
+}

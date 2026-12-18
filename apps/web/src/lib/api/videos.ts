@@ -1,8 +1,11 @@
 'use server';
 
+import { audioTracksOf } from '@/lib/video/audio-tracks';
 import { VideoObject, VideoInfo } from "@/interfaces";
+import { parseLimitRefusal, type LimitRefusal } from '@/lib/studio/limits';
 import { loadRelated, readLastGoodShelf, RELATED_LIMIT, saveLastGoodShelf, toVideoInfo } from "@/lib/video/related";
 import { PlayerOptions } from "@/components/VideoPagePlayer/interface";
+import { playbackSourcesOf } from "@/lib/video/delivery";
 import {
   ApiResponse,
   PaginationResponse,
@@ -12,13 +15,14 @@ import {
   CommentCreateRequest,
   CommentUpdateRequest,
   SearchFilters,
-  SearchSuggestion,
   RecommendationRequest
 } from "./types";
-import type { BatchUploadInitiateResponse } from "@al-ummah/shared-types";
-import { apiRequestServer, buildApiUrl } from "./api-client";
+import { isShort, type BatchUploadInitiateResponse } from "@al-ummah/shared-types";
+import { apiRequestServer, apiRequestServerResult, buildApiUrl } from "./api-client";
+import { apiSegment } from "@/lib/security/safe-input";
 import { getServerAuthContext } from "./server-auth";
 import { logger } from '@/lib/logger-server';
+import { guestBlockHeaders, viewerBlockHeaders } from '@/lib/viewer-blocks/server';
 
 /**
  * List Videos
@@ -28,6 +32,10 @@ export async function listVideos(
   params?: ListQueryParams & {
     sortBy?: 'date' | 'views' | 'likes' | 'relevance';
     sortOrder?: 'asc' | 'desc';
+    /** Only Shorts (`short`) or everything but Shorts (`video`) */
+    format?: 'video' | 'short';
+    /** Title contains this text (a page can come back short with a cursor: keep following it) */
+    q?: string;
   },
   headers?: ApiHeaders
 ): Promise<PaginationResponse<VideoObject> | null> {
@@ -35,6 +43,8 @@ export async function listVideos(
   if (params?.limit) queryParams.append('limit', params.limit.toString());
   if (params?.cursor) queryParams.append('cursor', params.cursor);
   if (params?.channelId) queryParams.append('channelId', params.channelId);
+  if (params?.format) queryParams.append('format', params.format);
+  if (params?.q?.trim()) queryParams.append('q', params.q.trim());
   if (params?.sortBy) queryParams.append('sortBy', params.sortBy);
   if (params?.sortOrder) queryParams.append('sortOrder', params.sortOrder);
 
@@ -54,16 +64,23 @@ export async function listVideos(
  */
 export async function getVideoById(
   id: string,
-  headers?: ApiHeaders
+  headers?: ApiHeaders,
+  /** edit: return the stored settings and the current thumbnail for the editor */
+  purpose?: 'edit'
 ): Promise<VideoObject | null> {
-  return apiRequestServer<VideoObject>({
-    method: 'GET',
-    url: buildApiUrl(`/api/videos/${id}`),
-    functionName: 'getVideoById'
-  }, async () => ({
-    channelId: headers?.channelId || '',
-    accessToken: (await getServerAuthContext())?.accessToken || '',
-  }), false);
+  try {
+    return await apiRequestServer<VideoObject>({
+      method: 'GET',
+      url: buildApiUrl(`/api/videos/${apiSegment(id)}${purpose === 'edit' ? '?for=edit' : ''}`),
+      functionName: 'getVideoById',
+      expectedStatuses: [404],
+    }, async () => ({
+      channelId: headers?.channelId || '',
+      accessToken: (await getServerAuthContext())?.accessToken || '',
+    }), false);
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -75,7 +92,7 @@ export async function createVideo(
   headers: Required<Pick<ApiHeaders, 'channelId'>>
 ): Promise<ApiResponse<{ video: VideoObject }> | null> {
   try {
-    logger.info('[createVideo] Creating video', { data });
+    logger.debug('[createVideo] Creating video', { data });
 
     return apiRequestServer<ApiResponse<{ video: VideoObject }>>(
       {
@@ -102,16 +119,16 @@ export async function createVideo(
  */
 export async function updateVideo(
   videoId: string,
-  data: Omit<Partial<VideoCreateRequest>, 'category'> & { category?: VideoCreateRequest['category'] | null },
+  data: Omit<Partial<VideoCreateRequest>, 'category'> & { category?: VideoCreateRequest['category'] | null; expectedPlaceholderTitle?: string },
   headers: Required<Pick<ApiHeaders, 'channelId'>>
-): Promise<{ success: boolean; result?: { video: VideoObject }; error?: string } | null> {
+): Promise<{ success: boolean; result?: { video: VideoObject }; error?: string; code?: string } | null> {
   try {
-    logger.info('[updateVideo] Updating video', { videoId, data });
+    logger.debug('[updateVideo] Updating video', { videoId, data });
 
-    return apiRequestServer<{ success: boolean; result?: { video: VideoObject }; error?: string }>(
+    const response = await apiRequestServerResult<{ success: boolean; result?: { video: VideoObject }; error?: string }>(
       {
         method: 'PUT',
-        url: buildApiUrl(`/api/videos/${videoId}`),
+        url: buildApiUrl(`/api/videos/${apiSegment(videoId)}`),
         body: data,
         functionName: 'updateVideo',
       },
@@ -121,6 +138,10 @@ export async function updateVideo(
       }),
       true
     );
+    if (response.data) return response.data;
+    // A refusal keeps its code (thumbnail_shape: the picked thumbnail isn't the video's shape)
+    const body = (response.errorBody ?? null) as { error?: string; code?: string } | null;
+    return body ? { success: false, error: body.error, code: body.code } : null;
   } catch (error) {
     logger.error('updateVideo error:', error);
     return null;
@@ -136,12 +157,12 @@ export async function deleteVideo(
   headers: Required<Pick<ApiHeaders, 'channelId'>>
 ): Promise<ApiResponse<{ success: boolean }> | null> {
   try {
-    logger.info('[deleteVideo] Attempting to delete video:', { videoId });
+    logger.debug('[deleteVideo] Attempting to delete video:', { videoId });
 
     return apiRequestServer<ApiResponse<{ success: boolean }>>(
       {
         method: 'DELETE',
-        url: buildApiUrl(`/api/videos/${videoId}`),
+        url: buildApiUrl(`/api/videos/${apiSegment(videoId)}`),
         functionName: 'deleteVideo',
       },
       async () => ({
@@ -177,7 +198,7 @@ export async function bulkDeleteVideos(
   };
 } | null> {
   try {
-    logger.info('[bulkDeleteVideos] Attempting to delete videos:', { count: videoIds.length, videoIds });
+    logger.debug('[bulkDeleteVideos] Attempting to delete videos:', { count: videoIds.length, videoIds });
 
     return apiRequestServer<{
       success: boolean;
@@ -202,31 +223,47 @@ export async function bulkDeleteVideos(
   }
 }
 
-/**
- * Bulk Edit Videos (Epic 5.3)
- * POST /api/videos/bulk-update
- */
-export async function bulkUpdateVideos(
-  videoIds: string[],
-  changes: { isPublic?: boolean; category?: string | null; addTags?: string[]; removeTags?: string[] },
-  headers: Required<Pick<ApiHeaders, 'channelId'>>
-): Promise<{
+/** Per-video result of a bulk edit or its undo. */
+export interface BulkEditOutcome {
+  videoId: string;
   success: boolean;
-  results: Array<{ videoId: string; success: boolean; changed?: boolean; error?: string }>;
+  changed?: boolean;
+  replayed?: boolean;
+  code?: string;
+  error?: string;
+}
+
+export interface BulkEditResponse {
+  success: boolean;
+  code?: string;
+  operationId?: string;
+  results: BulkEditOutcome[];
   summary: { total: number; succeeded: number; failed: number };
-} | null> {
+}
+
+/**
+ * Bulk edit of videos: PATCH /api/videos/bulk. `changes` apply to every
+ * video; `perVideo` carries the values that differ (renamed titles). The
+ * same `operationId` on every batch of one edit makes retries safe and lets
+ * one undo cover them all.
+ */
+export async function bulkEditVideos(
+  input: {
+    ids: string[];
+    operationId?: string;
+    changes: Record<string, unknown>;
+    perVideo?: Record<string, { title?: { en?: string; ar?: string } }>;
+  },
+  headers: Required<Pick<ApiHeaders, 'channelId'>>
+): Promise<BulkEditResponse | null> {
   try {
-    logger.info('[bulkUpdateVideos] Editing videos', { count: videoIds.length, fields: Object.keys(changes) });
-    return apiRequestServer<{
-      success: boolean;
-      results: Array<{ videoId: string; success: boolean; changed?: boolean; error?: string }>;
-      summary: { total: number; succeeded: number; failed: number };
-    }>(
+    logger.debug('[bulkEditVideos] Editing videos', { count: input.ids.length, operationId: input.operationId, fields: Object.keys(input.changes), titles: Object.keys(input.perVideo ?? {}).length });
+    const res = await apiRequestServerResult<BulkEditResponse>(
       {
-        method: 'POST',
-        url: buildApiUrl('/api/videos/bulk-update'),
-        body: { videoIds, changes },
-        functionName: 'bulkUpdateVideos',
+        method: 'PATCH',
+        url: buildApiUrl('/api/videos/bulk'),
+        body: input,
+        functionName: 'bulkEditVideos',
       },
       async () => ({
         channelId: headers.channelId,
@@ -234,10 +271,68 @@ export async function bulkUpdateVideos(
       }),
       true
     );
+    if (res.data) return res.data;
+    const errCode = (res.errorBody as { code?: string } | undefined)?.code;
+    if (errCode === 'terms_required') {
+      return {
+        success: false,
+        code: 'terms_required',
+        results: input.ids.map((videoId) => ({ videoId, success: false, code: 'terms_required' })),
+        summary: { total: input.ids.length, succeeded: 0, failed: input.ids.length },
+      };
+    }
+    return null;
   } catch (error) {
-    logger.error('bulkUpdateVideos error:', error);
+    logger.error('bulkEditVideos error:', error);
     return null;
   }
+}
+
+/** Undo of one bulk edit (24 hours): POST /api/videos/bulk/undo. */
+export async function undoBulkEdit(
+  operationId: string,
+  ids: string[],
+  headers: Required<Pick<ApiHeaders, 'channelId'>>
+): Promise<BulkEditResponse | null> {
+  try {
+    logger.debug('[undoBulkEdit] Undoing bulk edit', { operationId, count: ids.length });
+    const res = await apiRequestServerResult<BulkEditResponse>(
+      {
+        method: 'POST',
+        url: buildApiUrl('/api/videos/bulk/undo'),
+        body: { operationId, ids },
+        functionName: 'undoBulkEdit',
+      },
+      async () => ({
+        channelId: headers.channelId,
+        accessToken: (await getServerAuthContext())?.accessToken || '',
+      }),
+      true
+    );
+    if (res.data) return res.data;
+    const errCode = (res.errorBody as { code?: string } | undefined)?.code;
+    if (errCode === 'terms_required') {
+      return {
+        success: false,
+        code: 'terms_required',
+        results: ids.map((videoId) => ({ videoId, success: false, code: 'terms_required' })),
+        summary: { total: ids.length, succeeded: 0, failed: ids.length },
+      };
+    }
+    return null;
+  } catch (error) {
+    logger.error('undoBulkEdit error:', error);
+    return null;
+  }
+}
+
+/** Older call shape (visibility, category, tags), kept for the existing bulk dialog. */
+export async function bulkUpdateVideos(
+  videoIds: string[],
+  changes: { isPublic?: boolean; category?: string | null; addTags?: string[]; removeTags?: string[] },
+  headers: Required<Pick<ApiHeaders, 'channelId'>>
+): Promise<BulkEditResponse | null> {
+  return bulkEditVideos({ ids: videoIds, changes }, headers);
 }
 
 /**
@@ -264,8 +359,10 @@ export interface CommentReactionResponse {
   result?: {
     commentId: string;
     likesCount: number;
+    /** Always 0: comment dislikes are hidden (2026-11-12) */
     dislikesCount: number;
     isLiked: boolean;
+    /** Always false: comment dislikes are hidden (2026-11-12) */
     isDisliked: boolean;
   };
   error?: string;
@@ -297,7 +394,7 @@ export async function listVideoComments(
   return apiRequestServer<CommentListResponse>(
     {
       method: 'GET',
-      url: buildApiUrl(`/api/videos/${videoId}/comments${qs ? `?${qs}` : ''}`),
+      url: buildApiUrl(`/api/videos/${apiSegment(videoId)}/comments${qs ? `?${qs}` : ''}`),
       functionName: 'listVideoComments',
     },
     async () => {
@@ -310,33 +407,6 @@ export async function listVideoComments(
 }
 
 /**
- * Remove dislike from a comment
- * DELETE /api/videos/{id}/comments/{cid}/dislikes
- */
-export async function removeVideoCommentDislike(
-  videoId: string,
-  commentId: string,
-  headers?: Pick<ApiHeaders, 'channelId'>
-): Promise<CommentReactionResponse | null> {
-  try {
-    logger.info('[removeVideoCommentDislike] Removing comment dislike', { videoId, commentId });
-
-    return apiRequestServer<CommentReactionResponse>(
-      {
-        method: 'DELETE',
-        url: buildApiUrl(`/api/videos/${videoId}/comments/${commentId}/dislikes`),
-        functionName: 'removeVideoCommentDislike',
-      },
-      () => commentAuthContext(headers?.channelId),
-      true
-    );
-  } catch (error) {
-    logger.error('removeVideoCommentDislike error:', error);
-    return null;
-  }
-}
-
-/**
  * Create a new comment for a video
  * POST /api/videos/{id}/comments
  */
@@ -346,12 +416,12 @@ export async function createVideoComment(
   headers?: Pick<ApiHeaders, 'channelId'>
 ): Promise<CommentMutationResponse | null> {
   try {
-    logger.info('[createVideoComment] Creating comment', { videoId });
+    logger.debug('[createVideoComment] Creating comment', { videoId });
 
     return apiRequestServer<CommentMutationResponse>(
       {
         method: 'POST',
-        url: buildApiUrl(`/api/videos/${videoId}/comments`),
+        url: buildApiUrl(`/api/videos/${apiSegment(videoId)}/comments`),
         body: { text: data.content, content: data.content },
         functionName: 'createVideoComment',
       },
@@ -375,12 +445,12 @@ export async function updateVideoComment(
   headers?: Pick<ApiHeaders, 'channelId'>
 ): Promise<CommentMutationResponse | null> {
   try {
-    logger.info('[updateVideoComment] Updating comment', { videoId, commentId });
+    logger.debug('[updateVideoComment] Updating comment', { videoId, commentId });
 
     return apiRequestServer<CommentMutationResponse>(
       {
         method: 'PUT',
-        url: buildApiUrl(`/api/videos/${videoId}/comments/${commentId}`),
+        url: buildApiUrl(`/api/videos/${apiSegment(videoId)}/comments/${apiSegment(commentId)}`),
         body: { text: data.content, content: data.content },
         functionName: 'updateVideoComment',
       },
@@ -403,12 +473,12 @@ export async function deleteVideoComment(
   headers?: Pick<ApiHeaders, 'channelId'>
 ): Promise<{ success: boolean } | null> {
   try {
-    logger.info('[deleteVideoComment] Deleting comment', { videoId, commentId });
+    logger.debug('[deleteVideoComment] Deleting comment', { videoId, commentId });
 
     return apiRequestServer<{ success: boolean }>(
       {
         method: 'DELETE',
-        url: buildApiUrl(`/api/videos/${videoId}/comments/${commentId}`),
+        url: buildApiUrl(`/api/videos/${apiSegment(videoId)}/comments/${apiSegment(commentId)}`),
         functionName: 'deleteVideoComment',
       },
       () => commentAuthContext(headers?.channelId),
@@ -429,12 +499,12 @@ export async function likeVideo(
   headers: Required<Pick<ApiHeaders, 'channelId'>>
 ): Promise<{ success: boolean } | null> {
   try {
-    logger.info('[likeVideo] Liking video', { videoId });
+    logger.debug('[likeVideo] Liking video', { videoId });
 
     return apiRequestServer<{ success: boolean }>(
       {
         method: 'POST',
-        url: buildApiUrl(`/api/videos/${videoId}/likes`),
+        url: buildApiUrl(`/api/videos/${apiSegment(videoId)}/likes`),
         functionName: 'likeVideo',
       },
       async () => ({
@@ -458,12 +528,12 @@ export async function unlikeVideo(
   headers: Required<Pick<ApiHeaders, 'channelId'>>
 ): Promise<{ success: boolean } | null> {
   try {
-    logger.info('[unlikeVideo] Unliking video', { videoId });
+    logger.debug('[unlikeVideo] Unliking video', { videoId });
 
     return apiRequestServer<{ success: boolean }>(
       {
         method: 'DELETE',
-        url: buildApiUrl(`/api/videos/${videoId}/likes`),
+        url: buildApiUrl(`/api/videos/${apiSegment(videoId)}/likes`),
         functionName: 'unlikeVideo',
       },
       async () => ({
@@ -479,64 +549,6 @@ export async function unlikeVideo(
 }
 
 /**
- * Dislike a video
- * POST /api/videos/{id}/dislikes
- */
-export async function dislikeVideo(
-  videoId: string,
-  headers: Required<Pick<ApiHeaders, 'channelId'>>
-): Promise<{ success: boolean } | null> {
-  try {
-    logger.info('[dislikeVideo] Disliking video', { videoId });
-
-    return apiRequestServer<{ success: boolean }>(
-      {
-        method: 'POST',
-        url: buildApiUrl(`/api/videos/${videoId}/dislikes`),
-        functionName: 'dislikeVideo',
-      },
-      async () => ({
-        channelId: headers.channelId,
-        accessToken: (await getServerAuthContext())?.accessToken || '',
-      }),
-      true
-    );
-  } catch (error) {
-    logger.error('dislikeVideo error:', error);
-    return null;
-  }
-}
-
-/**
- * Remove dislike from a video
- * DELETE /api/videos/{id}/dislikes
- */
-export async function removeVideoDislike(
-  videoId: string,
-  headers: Required<Pick<ApiHeaders, 'channelId'>>
-): Promise<{ success: boolean } | null> {
-  try {
-    logger.info('[removeVideoDislike] Removing dislike', { videoId });
-
-    return apiRequestServer<{ success: boolean }>(
-      {
-        method: 'DELETE',
-        url: buildApiUrl(`/api/videos/${videoId}/dislikes`),
-        functionName: 'removeVideoDislike',
-      },
-      async () => ({
-        channelId: headers.channelId,
-        accessToken: (await getServerAuthContext())?.accessToken || '',
-      }),
-      true
-    );
-  } catch (error) {
-    logger.error('removeVideoDislike error:', error);
-    return null;
-  }
-}
-
-/**
  * Like a comment
  * POST /api/videos/{id}/comments/{cid}/likes
  */
@@ -546,12 +558,12 @@ export async function likeVideoComment(
   headers?: Pick<ApiHeaders, 'channelId'>
 ): Promise<CommentReactionResponse | null> {
   try {
-    logger.info('[likeVideoComment] Liking comment', { videoId, commentId });
+    logger.debug('[likeVideoComment] Liking comment', { videoId, commentId });
 
     return apiRequestServer<CommentReactionResponse>(
       {
         method: 'POST',
-        url: buildApiUrl(`/api/videos/${videoId}/comments/${commentId}/likes`),
+        url: buildApiUrl(`/api/videos/${apiSegment(videoId)}/comments/${apiSegment(commentId)}/likes`),
         functionName: 'likeVideoComment',
       },
       () => commentAuthContext(headers?.channelId),
@@ -573,12 +585,12 @@ export async function unlikeVideoComment(
   headers?: Pick<ApiHeaders, 'channelId'>
 ): Promise<CommentReactionResponse | null> {
   try {
-    logger.info('[unlikeVideoComment] Unliking comment', { videoId, commentId });
+    logger.debug('[unlikeVideoComment] Unliking comment', { videoId, commentId });
 
     return apiRequestServer<CommentReactionResponse>(
       {
         method: 'DELETE',
-        url: buildApiUrl(`/api/videos/${videoId}/comments/${commentId}/likes`),
+        url: buildApiUrl(`/api/videos/${apiSegment(videoId)}/comments/${apiSegment(commentId)}/likes`),
         functionName: 'unlikeVideoComment',
       },
       () => commentAuthContext(headers?.channelId),
@@ -591,33 +603,6 @@ export async function unlikeVideoComment(
 }
 
 /**
- * Dislike a comment
- * POST /api/videos/{id}/comments/{cid}/dislikes
- */
-export async function dislikeVideoComment(
-  videoId: string,
-  commentId: string,
-  headers?: Pick<ApiHeaders, 'channelId'>
-): Promise<CommentReactionResponse | null> {
-  try {
-    logger.info('[dislikeVideoComment] Disliking comment', { videoId, commentId });
-
-    return apiRequestServer<CommentReactionResponse>(
-      {
-        method: 'POST',
-        url: buildApiUrl(`/api/videos/${videoId}/comments/${commentId}/dislikes`),
-        functionName: 'dislikeVideoComment',
-      },
-      () => commentAuthContext(headers?.channelId),
-      true
-    );
-  } catch (error) {
-    logger.error('dislikeVideoComment error:', error);
-    return null;
-  }
-}
-
-/**
  * Advanced Search Videos
  * GET /api/videos with advanced filters
  */
@@ -625,7 +610,7 @@ export async function searchVideos(
   query: string,
   filters?: SearchFilters & {
     channelIds?: string[];
-    durationFilter?: 'all' | 'short' | 'standard' | 'long' | 'live';
+    durationFilter?: 'all' | 'short' | 'standard' | 'live';
     scheduleFilter?: 'all' | 'scheduled' | 'published';
     isOwner?: boolean;
   },
@@ -682,10 +667,10 @@ export async function searchVideos(
     const requestHeaders: Record<string, string> = {
       'Content-Type': 'application/json',
       ...(headers?.channelId && { 'channelId': headers.channelId }),
-      ...(accessToken && { 'Authorization': `Bearer ${accessToken}` }),
+      ...(accessToken ? { 'Authorization': `Bearer ${accessToken}` } : await guestBlockHeaders()),
     };
 
-    logger.info('[searchVideos] Making request:', {
+    logger.debug('[searchVideos] Making request:', {
       url: fullUrl,
       queryParams: queryParams.toString(),
       headers: requestHeaders,
@@ -697,7 +682,7 @@ export async function searchVideos(
       headers: requestHeaders,
     });
 
-    logger.info('[searchVideos] Response status:', response.status);
+    logger.debug('[searchVideos] Response status:', response.status);
 
     if (!response.ok) {
       const errorText = await response.text();
@@ -706,7 +691,7 @@ export async function searchVideos(
     }
 
     const result = await response.json();
-    logger.info('[searchVideos] Response data:', {
+    logger.debug('[searchVideos] Response data:', {
       dataLength: result?.data?.length || 0,
       cursor: result?.cursor,
       fullResult: result
@@ -726,46 +711,8 @@ export async function searchVideos(
 }
 
 async function discoveryHeaders(): Promise<Record<string, string>> {
-  const accessToken = (await getServerAuthContext())?.accessToken;
-  return {
-    'Content-Type': 'application/json',
-    ...(accessToken && { 'Authorization': `Bearer ${accessToken}` }),
-  };
-}
-
-/**
- * Get Search Suggestions
- * GET /api/search/suggestions
- * Returns an empty list when nothing matches or the API is unavailable.
- */
-export async function getSearchSuggestions(
-  query: string,
-  limit: number = 5
-): Promise<SearchSuggestion[]> {
-  if (!query.trim()) return [];
-
-  try {
-    const queryParams = new URLSearchParams({
-      q: query.trim(),
-      limit: limit.toString()
-    });
-
-    const response = await fetch(
-      buildApiUrl(`/api/search/suggestions?${queryParams.toString()}`),
-      { method: 'GET', headers: { 'Content-Type': 'application/json' } }
-    );
-
-    if (!response.ok) {
-      logger.warn('[getSearchSuggestions] API error', { status: response.status });
-      return [];
-    }
-
-    const data = await response.json() as SearchSuggestion[] | { data?: SearchSuggestion[] };
-    return Array.isArray(data) ? data : data.data ?? [];
-  } catch (error) {
-    logger.error('[getSearchSuggestions] Request failed', { error });
-    return [];
-  }
+  // The token, or a guest's blocks: api-videos leaves blocked channels out (wiki AUN-VIEWER-BLOCKS)
+  return { 'Content-Type': 'application/json', ...(await viewerBlockHeaders()) };
 }
 
 /**
@@ -779,6 +726,16 @@ export async function getTrendingVideos(
   limit: number = 20,
   language?: string
 ): Promise<VideoObject[]> {
+  return (await requestTrendingVideos(period, category, limit, language)) ?? [];
+}
+
+/** GET /api/trending: the list (empty when nothing is trending), or undefined when the request failed. */
+async function requestTrendingVideos(
+  period: 'hour' | 'day' | 'week' | 'month',
+  category: string | undefined,
+  limit: number,
+  language?: string
+): Promise<VideoObject[] | undefined> {
   try {
     const queryParams = new URLSearchParams({
       period,
@@ -794,19 +751,45 @@ export async function getTrendingVideos(
 
     const response = await fetch(
       buildApiUrl(`/api/trending?${queryParams.toString()}`),
-      { method: 'GET', headers: { 'Content-Type': 'application/json' } }
+      { method: 'GET', headers: await discoveryHeaders() }
     );
 
     if (!response.ok) {
       logger.warn('[getTrendingVideos] API error', { status: response.status });
-      return [];
+      return undefined;
     }
 
     const data = await response.json() as { videos?: VideoObject[], data?: VideoObject[] };
     return data.data || data.videos || [];
   } catch (error) {
     logger.error('[getTrendingVideos] Request failed', { error });
-    return [];
+    return undefined;
+  }
+}
+
+/**
+ * Trending with what the list is right now (wiki E07 "Discovery ranking"): `label` is the ranking's
+ * heading key (with no viewer signal yet it reads new_this_week), null from an API without it.
+ * `language` filters to videos in that language (Explore's content language).
+ */
+export async function getTrendingRail(
+  period: 'day' | 'week' | 'month',
+  language?: string,
+  limit = 12,
+): Promise<{ videos: VideoObject[]; label: string | null }> {
+  try {
+    const query = new URLSearchParams({ period, limit: String(limit) });
+    if (language) query.append('language', language);
+    const response = await fetch(buildApiUrl(`/api/trending?${query.toString()}`), { method: 'GET', headers: await discoveryHeaders() });
+    if (!response.ok) {
+      logger.warn('[getTrendingRail] API error', { status: response.status });
+      return { videos: [], label: null };
+    }
+    const data = (await response.json()) as { data?: VideoObject[]; rail?: { label?: unknown } };
+    return { videos: data.data ?? [], label: typeof data.rail?.label === 'string' ? data.rail.label : null };
+  } catch (error) {
+    logger.error('[getTrendingRail] Request failed', { error });
+    return { videos: [], label: null };
   }
 }
 
@@ -819,6 +802,14 @@ export async function getRecommendedVideos(
   request: RecommendationRequest,
   headers?: ApiHeaders
 ): Promise<VideoObject[]> {
+  return (await requestRecommendedVideos(request, headers)) ?? [];
+}
+
+/** GET /api/recommendations: the list (empty when there are none), or undefined when the request failed. */
+async function requestRecommendedVideos(
+  request: RecommendationRequest,
+  headers?: ApiHeaders
+): Promise<VideoObject[] | undefined> {
   try {
     const queryParams = new URLSearchParams();
 
@@ -839,14 +830,14 @@ export async function getRecommendedVideos(
 
     if (!response.ok) {
       logger.warn('[getRecommendedVideos] API error', { status: response.status });
-      return [];
+      return undefined;
     }
 
     const data = await response.json() as { videos?: VideoObject[], data?: VideoObject[] };
     return data.data || data.videos || [];
   } catch (error) {
     logger.error('[getRecommendedVideos] Request failed', { error });
-    return [];
+    return undefined;
   }
 }
 
@@ -861,7 +852,10 @@ export async function initiateVideoUploadApi(
     description?: string;
     descriptionLocalized?: Record<string, string>;
     isPublic?: boolean;
+    isDraft?: boolean;
     tags?: string;
+    /** Upload as Short / as video; 'auto' detects it */
+    format?: 'auto' | 'short' | 'video';
     fileSize: number;
     mimeType: string;
   },
@@ -886,8 +880,10 @@ export async function initiateVideoUploadApi(
     message?: string;
   };
   error?: string;
+  limit?: LimitRefusal;
 } | null> {
-  return apiRequestServer<{
+  let refusal: LimitRefusal | null = null;
+  const result = await apiRequestServer<{
     success: boolean;
     result?: {
       videoId: string;
@@ -911,12 +907,14 @@ export async function initiateVideoUploadApi(
     method: 'POST',
     url: buildApiUrl('/api/videos/upload/initiate'),
     body: metadata,
-    functionName: 'initiateVideoUploadApi'
+    functionName: 'initiateVideoUploadApi',
+    onFailure: (status, text) => { refusal = parseLimitRefusal(status, text); },
   }, async () => ({
     
     channelId: headers.channelId,
     accessToken: (await getServerAuthContext())?.accessToken || '',
   }), true);
+  return result ?? (refusal ? { success: false, limit: refusal } : null);
 }
 
 /**
@@ -1028,7 +1026,7 @@ export async function getVideoUploadStatusApi(
     error?: string;
   }>({
     method: 'GET',
-    url: buildApiUrl(`/api/videos/${videoId}/upload-status`),
+    url: buildApiUrl(`/api/videos/${apiSegment(videoId)}/upload-status`),
     functionName: 'getVideoUploadStatusApi'
   }, async () => ({
     
@@ -1043,9 +1041,9 @@ export async function fetchVideoById(vid: string): Promise<PlayerOptions | undef
     if (!vid) return undefined;
 
     try {
-        logger.info('[fetchVideoById] Fetching video:', vid);
+        logger.debug('[fetchVideoById] Fetching video:', vid);
         const video = await getVideoById(vid);
-        logger.info('[fetchVideoById] API response:', video);
+        logger.debug('[fetchVideoById] API response:', video);
 
         if (!video) {
             throw new Error('Video not found');
@@ -1055,9 +1053,19 @@ export async function fetchVideoById(vid: string): Promise<PlayerOptions | undef
             id: video.id,
             title: video.title,
             titleLocalized: video.titleLocalized,
+            captionSources: video.captionSources,
             description: video.description || '',
             channel: video.channel,
             channelName: video.channelName,
+            channelNameLocalized: video.channelNameLocalized,
+            publishedAt: video.publishedAt,
+            importedFrom: (video as { importedFrom?: PlayerOptions['importedFrom'] }).importedFrom ?? null,
+            sourceVideo: (video as { sourceVideo?: PlayerOptions['sourceVideo'] }).sourceVideo ?? undefined,
+            isLive: video.isLive === true,
+            isPublic: video.isPublic,
+            isUnlisted: video.isUnlisted === true,
+            allowDownloads: video.allowDownloads,
+            contentUrl: video.contentUrl,
             channelAvatar: video.channelAvatarUrl,
             channelVerified: video.channelIsVerified === true,
             channelCover: video.channelCoverUrl,
@@ -1070,17 +1078,27 @@ export async function fetchVideoById(vid: string): Promise<PlayerOptions | undef
             type: "video/mp4",
             width: video.width,
             height: video.height,
+            duration: video.duration,
+            format: video.format,
+            // The API computes it with the shared rule; derive it for older responses
+            isShort: typeof video.isShort === 'boolean' ? video.isShort : isShort(video),
             availableResolutions: video.availableResolutions,
             likesCount: video.likesCount,
-            dislikesCount: video.dislikesCount,
             commentsCount: video.commentsCount,
             userId: video.userId,
             channelId: video.channelId,
             likes: (video.likes || []).map(({ userId, channelId }) => ({ userId, channelId })),
-            dislikes: (video.dislikes || []).map(({ userId, channelId }) => ({ userId, channelId })),
+            uploadStatus: (video as { uploadStatus?: PlayerOptions['uploadStatus'] }).uploadStatus,
+            processingIssueKind: (video as { processingIssueKind?: PlayerOptions['processingIssueKind'] }).processingIssueKind,
+            processingIssueCode: (video as { processingIssue?: { code?: string }; processingIssueCode?: string }).processingIssue?.code
+                ?? (video as { processingIssueCode?: string }).processingIssueCode,
+            delivery: (video as { delivery?: PlayerOptions['delivery'] }).delivery,
+            sources: playbackSourcesOf((video as { sources?: unknown }).sources),
+            hasChapters: (video as { hasChapters?: boolean }).hasChapters === true,
+            ...(audioTracksOf((video as { audioTracks?: unknown }).audioTracks).length ? { audioTracks: audioTracksOf((video as { audioTracks?: unknown }).audioTracks) } : {}),
         };
 
-        logger.info('[fetchVideoById] Mapped to PlayerOptions:', playerOptions);
+        logger.debug('[fetchVideoById] Mapped to PlayerOptions:', playerOptions);
         return playerOptions;
     } catch (error) {
         logger.error('[fetchVideoById] Error:', error);
@@ -1092,24 +1110,32 @@ export async function fetchVideoById(vid: string): Promise<PlayerOptions | undef
  * Related videos for the watch page (Epic 7.3): recommendations for `videoId`,
  * topped up from the general feed, without the current video. If those stay
  * empty after a retry: trending, then the last shelf this tab loaded.
+ *
+ * Resolves an empty list when the API answered with nothing to show; rejects
+ * with RelatedUnavailableError when no source could be reached (#1552).
  */
 export async function fetchRelatedVideos(videoId: string): Promise<VideoInfo[]> {
     let recommendedCount = 0;
+    // Each source resolves undefined when its request failed, so a failure is not mistaken for an empty answer
     const related = await loadRelated(videoId, {
         recommended: async () => {
-            const recommended = await getRecommendedVideos({ videoId, limit: RELATED_LIMIT });
-            recommendedCount = recommended.length;
-            return recommended.map(v => toVideoInfo(v as never));
+            const recommended = await requestRecommendedVideos({ videoId, limit: RELATED_LIMIT });
+            recommendedCount = recommended?.length ?? 0;
+            return recommended?.map(v => toVideoInfo(v as never));
         },
         feed: () => fetchVideos(null),
         lastResort: [
             // The widest period: a quiet day must not leave the shelf empty.
-            async () => (await getTrendingVideos('month', undefined, RELATED_LIMIT)).map(v => toVideoInfo(v as never)),
-            async () => readLastGoodShelf(),
+            async () => (await requestTrendingVideos('month', undefined, RELATED_LIMIT))?.map(v => toVideoInfo(v as never)),
+            // A remembered shelf is not an answer from the API: none remembered is no answer
+            async () => {
+                const saved = readLastGoodShelf();
+                return saved.length > 0 ? saved : undefined;
+            },
         ],
     });
     saveLastGoodShelf(related);
-    logger.info('[fetchRelatedVideos] Related shelf', { videoId, recommended: recommendedCount, total: related.length });
+    logger.debug('[fetchRelatedVideos] Related shelf', { videoId, recommended: recommendedCount, total: related.length });
     return related;
 }
 
@@ -1127,11 +1153,16 @@ export async function fetchVideos(cursor: string | null = null): Promise<VideoIn
         return result.data.map((video) => ({
             id: video.id,
             title: video.title,
+            // Every language, so an Arabic page shows Arabic titles and channel names (the related
+            // shelf tops up from this list; those rows read in English, #1513)
+            ...(video.titleLocalized ? { titleLocalized: video.titleLocalized } : {}),
             description: video.description,
             channel: video.channel,
             channelId: video.channelId,
             channelName: video.channelName,
+            ...(video.channelNameLocalized ? { channelNameLocalized: video.channelNameLocalized } : {}),
             thumbnail: video.thumbnailUrl,
+            duration: video.duration,
             video: video.videoUrl,
             views: `${video.views || 0}`,
             width: video.width,
@@ -1161,4 +1192,25 @@ export async function fetchVideosWithPagination(cursor: string | null = null): P
         logger.error('[fetchVideosWithPagination] Error:', error instanceof Error ? error.message : String(error));
         return null;
     }
+}
+
+/**
+ * The player's fallback when the URL the API chose (R2) fails: the API decides again without R2,
+ * logs and counts `reason`, and returns Bunny's URL (GET /api/videos/:id/playback, epic #687).
+ * `anonymous`: embeds never act as the viewer (lib/embed/content.ts).
+ */
+export async function fetchFallbackPlayback(
+  id: string,
+  reason: string,
+  anonymous = false,
+  exclude: readonly string[] = ['r2'],
+): Promise<{ playUrl?: string; thumbnailUrl?: string; delivery?: { source: string }; sources?: unknown } | null> {
+  const failed = exclude.filter((p) => /^[a-z0-9]{1,16}$/.test(p)).slice(0, 8);
+  if (!/^[A-Za-z0-9-]{8,64}$/.test(id) || !/^[a-z0-9_]{1,32}$/.test(reason) || !failed.length) return null;
+  return apiRequestServer<{ playUrl?: string; thumbnailUrl?: string; delivery?: { source: string }; sources?: unknown }>({
+    method: 'GET',
+    url: buildApiUrl(`/api/videos/${encodeURIComponent(id)}/playback?exclude=${failed.join(',')}&reason=${reason}`),
+    functionName: 'fetchFallbackPlayback',
+    timeoutMs: 8000,
+  }, async () => (anonymous ? null : { accessToken: (await getServerAuthContext())?.accessToken || '' }), false);
 }

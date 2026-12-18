@@ -1,5 +1,6 @@
 'use client';
 
+import { fillTemplate, formatCountNoun, formatDate, formatNumber, formatPercent } from '@al-ummah/shared-types';
 import React from 'react';
 import { AnalyticsSummary, ChannelAnalyticsData, AnalyticsMetrics } from '@/lib/api/types';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -56,7 +57,7 @@ const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
 }) => {
   const { t, lang, isRTL } = useLanguage();
   const d = t.analytics.dashboard;
-  const fmt = (n: number) => n.toLocaleString(lang === 'ar' ? 'ar' : 'en-US');
+  const fmt = (n: number) => formatNumber(lang === 'ar' ? 'ar' : 'en-US', n);
 
   if (!summary) {
     return (
@@ -86,7 +87,7 @@ const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
       videoId: d.csvVideoId,
       published: d.csvPublished,
     });
-    logger.info('[AnalyticsDashboard] CSV export', { channelId: channelData?.channelId, days: metrics?.length ?? 0 });
+    logger.debug('[AnalyticsDashboard] CSV export', { channelId: channelData?.channelId, days: metrics?.length ?? 0 });
     downloadCsv(analyticsCsvFilename(channelData?.channelId), csv);
   };
 
@@ -117,15 +118,15 @@ const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6" data-testid="analytics-growth-cards">
         <CardComponent
           title={d.watchTimeHours}
-          value={d.hoursValue.replace('{hours}', toHours(seriesTotal(metrics, 'watchTime')).toLocaleString(lang === 'ar' ? 'ar' : 'en-US'))}
-          subtitle={d.inLastDays.replace('{days}', fmt(metrics?.length ?? 0))}
+          value={fillTemplate(lang === 'ar' ? 'ar' : 'en-US', d.hoursValue, { hours: toHours(seriesTotal(metrics, 'watchTime')) })}
+          subtitle={fillTemplate(lang === 'ar' ? 'ar' : 'en-US', d.inLastDays, { days: metrics?.length ?? 0 })}
           icon="clock"
           {...change('watchTime')}
         />
         <CardComponent
           title={d.newSubscribers}
           value={fmt(seriesTotal(metrics, 'subscribers'))}
-          subtitle={d.inLastDays.replace('{days}', fmt(metrics?.length ?? 0))}
+          subtitle={fillTemplate(lang === 'ar' ? 'ar' : 'en-US', d.inLastDays, { days: metrics?.length ?? 0 })}
           icon="users"
           {...change('subscribers')}
         />
@@ -140,15 +141,15 @@ const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
         <h3 className="text-lg font-semibold text-gray-800 dark:text-white mb-4">{d.engagementOverview}</h3>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <p className="text-2xl font-bold text-blue-600 dark:text-blue-400">{summary.engagementRate.toFixed(1)}%</p>
+            <p className="text-2xl font-bold text-blue-600 dark:text-blue-400">{formatPercent(lang, summary.engagementRate / 100, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</p>
             <p className="text-sm text-gray-600 dark:text-gray-300">{d.overallEngagementRate}</p>
           </div>
           {summary.topVideo && (
             <div className="text-end">
               <p className="text-sm font-medium text-gray-800 dark:text-white">{d.topPerformingVideo}</p>
-              <p className="text-sm text-gray-600 dark:text-gray-300 truncate max-w-xs">{summary.topVideo.title}</p>
+              <p className="text-sm text-gray-600 dark:text-gray-300 truncate max-w-xs">{summary.topVideo.titleLocalized?.[lang] || summary.topVideo.title}</p>
               <p className="text-sm text-blue-600 dark:text-blue-400">
-                {d.viewsCount.replace('{count}', fmt(summary.topVideo.views))}
+                {formatCountNoun(lang, summary.topVideo.views, 'view')}
               </p>
             </div>
           )}
@@ -169,19 +170,19 @@ const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
             {channelData.topPerformingVideos.slice(0, 5).map((video) => (
               <div key={video.videoId} className="flex items-center justify-between gap-4 p-4 bg-gray-50 dark:bg-gray-700 rounded-lg">
                 <div className="flex-1 min-w-0">
-                  <h4 className="font-medium text-gray-800 dark:text-white truncate">{video.title}</h4>
+                  <h4 className="font-medium text-gray-800 dark:text-white truncate">{video.titleLocalized?.[lang] || video.title}</h4>
                   {video.dateCreated && (
                     <p className="text-sm text-gray-600 dark:text-gray-300">
-                      {new Date(video.dateCreated).toLocaleDateString(lang === 'ar' ? 'ar' : 'en-US')}
+                      {formatDate(lang === 'ar' ? 'ar' : 'en-US', new Date(video.dateCreated), {})}
                     </p>
                   )}
                 </div>
                 <div className="text-end">
                   <p className="font-semibold text-gray-800 dark:text-white">
-                    {d.viewsCount.replace('{count}', fmt(video.views))}
+                    {formatCountNoun(lang, video.views, 'view')}
                   </p>
                   <p className="text-sm text-gray-600 dark:text-gray-300">
-                    {d.likesAndComments.replace('{likes}', fmt(video.likes)).replace('{comments}', fmt(video.comments))}
+                    {fillTemplate(lang === 'ar' ? 'ar' : 'en-US', d.likesAndComments, { likes: video.likes, comments: video.comments })}
                   </p>
                 </div>
               </div>

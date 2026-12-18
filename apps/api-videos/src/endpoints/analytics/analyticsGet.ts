@@ -1,5 +1,6 @@
+import { canOnVideo } from "../../lib/channelAccess";
 import { AuthenticatedRoute, AppContext } from "../../base";
-import { Str } from "chanfana";
+import { Str } from "../../lib/chanfana-params";
 import { z } from "zod";
 import { ResponseError } from "../../lib/types";
 import { AnalyticsQueryInput } from "../../lib/model/input";
@@ -13,6 +14,7 @@ import {
 	DailyMetric,
 	DateRange,
 	MonthlyRollup,
+	attachSubscriberStats,
 	buildDailySeries,
 	engagementRate,
 	loadOwnedChannels,
@@ -24,6 +26,7 @@ import {
 	rankTopVideos,
 	sumSeries,
 } from "../../lib/analytics";
+import { isInternalVideoKey } from '@al-ummah/shared-types';
 
 export class AnalyticsGet extends AuthenticatedRoute {
 	schema = addAuthToSchema({
@@ -159,14 +162,14 @@ export class AnalyticsGet extends AuthenticatedRoute {
 		let rollups: MonthlyRollup[];
 
 		if (entityType === 'video' && entityId) {
-			const object = await c.env.videos.get(entityId);
+			const object = isInternalVideoKey(entityId) ? null : await c.env.videos.get(entityId);
 			const video = object ? await object.json<AnalyticsVideo>() : null;
 			if (!video || video.isDeleted) return { status: 404 as const, error: "Video not found" };
-			if (video.userId !== userId) return { status: 403 as const, error: "You can only view analytics for your own videos" };
+			if (!(await canOnVideo(c.env as never, video as never, userId, 'analytics.view'))) return { status: 403 as const, error: "You can only view analytics for your own videos" };
 			videos = [video];
 			// Subscribers belong to channels, not videos
 			channels = [];
-			rollups = await loadRollups(c.env.analytics_rollups, 'video', [video.id], spanning);
+			rollups = await loadRollups(c.env, 'video', [video.id], spanning);
 		} else {
 			if (entityType === 'channel' && entityId) {
 				const match = ownedChannels.find(ch => ch.id === entityId);
@@ -176,9 +179,11 @@ export class AnalyticsGet extends AuthenticatedRoute {
 			videos = channels.length
 				? await loadOwnedVideos(c.env.videos, userId, new Set(channels.map(ch => ch.id)), undefined, lookup)
 				: [];
-			rollups = await loadRollups(c.env.analytics_rollups, 'channel', channels.map(ch => ch.id), spanning);
+			rollups = await loadRollups(c.env, 'channel', channels.map(ch => ch.id), spanning);
 		}
 
+		// Subscribers (members and channels) from the subscription store, over both periods
+		channels = await attachSubscriberStats(c.env as never, channels, spanning);
 		const currentSeries = buildDailySeries(range, videos, channels, rollups);
 		const previousSeries = buildDailySeries(previous, videos, channels, rollups);
 		const current = sumSeries(currentSeries);

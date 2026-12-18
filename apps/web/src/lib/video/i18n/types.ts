@@ -153,6 +153,52 @@ export interface VideoPlayerTranslations {
     volume: string;
   };
 
+  /** Player controls added with the production player (docs/specs/VIDEO-PLAYER.md) */
+  chrome: {
+    next: string;
+    theatre: string;
+    exitTheatre: string;
+    off: string;
+    back: string;
+    audioTrack: string;
+    /** Audio track kinds in the audio menu (wiki AUN-MULTI-AUDIO) */
+    audioKinds: { original: string; dub: string; commentary: string; description: string };
+    shortcuts: string;
+    captionStyle: string;
+    /** Downloads the shown caption track as a file (QF 2026-11-22: one video per file) */
+    downloadCaptions: string;
+    live: string;
+    goToLive: string;
+    /** "{time} behind" */
+    behind: string;
+    upNext: string;
+    playNow: string;
+    watchAgain: string;
+    /** Stops the up-next countdown */
+    cancel: string;
+    /** Announced once when the countdown starts; {seconds} */
+    autoAdvance: string;
+    /** The up-next thumbnail button; {title} */
+    playTitle: string;
+    closeMiniPlayer: string;
+    backToVideo: string;
+    reportProblem: string;
+    /** Seek slider value, "{current} of {total}" */
+    seekValue: string;
+    /** Shown over a playlist video that had to start muted (browser autoplay policy) */
+    tapToUnmute: string;
+    /** Settings menu toggle: the next video starts on its own after the countdown */
+    autoplayNext: string;
+    /** The control bar's autoplay switch: its name, and its tooltip in each state */
+    autoplay: string;
+    autoplayOn: string;
+    autoplayOff: string;
+    /** End screen: more videos beside up next */
+    moreVideos: string;
+    /** End of a playlist: start it again from the first video */
+    replayPlaylist: string;
+  };
+
   /**
    * Video quality settings
    */
@@ -232,6 +278,9 @@ export interface VideoPlayerTranslations {
       tabNavigation: { keys: string; description: string };
       activate: { keys: string; description: string };
       closeDialog: { keys: string; description: string };
+      captions: { keys: string; description: string };
+      theatre: { keys: string; description: string };
+      next: { keys: string; description: string };
     };
     closeButton: string;
   };
@@ -244,6 +293,8 @@ export interface VideoPlayerTranslations {
     startOverButton: string;
     /** Polite announcement when the player opens at a saved position; {time} = m:ss */
     resumingAt: string;
+    /** Playlist items start at 0 and offer the saved position instead; {time} = m:ss */
+    resumeAtButton: string;
   };
 }
 

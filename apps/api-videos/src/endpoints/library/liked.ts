@@ -8,14 +8,16 @@
  * DELETE /api/library/saved-posts/:postId       (idempotent)
  */
 
-import { Str } from "chanfana";
+import { withPostViews } from '../../lib/post-views';
+import { Str } from "../../lib/chanfana-params";
 import { z } from "zod";
 import { AuthenticatedRoute, AppContext } from "../../base";
 import R2Repository from "../../lib/r2Repo";
 import { logger } from "../../lib/logger";
-import { canViewVideo, VideoType } from "../../lib/playlists";
+import type { VideoType } from "../../lib/playlists";
 import { isPostSaved, listLikedIds, listSavedPostIds, pruneLikes, savePost, toLibraryVideoViews, unsavePost } from "../../lib/library";
 import { ResponseError } from "../../lib/types";
+import { videoViewer } from '../../lib/videoViewer';
 
 const OptionalChannelHeader = z.object({ channelId: Str({ description: "Active channel ID" }).optional().nullable() });
 const PageQuery = z.object({
@@ -47,6 +49,7 @@ export class LikedVideosList extends AuthenticatedRoute {
 		const videoRepo = new R2Repository<VideoType>(c.env.videos);
 		const videos = await Promise.all(page.items.map((i) => videoRepo.getObject(i.videoId)));
 
+		const sees = videoViewer({ channels: c.env.channels }, userId);
 		const missing: string[] = [];
 		const visible: VideoType[] = [];
 		const likedAt = new Map<string, number>();
@@ -56,7 +59,7 @@ export class LikedVideosList extends AuthenticatedRoute {
 				missing.push(page.items[i].videoId);
 				continue;
 			}
-			if (!canViewVideo(video, userId)) continue;
+			if (!(await sees(video as never))) continue;
 			visible.push(video);
 			likedAt.set(video.id, page.items[i].likedAt);
 		}
@@ -66,7 +69,7 @@ export class LikedVideosList extends AuthenticatedRoute {
 		}));
 		if (missing.length > 0) await pruneLikes(db, userId, missing);
 
-		logger.info("[Library] Liked videos listed", { userId, returned: items.length, pruned: missing.length });
+		logger.debug("[Library] Liked videos listed", { userId, returned: items.length, pruned: missing.length });
 		return { success: true, result: { items, nextCursor: page.nextCursor, total: Math.max(0, page.total - missing.length) } };
 	}
 }
@@ -103,6 +106,8 @@ export class SavedPostsList extends AuthenticatedRoute {
 		const items = posts
 			.map((post, i) => (post && post.status !== "deleted" ? { ...post, savedAt: new Date(page.items[i].savedAt).toISOString() } : null))
 			.filter(Boolean);
+		// Views: legacy field + D1 count (SCALABILITY-AUDIT AV-8)
+		await withPostViews(c.env.NOTIFICATIONS_DB, items as Array<{ id: string; views?: number }>);
 
 		return { success: true, result: { items, nextCursor: page.nextCursor, total: page.total } };
 	}

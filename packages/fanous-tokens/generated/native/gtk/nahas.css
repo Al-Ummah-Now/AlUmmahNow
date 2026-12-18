@@ -29,7 +29,7 @@
 @define-color fanous_on_error_fill #ffffff;
 @define-color fanous_live #ffa037;
 @define-color fanous_on_live #290d06;
-@define-color fanous_accent #a85600;
+@define-color fanous_accent #7b3f00;
 @define-color fanous_focus_ring #824825;
 @define-color fanous_focus_glow #824825;
 @define-color fanous_verified_icon #0f5a2c;
@@ -220,7 +220,7 @@ button.aun-video-card:hover .aun-thumb, button.aun-video-card:focus-visible .aun
   color: #ffe6c4;
   border-radius: 12px;
 }
-.aun-player-menu row:hover { background-image: linear-gradient(rgba(255,176,88,0.2), rgba(255,176,88,0.2)); }
+.aun-player-menu row:hover { background-image: linear-gradient(rgba(255,176,88,0.08), rgba(255,176,88,0.08)); }
 .aun-player-menu row:selected { background-image: linear-gradient(rgba(255,176,88,0.24), rgba(255,176,88,0.24)); color: #ffb765; }
 .aun-player-pill {
   background-image: linear-gradient(180deg, #5a3315 0%, #2f180a 100%);

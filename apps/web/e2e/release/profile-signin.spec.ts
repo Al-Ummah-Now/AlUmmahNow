@@ -4,9 +4,13 @@
  * client registry or redirect_uri mistake there shows up only here.
  */
 import { test, expect } from '@playwright/test';
-import { sinkEmail, target, TEST_PASSWORD } from './targets';
-import { completeRegistration, expectNoErrorHop, recordNavigations } from './web-session';
+import { sinkEmail, target } from './targets';
+import { completeRegistration, expectNoErrorHop, recordNavigations, submitPasswordSignIn } from './web-session';
 import { openProfileSignIn } from './profile-app';
+
+// This file signs users in through the auth server: its traces would hold the
+// typed password and email code (fillSecret args, form POST bodies). Trace off.
+test.use({ trace: 'off' });
 
 test.describe('Release: profile app sign-up and sign-in', () => {
   test('register, then sign in again from a fresh session', async ({ page, context }) => {
@@ -21,9 +25,7 @@ test.describe('Release: profile app sign-up and sign-in', () => {
 
     await context.clearCookies();
     await openProfileSignIn(page);
-    await page.fill('input[name="email"]', email);
-    await page.fill('input[name="password"]', TEST_PASSWORD);
-    await page.click('button[data-component="button"]');
+    await submitPasswordSignIn(page, email);
     await expect(loggedIn).toBeVisible({ timeout: 30000 });
     await expect(loggedIn).toContainText(email);
 

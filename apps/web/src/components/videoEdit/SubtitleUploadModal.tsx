@@ -1,5 +1,6 @@
 'use client';
 
+import { formatBytes, normalizeSubtitleLanguage } from '@al-ummah/shared-types';
 import React, { useState, useRef, useCallback } from 'react';
 import { Upload, FileText, CheckCircle, AlertCircle, Loader2 } from 'lucide-react';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -49,6 +50,9 @@ export default function SubtitleUploadModal({
 
   // State
   const [selectedLanguage, setSelectedLanguage] = useState<string>('');
+  const [customLanguage, setCustomLanguage] = useState('');
+  const tag = normalizeSubtitleLanguage(selectedLanguage === 'custom' ? customLanguage : selectedLanguage);
+  const language = tag && !existingLanguages.some(existing => normalizeSubtitleLanguage(existing) === tag) ? tag : null;
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isDefault, setIsDefault] = useState(false);
   const [validation, setValidation] = useState<SubtitleValidationResult | null>(null);
@@ -64,6 +68,7 @@ export default function SubtitleUploadModal({
     if (!newOpen) {
       // Reset all state
       setSelectedLanguage('');
+      setCustomLanguage('');
       setSelectedFile(null);
       setIsDefault(false);
       setValidation(null);
@@ -89,7 +94,7 @@ export default function SubtitleUploadModal({
         setError(result.errors.join(', '));
       }
     } catch (_err) {
-      setError(t.subtitle?.validationFailed || 'Failed to validate subtitle file');
+      setError(t.subtitle?.validationFailed || 'Couldn’t check the caption file');
     } finally {
       setIsValidating(false);
     }
@@ -134,7 +139,7 @@ export default function SubtitleUploadModal({
 
   // Handle upload
   const handleUpload = async () => {
-    if (!selectedFile || !selectedLanguage || !validation?.valid) {
+    if (!selectedFile || !language || !validation?.valid) {
       setError(t.subtitle?.completeAllFields || 'Please complete all fields');
       return;
     }
@@ -152,7 +157,7 @@ export default function SubtitleUploadModal({
       const result = await uploadSubtitleDirect(
         videoId,
         selectedFile,
-        selectedLanguage,
+        language,
         isDefault,
         { channelId }
       );
@@ -169,7 +174,7 @@ export default function SubtitleUploadModal({
           handleOpenChange(false);
         }, 1500);
       } else {
-        setError(result?.error?.message || t.subtitle?.uploadFailed || 'Failed to upload subtitle');
+        setError(result?.error?.message || t.subtitle?.uploadFailed || 'Couldn’t upload the captions');
       }
     } catch (_err) {
       setError(t.subtitle?.uploadError || 'An error occurred while uploading');
@@ -204,7 +209,7 @@ export default function SubtitleUploadModal({
             font-bold
             dark:text-white
           ">
-            {t.subtitle?.uploadSubtitle || 'Upload Subtitle'}
+            {t.subtitle?.uploadSubtitle || 'Upload captions'}
           </DialogTitle>
         </DialogHeader>
 
@@ -256,8 +261,17 @@ export default function SubtitleUploadModal({
                     </span>
                   </SelectItem>
                 ))}
+                <SelectItem value="custom">{t.subtitle.otherLanguage}</SelectItem>
               </SelectContent>
             </Select>
+            {selectedLanguage === 'custom' && (
+              <div className="space-y-1">
+                <Label htmlFor="subtitle-language-tag">{t.subtitle.languageTag}</Label>
+                <input id="subtitle-language-tag" dir="ltr" value={customLanguage} maxLength={35}
+                  onChange={event => setCustomLanguage(event.target.value)} disabled={isUploading}
+                  placeholder="zh-Hans-CN" className="w-full rounded border bg-transparent px-3 py-2" />
+              </div>
+            )}
           </div>
 
           {/* File Upload Area */}
@@ -268,7 +282,7 @@ export default function SubtitleUploadModal({
               font-medium
               dark:text-white
             ">
-              {t.subtitle?.subtitleFile || 'Subtitle File'} *
+              {t.subtitle?.subtitleFile || 'Caption file'} *
             </Label>
 
             <div
@@ -294,7 +308,7 @@ export default function SubtitleUploadModal({
               onClick={() => fileInputRef.current?.click()}
               role="button"
               tabIndex={0}
-              aria-label={t.subtitle?.uploadFileArea || 'Upload subtitle file'}
+              aria-label={t.subtitle?.uploadFileArea || 'Upload a caption file'}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
@@ -309,7 +323,7 @@ export default function SubtitleUploadModal({
                 onChange={handleFileInputChange}
                 className="hidden"
                 disabled={isUploading}
-                aria-label={t.subtitle?.uploadFileArea || 'Upload subtitle file'}
+                aria-label={t.subtitle?.uploadFileArea || 'Upload a caption file'}
                 data-testid="subtitle-file-input"
               />
 
@@ -339,7 +353,7 @@ export default function SubtitleUploadModal({
                       dark:text-gray-400
                       mt-1
                     ">
-                      {t.subtitle?.supportedFormats || 'Supported: SRT, VTT, SBV (Max 2MB)'}
+                      {t.subtitle?.supportedFormats || 'Supported: SRT, VTT, SBV (Max 1 MiB)'}
                     </p>
                   </div>
                 </div>
@@ -352,7 +366,7 @@ export default function SubtitleUploadModal({
                     md:w-10 md:h-10
                     text-blue-500
                   " />
-                  <div className="text-left">
+                  <div className="text-start">
                     <p className="
                       text-sm
                       md:text-base
@@ -369,7 +383,7 @@ export default function SubtitleUploadModal({
                       text-gray-600
                       dark:text-gray-400
                     ">
-                      {(selectedFile.size / 1024).toFixed(1)} KB
+                      {formatBytes(lang, selectedFile.size)}
                     </p>
                   </div>
                 </div>
@@ -381,7 +395,7 @@ export default function SubtitleUploadModal({
           {isValidating && (
             <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
               <Loader2 className="w-4 h-4 animate-spin" />
-              <span>{t.subtitle?.validating || 'Validating subtitle file...'}</span>
+              <span>{t.subtitle?.validating || 'Checking the caption file…'}</span>
             </div>
           )}
 
@@ -425,7 +439,7 @@ export default function SubtitleUploadModal({
                   cursor-pointer
                 "
               >
-                {t.subtitle?.setAsDefault || 'Set as default subtitle track'}
+                {t.subtitle?.setAsDefault || 'Make these the default captions'}
               </label>
             </div>
           )}
@@ -509,7 +523,7 @@ export default function SubtitleUploadModal({
                 dark:text-green-400
                 font-medium
               ">
-                {t.subtitle?.uploadSuccess || 'Subtitle uploaded successfully!'}
+                {t.subtitle?.uploadSuccess || 'Captions uploaded.'}
               </p>
             </div>
           )}
@@ -548,7 +562,7 @@ export default function SubtitleUploadModal({
               onClick={handleUpload}
               disabled={
                 !selectedFile ||
-                !selectedLanguage ||
+                !language ||
                 !validation?.valid ||
                 isUploading ||
                 success
@@ -561,7 +575,7 @@ export default function SubtitleUploadModal({
                 bg-blue-500
                 hover:bg-blue-600
                 text-white
-                disabled:opacity-50
+                aun-disabled-primary
                 disabled:cursor-not-allowed
               "
             >

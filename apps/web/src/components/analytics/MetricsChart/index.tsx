@@ -1,5 +1,6 @@
 'use client';
 
+import { fillTemplate, formatCountNoun, formatDate, formatNumber } from '@al-ummah/shared-types';
 import React from 'react';
 import { AnalyticsMetrics } from '@/lib/api/types';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -17,8 +18,8 @@ const MetricsChart: React.FC<MetricsChartProps> = ({ data }) => {
   const { t, lang, isRTL } = useLanguage();
   const d = t.analytics.dashboard;
   const locale = lang === 'ar' ? 'ar' : 'en-US';
-  const fmt = (n: number) => n.toLocaleString(locale);
-  const dayLabel = (date: string) => new Date(date).toLocaleDateString(locale, { month: 'short', day: 'numeric' });
+  const fmt = (n: number) => formatNumber(locale, n);
+  const dayLabel = (date: string) => formatDate(locale, new Date(date), { month: 'short', day: 'numeric' });
 
   const totalViews = data?.reduce((sum, m) => sum + m.views, 0) ?? 0;
   const totalLikes = data?.reduce((sum, m) => sum + m.likes, 0) ?? 0;
@@ -53,7 +54,7 @@ const MetricsChart: React.FC<MetricsChartProps> = ({ data }) => {
               <div
                 className="bg-blue-500 dark:bg-blue-400 rounded-t w-full min-h-[2px] transition-all duration-300 hover:bg-blue-600 dark:hover:bg-blue-300"
                 style={{ height: scale(metric.views, maxViews, 100) }}
-                title={`${dayLabel(metric.date)}: ${d.viewsCount.replace('{count}', fmt(metric.views))}`}
+                title={`${dayLabel(metric.date)}: ${formatCountNoun(lang, metric.views, 'view')}`}
               />
               {index % labelEvery === 0 && (
                 <span className="text-[10px] text-gray-500 dark:text-gray-400 mt-1 whitespace-nowrap">{dayLabel(metric.date)}</span>
@@ -74,7 +75,7 @@ const MetricsChart: React.FC<MetricsChartProps> = ({ data }) => {
                 title={`${dayLabel(metric.date)}: ${d.likes} ${fmt(metric.likes)}`}
               />
               <div
-                className="bg-yellow-500 dark:bg-yellow-400 rounded w-full min-h-[2px]"
+                className="bg-brand dark:bg-brand rounded w-full min-h-[2px]"
                 style={{ height: scale(metric.comments, maxComments, 45) }}
                 title={`${dayLabel(metric.date)}: ${d.comments} ${fmt(metric.comments)}`}
               />
@@ -87,7 +88,7 @@ const MetricsChart: React.FC<MetricsChartProps> = ({ data }) => {
             <span className="text-xs text-gray-600 dark:text-gray-300">{d.likes}</span>
           </div>
           <div className="flex items-center gap-2">
-            <div className="w-3 h-3 bg-yellow-500 rounded"></div>
+            <div className="w-3 h-3 bg-brand rounded"></div>
             <span className="text-xs text-gray-600 dark:text-gray-300">{d.comments}</span>
           </div>
         </div>
@@ -102,7 +103,7 @@ const MetricsChart: React.FC<MetricsChartProps> = ({ data }) => {
               <div
                 className="bg-purple-500 dark:bg-purple-400 rounded-t w-full min-h-[2px]"
                 style={{ height: scale(metric.watchTime || 0, maxWatchTime, 100) }}
-                title={`${dayLabel(metric.date)}: ${d.minutesCount.replace('{count}', fmt(minutes(metric.watchTime)))}`}
+                title={`${dayLabel(metric.date)}: ${fillTemplate(locale, d.minutesCount, { count: minutes(metric.watchTime) })}`}
               />
             </div>
           ))}
@@ -117,7 +118,7 @@ const MetricsChart: React.FC<MetricsChartProps> = ({ data }) => {
               <div
                 className="bg-red-500 dark:bg-red-400 rounded-t w-full min-h-[2px]"
                 style={{ height: scale(metric.subscribers || 0, maxSubscribers, 100) }}
-                title={`${dayLabel(metric.date)}: ${d.subscribersCount.replace('{count}', fmt(metric.subscribers || 0))}`}
+                title={`${dayLabel(metric.date)}: ${formatCountNoun(lang, metric.subscribers, 'newSubscriber')}`}
               />
             </div>
           ))}

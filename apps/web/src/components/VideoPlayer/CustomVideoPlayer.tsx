@@ -45,13 +45,21 @@
 'use client';
 import { logger } from '@/lib/logger-client';
 
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback, useSyncExternalStore } from 'react';
+import type { AudioTrackView } from '@al-ummah/shared-types';
+import { useAudioTrackChoice } from '@/hooks/useAudioTrackChoice';
 import { createVideoPlayer, disposeVideoPlayer } from '@/lib/video/videojs-setup';
+import { isSameMediaUrl } from '@/lib/video/media-url';
+import { isLivePlayback } from '@/lib/video/live-state';
+import { beginStart, type PlaybackStart } from '@/lib/video/start-playback';
+import { recoverStuckSeeks } from '@/lib/video/seek-recovery';
+import { playerAnalyticsContext } from '@/lib/analytics/traffic-source';
 import { VideoAnalytics } from '@/services/analytics/video-analytics';
 import {
   createVideoErrorHandler,
   VideoErrorHandler,
-  VideoError
+  VideoError,
+  VideoErrorType,
 } from '@/lib/video/error-handler';
 import {
   createVideoFallbackStrategy,
@@ -62,27 +70,47 @@ import {
   setupFullscreenPiP,
   lockOrientationLandscape
 } from '@/lib/video/fullscreen-pip';
-import { initializeVolumeControls } from '@/lib/video/volume-control';
+import { normalizeVideoSources } from '@/lib/video/delivery';
+import { applySavedVolume, initializeVolumeControls, markAutoMuted } from '@/lib/video/volume-control';
+import { canPlayOurHls, hasPlaybackTech, hlsSupport, whenPlaybackTech } from '@/lib/video/playback-support';
 import { setupKeyboardShortcuts } from '@/lib/video/keyboard-shortcuts';
 import { setupMobileTouchControls, isMobileDevice } from '@/lib/video/mobile-touch';
 import { showGestureHintOnce } from '@/lib/video/gesture-hint';
 import { setupAccessibility } from '@/lib/video/accessibility';
 import { createPerformanceMonitor } from '@/lib/video/performance-monitor';
 import { ErrorDisplay } from './ErrorDisplay';
-import { BufferingIndicator } from './LoadingStates';
+import { SettingsMenu } from './SettingsMenu';
+import { PlayerLinkOverlay, type PlayerOverlayLink } from './PlayerLinkOverlay';
+import { quranPlayerCredit, useQuranCaptionCredit, type CreditPlayerLike } from './useQuranCaptionCredit';
+import { ProgressTooltip } from './ProgressTooltip';
+import { AUTO_ADVANCE_SECONDS, EndScreen, MiniPlayerButtons } from './PlayerOverlays';
+import { getPlayerUi, subscribePlayerUi } from '@/lib/video/player-ui';
+import { keepFrameInView, stickyTopInset } from '@/lib/video/theatre-scroll';
+
+/** The phone tab bar (56px) and a small gap: a portrait frame stays above it (#1513) */
+const PHONE_TAB_BAR_ROOM = 56 + 16;
+import { MINI_ENTER_BELOW, MINI_LEAVE_ABOVE, PIN_MEDIA_QUERY, nextMini, nextPinned } from '@/lib/video/mini-player';
+import { applyBuiltInIcons } from '@/lib/video/components';
+import { captionDownloadHref } from '@/lib/video/subtitle-tracks';
+import { useFeatures } from '@/hooks/useFeatures';
 import { ViewerCount } from './ViewerCount';
 import { KeyboardHelpModal } from './KeyboardHelpModal';
 import { setupTouchFeedback } from '@/lib/touch/touch-feedback';
 import { useVideoPlayerI18n } from '@/lib/video/i18n';
 import { useVideoWebSocket } from '@/hooks/useVideoWebSocket';
 import { useWatchProgress } from '@/hooks/useWatchProgress';
-import { formatResumeTime, resumePosition, startOverStillRelevant } from '@/lib/video/resume';
+import { START_OVER_GRACE_SECONDS, formatResumeTime, resumePosition, startOverStillRelevant } from '@/lib/video/resume';
+import '@/theme/player-themes.css';
 import '@/styles/video-player.css';
+import '@/styles/player-skin.css';
 import '@/styles/keyboard-feedback.css';
 import type { Player } from 'video.js';
 import { hasErrorMethod, type ExtendedPlayer } from '@/lib/video/videojs';
 import type { PlayerTextTrack } from '@/lib/video/subtitle-tracks';
 import type { AnalyticsContext } from '@al-ummah/shared-types';
+
+// Layout effects only run in the browser; React 18 warns when the server render meets one
+const useBrowserLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 export interface CustomVideoPlayerProps {
   videoId: string;
@@ -93,11 +121,18 @@ export interface CustomVideoPlayerProps {
     type: string;
   }>;
   poster?: string;
+  /**
+   * The video is vertical (Bunny's stored height > width): the frame starts
+   * portrait so the poster is not shown in a 16:9 box until metadata loads
+   */
+  initialPortrait?: boolean;
   controls?: boolean;
   autoplay?: boolean;
   enableAnalytics?: boolean;
   enableWebSocket?: boolean;
   isLive?: boolean;
+  /** Short by the shared rule: always starts from the beginning (no resume) */
+  isShort?: boolean;
   className?: string;
   ariaLabel?: string;
   /** Video title (kept for callers; the resume prompt that showed it is gone, #242) */
@@ -109,12 +144,31 @@ export interface CustomVideoPlayerProps {
   textTracks?: PlayerTextTrack[];
   /** Called once the Video.js player is ready (e.g. for chapter integration) */
   onPlayerReady?: (player: Player) => void;
+  /**
+   * Asked before the error screen is shown: true when the caller is moving to another source for
+   * this error (the delivery fallback, VideoPagePlayer/useDeliveryPlayback.ts), so the player stays.
+   */
+  onPlaybackError?: (player: Player) => boolean;
   /** Start position in seconds (watch page ?t=, embed start=) */
   startTime?: number;
   /** Start muted, overriding the remembered volume (embed autoplay must be muted) */
   muted?: boolean;
   /** Playback surface sent with analytics batches (embeds tag source/origin) */
   analyticsContext?: AnalyticsContext;
+  /**
+   * The page asks for playback to start once loaded (playlist playback, an in-app advance;
+   * docs/specs/PLAYLIST-PLAYBACK.md section 4.1). Unmuted first; when the browser refuses
+   * (NotAllowedError) it plays muted with a "Tap to unmute" button.
+   */
+  autoplayIntent?: boolean;
+  /** Started by the countdown rather than the viewer: the view is flagged as autoplayed in analytics */
+  autoplayedView?: boolean;
+  /** Inside a playlist: start at 0 and offer the saved position ("Resume at") instead of seeking */
+  offerResume?: boolean;
+  /** Load and save watch progress and use it for resume. Disable for editing previews. */
+  enableWatchProgress?: boolean;
+  /** The video's audio tracks (VideoView.audioTracks; wiki AUN-MULTI-AUDIO): menu labels and the first track */
+  audioTracks?: AudioTrackView[];
 }
 
 /**
@@ -126,11 +180,13 @@ export default function CustomVideoPlayer({
   authToken,
   sources,
   poster,
+  initialPortrait = false,
   controls = true,
   autoplay = false,
   enableAnalytics = true,
   enableWebSocket = true,
   isLive = false,
+  isShort = false,
   className = '',
   ariaLabel,
   lang = 'en',
@@ -138,13 +194,23 @@ export default function CustomVideoPlayer({
   onSourceChange,
   textTracks,
   onPlayerReady,
+  onPlaybackError,
   startTime,
   muted,
   analyticsContext,
+  autoplayIntent = false,
+  autoplayedView = false,
+  offerResume = false,
+  enableWatchProgress = true,
+  audioTracks,
 }: CustomVideoPlayerProps) {
+  const explicitStart = startTime !== undefined && Number.isFinite(startTime) && startTime >= 0 ? startTime : undefined;
   const { t, dir } = useVideoPlayerI18n(lang);
   const playerRef = useRef<Player | null>(null);
   const videoElementRef = useRef<HTMLVideoElement | null>(null);
+  // Kept across ref detach (null) so the unmount effect can tell Strict Mode's
+  // simulated unmount (element still connected in DOM) from a true unmount.
+  const mountedVideoElementRef = useRef<HTMLVideoElement | null>(null);
   const analyticsRef = useRef<VideoAnalytics | null>(null);
   const errorHandlerRef = useRef<VideoErrorHandler | null>(null);
   const fallbackStrategyRef = useRef<VideoFallbackStrategy | null>(null);
@@ -157,14 +223,45 @@ export default function CustomVideoPlayer({
   const qualityLevelsCleanupRef = useRef<(() => void) | null>(null);
   const isInitializingRef = useRef(false);
   const onPlayerReadyRef = useRef(onPlayerReady);
+  const onPlaybackErrorRef = useRef(onPlaybackError);
+  onPlaybackErrorRef.current = onPlaybackError;
   const addedTextTracksRef = useRef<Array<{ track: unknown }>>([]);
   const [playerReady, setPlayerReady] = useState(false);
+  useAudioTrackChoice(playerReady ? (playerRef.current as unknown as Parameters<typeof useAudioTrackChoice>[0]) : null, audioTracks, lang);
+  // QF's short credit, linked, next to Quran captions while they show (QF 2026-11-23)
+  const { features } = useFeatures();
+  const playerCredits = features.playerCredits !== false;
+  const quranCredit = useQuranCaptionCredit(playerReady ? (playerRef.current as unknown as CreditPlayerLike) : null, playerReady, playerCredits);
+  // In the cue's language and direction, not the page's (wiki AUN-PLAYER-LINKS §6.2)
+  const playerLinks: PlayerOverlayLink[] = quranCredit.showing
+    ? [{ id: 'quran-foundation', ...quranPlayerCredit(quranCredit.language), dir: quranCredit.dir, placement: 'caption-end', testId: 'player-quran-credit' }]
+    : [];
   const [currentError, setCurrentError] = useState<VideoError | null>(null);
+  const validSources = useMemo(() => normalizeVideoSources(sources), [sources]);
+  const validSourcesRef = useRef(validSources);
+  validSourcesRef.current = validSources;
   const [isRetrying, setIsRetrying] = useState(false);
-  const [isBuffering, setIsBuffering] = useState(false);
-  const [bufferProgress, setBufferProgress] = useState<number>(0);
+  const [ended, setEnded] = useState(false);
+  const [mini, setMini] = useState(false);
+  // Phones: the player stays pinned to the top while the page scrolls (lib/video/mini-player.ts)
+  const [pinned, setPinned] = useState(false);
+  const [portrait, setPortrait] = useState(initialPortrait);
+  const miniDismissedRef = useRef(false);
+  const frameRef = useRef<HTMLDivElement | null>(null);
+  const playerUi = useSyncExternalStore(subscribePlayerUi, getPlayerUi, getPlayerUi);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isKeyboardHelpOpen, setIsKeyboardHelpOpen] = useState(false);
+  // Autoplay's muted fallback is on: the "Tap to unmute" button shows
+  const [mutedAutoplay, setMutedAutoplay] = useState(false);
+  const autoplayIntentRef = useRef(autoplayIntent);
+  autoplayIntentRef.current = autoplayIntent;
+  // Starts playback the page asked for (set once the player is ready); the source swap of the next
+  // video calls it again, since the player is not created anew
+  const startAutoplayRef = useRef<(player: ExtendedPlayer) => void>(() => undefined);
+  // That start, while it may still play: the next video's start, or a pause, ends it
+  const pendingStartRef = useRef<PlaybackStart | null>(null);
+  // The video the player last loaded (the source swap of a seamless next compares against it)
+  const loadedVideoIdRef = useRef(videoId);
   const touchFeedbackCleanupRef = useRef<(() => void) | null>(null);
 
   // Phase 3: Advanced analytics state tracking
@@ -175,7 +272,7 @@ export default function CustomVideoPlayer({
   // WebSocket integration for real-time metrics
   // Memoize onError to prevent re-creating on every render
   const handleWebSocketError = useCallback((error: Error) => {
-    logger.error('[CustomVideoPlayer] WebSocket error:', error);
+    logger.warn('[CustomVideoPlayer] WebSocket error (viewer count will reconnect):', error);
   }, []);
 
   const { viewerCount, isConnected: wsConnected } = useVideoWebSocket({
@@ -197,6 +294,7 @@ export default function CustomVideoPlayer({
     userId,
     authToken,
     {
+      enabled: enableWatchProgress,
       enableDebugLogging: process.env.NODE_ENV === 'development',
     }
   );
@@ -208,15 +306,21 @@ export default function CustomVideoPlayer({
   const [resumeAt, setResumeAt] = useState<number | null>(null);
   const [showStartOver, setShowStartOver] = useState(false);
   const [resumeAnnouncement, setResumeAnnouncement] = useState('');
+  // Inside a playlist the saved position is offered, not jumped to (D12)
+  const [resumeOffer, setResumeOffer] = useState<number | null>(null);
   const resumeDecidedForRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!playerReady || !loadedProgress || loadedProgress.videoId !== videoId) return;
+    if (!enableWatchProgress || explicitStart !== undefined || !playerReady || !loadedProgress || loadedProgress.videoId !== videoId) return;
     if (resumeDecidedForRef.current === videoId) return;
     resumeDecidedForRef.current = videoId;
     const player = playerRef.current as ExtendedPlayer | null;
-    if (!player || (startTime && startTime > 0)) return;
-    const position = resumePosition(loadedProgress, isLive);
+    if (!player) return;
+    const position = resumePosition(loadedProgress, isLive, isShort);
     if (position === null) return;
+    if (offerResume) {
+      setResumeOffer(position);
+      return;
+    }
 
     const seekToResume = () => {
       try {
@@ -230,11 +334,75 @@ export default function CustomVideoPlayer({
       }
       setResumeAt(position);
       setShowStartOver(true);
-      setResumeAnnouncement(t.resume.resumingAt.replace('{time}', formatResumeTime(position)));
+      setResumeAnnouncement(t.resume.resumingAt.replace('{time}', formatResumeTime(position, lang)));
     };
-    if ((player.readyState?.() ?? 0) >= 1) seekToResume();
-    else player.one('loadedmetadata', seekToResume);
-  }, [playerReady, loadedProgress, videoId, isLive, startTime, t]);
+    // Through MSE (VHS), once the first frame is buffered: WebKitGTK's MSE (GStreamer) fails a
+    // seek made while nothing is buffered yet ("Failed to push buffer", a code 4 media error), and
+    // that error replaced the player with the error screen. Native HLS (Safari, iOS) stays on
+    // metadata: iOS buffers no frame before the first play, so loadeddata would come too late
+    let viaMse = false;
+    try {
+      viaMse = !!(player as unknown as { tech?: (opts: object) => { vhs?: unknown } | undefined })
+        .tech?.({ IWillNotUseThisInPlugins: true })?.vhs;
+    } catch {
+      viaMse = false;
+    }
+    const needed = viaMse ? 2 : 1;
+    if ((player.readyState?.() ?? 0) >= needed) seekToResume();
+    else player.one(viaMse ? 'loadeddata' : 'loadedmetadata', seekToResume);
+  }, [enableWatchProgress, explicitStart, playerReady, loadedProgress, videoId, isLive, isShort, t, offerResume, lang]);
+
+  // The offer goes once the viewer is well into the video (or took it)
+  useEffect(() => {
+    const player = playerRef.current;
+    if (resumeOffer === null || !player) return undefined;
+    const onTimeUpdate = () => {
+      let time: number;
+      try {
+        time = player.currentTime() ?? 0;
+      } catch {
+        return;
+      }
+      if (time > START_OVER_GRACE_SECONDS) setResumeOffer(null);
+    };
+    player.on('timeupdate', onTimeUpdate);
+    return () => {
+      player.off('timeupdate', onTimeUpdate);
+    };
+  }, [resumeOffer]);
+
+  const handleTakeResume = useCallback(() => {
+    const player = playerRef.current;
+    const at = resumeOffer;
+    setResumeOffer(null);
+    if (!player || at === null) return;
+    player.currentTime(at);
+    if (player.paused()) void Promise.resolve(player.play()).catch(() => undefined);
+    (player.el() as HTMLElement | null)?.focus?.();
+  }, [resumeOffer]);
+
+  // The muted fallback ends when the viewer turns the sound on (button, key or volume control)
+  useEffect(() => {
+    const player = playerRef.current as ExtendedPlayer | null;
+    if (!mutedAutoplay || !player) return undefined;
+    const onVolume = () => {
+      if (!player.muted()) setMutedAutoplay(false);
+    };
+    player.on('volumechange', onVolume);
+    return () => {
+      player.off('volumechange', onVolume);
+    };
+  }, [mutedAutoplay]);
+
+  const handleUnmute = useCallback(() => {
+    const player = playerRef.current as ExtendedPlayer | null;
+    setMutedAutoplay(false);
+    if (!player) return;
+    markAutoMuted(player, false);
+    player.muted(false);
+    if (player.volume() === 0) player.volume(0.7);
+    (player.el() as HTMLElement | null)?.focus?.();
+  }, []);
 
   // The pill goes once playback is well past the resume point or back at 0
   useEffect(() => {
@@ -309,8 +477,16 @@ export default function CustomVideoPlayer({
     );
 
     setCurrentError(categorizedError);
-    logger.error('[CustomVideoPlayer] Error:', categorizedError);
-    logger.error('[CustomVideoPlayer] Error Details (JSON):', JSON.stringify(categorizedError, null, 2));
+    // No tech: Video.js found no source this browser can play. Every source is H.264 HLS, so the
+    // report says what the browser offers for it (Media Source with H.264, native HLS).
+    const techless = !!playerRef.current && !hasPlaybackTech(playerRef.current);
+    const unsupportedBrowser = techless && !canPlayOurHls();
+    const reported = techless ? { ...categorizedError, tech: false, browser: hlsSupport() } : categorizedError;
+    if (unsupportedBrowser) {
+      logger.warn('[CustomVideoPlayer] Browser cannot play H.264 HLS:', reported);
+    } else {
+      logger.error('[CustomVideoPlayer] Error:', reported);
+    }
 
     // Track error in analytics
     analyticsRef.current?.trackError({
@@ -349,7 +525,8 @@ export default function CustomVideoPlayer({
 
   /**
    * Attach subtitle tracks. Previously added remote tracks are removed first so
-   * switching videos (or reloading the track list) never duplicates tracks.
+   * switching videos (or reloading the track list) never duplicates tracks. The
+   * tracks follow this list, not the source, so a source reset keeps them.
    */
   useEffect(() => {
     const player = playerRef.current;
@@ -375,7 +552,9 @@ export default function CustomVideoPlayer({
             default: track.default,
             mode: track.default ? 'showing' : 'disabled',
           },
-          false
+          // This effect removes them itself; left to Video.js they would be dropped whenever the
+          // source is set again (Safari's HLS path sets it twice), losing captions there
+          true
         );
         if (element) addedTextTracksRef.current.push(element);
       } catch (err) {
@@ -390,6 +569,16 @@ export default function CustomVideoPlayer({
       });
     }
   }, [playerReady, textTracks, videoId]);
+
+  // Viewer caption download is an admin switch, off by default (owner decision 2026-11-22): off, the menu has no Download row
+  /** The shown caption track's download link (our API's tracks only); a language can have two, told apart by label. */
+  const captionDownloadUrl = useCallback(
+    (language: string, label?: string) => {
+      const track = (textTracks || []).find((t) => t.srclang === language && (!label || t.label === label));
+      return track ? captionDownloadHref(track.src) : null;
+    },
+    [textTracks]
+  );
 
   /**
    * Handle retry button click
@@ -435,6 +624,7 @@ export default function CustomVideoPlayer({
   const videoRefCallback = useCallback((videoElement: HTMLVideoElement | null) => {
     // Store the element reference
     videoElementRef.current = videoElement;
+    if (videoElement) mountedVideoElementRef.current = videoElement;
 
     // If element is being removed (null), just store the ref
     // DON'T dispose the player here - let the cleanup useEffect handle it
@@ -472,16 +662,14 @@ export default function CustomVideoPlayer({
 
       // Initialize analytics (Phase 1.5)
       if (enableAnalytics) {
-        analyticsRef.current = (analyticsContext
-          ? new VideoAnalytics(videoId, userId, { context: analyticsContext })
-          : new VideoAnalytics(videoId, userId));
+        analyticsRef.current = new VideoAnalytics(videoId, userId, { context: playerAnalyticsContext(analyticsContext, videoId, autoplayedView) });
       }
 
       // Initialize Video.js player with the DOM element
       playerRef.current = createVideoPlayer(videoElement, {
         controls,
         autoplay,
-        sources,
+        sources: validSourcesRef.current,
         poster,
         language: lang,
       });
@@ -497,22 +685,78 @@ export default function CustomVideoPlayer({
         isInitializingRef.current = false;
         setPlayerReady(true);
         analyticsRef.current?.trackReady();
-        onPlayerReadyRef.current?.(player);
 
         // Reset quartiles when video loads
         quartilesFiredRef.current.clear();
 
         // Phase 2.5: Initialize volume controls
         volumeControlsCleanupRef.current = initializeVolumeControls(player, lang);
-        // Muted start wins over the remembered volume (browsers only autoplay muted)
-        if (muted) (player as ExtendedPlayer).muted(true);
+        // A seek that never finishes (Firefox/VHS, paused) is tried again (lib/video/seek-recovery.ts).
+        // Cleared on the player's dispose.
+        recoverStuckSeeks(player as never, {
+          progress: () => {
+            const tech = (player as unknown as { tech?: (o: unknown) => { vhs?: { stats?: { mediaBytesTransferred?: number } } } }).tech?.({ IWillNotUseThisInPlugins: true });
+            return tech?.vhs?.stats?.mediaBytesTransferred ?? NaN;
+          },
+          onRetry: (target, attempt) => logger.warn('[CustomVideoPlayer] Seek did not finish; seeking again', { videoId, target, attempt }),
+        });
+        // Muted start wins over the remembered volume (browsers only autoplay muted). Once the
+        // player has a tech: without one (no source it could play) muted() throws
+        if (muted) {
+          markAutoMuted(player, true);
+          whenPlaybackTech(player as unknown as Parameters<typeof whenPlaybackTech>[0], () => (player as ExtendedPlayer).muted(true));
+        }
+        // After the remembered volume, so a start the page makes here is not re-muted by it
+        onPlayerReadyRef.current?.(player);
+
+        // The page asked for playback (a playlist, an in-app advance): unmuted first, as the
+        // viewer's earlier gesture in this document allows; muted when the browser refuses
+        startAutoplayRef.current = (extended: ExtendedPlayer) => {
+          const attempt = () => Promise.resolve(extended.play());
+          let retried = false;
+          pendingStartRef.current?.cancel();
+          const pending = beginStart(extended);
+          pendingStartRef.current = pending;
+          const start = () => {
+            if (extended.isDisposed() || pending.cancelled()) return;
+            attempt().catch((error: unknown) => {
+              const name = (error as { name?: string } | null)?.name;
+              // Disposed, paused meanwhile, or the next video's start took over
+              if (extended.isDisposed() || pending.cancelled()) return;
+              // The source was still being attached (Firefox and WebKit abort that play): once more when it is
+              if (name === 'AbortError' && !retried) {
+                retried = true;
+                pending.afterReload(start);
+                return;
+              }
+              if (name !== 'NotAllowedError') {
+                logger.debug('[CustomVideoPlayer] Autoplay did not start', { videoId, name });
+                return;
+              }
+              logger.debug('[CustomVideoPlayer] Unmuted autoplay refused; playing muted', { videoId });
+              markAutoMuted(extended, true);
+              extended.muted(true);
+              attempt()
+                .then(() => { if (!extended.isDisposed()) setMutedAutoplay(true); })
+                .catch(() => {
+                  // Even muted play was refused: the big play button stays, and the viewer's sound comes back
+                  markAutoMuted(extended, false);
+                  if (!extended.isDisposed()) applySavedVolume(extended);
+                });
+            });
+          };
+          // Once the source is ready (docs/specs/PLAYLIST-PLAYBACK.md section 4.1)
+          if ((extended.readyState?.() ?? 0) >= 1) start();
+          else extended.one('loadedmetadata', start);
+        };
+        if (autoplayIntentRef.current) startAutoplayRef.current(player as ExtendedPlayer);
 
         // Start position: applied once the duration is known (seeking earlier is ignored)
-        if (startTime && startTime > 0) {
+        if (explicitStart !== undefined) {
           const seekToStart = () => {
             const duration = player.duration();
-            if (!duration || !Number.isFinite(duration) || startTime < duration) {
-              player.currentTime(startTime);
+            if (!duration || !Number.isFinite(duration) || explicitStart < duration) {
+              player.currentTime(explicitStart);
             }
           };
           if ((player as ExtendedPlayer).readyState?.() >= 1) seekToStart();
@@ -521,6 +765,15 @@ export default function CustomVideoPlayer({
 
         // Phase 2.6: Setup fullscreen and PiP
         setupFullscreenPiP(player as ExtendedPlayer);
+        applyBuiltInIcons(player.el());
+
+        // Shorts: a portrait video gets a portrait frame. Safari's native HLS can report no
+        // dimensions at loadedmetadata and fills them in later with the media resize event.
+        const extendedForAspect = player as ExtendedPlayer;
+        const updateAspect = () => setPortrait(extendedForAspect.videoHeight() > extendedForAspect.videoWidth());
+        player.on('loadedmetadata', updateAspect);
+        player.on('resize', updateAspect);
+        if (extendedForAspect.readyState() >= 1) updateAspect();
 
         // Phase 2.3: Setup keyboard shortcuts
         keyboardShortcutsCleanupRef.current = setupKeyboardShortcuts(player as ExtendedPlayer, {
@@ -539,6 +792,7 @@ export default function CustomVideoPlayer({
             enableDoubleTap: true,
             enableSwipeVolume: true,
             enableLongPress: true,
+            lang,
           });
           showGestureHintOnce(player.el() as HTMLElement, lang);
         }
@@ -573,6 +827,7 @@ export default function CustomVideoPlayer({
 
         // Phase 1.5: Basic event tracking
         player.on('play', () => {
+          setEnded(false);
           analyticsRef.current?.trackPlay();
           setCurrentError(null); // Clear error on successful play
           setIsPlaying(true);
@@ -583,7 +838,13 @@ export default function CustomVideoPlayer({
           setIsPlaying(false);
         });
 
+        player.on('seeking', () => setEnded(false));
+        player.on('loadstart', () => setEnded(false));
         player.on('ended', () => {
+          // A live stream can report ended while it waits for the next segment (WebKit on Linux
+          // does); it has no up next until its playlist ends, which makes the duration finite
+          const live = isLivePlayback(player as unknown as Parameters<typeof isLivePlayback>[0]);
+          if (!live && !(player as ExtendedPlayer).loop()) setEnded(true);
           analyticsRef.current?.trackComplete();
           setIsPlaying(false);
         });
@@ -592,6 +853,8 @@ export default function CustomVideoPlayer({
           // Get error from player using type guard for safety
           if (hasErrorMethod(player)) {
             const playerError = player.error();
+            // Another source is on its way (the delivery fallback): no error screen
+            if (playerError && onPlaybackErrorRef.current?.(player)) return;
             if (playerError && handleVideoErrorRef.current) {
               handleVideoErrorRef.current(playerError);
             }
@@ -603,7 +866,7 @@ export default function CustomVideoPlayer({
         // that is already set so the localized ErrorDisplay replaces the player.
         if (hasErrorMethod(player)) {
           const earlyError = player.error();
-          if (earlyError && handleVideoErrorRef.current) {
+          if (earlyError && !onPlaybackErrorRef.current?.(player) && handleVideoErrorRef.current) {
             logger.warn('[CustomVideoPlayer] Player errored before ready', { code: earlyError.code });
             handleVideoErrorRef.current(earlyError);
           }
@@ -660,7 +923,10 @@ export default function CustomVideoPlayer({
           const duration = player.duration();
 
           // #235: real watch time (seeks/pauses break the run inside)
-          if (!player.paused()) analyticsRef.current?.trackPlayback(currentTime);
+          if (!player.paused()) {
+            analyticsRef.current?.trackPlayback(currentTime);
+            analyticsRef.current?.trackRetention(currentTime, duration);
+          }
 
           // Skip if duration not available yet
           if (!duration || isNaN(duration) || duration === 0) {
@@ -694,48 +960,14 @@ export default function CustomVideoPlayer({
         });
 
         // Phase 4.20: Buffering events - track buffer start and end times
+        // Phase 4.20: buffering metrics. The themed Video.js spinner shows the state.
         player.on('waiting', () => {
-          // Video is buffering (waiting for data)
-          setIsBuffering(true);
           analyticsRef.current?.trackBufferStart();
         });
 
         player.on('canplay', () => {
-          // Video can resume playback after buffering
-          setIsBuffering(false);
           // trackBufferEnd() automatically calculates duration since trackBufferStart()
           analyticsRef.current?.trackBufferEnd();
-        });
-
-        player.on('playing', () => {
-          // Video is playing - clear buffering state
-          setIsBuffering(false);
-        });
-
-        // Phase 4.20: Track buffer progress (throttled to 500ms)
-        let lastBufferUpdate = 0;
-        const BUFFER_UPDATE_INTERVAL = 500; // 500ms
-
-        player.on('progress', () => {
-          const now = Date.now();
-          if (now - lastBufferUpdate < BUFFER_UPDATE_INTERVAL) {
-            return;
-          }
-          lastBufferUpdate = now;
-
-          const extPlayer = player as ExtendedPlayer;
-          // Use proper type-safe buffered() method
-          if (typeof extPlayer.buffered === 'function') {
-            const buffered = extPlayer.buffered();
-            const duration = extPlayer.duration ? extPlayer.duration() : 0;
-
-            if (buffered.length > 0 && duration > 0) {
-              // Calculate percentage of video buffered
-              const bufferedEnd = buffered.end(buffered.length - 1);
-              const percentage = (bufferedEnd / duration) * 100;
-              setBufferProgress(Math.min(100, percentage));
-            }
-          }
         });
 
         // Quality change tracking (if quality selector is available)
@@ -797,19 +1029,32 @@ export default function CustomVideoPlayer({
     if (!playerRef.current || !videoId) return;
 
     const player = playerRef.current as ExtendedPlayer;
-    const currentSrc = player.currentSrc();
-    const newSrc = sources[0]?.src;
+    // The source Video.js was given (the element reports a blob or an absolute URL instead)
+    const currentSrc = (player as ExtendedPlayer & { currentSource?: () => { src?: string } | undefined }).currentSource?.()?.src || player.currentSrc();
+    const newSrc = validSources[0]?.src;
 
-    // Only update if the source actually changed
-    if (currentSrc && newSrc && currentSrc !== newSrc) {
+    // Only when the page moved to another video (seamless next) or its source changed. Right after
+    // the player is created it reports no source yet: that is the first load, not a swap.
+    const movedOn = loadedVideoIdRef.current !== videoId;
+    loadedVideoIdRef.current = videoId;
+    if (!newSrc) {
+      pendingStartRef.current?.cancel();
+      isInitializingRef.current = false;
+      disposeVideoPlayer(playerRef.current);
+      playerRef.current = null;
+      setPlayerReady(false);
+      return;
+    }
+    if (newSrc && ((currentSrc && !isSameMediaUrl(currentSrc, newSrc)) || (movedOn && !(currentSrc && isSameMediaUrl(currentSrc, newSrc))))) {
       logger.debug(`[CustomVideoPlayer] Video ID changed, updating source to ${videoId}`);
 
       // Reset quartiles for new video
       quartilesFiredRef.current.clear();
       lastProgressTrackRef.current = 0;
 
-      // Update player source
-      player.src(sources);
+      // Update player source (a start of the last video ends with it)
+      pendingStartRef.current?.cancel();
+      player.src(validSources);
 
       if (poster) {
         player.poster(poster);
@@ -819,18 +1064,25 @@ export default function CustomVideoPlayer({
       if (analyticsRef.current) {
         analyticsRef.current.destroy();
         if (enableAnalytics) {
-          analyticsRef.current = (analyticsContext
-          ? new VideoAnalytics(videoId, userId, { context: analyticsContext })
-          : new VideoAnalytics(videoId, userId));
+          analyticsRef.current = new VideoAnalytics(videoId, userId, { context: playerAnalyticsContext(analyticsContext, videoId, autoplayedView) });
         }
       }
 
       // Load the new video
       player.load();
+
+      // Seamless next (the page keeps this player): what belonged to the last video goes, the
+      // frame takes the new video's shape before its metadata, and playback starts when asked
+      setEnded(false);
+      setCurrentError(null);
+      setShowStartOver(false);
+      setResumeOffer(null);
+      setPortrait(initialPortrait);
+      if (autoplayIntentRef.current) startAutoplayRef.current(player);
     }
   // analyticsContext is fixed for the life of an embed frame
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [videoId, sources, poster, enableAnalytics, userId]);
+  }, [videoId, validSources, poster, enableAnalytics, userId]);
 
   /**
    * Cleanup effect - runs when component unmounts
@@ -843,12 +1095,12 @@ export default function CustomVideoPlayer({
   useEffect(() => {
     return () => {
       // React Strict Mode Guard:
-      // During Strict Mode's simulated unmount, the ref callback is called with null,
-      // which sets videoElementRef.current to null. In this case, we should NOT dispose
-      // the player because the element will be re-attached during the second mount.
-      // Only dispose when this is a TRUE unmount (component being removed from tree).
-      if (!videoElementRef.current) {
-        logger.debug('[CustomVideoPlayer] Cleanup skipped - video element ref is null (likely Strict Mode simulated unmount)');
+      // During Strict Mode's simulated unmount, React detaches refs without removing
+      // the <video> node from the document (isConnected stays true). On a true
+      // unmount, React removes the DOM subtree before passive effect cleanups run
+      // (isConnected is false), so we dispose the player and analytics cleanly.
+      if (mountedVideoElementRef.current?.isConnected) {
+        logger.debug('[CustomVideoPlayer] Cleanup skipped - video element still connected (Strict Mode simulated unmount)');
         return;
       }
 
@@ -919,18 +1171,201 @@ export default function CustomVideoPlayer({
   }, []);
 
   /**
-   * Render error display if there's an error
+   * Whole-pixel frame (docs/specs/VIDEO-PLAYER.md section 3): a 16:9 box often has a fractional
+   * height, which antialiases the bottom edge differently from the top. The frame's height is
+   * set from its width and rounded.
    */
-  if (currentError) {
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!frame || typeof ResizeObserver === 'undefined') return undefined;
+    const fit = () => {
+      const phonePortrait = portrait && typeof window.matchMedia === 'function' && window.matchMedia(PIN_MEDIA_QUERY).matches;
+      // On phones a portrait frame may be narrower than its column (below), so it is measured on
+      // the column there; everywhere else on the frame itself, as before
+      const width = (phonePortrait ? frame.parentElement ?? frame : frame).getBoundingClientRect().width;
+      if (width <= 0) return;
+      let height = Math.round(width * (portrait ? 16 / 9 : 9 / 16));
+      frame.style.width = '';
+      frame.style.marginInline = '';
+      // Phones: a portrait video fills the width at 9:16, but never taller than the space between
+      // the sticky header and the tab bar; then the frame narrows (centred) instead of showing the
+      // video in black side bars (#1513)
+      if (phonePortrait) {
+        const room = Math.round(window.innerHeight - stickyTopInset(document) - PHONE_TAB_BAR_ROOM);
+        if (room > 0 && height > room) {
+          height = room;
+          frame.style.width = `${Math.round((room * 9) / 16)}px`;
+          frame.style.marginInline = 'auto';
+        }
+      }
+      frame.style.height = `${height}px`;
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(frame);
+    if (frame.parentElement) ro.observe(frame.parentElement);
+    window.addEventListener('resize', fit);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', fit);
+    };
+  }, [portrait, currentError]);
+
+  /**
+   * Mini player: on pages that offer it, while playing and the frame is almost scrolled away,
+   * the video floats in the end corner. Closing pauses it until the frame is seen again. The rule,
+   * with its hysteresis and no switch under a finger, is lib/video/mini-player.ts.
+   */
+  const isPlayingRef = useRef(isPlaying);
+  const miniRef = useRef(mini);
+  const evaluateMiniRef = useRef<() => void>(() => undefined);
+  isPlayingRef.current = isPlaying;
+  miniRef.current = mini;
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!frame || !playerUi.miniPlayerAvailable || typeof IntersectionObserver === 'undefined') {
+      setMini(false);
+      return undefined;
+    }
+    let ratio = 1;
+    let touching = false;
+    const evaluate = () => {
+      if (ratio > MINI_LEAVE_ABOVE) miniDismissedRef.current = false;
+      const next = nextMini({ mini: miniRef.current, ratio, playing: isPlayingRef.current, dismissed: miniDismissedRef.current, viewportWidth: window.innerWidth, touching });
+      miniRef.current = next;
+      setMini(next);
+    };
+    evaluateMiniRef.current = evaluate;
+    // The part under the sticky top bar is not seen
+    const io = new IntersectionObserver(([entry]) => {
+      ratio = entry.isIntersecting ? entry.intersectionRatio : 0;
+      evaluate();
+    }, { threshold: [0, MINI_ENTER_BELOW, MINI_LEAVE_ABOVE, 1], rootMargin: `-${Math.round(stickyTopInset(document))}px 0px 0px 0px` });
+    io.observe(frame);
+    const down = () => { touching = true; };
+    const up = (event: TouchEvent) => {
+      if (event.touches.length > 0) return;
+      touching = false;
+      evaluate();
+    };
+    frame.addEventListener('touchstart', down, { passive: true });
+    frame.addEventListener('touchend', up, { passive: true });
+    frame.addEventListener('touchcancel', up, { passive: true });
+    return () => {
+      io.disconnect();
+      evaluateMiniRef.current = () => undefined;
+      frame.removeEventListener('touchstart', down);
+      frame.removeEventListener('touchend', up);
+      frame.removeEventListener('touchcancel', up);
+    };
+  }, [playerUi.miniPlayerAvailable]);
+  // Playing starts the mini player when the frame is already away; pausing never docks it
+  useEffect(() => evaluateMiniRef.current(), [isPlaying]);
+
+  /**
+   * Phones keep the player pinned to the top of the watch page while the details, comments and
+   * related videos scroll beneath it (where the mini player never floats). The frame keeps its
+   * place in the page, so nothing below it moves; the pinned player keeps the frame's own left
+   * edge and width, so the switch does not jump. The rule is nextPinned (lib/video/mini-player.ts).
+   */
+  useEffect(() => {
+    const frame = frameRef.current;
+    // The Shorts viewer never pins: on a phone a Short there scrolls away with the page, so the
+    // details and comments are never underneath a pinned portrait player (#1513). A video (vertical
+    // or not) on the watch page keeps the pin.
+    if (!frame || frame.closest('.shorts-viewer') || !playerUi.miniPlayerAvailable || typeof window.matchMedia !== 'function') {
+      setPinned(false);
+      return undefined;
+    }
+    const phone = window.matchMedia(PIN_MEDIA_QUERY);
+    let raf = 0;
+    const evaluate = () => {
+      raf = 0;
+      const rect = frame.getBoundingClientRect();
+      const fullscreen = !!(document.fullscreenElement || (document as Document & { webkitFullscreenElement?: Element | null }).webkitFullscreenElement);
+      const next = nextPinned({ frameTop: rect.top, inset: stickyTopInset(document), phone: phone.matches, fullscreen });
+      if (next) {
+        frame.style.setProperty('--fanous-pin-left', `${Math.round(rect.left)}px`);
+        frame.style.setProperty('--fanous-pin-width', `${Math.round(rect.width)}px`);
+        frame.style.setProperty('--fanous-pin-top', `${Math.round(stickyTopInset(document))}px`);
+      }
+      setPinned(next);
+    };
+    const schedule = () => {
+      if (!raf) raf = window.requestAnimationFrame(evaluate);
+    };
+    evaluate();
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule);
+    phone.addEventListener?.('change', schedule);
+    for (const name of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(name, schedule);
+    return () => {
+      if (raf) window.cancelAnimationFrame(raf);
+      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+      phone.removeEventListener?.('change', schedule);
+      for (const name of ['fullscreenchange', 'webkitfullscreenchange']) document.removeEventListener(name, schedule);
+    };
+  }, [playerUi.miniPlayerAvailable]);
+
+  /**
+   * Theatre on or off keeps the frame's top in view (lib/video/theatre-scroll.ts). It runs in the
+   * same commit as the page's theatre layout, before paint, so the frame never shows off screen.
+   * The floating mini player is already in view.
+   */
+  const theatreSeenRef = useRef(playerUi.theatre);
+  useBrowserLayoutEffect(() => {
+    if (theatreSeenRef.current === playerUi.theatre) return;
+    theatreSeenRef.current = playerUi.theatre;
+    if (!mini) keepFrameInView(frameRef.current);
+  }, [playerUi.theatre, mini]);
+
+  const closeMini = useCallback(() => {
+    miniDismissedRef.current = true;
+    miniRef.current = false;
+    setMini(false);
+    playerRef.current?.pause();
+  }, []);
+  const returnFromMini = useCallback(() => {
+    // The smooth scroll back passes through "away": it must not float the player again on the way
+    miniDismissedRef.current = true;
+    miniRef.current = false;
+    setMini(false);
+    frameRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, []);
+  const replay = useCallback(() => {
+    setEnded(false);
+    playerRef.current?.currentTime(0);
+    void playerRef.current?.play();
+  }, []);
+
+  /**
+   * Render error display if there's an error or no playable source was given
+   */
+  const noSourceError: VideoError | null = validSources.length === 0
+    ? {
+        type: VideoErrorType.FORMAT_ERROR,
+        severity: 'CRITICAL' as VideoError['severity'],
+        message: 'No compatible source was found for this media.',
+        code: 4,
+        timestamp: 0,
+        retryable: false,
+        fallbackAvailable: false,
+      }
+    : null;
+  const shownError = currentError ?? noSourceError;
+  if (shownError) {
     return (
-      <div className={`custom-video-player ${className}`}>
+      // The error keeps the player's frame (a vertical video stays 9:16), so the page does not move (#1208)
+      <div ref={frameRef} className={`custom-video-player ${className}`} data-portrait={portrait || undefined}>
         <ErrorDisplay
-          error={currentError}
+          onReport={playerUi.reportProblem ?? undefined}
+          error={shownError}
           lang={lang}
-          onRetry={currentError.retryable && !isRetrying ? handleRetry : undefined}
-          onFallback={currentError.fallbackAvailable && !isRetrying ? handleFallback : undefined}
+          onRetry={shownError.retryable && !isRetrying ? handleRetry : undefined}
+          onFallback={shownError.fallbackAvailable && !isRetrying ? handleFallback : undefined}
           showDetails={process.env.NODE_ENV === 'development'}
-          className="aspect-video"
+          className={portrait ? 'aspect-[9/16]' : 'aspect-video'}
         />
       </div>
     );
@@ -938,8 +1373,16 @@ export default function CustomVideoPlayer({
 
   return (
     <div
+      ref={frameRef}
       className={`custom-video-player aspect-video ${className}`}
       dir={dir}
+      data-portrait={portrait || undefined}
+      data-short={isShort || undefined}
+      data-mini={mini || undefined}
+      data-pinned={pinned || undefined}
+      // The video the player holds: a seamless next changes it when the new source is swapped in
+      data-video-id={videoId}
+      data-ended={ended || undefined}
     >
       {/* Accessibility: Hidden live region for screen reader announcements */}
       <div
@@ -980,10 +1423,48 @@ export default function CustomVideoPlayer({
           </button>
         )}
 
-        {/* Phase 4.20: Buffering indicator */}
-        {isBuffering && playerReady && (
-          <BufferingIndicator progress={bufferProgress} lang={lang} />
+        {resumeOffer !== null && !showStartOver && (
+          <button
+            type="button"
+            className="vjs-start-over"
+            data-testid="player-resume-offer"
+            onClick={handleTakeResume}
+          >
+            <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="16" height="16" className="vjs-start-over-icon">
+              <path fill="currentColor" d="M8 5v14l11-7z" />
+            </svg>
+            <span>{t.resume.resumeAtButton.replace('{time}', formatResumeTime(resumeOffer, lang))}</span>
+          </button>
         )}
+
+        {mutedAutoplay && !ended && (
+          <button
+            type="button"
+            className="vjs-tap-unmute"
+            data-testid="player-tap-unmute"
+            onClick={handleUnmute}
+          >
+            <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6" />
+            </svg>
+            <span>{t.chrome.tapToUnmute}</span>
+          </button>
+        )}
+
+        {ended && (
+          <EndScreen
+            key={videoId}
+            upNext={playerUi.upNext}
+            onReplay={replay}
+            onReplayList={playerUi.replayList ?? undefined}
+            suggestions={playerUi.suggestions}
+            t={t}
+            dir={dir === 'rtl' ? 'rtl' : 'ltr'}
+            autoAdvanceSeconds={playerUi.autoplayNext ? AUTO_ADVANCE_SECONDS : 0}
+          />
+        )}
+        {playerCredits && <PlayerLinkOverlay links={ended ? [] : playerLinks} dir={dir === 'rtl' ? 'rtl' : 'ltr'} />}
+        {mini && <MiniPlayerButtons onClose={closeMini} onReturn={returnFromMini} t={t} />}
 
         {/* Real-time viewer count (WebSocket) */}
         {enableWebSocket && playerReady && (
@@ -998,10 +1479,16 @@ export default function CustomVideoPlayer({
         )}
       </div>
 
+      {playerReady && playerRef.current && (
+        <SettingsMenu playerCredits={playerCredits} player={playerRef.current} lang={lang} audioTracks={audioTracks} captionDownloadUrl={features.viewerCaptionDownload ? captionDownloadUrl : undefined} onShowShortcuts={() => setIsKeyboardHelpOpen(true)} />
+      )}
+      {playerReady && playerRef.current && <ProgressTooltip player={playerRef.current} dir={dir === 'rtl' ? 'rtl' : 'ltr'} lang={lang} />}
+
       <KeyboardHelpModal
         isOpen={isKeyboardHelpOpen}
         onClose={() => setIsKeyboardHelpOpen(false)}
         lang={lang}
+        playerElement={playerReady ? (playerRef.current?.el?.() as HTMLElement | undefined) : undefined}
       />
     </div>
   );

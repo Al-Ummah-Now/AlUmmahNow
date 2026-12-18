@@ -11,7 +11,7 @@ A comprehensive Islamic content platform built as a Turborepo monorepo with thre
 - **Authentication**: Secure OpenAuth integration with JWT tokens
 - **Real-time Features**: WebSocket server for notifications and live updates
 - **Real-time Processing**: Queue-based event processing and analytics
-- **Modern Stack**: Next.js 15, Hono, Cloudflare Workers, Bunny.net CDN
+- **Modern Stack**: Next.js 16, Hono, Cloudflare Workers, Bunny.net CDN
 - **Type-Safe**: Shared TypeScript types across all applications
 
 ## 🏗️ Monorepo Structure
@@ -19,7 +19,7 @@ A comprehensive Islamic content platform built as a Turborepo monorepo with thre
 ```
 al-ummah-now/
 ├── apps/
-│   ├── web/                Next.js 15 frontend
+│   ├── web/                Next.js 16 frontend
 │   ├── api-videos/         Hono API backend with OpenAPI
 │   ├── processor/          Queue consumer for events
 │   └── websocket-server/   WebSocket server (Durable Objects)
@@ -93,7 +93,7 @@ pnpm lint
 
 | Layer | Technology |
 |-------|-----------|
-| **Frontend** | Next.js 15, React 19, Tailwind CSS, shadcn/ui |
+| **Frontend** | Next.js 16, React 19, Tailwind CSS, shadcn/ui |
 | **API** | Hono v4, chanfana (OpenAPI 3.1), Zod validation |
 | **Processing** | Cloudflare Queue Consumer, TypeScript |
 | **Authentication** | OpenAuth (JWT/OAuth2) |
@@ -149,14 +149,32 @@ The source of truth is [`scripts/release/secrets-manifest.ts`](scripts/release/s
 | | | `BUNNY_TOKEN_KEY` → `bunny-stream-token-key` / `bunny-stream-token-key-qa` / `bunny-stream-token-key-qa` | Signs Bunny CDN playback and thumbnail URLs (`BUNNY_SIGN_URLS=true`) |
 | | | `image_storage_key` → `al-ummah-now-images-key` (all envs) | Bunny Storage key for thumbnails and avatars |
 | | | `INTERNAL_API_KEY` → `internal-api-key` / `internal-api-key-qa` / `internal-api-key-stage` | `X-API-Key` for `/internal/*` and calls to other Workers |
-| admin-api | `al-ummah-admin-api` / `-qa` / `-stage` | `INTERNAL_API_KEY` | as above |
+| | | `TURNSTILE_SECRET` → `turnstile-secret` / `turnstile-secret-test` / `turnstile-secret-test` | Cloudflare Turnstile siteverify (QA/stage: Cloudflare's public always-pass test secret; [docs/features/bot-protection.md](docs/features/bot-protection.md)) |
+| admin-api | `al-ummah-admin-api` / `-qa` / `-stage` | `INTERNAL_API_KEY` | as above; also checks the Contact us route's `X-API-Key` on `/internal/contact` |
+| | | `RESEND_API_KEY` → `RESEND_API_KEY` (all envs; the auth server's send-only key) | Contact us: support-inbox notification, sender acknowledgement and staff replies |
+| | | `AUTH_MODERATION_CLIENT_SECRET` (worker secret, one value per env) | Client secret of `AUTH_MODERATION_CLIENT_ID`: moderation requests to auth ([docs/admin/AUTH_MODERATION_REQUESTS.md](docs/admin/AUTH_MODERATION_REQUESTS.md)) |
+| | | `TURNSTILE_SECRET` → as api-videos | Turnstile on Contact us |
 | websocket-server | `al-ummah-now-comms` / `-qa` / `-stage` | `INTERNAL_API_KEY` | Authenticates broadcast calls from api-videos, processor and scheduler |
 | processor | `al-ummah-now-processor` / `-qa` / `-stage` | `INTERNAL_API_KEY` | as above |
 | scheduler | `al-ummah-scheduler` / `-qa` / `-stage` | `INTERNAL_API_KEY` | Scheduled-publish broadcasts. Needs wrangler 4: wrangler 3 silently drops `secrets_store_secrets` |
-| web | `al-ummah-now-production` / `al-ummah-web-qa` / `al-ummah-now-stage` | none | |
+| web | `al-ummah-now-production` / `al-ummah-web-qa` / `al-ummah-now-stage` | `INTERNAL_API_KEY` → `internal-api-key` / `internal-api-key-qa` / `internal-api-key-stage` | Contact us route (`/api/contact`) → admin-api `/internal/contact` |
 | admin-web | `al-ummah-admin-web` / `-qa` / `-stage` | none | |
+| mcp | `al-ummah-now-mcp` / `-qa` / `-stage` | `INTERNAL_API_KEY` | Error reports to admin-api `/internal/errors` |
+| | | `AGENT_MCP_CLIENT_SECRET` → `mcp-gateway-client-secret` / `-qa` / `-stage` | Client secret of `aun-mcp-gateway` (token exchange at Auth). `ensure-resources.ts` creates it as the placeholder `unset` (exchanges refused); AlUmmahNowAuth `rotate-client-secret.ts --store-secret` writes the real value |
+| | | `MCP_STATE_KEY` → `mcp-state-key` / `-qa` / `-stage` | HMAC key of follow-up question state (generated, see below) |
 
 Stage shares the QA Bunny library and its keys; only `INTERNAL_API_KEY` has its own stage secret.
+
+**Generated secrets** (`GENERATED_SECRETS` in the manifest) are values we make ourselves, not owner credentials: the Web Push VAPID pair `vapid-public-key` / `vapid-private-key`, the social token key `social-token-kek` and the MCP server's `mcp-state-key` (each with `-qa`, `-stage`). Run Actions → **Provision generated secrets** on `main` (env `all`, optional dry run): it generates each absent pair in the runner and creates it in the Secrets Store (scope workers), skips existing ones (never overwrites: browser subscriptions are bound to the key) and fails on half a pair. Its summary lists names and created/skipped only.
+
+**Build secrets** (GitHub Actions, read by the OpenNext build of web and admin-web; `BUILD_SECRETS` in the manifest):
+
+| Secret | Builds | Purpose |
+|---|---|---|
+| `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` | release (stage + production share the build) | Stable Server Action ids and encrypted action arguments across deploys |
+| `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY_QA` | `deploy.yml` (QA; PR builds get none) | as above, for QA |
+
+Skew protection (pages open during a deploy keep working) also sets `CF_WORKER_NAME` and `CF_PREVIEW_DOMAIN` vars on web and admin-web; see [docs/release-pipeline/SKEW-PROTECTION.md](docs/release-pipeline/SKEW-PROTECTION.md).
 
 **Must never be set:** `NEXT_PUBLIC_BUNNY_API_KEY` (and any other `NEXT_PUBLIC_*` secret). Next inlines `NEXT_PUBLIC_*` into the browser bundle.
 
@@ -168,10 +186,12 @@ Stage shares the QA Bunny library and its keys; only `INTERNAL_API_KEY` has its 
 | admin-web | `a24e39de-…` | `b24e39de-…` | `a24e39de-…` | Starts logins, so required |
 | api-videos | `b1770235-…` | `c1770235-…` | `b1770235-…` | Verification only; checked when set |
 | websocket-server, admin-api | not set | not set | not set | Verification only; checked when set |
+| admin-api `AUTH_MODERATION_CLIENT_ID` | `d7464de8-…` | `d7464de8-…` | `d7464de8-…` | "Videos Admin (moderation requests)", required |
+| mcp `AGENT_MCP_CLIENT_ID` | `aun-mcp-gateway` | `aun-mcp-gateway` | `aun-mcp-gateway` | "Agent connector (MCP gateway)", token exchange only, required |
 
 Stage's auth D1 registers the same client ids as production.
 
-No app in this repo uses an OAuth client *secret*. The M2M clients in auth D1 (API Videos, Admin API, Admin Web, WebSocket Server) have hashed secrets that no Worker consumes yet. If one starts using `client_credentials`, rotate its secret with `scripts/release/rotate-client-secret.ts` in AlUmmahNowAuth and add it to the manifest.
+Two Workers use an OAuth client *secret*: admin-api's `AUTH_MODERATION_CLIENT_SECRET` for client `d7464de8-…` (set and rotated with `scripts/release/rotate-client-secret.ts` in AlUmmahNowAuth, `--worker al-ummah-admin-api[-qa|-stage]:AUTH_MODERATION_CLIENT_SECRET`), and the MCP server's `AGENT_MCP_CLIENT_SECRET` for `aun-mcp-gateway` (same script, `--store-secret <store id>:mcp-gateway-client-secret[-qa|-stage]`). The other M2M clients in auth D1 (API Videos, Admin API, Admin Web, WebSocket Server) have hashed secrets that no Worker consumes yet. If one starts using `client_credentials`, rotate its secret with `scripts/release/rotate-client-secret.ts` in AlUmmahNowAuth and add it to the manifest.
 
 GitHub secrets:
 

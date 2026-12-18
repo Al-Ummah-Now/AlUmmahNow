@@ -2,7 +2,7 @@
  * Subtitle track normalization and the browser thumbnail upload client.
  */
 
-import { normalizeSubtitleTrack, upsertSubtitleTrack } from '../subtitle-utils';
+import { normalizeSubtitleTrack } from '../subtitle-utils';
 import { uploadVideoThumbnail, validateThumbnailFile } from '../video-thumbnail-client';
 
 jest.mock('@/lib/auth/client-token', () => ({
@@ -21,20 +21,25 @@ describe('normalizeSubtitleTrack', () => {
       language: 'ar', label: 'العربية', url: 'https://x/ar', isDefault: true,
       uploadedAt: '2026-01-01T00:00:00Z', fileSize: 10, status: 'ready',
     }, 'v1')).toEqual({
-      videoId: 'v1', language: 'ar', label: 'العربية', url: 'https://x/ar', isDefault: true,
+      videoId: 'v1', language: 'ar', source: 'creator', note: null, edited: false, label: 'العربية', url: 'https://x/ar', isDefault: true,
       fileSize: 10, uploadDate: '2026-01-01T00:00:00Z', status: 'active',
     });
     expect(normalizeSubtitleTrack({ language: 'en', url: 'u', status: 'error' }, 'v1').status).toBe('failed');
   });
 
-  it('upsert replaces the same language and moves the default flag', () => {
-    const en = normalizeSubtitleTrack({ language: 'en', url: 'a', isDefault: true }, 'v');
-    const ar = normalizeSubtitleTrack({ language: 'ar', url: 'b', isDefault: false }, 'v');
-    const newAr = normalizeSubtitleTrack({ language: 'ar', url: 'c', isDefault: true }, 'v');
-    const result = upsertSubtitleTrack([en, ar], newAr);
-    expect(result).toHaveLength(2);
-    expect(result.find((t) => t.language === 'ar')?.url).toBe('c');
-    expect(result.filter((t) => t.isDefault).map((t) => t.language)).toEqual(['ar']);
+  it('retains the API normalization count for the Studio caption list', () => {
+    expect(normalizeSubtitleTrack({ language: 'en', url: 'u', longCuesSplit: 2 }, 'v1').longCuesSplit).toBe(2);
+  });
+
+  it('says whose a track is and how a machine one was made', () => {
+    const of = (raw: Partial<Parameters<typeof normalizeSubtitleTrack>[0]>) => {
+      const { source, note, edited } = normalizeSubtitleTrack({ language: 'en', url: 'u', ...raw }, 'v');
+      return [source, note, edited];
+    };
+    expect(of({})).toEqual(['creator', null, false]);
+    expect(of({ origin: 'upload' })).toEqual(['creator', null, false]);
+    expect(of({ origin: 'machine', machineTranslation: true })).toEqual(['machine', 'auto_translated', false]);
+    expect(of({ origin: 'machine_edited' })).toEqual(['machine', 'auto_generated', true]);
   });
 });
 
@@ -71,10 +76,23 @@ describe('video thumbnail client', () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: false,
       status: 403,
+      headers: new Headers(),
       json: async () => ({ success: false, error: 'Forbidden' }),
     }) as unknown as typeof fetch;
 
     const result = await uploadVideoThumbnail('vid', new File(['x'], 'a.jpg', { type: 'image/jpeg' }));
-    expect(result).toEqual({ success: false, error: 'Forbidden' });
+    expect(result).toEqual({ success: false, error: 'Forbidden', status: 403 });
+  });
+
+  it('passes the refusal code, status and wait of an upload limit (#1466)', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 429,
+      headers: new Headers({ 'Retry-After': '1380' }),
+      json: async () => ({ success: false, code: 'upload_limit', error: "You've reached the upload limit; try again later", retryAfter: 1380 }),
+    }) as unknown as typeof fetch;
+
+    const result = await uploadVideoThumbnail('vid', new File(['x'], 'a.jpg', { type: 'image/jpeg' }));
+    expect(result).toMatchObject({ success: false, code: 'upload_limit', status: 429, retryAfter: 1380 });
   });
 });

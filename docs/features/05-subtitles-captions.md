@@ -46,7 +46,10 @@ This document provides a comprehensive implementation plan for adding subtitle/c
 1. **File Upload Support**
    - Accept .srt, .vtt, .sbv subtitle files
    - Maximum file size: 1MB per subtitle file
-   - Validation of subtitle format
+   - Validation of subtitle format. Impossible timing fails the file: a cue that ends at or before its
+     start, a negative time, an unreadable timestamp, or a cue longer than 5 minutes. Overlapping cues
+     (two speakers at once) are accepted in every format and kept exactly as written; they are only a
+     warning. Players show overlapping WebVTT cues together.
    - Multiple subtitle tracks per video
 
 2. **Format Support**
@@ -757,13 +760,13 @@ describe('SubtitleParser', () => {
     expect(detectFormat('1\n00:00:00,000')).toBe('srt');
   });
 
-  test('should validate timing conflicts', () => {
+  test('overlapping cues are a warning, not an error', () => {
     const cues = [
       { startTime: 0, endTime: 5, text: 'First' },
       { startTime: 3, endTime: 7, text: 'Overlap' }
     ];
-    const errors = validator.validateTiming(cues);
-    expect(errors).toHaveLength(1);
+    expect(validator.validateTiming(cues)).toHaveLength(0);
+    expect(validator.validateSubtitleData({ cues }).warnings).toHaveLength(1);
   });
 });
 ```

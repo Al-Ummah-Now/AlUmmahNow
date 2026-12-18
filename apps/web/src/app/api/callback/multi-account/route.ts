@@ -7,32 +7,22 @@ import { logger } from '@/lib/logger-server';
 import { isLocaleSupported } from '@/lib/i18n/utils';
 import { DEFAULT_LOCALE } from '@/lib/i18n/locales';
 import { cookies as getCookies } from "next/headers";
-import { CLEAR_STATE_COOKIE, STATE_COOKIE, stateMatches } from '@/lib/auth/oauth-state';
-
-/** The state cookie is one-shot: spent once the callback ran. */
-async function clearStateCookie(): Promise<void> {
-  try {
-    (await getCookies()).delete(CLEAR_STATE_COOKIE);
-  } catch {
-    // Outside a request context (tests): nothing to clear
-  }
-}
-
+import { diagnoseMissingAttempt, readOAuthAttempt } from '@/lib/auth/oauth-state';
 
 // Discriminated union type for clearer type safety
 type ValidationResult =
   | { success: true; user?: User }
   | { success: false; error: Error };
 
-async function validate(code: string, url: URL): Promise<ValidationResult> {
-  logger.info("[Multi-Account Callback] code:", code);
-  logger.info("[Multi-Account Callback] url:", url.toString());
+async function validate(code: string, url: URL, verifier?: string): Promise<ValidationResult> {
+  logger.debug("[Multi-Account Callback] code:", code);
+  logger.debug("[Multi-Account Callback] url:", url.toString());
 
   const client = await getClient();
 
   // Use the multi-account callback URL
-  const exchanged = await client.exchange(code, `${url.origin}/api/callback/multi-account`);
-  logger.info("[Multi-Account Callback] exchanged:", exchanged);
+  const exchanged = await client.exchange(code, `${url.origin}/api/callback/multi-account`, verifier);
+  logger.debug("[Multi-Account Callback] exchanged:", exchanged);
 
   if (exchanged.err == false) {
     // Extract user info from the access token
@@ -49,7 +39,7 @@ async function validate(code: string, url: URL): Promise<ValidationResult> {
     // Save to SessionManager (multi-account system)
     try {
       if (user) {
-        logger.info("[Multi-Account Callback] Adding account to session:", {
+        logger.debug("[Multi-Account Callback] Adding account to session:", {
           
           email: user.email,
         });
@@ -69,12 +59,12 @@ async function validate(code: string, url: URL): Promise<ValidationResult> {
             updatedAt: new Date().toISOString(),
           }
         );
-        logger.info("[Multi-Account Callback] Successfully added account to session:", user.id);
+        logger.debug("[Multi-Account Callback] Successfully added account to session:", user.id);
 
         // Verify the session was actually saved
         const verifySession = await SessionManager.getActiveSession();
         if (verifySession) {
-          logger.info("[Multi-Account Callback] Session verified:", {
+          logger.debug("[Multi-Account Callback] Session verified:", {
             
             email: verifySession.email,
             accountsCount: verifySession.availableAccounts.length,
@@ -103,18 +93,26 @@ export async function GET(req: NextRequest) {
   const url = new URL(req.url);
   const code = url.searchParams.get("code");
 
-  // Get locale from query param, validate it, fallback to default
-  const localeParam = url.searchParams.get("locale") ?? req.cookies.get("auth_locale")?.value ?? null;
+  const attempt = readOAuthAttempt(req.cookies, url.searchParams.get("state"), 'add-account');
+  const localeParam = url.searchParams.get("locale") ?? attempt?.locale;
   const locale = localeParam && isLocaleSupported(localeParam) ? localeParam : DEFAULT_LOCALE;
 
-  // Only an add-account this browser started (state = its state cookie) may
-  // continue: otherwise no code exchange and no session change (login CSRF)
-  const stateOk = stateMatches(url.searchParams.get("state"), req.cookies.get(STATE_COOKIE)?.value);
-  await clearStateCookie();
-  if (!stateOk) {
-    logger.warn("[Multi-Account Callback] Refused: state does not match this browser", { hasState: url.searchParams.has("state") });
+  if (!attempt) {
+    // Why, with no personal data (#2200). The person is still signed in to their current account.
+    const diagnosis = diagnoseMissingAttempt(req.cookies, url.searchParams.get("state"));
+    logger.warn("[Multi-Account Callback] Refused: state does not match this browser", {
+      hasState: url.searchParams.has("state"),
+      reason: diagnosis.reason,
+      attemptCookies: diagnosis.attemptCookies,
+      hasCode: !!code,
+      authError: url.searchParams.get("error"),
+      fetchMode: req.headers?.get("sec-fetch-mode") ?? null,
+    });
     return NextResponse.redirect(`${url.origin}/${locale}/auth/error`);
   }
+
+  const store = await getCookies();
+  for (const cookie of attempt.clear) store.delete(cookie);
 
   // The auth server reports failures (cancelled sign-in, access denied, ...)
   // as ?error=...; with no code there is nothing to exchange.
@@ -127,16 +125,16 @@ export async function GET(req: NextRequest) {
     return NextResponse.redirect(`${url.origin}/${locale}/auth/error`);
   }
 
-  const result = await validate(code, url);
+  const result = await validate(code, url, attempt.verifier);
 
-  logger.info("[Multi-Account Callback] result:", result);
+  logger.debug("[Multi-Account Callback] result:", result);
 
   if (result.success) {
     // For multi-account callback, redirect to profile page where user can see all their accounts
     // Note: Could use state parameter to track where "Add Account" was clicked for better UX
-    logger.info("[Multi-Account Callback] Redirecting to profile page");
+    logger.debug("[Multi-Account Callback] Redirecting to profile page");
     // Add query param to trigger session reload
-    return NextResponse.redirect(`${url.origin}/${locale}/profile?session_updated=true`);
+    return NextResponse.redirect(`${url.origin}/${locale}/profile`);
   }
 
   // Error objects serialize to {}, so never answer with the raw error

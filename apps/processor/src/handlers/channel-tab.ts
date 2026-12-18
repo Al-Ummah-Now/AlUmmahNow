@@ -1,5 +1,7 @@
 import { AlUmmahMessage, MessageType, QueueEnvironment } from '../types';
 import { Logger } from '@al-ummah/logger';
+import { writeArchiveEntry } from '../erasure/archive-titles';
+import { ARCHIVE_PRIVACY_VERSION, ARCHIVE_TITLES_VERSION } from '@al-ummah/shared-types';
 
 // Interface for channel tab payloads
 interface ChannelTabPayload {
@@ -36,7 +38,7 @@ export async function handleChannelTabEvent(
   // Process specific channel tab events
   switch (message.type) {
     case MessageType.ChannelTabCreate:
-      logger.info(`Channel tab ${tabId} created for channel ${channelId} by user ${userId}`, {
+      logger.debug(`Channel tab ${tabId} created for channel ${channelId} by user ${userId}`, {
         tabType,
         tabName,
         position,
@@ -47,7 +49,7 @@ export async function handleChannelTabEvent(
       break;
 
     case MessageType.ChannelTabUpdate:
-      logger.info(`Channel tab ${tabId} updated for channel ${channelId} by user ${userId}`, {
+      logger.debug(`Channel tab ${tabId} updated for channel ${channelId} by user ${userId}`, {
         tabType,
         tabName,
         position,
@@ -57,13 +59,13 @@ export async function handleChannelTabEvent(
       break;
 
     case MessageType.ChannelTabDelete:
-      logger.info(`Channel tab ${tabId} deleted from channel ${channelId} by user ${userId}`);
+      logger.debug(`Channel tab ${tabId} deleted from channel ${channelId} by user ${userId}`);
       // Track tab deletion analytics
       await trackTabDeletion(payload, env, logger);
       break;
 
     case MessageType.ChannelTabReorder:
-      logger.info(`Channel tabs reordered for channel ${channelId} by user ${userId}`, {
+      logger.debug(`Channel tabs reordered for channel ${channelId} by user ${userId}`, {
         position,
       });
       // Track reordering patterns
@@ -71,7 +73,7 @@ export async function handleChannelTabEvent(
       break;
 
     case MessageType.ChannelTabSwitch:
-      logger.info(`User ${userId} switched to tab ${tabId} on channel ${channelId}`, {
+      logger.debug(`User ${userId} switched to tab ${tabId} on channel ${channelId}`, {
         tabType,
         tabName,
         previousTabId: payload.previousTabId,
@@ -101,29 +103,28 @@ async function saveChannelTabAnalytics(
     // Create structured key for channel tab analytics
     const key = `channel-tabs/${year}/${month}/${day}/${timestamp}-${message.id}.json`;
 
-    // Enhance message with analytics metadata
-    const enhancedMessage = {
-      ...message,
-      typeName: MessageType[message.type],
-      timestampISO: messageDate.toISOString(),
-      analytics: {
-        category: 'channel_tabs',
-        eventType: MessageType[message.type],
+    // Analytics metadata; person ids pseudonymised like the main archive (#1177)
+    await writeArchiveEntry(
+      env,
+      key,
+      message,
+      {
+        typeName: MessageType[message.type],
+        timestampISO: messageDate.toISOString(),
+        analytics: {
+          category: 'channel_tabs',
+          eventType: MessageType[message.type],
+        },
       },
-    };
-
-    // Save to R2
-    await env.MESSAGES_BUCKET.put(key, JSON.stringify(enhancedMessage, null, 2), {
-      httpMetadata: {
-        contentType: 'application/json',
-      },
-      customMetadata: {
+      {
         messageType: MessageType[message.type],
         messageId: message.id,
+        privacy: ARCHIVE_PRIVACY_VERSION,
+        titles: ARCHIVE_TITLES_VERSION,
         channelId: (message.payload as unknown as ChannelTabPayload).channelId,
         tabId: (message.payload as unknown as ChannelTabPayload).tabId,
-      },
-    });
+      }
+    );
 
     logger.debug(`Channel tab analytics saved to R2 with key: ${key}`);
   } catch (error) {
@@ -236,7 +237,6 @@ async function trackTabSwitch(
     tabName: payload.tabName,
     previousTabId: payload.previousTabId,
     sessionDuration: payload.sessionDuration, // Time spent on previous tab
-    userId: payload.userId,
     timestamp: new Date().toISOString(),
     event: 'tab_switched',
   };
@@ -249,11 +249,7 @@ async function trackTabSwitch(
     httpMetadata: { contentType: 'application/json' },
   });
 
-  // 2. Track user behavior patterns
-  const userBehaviorKey = `analytics/tabs/user-behavior/${payload.userId}/${Date.now()}.json`;
-  await env.MESSAGES_BUCKET.put(userBehaviorKey, JSON.stringify(metrics), {
-    httpMetadata: { contentType: 'application/json' },
-  });
+  // No per-user copy: the archive keeps no metric keyed by a person (#1177)
 
   // 3. Track session duration analytics if provided
   if (payload.sessionDuration && payload.previousTabId) {

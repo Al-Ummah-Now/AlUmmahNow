@@ -1,10 +1,17 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { NextRequest } from 'next/server';
-import { decodeJwtExp, refreshTokens, shouldRefresh } from '../src/lib/token-refresh';
+import {
+  LEGACY_TOKEN_ISSUED_BEFORE_SECONDS,
+  decodeJwtExp,
+  isLegacyLongLivedToken,
+  refreshTokens,
+  shouldRefresh,
+} from '../src/lib/token-refresh';
 import { parseSessionCookie, withRotatedTokens } from '../src/lib/session-cookie';
 import { refreshSessionMiddleware } from '../src/lib/session-middleware';
-import { config } from '../src/middleware';
+import { config, middleware } from '../src/middleware';
+import type { VerifyToken } from '../src/lib/verified-refresh';
 
 const ISSUER = 'https://auth.qa.alummahnow.net';
 const APP = 'https://admin.qa.alummahnow.net';
@@ -80,6 +87,27 @@ describe('decodeJwtExp / shouldRefresh', () => {
   it('leaves an unreadable token to signature verification', () => {
     assert.equal(shouldRefresh('garbage', NOW), false);
   });
+
+  it('refreshes a 30-day token issued before 15-minute tokens, whatever its exp', () => {
+    const issued = LEGACY_TOKEN_ISSUED_BEFORE_SECONDS - 2 * 24 * 3600;
+    const legacy = jwt(issued + 30 * 24 * 3600, { iat: issued });
+    assert.equal(isLegacyLongLivedToken(legacy), true);
+    assert.equal(shouldRefresh(legacy, issued + 3600), true);
+    // Over 15 minutes by a second
+    const long = jwt(issued + 901, { iat: issued });
+    assert.equal(shouldRefresh(long, issued + 60), true);
+    // Exactly 15 minutes: the normal rule
+    const short = jwt(issued + 900, { iat: issued });
+    assert.equal(isLegacyLongLivedToken(short), false);
+    assert.equal(shouldRefresh(short, issued + 60), false);
+  });
+
+  it('a long-lived token issued after the cutoff (local issuer) is not refreshed on every request', () => {
+    const issued = LEGACY_TOKEN_ISSUED_BEFORE_SECONDS + 24 * 3600;
+    const dev = jwt(issued + 30 * 24 * 3600, { iat: issued });
+    assert.equal(isLegacyLongLivedToken(dev), false);
+    assert.equal(shouldRefresh(dev, issued + 60), false);
+  });
 });
 
 describe('refreshTokens', () => {
@@ -130,7 +158,14 @@ describe('session cookie format', () => {
 });
 
 describe('session refresh middleware', () => {
-  const deps = (fetchImpl: typeof fetch) => ({ issuer: ISSUER, fetch: fetchImpl, now: () => NOW * 1000, log: silent });
+  const verified: string[] = [];
+  const verifyAs =
+    (...roles: string[]) =>
+    async (token: string) => {
+      verified.push(token);
+      return { subject: { properties: { id: 'u1', email: 'admin@example.com', roles } } };
+    };
+  const deps = (fetchImpl: typeof fetch, verify: VerifyToken = verifyAs('Admin')) => ({ issuer: ISSUER, fetch: fetchImpl, verify, now: () => NOW * 1000, log: silent });
 
   it('without a session goes straight to /login, keeping the page to come back to', async () => {
     const { impl, calls } = mockFetch(() => json(500, {}));
@@ -157,11 +192,11 @@ describe('session refresh middleware', () => {
 
   it('tells the render which path it is rendering (for a sign-in redirect back to it)', async () => {
     const { impl } = mockFetch(() => json(500, {}));
-    const req = request('/indices?tab=2', { admin_session: sessionCookie(jwt(NOW + 900)) });
+    const req = request('/operations/indices?tab=2', { admin_session: sessionCookie(jwt(NOW + 900)) });
     const response = await refreshSessionMiddleware(req, deps(impl));
     assert.equal(response.headers.get('x-middleware-next'), '1');
     assert.match(response.headers.get('x-middleware-override-headers') ?? '', /x-admin-path/);
-    assert.equal(response.headers.get('x-middleware-request-x-admin-path'), '/indices?tab=2');
+    assert.equal(response.headers.get('x-middleware-request-x-admin-path'), '/operations/indices?tab=2');
   });
 
   it('does not touch a legacy cookie holding a 30-day token', async () => {
@@ -232,6 +267,31 @@ describe('session refresh middleware', () => {
     assert.ok(cleared && /Max-Age=0|Expires=Thu, 01 Jan 1970/i.test(cleared), cleared);
   });
 
+  it('checks the new token like a sign-in before it is stored', async () => {
+    const fresh = jwt(NOW + 900);
+    const refreshed = () => mockFetch(() => json(200, { access_token: fresh, refresh_token: 'user:r1' })).impl;
+    const run = (verify: VerifyToken) => refreshSessionMiddleware(request('/dashboard', { admin_session: sessionCookie(jwt(NOW - 10)) }), deps(refreshed(), verify));
+    const cleared = (r: Response) => setSession(r)?.value === '' && !r.headers.getSetCookie().join().includes('user:r1');
+
+    verified.length = 0;
+    assert.ok(setSession(await run(verifyAs('Content Reviewer')))?.value.includes('user:r1'), 'a reviewer keeps the session');
+    assert.deepEqual(verified, [fresh], 'the new token is the one verified');
+
+    const lost = await run(verifyAs('User'));
+    assert.equal(lost.headers.get('location'), `${APP}/access-denied`);
+    assert.ok(cleared(lost));
+
+    const bad = await run(async () => ({ err: { name: 'InvalidAccessTokenError' } }));
+    assert.equal(bad.headers.get('location'), `${APP}/login?return=%2Fdashboard`);
+    assert.ok(cleared(bad));
+
+    const unreadable = await run(async () => {
+      throw new Error('keys');
+    });
+    assert.equal(unreadable.headers.get('x-middleware-next'), '1');
+    assert.equal(unreadable.headers.getSetCookie().length, 0, 'nothing known about it: nothing stored, nothing cleared');
+  });
+
   it('keeps the session on a transient failure', async () => {
     const { impl } = mockFetch(() => json(503, { error: 'temporarily_unavailable' }));
     const response = await refreshSessionMiddleware(
@@ -242,17 +302,21 @@ describe('session refresh middleware', () => {
     assert.equal(response.headers.getSetCookie().length, 0);
   });
 
-  it('never runs on /login or the auth routes, so a sign-out redirect cannot loop', () => {
-    const matches = (path: string) =>
-      config.matcher.some((pattern) => {
-        if (pattern === '/') return path === '/';
-        const base = pattern.replace('/:path*', '');
-        return path === base || path.startsWith(`${base}/`);
-      });
-    for (const path of ['/login', '/access-denied', '/api/callback', '/api/logout', '/api/auth/logout']) {
+  it('never refreshes on /login or the auth routes, so a sign-out redirect cannot loop', async () => {
+    // The matcher is one regular expression over the pathname (Next.js anchors it)
+    const matches = (path: string) => config.matcher.some((pattern) => new RegExp(`^${pattern}$`).test(path));
+    // /login and /access-denied pass through the middleware only for the deployment-skew check, then go on
+    // untouched: no refresh, no redirect, no cookie
+    for (const path of ['/login', '/access-denied', '/login?next=%2Fdashboard']) {
+      const response = await middleware(request(path, { admin_session: sessionCookie(jwt(NOW - 60)) }));
+      assert.equal(response.headers.get('x-middleware-next'), '1', path);
+      assert.equal(response.headers.getSetCookie().length, 0, path);
+    }
+    for (const path of ['/api/callback', '/api/logout', '/api/auth/logout', '/api/auth/refresh', '/_next/static/x.js', '/favicon.ico', '/logo.svg']) {
       assert.equal(matches(path), false, path);
     }
-    for (const path of ['/', '/dashboard', '/moderation/reports', '/translations', '/indices']) {
+    // Every protected page, including ones added later (AW-1: /site-theme was missing)
+    for (const path of ['/', '/dashboard', '/moderation/reports', '/translations', '/operations/indices', '/media/processing', '/site-theme', '/dashboard/users/u1']) {
       assert.equal(matches(path), true, path);
     }
   });

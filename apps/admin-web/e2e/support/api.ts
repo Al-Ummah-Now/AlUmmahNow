@@ -9,10 +9,11 @@
  */
 import fs from 'node:fs';
 import crypto from 'node:crypto';
-import { ADMIN_API_URL, E2E_DESCRIPTION_TAG, E2E_ENTITY_PREFIX, TOKENS_PATH, VIDEOS_API_URL } from './env';
+import { ADMIN_API_URL, E2E_DESCRIPTION_TAG, E2E_ENTITY_PREFIX, E2E_ENTITY_ROOT, TOKENS_PATH, VIDEOS_API_URL } from './env';
 
 export interface Tokens {
   admin: string;
+  superadmin: string;
   moderator: string;
   reporter: string;
 }
@@ -62,7 +63,14 @@ export async function adminApi<T = unknown>(
     },
   });
   const text = await response.text();
-  return { status: response.status, body: text ? JSON.parse(text) : {} };
+  // A route QA does not have yet answers with a plain-text 404: specs probe for that and skip
+  let body: { success?: boolean; result?: T; error?: string; [k: string]: unknown } = {};
+  try {
+    body = text ? JSON.parse(text) : {};
+  } catch {
+    body = { error: text.slice(0, 200) };
+  }
+  return { status: response.status, body };
 }
 
 export async function getReport(id: string): Promise<AdminReport | null> {
@@ -89,14 +97,21 @@ export interface CreateReportOptions {
   reason?: 'inappropriate' | 'spam' | 'harassment' | 'copyright' | 'misinformation' | 'other';
   description?: string;
   label?: string;
+  /** A real item to report; without it the id is made up and nothing is there (only Dismiss is left for those) */
+  entityId?: string;
 }
 
 /** File a report as the reporter account and wait until admin-api can see it. */
 export async function createReport(options: CreateReportOptions = {}): Promise<AdminReport> {
-  const entityId = `${E2E_ENTITY_PREFIX}${options.label ?? 'r'}-${crypto.randomUUID()}`;
+  const entityId = options.entityId ?? `${E2E_ENTITY_PREFIX}${options.label ?? 'r'}-${crypto.randomUUID()}`;
   const response = await fetch(`${VIDEOS_API_URL}/api/moderation/reports`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${readTokens().reporter}` },
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${readTokens().reporter}`,
+      // Cloudflare's documented Turnstile test token (QA/stage test secret; docs/features/bot-protection.md)
+      'x-turnstile-token': 'XXXX.DUMMY.TOKEN.XXXX',
+    },
     body: JSON.stringify({
       entityType: options.entityType ?? 'comment',
       entityId,
@@ -119,12 +134,21 @@ export async function waitForReport(
 ): Promise<AdminReport> {
   const deadline = Date.now() + timeoutMs;
   let last: AdminReport | null = null;
+  let networkError = '';
   while (Date.now() < deadline) {
-    last = await getReport(id);
+    try {
+      last = await getReport(id);
+      networkError = '';
+    } catch (error) {
+      // A dropped connection (fetch failed: ECONNRESET) is a moment of network, not an answer:
+      // keep polling until the deadline. An HTTP error status is an answer and still fails at once.
+      if (!(error instanceof TypeError)) throw error;
+      networkError = `${error.message}${error.cause instanceof Error ? ` (${error.cause.message})` : ''}`;
+    }
     if (last && predicate(last)) return last;
     await sleep(1_000);
   }
-  throw new Error(`Report ${id} did not reach the expected state in ${timeoutMs}ms (last: ${JSON.stringify(last)})`);
+  throw new Error(`Report ${id} did not reach the expected state in ${timeoutMs}ms (last: ${JSON.stringify(last)}${networkError ? `; last network error: ${networkError}` : ''})`);
 }
 
 export async function dismissReport(id: string, notes = `${E2E_DESCRIPTION_TAG} cleanup`): Promise<number> {
@@ -135,13 +159,30 @@ export async function dismissReport(id: string, notes = `${E2E_DESCRIPTION_TAG} 
   return status;
 }
 
-/** Dismiss every still-open report the suite created (by entity id prefix). */
+/**
+ * Longer than any admin E2E job runs: an e2e report this old belongs to a job
+ * that died before its teardown, so any job may close it.
+ */
+const ABANDONED_REPORT_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * Whether this job's setup/teardown may dismiss `report`: its own (by entity
+ * id prefix), and abandoned e2e reports of any run. Never a recent report of
+ * another job, which may be mid-test on it.
+ */
+function closable(report: AdminReport, now: number): boolean {
+  if (report.entity_id.startsWith(E2E_ENTITY_PREFIX)) return true;
+  return report.entity_id.startsWith(E2E_ENTITY_ROOT) && now - Date.parse(report.created_at) > ABANDONED_REPORT_MS;
+}
+
+/** Dismiss every still-open report this job created, and abandoned e2e ones. */
 export async function closeOpenE2eReports(): Promise<number> {
   let closed = 0;
+  const now = Date.now();
   for (const status of ['pending', 'reviewing']) {
     for (let offset = 0; ; offset += 100) {
       const page = await listReports(`status=${status}&limit=100&offset=${offset}`);
-      const mine = page.reports.filter((r) => r.entity_id.startsWith(E2E_ENTITY_PREFIX));
+      const mine = page.reports.filter((r) => closable(r, now));
       let closedHere = 0;
       for (const report of mine) {
         if ((await dismissReport(report.id)) === 200) closedHere++;

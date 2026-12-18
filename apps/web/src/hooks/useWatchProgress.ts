@@ -32,6 +32,8 @@ import { hasWatchedEnough, playbackStep } from '@/lib/video/resume';
 
 
 interface UseWatchProgressOptions {
+  /** Whether this surface loads or records a viewer's watch progress. */
+  enabled?: boolean;
   /**
    * Enable debug logging
    * @default false
@@ -70,6 +72,7 @@ export function useWatchProgress(
   options: UseWatchProgressOptions = {}
 ) {
   const {
+    enabled = true,
     enableDebugLogging = false,
     saveInterval = 10000, // 10 seconds
     minTimeChange = 1, // 1 second minimum change
@@ -95,7 +98,7 @@ export function useWatchProgress(
    */
   const debugLog = useCallback((...args: unknown[]) => {
     if (enableDebugLogging) {
-      logger.info('[useWatchProgress]', ...args);
+      logger.debug('[useWatchProgress]', ...args);
     }
   }, [enableDebugLogging]);
 
@@ -133,6 +136,8 @@ export function useWatchProgress(
           // working player while the account history stays empty.
           logger.warn('[useWatchProgress] watch-history save failed, kept on device:', result.error);
           await WatchHistoryService.saveLocal(progress);
+          // Not in the account yet: the next tick tries again, even at the same position
+          lastSavedPositionRef.current = Number.NEGATIVE_INFINITY;
         }
       } else {
         if (userId) {
@@ -160,7 +165,7 @@ export function useWatchProgress(
    * This prevents race conditions when multiple save calls happen simultaneously
    */
   const saveProgress = useCallback(async (force = false) => {
-    if (!player || !videoId) return;
+    if (!enabled || !player || !videoId) return;
 
     // Check if player is ready before accessing currentTime/duration
     // Wrap in try-catch to handle case where tech is disposed
@@ -204,11 +209,9 @@ export function useWatchProgress(
     const timeSinceLastSave = now - lastSaveTimeRef.current;
     const positionChange = Math.abs(currentTime - lastSavedPositionRef.current);
 
-    if (
-      !force &&
-      timeSinceLastSave < saveInterval &&
-      positionChange < minTimeChange
-    ) {
+    // A paused or stalled player has nothing new to save: without this an open, paused tab saved the same
+    // position every 10 s for as long as it stayed open. Half the interval: timers drift by a few ms.
+    if (!force && (positionChange < minTimeChange || timeSinceLastSave < saveInterval / 2)) {
       return;
     }
 
@@ -259,18 +262,19 @@ export function useWatchProgress(
       saveMutexRef.current = false;
       debugLog('Released mutex');
     }
-  }, [player, videoId, userId, saveInterval, minTimeChange, debugLog, processSave]);
+  }, [enabled, player, videoId, userId, saveInterval, minTimeChange, debugLog, processSave]);
 
   /**
    * Clear saved progress for this video
    */
   const clearProgress = useCallback(async () => {
+    if (!enabled) return;
     await WatchHistoryService.clearProgress(videoId, (await resolveAuthToken()) ?? undefined);
     setSavedProgress(null);
     lastSaveTimeRef.current = 0;
     lastSavedPositionRef.current = 0;
     debugLog('Progress cleared');
-  }, [videoId, resolveAuthToken, debugLog]);
+  }, [enabled, videoId, resolveAuthToken, debugLog]);
 
   /**
    * Load saved progress on mount
@@ -279,8 +283,8 @@ export function useWatchProgress(
     let mounted = true;
 
     const loadProgress = async () => {
-      if (!videoId) return;
       setLoadedProgress(null);
+      if (!enabled || !videoId) return;
       watchedSecondsRef.current = 0;
       lastPlaybackTimeRef.current = null;
 
@@ -310,13 +314,13 @@ export function useWatchProgress(
     return () => {
       mounted = false;
     };
-  }, [videoId, userId, resolveAuthToken, debugLog]);
+  }, [enabled, videoId, userId, resolveAuthToken, debugLog]);
 
   /**
    * Setup player event listeners for automatic progress saving
    */
   useEffect(() => {
-    if (!player) return;
+    if (!enabled || !player) return;
 
     // Start the periodic save as soon as the player is attached. The player
     // usually reaches the hook after video.js 'ready' already fired while the
@@ -376,7 +380,7 @@ export function useWatchProgress(
         void saveProgress(true);
       }
     };
-  }, [player, saveProgress, saveInterval, debugLog]);
+  }, [enabled, player, saveProgress, saveInterval, debugLog]);
 
   /**
    * Track mounted state
@@ -389,8 +393,8 @@ export function useWatchProgress(
   }, []);
 
   return {
-    savedProgress,
-    loadedProgress,
+    savedProgress: enabled ? savedProgress : null,
+    loadedProgress: enabled ? loadedProgress : null,
     saveProgress: (force = true) => saveProgress(force),
     clearProgress,
   };

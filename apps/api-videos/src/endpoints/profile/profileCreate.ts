@@ -1,4 +1,7 @@
-import { Bool } from "chanfana";
+import { apiError } from '../../lib/api-error';
+import { invalidImageField } from '../../lib/image-write-urls';
+import { nameLocale } from "../../lib/name-locale";
+import { Bool } from "../../lib/chanfana-params";
 import { z } from "zod";
 import { Profile as BusinessProfile, ResponseError } from "../../lib/types";
 import { ProfileInput } from "../../lib/model/input";
@@ -7,6 +10,11 @@ import { transformProfileToView, createEntityDefaults } from "../../lib/transfor
 import R2Repository from "../../lib/r2Repo";
 import Queue, { MessageType } from "../../lib/queue";
 import { AuthenticatedRoute, AppContext } from "../../base";
+import { writeSignupTier } from "../../lib/creatorTiers";
+import { logger } from "../../lib/logger";
+import { inBackground } from "../../lib/websocket-notify";
+import { withAccountEmail } from "../../lib/account-email";
+import { bearerOf, syncNamesToAuth } from "../../lib/auth-name-sync";
 
 export class ProfileCreate extends AuthenticatedRoute {
 	schema = {
@@ -62,8 +70,17 @@ export class ProfileCreate extends AuthenticatedRoute {
 		// Get user ID from auth
 		const userId = this.getUserId(c);
 
-		// Retrieve the validated request body
-		const profileInput = request.body;
+		// The validated request body, with the signed-in account's email (a submitted one is ignored)
+		const profileInput = withAccountEmail(request.body, this.getAuth(c));
+
+		const repository = new R2Repository<z.infer<typeof BusinessProfile>>(c.env.profiles);
+		// This endpoint also updates existing profiles. Only look one up when a non-empty image was sent.
+		const existing = profileInput.avatarUrl?.trim() || profileInput.coverUrl?.trim()
+			? await repository.getObject(userId)
+			: null;
+		const invalidImage = await invalidImageField(c.env, userId, profileInput, existing);
+		if (invalidImage) return apiError(c, 400, 'invalid_request', { field: invalidImage });
+		type ProfileType = z.infer<typeof BusinessProfile>;
 
 		// Create business profile object
 		const entityDefaults = createEntityDefaults();
@@ -75,11 +92,28 @@ export class ProfileCreate extends AuthenticatedRoute {
 			channels: [],
 		};
 
-		// Implement your own object insertion here
-        const bucket = c.env.profiles;
-		type ProfileType = z.infer<typeof BusinessProfile>;
-		const repository = new R2Repository<ProfileType>(bucket);
-		await repository.putObject(businessProfile.id, businessProfile);
+		// Create-only for a new profile; an existing one (made by an earlier
+		// create, a watch-history add or a subscribe) keeps its channels,
+		// history and consent and only takes the submitted fields
+		// (SCALABILITY-AUDIT AV-6). A blind put here wiped them.
+		const stored = await repository.updateObject(userId, (fresh) => {
+			if (fresh === (businessProfile as ProfileType)) return true;
+			Object.assign(fresh, profileInput, { id: userId, dateModified: new Date().toISOString() });
+			return true;
+		}, { initial: () => businessProfile as ProfileType });
+
+		// Every account has a tier (owner, 2026-11-15): a new one gets the current default, written now and
+		// never changed by a later default. An invited account already has its invite's tier (kept).
+		try {
+			await writeSignupTier(c.env.SEARCH_DB as D1Database, userId);
+		} catch (error) {
+			// The account still works as Free (the minimum) until the backfill writes its row
+			logger.error('[Profile] Could not write the sign-up tier', { userId, error: error instanceof Error ? error.message : String(error) });
+		}
+
+		// The names reach Auth too (only the ones set: a new, empty profile never wipes an Auth name)
+		const token = bearerOf(c.req.header("Authorization"));
+		inBackground(c, 'auth-name-sync', () => syncNamesToAuth(c.env.Issuer, token, (stored ?? businessProfile) as never, { clear: false }));
 
 		// Send queue message for profile creation
 		const queue = new Queue(c.env.queue);
@@ -90,7 +124,7 @@ export class ProfileCreate extends AuthenticatedRoute {
 		});
 
 		// Transform to view model for response
-		const profileView = transformProfileToView(businessProfile);
+		const profileView = transformProfileToView(stored ?? (businessProfile as ProfileType), nameLocale(c));
 
 		// Return the new profile
 		return {

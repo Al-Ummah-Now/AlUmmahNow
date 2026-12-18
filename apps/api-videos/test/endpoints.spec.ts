@@ -123,16 +123,21 @@ describe('comment ownership', () => {
 		assert.equal(videos.read('v1').comments.length, 1);
 	});
 
-	it('lets the video owner delete a comment', async () => {
+	it("lets the video owner remove a comment: the channel's soft removal (#771)", async () => {
 		const videos = new MemoryBucket({ v1: videoFixture({ comments: [commentFixture('c1', { userId: 'author' })] }) });
 		const app = buildApp(commentRoutes, { userId: 'owner' });
 		const del = await app.request('/api/videos/v1/comments/c1', { method: 'DELETE', headers: { channelId: 'owner-ch' } }, env({ videos }));
 		assert.equal(del.status, 200);
-		assert.equal(videos.read('v1').comments.length, 0);
+		assert.equal(((await del.json()) as { removed?: boolean }).removed, true);
+		const [kept] = videos.read('v1').comments;
+		assert.equal(kept.id, 'c1', 'kept for a restore');
+		assert.equal(kept.isDeleted, true);
+		assert.equal(kept.removedBy, 'channel');
+		assert.equal(kept.removedByUserId, 'owner');
 	});
 });
 
-describe('comment like/dislike', () => {
+describe('comment like / unlike', () => {
 	it('updates the COMMENT (not the video) and keeps reactions exclusive', async () => {
 		const videos = new MemoryBucket({ v1: videoFixture({ comments: [commentFixture('c1')] }) });
 		const app = buildApp(commentRoutes, { userId: 'me' });
@@ -145,12 +150,13 @@ describe('comment like/dislike', () => {
 		assert.equal(videos.read('v1').likes.length, 0, 'video likes must be untouched');
 
 		const dislike = await app.request('/api/videos/v1/comments/c1/dislikes', { method: 'POST', headers: { channelId: 'my-ch' } }, e);
-		const dislikeBody = await dislike.json() as any;
-		assert.equal(dislikeBody.result.likesCount, 0);
-		assert.equal(dislikeBody.result.dislikesCount, 1);
+		assert.equal(dislike.status, 410, 'comment dislikes are turned off (2026-11-12)');
+		assert.equal(videos.read('v1').comments[0].likes.length, 1, 'a refused dislike leaves the like alone');
 
 		const unlike = await app.request('/api/videos/v1/comments/c1/likes', { method: 'DELETE', headers: { channelId: 'my-ch' } }, e);
-		assert.equal(unlike.status, 200, 'removing a non-existent like must not crash');
+		assert.equal(unlike.status, 200);
+		const again = await app.request('/api/videos/v1/comments/c1/likes', { method: 'DELETE', headers: { channelId: 'my-ch' } }, e);
+		assert.equal(again.status, 200, 'removing a non-existent like must not crash');
 		assert.equal(e.queue.messages.length, 2);
 	});
 

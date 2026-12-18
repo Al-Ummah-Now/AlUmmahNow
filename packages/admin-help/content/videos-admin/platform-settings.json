@@ -1,0 +1,838 @@
+{
+  "area": "platform-settings",
+  "route": "/platform-settings",
+  "title": {
+    "en": "Platform settings",
+    "ar": "إعدادات المنصة"
+  },
+  "intro": {
+    "en": "Site-wide behavior for every user of the videos site and apps: what opening the notification menu does, how many download requests a viewer can make, the Google connection creators use to move their channel from YouTube, Qaf source search for creators, and the platform's Cloudflare credentials. Admins and super admins can change the notification, download and Google settings; Qaf search and the platform credentials are for super admins only. Every change is in the audit log.",
+    "ar": "سلوك عامّ يشمل كل مستخدمي موقع المرئيات وتطبيقاته: ما يحدث عند فتح قائمة الإشعارات، وعدد طلبات التنزيل المسموح بها لكل مشاهد، واتصال Google الذي يستخدمه صنّاع المحتوى لنقل قنواتهم من يوتيوب، والبحث في المصادر عبر قاف لصنّاع المحتوى، وبيانات اعتماد Cloudflare للمنصة. يغيّر المشرفون والمشرفون العامّون إعدادات الإشعارات والتنزيل وGoogle، أما البحث عبر قاف وبيانات اعتماد المنصة فللمشرفين العامّين وحدهم. وكل تغيير يُسجَّل في سجل التدقيق."
+  },
+  "settings": [
+    {
+      "id": "platform.notifications.menuOpen",
+      "anchor": "notifications-menu-open",
+      "label": {
+        "en": "When the notification menu is opened",
+        "ar": "عند فتح قائمة الإشعارات"
+      },
+      "summary": {
+        "en": "Chooses whether opening the bell menu only clears the badge, or also marks the notifications it shows as read.",
+        "ar": "يحدّد هل يُخفي فتحُ قائمة الجرس العدّادَ فقط، أم يعلّم أيضًا الإشعارات المعروضة كمقروءة."
+      },
+      "what": {
+        "en": "The bell in the header of the videos site and apps shows a badge with the number of new notifications. This setting decides what happens when a user opens the bell's menu.",
+        "ar": "يعرض الجرس في رأس موقع المرئيات وتطبيقاته شارةً بعدد الإشعارات الجديدة. يحدّد هذا الإعداد ما يحدث حين يفتح المستخدم قائمة الجرس."
+      },
+      "changes": {
+        "en": "Applies to every signed-in user on the web and in the apps. API servers pick up a change within {#30} seconds; a page that is already open uses the new behavior the next time it loads the notification count. Notifications already marked read stay read when you switch back.",
+        "ar": "يسري على كل مستخدم مسجّل الدخول في الويب والتطبيقات. تلتقط خوادم الواجهة التغيير خلال {#30} ثانية، والصفحة المفتوحة تعمل بالسلوك الجديد عند تحميلها عدد الإشعارات في المرة التالية. الإشعارات التي عُلّمت مقروءة تبقى مقروءة إذا أعدت الإعداد."
+      },
+      "options": [
+        {
+          "value": "seen",
+          "default": true,
+          "label": {
+            "en": "Clear the badge only",
+            "ar": "إخفاء العدّاد فقط"
+          },
+          "text": {
+            "en": "The badge stops counting what the user has seen. Each notification stays unread until the user opens it or uses “Mark as read” or “Mark all as read”.",
+            "ar": "يتوقف العدّاد عن احتساب ما رآه المستخدم. ويبقى كل إشعار غير مقروء حتى يفتحه المستخدم أو يختار «تعليم كمقروء» أو «تعليم الكل كمقروء»."
+          }
+        },
+        {
+          "value": "read",
+          "label": {
+            "en": "Mark the shown notifications as read",
+            "ar": "تعليم الإشعارات المعروضة كمقروءة"
+          },
+          "text": {
+            "en": "Clears the badge and marks every notification the menu shows as read. Other tabs and devices of the same user update at once.",
+            "ar": "يُخفي العدّاد ويعلّم كل إشعار تعرضه القائمة كمقروء. وتتحدّث فورًا بقية النوافذ والأجهزة للمستخدم نفسه."
+          }
+        }
+      ],
+      "cautions": [
+        {
+          "en": "With “Mark the shown notifications as read”, a user who opens the menu by accident loses the unread marks on everything it showed; there is no undo for the user.",
+          "ar": "مع «تعليم الإشعارات المعروضة كمقروءة» يفقد المستخدم الذي يفتح القائمة خطأً علامة «غير مقروء» على كل ما عرضته، ولا يستطيع التراجع عن ذلك."
+        }
+      ],
+      "rules": [],
+      "sources": [
+        "apps/admin-web/src/app/(protected)/platform-settings/NotificationMenuSetting.tsx"
+      ]
+    },
+    {
+      "id": "platform.downloads.perDay",
+      "anchor": "downloads-per-day",
+      "label": {
+        "en": "Max download requests per day",
+        "ar": "أقصى عدد لطلبات التنزيل يوميًا"
+      },
+      "summary": {
+        "en": "The most offline downloads one signed-in viewer can start in a UTC day. Requests over the limit are refused until the next day.",
+        "ar": "أقصى عدد من التنزيلات للمشاهدة دون اتصال يبدؤه مشاهد مسجّل الدخول في اليوم بالتوقيت العالمي. تُرفض الطلبات الزائدة حتى اليوم التالي."
+      },
+      "tipCaution": {
+        "en": "Too low blocks real viewers saving videos for a trip; too high lets one account pull many files.",
+        "ar": "الحدّ المنخفض جدًا يمنع مشاهدين حقيقيين من حفظ المرئيات للسفر، والمرتفع جدًا يسمح لحساب واحد بسحب ملفات كثيرة."
+      },
+      "what": {
+        "en": "Viewers can save videos for offline watching or listening in the apps. Each save is a download request to the API. This is the per-user daily limit on those requests. Every signed-in viewer has the same limit; it does not depend on creator tiers.",
+        "ar": "يستطيع المشاهدون حفظ المرئيات لمشاهدتها أو الاستماع إليها دون اتصال في التطبيقات، وكل حفظ هو طلب تنزيل إلى الواجهة البرمجية. هذا هو الحدّ اليومي لتلك الطلبات لكل مستخدم. الحدّ واحد لكل مشاهد مسجّل الدخول ولا يتبع مستويات صنّاع المحتوى."
+      },
+      "changes": {
+        "en": "Applies to every signed-in viewer. API servers pick up the new limit within {#30} seconds. The day resets at midnight UTC. A viewer over the limit sees a “try again later” message in the app; files already saved are not affected.",
+        "ar": "يسري على كل مشاهد مسجّل الدخول، وتلتقط خوادم الواجهة الحدّ الجديد خلال {#30} ثانية. يبدأ اليوم الجديد عند منتصف الليل بالتوقيت العالمي. يرى المشاهد الذي تجاوز الحدّ رسالة «حاول لاحقًا» في التطبيق، ولا تتأثر الملفات المحفوظة من قبل."
+      },
+      "default": {
+        "en": "{#100} requests a day",
+        "ar": "{#100} طلب يوميًا"
+      },
+      "range": {
+        "en": "{#1} to {#10000}",
+        "ar": "من {#1} إلى {#10000}"
+      },
+      "cautions": [
+        {
+          "en": "Each download is delivered from video storage and counts toward delivery traffic. Raising the limit raises the most one account can pull in a day, not what typical viewers use.",
+          "ar": "يُسلَّم كل تنزيل من تخزين المرئيات ويُحتسب ضمن حركة التسليم. رفع الحدّ يرفع أقصى ما يستطيع حساب واحد سحبه في اليوم، لا ما يستخدمه المشاهد المعتاد."
+        },
+        {
+          "en": "The limit counts requests, not finished downloads. A failed download that the app retries counts again.",
+          "ar": "الحدّ يحسب الطلبات لا التنزيلات المكتملة، فالتنزيل الفاشل الذي يعيده التطبيق يُحتسب مرة أخرى."
+        }
+      ],
+      "rules": [],
+      "sources": [
+        "apps/admin-web/src/app/(protected)/platform-settings/DownloadRateLimitSetting.tsx"
+      ]
+    },
+    {
+      "id": "platform.downloads.burstPerMinute",
+      "anchor": "downloads-burst",
+      "label": {
+        "en": "Burst limit per minute",
+        "ar": "حدّ الذروة في الدقيقة"
+      },
+      "summary": {
+        "en": "The most download requests one viewer can make in any minute. It stops scripts that grab a whole channel at once.",
+        "ar": "أقصى عدد من طلبات التنزيل يقدّمه مشاهد واحد في أي دقيقة. يوقف البرامج التي تسحب قناة كاملة دفعة واحدة."
+      },
+      "what": {
+        "en": "A second, short-window limit on the same download requests as the daily limit. A person tapping “Download” on a few videos stays far below it; an automated client does not.",
+        "ar": "حدّ ثانٍ قصير المدى على طلبات التنزيل نفسها التي يحكمها الحدّ اليومي. من يضغط «تنزيل» على بضعة مرئيات يبقى بعيدًا عنه، أما البرامج الآلية فتتجاوزه."
+      },
+      "changes": {
+        "en": "Applies to every signed-in viewer within {#30} seconds. Requests over the limit are refused for the rest of that minute.",
+        "ar": "يسري على كل مشاهد مسجّل الدخول خلال {#30} ثانية، وتُرفض الطلبات الزائدة حتى نهاية تلك الدقيقة."
+      },
+      "default": {
+        "en": "{#10} a minute",
+        "ar": "{#10} في الدقيقة"
+      },
+      "range": {
+        "en": "{#1} to {#100}, and never more than the daily limit",
+        "ar": "من {#1} إلى {#100}، ولا يزيد على الحدّ اليومي"
+      },
+      "cautions": [
+        {
+          "en": "“Download all” on a playlist sends one request per video. A burst limit below a typical playlist length makes the app pause and continue later.",
+          "ar": "يرسل «تنزيل الكل» في قائمة التشغيل طلبًا لكل مرئي، فإذا كان حدّ الذروة أقل من طول قائمة معتادة توقّف التطبيق مؤقتًا ثم أكمل لاحقًا."
+        }
+      ],
+      "rules": [],
+      "sources": [
+        "apps/admin-web/src/app/(protected)/platform-settings/DownloadRateLimitSetting.tsx"
+      ]
+    },
+    {
+      "id": "platform.retention.restoreDays",
+      "anchor": "retention-restore",
+      "label": {
+        "en": "Deleted items can be restored for (days)",
+        "ar": "يمكن استعادة العناصر المحذوفة خلال (بالأيام)"
+      },
+      "summary": {
+        "en": "How long anything deleted stays in Recently deleted before the hourly cleanup removes it for good.",
+        "ar": "المدة التي يبقى فيها أي محذوف في «المحذوفة مؤخرًا» قبل أن يحذفه التنظيف الذي يعمل كل ساعة نهائيًا."
+      },
+      "what": {
+        "en": "One window for every soft delete: admin deletes of channels, videos, comments, playlists, posts and users; contact messages, themes and creator tiers; revoked scholar sites; Islamic seasons; status incidents and webhooks; and the videos creators delete in Studio. Until it ends, an admin (or the creator, for their own videos) can restore the item. Deleted featured pins are erased after the same window. Revoked invites are not included: Auth deletes them after a fixed {#30} days.",
+        "ar": "مدة واحدة لكل حذف قابل للاستعادة: ما يحذفه المشرفون من قنوات ومرئيات وتعليقات وقوائم تشغيل ومنشورات ومستخدمين؛ ورسائل التواصل والمظاهر وفئات صنّاع المحتوى؛ ومواقع العلماء الملغاة؛ والمواسم الإسلامية؛ وحوادث صفحة الحالة وخطافات الويب؛ والمرئيات التي يحذفها صنّاع المحتوى في الاستوديو. قبل انتهائها يمكن للمشرف (أو لصانع المحتوى لمرئياته) استعادة العنصر. وتُمحى العناصر المثبّتة المحذوفة بعد المدة نفسها. لا تشمل الدعوات الملغاة: تحذفها خدمة الدخول بعد {#30} يومًا ثابتة."
+      },
+      "changes": {
+        "en": "Lengthening applies at once, to everything, within a minute. Shortening asks first and never cuts short what is already deleted: each item keeps the window it was deleted under (the card shows until when), and items deleted after the change use the new one.",
+        "ar": "تسري الإطالة فورًا على كل شيء خلال دقيقة. أما التقصير فيُطلب تأكيده أولًا ولا يختصر مهلة ما حُذف من قبل: يحتفظ كل عنصر بالمدة التي حُذف في ظلها (تعرض البطاقة حتى متى)، وتسري المدة الجديدة على ما يُحذف بعد التغيير."
+      },
+      "default": {
+        "en": "{#30} days",
+        "ar": "{#30} يومًا"
+      },
+      "range": {
+        "en": "{#7} to {#90} days",
+        "ar": "من {#7} إلى {#90} يومًا"
+      },
+      "cautions": [
+        {
+          "en": "Once the old window has run out, what the cleanup removes cannot be restored. {#90} days is the ceiling, so deleted personal data is never kept longer than that.",
+          "ar": "بعد انتهاء المدة السابقة لا يمكن استعادة ما يحذفه التنظيف. الحد الأقصى {#90} يومًا، فلا تُحفظ البيانات الشخصية المحذوفة أطول من ذلك."
+        }
+      ],
+      "rules": [],
+      "sources": [
+        "apps/admin-web/src/app/(protected)/platform-settings/RetentionSetting.tsx",
+        "packages/shared-types/src/retention.ts"
+      ]
+    },
+    {
+      "id": "platform.retention.errorDays",
+      "anchor": "retention-errors",
+      "label": {
+        "en": "The Errors page keeps events for (days)",
+        "ar": "تحتفظ صفحة الأخطاء بالأحداث مدة (بالأيام)"
+      },
+      "summary": {
+        "en": "How long the Errors page keeps events, samples, references, hourly counts and diagnostic bundles.",
+        "ar": "المدة التي تحتفظ فيها صفحة الأخطاء بالأحداث والأمثلة والأرقام المرجعية والأعداد بالساعة وحزم التشخيص."
+      },
+      "what": {
+        "en": "The daily error cleanup deletes everything older than this. A reference a user quotes from an error message can be looked up only while its event is kept, and needs-action updates older than this are ignored.",
+        "ar": "يحذف تنظيف الأخطاء اليومي كل ما هو أقدم من هذه المدة. لا يمكن البحث عن رقم مرجعي يذكره مستخدم من رسالة خطأ إلا ما دام حدثه محفوظًا، وتُتجاهل تحديثات «يحتاج إلى إجراء» الأقدم منها."
+      },
+      "changes": {
+        "en": "Lengthening applies at the next daily cleanup. Shortening asks first, and the old window keeps applying until it has run out for what was already recorded. Samples can hold personal details (pages, devices), so keep it as short as investigations allow.",
+        "ar": "تسري الإطالة عند التنظيف اليومي التالي. أما التقصير فيُطلب تأكيده أولًا، وتبقى المدة السابقة سارية حتى تنتهي مهلة ما سُجّل من قبل. قد تحمل الأمثلة تفاصيل شخصية (الصفحات والأجهزة)، فاجعلها أقصر ما تسمح به متابعة الأخطاء."
+      },
+      "default": {
+        "en": "{#30} days",
+        "ar": "{#30} يومًا"
+      },
+      "range": {
+        "en": "{#7} to {#90} days",
+        "ar": "من {#7} إلى {#90} يومًا"
+      },
+      "cautions": [
+        {
+          "en": "Diagnostic bundles live in storage with a fixed {#30}-day expiry: that is their ceiling whatever this says. A shorter window deletes them earlier.",
+          "ar": "تُحفظ حزم التشخيص في تخزين تنتهي صلاحيته بعد {#30} يومًا ثابتة: هذا حدها الأقصى أيًّا كان هذا الإعداد. والمدة الأقصر تحذفها أبكر."
+        }
+      ],
+      "rules": [],
+      "sources": [
+        "apps/admin-web/src/app/(protected)/platform-settings/RetentionSetting.tsx",
+        "packages/shared-types/src/retention.ts",
+        "apps/admin-api/src/lib/errors-retention.ts"
+      ]
+    },
+    {
+      "id": "platform.retention.purgeRestorable",
+      "anchor": "retention-purge-restorable",
+      "label": {
+        "en": "Purge now: deleted items past their window",
+        "ar": "احذف الآن: العناصر المحذوفة التي انتهت مدتها"
+      },
+      "summary": {
+        "en": "Runs the hourly cleanup at once: anything deleted longer ago than its restore window is removed for good. Nothing still restorable is touched.",
+        "ar": "يشغّل التنظيف الذي يعمل كل ساعة فورًا: يُحذف نهائيًا كل ما مضى على حذفه أكثر من مدة استعادته. ولا يُمسّ شيء ما زال قابلًا للاستعادة."
+      },
+      "what": {
+        "en": "The run goes through six steps in order: contact messages, themes, creator tiers, revoked invites, status incidents and webhooks, then the videos side (admin and creator deletes of channels, videos, comments, playlists, posts and users, and Islamic seasons). The videos side runs as a job on the Jobs page and the run waits for it. Each step deletes only what is due now, so running it twice is safe.",
+        "ar": "يمرّ التشغيل بست خطوات بالترتيب: رسائل التواصل، والمظاهر، وفئات صنّاع المحتوى، والدعوات الملغاة، وحوادث صفحة الحالة وخطافات الويب، ثم جانب المرئيات (ما يحذفه المشرفون وصنّاع المحتوى من قنوات ومرئيات وتعليقات وقوائم تشغيل ومنشورات ومستخدمين، والمواسم الإسلامية). يعمل جانب المرئيات مهمةً في صفحة المهام وينتظرها التشغيل. لا تحذف كل خطوة إلا ما حان وقته، فتشغيلها مرتين آمن."
+      },
+      "changes": {
+        "en": "Starts a run at once, or shows the one already running instead of starting another. Only super admins see the button; every press is in the audit log. The same run happens every hour on its own.",
+        "ar": "يبدأ تشغيلًا فورًا، أو يعرض التشغيل الجاري بدل بدء آخر. لا يرى الزر إلا المشرفون العامّون، وكل ضغطة تُسجَّل في سجل التدقيق. ويحدث التشغيل نفسه كل ساعة تلقائيًا."
+      },
+      "default": {
+        "en": "Runs every hour on its own",
+        "ar": "يعمل كل ساعة تلقائيًا"
+      },
+      "cautions": [
+        {
+          "en": "What a run removes cannot be restored. Items still inside their window are never removed early.",
+          "ar": "لا يمكن استعادة ما يحذفه التشغيل. ولا يُحذف قبل وقته أي عنصر ما زال ضمن مدته."
+        }
+      ],
+      "rules": [],
+      "sources": [
+        "apps/admin-web/src/app/(protected)/platform-settings/RetentionPurges.tsx",
+        "apps/admin-api/src/lib/retention-purge.ts"
+      ]
+    },
+    {
+      "id": "platform.retention.purgeErrors",
+      "anchor": "retention-purge-errors",
+      "label": {
+        "en": "Purge now: Errors page data past its window",
+        "ar": "احذف الآن: بيانات صفحة الأخطاء التي انتهت مدتها"
+      },
+      "summary": {
+        "en": "Runs the daily error cleanup at once: diagnostic bundles, events, samples, references and hourly counts older than the Errors window, and source maps older than {#90} days.",
+        "ar": "يشغّل تنظيف الأخطاء اليومي فورًا: حزم التشخيص والأحداث والأمثلة والأرقام المرجعية والأعداد بالساعة الأقدم من مدة صفحة الأخطاء، وخرائط المصدر الأقدم من {#90} يومًا."
+      },
+      "what": {
+        "en": "Three steps in order: diagnostic bundles (only when the window is shorter than their {#30}-day expiry), then events, samples, references and hourly counts, then source maps. While a shortening is in transition the older, longer window still applies.",
+        "ar": "ثلاث خطوات بالترتيب: حزم التشخيص (فقط حين تكون المدة أقصر من انتهاء صلاحيتها بعد {#30} يومًا)، ثم الأحداث والأمثلة والأرقام المرجعية والأعداد بالساعة، ثم خرائط المصدر. وأثناء الانتقال بعد تقصير المدة تبقى المدة السابقة الأطول سارية."
+      },
+      "changes": {
+        "en": "Starts a run at once, or shows the one already running. Only super admins see the button; every press is in the audit log. The same run happens every day on its own.",
+        "ar": "يبدأ تشغيلًا فورًا، أو يعرض التشغيل الجاري. لا يرى الزر إلا المشرفون العامّون، وكل ضغطة تُسجَّل في سجل التدقيق. ويحدث التشغيل نفسه كل يوم تلقائيًا."
+      },
+      "default": {
+        "en": "Runs every day on its own",
+        "ar": "يعمل كل يوم تلقائيًا"
+      },
+      "cautions": [
+        {
+          "en": "A reference a user quotes cannot be looked up once its event is removed.",
+          "ar": "لا يمكن البحث عن رقم مرجعي يذكره مستخدم بعد حذف حدثه."
+        }
+      ],
+      "rules": [],
+      "sources": [
+        "apps/admin-web/src/app/(protected)/platform-settings/RetentionPurges.tsx",
+        "apps/admin-api/src/lib/retention-purge.ts"
+      ]
+    },
+    {
+      "id": "platform.retention.purgeStatus",
+      "anchor": "retention-purge-status",
+      "label": {
+        "en": "Purge run status",
+        "ar": "حالة تشغيل الحذف"
+      },
+      "summary": {
+        "en": "Where the latest run of this purge is: waiting to start, running, done, or failed with the reason.",
+        "ar": "أين وصل آخر تشغيل لهذا الحذف: ينتظر البدء، أو يعمل، أو انتهى، أو فشل مع السبب."
+      },
+      "what": {
+        "en": "The latest run, whether the schedule or a super admin started it. It updates by itself while the run is open; no reload is needed.",
+        "ar": "آخر تشغيل، سواء بدأه الجدول أو مشرف عامّ. ويتحدّث تلقائيًا ما دام التشغيل مفتوحًا، دون إعادة تحميل الصفحة."
+      },
+      "changes": {
+        "en": "A failed run names the step that failed and why; the steps after it still ran. Press Purge now to run it again.",
+        "ar": "يذكر التشغيل الفاشل الخطوة التي فشلت وسبب فشلها، وتكون الخطوات التالية قد عملت. اضغط «احذف الآن» لتشغيله من جديد."
+      },
+      "options": [
+        {
+          "value": "queued",
+          "label": {
+            "en": "Queued",
+            "ar": "في الانتظار"
+          },
+          "text": {
+            "en": "Started, waiting for its first step (a few seconds).",
+            "ar": "بدأ وينتظر خطوته الأولى (ثوانٍ قليلة)."
+          }
+        },
+        {
+          "value": "running",
+          "default": true,
+          "label": {
+            "en": "Running",
+            "ar": "يعمل"
+          },
+          "text": {
+            "en": "Working through its steps; the bar shows how many are done.",
+            "ar": "يعمل على خطواته، ويعرض الشريط عدد ما انتهى منها."
+          }
+        },
+        {
+          "value": "succeeded",
+          "label": {
+            "en": "Done",
+            "ar": "انتهى"
+          },
+          "text": {
+            "en": "Every step finished; the counts say how many items each removed.",
+            "ar": "انتهت كل الخطوات، وتذكر الأعداد كم عنصرًا حذفت كل خطوة."
+          }
+        },
+        {
+          "value": "failed",
+          "label": {
+            "en": "Failed",
+            "ar": "فشل"
+          },
+          "text": {
+            "en": "At least one step failed or could not remove some items; the reason is shown.",
+            "ar": "فشلت خطوة واحدة على الأقل أو لم تستطع حذف بعض العناصر، ويُعرض السبب."
+          }
+        }
+      ],
+      "cautions": [],
+      "rules": [],
+      "sources": [
+        "apps/admin-web/src/app/(protected)/platform-settings/RetentionPurges.tsx",
+        "apps/admin-api/src/lib/retention-purge.ts"
+      ]
+    },
+    {
+      "id": "platform.retention.purgeProgress",
+      "anchor": "retention-purge-progress",
+      "label": {
+        "en": "Purge run progress",
+        "ar": "تقدّم تشغيل الحذف"
+      },
+      "summary": {
+        "en": "Steps done of the run's steps, and the step running now.",
+        "ar": "عدد الخطوات المنتهية من خطوات التشغيل، والخطوة الجارية الآن."
+      },
+      "what": {
+        "en": "Each step is one kind of data. Under the bar, each finished step shows how many items it removed. The videos step waits for its job on the Jobs page, so it can take a few minutes.",
+        "ar": "كل خطوة نوع واحد من البيانات. وتحت الشريط تعرض كل خطوة منتهية عدد العناصر التي حذفتها. تنتظر خطوة المرئيات مهمتها في صفحة المهام، فقد تستغرق بضع دقائق."
+      },
+      "changes": {
+        "en": "Read only. A run left open by a stopped server carries on by itself within five minutes. A videos job that stops moving for {#45} minutes fails its step.",
+        "ar": "للقراءة فقط. والتشغيل الذي يبقى مفتوحًا بسبب توقف الخادم يُكمل تلقائيًا خلال خمس دقائق. ومهمة المرئيات التي تتوقف عن التقدّم {#45} دقيقة تُفشل خطوتها."
+      },
+      "default": {
+        "en": "Empty until a run starts",
+        "ar": "فارغ حتى يبدأ تشغيل"
+      },
+      "cautions": [],
+      "rules": [],
+      "sources": [
+        "apps/admin-web/src/app/(protected)/platform-settings/RetentionPurges.tsx",
+        "apps/admin-api/src/lib/retention-purge.ts"
+      ]
+    },
+    {
+      "id": "platform.retention.purgeNow",
+      "anchor": "retention-purge-now",
+      "label": {
+        "en": "Purge now button",
+        "ar": "زر «احذف الآن»"
+      },
+      "summary": {
+        "en": "Starts this purge at once instead of waiting for its schedule. While a run is going the button waits; pressing it twice never starts two runs.",
+        "ar": "يبدأ هذا الحذف فورًا بدل انتظار موعده. ويتوقف الزر ما دام التشغيل جاريًا، ولا تبدأ ضغطتان تشغيلين."
+      },
+      "what": {
+        "en": "Asks the server to start a run of this purge. If a run is already queued or running, by the schedule or another admin, the server returns that run and the card follows it.",
+        "ar": "يطلب من الخادم بدء تشغيل لهذا الحذف. فإن كان هناك تشغيل في الانتظار أو جارٍ، بدأه الجدول أو مشرف آخر، أعاد الخادم ذلك التشغيل وتابعته البطاقة."
+      },
+      "changes": {
+        "en": "Only super admins see it. It asks you to confirm, then to verify with your passkey. Each run started by the button is in the audit log with who pressed it.",
+        "ar": "لا يراه إلا المشرفون العامّون. يطلب منك التأكيد، ثم التحقق بمفتاح المرور. وكل تشغيل يبدأ بالزر يُسجَّل في سجل التدقيق مع من ضغطه."
+      },
+      "default": {
+        "en": "Off while a run is going",
+        "ar": "متوقف ما دام التشغيل جاريًا"
+      },
+      "cautions": [
+        {
+          "en": "What a run removes cannot be restored.",
+          "ar": "لا يمكن استعادة ما يحذفه التشغيل."
+        }
+      ],
+      "rules": [],
+      "sources": [
+        "apps/admin-web/src/app/(protected)/platform-settings/RetentionPurges.tsx",
+        "apps/admin-api/src/routers/retention.router.ts"
+      ]
+    },
+    {
+      "id": "platform.youtubeImport.clientId",
+      "anchor": "youtube-import-client-id",
+      "label": {
+        "en": "Google OAuth client ID",
+        "ar": "معرّف عميل Google OAuth"
+      },
+      "summary": {
+        "en": "The Web application client from Google Cloud that creators sign in to YouTube through. It is not a secret.",
+        "ar": "عميل تطبيق الويب من Google Cloud الذي يسجّل صنّاع المحتوى الدخول إلى يوتيوب من خلاله. وهو ليس سرًّا."
+      },
+      "what": {
+        "en": "Created in Google Cloud → APIs & Services → Credentials, as an OAuth client ID of type Web application, with this environment’s redirect URI. It ends in `.apps.googleusercontent.com`. Each environment (QA, stage, production) has its own. Creators can only connect when the YouTube import switch on the Features page is on, a client ID is set and the client secret is present.",
+        "ar": "يُنشأ من Google Cloud ← APIs & Services ← Credentials بوصفه OAuth client ID من نوع Web application، مع رابط إعادة التوجيه الخاص بهذه البيئة. وينتهي بـ `.apps.googleusercontent.com`. لكل بيئة (QA والتجريب والإنتاج) معرّفها الخاص. ولا يستطيع صنّاع المحتوى الربط إلا إذا كان مفتاح «النقل من يوتيوب» في صفحة الميزات مفعّلًا ومعرّف العميل مضبوطًا وسرّ العميل موجودًا."
+      },
+      "changes": {
+        "en": "Used by the next creator who connects. Creators already connected keep their connection while the client is the same Google client; changing to a client from another Google project ends existing connections, and those creators connect again in Studio.",
+        "ar": "يُستخدم مع أول صانع محتوى يربط حسابه بعد التغيير. ويبقى الربط القائم ما دام العميل هو نفسه، أما التحويل إلى عميل من مشروع Google آخر فينهي الربط القائم، فيعيد أولئك الربط من الاستوديو."
+      },
+      "default": {
+        "en": "Empty: imports cannot be turned on",
+        "ar": "فارغ: لا يمكن تفعيل النقل"
+      },
+      "cautions": [
+        {
+          "en": "Until Google verifies the app’s consent screen, only the test users listed on it (up to {#100}) can connect.",
+          "ar": "إلى أن تتحقق Google من شاشة موافقة التطبيق، لا يستطيع الربط إلا مستخدمو الاختبار المدرجون فيها (حتى {#100})."
+        },
+        {
+          "en": "The YouTube Data API allows {#10000} quota units a day per Google Cloud project. Downloading captions costs {#250} units per video, so about {#35} videos’ captions a day; imports wait for the next day when the quota runs out.",
+          "ar": "تسمح واجهة YouTube Data API بـ{#10000} وحدة حصة يوميًا لكل مشروع على Google Cloud. ويكلّف تنزيل الترجمات {#250} وحدة لكل مرئي، أي ترجمات نحو {#35} مرئيًا يوميًا، وتنتظر عمليات النقل اليوم التالي إذا نفدت الحصة."
+        }
+      ],
+      "rules": [
+        {
+          "en": "Both scopes the import asks for are sensitive scopes, so Google requires its OAuth app verification before the app can be used by everyone.",
+          "ar": "النطاقان اللذان يطلبهما النقل من النطاقات الحساسة، لذا تشترط Google التحقق من التطبيق قبل أن يستخدمه الجميع.",
+          "source": "https://support.google.com/cloud/answer/13463073"
+        },
+        {
+          "en": "Google API Services User Data Policy: data read from a creator’s YouTube account may only be used for the import the creator asked for, and the app’s privacy policy must say what is read and why.",
+          "ar": "سياسة بيانات المستخدم لخدمات Google API: لا تُستخدم البيانات المقروءة من حساب يوتيوب لصانع المحتوى إلا في النقل الذي طلبه، ويجب أن تبيّن سياسة الخصوصية ما يُقرأ ولماذا.",
+          "source": "https://developers.google.com/terms/api-services-user-data-policy"
+        },
+        {
+          "en": "YouTube API Services Terms of Service and Developer Policies apply to every call the import makes.",
+          "ar": "تسري شروط خدمة YouTube API Services وسياسات المطوّرين على كل طلب يجريه النقل.",
+          "source": "https://developers.google.com/youtube/terms/api-services-terms-of-service"
+        }
+      ],
+      "sources": [
+        "apps/admin-web/src/app/(protected)/platform-settings/YoutubeImportSetting.tsx"
+      ]
+    },
+    {
+      "id": "platform.youtubeImport.clientSecret",
+      "anchor": "youtube-import-client-secret",
+      "label": {
+        "en": "Client secret",
+        "ar": "سر العميل"
+      },
+      "summary": {
+        "en": "The secret of the same Google client. It is stored encrypted and never shown again, not even to admins.",
+        "ar": "سرّ عميل Google نفسه. يُخزَّن مشفّرًا ولا يُعرض مرة أخرى، ولا حتى للمشرفين."
+      },
+      "tipCaution": {
+        "en": "Replacing it disconnects creators who are connected now; they connect again in Studio.",
+        "ar": "استبداله يقطع ربط صنّاع المحتوى المتصلين الآن، فيعيدون الربط من الاستوديو."
+      },
+      "what": {
+        "en": "Copied from the Google OAuth client (Credentials → your Web client → Client secret). A secret set here is encrypted on the server and replaces the one in the environment’s Secrets Store; without one set here, the Secrets Store entry is used.",
+        "ar": "يُنسخ من عميل Google OAuth (Credentials ← عميل الويب ← Client secret). السرّ المضبوط هنا يُشفَّر على الخادم ويحلّ محل السرّ المخزَّن في مخزن أسرار البيئة، فإن لم يُضبط هنا استُخدم ما في مخزن الأسرار."
+      },
+      "changes": {
+        "en": "Takes effect on the next connection. The old secret stops being used at once, so creators connected now lose their YouTube connection and connect again in Studio. The change is in the audit log, without the secret.",
+        "ar": "يسري مع الربط التالي، ويتوقف استخدام السرّ القديم فورًا، فيفقد صنّاع المحتوى المتصلون الآن ربطهم بيوتيوب ويعيدونه من الاستوديو. ويُسجَّل التغيير في سجل التدقيق دون السرّ."
+      },
+      "default": {
+        "en": "The Secrets Store entry, if there is one",
+        "ar": "ما في مخزن الأسرار، إن وُجد"
+      },
+      "range": {
+        "en": "{#16} to {#256} characters, no spaces",
+        "ar": "من {#16} إلى {#256} حرفًا، دون مسافات"
+      },
+      "cautions": [
+        {
+          "en": "Never paste the secret anywhere else (chat, tickets, email). If it leaks, reset it in Google Cloud and set the new one here.",
+          "ar": "لا تلصق السرّ في أي مكان آخر (محادثة أو تذكرة أو بريد). وإذا تسرّب فأعد ضبطه في Google Cloud وضع الجديد هنا."
+        },
+        {
+          "en": "If the server key it was encrypted with changes, the page says the secret can no longer be read; set it again.",
+          "ar": "إذا تغيّر مفتاح الخادم الذي شُفّر به، تعرض الصفحة أن السرّ لم يعد مقروءًا، فاضبطه من جديد."
+        }
+      ],
+      "rules": [],
+      "sources": [
+        "apps/admin-web/src/app/(protected)/platform-settings/YoutubeImportSetting.tsx"
+      ]
+    },
+    {
+      "id": "platform.qaf.apiKey",
+      "anchor": "qaf-api-key",
+      "label": {
+        "en": "Qaf API key",
+        "ar": "مفتاح واجهة برمجة التطبيقات لقاف"
+      },
+      "summary": {
+        "en": "Connects creator source search to Qaf for citing classical Islamic books in posts. Stored encrypted and never shown again.",
+        "ar": "يربط بحث المصادر لصنّاع المحتوى بخدمة قاف لتوثيق النصوص من كتب التراث في المنشورات. يُخزَّن مشفّرًا ولا يُعرض مرة أخرى."
+      },
+      "tipCaution": {
+        "en": "Removing or breaking the key stops creator source search across the site until a working key is saved.",
+        "ar": "إزالة المفتاح أو إدخال مفتاح غير صالح يوقف بحث المصادر على الموقع حتى يُحفظ مفتاح يعمل."
+      },
+      "what": {
+        "en": "The API key for Qaf source search, used by creators when searching and citing passages from classical Islamic books in community posts. Leave the field blank when saving rate limits to keep the current key.",
+        "ar": "مفتاح واجهة برمجة التطبيقات لخدمة البحث عبر قاف، ويستخدمه صنّاع المحتوى للبحث عن نصوص من كتب التراث الإسلامي وتوثيقها في منشوراتهم. اترك الحقل فارغًا عند حفظ حدود الطلبات للإبقاء على المفتاح الحالي."
+      },
+      "changes": {
+        "en": "Takes effect at once for new creator searches. Removing the key disconnects Qaf source search immediately. The change is recorded in the audit log without the key.",
+        "ar": "يسري فورًا على عمليات البحث الجديدة لصنّاع المحتوى، وإزالة المفتاح توقف البحث عبر قاف مباشرة. يُسجَّل التغيير في سجل التدقيق دون المفتاح."
+      },
+      "default": {
+        "en": "Not set: Qaf source search is unavailable",
+        "ar": "غير مضبوط: البحث عبر قاف غير متاح"
+      },
+      "range": {
+        "en": "Up to {#256} characters",
+        "ar": "حتى {#256} حرفًا"
+      },
+      "cautions": [
+        {
+          "en": "Never share the key in chat, tickets, or email. Replace it here if it leaks.",
+          "ar": "لا تشارك المفتاح في المحادثات أو التذاكر أو البريد، واستبدله من هنا إذا تسرّب."
+        }
+      ],
+      "rules": [],
+      "sources": [
+        "apps/admin-web/src/app/(protected)/platform-settings/QafSetting.tsx"
+      ]
+    },
+    {
+      "id": "platform.qaf.limits",
+      "anchor": "qaf-rate-limits",
+      "label": {
+        "en": "Qaf search limits",
+        "ar": "حدود البحث عبر قاف"
+      },
+      "summary": {
+        "en": "Caps how many Qaf searches one creator and the whole site can run per minute and per week.",
+        "ar": "تقيّد عدد عمليات البحث عبر قاف التي يجريها صانع محتوى واحد أو الموقع كاملًا في الدقيقة وفي الأسبوع."
+      },
+      "what": {
+        "en": "Four rate limits protecting the shared Qaf account quota: per-creator per-minute, site-wide per-minute, per-creator per-week, and site-wide per-week.",
+        "ar": "أربعة حدود تحمي حصة حساب قاف المشترك: حدّ لكل صانع محتوى في الدقيقة، وحدّ للموقع كاملًا في الدقيقة، وحدّ لكل صانع محتوى في الأسبوع، وحدّ للموقع كاملًا في الأسبوع."
+      },
+      "changes": {
+        "en": "Takes effect at once on new Qaf searches. Searches over a limit are refused until the minute or seven-day window resets.",
+        "ar": "تسري فورًا على عمليات البحث الجديدة عبر قاف، وتُرفض الطلبات الزائدة حتى تتجدد نافذة الدقيقة أو الأيام السبعة."
+      },
+      "default": {
+        "en": "{#6}/min per creator, {#30}/min site-wide, {#25}/week per creator, {#1000}/week site-wide",
+        "ar": "{#6} في الدقيقة لكل صانع محتوى، و{#30} للموقع في الدقيقة، و{#25} أسبوعيًا لكل صانع محتوى، و{#1000} للموقع أسبوعيًا"
+      },
+      "range": {
+        "en": "Per minute {#1} to {#60}; per creator/week {#1} to {#250}; site-wide/week {#1} to {#2500}",
+        "ar": "في الدقيقة من {#1} إلى {#60}؛ ولكل صانع محتوى أسبوعيًا من {#1} إلى {#250}؛ وللموقع أسبوعيًا من {#1} إلى {#2500}"
+      },
+      "cautions": [
+        {
+          "en": "Other apps using the same Qaf account share its weekly allowance, so setting the site-wide weekly limit too high can exhaust the shared quota.",
+          "ar": "تشترك التطبيقات الأخرى التي تستخدم حساب قاف نفسه في حصته الأسبوعية، لذا قد يؤدي رفع الحدّ الأسبوعي للموقع كثيرًا إلى نفاد الحصة المشتركة."
+        }
+      ],
+      "rules": [],
+      "sources": [
+        "apps/admin-web/src/app/(protected)/platform-settings/QafSetting.tsx"
+      ]
+    },
+    {
+      "id": "platform.credentials.token",
+      "anchor": "platform-credentials-token",
+      "label": {
+        "en": "Platform credential token",
+        "ar": "رمز اعتماد المنصة"
+      },
+      "summary": {
+        "en": "Replaces a platform Cloudflare API token manually. Stored encrypted, tested against required permissions, and never shown again.",
+        "ar": "يستبدل رمز Cloudflare API للمنصة يدويًا. يُخزَّن مشفّرًا ويُختبر أمام الصلاحيات المطلوبة ولا يُعرض مرة أخرى."
+      },
+      "tipCaution": {
+        "en": "For a Secrets Store token, Replace updates the entry shared by QA, stage and production. Missing permissions break media jobs.",
+        "ar": "مع مخزن الأسرار يحدّث الاستبدال الإدخال المشترك للاختبار والتجهيز والإنتاج. والصلاحيات الناقصة تعطّل عمليات الوسائط."
+      },
+      "what": {
+        "en": "A write-only replacement value for a super-admin platform credential (such as Cloudflare media or token manager). Saving stores the token encrypted and runs permission checks immediately.",
+        "ar": "قيمة بديلة للكتابة فقط لبيانات اعتماد المنصة الخاصة بالمشرف العام (مثل وسائط Cloudflare أو مدير الرموز). يحفظ الإدخال الرمز مشفّرًا ويشغّل فحوصات الصلاحيات فورًا."
+      },
+      "changes": {
+        "en": "Takes effect at once for admin-api calls using that credential and supersedes any deployment binding value. The change is audited without storing the token in logs.",
+        "ar": "يسري فورًا على نداءات واجهة الإدارة التي تستخدم هذا الاعتماد ويحلّ محل قيمة بيئة النشر. يُسجَّل التغيير في سجل التدقيق دون حفظ الرمز في السجلات."
+      },
+      "default": {
+        "en": "The deployment secret binding, if present",
+        "ar": "السرّ المرتبط ببيئة النشر، إن وُجد"
+      },
+      "cautions": [
+        {
+          "en": "Paste tokens directly from Cloudflare and never into chat or tickets. Prefer Rotate when a token manager is configured.",
+          "ar": "ألصق الرموز مباشرة من Cloudflare ولا تضعها في المحادثات أو التذاكر، وفضّل التدوير التلقائي عند تهيئة مدير الرموز."
+        },
+        {
+          "en": "A token missing required permissions interrupts media or token-rotation operations until it is fixed.",
+          "ar": "الرمز الذي تنقصه الصلاحيات المطلوبة يعطّل عمليات الوسائط أو تدوير الرموز حتى يُصلح."
+        },
+        {
+          "en": "When the credential is managed through the Secrets Store, Replace writes the shared Secrets Store entry used by QA, stage and production: the new token takes effect in all three, not only here.",
+          "ar": "إذا كان الاعتماد يُدار عبر مخزن الأسرار، فإن الاستبدال يكتب إدخال مخزن الأسرار المشترك بين بيئات الاختبار والتجهيز والإنتاج، فيسري الرمز الجديد فيها جميعًا لا هنا وحدها."
+        }
+      ],
+      "rules": [],
+      "sources": [
+        "apps/admin-web/src/app/(protected)/platform-settings/PlatformCredentialsSetting.tsx"
+      ]
+    },
+    {
+      "id": "platform.rateLimits.perMinute",
+      "anchor": "rate-limits-per-minute",
+      "label": {
+        "en": "Rate limits per minute",
+        "ar": "حدود المعدّل في الدقيقة"
+      },
+      "summary": {
+        "en": "How many times a minute one visitor or account may comment, post, react, report, start an upload, search and so on. Requests over the limit are refused for the rest of that minute.",
+        "ar": "عدد المرات في الدقيقة التي يستطيع فيها زائر أو حساب واحد التعليق والنشر والتفاعل والإبلاغ وبدء الرفع والبحث وغيرها. تُرفض الطلبات الزائدة حتى نهاية تلك الدقيقة."
+      },
+      "tipCaution": {
+        "en": "Too low blocks real people mid-conversation; the highest value is the default.",
+        "ar": "الحدّ المنخفض جدًا يوقف أشخاصًا حقيقيين أثناء تفاعلهم، وأعلى قيمة هي الافتراضية."
+      },
+      "what": {
+        "en": "Each action is guarded by an edge rate limit set in the API configuration. That limit is the most this page can allow. Picking a lower value makes each request count more than once against the edge limit, so only values the edge can enforce exactly are offered.",
+        "ar": "يحمي كل إجراء حدُّ معدّل على الحافة مضبوط في إعدادات الواجهة البرمجية، وهو أقصى ما تسمح به هذه الصفحة. اختيار قيمة أقل يجعل كل طلب يُحتسب أكثر من مرة من حدّ الحافة، لذا لا تُعرض إلا القيم التي تستطيع الحافة فرضها بدقة."
+      },
+      "changes": {
+        "en": "Applies to every visitor and account. API servers pick up the new values within {#30} seconds. A refused request gets a “try again in a minute” message.",
+        "ar": "يسري على كل زائر وحساب، وتلتقط خوادم الواجهة القيم الجديدة خلال {#30} ثانية. يتلقى الطلب المرفوض رسالة «حاول بعد دقيقة»."
+      },
+      "default": {
+        "en": "The edge limit of each action (the highest choice)",
+        "ar": "حدّ الحافة لكل إجراء (أعلى خيار)"
+      },
+      "range": {
+        "en": "From the edge limit down to a tenth of it",
+        "ar": "من حدّ الحافة نزولًا إلى عُشره"
+      },
+      "cautions": [
+        {
+          "en": "Raising an action above its edge limit needs a change to the API configuration and a release; this page cannot do it.",
+          "ar": "رفع إجراء فوق حدّ الحافة يحتاج إلى تغيير إعدادات الواجهة البرمجية وإصدار جديد، ولا تستطيعه هذه الصفحة."
+        },
+        {
+          "en": "Limits count per visitor or account within each edge location, so they are approximate across the world.",
+          "ar": "تُحتسب الحدود لكل زائر أو حساب داخل كل موقع حافة، فهي تقريبية على مستوى العالم."
+        }
+      ],
+      "rules": [],
+      "sources": [
+        "apps/admin-web/src/app/(protected)/platform-settings/PlatformLimitsSetting.tsx",
+        "packages/shared-types/src/platform-limits.ts"
+      ]
+    },
+    {
+      "id": "platform.communityUploads.imageMb",
+      "anchor": "community-uploads-image",
+      "label": {
+        "en": "Largest image (MB)",
+        "ar": "أكبر حجم للصورة (ميغابايت)"
+      },
+      "summary": {
+        "en": "The largest image file a community post may carry. Bigger files are refused before upload, with the limit shown.",
+        "ar": "أكبر ملف صورة يمكن أن يحمله منشور في المجتمع. تُرفض الملفات الأكبر قبل الرفع مع عرض الحدّ."
+      },
+      "tipCaution": {
+        "en": "Bigger images cost more storage and delivery.",
+        "ar": "الصور الأكبر تكلّف تخزينًا وتسليمًا أكثر."
+      },
+      "what": {
+        "en": "Creators add images to community posts in Studio. The post form checks the size before uploading, and the API checks it again on upload.",
+        "ar": "يضيف صنّاع المحتوى صورًا إلى منشورات المجتمع من الاستوديو. يفحص نموذج المنشور الحجم قبل الرفع، وتفحصه الواجهة البرمجية مرة أخرى عند الرفع."
+      },
+      "changes": {
+        "en": "Applies to new uploads only. The API picks it up within {#30} seconds, open post forms within a minute. Images already posted are not affected.",
+        "ar": "يسري على عمليات الرفع الجديدة فقط. تلتقطه الواجهة البرمجية خلال {#30} ثانية، ونماذج المنشورات المفتوحة خلال دقيقة. لا تتأثر الصور المنشورة من قبل."
+      },
+      "default": {
+        "en": "{#5} MB",
+        "ar": "{#5} ميغابايت"
+      },
+      "range": {
+        "en": "{#1} to {#25} MB",
+        "ar": "من {#1} إلى {#25} ميغابايت"
+      },
+      "cautions": [
+        {
+          "en": "The upper end stays under the API’s request size limit.",
+          "ar": "يبقى الحدّ الأعلى دون حدّ حجم الطلب في الواجهة البرمجية."
+        }
+      ],
+      "rules": [],
+      "sources": [
+        "apps/admin-web/src/app/(protected)/platform-settings/PlatformLimitsSetting.tsx",
+        "packages/shared-types/src/platform-limits.ts"
+      ]
+    },
+    {
+      "id": "platform.communityUploads.gifMb",
+      "anchor": "community-uploads-gif",
+      "label": {
+        "en": "Largest GIF (MB)",
+        "ar": "أكبر حجم لصورة GIF (ميغابايت)"
+      },
+      "summary": {
+        "en": "The largest GIF a community post may carry. Bigger files are refused before upload, with the limit shown.",
+        "ar": "أكبر صورة GIF يمكن أن يحملها منشور في المجتمع. تُرفض الملفات الأكبر قبل الرفع مع عرض الحدّ."
+      },
+      "tipCaution": {
+        "en": "Large GIFs load slowly on phones.",
+        "ar": "صور GIF الكبيرة تتحمّل ببطء على الهواتف."
+      },
+      "what": {
+        "en": "Creators add animated GIFs to community posts in Studio. The post form checks the size before uploading, and the API checks it again on upload.",
+        "ar": "يضيف صنّاع المحتوى صور GIF المتحركة إلى منشورات المجتمع من الاستوديو. يفحص نموذج المنشور الحجم قبل الرفع، وتفحصه الواجهة البرمجية مرة أخرى عند الرفع."
+      },
+      "changes": {
+        "en": "Applies to new uploads only. The API picks it up within {#30} seconds, open post forms within a minute. GIFs already posted are not affected.",
+        "ar": "يسري على عمليات الرفع الجديدة فقط. تلتقطه الواجهة البرمجية خلال {#30} ثانية، ونماذج المنشورات المفتوحة خلال دقيقة. لا تتأثر صور GIF المنشورة من قبل."
+      },
+      "default": {
+        "en": "{#10} MB",
+        "ar": "{#10} ميغابايت"
+      },
+      "range": {
+        "en": "{#1} to {#25} MB",
+        "ar": "من {#1} إلى {#25} ميغابايت"
+      },
+      "cautions": [
+        {
+          "en": "The upper end stays under the API’s request size limit.",
+          "ar": "يبقى الحدّ الأعلى دون حدّ حجم الطلب في الواجهة البرمجية."
+        }
+      ],
+      "rules": [],
+      "sources": [
+        "apps/admin-web/src/app/(protected)/platform-settings/PlatformLimitsSetting.tsx",
+        "packages/shared-types/src/platform-limits.ts"
+      ]
+    },
+    {
+      "id": "platform.alertRecipients.lists",
+      "anchor": "alert-recipients",
+      "label": {
+        "en": "Alert recipients",
+        "ar": "مستلمو التنبيهات"
+      },
+      "summary": {
+        "en": "Who gets error, status outage, cost and contact emails. One address per line.",
+        "ar": "من يتلقى رسائل الأخطاء وانقطاع الخدمة والتكاليف والتواصل. عنوان واحد في كل سطر."
+      },
+      "what": {
+        "en": "Four lists, one per kind of email. Errors and cost: an admin account on the list gets that email under Notifications by default (each admin can still turn it off there); addresses that are not admin accounts are flagged and get nothing. Status: the outage email the status page sends when a check fails. Contact: the inbox for Contact us messages, and the first address is the Reply-To.",
+        "ar": "أربع قوائم، واحدة لكل نوع من الرسائل. الأخطاء والتكاليف: يتلقى حساب المشرف المدرج في القائمة تلك الرسالة في الإشعارات افتراضيًا (ويمكن لكل مشرف إيقافها من هناك)، وتُعلَّم العناوين التي ليست حسابات مشرفين ولا يصلها شيء. الحالة: رسالة الانقطاع التي ترسلها صفحة الحالة عند فشل فحص. التواصل: صندوق رسائل «تواصل معنا»، والعنوان الأول هو عنوان الرد."
+      },
+      "changes": {
+        "en": "Applies within a minute (the lists are cached for {#60} seconds); the status page reads its copy on its next outage email. Every change is in the history below the card.",
+        "ar": "يسري خلال دقيقة (تُحفظ القوائم مؤقتًا {#60} ثانية)، وتقرأ صفحة الحالة نسختها عند رسالة الانقطاع التالية. كل تغيير مسجَّل في السجل أسفل البطاقة."
+      },
+      "default": {
+        "en": "The support inbox for errors, status and contact; nobody for cost",
+        "ar": "صندوق الدعم للأخطاء والحالة والتواصل؛ ولا أحد للتكاليف"
+      },
+      "range": {
+        "en": "Errors, status and contact: {#1} to {#10} addresses. Cost: {#0} to {#10}.",
+        "ar": "الأخطاء والحالة والتواصل: من {#1} إلى {#10} عناوين. التكاليف: من {#0} إلى {#10}."
+      },
+      "cautions": [
+        {
+          "en": "Only super admins can change the lists; other admins see them read-only.",
+          "ar": "لا يغيّر القوائم إلا المشرفون العامون، ويراها بقية المشرفين للقراءة فقط."
+        }
+      ],
+      "rules": [],
+      "sources": [
+        "apps/admin-web/src/app/(protected)/platform-settings/AlertRecipientsSetting.tsx",
+        "packages/shared-types/src/alert-recipients.ts"
+      ]
+    }
+  ]
+}

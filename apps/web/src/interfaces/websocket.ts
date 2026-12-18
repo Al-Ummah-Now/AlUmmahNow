@@ -78,7 +78,35 @@ export type RealtimeNotificationKey =
   | 'uploadFailed'
   | 'newVideo'
   | 'liveStarted'
-  | 'commentReply';
+  | 'liveSoon'
+  | 'premiereCancelled'
+  | 'newPost'
+  | 'commentReply'
+  | 'accountWarning'
+  | 'reviewApproved'
+  | 'reviewRejected'
+  | 'reviewNeeded'
+  | 'channelInviteReceived'
+  | 'channelInviteAccepted'
+  | 'channelRoleChanged'
+  | 'channelMemberRemoved'
+  | 'channelMemberLeft'
+  | 'tierRequestApproved'
+  | 'tierRequestDeclined'
+  | 'tierRequestReceived'
+  | 'tierChanged'
+  | 'channelMovedIn'
+  | 'channelMovedOutByTeam'
+  | 'channelMovedOutByTeamWithReason'
+  | 'channelHandleChangedByTeam'
+  | 'channelDesignResetByTeam'
+  | 'channelMoveOffered'
+  | 'channelMoveAccepted'
+  | 'channelMoveDeclined'
+  | 'channelMoveCancelled'
+  | 'channelMoveStopped'
+  /** Move from YouTube finished (params: ready, failed, channelTitle; wiki AUN-YT-IMPORT) */
+  | 'youtubeImportFinished';
 
 export interface NotificationEvent {
   type: 'notification';
@@ -143,6 +171,6 @@ export interface WebSocketConfig {
   heartbeatInterval: number;
   userId?: string;
   authToken?: string;
-  /** Called on every (re)connect to get a fresh access token; takes precedence over authToken. */
+  /** Fetches a fresh credential for each (re)authentication. Takes precedence over authToken. */
   getAuthToken?: () => Promise<string | null | undefined>;
 }

@@ -1,0 +1,81 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	// Remote MCP server for agents (wiki AUN-AGENTS): mcp.alummahnow.net/mcp.
+	// Production at the top level, stage under env.stage. QA: wrangler.qa.jsonc.
+	// Stateless Streamable HTTP; no Durable Objects (AGT-D1, AGT-D13). Calls the videos API through
+	// its service binding with an exchanged token (RFC 8693 at Auth).
+	"name": "al-ummah-now-mcp",
+	"main": "src/index.ts",
+	"compatibility_date": "2025-10-01",
+	"compatibility_flags": ["nodejs_compat"],
+	"workers_dev": false,
+	"preview_urls": false,
+	// The /connect pages' styles, pictures and mode script (src/connect-page.ts); every other path is the Worker
+	"assets": { "directory": "./public" },
+	"version_metadata": { "binding": "CF_VERSION_METADATA" },
+	// Logging policy (docs/operations/logging.md): warn/error only, every invocation sampled
+	"observability": { "enabled": true, "head_sampling_rate": 1, "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": false } },
+	"routes": [{ "pattern": "mcp.alummahnow.net", "custom_domain": true }],
+	"services": [{ "binding": "API_VIDEOS", "service": "videos" }],
+	"kv_namespaces": [
+		// Signed-out sign-ins, sessions and apps (Auth writes them)
+		{ "binding": "TOKEN_REVOCATIONS", "id": "5a4d659a51ea492e9a9b26d55aeeff80" },
+		// 2025-11-25 sessions opened with initialize (1 h sliding)
+		{ "binding": "MCP_SESSIONS_KV", "id": "69e16e5fbade4b29bdf9835221a0e042" },
+		// idempotency_key results (24 h) and confirm tokens (10 min)
+		{ "binding": "IDEMPOTENCY_KV", "id": "f140b3c27cc54603b04deacdedb51a91" }
+	],
+	"secrets_store_secrets": [
+		// X-API-Key of error reports to admin-api /internal/errors
+		{ "binding": "INTERNAL_API_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "internal-api-key" },
+		// The gateway client's secret at Auth (token exchange only): `unset` until AlUmmahNowAuth
+		// scripts/release/rotate-client-secret.ts --store-secret writes it
+		{ "binding": "AGENT_MCP_CLIENT_SECRET", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "mcp-gateway-client-secret" },
+		// HMAC key for MRTR requestState; a random value ensure-resources.ts creates once, never read
+		{ "binding": "MCP_STATE_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "mcp-state-key" }
+	],
+	"vars": {
+		"ENVIRONMENT": "production",
+		"LOG_LEVEL": "warn",
+		"MCP_RESOURCE": "https://mcp.alummahnow.net/mcp",
+		"OPENAUTH_ISSUER": "https://auth.alummahnow.net",
+		"VIDEOS_API_RESOURCE": "https://videos.api.alummahnow.net",
+		"AGENT_MCP_CLIENT_ID": "aun-mcp-gateway",
+		"DOCS_URL": "https://alummahnow.dev/en/agents/",
+		"ERRORS_INGEST_URL": "https://admin.api.alummahnow.net/internal/errors"
+	},
+
+	"env": {
+		"stage": {
+			"name": "al-ummah-now-mcp-stage",
+			"workers_dev": false,
+			"preview_urls": false,
+			// The /connect pages' styles, pictures and mode script (src/connect-page.ts); every other path is the Worker
+			"assets": { "directory": "./public" },
+			"version_metadata": { "binding": "CF_VERSION_METADATA" },
+			"observability": { "enabled": true, "head_sampling_rate": 1, "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": false } },
+			"routes": [{ "pattern": "mcp.stage.alummahnow.net", "custom_domain": true }],
+			"services": [{ "binding": "API_VIDEOS", "service": "videos-stage" }],
+			"kv_namespaces": [
+				{ "binding": "TOKEN_REVOCATIONS", "id": "b1fe8c07bb6b422babfeb1b822523621" },
+				{ "binding": "MCP_SESSIONS_KV", "id": "80bbf098a862483ea49a7ae15eec8f56" },
+				{ "binding": "IDEMPOTENCY_KV", "id": "96e317e33f5b46a8a8622fedcd4c8351" }
+			],
+			"secrets_store_secrets": [
+				{ "binding": "INTERNAL_API_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "internal-api-key-stage" },
+				{ "binding": "AGENT_MCP_CLIENT_SECRET", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "mcp-gateway-client-secret-stage" },
+				{ "binding": "MCP_STATE_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "mcp-state-key-stage" }
+			],
+			"vars": {
+				"ENVIRONMENT": "stage",
+				"LOG_LEVEL": "warn",
+				"MCP_RESOURCE": "https://mcp.stage.alummahnow.net/mcp",
+				"OPENAUTH_ISSUER": "https://auth.stage.alummahnow.net",
+				"VIDEOS_API_RESOURCE": "https://videos.api.stage.alummahnow.net",
+				"AGENT_MCP_CLIENT_ID": "aun-mcp-gateway",
+				"DOCS_URL": "https://alummahnow.dev/en/agents/",
+				"ERRORS_INGEST_URL": "https://admin.api.stage.alummahnow.net/internal/errors"
+			}
+		}
+	}
+}

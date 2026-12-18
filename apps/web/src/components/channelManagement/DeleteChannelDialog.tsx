@@ -15,6 +15,7 @@
  *   was the deleted one and redirects to the profile with a success notice
  */
 
+import { ThemedSelectField } from '@/components/ui/ThemedSelectField';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -30,6 +31,7 @@ import { useLanguage } from '@/hooks/useLanguage';
 import { useMultiAccount } from '@/hooks/useMultiAccount';
 import { deleteOwnedChannel } from '@/lib/api/channel-profile';
 import { logger } from '@/lib/logger-client';
+import { channelOwnName } from '@/lib/channel-name';
 
 export interface DeletableChannel {
   id: string;
@@ -61,7 +63,8 @@ export function DeleteChannelDialog({ channel, open, onOpenChange, onDeleted, re
   const inputId = useId();
   const selectId = useId();
 
-  const displayName = channel.nameLocalized?.[lang] || channel.name;
+  // A channel with no name (names are not guaranteed) is confirmed by typing its id
+  const displayName = channelOwnName(channel, lang) || channel.id;
   const otherChannels = useMemo(
     () => (user?.channels || []).filter((ch) => ch.id !== channel.id),
     [user?.channels, channel.id],
@@ -80,9 +83,9 @@ export function DeleteChannelDialog({ channel, open, onOpenChange, onDeleted, re
     if (open) setNewMainId((current) => (current && otherChannels.some((ch) => ch.id === current) ? current : firstOtherId));
   }, [open, firstOtherId, otherChannels]);
 
-  const nameOf = (ch: { name: string; nameLocalized?: Record<string, string> }) => ch.nameLocalized?.[lang] || ch.name;
+  const nameOf = (ch: { id: string; name: string; nameLocalized?: Record<string, string> }) => channelOwnName(ch, lang) || ch.id;
   const typedValue = typed.trim();
-  const confirmed = typedValue.length > 0 && (typedValue === channel.name.trim() || typedValue === displayName.trim());
+  const confirmed = typedValue.length > 0 && (typedValue === (channel.name ?? '').trim() || typedValue === displayName);
 
   const handleDelete = async () => {
     if (!confirmed || submitting.current) return;
@@ -95,7 +98,7 @@ export function DeleteChannelDialog({ channel, open, onOpenChange, onDeleted, re
         setFailed(true);
         return;
       }
-      logger.info('[DeleteChannelDialog] Channel deleted', { channelId: channel.id, newMainChannelId: result.newMainChannelId });
+      logger.debug('[DeleteChannelDialog] Channel deleted', { channelId: channel.id, newMainChannelId: result.newMainChannelId });
 
       await reloadChannels();
       if (user?.channel?.id === channel.id) {
@@ -133,7 +136,7 @@ export function DeleteChannelDialog({ channel, open, onOpenChange, onDeleted, re
               <label htmlFor={selectId} className="block text-sm font-medium text-gray-900 dark:text-gray-100">
                 {t.channel.newMainChannel}
               </label>
-              <select
+              <ThemedSelectField
                 id={selectId}
                 value={newMainId}
                 onChange={(e) => setNewMainId(e.target.value)}
@@ -144,7 +147,7 @@ export function DeleteChannelDialog({ channel, open, onOpenChange, onDeleted, re
                 {otherChannels.map((ch) => (
                   <option key={ch.id} value={ch.id}>{nameOf(ch)}</option>
                 ))}
-              </select>
+              </ThemedSelectField>
               <p className="text-sm text-gray-600 dark:text-gray-400">
                 {t.channel.deleteMainNote.replace('{next}', nameOf(otherChannels.find((ch) => ch.id === newMainId) || otherChannels[0]))}
               </p>

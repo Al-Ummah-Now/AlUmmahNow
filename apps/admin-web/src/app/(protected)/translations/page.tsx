@@ -3,7 +3,9 @@ import { getI18nMetadata } from '@/lib/api/i18n';
 import { getI18n } from '@/i18n/server';
 import { formatNumber } from '@/i18n/translate';
 import { ErrorAlert, cardClass } from '@/components/ui';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 
+import { HelpCard } from '@/components/help/HelpCard';
 export const dynamic = 'force-dynamic';
 
 export default async function TranslationsPage() {
@@ -22,20 +24,22 @@ export default async function TranslationsPage() {
 
       {metadata && (
         <dl className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-          <div className={cardClass} data-testid="metadata-version">
+          <HelpCard as="div" dl help="translations.version" className={cardClass} data-testid="metadata-version">
             <dt className="text-fg-muted text-sm font-medium">{t('translations.version')}</dt>
             <dd className="text-2xl font-bold text-fg mt-2" dir="ltr">{metadata.version}</dd>
-          </div>
-          <div className={cardClass} data-testid="metadata-locales">
+          </HelpCard>
+          <HelpCard as="div" dl help="translations.languages" id={settingAnchorId('translations-languages')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} data-testid="metadata-locales">
             <dt className="text-fg-muted text-sm font-medium">{t('translations.languages')}</dt>
             <dd className="text-2xl font-bold text-fg mt-2" dir="ltr">{metadata.locales.join(', ').toUpperCase()}</dd>
-          </div>
-          <div className={cardClass} data-testid="metadata-sections">
+          </HelpCard>
+          <HelpCard as="div" dl help="translations.sections" className={cardClass} data-testid="metadata-sections">
             <dt className="text-fg-muted text-sm font-medium">{t('translations.sections')}</dt>
             <dd className="text-2xl font-bold text-fg mt-2">{formatNumber(metadata.sections.length, locale)}</dd>
-          </div>
+          </HelpCard>
         </dl>
       )}
+
+      <RelatedSettings settingId="translations-languages" className="mb-8" />
 
       <TranslationEditor availableLocales={metadata?.locales || ['en', 'ar']} />
     </div>

@@ -1,4 +1,9 @@
+import { isPostHeldByReview } from '@al-ummah/shared-types';
+import { hydrateDesignedCard } from '../../lib/cards/publish';
+import { isChannelDeleted, managesChannelPosts, postForViewer } from '../../lib/community-posts';
+import { withPostViews } from '../../lib/post-views';
 import { z } from 'zod';
+import { isUpcoming } from '../../lib/scheduled-posts';
 import R2Repository from '../../lib/r2Repo';
 import {
   CommunityPost,
@@ -8,7 +13,9 @@ import {
   VoteRecord,
 } from '@al-ummah/shared-types';
 import { OptionalAuthRoute, AppContext } from '../../base';
+import { withPostCounts } from '../../lib/post-counters';
 import { logger } from '../../lib/logger';
+import { withChannelNames } from '../../lib/channelNames';
 
 const querySchema = z.object({
   page: z.coerce.number().min(1).default(1).optional(),
@@ -61,14 +68,15 @@ export class ListCommunityPosts extends OptionalAuthRoute {
     const { channelId: postChannelId } = c.req.param();
     const request = await this.getValidatedData<typeof this.schema>();
     const { page = 1, limit = 20, type, status = PostStatus.PUBLISHED } = request.query;
+    const viewerId = this.getUserId(c);
 
     try {
       // Get channel post index
       const indexKey = `posts/${postChannelId}/index.json`;
       const indexData = await c.env.community_posts.get(indexKey);
 
-      if (!indexData) {
-        // No posts for this channel
+      if (!indexData || (await isChannelDeleted(c.env.channels, postChannelId))) {
+        // No posts for this channel (or the channel is deleted)
         return c.json({
           posts: [],
           pagination: {
@@ -81,6 +89,8 @@ export class ListCommunityPosts extends OptionalAuthRoute {
       }
 
       const index = await indexData.json() as { postIds: string[], lastUpdated: string };
+      // The owner and members with post.manage see scheduled and held posts and who wrote each
+      const manager = await managesChannelPosts(c.env.channels, postChannelId, viewerId);
 
       // Load posts from index
       const startIdx = (page - 1) * limit;
@@ -106,6 +116,12 @@ export class ListCommunityPosts extends OptionalAuthRoute {
             continue;
           }
 
+          // A scheduled post waits for its time; only those who manage the channel's posts see it before then (#1218)
+          // Held by pre-publication review too (VR16): only they see it until it clears
+          if ((isUpcoming(post) || isPostHeldByReview(post as never)) && !manager) {
+            continue;
+          }
+
           // Filter by status
           if (post.status !== status && status !== PostStatus.PUBLISHED) {
             continue;
@@ -124,9 +140,12 @@ export class ListCommunityPosts extends OptionalAuthRoute {
             }
           }
 
-          posts.push(post);
+          posts.push(postForViewer(post, manager));
         }
       }
+
+      // Views: legacy field + D1 count (SCALABILITY-AUDIT AV-8)
+      await withPostViews(c.env.NOTIFICATIONS_DB, posts);
 
       // Sort by creation date (newest first)
       posts.sort((a, b) =>
@@ -140,8 +159,11 @@ export class ListCommunityPosts extends OptionalAuthRoute {
         return 0;
       });
 
+      // Like / vote totals live in D1 (the processor no longer writes them into the document)
+      await withPostCounts(c.env.NOTIFICATIONS_DB, posts);
+
       // Attach per-viewer state (liked / poll vote) for authenticated requests
-      const viewerId = this.getUserId(c);
+      // viewerId: the signed-in viewer (above)
       if (viewerId) {
         await Promise.all(
           posts.map(async (post) => {
@@ -158,8 +180,11 @@ export class ListCommunityPosts extends OptionalAuthRoute {
         );
       }
 
+      if (posts.some((post) => post.designedCard?.quran)) c.header('Cache-Control', 'private, no-store');
+      const hydrated = await Promise.all(posts.map((post) => hydrateDesignedCard(c.env, post)));
       return c.json({
-        posts,
+        // The channel's name in every language (lib/channelNames.ts), posts stored before it included
+        posts: await withChannelNames(c.env.channels, hydrated),
         pagination: {
           page,
           limit,

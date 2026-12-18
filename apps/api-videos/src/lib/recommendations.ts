@@ -12,9 +12,13 @@ import {
   SearchStatement,
   SearchVideoPayload,
   buildFtsQuery,
+  isMadeForKids,
 } from '@al-ummah/shared-types';
 import { DiscoveryVideo, isDiscoverable, loadDiscoverableVideos } from './discovery';
 import { logger } from './logger';
+import { findSeriesNext } from './series';
+import { channelNameFields } from './channelName';
+import { isInternalVideoKey } from '@al-ummah/shared-types';
 
 /** Rows read per source: the upper bound on what one request ranks. */
 export const CANDIDATE_LIMITS = { category: 100, channel: 40, text: 50, recent: 50, recentWithoutSeeds: 200 };
@@ -33,6 +37,17 @@ const LISTED = 'd.visible = 1 AND (c.id IS NULL OR c.visible = 1)';
 interface CandidateRow {
   id: string;
   payload: string;
+  /** The joined channel row's payload (its names per language) */
+  channel_payload?: string | null;
+}
+
+function channelOf(row: CandidateRow): { name?: string; nameLocalized?: Record<string, string> } | null {
+  if (!row.channel_payload) return null;
+  try {
+    return JSON.parse(row.channel_payload) as { name?: string; nameLocalized?: Record<string, string> };
+  } catch {
+    return null;
+  }
 }
 
 function fromRow(row: CandidateRow): DiscoveryVideo | null {
@@ -44,7 +59,7 @@ function fromRow(row: CandidateRow): DiscoveryVideo | null {
       title: payload.title,
       description: payload.description,
       channelId: payload.channelId,
-      channelName: payload.channelName,
+      ...channelNameFields(channelOf(row) ?? { name: payload.channelName }, payload.channelName ?? ''),
       thumbnailUrl: payload.thumbnailUrl,
       dateCreated: payload.dateCreated,
       views: payload.views,
@@ -53,6 +68,7 @@ function fromRow(row: CandidateRow): DiscoveryVideo | null {
       category: payload.category,
       language: payload.language,
       tags: payload.tags,
+      ...(payload.madeForKids ? { madeForKids: true } : {}),
     };
   } catch {
     return null;
@@ -73,7 +89,7 @@ export async function indexedSeeds(db: SearchDb, ids: string[]): Promise<Map<str
   if (ids.length === 0) return new Map();
   const placeholders = ids.map(() => '?').join(', ');
   const result = await db
-    .prepare(`SELECT d.id, d.payload FROM ${VIDEOS} d ${JOIN_CHANNEL} WHERE d.id IN (${placeholders}) AND ${LISTED}`)
+    .prepare(`SELECT d.id, d.payload, c.payload AS channel_payload FROM ${VIDEOS} d ${JOIN_CHANNEL} WHERE d.id IN (${placeholders}) AND ${LISTED}`)
     .bind(...ids)
     .all<CandidateRow>();
   return new Map(rowsOf(result).map(video => [video.id, video]));
@@ -81,7 +97,7 @@ export async function indexedSeeds(db: SearchDb, ids: string[]): Promise<Map<str
 
 /** Bounded candidates sharing a category, channel or words with the seeds, plus recent videos. */
 export async function indexedCandidates(db: SearchDb, seeds: DiscoveryVideo[]): Promise<DiscoveryVideo[]> {
-  const select = `SELECT d.id, d.payload FROM ${VIDEOS} d ${JOIN_CHANNEL} WHERE ${LISTED}`;
+  const select = `SELECT d.id, d.payload, c.payload AS channel_payload FROM ${VIDEOS} d ${JOIN_CHANNEL} WHERE ${LISTED}`;
   const statements: SearchStatement[] = [
     ...distinct(seeds.map(seed => seed.category)).map(category =>
       db.prepare(`${select} AND d.category = ? ORDER BY d.created_at DESC LIMIT ?`).bind(category, CANDIDATE_LIMITS.category)),
@@ -98,7 +114,7 @@ export async function indexedCandidates(db: SearchDb, seeds: DiscoveryVideo[]): 
   if (match) {
     statements.push(
       db.prepare(
-        `SELECT d.id, d.payload FROM ${VIDEOS_FTS} JOIN ${VIDEOS} d ON d.rowid = ${VIDEOS_FTS}.rowid ${JOIN_CHANNEL}
+        `SELECT d.id, d.payload, c.payload AS channel_payload FROM ${VIDEOS_FTS} JOIN ${VIDEOS} d ON d.rowid = ${VIDEOS_FTS}.rowid ${JOIN_CHANNEL}
          WHERE ${VIDEOS_FTS} MATCH ? AND ${LISTED} ORDER BY bm25(${VIDEOS_FTS}, 10.0, 2.0) LIMIT ?`,
       ).bind(match, CANDIDATE_LIMITS.text),
     );
@@ -117,30 +133,34 @@ export interface CandidatePool {
   source: 'index' | 'scan';
 }
 
+/**
+ * The profile's seeds: the video being watched, then the viewer's history. With the age rules on (wiki E20
+ * §5.5) a video made for kids is never a history seed, and next to one the list doesn't depend on the viewer.
+ */
+export function poolSeeds(seed: DiscoveryVideo | null, history: DiscoveryVideo[], kidsRules: boolean): DiscoveryVideo[] {
+  const used = !kidsRules ? history : isMadeForKids(seed) ? [] : history.filter(video => !isMadeForKids(video));
+  return [...(seed ? [seed] : []), ...used];
+}
+
 async function readSeedObject(bucket: R2Bucket, id: string): Promise<DiscoveryVideo | null> {
+  if (isInternalVideoKey(id)) return null;
   return bucket.get(id).then(o => (o ? o.json<DiscoveryVideo>() : null)).catch(() => null);
 }
 
-async function poolFromIndex(db: SearchDb, bucket: R2Bucket, videoId: string | undefined, historyIds: string[]): Promise<CandidatePool | null> {
+async function poolFromIndex(db: SearchDb, bucket: R2Bucket, videoId: string | undefined, historyIds: string[], kidsRules: boolean): Promise<CandidatePool | null> {
   const found = await indexedSeeds(db, [...new Set([...(videoId ? [videoId] : []), ...historyIds])]);
   // A video outside the index (e.g. private) can still seed its own shelf.
   const seed = videoId ? found.get(videoId) ?? await readSeedObject(bucket, videoId) : null;
-  const seeds = [
-    ...(seed ? [seed] : []),
-    ...historyIds.map(id => found.get(id)).filter((video): video is DiscoveryVideo => !!video),
-  ];
+  const seeds = poolSeeds(seed, historyIds.map(id => found.get(id)).filter((video): video is DiscoveryVideo => !!video), kidsRules);
   const candidates = await indexedCandidates(db, seeds);
   return candidates.length > 0 ? { seeds, candidates, source: 'index' } : null;
 }
 
-async function poolFromScan(bucket: R2Bucket, videoId: string | undefined, historyIds: string[]): Promise<CandidatePool> {
+async function poolFromScan(bucket: R2Bucket, videoId: string | undefined, historyIds: string[], kidsRules: boolean): Promise<CandidatePool> {
   const candidates = await loadDiscoverableVideos(bucket);
   const byId = new Map(candidates.map(video => [video.id, video]));
   const seed = videoId ? byId.get(videoId) ?? await readSeedObject(bucket, videoId) : null;
-  const seeds = [
-    ...(seed ? [seed] : []),
-    ...historyIds.map(id => byId.get(id)).filter((video): video is DiscoveryVideo => !!video),
-  ];
+  const seeds = poolSeeds(seed, historyIds.map(id => byId.get(id)).filter((video): video is DiscoveryVideo => !!video), kidsRules);
   return { seeds, candidates, source: 'scan' };
 }
 
@@ -149,18 +169,19 @@ export async function loadCandidatePool(
   env: { SEARCH_DB?: unknown; videos: R2Bucket },
   videoId: string | undefined,
   historyIds: string[],
+  kidsRules = false,
 ): Promise<CandidatePool> {
   const db = env.SEARCH_DB as SearchDb | undefined;
   if (db) {
     try {
-      const pool = await poolFromIndex(db, env.videos, videoId, historyIds);
+      const pool = await poolFromIndex(db, env.videos, videoId, historyIds, kidsRules);
       if (pool) return pool;
       logger.warn('[Recommendations] Index returned no candidates, scanning the bucket');
     } catch (error) {
       logger.warn('[Recommendations] Index lookup failed, scanning the bucket', { error: error instanceof Error ? error.message : String(error) });
     }
   }
-  return poolFromScan(env.videos, videoId, historyIds);
+  return poolFromScan(env.videos, videoId, historyIds, kidsRules);
 }
 
 export function hydrationCount(limit: number): number {
@@ -178,7 +199,7 @@ export async function hydrateRanked<T extends { video: DiscoveryVideo }>(
 ): Promise<T[]> {
   const loaded = await Promise.all(ranked.map(async item => {
     try {
-      const object = await bucket.get(item.video.id);
+      const object = isInternalVideoKey(item.video.id) ? null : await bucket.get(item.video.id);
       const video = object ? await object.json<DiscoveryVideo>() : null;
       return isDiscoverable(video) ? { ...item, video } : null;
     } catch (error) {
@@ -230,4 +251,47 @@ export async function recommendationsCachePath(options: {
   if (!options.userId) return `recommendations/v1/anon/${video}/${options.limit}`;
   const viewer = await sha256Hex(options.userId);
   return `recommendations/v1/user/${viewer}/${video}/${options.limit}/${options.historyPaused ? 'paused' : 'active'}/${options.excludeWatched ? 'unwatched' : 'all'}`;
+}
+
+/** Most videos of one channel read to find a series continuation (one indexed query). */
+export const SERIES_CHANNEL_LIMIT = 2000;
+
+interface SeriesRow {
+  id: string;
+  channel_id: string | null;
+  payload: string;
+}
+
+function seriesTitles(payload: string): string[] {
+  try {
+    const p = JSON.parse(payload) as { title?: string; titleLocalized?: Record<string, string> };
+    return [p.title ?? '', ...Object.values(p.titleLocalized ?? {})].filter((t) => typeof t === 'string' && t.length > 0);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The listed video that continues `videoId`'s numbered series in its channel (lib/series.ts), from
+ * the search index: the video's own row and its channel's listed rows (idx_search_videos_channel,
+ * bounded). Never a bucket scan; null without the index, a channel or a continuation.
+ */
+export async function seriesNextFromIndex(db: SearchDb, bucket: R2Bucket, videoId: string): Promise<string | null> {
+  const current = await db.prepare(`SELECT id, channel_id, payload FROM ${VIDEOS} WHERE id = ?`).bind(videoId).first<SeriesRow>();
+  let titles = current ? seriesTitles(current.payload) : [];
+  let channelId = current?.channel_id ?? null;
+  if (!current) {
+    // A video outside the index (private, unlisted) still continues its channel's public series
+    const own = await readSeedObject(bucket, videoId) as (DiscoveryVideo & { titleLocalized?: Record<string, string> }) | null;
+    if (!own) return null;
+    titles = [own.title ?? '', ...Object.values(own.titleLocalized ?? {})].filter(Boolean);
+    channelId = own.channelId ?? null;
+  }
+  if (!channelId || titles.length === 0 || !titles.some((t) => /\d|[٠-٩۰-۹]/.test(t))) return null;
+  const result = await db
+    .prepare(`SELECT d.id, d.payload, c.payload AS channel_payload FROM ${VIDEOS} d ${JOIN_CHANNEL} WHERE d.channel_id = ? AND ${LISTED} ORDER BY d.created_at ASC LIMIT ?`)
+    .bind(channelId, SERIES_CHANNEL_LIMIT)
+    .all<CandidateRow>();
+  const siblings = ((result as { results?: CandidateRow[] }).results ?? []).map((r) => ({ id: r.id, titles: seriesTitles(r.payload) }));
+  return findSeriesNext({ id: videoId, titles }, siblings);
 }

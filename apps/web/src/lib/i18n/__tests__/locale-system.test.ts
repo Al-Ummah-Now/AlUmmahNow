@@ -5,6 +5,7 @@
  */
 
 import { describe, it, expect } from '@jest/globals';
+import { EN_TRANSLATIONS } from '@al-ummah/shared-types';
 import {
   LOCALES,
   DEFAULT_LOCALE,
@@ -19,6 +20,7 @@ import {
   getTextDirection,
   getRTLLocales,
   getLTRLocales,
+  parseLocaleFromPath,
 } from '../utils/localeHelpers';
 import { isRTL, getDirection } from '../utils/isRTL';
 
@@ -53,6 +55,20 @@ describe('Locale Configuration', () => {
     expect(ar?.isSupported).toBe(true);
     expect(ar?.isComplete).toBe(true);
   });
+});
+
+it('uses sentence case for the audited English navigation, upload and settings labels', () => {
+  const { navigation, channel, video, upload, errors, settings } = EN_TRANSLATIONS;
+  expect([
+    channel.myChannels, channel.manageChannels, channel.createChannel,
+    video.uploadVideo, upload.uploadTitle, upload.uploadVideo, upload.guidelines,
+    navigation.home, errors.notFoundGoHome, errors.notFoundGoBack,
+    settings?.uploadDefaults, settings?.profileSettings,
+  ]).toEqual([
+    'My channels', 'Manage channels', 'Create channel',
+    'Upload video', 'Upload video', 'Upload video', 'Upload guidelines',
+    'Go home', 'Go home', 'Go back', 'Upload defaults', 'Profile settings',
+  ]);
 });
 
 describe('getLocaleConfig', () => {
@@ -221,5 +237,18 @@ describe('Type Safety', () => {
     const ar: SupportedLocale = 'ar';
     expect(en).toBe('en');
     expect(ar).toBe('ar');
+  });
+});
+
+describe('parseLocaleFromPath', () => {
+  it('reads a supported locale from the first segment', () => {
+    expect(parseLocaleFromPath('/ar/profile/edit')).toBe('ar');
+    expect(parseLocaleFromPath('/en')).toBe('en');
+  });
+
+  it('any other two letters fall back to the default (prod: /qa/phpinfo.php crashed the 404 page)', () => {
+    expect(parseLocaleFromPath('/qa/phpinfo.php')).toBe(DEFAULT_LOCALE);
+    expect(parseLocaleFromPath('/js/app.js')).toBe(DEFAULT_LOCALE);
+    expect(parseLocaleFromPath('/invalid')).toBe(DEFAULT_LOCALE);
   });
 });

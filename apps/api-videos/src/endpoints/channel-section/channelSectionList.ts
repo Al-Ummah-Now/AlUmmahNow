@@ -1,6 +1,8 @@
-import { Str } from 'chanfana';
+import { Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import { addAuthToSchema } from '../../lib/openapi-auth';
+import { ChannelSectionTypeSchema } from '../../lib/channelSectionSchemas';
+import { applySectionOrder, readSectionOrder } from '../../lib/channelSectionOrder';
 import R2Repository from '../../lib/r2Repo';
 import { Channel, ChannelSection, ChannelSectionView } from '@al-ummah/shared-types';
 import { transformChannelSectionToView, transformChannelSectionsToView } from '../../lib/transformations';
@@ -44,16 +46,7 @@ export class ChannelSectionsList extends OptionalAuthRoute {
             description: 'Pagination cursor from previous response',
             required: false,
           }),
-          type: z
-            .enum([
-              'featured_videos',
-              'recent_uploads',
-              'popular_uploads',
-              'single_playlist',
-              'multiple_playlists',
-              'subscribed_channels',
-              'liked_videos',
-            ])
+          type: ChannelSectionTypeSchema
             .optional()
             .describe('Filter by section type'),
         }),
@@ -98,7 +91,7 @@ export class ChannelSectionsList extends OptionalAuthRoute {
     const { channelId } = request.params;
     const { limit, cursor, type } = request.query;
 
-    logger.info(`Listing channel sections for channel ${channelId}`, {
+    logger.debug(`Listing channel sections for channel ${channelId}`, {
       limit,
       cursor,
       type,
@@ -112,7 +105,7 @@ export class ChannelSectionsList extends OptionalAuthRoute {
     const channel = await channelRepo.getObject(channelId);
 
     if (!channel) {
-      logger.warn(`Channel not found: ${channelId}`);
+      logger.debug(`Channel not found: ${channelId}`);
       return c.json(
         {
           success: false,
@@ -124,7 +117,7 @@ export class ChannelSectionsList extends OptionalAuthRoute {
 
     // Check if channel is deleted (soft delete)
     if (channel.isDeleted) {
-      logger.warn(`Channel is deleted: ${channelId}`);
+      logger.debug(`Channel is deleted: ${channelId}`);
       return c.json(
         {
           success: false,
@@ -136,7 +129,7 @@ export class ChannelSectionsList extends OptionalAuthRoute {
 
     // Check if channel is hidden (moderation) - blocks everyone including owner
     if (channel.isHidden) {
-      logger.warn(`Channel is hidden: ${channelId}`);
+      logger.debug(`Channel is hidden: ${channelId}`);
       return c.json(
         {
           success: false,
@@ -148,7 +141,7 @@ export class ChannelSectionsList extends OptionalAuthRoute {
 
     // Check if channel is private - only owner can access
     if (channel.isPrivate && channel.userId !== auth?.userId) {
-      logger.warn(`Private channel ${channelId} access denied for user ${auth?.userId}`);
+      logger.debug(`Private channel ${channelId} access denied for user ${auth?.userId}`);
       return c.json(
         {
           success: false,
@@ -187,13 +180,22 @@ export class ChannelSectionsList extends OptionalAuthRoute {
       filteredSections = filteredSections.filter((s) => s.type === type);
     }
 
-    // Sort by position (ascending)
-    filteredSections.sort((a, b) => a.position - b.position);
+    // Order from the channel's order document (SCALABILITY-AUDIT AV-20);
+    // a position is the index among all of the channel's sections
+    const positions = new Map(
+      applySectionOrder(
+        sections.filter((s): s is ChannelSection => s !== null),
+        await readSectionOrder(c.env.channel_sections, channelId),
+      ).map((s) => [s.id, s.position]),
+    );
+    filteredSections = filteredSections
+      .map((s) => ({ ...s, position: positions.get(s.id) ?? s.position }))
+      .sort((a, b) => a.position - b.position);
 
     // Transform to view models
-    const sectionViews = transformChannelSectionsToView(filteredSections);
+    const sectionViews = transformChannelSectionsToView(filteredSections, channel);
 
-    logger.info(`Found ${filteredSections.length} sections for channel ${channelId}`);
+    logger.debug(`Found ${filteredSections.length} sections for channel ${channelId}`);
 
     return c.json({
       success: true,

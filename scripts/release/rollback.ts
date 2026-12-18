@@ -15,10 +15,13 @@
  *
  * Also run by .github/workflows/rollback.yml (the one-click version).
  */
-import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
-import { releaseApps, RELEASE_ORDER, type ReleaseEnv } from './promote.ts';
+import { runWrangler, selectDiscoveryWriter, releaseApps, RELEASE_ORDER, type ReleaseEnv } from './promote.ts';
 import { runSmoke } from './smoke.ts';
+import { createCfClient } from './cf-api.ts';
+import { readAppliedMigrationTag, readVersionMigrationTag } from './durable-object-migrations.ts';
 
 export interface RollbackArgs {
 	env: ReleaseEnv;
@@ -74,33 +77,53 @@ export function rollbackTarget(deploymentsJson: string, worker: string, to?: str
  * resolved target version. Workers are addressed by --name, not by config, so a
  * rollback needs no build output (no build output needed).
  */
-export function rollbackCommands(root: string, args: RollbackArgs): { worker: string; cwd: string; listArgv: string[]; argv: (target: string) => string[] }[] {
+export function rollbackCommands(root: string, args: RollbackArgs) {
 	return releaseApps(root, args.env)
 		.reverse()
 		.filter((a) => args.apps.includes(a.app))
 		.map((a) => ({
 			worker: a.worker,
+			app: a.app,
+			hasMigrations: a.migrations.length > 0,
 			cwd: a.cwd,
 			listArgv: ['deployments', 'list', '--json', '--name', a.worker],
 			argv: (target: string) => ['rollback', target, '--name', a.worker, '-y', '--message', args.reason.slice(0, 100)],
 		}));
 }
 
-const isMain = process.argv[1] && resolve(process.argv[1]) === resolve(new URL(import.meta.url).pathname);
+/** Cloudflare refuses to roll back across an applied class lifecycle change. */
+export function migrationRollbackBlock(applied: string | null, target: string | null): string | null {
+	if (applied === target) return null;
+	return `Durable Object migration boundary (${applied ?? 'no tag'} live, ${target ?? 'no tag'} on target); fix forward`;
+}
+
+const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
 	const args = parseRollbackArgs(process.argv.slice(2));
-	const root = resolve(new URL('../..', import.meta.url).pathname);
-	const wrangler = (cwd: string, argv: string[]) =>
-		execFileSync('npx', ['wrangler', ...argv], { cwd, encoding: 'utf8', env: { ...process.env, CI: 'true' }, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 32 * 1024 * 1024 });
+	const root = fileURLToPath(new URL('../..', import.meta.url));
 	let failed = false;
+	const withdrawn: string[] = [];
 	for (const cmd of rollbackCommands(root, args)) {
 		try {
-			const { current, target } = rollbackTarget(wrangler(cmd.cwd, cmd.listArgv), cmd.worker, args.to);
+			const { current, target } = rollbackTarget(runWrangler(cmd.cwd, cmd.listArgv), cmd.worker, args.to);
+			if (cmd.hasMigrations) {
+				const cf = createCfClient();
+				const applied = await readAppliedMigrationTag(cf, cmd.worker);
+				const targetTag = await readVersionMigrationTag(cf, cmd.worker, target);
+				const blocked = migrationRollbackBlock(applied, targetTag);
+				if (blocked) {
+					if (args.to || args.apps.length === 1) throw new Error(blocked);
+					process.stdout.write(`::warning::${cmd.worker}: skipped rollback ${current} -> ${target}: ${blocked}\n`);
+					continue;
+				}
+			}
 			if (args.dryRun) {
 				process.stdout.write(`${cmd.worker}: DRY RUN, would roll back ${current} -> ${target} (wrangler ${cmd.argv(target).join(' ')})\n`);
 				continue;
 			}
-			const out = wrangler(cmd.cwd, cmd.argv(target));
+			selectDiscoveryWriter(runWrangler, args.env, cmd.app, cmd.cwd, target);
+			const out = runWrangler(cmd.cwd, cmd.argv(target));
+			if (current !== target) withdrawn.push(current);
 			process.stdout.write(`${cmd.worker}: ${current} -> ${target} ${out.trim().split('\n').filter((l) => /success/i.test(l)).join(' ')}\n`);
 		} catch (error) {
 			failed = true;
@@ -111,6 +134,7 @@ if (isMain) {
 		process.stdout.write(failed ? 'Dry run: some targets could not be resolved.\n' : 'Dry run: no traffic moved.\n');
 		process.exit(failed ? 1 : 0);
 	}
+	if (process.env.ROLLBACK_RECORD) writeFileSync(process.env.ROLLBACK_RECORD, JSON.stringify(withdrawn));
 	// Deployments take a few seconds to propagate before the smoke sees them
 	await new Promise((r) => setTimeout(r, 15000));
 	const results = await runSmoke({ env: args.env });

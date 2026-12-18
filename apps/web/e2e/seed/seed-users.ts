@@ -48,6 +48,21 @@ export async function ensureProfile(
 }
 
 /**
+ * Deletes the caller's profile if it has one (DELETE /api/profile only removes
+ * the profile record). Returns true when there was none to delete.
+ */
+export async function ensureNoProfile(api: ApiClient, session: SessionTokens): Promise<boolean> {
+  const existing = await api.get(`/api/profiles/${encodeURIComponent(session.userId)}`, {
+    token: session.accessToken,
+    allowStatus: [404],
+  });
+  if (existing.status === 404) return true;
+  await api.request('/api/profile', { method: 'DELETE', token: session.accessToken, allowStatus: [404] });
+  log.info('Profile deleted', { userId: session.userId });
+  return false;
+}
+
+/**
  * Lists the caller's own channels. GET /api/channels filters to the caller's
  * channels when authenticated but returns an empty cursor for any page with
  * no matches, so a single large page is requested.
@@ -69,6 +84,15 @@ export async function ensureChannels(
   const existing = await listOwnChannels(api, session);
   const created: string[] = [];
   const result: ChannelRecord[] = [];
+  // Accept Creator Terms on every seed run (idempotent) so existing creators stay accepted
+  // even when the switch turns on or the version bumps.
+  const accessRes = await api
+    .get<{ result?: { termsVersion?: string } }>('/api/me/creator', { token: session.accessToken })
+    .catch(() => null);
+  const termsVersion = accessRes?.data?.result?.termsVersion;
+  if (termsVersion) {
+    await api.post('/api/me/creator/terms', { version: termsVersion }, { token: session.accessToken, allowStatus: [404] });
+  }
   for (const spec of specs) {
     const found = existing.find((c) => c.name === spec.name);
     if (found) {
@@ -92,11 +116,12 @@ export async function ensureChannels(
 
 /**
  * Name prefixes of the throwaway channels specs create (21-channel-handles-owner,
- * 09-channel-switching). Specs delete them when they finish, but a cancelled or
+ * 09-channel-switching, and admin-web 14-channel-transfer, which moves its channels to qa-creator
+ * outside run mode: #2294). Specs delete them when they finish, but a cancelled or
  * crashed run leaves them behind, and a leftover channel changes what the
  * account menu, profile and "active channel" show for that user.
  */
-export const DISPOSABLE_CHANNEL_PREFIXES = ['E2E Temp Channel', 'قناة اختبار'];
+export const DISPOSABLE_CHANNEL_PREFIXES = ['E2E Temp Channel', 'قناة اختبار', 'E2E transfer '];
 
 /**
  * Deletes the user's leftover throwaway channels (matched by name prefix and

@@ -1,4 +1,5 @@
-import { Bool, Num } from "chanfana";
+import { nameLangField, nameLocale } from "../../lib/name-locale";
+import { Bool, Num } from "../../lib/chanfana-params";
 import { string, z } from "zod";
 import { Profile as BusinessProfile, PaginationResponse, ResponseError } from "../../lib/types";
 import { PublicProfileView } from "../../lib/model/view";
@@ -16,9 +17,8 @@ export class ProfilesList extends PublicRoute {
 					description: "Limit the number of profiles to return",
 					default: 10,
 				}),
-				cursor: string({
-					description: "The last cursor returned from the previous request",
-				}).optional(),
+				cursor: string().describe("The last cursor returned from the previous request").optional(),
+				lang: nameLangField,
 			}),
 		},
 		responses: {
@@ -73,7 +73,8 @@ export class ProfilesList extends PublicRoute {
 		const profiles = !cursor ? await repository.listObjects(limit) : await repository.listObjects(limit, cursor);
 		
 		// Transform profiles to view models
-		const profileViews = (profiles.items || []).map(profile => toPublicProfile(profile));
+		// Profiles whose data an admin deleted (restorable for 30 days) are left out
+		const profileViews = (profiles.items || []).filter((profile) => !(profile as { adminDeletion?: unknown }).adminDeletion).map(profile => toPublicProfile(profile, nameLocale(c)));
 
 		return {
 			success: true,

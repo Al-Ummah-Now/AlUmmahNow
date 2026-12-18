@@ -8,7 +8,9 @@ import {
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import Queue, { MessageType } from '../../lib/queue';
+import { withPostCounts } from '../../lib/post-counters';
 import { logger } from '../../lib/logger';
+import { CREATE_ONLY } from '../../lib/r2Repo';
 
 const voteSchema = z.object({
   optionIds: z.array(z.string()).min(1).max(5),
@@ -24,7 +26,7 @@ export class VoteOnPoll extends AuthenticatedRoute {
         postId: z.string().describe('Post ID to vote on'),
       }),
       headers: z.object({
-        channelId: z.string().optional().describe('Actor channel ID (the channel voting)'),
+        channelId: z.string().optional().nullable().describe('Actor channel ID (the channel voting)'),
       }),
       body: {
         content: {
@@ -81,7 +83,7 @@ export class VoteOnPoll extends AuthenticatedRoute {
     const userId = this.getUserId(c);
     const { channelId: postChannelId, postId } = c.req.param();
     const request: any = await this.getValidatedData<typeof this.schema>();
-    const userChannelId = request.headers?.channelId;
+    const userChannelId = request.headers?.channelId ?? undefined;
     const body: any = request.body;
 
     if (!body) {
@@ -105,7 +107,7 @@ export class VoteOnPoll extends AuthenticatedRoute {
         return c.json({ error: 'Poll not found' }, 404);
       }
 
-      const post: CommunityPost = await postData.json();
+      const post: CommunityPost = await withPostCounts(c.env.NOTIFICATIONS_DB, [await postData.json<CommunityPost>()]).then(([p]) => p);
 
       if (post.type !== PostType.POLL || !post.poll) {
         return c.json({ error: 'Post is not a poll' }, 400);
@@ -136,7 +138,12 @@ export class VoteOnPoll extends AuthenticatedRoute {
         optionIds: body.optionIds,
         votedAt: new Date().toISOString(),
       };
-      await c.env.community_posts.put(voteKey, JSON.stringify(voteRecord));
+      // Created once (SCALABILITY-AUDIT AV-22): of two votes at once only the
+      // first is stored and counted; the other is refused like any repeat vote.
+      const created = await c.env.community_posts.put(voteKey, JSON.stringify(voteRecord), { onlyIf: CREATE_ONLY });
+      if (!created) {
+        return c.json({ error: 'Already voted on this poll' }, 400);
+      }
 
       // Send to queue for score calculation (moved from synchronous calculation)
       const queue = new Queue(c.env.queue);

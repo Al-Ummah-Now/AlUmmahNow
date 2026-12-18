@@ -26,6 +26,11 @@ function uniqueSuffix(): string {
 
 async function createThrowawayChannel(label: string): Promise<ApiChannel> {
   const u = userApi('scratch');
+  const accessRes = await u.api.get<{ result?: { termsVersion?: string } }>('/api/me/creator', { token: u.token }).catch(() => null);
+  const termsVersion = accessRes?.data?.result?.termsVersion;
+  if (termsVersion) {
+    await u.api.post('/api/me/creator/terms', { version: termsVersion }, { token: u.token, allowStatus: [404] });
+  }
   const res = await u.api.post<{ result: { channel: ApiChannel } }>(
     '/api/channels',
     { name: `E2E Temp Channel ${label} ${uniqueSuffix()}` },
@@ -128,8 +133,9 @@ test.describe('Channel owner - handle, About and delete', () => {
     await page.goto(`/en/channels/${channel!.id}`);
     const actions = page.getByTestId('channel-owner-actions');
     await expect(actions).toBeVisible();
-    await expect(actions.getByRole('link', { name: 'Customize channel' })).toHaveAttribute('href', `/en/settings/channel/${channel!.id}/edit`);
-    await expect(actions.getByRole('link', { name: 'Manage videos' })).toHaveAttribute('href', `/en/settings/channel/${channel!.id}/videos`);
+    await expect(actions.getByRole('link', { name: 'Customize channel' })).toHaveAttribute('href', `/en/studio/${channel!.id}/customisation/profile`);
+    // Studio is the creator home: Manage videos opens its Content list (lib/studio/redirects.ts)
+    await expect(actions.getByRole('link', { name: 'Manage videos' })).toHaveAttribute('href', `/en/studio/${channel!.id}/content/videos`);
     await expect(page.getByRole('button', { name: /^Subscribe$/ })).toHaveCount(0);
 
     await actions.getByRole('button', { name: 'More actions' }).click();
@@ -144,33 +150,53 @@ test.describe('Channel owner - handle, About and delete', () => {
     const actions = page.getByTestId('channel-owner-actions');
     await expect(actions).toHaveAttribute('dir', 'rtl');
     await expect(actions.getByRole('link', { name: 'تخصيص القناة' })).toBeVisible();
-    await expect(actions.getByRole('link', { name: 'إدارة الفيديوهات' })).toBeVisible();
+    await expect(actions.getByRole('link', { name: 'إدارة المرئيات' })).toBeVisible();
   });
 
   test('claims a new handle with an availability check and fills the About tab', async ({ page }) => {
     const handle = `e2e-${uniqueSuffix()}`;
-    await page.goto(`/en/settings/channel/${channel!.id}/edit`);
+    await page.goto(`/en/studio/${channel!.id}/customisation/profile`);
 
+    // The header is edited in place: the handle opens where it shows
+    await expect(page.getByTestId('studio-profile')).toHaveAttribute('data-edit-mode', 'on');
+    await page.getByTestId('channel-handle-edit').click();
     const input = page.getByTestId('channel-handle-input');
     await expect(input).toHaveValue(channel!.handle || '');
     await input.fill('admin');
     await expect(page.getByTestId('channel-handle-status')).toHaveText('This handle is reserved');
-    await expect(page.getByTestId('channel-edit-save')).toBeDisabled();
+    // Done is blocked while the handle is unavailable
+    await input.press('Enter');
+    await expect(input).toBeVisible();
 
     await input.fill(handle);
     await expect(page.getByTestId('channel-handle-status')).toHaveText(`@${handle} is available`);
+    await input.press('Enter');
+    await expect(page.getByTestId('channel-handle')).toHaveText(`@${handle}`);
+    await expect(page.getByTestId('unsaved-changes-message')).toHaveText('1 unsaved change');
 
     await page.getByTestId('channel-add-link').click();
     const row = page.getByTestId('channel-link-row').first();
     await row.getByRole('textbox', { name: /Link title 1/ }).fill('Website');
     await row.getByRole('textbox', { name: /URL .* 1/ }).fill('javascript:alert(1)');
     await expect(page.getByTestId('channel-edit-save')).toBeDisabled();
+    await expect(page.getByTestId('unsaved-changes-bar')).toHaveAttribute('data-state', 'invalid');
     await row.getByRole('textbox', { name: /URL .* 1/ }).fill('https://example.org/');
+    await row.getByRole('textbox', { name: /URL .* 1/ }).press('Enter');
+
+    await page.getByTestId('channel-location-edit').click();
     await page.getByTestId('channel-location-input').fill('Cairo');
+    await page.getByTestId('channel-location-input').press('Enter');
+    await page.getByTestId('channel-contact-edit').click();
     await page.getByTestId('channel-contact-input').fill('e2e@example.org');
+    await page.getByTestId('channel-contact-input').press('Enter');
+    await expect(page.getByTestId('unsaved-changes-message')).toHaveText('4 unsaved changes');
 
     await page.getByTestId('channel-edit-save').click();
-    await expect(page).toHaveURL(new RegExp(`/en/@${handle}$`), { timeout: 60000 });
+    // Studio stays on Customisation → Profile and says it saved, never navigates away
+    await expect(page.getByTestId('unsaved-changes-bar')).toHaveAttribute('data-state', 'saved', { timeout: 60000 });
+    await expect(page).toHaveURL(new RegExp(`/en/studio/${channel!.id}/customisation/profile$`));
+
+    await page.goto(`/en/@${handle}`);
     await expect(page.getByTestId('channel-handle')).toHaveText(`@${handle}`);
 
     await page.goto(`/en/@${handle}?tab=about`);

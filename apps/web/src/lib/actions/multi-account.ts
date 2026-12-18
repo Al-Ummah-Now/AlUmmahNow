@@ -13,13 +13,16 @@ import { revalidatePath } from 'next/cache';
 import { headers as getHeaders, cookies as getCookies } from "next/headers";
 import { getOpenAuthClient } from "../auth/openauth-client";
 import { SessionManager, type AccountInfo } from '../auth/session-manager';
-import { createChannel } from '../api/channels';
+import { createChannelResult } from '../api/channels';
 import type { Channel, ChannelCreateRequest } from '@al-ummah/shared-types';
 import { subjects } from '../auth';
 import { shouldRedirectToProfileCreation } from '../profile-helpers';
 import { logger } from '@/lib/logger-server';
 import { singleSignOutToHome } from '../auth/single-sign-out';
-import { newStateNonce, stateCookieOptions, withState, STATE_COOKIE } from '../auth/oauth-state';
+import { newStateNonce, oauthAttemptCookie, withState } from '../auth/oauth-state';
+import { isLocaleSupported } from '@/lib/i18n/utils';
+import { DEFAULT_LOCALE } from '@/lib/i18n/locales';
+import { isLocalHostHeader } from '@/lib/security/safe-input';
 
 /**
  * Get OpenAuth client
@@ -32,22 +35,27 @@ async function getAuthClient() {
  * Add a new user account (login with additional account)
  */
 export async function addUserAccount(locale: string = 'en'): Promise<void> {
+  const safeLocale = isLocaleSupported(locale) ? locale : DEFAULT_LOCALE;
   const headers = await getHeaders();
   const host = headers.get("host");
-  const protocol = host?.includes("localhost") ? "http" : "https";
-
-  const cookieStore = await getCookies();
-  cookieStore.set("auth_locale", locale, { httpOnly: true, sameSite: "lax", secure: protocol === "https", path: "/", maxAge: 600 });
+  const protocol = isLocalHostHeader(host) ? "http" : "https";
 
   const client = await getAuthClient();
-  const { url } = await client.authorize(
+  const { url, challenge } = await client.authorize(
     `${protocol}://${host}/api/callback/multi-account`,
-    "code"
+    "code",
+    { pkce: true }
   );
 
-  // Bind the callback to this browser (login CSRF)
+  // Bind the callback to this browser (login CSRF), with its PKCE verifier
   const nonce = newStateNonce();
-  cookieStore.set(STATE_COOKIE, nonce, stateCookieOptions(protocol === "https"));
+  const attempt = oauthAttemptCookie(nonce, {
+    callback: 'add-account',
+    locale: safeLocale,
+    verifier: challenge?.verifier,
+  }, protocol === "https");
+  const cookieStore = await getCookies();
+  cookieStore.set(attempt.name, attempt.value, attempt.options);
 
   // prompt=login: without it the auth server's shared sign-in (__session)
   // answers with a code for the account that is already signed in, without a
@@ -55,7 +63,7 @@ export async function addUserAccount(locale: string = 'en'): Promise<void> {
   const addUrl = new URL(withState(url, nonce));
   addUrl.searchParams.set("prompt", "login");
 
-  redirect(withAuthorizeLocale(addUrl.toString(), locale));
+  redirect(withAuthorizeLocale(addUrl.toString(), safeLocale));
 }
 
 /**
@@ -65,7 +73,7 @@ export async function completeAddAccount(code: string): Promise<void> {
   try {
     const headers = await getHeaders();
     const host = headers.get("host");
-    const protocol = host?.includes("localhost") ? "http" : "https";
+    const protocol = isLocalHostHeader(host) ? "http" : "https";
 
     const client = await getAuthClient();
     const exchanged = await client.exchange(
@@ -175,13 +183,17 @@ export async function switchUserAccount(userId: string, currentPath?: string): P
 /**
  * Remove a user account from the session
  */
-export async function removeUserAccount(userId: string): Promise<void> {
+export async function removeUserAccount(userId: string): Promise<{ maintenance?: boolean }> {
   try {
-    await SessionManager.removeAccount(userId);
+    const removed = await SessionManager.removeAccount(userId);
+    if (removed === false) {
+      return { maintenance: true };
+    }
 
     // Revalidate all paths to refresh the UI
     revalidatePath('/');
     revalidatePath('/[locale]', 'layout');
+    return {};
   } catch (error) {
     logger.error('[removeUserAccount] Error:', error);
     throw new Error('Failed to remove account');
@@ -235,24 +247,6 @@ export async function getUserChannels(): Promise<Channel[]> {
 }
 
 /**
- * Reload channels for a specific user
- */
-export async function reloadUserChannels(userId?: string): Promise<Channel[]> {
-  try {
-    const session = await SessionManager.getActiveSession();
-    if (!session) {
-      return [];
-    }
-
-    const targetUserId = userId || session.userId;
-    return await SessionManager.loadUserChannels(targetUserId);
-  } catch (error) {
-    logger.error('[reloadUserChannels] Error:', error);
-    return [];
-  }
-}
-
-/**
  * Re-read the active account's profile (display name, avatar) into the session,
  * e.g. after the user changes their photo, so the navigation shows it.
  */
@@ -267,11 +261,11 @@ export async function reloadActiveProfile(): Promise<void> {
 }
 
 /**
- * Create a new channel for the active user
+ * Create a new channel for the active user, returning any API refusal code (e.g. `terms_required`).
  */
-export async function createChannelForActiveUser(
+export async function createChannelForActiveUserResult(
   data: ChannelCreateRequest
-): Promise<Channel | null> {
+): Promise<{ channel: Channel | null; code?: string }> {
   try {
     const session = await SessionManager.getActiveSession();
     if (!session) {
@@ -279,11 +273,19 @@ export async function createChannelForActiveUser(
     }
 
     // Create channel via API
-    const response = await createChannel(data, {
-      
+    const result = await createChannelResult(data, {
       channelId: session.channelId || '', // Use empty string if no channel selected
     });
 
+    if (!result.data) {
+      const code =
+        result.errorBody && typeof result.errorBody === 'object' && 'code' in result.errorBody && typeof (result.errorBody as { code?: unknown }).code === 'string'
+          ? (result.errorBody as { code: string }).code
+          : undefined;
+      return { channel: null, code };
+    }
+
+    const response = result.data;
     // POST /api/channels responds with { success, result: { channel } };
     // `data.channel` is kept for the ApiResponse shape the client is typed with
     const created =
@@ -299,14 +301,23 @@ export async function createChannelForActiveUser(
       }
 
       revalidatePath('/');
-      return created;
+      return { channel: created };
     }
 
-    return null;
+    return { channel: null };
   } catch (error) {
     logger.error('[createChannelForActiveUser] Error:', error);
-    return null;
+    return { channel: null };
   }
+}
+
+/**
+ * Create a new channel for the active user
+ */
+export async function createChannelForActiveUser(
+  data: ChannelCreateRequest
+): Promise<Channel | null> {
+  return (await createChannelForActiveUserResult(data)).channel;
 }
 
 /** Result of a sign-out action: where the browser goes next. */
@@ -317,6 +328,7 @@ export interface SignOutResult {
    * accounts are still signed in here and the page only needs a refresh.
    */
   signOutUrl: string | null;
+  maintenance?: boolean;
 }
 
 /** Single sign-out URL back to this app's home page in `locale`. */
@@ -338,7 +350,9 @@ export async function logoutCurrentAccount(locale: string = 'en'): Promise<SignO
   try {
     const session = await SessionManager.getActiveSession();
     if (session) {
-      await SessionManager.removeAccount(session.userId);
+      if ((await SessionManager.removeAccount(session.userId)) === false) {
+        return { signOutUrl: null, maintenance: true };
+      }
     }
 
     const remainingAccounts = await SessionManager.getAllSessions();
@@ -358,7 +372,9 @@ export async function logoutCurrentAccount(locale: string = 'en'): Promise<SignO
  */
 export async function logoutAllAccounts(locale: string = 'en'): Promise<SignOutResult> {
   try {
-    await SessionManager.clearAllSessions();
+    if ((await SessionManager.clearAllSessions()) === false) {
+      return { signOutUrl: null, maintenance: true };
+    }
   } catch (error) {
     // The front-channel step (/api/auth/logout) clears the cookies anyway
     logger.error('[logoutAllAccounts] Error:', error);
@@ -392,25 +408,16 @@ export async function cleanupExpiredSessions(): Promise<void> {
  * Get active session info for client components
  */
 export async function getActiveSessionInfo() {
-  logger.info('[getActiveSessionInfo] Called - fetching active session');
-
+  // Runs on every page load: no info/warn here (an anonymous visitor has no session).
   const session = await SessionManager.getActiveSession();
 
   if (!session) {
-    logger.warn('[getActiveSessionInfo] No active session found');
     return null;
   }
 
-  logger.info('[getActiveSessionInfo] Session found:', {
-    
-    email: session.email,
-    hasChannel: !!session.channel,
-    channelsCount: session.availableChannels.length,
-    accountsCount: session.availableAccounts.length,
-  });
-
-  // Filter channels to only include those belonging to the active user
-  const userChannels = session.availableChannels.filter(ch => ch.userId === session.userId);
+  // The cookie's first-paint cache (owned and managed channels, each with the
+  // caller's role); the menu replaces it with the live list (GET /api/channels/access)
+  const userChannels = session.availableChannels;
 
   const channelData = session.channel ? {
     id: session.channel.id,
@@ -419,14 +426,14 @@ export async function getActiveSessionInfo() {
     nameLocalized: session.channel.nameLocalized,
     avatarUrl: session.channel.avatarUrl,
     isMain: session.channel.isMain,
+    role: session.channel.role ?? (session.channel.userId === session.userId ? 'owner' as const : undefined),
   } : null;
 
-  logger.debug('[getActiveSessionInfo] TRACE', {
-
-    email: session.email,
-    'session.channel': session.channel ? session.channel.name : null,
-    'channelData': channelData ? channelData.name : null,
-    userChannelsCount: userChannels.length,
+  logger.trace('[getActiveSessionInfo] Session', {
+    userId: session.userId,
+    channelId: channelData?.id ?? null,
+    channelsCount: userChannels.length,
+    accountsCount: session.availableAccounts.length,
   });
 
   const result = {
@@ -443,6 +450,8 @@ export async function getActiveSessionInfo() {
         nameLocalized: ch.nameLocalized,
         avatarUrl: ch.avatarUrl,
         isMain: ch.isMain,
+        role: ch.role ?? (ch.userId === session.userId ? 'owner' as const : undefined),
+        ...(ch.isSuspended ? { isSuspended: true, suspension: ch.suspension } : {}),
       })),
     },
     accounts: session.availableAccounts.map(acc => ({
@@ -455,19 +464,5 @@ export async function getActiveSessionInfo() {
     })),
   };
 
-  logger.info('[getActiveSessionInfo] Returning session info successfully');
   return result;
-}
-
-/**
- * Get session cookie size information
- * Useful for monitoring and debugging cookie size issues
- */
-export async function getSessionCookieSize() {
-  try {
-    return await SessionManager.getCookieSizeInfo();
-  } catch (error) {
-    logger.error('[getSessionCookieSize] Error:', error);
-    return null;
-  }
 }

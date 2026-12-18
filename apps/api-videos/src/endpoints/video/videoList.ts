@@ -1,4 +1,6 @@
-import { Num, Str } from "chanfana";
+import { can, isShort, CATEGORY_SLUG_PATTERN } from "@al-ummah/shared-types";
+import { Num, Str } from "../../lib/chanfana-params";
+import { publicVideoFields, uploaderProcessingIssue } from '../../lib/transformations';
 import { string, z } from "zod";
 import { Video as BusinessVideo, PaginationResponse, ResponseError } from "../../lib/types";
 import { VideoView } from "../../lib/model/view";
@@ -6,13 +8,20 @@ import R2Repository from "../../lib/r2Repo";
 import { VideoCategory, Channel } from "@al-ummah/shared-types";
 import { OptionalAuthRoute, AppContext } from '../../base';
 import { logger } from "../../lib/logger";
-import { isInternalRecord } from "../../lib/visibility";
+import { isInternalRecord, isVideoListedFor } from "../../lib/visibility";
 import { waitUntilOf } from "../../lib/search/ownership";
-import { INDEX_CURSOR_PREFIX, channelVideosFromIndex } from "../../lib/search/channelVideoIndex";
+import { publicSearchCandidateIds } from "../../lib/feedIndex";
+import { apiError } from "../../lib/api-error";
+import { INDEX_CURSOR_PREFIX, MAX_INDEX_PAGE, channelVideosFromIndex, indexOffset, isIndexCursor } from "../../lib/search/channelVideoIndex";
+import { scanFill } from "../../lib/listFill";
 import { edgeCacheUrl, readEdgeCache, writeEdgeCache } from "../../lib/edge-cache";
+import { FIRST_PAGE_TTL_SECONDS, videoListGeneration } from "../../lib/videoListCache";
+import { PUBLIC_DISLIKES_COUNT } from "../../lib/reactions";
+import { channelNameFields } from '../../lib/channelName';
+import { publicCommentsCount } from '../../lib/comments';
+import { memoChannels, ownsRecord } from '../../lib/channelAccess';
 
 /** Seconds the anonymous first page of the general feed is reused. */
-const LIST_FIRST_PAGE_TTL = 30;
 
 type VideoSort = "date" | "views" | "title" | "likes";
 type VideoFilter = "all" | "public" | "private" | "live";
@@ -28,6 +37,18 @@ const INDEX_FILTER: Record<VideoFilter, { isPublic?: boolean; liveOnly?: boolean
 	live: { liveOnly: true },
 };
 
+/** The search text as compared: trimmed, NFKC, lower case; null when empty. */
+export function normalizeTitleQuery(q: string | null | undefined): string | null {
+	const text = (q ?? "").normalize("NFKC").trim().toLocaleLowerCase();
+	return text ? text : null;
+}
+
+/** Whether the video's title (or one of its translations) contains `query` (normalizeTitleQuery). */
+export function titleMatches(video: { title?: string | null; titleLocalized?: unknown }, query: string): boolean {
+	const titles = [video.title, ...Object.values((video.titleLocalized && typeof video.titleLocalized === "object" ? video.titleLocalized : {}) as Record<string, unknown>)];
+	return titles.some((title) => typeof title === "string" && title.normalize("NFKC").toLocaleLowerCase().includes(query));
+}
+
 export class VideosList extends OptionalAuthRoute {
 	schema = {
 		tags: ["Videos"],
@@ -39,14 +60,13 @@ export class VideosList extends OptionalAuthRoute {
 					description: "Limit the number of videos to return",
 					default: 9,
 				}),
-				cursor: string({
-					description: "The last cursor returned from the previous request",
-
-				}).optional(),
+				cursor: string().describe("The last cursor returned from the previous request").optional(),
 				sort: z.enum(["date", "views", "title", "likes"]).optional().default("date").describe("Sort order for videos"),
 				filter: z.enum(["all", "public", "private", "live"]).optional().default("all").describe("Filter videos by type"),
 				channelId: Str({ description: "Filter by specific channel ID" }).optional().nullable(),
-				category: z.nativeEnum(VideoCategory).optional().describe("Filter by video category (e.g., 'quran_recitation', 'islamic_history')"),
+				category: z.string().regex(CATEGORY_SLUG_PATTERN).optional().describe("Filter by video category (e.g., 'quran_recitation', 'islamic_history')"),
+				format: z.enum(["video", "short"]).optional().describe("Only Shorts (`short`) or everything but Shorts (`video`)"),
+				q: Str({ description: "Only videos whose title contains this text (any language, case-insensitive). A page can come back short with a cursor: keep following it. With a channel: any part of the title, the caller's own videos that are not public included. Without a channel: a search of public videos only (the first 200 matches in list order), at least 2 characters, every word and the last one by its start; rate limited like `/api/videos/search`, 503 `search_unavailable` while the search index cannot answer." }).max(200).optional(),
 			}),
 			headers: z.object({
 				channelId: Str({ description: "Channel ID" }).optional().nullable(),
@@ -69,6 +89,22 @@ export class VideosList extends OptionalAuthRoute {
 					},
 				},
 			},
+			"429": {
+				description: "Too many title searches without a channel",
+				content: {
+					"application/json": {
+						schema: ResponseError,
+					},
+				},
+			},
+			"503": {
+				description: "The search index cannot answer a title search without a channel",
+				content: {
+					"application/json": {
+						schema: ResponseError,
+					},
+				},
+			},
 			"500": {
 				description: "Internal server error",
 				content: {
@@ -85,17 +121,25 @@ export class VideosList extends OptionalAuthRoute {
 		const request = await this.getValidatedData<typeof this.schema>();
 
 		// Retrieve the validated parameters
-		const { limit, cursor, sort, filter, channelId: queryChannelId, category } = request.query;
+		const { limit, cursor, sort, filter, channelId: queryChannelId, category, format, q } = request.query;
+		const titleQuery = normalizeTitleQuery(q);
 		const userId = this.getUserId(c);
 		const { channelId } = request.headers;
 
 		// Use channelId from query parameter if provided, otherwise from headers
 		const filterChannelId = queryChannelId || channelId;
 
+		// A title without a channel is a search: the same index, limits and budget as /api/videos/search
+		const searchesTitles = !!titleQuery && !filterChannelId;
+		if (searchesTitles && titleQuery.length < 2) {
+			return apiError(c, 400, "query_too_short", { error: "Search query must be at least 2 characters long" });
+		}
+
 		// The anonymous first page is the same for every visitor and costs an R2
 		// read per video, so it is reused briefly. Pages and channel views are not.
-		const firstPageCacheUrl = !userId && !filterChannelId && !cursor
-			? edgeCacheUrl(c.req.url, `videos/v1/first-page/${limit}/${sort}/${filter}/${category || "_"}`)
+		// Keyed by the list's generation: a delete, edit or hide drops every cached variant (lib/videoListCache.ts)
+		const firstPageCacheUrl = !userId && !filterChannelId && !cursor && !format && !titleQuery
+			? edgeCacheUrl(c.req.url, `videos/v1/first-page/${await videoListGeneration()}/${limit}/${sort}/${filter}/${category || "_"}`)
 			: null;
 		if (firstPageCacheUrl) {
 			const cached = await readEdgeCache<PaginationResponse<Record<string, unknown>>>(firstPageCacheUrl);
@@ -107,6 +151,16 @@ export class VideosList extends OptionalAuthRoute {
 		type VideoType = z.infer<typeof BusinessVideo>;
 		const repository = new R2Repository<VideoType>(bucket);
 		
+		// Whose private videos this caller sees: their own, or, while acting as the
+		// filtered channel with a role allowing it (channelIdMiddleware resolved
+		// it from the channel record), that channel owner's
+		const actingRole = c.get('channelRole');
+		const actsAsChannel = !!filterChannelId && channelId === filterChannelId && !!actingRole && actingRole !== 'owner' && can(actingRole, 'video.view_private');
+		// Theirs is decided by the channel of now (lib/channelAccess.ts), never by the account a record names
+		const channelsNow = memoChannels(c.env as never);
+		const isTheirs = async (video: VideoType) => (actsAsChannel && video.channelId === filterChannelId) || (await ownsRecord(channelsNow, video, userId));
+		const seesAllOfChannel = !!filterChannelId && (actsAsChannel || (await ownsRecord(channelsNow, { channelId: filterChannelId }, userId)));
+
 		// Filter videos based on privacy settings, user context, and filters
 		const isVisible = (video: VideoType) => {
 			// Internal records (section indexes, live streams) share the bucket
@@ -134,18 +188,27 @@ export class VideosList extends OptionalAuthRoute {
 				return false;
 			}
 
+			// Format and title filters (the playlist picker)
+			if (format === "short" && !isShort(video)) return false;
+			if (format === "video" && isShort(video)) return false;
+			// (a title without a channel is matched by the search index, Arabic spellings included)
+			if (titleQuery && !searchesTitles && !titleMatches(video, titleQuery)) return false;
+
 			// Apply type filter
 			if (filter === "public" && video.isPublic === false) return false;
 			if (filter === "private" && video.isPublic !== false) return false;
 			if (filter === "live" && !video.isLive) return false;
 
-			// If video is explicitly private (false), only show if user owns it
-			if (video.isPublic === false) {
-				return userId && video.userId === userId;
-			}
-
-			// If video is public (true) or undefined/null (default to public), always show it
 			return true;
+		};
+
+		// One listing rule (lib/visibility.ts): public + ready for everyone; the owner (or a channel
+		// member acting with video.view_private) also sees private and processing videos
+		const loadListed = async (key: string): Promise<VideoType | null> => {
+			const video = await repository.getObject(key);
+			if (!video || !isVisible(video)) return null;
+			if (isVideoListedFor(video, false)) return video;
+			return isVideoListedFor(video, await isTheirs(video)) ? video : null;
 		};
 
 		const compareVideos = (a: VideoType, b: VideoType) => {
@@ -161,50 +224,93 @@ export class VideosList extends OptionalAuthRoute {
 			}
 		};
 
+		/** Public videos whose title matches, from the search index; null when it cannot answer. Never the bucket. */
+		const searchTitles = async (): Promise<{ videos: VideoType[]; cursor: string } | null> => {
+			// The caller's own videos that are not public are found with channelId
+			const ids = filter === "private" ? [] : await publicSearchCandidateIds(c.env, titleQuery ?? undefined, {
+				titleOnly: true,
+				order: sort === "views" ? "views" : "date",
+				...(category ? { category } : {}),
+				...(format ? { format } : {}),
+				...(filter === "live" ? { liveOnly: true } : {}),
+			});
+			if (!ids) return null;
+			const size = Math.min(Math.max(Math.floor(Number(limit)) || 1, 1), MAX_INDEX_PAGE);
+			const load = async (id: string) => {
+				const video = await repository.getObject(id);
+				return video && isVisible(video) && isVideoListedFor(video, false) ? video : null;
+			};
+			const start = indexOffset(cursor) ?? 0;
+			// Past the last match: nothing to load, whatever the order
+			if (start >= ids.length) return { videos: [], cursor: "" };
+			// Title and likes have no index column: every match (at most 200) is loaded and sorted
+			const all = INDEX_SORT[sort as VideoSort] ? ids.slice(start) : ids;
+			const listed: VideoType[] = [];
+			let consumed = 0;
+			while (consumed < all.length && (all === ids || listed.length < size)) {
+				const batch = all.slice(consumed, consumed + (all === ids ? 25 : Math.max(size - listed.length, 4)));
+				for (const video of await Promise.all(batch.map((id) => load(id).catch(() => null)))) {
+					if (all !== ids && listed.length >= size) break;
+					consumed++;
+					if (video) listed.push(video);
+				}
+			}
+			if (all === ids) {
+				const end = start + size;
+				return { videos: listed.sort(compareVideos).slice(start, end), cursor: listed.length > end ? `${INDEX_CURSOR_PREFIX}${end}` : "" };
+			}
+			return { videos: listed, cursor: start + consumed < ids.length ? `${INDEX_CURSOR_PREFIX}${start + consumed}` : "" };
+		};
+
 		const filteredVideos: VideoType[] = [];
 		let nextCursor = cursor;
 		let source: "index" | "scan" = "scan";
 
-		// A channel filter is answered from the ownership index (D1): scanning the
-		// bucket and filtering afterwards returned empty pages for channels whose
-		// videos sat beyond the scanned window, sorted only within that window.
-		const indexed = filterChannelId
-			? await channelVideosFromIndex<VideoType>(c.env as never, {
-				channelId: filterChannelId,
-				cursor,
-				limit,
-				query: {
-					sort: INDEX_SORT[sort as VideoSort],
-					privateFor: userId || null,
-					...INDEX_FILTER[(filter || "all") as VideoFilter],
-				},
-				load: id => repository.getObject(id),
-				isListed: (video): video is VideoType => !!video && Boolean(isVisible(video)),
-				compare: INDEX_SORT[sort as VideoSort] ? undefined : compareVideos,
-				waitUntil: waitUntilOf(c as never),
-			})
-			: null;
+		// Answered from the ownership index (D1), with or without a channel filter.
+		// The bucket scan reads keys (random UUIDs) in order and sorts only the page
+		// it found: a channel's videos beyond the scanned window came back as empty
+		// pages, and the unfiltered list (home grid, "All videos") showed whichever
+		// keys came first instead of the newest videos (#1029). A category is a column of the index.
+		// While rows wait for a repair the index still answers (each record is checked when it is loaded); a D1
+		// failure is a 503. The scan below is only for a run without an index (local).
+		const searched = searchesTitles ? await searchTitles() : null;
+		if (searchesTitles && !searched) return apiError(c, 503, "search_unavailable", { error: "Search is not available right now" });
+		const indexed = searched ?? await channelVideosFromIndex<VideoType>(c.env as never, {
+			channelId: filterChannelId || null,
+			cursor,
+			limit,
+			query: {
+				sort: INDEX_SORT[sort as VideoSort],
+				privateFor: seesAllOfChannel ? true : (userId || null),
+				...INDEX_FILTER[(filter || "all") as VideoFilter],
+				...(format === "short" ? { shortsOnly: true } : format === "video" ? { notShort: true } : {}),
+				...(category ? { category } : {}),
+			},
+			load: loadListed,
+			isListed: (video): video is VideoType => !!video,
+			compare: INDEX_SORT[sort as VideoSort] ? undefined : compareVideos,
+			waitUntil: waitUntilOf(c as never),
+		});
 
 		if (indexed) {
 			source = "index";
 			filteredVideos.push(...indexed.videos);
 			nextCursor = indexed.cursor;
 		} else {
-			// R2's native cursor pagination cuts the page before visibility filtering,
-			// so a page full of private/internal records used to come back nearly
-			// empty (the home page showed 1-3 videos and a "Load More" button). Keep
-			// reading whole R2 pages until `limit` visible videos are collected or the
-			// bucket is exhausted; the cursor always points after the last page read,
-			// so nothing is skipped (a response may hold up to 2*limit-1 videos).
-			const MAX_PAGES = 5;
-			// An index cursor cannot resume an R2 listing (index became unavailable).
-			if (nextCursor?.startsWith(INDEX_CURSOR_PREFIX)) nextCursor = undefined;
-			for (let page = 0; page < MAX_PAGES; page++) {
-				const batch = await repository.listObjects(limit, nextCursor);
-				filteredVideos.push(...(batch.items || []).filter(isVisible));
-				nextCursor = batch.cursor || "";
-				if (!nextCursor || filteredVideos.length >= limit) break;
-			}
+			// Bucket scan: keep reading until `limit` visible videos are found or the
+			// bucket is exhausted (lib/listFill.ts). Filtering after cutting an R2
+			// page returned `data: []` with a cursor whenever the first keys were
+			// private, processing or internal records (stage, limit=1, 2026-11-11).
+			const page = await scanFill<VideoType>({
+				bucket,
+				cursor: isIndexCursor(nextCursor) ? null : nextCursor,
+				limit,
+				load: loadListed,
+				isListed: (video): video is VideoType => !!video,
+				label: 'VideosList',
+			});
+			filteredVideos.push(...page.items);
+			nextCursor = page.cursor;
 			filteredVideos.sort(compareVideos);
 		}
 		logger.debug('[VideosList] Listed videos', { channelId: filterChannelId, source, count: filteredVideos.length });
@@ -237,12 +343,14 @@ export class VideosList extends OptionalAuthRoute {
 		const transformToView = (video: VideoType) => {
 			const channel = video.channelId ? channelMap.get(video.channelId) : undefined;
 			return {
-				...video,
-				channelName: channel?.name || "",
+				...publicVideoFields(video),
+				...uploaderProcessingIssue(video, channel, userId),
+				...channelNameFields(channel),
 				channelAvatarUrl: channel?.avatarUrl,
 				likesCount: video.likes?.length || 0,
-				dislikesCount: video.dislikes?.length || 0,
-				commentsCount: video.comments?.length || 0,
+				dislikesCount: PUBLIC_DISLIKES_COUNT,
+				isShort: isShort(video),
+				commentsCount: publicCommentsCount(video.comments),
 			};
 		};
 
@@ -253,7 +361,7 @@ export class VideosList extends OptionalAuthRoute {
 			data: filteredVideos.map(transformToView),
 		};
 
-		if (firstPageCacheUrl) writeEdgeCache(firstPageCacheUrl, response, LIST_FIRST_PAGE_TTL, waitUntilOf(c as never));
+		if (firstPageCacheUrl) writeEdgeCache(firstPageCacheUrl, response, FIRST_PAGE_TTL_SECONDS, waitUntilOf(c as never));
 
 		return response;
 	}

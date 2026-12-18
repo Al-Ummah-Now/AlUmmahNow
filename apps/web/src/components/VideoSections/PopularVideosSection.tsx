@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { VideoObject } from '@al-ummah/shared-types';
+import { VideoObject, railHeading } from '@al-ummah/shared-types';
 import { VideoSection } from './VideoSection';
 import { getPopularVideos, type PopularVideosParams } from '@/lib/api/sections';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -38,6 +38,8 @@ export function PopularVideosSection({
   const [cursor, setCursor] = useState<string | undefined>();
   const [hasMore, setHasMore] = useState(true);
   const [period, setPeriod] = useState<PeriodOption>(initialPeriod);
+  // What the ranked list is right now (wiki E07): "Featured" until enough viewers count
+  const [railLabel, setRailLabel] = useState<string | null>(null);
 
   const fetchVideos = useCallback(async (loadMore = false) => {
     try {
@@ -57,7 +59,7 @@ export function PopularVideosSection({
         params.cursor = cursor;
       }
 
-      logger.info('[PopularVideosSection] Fetching videos', { params, loadMore });
+      logger.debug('[PopularVideosSection] Fetching videos', { params, loadMore });
       const response = await getPopularVideos(params);
 
       if (!response) {
@@ -71,9 +73,10 @@ export function PopularVideosSection({
           setVideos(response.data);
         }
 
+        if (!loadMore) setRailLabel(response.metadata.rail?.label ?? null);
         setCursor(response.cursor);
         setHasMore(!!response.cursor);
-        logger.info('[PopularVideosSection] Videos loaded', {
+        logger.debug('[PopularVideosSection] Videos loaded', {
           count: response.data.length,
           hasMore: !!response.cursor,
           period: response.metadata.period
@@ -132,7 +135,7 @@ export function PopularVideosSection({
               ? 'bg-blue-600 text-white'
               : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'
             }
-            disabled:opacity-50 disabled:cursor-not-allowed
+            aun-disabled-ghost disabled:cursor-not-allowed
           `}
         >
           {option.label}
@@ -143,7 +146,7 @@ export function PopularVideosSection({
 
   return (
     <VideoSection
-      title={t.sections?.popularVideos || 'Popular Videos'}
+      title={railHeading(t.rails, railLabel) ?? (t.sections?.popularVideos || 'Popular Videos')}
       videos={videos}
       loading={loading}
       error={error}

@@ -22,12 +22,14 @@ describe('ViewerCount RTL Component', () => {
       expect(status).toHaveAttribute('dir', 'rtl');
     });
 
-    it('has flex-row-reverse class for RTL layout', () => {
+    it('leads with the icon in RTL (dir="rtl", no flex-row-reverse, which put the icon last)', () => {
       const { container } = renderWithRTL(
         <ViewerCountRTL count={100} />
       );
-      const status = container.querySelector('[role="status"]');
-      expect(status).toHaveClass('flex-row-reverse');
+      const status = container.querySelector('[role="status"]')!;
+      expect(status).toHaveAttribute('dir', 'rtl');
+      expect(status).not.toHaveClass('flex-row-reverse');
+      expect(status.firstElementChild?.tagName.toLowerCase()).toBe('svg');
     });
   });
 
@@ -199,8 +201,9 @@ describe('ViewerCount RTL Component', () => {
     it('handles very large numbers', () => {
       renderWithRTL(<ViewerCountRTL count={1000000} />);
       const status = screen.getByRole('status');
-      // Should contain Arabic numerals
-      expect(status.textContent).toMatch(/[٠-٩]/);
+      // Millions are always the digit and «م» (owner rule 2026-11-21)
+      expect(status.textContent?.replace(/\u00a0/g, ' ')).toContain('١ م');
+      expect(status.textContent).not.toMatch(/[0-9]|مليون/);
     });
   });
 
@@ -230,7 +233,7 @@ describe('ViewerCount RTL Component', () => {
     it('renders in full format when specified', () => {
       renderWithRTL(<ViewerCountRTL count={1234} format="full" />);
       const status = screen.getByRole('status');
-      // Full format should show: ١٬٢٣٤
+      // Full format should show: ١٢٣٤ (never grouped)
       expect(status.textContent).toMatch(/[٠-٩]/);
     });
   });

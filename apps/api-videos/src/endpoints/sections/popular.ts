@@ -1,30 +1,19 @@
+import { CATEGORY_SLUG_PATTERN } from "@al-ummah/shared-types";
 import { PublicRoute, AppContext } from "../../base";
 import { isVideoPubliclyVisible } from "../../lib/visibility";
-import { Num, Str } from "chanfana";
+import { Num, Str } from "../../lib/chanfana-params";
 import { z } from "zod";
 import { VideoObject, VideoCategory } from "@al-ummah/shared-types";
 import R2Repository from "../../lib/r2Repo";
-import { IndexManager, INDEX_STALENESS_THRESHOLD } from "../../lib/indexManager";
+import { IndexManager } from "../../lib/indexManager";
 import { logger } from "../../lib/logger";
 import { emptyShelf } from "../../lib/shelf";
+import { sectionFromIndex, decodeOffset, encodeOffset } from "../../lib/sections/sectionIndex";
+import { FeedVideoFields, RailInfoSchema, feedItem, railItems, readRail } from "../../lib/ranking/sectionResponse";
+import { railLabelFields, railScope } from "../../lib/ranking/serve";
 
 const VideoResponseSchema = z.object({
-  id: z.string(),
-  title: z.string(),
-  description: z.string().optional(),
-  thumbnailUrl: z.string().optional(),
-  videoUrl: z.string().optional(),
-  channelId: z.string(),
-  channelName: z.string().optional(),
-  channelAvatarUrl: z.string().optional(),
-  dateCreated: z.string(),
-  views: z.number(),
-  likesCount: z.number(),
-  dislikesCount: z.number(),
-  commentsCount: z.number(),
-  duration: z.number().optional(),
-  category: z.nativeEnum(VideoCategory).optional(),
-  isPublic: z.boolean().optional(),
+  ...FeedVideoFields,
   engagementRate: z.number().optional(),
 });
 
@@ -37,6 +26,7 @@ const PopularVideosResponseSchema = z.object({
     lastUpdated: z.string(),
     period: z.enum(['all', 'monthly', 'weekly', 'daily']),
     fromIndex: z.boolean(),
+    rail: RailInfoSchema.optional(),
   }),
 });
 
@@ -55,7 +45,8 @@ export class PopularVideosSection extends PublicRoute {
           description: "Pagination cursor from previous response",
         }).optional(),
         period: z.enum(['all', 'monthly', 'weekly', 'daily']).optional().default('all').describe("Time period for popularity calculation"),
-        category: z.nativeEnum(VideoCategory).optional().describe("Filter by video category"),
+        category: z.string().regex(CATEGORY_SLUG_PATTERN).optional().describe("Filter by video category"),
+        language: z.enum(['ar', 'en']).optional().describe("Viewer's language: its videos rank higher (others stay)"),
         minViews: Num({
           description: "Minimum view count threshold",
           default: 0,
@@ -100,21 +91,50 @@ export class PopularVideosSection extends PublicRoute {
     // Validation stays outside the try: invalid input is a 400 from chanfana
     const data = await this.getValidatedData<typeof this.schema>();
     try {
-      const { limit, cursor, period = 'all', category, minViews = 0 } = data.query;
+      const { limit, cursor, period = 'all', category, minViews = 0, language } = data.query;
+
+      // Ranked rails (wiki E07 "Discovery ranking"): Popular is global (90 days of qualified viewers, relabelled
+      // "featured" while signal is thin); a period asks for that trending window. minViews keeps the old query.
+      if (!minViews) {
+        const rail = period === 'all' ? 'popular' : period === 'daily' ? 'trending:day' : period === 'weekly' ? 'trending:week' : 'trending:month';
+        // Popular has no per-category list: a category's best is its "top" list
+        const ranked = await readRail(c, { rail: category && rail === 'popular' ? 'top' : rail, scope: railScope({ category, language }), limit, cursor });
+        if (ranked) {
+          return c.json({
+            success: true,
+            data: railItems(ranked, (entry) => ({ engagementRate: engagementRateOf(entry.video) })),
+            cursor: ranked.nextCursor,
+            metadata: { totalCount: ranked.meta.items, lastUpdated: ranked.meta.computedAt, period, fromIndex: true, rail: railLabelFields(ranked.meta) },
+          });
+        }
+      }
 
       // Initialize managers
       const videoBucket = c.env.videos;
       const indexManager = new IndexManager(videoBucket);
       const videoRepo = new R2Repository<VideoObject>(videoBucket);
 
-      // Try to get from index first
+      // From the D1 search index when it is bound (SCALABILITY-AUDIT AV-15)
+      const since = period === 'all' ? undefined : Date.now() - PERIOD_DAYS[period] * 24 * 60 * 60 * 1000;
+      const page = await sectionFromIndex(c.env, { sort: 'popular', limit, offset: decodeOffset(cursor), category, minViews, since });
+      if (page) {
+        return c.json({
+          success: true,
+          data: page.videos.map(v => transformVideoForResponse(v, engagementRateOf(v))),
+          cursor: page.nextOffset !== undefined ? encodeOffset(page.nextOffset) : undefined,
+          metadata: { totalCount: page.total, lastUpdated: new Date().toISOString(), period, fromIndex: true },
+        });
+      }
+
+      // Without it: the stored R2 index even when stale, else one page of the bucket;
+      // never a rebuild on the request path
       const popularIndex = await indexManager.getPopularVideosIndex(period);
       let videos: VideoObject[] = [];
       let fromIndex = false;
 
-      if (popularIndex && !indexManager.isIndexStale(popularIndex.lastUpdated, INDEX_STALENESS_THRESHOLD.popular)) {
+      if (popularIndex) {
         // Use index data
-        logger.info("Using popular videos index", { period, indexVideos: popularIndex.videos.length });
+        logger.debug("Using popular videos index", { period, indexVideos: popularIndex.videos.length });
         fromIndex = true;
 
         // Apply filters to index data
@@ -132,7 +152,7 @@ export class PopularVideosSection extends PublicRoute {
             const decodedCursor = JSON.parse(atob(cursor));
             startIndex = decodedCursor.offset || 0;
           } catch (e) {
-            logger.warn("Invalid cursor provided", { cursor });
+            logger.debug("Invalid cursor provided", { cursor });
           }
         }
 
@@ -175,11 +195,11 @@ export class PopularVideosSection extends PublicRoute {
         }
       } else {
         // Fall back to direct R2 query
-        logger.info("Index stale or not found, using direct R2 query");
+        logger.debug("Index stale or not found, using direct R2 query");
         fromIndex = false;
 
         // List all videos (limited for performance)
-        const listResult = await videoRepo.listObjects(200, cursor);
+        const listResult = await videoRepo.listObjects(100, cursor);
         videos = listResult.items || [];
 
         // Filter by time period
@@ -213,12 +233,6 @@ export class PopularVideosSection extends PublicRoute {
         }).sort((a, b) => (b.views || 0) - (a.views || 0))
           .slice(0, limit);
 
-        // Trigger index rebuild in background (fire and forget)
-        c.executionCtx.waitUntil(
-          rebuildPopularIndex(videoBucket, period).catch(err =>
-            logger.error("Failed to rebuild popular index", { error: err, period })
-          )
-        );
       }
 
       return c.json({
@@ -238,55 +252,16 @@ export class PopularVideosSection extends PublicRoute {
   }
 }
 
+const PERIOD_DAYS = { daily: 1, weekly: 7, monthly: 30 } as const;
+
+function engagementRateOf(video: VideoObject): number {
+  const views = video.views || 0;
+  return views > 0 ? ((video.likesCount || 0) + (video.commentsCount || 0)) / views : 0;
+}
+
 /**
  * Transform video object for response
  */
 function transformVideoForResponse(video: VideoObject, engagementRate?: number) {
-  return {
-    id: video.id,
-    title: video.title || '',
-    description: video.description,
-    thumbnailUrl: video.thumbnailUrl,
-    videoUrl: video.videoUrl,
-    channelId: video.channelId || '',
-    channelName: video.channelName,
-    channelAvatarUrl: video.channelAvatarUrl,
-    dateCreated: video.dateCreated || new Date().toISOString(),
-    views: video.views || 0,
-    likesCount: video.likesCount || 0,
-    dislikesCount: video.dislikesCount || 0,
-    commentsCount: video.commentsCount || 0,
-    duration: video.duration,
-    category: video.category,
-    isPublic: video.isPublic !== false,
-    engagementRate: engagementRate || 0,
-  };
-}
-
-/**
- * Rebuild popular videos index
- */
-async function rebuildPopularIndex(videoBucket: R2Bucket, period: 'all' | 'monthly' | 'weekly' | 'daily'): Promise<void> {
-  logger.info("Starting popular index rebuild", { period });
-
-  const indexManager = new IndexManager(videoBucket);
-  const videoRepo = new R2Repository<VideoObject>(videoBucket);
-
-  // Fetch videos for index
-  const allVideos: VideoObject[] = [];
-  let cursor: string | undefined;
-  let iterations = 0;
-
-  while (iterations < 10) { // More iterations for popular videos
-    const result = await videoRepo.listObjects(100, cursor);
-    allVideos.push(...(result.items || []));
-
-    if (!result.cursor) break;
-    cursor = result.cursor;
-    iterations++;
-  }
-
-  // Update the index
-  await indexManager.updatePopularVideosIndex(allVideos, period);
-  logger.info("Popular index rebuilt", { period, totalVideos: allVideos.length });
+  return { ...feedItem(video as never), engagementRate: engagementRate || 0 };
 }

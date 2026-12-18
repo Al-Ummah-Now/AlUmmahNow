@@ -2,13 +2,13 @@ import { test, expect } from './fixtures';
 import type { APIRequestContext, Page, TestInfo } from '@playwright/test';
 import { AxeBuilder } from '@axe-core/playwright';
 import { ANONYMOUS_STATE } from './test-utils/auth-state';
+import { useOwnVideos } from './release/own-videos';
 import {
   API_URL,
   canDecodeHls,
   keepControlsVisible,
   mediaState,
-  qaLecture,
-  qaLectures,
+  startThenPause,
   waitForPlayer,
   watchUrl,
   type QaVideo,
@@ -37,23 +37,31 @@ if (process.env.A11Y_CHROME_CHANNEL) {
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 const NO_CODEC = 'bundled Chromium has no H.264 decoder for the HLS stream (covered by PLAYER-002); run with webkit or A11Y_CHROME_CHANNEL=chrome';
 
+/**
+ * Opens the watch page once the player is ready (media metadata loaded) and shows its bar:
+ * the redesigned bar stays hidden until playback has started once, so this plays and pauses.
+ */
 async function openPlayable(page: Page, video: QaVideo, locale: 'en' | 'ar' = 'en') {
   await page.goto(watchUrl(video.id, locale));
   expect(await waitForPlayer(page)).toBe('playable');
-  await keepControlsVisible(page);
+  await startThenPause(page);
 }
 
-/** A seed lecture that has no subtitle tracks / chapters right now (QA data changes) */
+/**
+ * This file's own videos (release/own-videos.ts, made in beforeAll and deleted afterwards):
+ * `landscape` has chapters and subtitles, `landscape2` has neither.
+ */
+const own = useOwnVideos(test as never);
+const ownLecture = async (): Promise<QaVideo> => own('landscape');
+
+/** The file's own video with no subtitle tracks / chapters (checked, so a builder change shows up here) */
 async function lectureWithout(request: APIRequestContext, what: 'subtitles' | 'chapters'): Promise<QaVideo> {
-  for (const video of await qaLectures(request)) {
-    const res = await request.get(`${API_URL}/api/videos/${video.id}/${what}`);
-    const body = (await res.json().catch(() => ({}))) as { data?: { tracks?: unknown[] }; success?: boolean; chapters?: { chapters?: unknown[] } };
-    const count = what === 'subtitles'
-      ? (body.data?.tracks ?? []).length
-      : (body.success ? body.chapters?.chapters?.length ?? 0 : 0);
-    if (res.ok() && count === 0) return video;
-  }
-  throw new Error(`every QA lecture has ${what}; cannot test the "none" state`);
+  const video = await own('landscape2');
+  const res = await request.get(`${API_URL}/api/videos/${video.id}/${what}`);
+  const body = (await res.json().catch(() => ({}))) as { data?: { tracks?: unknown[] }; success?: boolean; chapters?: { chapters?: unknown[] } };
+  const count = what === 'subtitles' ? (body.data?.tracks ?? []).length : (body.success ? body.chapters?.chapters?.length ?? 0 : 0);
+  expect(count, `the own video without ${what} has ${count}`).toBe(0);
+  return video;
 }
 
 function skipWithoutCodec(browserName: string, testInfo: TestInfo) {
@@ -65,8 +73,8 @@ test.describe('player error screen', () => {
     ['en', /error/i],
     ['ar', /خطأ/],
   ] as const) {
-    test(`PLAYER-001 an unplayable stream shows the localized error screen (${locale}, all browsers)`, async ({ page, request }) => {
-      const video = await qaLecture(request, 1);
+    test(`PLAYER-001 an unplayable stream shows the localized error screen (${locale}, all browsers)`, async ({ page }) => {
+      const video = await ownLecture();
       // Break the stream for this page only: the HLS playlist answers 404
       await page.route(/\.m3u8(\?.*)?$/, (route) => route.fulfill({ status: 404, body: 'gone' }));
       await page.goto(watchUrl(video.id, locale));
@@ -83,9 +91,9 @@ test.describe('player error screen', () => {
     });
   }
 
-  test('PLAYER-002 without an H.264 decoder the format-error screen is shown and accessible (bundled Chromium)', async ({ page, request, browserName }, testInfo) => {
+  test('PLAYER-002 without an H.264 decoder the format-error screen is shown and accessible (bundled Chromium)', async ({ page, browserName }, testInfo) => {
     test.skip(canDecodeHls(browserName, testInfo), 'this browser decodes the stream; the error path is covered by PLAYER-001');
-    const video = await qaLecture(request, 1);
+    const video = await ownLecture();
     await page.goto(watchUrl(video.id, 'en'));
     expect(await waitForPlayer(page)).toBe('error');
 
@@ -102,9 +110,9 @@ test.describe('player error screen', () => {
 });
 
 test.describe('player controls', () => {
-  test('PLAYER-010 play/pause button toggles playback and its label', async ({ page, request, browserName }, testInfo) => {
+  test('PLAYER-010 play/pause button toggles playback and its label', async ({ page, browserName }, testInfo) => {
     skipWithoutCodec(browserName, testInfo);
-    await openPlayable(page, await qaLecture(request, 1));
+    await openPlayable(page, await ownLecture());
 
     await page.evaluate(() => { (document.querySelector('.video-js video') as HTMLVideoElement).muted = true; });
     const play = page.locator('.video-js .vjs-play-control');
@@ -119,9 +127,9 @@ test.describe('player controls', () => {
     await expect(play).toHaveAccessibleName(/^play video$/i);
   });
 
-  test('PLAYER-011 mute button and volume keys change the audio state', async ({ page, request, browserName, isMobile }, testInfo) => {
+  test('PLAYER-011 mute button and volume keys change the audio state', async ({ page, browserName, isMobile }, testInfo) => {
     skipWithoutCodec(browserName, testInfo);
-    await openPlayable(page, await qaLecture(request, 1));
+    await openPlayable(page, await ownLecture());
 
     const mute = page.locator('.video-js .vjs-mute-control');
     const startMuted = (await mediaState(page)).muted;
@@ -141,9 +149,9 @@ test.describe('player controls', () => {
     await expect(page.locator('.video-js .vjs-volume-bar')).toHaveAttribute('aria-valuenow', /\d+/);
   });
 
-  test('PLAYER-012 progress bar and number keys seek within the video', async ({ page, request, browserName }, testInfo) => {
+  test('PLAYER-012 progress bar and number keys seek within the video', async ({ page, browserName }, testInfo) => {
     skipWithoutCodec(browserName, testInfo);
-    await openPlayable(page, await qaLecture(request, 1));
+    await openPlayable(page, await ownLecture());
 
     const progress = page.locator('.video-js .vjs-progress-holder');
     await expect(progress).toHaveAttribute('role', 'slider');
@@ -166,95 +174,92 @@ test.describe('player controls', () => {
     }).toBeLessThan(30);
   });
 
-  test('PLAYER-013 quality menu opens on click only, lists the renditions and selects one (hidden when the browser exposes none)', async ({ page, request, browserName }, testInfo) => {
+  test('PLAYER-013 settings menu opens on click only, lists the renditions and selects one (no Quality row when the browser exposes none)', async ({ page, browserName }, testInfo) => {
     skipWithoutCodec(browserName, testInfo);
-    const video = await qaLecture(request, 1);
-    await openPlayable(page, video);
+    await openPlayable(page, await ownLecture());
 
-    if (browserName === 'webkit') {
-      // Native HLS exposes no renditions: no empty quality menu is offered
-      await expect(page.locator('.video-js')).toHaveClass(/vjs-no-quality-levels/);
-      await expect(page.locator('.video-js .vjs-quality-selector')).toBeHidden();
-      return;
-    }
-    const button = page.locator('.video-js .vjs-quality-selector .vjs-menu-button');
-    const menu = page.locator('.video-js .vjs-quality-selector .vjs-menu');
+    const gear = page.locator('.video-js .vjs-fanous-settings');
+    const menu = page.getByTestId('player-settings-menu');
     const tech = page.locator('.video-js .vjs-tech');
-    await expect(button).toBeVisible();
-    await expect(button).toHaveAttribute('aria-haspopup', /true|menu/);
+    await expect(gear).toBeVisible();
+    await expect(gear).toHaveAttribute('aria-haspopup', 'menu');
 
-    // Hover never opens the menu (it closed again on the way up over the video)
-    await button.hover();
-    await page.waitForTimeout(400);
-    await expect(menu).toBeHidden();
-    await expect(button).toHaveAttribute('aria-expanded', 'false');
+    // Hover never opens the menu
+    await gear.hover();
+    await expect(menu).toHaveCount(0);
+    await expect(gear).toHaveAttribute('aria-expanded', 'false');
 
-    // A click opens it, and it stays open while the pointer moves over the video
-    await button.click();
+    // A click opens it with focus on the first row, and it stays open while the pointer moves over the video
+    await gear.click();
     await expect(menu).toBeVisible();
-    await expect(button).toHaveAttribute('aria-expanded', 'true');
-    await expect(page.locator('.video-js')).toHaveClass(/vjs-menu-open/);
+    await expect(gear).toHaveAttribute('aria-expanded', 'true');
+    await expect(menu.locator('[role="menuitem"]').first()).toBeFocused();
     const box = (await tech.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 3, { steps: 5 });
     await page.mouse.move(box.x + 20, box.y + 20, { steps: 5 });
-    await page.waitForTimeout(2500); // past the 2s inactivity timeout
+    // The open menu holds the bar up: Video.js's inactivity timer never hides it
+    await expect(page.locator('.video-js')).not.toHaveClass(/vjs-user-inactive/, { timeout: 3000 });
     await expect(menu).toBeVisible();
     await expect(page.locator('.video-js .vjs-control-bar')).toHaveCSS('opacity', '1');
-    // The bottom scrim behind the controls is drawn and stays while the menu is open
-    const scrim = await page.evaluate(() => {
-      const el = document.querySelector('.video-js')!;
-      const style = getComputedStyle(el, '::after');
-      return { image: style.backgroundImage, opacity: style.opacity, height: parseFloat(style.height), player: el.getBoundingClientRect().height };
-    });
-    expect(scrim.image).toContain('linear-gradient');
-    expect(scrim.opacity).toBe('1');
-    expect(scrim.height).toBeGreaterThan(64);
-    expect(scrim.height).toBeGreaterThanOrEqual(scrim.player * 0.29);
 
-    // A second click on the button closes it; Escape closes it and returns focus
-    await button.click();
-    await expect(menu).toBeHidden();
-    await button.click();
-    await expect(menu).toBeVisible();
+    // A phone-width player opens the menu over the whole frame, controls included
+    // (SettingsMenu.tsx, data-over-bar): there neither the gear nor the video is
+    // under the pointer while it is open, and Escape is the way out tested here
+    const overBar = (await menu.getAttribute('data-over-bar')) !== null;
+
+    // A second click on the gear closes it; Escape closes it and returns focus to the gear
+    if (!overBar) {
+      await gear.click();
+      await expect(menu).toHaveCount(0);
+      await gear.click();
+      await expect(menu).toBeVisible();
+    }
     await page.keyboard.press('Escape');
-    await expect(menu).toBeHidden();
-    await expect(button).toBeFocused();
+    await expect(menu).toHaveCount(0);
+    await expect(gear).toBeFocused();
 
     // A click on the video only dismisses the menu (playback state is unchanged)
-    await button.click();
-    await expect(menu).toBeVisible();
-    const pausedBefore = (await mediaState(page)).paused;
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 3);
-    await expect(menu).toBeHidden();
-    expect((await mediaState(page)).paused).toBe(pausedBefore);
+    if (!overBar) {
+      await gear.click();
+      await expect(menu).toBeVisible();
+      const pausedBefore = (await mediaState(page)).paused;
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 3);
+      await expect(menu).toHaveCount(0);
+      expect((await mediaState(page)).paused).toBe(pausedBefore);
+    }
 
     await keepControlsVisible(page);
-    await button.click();
-    const items = page.locator('.video-js .vjs-quality-selector .vjs-menu-item');
+    await gear.click();
+    const qualityRow = menu.locator('[data-row="quality"]');
+    await expect(menu.locator('[data-row="speed"]')).toBeVisible();
+    if (browserName === 'webkit' && (await qualityRow.count()) === 0) {
+      // WebKit may play the stream with its native HLS, which exposes no renditions: then no
+      // empty Quality submenu is offered. When Video.js plays it through MSE (VHS), the
+      // renditions are listed and checked below like on the other engines.
+      return;
+    }
+    await qualityRow.click();
+    const items = menu.locator('[role="menuitemradio"]');
     await expect(items.filter({ hasText: /auto/i })).toHaveCount(1);
     await expect.poll(() => items.count(), { message: 'Auto + at least one rendition' }).toBeGreaterThan(1);
 
-    // Regression: the list existed in the DOM but was clipped to nothing (the
-    // menu box kept Video.js's height: 0 and the control bar paint-contained
-    // it), so the menu "did not open". Assert the item is really painted on top.
-    // The lowest rendition (240p on the QA/prod ladders)
-    const rendition = items.filter({ hasText: /\d+p/ }).first();
-    await expect.poll(() => rendition.evaluate((li) => {
-      const menu = li.closest('.vjs-menu')!.getBoundingClientRect();
-      const r = li.getBoundingClientRect();
+    // The lowest rendition (240p on the QA/prod ladders), painted and receiving clicks
+    const rendition = items.filter({ hasText: /\d+p/ }).last();
+    await expect.poll(() => rendition.evaluate((el) => {
+      const r = el.getBoundingClientRect();
       const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-      return menu.height > 0 && !!hit && li.contains(hit);
-    }), { message: 'quality menu item is painted and receives clicks' }).toBe(true);
+      return r.height > 0 && !!hit && el.contains(hit);
+    }), { message: 'quality option is painted and receives clicks' }).toBe(true);
 
     const label = (await rendition.innerText()).trim();
     const height = Number(label.match(/(\d+)p/)![1]);
-    await expect(rendition).toHaveAttribute('role', 'menuitemradio');
     await rendition.click();
-    await expect(rendition).toHaveAttribute('aria-checked', 'true');
-    // Choosing a rendition closes the menu
-    await expect(menu).toBeHidden();
-    await expect(button).toHaveAttribute('aria-expanded', 'false');
-    await expect(page.locator('.video-js .vjs-quality-selector')).toContainText(label.replace(/\s.*$/, ''));
+    // Choosing a rendition goes back to the root list, which shows it on the Quality row
+    await expect(qualityRow).toBeVisible();
+    await expect(qualityRow).toContainText(`${height}p`);
+    await qualityRow.click();
+    await expect(menu.locator(`[role="menuitemradio"][data-row="${height}"]`)).toHaveAttribute('aria-checked', 'true');
+    await page.keyboard.press('Escape');
     // Switching really restricts playback to that rendition
     await expect.poll(() => page.evaluate((h) => {
       type Levels = { length: number; [i: number]: { height: number; enabled: boolean } };
@@ -265,13 +270,18 @@ test.describe('player controls', () => {
     }, height)).toBe(true);
   });
 
-  test('PLAYER-014 captions button is hidden without tracks and lists subtitle tracks when present', async ({ page, request, browserName }, testInfo) => {
+  test('PLAYER-014 captions button is hidden without tracks; with a track it toggles captions and the settings menu lists it', async ({ page, request, browserName }, testInfo) => {
     skipWithoutCodec(browserName, testInfo);
     const video = await lectureWithout(request, 'subtitles');
 
-    // No subtitle tracks: the button is hidden
+    // No subtitle tracks: the button is hidden and the settings menu has no Captions row
     await openPlayable(page, video);
-    await expect(page.locator('.video-js .vjs-control-bar > .vjs-subs-caps-button')).toHaveClass(/vjs-hidden/);
+    const caps = page.locator('.video-js .vjs-control-bar > .vjs-fanous-captions');
+    await expect(caps).toHaveClass(/vjs-hidden/);
+    const menu = page.getByTestId('player-settings-menu');
+    await page.locator('.video-js .vjs-fanous-settings').click();
+    await expect(menu).toBeVisible();
+    await expect(menu.locator('[data-row="captions"]')).toHaveCount(0);
 
     // With a track (served by the browser-side subtitles fetch) the menu offers it
     await page.route(`${API_URL}/api/videos/${video.id}/subtitles`, (route) =>
@@ -280,27 +290,34 @@ test.describe('player controls', () => {
       route.fulfill({ contentType: 'text/vtt', body: 'WEBVTT\n\n00:00.000 --> 00:30.000\nE2E caption line\n' }));
     await openPlayable(page, video);
 
-    const caps = page.locator('.video-js .vjs-control-bar > .vjs-subs-caps-button');
     await expect(caps).not.toHaveClass(/vjs-hidden/);
-    await caps.locator('button').first().click();
-    await expect(caps.locator('.vjs-menu-item').filter({ hasText: 'English' })).toHaveCount(1);
+    await expect(caps).toHaveAttribute('aria-pressed', /true|false/);
+    const before = await caps.getAttribute('aria-pressed');
+    await caps.click();
+    await expect(caps).toHaveAttribute('aria-pressed', before === 'true' ? 'false' : 'true');
+
+    await keepControlsVisible(page);
+    await page.locator('.video-js .vjs-fanous-settings').click();
+    const row = menu.locator('[data-row="captions"]');
+    await expect(row).toBeVisible();
+    await row.click();
+    await expect(menu.locator('[role="menuitemradio"]').filter({ hasText: 'English' })).toHaveCount(1);
   });
 
   for (const [locale, title, close] of [
     ['en', 'Keyboard Shortcuts', 'Close'],
     ['ar', 'اختصارات لوحة المفاتيح', 'إغلاق'],
   ] as const) {
-    test(`PLAYER-015 keyboard help dialog opens from its button and closes with Escape (${locale})`, async ({ page, request, browserName, isMobile }, testInfo) => {
+    test(`PLAYER-015 keyboard help dialog opens from the settings menu and closes with Escape (${locale})`, async ({ page, browserName }, testInfo) => {
       skipWithoutCodec(browserName, testInfo);
-      await openPlayable(page, await qaLecture(request, 1), locale);
+      // openPlayable has started and paused playback, so the bar and its settings button show
+      await openPlayable(page, await ownLecture(), locale);
 
-      const help = page.locator('.video-js .vjs-keyboard-help-button');
-      if (isMobile) {
-        // Touch devices have no keyboard: the shortcuts button is hidden to give the progress bar room
-        await expect(help).toBeHidden();
-        return;
-      }
-      await help.click();
+      // The redesigned bar has no shortcuts button: the help is the last row of the settings menu
+      await page.locator('.video-js .vjs-fanous-settings').click();
+      const menu = page.getByTestId('player-settings-menu');
+      await expect(menu).toBeVisible();
+      await menu.locator('[data-row="shortcuts"]').click();
       const dialog = page.getByRole('dialog', { name: title });
       await expect(dialog).toBeVisible();
       await expect(dialog.getByRole('button', { name: close }).first()).toBeVisible();
@@ -310,9 +327,9 @@ test.describe('player controls', () => {
     });
   }
 
-  test('PLAYER-016 fullscreen button is present, labelled and toggles fullscreen (desktop)', async ({ page, request, browserName, isMobile }, testInfo) => {
+  test('PLAYER-016 fullscreen button is present, labelled and toggles fullscreen (desktop)', async ({ page, browserName, isMobile }, testInfo) => {
     skipWithoutCodec(browserName, testInfo);
-    await openPlayable(page, await qaLecture(request, 1));
+    await openPlayable(page, await ownLecture());
 
     const fullscreen = page.locator('.video-js .vjs-fullscreen-control');
     await expect(fullscreen).toBeVisible();
@@ -326,14 +343,14 @@ test.describe('player controls', () => {
     await expect(page.locator('.video-js')).not.toHaveClass(/vjs-fullscreen/);
   });
 
-  test('PLAYER-017 Arabic player translates the control labels', async ({ page, request, browserName }, testInfo) => {
+  test('PLAYER-017 Arabic player translates the control labels', async ({ page, browserName }, testInfo) => {
     skipWithoutCodec(browserName, testInfo);
-    await openPlayable(page, await qaLecture(request, 1), 'ar');
+    await openPlayable(page, await ownLecture(), 'ar');
 
-    await expect(page.locator('.video-js .vjs-play-control')).toHaveAccessibleName('تشغيل الفيديو');
+    await expect(page.locator('.video-js .vjs-play-control')).toHaveAccessibleName('تشغيل المرئي');
     await expect(page.locator('.video-js .vjs-fullscreen-control')).toHaveAccessibleName(/ملء الشاشة/);
     await expect(page.locator('.video-js .vjs-mute-control')).toHaveAccessibleName(/كتم الصوت/);
-    await expect(page.locator('.video-js .vjs-keyboard-help-button')).toHaveAttribute('aria-label', 'عرض اختصارات لوحة المفاتيح');
+    await expect(page.locator('.video-js .vjs-fanous-settings')).toHaveAccessibleName('الإعدادات');
   });
 });
 
@@ -356,20 +373,20 @@ test.describe('player chapters', () => {
     ['en', 'Show Chapters', 'E2E Middle'],
     ['ar', 'إظهار الفصول', 'المنتصف'],
   ] as const) {
-    test(`PLAYER-020 chapter list and progress-bar markers seek to a chapter (${locale})`, async ({ page, request, browserName }, testInfo) => {
+    test(`PLAYER-020 chapter list and progress-bar markers seek to a chapter (${locale})`, async ({ page, browserName }, testInfo) => {
       skipWithoutCodec(browserName, testInfo);
-      const video = await qaLecture(request, 1);
+      const video = await ownLecture();
       await mockChapters(page, video);
       await openPlayable(page, video, locale);
 
       // One marker per chapter after 0:00, inside the real seek bar
-      await expect(page.locator('.video-js .vjs-progress-holder button')).toHaveCount(2);
+      await expect(page.locator('.video-js .vjs-progress-holder .vjs-fanous-chapter-mark')).toHaveCount(2);
 
       const toggle = page.locator('button[aria-controls="video-chapter-list"]');
       await expect(toggle).toHaveAccessibleName(`${show} 3`);
       await toggle.click();
       await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-      const list = page.getByRole('navigation', { name: locale === 'en' ? 'Chapter List' : /الفصول/ });
+      const list = page.getByRole('navigation', { name: locale === 'en' ? 'Chapter List' : 'قائمة الفصول', exact: true });
       await expect(list).toBeVisible();
       await expect(list.locator('[data-chapter-item]')).toHaveCount(3);
 
@@ -383,6 +400,6 @@ test.describe('player chapters', () => {
     skipWithoutCodec(browserName, testInfo);
     await openPlayable(page, await lectureWithout(request, 'chapters'));
     await expect(page.locator('button[aria-controls="video-chapter-list"]')).toHaveCount(0);
-    await expect(page.locator('.video-js .vjs-progress-holder button')).toHaveCount(0);
+    await expect(page.locator('.video-js .vjs-progress-holder .vjs-fanous-chapter-mark')).toHaveCount(0);
   });
 });

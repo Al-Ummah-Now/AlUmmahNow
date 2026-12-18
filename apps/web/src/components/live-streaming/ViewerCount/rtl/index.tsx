@@ -27,7 +27,7 @@ import type { ViewerCountProps } from '../types';
  *
  * Features:
  * - Eastern Arabic-Indic numerals (٠١٢٣٤٥٦٧٨٩)
- * - Compact (١٫٢ ألف) and full (١٬٢٣٤) formatting
+ * - Compact (١٫٢ ألف) and full (١٢٣٤) formatting
  * - Reversed layout (icon on right)
  * - Arabic "يشاهدون" label
  * - Same accessibility and performance as LTR variant
@@ -65,7 +65,7 @@ export const ViewerCountRTL = React.memo<ViewerCountProps>(
 
     // Generate accessible label for screen readers in Arabic
     const ariaLabel = useMemo(
-      () => (isLoading ? 'جارٍ تحميل عدد المشاهدين' : getViewerCountLabel(safeCount, 'ar-SA')),
+      () => (isLoading ? 'جارٍ تحميل عدد المشاهدين' : getViewerCountLabel(safeCount, 'ar')),
       [safeCount, isLoading]
     );
 
@@ -78,7 +78,7 @@ export const ViewerCountRTL = React.memo<ViewerCountProps>(
         dir="rtl"
         className={cn(
           getContainerClasses(isLive, !!onClick),
-          'flex-row-reverse', // RTL: Icon on right, text on left
+          // dir="rtl" already puts the icon first, on the right (no flex-row-reverse, which undid it)
           className
         )}
         onClick={onClick}

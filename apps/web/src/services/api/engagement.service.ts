@@ -1,7 +1,7 @@
 /**
  * Video Engagement Service
  *
- * Handles video engagement actions (like, dislike, share, view tracking)
+ * Handles video engagement actions (like, share, view tracking)
  * with optimistic updates and error recovery.
  *
  * Features:
@@ -17,6 +17,7 @@
 import * as VideosAPI from '@/lib/api/videos';
 import { StorageManager } from '@/lib/utils/storage';
 import { logger } from '@/lib/logger-client';
+import { xPlayerUrl } from '@/lib/embed/snippets';
 
 /**
  * Share platform types
@@ -26,7 +27,7 @@ export type SharePlatform = 'twitter' | 'facebook' | 'email' | 'copy';
 /**
  * Engagement action types for analytics
  */
-export type EngagementAction = 'like' | 'unlike' | 'dislike' | 'remove_dislike' | 'share' | 'view';
+export type EngagementAction = 'like' | 'unlike' | 'share' | 'view';
 
 /**
  * Result of an engagement operation
@@ -325,78 +326,6 @@ export class VideoEngagementService {
   }
 
   /**
-   * Dislike a video with optimistic update
-   *
-   * @param videoId - The video ID
-   * @param channelId - User's channel ID (required for API)
-   * @returns Promise resolving to success status
-   */
-  async dislikeVideo(
-    videoId: string,
-    channelId: string
-  ): Promise<EngagementResult> {
-    // Security: Validate video ID format
-    if (!isValidVideoId(videoId)) {
-      return {
-        success: false,
-        error: 'Invalid video ID format'
-      };
-    }
-
-    try {
-      const result = await VideosAPI.dislikeVideo(videoId, { channelId });
-
-      if (!result || !result.success) {
-        throw new Error('Failed to dislike video');
-      }
-
-      return { success: true };
-    } catch (error) {
-      logger.error('[VideoEngagementService] Failed to dislike video:', error);
-      return {
-        success: false,
-        error: error instanceof Error ? error.message : 'Failed to dislike video'
-      };
-    }
-  }
-
-  /**
-   * Remove dislike from a video with optimistic update
-   *
-   * @param videoId - The video ID
-   * @param channelId - User's channel ID (required for API)
-   * @returns Promise resolving to success status
-   */
-  async removeDislike(
-    videoId: string,
-    channelId: string
-  ): Promise<EngagementResult> {
-    // Security: Validate video ID format
-    if (!isValidVideoId(videoId)) {
-      return {
-        success: false,
-        error: 'Invalid video ID format'
-      };
-    }
-
-    try {
-      const result = await VideosAPI.removeVideoDislike(videoId, { channelId });
-
-      if (!result || !result.success) {
-        throw new Error('Failed to remove dislike');
-      }
-
-      return { success: true };
-    } catch (error) {
-      logger.error('[VideoEngagementService] Failed to remove dislike:', error);
-      return {
-        success: false,
-        error: error instanceof Error ? error.message : 'Failed to remove dislike'
-      };
-    }
-  }
-
-  /**
    * Track a share event
    *
    * @param videoId - The video ID
@@ -455,8 +384,8 @@ export class VideoEngagementService {
 
     switch (platform) {
       case 'twitter':
-        // URL is already double-encoded (once by us, once by encodeURIComponent)
-        return `https://twitter.com/intent/tweet?url=${encodeURIComponent(videoUrl)}`;
+        // X gets the watch page's player-card variant (docs/embeds/README.md, "Social previews")
+        return `https://x.com/intent/post?url=${encodeURIComponent(xPlayerUrl(`${baseUrl}/video/${safeVideoId}`))}`;
 
       case 'facebook':
         // URL is already double-encoded for safety

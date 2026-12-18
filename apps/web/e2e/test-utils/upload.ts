@@ -88,8 +88,12 @@ export function uploadUi(page: Page) {
     success: page.getByTestId('upload-success'),
     successTitle: page.getByTestId('upload-success-title'),
     viewVideo: page.getByTestId('upload-view-video'),
+    processingMessage: page.getByTestId('upload-processing-message'),
+    processingStatus: page.getByTestId('upload-processing-status'),
     uploadAnother: page.getByTestId('upload-another'),
     channelRequired: page.getByTestId('upload-channel-required'),
+    /** A signed-in user without a creator tier: the upload page is not found (hidden when off) */
+    notFound: page.getByTestId('not-found-page'),
     signIn: page.getByTestId('upload-sign-in'),
   };
 }
@@ -116,8 +120,8 @@ export async function startUpload(page: Page, filePath: string, titleEn: string)
 }
 
 /**
- * Waits for the whole flow (initiate → TUS → complete → processing polls) to
- * finish. Processing polls for up to ~30s before the page reports success.
+ * Waits for the upload (initiate → TUS → complete) to finish. The page then
+ * shows "Upload complete" while the video processes on the server.
  */
 export async function expectUploadSuccess(page: Page, title?: string, timeout = 120_000) {
   const ui = uploadUi(page);
@@ -171,7 +175,7 @@ export async function deleteVideos(page: Page, videoIds: Iterable<string>, user:
   if (!token) return;
   for (const id of ids) {
     await page.request
-      .delete(`${API_URL}/api/videos/${id}`, {
+      .delete(`${API_URL}/api/videos/${id}/permanent`, {
         headers: { Authorization: `Bearer ${token}`, ...(channelId ? { channelId } : {}) },
         failOnStatusCode: false,
       })
@@ -237,4 +241,18 @@ export async function failTusPatches(page: Page, status = 403, times?: number) {
   };
   await page.route(TUS_URL_PATTERN, handler);
   return () => page.unroute(TUS_URL_PATTERN, handler);
+}
+
+/**
+ * Whether the target has upload playlists (POST/GET /api/playlists/upload-adds).
+ * Before they are deployed, GET /api/playlists/upload-adds is read as a
+ * playlist id (404); once deployed it needs a sign-in (401).
+ */
+export async function uploadPlaylistsDeployed(): Promise<boolean> {
+  try {
+    const res = await fetch(`${API_URL}/api/playlists/upload-adds?videoIds=probe`);
+    return res.status !== 404;
+  } catch {
+    return false;
+  }
 }

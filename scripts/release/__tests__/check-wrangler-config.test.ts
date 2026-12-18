@@ -6,7 +6,7 @@ import { APPS } from '../apps.ts';
 import { runCheck } from '../check-wrangler-config.ts';
 import { checkDeployCommands, scanPackageScripts, scanWorkflow } from '../deploy-commands.ts';
 import { parseJsonc } from '../jsonc.ts';
-import { applyAccepted, checkApp, type AppRule, type WranglerConfig } from '../wrangler-config.ts';
+import { applyAccepted, checkAddresses, checkApp, checkLogPolicy, resolveEnv, type AppRule, type WranglerConfig } from '../wrangler-config.ts';
 
 const ROOT = resolve(import.meta.dirname, '../../..');
 const rule = (app: string) => APPS.find((a) => a.app === app)!;
@@ -18,8 +18,8 @@ describe('repository config', () => {
 		assert.deepEqual(runCheck(ROOT).errors, []);
 	});
 
-	it('covers the seven deployed apps', () => {
-		assert.deepEqual(APPS.map((a) => a.app).sort(), ['admin-api', 'admin-web', 'api-videos', 'processor', 'scheduler', 'web', 'websocket-server']);
+	it('covers the twelve deployed apps', () => {
+		assert.deepEqual(APPS.map((a) => a.app).sort(), ['admin-api', 'admin-web', 'api-videos', 'cost-monitor', 'mcp', 'media', 'processor', 'scheduler', 'short-links', 'status', 'web', 'websocket-server']);
 	});
 
 	it('every app config passes on its own (apart from accepted findings)', () => {
@@ -136,6 +136,27 @@ describe('web production config', () => {
 	});
 });
 
+describe('where a Worker answers', () => {
+	for (const app of APPS) {
+		const { addresses } = app.production;
+		it(`${app.app}: ${addresses}, the same in production, stage and QA`, () => {
+			assert.equal(app.stage?.addresses, addresses);
+			const previews = addresses === 'own-hosts-and-versions';
+			for (const [key, wanted] of [['workers_dev', false], ['preview_urls', previews]] as const) {
+				for (const value of [!wanted, undefined]) {
+					assert.ok(has(checkApp(app, { ...load(app.app), [key]: value } as WranglerConfig), `${app.app} (top level): ${key} must be ${wanted}`), `${key}: ${String(value)}`);
+				}
+			}
+		});
+	}
+
+	it('a QA config that opens an address fails the check', () => {
+		const qa = { name: 'x-qa', workers_dev: true } as WranglerConfig;
+		assert.deepEqual(checkAddresses('x (qa)', resolveEnv(qa, null), 'own-hosts'), ['x (qa): workers_dev must be false', 'x (qa): preview_urls must be false']);
+		assert.deepEqual(checkAddresses('x (qa)', resolveEnv({ ...qa, workers_dev: false, preview_urls: true } as WranglerConfig, null), 'own-hosts-and-versions'), []);
+	});
+});
+
 describe('worker production configs', () => {
 	it('ignore the local `dev` block (127.0.0.1 there is expected)', () => {
 		assert.ok(!has(checkApp(rule('websocket-server'), load('websocket-server')), 'localhost'));
@@ -171,7 +192,7 @@ describe('accepted findings', () => {
 		configPath: 'x',
 		dir: 'apps/demo',
 		deployFlags: 'any',
-		production: { env: null, allowedHosts: [] },
+		production: { env: null, allowedHosts: [], addresses: 'own-hosts' },
 		accepted: [{ match: 'known problem', issue: '#1' }],
 	};
 
@@ -228,5 +249,92 @@ describe('stage', () => {
 		const other = load('processor');
 		(other.env!.stage as typeof stage).queues.consumers[0].queue = 'some-other-queue';
 		assert.ok(has(checkApp(rule('processor'), other), 'queue_consumer'));
+	});
+});
+
+describe('logging policy', () => {
+	const vars = (config: WranglerConfig, env?: string) =>
+		(env ? config.env![env].vars : config.vars) as Record<string, string>;
+	const loadQa = (app: string) => parseJsonc(readFileSync(join(ROOT, rule(app).qaConfigPath!), 'utf8')) as WranglerConfig;
+
+	it('every app sets LOG_LEVEL warn on production, stage and QA', () => {
+		for (const app of APPS) {
+			const config = load(app.app);
+			assert.equal(resolveEnv(config, app.production.env).vars.LOG_LEVEL, 'warn', `${app.app} production`);
+			assert.equal(resolveEnv(config, 'stage').vars.LOG_LEVEL, 'warn', `${app.app} stage`);
+			assert.equal(resolveEnv(loadQa(app.app), null).vars.LOG_LEVEL, 'warn', `${app.app} QA`);
+		}
+	});
+
+	it('fails when production LOG_LEVEL is missing, chatty or invalid', () => {
+		const config = load('api-videos');
+		delete vars(config).LOG_LEVEL;
+		assert.ok(has(checkApp(rule('api-videos'), config), 'top level', 'LOG_LEVEL is not set'));
+		for (const level of ['info', 'debug', 'trace', 'verbose']) {
+			vars(config).LOG_LEVEL = level;
+			assert.ok(has(checkApp(rule('api-videos'), config), 'LOG_LEVEL', 'not allowed in production'), level);
+		}
+		vars(config).LOG_LEVEL = 'error';
+		assert.ok(!has(checkApp(rule('api-videos'), config), 'LOG_LEVEL'));
+	});
+
+	it('fails when stage ships debug', () => {
+		const config = load('web');
+		vars(config, 'stage').LOG_LEVEL = 'debug';
+		assert.ok(has(checkApp(rule('web'), config), 'env.stage', 'not allowed in stage'));
+	});
+
+	it('fails when production samples invocations (that drops error lines too)', () => {
+		const config = load('websocket-server');
+		(config.observability as { logs: { head_sampling_rate: number } }).logs.head_sampling_rate = 0.1;
+		assert.ok(has(checkApp(rule('websocket-server'), config), 'head_sampling_rate must be 1'));
+	});
+
+	it('fails when stage or QA samples invocations or keeps invocation logs', () => {
+		const config = load('web');
+		const stage = (config.env as Record<string, { observability: { logs: { head_sampling_rate: number; invocation_logs?: boolean } } }>).stage;
+		stage.observability.logs.head_sampling_rate = 0.1;
+		assert.ok(has(checkApp(rule('web'), config), 'env.stage', 'head_sampling_rate must be 1'));
+		delete stage.observability.logs.invocation_logs;
+		assert.ok(has(checkApp(rule('web'), config), 'env.stage', 'invocation_logs must be false'));
+		const qa = loadQa('processor');
+		(qa.observability as { logs: { invocation_logs?: boolean } }).logs.invocation_logs = true;
+		assert.ok(has(checkLogPolicy('processor', resolveEnv(qa, null), 'qa'), 'QA config', 'invocation_logs must be false'));
+	});
+
+	it('fails when observability logs are off', () => {
+		const config = load('scheduler');
+		delete config.observability;
+		assert.ok(has(checkApp(rule('scheduler'), config), 'observability logs are off'));
+	});
+
+	it('checks the QA config too', () => {
+		const qa = loadQa('processor');
+		delete vars(qa).LOG_LEVEL;
+		assert.ok(has(checkLogPolicy('processor', resolveEnv(qa, null), 'qa'), 'QA config', 'LOG_LEVEL is not set'));
+	});
+});
+
+describe('PR previews (run 43572945300: backend previews on wrangler.qa.jsonc tried to consume QA queues)', async () => {
+	const { checkPreviewConfig, checkPreviewDeploys } = await import('../preview-config.ts');
+	const deploy = (command: string) => ({ source: 'deploy.yml', line: 1, command, dir: 'apps/api-videos' });
+
+	it('rejects a preview Worker deployed with the QA config', () => {
+		const errors = checkPreviewDeploys([deploy('pnpm wrangler deploy --config wrangler.qa.jsonc --name ${{ steps.preview-name.outputs.name }}')]);
+		assert.equal(errors.length, 1);
+		assert.match(errors[0], /wrangler\.preview\.jsonc/);
+		assert.equal(checkPreviewDeploys([deploy('pnpm wrangler deploy --env development --name al-ummah-processor-pr-12')]).length, 1);
+	});
+
+	it('accepts a preview on its preview config, and QA deploys untouched', () => {
+		assert.deepEqual(checkPreviewDeploys([deploy('pnpm wrangler deploy --config wrangler.preview.jsonc --name al-ummah-web-pr-12')]), []);
+		assert.deepEqual(checkPreviewDeploys([deploy('pnpm wrangler deploy --config wrangler.qa.jsonc')]), []);
+	});
+
+	it('rejects queue consumers or crons in a preview config, at the top level or in an env', () => {
+		assert.deepEqual(checkPreviewConfig('p.jsonc', { name: 'x', queues: { producers: [{ queue: 'q', binding: 'Q' }] }, triggers: { crons: [] } }), []);
+		const errors = checkPreviewConfig('p.jsonc', { queues: { consumers: [{ queue: 'al-ummah-now-errors-qa' }] }, env: { development: { triggers: { crons: ['* * * * *'] } } } });
+		assert.ok(has(errors, 'top level', 'consumes queues'));
+		assert.ok(has(errors, 'env.development', 'no crons'));
 	});
 });

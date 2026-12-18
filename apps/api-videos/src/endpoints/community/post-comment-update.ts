@@ -1,10 +1,14 @@
-import { Str } from 'chanfana';
+import { findPostComment } from './post-comment-helpers';
+import { maySpeakAs } from '../../lib/channelAccess';
+import { patchComment } from '../../lib/community-comments';
+import { Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import Queue, { MessageType } from '../../lib/queue';
 import type { PostComment } from '@al-ummah/shared-types';
 import { scanInBackground } from '../../lib/moderation-scan';
+import { executionCtxOf, indexPostComment } from '../../lib/channelComments';
 
 const updateCommentRequestSchema = z.object({
   content: z
@@ -25,7 +29,7 @@ const updateCommentSchema = {
       commentId: Str({ description: 'Comment ID' }),
     }),
     headers: z.object({
-      channelId: z.string().optional().describe('Actor channel ID'),
+      channelId: z.string().optional().nullable().describe('Actor channel ID; none: the comment author edits their own comment'),
     }),
     body: {
       content: {
@@ -80,7 +84,8 @@ export class UpdatePostComment extends AuthenticatedRoute {
 
     const { channelId: postChannelId, postId, commentId } = c.req.param();
     const data: any = await this.getValidatedData<z.infer<typeof updateCommentRequestSchema>>();
-    const userChannelId = data.headers?.channelId;
+    // A missing header reaches the schema as null
+    const userChannelId = data.headers?.channelId ?? undefined;
 
     if (!data.body) {
       return c.json({ success: false, error: 'Request body is required' }, 400);
@@ -90,7 +95,7 @@ export class UpdatePostComment extends AuthenticatedRoute {
     const bucket = c.env.community_posts;
 
     // 1. Find comment (check both top-level and replies)
-    const { comment, commentKey } = await this.findComment(bucket, postId, commentId);
+    const { comment, commentKey } = await findPostComment(bucket, postId, commentId);
 
     if (!comment) {
       return c.json(
@@ -102,8 +107,8 @@ export class UpdatePostComment extends AuthenticatedRoute {
       );
     }
 
-    // 2. Check authorization (only comment author can update)
-    if (comment.userId !== userId) {
+    // 2. Check authorization (only the comment author can update, while they may still speak as the channel it shows)
+    if (comment.userId !== userId || !(await maySpeakAs(c.env as never, comment.channelId, userId))) {
       return c.json(
         {
           success: false,
@@ -125,11 +130,27 @@ export class UpdatePostComment extends AuthenticatedRoute {
     }
 
     // 4. Update comment
-    comment.content = requestBody.content;
-    comment.isEdited = true;
-    comment.updatedAt = new Date().toISOString();
+    // On the fresh comment with a conditional write (SCALABILITY-AUDIT AV-11):
+    // likes, replies or a heart that land meanwhile are kept, and a comment
+    // deleted meanwhile is not edited
+    const { data: saved, rejected } = await patchComment<'deleted'>(bucket, commentKey, (fresh) => {
+      // A comment the channel removed is treated as deleted for its author too
+      if (fresh.deletedAt || fresh.removedBy === 'channel') return { reject: 'deleted' };
+      fresh.content = requestBody.content;
+      fresh.isEdited = true;
+      fresh.updatedAt = new Date().toISOString();
+      return true;
+    });
+    if (!saved) {
+      return c.json({ success: false, error: 'Comment not found' }, 404);
+    }
+    if (rejected) {
+      return c.json({ success: false, error: 'Cannot update deleted comment' }, 400);
+    }
+    Object.assign(comment, saved);
 
-    await bucket.put(commentKey, JSON.stringify(comment));
+    // Studio's comment list (has-link filter; lib/channelComments)
+    await indexPostComment(c.env as never, executionCtxOf(c as never), postId, postChannelId, saved);
 
     // 5. Send queue event
     const queue = new Queue(c.env.queue);
@@ -150,34 +171,5 @@ export class UpdatePostComment extends AuthenticatedRoute {
       success: true,
       comment,
     });
-  }
-
-  private async findComment(
-    bucket: R2Bucket,
-    postId: string,
-    commentId: string
-  ): Promise<{ comment: PostComment | null; commentKey: string }> {
-    // Try top-level first
-    let commentKey = `comments/${postId}/top-level/${commentId}.json`;
-    let commentObj = await bucket.get(commentKey);
-
-    if (commentObj) {
-      const comment: PostComment = await commentObj.json();
-      return { comment, commentKey };
-    }
-
-    // Search in replies
-    const repliesList = await bucket.list({ prefix: `comments/${postId}/replies/` });
-    for (const object of repliesList.objects) {
-      if (object.key.endsWith(`/${commentId}.json`)) {
-        commentObj = await bucket.get(object.key);
-        if (commentObj) {
-          const comment: PostComment = await commentObj.json();
-          return { comment, commentKey: object.key };
-        }
-      }
-    }
-
-    return { comment: null, commentKey: '' };
   }
 }

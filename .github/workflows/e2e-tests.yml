@@ -1,19 +1,16 @@
 name: E2E Tests
 
-# Legacy multi-browser suite against QA. Every run is real traffic on the QA
-# workers (and Workers Logs lines), and a full matrix run takes ~1h40m, so:
-#   - pull requests run the chromium project only (the release suite in
-#     release-e2e.yml also runs on every PR into main);
-#   - the full matrix (firefox, webkit, mobile, a11y, visual, Lighthouse) runs
-#     nightly, after a Release run, and on demand (workflow_dispatch).
+# Legacy multi-browser suite against QA: once after each numbered release and by hand. Owner
+# (2026-11-13): tests run against QA only on numbered releases, never on PRs, pushes to main or a
+# schedule (QA's D1 read volume). workflow_run starts it when a release tag's Release run ends; it
+# is its own run, so a red here never turns the release red, and nothing gates on it.
+# Only the web specs still placed on QA run here: playwright.config.ts leaves out every spec moved to
+# the local stack (e2e/test-utils/local-web-specs.ts, run by Local E2E on every PR, every push to
+# main, nightly and in every release), so this run shrinks as each batch moves. Owner (2026-11-12):
+# no spec may stop running. Nothing gates on this workflow (no PR check, not in a release): a red
+# night is a report to act on. 07-performance (@load) runs in the chromium job's non-blocking load
+# step, permanently. workflow_dispatch also serves update_snapshots (the visual baselines PR).
 on:
-  pull_request:
-    branches: [main, 'integrate/**']
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-  schedule:
-    - cron: '30 2 * * *'
   workflow_run:
     workflows: [Release]
     types: [completed]
@@ -27,7 +24,15 @@ on:
 permissions:
   contents: read
   packages: read
+  pull-requests: read  # the superseded check reads the PR's current head
   checks: write  # EnricoMi/publish-unit-test-result-action creates the JUnit check runs
+
+# A newer push to a PR cancels that PR's older run (its accounts are its own and
+# its teardown still runs); runs of different PRs, and of main, never cancel or
+# replace each other.
+concurrency:
+  group: e2e-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   OPENAUTH_URL: https://auth.qa.alummahnow.net
@@ -36,111 +41,54 @@ env:
   OPENAUTH_CLIENT_ID: e0de3c30-0304-4ac4-86d6-1e185dec0439
 
 jobs:
-  # Centralized auth setup - runs once, shares auth state with all test jobs
-  auth-setup:
-    name: Auth Setup
-    # Only the a11y/visual jobs use the shared auth state
-    if: ${{ github.event_name != 'pull_request' }}
-    runs-on: ubuntu-24.04  # Playwright 1.56 has no browser builds for ubuntu-latest (26.04)
-    timeout-minutes: 10
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@eae0cfeb286e66ffb5155f1a79b90583a127a68b # v2
-        with:
-          version: 9.15.4
-
-      - name: Get pnpm store directory
-        id: pnpm-cache
-        shell: bash
-        run: |
-          echo "STORE_PATH=$(pnpm store path)" >> $GITHUB_OUTPUT
-
-      - name: Setup pnpm cache
-        uses: actions/cache@v4
-        with:
-          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
-          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-pnpm-store-
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build shared packages
-        run: |
-          pnpm --filter @al-ummah/shared-types build
-          pnpm --filter @al-ummah/logger build
-
-      - name: Install Playwright (chromium only for auth)
-        working-directory: apps/web
-        run: pnpm exec playwright install --with-deps chromium
-
-      - name: Create auth directory
-        working-directory: apps/web
-        run: mkdir -p e2e/.auth
-
-      - name: Run auth setup
-        working-directory: apps/web
-        run: npx tsx e2e/run-auth-setup.ts
-        env:
-          # New users are code-sink addresses (@e2e.alummahnow.net); see #185
-          E2E_CODE_SINK_SECRET: ${{ secrets.E2E_CODE_SINK_SECRET_QA }}
-
-      - name: List auth files
-        run: ls -la apps/web/e2e/.auth/
-
-      - name: Upload auth state
-        uses: actions/upload-artifact@v4
-        with:
-          name: auth-state
-          path: apps/web/e2e/.auth/
-          retention-days: 1
-          if-no-files-found: error
-          include-hidden-files: true
-
-  # Every UI spec on every browser/device project. One job per project, each
-  # with its own pinned QA users (E2E_USERS_TIMESTAMP): the specs mutate their
-  # users' channels, subscriptions and videos, so jobs running in parallel must
-  # never share accounts. Users are registered on first use and reused after.
+  # Every UI spec on every browser/device project. Each job registers its own
+  # accounts (e2e+<run>-<attempt>-web-<project>-<role>@e2e.alummahnow.net,
+  # apps/web/e2e/test-utils/run-users.ts) and deletes them when it ends (the
+  # always() teardown steps below), so jobs of this run, other PRs' runs and
+  # nightly runs never share users and need no queue. There is no job-level
+  # concurrency group: GitHub kept only one pending job per group, so every
+  # newly queued PR run cancelled the one waiting before it.
   #
-  # The pinned users are global, not per run, so runs from different PRs or
-  # branches would share them too (one run's temp channels and setting changes
-  # then broke the other's specs). The job-level concurrency group queues a
-  # project's job until the previous run's job on the same users has finished.
-  # GitHub keeps one pending job per group: a newer queued run replaces an
-  # older one that has not started yet. A running job is never cancelled, as
-  # that would stop specs halfway through changing (and restoring) shared data.
+  # The few specs that touch state no run owns (seed-video likes and comments,
+  # the global site theme: playwright.config.ts SHARED_STATE_SPECS) run once per
+  # run, in the chromium job, under the cross-run qa-global lock
+  # (scripts/ci/qa-lock.ts), which waits its turn instead of replacing anyone.
   e2e:
     name: E2E - ${{ matrix.project }}
+    # Only after a release tag's Release run (not a by-hand stage-only Release on main), or by hand.
+    # A snapshot update (workflow_dispatch update_snapshots) runs only the update job below
+    if: ${{ (github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'push' && startsWith(github.event.workflow_run.head_branch, 'v') && github.event.workflow_run.conclusion != 'cancelled')) && !inputs.update_snapshots }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 110
-    concurrency:
-      group: e2e-qa-users-${{ matrix.users }}
-      cancel-in-progress: false
+    # specs (100) + shared-state (up to 85 waiting + 40) + teardown (15); the
+    # teardown steps must always get their turn
+    timeout-minutes: 250
+    permissions:
+      contents: write  # only the qa-lock steps get the token (a git ref is the lock)
+      actions: read  # qa-lock: is the lock's holder run still going?
+      packages: read
+      pull-requests: read
+      checks: write
 
     # Pull requests: chromium only. Everything else: the full matrix.
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"project":"chromium","users":"1795000000001"}]' || '[{"project":"chromium","users":"1795000000001"},{"project":"firefox","users":"1795000000002"},{"project":"webkit","users":"1795000000003"},{"project":"Mobile Chrome","users":"1795000000004"},{"project":"Mobile Safari","users":"1795000000005"}]') }}
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"project":"chromium","slug":"chromium"}]' || '[{"project":"chromium","slug":"chromium"},{"project":"firefox","slug":"firefox"},{"project":"webkit","slug":"webkit"},{"project":"Mobile Chrome","slug":"mobile-chrome"},{"project":"Mobile Safari","slug":"mobile-safari"}]') }}
+
+    env:
+      # Run mode: this job's own accounts (auth.setup.ts, run-users.ts)
+      E2E_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+      E2E_PROJECT: ${{ matrix.slug }}
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          # The job token can write refs (the lock): keep it out of .git/config
+          persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
 
@@ -149,6 +97,11 @@ jobs:
         with:
           version: 9.15.4
 
+      # Every account this job generates is listed here before it is registered,
+      # so the teardown deletes it even when the job is cancelled half-way
+      - name: Run accounts file
+        run: echo "E2E_RUN_USERS_FILE=$RUNNER_TEMP/run-users.txt" >> "$GITHUB_ENV"
+
       - name: Get pnpm store directory
         id: pnpm-cache
         shell: bash
@@ -156,7 +109,7 @@ jobs:
           echo "STORE_PATH=$(pnpm store path)" >> $GITHUB_OUTPUT
 
       - name: Setup pnpm cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
           key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
@@ -172,36 +125,184 @@ jobs:
         run: |
           pnpm --filter @al-ummah/shared-types build
           pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/theme-packages build
 
       - name: Install Playwright browsers
-        working-directory: apps/web
         # chromium is always needed (auth setup fallback); webkit serves Mobile Safari
-        run: |
-          case "${{ matrix.project }}" in
-            firefox) B=firefox ;;
-            webkit|'Mobile Safari') B=webkit ;;
-            *) B= ;;
-          esac
-          pnpm exec playwright install --with-deps chromium $B
+        uses: ./.github/actions/playwright-install
+        with:
+          working-directory: apps/web
+          browsers: ${{ matrix.project == 'firefox' && 'chromium firefox' || ((matrix.project == 'webkit' || matrix.project == 'Mobile Safari') && 'chromium webkit' || 'chromium') }}
 
       - name: Record E2E start
         id: e2e-start
         run: echo "at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
+      # The PR-level concurrency group cancels a run once a newer push starts
+      # one; this catches a run that started just before that push. Skip the
+      # specs: the newer push's run tests the PR (and its uploads would only add
+      # Bunny encodes to the library QA and stage share).
+      - name: Superseded?
+        id: superseded
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          head=$(gh api "repos/${{ github.repository }}/pulls/$PR" --jq .head.sha || echo "")
+          if [ -n "$head" ] && [ "$head" != "$RUN_SHA" ]; then
+            echo "::notice::PR #$PR moved on to ${head:0:8}; this run (${RUN_SHA:0:8}) skips its specs"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Uploads this job sends to QA (Bunny encodes in the library QA and stage
+      # share): the pinned users' upload counters before and after the specs.
+      - name: Upload budget (before)
+        id: uploads-before
+        if: steps.superseded.outputs.skip != 'true'
+        continue-on-error: true
+        run: node --experimental-strip-types --no-warnings scripts/release/upload-budget.ts --env qa --emails "e2e+${{ github.run_id }}-${{ github.run_attempt }}-web-${{ matrix.slug }}-%@e2e.alummahnow.net" --snapshot "$RUNNER_TEMP/uploads-before.json"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
       - name: Run E2E specs
+        if: steps.superseded.outputs.skip != 'true'
         working-directory: apps/web
-        run: pnpm exec playwright test --project="${{ matrix.project }}"
+        # Most specs have moved to the local stack: a project with none left passes instead of
+        # failing with "No tests found" (it is not a test failure)
+        run: pnpm exec playwright test --project="${{ matrix.project }}" --pass-with-no-tests
         env:
           CI: true
-          E2E_USERS_TIMESTAMP: ${{ matrix.users }}
+          # Pull requests: the upload transport/UI specs are covered by the release
+          # suite on every PR; they run nightly and after every Release, in chromium
+          # only (playwright.config.ts UPLOAD_SPECS)
+          E2E_SKIP_UPLOAD_SPECS: ${{ github.event_name == 'pull_request' && '1' || '' }}
           E2E_GLOBAL_TIMEOUT_MINUTES: '100'
           E2E_MAX_FAILURES: '40'
           E2E_CODE_SINK_SECRET: ${{ secrets.E2E_CODE_SINK_SECRET_QA }}
+          E2E_USER_PASSWORD: ${{ secrets.E2E_USER_PASSWORD }}
+          # auth.setup has a promoted QA admin give the channel-owning users the Creator tier
+          TEST_PROMOTE_SECRET: ${{ secrets.TEST_PROMOTE_SECRET_QA }}
+
+      # The global-state specs (SHARED_STATE_SPECS), once per run, one run at a
+      # time across the repository: the qa-global lock waits for its turn (it is
+      # never replaced or cancelled by another run). Same users, no new setup.
+      - name: Acquire the qa-global lock
+        id: lock
+        if: steps.superseded.outputs.skip != 'true' && matrix.project == 'chromium' && !cancelled()
+        timeout-minutes: 90
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node --experimental-strip-types --no-warnings scripts/ci/qa-lock.ts acquire qa-global --ttl-min 45 --max-wait-min 85
+
+      - name: Run shared-state specs
+        if: steps.lock.outputs.holder != '' && !cancelled()
+        working-directory: apps/web
+        timeout-minutes: 40
+        run: pnpm exec playwright test --project=shared-state --pass-with-no-tests
+        env:
+          CI: true
+          SKIP_AUTH_SETUP: 'true'
+          E2E_OUTPUT_SUFFIX: shared-state
+          E2E_GLOBAL_TIMEOUT_MINUTES: '35'
+          E2E_MAX_FAILURES: '20'
+          E2E_CODE_SINK_SECRET: ${{ secrets.E2E_CODE_SINK_SECRET_QA }}
+          E2E_USER_PASSWORD: ${{ secrets.E2E_USER_PASSWORD }}
+          TEST_PROMOTE_SECRET: ${{ secrets.TEST_PROMOTE_SECRET_QA }}
+
+      - name: Release the qa-global lock
+        if: always() && steps.lock.outputs.holder != ''
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node --experimental-strip-types --no-warnings scripts/ci/qa-lock.ts release qa-global --holder "${{ steps.lock.outputs.holder }}"
+
+      # Load / performance / timing specs (tag @load, e.g. 07-performance): reported in the job
+      # summary, never gating (owner rule 2026-11-12). Chromium only, not on PRs: nightly, after a
+      # Release and by hand.
+      - name: Load and timing specs (non-blocking)
+        if: matrix.project == 'chromium' && github.event_name != 'pull_request' && steps.superseded.outputs.skip != 'true' && !cancelled()
+        continue-on-error: true
+        working-directory: apps/web
+        timeout-minutes: 20
+        env:
+          CI: true
+          SKIP_AUTH_SETUP: 'true'
+          E2E_LOAD: only
+          E2E_OUTPUT_SUFFIX: load
+          E2E_GLOBAL_TIMEOUT_MINUTES: '15'
+          E2E_CODE_SINK_SECRET: ${{ secrets.E2E_CODE_SINK_SECRET_QA }}
+          E2E_USER_PASSWORD: ${{ secrets.E2E_USER_PASSWORD }}
+          TEST_PROMOTE_SECRET: ${{ secrets.TEST_PROMOTE_SECRET_QA }}
+        run: |
+          set +e
+          pnpm exec playwright test --project=chromium --reporter=line > "$RUNNER_TEMP/load.txt" 2>&1
+          code=$?
+          tail -60 "$RUNNER_TEMP/load.txt"
+          {
+            echo "### Load and timing specs (non-blocking)"
+            if [ "$code" = 0 ]; then echo "All @load specs passed."; else echo "Some @load specs failed (exit $code). They are reported here and do not gate this run."; fi
+            echo '```'
+            grep -E "^ +[0-9]+ (passed|failed|flaky|skipped)|^ +[0-9]+\) \[" "$RUNNER_TEMP/load.txt" | head -40
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+
+      # Teardown, pass, fail or cancelled: everything the run accounts own goes
+      # (videos with their Bunny media, then the GDPR erase of profile, channels,
+      # playlists, history...), then the accounts themselves (auth soft delete +
+      # immediate purge, QA-only route). Anything left by a killed runner is
+      # removed by e2e-run-users-sweep.yml after 24 hours.
+      - name: Erase the run accounts' content
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          if [ ! -s "$E2E_RUN_USERS_FILE" ]; then echo "No run accounts were generated"; exit 0; fi
+          pnpm exec tsx apps/web/e2e/cleanup-test-content.ts --run-users
+        env:
+          E2E_CODE_SINK_SECRET: ${{ secrets.E2E_CODE_SINK_SECRET_QA }}
+          E2E_USER_PASSWORD: ${{ secrets.E2E_USER_PASSWORD }}
+
+      # The step's timeout grows with the job's accounts (deleted 4 at a time, #1073)
+      - name: Size the account deletion
+        id: teardown-size
+        if: always()
+        continue-on-error: true
+        run: |
+          m=$(node --experimental-strip-types --no-warnings scripts/e2e/teardown-run-users.ts --auth-url "$OPENAUTH_URL" --file "$E2E_RUN_USERS_FILE" --step-minutes 2>/dev/null) || m=15
+          case "$m" in ''|*[!0-9]*) m=15 ;; esac
+          echo "minutes=$m" >> "$GITHUB_OUTPUT"
+
+      - name: Delete the run accounts
+        if: always()
+        continue-on-error: true
+        timeout-minutes: ${{ fromJSON(steps.teardown-size.outputs.minutes || '15') }}
+        run: >-
+          node --experimental-strip-types --no-warnings scripts/e2e/teardown-run-users.ts
+          --auth-url "$OPENAUTH_URL" --file "$E2E_RUN_USERS_FILE"
+        env:
+          E2E_CODE_SINK_SECRET: ${{ secrets.E2E_CODE_SINK_SECRET_QA }}
+          TEST_PROMOTE_SECRET: ${{ secrets.TEST_PROMOTE_SECRET_QA }}
+
+      # Budget: a PR run sends ~9 uploads with bytes (+ record-only disposables);
+      # chromium in the full matrix adds the upload specs. Over it: a warning.
+      - name: Upload budget (QA)
+        if: always() && steps.uploads-before.outcome == 'success'
+        continue-on-error: true
+        run: >-
+          node --experimental-strip-types --no-warnings scripts/release/upload-budget.ts --env qa
+          --emails "e2e+${{ github.run_id }}-${{ github.run_attempt }}-web-${{ matrix.slug }}-%@e2e.alummahnow.net" --baseline "$RUNNER_TEMP/uploads-before.json"
+          --label "${{ matrix.project }}" --max ${{ github.event_name != 'pull_request' && matrix.project == 'chromium' && '90' || '45' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       # QA videos-queue writes/min and DLQ writes during this run (all QA traffic in
       # the window, not only this job). Informational for now: it does not fail the job.
       - name: Queue budget (QA)
-        if: always() && steps.e2e-start.outputs.at
+        if: always() && steps.e2e-start.outputs.at && steps.superseded.outputs.skip != 'true'
         continue-on-error: true
         run: node --experimental-strip-types --no-warnings scripts/release/queue-budget.ts --env qa --since "${{ steps.e2e-start.outputs.at }}"
         env:
@@ -214,38 +315,71 @@ jobs:
         shell: bash
         run: echo "name=$(echo '${{ matrix.project }}' | tr ' ' '-')" >> $GITHUB_OUTPUT
 
+      # Artifacts of this public repo are downloadable by anyone signed in to
+      # GitHub: drop any output that holds a secret or a storage state, then fail.
+      - name: Scan test output for secrets
+        if: always()
+        env:
+          E2E_CODE_SINK_SECRET: ${{ secrets.E2E_CODE_SINK_SECRET_QA }}
+          E2E_USER_PASSWORD: ${{ secrets.E2E_USER_PASSWORD }}
+          # auth.setup has a promoted QA admin give the channel-owning users the Creator tier
+          TEST_PROMOTE_SECRET: ${{ secrets.TEST_PROMOTE_SECRET_QA }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: >-
+          python3 scripts/ci/scan-artifacts-for-secrets.py
+          --env E2E_CODE_SINK_SECRET --env E2E_USER_PASSWORD --env TEST_PROMOTE_SECRET --env CLOUDFLARE_API_TOKEN
+          --remove apps/web/playwright-report apps/web/test-results apps/web/playwright-report-shared-state apps/web/test-results-shared-state
+
       - name: Upload HTML report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report-${{ steps.art.outputs.name }}
-          path: apps/web/playwright-report/
-          retention-days: 30
+          path: |
+            apps/web/playwright-report/
+            apps/web/playwright-report-shared-state/
+          retention-days: 7
 
       - name: Upload traces, screenshots and videos
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: test-results-${{ steps.art.outputs.name }}
-          path: apps/web/test-results/
-          retention-days: 14
+          path: |
+            apps/web/test-results/
+            apps/web/test-results-shared-state/
+          retention-days: 7
 
       - name: Publish JUnit results
         if: always()
         uses: EnricoMi/publish-unit-test-result-action@da5b7be67623cd59bbbd1a0ce4f022050a55605f # v2
         with:
-          files: apps/web/test-results/junit.xml
+          files: |
+            apps/web/test-results/junit.xml
+            apps/web/test-results-shared-state/junit.xml
           check_name: E2E Results (${{ matrix.project }})
           comment_mode: off
 
   # axe-core WCAG 2.1 AA on every page, en/ar x light/dark (project "a11y")
   # and visual snapshots of key pages (project "visual").
+  # Each job registers its own users in Playwright's global setup: storage
+  # state (live QA session cookies) is never passed between jobs as an
+  # artifact, since anyone signed in to GitHub can download artifacts here.
+  #
+  # Both read the global site theme, so the whole project runs under the
+  # qa-global lock (nightly / after a Release only, never on pull requests).
   dedicated:
     name: E2E - ${{ matrix.project }}
-    needs: auth-setup
-    if: ${{ github.event_name != 'pull_request' && !inputs.update_snapshots }}
+    if: ${{ (github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'push' && startsWith(github.event.workflow_run.head_branch, 'v') && github.event.workflow_run.conclusion != 'cancelled')) && !inputs.update_snapshots }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 160
+    permissions:
+      contents: write  # only the qa-lock steps get the token
+      actions: read
+      packages: read
+    env:
+      E2E_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+      E2E_PROJECT: ${{ matrix.project }}
 
     strategy:
       fail-fast: false
@@ -255,16 +389,22 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          persist-credentials: false
+
+      - name: Run accounts file
+        run: echo "E2E_RUN_USERS_FILE=$RUNNER_TEMP/run-users.txt" >> "$GITHUB_ENV"
 
       - name: Setup pnpm
         uses: pnpm/action-setup@eae0cfeb286e66ffb5155f1a79b90583a127a68b # v2
         with:
           version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'pnpm'
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -275,24 +415,82 @@ jobs:
         run: |
           pnpm --filter @al-ummah/shared-types build
           pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/theme-packages build
 
       - name: Install Playwright browsers
-        working-directory: apps/web
-        run: pnpm exec playwright install --with-deps chromium
-
-      - name: Download auth state
-        uses: actions/download-artifact@v4
+        uses: ./.github/actions/playwright-install
         with:
-          name: auth-state
-          path: apps/web/e2e/.auth/
+          working-directory: apps/web
+          browsers: chromium
+
+      - name: Acquire the qa-global lock
+        id: lock
+        timeout-minutes: 90
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node --experimental-strip-types --no-warnings scripts/ci/qa-lock.ts acquire qa-global --ttl-min 50 --max-wait-min 85
 
       - name: Run ${{ matrix.project }} project
+        timeout-minutes: 45
         working-directory: apps/web
-        run: pnpm exec playwright test --project=${{ matrix.project }}
+        run: pnpm exec playwright test --project=${{ matrix.project }} --pass-with-no-tests
         env:
           CI: true
-          SKIP_AUTH_SETUP: 'true'
           E2E_MAX_FAILURES: '0'
+          E2E_CODE_SINK_SECRET: ${{ secrets.E2E_CODE_SINK_SECRET_QA }}
+          E2E_USER_PASSWORD: ${{ secrets.E2E_USER_PASSWORD }}
+          # auth.setup has a promoted QA admin give the channel-owning users the Creator tier
+          TEST_PROMOTE_SECRET: ${{ secrets.TEST_PROMOTE_SECRET_QA }}
+
+      - name: Release the qa-global lock
+        if: always() && steps.lock.outputs.holder != ''
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node --experimental-strip-types --no-warnings scripts/ci/qa-lock.ts release qa-global --holder "${{ steps.lock.outputs.holder }}"
+
+      - name: Erase the run accounts' content
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          if [ ! -s "$E2E_RUN_USERS_FILE" ]; then echo "No run accounts were generated"; exit 0; fi
+          pnpm exec tsx apps/web/e2e/cleanup-test-content.ts --run-users
+        env:
+          E2E_CODE_SINK_SECRET: ${{ secrets.E2E_CODE_SINK_SECRET_QA }}
+          E2E_USER_PASSWORD: ${{ secrets.E2E_USER_PASSWORD }}
+
+      # The step's timeout grows with the job's accounts (deleted 4 at a time, #1073)
+      - name: Size the account deletion
+        id: teardown-size
+        if: always()
+        continue-on-error: true
+        run: |
+          m=$(node --experimental-strip-types --no-warnings scripts/e2e/teardown-run-users.ts --auth-url "$OPENAUTH_URL" --file "$E2E_RUN_USERS_FILE" --step-minutes 2>/dev/null) || m=15
+          case "$m" in ''|*[!0-9]*) m=15 ;; esac
+          echo "minutes=$m" >> "$GITHUB_OUTPUT"
+
+      - name: Delete the run accounts
+        if: always()
+        continue-on-error: true
+        timeout-minutes: ${{ fromJSON(steps.teardown-size.outputs.minutes || '15') }}
+        run: >-
+          node --experimental-strip-types --no-warnings scripts/e2e/teardown-run-users.ts
+          --auth-url "$OPENAUTH_URL" --file "$E2E_RUN_USERS_FILE"
+        env:
+          E2E_CODE_SINK_SECRET: ${{ secrets.E2E_CODE_SINK_SECRET_QA }}
+          TEST_PROMOTE_SECRET: ${{ secrets.TEST_PROMOTE_SECRET_QA }}
+
+      - name: Scan test output for secrets
+        if: always()
+        env:
+          E2E_CODE_SINK_SECRET: ${{ secrets.E2E_CODE_SINK_SECRET_QA }}
+          E2E_USER_PASSWORD: ${{ secrets.E2E_USER_PASSWORD }}
+          # auth.setup has a promoted QA admin give the channel-owning users the Creator tier
+          TEST_PROMOTE_SECRET: ${{ secrets.TEST_PROMOTE_SECRET_QA }}
+        run: >-
+          python3 scripts/ci/scan-artifacts-for-secrets.py
+          --env E2E_CODE_SINK_SECRET --env E2E_USER_PASSWORD --env TEST_PROMOTE_SECRET
+          --remove apps/web/playwright-report apps/web/test-results
 
       - name: Upload report
         if: always()
@@ -302,18 +500,18 @@ jobs:
           path: |
             apps/web/playwright-report/
             apps/web/test-results/
-          retention-days: 30
+          retention-days: 7
 
   # workflow_dispatch with update_snapshots=true: regenerate the Linux
   # baselines in e2e/visual/__screenshots__ and commit them to the branch.
   update-visual-snapshots:
     name: Update visual snapshots
-    needs: auth-setup
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.update_snapshots }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: write
+      pull-requests: write
       packages: read
 
     steps:
@@ -322,15 +520,16 @@ jobs:
         with:
           ref: ${{ github.ref }}
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
       - name: Setup pnpm
         uses: pnpm/action-setup@eae0cfeb286e66ffb5155f1a79b90583a127a68b # v2
         with:
           version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'pnpm'
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -341,34 +540,57 @@ jobs:
         run: |
           pnpm --filter @al-ummah/shared-types build
           pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/theme-packages build
 
       - name: Install Playwright browsers
-        working-directory: apps/web
-        run: pnpm exec playwright install --with-deps chromium
-
-      - name: Download auth state
-        uses: actions/download-artifact@v4
+        uses: ./.github/actions/playwright-install
         with:
-          name: auth-state
-          path: apps/web/e2e/.auth/
+          working-directory: apps/web
+          browsers: chromium
 
       - name: Regenerate snapshots
         working-directory: apps/web
         run: pnpm exec playwright test --project=visual --update-snapshots=all
         env:
           CI: true
-          SKIP_AUTH_SETUP: 'true'
           E2E_MAX_FAILURES: '0'
+          E2E_CODE_SINK_SECRET: ${{ secrets.E2E_CODE_SINK_SECRET_QA }}
+          E2E_USER_PASSWORD: ${{ secrets.E2E_USER_PASSWORD }}
+          # auth.setup has a promoted QA admin give the channel-owning users the Creator tier
+          TEST_PROMOTE_SECRET: ${{ secrets.TEST_PROMOTE_SECRET_QA }}
 
+      # The new baselines are always kept as an artifact as well
+      - name: Upload the snapshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-snapshots-${{ github.run_id }}
+          path: apps/web/e2e/visual/__screenshots__
+          retention-days: 7
+
+      # main's ruleset refuses direct pushes: from main the snapshots go to a new branch and a PR
+      # (labelled skip-qa-e2e, merged like any other); from any other branch they are committed to it
       - name: Commit snapshots
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add apps/web/e2e/visual/__screenshots__
           if git diff --cached --quiet; then
             echo "Snapshots unchanged"
+            exit 0
+          fi
+          git commit -m "test(e2e): update visual snapshots (Linux)"
+          if [ "${GITHUB_REF_NAME}" = "main" ]; then
+            branch="visual-snapshots/${GITHUB_RUN_ID}"
+            git push origin "HEAD:refs/heads/${branch}"
+            gh pr create --head "${branch}" --base main --label skip-qa-e2e \
+              --title "test(e2e): update visual snapshots (Linux, run ${GITHUB_RUN_ID})" \
+              --body "Visual baselines retaken by e2e-tests.yml (update_snapshots) in run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}. Review the images, then merge." \
+              || echo "::warning::Could not open the PR (repository setting 'Allow GitHub Actions to create pull requests'?); the branch ${branch} is pushed: open the PR by hand"
+            echo "### Visual snapshots: branch \`${branch}\`" >> "$GITHUB_STEP_SUMMARY"
           else
-            git commit -m "test(e2e): update visual snapshots (Linux)"
             git pull --rebase origin "${GITHUB_REF_NAME}"
             git push
           fi
@@ -377,7 +599,7 @@ jobs:
   # Non-blocking for now: assertions are warnings and the job may fail.
   lighthouse:
     name: Lighthouse (QA)
-    if: ${{ github.event_name != 'pull_request' }}
+    if: ${{ (github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'push' && startsWith(github.event.workflow_run.head_branch, 'v') && github.event.workflow_run.conclusion != 'cancelled')) && !inputs.update_snapshots }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     continue-on-error: true
@@ -387,15 +609,22 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
 
       - name: Resolve QA seed URLs
         shell: bash
         run: |
-          VIDEO=$(curl -fsS "$API_URL/api/videos?limit=100" | jq -r '[.data[] | select(.title | startswith("QA Lecture"))][0].id // empty')
-          CHANNEL=$(curl -fsS "$API_URL/api/channels?limit=200" | jq -r '[.data[] | select(.name | startswith("Al Ummah Now QA"))][0].id // empty')
+          # The channel comes from the seed video: QA holds hundreds of E2E channels, and the seed
+          # channel fell off the first page of /api/channels (Lighthouse then audited /en/channels/)
+          SEED=$(curl -fsS "$API_URL/api/videos?limit=100" | jq -c '[.data[] | select(.title | (startswith("QA Video ") or startswith("QA Lecture ")))][0] // {}')
+          VIDEO=$(echo "$SEED" | jq -r '.id // empty')
+          CHANNEL=$(echo "$SEED" | jq -r '.channelId // empty')
+          if [ -z "$VIDEO" ] || [ -z "$CHANNEL" ]; then
+            echo "::error::QA seed video or its channel not found (video='$VIDEO' channel='$CHANNEL')"
+            exit 1
+          fi
           echo "LHCI_WATCH_PATH=/en/video/${VIDEO}" >> $GITHUB_ENV
           echo "LHCI_CHANNEL_PATH=/en/channels/${CHANNEL}" >> $GITHUB_ENV
           echo "watch=$VIDEO channel=$CHANNEL"
@@ -406,11 +635,15 @@ jobs:
         env:
           LHCI_BASE_URL: ${{ env.WEB_APP_URL }}
 
+      - name: Scan Lighthouse reports for secrets
+        if: always()
+        run: python3 scripts/ci/scan-artifacts-for-secrets.py --remove apps/web/.lighthouseci
+
       - name: Upload Lighthouse reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: lighthouse-reports
           path: apps/web/.lighthouseci/
-          retention-days: 30
+          retention-days: 7
           include-hidden-files: true

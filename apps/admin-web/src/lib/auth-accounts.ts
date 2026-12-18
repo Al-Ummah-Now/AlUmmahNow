@@ -4,7 +4,7 @@
  * The auth server keeps every account signed in to this browser in its own
  * host-only `__session` cookie, which this app's server never sees. The page
  * asks the auth server directly with a credentialed fetch:
- *   GET    {AUTH}/session/accounts            -> { accounts: [...] } | 401
+ *   GET    {AUTH}/session/accounts            -> { accounts: [...] } ([] when signed out; older auth: 401)
  *   POST   {AUTH}/session/switch {userId}     -> changes the active account
  *   DELETE {AUTH}/session/accounts/:userId    -> signs one account out
  * Every app's next silent /authorize then signs in the active account.
@@ -72,16 +72,31 @@ export async function switchAuthAccount(issuer: string, userId: string, fetchImp
   }
 }
 
-export async function removeAuthAccount(issuer: string, userId: string, fetchImpl: typeof fetch = fetch): Promise<boolean> {
+export type RemoveAuthAccountOutcome = 'ok' | 'maintenance' | 'error';
+
+export function isMaintenanceResponse(res: Response): boolean {
+  return res.status === 503 && res.headers.get('x-error-expected') === 'maintenance';
+}
+
+export async function removeAuthAccountOutcome(
+  issuer: string,
+  userId: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<RemoveAuthAccountOutcome> {
   try {
     const res = await fetchImpl(authUrl(issuer, `/session/accounts/${encodeURIComponent(userId)}`), {
       method: 'DELETE',
       credentials: 'include',
     });
-    return res.ok;
+    if (res.ok) return 'ok';
+    return isMaintenanceResponse(res) ? 'maintenance' : 'error';
   } catch {
-    return false;
+    return 'error';
   }
+}
+
+export async function removeAuthAccount(issuer: string, userId: string, fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  return (await removeAuthAccountOutcome(issuer, userId, fetchImpl)) === 'ok';
 }
 
 /** Where the browser goes to get tokens for the auth server's (new) active account. */

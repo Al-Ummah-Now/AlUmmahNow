@@ -1,13 +1,17 @@
-import { OpenAPIRoute, Str } from "chanfana";
+import { privateAnswer } from '../../lib/private-answer';
+import { isTooLongRefused, usableBunnyRef } from '../../lib/media/source-changed';
+import { bunnyClientForVideo, type LibraryHints } from '../../lib/bunny/libraries';
+import { canOnVideo } from "../../lib/channelAccess";
+import { OpenAPIRoute } from "chanfana";
+import { Str } from "../../lib/chanfana-params";
 import { OptionalAuthRoute, AppContext } from '../../base';
 import { z } from "zod";
 import { Video as BusinessVideo, ResponseError } from "../../lib/types";
 import R2Repository from "../../lib/r2Repo";
-import { BunnyStreamClient as stream } from "../../lib/bunny/stream";
-import { requireSecret } from "../../lib/env-helpers";
 import { logger } from '../../lib/logger';
-import { inBackground } from "../../lib/websocket-notify";
-import { announceProcessingResult } from "../../lib/notification-events";
+import { syncVideoFromBunny } from "../../lib/processing/loop";
+import { bunnyPhase, uploadStatusView } from "../../lib/processing/sync";
+import { ownerR2View } from "../../lib/media/r2-delivery";
 
 // Upload status type
 const UploadStatus = z.object({
@@ -32,7 +36,26 @@ const UploadStatus = z.object({
 		processingStarted: z.string().optional(),
 		processingCompleted: z.string().optional(),
 	}).optional(),
+	r2: z.object({
+		status: z.enum(["queued", "transcoding", "ready", "failed"]),
+		access: z.enum(["pub", "priv"]),
+		rev: z.string(),
+		attempts: z.number(),
+		queuedAt: z.string(),
+		startedAt: z.string().optional(),
+		readyAt: z.string().optional(),
+		failedAt: z.string().optional(),
+		error: z.string().optional(),
+		failedRungs: z.array(z.string()).optional(),
+		renditions: z.array(z.string()).describe("Rungs the transcode wrote (720p, 480p, ...)"),
+		playUrl: z.string().optional().describe("R2 master playlist (signed when private); ready only"),
+	}).optional().describe("R2 delivery beside Bunny (epic #687): the transcode's state; absent where there is no dual write"),
 });
+
+async function ownerR2Field(env: unknown, video: unknown): Promise<{ r2?: z.infer<typeof UploadStatus>["r2"] }> {
+	const r2 = await ownerR2View(env as never, video as never);
+	return r2 ? { r2 } : {};
+}
 
 export class VideoUploadStatus extends OptionalAuthRoute {
 	schema = {
@@ -124,7 +147,7 @@ export class VideoUploadStatus extends OptionalAuthRoute {
 		}
 
 		// Check ownership - user must own the video to check status
-		if (video.userId !== effectiveUserId) {
+		if (!(await canOnVideo(c.env as never, video, effectiveUserId, 'video.view_private'))) {
 			return c.json({
 				success: false,
 				error: "Forbidden - you can only check status of your own videos",
@@ -133,15 +156,16 @@ export class VideoUploadStatus extends OptionalAuthRoute {
 
 		// Get status from Bunny Stream if possible
 		let bunnyStreamStatus = null;
+		// Bunny's id of the video; none when Bunny holds no copy (R2 only: the record's own status)
+		// Refused as longer than the plan allows (uploads/too-long.ts): failed, whatever Bunny's copy says
+		const bunnyId = isTooLongRefused(video) ? null : usableBunnyRef(video);
 		try {
-			const key = await requireSecret(c.env["bunny-stream-key"], 'bunny-stream-key');
-			if (key) {
-				const libraryIdStr = await requireSecret(c.env.bunny_stream_library_id, 'bunny_stream_library_id');
-				const libraryId = parseInt(libraryIdStr);
-				const bunnyStream = new stream(key);
+			if (bunnyId) {
+				// The video's own library (lib/bunny/libraries.ts)
+				const { client: bunnyStream, libraryId } = await bunnyClientForVideo(c.env as never, video as LibraryHints);
 
 				// Get video details from Bunny Stream
-				bunnyStreamStatus = await bunnyStream.getVideo(libraryId, id);
+				bunnyStreamStatus = await bunnyStream.getVideo(libraryId, bunnyId);
 
 				// Log transcoding messages if video failed or has warnings
 				if (bunnyStreamStatus.status === 5 || bunnyStreamStatus.status === 6 || bunnyStreamStatus.transcodingMessages?.length) {
@@ -156,43 +180,29 @@ export class VideoUploadStatus extends OptionalAuthRoute {
 			logger.warn("Could not fetch Bunny Stream status:", error);
 		}
 
-		// Determine status based on video data and Bunny Stream info
+		// One mapping for the status endpoint and the processing-check loop
+		// (lib/processing/sync.ts): playable at the first encoded resolution
+		// counts as ready. The record is written (and ready/failed announced
+		// once) by the same code the loop uses.
 		let status: "uploading" | "processing" | "ready" | "failed" | "deleted" = "ready";
 		let progress = 100;
 		let message = "Video is ready";
-		
+
 		if (bunnyStreamStatus) {
-			// Map Bunny Stream status to our status (see lib/bunny/schema.json):
-			// 0=Created, 1=Uploaded, 2=Processing, 3=Transcoding, 4=Finished,
-			// 5=Error, 6=UploadFailed, 7=Transcribing (captions; playable), 8+ JIT states (playable)
-			switch (bunnyStreamStatus.status) {
-				case 0: // Created
-					status = "uploading";
-					progress = Math.max(10, bunnyStreamStatus.encodeProgress || 0);
-					message = "Video upload queued";
-					break;
-				case 1: // Uploaded
-				case 2: // Processing
-					status = "processing";
-					progress = Math.max(25, bunnyStreamStatus.encodeProgress || 25);
-					message = "Video is being processed";
-					break;
-				case 3: // Transcoding
-					status = "processing";
-					progress = Math.max(50, bunnyStreamStatus.encodeProgress || 50);
-					message = "Video is being encoded";
-					break;
-				case 5: // Error
-				case 6: // UploadFailed
+			({ status, progress, message } = uploadStatusView(bunnyPhase(bunnyStreamStatus), bunnyStreamStatus, video as never));
+			try {
+				const synced = await syncVideoFromBunny(c.env as never, id, { bunny: bunnyStreamStatus });
+				// Bunny's length just refused it: failed, not the "ready" Bunny's own state says
+				if (synced.plan?.reason === 'too_long') {
 					status = "failed";
 					progress = 0;
-					message = "Video processing failed";
-					break;
-				default: // 4=Finished, 7=Transcribing and later states are playable
-					status = "ready";
-					progress = 100;
-					message = "Video is ready";
-					break;
+					message = "Upload or processing failed";
+				}
+			} catch (error) {
+				logger.error('[VideoUploadStatus] Failed to sync the video from Bunny', {
+					videoId: id,
+					error: error instanceof Error ? error.message : String(error),
+				});
 			}
 		} else if (video.uploadStatus === 'initiated' || video.uploadStatus === 'uploading') {
 			status = "uploading";
@@ -206,71 +216,6 @@ export class VideoUploadStatus extends OptionalAuthRoute {
 			status = "failed";
 			progress = 0;
 			message = "Upload or processing failed";
-		}
-
-		// Update R2 object if status changed or resolutions need updating
-		const needsUpdate = bunnyStreamStatus && (
-			video.uploadStatus !== status ||
-			(bunnyStreamStatus.availableResolutions && video.availableResolutions.length === 0) ||
-			(bunnyStreamStatus.length && !video.duration)
-		);
-
-		if (needsUpdate) {
-			const previousStatus = video.uploadStatus;
-			try {
-				logger.info('[VideoUploadStatus] Updating video status in R2', {
-					videoId: id,
-					oldStatus: video.uploadStatus,
-					newStatus: status,
-					bunnyStatus: bunnyStreamStatus.status,
-				});
-
-				video.uploadStatus = status as any;
-				video.dateModified = new Date().toISOString();
-
-				// Update available resolutions if Bunny.net has them
-				if (bunnyStreamStatus.availableResolutions) {
-					video.availableResolutions = bunnyStreamStatus.availableResolutions
-						.split(',')
-						.map(r => r.trim())
-						.filter(r => r.length > 0);
-				}
-
-				// Update duration if available
-				if (bunnyStreamStatus.length) {
-					video.duration = bunnyStreamStatus.length;
-				}
-
-				// Update storage size if available
-				if (bunnyStreamStatus.storageSize) {
-					video.fileSize = bunnyStreamStatus.storageSize;
-				}
-
-				// Set playUrl for HLS streaming
-				if (!video.playUrl && bunnyStreamStatus.guid) {
-					video.playUrl = `https://${c.env.bunny_hostname}/${bunnyStreamStatus.guid}/playlist.m3u8`;
-				}
-				// Bunny's auto thumbnail sits next to the playlist
-				if (!video.thumbnailUrl && video.playUrl?.endsWith('/playlist.m3u8')) {
-					video.thumbnailUrl = video.playUrl.replace(/playlist\.m3u8$/, 'thumbnail.jpg');
-				}
-
-				await repository.putObject(id, video);
-				logger.info('[VideoUploadStatus] Video status updated in R2', { videoId: id, status });
-
-				// Terminal transition: uploader notification + subscriber fan-out (Story 29.10).
-				// Repeated polls never reach here twice (status already stored); the
-				// processor de-duplicates anyway.
-				if (previousStatus !== status && (status === 'ready' || status === 'failed')) {
-					const terminal = status;
-					inBackground(c, 'processing-result', () => announceProcessingResult(c.env, { ...video, id }, terminal));
-				}
-			} catch (error) {
-				logger.error('[VideoUploadStatus] Failed to update video status in R2', {
-					videoId: id,
-					error: error instanceof Error ? error.message : String(error),
-				});
-			}
 		}
 
 		// Build response
@@ -298,8 +243,10 @@ export class VideoUploadStatus extends OptionalAuthRoute {
 				processingStarted: undefined, // Could be tracked separately
 				processingCompleted: status === "ready" ? video.dateModified : undefined,
 			},
+			...(await ownerR2Field(c.env, video)),
 		};
 
+		privateAnswer(c);
 		return {
 			success: true,
 			result: uploadStatus,

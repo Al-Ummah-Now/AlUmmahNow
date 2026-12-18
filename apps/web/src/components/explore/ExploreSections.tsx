@@ -5,8 +5,9 @@
  * Rails scroll horizontally on small screens; spacing uses logical properties.
  */
 
+import { formatDate, railHeading } from '@al-ummah/shared-types';
 import React from 'react';
-import Link from 'next/link';
+import Link from '@/components/common/AppLink';
 import {
   AlertCircle,
   Baby,
@@ -19,8 +20,6 @@ import {
   MapPin,
   Megaphone,
   Mic,
-  Moon,
-  Music,
   Newspaper,
   Radio,
   Scale,
@@ -29,12 +28,15 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react';
+import { Moon, Music } from '@/components/ui/lucide-legacy-icons';
 import type { ExploreCategory, LiveStream, SearchChannelPayload, SeasonalRail, VideoObject } from '@al-ummah/shared-types';
 import VideoCard from '@/components/videoCard/index';
 import { ChannelTile } from '@/components/ChannelTile';
 import { useLanguage } from '@/hooks/useLanguage';
 import { searchVideoToVideoObject } from '@/lib/search/mappers';
+import { formatVideoCount } from '@/lib/format/videoMeta';
 
+import { joinMeta } from '@/lib/i18n/meta-separator';
 const CATEGORY_ICONS: Record<string, LucideIcon> = {
   quran_recitation: BookOpenText,
   quran_tafsir: BookOpen,
@@ -55,22 +57,26 @@ const CATEGORY_ICONS: Record<string, LucideIcon> = {
 
 export function SectionHeader({ id, icon: Icon, title, subtitle, action }: { id: string; icon: LucideIcon; title: string; subtitle?: string; action?: React.ReactNode }) {
   return (
+    // Only the action (View all) is lifted above the phone rail's room (its -my-8): lifting the whole
+    // header painted the Fawanees street plates' glow over the first card's corner (re-audit 8)
     <div className="mb-3 flex items-end justify-between gap-3">
       <div className="min-w-0">
-        <h2 id={id} className="flex items-center gap-2 text-xl font-semibold text-gray-900 dark:text-white">
+        <h2 id={id} className="street-plate flex items-center gap-2 text-xl font-semibold text-gray-900 dark:text-white">
           <Icon className="h-5 w-5 shrink-0 text-blue-600 dark:text-blue-400" aria-hidden="true" />
           <span className="truncate">{title}</span>
         </h2>
-        {subtitle && <p className="mt-0.5 text-sm text-gray-500 dark:text-gray-400">{subtitle}</p>}
+        {subtitle && <p className="street-plate mt-0.5 text-sm text-gray-500 dark:text-gray-400">{subtitle}</p>}
       </div>
-      {action}
+      {action && <div className="street-plate shrink-0 [&>a]:relative [&>a]:z-10 [&>button]:relative [&>button]:z-10">{action}</div>}
     </div>
   );
 }
 
 function Rail({ children, testId }: { children: React.ReactNode; testId: string }) {
   return (
-    <ul data-testid={testId} className="-mx-4 flex snap-x gap-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 lg:grid-cols-3 xl:grid-cols-4">
+    // Phones scroll sideways, and overflow-x clips both axes: the room above and below (cancelled by the
+    // negative margin) keeps the cards' glow whole instead of cut into a flat band
+    <ul data-testid={testId} className="-mx-4 -my-8 flex snap-x gap-4 overflow-x-auto px-4 pt-8 pb-10 sm:mx-0 sm:my-0 sm:pt-0 sm:pb-2 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 lg:grid-cols-3 xl:grid-cols-4">
       {children}
     </ul>
   );
@@ -110,11 +116,20 @@ function EmptyNote({ children }: { children: React.ReactNode }) {
   return <p className="rounded-lg bg-gray-50 dark:bg-gray-900 p-4 text-sm text-gray-500 dark:text-gray-400">{children}</p>;
 }
 
-export function TrendingSection({ videos, fallback }: { videos: VideoObject[]; fallback: boolean }) {
+/**
+ * Trending's heading is what the ranked list is right now (wiki E07): with no viewer signal yet it reads
+ * "New this week", never "Trending". The search fallback (no ranked list) reads "Popular this month".
+ */
+export function trendingTitle(t: { explore: { trending: string; popularFallback: string }; rails: Parameters<typeof railHeading>[0] }, fallback: boolean, label?: string | null): string {
+  if (fallback) return t.explore.popularFallback;
+  return railHeading(t.rails, label) ?? t.explore.trending;
+}
+
+export function TrendingSection({ videos, fallback, label }: { videos: VideoObject[]; fallback: boolean; label?: string | null }) {
   const { t } = useLanguage();
   return (
-    <section aria-labelledby="explore-trending" data-testid="explore-trending">
-      <SectionHeader id="explore-trending" icon={Flame} title={fallback ? t.explore.popularFallback : t.explore.trending} />
+    <section aria-labelledby="explore-trending" data-testid="explore-trending" data-label={label ?? undefined}>
+      <SectionHeader id="explore-trending" icon={Flame} title={trendingTitle(t, fallback, label)} />
       {videos.length === 0 ? (
         <EmptyNote>{t.explore.noTrending}</EmptyNote>
       ) : (
@@ -126,8 +141,15 @@ export function TrendingSection({ videos, fallback }: { videos: VideoObject[]; f
   );
 }
 
-export function CategoryGrid({ categories }: { categories: ExploreCategory[] }) {
+/** Explore never shows an empty category tile (the API filters too; this guards older responses). */
+export function visibleCategories(categories: ExploreCategory[]): ExploreCategory[] {
+  return categories.filter(category => category.count > 0);
+}
+
+export function CategoryGrid({ categories: all }: { categories: ExploreCategory[] }) {
   const { t, lang } = useLanguage();
+  const categories = visibleCategories(all);
+  if (!categories.length) return null;
   return (
     <section aria-labelledby="explore-categories" data-testid="explore-categories">
       <SectionHeader id="explore-categories" icon={BookOpen} title={t.explore.categories} />
@@ -141,6 +163,7 @@ export function CategoryGrid({ categories }: { categories: ExploreCategory[] }) 
                 href={`/${lang}/search?type=video&category=${encodeURIComponent(category.value)}`}
                 data-testid="explore-category"
                 data-category={category.value}
+                data-count={category.count}
                 aria-label={t.explore.browseCategory.replace('{category}', label)}
                 className="flex h-full items-center gap-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-3 hover:border-blue-400 hover:shadow-sm transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
@@ -150,7 +173,7 @@ export function CategoryGrid({ categories }: { categories: ExploreCategory[] }) 
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-medium text-gray-900 dark:text-white">{label}</span>
                   <span className="block text-xs text-gray-500 dark:text-gray-400">
-                    {t.explore.categoryVideos.replace('{count}', new Intl.NumberFormat(lang === 'ar' ? 'ar' : 'en').format(category.count))}
+                    {formatVideoCount(category.count, lang)}
                   </span>
                 </span>
               </Link>
@@ -201,7 +224,7 @@ export function NewChannelsSection({ channels }: { channels: SearchChannelPayloa
     <section aria-labelledby="explore-new-channels" data-testid="explore-new-channels">
       <SectionHeader id="explore-new-channels" icon={Users} title={t.explore.newChannels} />
       {channels.length === 0 ? <EmptyNote>{t.explore.noNewChannels}</EmptyNote> : (
-        <ul className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-2 sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0 lg:grid-cols-6">
+        <ul className="-mx-4 -my-8 flex gap-3 overflow-x-auto px-4 pt-8 pb-10 sm:mx-0 sm:my-0 sm:pt-0 sm:pb-2 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0 lg:grid-cols-6">
           {channels.map(channel => (
             <li key={channel.id} className="w-40 shrink-0 sm:w-auto">
               <ChannelTile channel={channel} variant="compact" className="h-full" />
@@ -220,11 +243,11 @@ export function SeasonalSection({ rail }: { rail: SeasonalRail }) {
   const ends = new Date(rail.endsAt);
   const until = Number.isNaN(ends.getTime())
     ? undefined
-    : t.explore.seasonalUntil.replace('{date}', ends.toLocaleDateString(lang === 'ar' ? 'ar' : 'en', { day: 'numeric', month: 'long' }));
+    : t.explore.seasonalUntil.replace('{date}', formatDate(lang === 'ar' ? 'ar' : 'en', ends, { day: 'numeric', month: 'long' }));
   if (rail.videos.length === 0) return null;
   return (
     <section aria-labelledby={`explore-seasonal-${rail.id}`} data-testid="explore-seasonal" data-rail-id={rail.id}>
-      <SectionHeader id={`explore-seasonal-${rail.id}`} icon={Moon} title={title} subtitle={[subtitle, until].filter(Boolean).join(' · ')} />
+      <SectionHeader id={`explore-seasonal-${rail.id}`} icon={Moon} title={title} subtitle={joinMeta(lang, [subtitle, until], '·')} />
       <Rail testId="explore-seasonal-list">
         {rail.videos.map(video => <RailItem key={video.id}><VideoCard {...searchVideoToVideoObject(video)} /></RailItem>)}
       </Rail>

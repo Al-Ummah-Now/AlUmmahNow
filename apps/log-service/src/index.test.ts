@@ -29,19 +29,23 @@ describe('Log Service E2E Tests', () => {
   });
 
   describe('GET /', () => {
-    // Quarantined: fails on main, tracked in #207.
-    it.skip('should return service information', async () => {
-      const response = await fetch(BASE_URL);
-      expect(response.ok).toBe(true);
+    it('should serve OpenAPI docs and expose service information at /openapi.json', async () => {
+      const docsResponse = await fetch(BASE_URL);
+      expect(docsResponse.ok).toBe(true);
+      expect(docsResponse.headers.get('content-type')).toContain('text/html');
 
-      const data = await response.json();
-      expect(data).toHaveProperty('service', 'Al Ummah Now - Local Logging Service');
-      expect(data).toHaveProperty('version', '1.0.0');
-      expect(data).toHaveProperty('endpoints');
-      expect(data.endpoints).toHaveProperty('health');
-      expect(data.endpoints).toHaveProperty('log');
-      expect(data.endpoints).toHaveProperty('logBatch');
-      expect(data.endpoints).toHaveProperty('logs');
+      const specResponse = await fetch(`${BASE_URL}/openapi.json`);
+      expect(specResponse.ok).toBe(true);
+
+      const spec = await specResponse.json();
+      expect(spec.info).toMatchObject({
+        title: 'Al Ummah Now - Log Service API',
+        version: '1.0.0',
+      });
+      expect(spec.paths).toHaveProperty('/health');
+      expect(spec.paths).toHaveProperty('/log');
+      expect(spec.paths).toHaveProperty('/log/batch');
+      expect(spec.paths).toHaveProperty('/logs');
     });
   });
 
@@ -67,6 +71,45 @@ describe('Log Service E2E Tests', () => {
       expect(data).toHaveProperty('files');
       expect(Array.isArray(data.files)).toBe(true);
     });
+  });
+
+  it('rejects unsupported log names and levels in both ingestion routes', async () => {
+    const log = { app: 'Audit Logs', level: 'info', message: 'Test' };
+    for (const entry of [log, { ...log, app: 'audit-logs', level: 'notice' }]) {
+      for (const [path, body] of [['/log', entry], ['/log/batch', { logs: [entry] }]] as const) {
+        const response = await fetch(BASE_URL + path, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        expect(response.status).toBe(400);
+      }
+    }
+  });
+
+  it('validates filters on file, snapshot and streaming reads', async () => {
+    for (const path of [
+      '/logs/log-record-test?lines=0',
+      '/logs/stream?tail=maybe',
+      '/logs/stream/realtime?level=notice',
+    ]) {
+      const response = await fetch(BASE_URL + path);
+      expect(response.status).toBe(400);
+    }
+  });
+
+  it('preserves a multiline message in one log record', async () => {
+    const app = 'log-record-test';
+    const response = await fetch(BASE_URL + '/log', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ app, level: 'info', message: 'first line\nsecond line' }),
+    });
+    expect(response.status).toBe(200);
+    const read = await fetch(BASE_URL + '/logs/' + app + '?lines=1&tail=true');
+    const { lines } = await read.json();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/\[INFO\] first line\\nsecond line$/);
   });
 
   describe('POST /log', () => {
@@ -157,8 +200,7 @@ describe('Log Service E2E Tests', () => {
       expect(result).toHaveProperty('success', true);
     });
 
-    // Quarantined: fails on main, tracked in #207.
-    it.skip('should reject log without required fields', async () => {
+    it('should reject log without required fields', async () => {
       const invalidLog = {
         app: 'test-app',
         // missing level and message
@@ -173,8 +215,9 @@ describe('Log Service E2E Tests', () => {
       expect(response.status).toBe(400);
 
       const result = await response.json();
-      expect(result).toHaveProperty('error');
-      expect(result.error).toContain('Missing required fields');
+      expect(result).toHaveProperty('success', false);
+      expect(Array.isArray(result.errors)).toBe(true);
+      expect(result.errors.length).toBeGreaterThan(0);
     });
 
     it('should handle log without data field', async () => {
@@ -291,8 +334,7 @@ describe('Log Service E2E Tests', () => {
       expect(result).toHaveProperty('logsWritten', 3);
     });
 
-    // Quarantined: fails on main, tracked in #207.
-    it.skip('should reject batch without logs array', async () => {
+    it('should reject batch without logs array', async () => {
       const invalidBatch = {
         notLogs: [],
       };
@@ -306,12 +348,12 @@ describe('Log Service E2E Tests', () => {
       expect(response.status).toBe(400);
 
       const result = await response.json();
-      expect(result).toHaveProperty('error');
-      expect(result.error).toContain('logs must be an array');
+      expect(result).toHaveProperty('success', false);
+      expect(Array.isArray(result.errors)).toBe(true);
+      expect(result.errors.length).toBeGreaterThan(0);
     });
 
-    // Quarantined: fails on main, tracked in #207.
-    it.skip('should skip invalid logs in batch', async () => {
+    it('should reject batch containing invalid log entries', async () => {
       const batchLogs = {
         logs: [
           {
@@ -337,16 +379,15 @@ describe('Log Service E2E Tests', () => {
         body: JSON.stringify(batchLogs),
       });
 
-      expect(response.ok).toBe(true);
+      expect(response.status).toBe(400);
 
       const result = await response.json();
-      expect(result).toHaveProperty('success', true);
-      // Should write 2 valid logs, skip 1 invalid
-      expect(result).toHaveProperty('logsWritten', 3);
+      expect(result).toHaveProperty('success', false);
+      expect(Array.isArray(result.errors)).toBe(true);
+      expect(result.errors.length).toBeGreaterThan(0);
     });
 
-    // Quarantined: fails on main, tracked in #207.
-    it.skip('should handle empty batch', async () => {
+    it('should reject empty batch', async () => {
       const batchLogs = {
         logs: [],
       };
@@ -357,11 +398,12 @@ describe('Log Service E2E Tests', () => {
         body: JSON.stringify(batchLogs),
       });
 
-      expect(response.ok).toBe(true);
+      expect(response.status).toBe(400);
 
       const result = await response.json();
-      expect(result).toHaveProperty('success', true);
-      expect(result).toHaveProperty('logsWritten', 0);
+      expect(result).toHaveProperty('success', false);
+      expect(Array.isArray(result.errors)).toBe(true);
+      expect(result.errors.length).toBeGreaterThan(0);
     });
   });
 

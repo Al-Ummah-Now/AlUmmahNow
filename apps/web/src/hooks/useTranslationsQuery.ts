@@ -15,6 +15,7 @@ import { getTranslations as getApiTranslations } from "@/lib/api/i18n";
 import { getTranslations as getStaticTranslations } from "@/lib/i18n/utils";
 import { logger } from "@/lib/logger-client";
 import type { SupportedLanguage } from "@/lib/i18n/types";
+import { applyTranslationOverrides } from "@al-ummah/shared-types";
 import type { AppTranslations as ApiAppTranslations } from "@al-ummah/shared-types";
 // The merged result always starts from the static web translations, so it has
 // the full web shape (a superset of the shared/API type)
@@ -108,13 +109,17 @@ export function useTranslationsQuery(locale: SupportedLanguage) {
   return useQuery({
     queryKey: translationsQueryKeys.locale(locale),
     queryFn: async (): Promise<AppTranslations> => {
-      logger.info('Fetching translations from API', { locale });
+      logger.debug('Fetching translations from API', { locale });
       const apiData = await getApiTranslations(locale);
 
       if (apiData && apiData.translations) {
-        // Merge API translations over static (key-by-key fallback)
-        const merged = deepMergeTranslations(staticTranslations, apiData.translations);
-        logger.info('Loaded translations from R2', { locale, appName: merged.common.appName });
+        // #982: with an override list only the keys an admin edited replace
+        // this build's static text, so repo copy changes always show. A store
+        // without the list (pre-#982) is merged whole, as before.
+        const merged = Array.isArray(apiData.overrides)
+          ? applyTranslationOverrides(staticTranslations, apiData.translations, apiData.overrides)
+          : deepMergeTranslations(staticTranslations, apiData.translations);
+        logger.debug('Loaded translations from R2', { locale, appName: merged.common.appName });
         return merged;
       }
 
@@ -130,8 +135,8 @@ export function useTranslationsQuery(locale: SupportedLanguage) {
     gcTime: 1000 * 60 * 60 * 24,
     // Don't refetch on window focus - WebSocket handles real-time updates
     refetchOnWindowFocus: false,
-    // Refetch on reconnect to sync any missed updates while offline
-    refetchOnReconnect: true,
+    // Refetch on reconnect to sync any missed updates while offline (even with staleTime: Infinity)
+    refetchOnReconnect: "always",
     // Use static translations as initial/placeholder data for instant load
     placeholderData: staticTranslations,
   });

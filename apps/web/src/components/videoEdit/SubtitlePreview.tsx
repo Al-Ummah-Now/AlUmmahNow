@@ -4,6 +4,7 @@ import React from 'react';
 import { AlertCircle, CheckCircle2 } from 'lucide-react';
 import type { SubtitleCue } from '@/lib/api/subtitles-types';
 import { formatSubtitleTime } from '@/lib/api/subtitle-utils';
+import { formatNumber, fillTemplate } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
 
 interface SubtitlePreviewProps {
@@ -25,7 +26,7 @@ export default function SubtitlePreview({
   warnings = [],
   className = '',
 }: SubtitlePreviewProps) {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
 
   if (cues.length === 0) {
     return null;
@@ -41,7 +42,7 @@ export default function SubtitlePreview({
           font-semibold
           dark:text-white
         ">
-          {t.subtitle?.preview || 'Subtitle Preview'}
+          {t.subtitle?.preview || 'Caption preview'}
         </h4>
         <span className="
           text-xs
@@ -169,8 +170,8 @@ export default function SubtitlePreview({
           text-center
           py-2
         ">
-          {t.subtitle?.moreCues?.replace('{count}', (cues.length - 5).toString()) ||
-            `+${cues.length - 5} more cues`}
+          {(t.subtitle?.moreCues ? fillTemplate(lang, t.subtitle.moreCues, { count: cues.length - 5 }) : '') ||
+            `+${formatNumber(lang, cues.length - 5)} more cues`}
         </p>
       )}
 
@@ -203,7 +204,7 @@ export default function SubtitlePreview({
             dark:text-green-300
             font-medium
           ">
-            {t.subtitle?.noIssues || 'No issues detected. Subtitles look good!'}
+            {t.subtitle?.noIssues || 'No issues found. The captions look good.'}
           </p>
         </div>
       )}

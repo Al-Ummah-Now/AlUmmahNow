@@ -1,29 +1,91 @@
 'use client';
+import { fillTemplate, formatBytes, formatPercent, isolateText, type TierUploadLimits } from '@al-ummah/shared-types';
+import { hasAnyLanguage, primaryText } from '@/lib/localized-input';
 import { logger } from '@/lib/logger-client';
-import React, { useState, useRef, useCallback, useEffect } from "react";
-import * as tus from "tus-js-client";
+import { withoutErrorForwarding } from '@/lib/errors/reporter';
+import { reportUploadError, uploadErrorMessage, type UploadStep } from '@/lib/upload/report-upload-error';
+import React, { useState, useRef, useCallback, useEffect, useMemo } from "react";
+import { ResilientUpload, grantedUploadUrl, reportUploadFailure, requestUploadResume, tusEndpointFor, type ReauthoriseResult } from "@/lib/upload/resilient-tus";
+import { findRememberedUpload, forgetUpload, rememberUpload } from "@/lib/upload/resume-store";
+import { tryFileFingerprint } from "@/lib/upload/fingerprint";
+import { checkPickedFile } from "@/lib/upload/picked-file";
+import { CaptionTitleSuggestion } from '@/components/videoEdit/CaptionTitleSuggestion';
+import { AlreadyUploadedPanel } from "./AlreadyUploadedPanel";
+import { fetchClientAuthToken, getClientAuthHeaders } from "@/lib/auth/client-token";
 import { VideoObject } from "@/interfaces";
 import { useAuth } from "@/components/AuthProvider/authContext";
-import { useMultiAccount } from '@/hooks/useMultiAccount';
-import { VIDEO_UPLOAD_CONFIG, VIDEO_UPLOAD_ERRORS } from "@/lib/constants/uploadConfig";
+import { VIDEO_UPLOAD_ERRORS } from "@/lib/constants/uploadConfig";
+import { checkFilesAgainstLimits, measuredSeconds, NO_UPLOAD_LIMITS } from "@/lib/upload/tier-limits";
+import { VIDEO_PICKER_ACCEPT, isAcceptedVideoFile, videoFormatsText, videoMimeTypeOf } from "@/lib/upload/video-formats";
 import { Upload, X, AlertCircle, Pause, Play, RotateCcw } from "lucide-react";
-import { initiateVideoUpload, completeVideoUpload, getVideoUploadStatus } from "@/lib/actions/upload";
+import { initiateVideoUpload, completeVideoUpload, scheduleUploadedVideo } from "@/lib/api/upload-client";
+import { creatorRefusalMessage } from "@/lib/upload/friendly-error";
+import { markCreatorTermsRequired, refreshCreatorAccess } from "@/hooks/useCreatorAccess";
+import { useHoldReloadWhile } from "@/lib/version-skew/VersionSkewProvider";
+import { VideoFormatChoice, type VideoFormatChoiceValue } from "@/components/videoFormat/VideoFormatChoice";
 import { useLanguage } from "@/hooks/useLanguage";
+import { useLeaveGuard } from "@/hooks/useLeaveGuard";
 import { UploadButton } from "@/components/UploadButton";
 import { ThumbnailUploadSection, ThumbnailData } from "./ThumbnailUploadSection";
 import { CategorySelector } from "./CategorySelector";
 import { TemplateSelector } from "./TemplateSelector";
 import { ScheduleDateTimeSelector, ScheduleData } from "./ScheduleDateTimeSelector";
-import { VideoCategory } from "@al-ummah/shared-types";
+import { PlaylistPicker } from "./PlaylistPicker";
+import type { PlaylistWithVideos } from "@/lib/api/playlists";
+import type { NewPlaylistInput } from "@/lib/api/upload-playlists-client";
+import { applySuggestion, formText, isKnownCategory, newDraftKey, pickCategory, type CategoryFormState } from "@/lib/category-suggestion/form";
+import { useCategorySuggestion } from "@/hooks/useCategorySuggestion";
+import { useFeatures } from "@/hooks/useFeatures";
 import type { ProcessedMetadata } from "@/lib/upload/template-variables";
-import { scheduleVideo } from "@/lib/api/scheduling";
 import { getApiUrl } from "@/lib/runtime-config";
+import { formatPlayerTime } from '@/lib/video/player-time';
+import { checkReuploadFile, reuploadLookFor, type ReuploadExpected, type ReuploadTitles } from '@/lib/upload/reupload-match';
+
 
 interface VideoUploadProps {
   onUploadComplete: (video: VideoObject) => void;
   onProgress: (percentage: number) => void;
   onError: (error: string) => void;
   className?: string;
+  /**
+   * Re-upload into this existing video (studio "Re-upload" on a video flagged
+   * needs_reupload) instead of creating a new one. Never falls back to a new video.
+   */
+  resumeVideoId?: string;
+  /** Title of that video, prefilled (its metadata is kept as it is). */
+  resumeTitle?: string;
+  /** That video's original file name and size: the picked file is checked against them (a warning, never a block) */
+  resumeExpected?: ReuploadExpected;
+  /** A re-upload's title per language tab, and the tab to open on (lib/upload/reupload-match.ts) */
+  resumeTitles?: ReuploadTitles | null;
+  /** The channel's playlists (the page loads them once for both upload modes); no picker without them */
+  playlists?: {
+    list: PlaylistWithVideos[];
+    loading: boolean;
+    failed: boolean;
+    create: (input: NewPlaylistInput) => Promise<PlaylistWithVideos | null>;
+  };
+  /** The video record exists (initiate answered): the page queues its playlist adds */
+  onVideoReady?: (videoId: string, playlistIds: string[]) => void;
+  /**
+   * The channel the video goes to: the upload page's channel picker (the one
+   * source of truth). The page remounts this form when it changes.
+   */
+  channel: UploadDestination | null;
+  /** Whether a file is chosen and whether its upload has started, for the page's channel picker */
+  onWorkChange?: (work: { hasFile: boolean; busy: boolean }) => void;
+  /** How often the creator Terms were accepted on the page: an upload they refused starts then. */
+  termsAccepted?: number;
+  /** Said above the buttons: the creator Terms are not accepted. */
+  termsNotice?: React.ReactNode;
+  /** The account tier's upload limits (#1429): largest file and longest video; none when not given */
+  uploadLimits?: TierUploadLimits;
+}
+
+export interface UploadDestination {
+  id: string;
+  name: string;
+  avatarUrl?: string;
 }
 
 interface VideoMetadata {
@@ -34,8 +96,11 @@ interface VideoMetadata {
   descriptionEn?: string;
   descriptionAr?: string;
   tags?: string[];
-  category?: VideoCategory;
   isPublic: boolean;
+  /** Unlisted when not public: anyone with the link can watch, never listed (D-SEO-5) */
+  isUnlisted?: boolean;
+  /** Upload as Short / as video; 'auto' detects it from length and shape */
+  format: VideoFormatChoiceValue;
 }
 
 type UploadState = 'idle' | 'uploading' | 'paused' | 'processing' | 'complete' | 'error';
@@ -48,15 +113,27 @@ interface UploadProgress {
   bytesUploaded?: number;
   bytesTotal?: number;
   timeRemaining?: number; // seconds
+  reconnecting?: boolean; // retrying a transient failure; progress is kept
 }
 
 const VideoUpload: React.FC<VideoUploadProps> = ({
   onUploadComplete,
   onProgress,
   onError,
-  className = ""
+  className = "",
+  resumeVideoId,
+  resumeTitle,
+  resumeExpected,
+  resumeTitles,
+  playlists,
+  onVideoReady,
+  channel,
+  onWorkChange,
+  termsAccepted = 0,
+  termsNotice,
+  uploadLimits = NO_UPLOAD_LIMITS,
 }) => {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
 
   const [isDragOver, setIsDragOver] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -69,54 +146,84 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
     descriptionEn: '',
     descriptionAr: '',
     tags: [],
-    isPublic: true
+    isPublic: true,
+    format: 'auto',
   });
+  const [saveAsDraft, setSaveAsDraft] = useState(false);
   const [showMetadataForm, setShowMetadataForm] = useState(false);
+  // The picked file was already uploaded from this browser (finished): shown instead of the form,
+  // with a link to it; a second video only when the user asks for one ("Upload again as a new video")
+  const [alreadyUploaded, setAlreadyUploaded] = useState<{ videoId: string } | null>(null);
+  const uploadAgainRef = useRef(false);
+  // The file the pick-time check belongs to (a later pick makes its answer stale)
+  const pickedFileRef = useRef<File | null>(null);
+  // The latest file pick (handleFileSelection): an older pick still being measured never replaces it
+  const selectionRef = useRef(0);
   const [activeTab, setActiveTab] = useState<'en' | 'ar'>('en');
   const [selectedThumbnail, setSelectedThumbnail] = useState<ThumbnailData | null>(null);
   const [scheduleData, setScheduleData] = useState<ScheduleData | null>(null);
   const [scheduleError, setScheduleError] = useState<string | null>(null);
+  // Category: AI suggests (preselected when confident), the uploader confirms or changes it
+  const [categoryState, setCategoryState] = useState<CategoryFormState>({ aiApplied: false, touched: false });
+  const [categoryDraftKey, setCategoryDraftKey] = useState(() => newDraftKey('upload'));
+  // Playlists the new video is added to as soon as its record exists
+  const [selectedPlaylists, setSelectedPlaylists] = useState<string[]>([]);
+  const [playlistsRequested, setPlaylistsRequested] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const tusUploadRef = useRef<tus.Upload | null>(null);
+  const tusUploadRef = useRef<ResilientUpload | null>(null);
   const uploadStartTimeRef = useRef<number>(0);
   const lastProgressTimeRef = useRef<number>(0);
   const lastBytesUploadedRef = useRef<number>(0);
   const videoIdRef = useRef<string>('');
-  const libraryIdRef = useRef<number>(0);
   const thumbnailUrlRef = useRef<string>('');
 
   const auth = useAuth();
-  const { user: multiAccountUser } = useMultiAccount();
-  const activeChannel = multiAccountUser?.channel;
+  // The page's channel picker decides where the video goes, never the session
+  const activeChannel = channel;
 
-  // Ask for confirmation before leaving while a transfer or processing is in
+  const categoryText = useMemo(
+    () => formText({ titleEn: metadata.titleEn, titleAr: metadata.titleAr, descriptionEn: metadata.descriptionEn, descriptionAr: metadata.descriptionAr, tags: metadata.tags }),
+    [metadata.titleEn, metadata.titleAr, metadata.descriptionEn, metadata.descriptionAr, metadata.tags],
+  );
+  // Never blocks the upload: suggestions are only asked for while the form is being filled in
+  // Hidden when off: no AI category hint unless features.aiCategorySuggest is on
+  const aiCategoryOn = useFeatures(activeChannel?.id ?? null).features.aiCategorySuggest;
+  const { suggestion: categorySuggestion, loading: categorySuggesting } = useCategorySuggestion({
+    draftKey: categoryDraftKey,
+    text: categoryText,
+    enabled: aiCategoryOn && showMetadataForm && !!selectedFile && !uploadProgress && !categoryState.touched,
+    channelId: activeChannel?.id,
+  });
+  useEffect(() => {
+    setCategoryState((prev) => applySuggestion(prev, categorySuggestion));
+  }, [categorySuggestion]);
+
+  // Ask in-app before following a link while a transfer or processing is in
   // progress (leaving would abandon the upload)
   const uploadInFlight = uploadProgress?.state === 'uploading' || uploadProgress?.state === 'processing';
+  // A deploy while this runs must not reload the page under the upload
+  useHoldReloadWhile(uploadInFlight);
+  const leaveDialog = useLeaveGuard(uploadInFlight, t.confirmDialog.uploadLeaveBody);
+
+  // The page's channel picker locks once bytes go to a video on this channel
+  const workBusy = !!uploadProgress && uploadProgress.state !== 'idle';
+  const termsRefusedRef = useRef(false);
+  const workHasFile = !!selectedFile;
   useEffect(() => {
-    if (!uploadInFlight) return;
-    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = '';
-    };
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [uploadInFlight]);
+    onWorkChange?.({ hasFile: workHasFile, busy: workBusy });
+  }, [onWorkChange, workHasFile, workBusy]);
 
   // File validation
-  const validateFile = (file: File): string | null => {
-    type VideoMimeType = 'video/mp4' | 'video/mov' | 'video/avi' | 'video/webm';
-    if (!VIDEO_UPLOAD_CONFIG.ALLOWED_TYPES.includes(file.type as VideoMimeType)) {
-      return (t.upload.invalidType || VIDEO_UPLOAD_ERRORS.INVALID_TYPE)
-        .replace('{types}', VIDEO_UPLOAD_CONFIG.ALLOWED_TYPES_DISPLAY);
-    }
+  const validateFile = useCallback((file: File): string | null => {
+    if (file.size === 0) return t.upload.emptyFile;
 
-    if (file.size > VIDEO_UPLOAD_CONFIG.MAX_FILE_SIZE) {
-      return VIDEO_UPLOAD_ERRORS.FILE_TOO_LARGE;
+    if (!isAcceptedVideoFile(file)) {
+      return fillTemplate(lang, t.upload.invalidType || VIDEO_UPLOAD_ERRORS.INVALID_TYPE, { formats: videoFormatsText(lang) });
     }
 
     return null;
-  };
+  }, [lang, t.upload]);
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -130,23 +237,59 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
     setIsDragOver(false);
   }, []);
 
-  const handleFileSelection = useCallback((file: File) => {
+  const handleFileSelection = useCallback(async (file: File) => {
+    // Each pick gets a number: the length probe below takes up to 8 s, and only the latest pick may act on its answer
+    const selection = ++selectionRef.current;
     const validationError = validateFile(file);
     if (validationError) {
       onError(validationError);
       return;
     }
+    // The tier's largest file and longest video (#1429); the length is read only while the tier limits it
+    const overLimit = await checkFilesAgainstLimits([file], uploadLimits, t, lang, isolateText);
+    if (selection !== selectionRef.current) {
+      logger.debug('[VideoUpload] A newer file was picked while this one was measured; dropped', { name: file.name });
+      return;
+    }
+    if (overLimit.message) {
+      onError(overLimit.message);
+      return;
+    }
 
     setSelectedFile(file);
-    const defaultTitle = file.name.replace(/\.[^/.]+$/, ""); // Remove extension
-    setMetadata(prev => ({
-      ...prev,
-      title: defaultTitle,
-      titleEn: defaultTitle,
-      titleAr: ''
-    }));
+    pickedFileRef.current = file;
+    uploadAgainRef.current = false;
+    setAlreadyUploaded(null);
+    // The same file uploaded before (this browser, this channel): say so instead of uploading it twice.
+    // A studio Re-upload targets its own video and is never "already uploaded" here.
+    if (!resumeVideoId && activeChannel) {
+      const channelForCheck = activeChannel.id;
+      void checkPickedFile(file, channelForCheck, {
+        resume: async (videoId) => requestUploadResume(getApiUrl(), videoId, await getClientAuthHeaders()),
+      }).then((picked) => {
+        if (picked.kind === 'uploaded' && pickedFileRef.current === file) setAlreadyUploaded({ videoId: picked.videoId });
+      });
+    }
+    // A re-upload keeps its video's title in each language; a new upload starts from the file name
+    if (resumeTitles) {
+      setMetadata(prev => ({
+        ...prev,
+        title: primaryText({ en: resumeTitles.en, ar: resumeTitles.ar }),
+        titleEn: resumeTitles.en,
+        titleAr: resumeTitles.ar,
+      }));
+      setActiveTab(resumeTitles.tab);
+    } else {
+      const defaultTitle = resumeTitle || file.name.replace(/\.[^/.]+$/, "");
+      setMetadata(prev => ({
+        ...prev,
+        title: defaultTitle,
+        titleEn: defaultTitle,
+        titleAr: ''
+      }));
+    }
     setShowMetadataForm(true);
-  }, [onError, t]);
+  }, [onError, validateFile, resumeTitle, resumeTitles, resumeVideoId, activeChannel, uploadLimits, t, lang]);
 
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -155,35 +298,64 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
 
     const files = Array.from(e.dataTransfer.files);
     if (files.length > 0) {
-      handleFileSelection(files[0]);
+      void handleFileSelection(files[0]);
     }
   }, [handleFileSelection]);
 
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (files && files.length > 0) {
-      handleFileSelection(files[0]);
+      void handleFileSelection(files[0]);
     }
   };
 
-  const formatBytes = (bytes: number): string => {
-    if (bytes === 0) return '0 B';
-    const k = 1024;
-    const sizes = ['B', 'KB', 'MB', 'GB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return `${(bytes / Math.pow(k, i)).toFixed(2)} ${sizes[i]}`;
-  };
+  const formatSize = (bytes: number): string => formatBytes(lang, bytes);
+
+  // A re-upload's picked file looks like another one: said, never blocked (the person may have renamed it)
+  const reuploadCheck = resumeVideoId && resumeExpected && selectedFile ? checkReuploadFile(selectedFile, resumeExpected) : null;
+  const reuploadLook = resumeExpected ? reuploadLookFor(resumeExpected) : null;
+  const reuploadWarning = !reuploadCheck?.warn ? null
+    : reuploadCheck.warn === 'size' && resumeExpected?.fileSize && selectedFile
+      ? t.upload.reuploadSizeDiffers.replace('{picked}', formatSize(selectedFile.size)).replace('{expected}', formatSize(resumeExpected.fileSize))
+      : reuploadLook
+        // The name keeps to one line unless it is wider than the line (a file name broken at its hyphen reads as two)
+        ? t.upload.reuploadNameDiffers.split('{name}').flatMap((part, i) => (i === 0 ? [part] : [<bdi key={i} dir="auto" className="inline-block max-w-full break-all align-bottom font-medium">{reuploadLook.text}</bdi>, part]))
+        : null;
 
   const formatTime = (seconds: number): string => {
     if (!isFinite(seconds) || seconds < 0) return '--:--';
-    const mins = Math.floor(seconds / 60);
-    const secs = Math.floor(seconds % 60);
-    return `${mins}:${secs.toString().padStart(2, '0')}`;
+    return formatPlayerTime(lang, seconds);
   };
 
   // Moves the form into the error state (keeping the last progress) and
   // notifies the page so it can show the failure banner.
-  const reportFailure = (message: string) => {
+  // Step of the running upload, reported with a failure
+  const uploadStepRef = useRef<UploadStep>('initiate');
+
+  /**
+   * Every failure of this form: reported to the admin Errors page (step,
+   * file size and type, HTTP status), shown as a friendly message with the
+   * reference. Our own translated messages are kept; raw errors never shown.
+   */
+  const reportFailure = (error: unknown, step: UploadStep = uploadStepRef.current) => {
+    const e = (error ?? {}) as { message?: string; status?: number; serverRef?: string; refusal?: boolean };
+    // A creator-tier refusal (no tier, upload limit) is an expected answer, not
+    // a failure: its friendly message as is, nothing for the Errors page
+    if (e.refusal && e.message) {
+      setUploadProgress(prev => ({ percentage: prev?.percentage || 0, state: 'error', error: e.message }));
+      onError(e.message);
+      return;
+    }
+    const ref = reportUploadError(step, error, {
+      flow: 'single',
+      ...(selectedFile ? { file: selectedFile } : {}),
+      ...(typeof e.status === 'number' ? { status: e.status } : {}),
+      ...(e.serverRef ? { serverRef: e.serverRef } : {}),
+    });
+    withoutErrorForwarding(() => logger.error(`[VideoUpload] ${step} failed`, { ref, error }));
+    const own = new Set<string>([t.upload.sessionMissing, t.upload.authTokenMissing, t.upload.completeFailed, t.upload.processingFailed].filter(Boolean));
+    const friendly = e.message && own.has(e.message) ? e.message : t.errors.uploadFailed;
+    const message = uploadErrorMessage(friendly, ref, lang);
     setUploadProgress(prev => ({
       percentage: prev?.percentage || 0,
       state: 'error',
@@ -211,55 +383,140 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
     const channelId = activeChannel.id;
 
     try {
+      termsRefusedRef.current = false;
       // Step 1: Initiate upload and get TUS configuration
       setUploadProgress({ percentage: 5, state: 'uploading' });
       onProgress(5);
 
       const tagsString = metadata.tags?.join(',') || '';
-      const initiateResult = await initiateVideoUpload(
-        {
-          title: metadata.titleEn || metadata.title,
-          titleLocalized: {
-            en: metadata.titleEn,
-            ar: metadata.titleAr
-          },
-          description: metadata.descriptionEn || metadata.description,
-          descriptionLocalized: {
-            en: metadata.descriptionEn || '',
-            ar: metadata.descriptionAr || ''
-          },
-          // When scheduling is enabled, video must be private until scheduled publish date
-          isPublic: scheduleData ? false : metadata.isPublic,
-          tags: tagsString,
-          category: metadata.category,
-          fileSize: selectedFile.size,
-          mimeType: selectedFile.type,
-          thumbnail: selectedThumbnail ? {
-            type: selectedThumbnail.type,
-            data: selectedThumbnail.data,
-            position: selectedThumbnail.position,
-            filename: selectedThumbnail.filename,
-          } : undefined,
-        },
-        channelId
-      );
+      const endpoint = tusEndpointFor(getApiUrl());
 
-      if (!initiateResult.success || !initiateResult.result) {
-        throw new Error(initiateResult.error || VIDEO_UPLOAD_ERRORS.UPLOAD_FAILED);
+      // The same file picked again after a reload or a crash resumes its
+      // video (same Bunny upload, at its offset) instead of a new one.
+      let videoId = '';
+      let tusSessionId = '';
+      let uploadUrl: string | undefined;
+      let fallbackAuthorization: string | undefined;
+      // A studio Re-upload targets its video; otherwise the same file picked
+      // again resumes the video it was being uploaded into.
+      const targetVideoId = resumeVideoId || findRememberedUpload(selectedFile, channelId)?.videoId;
+      if (targetVideoId) {
+        let resumed: ReauthoriseResult | null = null;
+        let lastError: unknown = null;
+        for (let attempt = 0; attempt < (resumeVideoId ? 3 : 1) && !resumed; attempt++) {
+          if (attempt) await new Promise((resolve) => setTimeout(resolve, 1500 * attempt));
+          try {
+            resumed = await requestUploadResume(getApiUrl(), targetVideoId, await getClientAuthHeaders());
+          } catch (error) {
+            lastError = error;
+            logger.warn('[VideoUpload] Resume check failed', { videoId: targetVideoId, attempt, error });
+          }
+        }
+        if (resumed?.kind === 'grant') {
+          videoId = targetVideoId;
+          tusSessionId = resumed.tusSessionId;
+          uploadUrl = grantedUploadUrl(endpoint, resumed, selectedFile);
+          thumbnailUrlRef.current = '';
+          rememberUpload(selectedFile, channelId, videoId);
+        } else if (resumeVideoId) {
+          // The user asked for this video: say why, never create another one.
+          if (resumed?.kind === 'completed') throw new Error(t.upload.reuploadAlreadyDone);
+          throw new Error(resumed?.kind === 'gone' ? resumed.message : (lastError instanceof Error ? lastError.message : VIDEO_UPLOAD_ERRORS.UPLOAD_FAILED));
+        } else if (resumed?.kind === 'completed' && !uploadAgainRef.current) {
+          // Already uploaded (the pick-time check had not answered yet): no second video unless asked
+          setUploadProgress(null);
+          onProgress(0);
+          setAlreadyUploaded({ videoId: targetVideoId });
+          return;
+        } else {
+          forgetUpload(selectedFile, channelId);
+        }
       }
 
-      const { videoId, tusSessionId, libraryId, authToken, thumbnailUrl: returnedThumbnailUrl } = initiateResult.result;
+      if (!videoId) {
+        uploadStepRef.current = 'initiate';
+        // Same file again (another tab or browser, storage cleared): the server
+        // reuses its unfinished video and hands back its upload at the offset
+        const fingerprint = await tryFileFingerprint(selectedFile);
+        const initiateResult = await initiateVideoUpload(
+          {
+            title: primaryText({ en: metadata.titleEn, ar: metadata.titleAr }) || metadata.title,
+            titleLocalized: {
+              en: metadata.titleEn,
+              ar: metadata.titleAr
+            },
+            description: metadata.descriptionEn || metadata.description,
+            descriptionLocalized: {
+              en: metadata.descriptionEn || '',
+              ar: metadata.descriptionAr || ''
+            },
+            // When scheduling is enabled, video must be private until scheduled publish date
+            isPublic: scheduleData || saveAsDraft ? false : metadata.isPublic,
+            ...(!scheduleData && !saveAsDraft && !metadata.isPublic && metadata.isUnlisted ? { visibility: 'unlisted' } : {}),
+            ...(saveAsDraft && !scheduleData ? { isDraft: true } : {}),
+            tags: tagsString,
+            category: categoryState.category,
+            // The video adopts this form's suggestion and records whether the uploader kept it
+            categorySuggestionKey: categoryDraftKey,
+            format: metadata.format,
+            fileSize: selectedFile.size,
+            // The length read on the page when the tier limits it, so the server checks it too
+            ...(measuredSeconds(selectedFile) ? { durationSeconds: measuredSeconds(selectedFile) } : {}),
+            mimeType: videoMimeTypeOf(selectedFile),
+            thumbnail: selectedThumbnail ? {
+              type: selectedThumbnail.type,
+              data: selectedThumbnail.data,
+              position: selectedThumbnail.position,
+              filename: selectedThumbnail.filename,
+              ...(selectedThumbnail.video ? { video: selectedThumbnail.video } : {}),
+            } : undefined,
+            ...(fingerprint ? { fingerprint } : {}),
+          },
+          channelId
+        );
+
+        if (!initiateResult.success || !initiateResult.result) {
+          // A creator-tier refusal (no tier, upload limit) in the user's words; never the server's text
+          const refusal = creatorRefusalMessage(t, initiateResult, lang);
+          if (refusal) {
+            logger.warn('[VideoUpload] Upload refused', { code: initiateResult.code, retryAfter: initiateResult.retryAfter });
+            if (initiateResult.code === 'uploads_by_invitation') void refreshCreatorAccess();
+            if (initiateResult.code === 'terms_required') {
+              // Not a failed upload: the form is as it was, and goes on once they are accepted
+              markCreatorTermsRequired();
+              termsRefusedRef.current = true;
+              setUploadProgress(null);
+              onProgress(0);
+              onError(refusal);
+              return;
+            }
+            throw Object.assign(new Error(refusal), { refusal: true });
+          }
+          throw Object.assign(new Error(initiateResult.error || VIDEO_UPLOAD_ERRORS.UPLOAD_FAILED), { status: initiateResult.status, serverRef: initiateResult.serverRef });
+        }
+
+        const { videoId: newVideoId, tusSessionId: newSessionId, authToken, thumbnailUrl: returnedThumbnailUrl, tusUploadId } = initiateResult.result;
+        videoId = newVideoId;
+        tusSessionId = newSessionId || '';
+        uploadUrl = tusUploadId ? `${endpoint}/${tusUploadId}` : undefined;
+        if (initiateResult.result.reused) logger.info('[VideoUpload] Reusing the unfinished upload of this file', { videoId, resumable: !!tusUploadId });
+        fallbackAuthorization = authToken ? `Bearer ${authToken}` : undefined;
+        thumbnailUrlRef.current = returnedThumbnailUrl || '';
+
+        if (!newSessionId) {
+          throw new Error(t.upload.sessionMissing);
+        }
+
+        if (!authToken) {
+          throw new Error(t.upload.authTokenMissing);
+        }
+        rememberUpload(selectedFile, channelId, videoId);
+      }
       videoIdRef.current = videoId;
-      libraryIdRef.current = libraryId || 0;
-      thumbnailUrlRef.current = returnedThumbnailUrl || '';
-
-      if (!tusSessionId) {
-        logger.error('[VideoUpload] Initiate response has no TUS session id', { videoId });
-        throw new Error(t.upload.sessionMissing);
-      }
-
-      if (!authToken) {
-        throw new Error(t.upload.authTokenMissing);
+      // The record exists: queue its playlist adds now (never blocks or fails the upload)
+      if (selectedPlaylists.length > 0 && !resumeVideoId) {
+        onVideoReady?.(videoId, selectedPlaylists);
+        setPlaylistsRequested(true);
       }
 
       // Step 2: Create TUS upload using secure proxy endpoint
@@ -267,26 +524,30 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
       lastProgressTimeRef.current = Date.now();
       lastBytesUploadedRef.current = 0;
 
-      const upload = new tus.Upload(selectedFile, {
-        // Use TUS proxy endpoint (NOT Bunny.net directly)
-        endpoint: `${getApiUrl()}/api/videos/tus`,
-        retryDelays: [0, 3000, 5000, 10000, 20000],
-        chunkSize: 5 * 1024 * 1024, // 5MB chunks
-        // Include Authorization header since cookies don't cross origins
-        headers: {
-          'Authorization': `Bearer ${authToken}`
-        },
-        storeFingerprintForResuming: true,
-        removeFingerprintOnSuccess: true,
+      // Transient failures (deploys, KV/Bunny hiccups, network) are retried at
+      // the server's offset, with a fresh token on every request; a lost
+      // session re-authorises the same video (see resilient-tus.ts).
+      const upload = new ResilientUpload({
+        file: selectedFile,
+        endpoint,
+        videoId,
+        tusSessionId,
+        uploadUrl,
         metadata: {
-          tusSessionId: tusSessionId, // Session ID for TUS proxy to retrieve credentials
-          videoId: videoId,
           filename: selectedFile.name,
-          filetype: selectedFile.type,
+          filetype: videoMimeTypeOf(selectedFile),
+        },
+        getAuthorization: async (force) => {
+          const token = await fetchClientAuthToken(force);
+          return token ? `Bearer ${token}` : fallbackAuthorization ?? null;
+        },
+        reauthorise: async (vid) => requestUploadResume(getApiUrl(), vid, await getClientAuthHeaders()),
+        reportFailure: async (vid, reason) => reportUploadFailure(getApiUrl(), vid, await getClientAuthHeaders(), reason),
+        onReconnecting: (reconnecting) => {
+          setUploadProgress(prev => prev && prev.state === 'uploading' ? { ...prev, reconnecting } : prev);
         },
         onError: (error) => {
-          logger.error('TUS upload error:', error);
-          reportFailure(error.message || t.errors.uploadFailed);
+          reportFailure(error, 'tus');
         },
         onProgress: (bytesUploaded, bytesTotal) => {
           const percent = Math.round((bytesUploaded / bytesTotal) * 100);
@@ -315,23 +576,25 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
             timeRemaining = speed > 0 ? bytesRemaining / speed : 0;
           }
 
-          setUploadProgress({
+          // tus-js-client reports progress before every PATCH, retries included:
+          // keep "Reconnecting" until onReconnecting(false) (a chunk was accepted)
+          setUploadProgress(prev => ({
             percentage: adjustedPercent,
             state: 'uploading',
             speed,
             bytesUploaded,
             bytesTotal,
             timeRemaining,
-          });
+            reconnecting: prev?.state === 'uploading' ? prev.reconnecting : undefined,
+          }));
           onProgress(adjustedPercent);
         },
         // tus-js-client does not await onSuccess, so every failure in here
         // must be caught and reported or the form stays in "processing".
+        // The file stays remembered (resume-store.ts): picking it again says "Already uploaded"
         onSuccess: () => {
           finishUpload().catch((error: unknown) => {
-            const message = error instanceof Error && error.message ? error.message : t.errors.uploadFailed;
-            logger.error('[VideoUpload] Failed to finish upload', { videoId, error: message });
-            reportFailure(message);
+            reportFailure(error);
           });
         },
       });
@@ -341,6 +604,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
           onProgress(75);
 
           // Step 3: Complete upload
+          uploadStepRef.current = 'complete';
           const completeResult = await completeVideoUpload(
             videoId,
             channelId,
@@ -349,33 +613,15 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
           );
 
           if (!completeResult.success) {
-            throw new Error(completeResult.error || t.upload.completeFailed);
+            const refusal = creatorRefusalMessage(t, completeResult, lang);
+            if (refusal) throw Object.assign(new Error(refusal), { refusal: true });
+            throw Object.assign(new Error(completeResult.error || t.upload.completeFailed), { status: completeResult.status, serverRef: completeResult.serverRef });
           }
 
-          // Step 4: Poll for processing status
-          let pollCount = 0;
-          const maxPolls = VIDEO_UPLOAD_CONFIG.POLLING.MAX_POLLS;
-
-          while (pollCount < maxPolls) {
-            const statusResult = await getVideoUploadStatus(videoId, channelId);
-
-            if (statusResult.success && statusResult.result) {
-              const { status, progress: encodingProgress } = statusResult.result;
-
-              const overallProgress = 75 + (encodingProgress * 0.25);
-              setUploadProgress({ percentage: overallProgress, state: 'processing' });
-              onProgress(overallProgress);
-
-              if (status === 'ready') {
-                break;
-              } else if (status === 'failed') {
-                throw new Error(t.upload.processingFailed);
-              }
-            }
-
-            await new Promise(resolve => setTimeout(resolve, VIDEO_UPLOAD_CONFIG.POLLING.INTERVAL_MS));
-            pollCount++;
-          }
+          // The bytes are uploaded. Processing continues on the server (its
+          // check loop finishes the record and notifies the uploader), so the
+          // page shows "Upload complete, processing" now instead of waiting here.
+          logger.debug('[VideoUpload] Upload complete; processing continues on the server', { videoId });
 
           setUploadProgress({ percentage: 100, state: 'complete' });
           onProgress(100);
@@ -390,12 +636,12 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
           // If scheduled, create schedule after upload
           if (scheduleData) {
             try {
-              const scheduleResult = await scheduleVideo(
+              const scheduleResult = await scheduleUploadedVideo(
                 videoId,
                 scheduleData.scheduledPublishDate,
                 scheduleData.timezone,
                 scheduleData.notifyOnPublish,
-                {  channelId }
+                channelId
               );
 
               if (scheduleResult?.success && scheduleResult.result) {
@@ -405,27 +651,30 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
                   scheduledPublishTimezone: scheduleResult.result.timezone,
                   scheduledPublishStatus: scheduleResult.result.status,
                 };
-                logger.info('Video scheduled successfully:', schedulingInfo);
+                logger.debug('Video scheduled successfully:', schedulingInfo);
                 setScheduleError(null);
               } else {
-                const errorMsg = scheduleResult?.error || t.errors.genericError;
-                logger.warn('Failed to schedule video:', errorMsg);
-                setScheduleError(t.upload.scheduleFailed.replace('{error}', errorMsg));
+                // The Terms changed since the upload began: said in those words, nothing for the Errors page
+                const refusal = creatorRefusalMessage(t, scheduleResult, lang);
+                if (scheduleResult?.code === 'terms_required') markCreatorTermsRequired();
+                const said = refusal ?? uploadErrorMessage(t.errors.genericError, reportUploadError('schedule', scheduleResult?.error || 'Scheduling failed', { flow: 'single', videoId, ...(selectedFile ? { file: selectedFile } : {}) }), lang);
+                setScheduleError(t.upload.scheduleFailed.replace('{error}', said));
               }
             } catch (schedError) {
-              const errorMsg = schedError instanceof Error ? schedError.message : t.errors.genericError;
-              logger.warn('Error scheduling video:', schedError);
-              setScheduleError(t.upload.scheduleFailed.replace('{error}', errorMsg));
+              const ref = reportUploadError('schedule', schedError, { flow: 'single', videoId, ...(selectedFile ? { file: selectedFile } : {}) });
+              setScheduleError(t.upload.scheduleFailed.replace('{error}', uploadErrorMessage(t.errors.genericError, ref, lang)));
             }
           }
 
           // Create video object for callback
           const videoData: VideoObject = {
             id: videoId,
-            title: metadata.title,
+            title: primaryText({ en: metadata.titleEn, ar: metadata.titleAr }) || metadata.title,
+            titleLocalized: { en: metadata.titleEn, ar: metadata.titleAr },
             description: metadata.description || null,
             thumbnailUrl: thumbnailUrlRef.current,
-            videoUrl: `${VIDEO_UPLOAD_CONFIG.BUNNY_CDN_BASE_URL}/library/${libraryIdRef.current}/videos/${videoId}`,
+            // Playback comes from our API (GET /api/videos/:id/playback), never a provider URL built here
+            videoUrl: '',
             userId: auth.user?.id || '',
             channel: channelId,
             channelId: channelId,
@@ -444,7 +693,8 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
             likes: [],
             dislikes: [],
             // When scheduled, video is private until scheduled publish date
-            isPublic: scheduleData ? false : metadata.isPublic,
+            isPublic: scheduleData || saveAsDraft ? false : metadata.isPublic,
+            ...(!scheduleData && !saveAsDraft && !metadata.isPublic && metadata.isUnlisted ? { isUnlisted: true } : {}),
             isLive: false,
             // Include scheduling fields if video was scheduled
             ...(schedulingInfo.scheduledPublishDate && {
@@ -460,33 +710,34 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
       };
 
       tusUploadRef.current = upload;
-      upload.start();
+      uploadStepRef.current = 'tus';
+      await upload.start();
 
     } catch (error: unknown) {
-      const err = error as { message?: string };
-      reportFailure(err.message || t.errors.uploadFailed);
+      reportFailure(error);
     }
   };
 
   const pauseUpload = () => {
     if (tusUploadRef.current) {
-      tusUploadRef.current.abort();
-      setUploadProgress(prev => prev ? { ...prev, state: 'paused' } : null);
+      void tusUploadRef.current.abort();
+      setUploadProgress(prev => prev ? { ...prev, state: 'paused', reconnecting: false } : null);
     }
   };
 
   const resumeUpload = () => {
     if (tusUploadRef.current) {
-      tusUploadRef.current.start();
+      void tusUploadRef.current.start();
       setUploadProgress(prev => prev ? { ...prev, state: 'uploading' } : null);
     }
   };
 
   const cancelUpload = () => {
     if (tusUploadRef.current) {
-      tusUploadRef.current.abort(true); // Remove fingerprint
+      void tusUploadRef.current.abort(true); // Remove fingerprint
       tusUploadRef.current = null;
     }
+    if (selectedFile && activeChannel) forgetUpload(selectedFile, activeChannel.id);
     resetForm();
   };
 
@@ -495,25 +746,40 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
     // the completion step failed; only start over when initiate itself failed.
     if (tusUploadRef.current) {
       setUploadProgress(prev => prev ? { ...prev, state: 'uploading', error: undefined } : null);
-      tusUploadRef.current.start();
+      void tusUploadRef.current.start();
       return;
     }
     setUploadProgress(null);
     uploadVideo();
   };
 
+  // The Terms were accepted on this page: the upload they refused starts, once per acceptance
+  const retryRef = useRef(retryUpload);
+  retryRef.current = retryUpload;
+  useEffect(() => {
+    if (!termsAccepted || !termsRefusedRef.current) return;
+    retryRef.current();
+  }, [termsAccepted]);
+
   const resetForm = () => {
+    termsRefusedRef.current = false;
     setSelectedFile(null);
+    pickedFileRef.current = null;
+    uploadAgainRef.current = false;
+    setAlreadyUploaded(null);
     setShowMetadataForm(false);
     setUploadProgress(null);
     // Clear the page-level progress banner as well
     onProgress(0);
     tusUploadRef.current = null;
     videoIdRef.current = '';
-    libraryIdRef.current = 0;
     setSelectedThumbnail(null);
     setScheduleData(null);
     setScheduleError(null);
+    setCategoryState({ aiApplied: false, touched: false });
+    setCategoryDraftKey(newDraftKey('upload'));
+    setSelectedPlaylists([]);
+    setPlaylistsRequested(false);
     setMetadata({
       title: '',
       titleEn: '',
@@ -522,7 +788,8 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
       descriptionEn: '',
       descriptionAr: '',
       tags: [],
-      isPublic: true
+      isPublic: true,
+      format: 'auto',
     });
   };
 
@@ -538,10 +805,34 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
       descriptionAr: processedMetadata.descriptionLocalized?.ar || prev.descriptionAr,
       description: processedMetadata.description || prev.description,
       tags: processedMetadata.tags || prev.tags,
-      category: processedMetadata.category || prev.category,
-      isPublic: processedMetadata.visibility === 'public' ? true : processedMetadata.visibility === 'private' ? false : prev.isPublic,
+      isPublic: processedMetadata.visibility ? processedMetadata.visibility === 'public' : prev.isPublic,
+      isUnlisted: processedMetadata.visibility ? processedMetadata.visibility === 'unlisted' : prev.isUnlisted,
     }));
+    // A template's category is the uploader's choice
+    if (isKnownCategory(processedMetadata.category)) {
+      const category = processedMetadata.category;
+      setCategoryState(pickCategory(category));
+    }
   }, []);
+
+  // The user chose to upload the same file again: a new video (initiate creates one, as the old one is finished)
+  const uploadAgainAsNew = () => {
+    uploadAgainRef.current = true;
+    if (selectedFile && activeChannel) forgetUpload(selectedFile, activeChannel.id);
+    setAlreadyUploaded(null);
+  };
+
+  if (alreadyUploaded && selectedFile) {
+    return (
+      <AlreadyUploadedPanel
+        fileName={selectedFile.name}
+        videoId={alreadyUploaded.videoId}
+        className={className}
+        onUploadAgain={uploadAgainAsNew}
+        onChooseAnother={resetForm}
+      />
+    );
+  }
 
   if (showMetadataForm && selectedFile) {
     return (
@@ -549,7 +840,8 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
         className={`bg-white dark:bg-gray-800 rounded-lg p-6 shadow-lg ${className}`}
         data-testid="upload-details"
       >
-        <div className="flex items-center justify-between mb-4">
+        {leaveDialog}
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
             {t.upload.videoDetails}
           </h3>
@@ -569,21 +861,32 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
           <p className="text-sm text-gray-600 dark:text-gray-400 mb-2">{t.upload.selectFile}:</p>
           <p className="font-medium text-gray-900 dark:text-white" data-testid="upload-file-name">{selectedFile.name}</p>
           <p className="text-sm text-gray-500">
-            {formatBytes(selectedFile.size)}
+            {formatSize(selectedFile.size)}
           </p>
+          {reuploadWarning && (
+            <div
+              role="status"
+              data-testid="upload-reupload-mismatch"
+              data-warn={reuploadCheck?.warn ?? undefined}
+              className="mt-3 flex items-start gap-2 rounded-md border border-[var(--fanous-color-accent)] bg-[var(--fanous-color-surface)] p-3 text-sm text-[var(--fanous-color-text-primary)]"
+            >
+              <AlertCircle size={16} className="mt-0.5 flex-shrink-0 text-[var(--fanous-color-accent)]" aria-hidden="true" />
+              <span className="break-words">{reuploadWarning}</span>
+            </div>
+          )}
         </div>
 
         {uploadProgress && (
           <div className="mb-6" data-testid="upload-progress" data-state={uploadProgress.state}>
-            <div className="flex items-center justify-between mb-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
               <span className="text-sm font-medium text-gray-700 dark:text-gray-300" data-testid="upload-progress-status">
-                {uploadProgress.state === 'uploading' && t.upload.uploading}
+                {uploadProgress.state === 'uploading' && (uploadProgress.reconnecting ? <span data-testid="upload-reconnecting" role="status">{t.upload.reconnecting}</span> : t.upload.uploading)}
                 {uploadProgress.state === 'paused' && t.upload.paused}
                 {uploadProgress.state === 'processing' && t.upload.processingVideo}
                 {uploadProgress.state === 'complete' && t.upload.uploadComplete}
                 {uploadProgress.state === 'error' && t.upload.uploadFailed}
               </span>
-              <span className="text-sm text-gray-500" data-testid="upload-progress-percent">{uploadProgress.percentage.toFixed(0)}%</span>
+              <span className="text-sm text-gray-500" data-testid="upload-progress-percent">{formatPercent(lang, Math.round(uploadProgress.percentage) / 100)}</span>
             </div>
 
             <div
@@ -601,7 +904,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
                     : uploadProgress.state === 'complete'
                     ? 'bg-green-600'
                     : uploadProgress.state === 'paused'
-                    ? 'bg-yellow-600'
+                    ? 'bg-brand'
                     : 'bg-blue-600'
                 }`}
                 style={{ width: `${uploadProgress.percentage}%` }}
@@ -610,13 +913,13 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
 
             {/* Upload stats */}
             {uploadProgress.state === 'uploading' && uploadProgress.bytesUploaded && uploadProgress.bytesTotal && (
-              <div className="flex items-center justify-between text-xs text-gray-500">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
                 <span>
-                  {t.upload.bytesUploaded}: {formatBytes(uploadProgress.bytesUploaded)} / {formatBytes(uploadProgress.bytesTotal)}
+                  {t.upload.bytesUploaded}: {formatSize(uploadProgress.bytesUploaded)} / {formatSize(uploadProgress.bytesTotal)}
                 </span>
                 {uploadProgress.speed && (
                   <span>
-                    {t.upload.speed}: {formatBytes(uploadProgress.speed)}/s
+                    {t.upload.speed}: {formatSize(uploadProgress.speed)}/s
                   </span>
                 )}
                 {uploadProgress.timeRemaining && (
@@ -636,7 +939,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
 
             {/* Schedule error - shown after upload completes but scheduling failed */}
             {scheduleError && uploadProgress.state === 'complete' && (
-              <div className="flex items-start mt-3 p-3 bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-400 rounded-lg">
+              <div className="flex items-start mt-3 p-3 bg-brand-soft dark:bg-brand-soft text-brand-ink dark:text-brand-ink rounded-lg">
                 <AlertCircle size={16} className="me-2 mt-0.5 flex-shrink-0" />
                 <span className="text-sm">{scheduleError}</span>
               </div>
@@ -648,7 +951,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
           {/* Template Selector */}
           <TemplateSelector
             onTemplateApply={handleTemplateApply}
-            channelName={auth.user?.channelName || auth.user?.email}
+            channelName={activeChannel?.name || auth.user?.channelName || auth.user?.email}
             uploaderName={auth.user?.name || auth.user?.email}
           />
 
@@ -666,11 +969,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
                 lang="en"
                 data-testid="upload-lang-tab-en"
                 onClick={() => setActiveTab('en')}
-                className={`px-4 py-2 text-sm font-medium rounded-t-md transition-colors ${
-                  activeTab === 'en'
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-300 dark:hover:bg-gray-600'
-                }`}
+                className="tab-item"
                 disabled={uploadProgress?.state === 'uploading'}
               >
                 English
@@ -682,11 +981,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
                 lang="ar"
                 data-testid="upload-lang-tab-ar"
                 onClick={() => setActiveTab('ar')}
-                className={`px-4 py-2 text-sm font-medium rounded-t-md transition-colors ${
-                  activeTab === 'ar'
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-300 dark:hover:bg-gray-600'
-                }`}
+                className="tab-item"
                 disabled={uploadProgress?.state === 'uploading'}
               >
                 العربية
@@ -702,7 +997,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
                 aria-label={t.upload.titlePlaceholderEn}
                 data-testid="upload-title-en"
                 dir="ltr"
-                required
+                required={!metadata.titleAr.trim()}
                 disabled={uploadProgress?.state === 'uploading'}
               />
             )}
@@ -720,6 +1015,9 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
               />
             )}
           </div>
+
+          <CaptionTitleSuggestion videoId={resumeVideoId} title={metadata.titleEn} localized={{ ar: metadata.titleAr }}
+            saveOnAccept onAccept={({ ar, en }) => setMetadata((current) => ({ ...current, title: en, titleEn: en, titleAr: ar }))} />
 
           {/* Description with Language Tabs */}
           <div>
@@ -756,8 +1054,38 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
 
           {/* Category Selector */}
           <CategorySelector
-            value={metadata.category}
-            onChange={(category) => setMetadata(prev => ({ ...prev, category }))}
+            value={categoryState.category}
+            onChange={(category) => setCategoryState(pickCategory(category))}
+            suggestion={categorySuggestion}
+            aiSelected={categoryState.aiApplied}
+            suggesting={categorySuggesting}
+            disabled={uploadProgress?.state === 'uploading'}
+          />
+
+          {/* Playlists: picked or created here, added once the video record exists */}
+          {playlists && !resumeVideoId && (
+            <PlaylistPicker
+              id="upload-playlists"
+              testId="upload-playlists"
+              label={t.playlist.upload.label}
+              hint={t.playlist.upload.hint}
+              playlists={playlists.list}
+              loading={playlists.loading}
+              failed={playlists.failed}
+              selected={selectedPlaylists}
+              onChange={setSelectedPlaylists}
+              onCreate={playlists.create}
+              disabled={uploadProgress?.state === 'uploading'}
+              locked={playlistsRequested}
+            />
+          )}
+
+          {/* Upload as Short / as video (wins over detection) */}
+          <VideoFormatChoice
+            value={metadata.format}
+            onChange={(format) => setMetadata(prev => ({ ...prev, format }))}
+            name="videoUploadFormat"
+            testIdPrefix="video-upload-format"
             disabled={uploadProgress?.state === 'uploading'}
           />
 
@@ -768,7 +1096,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
                 id="isPublic"
                 checked={scheduleData ? false : metadata.isPublic}
                 onChange={(e) => setMetadata(prev => ({ ...prev, isPublic: e.target.checked }))}
-                className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded disabled:opacity-50"
+                className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded aun-disabled-field"
                 disabled={uploadProgress?.state === 'uploading' || !!scheduleData}
                 data-testid="upload-is-public"
               />
@@ -776,10 +1104,40 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
                 {t.upload.makePublic}
               </label>
             </div>
+            {!scheduleData && !metadata.isPublic && (
+              <div className="flex items-center ms-6">
+                <input
+                  type="checkbox"
+                  id="isUnlisted"
+                  checked={!!metadata.isUnlisted}
+                  onChange={(e) => setMetadata(prev => ({ ...prev, isUnlisted: e.target.checked }))}
+                  className="h-4 w-4 rounded border-[var(--fanous-color-outline)] accent-[var(--fanous-color-primary)] focus:ring-[var(--fanous-color-focus-ring)] aun-disabled-field"
+                  disabled={uploadProgress?.state === 'uploading' || saveAsDraft}
+                  data-testid="upload-is-unlisted"
+                />
+                <label htmlFor="isUnlisted" className="ms-2 block text-sm text-[var(--fanous-color-text-secondary)]">
+                  {t.upload.makeUnlisted}
+                </label>
+              </div>
+            )}
             {scheduleData && (
               <p className="text-xs text-blue-600 dark:text-blue-400 ms-6">
                 {t.upload.privateUntilScheduled}
               </p>
+            )}
+            {!scheduleData && (
+              <div className="flex items-center">
+                <input
+                  type="checkbox"
+                  id="saveAsDraft"
+                  checked={saveAsDraft}
+                  onChange={(e) => setSaveAsDraft(e.target.checked)}
+                  className="h-4 w-4 rounded border-border accent-[var(--fanous-color-primary)] aun-disabled-field"
+                  disabled={uploadProgress?.state === 'uploading'}
+                  data-testid="upload-save-draft"
+                />
+                <label htmlFor="saveAsDraft" className="ms-2 block text-sm">{t.studio.saveAsDraft}</label>
+              </div>
             )}
           </div>
 
@@ -797,13 +1155,14 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
           />
         </div>
 
+        {termsNotice}
         <div className="flex gap-3">
           {!uploadProgress || uploadProgress.state === 'idle' ? (
             <>
               <UploadButton
                 onClick={uploadVideo}
                 text={t.upload.uploadTitle}
-                disabled={!metadata.titleEn.trim()}
+                disabled={!hasAnyLanguage({ en: metadata.titleEn, ar: metadata.titleAr })}
                 className="flex-1 justify-center"
                 showIcon={false}
                 testId="upload-submit"
@@ -823,7 +1182,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
                 type="button"
                 onClick={pauseUpload}
                 data-testid="upload-pause"
-                className="flex-1 bg-yellow-600 text-white px-4 py-2 rounded-md hover:bg-yellow-700 focus:outline-none focus:ring-2 focus:ring-yellow-500 font-medium flex items-center justify-center gap-2"
+                className="flex-1 bg-brand text-on-brand px-4 py-2 rounded-md hover:bg-brand-hover focus:outline-none focus:ring-2 focus:ring-brand font-medium flex items-center justify-center gap-2"
               >
                 <Pause size={16} />
                 {t.upload.pause}
@@ -883,7 +1242,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
               onClick={resetForm}
               data-testid="upload-close-form"
               disabled={uploadProgress.state === 'processing'}
-              className="flex-1 bg-gray-600 text-white px-4 py-2 rounded-md hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-gray-500 font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+              className="flex-1 bg-gray-600 text-white px-4 py-2 rounded-md hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-gray-500 font-medium aun-disabled-primary disabled:cursor-not-allowed"
             >
               {t.common.close}
             </button>
@@ -895,6 +1254,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
 
   return (
     <div className={className}>
+      {leaveDialog}
       <div
         className={`relative border-2 border-dashed rounded-lg p-12 text-center transition-colors ${
           isDragOver
@@ -910,7 +1270,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
         <input
           ref={fileInputRef}
           type="file"
-          accept="video/*"
+          accept={VIDEO_PICKER_ACCEPT}
           onChange={handleFileInputChange}
           className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
           multiple={false}
@@ -931,10 +1291,10 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
           <p className="text-gray-600 dark:text-gray-400 mb-4">
             {t.upload.dragDropFiles}
           </p>
-          {/* Size and duration are unlimited (TUS), so only the formats are listed;
-              the old line read "Max No limit • Max No limit" in both languages */}
+          {/* Only the formats here; the tier's size and length limits (#1429) are in the page's guidelines */}
           <p className="text-sm text-gray-500 dark:text-gray-400" data-testid="upload-supported-formats">
-            {t.upload.supports} MP4, MOV, AVI, WebM
+            {/* Arabic copy takes the Arabic comma «،», never the Latin one */}
+            {t.upload.supports} {videoFormatsText(lang)}
           </p>
         </div>
       </div>

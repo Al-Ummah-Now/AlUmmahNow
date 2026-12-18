@@ -1,3 +1,4 @@
+import { isValidContentId } from '@/lib/embed/params';
 import type { Metadata } from 'next';
 import { logger } from '@/lib/logger-client';
 import { loadChannelById } from '@/lib/channel-loaders';
@@ -5,7 +6,10 @@ import { notFound } from 'next/navigation';
 import { isLocaleSupported } from '@/lib/i18n/utils';
 import { getCurrentUserId } from '@/lib/channel-utils';
 import { ChannelPageShell } from '@/components/Channel/ChannelPageShell';
-import { buildChannelMetadata } from '@/lib/channel-metadata';
+import { ChannelDesign } from '@/components/Channel/ChannelDesign';
+import { buildChannelJsonLd, buildChannelMetadata } from '@/lib/channel-metadata';
+import { JsonLd } from '@/components/seo/JsonLd';
+import { notFoundMetadata } from '@/lib/seo/not-found-metadata';
 
 interface ChannelLayoutProps {
   children: React.ReactNode;
@@ -18,7 +22,11 @@ interface ChannelLayoutProps {
 /** Canonical link points at /{locale}/@{handle} when the channel has a handle. */
 export async function generateMetadata({ params }: Pick<ChannelLayoutProps, 'params'>): Promise<Metadata> {
   const { locale, id } = await params;
-  return buildChannelMetadata(await loadChannelById(id), locale);
+  if (!isValidContentId(id)) notFound();
+  const channel = isLocaleSupported(locale) ? await loadChannelById(id) : null;
+  // The layout answers 404 (or the Worker 410): the error page's title and robots
+  if (!channel) return notFoundMetadata();
+  return buildChannelMetadata(channel, locale);
 }
 
 /**
@@ -30,10 +38,11 @@ export default async function ChannelLayout({
   params,
 }: ChannelLayoutProps) {
   const { locale, id } = await params;
+  if (!isValidContentId(id)) notFound();
 
   // Validate locale
   if (!isLocaleSupported(locale)) {
-    logger.warn(`[ChannelLayout] Unsupported locale: ${locale}`);
+    logger.debug(`[ChannelLayout] Unsupported locale: ${locale}`);
     notFound();
   }
 
@@ -44,8 +53,11 @@ export default async function ChannelLayout({
   }
 
   return (
-    <ChannelPageShell channel={channel} locale={locale} isOwner={!!userId && channel.userId === userId}>
-      {children}
-    </ChannelPageShell>
+    <ChannelDesign channel={channel}>
+      <ChannelPageShell channel={channel} locale={locale} isOwner={!!userId && channel.userId === userId}>
+        <JsonLd data={await buildChannelJsonLd(channel, locale)} />
+        {children}
+      </ChannelPageShell>
+    </ChannelDesign>
   );
 }

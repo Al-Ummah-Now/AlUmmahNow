@@ -1,0 +1,60 @@
+/**
+ * Platform limits (internal; admin-api proxies with the permission check and the audit row; #1430).
+ *
+ *   GET /internal/platform-limits/rate-limits         EdgeRateLimitsView
+ *   PUT /internal/platform-limits/rate-limits         { limits: { BINDING: perMinute }, actorId }
+ *   GET /internal/platform-limits/community-uploads   CommunityUploadLimitsView
+ *   PUT /internal/platform-limits/community-uploads   { imageMb, gifMb, actorId }
+ */
+import { z } from 'zod';
+import { Hono, type Context } from 'hono';
+import { RecordId } from '../../validation/identifiers';
+import { apiError } from '../../lib/api-error';
+import {
+	PlatformLimitsError,
+	PlatformLimitsReadError,
+	readCommunityUploadLimitsView,
+	readEdgeRateLimitsView,
+	saveCommunityUploadLimits,
+	saveEdgeRateLimits,
+	type PlatformLimitsEnv,
+} from '../../lib/platform/limits';
+
+export function createPlatformLimitsInternalRouter() {
+	const app = new Hono<{ Bindings: PlatformLimitsEnv }>();
+	// Storage could not be read: 503, never the defaults (admin-api merges a partial change onto what it reads)
+	const freshRead = async <T,>(c: Context, read: () => Promise<T>) => {
+		try {
+			return c.json({ success: true, result: await read() });
+		} catch (error) {
+			if (error instanceof PlatformLimitsReadError) return apiError(c, 503, 'storage_unavailable');
+			throw error;
+		}
+	};
+
+	app.get('/rate-limits', (c) => freshRead(c, () => readEdgeRateLimitsView(c.env, true)));
+	app.put('/rate-limits', async (c) => {
+		const parsed = z.object({ limits: z.unknown(), actorId: RecordId.default('unknown') }).safeParse(await c.req.json().catch(() => null));
+		if (!parsed.success) return apiError(c, 400, 'bad_request');
+		try {
+			return c.json({ success: true, result: await saveEdgeRateLimits(c.env, parsed.data.limits, parsed.data.actorId) });
+		} catch (error) {
+			if (error instanceof PlatformLimitsError) return apiError(c, 400, 'invalid_request', { reason: error.code, field: error.field, error: error.message });
+			throw error;
+		}
+	});
+
+	app.get('/community-uploads', (c) => freshRead(c, () => readCommunityUploadLimitsView(c.env, true)));
+	app.put('/community-uploads', async (c) => {
+		const parsed = z.object({ imageMb: z.unknown(), gifMb: z.unknown(), actorId: RecordId.default('unknown') }).safeParse(await c.req.json().catch(() => null));
+		if (!parsed.success) return apiError(c, 400, 'bad_request');
+		try {
+			return c.json({ success: true, result: await saveCommunityUploadLimits(c.env, parsed.data, parsed.data.actorId) });
+		} catch (error) {
+			if (error instanceof PlatformLimitsError) return apiError(c, 400, 'invalid_request', { reason: error.code, field: error.field, error: error.message });
+			throw error;
+		}
+	});
+
+	return app;
+}

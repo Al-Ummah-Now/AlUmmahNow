@@ -2,16 +2,17 @@ name: Release regressions
 
 # The release E2E suite (apps/web/e2e/release, playwright.release.config.ts):
 # web/profile/admin-web sign-in, callback errors, playback, watch history and
-# uploads, each spec with its own new sink user. Runs against QA on every PR
-# into main, and against stage from the release workflow (workflow_call with
-# env: stage). Independent of the legacy E2E suite (e2e-tests.yml).
+# uploads, each spec with its own new sink user. Runs against stage from the
+# release workflow (workflow_call with env: stage), and by hand. Independent of
+# the legacy E2E suite (e2e-tests.yml).
 #
 # It needs only @playwright/test, so it does not install the monorepo (no
 # GitHub Packages token, no build). Only the test step sees secrets.
 
+# No pull_request, push or schedule trigger (owner 2026-11-13: tests run against QA only on numbered
+# releases; QA's D1 read volume). Pull requests rely on the local stack (local-e2e.yml). The release
+# workflow calls this against stage as its gate; workflow_dispatch runs it by hand on qa or stage.
 on:
-  pull_request:
-    branches: [main]
   workflow_dispatch:
     inputs:
       env:
@@ -19,6 +20,14 @@ on:
         type: choice
         options: [qa, stage]
         default: qa
+      repeat:
+        description: 'Run every test this many times, no retries (the nightly flake hunt uses 3)'
+        type: number
+        default: 1
+      spec:
+        description: 'Only spec files matching this (e.g. live-stream); by hand only, empty = the whole suite'
+        type: string
+        default: ''
   workflow_call:
     inputs:
       env:
@@ -30,6 +39,11 @@ on:
         type: string
         required: false
         default: ''
+      repeat:
+        description: 'Run every test this many times, no retries (1 = the normal gate: one retry, flaky reported)'
+        type: number
+        required: false
+        default: 1
     secrets:
       E2E_CODE_SINK_SECRET:
         description: 'Auth server code sink secret for the target env'
@@ -46,13 +60,46 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Two parallel parts of one run, so Bunny's encode wait no longer adds onto the release:
+  #   main:   the deployed specs that don't wait for an encode, then the shared-state specs
+  #           (one run at a time, <env>-global lock), then the @load report;
+  #   encode: the specs that upload to Bunny and wait for it (ENCODE_SPECS in
+  #           playwright.release.config.ts) under the 2-slot <env>-encode lock.
+  # Each part has its own run accounts (E2E_RUN_ID: the encode part's attempt carries a leading 5),
+  # teardown, leftover check, upload budget and artifacts. A release waits for the slower part.
   release-e2e:
-    name: Release regressions (${{ inputs.env || 'qa' }})
+    name: Release regressions (${{ inputs.env || 'qa' }})${{ matrix.part == 'encode' && ' - encode' || '' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    # 163 tests on 4 workers took ~25 min with slow Bunny encodes (v2026.11.10.11);
+    # plus up to 40 min waiting for the shared-state lock and 60 for an encode slot.
+    # Repeat runs (nightly) take longer.
+    timeout-minutes: ${{ (inputs.repeat || 1) > 1 && 300 || 180 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [main, encode]
+    permissions:
+      contents: write  # only the trusted qa-lock steps get the token (a git ref is the lock)
+      actions: read  # qa-lock: is the lock's holder run still going?
     env:
       E2E_ENV: ${{ inputs.env || 'qa' }}
       PLAYWRIGHT_VERSION: 1.56.1  # keep in step with apps/web/package.json
+      # Run mode: every account the specs register is e2e+<run>-<attempt>-rel-…,
+      # recorded before it exists and deleted by the teardown step below
+      # (apps/web/e2e/test-utils/run-users.ts)
+      # The encode part's accounts are e2e+<run>-5<attempt>-…, so each part's teardown and leftover
+      # check (accounts LIKE e2e+<E2E_RUN_ID>-%, Bunny titles holding E2E_RUN_ID) only ever see that
+      # part's own: neither marker is a prefix or a substring of the other (-1 vs -51)
+      E2E_RUN_ID: ${{ github.run_id }}-${{ matrix.part == 'encode' && format('5{0}', github.run_attempt) || github.run_attempt }}
+      # In every throwaway user's email (targets.ts sinkEmail): the upload budget finds this part's users
+      E2E_RUN_TAG: g${{ github.run_id }}a${{ github.run_attempt }}${{ matrix.part == 'encode' && 'e' || '' }}
+      # --repeat-each for the nightly flake hunt; a repeat run has no retries, so every
+      # attempt counts (outcome-reporter.ts writes release-outcomes*.json per test and repeat)
+      E2E_REPEAT: ${{ inputs.repeat || 1 }}
+      # By hand only: run the spec files matching this (playwright file filter), nothing else
+      E2E_SPEC: ${{ github.event_name == 'workflow_dispatch' && inputs.spec || '' }}
+      E2E_RETRIES: ${{ (inputs.repeat || 1) > 1 && '0' || '1' }}
+      AUTH_URL: ${{ (inputs.env || 'qa') == 'stage' && 'https://auth.stage.alummahnow.net' || 'https://auth.qa.alummahnow.net' }}
     steps:
       - name: Check target
         run: |
@@ -64,8 +111,34 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref || '' }}
+          # The job token can write refs (the lock): keep it out of .git/config
+          persist-credentials: false
 
-      - uses: actions/setup-node@v6
+      # The artifact scanner comes from this workflow's own commit, never from
+      # inputs.ref: it runs with the secrets in its env.
+      - name: Check out the artifact scanner (trusted)
+        uses: actions/checkout@v4
+        with:
+          path: .ci-trusted
+          sparse-checkout: |
+            scripts/ci
+            scripts/release
+            scripts/e2e
+            apps/web/e2e/test-utils
+          persist-credentials: false
+
+      # Quarantine needs an issue and an owner: a test.fixme in the release suite must say
+      # "quarantined: #<issue> @<owner>" (scripts/ci/check-quarantine.ts)
+      - name: Quarantined specs have an issue and an owner
+        run: node --experimental-strip-types --no-warnings "$GITHUB_WORKSPACE/.ci-trusted/scripts/ci/check-quarantine.ts" apps/web/e2e/release
+
+      - name: Run accounts file
+        run: |
+          echo "E2E_RUN_USERS_FILE=$RUNNER_TEMP/run-users.txt" >> "$GITHUB_ENV"
+          # Videos and channels the builders make, for the leftover check's Bunny and R2 lookups
+          echo "E2E_RUN_RESOURCES_FILE=$RUNNER_TEMP/run-resources.txt" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
 
@@ -74,33 +147,398 @@ jobs:
       - name: Prepare the suite
         run: |
           SUITE="$RUNNER_TEMP/release-e2e"
-          mkdir -p "$SUITE/e2e/test-utils"
+          mkdir -p "$SUITE/e2e/test-utils" "$SUITE/src/lib/auth"
           cp -R apps/web/e2e/release apps/web/e2e/test-fixtures "$SUITE/e2e/"
-          cp apps/web/e2e/test-utils/code-sink.ts "$SUITE/e2e/test-utils/"
+          cp apps/web/e2e/test-utils/code-sink.ts apps/web/e2e/test-utils/run-users.ts apps/web/e2e/test-utils/placement.ts apps/web/e2e/test-utils/browser-session.ts apps/web/e2e/test-utils/digits.ts "$SUITE/e2e/test-utils/"
+          cp apps/web/src/lib/auth/session-cookie.ts apps/web/src/lib/auth/own-account.ts "$SUITE/src/lib/auth/"
           cp apps/web/playwright.release.config.ts "$SUITE/"
           cd "$SUITE"
           npm init -y > /dev/null
           npm install --no-audit --no-fund "@playwright/test@$PLAYWRIGHT_VERSION"
           echo "SUITE=$SUITE" >> "$GITHUB_ENV"
 
-      # chromium for the auth flows, branded Chrome for real H.264 playback
+      # chromium for the auth flows, branded Chrome for real H.264 playback,
+      # firefox and webkit for the cross-browser specs (ALL_BROWSERS in the config)
       - name: Install browsers
-        working-directory: ${{ env.SUITE }}
-        run: npx playwright install --with-deps chromium chrome
+        uses: ./.github/actions/playwright-install
+        with:
+          working-directory: ${{ env.SUITE }}
+          runner: npx
+          browsers: chromium chrome firefox webkit
+
+      # One password for this run's throwaway users, known to the workflow so
+      # the artifact scan below can look for it (targets.ts TEST_PASSWORD).
+      - name: Generate the test password
+        run: |
+          pw="Rel-$(openssl rand -base64 18 | tr '+/' '-_' | tr -d '=')-1!"
+          echo "::add-mask::$pw"
+          echo "E2E_TEST_PASSWORD=$pw" >> "$GITHUB_ENV"
+
+      # live-stream.player.spec.ts pushes a real test stream (test pattern + tone) with ffmpeg
+      - name: Install ffmpeg for the live stream spec
+        if: matrix.part == 'main'
+        uses: ./.github/actions/apt-install
+        with:
+          packages: ffmpeg
+          no-install-recommends: 'true'
 
       - name: Run release regressions
+        if: matrix.part == 'main'
         working-directory: ${{ env.SUITE }}
         env:
           CI: 'true'
           E2E_CODE_SINK_SECRET: ${{ secrets.E2E_CODE_SINK_SECRET || (inputs.env == 'stage' && secrets.E2E_CODE_SINK_SECRET_STAGE) || secrets.E2E_CODE_SINK_SECRET_QA }}
           TEST_PROMOTE_SECRET: ${{ secrets.TEST_PROMOTE_SECRET || (inputs.env == 'stage' && secrets.TEST_PROMOTE_SECRET_STAGE) || secrets.TEST_PROMOTE_SECRET_QA }}
-        run: npx playwright test -c playwright.release.config.ts
+          # agent-mcp.spec.ts: on a manual QA run the seeded QA super admin turns the agentAccess
+          # switch on for the run and puts it back after (never on stage or a release run)
+          E2E_SUPERADMIN_EMAIL: ${{ github.event_name == 'workflow_dispatch' && inputs.env == 'qa' && 'qa-superadmin@delivered.resend.dev' || '' }}
+          E2E_SUPERADMIN_PASSWORD: ${{ github.event_name == 'workflow_dispatch' && inputs.env == 'qa' && secrets.QA_SEED_PASSWORD || '' }}
+          # The shared-state specs run below under their lock; the encode-waiting specs in the encode part
+          E2E_SHARED_STATE: skip
+          E2E_ENCODE: skip
+        run: npx playwright test -c playwright.release.config.ts --repeat-each="$E2E_REPEAT" --pass-with-no-tests ${E2E_SPEC:+"$E2E_SPEC"}
+
+      # The specs that wait for Bunny to encode an upload share one encode queue with
+      # every other run on the QA/stage library: at most two runs encode at once
+      # (scripts/ci/qa-lock.ts --slots, #838). Waiting is a queue, never a failure.
+      - name: Acquire an ${{ env.E2E_ENV }}-encode slot
+        id: encode-lock
+        if: matrix.part == 'encode' && !cancelled()
+        timeout-minutes: 65
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node --experimental-strip-types --no-warnings "$GITHUB_WORKSPACE/.ci-trusted/scripts/ci/qa-lock.ts" acquire "$E2E_ENV-encode" --slots 2 --ttl-min 40 --max-wait-min 60
+
+      - name: Run encode-waiting specs
+        if: steps.encode-lock.outputs.holder != '' && !cancelled()
+        working-directory: ${{ env.SUITE }}
+        # Uploads (~5 min) + the shared clips' encode (up to 9 min, waited for once) + embeds and
+        # playback across chrome/webkit; was 40, which a slow QA encode queue overran
+        timeout-minutes: 55
+        env:
+          CI: 'true'
+          E2E_CODE_SINK_SECRET: ${{ secrets.E2E_CODE_SINK_SECRET || (inputs.env == 'stage' && secrets.E2E_CODE_SINK_SECRET_STAGE) || secrets.E2E_CODE_SINK_SECRET_QA }}
+          TEST_PROMOTE_SECRET: ${{ secrets.TEST_PROMOTE_SECRET || (inputs.env == 'stage' && secrets.TEST_PROMOTE_SECRET_STAGE) || secrets.TEST_PROMOTE_SECRET_QA }}
+          E2E_SHARED_STATE: skip
+          E2E_ENCODE: only
+          E2E_OUTPUT_SUFFIX: encode
+          E2E_REQUIRE_MEDIA: ${{ env.E2E_SPEC == '' && '1' || '0' }}
+          # One set of clips for the whole part, uploaded once in the global setup and deleted at
+          # the end (e2e/release/run-videos.ts): retries, workers and projects never re-upload
+          E2E_SHARED_RUN_VIDEOS: '1'
+          E2E_RUN_VIDEOS_FILE: ${{ runner.temp }}/run-videos.json
+        run: npx playwright test -c playwright.release.config.ts --repeat-each="$E2E_REPEAT" --pass-with-no-tests ${E2E_SPEC:+"$E2E_SPEC"}
+
+      - name: Release the ${{ env.E2E_ENV }}-encode slot
+        if: always() && steps.encode-lock.outputs.holder != ''
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node --experimental-strip-types --no-warnings "$GITHUB_WORKSPACE/.ci-trusted/scripts/ci/qa-lock.ts" release "${{ steps.encode-lock.outputs.lock }}" --holder "${{ steps.encode-lock.outputs.holder }}"
+
+      # errors.spec.ts and site-theme.spec.ts change state no run owns (the shared
+      # test error group, the global site theme): one run at a time per
+      # environment. The lock waits its turn; nobody is replaced or cancelled.
+      # Trusted copy: it runs with the write token.
+      # Since the local stack took them (#965), qa/stage usually have no shared-state specs to run:
+      # then the lock is not taken at all (it used to cost 14-40 min of waiting for zero tests)
+      - name: Shared-state specs for this target?
+        id: shared
+        if: matrix.part == 'main' && !cancelled()
+        working-directory: ${{ env.SUITE }}
+        env:
+          E2E_SHARED_STATE: only
+        # A listing that fails reports no count, so the lock and the specs still run
+        run: |
+          if npx playwright test -c playwright.release.config.ts --list --pass-with-no-tests ${E2E_SPEC:+"$E2E_SPEC"} > "$RUNNER_TEMP/shared-list.txt" 2>&1; then
+            n=$(grep -cE '^ +\[' "$RUNNER_TEMP/shared-list.txt" || true)
+            echo "Shared-state tests for $E2E_ENV: $n"
+            echo "count=$n" >> "$GITHUB_OUTPUT"
+          else
+            tail -20 "$RUNNER_TEMP/shared-list.txt"
+          fi
+
+      - name: Acquire the ${{ env.E2E_ENV }}-global lock
+        id: lock
+        if: matrix.part == 'main' && steps.shared.outputs.count != '0' && !cancelled()
+        timeout-minutes: 45
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node --experimental-strip-types --no-warnings "$GITHUB_WORKSPACE/.ci-trusted/scripts/ci/qa-lock.ts" acquire "$E2E_ENV-global" --ttl-min 30 --max-wait-min 40
+
+      - name: Run shared-state specs
+        if: steps.lock.outputs.holder != '' && !cancelled()
+        working-directory: ${{ env.SUITE }}
+        timeout-minutes: 25
+        env:
+          CI: 'true'
+          E2E_CODE_SINK_SECRET: ${{ secrets.E2E_CODE_SINK_SECRET || (inputs.env == 'stage' && secrets.E2E_CODE_SINK_SECRET_STAGE) || secrets.E2E_CODE_SINK_SECRET_QA }}
+          TEST_PROMOTE_SECRET: ${{ secrets.TEST_PROMOTE_SECRET || (inputs.env == 'stage' && secrets.TEST_PROMOTE_SECRET_STAGE) || secrets.TEST_PROMOTE_SECRET_QA }}
+          E2E_SHARED_STATE: only
+          E2E_OUTPUT_SUFFIX: shared-state
+        run: npx playwright test -c playwright.release.config.ts --repeat-each="$E2E_REPEAT" --pass-with-no-tests ${E2E_SPEC:+"$E2E_SPEC"}
+
+      - name: Release the ${{ env.E2E_ENV }}-global lock
+        if: always() && steps.lock.outputs.holder != ''
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node --experimental-strip-types --no-warnings "$GITHUB_WORKSPACE/.ci-trusted/scripts/ci/qa-lock.ts" release "$E2E_ENV-global" --holder "${{ steps.lock.outputs.holder }}"
+
+      # Pass, fail or cancelled: the run's accounts are deleted from the auth
+      # server (soft delete + immediate purge, QA/stage-only route). Content they
+      # left ("Release E2E …", their channels) goes with the QA cleanup.
+      # Trusted copy: it runs with the secrets.
+      # Load / performance / timing specs (tag @load: speed budgets, parallel-load probes): reported
+      # in the job summary, never gating a PR, main or a release (owner rule 2026-11-12). Not on PRs
+      # (no extra QA load); nightly, by hand and in releases (workflow_call).
+      - name: Load and timing specs (non-blocking)
+        if: matrix.part == 'main' && github.event_name != 'pull_request' && env.E2E_SPEC == '' && !cancelled()
+        continue-on-error: true
+        working-directory: ${{ env.SUITE }}
+        timeout-minutes: 30
+        env:
+          CI: 'true'
+          E2E_CODE_SINK_SECRET: ${{ secrets.E2E_CODE_SINK_SECRET || (inputs.env == 'stage' && secrets.E2E_CODE_SINK_SECRET_STAGE) || secrets.E2E_CODE_SINK_SECRET_QA }}
+          TEST_PROMOTE_SECRET: ${{ secrets.TEST_PROMOTE_SECRET || (inputs.env == 'stage' && secrets.TEST_PROMOTE_SECRET_STAGE) || secrets.TEST_PROMOTE_SECRET_QA }}
+          E2E_LOAD: only
+          E2E_SHARED_STATE: skip
+          E2E_ENCODE: skip
+          E2E_OUTPUT_SUFFIX: load
+        run: |
+          set +e
+          npx playwright test -c playwright.release.config.ts --reporter=line > "$RUNNER_TEMP/load.txt" 2>&1
+          code=$?
+          tail -60 "$RUNNER_TEMP/load.txt"
+          {
+            echo "### Load and timing specs (non-blocking)"
+            if [ "$code" = 0 ]; then echo "All @load specs passed."; else echo "Some @load specs failed (exit $code). They are reported here and do not gate this run."; fi
+            echo '```'
+            grep -E "^ +[0-9]+ (passed|failed|flaky|skipped)|^ +[0-9]+\) \[" "$RUNNER_TEMP/load.txt" | head -40
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+
+      # Real Bunny uploads are capped (owner, 2026-11-12: a full QA run made 200-300 and ~9,000 piled up
+      # in the shared test library). Every upload is in the run resource file: the builders' videos and
+      # the upload page's (trackRunUploads). Expected per release: 8 (3 shared clips + 5 upload specs).
+      # A spec retried after a provider slowdown (e2e/release/provider-retry.ts: once, its first
+      # attempt's videos deleted) records a "provider-retry" line and may upload once more.
+      - name: Bunny upload cap
+        if: always()
+        env:
+          UPLOAD_CAP: 10
+        run: |
+          n=0
+          r=0
+          if [ -f "$E2E_RUN_RESOURCES_FILE" ]; then
+            n=$(awk '$1 == "video" { print $2 }' "$E2E_RUN_RESOURCES_FILE" | sort -u | wc -l | tr -d ' ')
+            r=$(awk '$1 == "provider-retry" { print $2 }' "$E2E_RUN_RESOURCES_FILE" | sort -u | wc -l | tr -d ' ')
+          fi
+          UPLOAD_CAP=$((UPLOAD_CAP + r))
+          echo "### Bunny uploads (${{ matrix.part }} part): $n of at most $UPLOAD_CAP ($r provider retries)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Real Bunny uploads in this part: $n (cap $UPLOAD_CAP, $r provider retries)"
+          if [ "$n" -gt "$UPLOAD_CAP" ]; then
+            echo "::error::$n real Bunny uploads in this run part, over the cap of $UPLOAD_CAP: a spec uploads its own video where a shared run video (e2e/release/run-videos.ts) would do, or retries re-upload"
+            exit 1
+          fi
+
+      # The run accounts' ids, before they are deleted: the leftover check below looks for their rows
+      - name: Record the run accounts
+        if: always()
+        continue-on-error: true
+        run: |
+          echo "E2E_RUN_USER_IDS_FILE=$RUNNER_TEMP/run-user-ids.txt" >> "$GITHUB_ENV"
+          S="$GITHUB_WORKSPACE/.ci-trusted/scripts/e2e/run-leftovers.ts"
+          if [ ! -f "$S" ]; then echo "run-leftovers.ts is not on the base branch yet"; exit 0; fi
+          E2E_RUN_USER_IDS_FILE="$RUNNER_TEMP/run-user-ids.txt" node --experimental-strip-types --no-warnings "$S" --env "$E2E_ENV" --marker "$E2E_RUN_ID" --collect-ids
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      # The step's timeout grows with the run's accounts (deleted 4 at a time, #1073). A base-branch
+      # script without --step-minutes, or none at all, gets 15 minutes.
+      - name: Size the account deletion
+        id: teardown-size
+        if: always()
+        continue-on-error: true
+        run: |
+          m=$(node --experimental-strip-types --no-warnings "$GITHUB_WORKSPACE/.ci-trusted/scripts/e2e/teardown-run-users.ts" --auth-url "$AUTH_URL" --file "$E2E_RUN_USERS_FILE" --step-minutes 2>/dev/null) || m=15
+          case "$m" in ''|*[!0-9]*) m=15 ;; esac
+          echo "Account deletion step timeout: $m minutes"
+          echo "minutes=$m" >> "$GITHUB_OUTPUT"
+
+      - name: Delete the run accounts
+        if: always()
+        continue-on-error: true
+        timeout-minutes: ${{ fromJSON(steps.teardown-size.outputs.minutes || '15') }}
+        env:
+          E2E_CODE_SINK_SECRET: ${{ secrets.E2E_CODE_SINK_SECRET || (inputs.env == 'stage' && secrets.E2E_CODE_SINK_SECRET_STAGE) || secrets.E2E_CODE_SINK_SECRET_QA }}
+          TEST_PROMOTE_SECRET: ${{ secrets.TEST_PROMOTE_SECRET || (inputs.env == 'stage' && secrets.TEST_PROMOTE_SECRET_STAGE) || secrets.TEST_PROMOTE_SECRET_QA }}
+        run: >-
+          node --experimental-strip-types --no-warnings "$GITHUB_WORKSPACE/.ci-trusted/scripts/e2e/teardown-run-users.ts"
+          --auth-url "$AUTH_URL" --file "$E2E_RUN_USERS_FILE"
+
+      # Nothing this run created may be left (owner rule): its accounts, the videos, channels,
+      # playlists and posts they owned (ownership index; a video left = its Bunny video left), their
+      # creator tiers. Deleted content whose purge is queued is reported, not failed. Read-only.
+      # QA only: a read-only probe for the QA Bunny library and R2, bound to the Secrets Store key
+      # (never on the runner), one per run, deleted below (as bunny-qa-status.yml does, #951)
+      - name: Deploy the leftover probe
+        if: always() && env.E2E_ENV == 'qa'
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          P="$GITHUB_WORKSPACE/.ci-trusted/scripts/e2e/leftovers-probe"
+          if [ ! -f "$P/worker.js" ]; then echo "the probe is not on the base branch yet"; exit 0; fi
+          name="e2e-leftovers-${E2E_RUN_ID}"
+          echo "LEFTOVERS_PROBE_NAME=$name" >> "$GITHUB_ENV"
+          token=$(openssl rand -hex 32)
+          echo "::add-mask::$token"
+          echo "LEFTOVERS_PROBE_TOKEN=$token" >> "$GITHUB_ENV"
+          dir=$(mktemp -d); cp "$P/worker.js" "$dir/"
+          printf '{"PROBE_TOKEN":"%s"}' "$token" > "$RUNNER_TEMP/probe-secrets.json"
+          cat > "$dir/wrangler.json" <<JSON
+          {
+            "name": "$name",
+            "main": "worker.js",
+            "compatibility_date": "2025-09-01",
+            "workers_dev": true,
+            "r2_buckets": [
+              { "binding": "videos", "bucket_name": "videos-qa" },
+              { "binding": "MEDIA", "bucket_name": "al-ummah-now-media-qa" },
+              { "binding": "MEDIA_PRIVATE", "bucket_name": "al-ummah-now-media-private-qa" },
+              { "binding": "MEDIA_ORIGINALS", "bucket_name": "al-ummah-now-media-originals-qa" }
+            ],
+            "secrets_store_secrets": [
+              { "binding": "BUNNY_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "bunny-stream-key-qa" },
+              { "binding": "BUNNY_LIBRARY_ID", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "bunny-stream-library-id-qa" }
+            ]
+          }
+          JSON
+          (cd "$dir" && npx -y wrangler@4.161.0 deploy --secrets-file "$RUNNER_TEMP/probe-secrets.json" > "$RUNNER_TEMP/probe-deploy.txt" 2>&1) || { tail -20 "$RUNNER_TEMP/probe-deploy.txt"; exit 1; }
+          rm -f "$RUNNER_TEMP/probe-secrets.json"
+          url=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' "$RUNNER_TEMP/probe-deploy.txt" | head -1)
+          test -n "$url"
+          echo "LEFTOVERS_PROBE_URL=$url" >> "$GITHUB_ENV"
+
+      - name: Leftovers
+        if: always()
+        run: |
+          S="$GITHUB_WORKSPACE/.ci-trusted/scripts/e2e/run-leftovers.ts"
+          if [ ! -f "$S" ]; then echo "run-leftovers.ts is not on the base branch yet"; exit 0; fi
+          node --experimental-strip-types --no-warnings "$S" --env "$E2E_ENV" --marker "$E2E_RUN_ID"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Delete the leftover probe
+        if: always() && env.LEFTOVERS_PROBE_NAME != ''
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx -y wrangler@4.161.0 delete --name "$LEFTOVERS_PROBE_NAME" --force
+
+      # Uploads this run sent (its own users, by E2E_RUN_TAG): every upload with
+      # bytes is a Bunny encode in the library QA and stage share. Informational
+      # (a warning over budget). Trusted copy: it runs with the Cloudflare token.
+      # Without the token (workflow_call from the release) it warns and exits 0.
+      - name: Upload budget
+        if: always()
+        continue-on-error: true
+        run: >-
+          node --experimental-strip-types --no-warnings "$GITHUB_WORKSPACE/.ci-trusted/scripts/release/upload-budget.ts"
+          --env "$E2E_ENV" --emails "e2e+${E2E_RUN_ID}-%" --label "release run (${{ matrix.part }})" --max 30
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      # Artifacts of this public repo are downloadable by anyone signed in to
+      # GitHub: drop any report/trace that holds a secret or a storage state,
+      # then fail. Sign-in specs fill secrets in-page with trace off (secret-fill.ts).
+      - name: Scan test output for secrets
+        if: always()
+        env:
+          E2E_CODE_SINK_SECRET: ${{ secrets.E2E_CODE_SINK_SECRET || (inputs.env == 'stage' && secrets.E2E_CODE_SINK_SECRET_STAGE) || secrets.E2E_CODE_SINK_SECRET_QA }}
+          TEST_PROMOTE_SECRET: ${{ secrets.TEST_PROMOTE_SECRET || (inputs.env == 'stage' && secrets.TEST_PROMOTE_SECRET_STAGE) || secrets.TEST_PROMOTE_SECRET_QA }}
+        # Read from the trusted checkout on stdin (-I: no imports from the
+        # workspace), so nothing from inputs.ref runs with these secrets.
+        run: >-
+          python3 -I - --env E2E_TEST_PASSWORD --env E2E_CODE_SINK_SECRET --env TEST_PROMOTE_SECRET
+          --remove "$SUITE/release-report" "$SUITE/test-results" "$SUITE/release-report-shared-state" "$SUITE/test-results-shared-state"
+          "$SUITE/release-outcomes.json" "$SUITE/release-outcomes-shared-state.json"
+          "$SUITE/release-report-encode" "$SUITE/test-results-encode" "$SUITE/release-outcomes-encode.json"
+          < "$GITHUB_WORKSPACE/.ci-trusted/scripts/ci/scan-artifacts-for-secrets.py"
 
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: release-regressions-${{ env.E2E_ENV }}
+          name: release-regressions-${{ env.E2E_ENV }}${{ matrix.part == 'encode' && '-encode' || '' }}
           path: |
             ${{ env.SUITE }}/release-report/
             ${{ env.SUITE }}/test-results/
+            ${{ env.SUITE }}/release-report-shared-state/
+            ${{ env.SUITE }}/test-results-shared-state/
+            ${{ env.SUITE }}/release-report-encode/
+            ${{ env.SUITE }}/test-results-encode/
           retention-days: 14
+
+      # Per-test outcomes (titles and first error lines, scanned above), pass or fail:
+      # the nightly job reads them to file flaky specs (release-e2e-nightly.yml)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-outcomes-${{ env.E2E_ENV }}${{ matrix.part == 'encode' && '-encode' || '' }}
+          path: |
+            ${{ env.SUITE }}/release-outcomes.json
+            ${{ env.SUITE }}/release-outcomes-shared-state.json
+            ${{ env.SUITE }}/release-outcomes-encode.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # Owner rule 2026-12-14: "dont block on vendor issues". A test Bunny degraded (it never started or
+  # finished an encode in time, or kept losing a just-created upload) is skipped and does not block
+  # the release (apps/web/e2e/release/vendor-rules.ts), but it is flagged: one issue per target,
+  # "Bunny <env> encode degraded", rewritten with each run's numbers and closed by a full run
+  # without any. It never fails: the gate is the suite's own result.
+  vendor-report:
+    name: Flag Bunny degradation (${{ inputs.env || 'qa' }})
+    needs: release-e2e
+    if: always() && needs.release-e2e.result != 'cancelled' && needs.release-e2e.result != 'skipped'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # A report, not a gate: a GitHub hiccup here must not fail the release (the script itself exits 0)
+    continue-on-error: true
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/ci
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      # Both parts' outcome files (scanned for secrets before upload)
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-outcomes-${{ inputs.env || 'qa' }}*
+          merge-multiple: true
+          path: outcomes
+        continue-on-error: true # none at all: nothing to say about Bunny (the gate already failed)
+
+      - name: Open, update or close the Bunny degradation issue
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          E2E_ENV: ${{ inputs.env || 'qa' }}
+          # Only a run of the whole suite may close the issue (a spec run by hand proves too little)
+          FULL: ${{ (github.event_name != 'workflow_dispatch' || inputs.spec == '') && '1' || '' }}
+        run: >-
+          node --experimental-strip-types --no-warnings scripts/ci/vendor-degraded-issue.ts
+          --env "$E2E_ENV" --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" ${FULL:+--full}
+          outcomes/release-outcomes.json outcomes/release-outcomes-shared-state.json outcomes/release-outcomes-encode.json

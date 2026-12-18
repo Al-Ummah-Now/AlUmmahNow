@@ -9,7 +9,8 @@ import {
   SubscriptionRequest,
   PaginationResponse
 } from "./types";
-import { apiRequestServer, buildApiUrl, buildQueryParams } from "./api-client";
+import { apiRequestServer, apiRequestServerResult, buildApiUrl, buildQueryParams, type ApiResult } from "./api-client";
+import { apiSegment } from "@/lib/security/safe-input";
 import { getServerAuthContext } from "./server-auth";
 import { Channel, VideoObject, Playlist } from "@al-ummah/shared-types";
 import { logger } from '@/lib/logger-server';
@@ -94,8 +95,9 @@ export async function getChannelById(
 ): Promise<Channel | null> {
   return apiRequestServer<Channel>({
     method: 'GET',
-    url: buildApiUrl(`/api/channels/${id}`),
-    functionName: 'getChannelById'
+    url: buildApiUrl(`/api/channels/${apiSegment(id)}`),
+    functionName: 'getChannelById',
+    expectedStatuses: [404],
   }, getServerAuthContext, false);
 }
 
@@ -107,7 +109,8 @@ export async function getChannelForOwner(id: string): Promise<Channel | null> {
   return apiRequestServer<Channel>({
     method: 'GET',
     url: buildApiUrl(`/api/channels/${encodeURIComponent(id)}/owner`),
-    functionName: 'getChannelForOwner'
+    functionName: 'getChannelForOwner',
+    expectedStatuses: [404],
   }, getServerAuthContext, true);
 }
 
@@ -119,7 +122,14 @@ export async function createChannel(
   data: ChannelCreateRequest,
   headers: Required<Pick<ApiHeaders, 'channelId'>>
 ): Promise<ApiResponse<{ channel: Channel }> | null> {
-  return apiRequestServer<ApiResponse<{ channel: Channel }>>({
+  return (await createChannelResult(data, headers)).data;
+}
+
+export async function createChannelResult(
+  data: ChannelCreateRequest,
+  headers: Required<Pick<ApiHeaders, 'channelId'>>
+): Promise<ApiResult<ApiResponse<{ channel: Channel }>>> {
+  return apiRequestServerResult<ApiResponse<{ channel: Channel }>>({
     method: 'POST',
     url: buildApiUrl('/api/channels'),
     body: data,
@@ -142,7 +152,7 @@ export async function updateChannel(
 ): Promise<ApiResponse<{ channel: Channel }> | null> {
   return apiRequestServer<ApiResponse<{ channel: Channel }>>({
     method: 'PUT',
-    url: buildApiUrl(`/api/channels/${id}`),
+    url: buildApiUrl(`/api/channels/${apiSegment(id)}`),
     body: data,
     functionName: 'updateChannel'
   }, async () => ({
@@ -162,7 +172,7 @@ export async function deleteChannel(
 ): Promise<{ success: boolean } | null> {
   return apiRequestServer<{ success: boolean }>({
     method: 'DELETE',
-    url: buildApiUrl(`/api/channels/${id}`),
+    url: buildApiUrl(`/api/channels/${apiSegment(id)}`),
     functionName: 'deleteChannel'
   }, async () => ({
     
@@ -205,7 +215,7 @@ export async function subscribeToChannel(
 ): Promise<SubscriptionStatusResponse | null> {
   return apiRequestServer<SubscriptionStatusResponse>({
     method: 'POST',
-    url: buildApiUrl(`/api/channels/${channelId}/subscriptions`),
+    url: buildApiUrl(`/api/channels/${apiSegment(channelId)}/subscriptions`),
     body: data,
     functionName: 'subscribeToChannel'
   }, () => subscriberAuthContext(headers?.channelId), true);
@@ -217,11 +227,13 @@ export async function subscribeToChannel(
  */
 export async function unsubscribeFromChannel(
   channelId: string,
-  headers?: Pick<ApiHeaders, 'channelId'>
+  headers?: Pick<ApiHeaders, 'channelId'>,
+  /** 'all': every subscription the member has to the channel (as themselves and as their channels) */
+  scope: 'identity' | 'all' = 'identity'
 ): Promise<SubscriptionStatusResponse | null> {
   return apiRequestServer<SubscriptionStatusResponse>({
     method: 'DELETE',
-    url: buildApiUrl(`/api/channels/${channelId}/subscriptions`),
+    url: buildApiUrl(`/api/channels/${apiSegment(channelId)}/subscriptions${scope === 'all' ? '?scope=all' : ''}`),
     functionName: 'unsubscribeFromChannel'
   }, () => subscriberAuthContext(headers?.channelId), true);
 }
@@ -235,7 +247,7 @@ export async function getChannelSubscriptionStatus(
 ): Promise<SubscriptionStatusResponse | null> {
   return apiRequestServer<SubscriptionStatusResponse>({
     method: 'GET',
-    url: buildApiUrl(`/api/channels/${channelId}/subscriptions/status`),
+    url: buildApiUrl(`/api/channels/${apiSegment(channelId)}/subscriptions/status`),
     functionName: 'getChannelSubscriptionStatus'
   }, () => subscriberAuthContext(), false);
 }
@@ -280,7 +292,7 @@ export async function updateChannelAvatar(
 
   const authContext = await getServerAuthContext();
 
-  logger.info('[updateChannelAvatar] Auth context', {
+  logger.debug('[updateChannelAvatar] Auth context', {
     hasToken: !!authContext?.accessToken,
     tokenLength: authContext?.accessToken?.length,
 
@@ -293,19 +305,19 @@ export async function updateChannelAvatar(
     'channelId': headers.channelId,
   };
 
-  logger.info('[updateChannelAvatar] Request headers', {
+  logger.debug('[updateChannelAvatar] Request headers', {
     hasAuth: requestHeaders.Authorization.length > 10,
     channelId: requestHeaders.channelId,
     
   });
 
-  const response = await fetch(buildApiUrl(`/api/channels/${channelId}/avatar`), {
+  const response = await fetch(buildApiUrl(`/api/channels/${apiSegment(channelId)}/avatar`), {
     method: 'PUT',
     headers: requestHeaders,
     body: formData,
   });
 
-  logger.info('[updateChannelAvatar] Response', {
+  logger.debug('[updateChannelAvatar] Response', {
     status: response.status,
     statusText: response.statusText,
     ok: response.ok,
@@ -338,7 +350,7 @@ export async function updateChannelCover(
 
   const authContext = await getServerAuthContext();
 
-  logger.info('[updateChannelCover] Auth context', {
+  logger.debug('[updateChannelCover] Auth context', {
     hasToken: !!authContext?.accessToken,
     tokenLength: authContext?.accessToken?.length,
 
@@ -351,19 +363,19 @@ export async function updateChannelCover(
     'channelId': headers.channelId,
   };
 
-  logger.info('[updateChannelCover] Request headers', {
+  logger.debug('[updateChannelCover] Request headers', {
     hasAuth: requestHeaders.Authorization.length > 10,
     channelId: requestHeaders.channelId,
     
   });
 
-  const response = await fetch(buildApiUrl(`/api/channels/${channelId}/cover`), {
+  const response = await fetch(buildApiUrl(`/api/channels/${apiSegment(channelId)}/cover`), {
     method: 'PUT',
     headers: requestHeaders,
     body: formData,
   });
 
-  logger.info('[updateChannelCover] Response', {
+  logger.debug('[updateChannelCover] Response', {
     status: response.status,
     statusText: response.statusText,
     ok: response.ok,
@@ -398,8 +410,9 @@ export async function getChannelVideos(
 
   return apiRequestServer<PaginationResponse<VideoObject>>({
     method: 'GET',
-    url: buildApiUrl(`/api/channels/${channelId}/videos${queryString}`),
-    functionName: 'getChannelVideos'
+    url: buildApiUrl(`/api/channels/${apiSegment(channelId)}/videos${queryString}`),
+    functionName: 'getChannelVideos',
+    expectedStatuses: [404],
   }, getServerAuthContext, false);
 }
 
@@ -418,8 +431,9 @@ export async function getChannelShorts(
 
   return apiRequestServer<PaginationResponse<VideoObject>>({
     method: 'GET',
-    url: buildApiUrl(`/api/channels/${channelId}/shorts${queryString}`),
-    functionName: 'getChannelShorts'
+    url: buildApiUrl(`/api/channels/${apiSegment(channelId)}/shorts${queryString}`),
+    functionName: 'getChannelShorts',
+    expectedStatuses: [404],
   }, getServerAuthContext, false);
 }
 
@@ -439,7 +453,7 @@ export async function getChannelLiveStreams(
 
   return apiRequestServer<PaginationResponse<VideoObject>>({
     method: 'GET',
-    url: buildApiUrl(`/api/channels/${channelId}/live${queryString}`),
+    url: buildApiUrl(`/api/channels/${apiSegment(channelId)}/live${queryString}`),
     functionName: 'getChannelLiveStreams'
   }, getServerAuthContext, false);
 }
@@ -459,7 +473,7 @@ export async function getChannelPlaylists(
 
   return apiRequestServer<PaginationResponse<Playlist>>({
     method: 'GET',
-    url: buildApiUrl(`/api/channels/${channelId}/playlists${queryString}`),
+    url: buildApiUrl(`/api/channels/${apiSegment(channelId)}/playlists${queryString}`),
     functionName: 'getChannelPlaylists'
   }, getServerAuthContext, false);
 }

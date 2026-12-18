@@ -7,8 +7,10 @@ const MAX_EVENTS = 100;
 const MAX_BODY_BYTES = 64 * 1024;
 
 export const ClientAnalyticsBody = z.object({
-  kind: z.enum(["ab_test", "performance"]),
-  events: z.array(z.record(z.unknown())).min(1).max(MAX_EVENTS),
+  // visit: one per browser tab session, landing page + source (D-SEO-9, lib/site-visits in the processor)
+  // short_link: one per short link click (alummahnow.link, the short-links Worker), type + source only
+  kind: z.enum(["ab_test", "performance", "visit", "short_link"]),
+  events: z.array(z.record(z.string(), z.unknown())).min(1).max(MAX_EVENTS),
   userAgent: z.string().max(512).optional(),
   referrer: z.string().max(2048).optional(),
 });
@@ -55,7 +57,7 @@ export class ClientAnalyticsEventsCreate extends OptionalAuthRoute {
       referrer: body.referrer,
       receivedAt: new Date().toISOString(),
     });
-    logger.info("[ClientAnalytics] Batch queued", { kind: body.kind, count: body.events.length, userId });
+    logger.debug("[ClientAnalytics] Batch queued", { kind: body.kind, count: body.events.length, userId });
     return c.json({ success: true, accepted: body.events.length }, 202);
   }
 }

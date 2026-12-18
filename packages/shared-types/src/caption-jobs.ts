@@ -1,0 +1,206 @@
+/**
+ * On-demand transcription jobs (AUN-CAPTIONS §5.1–5.4, P2).
+ *
+ * A creator asks for captions in the language spoken in a video. api-videos
+ * checks access and reserves the caption minutes (caption-minutes.ts), stores
+ * the job (SEARCH_DB `caption_jobs`) and finds its audio:
+ * - the video review's 16 kHz chunks, while the review media still hold them, or
+ * - an audio extraction by the media transcoder (TRANSCODE_QUEUE `caption_audio`),
+ *   which writes the same chunk format under `captions-work/<jobId>/`.
+ * The processor then transcribes the chunks (Workers AI Whisper; a fixture in
+ * tests), filters the known hallucinations, finds the Quran with the
+ * AUN-CAPTIONS matcher and writes a draft whose Quran spans are references only.
+ * The creator reviews it in Studio; nothing reaches viewers until they publish.
+ *
+ * Every step is a queued job with retry; the last attempt fails the job,
+ * refunds every minute and flags the admin (Errors page, Retry). An admin's
+ * retry of a platform failure is free.
+ */
+
+import type { CaptionBudgetSpec } from './caption-settings';
+
+export const CAPTION_JOB_STATUSES = ['queued', 'waiting_budget', 'extracting', 'transcribing', 'translating', 'postprocessing', 'ready', 'failed', 'cancelled'] as const;
+export type CaptionJobStatus = (typeof CAPTION_JOB_STATUSES)[number];
+
+export const CAPTION_JOB_TERMINAL: readonly CaptionJobStatus[] = ['ready', 'failed', 'cancelled'];
+export const isCaptionJobActive = (status: CaptionJobStatus) => !CAPTION_JOB_TERMINAL.includes(status);
+
+/** Why a job failed (Studio maps each to an en/ar message). */
+export const CAPTION_JOB_ERRORS = ['audio_unavailable', 'transcription_failed', 'no_speech', 'draft_exists', 'video_gone', 'source_missing', 'source_changed', 'translation_failed', 'failed'] as const;
+export type CaptionJobError = (typeof CAPTION_JOB_ERRORS)[number];
+
+export const CAPTION_JOB_KINDS = ['transcribe', 'translate'] as const;
+
+/**
+ * What a translate job reads (TA-20): the language's caption `draft` when it has one (it wins), else
+ * its `published` track (an imported sidecar or an uploaded file), snapshotted when the job starts.
+ */
+export const CAPTION_TRANSLATION_SOURCES = ['draft', 'published'] as const;
+export type CaptionTranslationSource = (typeof CAPTION_TRANSLATION_SOURCES)[number];
+export type CaptionJobKind = (typeof CAPTION_JOB_KINDS)[number];
+
+export interface CaptionJob {
+  id: string;
+  videoId: string;
+  channelId: string | null;
+  /** Who pays (the tier holder; caption-minutes.ts) */
+  subjectId: string;
+  requestedBy: string;
+  /** transcribe: speech to a source draft; translate: a source draft into another language (§5.7) */
+  kind: CaptionJobKind;
+  /** The draft's language: the language spoken (transcribe) or the target (translate) */
+  language: string;
+  /** translate: the source draft's language and the version translated (the creator's corrected text) */
+  sourceLanguage: string | null;
+  sourceVersion: number | null;
+  /** translate: whether the source was the language's draft or its published track (TA-20); null for transcribe */
+  source: CaptionTranslationSource | null;
+  /** Replace a draft that exists in that language */
+  replace: boolean;
+  provider: string;
+  model: string;
+  status: CaptionJobStatus;
+  /** Chunks transcribed (or cue batches translated) so far, of `total` (Studio's "Transcribing 3/7") */
+  progress: { done: number; total: number } | null;
+  minutesReserved: number;
+  minutesCharged: number | null;
+  /** Ready translations: how many lines were flagged in the new draft. */
+  linesNeedingReview?: number;
+  /** An admin's retry of a platform failure: nothing is charged */
+  waived: boolean;
+  error: CaptionJobError | null;
+  /** What the job's model calls cost so far, in USD (search migration 0146; the processor reports each step) */
+  costUsd?: number;
+  /** How many times it ran (an admin's Retry adds one) */
+  attempts?: number;
+  createdAt: string;
+  updatedAt: string;
+  finishedAt: string | null;
+}
+
+/** The videos admin's Captions jobs view (admin-api /admin/content/captions/jobs): its status tabs. */
+export const ADMIN_CAPTION_JOB_FILTERS = ['active', 'waiting_budget', 'failed', 'ready', 'cancelled', 'all'] as const;
+export type AdminCaptionJobFilter = (typeof ADMIN_CAPTION_JOB_FILTERS)[number];
+export const ADMIN_CAPTION_JOBS_PAGE_MAX = 100;
+
+/** One row of the admin's Captions jobs view. */
+export interface AdminCaptionJob extends CaptionJob {
+  /** From the search index when the video is listed there; null otherwise */
+  videoTitle: string | null;
+}
+
+export interface AdminCaptionJobsPage {
+  jobs: AdminCaptionJob[];
+  nextCursor: string | null;
+  /** Jobs per status (every status, from idx_caption_jobs_status) */
+  counts: Partial<Record<CaptionJobStatus, number>>;
+  /** Active jobs beyond the oldest of each video, language and kind */
+  duplicates: number;
+  /** Today's allowance in cents: the day's share of the monthly budget, or the whole month with no daily limit */
+  dailyCapUsd: number;
+  monthlyBudgetUsd: number;
+  /** 1/n of the month per UTC day (Captions & translation › Budget); null = monthly cap only. Absent from older api-videos: 30 */
+  dailyShare?: number | null;
+  /** Today's caption spend (charged plus reserved), filled in by admin-api from the reports database */
+  spentTodayUsd?: number | null;
+  /** When waiting jobs may run again: next 00:00 UTC, or 00:00 UTC on the 1st of next month with no daily limit */
+  resetsAt: string;
+}
+
+/** Payload of MessageType.CaptionJob (videos queue). */
+export interface CaptionJobPayload {
+  jobId: string;
+  videoId: string;
+  language: string;
+  replace: boolean;
+  requestedBy: string;
+  /** `review/…/manifest.json` or `captions-work/<jobId>/manifest.json` in the private media bucket */
+  audioManifestKey: string;
+  /** The first chunk this delivery transcribes (a long video takes several deliveries) */
+  nextChunk: number;
+  /** Whisper's initial prompt: the video title (and later the glossary) */
+  prompt?: string;
+  model: string;
+  /** The day's speech-to-text budget when the job was queued (monthly / daily share), shared by all jobs */
+  dailyBudgetUsd: number;
+  /** The caption budget when the job was queued; the processor prefers the live settings (caption-settings.ts) */
+  budget?: CaptionBudgetSpec;
+  /**
+   * Automatic transcription with "auto-detect": the first chunk runs without a language, Whisper's
+   * detected language becomes the job's (reported with the progress), and later chunks use it.
+   */
+  detectLanguage?: boolean;
+  /** Already reported waiting for its budget turn, oldest videos first (processor only; see budget-order.ts) */
+  budgetTurnWait?: boolean;
+  requestedAt: string;
+}
+
+/** The private media prefix of a job's extracted audio and partial transcript; api-videos deletes it when the job ends. */
+export const CAPTION_WORK_PREFIX = 'captions-work/';
+export const captionWorkPrefix = (jobId: string) => `${CAPTION_WORK_PREFIX}${jobId}/`;
+/** The job's partial transcript, so a retry or the next delivery resumes where it stopped. */
+export const captionWorkTranscriptKey = (jobId: string) => `${captionWorkPrefix(jobId)}transcript.json`;
+/** A translate job's copy of the published track it translates (TA-20), written when the job is sent. */
+export const captionPublishedSourceKey = (jobId: string) => `${captionWorkPrefix(jobId)}published.vtt`;
+/** That copy as source cues (Quran found), written once by the processor so every batch reads the same cues. */
+export const captionSourceWorkKey = (jobId: string) => `${captionWorkPrefix(jobId)}source.json`;
+
+/**
+ * api-videos → media (TRANSCODE_QUEUE): extract a video's audio only, as 16 kHz
+ * mono MP3 chunks of at most 10 minutes (the review format), from the kept R2
+ * original or Bunny's source. The media worker writes the chunks and
+ * `<out>manifest.json` (CaptionAudioManifest) to the private media bucket and
+ * reports to api-videos `POST /internal/captions/jobs/:jobId/audio`.
+ */
+export interface CaptionAudioJobMessage {
+  kind: 'caption_audio';
+  jobId: string;
+  videoId: string;
+  /** `captions-work/<jobId>/` */
+  out: string;
+  queuedAt: string;
+}
+
+export interface CaptionAudioManifest {
+  jobId: string;
+  videoId: string;
+  durationMs: number;
+  /** 16 kHz mono chunks of ≤ 10 minutes, in order */
+  audio: Array<{ key: string; startMs: number; endMs: number }>;
+  createdAt: string;
+}
+
+/** The media worker's report (POST /internal/captions/jobs/:jobId/audio). */
+export type CaptionAudioReport = { ok: true; manifestKey: string } | { ok: false; error: string; retryable: boolean };
+
+const SAFE_JOB_ID = /^[A-Za-z0-9-]{8,64}$/;
+const SAFE_VIDEO_ID = /^[A-Za-z0-9_-]{1,80}$/;
+
+export function isCaptionAudioJobMessage(value: unknown): value is CaptionAudioJobMessage {
+  const m = value as Partial<CaptionAudioJobMessage> | null;
+  return (
+    !!m &&
+    m.kind === 'caption_audio' &&
+    typeof m.jobId === 'string' &&
+    SAFE_JOB_ID.test(m.jobId) &&
+    typeof m.videoId === 'string' &&
+    SAFE_VIDEO_ID.test(m.videoId) &&
+    m.out === captionWorkPrefix(m.jobId) &&
+    typeof m.queuedAt === 'string'
+  );
+}
+
+/** Phrases Whisper invents over silence or music; dropped when a whole segment is just one of them (§5.4). */
+export const CAPTION_PHANTOM_PHRASES: readonly string[] = [
+  'اشتركوا في القناة',
+  'اشترك في القناة',
+  'لا تنسوا الاشتراك في القناة',
+  'شكرا للمشاهدة',
+  'شكرا على المشاهدة',
+  'ترجمة نانسي قنقر',
+  'Thank you.',
+  'Thanks for watching!',
+  'Thank you for watching.',
+  'Please subscribe.',
+  'Subtitles by the Amara.org community',
+];

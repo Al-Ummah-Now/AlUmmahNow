@@ -1,17 +1,22 @@
 import { test, expect } from './fixtures';
 import type { Page } from '@playwright/test';
+import * as fs from 'fs';
 import * as path from 'path';
 import { AUTH_STATE } from './test-utils/auth-state';
 import {
+  BUNNY_BACKLOG,
+  BUNNY_WAIT_MS,
   SEED_TITLES,
   createDisposableVideo,
   deleteVideoQuietly,
-  ensureSeedVideos,
   getVideo,
   userApi,
   waitForThumbnails,
   type E2EVideo,
+  waitForReady,
 } from './test-utils/e2e-videos';
+import { ownStudioVideos } from './test-utils/own-studio-videos';
+import { resetUploadLimit } from './test-utils/upload-rate-limit';
 
 /**
  * Thumbnail management on the video edit page.
@@ -29,11 +34,24 @@ const THUMBNAIL_JPG = path.join(__dirname, 'test-fixtures', 'e2e-thumbnail.jpg')
 
 let seed: Record<string, E2EVideo> = {};
 
+// One worker runs this file's tests in order, so its own data (beforeAll) is made once
+test.describe.configure({ mode: 'default' });
+
+/** This file's own Studio videos of the run users (made in beforeAll, deleted afterwards) */
+const studioSingle = ownStudioVideos(test, 'single');
+
 test.beforeAll(async () => {
-  test.setTimeout(240000);
-  seed = await ensureSeedVideos('single');
-  // The seed video is encoded once and reused, so this is normally immediate
-  await waitForThumbnails('single', seed[SEED_TITLES.singleVideo].id, 180000);
+  test.setTimeout(BUNNY_WAIT_MS + 60000);
+  seed = studioSingle.videos();
+  // The local stack's fake Bunny has the frames once the video is ready (ownStudioVideos waits for
+  // that), and its CDN host only resolves in the browser; QA: wait once, capped (#929)
+  if (process.env.E2E_ENV !== 'local') await waitForThumbnails('single', seed[SEED_TITLES.singleVideo].id);
+});
+
+// Each test starts with the account's image upload limit unused: this file uploads more than the
+// free tier's 2 a minute, and the run account is shared with the shard's other specs (#1466)
+test.beforeEach(async () => {
+  await resetUploadLimit('single', 'image_upload');
 });
 
 async function openEditor(page: Page, video: E2EVideo, locale: 'en' | 'ar' = 'en') {
@@ -52,7 +70,8 @@ test.describe('Thumbnail Selection - Auto-generated', () => {
     await expect(options.first()).toBeVisible();
     expect(await options.count()).toBeGreaterThanOrEqual(1);
     expect(await options.count()).toBeLessThanOrEqual(5);
-    await expect(options.first().locator('img')).toHaveAttribute('src', new RegExp(`/${seed[SEED_TITLES.singleVideo].id}/thumbnail_1\\.jpg$`));
+    // Bunny's frame, under the video's Bunny GUID: our own video id on older videos, its own GUID on new ones (media providers)
+    await expect(options.first().locator('img')).toHaveAttribute('src', /\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/thumbnail_1\.jpg(?:\?.*)?$/);
   });
 
   test('should select a frame', async ({ page }) => {
@@ -75,7 +94,8 @@ test.describe('Thumbnail - saving', () => {
   let video: E2EVideo | null = null;
 
   test.beforeEach(async () => {
-    video = await createDisposableVideo('single', 'thumbnail');
+    // Auto thumbnails are Bunny's frames: this one needs a real encode
+    video = await createDisposableVideo('single', 'thumbnail', { encode: true });
   });
 
   test.afterEach(async () => {
@@ -83,8 +103,13 @@ test.describe('Thumbnail - saving', () => {
   });
 
   test('should save a selected auto-generated frame', async ({ page }) => {
-    test.setTimeout(300000);
-    expect(await waitForThumbnails('single', video!.id, 240000)).toBe(true);
+    test.setTimeout(BUNNY_WAIT_MS + 120000);
+    if (process.env.E2E_ENV === 'local') {
+      // The stack's fake Bunny has the frames once the video is ready; its CDN host only resolves in the browser
+      video = await waitForReady('single', video!);
+    } else {
+      expect(await waitForThumbnails('single', video!.id), `no Bunny frames after ${BUNNY_WAIT_MS / 1000} s: ${BUNNY_BACKLOG}?`).toBe(true);
+    }
     await openEditor(page, video!);
 
     const option = page.getByTestId('thumbnail-auto-option').first();
@@ -94,7 +119,10 @@ test.describe('Thumbnail - saving', () => {
     await page.getByTestId('video-edit-save').click();
     await expect(page.getByTestId('video-edit-error')).toHaveCount(0);
 
-    await expect.poll(async () => (await getVideo(userApi('single'), video!.id))?.thumbnailUrl, { timeout: 60000 }).toBe(src);
+    // The same frame file; the CDN token around it is signed afresh on every read (path or query form)
+    const frameFile = (url: string | null | undefined) => url?.match(/\/([0-9a-f-]{36}\/thumbnail_\d+\.jpg)/)?.[1] ?? url;
+    expect(frameFile(src), `a frame file in ${src}`).toMatch(/thumbnail_\d+\.jpg$/);
+    await expect.poll(async () => frameFile((await getVideo(userApi('single'), video!.id))?.thumbnailUrl), { timeout: 60000 }).toBe(frameFile(src));
   });
 
   test('should upload, preview and save a custom thumbnail', async ({ page }) => {
@@ -114,6 +142,58 @@ test.describe('Thumbnail - saving', () => {
     await page.getByTestId('video-edit-save').click();
     await expect(page.getByTestId('video-edit-error')).toHaveCount(0);
     await expect.poll(async () => (await getVideo(userApi('single'), video!.id))?.thumbnailUrl, { timeout: 60000 }).toMatch(/^https:\/\//);
+  });
+});
+
+/** A real drag of a file onto the zone: dragenter, dragover, drop with a DataTransfer holding it */
+async function dropFile(page: Page, testId: string, file: string, type: string) {
+  const b64 = fs.readFileSync(file).toString('base64');
+  const name = path.basename(file);
+  const dataTransfer = await page.evaluateHandle(({ b64, name, type }) => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], name, { type }));
+    return dt;
+  }, { b64, name, type });
+  const zone = page.getByTestId(testId);
+  await zone.dispatchEvent('dragenter', { dataTransfer });
+  await expect(zone).toHaveAttribute('data-drag-over', 'true');
+  await zone.dispatchEvent('dragover', { dataTransfer });
+  await zone.dispatchEvent('drop', { dataTransfer });
+  await expect(zone).toHaveAttribute('data-drag-over', 'false');
+}
+
+test.describe('Thumbnail Upload - drag and drop', () => {
+  let video: E2EVideo | null = null;
+
+  test.beforeEach(async () => {
+    video = await createDisposableVideo('single', 'thumbnail-drop');
+  });
+
+  test.afterEach(async () => {
+    await deleteVideoQuietly('single', video);
+  });
+
+  for (const locale of ['en', 'ar'] as const) {
+    test(`should upload a dropped image (${locale})`, async ({ page }) => {
+      await openEditor(page, video!, locale);
+
+      await dropFile(page, 'thumbnail-upload-button', THUMBNAIL_JPG, 'image/jpeg');
+
+      const custom = page.getByTestId('thumbnail-custom-option');
+      await expect(custom).toBeVisible();
+      await expect(page.getByTestId('thumbnail-upload-button')).toBeEnabled({ timeout: 60000 });
+      await expect(page.getByTestId('thumbnail-upload-error')).toHaveCount(0);
+      await expect(custom).toHaveAttribute('aria-pressed', 'true');
+      await expect(custom.locator('img')).toHaveAttribute('src', /^https:\/\//);
+      expect(page.url()).toContain(`/${locale}/`);
+    });
+  }
+
+  test('should refuse a dropped file of another type', async ({ page }) => {
+    await openEditor(page, video!);
+    await dropFile(page, 'thumbnail-upload-button', path.join(__dirname, 'test-fixtures', 'invalid.txt'), 'text/plain');
+    await expect(page.getByTestId('thumbnail-upload-error')).toBeVisible();
+    await expect(page.getByTestId('thumbnail-custom-option')).toHaveCount(0);
   });
 });
 
@@ -195,7 +275,7 @@ test.describe('Thumbnail Management - Accessibility', () => {
     const live = page.getByTestId('thumbnail-current-selection');
     await expect(live).toHaveAttribute('aria-live', 'polite');
     await page.getByTestId('thumbnail-auto-option').first().click();
-    await expect(live).toContainText('#1');
+    await expect(live).toContainText('Auto-generated thumbnail 1');
   });
 });
 

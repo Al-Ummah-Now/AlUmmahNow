@@ -3,7 +3,6 @@
 import { usePathname, useRouter } from 'next/navigation';
 import { useState, useEffect } from 'react';
 import { Channel } from '@al-ummah/shared-types';
-import { cn } from '@/lib/utils';
 import { getTranslations } from '@/lib/i18n';
 import { getChannelTabConfig } from '@/lib/api/channel-tabs';
 import { logger } from '@/lib/logger-client';
@@ -24,7 +23,7 @@ export function ChannelTabs({ channel, locale }: ChannelTabsProps) {
   useEffect(() => {
     const fetchTabConfig = async () => {
       try {
-        logger.info('[ChannelTabs:RTL] Fetching tab configuration', { channelId: channel.id });
+        logger.debug('[ChannelTabs:RTL] Fetching tab configuration', { channelId: channel.id });
         const config = await getChannelTabConfig(channel.id);
 
         if (config) {
@@ -39,7 +38,7 @@ export function ChannelTabs({ channel, locale }: ChannelTabsProps) {
             }));
 
           setTabs(apiTabs);
-          logger.info('[ChannelTabs:RTL] Tab configuration loaded', {
+          logger.debug('[ChannelTabs:RTL] Tab configuration loaded', {
             channelId: channel.id,
             tabCount: apiTabs.length,
           });
@@ -70,12 +69,7 @@ export function ChannelTabs({ channel, locale }: ChannelTabsProps) {
               <button
                 key={tab.id}
                 onClick={() => router.push(href)}
-                className={cn(
-                  'py-4 px-2 border-b-2 font-medium text-sm whitespace-nowrap transition-colors',
-                  isActive
-                    ? 'border-blue-600 text-blue-600 dark:border-blue-500 dark:text-blue-500'
-                    : 'border-transparent text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
-                )}
+                className="tab-item" data-active={isActive}
               >
                 {tab.label}
               </button>

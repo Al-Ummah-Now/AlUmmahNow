@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { CommunityPost, PostType } from '@al-ummah/shared-types';
+import { CommunityPost, PostType, formatTimeAgo } from '@al-ummah/shared-types';
 import { cn } from '@/lib/utils';
 import PostEngagement from './PostEngagement';
 import CommentsSection from './CommentsSection';
@@ -11,7 +11,20 @@ import PollPost from './types/PollPost';
 import QuizPost from './types/QuizPost';
 import VideoPost from './types/VideoPost';
 import GifPost from './types/GifPost';
+import ArticlePost from './types/ArticlePost';
+import CardsPost from './types/CardsPost';
+import LinkPost from './types/LinkPost';
 import Image from 'next/image';
+import Link from '@/components/common/AppLink';
+import { channelLabel } from '@/lib/channel-name';
+import { avatarInitial } from '@/lib/avatar-initial';
+import { useLanguage } from '@/hooks/useLanguage';
+import { MetaSep } from '@/components/ui/MetaSep';
+import { fromSourceShortText, fromSourceText, sourceOrigin } from '@/components/VideoDate';
+import { PostStatus } from '@al-ummah/shared-types';
+import PostActionsMenu from './PostActionsMenu';
+import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
+import { formatScheduledAt } from './management/PostSchedulePicker';
 
 interface PostCardProps {
   post: CommunityPost;
@@ -21,41 +34,22 @@ interface PostCardProps {
   userDisplayName?: string;
   channelId?: string;
   userId?: string;
+  /** Open with the comments shown (the post's own page) */
+  initialShowComments?: boolean;
+  /** The label of the time link that opens the post's own page */
+  openPostLabel?: string;
+  /** The viewer owns the post's channel and acts as it: Edit and Delete (Story 29.4) */
+  canManage?: boolean;
+  /** After the owner deleted it */
+  onDeleted?: (postId: string) => void;
+  /** Undo brought a deleted post back */
+  onRestored?: (postId: string) => void | Promise<void>;
 }
 
+/** "3 minutes ago" / «قبل ٣ دقائق» (Intl plural and dual forms, ٠–٩ digits); under a minute "just now" / «الآن». */
 function getTimeAgo(date: Date, isRTL: boolean): string {
-  const now = new Date();
-  const seconds = Math.floor((now.getTime() - date.getTime()) / 1000);
-
-  const intervals = {
-    year: 31536000,
-    month: 2592000,
-    week: 604800,
-    day: 86400,
-    hour: 3600,
-    minute: 60,
-  };
-
-  for (const [unit, secondsInUnit] of Object.entries(intervals)) {
-    const interval = Math.floor(seconds / secondsInUnit);
-    if (interval >= 1) {
-      if (isRTL) {
-        const units: Record<string, string> = {
-          year: interval === 1 ? 'سنة' : interval === 2 ? 'سنتان' : 'سنوات',
-          month: interval === 1 ? 'شهر' : interval === 2 ? 'شهران' : 'أشهر',
-          week: interval === 1 ? 'أسبوع' : interval === 2 ? 'أسبوعان' : 'أسابيع',
-          day: interval === 1 ? 'يوم' : interval === 2 ? 'يومان' : 'أيام',
-          hour: interval === 1 ? 'ساعة' : interval === 2 ? 'ساعتان' : 'ساعات',
-          minute: interval === 1 ? 'دقيقة' : interval === 2 ? 'دقيقتان' : 'دقائق',
-        };
-        return `منذ ${interval} ${units[unit]}`;
-      } else {
-        return `${interval} ${unit}${interval > 1 ? 's' : ''} ago`;
-      }
-    }
-  }
-
-  return isRTL ? 'الآن' : 'just now';
+  if (Date.now() - date.getTime() < 60_000) return isRTL ? 'الآن' : 'just now';
+  return formatTimeAgo(isRTL ? 'ar' : 'en', date, { numeric: 'always' });
 }
 
 export default function PostCard({
@@ -66,9 +60,25 @@ export default function PostCard({
   userDisplayName,
   channelId,
   userId,
+  initialShowComments = false,
+  openPostLabel,
+  canManage = false,
+  onDeleted,
+  onRestored,
 }: PostCardProps) {
-  const [showComments, setShowComments] = useState(false);
+  // Only its channel sees a scheduled post before its time (the API hides it from everyone else)
+  const upcoming = post.status === PostStatus.SCHEDULED && !!post.scheduledAt && Date.parse(post.scheduledAt) > Date.now();
+  const [showComments, setShowComments] = useState(initialShowComments);
   const timeAgo = getTimeAgo(new Date(post.createdAt), isRTL);
+  const { t } = useLanguage();
+  // Brought from the channel's own social account or site (TOOLS-ADMIN TA-9): where it first came out
+  const origin = sourceOrigin(post.importedFrom);
+  const lang = locale === 'ar' ? 'ar' : 'en';
+  const dateLabels = t.video?.dateLabel as unknown as Record<string, string> | undefined;
+  // A channel the viewer blocked: its posts are not shown (wiki AUN-VIEWER-BLOCKS)
+  const { isChannelBlocked } = useViewerBlocks();
+
+  if (!canManage && isChannelBlocked(post.channelId)) return null;
 
   const handleToggleComments = () => {
     setShowComments((prev) => !prev);
@@ -88,16 +98,22 @@ export default function PostCard({
         return <VideoPost post={post} isRTL={isRTL} />;
       case PostType.GIF:
         return <GifPost post={post} isRTL={isRTL} />;
+      case PostType.ARTICLE:
+        return <ArticlePost post={post} />;
+      case PostType.CARDS:
+        return <CardsPost post={post} />;
+      case PostType.LINK:
+        return <LinkPost post={post} />;
       default:
         return null;
     }
   };
 
   return (
-    <article className="bg-white dark:bg-gray-800 rounded-lg shadow-sm hover:shadow-md transition-shadow">
-      {/* Post Header */}
-      <div className={cn(
-        'flex items-start gap-3 p-4 border-b border-gray-100 dark:border-gray-700',
+    <article id={`post-${post.id}`} data-post-id={post.id} className="aun-row-glass scroll-mt-24">
+      {/* Post Header: the ⋮ menu opens below this row, so it never sits on the channel name */}
+      <div data-menu-anchor className={cn(
+        'flex items-start gap-3 p-4 border-b border-[var(--fanous-color-divider)]',
         // Direction comes from the RTL container (dir=rtl); no manual reversal
       )}>
         {/* Channel Avatar */}
@@ -105,13 +121,13 @@ export default function PostCard({
           {post.channelAvatar ? (
             <Image
               src={post.channelAvatar}
-              alt={post.channelName}
+              alt={channelLabel(post, locale)}
               fill
               className="rounded-full object-cover"
             />
           ) : (
-            <div className="w-full h-full rounded-full bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center text-white font-bold">
-              {post.channelName.charAt(0).toUpperCase()}
+            <div className="w-full h-full rounded-full bg-[var(--aun-btn-filled-bg)] flex items-center justify-center text-[var(--aun-btn-filled-fg)] font-bold">
+              {avatarInitial(channelLabel(post, locale))}
             </div>
           )}
           {post.channelVerified && (
@@ -129,8 +145,8 @@ export default function PostCard({
         {/* Channel Info and Timestamp */}
         <div className={cn('flex-1 min-w-0', isRTL && 'text-right')}>
           <div className={cn('flex items-center gap-2')}>
-            <h3 className="font-semibold text-gray-900 dark:text-gray-100 truncate">
-              {post.channelName}
+            <h3 className="min-w-0 font-semibold text-gray-900 dark:text-gray-100 [overflow-wrap:break-word] [text-wrap:balance]">
+              {channelLabel(post, locale)}
             </h3>
             {post.pinned && (
               <svg className="w-4 h-4 text-gray-500 dark:text-gray-400 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20">
@@ -139,25 +155,46 @@ export default function PostCard({
             )}
           </div>
           <p className="text-sm text-gray-500 dark:text-gray-400">
-            {timeAgo}
+            {/* The time opens the post's own page (its permalink, wiki AUN-SEO) */}
+            <Link
+              href={`/${locale === 'ar' ? 'ar' : 'en'}/post/${encodeURIComponent(post.id)}`}
+              className="hover:underline focus-visible:underline focus-visible:outline-none"
+              title={openPostLabel}
+              data-testid="post-permalink"
+            >
+              <time dateTime={post.createdAt}>{timeAgo}</time>
+            </Link>
+            {origin && (
+              <>
+                <MetaSep lang={lang} spaced />
+                {origin.url ? (
+                  <a
+                    href={origin.url}
+                    target="_blank"
+                    rel="noopener noreferrer nofollow ugc"
+                    className="whitespace-nowrap hover:underline focus-visible:underline focus-visible:outline-none"
+                    title={fromSourceText(origin, lang, dateLabels)}
+                    data-testid="post-origin"
+                  >
+                    {fromSourceShortText(origin, dateLabels)}
+                  </a>
+                ) : (
+                  <span className="whitespace-nowrap" title={fromSourceText(origin, lang, dateLabels)} data-testid="post-origin">
+                    {fromSourceShortText(origin, dateLabels)}
+                  </span>
+                )}
+              </>
+            )}
           </p>
+          {upcoming && <ScheduledLabel at={post.scheduledAt!} locale={locale} />}
         </div>
 
-        {/* Three-dot Menu */}
-        <button
-          className={cn(
-            'p-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors',
-            'shrink-0'
-          )}
-          aria-label={isRTL ? 'المزيد من الخيارات' : 'More options'}
-        >
-          <svg className="w-5 h-5 text-gray-500 dark:text-gray-400" fill="currentColor" viewBox="0 0 20 20">
-            <path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z" />
-          </svg>
-        </button>
+        {/* ⋮ for everyone: Copy link and Report; the post's channel also gets Edit and Delete (#1515) */}
+        <PostActionsMenu post={post} channelName={channelLabel(post, lang)} canManage={canManage} onDeleted={onDeleted} onRestored={onRestored} />
       </div>
 
       {/* Post Content */}
+      {/* Text keeps its own direction and side (dir="auto"): English is left-aligned on an Arabic page too */}
       <div className="p-4">
         {renderPostContent()}
       </div>
@@ -176,7 +213,8 @@ export default function PostCard({
       {/* Comments Section - Smooth expand/collapse animation */}
       <div
         className={cn(
-          'transition-all duration-300 ease-in-out overflow-hidden',
+          // Its bottom corners follow the card's (a square panel would paint over the rounded card edge)
+          'transition-all duration-300 ease-in-out overflow-hidden rounded-b-[calc(var(--aun-radius-card)-1px)]',
           showComments ? 'max-h-[2000px] opacity-100' : 'max-h-0 opacity-0'
         )}
       >
@@ -197,5 +235,15 @@ export default function PostCard({
         )}
       </div>
     </article>
+  );
+}
+
+/** "Scheduled for …" on a post its channel sees before it goes live. */
+function ScheduledLabel({ at, locale }: { at: string; locale: string }) {
+  const { t } = useLanguage();
+  return (
+    <p className="mt-1 inline-flex items-center rounded-full bg-[var(--fanous-color-surface-raised)] px-2 py-0.5 text-xs font-medium text-[var(--fanous-color-text-secondary)]" data-testid="post-scheduled-label">
+      {t.community.scheduledFor.replace('{date}', formatScheduledAt(at, locale))}
+    </p>
   );
 }

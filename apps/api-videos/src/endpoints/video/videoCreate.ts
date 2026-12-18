@@ -1,4 +1,6 @@
-import { Bool, Str } from "chanfana";
+import { uploadCollection } from "../../lib/channelCollection";
+import { uploadIdentity } from "../../lib/channelAccess";
+import { Bool, Str } from "../../lib/chanfana-params";
 import { z } from "zod";
 import { Video as BusinessVideo, ResponseError } from "../../lib/types";
 import { VideoInput } from "../../lib/model/input";
@@ -10,6 +12,8 @@ import Queue, { MessageType } from "../../lib/queue";
 import { requireSecret } from "../../lib/env-helpers";
 import { logger } from '../../lib/logger';
 import { AuthenticatedRoute, AppContext } from '../../base';
+import { planIngest } from "../../lib/media/ingest";
+import { markUploadCreated } from "../../lib/uploads/reaper";
 import { scanInBackground, videoScanText } from '../../lib/moderation-scan';
 
 export class VideoCreate extends AuthenticatedRoute {
@@ -75,16 +79,40 @@ export class VideoCreate extends AuthenticatedRoute {
 		const request = await this.getValidatedData<typeof this.schema>();
 
 		const { channelId } = request.headers;
-		const inputVideo = request.body;
+		const { format, ...inputVideo } = request.body;
 
 		// Get authenticated user ID
 		const effectiveUserId = this.getUserId(c);
 
+		// A channel member's video belongs to the channel's owner (lib/channelAccess.ts)
+		const { ownerId, uploadedBy } = uploadIdentity(c, effectiveUserId);
+
+		// Our own id; Bunny gets a video (its GUID kept as the ref) only when the Delivery settings
+		// send uploads there (lib/media/ingest.ts)
+		const key = await requireSecret(c.env["bunny-stream-key"], 'bunny-stream-key');
+		const libraryId = parseInt(await requireSecret(c.env.bunny_stream_library_id, 'bunny_stream_library_id'), 10);
+		const bunnyStream = new stream(key).forEnv(c.env);
+		const plan = await planIngest(c.env as never, channelId, async () => {
+			// The channel's (or, for a user-level video, the owner's) Bunny collection
+			// (lib/channelCollection.ts). The channel id itself is not a collection id.
+			const collectionId = await uploadCollection(c.env, bunnyStream, libraryId, channelId, ownerId);
+			const bunnyVideo = await bunnyStream.createVideo(libraryId, {
+				title: inputVideo.title,
+				...(collectionId ? { collectionId } : {}),
+			});
+			// Ours: the reaper may remove it if its record never lands (lib/uploads/reaper.ts)
+			await markUploadCreated(c.env.global_settings, bunnyVideo.guid, { userId: effectiveUserId, channelId });
+			return { guid: bunnyVideo.guid, libraryId };
+		});
+
 		// Create the business video object
 		const video = {
 			...inputVideo,
-			id: crypto.randomUUID(), // Generate a unique ID for the video
-			userId: effectiveUserId,
+			id: plan.videoId,
+			media: plan.media,
+			...(plan.bunny ? { bunnyLibraryId: plan.bunny.libraryId } : {}),
+			userId: ownerId,
+			...(uploadedBy ? { uploadedBy } : {}),
 			channelId,
 			dateCreated: new Date().toISOString(),
 			dateModified: new Date().toISOString(),
@@ -98,47 +126,15 @@ export class VideoCreate extends AuthenticatedRoute {
 			// Ensure localized fields are stored
 			titleLocalized: inputVideo.titleLocalized,
 			descriptionLocalized: inputVideo.descriptionLocalized,
+			// Upload as Short / as video; 'auto' (or absent) leaves it to detection
+			...(format === 'short' || format === 'video' ? { format } : {}),
 		};
-
-		// create the video in Bunny Stream
-		const key = await requireSecret(c.env["bunny-stream-key"], 'bunny-stream-key');
-		const libraryIdStr = await requireSecret(c.env.bunny_stream_library_id, 'bunny_stream_library_id');
-		const libraryId = parseInt(libraryIdStr);
-		const bunnyStream = new stream(key).forEnv(c.env);
-
-		let collectionId = null;
-		// check if collection exists
-		try {
-			const collection = await bunnyStream.getCollection(libraryId, video.channelId);
-			collectionId = collection.guid;
-		} catch (e) {
-			if (e.statusCode === 404) {
-				// create the collection
-				var result = await bunnyStream.createCollection(libraryId, { name: video.channelId });
-				collectionId = result.guid;
-			} else {
-				// Handle other errors
-				logger.error("Error fetching collection:", e);
-				return c.json(
-					{
-						success: false,
-						error: "Error fetching collection",
-					},
-					500
-				);
-			}
-		}
-
-		const videoId = await bunnyStream.createVideo(libraryId, {
-			title: video.title,
-			collectionId: collectionId,
-		});
 
 		// Save the video to the repository
 		const bucket = c.env.videos;
 		type VideoType = z.infer<typeof BusinessVideo>;
 		const repository = new R2Repository<VideoType>(bucket);
-		await repository.putObject(video.id, video);
+		await repository.putObject(video.id, video as VideoType);
 
 		// Send queue message for video creation
 		const queue = new Queue(c.env.queue);
@@ -152,7 +148,7 @@ export class VideoCreate extends AuthenticatedRoute {
 		scanInBackground(c, { surface: 'video_metadata', event: 'create', subjectId: video.id, authorId: effectiveUserId, channelId, text: videoScanText(video) });
 
 		// Transform to view model for response
-		const videoView = transformVideoToView(video);
+		const videoView = transformVideoToView(video as VideoType);
 
 		// Return the created video
 		return {

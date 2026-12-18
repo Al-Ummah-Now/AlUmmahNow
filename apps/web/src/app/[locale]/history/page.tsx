@@ -1,11 +1,19 @@
 'use client';
 
-import React from 'react';
+import React, { Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
 import WatchHistoryPage from '@/components/watchHistory';
-import WatchHistoryPageRTL from '@/components/watchHistory/rtl';
-import { useLanguage } from '@/hooks/useLanguage';
+
+/** `?view=continue` is the Continue watching view the home page's library row opens */
+function HistoryView() {
+  const view = useSearchParams()?.get('view') === 'continue' ? 'continue' : 'all';
+  return <WatchHistoryPage view={view} />;
+}
 
 export default function HistoryPage() {
-  const { isRTL } = useLanguage();
-  return isRTL ? <WatchHistoryPageRTL /> : <WatchHistoryPage />;
+  return (
+    <Suspense fallback={null}>
+      <HistoryView />
+    </Suspense>
+  );
 }

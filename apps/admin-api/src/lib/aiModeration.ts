@@ -6,8 +6,11 @@
  * (marked `heldBy: 'moderation'` so restore only undoes moderation holds); every action is
  * written to moderation_actions with the reviewer's id.
  */
+import { noCaseAboutSignalSql } from './csam';
+import { updateJson } from './r2Cas';
 import {
   AI_HIDEABLE_CATEGORIES,
+  DEFAULT_LIVE_CHAT_SHARE,
   LLAMA_GUARD_CATEGORIES,
   MODERATION_EXTENSION_CATEGORIES,
   type AiModerationConfig,
@@ -15,6 +18,7 @@ import {
   type ModerationCategoryPolicy,
   type ModerationSignal,
 } from '@al-ummah/shared-types';
+import { applyModerationHold, DEFAULT_MODERATION_DAILY_NEURON_CAP, isInternalVideoKey, neuronCapProblem, storedNeuronCap } from '@al-ummah/shared-types';
 
 export interface D1StatementLike {
   bind(...values: unknown[]): D1StatementLike;
@@ -29,7 +33,7 @@ export interface D1Like {
 }
 
 export interface R2Like {
-  get(key: string): Promise<{ text(): Promise<string> } | null>;
+  get(key: string): Promise<{ text(): Promise<string>; etag: string } | null>;
   put(key: string, value: string, options?: unknown): Promise<unknown>;
 }
 
@@ -60,8 +64,9 @@ function toSignal(row: SignalRow): ModerationSignal {
   return { ...rest, categories };
 }
 
-export async function listSignals(db: D1Like, filters: SignalFilters) {
-  const where: string[] = [];
+export async function listSignals(db: D1Like, filters: SignalFilters, withheld = false) {
+  // Items under a takedown are for super admins
+  const where: string[] = withheld ? [noCaseAboutSignalSql('s')] : [];
   const params: unknown[] = [];
   const add = (column: string, value: string | undefined) => {
     if (value) {
@@ -79,11 +84,17 @@ export async function listSignals(db: D1Like, filters: SignalFilters) {
   const offset = Math.max(Number(filters.offset) || 0, 0);
 
   const rows = await db
-    .prepare(`SELECT * FROM moderation_signals${clause} ORDER BY priority DESC, created_at DESC LIMIT ? OFFSET ?`)
+    .prepare(`SELECT s.* FROM moderation_signals s${clause} ORDER BY priority DESC, created_at DESC LIMIT ? OFFSET ?`)
     .bind(...params, limit, offset)
     .all<SignalRow>();
-  const count = await db.prepare(`SELECT COUNT(*) AS count FROM moderation_signals${clause}`).bind(...params).first<{ count: number }>();
+  const count = await db.prepare(`SELECT COUNT(*) AS count FROM moderation_signals s${clause}`).bind(...params).first<{ count: number }>();
   return { signals: (rows.results ?? []).map(toSignal), total: Number(count?.count ?? 0), limit, offset };
+}
+
+/** The signal, unless what it is about (or on) is under a takedown and the reader is no super admin. */
+export async function maySeeSignal(db: D1Like, id: string, superAdmin: boolean): Promise<boolean> {
+  if (superAdmin) return true;
+  return !!(await db.prepare(`SELECT 1 AS x FROM moderation_signals s WHERE s.id = ? AND ${noCaseAboutSignalSql('s')}`).bind(id).first<{ x: number }>());
 }
 
 export async function getSignal(db: D1Like, id: string) {
@@ -125,8 +136,21 @@ function actionStatement(db: D1Like, input: ActionInput, now: string) {
     );
 }
 
+/** The reviewer: an id, or the id and email (the email names them on the History tab when no profile does). */
+export type Reviewer = string | { id: string; email?: string | null | undefined };
+const reviewerOf = (r: Reviewer) => (typeof r === 'string' ? { id: r, email: null } : { id: r.id, email: r.email ?? null });
+
+/** Records the reviewer's latest decision on the signal: it moves to the History tab (docs/admin/QUEUES.md). */
+function handledStatement(db: D1Like, signalId: string, action: 'agree' | 'disagree' | 'hide' | 'restore', reviewer: Reviewer, iso: string) {
+  const r = reviewerOf(reviewer);
+  return db
+    .prepare('UPDATE moderation_signals SET handled_action = ?, handled_by_id = ?, handled_by_email = ?, handled_at = ? WHERE id = ?')
+    .bind(action, r.id, r.email, iso, signalId);
+}
+
 /** Feedback label (spec §6): the reviewer agrees or disagrees with the AI. */
-export async function reviewSignal(db: D1Like, id: string, verdict: 'agree' | 'disagree', reviewerId: string, note?: string, now = new Date()) {
+export async function reviewSignal(db: D1Like, id: string, verdict: 'agree' | 'disagree', reviewer: Reviewer, note?: string, now = new Date()) {
+  const reviewerId = reviewerOf(reviewer).id;
   const row = await db.prepare('SELECT id, subject_type, subject_id FROM moderation_signals WHERE id = ?').bind(id).first<{ id: string; subject_type: string; subject_id: string }>();
   if (!row) return null;
   const iso = now.toISOString();
@@ -135,6 +159,7 @@ export async function reviewSignal(db: D1Like, id: string, verdict: 'agree' | 'd
       .prepare('UPDATE moderation_signals SET review_status = ?, reviewer_id = ?, reviewer_decision = ?, reviewed_at = ? WHERE id = ?')
       .bind(verdict === 'agree' ? 'agreed' : 'disagreed', reviewerId, verdict, iso, id),
     actionStatement(db, { signalId: id, subjectType: row.subject_type, subjectId: row.subject_id, action: verdict, actorId: reviewerId, reason: note }, iso),
+    handledStatement(db, id, verdict, reviewer, iso),
   ]);
   return { id, review_status: verdict === 'agree' ? 'agreed' : 'disagreed' };
 }
@@ -166,6 +191,9 @@ async function readJson<T>(bucket: R2Like | undefined, key: string): Promise<T |
   return JSON.parse(await object.text()) as T;
 }
 
+/** A video's record; a key of the bucket that is not a video's is none. */
+const readVideo = async <T>(videos: R2Like, id: string): Promise<T | null> => (isInternalVideoKey(id) ? null : readJson<T>(videos, id));
+
 export interface SubjectContent {
   available: boolean;
   text: string | null;
@@ -177,17 +205,24 @@ export interface SubjectContent {
 
 export async function getSubjectContent(
   buckets: { videos: R2Like; community_posts?: R2Like | undefined },
-  signal: Pick<ModerationSignal, 'subject_type' | 'subject_id' | 'parent_id' | 'channel_id'>
+  signal: Pick<ModerationSignal, 'subject_type' | 'subject_id' | 'parent_id' | 'channel_id'>,
+  /** Live chat messages live in api-videos' D1 (reportMeta.ts lookupMany) */
+  chat?: (id: string) => Promise<{ title: string | null; isHidden: boolean | null } | null>,
 ): Promise<SubjectContent> {
   const none: SubjectContent = { available: false, text: null, hidden: false, hiddenByModeration: false, canHide: false };
   if (signal.subject_type === 'comment' && signal.parent_id) {
-    const video = await readJson<{ comments?: StoredComment[] }>(buckets.videos, signal.parent_id);
+    const video = await readVideo<{ comments?: StoredComment[] }>(buckets.videos, signal.parent_id);
     const comment = video ? findComment(video.comments ?? [], signal.subject_id) : null;
     if (!comment) return { ...none, canHide: true };
     return { available: true, text: comment.text ?? null, hidden: comment.status === 'held', hiddenByModeration: comment.heldBy === 'moderation', canHide: true };
   }
+  if (signal.subject_type === 'live_chat') {
+    const message = chat ? await chat(signal.subject_id) : null;
+    if (!message) return { ...none, canHide: true };
+    return { available: true, text: message.title, hidden: message.isHidden === true, hiddenByModeration: message.isHidden === true, canHide: true };
+  }
   if (signal.subject_type === 'video') {
-    const video = await readJson<{ title?: string; description?: string; tags?: string[] }>(buckets.videos, signal.subject_id);
+    const video = await readVideo<{ title?: string; description?: string; tags?: string[] }>(buckets.videos, signal.subject_id);
     if (!video) return none;
     return { ...none, available: true, text: [video.title, video.description, (video.tags ?? []).join(' ')].filter(Boolean).join('\n') };
   }
@@ -212,47 +247,55 @@ export async function setCommentHidden(
   videos: R2Like,
   signalId: string,
   hidden: boolean,
-  reviewerId: string,
+  reviewer: Reviewer,
   reason?: string,
-  now = new Date()
+  now = new Date(),
+  /** Hides or restores a live chat message through api-videos */
+  chat?: (id: string, action: 'removed' | 'restored') => Promise<{ found: boolean; changed: boolean }>,
 ): Promise<{ ok: true; changed: boolean } | { ok: false; error: 'not_found' | 'unsupported' | 'subject_missing' }> {
   const row = await db
     .prepare('SELECT id, subject_type, subject_id, parent_id FROM moderation_signals WHERE id = ?')
     .bind(signalId)
     .first<{ id: string; subject_type: string; subject_id: string; parent_id: string | null }>();
   if (!row) return { ok: false, error: 'not_found' };
-  if (row.subject_type !== 'comment' || !row.parent_id) return { ok: false, error: 'unsupported' };
+  const isChat = row.subject_type === 'live_chat' && !!chat;
+  if (!isChat && (row.subject_type !== 'comment' || !row.parent_id)) return { ok: false, error: 'unsupported' };
 
-  const video = await readJson<{ comments?: StoredComment[] } & Record<string, unknown>>(videos, row.parent_id);
-  const comment = video ? findComment(video.comments ?? [], row.subject_id) : null;
-  if (!video || !comment) return { ok: false, error: 'subject_missing' };
-
+  // Conditional write on the current video (SCALABILITY-AUDIT AA-2): a comment
+  // posted or an edit made meanwhile is kept, and cannot undo the hide.
+  let missing = false;
   let changed = false;
-  if (hidden && comment.status !== 'held') {
-    comment.status = 'held';
-    comment.heldBy = 'moderation';
-    changed = true;
-  } else if (!hidden && comment.status === 'held' && comment.heldBy === 'moderation') {
-    delete comment.status;
-    delete comment.heldBy;
-    changed = true;
+  if (isChat) {
+    const done = await chat!(row.subject_id, hidden ? 'removed' : 'restored');
+    if (!done.found) return { ok: false, error: 'subject_missing' };
+    changed = done.changed;
+  } else {
+    if (isInternalVideoKey(row.parent_id)) return { ok: false, error: 'subject_missing' };
+    const result = await updateJson<{ comments?: StoredComment[] } & Record<string, unknown>>(videos, row.parent_id!, (video) => {
+      // The same hold the processor's AI auto-hide applies (shared-types applyModerationHold)
+      const outcome = video ? applyModerationHold(video.comments ?? [], row.subject_id, hidden) : 'missing';
+      missing = outcome === 'missing';
+      changed = outcome === true;
+      return changed ? video! : undefined;
+    });
+    if (missing || !result) return { ok: false, error: 'subject_missing' };
   }
-  if (changed) {
-    await videos.put(row.parent_id, JSON.stringify(video), { httpMetadata: { contentType: 'application/json' } });
-  }
-  await actionStatement(
-    db,
-    { signalId, subjectType: row.subject_type, subjectId: row.subject_id, action: hidden ? 'hide' : 'restore', actorId: reviewerId, reason, details: { changed } },
-    now.toISOString()
-  ).run();
+
+  const iso = now.toISOString();
+  await db.batch([
+    actionStatement(
+      db,
+      { signalId, subjectType: row.subject_type, subjectId: row.subject_id, action: hidden ? 'hide' : 'restore', actorId: reviewerOf(reviewer).id, reason, details: { changed } },
+      iso
+    ),
+    handledStatement(db, signalId, hidden ? 'hide' : 'restore', reviewer, iso),
+  ]);
   return { ok: true, changed };
 }
 
 // ---------- config ----------
 
-const DEFAULT_CAP = 10_000;
-
-export async function readConfig(db: D1Like, envCap?: string): Promise<AiModerationConfig & { updatedAt: string | null; updatedBy: string | null }> {
+export async function readConfig(db: D1Like): Promise<AiModerationConfig & { updatedAt: string | null; updatedBy: string | null }> {
   const rows = await db.prepare('SELECT key, value, updated_by, updated_at FROM moderation_config').all<{ key: string; value: string; updated_by: string | null; updated_at: string }>();
   const map = new Map((rows.results ?? []).map((r) => [r.key, r]));
   const parse = <T>(key: string): T | undefined => {
@@ -266,10 +309,12 @@ export async function readConfig(db: D1Like, envCap?: string): Promise<AiModerat
   };
   const latest = [...map.values()].sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1))[0];
   const cap = parse<number>('daily_neuron_cap');
-  const envCapNum = Number(envCap);
+  const share = parse<number>('live_chat_share');
   return {
     enabled: parse<boolean>('enabled') === true,
-    dailyNeuronCap: typeof cap === 'number' ? cap : Number.isFinite(envCapNum) && envCap ? envCapNum : DEFAULT_CAP,
+    // One source (#1427): the admin's value, else the code default (no deploy-time copy)
+    dailyNeuronCap: storedNeuronCap(cap) ?? DEFAULT_MODERATION_DAILY_NEURON_CAP,
+    liveChatShare: typeof share === 'number' && share >= 0 && share <= 1 ? share : DEFAULT_LIVE_CHAT_SHARE,
     extensionsEnabled: parse<boolean>('extensions_enabled') === true,
     policies: parse<AiModerationConfig['policies']>('policies') ?? {},
     updatedAt: latest?.updated_at ?? null,
@@ -280,15 +325,19 @@ export async function readConfig(db: D1Like, envCap?: string): Promise<AiModerat
 export interface ConfigPatch {
   enabled?: boolean | undefined;
   dailyNeuronCap?: number | undefined;
+  /** Live chat's part of the daily cap, 0 to 1 (wiki E17-D4) */
+  liveChatShare?: number | undefined;
   extensionsEnabled?: boolean | undefined;
   policies?: Record<string, Partial<ModerationCategoryPolicy>> | undefined;
 }
 
 /** Validates a config patch. Refuses `hide` outside spam/charity_scam (spec M2). */
 export function validateConfigPatch(patch: ConfigPatch): string | null {
-  if (patch.dailyNeuronCap !== undefined && (!Number.isFinite(patch.dailyNeuronCap) || patch.dailyNeuronCap < 0 || patch.dailyNeuronCap > 10_000_000)) {
-    return 'dailyNeuronCap must be between 0 and 10,000,000';
+  if (patch.dailyNeuronCap !== undefined) {
+    const problem = neuronCapProblem(patch.dailyNeuronCap);
+    if (problem) return problem;
   }
+  if (patch.liveChatShare !== undefined && (!Number.isFinite(patch.liveChatShare) || patch.liveChatShare < 0 || patch.liveChatShare > 1)) return 'liveChatShare must be between 0 and 1';
   for (const [category, policy] of Object.entries(patch.policies ?? {})) {
     if (!ALL_CATEGORIES.includes(category)) return `Unknown category: ${category}`;
     if (policy.threshold !== undefined && (typeof policy.threshold !== 'number' || policy.threshold < 0 || policy.threshold > 1)) return `${category}: threshold must be between 0 and 1`;
@@ -311,6 +360,7 @@ export async function writeConfig(db: D1Like, patch: ConfigPatch, actorId: strin
     );
   if (patch.enabled !== undefined) upsert('enabled', patch.enabled);
   if (patch.dailyNeuronCap !== undefined) upsert('daily_neuron_cap', patch.dailyNeuronCap);
+  if (patch.liveChatShare !== undefined) upsert('live_chat_share', patch.liveChatShare);
   if (patch.extensionsEnabled !== undefined) upsert('extensions_enabled', patch.extensionsEnabled);
   if (patch.policies !== undefined) {
     const current = await readConfig(db);

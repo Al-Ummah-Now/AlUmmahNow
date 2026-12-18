@@ -7,7 +7,7 @@
  * a `t=` link, a muted preview that never plays, or scrubbing the bar without
  * playing records nothing.
  */
-import { SHORT_VIDEO_MAX_SECONDS } from '@al-ummah/shared-types';
+import { formatClock } from '@al-ummah/shared-types';
 import type { WatchProgress } from '@/services/api/watch-history';
 
 /** Seconds of real playback in this page before any progress is saved. */
@@ -32,13 +32,13 @@ const MAX_PLAYBACK_STEP_SECONDS = 1.5;
 /** The position to open the player at, or null to start from the beginning. */
 export function resumePosition(
   progress: Pick<WatchProgress, 'currentTime' | 'duration' | 'completed'> | null | undefined,
-  isLive = false
+  isLive = false,
+  isShort = false
 ): number | null {
-  if (!progress || isLive || progress.completed) return null;
+  // Shorts (Lamahat; shared rule in shared-types video-format.ts) always start from the beginning
+  if (!progress || isLive || isShort || progress.completed) return null;
   const { currentTime, duration } = progress;
   if (!Number.isFinite(currentTime) || !Number.isFinite(duration) || duration <= 0) return null;
-  // Shorts (Lamahat) always start from the beginning
-  if (duration <= SHORT_VIDEO_MAX_SECONDS) return null;
   if (currentTime < RESUME_MIN_POSITION_SECONDS) return null;
   if (currentTime / duration > RESUME_MAX_RATIO) return null;
   if (duration - currentTime < RESUME_END_MARGIN_SECONDS) return null;
@@ -71,10 +71,6 @@ export function startOverStillRelevant(resumeAt: number, currentTime: number): b
 }
 
 /** m:ss or h:mm:ss for announcements. */
-export function formatResumeTime(seconds: number): string {
-  const total = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = String(total % 60).padStart(2, '0');
-  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+export function formatResumeTime(seconds: number, lang = 'en'): string {
+  return formatClock(lang, Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0)));
 }

@@ -8,7 +8,7 @@
  * What counts as a fixture (kept):
  * - everything the QA seed creates (apps/web/e2e/seed/seed-config.ts): the
  *   qa-admin / qa-moderator / qa-creator / qa-viewer accounts, their channels,
- *   the "QA Lecture …" / "QA Nasheed …" videos, playlists and posts;
+ *   the "QA Video …" / "QA Nasheed …" videos, playlists and posts (and their former names);
  * - the pinned E2E users of .github/workflows/e2e-tests.yml
  *   (test-{single,multi,none,scratch}-<E2E_USERS_TIMESTAMP>@e2e.alummahnow.net)
  *   with their channels and "E2E Seed …" videos (apps/web/e2e/test-utils/e2e-videos.ts);
@@ -30,6 +30,7 @@
  * "Noor Recitations") is reported as unsure instead.
  */
 
+import { createHash } from 'node:crypto';
 import { SEED_ACCOUNTS, SEED_CHANNELS, VIEWER_CHANNEL } from '../../apps/web/e2e/seed/seed-config.ts';
 import { THEME_DEMO, THEME_DEMO_ACCOUNT_KEYS } from './theme-demo-keep.ts';
 
@@ -64,12 +65,13 @@ const JUNK_COMMENT = /^(ws probe \d+|release live comment \d+|E2E Temp\b.*)$/s;
 /** Channel names the E2E and release suites give the channels of their throwaway accounts. */
 const TEST_CHANNEL_NAME = /^(E2E |Release |Probe ch$|#\d+ chunks |Mobile Edit \d+$)/;
 /** Throwaway channel prefixes the specs themselves create (apps/web/e2e/seed/seed-users.ts). */
-export const DISPOSABLE_CHANNEL_PREFIXES: readonly string[] = ['E2E Temp Channel', 'قناة اختبار'];
+export const DISPOSABLE_CHANNEL_PREFIXES: readonly string[] = ['E2E Temp Channel', 'قناة اختبار', 'E2E transfer '];
 
 const SEED_EMAILS: ReadonlySet<string> = new Set(SEED_ACCOUNTS.map((a) => a.email.toLowerCase()));
-const SEED_VIDEO_TITLES: ReadonlySet<string> = new Set(SEED_CHANNELS.flatMap((c) => c.videos.map((v) => v.title)));
-const SEED_CHANNEL_NAMES: ReadonlySet<string> = new Set([...SEED_CHANNELS.map((c) => c.name), VIEWER_CHANNEL.name]);
-const SEED_PLAYLIST_TITLES: ReadonlySet<string> = new Set(SEED_CHANNELS.map((c) => c.playlistTitle));
+// Former names count too: until the next seed run renames them in place, they are still the seed's
+const SEED_VIDEO_TITLES: ReadonlySet<string> = new Set(SEED_CHANNELS.flatMap((c) => c.videos.flatMap((v) => [v.title, ...(v.formerTitles ?? [])])));
+const SEED_CHANNEL_NAMES: ReadonlySet<string> = new Set([...SEED_CHANNELS.flatMap((c) => [c.name, ...(c.formerNames ?? [])]), VIEWER_CHANNEL.name]);
+const SEED_PLAYLIST_TITLES: ReadonlySet<string> = new Set(SEED_CHANNELS.flatMap((c) => [c.playlistTitle, ...(c.formerPlaylistTitles ?? [])]));
 
 const PINNED_E2E_EMAIL = new RegExp(
 	`^test-(single|multi|none|scratch)-(${PINNED_E2E_USER_TIMESTAMPS.join('|')})@e2e\\.alummahnow\\.net$`,
@@ -77,7 +79,9 @@ const PINNED_E2E_EMAIL = new RegExp(
 /** The theme-demo accounts (kept with everything they own). */
 const THEME_DEMO_EMAIL = new RegExp(`^demo-(${THEME_DEMO_ACCOUNT_KEYS.join('|')})@delivered\\.resend\\.dev$`);
 /** Addresses the E2E, release and agent probe flows register (code sink or Resend test inboxes). */
-const THROWAWAY_EMAIL = /^(test|rel|probe)-[a-z0-9-]+@(e2e\.alummahnow\.net|delivered\.resend\.dev)$/;
+// e2e+<run>-<attempt>-<name>: per-run CI accounts (apps/web/e2e/test-utils/run-users.ts); their
+// teardown erases them, and what a killed runner left is junk like any throwaway's
+const THROWAWAY_EMAIL = /^((test|rel|probe)-[a-z0-9-]+|e2e\+\d+-\d+-[a-z0-9-]+)@(e2e\.alummahnow\.net|delivered\.resend\.dev)$/;
 
 export type AccountKind = 'seed' | 'demo' | 'pinned-e2e' | 'throwaway' | 'other' | 'unknown';
 
@@ -117,23 +121,32 @@ export interface ChannelLike {
 /** userId → account email (channel records carry the owner's email). */
 export type OwnerLookup = (userId: string | undefined) => string | undefined;
 
+/** What a title says: all the rules need of it, so a title itself is never stored. */
+export type TitleMarker = 'temp' | 'e2e-seed' | 'seed';
+export function videoMarker(title: string | undefined): TitleMarker | undefined {
+	const t = title ?? '';
+	return TEMP_TITLE.test(t) ? 'temp' : E2E_SEED_TITLE.test(t) ? 'e2e-seed' : SEED_VIDEO_TITLES.has(t) ? 'seed' : undefined;
+}
+
 export function classifyVideo(video: VideoLike, ownerEmail: OwnerLookup): Verdict {
-	const title = video.title ?? '';
-	const kind = accountKind(ownerEmail(video.userId));
+	return videoVerdict({ id: video.id, channelId: video.channelId, marker: videoMarker(video.title) }, accountKind(ownerEmail(video.userId)));
+}
+
+export function videoVerdict(video: { id: string; channelId?: string; marker?: TitleMarker }, kind: AccountKind): Verdict {
 	if (KEEP_VIDEO_IDS.has(video.id)) return { action: 'keep', reason: 'on the keep list (owner request)' };
 	if (THEME_DEMO.videoIds.has(video.id) || kind === 'demo' || isThemeDemoChannel(video.channelId)) return { action: 'keep', reason: 'theme-demo content' };
 	if (kind === 'seed') {
-		if (SEED_VIDEO_TITLES.has(title)) return { action: 'keep', reason: 'QA seed fixture' };
-		if (TEMP_TITLE.test(title)) return { action: 'delete', reason: 'temp E2E title on a seed account' };
+		if (video.marker === 'seed') return { action: 'keep', reason: 'QA seed fixture' };
+		if (video.marker === 'temp') return { action: 'delete', reason: 'temp E2E title on a seed account' };
 		return { action: 'keep', reason: 'owned by a QA seed account' };
 	}
 	if (kind === 'other') {
-		return TEMP_TITLE.test(title)
+		return video.marker === 'temp'
 			? { action: 'unsure', reason: 'temp E2E title, but owned by a non-test account' }
 			: { action: 'keep', reason: 'owned by a non-test account' };
 	}
-	if (TEMP_TITLE.test(title)) return { action: 'delete', reason: 'temp E2E content left by a crashed or cancelled run' };
-	if (E2E_SEED_TITLE.test(title)) {
+	if (video.marker === 'temp') return { action: 'delete', reason: 'temp E2E content left by a crashed or cancelled run' };
+	if (video.marker === 'e2e-seed') {
 		return kind === 'pinned-e2e'
 			? { action: 'keep', reason: 'E2E seed fixture of a pinned CI user' }
 			: { action: 'delete', reason: `E2E seed copy of a retired test account (${kind})` };
@@ -155,17 +168,35 @@ export function junkCommentIds(video: VideoLike): string[] {
 	return ids;
 }
 
+/** What a channel name says. */
+export type NameMarker = 'seed' | 'disposable' | 'test';
+export function channelMarkers(name: string | undefined): NameMarker[] {
+	const n = name ?? '';
+	return [
+		...(SEED_CHANNEL_NAMES.has(n) ? ['seed' as const] : []),
+		...(DISPOSABLE_CHANNEL_PREFIXES.some((p) => n.startsWith(p)) ? ['disposable' as const] : []),
+		...(TEST_CHANNEL_NAME.test(n) ? ['test' as const] : []),
+	];
+}
+
 export function classifyChannel(channel: ChannelLike): Verdict {
-	const name = channel.name ?? '';
-	const kind = accountKind(channel.email);
+	return channelVerdict({ id: channel.id, isMain: channel.isMain, markers: channelMarkers(channel.name) }, accountKind(channel.email));
+}
+
+export function channelVerdict(channel: { id: string; isMain?: boolean; markers: readonly NameMarker[] }, kind: AccountKind): Verdict {
+	const is = (marker: NameMarker) => channel.markers.includes(marker);
 	if (THEME_DEMO.channelIds.has(channel.id) || kind === 'demo') return { action: 'keep', reason: 'theme-demo channel' };
-	if (kind === 'seed') return { action: 'keep', reason: SEED_CHANNEL_NAMES.has(name) ? 'QA seed fixture' : 'owned by a QA seed account' };
+	if (kind === 'seed') {
+		// A spec's throwaway channel moved onto a seed account (the admin transfer spec gives qa-creator its channels outside run mode, #2294)
+		if (is('disposable') && !is('seed') && !channel.isMain) return { action: 'delete', reason: 'throwaway channel a spec left on a QA seed account' };
+		return { action: 'keep', reason: is('seed') ? 'QA seed fixture' : 'owned by a QA seed account' };
+	}
 	if (kind === 'other' || kind === 'unknown') return { action: 'keep', reason: `owned by a ${kind === 'other' ? 'non-test' : 'unidentified'} account` };
-	if (DISPOSABLE_CHANNEL_PREFIXES.some((p) => name.startsWith(p)) && !channel.isMain) {
+	if (is('disposable') && !channel.isMain) {
 		return { action: 'delete', reason: 'throwaway channel a spec created and did not remove' };
 	}
 	if (kind === 'pinned-e2e') return { action: 'keep', reason: 'channel of a pinned CI user' };
-	return TEST_CHANNEL_NAME.test(name)
+	return is('test')
 		? { action: 'delete', reason: 'channel of a retired throwaway test account' }
 		: { action: 'unsure', reason: 'throwaway test account, but the channel name is not a test marker' };
 }
@@ -174,27 +205,46 @@ export function isThemeDemoChannel(channelId: string | undefined): boolean {
 	return !!channelId && THEME_DEMO.channelIds.has(channelId);
 }
 
+export function playlistMarker(title: string | undefined): TitleMarker | undefined {
+	const t = title ?? '';
+	return SEED_PLAYLIST_TITLES.has(t) ? 'seed' : TEMP_TITLE.test(t) ? 'temp' : undefined;
+}
+
 export function classifyPlaylist(p: { id?: string; title?: string; channelId?: string }, channelVerdict: Action | undefined): Verdict {
-	const title = p.title ?? '';
+	return playlistVerdict({ id: p.id, channelId: p.channelId, marker: playlistMarker(p.title) }, channelVerdict);
+}
+
+export function playlistVerdict(p: { id?: string; channelId?: string; marker?: TitleMarker }, channelVerdict: Action | undefined): Verdict {
 	if ((p.id && THEME_DEMO.playlistIds.has(p.id)) || isThemeDemoChannel(p.channelId)) return { action: 'keep', reason: 'theme-demo playlist' };
-	if (SEED_PLAYLIST_TITLES.has(title)) return { action: 'keep', reason: 'QA seed fixture' };
-	if (TEMP_TITLE.test(title)) return { action: 'delete', reason: 'temp E2E playlist' };
+	if (p.marker === 'seed') return { action: 'keep', reason: 'QA seed fixture' };
+	if (p.marker === 'temp') return { action: 'delete', reason: 'temp E2E playlist' };
 	if (channelVerdict === 'delete') return { action: 'delete', reason: 'playlist of a channel being deleted' };
 	return { action: 'keep', reason: 'not a test playlist' };
 }
 
+/** Whether a post's text or a section's title marks it as a test's. */
+export const isTempText = (text: string | undefined): boolean => TEMP_TITLE.test((text ?? '').trim());
+
 /** Community posts are judged by their text; posts of deleted channels go with the channel. */
 export function classifyPost(text: string | undefined, channelVerdict: Action | undefined, channelId?: string): Verdict {
+	return postVerdict(isTempText(text), channelVerdict, channelId);
+}
+
+export function postVerdict(temp: boolean, channelVerdict: Action | undefined, channelId?: string): Verdict {
 	if (isThemeDemoChannel(channelId)) return { action: 'keep', reason: 'post of a theme-demo channel' };
 	if (channelVerdict === 'delete') return { action: 'delete', reason: 'post of a channel being deleted' };
-	if (TEMP_TITLE.test((text ?? '').trim())) return { action: 'delete', reason: 'temp E2E post' };
+	if (temp) return { action: 'delete', reason: 'temp E2E post' };
 	return { action: 'keep', reason: 'not a test post' };
 }
 
 export function classifySection(title: string | undefined, channelVerdict: Action | undefined, channelId?: string): Verdict {
+	return sectionVerdict(TEMP_TITLE.test(title ?? ''), channelVerdict, channelId);
+}
+
+export function sectionVerdict(temp: boolean, channelVerdict: Action | undefined, channelId?: string): Verdict {
 	if (isThemeDemoChannel(channelId)) return { action: 'keep', reason: 'section of a theme-demo channel' };
 	if (channelVerdict === 'delete') return { action: 'delete', reason: 'section of a channel being deleted' };
-	if (TEMP_TITLE.test(title ?? '')) return { action: 'delete', reason: 'temp E2E channel section' };
+	if (temp) return { action: 'delete', reason: 'temp E2E channel section' };
 	return { action: 'keep', reason: 'not a test section' };
 }
 
@@ -220,9 +270,12 @@ export function staleProfileChannels(
 	existing: ReadonlySet<string>,
 	deleting: ReadonlySet<string>,
 ): string[] {
-	const kind = accountKind(profile.email);
+	return staleChannels(accountKind(profile.email), profile.channels, existing, deleting);
+}
+
+export function staleChannels(kind: AccountKind, channels: readonly string[] | undefined, existing: ReadonlySet<string>, deleting: ReadonlySet<string>): string[] {
 	if (kind !== 'throwaway' && kind !== 'pinned-e2e') return [];
-	return (profile.channels ?? []).filter((id) => !existing.has(id) || deleting.has(id));
+	return (channels ?? []).filter((id) => !existing.has(id) || deleting.has(id));
 }
 
 /**
@@ -237,10 +290,13 @@ export function classifyHandleEntry(
 	existing: ReadonlySet<string>,
 	deleting: ReadonlySet<string>,
 ): Verdict {
+	return handleVerdict(entry, accountKind(ownerEmail), existing, deleting);
+}
+
+export function handleVerdict(entry: { channelId?: string } | null, kind: AccountKind, existing: ReadonlySet<string>, deleting: ReadonlySet<string>): Verdict {
 	if (!entry?.channelId) return { action: 'keep', reason: 'unreadable handle entry' };
 	if (existing.has(entry.channelId) && !deleting.has(entry.channelId)) return { action: 'keep', reason: 'channel exists' };
 	if (isThemeDemoChannel(entry.channelId)) return { action: 'keep', reason: 'handle of a theme-demo channel' };
-	const kind = accountKind(ownerEmail);
 	if (kind === 'throwaway' || kind === 'pinned-e2e') return { action: 'delete', reason: 'handle of a deleted test channel' };
 	return { action: 'unsure', reason: `handle of a missing channel, owner is ${kind === 'unknown' ? 'unidentified' : 'not a test account'}` };
 }
@@ -252,6 +308,18 @@ export function classifyTabsConfig(key: string, existing: ReadonlySet<string>, d
 	if (existing.has(id) && !deleting.has(id)) return { action: 'keep', reason: 'channel exists' };
 	return { action: 'delete', reason: 'tab config of a deleted channel' };
 }
+
+/** Changes with any rule that reads a title, a name, a text or an address: what was read under other rules is read again. */
+export const RULES_FINGERPRINT = createHash('sha256')
+	.update(
+		JSON.stringify([
+			[TEMP_TITLE, E2E_SEED_TITLE, JUNK_COMMENT, TEST_CHANNEL_NAME, PINNED_E2E_EMAIL, THEME_DEMO_EMAIL, THROWAWAY_EMAIL].map(String),
+			DISPOSABLE_CHANNEL_PREFIXES,
+			[SEED_EMAILS, SEED_VIDEO_TITLES, SEED_CHANNEL_NAMES, SEED_PLAYLIST_TITLES].map((set) => [...set].sort()),
+		]),
+	)
+	.digest('hex')
+	.slice(0, 16);
 
 /** Default for --min-age-hours: E2E jobs run up to ~110 minutes. */
 export const DEFAULT_MIN_AGE_MS = 2 * 60 * 60 * 1000;

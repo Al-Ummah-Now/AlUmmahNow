@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import { ANONYMOUS_STATE, AUTH_STATE, readAccount } from './test-utils/auth-state';
 import { createTestFile } from './test-utils/upload';
 import { openAccountMenu } from './test-utils/navigation';
+import { themedNative } from './test-utils/themed-select';
 
 /**
  * Profile pages: /profile, /profile/create, /profile/edit.
@@ -50,17 +51,28 @@ async function restoreProfile(original: ApiProfile) {
   expect(res.ok, `restore profile: ${res.status}`).toBe(true);
 }
 
-/** Waits for the edit form to be filled from the stored profile */
+/** Waits for the in-place profile editor to finish loading from the stored profile */
 async function openEditForm(page: Page, stored: ApiProfile, locale: 'en' | 'ar' = 'en') {
   await page.goto(`/${locale}/profile/edit`);
-  const firstName = page.locator('input[name="firstNameEn"]');
-  await expect(firstName).toBeVisible();
-  const local = (v: unknown) => (v as Record<string, string> | undefined)?.en;
-  await expect(firstName).toHaveValue(local(stored.firstNameLocalized) || (stored.firstName as string) || '');
-  await expect(page.locator('input[name="displayNameEn"]')).toHaveValue(local(stored.displayNameLocalized) || stored.displayName || '');
-  // The timezone is only set once the profile has loaded
-  await expect(page.locator('#profile-timezone')).toHaveValue((stored.timezone as string) || /.+/);
-  return firstName;
+  const header = page.getByTestId('profile-header');
+  await expect(header).toHaveAttribute('data-edit-mode', 'on');
+  const localized = (v: unknown) => (v as Record<string, string> | undefined)?.[locale] || '';
+  // English shows the English value (or the plain field); Arabic shows only the stored Arabic value,
+  // never the English one as a fallback, so an empty one shows the field's placeholder
+  const expectField = async (testId: string, field: 'firstName' | 'displayName') => {
+    const shown = page.getByTestId(testId);
+    const text = locale === 'ar'
+      ? localized(stored[`${field}Localized`])
+      : localized(stored[`${field}Localized`]) || ((stored[field] as string) || '');
+    if (text) await expect(shown).toHaveText(text);
+    else if (locale === 'ar') await expect(shown).toHaveClass(/\bitalic\b/);
+  };
+  await expectField('profile-first-name', 'firstName');
+  await expectField('profile-display-name', 'displayName');
+  // The timezone is only set once the profile has loaded. #profile-timezone is the themed
+  // dropdown's trigger button; the form value lives in its native <select>.
+  await expect(themedNative(page.locator('#profile-timezone'))).toHaveValue((stored.timezone as string) || /.+/);
+  return header;
 }
 
 test.describe('Profile - anonymous', () => {
@@ -74,7 +86,7 @@ test.describe('Profile - anonymous', () => {
       await expect(prompt.getByRole('button', { name: 'Sign In' })).toBeVisible();
       // No editable profile for nobody
       await expect(page.getByTestId('profile-edit-button')).toHaveCount(0);
-      await expect(page.locator('input[name="firstNameEn"]')).toHaveCount(0);
+      await expect(page.getByTestId('profile-edit-page')).toHaveCount(0);
     });
   }
 
@@ -101,15 +113,16 @@ test.describe('Profile - view', () => {
     await expect(page.getByTestId('profile-heading')).not.toBeEmpty();
     await expect(page.locator('.cover-photo')).toBeVisible();
     await expect(page.locator('.profile-photo')).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'My Channels' })).toBeVisible();
-    await expect(page.getByText(readAccount('single').channels[0].name!).first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'My channels' })).toBeVisible();
+    // Visible ones only: the header's account card has the same name in a hidden menu
+    await expect(page.getByText(readAccount('single').channels[0].name!).filter({ visible: true }).first()).toBeVisible();
   });
 
   test('PROF-011 Edit opens the edit form', async ({ page }) => {
     await page.goto('/en/profile');
     await page.getByTestId('profile-edit-button').click();
     await expect(page).toHaveURL(/\/en\/profile\/edit$/);
-    await expect(page.locator('input[name="firstNameEn"]')).toBeVisible();
+    await expect(page.getByTestId('profile-header')).toHaveAttribute('data-edit-mode', 'on');
   });
 
   test('PROF-012 Arabic profile places the edit button on the left (RTL)', async ({ page }) => {
@@ -128,7 +141,7 @@ test.describe('Profile - create', () => {
   test('PROF-020 a user who already has a profile is sent home from /profile/create', async ({ page }) => {
     await page.goto('/en/profile/create');
     await expect(page).toHaveURL(/\/en\/?$/);
-    await expect(page.locator('input[name="firstNameEn"]')).toHaveCount(0);
+    await expect(page.getByTestId('profile-edit-page')).toHaveCount(0);
   });
 
   test('PROF-021 Arabic create page also redirects to the Arabic home', async ({ page }) => {
@@ -152,21 +165,36 @@ test.describe('Profile - edit', () => {
 
   test('PROF-030 form is prefilled; email is read-only', async ({ page }) => {
     await openEditForm(page, original);
-    const email = page.locator('input[name="email"]');
-    await expect(email).toHaveValue(readAccount('none').email);
-    await expect(email).toHaveAttribute('readonly', '');
+    const email = readAccount('none').email;
+    await expect(page.getByText(email).first()).toBeVisible();
+    await expect(page.locator(`input[value="${email}"]`)).toHaveCount(0);
   });
 
   test('PROF-031 saves display name and bio in both languages (then reverts)', async ({ page }) => {
     const suffix = Math.random().toString(36).slice(2, 8);
     await openEditForm(page, original);
-    await page.locator('input[name="displayNameEn"]').fill(`E2E Temp Name ${suffix}`);
-    await page.locator('textarea[name="bioEn"]').fill(`E2E Temp bio ${suffix}`);
-    await page.getByRole('button', { name: /^(Arabic|العربية)$/ }).click();
-    await page.locator('input[name="displayNameAr"]').fill(`اسم مؤقت ${suffix}`);
-    await expect(page.locator('textarea[name="bioAr"]')).toHaveAttribute('dir', 'rtl');
-    await page.locator('form button[type="submit"]').click();
-    await expect(page.locator('form button[type="submit"]')).toHaveText(/Saved!/);
+    await page.getByTestId('profile-display-name-edit').click();
+    const displayInput = page.getByTestId('profile-display-name-input');
+    await displayInput.fill(`E2E Temp Name ${suffix}`);
+    await displayInput.press('Enter');
+
+    await page.getByTestId('profile-bio-edit').click();
+    const bioInput = page.getByTestId('profile-bio-input');
+    await bioInput.fill(`E2E Temp bio ${suffix}`);
+    await bioInput.press('Control+Enter');
+
+    await page.getByTestId('edit-language-ar').click();
+    await page.getByTestId('profile-display-name-edit').click();
+    const displayAr = page.getByTestId('profile-display-name-input');
+    await displayAr.fill(`اسم مؤقت ${suffix}`);
+    await displayAr.press('Enter');
+
+    await page.getByTestId('profile-bio-edit').click();
+    await expect(page.getByTestId('profile-bio-input')).toHaveAttribute('dir', 'rtl');
+    await page.getByTestId('profile-bio-cancel').click();
+
+    await page.getByTestId('profile-save').click();
+    await expect(page.getByTestId('unsaved-changes-bar')).toHaveAttribute('data-state', 'saved');
 
     const saved = await getProfile();
     expect(saved.displayNameLocalized?.en).toBe(`E2E Temp Name ${suffix}`);
@@ -179,28 +207,48 @@ test.describe('Profile - edit', () => {
     await expect(menu.getByTestId('nav-active-context')).toContainText(`E2E Temp Name ${suffix}`);
   });
 
-  test('PROF-032 Cancel leaves without saving', async ({ page }) => {
+  test('PROF-032 Discard restores unsaved edits without saving', async ({ page }) => {
     await openEditForm(page, original);
-    await page.locator('input[name="displayNameEn"]').fill('E2E Temp unsaved');
-    await page.getByRole('button', { name: 'Cancel' }).click();
-    await expect(page).toHaveURL(/\/en\/?$/);
+    await page.getByTestId('profile-display-name-edit').click();
+    const input = page.getByTestId('profile-display-name-input');
+    await input.fill('E2E Temp unsaved');
+    await input.press('Enter');
+    await page.getByTestId('unsaved-changes-discard').click();
+    await expect(page.getByTestId('unsaved-changes-bar')).toHaveCount(0);
     const after = await getProfile();
     expect(after.displayName).toBe(original.displayName);
   });
 
   test('PROF-033 photo controls open an image picker (keyboard too)', async ({ page }) => {
     await openEditForm(page, original);
-    const avatar = page.getByTestId('profile-avatar-upload');
-    const cover = page.getByTestId('profile-cover-upload');
-    await expect(avatar).toHaveAccessibleName('Click to change avatar');
-    await expect(cover).toHaveAccessibleName('Click to change cover');
+    const avatarBtn = page.getByTestId('profile-avatar-upload-change');
+    const coverBtn = page.getByTestId('profile-cover-upload-change');
+    await expect(coverBtn).toHaveAccessibleName(/Change cover photo|Add a banner/);
+    await expect(avatarBtn).toHaveAccessibleName('Change profile photo');
     await expect(page.locator('#profilePhotoInput')).toHaveAttribute('accept', 'image/*');
     await expect(page.locator('#coverPhotoInput')).toHaveAttribute('accept', 'image/*');
 
-    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), cover.click()]);
+    const coverHasMenu = (await coverBtn.getAttribute('aria-haspopup')) === 'menu';
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      (async () => {
+        await coverBtn.click();
+        if (coverHasMenu) await page.getByTestId('profile-cover-upload-menu-change').click();
+      })(),
+    ]);
     expect(chooser.isMultiple()).toBe(false);
-    await avatar.focus();
-    const [keyboardChooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Enter')]);
+    const avatarHasMenu = (await avatarBtn.getAttribute('aria-haspopup')) === 'menu';
+    await avatarBtn.focus();
+    const [keyboardChooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      (async () => {
+        await page.keyboard.press('Enter');
+        if (avatarHasMenu) {
+          await expect(page.getByTestId('profile-avatar-upload-menu')).toBeVisible();
+          await page.keyboard.press('Enter');
+        }
+      })(),
+    ]);
     expect(keyboardChooser).toBeTruthy();
   });
 
@@ -220,16 +268,17 @@ test.describe('Profile - edit', () => {
 
     await expect.poll(async () => (await getProfile()).avatarUrl, { timeout: 60000 }).not.toBe(original.avatarUrl);
     const updated = (await getProfile()).avatarUrl!;
-    await expect(page.getByTestId('profile-avatar-upload')).toHaveAttribute('style', new RegExp(updated.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    // The avatar preview is an <img> showing the stored photo
+    await expect(page.getByTestId('profile-avatar-image')).toHaveAttribute('src', updated);
   });
 
   test('PROF-035 Arabic edit page is RTL with Arabic labels', async ({ page }) => {
     await openEditForm(page, original, 'ar');
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
-    await expect(page.getByRole('heading', { name: 'تعديل الملف الشخصي' })).toBeVisible();
-    // The cover badge sits on the left in RTL (logical "end")
+    await expect(page.getByTestId('account-settings-nav')).toHaveAttribute('aria-label', 'أقسام الإعدادات');
+    // The cover chip sits on the left in RTL (logical "end")
     const cover = await page.getByTestId('profile-cover-upload').boundingBox();
-    const badge = await page.getByTestId('profile-cover-upload').locator('> div').first().boundingBox();
+    const badge = await page.getByTestId('profile-cover-upload-change').locator('span').first().boundingBox();
     expect(badge!.x - cover!.x).toBeLessThan(cover!.width / 2);
   });
 });
@@ -239,7 +288,8 @@ test.describe('Profile - dark theme', () => {
 
   test('PROF-040 edit form inputs are readable in dark mode', async ({ page }) => {
     await openEditFormFor(page);
-    const input = page.locator('input[name="firstNameEn"]');
+    await page.getByTestId('profile-first-name-edit').click();
+    const input = page.getByTestId('profile-first-name-input');
     const { color, bg } = await input.evaluate((el) => ({ color: getComputedStyle(el).color, bg: getComputedStyle(el).backgroundColor }));
     expect(color).not.toBe(bg);
     await expect(page.locator('html')).toHaveClass(/\bdark\b/);
@@ -248,5 +298,5 @@ test.describe('Profile - dark theme', () => {
 
 async function openEditFormFor(page: Page) {
   await page.goto('/en/profile/edit');
-  await expect(page.locator('input[name="firstNameEn"]')).toBeVisible();
+  await expect(page.getByTestId('profile-header')).toHaveAttribute('data-edit-mode', 'on');
 }

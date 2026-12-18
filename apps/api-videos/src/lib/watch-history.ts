@@ -10,10 +10,13 @@
  *   message structure.
  */
 import type { WatchHistoryEvent } from '@al-ummah/shared-types';
+import { accountEmailField } from './account-email';
 import R2Repository from './r2Repo';
 import Queue, { MessageType } from './queue';
 import { logger } from './logger';
-import { canViewVideo, type VideoType } from './playlists';
+import type { VideoType } from './playlists';
+import { videoViewer } from './videoViewer';
+import { channelNamesByIds } from './channelNames';
 
 interface ProfileWithHistorySettings {
 	id: string;
@@ -46,7 +49,7 @@ export async function setWatchHistoryPaused(
 		{
 			initial: () => ({
 				id: userId,
-				email: email || 'unknown',
+				...accountEmailField(email),
 				dateCreated: now,
 				dateModified: now,
 				channels: [],
@@ -99,45 +102,53 @@ export async function resolveVideoChannelName(
 }
 
 /**
- * Fill in channel names for entries stored without one (recorded before #294
- * was fixed). One lookup per distinct channel; entries are not rewritten.
+ * Each entry with its channel's names: `channelName` and, per language,
+ * `channelNameLocalized` (lib/channelName.ts), so the history and "continue
+ * watching" show the name in the page's language. Entries stored without a name
+ * (recorded before #294 was fixed) get one too. One read per distinct channel;
+ * a channel that cannot be read keeps the stored name. Entries are not rewritten.
  */
 export async function withChannelNames<T extends { channelId?: string; channelName?: string }>(
   channels: R2Bucket | undefined,
   entries: T[],
-): Promise<T[]> {
-  const missing = (e: T) => !!e.channelId && (!e.channelName || e.channelName === UNKNOWN_CHANNEL_NAME);
-  const ids = [...new Set(entries.filter(missing).map(e => e.channelId as string))];
-  if (!ids.length) return entries;
-  const names = new Map<string, string | null>(
-    await Promise.all(ids.map(async id => [id, await channelNameById(channels, id)] as const)),
-  );
+): Promise<Array<T & { channelNameLocalized?: Record<string, string> }>> {
+  const names = await channelNamesByIds(channels, entries.map(e => e.channelId));
   return entries.map(e => {
-    const name = missing(e) ? names.get(e.channelId as string) : null;
-    return name ? { ...e, channelName: name } : e;
+    const named = e.channelId ? names.get(e.channelId) : undefined;
+    return named ? { ...e, ...named } : e;
   });
 }
 
 /**
- * Show each entry with its video's current thumbnail. The stored
- * `videoThumbnail` is a snapshot from the first watch: empty when the video was
- * not encoded yet, stale once the thumbnail changes. It stays as the fallback
- * for a video that is gone or no longer viewable. Entries are not rewritten,
- * and signing stays in the response middleware, so a URL is signed once.
+ * Show each entry with its video's current thumbnail and title. The stored `videoThumbnail` and
+ * `videoTitle` are snapshots from the first watch: the thumbnail empty when the video was not
+ * encoded yet, both stale once the video changes, and the title only in the uploader's default
+ * language. The live record adds `videoTitleLocalized`, so an Arabic page shows the Arabic title
+ * (the home page's Continue watching showed English titles on /ar). The snapshots stay as the
+ * fallback for a video that is gone or no longer viewable. Entries are not rewritten, and signing
+ * stays in the response middleware, so a URL is signed once. The page reads each video once
+ * (as it did for the thumbnail): no extra reads.
  */
-export async function withLiveThumbnails<T extends { videoId: string; videoThumbnail?: string }>(
-  videos: R2Bucket | undefined,
+export async function withLiveVideoFields<T extends { videoId: string; videoThumbnail?: string; videoTitle?: string }>(
+  env: { videos?: R2Bucket; channels?: R2Bucket },
   userId: string,
   entries: T[],
-): Promise<T[]> {
-  if (!videos) return entries;
-  const repo = new R2Repository<VideoType>(videos);
+): Promise<Array<T & { videoTitleLocalized?: Record<string, string> }>> {
+  if (!env.videos) return entries;
+  const repo = new R2Repository<VideoType>(env.videos);
+  const sees = videoViewer({ channels: env.channels }, userId);
   return Promise.all(
     entries.map(async (entry) => {
-      const video = (await repo.getObject(entry.videoId).catch(() => null)) as (VideoType & { thumbnail?: string }) | null;
-      if (!video || !canViewVideo(video, userId)) return entry;
+      const video = (await repo.getObject(entry.videoId).catch(() => null)) as (VideoType & { thumbnail?: string; titleLocalized?: Record<string, string> }) | null;
+      if (!video || !(await sees(video as never))) return entry;
       const live = video.thumbnailUrl || video.thumbnail;
-      return live ? { ...entry, videoThumbnail: live } : entry;
+      const localized = video.titleLocalized && Object.values(video.titleLocalized).some(Boolean) ? video.titleLocalized : undefined;
+      return {
+        ...entry,
+        ...(live ? { videoThumbnail: live } : {}),
+        ...(video.title ? { videoTitle: video.title } : {}),
+        ...(localized ? { videoTitleLocalized: localized } : {}),
+      };
     }),
   );
 }

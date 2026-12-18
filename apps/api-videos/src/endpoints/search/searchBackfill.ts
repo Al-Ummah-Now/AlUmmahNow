@@ -1,4 +1,4 @@
-import { Num, Str } from "chanfana";
+import { Num, Str } from "../../lib/chanfana-params";
 import { z } from "zod";
 import { SEARCH_ENTITY_TYPES, SEARCH_TABLES, SearchDb, pruneSearchIndex } from "@al-ummah/shared-types";
 import { PublicRoute } from "../../base";
@@ -61,11 +61,11 @@ export class SearchBackfillPost extends PublicRoute {
     try {
       if (query.prune !== undefined) {
         await pruneSearchIndex(db, query.entity, query.prune);
-        logger.info("[SearchBackfill] Pruned stale rows", { entity: query.entity, before: query.prune });
+        logger.debug("[SearchBackfill] Pruned stale rows", { entity: query.entity, before: query.prune });
         return c.json({ success: true, entity: query.entity, pruned: true });
       }
       const result = await backfillSearchPage(c.env as never, query.entity, { cursor: query.cursor, limit: query.limit, mode: "force" });
-      logger.info("[SearchBackfill] Indexed page", { ...result });
+      logger.debug("[SearchBackfill] Indexed page", { ...result });
       return c.json({ success: true, ...result });
     } catch (error) {
       logger.error("[SearchBackfill] Backfill failed", { entity: query.entity, error: error instanceof Error ? error.message : String(error) });
@@ -121,7 +121,7 @@ export class OwnershipBackfillPost extends PublicRoute {
     const pages = Math.min(Math.max(1, Math.floor(Number(query.pages) || 10)), 50);
     try {
       const result = await runOwnershipPass(c.env as never, query.entity, { maxPages: pages });
-      logger.info("[Ownership] Backfill call finished", { ...result });
+      logger.debug("[Ownership] Backfill call finished", { ...result });
       return c.json({ success: true, ...result });
     } catch (error) {
       logger.error("[Ownership] Backfill failed", { entity: query.entity, error: error instanceof Error ? error.message : String(error) });
@@ -142,7 +142,7 @@ export class SearchIndexStats extends PublicRoute {
     responses: {
       "200": {
         description: "Index stats",
-        content: { "application/json": { schema: z.object({ success: z.boolean(), tables: z.record(z.object({ rows: z.number(), searchable: z.number() })) }).passthrough() } },
+        content: { "application/json": { schema: z.object({ success: z.boolean(), tables: z.record(z.string(), z.object({ rows: z.number(), searchable: z.number() })) }).passthrough() } },
       },
     },
   };

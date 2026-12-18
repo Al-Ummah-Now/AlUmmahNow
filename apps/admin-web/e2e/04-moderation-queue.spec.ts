@@ -1,5 +1,6 @@
 import { test, expect } from './support/fixtures';
 import { listReports } from './support/api';
+import { pickOption, optionTexts } from './support/ui';
 
 test.describe('moderation queue', () => {
   test('MOD-01 lists a newly filed report with its details and a View link', async ({ page, makeReport }) => {
@@ -17,10 +18,10 @@ test.describe('moderation queue', () => {
   });
 
   test('MOD-02 status filter narrows the list and is reflected in the URL', async ({ page, makeReport }) => {
-    // Own a pending report so the filtered list is never empty (teardown dismisses all e2e reports)
+    // Own a pending report so the filtered list is never empty (teardowns dismiss e2e reports)
     await makeReport({ label: 'status-filter' });
     await page.goto('/moderation');
-    await page.getByLabel('Status').selectOption('pending');
+    await pickOption(page.getByRole('combobox', { name: 'Status', exact: true }), 'pending');
     await expect(page).toHaveURL(/status=pending/);
     await expect(page.getByTestId('report-row').first()).toBeVisible();
     const chips = page.getByTestId('status-chip');
@@ -29,13 +30,13 @@ test.describe('moderation queue', () => {
       await expect(chips.nth(i)).toHaveAttribute('data-status', 'pending');
     }
     // The select keeps showing the active filter after navigation
-    await expect(page.getByLabel('Status')).toHaveValue('pending');
+    await expect(page.getByRole('combobox', { name: 'Status', exact: true })).toHaveAttribute('data-value', 'pending');
   });
 
   test('MOD-03 content type filter narrows the list', async ({ page, makeReport }) => {
     await makeReport({ label: 'type', entityType: 'channel' });
     await page.goto('/moderation');
-    await page.getByLabel('Content type').selectOption('channel');
+    await pickOption(page.getByRole('combobox', { name: 'Content type', exact: true }), 'channel');
     await expect(page).toHaveURL(/entity_type=channel/);
     const rows = page.getByTestId('report-row');
     await expect(rows.first()).toBeVisible();
@@ -46,28 +47,45 @@ test.describe('moderation queue', () => {
   });
 
   test('MOD-04 combined filters match admin-api totals and can be cleared', async ({ page }) => {
-    await page.goto('/moderation?status=pending&entity_type=comment');
-    const api = await listReports('status=pending&entity_type=comment&limit=1');
-    const shown = Number(await page.getByTestId('reports-total').getAttribute('data-total'));
-    expect(Math.abs(shown - api.total)).toBeLessThanOrEqual(10);
-    await expect(page.getByLabel('Status')).toHaveValue('pending');
-    await expect(page.getByLabel('Content type')).toHaveValue('comment');
+    // Other jobs file and close pending comment reports (21 at a time in their
+    // setup) while this runs: bracket the page's total between admin-api reads
+    // taken just before and after it, and retry a burst that moved it further.
+    const query = 'status=pending&entity_type=comment&limit=1';
+    await expect
+      .poll(async () => {
+        const before = (await listReports(query)).total;
+        await page.goto('/moderation?status=pending&entity_type=comment');
+        const shown = Number(await page.getByTestId('reports-total').getAttribute('data-total'));
+        const after = (await listReports(query)).total;
+        const inRange = shown >= Math.min(before, after) - 10 && shown <= Math.max(before, after) + 10;
+        // The failure message shows the last reading
+        return inRange ? 'in range' : `page ${shown}, admin-api ${before} before and ${after} after`;
+      }, { timeout: 60_000, intervals: [2_000, 5_000] })
+      .toBe('in range');
+    await expect(page.getByRole('combobox', { name: 'Status', exact: true })).toHaveAttribute('data-value', 'pending');
+    await expect(page.getByRole('combobox', { name: 'Content type', exact: true })).toHaveAttribute('data-value', 'comment');
     await page.getByRole('link', { name: 'Clear filters' }).click();
     await expect(page).toHaveURL(/\/moderation$/);
-    await expect(page.getByLabel('Status')).toHaveValue('');
-    await expect(page.getByLabel('Content type')).toHaveValue('');
+    await expect(page.getByRole('combobox', { name: 'Status', exact: true })).toHaveAttribute('data-value', '');
+    await expect(page.getByRole('combobox', { name: 'Content type', exact: true })).toHaveAttribute('data-value', '');
   });
 
   test('MOD-05 filters work from the keyboard via the Apply button', async ({ page, browserName, isMobile }) => {
     test.skip(isMobile, 'keyboard-only flow is a desktop concern');
     test.skip(browserName === 'webkit', 'WebKit does not move focus to selects with Tab by default');
     await page.goto('/moderation');
-    const status = page.getByLabel('Status');
+    const status = page.getByRole('combobox', { name: 'Status', exact: true });
     await status.focus();
-    // Changing the value fires change -> auto submit; also confirm Apply is reachable
-    await page.keyboard.press('Tab');
-    await page.keyboard.press('Tab');
-    await expect(page.getByRole('button', { name: 'Apply filters' })).toBeFocused();
+    // Changing the value fires change -> auto submit; also confirm Apply is reachable by Tab
+    // through the filters in order (status, content type, content and reporter autocompletes)
+    const apply = page.getByRole('button', { name: 'Apply filters' });
+    const passed: string[] = [];
+    for (let i = 0; i < 8 && !(await apply.evaluate((el) => el === document.activeElement)); i++) {
+      await page.keyboard.press('Tab');
+      passed.push(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.id ?? document.activeElement?.tagName ?? ''));
+    }
+    await expect(apply, `Tab order from Status: ${passed.join(' → ')}`).toBeFocused();
+    expect(passed.length, 'Apply is after the other filters').toBeGreaterThanOrEqual(2);
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/moderation\?/);
   });
@@ -100,7 +118,7 @@ test.describe('moderation queue', () => {
     await page.goto('/moderation?status=bogus&entity_type=nope&page=abc');
     await expect(page.getByTestId('reports-error')).toHaveCount(0);
     await expect(page.getByRole('heading', { level: 1, name: 'Moderation Queue' })).toBeVisible();
-    await expect(page.getByLabel('Status')).toHaveValue('');
+    await expect(page.getByRole('combobox', { name: 'Status', exact: true })).toHaveAttribute('data-value', '');
     await expect(page.getByTestId('reports-total')).toBeVisible();
   });
 
@@ -112,9 +130,9 @@ test.describe('moderation queue', () => {
 
   test('MOD-09 type filter offers every reportable entity type', async ({ page }) => {
     await page.goto('/moderation');
-    const options = await page.getByLabel('Content type').locator('option').allTextContents();
-    expect(options).toEqual(['All types', 'Video', 'Comment', 'Channel', 'Live stream', 'Playlist', 'Post']);
-    const statuses = await page.getByLabel('Status').locator('option').allTextContents();
+    const options = await optionTexts(page.getByRole('combobox', { name: 'Content type', exact: true }));
+    expect(options).toEqual(['All types', 'Video', 'Comment', 'Channel', 'Live stream', 'Playlist', 'Post', 'Live chat message']);
+    const statuses = await optionTexts(page.getByRole('combobox', { name: 'Status', exact: true }));
     expect(statuses).toEqual(['All statuses', 'Pending', 'Reviewing', 'Resolved', 'Dismissed']);
   });
 });

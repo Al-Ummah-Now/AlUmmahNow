@@ -2,22 +2,50 @@ import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import WatchPageContent from '../WatchPageContent';
 import { fetchRelatedVideos, fetchVideoById } from '@/lib/api/videos';
+import { RelatedUnavailableError } from '@/lib/video/related';
 
 let mockIsRTL = false;
 let mockUser: { id: string } | null = null;
 
-jest.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }));
-jest.mock('next/link', () => ({ __esModule: true, default: ({ children }: { children: React.ReactNode }) => <a>{children}</a> }));
+jest.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(),
+  useRouter: () => ({ push: jest.fn() }),
+  usePathname: () => '/en/video/cur',
+}));
+jest.mock('next/link', () => ({
+  __esModule: true,
+  default: ({ children, href, prefetch: _prefetch, ...props }: { children: React.ReactNode; href?: string; prefetch?: unknown; [key: string]: unknown }) => (
+    <a href={href} {...props}>{children}</a>
+  ),
+}));
+jest.mock('@/hooks/useChannelSubscription', () => ({
+  useChannelSubscription: () => ({ isSubscribed: false, subscriberCount: 120, isChecking: false, isUpdating: false, error: null, toggle: jest.fn() }),
+}));
 jest.mock('@/lib/api/videos', () => ({ fetchRelatedVideos: jest.fn(), fetchVideoById: jest.fn() }));
 jest.mock('@/components/AuthProvider/authContext', () => ({ useAuth: () => ({ user: mockUser }) }));
+jest.mock('@/hooks/useFeatures', () => ({ useFeatures: () => ({ features: { offlineDownloads: false } }) }));
+jest.mock('@/hooks/useMultiAccount', () => ({ useMultiAccount: () => ({ user: mockUser, loading: false }) }));
 jest.mock('@/hooks/useLanguage', () => ({
-  useLanguage: () => ({ t: { video: { relatedVideos: 'Related', relatedEmpty: 'Nothing here', relatedEmptyRetry: 'Retry shelf' }, navigation: {} }, lang: mockIsRTL ? 'ar' : 'en', isRTL: mockIsRTL }),
+  useLanguage: () => {
+    const base = mockIsRTL
+      ? jest.requireActual('@/lib/i18n/translations/ar').AR_TRANSLATIONS
+      : jest.requireActual('@/lib/i18n/translations/en').EN_TRANSLATIONS;
+    return {
+      t: {
+        ...base,
+        video: { ...base.video, relatedVideos: 'Related', relatedFailed: 'Could not load', relatedRetry: 'Retry shelf' },
+        a11y: { ...base.a11y, channelAvatar: '{channel} avatar' },
+      },
+      lang: mockIsRTL ? 'ar' : 'en',
+      isRTL: mockIsRTL,
+    };
+  },
 }));
-jest.mock('@al-ummah/shared-types', () => ({ getLocalizedValue: (_: unknown, title: string) => title }));
+jest.mock('@al-ummah/shared-types', () => ({ ...jest.requireActual('@al-ummah/shared-types'), getLocalizedValue: (_: unknown, title: string) => title }));
 jest.mock('@/components/relatedVideo', () => ({ __esModule: true, default: ({ id }: { id: string }) => <div data-testid={`card-${id}`} /> }));
 jest.mock('@/components/relatedVideo/rtl', () => ({ __esModule: true, default: ({ id }: { id: string }) => <div data-testid={`card-${id}`} /> }));
-jest.mock('@/components/VideoPagePlayer/index', () => ({ __esModule: true, default: () => null }));
-jest.mock('@/components/VideoPagePlayer/rtl/index', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/components/VideoPagePlayer/index', () => ({ __esModule: true, default: () => <div data-testid="watch-player-ltr" /> }));
+jest.mock('@/components/VideoPagePlayer/rtl/index', () => ({ __esModule: true, default: () => <div data-testid="watch-player-rtl" /> }));
 jest.mock('@/components/commentsSection/index', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/commentsSection/rtl/index', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/moderation/ReportContentButton', () => ({ __esModule: true, default: () => null }));
@@ -26,6 +54,7 @@ jest.mock('@/components/SaveToPlaylist', () => ({ __esModule: true, default: () 
 jest.mock('@/components/SaveToPlaylist/rtl', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/library/WatchLaterButton', () => ({ WatchLaterButton: () => null }));
 jest.mock('@/components/video/ShareDialog', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/lib/errors/reporter', () => ({ reportError: jest.fn(), forwardLoggedError: jest.fn() }));
 
 const related = fetchRelatedVideos as jest.MockedFunction<typeof fetchRelatedVideos>;
 const details = fetchVideoById as jest.MockedFunction<typeof fetchVideoById>;
@@ -69,28 +98,97 @@ describe('WatchPageContent related shelf', () => {
     expect(related).toHaveBeenCalledTimes(1);
   });
 
-  it.each([[false], [true]])('offers a retry on an empty shelf, then shows the videos (rtl=%s)', async (rtl) => {
+  it.each([[false], [true]])('hides the shelf and its side column when the answer is empty, with no error or retry (rtl=%s)', async (rtl) => {
     mockIsRTL = rtl;
-    related.mockResolvedValueOnce([]).mockResolvedValue([card('rec-1')] as never);
+    related.mockResolvedValue([]);
+    render(<WatchPageContent videoId="cur" />);
+    await waitFor(() => expect(screen.queryByTestId('related-videos-skeleton')).toBeNull());
+    expect(screen.queryByTestId('related-videos')).toBeNull();
+    expect(screen.queryByText('Could not load')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry shelf' })).toBeNull();
+    expect(screen.queryByTestId('watch-secondary')).toBeNull();
+    expect(screen.queryByTestId('watch-secondary-below')).toBeNull();
+  });
+
+  it('hides the shelf when the only related video is the current one', async () => {
+    related.mockResolvedValue([card('cur')] as never);
+    render(<WatchPageContent videoId="cur" />);
+    await waitFor(() => expect(screen.queryByTestId('related-videos-skeleton')).toBeNull());
+    expect(screen.queryByTestId('related-videos')).toBeNull();
+  });
+
+  it.each([[false], [true]])('offers a retry when the request fails, then shows the videos (rtl=%s)', async (rtl) => {
+    mockIsRTL = rtl;
+    related.mockRejectedValueOnce(new RelatedUnavailableError()).mockResolvedValue([card('rec-1')] as never);
     render(<WatchPageContent videoId="cur" />);
     const [retry] = await screen.findAllByRole('button', { name: 'Retry shelf' });
-    expect(screen.getAllByText('Nothing here').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Could not load').length).toBeGreaterThan(0);
 
     fireEvent.click(retry);
     expect((await screen.findAllByTestId('card-rec-1')).length).toBeGreaterThan(0);
     expect(related).toHaveBeenCalledTimes(2);
-    expect(screen.queryByTestId('related-videos-empty')).toBeNull();
-  });
-
-  it('shows the empty state when the request fails', async () => {
-    related.mockRejectedValue(new Error('down'));
-    render(<WatchPageContent videoId="cur" />);
-    expect((await screen.findAllByTestId('related-videos-empty')).length).toBeGreaterThan(0);
+    expect(screen.queryByTestId('related-videos-failed')).toBeNull();
   });
 
   it('clears the skeleton when the request fails', async () => {
-    related.mockRejectedValue(new Error('down'));
+    related.mockRejectedValue(new RelatedUnavailableError());
     render(<WatchPageContent videoId="cur" />);
-    await waitFor(() => expect(screen.queryByTestId('related-videos-skeleton')).toBeNull());
+    expect((await screen.findAllByTestId('related-videos-failed')).length).toBeGreaterThan(0);
+    expect(screen.queryByTestId('related-videos-skeleton')).toBeNull();
+  });
+
+  it('shows unavailable state instead of mounting the player when an Arabic video or short has no playable source', async () => {
+    mockIsRTL = true;
+    related.mockResolvedValue([]);
+    details.mockResolvedValue({
+      id: 'cur',
+      title: 'تجربة',
+      channel: 'c1',
+      channelName: 'قناة',
+      channelAvatar: '',
+      description: '',
+      views: '0',
+      url: '',
+      autoplay: false,
+      type: 'video/mp4',
+      dateCreated: new Date(0),
+      uploadStatus: 'ready',
+      isShort: true,
+      sources: [],
+    });
+    render(<WatchPageContent videoId="cur" />);
+    const state = await screen.findByTestId('video-processing-state');
+    expect(state).toHaveAttribute('data-status', 'unavailable');
+    expect(state).toHaveAttribute('data-portrait', 'true');
+    expect(screen.queryByTestId('watch-player-rtl')).toBeNull();
+    expect(screen.getByTestId('watch-title')).toHaveTextContent('تجربة');
+    expect(screen.getByTestId('watch-channel')).toHaveTextContent('قناة');
+    expect(screen.getByTestId('watch-avatar-letter')).toHaveAttribute('aria-label', 'قناة avatar');
+  });
+
+  it('shows title and channel details under VideoProcessingState in LTR too', async () => {
+    mockIsRTL = false;
+    related.mockResolvedValue([]);
+    details.mockResolvedValue({
+      id: 'cur',
+      title: 'Unavailable Lecture',
+      channel: 'Al-Bayan',
+      channelName: 'Al-Bayan',
+      channelAvatar: '',
+      channelId: 'ch-1',
+      description: '',
+      views: '0',
+      url: '',
+      autoplay: false,
+      type: 'video/mp4',
+      dateCreated: new Date(0),
+      uploadStatus: 'failed',
+      sources: [],
+    });
+    render(<WatchPageContent videoId="cur" />);
+    await screen.findByTestId('video-processing-state');
+    expect(screen.getByTestId('watch-title')).toHaveTextContent('Unavailable Lecture');
+    expect(screen.getByTestId('watch-channel-link')).toHaveAttribute('href', '/en/channels/ch-1');
+    expect(screen.getByTestId('watch-channel-link')).toHaveTextContent('Al-Bayan');
   });
 });

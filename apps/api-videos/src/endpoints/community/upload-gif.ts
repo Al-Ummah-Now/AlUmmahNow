@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { Channel } from '@al-ummah/shared-types';
+import { can, channelRoleOf, communityFileTooLarge, COMMUNITY_UPLOAD_LIMITS, type Channel } from '@al-ummah/shared-types';
 import { AuthenticatedRoute, AppContext } from '../../base';
 import BunnyStorageClient from '../../lib/bunny/storage';
 import { requireSecret, requireEnvVar } from '../../lib/env-helpers';
@@ -8,8 +8,10 @@ import { validateImageMagicBytes, readFileHeader } from '../../lib/security/magi
 import { generateUniqueFilename } from '../../lib/security/filename-sanitize';
 import { logger } from '../../lib/logger';
 import { getChannelObject } from './post-comment-helpers';
-
-const MAX_GIF_SIZE = 10 * 1024 * 1024; // 10MB for GIFs
+import { apiError } from '../../lib/api-error';
+import { recordImageOwner } from '../../lib/csam/imageOwners';
+import { gifInfo } from '../../lib/media/gif-info';
+import { communityUploadLimitsNow } from '../../lib/platform/limits';
 
 const Str = (opts: { description: string }) => z.string().openapi(opts);
 
@@ -26,7 +28,7 @@ export class UploadCommunityPostGif extends AuthenticatedRoute {
         content: {
           'multipart/form-data': {
             schema: z.object({
-              gif: z.any().describe('GIF file (max 10MB)'),
+              gif: z.any().describe(`GIF file (admin-set size limit, by default ${COMMUNITY_UPLOAD_LIMITS.gifBytes / (1024 * 1024)} MB; GET /api/community/upload-limits)`),
             }),
           },
         },
@@ -45,6 +47,20 @@ export class UploadCommunityPostGif extends AuthenticatedRoute {
                 height: z.number(),
                 duration: z.number(),
               }),
+            }),
+          },
+        },
+      },
+      413: {
+        description: 'The GIF is over the size limit',
+        content: {
+          'application/json': {
+            schema: z.object({
+              error: z.string(),
+              code: z.literal('file_too_large'),
+              fileName: z.string(),
+              size: z.number(),
+              maxBytes: z.number(),
             }),
           },
         },
@@ -77,8 +93,9 @@ export class UploadCommunityPostGif extends AuthenticatedRoute {
       }
 
       const channel = (await channelData.json()) as Channel;
-      if (channel.userId !== userId) {
-        return c.json({ error: 'User does not own this channel' }, 403);
+      // The owner, and channel admins and editors (logo, favicon, post images; #1213, SS2)
+      if (!can(channelRoleOf(channel as never, userId), 'post.manage') && !can(channelRoleOf(channel as never, userId), 'channel.edit')) {
+        return c.json({ error: 'You may not upload images for this channel' }, 403);
       }
 
       // Parse multipart form data
@@ -88,6 +105,10 @@ export class UploadCommunityPostGif extends AuthenticatedRoute {
       if (!file || !(file instanceof File)) {
         return c.json({ error: 'No GIF file provided' }, 400);
       }
+
+      // Size limit shared with the web composer: the admin setting (#1430), 30 s cache
+      const tooLarge = communityFileTooLarge('gif', file.name, file.size, await communityUploadLimitsNow(c.env));
+      if (tooLarge) return apiError(c, 413, tooLarge.code, { ...tooLarge });
 
       // SECURITY: Validate file type using magic bytes (not just Content-Type header)
       try {
@@ -140,11 +161,6 @@ export class UploadCommunityPostGif extends AuthenticatedRoute {
         }, 500);
       }
 
-      // Validate file size
-      if (file.size > MAX_GIF_SIZE) {
-        return c.json({ error: 'GIF size exceeds 10MB' }, 400);
-      }
-
       // Get Bunny.net credentials
       const key = await requireSecret(c.env.image_storage_key, 'image_storage_key');
       const zone = requireEnvVar(c.env, 'ZONE');
@@ -158,7 +174,7 @@ export class UploadCommunityPostGif extends AuthenticatedRoute {
 
       const path = `/community-posts/${channelId}/${sanitizedFilename}`;
 
-      logger.info('[SECURITY] GIF file validated and sanitized', {
+      logger.debug('[SECURITY] GIF file validated and sanitized', {
         userId,
         channelId,
         originalName: file.name,
@@ -166,21 +182,25 @@ export class UploadCommunityPostGif extends AuthenticatedRoute {
         fileSize: file.size,
       });
 
+      // The GIF's own size and play time (the post keeps them; the card's shape follows them)
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const info = gifInfo(bytes);
+      if (!info) {
+        logger.warn('[community] GIF upload refused: not a well-formed GIF', { userId, channelId, fileSize: file.size });
+        return c.json({ error: 'Invalid GIF file format' }, 400);
+      }
+
       // Upload to Bunny.net
-      const stream = file.stream() as ReadableStream;
-      const uploaded = await bunnyClient.putFile(path, stream);
+      const uploaded = await bunnyClient.putFile(path, new Blob([bytes]).stream() as ReadableStream);
 
       if (!uploaded) {
         return c.json({ error: 'Failed to upload GIF' }, 500);
       }
 
-      // Note: GIF dimensions and duration should be provided by frontend
-      // or extracted server-side using a GIF parsing library
-      // For now, we use default values
-      const width = 500;
-      const height = 500;
-      const duration = 5; // seconds
+      const { width, height, duration } = info;
 
+      // Who uploaded it (a CSAM match maps the image to its uploader; lib/csam/imageOwners.ts)
+      await recordImageOwner(c.env.SEARCH_DB, `https://images.alummahnow.net${path}`, { kind: 'post_image', ownerId: userId, channelId });
       return c.json({
         success: true,
         gif: {

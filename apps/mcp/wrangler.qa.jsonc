@@ -1,0 +1,36 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	// Remote MCP server, QA (mcp.qa.alummahnow.net/mcp). Deployed from main like the other QA workers.
+	"name": "al-ummah-now-mcp-qa",
+	"main": "src/index.ts",
+	"compatibility_date": "2025-10-01",
+	"compatibility_flags": ["nodejs_compat"],
+	"workers_dev": false,
+	"preview_urls": false,
+	// The /connect pages' styles, pictures and mode script (src/connect-page.ts); every other path is the Worker
+	"assets": { "directory": "./public" },
+	"version_metadata": { "binding": "CF_VERSION_METADATA" },
+	"observability": { "enabled": true, "head_sampling_rate": 1, "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": false } },
+	"routes": [{ "pattern": "mcp.qa.alummahnow.net", "custom_domain": true }],
+	"services": [{ "binding": "API_VIDEOS", "service": "videos-qa" }],
+	"kv_namespaces": [
+		{ "binding": "TOKEN_REVOCATIONS", "id": "d38fca051cbe4bbc9b0601dbade72ec0" },
+		{ "binding": "MCP_SESSIONS_KV", "id": "ff80aa3d89284180b34c7a097cdfb424" },
+		{ "binding": "IDEMPOTENCY_KV", "id": "cc0c1e65361d4529931e2c90d6b9fd41" }
+	],
+	"secrets_store_secrets": [
+		{ "binding": "INTERNAL_API_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "internal-api-key-qa" },
+		{ "binding": "AGENT_MCP_CLIENT_SECRET", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "mcp-gateway-client-secret-qa" },
+		{ "binding": "MCP_STATE_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "mcp-state-key-qa" }
+	],
+	"vars": {
+		"ENVIRONMENT": "qa",
+		"LOG_LEVEL": "warn",
+		"MCP_RESOURCE": "https://mcp.qa.alummahnow.net/mcp",
+		"OPENAUTH_ISSUER": "https://auth.qa.alummahnow.net",
+		"VIDEOS_API_RESOURCE": "https://videos.api.qa.alummahnow.net",
+		"AGENT_MCP_CLIENT_ID": "aun-mcp-gateway",
+		"DOCS_URL": "https://alummahnow.dev/en/agents/",
+		"ERRORS_INGEST_URL": "https://admin.api.qa.alummahnow.net/internal/errors"
+	}
+}

@@ -124,10 +124,131 @@ export enum MessageType {
   // VideoWatchTimePayload). The processor adds them to the video and channel
   // rollups' watchTime without counting a view.
   VideoWatchTime = 220,
+  // Retention buckets newly reached by one playback session (payload:
+  // VideoRetentionPayload). The processor adds them to the video's retention document.
+  VideoRetention = 221,
 
   // AI-assisted moderation (Epic 28). Explicit value in its own reserved range (230-239).
   // Sent by api-videos to the dedicated moderation queue (payload: ModerationScanPayload).
   ModerationScan = 230,
+  // AI category suggestion for a video or an upload-form draft (payload: CategorySuggestPayload,
+  // see category-suggestion.ts). Same reserved range: it shares the moderation queue's AI consumer.
+  CategorySuggest = 231,
+  // Pre-publication video review (wiki AUN-VIDEO-REVIEW): api-videos → the moderation queue
+  // (payload: VideoReviewScanPayload, video-review.ts). Consumed by the processor.
+  VideoReviewScan = 232,
+  // The creator appealed a rejection (payload: VideoReviewAppealPayload); the processor opens the appeal row.
+  VideoReviewAppeal = 233,
+  // Pre-publication review of images (VR16; payload: ImageReviewScanPayload): posts, avatars, banners, profile pictures.
+  ImageReviewScan = 234,
+  // An enforced AI hide of spam or a charity scam (payload: ModerationAutoHidePayload, ai-moderation.ts):
+  // queued by the moderation consumer on the videos queue, applied by the processor (retry, then the DLQ).
+  ModerationAutoHide = 235,
+
+  // Admin content job (api-videos lib/admin/jobs.ts), on the admin-jobs queue. Payload: { jobId }.
+  AdminJob = 240,
+
+  // Review alerts for the native Admin app (wiki AUN-ADMIN-NATIVE, #1265): held, escalate,
+  // opened, claimed, decided (payload: ReviewAlertPayload, review-alerts.ts). Its own queue
+  // al-ummah-now-review-alerts (batch size 1, 1 s), consumed by the processor. Range 270-279
+  // (260-269 is the captions range; every value must be unique, see message-types.test.ts).
+  ReviewAlert = 270,
+
+  // Account erasure, Contact us step (processor contact/erase.ts). Queued by the processor's
+  // UserDataErased handler on its own queue so it retries and dead-letters on its own.
+  // Payload: ContactDataErasePayload. Explicit value in its own reserved range (250-259).
+  ContactDataErase = 250,
+  // Account erasure, archive titles step (#1254, processor erasure/archive-titles.ts): replaces the
+  // erased creator's titles and channel names in the queue-message archive, one page of archived
+  // messages per delivery. Payload: ArchiveTitlesErasePayload (the archive subject key, never the id).
+  ArchiveTitlesErase = 251,
+
+  // Captions (AUN-CAPTIONS). Explicit values in their own reserved range (260-269).
+  // Quran Foundation Content Sync of the Quran text and the matcher's index (processor quran/sync.ts),
+  // on the videos queue (retry with backoff, then the DLQ). Payload: QuranContentSyncPayload.
+  QuranContentSync = 260,
+  // The creator claimed the video review's transcript as a caption draft (#1296; processor
+  // captions/claim.ts): the transcript and the Quran matcher become a draft. Payload: CaptionClaimPayload.
+  CaptionClaimTranscript = 261,
+  // On-demand transcription (processor captions/job.ts): one step of a caption job (speech-to-text
+  // over the job's audio chunks, then the draft), on the videos queue with retry and the DLQ; the
+  // last attempt fails the job, refunds its minutes and flags the admin. Payload: CaptionJobPayload.
+  CaptionJob = 262,
+  // Transcript translation (processor captions/translate.ts): one batch of a translate caption job
+  // (the creator's corrected source draft, Quran masked as references, Workers AI DeepSeek then
+  // Gemma; DeepL when an admin turned it on), then the translated draft. Same queue, retries and
+  // DLQ as CaptionJob. Payload: CaptionTranslatePayload (caption-translation.ts).
+  CaptionTranslate = 263,
+  // Viewer-side machine translation of a video's title and description (O6; processor
+  // captions/metadata.ts): fills metadata_translations, capped by the inline-translation budget.
+  // Payload: MetadataTranslatePayload (inline-translation.ts).
+  MetadataTranslate = 264,
+  // Transcript search (AUN-CAPTIONS §5.10; processor search/transcripts.ts): a published caption
+  // track was written or deleted, so its passages in the search index are rebuilt from the stored
+  // WebVTT. Videos queue, retry with backoff, then the DLQ and an admin flag.
+  // Payload: TranscriptIndexSyncPayload (search/transcripts.ts).
+  TranscriptIndexSync = 265,
+
+  // Social auto-post (wiki AUN-SOCIAL, SOC-1; processor social/consumer.ts): something announceable
+  // happened on a channel (new video, Short, live, post). Sent by the processor beside the subscriber
+  // fan-out; api-videos plans one delivery per matching rule and webhook. Payload: SocialEventPayload.
+  SocialEvent = 280,
+  // One post to one connected account, or one webhook call: api-videos does the network call, the
+  // processor retries with backoff, the last attempt fails it and flags the admin. Payload: SocialDeliveryPayload.
+  SocialDelivery = 281,
+
+  // Admin-managed video categories (video-categories.ts). Range 290-299.
+  // An admin renamed a category: the processor swaps its old labels for the new ones in the search
+  // index text of the videos and channels that have it, one page per delivery (retry with backoff,
+  // then the DLQ and the admin Errors page). Payload: CategoryRelabelPayload.
+  CategoryRelabel = 290,
+
+  // Shorts (AUN-SHORTS-SUGGEST). Explicit values in their own reserved range (300-309).
+  // Suggested Shorts for one video (processor shorts/suggest.ts): reads the transcript and the audio
+  // profile, asks the model for clips window by window, keeps the ones that pass the guardrails and
+  // writes the ranked suggestions. Videos queue, retry with backoff, the last attempt fails the run.
+  // Payload: ShortsSuggestPayload (short-suggestions.ts).
+  ShortsSuggest = 300,
+}
+
+/** Payload of MessageType.QuranContentSync. */
+export interface QuranContentSyncPayload {
+  /** cron (daily), admin (Retry on the Errors page) or bootstrap (QF asked for a full resync) */
+  reason: 'cron' | 'admin' | 'bootstrap';
+  /** Refetch the snapshot even when QF reports no change */
+  rebuild?: boolean;
+}
+
+/** Payload of MessageType.CaptionClaimTranscript. */
+export interface CaptionClaimPayload {
+  videoId: string;
+  /** The language the creator says the speech is in (the transcript was auto-detected) */
+  language: string;
+  /**
+   * `review` (default): the review transcript in the private media bucket (`review/…/transcript.json`).
+   * `on_device`: a transcript made in desktop Studio, in the subtitles bucket (onDeviceTranscriptKey).
+   */
+  transcriptKey: string;
+  /** Where the transcript came from; absent means `review` */
+  source?: 'review' | 'on_device';
+  /** The on-device engine, recorded on the draft (e.g. whisper.cpp, large-v3-turbo-q5_0) */
+  engine?: { provider: string; model?: string };
+  requestedBy: string;
+  /** Replace an existing draft of that language */
+  replace?: boolean;
+  requestedAt: string;
+}
+
+/** Payload of MessageType.ArchiveTitlesErase. */
+export interface ArchiveTitlesErasePayload {
+  /** archiveSubjectKey(userId) of the erased account (SHA-256, no raw id). */
+  subject: string;
+}
+
+/** Payload of MessageType.ContactDataErase. */
+export interface ContactDataErasePayload {
+  /** The erased account: its Contact us messages and their staff notes are deleted. */
+  userId: string;
 }
 
 /** Payload of MessageType.VideoWatchTime. */
@@ -153,6 +274,8 @@ export interface QueueMessage<T = Record<string, unknown>> {
   priority?: 'low' | 'normal' | 'high' | 'critical';
   failureReason?: string;
   failedAt?: string;
+  /** Where the request that queued it came from (request-origin.ts; no PII) */
+  origin?: import('./request-origin').RequestOrigin;
 }
 
 // Result of processing a queue message

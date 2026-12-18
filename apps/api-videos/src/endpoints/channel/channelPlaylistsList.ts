@@ -1,17 +1,22 @@
-import { Num, Str } from "chanfana";
+import { can, channelRoleOf } from "@al-ummah/shared-types";
+import { Num, Str } from "../../lib/chanfana-params";
+import { scanFill } from "../../lib/listFill";
+import { playlistListIds, scheduleOwnershipHeal, waitUntilOf } from "../../lib/search/ownership";
+import { isIndexPageCursor, pageFromIndex } from "../../lib/search/indexPage";
 import { string, z } from "zod";
 import { Playlist as BusinessPlaylist, Channel as BusinessChannel, PaginationResponse, ResponseError } from "../../lib/types";
-import R2Repository from "../../lib/r2Repo";
+import R2Repository, { rethrowBusy } from "../../lib/r2Repo";
 import { logger } from '../../lib/logger';
 import { toPlaylistResponse } from "../../lib/playlists";
 import { withPlaylistCovers } from "../../lib/playlistCovers";
+import { isSystemPlaylist } from "../../lib/library";
 import { OptionalAuthRoute, AppContext } from "../../base";
 
 export class ChannelPlaylistsList extends OptionalAuthRoute {
 	schema = {
 		tags: ["Channels"],
 		summary: "List Channel Playlists",
-		description: "🔓 **Authentication Optional**: Get all playlists from a specific channel. Returns additional private playlists when authenticated as the channel owner.",
+		description: "🔓 **Authentication Optional**: Get all playlists from a specific channel. Returns additional private playlists for channel roles with permission to view them.",
 		request: {
 			params: z.object({
 				id: Str({
@@ -24,9 +29,7 @@ export class ChannelPlaylistsList extends OptionalAuthRoute {
 					description: "Limit the number of playlists to return",
 					default: 12,
 				}),
-				cursor: string({
-					description: "The last cursor returned from the previous request for pagination",
-				}).optional(),
+				cursor: string().describe("The last cursor returned from the previous request for pagination").optional(),
 			}),
 			headers: z.object({
 				channelId: Str({ description: "User's selected channel ID" }).optional().nullable(),
@@ -77,7 +80,7 @@ export class ChannelPlaylistsList extends OptionalAuthRoute {
 		const { limit, cursor } = request.query;
 		const userId = this.getUserId(c);
 
-		logger.info('Fetching channel playlists', {
+		logger.debug('Fetching channel playlists', {
 			channelId,
 			limit,
 			cursor,
@@ -93,7 +96,7 @@ export class ChannelPlaylistsList extends OptionalAuthRoute {
 			const channel = await channelRepo.getObject(channelId);
 
 			if (!channel) {
-				logger.warn('Channel not found', { channelId });
+				logger.debug('Channel not found', { channelId });
 				return c.json({
 					success: false,
 					error: `Channel ${channelId} not found`
@@ -102,7 +105,7 @@ export class ChannelPlaylistsList extends OptionalAuthRoute {
 
 			// Check if channel is deleted (soft delete)
 			if (channel.isDeleted) {
-				logger.warn('Channel is deleted', { channelId });
+				logger.debug('Channel is deleted', { channelId });
 				return c.json({
 					success: false,
 					error: 'Channel not found'
@@ -111,16 +114,16 @@ export class ChannelPlaylistsList extends OptionalAuthRoute {
 
 			// Check if channel is hidden (moderation) - blocks everyone including owner
 			if (channel.isHidden) {
-				logger.warn('Channel is hidden', { channelId });
+				logger.debug('Channel is hidden', { channelId });
 				return c.json({
 					success: false,
 					error: 'Channel not found'
 				}, 404);
 			}
 
-			// Check if channel is private - only owner can access
-			if (channel.isPrivate && channel.userId !== userId) {
-				logger.warn('Private channel access denied', { channelId, userId });
+			const role = channelRoleOf(channel, userId);
+			if (channel.isPrivate && !can(role, 'channel.view_private')) {
+				logger.debug('Private channel access denied', { channelId, userId });
 				return c.json({
 					success: false,
 					error: 'Channel not found'
@@ -132,46 +135,52 @@ export class ChannelPlaylistsList extends OptionalAuthRoute {
 			type PlaylistType = z.infer<typeof BusinessPlaylist>;
 			const repository = new R2Repository<PlaylistType>(bucket);
 
-			// Use R2's native cursor pagination to get all playlists
-			const playlists = await repository.listObjects(limit * 10, cursor); // Get more to filter
+			const canViewPrivate = can(role, 'playlist.manage');
+			const isListed = (playlist: PlaylistType | null): playlist is PlaylistType => Boolean(playlist)
+				&& playlist.channelId === channelId
+				// Watch later is the user's, never a channel's playlist
+				&& !isSystemPlaylist(playlist)
+				// Soft-deleted and moderation-hidden playlists are never listed
+				&& !playlist.isDeleted
+				&& !playlist.isHidden
+				&& (playlist.isPublic !== false || canViewPrivate);
 
-			// Filter playlists for this channel and based on privacy settings
-			let channelPlaylists = (playlists.items || []).filter(playlist => {
-				// Must belong to this channel
-				if (playlist.channelId !== channelId) {
-					return false;
-				}
-
-				// Filter out soft-deleted playlists
-				if (playlist.isDeleted) {
-					return false;
-				}
-
-				// Filter out moderation-hidden playlists
-				if (playlist.isHidden) {
-					return false;
-				}
-
-				// If playlist is explicitly private (false), only show if user is channel owner
-				if (playlist.isPublic === false) {
-					return userId && channel.userId === userId;
-				}
-
-				// If playlist is public (true) or undefined/null (default to public), show it
-				return true;
+			// Newest first, one keyset page of the ownership index (kind 'playlist'). The bucket
+			// scan read every playlist of the site to find one channel's.
+			const indexed = await pageFromIndex<PlaylistType>({
+				cursor,
+				sort: 'latest',
+				limit,
+				fetch: (after, pageLimit, offset) => playlistListIds(c.env as never, { channelId, sort: 'latest', limit: pageLimit, after, offset, privateFor: canViewPrivate }),
+				load: (id) => repository.getObject(id),
+				isListed,
 			});
 
-			// Sort by latest first
-			channelPlaylists.sort((a, b) => {
-				return new Date(b.dateCreated || 0).getTime() - new Date(a.dateCreated || 0).getTime();
-			});
-
-			// Limit to requested amount
-			const limitedPlaylists = channelPlaylists.slice(0, limit);
-
-			// Return response with custom cursor for pagination
-			const hasMore = channelPlaylists.length > limit;
-			const nextCursor = hasMore ? playlists.cursor : "";
+			let limitedPlaylists: PlaylistType[];
+			let nextCursor: string;
+			let scanned = 0;
+			if (indexed) {
+				limitedPlaylists = indexed.items;
+				nextCursor = indexed.cursor;
+				scanned = indexed.examined;
+				if (indexed.incomplete && !cursor) scheduleOwnershipHeal(c.env as never, waitUntilOf(c as never), 'playlist');
+			} else {
+				// Without an index (a local run): a bounded scan that keeps reading until the page is full (lib/listFill.ts)
+				const scan = await scanFill<PlaylistType>({
+					bucket,
+					cursor: isIndexPageCursor(cursor) ? null : cursor,
+					limit,
+					load: key => repository.getObject(key),
+					isListed,
+					label: 'ChannelPlaylistsList',
+				});
+				// Sort by latest first
+				limitedPlaylists = scan.items.sort((a, b) =>
+					new Date(b.dateCreated || 0).getTime() - new Date(a.dateCreated || 0).getTime());
+				nextCursor = scan.cursor;
+				scanned = scan.scanned;
+			}
+			const hasMore = Boolean(nextCursor);
 
 			const response = {
 				cursor: nextCursor || "",
@@ -180,16 +189,18 @@ export class ChannelPlaylistsList extends OptionalAuthRoute {
 			};
 
 			const duration = Date.now() - startTime;
-			logger.info('Successfully fetched channel playlists', {
+			logger.debug('Successfully fetched channel playlists', {
 				channelId,
 				playlistsCount: limitedPlaylists.length,
-				totalFiltered: channelPlaylists.length,
+				scanned,
+				source: indexed ? 'index' : 'scan',
 				hasMore,
 				duration
 			});
 
 			return response;
 		} catch (error) {
+			rethrowBusy(error);
 			logger.error('Error fetching channel playlists', {
 				channelId,
 				error: error instanceof Error ? error.message : 'Unknown error'

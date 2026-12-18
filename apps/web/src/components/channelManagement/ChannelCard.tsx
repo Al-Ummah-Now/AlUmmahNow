@@ -3,7 +3,9 @@ import { DeleteChannelDialog } from '@/components/channelManagement/DeleteChanne
 import { ChannelCardProps } from './types';
 import { Button } from '@/components/ui/button';
 import { useLanguage } from '@/hooks/useLanguage';
-import { getLocalizedValue } from '@al-ummah/shared-types';
+import { getLocalizedValue, formatNumber } from '@al-ummah/shared-types';
+import { AvatarImage, CoverImage } from '@/components/media/ProfileImages';
+import { avatarInitial } from '@/lib/avatar-initial';
 
 /**
  * ChannelCard Component
@@ -42,27 +44,21 @@ export const ChannelCard: React.FC<ChannelCardProps> = ({
       onClick={handleView}
       dir={dir}
     >
-      {/* Channel Avatar/Cover */}
+      {/* Channel Avatar/Cover (<img>s: theme rules cannot blank them) */}
       <div
-        className="h-32 bg-gradient-to-br from-blue-500 to-purple-600 dark:from-blue-700 dark:to-purple-800 flex items-center justify-center"
-        style={{
-          backgroundImage: channel.coverUrl ? `url(${channel.coverUrl})` : undefined,
-          backgroundSize: 'cover',
-          backgroundPosition: 'center',
-        }}
+        className="relative h-32 overflow-hidden bg-[var(--fanous-color-hero-start,var(--fanous-color-surface))] flex items-center justify-center"
+        data-testid="channel-card-cover"
       >
-        {!channel.coverUrl && (
-          <div
-            className="w-16 h-16 rounded-full bg-white dark:bg-gray-700 flex items-center justify-center text-2xl font-bold text-gray-800 dark:text-white"
-            style={{
-              backgroundImage: channel.avatarUrl ? `url(${channel.avatarUrl})` : undefined,
-              backgroundSize: 'cover',
-              backgroundPosition: 'center',
-            }}
-          >
-            {!channel.avatarUrl && name.charAt(0).toUpperCase()}
-          </div>
-        )}
+        {/* The cover fills the strip; the avatar always sits in its bottom corner (a card with a cover used to drop the avatar) */}
+        <CoverImage src={channel.coverUrl} alt="" testId="channel-card-cover-image" />
+        <div
+          className="absolute bottom-2 left-3 z-10 w-16 h-16 rounded-full overflow-hidden flex items-center justify-center text-2xl font-bold bg-[var(--fanous-color-surface-raised)] text-[var(--fanous-color-text-primary)] ring-2 ring-[var(--fanous-color-surface-raised)] shadow-md"
+          data-testid="channel-card-avatar"
+        >
+          {/* The initial shows when there is no avatar or it fails to load (the image covers it otherwise) */}
+          <span aria-hidden="true">{avatarInitial(name, channel.handle)}</span>
+          <AvatarImage src={channel.avatarUrl} alt="" fallback={null} testId="channel-card-avatar-image" />
+        </div>
       </div>
 
       {/* Channel Info */}
@@ -105,13 +101,13 @@ export const ChannelCard: React.FC<ChannelCardProps> = ({
             <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
               <path d="M9 6a3 3 0 11-6 0 3 3 0 016 0zM17 6a3 3 0 11-6 0 3 3 0 016 0zM12.93 17c.046-.327.07-.66.07-1a6.97 6.97 0 00-1.5-4.33A5 5 0 0119 16v1h-6.07zM6 11a5 5 0 015 5v1H1v-1a5 5 0 015-5z" />
             </svg>
-            <span>{channel.subscribersCount?.toLocaleString() || 0}</span>
+            <span>{formatNumber(lang, channel.subscribersCount ?? 0)}</span>
           </div>
           <div className="flex items-center gap-1">
             <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
               <path d="M2 6a2 2 0 012-2h6a2 2 0 012 2v8a2 2 0 01-2 2H4a2 2 0 01-2-2V6zM14.553 7.106A1 1 0 0014 8v4a1 1 0 00.553.894l2 1A1 1 0 0018 13V7a1 1 0 00-1.447-.894l-2 1z" />
             </svg>
-            <span>{channel.videosCount?.toLocaleString() || 0}</span>
+            <span>{formatNumber(lang, channel.videosCount ?? 0)}</span>
           </div>
         </div>
 

@@ -1,9 +1,16 @@
+import { isSessionCookieName } from './test-utils/browser-session';
 import { chromium, type Browser, type BrowserContext, type FullConfig, type Page } from '@playwright/test';
+import { runId } from './test-utils/run-users';
+import { webRunUserEmail } from './test-utils/web-run-users';
 import { readSinkCode, SINK_DOMAIN } from './test-utils/code-sink';
 import { ApiClient } from './seed/seed-api';
 import { extractSession, loginOnPage } from './seed/seed-auth';
-import { ensureChannels, ensureProfile, purgeDisposableChannels, type UserChannelSpec } from './seed/seed-users';
+import { signInWebSession } from './test-utils/session-login';
+import { fillSecret } from './release/secret-fill';
+import { e2eUserPassword } from './test-utils/user-password';
+import { ensureChannels, ensureNoProfile, ensureProfile, purgeDisposableChannels, type UserChannelSpec } from './seed/seed-users';
 import { consentCookie } from './test-utils/consent';
+import { setCreatorTier } from './release/creator-tier';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -36,34 +43,13 @@ export interface TestUser {
   storageStatePath: string;
   /** Channels the user must own; [] means profile only (no channels) */
   channels: UserChannelSpec[];
+  /** false: the user must have NO profile (the profile-create page's user) */
+  profile?: false;
   /**
    * Leftover throwaway channels younger than this are kept (a concurrent local
    * run may still be using them). Default 0: delete every leftover.
    */
   disposableChannelGraceMs?: number;
-}
-
-interface SessionCookieChannel {
-  id: string;
-  isMain?: boolean;
-}
-
-interface SessionCookieData {
-  activeUserId: string;
-  activeChannelId: string | null;
-  accounts: Record<string, { channels?: SessionCookieChannel[]; activeChannelId?: string | null }>;
-}
-
-const SESSION_COOKIE = 'al_ummah_session';
-
-function parseSessionCookie(value: string): SessionCookieData {
-  let raw = value;
-  try {
-    raw = decodeURIComponent(value);
-  } catch {
-    // not URI-encoded
-  }
-  return JSON.parse(raw) as SessionCookieData;
 }
 
 /**
@@ -81,7 +67,9 @@ async function provisionAndRefreshSession(
   const api = new ApiClient(cfg.apiUrl);
   const session = await extractSession(page, { webUrl: cfg.webAppUrl });
 
-  const profileCreated = await ensureProfile(api, session, { email: user.email, displayName: user.name });
+  const profileCreated = user.profile === false
+    ? !(await ensureNoProfile(api, session))
+    : await ensureProfile(api, session, { email: user.email, displayName: user.name });
   // Throwaway channels left by a cancelled or crashed run would otherwise show
   // up in this user's menu, profile and active channel for every later run.
   const purged = await purgeDisposableChannels(api, session, {
@@ -89,6 +77,17 @@ async function provisionAndRefreshSession(
     minAgeMs: user.disposableChannelGraceMs ?? 0,
   });
   if (purged.length > 0) ciLogger.warn(`[Setup] Deleted leftover throwaway channels of ${user.email}`, { purged });
+  // Creating channels and uploading are by invitation (creator tiers): users
+  // that own channels get the Creator tier from an admin (the release suite's
+  // promoted admin, or E2E_ADMIN_EMAIL); the no-channel user keeps no tier.
+  if (user.channels.length > 0) {
+    if (process.env.TEST_PROMOTE_SECRET || (process.env.E2E_ADMIN_EMAIL && process.env.E2E_ADMIN_PASSWORD)) {
+      await setCreatorTier({ email: user.email, accessToken: session.accessToken, userId: session.userId }, 'creator');
+      ciLogger.info(`[Setup] ${user.email} has the Creator tier`);
+    } else {
+      ciLogger.warn(`[Setup] No admin to give ${user.email} the Creator tier (TEST_PROMOTE_SECRET or E2E_ADMIN_EMAIL/PASSWORD): creating its channels is refused unless it already has one`);
+    }
+  }
   const { channels, created, extra } = await ensureChannels(api, session, user.channels);
   ciLogger.info(`[Setup] Provisioned ${user.email}`, {
     userId: session.userId,
@@ -101,62 +100,7 @@ async function provisionAndRefreshSession(
   }
 
   // Fresh context: the callback's addAccount() loads profile + channels into the cookie.
-  const refreshed = await browser.newContext({ baseURL: cfg.webAppUrl });
-  await refreshed.addCookies([consentCookie(cfg.webAppUrl)]);
-  const refreshPage = await refreshed.newPage();
-  const login = await loginOnPage(
-    refreshPage,
-    { issuerUrl: cfg.openAuthUrl, webUrl: cfg.webAppUrl, clientId: cfg.clientId },
-    user.email,
-    user.password,
-  );
-  if (!login.ok) {
-    await refreshed.close();
-    throw new Error(`Re-login to refresh the web session failed for ${user.email}: ${login.message}`);
-  }
-  await refreshPage.waitForLoadState('networkidle').catch(() => undefined);
-
-  // Verify the cookie caches the channels. SessionManager.loadUserChannels calls
-  // GET /api/channels with the default page size, which can miss the user's
-  // channels once the environment has many channels; in that case patch the
-  // cookie with the channels we just verified via the API.
-  const cookies = await refreshed.cookies(cfg.webAppUrl);
-  const cookie = cookies.find((c) => c.name === SESSION_COOKIE);
-  if (!cookie) {
-    await refreshed.close();
-    throw new Error(`Refreshed session for ${user.email} has no ${SESSION_COOKIE} cookie`);
-  }
-  const data = parseSessionCookie(cookie.value);
-  const account = data.accounts[data.activeUserId];
-  if (account) {
-    // The stored session must describe exactly the user's fixed channels with
-    // the main one active: specs read it (readSession/userApi) to know which
-    // channel to use, and must not pick up a channel another run created.
-    const cached = account.channels || [];
-    const cachedIds = new Set(cached.map((c) => c.id));
-    const expectedIds = new Set(channels.map((c) => c.id));
-    const missing = channels.filter((c) => !cachedIds.has(c.id));
-    const unexpected = cached.filter((c) => !expectedIds.has(c.id));
-    if (missing.length > 0 || unexpected.length > 0) {
-      ciLogger.warn(`[Setup] Web session for ${user.email} does not match its channels; patching the cookie`, {
-        cached: cachedIds.size,
-        expected: channels.length,
-        missing: missing.length,
-        unexpected: unexpected.length,
-      });
-    }
-    account.channels = [...cached.filter((c) => expectedIds.has(c.id)), ...missing];
-    const main = account.channels.find((c) => c.isMain) || account.channels[0];
-    const activeChannelId = main?.id ?? null;
-    const changed = account.activeChannelId !== activeChannelId || data.activeChannelId !== activeChannelId;
-    account.activeChannelId = activeChannelId;
-    data.activeChannelId = activeChannelId;
-    if (missing.length > 0 || unexpected.length > 0 || changed) {
-      await refreshed.addCookies([{ ...cookie, value: encodeURIComponent(JSON.stringify(data)) }]);
-    }
-  }
-  ciLogger.info(`[Setup] Web session for ${user.email} caches ${account?.channels?.length ?? 0} channel(s)`);
-  return refreshed;
+  return signInWebSession(browser, user, channels, cfg, ciLogger.info);
 }
 
 /**
@@ -169,7 +113,23 @@ async function provisionAndRefreshSession(
  *
  * Set SKIP_AUTH_SETUP=true to skip registration (when auth state is pre-loaded from artifacts).
  */
+/** An Error's message and the top of its stack (JSON.stringify(Error) is `{}`, which hid every cause). */
+function describeError(error: unknown): unknown {
+  if (error instanceof Error) return { message: error.message, stack: error.stack?.split('\n').slice(0, 4).join('\n') };
+  return error;
+}
+
+/** api-videos' "briefly unavailable" answers (503 with retryAfter), e.g. while its search index is rebuilt. */
+function retryAfterMs(error: unknown): number | null {
+  const e = error as { status?: number; body?: { retryAfter?: number } } | null;
+  if (!e || e.status !== 503) return null;
+  return Math.min(Math.max(Number(e.body?.retryAfter) || 10, 5), 30) * 1000;
+}
+
 async function globalSetup(_config: FullConfig) {
+  // Set when a SKIP_AUTH_SETUP job finds some state files missing: only those users are redone,
+  // and they are signed in first, as the earlier setup step may have registered them already
+  let onlyMissing = false;
   // Skip auth setup if auth state files already exist (from centralized auth job)
   if (process.env.SKIP_AUTH_SETUP === 'true') {
     ciLogger.info('[Global Setup] SKIP_AUTH_SETUP=true, checking for existing auth state...');
@@ -190,7 +150,8 @@ async function globalSetup(_config: FullConfig) {
       return;
     }
 
-    ciLogger.warn('[Global Setup] Auth files missing despite SKIP_AUTH_SETUP=true, proceeding with registration');
+    ciLogger.warn('[Global Setup] Auth files missing despite SKIP_AUTH_SETUP=true: redoing only the missing users');
+    onlyMissing = true;
   }
 
   ciLogger.info('[Global Setup] Starting test user registration...');
@@ -205,9 +166,16 @@ async function globalSetup(_config: FullConfig) {
   // parallel jobs never share accounts): log in to test-*-<n>, registering only
   // the users that don't exist yet (needs E2E_CODE_SINK_SECRET the first time).
   const pinnedTimestamp = process.env.E2E_USERS_TIMESTAMP;
+  // E2E_RUN_ID=<run id>-<attempt> (CI): this job registers its own users,
+  // e2e+<run>-<attempt>-web-<project>-<role>@e2e.alummahnow.net, recorded in
+  // E2E_RUN_USERS_FILE before registration and deleted by the workflow's
+  // always() teardown, so concurrent runs never share accounts
+  // (test-utils/run-users.ts).
+  const runMode = runId() !== null;
 
   // Verify required environment variables
   const sinkSecret = process.env.E2E_CODE_SINK_SECRET;
+  if (runMode && !sinkSecret) throw new Error('E2E_CODE_SINK_SECRET is required to register this run\'s users (E2E_RUN_ID is set)');
   if (!sinkSecret && !reuseTimestamp && !pinnedTimestamp) {
     throw new Error(
       'E2E_CODE_SINK_SECRET environment variable is required for test user registration ' +
@@ -246,17 +214,18 @@ async function globalSetup(_config: FullConfig) {
 
   // Generate unique emails per test run to avoid conflicts
   const timestamp = reuseTimestamp ? Number(reuseTimestamp) : pinnedTimestamp ? Number(pinnedTimestamp) : Date.now();
+  const emailFor = (role: string) => (runMode ? webRunUserEmail(role) : `test-${role}-${timestamp}@${SINK_DOMAIN}`);
   const testUsers: TestUser[] = [
     {
-      email: `test-single-${timestamp}@${SINK_DOMAIN}`,
-      password: 'TestPassword123!',
+      email: emailFor('single'),
+      password: e2eUserPassword(),
       name: 'Single Channel User',
       storageStatePath: path.join(authDir, 'user-single.json'),
       channels: [{ name: 'E2E Single Channel', description: 'E2E test channel (single-channel user)', isMain: true }],
     },
     {
-      email: `test-multi-${timestamp}@${SINK_DOMAIN}`,
-      password: 'TestPassword456!',
+      email: emailFor('multi'),
+      password: e2eUserPassword(),
       name: 'Multi Channel User',
       storageStatePath: path.join(authDir, 'user-multi.json'),
       channels: [
@@ -265,8 +234,8 @@ async function globalSetup(_config: FullConfig) {
       ],
     },
     {
-      email: `test-none-${timestamp}@${SINK_DOMAIN}`,
-      password: 'TestPassword789!',
+      email: emailFor('none'),
+      password: e2eUserPassword(),
       name: 'No Channels User',
       storageStatePath: path.join(authDir, 'user-none.json'),
       channels: [],
@@ -274,12 +243,24 @@ async function globalSetup(_config: FullConfig) {
     {
       // Owns the throwaway channels specs create and delete (channel create /
       // delete / handle flows), so the users above keep a fixed channel set.
-      email: `test-scratch-${timestamp}@${SINK_DOMAIN}`,
-      password: 'TestPassword321!',
+      email: emailFor('scratch'),
+      password: e2eUserPassword(),
       name: 'Scratch Channel User',
       storageStatePath: path.join(authDir, 'user-scratch.json'),
       channels: [{ name: 'E2E Scratch Channel', description: 'E2E test channel (throwaway-channel user)', isMain: true }],
       disposableChannelGraceMs: 30 * 60 * 1000,
+    },
+    {
+      // Signed in without a profile, as a newly registered user is: the only
+      // user ProfileGuard leaves on /profile/create. Specs must not create its
+      // profile (setup deletes it again anyway). E2E_FRESH_EMAIL points it at
+      // another existing account (local runs that cannot register users).
+      email: process.env.E2E_FRESH_EMAIL || emailFor('fresh'),
+      password: e2eUserPassword(),
+      name: 'No Profile User',
+      storageStatePath: path.join(authDir, 'user-fresh.json'),
+      channels: [],
+      profile: false,
     },
   ];
 
@@ -290,7 +271,10 @@ async function globalSetup(_config: FullConfig) {
   let successCount = 0;
   const errors: Array<{ email: string; error: unknown }> = [];
 
-  for (const user of testUsers) {
+  // A re-run setup (SKIP_AUTH_SETUP with files missing) redoes only the users without state: before,
+  // it re-registered all five, and the four that existed failed (PR #869, run 43116467775)
+  const todo = onlyMissing ? testUsers.filter((u) => !fs.existsSync(u.storageStatePath)) : testUsers;
+  for (const user of todo) {
     ciLogger.info(`[Setup] Registering user: ${user.email}`);
 
     const context = await browser.newContext({
@@ -306,10 +290,13 @@ async function globalSetup(_config: FullConfig) {
 
       ciLogger.info(`[Setup] Starting OAuth flow for ${user.email}`);
       let loggedIn = false;
-      if (reuseTimestamp || pinnedTimestamp) {
+      // Run users never exist yet: register straight away
+      if ((!runMode && (reuseTimestamp || pinnedTimestamp)) || onlyMissing) {
         const login = await loginOnPage(page, { issuerUrl: openAuthUrl, webUrl: webAppUrl, clientId }, user.email, user.password);
         if (login.ok) {
           loggedIn = true;
+        } else if (onlyMissing) {
+          ciLogger.info(`[Setup] ${user.email} could not sign in (${login.message}); registering it`);
         } else if (reuseTimestamp) {
           throw new Error(`Login for existing user ${user.email} failed: ${login.message}`);
         } else {
@@ -335,9 +322,9 @@ async function globalSetup(_config: FullConfig) {
 
         // Fill registration form - OpenAuth uses name attributes
         await page.fill('input[name="email"]', user.email);
-        await page.fill('input[name="password"]', user.password);
-        await page.fill('input[name="repeat"]', user.password); // Repeat password field
-        await page.click('button[data-component="button"]');
+        await fillSecret(page.locator('input[name="password"]'), user.password);
+        await fillSecret(page.locator('input[name="repeat"]'), user.password); // Repeat password field
+        await page.click('button[data-component="button"]:not([type="button"])');
 
         // Wait for verification code page or direct redirect
         ciLogger.info(`[Setup] Waiting for next step for ${user.email}`);
@@ -359,37 +346,48 @@ async function globalSetup(_config: FullConfig) {
 
           // Enter verification code
           await codeInput.fill(code);
-          await page.click('button[data-component="button"]');
+          await page.click('button[data-component="button"]:not([type="button"])');
         }
 
         // Wait for successful authentication - callback URL or home page
         ciLogger.info(`[Setup] Waiting for authentication to complete for ${user.email}`);
 
-        // Wait for callback URL and then navigate to verify auth
-        try {
-          await page.waitForURL('**/api/callback**', { timeout: 20000 });
-
-          // Give time for cookies to be set
-          await page.waitForTimeout(1000);
-
-          // Navigate to home page to verify authentication worked
-          await page.goto(`${webAppUrl}/en`, { waitUntil: 'networkidle' });
-        } catch {
-          // Already on home page or elsewhere - continue
-          ciLogger.debug(`[Setup] Current URL after auth: ${page.url()}`);
-        }
+        // Wait for the web session itself, not a fixed window for the callback URL: on a busy QA the
+        // code submit, the issuer's redirect and the callback can take longer than 20 s, and a timed-out
+        // wait used to fall through to the cookie check and fail as "cookie not set" (#1225)
       }
 
-      // Fail fast if the web app did not establish a session (e.g. wrong client id)
-      const webCookies = await context.cookies(webAppUrl);
-      if (!webCookies.some((c) => c.name === "al_ummah_session" || c.name === "access_token")) {
-        throw new Error("Web session cookie not set after OAuth callback");
+      const hasWebSession = async () =>
+        (await context.cookies(webAppUrl)).some((c) => isSessionCookieName(c.name) || c.name === "access_token");
+      const sessionDeadline = Date.now() + 60_000;
+      while (!(await hasWebSession()) && Date.now() < sessionDeadline) {
+        await page.waitForLoadState('load').catch(() => {});
+        if (await hasWebSession()) break;
+        await page.waitForTimeout(500);
+      }
+      if (await hasWebSession()) {
+        // Land on the app so later steps start from a signed-in page
+        if (!page.url().startsWith(webAppUrl)) await page.goto(`${webAppUrl}/en`, { waitUntil: 'load' });
+      } else {
+        // Fail with where the flow stopped (wrong client id, an issuer error page, a code that was refused)
+        const visible = (await page.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 200);
+        throw new Error(`Web session cookie not set after OAuth callback (60 s); page ${page.url().replace(/([?&](code|state)=)[^&]+/g, '$1…')}: ${visible}`);
       }
 
       // Ensure profile + channels exist and refresh the web session so the
       // al_ummah_session cookie caches them (new users otherwise get sent to
       // /profile/create and have no channels for upload specs).
-      const refreshed = await provisionAndRefreshSession(browser, page, user, { openAuthUrl, webAppUrl, clientId, apiUrl });
+      let refreshed: BrowserContext | undefined;
+      for (let attempt = 1; !refreshed; attempt++) {
+        try {
+          refreshed = await provisionAndRefreshSession(browser, page, user, { openAuthUrl, webAppUrl, clientId, apiUrl });
+        } catch (error) {
+          const wait = retryAfterMs(error);
+          if (wait === null || attempt >= 3) throw error;
+          ciLogger.warn(`[Setup] Provisioning ${user.email} is briefly unavailable; retrying in ${wait / 1000}s`, describeError(error));
+          await page.waitForTimeout(wait);
+        }
+      }
 
       // Save authenticated state
       ciLogger.info(`[Setup] Saving authentication state for ${user.email} to ${user.storageStatePath}`);
@@ -411,8 +409,8 @@ async function globalSetup(_config: FullConfig) {
       await new Promise(resolve => setTimeout(resolve, 2000));
 
     } catch (error) {
-      ciLogger.error(`[Setup] ❌ Failed to register ${user.email}`, { error });
-      errors.push({ email: user.email, error });
+      ciLogger.error(`[Setup] ❌ Failed to register ${user.email}`, { error: describeError(error) });
+      errors.push({ email: user.email, error: describeError(error) });
 
       // Take screenshot for debugging
       try {
@@ -434,7 +432,7 @@ async function globalSetup(_config: FullConfig) {
 
   // Summary
   ciLogger.info('[Global Setup] Registration Summary', {
-    total: testUsers.length,
+    total: todo.length,
     success: successCount,
     failed: errors.length
   });

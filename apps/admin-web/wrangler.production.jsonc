@@ -1,10 +1,18 @@
 {
   "name": "al-ummah-admin-web",
-  "main": ".open-next/worker.js",
+  "main": "worker.ts",
+  // Skew protection: old pages are served by the Worker version that built
+  // them, through that version's preview URL (open-next.config.ts)
+  "workers_dev": false,
+  "preview_urls": true,
   "compatibility_date": "2025-04-12",
   "compatibility_flags": [
     "nodejs_compat",
-    "nodejs_compat_populate_process_env"
+    "nodejs_compat_populate_process_env",
+    // Skew protection fetches an old version through its workers.dev preview URL.
+    // Without this flag a Worker's fetch to a workers.dev URL of its own account
+    // fails (error 1042, a 522 on the custom domain): release v2026.11.10.4.
+    "global_fetch_strictly_public"
   ],
   "logpush": true,
   "minify": true,
@@ -13,25 +21,50 @@
   "keep_names": false,
   "assets": {
     "directory": ".open-next/assets",
-    "binding": "ASSETS"
+    "binding": "ASSETS",
+    // The Worker sees chunk requests first, so `?dpl=<old build>` reaches the
+    // old version's assets (skew protection). Must match in every config: the
+    // OpenNext build reads it from wrangler.jsonc.
+    "run_worker_first": ["/_next/static/*"],
+    // Public files only at their exact path, as Next.js serves them, so no
+    // alias (/foo for /foo.html) skips the middleware. OpenNext >= 1.20.10
+    // refuses to build otherwise when run_worker_first is set.
+    "html_handling": "none",
+    "not_found_handling": "none"
   },
   "observability": {
     "enabled": true,
-    // Low traffic: keep every invocation. Lower this when traffic grows.
+    // Low traffic (admins only): every invocation and its invocation log are kept (docs/operations/logging.md).
     "head_sampling_rate": 1,
     "logs": { "enabled": true, "head_sampling_rate": 1 }
   },
   "upload_source_maps": true,
+  // Worker version id: the release's proof of which version answered (X-Release-Check)
+  "version_metadata": { "binding": "CF_VERSION_METADATA" },
   "vars": {
+    // Logging policy (docs/operations/logging.md): warn on production, stage and QA (only warnings, errors, slow requests); debug locally
+    "LOG_LEVEL": "warn",
+    "CF_WORKER_NAME": "al-ummah-admin-web",
+    "CF_PREVIEW_DOMAIN": "al-ummah-now",
     "Issuer": "https://auth.alummahnow.net",
     "OPENAUTH_ISSUER": "https://auth.alummahnow.net",
     "NEXTJS_ENV": "production",
     "API_URL": "https://videos.api.alummahnow.net",
     "ADMIN_API_URL": "https://admin.api.alummahnow.net",
+    "REALTIME_URL": "https://realtime.alummahnow.net",
     "NEXT_PUBLIC_API_URL": "https://videos.api.alummahnow.net",
     "NEXT_PUBLIC_BASE_URL": "https://admin.alummahnow.net",
+    "ERRORS_INGEST_URL": "https://admin.api.alummahnow.net/internal/errors",
     "ClientId": "a24e39de-601d-463b-b50d-37a0a94e986b"
   },
+  "kv_namespaces": [
+    // Token revocation list shared with auth and APIs (#437, #762)
+    { "binding": "TOKEN_REVOCATIONS", "id": "5a4d659a51ea492e9a9b26d55aeeff80", "preview_id": "d38fca051cbe4bbc9b0601dbade72ec0" }
+  ],
+  "secrets_store_secrets": [
+    // X-API-Key for admin-api /internal/errors (app/api/errors/route.ts, instrumentation.ts)
+    { "binding": "INTERNAL_API_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "internal-api-key" }
+  ],
   // Production custom domain (zone alummahnow.net)
   "routes": [
     {
@@ -42,9 +75,14 @@
   "env": {
     // Stage slot (docs/release-pipeline): same bindings as production, stage resources and hosts.
     "stage": {
-      // Workers Logs bills per line: log 10% of invocations (sampling drops errors too)
-      "observability": { "enabled": true, "head_sampling_rate": 0.1, "logs": { "enabled": true, "head_sampling_rate": 0.1 } },
+      // No Logpush job reads these logs; Workers Logs covers them
+      "logpush": false,
+      // Workers Logs bills per line: every invocation kept (sampling would drop errors), no invocation log, LOG_LEVEL warn
+      "observability": { "enabled": true, "head_sampling_rate": 1, "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": false } },
       "name": "al-ummah-admin-web-stage",
+      "version_metadata": { "binding": "CF_VERSION_METADATA" },
+      "workers_dev": false,
+      "preview_urls": true,
       "routes": [
         {
           "pattern": "admin.stage.alummahnow.net",
@@ -52,15 +90,29 @@
         }
       ],
       "vars": {
+        // Logging policy (docs/operations/logging.md): warn on production, stage and QA (only warnings, errors, slow requests); debug locally
+        "LOG_LEVEL": "warn",
+        "CF_WORKER_NAME": "al-ummah-admin-web-stage",
+        "CF_PREVIEW_DOMAIN": "al-ummah-now",
         "Issuer": "https://auth.stage.alummahnow.net",
         "OPENAUTH_ISSUER": "https://auth.stage.alummahnow.net",
         "NEXTJS_ENV": "stage",
         "API_URL": "https://videos.api.stage.alummahnow.net",
         "ADMIN_API_URL": "https://admin.api.stage.alummahnow.net",
+        "REALTIME_URL": "https://realtime.stage.alummahnow.net",
         "NEXT_PUBLIC_API_URL": "https://videos.api.stage.alummahnow.net",
         "NEXT_PUBLIC_BASE_URL": "https://admin.stage.alummahnow.net",
+        "ERRORS_INGEST_URL": "https://admin.api.stage.alummahnow.net/internal/errors",
         "ClientId": "a24e39de-601d-463b-b50d-37a0a94e986b"
-      }
+      },
+      "kv_namespaces": [
+        // Token revocation list shared with auth and APIs (#437, #762)
+        { "binding": "TOKEN_REVOCATIONS", "id": "b1fe8c07bb6b422babfeb1b822523621" }
+      ],
+      "secrets_store_secrets": [
+        // X-API-Key for admin-api /internal/errors (app/api/errors/route.ts, instrumentation.ts)
+        { "binding": "INTERNAL_API_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "internal-api-key-stage" }
+      ]
     }
   }
 }

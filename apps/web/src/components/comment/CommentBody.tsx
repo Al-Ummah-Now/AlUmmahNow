@@ -7,13 +7,18 @@
  * approve, and a slot for replies.
  */
 
+import { formatNumber } from '@al-ummah/shared-types';
 import React, { useId, useState } from "react";
-import { ThumbsUp, ThumbsDown, Trash2, Pencil, MessageSquare, Check } from "lucide-react";
+import { ThumbsUp, Pencil, MessageSquare, Check } from "lucide-react";
+import { Trash2 } from "@/components/ui/lucide-legacy-icons";
+import Link from "@/components/common/AppLink";
 import { useLanguage } from "@/hooks/useLanguage";
 import { dispatchPlayerSeek, parseCommentTimestamps } from "@/lib/video/comment-timestamps";
 
 export interface CommentProps {
   author: string;
+  /** The author's public profile (/u/@handle), only when they commented as themselves and have one */
+  authorHref?: string;
   text: string;
   time: string;
   avatar: string;
@@ -21,13 +26,10 @@ export interface CommentProps {
   /** Held for the video owner's review (shown to the author and the owner) */
   isHeld?: boolean;
   likesCount?: number;
-  dislikesCount?: number;
   isLiked?: boolean;
-  isDisliked?: boolean;
   /** Reactions are disabled for anonymous viewers / accounts without a channel */
   canReact?: boolean;
   onLike?: () => void;
-  onDislike?: () => void;
   onDelete?: () => void;
   /** Save an edit; resolves true when stored */
   onEdit?: (text: string) => Promise<boolean>;
@@ -83,18 +85,16 @@ export function CommentText({ text, videoId }: { text: string; videoId?: string 
 export function CommentBody({
   dir,
   author,
+  authorHref,
   text,
   time,
   avatar,
   isEdited,
   isHeld,
   likesCount,
-  dislikesCount,
   isLiked,
-  isDisliked,
   canReact = false,
   onLike,
-  onDislike,
   onDelete,
   onEdit,
   onReply,
@@ -105,7 +105,7 @@ export function CommentBody({
   isReply,
   testId,
 }: CommentBodyProps) {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(text);
   const [saving, setSaving] = useState(false);
@@ -124,17 +124,27 @@ export function CommentBody({
 
   return (
     <div className="flex items-start gap-3" dir={dir} data-testid={testId || (isReply ? 'comment-reply' : 'comment')}>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={avatar} alt={t.comments.authorAvatar.replace('{name}', author)} className={`${avatarSize} rounded-full flex-shrink-0`} />
+      {authorHref ? (
+        // The name below is the link for keyboards and screen readers; the avatar is a second, pointer-only target
+        <Link href={authorHref} tabIndex={-1} aria-hidden="true" className="flex-shrink-0" data-testid="comment-author-avatar-link">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={avatar} alt="" className={`${avatarSize} rounded-full`} />
+        </Link>
+      ) : (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={avatar} alt={t.comments.authorAvatar.replace('{name}', author)} className={`${avatarSize} rounded-full flex-shrink-0`} />
+      )}
       <div className="flex-1 min-w-0">
         <div className="flex flex-wrap items-baseline gap-x-2">
-          <h4 className="font-bold">{author}</h4>
+          <h4 className="font-bold">
+            {authorHref ? <Link href={authorHref} className="hover:underline" data-testid="comment-author-link"><bdi>{author}</bdi></Link> : <bdi>{author}</bdi>}
+          </h4>
           <p className="text-sm text-gray-500 dark:text-gray-400">
             {time}
             {isEdited && <span className="ms-1" data-testid="comment-edited">{t.comments.edited}</span>}
           </p>
           {isHeld && (
-            <span className="text-xs px-2 py-0.5 rounded bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200" data-testid="comment-held">
+            <span className="text-xs px-2 py-0.5 rounded bg-brand-soft text-brand-ink dark:bg-brand-soft dark:text-brand-ink" data-testid="comment-held">
               {t.comments.heldBadge}
             </span>
           )}
@@ -157,7 +167,7 @@ export function CommentBody({
                 type="button"
                 onClick={saveEdit}
                 disabled={saving || !draft.trim()}
-                className="px-3 py-1 text-sm rounded-md bg-blue-600 text-white disabled:opacity-50"
+                className="px-3 py-1 text-sm rounded-md bg-blue-600 text-white aun-disabled-primary"
                 data-testid="comment-edit-save"
               >
                 {saving ? t.comments.saving : t.comments.save}
@@ -173,41 +183,28 @@ export function CommentBody({
             </div>
           </div>
         ) : (
-          <p className="whitespace-pre-line break-words" data-testid="comment-text">
+          <p dir="auto" className="whitespace-pre-line break-words" data-testid="comment-text">
             <CommentText text={text} videoId={videoId} />
           </p>
         )}
 
         {(showReactions || onDelete || onEdit || onReply || onApprove || actions) && !editing && (
           <div className="flex flex-wrap items-center gap-3 mt-1 text-sm text-gray-600 dark:text-gray-400">
+            {/* Like only: comment dislikes are turned off (owner decision 2026-11-12) */}
             {showReactions && (
-              <>
-                <button
-                  type="button"
-                  onClick={onLike}
-                  disabled={!canReact}
-                  aria-pressed={!!isLiked}
-                  // The visible count must be part of the accessible name (WCAG 2.5.3)
-                  aria-label={`${t.comments.like} ${likesCount ?? 0}`}
-                  title={t.comments.like}
-                  className={`flex items-center gap-1 disabled:opacity-50 ${isLiked ? 'text-yellow-600' : 'hover:text-gray-900 dark:hover:text-white'}`}
-                >
-                  <ThumbsUp className="w-4 h-4" aria-hidden="true" />
-                  <span>{likesCount ?? 0}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onDislike}
-                  disabled={!canReact}
-                  aria-pressed={!!isDisliked}
-                  aria-label={`${t.comments.dislike} ${dislikesCount ?? 0}`}
-                  title={t.comments.dislike}
-                  className={`flex items-center gap-1 disabled:opacity-50 ${isDisliked ? 'text-yellow-600' : 'hover:text-gray-900 dark:hover:text-white'}`}
-                >
-                  <ThumbsDown className="w-4 h-4" aria-hidden="true" />
-                  <span>{dislikesCount ?? 0}</span>
-                </button>
-              </>
+              <button
+                type="button"
+                onClick={onLike}
+                disabled={!canReact}
+                aria-pressed={!!isLiked}
+                // The visible count must be part of the accessible name (WCAG 2.5.3)
+                aria-label={`${t.comments.like} ${likesCount ?? 0}`}
+                title={t.comments.like}
+                className={`flex items-center gap-1 aun-disabled-ghost ${isLiked ? 'text-brand-ink' : 'hover:text-gray-900 dark:hover:text-white'}`}
+              >
+                <ThumbsUp className="w-4 h-4" aria-hidden="true" />
+                <span>{formatNumber(lang, likesCount ?? 0)}</span>
+              </button>
             )}
             {onReply && (
               <button type="button" onClick={onReply} className="flex items-center gap-1 hover:text-gray-900 dark:hover:text-white" data-testid="comment-reply-button">

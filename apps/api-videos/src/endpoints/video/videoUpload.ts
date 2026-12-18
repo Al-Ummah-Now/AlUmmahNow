@@ -1,4 +1,13 @@
-import { OpenAPIRoute, Str } from "chanfana";
+import { completeOriginal, putWholeOriginal } from '../../lib/media/originals';
+import { enqueueTranscode } from '../../lib/media/r2-delivery';
+import { planIngest } from '../../lib/media/ingest';
+import { markUploadCreated } from '../../lib/uploads/reaper';
+import { flagNeedsReupload } from '../../lib/uploads/lifecycle';
+import { startProcessingLoop } from '../../lib/processing/loop';
+import { uploadCollection } from "../../lib/channelCollection";
+import { uploadIdentity } from "../../lib/channelAccess";
+import { OpenAPIRoute } from "chanfana";
+import { Str } from "../../lib/chanfana-params";
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { z } from "zod";
 import { Video as BusinessVideo, ResponseError } from "../../lib/types";
@@ -8,6 +17,21 @@ import Queue, { MessageType } from "../../lib/queue";
 import { requireSecret } from "../../lib/env-helpers";
 import { validateVideoMagicBytes, readFileHeader } from "../../lib/security/magic-bytes";
 import { logger } from '../../lib/logger';
+import { apiError } from '../../lib/api-error';
+import { CREATOR_ERROR_CODES, tierUploadLimits } from '@al-ummah/shared-types';
+import type { ResolvedCreator } from '../../lib/creatorTiers';
+
+/** This route takes the whole file in one request body: 100 MB at most, whatever the plan allows. */
+export const DIRECT_UPLOAD_MAX_BYTES = 100 * 1024 * 1024;
+
+const DirectUploadForm = z.object({
+	file: z.custom<File>((value) => value instanceof File),
+	title: z.string().trim().min(1).max(1000),
+	description: z.string().max(5000).nullish(),
+	tags: z.string().max(2000).nullish(),
+	isPublic: z.enum(['true', 'false']).nullish(),
+	isLive: z.enum(['true', 'false']).nullish(),
+});
 
 export class VideoUpload extends AuthenticatedRoute {
     schema = {
@@ -92,32 +116,23 @@ export class VideoUpload extends AuthenticatedRoute {
 
         try {
             // Parse multipart form data
-            const formData = await c.req.formData();
-            const file = formData.get('file') as File;
-            const title = formData.get('title') as string;
-            const description = formData.get('description') as string || '';
-            const isPublic = formData.get('isPublic') === 'true';
-            const isLive = formData.get('isLive') === 'true';
-            const tags = formData.get('tags') as string || '';
-
-            if (!file) {
-                return c.json({
-                    success: false,
-                    error: "No file provided"
-                }, 400);
-            }
-
-            if (!title) {
-                return c.json({
-                    success: false,
-                    error: "Title is required"
-                }, 400);
-            }
+            const formData = await c.req.formData().catch(() => null);
+            const fields = Object.keys(DirectUploadForm.shape);
+            const input = formData && fields.every((field) => formData.getAll(field).length <= 1)
+                ? Object.fromEntries(fields.map((field) => [field, formData.get(field)]))
+                : null;
+            const parsed = DirectUploadForm.safeParse(input);
+            if (!parsed.success) return c.json({ success: false, code: 'invalid_request', error: 'Invalid upload form' }, 400);
+            const { file, title } = parsed.data;
+            const description = parsed.data.description ?? '';
+            const tags = parsed.data.tags ?? '';
+            const isPublic = parsed.data.isPublic === 'true';
+            const isLive = parsed.data.isLive === 'true';
 
             // SECURITY: Validate file type using magic bytes (file signatures)
             // This prevents attackers from uploading malicious files by spoofing Content-Type headers
             try {
-                const fileHeader = await readFileHeader(file, 12);
+                const fileHeader = await readFileHeader(file, 1024);
                 const magicByteResult = validateVideoMagicBytes(fileHeader, file.type);
 
                 if (!magicByteResult.isValid) {
@@ -143,7 +158,7 @@ export class VideoUpload extends AuthenticatedRoute {
                     });
                 }
 
-                logger.info('[SECURITY] Video file validated', {
+                logger.debug('[SECURITY] Video file validated', {
                     userId,
                     detectedFormat: magicByteResult.detectedFormat,
                     detectedMimeType: magicByteResult.detectedMimeType,
@@ -157,24 +172,49 @@ export class VideoUpload extends AuthenticatedRoute {
                 }, 500);
             }
 
-            // Validate file size (100MB limit)
-            const maxSize = 100 * 1024 * 1024; // 100MB
+            // File size: 100 MB for this route (one request body), and never more than the plan allows (#1429)
+            const limits = tierUploadLimits((c.get('creatorTier' as never) as ResolvedCreator | undefined)?.tier);
+            const maxSize = Math.min(DIRECT_UPLOAD_MAX_BYTES, limits.maxFileBytes ?? DIRECT_UPLOAD_MAX_BYTES);
             if (file.size > maxSize) {
-                return c.json({
-                    success: false,
-                    error: `File too large: ${file.size} bytes. Maximum size: ${maxSize} bytes`
-                }, 413);
+                return apiError(c, 413, CREATOR_ERROR_CODES.uploadTooLarge, {
+                    error: `File too large: ${file.size} bytes. Maximum size: ${maxSize} bytes`,
+                    problem: 'file_too_large',
+                    index: null,
+                    limits: { ...limits, maxFileBytes: maxSize },
+                });
             }
 
-            const videoId = crypto.randomUUID();
             const channelId = c.req.header('channelId') || userId;
+            // A channel member's upload belongs to the channel's owner (lib/channelAccess.ts)
+            const { ownerId, uploadedBy } = uploadIdentity(c, userId);
+
+            // Our own id; Bunny gets a video only when the Delivery settings send uploads there (lib/media/ingest.ts)
+            let uploadResult = null;
+            let uploadUrl = null;
+            const bunnyKey = await requireSecret(c.env["bunny-stream-key"], 'bunny-stream-key');
+            const libraryId = parseInt(await requireSecret(c.env.bunny_stream_library_id, 'bunny_stream_library_id'), 10);
+            const bunnyStream = new stream(bunnyKey).forEnv(c.env);
+            const plan = await planIngest(c.env as never, channelId, async () => {
+                // The channel's (or owner's) Bunny collection (lib/channelCollection.ts)
+                const collectionId = await uploadCollection(c.env, bunnyStream, libraryId, channelId, ownerId);
+                const bunnyVideo = await bunnyStream.createVideo(libraryId, {
+                    title,
+                    thumbnailTime: 0,
+                    ...(collectionId ? { collectionId } : {}),
+                });
+                // Ours: the reaper may remove it if its record never lands (lib/uploads/reaper.ts)
+                await markUploadCreated(c.env.global_settings, bunnyVideo.guid, { userId, channelId });
+                return { guid: bunnyVideo.guid, libraryId };
+            });
+            const videoId = plan.videoId;
 
             // Create video metadata
             const video = {
                 id: videoId,
                 title,
                 description,
-                userId,
+                userId: ownerId,
+                ...(uploadedBy ? { uploadedBy } : {}),
                 channelId,
                 dateCreated: new Date().toISOString(),
                 dateModified: new Date().toISOString(),
@@ -189,6 +229,8 @@ export class VideoUpload extends AuthenticatedRoute {
                 fileSize: file.size,
                 originalFormat: file.type,
                 uploadStatus: 'uploading' as const,
+                ...(plan.bunny ? { bunnyLibraryId: plan.bunny.libraryId } : {}),
+                media: plan.media,
             };
 
             // Save metadata to R2
@@ -197,33 +239,25 @@ export class VideoUpload extends AuthenticatedRoute {
             const repository = new R2Repository<VideoType>(bucket);
             await repository.putObject(videoId, video);
 
-            // Upload to Bunny Stream
-            let uploadResult = null;
-            let uploadUrl = null;
-
-            try {
-                const bunnyKey = await requireSecret(c.env["bunny-stream-key"], 'bunny-stream-key');
-                if (bunnyKey) {
-                    const libraryIdStr = await requireSecret(c.env.bunny_stream_library_id, 'bunny_stream_library_id');
-                    const libraryId = parseInt(libraryIdStr);
-                    const bunnyStream = new stream(bunnyKey).forEnv(c.env);
-
-                    // Create video in Bunny Stream
-                    const bunnyVideo = await bunnyStream.createVideo(libraryId, {
-                        title,
-                        thumbnailTime: 0,
-                    });
-
-                    // Upload file to Bunny Stream
-                    const fileBuffer = await file.arrayBuffer();
-                    const fileBlob = new Blob([fileBuffer], { type: file.type });
-
-                    uploadResult = await bunnyStream.uploadVideo(libraryId, videoId, fileBlob);
-                    uploadUrl = `https://video.bunnycdn.com/library/${libraryId}/videos/${videoId}`;
+            const fileBuffer = await file.arrayBuffer();
+            if (plan.bunny) {
+                try {
+                    // Bunny's copy is uploaded under its own GUID
+                    uploadResult = await bunnyStream.uploadVideo(libraryId, plan.bunny.guid, new Blob([fileBuffer], { type: file.type }));
+                    uploadUrl = `https://video.bunnycdn.com/library/${libraryId}/videos/${plan.bunny.guid}`;
+                    await startProcessingLoop(c.env as never, videoId, { reason: 'upload-complete' });
+                } catch (error) {
+                    logger.error('[VideoUpload] Bunny Stream upload failed', { videoId, error: error instanceof Error ? error.message : String(error) });
                 }
-            } catch (error) {
-                logger.error("Bunny Stream upload error:", error);
-                // Continue with local storage even if Bunny Stream fails
+            }
+            // Our own copy: the master for R2 (docs/media-delivery/ORIGINALS.md). When R2 is the only
+            // target it is the upload, so a failure here fails the video (flagged for the owner).
+            const kept = (await putWholeOriginal(c.env as never, videoId, 'direct', fileBuffer)) && (await completeOriginal(c.env as never, videoId, fileBuffer.byteLength));
+            if (kept) {
+                await enqueueTranscode(c.env as never, videoId, 'upload', { uploaderId: userId });
+            } else if (!plan.bunny) {
+                await flagNeedsReupload(c.env as never, videoId, { reason: 'original_not_stored', source: 'client', ownerId });
+                return c.json({ success: false, error: 'Upload failed, try again' }, 503);
             }
 
             // Send analytics event

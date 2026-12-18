@@ -1,26 +1,38 @@
-import { OpenAPIRoute, Str } from "chanfana";
+import { bunnyLibraryForVideo, type LibraryHints } from '../../lib/bunny/libraries';
+import { can } from '@al-ummah/shared-types';
+import { apiError } from '../../lib/api-error';
+import { isSourceChanged, isTooLongRefused, isUploadClosed } from '../../lib/media/source-changed';
+import { roleOnRecord } from "../../lib/channelAccess";
+import { OpenAPIRoute } from "chanfana";
+import { Str } from "../../lib/chanfana-params";
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { z } from "zod";
 import { Video as BusinessVideo, ResponseError } from "../../lib/types";
 import { addAuthToSchema } from "../../lib/openapi-auth";
-import R2Repository from "../../lib/r2Repo";
-import { generateTUSConfig } from "../../lib/bunny/tus";
-import { requireSecret } from "../../lib/env-helpers";
+import R2Repository, { rethrowBusy } from "../../lib/r2Repo";
+import { bunnyRef } from "../../lib/media/providers";
+import { generateTUSConfig, createTusProxySession, deleteTusProxySession, TUS_PROXY_SESSION_TTL_SECONDS } from "../../lib/bunny/tus";
+import { buildTusUploadId, type VideoTusUpload } from "./tus/tusProxy";
+import { isStoppedUpload, reopenForReupload, type UploadVideo } from "../../lib/uploads/lifecycle";
 import { logger } from '../../lib/logger';
+import { uploadsToBunny } from '../../lib/media/ingest';
+import { R2_TUS_CHUNK_BYTES } from '../../lib/media/r2-tus';
 
 /**
  * Upload Resume Endpoint
  *
- * Allows users to resume an interrupted TUS upload by generating a new
- * authorization signature for the existing video. This endpoint is useful
- * when an upload was interrupted due to network issues, browser crash,
- * or expired authorization.
+ * Re-authorises an unfinished upload of the SAME Bunny video: a new TUS proxy
+ * session (send as `tusSessionId` upload metadata) and, while Bunny still
+ * holds the bytes, the proxy upload id to resume at Bunny's offset. The client
+ * calls it when the proxy answers 404 (session or upload gone), after a page
+ * reload or browser crash, or for a bulk-queue file whose session expired.
+ * Bunny credentials never reach the client.
  */
 export class UploadResumeEndpoint extends AuthenticatedRoute {
 	schema = addAuthToSchema({
 		tags: ["Videos"],
 		summary: "Resume Video Upload",
-		description: "Generate new TUS authorization to resume an interrupted video upload. The video must have been previously initiated and owned by the authenticated user.",
+		description: "Re-authorize an unfinished upload of the same video: returns a new TUS proxy session id and, when the earlier upload still exists at Bunny, its proxy upload id (resume at its offset). Any not-yet-finished upload of the caller can be resumed; a finished one answers 409 with completed: true.",
 		request: {
 			headers: z.object({
           channelId: Str({ description: "User's selected channel ID" }).optional().nullable(),
@@ -38,14 +50,10 @@ export class UploadResumeEndpoint extends AuthenticatedRoute {
 							success: z.boolean(),
 							result: z.object({
 								videoId: z.string().describe("Video GUID for upload"),
-								tusEndpoint: z.string().describe("TUS upload endpoint"),
-								tusHeaders: z.object({
-									AuthorizationSignature: z.string().describe("TUS authorization signature"),
-									AuthorizationExpire: z.string().describe("Unix timestamp when signature expires"),
-									LibraryId: z.string().describe("Bunny.net Stream library ID"),
-									VideoId: z.string().describe("Video GUID"),
-								}).describe("Headers required for TUS upload"),
-								expiresAt: z.string().describe("ISO 8601 datetime when authorization expires"),
+								tusSessionId: z.string().describe("New TUS proxy session id (send as tusSessionId upload metadata)"),
+								tusUploadId: z.string().optional().describe("Proxy upload id of the earlier upload, when Bunny may still hold its bytes: resume at /api/videos/tus/<tusUploadId>"),
+								tusUploadFileSize: z.number().optional().describe("Size in bytes of the earlier upload (tusUploadId); a different file must start a new upload instead of resuming it"),
+								expiresAt: z.string().describe("ISO 8601 datetime when the session expires"),
 								chunkSize: z.number().describe("Recommended chunk size in bytes"),
 								resumable: z.boolean().describe("Whether upload supports resume"),
 								videoMetadata: z.object({
@@ -83,6 +91,14 @@ export class UploadResumeEndpoint extends AuthenticatedRoute {
 					},
 				},
 			},
+			"413": {
+				description: "The video was refused as longer than this account's plan allows (code upload_too_large, problem video_too_long): upload a shorter version as a new video",
+				content: {
+					"application/json": {
+						schema: ResponseError,
+					},
+				},
+			},
 			"500": {
 				description: "Internal server error",
 				content: {
@@ -110,48 +126,51 @@ export class UploadResumeEndpoint extends AuthenticatedRoute {
 			const repository = new R2Repository<VideoType>(bucket);
 			const video = await repository.getObject(videoId);
 
-			if (!video) {
+			// An abandoned placeholder (the upload reaper deleted it at Bunny) is gone too
+			if (!video || isStoppedUpload(video)) {
 				return c.json({
 					success: false,
 					error: "Video not found. Please initiate a new upload.",
 				}, 404);
 			}
 
-			// Check ownership
-			if (video.userId !== userId) {
+			// Check ownership: the channel of now; one that cannot be read is asked again, never refused
+			let mayUpload: boolean;
+			try {
+				mayUpload = can(await roleOnRecord(c.env as never, video, userId), 'video.upload');
+			} catch (error) {
+				logger.warn('[UploadResume] Channel record unavailable', { videoId, error: error instanceof Error ? error.message : String(error) });
+				return apiError(c, 503, 'service_unavailable', undefined, { 'Retry-After': '5' });
+			}
+			if (!mayUpload) {
 				return c.json({
 					success: false,
 					error: "Forbidden - you can only resume uploads for your own videos",
 				}, 403);
 			}
 
-			// Check upload status - only allow resume for 'uploading' or 'initiated' status
+			// Its bytes were not the file: only the import sends it again
+			if (isSourceChanged(video)) return apiError(c, 409, 'import_reupload');
+			// Refused as longer than the plan allows (lib/uploads/too-long.ts): its session was given back, so the same
+			// video never takes another file; a shorter version is a new upload, counted like any other
+			if (isTooLongRefused(video)) return apiError(c, 413, 'upload_too_large', { error: 'This video is longer than this account may upload', problem: 'video_too_long' });
+
+			// Any upload that has not finished can be resumed; a finished one
+			// tells the client so (it treats the file as uploaded).
 			const uploadStatus = video.uploadStatus || 'initiated';
 			if (uploadStatus === 'ready' || uploadStatus === 'processing') {
 				return c.json({
 					success: false,
+					completed: true,
 					error: `Cannot resume upload - video status is '${uploadStatus}'. Upload has already been completed.`,
 				}, 409);
 			}
 
-			if (uploadStatus === 'failed') {
-				return c.json({
-					success: false,
-					error: "Cannot resume failed upload. Please initiate a new upload.",
-				}, 409);
-			}
-
-			if (uploadStatus !== 'uploading' && uploadStatus !== 'initiated') {
-				return c.json({
-					success: false,
-					error: `Cannot resume upload - video status is '${uploadStatus}'. Only 'uploading' or 'initiated' videos can be resumed.`,
-				}, 409);
-			}
-
 			// Get Bunny.net configuration
-			const bunnyKey = await requireSecret(c.env["bunny-stream-key"], 'bunny-stream-key');
-			const libraryIdRaw = await requireSecret(c.env.bunny_stream_library_id, 'bunny_stream_library_id');
-			const libraryId = parseInt(libraryIdRaw, 10);
+			// The library the video was created in (lib/bunny/libraries.ts)
+			const library = await bunnyLibraryForVideo(c.env as never, video as LibraryHints);
+			const bunnyKey = library.apiKey;
+			const libraryId = library.libraryId;
 
 			if (isNaN(libraryId)) {
 				return c.json({
@@ -160,35 +179,66 @@ export class UploadResumeEndpoint extends AuthenticatedRoute {
 				}, 500);
 			}
 
-			// Generate new TUS configuration for resuming upload
-			const tusConfig = await generateTUSConfig(
-				libraryId,
-				bunnyKey,
-				videoId,
-				1 // 1 hour expiration
-			);
+			// New proxy session for the same video (the proxy signs every Bunny
+			// request itself; this signature only fills the stored session).
+			const tusConfig = await generateTUSConfig(libraryId, bunnyKey, bunnyRef(video as never) ?? videoId, 1);
+			let tusSessionId: string;
+			try {
+				tusSessionId = await createTusProxySession(c.env.TUS_SESSIONS, {
+					videoId,
+					userId,
+					channelId: video.channelId,
+					tusConfig,
+					uploadRound: (video as { uploadRound?: number }).uploadRound,
+				});
+			} catch (error) {
+				logger.warn('[UploadResume] Session store unavailable', { videoId, error: error instanceof Error ? error.message : String(error) });
+				c.header('Retry-After', '5');
+				return c.json({ success: false, error: 'Session store unavailable, retry' }, 503);
+			}
 
-			// Update video metadata to reflect resume attempt
-			const updatedVideo = {
-				...video,
-				dateModified: new Date().toISOString(),
-				lastResumeAt: new Date().toISOString(),
-			};
-			await repository.putObject(videoId, updatedVideo);
+			// The earlier upload, while Bunny (or our own target, lib/media/r2-tus.ts) may still hold its bytes
+			const durable = (video as VideoType & { tusUpload?: VideoTusUpload }).tusUpload;
+			const tusUploadId = durable?.sessionId && (durable.bunnyUploadUrl || durable.target === 'r2') ? buildTusUploadId(durable.sessionId, videoId) : undefined;
 
-			// Return TUS configuration for resuming upload
+			// Record the resume attempt; best effort, never blocks the upload
+			// (conditional write on the fresh video, SCALABILITY-AUDIT AV-3)
+			const resumedAt = new Date().toISOString();
+			let stopped = false;
+			try {
+				// A re-upload of a flagged video reopens it (back to uploading,
+				// needs_reupload cleared); it is flagged again if this attempt fails.
+				const saved = await repository.updateObject(videoId, (fresh) => {
+					stopped = isStoppedUpload(fresh) || isUploadClosed(fresh);
+					if (stopped || fresh.userId !== video.userId || fresh.uploadStatus === 'ready' || fresh.uploadStatus === 'processing') return false;
+					reopenForReupload(fresh as UploadVideo);
+					Object.assign(fresh, { dateModified: resumedAt, lastResumeAt: resumedAt });
+					return true;
+				});
+				if (!saved) stopped = true;
+			} catch (error) {
+				logger.warn('[UploadResume] Could not record the resume attempt', { videoId, error: error instanceof Error ? error.message : String(error) });
+			}
+
+			// Stopped or deleted meanwhile: the session goes with it
+			if (stopped) {
+				await deleteTusProxySession(c.env.TUS_SESSIONS, userId, tusSessionId).catch(() => undefined);
+				return apiError(c, 404, 'video_not_found', { error: 'Video not found. Please initiate a new upload.' });
+			}
+
 			return c.json({
 				success: true,
 				result: {
 					videoId,
-					tusEndpoint: tusConfig.tusEndpoint,
-					tusHeaders: tusConfig.tusHeaders,
-					expiresAt: tusConfig.expiresAt,
-					chunkSize: tusConfig.chunkSize,
-					resumable: tusConfig.resumable,
+					tusSessionId,
+					...(tusUploadId ? { tusUploadId, tusUploadFileSize: durable?.fileSize } : {}),
+					expiresAt: new Date(Date.now() + TUS_PROXY_SESSION_TTL_SECONDS * 1000).toISOString(),
+					// Our own target takes bigger chunks (lib/media/r2-tus.ts); a resumed upload's earlier parts may be smaller
+					chunkSize: uploadsToBunny(video as never) ? tusConfig.chunkSize : R2_TUS_CHUNK_BYTES,
+					resumable: true,
 					videoMetadata: {
 						title: video.title,
-						uploadStatus: uploadStatus,
+						uploadStatus: uploadStatus === 'failed' ? 'uploading' : uploadStatus,
 						fileSize: video.fileSize,
 						mimeType: video.originalFormat,
 					},
@@ -196,6 +246,7 @@ export class UploadResumeEndpoint extends AuthenticatedRoute {
 			});
 
 		} catch (error) {
+			rethrowBusy(error);
 			logger.error("Upload resume error:", error);
 			return c.json({
 				success: false,

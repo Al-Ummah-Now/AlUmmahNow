@@ -8,7 +8,7 @@
 'use client';
 
 import React, { useMemo } from 'react';
-import Link from 'next/link';
+import Link from '@/components/common/AppLink';
 import { VideoOff, Calendar, Clock, Search, AlertTriangle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { EmptyStateProps, EmptyStateVariant, EmptyStateAction } from '../types';
@@ -29,7 +29,7 @@ const EMPTY_STATE_CONFIGS_AR: Record<
   'no-live': {
     icon: VideoOff,
     title: 'لا توجد بثوث مباشرة الآن',
-    message: 'تحقق مرة أخرى لاحقاً أو تصفح المحتوى المسجل',
+    message: 'تحقق مرة أخرى لاحقًا أو تصفح المحتوى المسجل',
     action: {
       label: 'تصفح التسجيلات',
       href: '/ar/videos'
@@ -44,7 +44,7 @@ const EMPTY_STATE_CONFIGS_AR: Record<
       label: 'تصفح القنوات',
       href: '/ar/channels'
     },
-    iconColor: 'text-amber-400 dark:text-amber-600'
+    iconColor: 'text-brand-ink dark:text-brand-ink'
   },
   'no-ended': {
     icon: Clock,

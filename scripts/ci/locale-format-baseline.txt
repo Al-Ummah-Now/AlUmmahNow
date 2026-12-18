@@ -1,0 +1,2 @@
+# Files not yet moved to locale-format, with their count of direct Intl/toLocale calls.
+# Counts may only shrink. Regenerate: node --experimental-strip-types scripts/ci/check-locale-format.ts --write

@@ -5,7 +5,10 @@ import { isLocaleSupported } from '@/lib/i18n/utils';
 import { getCurrentUserId } from '@/lib/channel-utils';
 import { decodeHandleSegment, loadChannelByHandle } from '@/lib/channel-loaders';
 import { ChannelPageShell } from '@/components/Channel/ChannelPageShell';
-import { buildChannelMetadata } from '@/lib/channel-metadata';
+import { ChannelDesign } from '@/components/Channel/ChannelDesign';
+import { buildChannelJsonLd, buildChannelMetadata } from '@/lib/channel-metadata';
+import { JsonLd } from '@/components/seo/JsonLd';
+import { notFoundMetadata } from '@/lib/seo/not-found-metadata';
 
 interface HandleLayoutProps {
   children: React.ReactNode;
@@ -17,7 +20,11 @@ interface HandleLayoutProps {
 
 export async function generateMetadata({ params }: Pick<HandleLayoutProps, 'params'>): Promise<Metadata> {
   const { locale, handle } = await params;
-  return buildChannelMetadata(await loadChannelByHandle(decodeHandleSegment(handle)), locale);
+  const requested = decodeHandleSegment(handle);
+  const channel = isLocaleSupported(locale) && requested ? await loadChannelByHandle(requested) : null;
+  // The layout answers 404 (or the Worker 410): the error page's title and robots
+  if (!channel) return notFoundMetadata();
+  return buildChannelMetadata(channel, locale);
 }
 
 /**
@@ -27,19 +34,23 @@ export async function generateMetadata({ params }: Pick<HandleLayoutProps, 'para
 export default async function ChannelHandleLayout({ children, params }: HandleLayoutProps) {
   const { locale, handle } = await params;
 
-  if (!isLocaleSupported(locale)) {
+  const requested = decodeHandleSegment(handle);
+  if (!isLocaleSupported(locale) || !requested) {
     notFound();
   }
 
-  const [channel, userId] = await Promise.all([loadChannelByHandle(decodeHandleSegment(handle)), getCurrentUserId()]);
+  const [channel, userId] = await Promise.all([loadChannelByHandle(requested), getCurrentUserId()]);
   if (!channel) {
-    logger.info('[ChannelHandleLayout] Unknown handle', { handle });
+    logger.debug('[ChannelHandleLayout] Unknown handle', { handle });
     notFound();
   }
 
   return (
-    <ChannelPageShell channel={channel} locale={locale} isOwner={!!userId && channel.userId === userId}>
-      {children}
-    </ChannelPageShell>
+    <ChannelDesign channel={channel}>
+      <ChannelPageShell channel={channel} locale={locale} isOwner={!!userId && channel.userId === userId}>
+        <JsonLd data={await buildChannelJsonLd(channel, locale)} />
+        {children}
+      </ChannelPageShell>
+    </ChannelDesign>
   );
 }

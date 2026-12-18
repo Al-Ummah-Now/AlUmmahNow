@@ -8,20 +8,41 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    }
+    },
+    "./subtitle-parser": {
+      "types": "./dist/subtitle-parser/index.d.ts",
+      "default": "./dist/subtitle-parser/index.js"
+    },
+    "./error-trail": {
+      "types": "./dist/error-reporting/trail.d.ts",
+      "default": "./dist/error-reporting/trail.js"
+    },
+    "./analytics-lake": {
+      "types": "./dist/analytics-lake.d.ts",
+      "default": "./dist/analytics-lake.js"
+    },
+    "./release-check": {
+      "types": "./dist/release-check.d.ts",
+      "default": "./dist/release-check.js"
+    },
+    "./request-steps": {
+      "types": "./dist/request-steps.d.ts",
+      "default": "./dist/request-steps.js"
+    },
+    "./page-blocks.css": "./src/page-blocks.css"
   },
   "scripts": {
     "build": "tsc --build",
     "dev": "tsc --build --watch",
     "clean": "rm -rf dist tsconfig.tsbuildinfo",
-    "type-check": "tsc --noEmit"
+    "type-check": "tsc --noEmit",
+    "test": "node --experimental-strip-types --no-warnings --test test/*.test.ts"
   },
   "dependencies": {
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "typescript": "5.9.3",
-    "uuid": "^13.0.0"
+    "typescript": "5.9.3"
   },
   "publishConfig": {
     "access": "restricted"

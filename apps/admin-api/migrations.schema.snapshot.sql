@@ -5,37 +5,317 @@
 --   apps/admin-api/migrations/0003_channel_verification_log.sql
 --   apps/admin-api/migrations/0004_plans_entitlements.sql
 --   apps/admin-api/migrations/0005_seed_plans.sql
+--   apps/admin-api/migrations/0006_site_settings.sql
+--   apps/admin-api/migrations/0007_ai_budget.sql
+--   apps/admin-api/migrations/0008_contact_messages.sql
+--   apps/admin-api/migrations/0009_theme_packages.sql
+--   apps/admin-api/migrations/0010_contact_mail_failures.sql
+--   apps/admin-api/migrations/0011_auth_moderation_requests.sql
+--   apps/admin-api/migrations/0012_error_groups.sql
+--   apps/admin-api/migrations/0013_admin_soft_delete.sql
+--   apps/admin-api/migrations/0014_creator_invites.sql
+--   apps/admin-api/migrations/0015_seed_analytics_entitlements.sql
+--   apps/admin-api/migrations/0016_seed_studio_limits.sql
+--   apps/admin-api/migrations/0018_user_warnings.sql
+--   apps/admin-api/migrations/0019_admin_queues.sql
+--   apps/admin-api/migrations/0020_reports_queue.sql
+--   apps/admin-api/migrations/0021_erase_lookup_indexes.sql
+--   apps/admin-api/migrations/0022_scholar_sites.sql
+--   apps/admin-api/migrations/0023_site_domain_checks.sql
+--   apps/admin-api/migrations/0024_content_reviews.sql
+--   apps/admin-api/migrations/0025_review_alert_subscribers.sql
+--   apps/admin-api/migrations/0026_erase_tombstones.sql
+--   apps/admin-api/migrations/0027_csam_cases.sql
+--   apps/admin-api/migrations/0028_newsletter.sql
+--   apps/admin-api/migrations/0029_audit_feed_indexes.sql
+--   apps/admin-api/migrations/0036_email_templates.sql
+--   apps/admin-api/migrations/0037_error_event_context.sql
+--   apps/admin-api/migrations/0038_contact_inbox_read_spam.sql
+--   apps/admin-api/migrations/0039_admin_staff.sql
+--   apps/admin-api/migrations/0040_error_event_origin.sql
+--   apps/admin-api/migrations/0041_audit_origin.sql
+--   apps/admin-api/migrations/0042_seed_profile_public.sql
+--   apps/admin-api/migrations/0043_creator_invites_tier.sql
+--   apps/admin-api/migrations/0044_creator_invites_tier_and_video.sql
+--   apps/admin-api/migrations/0045_invite_wording_link_flow.sql
+--   apps/admin-api/migrations/0046_admin_import_batches.sql
+--   apps/admin-api/migrations/0047_import_items_attach_job.sql
+--   apps/admin-api/migrations/0049_invite_typographic_quotes.sql
+--   apps/admin-api/migrations/0050_channel_verification_kind.sql
+--   apps/admin-api/migrations/0051_reports_live_chat.sql
+--   apps/admin-api/migrations/0052_reports_banned_user_idx.sql
+--   apps/admin-api/migrations/0053_reports_child_safety.sql
+--   apps/admin-api/migrations/0054_import_items_video.sql
+--   apps/admin-api/migrations/0055_csam_cases_profile_image_idx.sql
+--   apps/admin-api/migrations/0056_error_actions_child_safety_idx.sql
+--   apps/admin-api/migrations/0057_error_diagnostics.sql
+--   apps/admin-api/migrations/0058_ai_rate_minute.sql
+--   apps/admin-api/migrations/0059_error_actions_cause.sql
+--   apps/admin-api/migrations/0060_reports_db_indexes.sql
+--   apps/admin-api/migrations/0061_seed_posts_scheduled.sql
+--   apps/admin-api/migrations/0062_error_actions_version.sql
+--   apps/admin-api/migrations/0063_admin_notifications.sql
+--   apps/admin-api/migrations/0064_erasure_and_release_indexes.sql
+--   apps/admin-api/migrations/0065_retention_purge_runs.sql
+--   apps/admin-api/migrations/0066_release_notes.sql
+--   apps/admin-api/migrations/0067_release_notes_retry.sql
+--   apps/admin-api/migrations/0068_jobs_dashboard.sql
 
+CREATE TABLE admin_audit_log (id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, actor_email TEXT, action TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL, metadata TEXT, created_at TEXT NOT NULL, origin TEXT);
+CREATE TABLE admin_notification_email (user_id TEXT NOT NULL, category TEXT NOT NULL, locale TEXT NOT NULL DEFAULT 'en' CHECK (locale IN ('en', 'ar')), enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)), PRIMARY KEY (user_id, category));
+CREATE TABLE admin_notification_state (user_id TEXT NOT NULL, notification_id INTEGER NOT NULL REFERENCES admin_notifications(seq) ON DELETE CASCADE, PRIMARY KEY (user_id, notification_id));
+CREATE TABLE admin_notifications (seq INTEGER PRIMARY KEY AUTOINCREMENT, event_key TEXT NOT NULL UNIQUE, category TEXT NOT NULL CHECK (category IN ('costs', 'errors', 'contact', 'reports', 'approvals', 'tiers', 'releases')), detail TEXT, href TEXT NOT NULL, recipient TEXT, legacy_email INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+CREATE TABLE admin_staff (user_id TEXT PRIMARY KEY, role TEXT NOT NULL CHECK (role IN ('super_admin', 'admin', 'moderator')), name TEXT, email TEXT, active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)), inactive_reason TEXT, last_seen_at TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE ai_budget_daily (day TEXT NOT NULL, feature TEXT NOT NULL, reserved REAL NOT NULL DEFAULT 0, PRIMARY KEY (day, feature));
+CREATE TABLE ai_rate_minute (scope TEXT NOT NULL, minute INTEGER NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (scope, minute)) WITHOUT ROWID;
 CREATE TABLE ai_usage_daily (day TEXT NOT NULL, model TEXT NOT NULL, feature TEXT NOT NULL DEFAULT 'moderation', calls INTEGER NOT NULL DEFAULT 0, input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, neurons REAL NOT NULL DEFAULT 0, usd REAL NOT NULL DEFAULT 0, PRIMARY KEY (day, model, feature));
-CREATE TABLE channel_verification_log (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, verified INTEGER NOT NULL, note TEXT, actor_id TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE auth_moderation_requests (id TEXT PRIMARY KEY, auth_request_id TEXT UNIQUE, subject_user_id TEXT NOT NULL, action TEXT NOT NULL, reason_category TEXT NOT NULL, reason TEXT NOT NULL, evidence TEXT NOT NULL DEFAULT '[]', requested_by_id TEXT NOT NULL, requested_by_name TEXT NOT NULL, idempotency_key TEXT NOT NULL UNIQUE, delivery_status TEXT NOT NULL, delivery_attempts INTEGER NOT NULL DEFAULT 0, delivery_error TEXT, status TEXT, decision_note TEXT, history TEXT NOT NULL DEFAULT '[]', pending_info TEXT, sync_error TEXT, sync_requested_at TEXT, synced_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE channel_verification_log (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, verified INTEGER NOT NULL, note TEXT, actor_id TEXT NOT NULL, created_at TEXT NOT NULL, kind TEXT);
+CREATE TABLE child_safety_alerts (entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, created_at TEXT NOT NULL, alerted_at TEXT, flag_key TEXT, own_flag INTEGER NOT NULL DEFAULT 0, evidence TEXT, evidence_attempts INTEGER NOT NULL DEFAULT 0, closed_at TEXT, PRIMARY KEY (entity_type, entity_id)) WITHOUT ROWID;
+CREATE TABLE "contact_messages" (id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'in_progress', 'replied', 'closed', 'spam')), topic TEXT NOT NULL CHECK (topic IN ('general', 'account', 'problem', 'content', 'partnership')), name TEXT NOT NULL, email TEXT NOT NULL, message TEXT NOT NULL, user_id TEXT, locale TEXT NOT NULL DEFAULT 'en' CHECK (locale IN ('en', 'ar')), page_url TEXT, user_agent TEXT, ip_hash TEXT NOT NULL, assignee_id TEXT, assignee_email TEXT, notify_status TEXT, ack_status TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, send_failed_at TEXT, delivery_error TEXT, deleted_at TEXT, deleted_by TEXT, delete_reason TEXT, purge_requested_at TEXT, purge_requested_by TEXT, handled_by_id TEXT, handled_by_email TEXT, handled_at TEXT, read_at TEXT, bot_verdict TEXT, spam_reason TEXT);
+CREATE TABLE "contact_notes" (id TEXT PRIMARY KEY, message_id TEXT NOT NULL REFERENCES "contact_messages"(id) ON DELETE CASCADE, kind TEXT NOT NULL CHECK (kind IN ('note', 'reply')), body TEXT NOT NULL, author_id TEXT NOT NULL, author_email TEXT, email_to TEXT, email_subject TEXT, email_status TEXT, email_id TEXT, created_at TEXT NOT NULL, email_error TEXT);
+CREATE TABLE content_review_findings (id TEXT PRIMARY KEY, review_id TEXT NOT NULL, source TEXT NOT NULL, category TEXT NOT NULL, score REAL NOT NULL, at_ms INTEGER, end_ms INTEGER, media_key TEXT, text TEXT, quran_ref TEXT, model TEXT NOT NULL, rationale TEXT, created_at TEXT NOT NULL);
+CREATE TABLE content_reviews (id TEXT PRIMARY KEY, subject_type TEXT NOT NULL, subject_id TEXT NOT NULL, channel_id TEXT, owner_id TEXT, status TEXT NOT NULL, mode TEXT NOT NULL, timing TEXT NOT NULL DEFAULT 'pre', trigger TEXT, route TEXT, risk REAL, nsfw INTEGER NOT NULL DEFAULT 0, escalate INTEGER NOT NULL DEFAULT 0, hold_cause TEXT, top_category TEXT, findings_count INTEGER NOT NULL DEFAULT 0, partial INTEGER NOT NULL DEFAULT 0, models TEXT, prompt_version TEXT, cost_usd REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL, checked_at TEXT, sla_due_at TEXT, assigned_to TEXT, decided_at TEXT, decided_by TEXT, decision TEXT, reason_code TEXT, note TEXT, undo_until TEXT, appeal_of TEXT, appeal_message TEXT, media_purge_after TEXT, updated_at TEXT NOT NULL);
+CREATE TABLE creator_invites (id TEXT PRIMARY KEY, user_id TEXT NOT NULL UNIQUE, email TEXT NOT NULL, name TEXT, locale TEXT NOT NULL DEFAULT 'en', note TEXT, role TEXT NOT NULL DEFAULT 'creator', tier_id TEXT, auth_roles TEXT NOT NULL DEFAULT '[]', channels TEXT NOT NULL DEFAULT '[]', expires_in_days INTEGER NOT NULL DEFAULT 14, continue_url TEXT, delivery_status TEXT NOT NULL, delivery_attempts INTEGER NOT NULL DEFAULT 0, delivery_error TEXT, email_sent INTEGER NOT NULL DEFAULT 0, status TEXT, expires_at TEXT, accepted_at TEXT, last_sent_at TEXT, send_count INTEGER NOT NULL DEFAULT 0, pending_op TEXT, op_error TEXT, sync_requested_at TEXT, synced_at TEXT, created_by TEXT NOT NULL, created_by_email TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT, deleted_by TEXT, deleted_reason TEXT, purge_requested_at TEXT, video_en_id TEXT, video_ar_id TEXT);
+CREATE TABLE csam_access_log (id TEXT PRIMARY KEY, case_id TEXT, actor_id TEXT NOT NULL, action TEXT NOT NULL, detail TEXT, created_at TEXT NOT NULL);
+CREATE TABLE csam_cases (id TEXT PRIMARY KEY, matched_url TEXT NOT NULL, url_key TEXT NOT NULL, source TEXT NOT NULL CHECK (source IN ('paste', 'webhook')), status TEXT NOT NULL CHECK (status IN ('unmapped', 'containing', 'contained', 'containment_failed', 'reported', 'closed')), item_kind TEXT, resolution TEXT, uploader_id TEXT, job_id TEXT, freeze TEXT, facts TEXT, detected_at TEXT NOT NULL, created_by TEXT NOT NULL, report_id TEXT, reported_at TEXT, reported_by TEXT, legal_hold INTEGER NOT NULL DEFAULT 0, legal_hold_reason TEXT, evidence_deleted_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, item_type TEXT, item_id TEXT);
+CREATE TABLE csam_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE email_template_versions (key TEXT NOT NULL, version INTEGER NOT NULL, content TEXT NOT NULL, action TEXT NOT NULL, source_version INTEGER, created_at TEXT NOT NULL, created_by TEXT NOT NULL, PRIMARY KEY (key, version));
+CREATE TABLE email_templates (key TEXT PRIMARY KEY, version INTEGER NOT NULL, content TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT NOT NULL);
 CREATE TABLE entitlement_overrides (id TEXT PRIMARY KEY, subject_type TEXT NOT NULL CHECK (subject_type IN ('channel', 'organisation', 'user')), subject_id TEXT NOT NULL, key TEXT NOT NULL, value_json TEXT NOT NULL, expires_at TEXT, reason TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE (subject_type, subject_id, key));
+CREATE TABLE erased_users (user_key TEXT PRIMARY KEY, erased_at INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE error_action_versions (environment TEXT NOT NULL, item_key TEXT NOT NULL, version TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (environment, item_key)) WITHOUT ROWID;
+CREATE TABLE error_actions (id TEXT PRIMARY KEY, group_id TEXT NOT NULL REFERENCES error_groups(id) ON DELETE CASCADE, environment TEXT NOT NULL, item_key TEXT NOT NULL, app TEXT NOT NULL, source TEXT NOT NULL, title TEXT NOT NULL, detail TEXT, item_type TEXT, item_id TEXT, item_url TEXT, retry_json TEXT, retry_label TEXT, status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'retrying', 'resolved', 'dismissed')), occurrences INTEGER NOT NULL DEFAULT 1, attempts INTEGER NOT NULL DEFAULT 0, last_attempt_at TEXT, last_attempt_result TEXT, last_attempt_by TEXT, last_ref TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, resolved_at TEXT, cause_key TEXT, retry_run TEXT, version TEXT, UNIQUE (environment, item_key));
+CREATE TABLE error_diagnostics (ref TEXT PRIMARY KEY, app TEXT NOT NULL, environment TEXT NOT NULL, r2_key TEXT NOT NULL, content_encoding TEXT NOT NULL DEFAULT 'gzip', size_bytes INTEGER NOT NULL, stored_bytes INTEGER NOT NULL, entry_count INTEGER NOT NULL DEFAULT 0, release TEXT, user_id TEXT, child_safety INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+CREATE TABLE error_events (id TEXT PRIMARY KEY, group_id TEXT NOT NULL REFERENCES error_groups(id) ON DELETE CASCADE, ref TEXT NOT NULL, kind TEXT NOT NULL, occurred_at TEXT NOT NULL, received_at TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 1, release TEXT, worker_version TEXT, environment TEXT, route TEXT, method TEXT, status INTEGER, locale TEXT, theme TEXT, browser TEXT, os TEXT, user_id TEXT, request_id TEXT, name TEXT, message TEXT NOT NULL, stack TEXT, symbolicated_stack TEXT, shown INTEGER NOT NULL DEFAULT 0, extra_json TEXT, context_json TEXT, origin_surface TEXT, origin_source TEXT);
+CREATE TABLE error_group_activity (id TEXT PRIMARY KEY, group_id TEXT NOT NULL REFERENCES error_groups(id) ON DELETE CASCADE, kind TEXT NOT NULL CHECK (kind IN ('created', 'status', 'assign', 'note', 'reopened', 'alert', 'retry', 'item')), from_status TEXT, to_status TEXT, body TEXT, actor_id TEXT, actor_email TEXT, created_at TEXT NOT NULL);
+CREATE TABLE error_group_releases (group_id TEXT NOT NULL, release TEXT NOT NULL, occurrences INTEGER NOT NULL DEFAULT 0, first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, PRIMARY KEY (group_id, release));
+CREATE TABLE error_group_users (group_id TEXT NOT NULL, user_key TEXT NOT NULL, PRIMARY KEY (group_id, user_key));
+CREATE TABLE error_groups (id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, environment TEXT NOT NULL, app TEXT NOT NULL, kind TEXT NOT NULL, name TEXT, message TEXT NOT NULL, culprit TEXT, route TEXT, status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'acknowledged', 'resolved', 'ignored')), occurrences INTEGER NOT NULL DEFAULT 0, users INTEGER NOT NULL DEFAULT 0, samples INTEGER NOT NULL DEFAULT 0, first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, first_release TEXT, last_release TEXT, resolved_at TEXT, resolved_release TEXT, regressed_at TEXT, assignee_id TEXT, assignee_email TEXT, last_alert_at TEXT, test INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, handled_by_id TEXT, handled_by_email TEXT, handled_at TEXT, UNIQUE (environment, fingerprint));
+CREATE TABLE error_hourly (group_id TEXT NOT NULL, hour TEXT NOT NULL, occurrences INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (group_id, hour));
+CREATE TABLE error_rate (bucket TEXT PRIMARY KEY, count INTEGER NOT NULL DEFAULT 0, expires_at TEXT NOT NULL);
+CREATE TABLE error_refs (ref TEXT PRIMARY KEY, group_id TEXT NOT NULL, event_id TEXT, created_at TEXT NOT NULL, user_id TEXT);
+CREATE TABLE error_releases (environment TEXT NOT NULL, app TEXT NOT NULL, release TEXT NOT NULL, first_seen TEXT NOT NULL, PRIMARY KEY (environment, app, release));
+CREATE TABLE guest_report_limits (k TEXT PRIMARY KEY, n INTEGER NOT NULL, expires_at INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE import_batches (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, name TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE import_items (id TEXT PRIMARY KEY, batch_id TEXT NOT NULL, channel_id TEXT NOT NULL, sha256 TEXT NOT NULL, file_name TEXT NOT NULL, file_size INTEGER NOT NULL, video_id TEXT, state TEXT NOT NULL DEFAULT 'initiated', error TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, attach_job_id TEXT);
+CREATE TABLE job_attempt (job_id TEXT NOT NULL, seq INTEGER NOT NULL, generation INTEGER NOT NULL, attempt INTEGER NOT NULL, state TEXT NOT NULL, reason TEXT, started_ms INTEGER, finished_ms INTEGER, PRIMARY KEY (job_id, seq)) WITHOUT ROWID;
+CREATE TABLE job_bulk (id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, actor_email TEXT, roles TEXT NOT NULL, pipeline TEXT NOT NULL, channel_id TEXT, from_ms INTEGER, cutoff_ms INTEGER NOT NULL, total INTEGER NOT NULL, state TEXT NOT NULL CHECK (state IN ('preview', 'queued', 'running', 'done', 'failed')), cursor TEXT, created_ms INTEGER NOT NULL, updated_ms INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE job_command (id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, actor_email TEXT, idem_key TEXT NOT NULL, job_id TEXT NOT NULL, action TEXT NOT NULL CHECK (action IN ('retry', 'cancel')), generation INTEGER NOT NULL, roles TEXT NOT NULL, bulk_id TEXT, state TEXT NOT NULL CHECK (state IN ('queued', 'running', 'done', 'rejected', 'failed')), attempts INTEGER NOT NULL DEFAULT 0, reason TEXT, created_ms INTEGER NOT NULL, updated_ms INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE job_event (job_id TEXT NOT NULL, seq INTEGER NOT NULL, at_ms INTEGER NOT NULL, eid TEXT NOT NULL, code TEXT NOT NULL, phase TEXT, reason TEXT, progress INTEGER, PRIMARY KEY (job_id, seq, at_ms, eid)) WITHOUT ROWID;
+CREATE TABLE job_gauge (scope TEXT NOT NULL, pipeline TEXT NOT NULL, state TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (scope, pipeline, state)) WITHOUT ROWID;
+CREATE TABLE job_head (id TEXT PRIMARY KEY, scope TEXT NOT NULL CHECK (scope IN ('admin', 'super')), src TEXT NOT NULL, pipeline TEXT NOT NULL, kind TEXT NOT NULL, item_kind TEXT, item_id TEXT, channel_id TEXT, state TEXT NOT NULL, phase TEXT, reason TEXT, generation INTEGER NOT NULL, attempt INTEGER NOT NULL, max_attempts INTEGER, attempt_seq INTEGER NOT NULL, revision INTEGER NOT NULL, run TEXT, progress INTEGER, created_ms INTEGER NOT NULL, updated_ms INTEGER NOT NULL, queued_ms INTEGER, started_ms INTEGER, finished_ms INTEGER, next_run_ms INTEGER, run_cost INTEGER NOT NULL DEFAULT 0, spend INTEGER NOT NULL DEFAULT 0, counted_gen INTEGER NOT NULL DEFAULT 0, ref TEXT, ord_at INTEGER NOT NULL, ord_seq INTEGER NOT NULL, last_eid TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE job_hour (scope TEXT NOT NULL, hour INTEGER NOT NULL, pipeline TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (scope, hour, pipeline)) WITHOUT ROWID;
+CREATE TABLE job_outbox (seq INTEGER PRIMARY KEY, src TEXT NOT NULL, id TEXT NOT NULL, op TEXT NOT NULL CHECK (op IN ('u', 'd')), snap TEXT, at INTEGER NOT NULL);
+CREATE TABLE job_quarantine (id TEXT PRIMARY KEY, message TEXT NOT NULL, at_ms INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE job_source (name TEXT PRIMARY KEY, read_ms INTEGER NOT NULL, error TEXT) WITHOUT ROWID;
+CREATE TABLE job_spend (scope TEXT NOT NULL, quarter INTEGER NOT NULL, pipeline TEXT NOT NULL, micros INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (scope, quarter, pipeline)) WITHOUT ROWID;
 CREATE TABLE moderation_actions (id TEXT PRIMARY KEY, signal_id TEXT, subject_type TEXT, subject_id TEXT, action TEXT NOT NULL, actor_type TEXT NOT NULL, actor_id TEXT, model TEXT, prompt_version TEXT, category TEXT, score REAL, reason TEXT, details_json TEXT, created_at TEXT NOT NULL);
 CREATE TABLE moderation_appeals (id TEXT PRIMARY KEY, action_id TEXT, signal_id TEXT, subject_type TEXT NOT NULL, subject_id TEXT NOT NULL, user_id TEXT NOT NULL, message TEXT, status TEXT NOT NULL DEFAULT 'open', reviewer_id TEXT, resolved_at TEXT, created_at TEXT NOT NULL);
 CREATE TABLE moderation_config (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT, updated_at TEXT NOT NULL);
-CREATE TABLE moderation_signals (id TEXT PRIMARY KEY, subject_type TEXT NOT NULL, subject_id TEXT NOT NULL, parent_id TEXT, surface TEXT NOT NULL, author_id TEXT, channel_id TEXT, language TEXT, categories_json TEXT NOT NULL DEFAULT '{}', top_category TEXT, top_score REAL, models TEXT, prompt_version TEXT, decision TEXT NOT NULL, skip_reason TEXT, priority INTEGER NOT NULL DEFAULT 0, review_status TEXT NOT NULL DEFAULT 'n/a', reviewer_id TEXT, reviewer_decision TEXT, reviewed_at TEXT, translation TEXT, translation_expires_at TEXT, created_at TEXT NOT NULL);
+CREATE TABLE moderation_signals (id TEXT PRIMARY KEY, subject_type TEXT NOT NULL, subject_id TEXT NOT NULL, parent_id TEXT, surface TEXT NOT NULL, author_id TEXT, channel_id TEXT, language TEXT, categories_json TEXT NOT NULL DEFAULT '{}', top_category TEXT, top_score REAL, models TEXT, prompt_version TEXT, decision TEXT NOT NULL, skip_reason TEXT, priority INTEGER NOT NULL DEFAULT 0, review_status TEXT NOT NULL DEFAULT 'n/a', reviewer_id TEXT, reviewer_decision TEXT, reviewed_at TEXT, translation TEXT, translation_expires_at TEXT, created_at TEXT NOT NULL, handled_action TEXT, handled_by_id TEXT, handled_by_email TEXT, handled_at TEXT);
+CREATE TABLE newsletter_deliveries (issue_id TEXT NOT NULL, subscriber_id TEXT NOT NULL, status TEXT NOT NULL, provider_id TEXT, error TEXT, updated_at TEXT NOT NULL, PRIMARY KEY (issue_id, subscriber_id));
+CREATE TABLE newsletter_issues (id TEXT PRIMARY KEY, subject_en TEXT NOT NULL DEFAULT '', subject_ar TEXT NOT NULL DEFAULT '', body_en TEXT NOT NULL DEFAULT '', body_ar TEXT NOT NULL DEFAULT '', status TEXT NOT NULL CHECK (status IN ('draft', 'sending', 'sent')), created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, sent_by TEXT, send_started_at TEXT, fanned_out_at TEXT, finished_at TEXT);
+CREATE TABLE newsletter_subscribers (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, locale TEXT NOT NULL CHECK (locale IN ('en', 'ar')), status TEXT NOT NULL CHECK (status IN ('pending', 'confirmed', 'unsubscribed')), confirm_token_hash TEXT, confirm_expires_at TEXT, confirm_sent_at TEXT, confirm_status TEXT, confirm_error TEXT, unsubscribe_token TEXT NOT NULL UNIQUE, ip_hash TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, confirmed_at TEXT, unsubscribed_at TEXT);
 CREATE TABLE plan_audit_log (id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, action TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, before_json TEXT, after_json TEXT, reason TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')));
 CREATE TABLE plan_entitlements (plan_id TEXT NOT NULL REFERENCES plans(id), plan_version INTEGER NOT NULL, key TEXT NOT NULL, value_json TEXT NOT NULL, PRIMARY KEY (plan_id, plan_version, key));
 CREATE TABLE plans (id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, name_en TEXT NOT NULL, name_ar TEXT NOT NULL, description_en TEXT, description_ar TEXT, audience TEXT NOT NULL CHECK (audience IN ('creator', 'organisation', 'viewer', 'everyone')), status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'archived')), is_public INTEGER NOT NULL DEFAULT 0, is_default INTEGER NOT NULL DEFAULT 0, sort_order INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 1, created_by TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')));
-CREATE TABLE reports (id TEXT PRIMARY KEY, entity_type TEXT NOT NULL CHECK (entity_type IN ('video', 'comment', 'channel', 'livestream', 'playlist', 'post')), entity_id TEXT NOT NULL, reporter_id TEXT NOT NULL, reason TEXT NOT NULL CHECK (reason IN ('inappropriate', 'spam', 'harassment', 'copyright', 'misinformation', 'other')), description TEXT, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'reviewing', 'resolved', 'dismissed')), moderator_id TEXT, action TEXT CHECK (action IN ('warning', 'removed', 'banned', 'dismissed')), moderator_notes TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT, resolved_at TEXT);
+CREATE TABLE release_notes (repo TEXT NOT NULL, tag TEXT NOT NULL, product TEXT NOT NULL, published_at TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('live', 'rolled-back', 'superseded')), payload TEXT NOT NULL, editorial TEXT, PRIMARY KEY (repo, tag, product));
+CREATE TABLE release_notes_backfill (repo TEXT PRIMARY KEY, page INTEGER NOT NULL, after_tag TEXT);
+CREATE TABLE release_notes_job_log (seq INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NOT NULL REFERENCES release_notes_jobs(id) ON DELETE CASCADE, state TEXT NOT NULL, attempt INTEGER NOT NULL, reason TEXT, created_at TEXT NOT NULL);
+CREATE TABLE release_notes_jobs (id TEXT PRIMARY KEY, repo TEXT, tag TEXT, revision TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('queued', 'running', 'retrying', 'succeeded', 'failed')), attempt INTEGER NOT NULL DEFAULT 0, reason TEXT, source TEXT, updated_at TEXT NOT NULL, retry_at TEXT);
+CREATE TABLE "reports" (id TEXT PRIMARY KEY, entity_type TEXT NOT NULL CHECK (entity_type IN ('video', 'comment', 'channel', 'livestream', 'playlist', 'post', 'live_chat')), entity_id TEXT NOT NULL, reporter_id TEXT NOT NULL, reason TEXT NOT NULL CHECK (reason IN ('child_safety', 'inappropriate', 'spam', 'harassment', 'copyright', 'misinformation', 'other')), description TEXT, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'reviewing', 'resolved', 'dismissed')), moderator_id TEXT, action TEXT CHECK (action IN ('warning', 'removed', 'banned', 'deleted', 'dismissed')), moderator_notes TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT, resolved_at TEXT, entity_title TEXT, entity_parent_id TEXT, channel_id TEXT, channel_name TEXT, owner_id TEXT, owner_name TEXT, reporter_name TEXT, moderator_name TEXT, meta_synced_at TEXT, banned_user_id TEXT);
+CREATE TABLE retention_purge_runs (id TEXT PRIMARY KEY, purge TEXT NOT NULL, trigger TEXT NOT NULL, status TEXT NOT NULL, steps_done INTEGER NOT NULL DEFAULT 0, steps_total INTEGER NOT NULL, step TEXT, steps TEXT NOT NULL DEFAULT '{}', error TEXT, actor_id TEXT, created_at TEXT NOT NULL, started_at TEXT, updated_at TEXT NOT NULL, finished_at TEXT);
+CREATE TABLE review_alert_subscribers (user_id TEXT PRIMARY KEY, senior INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE site_domain_checks (host TEXT PRIMARY KEY, channel_id TEXT NOT NULL, cf_id TEXT, added_at TEXT NOT NULL, next_check_at INTEGER NOT NULL);
+CREATE TABLE site_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE site_settings_log (id TEXT PRIMARY KEY, key TEXT NOT NULL, old_value TEXT, new_value TEXT NOT NULL, actor_id TEXT NOT NULL, created_at TEXT NOT NULL, origin TEXT);
 CREATE TABLE subscriptions (id TEXT PRIMARY KEY, subject_type TEXT NOT NULL CHECK (subject_type IN ('channel', 'organisation', 'user')), subject_id TEXT NOT NULL, plan_id TEXT NOT NULL REFERENCES plans(id), plan_version INTEGER NOT NULL, status TEXT NOT NULL CHECK (status IN ('trialing', 'active', 'past_due', 'canceled', 'expired')), current_period_start TEXT, current_period_end TEXT, provider TEXT NOT NULL DEFAULT 'manual', provider_subscription_ref TEXT, assigned_by TEXT NOT NULL, reason TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE TABLE theme_package_versions (theme_id TEXT NOT NULL, version TEXT NOT NULL, size_bytes INTEGER NOT NULL, published_by TEXT NOT NULL, published_at TEXT NOT NULL, PRIMARY KEY (theme_id, version));
+CREATE TABLE theme_packages (id TEXT PRIMARY KEY, name_en TEXT NOT NULL, name_ar TEXT NOT NULL, based_on TEXT, latest_version TEXT, draft_updated_by TEXT NOT NULL, draft_updated_at TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL, deleted_at TEXT, deleted_by TEXT, delete_reason TEXT, purge_requested_at TEXT, purge_requested_by TEXT, purge_started_at TEXT);
 CREATE TABLE usage_counters (subject_type TEXT NOT NULL, subject_id TEXT NOT NULL, key TEXT NOT NULL, period TEXT NOT NULL, value INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (subject_type, subject_id, key, period));
+CREATE TABLE user_warnings (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, reason_code TEXT NOT NULL, note TEXT, report_id TEXT, entity_kind TEXT, entity_id TEXT, issued_by TEXT NOT NULL, issued_by_name TEXT NOT NULL, created_at TEXT NOT NULL, locale TEXT NOT NULL DEFAULT 'en' CHECK (locale IN ('en', 'ar')), in_app_sent INTEGER NOT NULL DEFAULT 0, email_status TEXT, email_error TEXT, email_updated_at TEXT);
+CREATE INDEX idx_admin_audit_actor ON admin_audit_log (actor_id, created_at);
+CREATE INDEX idx_admin_audit_created ON admin_audit_log(created_at);
+CREATE INDEX idx_admin_audit_target ON admin_audit_log(target_type, target_id, created_at);
+CREATE INDEX idx_admin_notification_state_id ON admin_notification_state(notification_id);
+CREATE INDEX idx_admin_notifications_created ON admin_notifications(created_at);
+CREATE INDEX idx_admin_staff_active_email ON admin_staff (active, email);
+CREATE INDEX idx_admin_staff_active_role_name ON admin_staff (active, role, name);
+CREATE INDEX idx_auth_modreq_delivery ON auth_moderation_requests(delivery_status, created_at);
+CREATE INDEX idx_auth_modreq_status ON auth_moderation_requests(status, created_at);
+CREATE INDEX idx_auth_modreq_subject ON auth_moderation_requests(subject_user_id, created_at);
 CREATE INDEX idx_channel_verification_log_channel ON channel_verification_log (channel_id, created_at);
+CREATE INDEX idx_child_safety_alerts_alerted ON child_safety_alerts(alerted_at);
+CREATE INDEX idx_child_safety_alerts_closed ON child_safety_alerts(closed_at) WHERE closed_at IS NOT NULL;
+CREATE INDEX idx_child_safety_alerts_evidence ON child_safety_alerts(evidence_attempts, created_at) WHERE evidence IS NULL;
+CREATE INDEX idx_child_safety_alerts_flag ON child_safety_alerts(flag_key);
+CREATE INDEX idx_child_safety_alerts_pending ON child_safety_alerts(created_at) WHERE alerted_at IS NULL;
+CREATE INDEX idx_contact_messages_created ON contact_messages (created_at DESC);
+CREATE INDEX idx_contact_messages_deleted ON contact_messages (deleted_at) WHERE deleted_at IS NOT NULL;
+CREATE INDEX idx_contact_messages_handled ON contact_messages (handled_at DESC) WHERE handled_at IS NOT NULL;
+CREATE INDEX idx_contact_messages_ip ON contact_messages (ip_hash, created_at);
+CREATE INDEX idx_contact_messages_send_failed ON contact_messages (send_failed_at) WHERE send_failed_at IS NOT NULL;
+CREATE INDEX idx_contact_messages_status ON contact_messages (status, created_at DESC);
+CREATE INDEX idx_contact_messages_unread ON contact_messages (created_at DESC) WHERE read_at IS NULL AND deleted_at IS NULL AND status <> 'spam';
+CREATE INDEX idx_contact_messages_user ON contact_messages (user_id, created_at);
+CREATE INDEX idx_contact_notes_message ON contact_notes (message_id, created_at);
+CREATE INDEX idx_content_review_findings_review ON content_review_findings(review_id, score DESC);
+CREATE INDEX idx_content_reviews_created ON content_reviews(created_at);
+CREATE INDEX idx_content_reviews_decided ON content_reviews(decided_at DESC);
+CREATE INDEX idx_content_reviews_owner ON content_reviews(owner_id, created_at DESC);
+CREATE INDEX idx_content_reviews_purge ON content_reviews(media_purge_after);
+CREATE INDEX idx_content_reviews_queue ON content_reviews(status, escalate DESC, sla_due_at);
+CREATE INDEX idx_content_reviews_subject ON content_reviews(subject_type, subject_id, created_at DESC);
+CREATE INDEX idx_creator_invites_created ON creator_invites(created_at);
+CREATE INDEX idx_creator_invites_deleted ON creator_invites (deleted_at) WHERE deleted_at IS NOT NULL;
+CREATE INDEX idx_creator_invites_email ON creator_invites(email);
+CREATE INDEX idx_creator_invites_open_sync ON creator_invites (synced_at, created_at) WHERE delivery_status = 'sent' AND deleted_at IS NULL AND accepted_at IS NULL;
+CREATE INDEX idx_creator_invites_status ON creator_invites(status, created_at);
+CREATE INDEX idx_creator_invites_tier ON creator_invites (tier_id, status);
+CREATE INDEX csam_access_log_case ON csam_access_log (case_id, created_at);
+CREATE UNIQUE INDEX csam_cases_open_url ON csam_cases (url_key) WHERE status != 'closed';
+CREATE INDEX csam_cases_retention ON csam_cases (reported_at) WHERE evidence_deleted_at IS NULL AND legal_hold = 0;
+CREATE INDEX csam_cases_status ON csam_cases (status, created_at);
+CREATE INDEX idx_csam_cases_item ON csam_cases(item_type, item_id) WHERE item_id IS NOT NULL;
+CREATE INDEX idx_csam_cases_profile_image ON csam_cases(uploader_id) WHERE item_kind = 'profile_image';
+CREATE INDEX idx_entitlement_overrides_key ON entitlement_overrides(key, subject_type, created_at);
+CREATE INDEX idx_erased_users_erased_at ON erased_users (erased_at);
+CREATE INDEX idx_error_action_versions_updated ON error_action_versions (updated_at);
+CREATE INDEX idx_error_actions_app_key ON error_actions (app, item_key);
+CREATE INDEX idx_error_actions_cause_null ON error_actions (status) WHERE cause_key IS NULL;
+CREATE INDEX idx_error_actions_child_safety ON error_actions (group_id) WHERE item_key GLOB 'child-safety-*' OR item_key GLOB 'csam[-:]*';
+CREATE INDEX idx_error_actions_group ON error_actions (group_id, status, updated_at DESC);
+CREATE INDEX idx_error_actions_open_cause ON error_actions (status, group_id, cause_key, updated_at);
+CREATE INDEX idx_error_actions_retry_run ON error_actions (retry_run, status);
+CREATE INDEX idx_error_actions_status ON error_actions (status, updated_at DESC);
+CREATE INDEX idx_error_actions_status_key ON error_actions (status, item_key, updated_at DESC);
+CREATE INDEX idx_error_diagnostics_created ON error_diagnostics (created_at);
+CREATE INDEX idx_error_diagnostics_user ON error_diagnostics (user_id) WHERE user_id IS NOT NULL;
+CREATE INDEX idx_error_events_group ON error_events (group_id, occurred_at DESC);
+CREATE INDEX idx_error_events_origin ON error_events (origin_surface, received_at);
+CREATE INDEX idx_error_events_received ON error_events (received_at);
+CREATE INDEX idx_error_events_request ON error_events (request_id);
+CREATE INDEX idx_error_events_user ON error_events (user_id);
+CREATE INDEX idx_error_group_activity_group ON error_group_activity (group_id, created_at);
+CREATE INDEX idx_error_group_users_user ON error_group_users (user_key);
+CREATE INDEX idx_error_groups_app ON error_groups (app, last_seen DESC);
+CREATE INDEX idx_error_groups_first_seen ON error_groups (first_seen);
+CREATE INDEX idx_error_groups_handled ON error_groups (handled_at DESC) WHERE handled_at IS NOT NULL;
+CREATE INDEX idx_error_groups_last_seen ON error_groups (last_seen DESC);
+CREATE INDEX idx_error_groups_status ON error_groups (status, last_seen DESC);
+CREATE INDEX idx_error_hourly_hour ON error_hourly (hour);
+CREATE INDEX idx_error_rate_expires ON error_rate (expires_at);
+CREATE INDEX idx_error_refs_created ON error_refs (created_at);
+CREATE INDEX idx_error_refs_group ON error_refs (group_id);
+CREATE INDEX idx_error_refs_user ON error_refs (user_id) WHERE user_id IS NOT NULL;
+CREATE INDEX idx_error_releases_first_seen ON error_releases (environment, app, first_seen);
+CREATE INDEX idx_guest_report_limits_expires ON guest_report_limits(expires_at);
+CREATE INDEX idx_import_batches_channel ON import_batches (channel_id, created_at);
+CREATE INDEX idx_import_batches_created ON import_batches (created_at);
+CREATE INDEX idx_import_items_batch ON import_items (batch_id, created_at);
+CREATE UNIQUE INDEX idx_import_items_file ON import_items (channel_id, sha256);
+CREATE INDEX idx_import_items_video ON import_items (video_id) WHERE video_id IS NOT NULL;
+CREATE INDEX idx_job_bulk_actor ON job_bulk (actor_id);
+CREATE INDEX idx_job_bulk_age ON job_bulk (created_ms);
+CREATE INDEX idx_job_command_age ON job_command (created_ms);
+CREATE INDEX idx_job_command_bulk ON job_command (bulk_id, state) WHERE bulk_id IS NOT NULL;
+CREATE INDEX idx_job_command_due ON job_command (updated_ms) WHERE state IN ('queued', 'running');
+CREATE INDEX idx_job_command_job ON job_command (job_id, created_ms DESC);
+CREATE UNIQUE INDEX idx_job_command_key ON job_command (actor_id, idem_key);
+CREATE INDEX idx_job_head_channel ON job_head (channel_id, updated_ms DESC, id DESC) WHERE channel_id IS NOT NULL;
+CREATE INDEX idx_job_head_feed ON job_head (scope, updated_ms DESC, id DESC);
+CREATE INDEX idx_job_head_finished ON job_head (finished_ms) WHERE finished_ms IS NOT NULL;
+CREATE INDEX idx_job_head_item ON job_head (item_id, item_kind) WHERE item_id IS NOT NULL;
+CREATE INDEX idx_job_head_pipeline ON job_head (scope, pipeline, updated_ms DESC, id DESC);
+CREATE INDEX idx_job_head_queued ON job_head (scope, pipeline, queued_ms) WHERE queued_ms IS NOT NULL;
+CREATE INDEX idx_job_head_state ON job_head (scope, pipeline, state, updated_ms DESC, id DESC);
 CREATE INDEX idx_modact_created ON moderation_actions(created_at DESC);
 CREATE INDEX idx_modact_signal ON moderation_actions(signal_id);
 CREATE INDEX idx_modact_subject ON moderation_actions(subject_type, subject_id);
 CREATE INDEX idx_modappeal_status ON moderation_appeals(status, created_at DESC);
 CREATE INDEX idx_modappeal_user ON moderation_appeals(user_id);
 CREATE INDEX idx_modsig_author ON moderation_signals(author_id);
+CREATE INDEX idx_modsig_channel ON moderation_signals (channel_id);
 CREATE INDEX idx_modsig_created ON moderation_signals(created_at);
 CREATE INDEX idx_modsig_decision ON moderation_signals(decision, created_at DESC);
+CREATE INDEX idx_modsig_handled ON moderation_signals (handled_at DESC) WHERE handled_at IS NOT NULL;
+CREATE INDEX idx_modsig_handled_by ON moderation_signals (handled_by_id, handled_at DESC) WHERE handled_at IS NOT NULL;
+CREATE INDEX idx_modsig_queue_action ON moderation_signals (created_at) WHERE review_status = 'pending' AND handled_at IS NULL;
 CREATE INDEX idx_modsig_review ON moderation_signals(review_status, priority DESC, created_at DESC);
 CREATE INDEX idx_modsig_subject ON moderation_signals(subject_type, subject_id);
+CREATE INDEX idx_newsletter_deliveries_status ON newsletter_deliveries (issue_id, status);
+CREATE INDEX idx_newsletter_deliveries_subscriber ON newsletter_deliveries (subscriber_id);
+CREATE INDEX idx_newsletter_issues_created ON newsletter_issues (created_at);
+CREATE INDEX idx_newsletter_subscribers_confirm ON newsletter_subscribers (confirm_token_hash);
+CREATE INDEX idx_newsletter_subscribers_ip ON newsletter_subscribers (ip_hash, updated_at);
+CREATE INDEX idx_newsletter_subscribers_status ON newsletter_subscribers (status, id);
 CREATE INDEX idx_plan_audit_entity ON plan_audit_log(entity_type, entity_id, created_at);
 CREATE UNIQUE INDEX idx_plans_one_default ON plans(is_default) WHERE is_default = 1;
+CREATE INDEX release_notes_published ON release_notes (published_at DESC, repo, tag, product);
+CREATE INDEX release_notes_log_job ON release_notes_job_log (job_id, seq DESC);
+CREATE INDEX release_notes_jobs_updated ON release_notes_jobs (updated_at DESC);
+CREATE INDEX idx_reports_banned_user ON reports(banned_user_id) WHERE banned_user_id IS NOT NULL;
+CREATE INDEX idx_reports_child_safety_open ON reports(created_at, id) WHERE reason = 'child_safety' AND status IN ('pending', 'reviewing');
+CREATE INDEX idx_reports_closed ON reports(status, resolved_at);
+CREATE INDEX idx_reports_created ON reports(created_at, id);
 CREATE INDEX idx_reports_created_at ON reports(created_at);
 CREATE INDEX idx_reports_entity ON reports(entity_type, entity_id);
+CREATE INDEX idx_reports_entity_id ON reports(entity_id, created_at, id);
 CREATE INDEX idx_reports_entity_type ON reports(entity_type);
+CREATE INDEX idx_reports_guest_closed ON reports(resolved_at) WHERE reporter_id = 'guest' AND status IN ('resolved', 'dismissed');
+CREATE INDEX idx_reports_meta ON reports(meta_synced_at);
+CREATE INDEX idx_reports_moderator ON reports(moderator_id, resolved_at);
+CREATE INDEX idx_reports_open_entity ON reports(status, entity_type, entity_id, created_at);
+CREATE INDEX idx_reports_owner ON reports(owner_id);
+CREATE INDEX idx_reports_reason_created ON reports(reason, created_at, id);
+CREATE INDEX idx_reports_reporter_created ON reports(reporter_id, created_at, id);
 CREATE INDEX idx_reports_reporter_id ON reports(reporter_id);
 CREATE INDEX idx_reports_status ON reports(status);
+CREATE INDEX idx_reports_status_created ON reports(status, created_at, id);
+CREATE INDEX idx_reports_type_created ON reports(entity_type, created_at, id);
+CREATE INDEX idx_retention_purge_runs_latest ON retention_purge_runs (purge, created_at DESC);
+CREATE UNIQUE INDEX idx_retention_purge_runs_open ON retention_purge_runs (purge) WHERE status IN ('queued', 'running');
+CREATE INDEX idx_retention_purge_runs_stale ON retention_purge_runs (updated_at) WHERE status IN ('queued', 'running');
+CREATE INDEX idx_site_domain_checks_due ON site_domain_checks (next_check_at);
+CREATE INDEX idx_site_settings_log_actor ON site_settings_log (actor_id, created_at);
+CREATE INDEX idx_site_settings_log_created ON site_settings_log (created_at, id);
+CREATE INDEX idx_site_settings_log_key ON site_settings_log (key, created_at);
 CREATE UNIQUE INDEX idx_subscriptions_live ON subscriptions(subject_type, subject_id) WHERE status IN ('trialing', 'active', 'past_due');
 CREATE INDEX idx_subscriptions_plan ON subscriptions(plan_id, plan_version);
+CREATE INDEX idx_theme_packages_deleted ON theme_packages (deleted_at) WHERE deleted_at IS NOT NULL;
+CREATE INDEX idx_user_warnings_user ON user_warnings(user_id, created_at DESC, id DESC);
+CREATE TRIGGER admin_notification_erase_staff AFTER DELETE ON admin_staff BEGIN DELETE FROM admin_notification_state WHERE user_id = OLD.user_id; DELETE FROM admin_notification_email WHERE user_id = OLD.user_id; DELETE FROM admin_notifications WHERE recipient = OLD.user_id; END;
+CREATE TRIGGER job_outbox_auth_request_added AFTER INSERT ON auth_moderation_requests BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('auth_request', NEW.id, 'u', json_object('status', NEW.delivery_status, 'attempts', NEW.delivery_attempts, 'error', substr(NEW.delivery_error, 1, 200), 'created_at', NEW.created_at, 'updated_at', NEW.updated_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_auth_request_changed AFTER UPDATE ON auth_moderation_requests WHEN OLD.delivery_status IS NOT NEW.delivery_status OR OLD.delivery_attempts IS NOT NEW.delivery_attempts BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('auth_request', NEW.id, 'u', json_object('status', NEW.delivery_status, 'attempts', NEW.delivery_attempts, 'error', substr(NEW.delivery_error, 1, 200), 'created_at', NEW.created_at, 'updated_at', NEW.updated_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_auth_request_removed AFTER DELETE ON auth_moderation_requests BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('auth_request', OLD.id, 'd', NULL, CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_contact_ack_added AFTER INSERT ON contact_messages WHEN NEW.ack_status IS NOT NULL BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('contact_ack', NEW.id, 'u', json_object('status', NEW.ack_status, 'created_at', NEW.created_at, 'updated_at', NEW.updated_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_contact_ack_changed AFTER UPDATE ON contact_messages WHEN OLD.ack_status IS NOT NEW.ack_status BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('contact_ack', NEW.id, 'u', json_object('status', NEW.ack_status, 'created_at', NEW.created_at, 'updated_at', NEW.updated_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_contact_ack_removed AFTER DELETE ON contact_messages WHEN OLD.ack_status IS NOT NULL BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('contact_ack', OLD.id, 'd', NULL, CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_contact_notify_added AFTER INSERT ON contact_messages WHEN NEW.notify_status IS NOT NULL BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('contact_notify', NEW.id, 'u', json_object('status', NEW.notify_status, 'created_at', NEW.created_at, 'updated_at', NEW.updated_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_contact_notify_changed AFTER UPDATE ON contact_messages WHEN OLD.notify_status IS NOT NEW.notify_status BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('contact_notify', NEW.id, 'u', json_object('status', NEW.notify_status, 'created_at', NEW.created_at, 'updated_at', NEW.updated_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_contact_notify_removed AFTER DELETE ON contact_messages WHEN OLD.notify_status IS NOT NULL BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('contact_notify', OLD.id, 'd', NULL, CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_contact_reply_added AFTER INSERT ON contact_notes WHEN NEW.email_status IS NOT NULL BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('contact_reply', NEW.id, 'u', json_object('message_id', NEW.message_id, 'status', NEW.email_status, 'error', substr(NEW.email_error, 1, 200), 'created_at', NEW.created_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_contact_reply_changed AFTER UPDATE ON contact_notes WHEN OLD.email_status IS NOT NEW.email_status BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('contact_reply', NEW.id, 'u', json_object('message_id', NEW.message_id, 'status', NEW.email_status, 'error', substr(NEW.email_error, 1, 200), 'created_at', NEW.created_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_contact_reply_removed AFTER DELETE ON contact_notes WHEN OLD.email_status IS NOT NULL BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('contact_reply', OLD.id, 'd', NULL, CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_review_added AFTER INSERT ON content_reviews WHEN NEW.status = 'checking' BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('review', NEW.id, 'u', json_object('subject_type', NEW.subject_type, 'subject_id', NEW.subject_id, 'channel_id', NEW.channel_id, 'status', NEW.status, 'hold_cause', NEW.hold_cause, 'escalate', NEW.escalate, 'cost_usd', NEW.cost_usd, 'created_at', NEW.created_at, 'checked_at', NEW.checked_at, 'updated_at', NEW.updated_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_review_changed AFTER UPDATE ON content_reviews WHEN (OLD.status = 'checking') IS NOT (NEW.status = 'checking') BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('review', NEW.id, 'u', json_object('subject_type', NEW.subject_type, 'subject_id', NEW.subject_id, 'channel_id', NEW.channel_id, 'status', NEW.status, 'hold_cause', NEW.hold_cause, 'escalate', NEW.escalate, 'cost_usd', NEW.cost_usd, 'created_at', NEW.created_at, 'checked_at', NEW.checked_at, 'updated_at', NEW.updated_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_review_removed AFTER DELETE ON content_reviews BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('review', OLD.id, 'd', NULL, CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER csam_access_log_no_delete BEFORE DELETE ON csam_access_log BEGIN SELECT RAISE(ABORT, 'csam_access_log is append-only'); END;
+CREATE TRIGGER csam_access_log_no_update BEFORE UPDATE ON csam_access_log BEGIN SELECT RAISE(ABORT, 'csam_access_log is append-only'); END;
+CREATE TRIGGER job_outbox_import_file_changed AFTER UPDATE ON import_items WHEN OLD.state IS NOT NEW.state AND (NEW.state = 'failed' OR OLD.state = 'failed') BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('import_file', NEW.id, 'u', json_object('batch_id', NEW.batch_id, 'channel_id', NEW.channel_id, 'video_id', NEW.video_id, 'state', NEW.state, 'error', substr(NEW.error, 1, 200), 'created_at', NEW.created_at, 'updated_at', NEW.updated_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_import_file_removed AFTER DELETE ON import_items WHEN OLD.state = 'failed' BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('import_file', OLD.id, 'd', NULL, CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_head_added AFTER INSERT ON job_head BEGIN INSERT INTO job_gauge (scope, pipeline, state, n) VALUES (NEW.scope, NEW.pipeline, NEW.state, 1) ON CONFLICT (scope, pipeline, state) DO UPDATE SET n = n + 1; END;
+CREATE TRIGGER job_head_cost AFTER UPDATE ON job_head WHEN NEW.spend > OLD.spend BEGIN INSERT INTO job_spend (scope, quarter, pipeline, micros) VALUES (NEW.scope, NEW.updated_ms / 900000, NEW.pipeline, NEW.spend - OLD.spend) ON CONFLICT (scope, quarter, pipeline) DO UPDATE SET micros = micros + excluded.micros; END;
+CREATE TRIGGER job_head_cost_first AFTER INSERT ON job_head WHEN NEW.spend > 0 BEGIN INSERT INTO job_spend (scope, quarter, pipeline, micros) VALUES (NEW.scope, NEW.updated_ms / 900000, NEW.pipeline, NEW.spend) ON CONFLICT (scope, quarter, pipeline) DO UPDATE SET micros = micros + excluded.micros; END;
+CREATE TRIGGER job_head_ended AFTER UPDATE ON job_head WHEN NEW.counted_gen > OLD.counted_gen BEGIN INSERT INTO job_hour (scope, hour, pipeline, done, failed) VALUES (NEW.scope, NEW.finished_ms / 3600000, NEW.pipeline, NEW.state = 'succeeded', NEW.state <> 'succeeded') ON CONFLICT (scope, hour, pipeline) DO UPDATE SET done = done + excluded.done, failed = failed + excluded.failed; END;
+CREATE TRIGGER job_head_ended_first AFTER INSERT ON job_head WHEN NEW.counted_gen > 0 BEGIN INSERT INTO job_hour (scope, hour, pipeline, done, failed) VALUES (NEW.scope, NEW.finished_ms / 3600000, NEW.pipeline, NEW.state = 'succeeded', NEW.state <> 'succeeded') ON CONFLICT (scope, hour, pipeline) DO UPDATE SET done = done + excluded.done, failed = failed + excluded.failed; END;
+CREATE TRIGGER job_head_moved AFTER UPDATE ON job_head WHEN OLD.state IS NOT NEW.state OR OLD.pipeline IS NOT NEW.pipeline OR OLD.scope IS NOT NEW.scope BEGIN UPDATE job_gauge SET n = n - 1 WHERE scope = OLD.scope AND pipeline = OLD.pipeline AND state = OLD.state; INSERT INTO job_gauge (scope, pipeline, state, n) VALUES (NEW.scope, NEW.pipeline, NEW.state, 1) ON CONFLICT (scope, pipeline, state) DO UPDATE SET n = n + 1; END;
+CREATE TRIGGER job_head_removed AFTER DELETE ON job_head BEGIN UPDATE job_gauge SET n = n - 1 WHERE scope = OLD.scope AND pipeline = OLD.pipeline AND state = OLD.state; DELETE FROM job_attempt WHERE job_id = OLD.id; DELETE FROM job_event WHERE job_id = OLD.id; END;
+CREATE TRIGGER job_outbox_newsletter_mail_changed AFTER UPDATE ON newsletter_deliveries WHEN OLD.status IS NOT NEW.status AND (NEW.status = 'failed' OR OLD.status = 'failed') BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('newsletter_mail', NEW.issue_id, 'u', json_object('failing', EXISTS (SELECT 1 FROM newsletter_deliveries WHERE issue_id = NEW.issue_id AND status = 'failed'), 'error', substr(NEW.error, 1, 200), 'updated_at', NEW.updated_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_newsletter_changed AFTER UPDATE ON newsletter_issues WHEN (NEW.status <> 'draft' OR OLD.status = 'sending') AND (OLD.status IS NOT NEW.status OR OLD.fanned_out_at IS NOT NEW.fanned_out_at) BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('newsletter', NEW.id, 'u', json_object('status', NEW.status, 'send_started_at', NEW.send_started_at, 'fanned_out_at', NEW.fanned_out_at, 'updated_at', NEW.updated_at, 'finished_at', NEW.finished_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_release_note_added AFTER INSERT ON release_notes_jobs BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('release_note', NEW.id, 'u', json_object('repo', NEW.repo, 'tag', NEW.tag, 'state', NEW.state, 'attempt', NEW.attempt, 'reason', substr(NEW.reason, 1, 200), 'updated_at', NEW.updated_at, 'retry_at', NEW.retry_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_release_note_changed AFTER UPDATE ON release_notes_jobs WHEN OLD.state IS NOT NEW.state OR OLD.attempt IS NOT NEW.attempt BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('release_note', NEW.id, 'u', json_object('repo', NEW.repo, 'tag', NEW.tag, 'state', NEW.state, 'attempt', NEW.attempt, 'reason', substr(NEW.reason, 1, 200), 'updated_at', NEW.updated_at, 'retry_at', NEW.retry_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER admin_notification_report AFTER INSERT ON reports WHEN NEW.reason <> 'child_safety' AND NEW.status = 'pending' BEGIN INSERT OR IGNORE INTO admin_notifications (event_key, category, href, created_at) VALUES ('report:' || NEW.id, 'reports', '/moderation/reports/' || NEW.id, strftime('%Y-%m-%dT%H:%M:%fZ', NEW.created_at)); END;
+CREATE TRIGGER job_outbox_purge_added AFTER INSERT ON retention_purge_runs BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('purge', NEW.id, 'u', json_object('status', NEW.status, 'step', NEW.step, 'steps_done', NEW.steps_done, 'steps_total', NEW.steps_total, 'error', substr(NEW.error, 1, 200), 'started_at', NEW.started_at, 'created_at', NEW.created_at, 'updated_at', NEW.updated_at, 'finished_at', NEW.finished_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
+CREATE TRIGGER job_outbox_purge_changed AFTER UPDATE ON retention_purge_runs WHEN OLD.status IS NOT NEW.status OR OLD.step IS NOT NEW.step BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('purge', NEW.id, 'u', json_object('status', NEW.status, 'step', NEW.step, 'steps_done', NEW.steps_done, 'steps_total', NEW.steps_total, 'error', substr(NEW.error, 1, 200), 'started_at', NEW.started_at, 'created_at', NEW.created_at, 'updated_at', NEW.updated_at, 'finished_at', NEW.finished_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;

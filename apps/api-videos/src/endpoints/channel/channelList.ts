@@ -1,8 +1,10 @@
-import { Num, Str } from "chanfana";
+import { ownerSeesSuspendedChannel } from "../../lib/visibility";
+import { Num, Str } from "../../lib/chanfana-params";
+import { FALLBACK_SCAN_OBJECTS } from "../../lib/scanBudget";
 import { string, z } from "zod";
 import { Channel as BusinessChannel, PaginationResponse, ResponseError } from "../../lib/types";
 import { PublicChannelView } from "../../lib/model/view";
-import { toPublicChannel } from "../../lib/public-views";
+import { toPublicChannels } from "../../lib/public-views";
 import R2Repository from "../../lib/r2Repo";
 import Queue, { MessageType } from "../../lib/queue";
 import { OptionalAuthRoute, AppContext } from "../../base";
@@ -19,9 +21,7 @@ export class ChannelsList extends OptionalAuthRoute {
 					description: "Limit the number of Channels to return",
 					default: 10,
 				}),
-				cursor: string({
-					description: "The last cursor returned from the previous request",
-				}).optional(),
+				cursor: string().describe("The last cursor returned from the previous request").optional(),
 				scope: z.enum(["mine", "all"]).optional().describe(
 					"'mine' (default) returns only the authenticated user's channels when signed in; 'all' returns every publicly visible channel (channel directory)",
 				),
@@ -99,8 +99,8 @@ export class ChannelsList extends OptionalAuthRoute {
 				return false;
 			}
 
-			// Filter out moderation-hidden channels
-			if (channel.isHidden) {
+			// Filter out moderation-hidden channels (an owner still lists a channel an admin suspended)
+			if (channel.isHidden && !(mineOnly && ownerSeesSuspendedChannel(channel as never, userId))) {
 				return false;
 			}
 
@@ -118,7 +118,7 @@ export class ChannelsList extends OptionalAuthRoute {
 		}
 
 		// Transform business channels to view models
-		const channelViews = filteredChannels.map(toPublicChannel);
+		const channelViews = await toPublicChannels(c.env.NOTIFICATIONS_DB, filteredChannels, c.env as never);
 
 		let response: PaginationResponse<any>;
 		if (!filteredChannels || filteredChannels.length === 0) {
@@ -147,7 +147,8 @@ export class ChannelsList extends OptionalAuthRoute {
  * channels fall in the global listing order.
  */
 async function scanAllChannels<T>(repository: R2Repository<T>, limit: number, cursor?: string): Promise<{ cursor: string; items: T[] }> {
-	const MAX_PAGES = 50;
+	// Bounded (SCALABILITY-AUDIT AV-16)
+	const MAX_PAGES = Math.max(1, Math.ceil(FALLBACK_SCAN_OBJECTS / Math.max(1, limit)));
 	const first = !cursor ? await repository.listObjects(limit) : await repository.listObjects(limit, cursor);
 	const collected = [...(first.items || [])];
 	let next = first.cursor;

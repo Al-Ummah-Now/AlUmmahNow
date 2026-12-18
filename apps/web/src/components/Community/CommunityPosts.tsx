@@ -2,13 +2,24 @@
 
 import { logger } from '@/lib/logger-client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { CommunityPost } from '@al-ummah/shared-types';
-import { listCommunityPosts } from '@/lib/api/community-posts';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { CommunityPost, PostStatus } from '@al-ummah/shared-types';
+import { getCommunityPost, listCommunityPosts } from '@/lib/api/community-posts';
 import { useAuth } from '@/components/AuthProvider/authContext';
 import { useActiveChannel } from '@/contexts/ActiveChannelContext';
 import { useLanguage } from '@/hooks/useLanguage';
+import { useProfile } from '@/hooks/useProfile';
+import { useMultiAccount } from '@/hooks/useMultiAccount';
+import { userDisplayName } from '@/lib/display-name';
 import PostCard from './PostCard';
+
+/**
+ * The channel page is the visitor's view, for its owner too (owner, 2026-11-10): a post scheduled
+ * for later stays in Studio › Posts › Scheduled until it goes live. The API still returns it to
+ * people who manage the channel (Studio lists from the same endpoint).
+ */
+const isUpcoming = (post: CommunityPost) =>
+  post.status === PostStatus.SCHEDULED && !!post.scheduledAt && Date.parse(post.scheduledAt) > Date.now();
 import { cn } from '@/lib/utils';
 
 interface CommunityPostsProps {
@@ -20,13 +31,21 @@ interface CommunityPostsProps {
 const PAGE_SIZE = 20;
 
 export default function CommunityPosts({ channelId, isRTL = false, locale = 'en' }: CommunityPostsProps) {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const { user } = useAuth();
+  const { profile } = useProfile(user ?? null);
+  // The active channel's name in the page's language (the account menu's name for it)
+  const { user: account } = useMultiAccount();
   const { activeChannel } = useActiveChannel();
+  const channelName = account?.channel?.nameLocalized?.[lang]?.trim() || activeChannel?.name?.trim();
   const viewerUserId = user?.id;
   const viewerChannelId = activeChannel?.channelId;
+  // The owner acting as the post's channel may edit and delete it (channel members cannot, api-videos)
+  const canManage = (post: CommunityPost) => Boolean(viewerUserId && activeChannel && activeChannel.channelId === post.channelId && activeChannel.userId === viewerUserId);
 
   const [posts, setPosts] = useState<CommunityPost[]>([]);
+  /** Posts the owner deleted on this page, with their place (Undo puts them back) */
+  const removedPosts = useRef(new Map<string, { post: CommunityPost; index: number }>());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [page, setPage] = useState(1);
@@ -48,7 +67,8 @@ export default function CommunityPosts({ channelId, isRTL = false, locale = 'en'
       );
 
       if (response && Array.isArray(response.posts)) {
-        setPosts((prev) => (pageNumber === 1 ? response.posts : [...prev, ...response.posts]));
+        const visible = response.posts.filter((post) => !isUpcoming(post));
+        setPosts((prev) => (pageNumber === 1 ? visible : [...prev, ...visible]));
         setHasMore(Boolean(response.pagination?.hasNext));
         setPage(pageNumber);
       } else if (pageNumber === 1) {
@@ -69,6 +89,27 @@ export default function CommunityPosts({ channelId, isRTL = false, locale = 'en'
   useEffect(() => {
     loadPosts(1);
   }, [loadPosts]);
+
+  // A shared post (?post=<id>, short link alummahnow.link/p/<id>): shown first when it is older
+  // than the first page, then scrolled to once
+  const [sharedId] = useState(() => (typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('post')));
+  const [sharedDone, setSharedDone] = useState(false);
+  useEffect(() => {
+    if (!sharedId || sharedDone || loading) return;
+    if (posts.some((p) => p.id === sharedId)) {
+      setSharedDone(true);
+      requestAnimationFrame(() => document.getElementById(`post-${sharedId}`)?.scrollIntoView({ block: 'start' }));
+      return;
+    }
+    setSharedDone(true);
+    getCommunityPost(channelId, sharedId)
+      .then((shared) => {
+        if (!shared?.id) return;
+        setPosts((prev) => (prev.some((p) => p.id === shared.id) ? prev : [shared, ...prev]));
+        requestAnimationFrame(() => document.getElementById(`post-${shared.id}`)?.scrollIntoView({ block: 'start' }));
+      })
+      .catch((err) => logger.debug('[CommunityPosts] Shared post not loaded', { channelId, error: err }));
+  }, [sharedId, sharedDone, loading, posts, channelId]);
 
   const handleLoadMore = () => {
     if (!loadingMore && hasMore) {
@@ -155,8 +196,25 @@ export default function CommunityPosts({ channelId, isRTL = false, locale = 'en'
           locale={locale}
           channelId={viewerChannelId}
           userId={viewerUserId}
-          userAvatar={activeChannel?.avatarUrl}
-          userDisplayName={activeChannel?.name}
+          openPostLabel={t.community.openPost}
+          canManage={canManage(post)}
+          onDeleted={(id) => {
+            // Kept with its place, so Undo puts it back where it was
+            setPosts((prev) => {
+              const index = prev.findIndex((p) => p.id === id);
+              if (index >= 0) removedPosts.current.set(id, { post: prev[index], index });
+              return prev.filter((p) => p.id !== id);
+            });
+          }}
+          onRestored={(id) => {
+            const removed = removedPosts.current.get(id);
+            if (!removed) return;
+            removedPosts.current.delete(id);
+            setPosts((prev) => (prev.some((p) => p.id === id) ? prev : [...prev.slice(0, removed.index), removed.post, ...prev.slice(removed.index)]));
+          }}
+          // With a channel active, comments are that channel's; without one, the member's own (#1151)
+          userAvatar={activeChannel ? activeChannel.avatarUrl : profile?.avatarUrl}
+          userDisplayName={activeChannel ? channelName || undefined : userDisplayName(profile, lang, user?.email) || undefined}
         />
       ))}
 

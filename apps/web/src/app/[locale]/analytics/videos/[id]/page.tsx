@@ -31,7 +31,7 @@ export default function VideoAnalyticsPage() {
 
   return (
     <div className="min-h-screen bg-gray-100 dark:bg-gray-900">
-      <VideoAnalyticsView videoId={decodeURIComponent(params.id)} />
+      <VideoAnalyticsView videoId={params.id} />
     </div>
   );
 }

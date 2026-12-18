@@ -1,0 +1,80 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	// Platform analytics collector for the videos admin (docs/admin/LIVE_OPS.md Part A).
+	// Production at the top level (collects production, stage and QA), stage under env.stage
+	// (collects stage only). QA: wrangler.qa.jsonc. No route, no workers.dev: crons only.
+	// Released by release.yml with `wrangler deploy` after the other apps' promote.
+	"name": "al-ummah-cost-monitor",
+	"main": "src/index.ts",
+	"compatibility_date": "2025-10-01",
+	"compatibility_flags": ["nodejs_compat"],
+	"workers_dev": false,
+	"preview_urls": false,
+	"version_metadata": { "binding": "CF_VERSION_METADATA" },
+	// Logging policy (docs/operations/logging.md): every invocation sampled so no error line is
+	// dropped; LOG_LEVEL warn and no invocation logs keep it to failures only (24 runs a day)
+	"observability": { "enabled": true, "head_sampling_rate": 1, "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": false } },
+	"triggers": { "crons": ["10 * * * *", "30 3 * * *"] },
+	"queues": {
+		"producers": [{ "binding": "COST_JOBS_QUEUE", "queue": "al-ummah-cost-jobs" }],
+		"consumers": [
+			// Cost jobs (src/jobs.ts): MAX_ATTEMPTS = max_retries + 1; the job retries with its own backoff
+			{ "queue": "al-ummah-cost-jobs", "max_batch_size": 5, "max_batch_timeout": 5, "max_retries": 5, "retry_delay": 60, "dead_letter_queue": "al-ummah-cost-jobs-dlq" },
+			// Backstop: a job the consumer itself could not handle is flagged on the Errors page
+			{ "queue": "al-ummah-cost-jobs-dlq", "max_batch_size": 10, "max_batch_timeout": 5, "max_retries": 2 }
+		]
+	},
+	"d1_databases": [
+		{ "binding": "COSTS_DB", "database_name": "al-ummah-now-costs", "database_id": "c5b83896-a02c-4d72-b9d6-8103874e8f2b", "migrations_dir": "migrations" }
+	],
+	"secrets_store_secrets": [
+		// Account Analytics Read; the CI token's copy until al-ummah-cost-monitor-read exists (cost spec §2.5)
+		{ "binding": "CF_ANALYTICS_TOKEN", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "media-cdn-api-token" },
+		{ "binding": "INTERNAL_API_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "internal-api-key" }
+	],
+	"vars": {
+		"ENVIRONMENT": "production",
+		"LOG_LEVEL": "warn",
+		"CLOUDFLARE_ACCOUNT_ID": "a07e4399d69a72b0953f1c71eee97359",
+		"COLLECT_ENVS": "production,stage,qa",
+		// The account moved on 2026-12-05: earlier days are read from the old one with the Costs page's old-account token
+		"CF_MOVED_FROM": "0e4b6e7f9faf280c3c9bf95995edc64f@2026-12-05",
+		// Threshold alerts become needs-action items on the admin Errors page
+		"ERRORS_INGEST_URL": "https://admin.api.alummahnow.net/internal/errors"
+	},
+
+	"env": {
+		"stage": {
+			"name": "al-ummah-cost-monitor-stage",
+			"workers_dev": false,
+			"preview_urls": false,
+			"version_metadata": { "binding": "CF_VERSION_METADATA" },
+			"observability": { "enabled": true, "head_sampling_rate": 1, "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": false } },
+			"triggers": { "crons": ["10 * * * *", "30 3 * * *"] },
+			"queues": {
+				"producers": [{ "binding": "COST_JOBS_QUEUE", "queue": "al-ummah-cost-jobs-stage" }],
+				"consumers": [
+					// Cost jobs (src/jobs.ts): MAX_ATTEMPTS = max_retries + 1; the job retries with its own backoff
+					{ "queue": "al-ummah-cost-jobs-stage", "max_batch_size": 5, "max_batch_timeout": 5, "max_retries": 5, "retry_delay": 60, "dead_letter_queue": "al-ummah-cost-jobs-dlq-stage" },
+					// Backstop: a job the consumer itself could not handle is flagged on the Errors page
+					{ "queue": "al-ummah-cost-jobs-dlq-stage", "max_batch_size": 10, "max_batch_timeout": 5, "max_retries": 2 }
+				]
+			},
+			"d1_databases": [
+				{ "binding": "COSTS_DB", "database_name": "al-ummah-now-costs-stage", "database_id": "5e8e148e-f445-44f7-bcc2-f66d846603fb", "migrations_dir": "migrations" }
+			],
+			"secrets_store_secrets": [
+				{ "binding": "CF_ANALYTICS_TOKEN", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "media-cdn-api-token" },
+				{ "binding": "INTERNAL_API_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "internal-api-key-stage" }
+			],
+			"vars": {
+				"ENVIRONMENT": "stage",
+				"LOG_LEVEL": "warn",
+				"CLOUDFLARE_ACCOUNT_ID": "a07e4399d69a72b0953f1c71eee97359",
+				"COLLECT_ENVS": "stage",
+				"CF_MOVED_FROM": "0e4b6e7f9faf280c3c9bf95995edc64f@2026-12-05",
+				"ERRORS_INGEST_URL": "https://admin.api.stage.alummahnow.net/internal/errors"
+			}
+		}
+	}
+}

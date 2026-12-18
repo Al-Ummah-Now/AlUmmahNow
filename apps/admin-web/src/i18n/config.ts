@@ -6,9 +6,12 @@ export const LOCALES = ['en', 'ar'] as const;
 export type Locale = (typeof LOCALES)[number];
 export const DEFAULT_LOCALE: Locale = 'en';
 
-export const THEMES = ['system', 'light', 'dark'] as const;
+/**
+ * Light or dark (owner decision 2026-11-13: no "System" option). No cookie = no choice yet: the page
+ * follows the device (MODE_SCRIPT, src/lib/color-mode.ts) until the first click saves one.
+ */
+export const THEMES = ['light', 'dark'] as const;
 export type Theme = (typeof THEMES)[number];
-export const DEFAULT_THEME: Theme = 'system';
 
 /** Cookie names for the persisted UI preferences (readable by the client). */
 export const LOCALE_COOKIE = 'admin_locale';
@@ -48,4 +51,12 @@ export function localeFromAcceptLanguage(header: string | null | undefined): Loc
     if (isLocale(primary)) return primary;
   }
   return null;
+}
+
+/**
+ * The page's start side, for text whose own direction differs from the page's (an English title on an
+ * Arabic page, a code, a number): it still lines up with the rest of its row (AUDIT-2 2026-11-22).
+ */
+export function pageStart(locale: Locale): 'left' | 'right' {
+  return getDirection(locale) === 'rtl' ? 'right' : 'left';
 }

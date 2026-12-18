@@ -9,7 +9,9 @@
  * @see https://tus.io/protocols/resumable-upload.html
  */
 
+import { z } from 'zod';
 import { logger } from '../logger';
+import { bunnyApi, bunnyLibraryForVideo, type BunnyLibrariesEnv, type LibraryHints } from './libraries';
 
 /**
  * Generate a TUS authorization signature for Bunny.net video uploads
@@ -219,6 +221,43 @@ export interface TusProxySession {
   tusHeaders: TUSUploadConfig['tusHeaders'];
   expiresAt: string;
   createdAt: string;
+  /** Opened by an admin import (wiki TOOLS-ADMIN TA-5, /internal/admin/import/initiate): its TUS create
+   *  skips the tier gate (middleware/upload-limits.ts). Only the server writes sessions. */
+  adminImport?: true;
+  /** The video's uploadRound when the session was issued (uploads/placeholder.ts) */
+  uploadRound?: number;
+}
+
+const MetadataHeader = z.string().max(4096);
+const MetadataEntry = z.tuple([z.string().regex(/^[A-Za-z0-9_-]{1,64}$/), z.base64().optional()]);
+
+/** Parse the TUS header once, so the tier gate and upload proxy agree on every entry. */
+export function parseTusMetadata(header: string | null | undefined): Record<string, string> | null {
+	const parsed = MetadataHeader.safeParse(header ?? '');
+	if (!parsed.success) return null;
+	const entries = new Map<string, string>();
+	if (parsed.data) {
+		for (const pair of parsed.data.split(',')) {
+			const parts = pair.trim().split(' ');
+			const entry = MetadataEntry.safeParse([parts[0], parts[1]]);
+			if (!entry.success || parts.length > 2 || entries.has(entry.data[0])) return null;
+			const [key, encoded] = entry.data;
+			entries.set(key, encoded ? atob(encoded) : '');
+		}
+	}
+	return Object.fromEntries(entries);
+}
+
+/** Only file presentation fields go to Bunny. IDs come from the signed upload headers. */
+export function bunnyUploadMetadata(metadata: Record<string, string>): string {
+	const filename = metadata.filename;
+	const filetype = metadata.filetype;
+	return [
+		filename && filename.length <= 1024 && ![...filename].some((char) => char.charCodeAt(0) < 32)
+			? 'filename ' + btoa(filename) : '',
+		filetype && /^[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}\/[A-Za-z0-9][A-Za-z0-9.+_-]{0,127}$/.test(filetype)
+			? 'filetype ' + btoa(filetype) : '',
+	].filter(Boolean).join(',');
 }
 
 /** KV key the TUS proxy uses to resolve a session ID. */
@@ -227,13 +266,42 @@ export function getTusSessionKey(tusSessionId: string): string {
 }
 
 /**
+ * Per-user index of TUS proxy sessions, `tus:user:<userId>:<sessionId>`, written beside each session
+ * with the same lifetime, so an account erasure can find and delete its sessions (#1059).
+ */
+export function tusUserIndexPrefix(userId: string): string {
+  return `tus:user:${userId}:`;
+}
+
+/** Index entries of TUS proxy uploads (`tus:upload:<uploadKey>`) carry this after the user prefix. */
+export const TUS_UPLOAD_INDEX_MARK = 'upload:';
+
+/**
+ * Per-user index of a TUS proxy upload session (`tus:upload:<uploadKey>`, which holds the user id),
+ * `tus:user:<userId>:upload:<uploadKey>`, written beside it with the same lifetime.
+ */
+export function tusUploadIndexKey(userId: string, uploadKey: string): string {
+  return `${tusUserIndexPrefix(userId)}${TUS_UPLOAD_INDEX_MARK}${uploadKey}`;
+}
+
+/**
+ * How long an initiate/resume session stays usable. Written once, read once
+ * (by the proxy's POST), so a long life is free. One hour lost the sessions of
+ * files queued behind others in a bulk batch before they ever started. The
+ * Bunny signature stored with it is not used by the proxy (it signs each
+ * request itself), so it may expire long before the session does.
+ */
+export const TUS_PROXY_SESSION_TTL_SECONDS = 7 * 24 * 3600;
+
+/**
  * Persist a TUS proxy session and return its ID.
- * Shared by single and batch upload initiation so both use the same proxy flow.
+ * Shared by single and batch upload initiation and by upload resume, so all
+ * use the same proxy flow.
  */
 export async function createTusProxySession(
   kv: KVNamespace,
-  params: { videoId: string; userId: string; channelId: string; tusConfig: TUSUploadConfig },
-  ttlSeconds: number = 3600
+  params: { videoId: string; userId: string; channelId: string; tusConfig: TUSUploadConfig; adminImport?: boolean; uploadRound?: number },
+  ttlSeconds: number = TUS_PROXY_SESSION_TTL_SECONDS
 ): Promise<string> {
   const tusSessionId = crypto.randomUUID();
   const session: TusProxySession = {
@@ -244,17 +312,77 @@ export async function createTusProxySession(
     tusHeaders: params.tusConfig.tusHeaders,
     expiresAt: params.tusConfig.expiresAt,
     createdAt: new Date().toISOString(),
+    ...(params.adminImport ? { adminImport: true as const } : {}),
+    ...(params.uploadRound ? { uploadRound: params.uploadRound } : {}),
   };
 
   await kv.put(getTusSessionKey(tusSessionId), JSON.stringify(session), {
     expirationTtl: ttlSeconds,
   });
+  await kv.put(`${tusUserIndexPrefix(params.userId)}${tusSessionId}`, '1', { expirationTtl: ttlSeconds });
 
-  logger.info('[TUS] Proxy session created', {
+  logger.debug('[TUS] Proxy session created', {
     tusSessionId,
     videoId: params.videoId,
     userId: params.userId,
   });
 
   return tusSessionId;
+}
+
+/** Takes back a session that was just made (its upload was stopped meanwhile). */
+export async function deleteTusProxySession(kv: KVNamespace, userId: string, tusSessionId: string): Promise<void> {
+  await kv.delete(getTusSessionKey(tusSessionId));
+  await kv.delete(`${tusUserIndexPrefix(userId)}${tusSessionId}`);
+}
+
+interface SecretLike { text?(): Promise<string>; get?(): Promise<string> }
+
+/** Library and Bunny GUID of recent uploads (neither ever changes): one record read per video and isolate, not per TUS chunk */
+const uploadLibraries = new Map<string, { libraryId: number; guid: string }>();
+function rememberUploadLibrary(videoId: string, libraryId: number, guid: string): void {
+  if (uploadLibraries.size >= 500) uploadLibraries.delete(uploadLibraries.keys().next().value as string);
+  uploadLibraries.set(videoId, { libraryId, guid });
+}
+
+type UploadHints = LibraryHints & { media?: { providers?: { bunny?: { ref?: string; libraryId?: number } } } };
+
+/**
+ * Headers for a server-side request to a Bunny TUS upload URL (HEAD, PATCH,
+ * POST, DELETE): a fresh 1-hour signature each time, so nothing signed
+ * earlier can expire under a long upload. `videoId` is ours; the signature
+ * names Bunny's GUID of the video (the same id on videos from before providers).
+ */
+export async function bunnyTusRequestHeaders(
+  env: { 'bunny-stream-key': SecretLike | string; bunny_stream_library_id: SecretLike | string; videos?: R2Bucket },
+  videoId: string,
+  record?: UploadHints | null,
+): Promise<Record<string, string>> {
+  // Signed for the library the video was created in (an upload started
+  // before a library switch finishes there; lib/bunny/libraries.ts)
+  let hints = record;
+  let guid = record?.media?.providers?.bunny?.ref;
+  if (hints === undefined) {
+    const known = uploadLibraries.get(videoId);
+    if (known !== undefined) {
+      hints = { bunnyLibraryId: known.libraryId };
+      guid = known.guid;
+    } else if (env.videos) {
+      const stored = await env.videos.get(videoId).catch(() => null);
+      hints = stored ? ((await stored.json().catch(() => null)) as UploadHints | null) : null;
+      guid = hints?.media?.providers?.bunny?.ref;
+    }
+  }
+  const bunnyLibraryId = hints?.media?.providers?.bunny?.libraryId ?? hints?.bunnyLibraryId;
+  const { libraryId, apiKey: bunnyKey } = bunnyApi(await bunnyLibraryForVideo(env as BunnyLibrariesEnv, hints ? { ...hints, bunnyLibraryId } : hints));
+  const bunnyId = guid ?? videoId;
+  if (hints) rememberUploadLibrary(videoId, libraryId, bunnyId);
+  const expirationTime = Math.floor(Date.now() / 1000) + 3600;
+  const signature = await generateTUSSignature(libraryId, bunnyKey, expirationTime, bunnyId);
+  return {
+    AuthorizationSignature: signature,
+    AuthorizationExpire: expirationTime.toString(),
+    LibraryId: libraryId.toString(),
+    VideoId: bunnyId,
+  };
 }

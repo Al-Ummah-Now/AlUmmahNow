@@ -2,14 +2,18 @@
  * Upload subtitle track for a video
  */
 
+import { RecordId } from '../../validation/identifiers';
+import { canOnVideo } from "../../lib/channelAccess";
 import { AuthenticatedRoute, AppContext } from '../../base';
-import { Str, Bool } from 'chanfana';
+import { Str, Bool } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import R2Repository from '../../lib/r2Repo';
-import { SubtitleService } from '../../lib/subtitles';
+import { SubtitleFileError } from '../../lib/subtitles';
+import { apiError } from '../../lib/api-error';
+import { storeSubtitleTrack, type StoreSubtitleResult } from '../../lib/subtitles/store';
 import Queue, { MessageType } from '../../lib/queue';
-import { VideoObject, SubtitleTrack, SubtitleMetadata } from '@al-ummah/shared-types';
+import { normalizeSubtitleLanguage, VideoObject } from '@al-ummah/shared-types';
 import { logger } from '../../lib/logger';
 
 export class SubtitlesUpload extends AuthenticatedRoute {
@@ -24,13 +28,13 @@ export class SubtitlesUpload extends AuthenticatedRoute {
           channelId: z.string().optional().nullable(),
         }),
         params: z.object({
-          videoId: Str({ description: 'Video ID' }),
+          videoId: RecordId.describe('Video ID'),
         }),
         body: {
           content: {
             'multipart/form-data': {
               schema: z.object({
-                subtitle: z.string({ description: "Subtitle file (.srt, .vtt, .sbv); 'file' is accepted as an alias" }),
+                subtitle: z.string().describe("Subtitle file (.srt, .vtt, .sbv); 'file' is accepted as an alias"),
                 language: Str({
                   description: 'ISO 639-1 language code (e.g., en, ar, ur)',
                 }),
@@ -120,7 +124,7 @@ export class SubtitlesUpload extends AuthenticatedRoute {
         : rawFile instanceof File
           ? await rawFile.text()
           : '';
-      const language = typeof form['language'] === 'string' ? form['language'].trim() : '';
+      const language = normalizeSubtitleLanguage(form['language']);
       const label = typeof form['label'] === 'string' && form['label'].trim() ? form['label'].trim() : undefined;
       const isDefault = form['isDefault'] === 'true' || form['isDefault'] === '1';
 
@@ -135,20 +139,8 @@ export class SubtitlesUpload extends AuthenticatedRoute {
       }
 
       // Initialize services
-      const subtitleService = new SubtitleService();
       const videoRepo = new R2Repository<VideoObject>(c.env.videos);
       const subtitleBucket = c.env.subtitles;
-
-      // Validate language
-      if (!subtitleService.validateLanguage(language)) {
-        return c.json(
-          {
-            success: false,
-            error: `Unsupported language: ${language}. Supported languages: ar, en, ur, fr, id, tr, ms, bn, de, es`,
-          },
-          400
-        );
-      }
 
       // Get video
       const video = await videoRepo.getObject(videoId);
@@ -163,7 +155,7 @@ export class SubtitlesUpload extends AuthenticatedRoute {
       }
 
       // Check ownership
-      if (video.userId !== userId) {
+      if (!(await canOnVideo(c.env as never, video, userId, 'video.edit'))) {
         return c.json(
           {
             success: false,
@@ -173,72 +165,22 @@ export class SubtitlesUpload extends AuthenticatedRoute {
         );
       }
 
-      // Process subtitle file
-      const result = await subtitleService.processSubtitle(file, language, userId);
-
-      // Store WebVTT file in R2
-      const vttKey = `${videoId}/${language}.vtt`;
-      await subtitleBucket.put(vttKey, result.webvttContent, {
-        httpMetadata: {
-          contentType: 'text/vtt',
-        },
+      // The WebVTT file, its original, the metadata and the video record (lib/subtitles/store.ts)
+      const saved = await storeSubtitleTrack({ videos: c.env.videos, subtitles: subtitleBucket }, video, {
+        file,
+        language,
+        label,
+        isDefault,
+        userId,
+        apiBaseUrl: c.env.Audience || new URL(c.req.url).origin,
       });
-
-      // Store original file as backup
-      const originalKey = `${videoId}/original/${language}.${result.originalFormat}`;
-      await subtitleBucket.put(originalKey, file, {
-        httpMetadata: {
-          contentType: 'text/plain',
-        },
-      });
-
-      // Generate API URL for WebVTT file
-      // Subtitles are served directly via the API endpoint (no separate CDN needed)
-      const apiBaseUrl = c.env.Audience || new URL(c.req.url).origin;
-      const subtitleUrl = `${apiBaseUrl}/api/videos/${videoId}/subtitles/${language}`;
-
-      // Create complete track with URL
-      const track: SubtitleTrack = {
-        ...result.track,
-        url: subtitleUrl,
-        label: label || result.track.label,
-        isDefault: isDefault || false,
-      };
-
-      // Load or create subtitle metadata
-      const metadataKey = `${videoId}/metadata.json`;
-      const existingMetadata = await subtitleBucket.get(metadataKey);
-
-      let metadata: SubtitleMetadata;
-      if (existingMetadata) {
-        const existingData = (await existingMetadata.json()) as SubtitleMetadata;
-        metadata = subtitleService.addTrack(existingData, track);
-
-        // Update default if requested
-        if (isDefault) {
-          metadata = subtitleService.setDefaultTrack(metadata, language);
-        }
-      } else {
-        metadata = subtitleService.createMetadata(videoId, [track]);
+      if (saved.status === 'missing') {
+        return c.json({ success: false, error: 'Video not found' }, 404);
       }
-
-      // Save metadata
-      await subtitleBucket.put(metadataKey, JSON.stringify(metadata), {
-        httpMetadata: {
-          contentType: 'application/json',
-        },
-      });
-
-      // Update video object with subtitle info
-      const updatedVideo: VideoObject = {
-        ...video,
-        subtitles: metadata.tracks,
-        hasSubtitles: true,
-        subtitleLanguages: metadata.tracks.map((t) => t.language),
-        dateModified: new Date().toISOString(),
-      };
-
-      await videoRepo.putObject(videoId, updatedVideo);
+      if (saved.status === 'forbidden') {
+        return c.json({ success: false, error: 'You do not have permission to modify this video' }, 403);
+      }
+      const { track, video: updatedVideo } = saved as Extract<StoreSubtitleResult, { status: 'ok' }>;
 
       // Send queue message for subtitle upload
       const queue = new Queue(c.env.queue);
@@ -259,6 +201,12 @@ export class SubtitlesUpload extends AuthenticatedRoute {
         },
       });
     } catch (error: any) {
+      // The file is the problem (over 1 MB, not .vtt/.srt/.sbv, invalid cues): the person can fix it
+      if (error instanceof SubtitleFileError) {
+        return error.code === 'captions_too_large'
+          ? apiError(c, 400, 'captions_too_large')
+          : apiError(c, 400, 'invalid_request', { error: error.message });
+      }
       logger.error('Subtitle upload failed:', error);
       return c.json(
         {

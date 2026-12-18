@@ -51,6 +51,31 @@ describe('buildContentSecurityPolicy (production)', () => {
     expect(d['connect-src']).not.toContain('http://localhost:*');
   });
 
+  it("allows blob: connections for an owner-only video's caption tracks (fetched with the token)", () => {
+    expect(d['connect-src']).toContain('blob:');
+  });
+
+  it('allows the self-hosted live edges for live HLS (fetched and played natively)', () => {
+    expect(d['connect-src']).toEqual(expect.arrayContaining(['https://live.alummahnow.net', 'https://live.qa.alummahnow.net']));
+    expect(d['media-src']).toEqual(expect.arrayContaining(['https://live.stage.alummahnow.net']));
+  });
+
+  it("allows the environment's configured R2 media host (the local stack's) for HLS, beside the fixed ones", () => {
+    const local = directives(buildContentSecurityPolicy({ isDevelopment: false, nonce, env: { ...env, mediaHost: 'media.local-stack.test' } }));
+    expect(local['connect-src']).toEqual(expect.arrayContaining(['https://media.local-stack.test', 'https://media.alummahnow.net']));
+    expect(local['media-src']).toEqual(expect.arrayContaining(['https://media.local-stack.test']));
+    expect(d['connect-src'].join(' ')).not.toContain('local-stack');
+  });
+
+  it('allows a plain ws:// WebSocket only on this machine (the local E2E stack)', () => {
+    const local = directives(buildContentSecurityPolicy({ isDevelopment: false, nonce, env: { ...env, websocketUrl: 'ws://localhost:3087/ws' } }));
+    expect(local['connect-src']).toEqual(expect.arrayContaining(['ws://localhost:3087', 'http://localhost:3087']));
+    expect(local['connect-src']).not.toContain('wss://localhost:3087');
+    const remote = directives(buildContentSecurityPolicy({ isDevelopment: false, nonce, env: { ...env, websocketUrl: 'ws://realtime.example.com/ws' } }));
+    expect(remote['connect-src']).toContain('wss://realtime.example.com');
+    expect(remote['connect-src'].join(' ')).not.toMatch(/ws:\/\/realtime|http:\/\/realtime/);
+  });
+
   it('reports violations and upgrades insecure requests', () => {
     expect(d['report-uri']).toEqual([CSP_REPORT_PATH]);
     expect(d['upgrade-insecure-requests']).toEqual([]);
@@ -58,6 +83,14 @@ describe('buildContentSecurityPolicy (production)', () => {
 
   it('does not allow third-party analytics script hosts', () => {
     expect(d['script-src'].join(' ')).not.toMatch(/cloudflareinsights|google-analytics|googletagmanager/);
+  });
+});
+
+describe('buildContentSecurityPolicy (a page served over plain http)', () => {
+  it('does not upgrade insecure requests (WebKit would upgrade localhost subresources to https)', () => {
+    const d = directives(buildContentSecurityPolicy({ isDevelopment: false, insecureOrigin: true, env }));
+    expect(d['upgrade-insecure-requests']).toBeUndefined();
+    expect(d['report-uri']).toEqual([CSP_REPORT_PATH]);
   });
 });
 

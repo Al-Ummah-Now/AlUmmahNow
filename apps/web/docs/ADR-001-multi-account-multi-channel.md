@@ -281,8 +281,11 @@ export async function getServerAuthContext(): Promise<AuthContext | null> {
 ```
 
 ### Example: Account Switcher Component
+
+> **Note:** The legacy standalone `AccountSwitcher` component (`apps/web/src/components/AccountSwitcher`) was superseded by `UnifiedNavigation` (`apps/web/src/components/UnifiedNavigation/index.tsx` and `apps/web/src/components/UnifiedNavigation/rtl/index.tsx`) paired with `useMultiAccount` (`apps/web/src/hooks/useMultiAccount.tsx`), and has been removed. The snippet below is kept only as an illustrative design sketch from the original ADR.
+
 ```tsx
-// apps/web/src/components/AccountSwitcher.tsx
+// Illustrative ADR sketch — production account switching lives in UnifiedNavigation + useMultiAccount
 'use client';
 
 import { useMultiAccount } from '@/hooks/useMultiAccount';

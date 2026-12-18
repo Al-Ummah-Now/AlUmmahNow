@@ -4,6 +4,7 @@
  * renders without the translations fetch.
  */
 
+import { fillTemplate } from '@al-ummah/shared-types';
 import type { EmbedLang } from './params';
 
 export interface EmbedStrings {
@@ -11,6 +12,8 @@ export interface EmbedStrings {
   play: string;
   playVideo: string;
   watchOn: string;
+  /** The control shown while autoplay runs muted */
+  tapToUnmute: string;
   unavailableTitle: string;
   unavailableBody: string;
   goToSite: string;
@@ -48,6 +51,7 @@ const en: EmbedStrings = {
   play: 'Play',
   playVideo: 'Play video: {title}',
   watchOn: 'Watch on Al Ummah Now',
+  tapToUnmute: 'Tap to unmute',
   unavailableTitle: 'This video is unavailable',
   unavailableBody: 'It may be private, removed, or not published yet.',
   goToSite: 'Go to Al Ummah Now',
@@ -58,7 +62,7 @@ const en: EmbedStrings = {
   noComments: 'No comments yet.',
   loadMore: 'Load more',
   joinDiscussion: 'Join the discussion on Al Ummah Now',
-  replies: '{count} replies',
+  replies: '{count, plural, one {# reply} other {# replies}}',
   pinned: 'Pinned',
   playerFrameTitle: 'Al Ummah Now video player',
   share: 'Share',
@@ -83,23 +87,24 @@ const en: EmbedStrings = {
 const ar: EmbedStrings = {
   brand: 'الأمة الآن',
   play: 'تشغيل',
-  playVideo: 'تشغيل الفيديو: {title}',
+  playVideo: 'تشغيل المرئي: {title}',
   watchOn: 'شاهد على الأمة الآن',
-  unavailableTitle: 'هذا الفيديو غير متاح',
+  tapToUnmute: 'اضغط لتشغيل الصوت',
+  unavailableTitle: 'هذا المرئي غير متاح',
   unavailableBody: 'قد يكون خاصًا أو محذوفًا أو لم يُنشر بعد.',
   goToSite: 'الذهاب إلى الأمة الآن',
   playlist: 'قائمة التشغيل',
-  playlistCount: '{count} فيديو',
+  playlistCount: '{count} من المرئيات',
   nowPlaying: 'قيد التشغيل',
   comments: 'التعليقات',
   noComments: 'لا توجد تعليقات بعد.',
   loadMore: 'عرض المزيد',
   joinDiscussion: 'شارك في النقاش على الأمة الآن',
-  replies: '{count} ردود',
+  replies: '{count, plural, one {رد واحد} two {ردّان} few {# ردود} many {# ردًا} other {# رد}}',
   pinned: 'مثبّت',
-  playerFrameTitle: 'مشغل فيديو الأمة الآن',
+  playerFrameTitle: 'مشغّل مرئيات الأمة الآن',
   share: 'مشاركة',
-  shareTitle: 'مشاركة هذا الفيديو',
+  shareTitle: 'مشاركة هذا المرئي',
   copyLink: 'نسخ الرابط',
   copied: 'تم النسخ',
   startAt: 'البدء عند {time}',
@@ -121,6 +126,7 @@ export function embedStrings(lang: EmbedLang | string): EmbedStrings {
   return lang === 'ar' ? ar : en;
 }
 
-export function fill(template: string, values: Record<string, string | number>): string {
-  return template.replace(/\{(\w+)\}/g, (_, key: string) => (key in values ? String(values[key]) : `{${key}}`));
+/** `{name}` placeholders; numbers in the language's digits (Arabic ٠–٩). */
+export function fill(template: string, values: Record<string, string | number>, lang = 'en'): string {
+  return fillTemplate(lang, template, values);
 }

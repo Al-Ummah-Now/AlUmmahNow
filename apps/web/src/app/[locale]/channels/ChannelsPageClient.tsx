@@ -23,7 +23,7 @@ export function ChannelsPageClient() {
   const loadPage = useCallback(async (cursor: string | null) => {
     setLoading(true);
     setError(false);
-    logger.info('ChannelsPage: Fetching channels', { cursor: cursor || 'initial' });
+    logger.debug('ChannelsPage: Fetching channels', { cursor: cursor || 'initial' });
     try {
       const page = await listDirectoryChannels({ limit: PAGE_SIZE, cursor: cursor || undefined });
       if (!page) {
@@ -36,7 +36,7 @@ export function ChannelsPageClient() {
         return [...prev, ...page.data.filter((c) => !seen.has(c.id))];
       });
       setNextCursor(page.cursor || null);
-      logger.info('ChannelsPage: Channels loaded', { count: page.data.length, hasMore: !!page.cursor });
+      logger.debug('ChannelsPage: Channels loaded', { count: page.data.length, hasMore: !!page.cursor });
     } catch (err) {
       logger.error('ChannelsPage: Failed to fetch channels', { error: err });
       setError(true);
@@ -82,16 +82,18 @@ export function ChannelsPageClient() {
         ) : (
           <ChannelTileGrid
             channels={channels}
-            renderActions={(channel) =>
-              user && channel.userId === user.id ? (
+            renderActions={(channel) => {
+              const role = !user ? undefined : channel.userId === user.id ? 'owner' as const : user.channels?.find((c) => c.id === channel.id)?.role;
+              return role ? (
                 <ChannelOwnerActions
                   variant="compact"
+                  role={role}
                   channel={{ id: channel.id, name: channel.name, nameLocalized: channel.nameLocalized, isMain: channel.isMain }}
                   className="justify-center"
                   onDeleted={(deletedId) => setChannels((prev) => prev.filter((c) => c.id !== deletedId))}
                 />
-              ) : null
-            }
+              ) : null;
+            }}
           />
         )}
 
@@ -101,7 +103,7 @@ export function ChannelsPageClient() {
               type="button"
               onClick={() => loadPage(nextCursor)}
               disabled={loading}
-              className="px-4 py-2 rounded-lg bg-gray-700 hover:bg-gray-800 text-white disabled:opacity-50"
+              className="px-4 py-2 rounded-lg bg-gray-700 hover:bg-gray-800 text-white aun-disabled-primary"
             >
               {loading ? t.common.loading : t.common.loadMore || t.common.viewAll}
             </button>

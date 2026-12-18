@@ -1,21 +1,24 @@
-import { Num, Str } from "chanfana";
+import { commentSettingsOf } from "../../lib/contentFlags";
+import { canOnVideo } from "../../lib/channelAccess";
+import { Num, Str } from "../../lib/chanfana-params";
 import { z } from "zod";
 import { Video, ResponseError } from "../../lib/types";
 import R2Repository from "../../lib/r2Repo";
 import { OptionalAuthRoute, AppContext } from '../../base';
 import { logger } from "../../lib/logger";
-import { isVideoRemoved } from "../../lib/visibility";
+import { isVideoRemoved, isRestrictedVideo } from "../../lib/visibility";
 import {
 	CommentViewer,
 	DEFAULT_COMMENT_PAGE_SIZE,
 	MAX_COMMENT_PAGE_SIZE,
-	getCommentSettings,
 	isCommentVisible,
 	paginateReplies,
 	StoredComment,
 } from "../../lib/comments";
 import { toCommentListItems } from "../../lib/commentAuthors";
+import { reactorId } from "../../lib/reactions";
 import { CommentListItemSchema } from "./commentList";
+import { isClosedTo } from '../../lib/videoReadAccess';
 
 /**
  * GET /api/videos/:id/comments/:cid/replies
@@ -65,17 +68,19 @@ export class CommentRepliesList extends OptionalAuthRoute {
 		const { id, cid } = request.params;
 		const { limit, cursor } = request.query;
 		const userId = this.getUserId(c);
-		const viewerChannelId = userId ? c.req.header('channelId') : undefined;
+		// The viewer's current identity: the channel, or the member themselves without one
+		const viewerChannelId = userId ? reactorId(c.req.header('channelId'), userId) : undefined;
 
 		type VideoType = z.infer<typeof Video>;
 		const video = await new R2Repository<VideoType>(c.env.videos).getObject(id);
-		if (!video || isVideoRemoved(video) || (video.isPublic === false && (!userId || video.userId !== userId))) {
+		if (!video || isVideoRemoved(video) || (await isClosedTo(c.env, video, userId))) {
 			return c.json({ success: false, error: "Object not found" }, 404);
 		}
 
-		const viewer: CommentViewer = { userId, isVideoOwner: !!userId && video.userId === userId };
+		// Held comments show to the video's owner and to channel admins and moderators
+		const viewer: CommentViewer = { userId, isVideoOwner: await canOnVideo(c.env as never, video, userId, 'comment.moderate') };
 		const parent = ((video.comments || []) as unknown as StoredComment[]).find((cm) => cm.id === cid);
-		if (getCommentSettings(video) === 'off' || !parent || !isCommentVisible(parent, viewer)) {
+		if ((await commentSettingsOf(c.env, video)) === 'off' || !parent || !isCommentVisible(parent, viewer)) {
 			return c.json({ success: false, error: "Object not found" }, 404);
 		}
 

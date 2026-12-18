@@ -18,25 +18,29 @@
     "openapi:generate": "tsx --conditions=import scripts/generate-openapi.ts",
     "test:api": "curl -s http://127.0.0.1:3086/test | jq .",
     "test:health": "curl -s http://127.0.0.1:3086/health | jq .",
-    "test:metrics": "curl -s http://127.0.0.1:3086/metrics | jq ."
+    "test:metrics": "curl -s http://127.0.0.1:3086/metrics | jq .",
+    "lint": "eslint src"
   },
   "dependencies": {
     "@al-ummah/logger": "workspace:*",
     "@al-ummah/shared-types": "workspace:*",
-    "@bunny.net/storage-sdk": "0.3.0",
-    "@al-ummah-now/openauth": "1.0.15",
-    "chanfana": "^2.8.0",
-    "hono": "^4.12.28",
-    "sanitize-html": "^2.14.0",
+    "@al-ummah/theme-packages": "workspace:*",
+    "@bunny.net/storage-sdk": "0.3.2",
+    "@al-ummah-now/openauth": "1.2.4",
+    "chanfana": "^3.7.0",
+    "hono": "^4.13.23",
+    "jose": "6.2.19",
+    "sanitize-html": "^2.18.2",
     "tus-js-client": "^4.3.1",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7",
+    "uuid": "^14.0.3"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.20251106.1",
+    "@cloudflare/workers-types": "^5.20261209.1",
     "@types/node": "24.10.0",
-    "@types/sanitize-html": "^2.13.0",
+    "@types/sanitize-html": "^2.16.2",
     "@types/service-worker-mock": "^2.0.1",
-    "tsx": "^4.19.2",
+    "tsx": "^4.23.15",
     "typescript": "5.9.3",
     "wrangler": "^4.108.0"
   }
