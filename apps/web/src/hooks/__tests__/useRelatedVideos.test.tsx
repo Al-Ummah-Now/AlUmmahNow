@@ -40,6 +40,29 @@ describe('useRelatedVideos (#1552)', () => {
     expect(reportError).toHaveBeenCalledWith(error, expect.objectContaining({ shown: true }));
   });
 
+  it('asks once more when the server action answered with a non-Flight response, and loads on the second answer', async () => {
+    related.mockRejectedValueOnce(new Error('An unexpected response was received from the server.')).mockResolvedValue([card('r1')]);
+    const { result } = renderHook(() => useRelatedVideos('cur'));
+    await waitFor(() => expect(result.current.status).toBe('loaded'));
+    expect(related).toHaveBeenCalledTimes(2);
+    expect(reportError).not.toHaveBeenCalled();
+  });
+
+  it('shows the failed shelf without an error report when the non-Flight response repeats', async () => {
+    related.mockRejectedValue(new Error('An unexpected response was received from the server.'));
+    const { result } = renderHook(() => useRelatedVideos('cur'));
+    await waitFor(() => expect(result.current.status).toBe('failed'));
+    expect(related).toHaveBeenCalledTimes(2);
+    expect(reportError).not.toHaveBeenCalled();
+  });
+
+  it('does not retry other failures on its own', async () => {
+    related.mockRejectedValue(new RelatedUnavailableError());
+    const { result } = renderHook(() => useRelatedVideos('cur'));
+    await waitFor(() => expect(result.current.status).toBe('failed'));
+    expect(related).toHaveBeenCalledTimes(1);
+  });
+
   it('retry requests the shelf again: loading, then the new answer', async () => {
     related.mockRejectedValueOnce(new RelatedUnavailableError()).mockResolvedValue([card('r1')]);
     const { result } = renderHook(() => useRelatedVideos('cur'));
