@@ -16,6 +16,8 @@ import {
 	indexStaleness,
 	noKeyRepos,
 	readReleases,
+	readReleaseNotesForTag,
+	ReleaseNotesUnavailableError,
 	readReleasesHealth,
 	releaseRepoFor,
 	rootKeys,
@@ -1741,5 +1743,50 @@ describe('release index', () => {
 		const first = (await readReleases(kv2 as unknown as KVNamespace)).unpublished?.[`github:${TOOLS}`]?.[tag];
 		await indexReleases(env(kv2), { fetchImpl: fakeFetch({ ...base, [dl(tag, 'app-release.json')]: asStable[dl(tag, 'app-release.json')] }), now: () => new Date(T0 + 600_000), recheckUnpublished: true });
 		assert.equal((await readReleases(kv2 as unknown as KVNamespace)).unpublished?.[`github:${TOOLS}`]?.[tag]?.next, first?.next);
+	});
+});
+
+describe('release notes for a tag when GitHub is down', () => {
+	const keyed = async () => {
+		const kv = new MemoryKV();
+		const doc = { ...emptyReleases(), keys: { [TOOLS]: { serial: 1, list: '{}', sig: '', revoked: [], yanked: [], acceptedAt: new Date(0).toISOString() } } };
+		await kv.put(RELEASES_KEY, JSON.stringify(doc));
+		return kv as unknown as KVNamespace;
+	};
+	const realFetch = globalThis.fetch;
+	const stub = (impl: typeof fetch) => { globalThis.fetch = impl; };
+	const restore = () => { globalThis.fetch = realFetch; };
+
+	it('answers a retryable error, not a raw one, when the release download is a GitHub 521', async () => {
+		stub((async () => new Response('', { status: 521 })) as typeof fetch);
+		try {
+			await assert.rejects(readReleaseNotesForTag(await keyed(), TOOLS, 'v2026.12.18'), (e: unknown) => e instanceof ReleaseNotesUnavailableError && /521/.test((e as Error).message));
+		} finally {
+			restore();
+		}
+	});
+
+	it('answers a retryable error when GitHub rate limits or the connection fails', async () => {
+		try {
+			stub((async () => new Response('', { status: 429 })) as typeof fetch);
+			await assert.rejects(readReleaseNotesForTag(await keyed(), TOOLS, 'v2026.12.18'), ReleaseNotesUnavailableError);
+			stub((async () => { throw new TypeError('network connection lost'); }) as typeof fetch);
+			await assert.rejects(readReleaseNotesForTag(await keyed(), TOOLS, 'v2026.12.18'), ReleaseNotesUnavailableError);
+		} finally {
+			restore();
+		}
+	});
+
+	it('still answers null for a tag GitHub says has no manifest, and never asks GitHub for a repo with no keys', async () => {
+		const calls: string[] = [];
+		stub((async (input: RequestInfo | URL) => { calls.push(String(input)); return new Response('', { status: 404 }); }) as typeof fetch);
+		try {
+			assert.equal(await readReleaseNotesForTag(await keyed(), TOOLS, 'v2026.12.18'), null);
+			calls.length = 0;
+			assert.equal(await readReleaseNotesForTag(new MemoryKV() as unknown as KVNamespace, TOOLS, 'v2026.12.18'), null);
+			assert.deepEqual(calls, []);
+		} finally {
+			restore();
+		}
 	});
 });

@@ -14,9 +14,10 @@ import { APPS, PLATFORMS } from '../../lib/app-config';
 import { AVAILABILITY_KEY, type AvailabilityDocument } from '../../lib/app-updates/answer';
 import type { AppContext } from '../../base';
 import { apiError } from '../../lib/api-error';
+import { logger } from '../../lib/logger';
 import { readDownloadsVisibility, writeDownloadsVisibility } from '../../lib/app-updates/downloads';
 import { forgetFeatureCaches } from '../../lib/features';
-import { STALE_AFTER_MS, indexStaleness, readReleaseNotesForTag, readReleases, readReleasesHealth } from '../../lib/app-updates/releases';
+import { STALE_AFTER_MS, ReleaseNotesUnavailableError, indexStaleness, readReleaseNotesForTag, readReleases, readReleasesHealth } from '../../lib/app-updates/releases';
 import { runReleaseIndex } from '../../lib/app-updates/run';
 
 /** The Releases tab's health line: when each GitHub repo was last read in full, and whether the index is stale. */
@@ -48,13 +49,20 @@ export class AppReleaseNotesGet extends PublicRoute {
 		tags: ['Internal'],
 		summary: 'Read verified app release notes for a tag (internal)',
 		request: { query: z.object({ repo: z.enum(APP_RELEASE_REPOS), tag: z.string().regex(/^[\w][\w.+-]{0,99}$/) }) },
-		responses: { '200': { description: 'Verified notes and app/platform pairs, if available' }, '401': { description: 'Missing or wrong X-API-Key' } },
+		responses: { '200': { description: 'Verified notes and app/platform pairs, if available' }, '503': { description: 'GitHub could not be read for a tag the index has not stored; try again later' }, '401': { description: 'Missing or wrong X-API-Key' } },
 	};
 
 	async handle(c: AppContext) {
 		const { query } = await this.getValidatedData<typeof this.schema>();
-		const result = await readReleaseNotesForTag(c.env.APP_CONFIG, query.repo, query.tag);
-		return c.json({ success: true, result });
+		try {
+			const result = await readReleaseNotesForTag(c.env.APP_CONFIG, query.repo, query.tag);
+			return c.json({ success: true, result });
+		} catch (error) {
+			if (!(error instanceof ReleaseNotesUnavailableError)) throw error;
+			// GitHub is down or limiting: the caller retries, and the stored notes (if any) were already tried
+			logger.warn('[AppReleases] GitHub could not be read for release notes', { repo: query.repo, reason: error.reason });
+			return apiError(c, 503, 'service_unavailable', { error: 'github_unavailable' }, { 'Retry-After': '300' });
+		}
 	}
 }
 
