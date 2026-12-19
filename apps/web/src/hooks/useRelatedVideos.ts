@@ -22,6 +22,10 @@ export interface RelatedVideosState {
   retry: () => void;
 }
 
+/** What Next's client throws when a Server Action answered with something that is not a Flight response (a gateway page, a bot's reply). */
+const NON_FLIGHT_RESPONSE = 'An unexpected response was received from the server.';
+const isNonFlightResponse = (error: unknown) => error instanceof Error && error.message === NON_FLIGHT_RESPONSE;
+
 /**
  * The related videos of `videoId`, requested when the video changes or the viewer retries. The
  * shelf belongs to the video, so it is not requested again when the auth state settles.
@@ -36,7 +40,13 @@ export function useRelatedVideos(videoId: string): RelatedVideosState {
     let cancelled = false;
     setVideos([]);
     setStatus('loading');
-    fetchRelatedVideos(videoId).then(
+    // A non-Flight response is usually a transient gateway page: ask once more before showing the failure
+    fetchRelatedVideos(videoId)
+      .catch((error: unknown) => {
+        if (!isNonFlightResponse(error)) throw error;
+        return fetchRelatedVideos(videoId);
+      })
+      .then(
       (list) => {
         if (cancelled) return;
         setVideos(list);
@@ -46,6 +56,13 @@ export function useRelatedVideos(videoId: string): RelatedVideosState {
       },
       (error: unknown) => {
         if (cancelled) return;
+        // Still not a Flight response after the retry: a gateway or a crawler, not a fault of ours to chase.
+        // The viewer still gets "Try again", and the Errors page is left alone.
+        if (isNonFlightResponse(error)) {
+          logger.warn('[useRelatedVideos] Server action answered with a non-Flight response', { videoId, attempt });
+          setStatus('failed');
+          return;
+        }
         // The viewer sees this failure ("couldn't load… Try again"), so it reaches the Errors page
         reportError(error, { shown: true, extra: { step: 'related-videos', videoId, attempt } });
         setStatus('failed');
