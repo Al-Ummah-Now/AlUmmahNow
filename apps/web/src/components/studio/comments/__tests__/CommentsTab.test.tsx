@@ -15,6 +15,8 @@ const postReply = jest.fn();
 
 jest.mock('@/hooks/useLanguage', () => ({ useLanguage: () => ({ t: mockT }) }));
 jest.mock('@/lib/logger-client', () => ({ logger: { error: jest.fn(), warn: jest.fn() } }));
+// The signed-in person manages ch1 and wrote comment "mine"
+jest.mock('@/hooks/multiAccountContext', () => ({ useAccountContext: () => ({ user: { id: 'u-mine', channels: [{ id: 'ch1' }] } }) }));
 jest.mock('@/components/moderation/ReportContentButton', () => ({ __esModule: true, default: (p: { contentId: string }) => <div data-testid="report-dialog">{p.contentId}</div> }));
 jest.mock('@/lib/api/studio-comments', () => ({
   listChannelComments: (...a: unknown[]) => list(...a),
@@ -207,6 +209,30 @@ describe('CommentsTab', () => {
     await userEvent.click(within(first).getByTestId('studio-comment-more'));
     await userEvent.click(await screen.findByTestId('studio-comment-report'));
     expect(screen.getByTestId('report-dialog')).toHaveTextContent('a');
+  });
+
+  it('offers no Report or Block on the viewer\'s own comment or the channel\'s, and both on someone else\'s', async () => {
+    list.mockResolvedValue({
+      items: [
+        c('mine', { author: { userId: 'u-mine', channelId: null, displayName: 'Salma Haddad' } }),
+        c('team', { author: { userId: 'u-team', channelId: 'ch1', displayName: 'My channel' } }),
+        c('other'),
+      ],
+      nextCursor: null,
+      total: 3,
+    });
+    show();
+    const [mine, team, other] = await rows();
+    for (const own of [mine, team]) {
+      await userEvent.click(within(own).getByTestId('studio-comment-more'));
+      expect(await screen.findByTestId('studio-comment-only-this')).toBeInTheDocument();
+      expect(screen.queryByTestId('studio-comment-report')).toBeNull();
+      expect(screen.queryByTestId('studio-comment-block')).toBeNull();
+      await userEvent.keyboard('{Escape}');
+    }
+    await userEvent.click(within(other).getByTestId('studio-comment-more'));
+    expect(await screen.findByTestId('studio-comment-report')).toBeInTheDocument();
+    expect(screen.getByTestId('studio-comment-block')).toBeInTheDocument();
   });
 
   it('shows only one target and links back to everything', async () => {

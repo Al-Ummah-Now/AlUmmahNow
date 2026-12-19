@@ -26,6 +26,8 @@ import { useConfirm } from '@/components/ui/confirm-dialog';
 import { channelLabel } from '@/lib/channel-name';
 import { MenuButton } from '@/components/common/MenuButton';
 import ReportContentButton from '@/components/moderation/ReportContentButton';
+import { useAccountContext } from '@/hooks/multiAccountContext';
+import { isOwnContent } from '@/lib/own-content';
 import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
 import { Ban, Flag, MoreVertical, Pencil, Pin } from 'lucide-react';
 import { Trash2 } from '@/components/ui/lucide-legacy-icons';
@@ -95,6 +97,9 @@ export default function Comment({
   }, [comment.isPinned]);
 
   const isOwner = userId === comment.userId;
+  // The viewer's own: theirs, or written by a channel they manage. No Report or Block on it (lib/own-content)
+  const viewerChannels = useAccountContext()?.user?.channels;
+  const isOwn = isOwner || isOwnContent({ id: userId, channels: viewerChannels }, { userId: comment.userId, channelId: comment.channelId });
   // The shared relative time, like the post card above it («قبل ساعتين», "2 hours ago")
   const timeAgo = formatRelativeTime(comment.createdAt, isRTL ? 'ar' : 'en');
 
@@ -335,11 +340,11 @@ export default function Comment({
                   ...((isOwner || isPostOwner)
                     ? [{ id: 'delete', label: isRTL ? 'حذف' : 'Delete', icon: <Trash2 className="w-4 h-4" />, danger: true, testId: 'comment-delete', onSelect: handleDelete }]
                     : []),
-                  ...(userId && !isOwner
+                  ...(userId && !isOwn
                     ? [{ id: 'report', label: t.reportContent.report, icon: <Flag className="w-4 h-4" />, testId: 'comment-report', onSelect: () => setReportOpen(true) }]
                     : []),
                   // Posted as a channel: block the channel; posted as themselves: block the person
-                  ...(userId && !isOwner
+                  ...(userId && !isOwn
                     ? [{
                         id: 'block',
                         label: comment.channelId ? blockText.blockChannel : blockText.blockPerson,
@@ -352,7 +357,7 @@ export default function Comment({
               >
                 <MoreVertical className="w-5 h-5 text-[var(--fanous-color-text-secondary)]" aria-hidden="true" />
               </MenuButton>
-              {userId && !isOwner && (
+              {userId && !isOwn && (
                 <ReportContentButton
                   contentType="comment"
                   contentId={comment.id}

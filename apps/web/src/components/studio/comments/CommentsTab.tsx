@@ -39,6 +39,8 @@ import { logger } from '@/lib/logger-client';
 import { can, type StudioRole } from '@/lib/studio/permissions';
 import { COMMENT_TABS, MAX_COMMENT_SELECTION } from '@/lib/studio/params';
 import { cn } from '@/lib/utils';
+import { useAccountContext } from '@/hooks/multiAccountContext';
+import { isOwnContent } from '@/lib/own-content';
 import { OnTitle } from './OnTitle';
 
 const PAGE_SIZE = 20;
@@ -393,6 +395,7 @@ interface RowProps {
 }
 
 function CommentRow({ locale, lang, comment, tab, base, channel, canSpeak, selected, onToggle, busy, replying, onReply, onReplied, onApprove, onRemove, onRestore, onHold, onFlag, onReport, onBlock }: RowProps) {
+  const own = isOwnContent(useAccountContext()?.user, comment.author);
   const { t } = useLanguage();
   const text = t.studio.commentsPage;
   const heldByModeration = comment.heldBy === 'moderation';
@@ -509,10 +512,15 @@ function CommentRow({ locale, lang, comment, tab, base, channel, canSpeak, selec
             <DropdownMenuItem asChild>
               <Link href={`${base}?tab=${tab}&target=${encodeURIComponent(targetKey)}`} data-testid="studio-comment-only-this">{text.filters.onlyThis}</Link>
             </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={onReport} data-testid="studio-comment-report">{text.actions.report}</DropdownMenuItem>
-            {comment.author.userId && (
-              <DropdownMenuItem onSelect={onBlock} className="text-[var(--fanous-color-error-text)] focus:text-[var(--fanous-color-error-text)]" data-testid="studio-comment-block">{text.actions.block}</DropdownMenuItem>
+            {/* Written by the viewer, or by a channel they manage: no Report or Block (lib/own-content) */}
+            {!own && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={onReport} data-testid="studio-comment-report">{text.actions.report}</DropdownMenuItem>
+                {comment.author.userId && (
+                  <DropdownMenuItem onSelect={onBlock} className="text-[var(--fanous-color-error-text)] focus:text-[var(--fanous-color-error-text)]" data-testid="studio-comment-block">{text.actions.block}</DropdownMenuItem>
+                )}
+              </>
             )}
           </DropdownMenuContent>
         </DropdownMenu>
