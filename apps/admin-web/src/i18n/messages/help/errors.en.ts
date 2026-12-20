@@ -43,6 +43,11 @@ const errors = {
       tip: 'Open: needs an admin. Retrying: a retry is running. Resolved: it worked. Dismissed: closed with no action.',
       body: 'Every item that needs action is open until someone retries it or dismisses it. A retry that succeeds resolves it; one that fails leaves it open with the new result.',
     },
+    'playback-failures': {
+      label: 'Playback failures',
+      tip: 'Who could not play this video (real viewers or bots and crawlers) and, for each attempt, the request the player made and what the video CDN answered.',
+      body: 'When a player gives up on a video source it records the failed playlist request and the answer: the status, the headers the browser could read, the start of the body and how long it took. A failure the browser could not read (blocked or offline) says so instead of a status. Signed parts of the address are hidden, and no IP addresses or cookies are kept. Only failures seen by real viewers open an item here; bot and crawler failures are listed but stay quiet. The newest {#20} attempts of the last {#30} days are kept for each video.',
+    },
     'retry-result': {
       label: 'Last result',
       tip: 'What happened the last time this was tried. The tooltip shows the exact message from the server.',

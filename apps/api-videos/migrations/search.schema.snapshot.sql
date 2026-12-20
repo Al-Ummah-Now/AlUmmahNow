@@ -125,6 +125,7 @@
 --   apps/api-videos/migrations/search/0171_bulk_transcribe.sql
 --   apps/api-videos/migrations/search/0172_caption_jobs_origin.sql
 --   apps/api-videos/migrations/search/0173_caption_budget_resumes.sql
+--   apps/api-videos/migrations/search/0174_playback_failures.sql
 
 CREATE TABLE account_event_status (id INTEGER PRIMARY KEY CHECK (id = 1), last_valid_at INTEGER NOT NULL);
 CREATE TABLE account_event_users (user_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, jti TEXT NOT NULL, type TEXT NOT NULL, purged INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, lease TEXT, lease_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL) WITHOUT ROWID;
@@ -235,6 +236,8 @@ CREATE TABLE media_provider_health (provider TEXT NOT NULL, minute TEXT NOT NULL
 CREATE TABLE media_provider_refs (provider TEXT NOT NULL, ref TEXT NOT NULL, video_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (provider, ref));
 CREATE TABLE media_r2_verified (video_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, rev TEXT NOT NULL, library_id INTEGER, channel_id TEXT, verified_at TEXT NOT NULL, checks TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE metadata_translations (video_id TEXT NOT NULL, lang TEXT NOT NULL, source_hash TEXT NOT NULL, title TEXT NOT NULL, description TEXT, provider TEXT NOT NULL, model TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (video_id, lang)) WITHOUT ROWID;
+CREATE TABLE playback_failure_daily (video_id TEXT NOT NULL, day TEXT NOT NULL, client TEXT NOT NULL, status INTEGER NOT NULL, n INTEGER NOT NULL DEFAULT 0, last_at INTEGER NOT NULL, PRIMARY KEY (video_id, day, client, status)) WITHOUT ROWID;
+CREATE TABLE playback_failures (id TEXT PRIMARY KEY, video_id TEXT NOT NULL, received_at INTEGER NOT NULL, provider TEXT NOT NULL, reason TEXT NOT NULL, status INTEGER, client TEXT NOT NULL, surface TEXT NOT NULL, app TEXT, app_version TEXT, capture TEXT);
 CREATE TABLE playback_fallback_daily (day TEXT NOT NULL, requested TEXT NOT NULL, actual TEXT NOT NULL, reason TEXT NOT NULL, server_fallbacks INTEGER NOT NULL DEFAULT 0, qoe_sessions INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, requested, actual, reason));
 CREATE TABLE playback_qoe_daily (day TEXT NOT NULL, provider TEXT NOT NULL, device TEXT NOT NULL, country TEXT NOT NULL, sessions INTEGER NOT NULL DEFAULT 0, started INTEGER NOT NULL DEFAULT 0, startup_ms_sum INTEGER NOT NULL DEFAULT 0, rebuffers INTEGER NOT NULL DEFAULT 0, rebuffer_ms INTEGER NOT NULL DEFAULT 0, watch_ms INTEGER NOT NULL DEFAULT 0, kbps_watch_s REAL NOT NULL DEFAULT 0, peak_kbps_sum INTEGER NOT NULL DEFAULT 0, switches INTEGER NOT NULL DEFAULT 0, errors INTEGER NOT NULL DEFAULT 0, fallbacks INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, provider, device, country));
 CREATE TABLE playlist_suggest_decisions (channel_id TEXT NOT NULL, group_key TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('dismissed', 'created')), playlist_id TEXT, actor_id TEXT NOT NULL, decided_at INTEGER NOT NULL, PRIMARY KEY (channel_id, group_key)) WITHOUT ROWID;
@@ -539,6 +542,9 @@ CREATE INDEX idx_media_originals_due ON media_originals (deleted_at, completed_a
 CREATE INDEX idx_media_originals_sweep ON media_originals (completed_at, video_id) WHERE deleted_at IS NULL AND keep IS NULL;
 CREATE INDEX idx_media_provider_refs_video ON media_provider_refs (video_id);
 CREATE INDEX idx_media_r2_verified_library ON media_r2_verified (library_id, video_id);
+CREATE INDEX idx_playback_failure_daily_day ON playback_failure_daily (day);
+CREATE INDEX idx_playback_failures_received ON playback_failures (received_at);
+CREATE INDEX idx_playback_failures_video ON playback_failures (video_id, received_at DESC);
 CREATE INDEX idx_playlist_suggest_groups_channel ON playlist_suggest_groups (channel_id, member_count DESC, id);
 CREATE INDEX idx_playlist_suggest_keys_video ON playlist_suggest_keys (video_id);
 CREATE INDEX idx_playlist_suggest_videos_channel ON playlist_suggest_videos (channel_id, indexed_at);

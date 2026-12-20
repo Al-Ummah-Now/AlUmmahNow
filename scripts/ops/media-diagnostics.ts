@@ -512,6 +512,263 @@ async function statusReport(env: EnvName): Promise<void> {
 }
 let recordsRead = 0;
 
+/** A client family from a User-Agent: a fixed word, never the raw string. Pure. */
+export function uaFamily(ua: unknown): string {
+	if (typeof ua !== 'string' || !ua.trim()) return 'none';
+	const s = ua;
+	for (const [re, name] of [
+		[/Googlebot|Google-InspectionTool|GoogleOther|Storebot-Google|AdsBot-Google|Mediapartners-Google|Google-Extended|APIs-Google/i, 'googlebot'],
+		[/bingbot|BingPreview|msnbot|adidxbot/i, 'bingbot'],
+		[/YandexBot|YandexRenderResources|Yandex/i, 'yandex'],
+		[/Baiduspider/i, 'baidu'], [/DuckDuckBot|DuckAssistBot/i, 'duckduckgo'], [/Applebot/i, 'applebot'], [/PetalBot/i, 'petalbot'],
+		[/AhrefsBot|SemrushBot|MJ12bot|DotBot|DataForSeoBot|BLEXBot|serpstat/i, 'seo-bot'],
+		[/GPTBot|ChatGPT-User|OAI-SearchBot|ClaudeBot|Claude-User|PerplexityBot|Bytespider|CCBot|Amazonbot|meta-externalagent|cohere-ai|Diffbot/i, 'ai-bot'],
+		[/facebookexternalhit|Facebot|Twitterbot|LinkedInBot|Slackbot|Discordbot|TelegramBot|WhatsApp|Pinterest/i, 'social-bot'],
+		[/HeadlessChrome|PhantomJS|Puppeteer|Playwright|Lighthouse|Chrome-Lighthouse|PTST|GTmetrix|Pingdom|UptimeRobot/i, 'headless'],
+		[/curl|wget|python|aiohttp|httpx|Go-http-client|okhttp|axios|node-fetch|undici|Java\/|libwww|Scrapy/i, 'script'],
+		[/bot|crawl|spider|slurp|fetcher|preview/i, 'other-bot'],
+		[/AlUmmahNow|Al ?Ummah/i, 'our-app'],
+		[/Edg\//, 'edge'], [/OPR\/|Opera/, 'opera'], [/Firefox\//, 'firefox'], [/Chrome\//, 'chrome'], [/Safari\//, 'safari'],
+	] as [RegExp, string][]) if (re.test(s)) return name;
+	return 'other';
+}
+
+/** Bot or viewer from the family, Cloudflare's verified-bot flag and a signed-in call. Pure. */
+export function clientClass(f: { family: string; verifiedBot?: boolean; signedIn?: boolean }): 'viewer' | 'bot' | 'unknown' {
+	if (f.signedIn) return 'viewer';
+	if (f.verifiedBot) return 'bot';
+	if (['googlebot', 'bingbot', 'yandex', 'baidu', 'duckduckgo', 'applebot', 'petalbot', 'seo-bot', 'ai-bot', 'social-bot', 'headless', 'script', 'other-bot'].includes(f.family)) return 'bot';
+	if (['chrome', 'firefox', 'safari', 'edge', 'opera', 'our-app'].includes(f.family)) return 'viewer';
+	return 'unknown';
+}
+
+/** A header of an invocation event, whatever shape Workers Logs gives it (object or [name, value] pairs) */
+function headerOf(h: unknown, name: string): string | undefined {
+	if (!h) return undefined;
+	if (Array.isArray(h)) {
+		const hit = h.find((x) => Array.isArray(x) && String(x[0]).toLowerCase() === name);
+		return hit ? String(hit[1]) : undefined;
+	}
+	if (typeof h === 'object') for (const [k, v] of Object.entries(h as Record<string, unknown>)) if (k.toLowerCase() === name) return String(v);
+	return undefined;
+}
+
+/** Key paths of an object (names only, never values), for finding where Workers Logs keeps a field */
+function keyPaths(o: unknown, prefix = '', out: string[] = [], depth = 0): string[] {
+	if (!o || typeof o !== 'object' || Array.isArray(o) || depth > 5) return out;
+	for (const [k, v] of Object.entries(o as Record<string, unknown>)) {
+		const path = prefix ? `${prefix}.${k}` : k;
+		if (/headers$/i.test(k)) out.push(`${path}{${Array.isArray(v) ? v.map((x) => (Array.isArray(x) ? x[0] : '?')).join(',') : v && typeof v === 'object' ? Object.keys(v).join(',') : typeof v}}`);
+		else if (v && typeof v === 'object' && !Array.isArray(v)) keyPaths(v, path, out, depth + 1);
+		else out.push(path);
+	}
+	return out;
+}
+
+export interface FallbackFacts { family: string; client: 'viewer' | 'bot' | 'unknown'; verifiedBot?: boolean; botCategory?: string; botScore?: number; signedIn: boolean; country?: string; asOrg?: string; refererHost?: string; app?: string }
+
+/** The facts of one /playback request's invocation event: no IP, no raw User-Agent, no query string. Pure. */
+export function fallbackFacts(e: any): FallbackFacts {
+	const req = e?.$workers?.event?.request ?? e?.event?.request ?? {};
+	const h = req.headers;
+	const cf = req.cf ?? e?.$workers?.event?.cf ?? {};
+	const family = uaFamily(headerOf(h, 'user-agent'));
+	const auth = headerOf(h, 'authorization');
+	// Present at all (Workers Logs may redact the value): a signed-in call
+	const signedIn = typeof auth === 'string' && auth.trim().length > 0;
+	const bm = cf.botManagement ?? {};
+	const verifiedBot = bm.verifiedBot === true || typeof cf.verifiedBotCategory === 'string' && cf.verifiedBotCategory.length > 0 ? true : undefined;
+	let refererHost: string | undefined;
+	try {
+		const r = headerOf(h, 'referer');
+		refererHost = r ? new URL(r).host : undefined;
+	} catch {
+		refererHost = 'unparsable';
+	}
+	const client = headerOf(h, 'x-aun-client');
+	return {
+		family,
+		client: clientClass({ family: client ? 'our-app' : family, verifiedBot, signedIn }),
+		...(verifiedBot ? { verifiedBot } : {}),
+		...(typeof cf.verifiedBotCategory === 'string' && cf.verifiedBotCategory ? { botCategory: cf.verifiedBotCategory } : {}),
+		...(typeof bm.score === 'number' ? { botScore: bm.score } : {}),
+		signedIn,
+		...(typeof cf.country === 'string' ? { country: cf.country } : {}),
+		...(typeof cf.asOrganization === 'string' ? { asOrg: clip(cf.asOrganization, 60) } : {}),
+		...(refererHost ? { refererHost } : {}),
+		...(client ? { app: clip(client.split(' ')[0] ?? '', 40) } : {}),
+	};
+}
+
+/** Bunny-only published videos (no R2 job): the set the fallbacks are checked against */
+export const BUNNY_ONLY_SQL = `SELECT v.id, v.upload_status FROM ${VIDEOS} AND j.video_id IS NULL AND v.studio_status = 'published' ORDER BY v.id LIMIT 1000`;
+
+/** Kind of a stored URL, by host and scheme only (never the path). Pure. */
+export function urlKind(url: unknown, hosts: { primary: string; legacy: string }): string {
+	if (typeof url !== 'string' || !url.trim()) return 'none';
+	const u = url.trim();
+	const m = /^(https?:)?(\/\/)?([^/?#]+)/i.exec(u);
+	const scheme = m?.[1] ? m[1].toLowerCase().replace(':', '') : m?.[2] ? 'proto-relative' : 'schemeless';
+	const host = (m?.[3] ?? '').toLowerCase();
+	const where = host === hosts.primary ? 'bunny-primary' : host === hosts.legacy ? 'bunny-legacy' : /\.b-cdn\.net$/.test(host) ? 'bunny-other' : /(^|\.)alummahnow\.net$/.test(host) ? 'ours' : /mediadelivery\.net$|bunnycdn\.com$/.test(host) ? 'bunny-api' : 'other';
+	return `${scheme}:${where}`;
+}
+
+/** Which Bunny library a record points at, as lib/bunny/libraries.ts pickLibrary reads it: shape only. Pure. */
+export function libraryHintFacts(v: any, hosts: { primary: string; legacy: string }): Record<string, unknown> {
+	if (!v || typeof v !== 'object') return { record: v === null ? 'missing' : 'unreadable' };
+	const bunny = v.media?.providers?.bunny;
+	return {
+		uploadStatus: v.uploadStatus ?? null,
+		bunnyLibraryId: v.bunnyLibraryId ?? null,
+		providerLibraryId: bunny?.libraryId ?? null,
+		providerRefIsId: bunny?.ref ? bunny.ref === v.id : null,
+		bunnyRemoved: v.bunnyRemoved ? true : undefined,
+		hasMedia: v.media ? true : false,
+		playUrl: urlKind(v.playUrl, hosts),
+		thumbnailUrl: urlKind(v.thumbnailUrl, hosts),
+		imported: v.importedFrom ? true : undefined,
+	};
+}
+
+/** Fallback and QoE history (daily aggregates, no ids): when the Bunny 4xx started, and whether any Bunny session played */
+export const FALLBACK_HISTORY_SQL = {
+	fallbacksDaily: `SELECT day, requested, actual, reason, server_fallbacks, qoe_sessions FROM playback_fallback_daily WHERE day >= date('now', '-60 days') ORDER BY day, requested, reason`,
+	bunnyQoeDaily: `SELECT day, device, country, sessions, started, errors, fallbacks, watch_ms FROM playback_qoe_daily WHERE provider = 'bunny' AND day >= date('now', '-60 days') ORDER BY day`,
+} as const;
+
+const BUNNY_HOSTS = { primary: 'vz-25839d05-80d.b-cdn.net', legacy: 'vz-215a1ffd-a5a.b-cdn.net' };
+
+async function bunnyOnlyHints(env: EnvName, failedIds: Set<string>): Promise<void> {
+	p('## Bunny-only videos: library hints, failed vs not');
+	const r = await post(`/accounts/${account}/d1/database/${SEARCH_D1[env]}/query`, { sql: BUNNY_ONLY_SQL });
+	if (!r.ok) return void p(`- not readable: ${errs(r)}`);
+	const rows: { id: string }[] = r.body?.result?.[0]?.results ?? [];
+	const tally = new Map<string, { failed: number; not: number }>();
+	let read = 0;
+	for (const row of rows) {
+		if (typeof row.id !== 'string' || !/^[A-Za-z0-9-]{8,64}$/.test(row.id)) continue;
+		const res = await fetch(`${API}/accounts/${account}/r2/buckets/${VIDEOS_BUCKET[env]}/objects/${encodeURIComponent(row.id)}`, { headers: { authorization: `Bearer ${token}` } });
+		const facts = res.status === 404 ? libraryHintFacts(null, BUNNY_HOSTS) : res.ok ? libraryHintFacts(await res.json().catch(() => undefined), BUNNY_HOSTS) : { record: `HTTP ${res.status}` };
+		read++;
+		const key = JSON.stringify(facts);
+		const t = tally.get(key) ?? { failed: 0, not: 0 };
+		if (failedIds.has(row.id)) t.failed++;
+		else t.not++;
+		tally.set(key, t);
+	}
+	const failedRead = rows.filter((x) => failedIds.has(x.id)).length;
+	fallbackCounts['bunny-only:read'] = read;
+	fallbackCounts['bunny-only:failed'] = failedRead;
+	p(`- ${rows.length} Bunny-only published videos, ${read} records read, ${failedRead} of them in the fallback lines`);
+	for (const [k, t] of [...tally].sort((a, b) => b[1].failed + b[1].not - (a[1].failed + a[1].not))) p(`- failed ${t.failed} · not seen failing ${t.not} · ${k}`);
+}
+
+/** The zone the videos API is served on (alummahnow.net; scripts/media-cdn/apply.ts ZONE_ID) */
+const API_ZONE_ID = 'c4bb47f0b975e752345d0f3700998e09';
+
+/** /playback requests per client from the zone's HTTP analytics: the raw user agent becomes a family word here and is never printed */
+async function fallbackRequestsByClient(since: Date, until: Date): Promise<void> {
+	await zoneByClient(since, until, '/playback requests', 'clientRequestPath_like: "/api/videos/%/playback"', 'zone');
+	// The web's watch pages call api-videos from a Server Action (a POST to the page): who sends those POSTs is who plays
+	await zoneByClient(since, until, 'watch page Server Action POSTs', 'clientRequestHTTPHost: "videos.alummahnow.net", clientRequestHTTPMethodName: "POST", clientRequestPath_like: "/%/video/%"', 'watch');
+}
+
+async function zoneByClient(since: Date, until: Date, title: string, filter: string, prefix: string): Promise<void> {
+	p(`## ${title} by client (zone HTTP analytics)`);
+	const fieldSets = [
+		'userAgent clientCountryName edgeResponseStatus verifiedBotCategory clientRequestHTTPHost',
+		'userAgent clientCountryName edgeResponseStatus clientRequestHTTPHost',
+	];
+	for (const fields of fieldSets) {
+		const r = await post('/graphql', {
+			query: `query($z: String!, $s: Time!, $u: Time!) { viewer { zones(filter: {zoneTag: $z}) {
+				httpRequestsAdaptiveGroups(limit: 5000, filter: {datetime_geq: $s, datetime_leq: $u, ${filter}}) {
+					count dimensions { ${fields} } } } } }`,
+			variables: { z: API_ZONE_ID, s: since.toISOString(), u: until.toISOString() },
+		});
+		const groups: any[] | undefined = r.body?.data?.viewer?.zones?.[0]?.httpRequestsAdaptiveGroups;
+		if (!groups) {
+			p(`- fields "${fields}" unavailable: ${clip(JSON.stringify(r.body?.errors ?? r.status), 400)}`);
+			continue;
+		}
+		const tally = new Map<string, number>();
+		for (const g of groups) {
+			const d = g.dimensions ?? {};
+			const family = uaFamily(d.userAgent);
+			const client = clientClass({ family, verifiedBot: typeof d.verifiedBotCategory === 'string' && d.verifiedBotCategory.length > 0 });
+			const key = JSON.stringify({ client, family, botCategory: d.verifiedBotCategory || undefined, country: d.clientCountryName, as: d.clientASNDescription ? clip(d.clientASNDescription, 50) : undefined, status: d.edgeResponseStatus, host: d.clientRequestHTTPHost });
+			tally.set(key, (tally.get(key) ?? 0) + (g.count ?? 0));
+			fallbackCounts[`${prefix}:client:${client}`] = (fallbackCounts[`${prefix}:client:${client}`] ?? 0) + (g.count ?? 0);
+			fallbackCounts[`${prefix}:family:${family}`] = (fallbackCounts[`${prefix}:family:${family}`] ?? 0) + (g.count ?? 0);
+		}
+		for (const [k, n] of [...tally].sort((a, b) => b[1] - a[1])) p(`- ${n} ${k}`);
+		return;
+	}
+}
+
+/** --mode fallbacks: who sent each "[Media] Playback fell back" (bot or viewer), from the request's invocation event. */
+export const fallbackCounts: Record<string, number> = {};
+async function fallbacksReport(env: EnvName, names: Names, since: Date, until: Date): Promise<void> {
+	p(`# Playback fallbacks by client: ${since.toISOString()} → ${until.toISOString()}`);
+	const timeframe = { from: since.getTime(), to: until.getTime() };
+	const query = (id: string, filters: unknown[]) => post(`/accounts/${account}/workers/observability/telemetry/query`, { queryId: id, timeframe, view: 'events', limit: 2000, parameters: { datasets: ['cloudflare-workers'], filters, filterCombination: 'and' } });
+	const script = { key: '$workers.scriptName', operation: 'eq', type: 'string', value: names.videos };
+	const lines = await query('media-diagnostics-fallback-lines', [script, { key: '$metadata.message', operation: 'includes', type: 'string', value: 'Playback fell back' }]);
+	if (!lines.ok) return void p(`- lines unavailable: ${errs(lines)}`);
+	const events: any[] = lines.body?.result?.events?.events ?? [];
+	const byRequest = new Map<string, any>();
+	const rid = (e: any): string | undefined => e?.$metadata?.requestId ?? e?.$workers?.requestId;
+	for (const e of events) if (rid(e)) byRequest.set(rid(e)!, e);
+	p(`- ${events.length} lines, ${byRequest.size} requests`);
+	// The invocation events of /playback requests (request headers and cf live there, if anywhere)
+	const inv: any[] = [];
+	for (const key of ['$workers.event.request.url', '$workers.event.request.path']) {
+		const r = await query(`media-diagnostics-fallback-inv-${key}`, [script, { key: '$metadata.type', operation: 'eq', type: 'string', value: 'cf-worker-event' }, { key, operation: 'includes', type: 'string', value: '/playback' }]);
+		p(`- invocation query on ${key}: ${r.ok ? `${(r.body?.result?.events?.events ?? []).length} events` : errs(r)}`);
+		if (r.ok) inv.push(...(r.body?.result?.events?.events ?? []));
+		if (inv.length) break;
+	}
+	const invByRequest = new Map<string, any>();
+	for (const e of inv) if (rid(e)) invByRequest.set(rid(e)!, e);
+	// Where the fields are (names only), from one line and one invocation event
+	if (events[0]) p(`- line keys: ${keyPaths(events[0]).join(' ')}`);
+	const anyInv = invByRequest.values().next().value;
+	if (anyInv) p(`- invocation keys: ${keyPaths(anyInv).join(' ')}`);
+	const perVideo = new Map<string, { viewer: number; bot: number; unknown: number; families: Set<string> }>();
+	const count = (k: string) => (fallbackCounts[k] = (fallbackCounts[k] ?? 0) + 1);
+	p('## per request');
+	for (const [id, line] of byRequest) {
+		const src = typeof line.source === 'object' && line.source ? line.source : {};
+		// The line itself may carry the request (log events of a fetch handler do)
+		const facts = fallbackFacts(invByRequest.get(id) ?? line);
+		const videoId = typeof src.videoId === 'string' ? src.videoId : '?';
+		count(`client:${facts.client}`), count(`family:${facts.family}`), count(`reason:${String(src.reason ?? '?')}`), count(`joined:${invByRequest.has(id) ? 'yes' : 'no'}`);
+		const v = perVideo.get(videoId) ?? { viewer: 0, bot: 0, unknown: 0, families: new Set<string>() };
+		v[facts.client]++, v.families.add(facts.family), perVideo.set(videoId, v);
+		p(`- ${new Date(line.timestamp ?? 0).toISOString()} ${videoId} ${String(src.reason ?? '')} ready=${JSON.stringify(src.ready ?? [])} ${JSON.stringify(facts)}`);
+	}
+	await bunnyOnlyHints(env, new Set([...perVideo.keys()]));
+	for (const [name, sql] of Object.entries(FALLBACK_HISTORY_SQL)) {
+		const r = await post(`/accounts/${account}/d1/database/${SEARCH_D1[env]}/query`, { sql });
+		p(`## ${name}`);
+		if (!r.ok) {
+			p(`- not readable: ${errs(r)}`);
+			continue;
+		}
+		for (const row of r.body?.result?.[0]?.results ?? []) p(`- ${JSON.stringify(row)}`);
+	}
+	// The zone's HTTP analytics of the same requests: user agent (as a family word), country, AS, bot category
+	await fallbackRequestsByClient(since, until);
+	const videos = [...perVideo.values()];
+	fallbackCounts['videos'] = videos.length;
+	fallbackCounts['videos:viewer-any'] = videos.filter((v) => v.viewer > 0).length;
+	fallbackCounts['videos:bot-only'] = videos.filter((v) => v.viewer === 0 && v.unknown === 0).length;
+	fallbackCounts['videos:unknown-any'] = videos.filter((v) => v.viewer === 0 && v.unknown > 0).length;
+	p('## counts');
+	for (const [k, n] of Object.entries(fallbackCounts).sort()) p(`- ${k} ${n}`);
+}
+
 async function main(): Promise<void> {
 	if (!token || !account) throw new Error('CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are required');
 	const env = arg('env', 'production') as EnvName;
@@ -524,12 +781,14 @@ async function main(): Promise<void> {
 	const mode = arg('mode', 'full');
 	const statusMode = mode === 'status';
 	const captionsMode = mode === 'captions';
+	const fallbacksMode = mode === 'fallbacks';
 	if (statusMode) await statusReport(env);
+	else if (fallbacksMode) await fallbacksReport(env, names, since, until);
 	else if (captionsMode) await captionsReport(env);
 	else await fullReport(env, names, since, until, search);
 	const sealedPath = arg('sealed', '');
 	if (sealedPath) writeFileSync(sealedPath, JSON.stringify(seal(out.join('\n') + '\n')));
-	process.stdout.write(publicMedia({ env, since, until, ...data, ...(statusMode ? { status: statusCounts } : {}), ...(captionsMode ? { captions: captionCounts } : {}) }).join('\n') + '\n');
+	process.stdout.write(publicMedia({ env, since, until, ...data, ...(statusMode ? { status: statusCounts } : {}), ...(captionsMode ? { captions: captionCounts } : {}), ...(fallbacksMode ? { fallbacks: fallbackCounts } : {}) }).join('\n') + '\n');
 }
 
 async function fullReport(env: EnvName, names: Names, since: Date, until: Date, search: string): Promise<void> {

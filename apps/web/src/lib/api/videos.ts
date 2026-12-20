@@ -1,6 +1,7 @@
 'use server';
 
 import { audioTracksOf } from '@/lib/video/audio-tracks';
+import type { PlaybackFailureCaptureInput } from '@/lib/video/manifest-capture';
 import { VideoObject, VideoInfo } from "@/interfaces";
 import { parseLimitRefusal, type LimitRefusal } from '@/lib/studio/limits';
 import { loadRelated, readLastGoodShelf, RELATED_LIMIT, saveLastGoodShelf, toVideoInfo } from "@/lib/video/related";
@@ -1205,13 +1206,48 @@ export async function fetchFallbackPlayback(
   reason: string,
   anonymous = false,
   exclude: readonly string[] = ['r2'],
+  /** The failed manifest request and the CDN's answer (lib/video/manifest-capture.ts); scrubbed again by the API */
+  capture?: PlaybackFailureCaptureInput | null,
 ): Promise<{ playUrl?: string; thumbnailUrl?: string; delivery?: { source: string }; sources?: unknown } | null> {
   const failed = exclude.filter((p) => /^[a-z0-9]{1,16}$/.test(p)).slice(0, 8);
   if (!/^[A-Za-z0-9-]{8,64}$/.test(id) || !/^[a-z0-9_]{1,32}$/.test(reason) || !failed.length) return null;
+  // The API sees this Worker, not the viewer: it is told the browser's user agent to know a viewer from a bot
+  const viewer = await viewerHeaders();
+  const status = capture?.response?.status;
   return apiRequestServer<{ playUrl?: string; thumbnailUrl?: string; delivery?: { source: string }; sources?: unknown }>({
-    method: 'GET',
-    url: buildApiUrl(`/api/videos/${encodeURIComponent(id)}/playback?exclude=${failed.join(',')}&reason=${reason}`),
+    method: 'POST',
+    url: buildApiUrl(`/api/videos/${encodeURIComponent(id)}/playback`),
+    body: {
+      exclude: failed.join(','),
+      reason,
+      ...(typeof status === 'number' && status >= 100 && status <= 599 ? { status } : {}),
+      ...(capture && JSON.stringify(capture).length <= 12_000 ? { capture } : {}),
+    },
+    ...(Object.keys(viewer).length ? { headers: viewer } : {}),
     functionName: 'fetchFallbackPlayback',
     timeoutMs: 8000,
   }, async () => (anonymous ? null : { accessToken: (await getServerAuthContext())?.accessToken || '' }), false);
+}
+
+/**
+ * Who called this Server Action, for the API's viewer/bot split: the browser's user agent (capped)
+ * and Cloudflare's verified-bot category for that request (e.g. "Page Preview"), if any. No IP.
+ */
+async function viewerHeaders(): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  try {
+    const { headers } = await import('next/headers');
+    const ua = (await headers()).get('user-agent');
+    if (ua) out['X-AUN-Viewer-UA'] = ua.slice(0, 300);
+  } catch {
+    /* outside a request */
+  }
+  try {
+    const { getCloudflareContext } = await import('@opennextjs/cloudflare');
+    const category = (await getCloudflareContext({ async: true })).cf?.verifiedBotCategory;
+    if (typeof category === 'string' && /^[A-Za-z0-9 &()/-]{1,60}$/.test(category)) out['X-AUN-Viewer-Bot'] = category;
+  } catch {
+    /* next dev without the Workers context */
+  }
+  return out;
 }
