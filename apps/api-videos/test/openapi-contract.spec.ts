@@ -68,37 +68,37 @@ describe('normalizeDocPath', () => {
 
 describe('/api/v1 routing', () => {
 	it('rewrites /api/v1/* to /api/* and leaves other paths', () => {
-		const r = resolveApiVersion(new Request('https://h/api/v1/videos/abc?x=1', { method: 'POST', body: 'b' }));
+		const r = resolveApiVersion(new Request('http://localhost/api/v1/videos/abc?x=1', { method: 'POST', body: 'b' }));
 		assert.equal(r.kind, 'versioned');
 		assert.equal(r.kind === 'versioned' && new URL(r.request.url).pathname, '/api/videos/abc');
 		assert.equal(r.kind === 'versioned' && new URL(r.request.url).search, '?x=1');
 		assert.equal(r.kind === 'versioned' && r.request.method, 'POST');
-		assert.equal(resolveApiVersion(new Request('https://h/api/v1')).kind, 'versioned');
-		assert.equal(resolveApiVersion(new Request('https://h/api/videos')).kind, 'unversioned');
-		assert.equal(resolveApiVersion(new Request('https://h/api/v1x')).kind, 'unversioned');
-		assert.deepEqual(resolveApiVersion(new Request('https://h/api/v9/videos')), { kind: 'unsupported', version: '9' });
+		assert.equal(resolveApiVersion(new Request('http://localhost/api/v1')).kind, 'versioned');
+		assert.equal(resolveApiVersion(new Request('http://localhost/api/videos')).kind, 'unversioned');
+		assert.equal(resolveApiVersion(new Request('http://localhost/api/v1x')).kind, 'unversioned');
+		assert.deepEqual(resolveApiVersion(new Request('http://localhost/api/v9/videos')), { kind: 'unsupported', version: '9' });
 	});
 
 	it('serves the app config under /api/v1 with X-API-Version, and the unversioned alias', async () => {
 		const q = '?platform=ios&app=viewer&version=1.0.0';
-		const v1 = await worker.fetch(new Request(`https://h/api/v1/app-config${q}`), {} as never, ctx);
+		const v1 = await worker.fetch(new Request(`http://localhost/api/v1/app-config${q}`), {} as never, ctx);
 		assert.equal(v1.status, 200);
 		assert.equal(v1.headers.get('X-API-Version'), '1');
 		const body: any = await v1.json();
 		assert.equal(body.update.status, 'ok');
-		const legacy = await worker.fetch(new Request(`https://h/api/app-config${q}`), {} as never, ctx);
+		const legacy = await worker.fetch(new Request(`http://localhost/api/app-config${q}`), {} as never, ctx);
 		assert.equal(legacy.status, 200);
 		assert.equal(legacy.headers.get('X-API-Version'), null);
 	});
 
 	it('answers 404 unsupported_api_version for unknown versions', async () => {
-		const res = await worker.fetch(new Request('https://h/api/v2/videos'), {} as never, ctx);
+		const res = await worker.fetch(new Request('http://localhost/api/v2/videos'), {} as never, ctx);
 		assert.equal(res.status, 404);
 		assert.equal(((await res.json()) as any).error, 'unsupported_api_version');
 	});
 
 	it('serves the contract at /api/v1/openapi.json', async () => {
-		const res = await worker.fetch(new Request('https://h/api/v1/openapi.json'), {} as never, ctx);
+		const res = await worker.fetch(new Request('http://localhost/api/v1/openapi.json'), {} as never, ctx);
 		assert.equal(res.status, 200);
 		const doc: any = await res.json();
 		assert.ok(doc.paths['/api/v1/app-config']);

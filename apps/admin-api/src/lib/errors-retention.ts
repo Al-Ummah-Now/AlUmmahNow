@@ -12,6 +12,7 @@ import { effectiveErrorDays, loadRetention, type RetentionBucket } from '@al-umm
 import { pruneErrorData, retireCaptionReviewActions } from './errors-store';
 import { DIAGNOSTIC_RETENTION_DAYS } from './error-diagnostics';
 import { logger } from './logger';
+import { loadTenantRetention } from './tenant-retention';
 import type { D1Database } from './types';
 
 // QA's bucket (al-ummah-now-sourcemaps-qa) also has an R2 lifecycle rule, `expire-14d`, set 2026-11-13:
@@ -110,7 +111,7 @@ export async function runErrorRetention(
   now = new Date(),
 ): Promise<void> {
   try {
-    await loadRetention(env.global_settings, now.getTime(), true);
+    await loadTenantRetention(env, now.getTime(), true);
     // The window in force: the longer old one while a shortening is in transition
     const errorDays = effectiveErrorDays(now.getTime());
     const retiredCaptionReviews = await retireCaptionReviewActions(env.REPORTS_DB, now);

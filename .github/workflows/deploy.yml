@@ -131,6 +131,11 @@ jobs:
       - name: API errors go through apiError (the error envelope's catalogue)
         run: pnpm check:error-bodies
 
+      - name: Tenants stay apart (every binding classified, the plain env only in entry files, brands.json current)
+        run: |
+          pnpm check:tenancy
+          node --experimental-strip-types packages/tenancy/scripts/generate-brands.ts --check
+
       - name: Wrangler config check
         run: pnpm check:config
 
@@ -174,6 +179,7 @@ jobs:
         run: |
           pnpm --filter @al-ummah/shared-types build
           pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/tenancy build
           pnpm --filter @al-ummah/theme-packages build
         timeout-minutes: 2
 
@@ -213,6 +219,7 @@ jobs:
         run: |
           pnpm --filter @al-ummah/shared-types build
           pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/tenancy build
           pnpm --filter @al-ummah/theme-packages build
         timeout-minutes: 2
 
@@ -285,6 +292,7 @@ jobs:
         run: |
           pnpm --filter @al-ummah/shared-types build
           pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/tenancy build
           pnpm --filter @al-ummah/theme-packages build
         timeout-minutes: 2
 
@@ -330,6 +338,7 @@ jobs:
         run: |
           pnpm --filter @al-ummah/shared-types build
           pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/tenancy build
           pnpm --filter @al-ummah/theme-packages build
         timeout-minutes: 2
 
@@ -369,6 +378,7 @@ jobs:
         run: |
           pnpm --filter @al-ummah/shared-types build
           pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/tenancy build
           pnpm --filter @al-ummah/theme-packages build
         timeout-minutes: 2
 
@@ -413,6 +423,7 @@ jobs:
         run: |
           pnpm --filter @al-ummah/shared-types build
           pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/tenancy build
           pnpm --filter @al-ummah/theme-packages build
         timeout-minutes: 2
 
@@ -465,6 +476,7 @@ jobs:
         run: |
           pnpm --filter @al-ummah/shared-types build
           pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/tenancy build
           pnpm --filter @al-ummah/theme-packages build
         timeout-minutes: 2
 
@@ -534,6 +546,7 @@ jobs:
         run: |
           pnpm --filter @al-ummah/shared-types build
           pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/tenancy build
 
       - name: Download web build artifacts
         uses: actions/download-artifact@v8
@@ -668,6 +681,7 @@ jobs:
         run: |
           pnpm --filter @al-ummah/shared-types build
           pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/tenancy build
           pnpm --filter @al-ummah/theme-packages build
           pnpm --filter @al-ummah/api-client build
         timeout-minutes: 2
@@ -942,6 +956,7 @@ jobs:
         run: |
           pnpm --filter @al-ummah/shared-types build
           pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/tenancy build
         timeout-minutes: 2
 
       - name: Deploy Media (transcoder + private edge) to QA
@@ -987,6 +1002,7 @@ jobs:
         run: |
           pnpm --filter @al-ummah/shared-types build
           pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/tenancy build
           pnpm --filter @al-ummah/theme-packages build
         timeout-minutes: 2
 
