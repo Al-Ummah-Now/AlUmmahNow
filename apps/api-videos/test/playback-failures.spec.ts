@@ -45,6 +45,9 @@ describe('who reported', () => {
 		assert.equal(playbackReporter(headers({ 'X-AUN-Viewer-UA': GOOGLEBOT }), true).client, 'viewer');
 		assert.equal(playbackReporter(headers({ 'user-agent': CHROME }), false, { botManagement: { verifiedBot: true } }).client, 'bot');
 		assert.equal(playbackReporter(headers({ 'user-agent': 'okhttp/4.12', 'X-AUN-Client': 'android/2026.12.1 (Android 15)' }), false).client, 'viewer');
+		// A verified bot behind the web (e.g. Cloudflare's "Page Preview" category) is a bot whatever its user agent
+		assert.equal(playbackReporter(headers({ 'X-AUN-Viewer-UA': CHROME, 'X-AUN-Viewer-Bot': 'Page Preview' }), false).client, 'bot');
+		assert.equal(playbackReporter(headers({ 'X-AUN-Viewer-UA': CHROME }), false, { verifiedBotCategory: 'Page Preview' }).client, 'viewer');
 	});
 });
 

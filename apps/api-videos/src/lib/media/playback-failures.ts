@@ -34,6 +34,8 @@ export const PLAYBACK_FAILURE_KIND = 'playback-failure';
 export const PLAYBACK_FAILURES_PER_VIDEO = 20;
 export const PLAYBACK_FAILURES_RETENTION_MS = 30 * 24 * 3600_000;
 /** The web forwards the browser's user agent here (its Server Action is the API's caller) */
+/** Cloudflare's verified-bot category of the browser request, forwarded by the web */
+export const VIEWER_BOT_HEADER = 'X-AUN-Viewer-Bot';
 export const VIEWER_UA_HEADER = 'X-AUN-Viewer-UA';
 export const playbackFailureKey = (videoId: string) => `media-playback-failed:${videoId}`;
 
@@ -69,8 +71,11 @@ export function playbackReporter(headers: { get(name: string): string | null }, 
 		userAgent: forwarded || headers.get('user-agent'),
 		clientHeader: headers.get('X-AUN-Client'),
 		signedIn,
-		// Cloudflare's own verdict, only when the bot reached us directly (not through the web)
-		verifiedBot: !forwarded && (cf?.botManagement?.verifiedBot === true || (typeof cf?.verifiedBotCategory === 'string' && cf.verifiedBotCategory.length > 0)),
+		// Cloudflare's own verdict on the caller: the web forwards the browser's (X-AUN-Viewer-Bot);
+		// a client that reached us directly has its own
+		verifiedBot: forwarded
+			? Boolean(headers.get(VIEWER_BOT_HEADER))
+			: cf?.botManagement?.verifiedBot === true || (typeof cf?.verifiedBotCategory === 'string' && cf.verifiedBotCategory.length > 0),
 	});
 }
 
