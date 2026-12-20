@@ -8,7 +8,7 @@
  *   deletes are never tools (AGT-D10).
  * - Deleting all notes is confirmed.
  */
-import { agentCopy, VIDEO_TITLE_MAX } from '@al-ummah/shared-types';
+import { agentCopy, CHAPTER_TITLE_MAX, VIDEO_TITLE_MAX } from '@al-ummah/shared-types';
 import { z } from 'zod';
 import { copy } from '../copy';
 import { channelIdArg, confirmTokenArg, idempotencyArg, localizedText } from './args';
@@ -235,7 +235,7 @@ export const setChapters = defineTool({
 	input: z.object({
 		video_id: videoId,
 		chapters: z
-			.array(z.object({ start: z.number().min(0), title: z.string().min(1).max(100), title_localized: localizedText }))
+			.array(z.object({ start: z.number().min(0), title: z.string().min(1).max(CHAPTER_TITLE_MAX), title_localized: localizedText }))
 			.min(1)
 			.max(100),
 		end: z.number().positive().optional().describe('Where the last chapter ends (seconds). Default: the video’s length'),

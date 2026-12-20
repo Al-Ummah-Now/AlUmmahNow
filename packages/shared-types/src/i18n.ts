@@ -520,7 +520,6 @@ export interface AppTranslations {
     currentAvatar: string;
     updateChannelInformation: string;
     channelNotFoundMessage: string;
-    charactersRemaining: string;
     saveChanges: string;
     channelNotFound: string;
     channelNameEnglish: string;
@@ -866,7 +865,6 @@ export interface AppTranslations {
     maxChaptersReached?: string;
     duplicateTimestamp?: string;
     chapterTitleRequired?: string;
-    chapterTitleMaxLength?: string;
     moveChapterUp?: string;
     moveChapterDown?: string;
     previewChapters?: string;

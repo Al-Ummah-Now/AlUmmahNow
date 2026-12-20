@@ -17,6 +17,7 @@
 import { featureOffMessage, isFeatureKey, type FeatureKey } from './feature-registry';
 import { formatNumber } from './locale-format.ts';
 import { formatCountNoun } from './count-nouns.ts';
+import { CHANNEL_LINK_TITLE_MAX, PLAYLIST_DESCRIPTION_MAX } from './text-limits.ts';
 import { VIDEO_TITLE_MAX } from './video-title.ts';
 
 export type ApiErrorLang = 'en' | 'ar';
@@ -127,6 +128,8 @@ export const API_ERROR_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Obj
   captions_no_speech: { action: 'none', en: 'The captions don’t contain enough speech to suggest a title. Edit the captions or enter a title.', ar: 'لا تتضمن الترجمات النصية كلامًا كافيًا لاقتراح عنوان. عدّل الترجمات النصية أو أدخل عنوانًا.' },
   title_suggestion_unusable: { action: 'none', en: 'The service couldn’t generate a usable title from these captions. Enter a title manually.', ar: 'تعذّر توليد عنوان مناسب من هذه الترجمات النصية. أدخل عنوانًا يدويًا.' },
   title_too_long: { action: 'none', en: `This title is too long. A title can have up to ${formatCountNoun('en', VIDEO_TITLE_MAX, 'character')} in each language.`, ar: `هذا العنوان طويل جدًا. الحد الأقصى للعنوان في كل لغة ${formatCountNoun('ar', VIDEO_TITLE_MAX, 'character')}.` },
+  description_too_long: { action: 'none', en: `This description is too long. A description can have up to ${formatCountNoun('en', PLAYLIST_DESCRIPTION_MAX, 'character')} in each language.`, ar: `هذا الوصف طويل جدًا. الحد الأقصى للوصف في كل لغة ${formatCountNoun('ar', PLAYLIST_DESCRIPTION_MAX, 'character')}.` },
+  link_title_too_long: { action: 'none', en: `This link title is too long. A link title can have up to ${formatCountNoun('en', CHANNEL_LINK_TITLE_MAX, 'character')}.`, ar: `عنوان الرابط طويل جدًا. الحد الأقصى لعنوان الرابط ${formatCountNoun('ar', CHANNEL_LINK_TITLE_MAX, 'character')}.` },
   title_changed: { action: 'retry', en: 'The title changed while you were reviewing it. Reload to see the current title.', ar: 'تغيّر العنوان أثناء مراجعته. أعد التحميل لرؤية العنوان الحالي.' },
   suggestion_failed: { action: 'retry', en: 'Could not suggest a title. Try again.', ar: 'تعذّر اقتراح عنوان. أعد المحاولة.' },
   rate_limited: { action: 'retry', en: 'That was a lot of requests in a short time. Please wait a moment and try again.', ar: 'كانت هذه طلبات كثيرة في وقت قصير. يُرجى الانتظار قليلًا ثم المحاولة مرة أخرى.' },

@@ -6,7 +6,7 @@ import { BadgeCheck, Bell, MessageCircle, MessageSquareText, Radio, UserPlus, Vi
 import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import type { NotificationItem } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
-import { localizeActionUrl, relativeTime, renderNotification } from '@/lib/notifications/render';
+import { localizeActionUrl, relativeTime, renderNotification, withShortTitles } from '@/lib/notifications/render';
 
 /**
  * Row colours come from the surface the row sits on: the page by default, the popover's own
@@ -86,7 +86,7 @@ interface NotificationRowProps {
  */
 export function NotificationRow({ item, onOpen, onMarkRead, onMarkUnread, onDelete, compact = false }: NotificationRowProps) {
   const { t, lang } = useLanguage();
-  const { title, message } = renderNotification(item, t, lang);
+  const { title, message } = renderNotification(compact ? withShortTitles(item) : item, t, lang);
   const href = localizeActionUrl(item.actionUrl, lang);
   const texts = t.notificationCenter;
 

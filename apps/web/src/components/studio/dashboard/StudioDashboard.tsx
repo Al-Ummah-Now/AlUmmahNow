@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import Image from 'next/image';
 import { Film } from 'lucide-react';
 import Link from '@/components/common/AppLink';
-import { formatCompact, formatWatchTime, watchTimeUnit, type StudioComment, type StudioVideoStatus, dateTimeFormat, numberFormat, fillTemplate, formatPercent, formatCountNoun } from '@al-ummah/shared-types';
+import { formatCompact, formatWatchTime, watchTimeUnit, type StudioComment, type StudioVideoStatus, dateTimeFormat, numberFormat, fillTemplate, formatPercent, formatCountNoun, quotedVideoTitle } from '@al-ummah/shared-types';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -215,9 +215,10 @@ export function StudioDashboard({ locale, channelId, role, liveOn = false, uploa
                     const targetPath = safeSameOriginPath(comment.targetUrlPath);
                     const label = (
                       <>
-                        {/* The title isolated in its own direction, so an English title in Arabic text keeps its order */}
+                        {/* The title isolated in its own direction, so an English title in Arabic text keeps its order;
+                            shortened with an ellipsis at its own end, as the line around it clamps at the page's */}
                         {text.held.on.split('{title}')[0]}
-                        <bdi>{comment.targetTitleLocalized?.[locale]?.trim() || comment.targetTitle}</bdi>
+                        <bdi>{quotedVideoTitle(comment.targetTitleLocalized?.[locale]?.trim() || comment.targetTitle || '', 100)}</bdi>
                         {text.held.on.split('{title}')[1]}
                       </>
                     );

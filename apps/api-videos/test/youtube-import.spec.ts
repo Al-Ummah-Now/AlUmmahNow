@@ -64,6 +64,8 @@ const caller = { userId: OWNER, roles: ['Super Admin'] };
 // A stubbed Google: consent codes, tokens, the YouTube reads and thumbnails
 // ---------------------------------------------------------------------------
 
+/** Longer than the old 200-character cut. */
+const PLAYLIST_TITLE = `Fixture playlist ${'سلسلة دروس '.repeat(30)}`.trim();
 const VIDEOS = [
 	{
 		id: 'ytPUB',
@@ -155,7 +157,7 @@ function installGoogle() {
 				return json({ items: all.slice(start, start + 2).map((videoId) => ({ contentDetails: { videoId } })), ...(start + 2 < all.length ? { nextPageToken: String(start + 2) } : {}) });
 			}
 			if (resource === 'videos') return json({ items: VIDEOS.filter((v) => (q.get('id') ?? '').split(',').includes(v.id)) });
-			if (resource === 'playlists') return json({ items: [{ id: 'PLfixture', snippet: { title: 'Fixture playlist', description: 'Two' }, status: { privacyStatus: 'public' } }] });
+			if (resource === 'playlists') return json({ items: [{ id: 'PLfixture', snippet: { title: PLAYLIST_TITLE, description: 'Two' }, status: { privacyStatus: 'public' } }] });
 			if (resource === 'captions' || resource.startsWith('captions/')) {
 				if (google.quota) return json({ error: { code: 403, errors: [{ reason: 'quotaExceeded' }] } }, 403);
 				if (resource === 'captions') {
@@ -810,6 +812,7 @@ describe('YouTube import: uploads, captions, thumbnails, playlists and the close
 		const playlistRow = (await readPlaylistRows(env.SEARCH_DB, importId))[0]!;
 		assert.equal(playlistRow.state, 'done');
 		const playlist = env.playlists.read(playlistRow.playlist_id!);
+		assert.equal(playlist.title, PLAYLIST_TITLE, 'the whole title, never cut');
 		assert.deepEqual(playlist.videos, [videoIds.pub, videoIds.unl]);
 		assert.equal(playlist.importedFrom.playlistId, 'PLfixture');
 		assert.equal(env.playlists.store.size, 1, 'a redelivery makes no second playlist');

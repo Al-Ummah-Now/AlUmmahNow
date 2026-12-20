@@ -10,7 +10,9 @@ import { resolveViewableVideoIds } from "../../lib/playlistCovers";
 import R2Repository from "../../lib/r2Repo";
 import Queue, { MessageType } from "../../lib/queue";
 import { AuthenticatedRoute, AppContext } from "../../base";
-import { PLAYLIST_DESCRIPTION_MAX, PLAYLIST_TITLE_MAX, isSameVideoSet, playlistVisibilityFlags } from "../../lib/playlists";
+import { isSameVideoSet, playlistVisibilityFlags } from "../../lib/playlists";
+import { executionCtxOf } from "../../lib/channelComments";
+import { settlePlaylistTitleReview } from "../../lib/videoTitle";
 import { canManagePlaylist } from "../../lib/playlistBulk";
 import { isOrderStale, loadPlaylistVideos, markOrderRefreshed, orderOf, persistAutoOrder } from "../../lib/playlistOrder";
 import { normalizePlaylistLocalized, playlistSortOf } from "@al-ummah/shared-types";
@@ -122,13 +124,12 @@ export class PlaylistUpdate extends AuthenticatedRoute {
         // public / unlisted / private (visibility wins over isPublic)
         const visibilityFlags = playlistVisibilityFlags({ visibility, isPublic });
         if (fields.title !== undefined) {
-            fields.title = fields.title.trim().slice(0, PLAYLIST_TITLE_MAX);
+            fields.title = fields.title.trim();
             if (!fields.title) delete fields.title;
         }
-        if (fields.description !== undefined) fields.description = fields.description.slice(0, PLAYLIST_DESCRIPTION_MAX);
         // Bilingual name and description: a sent map replaces the stored one ({} clears it)
-        const names = titleLocalized !== undefined ? normalizePlaylistLocalized(titleLocalized, PLAYLIST_TITLE_MAX) ?? null : undefined;
-        const descriptions = descriptionLocalized !== undefined ? normalizePlaylistLocalized(descriptionLocalized, PLAYLIST_DESCRIPTION_MAX) ?? null : undefined;
+        const names = titleLocalized !== undefined ? normalizePlaylistLocalized(titleLocalized) ?? null : undefined;
+        const descriptions = descriptionLocalized !== undefined ? normalizePlaylistLocalized(descriptionLocalized) ?? null : undefined;
         const sortChange = sortMode !== undefined || sortField !== undefined || sortDirection !== undefined;
         const before = playlistSortOf(existingPlaylist);
         const after = playlistSortOf({ ...before, ...(sortMode ? { sortMode } : {}), ...(sortField ? { sortField } : {}), ...(sortDirection ? { sortDirection } : {}) });
@@ -187,6 +188,7 @@ export class PlaylistUpdate extends AuthenticatedRoute {
         if (rejected) {
             return c.json({ success: false, ...(rejected.status === 409 ? { code: "PLAYLIST_SORT_AUTOMATIC" } : {}), error: rejected.error }, rejected.status);
         }
+        settlePlaylistTitleReview(c.env, executionCtxOf(c as never), id, existingPlaylist.title, updatedPlaylist.title);
         // Videos added during the switch get their automatic place too
         if (sortChange && after.sortMode === 'auto') {
             const ordered = await persistAutoOrder(c.env as never, id, known);

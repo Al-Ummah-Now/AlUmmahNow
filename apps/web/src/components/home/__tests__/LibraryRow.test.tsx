@@ -230,6 +230,11 @@ describe('LibraryRow: Your library row with Watch later and Liked videos (owner 
     expect(screen.getByTestId('home-library-watch-later-card-count')).toHaveTextContent('3 videos');
     // No progress bar on a saved list
     expect(card.querySelector('.plc-progress')).toBeNull();
+    // The title clamps itself, in its own direction, so its ellipsis is at its own end (not the line's)
+    for (const title of document.querySelectorAll('.plc-meta strong')) {
+      expect(title).toHaveAttribute('dir', 'auto');
+      expect(title).toHaveClass('plc-meta-title', 'own-dir');
+    }
     const lines = [...screen.getByTestId('home-library-watch-later-meta').querySelectorAll('[data-meta-part]')].map((e) => e.textContent);
     expect(lines).toEqual(['Video w1', 'Noor']);
     const play = screen.getByTestId('home-library-watch-later-play');

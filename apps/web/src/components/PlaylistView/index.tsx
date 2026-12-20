@@ -302,11 +302,11 @@ export default function PlaylistView({ playlistId, initialPlaylist, initialParti
                         </VideoThumbnail>
                       </div>
                       <div className="min-w-0">
-                        <h2 className="text-sm sm:text-base font-medium text-gray-900 dark:text-white line-clamp-2 group-hover:text-blue-600 dark:group-hover:text-blue-400">
+                        <h2 dir="auto" className="own-dir text-sm sm:text-base font-medium text-gray-900 dark:text-white line-clamp-2 group-hover:text-blue-600 dark:group-hover:text-blue-400">
                           {videoTitle}
                         </h2>
                         {video.channelName && (
-                          <p className="text-xs text-gray-600 dark:text-gray-400 truncate">{channelLabel(video, lang)}</p>
+                          <p dir="auto" className="own-dir text-xs text-gray-600 dark:text-gray-400 truncate">{channelLabel(video, lang)}</p>
                         )}
                       </div>
                     </Link>

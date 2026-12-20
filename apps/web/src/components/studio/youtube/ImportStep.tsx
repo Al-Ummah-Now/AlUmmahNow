@@ -160,7 +160,7 @@ function ProgressRow({ item, live, lang, retrying, onRetry, onReviewTerms }: { i
     <li className="yt-row yt-progress-row" data-phase={phase} data-testid="yt-progress-row" data-item-id={item.id}>
       <Thumb item={item} className="w-24 sm:w-32" />
       <div className="min-w-0 flex-1">
-        <p className="line-clamp-2 text-sm font-medium text-foreground"><bdi>{item.title}</bdi></p>
+        <p dir="auto" className="own-dir line-clamp-2 text-sm font-medium text-foreground">{item.title}</p>
         <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
           <span className="yt-phase inline-flex items-center gap-1 font-medium" data-phase={phase} data-testid="yt-phase">
             <PhaseIcon phase={phase} />
@@ -233,7 +233,7 @@ function LinkBackRow({ title, line }: { title: string; line: string }) {
   return (
     <li className="yt-linkback flex flex-col gap-2 rounded-md p-3 sm:flex-row sm:items-center" data-testid="yt-link-back-row">
       <div className="min-w-0 flex-1">
-        <p className="truncate text-xs text-muted-foreground"><bdi>{title}</bdi></p>
+        <p dir="auto" className="own-dir truncate text-xs text-muted-foreground">{title}</p>
         <p className="text-sm font-medium text-foreground [overflow-wrap:anywhere]" dir="auto">{line}</p>
       </div>
       <Button variant="outline" size="sm" className="min-h-11 shrink-0 gap-1.5" onClick={() => void copy()} aria-label={fill(text.copyFor, { title })} data-testid="yt-copy-line">

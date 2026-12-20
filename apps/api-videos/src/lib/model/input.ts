@@ -1,7 +1,7 @@
-import { PLAYLIST_SORT_DIRECTIONS, PLAYLIST_SORT_FIELDS, PLAYLIST_SORT_MODES, CATEGORY_SLUG_PATTERN, LIVE_CHAT_AI_HOLDS, LIVE_EVENT_TYPES, isLiveChatSlowMode } from "@al-ummah/shared-types";
+import { CHANNEL_LINK_TITLE_MAX, DESCRIPTION_TOO_LONG, LINK_TITLE_TOO_LONG, MAX_CHANNEL_LINKS, PLAYLIST_DESCRIPTION_MAX, PLAYLIST_TITLE_MAX, TITLE_TOO_LONG, PLAYLIST_SORT_DIRECTIONS, PLAYLIST_SORT_FIELDS, PLAYLIST_SORT_MODES, CATEGORY_SLUG_PATTERN, LIVE_CHAT_AI_HOLDS, LIVE_EVENT_TYPES, isLiveChatSlowMode } from "@al-ummah/shared-types";
 import { Bool, DateTime, Str } from "../chanfana-params";
 import { z } from "zod";
-import { videoTitleMap, videoTitleText } from "../videoTitle";
+import { cappedText, videoTitleMap, videoTitleText } from "../videoTitle";
 import { VideoCategory, VIDEO_VISIBILITIES } from "@al-ummah/shared-types";
 
 // Input validation schemas - only fields that users can submit
@@ -9,6 +9,10 @@ import { VideoCategory, VIDEO_VISIBILITIES } from "@al-ummah/shared-types";
 const imageUrlInput = (description: string) => z.string().nullable().optional()
     .transform((url) => url === null ? '' : url)
     .describe(`${description}. Null or an empty string clears it`);
+
+// Over the cap a playlist's text is refused with its own code, never cut (shared-types text-limits.ts)
+const playlistTitleText = (description?: string) => cappedText(PLAYLIST_TITLE_MAX, TITLE_TOO_LONG, description);
+const playlistDescriptionText = (description?: string) => cappedText(PLAYLIST_DESCRIPTION_MAX, DESCRIPTION_TOO_LONG, description);
 
 export const CommentInput = z.object({
     text: Str({ description: "Comment text content" }),
@@ -36,10 +40,10 @@ export const VideoInput = z.object({
 });
 
 export const PlaylistInput = z.object({
-    title: Str({ required: false, description: "Playlist title (the original name). May be omitted when titleLocalized has a value: then it is the English name, else the Arabic one" }),
-    description: Str({ required: false, description: "Playlist description (defaults to descriptionLocalized's English, else Arabic, value)" }),
-    titleLocalized: z.record(z.string(), z.string()).optional().describe("Names per language: only 'en' and 'ar' are kept, trimmed, empty ones dropped (e.g. {'en': 'Lessons', 'ar': 'دروس'})"),
-    descriptionLocalized: z.record(z.string(), z.string()).optional().describe("Descriptions per language: only 'en' and 'ar' are kept, trimmed, empty ones dropped"),
+    title: playlistTitleText("Playlist title (the original name). May be omitted when titleLocalized has a value: then it is the English name, else the Arabic one").optional(),
+    description: playlistDescriptionText("Playlist description (defaults to descriptionLocalized's English, else Arabic, value)").optional(),
+    titleLocalized: z.record(z.string(), playlistTitleText()).optional().describe("Names per language: only 'en' and 'ar' are kept, trimmed, empty ones dropped (e.g. {'en': 'Lessons', 'ar': 'دروس'})"),
+    descriptionLocalized: z.record(z.string(), playlistDescriptionText()).optional().describe("Descriptions per language: only 'en' and 'ar' are kept, trimmed, empty ones dropped"),
     thumbnailUrl: imageUrlInput("Playlist thumbnail URL"),
     videos: z.array(Str()).optional().describe("Videos to add, in order: the channel's own for a channel playlist, any public video for a personal one (validated; above 200 the rest is added by a background job)"),
     isPublic: z.boolean().optional(),
@@ -103,10 +107,10 @@ export const VideoUpdateInput = z.object({
 });
 
 export const PlaylistUpdateInput = z.object({
-    title: Str({ required: false, description: "Playlist title" }),
-    description: Str({ required: false, description: "Playlist description" }),
-    titleLocalized: z.record(z.string(), z.string()).optional().describe("Names per language: only 'en' and 'ar' are kept, trimmed, empty ones dropped; replaces the stored map ({} clears it) (e.g. {'en': 'Lessons', 'ar': 'دروس'})"),
-    descriptionLocalized: z.record(z.string(), z.string()).optional().describe("Descriptions per language: only 'en' and 'ar' are kept, trimmed, empty ones dropped; replaces the stored map ({} clears it)"),
+    title: playlistTitleText("Playlist title").optional(),
+    description: playlistDescriptionText("Playlist description").optional(),
+    titleLocalized: z.record(z.string(), playlistTitleText()).optional().describe("Names per language: only 'en' and 'ar' are kept, trimmed, empty ones dropped; replaces the stored map ({} clears it) (e.g. {'en': 'Lessons', 'ar': 'دروس'})"),
+    descriptionLocalized: z.record(z.string(), playlistDescriptionText()).optional().describe("Descriptions per language: only 'en' and 'ar' are kept, trimmed, empty ones dropped; replaces the stored map ({} clears it)"),
     thumbnailUrl: imageUrlInput("Playlist thumbnail URL"),
     isPublic: z.boolean().optional(),
     visibility: z.enum(["public", "unlisted", "private"]).optional().describe("public: listed everywhere; unlisted: anyone with the link, never listed, searched or in sitemaps; private: the owner (and the channel's playlist managers) only. Wins over isPublic"),
@@ -135,11 +139,9 @@ export const ProfileUpdateInput = z.object({
 
 /** About-tab link: http(s) URL only (rendered with rel="nofollow noopener noreferrer ugc") */
 export const ChannelLinkInput = z.object({
-    title: z.string().trim().min(1).max(50),
+    title: z.string().trim().min(1).max(CHANNEL_LINK_TITLE_MAX, { error: LINK_TITLE_TOO_LONG }),
     url: z.string().trim().max(500).url().refine((u) => /^https?:\/\//i.test(u), { message: "Only http(s) links are allowed" }),
 });
-
-export const MAX_CHANNEL_LINKS = 10;
 
 export const ChannelUpdateInput = z.object({
     name: Str({ required: false, description: "Channel name" }),

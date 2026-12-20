@@ -7332,7 +7332,7 @@
                         "title": {
                           "type": "string",
                           "minLength": 1,
-                          "maxLength": 50
+                          "maxLength": 60
                         },
                         "url": {
                           "type": "string",
@@ -44893,23 +44893,27 @@
                 "properties": {
                   "title": {
                     "type": "string",
+                    "maxLength": 1000,
                     "description": "Playlist title (the original name). May be omitted when titleLocalized has a value: then it is the English name, else the Arabic one"
                   },
                   "description": {
                     "type": "string",
+                    "maxLength": 5000,
                     "description": "Playlist description (defaults to descriptionLocalized's English, else Arabic, value)"
                   },
                   "titleLocalized": {
                     "type": "object",
                     "additionalProperties": {
-                      "type": "string"
+                      "type": "string",
+                      "maxLength": 1000
                     },
                     "description": "Names per language: only 'en' and 'ar' are kept, trimmed, empty ones dropped (e.g. {'en': 'Lessons', 'ar': 'دروس'})"
                   },
                   "descriptionLocalized": {
                     "type": "object",
                     "additionalProperties": {
-                      "type": "string"
+                      "type": "string",
+                      "maxLength": 5000
                     },
                     "description": "Descriptions per language: only 'en' and 'ar' are kept, trimmed, empty ones dropped"
                   },
@@ -45912,23 +45916,27 @@
                 "properties": {
                   "title": {
                     "type": "string",
+                    "maxLength": 1000,
                     "description": "Playlist title"
                   },
                   "description": {
                     "type": "string",
+                    "maxLength": 5000,
                     "description": "Playlist description"
                   },
                   "titleLocalized": {
                     "type": "object",
                     "additionalProperties": {
-                      "type": "string"
+                      "type": "string",
+                      "maxLength": 1000
                     },
                     "description": "Names per language: only 'en' and 'ar' are kept, trimmed, empty ones dropped; replaces the stored map ({} clears it) (e.g. {'en': 'Lessons', 'ar': 'دروس'})"
                   },
                   "descriptionLocalized": {
                     "type": "object",
                     "additionalProperties": {
-                      "type": "string"
+                      "type": "string",
+                      "maxLength": 5000
                     },
                     "description": "Descriptions per language: only 'en' and 'ar' are kept, trimmed, empty ones dropped; replaces the stored map ({} clears it)"
                   },
@@ -75178,16 +75186,18 @@
                               "title": {
                                 "type": "string",
                                 "minLength": 1,
-                                "maxLength": 100
+                                "maxLength": 1000
                               },
                               "titleLocalized": {
                                 "type": "object",
                                 "properties": {
                                   "en": {
-                                    "type": "string"
+                                    "type": "string",
+                                    "maxLength": 1000
                                   },
                                   "ar": {
-                                    "type": "string"
+                                    "type": "string",
+                                    "maxLength": 1000
                                   }
                                 }
                               }
@@ -75368,16 +75378,18 @@
                         "title": {
                           "type": "string",
                           "minLength": 1,
-                          "maxLength": 100
+                          "maxLength": 1000
                         },
                         "titleLocalized": {
                           "type": "object",
                           "properties": {
                             "en": {
-                              "type": "string"
+                              "type": "string",
+                              "maxLength": 1000
                             },
                             "ar": {
-                              "type": "string"
+                              "type": "string",
+                              "maxLength": 1000
                             }
                           }
                         }
@@ -75432,16 +75444,18 @@
                               "title": {
                                 "type": "string",
                                 "minLength": 1,
-                                "maxLength": 100
+                                "maxLength": 1000
                               },
                               "titleLocalized": {
                                 "type": "object",
                                 "properties": {
                                   "en": {
-                                    "type": "string"
+                                    "type": "string",
+                                    "maxLength": 1000
                                   },
                                   "ar": {
-                                    "type": "string"
+                                    "type": "string",
+                                    "maxLength": 1000
                                   }
                                 }
                               }

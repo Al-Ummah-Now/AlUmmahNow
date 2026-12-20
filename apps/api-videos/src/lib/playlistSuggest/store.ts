@@ -218,7 +218,7 @@ export async function onSuggestPlaylistWritten(
     const had = results ?? [];
     const counts = !!playlist?.channelId && !playlist.isDeleted && !playlist.isHidden && isListed(playlist) &&
       (await featureGate(env, 'playlistSuggestions')).on;
-    const title = (playlist?.title ?? '').slice(0, 200);
+    const title = playlist?.title ?? '';
     const videoIds = counts ? [...new Set((playlist!.videos ?? []).filter((v): v is string => typeof v === 'string'))] : [];
     const channelId = counts ? playlist!.channelId! : null;
     const same = had.length === videoIds.length && had.every((r) => r.channel_id === channelId && r.title === title) &&

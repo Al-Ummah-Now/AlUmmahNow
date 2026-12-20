@@ -9,7 +9,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
-import { agentCopy } from '@al-ummah/shared-types';
+import { agentCopy, CHAPTER_TITLE_MAX, formatCountNoun, longerThan } from '@al-ummah/shared-types';
 import { UsageError } from '../args';
 import { CliError, table, type Context } from '../context';
 import { fmtNumber } from '../copy';
@@ -208,9 +208,10 @@ export async function update(ctx: Context): Promise<void> {
 
 /**
  * Chapters from text, one per line: `0:00 Opening`, `1:30 Second part`. Blank lines and lines
- * starting with # are skipped. Null with the line number of the first line that can't be read.
+ * starting with # are skipped. Else the number of the first line that can't be read, or whose title is
+ * over the cap (never cut).
  */
-export function parseChapters(text: string): { start: number; title: string }[] | { badLine: number } {
+export function parseChapters(text: string): { start: number; title: string }[] | { badLine: number; tooLong?: true } {
 	const out: { start: number; title: string }[] = [];
 	const lines = text.split(/\r?\n/);
 	for (let i = 0; i < lines.length; i++) {
@@ -219,7 +220,9 @@ export function parseChapters(text: string): { start: number; title: string }[] 
 		const m = /^(\S+)\s+(.+)$/.exec(line);
 		const start = m ? parseTime(m[1]!) : null;
 		if (!m || start === null) return { badLine: i + 1 };
-		out.push({ start, title: m[2]!.trim().slice(0, 100) });
+		const title = m[2]!.trim();
+		if (longerThan(title, CHAPTER_TITLE_MAX)) return { badLine: i + 1, tooLong: true };
+		out.push({ start, title });
 	}
 	return out;
 }
@@ -244,7 +247,7 @@ export async function chapters(ctx: Context): Promise<void> {
 		throw new CliError(1, ctx.t('file_unreadable', { file, reason: error.code ?? String(error) }));
 	});
 	const parsed = parseChapters(text);
-	if (!Array.isArray(parsed)) throw new CliError(2, ctx.t('chapters_bad_line', { file, line: parsed.badLine }));
+	if (!Array.isArray(parsed)) throw new CliError(2, ctx.t(parsed.tooLong ? 'chapters_title_too_long' : 'chapters_bad_line', { file, line: parsed.badLine, max: formatCountNoun(ctx.lang, CHAPTER_TITLE_MAX, 'character') }));
 	if (!parsed.length) throw new CliError(2, ctx.t('chapters_bad_line', { file, line: 1 }));
 	const channelId = await namedChannel(ctx);
 	const end = endFlag ?? (await videoState(ctx, id, channelId)).duration;

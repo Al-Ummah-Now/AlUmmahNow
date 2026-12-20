@@ -217,7 +217,7 @@ export function LibraryRow({ initialCards, initialPartial = false, initialUserId
                   lang={lang}
                   stack="always"
                   parts={[
-                    { key: 'title', node: <strong dir="auto">{title}</strong> },
+                    { key: 'title', node: <strong dir="auto" className="plc-meta-title own-dir">{title}</strong> },
                     { key: 'watched', keep: true, node: watched },
                   ]}
                 />
@@ -269,8 +269,8 @@ export function LibraryRow({ initialCards, initialPartial = false, initialUserId
                 lang={lang}
                 stack="always"
                 parts={[
-                  { key: 'title', node: <strong dir="auto">{title}</strong> },
-                  ...(channel ? [{ key: 'channel', node: <span dir="auto">{channel}</span> }] : []),
+                  { key: 'title', node: <strong dir="auto" className="plc-meta-title own-dir">{title}</strong> },
+                  ...(channel ? [{ key: 'channel', node: <span dir="auto" className="plc-meta-line own-dir">{channel}</span> }] : []),
                 ]}
               />
             </p>

@@ -4,11 +4,12 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { VIDEO_TITLE_MAX, VIDEO_TITLE_TOO_LONG, apiErrorMessage } from '@al-ummah/shared-types';
+import { CHANNEL_LINK_TITLE_MAX, CHAPTER_TITLE_MAX, VIDEO_TITLE_MAX, VIDEO_TITLE_TOO_LONG, apiErrorMessage } from '@al-ummah/shared-types';
 import { InitiateBodySchema, UploadInitiateEndpoint } from '../src/endpoints/video/uploadInitiate';
 import { UploadBatchInitiateEndpoint } from '../src/endpoints/video/uploadBatchInitiate';
 import { UploadPullEndpoint } from '../src/endpoints/video/uploadPull';
-import { VideoUpdateInput, LiveStreamInput } from '../src/lib/model/input';
+import { VideoChaptersUpdate } from '../src/endpoints/video/chaptersUpdate';
+import { ChannelLinkInput, VideoUpdateInput, LiveStreamInput } from '../src/lib/model/input';
 import { settleTitleReview } from '../src/lib/videoTitle';
 import { buildApp } from './helpers';
 
@@ -46,6 +47,28 @@ describe('the video title limit', () => {
 		assert.equal(((await res.json()) as any).code, VIDEO_TITLE_TOO_LONG);
 		assert.match(apiErrorMessage(VIDEO_TITLE_TOO_LONG, 400, 'en'), /1,000 characters/);
 		assert.match(apiErrorMessage(VIDEO_TITLE_TOO_LONG, 400, 'ar'), /١٠٠٠ حرف\./);
+	});
+
+	it('a chapter title has one cap on the API; over it the save is refused with the same code', async () => {
+		const app = buildApp((r: any) => r.put('/api/videos/:id/chapters', VideoChaptersUpdate), { userId: 'u' });
+		const save = (title: string, titleLocalized?: unknown) => app.request('/api/videos/v1/chapters', {
+			method: 'PUT',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ chapters: [{ id: crypto.randomUUID(), startTime: 0, endTime: 60, title, titleLocalized }] }),
+		}, { videos: { get: async () => null } } as never);
+		assert.equal((await save(at(CHAPTER_TITLE_MAX))).status, 404);
+		for (const res of [await save(at(CHAPTER_TITLE_MAX + 1)), await save('ok', { ar: at(CHAPTER_TITLE_MAX + 1) })]) {
+			assert.equal(res.status, 400);
+			assert.equal(((await res.json()) as any).code, 'title_too_long');
+		}
+	});
+
+	it('an About link title has one cap, with its own code', () => {
+		const link = (title: string) => ChannelLinkInput.safeParse({ title, url: 'https://example.com' });
+		assert.equal(link(at(CHANNEL_LINK_TITLE_MAX)).success, true);
+		assert.equal(link(at(CHANNEL_LINK_TITLE_MAX + 1)).error?.issues[0]?.message, 'link_title_too_long');
+		assert.match(apiErrorMessage('link_title_too_long', 400, 'en'), /60 characters/);
+		assert.match(apiErrorMessage('link_title_too_long', 400, 'ar'), /٦٠ حرفًا/);
 	});
 
 	it('an edit that brings an imported title under the cap closes its review item', async () => {

@@ -69,11 +69,11 @@ export function ChapterNav({ chapters, currentChapterIndex, currentChapter, onPr
         <span className="hidden sm:inline">{t.video.previousChapter}</span>
         <span className="sr-only sm:hidden">{t.video.previousChapter}</span>
       </button>
-      <p className="min-w-0 flex-1 truncate text-center text-sm text-gray-700 dark:text-gray-300" aria-live="polite" data-testid="chapter-nav-current">
+      <p className="min-w-0 flex-1 text-center text-sm text-gray-700 dark:text-gray-300" aria-live="polite" data-testid="chapter-nav-current">
         {currentChapter ? (
           <>
             <span className="sr-only">{t.video.currentChapter}: </span>
-            {getChapterTitle(currentChapter, lang)}
+            <span dir="auto" className="own-dir block truncate">{getChapterTitle(currentChapter, lang)}</span>
           </>
         ) : null}
       </p>

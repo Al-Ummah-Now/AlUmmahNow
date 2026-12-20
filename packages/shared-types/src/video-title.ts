@@ -25,6 +25,9 @@ export function hasOverlongVideoTitle(video: { title?: string | null; titleLocal
   return [video.title, ...Object.values(video.titleLocalized ?? {})].some(videoTitleTooLong);
 }
 
+/** A title quoted inside a clamped sentence (a notification, "On “…”"): the sentence stays within two lines. */
+export const INLINE_TITLE_MAX = 60;
+
 /**
  * A title for a place with little room that cannot clamp it in CSS (page titles, link previews, push
  * notifications): one line, cut at a word and ended with an ellipsis. Display only: never store it.
@@ -36,4 +39,13 @@ export function shortVideoTitle(title: string, max = 200): string {
   const cut = points.slice(0, max - 1).join('');
   const space = cut.lastIndexOf(' ');
   return `${(space > cut.length * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
+/**
+ * A title quoted in a sentence that clamps: a long one is shortened and isolated, so its ellipsis sits at
+ * the end of its own text (the sentence's would be at the end of the sentence's direction).
+ */
+export function quotedVideoTitle(title: string, max = INLINE_TITLE_MAX): string {
+  const short = shortVideoTitle(title, max);
+  return short.endsWith('…') ? `\u2068${short}\u2069` : title;
 }

@@ -4,7 +4,7 @@
  * language, never on the server.
  */
 
-import { formatDate } from '@al-ummah/shared-types';
+import { formatDate, quotedVideoTitle } from '@al-ummah/shared-types';
 import type { NotificationItem } from '@al-ummah/shared-types';
 import type { AppTranslations } from '@/lib/i18n/types';
 import type { NotificationEvent, RealtimeNotificationKey } from '@/interfaces/websocket';
@@ -62,6 +62,22 @@ export function renderNotification(item: Pick<NotificationItem, 'notificationKey
     params: item.params,
   };
   return resolveNotificationText(event, t, lang);
+}
+
+const TITLE_PARAM = /title(_[a-z]{2})?$/i;
+
+/**
+ * The item with long titles shortened, for a line that clamps: the line reads in the page's language, so
+ * its own ellipsis would cut an English title in an Arabic line at the wrong end. The title ends with its
+ * ellipsis itself, isolated in its own direction.
+ */
+export function withShortTitles<T extends Pick<NotificationItem, 'params'>>(item: T): T {
+  if (!item.params) return item;
+  const params = Object.fromEntries(Object.entries(item.params).map(([key, value]) => {
+    if (typeof value !== 'string' || !TITLE_PARAM.test(key)) return [key, value];
+    return [key, quotedVideoTitle(value)];
+  }));
+  return { ...item, params };
 }
 
 /** Short relative time ("5 min ago") in the viewer's language. */

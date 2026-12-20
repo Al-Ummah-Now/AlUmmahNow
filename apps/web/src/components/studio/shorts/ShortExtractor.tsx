@@ -344,7 +344,7 @@ export function ShortExtractor({ locale, channelId, video }: Props) {
             {items.map((item) => (
               <li key={item.id} data-testid="short-list-item" data-status={item.status} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-foreground">{item.title}</p>
+                  <p dir="auto" className="own-dir truncate text-sm font-medium text-foreground">{item.title}</p>
                   <p className="text-xs text-muted-foreground">
                     <span dir="ltr">{text.list.range.replace('{start}', formatClock(lang, item.startSec)).replace('{end}', formatClock(lang, item.endSec))}</span>
                     {' · '}

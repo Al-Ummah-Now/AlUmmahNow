@@ -10,7 +10,7 @@
  */
 
 import React, { useRef, useState } from 'react';
-import { formatInteger } from '@al-ummah/shared-types';
+import { apiErrorMessage, CHANNEL_LINK_TITLE_MAX, formatInteger, LINK_TITLE_TOO_LONG, longerThan, MAX_CHANNEL_LINKS } from '@al-ummah/shared-types';
 import { Link2, Mail, MapPin, Pencil, Plus, Check, X } from 'lucide-react';
 import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -20,8 +20,6 @@ import type { HandleStatus } from '@/components/settings/useHandleAvailability';
 import { cn } from '@/lib/utils';
 
 export type { HandleStatus } from '@/components/settings/useHandleAvailability';
-
-export const MAX_CHANNEL_LINKS = 10;
 
 export interface ChannelAboutValues {
   handle: string;
@@ -35,7 +33,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export function isValidLink(link: ChannelLink): boolean {
   const title = link.title.trim();
   const url = link.url.trim();
-  if (!title || !url || title.length > 50 || url.length > 500) return false;
+  if (!title || !url || longerThan(title, CHANNEL_LINK_TITLE_MAX) || url.length > 500) return false;
   try {
     const parsed = new URL(url);
     return parsed.protocol === 'http:' || parsed.protocol === 'https:';
@@ -174,7 +172,6 @@ export function ChannelAboutInlineFields({ value, onChange, editable, dirty }: C
                       <input
                         type="text"
                         value={link.title}
-                        maxLength={50}
                         aria-label={`${t.channel.linkTitle} ${n}`}
                         placeholder={t.channel.linkTitle}
                         onChange={(e) => setLink(index, { title: e.target.value })}
@@ -205,7 +202,7 @@ export function ChannelAboutInlineFields({ value, onChange, editable, dirty }: C
                     </div>
                     {incomplete && (
                       <p className="mt-2 text-sm text-[var(--inline-edit-error)]" role="alert">
-                        {t.channel.invalidLinkUrl}
+                        {longerThan(link.title.trim(), CHANNEL_LINK_TITLE_MAX) ? apiErrorMessage(LINK_TITLE_TOO_LONG, 400, numLocale) : t.channel.invalidLinkUrl}
                       </p>
                     )}
                     <div className="mt-2 flex flex-wrap gap-2">

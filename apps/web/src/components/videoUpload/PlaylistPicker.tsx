@@ -6,7 +6,7 @@
  * create one inline (name, visibility, optional description); a new playlist
  * is selected at once. Colours come from Fanous tokens only (light, dark, RTL).
  */
-import { formatNumber, fillTemplate } from '@al-ummah/shared-types';
+import { apiErrorMessage, formatNumber, fillTemplate, playlistTextTooLong } from '@al-ummah/shared-types';
 import { Highlight } from '@/components/ui/Autocomplete';
 import React, { useId, useMemo, useState } from 'react';
 import { ChevronDown, ListVideo, Lock, Plus, X } from 'lucide-react';
@@ -18,8 +18,6 @@ import type { PlaylistWithVideos } from '@/lib/api/playlists';
 import type { NewPlaylistInput } from '@/lib/api/upload-playlists-client';
 
 import { MetaSep } from '@/components/ui/MetaSep';
-const DESCRIPTION_MAX = 5000;
-const TITLE_MAX = 150;
 
 export interface PlaylistPickerProps {
   /** Base id for the controls (unique on the page) */
@@ -93,9 +91,14 @@ export function PlaylistPicker({
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy) return;
-    const name = normalizePlaylistTitle(title, TITLE_MAX);
+    const name = normalizePlaylistTitle(title);
     if (!name) {
       setMessage({ kind: 'error', text: t.playlist.nameRequired });
+      return;
+    }
+    const tooLong = playlistTextTooLong({ titles: [name], descriptions: [description] });
+    if (tooLong) {
+      setMessage({ kind: 'error', text: apiErrorMessage(tooLong, 400, lang === 'ar' ? 'ar' : 'en') });
       return;
     }
     setBusy(true);
@@ -131,7 +134,7 @@ export function PlaylistPicker({
             className="inline-flex max-w-full items-center gap-1 rounded-full border border-[var(--fanous-color-divider)] bg-[var(--fanous-color-surface-raised)] px-2.5 py-0.5 text-xs text-[var(--fanous-color-text-primary)]"
           >
             {p.isPublic === false && <Lock className="h-3 w-3 shrink-0 text-[var(--fanous-color-text-muted)]" aria-label={t.playlist.privateLabel} />}
-            <span className="truncate">{nameOf(p)}</span>
+            <span dir="auto" className="own-dir truncate">{nameOf(p)}</span>
             {!inactive && (
               <button
                 type="button"
@@ -232,7 +235,6 @@ export function PlaylistPicker({
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder={t.playlist.namePlaceholder}
-                  maxLength={TITLE_MAX}
                   className={field}
                   data-testid={`${testId}-name`}
                   autoFocus
@@ -266,7 +268,6 @@ export function PlaylistPicker({
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder={t.playlist.descriptionPlaceholder}
-                  maxLength={DESCRIPTION_MAX}
                   rows={2}
                   className={field}
                   data-testid={`${testId}-description`}

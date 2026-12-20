@@ -3,7 +3,7 @@
  * kit and upload defaults. Permanent channel deletion is never a tool (AGT-D10) and an agent never
  * makes anyone an owner: ownership only moves through a move offer the person confirms.
  */
-import { agentCopy, CHANNEL_ROLES_AR, CHANNEL_ROLES_EN, VIDEO_TITLE_MAX } from '@al-ummah/shared-types';
+import { agentCopy, CHANNEL_LINK_TITLE_MAX, CHANNEL_ROLES_AR, CHANNEL_ROLES_EN, MAX_CHANNEL_LINKS, VIDEO_TITLE_MAX } from '@al-ummah/shared-types';
 import { z } from 'zod';
 import { RESOURCE_SCOPES } from '../auth/token';
 import { copy } from '../copy';
@@ -150,7 +150,7 @@ export const updateChannel = defineTool({
 		channel_id: channelIdArg,
 		...channelProfile,
 		handle: z.string().min(3).max(30).optional().describe('New @handle (owners only)'),
-		links: z.array(z.object({ title: z.string().min(1).max(60), url: z.url().max(2048) })).max(10).optional(),
+		links: z.array(z.object({ title: z.string().min(1).max(CHANNEL_LINK_TITLE_MAX), url: z.url().max(2048) })).max(MAX_CHANNEL_LINKS).optional(),
 		contact_email: z.union([z.literal(''), z.email()]).optional(),
 		location: z.string().max(100).optional(),
 		default_tab: z.string().max(40).optional(),
