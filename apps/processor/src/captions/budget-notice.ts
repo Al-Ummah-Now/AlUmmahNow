@@ -26,7 +26,8 @@
  * delayed message is already queued, and a second message would run a second chain of the same job.
  */
 import type { Logger } from '@al-ummah/logger';
-import { reportNeedsAction, resolveNeedsAction, type D1Database, type ErrorReporterEnv, type ExecutionContextLike } from '@al-ummah/shared-types';
+import { captionJobRankSql, reportNeedsAction, resolveNeedsAction, type D1Database, type ErrorReporterEnv, type ExecutionContextLike } from '@al-ummah/shared-types';
+import { CAPTION_PERSON_RESERVE_SHARE } from './budget-order';
 import { utcMonthStart, utcNextMonthStart, type BudgetPeriod } from '../moderation/budget';
 import { liveBudget } from './budget-settings';
 
@@ -60,6 +61,10 @@ export interface CaptionBudgetBacklog {
   waiting: number;
   translate: number;
   transcribe: number;
+  /** Jobs a person started (they go first, budget-order.ts); the rest are automatic or imported */
+  people: number;
+  /** Of those, jobs of bulk runs: after the ones started one at a time */
+  bulk: number;
   /** Jobs that entered or refreshed the wait since the period's reset (its budget is spent) */
   today: number;
   /** The next budget reset (00:00 UTC; on the 1st when the budget is monthly only) */
@@ -88,16 +93,19 @@ export async function countCaptionBudgetBacklog(db: D1Database, now: number, per
   const midnight = period === 'month' ? `${utcMonthStart(now)}T00:00:00.000Z` : `${utcDay(now)}T00:00:00.000Z`;
   const row = await db
     .prepare(
-      "SELECT COUNT(*) AS n, SUM(kind = 'translate') AS translate, SUM(updated_at >= ?) AS today FROM caption_jobs WHERE status = 'waiting_budget'",
+      `SELECT COUNT(*) AS n, SUM(kind = 'translate') AS translate, SUM(${captionJobRankSql('caption_jobs')} < 2) AS people, SUM(${captionJobRankSql('caption_jobs')} = 1) AS bulk, SUM(updated_at >= ?) AS today
+       FROM caption_jobs WHERE status = 'waiting_budget'`,
     )
     .bind(midnight)
-    .first<{ n: number | null; translate: number | null; today: number | null }>();
+    .first<{ n: number | null; translate: number | null; people: number | null; bulk: number | null; today: number | null }>();
   const waiting = Number(row?.n ?? 0);
   const translate = Number(row?.translate ?? 0);
   return {
     waiting,
     translate,
     transcribe: waiting - translate,
+    people: Number(row?.people ?? 0),
+    bulk: Number(row?.bulk ?? 0),
     today: Number(row?.today ?? 0),
     resetAt: period === 'month' ? `${utcNextMonthStart(now)}T00:00:00.000Z` : new Date((Math.floor(now / DAY_MS) + 1) * DAY_MS).toISOString(),
     period,
@@ -107,7 +115,9 @@ export async function countCaptionBudgetBacklog(db: D1Database, now: number, per
 /** The item's text: the backlog, its kinds and when it resumes. */
 export function captionBudgetMessage(b: CaptionBudgetBacklog): string {
   const jobs = b.waiting === 1 ? '1 caption job waits' : `${b.waiting} caption jobs wait`;
+  const share = Math.round((1 - CAPTION_PERSON_RESERVE_SHARE) * 100);
   return `${jobs} for the caption budget (${b.translate} translation, ${b.transcribe} transcription). `
+    + `Started by people: ${b.people} (${b.bulk} in bulk runs). Jobs started one at a time go first, then bulk runs, and automatic and imported jobs use at most ${share}% of the budget so the rest stays for people. `
     + `The budget resets at ${describeReset(Date.parse(b.resetAt), b.period === 'month')}; waiting jobs resume on their own within the hour after it, as many as the ${b.period === 'month' ? 'monthly' : 'daily'} budget allows. `
     + 'A change to the caption budget in Captions & translation applies to the waiting jobs at their next attempt.';
 }
@@ -144,7 +154,7 @@ export async function runCaptionBudgetNotice(env: CaptionBudgetNoticeEnv, ctx: E
     source: 'queue',
     title: period === 'month' ? "This month's caption budget is spent" : "Today's caption budget is spent",
     message: captionBudgetMessage(backlog),
-    extra: { waiting, translate: backlog.translate, transcribe: backlog.transcribe, waitingSinceReset: today, resetAt: backlog.resetAt },
+    extra: { waiting, translate: backlog.translate, transcribe: backlog.transcribe, people: backlog.people, bulk: backlog.bulk, waitingSinceReset: today, resetAt: backlog.resetAt },
     retry: { kind: 'service', service: 'processor', path: CAPTION_BUDGET_CHECK_PATH, body: period === 'month' ? { month: utcMonth(now) } : { day: utcDay(now) } },
     retryLabel: 'Check again',
   });

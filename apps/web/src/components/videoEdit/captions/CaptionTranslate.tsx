@@ -110,7 +110,6 @@ export function TranslationJobs({ videoId, jobs, t, lang = 'en', label, confirm,
                   {t.jobs.cancel}
                 </button>
               </div>
-              {job.status === 'waiting_budget' && <p className="text-xs text-muted-foreground">{t.jobs.waitingBudgetHint}</p>}
             </li>
           ),
         )}

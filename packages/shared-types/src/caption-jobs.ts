@@ -39,6 +39,46 @@ export const CAPTION_TRANSLATION_SOURCES = ['draft', 'published'] as const;
 export type CaptionTranslationSource = (typeof CAPTION_TRANSLATION_SOURCES)[number];
 export type CaptionJobKind = (typeof CAPTION_JOB_KINDS)[number];
 
+/** Who requests an automatic transcription or translation (no person; the platform pays). */
+export const AUTO_CAPTIONS_REQUESTER = 'system:auto-captions';
+
+/** The share of the caption budget only people's jobs may use (processor budget-order.ts, admin copy). */
+export const CAPTION_PERSON_RESERVE_SHARE = 0.2;
+
+/**
+ * Who started a job, for the caption budget's queue (processor budget-order.ts) and the admin's view:
+ * - `person`: someone asked for this one job in Studio (or an admin's Retry of such a job);
+ * - `bulk`: one of a run a person started over several videos or a whole channel (bulk-transcribe.ts);
+ * - `auto`: the admin's automatic captions (AUTO_CAPTIONS_REQUESTER);
+ * - `import`: the admin importer's translations (wiki TOOLS-ADMIN TA-7), sent in bulk.
+ * They spend the caption budget in three levels (captionJobRankSql): `person`, then `bulk` (creators
+ * take turns), then `auto` and `import`. The last level alone stops below the share kept for people
+ * (CAPTION_PERSON_RESERVE_SHARE), so no backlog ever starves a job someone asked for.
+ */
+export const CAPTION_JOB_ORIGINS = ['person', 'bulk', 'auto', 'import'] as const;
+export type CaptionJobOrigin = (typeof CAPTION_JOB_ORIGINS)[number];
+
+/**
+ * SQL for a `caption_jobs` row's origin (`t` is the table's alias). Rows from before the column
+ * (search migration 0175) have none: they are classified from what they recorded. The automatic
+ * requester is `auto`; a waived translation is the importer's (an admin's Retry of a person's
+ * translation is waived too and counts as imported, the rare exception). A bulk run's jobs are stored
+ * as a person's with `bulk_run` set (search migration 0177).
+ */
+export const captionJobOriginSql = (t: string): string =>
+  `CASE WHEN ${t}.bulk_run = 1 THEN 'bulk' ELSE COALESCE(${t}.origin, CASE WHEN ${t}.requested_by = '${AUTO_CAPTIONS_REQUESTER}' THEN 'auto' WHEN ${t}.kind = 'translate' AND ${t}.waived = 1 THEN 'import' ELSE 'person' END) END`;
+
+/** The same classification as captionJobOriginSql, for a row already read. */
+export function captionJobOriginOf(row: { origin?: string | null; bulkRun?: boolean | number | null; requestedBy: string; kind: CaptionJobKind | string; waived: boolean | number }): CaptionJobOrigin {
+  if (Number(row.bulkRun ?? 0) === 1) return 'bulk';
+  if (row.origin && (CAPTION_JOB_ORIGINS as readonly string[]).includes(row.origin)) return row.origin as CaptionJobOrigin;
+  if (row.requestedBy === AUTO_CAPTIONS_REQUESTER) return 'auto';
+  return row.kind === 'translate' && Number(row.waived) === 1 ? 'import' : 'person';
+}
+
+/** SQL: the queue's first key. 0 for a job a person started by itself, 1 for a person's bulk run, 2 for automatic and imported ones. */
+export const captionJobRankSql = (t: string): string => `CASE ${captionJobOriginSql(t)} WHEN 'person' THEN 0 WHEN 'bulk' THEN 1 ELSE 2 END`;
+
 export interface CaptionJob {
   id: string;
   videoId: string;
@@ -70,6 +110,8 @@ export interface CaptionJob {
   linesNeedingReview?: number;
   /** An admin's retry of a platform failure: nothing is charged */
   waived: boolean;
+  /** Who started it (absent from older api-videos) */
+  origin?: CaptionJobOrigin;
   error: CaptionJobError | null;
   /** What the job's model calls cost so far, in USD (search migration 0146; the processor reports each step) */
   costUsd?: number;
@@ -107,6 +149,43 @@ export interface AdminCaptionJobsPage {
   spentTodayUsd?: number | null;
   /** When waiting jobs may run again: next 00:00 UTC, or 00:00 UTC on the 1st of next month with no daily limit */
   resetsAt: string;
+  /** Jobs waiting for the budget by kind and who started them (absent from older api-videos) */
+  waitingByKind?: AdminCaptionWaitingGroup[];
+}
+
+/** MessageType.CaptionBudgetResume: wake sleeping caption jobs (processor captions/budget-resume.ts). */
+export interface CaptionBudgetResumePayload {
+  /** What made the budget larger: the caption settings, or the Errors page's Retry */
+  reason: 'settings' | 'retry';
+  /** 0 for the first page; the processor sends the next round itself while the budget lasts */
+  round?: number;
+  requestedAt: string;
+  /** The caption_budget_resumes row the rounds write their counts to (a settings save); none for Retry */
+  runId?: string;
+}
+
+/**
+ * One wake of the waiting caption jobs (search caption_budget_resumes): what the admin's save notice
+ * shows once the first round ran. `started` jobs were sent on; `stillWaiting` still wait for budget.
+ */
+export interface CaptionBudgetResumeRun {
+  id: string;
+  state: 'queued' | 'running' | 'done' | 'failed';
+  /** Jobs waiting when the save asked for the wake */
+  waiting: number;
+  started: number;
+  /** Null until the first round ran */
+  stillWaiting: number | null;
+  rounds: number;
+  requestedAt: string;
+  updatedAt: string;
+}
+
+/** Jobs in `waiting_budget` of one kind and origin. */
+export interface AdminCaptionWaitingGroup {
+  kind: CaptionJobKind;
+  origin: CaptionJobOrigin;
+  count: number;
 }
 
 /** Payload of MessageType.CaptionJob (videos queue). */
@@ -134,6 +213,10 @@ export interface CaptionJobPayload {
   detectLanguage?: boolean;
   /** Already reported waiting for its budget turn, oldest videos first (processor only; see budget-order.ts) */
   budgetTurnWait?: boolean;
+  /** Who started the job (absent from older messages: the processor reads the row's) */
+  origin?: CaptionJobOrigin;
+  /** Set on the delayed message of a job sleeping until the budget's reset (processor budget-resume.ts): it runs only if still the job's sleeper */
+  sleep?: string;
   requestedAt: string;
 }
 
