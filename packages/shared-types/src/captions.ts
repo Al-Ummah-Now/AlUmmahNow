@@ -72,16 +72,15 @@ export interface CaptionDraft {
   sourceTrack?: 'published';
 }
 
+/**
+ * Limits of ONE cue. A draft has no limit on its length, its number of cues or its total text: a
+ * video of any length gets all of its captions (owner 2026-12-20). What bounds a request is the
+ * platform's request size, not the video's length.
+ */
 export const CAPTION_LIMITS = {
-  // Even the shortest valid cue in a 1 MiB sidecar takes at least 16 bytes.
-  cues: 65_536,
   segmentsPerCue: 24,
   textChars: 1000,
-  /** All text of a draft together (a long video's transcript is far below this) */
-  totalChars: 1_500_000,
   alternatives: 12,
-  /** 24 h */
-  maxMs: 24 * 60 * 60 * 1000,
   /** One cue may span a long recitation, never more than 10 minutes */
   cueMaxMs: 10 * 60 * 1000,
 } as const;
@@ -103,16 +102,14 @@ export const captionClaimsPrefix = (videoId: string) => `${videoId}/claims/`;
  */
 export const onDeviceTranscriptKey = (videoId: string, language: string) => `${videoId}/on-device/${language}.json`;
 
-/** Limits of an on-device transcript (POST …/captions/drafts/:language/transcript). */
+/**
+ * Limits of an on-device transcript (POST …/captions/drafts/:language/transcript): per segment
+ * only. The number of segments, the total text and the latest time have no limit, so a video of
+ * any length can be transcribed on the device.
+ */
 export const ON_DEVICE_TRANSCRIPT_LIMITS = {
-  /** Segments per transcript (a 6-hour lecture is about 7,000) */
-  maxSegments: 20_000,
   /** Characters per segment */
   maxSegmentChars: 2_000,
-  /** Characters in the whole transcript */
-  maxTotalChars: 2_000_000,
-  /** The latest end time accepted (24 hours) */
-  maxEndMs: 24 * 60 * 60 * 1000,
 } as const;
 
 /**
@@ -128,15 +125,13 @@ export interface TranscriptQuranRef {
 
 export type OnDeviceTranscriptCheck =
   | { ok: true; segments: ReviewTranscriptFile['segments'] }
-  | { ok: false; error: 'empty' | 'too_many_segments' | 'invalid_segment' | 'too_long'; segment?: number };
+  | { ok: false; error: 'empty' | 'invalid_segment'; segment?: number };
 
-/** Checks and normalises an on-device transcript: times are whole ms, in order, and inside the limits. */
+/** Checks and normalises an on-device transcript: times are whole ms and in order; any length is accepted. */
 export function validateOnDeviceTranscript(input: unknown): OnDeviceTranscriptCheck {
   if (!Array.isArray(input) || input.length === 0) return { ok: false, error: 'empty' };
   const L = ON_DEVICE_TRANSCRIPT_LIMITS;
-  if (input.length > L.maxSegments) return { ok: false, error: 'too_many_segments' };
   const segments: ReviewTranscriptFile['segments'] = [];
-  let total = 0;
   let previousStart = 0;
   for (let i = 0; i < input.length; i++) {
     const s = input[i] as { startMs?: unknown; endMs?: unknown; text?: unknown; quran?: unknown } | null;
@@ -146,17 +141,15 @@ export function validateOnDeviceTranscript(input: unknown): OnDeviceTranscriptCh
       // A matched span carries its reference and no text at all, so no Quran words reach us
       const quran = checkQuranRef(s.quran);
       if (!quran || (s.text !== undefined && s.text !== '')) return { ok: false, error: 'invalid_segment', segment: i };
-      if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || startMs < 0 || endMs <= startMs || endMs > L.maxEndMs || startMs < previousStart) return { ok: false, error: 'invalid_segment', segment: i };
+      if (!Number.isSafeInteger(startMs) || !Number.isSafeInteger(endMs) || startMs < 0 || endMs <= startMs || startMs < previousStart) return { ok: false, error: 'invalid_segment', segment: i };
       previousStart = startMs;
       segments.push({ startMs, endMs, text: '', quran });
       continue;
     }
     const text = typeof s?.text === 'string' ? s.text.replace(/\s+/g, ' ').trim() : null;
-    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || text === null) return { ok: false, error: 'invalid_segment', segment: i };
-    if (startMs < 0 || endMs <= startMs || endMs > L.maxEndMs || startMs < previousStart) return { ok: false, error: 'invalid_segment', segment: i };
+    if (!Number.isSafeInteger(startMs) || !Number.isSafeInteger(endMs) || text === null) return { ok: false, error: 'invalid_segment', segment: i };
+    if (startMs < 0 || endMs <= startMs || startMs < previousStart) return { ok: false, error: 'invalid_segment', segment: i };
     if (text.length > L.maxSegmentChars) return { ok: false, error: 'invalid_segment', segment: i };
-    total += text.length;
-    if (total > L.maxTotalChars) return { ok: false, error: 'too_long' };
     previousStart = startMs;
     if (text) segments.push({ startMs, endMs, text });
   }
@@ -217,8 +210,8 @@ export function captionCuesFromTranscript(segments: ReviewTranscriptFile['segmen
   const cues: CaptionCue[] = [];
   let n = 0;
   const push = (startMs: number, endMs: number, segs: CaptionSegment[]) => {
-    const start = Math.max(0, Math.min(startMs, CAPTION_LIMITS.maxMs - 1));
-    const end = Math.min(Math.max(endMs, start + 1), start + CAPTION_LIMITS.cueMaxMs, CAPTION_LIMITS.maxMs);
+    const start = Math.max(0, startMs);
+    const end = Math.min(Math.max(endMs, start + 1), start + CAPTION_LIMITS.cueMaxMs);
     cues.push({ id: `c${++n}`, startMs: start, endMs: end, segments: segs });
   };
   const clip = (text: string) => text.slice(0, CAPTION_LIMITS.textChars);
@@ -291,10 +284,8 @@ export type CaptionCuesResult = { ok: true; cues: CaptionCue[] } | { ok: false; 
 /** Validates cues from a client or a job and returns them clean and sorted by start. */
 export function validateCaptionCues(input: unknown): CaptionCuesResult {
   if (!Array.isArray(input)) return { ok: false, error: 'cues_not_array' };
-  if (input.length > CAPTION_LIMITS.cues) return { ok: false, error: 'too_many_cues' };
   const ids = new Set<string>();
   const cues: CaptionCue[] = [];
-  let total = 0;
   for (let i = 0; i < input.length; i++) {
     const raw = input[i] as Record<string, unknown> | null;
     if (!raw || typeof raw !== 'object') return { ok: false, error: 'cue_invalid', cue: i };
@@ -305,7 +296,7 @@ export function validateCaptionCues(input: unknown): CaptionCuesResult {
     if (!Number.isInteger(startMs) || !Number.isInteger(endMs)) return { ok: false, error: 'cue_time_invalid', cue: i };
     const start = startMs as number;
     const end = endMs as number;
-    if (start < 0 || end <= start || end > CAPTION_LIMITS.maxMs || end - start > CAPTION_LIMITS.cueMaxMs) return { ok: false, error: 'cue_time_invalid', cue: i };
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end <= start || end - start > CAPTION_LIMITS.cueMaxMs) return { ok: false, error: 'cue_time_invalid', cue: i };
     if (!Array.isArray(raw.segments) || !raw.segments.length || raw.segments.length > CAPTION_LIMITS.segmentsPerCue) return { ok: false, error: 'cue_segments_invalid', cue: i };
     const segments: CaptionSegment[] = [];
     for (const s of raw.segments as Array<Record<string, unknown> | null>) {
@@ -313,7 +304,6 @@ export function validateCaptionCues(input: unknown): CaptionCuesResult {
       if (s.type === 'speech') {
         const text = cleanText(s.text);
         if (text === null || text.length > CAPTION_LIMITS.textChars) return { ok: false, error: 'segment_text_invalid', cue: i };
-        total += text.length;
         if (text) segments.push({ type: 'speech', text });
       } else if (s.type === 'quran') {
         const range = typeof s.range === 'string' ? parseQuranRange(s.range) : null;
@@ -329,7 +319,6 @@ export function validateCaptionCues(input: unknown): CaptionCuesResult {
         if (s.heard !== undefined) {
           const heard = cleanText(s.heard);
           if (heard === null || heard.length > CAPTION_LIMITS.textChars) return { ok: false, error: 'segment_text_invalid', cue: i };
-          total += heard.length;
           if (heard) seg.heard = heard;
         }
         segments.push(seg);
@@ -338,7 +327,6 @@ export function validateCaptionCues(input: unknown): CaptionCuesResult {
       }
     }
     if (!segments.length) return { ok: false, error: 'cue_empty', cue: i };
-    if (total > CAPTION_LIMITS.totalChars) return { ok: false, error: 'draft_too_large', cue: i };
     cues.push({ id, startMs: start, endMs: end, segments, ...(raw.translationNeedsReview === true ? { translationNeedsReview: true as const } : {}) });
   }
   cues.sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
@@ -527,7 +515,7 @@ export function splitQuranCredit(cueText: string): { text: string; credited: boo
   return { text: lines.slice(0, -1).join('\n'), credited: true };
 }
 
-const VTT_TIME = /^(?:(\d{1,3}):)?(\d{1,2}):(\d{2})[.,](\d{1,3})$/;
+const VTT_TIME = /^(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})$/;
 function vttMs(value: string): number | null {
   const m = VTT_TIME.exec(value.trim());
   if (!m) return null;
@@ -575,7 +563,7 @@ export function captionCuesFromVtt(vtt: string): CaptionCue[] {
     const [from, to] = lines[at]!.split('-->');
     const startMs = vttMs(from ?? '');
     const endMs = vttMs((to ?? '').trim().split(/\s+/)[0] ?? '');
-    if (startMs === null || endMs === null || endMs <= startMs || startMs >= CAPTION_LIMITS.maxMs) continue;
+    if (startMs === null || endMs === null || endMs <= startMs) continue;
     const body = lines.slice(at + 1).join('\n');
     const segments: CaptionSegment[] = [];
     let last = 0;
@@ -590,7 +578,7 @@ export function captionCuesFromVtt(vtt: string): CaptionCue[] {
     }
     speech(body.slice(last));
     if (!segments.length) continue;
-    const end = Math.min(endMs, startMs + CAPTION_LIMITS.cueMaxMs, CAPTION_LIMITS.maxMs);
+    const end = Math.min(endMs, startMs + CAPTION_LIMITS.cueMaxMs);
     cues.push({ id: `c${cues.length + 1}`, startMs, endMs: end, segments: segments.slice(0, CAPTION_LIMITS.segmentsPerCue) });
   }
   return cues;
