@@ -11,6 +11,7 @@ import {
   previewRename,
   removeFileExtension,
   renamedTitles,
+  renameSubjectSummary,
   tidyEmptyTokens,
   renameSummary,
   replaceText,
@@ -348,5 +349,34 @@ describe('remove file extension', () => {
       '4': { en: 'Clip' },
     });
     expect(renameSummary(rows)).toEqual({ applies: 4, blocked: 0, duplicates: 2, unchanged: 3, excluded: 0, skipped: 1 });
+    expect(renameSubjectSummary(rows)).toEqual({
+      videos: 3,
+      titles: 4,
+      unchangedVideos: 1,
+      excludedVideos: 0,
+      blocked: 0,
+      duplicates: 2,
+      skipped: 1,
+    });
+  });
+
+  it('counts videos vs titles in renameSubjectSummary when 5 videos change across 6 titles', () => {
+    const subjects: RenameSubject[] = [
+      { id: '1', title: { en: 'A.mp4', ar: 'أ.mkv' } },
+      { id: '2', title: { en: 'B.mp4', ar: 'ب' } },
+      { id: '3', title: { en: 'C.mp4', ar: 'ج' } },
+      { id: '4', title: { en: 'D.mp4', ar: 'د' } },
+      { id: '5', title: { en: 'E.mp4', ar: 'هـ' } },
+    ];
+    const rows = previewRename(subjects, { rule: { kind: 'remove-extension' }, languages: ['en', 'ar'] });
+    expect(renameSubjectSummary(rows)).toEqual({
+      videos: 5,
+      titles: 6,
+      unchangedVideos: 0,
+      excludedVideos: 0,
+      blocked: 0,
+      duplicates: 0,
+      skipped: 0,
+    });
   });
 });

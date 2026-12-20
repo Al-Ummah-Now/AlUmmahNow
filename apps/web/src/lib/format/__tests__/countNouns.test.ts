@@ -66,6 +66,15 @@ describe('formatCountNoun', () => {
     expect(formatCountNoun('en', 12, 'section')).toBe('12 sections');
   });
 
+  it('titles (bulk rename summary): Arabic CLDR plural forms and English', () => {
+    expect([0, 1, 2, 6, 11, 100].map((n) => formatCountNoun('ar', n, 'title'))).toEqual([
+      'لا توجد عناوين', 'عنوان واحد', 'عنوانان', '٦ عناوين', '١١ عنوانًا', '١٠٠ عنوان',
+    ]);
+    expect([0, 1, 2, 6].map((n) => formatCountNoun('en', n, 'title'))).toEqual([
+      'No titles', '1 title', '2 titles', '6 titles',
+    ]);
+  });
+
   it('treats missing, invalid and negative counts as zero', () => {
     expect(formatCountNoun('en', undefined, 'view')).toBe('No views');
     expect(formatCountNoun('ar', 'x', 'video')).toBe('لا توجد مرئيات');

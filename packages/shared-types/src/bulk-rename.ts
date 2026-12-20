@@ -402,6 +402,52 @@ export function renameSummary(rows: readonly RenameRow[]) {
   return { applies, blocked, duplicates, unchanged, excluded, skipped };
 }
 
+/**
+ * Per-video (subject) counts for the preview summary alongside per-title counts.
+ * A video counts as changing when at least one of its chosen languages applies.
+ */
+export function renameSubjectSummary(rows: readonly RenameRow[]) {
+  const byId = new Map<string, RenameRow[]>();
+  for (const row of rows) {
+    const list = byId.get(row.id);
+    if (list) list.push(row);
+    else byId.set(row.id, [row]);
+  }
+  let videos = 0;
+  let unchangedVideos = 0;
+  let excludedVideos = 0;
+  let titles = 0;
+  let blocked = 0;
+  let duplicates = 0;
+  let skipped = 0;
+  for (const group of byId.values()) {
+    if (group.every((r) => r.excluded)) {
+      excludedVideos++;
+      continue;
+    }
+    let anyApplies = false;
+    let anyBlocked = false;
+    let anySkipped = false;
+    for (const row of group) {
+      if (row.excluded) continue;
+      if (row.skipped) {
+        skipped++;
+        anySkipped = true;
+      } else if (row.problems.some((p) => BLOCKING_PROBLEMS.includes(p))) {
+        blocked++;
+        anyBlocked = true;
+      } else if (row.changed) {
+        titles++;
+        anyApplies = true;
+      }
+      if (row.problems.includes('duplicate')) duplicates++;
+    }
+    if (anyApplies) videos++;
+    else if (!anyBlocked && !anySkipped) unchangedVideos++;
+  }
+  return { videos, titles, unchangedVideos, excludedVideos, blocked, duplicates, skipped };
+}
+
 // ---------------------------------------------------------------------------
 // Descriptions: append, prepend or replace, per language
 // ---------------------------------------------------------------------------

@@ -32,13 +32,14 @@ import {
   missingOrderValues,
   orderReducer,
   removeFileExtension,
-  renameSummary,
+  renameSubjectSummary,
   sortIds,
   VIDEO_TITLE_MAX,
   type OrderKey,
   type RenameRow,
   type RenameSubject,
   type TitleLanguage,
+  formatCountNoun,
   formatNumber,
 } from '@al-ummah/shared-types';
 import { numberedPatterns, type RenameState } from '@/lib/bulk-edit/form';
@@ -105,8 +106,24 @@ export function RenamePreview({ rows, subjects, rename, onRenameChange, orderKey
   const [showAll, setShowAll] = useState(false);
   const [announcement, setAnnouncement] = useState('');
   const [found, setFound] = useState<{ state: 'idle' | 'loading' | 'done'; n: number | null }>({ state: 'idle', n: null });
-  const summary = useMemo(() => renameSummary(rows), [rows]);
-  const fmt = (n: number) => formatNumber(lang === 'ar' ? 'ar' : 'en-US', n);
+  const summary = useMemo(() => renameSubjectSummary(rows), [rows]);
+  const locale = lang === 'ar' ? 'ar' : 'en-US';
+  const fmt = (n: number) => formatNumber(locale, n);
+  const summaryText = useMemo(() => {
+    const primary = summary.videos === 0
+      ? r.summaryNone
+      : summary.titles > summary.videos
+        ? r.summaryWillChangeTitles
+            .replace('{videos}', formatCountNoun(locale, summary.videos, 'video'))
+            .replace('{titles}', formatCountNoun(locale, summary.titles, 'title'))
+        : r.summaryWillChange.replace('{videos}', formatCountNoun(locale, summary.videos, 'video'));
+    const parts = [primary];
+    if (summary.skipped > 0) parts.push(r.summarySkipped.replace('{count}', formatNumber(locale, summary.skipped)));
+    if (summary.blocked > 0) parts.push(r.summaryBlocked.replace('{count}', formatNumber(locale, summary.blocked)));
+    if (summary.duplicates > 0) parts.push(r.summaryDuplicates.replace('{count}', formatNumber(locale, summary.duplicates)));
+    if (summary.unchangedVideos > 0) parts.push(r.summaryUnchanged.replace('{count}', formatNumber(locale, summary.unchangedVideos)));
+    return parts.join(lang === 'ar' ? '، و' : ', ');
+  }, [summary, locale, lang, r]);
   const Arrow = isRTL ? ArrowLeft : ArrowRight;
   const sortLanguage: TitleLanguage = rename.languages[0] ?? (lang === 'ar' ? 'ar' : 'en');
 
@@ -238,13 +255,8 @@ export function RenamePreview({ rows, subjects, rename, onRenameChange, orderKey
       <p className="mt-1 text-xs text-[var(--fanous-color-text-secondary)]" id={`${testId}-hint`}>{r.orderHint}</p>
 
       <p className="mt-2 text-xs text-[var(--fanous-color-text-secondary)]" role="status" aria-live="polite" data-testid={`${testId}-summary`}
-        data-applies={summary.applies} data-blocked={summary.blocked} data-duplicates={summary.duplicates} data-skipped={summary.skipped}>
-        {r.summary
-          .replace('{applies}', fmt(summary.applies))
-          .replace('{skipped}', fmt(summary.skipped))
-          .replace('{blocked}', fmt(summary.blocked))
-          .replace('{duplicates}', fmt(summary.duplicates))
-          .replace('{unchanged}', fmt(summary.unchanged))}
+        data-videos={summary.videos} data-applies={summary.titles} data-blocked={summary.blocked} data-duplicates={summary.duplicates} data-skipped={summary.skipped} data-unchanged={summary.unchangedVideos}>
+        {summaryText}
       </p>
       <p className="sr-only" role="status" aria-live="assertive" aria-atomic="true" data-testid={`${testId}-moved`}>{announcement}</p>
 
