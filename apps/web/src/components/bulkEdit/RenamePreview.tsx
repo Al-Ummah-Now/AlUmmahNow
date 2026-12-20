@@ -38,6 +38,7 @@ import {
   type RenameRow,
   type RenameSubject,
   type TitleLanguage,
+  fillTemplate,
   formatNumber,
 } from '@al-ummah/shared-types';
 import { numberedPatterns, type RenameState } from '@/lib/bulk-edit/form';
@@ -137,7 +138,7 @@ export function RenamePreview({ rows, subjects, rename, onRenameChange, orderKey
   };
 
   const problemText = (p: RenameRow['problems'][number]) =>
-    p === 'empty' ? r.problemEmpty : p === 'too_long' ? r.problemTooLong.replace('{max}', fmt(VIDEO_TITLE_MAX)) : r.problemDuplicate;
+    p === 'empty' ? r.problemEmpty : p === 'too_long' ? fillTemplate(lang === 'ar' ? 'ar' : 'en', r.problemTooLong, { max: VIDEO_TITLE_MAX }) : r.problemDuplicate;
 
   return (
     <section aria-labelledby={`${testId}-title`} data-testid={testId}>

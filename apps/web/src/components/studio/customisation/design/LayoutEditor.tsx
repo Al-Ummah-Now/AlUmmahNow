@@ -23,7 +23,7 @@ import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, v
 import { CSS } from '@dnd-kit/utilities';
 import {
   ALIGNS, BLOCK_REF_ID, CHANNEL_LAYOUT_BLOCK_TYPES, DEFAULT_STYLE, MAX_CARD_ITEMS, MAX_CHANNEL_LAYOUT, MAX_FAQ, MAX_GALLERY, MAX_HERO_BUTTONS, MAX_STATS,
-  SPACES, STYLE_OPTIONS, TONES, WIDTHS, emptyPageBlock, formatInteger, getLocalizedValue, isBlockComplete, layoutFromSections, newBlockId,
+  SPACES, STYLE_OPTIONS, TONES, WIDTHS, emptyPageBlock, fillTemplate, formatInteger, getLocalizedValue, isBlockComplete, layoutFromSections, newBlockId,
   type BlockStyle, type ChannelLayoutBlockType, type HeroButton, type StatItem, type ChannelLayoutEntry, type DesignStudioTranslations, type PageBlock, type PageBlockOf,
 } from '@al-ummah/shared-types';
 import { Button } from '@/components/ui/button';
@@ -221,7 +221,7 @@ export function LayoutEditor({ layout, sections, onChange, text, locale }: Props
           <span>{text.layoutAdd}</span>
         </Button>
       </div>
-      {full && <p className="text-sm text-muted-foreground">{fill(text.layoutLimit, { max: formatInteger(locale, MAX_CHANNEL_LAYOUT) })}</p>}
+      {full && <p className="text-sm text-muted-foreground">{fillTemplate(locale, text.layoutLimit, { max: MAX_CHANNEL_LAYOUT })}</p>}
     </fieldset>
   );
 }

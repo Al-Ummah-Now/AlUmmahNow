@@ -12,28 +12,30 @@
  */
 import { formatCompact, formatInteger, formatNumber, pluralCategory, type FormatLocale } from './locale-format';
 
-export type CountNoun = 'view' | 'subscriber' | 'newSubscriber' | 'video' | 'like' | 'comment' | 'message' | 'audioTrack' | 'user' | 'viewer' | 'character' | 'image' | 'day' | 'hour' | 'minute' | 'reply' | 'section';
+export type CountNoun = 'view' | 'subscriber' | 'newSubscriber' | 'video' | 'like' | 'comment' | 'message' | 'audioTrack' | 'user' | 'viewer' | 'character' | 'image' | 'day' | 'hour' | 'minute' | 'reply' | 'section' | 'liveStream';
 
-type ArabicForms = { zero: string; one: string; two: string; few: string; many: string; other: string };
+/** `two` is the nominative dual («يومان»); `twoOblique` the genitive/accusative («بعد يومين»), `oneAccusative` «يومًا واحدًا» (default `one`). */
+type ArabicForms = { zero: string; one: string; two: string; twoOblique: string; oneAccusative?: string; few: string; many: string; other: string };
 
 const AR: Record<CountNoun, ArabicForms> = {
-  view: { zero: 'لا توجد مشاهدات', one: 'مشاهدة واحدة', two: 'مشاهدتان', few: 'مشاهدات', many: 'مشاهدة', other: 'مشاهدة' },
-  subscriber: { zero: 'لا يوجد مشتركون', one: 'مشترك واحد', two: 'مشتركان', few: 'مشتركين', many: 'مشتركًا', other: 'مشترك' },
-  newSubscriber: { zero: 'لا يوجد مشتركون جدد', one: 'مشترك جديد واحد', two: 'مشتركان جديدان', few: 'مشتركين جدد', many: 'مشتركًا جديدًا', other: 'مشترك جديد' },
-  video: { zero: 'لا توجد مرئيات', one: 'مرئي واحد', two: 'مرئيان', few: 'مرئيات', many: 'مرئيًا', other: 'مرئي' },
-  like: { zero: 'لا توجد إعجابات', one: 'إعجاب واحد', two: 'إعجابان', few: 'إعجابات', many: 'إعجابًا', other: 'إعجاب' },
-  comment: { zero: 'لا توجد تعليقات', one: 'تعليق واحد', two: 'تعليقان', few: 'تعليقات', many: 'تعليقًا', other: 'تعليق' },
-  message: { zero: 'لا توجد رسائل', one: 'رسالة واحدة', two: 'رسالتان', few: 'رسائل', many: 'رسالة', other: 'رسالة' },
-  audioTrack: { zero: 'لا توجد مسارات صوتية', one: 'مسار صوتي واحد', two: 'مساران صوتيان', few: 'مسارات صوتية', many: 'مسارًا صوتيًا', other: 'مسار صوتي' },
-  user: { zero: 'لا مستخدمين', one: 'مستخدم واحد', two: 'مستخدمان', few: 'مستخدمين', many: 'مستخدمًا', other: 'مستخدم' },
-  viewer: { zero: 'لا يوجد مشاهدون', one: 'مشاهد واحد', two: 'مشاهدان', few: 'مشاهدين', many: 'مشاهدًا', other: 'مشاهد' },
-  character: { zero: 'لا أحرف', one: 'حرف واحد', two: 'حرفان', few: 'أحرف', many: 'حرفًا', other: 'حرف' },
-  image: { zero: 'لا توجد صور', one: 'صورة واحدة', two: 'صورتان', few: 'صور', many: 'صورة', other: 'صورة' },
-  day: { zero: 'لا أيام', one: 'يوم واحد', two: 'يومان', few: 'أيام', many: 'يومًا', other: 'يوم' },
-  hour: { zero: 'لا ساعات', one: 'ساعة واحدة', two: 'ساعتان', few: 'ساعات', many: 'ساعة', other: 'ساعة' },
-  minute: { zero: 'لا دقائق', one: 'دقيقة واحدة', two: 'دقيقتان', few: 'دقائق', many: 'دقيقة', other: 'دقيقة' },
-  reply: { zero: 'لا توجد ردود', one: 'رد واحد', two: 'ردّان', few: 'ردود', many: 'ردًا', other: 'رد' },
-  section: { zero: 'لا توجد أقسام', one: 'قسم واحد', two: 'قسمان', few: 'أقسام', many: 'قسمًا', other: 'قسم' },
+  view: { zero: 'لا توجد مشاهدات', one: 'مشاهدة واحدة', two: 'مشاهدتان', twoOblique: 'مشاهدتين', few: 'مشاهدات', many: 'مشاهدة', other: 'مشاهدة' },
+  subscriber: { zero: 'لا يوجد مشتركون', one: 'مشترك واحد', two: 'مشتركان', twoOblique: 'مشتركين', oneAccusative: 'مشتركًا واحدًا', few: 'مشتركين', many: 'مشتركًا', other: 'مشترك' },
+  newSubscriber: { zero: 'لا يوجد مشتركون جدد', one: 'مشترك جديد واحد', two: 'مشتركان جديدان', twoOblique: 'مشتركين جديدين', oneAccusative: 'مشتركًا جديدًا واحدًا', few: 'مشتركين جدد', many: 'مشتركًا جديدًا', other: 'مشترك جديد' },
+  video: { zero: 'لا توجد مرئيات', one: 'مرئي واحد', two: 'مرئيان', twoOblique: 'مرئيين', oneAccusative: 'مرئيًا واحدًا', few: 'مرئيات', many: 'مرئيًا', other: 'مرئي' },
+  like: { zero: 'لا توجد إعجابات', one: 'إعجاب واحد', two: 'إعجابان', twoOblique: 'إعجابين', oneAccusative: 'إعجابًا واحدًا', few: 'إعجابات', many: 'إعجابًا', other: 'إعجاب' },
+  comment: { zero: 'لا توجد تعليقات', one: 'تعليق واحد', two: 'تعليقان', twoOblique: 'تعليقين', oneAccusative: 'تعليقًا واحدًا', few: 'تعليقات', many: 'تعليقًا', other: 'تعليق' },
+  message: { zero: 'لا توجد رسائل', one: 'رسالة واحدة', two: 'رسالتان', twoOblique: 'رسالتين', few: 'رسائل', many: 'رسالة', other: 'رسالة' },
+  audioTrack: { zero: 'لا توجد مسارات صوتية', one: 'مسار صوتي واحد', two: 'مساران صوتيان', twoOblique: 'مسارين صوتيين', oneAccusative: 'مسارًا صوتيًا واحدًا', few: 'مسارات صوتية', many: 'مسارًا صوتيًا', other: 'مسار صوتي' },
+  user: { zero: 'لا مستخدمين', one: 'مستخدم واحد', two: 'مستخدمان', twoOblique: 'مستخدمين', oneAccusative: 'مستخدمًا واحدًا', few: 'مستخدمين', many: 'مستخدمًا', other: 'مستخدم' },
+  viewer: { zero: 'لا يوجد مشاهدون', one: 'مشاهد واحد', two: 'مشاهدان', twoOblique: 'مشاهدين', oneAccusative: 'مشاهدًا واحدًا', few: 'مشاهدين', many: 'مشاهدًا', other: 'مشاهد' },
+  character: { zero: 'لا أحرف', one: 'حرف واحد', two: 'حرفان', twoOblique: 'حرفين', oneAccusative: 'حرفًا واحدًا', few: 'أحرف', many: 'حرفًا', other: 'حرف' },
+  image: { zero: 'لا توجد صور', one: 'صورة واحدة', two: 'صورتان', twoOblique: 'صورتين', few: 'صور', many: 'صورة', other: 'صورة' },
+  day: { zero: 'لا أيام', one: 'يوم واحد', two: 'يومان', twoOblique: 'يومين', oneAccusative: 'يومًا واحدًا', few: 'أيام', many: 'يومًا', other: 'يوم' },
+  hour: { zero: 'لا ساعات', one: 'ساعة واحدة', two: 'ساعتان', twoOblique: 'ساعتين', few: 'ساعات', many: 'ساعة', other: 'ساعة' },
+  minute: { zero: 'لا دقائق', one: 'دقيقة واحدة', two: 'دقيقتان', twoOblique: 'دقيقتين', few: 'دقائق', many: 'دقيقة', other: 'دقيقة' },
+  reply: { zero: 'لا توجد ردود', one: 'رد واحد', two: 'ردّان', twoOblique: 'ردّين', oneAccusative: 'ردًا واحدًا', few: 'ردود', many: 'ردًا', other: 'رد' },
+  liveStream: { zero: 'لا توجد بثوث', one: 'بث مباشر واحد', two: 'بثان مباشران', twoOblique: 'بثين مباشرين', oneAccusative: 'بثًا مباشرًا واحدًا', few: 'بثوث مباشرة', many: 'بثًا مباشرًا', other: 'بث مباشر' },
+  section: { zero: 'لا توجد أقسام', one: 'قسم واحد', two: 'قسمان', twoOblique: 'قسمين', oneAccusative: 'قسمًا واحدًا', few: 'أقسام', many: 'قسمًا', other: 'قسم' },
 };
 
 const EN: Record<CountNoun, { zero: string; one: string; other: string }> = {
@@ -54,6 +56,7 @@ const EN: Record<CountNoun, { zero: string; one: string; other: string }> = {
   minute: { zero: 'No minutes', one: 'minute', other: 'minutes' },
   reply: { zero: 'No replies', one: 'reply', other: 'replies' },
   section: { zero: 'No sections', one: 'section', other: 'sections' },
+  liveStream: { zero: 'No live streams', one: 'live stream', other: 'live streams' },
 };
 
 /** True when a compact number carries a scale word («٤٨٫٢ ألف», «١٫٢ م»): any character that is not a digit, a separator or a direction mark. */
@@ -68,6 +71,12 @@ export interface CountNounOptions {
   joiner?: string;
   /** Zero as a number with the noun («٠ ساعة», "0 hours") instead of the zero phrase. */
   zeroAsNumber?: boolean;
+  /**
+   * The Arabic case the count stands in; only one and two change with it. Nominative (default) as
+   * a subject or alone («يومان»), genitive after a preposition or «آخر/خلال/حتى» («خلال يومين»),
+   * accusative as an object («اكتب حرفًا واحدًا»، «اكتب حرفين»). 3+ read the same in every case.
+   */
+  grammaticalCase?: 'nominative' | 'genitive' | 'accusative';
 }
 
 /** A count with its noun in the locale's language and digits; see the module note. */
@@ -82,8 +91,9 @@ export function formatCountNoun(locale: FormatLocale, count: number | string | n
     // 1,000+: the scale word (construct form for two) then the singular noun.
     if (options.compact && n >= 1000) return `${formatCompact(locale, n, 1, { beforeNoun: true })}${join}${forms.other}`;
     const category = pluralCategory(locale, n);
-    if (category === 'one') return forms.one;
-    if (category === 'two') return forms.two;
+    const grammaticalCase = options.grammaticalCase ?? 'nominative';
+    if (category === 'one') return grammaticalCase === 'accusative' ? forms.oneAccusative ?? forms.one : forms.one;
+    if (category === 'two') return grammaticalCase === 'nominative' ? forms.two : forms.twoOblique;
     return `${shown}${join}${category === 'few' ? forms.few : category === 'many' ? forms.many : forms.other}`;
   }
   const forms = EN[noun];

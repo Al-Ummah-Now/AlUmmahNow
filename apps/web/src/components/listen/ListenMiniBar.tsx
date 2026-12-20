@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { Headphones, ListMusic, Pause, Play, RotateCcw, RotateCw, X } from 'lucide-react';
 import { Moon, Trash2 } from '@/components/ui/lucide-legacy-icons';
-import { localizeDigits, metaSeparator } from '@al-ummah/shared-types';
+import { fillTemplate, localizeDigits, metaSeparator } from '@al-ummah/shared-types';
 import Link from '@/components/common/AppLink';
 import { useLanguage } from '@/hooks/useLanguage';
 import { LISTEN_SPEEDS, SLEEP_PRESETS, useListenAudio, type SleepTimerSetting } from './listen-context';
@@ -21,7 +21,7 @@ function formatClock(seconds: number, locale: string): string {
 function sleepLabel(setting: SleepTimerSetting, locale: string, labels: { off: string; end: string; mins: string }): string {
   if (setting === 'off') return labels.off;
   if (setting === 'end') return labels.end;
-  return labels.mins.replace('{minutes}', localizeDigits(locale, setting));
+  return fillTemplate(locale, labels.mins, { minutes: setting });
 }
 
 export function ListenMiniBar() {

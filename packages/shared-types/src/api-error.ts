@@ -15,7 +15,7 @@
  * `success: false` JSON answer, so endpoints written before the envelope get it too.
  */
 import { featureOffMessage, isFeatureKey, type FeatureKey } from './feature-registry';
-import { formatNumber } from './locale-format.ts';
+import { fillTemplate, formatNumber } from './locale-format.ts';
 
 export type ApiErrorLang = 'en' | 'ar';
 export const API_ERROR_ACTIONS = ['retry', 'sign_in', 'update_app', 'contact_support', 'none'] as const;
@@ -267,7 +267,7 @@ export const API_ERROR_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Obj
   server_error: { action: 'retry', en: 'Something on our side failed. We’ve been told, so please try again in a moment.', ar: 'حدث خطأ من جهتنا وأُبلغنا به. يُرجى المحاولة بعد قليل.' },
   internal_error: { action: 'retry', en: 'Something on our side failed. We’ve been told, so please try again in a moment.', ar: 'حدث خطأ من جهتنا وأُبلغنا به. يُرجى المحاولة بعد قليل.' },
   // Agent access (wiki AUN-AGENTS §7.2). {limit} is filled from the body's `limit`, in the answer's language
-  agent_quota_daily: { action: 'retry', en: 'You’ve reached today’s limit of {limit} agent writes. Try again tomorrow.', ar: 'وصلت إلى الحد اليومي لعمليات الوكلاء وهو {limit} عملية. حاول مرة أخرى غدًا.' },
+  agent_quota_daily: { action: 'retry', en: 'You’ve reached today’s limit of {limit, plural, one {# agent write} other {# agent writes}}. Try again tomorrow.', ar: 'وصلت إلى الحد اليومي لعمليات الوكلاء وهو {limit, plural, one {عملية واحدة} two {عمليتان} few {# عمليات} many {# عملية} other {# عملية}}. حاول مرة أخرى غدًا.' },
   agent_access_denied: { action: 'none', en: 'Your plan doesn’t include agent access. Use Studio instead.', ar: 'لا تشمل خطتك وصول الوكلاء. استخدم الاستوديو بدلًا من ذلك.' },
   agent_client_blocked: { action: 'none', en: 'This app has been blocked by Al Ummah Now.', ar: 'حظرت الأمة الآن هذا التطبيق.' },
   insufficient_scope: { action: 'sign_in', en: 'This app wasn’t given permission for that. Connect it again and allow it.', ar: 'لم يُمنح هذا التطبيق صلاحية لذلك. اربطه مرة أخرى واسمح له بها.' },
@@ -381,11 +381,16 @@ export interface EnvelopeContext {
 /**
  * Fills a catalogue message's `{name}` placeholders from the body's numeric fields, formatted for
  * the language (Arabic ٠–٩, no grouping). A placeholder without a number is dropped with the space
- * before it, so the sentence still reads.
+ * before it, so the sentence still reads. A plural select (`{limit, plural, one {…} other {# …}}`)
+ * picks the noun's form for the number, so Arabic counts agree («عملية واحدة», «١١ عملية»).
  */
 function fillMessage(message: string, body: Record<string, unknown>, lang: ApiErrorLang): string {
   if (!message.includes('{')) return message;
-  return message.replace(/ ?\{([a-zA-Z]+)\}/g, (whole, name: string) => {
+  const plurals = message.replace(/ ?\{([a-zA-Z]+),\s*plural,(?:[^{}]|\{[^{}]*\})*\}/g, (whole, name: string) => {
+    const value = body[name];
+    return typeof value === 'number' && Number.isFinite(value) ? fillTemplate(lang, whole, { [name]: value }) : '';
+  });
+  return plurals.replace(/ ?\{([a-zA-Z]+)\}/g, (whole, name: string) => {
     const value = body[name];
     return typeof value === 'number' && Number.isFinite(value) ? whole.replace(`{${name}}`, formatNumber(lang, value, { useGrouping: false })) : '';
   });

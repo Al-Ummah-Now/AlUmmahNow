@@ -9,7 +9,7 @@
  */
 
 import React from 'react';
-import { formatInteger } from '@al-ummah/shared-types';
+import { fillTemplate } from '@al-ummah/shared-types';
 import { AlertCircle, Check, Loader2 } from 'lucide-react';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useLeaveGuard } from '@/hooks/useLeaveGuard';
@@ -64,7 +64,7 @@ export function UnsavedChangesBar({
         ? t.inlineEdit.fixErrors
         : count === 1
           ? t.inlineEdit.unsavedOne
-          : t.inlineEdit.unsavedMany.replace('{count}', formatInteger(lang === 'ar' ? 'ar' : 'en', count));
+          : fillTemplate(lang === 'ar' ? 'ar' : 'en', t.inlineEdit.unsavedMany, { count });
 
   return (
     <>

@@ -10,7 +10,7 @@
  */
 
 import React, { useRef, useState } from 'react';
-import { formatInteger } from '@al-ummah/shared-types';
+import { fillTemplate, formatInteger } from '@al-ummah/shared-types';
 import { Link2, Mail, MapPin, Pencil, Plus, Check, X } from 'lucide-react';
 import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -147,7 +147,7 @@ export function ChannelAboutInlineFields({ value, onChange, editable, dirty }: C
       <section aria-labelledby="about-editor-links" className={cn(dirty?.links && 'ps-3 border-s-2 border-[var(--inline-edit-ring)]')}>
         <h3 id="about-editor-links" className="text-sm font-medium text-muted-foreground mb-2">
           {t.channel.links}
-          {editable && <span className="font-normal"> · {t.channel.linksHelp.replace('{max}', formatInteger(numLocale, MAX_CHANNEL_LINKS))}</span>}
+          {editable && <span className="font-normal"> · {fillTemplate(numLocale, t.channel.linksHelp, { max: MAX_CHANNEL_LINKS })}</span>}
         </h3>
         {links.length === 0 && <p className="text-sm text-muted-foreground mb-2">{editable ? t.inlineEdit.noLinks : t.channel.noLinks}</p>}
         <ul className="space-y-1">

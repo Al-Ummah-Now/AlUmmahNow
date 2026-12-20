@@ -56,7 +56,7 @@ const en: EmbedStrings = {
   unavailableBody: 'It may be private, removed, or not published yet.',
   goToSite: 'Go to Al Ummah Now',
   playlist: 'Playlist',
-  playlistCount: '{count} videos',
+  playlistCount: '{count, plural, one {# video} other {# videos}}',
   nowPlaying: 'Now playing',
   comments: 'Comments',
   noComments: 'No comments yet.',

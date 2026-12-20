@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { BULK_EDIT_EN, STUDIO_EN } from '@al-ummah/shared-types';
+import { BULK_EDIT_EN, STUDIO_EN, fillTemplate } from '@al-ummah/shared-types';
 import { VideosTab } from '../VideosTab';
 
 const replace = jest.fn();
@@ -186,7 +186,7 @@ describe('VideosTab', () => {
     fireEvent.click(within(rows[0]).getByRole('checkbox'));
     expect(screen.getByTestId('studio-bulk-bar')).toHaveTextContent('1 selected');
     fireEvent.click(within(screen.getByTestId('studio-bulk-bar')).getByRole('button', { name: STUDIO_EN.videos.bulk.delete }));
-    expect(await screen.findByTestId('studio-confirm-delete')).toHaveTextContent(STUDIO_EN.videos.confirmDelete.body.replace('{days}', '30'));
+    expect(await screen.findByTestId('studio-confirm-delete')).toHaveTextContent(fillTemplate('en', STUDIO_EN.videos.confirmDelete.body, { days: 30 }));
     fireEvent.click(screen.getByTestId('studio-confirm-delete-confirm'));
     await waitFor(() => expect(bulkDelete).toHaveBeenCalledWith(['a'], { channelId: 'c1' }));
     expect(await screen.findByRole('status')).toHaveTextContent('1 moved to Recently deleted.');

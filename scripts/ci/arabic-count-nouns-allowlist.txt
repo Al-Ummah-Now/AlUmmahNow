@@ -1,0 +1,6 @@
+# Lines check-arabic-count-nouns.ts flags that are right. Format: path<TAB>text from the line  # reason
+# The noun of a count of 11–99 drops its tanween when it heads a construct («١١ دليلَ تشغيل», not «دليلًا تشغيل»).
+apps/admin-web/src/i18n/messages/ar.ts	troubleshootingCount: '{count, plural,  # «# دليل تشغيل»: construct, accusative without tanween
+apps/admin-web/src/i18n/messages/ar.ts	tasksCount: '{count, plural, one {دليل مهمة واحد}  # «# دليل مهام»: construct, accusative without tanween
+# {count} already holds the count with its noun (formatCount, «١٢ مرئيًا»); «دفعةً واحدة» means "at once".
+apps/admin-web/src/i18n/messages/ar.ts	burstImports: 'استُورد فيه {count} دفعةً واحدة.'  # formatCount gives the noun
