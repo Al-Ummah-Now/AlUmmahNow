@@ -477,6 +477,7 @@ function TranslatedCell({ row, engine, name, label, testId, problemText }: { row
           {cell.label && <span data-testid={`${testId}-label`}><Badge><Languages className="h-3 w-3" aria-hidden="true" />{tt[cell.label]}</Badge></span>}
         </span>
       </div>
+      {cell.state === 'no_source' && title && <p className={`mt-1 ${quiet}`}><bdi>{name}</bdi></p>}
       {cell.source && <p className={`mt-1 whitespace-pre-line ${quiet} ${title ? '' : 'max-h-24 overflow-y-auto'}`} dir={dirOf(from)} lang={from} data-testid={`${testId}-source`}>{cell.source}</p>}
       {cell.state === 'has_text' && <p className={`mt-1 whitespace-pre-line ${quiet} ${title ? '' : 'max-h-24 overflow-y-auto'}`} dir={dirOf(engine.to)} lang={engine.to}>{cell.current}</p>}
       {cell.state === 'review' && (title ? <input type="text" {...input} /> : <textarea rows={3} {...input} />)}

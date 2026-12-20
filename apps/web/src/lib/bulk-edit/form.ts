@@ -234,6 +234,10 @@ export function withDescriptionMode(form: BulkFormState, language: TitleLanguage
   return { ...form, description: { ...description, [language]: own, [other]: { ...description[other], mode: 'append', enabled: false } } };
 }
 
+/** What a swap is for comes first: the misplaced texts, then the rest. */
+const misplacedFirst = (subjects: readonly RenameSubject[], swap: boolean): readonly RenameSubject[] =>
+  swap ? [...subjects.filter((s) => inWrongField(s.title)), ...subjects.filter((s) => !inWrongField(s.title))] : subjects;
+
 /** The subjects, then the translated videos that are not among them (with a row in that language only). */
 function withExtras(subjects: readonly RenameSubject[], translated: Translated[BulkTranslateField], languages: readonly TitleLanguage[]): RenameSubject[] {
   const known = new Set(subjects.map((s) => s.id));
@@ -252,7 +256,7 @@ function withExtras(subjects: readonly RenameSubject[], translated: Translated[B
 export function renamePreview(form: BulkFormState, subjects: readonly RenameSubject[], translated?: Translated): RenameRow[] {
   const texts = translated?.title;
   const translates = form.rename.languages.filter((l) => form.rename.rules[l].mode === 'translate');
-  return previewRename(withExtras(orderedForRename(form, subjects), texts, translates), {
+  return previewRename(withExtras(misplacedFirst(orderedForRename(form, subjects), swapsTitles(form.rename)), texts, translates), {
     rule: ruleOf(form.rename, 'en'),
     rules: { en: ruleOf(form.rename, 'en', texts?.en?.texts), ar: ruleOf(form.rename, 'ar', texts?.ar?.texts) },
     languages: form.rename.languages,
@@ -270,7 +274,7 @@ export function descriptionPreview(form: BulkFormState, subjects: readonly Renam
   if (!languages.length) return [];
   const texts = translated?.description;
   const rule = (l: TitleLanguage): RenameRule => (form.description[l].mode === 'swap' ? { kind: 'swap' } : { kind: 'translate', texts: texts?.[l]?.texts ?? NO_TEXTS });
-  const rows = previewRename(withExtras(orderedForRename(form, subjects), texts, languages.filter((l) => form.description[l].mode === 'translate')), {
+  const rows = previewRename(withExtras(misplacedFirst(orderedForRename(form, subjects), swapsDescriptions(form)), texts, languages.filter((l) => form.description[l].mode === 'translate')), {
     rule: rule('en'),
     rules: { en: rule('en'), ar: rule('ar') },
     languages: [...languages],

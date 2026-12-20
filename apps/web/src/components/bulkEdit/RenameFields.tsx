@@ -222,7 +222,7 @@ export function RenameFields({ value, onChange, hideTokens = [], idPrefix = 'ren
       >
         {(language) => column(language)}
       </BilingualPair>
-      <p className={hintClass}>{r.languagesHint}</p>
+      {!value.languages.some((l) => value.rules[l].mode === 'translate' || value.rules[l].mode === 'swap') && <p className={hintClass}>{r.languagesHint}</p>}
 
       {usesNumbers && (
         <fieldset data-testid="rename-numbering">

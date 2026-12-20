@@ -98,7 +98,7 @@ test.describe('Studio bulk translate and swap titles', () => {
         await page.getByTestId('studio-bulk-bar').getByTestId('studio-bulk-edit').click();
         await panel.getByTestId('bulk-edit-tick-title').check();
         await expect(panel.getByTestId('bulk-edit-suggest-swap-title')).toHaveAttribute('data-count', '1');
-        await panel.getByTestId('rename-mode-swap-en').check();
+        await panel.getByTestId(`rename-mode-swap-${locale}`).check();
         await expect(preview(videos[3]!.id)).toHaveAttribute('data-excluded', 'false');
         for (const video of videos.slice(0, 3)) await expect(preview(video.id)).toHaveAttribute('data-excluded', 'true');
         await apply();

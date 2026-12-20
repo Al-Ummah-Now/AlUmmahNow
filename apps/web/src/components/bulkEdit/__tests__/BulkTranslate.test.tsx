@@ -99,6 +99,7 @@ describe('Bulk edit: translate from the other language', () => {
     expect(screen.getByTestId(`${AR}-eligible`)).toHaveTextContent('3 titles to translate');
     expect(rowOf('v2').getByTestId('bulk-edit-preview-state')).toHaveTextContent('Already written');
     expect(screen.getByTestId('bulk-edit-review')).toBeDisabled();
+    expect(screen.queryByText(/never mixed/)).toBeNull();
     await click(`${AR}-start`);
     expect(calls('start')[0]).toMatchObject({ channelId: 'ch', ids: ['v1', 'v3', 'v4'], from: 'en', fields: ['title'], replace: false });
 
@@ -279,9 +280,9 @@ describe('Bulk edit: translate from the other language', () => {
 
 describe('Bulk edit: swap English and Arabic', () => {
   const mixed: BulkPanelVideo[] = [
+    { id: 'right', title: 'Fasting', titleLocalized: { en: 'Fasting', ar: 'الصيام' }, description: 'About fasting', channelId: 'ch' },
     { id: 'both', title: 'درس في الصبر', titleLocalized: { en: 'درس في الصبر', ar: 'On patience' }, description: 'وصف الدرس', channelId: 'ch' },
     { id: 'one', title: 'الصلاة', channelId: 'ch' },
-    { id: 'right', title: 'Fasting', titleLocalized: { en: 'Fasting', ar: 'الصيام' }, description: 'About fasting', channelId: 'ch' },
     { id: 'latin', title: 'Zakah', channelId: 'ch' },
   ];
 
@@ -328,7 +329,7 @@ describe('Bulk edit: swap English and Arabic', () => {
   });
 
   it('says so when nothing looks misplaced, and leaves every row for the creator to tick', async () => {
-    open([mixed[2]!, mixed[3]!]);
+    open([mixed[0]!, mixed[3]!]);
     await click('bulk-edit-tick-title');
     expect(screen.queryByTestId('bulk-edit-suggest-swap-title')).toBeNull();
     await click('rename-mode-swap-en');
