@@ -51,14 +51,12 @@ app.onError((error, c) => {
 app.use('*', async (c, next) => {
   c.header('Cache-Control', 'private, no-store');
   if (!may(c, 'settings:manage')) return forbidden(c, 'settings:manage');
-  const tenant = requestTenant(c.req.raw);
-  if (!tenant) return apiError(c, 404, 'not_found', { error: 'No brand has this address' });
-  c.set('tenant', tenant);
+  c.set('tenant', requestTenant(c.env));
   return next();
 });
 
 /** Display names of the admins who saved something. The names are the brand's own accounts. */
-const namesOf = async (c: C, ids: (string | null)[]) => (await resolveNames(tenantSearchDb(c.env, c.get('tenant')) as never, { profiles: ids })).profiles;
+const namesOf = async (c: C, ids: (string | null)[]) => (await resolveNames(tenantSearchDb(c.env) as never, { profiles: ids })).profiles;
 
 async function view(c: C, saved: SavedTenantSettings) {
   const tenant = c.get('tenant');
@@ -83,7 +81,7 @@ async function view(c: C, saved: SavedTenantSettings) {
 
 app.get('/', async (c) => {
   const tenant = c.get('tenant');
-  return c.json({ success: true, result: await view(c, await readSavedTenantSettings(tenantSearchDb(c.env, tenant), tenant.id)) });
+  return c.json({ success: true, result: await view(c, await readSavedTenantSettings(tenantSearchDb(c.env), tenant.id)) });
 });
 
 /** The submitted change, or every field's problem at once (the page shows each next to its field). */
@@ -117,7 +115,7 @@ app.put('/', async (c) => {
   if (!parsed) return apiError(c, 400, 'invalid_request', { error: 'Send { set: { [setting]: value }, reset: [setting] }' });
   if ('fields' in parsed) return apiError(c, 400, 'invalid_setting', { fields: parsed.fields });
 
-  const db = tenantSearchDb(c.env, tenant);
+  const db = tenantSearchDb(c.env);
   const saved = await readSavedTenantSettings(db, tenant.id);
   const defaults = defaultTenantSettings(tenant.id, tenantEnvironment(c.env.ENVIRONMENT));
   const inForce = (path: TenantSettingPath) => saved[path]?.value ?? defaults[path];

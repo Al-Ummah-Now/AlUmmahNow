@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Hono } from 'hono';
 import { registerTestTenant, TENANT_SETTING_PATHS } from '@al-ummah/tenancy';
+import { withTenancy } from '@al-ummah/tenancy/worker';
 import brandSettings from '../src/routers/brandSettings.router';
 import tenants from '../src/routers/tenants.router';
 import { errorEnvelope } from '../src/middleware/error-envelope';
@@ -60,8 +61,11 @@ function setup(roles: string[], extra: Record<string, unknown> = {}) {
   });
   app.route('/api/brand-settings', brandSettings);
   app.route('/api/tenants', tenants);
+  // As the Worker runs it: the host picks the brand, and the routes get that brand's env
+  const worker = withTenancy({ fetch: (request: Request, view: unknown) => app.fetch(request, view as never) });
   const call = async (url: string, init?: RequestInit) => {
-    const res = await app.request(url, init, env as never);
+    const res = await worker.fetch(new Request(url, init), env as never);
+    if (res.status === 421) return { status: res.status, body: null as any };
     return { status: res.status, body: (await res.json()) as any };
   };
   const get = (origin = AUN) => call(`${origin}/api/brand-settings`);
@@ -94,15 +98,15 @@ describe('GET /api/brand-settings', () => {
     assert.equal(body.result.canEdit, true);
   });
 
-  it('an admin reads but may not save; a moderator gets 403; an unknown host gets no brand', async () => {
+  it('an admin reads but may not save; a moderator gets 403; an unknown host never reaches the routes', async () => {
     const admin = setup(['admin']);
     assert.equal((await admin.get()).body.result.canEdit, false);
     assert.equal((await admin.put({ set: { 'identity.name.en': 'X' } })).status, 403);
     assert.deepEqual(admin.search.rows(), []);
     assert.equal((await setup(['moderator']).get()).status, 403);
     const unknown = setup(['super_admin']);
-    assert.equal((await unknown.get('https://admin.api.unknown.test')).status, 404);
-    assert.equal((await unknown.put({ set: { 'identity.name.en': 'X' } }, 'https://admin.api.unknown.test')).status, 404);
+    assert.equal((await unknown.get('https://admin.api.unknown.org')).status, 421);
+    assert.equal((await unknown.put({ set: { 'identity.name.en': 'X' } }, 'https://admin.api.unknown.org')).status, 421);
     assert.deepEqual(unknown.search.rows(), []);
   });
 });
@@ -176,7 +180,7 @@ describe('two brands', () => {
   it("a change in one brand leaves the other's value alone", async () => {
     addTestBrand();
     const other = searchD1();
-    const t = setup(['super_admin'], { SEARCH_DB__TESTBRAND: other });
+    const t = setup(['super_admin'], { SEARCH_DB__TESTBRAND: other, REPORTS_DB__TESTBRAND: sqliteD1() });
     assert.equal((await t.put({ set: { 'identity.name.en': 'New Name' } }, OTHER)).status, 200);
     assert.equal((await t.get(OTHER)).body.result.settings['identity.name.en'].value, 'New Name');
     assert.equal((await t.get()).body.result.settings['identity.name.en'].value, 'Al Ummah Now');
@@ -207,6 +211,15 @@ describe('GET /api/tenants', () => {
     const own = (await setup(['super_admin'], extra).list()).body.result;
     assert.equal(own.platformAdmin, false);
     assert.deepEqual(own.tenants.map((b: any) => b.id), ['default']);
+    // From the other brand's admin too: each brand is read from its own database
+    const t = setup(['super_admin', 'platform_admin'], { ...extra, REPORTS_DB__TESTBRAND: sqliteD1() });
+    assert.equal((await t.put({ set: { 'identity.name.en': 'Home' } })).status, 200);
+    assert.equal((await t.put({ set: { 'identity.name.en': 'Other' } }, OTHER)).status, 200);
+    const fromOther = (await t.list(OTHER)).body.result;
+    assert.deepEqual(fromOther.tenants.map((b: any) => [b.id, b.current, b.name.en, b.settingsRead]), [
+      ['default', false, 'Home', true],
+      ['testbrand', true, 'Other', true],
+    ]);
   });
 
   it("shows saved names, and still lists a brand whose database can't be read", async () => {

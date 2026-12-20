@@ -8,7 +8,7 @@ import { Hono, type Context } from 'hono';
 import { isPlatformAdmin } from '@al-ummah/shared-types';
 import { brandOrigin, effectiveTenantSettings, listTenants, readSavedTenantSettings, type SavedTenantSettings, type Tenant } from '@al-ummah/tenancy';
 import { logger } from '../lib/logger';
-import { apiError } from '../lib/api-error';
+import { otherTenantEnv } from '@al-ummah/tenancy/worker';
 import { requestTenant, tenantEnvironment, tenantSearchDb } from '../lib/tenant';
 import type { AdminBindings, AuthContext } from '../base/types';
 
@@ -21,7 +21,8 @@ async function row(c: Context<Env>, tenant: Tenant, current: Tenant) {
   let saved: SavedTenantSettings = {};
   let settingsRead = true;
   try {
-    saved = await readSavedTenantSettings(tenantSearchDb(c.env, tenant), tenant.id);
+    // Another brand's database through its own env, made from the platform's; only a platform admin gets here for one
+    saved = await readSavedTenantSettings(tenantSearchDb(tenant.id === current.id ? c.env : otherTenantEnv(c.env, tenant.id)), tenant.id);
   } catch (error) {
     settingsRead = false;
     logger.error('[Tenants] Brand settings unreadable; registry values shown', { tenant: tenant.id, error: error instanceof Error ? error.message : String(error) });
@@ -43,8 +44,7 @@ async function row(c: Context<Env>, tenant: Tenant, current: Tenant) {
 
 app.get('/', async (c) => {
   c.header('Cache-Control', 'private, no-store');
-  const current = requestTenant(c.req.raw);
-  if (!current) return apiError(c, 404, 'not_found', { error: 'No brand has this address' });
+  const current = requestTenant(c.env);
   const platformAdmin = isPlatformAdmin(c.get('auth')?.roles);
   const tenants = await Promise.all((platformAdmin ? listTenants() : [current]).map((tenant) => row(c, tenant, current)));
   return c.json({ success: true, result: { tenants, platformAdmin } });
