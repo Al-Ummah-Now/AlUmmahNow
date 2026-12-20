@@ -128,9 +128,13 @@ export interface MediaData {
 	status?: Partial<Record<string, number | null>>;
 	/** --mode captions: rows per list (media-diagnostics CAPTIONS_SQL, BUDGET_SQL) */
 	captions?: Partial<Record<string, number | null>>;
+	/** --mode fallbacks: playback fallbacks per client class, family and reason (counts only) */
+	fallbacks?: Record<string, number>;
 }
 
 /** The status mode's lists, by name: nothing else is printed */
+/** Fallback count keys: fixed words only (client class, UA family word, reason code, join, video tallies) */
+const FALLBACK_KEY = /^(?:client:(?:viewer|bot|unknown)|family:[a-z-]{1,20}|reason:[a-z_:0-9]{1,32}|joined:(?:yes|no)|videos(?::(?:viewer-any|bot-only|unknown-any))?)$/;
 const STATUS_LISTS = ['counts', 'errors', 'r2FailedShownOtherwise', 'jobsStuck', 'noJob', 'uploadFailedShownOtherwise', 'active', 'failed', 'processingDayOld'];
 
 /** The captions mode's lists, by name: row counts only */
@@ -144,6 +148,16 @@ export function publicMedia(d: MediaData): string[] {
 			`# Media diagnostics (captions): ${publicEnv(d.env)}, ${publicTime(d.until)}`,
 			'',
 			...CAPTION_LISTS.map((name) => `- ${name} ${name in d.captions! ? n(d.captions![name] ?? null) : 'not read'}`),
+		];
+	}
+	if (d.fallbacks) {
+		return [
+			`# Media diagnostics (fallbacks): ${publicEnv(d.env)}, ${publicTime(d.since)} to ${publicTime(d.until)}`,
+			'',
+			...Object.entries(d.fallbacks)
+				.filter(([k]) => FALLBACK_KEY.test(k))
+				.sort(([a], [b]) => a.localeCompare(b))
+				.map(([k, v]) => `- ${k} ${publicCount(v)}`),
 		];
 	}
 	if (d.status) {

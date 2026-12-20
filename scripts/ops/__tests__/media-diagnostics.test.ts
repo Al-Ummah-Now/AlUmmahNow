@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BUDGET_SQL, CAPTIONS_SQL, captionSettingFacts, REPORTS_D1, SETTINGS_BUCKET, COST_INPUT_SQL, namesFor, percentile, SEARCH_D1, SLOWEST_STARTS_SQL, START_TIMES_SQL, startTimeSummary, STATUS_SQL, recordFacts } from '../media-diagnostics.ts';
+import { BUDGET_SQL, CAPTIONS_SQL, captionSettingFacts, REPORTS_D1, SETTINGS_BUCKET, COST_INPUT_SQL, namesFor, percentile, SEARCH_D1, SLOWEST_STARTS_SQL, START_TIMES_SQL, startTimeSummary, STATUS_SQL, recordFacts, uaFamily, clientClass, fallbackFacts } from '../media-diagnostics.ts';
 import { readFileSync } from 'node:fs';
 
 test('production names are the al-ummah media resources only', () => {
@@ -83,4 +83,40 @@ test('caption settings facts: the budget numbers and switches only', () => {
 		monthlyBudgetUsd: 100, dailyBudgetUsd: 3.33, translation: { enabled: true, provider: 'deepl', model: 'm', deeplLanguages: 2 }, inlineMonthlyBudgetUsd: 20,
 	});
 	assert.match(String(captionSettingFacts(null).settings), /^missing/);
+});
+
+test('fallbacks: user agents become a family word, crawlers and headless browsers are bots', () => {
+	assert.equal(uaFamily('Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)'), 'googlebot');
+	assert.equal(uaFamily('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36'), 'headless');
+	assert.equal(uaFamily('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'), 'chrome');
+	assert.equal(uaFamily('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'), 'safari');
+	assert.equal(uaFamily(undefined), 'none');
+	assert.equal(clientClass({ family: 'googlebot' }), 'bot');
+	assert.equal(clientClass({ family: 'chrome' }), 'viewer');
+	assert.equal(clientClass({ family: 'chrome', verifiedBot: true }), 'bot');
+	assert.equal(clientClass({ family: 'headless', signedIn: true }), 'viewer', 'a signed-in call is a viewer');
+	assert.equal(clientClass({ family: 'none' }), 'unknown');
+});
+
+test('fallbacks: request facts keep no IP, raw user agent, token or query', () => {
+	const facts = fallbackFacts({
+		$workers: {
+			requestId: 'r1',
+			event: {
+				request: {
+					url: 'https://videos.alummahnow.net/api/videos/v1/playback?exclude=bunny&reason=manifest_4xx',
+					headers: { 'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1)', 'cf-connecting-ip': '203.0.113.9', referer: 'https://alummahnow.net/en/video/v1?x=secret', cookie: 'session=abc' },
+					cf: { country: 'US', asOrganization: 'Google LLC', verifiedBotCategory: 'Search Engine Crawler', botManagement: { score: 1, verifiedBot: true } },
+				},
+			},
+		},
+	});
+	assert.deepEqual(facts, { family: 'googlebot', client: 'bot', verifiedBot: true, botCategory: 'Search Engine Crawler', botScore: 1, signedIn: false, country: 'US', asOrg: 'Google LLC', refererHost: 'alummahnow.net' });
+	const text = JSON.stringify(facts);
+	for (const hidden of ['203.0.113.9', 'secret', 'session', 'Mozilla']) assert.ok(!text.includes(hidden), hidden);
+	// Header pairs, an Authorization header (value redacted by Workers Logs) and a native client
+	const app = fallbackFacts({ $workers: { event: { request: { headers: [['User-Agent', 'okhttp/4'], ['Authorization', 'REDACTED'], ['X-AUN-Client', 'android/2026.12.1 (Android 15)']] } } } });
+	assert.equal(app.client, 'viewer');
+	assert.equal(app.signedIn, true);
+	assert.equal(app.app, 'android/2026.12.1');
 });

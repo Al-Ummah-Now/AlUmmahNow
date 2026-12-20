@@ -512,6 +512,143 @@ async function statusReport(env: EnvName): Promise<void> {
 }
 let recordsRead = 0;
 
+/** A client family from a User-Agent: a fixed word, never the raw string. Pure. */
+export function uaFamily(ua: unknown): string {
+	if (typeof ua !== 'string' || !ua.trim()) return 'none';
+	const s = ua;
+	for (const [re, name] of [
+		[/Googlebot|Google-InspectionTool|GoogleOther|Storebot-Google|AdsBot-Google|Mediapartners-Google|Google-Extended|APIs-Google/i, 'googlebot'],
+		[/bingbot|BingPreview|msnbot|adidxbot/i, 'bingbot'],
+		[/YandexBot|YandexRenderResources|Yandex/i, 'yandex'],
+		[/Baiduspider/i, 'baidu'], [/DuckDuckBot|DuckAssistBot/i, 'duckduckgo'], [/Applebot/i, 'applebot'], [/PetalBot/i, 'petalbot'],
+		[/AhrefsBot|SemrushBot|MJ12bot|DotBot|DataForSeoBot|BLEXBot|serpstat/i, 'seo-bot'],
+		[/GPTBot|ChatGPT-User|OAI-SearchBot|ClaudeBot|Claude-User|PerplexityBot|Bytespider|CCBot|Amazonbot|meta-externalagent|cohere-ai|Diffbot/i, 'ai-bot'],
+		[/facebookexternalhit|Facebot|Twitterbot|LinkedInBot|Slackbot|Discordbot|TelegramBot|WhatsApp|Pinterest/i, 'social-bot'],
+		[/HeadlessChrome|PhantomJS|Puppeteer|Playwright|Lighthouse|Chrome-Lighthouse|PTST|GTmetrix|Pingdom|UptimeRobot/i, 'headless'],
+		[/curl|wget|python|aiohttp|httpx|Go-http-client|okhttp|axios|node-fetch|undici|Java\/|libwww|Scrapy/i, 'script'],
+		[/bot|crawl|spider|slurp|fetcher|preview/i, 'other-bot'],
+		[/AlUmmahNow|Al ?Ummah/i, 'our-app'],
+		[/Edg\//, 'edge'], [/OPR\/|Opera/, 'opera'], [/Firefox\//, 'firefox'], [/Chrome\//, 'chrome'], [/Safari\//, 'safari'],
+	] as [RegExp, string][]) if (re.test(s)) return name;
+	return 'other';
+}
+
+/** Bot or viewer from the family, Cloudflare's verified-bot flag and a signed-in call. Pure. */
+export function clientClass(f: { family: string; verifiedBot?: boolean; signedIn?: boolean }): 'viewer' | 'bot' | 'unknown' {
+	if (f.signedIn) return 'viewer';
+	if (f.verifiedBot) return 'bot';
+	if (['googlebot', 'bingbot', 'yandex', 'baidu', 'duckduckgo', 'applebot', 'petalbot', 'seo-bot', 'ai-bot', 'social-bot', 'headless', 'script', 'other-bot'].includes(f.family)) return 'bot';
+	if (['chrome', 'firefox', 'safari', 'edge', 'opera', 'our-app'].includes(f.family)) return 'viewer';
+	return 'unknown';
+}
+
+/** A header of an invocation event, whatever shape Workers Logs gives it (object or [name, value] pairs) */
+function headerOf(h: unknown, name: string): string | undefined {
+	if (!h) return undefined;
+	if (Array.isArray(h)) {
+		const hit = h.find((x) => Array.isArray(x) && String(x[0]).toLowerCase() === name);
+		return hit ? String(hit[1]) : undefined;
+	}
+	if (typeof h === 'object') for (const [k, v] of Object.entries(h as Record<string, unknown>)) if (k.toLowerCase() === name) return String(v);
+	return undefined;
+}
+
+/** Key paths of an object (names only, never values), for finding where Workers Logs keeps a field */
+function keyPaths(o: unknown, prefix = '', out: string[] = [], depth = 0): string[] {
+	if (!o || typeof o !== 'object' || Array.isArray(o) || depth > 5) return out;
+	for (const [k, v] of Object.entries(o as Record<string, unknown>)) {
+		const path = prefix ? `${prefix}.${k}` : k;
+		if (/headers$/i.test(k)) out.push(`${path}{${Array.isArray(v) ? v.map((x) => (Array.isArray(x) ? x[0] : '?')).join(',') : v && typeof v === 'object' ? Object.keys(v).join(',') : typeof v}}`);
+		else if (v && typeof v === 'object' && !Array.isArray(v)) keyPaths(v, path, out, depth + 1);
+		else out.push(path);
+	}
+	return out;
+}
+
+export interface FallbackFacts { family: string; client: 'viewer' | 'bot' | 'unknown'; verifiedBot?: boolean; botCategory?: string; botScore?: number; signedIn: boolean; country?: string; asOrg?: string; refererHost?: string; app?: string }
+
+/** The facts of one /playback request's invocation event: no IP, no raw User-Agent, no query string. Pure. */
+export function fallbackFacts(e: any): FallbackFacts {
+	const req = e?.$workers?.event?.request ?? e?.event?.request ?? {};
+	const h = req.headers;
+	const cf = req.cf ?? e?.$workers?.event?.cf ?? {};
+	const family = uaFamily(headerOf(h, 'user-agent'));
+	const auth = headerOf(h, 'authorization');
+	// Present at all (Workers Logs may redact the value): a signed-in call
+	const signedIn = typeof auth === 'string' && auth.trim().length > 0;
+	const bm = cf.botManagement ?? {};
+	const verifiedBot = bm.verifiedBot === true || typeof cf.verifiedBotCategory === 'string' && cf.verifiedBotCategory.length > 0 ? true : undefined;
+	let refererHost: string | undefined;
+	try {
+		const r = headerOf(h, 'referer');
+		refererHost = r ? new URL(r).host : undefined;
+	} catch {
+		refererHost = 'unparsable';
+	}
+	const client = headerOf(h, 'x-aun-client');
+	return {
+		family,
+		client: clientClass({ family: client ? 'our-app' : family, verifiedBot, signedIn }),
+		...(verifiedBot ? { verifiedBot } : {}),
+		...(typeof cf.verifiedBotCategory === 'string' && cf.verifiedBotCategory ? { botCategory: cf.verifiedBotCategory } : {}),
+		...(typeof bm.score === 'number' ? { botScore: bm.score } : {}),
+		signedIn,
+		...(typeof cf.country === 'string' ? { country: cf.country } : {}),
+		...(typeof cf.asOrganization === 'string' ? { asOrg: clip(cf.asOrganization, 60) } : {}),
+		...(refererHost ? { refererHost } : {}),
+		...(client ? { app: clip(client.split(' ')[0] ?? '', 40) } : {}),
+	};
+}
+
+/** --mode fallbacks: who sent each "[Media] Playback fell back" (bot or viewer), from the request's invocation event. */
+export const fallbackCounts: Record<string, number> = {};
+async function fallbacksReport(names: Names, since: Date, until: Date): Promise<void> {
+	p(`# Playback fallbacks by client: ${since.toISOString()} → ${until.toISOString()}`);
+	const timeframe = { from: since.getTime(), to: until.getTime() };
+	const query = (id: string, filters: unknown[]) => post(`/accounts/${account}/workers/observability/telemetry/query`, { queryId: id, timeframe, view: 'events', limit: 2000, parameters: { datasets: ['cloudflare-workers'], filters, filterCombination: 'and' } });
+	const script = { key: '$workers.scriptName', operation: 'eq', type: 'string', value: names.videos };
+	const lines = await query('media-diagnostics-fallback-lines', [script, { key: '$metadata.message', operation: 'includes', type: 'string', value: 'Playback fell back' }]);
+	if (!lines.ok) return void p(`- lines unavailable: ${errs(lines)}`);
+	const events: any[] = lines.body?.result?.events?.events ?? [];
+	const byRequest = new Map<string, any>();
+	for (const e of events) if (e.$workers?.requestId) byRequest.set(e.$workers.requestId, e);
+	p(`- ${events.length} lines, ${byRequest.size} requests`);
+	// The invocation events of /playback requests (request headers and cf live there, if anywhere)
+	const inv: any[] = [];
+	for (const key of ['$workers.event.request.url', '$workers.event.request.path']) {
+		const r = await query(`media-diagnostics-fallback-inv-${key}`, [script, { key, operation: 'includes', type: 'string', value: '/playback' }]);
+		p(`- invocation query on ${key}: ${r.ok ? `${(r.body?.result?.events?.events ?? []).length} events` : errs(r)}`);
+		if (r.ok) inv.push(...(r.body?.result?.events?.events ?? []));
+		if (inv.length) break;
+	}
+	const invByRequest = new Map<string, any>();
+	for (const e of inv) if (e.$workers?.requestId) invByRequest.set(e.$workers.requestId, e);
+	// Where the fields are (names only), from one line and one invocation event
+	if (events[0]) p(`- line keys: ${keyPaths(events[0]).join(' ')}`);
+	const anyInv = invByRequest.values().next().value;
+	if (anyInv) p(`- invocation keys: ${keyPaths(anyInv).join(' ')}`);
+	const perVideo = new Map<string, { viewer: number; bot: number; unknown: number; families: Set<string> }>();
+	const count = (k: string) => (fallbackCounts[k] = (fallbackCounts[k] ?? 0) + 1);
+	p('## per request');
+	for (const [rid, line] of byRequest) {
+		const src = typeof line.source === 'object' && line.source ? line.source : {};
+		// The line itself may carry the request (log events of a fetch handler do)
+		const facts = fallbackFacts(invByRequest.get(rid) ?? line);
+		const videoId = typeof src.videoId === 'string' ? src.videoId : '?';
+		count(`client:${facts.client}`), count(`family:${facts.family}`), count(`reason:${String(src.reason ?? '?')}`), count(`joined:${invByRequest.has(rid) ? 'yes' : 'no'}`);
+		const v = perVideo.get(videoId) ?? { viewer: 0, bot: 0, unknown: 0, families: new Set<string>() };
+		v[facts.client]++, v.families.add(facts.family), perVideo.set(videoId, v);
+		p(`- ${new Date(line.timestamp ?? 0).toISOString()} ${videoId} ${String(src.reason ?? '')} ready=${JSON.stringify(src.ready ?? [])} ${JSON.stringify(facts)}`);
+	}
+	const videos = [...perVideo.values()];
+	fallbackCounts['videos'] = videos.length;
+	fallbackCounts['videos:viewer-any'] = videos.filter((v) => v.viewer > 0).length;
+	fallbackCounts['videos:bot-only'] = videos.filter((v) => v.viewer === 0 && v.unknown === 0).length;
+	fallbackCounts['videos:unknown-any'] = videos.filter((v) => v.viewer === 0 && v.unknown > 0).length;
+	p('## counts');
+	for (const [k, n] of Object.entries(fallbackCounts).sort()) p(`- ${k} ${n}`);
+}
+
 async function main(): Promise<void> {
 	if (!token || !account) throw new Error('CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are required');
 	const env = arg('env', 'production') as EnvName;
@@ -524,12 +661,14 @@ async function main(): Promise<void> {
 	const mode = arg('mode', 'full');
 	const statusMode = mode === 'status';
 	const captionsMode = mode === 'captions';
+	const fallbacksMode = mode === 'fallbacks';
 	if (statusMode) await statusReport(env);
+	else if (fallbacksMode) await fallbacksReport(names, since, until);
 	else if (captionsMode) await captionsReport(env);
 	else await fullReport(env, names, since, until, search);
 	const sealedPath = arg('sealed', '');
 	if (sealedPath) writeFileSync(sealedPath, JSON.stringify(seal(out.join('\n') + '\n')));
-	process.stdout.write(publicMedia({ env, since, until, ...data, ...(statusMode ? { status: statusCounts } : {}), ...(captionsMode ? { captions: captionCounts } : {}) }).join('\n') + '\n');
+	process.stdout.write(publicMedia({ env, since, until, ...data, ...(statusMode ? { status: statusCounts } : {}), ...(captionsMode ? { captions: captionCounts } : {}), ...(fallbacksMode ? { fallbacks: fallbackCounts } : {}) }).join('\n') + '\n');
 }
 
 async function fullReport(env: EnvName, names: Names, since: Date, until: Date, search: string): Promise<void> {
