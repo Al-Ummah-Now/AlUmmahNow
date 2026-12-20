@@ -26,6 +26,7 @@ import {
 	captionJobOriginOf,
 	type CaptionJobOrigin,
 	type CaptionBudgetResumePayload,
+	type CaptionBudgetResumeRun,
 	type CaptionBudgetSpec,
 	type CaptionSettingPath,
 	type CaptionSettingSource,
@@ -266,12 +267,20 @@ export function captionBudgetGrew(before: Pick<CaptionSettings, 'monthlyBudgetUs
 export const CAPTION_RESUME_NEEDS_ACTION_KEY = 'caption-budget-resume';
 const CAPTION_BUDGET_RESUME_PATH = '/internal/captions/budget/resume';
 
+/** What a save did about the jobs waiting for the budget: the wake's id (its counts at captionBudgetResumeRun), how many waited */
+export interface CaptionResumeStart {
+	id: string | null;
+	waiting: number;
+	queued: boolean;
+}
+
 /**
  * Saves the caption settings (writeCaptionSettings); when they add budget and jobs wait for it, queues
  * the processor's wake (MessageType.CaptionBudgetResume, processor captions/budget-resume.ts): a person's
- * jobs first, a page at a time while the budget lasts. `resume.waiting` is what the admin's page says;
- * people are never told. A wake that cannot be queued flags the admin with a Retry; the jobs still
- * run after the reset.
+ * jobs first, a page at a time while the budget lasts. The wake is recorded in caption_budget_resumes,
+ * where each round writes how many it started and how many still wait: the admin's save notice reads
+ * that (captionBudgetResumeRun), never a guess. People are never told. A wake that cannot be queued
+ * flags the admin with a Retry; the jobs still run after the reset.
  */
 export async function saveCaptionSettingsAndResume(
 	env: CaptionJobsEnv,
@@ -279,22 +288,34 @@ export async function saveCaptionSettingsAndResume(
 	actorId: string | null,
 	ctx: Ctx,
 	now = new Date(),
-): Promise<{ settings: CaptionSettings; resume: { waiting: number; queued: boolean } | null }> {
+): Promise<{ settings: CaptionSettings; resume: CaptionResumeStart | null }> {
 	const before = await readCaptionSettings(env);
 	const settings = await writeCaptionSettings(env, patch, actorId, now);
 	if (!captionBudgetGrew(before, settings)) return { settings, resume: null };
-	const row = await db(env).prepare("SELECT COUNT(*) AS n FROM caption_jobs WHERE status = 'waiting_budget'").first<{ n: number }>();
+	const d1 = db(env);
+	const row = await d1.prepare("SELECT COUNT(*) AS n FROM caption_jobs WHERE status = 'waiting_budget'").first<{ n: number }>();
 	const waiting = Number(row?.n ?? 0);
 	if (!waiting) return { settings, resume: null };
+	const id = crypto.randomUUID();
+	const at = now.toISOString();
 	try {
 		if (!env.queue) throw new Error('queue not bound');
-		const payload: CaptionBudgetResumePayload = { reason: 'settings', round: 0, requestedAt: now.toISOString() };
+		await d1
+			.prepare('INSERT INTO caption_budget_resumes (id, requested_by, requested_at, state, waiting, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
+			.bind(id, actorId, at, 'queued', waiting, at)
+			.run();
+		const payload: CaptionBudgetResumePayload = { reason: 'settings', round: 0, requestedAt: at, runId: id };
 		await env.queue.send({ id: crypto.randomUUID(), type: MessageType.CaptionBudgetResume, payload, timestamp: now.getTime() });
-		logger.info('[CaptionJobs] Caption budget grew; waking the waiting jobs', { waiting, actorId });
-		return { settings, resume: { waiting, queued: true } };
+		logger.info('[CaptionJobs] Caption budget grew; waking the waiting jobs', { waiting, actorId, runId: id });
+		return { settings, resume: { id, waiting, queued: true } };
 	} catch (error) {
 		const reason = error instanceof Error ? error.message : String(error);
 		logger.error('[CaptionJobs] Could not queue the wake of waiting caption jobs', { waiting, error: reason });
+		await d1
+			.prepare("UPDATE caption_budget_resumes SET state = 'failed', updated_at = ? WHERE id = ?")
+			.bind(at, id)
+			.run()
+			.catch(() => undefined);
 		reportNeedsAction('api-videos', env as ErrorReporterEnv, ctx, {
 			key: CAPTION_RESUME_NEEDS_ACTION_KEY,
 			source: 'queue',
@@ -303,8 +324,38 @@ export async function saveCaptionSettingsAndResume(
 			retry: { kind: 'service', service: 'processor', path: CAPTION_BUDGET_RESUME_PATH, body: {} },
 			retryLabel: 'Retry',
 		});
-		return { settings, resume: { waiting, queued: false } };
+		return { settings, resume: { id: null, waiting, queued: false } };
 	}
+}
+
+interface ResumeRow {
+	id: string;
+	state: CaptionBudgetResumeRun['state'];
+	waiting: number;
+	started: number;
+	still_waiting: number | null;
+	rounds: number;
+	requested_at: string;
+	updated_at: string;
+}
+
+/** One wake's counts so far (the save notice polls it until the first round ran); null when unknown. */
+export async function captionBudgetResumeRun(env: CaptionJobsEnv, id: string): Promise<CaptionBudgetResumeRun | null> {
+	const row = await db(env)
+		.prepare('SELECT id, state, waiting, started, still_waiting, rounds, requested_at, updated_at FROM caption_budget_resumes WHERE id = ?')
+		.bind(id)
+		.first<ResumeRow>();
+	if (!row) return null;
+	return {
+		id: row.id,
+		state: row.state,
+		waiting: Number(row.waiting),
+		started: Number(row.started),
+		stillWaiting: row.still_waiting === null ? null : Number(row.still_waiting),
+		rounds: Number(row.rounds),
+		requestedAt: row.requested_at,
+		updatedAt: row.updated_at,
+	};
 }
 
 /** The caption budget a job carries: today's allowance and the spec the processor enforces (it prefers the live rows). */

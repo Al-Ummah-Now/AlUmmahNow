@@ -77,7 +77,7 @@ import { readStream, streamEnd, type LiveStreamRecord } from '../lib/live/stream
 import { bulkAssignTier, limitHitsSince, listCreators, tierCounts, withCreatorInfo } from '../lib/admin/creators';
 import { createChannelFor, lookupAccount, provisionProfile } from '../lib/admin/invites';
 import { invalidateQuranCreditsCache } from '../endpoints/quran/quranCredits';
-import { deeplKeySource, readCaptionSettings, readCaptionSettingsWithSources, saveCaptionSettingsAndResume } from '../lib/captions/jobs';
+import { captionBudgetResumeRun, deeplKeySource, readCaptionSettings, readCaptionSettingsWithSources, saveCaptionSettingsAndResume } from '../lib/captions/jobs';
 import { listTranslationEditions } from '../lib/quran/translations';
 import { readQuranIndex } from '../lib/quran/copy';
 import { platformEditions } from '../endpoints/quran/quranTranslations';
@@ -1292,6 +1292,13 @@ app.put('/captions/settings', async (c) => {
 	}
 	forgetFeatureSettings();
 	return ok(c, { settings: saved.settings, ...(saved.resume ? { resume: saved.resume } : {}), ...(await deeplState(c)) });
+});
+// A settings save's wake of the waiting jobs: how many it started, how many still wait (the save notice)
+app.get('/captions/settings/resume/:id', async (c) => {
+	const id = parse(z.object({ id: z.guid() }), { id: c.req.param('id') }).id;
+	const run = await captionBudgetResumeRun(c.env as never, id);
+	if (!run) return apiError(c, 404, 'not_found');
+	return ok(c, run);
 });
 // Captions jobs view (videos admin): transcription and translation jobs by state; admin-api checks
 // creators:manage for the actions and audits each one

@@ -27,7 +27,7 @@ const id = require.resolve('../src/lib/api/captions');
 const stub = new Module(id);
 stub.filename = id;
 stub.loaded = true;
-stub.exports = { saveCaptionSettings: async () => ({ ok: true }), listQuranEditions: async () => ({ ok: true, data: { editions: [] } }), setQuranEdition: async () => ({ ok: true }), resetQuranEdition: async () => ({ ok: true }) };
+stub.exports = { saveCaptionSettings: async () => ({ ok: true }), getCaptionResumeRun: async () => ({ ok: false, status: 404, error: 'x' }), listQuranEditions: async () => ({ ok: true, data: { editions: [] } }), setQuranEdition: async () => ({ ok: true }), resetQuranEdition: async () => ({ ok: true }) };
 require.cache[id] = stub;
 
 const defaults = defaultCaptionSettings({ ENVIRONMENT: 'production' });
@@ -230,5 +230,41 @@ describe('Captions & translation page', () => {
       const ok = new JSDOM('<main><form><input><div data-save-bar><button>Save</button></div><p role="status">Saved.</p></form></main>').window.document;
       assert.deepEqual(saveEndsPageProblems(ok.body), []);
     });
+  });
+
+  it('a save that adds budget says what the wake did, from its record: started and still waiting, never just the count that waited', async () => {
+    const { resumeNoticeAfterSave, resumeNoticeFromRun, ResumeNoticeText } = await import('../src/components/captions/CaptionSettingsView');
+    const { I18nProvider } = await import('../src/i18n/I18nProvider');
+    const Provider = I18nProvider as unknown as React.FC<{ locale: string; theme: string; children?: React.ReactNode }>;
+    // Nothing waited, or the budget did not grow: plain "Saved."
+    assert.equal(resumeNoticeAfterSave(undefined), null);
+    assert.equal(resumeNoticeAfterSave({ id: null, waiting: 0, queued: false }), null);
+    // 732 waited and the wake is queued: "starting" until its first round reports, not "732 being started"
+    assert.deepEqual(resumeNoticeAfterSave({ id: 'r1', waiting: 732, queued: true }), { kind: 'starting' });
+    assert.deepEqual(resumeNoticeAfterSave({ id: null, waiting: 5, queued: false }), { kind: 'failed' });
+    assert.deepEqual(resumeNoticeFromRun({ state: 'queued', started: 0, stillWaiting: null }), { kind: 'starting' });
+    assert.deepEqual(resumeNoticeFromRun({ state: 'running', started: 20, stillWaiting: 712 }), { kind: 'ran', started: 20, stillWaiting: 712 });
+    assert.deepEqual(resumeNoticeFromRun({ state: 'done', started: 3, stillWaiting: 0 }), { kind: 'ran', started: 3, stillWaiting: 0 });
+    assert.deepEqual(resumeNoticeFromRun({ state: 'failed', started: 0, stillWaiting: null }), { kind: 'failed' });
+    const show = (resume: Parameters<typeof ResumeNoticeText>[0]['resume'], locale: 'en' | 'ar') =>
+      dom(renderToStaticMarkup(React.createElement(Provider, { locale, theme: 'dark' }, React.createElement(ResumeNoticeText, { resume })) as never)).body;
+    const ran = show({ kind: 'ran', started: 20, stillWaiting: 712 }, 'en');
+    assert.equal(ran.textContent, `${en.captionSettings.savedResumed.replace('{started}', '20').replace('{left}', '712')} ${en.captionSettings.savedResumeOpen}`);
+    assert.equal(ran.querySelector('a')?.getAttribute('href'), '/operations/caption-jobs?filter=waiting_budget');
+    assert.equal(show({ kind: 'ran', started: 3, stillWaiting: 0 }, 'en').textContent, `${en.captionSettings.savedResumedAll.replace('{started}', '3')} ${en.captionSettings.savedResumeOpen}`);
+    assert.equal(show({ kind: 'starting' }, 'en').textContent, en.captionSettings.savedResuming);
+    assert.equal(show({ kind: 'starting' }, 'en').querySelector('a'), null);
+    assert.ok(show({ kind: 'slow' }, 'en').querySelector('a'));
+    // Arabic: Arabic digits, no Latin
+    const arText = show({ kind: 'ran', started: 20, stillWaiting: 712 }, 'ar').textContent!;
+    assert.ok(arText.includes('٢٠') && arText.includes('٧١٢'), arText);
+    assert.doesNotMatch(arText, /[0-9A-Za-z]/);
+  });
+
+  it('the save notice sits right under Save and is the last thing on the tab', async () => {
+    const html = await render(view(), 'en', ['budget']);
+    const doc = dom(html);
+    const bar = doc.querySelector('[data-save-bar]')!;
+    assert.equal(bar.lastElementChild?.getAttribute('data-testid'), 'caption-settings-saved');
   });
 });

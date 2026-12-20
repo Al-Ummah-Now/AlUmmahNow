@@ -156,6 +156,25 @@ export interface CaptionBudgetResumePayload {
   /** 0 for the first page; the processor sends the next round itself while the budget lasts */
   round?: number;
   requestedAt: string;
+  /** The caption_budget_resumes row the rounds write their counts to (a settings save); none for Retry */
+  runId?: string;
+}
+
+/**
+ * One wake of the waiting caption jobs (search caption_budget_resumes): what the admin's save notice
+ * shows once the first round ran. `started` jobs were sent on; `stillWaiting` still wait for budget.
+ */
+export interface CaptionBudgetResumeRun {
+  id: string;
+  state: 'queued' | 'running' | 'done' | 'failed';
+  /** Jobs waiting when the save asked for the wake */
+  waiting: number;
+  started: number;
+  /** Null until the first round ran */
+  stillWaiting: number | null;
+  rounds: number;
+  requestedAt: string;
+  updatedAt: string;
 }
 
 /** Jobs in `waiting_budget` of one kind and origin. */

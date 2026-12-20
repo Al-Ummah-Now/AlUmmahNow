@@ -4,6 +4,8 @@
  * automatic and imported jobs), a page at a time and only while their budget lasts; the old delayed
  * message of a woken job is a no-op. Real SQL (node:sqlite), an R2 stand-in with etags; no AI.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { createLogger } from '@al-ummah/logger';
 import { MessageType, type CaptionJobPayload } from '@al-ummah/shared-types';
 import { reserveBudget } from '../moderation/budget';
@@ -62,6 +64,7 @@ function setup() {
   SEARCH_DB.raw.exec(
     "CREATE TABLE caption_jobs (id TEXT PRIMARY KEY, video_id TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, requested_by TEXT NOT NULL, kind TEXT NOT NULL, waived INTEGER NOT NULL DEFAULT 0, origin TEXT)",
   );
+  SEARCH_DB.raw.exec(readFileSync(join(__dirname, '../../../api-videos/migrations/search/0172_caption_budget_resumes.sql'), 'utf8'));
   SEARCH_DB.raw.exec('CREATE TABLE caption_settings (path TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT, updated_at TEXT NOT NULL)');
   SEARCH_DB.raw.prepare("INSERT INTO caption_settings (path, value, updated_at) VALUES ('monthlyBudgetUsd', ?, 'now'), ('budgetDailyShare', '30', 'now')").run(String(DAILY_USD * 30));
   const REPORTS_DB = createSqliteD1(REPORTS_MIGRATIONS_DIR);
@@ -90,7 +93,7 @@ describe('waking caption jobs asleep until the budget reset', () => {
     await s.sleeping('mine-tr', { kind: 'translate', origin: 'person', requestedBy: 'usr_owner', waived: 0 });
     await s.sleeping('mine', { kind: 'transcribe', origin: 'person', requestedBy: 'usr_owner', waived: 0 });
     const round = await resumeWaitingCaptionJobs(s.env, logger, NOW);
-    expect(round).toEqual({ woken: CAPTION_RESUME_PAGE, more: true });
+    expect(round).toMatchObject({ woken: CAPTION_RESUME_PAGE, more: true });
     const woken = s.sent.map((m) => m.message.payload.jobId);
     expect(woken.slice(0, 3)).toEqual(['mine', 'mine-tr', 'imp0']);
     expect(woken).toHaveLength(20);
@@ -110,7 +113,7 @@ describe('waking caption jobs asleep until the budget reset', () => {
     expect(s.sent.filter((m) => m.message.type === MessageType.CaptionBudgetResume)).toHaveLength(0);
     // Again (a repeated delivery): everything is claimed, nothing is sent twice
     s.sent.length = 0;
-    expect(await resumeWaitingCaptionJobs(s.env, logger, NOW)).toEqual({ woken: 0, more: false });
+    expect(await resumeWaitingCaptionJobs(s.env, logger, NOW)).toMatchObject({ woken: 0, more: false });
     expect(s.sent).toHaveLength(0);
   });
 
@@ -129,13 +132,13 @@ describe('waking caption jobs asleep until the budget reset', () => {
     await s.sleeping('mine', { kind: 'transcribe', origin: 'person', requestedBy: 'usr_owner', waived: 0 });
     // The imported backlog used 80% of the day: the people's share is left
     expect(await reserveBudget(s.REPORTS_DB, CAP, captionBudgetCap(CAP, true), NOW, 'captions')).toBe(true);
-    expect(await resumeWaitingCaptionJobs(s.env, logger, NOW)).toEqual({ woken: 1, more: false });
+    expect(await resumeWaitingCaptionJobs(s.env, logger, NOW)).toMatchObject({ woken: 1, more: false });
     expect(s.sent.map((m) => m.message.payload.jobId)).toEqual(['mine']);
     // The whole budget spent: nothing wakes, nothing is claimed
     const t = setup();
     await t.sleeping('mine', { kind: 'transcribe', origin: 'person', requestedBy: 'usr_owner', waived: 0 });
     expect(await reserveBudget(t.REPORTS_DB, CAP, CAP, NOW, 'captions')).toBe(true);
-    expect(await resumeWaitingCaptionJobs(t.env, logger, NOW)).toEqual({ woken: 0, more: false, stopped: 'budget_spent' });
+    expect(await resumeWaitingCaptionJobs(t.env, logger, NOW)).toMatchObject({ woken: 0, more: false, stopped: 'budget_spent' });
     expect(t.sent).toHaveLength(0);
   });
 
@@ -175,5 +178,38 @@ describe('waking caption jobs asleep until the budget reset', () => {
     await new Promise((r) => setTimeout(r, 0));
     const event = fetched.flatMap((b) => b.events ?? [])[0]!;
     expect(event.action).toMatchObject({ key: 'caption-budget-resume', retry: { path: '/internal/captions/budget/resume' } });
+  });
+
+  it('records each round on the wake of a save: how many started and how many still wait, for the admin notice', async () => {
+    const s = setup();
+    for (let i = 0; i < CAPTION_RESUME_PAGE + 712; i++) await s.sleeping(`imp${i}`, IMPORT);
+    await s.sleeping('mine', { kind: 'transcribe', origin: 'person', requestedBy: 'usr_owner', waived: 0 });
+    s.SEARCH_DB.raw.prepare("INSERT INTO caption_budget_resumes (id, requested_by, requested_at, waiting, updated_at) VALUES ('run1', 'usr_owner', 'now', 733, 'now')").run();
+    const read = () => s.SEARCH_DB.raw.prepare("SELECT state, started, still_waiting AS stillWaiting, rounds FROM caption_budget_resumes WHERE id = 'run1'").get();
+    expect(read()).toMatchObject({ state: 'queued', started: 0, stillWaiting: null, rounds: 0 });
+    const message = (round: number) => ({ body: { type: MessageType.CaptionBudgetResume, payload: { reason: 'settings' as const, round, requestedAt: 'now', runId: 'run1' } }, ack: jest.fn(), retry: jest.fn() });
+    await processCaptionBudgetResumeMessages([message(0)], s.env, undefined, logger, () => NOW);
+    // Not "733 being started": 20 sent on, 713 still waiting, more rounds follow
+    expect(read()).toEqual({ state: 'running', started: CAPTION_RESUME_PAGE, stillWaiting: 733 - CAPTION_RESUME_PAGE, rounds: 1 });
+    const next = s.sent.find((m) => m.message.type === MessageType.CaptionBudgetResume)!;
+    expect(next.message.payload).toMatchObject({ round: 1, runId: 'run1' });
+    // The budget is spent before the next round: it starts none and the wake is done
+    await reserveBudget(s.REPORTS_DB, CAP, CAP, NOW, 'captions');
+    await processCaptionBudgetResumeMessages([message(1)], s.env, undefined, logger, () => NOW);
+    expect(read()).toEqual({ state: 'done', started: CAPTION_RESUME_PAGE, stillWaiting: 733, rounds: 2 });
+  });
+
+  it('a wake that gives up is marked failed on its record', async () => {
+    const s = setup();
+    s.SEARCH_DB.raw.prepare("INSERT INTO caption_budget_resumes (id, requested_at, waiting, updated_at) VALUES ('run2', 'now', 5, 'now')").run();
+    const broken = { ...s.env, REVIEW_MEDIA: undefined };
+    await processCaptionBudgetResumeMessages(
+      [{ body: { type: MessageType.CaptionBudgetResume, payload: { reason: 'settings', requestedAt: 'now', runId: 'run2' } }, attempts: 4, ack: jest.fn(), retry: jest.fn() }],
+      broken,
+      undefined,
+      logger,
+      () => NOW,
+    );
+    expect(s.SEARCH_DB.raw.prepare("SELECT state FROM caption_budget_resumes WHERE id = 'run2'").get()).toEqual({ state: 'failed' });
   });
 });

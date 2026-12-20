@@ -128,6 +128,8 @@ export interface CaptionResumeEnv extends ErrorReporterEnv {
 
 export interface CaptionResumeOutcome {
   woken: number;
+  /** Jobs in waiting_budget when the round began (woken ones included: they leave it when they run) */
+  waiting: number;
   /** Whether another round may find more sleepers the budget allows */
   more: boolean;
   /** Why it stopped early, when it did */
@@ -139,7 +141,9 @@ export async function resumeWaitingCaptionJobs(env: CaptionResumeEnv, logger: Pi
   if (!env.SEARCH_DB || !env.REVIEW_MEDIA || !env.MESSAGE_QUEUE) throw new Error('SEARCH_DB, REVIEW_MEDIA or MESSAGE_QUEUE not bound');
   const budget = await liveBudget(env, 'captions', { dailyBudgetUsd: 0 }, now, logger);
   const spent = async (bulk: boolean) => isBudgetSpent(env.REPORTS_DB, captionBudgetCap(budget.capNeurons, bulk), now, CAPTIONS_FEATURE, budget.period);
-  if (await spent(false)) return { woken: 0, more: false, stopped: 'budget_spent' };
+  const count = await env.SEARCH_DB.prepare("SELECT COUNT(*) AS n FROM caption_jobs WHERE status = 'waiting_budget'").first<{ n: number }>();
+  const total = Number(count?.n ?? 0);
+  if (await spent(false)) return { woken: 0, waiting: total, more: false, stopped: 'budget_spent' };
   const bulkOpen = !(await spent(true));
   // A person's transcriptions, a person's translations, then automatic and imported jobs; oldest first
   const rows = await env.SEARCH_DB.prepare(
@@ -150,7 +154,7 @@ export async function resumeWaitingCaptionJobs(env: CaptionResumeEnv, logger: Pi
     .bind(CAPTION_RESUME_SCAN)
     .all<{ id: string; origin: CaptionJobOrigin }>();
   const waiting = rows.results ?? [];
-  if (!waiting.length) return { woken: 0, more: false, stopped: 'nothing_waiting' };
+  if (!waiting.length) return { woken: 0, waiting: total, more: false, stopped: 'nothing_waiting' };
   const by = `wake:${crypto.randomUUID()}`;
   let woken = 0;
   let sleepersLeft = false;
@@ -158,7 +162,7 @@ export async function resumeWaitingCaptionJobs(env: CaptionResumeEnv, logger: Pi
     // Ordered by origin: once a bulk job meets a spent bulk share, every later one would too
     if (isBulkCaptionJob(row.origin) && !bulkOpen) {
       logger.info('[Captions] Woke caption jobs waiting for the budget; the bulk share is spent', { woken });
-      return { woken, more: false, ...(woken ? {} : { stopped: 'budget_spent' as const }) };
+      return { woken, waiting: total, more: false, ...(woken ? {} : { stopped: 'budget_spent' as const }) };
     }
     const read = await readWaiting(env.REVIEW_MEDIA, row.id);
     // No file: awake (waiting its turn, re-asking within minutes) or from before sleeps were recorded
@@ -174,7 +178,31 @@ export async function resumeWaitingCaptionJobs(env: CaptionResumeEnv, logger: Pi
     woken++;
   }
   logger.info('[Captions] Woke caption jobs waiting for the budget', { woken, sleepersLeft });
-  return { woken, more: sleepersLeft || waiting.length === CAPTION_RESUME_SCAN };
+  return { woken, waiting: total, more: sleepersLeft || waiting.length === CAPTION_RESUME_SCAN };
+}
+
+/**
+ * Writes a round's counts to the save's wake (search caption_budget_resumes, api-videos
+ * saveCaptionSettingsAndResume): the admin's save notice shows them. Never fails the round.
+ */
+export async function recordCaptionResumeRound(
+  env: Pick<CaptionResumeEnv, 'SEARCH_DB'>,
+  runId: string | undefined,
+  update: { state: 'running' | 'done' | 'failed'; woken?: number; stillWaiting?: number },
+  logger: Pick<Logger, 'warn'>,
+  now = Date.now(),
+): Promise<void> {
+  if (!runId || !env.SEARCH_DB) return;
+  try {
+    await env.SEARCH_DB.prepare(
+      `UPDATE caption_budget_resumes SET state = ?, started = started + ?, still_waiting = COALESCE(?, still_waiting),
+       rounds = rounds + ?, updated_at = ? WHERE id = ?`,
+    )
+      .bind(update.state, update.woken ?? 0, update.stillWaiting ?? null, update.state === 'failed' ? 0 : 1, new Date(now).toISOString(), runId)
+      .run();
+  } catch (error) {
+    logger.warn('[Captions] Could not record the wake round', { runId, error: error instanceof Error ? error.message : String(error) });
+  }
 }
 
 export function isCaptionBudgetResumeMessage(message: { body?: { type?: unknown } | null }): boolean {
@@ -198,11 +226,14 @@ export async function processCaptionBudgetResumeMessages(messages: CaptionResume
     const round = Number.isInteger(p?.round) && (p?.round ?? 0) >= 0 ? (p!.round as number) : 0;
     try {
       const outcome = await resumeWaitingCaptionJobs(env, logger, now());
-      if (outcome.more && round + 1 < CAPTION_RESUME_MAX_ROUNDS) {
-        await env.MESSAGE_QUEUE!.send(captionBudgetResumeMessage({ reason: p?.reason === 'retry' ? 'retry' : 'settings', round: round + 1, requestedAt: p?.requestedAt ?? new Date(now()).toISOString() }, now()), {
-          delaySeconds: CAPTION_RESUME_ROUND_SECONDS,
-        });
+      const next = outcome.more && round + 1 < CAPTION_RESUME_MAX_ROUNDS;
+      if (next) {
+        await env.MESSAGE_QUEUE!.send(
+          captionBudgetResumeMessage({ reason: p?.reason === 'retry' ? 'retry' : 'settings', round: round + 1, requestedAt: p?.requestedAt ?? new Date(now()).toISOString(), ...(p?.runId ? { runId: p.runId } : {}) }, now()),
+          { delaySeconds: CAPTION_RESUME_ROUND_SECONDS },
+        );
       }
+      await recordCaptionResumeRound(env, p?.runId, { state: next ? 'running' : 'done', woken: outcome.woken, stillWaiting: Math.max(0, outcome.waiting - outcome.woken) }, logger, now());
       resolveNeedsAction(env, ctx, CAPTION_RESUME_NEEDS_ACTION_KEY);
       logger.job({ job: 'caption-budget-resume', outcome: 'ok', durationMs: Date.now() - startedAt, round, woken: outcome.woken, more: outcome.more, ...(outcome.stopped ? { stopped: outcome.stopped } : {}) });
       message.ack();
@@ -216,6 +247,7 @@ export async function processCaptionBudgetResumeMessages(messages: CaptionResume
       }
       // Nothing is lost: the jobs still wake at the reset. The admin can wake them now with Retry.
       logger.error('[Captions] Waking waiting caption jobs gave up', { attempts, reason });
+      await recordCaptionResumeRound(env, p?.runId, { state: 'failed' }, logger, now());
       reportNeedsAction('processor', env, ctx, {
         key: CAPTION_RESUME_NEEDS_ACTION_KEY,
         source: 'queue',

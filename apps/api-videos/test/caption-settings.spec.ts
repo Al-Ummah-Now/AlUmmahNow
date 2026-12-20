@@ -18,6 +18,7 @@ import {
 	requestTranslationJob,
 	writeCaptionSettings,
 	captionBudgetGrew,
+	captionBudgetResumeRun,
 	saveCaptionSettingsAndResume,
 	type CaptionJobsEnv,
 } from '../src/lib/captions/jobs';
@@ -182,9 +183,22 @@ describe('a larger caption budget wakes the jobs waiting for it', () => {
 		await waitingJob(d1, 'w2');
 		// $100 a month → $150: a larger daily allowance
 		const raised = await saveCaptionSettingsAndResume(asEnv, { monthlyBudgetUsd: 150 }, 'usr_admin1', undefined, NOV);
-		assert.deepEqual(raised.resume, { waiting: 2, queued: true });
+		assert.ok(raised.resume?.id);
+		assert.deepEqual(raised.resume, { id: raised.resume.id, waiting: 2, queued: true });
 		assert.equal(resumes(env).length, 1);
-		assert.deepEqual(resumes(env)[0]!.payload, { reason: 'settings', round: 0, requestedAt: NOV.toISOString() });
+		assert.deepEqual(resumes(env)[0]!.payload, { reason: 'settings', round: 0, requestedAt: NOV.toISOString(), runId: raised.resume.id });
+		// The wake is recorded: queued until the processor's first round writes what it started
+		assert.deepEqual(await captionBudgetResumeRun(asEnv, raised.resume.id), {
+			id: raised.resume.id,
+			state: 'queued',
+			waiting: 2,
+			started: 0,
+			stillWaiting: null,
+			rounds: 0,
+			requestedAt: NOV.toISOString(),
+			updatedAt: NOV.toISOString(),
+		});
+		assert.equal(await captionBudgetResumeRun(asEnv, crypto.randomUUID()), null);
 		// Lower, or the same again: nothing
 		assert.equal((await saveCaptionSettingsAndResume(asEnv, { monthlyBudgetUsd: 120 }, 'usr_admin1', undefined, NOV)).resume, null);
 		assert.equal((await saveCaptionSettingsAndResume(asEnv, { monthlyBudgetUsd: 120 }, 'usr_admin1', undefined, NOV)).resume, null);
@@ -207,7 +221,7 @@ describe('a larger caption budget wakes the jobs waiting for it', () => {
 		};
 		const out = await saveCaptionSettingsAndResume(asEnv, { monthlyBudgetUsd: 150 }, 'usr_admin1', undefined, NOV);
 		assert.equal(out.settings.monthlyBudgetUsd, 150);
-		assert.deepEqual(out.resume, { waiting: 1, queued: false });
+		assert.deepEqual(out.resume, { id: null, waiting: 1, queued: false });
 		await new Promise((r) => setTimeout(r, 0));
 		const event = reports.flatMap((r) => r.events ?? []).find((e) => e.action?.key === 'caption-budget-resume') as { action: { retry?: { path?: string } } } | undefined;
 		assert.equal(event?.action.retry?.path, '/internal/captions/budget/resume');
