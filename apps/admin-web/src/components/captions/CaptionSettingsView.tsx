@@ -13,16 +13,18 @@ import {
   CAPTION_MAX_LANGUAGES_PER_VIDEO_BOUNDS,
   CAPTION_MAX_VIDEO_HOURS,
   CAPTION_MONTHLY_BUDGET_MAX_USD,
+  CAPTION_PERSON_RESERVE_SHARE,
   CAPTION_TRANSLATE_MODEL_CHOICES,
   DEEPL_USD_PER_M_CHARS,
   INLINE_DAILY_ITEMS_MAX,
   INLINE_MONTHLY_BUDGET_MAX_USD,
   dailyAllowanceUsd,
+  formatPercent,
   parseDigits,
   type CaptionSettingPath,
   type DeeplKeyView,
 } from '@al-ummah/shared-types';
-import { listQuranEditions, resetQuranEdition, saveCaptionSettings, setQuranEdition, type CaptionSettings, type CaptionSettingsView as View } from '@/lib/api/captions';
+import { getCaptionResumeRun, listQuranEditions, resetQuranEdition, saveCaptionSettings, setQuranEdition, type CaptionResumeResult, type CaptionSettings, type CaptionSettingsView as View } from '@/lib/api/captions';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { formatNumber, type MessageKey } from '@/i18n/translate';
 import { ErrorAlert, cardClass, fieldClass, linkClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
@@ -68,6 +70,8 @@ interface CaptionSettingsContext {
   error: string | null;
   fieldErrors: Partial<Record<CaptionSettingPath, string>>;
   notice: string | null;
+  /** A save that added budget: the wake of the waiting jobs, as far as it got (shown in place of "Saved.") */
+  resume: ResumeNotice | null;
   /** The form tabs with edits not saved yet, in tab order */
   unsaved: CaptionTab[];
   /** Set by a save with field errors to the tab it opened: that tab focuses its first marked field once */
@@ -77,6 +81,62 @@ interface CaptionSettingsContext {
 }
 
 const Context = createContext<CaptionSettingsContext | null>(null);
+
+/** How often the save notice re-reads the wake, and for how long, before it points at Captions jobs instead */
+export const RESUME_POLL_MS = 2_000;
+export const RESUME_POLL_TRIES = 20;
+
+/**
+ * The save notice when the save added budget and jobs wait for it. The wake runs in the processor a page
+ * at a time while the budget lasts, so the notice says what its first round did, read from its record
+ * ("20 started, 712 still waiting for budget"), never the count that merely waited.
+ */
+export type ResumeNotice =
+  | { kind: 'starting' }
+  | { kind: 'ran'; started: number; stillWaiting: number }
+  /** The first round has not reported within the polling time: Captions jobs shows it */
+  | { kind: 'slow' }
+  | { kind: 'failed' };
+
+/** What the save's answer means for the notice: null is plain "Saved." */
+export function resumeNoticeAfterSave(resume: CaptionResumeResult | undefined): ResumeNotice | null {
+  if (!resume || resume.waiting <= 0) return null;
+  return resume.queued && resume.id ? { kind: 'starting' } : { kind: 'failed' };
+}
+
+/** What a read of the wake's record means for the notice: still 'starting' until its first round ran. */
+export function resumeNoticeFromRun(run: { state: string; started: number; stillWaiting: number | null } | null | undefined): ResumeNotice {
+  if (!run) return { kind: 'starting' };
+  if (run.state === 'failed') return { kind: 'failed' };
+  if (run.state === 'queued' || run.stillWaiting === null) return { kind: 'starting' };
+  return { kind: 'ran', started: run.started, stillWaiting: run.stillWaiting };
+}
+
+const WAITING_JOBS_HREF = '/operations/caption-jobs?filter=waiting_budget';
+
+/** The notice's words (and the filtered Captions jobs link once there is something to look at). */
+export function ResumeNoticeText({ resume }: { resume: ResumeNotice }) {
+  const { t } = useLanguage();
+  const open = (
+    <>
+      {' '}
+      <Link href={WAITING_JOBS_HREF} className="text-accent underline underline-offset-2 hover:no-underline" data-testid="caption-settings-resume-link">
+        {t('captionSettings.savedResumeOpen')}
+      </Link>
+    </>
+  );
+  if (resume.kind === 'starting') return <span data-resume="starting">{t('captionSettings.savedResuming')}</span>;
+  if (resume.kind === 'failed') return <span data-resume="failed">{t('captionSettings.savedResumeFailed')}</span>;
+  if (resume.kind === 'slow') return <span data-resume="slow">{t('captionSettings.savedResumeSlow')}{open}</span>;
+  return (
+    <span data-resume="ran" data-started={resume.started} data-still-waiting={resume.stillWaiting}>
+      {resume.stillWaiting > 0
+        ? fillNodes(t('captionSettings.savedResumed'), { started: <CompactCount value={resume.started} />, left: <CompactCount value={resume.stillWaiting} /> })
+        : fillNodes(t('captionSettings.savedResumedAll'), { started: <CompactCount value={resume.started} /> })}
+      {open}
+    </span>
+  );
+}
 
 function useCaptionSettings(): CaptionSettingsContext {
   const value = useContext(Context);
@@ -100,10 +160,45 @@ export function CaptionSettingsProvider({ view, canManage, features = {}, canMan
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<CaptionSettingPath, string>>>({});
   const [notice, setNotice] = useState<string | null>(null);
+  const [resume, setResume] = useState<ResumeNotice | null>(null);
+  const [resumeId, setResumeId] = useState<string | null>(null);
   const [focusProblemOn, setFocusProblemOn] = useState<CaptionTab | null>(null);
 
   // "Saved." belongs to the tab it was said on; an error stays, since it is about the draft every tab shares
-  useEffect(() => setNotice(null), [pathname]);
+  useEffect(() => {
+    setNotice(null);
+    setResume(null);
+    setResumeId(null);
+  }, [pathname]);
+
+  // The wake runs in the processor: read its record until its first round reported, then say what it did
+  useEffect(() => {
+    if (!resumeId) return;
+    let cancelled = false;
+    let tries = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      tries++;
+      const result = await getCaptionResumeRun(resumeId).catch(() => null);
+      if (cancelled) return;
+      const next = resumeNoticeFromRun(result?.ok ? result.data : null);
+      if (next.kind !== 'starting') {
+        setResume(next);
+        return;
+      }
+      if (tries >= RESUME_POLL_TRIES) {
+        logger.warn('[caption-settings] The wake of waiting jobs did not report in time', { resumeId, tries });
+        setResume({ kind: 'slow' });
+        return;
+      }
+      timer = setTimeout(poll, RESUME_POLL_MS);
+    };
+    timer = setTimeout(poll, RESUME_POLL_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [resumeId]);
 
   const unsaved = useMemo(() => changedTabs(view.settings, form, deeplLanguages), [view.settings, form, deeplLanguages]);
   const problems = useMemo(() => tabsWithProblems(Object.keys(fieldErrors)), [fieldErrors]);
@@ -122,6 +217,8 @@ export function CaptionSettingsProvider({ view, canManage, features = {}, canMan
     setError(null);
     setFieldErrors({});
     setNotice(null);
+    setResume(null);
+    setResumeId(null);
     try {
       const result = await saveCaptionSettings({ ...form, translation: { ...form.translation, deeplLanguages: languages } });
       if (!result.ok) {
@@ -132,7 +229,13 @@ export function CaptionSettingsProvider({ view, canManage, features = {}, canMan
         showProblem(tab, Object.keys(fields));
         return;
       }
-      setNotice(t('captionSettings.saved'));
+      const started = resumeNoticeAfterSave(result.data?.resume);
+      if (started) {
+        setResume(started);
+        if (started.kind === 'starting') setResumeId(result.data!.resume!.id);
+      } else {
+        setNotice(t('captionSettings.saved'));
+      }
       router.refresh();
     } catch (e) {
       logger.error('[caption-settings] Save request failed', { error: e instanceof Error ? e.message : String(e) });
@@ -173,6 +276,7 @@ export function CaptionSettingsProvider({ view, canManage, features = {}, canMan
     error,
     fieldErrors,
     notice,
+    resume,
     unsaved,
     focusProblemOn,
     clearFocusProblem: () => setFocusProblemOn(null),
@@ -256,7 +360,7 @@ export function CaptionSettingsTab({ tab }: { tab: CaptionTab }) {
 /** Save (the whole draft, every tab's edits), or why this admin cannot; the save's error and its "Saved." */
 function SaveBar({ tab }: { tab: CaptionTab }) {
   const { t } = useLanguage();
-  const { canManage, busy, error, notice, unsaved } = useCaptionSettings();
+  const { canManage, busy, error, notice, resume, unsaved } = useCaptionSettings();
   const elsewhere = unsaved.some((u) => u !== tab);
   return (
     <div className="space-y-3" data-save-bar="">
@@ -271,13 +375,15 @@ function SaveBar({ tab }: { tab: CaptionTab }) {
         <p className="text-sm text-fg-muted" data-testid="caption-settings-read-only">{t('captionSettings.readOnly')}</p>
       )}
       {error && <ErrorAlert testId="caption-settings-error">{error}</ErrorAlert>}
-      <p role="status" className="text-sm text-fg" data-testid="caption-settings-saved">{notice}</p>
+      <p role="status" className="text-sm text-fg [text-wrap:pretty]" data-testid="caption-settings-saved">
+        {resume ? <ResumeNoticeText resume={resume} /> : notice}
+      </p>
     </div>
   );
 }
 
 function BudgetSection() {
-  const { t, ids, usd, src, fieldError, form, setForm, view, defaults } = useSectionKit();
+  const { t, locale, ids, usd, src, fieldError, form, setForm, view, defaults } = useSectionKit();
   const share = form.budgetDailyShare;
   const shareLabel = (s: number | null) => (s === null ? t('captionSettings.shareNone') : s === 30 ? t('captionSettings.shareDefault', { n: s }) : t('captionSettings.shareN', { n: s }));
   const budgetHeadline = share === null ? t('captionSettings.budgetHeadlineMonthly') : t('captionSettings.budgetHeadlineShare', { n: share });
@@ -351,7 +457,7 @@ function BudgetSection() {
           </>
         )}
       </p>
-      <p className="mt-1 text-sm text-fg-muted">{t('captionSettings.budgetOrder')}</p>
+      <p className="mt-1 text-sm text-fg-muted">{t('captionSettings.budgetOrder', { share: formatPercent(locale, 1 - CAPTION_PERSON_RESERVE_SHARE) })}</p>
       {failed > 0 && (
         <p className="mt-3 text-sm text-fg" data-testid="caption-budget-failed" data-count={failed}>
           {fillNodes(t('captionSettings.failedSome'), { count: <CompactCount value={failed} /> })}{' '}

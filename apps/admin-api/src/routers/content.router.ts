@@ -1392,6 +1392,13 @@ app.put('/captions/settings', async (c) => {
     videos(c, '/captions/settings', { method: 'PUT', json: patch })));
 });
 
+/** A settings save's wake of the waiting caption jobs (the save notice polls it): every admin reads it. */
+app.get('/captions/settings/resume/:id', async (c) => {
+  const id = c.req.param('id');
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return apiError(c, 400, 'invalid_id');
+  return ok(c, await videos(c, `/captions/settings/resume/${encodeURIComponent(id)}`));
+});
+
 /**
  * Captions jobs view (Operations): every transcription and translation job by state, with
  * today's caption spend against the day's share of the monthly budget. Reads for every admin;

@@ -1,6 +1,6 @@
 import { PriorityTabs } from '@/components/PriorityTabs';
 import { CompactCount } from '@/components/ExactNumber';
-import { ADMIN_CAPTION_JOB_FILTERS, type AdminCaptionJobFilter } from '@al-ummah/shared-types';
+import { ADMIN_CAPTION_JOB_FILTERS, AUTO_CAPTIONS_REQUESTER, type AdminCaptionJobFilter } from '@al-ummah/shared-types';
 import { getContentPermissions } from '@/lib/api/content';
 import { listCaptionJobs, type CaptionJobsView } from '@/lib/api/caption-jobs';
 import type { AdminContentPermission } from '@/lib/api/content-types';
@@ -15,6 +15,7 @@ import { logger } from '@/lib/logger';
 import { CaptionJobsSummary, CaptionJobsTable } from '@/components/content/caption-jobs';
 import { TablePager } from '@/components/list/TablePager';
 import { tablePageSize } from '@/lib/list/page-size-server';
+import { getNames } from '@/lib/api/audit';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,7 +28,7 @@ const COUNTED: Partial<Record<AdminCaptionJobFilter, (counts: CaptionJobsView['c
 
 /**
  * Captions jobs (Operations): every transcription and translation job by state, newest first, a
- * page of 50 at a time (keyset). The header shows today's caption spend against the day's share
+ * page at a time (keyset, 10 rows by default). The header shows today's caption spend against the day's share
  * of the monthly budget, when the day resets (00:00 UTC) and how many jobs wait for it. Retry
  * (failed), Cancel (active) and "Cancel duplicates" need creators:manage; admin-api audits them.
  */
@@ -48,6 +49,9 @@ export default async function CaptionJobsPage({ searchParams }: { searchParams: 
     logger.error('[caption-jobs] Failed to load', { error: e instanceof Error ? e.message : String(e) });
   }
   const canManage = permissions.includes('creators:manage');
+  // Who started each job: a person's or the importing admin's name (the automatic captions have none)
+  const starters = view ? [...new Set(view.jobs.map((j) => j.requestedBy).filter((id) => id && id !== AUTO_CAPTIONS_REQUESTER))] : [];
+  const names = await getNames({ users: starters, items: [] });
 
   return (
     <div>
@@ -77,7 +81,7 @@ export default async function CaptionJobsPage({ searchParams }: { searchParams: 
       />
       {!view && <ErrorAlert testId="caption-jobs-error">{t('content.loadFailed')}</ErrorAlert>}
       {view && view.jobs.length === 0 && <EmptyState>{t('captionJobs.empty')}</EmptyState>}
-      {view && view.jobs.length > 0 && <CaptionJobsTable jobs={view.jobs} resetsAt={view.resetsAt} canManage={canManage} />}
+      {view && view.jobs.length > 0 && <CaptionJobsTable jobs={view.jobs} names={names} resetsAt={view.resetsAt} canManage={canManage} />}
       {view && <TablePager table="caption-jobs" position={{ kind: 'cursor', cursor: cursor ?? null, nextCursor: view.nextCursor }} pageSize={pageSize} shown={view.jobs.length} testId="caption-jobs-pager" />}
       <RelatedSettings settingId="operations-caption-jobs" className="mt-8" />
     </div>
