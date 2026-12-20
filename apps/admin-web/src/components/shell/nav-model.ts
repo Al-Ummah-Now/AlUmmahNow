@@ -198,6 +198,8 @@ export const SUB_PAGES: Record<string, SubPage[]> = {
     { id: 'troubleshooting', href: '/media/troubleshooting', label: 'subPages.media.troubleshooting', requires: (a) => a.media },
     { id: 'delivery', href: '/media/delivery', label: 'subPages.media.delivery', requires: (a) => a.media },
     { id: 'providers', href: '/media/providers', label: 'subPages.media.providers', requires: (a) => a.media },
+    // Playback failures (owner 2026-12-20): videos players could not play, real viewers against bots, request and response
+    { id: 'playback-failures', href: '/media/playback-failures', label: 'subPages.media.playbackFailures', requires: (a) => a.media },
     { id: 'thumbnails', href: '/media/thumbnails', label: 'subPages.media.thumbnails', requires: (a) => a.processing },
     { id: 'hdr', href: '/media/hdr', label: 'subPages.media.hdr', requires: (a) => a.media },
     // "Make missing MP4s (most viewed first)": super admins only (admin-api /api/media/mp4-missing)

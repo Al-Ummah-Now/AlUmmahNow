@@ -20,7 +20,7 @@ const STRIPS = [
   { path: '/payments', nav: 'payments-tabs', prefix: 'payments-tab-', ids: ['providers', 'prices', 'tax', 'subscriptions'] },
   { path: '/operations', nav: 'ops-tabs', prefix: 'ops-tab-', ids: ['overview', 'worker', 'd1', 'r2', 'queue', 'kv', 'do', 'abuse', 'jobs', 'caption-jobs', 'shorts-jobs', 'agents', 'indices'] },
   // The areas split into sub-pages (2026-11-30): one shared tab bar (components/PageTabs.tsx), real routes
-  { path: '/media', nav: 'media-tabs', prefix: 'media-tab-', ids: ['overview', 'processing', 'troubleshooting', 'delivery', 'providers', 'thumbnails', 'hdr', 'mp4', 'formats', 'stale-uploads', 'backfill'] },
+  { path: '/media', nav: 'media-tabs', prefix: 'media-tab-', ids: ['overview', 'processing', 'troubleshooting', 'delivery', 'providers', 'playback-failures', 'thumbnails', 'hdr', 'mp4', 'formats', 'stale-uploads', 'backfill'] },
   { path: '/analytics', nav: 'analytics-tabs', prefix: 'analytics-tab-', ids: ['visits', 'web-vitals', 'playback'] },
   { path: '/costs', nav: 'costs-tabs', prefix: 'costs-tab-', ids: ['overview', 'cloudflare', 'trend', 'fixed', 'alerts', 'connections', 'rates'] },
   { path: '/platform-settings', nav: 'platform-settings-tabs', prefix: 'platform-settings-tab-', ids: ['limits', 'retention', 'notifications', 'integrations', 'credentials'] },
