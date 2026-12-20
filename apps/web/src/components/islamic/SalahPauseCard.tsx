@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Clock, MoonStar, Play } from 'lucide-react';
 import type { Player } from 'video.js';
-import { fillTemplate, islamicTranslations, type FivePrayer } from '@al-ummah/shared-types';
+import { fillTemplate, islamicTranslations, metaSeparator, type FivePrayer } from '@al-ummah/shared-types';
 import { cityName } from '@/lib/islamic/cities';
 import { dayKey } from '@/lib/islamic/prayer-api';
 import { useIslamic, useNow, usePrayerToday } from '@/lib/islamic/useIslamic';
@@ -110,7 +110,7 @@ export function SalahPauseCard({ pause, lang, dir, onResumeLater, onKeepWatching
         <p id="isl-salah-title" className="isl-salah-title">{fillTemplate(lang, t.salah.title, { prayer })}</p>
         <p className="isl-salah-meta">
           <Clock aria-hidden="true" />
-          {city ? `${prayerTime(lang, pause.at, city.timeZone)}${lang === 'ar' ? '، ' : ' · '}${cityName(city, lang)}` : null}
+          {city ? `${prayerTime(lang, pause.at, city.timeZone)}${metaSeparator(lang, '·')}${cityName(city, lang)}` : null}
         </p>
         <div className="isl-salah-actions">
           <button type="button" className="vjs-fanous-btn vjs-fanous-btn-primary" onClick={onResumeLater} data-testid="salah-resume-later">
