@@ -43,6 +43,28 @@ describe('inline translation', () => {
     expect(out.items[0]!.text.startsWith(`{${IKHLAS}}`)).toBe(true);
   });
 
+  it('bulk: refuses Quran outside {…}, keeps {…} as written and translates the rest', async () => {
+    const items = [{ id: 'bare', text: `تلاوة ${IKHLAS}` }, { id: 'braced', text: `تفسير {${IKHLAS}} للشيخ` }, { id: 'plain', text: 'درس في الصبر' }];
+    const translator = new FixtureTranslator();
+    const translate = jest.spyOn(translator, 'translate');
+    const out = await translateWithBudget(env, { items, from: 'ar', to: 'en', provider: 'workers-ai', dailyBudgetUsd: 1, mode: 'bulk' }, logger, undefined, { translator, index });
+    const byId = Object.fromEntries(out.items.map((i) => [i.id, i]));
+    expect(byId.bare).toMatchObject({ text: '', refused: 'quran' });
+    expect(byId.braced!.text).toContain(`{${IKHLAS}}`);
+    expect(byId.plain!.text).not.toBe('');
+    expect(JSON.stringify(translate.mock.calls.map((c) => c[0]))).not.toContain(IKHLAS);
+  });
+
+  it('bulk: Arabic is not translated while the Quran index cannot be read; English still is', async () => {
+    const translator = new FixtureTranslator();
+    const translate = jest.spyOn(translator, 'translate');
+    const run = (text: string, from: string, to: string) =>
+      translateWithBudget(env, { items: [{ id: 'a', text }], from, to, provider: 'workers-ai', dailyBudgetUsd: 1, mode: 'bulk' }, logger, undefined, { translator, index: null });
+    await expect(run('درس في الصبر', 'ar', 'en')).rejects.toThrow('Quran index');
+    expect(translate).not.toHaveBeenCalled();
+    expect((await run('A lesson', 'en', 'ar')).items[0]!.text).not.toBe('');
+  });
+
   it('no reference for text not found in the Quran', () => {
     expect(quotationReference(index, 'كلام عادي ليس من القرآن')).toBeNull();
     expect(quotationReference(null, IKHLAS)).toBeNull();

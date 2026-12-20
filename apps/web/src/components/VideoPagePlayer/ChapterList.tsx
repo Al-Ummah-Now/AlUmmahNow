@@ -14,7 +14,7 @@
 
 'use client';
 
-import { formatClock } from '@al-ummah/shared-types';
+import { formatClock, localizeDigits } from '@al-ummah/shared-types';
 import { useEffect, useRef, useCallback } from 'react';
 import type { VideoChapter } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -160,7 +160,7 @@ export function ChapterList({
             className="
               absolute
               -top-1
-              -right-1
+              -end-1
               w-5
               h-5
               bg-primary
@@ -172,7 +172,7 @@ export function ChapterList({
               justify-center
             "
           >
-            {chapters.length}
+            {localizeDigits(lang, chapters.length)}
           </span>
         )}
       </button>

@@ -24,6 +24,7 @@ export const ADMIN_JOB_PIPELINES: Readonly<Record<AdminJobKind, JobPipeline>> = 
   'video.replace-caption-titles': 'captions',
   'video.transcribe-missing': 'captions',
   'playlist.add-videos': 'admin',
+  'video.translate-metadata': 'captions',
   'import.attach': 'imports',
   'import.source-sync': 'imports',
   'import.takeout-match': 'imports',

@@ -670,6 +670,8 @@ export const ADMIN_JOB_KINDS = [
   // Bulk transcription on one channel (api-videos lib/captions/bulk-transcribe.ts)
   'video.transcribe-missing',
   'playlist.add-videos',
+  // "Translate from the other language" in Studio's bulk edit, on one channel (api-videos lib/translate/bulk-translate.ts)
+  'video.translate-metadata',
   // Admin Tools import (wiki TOOLS-ADMIN TA-6): a file's sidecars (captions, chapters, thumbnail, playlist, publish date) onto its video
   'import.attach',
   /**
@@ -911,6 +913,7 @@ export const ADMIN_JOB_PERMISSIONS: Readonly<Record<AdminJobKind, readonly Admin
   'search.rebuild-ownership': ['videos:manage'],
   'search.rebuild-admin-lists': ['videos:manage'],
   'playlist.add-videos': ['videos:manage'],
+  'video.translate-metadata': ['videos:manage'],
   'video.replace-caption-titles': ['videos:manage'],
   // It spends the channel owner's caption minutes, like the Captions jobs page's Retry
   'video.transcribe-missing': ['creators:manage'],

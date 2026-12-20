@@ -265,6 +265,7 @@ export const OPERATIONS = {
 	post_AudioTracksDetect: { method: "POST", path: "/api/v1/videos/{videoId}/audio-tracks/detect" },
 	post_BulkCaptionTitles: { method: "POST", path: "/api/v1/videos/bulk/caption-titles" },
 	post_BulkTranscribe: { method: "POST", path: "/api/v1/videos/bulk/transcribe" },
+	post_BulkTranslate: { method: "POST", path: "/api/v1/videos/bulk/translate" },
 	post_CaptionDraftPublish: { method: "POST", path: "/api/v1/videos/{videoId}/captions/drafts/{language}/publish" },
 	post_CaptionJobCancel: { method: "POST", path: "/api/v1/videos/{videoId}/captions/jobs/{jobId}/cancel" },
 	post_CaptionJobCreate: { method: "POST", path: "/api/v1/videos/{videoId}/captions/jobs" },
@@ -7895,6 +7896,32 @@ export interface Operations {
 					en?: string;
 					ar?: string;
 				};
+				description?: {
+					en?: string;
+					ar?: string;
+				};
+				translation?: {
+					title?: {
+						en?: {
+							onlyEmpty: boolean;
+						};
+						ar?: {
+							onlyEmpty: boolean;
+						};
+					};
+					description?: {
+						en?: {
+							onlyEmpty: boolean;
+						};
+						ar?: {
+							onlyEmpty: boolean;
+						};
+					};
+				};
+				swap?: {
+					title?: true;
+					description?: true;
+				};
 			}>;
 		};
 		response: {
@@ -8234,6 +8261,74 @@ export interface Operations {
 					nextOffset: number | null;
 				}) | null;
 				existing?: boolean;
+			};
+		};
+	};
+	/** POST /api/v1/videos/bulk/translate — Translate many videos' titles or descriptions, to review */
+	post_BulkTranslate: {
+		path: never;
+		query: never;
+		headers: never;
+		body: ({
+			channelId: string;
+			action: "start";
+			operationId: string;
+			ids: string[];
+			from: "en" | "ar";
+			fields?: ("title" | "description")[];
+			replace?: boolean;
+		}) | ({
+			channelId: string;
+			action: "status";
+			jobId: string;
+		}) | ({
+			channelId: string;
+			action: "rows";
+			jobId: string;
+			ids: string[];
+		}) | ({
+			channelId: string;
+			action: "retry";
+			jobId: string;
+		}) | ({
+			channelId: string;
+			action: "cancel";
+			jobId: string;
+		});
+		response: {
+			success: true;
+			result: {
+				run?: {
+					id: string;
+					status: "working" | "done" | "failed" | "cancelled";
+					from: "en" | "ar";
+					to: "en" | "ar";
+					fields: ("title" | "description")[];
+					replace: boolean;
+					items: ({
+						videoId: string;
+						unavailable?: true;
+						title?: "queued" | "ready" | "quran" | "no_source" | "has_target" | "failed";
+						description?: "queued" | "ready" | "quran" | "no_source" | "has_target" | "failed";
+					})[];
+				};
+				rows?: ({
+					videoId: string;
+					name: {
+						en: string;
+						ar: string;
+					};
+					title?: {
+						source: string;
+						current: string;
+						translation: string;
+					};
+					description?: {
+						source: string;
+						current: string;
+						translation: string;
+					};
+				})[];
 			};
 		};
 	};
@@ -11302,6 +11397,32 @@ export interface Operations {
 				title?: {
 					en?: string;
 					ar?: string;
+				};
+				description?: {
+					en?: string;
+					ar?: string;
+				};
+				translation?: {
+					title?: {
+						en?: {
+							onlyEmpty: boolean;
+						};
+						ar?: {
+							onlyEmpty: boolean;
+						};
+					};
+					description?: {
+						en?: {
+							onlyEmpty: boolean;
+						};
+						ar?: {
+							onlyEmpty: boolean;
+						};
+					};
+				};
+				swap?: {
+					title?: true;
+					description?: true;
 				};
 			}>;
 		};

@@ -235,6 +235,8 @@ export function VideosTab({ locale, channelId, role }: Props) {
         id,
         title: v.title,
         titleLocalized: v.titleLocalized,
+        description: v.description,
+        descriptionLocalized: v.descriptionLocalized,
         channelId: v.channelId || channelId,
         channelName: channelInfo ? { en: channelInfo.nameLocalized?.en || channelInfo.name, ar: channelInfo.nameLocalized?.ar || channelInfo.name } : undefined,
         dateCreated: v.dateCreated,

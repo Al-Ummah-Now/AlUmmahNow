@@ -8,6 +8,7 @@ export const JOB_KIND_LABEL: Record<AdminJobKind, MessageKey> = {
   'channel.transfer': 'adminJobs.kinds.channelTransfer',
   'video.replace-caption-titles': 'adminJobs.kinds.replaceCaptionTitles',
   'video.transcribe-missing': 'adminJobs.kinds.transcribeMissing',
+  'video.translate-metadata': 'adminJobs.kinds.translateMetadata',
   'video.move': 'adminJobs.kinds.videoMove',
   'video.purge': 'adminJobs.kinds.videoPurge',
   'user.sync-holds': 'adminJobs.kinds.userSyncHolds',

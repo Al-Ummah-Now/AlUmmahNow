@@ -1698,6 +1698,7 @@ const ar: Messages = {
       channelTransfer: 'نقل ملكية قناة',
       replaceCaptionTitles: 'استبدال العناوين بالعناوين المقترحة',
       transcribeMissing: 'تفريغ عدة مرئيات',
+      translateMetadata: 'ترجمة العناوين والأوصاف',
       videoMove: 'نقل مرئي',
       videoPurge: 'حذف مرئي',
       userSyncHolds: 'تطبيق حظر المستخدم',
