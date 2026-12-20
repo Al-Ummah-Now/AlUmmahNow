@@ -30,6 +30,7 @@
  *   POST /deliveries/:id/attempt         { kind } → SocialAttemptResult
  *   POST /deliveries/:id/give-up         { kind, error } → { channelId, network?, entityId, status }
  *   POST /deliveries/retry               { kind, deliveryId } (the admin Errors page's Retry) → { ok } | 404
+ *   POST /x-cap/wake                     X posts waiting for the month's cap, sent on once it has room → { woken, waiting }
  *   GET  /admin                          → SocialAdminOverview
  *   PUT  /admin/settings                 SocialPlatformSettings (X-Admin-Actor) → { settings }
  *   PUT  /admin/credentials/:network     { clientId, clientSecret } | { botToken } → { readiness }
@@ -97,7 +98,7 @@ import { randomToken, sealText, socialCryptoReady } from '../lib/social/crypto';
 import { apiOrigin, blueskyClient, blueskyJwks, clearCredentials, networkReadiness, readCredentials, writeCredentials, socialWebhookUrlProblem, type SocialEnv } from '../lib/social/platform';
 import { confirmConnect, disconnect, disconnectChannel, ensureTelegramWebhook, finishOAuth, handleTelegramUpdate, startConnect, studioReturnUrl, telegramCodePending } from '../lib/social/connect';
 import { clientMetadata } from '../lib/social/adapters/bluesky';
-import { attemptPost, attemptWebhook, enqueueDelivery, giveUpPost, giveUpWebhook, planEvent, requeueWebhookDelivery, webhookSecretBound } from '../lib/social/deliver';
+import { attemptPost, attemptWebhook, enqueueDelivery, giveUpPost, giveUpWebhook, planEvent, requeueWebhookDelivery, wakeXCapDeliveries, webhookSecretBound } from '../lib/social/deliver';
 import { loadSocialContent, webOrigin } from '../lib/social/content';
 import { loadPublicPlay, type PublicPlayEnv } from '../lib/media/public-play';
 import { constantTimeEqual } from '@al-ummah/shared-types';
@@ -661,6 +662,15 @@ socialInternalRouter.post('/deliveries/retry', async (c) => {
 	}
 });
 
+// X posts waiting for room under the month's cap (the processor's hourly cron, and the Errors page's Retry)
+socialInternalRouter.post('/x-cap/wake', async (c) => {
+	try {
+		return c.json(await wakeXCapDeliveries(c.env, { minAgeMs: 30 * 60_000 }));
+	} catch (error) {
+		return fail(c, error);
+	}
+});
+
 socialInternalRouter.get('/admin', async (c) => {
 	try {
 		const db = socialDb(c.env);
@@ -670,7 +680,7 @@ socialInternalRouter.get('/admin', async (c) => {
 			networkReadiness(c.env),
 			readSpend(c.env, 'x'),
 			db.prepare('SELECT network, status, COUNT(*) AS n FROM social_deliveries WHERE created_at >= ? GROUP BY network, status').bind(since).all<{ network: string; status: string; n: number }>(),
-			db.prepare(`SELECT id, channel_id, network, event, entity_id, entity_title, last_error, updated_at FROM social_deliveries WHERE status IN ('failed', 'blocked') ORDER BY updated_at DESC LIMIT 20`).all<Record<string, unknown>>(),
+			db.prepare(`SELECT id, channel_id, network, event, entity_id, entity_title, last_error, updated_at FROM social_deliveries WHERE status IN ('failed', 'blocked') OR (status = 'queued' AND last_error = 'x_budget_reached') ORDER BY updated_at DESC LIMIT 20`).all<Record<string, unknown>>(),
 			db.prepare('SELECT network, status, COUNT(*) AS n FROM social_accounts GROUP BY network, status').all<{ network: string; status: string; n: number }>(),
 		]);
 		const tg = await readCredentials(c.env, 'telegram');
@@ -721,7 +731,15 @@ socialInternalRouter.put('/admin/settings', async (c) => {
 		const settings = normalizeSocialSettings(input);
 		await writeSetting(c.env, 'platform', JSON.stringify(settings), actor);
 		forgetFeatureSettings();
-		return c.json({ before, settings });
+		// A raised X cap sends the posts waiting for it on now; if that fails, the processor's hourly wake does
+		let xWake: { woken: number; waiting: number } | null = null;
+		if (settings.xMonthlyCapUsd > before.xMonthlyCapUsd) {
+			xWake = await wakeXCapDeliveries(c.env).catch((error) => {
+				logger.warn('[Social] Waking X posts after the cap was raised failed; the hourly wake retries', { error: error instanceof Error ? error.message : String(error) });
+				return null;
+			});
+		}
+		return c.json({ before, settings, ...(xWake ? { xWake } : {}) });
 	} catch (error) {
 		return fail(c, error);
 	}

@@ -590,7 +590,11 @@ export const socialDeliveryNeedsActionKey = (kind: 'post' | 'webhook', id: strin
 
 /** What api-videos answers the processor for one delivery attempt. */
 export interface SocialAttemptResult {
-  outcome: 'sent' | 'retry' | 'failed' | 'blocked' | 'skipped';
+  /**
+   * 'waiting': an X post that does not fit this month's cap stays queued (people see "Waiting", never the cap);
+   * api-videos wakeXCapDeliveries sends it again once the cap has room (a new month, or the admin raised it).
+   */
+  outcome: 'sent' | 'retry' | 'failed' | 'blocked' | 'skipped' | 'waiting';
   /** Seconds the network asked us to wait (rate limits) */
   retryAfterSeconds?: number;
   error?: string;

@@ -32,7 +32,7 @@ import { isShortsSuggestMessage, processShortsSuggestMessages, type ShortsSugges
 import type { ShortsSuggestEnv } from './shorts/suggest';
 import { isQuranSyncMessage, processQuranSyncMessages, quranSyncMessage, runQuranDaily, type QuranQueueMessage, type QuranSyncEnv } from './quran/sync';
 import { isCaptionJobMessage, processCaptionJobMessages, type CaptionJobEnv, type CaptionJobQueueMessage } from './captions/job';
-import { isSocialMessage, processSocialMessages, type SocialQueueEnv, type SocialQueueMessage } from './social/consumer';
+import { isSocialMessage, processSocialMessages, runXCapWake, type SocialQueueEnv, type SocialQueueMessage } from './social/consumer';
 import { handleInternalTranslate, isMetadataTranslateMessage, processMetadataTranslateMessages, type InlineTranslateEnv, type MetadataTranslateQueueMessage } from './captions/inline';
 import { isCaptionTranslateMessage, processCaptionTranslateMessages, type CaptionTranslateEnv, type CaptionTranslateQueueMessage } from './captions/translate';
 import { captionClaimMessage, claimFromRetryBody, isCaptionClaimMessage, processCaptionClaimMessages, type CaptionClaimEnv, type CaptionClaimQueueMessage } from './captions/claim';
@@ -471,6 +471,7 @@ export default {
       ctx.waitUntil(runAnalyticsDedupePurge(env));
       ctx.waitUntil(runLakeKeyPurge(env, ctx as ExecutionContextLike));
       ctx.waitUntil(runCaptionHourly(env, ctx as ExecutionContextLike));
+      ctx.waitUntil(runXCapWake(env as unknown as SocialQueueEnv, ctx as ExecutionContextLike, loggerFor(env)));
       return;
     }
     ctx.waitUntil(runScheduled(env));
