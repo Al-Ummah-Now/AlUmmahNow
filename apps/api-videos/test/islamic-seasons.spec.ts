@@ -14,7 +14,7 @@ import { computeFeatures, featureSwitchState, forgetFeatureCaches } from '../src
 import { logger } from '../src/lib/logger';
 import { __resetClientForTests } from '../src/lib/openauth-client';
 import { SqliteD1 } from './search-sqlite-d1';
-import { buildApp } from './helpers';
+import { MemoryBucket, buildApp } from './helpers';
 
 const RAMADAN: SeasonInput = {
 	kind: 'ramadan',
@@ -56,6 +56,23 @@ describe('Islamic seasons', () => {
 		assert.deepEqual(((await none.json()) as any).data, { season: null });
 	});
 
+	it('gives its public videos as cards, in order, and leaves out the rest', async () => {
+		const db = new SqliteD1() as unknown as D1Database;
+		const video = (id: string, more = {}) => ({ id, title: id, channelId: 'ch-1', isPublic: true, uploadStatus: 'ready', dateCreated: '2026-01-01T00:00:00.000Z', ...more });
+		const items = ['v-2', 'v-hidden', 'v-1', 'v-gone'].map((id) => ({ type: 'video' as const, id }));
+		const draft = await createSeason(db, { ...RAMADAN, items: [{ type: 'playlist', id: 'pl-1' }, ...items] }, 'admin-1');
+		await updateSeason(db, draft.id, draft.version, { ...RAMADAN, items: [{ type: 'playlist', id: 'pl-1' }, ...items], state: 'published' }, 'admin-1');
+		const env = {
+			SEARCH_DB: db,
+			videos: new MemoryBucket({ 'v-1': video('v-1'), 'v-2': video('v-2'), 'v-hidden': video('v-hidden', { isPublic: false }) }),
+			channels: new MemoryBucket({ 'ch-1': { id: 'ch-1', name: 'Channel' } }),
+		};
+		const res = await buildApp((r) => r.get('/api/islamic/season', IslamicSeasonGet), null).request('/api/islamic/season?date=2027-02-10', {}, env as never);
+		const { season } = ((await res.json()) as any).data;
+		assert.deepEqual(season.videos.map((v: { id: string }) => v.id), ['v-2', 'v-1']);
+		assert.equal(season.items.length, 5);
+	});
+
 	it('soft deletes, restores, and purges after 30 days', async () => {
 		const db = new SqliteD1() as unknown as D1Database;
 		const s = await createSeason(db, RAMADAN, 'admin-1');
@@ -88,7 +105,7 @@ describe('Islamic seasons', () => {
 		assert.equal(res.status, 400);
 	});
 
-	it('/api/me/features shows Ramadan mode once switched on, and the admin readiness needs a published season', async () => {
+	it('/api/me/features shows Ramadan mode once switched on, with or without a published season', async () => {
 		const db = new SqliteD1() as unknown as D1Database;
 		const env = { SEARCH_DB: db } as never;
 		forgetFeatureSwitches();
@@ -96,12 +113,7 @@ describe('Islamic seasons', () => {
 		for (const key of ['prayerTimes', 'hijriCalendar', 'ramadanMode']) await writeFeatureSwitch(env, { key, enabled: true, expectedVersion: 0, actorId: 'admin-1' });
 		forgetFeatureSwitches();
 		assert.equal((await computeFeatures(env, { userId: null })).ramadanMode, true);
-		const before = await featureSwitchState(env);
-		assert.equal(before.ready.ramadanMode, false);
-		const s = await createSeason(db, RAMADAN, 'admin-1');
-		await updateSeason(db, s.id, 1, { ...RAMADAN, state: 'published' }, 'admin-1');
-		const after = await featureSwitchState(env);
-		assert.equal(after.ready.ramadanMode, true);
+		assert.equal((await featureSwitchState(env)).ready.ramadanMode, true, 'the Hijri calendar opens it; a season only adds videos');
 		forgetFeatureSwitches();
 	});
 
