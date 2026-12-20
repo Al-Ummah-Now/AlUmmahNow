@@ -611,18 +611,19 @@ async function fallbacksReport(names: Names, since: Date, until: Date): Promise<
 	if (!lines.ok) return void p(`- lines unavailable: ${errs(lines)}`);
 	const events: any[] = lines.body?.result?.events?.events ?? [];
 	const byRequest = new Map<string, any>();
-	for (const e of events) if (e.$workers?.requestId) byRequest.set(e.$workers.requestId, e);
+	const rid = (e: any): string | undefined => e?.$metadata?.requestId ?? e?.$workers?.requestId;
+	for (const e of events) if (rid(e)) byRequest.set(rid(e)!, e);
 	p(`- ${events.length} lines, ${byRequest.size} requests`);
 	// The invocation events of /playback requests (request headers and cf live there, if anywhere)
 	const inv: any[] = [];
 	for (const key of ['$workers.event.request.url', '$workers.event.request.path']) {
-		const r = await query(`media-diagnostics-fallback-inv-${key}`, [script, { key, operation: 'includes', type: 'string', value: '/playback' }]);
+		const r = await query(`media-diagnostics-fallback-inv-${key}`, [script, { key: '$metadata.type', operation: 'eq', type: 'string', value: 'cf-worker-event' }, { key, operation: 'includes', type: 'string', value: '/playback' }]);
 		p(`- invocation query on ${key}: ${r.ok ? `${(r.body?.result?.events?.events ?? []).length} events` : errs(r)}`);
 		if (r.ok) inv.push(...(r.body?.result?.events?.events ?? []));
 		if (inv.length) break;
 	}
 	const invByRequest = new Map<string, any>();
-	for (const e of inv) if (e.$workers?.requestId) invByRequest.set(e.$workers.requestId, e);
+	for (const e of inv) if (rid(e)) invByRequest.set(rid(e)!, e);
 	// Where the fields are (names only), from one line and one invocation event
 	if (events[0]) p(`- line keys: ${keyPaths(events[0]).join(' ')}`);
 	const anyInv = invByRequest.values().next().value;
@@ -630,12 +631,12 @@ async function fallbacksReport(names: Names, since: Date, until: Date): Promise<
 	const perVideo = new Map<string, { viewer: number; bot: number; unknown: number; families: Set<string> }>();
 	const count = (k: string) => (fallbackCounts[k] = (fallbackCounts[k] ?? 0) + 1);
 	p('## per request');
-	for (const [rid, line] of byRequest) {
+	for (const [id, line] of byRequest) {
 		const src = typeof line.source === 'object' && line.source ? line.source : {};
 		// The line itself may carry the request (log events of a fetch handler do)
-		const facts = fallbackFacts(invByRequest.get(rid) ?? line);
+		const facts = fallbackFacts(invByRequest.get(id) ?? line);
 		const videoId = typeof src.videoId === 'string' ? src.videoId : '?';
-		count(`client:${facts.client}`), count(`family:${facts.family}`), count(`reason:${String(src.reason ?? '?')}`), count(`joined:${invByRequest.has(rid) ? 'yes' : 'no'}`);
+		count(`client:${facts.client}`), count(`family:${facts.family}`), count(`reason:${String(src.reason ?? '?')}`), count(`joined:${invByRequest.has(id) ? 'yes' : 'no'}`);
 		const v = perVideo.get(videoId) ?? { viewer: 0, bot: 0, unknown: 0, families: new Set<string>() };
 		v[facts.client]++, v.families.add(facts.family), perVideo.set(videoId, v);
 		p(`- ${new Date(line.timestamp ?? 0).toISOString()} ${videoId} ${String(src.reason ?? '')} ready=${JSON.stringify(src.ready ?? [])} ${JSON.stringify(facts)}`);
