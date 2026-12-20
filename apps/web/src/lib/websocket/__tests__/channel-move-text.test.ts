@@ -3,8 +3,10 @@ describe('channel move notifications', () => {
   const { resolveNotificationText } = jest.requireActual('@/lib/websocket/notification-text');
   const { isCenterKey } = jest.requireActual('@/lib/notifications/render');
   const { changesChannelAccess } = jest.requireActual('@/lib/notifications/channel-access');
-  const { EN_TRANSLATIONS } = jest.requireActual('@/lib/i18n/translations/en');
-  const { AR_TRANSLATIONS } = jest.requireActual('@/lib/i18n/translations/ar');
+  // As the app reads them: with the page's brand in them
+  const { getTranslations } = jest.requireActual('@/lib/i18n/utils/getTranslations');
+  const EN_TRANSLATIONS = getTranslations('en');
+  const AR_TRANSLATIONS = getTranslations('ar');
   // Names are isolated (FSI … PDI), so either script keeps its own order inside the other
   const n = (name: string) => `\u2068${name}\u2069`;
   const event = (notificationKey: string, params: Record<string, string>) => ({
