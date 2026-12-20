@@ -40,7 +40,6 @@ import {
   type RenameRow,
   type RenameSubject,
   type TitleLanguage,
-  formatCountNoun,
   formatNumber,
 } from '@al-ummah/shared-types';
 import { numberedPatterns, type RenameState } from '@/lib/bulk-edit/form';
