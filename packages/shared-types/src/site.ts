@@ -10,6 +10,8 @@
  */
 
 import { metaSeparator } from './locale-format';
+import { longerThan, TITLE_TOO_LONG } from './text-limits';
+import { VIDEO_TITLE_MAX } from './video-title';
 import type { PublishedChannelDesign } from './channel-design';
 
 export type SiteLocale = 'en' | 'ar';
@@ -519,7 +521,8 @@ export const SITE_PAGE_ID = /^pg_[a-z0-9]{8,24}$/;
 export const SITE_PAGE_SLUG = /^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$/;
 /** Page slugs the site's own routes use. */
 export const SITE_RESERVED_PAGE_SLUGS: ReadonlySet<string> = new Set(['en', 'ar', 'videos', 'shorts', 'posts', 'watch', 'about', 'auth', 'api', 'search', 'sitemap', 'robots', 'feed', 'assets', 'favicon']);
-export const SITE_PAGE_TITLE_MAX = 120;
+/** Longest page title per language: the video title's safety cap (over it: `title_too_long`). */
+export const SITE_PAGE_TITLE_MAX = VIDEO_TITLE_MAX;
 export const SITE_PAGE_DESCRIPTION_MAX = 300;
 export const SITE_BLOCKS_MAX = 60;
 export const SITE_MARKDOWN_MAX = 20000;
@@ -591,7 +594,7 @@ export interface SiteRedirect {
   to: string;
 }
 
-export type SitePageProblem = 'slug_invalid' | 'slug_reserved' | 'title_invalid' | 'description_invalid' | 'blocks_invalid' | 'status_invalid';
+export type SitePageProblem = 'slug_invalid' | 'slug_reserved' | 'title_invalid' | typeof TITLE_TOO_LONG | 'description_invalid' | 'blocks_invalid' | 'status_invalid';
 
 const SAFE_TEXT = (v: unknown, max: number) => typeof v === 'string' && v.length <= max;
 const HTTPS_URL = /^https:\/\/[^\s"'<>]{3,1000}$/;
@@ -631,7 +634,10 @@ export function validateSitePageUpdate(update: SitePageUpdate): SitePageProblem 
   }
   if (update.title !== undefined) {
     if (!update.title || typeof update.title !== 'object') return 'title_invalid';
-    for (const [k, v] of Object.entries(update.title)) if (!(SITE_LOCALES as string[]).includes(k) || !SAFE_TEXT(v, SITE_PAGE_TITLE_MAX)) return 'title_invalid';
+    for (const [k, v] of Object.entries(update.title)) {
+      if (!(SITE_LOCALES as string[]).includes(k) || typeof v !== 'string') return 'title_invalid';
+      if (longerThan(v.trim(), SITE_PAGE_TITLE_MAX)) return TITLE_TOO_LONG;
+    }
   }
   if (update.description !== undefined) {
     if (!update.description || typeof update.description !== 'object') return 'description_invalid';

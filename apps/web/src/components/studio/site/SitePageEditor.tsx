@@ -11,7 +11,9 @@
 import { useMemo, useState } from 'react';
 import Link from '@/components/common/AppLink';
 import {
+  apiErrorMessage,
   SITE_BLOCK_TYPES,
+  TITLE_TOO_LONG,
   validateSitePageUpdate,
   type SiteBlock,
   type SiteBlockType,
@@ -90,7 +92,7 @@ export function SitePageEditor({ locale, channelId, siteLocales, initial }: Prop
   const dirty = JSON.stringify(draft) !== JSON.stringify(draftOf(page));
   const blocks = draft.blocks[tab] ?? [];
   const backHref = `/${lang}/studio/${encodeURIComponent(channelId)}/site`;
-  const err = (code: string | null) => (code && (p.errors as Record<string, string>)[code]) || p.errors.generic;
+  const err = (code: string | null) => code === TITLE_TOO_LONG ? apiErrorMessage(code, 400, lang) : (code && (p.errors as Record<string, string>)[code]) || p.errors.generic;
 
   const setBlocks = (list: SiteBlock[]) => setDraft((d) => ({ ...d, blocks: { ...d.blocks, [tab]: list } }));
   const patchBlock = (i: number, patch: Partial<SiteBlock>) => setBlocks(blocks.map((b, j) => (j === i ? ({ ...b, ...patch } as SiteBlock) : b)));
@@ -243,7 +245,7 @@ export function SitePageEditor({ locale, channelId, siteLocales, initial }: Prop
         <Link className="underline" href={backHref}>{p.back}</Link>
       </p>
       <header className="space-y-1">
-        <h1 className="text-2xl font-semibold">{page.title[lang] || page.title.en || page.title.ar}</h1>
+        <h1 className="text-2xl font-semibold break-words" dir="auto">{page.title[lang] || page.title.en || page.title.ar}</h1>
         <p className="text-sm">
           <bdi dir="ltr" className="font-mono">/{page.slug}/</bdi>{metaSeparator(lang, '·')}<span data-testid="studio-site-page-status">{page.status === 'published' ? p.published : p.draft}</span>
         </p>
@@ -254,7 +256,7 @@ export function SitePageEditor({ locale, channelId, siteLocales, initial }: Prop
           {siteLocales.map((l) => (
             <div key={l} className="space-y-1">
               <Label htmlFor={`page-title-${l}`}>{l === 'en' ? p.titleEn : p.titleAr}</Label>
-              <Input id={`page-title-${l}`} dir={l === 'ar' ? 'rtl' : 'ltr'} lang={l} maxLength={120} value={draft.title[l] ?? ''} onChange={(e) => setDraft((d) => ({ ...d, title: { ...d.title, [l]: e.target.value } }))} />
+              <Input id={`page-title-${l}`} dir={l === 'ar' ? 'rtl' : 'ltr'} lang={l} value={draft.title[l] ?? ''} onChange={(e) => setDraft((d) => ({ ...d, title: { ...d.title, [l]: e.target.value } }))} />
             </div>
           ))}
         </div>
@@ -332,7 +334,7 @@ export function SitePageEditor({ locale, channelId, siteLocales, initial }: Prop
         <Button type="button" variant="outline" disabled={busy !== null} onClick={preview}>{p.preview}</Button>
         <Button type="button" variant="ghost" disabled={busy !== null} onClick={remove} data-testid="studio-site-page-delete">{p.delete}</Button>
         <p role="status" aria-live="polite" className={`text-sm ${status?.tone === 'error' ? 'text-destructive' : 'text-muted-foreground'}`} data-testid="studio-site-page-message">
-          {problem ? (p.errors as Record<string, string>)[problem] : status?.text}
+          {problem ? err(problem) : status?.text}
         </p>
       </div>
 

@@ -12,12 +12,16 @@ export const PLAYLIST_TITLE_MAX = VIDEO_TITLE_MAX;
 export const PLAYLIST_DESCRIPTION_MAX = 5000;
 /** Longest chapter title per language: the video title's safety cap. */
 export const CHAPTER_TITLE_MAX = VIDEO_TITLE_MAX;
+/** Longest title of a channel page section per language: the video title's safety cap. */
+export const CHANNEL_SECTION_TITLE_MAX = VIDEO_TITLE_MAX;
+/** Longest title of a community post (an article, cards or a shared link): the video title's safety cap. */
+export const POST_TITLE_MAX = VIDEO_TITLE_MAX;
 /** Links in a channel's About. */
 export const MAX_CHANNEL_LINKS = 10;
 /** Longest title of an About link. */
 export const CHANNEL_LINK_TITLE_MAX = 60;
 
-/** Playlist and chapter titles share the video title's cap, and so its code and message. */
+/** Playlist, chapter, section, post and site page titles share the video title's cap, and so its code and message. */
 export const TITLE_TOO_LONG = VIDEO_TITLE_TOO_LONG;
 export const DESCRIPTION_TOO_LONG = 'description_too_long';
 export const LINK_TITLE_TOO_LONG = 'link_title_too_long';

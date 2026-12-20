@@ -2427,7 +2427,6 @@ export interface AppTranslations {
         saving: string;
         cancel: string;
         titleRequired: string;
-        titleTooLong: string;
         titleInvalidChars: string;
         playlistRequired: string;
         singlePlaylistOnly: string;

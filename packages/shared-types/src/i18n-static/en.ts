@@ -2290,7 +2290,6 @@ export const EN_TRANSLATIONS: AppTranslations = {
         saving: 'Saving...',
         cancel: 'Cancel',
         titleRequired: 'Title is required for this section type',
-        titleTooLong: 'Title must be 100 characters or less',
         titleInvalidChars: 'Title cannot contain < or > characters',
         playlistRequired: 'At least one playlist is required',
         singlePlaylistOnly: 'Single playlist section requires exactly one playlist ID',

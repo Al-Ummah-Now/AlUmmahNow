@@ -2289,7 +2289,6 @@ export const AR_TRANSLATIONS: AppTranslations = {
         saving: 'جارٍ الحفظ...',
         cancel: 'إلغاء',
         titleRequired: 'العنوان مطلوب لهذا النوع من الأقسام',
-        titleTooLong: 'يجب ألا يزيد العنوان عن ١٠٠ حرف',
         titleInvalidChars: 'لا يمكن أن يحتوي العنوان على الرمزين < أو >',
         playlistRequired: 'مطلوب قائمة تشغيل واحدة على الأقل',
         singlePlaylistOnly: 'يتطلب قسم قائمة التشغيل الواحدة معرف قائمة تشغيل واحد فقط',

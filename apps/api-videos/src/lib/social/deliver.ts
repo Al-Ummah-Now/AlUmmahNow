@@ -92,7 +92,7 @@ export async function planEvent(env: SocialEnv, channelId: string, event: Social
 		env,
 		wantedRules.map((r) => {
 			const a = accounts!.find((x) => x.id === r.account_id)!;
-			return { channel_id: channelId, account_id: a.id, network: a.network, event, entity_id: entityId, entity_title: content.title.en.slice(0, 200), format: r.format, include_link: r.include_link };
+			return { channel_id: channelId, account_id: a.id, network: a.network, event, entity_id: entityId, entity_title: content.title.en, format: r.format, include_link: r.include_link };
 		}),
 		now,
 	);

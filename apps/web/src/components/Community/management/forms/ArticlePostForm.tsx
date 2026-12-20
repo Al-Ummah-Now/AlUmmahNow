@@ -38,7 +38,7 @@ export function ArticlePostForm({ channelId, data, onChange, postLocale, error }
     <div className="space-y-4" data-testid="article-post-form">
       <div className="space-y-2">
         <Label htmlFor="article-title" className="text-sm md:text-base">{t.community.title} *</Label>
-        <Input id="article-title" dir={dir} lang={postLocale} value={data.title} maxLength={POST_LIMITS.title} required aria-required onChange={(e) => onChange({ ...data, title: e.target.value })} />
+        <Input id="article-title" dir={dir} lang={postLocale} value={data.title} required aria-required onChange={(e) => onChange({ ...data, title: e.target.value })} />
       </div>
       <div className="space-y-2">
         <Label htmlFor="article-excerpt" className="text-sm md:text-base">{t.community.excerpt}</Label>

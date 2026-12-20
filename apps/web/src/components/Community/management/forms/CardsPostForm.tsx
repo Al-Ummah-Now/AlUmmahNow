@@ -58,7 +58,7 @@ export function CardsPostForm({ channelId, data, onChange, postLocale }: CardsPo
     <div className="space-y-4" data-testid="cards-post-form">
       <div className="space-y-2">
         <Label htmlFor="cards-title" className="text-sm md:text-base">{t.community.title} *</Label>
-        <Input id="cards-title" dir={dir} lang={postLocale} value={data.title} maxLength={POST_LIMITS.title} required aria-required onChange={(e) => onChange({ ...data, title: e.target.value })} />
+        <Input id="cards-title" dir={dir} lang={postLocale} value={data.title} required aria-required onChange={(e) => onChange({ ...data, title: e.target.value })} />
       </div>
       <p className="text-xs md:text-sm text-muted-foreground">{fill(t.community.cardsLimit, { max: POST_LIMITS.slides }, lang)}</p>
       <ol className="space-y-4">

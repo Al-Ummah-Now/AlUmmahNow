@@ -8,8 +8,10 @@ import {
 	hasOverlongVideoTitle,
 	longerThan,
 	PLAYLIST_TITLE_MAX,
+	POST_TITLE_MAX,
 	reportNeedsAction,
 	resolveNeedsAction,
+	TITLE_TOO_LONG,
 	VIDEO_TITLE_MAX,
 	VIDEO_TITLE_TOO_LONG,
 	type ErrorReporterEnv,
@@ -24,6 +26,9 @@ export const cappedText = (max: number, code: string, description?: string) => {
 
 /** One title text. */
 export const videoTitleText = (description?: string) => cappedText(VIDEO_TITLE_MAX, VIDEO_TITLE_TOO_LONG, description);
+
+/** A community post's title (an article's, cards' or a shared link's). */
+export const postTitleText = () => cappedText(POST_TITLE_MAX, TITLE_TOO_LONG);
 
 /** A per-language title map ({ en, ar, … }): the cap is each language's own. */
 export const videoTitleMap = () => z.record(z.string(), videoTitleText());

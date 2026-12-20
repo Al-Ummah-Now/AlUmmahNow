@@ -67,6 +67,18 @@ describe('SitePageEditor', () => {
     expect(screen.getByTestId('studio-site-page-message')).toHaveTextContent('Saved.');
   });
 
+  it('a page title over the cap says so and cannot be saved; it is never cut', () => {
+    render(<SitePageEditor locale="en" channelId="ch1" siteLocales={['en']} initial={{ page, etag: 'e1' }} />);
+    const title = document.getElementById('page-title-en') as HTMLInputElement;
+    expect(title).not.toHaveAttribute('maxlength');
+    fireEvent.change(title, { target: { value: 'x'.repeat(1001) } });
+    expect(title.value).toHaveLength(1001);
+    expect(screen.getByTestId('studio-site-page-message')).toHaveTextContent('A title can have up to 1,000 characters');
+    expect(screen.getByTestId('studio-site-page-save')).toBeDisabled();
+    fireEvent.change(title, { target: { value: 'x'.repeat(1000) } });
+    expect(screen.getByTestId('studio-site-page-save')).toBeEnabled();
+  });
+
   it('keeps blocks per language', () => {
     render(<SitePageEditor locale="en" channelId="ch1" siteLocales={['en', 'ar']} initial={{ page, etag: 'e1' }} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Arabic' }));

@@ -3,7 +3,7 @@ import { logger } from '@/lib/logger-client';
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { PostStatus, PostType, PostVisibility, CreateCommunityPostRequest, type CommunityPost, type UpdateCommunityPostRequest } from '@al-ummah/shared-types';
+import { apiErrorMessage, longerThan, POST_TITLE_MAX, PostStatus, PostType, PostVisibility, TITLE_TOO_LONG, CreateCommunityPostRequest, type CommunityPost, type UpdateCommunityPostRequest } from '@al-ummah/shared-types';
 import { Button } from '@/components/ui/button';
 import { StudioBackLink } from '@/components/studio/StudioBackLink';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -130,6 +130,8 @@ export default function PostForm({ locale, channelId, post }: PostFormProps) {
 
   const validatePost = (): string | null => {
     if (!selectedType) return t.studio.postForm.selectType;
+    const postTitle = selectedType === PostType.ARTICLE ? article.title : selectedType === PostType.LINK ? link.title : selectedType === PostType.CARDS ? cards.title : '';
+    if (longerThan(postTitle.trim(), POST_TITLE_MAX)) return apiErrorMessage(TITLE_TOO_LONG, 400, lang);
 
     switch (selectedType) {
       case PostType.TEXT:

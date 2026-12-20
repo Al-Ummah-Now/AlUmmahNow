@@ -2,7 +2,10 @@
 
 import { useState, type ReactNode } from 'react';
 import {
+  apiErrorMessage,
   CHANNEL_SECTION_CONSTRAINTS as LIMITS,
+  longerThan,
+  TITLE_TOO_LONG,
   CONSENT_REQUIRED_TYPES,
   TITLE_REQUIRED_TYPES,
   type ChannelSectionCreateInput,
@@ -121,7 +124,7 @@ export function SectionForm({
     const next: Record<string, string> = {};
     const trimmed = title.trim();
     if (needsTitle && !trimmed) next.title = f.titleRequiredHint;
-    else if (trimmed.length > LIMITS.MAX_TITLE_LENGTH) next.title = legacy.titleTooLong;
+    else if (longerThan(trimmed, LIMITS.MAX_TITLE_LENGTH)) next.title = apiErrorMessage(TITLE_TOO_LONG, 400, lang);
     else if (/[<>]/.test(trimmed)) next.title = legacy.titleInvalidChars;
 
     if (VIDEO_TYPES.includes(sectionType) && videos.length === 0) next.videos = f.pickRequired;
@@ -178,7 +181,6 @@ export function SectionForm({
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder={needsTitle ? '' : defaultTitle}
-            maxLength={LIMITS.MAX_TITLE_LENGTH}
             dir={title ? 'auto' : undefined}
             aria-invalid={!!errors.title}
             data-testid="section-title-input"

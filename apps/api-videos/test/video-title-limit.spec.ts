@@ -4,13 +4,18 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { CHANNEL_LINK_TITLE_MAX, CHAPTER_TITLE_MAX, VIDEO_TITLE_MAX, VIDEO_TITLE_TOO_LONG, apiErrorMessage } from '@al-ummah/shared-types';
+import { CHANNEL_LINK_TITLE_MAX, CHANNEL_SECTION_CONSTRAINTS, CHAPTER_TITLE_MAX, POST_LIMITS, POST_TITLE_MAX, SITE_PAGE_TITLE_MAX, VIDEO_TITLE_MAX, VIDEO_TITLE_TOO_LONG, apiErrorMessage, newPostFanout, parsePostFields, postSummary, validateSitePageUpdate } from '@al-ummah/shared-types';
 import { InitiateBodySchema, UploadInitiateEndpoint } from '../src/endpoints/video/uploadInitiate';
 import { UploadBatchInitiateEndpoint } from '../src/endpoints/video/uploadBatchInitiate';
 import { UploadPullEndpoint } from '../src/endpoints/video/uploadPull';
 import { VideoChaptersUpdate } from '../src/endpoints/video/chaptersUpdate';
 import { ChannelLinkInput, VideoUpdateInput, LiveStreamInput } from '../src/lib/model/input';
 import { settleTitleReview } from '../src/lib/videoTitle';
+import { CreateCommunityPost } from '../src/endpoints/community/create-post';
+import { UpdateCommunityPost } from '../src/endpoints/community/update-post';
+import { ChannelSectionCreateInputSchema, ChannelSectionUpdateInputSchema } from '../src/lib/channelSectionSchemas';
+import { SitePageBody } from '../src/validation/site-requests';
+import { LIVE_ADAPTERS } from '../src/lib/live/providers';
 import { buildApp } from './helpers';
 
 const bodyOf = (Route: any) => new Route({} as never).schema.request.body.content['application/json'].schema;
@@ -25,6 +30,11 @@ const ROUTES: Array<[string, () => any, (title: string) => unknown]> = [
 	['upload from a link', () => bodyOf(UploadPullEndpoint), (title) => ({ url: 'https://example.com/a.mp4', title, titleLocalized: { en: title, ar: title } })],
 	['edit', () => VideoUpdateInput, (title) => ({ title, titleLocalized: { en: title, ar: title } })],
 	['live stream', () => LiveStreamInput, (title) => ({ title })],
+	['channel section', () => ChannelSectionCreateInputSchema, (title) => ({ type: 'recent_uploads', title, titleLocalized: { ar: title } })],
+	['channel section edit', () => ChannelSectionUpdateInputSchema, (title) => ({ title })],
+	['cards post', () => bodyOf(CreateCommunityPost), (title) => ({ type: 'cards', title })],
+	['article post', () => bodyOf(CreateCommunityPost), (title) => ({ type: 'article', article: { title, body: 'x' } })],
+	['link post edit', () => bodyOf(UpdateCommunityPost), (title) => ({ link: { url: 'https://example.com', title } })],
 ];
 
 describe('the video title limit', () => {
@@ -88,6 +98,52 @@ describe('the video title limit', () => {
 			await new Promise((resolve) => setTimeout(resolve, 20));
 			assert.equal(sent.length, 1);
 			assert.ok(sent[0]!.includes('video-title-too-long:v1'));
+		} finally {
+			globalThis.fetch = real;
+		}
+	});
+});
+
+describe('the other title limits', () => {
+	it('are the same cap everywhere (post-schema.ts writes the number out: it has no imports)', () => {
+		assert.deepEqual([CHANNEL_SECTION_CONSTRAINTS.MAX_TITLE_LENGTH, POST_TITLE_MAX, POST_LIMITS.title, POST_LIMITS.linkTitle, SITE_PAGE_TITLE_MAX], Array(5).fill(VIDEO_TITLE_MAX));
+	});
+
+	it('a site page title over the cap has the shared code; one at the cap passes the request check and is valid', () => {
+		const page = (title: string) => ({ slug: 'about-us', title: { ar: title } });
+		assert.equal(SitePageBody.safeParse(page(at(SITE_PAGE_TITLE_MAX + 1))).success, true);
+		assert.equal(validateSitePageUpdate(page(at(SITE_PAGE_TITLE_MAX))), null);
+		assert.equal(validateSitePageUpdate(page(at(SITE_PAGE_TITLE_MAX + 1))), VIDEO_TITLE_TOO_LONG);
+		assert.equal(validateSitePageUpdate({ title: { fr: 'x' } } as never), 'title_invalid');
+	});
+
+	it('a post keeps its whole title in its record and its list summary; only the notification shortens it', () => {
+		const title = 'درس '.repeat(200).trim();
+		const post = { type: 'article', article: { title, body: 'x' } };
+		const parsed = parsePostFields('article', post);
+		assert.ok(parsed.ok && parsed.value.article?.title === title);
+		assert.equal(postSummary(post).title, title);
+		assert.equal(postSummary({ type: 'link', link: { url: 'https://example.com', title } }).title, title);
+		const excerpt = newPostFanout({ id: 'p1', channelId: 'c1', ...post } as never, {}).params!.postExcerpt as string;
+		assert.ok([...excerpt].length <= 120 && excerpt.endsWith('…'));
+	});
+
+	it('only the copy sent to Bunny is shortened, with an ellipsis; a title that fits is sent whole', async () => {
+		const real = globalThis.fetch;
+		const sent: string[] = [];
+		globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+			sent.push(JSON.parse(String(init?.body)).title);
+			return Response.json({ guid: 'g1' });
+		}) as typeof fetch;
+		try {
+			const input = { streamId: 's1', title: 'lesson '.repeat(60).trim(), recordVod: true };
+			const env = { 'bunny-stream-key': 'k', bunny_stream_library_id: '1' } as never;
+			const before = input.title;
+			await LIVE_ADAPTERS.bunny.provision(env, input as never);
+			await LIVE_ADAPTERS.bunny.provision(env, { ...input, title: at(200) } as never);
+			assert.ok([...sent[0]!].length <= 200 && sent[0]!.endsWith('lesson…'), sent[0]);
+			assert.equal(input.title, before);
+			assert.equal(sent[1], at(200));
 		} finally {
 			globalThis.fetch = real;
 		}

@@ -36,10 +36,11 @@ const OWNER = 'usr_' + 'b'.repeat(32);
 const FEED = 'https://feeds.example.org/scholar.xml';
 const realFetch = globalThis.fetch;
 
+const LONG_TITLE = 'A long article title, '.repeat(20).trim();
 const RSS = `<?xml version="1.0"?><rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/"><channel><title>Scholar</title>
 <item><guid>post-1</guid><title>Friday reminder</title><link>https://example.org/p/1</link><description><![CDATA[<p>Be kind &amp; patient.</p><p>Second line</p>]]></description><pubDate>Mon, 10 Nov 2026 09:00:00 GMT</pubDate></item>
 <item><guid>post-2</guid><title>Photos</title><link>https://example.org/p/2</link><description>From the gathering</description><pubDate>Tue, 11 Nov 2026 09:00:00 GMT</pubDate><enclosure url="https://cdn.example.org/a.png" type="image/png" length="70"/></item>
-<item><guid>post-3</guid><title>Article</title><link>https://example.org/p/3</link><pubDate>Wed, 12 Nov 2026 09:00:00 GMT</pubDate></item>
+<item><guid>post-3</guid><title>${LONG_TITLE}</title><link>https://example.org/p/3</link><pubDate>Wed, 12 Nov 2026 09:00:00 GMT</pubDate></item>
 <item><guid>post-4</guid><title>Internal</title><link>http://127.0.0.1/admin</link><description>x</description><pubDate>Thu, 13 Nov 2026 09:00:00 GMT</pubDate><enclosure url="http://10.0.0.5/v.mp4" type="video/mp4"/></item>
 </channel></rss>`;
 
@@ -262,6 +263,8 @@ describe('syncing a source', () => {
 		assert.equal(items.find((i) => i.itemId === 'post-4')!.originalUrl, null);
 		const row = await readSource(env, source.id);
 		assert.ok(row!.last_sync_at && row!.next_sync_at! > row!.last_sync_at, 'the next daily sync is set');
+
+		assert.equal(made[2]!.link!.title, LONG_TITLE, 'an imported title is kept whole');
 
 		// Again: nothing new, nothing posted twice
 		const again = await runSourceSync(env as never, job({ sourceId: source.id, phase: 'fetch' }));

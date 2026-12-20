@@ -2,14 +2,15 @@
  * Request schemas for channel section writes (docs/specs/CHANNEL-SECTIONS.md §8).
  */
 import { z } from 'zod';
-import { CHANNEL_SECTION_CONSTRAINTS, CHANNEL_SECTION_TYPES } from '@al-ummah/shared-types';
+import { CHANNEL_SECTION_CONSTRAINTS, CHANNEL_SECTION_TITLE_MAX, CHANNEL_SECTION_TYPES, TITLE_TOO_LONG } from '@al-ummah/shared-types';
+import { cappedText } from './videoTitle';
 
 export const ChannelSectionTypeSchema = z.enum(CHANNEL_SECTION_TYPES);
 
 /** Fields shared by create and update; all optional here */
 const sectionFields = {
-  title: z.string().min(1).max(CHANNEL_SECTION_CONSTRAINTS.MAX_TITLE_LENGTH),
-  titleLocalized: z.record(z.string(), z.string()),
+  title: z.string().min(1).pipe(cappedText(CHANNEL_SECTION_TITLE_MAX, TITLE_TOO_LONG)),
+  titleLocalized: z.record(z.string(), cappedText(CHANNEL_SECTION_TITLE_MAX, TITLE_TOO_LONG)),
   style: z.enum(['horizontal_row', 'vertical_list']),
   videoIds: z.array(z.string().min(1)).max(CHANNEL_SECTION_CONSTRAINTS.MAX_VIDEO_IDS),
   playlistId: z.string().min(1),

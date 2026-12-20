@@ -47,7 +47,8 @@ const block = z.discriminatedUnion('type', [
 const localizedBlocks = z.array(block).max(SITE_BLOCKS_MAX).optional();
 export const SitePageBody = z.object({
 	slug: z.string().max(120).optional(),
-	title: locales(z.string().max(240)).optional(),
+	// Its length is checked by validateSitePageUpdate, which answers with its own code (title_too_long)
+	title: locales(z.string()).optional(),
 	description: locales(z.string().max(600)).optional(),
 	blocks: z.object({ en: localizedBlocks, ar: localizedBlocks }).optional(),
 	status: z.enum(['draft', 'published']).optional(),
