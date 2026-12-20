@@ -373,12 +373,12 @@ export function useBulkTranslate({ active, channelId, videos, onApply }: Options
       </ul>
       {queued > 0 && <p className={muted} data-testid="bulk-translate-queued-hint">{text.queuedHint}</p>}
       {errorNote}
-      <div className="flex flex-wrap gap-2">
+      {(error || (run.status === 'failed' && failed > 0)) && <div className="flex flex-wrap gap-2">
         {error && <button type="button" className="b b-secondary b-sm" onClick={() => { setError(false); setAttempt((n) => n + 1); }} data-testid="bulk-translate-reload">{text.tryAgain}</button>}
         {run.status === 'failed' && failed > 0 && (
           <button type="button" className="b b-secondary b-sm" disabled={busy} onClick={() => void retry()} data-testid="bulk-translate-retry"><RotateCcw aria-hidden="true" />{text.retryFailed}</button>
         )}
-      </div>
+      </div>}
       {review.length === 0 && <p className="text-sm" data-testid="bulk-translate-empty">{text.nothingLeft}</p>}
       <ol className="space-y-3" data-testid="bulk-translate-list">
         {shown.map(({ item, row, fields, usable }) => {
