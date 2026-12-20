@@ -16,6 +16,7 @@ jest.mock('@/lib/logger-client', () => ({
 }));
 
 import { WatchHistoryService, resetWatchHistoryPageWarning } from '../watch-history';
+import { getClientAuthHeaders } from '@/lib/auth/client-token';
 import { logger } from '@/lib/logger-client';
 
 type FetchMock = jest.Mock<Promise<Partial<Response>>, [string, RequestInit?]>;
@@ -30,6 +31,7 @@ describe('WatchHistoryService', () => {
   beforeEach(() => {
     fetchMock = jest.fn();
     (global as unknown as { fetch: FetchMock }).fetch = fetchMock;
+    (getClientAuthHeaders as jest.Mock).mockResolvedValue({ Authorization: 'Bearer client-token', channelId: 'ch-1' });
   });
 
   it('updates progress on /api/watch-history/:videoId/progress', async () => {
@@ -146,6 +148,16 @@ describe('WatchHistoryService', () => {
 
     fetchMock.mockResolvedValueOnce(mockResponse(500));
     expect(await WatchHistoryService.setPaused(false)).toBeNull();
+  });
+
+  it('never calls authenticated endpoints when signed out (no Authorization header)', async () => {
+    (getClientAuthHeaders as jest.Mock).mockResolvedValue({});
+    expect(await WatchHistoryService.getPaused()).toBeNull();
+    expect(await WatchHistoryService.setPaused(true)).toBeNull();
+    expect(await WatchHistoryService.list()).toBeNull();
+    expect(await WatchHistoryService.remove('v1')).toBe(false);
+    expect(await WatchHistoryService.clearAll()).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('never calls the legacy /api/profile/watch-history path', async () => {

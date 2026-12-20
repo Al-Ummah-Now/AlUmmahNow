@@ -40,7 +40,8 @@ export abstract class AuthenticatedRoute extends ValidatedRoute {
     // Validate authentication
     const auth = c.get('auth');
     if (!auth) {
-      logger.warn('[AuthenticatedRoute] Authentication required but not present', {
+      // Ordinary 401s (anonymous visitors, expired sessions, scanners) are not warnings (docs/operations/logging.md)
+      logger.debug('[AuthenticatedRoute] Authentication required but not present', {
         path: c.req.path,
         method: c.req.method
       });

@@ -53,7 +53,9 @@ export type MutationResult = { ok: true; saved: boolean } | { ok: false; error: 
 
 async function request<T>(path: string, init: RequestInit = {}, label: string): Promise<T | null> {
   try {
-    const headers: Record<string, string> = { ...(await getClientAuthHeaders()) };
+    const authHeaders = await getClientAuthHeaders();
+    if (!authHeaders.Authorization) return null;
+    const headers: Record<string, string> = { ...authHeaders };
     if (init.body) headers['Content-Type'] = 'application/json';
     const response = await fetch(`${apiBase()}${path}`, { ...init, headers });
     if (!response.ok) {
@@ -86,9 +88,11 @@ export const LibraryService = {
 
   async addToWatchLater(videoId: string): Promise<MutationResult> {
     try {
+      const authHeaders = await getClientAuthHeaders();
+      if (!authHeaders.Authorization) return { ok: false, error: 'failed' };
       const response = await fetch(`${apiBase()}/api/library/watch-later`, {
         method: 'POST',
-        headers: { ...(await getClientAuthHeaders()), 'Content-Type': 'application/json' },
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify({ videoId }),
       });
       if (response.status === 409) return { ok: false, error: 'full' };

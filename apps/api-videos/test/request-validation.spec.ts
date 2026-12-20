@@ -97,15 +97,26 @@ describe('request validation errors are 400, not 500', () => {
 		assert.ok(paths.includes('body.mimeType'), paths.join(','));
 	});
 
-	it('authentication is still checked first', async () => {
-		class Authed extends AuthenticatedRoute {
-			async handle() {
-				return new Response('ok');
+	it('authentication is still checked first and does not warn on ordinary 401s', async () => {
+		const { logger } = await import('../src/lib/logger');
+		const realWarn = logger.warn;
+		const warns: string[] = [];
+		logger.warn = (msg: string) => {
+			warns.push(msg);
+		};
+		try {
+			class Authed extends AuthenticatedRoute {
+				async handle() {
+					return new Response('ok');
+				}
 			}
+			const hono = new Hono();
+			hono.onError((e: any, c) => c.json({ error: e.message }, e.status ?? 500));
+			fromHono(hono).post('/authed', Authed);
+			assert.equal((await post(hono, '/authed', {})).status, 401);
+			assert.deepEqual(warns, []);
+		} finally {
+			logger.warn = realWarn;
 		}
-		const hono = new Hono();
-		hono.onError((e: any, c) => c.json({ error: e.message }, e.status ?? 500));
-		fromHono(hono).post('/authed', Authed);
-		assert.equal((await post(hono, '/authed', {})).status, 401);
 	});
 });

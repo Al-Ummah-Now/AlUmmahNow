@@ -454,12 +454,14 @@ export class WatchHistoryService {
     params: { limit?: number; cursor?: string; completed?: boolean; q?: string } = {}
   ): Promise<WatchHistoryPage | null> {
     try {
+      const headers = await getClientAuthHeaders();
+      if (!headers.Authorization) return null;
       const query = new URLSearchParams({ sort: 'newest', limit: String(params.limit ?? 20) });
       if (params.cursor) query.set('cursor', params.cursor);
       if (params.completed !== undefined) query.set('completed', String(params.completed));
       if (params.q && params.q.trim()) query.set('q', params.q.trim());
       const response = await fetch(`${apiBase()}/api/watch-history?${query.toString()}`, {
-        headers: await getClientAuthHeaders(),
+        headers,
       });
       if (!response.ok) {
         logger.warn('[WatchHistoryService] List failed', { status: response.status });
@@ -477,10 +479,12 @@ export class WatchHistoryService {
    */
   static async remove(videoId: string): Promise<boolean> {
     try {
+      const headers = await getClientAuthHeaders();
+      if (!headers.Authorization) return false;
       // keepalive: a remove made final as the page is left (the undo toast's time cut short) still reaches the API
       const response = await fetch(`${apiBase()}/api/watch-history/${encodeURIComponent(videoId)}`, {
         method: 'DELETE',
-        headers: await getClientAuthHeaders(),
+        headers,
         keepalive: true,
       });
       if (!response.ok) {
@@ -498,9 +502,11 @@ export class WatchHistoryService {
    */
   static async clearAll(): Promise<boolean> {
     try {
+      const headers = await getClientAuthHeaders();
+      if (!headers.Authorization) return false;
       const response = await fetch(`${apiBase()}/api/watch-history`, {
         method: 'DELETE',
-        headers: await getClientAuthHeaders(),
+        headers,
       });
       if (!response.ok) {
         logger.warn('[WatchHistoryService] Clear failed', { status: response.status });
@@ -517,8 +523,10 @@ export class WatchHistoryService {
    */
   static async getPaused(): Promise<boolean | null> {
     try {
+      const headers = await getClientAuthHeaders();
+      if (!headers.Authorization) return null;
       const response = await fetch(`${apiBase()}/api/watch-history/settings`, {
-        headers: await getClientAuthHeaders(),
+        headers,
       });
       if (!response.ok) return null;
       const data = (await response.json()) as { paused?: boolean };
@@ -535,9 +543,11 @@ export class WatchHistoryService {
    */
   static async setPaused(paused: boolean): Promise<boolean | null> {
     try {
+      const authHeaders = await getClientAuthHeaders();
+      if (!authHeaders.Authorization) return null;
       const response = await fetch(`${apiBase()}/api/watch-history/settings`, {
         method: 'PUT',
-        headers: { ...(await getClientAuthHeaders()), 'Content-Type': 'application/json' },
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify({ paused }),
       });
       if (!response.ok) {
