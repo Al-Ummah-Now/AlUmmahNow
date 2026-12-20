@@ -18,7 +18,6 @@
  */
 import { Hono, type Context } from 'hono';
 import {
-  readRetentionStrict,
   retentionView,
   RETENTION_AUDIT_KEY,
   retentionProblem,
@@ -33,8 +32,11 @@ import {
   type RetentionWindow,
   type RetentionPurgeRun,
 } from '@al-ummah/shared-types';
+import { DEFAULT_TENANT_ID } from '@al-ummah/tenancy';
+import { tenantIdOf } from '@al-ummah/tenancy/worker';
 import { hasPermission, normalizeRoles } from '../lib/roles';
 import { logger } from '../lib/logger';
+import { readTenantRetention } from '../lib/tenant-retention';
 import { apiError } from '../lib/api-error';
 import type { AdminBindings, AuthContext } from '../base/types';
 import { auditOriginJson } from '../lib/request-origin';
@@ -47,6 +49,8 @@ const app = new Hono<Env>();
 const actorOf = (c: C) => c.get('auth')?.userId ?? 'unknown';
 const canEdit = (c: C) => hasPermission(normalizeRoles(c.get('auth')?.roles), 'ops:manage');
 const bucketOf = (c: C) => c.env.global_settings as unknown as RetentionBucket | undefined;
+/** The status page is the platform's: it keeps Al Ummah Now's window, never another brand's */
+const statusDb = (c: C) => (tenantIdOf(c.env) === DEFAULT_TENANT_ID ? c.env.STATUS_DB : undefined);
 const summary = (v: RetentionSettings) => JSON.stringify({ softDeleteDays: v.softDeleteDays, errorDays: v.errorDays });
 
 const unavailable = (c: C, error: unknown) => {
@@ -78,7 +82,7 @@ app.get('/', async (c) => {
   const now = Date.now();
   let doc: RetentionDoc | null;
   try {
-    doc = await readRetentionStrict(bucketOf(c), now);
+    doc = await readTenantRetention(c.env, now);
   } catch (error) {
     return unavailable(c, error);
   }
@@ -115,14 +119,17 @@ app.put('/', async (c) => {
   let current: RetentionDoc | null;
   try {
     // Never save over a document that could not be read: its transition would be lost
-    current = await readRetentionStrict(bucket, now);
+    current = await readTenantRetention(c.env, now);
   } catch (error) {
     return unavailable(c, error);
   }
   const currentView = retentionView(current, now);
+  if (tenantIdOf(c.env) !== DEFAULT_TENANT_ID && currentView.errorDays !== value.errorDays) {
+    return apiError(c, 403, 'forbidden', { error: 'How long errors are kept is one for the whole platform', field: 'errorDays' });
+  }
   if (currentView.softDeleteDays === value.softDeleteDays && currentView.errorDays === value.errorDays) {
     // Unchanged: still repair the status copy if an earlier save could not write it
-    const statusMirrored = await mirrorStatusRetention(c.env.STATUS_DB, current?.softDelete ?? { days: currentView.softDeleteDays, promises: [] }, at);
+    const statusMirrored = await mirrorStatusRetention(statusDb(c), current?.softDelete ?? { days: currentView.softDeleteDays, promises: [] }, at);
     return c.json({ success: true, changed: false, statusMirrored, result: { ...currentView, canEdit: true, statusMirrored } });
   }
 
@@ -145,7 +152,7 @@ app.put('/', async (c) => {
       .catch((markError) => logger.error('[Retention] Could not mark the audit row failed', { error: String(markError) }));
     throw error;
   }
-  const statusMirrored = await mirrorStatusRetention(c.env.STATUS_DB, saved.doc.softDelete, at);
+  const statusMirrored = await mirrorStatusRetention(statusDb(c), saved.doc.softDelete, at);
   logger.info('[Retention] Settings changed', { actorId: actorOf(c), from: JSON.parse(summary(currentView)), to: value, statusMirrored });
   return c.json({ success: true, changed: true, statusMirrored, result: { ...saved.view, canEdit: true, statusMirrored } });
 });

@@ -5,7 +5,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import app from '../src/index';
+import { app } from '../src/index';
 import { constantTimeEqual } from '@al-ummah/shared-types';
 
 const KEY = 'k'.repeat(40);

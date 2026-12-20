@@ -1,0 +1,101 @@
+/** Types of the tenant registry (wiki AUN-TENANTS). A tenant is one brand: its own site, data, admins and settings. */
+
+/** `default` is Al Ummah Now, the ID sign-in already stores for it. */
+export type TenantId = string;
+
+/** `paused`: no scheduled work runs for it and its public hosts answer 503. */
+export type TenantStatus = 'active' | 'paused';
+
+export type TenantEnvironment = 'production' | 'stage' | 'qa';
+
+/** The parts of the platform that have a public host. */
+export type TenantApp =
+  | 'web'
+  | 'api'
+  | 'admin'
+  | 'adminApi'
+  | 'realtime'
+  | 'media'
+  | 'live'
+  | 'images'
+  | 'shortLinks'
+  | 'status'
+  | 'mcp'
+  | 'auth'
+  | 'profile'
+  | 'authAdmin'
+  | 'www'
+  | 'cms';
+
+/** Host names only, no scheme. A brand without an app (no www, no CMS) leaves it out. */
+export type TenantHosts = Partial<Record<TenantApp, string>>;
+
+export interface LocalizedText {
+  en: string;
+  ar: string;
+}
+
+export interface BrandLogo {
+  /** The mark in headers: paths under each web app's own origin. */
+  mark: string;
+  markSrcSet: string;
+  large: string;
+  /** Full-size logo (structured data, share cards). */
+  full: string;
+  /** Default share image, 1200x630. */
+  shareImage: string;
+  /** Absolute: a mail client has no origin. */
+  email: string;
+}
+
+export interface BrandIcons {
+  favicon: string;
+  appleTouch: string;
+  icon192: string;
+  icon512: string;
+}
+
+export interface BrandEmail {
+  /** Display name and address, as the From header takes it. */
+  from: string;
+  /** The team's inbox: support, contact and alert mail by default. */
+  support: string;
+}
+
+/** Store and install IDs of the apps built per brand (Viewer and Studio). A brand leaves out what it doesn't ship. */
+export interface BrandApps {
+  /** Bundle IDs. One ID covers iPhone and iPad. */
+  apple?: { viewer?: string; viewerClip?: string; viewerTv?: string; viewerMac?: string; studio?: string; studioMac?: string };
+  /** Application IDs. */
+  android?: { viewer?: string; tv?: string; studio?: string };
+  /** Velopack package IDs. */
+  windows?: { viewer?: string; studio?: string };
+  /** Flatpak and desktop-entry IDs. */
+  linux?: { viewer?: string; studio?: string };
+  /** Tizen package ID. */
+  samsungTv?: { viewer?: string };
+  /** Custom URL schemes the apps answer (sign-in callbacks). */
+  urlSchemes?: { viewer?: string; studio?: string };
+}
+
+export interface Brand {
+  name: LocalizedText;
+  domains: Record<TenantEnvironment, TenantHosts>;
+  logo: BrandLogo;
+  icons: BrandIcons;
+  email: BrandEmail;
+  apps: BrandApps;
+}
+
+export interface Tenant {
+  id: TenantId;
+  status: TenantStatus;
+  /** Its bindings are `<NAME>__<SUFFIX>` (SEARCH_DB__VIDEOHAT). `default` has none: its bindings are the plain names. */
+  bindingSuffix: string;
+  /**
+   * Domains that are this tenant's alone: every host under one is its own. So a host attached in the
+   * Cloudflare dashboard and not listed in `brand.domains` still finds its tenant.
+   */
+  zones: string[];
+  brand: Brand;
+}

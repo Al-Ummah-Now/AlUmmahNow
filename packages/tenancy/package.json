@@ -1,0 +1,40 @@
+{
+  "name": "@al-ummah/tenancy",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The platform's tenants (brands): the registry, which host belongs to which tenant, and each tenant's brand",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./worker": {
+      "types": "./dist/worker/index.d.ts",
+      "default": "./dist/worker/index.js"
+    },
+    "./brands.json": "./brands.json",
+    "./brands.schema.json": "./brands.schema.json"
+  },
+  "files": [
+    "dist",
+    "brands.json",
+    "brands.schema.json"
+  ],
+  "scripts": {
+    "build": "tsc --build",
+    "dev": "tsc --build --watch",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "type-check": "tsc --noEmit",
+    "test": "node --experimental-strip-types --no-warnings --test test/*.test.ts",
+    "generate": "node --experimental-strip-types --no-warnings scripts/generate-brands.ts",
+    "check": "node --experimental-strip-types --no-warnings scripts/generate-brands.ts --check"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "ajv": "^8.18.0",
+    "typescript": "5.9.3"
+  }
+}

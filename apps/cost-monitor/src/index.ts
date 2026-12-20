@@ -12,6 +12,7 @@
  * and a job that gives up is flagged on the admin Errors page (src/jobs.ts).
  */
 import { withLogging } from '@al-ummah/logger';
+import { withTenancy } from '@al-ummah/tenancy/worker';
 import { runDaily, runHourly, type CollectorEnv } from './collect';
 import { recordSourceDay } from './accuracy';
 import { consumeJobs, planJobs, runProductJob, type JobOutcome, type JobRunner, type QueueMessageLike } from './jobs';
@@ -71,4 +72,5 @@ function fetch(): Response {
   return new Response('Not found', { status: 404 });
 }
 
-export default withLogging({ fetch, scheduled, queue } as never);
+// Costs are the platform's own, not one brand's
+export default withTenancy(withLogging({ fetch, scheduled, queue } as never), { platform: true });

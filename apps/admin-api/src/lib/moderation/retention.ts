@@ -10,6 +10,7 @@
  */
 import type { ReportableEntityType } from '@al-ummah/shared-types';
 import { callVideos } from '../content/videosClient';
+import { platformStore } from '@al-ummah/tenancy/worker';
 import { casesAbout, logAccess, retentionDays, RETENTION_ACTOR } from '../csam';
 import { logger } from '../logger';
 import type { D1Database } from '../types';
@@ -48,7 +49,7 @@ export async function purgeKeptRecords(env: ChildSafetyEnv, now = new Date()): P
       `SELECT a.entity_type, a.entity_id, a.closed_at, a.evidence FROM child_safety_alerts a
        WHERE a.closed_at IS NOT NULL AND a.closed_at < ? ORDER BY a.closed_at LIMIT ?`,
     )
-    .bind(before(now, await retentionDays(env.REPORTS_DB as never)), RECORDS)
+    .bind(before(now, await retentionDays(platformStore(env, 'REPORTS_DB') as never)), RECORDS)
     .all<{ entity_type: ReportableEntityType; entity_id: string; closed_at: string; evidence: string | null }>();
   const inCase = await casesAbout(env.REPORTS_DB as never, due.map((r) => ({ type: r.entity_type, id: r.entity_id })), true);
   let deleted = 0;

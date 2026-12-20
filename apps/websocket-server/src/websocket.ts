@@ -15,6 +15,7 @@
  */
 
 import { DurableObject } from "cloudflare:workers";
+import { tenantObjectEnv } from '@al-ummah/tenancy/worker';
 import { authenticateToken, canPublish, canSubscribe, canSubscribeAnonymously, isLiveChat, isPublicFeed, type AuthPayload } from './auth';
 import { isTokenRevoked } from './token-revocation';
 import { TicketStore, WS_TICKET_DO_NAME, isWebSocketTicket, type TicketClaims } from './tickets';
@@ -82,7 +83,7 @@ export class WebSocketDurableObject extends DurableObject {
   private joinFailures = 0;
 
   constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, env);
+    super(ctx, tenantObjectEnv(ctx, env));
     this.rebuildIndex();
   }
 

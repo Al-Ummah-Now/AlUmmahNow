@@ -6,6 +6,8 @@
  * rows again, which changes nothing. The sources are never asked to do anything twice.
  */
 import { JOB_HEAD_EVENT, JOB_RETENTION_DAYS, JOB_SOURCE_DBS, publishAdminLive, restrictedAdminLiveEvent, type AdminLiveEnv, type AdminLiveEvent, type JobSourceDb, type JobsQueueMessage } from '@al-ummah/shared-types';
+import { DEFAULT_TENANT_ID } from '@al-ummah/tenancy';
+import { tenantIdOf } from '@al-ummah/tenancy/worker';
 import type { AdminBindings } from '../../base/types';
 import { logger } from '../logger';
 import { applyJobOps, JobConflict, outboxOps, type JobHint, type JobOp, type OutboxRow } from './store';
@@ -21,6 +23,8 @@ const MAX_HINTS = 50;
 const DAY_MS = 86_400_000;
 
 export function sourceDb(env: AdminBindings, name: JobSourceDb): D1Database | undefined {
+  // One for all tenants: reading an outbox empties it, so only Al Ummah Now's dashboard does
+  if ((name === 'costs' || name === 'status') && tenantIdOf(env) !== DEFAULT_TENANT_ID) return undefined;
   return { search: env.SEARCH_DB, reports: env.REPORTS_DB, costs: env.COSTS_DB, status: env.STATUS_DB }[name];
 }
 /** The databases whose outbox this environment can read */
