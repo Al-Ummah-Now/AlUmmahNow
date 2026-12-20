@@ -87,7 +87,7 @@ export default async function PlaybackFailureVideosPage({ searchParams }: { sear
                 {data.items.map((v) => {
                   const quiet = v.split.viewer.total === 0;
                   return (
-                    <tr {...stackTable.row} key={v.videoId} className="border-b border-border align-top" data-testid="playback-video" data-quiet={quiet ? 'true' : undefined}>
+                    <tr key={v.videoId} {...stackTable.row} className="border-b border-border align-top" data-testid="playback-video" data-quiet={quiet ? 'true' : undefined}>
                       <th {...stackTable.rowheader} scope="row" className="max-w-0 py-2 pe-4 text-start font-normal md:w-[34%]">
                         <span className="block font-medium text-fg" dir="auto">{v.title ?? t('playbackFailures.untitled')}</span>
                         <span className="block text-xs text-fg-muted"><TruncatedName name={v.videoId} /></span>
