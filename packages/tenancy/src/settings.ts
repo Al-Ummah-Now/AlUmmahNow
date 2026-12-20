@@ -108,8 +108,13 @@ export function checkTenantSetting(tenant: Tenant, path: TenantSettingPath, raw:
 
 /** `Al Ummah Now <support@alummahnow.net>` → its two parts. */
 function splitSender(from: string): { name: string; address: string } {
-  const m = /^\s*(.*?)\s*<([^<>]+)>\s*$/.exec(from);
-  return m ? { name: m[1]!, address: m[2]! } : { name: '', address: from.trim() };
+  // Plain string search, not a regex: the text comes from settings and may be long
+  const text = from.trim();
+  const open = text.lastIndexOf('<');
+  const address = open >= 0 && text.endsWith('>') ? text.slice(open + 1, -1) : '';
+  return address && !address.includes('>')
+    ? { name: text.slice(0, open).trim(), address }
+    : { name: '', address: text };
 }
 
 /** The defaults: this tenant's own registry entry. A brand without a page or a picture has null, never Al Ummah Now's. */

@@ -80,3 +80,33 @@ test('saved values go over the brand, and the rest stays', () => {
   assert.equal(brand.logo.shareImage, aun.brand.logo.shareImage);
   assert.equal(brand.icons, aun.brand.icons);
 });
+
+test('splits the sender into name and address, and stays quick on long input', () => {
+  const senders: [string, string, string][] = [
+    ['Test Team <team@testbrand.test>', 'Test Team', 'team@testbrand.test'],
+    ['  <team@testbrand.test>  ', '', 'team@testbrand.test'],
+    ['team@testbrand.test', '', 'team@testbrand.test'],
+    ['A <b> <team@testbrand.test>', 'A <b>', 'team@testbrand.test'],
+  ];
+  for (const [from, name, address] of senders) {
+    const base = testTenant();
+    const remove = registerTestTenant({ ...base, brand: { ...base.brand, email: { ...base.brand.email, from } } });
+    try {
+      const defaults = defaultTenantSettings('testbrand', 'production');
+      assert.equal(defaults['emails.senderName'], name || base.brand.name.en);
+      assert.equal(defaults['emails.senderAddress'], address);
+    } finally {
+      remove();
+    }
+  }
+  const base = testTenant();
+  const long = `x${'\t'.repeat(100_000)}<`;
+  const remove = registerTestTenant({ ...base, brand: { ...base.brand, email: { ...base.brand.email, from: long } } });
+  try {
+    const started = Date.now();
+    assert.equal(defaultTenantSettings('testbrand', 'production')['emails.senderAddress'], long.trim());
+    assert.ok(Date.now() - started < 200);
+  } finally {
+    remove();
+  }
+});
