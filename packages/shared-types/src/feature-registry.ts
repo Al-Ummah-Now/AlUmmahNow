@@ -618,8 +618,8 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = Object.freeze([
     group: 'islamic',
     name: { en: 'Prayer times', ar: 'مواقيت الصلاة' },
     help: {
-      en: 'Prayer times and pausing at prayer time disappear for everyone, including people who turned them on in Settings. Their choices are kept.',
-      ar: 'تختفي مواقيت الصلاة والإيقاف المؤقت عند دخول الوقت لدى الجميع، ومنهم من شغّلها في الإعدادات. وتبقى اختياراتهم محفوظة.',
+      en: 'Prayer times, reminders and pausing at prayer time disappear for everyone, including people who turned them on in Settings. Their choices are kept.',
+      ar: 'تختفي مواقيت الصلاة والتذكير بها والإيقاف المؤقت عند دخول الوقت لدى الجميع، ومنهم من شغّلها في الإعدادات. وتبقى اختياراتهم محفوظة.',
     },
     default: false,
     toggle: 'admin',
@@ -633,8 +633,8 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = Object.freeze([
     group: 'islamic',
     name: { en: 'Qibla', ar: 'القبلة' },
     help: {
-      en: 'The Qibla direction disappears for everyone.',
-      ar: 'يختفي اتجاه القبلة لدى الجميع.',
+      en: 'The Qibla direction and its compass disappear for everyone.',
+      ar: 'يختفي اتجاه القبلة وبوصلتها لدى الجميع.',
     },
     default: false,
     toggle: 'admin',

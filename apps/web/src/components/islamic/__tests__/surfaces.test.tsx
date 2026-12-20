@@ -28,6 +28,7 @@ import { DEVICE_KEY, resetIslamicPrefs } from '@/lib/islamic/prefs';
 import { resetPrayerMonths } from '@/lib/islamic/prayer-api';
 import { HijriSecondaryDate } from '../HijriSecondaryDate';
 import { IslamicSettingsSection } from '../IslamicSettingsSection';
+import { PrayerReminder } from '../PrayerReminder';
 import { PrayerStrip } from '../PrayerStrip';
 import { PrayerTimesPage } from '../PrayerTimesCard';
 import { RamadanRail } from '../RamadanRail';
@@ -234,7 +235,6 @@ describe('settings', () => {
     expect(screen.getByTestId('islamic-city').textContent).toBe('Cairo');
     expect((screen.getByTestId('islamic-method') as HTMLSelectElement).selectedOptions[0].textContent).toBe('Automatic — Egyptian General Authority');
     expect(urls.some((u) => u.includes('cai'))).toBe(false);
-    expect(screen.queryByText('Prayer reminders')).toBeNull();
   });
 
   it('the viewer’s coordinates are used here and go nowhere', async () => {
@@ -259,5 +259,65 @@ describe('settings', () => {
     await settle();
     expect(screen.getByRole('alert').textContent).toBe('We couldn’t find your location. Search for your city instead.');
     expect(screen.getByRole('combobox', { name: 'Search for a city' })).toBeTruthy();
+  });
+});
+
+describe('the prayer reminder', () => {
+  const at = (iso: string) => jest.setSystemTime(Date.parse(iso));
+  const visible = (state: string) => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+  afterEach(() => visible('visible'));
+
+  it('comes once, 10 minutes before a chosen prayer, and goes by itself', async () => {
+    turnOn({ reminders: { maghrib: true } });
+    at('2026-12-24T14:49:00.000Z');
+    render(<PrayerReminder />);
+    await settle();
+    expect(screen.queryByTestId('prayer-reminder')).toBeNull();
+    await act(async () => { await jest.advanceTimersByTimeAsync(75_000); });
+    expect(screen.getByTestId('prayer-reminder')).toHaveTextContent('Maghrib in 10 minutes');
+    expect(screen.getByTestId('prayer-reminder')).toHaveTextContent('5:00 PM, Cairo');
+    await act(async () => { await jest.advanceTimersByTimeAsync(60_000); });
+    expect(screen.queryByTestId('prayer-reminder')).toBeNull();
+  });
+
+  it('never comes for a prayer that was not chosen', async () => {
+    turnOn({ reminders: { fajr: true } });
+    at('2026-12-24T14:52:00.000Z');
+    render(<PrayerReminder />);
+    await settle();
+    expect(screen.queryByTestId('prayer-reminder')).toBeNull();
+  });
+
+  it('is left to the tab in view', async () => {
+    turnOn({ reminders: { maghrib: true } });
+    at('2026-12-24T14:52:00.000Z');
+    visible('hidden');
+    render(<PrayerReminder />);
+    await settle();
+    expect(screen.queryByTestId('prayer-reminder')).toBeNull();
+    visible('visible');
+    await act(async () => { await jest.advanceTimersByTimeAsync(16_000); });
+    expect(screen.getByTestId('prayer-reminder')).toBeInTheDocument();
+  });
+
+  it('is chosen per prayer in settings and kept on the device', async () => {
+    turnOn();
+    render(<IslamicSettingsSection />);
+    await settle();
+    fireEvent.click(within(screen.getByTestId('islamic-row-reminders')).getByRole('button', { name: 'Fajr' }));
+    expect(JSON.parse(window.localStorage.getItem(DEVICE_KEY)!).reminders).toMatchObject({ fajr: true, maghrib: false });
+  });
+});
+
+describe('before iftar', () => {
+  it.each([['2026-12-24T14:35:00.000Z', 'Iftar in 25 min'], ['2026-12-24T13:30:00.000Z', null], ['2026-12-24T15:10:00.000Z', null]])('at %s: %s', async (now, line) => {
+    hijriMonth = 9;
+    turnOn();
+    jest.setSystemTime(Date.parse(now));
+    render(<RamadanRail />);
+    await settle();
+    expect(screen.getByTestId('ramadan-rail')).toBeInTheDocument();
+    if (line) expect(screen.getByTestId('iftar-live')).toHaveTextContent(line);
+    else expect(screen.queryByTestId('iftar-live')).toBeNull();
   });
 });
