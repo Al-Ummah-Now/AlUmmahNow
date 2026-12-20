@@ -3,7 +3,8 @@ import { Context, Next } from 'hono';
 import { AUTH_CONFIG, getAuthConfig } from './auth-config';
 import { getClient } from '../lib/openauth-client';
 import { logger } from '../lib/logger';
-import { audienceMode, checkAudience } from '@al-ummah/shared-types';
+import { audienceMode, checkAudience, isTokenOfTenant, tokenTenantOf, decodeTokenClaims } from '@al-ummah/shared-types';
+import { tenantIdOf } from '@al-ummah/tenancy/worker';
 import { isUserScopedRoute } from '../lib/reactions';
 import { channelRoleOf } from '@al-ummah/shared-types';
 import { memberMayActAs } from '../lib/channelAccess';
@@ -130,6 +131,11 @@ async function validateJWTWithSignature(token: string, env?: any, route?: string
       const audience = checkAudience({ service: 'api-videos', aud: rawAud, issuer: authConfig.JWT.ISSUER, mode: audienceMode(env.AUD_MODE), route, resource: agentResourceFor(env) });
       if (audience.log) logger.warn('Access token audience is not one of this service\'s clients', audience.log);
       if (!audience.ok) return null;
+      // Only this brand's tokens (wiki AUN-TENANTS 3.4); one from before brands is Al Ummah Now's
+      if (!isTokenOfTenant(token, tenantIdOf(env))) {
+        logger.warn('Access token belongs to another brand', { expected: tenantIdOf(env), named: tokenTenantOf(decodeTokenClaims(token)), route });
+        return null;
+      }
       // An agent token names the app it was granted to; without one it can't be gated
       const agent = audience.resource ? agentClaimsOf(token) : undefined;
       if (agent === null) return null;

@@ -5,6 +5,7 @@ export * from './playlist-suggestions';
 export * from './admin-audit';
 export * from './token-audience';
 export * from './token-key-refetch';
+export * from './token-tenant';
 export * from './video-visibility';
 export * from './content-flags';
 export * from './video-review';
